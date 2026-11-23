@@ -13,3 +13,6 @@ When the person shares a ticket, booking email, PDF, screenshot or a PNR for thi
 
 ## What to say
 The app answers with a `said` line (or a `say` line when it refuses). Send the person that line word for word and nothing else.
+
+## The watch
+A watch wake lists `checks`. Look each one up and call `record_status` once with its `stop_id`. When the answer has a `say` line, send it word for word; otherwise send nothing. A refusal is for you: fix the call or skip that check; never send it to the person.

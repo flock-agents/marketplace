@@ -9,13 +9,14 @@ import { SETTINGS, PRIVATE_TABLES, SERVER_COLUMNS } from "./db/constants";
 import { mountRoutes } from "./routes";
 import { agentOps, OPERATION_NAMES } from "./agentOps";
 import { dMon, weekdayDMon } from "./format";
+import { seed } from "./db/seed";
 
-const boot = async () => {
+const boot = async (opts: { seeded?: boolean } = {}) => {
   const hono = new Hono();
   const kit = await mountKit({ hono, env: { appId: "t", dataDir: mkdtempSync(join(tmpdir(), "trip-planner-bookings-")), apiUrl: null, token: null, agent: null } },
-    { schema, settings: SETTINGS, privateTables: PRIVATE_TABLES, serverColumns: SERVER_COLUMNS, dbFile: ":memory:", appName: "T" });
+    { schema, ...(opts.seeded ? { seed } : {}), settings: SETTINGS, privateTables: PRIVATE_TABLES, serverColumns: SERVER_COLUMNS, dbFile: ":memory:", appName: "T" });
   mountRoutes(hono, kit);
-  const post = async (body: unknown) => { const r = await hono.request("/api/bookings/import", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }); return { status: r.status, json: await r.json() as any }; };
+  const post = async (body: unknown, headers: Record<string, string> = {}) => { const r = await hono.request("/api/bookings/import", { method: "POST", headers: { "Content-Type": "application/json", ...headers }, body: JSON.stringify(body) }); return { status: r.status, json: await r.json() as any }; };
   const stops = async () => (await (await hono.request("/api/_data/stops?limit=100")).json() as any).rows as any[];
   return { hono, kit, post, stops };
 };
@@ -145,6 +146,105 @@ describe("add_booking", () => {
     expect(r.code).toBe("APP_REFUSED");
     expect(r.error).toContain("departure");
     expect(r.error).not.toBe("refused");
+  });
+  it("re-sharing keeps the stop ids, and a note set on a stop survives", async () => {
+    const { post, stops, hono } = await boot();
+    await post(flight());
+    const before = (await stops())[0];
+    const patched = await hono.request(`/api/_data/stops/${before.id}`, { method: "PATCH", headers: { "Content-Type": "application/json", "x-flock-user": "owner" }, body: JSON.stringify({ note: "Window seat asked" }) });
+    expect(patched.status).toBe(200);
+    await post(flight());
+    const after = await stops();
+    expect(after).toHaveLength(1);
+    expect(after[0]).toMatchObject({ id: before.id, note: "Window seat asked", status: "planned", title: "6E 461 BLR → COK" });
+  });
+  it("a changed time keeps the stop id and marks it changed", async () => {
+    const { post, stops } = await boot();
+    await post(flight());
+    const before = (await stops())[0];
+    await post(flight({ legs: [{ number: "6E 461", from: "BLR", to: "COK", depart_at: "2026-12-12T09:20", arrive_at: "2026-12-12T10:45" }] }));
+    const after = await stops();
+    expect(after).toHaveLength(1);
+    expect(after[0]).toMatchObject({ id: before.id, time: "09:20", end_time: "10:45", status: "changed" });
+  });
+  it("a title the person edited is kept while the route is the same", async () => {
+    const { post, stops, hono } = await boot();
+    await post(flight());
+    const id = (await stops())[0].id;
+    await hono.request(`/api/_data/stops/${id}`, { method: "PATCH", headers: { "Content-Type": "application/json", "x-flock-user": "owner" }, body: JSON.stringify({ title: "Morning flight to Kochi" }) });
+    await post(flight({ legs: [{ number: "6E 461", from: "BLR", to: "COK", depart_at: "2026-12-12T09:20" }] }));
+    expect((await stops())[0]).toMatchObject({ id, title: "Morning flight to Kochi" });
+    await post(flight({ legs: [{ number: "6E 461", from: "BLR", to: "TRV", depart_at: "2026-12-12T09:20" }] }));
+    expect((await stops())[0]).toMatchObject({ id, title: "6E 461 BLR → TRV", to_place: "TRV" });
+  });
+  it("the same flight number on a new route keeps its stop but loses its pin; an added leg is inserted and a dropped one removed", async () => {
+    const { post, stops, kit } = await boot();
+    await post(flight({ legs: [
+      { number: "6E 461", from: "BLR", to: "COK", depart_at: "2026-12-12T07:05" },
+      { number: "6E 462", from: "COK", to: "BLR", depart_at: "2026-12-22T18:00" },
+    ] }));
+    const [a, b] = (await stops()).sort((x, y) => x.day.localeCompare(y.day));
+    kit.sqlite.exec(`UPDATE stops SET lat=1, lng=2, to_lat=3, to_lng=4, coord='exact'`);
+    kit.db.insert(schema.status_checks).values({ stop_id: b.id, booking_id: b.booking_id, status: "on_time" }).run();
+    await post(flight({ legs: [
+      { number: "6E 461", from: "BLR", to: "TRV", depart_at: "2026-12-12T07:05" },
+      { number: "6E 999", from: "TRV", to: "BLR", depart_at: "2026-12-23T18:00" },
+      { number: "6E 100", from: "BLR", to: "DEL", depart_at: "2026-12-24T18:00" },
+    ] }));
+    const after = (await stops()).sort((x, y) => x.day.localeCompare(y.day));
+    expect(after).toHaveLength(3);
+    expect(after[0]).toMatchObject({ id: a.id, to_place: "TRV", coord: "none" });
+    expect(after.map((s) => s.number)).toEqual(["6E 461", "6E 999", "6E 100"]);
+    expect(after.some((s) => s.id === b.id)).toBe(false);
+    expect(after[0]).toMatchObject({ lat: 1, lng: 2, to_lat: null, to_lng: null });
+    expect(kit.sqlite.query("SELECT count(*) AS n FROM status_checks").get()).toEqual({ n: 0 });
+  });
+  it("a stay update keeps its stop and its pin when the place is the same", async () => {
+    const { post, stops, kit } = await boot();
+    const stay = (check_out: string) => ({ kind: "stay", provider: "Booking.com", ref: "S1", travellers: ["Shiva"], source: "email",
+      stay: { name: "Tea Valley Resort", address: "Top Station Road, Munnar", check_in: "2026-12-18", check_out } });
+    await post(stay("2026-12-21"));
+    const id = (await stops())[0].id;
+    kit.sqlite.exec(`UPDATE stops SET lat=1, lng=2, coord='exact'`);
+    await post(stay("2026-12-22"));
+    expect(await stops()).toHaveLength(1);
+    expect((await stops())[0]).toMatchObject({ id, end_day: "2026-12-22", status: "changed", lat: 1, lng: 2, coord: "exact" });
+  });
+  it("refuses a check-out on or before the check-in", async () => {
+    const { post, stops } = await boot();
+    for (const check_out of ["2026-12-18", "2026-12-17"]) {
+      const r = await post({ kind: "stay", provider: "H", ref: "R", travellers: ["A"], source: "chat", stay: { name: "Tea Valley", check_in: "2026-12-18", check_out } });
+      expect(r.status).toBe(400);
+      expect(r.json.say).toBe("The check-out date must be after the check-in date.");
+    }
+    expect(await stops()).toHaveLength(0);
+  });
+  it("refuses an arrival before the departure", async () => {
+    const { post, stops } = await boot();
+    const r = await post(flight({ kind: "train", provider: "IRCTC", legs: [{ number: "12677", from: "SBC", to: "ERS", depart_at: "2026-12-12T07:05", arrive_at: "2026-12-12T06:00" }] }));
+    expect(r.status).toBe(400);
+    expect(r.json.say).toBe("The arrival for 12677 is before its departure: I need the right arrival time.");
+    const f = await post(flight({ legs: [{ number: "6E 461", from: "BLR", to: "COK", depart_at: "2026-12-12T07:05", arrive_at: "2026-12-10T08:30" }] }));
+    expect(f.json.say).toBe("The arrival for 6E 461 is before its departure: I need the right arrival time.");
+    expect(await stops()).toHaveLength(0);
+  });
+  it("a flight may land at an earlier local time than it left (crossing time zones)", async () => {
+    const { post } = await boot();
+    const r = await post(flight({ provider: "ANA", ref: "NH1", legs: [{ number: "NH 6", from: "HND", to: "LAX", depart_at: "2026-12-12T17:00", arrive_at: "2026-12-12T10:30" }] }));
+    expect(r.status).toBe(200);
+  });
+  it("the first real booking clears the sample trip; the itinerary flags samples until then", async () => {
+    const { post, hono } = await boot({ seeded: true });
+    const itinerary = async () => ((await (await hono.request("/api/itinerary")).json()) as any).days.flatMap((d: any) => d.stops) as any[];
+    const before = await itinerary();
+    expect(before.length).toBeGreaterThanOrEqual(6);
+    expect(before.every((s) => s._sample === true)).toBe(true);
+    const r = await post(flight(), { "x-flock-agent": "a1" });
+    expect(r.status).toBe(200);
+    const after = await itinerary();
+    expect(after).toHaveLength(1);
+    expect(after[0]).toMatchObject({ title: "6E 461 BLR → COK" });
+    expect(after[0]._sample).toBeUndefined();
   });
   it("formats dates as D Mon", () => { expect(dMon("2026-12-02")).toBe("2 Dec"); });
   it("formats a day header as Weekday D Mon, with no time zone drift", () => {

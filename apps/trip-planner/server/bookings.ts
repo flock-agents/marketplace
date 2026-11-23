@@ -1,8 +1,8 @@
 // One booking per provider + reference, however many times it is shared: a repeat updates the booking and its stops.
 import { z } from "zod";
-import { eq } from "drizzle-orm";
+import { eq, inArray } from "drizzle-orm";
 import type { Kit } from "@flock/app-kit";
-import { bookings, stops, BOOKING_KINDS, BOOKING_STATUSES, BOOKING_SOURCES } from "./db/schema";
+import { bookings, status_checks, stops, BOOKING_KINDS, BOOKING_STATUSES, BOOKING_SOURCES } from "./db/schema";
 import { dMon, hhmm } from "./format";
 
 const realDate = (s: string) => {
@@ -52,6 +52,9 @@ export type ImportResult = { ok: true; booking_id: string; stops: number; said: 
 
 const refuse = (say: string): ImportResult => ({ ok: false, say });
 
+const minutesOf = (dt: string) => Date.parse(`${dt}:00Z`) / 60000;
+const FLIGHT_SLACK_MIN = 24 * 60;
+
 /** The first thing wrong with the input, in plain words, naming the leg by its number when it has one. */
 function firstProblem(input: unknown): string | null {
   const raw = (input ?? {}) as Record<string, unknown>;
@@ -67,6 +70,14 @@ function firstProblem(input: unknown): string | null {
   if (b.status !== "cancelled") {
     if ((b.kind === "flight" || b.kind === "train") && !b.legs?.length) return `I need the departure time for the ${b.kind} as YYYY-MM-DDTHH:MM, with where it leaves from and goes to.`;
     if (b.kind === "stay" && !b.stay) return "I need the stay's name and its check-in and check-out dates.";
+  }
+  if (b.stay && b.stay.check_out <= b.stay.check_in) return "The check-out date must be after the check-in date.";
+  for (const l of b.legs ?? []) {
+    if (!l.arrive_at) continue;
+    // Times are local at each end, so a flight across time zones can land at an earlier clock time than it left (Tokyo to
+    // Los Angeles): a flight is refused only when it lands more than a day before it left; a train or cab never earlier.
+    const early = minutesOf(l.depart_at) - minutesOf(l.arrive_at);
+    if (early > (b.kind === "flight" ? FLIGHT_SLACK_MIN : 0)) return `The arrival for ${l.number || `${l.from}→${l.to}`} is before its departure: I need the right arrival time.`;
   }
   return null;
 }
@@ -84,7 +95,43 @@ function legStop(b: BookingInput, l: Leg, bookingId: string): NewStop {
 function stayStop(b: BookingInput, s: NonNullable<BookingInput["stay"]>, bookingId: string): NewStop {
   return { kind: "stay", day: s.check_in, end_day: s.check_out, time: s.check_in_time ?? null, title: s.name, place: s.address || s.name, coord: "none", booking_id: bookingId, note: b.note ?? null };
 }
-const timeSig = (s: { day: string; time: string | null; end_day: string | null; end_time: string | null }) => [s.day, s.time ?? "", s.end_day ?? "", s.end_time ?? ""].join("|");
+const timeSig = (s: { day: string; time?: string | null; end_day?: string | null; end_time?: string | null }) => [s.day, s.time ?? "", s.end_day ?? "", s.end_time ?? ""].join("|");
+type OldStop = typeof stops.$inferSelect;
+/** The title the import gives a leg, from a stop's own fields: an old stop whose title still reads so was not renamed by the person. */
+const legTitle = (number: string | null | undefined, from: string | null | undefined, to: string | null | undefined) => `${number ? number + " " : ""}${from} → ${to}`;
+
+/** Pairs each fresh stop with the old stop it updates: a stay with the old stay; a leg with the old leg of the same number, from
+ *  and to, else of the same number (a new route for the same flight or train), else (unnumbered legs) the next unnumbered old
+ *  leg in order. Old stops left over are gone from the booking; fresh ones left over are new. */
+function pair(old: OldStop[], fresh: NewStop[]): { matched: [NewStop, OldStop][]; added: NewStop[]; dropped: OldStop[] } {
+  const left = [...old].sort((a, b) => timeSig(a).localeCompare(timeSig(b)) || String(a.created_at).localeCompare(String(b.created_at)));
+  const take = (test: (o: OldStop) => boolean) => { const i = left.findIndex(test); return i < 0 ? undefined : left.splice(i, 1)[0]; };
+  const found = new Map<NewStop, OldStop>();
+  const passes: ((f: NewStop) => (o: OldStop) => boolean)[] = [
+    (f) => (o) => f.kind === "stay" ? o.kind === "stay" : o.kind !== "stay" && (o.number ?? null) === (f.number ?? null) && o.place === f.place && o.to_place === (f.to_place ?? null),
+    (f) => (o) => f.kind !== "stay" && !!f.number && o.kind !== "stay" && o.number === f.number,
+    (f) => (o) => f.kind !== "stay" && !f.number && o.kind !== "stay" && !o.number,
+  ];
+  for (const pass of passes) for (const f of fresh) if (!found.has(f)) { const o = take(pass(f)); if (o) found.set(f, o); }
+  return { matched: [...found], added: fresh.filter((f) => !found.has(f)), dropped: left };
+}
+
+/** The update of an old stop from its fresh form: times, seat, status and places. The person's note and pins stay; a place
+ *  whose text changed loses its point (the geocoder asks again); the title changes only when the import's own title would. */
+function updateOf(o: OldStop, f: NewStop): Partial<NewStop> {
+  const patch: Partial<NewStop> = { day: f.day, time: f.time ?? null, end_day: f.end_day ?? null, end_time: f.end_time ?? null,
+    status: timeSig(o) !== timeSig(f) ? "changed" : "planned", seat_status: f.seat_status ?? null, number: f.number ?? null, kind: f.kind,
+    place: f.place ?? null, to_place: f.to_place ?? null };
+  const fromMoved = (o.place ?? null) !== (f.place ?? null), toMoved = (o.to_place ?? null) !== (f.to_place ?? null);
+  if (fromMoved) Object.assign(patch, { lat: null, lng: null });
+  if (toMoved) Object.assign(patch, { to_lat: null, to_lng: null });
+  if (fromMoved || toMoved) patch.coord = "none";
+  // A leg's title is derived from its number and route; a stay's from its name, read here as unchanged while its place is.
+  const derivedBefore = f.kind === "stay" ? (fromMoved ? null : f.title) : legTitle(o.number, o.place, o.to_place);
+  if (derivedBefore !== f.title) patch.title = f.title;
+  return patch;
+}
+const differs = (o: OldStop, patch: Partial<NewStop>) => Object.entries(patch).some(([k, v]) => (o as Record<string, unknown>)[k] !== v);
 
 /** The words the person is sent: what was added, from the booking as given. */
 function body(b: BookingInput): string {
@@ -134,18 +181,30 @@ export function importBooking(kit: Kit, input: unknown, by: string): ImportResul
       ...(b.kind !== "stay" ? (b.legs ?? []).map((l) => legStop(b, l, "")) : []),
     ];
     const fields = { kind: b.kind, provider: b.provider, ref, status: b.status, travellers: JSON.stringify(b.travellers), source: b.source, note: b.note ?? null };
-    let status: (typeof stops.$inferInsert)["status"] = "planned";
+    // A new booking's stops are planned; stops added to a known booking by a later email are a change to it.
+    let addedStatus: (typeof stops.$inferInsert)["status"] = "planned";
+    let toAdd = fresh;
     if (known) {
+      // Updated in place, so each stop keeps its id: the person's note, pins and status checks stay with it.
       bookingId = known.id;
       const old = db.select().from(stops).where(eq(stops.booking_id, known.id)).all();
-      const changed = JSON.stringify(old.map(timeSig).sort()) !== JSON.stringify(fresh.map((s) => timeSig(s as any)).sort());
-      if (changed) status = "changed";
-      for (const f of fresh) {
-        // A place already pinned keeps its pin through the update.
-        const prior = old.find((o) => o.place === f.place && o.to_place === (f.to_place ?? null) && o.coord !== "none");
-        if (prior) Object.assign(f, { lat: prior.lat, lng: prior.lng, to_lat: prior.to_lat, to_lng: prior.to_lng, coord: prior.coord });
+      const { matched, added, dropped } = pair(old, fresh);
+      let changed = added.length > 0 || dropped.length > 0;
+      for (const [f, o] of matched) {
+        const patch = updateOf(o, f);
+        if (patch.status === "changed") changed = true;
+        if (!differs(o, patch)) continue;
+        db.update(stops).set({ ...patch, ...stamp }).where(eq(stops.id, o.id)).run();
+        written.push({ table: "stops", id: o.id, op: "update" });
       }
-      for (const o of old) { db.delete(stops).where(eq(stops.id, o.id)).run(); written.push({ table: "stops", id: o.id, op: "delete" }); }
+      if (dropped.length) {
+        const ids = dropped.map((o) => o.id);
+        db.delete(status_checks).where(inArray(status_checks.stop_id, ids)).run();
+        db.delete(stops).where(inArray(stops.id, ids)).run();
+        for (const id of ids) written.push({ table: "stops", id, op: "delete" });
+      }
+      addedStatus = "changed";
+      toAdd = added;
       db.update(bookings).set({ ...fields, status: b.status === "booked" && changed ? "changed" : b.status, ...stamp }).where(eq(bookings.id, known.id)).run();
       written.push({ table: "bookings", id: known.id, op: "update" });
     } else {
@@ -153,8 +212,8 @@ export function importBooking(kit: Kit, input: unknown, by: string): ImportResul
       bookingId = row.id;
       written.push({ table: "bookings", id: bookingId, op: "insert" });
     }
-    for (const f of fresh) {
-      const row = db.insert(stops).values({ ...f, booking_id: bookingId, status, updated_by: by }).returning({ id: stops.id }).get();
+    for (const f of toAdd) {
+      const row = db.insert(stops).values({ ...f, booking_id: bookingId, status: addedStatus, updated_by: by }).returning({ id: stops.id }).get();
       written.push({ table: "stops", id: row.id, op: "insert" });
     }
     count = fresh.length;

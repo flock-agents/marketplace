@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { kitFetch, subscribeEvents } from "../flock/ui";
+import { latestOnly } from "./latest";
 
 import { dMon, weekdayDMon } from "../../server/format";
 
@@ -10,6 +11,8 @@ export interface Stop {
   kind: string; title: string; place: string | null; to_place: string | null;
   number: string | null; seat_status: string | null; status: string; booking_id: string | null; note: string | null;
   lat: number | null; lng: number | null; to_lat: number | null; to_lng: number | null; coord: string;
+  /** A row of the sample trip (until the first real booking clears them). */
+  _sample?: true;
 }
 export interface Gap { kind: string; day: string; after_stop_id?: string; say: string }
 export interface ItineraryDay { day: string; stops: Stop[]; gaps: Gap[] }
@@ -34,11 +37,12 @@ export function useApi<T>(path: string, tables: string[]) {
   const [data, setData] = useState<T | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
-  const load = useCallback(async () => {
-    try { setData(await kitFetch<T>(path)); setError(null); }
-    catch (e) { setError(e instanceof Error ? e.message : "Couldn't load"); }
-    finally { setLoading(false); }
-  }, [path]);
+  // Reads can overlap (two live events in a row): only the newest one's answer is shown, never a slower older one.
+  const take = useRef(latestOnly()).current;
+  const load = useCallback(() => take(() => kitFetch<T>(path),
+    (v) => { setData(v); setError(null); },
+    (e) => setError(e instanceof Error ? e.message : "Couldn't load"),
+    () => setLoading(false)), [path, take]);
   const watch = tables.join(",");
   useEffect(() => {
     void load();

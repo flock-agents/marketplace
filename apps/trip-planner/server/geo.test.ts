@@ -46,7 +46,7 @@ describe("coordinates", () => {
   });
   it("fills the destination end of a leg", async () => {
     const { kit } = await boot();
-    const { fetch } = fake({ blr: [12.97, 77.59], cok: [10.15, 76.39] });
+    const { fetch } = fake({ "blr airport": [12.97, 77.59], "cok airport": [10.15, 76.39] });
     const s = addStop(kit, { kind: "flight", place: "BLR", to_place: "COK" });
     await resolvePins(kit, createGeocoder({ fetch, minGapMs: 0, db: kit.db }), "Munnar");
     expect(row(kit, s.id)).toMatchObject({ lat: 12.97, lng: 77.59, to_lat: 10.15, to_lng: 76.39, coord: "exact" });
@@ -57,6 +57,23 @@ describe("coordinates", () => {
     const s = addStop(kit, { place: "Quiet Homestay" });
     await resolvePins(kit, createGeocoder({ fetch, minGapMs: 0, db: kit.db }), "Munnar");
     expect(row(kit, s.id)).toMatchObject({ lat: 10.09, lng: 77.06, coord: "approximate" });
+  });
+  it("a flight's bare airport code is asked as that airport; other places are asked as written", async () => {
+    const { kit } = await boot();
+    const { fetch, calls } = fake({ "blr airport": [13.19, 77.7], "cok airport": [10.15, 76.4], "sbc": [12.97, 77.56], "ers": [9.97, 76.29] });
+    const f = addStop(kit, { kind: "flight", place: "BLR", to_place: "cok" });
+    const t = addStop(kit, { kind: "train", place: "SBC", to_place: "ERS" });
+    await resolvePins(kit, createGeocoder({ fetch, minGapMs: 0, db: kit.db }), "Munnar");
+    expect(row(kit, f.id)).toMatchObject({ lat: 13.19, lng: 77.7, to_lat: 10.15, to_lng: 76.4, coord: "exact" });
+    expect(row(kit, t.id)).toMatchObject({ lat: 12.97, to_lat: 9.97, coord: "exact" });
+    expect(calls.map((c) => decodeURIComponent(new URL(c.url).searchParams.get("q")!))).toEqual(["blr airport", "cok airport", "sbc", "ers"]);
+  });
+  it("a destination end that is not found falls back to the town, approximate", async () => {
+    const { kit } = await boot();
+    const { fetch } = fake({ "kochi airport": [10.15, 76.4], munnar: [10.09, 77.06] });
+    const s = addStop(kit, { kind: "transit", place: "Kochi Airport", to_place: "Quiet Homestay" });
+    await resolvePins(kit, createGeocoder({ fetch, minGapMs: 0, db: kit.db }), "Munnar");
+    expect(row(kit, s.id)).toMatchObject({ lat: 10.15, lng: 76.4, to_lat: 10.09, to_lng: 77.06, coord: "approximate" });
   });
   it("leaves none when the town is not found either", async () => {
     const { kit } = await boot();

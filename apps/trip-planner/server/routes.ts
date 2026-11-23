@@ -16,11 +16,22 @@ export function resolveInBackground(kit: Kit, geo: ReturnType<typeof createGeoco
   void (async () => { await resolvePins(kit, geo, kit.settings.get<string>("destination") ?? ""); })().catch(() => {});
 }
 
+/** The first real booking ends the sample trip: the samples go the way the kit's Clear does (one undoable change group),
+ *  as the person or agent who added it. With no identity (the app itself) the kit refuses, and the samples stay. */
+async function clearSamplesOnFirstBooking(hono: Hono<any>, kit: Kit, agent?: string, user?: string) {
+  const left = kit.sqlite.query("SELECT count(*) AS n FROM _samples").get() as { n: number } | null;
+  if (!left?.n) return;
+  const headers: Record<string, string> = agent ? { "x-flock-agent": agent } : user ? { "x-flock-user": user } : {};
+  if (!Object.keys(headers).length) return;
+  await hono.request("/api/_data/_samples/clear", { method: "POST", headers });
+}
+
 export function mountRoutes(hono: Hono<any>, kit: Kit, geo: ReturnType<typeof createGeocoder> | null = null) {
   hono.post("/api/bookings/import", async (c) => {
     const input = await c.req.json().catch(() => null);
     const by = c.req.header("x-flock-agent") ?? c.req.header("x-flock-user") ?? "app";
     const res = importBooking(kit, input, by);
+    if (res.ok) await clearSamplesOnFirstBooking(hono, kit, c.req.header("x-flock-agent"), c.req.header("x-flock-user"));
     if (res.ok && geo) resolveInBackground(kit, geo);
     return c.json(res, res.ok ? 200 : 400);
   });
@@ -62,7 +73,8 @@ export function mountRoutes(hono: Hono<any>, kit: Kit, geo: ReturnType<typeof cr
   });
 
   hono.get("/api/itinerary", (c) => {
-    const rows = kit.db.select().from(stops).all() as StopRow[];
+    // Sample rows carry `_sample: true`, so the pages can show the sample trip as samples.
+    const rows = kit.flagSamples("stops", kit.db.select().from(stops).all() as StopRow[]);
     const gaps = findGaps(rows);
     const days = [...new Set([...rows.map((r) => r.day), ...gaps.map((g) => g.day)])].sort();
     return c.json({ days: days.map((day) => ({ day, stops: rows.filter((r) => r.day === day).sort(byTime), gaps: gaps.filter((g) => g.day === day) })) });

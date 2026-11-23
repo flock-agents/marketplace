@@ -31,6 +31,11 @@ describe("findGaps", () => {
     const g = findGaps([f, stay(), back()]);
     expect(g).toEqual([{ kind: "no_transfer_from_arrival", day: "2026-12-12", after_stop_id: f.id, say: "No way from COK to Tea Valley Resort yet." }]);
   });
+  it("an arrival with no to_place is named by its title", () => {
+    const f = flight({ to_place: null, title: "Flight to Kochi" });
+    const g = findGaps([f, stay(), back()]);
+    expect(g).toEqual([{ kind: "no_transfer_from_arrival", day: "2026-12-12", after_stop_id: f.id, say: "No way from Flight to Kochi to Tea Valley Resort yet." }]);
+  });
   it("a transit before the arrival time does not count", () => {
     const g = findGaps([flight(), transit({ time: "06:00" }), stay(), back()]);
     expect(g.map((x) => x.kind)).toEqual(["no_transfer_from_arrival"]);

@@ -188,7 +188,25 @@ describe("record_status", () => {
     await post(train("12677", "P1", "2026-12-20T06:15", "WL 12"));
     const r = recordStatus(kit, { stop_id: stopOf("12677").id, status: "delayed", depart_at: "2026-12-20T07:00", seat_status: "CNF B2 34" }, "a1", NOW) as any;
     expect(r.say).toBe("12677 SBC→ERS now leaves 07:00 (was 06:15).");
+    // Only what was said is saved: the seat change is still news, so the next check says it.
+    expect(stopOf("12677")).toMatchObject({ time: "07:00", seat_status: "WL 12" });
+    const next = recordStatus(kit, { stop_id: stopOf("12677").id, status: "delayed", depart_at: "2026-12-20T07:00", seat_status: "CNF B2 34" }, "a1", NOW) as any;
+    expect(next).toEqual({ ok: true, changed: true, say: "Train 12677 on 20 Dec: now CNF B2 34 (was WL 12)." });
     expect(stopOf("12677")).toMatchObject({ time: "07:00", seat_status: "CNF B2 34" });
+    const again = recordStatus(kit, { stop_id: stopOf("12677").id, status: "delayed", depart_at: "2026-12-20T07:00", seat_status: "CNF B2 34" }, "a1", NOW) as any;
+    expect(again).toEqual({ ok: true, changed: false });
+  });
+  it("a booking whose every stop is cancelled is cancelled", async () => {
+    const { kit, post, stops, bookings } = await boot();
+    await post({ kind: "flight", provider: "IndiGo", ref: "R2", travellers: ["Shiva"], source: "chat", legs: [
+      { number: "6E 2", from: "BLR", to: "COK", depart_at: "2026-12-10T09:00" },
+      { number: "6E 3", from: "COK", to: "BLR", depart_at: "2026-12-12T09:00" },
+    ] });
+    const [a, b] = stops();
+    recordStatus(kit, { stop_id: a.id, status: "cancelled" }, "a1", NOW);
+    expect(bookings()[0].status).toBe("booked");
+    recordStatus(kit, { stop_id: b.id, status: "cancelled" }, "a1", NOW);
+    expect(bookings()[0].status).toBe("cancelled");
   });
   it("an unknown stop is refused through the route and the operation", async () => {
     const { hono, checks } = await boot();
@@ -197,8 +215,16 @@ describe("record_status", () => {
     expect(((await r.json()) as any).ok).toBe(false);
     const op = await agentOps(() => hono).record_status({ stop_id: "nope", status: "on_time" } as any, { agentId: "a1" } as any) as any;
     expect(op.code).toBe("APP_REFUSED");
-    expect(op.error).toContain("nope");
+    expect(op.error).toBe("That check is no longer on this trip; skip it.");
+    expect(op.error).not.toContain("nope");
     expect(checks()).toHaveLength(0);
+  });
+  it("a refusal is for the agent, never the person: the operation and the guide say so", async () => {
+    const manifest = JSON.parse(readFileSync(join(import.meta.dir, "..", "flock.app.json"), "utf8"));
+    const op = manifest.agentInterface.operations.find((o: any) => o.name === "record_status");
+    const rule = "A refusal is for you: fix the call or skip that check; never send it to the person.";
+    expect(op.description).toContain(rule);
+    expect(readFileSync(join(import.meta.dir, "agent-guide.md"), "utf8")).toContain(rule);
   });
   it("record_status through the operation records the check", async () => {
     const { hono, post, stopOf, checks } = await boot();

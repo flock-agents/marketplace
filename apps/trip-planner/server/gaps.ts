@@ -38,7 +38,7 @@ export function findGaps(all: StopRow[]): Gap[] {
     const day = arrivalDay(f);
     if (f.to_place && stays.some((s) => s.place === f.to_place)) continue;
     const stay = stays.find((s) => s.day === day);
-    if (stay && !transitOn(day, f.end_time)) gaps.push({ kind: "no_transfer_from_arrival", day, after_stop_id: f.id, say: `No way from ${f.to_place} to ${stay.title} yet.` });
+    if (stay && !transitOn(day, f.end_time)) gaps.push({ kind: "no_transfer_from_arrival", day, after_stop_id: f.id, say: `No way from ${f.to_place ?? f.title} to ${stay.title} yet.` });
   }
 
   for (const a of stays) {

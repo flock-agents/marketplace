@@ -62,17 +62,23 @@ export function createGeocoder(opts: { fetch?: typeof fetch; minGapMs?: number; 
   };
 }
 
-/** Pins every stop still at `coord = "none"`. A place that is not found falls back to the trip's town, approximate. Returns how many stops changed. */
+/** What to ask the geocoder for a place: a flight's bare 3-letter code ("BLR") is asked as that airport ("BLR airport"). */
+export const queryFor = (kind: string, place: string) => (kind === "flight" && /^[A-Za-z]{3}$/.test(place.trim()) ? `${place.trim()} airport` : place);
+
+/** Pins every stop still at `coord = "none"`. A place (either end of a leg) that is not found falls back to the trip's town,
+ *  and the stop is then approximate. Returns how many stops changed. */
 export async function resolvePins(kit: Kit, geo: Geocoder, destination: string): Promise<number> {
   const todo = kit.db.select().from(stops).where(eq(stops.coord, "none")).all();
   let updated = 0;
   for (const s of todo) {
     try {
-      let point = s.place ? await geo.lookup(s.place) : null;
+      const town = async () => (destination.trim() ? geo.lookup(destination) : null);
+      let point = s.place ? await geo.lookup(queryFor(s.kind, s.place)) : null;
       let coord: "exact" | "approximate" = "exact";
-      if (!point && destination.trim()) { point = await geo.lookup(destination); coord = "approximate"; }
+      if (!point) { point = await town(); coord = "approximate"; }
       if (!point) continue;
-      const to = s.to_place ? await geo.lookup(s.to_place) : null;
+      let to = s.to_place ? await geo.lookup(queryFor(s.kind, s.to_place)) : null;
+      if (s.to_place && !to) { to = await town(); if (to) coord = "approximate"; }
       // The person may have pinned this stop while we were asking: only a stop still unpinned is written.
       const now = kit.db.select().from(stops).where(eq(stops.id, s.id)).get();
       if (!now || now.coord !== "none") continue;

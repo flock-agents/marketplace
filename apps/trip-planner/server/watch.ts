@@ -79,22 +79,25 @@ export function recordStatus(kit: Kit, input: unknown, by: string, now: string =
   const p = input as StatusInput;
   const db = kit.db;
   const stop = db.select().from(stops).where(eq(stops.id, p.stop_id)).get() as StopRow | undefined;
-  if (!stop) return { ok: false, say: `I have no stop ${p.stop_id} on this trip.` };
+  // For the agent only (never sent on): no id in it, so nothing odd reaches the person if it is relayed by mistake.
+  if (!stop) return { ok: false, say: "That check is no longer on this trip; skip it." };
 
   const gate = p.gate?.trim() || undefined;
   const seat = p.seat_status?.trim() || undefined;
   const oldDepart = departOf(stop);
   const route = `${stop.number ?? stop.title} ${stop.place ?? ""}→${stop.to_place ?? ""}`;
-  const patch: Partial<typeof stops.$inferInsert> = {};
-  const lines: string[] = [];   // most important first: cancel > time > seat > gate
+  type Patch = Partial<typeof stops.$inferInsert>;
+  // Each change with its line, most important first: cancel > time > seat > gate. Only the first is said, and only its fields
+  // are saved: a change not said stays different from the stop, so the next check says it.
+  const found: { line: string; patch: Patch }[] = [];
 
   if (p.status === "cancelled" && stop.status !== "cancelled") {
-    patch.status = "cancelled";
-    lines.push(`${route} on ${dMon(stop.day)} is cancelled.`);
+    found.push({ line: `${route} on ${dMon(stop.day)} is cancelled.`, patch: { status: "cancelled" } });
   }
+  let timePatch: Patch | null = null;
   if (p.status !== "cancelled" && p.depart_at && stop.time !== null && p.depart_at !== oldDepart) {
     const newDay = p.depart_at.slice(0, 10);
-    Object.assign(patch, { day: newDay, time: hhmm(p.depart_at), status: "changed" as const });
+    const patch: Patch = { day: newDay, time: hhmm(p.depart_at), status: "changed" };
     // The arrival: as reported, else moved by as much as the departure moved, so it never comes before the departure.
     const oldArrive = stop.end_time ? `${stop.end_day ?? stop.day}T${stop.end_time}` : null;
     const newArrive = p.arrive_at ?? (oldArrive ? fromMinutes(minutes(oldArrive) + minutes(p.depart_at) - minutes(oldDepart)) : null);
@@ -110,29 +113,36 @@ export function recordStatus(kit: Kit, input: unknown, by: string, now: string =
       });
       if (stay) line += ` Check-in at ${stay.title} is ${stay.time}; tell them you'll be late?`;
     }
-    lines.push(line);
+    found.push({ line, patch });
+    timePatch = patch;
   }
   if (p.status !== "cancelled" && seat && seatKey(seat) !== seatKey(stop.seat_status)) {
-    patch.seat_status = seat;
     const was = stop.seat_status ?? "none";
-    lines.push(stop.kind === "train" ? `Train ${stop.number ?? stop.title} on ${dMon(stop.day)}: now ${seat} (was ${was}).` : `${route} on ${dMon(stop.day)}: now ${seat} (was ${was}).`);
+    found.push({ line: stop.kind === "train" ? `Train ${stop.number ?? stop.title} on ${dMon(stop.day)}: now ${seat} (was ${was}).` : `${route} on ${dMon(stop.day)}: now ${seat} (was ${was}).`, patch: { seat_status: seat } });
   }
   if (p.status !== "cancelled" && gate) {
     // Compared with the gate last actually said, so a gate seen early, or beside a bigger change, is still said near departure.
     const gateLine = (g: string) => `${stop.number ?? stop.title} leaves from gate ${g}.`;
     const said = db.select().from(status_checks).where(eq(status_checks.stop_id, stop.id)).orderBy(desc(status_checks.checked_at), sql`rowid desc`).all()
       .find((c) => c.gate && c.said === gateLine(c.gate));
-    const toGo = minutes(patch.day ? `${patch.day}T${patch.time}` : oldDepart) - minutes(now);
-    if (gate !== said?.gate && toGo >= 0 && toGo <= GATE_MIN) lines.push(gateLine(gate));
+    const toGo = minutes(timePatch ? `${timePatch.day}T${timePatch.time}` : oldDepart) - minutes(now);
+    if (gate !== said?.gate && toGo >= 0 && toGo <= GATE_MIN) found.push({ line: gateLine(gate), patch: {} });
   }
 
-  const changed = lines.length > 0;
+  const say = found[0]?.line;
+  const patch: Patch = found[0]?.patch ?? {};
+  const changed = !!say;
+  // A booking whose every stop is now cancelled is cancelled too.
+  const siblings = patch.status === "cancelled" && stop.booking_id ? db.select().from(stops).where(eq(stops.booking_id, stop.booking_id)).all() : [];
+  const bookingCancelled = siblings.length > 0 && siblings.every((s) => s.id === stop.id || s.status === "cancelled");
   const stamp = { updated_by: by, updated_at: new Date().toISOString() };
   kit.sqlite.transaction(() => {
     if (Object.keys(patch).length) db.update(stops).set({ ...patch, ...stamp }).where(eq(stops.id, stop.id)).run();
+    if (bookingCancelled) db.update(bookings).set({ status: "cancelled", ...stamp }).where(eq(bookings.id, stop.booking_id!)).run();
     db.insert(status_checks).values({ booking_id: stop.booking_id, stop_id: stop.id, checked_at: new Date().toISOString(), status: p.status,
-      depart_at: p.depart_at ?? null, arrive_at: p.arrive_at ?? null, gate: gate ?? null, seat_status: seat ?? null, changed, said: lines[0] ?? null, updated_by: by }).run();
+      depart_at: p.depart_at ?? null, arrive_at: p.arrive_at ?? null, gate: gate ?? null, seat_status: seat ?? null, changed, said: say ?? null, updated_by: by }).run();
   })();
   if (Object.keys(patch).length) kit.emitChange("stops", stop.id, "update", by);
-  return changed ? { ok: true, changed, say: lines[0] } : { ok: true, changed };
+  if (bookingCancelled) kit.emitChange("bookings", stop.booking_id!, "update", by);
+  return changed ? { ok: true, changed, say } : { ok: true, changed };
 }

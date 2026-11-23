@@ -48,7 +48,7 @@
     "operations": [
       { "name": "guide", "description": "The full guide for working with this app: read it before importing a booking. {}" },
       { "name": "add_booking", "description": "Import one booking: {kind:'flight'|'train'|'stay'|'other', provider, ref, status?:'booked'|'changed'|'cancelled', travellers:[name], source:'chat'|'email'|'pnr', legs?:[{number?, from, to, depart_at:'YYYY-MM-DDTHH:MM', arrive_at?, seat_status?}], stay?:{name, address?, check_in:'YYYY-MM-DD', check_out, check_in_time?:'HH:MM'}, note?}. Same provider + ref updates the booking. Returns {ok, said}: send that line word for word. A refusal comes back as an error whose message is the app's say line: send that word for word too." },
-      { "name": "record_status", "description": "Record one looked-up status from a watch wake: {stop_id, status:'on_time'|'delayed'|'cancelled'|'rescheduled'|'unknown', depart_at?:'YYYY-MM-DDTHH:MM', arrive_at?, gate?, seat_status?}, using the stop_id from the wake's checks. Returns {ok, changed, say?}: when there is a say line, send it word for word; otherwise send nothing. A refusal comes back as an error whose message is the app's say line." }
+      { "name": "record_status", "description": "Record one looked-up status from a watch wake: {stop_id, status:'on_time'|'delayed'|'cancelled'|'rescheduled'|'unknown', depart_at?:'YYYY-MM-DDTHH:MM', arrive_at?, gate?, seat_status?}, using the stop_id from the wake's checks. Returns {ok, changed, say?}: when there is a say line, send it word for word; otherwise send nothing. A refusal comes back as an error whose message is the app's say line. A refusal is for you: fix the call or skip that check; never send it to the person." }
     ]
   },
   "routines": [
