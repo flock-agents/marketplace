@@ -61,4 +61,5 @@ export const status_checks = sqliteTable("status_checks", {
   gate: text("gate"),
   seat_status: text("seat_status"),
   changed: integer("changed", { mode: "boolean" }).default(false),
+  said: text("said"),                                 // the one line the person was sent for this check, if any
 });

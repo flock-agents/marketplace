@@ -1,5 +1,5 @@
 import { describe, it, expect } from "bun:test";
-import { mkdtempSync } from "fs";
+import { mkdtempSync, readFileSync } from "fs";
 import { join } from "path";
 import { tmpdir } from "os";
 import { Hono } from "hono";
@@ -82,9 +82,16 @@ describe("the trip-watch routine", () => {
     const { calls, ctx } = spy();
     await watchRoutine(kit, () => "/a/t/api", () => NOW)(ctx);
     expect(calls).toHaveLength(1);
-    expect(calls[0][0]).toContain("call record_status once");
+    expect(calls[0][0]).toBe("Bookings to check are below.");
     expect(calls[0][1].api).toBe("/a/t/api");
     expect(calls[0][1].checks.map((c: any) => c.number).sort()).toEqual(["12677", "6E 2"]);
+  });
+
+  it("the manifest routine carries the brief's exact prompt", () => {
+    const manifest = JSON.parse(readFileSync(join(import.meta.dir, "..", "flock.app.json"), "utf8"));
+    const routine = manifest.routines.find((r: any) => r.id === "trip-watch");
+    expect(routine).toMatchObject({ handler: "trip-watch", executionMode: "app-relay", trigger: { type: "schedule", cron: "0 7 * * *" } });
+    expect(routine.prompt).toBe("The trip watch found bookings to check (checks below). For each one, look up its current status on the airline's site or IRCTC (flight number and date, or PNR) and call record_status once with what you found; use status unknown if you cannot tell. If a reply has a say line, send it to the person word for word. Send nothing else.");
   });
 });
 
@@ -132,6 +139,37 @@ describe("record_status", () => {
     await post({ kind: "stay", provider: "Booking.com", ref: "S1", travellers: ["Shiva"], source: "chat", stay: { name: "Tea Valley Resort", address: "Munnar", check_in: "2026-12-10", check_out: "2026-12-12", check_in_time: "12:00" } });
     const r = recordStatus(kit, { stop_id: stopOf("6E 2").id, status: "delayed", depart_at: "2026-12-10T12:00", arrive_at: "2026-12-10T13:30" }, "a1", NOW);
     expect(r).toEqual({ ok: true, changed: true, say: "6E 2 BLR→COK now leaves 12:00 (was 09:00). Check-in at Tea Valley Resort is 12:00; tell them you'll be late?" });
+  });
+  it("a departure change without an arrival moves the arrival by as much", async () => {
+    const { kit, post, stopOf } = await boot();
+    await post(flight("6E 2", "A2", "2026-12-10T22:00", "2026-12-10T23:30"));
+    recordStatus(kit, { stop_id: stopOf("6E 2").id, status: "delayed", depart_at: "2026-12-10T23:15" }, "a1", NOW);
+    expect(stopOf("6E 2")).toMatchObject({ day: "2026-12-10", time: "23:15", end_day: "2026-12-11", end_time: "00:45" });
+  });
+  it("a seat status written another way is not a change", async () => {
+    const { kit, post, stopOf } = await boot();
+    await post(train("12677", "P1", "2026-12-20T06:15", "CNF B2 34"));
+    const r = recordStatus(kit, { stop_id: stopOf("12677").id, status: "on_time", seat_status: "cnf/b2-34" }, "a1", NOW);
+    expect(r).toEqual({ ok: true, changed: false });
+    expect(stopOf("12677").seat_status).toBe("CNF B2 34");
+  });
+  it("an arrival already after check-in is no late-arrival alarm", async () => {
+    const { kit, post, stopOf } = await boot();
+    await post(flight("6E 2", "A2", "2026-12-10T09:00", "2026-12-10T10:30"));
+    await post({ kind: "stay", provider: "Booking.com", ref: "S1", travellers: ["Shiva"], source: "chat", stay: { name: "Tea Valley Resort", address: "Munnar", check_in: "2026-12-10", check_out: "2026-12-12", check_in_time: "10:00" } });
+    const r = recordStatus(kit, { stop_id: stopOf("6E 2").id, status: "delayed", depart_at: "2026-12-10T12:00" }, "a1", NOW);
+    expect(r).toEqual({ ok: true, changed: true, say: "6E 2 BLR→COK now leaves 12:00 (was 09:00)." });
+  });
+  it("a gate beside a time change is said on a later check", async () => {
+    const { kit, post, stopOf } = await boot();
+    await post(flight("6E 2", "A2", "2026-12-10T12:00"));
+    const id = stopOf("6E 2").id;
+    const first = recordStatus(kit, { stop_id: id, status: "delayed", depart_at: "2026-12-10T12:30", gate: "7" }, "a1", "2026-12-10T08:00");
+    expect(first).toEqual({ ok: true, changed: true, say: "6E 2 BLR→COK now leaves 12:30 (was 12:00)." });
+    const next = recordStatus(kit, { stop_id: id, status: "delayed", depart_at: "2026-12-10T12:30", gate: "7" }, "a1", "2026-12-10T09:00");
+    expect(next).toEqual({ ok: true, changed: true, say: "6E 2 leaves from gate 7." });
+    const again = recordStatus(kit, { stop_id: id, status: "delayed", depart_at: "2026-12-10T12:30", gate: "7" }, "a1", "2026-12-10T10:00");
+    expect(again).toEqual({ ok: true, changed: false });
   });
   it("gate alone only near departure", async () => {
     const { kit, post, stopOf, checks } = await boot();
