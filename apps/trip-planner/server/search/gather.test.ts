@@ -295,3 +295,156 @@ describe("ranking a finished run", () => {
     expect([by["6E 3"].state, by["6E 3"].reason]).toEqual(["dropped", "over_budget"]);
   });
 });
+
+// Task 8: the one-line message when a run is done, and the family's "Not this".
+const told = (woken: { name: string; payload: any }[]) => woken.filter((w) => w.name === "tell-person").map((w) => w.payload.text);
+const post = (hono: Hono, path: string, body: unknown, method = "POST") =>
+  hono.request(path, { method, headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+
+describe("telling the person and the shortlist", () => {
+  it("done run tells the person once", async () => {
+    const { kit, deps, woken, run } = await boot(stayApi());
+    brief(kit, { stay_sites: ["google"] });
+    const { run_id } = await startSearch(kit, deps, "stay") as any;
+    expect(told(woken)).toEqual(["Found 5 stays for Munnar, take a look."]);
+    expect(run(run_id).said).toBe("Found 5 stays for Munnar, take a look.");
+    // finishIfDone is called often (the sweep, GET /api/search/:run): never a second message.
+    await finishIfDone(kit, deps, run_id);
+    await seams.sayRunDone(kit, deps, run(run_id));
+    expect(told(woken)).toEqual(["Found 5 stays for Munnar, take a look."]);
+  });
+
+  it("line names missed sites", async () => {
+    const { kit, deps, woken } = await boot(stayApi());
+    brief(kit, { stay_sites: ["google", "airbnb", "booking"] });
+    const { run_id } = await startSearch(kit, deps, "stay") as any;
+    await addCandidates(kit, deps, { run_id, site: "airbnb", done: true, items: [], note: "Airbnb asked for a sign-in." }, "agent:a");
+    expect(told(woken)).toEqual([]);
+    await addCandidates(kit, deps, { run_id, site: "booking", done: true, items: [] }, "agent:a");
+    expect(told(woken)).toEqual(["Found 5 stays for Munnar, take a look. (Couldn't search Airbnb and Booking.)"]);
+  });
+
+  it("nothing shown: no message, said stays empty", async () => {
+    const { kit, deps, woken, run } = await boot(fakeApi({ hotels: async () => ({ ok: true, items: [] }) }));
+    brief(kit, { stay_sites: ["google"] });
+    const { run_id } = await startSearch(kit, deps, "stay") as any;
+    expect(run(run_id).status).toBe("done");
+    expect(told(woken)).toEqual([]);
+    expect(run(run_id).said).toBeNull();
+  });
+
+  it("a travel run done soon after the stay run names both", async () => {
+    const leg = (number: string, from: string, to: string, day: string): CandidateInput => ({
+      kind: "flight", name: number, offer: { site: "makemytrip", price_total: 16000, url: `https://m/${number}` },
+      trip: { number, carrier: "IndiGo", from, to, depart_at: `${day}T06:05`, arrive_at: `${day}T07:20`, stops: 0, duration_min: 75 },
+    });
+    const { kit, deps, woken, run } = await boot(stayApi());
+    brief(kit, { stay_sites: ["google"], from_place: "Bangalore", travel_modes: ["flight"], flight_budget_per_person: 8000, travel_sites: ["makemytrip"] });
+    await startSearch(kit, deps, "stay");
+    const { run_id } = await startSearch(kit, deps, "travel") as any;
+    await addCandidates(kit, deps, { run_id, site: "makemytrip", done: true, items: [leg("6E 1", "BLR", "COK", "2026-12-20"), leg("6E 9", "COK", "BLR", "2026-12-24")] }, "agent:a");
+    expect(told(woken)).toEqual(["Found 5 stays for Munnar, take a look.", "Found 5 stays and 2 flights for Munnar, take a look."]);
+    expect(run(run_id).said).toBe("Found 5 stays and 2 flights for Munnar, take a look.");
+  });
+
+  it("a stay run older than 30 minutes is left out of the travel line", async () => {
+    const { kit, deps, woken } = await boot(stayApi());
+    brief(kit, { stay_sites: ["google"], from_place: "Bangalore", travel_modes: ["flight"], flight_budget_per_person: 8000, travel_sites: ["makemytrip"] });
+    const stayRun = await startSearch(kit, deps, "stay") as any;
+    kit.db.update(schema.search_runs).set({ updated_at: new Date(Date.now() - 31 * 60_000).toISOString() } as any).where(eq(schema.search_runs.id, stayRun.run_id)).run();
+    const { run_id } = await startSearch(kit, deps, "travel") as any;
+    await addCandidates(kit, deps, { run_id, site: "makemytrip", done: true, items: [{
+      kind: "flight", name: "6E 1", offer: { site: "makemytrip", price_total: 16000, url: "https://m/1" },
+      trip: { number: "6E 1", carrier: "IndiGo", from: "BLR", to: "COK", depart_at: "2026-12-20T06:05", arrive_at: "2026-12-20T07:20", stops: 0, duration_min: 75 },
+    }] }, "agent:a");
+    expect(told(woken).at(-1)).toBe("Found 1 flight for Munnar, take a look.");
+  });
+
+  it("rejected stays never come back", async () => {
+    let items: CandidateInput[] = [...SEVEN.slice(0, 4), rated("The Misty Hills Resort", 4050)];
+    const { kit, deps, hono } = await boot(fakeApi({ hotels: async () => ({ ok: true, items }) }));
+    brief(kit, { stay_sites: ["google", "booking"] });
+    const first = await startSearch(kit, deps, "stay") as any;
+    await addCandidates(kit, deps, { run_id: first.run_id, site: "booking", done: true, items: [] }, "agent:a");
+    let view = await (await hono.request("/api/shortlist")).json() as any;
+    const misty = view.stay.cards.find((c: any) => c.name === "The Misty Hills Resort");
+    expect(misty).toBeTruthy();
+    const res = await post(hono, `/api/candidates/${misty.id}`, { state: "rejected" });
+    expect(res.status).toBe(200);
+    expect((kit.db.select().from(schema.rejections).all() as any[]).map((r) => [r.kind, r.key])).toEqual([["stay", "misty hills"]]);
+
+    // A later run: the same hotel comes from another site under a slightly different name.
+    items = SEVEN.slice(0, 4);
+    const second = await startSearch(kit, deps, "stay") as any;
+    await addCandidates(kit, deps, { run_id: second.run_id, site: "booking", done: true, items: [
+      { kind: "stay", name: "Misty Hills", rating: 9.2, reviews: 300, offer: { site: "booking", price_total: 15000, url: "https://b/misty" } },
+    ] }, "agent:a");
+    view = await (await hono.request("/api/shortlist")).json() as any;
+    expect(view.stay.run.id).toBe(second.run_id);
+    expect(view.stay.cards.map((c: any) => c.name)).toEqual(["Alpha Stay", "Bravo Stay", "Charlie Stay", "Delta Stay"]);
+    const again = (kit.db.select().from(schema.candidates).where(eq(schema.candidates.run_id, second.run_id)).all() as any[]).find((r) => r.name === "Misty Hills");
+    expect([again.state, again.reason]).toEqual(["dropped", "rejected"]);
+  });
+
+  it("shortlisting moves a card to the shortlist; bad states are refused", async () => {
+    const { kit, deps, hono } = await boot(stayApi());
+    brief(kit, { stay_sites: ["google"] });
+    await startSearch(kit, deps, "stay");
+    let view = await (await hono.request("/api/shortlist")).json() as any;
+    const alpha = view.stay.cards[0];
+    expect((await post(hono, `/api/candidates/${alpha.id}`, { state: "shortlisted" })).status).toBe(200);
+    view = await (await hono.request("/api/shortlist")).json() as any;
+    expect(view.stay.shortlisted.map((c: any) => c.name)).toEqual(["Alpha Stay"]);
+    expect(view.stay.cards.map((c: any) => c.name)).not.toContain("Alpha Stay");
+    expect(view.stay.shortlisted[0].offers[0].site).toBe("google");
+    expect((await post(hono, `/api/candidates/${alpha.id}`, { state: "booked" })).status).toBe(400);
+    expect((await post(hono, `/api/candidates/nope`, { state: "shown" })).status).toBe(404);
+    // Undoing a "Not this" takes the rejection away.
+    await post(hono, `/api/candidates/${alpha.id}`, { state: "rejected" });
+    expect(kit.db.select().from(schema.rejections).all().length).toBe(1);
+    await post(hono, `/api/candidates/${alpha.id}`, { state: "shown" });
+    expect(kit.db.select().from(schema.rejections).all().length).toBe(0);
+  });
+
+  it("shortlist shows the run, travel grouped way out then way back, and activities", async () => {
+    const leg = (number: string, from: string, to: string, day: string, total: number): CandidateInput => ({
+      kind: "flight", name: number, offer: { site: "makemytrip", price_total: total, url: `https://m/${number}` },
+      trip: { number, carrier: "IndiGo", from, to, depart_at: `${day}T06:05`, arrive_at: `${day}T07:20`, stops: 0, duration_min: 75 },
+    });
+    const { kit, deps, hono } = await boot();
+    brief(kit, { stay_sites: ["google", "booking"], from_place: "Bangalore", travel_modes: ["flight"], flight_budget_per_person: 8000, travel_sites: ["makemytrip"] });
+    let view = await (await hono.request("/api/shortlist")).json() as any;
+    expect(view.stay).toEqual({ run: null, cards: [], shortlisted: [], missed_sites: [], stale: false });
+    expect(Array.isArray(view.activities)).toBe(true);
+
+    const stayRun = await startSearch(kit, deps, "stay") as any;
+    view = await (await hono.request("/api/shortlist")).json() as any;
+    expect(view.stay.run).toMatchObject({ id: stayRun.run_id, status: "gathering", pending_sites: ["booking"], missed_sites: [], sites_total: 1 });
+
+    const { run_id } = await startSearch(kit, deps, "travel") as any;
+    await addCandidates(kit, deps, { run_id, site: "makemytrip", done: true, items: [
+      leg("6E 9", "COK", "BLR", "2026-12-24", 15000), leg("6E 1", "BLR", "COK", "2026-12-20", 20000), leg("6E 3", "BLR", "COK", "2026-12-20", 16000),
+    ] }, "agent:a");
+    view = await (await hono.request("/api/shortlist")).json() as any;
+    expect(view.travel.run).toMatchObject({ id: run_id, status: "done" });
+    expect(view.travel.cards.map((c: any) => [c.name, c.direction, c.rank])).toEqual([["6E 3", "out", 1], ["6E 1", "out", 2], ["6E 9", "back", 1]]);
+    expect(view.travel.stale).toBe(false);
+    expect(view.trip).toMatchObject({ place: "Munnar", nights: 4, travellers: 4, stay_budget_per_night: 6000 });
+  });
+
+  it("approving an activity after a done stay run makes it stale", async () => {
+    const { kit, deps, hono } = await boot(stayApi());
+    brief(kit, { stay_sites: ["google"] });
+    await post(hono, "/api/activities/suggestions", { items: [{ name: "Honey farm", why: "Kids see the bees." }] });
+    await startSearch(kit, deps, "stay");
+    let view = await (await hono.request("/api/shortlist")).json() as any;
+    expect(view.stay.stale).toBe(false);
+    const honey = view.activities.find((a: any) => a.name === "Honey farm");
+    expect(honey.status).toBe("suggested");
+    await new Promise((r) => setTimeout(r, 5));
+    expect((await post(hono, `/api/_data/activities/${honey.id}`, { status: "approved" }, "PATCH")).status).toBe(200);
+    view = await (await hono.request("/api/shortlist")).json() as any;
+    expect(view.stay.stale).toBe(true);
+    expect(view.travel.stale).toBe(false);
+  });
+});

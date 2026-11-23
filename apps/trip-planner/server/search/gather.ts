@@ -9,6 +9,7 @@ import { applyFilters } from "./filters";
 import { deepLook } from "./deep";
 import { rankStays, rankTravel, nightsOf } from "./rank";
 import { search_runs, candidates, rejections } from "./schema";
+import { tellRunDone } from "./shortlist";
 import type { SearchDeps } from "./routes";
 import type { ApiResult, CandidateInput, CandidateRow, SearchApi } from "./types";
 
@@ -245,8 +246,10 @@ export async function rankRun(kit: K, deps: SearchDeps, run: Record<string, any>
 /** The seams finishIfDone calls, kept on one object so a test can make ranking throw. */
 export const seams = { rankRun, sayRunDone };
 
-/** Task 8 seam: tell the person the run is done (the WhatsApp line). A no-op until then. */
-export async function sayRunDone(_kit: K, _deps: SearchDeps, _run: Record<string, any>): Promise<void> {}
+/** Tells the person the run is done (the one line, through intent tell-person), once per run. */
+export async function sayRunDone(kit: K, deps: SearchDeps, run: Record<string, any>): Promise<void> {
+  await tellRunDone(kit, use(deps).intent, run);
+}
 
 /** When every site is done or the deadline has passed: leftovers become missed, the run is ranked, then done. Safe to call often. */
 export async function finishIfDone(kit: K, deps: SearchDeps, run_id: string, now: Date = use(deps).now()): Promise<Record<string, any> | undefined> {

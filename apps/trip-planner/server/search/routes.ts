@@ -3,6 +3,7 @@ import type { Kit } from "@flock/app-kit";
 import { readBrief, setBrief, missingForStay, missingForTravel } from "./brief";
 import { startSearch, addCandidates, finishIfDone, runView } from "./gather";
 import type { SearchApi } from "./types";
+import { shortlistView, setCandidateState } from "./shortlist";
 import { suggestActivities, addActivitySuggestions, SuggestionsInput, type ActivityDeps } from "./activities";
 
 /** What the search lane is given: each optional so a test (or an older Flock) can leave it out. */
@@ -89,9 +90,19 @@ export function mountActivityRoutes(hono: Hono<any>, kit: Kit, deps: SearchDeps)
   });
 }
 
+export function mountShortlistRoutes(hono: Hono<any>, kit: Kit) {
+  hono.get("/api/shortlist", (c) => c.json(shortlistView(kit)));
+  hono.post("/api/candidates/:id", async (c) => {
+    const body = await readJson(c);
+    const res = setCandidateState(kit, c.req.param("id"), typeof body?.state === "string" ? body.state : "", by((n) => c.req.header(n)));
+    return res.ok ? c.json(res) : c.json({ ok: false, say: res.say }, res.status);
+  });
+}
+
 /** Everything the search lane serves. */
 export function searchRoutes(hono: Hono<any>, kit: Kit, deps: SearchDeps = {}) {
   mountBriefRoutes(hono, kit, deps);
   mountGatherRoutes(hono, kit, deps);
   mountActivityRoutes(hono, kit, deps);
+  mountShortlistRoutes(hono, kit);
 }
