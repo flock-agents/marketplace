@@ -62,6 +62,7 @@ function siteOfUrl(url: unknown): string {
   } catch { return "web"; }
 }
 
+const keep = <T>(xs: (T | null)[]) => xs.filter((x): x is T => x !== null);
 const num = (x: unknown) => (typeof x === "number" && Number.isFinite(x) ? x : undefined);
 const isTier = (x: unknown): x is RatingTier => (RATING_TIERS as readonly unknown[]).includes(x);
 
@@ -106,29 +107,40 @@ export function hotelToCandidates(o: any, q: { place: string; check_in: string; 
   } }];
 }
 
-/**
- * A lane F FlightOption as a flight candidate: its outbound leg (searches are one way per direction, so there is no
- * inbound), number and carrier from the leg's first segment. Null without a price or an outbound leg.
- * The price is the total for every traveller in the request, i.e. the whole ticket.
- */
-export function flightToCandidate(o: any, q: { from: string; to: string; date: string }): CandidateInput | null {
-  const leg = o?.outbound;
-  const segs = Array.isArray(leg?.segments) ? leg.segments : [];
-  if (!leg || typeof o.price !== "number" || !Number.isFinite(o.price)) return null;
+/** One leg of a lane F FlightOption as a flight candidate: number and carrier from the leg's first segment. Null without the leg. */
+function legToCandidate(leg: any, price: number, site: string, url: string): CandidateInput | null {
+  if (!leg || typeof leg !== "object") return null;
+  const segs = Array.isArray(leg.segments) ? leg.segments : [];
   const first = segs[0] ?? {};
   const number = String(first.flight_number ?? "");
   const carrier = String(first.airline ?? "");
   const duration = num(leg.duration_min) ?? segs.reduce((t: number, x: any) => t + (num(x?.duration_min) ?? 0), 0);
-  const hasUrl = typeof o.url === "string" && o.url;
+  // Baggage is not in Parallel's answer: baggage_kg stays unknown.
   return {
     kind: "flight",
     name: [carrier, number].filter(Boolean).join(" ") || `${leg.from}→${leg.to}`,
     trip: { number, carrier, from: leg.from, to: leg.to, depart_at: leg.depart_at, arrive_at: leg.arrive_at, stops: num(leg.stops) ?? Math.max(0, segs.length - 1), duration_min: duration },
-    offer: { site: hasUrl ? siteOfUrl(o.url) : "google", price_total: o.price, url: hasUrl ? o.url : googleFlightsUrl(q.from, q.to, q.date), api: true },
+    offer: { site, price_total: price, url, api: true },
   };
 }
 
-const keep = <T>(xs: (T | null)[]) => xs.filter((x): x is T => x !== null);
+/**
+ * A lane F FlightOption as flight candidates. The price is the total for every traveller in the request (the whole
+ * party's ticket). Searches are one way per direction, so an option normally has only `outbound`: one candidate at
+ * the full price. An option that also carries `inbound` (Parallel answered with a round trip) gives two candidates,
+ * the outbound leg and the inbound leg, each priced at HALF the round-trip total: an approximation, since the real
+ * one-way fares need not split evenly. None without a price or an outbound leg.
+ */
+export function flightToCandidates(o: any, q: { from: string; to: string; date: string }): CandidateInput[] {
+  if (!o?.outbound || typeof o.price !== "number" || !Number.isFinite(o.price)) return [];
+  const hasUrl = typeof o.url === "string" && !!o.url;
+  const site = hasUrl ? siteOfUrl(o.url) : "google";
+  const url = hasUrl ? o.url : googleFlightsUrl(q.from, q.to, q.date);
+  const round = !!o.inbound && typeof o.inbound === "object";
+  const price = round ? o.price / 2 : o.price;
+  return keep([legToCandidate(o.outbound, price, site, url), round ? legToCandidate(o.inbound, price, site, url) : null]);
+}
+
 
 /** The search lane's SearchApi over lane F's platform.search. */
 export function adaptSearch(search: LaneFSearch): SearchApi {
@@ -138,10 +150,10 @@ export function adaptSearch(search: LaneFSearch): SearchApi {
       (d) => (Array.isArray(d?.options) ? d.options : []).flatMap((o: any) => hotelToCandidates(o, q))),
     flights: (q) => call(search, "flights",
       { origins: [q.from], destinations: [q.to], departure_date: q.date, ...(q.return_date ? { return_date: q.return_date } : {}), adults: q.adults, children: q.children, currency: q.currency },
-      (d) => keep((d?.options ?? []).map((o: any) => flightToCandidate(o, q)))),
-    web: (q) => call(search, "web", { query: q.query, num: Math.min(10, q.max) },
+      (d) => (Array.isArray(d?.options) ? d.options : []).flatMap((o: any) => flightToCandidates(o, q))),
+    web: (q) => call(search, "web", { query: q.query, num: Math.min(10, q.max), ...(q.queries?.length ? { search_queries: q.queries.slice(0, 3) } : {}) },
       (d) => (d?.results ?? []).map((r: any) => ({ title: r.title, url: r.url, text: r.snippet ?? "" }))),
-    places: (q) => call(search, "places", { query: q.query, ...(q.near ? { location: q.near } : {}) },
+    places: (q) => call(search, "places", { query: q.query, ...(q.near ? { location: q.near } : {}), ...(q.max ? { max_results: Math.min(20, q.max) } : {}) },
       (d) => {
         const list = Array.isArray(d?.options) ? d.options : Array.isArray(d?.places) ? d.places : Array.isArray(d?.results) ? d.results : [];
         return list.filter((p: any) => p && typeof p.name === "string" && p.name).map((p: any) => ({

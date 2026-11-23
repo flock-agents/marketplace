@@ -34,8 +34,9 @@ export type ApiResult<T> = { ok: true; items: T } | { ok: false; code: "unavaila
 export type SearchApi = {
   hotels(q: { place: string; check_in: string; check_out: string; adults: number; children_ages: number[]; currency: "INR" }): Promise<ApiResult<CandidateInput[]>>;
   flights(q: { from: string; to: string; date: string; return_date?: string; adults: number; children: number; currency: "INR" }): Promise<ApiResult<CandidateInput[]>>;
-  web(q: { query: string; max: number }): Promise<ApiResult<{ title: string; url: string; text: string }[]>>;
-  places(q: { query: string; near?: string }): Promise<ApiResult<{ name: string; lat?: number; lng?: number; address?: string }[]>>;
+  /** `queries` (1 to 3 short keyword searches) are sent as Parallel's search_queries; `query` stays the fallback. */
+  web(q: { query: string; max: number; queries?: string[] }): Promise<ApiResult<{ title: string; url: string; text: string }[]>>;
+  places(q: { query: string; near?: string; max?: number }): Promise<ApiResult<{ name: string; lat?: number; lng?: number; address?: string }[]>>;
 };
 
 /**
