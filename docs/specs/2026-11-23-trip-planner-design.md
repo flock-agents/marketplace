@@ -236,3 +236,7 @@ Parallel (parallel.ai) has its own Hotels and Flights APIs with live prices, so 
 - **Search** (`/v1/search`): activities, reviews, neighbourhoods.
 - **Rating is two steps:** Parallel gives only a rating tier (fair / good / great / excellent), no number or review count. First pass keeps great and excellent (after the budget filter); the per-site numeric bar (8.0/10, 4.0/5, Airbnb 4.7/5, ≥20 reviews) is applied in the deep look, from the finalists' seller pages the agent opens through Parallel's offer links. Hotel details by token are gone.
 - Placeholder prices: hotels 10, flights 10, places 5, web 5 credits.
+
+## Amendment 2026-11-24: no ranking by photos yet (owner)
+
+Real Parallel answers (12–14 Dec Munnar test): 40 hotels in 2.4 s, offers mostly from Booking.com and Airbnb only, usually one photo each. The owner decided: **photos are not used for ranking** until a vision or decision model is added. Ranking is in code: numeric rating (from the finalists' seller pages, else Parallel's tier) → nearness to approved activities → price as tie-breaker, with the one-line why built from those facts. **Photos are shown**: every option shows Parallel's photos plus any the agent collects while visiting the booking sites (URLs only, not stored, placeholder when a link has expired).
