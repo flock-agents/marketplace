@@ -20,8 +20,8 @@
 .tp-pin-wrap { background: none; border: 0; }
 .tp-pin {
   display: flex; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: var(--radius-pill);
-  background: var(--accent); color: var(--surface-1); border: 2px solid var(--surface-1);
+  background: var(--accent); color: var(--surface); border: 2px solid var(--surface);
   font-size: 12px; font-weight: 600; box-sizing: border-box;
 }
-.tp-pin-approx { background: var(--surface-1); color: var(--accent); border: 2px dashed var(--accent); }
+.tp-pin-approx { background: var(--surface); color: var(--accent); border: 2px dashed var(--accent); }
 .tp-leg { stroke: var(--accent); }

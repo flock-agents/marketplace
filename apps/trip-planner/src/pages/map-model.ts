@@ -20,7 +20,7 @@ export function buildMapModel(days: ItineraryDay[], day: string | "all"): MapMod
         if (shown) pins.push({ n, stop_id: s.id, lat: s.lat, lng: s.lng, title: s.title, approximate: s.coord === "approximate" });
       }
       const style = LEG_STYLE[s.kind];
-      if (shown && style && s.lat != null && s.lng != null && s.to_lat != null && s.to_lng != null) {
+      if (shown && style && s.coord !== "none" && s.lat != null && s.lng != null && s.to_lat != null && s.to_lng != null) {
         legs.push({ from: [s.lat, s.lng], to: [s.to_lat, s.to_lng], style });
       }
     }

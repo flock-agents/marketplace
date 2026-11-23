@@ -11,14 +11,30 @@ const DASH: Record<string, string | undefined> = { air: "8 8", rail: undefined, 
 
 export function MapPage() {
   const trip = useApi<Itinerary>("itinerary", ["stops"]);
-  const [day, setDay] = useState<string>("all");
+  const [picked, setDay] = useState<string>("all");
   const days = trip.data?.days ?? [];
+  // A day that has gone from the trip (a live update) falls back to all days.
+  const day = picked === "all" || days.some((d) => d.day === picked) ? picked : "all";
   const model = useMemo(() => buildMapModel(days, day), [trip.data, day]);
   const el = useRef<HTMLDivElement>(null);
   const map = useRef<L.Map | null>(null);
   const layer = useRef<L.LayerGroup | null>(null);
+  const fitted = useRef<string | null>(null);
+  // True from dragstart until the new position is saved: a live update must not redraw (and destroy) the marker in hand.
+  const dragging = useRef(false);
+  const [settled, setSettled] = useState(0);
   const [moveError, setMoveError] = useState<string | null>(null);
   const hasMap = model.pins.length > 0 || model.legs.length > 0;
+
+  useEffect(() => { if (picked !== day) setDay("all"); }, [picked, day]);
+  useEffect(() => {
+    setMoveError(null);
+  }, [day]);
+  useEffect(() => {
+    if (!moveError) return;
+    const t = setTimeout(() => setMoveError(null), 6000);
+    return () => clearTimeout(t);
+  }, [moveError]);
 
   // The map lives as long as the page; the pins and legs are redrawn into a layer.
   useEffect(() => {
@@ -27,13 +43,14 @@ export function MapPage() {
     L.tileLayer(TILES, { attribution: ATTRIBUTION, maxZoom: 19 }).addTo(m);
     map.current = m;
     layer.current = L.layerGroup().addTo(m);
+    fitted.current = null;
     m.setView([20, 0], 2);
     return () => { m.remove(); map.current = null; layer.current = null; };
   }, [hasMap]);
 
   useEffect(() => {
     const m = map.current, g = layer.current;
-    if (!m || !g) return;
+    if (!m || !g || dragging.current) return;
     g.clearLayers();
     for (const l of model.legs) L.polyline([l.from, l.to], { className: `tp-leg tp-leg-${l.style}`, weight: 3, dashArray: DASH[l.style] }).addTo(g);
     for (const p of model.pins) {
@@ -42,15 +59,20 @@ export function MapPage() {
       const pop = document.createElement("div");
       pop.textContent = p.approximate ? `${p.title} (approx.)` : p.title;
       marker.bindPopup(pop);
+      let start = marker.getLatLng();
+      marker.on("dragstart", () => { dragging.current = true; start = marker.getLatLng(); });
       marker.on("dragend", () => {
         const { lat, lng } = marker.getLatLng();
         kitFetch(`_data/stops/${encodeURIComponent(p.stop_id)}`, { method: "PATCH", body: JSON.stringify({ lat, lng, coord: "exact" }) })
           .then(() => setMoveError(null))
-          .catch(() => { setMoveError("Couldn't save the new position"); marker.setLatLng([p.lat, p.lng]); });
+          .catch(() => { setMoveError("Couldn't save the new position"); marker.setLatLng(start); })
+          .finally(() => { dragging.current = false; setSettled((n) => n + 1); });
       });
     }
-    if (model.bounds) m.fitBounds(model.bounds, { padding: [32, 32], maxZoom: 14 });
-  }, [model, hasMap]);
+    // Zoom and pan are the person's own: fit only on the first draw and when the day or the set of places changes, not when a pin merely moves.
+    const key = `${day}|${model.pins.map((p) => p.stop_id).join(",")}|${model.legs.length}`;
+    if (model.bounds && fitted.current !== key) { fitted.current = key; m.fitBounds(model.bounds, { padding: [32, 32], maxZoom: 14 }); }
+  }, [model, hasMap, day, settled]);
 
   return (
     <Page title={label("title.map", "Map")}>

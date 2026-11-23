@@ -31,7 +31,7 @@ describe("buildMapModel", () => {
     const e = { lat: 1, lng: 2, to_lat: 3, to_lng: 4 };
     const days = [day("2026-12-10", [
       stop({ kind: "flight", ...e }), stop({ kind: "train", ...e }), stop({ kind: "transit", ...e }),
-      stop({ kind: "flight", ...e, status: "cancelled" }), stop({ kind: "train", lat: 1, lng: 2 }), stop({ kind: "activity", ...e })])];
+      stop({ kind: "flight", ...e, status: "cancelled" }), stop({ kind: "train", lat: 1, lng: 2 }), stop({ kind: "flight", ...e, coord: "none" }), stop({ kind: "activity", ...e })])];
     expect(buildMapModel(days, "all").legs.map((l) => l.style)).toEqual(["air", "rail", "road"]);
     expect(buildMapModel(days, "all").legs[0]).toEqual({ from: [1, 2], to: [3, 4], style: "air" });
   });
