@@ -108,4 +108,21 @@ describe("filters", () => {
     const r = applyFilters([stay({ id: "bad", name: "Splifted Elderberry Inn" }), stay({ id: "good", name: "Hill Lift Lodge" })], b, new Set(), 2);
     expect(ids(r.passed)).toEqual(["good"]);
   });
+  test("a tier-only rating must be great or excellent", () => {
+    const tier = (id: string, rating_tier: string | null) => stay({ id, rating: null, reviews: null, rating_site: null, rating_tier });
+    const r = applyFilters([tier("ex", "excellent"), tier("gr", "great"), tier("gd", "good"), tier("fa", "fair"), stay({ id: "num" })], brief, new Set(), 2);
+    expect(ids(r.passed)).toEqual(["ex", "gr", "num"]);
+    expect(r.dropped).toEqual([{ id: "gd", reason: "rating" }, { id: "fa", reason: "rating" }]);
+    expect(r.passed.every((c) => !(c.labels as string[]).includes("few_reviews"))).toBe(true);
+  });
+  test("a numeric rating is judged on its number even when a tier is set", () => {
+    const r = applyFilters([stay({ id: "low", rating: 7, rating_tier: "excellent" }), stay({ id: "ok", rating_tier: "fair" })], brief, new Set(), 2);
+    expect(ids(r.passed)).toEqual(["ok"]);
+    expect(r.dropped).toEqual([{ id: "low", reason: "rating" }]);
+  });
+  test("budget still comes before the tier", () => {
+    const r = applyFilters([stay({ id: "dear", rating: null, reviews: null, rating_tier: "excellent", offers: [{ site: "booking", price_total: 40000, url: "u" }] }), stay({ id: "ok", rating: null, reviews: null, rating_tier: "great" })], brief, new Set(), 2);
+    expect(ids(r.passed)).toEqual(["ok"]);
+    expect(r.dropped).toEqual([{ id: "dear", reason: "over_budget" }]);
+  });
 });

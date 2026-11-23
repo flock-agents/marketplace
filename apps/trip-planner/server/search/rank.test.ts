@@ -275,3 +275,16 @@ describe("rank details", () => {
     expect((out.find((r) => r.id === "pn")!.scores as any).price_per_night).toBe(5000);
   });
 });
+
+describe("rank tiers", () => {
+  it("a tier-only rating orders by its proxy and the why line names the tier", async () => {
+    const tierOnly = (id: string, tier: string, perNight = 6000): CandidateRow => ({ ...stay(id, { rating: null, reviews: null, perNight }), rating_site: null, rating_tier: tier as CandidateRow["rating_tier"] });
+    // excellent counts as 9, great as 8: a numeric 8.6 sits between them.
+    const rows = [tierOnly("g", "great", 5000), stay("n", { rating: 8.6 }), tierOnly("e", "excellent", 7000)];
+    const out = await rankStays(rows, BRIEF, undefined);
+    expect(order(out)).toEqual(["e", "n", "g"]);
+    const e = out.find((r) => r.id === "e")!;
+    expect(e.why).toBe("Rated excellent · 20 min from your plans · ₹7,000/night (₹1,000 under budget). Photos not checked.");
+    expect(out.find((r) => r.id === "n")!.why).toStartWith("8.6/10 from 200 reviews");
+  });
+});

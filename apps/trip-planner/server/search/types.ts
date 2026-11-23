@@ -1,5 +1,10 @@
 /** One price for a candidate from one site. */
-export type Offer = { site: string; price_total: number; price_per_night?: number; points_price?: string; url: string; cancellation?: string; member_price?: boolean };
+/** `api` marks a price the search API found (one of Parallel's sellers), so it is never taken for a site job's answer. */
+export type Offer = { site: string; price_total: number; price_per_night?: number; points_price?: string; url: string; cancellation?: string; member_price?: boolean; api?: boolean };
+
+/** Parallel's word for a stay's rating, in place of a number. */
+export type RatingTier = "fair" | "good" | "great" | "excellent";
+export const RATING_TIERS: readonly RatingTier[] = ["fair", "good", "great", "excellent"];
 
 export type Photo = { url: string; room?: boolean };
 export type RecentReview = { text: string; date?: string };
@@ -14,6 +19,9 @@ export type CandidateInput = {
   /** Scale of `rating`. Absent means 10, the scale the table stores. */
   rating_scale?: 5 | 10;
   reviews?: number;
+  /** The search API's tier, when it gives no number. */
+  rating_tier?: RatingTier;
+  property_type?: "hotel" | "vacation_rental";
   offer: Offer;
   photos?: Photo[];
   recent_reviews?: RecentReview[];
@@ -25,9 +33,9 @@ export type ApiResult<T> = { ok: true; items: T } | { ok: false; code: "unavaila
 
 export type SearchApi = {
   hotels(q: { place: string; check_in: string; check_out: string; adults: number; children_ages: number[]; currency: "INR" }): Promise<ApiResult<CandidateInput[]>>;
-  hotel(q: { property_token: string; check_in: string; check_out: string; adults: number; children_ages?: number[] }): Promise<ApiResult<{ photos: Photo[]; recent_reviews: RecentReview[]; lat?: number; lng?: number }>>;
   flights(q: { from: string; to: string; date: string; return_date?: string; adults: number; children: number; currency: "INR" }): Promise<ApiResult<CandidateInput[]>>;
   web(q: { query: string; max: number }): Promise<ApiResult<{ title: string; url: string; text: string }[]>>;
+  places(q: { query: string; near?: string }): Promise<ApiResult<{ name: string; lat?: number; lng?: number; address?: string }[]>>;
 };
 
 /**
@@ -47,6 +55,8 @@ export type CandidateRow = {
   rating: number | null;
   rating_site: string | null;
   reviews: number | null;
+  /** The best tier any source gave (null when none did). Optional so older fixtures need not carry it. */
+  rating_tier?: RatingTier | null;
   offers: Offer[];
   photos: Photo[];
   recent_reviews: RecentReview[];

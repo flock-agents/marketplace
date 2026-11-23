@@ -3,6 +3,7 @@ import { eq, and } from "drizzle-orm";
 import type { Kit } from "@flock/app-kit";
 import { activities, search_runs } from "./schema";
 import { readBrief } from "./brief";
+import type { SearchApi } from "./types";
 
 export const SUGGEST_ACTIVITIES_INTENT = "suggest-activities";
 export const SUGGESTIONS_API = "/api/activities/suggestions";
@@ -20,6 +21,25 @@ export interface ActivityDeps {
 }
 
 type Db = Pick<Kit, "db" | "emitChange">;
+type Geocode = NonNullable<ActivityDeps["geocode"]>;
+
+/**
+ * Coordinates for an activity: the search API's places near the trip's place first (the first match with
+ * coordinates), else the free fallback geocoder (OSM, lane A). A failed or empty places answer falls through.
+ */
+export function placesGeocoder(api: Pick<SearchApi, "places"> | undefined, near: () => string | null | undefined, fallback: Geocode): Geocode {
+  return async (q) => {
+    if (api) {
+      try {
+        const place = near()?.trim();
+        const r = await api.places({ query: q, ...(place ? { near: place } : {}) });
+        const hit = r.ok ? r.items.find((p) => typeof p.lat === "number" && typeof p.lng === "number") : undefined;
+        if (hit) return { lat: hit.lat!, lng: hit.lng! };
+      } catch { /* fall back */ }
+    }
+    return fallback(q);
+  };
+}
 
 /** Wake the agent to suggest things to do, telling it what is already approved or rejected. */
 export async function suggestActivities(kit: Pick<Kit, "db">, deps: ActivityDeps): Promise<{ ok: true } | { ok: false; say: string }> {

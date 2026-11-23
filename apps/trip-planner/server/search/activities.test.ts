@@ -8,7 +8,7 @@ import * as schema from "../db/schema";
 import { seed } from "../db/seed";
 import { SETTINGS, PRIVATE_TABLES, SERVER_COLUMNS } from "../db/constants";
 import { searchRoutes, type SearchDeps } from "./routes";
-import { isStayRunStale } from "./activities";
+import { isStayRunStale, placesGeocoder } from "./activities";
 import { agentOps } from "../agentOps";
 
 const boot = async (deps: SearchDeps = {}) => {
@@ -110,5 +110,22 @@ describe("activity suggestions", () => {
     await json(`/api/_data/activities/${trek.id}`, { status: "approved" }, "PATCH");
     kit.db.update(schema.activities).set({ updated_at: "2026-11-23T11:00:00.000Z" }).where(eq(schema.activities.id, trek.id)).run();
     expect(isStayRunStale(kit)).toBe(true);
+  });
+});
+
+describe("activity coordinates", () => {
+  it("places answers first, the free geocoder when it has nothing", async () => {
+    const asked: any[] = [];
+    const api: any = { places: async (q: any) => { asked.push(q); return q.query === "Dam" ? { ok: true, items: [{ name: "Dam, no coords" }, { name: "Dam", lat: 10.1, lng: 77.1 }] } : q.query === "Down" ? { ok: false, code: "quota", message: "spent" } : { ok: true, items: [] }; } };
+    const fell: string[] = [];
+    const geocode = placesGeocoder(api, () => "Munnar", async (q) => { fell.push(q); return q === "Down" ? { lat: 1, lng: 2 } : null; });
+    expect(await geocode("Dam")).toEqual({ lat: 10.1, lng: 77.1 });
+    expect(await geocode("Down")).toEqual({ lat: 1, lng: 2 });
+    expect(await geocode("Nothing")).toBeNull();
+    expect(asked[0]).toEqual({ query: "Dam", near: "Munnar" });
+    expect(fell).toEqual(["Down", "Nothing"]);
+    // No API, or a throw: straight to the fallback.
+    expect(await placesGeocoder(undefined, () => null, async () => ({ lat: 3, lng: 4 }))("x")).toEqual({ lat: 3, lng: 4 });
+    expect(await placesGeocoder({ places: async () => { throw new Error("x"); } } as any, () => null, async () => null)("x")).toBeNull();
   });
 });

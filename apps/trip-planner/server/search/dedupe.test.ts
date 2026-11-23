@@ -102,4 +102,14 @@ describe("dedupe", () => {
     ]).insert[0];
     expect([tie.rating, tie.rating_site]).toEqual([8.1, "Booking"]);
   });
+
+  it("keeps the best rating tier seen", () => {
+    const { insert } = mergeCandidates([], [
+      stay("Sea Breeze", "agoda", 100, { rating_tier: "good" }),
+      stay("Sea Breeze", "booking", 90, { rating_tier: "excellent" }),
+      stay("Sea Breeze", "makemytrip", 95, { rating_tier: "great" }),
+    ]);
+    expect(insert[0].rating_tier).toBe("excellent");
+    expect(mergeCandidates([], [stay("Plain", "a", 1)]).insert[0].rating_tier).toBeNull();
+  });
 });

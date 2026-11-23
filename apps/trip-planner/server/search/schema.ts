@@ -42,7 +42,8 @@ export const candidates = sqliteTable("candidates", {
   lng: real("lng"),
   rating: real("rating"),                               // out of 10
   rating_site: text("rating_site"),                     // the site the rating was kept from
-  property_token: text("property_token"),              // lane F hotel token, for the details call
+  rating_tier: text("rating_tier"),                     // fair | good | great | excellent: the search API's word when it has no number
+  property_token: text("property_token"),              // unused since search went Parallel-only (no details call)
   reviews: integer("reviews"),
   offers: text("offers"),                               // JSON Offer[]
   photos: text("photos"),                               // JSON {url, room: boolean}[]

@@ -1,10 +1,13 @@
 import { describe, it, expect } from "bun:test";
 import { adaptSearch } from "./sdk-adapter";
 import { platformSearchApi } from "./search-api";
+import { mergeCandidates } from "./dedupe";
 
+// A Parallel hotel option: a tier, not a numeric rating; one offer per seller.
 const HOTEL = {
-  property_token: "tok-1", name: "Tea Valley Resort", kind: "hotel", price_per_night: 5000, price_total: 20000, currency: "INR",
-  rating: 4.4, reviews: 812, lat: 10.08, lng: 77.06, images: ["https://img/1.jpg", "https://img/2.jpg"], link: "https://teavalley.example/book", amenities: [],
+  name: "Tea Valley Resort", property_type: "hotel", rating_tier: "excellent", hotel_class: 4, price_per_night: 5000, total_price: 20000, currency: "INR",
+  lat: 10.08, lng: 77.06, images: ["https://img/1.jpg", "https://img/2.jpg"], url: "https://teavalley.example/book", url_kind: "official", amenities: [], free_cancellation: false,
+  something_new: { ignored: true },
 };
 const FLIGHT = {
   airlines: ["IndiGo"], stops: 1, total_duration_min: 210, price: 14200, currency: "INR",
@@ -26,32 +29,36 @@ describe("sdk adapter", () => {
     const { platform, seen } = fakePlatform({
       hotels: async () => ({ ok: true, data: { options: [
         HOTEL,
-        { ...HOTEL, property_token: "tok-2", name: "No Link Lodge", link: undefined, price_total: undefined, price_per_night: 3000, images: [] },
-        { ...HOTEL, property_token: "tok-3", name: "No Price Inn", price_total: undefined, price_per_night: undefined },
+        { ...HOTEL, name: "No Link Lodge", url: undefined, url_kind: undefined, total_price: undefined, price_per_night: 3000, images: [], rating_tier: "nonsense", property_type: "vacation_rental" },
+        { ...HOTEL, name: "No Price Inn", total_price: undefined, price_per_night: undefined },
       ] } }),
-      hotel: async () => ({ ok: true, data: { ...HOTEL, images: ["https://img/3.jpg"], prices_by_site: [], review_topics: [], nearby: [] } }),
+      places: async () => ({ ok: true, data: { results: [{ name: "Mattupetty Dam", lat: 10.1, lng: 77.12, address: "Munnar" }, { name: "Nowhere" }, { bad: 1 }] } }),
       flights: async () => ({ ok: true, data: { options: [FLIGHT, { ...FLIGHT, price: undefined }] } }),
       web: async () => ({ ok: false, code: "daily_budget", message: "spent" }),
     });
     const api = platformSearchApi(platform);
+    expect("hotel" in api).toBe(false);
 
     const hotels = await api.hotels({ place: "Munnar", check_in: "2026-12-20", check_out: "2026-12-24", adults: 2, children_ages: [6], currency: "INR" });
     expect(seen.hotels).toEqual({ q: "Munnar", check_in: "2026-12-20", check_out: "2026-12-24", adults: 2, children_ages: [6], currency: "INR" });
     expect(hotels.ok).toBe(true);
     if (!hotels.ok) return;
     expect(hotels.items.length).toBe(2); // no price at all: skipped
+    // No offers: one candidate from the option itself, filed under its link's site.
     expect(hotels.items[0]).toEqual({
-      kind: "stay", name: "Tea Valley Resort", lat: 10.08, lng: 77.06, rating: 4.4, rating_scale: 5, reviews: 812, property_token: "tok-1",
-      offer: { site: "google", price_total: 20000, price_per_night: 5000, url: "https://teavalley.example/book" },
+      kind: "stay", name: "Tea Valley Resort", lat: 10.08, lng: 77.06, rating_tier: "excellent", property_type: "hotel",
+      offer: { site: "teavalley", price_total: 20000, price_per_night: 5000, url: "https://teavalley.example/book", api: true },
       photos: [{ url: "https://img/1.jpg" }, { url: "https://img/2.jpg" }],
     });
-    // No total: nights × per-night. No link: a Google Hotels search for the name and place.
-    expect(hotels.items[1].offer).toEqual({ site: "google", price_total: 12000, price_per_night: 3000,
-      url: "https://www.google.com/travel/search?q=No%20Link%20Lodge%20Munnar" });
+    // No total: nights × per-night. No link: a Google Hotels search for the name and place, filed as "web". An unknown tier is left out.
+    expect(hotels.items[1]).toMatchObject({ property_type: "vacation_rental" });
+    expect(hotels.items[1].rating_tier).toBeUndefined();
+    expect(hotels.items[1].offer).toEqual({ site: "web", price_total: 12000, price_per_night: 3000,
+      url: "https://www.google.com/travel/search?q=No%20Link%20Lodge%20Munnar", api: true });
 
-    const details = await api.hotel({ property_token: "tok-1", check_in: "2026-12-20", check_out: "2026-12-24", adults: 2, children_ages: [6] });
-    expect(seen.hotel).toEqual({ property_token: "tok-1", check_in: "2026-12-20", check_out: "2026-12-24", adults: 2, children_ages: [6], currency: "INR" });
-    expect(details).toEqual({ ok: true, items: { photos: [{ url: "https://img/3.jpg" }], recent_reviews: [], lat: 10.08, lng: 77.06 } });
+    const places = await api.places({ query: "Mattupetty Dam", near: "Munnar" });
+    expect(seen.places).toEqual({ query: "Mattupetty Dam", near: "Munnar" });
+    expect(places).toEqual({ ok: true, items: [{ name: "Mattupetty Dam", lat: 10.1, lng: 77.12, address: "Munnar" }, { name: "Nowhere" }] });
 
     const flights = await api.flights({ from: "BLR", to: "COK", date: "2026-12-20", adults: 2, children: 1, currency: "INR" });
     expect(seen.flights).toEqual({ from: "BLR", to: "COK", date: "2026-12-20", adults: 2, children: 1, currency: "INR" });
@@ -80,8 +87,37 @@ describe("sdk adapter", () => {
     const api = platformSearchApi({});
     const want = { ok: false, code: "unavailable", message: "search is not available on this Flock" };
     expect(await api.hotels({ place: "x", check_in: "2026-12-20", check_out: "2026-12-21", adults: 1, children_ages: [], currency: "INR" })).toEqual(want as any);
-    expect(await api.hotel({ property_token: "t", check_in: "2026-12-20", check_out: "2026-12-21", adults: 1 })).toEqual(want as any);
+    expect(await api.places({ query: "x" })).toEqual(want as any);
     expect(await api.flights({ from: "a", to: "b", date: "2026-12-20", adults: 1, children: 0, currency: "INR" })).toEqual(want as any);
     expect(await api.web({ query: "x", max: 1 })).toEqual(want as any);
+  });
+
+  it("one Parallel option with three sellers is one candidate with three prices, cheapest first", async () => {
+    const option = {
+      ...HOTEL, url: undefined, free_cancellation: undefined,
+      offers: [
+        { seller: "Booking.com", url: "https://www.booking.com/hotel/tea", total_price: 21000, price_per_night: 5250, currency: "INR", free_cancellation: true },
+        { seller: "MakeMyTrip", url: "https://www.makemytrip.com/hotels/tea", total_price: 19800, currency: "INR" },
+        { seller: "Agoda", url: "https://www.agoda.com/tea", price_per_night: 5100, currency: "INR" },
+        { seller: "Nobody", total_price: 100 },
+      ],
+    };
+    const api = adaptSearch({ hotels: async () => ({ ok: true, data: { options: [option] } }) });
+    const r = await api.hotels({ place: "Munnar", check_in: "2026-12-20", check_out: "2026-12-24", adults: 2, children_ages: [], currency: "INR" });
+    if (!r.ok) throw new Error(r.message);
+    expect(r.items.map((c) => c.offer.site)).toEqual(["booking", "makemytrip", "agoda"]); // an offer without a link is skipped
+    expect(r.items.every((c) => c.name === "Tea Valley Resort" && c.rating_tier === "excellent" && c.lat === 10.08 && c.photos?.length === 2)).toBe(true);
+    expect(r.items[0].offer.cancellation).toBe("Free cancellation");
+    const { insert } = mergeCandidates([], r.items);
+    expect(insert).toHaveLength(1);
+    expect(insert[0].offers.map((o) => [o.site, o.price_total])).toEqual([["makemytrip", 19800], ["agoda", 20400], ["booking", 21000]]);
+    expect(insert[0].rating_tier).toBe("excellent");
+    expect(insert[0].rating).toBeNull();
+  });
+
+  it("sellers are named the way the rating bars know them", async () => {
+    const { sellerSite } = await import("./sdk-adapter");
+    expect(["Booking.com", "MakeMyTrip", "Make My Trip", "Airbnb", "Agoda", "Goibibo", "Trip.com Group", "Expedia"].map(sellerSite))
+      .toEqual(["booking", "makemytrip", "makemytrip", "airbnb", "agoda", "goibibo", "trip", "expedia"]);
   });
 });

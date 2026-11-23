@@ -1,4 +1,4 @@
-import type { CandidateInput, CandidateRow, Offer, Photo, RecentReview } from "./types";
+import { RATING_TIERS, type CandidateInput, type CandidateRow, type Offer, type Photo, type RecentReview, type RatingTier } from "./types";
 
 const DROP = new Set(["hotel", "resort", "the", "by", "and", "homestay", "villa"]);
 const SAME_PLACE_M = 150;
@@ -37,6 +37,10 @@ function union<T>(a: T[], b: T[], id: (x: T) => string, join?: (x: T, y: T) => T
   return out;
 }
 
+/** The better of two tiers (null when neither is one). */
+const bestTier = (a: RatingTier | null | undefined, b: RatingTier | null | undefined): RatingTier | null =>
+  [a, b].filter((t): t is RatingTier => !!t && RATING_TIERS.includes(t)).sort((x, y) => RATING_TIERS.indexOf(y) - RATING_TIERS.indexOf(x))[0] ?? null;
+
 function fold(row: CandidateRow, inc: CandidateInput): CandidateRow {
   const offers: Offer[] = [...row.offers.filter((o) => o.site !== inc.offer.site), inc.offer].sort((a, b) => a.price_total - b.price_total);
   const out: CandidateRow = {
@@ -48,6 +52,7 @@ function fold(row: CandidateRow, inc: CandidateInput): CandidateRow {
     lng: row.lng ?? inc.lng ?? null,
     trip: row.trip ?? inc.trip ?? null,
     property_token: row.property_token ?? inc.property_token ?? null,
+    rating_tier: bestTier(row.rating_tier, inc.rating_tier),
   };
   // Rating: the source with the most reviews wins (a tie keeps what we have). Stored out of 10.
   if (typeof inc.rating === "number") {
@@ -62,7 +67,7 @@ function fold(row: CandidateRow, inc: CandidateInput): CandidateRow {
 }
 
 function fresh(inc: CandidateInput, key: string): CandidateRow {
-  return fold({ kind: inc.kind, key, name: inc.name, lat: null, lng: null, rating: null, rating_site: null, reviews: null, offers: [], photos: [], recent_reviews: [], trip: null, property_token: null }, inc);
+  return fold({ kind: inc.kind, key, name: inc.name, lat: null, lng: null, rating: null, rating_site: null, reviews: null, offers: [], photos: [], recent_reviews: [], trip: null, property_token: null, rating_tier: null }, inc);
 }
 
 /** Pure: folds incoming candidates into existing ones. `insert` rows have no id (the kit assigns it) and no run_id (the caller sets it). */

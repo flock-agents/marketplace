@@ -13,11 +13,13 @@ export const RATING_BARS: Record<string, { min: number; scale: 5 | 10 }> = {
   airbnb: { min: 4.7, scale: 5 }, google: { min: 4, scale: 5 },
 };
 const DEFAULT_BAR = { min: 8, scale: 10 as const };
-const MIN_REVIEWS = 20;
+export const MIN_REVIEWS = 20;
+/** A tier-only rating (the search API's word, no number) passes the first look only at these. */
+const GOOD_TIERS = new Set(["great", "excellent"]);
 const KEEP_OVER = 3;
 
 /** Bar for the site a rating came from, as a /10 number. "booking.com" matches key "booking". */
-function barTen(site: string | null): number {
+export function barTen(site: string | null): number {
   const s = (site ?? "").toLowerCase();
   const key = Object.keys(RATING_BARS).find((k) => s.includes(k));
   const bar = key ? RATING_BARS[key] : DEFAULT_BAR;
@@ -53,7 +55,8 @@ const idOf = (c: CandidateRow) => (c.id ?? c.key) as string;
 const withLabel = (c: CandidateRow, l: string): CandidateRow => ({ ...c, labels: [...(Array.isArray(c.labels) ? (c.labels as unknown[]) : []), l] });
 
 /**
- * Order: rejected, budget, rating, reviews, must-haves. Fallbacks:
+ * Order: rejected, budget, rating, reviews, must-haves. A stay with no number but a tier (the search API's) needs
+ * great or excellent here; its per-site number is checked after the look closer. Fallbacks:
  * - Nothing within budget: run the rating/reviews/must-have stages on the over-budget pool and keep the 3
  *   closest of those that pass; if none pass, keep the 3 closest over-budget regardless. Labelled over_budget.
  * - Something is within budget but nothing survives: keep those whose rating is untrusted (under 20 reviews or
@@ -74,7 +77,9 @@ export function applyFilters(cands: CandidateRow[], brief: BriefLike, rejected: 
   const stage = (c: CandidateRow): { reason: Dropped["reason"] | null; untrusted: boolean } => {
     if (c.kind !== "stay") return { reason: null, untrusted: false };
     if (c.rating != null && c.rating < barTen(c.rating_site)) return { reason: "rating", untrusted: false };
-    const untrusted = c.rating == null || c.reviews == null || c.reviews < MIN_REVIEWS;
+    // No number but a tier: first pass on the tier alone; the per-site number bar comes in the look closer.
+    if (c.rating == null && c.rating_tier && !GOOD_TIERS.has(c.rating_tier)) return { reason: "rating", untrusted: false };
+    const untrusted = c.rating == null ? !c.rating_tier : c.reviews == null || c.reviews < MIN_REVIEWS;
     if (untrusted) return { reason: "few_reviews", untrusted: true };
     if (!musts.every((m) => hasMustHave(c, m))) return { reason: "must_have", untrusted: false };
     return { reason: null, untrusted: false };

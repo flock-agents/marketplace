@@ -20,7 +20,7 @@ export const RUN_DEADLINE_MIN = 30;
 export const SEARCH_SITE_INTENT = "search-site";
 
 const NO_API = { ok: false as const, code: "unavailable" as const, message: "search is not available on this Flock" };
-const noApi: SearchApi = { hotels: async () => NO_API, hotel: async () => NO_API, flights: async () => NO_API, web: async () => NO_API };
+const noApi: SearchApi = { hotels: async () => NO_API, flights: async () => NO_API, web: async () => NO_API, places: async () => NO_API };
 
 /** The deps with their fallbacks: no API, nobody to wake, the wall clock. */
 const use = (deps: SearchDeps) => ({
@@ -80,7 +80,7 @@ function store(kit: K, run_id: string, items: CandidateInput[], by: string): { a
   const { insert, update } = mergeCandidates(rowsOf(kit, run_id), items);
   const cols = (r: CandidateRow) => {
     const out: Record<string, unknown> = {
-      kind: r.kind, key: r.key, name: r.name, lat: r.lat, lng: r.lng, rating: r.rating, rating_site: r.rating_site, reviews: r.reviews, property_token: r.property_token,
+      kind: r.kind, key: r.key, name: r.name, lat: r.lat, lng: r.lng, rating: r.rating, rating_site: r.rating_site, rating_tier: r.rating_tier ?? null, reviews: r.reviews, property_token: r.property_token,
     };
     for (const c of JSON_COLS) out[c] = r[c] == null ? null : JSON.stringify(r[c]);
     return out;
@@ -180,16 +180,16 @@ export async function addCandidates(kit: K, deps: SearchDeps,
   const items = Array.isArray(input.items) ? input.items : [];
   const travelKind = /irctc|rail|train/i.test(input.site) ? "train" : "flight";
   const fits = (k: unknown) => run.kind === "stay" ? k === "stay" : k === "flight" || k === "train";
-  const good = items.filter(validItem).map((x: any): CandidateInput => ({
-    ...x,
-    kind: x.kind ?? (run.kind === "stay" ? "stay" : travelKind),
-    offer: { ...x.offer, site: input.site },
-  })).filter((x) => fits(x.kind));
+  const good = items.filter(validItem).map((x: any): CandidateInput => {
+    const { api: _api, ...offer } = x.offer;
+    return { ...x, kind: x.kind ?? (run.kind === "stay" ? "stay" : travelKind), offer: { ...offer, site: input.site } };
+  }).filter((x) => fits(x.kind));
   const { added, merged } = store(kit, input.run_id, good, by);
 
   if (input.done) {
     const now = readRun(kit, input.run_id)!;
-    const gave = rowsOf(kit, input.run_id).some((r) => r.offers.some((o) => site(o.site) === site(input.site)));
+    // The search API's own price from the same seller is not the site job's answer.
+    const gave = rowsOf(kit, input.run_id).some((r) => r.offers.some((o) => !o.api && site(o.site) === site(input.site)));
     patchRun(kit, input.run_id, {
       pending_sites: JSON.stringify(parse<string[]>(now.pending_sites, []).filter((s) => site(s) !== site(input.site))),
       ...(gave ? {} : { missed_sites: JSON.stringify([...parse<string[]>(now.missed_sites, []), input.site]) }),
@@ -214,7 +214,7 @@ export async function rankRun(kit: K, deps: SearchDeps, run: Record<string, any>
 
   let ranked: CandidateRow[];
   if (run.kind === "stay") {
-    const looked = await deepLook(kit as Pick<Kit, "db">, { api: deps.api }, passed, b);
+    const looked = await deepLook(kit as Pick<Kit, "db">, passed);
     const finalists = looked.filter((c) => c.state === "finalist");
     ranked = [...await rankStays(finalists, b, deps.model), ...looked.filter((c) => c.state !== "finalist")];
   } else {

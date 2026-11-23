@@ -1,9 +1,11 @@
 // Lane F's platform.search answers `{ ok: true, data } | { ok: false, code, message }` in its own shapes; this maps
 // them onto the search lane's SearchApi (types.ts). Pure: no kit, no SDK import, so it tests with a fake platform.
-import type { ApiResult, CandidateInput, SearchApi } from "./types";
+// Search is Parallel only: hotels, flights, places and web. Hotel options carry a rating tier (not a number) and one
+// offer per seller; the numbers come later, from the agent reading the finalists' seller pages (look-closer).
+import { RATING_TIERS, type ApiResult, type CandidateInput, type RatingTier, type SearchApi } from "./types";
 
 type LaneFResult = { ok: true; data: any } | { ok: false; code: string; message: string };
-type LaneFSearch = Partial<Record<"hotels" | "hotel" | "flights" | "web", (req: any) => Promise<LaneFResult>>>;
+type LaneFSearch = Partial<Record<"hotels" | "flights" | "places" | "web", (req: any) => Promise<LaneFResult>>>;
 type Fail = Extract<ApiResult<unknown>, { ok: false }>;
 
 const UNAVAILABLE = new Set(["not_declared", "not_linked", "unavailable", "upstream_unavailable"]);
@@ -39,25 +41,69 @@ const nightsBetween = (a: string, b: string) => Math.max(1, Math.round((Date.par
 export const googleHotelsUrl = (name: string, place: string) => `https://www.google.com/travel/search?q=${encodeURIComponent(`${name} ${place}`.trim())}`;
 export const googleFlightsUrl = (from: string, to: string, date: string) => `https://www.google.com/travel/flights?q=${encodeURIComponent(`Flights from ${from} to ${to} on ${date}`)}`;
 
-/** A lane F HotelOption as a stay candidate (null when it has no price at all). Ratings arrive out of 5. */
-export function hotelToCandidate(o: any, q: { place: string; check_in: string; check_out: string }): CandidateInput | null {
-  if (!o || typeof o.name !== "string" || !o.name) return null;
-  const perNight = typeof o.price_per_night === "number" ? o.price_per_night : undefined;
-  const total = typeof o.price_total === "number" ? o.price_total : perNight !== undefined ? perNight * nightsBetween(q.check_in, q.check_out) : undefined;
-  if (total === undefined) return null;
-  const c: CandidateInput = {
-    kind: "stay",
-    name: o.name,
-    offer: { site: "google", price_total: total, ...(perNight !== undefined ? { price_per_night: perNight } : {}), url: o.link || googleHotelsUrl(o.name, q.place) },
-  };
-  if (typeof o.lat === "number" && typeof o.lng === "number") { c.lat = o.lat; c.lng = o.lng; }
-  if (typeof o.rating === "number") { c.rating = o.rating; c.rating_scale = 5; }
-  if (typeof o.reviews === "number") c.reviews = o.reviews;
-  if (o.property_token) c.property_token = o.property_token;
-  // Which photo shows a room is unknown from the API: `room` is left unset.
+const KNOWN_SELLERS = ["booking", "makemytrip", "goibibo", "airbnb", "agoda", "expedia", "cleartrip", "yatra"];
+
+/** A seller's name as the rating bars and site jobs know it: "Booking.com" → "booking", "Make My Trip" → "makemytrip"; else its first word. */
+export function sellerSite(seller: string): string {
+  const s = seller.trim().toLowerCase();
+  const compact = s.replace(/[^a-z0-9]/g, "");
+  const known = KNOWN_SELLERS.find((k) => compact.includes(k));
+  if (known) return known;
+  return (s.split(/\s+/)[0] ?? "").replace(/\.(com|in|co|net|org)(\.[a-z]+)?$/, "").replace(/[^a-z0-9]/g, "") || "web";
+}
+
+/** The site a link points at, as sellerSite names it ("https://www.teavalley.example/x" → "teavalley"); "web" without a usable link. */
+function siteOfUrl(url: unknown): string {
+  if (typeof url !== "string") return "web";
+  try {
+    const host = new URL(url).hostname.replace(/^www\./, "");
+    const known = KNOWN_SELLERS.find((k) => host.includes(k));
+    return known ?? (host.split(".")[0] || "web");
+  } catch { return "web"; }
+}
+
+const num = (x: unknown) => (typeof x === "number" && Number.isFinite(x) ? x : undefined);
+const isTier = (x: unknown): x is RatingTier => (RATING_TIERS as readonly unknown[]).includes(x);
+
+/**
+ * A lane F (Parallel) HotelOption as stay candidates: one per seller offer, all with the same name, coordinates,
+ * photos and tier, so mergeCandidates folds them into one candidate carrying every seller's price. An option with
+ * no offers is one candidate from the option itself. An offer (or option) without any price, or an offer without
+ * a link, is skipped; the option's own link falls back to a Google Hotels search.
+ */
+export function hotelToCandidates(o: any, q: { place: string; check_in: string; check_out: string }): CandidateInput[] {
+  if (!o || typeof o.name !== "string" || !o.name) return [];
+  const nights = nightsBetween(q.check_in, q.check_out);
+  const base: Omit<CandidateInput, "offer"> = { kind: "stay", name: o.name };
+  if (typeof o.lat === "number" && typeof o.lng === "number") { base.lat = o.lat; base.lng = o.lng; }
+  if (isTier(o.rating_tier)) base.rating_tier = o.rating_tier;
+  if (o.property_type === "hotel" || o.property_type === "vacation_rental") base.property_type = o.property_type;
+  // Which photo shows a room is unknown from the API: `room` is left unset (the look-closer job says).
   const photos = (Array.isArray(o.images) ? o.images : []).filter((u: unknown) => typeof u === "string" && u).map((url: string) => ({ url }));
-  if (photos.length) c.photos = photos;
-  return c;
+  if (photos.length) base.photos = photos;
+  const priced = (x: any) => {
+    const perNight = num(x?.price_per_night);
+    const total = num(x?.total_price) ?? num(x?.price_total) ?? (perNight !== undefined ? perNight * nights : undefined);
+    return total === undefined ? null : { price_total: total, ...(perNight !== undefined ? { price_per_night: perNight } : {}) };
+  };
+  const offers = Array.isArray(o.offers) ? o.offers : [];
+  if (offers.length) {
+    const out: CandidateInput[] = [];
+    for (const f of offers) {
+      const p = priced(f);
+      if (!p || typeof f?.url !== "string" || !f.url || typeof f.seller !== "string") continue;
+      const free = f.free_cancellation ?? o.free_cancellation;
+      out.push({ ...base, offer: { site: sellerSite(f.seller), ...p, url: f.url, ...(free === true ? { cancellation: "Free cancellation" } : {}), api: true } });
+    }
+    return out;
+  }
+  const p = priced(o);
+  if (!p) return [];
+  const hasUrl = typeof o.url === "string" && o.url;
+  return [{ ...base, offer: {
+    site: hasUrl ? siteOfUrl(o.url) : "web", ...p, url: hasUrl ? o.url : googleHotelsUrl(o.name, q.place),
+    ...(o.free_cancellation === true ? { cancellation: "Free cancellation" } : {}), api: true,
+  } }];
 }
 
 /** A lane F FlightOption as a flight candidate: route from the first and last legs, number and carrier from the first. Null without a price or legs. */
@@ -81,19 +127,20 @@ export function adaptSearch(search: LaneFSearch): SearchApi {
   return {
     hotels: (q) => call(search, "hotels",
       { q: q.place, check_in: q.check_in, check_out: q.check_out, adults: q.adults, children_ages: q.children_ages, currency: q.currency },
-      (d) => keep((d?.options ?? []).map((o: any) => hotelToCandidate(o, q)))),
-    hotel: (q) => call(search, "hotel",
-      { property_token: q.property_token, check_in: q.check_in, check_out: q.check_out, adults: q.adults, ...(q.children_ages ? { children_ages: q.children_ages } : {}), currency: "INR" },
-      (d) => ({
-        photos: (d?.images ?? []).map((url: string) => ({ url })),
-        recent_reviews: [],  // lane F gives review topics, not review texts
-        ...(typeof d?.lat === "number" ? { lat: d.lat } : {}),
-        ...(typeof d?.lng === "number" ? { lng: d.lng } : {}),
-      })),
+      (d) => (Array.isArray(d?.options) ? d.options : []).flatMap((o: any) => hotelToCandidates(o, q))),
     flights: (q) => call(search, "flights",
       { from: q.from, to: q.to, date: q.date, ...(q.return_date ? { return_date: q.return_date } : {}), adults: q.adults, children: q.children, currency: q.currency },
       (d) => keep((d?.options ?? []).map((o: any) => flightToCandidate(o, q)))),
     web: (q) => call(search, "web", { query: q.query, num: Math.min(10, q.max) },
       (d) => (d?.results ?? []).map((r: any) => ({ title: r.title, url: r.url, text: r.snippet ?? "" }))),
+    places: (q) => call(search, "places", { query: q.query, ...(q.near ? { near: q.near } : {}) },
+      (d) => {
+        const list = Array.isArray(d?.places) ? d.places : Array.isArray(d?.results) ? d.results : [];
+        return list.filter((p: any) => p && typeof p.name === "string" && p.name).map((p: any) => ({
+          name: p.name,
+          ...(typeof p.lat === "number" && typeof p.lng === "number" ? { lat: p.lat, lng: p.lng } : {}),
+          ...(typeof p.address === "string" ? { address: p.address } : {}),
+        }));
+      }),
   };
 }

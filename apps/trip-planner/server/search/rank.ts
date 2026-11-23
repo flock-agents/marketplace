@@ -76,6 +76,11 @@ function perNight(c: CandidateRow, nights: number): number | null {
   return best ? Math.round(best.total / nights) : null;
 }
 
+/** What a tier counts as out of 10, for ordering only (never shown as a number). */
+export const TIER_PROXY: Record<string, number> = { excellent: 9, great: 8, good: 7, fair: 6 };
+/** The rating ordering uses: the number, else the tier's proxy, else null. */
+export const ratingForOrder = (c: Pick<CandidateRow, "rating" | "rating_tier">): number | null =>
+  typeof c.rating === "number" ? c.rating : c.rating_tier ? TIER_PROXY[c.rating_tier] ?? null : null;
 /** Rating rounded down to the half point; unknown sorts last. */
 const band = (r: number | null) => (typeof r === "number" ? Math.floor(r * 2) / 2 : -Infinity);
 const fmtRating = (r: number) => String(Number(r.toFixed(1)));
@@ -84,6 +89,7 @@ const fmtRating = (r: number) => String(Number(r.toFixed(1)));
 export function codeWhy(c: CandidateRow, b: BriefLike, nights: number, unchecked = true): string {
   const parts: string[] = [];
   if (typeof c.rating === "number") parts.push(typeof c.reviews === "number" ? `${fmtRating(c.rating)}/10 from ${count(c.reviews)} reviews` : `${fmtRating(c.rating)}/10`);
+  else if (c.rating_tier) parts.push(`Rated ${c.rating_tier}`);
   const m = c.minutes_to_activities;
   if (typeof m === "number") parts.push(`${m} min from your plans`);
   const p = perNight(c, nights);
@@ -120,7 +126,7 @@ async function judge(finalists: CandidateRow[], b: BriefLike, nights: number, mo
   if (!model || typeof model.json !== "function" || !finalists.length) return null;
   const { images, byId } = pickImages(finalists);
   const options = finalists.map((c) => ({
-    id: idOf(c), name: c.name, rating: c.rating, reviews: c.reviews,
+    id: idOf(c), name: c.name, rating: c.rating, reviews: c.reviews, ...(c.rating == null && c.rating_tier ? { rating_tier: c.rating_tier } : {}),
     price_per_night: perNight(c, nights),
     cancellation: cheapestOffer(c, nights)?.offer.cancellation ?? (typeof c.cancellation === "string" ? c.cancellation : null),
     minutes_to_activities: typeof c.minutes_to_activities === "number" ? c.minutes_to_activities : null,
@@ -128,7 +134,7 @@ async function judge(finalists: CandidateRow[], b: BriefLike, nights: number, mo
     images: byId.get(idOf(c)) ?? [],
   }));
   const user = JSON.stringify({
-    note: "Ratings are out of 10. Each option's `images` lists the numbers (1-based, in the order sent) of the attached photos that are its rooms; an option with none has no photos to judge.",
+    note: "Ratings are out of 10; an option with only a rating_tier has no number yet. Each option's `images` lists the numbers (1-based, in the order sent) of the attached photos that are its rooms; an option with none has no photos to judge.",
     budget_per_night: b.stay_budget_per_night ?? null,
     options,
   });
@@ -178,7 +184,7 @@ export async function rankStays(finalists: CandidateRow[], brief: BriefLike, mod
   const verdicts = await judge(finalists, brief, nights, model);
   const v = (c: CandidateRow) => verdicts?.get(idOf(c));
   const sorted = [...finalists].sort((a, b) =>
-    band(b.rating) - band(a.rating) ||
+    band(ratingForOrder(b)) - band(ratingForOrder(a)) ||
     // An unjudged option (the model gave no item for it) counts as room_photos −1: below any judged score, even 0,
     // since nobody has looked at its rooms.
     (v(b)?.room_photos ?? -1) - (v(a)?.room_photos ?? -1) ||
@@ -197,7 +203,7 @@ export async function rankStays(finalists: CandidateRow[], brief: BriefLike, mod
       labels,
       // A judged option with no line of its own gets the code's line; its photos were checked, so it does not say otherwise.
       why: j ? (j.why || codeWhy(c, brief, nights, false)) : codeWhy(c, brief, nights),
-      scores: { rating_band: Number.isFinite(band(c.rating)) ? band(c.rating) : null, room_photos: j?.room_photos ?? null, reviews_signal: j?.reviews_signal ?? null, price_per_night: perNight(c, nights) },
+      scores: { rating_band: Number.isFinite(band(ratingForOrder(c))) ? band(ratingForOrder(c)) : null, room_photos: j?.room_photos ?? null, reviews_signal: j?.reviews_signal ?? null, price_per_night: perNight(c, nights) },
     };
   });
 }

@@ -81,10 +81,11 @@ function runSummary(kit: K, r: Record<string, any>) {
   const pending = parse<string[]>(r.pending_sites, []);
   const missed = parse<string[]>(r.missed_sites, []);
   const waiting = new Set([...pending, ...missed].map(siteKey));
-  // Sites already answered are the site jobs' offers on the run's rows (Google is the search API, not a job).
+  // Sites already answered are the site jobs' offers on the run's rows (Google and `api` offers are the search API, not a job).
   const answered = new Set<string>();
   for (const c of kit.db.select({ offers: candidates.offers }).from(candidates).where(eq(candidates.run_id, r.id)).all() as { offers: string | null }[]) {
-    for (const o of parse<{ site: string }[]>(c.offers, [])) {
+    for (const o of parse<{ site: string; api?: boolean }[]>(c.offers, [])) {
+      if (o.api) continue; // a search API seller's price, not a site job's answer
       const k = siteKey(o.site ?? "");
       if (k && k !== "google" && !waiting.has(k)) answered.add(k);
     }

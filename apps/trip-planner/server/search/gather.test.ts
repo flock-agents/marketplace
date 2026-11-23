@@ -24,7 +24,7 @@ const fakeApi = (over: Partial<SearchApi> = {}): SearchApi & { calls: any[] } =>
   return {
     calls,
     hotels: async (q) => { calls.push(["hotels", q]); return { ok: true, items: [stay("Tea Valley Resort", "google", 20000, "https://g/1"), stay("Misty Hills", "google", 15000, "https://g/2")] }; },
-    hotel: async () => UNAVAILABLE,
+    places: async () => UNAVAILABLE,
     flights: async (q) => { calls.push(["flights", q]); return { ok: true, items: [] }; },
     web: async () => UNAVAILABLE,
     ...over,
