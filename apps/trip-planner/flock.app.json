@@ -1,0 +1,57 @@
+{
+  "name": "Trip Planner",
+  "slug": "trip-planner",
+  "usage": "template",
+  "icon": "icon.svg",
+  "description": "One trip, planned: flights, trains, stays and things to do on an itinerary and a map, with the bookings behind them. Opens with a Munnar trip in December as samples: give samples for any other trip.",
+  "version": "0.1.0",
+  "minFlockVersion": "0.24.0-beta.1",
+  "type": "fullstack",
+  "access": "private",
+  "spa": true,
+  "apiPrefix": "/api",
+  "buildCommand": "bun run app:build",
+  "buildDir": "dist",
+  "deployDir": ".flock-out",
+  "processConfig": {
+    "command": "bun",
+    "args": ["server/index.js"],
+    "healthCheckPath": "/api/health"
+  },
+  "config": {
+    "requires": {
+      "agent": { "required": true }
+    }
+  },
+  "assemble": true,
+  "pages": ["itinerary", "map", "bookings"],
+  "tables": ["stops"],
+  "privateTables": ["bookings", "places", "status_checks"],
+  "objects": ["plane"],
+  "nav": "auto",
+  "chat": "side",
+  "labels": {
+    "nav.itinerary": "Itinerary",
+    "nav.map": "Map",
+    "nav.bookings": "Bookings",
+    "title.itinerary": "Itinerary",
+    "title.map": "Map",
+    "title.bookings": "Bookings"
+  },
+  "settings": [
+    { "key": "destination", "type": "string", "scope": "owner", "default": "", "label": "Main town of the trip, used when a place cannot be found" },
+    { "key": "timezone", "type": "string", "scope": "owner", "default": "Asia/Kolkata", "label": "Time zone used for \"now\"" }
+  ],
+  "useCases": {
+    "for": [
+      "One trip on a day-by-day itinerary: flights, trains, transit, stays, activities and food",
+      "The same trip on a free map with its stops and legs",
+      "Bookings kept once per reference, shared by chat, email or PNR",
+      "Gaps in the plan, such as a night with no stay or an arrival with no transfer"
+    ],
+    "notFor": [
+      "Searching or booking hotels and flights (coming later)",
+      "A household's everyday money (use money)"
+    ]
+  }
+}

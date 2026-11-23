@@ -1,0 +1,26 @@
+// Plain constants, no imports: both the server schema and the browser pages read these.
+export const STOP_KINDS = ["flight", "train", "transit", "stay", "activity", "food"] as const;
+export const COORD_KINDS = ["exact", "approximate", "none"] as const;
+export const STOP_STATUSES = ["planned", "changed", "cancelled"] as const;
+export const BOOKING_KINDS = ["flight", "train", "stay", "other"] as const;
+export const BOOKING_STATUSES = ["booked", "changed", "cancelled"] as const;
+export const BOOKING_SOURCES = ["chat", "email", "pnr"] as const;
+export const CHECK_STATUSES = ["on_time", "delayed", "cancelled", "rescheduled", "unknown"] as const;
+
+/** The app's owner-facing settings: passed to mountKit and repeated without checks in flock.app.json "settings". */
+export const SETTINGS = [
+  { key: "destination", type: "string" as const, default: "", scope: "owner" as const,
+    label: "Main town of the trip, used when a place cannot be found" },
+  { key: "timezone", type: "string" as const, default: "Asia/Kolkata", scope: "owner" as const,
+    label: "Time zone used for \"now\"" },
+];
+
+/** What a private table's route hint says (mountKit privateTables). */
+export const PRIVATE_TABLES = {
+  bookings: "write through POST <api>/bookings/import (operation add_booking)",
+  places: "the app's geocode cache",
+  status_checks: "write through operation record_status",
+};
+
+/** The columns the server derives, never the page or an import. */
+export const SERVER_COLUMNS = { stops: ["booking_id"] };
