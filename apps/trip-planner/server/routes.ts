@@ -4,6 +4,7 @@ import { importBooking } from "./bookings";
 import { stops } from "./db/schema";
 import { createGeocoder, resolvePins } from "./geo";
 import { findGaps, type StopRow } from "./gaps";
+import { recordStatus } from "./watch";
 
 const KIND_ORDER = ["flight", "train", "transit", "stay", "activity", "food"];
 const byTime = (a: StopRow, b: StopRow) =>
@@ -20,6 +21,13 @@ export function mountRoutes(hono: Hono<any>, kit: Kit, geo: ReturnType<typeof cr
     const by = c.req.header("x-flock-agent") ?? c.req.header("x-flock-user") ?? "app";
     const res = importBooking(kit, input, by);
     if (res.ok && geo) resolveInBackground(kit, geo);
+    return c.json(res, res.ok ? 200 : 400);
+  });
+
+  hono.post("/api/status", async (c) => {
+    const input = await c.req.json().catch(() => null);
+    const by = c.req.header("x-flock-agent") ?? c.req.header("x-flock-user") ?? "app";
+    const res = recordStatus(kit, input, by);
     return c.json(res, res.ok ? 200 : 400);
   });
 

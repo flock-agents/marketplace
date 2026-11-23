@@ -1,0 +1,127 @@
+// The daily watch: the app picks the flights and waitlisted trains worth looking up, and wakes the agent only when there
+// are some. The agent looks each one up and calls record_status; the app decides what changed and the one line to send.
+import { desc, eq } from "drizzle-orm";
+import type { Kit } from "@flock/app-kit";
+import type { RoutineContext } from "@flock/app-sdk";
+import { bookings, status_checks, stops, CHECK_STATUSES } from "./db/schema";
+import { DATE_TIME } from "./bookings";
+import { dMon, hhmm } from "./format";
+import type { StopRow } from "./gaps";
+
+export const WATCH_ROUTINE = "trip-watch";
+/** The routine's manifest prompt (flock.app.json "routines"), repeated as the wake message. */
+export const WATCH_PROMPT = "The trip watch found bookings to check (checks below). For each one, look up its current status on the airline's site or IRCTC (flight number and date, or PNR) and call record_status once with what you found; use status unknown if you cannot tell. If a reply has a say line, send it to the person word for word. Send nothing else.";
+
+type BookingRow = typeof bookings.$inferSelect;
+export type Due = { booking_id: string; stop_id: string; number: string; from: string; to: string; depart_at: string; provider: string; ref: string; seat_status?: string };
+export type StatusInput = { stop_id: string; status: (typeof CHECK_STATUSES)[number]; depart_at?: string; arrive_at?: string; gate?: string; seat_status?: string };
+export type StatusResult = { ok: true; changed: boolean; say?: string } | { ok: false; say: string };
+
+const WINDOW_MIN = 72 * 60;
+const GATE_MIN = 6 * 60;
+/** Minutes of a local `YYYY-MM-DDTHH:MM`, read as if UTC: both sides of a comparison are in the same zone. */
+const minutes = (dt: string) => Date.parse(`${dt}:00Z`) / 60000;
+const departOf = (s: StopRow) => `${s.day}T${s.time ?? "23:59"}`;
+const waitlisted = (seat: string | null) => !!seat && /^(WL|RAC)/i.test(seat.trim());
+
+/** Local wall-clock now (`YYYY-MM-DDTHH:MM`) in the time zone `tz`; an unknown zone reads as Asia/Kolkata. */
+export function localNow(tz: string, at: Date = new Date()): string {
+  const fmt = (zone: string) => new Intl.DateTimeFormat("sv-SE", { timeZone: zone, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(at);
+  let s: string;
+  try { s = fmt(tz || "Asia/Kolkata"); } catch { s = fmt("Asia/Kolkata"); }
+  return s.replace(" ", "T");
+}
+
+/** What to look up now: booked flights leaving in the next 72h, and booked trains not yet left still on WL or RAC. Pure. */
+export function dueChecks(all: StopRow[], allBookings: BookingRow[], now: string): Due[] {
+  const byId = new Map(allBookings.map((b) => [b.id, b]));
+  const t = minutes(now);
+  const due: Due[] = [];
+  for (const s of all) {
+    const b = s.booking_id ? byId.get(s.booking_id) : undefined;
+    if (!b || b.status === "cancelled" || s.status === "cancelled") continue;
+    const dep = minutes(departOf(s));
+    const pick = (s.kind === "flight" && s.time !== null && dep >= t && dep <= t + WINDOW_MIN)
+      || (s.kind === "train" && dep > t && waitlisted(s.seat_status));
+    if (!pick) continue;
+    due.push({ booking_id: b.id, stop_id: s.id, number: s.number ?? "", from: s.place ?? "", to: s.to_place ?? "", depart_at: departOf(s), provider: b.provider, ref: b.ref,
+      ...(s.seat_status ? { seat_status: s.seat_status } : {}) });
+  }
+  return due.sort((a, b) => a.depart_at.localeCompare(b.depart_at));
+}
+
+/** The routine handler: nothing due ends the run with no model call; else one wake with every check. */
+export const watchRoutine = (kit: Kit, api: () => string, now: () => string = () => localNow(kit.settings.get<string>("timezone") ?? "Asia/Kolkata")) =>
+  async (ctx: Pick<RoutineContext, "wakeAgent">): Promise<void> => {
+    const due = dueChecks(kit.db.select().from(stops).all(), kit.db.select().from(bookings).all(), now());
+    if (!due.length) return;
+    const woken = await ctx.wakeAgent(WATCH_PROMPT, { api: api(), checks: due });
+    if (!woken.ok) throw new Error(`could not wake the agent: ${(woken as { reason?: string }).reason ?? "unknown"}`);
+  };
+
+function problem(input: unknown): string | null {
+  const p = (input ?? {}) as Record<string, unknown>;
+  if (typeof p.stop_id !== "string" || !p.stop_id.trim()) return "I need the stop_id of the check.";
+  if (!CHECK_STATUSES.includes(p.status as any)) return `I need status as one of ${CHECK_STATUSES.join(", ")}.`;
+  for (const k of ["depart_at", "arrive_at"] as const) if (p[k] !== undefined && (typeof p[k] !== "string" || !DATE_TIME.test(p[k] as string))) return `I need ${k} as YYYY-MM-DDTHH:MM.`;
+  for (const k of ["gate", "seat_status"] as const) if (p[k] !== undefined && typeof p[k] !== "string") return `I need ${k} as text.`;
+  return null;
+}
+
+/** Records one looked-up status: always a status_checks row; the stop updated and one plain line when something changed. */
+export function recordStatus(kit: Kit, input: unknown, by: string, now: string = localNow(kit.settings.get<string>("timezone") ?? "Asia/Kolkata")): StatusResult {
+  const bad = problem(input);
+  if (bad) return { ok: false, say: bad };
+  const p = input as StatusInput;
+  const db = kit.db;
+  const stop = db.select().from(stops).where(eq(stops.id, p.stop_id)).get() as StopRow | undefined;
+  if (!stop) return { ok: false, say: `I have no stop ${p.stop_id} on this trip.` };
+
+  const gate = p.gate?.trim() || undefined;
+  const seat = p.seat_status?.trim() || undefined;
+  const oldDepart = departOf(stop);
+  const route = `${stop.number ?? stop.title} ${stop.place ?? ""}→${stop.to_place ?? ""}`;
+  const patch: Partial<typeof stops.$inferInsert> = {};
+  const lines: string[] = [];   // most important first: cancel > time > seat > gate
+
+  if (p.status === "cancelled" && stop.status !== "cancelled") {
+    patch.status = "cancelled";
+    lines.push(`${route} on ${dMon(stop.day)} is cancelled.`);
+  }
+  if (p.status !== "cancelled" && p.depart_at && stop.time !== null && p.depart_at !== oldDepart) {
+    const newDay = p.depart_at.slice(0, 10);
+    Object.assign(patch, { day: newDay, time: hhmm(p.depart_at), status: "changed" as const });
+    if (p.arrive_at) Object.assign(patch, { end_day: p.arrive_at.slice(0, 10), end_time: hhmm(p.arrive_at) });
+    const show = (dt: string) => (newDay !== stop.day ? `${dMon(dt)} ${hhmm(dt)}` : hhmm(dt));
+    let line = `${route} now leaves ${show(p.depart_at)} (was ${show(oldDepart)}).`;
+    if (stop.kind === "flight") {
+      const arriveDay = p.arrive_at?.slice(0, 10) ?? stop.end_day ?? newDay;
+      const arriveTime = p.arrive_at ? hhmm(p.arrive_at) : stop.end_time;
+      const stay = arriveTime ? db.select().from(stops).where(eq(stops.kind, "stay")).all()
+        .find((s) => s.status !== "cancelled" && s.day === arriveDay && s.time && arriveTime > s.time) : undefined;
+      if (stay) line += ` Check-in at ${stay.title} is ${stay.time}; tell them you'll be late?`;
+    }
+    lines.push(line);
+  }
+  if (p.status !== "cancelled" && seat && seat !== (stop.seat_status ?? "")) {
+    patch.seat_status = seat;
+    const was = stop.seat_status ?? "none";
+    lines.push(stop.kind === "train" ? `Train ${stop.number ?? stop.title} on ${dMon(stop.day)}: now ${seat} (was ${was}).` : `${route} on ${dMon(stop.day)}: now ${seat} (was ${was}).`);
+  }
+  if (p.status !== "cancelled" && gate) {
+    // Compared with the gate last announced, so a gate first seen early is still said once near departure.
+    const last = db.select().from(status_checks).where(eq(status_checks.stop_id, stop.id)).orderBy(desc(status_checks.checked_at)).all().find((c) => c.gate && c.changed);
+    const toGo = minutes(patch.day ? `${patch.day}T${patch.time}` : oldDepart) - minutes(now);
+    if (gate !== last?.gate && toGo >= 0 && toGo <= GATE_MIN) lines.push(`${stop.number ?? stop.title} leaves from gate ${gate}.`);
+  }
+
+  const changed = lines.length > 0;
+  const stamp = { updated_by: by, updated_at: new Date().toISOString() };
+  kit.sqlite.transaction(() => {
+    if (Object.keys(patch).length) db.update(stops).set({ ...patch, ...stamp }).where(eq(stops.id, stop.id)).run();
+    db.insert(status_checks).values({ booking_id: stop.booking_id, stop_id: stop.id, checked_at: new Date().toISOString(), status: p.status,
+      depart_at: p.depart_at ?? null, arrive_at: p.arrive_at ?? null, gate: gate ?? null, seat_status: seat ?? null, changed, updated_by: by }).run();
+  })();
+  if (Object.keys(patch).length) kit.emitChange("stops", stop.id, "update", by);
+  return changed ? { ok: true, changed, say: lines[0] } : { ok: true, changed };
+}

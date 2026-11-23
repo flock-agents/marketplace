@@ -47,9 +47,21 @@
     "instructions": "Trip Planner holds one trip. When the person shares a ticket, booking email, PDF, screenshot or a PNR for this trip, read it and call add_booking once per booking (look a PNR up on the airline or IRCTC site first). Never guess a time or reference: ask for what is missing. Send the person the app's said line word for word and nothing else. A watch wake names its own steps.",
     "operations": [
       { "name": "guide", "description": "The full guide for working with this app: read it before importing a booking. {}" },
-      { "name": "add_booking", "description": "Import one booking: {kind:'flight'|'train'|'stay'|'other', provider, ref, status?:'booked'|'changed'|'cancelled', travellers:[name], source:'chat'|'email'|'pnr', legs?:[{number?, from, to, depart_at:'YYYY-MM-DDTHH:MM', arrive_at?, seat_status?}], stay?:{name, address?, check_in:'YYYY-MM-DD', check_out, check_in_time?:'HH:MM'}, note?}. Same provider + ref updates the booking. Returns {ok, said}: send that line word for word. A refusal comes back as an error whose message is the app's say line: send that word for word too." }
+      { "name": "add_booking", "description": "Import one booking: {kind:'flight'|'train'|'stay'|'other', provider, ref, status?:'booked'|'changed'|'cancelled', travellers:[name], source:'chat'|'email'|'pnr', legs?:[{number?, from, to, depart_at:'YYYY-MM-DDTHH:MM', arrive_at?, seat_status?}], stay?:{name, address?, check_in:'YYYY-MM-DD', check_out, check_in_time?:'HH:MM'}, note?}. Same provider + ref updates the booking. Returns {ok, said}: send that line word for word. A refusal comes back as an error whose message is the app's say line: send that word for word too." },
+      { "name": "record_status", "description": "Record one looked-up status from a watch wake: {stop_id, status:'on_time'|'delayed'|'cancelled'|'rescheduled'|'unknown', depart_at?:'YYYY-MM-DDTHH:MM', arrive_at?, gate?, seat_status?}, using the stop_id from the wake's checks. Returns {ok, changed, say?}: when there is a say line, send it word for word; otherwise send nothing. A refusal comes back as an error whose message is the app's say line." }
     ]
   },
+  "routines": [
+    {
+      "id": "trip-watch",
+      "name": "Watch flights and trains",
+      "description": "Every morning the app checks which flights leave in the next 3 days and which train tickets are still waitlisted. Only when there are some does it ask the agent to look them up; you hear only when something changed.",
+      "trigger": { "type": "schedule", "cron": "0 7 * * *" },
+      "executionMode": "app-relay",
+      "handler": "trip-watch",
+      "prompt": "The trip watch found bookings to check (checks below). For each one, look up its current status on the airline's site or IRCTC (flight number and date, or PNR) and call record_status once with what you found; use status unknown if you cannot tell. If a reply has a say line, send it to the person word for word. Send nothing else."
+    }
+  ],
   "useCases": {
     "for": [
       "One trip on a day-by-day itinerary: flights, trains, transit, stays, activities and food",

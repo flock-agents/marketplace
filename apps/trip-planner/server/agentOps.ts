@@ -10,6 +10,7 @@ type Route = (p: Record<string, unknown>) => Call | { error: string; code: strin
 /** Each operation: where it goes in the app's own API. */
 export const ROUTES: Record<string, Route> = {
   add_booking: (p) => ({ method: "POST", path: "/api/bookings/import", body: p }),
+  record_status: (p) => ({ method: "POST", path: "/api/status", body: p }),
 };
 
 type Multi = (p: Record<string, unknown>, call: (c: Call) => Promise<{ status: number; body: any }>) => Promise<unknown>;

@@ -14,7 +14,7 @@ const realDate = (s: string) => {
 const realTime = (s: string) => /^([01]\d|2[0-3]):[0-5]\d$/.test(s);
 // Real calendar dates and clock times, not just the right shape: 2026-13-45T25:99 is refused.
 const DATE = { test: realDate };
-const DATE_TIME = { test: (s: string) => /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(s) && realDate(s.slice(0, 10)) && realTime(s.slice(11)) };
+export const DATE_TIME = { test: (s: string) => /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(s) && realDate(s.slice(0, 10)) && realTime(s.slice(11)) };
 const TIME = { test: realTime };
 const matches = (re: { test: (s: string) => boolean }) => (s: string) => re.test(s);
 const text = (what: string) => z.string({ error: `I need ${what}.` }).trim().min(1, `I need ${what}.`);
