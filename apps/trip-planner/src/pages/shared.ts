@@ -9,9 +9,11 @@ export interface Stop {
   id: string; day: string; time: string | null; end_day: string | null; end_time: string | null;
   kind: string; title: string; place: string | null; to_place: string | null;
   number: string | null; seat_status: string | null; status: string; booking_id: string | null; note: string | null;
+  lat: number | null; lng: number | null; to_lat: number | null; to_lng: number | null; coord: string;
 }
 export interface Gap { kind: string; day: string; after_stop_id?: string; say: string }
-export interface Itinerary { days: { day: string; stops: Stop[]; gaps: Gap[] }[] }
+export interface ItineraryDay { day: string; stops: Stop[]; gaps: Gap[] }
+export interface Itinerary { days: ItineraryDay[] }
 export interface Booking {
   id: string; kind: string; provider: string; ref: string; status: string; travellers: string[]; source: string; note: string | null; stops: Stop[];
 }

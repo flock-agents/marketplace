@@ -1,19 +1,11 @@
 import "./App.css";
-import { AppShell, AgentChat, Empty, Page, useApp, useHashRoute, label, type AppShellProps } from "./flock/ui";
+import { AppShell, AgentChat, useApp, useHashRoute, label, type AppShellProps } from "./flock/ui";
 import { ItineraryPage } from "./pages/ItineraryPage";
 import { BookingsPage } from "./pages/BookingsPage";
+import { MapPage } from "./pages/MapPage";
 
 // The name, object, accent, starters and labels come from the app's display (GET /api/_app); these are the fallbacks.
 const STARTERS = ["What is planned for tomorrow?", "What is still not booked?", "Is there a night without a stay?"];
-
-/** Stands in until the Map page lands. */
-function MapPlaceholder() {
-  return (
-    <Page title={label("title.map", "Map")}>
-      <Empty title="The map is on its way" hint="The trip's stops will show here on a map." object="plane" />
-    </Page>
-  );
-}
 
 export default function App() {
   const app = useApp();
@@ -30,7 +22,7 @@ export default function App() {
       chat={{ placement: "side", render: () => <AgentChat placement="side" starters={app.display.starters ?? STARTERS} /> }}
     >
       {page === "bookings" ? <BookingsPage />
-        : page === "map" ? <MapPlaceholder />
+        : page === "map" ? <MapPage />
         : <ItineraryPage />}
     </AppShell>
   );

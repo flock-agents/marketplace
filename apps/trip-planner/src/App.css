@@ -9,3 +9,19 @@
   background: var(--surface-2); color: var(--ink-2);
   font-family: var(--mono); font-size: 12px; line-height: 20px; white-space: nowrap;
 }
+
+/* Map page: Leaflet's own chrome stays; the pins and legs use the theme. */
+.tp-map-bar { display: flex; align-items: center; gap: var(--space-3); margin-bottom: var(--space-3); }
+.tp-map-day {
+  padding: var(--space-1) var(--space-3); border: 1px solid var(--line); border-radius: var(--radius-pill);
+  background: var(--surface-2); color: var(--ink); font: inherit;
+}
+.tp-map { height: 60vh; min-height: 320px; border: 1px solid var(--line); border-radius: var(--radius-lg, 12px); overflow: hidden; }
+.tp-pin-wrap { background: none; border: 0; }
+.tp-pin {
+  display: flex; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: var(--radius-pill);
+  background: var(--accent); color: var(--surface-1); border: 2px solid var(--surface-1);
+  font-size: 12px; font-weight: 600; box-sizing: border-box;
+}
+.tp-pin-approx { background: var(--surface-1); color: var(--accent); border: 2px dashed var(--accent); }
+.tp-leg { stroke: var(--accent); }
