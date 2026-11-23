@@ -9,8 +9,10 @@ but the eval does not rank or score travel.
 
 ## Where things stand
 
-- Only `munnar-family-4` has candidates, and they are hand-built from memory (real Munnar properties, approximate
-  prices, not recorded live). Its label is `builder`, for the smoke run only. Re-record it once search is live.
+- Only `munnar-family-4` has candidates: a real Parallel hotels answer recorded through Flock on 2026-11-24 (40 stays,
+  tiers and seller offers, no numbers or room photos), mapped through the adapter. That search was for 12 -> 14 Dec with
+  one child, not the brief's dates and family; the file's `notes` say how that skews the prices. Its label is `builder`
+  (three names picked from the recorded set), for the smoke run only; the owner relabels it.
 - The other nine briefs have no candidates and no labels. The run lists them as `no candidates recorded; awaiting owner labels`
   and skips them. They do not count toward the total.
 
