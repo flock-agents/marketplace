@@ -279,6 +279,20 @@ describe("record_status", () => {
     expect(stopOf("6E 2")).toMatchObject({ status: "cancelled", time: "09:00" });
     expect(bookings()[0].status).toBe("cancelled");
   });
+  it("re-sharing keeps a cancelled leg cancelled", async () => {
+    const { kit, post, stopOf, bookings } = await boot();
+    const legs = (first: string) => ({ kind: "flight", provider: "IndiGo", ref: "R3", travellers: ["Shiva"], source: "chat", legs: [
+      { number: "6E 2", from: "BLR", to: "COK", depart_at: first },
+      { number: "6E 3", from: "COK", to: "BLR", depart_at: "2026-12-12T09:00" },
+    ] });
+    await post(legs("2026-12-10T09:00"));
+    recordStatus(kit, { stop_id: stopOf("6E 3").id, status: "cancelled" }, "a1", NOW);
+    const r = await post(legs("2026-12-10T10:00"));
+    expect(r.ok).toBe(true);
+    expect(stopOf("6E 2")).toMatchObject({ time: "10:00", status: "changed" });
+    expect(stopOf("6E 3")).toMatchObject({ time: "09:00", status: "cancelled" });
+    expect(bookings()[0].status).toBe("changed");
+  });
   it("an unknown stop is refused through the route and the operation", async () => {
     const { hono, checks } = await boot();
     const r = await hono.request("/api/status", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ stop_id: "nope", status: "on_time" }) });

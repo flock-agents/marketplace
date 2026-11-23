@@ -193,8 +193,11 @@ export function importBooking(kit: Kit, input: unknown, by: string): ImportResul
     if (known) {
       // Updated in place, so each stop keeps its id: the person's note, pins and status checks stay with it.
       bookingId = known.id;
-      const old = db.select().from(stops).where(eq(stops.booking_id, known.id)).all();
-      const { matched, added, dropped } = pair(old, fresh);
+      const all = db.select().from(stops).where(eq(stops.booking_id, known.id)).all();
+      // A cancelled leg is final too: it is paired (so its fresh copy is not added again) but never updated or removed.
+      const { matched: pairs, added, dropped: gone } = pair(all, fresh);
+      const matched = pairs.filter(([, o]) => o.status !== "cancelled");
+      const dropped = gone.filter((o) => o.status !== "cancelled");
       let changed = added.length > 0 || dropped.length > 0;
       for (const [f, o] of matched) {
         const patch = updateOf(o, f);
