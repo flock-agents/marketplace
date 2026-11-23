@@ -39,9 +39,17 @@
     "title.bookings": "Bookings"
   },
   "settings": [
-    { "key": "destination", "type": "string", "scope": "owner", "default": "", "label": "Main town of the trip, used when a place cannot be found" },
+    { "key": "destination", "type": "string", "scope": "owner", "learnable": true, "default": "", "label": "Main town of the trip, used when a place cannot be found" },
     { "key": "timezone", "type": "string", "scope": "owner", "default": "Asia/Kolkata", "label": "Time zone used for \"now\"" }
   ],
+  "agentInterface": {
+    "intents": [],
+    "instructions": "Trip Planner holds one trip. When the person shares a ticket, booking email, PDF, screenshot or a PNR for this trip, read it and call add_booking once per booking (look a PNR up on the airline or IRCTC site first). Never guess a time or reference: ask for what is missing. Send the person the app's said line word for word and nothing else. A watch wake names its own steps.",
+    "operations": [
+      { "name": "guide", "description": "The full guide for working with this app: read it before importing a booking. {}" },
+      { "name": "add_booking", "description": "Import one booking: {kind:'flight'|'train'|'stay'|'other', provider, ref, status?:'booked'|'changed'|'cancelled', travellers:[name], source:'chat'|'email'|'pnr', legs?:[{number?, from, to, depart_at:'YYYY-MM-DDTHH:MM', arrive_at?, seat_status?}], stay?:{name, address?, check_in:'YYYY-MM-DD', check_out, check_in_time?:'HH:MM'}, note?}. Same provider + ref updates the booking. Returns {ok, said} or {ok:false, say}: send that line word for word." }
+    ]
+  },
   "useCases": {
     "for": [
       "One trip on a day-by-day itinerary: flights, trains, transit, stays, activities and food",
