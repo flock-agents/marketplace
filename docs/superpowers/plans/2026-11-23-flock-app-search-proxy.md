@@ -24,7 +24,7 @@
 - Google ratings are **out of 5** (`rating`), and say so in the types' doc comments: the trip planner's "8+" filters apply to Booking/Agoda scores read later in the browser, not to these.
 - Images in model calls: only on tier `balanced`; at most 12; `https:` only; each fetched through the SSRF guard (`private-address.ts` / `mcp-guarded-fetch.ts` pattern), `redirect: "error"`, ≤ 5 MB, content type `image/jpeg|png|webp|gif`, 10 s each; sent base64 as image content. An image that fails to fetch is dropped; if all fail → `bad_request`.
 - Never run the full server suite. Server tests: one file at a time, `FLOCK_HOME` under `$TMPDIR` (scratch), private tmux socket (`TMUX_TMPDIR` set to a scratch dir); delete the scratch home after.
-- No PR before the owner tests. Deploying FWS to staging is outward-facing: ask the owner first.
+- No PR before the owner tests. The live check runs on a second local FWS, not staging (owner, 2026-11-23).
 
 ## Review Focus
 
@@ -146,14 +146,13 @@
 - [ ] **Step 4: Run** it plus `tests/app-model-route.test.ts` and `tests/internal-llm-reasoning-only.test.ts`. Expected: PASS all three.
 - [ ] **Step 5: Commit** `feat(apps): app model calls can look at images on the balanced tier`.
 
-### Task 6: Live check on staging
+### Task 6: Live check on local FWS
 
-- [ ] **Step 1:** Ask the owner before deploying FWS to staging and before setting `SERPAPI_API_KEY` / `EXA_API_KEY` there (whose SerpApi and Exa accounts, which plan).
-- [ ] **Step 2:** Deploy FWS to staging (`scripts/fws-release.sh` flow as for earlier FWS releases). Run a Flock from this worktree against staging FWS (the 35626 setup: `FLOCK_SERVER_URL` / `FLOCK_APP_URL` → staging), on a port the owner names; never restart an instance with live chats.
-- [ ] **Step 3:** From a scratch kit app declaring `"search": true, "model": true`: one `hotels` search (Munnar, two nights, 2 adults), one `hotel` details call, one `flights` (BLR→COK), one `web` ("things to do in Munnar with kids"), one balanced model call with 3 room photo URLs from the hotels answer. Expected: data back; FWS credits down by 110 + the model call; 5 `app` rows in the local ledger; no key in any Flock log (`grep -r SERPAPI` on the instance logs finds nothing).
-- [ ] **Step 4:** Report to the owner. No PR until they have tested it.
-
----
+- [ ] **Step 1:** The owner adds `SERPAPI_API_KEY` and `EXA_API_KEY` to `~/Developer/flock-trip-search/flock-web-services/.env` (copied from the main checkout's `flock-web-services/.env`); never print or commit them.
+- [ ] **Step 2:** Run this worktree's FWS as a SECOND local FWS on its own port (not 35627, which other instances use) with its own Redis db number (memory: fake-WhatsApp stacks need own Redis db), same local Mongo. Never stop or restart the FWS already on 35627.
+- [ ] **Step 3:** Start a scratch Flock from this worktree pointed at that FWS, on a port the owner names; never restart an instance with live chats.
+- [ ] **Step 4:** From a scratch kit app declaring `"search": true, "model": true`: one `hotels` search (Munnar, two nights, 2 adults), one `hotel` details call, one `flights` (BLR→COK), one `web` ("things to do in Munnar with kids"), one balanced model call with 3 room photo URLs from the hotels answer. Expected: data back; FWS credits down by the four search prices + the model call; 5 `app` rows in the local ledger; no key in any Flock or FWS log (`grep -r SERPAPI` on the logs finds nothing).
+- [ ] **Step 5:** Report to the owner. No PR before they test.
 
 ## Self-review notes
 
