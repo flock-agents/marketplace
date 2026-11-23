@@ -15,6 +15,7 @@ const searchDeps: SearchDeps = {
   intent: (name, payload) => flock.platform.agent.intent(name, payload),
   model: flock.platform.model,
   now: () => new Date(),
+  geocode: async () => null, // wire lane A's createGeocoder at merge
 };
 searchRoutes(flock.hono, kit, searchDeps);
 // Runs whose site jobs went quiet still finish at their deadline.

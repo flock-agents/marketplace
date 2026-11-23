@@ -50,6 +50,11 @@
         "instructions": "Search <site> for the trip in the payload (kind stay or travel; the brief has place, dates, travellers and budget). Use the signed-in account if there is one. Collect up to 25 options that fit the dates, each with its price for the whole stay or ticket, the listing link, rating and review count, cancellation terms, and for stays up to 5 photo links (say which show a room) and up to 5 recent reviews; for flights and trains the number, times, stops, duration and baggage. Send them with add_candidates in batches, the last with done true. If the site blocks you or needs a sign-in you do not have, send done true with a note. Message nobody."
       },
       {
+        "name": "suggest-activities",
+        "description": "Suggest things to do for the trip and send them to the app to approve.",
+        "instructions": "Suggest up to 8 things to do for the trip in the payload that fit this family (kids' ages, elders, diet from what you know). Use web search for current guides, opening hours and recent reviews. Skip anything already approved or rejected. Send them with suggest_activities: name, place (town or address), one line why. Message nobody."
+      },
+      {
         "name": "tell-person",
         "description": "Send the person one message the app wrote.",
         "instructions": "Send the text in the payload to the person, word for word, as one message. Nothing else."
@@ -67,6 +72,10 @@
       {
         "name": "add_candidates",
         "description": "From a search-site job: send a batch of options for one run: {run_id, site, items[], done, note?}. Each item {kind, name, rating?, rating_scale? (5|10), reviews?, offer: {site, price_total, price_per_night?, url, cancellation?}, photos?[{url, room?}], recent_reviews?[{text, date?}], trip?{number, carrier, from, to, depart_at, arrive_at, stops, duration_min, baggage_kg?}}. Items without offer.url or offer.price_total are dropped. done true on the last batch. Returns {added, merged, dropped}."
+      },
+      {
+        "name": "suggest_activities",
+        "description": "From a suggest-activities job: send things to do for the family to approve: {items: [{name, place?, why}]}. Names already on the list (approved, suggested or rejected) are skipped. Returns {added, skipped, invalid}."
       }
     ]
   },

@@ -3,6 +3,7 @@ import type { Kit } from "@flock/app-kit";
 import { readBrief, setBrief, missingForStay, missingForTravel } from "./brief";
 import { startSearch, addCandidates, finishIfDone, runView } from "./gather";
 import type { SearchApi } from "./types";
+import { suggestActivities, addActivitySuggestions, SuggestionsInput, type ActivityDeps } from "./activities";
 
 /** What the search lane is given: each optional so a test (or an older Flock) can leave it out. */
 export interface SearchDeps {
@@ -13,6 +14,8 @@ export interface SearchDeps {
   now?: () => Date;
   /** platform.model, used by ranking (Task 6). */
   model?: any;
+  /** Turns a place into coordinates (lane A's createGeocoder); null when it can't. */
+  geocode?: ActivityDeps["geocode"];
 }
 
 /** Who wrote: the agent, the signed-in person, or the app, as the kit stamps it. */
@@ -22,7 +25,7 @@ const by = (get: (n: string) => string | undefined) => {
   return "app";
 };
 
-export function mountBriefRoutes(hono: Hono<any>, kit: Kit) {
+export function mountBriefRoutes(hono: Hono<any>, kit: Kit, deps: SearchDeps = {}) {
   hono.get("/api/brief", (c) => {
     const b = readBrief(kit);
     return c.json({ brief: b, missing: { stay: missingForStay(b), travel: missingForTravel(b) } });
@@ -31,7 +34,16 @@ export function mountBriefRoutes(hono: Hono<any>, kit: Kit) {
     let body: unknown = null;
     try { body = await c.req.json(); } catch { /* an empty or broken body is refused below */ }
     if (!body || typeof body !== "object") return c.json({ ok: false, say: "Send the brief as JSON." }, 400);
+    const before = readBrief(kit);
     const res = setBrief(kit, body, by((n) => c.req.header(n)));
+    if (res.ok) {
+      const after = readBrief(kit);
+      const ready = (b: typeof after) => !!(b?.place && b.start_date && b.end_date);
+      // The save that first gives place and both dates (or changes the place) asks for activity ideas; it never fails the save.
+      if (ready(after) && (!ready(before) || before?.place !== after?.place)) {
+        suggestActivities(kit, deps).catch((e) => console.error("[search] activity suggestions failed:", e));
+      }
+    }
     return c.json(res, res.ok ? 200 : 400);
   });
 }
@@ -63,8 +75,23 @@ export function mountGatherRoutes(hono: Hono<any>, kit: Kit, deps: SearchDeps) {
   });
 }
 
+export function mountActivityRoutes(hono: Hono<any>, kit: Kit, deps: SearchDeps) {
+  hono.post("/api/activities/suggest", async (c) => {
+    const res = await suggestActivities(kit, deps);
+    return c.json(res, res.ok ? 200 : 400);
+  });
+  hono.post("/api/activities/suggestions", async (c) => {
+    const body = await readJson(c);
+    const parsed = SuggestionsInput.safeParse(body);
+    if (!parsed.success) return c.json({ ok: false, say: "Send {items: [{name, place?, why}]} as JSON." }, 400);
+    const res = await addActivitySuggestions(kit, deps, parsed.data.items, by((n) => c.req.header(n)));
+    return c.json({ ok: true, ...res });
+  });
+}
+
 /** Everything the search lane serves. */
 export function searchRoutes(hono: Hono<any>, kit: Kit, deps: SearchDeps = {}) {
-  mountBriefRoutes(hono, kit);
+  mountBriefRoutes(hono, kit, deps);
   mountGatherRoutes(hono, kit, deps);
+  mountActivityRoutes(hono, kit, deps);
 }

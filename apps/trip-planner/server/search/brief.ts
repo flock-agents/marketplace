@@ -95,12 +95,22 @@ export function setBrief(kit: Pick<Kit, "db" | "emitChange">, input: unknown, by
 
   const mustDos: string[] = sent.must_dos ?? [];
   if (mustDos.length) {
-    const have = new Set((kit.db.select({ name: activities.name }).from(activities).all() as { name: string }[]).map((a) => a.name.toLowerCase()));
+    const rows = kit.db.select().from(activities).all() as { id: string; name: string; status: string }[];
+    const have = new Map(rows.map((a) => [a.name.toLowerCase(), a]));
     for (const name of mustDos) {
-      if (have.has(name.toLowerCase())) continue;
-      have.add(name.toLowerCase());
+      const hit = have.get(name.toLowerCase());
+      if (hit) {
+        // A must-do the family names outranks a suggestion or a no.
+        if (hit.status !== "approved") {
+          kit.db.update(activities).set({ status: "approved", source: "family", updated_at: now, updated_by: by }).where(eq(activities.id, hit.id)).run();
+          kit.emitChange("activities", hit.id, "update", by);
+          hit.status = "approved";
+        }
+        continue;
+      }
       const a = kit.db.insert(activities).values({ name, source: "family", status: "approved", updated_by: by }).returning().get() as { id: string };
       kit.emitChange("activities", a.id, "insert", by);
+      have.set(name.toLowerCase(), { id: a.id, name, status: "approved" });
     }
   }
 
