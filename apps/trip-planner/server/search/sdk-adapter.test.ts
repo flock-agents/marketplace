@@ -6,15 +6,20 @@ import { mergeCandidates } from "./dedupe";
 // A Parallel hotel option: a tier, not a numeric rating; one offer per seller.
 const HOTEL = {
   name: "Tea Valley Resort", property_type: "hotel", rating_tier: "excellent", hotel_class: 4, price_per_night: 5000, total_price: 20000, currency: "INR",
-  lat: 10.08, lng: 77.06, images: ["https://img/1.jpg", "https://img/2.jpg"], url: "https://teavalley.example/book", url_kind: "official", amenities: [], free_cancellation: false,
-  something_new: { ignored: true },
+  lat: 10.08, lng: 77.06, images: ["https://img/1.jpg", "https://img/2.jpg"], url: "https://teavalley.example/book", url_kind: "property_website", amenities: [], free_cancellation: false,
+  address: "Chithirapuram, Munnar", offers: [], something_new: { ignored: true },
 };
+// Lane F's final FlightOption: one-way searches, so only `outbound`; number and carrier from its first segment.
 const FLIGHT = {
-  airlines: ["IndiGo"], stops: 1, total_duration_min: 210, price: 14200, currency: "INR",
-  legs: [
-    { number: "6E 123", airline: "IndiGo", from: "BLR", to: "MAA", depart_at: "2026-12-20T06:00", arrive_at: "2026-12-20T07:00", duration_min: 60 },
-    { number: "6E 456", airline: "IndiGo", from: "MAA", to: "COK", depart_at: "2026-12-20T08:00", arrive_at: "2026-12-20T09:30", duration_min: 90 },
-  ],
+  url: "https://www.goindigo.in/book?x=1", price: 14200, currency: "INR",
+  outbound: {
+    from: "BLR", to: "COK", depart_at: "2026-12-20T06:00", arrive_at: "2026-12-20T09:30", duration_min: 210, stops: 1,
+    segments: [
+      { airline: "IndiGo", flight_number: "6E 123", from: "BLR", to: "MAA", depart_at: "2026-12-20T06:00", arrive_at: "2026-12-20T07:00", duration_min: 60, overnight: false },
+      { airline: "IndiGo", flight_number: "6E 456", from: "MAA", to: "COK", depart_at: "2026-12-20T08:00", arrive_at: "2026-12-20T09:30", duration_min: 90, overnight: false },
+    ],
+    layovers: [{ airport: "MAA", duration_min: 60, overnight: false }],
+  },
 };
 
 const fakePlatform = (search: Record<string, (req: any) => Promise<any>>) => {
@@ -32,7 +37,7 @@ describe("sdk adapter", () => {
         { ...HOTEL, name: "No Link Lodge", url: undefined, url_kind: undefined, total_price: undefined, price_per_night: 3000, images: [], rating_tier: "nonsense", property_type: "vacation_rental" },
         { ...HOTEL, name: "No Price Inn", total_price: undefined, price_per_night: undefined },
       ] } }),
-      places: async () => ({ ok: true, data: { results: [{ name: "Mattupetty Dam", lat: 10.1, lng: 77.12, address: "Munnar" }, { name: "Nowhere" }, { bad: 1 }] } }),
+      places: async () => ({ ok: true, data: { options: [{ name: "Mattupetty Dam", lat: 10.1, lng: 77.12, address: "Munnar", rating: "great", distance_km: 9 }, { name: "Nowhere" }, { bad: 1 }] } }),
       flights: async () => ({ ok: true, data: { options: [FLIGHT, { ...FLIGHT, price: undefined }] } }),
       web: async () => ({ ok: false, code: "daily_budget", message: "spent" }),
     });
@@ -40,7 +45,7 @@ describe("sdk adapter", () => {
     expect("hotel" in api).toBe(false);
 
     const hotels = await api.hotels({ place: "Munnar", check_in: "2026-12-20", check_out: "2026-12-24", adults: 2, children_ages: [6], currency: "INR" });
-    expect(seen.hotels).toEqual({ q: "Munnar", check_in: "2026-12-20", check_out: "2026-12-24", adults: 2, children_ages: [6], currency: "INR" });
+    expect(seen.hotels).toEqual({ location: "Munnar", check_in_date: "2026-12-20", check_out_date: "2026-12-24", adults: 2, children_ages: [6], currency: "INR" });
     expect(hotels.ok).toBe(true);
     if (!hotels.ok) return;
     expect(hotels.items.length).toBe(2); // no price at all: skipped
@@ -57,15 +62,16 @@ describe("sdk adapter", () => {
       url: "https://www.google.com/travel/search?q=No%20Link%20Lodge%20Munnar", api: true });
 
     const places = await api.places({ query: "Mattupetty Dam", near: "Munnar" });
-    expect(seen.places).toEqual({ query: "Mattupetty Dam", near: "Munnar" });
+    expect(seen.places).toEqual({ query: "Mattupetty Dam", location: "Munnar" });
     expect(places).toEqual({ ok: true, items: [{ name: "Mattupetty Dam", lat: 10.1, lng: 77.12, address: "Munnar" }, { name: "Nowhere" }] });
 
     const flights = await api.flights({ from: "BLR", to: "COK", date: "2026-12-20", adults: 2, children: 1, currency: "INR" });
-    expect(seen.flights).toEqual({ from: "BLR", to: "COK", date: "2026-12-20", adults: 2, children: 1, currency: "INR" });
+    // One way per call (no return_date), so every option has only its outbound leg.
+    expect(seen.flights).toEqual({ origins: ["BLR"], destinations: ["COK"], departure_date: "2026-12-20", adults: 2, children: 1, currency: "INR" });
     expect(flights).toEqual({ ok: true, items: [{
       kind: "flight", name: "IndiGo 6E 123",
       trip: { number: "6E 123", carrier: "IndiGo", from: "BLR", to: "COK", depart_at: "2026-12-20T06:00", arrive_at: "2026-12-20T09:30", stops: 1, duration_min: 210 },
-      offer: { site: "google", price_total: 14200, url: "https://www.google.com/travel/flights?q=Flights%20from%20BLR%20to%20COK%20on%202026-12-20" },
+      offer: { site: "goindigo", price_total: 14200, url: "https://www.goindigo.in/book?x=1", api: true },
     }] });
 
     expect(await api.web({ query: "munnar", max: 5 })).toEqual({ ok: false, code: "quota", message: "spent" });
