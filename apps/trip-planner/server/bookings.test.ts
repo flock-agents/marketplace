@@ -8,7 +8,7 @@ import * as schema from "./db/schema";
 import { SETTINGS, PRIVATE_TABLES, SERVER_COLUMNS } from "./db/constants";
 import { mountRoutes } from "./routes";
 import { agentOps, OPERATION_NAMES } from "./agentOps";
-import { dMon } from "./format";
+import { dMon, weekdayDMon } from "./format";
 
 const boot = async () => {
   const hono = new Hono();
@@ -147,4 +147,53 @@ describe("add_booking", () => {
     expect(r.error).not.toBe("refused");
   });
   it("formats dates as D Mon", () => { expect(dMon("2026-12-02")).toBe("2 Dec"); });
+  it("formats a day header as Weekday D Mon, with no time zone drift", () => {
+    expect(weekdayDMon("2026-12-12")).toBe("Saturday 12 Dec");
+    expect(weekdayDMon("2026-12-02")).toBe("Wednesday 2 Dec");
+    expect(weekdayDMon("2027-01-01")).toBe("Friday 1 Jan");
+  });
+});
+
+describe("bookings page routes", () => {
+  const stay = { kind: "stay", provider: "Booking.com", ref: "S99", travellers: ["Shiva"], source: "email",
+    stay: { name: "Tea Valley Resort", address: "Top Station Road, Munnar", check_in: "2026-12-18", check_out: "2026-12-21" } };
+  it("lists bookings with their stops", async () => {
+    const { hono, post } = await boot();
+    const f = await post(flight({ legs: [
+      { number: "6E 461", from: "BLR", to: "COK", depart_at: "2026-12-12T07:05", arrive_at: "2026-12-12T08:30" },
+      { number: "6E 462", from: "COK", to: "BLR", depart_at: "2026-12-22T18:00", arrive_at: "2026-12-22T19:10" },
+    ] }));
+    const s = await post(stay);
+    const r = await hono.request("/api/bookings");
+    expect(r.status).toBe(200);
+    const list = (await r.json() as any).bookings as any[];
+    expect(list.map((b) => b.id)).toEqual([f.json.booking_id, s.json.booking_id]);
+    expect(list[0]).toMatchObject({ provider: "IndiGo", ref: "ABC123", status: "booked", kind: "flight", travellers: ["Shiva", "Ankita"] });
+    expect(list[0].stops.map((x: any) => x.title)).toEqual(["6E 461 BLR → COK", "6E 462 COK → BLR"]);
+    expect(list[1].stops).toHaveLength(1);
+    expect(list[1].stops[0]).toMatchObject({ kind: "stay", title: "Tea Valley Resort" });
+  });
+  it("remove deletes booking and stops", async () => {
+    const { hono, kit, post, stops } = await boot();
+    const f = await post(flight());
+    const s = await post(stay);
+    const flightStop = (await stops()).find((x) => x.booking_id === f.json.booking_id)!;
+    kit.db.insert(schema.status_checks).values({ stop_id: flightStop.id, booking_id: f.json.booking_id, status: "on_time" }).run();
+    const seen: any[] = [];
+    const emit = kit.emitChange.bind(kit);
+    (kit as any).emitChange = (...a: any[]) => { seen.push(a); return (emit as any)(...a); };
+    const r = await hono.request(`/api/bookings/${f.json.booking_id}`, { method: "DELETE" });
+    expect(r.status).toBe(200);
+    expect(((await r.json()) as any).ok).toBe(true);
+    const left = await stops();
+    expect(left).toHaveLength(1);
+    expect(left[0].booking_id).toBe(s.json.booking_id);
+    const list = ((await (await hono.request("/api/bookings")).json()) as any).bookings as any[];
+    expect(list.map((b) => b.id)).toEqual([s.json.booking_id]);
+    expect(kit.sqlite.query("SELECT count(*) AS n FROM status_checks").get()).toEqual({ n: 0 });
+    expect(seen.some((a) => a[0] === "stops" && a[1] === flightStop.id && a[2] === "delete")).toBe(true);
+    const again = await hono.request(`/api/bookings/${f.json.booking_id}`, { method: "DELETE" });
+    expect(again.status).toBe(404);
+    expect(((await again.json()) as any)).toEqual({ ok: false, say: "I have no such booking to remove." });
+  });
 });

@@ -1,7 +1,8 @@
 import type { Hono } from "hono";
 import type { Kit } from "@flock/app-kit";
 import { importBooking } from "./bookings";
-import { stops } from "./db/schema";
+import { eq, inArray } from "drizzle-orm";
+import { bookings, status_checks, stops } from "./db/schema";
 import { createGeocoder, resolvePins } from "./geo";
 import { findGaps, type StopRow } from "./gaps";
 import { recordStatus } from "./watch";
@@ -29,6 +30,35 @@ export function mountRoutes(hono: Hono<any>, kit: Kit, geo: ReturnType<typeof cr
     const by = c.req.header("x-flock-agent") ?? c.req.header("x-flock-user") ?? "app";
     const res = recordStatus(kit, input, by);
     return c.json(res, res.ok ? 200 : 400);
+  });
+
+  // Bookings are private (not in _data): the Bookings page reads them here, each with its stops, in trip order.
+  hono.get("/api/bookings", (c) => {
+    const rows = kit.db.select().from(bookings).all();
+    const all = (kit.db.select().from(stops).all() as StopRow[]).sort((a, b) => a.day.localeCompare(b.day) || byTime(a, b));
+    const travellers = (t: string | null): string[] => { try { const v = JSON.parse(t ?? "[]"); return Array.isArray(v) ? v.map(String) : []; } catch { return []; } };
+    const list = rows.map((b) => ({ ...b, travellers: travellers(b.travellers), stops: all.filter((s) => s.booking_id === b.id) }));
+    const first = (b: (typeof list)[number]) => b.stops[0]?.day ?? "9999";
+    list.sort((a, b) => first(a).localeCompare(first(b)) || String(a.created_at).localeCompare(String(b.created_at)));
+    return c.json({ bookings: list });
+  });
+
+  // Remove a booking and its stops (and their status checks). Private rows: no undo.
+  hono.delete("/api/bookings/:id", (c) => {
+    const id = c.req.param("id");
+    const by = c.req.header("x-flock-agent") ?? c.req.header("x-flock-user") ?? "app";
+    const known = kit.db.select().from(bookings).where(eq(bookings.id, id)).get();
+    if (!known) return c.json({ ok: false, say: "I have no such booking to remove." }, 404);
+    const gone = kit.db.select({ id: stops.id }).from(stops).where(eq(stops.booking_id, id)).all().map((s) => s.id);
+    kit.sqlite.transaction(() => {
+      if (gone.length) kit.db.delete(status_checks).where(inArray(status_checks.stop_id, gone)).run();
+      kit.db.delete(status_checks).where(eq(status_checks.booking_id, id)).run();
+      kit.db.delete(stops).where(eq(stops.booking_id, id)).run();
+      kit.db.delete(bookings).where(eq(bookings.id, id)).run();
+    })();
+    for (const s of gone) kit.emitChange("stops", s, "delete", by);
+    kit.emitChange("bookings", id, "delete", by);
+    return c.json({ ok: true, removed: gone.length });
   });
 
   hono.get("/api/itinerary", (c) => {
