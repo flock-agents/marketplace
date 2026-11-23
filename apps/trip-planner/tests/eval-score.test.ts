@@ -21,4 +21,8 @@ describe("search eval score", () => {
     expect(r.lines).toEqual(["a  awaiting owner labels", "b  hit  1/1 in top 5", "hits 1/1 labelled"]);
     expect(r.labelled).toBe(1);
   });
+  it("a labelled brief with no candidates is reported, not scored", () => {
+    const r = summarize([{ id: "c", label: { would_book: ["A One"], labelled_by: "owner", at: "2026-11-24" }, shown: null }]);
+    expect(r.lines).toEqual(["c  no candidates recorded", "hits 0/0 labelled"]);
+  });
 });

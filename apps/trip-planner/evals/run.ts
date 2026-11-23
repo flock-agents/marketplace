@@ -1,19 +1,19 @@
 // The search eval. `bun evals/run.ts [--live] [brief...]`, or `bun evals/run.ts --record <brief>`.
 // Imports only pure modules (no kit, drizzle, zod or SDK), so it runs from the app folder without node_modules.
-// Offline: applyFilters -> finalist selection (the same order as deep.ts: rating or tier proxy, then cheapest; top 15) ->
+// Offline: applyFilters -> selectFinalists (shared with deep.ts) ->
 // rankStays with the code fallback. No agent look closer (seller pages) happens here, and no API call.
 import { readFileSync, readdirSync, existsSync, writeFileSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { applyFilters } from "../server/search/filters";
-import { mergeCandidates, dedupeKey } from "../server/search/dedupe";
-import { rankStays, nightsOf, ratingForOrder } from "../server/search/rank";
+import { mergeCandidates } from "../server/search/dedupe";
+import { rankStays, nightsOf } from "../server/search/rank";
+import { selectFinalists } from "../server/search/finalists";
 import { adaptSearch } from "../server/search/sdk-adapter";
 import type { CandidateInput, CandidateRow } from "../server/search/types";
-import { summarize, type Label, type BriefOutcome } from "./score";
+import { summarize, isLabelled, type Label, type BriefOutcome } from "./score";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-const FINALISTS = 15; // deep.ts
 type Brief = {
   id: string; notes?: string; place?: string; start_date?: string; end_date?: string; adults?: number; children_ages?: number[];
   stay_budget_per_night?: number; flight_budget_per_person?: number; must_haves?: string[]; [k: string]: any;
@@ -51,10 +51,7 @@ async function shownNames(b: Brief, file: CandFile, live: boolean): Promise<stri
   const rows = mergeCandidates([], file.items).insert.map((r, i): CandidateRow => ({ ...r, id: `c${i}`, state: "candidate" }));
   const nights = nightsOf(b);
   const { passed } = applyFilters(rows, b, new Set(), nights);
-  const cheapest = (c: CandidateRow) => (c.offers.length ? Math.min(...c.offers.map((o) => o.price_total)) : Infinity);
-  const finalists = passed.filter((c) => c.kind === "stay")
-    .sort((a, c) => (ratingForOrder(c) ?? -Infinity) - (ratingForOrder(a) ?? -Infinity) || cheapest(a) - cheapest(c))
-    .slice(0, FINALISTS).map((c) => ({ ...c, state: "finalist", minutes_to_activities: null }));
+  const finalists = selectFinalists(passed.filter((c) => c.kind === "stay")).top.map((c) => ({ ...c, state: "finalist", minutes_to_activities: null }));
   const ranked = await rankStays(finalists, b, live ? liveModel : undefined);
   return ranked.filter((c) => c.state === "shown").sort((a, c) => (a.rank as number) - (c.rank as number)).map((c) => c.name ?? c.key);
 }
@@ -90,7 +87,8 @@ async function main() {
   const outcomes: BriefOutcome[] = [];
   for (const b of all.filter((x) => !wanted.length || wanted.includes(x.id))) {
     const has = existsSync(candPath(b.id));
-    outcomes.push({ id: b.id, label: labels[b.id], shown: has ? await shownNames(b, readJson<CandFile>(candPath(b.id)), live) : null });
+    // Unlabelled briefs are not run: nothing to score them against.
+    outcomes.push({ id: b.id, hasCandidates: has, label: labels[b.id], shown: has && isLabelled(labels[b.id]) ? await shownNames(b, readJson<CandFile>(candPath(b.id)), live) : null });
   }
   // A brief with no candidates is reported as such even when labelled; summarize() handles unlabelled ones.
   const { lines } = summarize(outcomes);

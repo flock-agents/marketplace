@@ -9,9 +9,8 @@ import { eq } from "drizzle-orm";
 import type { Kit } from "@flock/app-kit";
 import { activities } from "./schema";
 import type { CandidateRow } from "./types";
-import { ratingForOrder } from "./rank";
+import { selectFinalists } from "./finalists";
 
-const FINALISTS = 15;
 const ROOM_PHOTOS_WANTED = 3;
 const KMH = 30;
 const DETOUR = 1.4;
@@ -27,7 +26,6 @@ export function travelMinutes(a: Point, b: Point): number {
   return Math.round((km * DETOUR) / KMH * 60);
 }
 
-const cheapest = (c: CandidateRow) => c.offers.length ? Math.min(...c.offers.map((o) => o.price_total)) : Infinity;
 const hasCoords = (p: { lat?: number | null; lng?: number | null }): p is Point => typeof p.lat === "number" && typeof p.lng === "number";
 
 /** A stay finalist wants a look at its seller pages when it lacks a numeric rating, three room photos or recent reviews. */
@@ -38,9 +36,7 @@ export function needsLook(c: CandidateRow): boolean {
 }
 
 export async function deepLook(kit: Pick<Kit, "db">, passed: CandidateRow[]): Promise<CandidateRow[]> {
-  const ordered = [...passed].sort((a, b) => (ratingForOrder(b) ?? -Infinity) - (ratingForOrder(a) ?? -Infinity) || cheapest(a) - cheapest(b));
-  const top = ordered.slice(0, FINALISTS);
-  const rest = ordered.slice(FINALISTS).map((c): CandidateRow => ({ ...c, state: "dropped", reason: "not_top" }));
+  const { top, rest } = selectFinalists(passed);
 
   const spots = (kit.db.select().from(activities).where(eq(activities.status, "approved")).all() as any[]).filter(hasCoords) as Point[];
   const finalists = top.map((c): CandidateRow => {
