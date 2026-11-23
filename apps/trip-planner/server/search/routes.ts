@@ -1,9 +1,19 @@
 import type { Hono } from "hono";
 import type { Kit } from "@flock/app-kit";
 import { readBrief, setBrief, missingForStay, missingForTravel } from "./brief";
+import { startSearch, addCandidates, finishIfDone, runView } from "./gather";
+import type { SearchApi } from "./types";
 
-/** Later tasks add their injected dependencies here (api, geocode, ...). */
-export interface SearchDeps {}
+/** What the search lane is given: each optional so a test (or an older Flock) can leave it out. */
+export interface SearchDeps {
+  /** The search API (lane F's platform.search through sdk-adapter.ts). */
+  api?: SearchApi;
+  /** Wakes the paired agent with a declared intent (platform.agent.intent). */
+  intent?: (name: string, payload: Record<string, unknown>) => Promise<unknown>;
+  now?: () => Date;
+  /** platform.model, used by ranking (Task 6). */
+  model?: any;
+}
 
 /** Who wrote: the agent, the signed-in person, or the app, as the kit stamps it. */
 const by = (get: (n: string) => string | undefined) => {
@@ -26,7 +36,35 @@ export function mountBriefRoutes(hono: Hono<any>, kit: Kit) {
   });
 }
 
+const readJson = async (c: { req: { json: () => Promise<unknown> } }): Promise<Record<string, any> | null> => {
+  try { const b = await c.req.json(); return b && typeof b === "object" ? b as Record<string, any> : null; } catch { return null; }
+};
+
+export function mountGatherRoutes(hono: Hono<any>, kit: Kit, deps: SearchDeps) {
+  hono.post("/api/search", async (c) => {
+    const body = await readJson(c);
+    const kind = body?.kind;
+    if (kind !== "stay" && kind !== "travel") return c.json({ ok: false, say: "Say which search: stay or travel." }, 400);
+    const res = await startSearch(kit, deps, kind, by((n) => c.req.header(n)));
+    return c.json(res, res.ok ? 200 : 400);
+  });
+  hono.post("/api/search/:run/candidates", async (c) => {
+    const body = await readJson(c);
+    if (!body || typeof body.site !== "string" || !body.site.trim()) return c.json({ ok: false, say: "Send {site, items, done, note} as JSON." }, 400);
+    const res = await addCandidates(kit, deps, { run_id: c.req.param("run"), site: body.site, items: Array.isArray(body.items) ? body.items : [], done: body.done === true, note: typeof body.note === "string" ? body.note : undefined }, by((n) => c.req.header(n)));
+    if (!res.ok) return c.json({ ok: false, say: res.say }, res.status as 404 | 409);
+    return c.json(res);
+  });
+  hono.get("/api/search/:run", async (c) => {
+    const id = c.req.param("run");
+    await finishIfDone(kit, deps, id, (deps.now ?? (() => new Date()))());
+    const view = runView(kit, id);
+    return view ? c.json(view) : c.json({ ok: false, say: "There is no such search." }, 404);
+  });
+}
+
 /** Everything the search lane serves. */
-export function searchRoutes(hono: Hono<any>, kit: Kit, _deps: SearchDeps = {}) {
+export function searchRoutes(hono: Hono<any>, kit: Kit, deps: SearchDeps = {}) {
   mountBriefRoutes(hono, kit);
+  mountGatherRoutes(hono, kit, deps);
 }

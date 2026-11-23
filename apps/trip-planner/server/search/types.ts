@@ -25,7 +25,7 @@ export type ApiResult<T> = { ok: true; items: T } | { ok: false; code: "unavaila
 
 export type SearchApi = {
   hotels(q: { place: string; check_in: string; check_out: string; adults: number; children_ages: number[]; currency: "INR" }): Promise<ApiResult<CandidateInput[]>>;
-  hotel(q: { property_token: string; check_in: string; check_out: string }): Promise<ApiResult<{ photos: Photo[]; recent_reviews: RecentReview[]; lat?: number; lng?: number }>>;
+  hotel(q: { property_token: string; check_in: string; check_out: string; adults: number; children_ages?: number[] }): Promise<ApiResult<{ photos: Photo[]; recent_reviews: RecentReview[]; lat?: number; lng?: number }>>;
   flights(q: { from: string; to: string; date: string; return_date?: string; adults: number; children: number; currency: "INR" }): Promise<ApiResult<CandidateInput[]>>;
   web(q: { query: string; max: number }): Promise<ApiResult<{ title: string; url: string; text: string }[]>>;
 };

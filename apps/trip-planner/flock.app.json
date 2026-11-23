@@ -43,11 +43,30 @@
     { "key": "timezone", "type": "string", "scope": "owner", "default": "Asia/Kolkata", "label": "Time zone used for \"now\"" }
   ],
   "agentInterface": {
-    "intents": [],
+    "intents": [
+      {
+        "name": "search-site",
+        "description": "Search one booking site for the trip's stays or travel and send the options back to the app.",
+        "instructions": "Search <site> for the trip in the payload (kind stay or travel; the brief has place, dates, travellers and budget). Use the signed-in account if there is one. Collect up to 25 options that fit the dates, each with its price for the whole stay or ticket, the listing link, rating and review count, cancellation terms, and for stays up to 5 photo links (say which show a room) and up to 5 recent reviews; for flights and trains the number, times, stops, duration and baggage. Send them with add_candidates in batches, the last with done true. If the site blocks you or needs a sign-in you do not have, send done true with a note. Message nobody."
+      },
+      {
+        "name": "tell-person",
+        "description": "Send the person one message the app wrote.",
+        "instructions": "Send the text in the payload to the person, word for word, as one message. Nothing else."
+      }
+    ],
     "operations": [
       {
         "name": "set_brief",
         "description": "Save or change the trip brief (only fields sent change, null clears): {place?, start_date?, end_date?, adults?, children_ages?[], stay_budget_per_night?, flight_budget_per_person?, stay_kinds?[], stay_sites?[], travel_sites?[], must_haves?[], must_dos?[], from_place?, travel_modes?[]}. Returns {said, missing}."
+      },
+      {
+        "name": "search",
+        "description": "Start a search from the trip brief: {kind: \"stay\"|\"travel\"}. Asks the search API and wakes one search-site job per booking site. Returns {ok, run_id, sites} or {ok: false, say} naming what the brief still needs."
+      },
+      {
+        "name": "add_candidates",
+        "description": "From a search-site job: send a batch of options for one run: {run_id, site, items[], done, note?}. Each item {kind, name, rating?, rating_scale? (5|10), reviews?, offer: {site, price_total, price_per_night?, url, cancellation?}, photos?[{url, room?}], recent_reviews?[{text, date?}], trip?{number, carrier, from, to, depart_at, arrive_at, stops, duration_min, baggage_kg?}}. Items without offer.url or offer.price_total are dropped. done true on the last batch. Returns {added, merged, dropped}."
       }
     ]
   },

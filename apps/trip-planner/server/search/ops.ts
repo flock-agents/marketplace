@@ -4,4 +4,9 @@ export type Route = (p: Record<string, unknown>) => Call | { error: string; code
 
 export const SEARCH_ROUTES: Record<string, Route> = {
   set_brief: (p) => ({ method: "POST", path: "/api/brief", body: p }),
+  search: (p) => ({ method: "POST", path: "/api/search", body: { kind: p.kind } }),
+  add_candidates: (p) => {
+    if (typeof p.run_id !== "string" || !p.run_id) return { error: "run_id is required", code: "BAD_INPUT", status: 400 };
+    return { method: "POST", path: `/api/search/${encodeURIComponent(p.run_id)}/candidates`, body: { site: p.site, items: p.items, done: p.done, note: p.note } };
+  },
 };
