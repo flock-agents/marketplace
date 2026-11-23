@@ -1,0 +1,175 @@
+{
+  "name": "trip-planner",
+  "version": "0.1.0",
+  "description": "One trip, planned: flights, trains, stays and things to do on an itinerary and a map, with the bookings behind them. Opens with a Munnar trip in December as samples: give samples for any other trip.",
+  "objects": [
+    "plane"
+  ],
+  "labels": {
+    "nav.itinerary": "Itinerary",
+    "nav.map": "Map",
+    "nav.bookings": "Bookings",
+    "nav.shortlist": "Options",
+    "title.itinerary": "Itinerary",
+    "title.map": "Map",
+    "title.bookings": "Bookings",
+    "title.shortlist": "Options"
+  },
+  "tables": {
+    "stops": {
+      "note": "One thing on the trip. Dates are YYYY-MM-DD, times HH:MM, local at the place. A flight: day/time = departure, end_day/end_time = arrival. A stay: day = check-in, end_day = check-out.",
+      "columns": {
+        "day": {
+          "type": "string",
+          "required": true,
+          "nullable": false
+        },
+        "time": {
+          "type": "string",
+          "required": false,
+          "nullable": true
+        },
+        "end_day": {
+          "type": "string",
+          "required": false,
+          "nullable": true
+        },
+        "end_time": {
+          "type": "string",
+          "required": false,
+          "nullable": true
+        },
+        "kind": {
+          "type": "string",
+          "required": true,
+          "nullable": false,
+          "note": "flight | train | stay | other"
+        },
+        "title": {
+          "type": "string",
+          "required": true,
+          "nullable": false
+        },
+        "place": {
+          "type": "string",
+          "required": false,
+          "nullable": true
+        },
+        "to_place": {
+          "type": "string",
+          "required": false,
+          "nullable": true
+        },
+        "lat": {
+          "type": "number",
+          "required": false,
+          "nullable": true
+        },
+        "lng": {
+          "type": "number",
+          "required": false,
+          "nullable": true
+        },
+        "to_lat": {
+          "type": "number",
+          "required": false,
+          "nullable": true
+        },
+        "to_lng": {
+          "type": "number",
+          "required": false,
+          "nullable": true
+        },
+        "coord": {
+          "type": "string",
+          "required": false,
+          "nullable": false,
+          "default": "none",
+          "note": "exact | approximate | none"
+        },
+        "number": {
+          "type": "string",
+          "required": false,
+          "nullable": true,
+          "note": "flight or train number"
+        },
+        "seat_status": {
+          "type": "string",
+          "required": false,
+          "nullable": true,
+          "note": "train: \"CNF B2 34\" or \"WL 12\""
+        },
+        "status": {
+          "type": "string",
+          "required": false,
+          "nullable": false,
+          "default": "planned",
+          "note": "on_time | delayed | cancelled | rescheduled | unknown"
+        },
+        "note": {
+          "type": "string",
+          "required": false,
+          "nullable": true
+        }
+      }
+    },
+    "activities": {
+      "columns": {
+        "name": {
+          "type": "string",
+          "required": true,
+          "nullable": false
+        },
+        "place": {
+          "type": "string",
+          "required": false,
+          "nullable": true
+        },
+        "lat": {
+          "type": "number",
+          "required": false,
+          "nullable": true
+        },
+        "lng": {
+          "type": "number",
+          "required": false,
+          "nullable": true
+        },
+        "why": {
+          "type": "string",
+          "required": false,
+          "nullable": true
+        },
+        "source": {
+          "type": "string",
+          "required": false,
+          "nullable": true,
+          "note": "chat | email | pnr"
+        },
+        "status": {
+          "type": "string",
+          "required": false,
+          "nullable": false,
+          "default": "suggested",
+          "note": "on_time | delayed | cancelled | rescheduled | unknown"
+        }
+      }
+    }
+  },
+  "settings": [
+    {
+      "key": "destination",
+      "type": "string",
+      "default": "",
+      "label": "Main town of the trip, used when a place cannot be found",
+      "scope": "owner"
+    },
+    {
+      "key": "timezone",
+      "type": "string",
+      "default": "Asia/Kolkata",
+      "label": "Time zone used for \"now\"",
+      "scope": "owner"
+    }
+  ]
+}
