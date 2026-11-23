@@ -211,3 +211,87 @@ describe("gather", () => {
     expect(missing).toMatchObject({ error: "run_id is required", code: "BAD_INPUT", status: 400 });
   });
 });
+
+// Tasks 4–6 wired into a run: filters, the closer look, then ranking, all written back to the run's candidates.
+const rated = (name: string, perNight: number, o: Partial<CandidateInput> = {}): CandidateInput => ({
+  kind: "stay", name, rating: 4.5, rating_scale: 5, reviews: 120,
+  offer: { site: "google", price_total: perNight * 4, url: `https://g/${encodeURIComponent(name)}` },
+  photos: [{ url: `https://img/${encodeURIComponent(name)}/room.jpg`, room: true }], ...o,
+});
+const SEVEN = ["Alpha", "Bravo", "Charlie", "Delta", "Echo", "Foxtrot", "Golf"].map((n, i) => rated(`${n} Stay`, 4000 + i * 200));
+const stayApi = () => fakeApi({ hotels: async () => ({ ok: true, items: [
+  ...SEVEN,
+  rated("Pricey Palace", 9000),
+  rated("Shabby Lodge", 4000, { rating: 3.5 }),
+  rated("Misty Hills", 4100),
+] }) });
+const rowsByName = (rows: any[]) => Object.fromEntries(rows.map((r) => [r.name, r]));
+
+describe("ranking a finished run", () => {
+  it("a done run shows five stays ranked, with the dropped ones' reasons", async () => {
+    const { kit, deps, run, cands } = await boot(stayApi());
+    brief(kit, { stay_sites: ["google"] });
+    kit.db.insert(schema.rejections).values({ kind: "stay", key: "misty hills", updated_by: "user:o" } as any).run();
+    const { run_id } = await startSearch(kit, deps, "stay") as any;
+    expect(run(run_id).status).toBe("done");
+    const rows = cands(run_id);
+    const shown = rows.filter((r) => r.state === "shown").sort((a, b) => a.rank - b.rank);
+    expect(shown.map((r) => r.rank)).toEqual([1, 2, 3, 4, 5]);
+    // Same rating, same (unknown) nearness, model down: cheapest first.
+    expect(shown.map((r) => r.name)).toEqual(["Alpha Stay", "Bravo Stay", "Charlie Stay", "Delta Stay", "Echo Stay"]);
+    const by = rowsByName(rows);
+    expect([by["Pricey Palace"].state, by["Pricey Palace"].reason]).toEqual(["dropped", "over_budget"]);
+    expect([by["Shabby Lodge"].state, by["Shabby Lodge"].reason]).toEqual(["dropped", "rating"]);
+    expect([by["Misty Hills"].state, by["Misty Hills"].reason]).toEqual(["dropped", "rejected"]);
+    for (const n of ["Foxtrot Stay", "Golf Stay"]) expect([by[n].state, by[n].rank, by[n].reason]).toEqual(["finalist", null, null]);
+    expect(rows.filter((r) => r.state === "shown").every((r) => r.reason == null)).toBe(true);
+  });
+
+  it("model down: the shortlist still comes, labelled photos not checked", async () => {
+    const { kit, deps, cands } = await boot(stayApi());
+    (deps as any).model = { json: async () => ({ ok: false, code: "out_of_credits", message: "no credits" }) };
+    brief(kit, { stay_sites: ["google"] });
+    const { run_id } = await startSearch(kit, deps, "stay") as any;
+    const shown = cands(run_id).filter((r) => r.state === "shown");
+    expect(shown.length).toBe(5);
+    for (const r of shown) {
+      expect(JSON.parse(r.labels)).toContain("photos_unchecked");
+      expect(r.why).toEndWith("Photos not checked.");
+    }
+    expect(rowsByName(cands(run_id))["Alpha Stay"].why).toBe("9/10 from 120 reviews · ₹4,000/night (₹2,000 under budget). Photos not checked.");
+  });
+
+  it("the model's room photos decide among equals and are kept", async () => {
+    const { kit, deps, cands } = await boot(stayApi());
+    const calls: any[] = [];
+    (deps as any).model = { json: async (req: any) => {
+      calls.push(req);
+      const opts = JSON.parse(req.user).options as { id: string; name: string }[];
+      return { ok: true, model: "m", json: { items: opts.map((o) => ({ id: o.id, room_photos: o.name === "Golf Stay" ? 5 : 2, reviews_signal: 0, why: `Rooms at ${o.name}.` })) } };
+    } };
+    brief(kit, { stay_sites: ["google"] });
+    const { run_id } = await startSearch(kit, deps, "stay") as any;
+    expect(calls.length).toBe(1);
+    // Eight pass the filters (Shabby Lodge's 7/10 does not), one room photo each.
+    expect(calls[0].images.length).toBe(8);
+    const golf = rowsByName(cands(run_id))["Golf Stay"];
+    expect([golf.state, golf.rank, golf.why, JSON.parse(golf.labels)]).toEqual(["shown", 1, "Rooms at Golf Stay.", []]);
+    expect(JSON.parse(golf.scores)).toMatchObject({ room_photos: 5, reviews_signal: 0 });
+  });
+
+  it("a travel run ranks flights in code", async () => {
+    const leg = (number: string, stops: number, total: number): CandidateInput => ({
+      kind: "flight", name: number, offer: { site: "makemytrip", price_total: total, url: `https://m/${number}` },
+      trip: { number, carrier: "IndiGo", from: "BLR", to: "COK", depart_at: "2026-12-20T06:05", arrive_at: "2026-12-20T07:20", stops, duration_min: 75 + stops * 60 },
+    });
+    const { kit, deps, cands, run } = await boot();
+    brief(kit, { place: "Kochi", from_place: "Bangalore", travel_modes: ["flight"], flight_budget_per_person: 8000, travel_sites: ["makemytrip"] });
+    const { run_id } = await startSearch(kit, deps, "travel") as any;
+    await addCandidates(kit, deps, { run_id, site: "makemytrip", done: true, items: [leg("6E 1", 1, 16000), leg("6E 2", 0, 23200), leg("6E 3", 0, 40000)] }, "agent:a");
+    expect(run(run_id).status).toBe("done");
+    const by = rowsByName(cands(run_id));
+    expect([by["6E 2"].state, by["6E 2"].rank, by["6E 2"].why]).toEqual(["shown", 1, "IndiGo 6E 2 · 06:05→07:20 · non-stop · 1h 15m · ₹5,800/person"]);
+    expect([by["6E 1"].state, by["6E 1"].rank]).toEqual(["shown", 2]);
+    expect([by["6E 3"].state, by["6E 3"].reason]).toEqual(["dropped", "over_budget"]);
+  });
+});

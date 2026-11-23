@@ -1,11 +1,14 @@
 // Gather: one search run asks the search API for what it covers and wakes one agent job per booking site it does not,
 // then folds what comes back into candidates. The run finishes when every site said done or the deadline passed.
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import type { Kit } from "@flock/app-kit";
 import { readBrief, missingForStay, missingForTravel } from "./brief";
 import { mergeCandidates } from "./dedupe";
 import { toIata } from "./iata";
-import { search_runs, candidates } from "./schema";
+import { applyFilters } from "./filters";
+import { deepLook } from "./deep";
+import { rankStays, rankFlights, nightsOf } from "./rank";
+import { search_runs, candidates, rejections } from "./schema";
 import type { SearchDeps } from "./routes";
 import type { ApiResult, CandidateInput, CandidateRow, SearchApi } from "./types";
 
@@ -196,10 +199,47 @@ export async function addCandidates(kit: K, deps: SearchDeps,
 }
 
 /**
- * Tasks 4–6 seam: drop, check and rank the run's candidates. Identity for now (no candidate changes);
- * the later tasks fill it in.
+ * Drop, look closer and rank the run's candidates, then write every row's outcome back (fresh: a value this pass
+ * did not set is cleared). Filters (rejections of the run's kinds count) → deep look (stays) → rankStays / rankFlights.
+ * No model (or a failed call) still ranks, in code, and says the photos were not checked.
  */
-export async function rankRun(_kit: K, _deps: SearchDeps, _run: Record<string, any>): Promise<void> {}
+export async function rankRun(kit: K, deps: SearchDeps, run: Record<string, any>): Promise<void> {
+  const b = readBrief(kit as Pick<Kit, "db">);
+  if (!b) throw new Error("no brief to rank against");
+  const rows = rowsOf(kit, run.id).map((r): CandidateRow => ({ ...r, labels: [], state: "new", reason: null, rank: null, why: null, scores: null }));
+  const kinds = run.kind === "stay" ? ["stay"] : ["flight", "train"];
+  const rejected = new Set((kit.db.select({ key: rejections.key }).from(rejections).where(inArray(rejections.kind, kinds)).all() as { key: string }[]).map((r) => r.key));
+  const { passed, dropped } = applyFilters(rows, b as any, rejected, nightsOf(b));
+
+  let ranked: CandidateRow[];
+  if (run.kind === "stay") {
+    const looked = await deepLook(kit as Pick<Kit, "db">, { api: deps.api }, passed, b);
+    const finalists = looked.filter((c) => c.state === "finalist");
+    ranked = [...await rankStays(finalists, b, deps.model), ...looked.filter((c) => c.state !== "finalist")];
+  } else {
+    ranked = rankFlights(passed.map((c) => ({ ...c, state: "finalist" })), b);
+  }
+
+  const out = new Map<string, CandidateRow>(ranked.map((c) => [c.id!, c]));
+  for (const d of dropped) {
+    const c = rows.find((r) => r.id === d.id);
+    if (c && !out.has(d.id)) out.set(d.id, { ...c, state: "dropped", reason: d.reason });
+  }
+  const now = new Date().toISOString();
+  for (const r of rows) {
+    const c = out.get(r.id!) ?? r;
+    const labels = JSON.stringify(Array.isArray(c.labels) ? c.labels : []);
+    kit.db.update(candidates).set({
+      state: c.state ?? "new", reason: (c.reason as string | null) ?? null, rank: (c.rank as number | null) ?? null, why: (c.why as string | null) ?? null,
+      labels, scores: c.scores == null ? null : JSON.stringify(c.scores),
+      minutes_to_activities: (c.minutes_to_activities as number | null) ?? null,
+      photos: JSON.stringify(c.photos ?? []), recent_reviews: JSON.stringify(c.recent_reviews ?? []), lat: c.lat ?? null, lng: c.lng ?? null,
+      // updated_by stays who found the option: ranking only adds the app's verdict.
+      updated_at: now,
+    } as any).where(eq(candidates.id, r.id!)).run();
+    kit.emitChange("candidates", r.id!, "update", "app");
+  }
+}
 
 /** The seams finishIfDone calls, kept on one object so a test can make ranking throw. */
 export const seams = { rankRun, sayRunDone };

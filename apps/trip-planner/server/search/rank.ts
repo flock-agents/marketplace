@@ -1,0 +1,229 @@
+// Rank: the last step of a run. Stays get ONE model call that looks at the finalists' room photos and recent reviews,
+// then code orders them the owner's way: rating (to the half point) → room photos → nearness to the family's plans →
+// what reviews say → cheapest price. Flights and trains are ranked in code only. The top five are shown, ranked 1–5.
+// Pure over rows: persisting is the caller's job (gather.ts rankRun).
+import type { CandidateRow } from "./types";
+
+type BriefLike = {
+  start_date?: string | null; end_date?: string | null;
+  adults?: number | null; children_ages?: number[] | null;
+  stay_budget_per_night?: number | null; flight_budget_per_person?: number | null;
+};
+type ModelLike = { json<T = unknown>(req: any): Promise<{ ok: true; json?: T } | { ok: false; code: string; message: string }> };
+type Judged = { room_photos: number; reviews_signal: number; why: string };
+
+const SHOWN = 5;
+const IMAGES_PER_CALL = 12;
+const IMAGES_EACH = 3;
+const RECENT_REVIEWS = 5;
+const WHY_MAX = 120;
+const DEFAULT_CHECK_IN = "14:00";
+const EARLY_ARRIVAL_MIN = 4 * 60;
+
+export const RANK_SYSTEM = "You judge hotel options for a family. For each option: room_photos = how good the actual rooms look in its photos (0 none or not a room, 5 excellent, clean, recently done); reviews_signal = what the recent reviews say beyond the score (-2 serious problems, 0 nothing notable, +2 consistently praised); why = one plain line a parent would read, naming the rating, how near it is to their plans, how the rooms look and the price against budget. Judge only from what is given.";
+
+const RANK_SCHEMA = {
+  type: "object",
+  required: ["items"],
+  properties: {
+    items: {
+      type: "array",
+      items: {
+        type: "object",
+        required: ["id", "room_photos", "reviews_signal", "why"],
+        properties: {
+          id: { type: "string" },
+          room_photos: { type: "integer", minimum: 0, maximum: 5 },
+          reviews_signal: { type: "integer", minimum: -2, maximum: 2 },
+          why: { type: "string", maxLength: WHY_MAX },
+        },
+      },
+    },
+  },
+};
+
+/** Nights between the trip's dates (at least 1). */
+export function nightsOf(b: BriefLike): number {
+  if (!b.start_date || !b.end_date) return 1;
+  const d = Math.round((Date.parse(`${b.end_date}T00:00:00Z`) - Date.parse(`${b.start_date}T00:00:00Z`)) / 86_400_000);
+  return Number.isFinite(d) && d > 0 ? d : 1;
+}
+
+const idOf = (c: CandidateRow) => (c.id ?? c.key) as string;
+const labelsOf = (c: CandidateRow): string[] => (Array.isArray(c.labels) ? (c.labels as unknown[]).map(String) : []);
+const rupees = (n: number) => `₹${Math.round(n).toLocaleString("en-IN")}`;
+const count = (n: number) => Math.round(n).toLocaleString("en-IN");
+
+/** Cheapest price per night across the offers, or null when nothing is priced. */
+function perNight(c: CandidateRow, nights: number): number | null {
+  let best = Infinity;
+  for (const o of c.offers) {
+    const p = typeof o.price_total === "number" ? o.price_total / nights : o.price_per_night ?? Infinity;
+    if (p < best) best = p;
+  }
+  return Number.isFinite(best) ? Math.round(best) : null;
+}
+const cheapestOffer = (c: CandidateRow) => c.offers.reduce<CandidateRow["offers"][number] | null>((m, o) => (!m || o.price_total < m.price_total ? o : m), null);
+
+/** Rating rounded down to the half point; unknown sorts last. */
+const band = (r: number | null) => (typeof r === "number" ? Math.floor(r * 2) / 2 : -Infinity);
+const fmtRating = (r: number) => String(Number(r.toFixed(1)));
+
+/** The code's own line, used when the model did not judge the option. */
+export function codeWhy(c: CandidateRow, b: BriefLike, nights: number): string {
+  const parts: string[] = [];
+  if (typeof c.rating === "number") parts.push(typeof c.reviews === "number" ? `${fmtRating(c.rating)}/10 from ${count(c.reviews)} reviews` : `${fmtRating(c.rating)}/10`);
+  const m = c.minutes_to_activities;
+  if (typeof m === "number") parts.push(`${m} min from your plans`);
+  const p = perNight(c, nights);
+  if (p != null) {
+    const budget = b.stay_budget_per_night;
+    if (typeof budget === "number") {
+      const diff = budget - p;
+      const vs = diff === 0 ? "on budget" : diff > 0 ? `${rupees(diff)} under budget` : `${rupees(-diff)} over budget`;
+      parts.push(`${rupees(p)}/night (${vs})`);
+    } else parts.push(`${rupees(p)}/night`);
+  }
+  return parts.length ? `${parts.join(" · ")}. Photos not checked.` : "Photos not checked.";
+}
+
+/** Up to 12 room photos, one per option (in order) before anyone's second, three at most each. */
+function pickImages(finalists: CandidateRow[]): { images: { url: string }[]; byId: Map<string, number[]> } {
+  const rooms = finalists.map((c) => c.photos.filter((p) => p.room === true && typeof p.url === "string").slice(0, IMAGES_EACH).map((p) => p.url));
+  const images: { url: string }[] = [];
+  const byId = new Map<string, number[]>(finalists.map((c) => [idOf(c), []]));
+  for (let round = 0; round < IMAGES_EACH && images.length < IMAGES_PER_CALL; round++) {
+    finalists.forEach((c, i) => {
+      const url = rooms[i][round];
+      if (!url || images.length >= IMAGES_PER_CALL) return;
+      images.push({ url });
+      byId.get(idOf(c))!.push(images.length);
+    });
+  }
+  return { images, byId };
+}
+
+/** The model's verdicts by id, or null when the call failed (refused, unavailable, threw, no usable answer). */
+async function judge(finalists: CandidateRow[], b: BriefLike, nights: number, model: ModelLike | undefined): Promise<Map<string, Judged> | null> {
+  if (!model || typeof model.json !== "function" || !finalists.length) return null;
+  const { images, byId } = pickImages(finalists);
+  const options = finalists.map((c) => ({
+    id: idOf(c), name: c.name, rating: c.rating, reviews: c.reviews,
+    price_per_night: perNight(c, nights),
+    cancellation: cheapestOffer(c)?.cancellation ?? (typeof c.cancellation === "string" ? c.cancellation : null),
+    minutes_to_activities: typeof c.minutes_to_activities === "number" ? c.minutes_to_activities : null,
+    recent_reviews: c.recent_reviews.slice(0, RECENT_REVIEWS).map((r) => r.text),
+    images: byId.get(idOf(c)) ?? [],
+  }));
+  const user = JSON.stringify({
+    note: "Ratings are out of 10. Each option's `images` lists the numbers (1-based, in the order sent) of the attached photos that are its rooms; an option with none has no photos to judge.",
+    budget_per_night: b.stay_budget_per_night ?? null,
+    options,
+  });
+  let res: any;
+  try {
+    // ModelRequest has no `images` field in the SDK yet (lane F adds it): the narrow cast is on purpose.
+    res = await model.json({ tier: "balanced", purpose: "rank-stays", system: RANK_SYSTEM, user, images, schema: RANK_SCHEMA } as any);
+  } catch (e) {
+    console.error("[search] ranking model call threw:", e);
+    return null;
+  }
+  const items = res?.ok === true ? res.json?.items : undefined;
+  if (!Array.isArray(items)) return null;
+  const known = new Set(finalists.map(idOf));
+  const out = new Map<string, Judged>();
+  for (const x of items) {
+    if (!x || typeof x.id !== "string" || !known.has(x.id) || out.has(x.id)) continue;
+    if (!Number.isFinite(x.room_photos) || !Number.isFinite(x.reviews_signal)) continue;
+    out.set(x.id, {
+      room_photos: Math.max(0, Math.min(5, Math.round(x.room_photos))),
+      reviews_signal: Math.max(-2, Math.min(2, Math.round(x.reviews_signal))),
+      why: typeof x.why === "string" ? x.why.trim().slice(0, WHY_MAX) : "",
+    });
+  }
+  return out;
+}
+
+const nullsLast = (a: number | null | undefined, b: number | null | undefined) => {
+  const x = typeof a === "number" ? a : Infinity, y = typeof b === "number" ? b : Infinity;
+  return x === y ? 0 : x < y ? -1 : 1;
+};
+
+/**
+ * One model call over the finalists, then the owner's order. The top five become `shown` with rank 1–5; the rest
+ * keep their state with no rank. An option the model gave no verdict for (or every option, when the call failed)
+ * gets the code's line, and when shown the `photos_unchecked` label.
+ */
+export async function rankStays(finalists: CandidateRow[], brief: BriefLike, model: ModelLike | undefined): Promise<CandidateRow[]> {
+  const nights = nightsOf(brief);
+  const verdicts = await judge(finalists, brief, nights, model);
+  const v = (c: CandidateRow) => verdicts?.get(idOf(c));
+  const sorted = [...finalists].sort((a, b) =>
+    band(b.rating) - band(a.rating) ||
+    // An unjudged option's photos count below any judged score.
+    (v(b)?.room_photos ?? -1) - (v(a)?.room_photos ?? -1) ||
+    nullsLast(a.minutes_to_activities as number | null, b.minutes_to_activities as number | null) ||
+    (v(b)?.reviews_signal ?? 0) - (v(a)?.reviews_signal ?? 0) ||
+    nullsLast(perNight(a, nights), perNight(b, nights)));
+  return sorted.map((c, i): CandidateRow => {
+    const j = v(c);
+    const shown = i < SHOWN;
+    const labels = labelsOf(c).filter((l) => l !== "photos_unchecked");
+    if (shown && !j) labels.push("photos_unchecked");
+    return {
+      ...c,
+      state: shown ? "shown" : c.state,
+      rank: shown ? i + 1 : null,
+      labels,
+      why: j?.why ? j.why : codeWhy(c, brief, nights),
+      scores: { rating_band: Number.isFinite(band(c.rating)) ? band(c.rating) : null, room_photos: j?.room_photos ?? null, reviews_signal: j?.reviews_signal ?? null, price_per_night: perNight(c, nights) },
+    };
+  });
+}
+
+/** "2026-12-20T06:05" (or "06:05") → "06:05"; null when there is no time. */
+const hhmm = (s: string | undefined) => {
+  const m = /(?:T|^)(\d{1,2}):(\d{2})/.exec(s ?? "");
+  return m ? `${m[1].padStart(2, "0")}:${m[2]}` : null;
+};
+const minutesOfDay = (t: string | null) => (t ? Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5)) : null);
+
+/** Flights and trains, code only: fewer stops → shorter → arrives in time for check-in → cheaper. Top five shown. */
+export function rankFlights(finalists: CandidateRow[], brief: BriefLike, checkInTime: string = DEFAULT_CHECK_IN): CandidateRow[] {
+  const travellers = Math.max(1, (brief.adults ?? 1) + (brief.children_ages?.length ?? 0));
+  const checkIn = minutesOfDay(hhmm(checkInTime)) ?? minutesOfDay(DEFAULT_CHECK_IN)!;
+  const price = (c: CandidateRow) => cheapestOffer(c)?.price_total ?? null;
+  // Arriving more than four hours before check-in means a long wait with the luggage.
+  const fits = (c: CandidateRow) => { const a = minutesOfDay(hhmm(c.trip?.arrive_at)); return a != null && a >= checkIn - EARLY_ARRIVAL_MIN ? 0 : 1; };
+  const sorted = [...finalists].sort((a, b) =>
+    nullsLast(a.trip?.stops, b.trip?.stops) ||
+    nullsLast(a.trip?.duration_min, b.trip?.duration_min) ||
+    fits(a) - fits(b) ||
+    nullsLast(price(a), price(b)));
+  return sorted.map((c, i): CandidateRow => {
+    const shown = i < SHOWN;
+    const p = price(c);
+    return {
+      ...c,
+      state: shown ? "shown" : c.state,
+      rank: shown ? i + 1 : null,
+      labels: labelsOf(c),
+      why: flightWhy(c, p == null ? null : p / travellers),
+      scores: { per_person: p == null ? null : Math.round(p / travellers) },
+    };
+  });
+}
+
+/** `<carrier> <number> · <HH:MM>→<HH:MM> · <non-stop|n stop(s)> · <Hh Mm> · ₹<per person>/person<, 15 kg bag>`, unknown parts left out. */
+function flightWhy(c: CandidateRow, perPerson: number | null): string {
+  const t = c.trip;
+  const parts: string[] = [];
+  const who = [t?.carrier, t?.number].filter(Boolean).join(" ") || c.name || "";
+  if (who) parts.push(who);
+  const dep = hhmm(t?.depart_at), arr = hhmm(t?.arrive_at);
+  if (dep && arr) parts.push(`${dep}→${arr}`);
+  if (typeof t?.stops === "number") parts.push(t.stops === 0 ? "non-stop" : `${t.stops} stop${t.stops === 1 ? "" : "s"}`);
+  if (typeof t?.duration_min === "number") parts.push(`${Math.floor(t.duration_min / 60)}h ${t.duration_min % 60}m`);
+  if (perPerson != null) parts.push(`${rupees(perPerson)}/person${typeof t?.baggage_kg === "number" ? `, ${t.baggage_kg} kg bag` : ""}`);
+  return parts.join(" · ");
+}
