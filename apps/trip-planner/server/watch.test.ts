@@ -8,7 +8,7 @@ import * as schema from "./db/schema";
 import { SETTINGS, PRIVATE_TABLES, SERVER_COLUMNS, stops as stopsTable, bookings as bookingsTable, status_checks } from "./db/schema";
 import { mountRoutes } from "./routes";
 import { agentOps } from "./agentOps";
-import { dueChecks, recordStatus, watchRoutine } from "./watch";
+import { dueChecks, recordStatus, soonRoutine, watchRoutine } from "./watch";
 
 const boot = async () => {
   const hono = new Hono();
@@ -92,6 +92,68 @@ describe("the trip-watch routine", () => {
     const routine = manifest.routines.find((r: any) => r.id === "trip-watch");
     expect(routine).toMatchObject({ handler: "trip-watch", executionMode: "app-relay", trigger: { type: "schedule", cron: "0 7 * * *" } });
     expect(routine.prompt).toBe("The trip watch found bookings to check (checks below). For each one, look up its current status on the airline's site or IRCTC (flight number and date, or PNR) and call record_status once with what you found; use status unknown if you cannot tell. If a reply has a say line, send it to the person word for word. Send nothing else.");
+  });
+});
+
+describe("the trip-watch-soon routine", () => {
+  const spy = () => { const calls: [string, any][] = []; return { calls, ctx: { wakeAgent: async (m: string, d?: unknown) => { calls.push([m, d]); return { ok: true }; } } as any }; };
+  it("soon check picks flights 2 to 4 hours out", async () => {
+    const { kit, post } = await boot();
+    await post(flight("6E 1", "A1", "2026-12-10T09:00"));      // in 1h
+    await post(flight("6E 2", "A2", "2026-12-10T10:00"));      // exactly 2h: not yet
+    await post(flight("6E 3", "A3", "2026-12-10T10:01"));      // just past 2h
+    await post(flight("6E 4", "A4", "2026-12-10T12:00"));      // exactly 4h
+    await post(flight("6E 5", "A5", "2026-12-10T12:01"));      // just past 4h
+    await post(train("12677", "P1", "2026-12-10T11:00", "WL 12"));   // trains are the daily check's
+    await post(flight("6E 6", "A6", "2026-12-10T11:00"));
+    await post({ kind: "flight", provider: "IndiGo", ref: "A6", travellers: ["Shiva"], source: "chat", status: "cancelled" });
+    const { calls, ctx } = spy();
+    await soonRoutine(kit, () => "/a/t/api", () => NOW)(ctx);
+    expect(calls).toHaveLength(1);
+    expect(calls[0][0]).toBe("Bookings to check are below.");
+    expect(calls[0][1].api).toBe("/a/t/api");
+    expect(calls[0][1].checks.map((c: any) => c.number)).toEqual(["6E 3", "6E 4"]);
+    expect(calls[0][1].checks[0]).toMatchObject({ from: "BLR", to: "COK", depart_at: "2026-12-10T10:01", provider: "IndiGo", ref: "A3" });
+  });
+  it("soon check skips a flight checked in the last 2 hours", async () => {
+    const { kit, post, stopOf } = await boot();
+    await post(flight("6E 2", "A2", "2026-12-10T11:00"));
+    await post(flight("6E 3", "A3", "2026-12-10T11:30"));
+    const at = Date.parse("2026-12-10T02:30:00Z");   // real time of the run
+    const checkedAt = (id: string, iso: string) => kit.db.insert(status_checks).values({ stop_id: id, checked_at: iso, status: "on_time", changed: false, updated_by: "a1" }).run();
+    checkedAt(stopOf("6E 2").id, "2026-12-10T01:00:00.000Z");   // 1.5h ago
+    checkedAt(stopOf("6E 3").id, "2026-12-10T00:00:00.000Z");   // 2.5h ago
+    const { calls, ctx } = spy();
+    await soonRoutine(kit, () => "/a/t/api", () => NOW, () => at)(ctx);
+    expect(calls).toHaveLength(1);
+    expect(calls[0][1].checks.map((c: any) => c.number)).toEqual(["6E 3"]);
+  });
+  it("soon check with nothing due wakes nobody", async () => {
+    const { kit, post, stopOf } = await boot();
+    await post(flight("6E 1", "A1", "2026-12-10T09:00"));
+    await post(flight("6E 2", "A2", "2026-12-10T11:00"));
+    recordStatus(kit, { stop_id: stopOf("6E 2").id, status: "on_time" }, "a1", NOW);   // just checked
+    const { calls, ctx } = spy();
+    await soonRoutine(kit, () => "/a/t/api", () => NOW)(ctx);
+    expect(calls).toHaveLength(0);
+  });
+  it("gate change is announced on the soon check", async () => {
+    const { kit, post, stopOf } = await boot();
+    await post(flight("6E 2", "A2", "2026-12-10T11:00"));
+    const { calls, ctx } = spy();
+    await soonRoutine(kit, () => "/a/t/api", () => NOW)(ctx);
+    const [check] = calls[0][1].checks;
+    const r = recordStatus(kit, { stop_id: check.stop_id, status: "on_time", depart_at: "2026-12-10T11:00", gate: "5" }, "a1", NOW);
+    expect(r).toEqual({ ok: true, changed: true, say: "6E 2 leaves from gate 5." });
+    expect(stopOf("6E 2").id).toBe(check.stop_id);
+  });
+  it("the manifest carries the soon routine with the watch's prompt", () => {
+    const manifest = JSON.parse(readFileSync(join(import.meta.dir, "..", "flock.app.json"), "utf8"));
+    const watch = manifest.routines.find((r: any) => r.id === "trip-watch");
+    const soon = manifest.routines.find((r: any) => r.id === "trip-watch-soon");
+    expect(soon).toMatchObject({ handler: "trip-watch-soon", executionMode: "app-relay", trigger: { type: "schedule", cron: "5 * * * *" },
+      description: "Every hour, checks any flight leaving in about 3 hours; wakes the agent only then." });
+    expect(soon.prompt).toBe(watch.prompt);
   });
 });
 

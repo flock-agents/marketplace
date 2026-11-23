@@ -10,11 +10,20 @@ Times are local wall-clock strings at the place (`YYYY-MM-DD`, `HH:MM`). A fligh
 
 ### Operations
 
-The agent works through three operations (`server/agentOps.ts` maps each to a route): `guide` returns the full guide text (`server/agent-guide.md`); `add_booking` posts one booking to `/api/bookings/import` (same provider + reference updates the booking and its stops, never duplicates; a cancellation marks its stops cancelled) and returns `{ ok, said }`; `record_status` posts one looked-up status to `/api/status` and returns `{ ok, changed, say? }`. The agent sends the `said` / `say` line word for word and nothing else. A refusal comes back as an error whose message is that line.
+The agent works through three operations (`server/agentOps.ts` maps each to a route): `guide` returns the full guide text (`server/agent-guide.md`); `add_booking` posts one booking to `/api/bookings/import` and returns `{ ok, said }`; `record_status` posts one looked-up status to `/api/status` and returns `{ ok, changed, say? }`. The agent sends the `said` / `say` line word for word and nothing else. A refusal comes back as an error whose message is that line; a `record_status` refusal is for the agent only (fix the call or skip that check), never sent to the person.
 
-### The trip-watch routine
+### Bookings
 
-`trip-watch` is an app-relay routine, daily at 07:00. The app computes what is due itself (`dueChecks` in `server/watch.ts`): flights departing in the next 3 days and train tickets still waitlisted, never cancelled bookings. With nothing due it wakes no agent and spends no model. Otherwise it wakes the agent with the checks and their `stop_id`s; the agent looks each up and calls `record_status`, and the person hears only when something changed.
+One booking per provider + reference (`key`): sharing it again updates the booking and its stops in place, never duplicates. Each fresh stop is paired with the old one it updates (the stay with the stay; a leg by number and route, else by number, else unnumbered legs in order), so a stop keeps its id, its note, its pins and its status checks; only times, seat, status and places are rewritten, a place whose text changed loses that end's pin, and a title the person edited is kept while the route is the same. Old stops left over are deleted (with their checks); new ones come in as `changed`. A cancellation (an `add_booking` with status `cancelled`, or the watch cancelling every stop of a booking) marks the stops cancelled, and it is final: sharing that booking again answers `<provider> <REF> was cancelled; nothing changed.` and changes nothing; a different reference is a new booking. The first real booking clears the sample trip (the kit's Clear, one undoable change).
+
+### The watch routines
+
+Two app-relay routines, both in `server/watch.ts`, wake the agent with the same prompt and the same `checks` shape:
+
+- `trip-watch`, daily at 07:00 (`dueChecks`): flights departing in the next 3 days and train tickets still waitlisted.
+- `trip-watch-soon`, hourly at :05 (`soonChecks`): flights departing in more than 2 and at most 4 hours (so each flight is looked up about 3 hours before it leaves) that have no `status_checks` row from the last 2 hours.
+
+Neither ever checks a cancelled booking or stop. With nothing due a routine wakes no agent and spends no model. Otherwise the agent looks each check up and calls `record_status`. The app decides what changed, most important first (cancelled > time > seat > gate); only the first change is said and only its fields are saved, so a change not yet said is said on the next check. A gate alone is said only within 6 hours of departure, and only when it differs from the gate last said. A flight delay that makes them late for the same day's stay check-in adds a line about it. The person hears only when something changed.
 
 ### Map sources
 

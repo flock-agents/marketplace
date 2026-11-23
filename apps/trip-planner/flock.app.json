@@ -60,6 +60,15 @@
       "executionMode": "app-relay",
       "handler": "trip-watch",
       "prompt": "The trip watch found bookings to check (checks below). For each one, look up its current status on the airline's site or IRCTC (flight number and date, or PNR) and call record_status once with what you found; use status unknown if you cannot tell. If a reply has a say line, send it to the person word for word. Send nothing else."
+    },
+    {
+      "id": "trip-watch-soon",
+      "name": "Check flights before they leave",
+      "description": "Every hour, checks any flight leaving in about 3 hours; wakes the agent only then.",
+      "trigger": { "type": "schedule", "cron": "5 * * * *" },
+      "executionMode": "app-relay",
+      "handler": "trip-watch-soon",
+      "prompt": "The trip watch found bookings to check (checks below). For each one, look up its current status on the airline's site or IRCTC (flight number and date, or PNR) and call record_status once with what you found; use status unknown if you cannot tell. If a reply has a say line, send it to the person word for word. Send nothing else."
     }
   ],
   "useCases": {

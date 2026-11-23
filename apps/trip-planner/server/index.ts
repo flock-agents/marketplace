@@ -3,7 +3,7 @@ import { mountKit } from "@flock/app-kit";
 import { createGeocoder } from "./geo";
 import { agentOps } from "./agentOps";
 import { mountRoutes, resolveInBackground } from "./routes";
-import { WATCH_ROUTINE, watchRoutine } from "./watch";
+import { SOON_ROUTINE, WATCH_ROUTINE, soonRoutine, watchRoutine } from "./watch";
 import * as schema from "./db/schema";
 import { seed } from "./db/seed";
 import { SETTINGS, PRIVATE_TABLES, SERVER_COLUMNS } from "./db/constants";
@@ -16,6 +16,7 @@ mountRoutes(flock.hono, kit, geo);
 resolveInBackground(kit, geo); // pins any stop still without coordinates; the sample trip is already exact, so this does nothing there
 // The app's own API path ("/a/<app id>/api"), for the agent's calls after $FLOCK_API_URL.
 const apiPath = () => `${(process.env.APP_BASE_PATH ?? (process.env.APP_ID ? `/a/${process.env.APP_ID}` : "")).replace(/\/+$/, "")}/api`;
-// The daily watch: wakes the agent only when a flight leaves within 3 days or a train ticket is still waitlisted.
-flock.setRoutines({ [WATCH_ROUTINE]: watchRoutine(kit, apiPath) });
+// The daily watch wakes the agent only when a flight leaves within 3 days or a train ticket is still waitlisted; the hourly
+// soon check only when a flight leaves in about 3 hours and was not looked up in the last 2.
+flock.setRoutines({ [WATCH_ROUTINE]: watchRoutine(kit, apiPath), [SOON_ROUTINE]: soonRoutine(kit, apiPath) });
 flock.listen();
