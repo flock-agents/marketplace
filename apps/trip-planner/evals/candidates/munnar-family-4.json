@@ -1,0 +1,782 @@
+{
+  "recorded_at": "2026-11-24",
+  "sources": [
+    "booking",
+    "makemytrip"
+  ],
+  "notes": "hand-built by the builder from memory; prices approximate, not recorded live — re-record with --record when lane F search is live",
+  "items": [
+    {
+      "kind": "stay",
+      "name": "Tea Valley Resort",
+      "lat": 10.0262,
+      "lng": 77.0586,
+      "property_type": "hotel",
+      "offer": {
+        "site": "booking",
+        "price_per_night": 6200,
+        "price_total": 18600,
+        "url": "https://www.booking.com/hotel/in/tea-valley-resort",
+        "api": true
+      },
+      "rating_tier": "excellent",
+      "photos": [
+        {
+          "url": "https://example.invalid/munnar/tea-valley-resort-1.jpg",
+          "room": false
+        },
+        {
+          "url": "https://example.invalid/munnar/tea-valley-resort-2.jpg",
+          "room": true
+        }
+      ]
+    },
+    {
+      "kind": "stay",
+      "name": "Club Mahindra Munnar",
+      "lat": 10.0165,
+      "lng": 77.072,
+      "property_type": "hotel",
+      "offer": {
+        "site": "makemytrip",
+        "price_per_night": 9800,
+        "price_total": 29400,
+        "url": "https://www.makemytrip.com/hotels/club-mahindra-munnar",
+        "api": true
+      },
+      "rating_tier": "great",
+      "photos": [
+        {
+          "url": "https://example.invalid/munnar/club-mahindra-munnar-1.jpg",
+          "room": false
+        }
+      ]
+    },
+    {
+      "kind": "stay",
+      "name": "Windermere Estate",
+      "lat": 10.0785,
+      "lng": 77.0505,
+      "property_type": "hotel",
+      "offer": {
+        "site": "booking",
+        "price_per_night": 12500,
+        "price_total": 37500,
+        "url": "https://www.booking.com/hotel/in/windermere-estate",
+        "api": false
+      },
+      "rating": 9.3,
+      "rating_scale": 10,
+      "reviews": 1480,
+      "recent_reviews": [
+        {
+          "text": "Spotless rooms and a lovely view of the tea gardens, kids loved the lawn.",
+          "date": "2026-10"
+        },
+        {
+          "text": "Staff were helpful; family room was spacious. Breakfast was average.",
+          "date": "2026-09"
+        }
+      ],
+      "photos": [
+        {
+          "url": "https://example.invalid/munnar/windermere-estate-1.jpg",
+          "room": false
+        },
+        {
+          "url": "https://example.invalid/munnar/windermere-estate-2.jpg",
+          "room": true
+        },
+        {
+          "url": "https://example.invalid/munnar/windermere-estate-3.jpg",
+          "room": true
+        }
+      ]
+    },
+    {
+      "kind": "stay",
+      "name": "Blanket Hotel & Spa",
+      "lat": 10.0803,
+      "lng": 77.0645,
+      "property_type": "hotel",
+      "offer": {
+        "site": "booking",
+        "price_per_night": 8900,
+        "price_total": 26700,
+        "url": "https://www.booking.com/hotel/in/blanket-hotel-spa",
+        "api": true
+      },
+      "rating_tier": "great",
+      "photos": [
+        {
+          "url": "https://example.invalid/munnar/blanket-hotel-spa-1.jpg",
+          "room": false
+        }
+      ]
+    },
+    {
+      "kind": "stay",
+      "name": "Elixir Hills Suites Resort & Spa",
+      "lat": 10.099,
+      "lng": 77.059,
+      "property_type": "hotel",
+      "offer": {
+        "site": "makemytrip",
+        "price_per_night": 8200,
+        "price_total": 24600,
+        "url": "https://www.makemytrip.com/hotels/elixir-hills-suites-resort-spa",
+        "api": false
+      },
+      "rating": 4.3,
+      "rating_scale": 5,
+      "reviews": 640,
+      "recent_reviews": [
+        {
+          "text": "Spotless rooms and a lovely view of the tea gardens, kids loved the lawn.",
+          "date": "2026-10"
+        },
+        {
+          "text": "Staff were helpful; family room was spacious. Breakfast was average.",
+          "date": "2026-09"
+        }
+      ],
+      "photos": [
+        {
+          "url": "https://example.invalid/munnar/elixir-hills-suites-resort-spa-1.jpg",
+          "room": false
+        },
+        {
+          "url": "https://example.invalid/munnar/elixir-hills-suites-resort-spa-2.jpg",
+          "room": true
+        }
+      ]
+    },
+    {
+      "kind": "stay",
+      "name": "The Tall Trees Munnar",
+      "lat": 10.083,
+      "lng": 77.098,
+      "property_type": "hotel",
+      "offer": {
+        "site": "booking",
+        "price_per_night": 5400,
+        "price_total": 16200,
+        "url": "https://www.booking.com/hotel/in/the-tall-trees-munnar",
+        "api": true
+      },
+      "rating_tier": "great"
+    },
+    {
+      "kind": "stay",
+      "name": "Eastend Hotel",
+      "lat": 10.0889,
+      "lng": 77.0595,
+      "property_type": "hotel",
+      "offer": {
+        "site": "booking",
+        "price_per_night": 4800,
+        "price_total": 14400,
+        "url": "https://www.booking.com/hotel/in/eastend-hotel",
+        "api": true
+      },
+      "rating_tier": "good",
+      "photos": [
+        {
+          "url": "https://example.invalid/munnar/eastend-hotel-1.jpg",
+          "room": false
+        }
+      ]
+    },
+    {
+      "kind": "stay",
+      "name": "Copper Castle Resort",
+      "lat": 10.087,
+      "lng": 77.061,
+      "property_type": "hotel",
+      "offer": {
+        "site": "makemytrip",
+        "price_per_night": 6700,
+        "price_total": 20100,
+        "url": "https://www.makemytrip.com/hotels/copper-castle-resort",
+        "api": false
+      },
+      "rating": 4.2,
+      "rating_scale": 5,
+      "reviews": 920,
+      "recent_reviews": [
+        {
+          "text": "Spotless rooms and a lovely view of the tea gardens, kids loved the lawn.",
+          "date": "2026-10"
+        },
+        {
+          "text": "Staff were helpful; family room was spacious. Breakfast was average.",
+          "date": "2026-09"
+        }
+      ],
+      "photos": [
+        {
+          "url": "https://example.invalid/munnar/copper-castle-resort-1.jpg",
+          "room": false
+        },
+        {
+          "url": "https://example.invalid/munnar/copper-castle-resort-2.jpg",
+          "room": true
+        }
+      ]
+    },
+    {
+      "kind": "stay",
+      "name": "KTDC Tea County",
+      "lat": 10.0905,
+      "lng": 77.064,
+      "property_type": "hotel",
+      "offer": {
+        "site": "booking",
+        "price_per_night": 5900,
+        "price_total": 17700,
+        "url": "https://www.booking.com/hotel/in/ktdc-tea-county",
+        "api": false
+      },
+      "rating": 8.4,
+      "rating_scale": 10,
+      "reviews": 2150,
+      "recent_reviews": [
+        {
+          "text": "Spotless rooms and a lovely view of the tea gardens, kids loved the lawn.",
+          "date": "2026-10"
+        },
+        {
+          "text": "Staff were helpful; family room was spacious. Breakfast was average.",
+          "date": "2026-09"
+        }
+      ],
+      "photos": [
+        {
+          "url": "https://example.invalid/munnar/ktdc-tea-county-1.jpg",
+          "room": false
+        }
+      ]
+    },
+    {
+      "kind": "stay",
+      "name": "The Fog Resort",
+      "lat": 10.052,
+      "lng": 77.043,
+      "property_type": "hotel",
+      "offer": {
+        "site": "booking",
+        "price_per_night": 5100,
+        "price_total": 15300,
+        "url": "https://www.booking.com/hotel/in/the-fog-resort",
+        "api": true
+      },
+      "rating_tier": "great"
+    },
+    {
+      "kind": "stay",
+      "name": "Nature Zone Resort",
+      "lat": 10.045,
+      "lng": 77.082,
+      "property_type": "hotel",
+      "offer": {
+        "site": "makemytrip",
+        "price_per_night": 4200,
+        "price_total": 12600,
+        "url": "https://www.makemytrip.com/hotels/nature-zone-resort",
+        "api": false
+      },
+      "rating": 4,
+      "rating_scale": 5,
+      "reviews": 1380,
+      "recent_reviews": [
+        {
+          "text": "Spotless rooms and a lovely view of the tea gardens, kids loved the lawn.",
+          "date": "2026-10"
+        },
+        {
+          "text": "Staff were helpful; family room was spacious. Breakfast was average.",
+          "date": "2026-09"
+        }
+      ],
+      "photos": [
+        {
+          "url": "https://example.invalid/munnar/nature-zone-resort-1.jpg",
+          "room": false
+        }
+      ]
+    },
+    {
+      "kind": "stay",
+      "name": "Rain Country Resort",
+      "lat": 10.095,
+      "lng": 77.07,
+      "property_type": "hotel",
+      "offer": {
+        "site": "booking",
+        "price_per_night": 3900,
+        "price_total": 11700,
+        "url": "https://www.booking.com/hotel/in/rain-country-resort",
+        "api": true
+      },
+      "rating_tier": "good"
+    },
+    {
+      "kind": "stay",
+      "name": "Taj Munnar",
+      "lat": 10.073,
+      "lng": 77.056,
+      "property_type": "hotel",
+      "offer": {
+        "site": "booking",
+        "price_per_night": 16500,
+        "price_total": 49500,
+        "url": "https://www.booking.com/hotel/in/taj-munnar",
+        "api": true
+      },
+      "rating_tier": "excellent",
+      "photos": [
+        {
+          "url": "https://example.invalid/munnar/taj-munnar-1.jpg",
+          "room": false
+        },
+        {
+          "url": "https://example.invalid/munnar/taj-munnar-2.jpg",
+          "room": true
+        },
+        {
+          "url": "https://example.invalid/munnar/taj-munnar-3.jpg",
+          "room": true
+        }
+      ]
+    },
+    {
+      "kind": "stay",
+      "name": "Chandys Windy Woods",
+      "lat": 10.084,
+      "lng": 77.069,
+      "property_type": "hotel",
+      "offer": {
+        "site": "booking",
+        "price_per_night": 6400,
+        "price_total": 19200,
+        "url": "https://www.booking.com/hotel/in/chandys-windy-woods",
+        "api": false
+      },
+      "rating": 8.8,
+      "rating_scale": 10,
+      "reviews": 1760,
+      "recent_reviews": [
+        {
+          "text": "Spotless rooms and a lovely view of the tea gardens, kids loved the lawn.",
+          "date": "2026-10"
+        },
+        {
+          "text": "Staff were helpful; family room was spacious. Breakfast was average.",
+          "date": "2026-09"
+        }
+      ],
+      "photos": [
+        {
+          "url": "https://example.invalid/munnar/chandys-windy-woods-1.jpg",
+          "room": false
+        },
+        {
+          "url": "https://example.invalid/munnar/chandys-windy-woods-2.jpg",
+          "room": true
+        }
+      ]
+    },
+    {
+      "kind": "stay",
+      "name": "Zostel Munnar",
+      "lat": 10.088,
+      "lng": 77.061,
+      "property_type": "hotel",
+      "offer": {
+        "site": "booking",
+        "price_per_night": 1800,
+        "price_total": 5400,
+        "url": "https://www.booking.com/hotel/in/zostel-munnar",
+        "api": true
+      },
+      "rating_tier": "good"
+    },
+    {
+      "kind": "stay",
+      "name": "Sterling Munnar",
+      "lat": 10.056,
+      "lng": 77.078,
+      "property_type": "hotel",
+      "offer": {
+        "site": "makemytrip",
+        "price_per_night": 7800,
+        "price_total": 23400,
+        "url": "https://www.makemytrip.com/hotels/sterling-munnar",
+        "api": true
+      },
+      "rating_tier": "great",
+      "photos": [
+        {
+          "url": "https://example.invalid/munnar/sterling-munnar-1.jpg",
+          "room": false
+        }
+      ]
+    },
+    {
+      "kind": "stay",
+      "name": "Grand Plaza Hotel",
+      "lat": 10.0895,
+      "lng": 77.0605,
+      "property_type": "hotel",
+      "offer": {
+        "site": "booking",
+        "price_per_night": 3200,
+        "price_total": 9600,
+        "url": "https://www.booking.com/hotel/in/grand-plaza-hotel",
+        "api": true
+      },
+      "rating_tier": "good"
+    },
+    {
+      "kind": "stay",
+      "name": "Tea Sanctuary Resort",
+      "lat": 10.069,
+      "lng": 77.101,
+      "property_type": "hotel",
+      "offer": {
+        "site": "booking",
+        "price_per_night": 6900,
+        "price_total": 20700,
+        "url": "https://www.booking.com/hotel/in/tea-sanctuary-resort",
+        "api": true
+      },
+      "rating_tier": "great",
+      "photos": [
+        {
+          "url": "https://example.invalid/munnar/tea-sanctuary-resort-1.jpg",
+          "room": false
+        },
+        {
+          "url": "https://example.invalid/munnar/tea-sanctuary-resort-2.jpg",
+          "room": true
+        }
+      ]
+    },
+    {
+      "kind": "stay",
+      "name": "Edassery Dew Drops",
+      "lat": 10.05,
+      "lng": 77.04,
+      "property_type": "hotel",
+      "offer": {
+        "site": "makemytrip",
+        "price_per_night": 3600,
+        "price_total": 10800,
+        "url": "https://www.makemytrip.com/hotels/edassery-dew-drops",
+        "api": false
+      },
+      "rating": 4.1,
+      "rating_scale": 5,
+      "reviews": 410,
+      "recent_reviews": [
+        {
+          "text": "Spotless rooms and a lovely view of the tea gardens, kids loved the lawn.",
+          "date": "2026-10"
+        },
+        {
+          "text": "Staff were helpful; family room was spacious. Breakfast was average.",
+          "date": "2026-09"
+        }
+      ],
+      "photos": [
+        {
+          "url": "https://example.invalid/munnar/edassery-dew-drops-1.jpg",
+          "room": false
+        }
+      ]
+    },
+    {
+      "kind": "stay",
+      "name": "The Panoramic Getaway",
+      "lat": 10,
+      "lng": 77.064,
+      "property_type": "hotel",
+      "offer": {
+        "site": "booking",
+        "price_per_night": 5600,
+        "price_total": 16800,
+        "url": "https://www.booking.com/hotel/in/the-panoramic-getaway",
+        "api": false
+      },
+      "rating": 8.9,
+      "rating_scale": 10,
+      "reviews": 1120,
+      "recent_reviews": [
+        {
+          "text": "Spotless rooms and a lovely view of the tea gardens, kids loved the lawn.",
+          "date": "2026-10"
+        },
+        {
+          "text": "Staff were helpful; family room was spacious. Breakfast was average.",
+          "date": "2026-09"
+        }
+      ],
+      "photos": [
+        {
+          "url": "https://example.invalid/munnar/the-panoramic-getaway-1.jpg",
+          "room": false
+        },
+        {
+          "url": "https://example.invalid/munnar/the-panoramic-getaway-2.jpg",
+          "room": true
+        }
+      ]
+    },
+    {
+      "kind": "stay",
+      "name": "The Leaf Munnar",
+      "lat": 10.088,
+      "lng": 77.059,
+      "property_type": "hotel",
+      "offer": {
+        "site": "booking",
+        "price_per_night": 4600,
+        "price_total": 13800,
+        "url": "https://www.booking.com/hotel/in/the-leaf-munnar",
+        "api": true
+      },
+      "rating_tier": "good",
+      "photos": [
+        {
+          "url": "https://example.invalid/munnar/the-leaf-munnar-1.jpg",
+          "room": false
+        }
+      ]
+    },
+    {
+      "kind": "stay",
+      "name": "Olive Brook",
+      "lat": 10.014,
+      "lng": 77.046,
+      "property_type": "hotel",
+      "offer": {
+        "site": "booking",
+        "price_per_night": 6100,
+        "price_total": 18300,
+        "url": "https://www.booking.com/hotel/in/olive-brook",
+        "api": true
+      },
+      "rating_tier": "great",
+      "photos": [
+        {
+          "url": "https://example.invalid/munnar/olive-brook-1.jpg",
+          "room": false
+        }
+      ]
+    },
+    {
+      "kind": "stay",
+      "name": "Hotel Rapsy",
+      "lat": 10.089,
+      "lng": 77.06,
+      "property_type": "hotel",
+      "offer": {
+        "site": "booking",
+        "price_per_night": 2900,
+        "price_total": 8700,
+        "url": "https://www.booking.com/hotel/in/hotel-rapsy",
+        "api": true
+      },
+      "rating_tier": "good"
+    },
+    {
+      "kind": "stay",
+      "name": "Hotel Silver Tips",
+      "lat": 10.0875,
+      "lng": 77.062,
+      "property_type": "hotel",
+      "offer": {
+        "site": "makemytrip",
+        "price_per_night": 4100,
+        "price_total": 12300,
+        "url": "https://www.makemytrip.com/hotels/hotel-silver-tips",
+        "api": false
+      },
+      "rating": 3.9,
+      "rating_scale": 5,
+      "reviews": 780,
+      "recent_reviews": [
+        {
+          "text": "Spotless rooms and a lovely view of the tea gardens, kids loved the lawn.",
+          "date": "2026-10"
+        },
+        {
+          "text": "Staff were helpful; family room was spacious. Breakfast was average.",
+          "date": "2026-09"
+        }
+      ]
+    },
+    {
+      "kind": "stay",
+      "name": "Munnar Inn",
+      "lat": 10.0885,
+      "lng": 77.0585,
+      "property_type": "hotel",
+      "offer": {
+        "site": "booking",
+        "price_per_night": 2400,
+        "price_total": 7200,
+        "url": "https://www.booking.com/hotel/in/munnar-inn",
+        "api": true
+      },
+      "rating_tier": "fair"
+    },
+    {
+      "kind": "stay",
+      "name": "Misty Mountain Resort",
+      "lat": 10.062,
+      "lng": 77.087,
+      "property_type": "hotel",
+      "offer": {
+        "site": "booking",
+        "price_per_night": 5300,
+        "price_total": 15900,
+        "url": "https://www.booking.com/hotel/in/misty-mountain-resort",
+        "api": true
+      },
+      "rating_tier": "good",
+      "photos": [
+        {
+          "url": "https://example.invalid/munnar/misty-mountain-resort-1.jpg",
+          "room": false
+        }
+      ]
+    },
+    {
+      "kind": "stay",
+      "name": "Hotel Royal Retreat",
+      "lat": 10.09,
+      "lng": 77.0615,
+      "property_type": "hotel",
+      "offer": {
+        "site": "makemytrip",
+        "price_per_night": 3500,
+        "price_total": 10500,
+        "url": "https://www.makemytrip.com/hotels/hotel-royal-retreat",
+        "api": false
+      },
+      "rating": 3.8,
+      "rating_scale": 5,
+      "reviews": 260,
+      "recent_reviews": [
+        {
+          "text": "Spotless rooms and a lovely view of the tea gardens, kids loved the lawn.",
+          "date": "2026-10"
+        },
+        {
+          "text": "Staff were helpful; family room was spacious. Breakfast was average.",
+          "date": "2026-09"
+        }
+      ]
+    },
+    {
+      "kind": "stay",
+      "name": "Hill View Resort Munnar",
+      "lat": 10.077,
+      "lng": 77.074,
+      "property_type": "hotel",
+      "offer": {
+        "site": "booking",
+        "price_per_night": 4400,
+        "price_total": 13200,
+        "url": "https://www.booking.com/hotel/in/hill-view-resort-munnar",
+        "api": true
+      },
+      "rating_tier": "good"
+    },
+    {
+      "kind": "stay",
+      "name": "Green Valley Resort Munnar",
+      "lat": 10.066,
+      "lng": 77.052,
+      "property_type": "hotel",
+      "offer": {
+        "site": "booking",
+        "price_per_night": 3800,
+        "price_total": 11400,
+        "url": "https://www.booking.com/hotel/in/green-valley-resort-munnar",
+        "api": false
+      },
+      "rating": 7.6,
+      "rating_scale": 10,
+      "reviews": 340,
+      "recent_reviews": [
+        {
+          "text": "Spotless rooms and a lovely view of the tea gardens, kids loved the lawn.",
+          "date": "2026-10"
+        },
+        {
+          "text": "Staff were helpful; family room was spacious. Breakfast was average.",
+          "date": "2026-09"
+        }
+      ],
+      "photos": [
+        {
+          "url": "https://example.invalid/munnar/green-valley-resort-munnar-1.jpg",
+          "room": false
+        }
+      ]
+    },
+    {
+      "kind": "stay",
+      "name": "Munnar Tea Hills Retreat",
+      "lat": 10.056,
+      "lng": 77.095,
+      "property_type": "hotel",
+      "offer": {
+        "site": "booking",
+        "price_per_night": 5800,
+        "price_total": 17400,
+        "url": "https://www.booking.com/hotel/in/munnar-tea-hills-retreat",
+        "api": true
+      },
+      "rating_tier": "great",
+      "photos": [
+        {
+          "url": "https://example.invalid/munnar/munnar-tea-hills-retreat-1.jpg",
+          "room": false
+        }
+      ]
+    },
+    {
+      "kind": "stay",
+      "name": "The Tea Valley Resort",
+      "lat": 10.0262,
+      "lng": 77.0586,
+      "property_type": "hotel",
+      "rating": 8.9,
+      "rating_scale": 10,
+      "reviews": 1240,
+      "offer": {
+        "site": "makemytrip",
+        "price_per_night": 6500,
+        "price_total": 19500,
+        "url": "https://www.makemytrip.com/hotels/tea-valley-resort"
+      }
+    },
+    {
+      "kind": "stay",
+      "name": "Chandys Windy Woods Munnar",
+      "lat": 10.0841,
+      "lng": 77.0689,
+      "property_type": "hotel",
+      "offer": {
+        "site": "makemytrip",
+        "price_per_night": 6600,
+        "price_total": 19800,
+        "url": "https://www.makemytrip.com/hotels/chandys-windy-woods"
+      },
+      "rating_tier": "great"
+    }
+  ]
+}

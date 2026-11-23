@@ -1,0 +1,27 @@
+{
+  "id": "goa-couple-peak",
+  "place": "Goa",
+  "start_date": "2026-12-28",
+  "end_date": "2027-01-01",
+  "adults": 2,
+  "children_ages": [],
+  "stay_budget_per_night": 5000,
+  "stay_kinds": [
+    "hotel",
+    "airbnb"
+  ],
+  "stay_sites": [
+    "airbnb",
+    "booking"
+  ],
+  "notes": "New Year peak: prices spike, good places are scarce.",
+  "from_place": "Bengaluru",
+  "travel_modes": [
+    "flight"
+  ],
+  "travel_sites": [
+    "makemytrip",
+    "google flights"
+  ],
+  "flight_budget_per_person": 9000
+}

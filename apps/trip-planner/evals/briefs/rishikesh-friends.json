@@ -1,0 +1,18 @@
+{
+  "id": "rishikesh-friends",
+  "place": "Rishikesh",
+  "start_date": "2026-12-04",
+  "end_date": "2026-12-07",
+  "adults": 4,
+  "children_ages": [],
+  "stay_budget_per_night": 3000,
+  "stay_kinds": [
+    "hotel",
+    "homestay"
+  ],
+  "stay_sites": [
+    "booking",
+    "airbnb"
+  ],
+  "notes": "Four friends, rafting and yoga."
+}

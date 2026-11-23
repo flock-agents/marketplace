@@ -1,0 +1,56 @@
+{
+  "munnar-family-4": {
+    "would_book": [
+      "Tea Valley Resort",
+      "Copper Castle Resort",
+      "Chandys Windy Woods"
+    ],
+    "labelled_by": "builder",
+    "at": "2026-11-24"
+  },
+  "goa-couple-peak": {
+    "would_book": [],
+    "labelled_by": "TODO-owner",
+    "at": ""
+  },
+  "jaipur-elders": {
+    "would_book": [],
+    "labelled_by": "TODO-owner",
+    "at": ""
+  },
+  "coorg-homestay": {
+    "would_book": [],
+    "labelled_by": "TODO-owner",
+    "at": ""
+  },
+  "delhi-budget-solo": {
+    "would_book": [],
+    "labelled_by": "TODO-owner",
+    "at": ""
+  },
+  "udaipur-anniversary": {
+    "would_book": [],
+    "labelled_by": "TODO-owner",
+    "at": ""
+  },
+  "rishikesh-friends": {
+    "would_book": [],
+    "labelled_by": "TODO-owner",
+    "at": ""
+  },
+  "bali-family-intl": {
+    "would_book": [],
+    "labelled_by": "TODO-owner",
+    "at": ""
+  },
+  "dubai-couple-intl": {
+    "would_book": [],
+    "labelled_by": "TODO-owner",
+    "at": ""
+  },
+  "singapore-family-intl": {
+    "would_book": [],
+    "labelled_by": "TODO-owner",
+    "at": ""
+  }
+}
