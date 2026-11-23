@@ -6,8 +6,11 @@ const SAME_PLACE_M = 150;
 /** Stays: name lower-cased, accents and punctuation stripped, filler words dropped. Flights/trains: `<number>@<depart_at>`. */
 export function dedupeKey(c: { kind: string; name?: string | null; trip?: { number: string; depart_at: string } | null }): string {
   if (c.kind !== "stay" && c.trip) return `${c.trip.number}@${c.trip.depart_at}`;
-  return (c.name ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase()
-    .replace(/[^a-z0-9\s]/g, " ").split(/\s+/).filter((w) => w && !DROP.has(w)).join(" ");
+  const raw = (c.name ?? "").normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase();
+  const key = raw.replace(/[^a-z0-9\s]/g, " ").split(/\s+/).filter((w) => w && !DROP.has(w)).join(" ");
+  if (key) return key;
+  // Nothing Latin left (Devanagari, CJK) or only filler words: keep the whole name, minus punctuation, so distinct hotels stay apart.
+  return raw.replace(/[\p{P}\p{S}]/gu, " ").split(/\s+/).filter(Boolean).join(" ");
 }
 
 export function haversineM(a: { lat: number; lng: number }, b: { lat: number; lng: number }): number {

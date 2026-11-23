@@ -83,4 +83,23 @@ describe("dedupe", () => {
     expect(insert[0].recent_reviews.map((r) => r.text)).toEqual(["nice", "loud"]);
     expect(insert[0].property_token).toBe("tok");
   });
+
+  it("keeps names with no Latin letters apart", () => {
+    expect(mergeCandidates([], [stay("होटल गंगा", "A", 1), stay("होटल यमुना", "B", 2)]).insert).toHaveLength(2);
+    expect(mergeCandidates([], [stay("The Hotel", "A", 1), stay("The Resort", "B", 2)]).insert).toHaveLength(2);
+    expect(mergeCandidates([], [stay("होटल गंगा", "A", 1), stay("होटल गंगा", "B", 2)]).insert).toHaveLength(1);
+  });
+
+  it("a later source with more reviews replaces the rating; a tie keeps the existing one", () => {
+    const later = mergeCandidates([], [
+      stay("Sea Breeze", "Booking", 100, { rating: 8.1, reviews: 120 }),
+      stay("Sea Breeze", "Google", 100, { rating: 4.5, rating_scale: 5, reviews: 900 }),
+    ]).insert[0];
+    expect([later.rating, later.rating_site, later.reviews]).toEqual([9, "Google", 900]);
+    const tie = mergeCandidates([], [
+      stay("Sea Breeze", "Booking", 100, { rating: 8.1, reviews: 120 }),
+      stay("Sea Breeze", "Agoda", 100, { rating: 7, reviews: 120 }),
+    ]).insert[0];
+    expect([tie.rating, tie.rating_site]).toEqual([8.1, "Booking"]);
+  });
 });
