@@ -41,7 +41,7 @@
           "type": "string",
           "required": true,
           "nullable": false,
-          "note": "flight | train | stay | other"
+          "note": "flight | train | transit | stay | activity | food"
         },
         "title": {
           "type": "string",
@@ -102,7 +102,7 @@
           "required": false,
           "nullable": false,
           "default": "planned",
-          "note": "on_time | delayed | cancelled | rescheduled | unknown"
+          "note": "planned | changed | cancelled"
         },
         "note": {
           "type": "string",

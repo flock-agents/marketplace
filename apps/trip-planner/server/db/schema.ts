@@ -29,11 +29,13 @@ export const stops = sqliteTable("stops", {
 /** One booking: shared once per provider + reference (`key` = lower(provider) + ":" + upper(ref)). Private: written by the import route. */
 export const bookings = sqliteTable("bookings", {
   ...kitColumns(),
-  kind: text("kind").notNull().default("other"),      // flight | train | stay | other
+  // kind: flight | train | stay | other (a leading comment: the catalog generator keys trailing notes by column name only)
+  kind: text("kind").notNull().default("other"),
   provider: text("provider").notNull(),
   ref: text("ref").notNull(),
   key: text("key").notNull().unique(),
-  status: text("status").notNull().default("booked"), // booked | changed | cancelled
+  // status: booked | changed | cancelled
+  status: text("status").notNull().default("booked"),
   travellers: text("travellers"),                     // JSON string array; never passport or ID numbers
   source: text("source").notNull().default("chat"),   // chat | email | pnr
   note: text("note"),
@@ -55,7 +57,8 @@ export const status_checks = sqliteTable("status_checks", {
   booking_id: text("booking_id"),
   stop_id: text("stop_id"),
   checked_at: text("checked_at"),
-  status: text("status"),                             // on_time | delayed | cancelled | rescheduled | unknown
+  // status: on_time | delayed | cancelled | rescheduled | unknown
+  status: text("status"),
   depart_at: text("depart_at"),
   arrive_at: text("arrive_at"),
   gate: text("gate"),
