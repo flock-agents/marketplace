@@ -9,6 +9,7 @@ import * as schema from "./db/schema";
 import { stops } from "./db/schema";
 import { SETTINGS, PRIVATE_TABLES, SERVER_COLUMNS } from "./db/constants";
 import { createGeocoder, resolvePins } from "./geo";
+import { importBooking } from "./bookings";
 
 const boot = async () => {
   const hono = new Hono();
@@ -170,6 +171,22 @@ describe("coordinates", () => {
     kit.db.insert(schema.places).values({ query: "z", found: false, checked_at: recent }).run();
     expect(await createGeocoder({ fetch, minGapMs: 0, db: kit.db }).lookup("z")).toBeNull();
     expect(calls).toHaveLength(1);
+  });
+  it("dragged start pin survives a destination lookup", async () => {
+    const { kit } = await boot();
+    const booking = (to: string) => ({ kind: "flight", provider: "IndiGo", ref: "A1", travellers: ["Shiva"], source: "chat",
+      legs: [{ number: "6E 1", from: "BLR", to, depart_at: "2026-12-12T07:05" }] });
+    const { fetch, calls } = fake({ "blr airport": [12.97, 77.59], "cok airport": [10.15, 76.39], "trv airport": [8.48, 76.92] });
+    const geo = createGeocoder({ fetch, minGapMs: 0, db: kit.db });
+    importBooking(kit, booking("COK"), "a1");
+    await resolvePins(kit, geo, "Munnar");
+    const id = (kit.db.select().from(stops).all() as any[])[0].id;
+    kit.db.update(stops).set({ lat: 12.95, lng: 77.66, coord: "exact" }).where(eq(stops.id, id)).run();   // the person drags the start
+    importBooking(kit, booking("TRV"), "a1");                                                               // the destination changes
+    const asked = calls.length;
+    await resolvePins(kit, geo, "Munnar");
+    expect(row(kit, id)).toMatchObject({ lat: 12.95, lng: 77.66, to_lat: 8.48, to_lng: 76.92, coord: "exact", to_place: "TRV" });
+    expect(calls.slice(asked).map((c) => decodeURIComponent(new URL(c.url).searchParams.get("q") ?? ""))).toEqual(["trv airport"]);
   });
   it("a non-2xx answer is not cached", async () => {
     const { kit } = await boot();

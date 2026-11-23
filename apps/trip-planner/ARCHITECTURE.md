@@ -27,7 +27,7 @@ Neither ever checks a cancelled booking or stop. With nothing due a routine wake
 
 ### Map sources
 
-All free, no key. Pages use Leaflet 1.9.4 with OpenStreetMap tiles (`https://tile.openstreetmap.org/{z}/{x}/{y}.png`, attribution "© OpenStreetMap contributors"). Places are geocoded server-side with Nominatim (`https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&q=...`), at most one request per second, with the generic `User-Agent` `FlockTripPlanner/0.1` (never the person's name, email or trip details). Every answer, hit or miss, is cached in the private `places` table so a place is asked once. A place that cannot be found falls back to the trip's town (setting `destination`) as `approximate`; a pin the person dragged is `exact` and never re-geocoded.
+All free, no key. Pages use Leaflet 1.9.4 with OpenStreetMap tiles (`https://tile.openstreetmap.org/{z}/{x}/{y}.png`, attribution "© OpenStreetMap contributors"). Places are geocoded server-side with Nominatim (`https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&q=...`), at most one request per second, with the generic `User-Agent` `FlockTripPlanner/0.1` (never the person's name, email or trip details). Every answer, hit or miss, is cached in the private `places` table so a place is asked once. A place that cannot be found falls back to the trip's town (setting `destination`) as `approximate`; a pin the person dragged is `exact` and never re-geocoded, even when a re-shared booking changes only the leg's destination (then only `to_place` is asked).
 
 ### Private tables
 

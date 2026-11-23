@@ -123,9 +123,10 @@ function updateOf(o: OldStop, f: NewStop): Partial<NewStop> {
     status: timeSig(o) !== timeSig(f) ? "changed" : "planned", seat_status: f.seat_status ?? null, number: f.number ?? null, kind: f.kind,
     place: f.place ?? null, to_place: f.to_place ?? null };
   const fromMoved = (o.place ?? null) !== (f.place ?? null), toMoved = (o.to_place ?? null) !== (f.to_place ?? null);
-  if (fromMoved) Object.assign(patch, { lat: null, lng: null });
+  // A new start loses the whole pin (coord none: both ends asked again). A new destination alone loses only that end: the
+  // start pin, which the person may have dragged, keeps its point and its coord, and the geocoder asks for the destination.
+  if (fromMoved) Object.assign(patch, { lat: null, lng: null, coord: "none" });
   if (toMoved) Object.assign(patch, { to_lat: null, to_lng: null });
-  if (fromMoved || toMoved) patch.coord = "none";
   // A leg's title is derived from its number and route; a stay's from its name, read here as unchanged while its place is.
   const derivedBefore = f.kind === "stay" ? (fromMoved ? null : f.title) : legTitle(o.number, o.place, o.to_place);
   if (derivedBefore !== f.title) patch.title = f.title;

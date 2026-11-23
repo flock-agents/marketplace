@@ -211,7 +211,7 @@ describe("add_booking", () => {
     ] }));
     const after = (await stops()).sort((x, y) => x.day.localeCompare(y.day));
     expect(after).toHaveLength(3);
-    expect(after[0]).toMatchObject({ id: a.id, to_place: "TRV", coord: "none" });
+    expect(after[0]).toMatchObject({ id: a.id, to_place: "TRV", coord: "exact" });   // the start pin stays; only the new destination is asked
     expect(after.map((s) => s.number)).toEqual(["6E 461", "6E 999", "6E 100"]);
     expect(after.some((s) => s.id === b.id)).toBe(false);
     expect(after[0]).toMatchObject({ lat: 1, lng: 2, to_lat: null, to_lng: null });

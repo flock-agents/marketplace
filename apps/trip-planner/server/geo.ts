@@ -1,5 +1,5 @@
 // Free coordinates from OpenStreetMap's Nominatim: at most one request a second, every answer (hit or miss) cached in `places`.
-import { eq } from "drizzle-orm";
+import { and, eq, isNotNull, isNull, ne, or } from "drizzle-orm";
 import type { Kit } from "@flock/app-kit";
 import { places, stops } from "./db/schema";
 
@@ -65,14 +65,28 @@ export function createGeocoder(opts: { fetch?: typeof fetch; minGapMs?: number; 
 /** What to ask the geocoder for a place: a flight's bare 3-letter code ("BLR") is asked as that airport ("BLR airport"). */
 export const queryFor = (kind: string, place: string) => (kind === "flight" && /^[A-Za-z]{3}$/.test(place.trim()) ? `${place.trim()} airport` : place);
 
-/** Pins every stop still at `coord = "none"`. A place (either end of a leg) that is not found falls back to the trip's town,
- *  and the stop is then approximate. Returns how many stops changed. */
+/** Pins every stop still at `coord = "none"`, and fills the destination end of a pinned leg whose `to_place` has no point
+ *  yet (its start pin, perhaps dragged by the person, is kept as it is). A place (either end of a leg) that is not found
+ *  falls back to the trip's town, and the stop is then approximate. Returns how many stops changed. */
 export async function resolvePins(kit: Kit, geo: Geocoder, destination: string): Promise<number> {
-  const todo = kit.db.select().from(stops).where(eq(stops.coord, "none")).all();
+  const todo = kit.db.select().from(stops).where(or(eq(stops.coord, "none"), and(ne(stops.coord, "none"), isNotNull(stops.to_place), isNull(stops.to_lat)))).all();
   let updated = 0;
   for (const s of todo) {
     try {
       const town = async () => (destination.trim() ? geo.lookup(destination) : null);
+      if (s.coord !== "none") {
+        // Only the destination end is missing: never look the start up again.
+        let to = await geo.lookup(queryFor(s.kind, s.to_place!));
+        let coord = s.coord;
+        if (!to) { to = await town(); coord = "approximate"; }
+        if (!to) continue;
+        const now = kit.db.select().from(stops).where(eq(stops.id, s.id)).get();
+        if (!now || now.coord === "none" || now.to_place !== s.to_place || now.to_lat != null) continue;
+        kit.db.update(stops).set({ to_lat: to.lat, to_lng: to.lng, coord, updated_by: "app", updated_at: new Date().toISOString() }).where(eq(stops.id, s.id)).run();
+        kit.emitChange("stops", s.id, "update", "app");
+        updated++;
+        continue;
+      }
       let point = s.place ? await geo.lookup(queryFor(s.kind, s.place)) : null;
       let coord: "exact" | "approximate" = "exact";
       if (!point) { point = await town(); coord = "approximate"; }
