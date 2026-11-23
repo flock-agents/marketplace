@@ -644,6 +644,30 @@
       "updatedAt": "2026-10-16T00:00:00Z"
     },
     {
+      "slug": "trip-planner",
+      "type": "app",
+      "usage": "template",
+      "name": "Trip Planner",
+      "description": "One trip, planned: flights, trains, stays and things to do on an itinerary and a map, with the bookings behind them. Opens with a Munnar trip in December as samples: give samples for any other trip.",
+      "author": "flock",
+      "category": "travel",
+      "tags": [
+        "trip",
+        "itinerary",
+        "map",
+        "flights",
+        "trains"
+      ],
+      "icon": "icon.svg",
+      "repo": "flock-agents/marketplace",
+      "path": "apps/trip-planner",
+      "latestVersion": "0.1.0",
+      "latestTag": "trip-planner-v0.1.0",
+      "minFlockVersion": "0.24.0",
+      "publishedAt": "2026-11-23T00:00:00Z",
+      "updatedAt": "2026-11-23T00:00:00Z"
+    },
+    {
       "slug": "money",
       "type": "app",
       "usage": "template",

@@ -9,7 +9,7 @@ export const CHECK_STATUSES = ["on_time", "delayed", "cancelled", "rescheduled",
 
 /** The app's owner-facing settings: passed to mountKit and repeated without checks in flock.app.json "settings". */
 export const SETTINGS = [
-  { key: "destination", type: "string" as const, default: "", scope: "owner" as const,
+  { key: "destination", type: "string" as const, default: "", scope: "owner" as const, learnable: true,
     label: "Main town of the trip, used when a place cannot be found" },
   { key: "timezone", type: "string" as const, default: "Asia/Kolkata", scope: "owner" as const,
     label: "Time zone used for \"now\"" },

@@ -22,7 +22,8 @@ export const stops = sqliteTable("stops", {
   coord: text("coord").notNull().default("none"),     // exact | approximate | none
   number: text("number"),                             // flight or train number
   seat_status: text("seat_status"),                   // train: "CNF B2 34" or "WL 12"
-  status: text("status").notNull().default("planned"), // planned | changed | cancelled
+  // status: planned | changed | cancelled (leading: the catalog generator keys trailing notes by column name, and activities.status is not this)
+  status: text("status").notNull().default("planned"),
   booking_id: text("booking_id").references(() => bookings.id), // metadata only (foreign keys are off); the server sets it
   note: text("note"),
 });
@@ -30,13 +31,16 @@ export const stops = sqliteTable("stops", {
 /** One booking: shared once per provider + reference (`key` = lower(provider) + ":" + upper(ref)). Private: written by the import route. */
 export const bookings = sqliteTable("bookings", {
   ...kitColumns(),
-  kind: text("kind").notNull().default("other"),      // flight | train | stay | other
+  // kind: flight | train | stay | other (a leading comment: the catalog generator keys trailing notes by column name only)
+  kind: text("kind").notNull().default("other"),
   provider: text("provider").notNull(),
   ref: text("ref").notNull(),
   key: text("key").notNull().unique(),
-  status: text("status").notNull().default("booked"), // booked | changed | cancelled
+  // status: booked | changed | cancelled
+  status: text("status").notNull().default("booked"),
   travellers: text("travellers"),                     // JSON string array; never passport or ID numbers
-  source: text("source").notNull().default("chat"),   // chat | email | pnr
+  // source: chat | email | pnr
+  source: text("source").notNull().default("chat"),
   note: text("note"),
 });
 
@@ -56,10 +60,12 @@ export const status_checks = sqliteTable("status_checks", {
   booking_id: text("booking_id"),
   stop_id: text("stop_id"),
   checked_at: text("checked_at"),
-  status: text("status"),                             // on_time | delayed | cancelled | rescheduled | unknown
+  // status: on_time | delayed | cancelled | rescheduled | unknown
+  status: text("status"),
   depart_at: text("depart_at"),
   arrive_at: text("arrive_at"),
   gate: text("gate"),
   seat_status: text("seat_status"),
   changed: integer("changed", { mode: "boolean" }).default(false),
+  said: text("said"),                                 // the one line the person was sent for this check, if any
 });

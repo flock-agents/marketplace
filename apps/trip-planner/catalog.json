@@ -43,7 +43,7 @@
           "type": "string",
           "required": true,
           "nullable": false,
-          "note": "flight | train | stay | other"
+          "note": "flight | train | transit | stay | activity | food"
         },
         "title": {
           "type": "string",
@@ -103,8 +103,7 @@
           "type": "string",
           "required": false,
           "nullable": false,
-          "default": "planned",
-          "note": "on_time | delayed | cancelled | rescheduled | unknown"
+          "default": "planned"
         },
         "note": {
           "type": "string",
@@ -143,15 +142,13 @@
         "source": {
           "type": "string",
           "required": false,
-          "nullable": true,
-          "note": "chat | email | pnr"
+          "nullable": true
         },
         "status": {
           "type": "string",
           "required": false,
           "nullable": false,
-          "default": "suggested",
-          "note": "on_time | delayed | cancelled | rescheduled | unknown"
+          "default": "suggested"
         }
       }
     }

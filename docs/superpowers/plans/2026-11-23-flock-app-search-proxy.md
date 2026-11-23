@@ -4,9 +4,9 @@
 
 **Goal:** Let a marketplace app search hotels, flights and the web through Flock with Flock's own keys (the user sets up nothing, every call is metered in their usage), and let an app send room photos to its balanced-tier model call.
 
-**Architecture:** The keys live in FWS, beside the Flock model gateway: a Flock already authenticates there with its linked model key (`Authorization: Bearer fk_live_…`, `modelKeyGuard`), and FWS already admits, charges credits (`creditStatus` / `debit` / `addDailySpend`) and records usage (`recordUsage`) per account. New FWS routes `POST /v1/search/:kind` call SerpApi (Google Hotels / Google Flights) or Exa, normalise the answer into Flock's own shapes (so a provider swap never needs a Flock release), charge a fixed credit price per call and record it. The Flock server adds `POST /apps/:appId/search/:kind` (app token, manifest `"search": true`, a per-app daily budget counted from the local ledger, a local ledger row booked as the app), forwarding to FWS; the app SDK gets `platform.search.*`. Separately, `AppModelRequest` takes `images`, fetched server-side and sent as image content only to models that see images.
+**Architecture:** The keys live in FWS, beside the Flock model gateway: a Flock already authenticates there with its linked model key (`Authorization: Bearer fk_live_…`, `modelKeyGuard`), and FWS already admits, charges credits (`creditStatus` / `debit` / `addDailySpend`) and records usage (`recordUsage`) per account. New FWS routes `POST /v1/search/:kind` call Parallel (Hotels, Flights, Places, Search; amended 2026-11-23: Parallel only), normalise the answer into Flock's own shapes (so a provider swap never needs a Flock release), charge a fixed credit price per call and record it. The Flock server adds `POST /apps/:appId/search/:kind` (app token, manifest `"search": true`, a per-app daily budget counted from the local ledger, a local ledger row booked as the app), forwarding to FWS; the app SDK gets `platform.search.*`. Separately, `AppModelRequest` takes `images`, fetched server-side and sent as image content only to models that see images.
 
-**Tech Stack:** Flock server (Bun, Hono, SQLite cost.db ledger), app SDK (`flock-app/server/src/app-sdk`), FWS (Fastify, Mongoose, vitest), SerpApi (`engine=google_hotels`, `google_hotels` property details, `google_flights`), Exa (`POST https://api.exa.ai/search`).
+**Tech Stack:** Flock server (Bun, Hono, SQLite cost.db ledger), app SDK (`flock-app/server/src/app-sdk`), FWS (Fastify, Mongoose, vitest), Parallel (`POST https://api.parallel.ai/v1/hotels/search`, `/v1/flights/search`, `/v1/places/search`, `/v1/search`; header `x-api-key`).
 
 **Spec:** `docs/specs/2026-11-23-trip-planner-design.md` (decisions: "Search APIs are paid by Flock: one Flock-held key … metered in the user's usage like app model calls. Users set up nothing."; ranking looks at room photos on the balanced tier because the cheap tier is text-only).
 
@@ -14,14 +14,14 @@
 
 ## Global Constraints
 
-- Search and FWS keys: `SERPAPI_API_KEY`, `EXA_API_KEY` exist only in FWS's environment. Never in the Flock server, an app, a log line or a response.
-- Web search provider for v1: **Exa** (no payment method needed to start, search and page text in one call), behind a `WebSearchProvider` interface so Parallel can replace it.
-- Charged price per call (FWS config `search.priceCredits`): `hotels` 40, `hotel` 20, `flights` 40, `web` 10 credits. **Owner to confirm** (see report). A call whose upstream fails is not charged.
-- FWS admission for search = the gateway's: request rate per key, credits balance > 0 (else 402 `out_of_credits`), account daily cap (else 429).
+- Search key: `PARALLEL_API_KEY` only, in FWS's environment. Never in the Flock server, an app, a log line or a response. Missing → 503 `search_unavailable`.
+- Provider: **Parallel only** (owner, 2026-11-23). SerpApi and Exa are dropped; there is no hotel-details-by-token kind.
+- Charged price per call (FWS config `search.priceCredits`): `hotels` 10, `flights` 10, `places` 5, `web` 5 credits (1 credit ≈ $0.001; Parallel lists Hotels/Flights $5/1k, Places/Search $1–5/1k). **Placeholders, owner to confirm.** A call whose upstream fails is not charged.
+- FWS admission for search: its own per-key minute (`search.requestsPerMinute`, 60, counted apart from the chats' `limits.requestsPerMinute`), then the gateway's credits balance > 0 (else 402 `out_of_credits`) and account daily cap (else 429).
 - Flock per-app limits: `APP_SEARCH_DAILY_CALLS = 200` attempts per app per local day, counted from the ledger; `rateLimit("app-search:<appId>", 30)` per minute.
 - Ledger rows for search: `source "app"`, `sourceRef` app id, `asset "app:<pkg>"`, `agentId` = paired agent, `provider "flock-search"`, `model "search:<kind>"`, all tokens 0, `cost_usd 0`, `outcome` ok/error. `countAppModelRows` must not count them.
-- Normalised money is whole units of `currency` (default `"INR"`). Dates `YYYY-MM-DD`; date-times local `YYYY-MM-DDTHH:MM`.
-- Google ratings are **out of 5** (`rating`), and say so in the types' doc comments: the trip planner's "8+" filters apply to Booking/Agoda scores read later in the browser, not to these.
+- Normalised money is in `currency` as Parallel lists it (requests default `"INR"`). Dates `YYYY-MM-DD`; date-times local `YYYY-MM-DDTHH:MM`.
+- Ratings are Parallel **tiers** (`fair | good | great | excellent`), never a number: the trip planner's numeric bars (Booking 8+, Airbnb 4.7) are read later from the finalists' seller pages in `offers`.
 - Images in model calls: only on tier `balanced`; at most 12; `https:` only; each fetched through the SSRF guard (`private-address.ts` / `mcp-guarded-fetch.ts` pattern), `redirect: "error"`, ≤ 5 MB, content type `image/jpeg|png|webp|gif`, 10 s each; sent base64 as image content. An image that fails to fetch is dropped; if all fail → `bad_request`.
 - Never run the full server suite. Server tests: one file at a time, `FLOCK_HOME` under `$TMPDIR` (scratch), private tmux socket (`TMUX_TMPDIR` set to a scratch dir); delete the scratch home after.
 - No PR before the owner tests. The live check runs on a second local FWS, not staging (owner, 2026-11-23).
@@ -29,7 +29,7 @@
 ## Review Focus
 
 1. **The Flock is not signed in to FWS** (no linked model key): the search route answers `not_linked` with a plain message; nothing is sent. → Task 3 test `refuses when the Flock is not linked`.
-2. **SerpApi answers 200 with an `error` field** (bad location, no results, quota): no charge, `upstream_unavailable` or an empty `options` list, never a 500. → Task 1 test `serpapi error body is not a result`, Task 2 test `upstream failure is not charged`.
+2. **Parallel answers an error** (a 422 validation error, a 5xx, or a 200 with `type: "error"`): no charge; 422 → `bad_request`, else `upstream_unavailable`; no results is an empty `options` list, never a 500. → Task 1 test `a parallel error is an upstream failure…`, Task 2 test `upstream failure is not charged`.
 3. **Search rows eating the model budget**: an app that searched 300 times can still make model calls. → Task 3 test `search rows do not count as model calls`.
 4. **An image URL that points inside the network** (`https://10.0.0.5/x.jpg`, a redirect to localhost): refused, never fetched. → Task 5 test `private image hosts are refused`.
 5. **Images sent while the owner's balanced tier is the Claude subscription CLI** (it takes no images): the call goes to a candidate that sees images, else `unavailable` "no model that can see images"; never images silently dropped. → Task 5 tests `images skip candidates that cannot see them`, `no vision candidate is unavailable`.
@@ -39,27 +39,27 @@
 ### Task 1: FWS search providers and normalised shapes
 
 **Files:**
-- Create: `flock-web-services/src/modules/search/types.ts`, `serpapi.ts`, `exa.ts`, `providers.ts`
-- Create: `flock-web-services/src/__tests__/search-providers.test.ts`, fixtures `flock-web-services/src/__tests__/fixtures/serpapi-hotels.json`, `serpapi-hotel.json`, `serpapi-flights.json`, `exa-search.json` (trimmed real responses, no keys)
+- Create: `flock-web-services/src/modules/search/types.ts`, `parallel.ts`, `providers.ts`
+- Create: `flock-web-services/src/__tests__/search-providers.test.ts`, fixtures `flock-web-services/src/__tests__/fixtures/parallel-hotels.json`, `parallel-flights.json`, `parallel-places.json`, `parallel-search.json` (shaped from Parallel's OpenAPI schemas, no keys)
 
-**Interfaces:**
+**Interfaces:** (amended 2026-11-23: Parallel only; `serpapi.ts`/`exa.ts` replaced by `parallel.ts`)
 - Produces (`types.ts`; the Flock SDK copies these exactly in Task 4):
-  - `HotelsRequest = { q: string; check_in: string; check_out: string; adults: number; children_ages?: number[]; currency?: string; vacation_rentals?: boolean; sort?: "relevance" | "lowest_price" | "highest_rating"; min_rating?: 3.5 | 4 | 4.5; max_price?: number; page_token?: string }`
-  - `HotelOption = { property_token: string; name: string; kind: "hotel" | "vacation_rental"; price_per_night?: number; price_total?: number; currency: string; rating?: number /* Google, out of 5 */; reviews?: number; hotel_class?: number; lat?: number; lng?: number; images: string[]; link?: string; amenities: string[] }`
-  - `HotelsResult = { options: HotelOption[]; next_page_token?: string }`
-  - `HotelRequest = { property_token: string; check_in: string; check_out: string; adults: number; children_ages?: number[]; currency?: string }`
-  - `HotelDetails = HotelOption & { address?: string; check_in_time?: string; check_out_time?: string; prices_by_site: { source: string; price_per_night?: number; price_total?: number; link?: string }[]; review_topics: { name: string; positive: number; negative: number }[]; nearby: { name: string; travel?: string }[] }`
-  - `FlightsRequest = { from: string /* IATA */; to: string; date: string; return_date?: string; adults: number; children?: number; travel_class?: "economy" | "premium_economy" | "business" | "first"; max_stops?: 0 | 1 | 2; currency?: string }`
-  - `FlightOption = { airlines: string[]; legs: { number: string; airline: string; from: string; to: string; depart_at: string; arrive_at: string; duration_min: number }[]; total_duration_min: number; stops: number; price?: number; currency: string; booking_token?: string }`
-  - `FlightsResult = { options: FlightOption[] }`
-  - `WebRequest = { query: string; num?: number /* ≤ 10 */; include_domains?: string[]; recency_days?: number }`
+  - `RatingTier = "fair" | "good" | "great" | "excellent"`; `PropertyType = "hotel" | "vacation_rental"`
+  - `HotelsRequest = { location: string; check_in_date: string; check_out_date: string; adults: number; children_ages?: number[]; rooms?: number; min_price?: number; max_price?: number /* nightly */; free_cancellation?: boolean; property_types?: PropertyType[]; currency?: string /* default INR */; max_results?: number /* ≤ 40 */ }`
+  - `HotelOffer = { seller?: string; url?: string; price_per_night?: number; total_price?: number; currency: string; free_cancellation?: boolean }`
+  - `HotelOption = { name: string; property_type: PropertyType; address?: string; lat?: number; lng?: number; hotel_class?: number; rating_tier?: RatingTier; images: string[]; price_per_night?: number; total_price?: number; currency: string; free_cancellation?: boolean; amenities: string[]; check_in_time?: string; url: string; url_kind: "property_website" | "booking_page"; offers: HotelOffer[] }`; `HotelsResult = { options: HotelOption[] }`
+  - `FlightsRequest = { origins: string[]; destinations: string[] /* IATA, 1-7 */; departure_date: string; return_date?: string; adults: number; children?: number; cabin?: "economy" | "premium_economy" | "business" | "first"; max_stops?: 0 | 1 | 2; max_price?: number /* total */; currency?: string; sort?: "best" | "price" | "duration" | "departure_time" | "arrival_time"; max_results?: number /* ≤ 20 */ }`
+  - `FlightSegment = { airline; flight_number; from; to; depart_at; arrive_at; duration_min?; aircraft?; cabin?; overnight: boolean }`; `FlightLeg = { from; to; depart_at; arrive_at; duration_min?; stops: number; segments: FlightSegment[]; layovers: { airport; duration_min?; overnight }[] }`; `FlightOption = { url: string /* airline booking page */; price?: number; currency: string; outbound: FlightLeg; inbound?: FlightLeg }`; `FlightsResult = { options: FlightOption[] }`
+  - `PlacesRequest = { query: string; location?: string; lat?: number; lng?: number /* location or lat+lng */; max_distance_km?: number /* ≤ 200 */; max_results?: number /* ≤ 20 */ }`
+  - `PlaceOption = { name: string; address?: string; lat?: number; lng?: number; rating?: RatingTier; price_level?: number /* 1-4 */; opening_hours?: Partial<Record<weekday, { opens; closes }[]>>; url?: string; distance_km?: number }`; `PlacesResult = { options: PlaceOption[] }`
+  - `WebRequest = { objective?: string /* goal-style sentence */; search_queries?: string[] /* 1-3 short keyword queries */; query?: string /* used as the one search query, under a generic objective */; num?: number /* ≤ 10 */; include_domains?: string[]; recency_days?: number }`
   - `WebResult = { results: { title: string; url: string; snippet: string; published?: string }[] }`
-  - `type SearchKind = "hotels" | "hotel" | "flights" | "web"`
-  - `interface SearchProviders { hotels(r: HotelsRequest): Promise<HotelsResult>; hotel(r: HotelRequest): Promise<HotelDetails>; flights(r: FlightsRequest): Promise<FlightsResult>; web(r: WebRequest): Promise<WebResult> }`; `createSearchProviders(env: { serpApiKey?: string; exaApiKey?: string }, fetchImpl?: typeof fetch): SearchProviders`.
+  - `type SearchKind = "hotels" | "flights" | "places" | "web"` (no `hotel` details kind: finalists' details come from their seller pages)
+  - `interface SearchProviders { hotels; flights; places; web }`; `createSearchProviders(env: { parallelApiKey?: string }, fetchImpl?: typeof fetch): SearchProviders`.
   - Errors: `class SearchUpstreamError extends Error { kind: "unavailable" | "bad_request" | "not_configured" }`.
-  - `parseSearchRequest(kind: SearchKind, body: unknown): HotelsRequest | HotelRequest | FlightsRequest | WebRequest | string` (string = what is wrong, plain words).
-- SerpApi mapping: hotels `engine=google_hotels&q&check_in_date&check_out_date&adults&children&children_ages&currency&gl=in&hl=en&vacation_rentals&sort_by(3 lowest price, 8 highest rating)&rating(7=3.5+,8=4+,9=4.5+)&max_price&next_page_token`; read `properties[]` (`rate_per_night.extracted_lowest`, `total_rate.extracted_lowest`, `overall_rating`, `reviews`, `gps_coordinates`, `images[].original_image`, `link`, `property_token`, `type`, `extracted_hotel_class`, `amenities`). Hotel details: same engine with `property_token`; `prices[]` → `prices_by_site`, `reviews_breakdown[]` → `review_topics`, `nearby_places[]` → `nearby`. Flights `engine=google_flights&departure_id&arrival_id&outbound_date&return_date&type(1 round,2 one-way)&adults&children&travel_class(1..4)&stops(0 any,1 nonstop,2 ≤1,3 ≤2)&currency&gl=in`; read `best_flights[]` then `other_flights[]`. Exa: `POST /search { query, numResults, type: "auto", includeDomains, startPublishedDate, contents: { highlights: true } }` → first highlight as `snippet`.
-- An HTTP non-2xx or a body with `error` → `SearchUpstreamError("unavailable")`, except SerpApi's "hasn't returned any results" → an empty list.
+  - `parseSearchRequest(kind: SearchKind, body: unknown): HotelsRequest | FlightsRequest | PlacesRequest | WebRequest | string` (string = what is wrong, plain words).
+- Parallel mapping: hotels → `/v1/hotels/search` (`latitude`/`longitude` → `lat`/`lng`, `rating` → `rating_tier`, `max_results` → `advanced_settings.max_results`); flights → `/v1/flights/search` (`"YYYY-MM-DD HH:MM"` → `YYYY-MM-DDTHH:MM`, minutes → `duration_min`); places → `/v1/places/search` (`lat`/`lng` → `latitude`/`longitude`); web → `/v1/search` `{ objective, search_queries, advanced_settings: { max_results, source_policy: { include_domains, after_date } } }`, never the raw question as both objective and only query (Parallel's documented pitfall). Nulls are left out.
+- HTTP 422 → `SearchUpstreamError("bad_request")`; other non-2xx or a body with `type: "error"`/`error` → `"unavailable"`; empty `results` → an empty list. 30 s timeout each.
 
 - [ ] **Step 1: Write `search-providers.test.ts`** with a fake fetch serving the fixtures: `maps google hotels properties` (first option's name, price_per_night, rating, lat/lng, ≥1 image, property_token from the fixture); `asks serpapi with the mapped params` (URL has `engine=google_hotels`, `check_in_date`, `currency=INR`, `rating=8` for `min_rating: 4`, no key in any thrown message); `maps hotel details prices by site`; `maps flights best then other` (legs times as `YYYY-MM-DDTHH:MM`, durations in minutes); `maps exa results`; `serpapi error body is not a result` (throws `SearchUpstreamError` kind unavailable); `no results is an empty list`; `missing key is not_configured`; `parse refuses a hotels request without dates` (string mentions check_in); `parse caps web num at 10`.
 - [ ] **Step 2: Run** `cd flock-web-services && npx vitest run src/__tests__/search-providers.test.ts`. Expected: FAIL.
@@ -71,12 +71,12 @@
 
 **Files:**
 - Create: `flock-web-services/src/modules/search/search.routes.ts`, `flock-web-services/src/__tests__/search-routes.test.ts`
-- Modify: `flock-web-services/src/modules/model/flock-model.config.ts` (add `search: { priceCredits: { hotels: 40, hotel: 20, flights: 40, web: 10 } }`), `flock-web-services/src/modules/gateway/gateway.routes.ts` (export `admit` and `refuse` unchanged, for reuse), `flock-web-services/src/app.ts` (register after `gatewayRoutes`)
+- Modify: `flock-web-services/src/modules/model/flock-model.config.ts` (add `search: { priceCredits: { hotels: 10, flights: 10, places: 5, web: 5 }, requestsPerMinute: 60 }`, placeholder prices), `flock-web-services/src/modules/gateway/gateway.routes.ts` (export `admit` and `refuse` unchanged, for reuse), `flock-web-services/src/app.ts` (register after `gatewayRoutes`)
 
 **Interfaces:**
 - Consumes: Task 1; `modelKeyGuard`, `admit`, `debit`, `addDailySpend`, `recordUsage`, `MICRO_PER_CREDIT`.
 - Produces: `POST /v1/search/:kind` (`kind` ∈ SearchKind), `onRequest: [modelKeyGuard]`, body = the request type. Answers: 200 `{ data: <Result> }`; 400 `{ code: "bad_request", message }`; 401/402/429 as the gateway; 502 `{ code: "upstream_unavailable" }`; 503 `{ code: "search_unavailable" }` (key not configured). Optional header `x-flock-app` (the app id) recorded as `task: "app-search:<appId>"`.
-- Charge only after a successful upstream answer: `cost = priceCredits[kind] * MICRO_PER_CREDIT`; `debit` + `addDailySpend`; `recordUsage({ …, virtualModel: "search:<kind>", upstreamModel: "serpapi" | "exa", provider: "serpapi" | "exa", input: 0, cachedInput: 0, cacheWrite: 0, output: 0, estimated: false, costMicro: cost, … })`. A failed upstream call is recorded with `costMicro: 0`, `status: 502`.
+- Charge only after a successful upstream answer: `cost = priceCredits[kind] * MICRO_PER_CREDIT`; `debit` + `addDailySpend`; `recordUsage({ …, virtualModel: "search:<kind>", upstreamModel: "parallel", provider: "parallel", input: 0, cachedInput: 0, cacheWrite: 0, output: 0, estimated: false, costMicro: cost, … })`. A failed upstream call is recorded with `costMicro: 0`, `status: 502`.
 - Never log request bodies, queries or upstream text (same rule as the gateway's `errorFields`).
 
 - [ ] **Step 1: Write `search-routes.test.ts`** with the same app/Mongo setup as `src/__tests__/gateway.test.ts` and a fake `SearchProviders`: `refuses without a model key` (401); `charges and records a hotels search` (200, balance down by 40 credits, one usage record `virtualModel "search:hotels"`); `upstream failure is not charged` (502, balance unchanged, record costMicro 0); `out of credits is 402 before calling upstream` (fake not called); `bad body is 400 with a message`; `unknown kind is 404`; `missing key is 503 search_unavailable`; `query text is never logged` (capture logger, query string absent).
@@ -114,8 +114,8 @@
   ```ts
   search?: {
     hotels(req: HotelsRequest): Promise<SearchResult<HotelsResult>>;
-    hotel(req: HotelRequest): Promise<SearchResult<HotelDetails>>;
     flights(req: FlightsRequest): Promise<SearchResult<FlightsResult>>;
+    places(req: PlacesRequest): Promise<SearchResult<PlacesResult>>;
     web(req: WebRequest): Promise<SearchResult<WebResult>>;
   }
   type SearchResult<T> = { ok: true; data: T } | { ok: false; code: SearchErrorCode; message: string };
@@ -148,13 +148,13 @@
 
 ### Task 6: Live check on local FWS
 
-- [ ] **Step 1:** The owner adds `SERPAPI_API_KEY` and `EXA_API_KEY` to `~/Developer/flock-trip-search/flock-web-services/.env` (copied from the main checkout's `flock-web-services/.env`); never print or commit them.
+- [ ] **Step 1:** The owner adds `PARALLEL_API_KEY` to `~/Developer/flock-trip-search/flock-web-services/.env` (copied from the main checkout's `flock-web-services/.env`); never print or commit them.
 - [ ] **Step 2:** Run this worktree's FWS as a SECOND local FWS on its own port (not 35627, which other instances use) with its own Redis db number (memory: fake-WhatsApp stacks need own Redis db), same local Mongo. Never stop or restart the FWS already on 35627.
 - [ ] **Step 3:** Start a scratch Flock from this worktree pointed at that FWS, on a port the owner names; never restart an instance with live chats.
-- [ ] **Step 4:** From a scratch kit app declaring `"search": true, "model": true`: one `hotels` search (Munnar, two nights, 2 adults), one `hotel` details call, one `flights` (BLR→COK), one `web` ("things to do in Munnar with kids"), one balanced model call with 3 room photo URLs from the hotels answer. Expected: data back; FWS credits down by the four search prices + the model call; 5 `app` rows in the local ledger; no key in any Flock or FWS log (`grep -r SERPAPI` on the logs finds nothing).
+- [ ] **Step 4:** From a scratch kit app declaring `"search": true, "model": true`: one `hotels` search (Munnar, two nights, 2 adults), one `flights` (BLR→COK), one `places` ("waterfalls" near Munnar), one `web` ("things to do in Munnar with kids"), one balanced model call with 3 room photo URLs from the hotels answer. Expected: data back; FWS credits down by the four search prices + the model call; 5 `app` rows in the local ledger; no key in any Flock or FWS log (`grep -r PARALLEL_API_KEY`'s value on the logs finds nothing).
 - [ ] **Step 5:** Report to the owner. No PR before they test.
 
 ## Self-review notes
 
-- Covers: Flock-held keys (FWS env only), metering (FWS credits + local ledger rows as the app), per-app daily budget, all four kinds with normalised shapes, Exa chosen behind an interface, images on balanced only with a vision-aware candidate filter and SSRF guard.
+- Covers: Flock-held keys (FWS env only), metering (FWS credits + local ledger rows as the app), per-app daily budget, all four kinds (hotels, flights, places, web; Parallel only) with normalised shapes, images on balanced only with a vision-aware candidate filter and SSRF guard.
 - Names used across tasks: `SearchKind`, `HotelsRequest`/`HotelsResult`/`HotelOption`, `HotelRequest`/`HotelDetails`, `FlightsRequest`/`FlightsResult`/`FlightOption`, `WebRequest`/`WebResult`, `runAppSearch`, `appDeclaresSearch`, `countAppSearchRows`, `fetchModelImages`, `platform.search.{hotels,hotel,flights,web}`.

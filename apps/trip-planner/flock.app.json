@@ -5,7 +5,7 @@
   "icon": "icon.svg",
   "description": "One trip, planned: flights, trains, stays and things to do on an itinerary and a map, with the bookings behind them. Opens with a Munnar trip in December as samples: give samples for any other trip.",
   "version": "0.1.0",
-  "minFlockVersion": "0.24.0-beta.1",
+  "minFlockVersion": "0.24.0",
   "type": "fullstack",
   "access": "private",
   "model": true,
@@ -43,7 +43,7 @@
     "title.shortlist": "Options"
   },
   "settings": [
-    { "key": "destination", "type": "string", "scope": "owner", "default": "", "label": "Main town of the trip, used when a place cannot be found" },
+    { "key": "destination", "type": "string", "scope": "owner", "learnable": true, "default": "", "label": "Main town of the trip, used when a place cannot be found" },
     { "key": "timezone", "type": "string", "scope": "owner", "default": "Asia/Kolkata", "label": "Time zone used for \"now\"" }
   ],
   "agentInterface": {
@@ -69,7 +69,11 @@
         "instructions": "Send the text in the payload to the person, word for word, as one message. Nothing else."
       }
     ],
+    "instructions": "Trip Planner holds one trip. When the person shares a ticket, booking email, PDF, screenshot or a PNR for this trip, read it and call add_booking once per booking (look a PNR up on the airline or IRCTC site first). Never guess a time or reference: ask for what is missing. Send the person the app's said line word for word and nothing else. When the person asks to find stays, flights or trains, save what they said with set_brief, ask for anything in its missing list, then call search. A watch wake names its own steps.",
     "operations": [
+      { "name": "guide", "description": "The full guide for working with this app: read it before importing a booking. {}" },
+      { "name": "add_booking", "description": "Import one booking: {kind:'flight'|'train'|'stay'|'other', provider, ref, status?:'booked'|'changed'|'cancelled', travellers:[name], source:'chat'|'email'|'pnr', legs?:[{number?, from, to, depart_at:'YYYY-MM-DDTHH:MM', arrive_at?, seat_status?}], stay?:{name, address?, check_in:'YYYY-MM-DD', check_out, check_in_time?:'HH:MM'}, note?}. Same provider + ref updates the booking. Returns {ok, said}: send that line word for word. A refusal comes back as an error whose message is the app's say line: send that word for word too." },
+      { "name": "record_status", "description": "Record one looked-up status from a watch wake: {stop_id, status:'on_time'|'delayed'|'cancelled'|'rescheduled'|'unknown', depart_at?:'YYYY-MM-DDTHH:MM', arrive_at?, gate?, seat_status?}, using the stop_id from the wake's checks. Returns {ok, changed, say?}: when there is a say line, send it word for word; otherwise send nothing. A refusal comes back as an error whose message is the app's say line. A refusal is for you: fix the call or skip that check; never send it to the person." },
       {
         "name": "set_brief",
         "description": "Save or change the trip brief (only fields sent change, null clears): {place?, start_date?, end_date?, adults?, children_ages?[], stay_budget_per_night?, flight_budget_per_person?, stay_kinds?[], stay_sites?[], travel_sites?[], must_haves?[], must_dos?[], from_place?, travel_modes?[]}. Returns {said, missing}."
@@ -92,6 +96,26 @@
       }
     ]
   },
+  "routines": [
+    {
+      "id": "trip-watch",
+      "name": "Watch flights and trains",
+      "description": "Every morning the app checks which flights leave in the next 3 days and which train tickets are still waitlisted. Only when there are some does it ask the agent to look them up; you hear only when something changed.",
+      "trigger": { "type": "schedule", "cron": "0 7 * * *" },
+      "executionMode": "app-relay",
+      "handler": "trip-watch",
+      "prompt": "The trip watch found bookings to check (checks below). For each one, look up its current status on the airline's site or IRCTC (flight number and date, or PNR) and call record_status once with what you found; use status unknown if you cannot tell. If a reply has a say line, send it to the person word for word. Send nothing else."
+    },
+    {
+      "id": "trip-watch-soon",
+      "name": "Check flights before they leave",
+      "description": "Every hour, checks any flight leaving in about 3 hours; wakes the agent only then.",
+      "trigger": { "type": "schedule", "cron": "5 * * * *" },
+      "executionMode": "app-relay",
+      "handler": "trip-watch-soon",
+      "prompt": "The trip watch found bookings to check (checks below). For each one, look up its current status on the airline's site or IRCTC (flight number and date, or PNR) and call record_status once with what you found; use status unknown if you cannot tell. If a reply has a say line, send it to the person word for word. Send nothing else."
+    }
+  ],
   "useCases": {
     "for": [
       "One trip on a day-by-day itinerary: flights, trains, transit, stays, activities and food",
