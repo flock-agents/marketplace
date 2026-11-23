@@ -2,7 +2,7 @@
 // rating (to the half point) first, then how the rooms look, then nearness to the family's plans,
 // then what recent reviews say, then the cheapest price. Five cards are shown.
 import { describe, it, expect } from "bun:test";
-import { rankStays, rankFlights } from "./rank";
+import { rankStays, rankFlights, rankTravel } from "./rank";
 import type { CandidateRow, Trip } from "./types";
 
 // Four nights (20 → 24 Dec), budget ₹8,000 a night, a family of four.
@@ -174,11 +174,12 @@ describe("rank stays", () => {
 });
 
 let seq = 0;
-const flight = (o: { stops?: number; duration?: number; arrive?: string; depart?: string; total?: number; baggage?: number; carrier?: string; number?: string }): CandidateRow => {
+const flight = (o: { stops?: number; duration?: number; arrive?: string; depart?: string; total?: number; baggage?: number; carrier?: string; number?: string; from?: string; to?: string; day?: string; arriveDay?: string }): CandidateRow => {
   const number = o.number ?? `6E ${100 + ++seq}`;
+  const day = o.day ?? "2026-12-20";
   const trip: Trip = {
-    number, carrier: o.carrier ?? "IndiGo", from: "BLR", to: "COK",
-    depart_at: `2026-12-20T${o.depart ?? "06:00"}`, arrive_at: `2026-12-20T${o.arrive ?? "10:00"}`,
+    number, carrier: o.carrier ?? "IndiGo", from: o.from ?? "BLR", to: o.to ?? "COK",
+    depart_at: `${day}T${o.depart ?? "06:00"}`, arrive_at: `${o.arriveDay ?? day}T${o.arrive ?? "10:00"}`,
     stops: o.stops ?? 0, duration_min: o.duration ?? 75, ...(o.baggage != null ? { baggage_kg: o.baggage } : {}),
   };
   return {
@@ -220,5 +221,57 @@ describe("rank flights", () => {
     expect(out.find((r) => r.id === "6E 2131")!.why).toBe("IndiGo 6E 2131 · 06:05→07:20 · non-stop · 1h 15m · ₹5,800/person, 15 kg bag");
     expect(out.find((r) => r.id === "AI 503")!.why).toBe("Air India AI 503 · 09:00→12:00 · 1 stop · 3h 0m · ₹6,000/person");
     expect(out.find((r) => r.id === "QP 11")!.why).toBe("Akasa QP 11 · 13:00→17:05 · 2 stops · 4h 5m · ₹7,500/person");
+  });
+
+  it("arriving the next day does not fit check-in", () => {
+    // Same stops and length: the one landing at 23:30 on the first day fits; 01:00 the next day loses a night.
+    const late = flight({ number: "N1", depart: "21:50", arrive: "01:00", arriveDay: "2026-12-21", duration: 75, total: 12000 });
+    const evening = flight({ number: "E1", depart: "22:15", arrive: "23:30", duration: 75, total: 20000 });
+    expect(order(rankFlights([late, evening], BRIEF))).toEqual(["E1", "N1"]);
+  });
+
+  it("travel ranks each direction on its own", () => {
+    const BRIEF_T = { ...BRIEF, from_place: "Bangalore", place: "Kochi" };
+    const out = Array.from({ length: 6 }, (_, i) => flight({ number: `OUT${i}`, total: 16000 + i * 1000 }));
+    // The way home: from Kochi to Bangalore on the last day, slower and dearer than every way out.
+    const back = Array.from({ length: 3 }, (_, i) => flight({ number: `BACK${i}`, from: "COK", to: "BLR", day: "2026-12-24", stops: 1, duration: 200, total: 30000 + i * 100 }));
+    const rows = rankTravel([...back, ...out], BRIEF_T);
+    const shown = rows.filter((r) => r.state === "shown");
+    expect(shown.filter((r) => String(r.id).startsWith("OUT")).sort((a, b) => (a.rank as number) - (b.rank as number)).map((r) => r.id)).toEqual(["OUT0", "OUT1", "OUT2", "OUT3", "OUT4"]);
+    expect(shown.filter((r) => String(r.id).startsWith("BACK")).sort((a, b) => (a.rank as number) - (b.rank as number)).map((r) => [r.id, r.rank])).toEqual([["BACK0", 1], ["BACK1", 2], ["BACK2", 3]]);
+    expect(rows.find((r) => r.id === "OUT5")!.state).not.toBe("shown");
+    // The check-in rule is for the way out only: an early-morning flight home is not pushed down.
+    const home = rankTravel([
+      flight({ number: "H1", from: "COK", to: "BLR", day: "2026-12-24", arrive: "06:00", total: 20000 }),
+      flight({ number: "H2", from: "COK", to: "BLR", day: "2026-12-24", arrive: "16:00", total: 24000 }),
+    ], BRIEF_T);
+    expect(order(home)).toEqual(["H1", "H2"]);
+  });
+
+  it("travel direction falls back to the dates when the airports say nothing", () => {
+    const BRIEF_T = { ...BRIEF, from_place: "Somewhere Small", place: "Kochi" };
+    const rows = rankTravel([
+      flight({ number: "A", from: "XXX", to: "YYY", day: "2026-12-21" }),
+      flight({ number: "B", from: "YYY", to: "XXX", day: "2026-12-23" }),
+    ], BRIEF_T);
+    expect(rows.map((r) => [r.id, r.rank])).toEqual([["A", 1], ["B", 1]]);
+  });
+});
+
+describe("rank details", () => {
+  it("a judged option with no line gets the code's line without the photos warning", async () => {
+    const rows = [stay("a", { rating: 8.6, reviews: 1234, minutes: 12, perNight: 6800 })];
+    const out = await rankStays(rows, BRIEF, fakeModel([item("a", 4, 0, "   ")]));
+    expect(out[0].why).toBe("8.6/10 from 1,234 reviews · 12 min from your plans · ₹6,800/night (₹1,200 under budget).");
+    expect(out[0].labels).toEqual([]);
+  });
+
+  it("a per-night-only offer is priced the same way everywhere", async () => {
+    // ₹5,000/night with no total (₹20,000 for four nights) is cheaper than a ₹24,000 total.
+    const perNightOnly = { ...stay("pn"), offers: [{ site: "airbnb", price_per_night: 5000, url: "https://a/pn" } as any, { site: "booking", price_total: 26000, url: "https://b/pn" }] };
+    const total = stay("t", { perNight: 6000 });
+    const out = await rankStays([total, perNightOnly], BRIEF, fakeModel([item("pn"), item("t")]));
+    expect(order(out)).toEqual(["pn", "t"]);
+    expect((out.find((r) => r.id === "pn")!.scores as any).price_per_night).toBe(5000);
   });
 });

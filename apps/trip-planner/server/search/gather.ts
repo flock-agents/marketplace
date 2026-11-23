@@ -7,7 +7,7 @@ import { mergeCandidates } from "./dedupe";
 import { toIata } from "./iata";
 import { applyFilters } from "./filters";
 import { deepLook } from "./deep";
-import { rankStays, rankFlights, nightsOf } from "./rank";
+import { rankStays, rankTravel, nightsOf } from "./rank";
 import { search_runs, candidates, rejections } from "./schema";
 import type { SearchDeps } from "./routes";
 import type { ApiResult, CandidateInput, CandidateRow, SearchApi } from "./types";
@@ -200,7 +200,7 @@ export async function addCandidates(kit: K, deps: SearchDeps,
 
 /**
  * Drop, look closer and rank the run's candidates, then write every row's outcome back (fresh: a value this pass
- * did not set is cleared). Filters (rejections of the run's kinds count) → deep look (stays) → rankStays / rankFlights.
+ * did not set is cleared). Filters (rejections of the run's kinds count) → deep look (stays) → rankStays / rankTravel (per direction).
  * No model (or a failed call) still ranks, in code, and says the photos were not checked.
  */
 export async function rankRun(kit: K, deps: SearchDeps, run: Record<string, any>): Promise<void> {
@@ -217,7 +217,8 @@ export async function rankRun(kit: K, deps: SearchDeps, run: Record<string, any>
     const finalists = looked.filter((c) => c.state === "finalist");
     ranked = [...await rankStays(finalists, b, deps.model), ...looked.filter((c) => c.state !== "finalist")];
   } else {
-    ranked = rankFlights(passed.map((c) => ({ ...c, state: "finalist" })), b);
+    // Each direction ranked on its own: five ways out and five ways home.
+    ranked = rankTravel(passed.map((c) => ({ ...c, state: "finalist" })), b as any);
   }
 
   const out = new Map<string, CandidateRow>(ranked.map((c) => [c.id!, c]));

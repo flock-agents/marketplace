@@ -3,8 +3,10 @@
 // what reviews say → cheapest price. Flights and trains are ranked in code only. The top five are shown, ranked 1–5.
 // Pure over rows: persisting is the caller's job (gather.ts rankRun).
 import type { CandidateRow } from "./types";
+import { toIata } from "./iata";
 
 type BriefLike = {
+  from_place?: string | null; place?: string | null;
   start_date?: string | null; end_date?: string | null;
   adults?: number | null; children_ages?: number[] | null;
   stay_budget_per_night?: number | null; flight_budget_per_person?: number | null;
@@ -54,23 +56,32 @@ const labelsOf = (c: CandidateRow): string[] => (Array.isArray(c.labels) ? (c.la
 const rupees = (n: number) => `₹${Math.round(n).toLocaleString("en-IN")}`;
 const count = (n: number) => Math.round(n).toLocaleString("en-IN");
 
+type OfferT = CandidateRow["offers"][number];
+/** An offer's whole price: price_total, else price_per_night × nights; null when it has neither. */
+const offerTotal = (o: OfferT, nights: number): number | null =>
+  typeof o.price_total === "number" && Number.isFinite(o.price_total) ? o.price_total
+    : typeof o.price_per_night === "number" && Number.isFinite(o.price_per_night) ? o.price_per_night * nights : null;
+/** The cheapest priced offer, by the same measure as perNight. */
+function cheapestOffer(c: CandidateRow, nights = 1): { offer: OfferT; total: number } | null {
+  let best: { offer: OfferT; total: number } | null = null;
+  for (const o of c.offers) {
+    const t = offerTotal(o, nights);
+    if (t != null && (!best || t < best.total)) best = { offer: o, total: t };
+  }
+  return best;
+}
 /** Cheapest price per night across the offers, or null when nothing is priced. */
 function perNight(c: CandidateRow, nights: number): number | null {
-  let best = Infinity;
-  for (const o of c.offers) {
-    const p = typeof o.price_total === "number" ? o.price_total / nights : o.price_per_night ?? Infinity;
-    if (p < best) best = p;
-  }
-  return Number.isFinite(best) ? Math.round(best) : null;
+  const best = cheapestOffer(c, nights);
+  return best ? Math.round(best.total / nights) : null;
 }
-const cheapestOffer = (c: CandidateRow) => c.offers.reduce<CandidateRow["offers"][number] | null>((m, o) => (!m || o.price_total < m.price_total ? o : m), null);
 
 /** Rating rounded down to the half point; unknown sorts last. */
 const band = (r: number | null) => (typeof r === "number" ? Math.floor(r * 2) / 2 : -Infinity);
 const fmtRating = (r: number) => String(Number(r.toFixed(1)));
 
-/** The code's own line, used when the model did not judge the option. */
-export function codeWhy(c: CandidateRow, b: BriefLike, nights: number): string {
+/** The code's own line. `unchecked` (the model did not judge the option) ends it with "Photos not checked." */
+export function codeWhy(c: CandidateRow, b: BriefLike, nights: number, unchecked = true): string {
   const parts: string[] = [];
   if (typeof c.rating === "number") parts.push(typeof c.reviews === "number" ? `${fmtRating(c.rating)}/10 from ${count(c.reviews)} reviews` : `${fmtRating(c.rating)}/10`);
   const m = c.minutes_to_activities;
@@ -84,6 +95,7 @@ export function codeWhy(c: CandidateRow, b: BriefLike, nights: number): string {
       parts.push(`${rupees(p)}/night (${vs})`);
     } else parts.push(`${rupees(p)}/night`);
   }
+  if (!unchecked) return parts.length ? `${parts.join(" · ")}.` : "";
   return parts.length ? `${parts.join(" · ")}. Photos not checked.` : "Photos not checked.";
 }
 
@@ -110,7 +122,7 @@ async function judge(finalists: CandidateRow[], b: BriefLike, nights: number, mo
   const options = finalists.map((c) => ({
     id: idOf(c), name: c.name, rating: c.rating, reviews: c.reviews,
     price_per_night: perNight(c, nights),
-    cancellation: cheapestOffer(c)?.cancellation ?? (typeof c.cancellation === "string" ? c.cancellation : null),
+    cancellation: cheapestOffer(c, nights)?.offer.cancellation ?? (typeof c.cancellation === "string" ? c.cancellation : null),
     minutes_to_activities: typeof c.minutes_to_activities === "number" ? c.minutes_to_activities : null,
     recent_reviews: c.recent_reviews.slice(0, RECENT_REVIEWS).map((r) => r.text),
     images: byId.get(idOf(c)) ?? [],
@@ -128,8 +140,15 @@ async function judge(finalists: CandidateRow[], b: BriefLike, nights: number, mo
     console.error("[search] ranking model call threw:", e);
     return null;
   }
-  const items = res?.ok === true ? res.json?.items : undefined;
-  if (!Array.isArray(items)) return null;
+  if (res?.ok !== true) {
+    console.error("[search] ranking model call refused:", res?.code, res?.message);
+    return null;
+  }
+  const items = res.json?.items;
+  if (!Array.isArray(items)) {
+    console.error("[search] ranking model call gave no items");
+    return null;
+  }
   const known = new Set(finalists.map(idOf));
   const out = new Map<string, Judged>();
   for (const x of items) {
@@ -160,7 +179,8 @@ export async function rankStays(finalists: CandidateRow[], brief: BriefLike, mod
   const v = (c: CandidateRow) => verdicts?.get(idOf(c));
   const sorted = [...finalists].sort((a, b) =>
     band(b.rating) - band(a.rating) ||
-    // An unjudged option's photos count below any judged score.
+    // An unjudged option (the model gave no item for it) counts as room_photos −1: below any judged score, even 0,
+    // since nobody has looked at its rooms.
     (v(b)?.room_photos ?? -1) - (v(a)?.room_photos ?? -1) ||
     nullsLast(a.minutes_to_activities as number | null, b.minutes_to_activities as number | null) ||
     (v(b)?.reviews_signal ?? 0) - (v(a)?.reviews_signal ?? 0) ||
@@ -175,7 +195,8 @@ export async function rankStays(finalists: CandidateRow[], brief: BriefLike, mod
       state: shown ? "shown" : c.state,
       rank: shown ? i + 1 : null,
       labels,
-      why: j?.why ? j.why : codeWhy(c, brief, nights),
+      // A judged option with no line of its own gets the code's line; its photos were checked, so it does not say otherwise.
+      why: j ? (j.why || codeWhy(c, brief, nights, false)) : codeWhy(c, brief, nights),
       scores: { rating_band: Number.isFinite(band(c.rating)) ? band(c.rating) : null, room_photos: j?.room_photos ?? null, reviews_signal: j?.reviews_signal ?? null, price_per_night: perNight(c, nights) },
     };
   });
@@ -187,14 +208,27 @@ const hhmm = (s: string | undefined) => {
   return m ? `${m[1].padStart(2, "0")}:${m[2]}` : null;
 };
 const minutesOfDay = (t: string | null) => (t ? Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5)) : null);
+const dateOf = (s: string | undefined | null) => /^(\d{4}-\d{2}-\d{2})/.exec(s ?? "")?.[1] ?? null;
+const dayNo = (d: string) => Date.parse(`${d}T00:00:00Z`) / 86_400_000;
 
-/** Flights and trains, code only: fewer stops → shorter → arrives in time for check-in → cheaper. Top five shown. */
-export function rankFlights(finalists: CandidateRow[], brief: BriefLike, checkInTime: string = DEFAULT_CHECK_IN): CandidateRow[] {
+/**
+ * Flights and trains of ONE direction, code only: fewer stops → shorter → arrives in time for check-in → cheaper.
+ * Top five shown, ranked 1–5. `checkInTime` null skips the arrival rule (the way home has no check-in).
+ * The arrival rule, on full date-times: an arrival on the trip's first day no earlier than four hours before check-in
+ * fits (earlier means a long wait with the luggage); one on a later day does not (a night of the stay is lost).
+ */
+export function rankFlights(finalists: CandidateRow[], brief: BriefLike, checkInTime: string | null = DEFAULT_CHECK_IN): CandidateRow[] {
   const travellers = Math.max(1, (brief.adults ?? 1) + (brief.children_ages?.length ?? 0));
-  const checkIn = minutesOfDay(hhmm(checkInTime)) ?? minutesOfDay(DEFAULT_CHECK_IN)!;
-  const price = (c: CandidateRow) => cheapestOffer(c)?.price_total ?? null;
-  // Arriving more than four hours before check-in means a long wait with the luggage.
-  const fits = (c: CandidateRow) => { const a = minutesOfDay(hhmm(c.trip?.arrive_at)); return a != null && a >= checkIn - EARLY_ARRIVAL_MIN ? 0 : 1; };
+  const checkIn = checkInTime == null ? null : minutesOfDay(hhmm(checkInTime)) ?? minutesOfDay(DEFAULT_CHECK_IN)!;
+  const price = (c: CandidateRow) => cheapestOffer(c)?.total ?? null;
+  const fits = (c: CandidateRow) => {
+    if (checkIn == null) return 0;
+    const at = c.trip?.arrive_at, day = dateOf(at), t = minutesOfDay(hhmm(at));
+    if (!day || t == null) return 1;
+    const first = brief.start_date ?? day;
+    const mins = (dayNo(day) - dayNo(first)) * 1440 + t;
+    return mins >= checkIn - EARLY_ARRIVAL_MIN && day <= first ? 0 : 1;
+  };
   const sorted = [...finalists].sort((a, b) =>
     nullsLast(a.trip?.stops, b.trip?.stops) ||
     nullsLast(a.trip?.duration_min, b.trip?.duration_min) ||
@@ -212,6 +246,27 @@ export function rankFlights(finalists: CandidateRow[], brief: BriefLike, checkIn
       scores: { per_person: p == null ? null : Math.round(p / travellers) },
     };
   });
+}
+
+/** Out (from home towards the trip) or back. Home end first, then the depart date, else whichever trip date is nearer. */
+export function directionOf(c: CandidateRow, brief: BriefLike): "out" | "back" {
+  const t = c.trip;
+  const home = brief.from_place ? [brief.from_place.trim().toLowerCase(), toIata(brief.from_place).toLowerCase()] : [];
+  const isHome = (s: string | undefined) => !!s && home.includes(s.trim().toLowerCase());
+  if (isHome(t?.from)) return "out";
+  if (isHome(t?.to)) return "back";
+  const d = dateOf(t?.depart_at);
+  if (d && brief.start_date && d === brief.start_date) return "out";
+  if (d && brief.end_date && d === brief.end_date) return "back";
+  if (d && brief.start_date && brief.end_date) return Math.abs(dayNo(d) - dayNo(brief.start_date)) <= Math.abs(dayNo(d) - dayNo(brief.end_date)) ? "out" : "back";
+  return "out";
+}
+
+/** A travel run: each direction ranked on its own, top five of each shown; only the way out meets the check-in rule. */
+export function rankTravel(finalists: CandidateRow[], brief: BriefLike, checkInTime: string = DEFAULT_CHECK_IN): CandidateRow[] {
+  const out = finalists.filter((c) => directionOf(c, brief) === "out");
+  const back = finalists.filter((c) => directionOf(c, brief) === "back");
+  return [...rankFlights(out, brief, checkInTime), ...rankFlights(back, brief, null)];
 }
 
 /** `<carrier> <number> · <HH:MM>→<HH:MM> · <non-stop|n stop(s)> · <Hh Mm> · ₹<per person>/person<, 15 kg bag>`, unknown parts left out. */
