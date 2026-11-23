@@ -11,7 +11,7 @@ import { SETTINGS, PRIVATE_TABLES, SERVER_COLUMNS } from "../db/constants";
 import { searchRoutes } from "./routes";
 import { agentOps } from "../agentOps";
 import { setBrief } from "./brief";
-import { startSearch, addCandidates, finishIfDone, seams } from "./gather";
+import { startSearch, addCandidates, finishIfDone, finishDueRuns, seams } from "./gather";
 import type { CandidateInput, SearchApi } from "./types";
 
 const UNAVAILABLE = { ok: false as const, code: "unavailable" as const, message: "search is not available on this Flock" };
@@ -230,6 +230,91 @@ const stayApi = () => fakeApi({ hotels: async () => ({ ok: true, items: [
   rated("Misty Hills", 4100),
 ] }) });
 const rowsByName = (rows: any[]) => Object.fromEntries(rows.map((r) => [r.name, r]));
+
+describe("site-job intake", () => {
+  it("bad optional fields are dropped, not the item: a non-array photos batch with done finishes the site", async () => {
+    const { kit, deps, run, cands } = await boot();
+    brief(kit, { stay_sites: ["booking", "airbnb"] });
+    const { run_id } = await startSearch(kit, deps, "stay") as any;
+    const out = await addCandidates(kit, deps, { run_id, site: "booking", done: true, items: [
+      { kind: "stay", name: "Lakeview", lat: "north", lng: 77.06, rating_tier: "superb", property_token: 42, reviews: -3, recent_reviews: "nice",
+        photos: "https://b/one.jpg", offer: { site: "x", price_total: 18000, url: "https://b/1" } },
+      { kind: "stay", name: "Hill Top", photos: ["https://b/h1.jpg", "javascript:alert(1)", { url: "data:image/png;base64,x" }, { url: "http://b/h2.jpg", room: true }],
+        offer: { site: "x", price_total: 17000, url: "https://b/2" } },
+    ] as any }, "agent:a") as any;
+    expect(out).toEqual({ ok: true, added: 2, merged: 0, dropped: 0 });
+    expect(JSON.parse(run(run_id).pending_sites)).toEqual(["airbnb"]);
+    expect(JSON.parse(run(run_id).missed_sites)).toEqual([]);
+    const rows = Object.fromEntries(cands(run_id).map((r) => [r.name, r]));
+    expect([rows.Lakeview.lat, rows.Lakeview.lng, rows.Lakeview.rating_tier, rows.Lakeview.property_token, rows.Lakeview.reviews]).toEqual([null, 77.06, null, null, null]);
+    expect([JSON.parse(rows.Lakeview.photos), JSON.parse(rows.Lakeview.recent_reviews)]).toEqual([[], []]);
+    expect(JSON.parse(rows["Hill Top"].photos)).toEqual([{ url: "https://b/h1.jpg" }, { url: "http://b/h2.jpg", room: true }]);
+  });
+
+  it("a rating without a scale is read on the site's scale; off the scale is dropped, the item kept", async () => {
+    const { kit, deps, cands } = await boot();
+    brief(kit, { stay_sites: ["airbnb", "booking"] });
+    const { run_id } = await startSearch(kit, deps, "stay") as any;
+    await addCandidates(kit, deps, { run_id, site: "airbnb", done: false, items: [
+      { kind: "stay", name: "Hill Cottage", rating: 4.92, reviews: 60, offer: { site: "airbnb", price_total: 16000, url: "https://a/1" } },
+    ] as any }, "agent:a");
+    await addCandidates(kit, deps, { run_id, site: "booking", done: false, items: [
+      { kind: "stay", name: "Odd Rating Inn", rating: 85, reviews: 60, offer: { site: "booking", price_total: 16000, url: "https://b/9" } },
+    ] as any }, "agent:a");
+    const rows = Object.fromEntries(cands(run_id).map((r) => [r.name, r]));
+    expect([rows["Hill Cottage"].rating, rows["Hill Cottage"].rating_site]).toEqual([9.84, "airbnb"]);
+    expect([rows["Odd Rating Inn"].rating, rows["Odd Rating Inn"].rating_site]).toEqual([null, null]);
+  });
+
+  it("a site job's Booking.com folds into Parallel's booking price: one booking offer, the newer one", async () => {
+    const api = fakeApi({ hotels: async () => ({ ok: true, items: [{ kind: "stay", name: "Tea Valley Resort", rating_tier: "excellent", offer: { site: "booking", price_total: 21000, url: "https://p/booking", api: true } }] }) });
+    const { kit, deps, run, cands } = await boot(api);
+    brief(kit, { stay_sites: ["Booking.com"] });
+    const { run_id } = await startSearch(kit, deps, "stay") as any;
+    await addCandidates(kit, deps, { run_id, site: "Booking.com", done: true, items: [stay("Tea Valley Resort", "booking.com", 19500, "https://b/tea")] }, "agent:a");
+    const offers = JSON.parse(cands(run_id)[0].offers);
+    expect(offers).toEqual([{ site: "booking", price_total: 19500, url: "https://b/tea" }]);
+    // The site job answered, so Booking is not missed.
+    expect([run(run_id).status, JSON.parse(run(run_id).missed_sites)]).toEqual(["done", []]);
+  });
+});
+
+describe("the sweep", () => {
+  const insertRun = (kit: any, status: string, updated_at: string, deadline_at: string): string => {
+    const { id } = kit.db.insert(schema.search_runs).values({ kind: "stay", status, pending_sites: "[]", missed_sites: "[]", deadline_at, updated_by: "app" } as any).returning().get() as { id: string };
+    kit.db.update(schema.search_runs).set({ updated_at } as any).where(eq(schema.search_runs.id, id)).run();
+    return id;
+  };
+
+  it("a run left ranking for over 15 minutes is failed; a recent one is left alone", async () => {
+    const { kit, deps, run, setClock } = await boot();
+    const stuck = insertRun(kit, "ranking", "2026-11-23T10:00:00.000Z", "2026-11-23T10:30:00.000Z");
+    const busy = insertRun(kit, "ranking", "2026-11-23T10:10:00.000Z", "2026-11-23T10:30:00.000Z");
+    setClock(new Date("2026-11-23T10:16:00Z"));
+    await finishDueRuns(kit, deps);
+    expect(run(stuck)).toMatchObject({ status: "failed", said: null });
+    expect(run(busy).status).toBe("ranking");
+  });
+
+  it("a looking run past its deadline is ranked on what it has", async () => {
+    const { kit, deps, run, setClock } = await boot();
+    brief(kit, { stay_sites: ["google"] });
+    const id = insertRun(kit, "looking", "2026-11-23T10:00:00.000Z", "2026-11-23T10:20:00.000Z");
+    const real = seams.rankRun, realSay = seams.sayRunDone;
+    const phases: string[] = [];
+    seams.rankRun = async (_k, _d, _r, phase) => { phases.push(phase ?? "first"); };
+    seams.sayRunDone = async () => {};
+    try {
+      setClock(new Date("2026-11-23T10:19:00Z"));
+      await finishDueRuns(kit, deps);
+      expect(run(id).status).toBe("looking");
+      setClock(new Date("2026-11-23T10:21:00Z"));
+      await finishDueRuns(kit, deps);
+      expect(run(id).status).toBe("done");
+      expect(phases).toEqual(["after_look"]);
+    } finally { seams.rankRun = real; seams.sayRunDone = realSay; }
+  });
+});
 
 describe("ranking a finished run", () => {
   it("a done run shows five stays ranked, with the dropped ones' reasons", async () => {

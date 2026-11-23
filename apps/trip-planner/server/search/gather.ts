@@ -1,6 +1,7 @@
 // Gather: one search run asks the search API for what it covers and wakes one agent job per booking site it does not,
 // then folds what comes back into candidates. The run finishes when every site said done or the deadline passed.
-import { and, eq, inArray } from "drizzle-orm";
+import { z } from "zod";
+import { and, eq, inArray, lt } from "drizzle-orm";
 import type { Kit } from "@flock/app-kit";
 import { readBrief, missingForStay, missingForTravel } from "./brief";
 import { mergeCandidates } from "./dedupe";
@@ -8,11 +9,12 @@ import { toIata } from "./iata";
 import { applyFilters, barTen, MIN_REVIEWS } from "./filters";
 import { deepLook, needsLook } from "./deep";
 import { sellerSite } from "./sdk-adapter";
+import { normaliseRating, cleanPhotos, cleanReviews } from "./intake";
 import { rankStays, rankTravel, nightsOf } from "./rank";
 import { search_runs, candidates, rejections } from "./schema";
 import { tellRunDone } from "./shortlist";
 import type { SearchDeps } from "./routes";
-import type { ApiResult, CandidateInput, CandidateRow, SearchApi } from "./types";
+import { RATING_TIERS, type ApiResult, type CandidateInput, type CandidateRow, type SearchApi } from "./types";
 
 type K = Pick<Kit, "db" | "emitChange">;
 export type SearchKind = "stay" | "travel";
@@ -21,6 +23,8 @@ export const RUN_DEADLINE_MIN = 30;
 export const SEARCH_SITE_INTENT = "search-site";
 export const LOOK_CLOSER_INTENT = "look-closer";
 export const LOOK_DEADLINE_MIN = 20;
+/** A run still `ranking` this long after it was claimed was cut off (a crash or restart mid-rank): the sweep fails it. */
+export const RANKING_STUCK_MIN = 15;
 const LOOK_URLS = 3;
 
 const NO_API = { ok: false as const, code: "unavailable" as const, message: "search is not available on this Flock" };
@@ -122,7 +126,11 @@ async function fromApi(api: SearchApi, kind: SearchKind, b: Record<string, any>)
     results.push(await api.flights({ from: home, to: there, date: b.start_date, adults: b.adults, children: children.length, currency: "INR" }));
     results.push(await api.flights({ from: there, to: home, date: b.end_date, adults: b.adults, children: children.length, currency: "INR" }));
   }
-  return results.flatMap((r) => (r.ok ? r.items : []));
+  return results.flatMap((r) => {
+    if (r.ok) return r.items;
+    console.error(`[search] ${kind} api answered ${r.code}: ${r.message}`);
+    return [];
+  });
 }
 
 /** Starts a search: refuses an incomplete brief, else opens a run, stores the API's options and wakes one job per uncovered site. */
@@ -163,10 +171,37 @@ export async function startSearch(kit: K, deps: SearchDeps, kind: SearchKind, by
   return { ok: true, run_id: run.id, sites };
 }
 
-const validItem = (x: any): boolean =>
-  !!x && typeof x === "object" && typeof x.name === "string" && x.name.trim() !== "" &&
-  !!x.offer && typeof x.offer.url === "string" && x.offer.url.trim() !== "" &&
-  typeof x.offer.price_total === "number" && Number.isFinite(x.offer.price_total) && x.offer.price_total > 0;
+/** An optional field that is dropped (undefined) when it is not what it should be, rather than losing the item. */
+const opt = <T extends z.ZodType>(t: T) => t.optional().catch(undefined);
+const finite = z.number(); // zod 4 numbers are finite
+
+/**
+ * One site-job item. Required (else the item is dropped): a name, the offer's link and a whole-stay price above 0, and a
+ * known kind when one is given. Every other field is dropped on its own when bad: photos and reviews become none, bad
+ * coordinates, tiers or tokens are left off. The rating stays raw here: the dedupe fold normalises it (normaliseRating).
+ */
+const SiteItem = z.object({
+  kind: z.enum(["stay", "flight", "train"]).optional(),
+  name: z.string().trim().min(1),
+  lat: opt(finite.min(-90).max(90)), lng: opt(finite.min(-180).max(180)),
+  rating: opt(finite), rating_scale: opt(z.union([z.literal(5), z.literal(10)])),
+  reviews: opt(finite.min(0).transform(Math.round)),
+  rating_tier: opt(z.enum(RATING_TIERS as unknown as ["fair", "good", "great", "excellent"])),
+  property_type: opt(z.enum(["hotel", "vacation_rental"])),
+  property_token: opt(z.string().trim().min(1)),
+  offer: z.object({
+    url: z.string().trim().min(1),
+    price_total: finite.positive(),
+    price_per_night: opt(finite.positive()),
+    points_price: opt(z.string()), cancellation: opt(z.string()), member_price: opt(z.boolean()),
+  }),
+  photos: z.unknown().optional().transform(cleanPhotos),
+  recent_reviews: z.unknown().optional().transform(cleanReviews),
+  trip: opt(z.looseObject({
+    number: z.string().min(1), carrier: z.string(), from: z.string(), to: z.string(), depart_at: z.string().min(1), arrive_at: z.string(),
+    stops: finite.min(0), duration_min: finite.min(0),
+  })),
+});
 
 /**
  * A site job's batch. Only a site this run is still waiting for may post. Items without a link or a whole-stay price,
@@ -179,23 +214,31 @@ export async function addCandidates(kit: K, deps: SearchDeps,
   const run = readRun(kit, input.run_id);
   if (!run) return { ok: false, say: "There is no such search.", status: 404 };
   if (run.status !== "gathering") return { ok: false, say: "That search has already finished.", status: 409 };
-  if (!parse<string[]>(run.pending_sites, []).some((s) => site(s) === site(input.site)))
+  const seller = sellerSite(input.site);
+  if (!parse<string[]>(run.pending_sites, []).some((s) => sellerSite(s) === seller))
     return { ok: false, say: `This search is not waiting for ${input.site}.`, status: 409 };
   const items = Array.isArray(input.items) ? input.items : [];
   const travelKind = /irctc|rail|train/i.test(input.site) ? "train" : "flight";
   const fits = (k: unknown) => run.kind === "stay" ? k === "stay" : k === "flight" || k === "train";
-  const good = items.filter(validItem).map((x: any): CandidateInput => {
-    const { api: _api, ...offer } = x.offer;
-    return { ...x, kind: x.kind ?? (run.kind === "stay" ? "stay" : travelKind), offer: { ...offer, site: input.site } };
-  }).filter((x) => fits(x.kind));
+  // Filed under the seller's name ("Booking.com" → "booking"), so it folds into the API's price from the same seller.
+  const good = items.flatMap((raw): CandidateInput[] => {
+    const p = SiteItem.safeParse(raw);
+    if (!p.success) return [];
+    const x = p.data;
+    const kind = x.kind ?? (run.kind === "stay" ? "stay" : travelKind);
+    if (!fits(kind)) return [];
+    const item = { ...x, kind, offer: { ...x.offer, site: seller } } as CandidateInput;
+    for (const k of Object.keys(item) as (keyof CandidateInput)[]) if (item[k] === undefined) delete item[k];
+    return [item];
+  });
   const { added, merged } = store(kit, input.run_id, good, by);
 
   if (input.done) {
     const now = readRun(kit, input.run_id)!;
     // The search API's own price from the same seller is not the site job's answer.
-    const gave = rowsOf(kit, input.run_id).some((r) => r.offers.some((o) => !o.api && site(o.site) === site(input.site)));
+    const gave = rowsOf(kit, input.run_id).some((r) => r.offers.some((o) => !o.api && sellerSite(o.site) === seller));
     patchRun(kit, input.run_id, {
-      pending_sites: JSON.stringify(parse<string[]>(now.pending_sites, []).filter((s) => site(s) !== site(input.site))),
+      pending_sites: JSON.stringify(parse<string[]>(now.pending_sites, []).filter((s) => sellerSite(s) !== seller)),
       ...(gave ? {} : { missed_sites: JSON.stringify([...parse<string[]>(now.missed_sites, []), input.site]) }),
     }, by);
   }
@@ -355,18 +398,29 @@ async function advance(kit: K, deps: SearchDeps, run_id: string, from: "gatherin
   return done;
 }
 
-/** The 5-minute sweep: finishes every run still gathering or looking closer whose sites are done or whose deadline passed. */
+/**
+ * The 5-minute sweep: finishes every run still gathering or looking closer whose sites are done or whose deadline passed,
+ * and fails a run left `ranking` for over 15 minutes (cut off mid-rank), so the page offers Search again.
+ */
 export async function finishDueRuns(kit: K, deps: SearchDeps): Promise<void> {
+  const now = use(deps).now();
+  const cutoff = new Date(now.getTime() - RANKING_STUCK_MIN * 60_000).toISOString();
+  const stuck = kit.db.update(search_runs).set({ status: "failed", said: null, updated_at: now.toISOString(), updated_by: "app" } as any)
+    .where(and(eq(search_runs.status, "ranking"), lt(search_runs.updated_at, cutoff))).returning({ id: search_runs.id }).all() as { id: string }[];
+  for (const r of stuck) {
+    console.error("[search] ranking run", r.id, "stuck for over", RANKING_STUCK_MIN, "minutes: failed");
+    kit.emitChange("search_runs", r.id, "update", "app");
+  }
   const open = kit.db.select({ id: search_runs.id }).from(search_runs).where(inArray(search_runs.status, ["gathering", "looking"])).all() as { id: string }[];
-  for (const r of open) await finishIfDone(kit, deps, r.id, use(deps).now());
+  for (const r of open) await finishIfDone(kit, deps, r.id, now);
 }
 
 const numOr = (x: unknown): number | undefined => (typeof x === "number" && Number.isFinite(x) ? x : undefined);
 
 /**
- * The look-closer job's details for a run's finalists. A seller-page number replaces a tier-only (or older) rating,
- * stored out of 10 (a /5 scale doubled; no scale and 5 or under is taken as /5) with rating_site the site read; photos
- * and reviews are unioned; cancellation set. Items for unknown or non-finalist ids, or without a site, are skipped.
+ * The look-closer job's details for a run's finalists. A seller-page number (out of 10 by normaliseRating) replaces a
+ * tier-only rating, or one from fewer reviews, with rating_site the site read; photos (web links only) and reviews are
+ * unioned; cancellation set. Items for unknown or non-finalist ids, or without a site, are skipped.
  * `done` (or the deadline) ranks the run.
  */
 export async function addDetails(kit: K, deps: SearchDeps, input: { run_id: string; items: unknown[]; done: boolean }, by: string):
@@ -381,29 +435,25 @@ export async function addDetails(kit: K, deps: SearchDeps, input: { run_id: stri
     const c = x && typeof x === "object" ? rows.find((r) => r.id === x.id && r.state === "finalist") : undefined;
     if (!c || typeof x.site !== "string" || !x.site.trim()) { skipped++; continue; }
     const set: Record<string, unknown> = {};
-    const rating = numOr(x.rating);
-    if (rating !== undefined && rating > 0) {
-      const scale = x.rating_scale === 5 || x.rating_scale === 10 ? x.rating_scale : rating <= 5 ? 5 : 10;
-      const ten = scale === 5 ? rating * 2 : rating;
-      if (ten <= 10) {
-        const reviews = numOr(x.reviews);
-        Object.assign(set, { rating: ten, rating_site: sellerSite(x.site), reviews: reviews !== undefined && reviews >= 0 ? Math.round(reviews) : null });
+    const ten = normaliseRating(x.rating, x.rating_scale, x.site);
+    if (ten !== undefined && ten > 0) {
+      const n = numOr(x.reviews);
+      const reviews = n !== undefined && n >= 0 ? Math.round(n) : null;
+      // As in the dedupe fold: a page read replaces the number only when there is none yet or it has strictly more reviews.
+      if (c.rating == null || (reviews ?? 0) > (c.reviews ?? 0)) {
+        Object.assign(set, { rating: ten, rating_site: sellerSite(x.site), reviews });
+        Object.assign(c, set);
       }
     }
     const photos = [...c.photos];
-    for (const p of Array.isArray(x.photos) ? x.photos : []) {
-      const url = typeof p === "string" ? p : typeof p?.url === "string" ? p.url : "";
-      if (!url) continue;
-      const i = photos.findIndex((q) => q.url === url);
-      const room = typeof p === "object" && p.room === true;
-      if (i < 0) photos.push(room ? { url, room } : { url }); else if (room) photos[i] = { ...photos[i], room: true };
+    for (const p of cleanPhotos(x.photos)) {
+      const i = photos.findIndex((q) => q.url === p.url);
+      if (i < 0) photos.push(p); else if (p.room) photos[i] = { ...photos[i], room: true };
     }
     const reviews = [...c.recent_reviews];
-    for (const v of Array.isArray(x.recent_reviews) ? x.recent_reviews : []) {
-      const text = typeof v === "string" ? v : typeof v?.text === "string" ? v.text : "";
-      if (!text.trim() || reviews.some((r) => r.text === text)) continue;
-      reviews.push(typeof v === "object" && typeof v.date === "string" ? { text, date: v.date } : { text });
-    }
+    for (const v of cleanReviews(x.recent_reviews)) if (!reviews.some((r) => r.text === v.text)) reviews.push(v);
+    // Later items for the same option in this batch build on this one.
+    c.photos = photos; c.recent_reviews = reviews;
     if (typeof x.cancellation === "string" && x.cancellation.trim()) set.cancellation = x.cancellation.trim();
     kit.db.update(candidates).set({ ...set, photos: JSON.stringify(photos), recent_reviews: JSON.stringify(reviews), updated_at: new Date().toISOString(), updated_by: by } as any)
       .where(eq(candidates.id, c.id!)).run();

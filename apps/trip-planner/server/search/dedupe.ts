@@ -1,3 +1,5 @@
+import { normaliseRating } from "./intake";
+import { sellerSite } from "./sdk-adapter";
 import { RATING_TIERS, type CandidateInput, type CandidateRow, type Offer, type Photo, type RecentReview, type RatingTier } from "./types";
 
 const DROP = new Set(["hotel", "resort", "the", "by", "and", "homestay", "villa"]);
@@ -42,7 +44,9 @@ const bestTier = (a: RatingTier | null | undefined, b: RatingTier | null | undef
   [a, b].filter((t): t is RatingTier => !!t && RATING_TIERS.includes(t)).sort((x, y) => RATING_TIERS.indexOf(y) - RATING_TIERS.indexOf(x))[0] ?? null;
 
 function fold(row: CandidateRow, inc: CandidateInput): CandidateRow {
-  const offers: Offer[] = [...row.offers.filter((o) => o.site !== inc.offer.site), inc.offer].sort((a, b) => a.price_total - b.price_total);
+  // One price per seller: "Booking.com" from a site job and Parallel's "booking" are the same seller (the newer price stays).
+  const seller = sellerSite(inc.offer.site);
+  const offers: Offer[] = [...row.offers.filter((o) => sellerSite(o.site) !== seller), inc.offer].sort((a, b) => a.price_total - b.price_total);
   const out: CandidateRow = {
     ...row,
     offers,
@@ -54,11 +58,12 @@ function fold(row: CandidateRow, inc: CandidateInput): CandidateRow {
     property_token: row.property_token ?? inc.property_token ?? null,
     rating_tier: bestTier(row.rating_tier, inc.rating_tier),
   };
-  // Rating: the source with the most reviews wins (a tie keeps what we have). Stored out of 10.
-  if (typeof inc.rating === "number") {
+  // Rating: the source with the most reviews wins (a tie keeps what we have). Stored out of 10 (normaliseRating's scale rule).
+  const ten = normaliseRating(inc.rating, inc.rating_scale, inc.offer.site);
+  if (ten !== undefined) {
     const incReviews = inc.reviews ?? 0;
     if (row.rating == null || incReviews > (row.reviews ?? 0)) {
-      out.rating = inc.rating_scale === 5 ? inc.rating * 2 : inc.rating;
+      out.rating = ten;
       out.reviews = inc.reviews ?? null;
       out.rating_site = inc.offer.site;
     }

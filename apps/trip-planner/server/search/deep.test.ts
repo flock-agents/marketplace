@@ -196,6 +196,37 @@ describe("look closer", () => {
     }
   });
 
+  it("a Booking 4.8 without a scale is out of 10, under the bar (not doubled to 9.6)", async () => {
+    const { kit, deps, run, byName, ops, ctx } = await bootRun([tierStay("Tea Valley", "excellent", "booking", 20000), tierStay("Misty Hills", "great", "airbnb", 18000)]);
+    const { run_id } = await startSearch(kit, deps, "stay") as any;
+    const ids = byName(run_id);
+    await ops.add_details({ run_id, done: true, items: [
+      { id: ids["Tea Valley"].id, site: "Booking.com", rating: 4.8, reviews: 300 },
+      // Airbnb is out of 5: 4.92 is 9.84, over its 9.4 bar.
+      { id: ids["Misty Hills"].id, site: "Airbnb", rating: 4.92, reviews: 90 },
+    ] }, ctx);
+    expect(run(run_id).status).toBe("done");
+    const rows = byName(run_id);
+    expect([rows["Tea Valley"].rating, rows["Tea Valley"].state, rows["Tea Valley"].reason]).toEqual([4.8, "dropped", "rating"]);
+    expect([rows["Misty Hills"].rating, rows["Misty Hills"].state]).toEqual([9.84, "shown"]);
+  });
+
+  it("a later page read with fewer reviews does not replace the number; one with more does; only web photos kept", async () => {
+    const { kit, deps, byName, ops, ctx } = await bootRun();
+    const { run_id } = await startSearch(kit, deps, "stay") as any;
+    const id = byName(run_id)["Tea Valley"].id;
+    await ops.add_details({ run_id, done: false, items: [
+      { id, site: "booking", rating: 9.2, rating_scale: 10, reviews: 500, photos: [{ url: "https://seller/tea/room1.jpg", room: true }, "javascript:alert(1)", { url: "data:image/png;base64,x", room: true }] },
+      { id, site: "makemytrip", rating: 4, rating_scale: 5, reviews: 40, photos: [{ url: "https://seller/tea/room2.jpg", room: true }] },
+    ] }, ctx);
+    let tea = byName(run_id)["Tea Valley"];
+    expect([tea.rating, tea.rating_site, tea.reviews]).toEqual([9.2, "booking", 500]);
+    expect(JSON.parse(tea.photos).map((p: any) => p.url)).toEqual(["https://img/Tea%20Valley.jpg", "https://seller/tea/room1.jpg", "https://seller/tea/room2.jpg"]);
+    await ops.add_details({ run_id, done: false, items: [{ id, site: "agoda", rating: 8.9, rating_scale: 10, reviews: 1200 }] }, ctx);
+    tea = byName(run_id)["Tea Valley"];
+    expect([tea.rating, tea.rating_site, tea.reviews]).toEqual([8.9, "agoda", 1200]);
+  });
+
   it("when the bar leaves nobody, the untrusted ones stay, labelled", async () => {
     const { kit, deps, run, byName, ops, ctx } = await bootRun([tierStay("Tea Valley", "excellent", "booking", 20000), tierStay("Misty Hills", "great", "airbnb", 18000)]);
     const { run_id } = await startSearch(kit, deps, "stay") as any;

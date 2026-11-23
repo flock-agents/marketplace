@@ -16,7 +16,7 @@ export type CandidateInput = {
   name: string;
   lat?: number; lng?: number;
   rating?: number;
-  /** Scale of `rating`. Absent means 10, the scale the table stores. */
+  /** Scale of `rating`. Absent: the site's own scale, else 5 or under is /5 (intake.ts normaliseRating). Stored out of 10. */
   rating_scale?: 5 | 10;
   reviews?: number;
   /** The search API's tier, when it gives no number. */

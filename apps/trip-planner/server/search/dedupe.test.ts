@@ -103,6 +103,19 @@ describe("dedupe", () => {
     expect([tie.rating, tie.rating_site]).toEqual([8.1, "Booking"]);
   });
 
+  it("one price per seller: a site job's Booking.com replaces Parallel's booking", () => {
+    const { insert } = mergeCandidates([], [
+      stay("Sea Breeze", "booking", 21000, { offer: { site: "booking", price_total: 21000, url: "https://p/b", api: true } }),
+      stay("Sea Breeze", "Booking.com", 19500),
+    ]);
+    expect(insert[0].offers).toEqual([{ site: "Booking.com", price_total: 19500, url: "https://Booking.com/x" }]);
+  });
+
+  it("a rating without a scale is read on the site's scale", () => {
+    const { insert } = mergeCandidates([], [stay("Hill Cottage", "airbnb", 100, { rating: 4.92, reviews: 60 }), stay("Lake View", "booking", 100, { rating: 4.8, reviews: 60 }), stay("Odd", "booking", 100, { rating: 85, reviews: 60 })]);
+    expect(insert.map((r) => r.rating)).toEqual([9.84, 4.8, null]);
+  });
+
   it("keeps the best rating tier seen", () => {
     const { insert } = mergeCandidates([], [
       stay("Sea Breeze", "agoda", 100, { rating_tier: "good" }),

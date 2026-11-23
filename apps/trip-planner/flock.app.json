@@ -8,6 +8,8 @@
   "minFlockVersion": "0.24.0-beta.1",
   "type": "fullstack",
   "access": "private",
+  "model": true,
+  "search": true,
   "spa": true,
   "apiPrefix": "/api",
   "buildCommand": "bun run app:build",
