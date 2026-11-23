@@ -1,0 +1,75 @@
+import type { CandidateInput, CandidateRow, Offer, Photo, RecentReview } from "./types";
+
+const DROP = new Set(["hotel", "resort", "the", "by", "and", "homestay", "villa"]);
+const SAME_PLACE_M = 150;
+
+/** Stays: name lower-cased, accents and punctuation stripped, filler words dropped. Flights/trains: `<number>@<depart_at>`. */
+export function dedupeKey(c: { kind: string; name?: string | null; trip?: { number: string; depart_at: string } | null }): string {
+  if (c.kind !== "stay" && c.trip) return `${c.trip.number}@${c.trip.depart_at}`;
+  return (c.name ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase()
+    .replace(/[^a-z0-9\s]/g, " ").split(/\s+/).filter((w) => w && !DROP.has(w)).join(" ");
+}
+
+export function haversineM(a: { lat: number; lng: number }, b: { lat: number; lng: number }): number {
+  const r = (d: number) => (d * Math.PI) / 180;
+  const h = Math.sin(r(b.lat - a.lat) / 2) ** 2 + Math.cos(r(a.lat)) * Math.cos(r(b.lat)) * Math.sin(r(b.lng - a.lng) / 2) ** 2;
+  return 2 * 6371000 * Math.asin(Math.sqrt(h));
+}
+
+const has = (c: { lat?: number | null; lng?: number | null }): c is { lat: number; lng: number } => typeof c.lat === "number" && typeof c.lng === "number";
+
+/** Same key; for stays that also carry coordinates on both sides, the two must be within 150 m (the same name 2 km apart is two places). */
+function same(row: CandidateRow, key: string, inc: CandidateInput): boolean {
+  if (row.kind !== inc.kind || row.key !== key) return false;
+  if (inc.kind === "stay" && has(row) && has(inc)) return haversineM(row, inc) <= SAME_PLACE_M;
+  return true;
+}
+
+function union<T>(a: T[], b: T[], id: (x: T) => string, join?: (x: T, y: T) => T): T[] {
+  const out = a.map((x) => x);
+  for (const y of b) {
+    const i = out.findIndex((x) => id(x) === id(y));
+    if (i < 0) out.push(y); else if (join) out[i] = join(out[i], y);
+  }
+  return out;
+}
+
+function fold(row: CandidateRow, inc: CandidateInput): CandidateRow {
+  const offers: Offer[] = [...row.offers.filter((o) => o.site !== inc.offer.site), inc.offer].sort((a, b) => a.price_total - b.price_total);
+  const out: CandidateRow = {
+    ...row,
+    offers,
+    photos: union<Photo>(row.photos, inc.photos ?? [], (p) => p.url, (x, y) => (x.room || y.room ? { ...x, room: true } : x)),
+    recent_reviews: union<RecentReview>(row.recent_reviews, inc.recent_reviews ?? [], (r) => r.text),
+    lat: row.lat ?? inc.lat ?? null,
+    lng: row.lng ?? inc.lng ?? null,
+    trip: row.trip ?? inc.trip ?? null,
+    property_token: row.property_token ?? inc.property_token ?? null,
+  };
+  // Rating: the source with the most reviews wins (a tie keeps what we have). Stored out of 10.
+  if (typeof inc.rating === "number") {
+    const incReviews = inc.reviews ?? 0;
+    if (row.rating == null || incReviews > (row.reviews ?? 0)) {
+      out.rating = inc.rating_scale === 5 ? inc.rating * 2 : inc.rating;
+      out.reviews = inc.reviews ?? null;
+      out.rating_site = inc.offer.site;
+    }
+  }
+  return out;
+}
+
+function fresh(inc: CandidateInput, key: string): CandidateRow {
+  return fold({ kind: inc.kind, key, name: inc.name, lat: null, lng: null, rating: null, rating_site: null, reviews: null, offers: [], photos: [], recent_reviews: [], trip: null, property_token: null }, inc);
+}
+
+/** Pure: folds incoming candidates into existing ones. `insert` rows have no id (the kit assigns it) and no run_id (the caller sets it). */
+export function mergeCandidates(existing: CandidateRow[], incoming: CandidateInput[]): { insert: CandidateRow[]; update: CandidateRow[] } {
+  const rows = existing.map((r) => ({ row: r, isNew: false, touched: false }));
+  for (const inc of incoming) {
+    const key = dedupeKey(inc);
+    const hit = rows.find((e) => same(e.row, key, inc));
+    if (hit) { hit.row = fold(hit.row, inc); hit.touched = true; }
+    else rows.push({ row: fresh(inc, key), isNew: true, touched: true });
+  }
+  return { insert: rows.filter((e) => e.isNew).map((e) => e.row), update: rows.filter((e) => !e.isNew && e.touched).map((e) => e.row) };
+}
