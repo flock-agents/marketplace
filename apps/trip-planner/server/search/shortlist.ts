@@ -52,11 +52,14 @@ export async function tellRunDone(kit: K, intent: (name: string, payload: Record
     .where(and(eq(search_runs.kind, otherKind), eq(search_runs.status, "done"))).orderBy(sql`rowid`).all() as any[])
     .filter((r) => r.id !== run.id && r.updated_at >= since).at(-1);
   const mine = shownCount(kit, run.id), theirs = other ? shownCount(kit, other.id) : 0;
+  const missedHere = parse<string[]>(run.missed_sites, []);
+  // A run that showed nothing itself speaks only to say which sites it missed; it never repeats the other run's line.
+  if (mine === 0 && !missedHere.length) return;
   const text = doneLine({
     stays: run.kind === "stay" ? mine : theirs,
     flights: run.kind === "stay" ? theirs : mine,
     place: (b?.place as string | undefined)?.trim() || "your trip",
-    missed: parse<string[]>(run.missed_sites, []),
+    missed: missedHere,
   });
   if (!text) return;
   const claimed = kit.db.update(search_runs).set({ said: text } as any)
@@ -108,8 +111,16 @@ export function shortlistView(kit: K) {
     const latest = runs.at(-1);
     // The cards stay those of the last finished run while a new one gathers.
     const lastDone = [...runs].reverse().find((r) => r.status === "done");
+    // Shortlisted cards from any run of this kind, one entry per option (kind + key: the latest pick).
+    const picked = (kit.db.select().from(candidates)
+      .where(and(inArray(candidates.kind, kindsOf(kind)), eq(candidates.state, "shortlisted"))).orderBy(sql`rowid`).all() as any[]).map(parseRow).reverse();
+    const optionKey = (c: CandidateRow) => `${c.kind}|${c.key ?? c.id}`;
+    const seen = new Set<string>();
+    const shortlisted = picked.filter((c) => { const k = optionKey(c); if (seen.has(k)) return false; seen.add(k); return true; });
+    // The last finished run's cards (kept while a new run gathers), minus any option already on the shortlist.
     let cards = lastDone
       ? (kit.db.select().from(candidates).where(and(eq(candidates.run_id, lastDone.id), eq(candidates.state, "shown"))).all() as any[]).map(parseRow)
+        .filter((c) => !seen.has(optionKey(c)))
       : [];
     const byRank = (a: CandidateRow, c: CandidateRow) => ((a.rank as number | null) ?? 1e9) - ((c.rank as number | null) ?? 1e9);
     if (kind === "travel" && b) {
@@ -117,11 +128,6 @@ export function shortlistView(kit: K) {
       const withDir = cards.map((c) => ({ ...c, direction: directionOf(c, b as any) }));
       cards = [...withDir.filter((c) => c.direction === "out").sort(byRank), ...withDir.filter((c) => c.direction === "back").sort(byRank)];
     } else cards.sort(byRank);
-    // Shortlisted cards from any run of this kind, each option once (the latest pick).
-    const picked = (kit.db.select().from(candidates)
-      .where(and(inArray(candidates.kind, kindsOf(kind)), eq(candidates.state, "shortlisted"))).orderBy(sql`rowid`).all() as any[]).map(parseRow).reverse();
-    const seen = new Set<string>();
-    const shortlisted = picked.filter((c) => { const k = c.key ?? c.id!; if (seen.has(k)) return false; seen.add(k); return true; });
     if (kind === "travel" && b) for (const c of shortlisted) (c as any).direction = directionOf(c, b as any);
     const run = latest ? runSummary(kit, latest) : null;
     return { run, cards, shortlisted, missed_sites: run?.missed_sites ?? [], stale: kind === "stay" ? isStayRunStale(kit) : false };
@@ -141,24 +147,44 @@ export function shortlistView(kit: K) {
 
 export const CARD_STATES = ["shortlisted", "rejected", "shown"] as const;
 
+/** Where a card may go from: only options the family has in front of them, and "shown" only as an undo. */
+const FROM: Record<string, string[]> = {
+  shortlisted: ["shown", "shortlisted", "rejected"],
+  rejected: ["shown", "shortlisted", "rejected"],
+  shown: ["shortlisted", "rejected", "shown"],
+};
+
 /**
- * The family's verdict on one card. "rejected" also files the option under rejections (kind + dedupe key), so no later
- * run of this trip shows it again from any site; moving it back to shown or shortlisted takes that rejection away.
+ * The family's verdict on one option. The same option (kind + dedupe key) can have a row in several runs, so taking it
+ * off the shortlist or saying "Not this" moves every such row: off the shortlist means off it from every run. "rejected"
+ * also files kind + key under rejections, so no later run shows it again from any site; moving it back to shown or
+ * shortlisted takes that rejection away. The row writes and the rejection are one transaction.
  */
-export function setCandidateState(kit: K, id: string, state: string, by: string): { ok: true } | { ok: false; say: string; status: 400 | 404 } {
+export function setCandidateState(kit: K, id: string, state: string, by: string): { ok: true } | { ok: false; say: string; status: 400 | 404 | 409 } {
   if (!(CARD_STATES as readonly string[]).includes(state)) return { ok: false, say: "Say shortlisted, rejected or shown.", status: 400 };
   const row = kit.db.select().from(candidates).where(eq(candidates.id, id)).get() as Record<string, any> | undefined;
   if (!row) return { ok: false, say: "There is no such option.", status: 404 };
-  kit.db.update(candidates).set({ state, updated_at: new Date().toISOString(), updated_by: by } as any).where(eq(candidates.id, id)).run();
-  kit.emitChange("candidates", id, "update", by);
-  if (row.key) {
-    const match = and(eq(rejections.kind, row.kind), eq(rejections.key, row.key));
+  if (!FROM[state].includes(row.state) || (state === "shown" && row.state === "shown"))
+    return state === "shown" && row.state === "shown" ? { ok: true } : { ok: false, say: "That option is not on the list any more.", status: 409 };
+  // Which rows of the same option move with this one.
+  const siblings = state === "rejected" ? ["shown", "shortlisted"] : state === "shown" ? [row.state] : [];
+  const now = new Date().toISOString();
+  const events: [string, string, "insert" | "update" | "delete"][] = [];
+  kit.db.transaction((tx: any) => {
+    const moved = row.key && siblings.length
+      ? tx.update(candidates).set({ state, updated_at: now, updated_by: by } as any)
+        .where(and(eq(candidates.kind, row.kind), eq(candidates.key, row.key), inArray(candidates.state, siblings))).returning({ id: candidates.id }).all() as { id: string }[]
+      : [];
+    tx.update(candidates).set({ state, updated_at: now, updated_by: by } as any).where(eq(candidates.id, id)).run();
+    for (const m of new Set([id, ...moved.map((m) => m.id)])) events.push(["candidates", m, "update"]);
+    if (!row.key) return;
     if (state === "rejected") {
-      const added = kit.db.insert(rejections).values({ kind: row.kind, key: row.key, updated_by: by } as any).onConflictDoNothing().returning().get() as { id: string } | undefined;
-      if (added) kit.emitChange("rejections", added.id, "insert", by);
+      const added = tx.insert(rejections).values({ kind: row.kind, key: row.key, updated_by: by } as any).onConflictDoNothing().returning().get() as { id: string } | undefined;
+      if (added) events.push(["rejections", added.id, "insert"]);
     } else if (row.state === "rejected") {
-      for (const r of kit.db.delete(rejections).where(match).returning().all() as { id: string }[]) kit.emitChange("rejections", r.id, "delete", by);
+      for (const r of tx.delete(rejections).where(and(eq(rejections.kind, row.kind), eq(rejections.key, row.key))).returning().all() as { id: string }[]) events.push(["rejections", r.id, "delete"]);
     }
-  }
+  });
+  for (const [t, i, op] of events) kit.emitChange(t, i, op, by);
   return { ok: true };
 }

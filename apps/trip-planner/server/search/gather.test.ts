@@ -452,3 +452,81 @@ describe("telling the person and the shortlist", () => {
     expect(view.travel.stale).toBe(false);
   });
 });
+
+describe("one shortlist entry per hotel across runs", () => {
+  const twoRuns = async () => {
+    const t = await boot(stayApi());
+    brief(t.kit, { stay_sites: ["google"] });
+    const r1 = await startSearch(t.kit, t.deps, "stay") as any;
+    let view = await (await t.hono.request("/api/shortlist")).json() as any;
+    const alpha1 = view.stay.cards.find((c: any) => c.name === "Alpha Stay");
+    expect((await post(t.hono, `/api/candidates/${alpha1.id}`, { state: "shortlisted" })).status).toBe(200);
+    const r2 = await startSearch(t.kit, t.deps, "stay") as any;
+    const alpha2 = (t.kit.db.select().from(schema.candidates).where(eq(schema.candidates.run_id, r2.run_id)).all() as any[]).find((r) => r.name === "Alpha Stay");
+    expect(alpha2.state).toBe("shown");
+    view = await (await t.hono.request("/api/shortlist")).json() as any;
+    return { ...t, r1, r2, alpha1, alpha2, view };
+  };
+  const view = async (hono: Hono) => await (await hono.request("/api/shortlist")).json() as any;
+
+  it("a shortlisted hotel shown again in a later run is one shortlist entry, not a card", async () => {
+    const { view: v } = await twoRuns();
+    expect(v.stay.shortlisted.map((c: any) => c.name)).toEqual(["Alpha Stay"]);
+    expect(v.stay.cards.map((c: any) => c.name)).not.toContain("Alpha Stay");
+  });
+
+  it("remove from shortlist takes it off across runs", async () => {
+    const { hono, alpha1, alpha2 } = await twoRuns();
+    // Shortlist the run-2 row too: two shortlisted rows of one hotel.
+    expect((await post(hono, `/api/candidates/${alpha2.id}`, { state: "shortlisted" })).status).toBe(200);
+    expect((await view(hono)).stay.shortlisted.length).toBe(1);
+    expect((await post(hono, `/api/candidates/${alpha1.id}`, { state: "shown" })).status).toBe(200);
+    const v = await view(hono);
+    expect(v.stay.shortlisted).toEqual([]);
+    expect(v.stay.cards.map((c: any) => c.name)).toContain("Alpha Stay");
+  });
+
+  it("Not this on the later run's card takes it off the shortlist too", async () => {
+    const { hono, kit, alpha2 } = await twoRuns();
+    // alpha2 is hidden as a card (already shortlisted) but a client may still act on it.
+    expect((await post(hono, `/api/candidates/${alpha2.id}`, { state: "rejected" })).status).toBe(200);
+    const v = await view(hono);
+    expect(v.stay.shortlisted).toEqual([]);
+    expect(v.stay.cards.map((c: any) => c.name)).not.toContain("Alpha Stay");
+    expect((kit.db.select().from(schema.candidates).all() as any[]).filter((r) => r.name === "Alpha Stay").map((r) => r.state)).toEqual(["rejected", "rejected"]);
+    expect((kit.db.select().from(schema.rejections).all() as any[]).map((r) => r.key)).toEqual(["alpha stay"]);
+  });
+
+  it("a dropped or new option cannot be set to shown", async () => {
+    const { kit, deps, hono, cands } = await boot(stayApi());
+    brief(kit, { stay_sites: ["google"] });
+    const { run_id } = await startSearch(kit, deps, "stay") as any;
+    const pricey = cands(run_id).find((r) => r.name === "Pricey Palace");
+    expect(pricey.state).toBe("dropped");
+    for (const state of ["shown", "shortlisted", "rejected"]) expect((await post(hono, `/api/candidates/${pricey.id}`, { state })).status).toBe(409);
+    expect(cands(run_id).find((r) => r.name === "Pricey Palace").state).toBe("dropped");
+  });
+
+  it("a run that showed nothing says nothing unless it missed sites", async () => {
+    const flight = (day: string): CandidateInput => ({
+      kind: "flight", name: "6E 1", offer: { site: "makemytrip", price_total: 16000, url: "https://m/1" },
+      trip: { number: "6E 1", carrier: "IndiGo", from: "BLR", to: "COK", depart_at: `${day}T06:05`, arrive_at: `${day}T07:20`, stops: 0, duration_min: 75 },
+    });
+    const { kit, deps, woken, run } = await boot(stayApi());
+    brief(kit, { stay_sites: ["google"], from_place: "Bangalore", travel_modes: ["flight"], flight_budget_per_person: 8000, travel_sites: ["makemytrip", "goibibo"] });
+    await startSearch(kit, deps, "stay");
+    kit.db.insert(schema.rejections).values({ kind: "flight", key: "6E 1@2026-12-20T06:05" } as any).run();
+    // Everything it found was rejected before: nothing shown, no site missed → silent.
+    const quiet = await startSearch(kit, deps, "travel") as any;
+    await addCandidates(kit, deps, { run_id: quiet.run_id, site: "makemytrip", done: true, items: [flight("2026-12-20")] }, "agent:a");
+    await addCandidates(kit, deps, { run_id: quiet.run_id, site: "goibibo", done: true, items: [flight("2026-12-20")] }, "agent:a");
+    expect(run(quiet.run_id).status).toBe("done");
+    expect(run(quiet.run_id).said).toBeNull();
+    expect(told(woken)).toEqual(["Found 5 stays for Munnar, take a look."]);
+    // Nothing shown but a site missed: it says so (with the stays found earlier).
+    const missed = await startSearch(kit, deps, "travel") as any;
+    await addCandidates(kit, deps, { run_id: missed.run_id, site: "makemytrip", done: true, items: [flight("2026-12-20")] }, "agent:a");
+    await addCandidates(kit, deps, { run_id: missed.run_id, site: "goibibo", done: true, items: [] }, "agent:a");
+    expect(told(woken).at(-1)).toBe("Found 5 stays for Munnar, take a look. (Couldn't search Goibibo.)");
+  });
+});
