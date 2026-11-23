@@ -15,39 +15,49 @@ export function createGeocoder(opts: { fetch?: typeof fetch; minGapMs?: number; 
   const db = opts.db;
   let chain: Promise<unknown> = Promise.resolve();
   let lastAt = 0;
+  const inflight = new Map<string, Promise<{ lat: number; lng: number } | null>>();
 
-  /** One network request, started at least `gap` ms after the previous one, however many callers are waiting. */
-  const request = (url: string) => {
-    const run = chain.then(async () => {
-      const wait = lastAt + gap - Date.now();
-      if (wait > 0) await new Promise((r) => setTimeout(r, wait));
-      lastAt = Date.now();
-      return doFetch(url, { headers: { "User-Agent": USER_AGENT, Accept: "application/json" } });
-    });
-    chain = run.catch(() => undefined);
-    return run;
+  /** The cached answer: a point, null for a recent miss, undefined when it must be asked. */
+  const fromCache = (key: string) => {
+    const cached = db.select().from(places).where(eq(places.query, key)).get();
+    if (!cached) return { answer: undefined, row: undefined };
+    if (cached.found && cached.lat != null && cached.lng != null) return { answer: { lat: cached.lat, lng: cached.lng }, row: cached };
+    if (cached.checked_at && Date.now() - Date.parse(cached.checked_at) < MISS_TTL_MS) return { answer: null, row: cached };
+    return { answer: undefined, row: cached };
+  };
+
+  /** One lookup, run in turn: re-checks the cache after waiting (an earlier one may have just answered), then asks at least `gap` ms after the previous request. */
+  const ask = async (key: string) => {
+    const hit = fromCache(key);
+    if (hit.answer !== undefined) return hit.answer;
+    const wait = lastAt + gap - Date.now();
+    if (wait > 0) await new Promise((r) => setTimeout(r, wait));
+    lastAt = Date.now();
+    const res = await doFetch(URL_BASE + encodeURIComponent(key), { headers: { "User-Agent": USER_AGENT, Accept: "application/json" } }); // a network error throws: nothing is cached
+    if (!res.ok) throw new Error(`geocoder answered ${res.status}`);
+    const body = (await res.json()) as { lat?: string; lon?: string }[];
+    const first = Array.isArray(body) ? body[0] : undefined;
+    const lat = first ? Number(first.lat) : NaN;
+    const lng = first ? Number(first.lon) : NaN;
+    const found = Number.isFinite(lat) && Number.isFinite(lng);
+    const row = { query: key, lat: found ? lat : null, lng: found ? lng : null, found, checked_at: new Date().toISOString(), updated_by: "app" };
+    const old = fromCache(key).row;
+    if (old) db.update(places).set(row).where(eq(places.id, old.id)).run();
+    else db.insert(places).values(row).run();
+    return found ? { lat, lng } : null;
   };
 
   return {
-    async lookup(query) {
+    lookup(query) {
       const key = query.trim().toLowerCase();
-      if (!key) return null;
-      const cached = db.select().from(places).where(eq(places.query, key)).get();
-      if (cached) {
-        if (cached.found && cached.lat != null && cached.lng != null) return { lat: cached.lat, lng: cached.lng };
-        if (cached.checked_at && Date.now() - Date.parse(cached.checked_at) < MISS_TTL_MS) return null;
-      }
-      const res = await request(URL_BASE + encodeURIComponent(key)); // a network error throws: nothing is cached
-      if (!res.ok) throw new Error(`geocoder answered ${res.status}`);
-      const body = (await res.json()) as { lat?: string; lon?: string }[];
-      const first = Array.isArray(body) ? body[0] : undefined;
-      const lat = first ? Number(first.lat) : NaN;
-      const lng = first ? Number(first.lon) : NaN;
-      const found = Number.isFinite(lat) && Number.isFinite(lng);
-      const row = { query: key, lat: found ? lat : null, lng: found ? lng : null, found, checked_at: new Date().toISOString(), updated_by: "app" };
-      if (cached) db.update(places).set(row).where(eq(places.id, cached.id)).run();
-      else db.insert(places).values(row).run();
-      return found ? { lat, lng } : null;
+      if (!key) return Promise.resolve(null);
+      const running = inflight.get(key);
+      if (running) return running;
+      const run = chain.then(() => ask(key));
+      chain = run.catch(() => undefined);
+      const p = run.finally(() => inflight.delete(key));
+      inflight.set(key, p);
+      return p;
     },
   };
 }

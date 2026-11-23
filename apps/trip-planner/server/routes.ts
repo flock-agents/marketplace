@@ -12,7 +12,7 @@ const byTime = (a: StopRow, b: StopRow) =>
 
 /** Pins stops in the background: never blocks the caller, never throws. */
 export function resolveInBackground(kit: Kit, geo: ReturnType<typeof createGeocoder>) {
-  void resolvePins(kit, geo, kit.settings.get<string>("destination") ?? "").catch(() => {});
+  void (async () => { await resolvePins(kit, geo, kit.settings.get<string>("destination") ?? ""); })().catch(() => {});
 }
 
 export function mountRoutes(hono: Hono<any>, kit: Kit, geo: ReturnType<typeof createGeocoder> | null = null) {

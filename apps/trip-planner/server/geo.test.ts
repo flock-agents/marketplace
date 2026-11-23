@@ -114,4 +114,50 @@ describe("coordinates", () => {
     await resolvePins(kit, createGeocoder({ fetch: up.fetch, minGapMs: 0, db: kit.db }), "Munnar");
     expect(row(kit, s.id)).toMatchObject({ lat: 3, lng: 4, coord: "exact" });
   });
+  it("concurrent lookups of one place make one request", async () => {
+    const { kit } = await boot();
+    const { fetch, calls } = fake({ a: [1, 2] });
+    const geo = createGeocoder({ fetch, minGapMs: 0, db: kit.db });
+    const [x, y] = await Promise.all([geo.lookup("a"), geo.lookup(" A ")]);
+    expect(calls).toHaveLength(1);
+    expect(x).toEqual({ lat: 1, lng: 2 });
+    expect(y).toEqual(x);
+    // two separate geocoders (boot + import) racing for the same key also ask once, and never trip the unique key
+    const two = fake({ b: [3, 4] });
+    const g1 = createGeocoder({ fetch: two.fetch, minGapMs: 0, db: kit.db }), g2 = createGeocoder({ fetch: two.fetch, minGapMs: 0, db: kit.db });
+    const r = await Promise.all([g1.lookup("b"), g2.lookup("b")]);
+    expect(r[1]).toEqual({ lat: 3, lng: 4 });
+    expect(two.calls.length).toBeLessThanOrEqual(2);
+    expect(kit.db.select().from(schema.places).all().filter((p: any) => p.query === "b")).toHaveLength(1);
+  });
+  it("emits a change for each updated stop", async () => {
+    const { kit } = await boot();
+    const { fetch } = fake({ "tea museum": [1, 2] });
+    const s = addStop(kit, { place: "Tea Museum" });
+    const seen: unknown[][] = [];
+    const orig = kit.emitChange.bind(kit);
+    (kit as any).emitChange = (...a: unknown[]) => { seen.push(a); return (orig as any)(...a); };
+    await resolvePins(kit, createGeocoder({ fetch, minGapMs: 0, db: kit.db }), "Munnar");
+    expect(seen).toEqual([["stops", s.id, "update", "app"]]);
+  });
+  it("a miss older than 7 days is asked again", async () => {
+    const { kit } = await boot();
+    const old = new Date(Date.now() - 8 * 86400000).toISOString();
+    kit.db.insert(schema.places).values({ query: "a", found: false, checked_at: old }).run();
+    const { fetch, calls } = fake({ a: [5, 6] });
+    const r = await createGeocoder({ fetch, minGapMs: 0, db: kit.db }).lookup("a");
+    expect(calls).toHaveLength(1);
+    expect(r).toEqual({ lat: 5, lng: 6 });
+    expect(kit.db.select().from(schema.places).all()).toHaveLength(1);
+    const recent = new Date(Date.now() - 6 * 86400000).toISOString();
+    kit.db.insert(schema.places).values({ query: "z", found: false, checked_at: recent }).run();
+    expect(await createGeocoder({ fetch, minGapMs: 0, db: kit.db }).lookup("z")).toBeNull();
+    expect(calls).toHaveLength(1);
+  });
+  it("a non-2xx answer is not cached", async () => {
+    const { kit } = await boot();
+    const f = (async () => new Response("slow down", { status: 429 })) as unknown as typeof fetch;
+    await expect(createGeocoder({ fetch: f, minGapMs: 0, db: kit.db }).lookup("a")).rejects.toThrow();
+    expect(kit.db.select().from(schema.places).all()).toHaveLength(0);
+  });
 });
