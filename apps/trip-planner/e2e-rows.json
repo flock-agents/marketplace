@@ -1,0 +1,5 @@
+{ "stops": [
+  { "$key": "flight", "day": "2026-12-12", "time": "06:10", "kind": "flight", "title": "IndiGo 6E 5312 BLR to Kochi", "place": "Bengaluru Airport", "to_place": "Kochi Airport", "number": "6E 5312" },
+  { "$key": "stay", "day": "2026-12-12", "time": "14:00", "end_day": "2026-12-15", "kind": "stay", "title": "Check in at Tea Valley Homestay, Munnar", "place": "Munnar" },
+  { "$key": "walk", "day": "2026-12-13", "time": "09:00", "kind": "activity", "title": "Tea garden walk", "place": "Munnar" }
+] }
