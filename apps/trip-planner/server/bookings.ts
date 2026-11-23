@@ -5,25 +5,34 @@ import type { Kit } from "@flock/app-kit";
 import { bookings, stops, BOOKING_KINDS, BOOKING_STATUSES, BOOKING_SOURCES } from "./db/schema";
 import { dMon, hhmm } from "./format";
 
-const DATE = /^\d{4}-\d{2}-\d{2}$/;
-const DATE_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/;
-const TIME = /^\d{2}:\d{2}$/;
+const realDate = (s: string) => {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s);
+  if (!m) return false;
+  const d = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3]));
+  return d.getUTCFullYear() === +m[1] && d.getUTCMonth() === +m[2] - 1 && d.getUTCDate() === +m[3];
+};
+const realTime = (s: string) => /^([01]\d|2[0-3]):[0-5]\d$/.test(s);
+// Real calendar dates and clock times, not just the right shape: 2026-13-45T25:99 is refused.
+const DATE = { test: realDate };
+const DATE_TIME = { test: (s: string) => /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(s) && realDate(s.slice(0, 10)) && realTime(s.slice(11)) };
+const TIME = { test: realTime };
+const matches = (re: { test: (s: string) => boolean }) => (s: string) => re.test(s);
 const text = (what: string) => z.string({ error: `I need ${what}.` }).trim().min(1, `I need ${what}.`);
 
 export const Leg = z.object({
   number: z.string().trim().optional(),
   from: text("where the leg starts"),
   to: text("where the leg ends"),
-  depart_at: z.string().regex(DATE_TIME, "I need the departure time as YYYY-MM-DDTHH:MM."),
-  arrive_at: z.string().regex(DATE_TIME, "I need the arrival time as YYYY-MM-DDTHH:MM.").optional(),
+  depart_at: z.string().refine(matches(DATE_TIME), "I need the departure time as YYYY-MM-DDTHH:MM."),
+  arrive_at: z.string().refine(matches(DATE_TIME), "I need the arrival time as YYYY-MM-DDTHH:MM.").optional(),
   seat_status: z.string().trim().optional(),
 });
 export const Stay = z.object({
   name: text("the name of the stay"),
   address: z.string().trim().optional(),
-  check_in: z.string().regex(DATE, "I need the check-in date as YYYY-MM-DD."),
-  check_out: z.string().regex(DATE, "I need the check-out date as YYYY-MM-DD."),
-  check_in_time: z.string().regex(TIME, "I need the check-in time as HH:MM.").optional(),
+  check_in: z.string().refine(matches(DATE), "I need the check-in date as YYYY-MM-DD."),
+  check_out: z.string().refine(matches(DATE), "I need the check-out date as YYYY-MM-DD."),
+  check_in_time: z.string().refine(matches(TIME), "I need the check-in time as HH:MM.").optional(),
 });
 export const BookingInput = z.object({
   kind: z.enum(BOOKING_KINDS, { error: "I need to know if this is a flight, train, stay or other booking." }),
@@ -66,7 +75,7 @@ type NewStop = typeof stops.$inferInsert;
 
 function legStop(b: BookingInput, l: Leg, bookingId: string): NewStop {
   return {
-    kind: b.kind, day: l.depart_at.slice(0, 10), time: hhmm(l.depart_at),
+    kind: b.kind === "other" ? "transit" : b.kind, day: l.depart_at.slice(0, 10), time: hhmm(l.depart_at),
     end_day: l.arrive_at ? l.arrive_at.slice(0, 10) : null, end_time: l.arrive_at ? hhmm(l.arrive_at) : null,
     title: `${l.number ? l.number + " " : ""}${l.from} → ${l.to}`, place: l.from, to_place: l.to,
     number: l.number || null, seat_status: l.seat_status || null, coord: "none", booking_id: bookingId, note: b.note ?? null,

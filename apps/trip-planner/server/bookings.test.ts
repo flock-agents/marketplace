@@ -108,5 +108,43 @@ describe("add_booking", () => {
     expect(await stops()).toHaveLength(1);
     expect(((await ops.guide({}, {} as any)) as any).guide).toContain("add_booking");
   });
+  it("legs of an other booking become transit stops", async () => {
+    const { post, stops } = await boot();
+    const r = await post(flight({ kind: "other", provider: "Cab Co", ref: "C1", legs: [{ from: "COK", to: "Munnar", depart_at: "2026-12-18T08:30" }] }));
+    expect(r.status).toBe(200);
+    expect((await stops())[0].kind).toBe("transit");
+  });
+  it("refuses dates and times that do not exist", async () => {
+    const { post, stops } = await boot();
+    const r = await post(flight({ legs: [{ number: "6E 461", from: "BLR", to: "COK", depart_at: "2026-13-45T25:99" }] }));
+    expect(r.status).toBe(400);
+    expect(r.json.say).toBe("I need the departure time for 6E 461 as YYYY-MM-DDTHH:MM.");
+    const s = await post({ kind: "stay", provider: "H", ref: "R", travellers: ["A"], source: "chat", stay: { name: "H", check_in: "2026-02-30", check_out: "2026-03-02" } });
+    expect(s.json.say).toBe("I need the check-in date as YYYY-MM-DD.");
+    expect(await stops()).toHaveLength(0);
+  });
+  it("cancelling a booking it does not have is refused", async () => {
+    const { post } = await boot();
+    const r = await post(flight({ status: "cancelled", legs: undefined }));
+    expect(r.status).toBe(400);
+    expect(r.json.say).toBe("I have no booking IndiGo ABC123 to cancel.");
+  });
+  it("an unchanged place keeps its pin through an update", async () => {
+    const { post, stops, kit } = await boot();
+    await post(flight());
+    const row = (await stops())[0];
+    kit.sqlite.exec(`UPDATE stops SET lat=12.95, lng=77.66, coord='exact' WHERE id='${row.id}'`);
+    await post(flight({ legs: [{ number: "6E 461", from: "BLR", to: "COK", depart_at: "2026-12-12T09:20" }] }));
+    const after = (await stops())[0];
+    expect(after).toMatchObject({ lat: 12.95, lng: 77.66, coord: "exact", time: "09:20", status: "changed" });
+  });
+  it("a refusal through the operation is an error carrying the say line", async () => {
+    const { hono } = await boot();
+    const ops = agentOps(() => hono);
+    const r = await ops.add_booking(flight({ legs: undefined }) as any, { agentId: "a1" } as any) as any;
+    expect(r.code).toBe("APP_REFUSED");
+    expect(r.error).toContain("departure");
+    expect(r.error).not.toBe("refused");
+  });
   it("formats dates as D Mon", () => { expect(dMon("2026-12-02")).toBe("2 Dec"); });
 });
