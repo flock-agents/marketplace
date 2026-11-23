@@ -159,6 +159,11 @@ export function importBooking(kit: Kit, input: unknown, by: string): ImportResul
   const db = kit.db;
   const known = db.select().from(bookings).where(eq(bookings.key, key)).get();
   if (!known && b.status === "cancelled") return refuse(`I have no booking ${b.provider} ${ref} to cancel.`);
+  // A cancellation is final: sharing the old ticket again (or a "changed" email for it) never reopens the booking or its stops.
+  if (known?.status === "cancelled" && b.status !== "cancelled") {
+    const count = kit.db.select().from(stops).where(eq(stops.booking_id, known.id)).all().length;
+    return { ok: true, booking_id: known.id, stops: count, said: `${known.provider} ${ref} was cancelled; nothing changed.` };
+  }
 
   const written: { table: string; id: string; op: "insert" | "update" | "delete" }[] = [];
   let bookingId = known?.id ?? "";

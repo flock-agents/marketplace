@@ -208,6 +208,15 @@ describe("record_status", () => {
     recordStatus(kit, { stop_id: b.id, status: "cancelled" }, "a1", NOW);
     expect(bookings()[0].status).toBe("cancelled");
   });
+  it("watch cancellation sticks after a re-share", async () => {
+    const { kit, post, stopOf, bookings } = await boot();
+    await post(flight("6E 2", "A2", "2026-12-10T09:00"));
+    recordStatus(kit, { stop_id: stopOf("6E 2").id, status: "cancelled" }, "a1", NOW);
+    const r = await post(flight("6E 2", "A2", "2026-12-10T11:00"));
+    expect(r).toMatchObject({ ok: true, said: "IndiGo A2 was cancelled; nothing changed." });
+    expect(stopOf("6E 2")).toMatchObject({ status: "cancelled", time: "09:00" });
+    expect(bookings()[0].status).toBe("cancelled");
+  });
   it("an unknown stop is refused through the route and the operation", async () => {
     const { hono, checks } = await boot();
     const r = await hono.request("/api/status", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ stop_id: "nope", status: "on_time" }) });

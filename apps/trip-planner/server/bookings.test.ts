@@ -75,6 +75,24 @@ describe("add_booking", () => {
     expect(rows).toHaveLength(1);
     expect(rows[0].status).toBe("cancelled");
   });
+  it("re-sharing a cancelled booking keeps it cancelled", async () => {
+    const { post, stops, kit } = await boot();
+    await post(flight());
+    await post(flight({ status: "cancelled", legs: undefined }));
+    const r = await post(flight({ provider: "indigo", ref: "abc123", legs: [{ number: "6E 461", from: "BLR", to: "COK", depart_at: "2026-12-12T09:20" }] }));
+    expect(r.status).toBe(200);
+    expect(r.json).toMatchObject({ ok: true, said: "IndiGo ABC123 was cancelled; nothing changed." });
+    const rows = await stops();
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ status: "cancelled", time: "07:05" });
+    const changed = await post(flight({ status: "changed" }));
+    expect(changed.json.said).toBe("IndiGo ABC123 was cancelled; nothing changed.");
+    expect(kit.sqlite.query("SELECT status FROM bookings").all()).toEqual([{ status: "cancelled" }]);
+    // A different reference is a new booking.
+    const other = await post(flight({ ref: "XYZ789" }));
+    expect(other.json.said).toStartWith("Added ");
+    expect((await stops()).map((s) => s.status).sort()).toEqual(["cancelled", "planned"]);
+  });
   it("refuses a flight with no legs", async () => {
     const { post, stops } = await boot();
     const r = await post(flight({ legs: undefined }));
