@@ -31,7 +31,7 @@ function useShortlist() {
     const off = subscribeEvents((e) => { if (TABLES.includes(e.table)) soon(); }, soon);
     return () => { off(); clearTimeout(t); };
   }, [load]);
-  const running = !!data && [data.stay.run, data.travel.run].some((r) => r && (r.status === "gathering" || r.status === "ranking"));
+  const running = !!data && [data.stay.run, data.travel.run].some((r) => r && (r.status === "gathering" || r.status === "looking" || r.status === "ranking"));
   useEffect(() => {
     if (!running) return;
     const i = setInterval(() => void load(), 10_000);

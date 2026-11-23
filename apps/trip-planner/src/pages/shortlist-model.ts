@@ -61,7 +61,7 @@ export function buildCard(c: CandidateRow, nights: number, budget?: number, trav
   return out;
 }
 
-export interface RunStatus { status: string; pending_sites: string[]; missed_sites: string[]; sites_total: number }
+export interface RunStatus { status: string; pending_sites: string[]; missed_sites: string[]; sites_total: number; looking_at?: number }
 
 /** The line under a section's heading: what the run is doing, or which sites it could not search. */
 export function statusLine(r: RunStatus): string {
@@ -71,6 +71,11 @@ export function statusLine(r: RunStatus): string {
     const pending = siteNames(r.pending_sites);
     const searching = pending.length ? `Searching ${pending.join(", ")}… (${pending.length} of ${Math.max(r.sites_total, pending.length)} sites)` : "Searching…";
     return couldnt ? `${searching} · ${couldnt}` : searching;
+  }
+  if (r.status === "looking") {
+    const n = r.looking_at ?? 0;
+    const line = `Looking closer at ${n} option${n === 1 ? "" : "s"}…`;
+    return couldnt ? `${line} · ${couldnt}` : line;
   }
   if (r.status === "ranking") return "Picking the best options…";
   if (r.status === "failed") return "This search didn't finish. Search again.";

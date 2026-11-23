@@ -74,5 +74,7 @@ describe("shortlist card", () => {
     expect(statusLine({ status: "ranking", pending_sites: [], missed_sites: [], sites_total: 1 })).toBe("Picking the best options…");
     expect(statusLine({ status: "done", pending_sites: [], missed_sites: [], sites_total: 1 })).toBe("");
     expect(statusLine({ status: "failed", pending_sites: [], missed_sites: [], sites_total: 1 })).toBe("This search didn't finish. Search again.");
+    expect(statusLine({ status: "looking", pending_sites: [], missed_sites: [], sites_total: 1, looking_at: 4 })).toBe("Looking closer at 4 options…");
+    expect(statusLine({ status: "looking", pending_sites: [], missed_sites: ["airbnb"], sites_total: 1, looking_at: 1 })).toBe("Looking closer at 1 option… · Couldn't search Airbnb");
   });
 });

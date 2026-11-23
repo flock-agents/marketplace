@@ -90,8 +90,12 @@ function runSummary(kit: K, r: Record<string, any>) {
       if (k && k !== "google" && !waiting.has(k)) answered.add(k);
     }
   }
+  // While looking closer: how many finalists the look is over.
+  const looking_at = r.status === "looking"
+    ? (kit.db.select({ id: candidates.id }).from(candidates).where(and(eq(candidates.run_id, r.id), eq(candidates.state, "finalist"))).all()).length
+    : 0;
   return {
-    id: r.id as string, kind: r.kind as Kind, status: r.status as string, pending_sites: pending, missed_sites: missed,
+    id: r.id as string, kind: r.kind as Kind, status: r.status as string, pending_sites: pending, missed_sites: missed, looking_at,
     sites_total: pending.length + missed.length + answered.size, deadline_at: r.deadline_at as string | null, said: r.said as string | null,
     created_at: r.created_at as string, updated_at: r.updated_at as string,
   };

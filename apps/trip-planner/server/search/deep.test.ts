@@ -7,8 +7,13 @@ import { mountKit } from "@flock/app-kit";
 import * as schema from "../db/schema";
 import { seed } from "../db/seed";
 import { SETTINGS, PRIVATE_TABLES, SERVER_COLUMNS } from "../db/constants";
+import { eq } from "drizzle-orm";
 import { deepLook, needsLook, travelMinutes } from "./deep";
-import type { CandidateRow } from "./types";
+import { searchRoutes } from "./routes";
+import { setBrief } from "./brief";
+import { startSearch } from "./gather";
+import { agentOps } from "../agentOps";
+import type { CandidateInput, CandidateRow, SearchApi } from "./types";
 
 const boot = async () => {
   const kit = await mountKit({ hono: new Hono(), env: { appId: "t", dataDir: mkdtempSync(join(tmpdir(), "trip-deep-")), apiUrl: null, token: null, agent: null } },
@@ -19,7 +24,6 @@ const boot = async () => {
 const addActivity = (kit: any, name: string, lat: number | null, lng: number | null, status = "approved") =>
   kit.db.insert(schema.activities).values({ name, lat, lng, status, updated_by: "t" }).run();
 
-const brief: any = { start_date: "2026-12-20", end_date: "2026-12-23", adults: 2, children_ages: [5] };
 let n = 0;
 const stay = (o: Partial<CandidateRow> & { price?: number } = {}): CandidateRow => ({
   kind: "stay", key: o.key ?? `k${++n}`, name: o.key ?? `Hotel ${n}`, lat: null, lng: null,
@@ -83,5 +87,126 @@ describe("deep look", () => {
     const a = some.find((c) => c.key === "a")!, b = some.find((c) => c.key === "b")!;
     expect(a.minutes_to_activities).toBe(Math.round((travelMinutes({ lat: 10.0889, lng: 77.0595 }, { lat: 10.1076, lng: 77.1236 }) + 0) / 2));
     expect(b.minutes_to_activities).toBeNull(); // no coordinates of its own
+  });
+});
+
+// The look closer: Parallel gives tiers, not numbers; the agent reads the finalists' seller pages.
+const NO = { ok: false as const, code: "unavailable" as const, message: "no" };
+const tierStay = (name: string, tier: CandidateInput["rating_tier"], site: string, total: number): CandidateInput => ({
+  kind: "stay", name, rating_tier: tier, offer: { site, price_total: total, url: `https://${site}.example/${encodeURIComponent(name)}`, api: true },
+  photos: [{ url: `https://img/${encodeURIComponent(name)}.jpg` }],
+});
+const FULL: CandidateInput = {
+  kind: "stay", name: "Full House", rating: 9, reviews: 200, offer: { site: "booking", price_total: 22000, url: "https://booking.example/full" },
+  photos: [1, 2, 3].map((i) => ({ url: `https://img/full/${i}.jpg`, room: true })), recent_reviews: [{ text: "Warm hosts" }],
+};
+const PARALLEL = [
+  tierStay("Tea Valley", "excellent", "booking", 20000), tierStay("Misty Hills", "great", "airbnb", 18000),
+  tierStay("Rose Cottage", "excellent", "makemytrip", 19000), tierStay("Fair Inn", "fair", "agoda", 12000), FULL,
+];
+const bootRun = async (hotels: CandidateInput[] = PARALLEL) => {
+  const hono = new Hono();
+  const kit = await mountKit({ hono, env: { appId: "t", dataDir: mkdtempSync(join(tmpdir(), "trip-look-")), apiUrl: null, token: null, agent: null } },
+    { schema, seed, settings: SETTINGS, privateTables: PRIVATE_TABLES, serverColumns: SERVER_COLUMNS, dbFile: ":memory:", appName: "T" });
+  const woken: { name: string; payload: any }[] = [];
+  let clock = new Date("2026-11-23T10:00:00Z");
+  const api: SearchApi = { hotels: async () => ({ ok: true, items: hotels }), flights: async () => NO, web: async () => NO, places: async () => NO };
+  const deps = { api, intent: async (name: string, payload: any) => { woken.push({ name, payload }); return { ok: true }; }, now: () => clock };
+  searchRoutes(hono, kit, deps);
+  const r = setBrief(kit, { place: "Munnar", start_date: "2026-12-20", end_date: "2026-12-24", adults: 2, children_ages: [6], stay_budget_per_night: 6000, stay_sites: ["google"] }, "user:o");
+  if (!r.ok) throw new Error(r.say);
+  const run = (id: string) => kit.db.select().from(schema.search_runs).where(eq(schema.search_runs.id, id)).get() as any;
+  const byName = (id: string) => Object.fromEntries((kit.db.select().from(schema.candidates).where(eq(schema.candidates.run_id, id)).all() as any[]).map((c) => [c.name, c]));
+  const ops = agentOps(() => hono);
+  const ctx = { platform: {} as any, agentId: "trip-agent", pressToken: null } as any;
+  const told = () => woken.filter((w) => w.name === "tell-person").map((w) => w.payload.text);
+  return { hono, kit, deps, woken, run, byName, ops, ctx, told, setClock: (d: Date) => { clock = d; } };
+};
+const roomShots = (name: string) => [1, 2, 3].map((i) => ({ url: `https://seller/${name}/room${i}.jpg`, room: true }));
+
+describe("look closer", () => {
+  it("finalists missing numbers wake one look-closer job", async () => {
+    const { kit, deps, woken, run, byName, hono, told } = await bootRun();
+    const { run_id } = await startSearch(kit, deps, "stay") as any;
+    expect(run(run_id)).toMatchObject({ status: "looking", deadline_at: "2026-11-23T10:20:00.000Z" });
+    const looks = woken.filter((w) => w.name === "look-closer");
+    expect(looks.length).toBe(1);
+    const p = looks[0].payload;
+    expect(p.run_id).toBe(run_id);
+    expect(p.api).toBe(`/api/search/${run_id}/details`);
+    const rows = byName(run_id);
+    // Full House has its number, three room photos and a review: no look. Fair Inn is dropped on its tier.
+    expect(p.items.map((i: any) => i.name).sort()).toEqual(["Misty Hills", "Rose Cottage", "Tea Valley"]);
+    expect(p.items.find((i: any) => i.name === "Tea Valley")).toEqual({ id: rows["Tea Valley"].id, name: "Tea Valley", urls: ["https://booking.example/Tea%20Valley"] });
+    expect([rows["Fair Inn"].state, rows["Fair Inn"].reason]).toEqual(["dropped", "rating"]);
+    expect(["Tea Valley", "Misty Hills", "Rose Cottage", "Full House"].map((n) => rows[n].state)).toEqual(["finalist", "finalist", "finalist", "finalist"]);
+    expect(told()).toEqual([]);
+    const view = await (await hono.request("/api/shortlist")).json() as any;
+    expect(view.stay.run).toMatchObject({ status: "looking", looking_at: 4 });
+  });
+
+  it("details from the look set numbers and the per-site bar drops a low one", async () => {
+    const { kit, deps, run, byName, ops, ctx, told } = await bootRun();
+    const { run_id } = await startSearch(kit, deps, "stay") as any;
+    const ids = byName(run_id);
+    const res = await ops.add_details({ run_id, done: true, items: [
+      { id: ids["Tea Valley"].id, site: "Booking.com", rating: 8.6, rating_scale: 10, reviews: 300, recent_reviews: [{ text: "Spotless rooms", date: "2026-11-01" }],
+        photos: [...roomShots("tea"), { url: "https://seller/tea/pool.jpg", room: false }], cancellation: "Free cancellation until 15 Dec" },
+      // Airbnb's bar is 4.7/5: 4.5 is under it.
+      { id: ids["Misty Hills"].id, site: "Airbnb", rating: 4.5, rating_scale: 5, reviews: 80 },
+      // MakeMyTrip 4.3/5 is over its bar, but 12 reviews are too few to trust.
+      { id: ids["Rose Cottage"].id, site: "MakeMyTrip", rating: 4.3, rating_scale: 5, reviews: 12 },
+      { id: "nobody", site: "Booking.com", rating: 9 },
+    ] }, ctx) as any;
+    expect(res).toEqual({ ok: true, updated: 3, skipped: 1 });
+    expect(run(run_id).status).toBe("done");
+    const rows = byName(run_id);
+    const tea = rows["Tea Valley"];
+    expect([tea.state, tea.rating, tea.rating_site, tea.reviews, tea.cancellation]).toEqual(["shown", 8.6, "booking", 300, "Free cancellation until 15 Dec"]);
+    expect(JSON.parse(tea.photos).filter((p: any) => p.room).length).toBe(3);
+    expect(JSON.parse(tea.recent_reviews)).toEqual([{ text: "Spotless rooms", date: "2026-11-01" }]);
+    expect(tea.why).toStartWith("8.6/10 from 300 reviews");
+    expect(tea.updated_by).toBe("agent:trip-agent");
+    expect([rows["Misty Hills"].state, rows["Misty Hills"].reason, rows["Misty Hills"].rating]).toEqual(["dropped", "rating", 9]);
+    expect([rows["Rose Cottage"].state, rows["Rose Cottage"].reason]).toEqual(["dropped", "few_reviews"]);
+    expect(rows["Full House"].state).toBe("shown");
+    expect(told()).toEqual(["Found 2 stays for Munnar, take a look."]);
+    // The look is over: later details are refused.
+    expect(await ops.add_details({ run_id, done: true, items: [] }, ctx)).toMatchObject({ code: "APP_REFUSED", status: 409 });
+  });
+
+  it("the look deadline finishes the run on what it has", async () => {
+    const { kit, deps, run, byName, hono, setClock, ops, ctx } = await bootRun();
+    const { run_id } = await startSearch(kit, deps, "stay") as any;
+    const ids = byName(run_id);
+    await ops.add_details({ run_id, done: false, items: [{ id: ids["Tea Valley"].id, site: "booking", rating: 9.6, reviews: 500, photos: roomShots("tea"), recent_reviews: [{ text: "Lovely" }] }] }, ctx);
+    expect(run(run_id).status).toBe("looking");
+    setClock(new Date("2026-11-23T10:19:00Z"));
+    expect((await (await hono.request(`/api/search/${run_id}`)).json() as any).run.status).toBe("looking");
+    setClock(new Date("2026-11-23T10:21:00Z"));
+    const got = await (await hono.request(`/api/search/${run_id}`)).json() as any;
+    expect(got.run.status).toBe("done");
+    const rows = byName(run_id);
+    expect(rows["Tea Valley"].rank).toBe(1);
+    // Never looked at: still shown, ranked on the tier, not labelled few_reviews, and the why line names the tier.
+    for (const [n, tier] of [["Misty Hills", "great"], ["Rose Cottage", "excellent"]]) {
+      expect(rows[n].state).toBe("shown");
+      expect(JSON.parse(rows[n].labels)).not.toContain("few_reviews");
+      expect(rows[n].why).toStartWith(`Rated ${tier} · `);
+    }
+  });
+
+  it("when the bar leaves nobody, the untrusted ones stay, labelled", async () => {
+    const { kit, deps, run, byName, ops, ctx } = await bootRun([tierStay("Tea Valley", "excellent", "booking", 20000), tierStay("Misty Hills", "great", "airbnb", 18000)]);
+    const { run_id } = await startSearch(kit, deps, "stay") as any;
+    const ids = byName(run_id);
+    await ops.add_details({ run_id, done: true, items: [
+      { id: ids["Tea Valley"].id, site: "booking", rating: 8.8, reviews: 6 },
+      { id: ids["Misty Hills"].id, site: "airbnb", rating: 4.2, rating_scale: 5, reviews: 90 },
+    ] }, ctx);
+    expect(run(run_id).status).toBe("done");
+    const rows = byName(run_id);
+    expect([rows["Tea Valley"].state, JSON.parse(rows["Tea Valley"].labels)]).toEqual(["shown", ["few_reviews", "photos_unchecked"]]);
+    expect([rows["Misty Hills"].state, rows["Misty Hills"].reason]).toEqual(["dropped", "rating"]);
   });
 });

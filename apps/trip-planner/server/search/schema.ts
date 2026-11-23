@@ -24,7 +24,7 @@ export const brief = sqliteTable("brief", {
 export const search_runs = sqliteTable("search_runs", {
   ...kitColumns(),
   kind: text("kind").notNull(),                         // stay | travel
-  status: text("status").notNull().default("gathering"), // gathering | ranking | done | failed
+  status: text("status").notNull().default("gathering"), // gathering | ranking | looking | done | failed
   pending_sites: text("pending_sites"),                 // JSON string[]
   missed_sites: text("missed_sites"),                   // JSON string[]
   deadline_at: text("deadline_at"),                     // ISO

@@ -52,6 +52,11 @@
         "instructions": "Search <site> for the trip in the payload (kind stay or travel; the brief has place, dates, travellers and budget). Use the signed-in account if there is one. Collect up to 25 options that fit the dates, each with its price for the whole stay or ticket, the listing link, rating and review count, cancellation terms, and for stays up to 5 photo links (say which show a room) and up to 5 recent reviews; for flights and trains the number, times, stops, duration and baggage. Send them with add_candidates in batches, the last with done true. If the site blocks you or needs a sign-in you do not have, send done true with a note. Message nobody."
       },
       {
+        "name": "look-closer",
+        "description": "Open the shortlist's finalists on their seller pages and send their ratings, reviews, room photos and cancellation terms back to the app.",
+        "instructions": "Open each listing in the payload (use the given links, the signed-in account if there is one) and read its rating with the scale it uses, the review count, up to 5 recent reviews with dates, up to 5 photo links saying which show a room, and the cancellation terms. Send them with add_details, one call per listing or in batches, the last with done true. If a page blocks you, skip it. Message nobody."
+      },
+      {
         "name": "suggest-activities",
         "description": "Suggest things to do for the trip and send them to the app to approve.",
         "instructions": "Suggest up to 8 things to do for the trip in the payload that fit this family (kids' ages, elders, diet from what you know). Use web search for current guides, opening hours and recent reviews. Skip anything already approved or rejected. Send them with suggest_activities: name, place (town or address), one line why. Message nobody."
@@ -74,6 +79,10 @@
       {
         "name": "add_candidates",
         "description": "From a search-site job: send a batch of options for one run: {run_id, site, items[], done, note?}. Each item {kind, name, rating?, rating_scale? (5|10), reviews?, offer: {site, price_total, price_per_night?, url, cancellation?}, photos?[{url, room?}], recent_reviews?[{text, date?}], trip?{number, carrier, from, to, depart_at, arrive_at, stops, duration_min, baggage_kg?}}. Items without offer.url or offer.price_total are dropped. done true on the last batch. Returns {added, merged, dropped}."
+      },
+      {
+        "name": "add_details",
+        "description": "From a look-closer job: send what a finalist's seller page says: {run_id, items: [{id, site, rating?, rating_scale? (5|10), reviews?, recent_reviews?[{text, date?}], photos?[{url, room?}], cancellation?}], done}. id is the payload's listing id; site is the seller whose page was read. done true on the last call. Returns {updated, skipped}."
       },
       {
         "name": "suggest_activities",

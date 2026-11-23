@@ -37,7 +37,11 @@ const boot = async (api: SearchApi = fakeApi()) => {
     { schema, seed, settings: SETTINGS, privateTables: PRIVATE_TABLES, serverColumns: SERVER_COLUMNS, dbFile: ":memory:", appName: "T" });
   const woken: { name: string; payload: any }[] = [];
   let clock = new Date("2026-11-23T10:00:00Z");
-  const deps = { api, intent: async (name: string, payload: any) => { woken.push({ name, payload }); return { ok: true }; }, now: () => clock };
+  // No look-closer job wakes in these tests (as when no agent can be woken): runs rank at once. deep.test.ts covers the look.
+  const deps = { api, intent: async (name: string, payload: any) => {
+    if (name === "look-closer") return { ok: false, reason: "no look in these tests" };
+    woken.push({ name, payload }); return { ok: true };
+  }, now: () => clock };
   searchRoutes(hono, kit, deps);
   const run = (id: string) => kit.db.select().from(schema.search_runs).where(eq(schema.search_runs.id, id)).get() as any;
   const cands = (id: string) => kit.db.select().from(schema.candidates).where(eq(schema.candidates.run_id, id)).all() as any[];
