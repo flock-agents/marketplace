@@ -663,7 +663,7 @@
       "path": "apps/trip-planner",
       "latestVersion": "0.1.0",
       "latestTag": "trip-planner-v0.1.0",
-      "minFlockVersion": "0.24.0-beta.1",
+      "minFlockVersion": "0.24.0",
       "publishedAt": "2026-11-23T00:00:00Z",
       "updatedAt": "2026-11-23T00:00:00Z"
     },

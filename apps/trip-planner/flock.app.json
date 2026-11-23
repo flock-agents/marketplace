@@ -5,7 +5,7 @@
   "icon": "icon.svg",
   "description": "One trip, planned: flights, trains, stays and things to do on an itinerary and a map, with the bookings behind them. Opens with a Munnar trip in December as samples: give samples for any other trip.",
   "version": "0.1.0",
-  "minFlockVersion": "0.24.0-beta.1",
+  "minFlockVersion": "0.24.0",
   "type": "fullstack",
   "access": "private",
   "spa": true,
