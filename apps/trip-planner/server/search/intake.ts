@@ -17,24 +17,32 @@ export function normaliseRating(rating: unknown, scale: unknown, site: string | 
   return ten < 0 || ten > 10 ? undefined : Math.round(ten * 100) / 100;
 }
 
-/** Only web links are kept as photos (a `javascript:` or `data:` src never reaches the page). */
+/** Only https links are kept as photos (a `javascript:`, `data:` or plain-http src never reaches the page or the model). */
 export const isWebUrl = (u: unknown): u is string => {
   if (typeof u !== "string" || !u.trim()) return false;
-  try { const p = new URL(u).protocol; return p === "https:" || p === "http:"; } catch { return false; }
+  try { return new URL(u).protocol === "https:"; } catch { return false; }
 };
 
-/** Photos as posted (a link, or `{ url, room }`), web links only, each once; anything not a list is none. */
+/** At most this many photos are kept per candidate. */
+export const PHOTOS_MAX = 12;
+
+/**
+ * Photos as URLs: posted as links (`photos: string[]`) or the older `{ url, room }` objects (the room flag is
+ * dropped), https only, each once, at most 12; anything not a list is none.
+ */
 export function cleanPhotos(raw: unknown): Photo[] {
   const out: Photo[] = [];
   for (const p of Array.isArray(raw) ? raw : []) {
     const url = typeof p === "string" ? p : p && typeof p === "object" ? (p as any).url : undefined;
-    if (!isWebUrl(url)) continue;
-    const room = !!p && typeof p === "object" && (p as any).room === true;
-    const i = out.findIndex((q) => q.url === url);
-    if (i < 0) out.push(room ? { url, room } : { url }); else if (room) out[i] = { ...out[i], room: true };
+    if (!isWebUrl(url) || out.includes(url)) continue;
+    if (out.length >= PHOTOS_MAX) break;
+    out.push(url);
   }
   return out;
 }
+
+/** Two photo lists unioned by URL (the first's order first), cleaned and capped the same way. */
+export const unionPhotos = (a: unknown, b: unknown): Photo[] => cleanPhotos([...(Array.isArray(a) ? a : []), ...(Array.isArray(b) ? b : [])]);
 
 /** Recent reviews as posted (text, or `{ text, date }`), non-empty text only, each once; anything not a list is none. */
 export function cleanReviews(raw: unknown): RecentReview[] {

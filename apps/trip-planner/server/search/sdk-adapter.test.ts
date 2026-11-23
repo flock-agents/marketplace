@@ -10,7 +10,7 @@ import recordedFlights from "./fixtures/parallel-flights.json";
 // A Parallel hotel option: a tier, not a numeric rating; one offer per seller.
 const HOTEL = {
   name: "Tea Valley Resort", property_type: "hotel", rating_tier: "excellent", hotel_class: 4, price_per_night: 5000, total_price: 20000, currency: "INR",
-  lat: 10.08, lng: 77.06, images: ["https://img/1.jpg", "https://img/2.jpg"], url: "https://teavalley.example/book", url_kind: "property_website", amenities: [], free_cancellation: false,
+  lat: 10.08, lng: 77.06, images: ["https://img/1.jpg", "https://img/2.jpg", "http://img/plain.jpg"], url: "https://teavalley.example/book", url_kind: "property_website", amenities: [], free_cancellation: false,
   address: "Chithirapuram, Munnar", offers: [], something_new: { ignored: true },
 };
 // Lane F's final FlightOption on a one-way search: only `outbound`; number and carrier from its first segment.
@@ -57,7 +57,7 @@ describe("sdk adapter", () => {
     expect(hotels.items[0]).toEqual({
       kind: "stay", name: "Tea Valley Resort", lat: 10.08, lng: 77.06, rating_tier: "excellent", property_type: "hotel",
       offer: { site: "teavalley", price_total: 20000, price_per_night: 5000, url: "https://teavalley.example/book", api: true },
-      photos: [{ url: "https://img/1.jpg" }, { url: "https://img/2.jpg" }],
+      photos: ["https://img/1.jpg", "https://img/2.jpg"], // https only
     });
     // No total: nights × per-night. No link: a Google Hotels search for the name and place, filed as "web". An unknown tier is left out.
     expect(hotels.items[1]).toMatchObject({ property_type: "vacation_rental" });
@@ -146,7 +146,7 @@ describe("sdk adapter", () => {
 const RECORDED_STAY = { place: "Munnar", check_in: "2026-12-12", check_out: "2026-12-14", adults: 2, children_ages: [8], currency: "INR" as const };
 
 describe("recorded Parallel answers", () => {
-  it("hotels: tiers mapped, one candidate per property, coordinates kept, API images never room photos", async () => {
+  it("hotels: tiers mapped, one candidate per property, coordinates and photo links kept", async () => {
     const options = (recordedHotels as any).data.options as any[];
     const r = await adaptSearch({ hotels: async () => recordedHotels as any }).hotels(RECORDED_STAY);
     if (!r.ok) throw new Error(r.message);
@@ -156,8 +156,9 @@ describe("recorded Parallel answers", () => {
     expect(count(r.items.map((c) => c.rating_tier))).toEqual({ excellent: 14, great: 14, good: 9, fair: 1, none: 2 });
     expect(count(r.items.map((c) => c.offer.site))).toEqual({ booking: 31, airbnb: 4, agoda: 2, ktdc: 1, vrbo: 1, cloudsvalleymunnar: 1 });
     expect(r.items.every((c) => typeof c.lat === "number" && typeof c.lng === "number")).toBe(true);
-    // Parallel's images are listing photos, never taken for room photos (the look-closer job reads those from seller pages).
-    expect(r.items.flatMap((c) => c.photos ?? []).every((p) => p.room === undefined)).toBe(true);
+    // Parallel's images are kept as links (most hotels have one; ten have five): the photo check sees them with the agent's.
+    expect(r.items.flatMap((c) => c.photos ?? []).every((p) => typeof p === "string" && p.startsWith("https://"))).toBe(true);
+    expect(r.items.reduce((n, c) => n + (c.photos?.length ?? 0), 0)).toBe(options.reduce((n, o) => n + (o.offers.length || 1) * o.images.length, 0));
 
     const { insert } = mergeCandidates([], r.items);
     // "S & B Dreams House" is listed twice (Agoda, Booking.com) 1 m apart: one property, two prices.
@@ -166,7 +167,8 @@ describe("recorded Parallel answers", () => {
     const sb = insert.find((c) => c.name === "S & B Dreams House")!;
     expect(sb.offers.map((o) => o.site).sort()).toEqual(["agoda", "booking"]);
     expect(insert.every((c) => c.offers.length >= 1 && typeof c.lat === "number" && c.rating === null)).toBe(true);
-    expect(insert.filter((c) => c.photos.some((p) => p.room === true))).toHaveLength(0);
+    // Under three photos (most of them) means the look-closer job is wanted for photos as well as numbers.
+    expect(insert.filter((c) => c.photos.length < 3).length).toBe(29);
     // Every option with coordinates keeps them through the fold.
     const grand = insert.find((c) => c.name === "Grand Plaza Munnar")!;
     expect([grand.lat, grand.lng]).toEqual([options[0].lat, options[0].lng]);

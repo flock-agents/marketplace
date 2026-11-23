@@ -1,5 +1,5 @@
 import { describe, it, expect } from "bun:test";
-import { normaliseRating, cleanPhotos, cleanReviews } from "./intake";
+import { normaliseRating, cleanPhotos, cleanReviews, unionPhotos } from "./intake";
 import { barTen } from "./filters";
 
 describe("one rating rule for every entry point", () => {
@@ -32,9 +32,14 @@ describe("one rating rule for every entry point", () => {
 });
 
 describe("photos and reviews on intake", () => {
-  it("keeps web links only, once each, room kept", () => {
-    expect(cleanPhotos(["https://a/1.jpg", { url: "http://a/2.jpg", room: true }, "javascript:alert(1)", { url: "data:image/png;base64,xx" }, "/rel.jpg", 7, { url: "https://a/1.jpg", room: true }]))
-      .toEqual([{ url: "https://a/1.jpg", room: true }, { url: "http://a/2.jpg", room: true }]);
+  it("keeps https links only, as links, once each, at most twelve", () => {
+    // Links or the older {url, room} objects; plain http, javascript:, data: and relative links are dropped.
+    expect(cleanPhotos(["https://a/1.jpg", { url: "https://a/2.jpg", room: true }, { url: "http://a/3.jpg" }, "javascript:alert(1)", { url: "data:image/png;base64,xx" }, "/rel.jpg", 7, { url: "https://a/1.jpg", room: true }]))
+      .toEqual(["https://a/1.jpg", "https://a/2.jpg"]);
+    const many = Array.from({ length: 20 }, (_, i) => `https://a/${i}.jpg`);
+    expect(cleanPhotos(many)).toEqual(many.slice(0, 12));
+    expect(unionPhotos(["https://a/1.jpg", "https://a/2.jpg"], ["https://a/2.jpg", { url: "https://a/3.jpg" }])).toEqual(["https://a/1.jpg", "https://a/2.jpg", "https://a/3.jpg"]);
+    expect(unionPhotos(many.slice(0, 10), many.slice(5))).toEqual(many.slice(0, 12));
     expect(cleanPhotos("https://a/1.jpg")).toEqual([]);
     expect(cleanPhotos({ url: "https://a/1.jpg" })).toEqual([]);
   });

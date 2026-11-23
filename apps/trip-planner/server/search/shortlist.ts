@@ -7,6 +7,7 @@ import { isStayRunStale } from "./activities";
 import { directionOf, nightsOf } from "./rank";
 import { search_runs, candidates, rejections, activities } from "./schema";
 import { siteNames, inWords } from "./sites";
+import { cleanPhotos } from "./intake";
 import type { CandidateRow } from "./types";
 
 type K = Pick<Kit, "db" | "emitChange">;
@@ -73,7 +74,7 @@ export async function tellRunDone(kit: K, intent: (name: string, payload: Record
 }
 
 const parseRow = (r: Record<string, any>): CandidateRow => ({
-  ...r, offers: parse(r.offers, []), photos: parse(r.photos, []), recent_reviews: parse(r.recent_reviews, []), trip: parse(r.trip, null),
+  ...r, offers: parse(r.offers, []), photos: cleanPhotos(parse(r.photos, [])), recent_reviews: parse(r.recent_reviews, []), trip: parse(r.trip, null),
   labels: parse(r.labels, []), scores: parse(r.scores, null),
 } as unknown as CandidateRow);
 

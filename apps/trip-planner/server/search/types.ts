@@ -6,7 +6,8 @@ export type Offer = { site: string; price_total: number; price_per_night?: numbe
 export type RatingTier = "fair" | "good" | "great" | "excellent";
 export const RATING_TIERS: readonly RatingTier[] = ["fair", "good", "great", "excellent"];
 
-export type Photo = { url: string; room?: boolean };
+/** A photo link (https). Older rows may still hold `{ url, room }` objects: read them through intake.ts cleanPhotos. */
+export type Photo = string;
 export type RecentReview = { text: string; date?: string };
 export type Trip = { number: string; carrier: string; from: string; to: string; depart_at: string; arrive_at: string; stops: number; duration_min: number; baggage_kg?: number; class?: string };
 

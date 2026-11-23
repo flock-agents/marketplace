@@ -6,7 +6,7 @@ const row = (o: Partial<CandidateRow> = {}): CandidateRow => ({
   id: "c1", run_id: "r1", kind: "stay", key: "tea valley", name: "Tea Valley Resort", lat: null, lng: null,
   rating: 8.9, rating_site: "booking", reviews: 1240,
   offers: [{ site: "booking", price_total: 20400, price_per_night: 6800, url: "https://b/1" }],
-  photos: [{ url: "https://img/lobby.jpg" }, { url: "https://img/room.jpg", room: true }], recent_reviews: [], trip: null, property_token: null,
+  photos: ["https://img/lobby.jpg", "https://img/room.jpg"], recent_reviews: [], trip: null, property_token: null,
   state: "shown", why: "Rated 8.9 and 10 min from the tea museum.", labels: [], ...o,
 });
 
@@ -16,7 +16,9 @@ describe("shortlist card", () => {
     expect(c.price).toBe("₹6,800/night · ₹20,400 total");
     expect(c.title).toBe("Tea Valley Resort");
     expect(c.rating).toBe("8.9 · 1,240 reviews");
-    expect(c.photo).toBe("https://img/room.jpg");
+    // Every photo, in order; older {url, room} rows read as links; plain http is dropped.
+    expect(c.photos).toEqual(["https://img/lobby.jpg", "https://img/room.jpg"]);
+    expect(buildCard(row({ photos: [{ url: "https://img/old.jpg", room: true }, "http://img/plain.jpg"] as any }), 3).photos).toEqual(["https://img/old.jpg"]);
     expect(c.url).toBe("https://b/1");
     expect(c.why).toBe("Rated 8.9 and 10 min from the tea museum.");
     // No per-night price from the site: the total over the nights.
@@ -30,7 +32,7 @@ describe("shortlist card", () => {
     const c = buildCard(f, 4, undefined, 4);
     expect(c.price).toBe("₹5,800/person · ₹23,200 total");
     expect(c.rating).toBeUndefined();
-    expect(c.photo).toBeUndefined();
+    expect(c.photos).toEqual([]);
     expect(buildCard(f, 4).price).toBe("₹23,200 total");
   });
 

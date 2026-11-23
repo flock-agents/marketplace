@@ -40,6 +40,25 @@ function useShortlist() {
   return { data, error, reload: load };
 }
 
+/** Every photo of an option, one at a time with ‹ › to step; a link that fails to load shows the placeholder (Image does). */
+function Photos({ photos, alt }: { photos: string[]; alt: string }) {
+  const [i, setI] = useState(0);
+  const n = photos.length;
+  const at = n ? Math.min(i, n - 1) : 0;
+  return (
+    <Stack gap="xs">
+      <Image key={photos[at] ?? "none"} src={photos[at] ?? null} alt={n ? `${alt}, photo ${at + 1} of ${n}` : alt} ratio="16:9" object="house" />
+      {n > 1 ? (
+        <Row justify="between">
+          <Button size="sm" variant="ghost" onClick={() => setI((at - 1 + n) % n)}>‹ Previous</Button>
+          <span>{at + 1} of {n}</span>
+          <Button size="sm" variant="ghost" onClick={() => setI((at + 1) % n)}>Next ›</Button>
+        </Row>
+      ) : null}
+    </Stack>
+  );
+}
+
 function OptionCard({ c, trip, onState, picked }: { c: Opt; trip: Shortlist["trip"]; onState: (id: string, state: string) => void; picked?: boolean }) {
   const card = buildCard(c, trip.nights, trip.stay_budget_per_night ?? undefined, c.kind === "stay" ? undefined : trip.travellers);
   const href = safeHref(card.url);
@@ -47,7 +66,7 @@ function OptionCard({ c, trip, onState, picked }: { c: Opt; trip: Shortlist["tri
   return (
     <Card title={card.title} meta={[card.rating, sites.length ? `on ${sites.join(", ")}` : ""].filter(Boolean).join(" · ")}>
       <Stack gap="sm">
-        {c.kind === "stay" ? <Image src={card.photo ?? null} alt={card.title} ratio="16:9" object="house" /> : null}
+        {c.kind === "stay" ? <Photos photos={card.photos} alt={card.title} /> : null}
         <Row justify="between">
           <strong>{card.price}</strong>
           {card.points ? <span>or {card.points}</span> : null}

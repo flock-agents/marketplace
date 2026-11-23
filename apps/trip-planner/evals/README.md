@@ -10,7 +10,7 @@ but the eval does not rank or score travel.
 ## Where things stand
 
 - Only `munnar-family-4` has candidates: a real Parallel hotels answer recorded through Flock on 2026-11-24 (40 stays,
-  tiers and seller offers, no numbers or room photos), mapped through the adapter. That search was for 12 -> 14 Dec with
+  tiers, seller offers and listing photos, no numbers), mapped through the adapter. That search was for 12 -> 14 Dec with
   one child, not the brief's dates and family; the file's `notes` say how that skews the prices. Its label is `builder`
   (three names picked from the recorded set), for the smoke run only; the owner relabels it.
 - The other nine briefs have no candidates and no labels. The run lists them as `no candidates recorded; awaiting owner labels`
@@ -55,5 +55,5 @@ Names match loosely ("The Tea Valley Resort" is "Tea Valley"). Nobody but the ow
     bun evals/run.ts --live [brief...]
 
 The same run, but the ranking asks the model (`platform.model.json` through `FLOCK_API_URL` with `FLOCK_APP_TOKEN`
-and `FLOCK_APP_ID`) to judge room photos and recent reviews. Needs the three variables above; without them it stops with a message.
+and `FLOCK_APP_ID`) to judge the photos (Parallel's and any the site jobs found) and recent reviews. Needs the three variables above; without them it stops with a message.
 Note the live run sends no look-closer results either: it only has what the candidates file holds.

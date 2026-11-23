@@ -75,11 +75,10 @@ describe("dedupe", () => {
 
   it("unions photos by url and reviews by text", () => {
     const { insert } = mergeCandidates([], [
-      stay("Sea Breeze", "A", 1, { photos: [{ url: "u1" }, { url: "u2" }], recent_reviews: [{ text: "nice" }] }),
-      stay("Sea Breeze", "B", 2, { photos: [{ url: "u2", room: true }, { url: "u3" }], recent_reviews: [{ text: "nice" }, { text: "loud" }], property_token: "tok" }),
+      stay("Sea Breeze", "A", 1, { photos: ["https://i/u1", "https://i/u2"], recent_reviews: [{ text: "nice" }] }),
+      stay("Sea Breeze", "B", 2, { photos: ["https://i/u2", "https://i/u3"], recent_reviews: [{ text: "nice" }, { text: "loud" }], property_token: "tok" }),
     ]);
-    expect(insert[0].photos.map((p) => p.url)).toEqual(["u1", "u2", "u3"]);
-    expect(insert[0].photos[1].room).toBe(true);
+    expect(insert[0].photos).toEqual(["https://i/u1", "https://i/u2", "https://i/u3"]);
     expect(insert[0].recent_reviews.map((r) => r.text)).toEqual(["nice", "loud"]);
     expect(insert[0].property_token).toBe("tok");
   });

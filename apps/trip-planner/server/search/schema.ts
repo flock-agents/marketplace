@@ -46,7 +46,7 @@ export const candidates = sqliteTable("candidates", {
   property_token: text("property_token"),              // unused since search went Parallel-only (no details call)
   reviews: integer("reviews"),
   offers: text("offers"),                               // JSON Offer[]
-  photos: text("photos"),                               // JSON {url, room: boolean}[]
+  photos: text("photos"),                               // JSON string[] of https links (≤12); older rows may hold {url, room} objects
   recent_reviews: text("recent_reviews"),               // JSON {text, date}[]
   trip: text("trip"),                                   // JSON flight/train detail
   cancellation: text("cancellation"),

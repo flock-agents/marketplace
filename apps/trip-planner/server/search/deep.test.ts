@@ -31,7 +31,7 @@ const stay = (o: Partial<CandidateRow> & { price?: number } = {}): CandidateRow 
   offers: [{ site: "google", price_total: o.price ?? 8000, url: "u" }],
   photos: [], recent_reviews: [], trip: null, property_token: null, ...o,
 });
-const roomPhotos = (k: number) => Array.from({ length: k }, (_, i) => ({ url: `r${i}`, room: true }));
+const roomPhotos = (k: number) => Array.from({ length: k }, (_, i) => `https://img/r${i}.jpg`);
 
 describe("deep look", () => {
   it("travel minutes from distance", () => {
@@ -70,7 +70,8 @@ describe("deep look", () => {
   it("says which finalists want a look", () => {
     expect(needsLook(stay({ photos: roomPhotos(3), recent_reviews: [{ text: "ok" }] }))).toBe(false);
     expect(needsLook(stay({ photos: roomPhotos(2), recent_reviews: [{ text: "ok" }] }))).toBe(true);
-    expect(needsLook(stay({ photos: roomPhotos(3) }))).toBe(true);
+    // Reviews no longer decide it: a number and three photos (any photos) are enough.
+    expect(needsLook(stay({ photos: roomPhotos(3) }))).toBe(false);
     expect(needsLook(stay({ photos: roomPhotos(3), recent_reviews: [{ text: "ok" }], rating: null, rating_tier: "excellent" }))).toBe(true);
     expect(needsLook({ ...stay(), kind: "flight" })).toBe(false);
   });
@@ -94,11 +95,11 @@ describe("deep look", () => {
 const NO = { ok: false as const, code: "unavailable" as const, message: "no" };
 const tierStay = (name: string, tier: CandidateInput["rating_tier"], site: string, total: number): CandidateInput => ({
   kind: "stay", name, rating_tier: tier, offer: { site, price_total: total, url: `https://${site}.example/${encodeURIComponent(name)}`, api: true },
-  photos: [{ url: `https://img/${encodeURIComponent(name)}.jpg` }],
+  photos: [`https://img/${encodeURIComponent(name)}.jpg`],
 });
 const FULL: CandidateInput = {
   kind: "stay", name: "Full House", rating: 9, reviews: 200, offer: { site: "booking", price_total: 22000, url: "https://booking.example/full" },
-  photos: [1, 2, 3].map((i) => ({ url: `https://img/full/${i}.jpg`, room: true })), recent_reviews: [{ text: "Warm hosts" }],
+  photos: [1, 2, 3].map((i) => `https://img/full/${i}.jpg`), recent_reviews: [{ text: "Warm hosts" }],
 };
 const PARALLEL = [
   tierStay("Tea Valley", "excellent", "booking", 20000), tierStay("Misty Hills", "great", "airbnb", 18000),
@@ -135,7 +136,7 @@ describe("look closer", () => {
     expect(p.run_id).toBe(run_id);
     expect(p.api).toBe(`/api/search/${run_id}/details`);
     const rows = byName(run_id);
-    // Full House has its number, three room photos and a review: no look. Fair Inn is dropped on its tier.
+    // Full House has its number and three photos: no look. Fair Inn is dropped on its tier.
     expect(p.items.map((i: any) => i.name).sort()).toEqual(["Misty Hills", "Rose Cottage", "Tea Valley"]);
     expect(p.items.find((i: any) => i.name === "Tea Valley")).toEqual({ id: rows["Tea Valley"].id, name: "Tea Valley", urls: ["https://booking.example/Tea%20Valley"] });
     expect([rows["Fair Inn"].state, rows["Fair Inn"].reason]).toEqual(["dropped", "rating"]);
@@ -163,9 +164,10 @@ describe("look closer", () => {
     const rows = byName(run_id);
     const tea = rows["Tea Valley"];
     expect([tea.state, tea.rating, tea.rating_site, tea.reviews, tea.cancellation]).toEqual(["shown", 8.6, "booking", 300, "Free cancellation until 15 Dec"]);
-    expect(JSON.parse(tea.photos).filter((p: any) => p.room).length).toBe(3);
+    // Parallel's image plus every seller photo (the old {url, room} shape still accepted), stored as links.
+    expect(JSON.parse(tea.photos)).toEqual(["https://img/Tea%20Valley.jpg", ...[1, 2, 3].map((i) => `https://seller/tea/room${i}.jpg`), "https://seller/tea/pool.jpg"]);
     expect(JSON.parse(tea.recent_reviews)).toEqual([{ text: "Spotless rooms", date: "2026-11-01" }]);
-    expect(tea.why).toStartWith("8.6/10 from 300 reviews");
+    expect(tea.why).toStartWith("8.6 on Booking");
     expect(tea.updated_by).toBe("agent:trip-agent");
     expect([rows["Misty Hills"].state, rows["Misty Hills"].reason, rows["Misty Hills"].rating]).toEqual(["dropped", "rating", 9]);
     expect([rows["Rose Cottage"].state, rows["Rose Cottage"].reason]).toEqual(["dropped", "few_reviews"]);
@@ -211,17 +213,17 @@ describe("look closer", () => {
     expect([rows["Misty Hills"].rating, rows["Misty Hills"].state]).toEqual([9.84, "shown"]);
   });
 
-  it("a later page read with fewer reviews does not replace the number; one with more does; only web photos kept", async () => {
+  it("a later page read with fewer reviews does not replace the number; one with more does; only https photos kept", async () => {
     const { kit, deps, byName, ops, ctx } = await bootRun();
     const { run_id } = await startSearch(kit, deps, "stay") as any;
     const id = byName(run_id)["Tea Valley"].id;
     await ops.add_details({ run_id, done: false, items: [
       { id, site: "booking", rating: 9.2, rating_scale: 10, reviews: 500, photos: [{ url: "https://seller/tea/room1.jpg", room: true }, "javascript:alert(1)", { url: "data:image/png;base64,x", room: true }] },
-      { id, site: "makemytrip", rating: 4, rating_scale: 5, reviews: 40, photos: [{ url: "https://seller/tea/room2.jpg", room: true }] },
+      { id, site: "makemytrip", rating: 4, rating_scale: 5, reviews: 40, photos: ["https://seller/tea/room2.jpg", "http://seller/tea/plain.jpg", "https://seller/tea/room1.jpg"] },
     ] }, ctx);
     let tea = byName(run_id)["Tea Valley"];
     expect([tea.rating, tea.rating_site, tea.reviews]).toEqual([9.2, "booking", 500]);
-    expect(JSON.parse(tea.photos).map((p: any) => p.url)).toEqual(["https://img/Tea%20Valley.jpg", "https://seller/tea/room1.jpg", "https://seller/tea/room2.jpg"]);
+    expect(JSON.parse(tea.photos)).toEqual(["https://img/Tea%20Valley.jpg", "https://seller/tea/room1.jpg", "https://seller/tea/room2.jpg"]);
     await ops.add_details({ run_id, done: false, items: [{ id, site: "agoda", rating: 8.9, rating_scale: 10, reviews: 1200 }] }, ctx);
     tea = byName(run_id)["Tea Valley"];
     expect([tea.rating, tea.rating_site, tea.reviews]).toEqual([8.9, "agoda", 1200]);

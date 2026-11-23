@@ -80,11 +80,11 @@
       },
       {
         "name": "add_candidates",
-        "description": "From a search-site job: send a batch of options for one run: {run_id, site, items[], done, note?}. Each item {kind, name, rating?, rating_scale? (5|10), reviews?, offer: {site, price_total, price_per_night?, url, cancellation?}, photos?[{url, room?}], recent_reviews?[{text, date?}], trip?{number, carrier, from, to, depart_at, arrive_at, stops, duration_min, baggage_kg?}}. Items without offer.url or offer.price_total are dropped. done true on the last batch. Returns {added, merged, dropped}."
+        "description": "From a search-site job: send a batch of options for one run: {run_id, site, items[], done, note?}. Each item {kind, name, rating?, rating_scale? (5|10), reviews?, offer: {site, price_total, price_per_night?, url, cancellation?}, photos?[] (https links, up to 12; old {url, room?} objects accepted), recent_reviews?[{text, date?}], trip?{number, carrier, from, to, depart_at, arrive_at, stops, duration_min, baggage_kg?}}. Items without offer.url or offer.price_total are dropped. done true on the last batch. Returns {added, merged, dropped}."
       },
       {
         "name": "add_details",
-        "description": "From a look-closer job: send what a finalist's seller page says: {run_id, items: [{id, site, rating?, rating_scale? (5|10), reviews?, recent_reviews?[{text, date?}], photos?[{url, room?}], cancellation?}], done}. id is the payload's listing id; site is the seller whose page was read. done true on the last call. Returns {updated, skipped}."
+        "description": "From a look-closer job: send what a finalist's seller page says: {run_id, items: [{id, site, rating?, rating_scale? (5|10), reviews?, recent_reviews?[{text, date?}], photos?[] (https links, up to 12; old {url, room?} objects accepted), cancellation?}], done}. id is the payload's listing id; site is the seller whose page was read. done true on the last call. Returns {updated, skipped}."
       },
       {
         "name": "suggest_activities",

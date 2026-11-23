@@ -4,17 +4,18 @@
 import { describe, it, expect } from "bun:test";
 import { rankStays, rankFlights, rankTravel } from "./rank";
 import type { CandidateRow, Trip } from "./types";
+import { travelMinutes } from "./travel";
 
 // Four nights (20 → 24 Dec), budget ₹8,000 a night, a family of four.
 const BRIEF: any = { start_date: "2026-12-20", end_date: "2026-12-24", adults: 2, children_ages: [6, 9], stay_budget_per_night: 8000, flight_budget_per_person: 8000 };
 const NIGHTS = 4;
 
-const rooms = (id: string, k: number) => Array.from({ length: k }, (_, i) => ({ url: `https://img/${id}/room${i + 1}.jpg`, room: true }));
-const stay = (id: string, o: { rating?: number | null; reviews?: number | null; perNight?: number; minutes?: number | null; photos?: { url: string; room?: boolean }[]; labels?: string[] } = {}): CandidateRow => ({
+const rooms = (id: string, k: number) => Array.from({ length: k }, (_, i) => `https://img/${id}/room${i + 1}.jpg`);
+const stay = (id: string, o: { rating?: number | null; reviews?: number | null; perNight?: number; minutes?: number | null; photos?: unknown[]; labels?: string[] } = {}): CandidateRow => ({
   id, kind: "stay", key: id, name: `Stay ${id}`, lat: null, lng: null,
   rating: o.rating === undefined ? 9 : o.rating, rating_site: "booking", reviews: o.reviews === undefined ? 200 : o.reviews,
   offers: [{ site: "booking", price_total: (o.perNight ?? 6000) * NIGHTS, url: `https://b/${id}` }],
-  photos: o.photos ?? rooms(id, 1), recent_reviews: [], trip: null, property_token: null,
+  photos: (o.photos ?? rooms(id, 1)) as string[], recent_reviews: [], trip: null, property_token: null,
   state: "finalist", minutes_to_activities: o.minutes === undefined ? 20 : o.minutes, labels: o.labels ?? [],
 });
 
@@ -34,9 +35,10 @@ const item = (id: string, room_photos = 3, reviews_signal = 0, why = `model says
 const order = (rows: CandidateRow[]) => rows.filter((r) => r.state === "shown").sort((a, b) => (a.rank as number) - (b.rank as number)).map((r) => r.id);
 
 describe("rank stays", () => {
-  it("one model call with room photos only, at most three each", async () => {
+  it("one model call with every photo (any kind, https only), at most three each", async () => {
     const rows = [
-      stay("a", { photos: [...rooms("a", 5), { url: "https://img/a/pool.jpg", room: false }, { url: "https://img/a/lobby.jpg" }] }),
+      // Parallel's listing photo, a plain-http link (never sent), an older {url, room} row (its url counts), then rooms.
+      stay("a", { photos: ["https://img/a/pool.jpg", "http://img/a/plain.jpg", { url: "https://img/a/lobby.jpg", room: false }, ...rooms("a", 5)] }),
       stay("b", { photos: rooms("b", 1) }),
       stay("c", { photos: [] }),
       stay("d", { photos: rooms("d", 4) }),
@@ -48,16 +50,15 @@ describe("rank stays", () => {
     const req = model.calls[0];
     expect(req.tier).toBe("balanced");
     const urls: string[] = req.images.map((i: any) => i.url);
-    // Every image is a bare {url}, and only room photos go.
-    expect(req.images.every((i: any) => Object.keys(i).join() === "url")).toBe(true);
-    expect(urls.every((u) => /room\d\.jpg$/.test(u))).toBe(true);
+    // Every image is a bare https {url}; any photo goes, not only rooms.
+    expect(req.images.every((i: any) => Object.keys(i).join() === "url" && i.url.startsWith("https://"))).toBe(true);
     // One per option before anyone's second, three at most each: a1 b1 d1 e1, a2 d2 e2, a3 d3 e3.
     expect(urls.map((u) => u.split("/").slice(-2).join("/"))).toEqual([
-      "a/room1.jpg", "b/room1.jpg", "d/room1.jpg", "e/room1.jpg",
-      "a/room2.jpg", "d/room2.jpg", "e/room2.jpg",
-      "a/room3.jpg", "d/room3.jpg", "e/room3.jpg",
+      "a/pool.jpg", "b/room1.jpg", "d/room1.jpg", "e/room1.jpg",
+      "a/lobby.jpg", "d/room2.jpg", "e/room2.jpg",
+      "a/room1.jpg", "d/room3.jpg", "e/room3.jpg",
     ]);
-    // The user JSON says which image numbers (1-based) belong to which option; an option with no room photos still goes.
+    // The user JSON says which image numbers (1-based) belong to which option; an option with no photos still goes.
     const user = JSON.parse(req.user);
     const byId = Object.fromEntries(user.options.map((o: any) => [o.id, o]));
     expect(Object.keys(byId).sort()).toEqual(["a", "b", "c", "d", "e"]);
@@ -146,10 +147,10 @@ describe("rank stays", () => {
       }
       const near = out.find((r) => r.id === "near")!;
       expect(near.labels).toEqual(["few_reviews", "photos_unchecked"]);
-      expect(near.why).toBe("8.6/10 from 1,234 reviews · 12 min from your plans · ₹6,800/night (₹1,200 under budget). Photos not checked.");
+      expect(near.why).toBe("8.6 on Booking · ₹1,200 under budget. Photos not checked.");
       const bare = out.find((r) => r.id === "bare")!;
       expect(bare.state).not.toBe("shown");
-      expect(bare.why).toBe("₹9,000/night (₹1,000 over budget). Photos not checked.");
+      expect(bare.why).toBe("₹1,000 over budget. Photos not checked.");
     }
   });
 
@@ -168,8 +169,55 @@ describe("rank stays", () => {
     expect(a.labels).toEqual([]);
     // The model said nothing about b: its photos were not judged and its line is the code's.
     expect(b.labels).toEqual(["photos_unchecked"]);
-    expect(b.why).toBe("9/10 from 40 reviews · 25 min from your plans · ₹7,000/night (₹1,000 under budget). Photos not checked.");
+    expect(b.why).toBe("9 on Booking · ₹1,000 under budget. Photos not checked.");
     expect(order(out)).toEqual(["a", "b"]);
+  });
+
+  it("a finalist with no photos is ranked in code, unchecked, while the others are judged", async () => {
+    // Same rating band: the judged one comes first even with a photo score of 0 and a dearer price.
+    const rows = [stay("bare", { photos: [], perNight: 4000 }), stay("seen", { perNight: 7000 })];
+    // The model answers for both, but "bare" sent no photo: its verdict does not count.
+    const out = await rankStays(rows, BRIEF, fakeModel([item("bare", 5, 2, "Gorgeous rooms."), item("seen", 0, 0, "Plain rooms.")]));
+    expect(order(out)).toEqual(["seen", "bare"]);
+    const bare = out.find((r) => r.id === "bare")!;
+    expect(bare.labels).toEqual(["photos_unchecked"]);
+    expect(bare.why).toBe("9 on Booking · ₹4,000 under budget. Photos not checked.");
+    expect((bare.scores as any).room_photos).toBeNull();
+    expect(out.find((r) => r.id === "seen")!.why).toBe("Plain rooms.");
+  });
+
+  it("no photos for anyone: no model call, all ranked in code", async () => {
+    const model = fakeModel([]);
+    const out = await rankStays([stay("a", { photos: [] }), stay("b", { photos: ["http://img/b/1.jpg"], rating: 8 })], BRIEF, model);
+    expect(model.calls.length).toBe(0);
+    expect(order(out)).toEqual(["a", "b"]);
+    expect(out.every((r) => (r.labels as string[]).includes("photos_unchecked"))).toBe(true);
+  });
+});
+
+describe("rank in code", () => {
+  // Hotels in Munnar town; approved plans with coordinates.
+  const TEA_MUSEUM = { name: "Tea Museum", lat: 10.0866, lng: 77.0629 };
+  const DAM = { name: "Mattupetty Dam", lat: 10.1066, lng: 77.1237 };
+  const at = (r: CandidateRow, lat: number, lng: number): CandidateRow => ({ ...r, lat, lng });
+
+  it("with no model: rating band, then nearness, then price; the why line names the nearest plan", async () => {
+    const rows = [
+      at(stay("cheap-far", { rating: 8.7, minutes: 40, perNight: 5000 }), 10.02, 77.06),
+      at(stay("near", { rating: 8.9, minutes: 12, perNight: 6800 }), 10.088, 77.064),
+      at(stay("best", { rating: 9.1, minutes: 50, perNight: 7900 }), 10.03, 77.05),
+      at(stay("near-dear", { rating: 8.5, minutes: 12, perNight: 7500 }), 10.088, 77.064),
+      { ...at(stay("tier", { rating: null, reviews: null, minutes: 5, perNight: 6000 }), 10.1, 77.12), rating_site: null, rating_tier: "excellent" as const },
+    ];
+    const out = await rankStays(rows, BRIEF, undefined, [DAM, TEA_MUSEUM]);
+    // tier (excellent = 9) and best (9.1) share the 9 band: nearer first. Then the 8.5 band: 12 min, 12 min (cheaper first), 40 min.
+    expect(order(out)).toEqual(["tier", "best", "near", "near-dear", "cheap-far"]);
+    const mins = travelMinutes({ lat: 10.088, lng: 77.064 }, TEA_MUSEUM);
+    expect(out.find((r) => r.id === "near")!.why).toBe(`8.9 on Booking · ${mins} min from Tea Museum · ₹1,200 under budget. Photos not checked.`);
+    expect(out.find((r) => r.id === "tier")!.why).toBe(`Rated excellent · ${travelMinutes({ lat: 10.1, lng: 77.12 }, DAM)} min from Mattupetty Dam · ₹2,000 under budget. Photos not checked.`);
+    // No budget: the price per night instead; no plans: no minutes.
+    const plain = await rankStays([stay("p", { perNight: 6800 })], { ...BRIEF, stay_budget_per_night: null }, undefined);
+    expect(plain[0].why).toBe("9 on Booking · ₹6,800/night. Photos not checked.");
   });
 });
 
@@ -262,7 +310,7 @@ describe("rank details", () => {
   it("a judged option with no line gets the code's line without the photos warning", async () => {
     const rows = [stay("a", { rating: 8.6, reviews: 1234, minutes: 12, perNight: 6800 })];
     const out = await rankStays(rows, BRIEF, fakeModel([item("a", 4, 0, "   ")]));
-    expect(out[0].why).toBe("8.6/10 from 1,234 reviews · 12 min from your plans · ₹6,800/night (₹1,200 under budget).");
+    expect(out[0].why).toBe("8.6 on Booking · ₹1,200 under budget");
     expect(out[0].labels).toEqual([]);
   });
 
@@ -284,7 +332,7 @@ describe("rank tiers", () => {
     const out = await rankStays(rows, BRIEF, undefined);
     expect(order(out)).toEqual(["e", "n", "g"]);
     const e = out.find((r) => r.id === "e")!;
-    expect(e.why).toBe("Rated excellent · 20 min from your plans · ₹7,000/night (₹1,000 under budget). Photos not checked.");
-    expect(out.find((r) => r.id === "n")!.why).toStartWith("8.6/10 from 200 reviews");
+    expect(e.why).toBe("Rated excellent · ₹1,000 under budget. Photos not checked.");
+    expect(out.find((r) => r.id === "n")!.why).toStartWith("8.6 on Booking");
   });
 });

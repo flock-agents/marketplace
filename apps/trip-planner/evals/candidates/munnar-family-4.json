@@ -3,7 +3,7 @@
   "sources": [
     "parallel"
   ],
-  "notes": "Parallel hotels answer for Munnar, mapped through server/search/sdk-adapter.ts (same as server/search/fixtures/parallel-hotels.json). The search differs from the brief: it was for 12 -> 14 Dec 2026 (2 nights), 2 adults and one child of 8; the brief is 18 -> 21 Dec (3 nights), 2 adults and children of 6 and 9. Prices are the recorded 2-night totals, so the eval's per-night price (total / the brief's 3 nights) reads about a third low. Tiers only (no numbers, reviews or room photos): no look-closer ran. Labels are the builder's, smoke only.",
+  "notes": "Parallel hotels answer for Munnar, mapped through server/search/sdk-adapter.ts (same as server/search/fixtures/parallel-hotels.json). The search differs from the brief: it was for 12 -> 14 Dec 2026 (2 nights), 2 adults and one child of 8; the brief is 18 -> 21 Dec (3 nights), 2 adults and children of 6 and 9. Prices are the recorded 2-night totals, so the eval's per-night price (total / the brief's 3 nights) reads about a third low. Tiers only (no numbers or reviews) and Parallel's listing photos: no look-closer ran. Labels are the builder's, smoke only.",
   "items": [
     {
       "kind": "stay",
@@ -13,9 +13,7 @@
       "rating_tier": "excellent",
       "property_type": "hotel",
       "photos": [
-        {
-          "url": "https://cf.bstatic.com/xdata/images/hotel/square600/28284751.jpg?k=20a6d04d06e3f4265420599d11e9193fbf23b524c85d03f5a2ff294b7aeb557d&o="
-        }
+        "https://cf.bstatic.com/xdata/images/hotel/square600/28284751.jpg?k=20a6d04d06e3f4265420599d11e9193fbf23b524c85d03f5a2ff294b7aeb557d&o="
       ],
       "offer": {
         "site": "booking",
@@ -34,9 +32,7 @@
       "rating_tier": "excellent",
       "property_type": "hotel",
       "photos": [
-        {
-          "url": "https://cf.bstatic.com/xdata/images/hotel/square600/651862335.jpg?k=27d4eb3d4980d13519e6dc6a1a3bdf2ac88408aaa47e497ab18af106a6a976d2&o="
-        }
+        "https://cf.bstatic.com/xdata/images/hotel/square600/651862335.jpg?k=27d4eb3d4980d13519e6dc6a1a3bdf2ac88408aaa47e497ab18af106a6a976d2&o="
       ],
       "offer": {
         "site": "booking",
@@ -55,9 +51,7 @@
       "rating_tier": "great",
       "property_type": "hotel",
       "photos": [
-        {
-          "url": "https://cf.bstatic.com/xdata/images/hotel/square600/590125895.jpg?k=9a0aca05934e188de4852f5da6f5d5e6accfcba0dd0cebfcdcc59b62706fefba&o="
-        }
+        "https://cf.bstatic.com/xdata/images/hotel/square600/590125895.jpg?k=9a0aca05934e188de4852f5da6f5d5e6accfcba0dd0cebfcdcc59b62706fefba&o="
       ],
       "offer": {
         "site": "booking",
@@ -76,9 +70,7 @@
       "rating_tier": "great",
       "property_type": "hotel",
       "photos": [
-        {
-          "url": "https://cf.bstatic.com/xdata/images/hotel/square600/519447471.jpg?k=8102ee14fe72e998bd2c8e07bad8fe4f366aefbf2591eee15ce24f4c731174c1&o="
-        }
+        "https://cf.bstatic.com/xdata/images/hotel/square600/519447471.jpg?k=8102ee14fe72e998bd2c8e07bad8fe4f366aefbf2591eee15ce24f4c731174c1&o="
       ],
       "offer": {
         "site": "booking",
@@ -97,9 +89,7 @@
       "rating_tier": "excellent",
       "property_type": "hotel",
       "photos": [
-        {
-          "url": "https://cf.bstatic.com/xdata/images/hotel/square600/552280245.jpg?k=9822d8214a492d5bd53d5e14165a727f041e9ad20085c5e94c507b919a0c0ec0&o="
-        }
+        "https://cf.bstatic.com/xdata/images/hotel/square600/552280245.jpg?k=9822d8214a492d5bd53d5e14165a727f041e9ad20085c5e94c507b919a0c0ec0&o="
       ],
       "offer": {
         "site": "booking",
@@ -118,9 +108,7 @@
       "rating_tier": "great",
       "property_type": "hotel",
       "photos": [
-        {
-          "url": "https://cf.bstatic.com/xdata/images/hotel/square600/572082691.jpg?k=0517133d73faef558b6c6974e33c8c5ed92ef572140bb94e614e8345cf910d03&o="
-        }
+        "https://cf.bstatic.com/xdata/images/hotel/square600/572082691.jpg?k=0517133d73faef558b6c6974e33c8c5ed92ef572140bb94e614e8345cf910d03&o="
       ],
       "offer": {
         "site": "booking",
@@ -139,21 +127,11 @@
       "rating_tier": "excellent",
       "property_type": "hotel",
       "photos": [
-        {
-          "url": "https://lh3.googleusercontent.com/grass-cs/AABkmLcq06ufOKZrVm8N21F7KssKinV87WFGMi1bLA5KdiM8LrYI88KpJSYgaPccW6GNRzlXJCOI7FEa8mB2cE59n8qBCXYQiQkXLVlW9zseq3qYfwjfNo2nq-tKYzn8v2aRR9LlZgYAEtuo9oM9=s10000"
-        },
-        {
-          "url": "https://lh3.googleusercontent.com/grass-cs/AABkmLelaMb1lGxuDqXA8-r7sEp3XXSelAijn-cUr6IHY31wT_eQivRl3Fubw1o_Kvdv6rHqeVnvfhRgHuu7IEUJQ4QhRBMuh8V5OL_Uh5tqEVmZhS1-nE85nKz1vu7wJCngyzWwXSWhIdO3z7X-=s10000"
-        },
-        {
-          "url": "https://lh3.googleusercontent.com/grass-cs/AABkmLedjat9EwOqcZm-KCgAzBo0tXvR-PWH3KXx6FBz2aHE8tCMkpEuYNFmYFLbgMa8-hsqflByiHLqWqTpILZ7Ob_qPkoY8XiFW5OCcum5EIozrZAZE4LfxOxbPqzw5an9D4l_oaWWJzJ1NcU4=s10000"
-        },
-        {
-          "url": "https://lh3.googleusercontent.com/grass-cs/AABkmLdZa3IYjzUOZBzMthuzhtVjmyviKLOrIMjJJ1aW8JQUqMiGEPwtoL2ng5MOe9-c-24hoj_qeA4tVmnCA-N6xXydt_3dTvpor4Bz5vXQhBu7OWteXVd3J6NcmRNTkwW8mTcIVnxK74KE0rh_=s10000"
-        },
-        {
-          "url": "https://lh3.googleusercontent.com/grass-cs/AABkmLfcdn88_lZHfe1ro3OlNZ905w7Vpm0zkIH7VGmox45UeBHLSI-AHznIz2n8lzC_B7d3l46iwed67igFbrsqZmovlm9iiUce8lFtINw_mZgNFaW9b5Ddxm8NyEd0TNQbu_7_MrbAHdu7O05C=s10000"
-        }
+        "https://lh3.googleusercontent.com/grass-cs/AABkmLcq06ufOKZrVm8N21F7KssKinV87WFGMi1bLA5KdiM8LrYI88KpJSYgaPccW6GNRzlXJCOI7FEa8mB2cE59n8qBCXYQiQkXLVlW9zseq3qYfwjfNo2nq-tKYzn8v2aRR9LlZgYAEtuo9oM9=s10000",
+        "https://lh3.googleusercontent.com/grass-cs/AABkmLelaMb1lGxuDqXA8-r7sEp3XXSelAijn-cUr6IHY31wT_eQivRl3Fubw1o_Kvdv6rHqeVnvfhRgHuu7IEUJQ4QhRBMuh8V5OL_Uh5tqEVmZhS1-nE85nKz1vu7wJCngyzWwXSWhIdO3z7X-=s10000",
+        "https://lh3.googleusercontent.com/grass-cs/AABkmLedjat9EwOqcZm-KCgAzBo0tXvR-PWH3KXx6FBz2aHE8tCMkpEuYNFmYFLbgMa8-hsqflByiHLqWqTpILZ7Ob_qPkoY8XiFW5OCcum5EIozrZAZE4LfxOxbPqzw5an9D4l_oaWWJzJ1NcU4=s10000",
+        "https://lh3.googleusercontent.com/grass-cs/AABkmLdZa3IYjzUOZBzMthuzhtVjmyviKLOrIMjJJ1aW8JQUqMiGEPwtoL2ng5MOe9-c-24hoj_qeA4tVmnCA-N6xXydt_3dTvpor4Bz5vXQhBu7OWteXVd3J6NcmRNTkwW8mTcIVnxK74KE0rh_=s10000",
+        "https://lh3.googleusercontent.com/grass-cs/AABkmLfcdn88_lZHfe1ro3OlNZ905w7Vpm0zkIH7VGmox45UeBHLSI-AHznIz2n8lzC_B7d3l46iwed67igFbrsqZmovlm9iiUce8lFtINw_mZgNFaW9b5Ddxm8NyEd0TNQbu_7_MrbAHdu7O05C=s10000"
       ],
       "offer": {
         "site": "ktdc",
@@ -171,9 +149,7 @@
       "rating_tier": "excellent",
       "property_type": "hotel",
       "photos": [
-        {
-          "url": "https://cf.bstatic.com/xdata/images/hotel/square600/587957707.jpg?k=4b1e5d8da068d242742fb0c2523bc4dae06935411295bd5c2e7dae369b895cda&o="
-        }
+        "https://cf.bstatic.com/xdata/images/hotel/square600/587957707.jpg?k=4b1e5d8da068d242742fb0c2523bc4dae06935411295bd5c2e7dae369b895cda&o="
       ],
       "offer": {
         "site": "booking",
@@ -191,21 +167,11 @@
       "lng": 77.071533203125,
       "property_type": "vacation_rental",
       "photos": [
-        {
-          "url": "https://media.vrbo.com/lodging/138000000/137690000/137686600/137686546/a77b814a.jpg?impolicy=ccrop&w=1000&h=666&q=medium"
-        },
-        {
-          "url": "https://media.vrbo.com/lodging/138000000/137690000/137686600/137686546/a3744e94.jpg?impolicy=ccrop&w=1000&h=666&q=medium"
-        },
-        {
-          "url": "https://media.vrbo.com/lodging/138000000/137690000/137686600/137686546/a0d37de5.jpg?impolicy=ccrop&w=1000&h=666&q=medium"
-        },
-        {
-          "url": "https://media.vrbo.com/lodging/138000000/137690000/137686600/137686546/fb5bda6f.jpg?impolicy=ccrop&w=1000&h=666&q=medium"
-        },
-        {
-          "url": "https://media.vrbo.com/lodging/138000000/137690000/137686600/137686546/1215b899.jpg?impolicy=ccrop&w=1000&h=666&q=medium"
-        }
+        "https://media.vrbo.com/lodging/138000000/137690000/137686600/137686546/a77b814a.jpg?impolicy=ccrop&w=1000&h=666&q=medium",
+        "https://media.vrbo.com/lodging/138000000/137690000/137686600/137686546/a3744e94.jpg?impolicy=ccrop&w=1000&h=666&q=medium",
+        "https://media.vrbo.com/lodging/138000000/137690000/137686600/137686546/a0d37de5.jpg?impolicy=ccrop&w=1000&h=666&q=medium",
+        "https://media.vrbo.com/lodging/138000000/137690000/137686600/137686546/fb5bda6f.jpg?impolicy=ccrop&w=1000&h=666&q=medium",
+        "https://media.vrbo.com/lodging/138000000/137690000/137686600/137686546/1215b899.jpg?impolicy=ccrop&w=1000&h=666&q=medium"
       ],
       "offer": {
         "site": "vrbo",
@@ -224,21 +190,11 @@
       "rating_tier": "good",
       "property_type": "vacation_rental",
       "photos": [
-        {
-          "url": "https://xx.bstatic.com/xdata/w/hotel/840x460_watermarked_standard/UlYQ71XUYidBU4e-p9WxHACSj3js5AOyzOXiSnSwy598Jo7xjl_nOA868RZ1qVBUcdtRXzsQ2XqeUAmnjGUH3O1BM8Cb--98OT24l8lbjtFtFzMD3EPLNw==.jpg"
-        },
-        {
-          "url": "https://xx.bstatic.com/xdata/w/hotel/840x460_watermarked_standard/UlYQ71XUYidBUxGe6B1FJNpcw-LWtboVmZAJu1L1FxSAjDHp86o2RqwWEtuJAYZfUsdeXsR0Ke2tqlfcl8dCrZNAIWbmh-cSHiW_y7E9WHghSslDut5VSQ==.jpg"
-        },
-        {
-          "url": "https://xx.bstatic.com/xdata/w/hotel/840x460_watermarked_standard/UlYQ71XUYidBU_uflT1h7ll-xnHk5WD1RO1b8DPURqBnUL7O5MvjLsooq6or-XR48ThwLwBNkgVZTF9Uctokoah4s_FgSe94CokSDnnPPNjbdjihRpigXg==.jpg"
-        },
-        {
-          "url": "https://xx.bstatic.com/xdata/w/hotel/840x460_watermarked_standard/UlYQ71XUYidBU1JRKdADM2JN21oncsLQh4dCk84vcTgXUvDksJLo70ds9aJ2XivJJoR7DeS18XR6gTdy9X1K215DUZyPXEDdoWnmBaIZOz9BPS79FPn2rQ==.jpg"
-        },
-        {
-          "url": "https://xx.bstatic.com/xdata/w/hotel/840x460_watermarked_standard/UlaMSN6C-2uMwPSIK_UC9wAIt7uorXh6UR88Te0vUXgH9edp0UMdivoLWGFaOCxTFO5A9lsnVXeYWc-5kH2Chs1bBPn_nTZu7DhGITkqCeWGnTJpTN_51g==.jpg"
-        }
+        "https://xx.bstatic.com/xdata/w/hotel/840x460_watermarked_standard/UlYQ71XUYidBU4e-p9WxHACSj3js5AOyzOXiSnSwy598Jo7xjl_nOA868RZ1qVBUcdtRXzsQ2XqeUAmnjGUH3O1BM8Cb--98OT24l8lbjtFtFzMD3EPLNw==.jpg",
+        "https://xx.bstatic.com/xdata/w/hotel/840x460_watermarked_standard/UlYQ71XUYidBUxGe6B1FJNpcw-LWtboVmZAJu1L1FxSAjDHp86o2RqwWEtuJAYZfUsdeXsR0Ke2tqlfcl8dCrZNAIWbmh-cSHiW_y7E9WHghSslDut5VSQ==.jpg",
+        "https://xx.bstatic.com/xdata/w/hotel/840x460_watermarked_standard/UlYQ71XUYidBU_uflT1h7ll-xnHk5WD1RO1b8DPURqBnUL7O5MvjLsooq6or-XR48ThwLwBNkgVZTF9Uctokoah4s_FgSe94CokSDnnPPNjbdjihRpigXg==.jpg",
+        "https://xx.bstatic.com/xdata/w/hotel/840x460_watermarked_standard/UlYQ71XUYidBU1JRKdADM2JN21oncsLQh4dCk84vcTgXUvDksJLo70ds9aJ2XivJJoR7DeS18XR6gTdy9X1K215DUZyPXEDdoWnmBaIZOz9BPS79FPn2rQ==.jpg",
+        "https://xx.bstatic.com/xdata/w/hotel/840x460_watermarked_standard/UlaMSN6C-2uMwPSIK_UC9wAIt7uorXh6UR88Te0vUXgH9edp0UMdivoLWGFaOCxTFO5A9lsnVXeYWc-5kH2Chs1bBPn_nTZu7DhGITkqCeWGnTJpTN_51g==.jpg"
       ],
       "offer": {
         "site": "booking",
@@ -256,21 +212,11 @@
       "lng": 77.0707,
       "property_type": "vacation_rental",
       "photos": [
-        {
-          "url": "https://a0.muscache.com/im/pictures/hosting/Hosting-1823903191433077711/original/af8532c4-963e-430d-8240-c5f3e84732c2.jpeg"
-        },
-        {
-          "url": "https://a0.muscache.com/im/pictures/hosting/Hosting-1823903191433077711/original/92e67660-942c-4870-b886-358f09677a07.jpeg"
-        },
-        {
-          "url": "https://a0.muscache.com/im/pictures/hosting/Hosting-1823903191433077711/original/e10ecbdc-025c-4b1d-bfa2-ee19b3eef436.jpeg"
-        },
-        {
-          "url": "https://a0.muscache.com/im/pictures/hosting/Hosting-1823903191433077711/original/f018443e-54a1-44df-bb15-4cfd1767fb81.jpeg"
-        },
-        {
-          "url": "https://a0.muscache.com/im/pictures/hosting/Hosting-1823903191433077711/original/9f847792-1d60-4886-ba85-1a5f0d486d57.jpeg"
-        }
+        "https://a0.muscache.com/im/pictures/hosting/Hosting-1823903191433077711/original/af8532c4-963e-430d-8240-c5f3e84732c2.jpeg",
+        "https://a0.muscache.com/im/pictures/hosting/Hosting-1823903191433077711/original/92e67660-942c-4870-b886-358f09677a07.jpeg",
+        "https://a0.muscache.com/im/pictures/hosting/Hosting-1823903191433077711/original/e10ecbdc-025c-4b1d-bfa2-ee19b3eef436.jpeg",
+        "https://a0.muscache.com/im/pictures/hosting/Hosting-1823903191433077711/original/f018443e-54a1-44df-bb15-4cfd1767fb81.jpeg",
+        "https://a0.muscache.com/im/pictures/hosting/Hosting-1823903191433077711/original/9f847792-1d60-4886-ba85-1a5f0d486d57.jpeg"
       ],
       "offer": {
         "site": "airbnb",
@@ -289,21 +235,11 @@
       "rating_tier": "good",
       "property_type": "vacation_rental",
       "photos": [
-        {
-          "url": "https://pix8.agoda.net/hotelImages/63845461/0/8ab40b0060e86d63518fd46a3008bdb1.jpg?ce=0"
-        },
-        {
-          "url": "https://pix8.agoda.net/hotelImages/63845461/0/7f97474d6f544933546980e3528b9812.jpg?ce=0"
-        },
-        {
-          "url": "https://pix8.agoda.net/hotelImages/63845461/991013082/b7f621054f1c99de5ae80ccece97d4c1.jpg?ce=0"
-        },
-        {
-          "url": "https://pix8.agoda.net/hotelImages/63845461/0/26c36afd242088bb26803a0da1e58235.jpg?ce=0"
-        },
-        {
-          "url": "https://pix8.agoda.net/hotelImages/63845461/0/5f867a39b010934c8e276a02f81ba63b.jpg?ce=0"
-        }
+        "https://pix8.agoda.net/hotelImages/63845461/0/8ab40b0060e86d63518fd46a3008bdb1.jpg?ce=0",
+        "https://pix8.agoda.net/hotelImages/63845461/0/7f97474d6f544933546980e3528b9812.jpg?ce=0",
+        "https://pix8.agoda.net/hotelImages/63845461/991013082/b7f621054f1c99de5ae80ccece97d4c1.jpg?ce=0",
+        "https://pix8.agoda.net/hotelImages/63845461/0/26c36afd242088bb26803a0da1e58235.jpg?ce=0",
+        "https://pix8.agoda.net/hotelImages/63845461/0/5f867a39b010934c8e276a02f81ba63b.jpg?ce=0"
       ],
       "offer": {
         "site": "agoda",
@@ -322,9 +258,7 @@
       "rating_tier": "great",
       "property_type": "hotel",
       "photos": [
-        {
-          "url": "https://cf.bstatic.com/xdata/images/hotel/square600/359808184.jpg?k=699939883d25b2f0ce8a23e529c459630a5f4fb38a802ae81ccc6dde84ea56f5&o="
-        }
+        "https://cf.bstatic.com/xdata/images/hotel/square600/359808184.jpg?k=699939883d25b2f0ce8a23e529c459630a5f4fb38a802ae81ccc6dde84ea56f5&o="
       ],
       "offer": {
         "site": "booking",
@@ -343,9 +277,7 @@
       "rating_tier": "great",
       "property_type": "hotel",
       "photos": [
-        {
-          "url": "https://cf.bstatic.com/xdata/images/hotel/square600/481471387.jpg?k=326d10f62a62c4bcf9b5cfd87e9fd67b8b69bdd065e7977109a0e7ec94b3f9a5&o="
-        }
+        "https://cf.bstatic.com/xdata/images/hotel/square600/481471387.jpg?k=326d10f62a62c4bcf9b5cfd87e9fd67b8b69bdd065e7977109a0e7ec94b3f9a5&o="
       ],
       "offer": {
         "site": "booking",
@@ -364,9 +296,7 @@
       "rating_tier": "great",
       "property_type": "hotel",
       "photos": [
-        {
-          "url": "https://cf.bstatic.com/xdata/images/hotel/square600/272427721.jpg?k=c07007a21ea0d4f6e1329ac2dbf3b74b00807b68e15be25122c60ca5d41b6058&o="
-        }
+        "https://cf.bstatic.com/xdata/images/hotel/square600/272427721.jpg?k=c07007a21ea0d4f6e1329ac2dbf3b74b00807b68e15be25122c60ca5d41b6058&o="
       ],
       "offer": {
         "site": "booking",
@@ -385,21 +315,11 @@
       "rating_tier": "good",
       "property_type": "vacation_rental",
       "photos": [
-        {
-          "url": "https://pix8.agoda.net/hotelImages/84907001/1321964159/cab2de2811539de3f71f4445983646db.png?ce=3"
-        },
-        {
-          "url": "https://pix8.agoda.net/hotelImages/84907001/0/54b141bed456ac3cf99fef9c08f9f5dc.png?ce=3"
-        },
-        {
-          "url": "https://pix8.agoda.net/hotelImages/84907001/0/40acd5eea2eb72f449020f481df433d1.png?ce=3"
-        },
-        {
-          "url": "https://q-xx.bstatic.com/xdata/images/hotel/max500/533189412.jpg?k=6cf18bf28069b1a93a89d8c8b3067d029c0ec8f53a6d7a2800d5fa2204434978&o="
-        },
-        {
-          "url": "https://pix8.agoda.net/hotelImages/84907001/0/75c5b6338c24b3eedb4a359179e5ee3e.png?ce=3"
-        }
+        "https://pix8.agoda.net/hotelImages/84907001/1321964159/cab2de2811539de3f71f4445983646db.png?ce=3",
+        "https://pix8.agoda.net/hotelImages/84907001/0/54b141bed456ac3cf99fef9c08f9f5dc.png?ce=3",
+        "https://pix8.agoda.net/hotelImages/84907001/0/40acd5eea2eb72f449020f481df433d1.png?ce=3",
+        "https://q-xx.bstatic.com/xdata/images/hotel/max500/533189412.jpg?k=6cf18bf28069b1a93a89d8c8b3067d029c0ec8f53a6d7a2800d5fa2204434978&o=",
+        "https://pix8.agoda.net/hotelImages/84907001/0/75c5b6338c24b3eedb4a359179e5ee3e.png?ce=3"
       ],
       "offer": {
         "site": "agoda",
@@ -418,9 +338,7 @@
       "rating_tier": "great",
       "property_type": "hotel",
       "photos": [
-        {
-          "url": "https://cf.bstatic.com/xdata/images/hotel/square600/866893595.jpg?k=f2f709f7a0dd46d76b9ce9f9b31411c9be68a0f24ca1e72d53202d19dacad3c8&o="
-        }
+        "https://cf.bstatic.com/xdata/images/hotel/square600/866893595.jpg?k=f2f709f7a0dd46d76b9ce9f9b31411c9be68a0f24ca1e72d53202d19dacad3c8&o="
       ],
       "offer": {
         "site": "booking",
@@ -439,9 +357,7 @@
       "rating_tier": "excellent",
       "property_type": "hotel",
       "photos": [
-        {
-          "url": "https://cf.bstatic.com/xdata/images/hotel/square600/674823899.jpg?k=e2b79fa8be5444a1a95fddcea2f0b7997cc261e774d39a14e8a41856ad7a2d1f&o="
-        }
+        "https://cf.bstatic.com/xdata/images/hotel/square600/674823899.jpg?k=e2b79fa8be5444a1a95fddcea2f0b7997cc261e774d39a14e8a41856ad7a2d1f&o="
       ],
       "offer": {
         "site": "booking",
@@ -460,21 +376,11 @@
       "rating_tier": "great",
       "property_type": "hotel",
       "photos": [
-        {
-          "url": "https://images.trvl-media.com/lodging/5000000/4510000/4507100/4507084/a6e54d3c.jpg?impolicy=ccrop&w=1000&h=666&q=medium"
-        },
-        {
-          "url": "https://lh3.googleusercontent.com/grass-cs/AABkmLdXHpL7gpZCEJBZse-_Qq6ulTV9d2QFkpSruEpsYV7AWYkxprfNakWnPvZyyUHrQYuOG6AbVdQv1dHrcMmlLS61sc9w7VSoWFquethNdok_zTipcF2sX9GxjykhBo65cgrgAJWTAQ=s10000"
-        },
-        {
-          "url": "https://lh3.googleusercontent.com/grass-cs/AABkmLda2VQWi-IVTAePB2JgxgqYAxHijWgOpEnpNBhfsI8vxKigHl4zQBrEH9X6iw68Sc85qQfoEjjs1jQpZ0qmWVo8R9dST0xwI35gpedJiOfErzscRGcz9VWxOa9tIBG23Jp06xgV=s10000"
-        },
-        {
-          "url": "https://images.trvl-media.com/lodging/5000000/4510000/4507100/4507084/5effc026.jpg?impolicy=ccrop&w=1000&h=666&q=medium"
-        },
-        {
-          "url": "https://images.trvl-media.com/lodging/5000000/4510000/4507100/4507084/fcbcc76f.jpg?impolicy=ccrop&w=1000&h=666&q=medium"
-        }
+        "https://images.trvl-media.com/lodging/5000000/4510000/4507100/4507084/a6e54d3c.jpg?impolicy=ccrop&w=1000&h=666&q=medium",
+        "https://lh3.googleusercontent.com/grass-cs/AABkmLdXHpL7gpZCEJBZse-_Qq6ulTV9d2QFkpSruEpsYV7AWYkxprfNakWnPvZyyUHrQYuOG6AbVdQv1dHrcMmlLS61sc9w7VSoWFquethNdok_zTipcF2sX9GxjykhBo65cgrgAJWTAQ=s10000",
+        "https://lh3.googleusercontent.com/grass-cs/AABkmLda2VQWi-IVTAePB2JgxgqYAxHijWgOpEnpNBhfsI8vxKigHl4zQBrEH9X6iw68Sc85qQfoEjjs1jQpZ0qmWVo8R9dST0xwI35gpedJiOfErzscRGcz9VWxOa9tIBG23Jp06xgV=s10000",
+        "https://images.trvl-media.com/lodging/5000000/4510000/4507100/4507084/5effc026.jpg?impolicy=ccrop&w=1000&h=666&q=medium",
+        "https://images.trvl-media.com/lodging/5000000/4510000/4507100/4507084/fcbcc76f.jpg?impolicy=ccrop&w=1000&h=666&q=medium"
       ],
       "offer": {
         "site": "cloudsvalleymunnar",
@@ -492,9 +398,7 @@
       "rating_tier": "great",
       "property_type": "hotel",
       "photos": [
-        {
-          "url": "https://cf.bstatic.com/xdata/images/hotel/square600/37431615.jpg?k=c905dddbe1bca8c612c1cc0767c2bcbd8eb3f78642c42848b7392802924888b6&o="
-        }
+        "https://cf.bstatic.com/xdata/images/hotel/square600/37431615.jpg?k=c905dddbe1bca8c612c1cc0767c2bcbd8eb3f78642c42848b7392802924888b6&o="
       ],
       "offer": {
         "site": "booking",
@@ -513,9 +417,7 @@
       "rating_tier": "great",
       "property_type": "hotel",
       "photos": [
-        {
-          "url": "https://cf.bstatic.com/xdata/images/hotel/square600/512919855.jpg?k=0d19f662d72356fa999d9ab2cebde8686c85e2baff18aff42913e23c9ade9c1a&o="
-        }
+        "https://cf.bstatic.com/xdata/images/hotel/square600/512919855.jpg?k=0d19f662d72356fa999d9ab2cebde8686c85e2baff18aff42913e23c9ade9c1a&o="
       ],
       "offer": {
         "site": "booking",
@@ -533,9 +435,7 @@
       "rating_tier": "great",
       "property_type": "hotel",
       "photos": [
-        {
-          "url": "https://cf.bstatic.com/xdata/images/hotel/square600/227887783.jpg?k=2d6f2afddf8fc1c4929718b79fe60e99259f272a6a3b0cedcae82e83cf79e584&o="
-        }
+        "https://cf.bstatic.com/xdata/images/hotel/square600/227887783.jpg?k=2d6f2afddf8fc1c4929718b79fe60e99259f272a6a3b0cedcae82e83cf79e584&o="
       ],
       "offer": {
         "site": "booking",
@@ -554,9 +454,7 @@
       "rating_tier": "good",
       "property_type": "hotel",
       "photos": [
-        {
-          "url": "https://cf.bstatic.com/xdata/images/hotel/square600/442261584.jpg?k=9627b5fb9ed791d07450c5d6622b497f1d14c47fe47687d1b2274b82ea2db26f&o="
-        }
+        "https://cf.bstatic.com/xdata/images/hotel/square600/442261584.jpg?k=9627b5fb9ed791d07450c5d6622b497f1d14c47fe47687d1b2274b82ea2db26f&o="
       ],
       "offer": {
         "site": "booking",
@@ -575,9 +473,7 @@
       "rating_tier": "excellent",
       "property_type": "hotel",
       "photos": [
-        {
-          "url": "https://cf.bstatic.com/xdata/images/hotel/square600/111815742.jpg?k=7498ce336ea2dee1ee8b1d78392b0b87be2bce5208e0a4d5bccc7e72983bbae0&o="
-        }
+        "https://cf.bstatic.com/xdata/images/hotel/square600/111815742.jpg?k=7498ce336ea2dee1ee8b1d78392b0b87be2bce5208e0a4d5bccc7e72983bbae0&o="
       ],
       "offer": {
         "site": "booking",
@@ -595,9 +491,7 @@
       "rating_tier": "excellent",
       "property_type": "hotel",
       "photos": [
-        {
-          "url": "https://cf.bstatic.com/xdata/images/hotel/square600/329451921.jpg?k=d83bfadd5352caf62b595eaa066e728267634e65f694b2ca34a368bde2ac016d&o="
-        }
+        "https://cf.bstatic.com/xdata/images/hotel/square600/329451921.jpg?k=d83bfadd5352caf62b595eaa066e728267634e65f694b2ca34a368bde2ac016d&o="
       ],
       "offer": {
         "site": "booking",
@@ -616,9 +510,7 @@
       "rating_tier": "excellent",
       "property_type": "hotel",
       "photos": [
-        {
-          "url": "https://cf.bstatic.com/xdata/images/hotel/square600/517298962.jpg?k=bb6d5759b4e47cd64b9f3da40c7ae0eb1447f42c20c3c4f8b6471b6e20c25623&o="
-        }
+        "https://cf.bstatic.com/xdata/images/hotel/square600/517298962.jpg?k=bb6d5759b4e47cd64b9f3da40c7ae0eb1447f42c20c3c4f8b6471b6e20c25623&o="
       ],
       "offer": {
         "site": "booking",
@@ -637,9 +529,7 @@
       "rating_tier": "excellent",
       "property_type": "vacation_rental",
       "photos": [
-        {
-          "url": "https://cf.bstatic.com/xdata/images/hotel/square600/296163267.jpg?k=27135001bc16fb2dde9dff2fc7e0bc056c272d1f526b92d278b90a72c746356f&o="
-        }
+        "https://cf.bstatic.com/xdata/images/hotel/square600/296163267.jpg?k=27135001bc16fb2dde9dff2fc7e0bc056c272d1f526b92d278b90a72c746356f&o="
       ],
       "offer": {
         "site": "booking",
@@ -658,9 +548,7 @@
       "rating_tier": "good",
       "property_type": "hotel",
       "photos": [
-        {
-          "url": "https://cf.bstatic.com/xdata/images/hotel/square600/371897947.jpg?k=38e9e34a683beb58fffdba763de4296a59d213df079edaaa3420b2d9dd94fa00&o="
-        }
+        "https://cf.bstatic.com/xdata/images/hotel/square600/371897947.jpg?k=38e9e34a683beb58fffdba763de4296a59d213df079edaaa3420b2d9dd94fa00&o="
       ],
       "offer": {
         "site": "booking",
@@ -679,9 +567,7 @@
       "rating_tier": "great",
       "property_type": "hotel",
       "photos": [
-        {
-          "url": "https://cf.bstatic.com/xdata/images/hotel/square600/494308627.jpg?k=edfa7ced565e9c0315406c70903a9e3467a64a01091210aa0212abab605213e1&o="
-        }
+        "https://cf.bstatic.com/xdata/images/hotel/square600/494308627.jpg?k=edfa7ced565e9c0315406c70903a9e3467a64a01091210aa0212abab605213e1&o="
       ],
       "offer": {
         "site": "booking",
@@ -700,9 +586,7 @@
       "rating_tier": "great",
       "property_type": "vacation_rental",
       "photos": [
-        {
-          "url": "https://cf.bstatic.com/xdata/images/hotel/square600/175410659.jpg?k=4342e5b869aebbba1ade3c9cc264eb0158567c59ddc99bec120fd9535e01a911&o="
-        }
+        "https://cf.bstatic.com/xdata/images/hotel/square600/175410659.jpg?k=4342e5b869aebbba1ade3c9cc264eb0158567c59ddc99bec120fd9535e01a911&o="
       ],
       "offer": {
         "site": "booking",
@@ -721,9 +605,7 @@
       "rating_tier": "good",
       "property_type": "hotel",
       "photos": [
-        {
-          "url": "https://cf.bstatic.com/xdata/images/hotel/square600/46060627.jpg?k=247afae49a6e41ac04ad942f71bb28f76d42bb178fabc7b732bff8b082190f09&o="
-        }
+        "https://cf.bstatic.com/xdata/images/hotel/square600/46060627.jpg?k=247afae49a6e41ac04ad942f71bb28f76d42bb178fabc7b732bff8b082190f09&o="
       ],
       "offer": {
         "site": "booking",
@@ -742,9 +624,7 @@
       "rating_tier": "great",
       "property_type": "hotel",
       "photos": [
-        {
-          "url": "https://cf.bstatic.com/xdata/images/hotel/square600/605875115.jpg?k=6d894a4caeade4eaf4ce08ab3eb89a0a992b48a8f8f20e7699991e90e09b8e53&o="
-        }
+        "https://cf.bstatic.com/xdata/images/hotel/square600/605875115.jpg?k=6d894a4caeade4eaf4ce08ab3eb89a0a992b48a8f8f20e7699991e90e09b8e53&o="
       ],
       "offer": {
         "site": "booking",
@@ -762,9 +642,7 @@
       "rating_tier": "good",
       "property_type": "hotel",
       "photos": [
-        {
-          "url": "https://cf.bstatic.com/xdata/images/hotel/square600/547150228.jpg?k=605a4f19d55634e462531feff3f28dc3e6bc5d3d5259b3e5dcc25fd9160e9739&o="
-        }
+        "https://cf.bstatic.com/xdata/images/hotel/square600/547150228.jpg?k=605a4f19d55634e462531feff3f28dc3e6bc5d3d5259b3e5dcc25fd9160e9739&o="
       ],
       "offer": {
         "site": "booking",
@@ -783,9 +661,7 @@
       "rating_tier": "good",
       "property_type": "hotel",
       "photos": [
-        {
-          "url": "https://cf.bstatic.com/xdata/images/hotel/square600/274544877.jpg?k=50ece42a49c099913a484e97a64dab55459490c044c3f39bb845c6ae7d84bf23&o="
-        }
+        "https://cf.bstatic.com/xdata/images/hotel/square600/274544877.jpg?k=50ece42a49c099913a484e97a64dab55459490c044c3f39bb845c6ae7d84bf23&o="
       ],
       "offer": {
         "site": "booking",
@@ -804,9 +680,7 @@
       "rating_tier": "good",
       "property_type": "hotel",
       "photos": [
-        {
-          "url": "https://cf.bstatic.com/xdata/images/hotel/square600/931811478.jpg?k=d42924938877a24b2b55ad9262133502e107e745349c15eb5c96b125b2bea811&o="
-        }
+        "https://cf.bstatic.com/xdata/images/hotel/square600/931811478.jpg?k=d42924938877a24b2b55ad9262133502e107e745349c15eb5c96b125b2bea811&o="
       ],
       "offer": {
         "site": "booking",
@@ -825,9 +699,7 @@
       "rating_tier": "fair",
       "property_type": "hotel",
       "photos": [
-        {
-          "url": "https://cf.bstatic.com/xdata/images/hotel/square600/919761237.jpg?k=1dbace65cc3f7e273f3f71f387752ab0742e8175312c69ab74034f69b67755a9&o="
-        }
+        "https://cf.bstatic.com/xdata/images/hotel/square600/919761237.jpg?k=1dbace65cc3f7e273f3f71f387752ab0742e8175312c69ab74034f69b67755a9&o="
       ],
       "offer": {
         "site": "booking",
@@ -846,9 +718,7 @@
       "rating_tier": "excellent",
       "property_type": "hotel",
       "photos": [
-        {
-          "url": "https://cf.bstatic.com/xdata/images/hotel/square600/600724270.jpg?k=105b51d6ede0e7df29e415cd327a4739f5d731e141c7745bac9a06427fdce313&o="
-        }
+        "https://cf.bstatic.com/xdata/images/hotel/square600/600724270.jpg?k=105b51d6ede0e7df29e415cd327a4739f5d731e141c7745bac9a06427fdce313&o="
       ],
       "offer": {
         "site": "booking",
@@ -867,21 +737,11 @@
       "rating_tier": "excellent",
       "property_type": "vacation_rental",
       "photos": [
-        {
-          "url": "https://a0.muscache.com/im/pictures/hosting/Hosting-U3RheVN1cHBseUxpc3Rpbmc6MTA2Nzk4MTAwNzAzNDc2MTE1OQ%3D%3D/original/be09195d-9bcf-423f-a6d2-f30229465a28.jpeg"
-        },
-        {
-          "url": "https://a0.muscache.com/im/pictures/hosting/Hosting-U3RheVN1cHBseUxpc3Rpbmc6MTA2Nzk4MTAwNzAzNDc2MTE1OQ%3D%3D/original/63b3d0dd-8478-4464-90a1-45abd8f48df6.jpeg"
-        },
-        {
-          "url": "https://a0.muscache.com/im/pictures/hosting/Hosting-U3RheVN1cHBseUxpc3Rpbmc6MTA2Nzk4MTAwNzAzNDc2MTE1OQ%3D%3D/original/3ac63de8-d284-4d46-9f50-8dc7e57f89bf.jpeg"
-        },
-        {
-          "url": "https://a0.muscache.com/im/pictures/hosting/Hosting-U3RheVN1cHBseUxpc3Rpbmc6MTA2Nzk4MTAwNzAzNDc2MTE1OQ%3D%3D/original/de76a386-52a9-4ad9-8bf6-d7cba3e7213f.jpeg"
-        },
-        {
-          "url": "https://a0.muscache.com/im/pictures/hosting/Hosting-1067981007034761159/original/b49f85d4-1502-4646-974a-fe2852511739.jpeg"
-        }
+        "https://a0.muscache.com/im/pictures/hosting/Hosting-U3RheVN1cHBseUxpc3Rpbmc6MTA2Nzk4MTAwNzAzNDc2MTE1OQ%3D%3D/original/be09195d-9bcf-423f-a6d2-f30229465a28.jpeg",
+        "https://a0.muscache.com/im/pictures/hosting/Hosting-U3RheVN1cHBseUxpc3Rpbmc6MTA2Nzk4MTAwNzAzNDc2MTE1OQ%3D%3D/original/63b3d0dd-8478-4464-90a1-45abd8f48df6.jpeg",
+        "https://a0.muscache.com/im/pictures/hosting/Hosting-U3RheVN1cHBseUxpc3Rpbmc6MTA2Nzk4MTAwNzAzNDc2MTE1OQ%3D%3D/original/3ac63de8-d284-4d46-9f50-8dc7e57f89bf.jpeg",
+        "https://a0.muscache.com/im/pictures/hosting/Hosting-U3RheVN1cHBseUxpc3Rpbmc6MTA2Nzk4MTAwNzAzNDc2MTE1OQ%3D%3D/original/de76a386-52a9-4ad9-8bf6-d7cba3e7213f.jpeg",
+        "https://a0.muscache.com/im/pictures/hosting/Hosting-1067981007034761159/original/b49f85d4-1502-4646-974a-fe2852511739.jpeg"
       ],
       "offer": {
         "site": "airbnb",
@@ -899,21 +759,11 @@
       "rating_tier": "excellent",
       "property_type": "vacation_rental",
       "photos": [
-        {
-          "url": "https://a0.muscache.com/im/pictures/hosting/Hosting-1688367344401847412/original/34fa70b4-10d1-406f-95b0-51c5292b9a6e.jpeg"
-        },
-        {
-          "url": "https://a0.muscache.com/im/pictures/hosting/Hosting-1688367344401847412/original/6f71ff1e-0f9e-408a-afac-fecf2a28bebe.jpeg"
-        },
-        {
-          "url": "https://a0.muscache.com/im/pictures/hosting/Hosting-1688367344401847412/original/32ddb295-5175-441c-9f48-032cd061ff93.jpeg"
-        },
-        {
-          "url": "https://a0.muscache.com/im/pictures/hosting/Hosting-1688367344401847412/original/95e1e4c9-c667-4e54-bb53-ad5453cf4994.jpeg"
-        },
-        {
-          "url": "https://a0.muscache.com/im/pictures/hosting/Hosting-1688367344401847412/original/16865b26-4cef-44ca-99a7-6762020c0de7.jpeg"
-        }
+        "https://a0.muscache.com/im/pictures/hosting/Hosting-1688367344401847412/original/34fa70b4-10d1-406f-95b0-51c5292b9a6e.jpeg",
+        "https://a0.muscache.com/im/pictures/hosting/Hosting-1688367344401847412/original/6f71ff1e-0f9e-408a-afac-fecf2a28bebe.jpeg",
+        "https://a0.muscache.com/im/pictures/hosting/Hosting-1688367344401847412/original/32ddb295-5175-441c-9f48-032cd061ff93.jpeg",
+        "https://a0.muscache.com/im/pictures/hosting/Hosting-1688367344401847412/original/95e1e4c9-c667-4e54-bb53-ad5453cf4994.jpeg",
+        "https://a0.muscache.com/im/pictures/hosting/Hosting-1688367344401847412/original/16865b26-4cef-44ca-99a7-6762020c0de7.jpeg"
       ],
       "offer": {
         "site": "airbnb",
@@ -932,21 +782,11 @@
       "rating_tier": "excellent",
       "property_type": "vacation_rental",
       "photos": [
-        {
-          "url": "https://a0.muscache.com/im/pictures/hosting/Hosting-1513028877261441082/original/0c770a4a-7df7-432e-853b-8640295a1c92.jpeg"
-        },
-        {
-          "url": "https://a0.muscache.com/im/pictures/hosting/Hosting-1513028877261441082/original/4629aa71-0219-4768-8666-c49c0677918e.jpeg"
-        },
-        {
-          "url": "https://a0.muscache.com/im/pictures/hosting/Hosting-1531029466538236051/original/711431f9-6fba-479b-b687-9031c6ac7df6.jpeg"
-        },
-        {
-          "url": "https://a0.muscache.com/im/pictures/hosting/Hosting-1513028877261441082/original/74399b32-4e1d-4fae-8dd4-661cb5b3d3f6.jpeg"
-        },
-        {
-          "url": "https://a0.muscache.com/im/pictures/hosting/Hosting-1513028877261441082/original/67270794-45d0-4bd9-b33d-62ccf077e147.jpeg"
-        }
+        "https://a0.muscache.com/im/pictures/hosting/Hosting-1513028877261441082/original/0c770a4a-7df7-432e-853b-8640295a1c92.jpeg",
+        "https://a0.muscache.com/im/pictures/hosting/Hosting-1513028877261441082/original/4629aa71-0219-4768-8666-c49c0677918e.jpeg",
+        "https://a0.muscache.com/im/pictures/hosting/Hosting-1531029466538236051/original/711431f9-6fba-479b-b687-9031c6ac7df6.jpeg",
+        "https://a0.muscache.com/im/pictures/hosting/Hosting-1513028877261441082/original/74399b32-4e1d-4fae-8dd4-661cb5b3d3f6.jpeg",
+        "https://a0.muscache.com/im/pictures/hosting/Hosting-1513028877261441082/original/67270794-45d0-4bd9-b33d-62ccf077e147.jpeg"
       ],
       "offer": {
         "site": "airbnb",

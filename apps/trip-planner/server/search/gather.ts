@@ -7,9 +7,9 @@ import { readBrief, missingForStay, missingForTravel } from "./brief";
 import { mergeCandidates } from "./dedupe";
 import { toIata } from "./iata";
 import { applyFilters, barTen, MIN_REVIEWS } from "./filters";
-import { deepLook, needsLook } from "./deep";
+import { deepLook, needsLook, approvedSpots } from "./deep";
 import { sellerSite } from "./sdk-adapter";
-import { normaliseRating, cleanPhotos, cleanReviews } from "./intake";
+import { normaliseRating, cleanPhotos, cleanReviews, unionPhotos } from "./intake";
 import { rankStays, rankTravel, nightsOf } from "./rank";
 import { search_runs, candidates, rejections } from "./schema";
 import { tellRunDone } from "./shortlist";
@@ -78,7 +78,8 @@ const JSON_COLS = ["offers", "photos", "recent_reviews", "trip"] as const;
 
 function rowsOf(kit: K, run_id: string): CandidateRow[] {
   return (kit.db.select().from(candidates).where(eq(candidates.run_id, run_id)).all() as any[]).map((r) => ({
-    ...r, offers: parse(r.offers, []), photos: parse(r.photos, []), recent_reviews: parse(r.recent_reviews, []), trip: parse(r.trip, null),
+    // cleanPhotos reads older `{ url, room }` rows as links too.
+    ...r, offers: parse(r.offers, []), photos: cleanPhotos(parse(r.photos, [])), recent_reviews: parse(r.recent_reviews, []), trip: parse(r.trip, null),
   }));
 }
 
@@ -286,10 +287,10 @@ async function startLook(kit: K, deps: SearchDeps, run_id: string, want: Candida
 
 /**
  * Drop, look closer and rank the run's candidates, then write every row's outcome back.
- * First phase: filters (rejections of the run's kinds count) → deep look (stays). When stay finalists lack a number,
- * room photos or reviews, ONE look-closer job is woken and the run waits (`looking`); else (or when no job could be
+ * First phase: filters (rejections of the run's kinds count) → deep look (stays). When stay finalists lack a number
+ * or have fewer than three photos, ONE look-closer job is woken and the run waits (`looking`); else (or when no job could be
  * woken) rankStays / rankTravel (per direction) at once. Phase `after_look` ranks what the look brought (rankLooked).
- * No model (or a failed call) still ranks, in code, and says the photos were not checked.
+ * No model (or a failed call, or a finalist with no photos) still ranks, in code, and says the photos were not checked.
  */
 export async function rankRun(kit: K, deps: SearchDeps, run: Record<string, any>, phase: "first" | "after_look" = "first"): Promise<"looking" | void> {
   const b = readBrief(kit as Pick<Kit, "db">);
@@ -318,7 +319,7 @@ export async function rankRun(kit: K, deps: SearchDeps, run: Record<string, any>
       writeOutcome(kit, rows, withDropped(looked));
       if (await startLook(kit, deps, run.id, want)) return "looking";
     }
-    ranked = [...await rankStays(finalists, b, deps.model), ...looked.filter((c) => c.state !== "finalist")];
+    ranked = [...await rankStays(finalists, b, deps.model, approvedSpots(kit as Pick<Kit, "db">)), ...looked.filter((c) => c.state !== "finalist")];
   } else {
     // Each direction ranked on its own: five ways out and five ways home.
     ranked = rankTravel(passed.map((c) => ({ ...c, state: "finalist" })), b as any);
@@ -346,7 +347,7 @@ async function rankLooked(kit: K, deps: SearchDeps, run: Record<string, any>, b:
   let pool = kept;
   if (!pool.length) pool = failed.filter((f) => f.reason === "few_reviews").map((f) => ({ ...f.c, labels: [...labelsOf(f.c), "few_reviews"] }));
   const inPool = new Set(pool.map((c) => c.id));
-  const out = new Map<string, CandidateRow>((await rankStays(pool, b, deps.model)).map((c) => [c.id!, c]));
+  const out = new Map<string, CandidateRow>((await rankStays(pool, b, deps.model, approvedSpots(kit as Pick<Kit, "db">))).map((c) => [c.id!, c]));
   for (const f of failed) if (!inPool.has(f.c.id)) out.set(f.c.id!, { ...f.c, state: "dropped", reason: f.reason, rank: null, why: null });
   writeOutcome(kit, rows, out);
 }
@@ -419,7 +420,7 @@ const numOr = (x: unknown): number | undefined => (typeof x === "number" && Numb
 
 /**
  * The look-closer job's details for a run's finalists. A seller-page number (out of 10 by normaliseRating) replaces a
- * tier-only rating, or one from fewer reviews, with rating_site the site read; photos (web links only) and reviews are
+ * tier-only rating, or one from fewer reviews, with rating_site the site read; photos (https links, at most 12) and reviews are
  * unioned; cancellation set. Items for unknown or non-finalist ids, or without a site, are skipped.
  * `done` (or the deadline) ranks the run.
  */
@@ -445,11 +446,7 @@ export async function addDetails(kit: K, deps: SearchDeps, input: { run_id: stri
         Object.assign(c, set);
       }
     }
-    const photos = [...c.photos];
-    for (const p of cleanPhotos(x.photos)) {
-      const i = photos.findIndex((q) => q.url === p.url);
-      if (i < 0) photos.push(p); else if (p.room) photos[i] = { ...photos[i], room: true };
-    }
+    const photos = unionPhotos(c.photos, x.photos);
     const reviews = [...c.recent_reviews];
     for (const v of cleanReviews(x.recent_reviews)) if (!reviews.some((r) => r.text === v.text)) reviews.push(v);
     // Later items for the same option in this batch build on this one.

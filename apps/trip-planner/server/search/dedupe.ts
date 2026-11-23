@@ -1,6 +1,6 @@
-import { normaliseRating } from "./intake";
+import { normaliseRating, unionPhotos } from "./intake";
 import { sellerSite } from "./sdk-adapter";
-import { RATING_TIERS, type CandidateInput, type CandidateRow, type Offer, type Photo, type RecentReview, type RatingTier } from "./types";
+import { RATING_TIERS, type CandidateInput, type CandidateRow, type Offer, type RecentReview, type RatingTier } from "./types";
 
 const DROP = new Set(["hotel", "resort", "the", "by", "and", "homestay", "villa"]);
 const SAME_PLACE_M = 150;
@@ -50,7 +50,7 @@ function fold(row: CandidateRow, inc: CandidateInput): CandidateRow {
   const out: CandidateRow = {
     ...row,
     offers,
-    photos: union<Photo>(row.photos, inc.photos ?? [], (p) => p.url, (x, y) => (x.room || y.room ? { ...x, room: true } : x)),
+    photos: unionPhotos(row.photos, inc.photos),
     recent_reviews: union<RecentReview>(row.recent_reviews, inc.recent_reviews ?? [], (r) => r.text),
     lat: row.lat ?? inc.lat ?? null,
     lng: row.lng ?? inc.lng ?? null,

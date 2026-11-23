@@ -3,42 +3,35 @@
 // excellent 9, great 8) high first, then cheapest price, marks the top 15 `finalist` and the rest `dropped` with reason
 // `not_top`, and returns the full list (finalists first, in rank order). It also sets `minutes_to_activities` (mean
 // travel minutes to approved activities that have coordinates, else null). The seller-page numbers, photos and reviews
-// come from the agent's look-closer job (gather.ts); `needsLook` says which finalists want one. Flights and trains get
+// come from the agent's look-closer job (gather.ts); `needsLook` says which finalists want one (no number, or under 3 photos). Flights and trains get
 // no look and no minutes. Persisting the result is the caller's job.
 import { eq } from "drizzle-orm";
 import type { Kit } from "@flock/app-kit";
 import { activities } from "./schema";
 import type { CandidateRow } from "./types";
 import { selectFinalists } from "./finalists";
+import { travelMinutes, hasCoords, type Point, type Spot } from "./travel";
 
-const ROOM_PHOTOS_WANTED = 3;
-const KMH = 30;
-const DETOUR = 1.4;
+const PHOTOS_WANTED = 3;
 
-type Point = { lat: number; lng: number };
+export { travelMinutes } from "./travel";
 
-/** Minutes by road between two points: straight-line km x 1.4 detour at 30 km/h. */
-export function travelMinutes(a: Point, b: Point): number {
-  const rad = (d: number) => (d * Math.PI) / 180;
-  const dLat = rad(b.lat - a.lat), dLng = rad(b.lng - a.lng);
-  const h = Math.sin(dLat / 2) ** 2 + Math.cos(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.sin(dLng / 2) ** 2;
-  const km = 2 * 6371 * Math.asin(Math.sqrt(h));
-  return Math.round((km * DETOUR) / KMH * 60);
+/** Approved activities that have coordinates, with their names (the why line names the nearest). */
+export function approvedSpots(kit: Pick<Kit, "db">): Spot[] {
+  return (kit.db.select().from(activities).where(eq(activities.status, "approved")).all() as any[])
+    .filter((a): boolean => hasCoords(a)).map((a) => ({ name: String(a.name), lat: a.lat as number, lng: a.lng as number }));
 }
 
-const hasCoords = (p: { lat?: number | null; lng?: number | null }): p is Point => typeof p.lat === "number" && typeof p.lng === "number";
-
-/** A stay finalist wants a look at its seller pages when it lacks a numeric rating, three room photos or recent reviews. */
+/** A stay finalist wants a look at its seller pages when it lacks a numeric rating or has fewer than three photos (any photos). */
 export function needsLook(c: CandidateRow): boolean {
   if (c.kind !== "stay") return false;
-  const roomPhotos = c.photos.filter((p) => p.room === true).length;
-  return c.rating == null || roomPhotos < ROOM_PHOTOS_WANTED || c.recent_reviews.length === 0;
+  return c.rating == null || c.photos.length < PHOTOS_WANTED;
 }
 
 export async function deepLook(kit: Pick<Kit, "db">, passed: CandidateRow[]): Promise<CandidateRow[]> {
   const { top, rest } = selectFinalists(passed);
 
-  const spots = (kit.db.select().from(activities).where(eq(activities.status, "approved")).all() as any[]).filter(hasCoords) as Point[];
+  const spots: Point[] = approvedSpots(kit);
   const finalists = top.map((c): CandidateRow => {
     let minutes: number | null = null;
     if (c.kind === "stay" && spots.length && hasCoords(c)) {

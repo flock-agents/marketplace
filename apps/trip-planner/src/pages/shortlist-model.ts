@@ -1,10 +1,12 @@
 // The Options page's words, worked out from a candidate row: pure, so tests/shortlist-model.test.ts checks them.
 import type { CandidateRow, Offer } from "../../server/search/types";
 import { siteName, siteNames, inWords } from "../../server/search/sites";
+import { cleanPhotos } from "../../server/search/intake";
 
 export interface ShortlistCard {
   title: string;
-  photo?: string;
+  /** Every photo we got (Parallel's and the agent's), https links, at most 12; empty for none. */
+  photos: string[];
   /** "8.9 · 1,240 reviews" (out of 10). */
   rating?: string;
   /** Stays "₹6,800/night · ₹20,400 total"; flights and trains "₹5,800/person · ₹23,200 total". */
@@ -43,18 +45,17 @@ export function buildCard(c: CandidateRow, nights: number, budget?: number, trav
       price = travellers && travellers > 0 ? `${rupees(best.price_total / travellers)}/person · ${total}` : total;
     }
   }
-  const photos = c.photos ?? [];
-  const photo = (photos.find((p) => p.room) ?? photos[0])?.url;
+  // Links, or the older `{ url, room }` objects, as links.
+  const photos = cleanPhotos(c.photos);
   const rating = typeof c.rating === "number" ? (typeof c.reviews === "number" && c.reviews > 0 ? `${ratingText(c.rating)} · ${count(c.reviews)} reviews` : ratingText(c.rating)) : undefined;
   const points = offers.find((o) => o.points_price)?.points_price;
   const cancellation = best?.cancellation ?? (typeof c.cancellation === "string" && c.cancellation ? c.cancellation : undefined);
   const site = best ? siteName(best.site) : "";
   const labels = (Array.isArray(c.labels) ? (c.labels as string[]) : []).map(chipText).filter(Boolean);
   const out: ShortlistCard = {
-    title: c.name ?? "", price, site, other_sites: siteNames(offers.slice(1).map((o) => o.site)).filter((s) => s !== site),
+    title: c.name ?? "", photos, price, site, other_sites: siteNames(offers.slice(1).map((o) => o.site)).filter((s) => s !== site),
     why: typeof c.why === "string" ? c.why : "", labels, url: best?.url ?? "",
   };
-  if (photo) out.photo = photo;
   if (rating) out.rating = rating;
   if (points) out.points = points;
   if (cancellation) out.cancellation = cancellation;

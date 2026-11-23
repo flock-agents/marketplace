@@ -220,7 +220,7 @@ describe("gather", () => {
 const rated = (name: string, perNight: number, o: Partial<CandidateInput> = {}): CandidateInput => ({
   kind: "stay", name, rating: 4.5, rating_scale: 5, reviews: 120,
   offer: { site: "google", price_total: perNight * 4, url: `https://g/${encodeURIComponent(name)}` },
-  photos: [{ url: `https://img/${encodeURIComponent(name)}/room.jpg`, room: true }], ...o,
+  photos: [`https://img/${encodeURIComponent(name)}/room.jpg`], ...o,
 });
 const SEVEN = ["Alpha", "Bravo", "Charlie", "Delta", "Echo", "Foxtrot", "Golf"].map((n, i) => rated(`${n} Stay`, 4000 + i * 200));
 const stayApi = () => fakeApi({ hotels: async () => ({ ok: true, items: [
@@ -248,7 +248,8 @@ describe("site-job intake", () => {
     const rows = Object.fromEntries(cands(run_id).map((r) => [r.name, r]));
     expect([rows.Lakeview.lat, rows.Lakeview.lng, rows.Lakeview.rating_tier, rows.Lakeview.property_token, rows.Lakeview.reviews]).toEqual([null, 77.06, null, null, null]);
     expect([JSON.parse(rows.Lakeview.photos), JSON.parse(rows.Lakeview.recent_reviews)]).toEqual([[], []]);
-    expect(JSON.parse(rows["Hill Top"].photos)).toEqual([{ url: "https://b/h1.jpg" }, { url: "http://b/h2.jpg", room: true }]);
+    // Links only, https only (plain http is dropped too).
+    expect(JSON.parse(rows["Hill Top"].photos)).toEqual(["https://b/h1.jpg"]);
   });
 
   it("a rating without a scale is read on the site's scale; off the scale is dropped, the item kept", async () => {
@@ -347,7 +348,7 @@ describe("ranking a finished run", () => {
       expect(JSON.parse(r.labels)).toContain("photos_unchecked");
       expect(r.why).toEndWith("Photos not checked.");
     }
-    expect(rowsByName(cands(run_id))["Alpha Stay"].why).toBe("9/10 from 120 reviews · ₹4,000/night (₹2,000 under budget). Photos not checked.");
+    expect(rowsByName(cands(run_id))["Alpha Stay"].why).toBe("9 on Google · ₹2,000 under budget. Photos not checked.");
   });
 
   it("the model's room photos decide among equals and are kept", async () => {
@@ -361,7 +362,7 @@ describe("ranking a finished run", () => {
     brief(kit, { stay_sites: ["google"] });
     const { run_id } = await startSearch(kit, deps, "stay") as any;
     expect(calls.length).toBe(1);
-    // Eight pass the filters (Shabby Lodge's 7/10 does not), one room photo each.
+    // Eight pass the filters (Shabby Lodge's 7/10 does not), one photo each.
     expect(calls[0].images.length).toBe(8);
     const golf = rowsByName(cands(run_id))["Golf Stay"];
     expect([golf.state, golf.rank, golf.why, JSON.parse(golf.labels)]).toEqual(["shown", 1, "Rooms at Golf Stay.", []]);

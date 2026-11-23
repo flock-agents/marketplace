@@ -80,8 +80,8 @@ export function hotelToCandidates(o: any, q: { place: string; check_in: string; 
   if (typeof o.lat === "number" && typeof o.lng === "number") { base.lat = o.lat; base.lng = o.lng; }
   if (isTier(o.rating_tier)) base.rating_tier = o.rating_tier;
   if (o.property_type === "hotel" || o.property_type === "vacation_rental") base.property_type = o.property_type;
-  // Which photo shows a room is unknown from the API: `room` is left unset (the look-closer job says).
-  const photos = (Array.isArray(o.images) ? o.images : []).filter((u: unknown) => typeof u === "string" && u).map((url: string) => ({ url }));
+  // Parallel's images, as links (https only, at most 12): the photo check looks at them with the agent's own.
+  const photos: string[] = [...new Set<string>((Array.isArray(o.images) ? o.images : []).filter((u: unknown): u is string => typeof u === "string" && u.startsWith("https://")))].slice(0, 12);
   if (photos.length) base.photos = photos;
   const priced = (x: any) => {
     const perNight = num(x?.price_per_night);
