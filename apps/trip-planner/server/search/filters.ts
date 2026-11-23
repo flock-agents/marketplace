@@ -25,16 +25,16 @@ function barTen(site: string | null): number {
 }
 
 const KEYWORDS: Record<string, string[]> = {
-  kid_friendly: ["kid", "child", "family"],
+  kid_friendly: ["kid", "child", "family", "families"],
   pool: ["pool"],
   breakfast: ["breakfast"],
-  elder_friendly: ["elder", "senior", "accessible", "lift", "elevator"],
+  elder_friendly: ["elder", "elderly", "senior", "accessible", "lift", "elevator"],
 };
 
 function hasMustHave(c: CandidateRow, m: string): boolean {
-  if (m === "free_cancellation") return c.offers.some((o) => /free/i.test(o.cancellation ?? ""));
+  if (m === "free_cancellation") return c.offers.some((o) => /\bfree\b/i.test(o.cancellation ?? ""));
   const hay = [c.name ?? "", ...c.recent_reviews.map((r) => r.text), ...(Array.isArray(c.labels) ? (c.labels as unknown[]).map(String) : [])].join(" ").toLowerCase();
-  return (KEYWORDS[m] ?? [m.replace(/_/g, " ")]).some((k) => hay.includes(k));
+  return (KEYWORDS[m] ?? [m.replace(/_/g, " ")]).some((k) => new RegExp(`\\b${k}(?:s|ren)?\\b`, "i").test(hay));
 }
 
 /** Cheapest offer's price per night (stays) or per traveller (flights/trains). No price = Infinity (counts as over budget). */
@@ -70,16 +70,7 @@ export function applyFilters(cands: CandidateRow[], brief: BriefLike, rejected: 
   const live: CandidateRow[] = [];
   for (const c of cands) (rejected.has(c.key) ? drop(c, "rejected") : live.push(c));
 
-  const within: CandidateRow[] = [];
-  const over: { c: CandidateRow; by: number }[] = [];
-  for (const c of live) {
-    const limit = c.kind === "stay" ? brief.stay_budget_per_night : brief.flight_budget_per_person;
-    const price = unitPrice(c, nights, travellers);
-    if (limit == null || price <= limit) within.push(c);
-    else over.push({ c, by: price - limit });
-  }
-
-  /** First failing stage, or null. `reviewsOnly` is true when it failed just on trust. */
+  /** First failing stage, or null. `untrusted` is true when it failed just on trust. */
   const stage = (c: CandidateRow): { reason: Dropped["reason"] | null; untrusted: boolean } => {
     if (c.kind !== "stay") return { reason: null, untrusted: false };
     if (c.rating != null && c.rating < barTen(c.rating_site)) return { reason: "rating", untrusted: false };
@@ -89,7 +80,6 @@ export function applyFilters(cands: CandidateRow[], brief: BriefLike, rejected: 
     return { reason: null, untrusted: false };
   };
   const mustOk = (c: CandidateRow) => c.kind !== "stay" || musts.every((m) => hasMustHave(c, m));
-
   const run = (pool: CandidateRow[]) => {
     const ok: CandidateRow[] = [];
     const fail: { c: CandidateRow; reason: Dropped["reason"]; untrusted: boolean }[] = [];
@@ -100,31 +90,46 @@ export function applyFilters(cands: CandidateRow[], brief: BriefLike, rejected: 
     return { ok, fail };
   };
 
-  const passedSet = new Map<string, CandidateRow>();
-  if (within.length) {
-    const { ok, fail } = run(within);
-    if (ok.length) {
-      for (const c of ok) passedSet.set(idOf(c), c);
-      for (const f of fail) drop(f.c, f.reason);
-    } else {
-      for (const f of fail) {
-        if (f.untrusted && mustOk(f.c)) passedSet.set(idOf(f.c), withLabel(f.c, "few_reviews"));
-        else drop(f.c, f.untrusted ? "must_have" : f.reason);
-      }
+  /** The whole pipeline (budget, stages, both fallbacks) for one group, so stays and travel never share a fallback. */
+  const group = (pool0: CandidateRow[]): CandidateRow[] => {
+    const within: CandidateRow[] = [];
+    const over: { c: CandidateRow; by: number }[] = [];
+    for (const c of pool0) {
+      const limit = c.kind === "stay" ? brief.stay_budget_per_night : brief.flight_budget_per_person;
+      const price = unitPrice(c, nights, travellers);
+      if (limit == null || price <= limit) within.push(c);
+      else over.push({ c, by: price - limit }); // unpriced: by = Infinity
     }
-    for (const o of over) drop(o.c, "over_budget");
-  } else if (over.length) {
-    const { ok } = run(over.map((o) => o.c));
-    const okIds = new Set(ok.map(idOf));
-    const strict = over.filter((o) => okIds.has(idOf(o.c)));
-    const pick = (strict.length ? strict : over).slice().sort((a, b) => a.by - b.by).slice(0, KEEP_OVER);
-    for (const p of pick) passedSet.set(idOf(p.c), withLabel(p.c, "over_budget"));
-    for (const o of over) if (!passedSet.has(idOf(o.c))) drop(o.c, "over_budget");
-  }
+    const passedSet = new Map<string, CandidateRow>();
+    if (within.length) {
+      const { ok, fail } = run(within);
+      if (ok.length) {
+        for (const c of ok) passedSet.set(idOf(c), c);
+        for (const f of fail) drop(f.c, f.reason);
+      } else {
+        for (const f of fail) {
+          if (f.untrusted && mustOk(f.c)) passedSet.set(idOf(f.c), withLabel(f.c, "few_reviews"));
+          else drop(f.c, f.untrusted ? "must_have" : f.reason);
+        }
+      }
+      for (const o of over) drop(o.c, "over_budget");
+      return pool0.filter((c) => passedSet.has(idOf(c))).map((c) => passedSet.get(idOf(c))!);
+    }
+    if (over.length) {
+      const okIds = new Set(run(over.map((o) => o.c)).ok.map(idOf));
+      let cand = over.filter((o) => okIds.has(idOf(o.c)));
+      if (!cand.length) cand = over;
+      // Unpriced rows only when nothing priced exists; closest first, unpriced last.
+      const priced = cand.filter((o) => Number.isFinite(o.by));
+      if (priced.length) cand = priced;
+      const pick = cand.slice().sort((a, b) => (Number.isFinite(a.by) ? a.by : Number.MAX_VALUE) - (Number.isFinite(b.by) ? b.by : Number.MAX_VALUE)).slice(0, KEEP_OVER);
+      for (const p of pick) passedSet.set(idOf(p.c), withLabel(p.c, "over_budget"));
+      for (const o of over) if (!passedSet.has(idOf(o.c))) drop(o.c, "over_budget");
+      return pick.map((p) => passedSet.get(idOf(p.c))!);
+    }
+    return [];
+  };
 
-  // Keep input order for passed, except the over-budget fallback which is closest first.
-  const passed = within.length
-    ? cands.filter((c) => passedSet.has(idOf(c))).map((c) => passedSet.get(idOf(c))!)
-    : [...passedSet.values()];
+  const passed = [...group(live.filter((c) => c.kind === "stay")), ...group(live.filter((c) => c.kind !== "stay"))];
   return { passed, dropped: cands.filter((c) => dropped.has(idOf(c))).map((c) => dropped.get(idOf(c))!) };
 }

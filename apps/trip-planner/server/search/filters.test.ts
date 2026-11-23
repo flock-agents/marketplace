@@ -80,4 +80,32 @@ describe("filters", () => {
     expect(ids(r.passed).sort()).toEqual(["f1", "f3"]);
     expect(r.dropped).toEqual([{ id: "f2", reason: "over_budget" }]);
   });
+  const over = (i: number, extra: any = {}) => stay({ id: `o${i}`, key: `o${i}`, offers: [{ site: "booking.com", price_total: 2 * (5000 + i * 1000), url: "u" }], ...extra });
+  test("stays and travel fall back separately", () => {
+    const r = applyFilters([over(4), over(1), over(3), over(2), flight(5000, "f")], brief, new Set(), 2);
+    expect(ids(r.passed)).toEqual(["o1", "o2", "o3", "f"]);
+    expect((r.passed[3].labels ?? []) as string[]).not.toContain("over_budget");
+  });
+  test("over budget and failing rating and must-haves still keeps three closest", () => {
+    const b = { ...brief, must_haves: ["pool"] };
+    const r = applyFilters([over(4, { rating: 5 }), over(1, { rating: 5 }), over(3, { reviews: 2 }), over(2, { rating: 5 })], b, new Set(), 2);
+    expect(ids(r.passed)).toEqual(["o1", "o2", "o3"]);
+    expect(r.passed.every((c) => (c.labels as string[]).includes("over_budget"))).toBe(true);
+  });
+  test("two over-budget stays are both kept", () => {
+    const r = applyFilters([over(2), over(1)], brief, new Set(), 2);
+    expect(ids(r.passed)).toEqual(["o1", "o2"]);
+    expect(r.dropped).toEqual([]);
+  });
+  test("unpriced rows are skipped when a priced over-budget row exists", () => {
+    const np = stay({ id: "np", offers: [{ site: "booking.com", url: "u" }] });
+    const r = applyFilters([np, over(1)], brief, new Set(), 2);
+    expect(ids(r.passed)).toEqual(["o1"]);
+    expect(r.dropped).toEqual([{ id: "np", reason: "over_budget" }]);
+  });
+  test("must-have words match on word boundaries", () => {
+    const b = { ...brief, must_haves: ["elder_friendly"] };
+    const r = applyFilters([stay({ id: "bad", name: "Splifted Elderberry Inn" }), stay({ id: "good", name: "Hill Lift Lodge" })], b, new Set(), 2);
+    expect(ids(r.passed)).toEqual(["good"]);
+  });
 });
