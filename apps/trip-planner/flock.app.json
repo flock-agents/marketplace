@@ -25,8 +25,8 @@
   },
   "assemble": true,
   "pages": ["itinerary", "map", "bookings"],
-  "tables": ["stops"],
-  "privateTables": ["bookings", "places", "status_checks"],
+  "tables": ["stops", "activities"],
+  "privateTables": ["bookings", "places", "status_checks", "brief", "search_runs", "candidates", "rejections"],
   "objects": ["plane"],
   "nav": "auto",
   "chat": "side",
@@ -42,6 +42,15 @@
     { "key": "destination", "type": "string", "scope": "owner", "default": "", "label": "Main town of the trip, used when a place cannot be found" },
     { "key": "timezone", "type": "string", "scope": "owner", "default": "Asia/Kolkata", "label": "Time zone used for \"now\"" }
   ],
+  "agentInterface": {
+    "intents": [],
+    "operations": [
+      {
+        "name": "set_brief",
+        "description": "Save or change the trip brief (only fields sent change, null clears): {place?, start_date?, end_date?, adults?, children_ages?[], stay_budget_per_night?, flight_budget_per_person?, stay_kinds?[], stay_sites?[], travel_sites?[], must_haves?[], must_dos?[], from_place?, travel_modes?[]}. Returns {said, missing}."
+      }
+    ]
+  },
   "useCases": {
     "for": [
       "One trip on a day-by-day itinerary: flights, trains, transit, stays, activities and food",

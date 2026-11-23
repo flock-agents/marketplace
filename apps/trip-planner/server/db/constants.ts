@@ -20,6 +20,10 @@ export const PRIVATE_TABLES = {
   bookings: "write through POST <api>/bookings/import (operation add_booking)",
   places: "the app's geocode cache",
   status_checks: "write through operation record_status",
+  brief: "the trip brief: GET/POST <api>/brief (operation set_brief)",
+  search_runs: "server-only record of each search run",
+  candidates: "server-only options a search found",
+  rejections: "server-only options the family said no to",
 };
 
 /** The columns the server derives, never the page or an import. */

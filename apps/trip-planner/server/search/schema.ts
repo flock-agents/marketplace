@@ -1,0 +1,76 @@
+import { sqliteTable, text, integer, real, unique } from "drizzle-orm/sqlite-core";
+import { kitColumns } from "@flock/app-kit";
+
+/** The trip brief, one row: what the family wants, as the searches read it. JSON arrays are stored as text. Private: written through POST /api/brief. */
+export const brief = sqliteTable("brief", {
+  ...kitColumns(),
+  place: text("place"),
+  start_date: text("start_date"),                       // YYYY-MM-DD
+  end_date: text("end_date"),
+  adults: integer("adults"),
+  children_ages: text("children_ages"),                 // JSON int[]
+  stay_budget_per_night: integer("stay_budget_per_night"),     // ₹
+  flight_budget_per_person: integer("flight_budget_per_person"), // ₹
+  stay_kinds: text("stay_kinds"),                       // JSON ("hotel"|"homestay"|"airbnb"|"resort"|"other")[]
+  stay_sites: text("stay_sites"),                       // JSON string[]
+  travel_sites: text("travel_sites"),                   // JSON string[]
+  must_haves: text("must_haves"),                       // JSON ("free_cancellation"|"kid_friendly"|"pool"|"breakfast"|"elder_friendly")[]
+  must_dos: text("must_dos"),                           // JSON string[]
+  from_place: text("from_place"),
+  travel_modes: text("travel_modes"),                   // JSON ("flight"|"train")[]
+});
+
+/** One search: gathering from sites, then ranking, then done. */
+export const search_runs = sqliteTable("search_runs", {
+  ...kitColumns(),
+  kind: text("kind").notNull(),                         // stay | travel
+  status: text("status").notNull().default("gathering"), // gathering | ranking | done | failed
+  pending_sites: text("pending_sites"),                 // JSON string[]
+  missed_sites: text("missed_sites"),                   // JSON string[]
+  deadline_at: text("deadline_at"),                     // ISO
+  said: text("said"),
+});
+
+/** One option found by a run (a stay, a flight or a train). */
+export const candidates = sqliteTable("candidates", {
+  ...kitColumns(),
+  run_id: text("run_id"),
+  kind: text("kind").notNull(),                         // stay | flight | train
+  key: text("key"),                                     // dedupe key
+  name: text("name"),
+  lat: real("lat"),
+  lng: real("lng"),
+  rating: real("rating"),                               // out of 10
+  reviews: integer("reviews"),
+  offers: text("offers"),                               // JSON Offer[]
+  photos: text("photos"),                               // JSON {url, room: boolean}[]
+  recent_reviews: text("recent_reviews"),               // JSON {text, date}[]
+  trip: text("trip"),                                   // JSON flight/train detail
+  cancellation: text("cancellation"),
+  state: text("state").notNull().default("new"),        // new | dropped | finalist | shown | shortlisted | rejected
+  reason: text("reason"),
+  labels: text("labels"),                               // JSON ("over_budget"|"few_reviews"|"photos_unchecked")[]
+  minutes_to_activities: integer("minutes_to_activities"),
+  scores: text("scores"),                               // JSON
+  why: text("why"),
+  rank: integer("rank"),
+});
+
+/** An option the family said no to; never shown again. */
+export const rejections = sqliteTable("rejections", {
+  ...kitColumns(),
+  kind: text("kind").notNull(),
+  key: text("key").notNull(),
+}, (t) => [unique("rejections_kind_key").on(t.kind, t.key)]);
+
+/** A thing to do on the trip: the family's own or one the agent suggests. Public: the pages edit it. */
+export const activities = sqliteTable("activities", {
+  ...kitColumns(),
+  name: text("name").notNull(),
+  place: text("place"),
+  lat: real("lat"),
+  lng: real("lng"),
+  why: text("why"),
+  source: text("source"),                               // family | agent
+  status: text("status").notNull().default("suggested"), // suggested | approved | rejected
+});

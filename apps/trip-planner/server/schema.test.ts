@@ -16,12 +16,12 @@ const boot = async () => {
 };
 
 describe("trip planner data", () => {
-  it("exposes only stops", async () => {
+  it("exposes only stops and activities", async () => {
     // The kit lists a private table by name with its route hint only (no columns, no /api/_data route).
     const s = await (await (await boot()).request("/api/_data/_schema")).json() as any;
-    expect(Object.entries(s.tables).filter(([, t]: [string, any]) => t.columns).map(([n]) => n)).toEqual(["stops"]);
-    expect(Object.keys(s.tables).sort()).toEqual(["bookings", "places", "status_checks", "stops"]);
-    for (const n of ["bookings", "places", "status_checks"]) expect(s.tables[n].routes).toBeString();
+    expect(Object.entries(s.tables).filter(([, t]: [string, any]) => t.columns).map(([n]) => n)).toEqual(["activities", "stops"]);
+    expect(Object.keys(s.tables).sort()).toEqual(["activities", "bookings", "brief", "candidates", "places", "rejections", "search_runs", "status_checks", "stops"]);
+    for (const n of ["bookings", "places", "status_checks", "brief", "search_runs", "candidates", "rejections"]) expect(s.tables[n].routes).toBeString();
     expect((await (await boot()).request("/api/_data/bookings")).status).toBe(404);
   });
   it("stops has no passport or id column", async () => {

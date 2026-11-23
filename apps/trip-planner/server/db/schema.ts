@@ -2,6 +2,7 @@ import { sqliteTable, text, integer, real } from "drizzle-orm/sqlite-core";
 import { kitColumns } from "@flock/app-kit";
 
 export * from "./constants";
+export * from "../search/schema";
 
 /** One thing on the trip. Dates are YYYY-MM-DD, times HH:MM, local at the place. A flight: day/time = departure, end_day/end_time = arrival. A stay: day = check-in, end_day = check-out. */
 export const stops = sqliteTable("stops", {

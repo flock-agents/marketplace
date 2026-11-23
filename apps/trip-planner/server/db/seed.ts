@@ -1,5 +1,5 @@
 import type { BunSQLiteDatabase } from "drizzle-orm/bun-sqlite";
-import { stops } from "./schema";
+import { stops, activities } from "./schema";
 
 type Stop = typeof stops.$inferInsert;
 const exact = { coord: "exact" } as const;
@@ -32,4 +32,8 @@ export const staggered = <T extends object>(rows: T[], from = new Date()) =>
 
 export async function seed(db: BunSQLiteDatabase<any>) {
   await db.insert(stops).values(staggered(sampleStops()));
+  await db.insert(activities).values(staggered([
+    { name: "Tea Museum", place: "Tea Museum, Munnar", lat: 10.0866, lng: 77.0629, source: "family", status: "approved" },
+    { name: "Mattupetty Dam boat ride", place: "Mattupetty Dam", lat: 10.1066, lng: 77.1237, why: "Short, easy and good with children", source: "agent", status: "suggested" },
+  ]));
 }
