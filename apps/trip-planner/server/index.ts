@@ -1,7 +1,8 @@
 import { createFlockApp } from "@flock/app-sdk";
 import { mountKit } from "@flock/app-kit";
+import { createGeocoder } from "./geo";
 import { agentOps } from "./agentOps";
-import { mountRoutes } from "./routes";
+import { mountRoutes, resolveInBackground } from "./routes";
 import * as schema from "./db/schema";
 import { seed } from "./db/seed";
 import { SETTINGS, PRIVATE_TABLES, SERVER_COLUMNS } from "./db/constants";
@@ -9,5 +10,7 @@ import { SETTINGS, PRIVATE_TABLES, SERVER_COLUMNS } from "./db/constants";
 // The app's operations for its agent (agentOps.ts): Flock relays the agent's calls to them.
 const flock = createFlockApp({ ops: agentOps(() => flock.hono) });
 const kit = await mountKit(flock, { schema, seed, settings: SETTINGS, privateTables: PRIVATE_TABLES, serverColumns: SERVER_COLUMNS });
-mountRoutes(flock.hono, kit);
+const geo = createGeocoder({ db: kit.db });
+mountRoutes(flock.hono, kit, geo);
+resolveInBackground(kit, geo); // pins any stop still without coordinates; the sample trip is already exact, so this does nothing there
 flock.listen();
