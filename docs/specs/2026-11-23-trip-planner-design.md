@@ -225,3 +225,14 @@ So the first slice is the part that needs none of the pending lanes: **trips sha
 - Per-airline check-in opening times and flows; which airlines first.
 - Daily model budget for the app.
 - Order of delivery (suggested first slice: import from email + itinerary + map + change watch; then search/rank with the eval; then booking; then check-in).
+
+## Amendment 2026-11-23: Parallel only (owner)
+
+Parallel (parallel.ai) has its own Hotels and Flights APIs with live prices, so **search uses Parallel only**; SerpApi and Exa are dropped. One Flock-held key (`PARALLEL_API_KEY`) in FWS.
+
+- **Hotels** (`/v1/hotels/search`, ~$5/1k, up to 40 results): hotels and vacation rentals for the dates and guests, nightly and total price, each seller's offer with its link, free cancellation, coordinates, photos, star class, amenities. Vacation rentals arrive in the same results.
+- **Flights** (`/v1/flights/search`, ~$5/1k): itineraries with live fares, booking link, legs, stops and layovers.
+- **Places** (`/v1/places/search`): attractions with coordinates, rating, opening hours (activity pins; OSM geocoding stays the free fallback).
+- **Search** (`/v1/search`): activities, reviews, neighbourhoods.
+- **Rating is two steps:** Parallel gives only a rating tier (fair / good / great / excellent), no number or review count. First pass keeps great and excellent (after the budget filter); the per-site numeric bar (8.0/10, 4.0/5, Airbnb 4.7/5, ≥20 reviews) is applied in the deep look, from the finalists' seller pages the agent opens through Parallel's offer links. Hotel details by token are gone.
+- Placeholder prices: hotels 10, flights 10, places 5, web 5 credits.
