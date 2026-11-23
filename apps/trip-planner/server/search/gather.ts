@@ -43,7 +43,7 @@ function missingFor(kind: SearchKind, b: Record<string, any> | null): string[] {
 }
 
 const site = (s: string) => s.trim().toLowerCase();
-const isGoogle = (s: string) => /^google(\s*(hotels|travel|flights))?$/.test(site(s));
+const isGoogle = (s: string) => site(s).includes("google");
 const isAirbnb = (s: string) => site(s).replace(/\.com$/, "") === "airbnb";
 
 /** The booking sites a run wakes an agent job for: what the API does not cover. */
@@ -127,24 +127,30 @@ export async function startSearch(kit: K, deps: SearchDeps, kind: SearchKind, by
 
   const deadline = new Date(d.now().getTime() + RUN_DEADLINE_MIN * 60_000).toISOString();
   const sites = sitesFor(kind, b);
+  // Ask the API before the run exists, so the 5-minute sweep can never finish (and rank) a run whose API options have not landed.
+  const found = await fromApi(d.api, kind, b);
   // A new run each time; earlier runs and the rejections (kept by kind + key, not by run) stay as they are.
   const run = kit.db.insert(search_runs).values({ kind, status: "gathering", pending_sites: JSON.stringify(sites), missed_sites: "[]", deadline_at: deadline, updated_by: by } as any).returning().get() as { id: string };
   kit.emitChange("search_runs", run.id, "insert", by);
+  store(kit, run.id, found, "app");
 
-  store(kit, run.id, await fromApi(d.api, kind, b), "app");
-
-  const missed: string[] = [];
   const { id: _id, ...brief } = b;
-  for (const s of sites) {
-    let woke = true;
+  const woke = await Promise.all(sites.map(async (s) => {
     try {
       const r = await d.intent(SEARCH_SITE_INTENT, { run_id: run.id, site: s, kind, brief, api: `/api/search/${run.id}/candidates` }) as any;
-      if (r && typeof r === "object" && r.ok === false) woke = false;
-    } catch { woke = false; }
-    // A job that could not be started will never answer: count the site as missed now rather than wait out the deadline.
-    if (!woke) missed.push(s);
+      return !(r && typeof r === "object" && r.ok === false);
+    } catch { return false; }
+  }));
+  // A job that could not be started will never answer: count the site as missed now rather than wait out the deadline.
+  const missed = sites.filter((_, i) => !woke[i]);
+  if (missed.length) {
+    // Jobs may already have posted while the others were being woken: work from the run as it is now.
+    const now = readRun(kit, run.id)!;
+    patchRun(kit, run.id, {
+      pending_sites: JSON.stringify(parse<string[]>(now.pending_sites, []).filter((s) => !missed.some((m) => site(m) === site(s)))),
+      missed_sites: JSON.stringify([...parse<string[]>(now.missed_sites, []), ...missed]),
+    }, "app");
   }
-  if (missed.length) patchRun(kit, run.id, { pending_sites: JSON.stringify(sites.filter((s) => !missed.includes(s))), missed_sites: JSON.stringify(missed) }, "app");
   await finishIfDone(kit, deps, run.id, d.now());
   return { ok: true, run_id: run.id, sites };
 }
@@ -154,25 +160,36 @@ const validItem = (x: any): boolean =>
   !!x.offer && typeof x.offer.url === "string" && x.offer.url.trim() !== "" &&
   typeof x.offer.price_total === "number" && Number.isFinite(x.offer.price_total) && x.offer.price_total > 0;
 
-/** A site job's batch: items without a link or a whole-stay price are dropped one by one; `done` takes the site off the wait list. */
+/**
+ * A site job's batch. Only a site this run is still waiting for may post. Items without a link or a whole-stay price,
+ * or of a kind that does not fit the run (stay run: stay; travel run: flight or train), are dropped one by one.
+ * `done` takes the site off the wait list; a site that is done having given this run nothing (blocked, no sign-in) counts as missed.
+ */
 export async function addCandidates(kit: K, deps: SearchDeps,
   input: { run_id: string; site: string; items: CandidateInput[]; done: boolean; note?: string }, by: string):
   Promise<{ ok: true; added: number; merged: number; dropped: number } | { ok: false; say: string; status: number }> {
   const run = readRun(kit, input.run_id);
   if (!run) return { ok: false, say: "There is no such search.", status: 404 };
   if (run.status !== "gathering") return { ok: false, say: "That search has already finished.", status: 409 };
+  if (!parse<string[]>(run.pending_sites, []).some((s) => site(s) === site(input.site)))
+    return { ok: false, say: `This search is not waiting for ${input.site}.`, status: 409 };
   const items = Array.isArray(input.items) ? input.items : [];
   const travelKind = /irctc|rail|train/i.test(input.site) ? "train" : "flight";
+  const fits = (k: unknown) => run.kind === "stay" ? k === "stay" : k === "flight" || k === "train";
   const good = items.filter(validItem).map((x: any): CandidateInput => ({
     ...x,
-    kind: x.kind === "stay" || x.kind === "flight" || x.kind === "train" ? x.kind : run.kind === "stay" ? "stay" : travelKind,
-    offer: { ...x.offer, site: x.offer.site || input.site },
-  }));
+    kind: x.kind ?? (run.kind === "stay" ? "stay" : travelKind),
+    offer: { ...x.offer, site: input.site },
+  })).filter((x) => fits(x.kind));
   const { added, merged } = store(kit, input.run_id, good, by);
 
   if (input.done) {
-    const pending = parse<string[]>(run.pending_sites, []);
-    patchRun(kit, input.run_id, { pending_sites: JSON.stringify(pending.filter((s) => site(s) !== site(input.site))) }, by);
+    const now = readRun(kit, input.run_id)!;
+    const gave = rowsOf(kit, input.run_id).some((r) => r.offers.some((o) => site(o.site) === site(input.site)));
+    patchRun(kit, input.run_id, {
+      pending_sites: JSON.stringify(parse<string[]>(now.pending_sites, []).filter((s) => site(s) !== site(input.site))),
+      ...(gave ? {} : { missed_sites: JSON.stringify([...parse<string[]>(now.missed_sites, []), input.site]) }),
+    }, by);
   }
   await finishIfDone(kit, deps, input.run_id, use(deps).now());
   return { ok: true, added, merged, dropped: items.length - good.length };
@@ -183,6 +200,9 @@ export async function addCandidates(kit: K, deps: SearchDeps,
  * the later tasks fill it in.
  */
 export async function rankRun(_kit: K, _deps: SearchDeps, _run: Record<string, any>): Promise<void> {}
+
+/** The seams finishIfDone calls, kept on one object so a test can make ranking throw. */
+export const seams = { rankRun, sayRunDone };
 
 /** Task 8 seam: tell the person the run is done (the WhatsApp line). A no-op until then. */
 export async function sayRunDone(_kit: K, _deps: SearchDeps, _run: Record<string, any>): Promise<void> {}
@@ -203,14 +223,16 @@ export async function finishIfDone(kit: K, deps: SearchDeps, run_id: string, now
   if (!claimed) return readRun(kit, run_id);
   kit.emitChange("search_runs", run_id, "update", "app");
   try {
-    await rankRun(kit, deps, readRun(kit, run_id)!);
-  } catch {
-    patchRun(kit, run_id, { status: "failed" }, "app");
+    await seams.rankRun(kit, deps, readRun(kit, run_id)!);
+  } catch (e) {
+    // A failed run says nothing to the person (no line is sent) and keeps no line: said stays null.
+    console.error("[search] ranking run", run_id, "failed:", e);
+    patchRun(kit, run_id, { status: "failed", said: null }, "app");
     return readRun(kit, run_id);
   }
   patchRun(kit, run_id, { status: "done" }, "app");
   const done = readRun(kit, run_id)!;
-  await sayRunDone(kit, deps, done);
+  await seams.sayRunDone(kit, deps, done);
   return done;
 }
 
