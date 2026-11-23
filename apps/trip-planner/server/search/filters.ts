@@ -1,0 +1,130 @@
+import type { CandidateRow } from "./types";
+
+type BriefLike = {
+  adults?: number | null; children_ages?: number[] | null;
+  stay_budget_per_night?: number | null; flight_budget_per_person?: number | null;
+  must_haves?: string[] | null;
+};
+export type Dropped = { id: string; reason: "rejected" | "over_budget" | "rating" | "few_reviews" | "must_have" };
+
+export const RATING_BARS: Record<string, { min: number; scale: 5 | 10 }> = {
+  booking: { min: 8, scale: 10 }, agoda: { min: 8, scale: 10 },
+  makemytrip: { min: 4, scale: 5 }, goibibo: { min: 4, scale: 5 },
+  airbnb: { min: 4.7, scale: 5 }, google: { min: 4, scale: 5 },
+};
+const DEFAULT_BAR = { min: 8, scale: 10 as const };
+const MIN_REVIEWS = 20;
+const KEEP_OVER = 3;
+
+/** Bar for the site a rating came from, as a /10 number. "booking.com" matches key "booking". */
+function barTen(site: string | null): number {
+  const s = (site ?? "").toLowerCase();
+  const key = Object.keys(RATING_BARS).find((k) => s.includes(k));
+  const bar = key ? RATING_BARS[key] : DEFAULT_BAR;
+  return bar.min * (10 / bar.scale);
+}
+
+const KEYWORDS: Record<string, string[]> = {
+  kid_friendly: ["kid", "child", "family"],
+  pool: ["pool"],
+  breakfast: ["breakfast"],
+  elder_friendly: ["elder", "senior", "accessible", "lift", "elevator"],
+};
+
+function hasMustHave(c: CandidateRow, m: string): boolean {
+  if (m === "free_cancellation") return c.offers.some((o) => /free/i.test(o.cancellation ?? ""));
+  const hay = [c.name ?? "", ...c.recent_reviews.map((r) => r.text), ...(Array.isArray(c.labels) ? (c.labels as unknown[]).map(String) : [])].join(" ").toLowerCase();
+  return (KEYWORDS[m] ?? [m.replace(/_/g, " ")]).some((k) => hay.includes(k));
+}
+
+/** Cheapest offer's price per night (stays) or per traveller (flights/trains). No price = Infinity (counts as over budget). */
+function unitPrice(c: CandidateRow, nights: number, travellers: number): number {
+  let best = Infinity;
+  for (const o of c.offers) {
+    const p = o.price_total != null
+      ? o.price_total / (c.kind === "stay" ? Math.max(1, nights) : travellers)
+      : c.kind === "stay" ? o.price_per_night ?? Infinity : Infinity;
+    if (p < best) best = p;
+  }
+  return best;
+}
+
+const idOf = (c: CandidateRow) => (c.id ?? c.key) as string;
+const withLabel = (c: CandidateRow, l: string): CandidateRow => ({ ...c, labels: [...(Array.isArray(c.labels) ? (c.labels as unknown[]) : []), l] });
+
+/**
+ * Order: rejected, budget, rating, reviews, must-haves. Fallbacks:
+ * - Nothing within budget: run the rating/reviews/must-have stages on the over-budget pool and keep the 3
+ *   closest of those that pass; if none pass, keep the 3 closest over-budget regardless. Labelled over_budget.
+ * - Something is within budget but nothing survives: keep those whose rating is untrusted (under 20 reviews or
+ *   no rating) and that pass the must-haves, labelled few_reviews.
+ * Flights/trains skip rating and reviews; must-haves are for stays only.
+ */
+export function applyFilters(cands: CandidateRow[], brief: BriefLike, rejected: Set<string>, nights: number):
+  { passed: CandidateRow[]; dropped: Dropped[] } {
+  const travellers = Math.max(1, (brief.adults ?? 1) + (brief.children_ages?.length ?? 0));
+  const musts = brief.must_haves ?? [];
+  const dropped = new Map<string, Dropped>();
+  const drop = (c: CandidateRow, reason: Dropped["reason"]) => dropped.set(idOf(c), { id: idOf(c), reason });
+
+  const live: CandidateRow[] = [];
+  for (const c of cands) (rejected.has(c.key) ? drop(c, "rejected") : live.push(c));
+
+  const within: CandidateRow[] = [];
+  const over: { c: CandidateRow; by: number }[] = [];
+  for (const c of live) {
+    const limit = c.kind === "stay" ? brief.stay_budget_per_night : brief.flight_budget_per_person;
+    const price = unitPrice(c, nights, travellers);
+    if (limit == null || price <= limit) within.push(c);
+    else over.push({ c, by: price - limit });
+  }
+
+  /** First failing stage, or null. `reviewsOnly` is true when it failed just on trust. */
+  const stage = (c: CandidateRow): { reason: Dropped["reason"] | null; untrusted: boolean } => {
+    if (c.kind !== "stay") return { reason: null, untrusted: false };
+    if (c.rating != null && c.rating < barTen(c.rating_site)) return { reason: "rating", untrusted: false };
+    const untrusted = c.rating == null || c.reviews == null || c.reviews < MIN_REVIEWS;
+    if (untrusted) return { reason: "few_reviews", untrusted: true };
+    if (!musts.every((m) => hasMustHave(c, m))) return { reason: "must_have", untrusted: false };
+    return { reason: null, untrusted: false };
+  };
+  const mustOk = (c: CandidateRow) => c.kind !== "stay" || musts.every((m) => hasMustHave(c, m));
+
+  const run = (pool: CandidateRow[]) => {
+    const ok: CandidateRow[] = [];
+    const fail: { c: CandidateRow; reason: Dropped["reason"]; untrusted: boolean }[] = [];
+    for (const c of pool) {
+      const s = stage(c);
+      if (s.reason) fail.push({ c, reason: s.reason, untrusted: s.untrusted }); else ok.push(c);
+    }
+    return { ok, fail };
+  };
+
+  const passedSet = new Map<string, CandidateRow>();
+  if (within.length) {
+    const { ok, fail } = run(within);
+    if (ok.length) {
+      for (const c of ok) passedSet.set(idOf(c), c);
+      for (const f of fail) drop(f.c, f.reason);
+    } else {
+      for (const f of fail) {
+        if (f.untrusted && mustOk(f.c)) passedSet.set(idOf(f.c), withLabel(f.c, "few_reviews"));
+        else drop(f.c, f.untrusted ? "must_have" : f.reason);
+      }
+    }
+    for (const o of over) drop(o.c, "over_budget");
+  } else if (over.length) {
+    const { ok } = run(over.map((o) => o.c));
+    const okIds = new Set(ok.map(idOf));
+    const strict = over.filter((o) => okIds.has(idOf(o.c)));
+    const pick = (strict.length ? strict : over).slice().sort((a, b) => a.by - b.by).slice(0, KEEP_OVER);
+    for (const p of pick) passedSet.set(idOf(p.c), withLabel(p.c, "over_budget"));
+    for (const o of over) if (!passedSet.has(idOf(o.c))) drop(o.c, "over_budget");
+  }
+
+  // Keep input order for passed, except the over-budget fallback which is closest first.
+  const passed = within.length
+    ? cands.filter((c) => passedSet.has(idOf(c))).map((c) => passedSet.get(idOf(c))!)
+    : [...passedSet.values()];
+  return { passed, dropped: cands.filter((c) => dropped.has(idOf(c))).map((c) => dropped.get(idOf(c))!) };
+}
