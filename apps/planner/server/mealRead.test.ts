@@ -11,14 +11,29 @@ const meal = (slot: string, parts: MealPart[], frequency: ReadMeal["frequency"] 
 const kinds = (m: ReadMeal) => m.parts.map((p) => p.kind);
 const noDish = () => null;
 
-describe("a meal's shape: at most two mains with their bread or rice and sides", () => {
+describe("a meal's shape: one plate of many parts stays whole, options glued together split", () => {
   it("keeps roti, sabzi and dal one plate; rice, sambar, sabzi and curd one plate", () => {
     expect(splitMeal(meal("Dinner", [part("Roti"), part("Sabzi"), part("Dal")])).map(kinds)).toEqual([["Roti", "Sabzi", "Dal"]]);
     expect(splitMeal(meal("Lunch", [part("Rice"), part("Rice curry", ["Sambar"]), part("Sabzi"), part("Curd")])).map(kinds)).toEqual([["Rice", "Rice curry", "Sabzi", "Curd"]]);
   });
-  it("splits a long list into one meal per main: a whole dish alone, a curry with the bread", () => {
+  it("a Tamil Brahmin lunch (docs 04 scenario 14): rice, sambar, rasam, poriyal and curd is one plate", () => {
+    const lunch = meal("Lunch", [part("Rice"), part("Rice curry", ["Sambar"], "sambar", "Sambar"), part("Rice curry", ["Rasam"], "rasam", "Rasam"),
+      part("Sabzi", [], "poriyal", "Poriyal/Thoran"), part("Curd")], "daily", "rice, sambar, rasam, poriyal, curd every day");
+    expect(checkMeals([lunch], true).meals.map(kinds)).toEqual([["Rice", "Rice curry", "Rice curry", "Sabzi", "Curd"]]);
+  });
+  it("a Gujarati thali (docs 04 scenario 15): dal, kadhi, rotli, rice and the weekend farsan stay one plate each", () => {
+    const thali = (more: MealPart[]) => meal("Lunch", [part("Dal", [], "dal", "Gujarati dal"), part("Rice curry", ["Kadhi"], "kadhi", "Kadhi"), part("Roti", ["Rotli"]), part("Rice"), ...more]);
+    const read = [thali([]), thali([part("Dhokla", [], "farsan")]), meal("Lunch", [part("Dal", [], "dal", "Gujarati dal"), part("Sabzi", [], "shaak"), part("Roti", ["Rotli"]), part("Rice")])];
+    expect(checkMeals(read, true).meals.map(kinds)).toEqual([["Dal", "Rice curry", "Roti", "Rice"], ["Dal", "Rice curry", "Roti", "Rice", "Dhokla"], ["Dal", "Sabzi", "Roti", "Rice"]]);
+  });
+  it("splits options glued onto one plate: each dish that is a meal by itself alone, the curries with their bread as one more", () => {
     const all = meal("Dinner", [part("Paratha"), part("Roti"), part("Sabzi"), part("Dal"), part("Pasta"), part("Dosa"), part("Noodles")]);
-    expect(splitMeal(all).map(kinds)).toEqual([["Paratha"], ["Roti", "Sabzi"], ["Roti", "Dal"], ["Pasta"], ["Dosa"], ["Noodles"]]);
+    expect(splitMeal(all).map(kinds)).toEqual([["Paratha"], ["Roti", "Sabzi", "Dal"], ["Pasta"], ["Dosa"], ["Noodles"]]);
+  });
+  it("the owner's breakfast glued as one plate is its options, the chutney with each; a dosa with sambar and chutney stays one", () => {
+    const glued = meal("Breakfast", [part("Dosa", ["Dosa", "Uttapam"]), part("Poha"), part("Sandwich"), part("Egg", ["Egg omelette"], "egg omelette", "Eggs"), part("Chilla", [], "chilla type things"), part("Chutney")]);
+    expect(splitMeal(glued).map(kinds)).toEqual([["Dosa", "Chutney"], ["Poha", "Chutney"], ["Sandwich", "Chutney"], ["Egg", "Chutney"], ["Chilla", "Chutney"]]);
+    expect(splitMeal(meal("Breakfast", [part("Dosa"), part("Rice curry", ["Sambar"]), part("Chutney")])).map(kinds)).toEqual([["Dosa", "Rice curry", "Chutney"]]);
   });
   it("drops a staple alone at a shared meal, keeps it for a person's own meal", () => {
     const shared = checkMeals([meal("Lunch", [part("Rice")]), meal("Lunch", [part("Roti"), part("Sabzi", ["Bhindi"])])], true);
@@ -41,6 +56,12 @@ describe("a meal as a template", () => {
     const next = addTemplates(saved, [templateOf(meal("Breakfast", [part("Egg", [], "egg omelette")]), noDish), templateOf(meal("Breakfast", [part("Dosa", [], "masala dosa")]), noDish)]);
     expect(next.map((t) => t.parts.map((p) => ("kind" in p ? p.kind : "")))).toEqual([["Dosa"], ["Poha"], ["Egg"]]);
     expect(next[0].parts[0]).toMatchObject({ words: "dosa or uttapam or masala dosa" });
+  });
+  it("two meals of one kind but different sub-kinds stay two: rice with a bhaja is not rice with a torkari", () => {
+    const bhaja = templateOf(meal("Lunch", [part("Rice"), part("Sabzi", [], "bhaja", "Bhaja")]), noDish);
+    const torkari = templateOf(meal("Lunch", [part("Rice"), part("Sabzi", [], "torkari", "Torkari/Ghonto")]), noDish);
+    expect(addTemplates([bhaja], [torkari]).map((t) => t.parts.map((p) => ("sub" in p ? p.sub : null)))).toEqual([[null, "Bhaja"], [null, "Torkari/Ghonto"]]);
+    expect(addTemplates([bhaja], [bhaja])).toHaveLength(1);
   });
 });
 

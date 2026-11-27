@@ -28,7 +28,7 @@ import type { Often } from "./db/constants";
 import { foodWordsIn, resolveGives, targetsOf, targetText, type RuleTarget } from "./targets";
 import { READ_MAX_TOKENS, type ModelCall, type ModelResult, type ModelTask } from "./model";
 import { isAllergyRule } from "./allergy";
-import { HOUSE } from "./profiles";
+import { isHouseWord } from "./profiles";
 import { replacedMeal } from "./planDays";
 import { exactCatalogItem } from "./planChecks";
 import { askedIn } from "./setupQuestions";
@@ -208,7 +208,7 @@ const MEALS_PART = `Write this part: the meals the family eats, each as the cate
 - A list of single dishes for a meal is a list of options: one row each ("idli, poha or upma" is three breakfasts). Options of one category are one row with those dishes ("dosa or uttapam": Dosa with dishes Dosa, Uttapam).
 - "X and Y", "X with Y" or "X Y" inside one meal is one plate ("roti and sabzi", "chapati with dal"); a meal told as its parts ("rice, sambar, a poriyal, curd") is one plate of all of them. "Roti with dal or sabzi" is two plates, each with the roti. A curry or dal said alone in a list of options goes on the plate of the bread or rice it is eaten with, never on every plate.
 - A category word ("some sabzi", "egg dishes", "upma type things") is that category with no dishes, its words kept: never a dish, never a question.
-- At most two main categories on a plate, with its bread or rice and sides (curd, salad, chutney, raita). More is more meals.
+- One plate or options: judge it from their words. A plate they describe keeps all its parts, however many: "full thali: dal, kadhi or shaak, rotli, rice" is [Dal, Kadhi, Roti, Rice] and [Dal, Sabzi, Roti, Rice]; "rice, sambar, rasam, poriyal, curd" is one plate of all five. Words that list options split, one row each: "paratha, roti sabzi, dal, pasta or dosa" is [Paratha], [Roti, Sabzi, Dal], [Pasta], [Dosa]. Two dishes that are each a meal by themselves (dosa, poha, pasta, khichdi) are never one plate. A part had only on some days is a row of its own with those days ("farsan on weekends": the thali with the farsan, days Sat, Sun).
 - often: the family's words for how often they have THIS meal ("usually", "sometimes", "twice a week", "on Sundays"); frequency from them: daily, usually, sometimes, rarely, "<n>/week", else "". "Usually A, sometimes B" is A usually, B sometimes; a word said over a list is each of its meals'. days: the weekdays it is tied to, else [].
 - Rice or roti alone is no meal of the family's: it goes on the plates it is eaten with.
 - One common menu: a person's own row only for what is made for them and not the others ("Paati has her own ragi porridge"); what someone has that the others have too is the family's.
@@ -561,7 +561,7 @@ export function householdOf(h: unknown): Household {
 export function withPlannerPeople(facts: unknown, db: Db): unknown {
   const listed = arr(fact(facts, "people")).filter(isObject);
   const has = (name: string) => listed.some((p) => same(str(p.name), name) || arr(p.nicknames).some((n) => same(isObject(n) ? str(n.name) : str(n), name)));
-  const own = db.select().from(peopleTable).all().filter((p) => p.active !== 0 && p.usually_home !== 0 && !same(p.name, HOUSE) && !has(p.name))
+  const own = db.select().from(peopleTable).all().filter((p) => p.active !== 0 && p.usually_home !== 0 && !isHouseWord(p.name) && !has(p.name))
     .map((p) => ({ name: p.name, ...(p.group ? { group: p.group } : {}), ...(typeof p.age === "number" ? { age: p.age } : {}), ...(p.relationship ? { relationship: p.relationship } : {}) }));
   if (!own.length) return facts;
   const base = isObject(facts) ? facts : {};
@@ -721,7 +721,8 @@ function aboutTheCook(quote: string, cook: SetupRead["cook"]): boolean {
 export function checkRead(read: SetupRead, ctx: { household: Household; said: string[]; sentences?: string[]; oftenFailed?: boolean }): Checked {
   const dropped: string[] = [], asks: string[] = [], noted: string[] = [], lint: ReadDish[] = [], incomplete: Incomplete[] = [];
   const people = ctx.household.people, said = ctx.said;
-  const ask = (name: string) => { const a = whoAsk(name); if (!asks.includes(a)) asks.push(a); };
+  // A household word ("the family", "everyone") is the whole house: never a person to ask about.
+  const ask = (name: string) => { const a = whoAsk(name); if (!isHouseWord(name) && !asks.includes(a)) asks.push(a); };
   const known = (names: string[]): string[] => names.flatMap((n) => { const p = personOf(n, people); if (!p) ask(n); return p ? [p] : []; });
 
   // Slots: the three main ones always; a custom or add-on one only when the family named it.
@@ -819,6 +820,7 @@ export function checkRead(read: SetupRead, ctx: { household: Household; said: st
     let r: ReadRule = { ...r0 };
     const what = `${r.what}${r.who ? ` for ${r.who}` : ""}${r.items?.length ? ` ${r.items.join(", ")}` : ""} ("${r.quote}")`;
     if (!saidByFamily(r.quote, said)) { dropped.push(`${what}: not something the family said`); continue; }
+    if (r.who && isHouseWord(r.who)) r = { ...r, who: null };
     if (r.who) {
       const p = personOf(r.who, people);
       if (!p) { ask(r.who); dropped.push(`${what}: ${r.who} is not someone at home`); continue; }
@@ -1423,7 +1425,7 @@ const groupOf = (p: HPerson): string => (GROUPS as readonly string[]).includes(p
 function writeOps(tx: Db, ops: Ops, opts: { first: boolean; household: Household; replies: string[] }, by: string, changes: Change[]): void {
   const now = new Date().toISOString();
   // People (names only): the household's, as Flock holds them.
-  if (opts.first) for (const p of opts.household.people) {
+  if (opts.first) for (const p of opts.household.people.filter((x) => !isHouseWord(x.name))) {
     const had = tx.select().from(peopleTable).all().find((x) => same(x.name, p.name));
     const set = { group: groupOf(p), active: 1, ...(p.relationship ? { relationship: p.relationship } : {}), ...(p.age !== undefined ? { note: `age ${p.age}` } : {}) };
     const row = had ? tx.update(peopleTable).set({ ...set, updated_at: now, updated_by: by }).where(eq(peopleTable.id, had.id)).returning().get()

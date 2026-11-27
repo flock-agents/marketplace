@@ -160,3 +160,52 @@ describe("B. Shiva's runs: one plate told as its parts, a bread with its curries
     expect(slots.find((s) => s.name === "Breakfast")!.templates!.map(words)).toEqual([["Idli"], ["Dosa"], ["Poha"]]);
   });
 });
+
+// ── C. A plate of many parts is one plate (docs 04 scenarios 14 and 15), options glued onto one plate are split ──
+
+const GUJ_HOUSEHOLD = { "household.people": [{ name: "Hetal", relation: "self", group: "adult" }, { name: "Mehul", relation: "husband", group: "adult" },
+  { name: "Jayesh", relation: "father-in-law", age: 68, group: "elder" }], "household.speaker": "Hetal" };
+const G_LUNCH = "Lunch is a full thali: dal, kadhi or shaak, rotli, rice, farsan on weekends.";
+const G_DINNER = "Dinner is light, khichdi or thepla.";
+const GUJ_DISHES = { library: [["Dal", "Lunch", "dal"], ["Kadhi", "Lunch", "kadhi or shaak"], ["Rotli", "Lunch", "rotli"], ["Rice", "Lunch", "rice"], ["Farsan", "Lunch", "farsan on weekends"],
+  ["Khichdi", "Dinner", "khichdi or thepla"], ["Thepla", "Dinner", "khichdi or thepla"]] };
+const thali = (middle: ReturnType<typeof plate>, more: ReturnType<typeof plate>[] = []) => [plate("Dal", [], "dal", "Gujarati dal"), middle, plate("Roti", ["Rotli"], "rotli"), plate("Rice", [], "rice"), ...more];
+const GUJ_MEALS = { meals: [
+  { slot: "Lunch", plate: thali(plate("Rice curry", ["Kadhi"], "kadhi", "Kadhi")), frequency: "usually", often: "full thali", quote: G_LUNCH },
+  { slot: "Lunch", plate: thali(plate("Sabzi", [], "shaak")), frequency: "usually", often: "full thali", quote: G_LUNCH },
+  { slot: "Lunch", plate: thali(plate("Rice curry", ["Kadhi"], "kadhi", "Kadhi"), [plate("Dhokla", [], "farsan")]), days: ["Sat", "Sun"], often: "on weekends", quote: G_LUNCH },
+  ...["Khichdi", "Thepla"].map((k) => ({ slot: "Dinner", plate: [plate(k, [k])], quote: G_DINNER }))] };
+
+const TAMIL_HOUSEHOLD = { "household.people": [{ name: "Raghavan", relation: "self", group: "adult" }, { name: "Vasanthi", relation: "wife", group: "adult" },
+  { name: "Janaki", relation: "mother", age: 80, group: "elder" }], "household.speaker": "Raghavan" };
+const T_LUNCH = "Every day it is rice, sambar, rasam, poriyal, curd.";
+const TAMIL_DISHES = { library: [["Rice", "Lunch", T_LUNCH], ["Sambar", "Lunch", T_LUNCH], ["Rasam", "Lunch", T_LUNCH], ["Poriyal", "Lunch", T_LUNCH], ["Curd", "Lunch", T_LUNCH]] };
+const TAMIL_MEALS = { meals: [{ slot: "Lunch", plate: [plate("Rice"), plate("Rice curry", ["Sambar"], "sambar", "Sambar"), plate("Rice curry", ["Rasam"], "rasam", "Rasam"),
+  plate("Sabzi", [], "poriyal", "Poriyal/Thoran"), plate("Curd")], frequency: "daily", often: "Every day", quote: T_LUNCH }] };
+
+describe("C. one plate of many parts stays one plate; options glued together are split", () => {
+  const setup = async (household: unknown, answers: Answers, transcript: string[], places: Record<string, { kind: string; sub?: string; named?: string }> = {}) => {
+    const f = fake({ home: { slots: [{ name: "Breakfast", kind: "main" }, { name: "Lunch", kind: "main" }, { name: "Dinner", kind: "main" }] }, ...answers }, places);
+    const k = await boot({ model: f.model });
+    expect((await k.op("apply_setup", { household, transcript })).ok).toBe(true);
+    return slotsOf(k);
+  };
+  it("a Gujarati thali: dal, kadhi or shaak, rotli and rice, the farsan only on the weekend plate", async () => {
+    const slots = await setup(GUJ_HOUSEHOLD, { dishes: GUJ_DISHES, meals: GUJ_MEALS }, [`A: ${G_LUNCH}`, `A: ${G_DINNER}`],
+      { Rotli: { kind: "Roti" }, Farsan: { kind: "Dhokla", named: "category" }, Kadhi: { kind: "Rice curry", sub: "Kadhi" } });
+    const lunch = slots.find((s) => s.name === "Lunch")!.templates!;
+    expect(lunch.map(words)).toEqual([["Dal", "Rice curry", "Roti", "Rice"], ["Dal", "Sabzi", "Roti", "Rice"], ["Dal", "Rice curry", "Roti", "Rice", "Dhokla"]]);
+    expect(lunch[2].days).toEqual(["Sat", "Sun"]);
+    expect(slots.find((s) => s.name === "Dinner")!.templates!.map(words)).toEqual([["Khichdi"], ["Thepla"]]);
+  });
+  it("a Tamil Brahmin lunch: rice, sambar, rasam, poriyal and curd every day is one plate of five", async () => {
+    const slots = await setup(TAMIL_HOUSEHOLD, { dishes: TAMIL_DISHES, meals: TAMIL_MEALS }, [`A: ${T_LUNCH}`]);
+    const lunch = slots.find((s) => s.name === "Lunch")!.templates!;
+    expect(lunch.map((t) => [words(t), t.share])).toEqual([[["Rice", "Rice curry", "Rice curry", "Sabzi", "Curd"], "daily"]]);
+  });
+  it("the owner's breakfast read as one glued plate is saved as its options", async () => {
+    const glued = { meals: [{ slot: "Breakfast", plate: [plate("Dosa", ["Dosa", "Uttapam"], "dosa, uttapam"), plate("Poha", ["Poha"]), plate("Sandwich", ["Sandwich"])], quote: BF }] };
+    const slots = await setup(MANUAL_HOUSEHOLD, { home: MANUAL_HOME, dishes: MANUAL_DISHES, meals: glued }, [`A: ${M2}`, `A: ${M4}`], MANUAL_PLACES);
+    expect(slots.find((s) => s.name === "Breakfast")!.templates!.map(words)).toEqual([["Dosa"], ["Poha"], ["Sandwich"]]);
+  });
+});

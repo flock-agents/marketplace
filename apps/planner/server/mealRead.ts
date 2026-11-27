@@ -1,7 +1,8 @@
 // The family's meals as categories (design 06, owner 27 Nov): the meals read names each meal the family eats as a combination
-// of the catalog's categories (kinds), with the dishes they named in each and how often. Code checks the shape (at most two
-// main categories with their bread or rice and sides; a longer list is that many meals; a staple alone is no shared meal) and
-// turns each meal into a template. New words only add a meal or a dish: a saved meal changes only on a clear change request.
+// of the catalog's categories (kinds), with the dishes they named in each and how often. Whether words are one plate of many
+// parts (a thali, "rice, sambar, rasam, poriyal, curd") or a list of options is the read's judgement; code only guards against
+// options glued onto one plate (two dishes that are each a meal by themselves) and a staple alone at a shared meal, and turns
+// each meal into a template. New words only add a meal or a dish: a saved meal changes only on a clear change request.
 import type { Frequency } from "./db/constants";
 import type { Weekday } from "./dates";
 import { dishKey } from "./dishText";
@@ -15,8 +16,6 @@ export type MealPart = { kind: string; sub: string | null; dishes: string[]; wor
 /** One meal the family eats at a slot: its categories, and how often or on which days in their words (`often`). */
 export type ReadMeal = { slot: string; parts: MealPart[]; frequency: Frequency | null; days: Weekday[] | null; often: string; quote: string };
 
-/** At most this many main categories make one meal (owner: "dal and sabzi with roti"); more is that many meals. */
-export const MAIN_MAX = 2;
 /** The catalog's parts of a plate that go beside its mains: sides, drinks and sweets. */
 const SIDE_PARTS = ["side", "drink", "sweet"];
 
@@ -38,12 +37,17 @@ function roleOf(p: MealPart): Role {
 
 const isWhole = (p: MealPart): boolean => partKind(p)?.part === "complete";
 
-/** A meal as plates the planner can fill: at most MAIN_MAX mains with its bases and sides; a longer list is one meal per main,
- *  each with the bases and sides (a whole dish, pasta or a dosa, needs no bread or rice: it keeps the sides only). */
+/** A meal as plates the planner can fill. A plate of many parts stays whole (a thali: dal, kadhi, rotli, rice, farsan). Only
+ *  options glued onto one plate are split: two or more dishes that are each a meal by themselves (pasta, dosa, noodles) are
+ *  one meal each with the sides, and what is left (its curries with their bread or rice) is one more meal when it has a main. */
 export function splitMeal(m: ReadMeal): ReadMeal[] {
-  const mains = m.parts.filter((p) => roleOf(p) === "main");
-  if (mains.length <= MAIN_MAX) return [m];
-  return mains.map((main) => ({ ...m, parts: m.parts.filter((p) => p === main || roleOf(p) === "side" || (roleOf(p) === "base" && !isWhole(main))) }));
+  const wholes = m.parts.filter(isWhole);
+  if (wholes.length < 2) return [m];
+  const sides = m.parts.filter((p) => roleOf(p) === "side");
+  const rest = m.parts.filter((p) => !isWhole(p));
+  const restMeal = rest.some((p) => roleOf(p) === "main") ? [rest] : [];
+  const firstOf = (ps: MealPart[]) => m.parts.indexOf(ps[0]);
+  return [...wholes.map((w) => [w, ...sides]), ...restMeal].sort((a, b) => firstOf(a) - firstOf(b)).map((parts) => ({ ...m, parts }));
 }
 
 /** A meal of staples alone (rice, roti, curd): no shared meal, the staple goes with the family's other plates. */
@@ -78,10 +82,10 @@ export function templateOf(m: ReadMeal, dishOf: DishOf): MealTemplate {
   return { parts, share: m.frequency, said: m.frequency || m.days ? m.quote || null : null, ...(m.days?.length ? { days: m.days } : {}) };
 }
 
-const tplPartKey = (p: TemplatePart): string => (isKindPart(p) ? `k:${norm(p.kind)}|${p.dish ? dishKey(p.dish) : ""}` : "items" in p ? `i:${p.items.map(dishKey).sort().join("|")}` : `l:${norm(p.from)}|${norm(p.kind ?? "")}`);
+const tplPartKey = (p: TemplatePart): string => (isKindPart(p) ? `k:${norm(p.kind)}|${norm(p.sub ?? "")}|${p.dish ? dishKey(p.dish) : ""}` : "items" in p ? `i:${p.items.map(dishKey).sort().join("|")}` : `l:${norm(p.from)}|${norm(p.kind ?? "")}`);
 const tplKey = (t: MealTemplate): string => t.parts.map(tplPartKey).sort().join("+");
 
-/** The saved meals with the new ones added (new words only add): a meal already saved (the same categories and named dishes)
+/** The saved meals with the new ones added (new words only add): a meal already saved (the same categories, sub-kinds and named dishes)
  *  keeps its parts, the new words joining its parts' and a how-often said now standing; any other is added after them. */
 export function addTemplates(saved: readonly MealTemplate[], added: readonly MealTemplate[]): MealTemplate[] {
   const out = saved.map((t) => ({ ...t, parts: [...t.parts] }));

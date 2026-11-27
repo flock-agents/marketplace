@@ -2,6 +2,19 @@
 
 ## 4.3.0
 
+- Tell your Butler how you like your week while setting up: "dinner is usually something different", "Fridays something
+  nice", "we keep it simple on weekdays", "extra dal at night for tomorrow". The very first plan already plans that way.
+- "Rajma takes long", "pasta is 15 minutes": the planner uses your own cooking times when it checks how much a meal is
+  for a busy morning.
+- A full thali stays a full thali: dal, kadhi, rotli, rice and the weekend farsan come together on one plate, and so do
+  rice, sambar, rasam, poriyal and curd. A list of choices is still a list of choices.
+- Fasting days are respected: on Navratri or Ekadashi, only the foods someone fasts on go on their plate, and that counts
+  as a proper meal for them.
+- A family that has told us only a little still gets a full week: a plate of just roti gets a dal or sabzi beside it, and
+  suggested dishes stay true to your home's cooking.
+- The plan says the same thing once: a meal of new ideas is mentioned in the question only, and a gap on several days
+  comes as one line.
+- "The family", "everyone" or "we" is never mistaken for a person at the table.
 - Every meal is checked before it goes in the plan: everyone at the table gets a full plate they can eat, with their own
   phulkas or swap where they need one, and nothing they must not have.
 - Busy mornings get simpler food: when the school tiffin leaves early or the cook has only an hour, the plan keeps it easy,
