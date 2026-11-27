@@ -241,6 +241,24 @@ describe("plan and feedback", () => {
   });
 });
 
+describe("feedback: a named swap", () => {
+  it("changes exactly that meal to what they named, says it, and plans nothing else (run y: Saturday lunch kept its mixed dal)", async () => {
+    const k = await afterSetup({ feedback: () => ({ items: [{ kind: "swap", date: "2026-11-28", slot: "Lunch", dish: "Mixed dal", to: ["sambar", "rice"],
+      words: "for Saturday lunch I'd swap the mixed dal for something else, maybe sambar and rice? We do that quite often" }] }) });
+    commit(k.kit.db, k.kit.emitChange, (tx, ch) => upsertSlot(tx, { name: "Lunch", kind: "main", order: 30, templates: [{ parts: [{ items: ["Mixed dal"] }] }] }, "app", ch));
+    k.plan([{ date: "2026-11-28", slot: "Lunch", dishes: [{ name: "Chapati" }, { name: "Mixed dal" }] }, { date: "2026-11-30", slot: "Lunch", dishes: [{ name: "Chapati" }, { name: "Mixed dal" }] }]);
+    const before = k.rows("slot_days").filter((d) => !(d.date === "2026-11-28" && d.slot === "Lunch")).map((d) => [d.id, d.updated_at]);
+    const r = await k.op("feedback", { words: "for Saturday lunch I'd swap the mixed dal for something else, maybe sambar and rice? We do that quite often", who: "Kritika" });
+    const sat = k.rows("slot_days").find((d) => d.date === "2026-11-28" && d.slot === "Lunch");
+    expect(k.rows("slot_dishes").filter((x) => x.slot_day_id === sat.id).sort((a, b) => a.position - b.position).map((x) => x.dish)).toEqual(["Sambar", "Rice"]);
+    expect(r.changed).toEqual(["Saturday Lunch: Sambar, Rice"]);
+    expect(r.meals).toEqual([{ date: "2026-11-28", slot: "Lunch" }]);
+    expect(r.message).toContain("Updated the plan:\nSaturday Lunch: Sambar, Rice");
+    expect(k.rows("slot_days").filter((d) => !(d.date === "2026-11-28" && d.slot === "Lunch")).map((d) => [d.id, d.updated_at])).toEqual(before);
+    expect(k.f.n("people, profiles")).toBe(0);
+  });
+});
+
 describe("the setup reader knows the planner's own people", () => {
   const RICE = { rules: [{ hard: true, what: "avoid", who: "Appa", items: ["rice"], slots: ["Dinner"], quote: "no rice at night" },
     { hard: true, what: "fasting", who: "Appa", days: ["Thu"], slots: ["Breakfast", "Lunch"], quote: "He fasts on Thursdays till evening" }], unplaced: [] };

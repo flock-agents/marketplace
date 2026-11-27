@@ -19,7 +19,7 @@
 import type { Context, Hono } from "hono";
 import { and, eq, isNotNull, isNull } from "drizzle-orm";
 import { house as house_t, library as library_t, people as people_t, rules as rules_t, slot_days } from "./db/schema";
-import { addDays, todayStr } from "./dates";
+import { addDays, mondayOf, todayStr, weekdayLong } from "./dates";
 import { getHouse, isObject, list, refuse, writeRoutes, type Db, type Emit } from "./family";
 import { READ_MAX_TOKENS, type ModelCall, type ModelRequest, type ModelResult, type ModelTask } from "./model";
 import { plainWords, whoAsked } from "./setup";
@@ -30,6 +30,8 @@ import { PORTION_WORDS, syncAges, changedFields, checkProfile, getProfile, HOUSE
   stayDates, visitsIn, type DietProfile, type Said } from "./profiles";
 import { resolveTargets } from "./targets";
 import { replan, staleSlotDays, type ChangeDeps } from "./changes";
+import { swappedPlate } from "./feedback";
+import { changeMessage, weekLink } from "./messages";
 import { saveUpdateState, updateState, type ChatLine, type Gap, type Held, type UpdateState } from "./updateState";
 import { PLATE_HINTS, type SaidSource } from "./db/constants";
 
@@ -486,11 +488,21 @@ async function readSetup(hono: Hono<any>, transcript: string[], headers: Record<
 const FEEDBACK_SCHEMA = {
   type: "object", required: ["items"], properties: { items: { type: "array", items: { type: "object", required: ["kind", "words"], properties: {
     kind: { type: "string", enum: ["swap", "not_made", "rating", "preference"] }, date: { type: "string" }, slot: { type: "string" }, dish: { type: "string" },
-    to: { type: "string" }, rating: { type: "string", enum: ["good", "okay", "didnt_work"] }, words: { type: "string" } } } } },
+    to: { type: "array", items: { type: "string" } }, rating: { type: "string", enum: ["good", "okay", "didnt_work"] }, words: { type: "string" } } } } },
 };
-export const FEEDBACK_SYSTEM = `An Indian family said something about their meal plan. The planned meals are given (date, meal, dishes). Write each thing they said as one item: swap (they want a planned dish changed: its date, meal and dish exactly as planned; to: what they want instead, only when they said it), not_made (they did not make a planned dish: date, meal, dish), rating (how a dish they ate went: good, okay or didnt_work, with the dish), preference (anything about what they eat in general: a like, a dislike, a rule, someone's diet, a visit). words: their own words for the item, copied exactly. Never guess a dish or a date they did not mean.`;
+export const FEEDBACK_SYSTEM = `An Indian family said something about their meal plan. The planned meals are given (date, meal, dishes). Write each thing they said as one item: swap (they want a planned dish changed: its date, meal and dish exactly as planned; to: the dishes they want instead, each its own ("sambar and rice": ["sambar", "rice"]), only when they said them; what they say about the swap itself, like how often they have it, is the swap's words, never a preference), not_made (they did not make a planned dish: date, meal, dish), rating (how a dish they ate went: good, okay or didnt_work, with the dish), preference (anything about what they eat in general: a like, a dislike, a rule, someone's diet, a visit). words: their own words for the item, copied exactly. Never guess a dish or a date they did not mean.`;
 /** At most this many items of one piece of feedback are acted on: a small one changes one meal. */
 export const FEEDBACK_ITEMS_MAX = 3;
+
+/** A swap's dishes as the read gave them: a list, or one dish. */
+const swapDishes = (to: unknown): string[] => (Array.isArray(to) ? strs(to) : str(to) ? [str(to)] : []).map((d) => d.charAt(0).toUpperCase() + d.slice(1));
+/** A meal changed to the dishes the family named. */
+type Swapped = { date: string; slot: string; dishes: string[] };
+const swapLabel = (m: Swapped) => `${weekdayLong(m.date)} ${m.slot}`;
+const swapLine = (m: Swapped) => `${swapLabel(m)}: ${m.dishes.join(", ")}`;
+/** The meals the family swapped, as the agent sends them (the change message of a re-plan). */
+const swapMessage = (meals: Swapped[], basePath: string): string => changeMessage({ unmet: [], new_dishes: [], link: weekLink(basePath, mondayOf(meals[0].date)),
+  meals: meals.map((m) => ({ label: swapLabel(m), skip: null, dishes: m.dishes.map((name) => ({ name, note: null })) })) });
 
 export async function runFeedback(deps: UpdateDeps, b: Record<string, unknown>, by: string, headers: Record<string, string>): Promise<UpdateAnswer> {
   const words = str(b.words) || refuse("words is required: what the family said about the plan, in their words");
@@ -507,6 +519,7 @@ export async function runFeedback(deps: UpdateDeps, b: Record<string, unknown>, 
     return { ok: res.ok, body: await res.json().catch(() => null) as any };
   };
   const changed: string[] = [], messages: string[] = [], replanned: { date: string; slot: string }[] = [];
+  const swapped: Swapped[] = [];
   const prefs: string[] = [];
   for (const x of items) {
     const date = str(x.date), slot = str(x.slot), dish = str(x.dish), said = str(x.words) || words;
@@ -525,13 +538,18 @@ export async function runFeedback(deps: UpdateDeps, b: Record<string, unknown>, 
     // A swap changes that one meal: to what they named, else planned again with something else.
     const day = listSlotDays(deps.db, { from: date, to: date }).find((d) => same(d.slot, slot) || d.dishes.some((y) => same(y.dish, dish)));
     if (!day) continue;
-    const res = str(x.to)
-      ? await post("/api/slot-days", { date, slot: day.slot, dishes: day.dishes.map((y) => (same(y.dish, dish) ? str(x.to) : y.dish)) })
+    const into = swapDishes(x.to);
+    const res = into.length
+      ? await post("/api/slot-days", { date, slot: day.slot, dishes: swappedPlate(day.dishes.map((y) => y.dish), dish, into) })
       : await post("/api/slot-days/feedback", { date, slot: day.slot, dish, answer: "swap", ...(who ? { who } : {}), quote: said });
     if (!res.ok) continue;
     replanned.push({ date, slot: day.slot });
     if (res.body?.message) messages.push(res.body.message);
-    else changed.push(`${day.slot} on ${dateText(date)}: ${str(x.to) || "changed"}`);
+    else swapped.push({ date, slot: day.slot, dishes: (res.body?.slot_day?.dishes ?? []).map((y: { dish: string }) => y.dish) });
+  }
+  if (swapped.length) {
+    messages.unshift(swapMessage(swapped, deps.change.basePath));
+    changed.push(...swapped.map(swapLine));
   }
   const st = updateState(getHouse(deps.db));
   saveUpdateState(deps.db, getHouse(deps.db).id, { ...st, feedback_rounds: (st.feedback_rounds ?? 0) + 1 }, by);

@@ -719,6 +719,20 @@ describe("apply_setup v2: the checks, pure", () => {
     expect(ops.removeLibrary).toEqual([{ name: "Poha", slot: "Breakfast" }]);
     expect(ops.discarded).toContain("dish Dosa at Breakfast");
   });
+  it("the diff: a word said of another meal removes nothing here (run y: \"palak dal\" at dinner took lunch's dal and sabji)", () => {
+    const slot = (name: string) => ({ name, kind: "main", addon_of: null, after: null, usual_people: [], days: [], skip_days: [], quote: "" });
+    const saved: Saved = { slots: [slot("Lunch"), slot("Dinner")] as any, cook: null, seed: [], rules: [],
+      library: [{ key: "masoor dal", slot: "Lunch", name: "Masoor dal" }] as any,
+      state: { categories: { Lunch: [{ name: "Dal", frequency: null, days: null, said: null }, { name: "Sabji", frequency: null, days: null, said: null }] } } as any };
+    const dinner = diffSetup(saved, base({ library: [] }), [plainWords("and for dinner options we usually do bhindi, palak dal, masoor dal, sometimes just a dry sabji")], false);
+    expect(dinner.removeLibrary).toEqual([]);
+    expect(dinner.state.categories?.Lunch?.map((c) => c.name)).toEqual(["Dal", "Sabji"]);
+    expect(dinner.rebuild ?? []).toEqual([]);
+    // Said of lunch, or of no meal: removed.
+    const lunch = diffSetup(saved, base({ library: [] }), [plainWords("no more dal at lunch"), plainWords("we stopped masoor dal")], false);
+    expect(lunch.removeLibrary).toEqual([{ name: "Masoor dal", slot: "Lunch" }]);
+    expect(lunch.state.categories?.Lunch?.map((c) => c.name)).toEqual(["Sabji"]);
+  });
 });
 
 describe("the kinds model: each dish placed, each meal's templates, the cuisines (decided 16-19)", () => {

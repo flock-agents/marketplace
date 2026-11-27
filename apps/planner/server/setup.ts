@@ -22,7 +22,7 @@ import { cookVisits, daysSaid, getHouse, houseView, isObject, LONG_DAY, refuse, 
 import { addRule, commit, deleteSeedSlotDays, getLibraryDish, listLibrary, listRules, listSlots, removeLibrary, removeRule, renameDish, saveSlotDay, seedSlotDays,
   upsertLibrary, upsertSlot, type Change, type LibraryDish, type Rule, type RuleInput, type Slot } from "./slotStore";
 import { bareDish, bareWord, CATALOG, catalogItem, catalogKind, catalogSub, checkMealShape, matchDish, norm, plannerTags, regionalDish, regionalIn, regionalMeaning, regionalWordOf, suggestMeals, type CatalogKind, type RegionalMeaning, type RegionalWord, type MealTemplate,
-  isKindPart, isLinkedPart, plainPlates, type ItemsPart, type KindPart, type LinkedPart } from "./kinds";
+  isBaseKind, isKindPart, isLinkedPart, plainPlates, type ItemsPart, type KindPart, type LinkedPart } from "./kinds";
 import { timesOf, timesText } from "./rules";
 import type { Often } from "./db/constants";
 import { foodWordsIn, resolveGives, targetsOf, targetText, type RuleTarget } from "./targets";
@@ -453,6 +453,14 @@ export function saidByFamily(quote: string, lines: string[]): boolean {
 export function namedIn(name: string, lines: string[]): boolean {
   const n = plainWords(name.replace(/_/g, " "));
   return !!n && lines.some((l) => ` ${l} `.includes(` ${n} `) || ` ${l} `.includes(` ${n}s `));
+}
+
+/** Does a line name `name` at this meal: one that names it and this meal, or it and no other meal ("palak dal" said of dinner
+ *  never names lunch's dal). A meal whose words are in this one's name ("lunch" in "my lunch box") is no other meal. */
+export function namedAtMeal(name: string, meal: string, meals: string[], lines: string[]): boolean {
+  const others = meals.filter((m) => !same(m, meal) && !namedIn(m, [plainWords(meal)]));
+  const otherMeal = (l: string) => others.some((m) => namedIn(m, [l]));
+  return lines.some((l) => namedIn(name, [l]) && (namedIn(meal, [l]) || !otherMeal(l)));
 }
 
 /** The transcript as lines "Q: …" / "A: …": a string of lines, a list of lines, or a list of { q, a }. A setup chat as the Butler
@@ -1300,6 +1308,7 @@ const cookSame = (a: Cook | null, b: Cook | null) => JSON.stringify(a && [a.name
 export function diffSetup(saved: Saved, next: SetupRead, fresh: string[], all: boolean): Ops {
   const inNew = (quote: string) => all || saidByFamily(quote, fresh);
   const named = (name: string) => all || namedIn(name, fresh);
+  const namedAt = (name: string, slot: string) => all || namedAtMeal(name, slot, saved.slots.map((x) => x.name), fresh);
   const ops: Ops = { slots: [], removeSlots: [], rules: [], removeRules: [], library: [], removeLibrary: [], seed: [], subscriptions: [],
     state: { family_cooks: saved.state?.family_cooks ?? [], weekday_lunch: saved.state?.weekday_lunch ?? [], lunch_unclear: next.lunch_unclear,
       noted: saved.state?.noted ?? [], asks: [], places: saved.state?.places, meals: saved.state?.meals, links: saved.state?.links, categories: saved.state?.categories,
@@ -1342,14 +1351,14 @@ export function diffSetup(saved: Saved, next: SetupRead, fresh: string[], all: b
   }
   if (!all) for (const d of saved.library) {
     if (next.library.some((x) => dishKey(x.name) === d.key && same(x.slot, d.slot))) continue;
-    if (named(d.name)) { ops.removeLibrary.push({ name: d.name, slot: d.slot }); ops.changed.push(`Removed: ${d.name} at ${mealWord(d.slot)}.`); }
+    if (namedAt(d.name, d.slot)) { ops.removeLibrary.push({ name: d.name, slot: d.slot }); ops.changed.push(`Removed: ${d.name} at ${mealWord(d.slot)}.`); }
   }
 
   // A category word kept by setup (never a library row) that a new reply names and the read no longer has: removed.
   if (!all && ops.state.categories) {
     const cats: NonNullable<SetupState["categories"]> = {};
     for (const [slot, cs] of Object.entries(ops.state.categories)) {
-      const keep = cs.filter((c) => !named(c.name) || next.library.some((x) => dishKey(x.name) === dishKey(c.name) && same(x.slot, slot)));
+      const keep = cs.filter((c) => !namedAt(c.name, slot) || next.library.some((x) => dishKey(x.name) === dishKey(c.name) && same(x.slot, slot)));
       for (const c of cs) if (!keep.includes(c)) { ops.changed.push(`Removed: ${c.name.toLowerCase()} at ${mealWord(slot)}.`); ops.rebuild = uniq([...(ops.rebuild ?? []), slot]); }
       if (keep.length) cats[slot] = keep;
     }
@@ -1953,9 +1962,8 @@ const wholePlate = (d: MealDish): boolean => {
   const k = catalogKind(p.kind);
   return !k || k.part === "complete" || k.part === "staple" || k.name === "Pulao";
 };
-/** The base of a plate (roti, rice, bhakri): what a main dish in none of the family's plates is had with. Curd is a staple
- *  too, but a side: it is not added. */
-const isBase = (p: TemplatePart): boolean => "kind" in p && isStaple(p.kind) && catalogKind(p.kind)?.part === "staple";
+/** The base of a plate (roti, rice, bhakri): what a main dish in none of the family's plates is had with. */
+const isBase = (p: TemplatePart): boolean => "kind" in p && isBaseKind(p.kind);
 const SMALL_MEALS = ["breakfast", "tiffin", "snack"];
 const isDaily = (d: MealDish): boolean => d.frequency === "daily";
 /** A dish said with how often or on which days, other than every day ("rice once a week", "rice on Sundays"). */

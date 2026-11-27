@@ -4,6 +4,7 @@ import { describe, it, expect } from "bun:test";
 import { boot } from "./testkit";
 import type { ModelRequest, ModelResult } from "./model";
 import { commit, listLibrary, listSlotDays, upsertLibrary, upsertSlot } from "./slotStore";
+import { swappedPlate } from "./feedback";
 
 const MON = "2026-11-30", TUE = "2026-12-01", WED = "2026-12-02";
 const READ = ["egg", "meat", "fish", "onion_garlic", "nuts", "peanut", "sugar", "white_rice", "dairy"];
@@ -94,5 +95,16 @@ describe("plan_feedback", () => {
     const r = await k.owner("POST", "/api/dish-book/ratings", { ratings: [{ dish: "Kadhi", rating: "good", again: "no" }] });
     expect(r.status).toBe(400);
     expect(k.feedback()).toEqual([]);
+  });
+});
+
+describe("swappedPlate: a named swap is what they named, in place of the dish", () => {
+  it("their rice or bread takes the plate's; every other dish stays", () => {
+    expect(swappedPlate(["Chapati", "Mixed dal"], "Mixed dal", ["Sambar", "Rice"])).toEqual(["Sambar", "Rice"]);
+    expect(swappedPlate(["Chapati", "Mixed dal", "Bhindi"], "Mixed dal", ["Rajma"])).toEqual(["Chapati", "Rajma", "Bhindi"]);
+    expect(swappedPlate(["Rice", "Sambar"], "sambar", ["Rasam", "Rice"])).toEqual(["Rasam", "Rice"]);
+  });
+  it("a dish not on the plate: the meal is what they named", () => {
+    expect(swappedPlate(["Chapati", "Toor dal"], "Mixed dal", ["Sambar", "Rice"])).toEqual(["Sambar", "Rice"]);
   });
 });

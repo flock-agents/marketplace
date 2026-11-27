@@ -9,6 +9,7 @@ import { AGAINST_KINDS, PROPOSE_AFTER, type FeedbackKind } from "./db/constants"
 import { dishKey } from "./dishText";
 import type { Db } from "./family";
 import { listLibrary, type Change } from "./slotStore";
+import { isBaseDish } from "./kinds";
 
 export type FeedbackEntry = { date: string | null; slot: string | null; dish: string; kind: FeedbackKind; to?: string | null; who?: string | null; quote?: string | null };
 /** A rule worth asking about: the question, and the call to make on a yes. */
@@ -47,4 +48,14 @@ export function proposeRule(tx: Db, dishes: string[], by: string, changes: Chang
       body: { ratings: [{ dish, rating: "didnt_work", again: false, ...(who ? { said_by: who } : {}) }] } } };
   }
   return {};
+}
+
+/** The plate a named swap makes ("swap the mixed dal for sambar and rice"): the dish swapped out gives way, in its place, to the
+ *  dishes they named, and so does the plate's rice or bread when they name another; every other dish stays. The dish not on
+ *  the plate: the meal is what they named. */
+export function swappedPlate(plate: string[], out: string, into: string[]): string[] {
+  if (!plate.some((d) => dishKey(d) === dishKey(out))) return into;
+  const newBase = into.some(isBaseDish);
+  const gives = (d: string) => (newBase && isBaseDish(d)) || into.some((n) => dishKey(n) === dishKey(d));
+  return plate.flatMap((d) => (dishKey(d) === dishKey(out) ? into : gives(d) ? [] : [d]));
 }

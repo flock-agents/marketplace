@@ -85,6 +85,10 @@ export function matchDish(words: string): DishMatch | null {
 }
 
 export const catalogKind = (name: string): CatalogKind | null => CATALOG.kinds.find((k) => norm(k.name) === norm(name)) ?? null;
+/** A plate's base (roti, rice, bhakri): a staple that is a plate's rice or bread. Curd is a staple too, but a side. */
+export const isBaseKind = (kind: string): boolean => { const k = catalogKind(kind); return !!k?.staple && k.part === "staple"; };
+/** A dish that is a plate's rice or bread ("Chapati", "Jeera rice"). */
+export const isBaseDish = (name: string): boolean => { const m = matchDish(name); return !!m && isBaseKind(m.kind); };
 let byItemName: Map<string, { kind: CatalogKind; item: CatalogItem }> | null = null;
 export const catalogItem = (name: string): { kind: CatalogKind; item: CatalogItem } | null => {
   if (!byItemName) {

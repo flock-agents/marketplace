@@ -50,6 +50,8 @@
 - A rule is kept once: "no mushrooms" said twice, or "low oil" said beside a person's needs, is not saved again.
 - A dinner told as its curries ("bhindi, aloo gobi, palak dal") keeps its chapati on every plate: the meal's bread, or the
   one someone has at that meal ("two phulkas at night"), is never left off.
+- "For Saturday lunch, swap the mixed dal for sambar and rice" makes Saturday lunch exactly sambar and rice, says so in
+  the reply, and plans nothing else again. A dish named for dinner no longer changes lunch.
 - Needs a Flock that runs app setups from the app's own checklist (minFlockVersion is a placeholder until that release).
 
 ## 4.2.0
