@@ -134,11 +134,11 @@ export function saveProfile(tx: Db, p: DietProfile, by: string, changes: Change[
 }
 
 /** A person, found by name or label: added when new (a label like "Parents" is their name until one is known). */
-export function savePerson(tx: Db, p: { name: string; label?: string | null; home?: "usually" | "visits"; relationship?: string | null; group?: string | null; said?: Said | null },
+export function savePerson(tx: Db, p: { name: string; label?: string | null; home?: "usually" | "visits"; relationship?: string | null; group?: string | null; age?: number | null; said?: Said | null },
   by: string, changes: Change[]): string {
   const all = tx.select().from(people_t).all();
   const had = all.find((x) => same(x.name, p.name) || (!!x.label && same(x.label, p.name)) || (!!p.label && (same(x.name, p.label) || (!!x.label && same(x.label, p.label)))));
-  const set = Object.fromEntries(Object.entries({ label: p.label, relationship: p.relationship, group: p.group,
+  const set = Object.fromEntries(Object.entries({ label: p.label, relationship: p.relationship, group: p.group, age: p.age,
     usually_home: p.home === undefined ? undefined : p.home === "usually" ? 1 : 0 }).filter(([, v]) => v !== undefined));
   if (had) {
     const named = had.label && same(had.name, had.label) && !same(p.name, had.label) ? { name: p.name.trim() } : {};
@@ -217,7 +217,22 @@ const DIET_WORDS: Record<Diet, string> = { veg: "vegetarian", veg_egg: "vegetari
  *  they `may` have), so an exception for one never restricts the others; the house's never-cooked foods and allergies hold for
  *  everyone. Dislikes are a soft avoid (should), likes a ranking weight (prefer). Health needs, goals, spice, a separate plate
  *  and a portion form that no tag says are one note for the plan. `people`: everyone the plan may cook for, visitors too. */
-export function deriveRules(profiles: DietProfile[], people: string[]): RuleInput[] {
+/** The portion form an age means when the family said none: a baby's food pureed, a one-year-old's mashed, a toddler's cut
+ *  small. An elder's food is soft only when the family says so: never from age alone. */
+export function portionForAge(age: number | null | undefined): DietProfile["portion_form"] {
+  if (age == null || !Number.isFinite(age)) return null;
+  return age < 1 ? "puree" : age < 2 ? "mashed" : age < 4 ? "cut_small" : null;
+}
+/** A portion form in plain words, for the plan's note and the read-back. */
+export const PORTION_WORDS: Record<NonNullable<DietProfile["portion_form"]>, string> = { puree: "pureed food", mashed: "mashed food", soft: "soft food", cut_small: "food cut small" };
+type Eater = string | { name: string; age?: number | null };
+
+export function deriveRules(profiles: DietProfile[], eaters: Eater[]): RuleInput[] {
+  const people = eaters.map((e) => (typeof e === "string" ? e : e.name));
+  const ageOf = (n: string) => { const e = eaters.find((x) => typeof x !== "string" && same(x.name, n)); return typeof e === "string" ? null : e?.age ?? null; };
+  // A person with an age that sets a portion form, and no profile saying one, has it as their own note.
+  profiles = [...profiles.map((p) => (!same(p.who, HOUSE) && !p.portion_form && portionForAge(ageOf(p.who)) ? { ...p, portion_form: portionForAge(ageOf(p.who)) } : p)),
+    ...people.filter((n) => !profiles.some((p) => same(p.who, n)) && portionForAge(ageOf(n))).map((n) => ({ who: n, portion_form: portionForAge(ageOf(n)) }))];
   const house = profiles.find((p) => same(p.who, HOUSE)) ?? { who: HOUSE };
   const own = (n: string) => profiles.find((p) => same(p.who, n));
   const out: RuleInput[] = [];
@@ -244,7 +259,7 @@ export function deriveRules(profiles: DietProfile[], people: string[]): RuleInpu
     if (p.dislikes?.length) out.push({ ...base(who, p, "dislikes"), hard: false, strength: "should", what: "avoid", items: p.dislikes, targets: dedupe(p.dislikes.flatMap(resolveTargets)), quote: quoteOf(p, `doesn't like ${p.dislikes.join(", ")}`) } as RuleInput);
     if (p.likes?.length) out.push({ ...base(who, p, "likes"), hard: false, strength: "prefer", what: "require", items: p.likes, targets: dedupe(p.likes.map(resolveTarget)), quote: quoteOf(p, `likes ${p.likes.join(", ")}`) } as RuleInput);
     const note = [...(p.health ?? []).filter((h) => !(HEALTH[h] ?? []).length).map((h) => h.replace(/_/g, " ")), ...(p.goals ?? []).map((g) => g.replace(/_/g, " ")),
-      p.spice ? `${p.spice} spice` : "", p.separate_plate ? "cooked for separately" : "", p.portion_form ? `${p.portion_form.replace(/_/g, " ")} food` : ""].filter(Boolean);
+      p.spice ? `${p.spice} spice` : "", p.separate_plate ? "cooked for separately" : "", p.portion_form ? PORTION_WORDS[p.portion_form] : ""].filter(Boolean);
     if (note.length) out.push({ ...base(who, p, "notes"), hard: false, strength: "should", what: "note", quote: `${who ?? "Everyone"}: ${note.join(", ")}` } as RuleInput);
   }
   return out;
@@ -252,7 +267,19 @@ export function deriveRules(profiles: DietProfile[], people: string[]): RuleInpu
 const dedupe = (ts: RuleTarget[]): RuleTarget[] => { const seen = new Set<string>(); return ts.filter((t) => { const k = JSON.stringify(t); return seen.has(k) ? false : (seen.add(k), true); }); };
 
 /** Everyone the plan may cook for: the people saved, visitors too. */
-const everyone = (tx: Db): string[] => tx.select().from(people_t).orderBy(asc(people_t.created_at)).all().filter((p) => p.active !== 0).map((p) => p.name);
+const everyone = (tx: Db): { name: string; age: number | null }[] => tx.select().from(people_t).orderBy(asc(people_t.created_at)).all()
+  .filter((p) => p.active !== 0).map((p) => ({ name: p.name, age: p.age ?? null }));
+
+/** The ages Flock's household facts give, on the people of the same name (a number, or "6"): read by code, no model. */
+export function syncAges(tx: Db, household: unknown): void {
+  const h = household && typeof household === "object" ? household as Record<string, unknown> : {};
+  const list = h["household.people"] ?? h.people;
+  for (const x of Array.isArray(list) ? list : []) {
+    const name = typeof x?.name === "string" ? x.name.trim() : "", age = Number(x?.age);
+    if (!name || x?.age == null || !Number.isFinite(age)) continue;
+    tx.update(people_t).set({ age }).where(eq(people_t.name, name)).run();
+  }
+}
 
 /** Rebuild the derived rules from the profiles: the old derived rows go, the new ones come; the family's own rules stay. */
 export function rederive(tx: Db, by: string, changes: Change[]): void {

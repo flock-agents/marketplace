@@ -25,7 +25,7 @@ import type { ModelCall, ModelResult } from "./model";
 import { plainWords } from "./setup";
 import { readSnapshot, setupStatus, FIRST_PLAN_DAYS } from "./setupStatus";
 import { addRule, commit, listRules, listSlotDays, listSlots, type Change } from "./slotStore";
-import { changedFields, checkProfile, getProfile, HOUSE, listCooks, listProfiles, listStays, MUST_FIELDS, rederive, saveCook, savePerson, saveProfile, saveStay,
+import { PORTION_WORDS, syncAges, changedFields, checkProfile, getProfile, HOUSE, listCooks, listProfiles, listStays, MUST_FIELDS, rederive, saveCook, savePerson, saveProfile, saveStay,
   stayDates, visitsIn, type DietProfile, type Said } from "./profiles";
 import { resolveTargets } from "./targets";
 import { replan, staleSlotDays, type ChangeDeps } from "./changes";
@@ -48,7 +48,7 @@ const BUTLERS = ["butler", "assistant", "flock", "q"];
 const PROFILE_SCHEMA = {
   type: "object", required: ["people", "profiles", "stays", "cooks", "dated"], properties: {
     people: { type: "array", items: { type: "object", required: ["name", "quote"], properties: { name: { type: "string" }, label: { type: "string" },
-      home: { type: "string", enum: ["usually", "visits"] }, relationship: { type: "string" }, group: { type: "string", enum: ["child", "adult", "elder"] }, quote: { type: "string" } } } },
+      home: { type: "string", enum: ["usually", "visits"] }, relationship: { type: "string" }, group: { type: "string", enum: ["child", "adult", "elder"] }, age: { type: "number" }, quote: { type: "string" } } } },
     profiles: { type: "array", items: { type: "object", required: ["who", "quote"], properties: { who: { type: "string" },
       diet: { type: "string", enum: ["veg", "veg_egg", "non_veg", "jain", "satvik", "vegan"] }, may: { type: "array", items: { type: "string" } },
       never: { type: "array", items: { type: "string" } },
@@ -66,7 +66,7 @@ const PROFILE_SCHEMA = {
   },
 };
 export const PROFILE_SYSTEM = `You read the new lines of an Indian family's chat with their meal planner and write down, as JSON, only what these lines say about:
-- people: who eats at home (home "usually") or visits (home "visits"); a group named before their names ("Parents", "my in-laws") is one person with that label as name and label.
+- people: who eats at home (home "usually") or visits (home "visits"), with their age in years when said (a baby of 9 months: 0.75); a group named before their names ("Parents", "my in-laws") is one person with that label as name and label.
 - profiles: the household's own (who "house") and each person's differences: diet (veg: no meat, fish or eggs; veg_egg: eats eggs, no meat or fish; non_veg; jain; satvik; vegan), may (what a person eats despite the diet, like "egg"), never (foods never on their plate; the house's: never cooked), allergies (each a food with severity severe or mild), health (diabetic, lactose_free, gluten_free, low_salt, low_oil, renal, high_bp, pregnant, breastfeeding), goals (high_protein, low_carb, high_calorie, weight_loss...), spice, likes, dislikes, separate_plate (always cooked for apart), portion_form (puree, mashed, soft, cut_small, for a baby or an elder), words (what fits nothing else).
 - stays: visitors at home from a date to a date (YYYY-MM-DD), and the meals, if said.
 - cooks: each one who cooks (a name only when said), their visits (days, time HH:MM, meals) and the dishes they make.
@@ -139,7 +139,7 @@ export function profileLine(p: DietProfile): string {
   const parts = [p.diet ? DIET_TEXT[p.diet] : "", p.may?.length ? `may have ${p.may.join(", ")}` : "", p.never?.length ? `never ${p.never.join(", ")}` : "",
     ...(p.allergies ?? []).map((a) => `${a.severity === "mild" ? "mild " : ""}allergy to ${a.tag.replace(/_/g, " ")}`), ...(p.health ?? []).map((h) => h.replace(/_/g, " ")),
     ...(p.goals ?? []).map((g) => g.replace(/_/g, " ")), p.spice ? `${p.spice} spice` : "", p.likes?.length ? `likes ${p.likes.join(", ")}` : "",
-    p.dislikes?.length ? `doesn't like ${p.dislikes.join(", ")}` : "", p.separate_plate ? "cooked for separately" : "", p.portion_form ? `${p.portion_form.replace(/_/g, " ")} food` : ""].filter(Boolean);
+    p.dislikes?.length ? `doesn't like ${p.dislikes.join(", ")}` : "", p.separate_plate ? "cooked for separately" : "", p.portion_form ? PORTION_WORDS[p.portion_form] : ""].filter(Boolean);
   return parts.length ? `${who}: ${parts.join(", ")}` : "";
 }
 const dateText = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
@@ -152,7 +152,7 @@ function saveRead(tx: Db, json: unknown, lines: Line[], o: { after: boolean; by:
   for (const p of items("people")) {
     const name = str(p.name);
     if (!name) continue;
-    savePerson(tx, { name, label: str(p.label) || null, ...(p.home === "usually" || p.home === "visits" ? { home: p.home } : {}),
+    savePerson(tx, { name, label: str(p.label) || null, ...(typeof p.age === "number" ? { age: p.age } : {}), ...(p.home === "usually" || p.home === "visits" ? { home: p.home } : {}),
       ...(str(p.relationship) ? { relationship: str(p.relationship) } : {}), ...(str(p.group) ? { group: str(p.group) } : {}), said: saidFor(lines, str(p.quote)) }, o.by, o.changes);
   }
   for (const p of items("profiles")) {
@@ -309,6 +309,7 @@ export async function runUpdate(deps: UpdateDeps, b: Record<string, unknown>, by
   const staysBefore = new Set(listStays(db).map((s) => s.id));
   const saving = commit(db, deps.emit, (tx, ch) => {
     const out = saveRead(tx, profile.json, release, { after, by, changes: ch, today });
+    syncAges(tx, household);
     tidyReaderRows(tx, by, ch, { quote: "", said_at: new Date().toISOString(), source: "chat", confirmed: true });
     return out;
   });

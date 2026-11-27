@@ -2,7 +2,7 @@
 // dated scope, visitors at the table through stays, and several cooks. No model.
 import { describe, expect, it } from "bun:test";
 import { boot } from "./testkit";
-import { checkProfile, deriveRules, HOUSE, listCooks, listStays, saveCook, savePerson, saveProfile, saveStay, stayDates, type DietProfile } from "./profiles";
+import { checkProfile, deriveRules, HOUSE, listCooks, listStays, rederive, saveCook, savePerson, saveProfile, saveStay, stayDates, syncAges, type DietProfile } from "./profiles";
 import { commit, listRules, upsertLibrary, type Rule, type LibraryDish, type Slot } from "./slotStore";
 import { isAllergyRule } from "./allergy";
 import { ruleHolds, type PlanDay } from "./planDays";
@@ -165,5 +165,20 @@ describe("a family dish's prep (C6)", () => {
     const r = await op("set_slot_day", { date: "2026-11-27", slot: "Dinner", dishes: ["Amma's rajma"] });
     expect(r.needs_prep).toBe("Amma's rajma usually needs getting ready the night before. Fine to keep it for today?");
     expect((await op("set_slot_day", { date: "2026-11-28", slot: "Dinner", dishes: ["Rajma"] })).needs_prep).toBeUndefined();
+  });
+});
+
+describe("age sets a default portion form", () => {
+  it("a baby's food pureed, a toddler's cut small, an elder's only as the family said; the household's ages are read by code", async () => {
+    const notes = (eaters: { name: string; age: number | null }[], profiles: DietProfile[] = []) =>
+      deriveRules(profiles, eaters).filter((r) => r.what === "note").map((r) => r.quote);
+    expect(notes([{ name: "Mia", age: 0.75 }, { name: "Kabir", age: 3 }, { name: "Dadi", age: 80 }, { name: "Asha", age: 34 }]))
+      .toEqual(["Mia: pureed food", "Kabir: food cut small"]);
+    expect(notes([{ name: "Dadi", age: 80 }], [{ who: "Dadi", portion_form: "soft" }])).toEqual(["Dadi: soft food"]);
+    // The family's own word wins over the age.
+    expect(notes([{ name: "Kabir", age: 3 }], [{ who: "Kabir", portion_form: "mashed" }])).toEqual(["Kabir: mashed food"]);
+    const { kit } = await boot();
+    commit(kit.db, kit.emitChange, (tx, ch) => { savePerson(tx, { name: "Mia" }, "app", ch); syncAges(tx, { "household.people": [{ name: "Mia", age: "1" }] }); rederive(tx, "app", ch); });
+    expect(listRules(kit.db).filter((r) => r.what === "note").map((r) => r.quote)).toEqual(["Mia: mashed food"]);
   });
 });

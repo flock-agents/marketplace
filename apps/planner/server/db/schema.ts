@@ -19,6 +19,7 @@ export const people = sqliteTable("people", {
   active: integer("active").default(1),
   usually_home: integer("usually_home").default(1),            // 0: in the family but not usually at home (parents who visit): at a meal only when a day adds them
   label: text("label"),                                        // how the family names them before a name is known ("Parents"); the name is the label then
+  age: real("age"),                                            // years (a baby of 9 months: 0.75); sets a default portion form (profiles.ts portionForAge)
   said: text("said"),                                          // JSON Said (profiles.ts): who said it, when, from where, confirmed
 });
 
