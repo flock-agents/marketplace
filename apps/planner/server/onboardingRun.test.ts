@@ -145,3 +145,40 @@ describe("live run 2, #29: her past week's dishes reach the setup and the plan",
   });
 
 });
+
+// Staging (owner, 27 Nov): a breakfast left empty. Her replies read by the fake model, through setup, to the planned week.
+describe("staging, 27 Nov: a breakfast never empty", () => {
+  const PEOPLE = { "household.people": [{ name: "Meera", group: "adult", relation: "self" }, { name: "Ravi", group: "adult", relation: "husband" }], "household.speaker": "Meera" };
+  const Q = (meal: string) => `Q: What did the family have for ${meal} over the past week? Tell me the dishes.`;
+  const home3 = { slots: [{ name: "Breakfast", kind: "main" }, { name: "Lunch", kind: "main" }, { name: "Dinner", kind: "main" }] };
+  /** Lunch and dinner as told, rice said `riceWords` ("once a week"); the often read's row for rice: [words, frequency, days]. */
+  const ld = (s: string, riceWords: string) => [row("Roti", s, "roti, dal and sabzi"), row("Dal", s, "roti, dal and sabzi"), row("Sabzi", s, "roti, dal and sabzi"), row("Rice", s, `rice ${riceWords}`)];
+  const oftenOf = (riceWords: string, rice: string[]) => ({ often: [["Roti", "Lunch", "Roti every day", "every day", "daily", ""], ["Rice", "Lunch", `rice ${riceWords}`, riceWords, ...rice]] });
+  const plan = async (o: { breakfast: string | null; seed: string; riceWords: string; rice: string[] }) => {
+    const transcript = [...(o.breakfast ? [Q("breakfast"), `A: ${o.breakfast}`] : []), Q("lunch"), `A: Lunch and dinner is roti, dal and sabzi. Roti every day, rice ${o.riceWords}.`];
+    const lib = [...(o.breakfast ? [row("Poha", "Breakfast", "poha or upma"), row("Upma", "Breakfast", "poha or upma")] : []), ...ld("Lunch", o.riceWords), ...ld("Dinner", o.riceWords)];
+    const f = fake({ home: home3, rules: { rules: [] }, dishes: { library: lib, seed: ["Lunch", "Dinner"].map((m) => [m, o.seed, "roti, dal and sabzi"]) }, often: oftenOf(o.riceWords, o.rice) });
+    const k = await boot({ model: f.model, now: NOW });
+    const s = await k.op("apply_setup", { household: PEOPLE, transcript });
+    expect(s.ok).toBe(true);
+    const p = await k.op("make_plan", { week_start: "2026-11-30" });
+    expect(p.ok).toBe(true);
+    const days = k.rows("slot_days").filter((x) => x.date && !x.skip);
+    const dishes = k.rows("slot_dishes");
+    const at = (slot: string) => days.filter((d) => d.slot === slot).sort((a, b) => a.date.localeCompare(b.date))
+      .map((d) => ({ date: d.date, dishes: dishes.filter((x) => x.slot_day_id === d.id) }));
+    return { p, at };
+  };
+
+  it("no breakfast dishes told: every breakfast has a real breakfast dish, new, and the plan asks about breakfast", async () => {
+    const { p, at } = await plan({ breakfast: null, seed: "Roti, Dal, Sabzi", riceWords: "once a week", rice: ["1/week", ""] });
+    const breakfast = at("Breakfast");
+    expect(breakfast).toHaveLength(7);
+    for (const d of breakfast) {
+      expect(d.dishes.length).toBeGreaterThan(0);
+      for (const x of d.dishes) { expect(x.new).toBe(1); expect(["Poha", "Upma", "Idli", "Paratha", "Breakfast"]).not.toContain(x.dish); }
+    }
+    expect(p.asked?.[0]).toContain("breakfast");
+    expect(p.message).toContain("New this week:");
+  });
+});
