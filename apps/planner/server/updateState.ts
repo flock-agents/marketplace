@@ -24,3 +24,10 @@ export function saveUpdateState(db: Db, id: string, s: UpdateState, by: string):
   const kept: UpdateState = { ...s, chat: (s.chat ?? []).slice(-CHAT_KEPT), read: (s.read ?? []).slice(-5 * CHAT_KEPT) };
   db.update(house).set({ update_state: JSON.stringify(kept), updated_at: new Date().toISOString(), updated_by: by }).where(eq(house.id, id)).run();
 }
+/** The state changed as it is now, read and written in one step: a pass that ran beside another (a feedback and an update
+ *  sent at once) changes only what it read, never undoing the other's (live run 27 Nov: a visit held for its question was
+ *  lost that way). */
+export function patchUpdateState(db: Db, id: string, patch: (now: UpdateState) => UpdateState, by: string): void {
+  const row = db.select({ update_state: house.update_state }).from(house).where(eq(house.id, id)).get();
+  saveUpdateState(db, id, patch(updateState(row ?? { update_state: null })), by);
+}

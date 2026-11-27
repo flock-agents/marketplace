@@ -175,11 +175,12 @@ export function savePerson(tx: Db, p: { name: string; label?: string | null; hom
 const stayOf = (r: typeof stays_t.$inferSelect): Stay => ({ id: r.id, who: arr(r.who), from: r.from_date, to: r.to_date, meals: r.meals ? arr(r.meals) : null, said: obj<Said>(r.said) });
 export const listStays = (db: Db): Stay[] => db.select().from(stays_t).orderBy(asc(stays_t.from_date)).all().map(stayOf);
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
-/** Save a stay (the same people over the same dates is the same stay, changed); the visitors become people who visit. */
+/** Save a stay (the same people over dates that meet is the same stay, changed: a visit read twice, "for like 10 days" read to
+ *  the 13th and then the 14th, is one visit); the visitors become people who visit. */
 export function saveStay(tx: Db, s: Stay, by: string, changes: Change[]): Stay {
   if (!DATE.test(s.from) || !DATE.test(s.to) || s.to < s.from) throw new Error("a stay needs from and to as YYYY-MM-DD, to on or after from");
   const who = s.who.flatMap((w) => savePerson(tx, { name: w, home: tx.select().from(people_t).all().some((x) => same(x.name, w) && x.usually_home !== 0) ? undefined : "visits", said: s.said }, by, changes) ?? []);
-  const had = listStays(tx).find((x) => x.from === s.from && x.to === s.to && x.who.length === who.length && x.who.every((w) => who.some((y) => same(y, w))));
+  const had = listStays(tx).find((x) => x.from <= s.to && s.from <= x.to && x.who.length === who.length && x.who.every((w) => who.some((y) => same(y, w))));
   const set = { who: JSON.stringify(who), from_date: s.from, to_date: s.to, meals: s.meals?.length ? JSON.stringify(s.meals) : null, said: s.said ? JSON.stringify(s.said) : null };
   const row = had
     ? tx.update(stays_t).set({ ...set, updated_at: now(), updated_by: by }).where(eq(stays_t.id, had.id!)).returning().get()
