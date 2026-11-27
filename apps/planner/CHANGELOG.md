@@ -19,8 +19,11 @@
   no rice)"), never as a line of its own or under "All week".
 - What makes a plate complete is learned for each meal and each person whose plate differs ("dinner is incomplete without
   dal", "pasta is enough on its own"), and every plate is kept full by it.
-- A lunch or dinner of just one dish is asked about once ("Is pasta the whole dinner, or do you have something with it?"),
-  and the answer is kept.
+- Until you say what your plate is, each person's plate is measured against your cuisine's usual one: a South Indian lunch
+  of rice, sambar, poriyal and curd, a North Indian roti or rice with a sabzi or dal, a one-dish breakfast.
+- A meal of just one dish is asked about once for each such meal, after the first plan ("Is pasta the whole dinner, or do
+  you have something with it?"), and the answer is kept.
+- No main food twice in a day: aloo paratha in the morning means no aloo sabzi at lunch or dinner.
 - Meal names read like names ("Appa's breakfast"), and a long chat sentence never turns up under "All week".
 - Tiffin choices stay choices: "rice with sabji, upma, poha" is three easy options, not one giant box.
 - A nut-free school rule sticks to the tiffin, so the family's own lunch is free.
