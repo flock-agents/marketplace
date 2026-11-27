@@ -17,7 +17,7 @@
 import type { Context, Hono } from "hono";
 import { asc, eq, gte } from "drizzle-orm";
 import { people as people_t, slot_dishes, slot_days } from "./db/schema";
-import { NEW_DISHES_CHOICES, RULE_WHATS, SKIPS, SLOT_KINDS, SLOT_ORDER, SLOTS, UNTRIED_MAX_OFFERS, type FeedbackKind, type RuleWhat, type Skip, type SlotKind } from "./db/constants";
+import { ALLERGY_SEVERITIES, STRENGTHS, type AllergySeverity, type Strength, NEW_DISHES_CHOICES, RULE_WHATS, SKIPS, SLOT_KINDS, SLOT_ORDER, SLOTS, UNTRIED_MAX_OFFERS, type FeedbackKind, type RuleWhat, type Skip, type SlotKind } from "./db/constants";
 import { addDays, mondayOf, todayStr, weekdayOf, type Weekday } from "./dates";
 import { dishKey } from "./dishText";
 import { dateOf, flag } from "./meals";
@@ -360,9 +360,30 @@ export function mountChangeRoutes(hono: Hono<any>, deps: Omit<ChangeDeps, "now">
     const input: Partial<RuleInput> = {};
     if (b.hard !== undefined) input.hard = flag(b.hard, "hard");
     if (b.what !== undefined) input.what = (RULE_WHATS as readonly unknown[]).includes(b.what) ? b.what as RuleWhat : refuse(`what must be one of: ${RULE_WHATS.join(", ")}`);
-    if (b.who !== undefined && b.who !== null) ensurePeople([b.who], "who", by);
+    // who as a list (design, smaller changes): one row each, said in the same words.
+    const whoList = Array.isArray(b.who) ? names(b.who, "who") : null;
+    if (whoList && id) refuse("who: one person when changing a rule by its id");
+    if (whoList?.length) ensurePeople(whoList, "who", by);
+    else if (b.who !== undefined && b.who !== null) ensurePeople([b.who], "who", by);
     if (Array.isArray(b.slots)) for (const x of b.slots) ensureMainSlot(x, by);
-    if (b.who !== undefined) input.who = b.who === null ? null : personNames(db, [b.who], "who")[0];
+    if (b.who !== undefined) input.who = b.who === null || (whoList && !whoList.length) ? null : personNames(db, whoList ?? [b.who], "who")[0];
+    // How strongly it holds (C3): must is a hard rule; should and prefer are soft (prefer only weighs the plan's choices).
+    if (b.strength !== undefined) {
+      input.strength = (STRENGTHS as readonly unknown[]).includes(b.strength) ? b.strength as Strength : refuse(`strength must be one of: ${STRENGTHS.join(", ")}`);
+      if (b.hard === undefined) input.hard = input.strength === "must";
+      else if (flag(b.hard, "hard") !== (input.strength === "must")) refuse("strength must is a hard rule; should and prefer are not: send one of them");
+    }
+    if (b.allergy !== undefined) input.allergy = b.allergy === null ? null : (ALLERGY_SEVERITIES as readonly unknown[]).includes(b.allergy) ? b.allergy as AllergySeverity : refuse(`allergy must be one of: ${ALLERGY_SEVERITIES.join(", ")}, or null`);
+    // when (C4): { meals?, days?, from?, to?, occasion?, while_home? }, the same as slots, days, the dates and when_present.
+    if (b.when !== undefined && b.when !== null) {
+      const w = isObject(b.when) ? b.when : refuse("when must be { meals?, days?, from?, to?, occasion?, while_home? }");
+      if (w.meals !== undefined) b.slots = w.meals;
+      if (w.days !== undefined) b.days = w.days;
+      if (w.while_home !== undefined) b.when_present = w.while_home;
+      if (w.from !== undefined) input.from_date = w.from === null ? null : dateOf(w.from, "when.from");
+      if (w.to !== undefined) input.to_date = w.to === null ? null : dateOf(w.to, "when.to");
+      if (w.occasion !== undefined) input.occasion = words(w.occasion, "when.occasion");
+    }
     if (b.slots !== undefined) input.slots = b.slots === null ? null : names(b.slots, "slots").map((s) => slotNamed(db, s, "slots").name);
     if (b.days !== undefined) input.days = b.days === null ? null : weekdays(b.days, "days");
     if (b.items !== undefined) {
@@ -391,8 +412,16 @@ export function mountChangeRoutes(hono: Hono<any>, deps: Omit<ChangeDeps, "now">
     if (merged.hard && merged.frequency) refuse("a hard rule has no frequency: it always holds (send hard: false for one kept some times a week)");
     if (merged.what === "swap" && !merged.to) refuse("a swap needs to: what goes in place of its items");
     if (["avoid", "only", "swap", "require"].includes(merged.what!) && !merged.items?.length) refuse(`a ${merged.what} rule needs items: the tags it names`);
-    const rule = commit(db, emit, (tx, ch) => before ? updateRule(tx, before.id, input, by, ch)! : addRule(tx, input as RuleInput, by, ch));
-    return { body: { ok: true, rule, ...staleAnswer([...staleSlotDays(db, today()), ...fastingSlotDays(db, today(), rule), ...(before ? fastingSlotDays(db, today(), before) : [])]) } };
+    // Saved only when the plan can keep it (W10): an "only" needs the days or meals it holds at, a cap per meal its meals.
+    if (merged.what === "only" && !merged.days?.length && !merged.slots?.length) refuse("an only rule needs days or meals (when.days or when.meals): the plan keeps it only there");
+    if (merged.what === "cap" && merged.per_meal && !merged.slots?.length) refuse("a cap per meal needs the meals it holds at (when.meals)");
+    if (merged.from_date && merged.to_date && merged.to_date < merged.from_date) refuse("when.to is before when.from");
+    if (b.strength === undefined && input.hard !== undefined && !before) input.strength = input.hard ? "must" : "should";
+    const more = whoList && whoList.length > 1 ? personNames(db, whoList.slice(1), "who") : [];
+    const rules = commit(db, emit, (tx, ch) => before ? [updateRule(tx, before.id, input, by, ch)!]
+      : [input.who ?? null, ...more].map((who) => addRule(tx, { ...input, who } as RuleInput, by, ch)));
+    const rule = rules[0];
+    return { body: { ok: true, rule, ...(rules.length > 1 ? { rules } : {}), ...staleAnswer([...staleSlotDays(db, today()), ...rules.flatMap((r) => fastingSlotDays(db, today(), r)), ...(before ? fastingSlotDays(db, today(), before) : [])]) } };
   });
 
   // make_plan { meals: [{ date, slot, why? }] }: those meals planned again (a rule change's stale ones), every other kept. Their

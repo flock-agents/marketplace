@@ -238,6 +238,9 @@ export function mountFamilyRoutes(hono: Hono<any>, db: Db, emit: Emit, opts: { a
     else if (!existing) set.group = "adult";
     for (const k of PERSON_WORDS) if (b[k] !== undefined) set[k] = words(b[k], k);
     if (b.usually_home !== undefined) set.usually_home = typeof b.usually_home === "boolean" ? (b.usually_home ? 1 : 0) : refuse("usually_home must be true or false");
+    // home (design, people): usually or visits, the same as usually_home; label: how the family names them before a name ("Parents").
+    if (b.home !== undefined) set.usually_home = b.home === "usually" ? 1 : b.home === "visits" ? 0 : refuse("home must be usually or visits");
+    if (b.label !== undefined) set.label = words(b.label, "label");
     const person = existing
       ? db.update(people).set({ ...set, updated_at: new Date().toISOString(), updated_by: by }).where(eq(people.id, existing.id)).returning().get()
       : db.insert(people).values({ ...set, name: given, updated_by: by }).returning().get();

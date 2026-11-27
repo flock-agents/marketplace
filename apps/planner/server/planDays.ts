@@ -212,9 +212,11 @@ export const presentFor = (r: Pick<Rule, "when_present">, present: readonly stri
 /** Does a rule hold on this slot-day: its days, its slots (an add-on slot is held by its main slot's rules too; so is a box
  *  that replaces the meal, the week's `slots`: a meal's rules hold at the box eaten in its place, §5.4), and the people it
  *  waits for (when_present; `present`: who is there, presentAt). */
-export function ruleHolds(r: Pick<Rule, "days" | "slots" | "when_present">, date: string, slot: Slot | undefined, slotName: string, slots: Slot[],
-  present: readonly string[] = []): boolean {
+export function ruleHolds(r: Pick<Rule, "days" | "slots" | "when_present"> & Partial<Pick<Rule, "from_date" | "to_date" | "occasion">>, date: string, slot: Slot | undefined,
+  slotName: string, slots: Slot[], present: readonly string[] = []): boolean {
   if (!presentFor(r, present)) return false;
+  // Dates (design C4): from and to as given; an occasion holds only on the dates the family gave for it (no calendar).
+  if ((r.from_date && date < r.from_date) || (r.to_date && date > r.to_date) || (r.occasion && !r.from_date && !r.to_date)) return false;
   if (r.days?.length && !r.days.includes(weekdayOf(date))) return false;
   const meal = slot ? replacedMeal(slot, slots) : null;
   if (r.slots?.length && !r.slots.some((s) => same(s, slotName) || (!!slot?.addon_of && same(s, slot.addon_of)) || (!!meal && same(s, meal.name)))) return false;

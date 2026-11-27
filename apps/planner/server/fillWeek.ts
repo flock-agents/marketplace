@@ -258,6 +258,16 @@ export function fillWeek(input: FillInput): FillResult {
   };
   const dayOf = (d: PlanDay) => days.find((x) => x.date === d.date && same(x.slot, d.slot))!;
   const excluded = (d: PlanDay, who: string[], name: string) => { prep(name); return notFor(w, { ...dayOf(d), people: who }, name); };
+  // Soft rules (design C3): never a block, a ranking weight. Someone at the table a should-avoid hits counts 2, a prefer-avoid 1;
+  // someone who likes it (a prefer require) takes 1 off. Read as hard rules of their own week, so the same checks decide a hit.
+  const softWeek = (keep: (r: Rule) => boolean, as?: Rule["what"]) => {
+    const rs = rules.filter((r) => !r.hard && !r.frequency && keep(r)).map((r) => ({ ...r, hard: true, ...(as ? { what: as } : {}) }));
+    return rs.length ? { ...w, rules: rs } : null;
+  };
+  const softWeeks: [Week | null, number][] = [[softWeek((r) => r.what === "avoid" && r.strength !== "prefer"), 2],
+    [softWeek((r) => r.what === "avoid" && r.strength === "prefer"), 1], [softWeek((r) => r.what === "require" && r.strength === "prefer", "avoid"), -1]];
+  const softScore = (d: PlanDay, who: string[], name: string): number =>
+    softWeeks.reduce((n, [sw, weight]) => (sw ? n + weight * notFor(sw, { ...dayOf(d), people: who }, name).length : n), 0);
 
   // ── What was had: this week's fixed days and the history, for the rotation ──
   const usedDates = new Map<string, Set<string>>();          // key → dates this week
@@ -676,10 +686,10 @@ export function fillWeek(input: FillInput): FillResult {
     for (const st of steps) {
       if (!st.items.length || (st.isNew && !newAllowed(d, st.share, feeding))) continue;
       const ok = st.items.filter((it) => fits(s, d, plate, it, st) && (!must || must(it.name)))
-        .map((it) => ({ it, ex: excluded(d, who, it.name), also: beside.length ? excluded(d, beside, it.name).length : 0 }))
+        .map((it) => ({ it, ex: excluded(d, who, it.name), also: beside.length ? excluded(d, beside, it.name).length : 0, soft: softScore(d, [...who, ...beside], it.name) }))
         .filter((x) => (st.zero ? !x.ex.length : !who.length || x.ex.length < who.length));
       if (!ok.length) continue;
-      ok.sort((a, b) => a.ex.length - b.ex.length || a.also - b.also
+      ok.sort((a, b) => a.ex.length - b.ex.length || a.also - b.also || a.soft - b.soft
         || Number(samePart(a.it).some((x) => sameKind(x.sub, a.it.sub))) - Number(samePart(b.it).some((x) => sameKind(x.sub, b.it.sub)))
         || (usedDates.get(a.it.key)?.size ?? 0) - (usedDates.get(b.it.key)?.size ?? 0)
         || (lastUsed.get(a.it.key) ?? "").localeCompare(lastUsed.get(b.it.key) ?? "") || a.it.idx - b.it.idx);

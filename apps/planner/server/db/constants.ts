@@ -198,3 +198,25 @@ export const OLD_TABLES = ["ingredients", "recipes", "recipe_ingredients", "meal
 /** Who delivers a subscribed item when the family named nobody (the Pantry item's "Comes on subscription" with "from" left
  *  empty): set_subscription needs a source, and the pill then says just "Subscription". */
 export const SUBSCRIPTION_UNNAMED = "outside the apps";
+
+// ── Profiles (design 03, C1 to C5): the closed values of a person's or the household's food differences ──
+
+/** A diet, and the tags it keeps off the plate (a `may` takes one back: veg with may egg eats eggs). */
+export const DIETS = ["veg", "veg_egg", "non_veg", "jain", "satvik", "vegan"] as const;
+export type Diet = (typeof DIETS)[number];
+export const DIET_FORBIDS: Record<Diet, string[]> = {
+  veg: ["meat", "fish", "egg"], veg_egg: ["meat", "fish"], non_veg: [], jain: ["meat", "fish", "egg", "onion_garlic", "root_veg"],
+  satvik: ["meat", "fish", "egg", "onion_garlic"], vegan: ["meat", "fish", "egg", "dairy"],
+};
+/** Health needs, and the tags each keeps off the plate (a must); one with none is kept as a note for the plan. */
+export const HEALTH: Record<string, string[]> = { diabetic: ["sugar"], lactose_free: ["dairy"], gluten_free: ["wheat"], low_salt: [], low_oil: [], renal: [], high_bp: [], pregnant: [], breastfeeding: [] };
+export const ALLERGY_SEVERITIES = ["severe", "mild"] as const;
+export type AllergySeverity = (typeof ALLERGY_SEVERITIES)[number];
+export const SPICES = ["mild", "medium", "hot"] as const;
+export const PORTION_FORMS = ["puree", "mashed", "soft", "cut_small"] as const;
+/** How strongly a rule holds: must (never broken), should (kept unless nothing else fits), prefer (a ranking weight). */
+export const STRENGTHS = ["must", "should", "prefer"] as const;
+export type Strength = (typeof STRENGTHS)[number];
+/** Where an update's words came from: the chat itself, or what the Butler knows from memory or the household facts (unconfirmed). */
+export const SAID_SOURCES = ["chat", "voice", "memory", "household", "order_history", "guessed"] as const;
+export type SaidSource = (typeof SAID_SOURCES)[number];

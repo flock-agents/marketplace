@@ -231,7 +231,9 @@ describe("set_rule", () => {
     const s = await k.op("set_rule", { hard: true, what: "swap", who: "Ravi", items: ["rice"], to: "ragi mudde", quote: "ragi mudde for rice" });
     expect(s.rule.targets).toEqual([{ type: "kind", kind: "Rice" }]);
     for (const what of ["avoid", "veg", "no_eggs", "egg", "swap", "only", "require"]) {
-      const r = await k.op("set_rule", { hard: true, what, who: "Ravi", items: ["rice", "paneer"], to: what === "swap" ? "ragi" : undefined, quote: `${what} rice paneer` });
+      // An "only" needs its days or meals (W10: refused unscoped).
+      const r = await k.op("set_rule", { hard: true, what, who: "Ravi", items: ["rice", "paneer"], to: what === "swap" ? "ragi" : undefined, quote: `${what} rice paneer`,
+        ...(what === "only" ? { days: ["Sun"] } : {}) });
       expect(r.rule.targets).toEqual(targetsOf({ what, items: ["rice", "paneer"], targets: null } as any));
     }
   });

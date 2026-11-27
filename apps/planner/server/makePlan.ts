@@ -16,6 +16,8 @@
 //      short of dishes, the dishes to check, calendar entries).
 // One run per week at a time: a second make_plan for the same week joins the one running, and a run never starts a model
 // call on top of one still running from before (Flock's SDK cannot abort a call). Nothing here messages anyone.
+import { listCooks, listStays, stayDates } from "./profiles";
+import type { Attendance } from "./planDays";
 import type { Hono } from "hono";
 import { asc } from "drizzle-orm";
 import { house } from "./db/schema";
@@ -147,6 +149,15 @@ export function houseCook(db: Db): { name: string | null; visits: { at?: string;
   } catch { return null; }
 }
 
+/** The household's cooks as visitsOf reads them: the cooks list (design: several cooks, a name optional), else the house's one
+ *  cook of an install from before the list. */
+export function kitchenCooks(db: Db): NonNullable<ReturnType<typeof houseCook>>[] {
+  const list = listCooks(db);
+  if (!list.length) { const one = houseCook(db); return one ? [one] : []; }
+  return list.map((c) => ({ name: c.name, visits: c.visits.map((v) => ({ ...(v.at ? { at: v.at } : {}), ...(v.meals.length ? { meals: v.meals } : {}) })),
+    days: uniq(c.visits.flatMap((v) => v.days)) as Weekday[] }));
+}
+
 /** The plan's dishes to check (fillWeek's unknowns), one per dish, person and tag, by its first date then meal. */
 function checksOf(unknowns: FillResult["unknowns"], slots: Slot[]): CheckAsk[] {
   const order = (n: string) => slots.find((x) => same(x.name, n))?.order ?? 0;
@@ -271,7 +282,10 @@ async function planWeek(deps: MakePlanDeps & { log: (line: string) => void }, in
   const rules = listRules(db);
   const only = deps.only ? new Set(deps.only.map((x) => slotDayKey(x.date, x.slot))) : undefined;
   const saved = listSlotDays(db, { from: weekStart, to: weekEnd });
-  const days = buildDays({ weekStart, from, slots, people, rules, household, changes: read.changes, saved, only, to: lastDay, replanEdited: deps.keepEdited === false });
+  // A stay puts its visitors at the table on its dates (design: stays); their own rules then hold there by themselves.
+  const stayJoins: Attendance[] = listStays(db).map((x) => ({ effect: "joins" as const, people: x.who, dates: stayDates(x).filter((d) => d >= from && d <= lastDay),
+    slots: x.meals, why: "staying" })).filter((c) => c.dates.length);
+  const days = buildDays({ weekStart, from, slots, people, rules, household, changes: [...read.changes, ...stayJoins], saved, only, to: lastDay, replanEdited: deps.keepEdited === false });
   const toPlan = days.filter((d) => !d.fixed && !d.skip);
   if (!days.some((d) => !d.fixed)) return done({ ok: false, reason: "no_meals", say: only ? "There is no meal left to plan there."
     : deps.range ? "There are no meals left to plan on those days." : "There are no days left to plan in that week." });
@@ -395,7 +409,7 @@ async function planWeek(deps: MakePlanDeps & { log: (line: string) => void }, in
   // 3. The week filled by code from the templates; the cook's visits kept to her limit where a template fits; what is not
   // known for someone's rule comes back in unknowns, asked in the one question.
   const t0 = clock();
-  const visits = visitsOf(rules, houseCook(db), slots);
+  const visits = kitchenCooks(db).flatMap((c) => visitsOf(rules, c, slots));
   const filled: FillResult = fillWeek({ days, slots, library, history: histories, rules, cuisines: houseCuisines(db), newCap: newDishesSet(db),
     facts: w.facts, guestTags: w.guestTags, visits, suggested });
   for (const line of filled.log) log(line);

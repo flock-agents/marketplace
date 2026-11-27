@@ -8,7 +8,7 @@
 import { and, asc, eq, gte, inArray, isNull, lte, sql } from "drizzle-orm";
 import { _settings } from "@flock/app-kit";
 import { ingredients, library, rules, slot_days, slot_dishes, slots } from "./db/schema";
-import { LOOKS_LIKE_MAX, SETTINGS, SLOT_ORDER, STAPLE_MIN_ROWS, STAPLE_SHARE, STAPLE_WINDOW,
+import { LOOKS_LIKE_MAX, SETTINGS, type AllergySeverity, type Strength, SLOT_ORDER, STAPLE_MIN_ROWS, STAPLE_SHARE, STAPLE_WINDOW,
   type Frequency, type LibraryOrigin, type RuleWhat, type Skip, type SlotDayStatus, type SlotKind } from "./db/constants";
 import { addDays, type Weekday } from "./dates";
 import { dishKey } from "./dishText";
@@ -60,7 +60,13 @@ export type Rule = { id: string; hard: boolean; what: RuleWhat; who: string | nu
   /** What the rule is about, and what a swap gives instead (targets.ts); null = not typed (the older `items` / `to`). */
   targets: RuleTarget[] | null; gives: RuleTarget | null;
   /** The rule holds only at slot-days where one of these people is (or a guest counted as them); null: always. */
-  when_present?: string[] | null };
+  when_present?: string[] | null;
+  /** must | should | prefer (design C3); unset: must when hard, else should. */ strength?: Strength | null;
+  /** The dates it holds on, inclusive, and the occasion in the family's words (held only on the dates given: design C4). */
+  from_date?: string | null; to_date?: string | null; occasion?: string | null;
+  /** severe | mild: an allergy (the field decides, design C2). */ allergy?: AllergySeverity | null;
+  /** What it was derived from ("profile:house:diet"); null: the family's own rule. */ source?: string | null;
+  said?: unknown };
 
 // ── What a write takes: only the fields given change (an update), the rest take their defaults (an insert) ──
 
@@ -76,6 +82,7 @@ export type LibraryInput = { name: string; slot: string; origin?: LibraryOrigin;
   kind?: string | null; sub?: string | null; catalog_item?: string | null };
 export type RuleInput = Omit<Rule, "id" | "who" | "slots" | "days" | "items" | "to" | "frequency" | "per_meal" | "fasting_food" | "targets" | "gives" | "when_present"> &
   Partial<Pick<Rule, "who" | "slots" | "days" | "items" | "to" | "frequency" | "per_meal" | "fasting_food" | "targets" | "gives" | "when_present">>;
+const EXTRA_RULE_COLS = ["strength", "from_date", "to_date", "occasion", "allergy", "source"] as const;
 
 // ── JSON lists and flags ──
 
@@ -99,7 +106,8 @@ export const libraryOf = (r: LibraryRow): LibraryDish => ({ id: r.id, key: r.key
 export const ruleOf = (r: RuleRow): Rule => ({ id: r.id, hard: !!r.hard, what: r.what as RuleWhat, who: r.who, slots: arrOrNull(r.slots), days: arrOrNull(r.days),
   items: arrOrNull(r.items), to: r.to, frequency: (r.frequency as Frequency | null) ?? null, per_meal: r.per_meal, fasting_food: arrOrNull(r.fasting_food), quote: r.quote,
   targets: arrOrNull(r.targets), gives: objOrNull<RuleTarget>(r.gives),
-  ...(r.when_present ? { when_present: arrOrNull<string>(r.when_present) } : {}) });
+  ...(r.when_present ? { when_present: arrOrNull<string>(r.when_present) } : {}),
+  ...Object.fromEntries(EXTRA_RULE_COLS.filter((k) => r[k] != null).map((k) => [k, r[k]])), ...(r.said ? { said: objOrNull(r.said) } : {}) });
 
 /** Run a write in one transaction; the pages hear of its changes only once it is committed. */
 export function commit<T>(db: Db, emit: Emit, run: (tx: Db, changes: Change[]) => T): T {
@@ -337,7 +345,8 @@ const ruleCols = (r: Partial<RuleInput>) => given({ hard: bit(r.hard), what: r.w
   days: r.days === undefined ? undefined : js(r.days), items: r.items === undefined ? undefined : js(r.items), to: r.to, frequency: r.frequency,
   per_meal: r.per_meal, fasting_food: r.fasting_food === undefined ? undefined : js(r.fasting_food), quote: r.quote,
   targets: r.targets === undefined ? undefined : js(r.targets), gives: r.gives === undefined ? undefined : r.gives === null ? null : JSON.stringify(r.gives),
-  when_present: r.when_present === undefined ? undefined : r.when_present?.length ? js(r.when_present) : null });
+  when_present: r.when_present === undefined ? undefined : r.when_present?.length ? js(r.when_present) : null,
+  ...Object.fromEntries(EXTRA_RULE_COLS.map((k) => [k, r[k]])), said: r.said === undefined ? undefined : r.said === null ? null : JSON.stringify(r.said) });
 export function addRule(tx: Db, r: RuleInput, by: string, changes: Change[]): Rule {
   const row = tx.insert(rules).values({ ...ruleCols(r), hard: r.hard ? 1 : 0, what: r.what, quote: r.quote, updated_by: by }).returning().get();
   changes.push(["rules", row.id, "insert", by]);

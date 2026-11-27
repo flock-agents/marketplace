@@ -18,6 +18,48 @@ export const people = sqliteTable("people", {
   note: text("note"),
   active: integer("active").default(1),
   usually_home: integer("usually_home").default(1),            // 0: in the family but not usually at home (parents who visit): at a meal only when a day adds them
+  label: text("label"),                                        // how the family names them before a name is known ("Parents"); the name is the label then
+  said: text("said"),                                          // JSON Said (profiles.ts): who said it, when, from where, confirmed
+});
+
+/** Each person's food differences, and the household's own (`who` "house"): the one home of diet, allergies and tastes. The
+ *  rules they mean are derived by code (profiles.ts deriveRules), never written by a model. */
+export const profiles = sqliteTable("profiles", {
+  ...kitColumns(),
+  who: text("who").notNull().unique(),                         // "house", or a person's name
+  diet: text("diet"),                                          // veg | veg_egg | non_veg | jain | satvik | vegan (constants.ts DIETS)
+  may: text("may"),                                            // JSON string[]: tags allowed despite the diet ("egg")
+  never: text("never"),                                        // JSON string[]: foods never on their plate (the house's: never cooked), in words
+  allergies: text("allergies"),                                // JSON [{ tag, severity: severe | mild }]
+  health: text("health"),                                      // JSON string[]: diabetic, lactose_free, low_salt, ... (constants.ts HEALTH)
+  goals: text("goals"),                                        // JSON string[]: high_protein, low_carb, high_calorie, ...
+  spice: text("spice"),                                        // mild | medium | hot
+  likes: text("likes"),                                        // JSON string[], in words
+  dislikes: text("dislikes"),                                  // JSON string[], in words
+  separate_plate: integer("separate_plate").default(0),        // 1: always cooked for apart
+  portion_form: text("portion_form"),                          // puree | mashed | soft | cut_small
+  words: text("words"),                                        // what fits no field, in their words
+  said: text("said"),                                          // JSON Said, with `history`: the earlier statements a newer one replaced
+});
+
+/** Who is home from when to when: visitors at the table on those dates (their rules then hold by themselves). */
+export const stays = sqliteTable("stays", {
+  ...kitColumns(),
+  who: text("who").notNull(),                                  // JSON string[]: people's names or labels
+  from_date: text("from_date").notNull(),                      // YYYY-MM-DD
+  to_date: text("to_date").notNull(),                          // YYYY-MM-DD, inclusive
+  meals: text("meals"),                                        // JSON string[]: the meals they are at; null = every meal
+  said: text("said"),
+});
+
+/** The household's cooks, one row each (a name is optional): their visits, and the dishes they make. */
+export const cooks = sqliteTable("cooks", {
+  ...kitColumns(),
+  name: text("name"),
+  visits: text("visits"),                                      // JSON [{ days: weekday[], at?: "HH:MM", meals: string[] }]
+  makes: text("makes"),                                        // JSON string[]: dishes they make
+  words: text("words"),                                        // their limits and anything else, in the family's words
+  said: text("said"),
 });
 
 /** The household itself: one row. The rules, the slots, the meals eaten out and the meal examples are their own tables now
@@ -251,6 +293,7 @@ export const library = sqliteTable("library", {
   kind: text("kind"),                                          // the kind it is a variant of (a catalog kind, or the slot's own kind); null = not mapped yet
   sub: text("sub"),                                            // its catalog sub-kind ("Poriyal/Thoran"); null for an own kind or not mapped
   catalog_item: text("catalog_item"),                          // the catalog item it is (kinds.json), whose contents it can take; null = a dish only this family makes
+  provenance: text("provenance"),                              // JSON Said (profiles.ts): who named the dish, when, from where (`said` is the how-often words)
 }, (t) => [uniqueIndex("library_key_slot").on(t.key, t.slot)]);
 
 /** The family's food rules, one a row, each with the family's own words. Hard ones are always kept; soft ones (`frequency`)
@@ -271,6 +314,13 @@ export const rules = sqliteTable("rules", {
   fasting_food: text("fasting_food"),                          // JSON string[]: what a fast allows ("fruit"); empty = nothing
   when_present: text("when_present"),                          // JSON string[]: the rule holds only at slot-days where one of these people is (a guest counted as them too); null = always
   quote: text("quote").notNull(),                              // the family's own words
+  strength: text("strength"),                                  // must | should | prefer (constants.ts STRENGTHS); null: must when hard, else should
+  from_date: text("from_date"),                                // when: the rule holds from this date (YYYY-MM-DD)
+  to_date: text("to_date"),                                    // and up to this one, inclusive
+  occasion: text("occasion"),                                  // when: the occasion in their words ("Navratri"), held only on the dates given
+  allergy: text("allergy"),                                    // severe | mild: the rule is an allergy (the field decides, not its words)
+  source: text("source"),                                      // what it was derived from ("profile:house:diet"); null: the family's own rule
+  said: text("said"),                                          // JSON Said
 });
 
 /** What the family said about a planned dish, one row each (feedback.ts): record_feedback, rate_dishes and a dish swapped out
