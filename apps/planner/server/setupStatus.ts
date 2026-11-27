@@ -14,7 +14,7 @@
 import type { Hono } from "hono";
 import { _settings } from "@flock/app-kit";
 import { and, eq, gt, isNotNull, ne } from "drizzle-orm";
-import { items as items_t, library as library_t, people as people_t, rules as rules_t, slot_days } from "./db/schema";
+import { items as items_t, library as library_t, people as people_t, plan_feedback, rules as rules_t, slot_days } from "./db/schema";
 import { APP_NAMES, type GroceryApp } from "./db/constants";
 import { addDays, todayStr } from "./dates";
 import { cookVisits, daysSaid, getHouse, houseView, isObject, refuse, writeRoutes, type Db, type Emit } from "./family";
@@ -210,12 +210,13 @@ const stateOf = (db: Db): (Partial<SetupState> & { asked?: string[] }) => {
   try { const v = JSON.parse(getHouse(db).setup_state ?? "null"); return isObject(v) ? v : {}; } catch { return {}; }
 };
 
-/** Was something said about the plan since the first one was made: a rule, a person, a dish or a meal changed by the family or
- *  their agent (never the app's own re-plan). */
+/** Was something said about the plan since the first one was made: feedback kept (plan_feedback), a rule, a person, a dish or
+ *  a meal changed by the family or their agent (never the app's own re-plan). */
 function feedbackSince(db: Db, firstAt: string | null): boolean {
   if (!firstAt) return false;
   const byFamily = (t: typeof rules_t | typeof people_t | typeof library_t | typeof slot_days) => and(gt(t.updated_at, firstAt), ne(t.updated_by, "app"));
-  return !!(db.select({ id: rules_t.id }).from(rules_t).where(byFamily(rules_t)).limit(1).get()
+  return !!(db.select({ id: plan_feedback.id }).from(plan_feedback).limit(1).get()
+    || db.select({ id: rules_t.id }).from(rules_t).where(byFamily(rules_t)).limit(1).get()
     || db.select({ id: people_t.id }).from(people_t).where(byFamily(people_t)).limit(1).get()
     || db.select({ id: library_t.id }).from(library_t).where(byFamily(library_t)).limit(1).get()
     || db.select({ id: slot_days.id }).from(slot_days).where(and(byFamily(slot_days), eq(slot_days.edited, 1))).limit(1).get());

@@ -130,3 +130,16 @@ describe("the status route", () => {
     expect(s.code).toBe("APP_REFUSED");
   });
 });
+
+describe("the status route through the setup's first week", () => {
+  it("after the first plan, a rating kept in the feedback log is the feedback round: next is the rest of the week", async () => {
+    const k = await boot({ household: async () => FACTS, now: () => new Date(`${TODAY}T10:00:00`) });
+    k.plan([0, 1, 2].map((i) => ({ date: addDays(TODAY, i), slot: "Lunch", dishes: [{ name: "Poha" }] })));
+    await k.op("status", {});
+    const house = k.rows("house")[0];
+    k.kit.sqlite.query("UPDATE house SET setup_state = ? WHERE id = ?").run(JSON.stringify({ asked: ["lunchWhere", "cook", "otherDays", "childSame", "familyBreakfast", "familyLunch", "familyDinner", "differently"] }), house.id);
+    expect((await k.op("status", {})).next).toContain("Ask one question about the plan");
+    await k.op("rate_dishes", { ratings: [{ dish: "Poha", rating: "good" }] });
+    expect((await k.op("status", {})).next).toContain(`make_plan { from: "${addDays(TODAY, 3)}", days: 4 }`);
+  });
+});
