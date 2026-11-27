@@ -9,7 +9,7 @@ import type { ModelRequest, ModelResult } from "./model";
 const NOW = () => new Date(2026, 10, 27, 10, 0);
 const HOUSEHOLD = { "household.people": [{ name: "Kritika", relation: "self", group: "adult" }, { name: "Yogesh", group: "adult" }, { name: "Evani", age: 5, group: "child" }] };
 const ok = (json: unknown): ModelResult => ({ ok: true, json, model: "fake" });
-const NONE = { people: [], profiles: [], stays: [], cooks: [], dated: [] };
+const NONE = { people: [], profiles: [], stays: [], cooks: [], plates: [], dated: [] };
 
 type Answers = { profile?: (u: any, n: number) => unknown; sort?: (u: any) => unknown; feedback?: (u: any) => unknown; reader?: Record<string, unknown> };
 /** A fake model by purpose; the setup reader's parts answer a plain home of three meals unless given. */
@@ -171,6 +171,21 @@ describe("update after setup: sorted first", () => {
     expect(JSON.parse(sunday.people)).toContain("Parents");
     const egg = k.rows("slot_dishes").find((d) => d.slot_day_id === sunday.id && d.dish === "Egg curry");
     expect(egg ? JSON.parse(egg.not_for) : ["Parents"]).toContain("Parents");
+  });
+});
+
+describe("a small plate fix through update", () => {
+  it("\"add dal to lunch, no more rice\" changes that one meal's plate; only its planned days are planned again", async () => {
+    const k = await afterSetup({ sort: () => ({ lines: [{ n: 0, kind: "change" }], answers: [] }),
+      profile: () => ({ ...NONE, plates: [{ meal: "Lunch", add: ["dal"], remove: ["rice"], quote: "add dal to lunch, no more rice" }] }) });
+    commit(k.kit.db, k.kit.emitChange, (tx, ch) => upsertSlot(tx, { name: "Lunch", kind: "main", order: 30, templates: [{ parts: [{ kind: "Rice" }, { kind: "Sabzi" }] }] }, "app", ch));
+    k.plan([{ date: "2026-11-29", slot: "Lunch", dishes: [{ name: "Rice" }, { name: "Aloo gobi" }] }]);
+    const r = await k.op("update", { chat: chat(["m1", "Kritika", "add dal to lunch, no more rice"]) });
+    expect(r.changed).toContain("Lunch: now with dal, no rice");
+    const lunch = k.rows("slots").find((x) => x.name === "Lunch");
+    expect(JSON.parse(lunch.templates)).toEqual([{ parts: [{ kind: "Sabzi" }, { kind: "Dal", sub: "Dal", words: "dal" }] }]);
+    // Only the planned lunch is planned again; the dinners stay as they were.
+    expect(r.meals).toEqual([{ date: "2026-11-29", slot: "Lunch" }]);
   });
 });
 

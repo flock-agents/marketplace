@@ -16,6 +16,8 @@
 - Visitors: "my parents come on Friday for a week" puts them at the table those days, and their food needs hold there by
   themselves.
 - More than one cook, with or without a name, each on their own days.
+- "Add dal to dinner" changes just that meal's usual plate. A baby's food comes pureed and a toddler's cut small, unless
+  you say otherwise.
 - Dislikes no longer block a dish: it just comes less often. Rules can hold on dates or for an occasion ("no meat in Lent").
 - Every week, before the plan goes out, your Butler passes on anything new about food it heard that week.
 - The plans made while setting up fit in one WhatsApp message, and say plainly what could not be planned. How it all works

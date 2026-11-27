@@ -24,7 +24,8 @@ import { getHouse, isObject, refuse, writeRoutes, type Db, type Emit } from "./f
 import type { ModelCall, ModelResult } from "./model";
 import { plainWords } from "./setup";
 import { readSnapshot, setupStatus, FIRST_PLAN_DAYS } from "./setupStatus";
-import { addRule, commit, listRules, listSlotDays, listSlots, type Change } from "./slotStore";
+import { addRule, commit, getSlot, listRules, listSlotDays, listSlots, upsertLibrary, upsertSlot, type Change, type Slot } from "./slotStore";
+import { isItemsPart, isKindPart, matchDish, norm, type MealTemplate, type TemplatePart } from "./kinds";
 import { PORTION_WORDS, syncAges, changedFields, checkProfile, getProfile, HOUSE, listCooks, listProfiles, listStays, MUST_FIELDS, rederive, saveCook, savePerson, saveProfile, saveStay,
   stayDates, visitsIn, type DietProfile, type Said } from "./profiles";
 import { resolveTargets } from "./targets";
@@ -46,7 +47,7 @@ const BUTLERS = ["butler", "assistant", "flock", "q"];
 // ── The reads ──
 
 const PROFILE_SCHEMA = {
-  type: "object", required: ["people", "profiles", "stays", "cooks", "dated"], properties: {
+  type: "object", required: ["people", "profiles", "stays", "cooks", "plates", "dated"], properties: {
     people: { type: "array", items: { type: "object", required: ["name", "quote"], properties: { name: { type: "string" }, label: { type: "string" },
       home: { type: "string", enum: ["usually", "visits"] }, relationship: { type: "string" }, group: { type: "string", enum: ["child", "adult", "elder"] }, age: { type: "number" }, quote: { type: "string" } } } },
     profiles: { type: "array", items: { type: "object", required: ["who", "quote"], properties: { who: { type: "string" },
@@ -61,6 +62,8 @@ const PROFILE_SCHEMA = {
     cooks: { type: "array", items: { type: "object", required: ["quote"], properties: { name: { type: "string" }, visits: { type: "array", items: { type: "object", properties: {
       days: { type: "array", items: { type: "string", enum: ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"] } }, at: { type: "string" }, meals: { type: "array", items: { type: "string" } } } } },
       makes: { type: "array", items: { type: "string" } }, words: { type: "string" }, quote: { type: "string" } } } },
+    plates: { type: "array", items: { type: "object", required: ["meal", "quote"], properties: { meal: { type: "string" }, add: { type: "array", items: { type: "string" } },
+      remove: { type: "array", items: { type: "string" } }, quote: { type: "string" } } } },
     dated: { type: "array", items: { type: "object", required: ["avoid", "quote"], properties: { who: { type: "string" }, avoid: { type: "array", items: { type: "string" } },
       from: { type: "string" }, to: { type: "string" }, occasion: { type: "string" }, quote: { type: "string" } } } },
   },
@@ -70,6 +73,7 @@ export const PROFILE_SYSTEM = `You read the new lines of an Indian family's chat
 - profiles: the household's own (who "house") and each person's differences: diet (veg: no meat, fish or eggs; veg_egg: eats eggs, no meat or fish; non_veg; jain; satvik; vegan), may (what a person eats despite the diet, like "egg"), never (foods never on their plate; the house's: never cooked), allergies (each a food with severity severe or mild), health (diabetic, lactose_free, gluten_free, low_salt, low_oil, renal, high_bp, pregnant, breastfeeding), goals (high_protein, low_carb, high_calorie, weight_loss...), spice, likes, dislikes, separate_plate (always cooked for apart), portion_form (puree, mashed, soft, cut_small, for a baby or an elder), words (what fits nothing else).
 - stays: visitors at home from a date to a date (YYYY-MM-DD), and the meals, if said.
 - cooks: each one who cooks (a name only when said), their visits (days, time HH:MM, meals) and the dishes they make.
+- plates: a change to what a usual meal has on its plate ("add dal to dinner", "no rice at lunch any more"): the meal, the parts to add, the parts to remove, in their words.
 - dated: food kept off the plate only on some dates or an occasion ("no meat in Navratri", "no sweets in Lent"): who, avoid (the foods), from and to when said, the occasion's name.
 Rules: a person's exception is theirs only ("we're veg, eggs okay for our son": house diet veg, the son may egg). Write a field only when these lines say it; a list you write replaces the saved one, so write it whole. quote: the family's own words for each item, copied exactly. Never guess a value: what does not fit goes in words. Today's date is given; write dates from it. The saved state is given so you only write what changes.`;
 
@@ -121,7 +125,7 @@ function linesOf(b: Record<string, unknown>): Line[] {
 
 // ── Saving the profile read ──
 
-type Saving = { saved: string[]; confirm: string[]; held: Held[]; mustsOpen: string[]; changed: string[] };
+type Saving = { saved: string[]; confirm: string[]; held: Held[]; mustsOpen: string[]; changed: string[]; /** meals whose plate changed */ plates: string[] };
 /** The line an item's quote is from (else the first family line). */
 const lineFor = (lines: Line[], quote: string): Line | undefined => {
   const q = plainWords(quote);
@@ -146,7 +150,7 @@ const dateText = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString("e
 
 /** Write what the profile read found. After setup a change to a must that the family has not confirmed is held with one question. */
 function saveRead(tx: Db, json: unknown, lines: Line[], o: { after: boolean; by: string; changes: Change[]; today: string }): Saving {
-  const out: Saving = { saved: [], confirm: [], held: [], mustsOpen: [], changed: [] };
+  const out: Saving = { saved: [], confirm: [], held: [], mustsOpen: [], changed: [], plates: [] };
   const j = isObject(json) ? json : {};
   const items = (k: string) => (Array.isArray(j[k]) ? (j[k] as unknown[]).filter(isObject) : []);
   for (const p of items("people")) {
@@ -190,6 +194,14 @@ function saveRead(tx: Db, json: unknown, lines: Line[], o: { after: boolean; by:
     const when = cook.visits.map((v) => [v.meals.join(" and ").toLowerCase(), v.at ?? ""].filter(Boolean).join(" at ")).filter(Boolean).join("; ");
     (o.after ? out.changed : out.saved).push(`${cook.name ?? "The cook"}${when ? `: ${when}` : ""}`);
   }
+  for (const x of items("plates")) {
+    const slot = getSlot(tx, str(x.meal));
+    if (!slot) { out.confirm.push(`Which meal is that for: ${listSlots(tx).map((s) => s.name.toLowerCase()).join(", ")}?`); continue; }
+    const line = editPlate(tx, slot, strs(x.add), strs(x.remove), o.by, o.changes);
+    if (!line) continue;
+    out.plates.push(slot.name);
+    (o.after ? out.changed : out.saved).push(line);
+  }
   for (const d of items("dated")) {
     const avoid = strs(d.avoid), occasion = str(d.occasion) || null, from = DATE.test(str(d.from)) ? str(d.from) : null, to = DATE.test(str(d.to)) ? str(d.to) : from;
     if (!avoid.length) continue;
@@ -201,6 +213,29 @@ function saveRead(tx: Db, json: unknown, lines: Line[], o: { after: boolean; by:
     (o.after ? out.changed : out.saved).push(`${who ?? "Everyone"}: no ${avoid.join(", ")}${occasion ? ` in ${occasion}` : ""}${from ? ` from ${dateText(from)}${to && to !== from ? ` to ${dateText(to)}` : ""}` : ""}`);
   }
   return out;
+}
+
+/** One meal's usual plate changed in place (design W9: a small plate fix, no full re-read): each part added to every one of its
+ *  templates that lacks it (a catalog kind, sub-kind or dish by its exact words; else the family's own dish), each part named
+ *  removed. Its line in plain words; null when nothing changed or the plate would not be one the plan can fill. */
+function editPlate(tx: Db, slot: Slot, add: string[], remove: string[], by: string, changes: Change[]): string | null {
+  const partOf = (w: string): TemplatePart => {
+    const m = matchDish(w);
+    return m ? { kind: m.kind, ...(m.by !== "kind" && m.sub ? { sub: m.sub } : {}), ...(m.by === "item" && m.item ? { dish: m.item } : {}), words: w }
+      : { items: [w.charAt(0).toUpperCase() + w.slice(1)] };
+  };
+  const names = (p: TemplatePart): string[] => (isItemsPart(p) ? p.items : isKindPart(p) ? [p.kind, p.sub, p.dish, p.words].filter((x): x is string => !!x) : []);
+  const hits = (p: TemplatePart, w: string) => { const m = matchDish(w); return names(p).some((n) => norm(n) === norm(w)) || (!!m && isKindPart(p) && norm(p.kind) === norm(m.kind) && (!m.sub || norm(p.sub ?? "") === norm(m.sub))); };
+  const before = JSON.stringify(slot.templates ?? []);
+  let templates: MealTemplate[] = (slot.templates?.length ? slot.templates : [{ parts: [] }]).map((t) => ({ ...t, parts: t.parts.filter((p) => !remove.some((w) => hits(p, w))) }));
+  for (const w of add) templates = templates.map((t) => (t.parts.some((p) => hits(p, w)) ? t : { ...t, parts: [...t.parts, partOf(w)] }));
+  templates = templates.filter((t) => t.parts.length);
+  if (JSON.stringify(templates) === before) return null;
+  try {
+    for (const w of add) { const p = partOf(w); if (isItemsPart(p)) upsertLibrary(tx, { name: p.items[0], slot: slot.name, origin: "family_added" }, by, changes); }
+    upsertSlot(tx, { name: slot.name, templates }, by, changes);
+  } catch { return null; }
+  return `${slot.name}: ${[add.length ? `now with ${add.join(" and ")}` : "", remove.length ? `no ${remove.join(" or ")}` : ""].filter(Boolean).join(", ")}`;
 }
 
 /** The setup reader's diet rows give way to the profiles (one fact, one home): its veg, egg and no_eggs rows go once a profile
@@ -323,7 +358,7 @@ export async function runUpdate(deps: UpdateDeps, b: Record<string, unknown>, by
     const newStays = listStays(db).filter((s) => !staysBefore.has(s.id));
     const stayMeals = listSlotDays(db, { from: today }).filter((d) => !d.edited && d.status !== "confirmed" && newStays.some((s) => stayDates(s).includes(d.date!)
       && (!s.meals?.length || s.meals.some((m) => same(m, d.slot))))).map((d) => ({ date: d.date!, slot: d.slot }));
-    const changedSlots = listSlots(db).filter((s) => strs(setup.body.changed).some((l) => l.toLowerCase().startsWith(`${s.name.toLowerCase()}:`))).map((s) => s.name);
+    const changedSlots = listSlots(db).filter((s) => saving.plates.some((p) => same(p, s.name)) || strs(setup.body.changed).some((l) => l.toLowerCase().startsWith(`${s.name.toLowerCase()}:`))).map((s) => s.name);
     const slotMeals = listSlotDays(db, { from: today }).filter((d) => !d.edited && d.status !== "confirmed" && changedSlots.some((s) => same(s, d.slot))).map((d) => ({ date: d.date!, slot: d.slot }));
     const meals = [...staleSlotDays(db, today).filter((x) => x.why !== "check").map(({ date, slot }) => ({ date, slot })), ...stayMeals, ...slotMeals]
       .filter((t, i, all) => all.findIndex((x) => x.date === t.date && same(x.slot, t.slot)) === i);
