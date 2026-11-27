@@ -6,9 +6,10 @@ import { dishKey } from "../dishText";
 import { slotFacts, type Week } from "../planChecks";
 import type { PlanDay } from "../planDays";
 import type { LibraryDish, Rule, Slot } from "../slotStore";
+import { FACTORS, isPersonFactor } from "./factors";
 import { scoreMeal } from "./mealScore";
 import { DEFAULT_PROFILE } from "./profile";
-import { mealViews, type PlannedDish } from "./views";
+import { mealViews, type PastMeal, type PlannedDish } from "./views";
 
 const PEOPLE = ["Lalitha", "Ravi"];
 const slot = (name: string, order: number): Slot => ({ id: name, name, kind: "main", addon_of: null, usual_people: PEOPLE, days: [], skip_days: [], order, active: true,
@@ -76,5 +77,33 @@ describe("a fast with its foods in the critical gate", () => {
     expect(s.gate("critical").ok).toBe(true);
     expect(s.plate("Lalitha")).toEqual(["Poha"]);
     expect(scored(EKADASHI, "2026-12-01", "Lunch", [planned("Rice"), planned("Dal")]).gate("critical").ok).toBe(true);
+  });
+});
+
+describe("a protein food on more days of the week than a few (owner, 28 Nov: \"paneer 2-3 times\")", () => {
+  const WEEK = ["2026-11-30", "2026-12-01", "2026-12-02", "2026-12-03", "2026-12-04", "2026-12-05", "2026-12-06"];
+  const PANEER = ["Palak paneer", "Bhindi sabzi", "Matar paneer", "Aloo gobi", "Kadai paneer", "Lauki sabzi", "Shahi paneer"];
+  /** A week of lunches, each roti and its dish, scored: each meal's view. `past`: the meals before it. */
+  function week(templates: Slot["templates"] = null, past: PastMeal[] = []) {
+    const slots = [{ ...SLOTS[1], templates }];
+    const meals = WEEK.map((date, i) => ({ day: { ...day(date, "Lunch"), dishes: ["Phulka", PANEER[i]] }, dishes: [planned("Phulka"), planned(PANEER[i])] }));
+    const w: Week = { days: meals.map((m) => m.day), slots: new Map(slots.map((s) => [s.name.toLowerCase(), slotFacts(s, LIBRARY, [])])), rules: [], library: LIBRARY, facts: new Map(),
+      done: new Set(), newDishes: new Map() };
+    return mealViews({ w, meals, past, people: PEOPLE.map((name) => ({ name, age: 40 })), profiles: [], kitchen: { cooks: [], weekly: null, slots }, profile: DEFAULT_PROFILE,
+      cuisines: [], today: null });
+  }
+  const variety = (v: ReturnType<typeof week>[number]) => { const f = FACTORS.ingredient_repeat; return isPersonFactor(f) ? null : f.meal(v, DEFAULT_PROFILE); };
+  it("the fourth paneer day of seven lowers Variety, in plain words; the three before it do not", () => {
+    const vs = week();
+    expect(vs.map((v) => v.foodsOverWeek?.length ?? 0)).toEqual([0, 0, 0, 0, 0, 0, 1]);
+    expect(vs[6].foodsOverWeek).toEqual([{ food: "paneer", days: 4 }]);
+    expect(variety(vs[6])).toEqual({ value: 7, reason: "paneer on 4 days this week" });
+    expect(variety(vs[4])?.reason).not.toContain("this week");
+  });
+  it("the meals before the plan count: paneer the day before the week makes its third day the fourth", () => {
+    expect(week(null, [{ date: "2026-11-29", slot: "Lunch", dishes: ["Paneer bhurji"] }])[4].foodsOverWeek).toEqual([{ food: "paneer", days: 4 }]);
+  });
+  it("a family that said paneer most days has it as often as they said", () => {
+    expect(week([{ parts: [{ kind: "Roti" }, { kind: "Gravy", sub: "Paneer" }], share: "usually" }]).every((v) => !v.foodsOverWeek?.length)).toBe(true);
   });
 });

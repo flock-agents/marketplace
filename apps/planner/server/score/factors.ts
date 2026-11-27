@@ -2,6 +2,7 @@
 // it says nothing about that meal. Fixed in code: a new factor is added here, never at run time. Each names the scores it may
 // count for; a household's profile picks which count and how much (profile.ts). Pure.
 import { catalogKind, norm } from "../kinds";
+import { FOOD_WEEK_DAYS } from "../mainFoods";
 import { plateFullness } from "./plates";
 import type { ScoreProfile } from "./profile";
 import type { DishView, EaterView, MealView, Measure, ScoreName } from "./types";
@@ -33,9 +34,9 @@ const GOALS: Record<string, { kinds: string[]; words: string[] }> = {
 };
 
 /** The sides that keep a goal on a lunch or dinner plate, in the order they take turns (owner, 28 Nov: "extra protein like
- *  paneer or dal on the side"); each keeps its goal by GOALS. */
+ *  paneer or dal on the side"; "rotate dal, paneer, curd or raita, egg, sprouts or chana"); each keeps its goal by GOALS. */
 export const GOAL_SIDES: Record<string, { kind: string; sub?: string }[]> = {
-  high_protein: [{ kind: "Dal", sub: "Dal" }, { kind: "Gravy", sub: "Paneer" }, { kind: "Raita" }, { kind: "Egg", sub: "Egg curry" }],
+  high_protein: [{ kind: "Dal", sub: "Dal" }, { kind: "Gravy", sub: "Paneer" }, { kind: "Curd" }, { kind: "Dal", sub: "Rajma/Chole" }, { kind: "Raita" }, { kind: "Egg", sub: "Egg curry" }],
   high_calorie: [{ kind: "Gravy", sub: "Paneer" }],
 };
 
@@ -96,9 +97,10 @@ export const FACTORS: Record<FactorId, Factor> = {
   } },
   meal_repeat: { scores: ["variety"], about: "the same meal again within a few days", meal: (x, p) => since(x.sinceSame, PLACE_GAP[p.variety_place[x.meal]], "the same meal") },
   category_repeat: { scores: ["variety"], about: "the same kind of dish again within a few days", meal: (x, p) => since(x.sinceKind, PLACE_GAP[p.variety_place[x.meal]], "the same kind of dish") },
-  ingredient_repeat: { scores: ["variety"], about: "the same main food (potato, paneer) at another meal that day or the day before", meal: (x) => {
-    const fs = x.foodRepeats ?? [];
-    return m(10 - 4 * fs.length, fs.length ? `again within a day: ${fs.join(", ")}` : "no main food again within a day");
+  ingredient_repeat: { scores: ["variety"], about: "the same main food (potato, paneer) at another meal that day or the day before, or a protein food (eggs, paneer) on more than a few days of the week", meal: (x) => {
+    const fs = x.foodRepeats ?? [], over = x.foodsOverWeek ?? [];
+    const why = [...(fs.length ? [`again within a day: ${fs.join(", ")}`] : []), ...over.map((o) => `${o.food} on ${o.days} days this week`)];
+    return m(10 - 4 * fs.length - 3 * over.reduce((n, o) => n + o.days - FOOD_WEEK_DAYS, 0), why.length ? why.join("; ") : "no main food again within a day");
   } },
   special_day: { scores: ["variety", "household"], about: "something special on the family's special days", meal: (x, p) => {
     if (!p.special_days.includes(x.weekday)) return null;

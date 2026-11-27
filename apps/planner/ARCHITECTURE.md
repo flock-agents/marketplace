@@ -190,10 +190,15 @@ the day it is due (`dailyDue`: never a subscribed, `dont_ask` or snoozed one, no
 
 **A sparse meal and the catalog's data.** Each catalog item says how common it is (`tier`: everyday, regular, rare) and
 whether a young child eats it (`kids: false` when not); a plan leads with everyday items, never suggests a rare one (the family
-names those) or one a young child does not eat at a child's meal. A meal whose plates all say how often and leave days free
-("dosa every week") gets those days from the meal's everyday dishes of the family's cuisine (`fillWeek.ts` sparseFillers);
-a person's goal (more protein, more calories) kept by no meal that day or the day before gets a side (dal, paneer, raita,
-egg curry), every other day at most; a person's difference kept to one meal is said on that meal's line.
+names those) or one a young child does not eat at a child's meal. A protein food (egg, paneer, meat: `mainFoods.ts`
+cappedFoods) comes on at most 3 days of any 7 unless the family's words have it more often ("usually", "daily"): a plate of it
+with no count ("omelets or boiled eggs") asks only those days, its templates' other days go to their other plates, and an item
+of it whose week is full comes after one that is not; the score's Variety says so (ingredient_repeat). A meal whose
+plates all say how often and leave days free ("dosa every week") gets those days from the meal's everyday dishes of the
+family's cuisine (`fillWeek.ts` sparseFillers); a person's goal (more protein, more calories) kept by no meal that day or the
+day before gets a side (dal, paneer, curd, chana, raita, egg curry: the one that came least this week, never a food had that
+day or the day before nor one whose week is full), every other day at most; a person's difference kept to one meal is said
+on that meal's line.
 
 **A dish is known by its name.** A dish's library rows keep its one video (a link the agent found with its own search, or a
 reel the family saved: never a file) and how it went, the same on each row of the dish; a dish never planned and not in the
