@@ -41,6 +41,10 @@
   question: it is never asked again.
 - The questions asked together are about one thing (who eats and how, the usual meals, who cooks and when), so your Butler
   can ask them as one easy question you can answer in one voice note.
+- A general line ("mostly roti sabzi, rice once a week") no longer lands under breakfast just because breakfast was the
+  last question, and plain rice or roti alone is never a meal's plate.
+- "Lunch is rice, sambar, sabji, curd" is one plate with all four. "Rajma chawal" stays rajma in the plan, and what one
+  person has most days ("Appa has ragi dosa or oats") is theirs, not the family's breakfast.
 - Needs a Flock that runs app setups from the app's own checklist (minFlockVersion is a placeholder until that release).
 
 ## 4.2.0

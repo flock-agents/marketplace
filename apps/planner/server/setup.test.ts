@@ -3,7 +3,7 @@
 // reads back from the rows, and applies a correction as a diff.
 import { describe, it, expect } from "bun:test";
 import { boot } from "./testkit";
-import { saysNoEggs, buildMeal, bareOf, codePlace, nearestDish, cuisinesOf, regionalFor, kitchenLine, needsNamed, placeOf, wordOf, KINDS_SYSTEM, type MealDish, type Place } from "./setup";
+import { saysNoEggs, buildMeal, bareOf, codePlace, joinPlateParts, partsOf, nearestDish, cuisinesOf, regionalFor, kitchenLine, needsNamed, placeOf, wordOf, KINDS_SYSTEM, type MealDish, type Place } from "./setup";
 import { keptOften, swapItems } from "./setup";
 import { dishKey } from "./dishText";
 import { checkRead, diffSetup, familyLines, familySentences, frequencyOf, householdOf, lunchLine, personOf, plainWords, quoteHasHowOften, readOf, resolveSlot,
@@ -725,6 +725,37 @@ describe("the kinds model: each dish placed, each meal's templates, the cuisines
   // Expectations written from the owner's rules (docs/kinds-model-build.md, scripts/kinds/decided.md), not from the code.
   const dish = (name: string, o: Partial<MealDish> & { word?: string } = {}): MealDish =>
     ({ name, place: o.place !== undefined ? o.place : codePlace(name, o.word), frequency: o.frequency ?? null, days: o.days ?? null, said: o.said ?? null });
+
+  it("a staple alone is never a shared meal's plate; one person's own meal may be one (run x: Breakfast \"Rice\"; run y: Lunch \"Curd\")", () => {
+    const kinds = (t: { parts: any[] }) => t.parts.map((p) => p.kind ?? `items:${p.items.join("|")}`);
+    const b = buildMeal("breakfast", [dish("Uttapam"), dish("Rice"), dish("Dosa")], [["Uttapam"], ["Rice"], ["Dosa"]], [], { main: true });
+    expect(b.templates.map(kinds)).toEqual([["Dosa"], ["Dosa"]]);
+    expect(b.dropped).toContain("Rice: a staple alone is no plate");
+    const l = buildMeal("lunch", [dish("Rice"), dish("Sambar"), dish("Curd")], [["Rice", "Sambar"], ["Curd"]], [], { main: true });
+    expect(l.templates.map(kinds)).toEqual([["Rice", "Rice curry"]]);
+    // "Paati has just two phulkas at night": her own dinner, a roti alone.
+    expect(buildMeal("dinner", [dish("Phulka")], [["Phulka"]], [], { box: true }).templates.map(kinds)).toEqual([["Roti"]]);
+  });
+
+  it("a lunch told as its parts is one plate; a choice or a week's list is not joined (run y: \"rice, sambar, sabji, curd\" read as four plates)", () => {
+    const q = "Lunch is South Indian - rice, sambar, sabji, curd";
+    const seed = [...["Rice", "Sambar", "Sabzi", "Curd"].map((d) => ({ slot: "Lunch", dishes: [d], quote: q })),
+      { slot: "Lunch", dishes: ["Rajma chawal"], quote: "We do rajma chawal twice a week too" },
+      ...["Roti", "Dal"].map((d) => ({ slot: "Dinner", dishes: [d], quote: "chapati with dal or sabji" })),
+      ...["Idli", "Dosa"].map((d) => ({ slot: "Breakfast", dishes: [d], quote: "idli, dosa" }))];
+    joinPlateParts(seed);
+    expect(seed.map((s) => [s.slot, s.dishes.join(", ")])).toEqual([["Lunch", "Rice, Sambar, Sabzi, Curd"], ["Lunch", "Rajma chawal"],
+      ["Dinner", "Roti"], ["Dinner", "Dal"], ["Breakfast", "Idli"], ["Breakfast", "Dosa"]]);
+  });
+
+  it("a dish told by its name keeps its catalog dish on its part: \"rajma chawal\" is Rajma with rice, never any dish of the sub-kind", () => {
+    const place: Place = { kind: "Dal", sub: "Rajma/Chole", item: null, own: false, named: "dish", word: "rajma chawal", parts: [{ kind: "Rice" }, { kind: "Dal", sub: "Rajma/Chole" }] } as Place;
+    expect(partsOf({ name: "Rajma chawal", place, frequency: null, days: null, said: null }, "lunch"))
+      .toEqual([{ kind: "Rice" }, { kind: "Dal", sub: "Rajma/Chole", dish: "Rajma", words: "rajma chawal" }]);
+    // Their category word stays the sub-kind.
+    expect(partsOf({ name: "Rajma chawal", place: { ...place, named: "category" }, frequency: null, days: null, said: null }, "lunch"))
+      .toEqual([{ kind: "Rice" }, { kind: "Dal", sub: "Rajma/Chole", words: "rajma chawal" }]);
+  });
 
   it("the family's words: \"a poriyal\" as said, else the dish's name", () => {
     expect(wordOf("Poriyal", "rice, sambar, a poriyal and curd")).toBe("a poriyal");

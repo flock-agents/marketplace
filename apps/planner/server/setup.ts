@@ -166,9 +166,9 @@ const DISHES_SCHEMA = { type: "object", required: ["library"], properties: {
 const DISHES_PART = `Write this part: the family's own dishes, from their answers (the past week's meals, a child's tiffin, what someone has for a meal). No everyday tea or coffee; a drink someone has as part of a meal is a dish of that meal ("a glass of milk at night" for one person's dinner, buttermilk with lunch). What comes on a subscription or delivery (milk from a dairy every morning) is shopping, never a dish. How often they have each is not this part: another reader writes it.
 - library: each dish the family eats, one row per dish and meal: [name, slot, quote].
   name: plain ("Idli", "Rajma chawal"); keep a quantity in the name when said with it ("4 eggs"). A meal told as its parts ("rice, dal, a dry sabzi, curd") is each part a dish; "sambar or dal" is two dishes.
-  slot: the meal it is eaten at. A reply is about the meal its question asks for: a breakfast answer is Breakfast, also when said of a child. A child's tiffin ("<child>'s tiffin", or the family's word for the box) holds only what the family says goes in the tiffin or box. One person's own plate "<person>'s <meal>" ONLY when the family's sentence names that person and a dish made for them at that meal (their own dish, "for Amma", "instead of"). A dish someone has that the others have too stays on the shared meal.
+  slot: the meal it is eaten at. A reply is about the meal its question asks for: a breakfast answer is Breakfast, also when said of a child. A line about the family's food in general that names no meal ("mostly roti sabzi, rice once a week, uttapam or dosa every week", "we eat North Indian") answers no one meal, even right after a meal's question: write its dishes only at a meal its own words make sure, else leave them out. A child's tiffin ("<child>'s tiffin", or the family's word for the box) holds only what the family says goes in the tiffin or box. One person's own plate "<person>'s <meal>" ONLY when the family's sentence names that person and a dish made for them at that meal (their own dish, "for Amma", "instead of", or one only they have most days: "Appa has ragi dosa or oats most days" is Appa's breakfast). A dish someone has that the others have too ("too", "also") stays on the shared meal.
   quote: the family's words naming the dish.
-- seed: each "past week" answer as example meals: [slot, "dish, dish, dish", quote], one row per kind of plate they described, for every meal they described: a child's tiffin and one person's own plate too ("rice, rasam or dal, a poriyal, curd" is ["Lunch", "Rice, Rasam, Poriyal, Curd", quote] and ["Lunch", "Rice, Dal, Poriyal, Curd", quote]). Only the parts of one meal make one row; a list of what was had on different days ("idli, dosa, upma once, bread toast on busy days"; a tiffin's "sandwich, pasta, curd rice") is one row per dish: each one is a whole meal. Every seed dish is also in library.
+- seed: each "past week" answer as example meals: [slot, "dish, dish, dish", quote], one row per kind of plate they described, for every meal they described: a child's tiffin and one person's own plate too ("rice, rasam or dal, a poriyal, curd" is ["Lunch", "Rice, Rasam, Poriyal, Curd", quote] and ["Lunch", "Rice, Dal, Poriyal, Curd", quote]). A lunch or dinner told as its parts ("Lunch is rice, sambar, sabji, curd") is one row of all of them, never a row per part. Only the parts of one meal make one row; a list of what was had on different days ("idli, dosa, upma once, bread toast on busy days"; a tiffin's "sandwich, pasta, curd rice") is one row per dish: each one is a whole meal. Every seed dish is also in library.
 - links: a box or meal that has the home meal's own dish: [slot, from_meal, kind_words, quote]. from_meal: the meal whose dish it has (Breakfast, Lunch, Dinner); kind_words: the family's words for the part it takes ("sabzi"), or "" when it has that whole meal as it is made.
 - A box with the home meal's dish names a link, not a dish: the home meal's dish is no dish of the box's, its other dishes are.
 - A box that has a home meal as it is made is a link to that meal with kind_words "", never its dishes; a box dish named with a part of a home meal is the box's own dish and a link of that part: the part's words are never in its dish name.
@@ -486,6 +486,26 @@ export function transcriptLines(v: unknown, who: { butler?: string; people?: str
     if (out.length) out[out.length - 1] = `${out[out.length - 1]} ${l}`;
   }
   return out.length ? out : raw;
+}
+
+/** Words that make a list a choice or a week's spread, not one plate ("rice or roti", "dosa once", "on Sundays"). */
+const CHOICE_WORDS = /\b(or|ya|either|sometimes|some days|one day|other days|once|twice|thrice|times|week|weekly|daily|every|most days|mon|tue|wed|thu|fri|sat|sun|monday|tuesday|wednesday|thursday|friday|saturday|sunday|weekends?|weekdays?)\b/;
+/** A lunch or dinner told as its parts ("Lunch is South Indian - rice, sambar, sabji, curd") read as one-dish example plates, one
+ *  row per dish with the same words: one plate of all of them, when those words name no choice and no days (run y: four
+ *  plates, one of them curd alone). A breakfast list is different mornings and is never joined. */
+export function joinPlateParts(seed: ReadSeed[]): void {
+  const groups = new Map<string, ReadSeed[]>();
+  for (const s of seed) {
+    if (s.dishes.length !== 1 || !["Lunch", "Dinner"].includes(s.slot) || !s.quote?.trim()) continue;
+    const key = `${s.slot}|${plainWords(s.quote)}`;
+    groups.set(key, [...(groups.get(key) ?? []), s]);
+  }
+  for (const rows of groups.values()) {
+    if (rows.length < 2 || CHOICE_WORDS.test(plainWords(rows[0].quote))) continue;
+    const first = seed.indexOf(rows[0]);
+    for (const r of rows) seed.splice(seed.indexOf(r), 1);
+    seed.splice(first, 0, { ...rows[0], dishes: rows.map((r) => r.dishes[0]) });
+  }
 }
 
 // ── The household facts ──
@@ -886,6 +906,8 @@ export function checkRead(read: SetupRead, ctx: { household: Household; said: st
     for (const name of s.dishes) if (!library.some((x) => dishKey(x.name) === dishKey(name) && x.slot === slot))
       library.push({ name, slot, frequency: null, days: null, quote: s.quote, often: "" });
   }
+
+  joinPlateParts(seed);
 
   // J11: a name that is only the plate of two or more other dishes of the same meal ("Curry bread salad" beside Bread, Curry and
   // Salad) is a plate said as one dish: it leaves the library, and each seed row holding it takes those dishes instead. Only the
@@ -1875,8 +1897,13 @@ export function partsOf(d: MealDish, meal: string): TemplatePart[] {
   if (!p?.kind) return [{ items: [d.name] }];
   // The family's words for it ride on its part (§5.1), for the read-back and messages.
   const w = (x: KindPart): KindPart => (p.word ? { ...x, words: p.word } : x);
+  // A dish told by its name ("rajma chawal") keeps its catalog dish on its part (Rajma), never any dish of the sub-kind (run y:
+  // Kala chana curry planned for "rajma chawal").
+  const named = p.parts && p.named !== "category" ? matchDish(d.name) : null;
   if (p.parts) return p.parts.map((x, i, all) => {
-    const part: KindPart = isStaple(x.kind) || !x.sub || !manySubs(x.kind) ? { kind: x.kind } : { kind: x.kind, sub: x.sub };
+    const fixed = named?.by === "item" && named.item && !isStaple(x.kind) && norm(named.kind) === norm(x.kind);
+    const part: KindPart = fixed ? { kind: x.kind, ...(named!.sub ? { sub: named!.sub } : {}), dish: named!.item! }
+      : isStaple(x.kind) || !x.sub || !manySubs(x.kind) ? { kind: x.kind } : { kind: x.kind, sub: x.sub };
     return i === all.length - 1 ? w(part) : part;
   });
   if (p.own || isStaple(p.kind)) return [w({ kind: p.kind })];
@@ -1974,7 +2001,7 @@ function keepBaseWords(drafts: Draft[], d: MealDish): void {
  *  dish at breakfast, a tiffin or a snack; a one-dish meal at lunch or dinner), or the meal's staples with it (rajma twice a
  *  week is rice and rajma); a dish they have every day goes on every plate. A plate's share is the family's how-often words on
  *  its own (not staple) dish. Pure. */
-export function buildMeal(meal: string, dishes: MealDish[], seeds: string[][], links: MealLink[] = [], opts: { box?: boolean; kindWords?: string[] } = {}): MealShape {
+export function buildMeal(meal: string, dishes: MealDish[], seeds: string[][], links: MealLink[] = [], opts: { box?: boolean; main?: boolean; kindWords?: string[] } = {}): MealShape {
   const dropped: string[] = [];
   const byKey = new Map(dishes.map((d) => [dishKey(d.name), d]));
   const used = new Set<string>();
@@ -2108,6 +2135,16 @@ export function buildMeal(meal: string, dishes: MealDish[], seeds: string[][], l
   if (!small) for (const t of [...drafts]) {
     if (!t.parts.length || !t.parts.every((p) => isBase(p.part))) continue;
     if (drafts.some((x) => x !== t && x.parts.some((p) => !isBase(p.part)) && t.parts.every((p) => x.parts.some((q) => partKey(q.part) === partKey(p.part))))) drafts.splice(drafts.indexOf(t), 1);
+  }
+  // A plate of one staple alone (Rice, Roti, Curd: "rice maybe once a week", "curd" of a lunch told as its parts) is never a
+  // plate of a shared meal: the staple is a part of the family's plates, its row stays their dish (run x: Breakfast "Rice";
+  // run y: Lunch "Curd"). A dish made of a staple ("curd rice") is its own plate; one person's own meal ("two phulkas at
+  // night") may be a staple alone.
+  if (opts.main) for (const t of [...drafts]) {
+    const p = t.parts.length === 1 ? t.parts[0] : null;
+    if (!p || !("kind" in p.part) || !isStaple(p.part.kind) || p.dish?.place?.parts || p.dish?.place?.own) continue;
+    dropped.push(`${p.dish?.name ?? p.part.kind}: a staple alone is no plate`);
+    drafts.splice(drafts.indexOf(t), 1);
   }
 
   // What the stored shape refuses is dropped, never the whole meal (checkMealShape: the slot store checks again). Each kind part
@@ -2471,7 +2508,7 @@ export function writeKinds(tx: Db, plan: KindsPlan, placed: Map<string, Place>, 
       return [{ ...(r ?? { kind: null, sub: null }), from: l.from, words: l.words }];
     });
     let shape = dishes.length || links.length ? buildMeal(meal, dishes, seeds, links,
-      { box: slot.kind === "custom", kindWords: [...words].filter(([, w]) => w.days?.length).map(([key]) => key) }) : { templates: [] as MealTemplate[], line: "", dropped: [] as string[], onParts: [] as string[] };
+      { box: slot.kind === "custom", main: slot.kind === "main", kindWords: [...words].filter(([, w]) => w.days?.length).map(([key]) => key) }) : { templates: [] as MealTemplate[], line: "", dropped: [] as string[], onParts: [] as string[] };
     for (const d of shape.dropped) opts.log(`kinds: ${slot.name}: ${d}`);
     // H3: a meal in place of a main meal ends with a plate that is not only a swap's item for its people, or it is asked about
     // and planned empty until the family answers (OD7: no default link, no filler).
