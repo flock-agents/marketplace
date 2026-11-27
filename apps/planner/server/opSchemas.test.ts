@@ -116,10 +116,15 @@ const SAMPLES: [string, Record<string, unknown>][] = [
   ["save_recipe", { name: "Ragi dosa", links: ["https://www.instagram.com/reel/C0ragidosa/"], tags: ["breakfast", "tiffin"], for: ["Meera"],
     ingredients: [{ item: "ragi flour", amount: 1, unit: "cup" }, { item: "curd" }], notes: "batter rests overnight" }],
   ["make_plan", { week_start: "2026-11-30" }],
+  ["make_plan", { from: "2026-11-30", days: 3 }],
+  ["make_plan", { from: "2026-12-03", days: 4, keep_edited: true }],
+  ["make_plan", { meals: [{ date: "2026-12-01", slot: "Dinner", why: "fails" }] }],
+  ["set_rule", { hard: true, what: "no_eggs", when_present: ["Nani"], quote: "no eggs when Nani is here" }],
   ["make_plan", { week_start: "2026-11-30", household: { people: [{ name: "Priya", relation: "self" }] }, suggest_new: true }],
   ["apply_setup", { butler: "Butler", household: { "household.people": [{ name: "Priya", relation: "self" }, { name: "Meera", relation: "daughter", age: 7 }] },
     transcript: ["Q: What's the hardest part of meals for you?", "A: Deciding what to make every day", "Q: Which apps do you order groceries on?",
       "A: Zepto mostly, Blinkit when Zepto doesn't have it", "Q: What did the family have for breakfast over the past week?", "A: poha, upma, idli and parathas on Sunday"] }],
+  ["apply_setup", { transcript: "Butler: Does anything come on a subscription, like Country Delight or a milkman?\nPriya: milk from Country Delight, 1 litre a day" }],
   ["apply_setup", { butler: "Butler", transcript: "Q: Does anything come on a subscription, like Country Delight or a milkman?\nA: milk from Country Delight, 1 litre a day" }],
 ];
 

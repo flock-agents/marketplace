@@ -5,6 +5,7 @@
 import type { Hono } from "hono";
 import type { OpHandler } from "@flock/app-sdk";
 import guide from "./agent-guide.md" with { type: "text" };
+import { modelStats } from "./model";
 
 type Call = { method: "GET" | "POST" | "PATCH" | "DELETE"; path: string; body?: unknown };
 type Route = (p: Record<string, unknown>) => Call | { error: string; code: string; status: number };
@@ -16,9 +17,17 @@ export const ROUTES: Record<string, Route> = {
   set_shopping_apps: (p) => ({ method: "POST", path: "/api/family/shopping-apps", body: p }),
   apply_setup: (p) => ({ method: "POST", path: "/api/family/setup", body: p }),
   status: (p) => ({ method: "POST", path: "/api/setup/status", body: p }),
-  make_plan: (p) => typeof p.week_start === "string" || typeof p.week_start === "number"
-    ? { method: "POST", path: `/api/weeks/${encodeURIComponent(String(p.week_start))}/make-plan`, body: p }
-    : { error: "week_start is required: the week's Monday as YYYY-MM-DD", code: "APP_REFUSED", status: 400 },
+  // A whole week ({ week_start }), from a date ({ from, days }), or some meals again ({ meals }: a rule change's stale ones).
+  make_plan: (p) => {
+    const week = p.week_start !== undefined && p.week_start !== null, range = p.from !== undefined || p.days !== undefined, meals = p.meals !== undefined;
+    if (Number(week) + Number(range) + Number(meals) > 1)
+      return { error: "send one of: week_start (a whole week), from and days (some days), or meals (those meals again)", code: "APP_REFUSED", status: 400 };
+    if (meals) return { method: "POST", path: "/api/plan/meals", body: { meals: p.meals } };
+    if (range) return { method: "POST", path: "/api/plan", body: p };
+    if (typeof p.week_start === "string" || typeof p.week_start === "number")
+      return { method: "POST", path: `/api/weeks/${encodeURIComponent(String(p.week_start))}/make-plan`, body: p };
+    return { error: "send week_start (the week's Monday as YYYY-MM-DD), or from (YYYY-MM-DD) and days (how many)", code: "APP_REFUSED", status: 400 };
+  },
   // Later changes (docs/slot-model-spec.md §6) and the answer to the next-day question (§5.7): changes.ts.
   set_slot: (p) => ({ method: "POST", path: "/api/slots", body: p }),
   set_slot_day: (p) => ({ method: "POST", path: "/api/slot-days", body: p }),
@@ -69,7 +78,7 @@ export const FIELDS: Record<string, { fields: string[]; need?: string[] }> = {
   set_shopping_apps: { fields: ["main", "fallback", "connected"], need: ["main", "connected"] },
   apply_setup: { fields: ["household", "transcript", "butler"], need: ["transcript"] },
   status: { fields: ["person"] },
-  make_plan: { fields: ["week_start", "household", "suggest_new"], need: ["week_start"] },
+  make_plan: { fields: ["week_start", "from", "days", "keep_edited", "meals", "household", "suggest_new"] },
   set_slot: { fields: ["name", "kind", "addon_of", "usual_people", "days", "skip_days", "order", "remove"], need: ["name"] },
   set_slot_day: { fields: ["date", "slot", "people", "add_people", "remove_people", "guests", "occasion", "new_dishes_allowed", "skip", "dishes"], need: ["date", "slot"] },
   add_dish: { fields: ["name", "slot", "frequency", "days", "quote", "link"], need: ["name", "slot"] },
@@ -154,6 +163,9 @@ export function checkFields(op: string, p: Record<string, unknown>): { error: st
   return { error: `${said.join(" ")} Its fields: ${fieldList(op)}. Send it again with those only.`, code: "APP_REFUSED", status: 400 };
 }
 
+/** The operations that answer `timing` { ms, model_calls }: the ones that may plan or read with a model. */
+const TIMED = new Set(["make_plan", "set_rule", "set_slot", "set_slot_day", "add_dish", "record_feedback", "apply_setup"]);
+
 /** Operations that take more than one call, or none. */
 type Multi = (p: Record<string, unknown>, call: (c: Call) => Promise<{ status: number; body: any }>) => Promise<unknown>;
 
@@ -191,7 +203,11 @@ export function agentOps(hono: () => Hono<any>): Record<string, OpHandler> {
       if (bad) return bad;
       const c = route(payload ?? {});
       if ("error" in c) return c;
+      const started = Date.now(), calls = modelStats.calls;
       const res = await caller(ctx.agentId)(c);
+      // How long it took and how many model calls it made, for diagnosis (perf, 27 Nov).
+      if (TIMED.has(name) && res.body && typeof res.body === "object" && !Array.isArray(res.body))
+        res.body = { ...res.body, timing: { ms: Date.now() - started, model_calls: modelStats.calls - calls } };
       // A refusal the route gave its own code (NEEDS_NAME) keeps it, so the agent can tell what to do about it.
       if (res.status >= 400) {
         const refusal = typeof res.body === "object" && res.body ? res.body : null;

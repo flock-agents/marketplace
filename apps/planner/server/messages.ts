@@ -2,7 +2,7 @@
 // how-to-use intro and the line about an order nobody paid for; and what a recipe's link says about itself (where it is from, its thumbnail). Text in, text out: nothing
 // here reads the database, and nothing imported here is server-only, so the pages can use it too.
 import { APP_NAMES, type GroceryApp } from "./db/constants";
-import { clockText, weekdayOf } from "./dates";
+import { addDays, clockText, dayLabel, weekdayLong, weekdayOf } from "./dates";
 import { dishKey, dishText, lastTimeText } from "./dishText";
 import type { MealView } from "./meals";
 
@@ -153,6 +153,41 @@ export function weekSendText(intro: boolean): string {
   ].filter(Boolean).join(" ");
 }
 
+// ── What a plan could not keep, said plainly ──
+
+/** A meal as a sentence says it: "Tue dinner", "Kabir's tiffin" as named. */
+const mealWords = (label: string): string => label.replace(/\b(Breakfast|Lunch|Dinner)\b/g, (m) => m.toLowerCase());
+/** An ingredient word the planner keeps ("white_rice", "onion_garlic") as the family says it. */
+export const tagWords = (tag: string): string => (tag === "onion_garlic" ? "onion or garlic" : tag.replace(/_/g, " "));
+/** At most this many gaps are said; the rest are counted. */
+export const GAPS_SAID = 3;
+/** One gap of the plan (the fill's line, "Tue Dinner: nothing for its Sabzi") as one plain sentence for the family: "Tue dinner
+ *  has no sabzi yet." Never the planner's own words for its steps; a line it does not know is said as it is, plainly. */
+export function gapSentence(line: string): string {
+  const at = line.indexOf(": ");
+  const where = at > 0 ? mealWords(line.slice(0, at)) : "", what = at > 0 ? line.slice(at + 2) : line;
+  const end = (x: string) => `${x.charAt(0).toUpperCase()}${x.slice(1)}`.replace(/[.\s]*$/, ".");
+  let m: RegExpExecArray | null;
+  if (!where) return end(mealWords(what));
+  if ((m = /^nothing for its (.+) plate$/.exec(what))) return end(`${where} has nothing yet from ${mealWords(m[1])}`);
+  if (what === "nothing for its own dish") return end(`${where} is one dish short`);
+  if ((m = /^nothing for its (.+)$/.exec(what))) return end(`${where} has no ${m[1].toLowerCase()} yet`);
+  if ((m = /^no dish with (.+) for (.+)$/.exec(what))) return end(`${where} has no ${m[1].split(" or ").map(tagWords).join(" or ")} for ${m[2]} yet`);
+  if ((m = /^nothing to give (.+) in place of (.+)$/.exec(what))) return end(`${where} has nothing for ${m[1]} in place of ${m[2]} yet`);
+  if ((m = /^(.+) has nothing to eat there$/.exec(what))) return end(`${where} has nothing for ${m[1]} yet`);
+  if (what === "the guests have nothing of their own") return end(`${where} has nothing yet that suits the guests`);
+  if ((m = /^(.+) comes back sooner than usual$/.exec(what))) return end(`${m[1]} comes back on ${where}, sooner than usual`);
+  if ((m = /^(\d+) dishes to cook, more than (.+)$/.exec(what))) return end(`${where} has ${m[1]} dishes to cook, more than ${m[2]}`);
+  return end(`${where}: ${what}`);
+}
+/** What a plan could not keep, as the family reads it: a few plain sentences, the rest counted. Null with none. */
+export function gapsText(unmet: string[]): string | null {
+  const said = [...new Set(unmet)].map(gapSentence);
+  if (!said.length) return null;
+  const more = said.length - GAPS_SAID;
+  return `Heads up: ${said.slice(0, GAPS_SAID).join(" ")}${more > 0 ? ` And ${more} more on the Week page.` : ""}`;
+}
+
 /** The Sunday message once the week is planned: Monday's meals and the link to the rest. `monday` is Monday's meals, empty when it has
  *  none. `unmet`: what the plan could not keep (the stepped plan's last resort), said plainly. */
 export function weekMessage(i: { monday: MealView[]; link: string; unmet?: string[] }): string {
@@ -161,7 +196,7 @@ export function weekMessage(i: { monday: MealView[]; link: string; unmet?: strin
     "Next week is planned.",
     `Monday: ${meals.length ? meals.join(" · ") : "nothing planned"}`,
     ...dishExtras(i.monday),
-    ...(i.unmet?.length ? ["", `I couldn't keep everything this week: ${i.unmet.join("; ")}. Tell me what to change.`] : []),
+    ...(gapsText(i.unmet ?? []) ? ["", gapsText(i.unmet ?? [])!] : []),
     "",
     `The whole week: [Week page](${i.link})`,
     "Tell me anything to change.",
@@ -172,7 +207,9 @@ export function weekMessage(i: { monday: MealView[]; link: string; unmet?: strin
  *  not for, its note); the family's standing notes (said once); what could not be kept; the new dishes; the one question
  *  (planQuestion: meals short of dishes, calendar entries the plan could not read for meals), or null. */
 export type PlanText = {
-  days: { label: string; meals: { slot: string; skip: string | null; note: string | null; dishes: { name: string; note: string | null; not_for?: string[]; for_people?: string[] }[] }[] }[];
+  /** The first line; none: "Your week is planned." (make_plan from a date: rangeTitle). */
+  title?: string;
+  days: { date?: string; label: string; meals: { slot: string; skip: string | null; note: string | null; dishes: { name: string; note: string | null; not_for?: string[]; for_people?: string[] }[] }[] }[];
   standing: string[]; unmet: string[]; new_dishes: NewDish[]; question: string | null; link: string;
 };
 
@@ -276,7 +313,8 @@ export function changeMessage(t: { meals: { label: string; skip: string | null; 
   for (const m of t.meals) lines.push(`${m.label}: ${m.skip ? (m.skip === "eaten_out" ? "eating out" : "ordering in")
     : m.dishes.map((x) => dishText({ name: x.name, portion_note: x.note, not_for: x.not_for, for_people: x.for_people })).join(", ") || "nothing planned"}`);
   if (t.new_dishes.length) lines.push("", `New: ${newDishesText(t.new_dishes).join(", ")}`);
-  if (t.unmet.length) lines.push("", `I couldn't keep everything: ${t.unmet.join("; ")}. Tell me what to change.`);
+  const gaps = gapsText(t.unmet);
+  if (gaps) lines.push("", gaps);
   if (t.question) lines.push("", t.question);
   lines.push("", `The whole week: [Week page](${t.link})`);
   return lines.join("\n");
@@ -290,12 +328,30 @@ const ALL_WEEK_DAYS = 3;
  *  dishes or a calendar entry changes what is planned at all, and each new dish is asked about again the evening before it
  *  is cooked, so then the new dishes are only named. Else it is the new dishes' "OK to try these, or should I swap any?". */
 export function planMessage(t: PlanText): string {
+  const lines = planDaysLines(t);
+  const news = mostlyNew(t) ? suggestionsLine(!t.question) : newThisWeekLine(t.new_dishes, !t.question);
+  if (news) lines.push("", news);
+  if (t.question) lines.push("", t.question);
+  lines.push("", `The whole week: [Week page](${t.link})`, "Tell me anything to change.");
+  return lines.join("\n");
+}
+
+/** The line a plan made while setting up ends on, in place of the new dishes: every dish is open to a swap. */
+export const SETUP_SWAP_LINE = "Suggestions for now: tell me what to swap.";
+/** A plan made while setting up (the first 3 days, then the next 4), short enough for one WhatsApp message: the days, the
+ *  standing notes and the gaps, one line that the dishes are suggestions, the one question when there is one, the Week link. */
+export function setupPlanMessage(t: PlanText): string {
+  return [...planDaysLines(t), "", SETUP_SWAP_LINE, ...(t.question ? [t.question] : []), `[Week page](${t.link})`].join("\n");
+}
+
+/** The plan's title, its days with their meals, the standing notes once ("All week") and the gaps. */
+function planDaysLines(t: PlanText): string[] {
   const daysWith = new Map<string, Set<string>>();
   const seen = (note: string | null, day: string) => { if (note) daysWith.set(note, (daysWith.get(note) ?? new Set()).add(day)); };
   for (const d of t.days) for (const m of d.meals) { seen(m.note, d.label); for (const x of m.dishes) seen(x.note, d.label); }
   const allWeek = [...daysWith].filter(([, ds]) => ds.size >= ALL_WEEK_DAYS).map(([n]) => n);
   const shown = (note: string | null) => (note && !allWeek.includes(note) ? note : null);
-  const lines = ["Your week is planned."];
+  const lines = [t.title ?? "Your week is planned."];
   for (const d of t.days) {
     if (!d.meals.length) continue;
     lines.push("", `*${d.label}*`);
@@ -308,12 +364,39 @@ export function planMessage(t: PlanText): string {
   }
   const standing = [...new Set([...t.standing, ...allWeek])];
   if (standing.length) lines.push("", `All week: ${standing.join("; ")}`.replace(/\?+\s*$/, "."));
-  if (t.unmet.length) lines.push("", `I couldn't keep everything this week: ${t.unmet.join("; ")}. Tell me what to change.`);
-  const news = newThisWeekLine(t.new_dishes, !t.question);
-  if (news) lines.push("", news);
-  if (t.question) lines.push("", t.question);
-  lines.push("", `The whole week: [Week page](${t.link})`, "Tell me anything to change.");
-  return lines.join("\n");
+  const gaps = gapsText(t.unmet);
+  if (gaps) lines.push("", gaps);
+  return lines;
+}
+
+/** Are most of the plan's dishes new to the family (a first plan, before their own dishes are known): then they are said to
+ *  be suggestions once, never listed one by one (e2e 27 Nov: a 13-dish "New this week" list). */
+function mostlyNew(t: PlanText): boolean {
+  const all = new Set(t.days.flatMap((d) => d.meals.flatMap((m) => m.dishes.map((x) => dishKey(x.name)))));
+  const fresh = new Set(t.new_dishes.map((n) => dishKey(newName(n))).filter((k) => all.has(k)));
+  return fresh.size >= 3 && fresh.size * 2 >= all.size;
+}
+const suggestionsLine = (ask: boolean): string =>
+  `These are suggestions for now, as I don't know your usual dishes yet.${ask ? " Tell me what you usually make, or what to swap." : ""}`;
+
+/** The first line of a plan from a date: "Friday to Sunday is planned.", "Saturday is planned."; a range of more than a week
+ *  names the dates ("Fri 27 Nov to Thu 10 Dec is planned."). */
+export function rangeTitle(from: string, to: string): string {
+  const long = to > addDays(from, 6);
+  const name = (d: string) => (long ? dayLabel(d) : weekdayLong(d));
+  return from === to ? `${name(from)} is planned.` : `${name(from)} to ${name(to)} is planned.`;
+}
+
+/** The weeks' parts of a plan from a date as one message's text: their days in order (named by date when the range runs past a
+ *  week, so no weekday comes twice), the standing notes and what could not be kept once, the first question, the first week's link. */
+export function joinPlanTexts(texts: PlanText[], title: string): PlanText {
+  const uniq = (xs: string[]) => [...new Set(xs)];
+  const days = texts.flatMap((t) => t.days);
+  const dated = days.map((d) => d.date).filter((d): d is string => !!d).sort();
+  const long = dated.length > 1 && dated.at(-1)! > addDays(dated[0], 6);
+  return { title, days: long ? days.map((d) => (d.date ? { ...d, label: dayLabel(d.date) } : d)) : days, standing: uniq(texts.flatMap((t) => t.standing)),
+    unmet: uniq(texts.flatMap((t) => t.unmet)), new_dishes: texts.flatMap((t) => t.new_dishes), question: texts.find((t) => t.question)?.question ?? null,
+    link: texts[0]?.link ?? "" };
 }
 
 /** A time of day as it reads inside a sentence: "3", "7:30" (no am or pm). */

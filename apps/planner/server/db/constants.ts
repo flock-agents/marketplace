@@ -68,6 +68,11 @@ export const FREQUENCY_DAYS: Record<"usually" | "sometimes" | "rarely" | "daily"
 export const TEMPLATE_DAYS: Record<"usually" | "sometimes" | "rarely" | "daily", number> = { usually: 5, sometimes: 2, rarely: 1, daily: 7 };
 /** At most this many dishes a contains read asks about in one call. */
 export const CONTAINS_BATCH = 40;
+/** make_plan from a date plans at most this many days (two weeks). */
+export const PLAN_DAYS_MAX = 14;
+/** A house whose first planned day is less than this many days ago is still setting up: its plans are said short, the how-to
+ *  held for setup's end. */
+export const SETUP_PLAN_DAYS = 7;
 /** A tag that is a kind of another: a chicken dish has meat, a peanut dish has nuts. */
 export const TAG_PARENT: Record<string, string> = { chicken: "meat", red_meat: "meat", mutton: "red_meat", beef: "red_meat", pork: "red_meat", prawn: "fish", peanut: "nuts" };
 /** The main slots' span of the day, by their planning order: a weekly pattern with times (at the office 9 to 6) is away for a

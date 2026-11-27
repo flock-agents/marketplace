@@ -59,9 +59,9 @@ what was eaten. A slot-day eaten out or ordered in has no dishes, so nothing is 
   `intro` once) word for word: plan nothing then.
 - **A week planned, or planned again, on request** ("plan next week", "redo the week"): `make_plan { week_start }` does the
   same and answers `message` (and `intro`) to send word for word as its `instructions` say, or `say` when it could not plan
-  (send that). `reason: "no_dishes"`: the app knows none of the family's dishes for some meals and `say` asks them: add
-  what they answer with `add_dish`, then `make_plan` again; when they say to suggest some, `make_plan { week_start,
-  suggest_new: true }`.
+  (send that). `reason: "no_dishes"`: `say` asks for the family's dishes: add what they answer with `add_dish`, then
+  `make_plan` again; to suggest some, `make_plan { week_start, suggest_new: true }`. **Some days** ("next 3 days"):
+  `make_plan { from, days }` plans only those dates, one `message` sent the same way.
 - **Food rules are checked by the app** against what each dish contains: a plan it makes keeps every hard rule.
 
 **Later changes** (a change plans again only the meals it touches, never one the family changed; send its `message`
@@ -70,7 +70,7 @@ word for word, or `say` when it answers `planned: false`):
 - Family who visit (grandparents): `set_person { usually_home: false }`, at a meal only on a day that adds them; "no eggs when my parents are here": `set_rule { when_present: [names] }`.
 - For good: a meal slot (`set_slot`), a food rule (`set_rule`, with the family's `quote`; its `id` to change or take one
   away), a dish they have (`add_dish`; a reel or recipe link for a dish they have not made yet goes in its `link`), how
-  many new dishes a week (`set_setting`). The app reads what a dish contains itself.
+  many new dishes a week (`set_setting`). `set_rule` answers `stale` meals: after all their changes, one `make_plan { meals: stale }`.
 - "We made khichdi instead" (said by them, never asked): `record_made { date, slot, dishes }`.
 
 - **A plan's question** (at most one, also in its `asked`): a meal with no dishes known at all, left out of the week ("I know only a few dishes for Kabir's tiffin. What else do you make for Kabir's tiffin, or should I suggest a few?"), and any calendar entry it could not read ("does "Dinner out" (Ravi, Thu) change who eats at home?") in the same question. Dishes named → `add_dish { name, slot, quote }` each, at the meal they were named for; "suggest" → `set_slot_day { date, slot, new_dishes_allowed }` on that slot's next days, or `set_setting { new_dishes_per_week }` for more variety everywhere. An add-on (one person's own beside the family's meal) is planned only as often as its dishes are had; its other days have none, which is not a missing meal.
