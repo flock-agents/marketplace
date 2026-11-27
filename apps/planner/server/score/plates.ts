@@ -18,8 +18,16 @@ const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLow
  *  own. None: only the usual rule (a main and their staple, or a dish that is a meal by itself). */
 export function shapeFor(shapes: PlateShape[], meal: Meal, who: string, plate: PlateDish[]): PlateShape | null {
   const rank = (s: PlateShape) => (s.who ? 0 : 2) + (s.kind ? 0 : 1);
-  return shapes.filter((s) => s.meal === meal && (!s.who || same(s.who, who)) && (!s.kind || plate.some((d) => !!d.kind && same(d.kind, s.kind!))))
+  return shapes.filter((s) => s.meal === meal && (!s.who || same(s.who, who)) && (!s.kind || plate.some((d) => !!d.kind && same(d.kind, s.kind!))) && !onOtherStaple(s, plate))
     .sort((a, b) => rank(a) - rank(b))[0] ?? null;
+}
+
+/** Is the plate another of the home's ways of having the meal: the house's plate names its rice or bread ("lunch comes with
+ *  roti and sabzi") and the plate is on another one (rice and dal: a whole plate in a North Indian home, dal is its main).
+ *  Then the house's plate says nothing of it; a person's own plate ("Appa has his phulkas") always holds for them. */
+function onOtherStaple(s: PlateShape, plate: PlateDish[]): boolean {
+  const staples = s.needs.filter((n) => roleOfKind(n) === "staple");
+  return !s.who && staples.length > 0 && plate.some((d) => d.role === "staple") && !staples.some((n) => plate.some((d) => keeps(n, d)));
 }
 
 /** Does a dish keep a need: a main (a dish that is a meal by itself is one), rice or bread, a side, or a dish of that kind. */

@@ -1,6 +1,7 @@
 // The meal score in generation (design 07): for a slot-day, the few templates the week's variety puts first are each scored as
 // the meal they would make, with the day's other meals so far for the day's Ease checked together; the best valid one is
-// kept. The variety's own first stays unless another valid one beats it clearly, or it fails a gate. Pure.
+// kept (any valid one, when none of the first is). The variety's own first stays unless another valid one beats it clearly, or it
+// fails a gate. Pure.
 import { bareDish, catalogKind, prepOf, isItemsPart, isKindPart, isLinkedPart, type MealTemplate, type TemplatePart } from "../kinds";
 import { weekdayOf } from "../dates";
 import type { TemplateChoice } from "../fillWeek";
@@ -59,11 +60,13 @@ export function pickBest(xs: { i: number; s: MealScore }[]): number {
   return xs[0].s.valid && best.s.overall - xs[0].s.overall < MARGIN ? xs[0].i : best.i;
 }
 
-/** fillWeek's chooseTemplate: the variety's first few templates scored, the best kept. */
+/** fillWeek's chooseTemplate: the variety's first few templates scored, the best kept; when none of them is valid, the rest are
+ *  scored too, so a meal that fails a gate is planned only when no template of the meal makes it work. */
 export function templateChooser(o: ChooserInput): (c: TemplateChoice) => number {
   return (c) => {
-    const tops = c.candidates.slice(0, CANDIDATES);
-    if (tops.length < 2) return c.candidates[0];
-    return pickBest(tops.map((i) => ({ i, s: scoreMeal(prospect(o, c, c.slot.templates![i]), o.ctx.profile) })));
+    if (c.candidates.length < 2) return c.candidates[0];
+    const scored = (is: number[]) => is.map((i) => ({ i, s: scoreMeal(prospect(o, c, c.slot.templates![i]), o.ctx.profile) }));
+    const tops = scored(c.candidates.slice(0, CANDIDATES));
+    return pickBest(tops.some((x) => x.s.valid) ? tops : [...tops, ...scored(c.candidates.slice(CANDIDATES))]);
   };
 }

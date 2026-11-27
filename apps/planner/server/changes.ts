@@ -21,6 +21,7 @@ import { ALLERGY_SEVERITIES, FAST_KINDS, STRENGTHS, type AllergySeverity, type S
 import { addDays, mondayOf, todayStr, weekdayOf, type Weekday } from "./dates";
 import { dishKey } from "./dishText";
 import { dateOf, flag } from "./meals";
+import { changeMessage, joinChanges, type ChangeText } from "./messages";
 import { homePeople, isObject, name, names, refuse, weekdays, words, writeRoutes, type Db, type Emit } from "./family";
 import type { ModelCall } from "./model";
 import { INGREDIENT_SCHEMA, INGREDIENT_SYSTEM, ingredientsFrom, makePlan, OP_BUDGET_MS, type MakePlanResult } from "./makePlan";
@@ -50,7 +51,8 @@ type Target = { date: string; slot: string };
  *  was never read for the rule (`check`: read first, planned again only if it then fails). */
 export type Stale = Target & { why: "fails" | "fast" | "check" };
 /** What a re-plan answers beside the change: the slot-days planned again, the message to send, its check question (asked), or why it could not. */
-export type Replanned = { replanned: Target[]; message?: string; send_to?: string[]; unmet?: string[]; asked?: string[]; planned?: false; say?: string };
+export type Replanned = { replanned: Target[]; message?: string; send_to?: string[]; unmet?: string[]; asked?: string[]; planned?: false; say?: string;
+  /** What the message is made of, for a caller joining several changes into one message. */ change?: ChangeText };
 
 // ── Re-planning only what a change touches ──
 
@@ -68,7 +70,7 @@ export async function replan(deps: ChangeDeps, targets: Target[]): Promise<Repla
   if (!list.length) return { replanned: [] };
   const today = todayStr(deps.now());
   const out: Replanned = { replanned: [] };
-  const messages: string[] = [], unmet: string[] = [], asked: string[] = [];
+  const changes: ChangeText[] = [], unmet: string[] = [], asked: string[] = [];
   let sendTo: string[] = [];
   for (const week of uniq(list.map((t) => mondayOf(t.date))).sort()) {
     const only = list.filter((t) => mondayOf(t.date) === week);
@@ -76,12 +78,14 @@ export async function replan(deps: ChangeDeps, targets: Target[]): Promise<Repla
       budgetMs: OP_BUDGET_MS, only, peers: deps.platform ? platformPeers(deps.platform()) : undefined, sqlite: deps.sqlite, log: deps.log });
     if (!r.ok) return { ...out, planned: false, say: r.say };
     out.replanned.push(...only);
-    messages.push(r.message);
+    if (r.change) changes.push(r.change);
     sendTo = r.send_to;
     unmet.push(...(r.unmet ?? []));
     asked.push(...(r.asked ?? []));
   }
-  return { ...out, message: messages.join("\n\n"), send_to: sendTo, ...(unmet.length ? { unmet: uniq(unmet) } : {}), ...(asked.length ? { asked } : {}) };
+  // The weeks' changes said as one message.
+  const change = joinChanges(changes);
+  return { ...out, ...(change ? { message: changeMessage(change), change } : {}), send_to: sendTo, ...(unmet.length ? { unmet: uniq(unmet) } : {}), ...(asked.length ? { asked } : {}) };
 }
 
 // ── What was sent, checked ──

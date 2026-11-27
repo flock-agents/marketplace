@@ -4,6 +4,7 @@ import { describe, expect, it } from "bun:test";
 import { DEFAULT_PROFILE } from "./profile";
 import { mealWeights, scoreMeal } from "./mealScore";
 import { pickBest } from "./choose";
+import { mealFlags } from "./flags";
 import type { DishView, EaterView, MealView, Role } from "./types";
 import { dishMinutes } from "./window";
 
@@ -91,6 +92,21 @@ describe("generation keeps the best valid candidate", () => {
   it("an invalid first gives way to a valid one; none valid: the least bad", () => {
     expect(pickBest([{ i: 0, s: invalid(9) }, { i: 2, s: valid(5) }])).toBe(2);
     expect(pickBest([{ i: 0, s: invalid(9, 2) }, { i: 1, s: invalid(3, 1) }])).toBe(1);
+  });
+});
+
+describe("a meal no template made work is asked about in plain words, never the score's", () => {
+  const rice = dish("Steamed rice", "staple"), dal = dish("Moong dal", "main");
+  const flagOf = (people: string[], plates: { meal: "lunch"; who: string | null; kind: null; needs: string[] }[], dishes = [rice, dal]) =>
+    mealFlags([{ score: scoreMeal(meal(dishes, people, { slot: "Lunch", meal: "lunch", date: "2026-12-05", weekday: "Sat" }), { ...DEFAULT_PROFILE, plates }), dishes: dishes.map((d) => d.name) }]);
+  it("everyone short: what they usually have with its dishes; one person: what they do", () => {
+    const roti = [{ meal: "lunch" as const, who: null, kind: null, needs: ["side"] }];
+    expect(flagOf(["Yogesh", "Kritika"], roti)[0].gap).toEqual({ id: "meal:2026-12-05|lunch", ask: "What do you usually have with the steamed rice and moong dal for Saturday lunch?",
+      why: "Yogesh: nothing on the side; Kritika: nothing on the side", topic: "meals" });
+    expect(flagOf(["Yogesh", "Kritika"], [{ ...roti[0], who: "Kritika" }])[0].gap.ask).toBe("What does Kritika usually have with the steamed rice and moong dal for Saturday lunch?");
+  });
+  it("a meal that passes every gate asks nothing", () => {
+    expect(flagOf(["Kritika"], [])).toEqual([]);
   });
 });
 

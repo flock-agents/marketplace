@@ -1,9 +1,10 @@
 // The messages the app writes for the agent to send, word for word: the order going out, the reminder, the
 // how-to-use intro, the unpaid line; and what a recipe link says about itself.
 import { describe, it, expect } from "bun:test";
-import { andList, changeMessage, CHECKS_NAMED, clockText, dishText, introText, linkSource, NEW_DISH_TEXT_MAX, newDishText, orderingNowText, planMessage, planQuestion,
+import { andList, changeMessage, CHECKS_NAMED, joinChanges, clockText, dishText, introText, linkSource, NEW_DISH_TEXT_MAX, newDishText, orderingNowText, planMessage, planQuestion,
   reminderText, setupPlanMessage, unpaidText, weekLink, weekMessage, youtubeThumb, type PlanText, type ReminderText } from "./messages";
 import type { DishView, MealView } from "./meals";
+import { variantOf } from "./dishText";
 
 const dish = (name: string, d: Partial<DishView> = {}): DishView =>
   ({ id: name, name, for_people: null, portion_note: null, recipe_id: null, video_url: null, video: null, last_time: null, ingredients: [], new: false, ...d });
@@ -253,7 +254,23 @@ describe("the plan's message", () => {
     expect(msg).toContain("New this week: Aloo jeera (like your Sabzi), Daliya (like your Dalia), Upma. OK to try these, or should I swap any?");
     const reasons = [...(/New this week:([^\n]*)/.exec(msg)![1].matchAll(/\(([^)]*)\)/g))].map((m) => m[1]);
     expect(reasons.every((r) => r.length <= NEW_DISH_TEXT_MAX)).toBe(true);
-    expect(changeMessage({ meals: [], unmet: [], new_dishes: [{ name: "Palak paneer", like: "Sabzi" }], link: "/w" })).toContain("New: Palak paneer (like your Sabzi)");
+  });
+  it("several changes of one message are one block: their meals in order, a meal planned twice as it was last, the first link and question", () => {
+    const m = (label: string, dish: string) => ({ label, skip: null, dishes: [{ name: dish, note: null }] });
+    const joined = joinChanges([{ meals: [m("Sunday Breakfast", "Dosa"), m("Tuesday Lunch", "Rice")], unmet: [], new_dishes: [], link: "/w1" },
+      { meals: [m("Tuesday Lunch", "Rice, Matar paneer")], unmet: [], new_dishes: [{ dish: "Matar paneer", date: "2026-12-01" }], question: "OK?", link: "/w2" }])!;
+    expect(changeMessage(joined)).toBe("Updated the plan:\nSunday Breakfast: Dosa\nTuesday Lunch: Rice, Matar paneer\n\nNew this week: Matar paneer (Tue).\n\nOK?\n\nThe whole week: [Week page](/w1)");
+    expect(joinChanges([])).toBeNull();
+  });
+  it("a close variant of one of theirs is no news: Rava uttapam of their Uttapam, Masala dosa of their Plain dosa; Palak paneer of nothing", () => {
+    expect(variantOf("Rava uttapam", ["Uttapam", "Plain dosa"])).toBe(true);
+    expect(variantOf("Masala dosa", ["Plain dosa"])).toBe(true);
+    expect(variantOf("Uttapam", ["Uttapam"])).toBe(false);
+    expect(variantOf("Palak paneer", ["Roti", "Plain dosa"])).toBe(false);
+  });
+  it("a change names its new dishes with their days, never \"like your\" (live run 27 Nov: \"New: Rava uttapam on Sat (like your Plain dosa)\")", () => {
+    const news = [{ dish: "Rava uttapam", like: "Plain dosa", date: "2026-12-05" }, { dish: "Beetroot poriyal", date: "2026-12-03" }, { dish: "Beetroot poriyal", date: "2026-12-01" }];
+    expect(changeMessage({ meals: [], unmet: [], new_dishes: news, link: "/w" }).split("\n")).toContain("New this week: Rava uttapam (Sat), Beetroot poriyal (Tue and Thu).");
   });
 });
 

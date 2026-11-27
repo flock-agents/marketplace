@@ -199,8 +199,6 @@ export function gapSentence(line: string): string {
   if ((m = /^(.+) comes back sooner than usual$/.exec(what))) return end(`${m[1]} comes back on ${where}, sooner than usual`);
   if ((m = /^(\d+) dishes to cook, more than (.+)$/.exec(what))) return end(`${where} has ${m[1]} dishes to cook, more than ${m[2]}`);
   if (what === "nothing to plan") return end(`${where} has nothing planned yet`);
-  // The meal score's flags (score/flags.ts): "not a full plate for Asha yet", "a lot of cooking for that time".
-  if (/^(not|a lot of) /.test(what)) return end(`${where} is ${what}`);
   return end(`${where}: ${what}`);
 }
 
@@ -326,9 +324,9 @@ export const CHECKS_NAMED = 3;
 /** The plan's one question (owner, 25 Nov: at most one in the whole message), or null with nothing to ask: the meals short
  *  of dishes, named together ("I know only a few dishes for dinner and Kabir's tiffin, so I've added some new ones. What
  *  else do you make for these?"), the dishes to check against someone's rule (spec §9.1: allergies first, then as given, by
- *  first date; CHECKS_NAMED named, the rest counted), and the calendar entries it could not read, folded into the same
- *  question. */
-export function planQuestion(o: { short: ShortAsk[]; events: EventAsk[]; checks?: CheckAsk[] }): string | null {
+ *  first date; CHECKS_NAMED named, the rest counted), the calendar entries it could not read, and a meal no template made
+ *  work (`flagged`: its plain question, score/flags.ts), folded into the same question. */
+export function planQuestion(o: { short: ShortAsk[]; events: EventAsk[]; checks?: CheckAsk[]; flagged?: string[] }): string | null {
   const plain = (s: string) => s.replace(/[?\n\r]+/g, " ").replace(/\s+/g, " ").trim();
   let lead = "";
   const asks: string[] = [];
@@ -358,21 +356,52 @@ export function planQuestion(o: { short: ShortAsk[]; events: EventAsk[]; checks?
     const more = all.length - named.length;
     asks.push(`${all.length === 1 ? "does" : "do"} ${andList(more ? [...named, `${more} more`] : named)} change who eats at home`);
   }
+  for (const q of o.flagged ?? []) asks.push(`${plain(q).charAt(0).toLowerCase()}${plain(q).slice(1)}`);
   return asks.length ? `${lead}${capital(asks.join(", and "))}?` : null;
 }
-/** What a later change re-planned (spec §6), as the agent sends it: each slot-day planned again with its dishes, the new ones,
- *  what could not be kept, its one question (planQuestion's checks for the dishes it placed: asked right away, owner 26 Nov),
- *  and the Week page. */
-export function changeMessage(t: { meals: ({ label: string } & Pick<PlanMeal, "skip" | "dishes" | "aside">)[];
-  unmet: string[]; new_dishes: NewDish[]; question?: string | null; link: string }): string {
+/** What a later change's message is made of (changeMessage): each slot-day planned again (`label`: "Tuesday Lunch") with its
+ *  dishes, the new ones, what could not be kept, its one question, and the Week page. */
+export type ChangeText = { meals: ({ label: string } & Pick<PlanMeal, "skip" | "dishes" | "aside">)[]; unmet: string[]; new_dishes: NewDish[];
+  question?: string | null; link: string };
+/** What a later change re-planned (spec §6), as the agent sends it: each slot-day planned again with its dishes, the new ones
+ *  ("New this week: Rava uttapam (Sat)"), what could not be kept, its one question (planQuestion's checks for the dishes it
+ *  placed: asked right away, owner 26 Nov), and the Week page. */
+export function changeMessage(t: ChangeText): string {
   const lines = ["Updated the plan:"];
   for (const m of t.meals) lines.push(`${capital(m.label)}: ${mealText(m)}`);
-  if (t.new_dishes.length) lines.push("", `New: ${newDishesText(t.new_dishes).join(", ")}`);
+  const news = newInChangeText(t.new_dishes);
+  if (news) lines.push("", news);
   const gaps = gapsText(t.unmet);
   if (gaps) lines.push("", gaps);
   if (t.question) lines.push("", t.question);
   lines.push("", `The whole week: [Week page](${t.link})`);
   return lines.join("\n");
+}
+/** A change's new dishes, each with its days: "New this week: Rava uttapam (Sat), Beetroot poriyal (Tue and Thu)." Null with none. */
+function newInChangeText(news: NewDish[]): string | null {
+  const by = new Map<string, { name: string; days: string[] }>();
+  for (const n of news) {
+    const name = newName(n), k = dishKey(name);
+    if (!k) continue;
+    const x = by.get(k) ?? { name, days: [] };
+    if (n.date && !x.days.includes(n.date)) x.days.push(n.date);
+    by.set(k, x);
+  }
+  const named = [...by.values()].map((x) => (x.days.length ? `${x.name} (${andList([...x.days].sort().map((d) => weekdayOf(d)))})` : x.name));
+  return named.length ? `New this week: ${named.join(", ")}.` : null;
+}
+/** Several changes of one message said as one (owner, 28 Nov: one block, never one per change): their meals in order, a meal
+ *  planned twice as it was planned last, in its first place; what could not be kept and the new dishes once; the first
+ *  question and the first Week page. Null with none. */
+export function joinChanges(ts: ChangeText[]): ChangeText | null {
+  if (!ts.length) return null;
+  const meals: ChangeText["meals"] = [];
+  for (const m of ts.flatMap((t) => t.meals)) {
+    const at = meals.findIndex((x) => x.label.toLowerCase() === m.label.toLowerCase());
+    if (at >= 0) meals[at] = m; else meals.push(m);
+  }
+  return { meals, unmet: [...new Set(ts.flatMap((t) => t.unmet))], new_dishes: ts.flatMap((t) => t.new_dishes), question: ts.find((t) => t.question)?.question ?? null,
+    link: ts[0].link };
 }
 
 /** A meal's note (a fast) on this many days or more is said once, under "All week", not on each day. A dish's own note ("no

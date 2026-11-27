@@ -79,8 +79,8 @@ describe("the owner's manual run: Monday to Wednesday", () => {
   });
 });
 
-describe("a meal no candidate makes work: the least bad, said and asked", () => {
-  it("a five-dish breakfast for a working morning, past a learned cut-off, is kept with a note in the plan and a gap", async () => {
+describe("a meal no candidate makes work: the least bad, asked in plain words", () => {
+  it("a five-dish breakfast for a working morning, past a learned cut-off, is kept and asked about: the plan's question and a gap, never the score's words", async () => {
     const k = await boot({ model, now: () => new Date(2026, 10, 29, 10) });
     commit(k.kit.db, k.kit.emitChange, (tx, ch) => {
       savePerson(tx, { name: "Meera", group: "adult" }, "t", ch);
@@ -90,10 +90,11 @@ describe("a meal no candidate makes work: the least bad, said and asked", () => 
     const household = { "household.people": [{ name: "Meera" }], "household.weekly": [{ person: "Meera", where: "office", weekdays: ["Mon", "Tue", "Wed", "Thu", "Fri"], from: "09:00", to: "18:00" }] };
     const r = await k.op("make_plan", { from: "2026-11-30", days: 1, household });
     expect(r.ok).toBe(true);
-    expect(r.unmet).toContain("Mon Breakfast: a lot of cooking for that time");
     expect(r.gaps).toEqual([expect.objectContaining({ id: "meal:2026-11-30|breakfast", ask: "Shall I keep Monday breakfast simpler?", topic: "meals" })]);
+    expect(r.message).toContain("Shall I keep Monday breakfast simpler?");
+    expect(`${r.message} ${(r.unmet ?? []).join(" ")}`).not.toContain("a lot of cooking");
     const day = listSlotDays(k.kit.db, { from: "2026-11-30", to: "2026-11-30" })[0];
     expect(day.dishes.length).toBe(5);
-    expect(day.note).toContain("a lot of cooking for that time");
+    expect(day.note).toBeNull();
   });
 });

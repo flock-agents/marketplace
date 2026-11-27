@@ -1,5 +1,5 @@
 // make_plan's filled week scored (design 07): every meal of the week read with its add-ons, and the meals it planned that still
-// fail a gate flagged (the least bad kept, said and asked about).
+// fail a gate flagged (the least bad kept and asked about).
 import type { PlanDay } from "../planDays";
 import { slotDayKey } from "../planDays";
 import type { Week } from "../planChecks";
@@ -14,5 +14,6 @@ export function scoreFilled(o: FilledInput): MealFlag[] {
   const eaten = o.days.filter((d) => !d.skip && d.dishes.length);
   const planned = new Set(o.toPlan.map((d) => slotDayKey(d.date, d.slot)));
   const views = mealViews({ w: o.w, meals: eaten.map((d) => ({ day: d, dishes: d.dishes.map((n) => o.dishOf(d, n)) })), past: [], ...o.ctx, today: o.today });
-  return mealFlags(views.filter((v) => planned.has(slotDayKey(v.date, v.slot))).map((v) => scoreMeal(v, o.ctx.profile)));
+  return mealFlags(views.filter((v) => planned.has(slotDayKey(v.date, v.slot)))
+    .map((v) => ({ score: scoreMeal(v, o.ctx.profile), dishes: v.dishes.filter((d) => !d.forPeople.length).map((d) => d.name) })));
 }

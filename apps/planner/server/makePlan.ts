@@ -23,10 +23,10 @@ import { asc } from "drizzle-orm";
 import { house, people as people_t } from "./db/schema";
 import { CONTAINS_BATCH } from "./db/constants";
 import { addDays, todayStr, weekDates, weekdayLong, weekdayOf, WEEKDAYS, type Weekday } from "./dates";
-import { dishKey } from "./dishText";
+import { dishKey, variantOf } from "./dishText";
 import { closeWeek, dateOf } from "./meals";
 import { SEND_TO_LINE, sendTo } from "./recipients";
-import { changeMessage, planMessage, planQuestion, weekLink, type CheckAsk, type PlanText } from "./messages";
+import { changeMessage, planMessage, planQuestion, weekLink, type ChangeText, type CheckAsk, type PlanText } from "./messages";
 import { cookVisits, homePeople, isObject, list, refuse, writeRoutes, type Db, type Emit } from "./family";
 import { STOP_CODES, stopSaid, type ModelCall, type ModelFailure, type ModelRequest, type ModelResult } from "./model";
 import { commit, deleteSlotDays, listLibrary, listRules, listSlotDays, listSlots, newDishesPerWeek, saveSlotDay, slotHistory, upsertLibrary, upsertSlot, type LibraryDish,
@@ -47,10 +47,12 @@ import type { MealGap } from "./score/flags";
 
 export type MakePlanResult =
   | { ok: true; week_start: string; message: string; intro?: string; instructions: string; unmet?: string[]; asked?: string[]; no_ingredients?: string[];
-    /** Meals no candidate could make work for everyone (the meal score's gates): kept as the least bad, said in unmet, asked. */ gaps?: MealGap[];
+    /** Meals no candidate could make work for everyone (the meal score's gates): kept as the least bad and asked, never said in unmet. */ gaps?: MealGap[];
     /** Who the message goes to (recipients.ts): never visitors or guests. */ send_to: string[];
     /** A part of the week (`range`): what its message is made of, for planRange to join into one message. */
-    text?: PlanText }
+    text?: PlanText;
+    /** A change (`only`): what its message is made of, for a caller joining several changes into one message. */
+    change?: ChangeText }
   | { ok: false; reason: string; say: string; /** A question for the family (no_dishes). */ ask?: string };
 type Ingredient = { item: string; amount: number | null; unit: string | null };
 type Failure = Extract<ModelResult, { ok: false }>;
@@ -463,11 +465,11 @@ async function planWeek(deps: MakePlanDeps & { log: (line: string) => void }, in
   // A soft swap with a count the week falls short of, kept by a note on some of the person's days.
   for (const [k, t] of softSwapNotes(w)) { const [date, slot] = k.split("|"); const d = toPlan.find((x) => x.date === date && same(x.slot, slot)); const dish = d?.dishes.find((x) => k.endsWith(`|${dishKey(x)}`)); if (d && dish) noteOn(d, dish, t); }
 
-  // The filled meals scored: one that still fails a gate is kept as the least bad, said in the plan and asked about.
+  // The filled meals scored: one that still fails a gate (no template of the meal made it work) is kept as the least bad and
+  // asked about in plain words, never said in the score's own.
   const flags = scoreFilled({ w, days, toPlan, ctx: scoring, today, dishOf: (d, name) => ({ name, new: placedAs.get(`${d.date}|${d.slot}|${dishKey(name)}`)?.new ?? false,
     not_for: notForOf(d, name), for_people: forOf(d, name), note: (dishNotes.get(`${d.date}|${d.slot}|${dishKey(name)}`) ?? []).join("; ") || null }) });
-  for (const f of flags) { unmet.push(f.line); log(`score: ${f.date} ${f.slot}: ${f.gap.why}`); }
-  const flagNote = new Map(flags.map((f) => [slotDayKey(f.date, f.slot), f.line.slice(f.line.indexOf(": ") + 2)]));
+  for (const f of flags) log(`score: ${f.date} ${f.slot}: ${f.gap.why}`);
   const gaps = flags.map((f) => f.gap);
 
   // 5. The ingredients: each dish of a meal asked once for all its days (perf, 27 Nov: a call a day was 3 to 7 calls), in
@@ -580,7 +582,7 @@ async function planWeek(deps: MakePlanDeps & { log: (line: string) => void }, in
       if (f && !newDishes.has(row.key)) upsertLibrary(tx, { name: row.name, slot: row.slot, contains: [...f.tags], contains_read: [...f.read] }, by, ch);
     }
     for (const d of days.filter((x) => !x.fixed && !emptyAddon(x))) {
-      const note = [...d.fasting, ...(flagNote.has(slotDayKey(d.date, d.slot)) ? [flagNote.get(slotDayKey(d.date, d.slot))!] : [])].join("; ") || null;
+      const note = d.fasting.join("; ") || null;
       saveSlotDay(tx, { date: d.date, slot: d.slot, people: d.people, guests: d.guests, occasion: d.occasion, new_dishes_allowed: d.new_dishes_allowed,
         skip: d.skip, status: "planned", edited: d.edited, note, dishes: d.skip ? [] : d.dishes.map((name) => ({ dish: name, new: placedAs.get(`${d.date}|${d.slot}|${dishKey(name)}`)?.new ?? false, not_for: notForOf(d, name),
           note: (dishNotes.get(`${d.date}|${d.slot}|${dishKey(name)}`) ?? []).join("; ") || null, for_people: forOf(d, name),
@@ -614,9 +616,11 @@ async function planWeek(deps: MakePlanDeps & { log: (line: string) => void }, in
   const planned = new Set(toPlan.map((d) => slotDayKey(d.date, d.slot)));
   const checks = checksOf(filled.unknowns.filter((u) => planned.has(slotDayKey(u.date, u.slot))), slots);
   if (checks.length) log(`to check: ${checks.map((c) => `${c.dish} for ${c.who} (${c.tag}${c.allergy ? ", allergy" : ""})`).join("; ")}`);
-  const question = only ? planQuestion({ short: [], checks, events: [] }) : planQuestion({ short: [...leftOut.filter((n) => slots.find((s) => same(s.name, n))?.kind !== "addon")
+  // A meal no template made work is asked about too, the first one (the rest are the answer's gaps).
+  const flagged = gaps.slice(0, 1).map((g) => g.ask);
+  const question = only ? planQuestion({ short: [], checks, events: [], flagged }) : planQuestion({ short: [...leftOut.filter((n) => slots.find((s) => same(s.name, n))?.kind !== "addon")
     .map((n) => ({ meal: slots.find((s) => same(s.name, n))?.kind === "main" ? n.toLowerCase() : n, added: false })), ...added.map((n) => ({ meal: n.toLowerCase(), added: true }))],
-    checks, events: read.asked });
+    checks, events: read.asked, flagged });
   const asked = question ? [question] : [];
   // One entry a placement, with its day and meal (the message names the weekday).
   const newNamed = filled.placed.filter((p) => toPlan.some((d) => d.date === p.date && same(d.slot, p.slot) && d.dishes.some((x) => dishKey(x) === dishKey(p.dish))))
@@ -624,12 +628,14 @@ async function planWeek(deps: MakePlanDeps & { log: (line: string) => void }, in
   const named = db.select({ name: people_t.name, label: people_t.label }).from(people_t).all();
   const aside = (d: PlanDay) => asideOf(d, rules, slots, named);
   if (only) {
-    const message = changeMessage({
+    // A new dish that is a close variant of one of theirs at that meal (Rava uttapam beside their Uttapam) is not news.
+    const theirs = (slot: string) => library.filter((r) => same(r.slot, slot) && !r.suggested && r.origin !== "planner_suggested").map((r) => r.name);
+    const change: ChangeText = {
       meals: days.filter((d) => !d.fixed && !emptyAddon(d)).map((d) => ({ label: `${weekdayLong(d.date)} ${d.slot}`, skip: d.skip, aside: aside(d),
         dishes: d.dishes.map((name) => ({ name, not_for: notForOf(d, name), note: (dishNotes.get(`${d.date}|${d.slot}|${dishKey(name)}`) ?? []).join("; ") || null,
           for_people: forOf(d, name) })) })),
-      unmet: uniq(unmet), new_dishes: newNamed, question, link: weekLink(deps.basePath, weekStart) });
-    return done({ ok: true, week_start: weekStart, message, send_to: sendTo(db, fresh ?? deps.household),
+      unmet: uniq(unmet), new_dishes: newNamed.filter((n) => !variantOf(n.dish, theirs(n.slot))), question, link: weekLink(deps.basePath, weekStart) };
+    return done({ ok: true, week_start: weekStart, message: changeMessage(change), change, send_to: sendTo(db, fresh ?? deps.household),
       instructions: `Send message to the family word for word, as one message, then end your turn. ${SEND_TO_LINE}`,
       ...(unmet.length ? { unmet: uniq(unmet) } : {}), ...(asked.length ? { asked } : {}), ...(noIngredients.length ? { no_ingredients: noIngredients } : {}), ...(gaps.length ? { gaps } : {}) });
   }

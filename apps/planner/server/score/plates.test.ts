@@ -68,6 +68,15 @@ describe("the owner's family: a North Indian lunch of roti and sabzi is complete
     expect(meal("Lunch", family, [planned("Phulka"), planned("Aloo gobi"), planned("Moong dal")]).gate.ok).toBe(true);
     expect(meal("Lunch", family, [planned("Phulka")]).gate).toMatchObject({ ok: false, reason: expect.stringContaining("no main dish") });
   });
+  it("\"lunch comes with roti and sabzi\" holds for the roti plates; rice and moong dal is another of their ways, a full plate (live run 27 Nov)", () => {
+    const ROTI_SABZI: PlateShape = { meal: "lunch", who: null, kind: null, needs: ["Roti", "Sabzi"] };
+    expect(meal("Lunch", ["Kritika"], [planned("Rice"), planned("Moong dal")], { plates: [ROTI_SABZI] }).gate.ok).toBe(true);
+    expect(meal("Lunch", ["Kritika"], [planned("Rice"), planned("Moong dal")], { plates: [ROTI_SABZI], cuisines: ["north"] }).reasons.some((r) => r.includes("plate_full"))).toBe(false);
+    expect(meal("Lunch", ["Kritika"], [planned("Phulka"), planned("Moong dal")], { plates: [ROTI_SABZI] }).gate).toMatchObject({ ok: false, reason: "Kritika: no sabzi" });
+    expect(meal("Lunch", ["Kritika"], [planned("Phulka"), planned("Aloo gobi")], { plates: [ROTI_SABZI] }).gate.ok).toBe(true);
+    // A person's own plate is theirs whatever the staple: Appa's phulkas are not rice.
+    expect(meal("Dinner", SHIVA, [planned("Rice"), planned("Palak dal")], { plates: [APPA] }).gate).toMatchObject({ ok: false, who: ["Gowri Shankar"] });
+  });
   it("their meals as described ask nothing: each is more than one dish", () => {
     const lunch = slot("Lunch", 30, [{ parts: [{ kind: "Roti", words: "roti" }, { kind: "Sabzi", words: "sabzi" }] }, { parts: [{ kind: "Rice" }, { kind: "Dal" }] }]);
     expect(plateGap(describedPlates([lunch]), [], [])).toBeNull();
