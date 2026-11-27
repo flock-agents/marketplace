@@ -13,7 +13,7 @@ import { dishKey } from "./dishText";
 import { looksLike, looksLikeRows, staples, type HistoryRow, type LibraryDish, type Rule, type Slot } from "./slotStore";
 import { catalogIngredients, catalogItem, catalogKind, CATALOG, mealKinds, norm, plannerTags } from "./kinds";
 import { hitsTarget, resolveTargets, targetsOf, targetText, type DishPlace, type RuleTarget } from "./targets";
-import { fastFoods, presentAt, presentFor, ruleHolds, type PlanDay } from "./planDays";
+import { fastFoods, fastKind, presentAt, presentFor, ruleHolds, type PlanDay } from "./planDays";
 
 const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
 const uniq = <T>(xs: T[]) => [...new Set(xs)];
@@ -126,7 +126,7 @@ export const presentIn = (w: Pick<Week, "days">, d: PlanDay): string[] => presen
 /** Every tag the family's rules name, and the base ones: what a new dish is read for. */
 export function ruleTags(rules: Rule[]): string[] {
   return uniq([...BASE_TAGS, ...rules.flatMap((r) => [...forbidden(r), ...(r.items ?? []).map(canonTag), ...(r.to ? [canonTag(r.to)] : []),
-    ...(r.what === "fasting" ? fastFoods(r).map(canonTag) : [])])]).filter(Boolean);
+    ...(r.what === "fasting" && fastKind(r) === "food" ? fastFoods(r).map(canonTag) : [])])]).filter(Boolean);
 }
 
 // ── A slot's own facts for the week ──
@@ -295,9 +295,10 @@ const checked = (w: Week, r: Rule, person: string, dish: string): boolean =>
 const onionSoft = (r: Rule, f: DishFacts, dish: string, tag: string): boolean =>
   tag === ONION_GARLIC && !isAllergyRule(r) && !f.ingredients?.length && !mostlyOnion(dish);
 
-/** A hard fast (Navratri: sabudana and fruit; a vrat with no foods named: the usual vrat foods, fastFoods): where it binds,
- *  only its foods and the vrat accompaniments may be on the faster's plate. */
-export const isPartialFast = (r: Rule): boolean => r.hard && r.what === "fasting";
+/** A hard food fast (Navratri: sabudana and fruit; a vrat with no foods named: the usual vrat foods, fastFoods): where it
+ *  binds, only its foods and the vrat accompaniments may be on the faster's plate. A total fast takes the person off the
+ *  slot-day instead (planDays). */
+export const isPartialFast = (r: Rule): boolean => r.hard && r.what === "fasting" && fastKind(r) === "food";
 type FastRule = Pick<Rule, "fasting_food"> & Partial<Pick<Rule, "items" | "targets">>;
 /** The vrat accompaniments a fast allows (VRAT_ACCOMPANIMENTS): all but one its own rule forbids. The faster's other rules
  *  still hold for every dish (ruleBreaks). */

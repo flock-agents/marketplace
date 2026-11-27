@@ -301,6 +301,15 @@ describe("apply_setup v2: the model reads, code checks and writes", () => {
     expect(r.said).not.toContain("What does Padma eat");
   });
 
+  it("a fast read as total (nothing till evening) is saved so, never asked what they eat", async () => {
+    const f = fake({ rules: () => ({ ...RULES, rules: RULES.rules.map((x) => (x.what === "fasting" ? { ...x, fast: "total" } : x)) }) });
+    const k = await boot({ model: f.model });
+    const r = await k.op("apply_setup", { household: HOUSEHOLD, transcript: TRANSCRIPT });
+    expect(r.said).not.toContain("What does Padma eat");
+    const fasts = (await k.owner("GET", "/api/family")).body.rules.filter((x: any) => x.what === "fasting");
+    expect(fasts.map((x: any) => x.fast)).toEqual(["total"]);
+  });
+
   describe("an allergy on one person: the read-back asks whether the whole kitchen goes without it (owner, 25 Nov)", () => {
     const ALLERGY = "Ishaan is allergic to peanuts, so nothing with peanuts for him, not even groundnut oil.";
     const ASK = "Do you cook everything without peanuts, or only Ishaan's food?";
@@ -710,6 +719,7 @@ describe("apply_setup v2: the checks, pure", () => {
     const r = { items: null, to: null, slots: null, days: null, frequency: null, per_meal: null, fasting_food: null, quote: "less oil" };
     expect(ruleSaid({ ...r, what: "swap", items: ["white_rice"], to: "millets", frequency: "sometimes" })).toBe("millets in place of white rice, 2–3 times a week");
     expect(ruleSaid({ ...r, what: "fasting", days: ["Mon"], slots: ["Breakfast", "Lunch"], fasting_food: ["fruit"] })).toBe("fasts on Mondays at breakfast and lunch (fruit allowed)");
+    expect(ruleSaid({ ...r, what: "fasting", days: ["Thu"], slots: ["Breakfast", "Lunch"], fast: "total" })).toBe("fasts on Thursdays at breakfast and lunch (nothing to eat)");
     expect(ruleSaid({ ...r, what: "cap", per_meal: 2 })).toBe("at most 2 dishes a meal");
     expect(ruleSaid({ ...r, what: "note" })).toBe("less oil");
   });

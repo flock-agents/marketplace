@@ -7,7 +7,7 @@
 //   set_slot        { name, kind?, addon_of?, usual_people?, days?, skip_days?, order?, remove? }
 //   set_slot_day    { date, slot, people?, add_people?, remove_people?, guests?, occasion?, new_dishes_allowed?, skip?, dishes? }
 //   add_dish        { name, slot, frequency?, days?, quote?, link? }   (nothing read: the next plan reads it with the rest)
-//   set_rule        { id?, hard?, what?, who?, slots?, days?, items?, to?, frequency?, per_meal?, fasting_food?, when_present?, quote?, remove? }
+//   set_rule        { id?, hard?, what?, who?, slots?, days?, items?, to?, frequency?, per_meal?, fast?, fasting_food?, when_present?, quote?, remove? }
 //                   saved and answered at once, no model call: the meals it may change come back as `stale`, planned again
 //                   once all of the family's changes are in by make_plan { meals: stale } (POST /api/plan/meals)
 //   set_setting     { new_dishes_per_week }
@@ -17,7 +17,7 @@
 import type { Context, Hono } from "hono";
 import { asc, eq, gte } from "drizzle-orm";
 import { people as people_t, slot_dishes, slot_days } from "./db/schema";
-import { ALLERGY_SEVERITIES, STRENGTHS, type AllergySeverity, type Strength, NEW_DISHES_CHOICES, RULE_WHATS, SKIPS, SLOT_KINDS, SLOT_ORDER, SLOTS, UNTRIED_MAX_OFFERS, type FeedbackKind, type RuleWhat, type Skip, type SlotKind } from "./db/constants";
+import { ALLERGY_SEVERITIES, FAST_KINDS, STRENGTHS, type AllergySeverity, type Strength, NEW_DISHES_CHOICES, RULE_WHATS, SKIPS, SLOT_KINDS, SLOT_ORDER, SLOTS, UNTRIED_MAX_OFFERS, type FeedbackKind, type RuleWhat, type Skip, type SlotKind } from "./db/constants";
 import { addDays, mondayOf, todayStr, weekdayOf, type Weekday } from "./dates";
 import { dishKey } from "./dishText";
 import { dateOf, flag } from "./meals";
@@ -411,6 +411,7 @@ export function mountChangeRoutes(hono: Hono<any>, deps: Omit<ChangeDeps, "now">
     }
     if (b.per_meal !== undefined) input.per_meal = b.per_meal === null ? null : typeof b.per_meal === "number" && Number.isInteger(b.per_meal) && b.per_meal > 0 ? b.per_meal : refuse("per_meal must be a whole number above 0");
     if (b.fasting_food !== undefined) input.fasting_food = b.fasting_food === null ? null : names(b.fasting_food, "fasting_food");
+    if (b.fast !== undefined) input.fast = b.fast === null ? null : (FAST_KINDS as readonly unknown[]).includes(b.fast) ? b.fast as Rule["fast"] : refuse(`fast must be one of: ${FAST_KINDS.join(", ")}, or null`);
     // Kept to when someone is there ("no eggs when my parents are here"): a person of the family or a visitor's name.
     if (b.when_present !== undefined) input.when_present = b.when_present === null ? null : personNames(db, b.when_present, "when_present", true);
     if (b.quote !== undefined) input.quote = name(b.quote, "quote");

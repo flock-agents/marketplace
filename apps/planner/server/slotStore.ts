@@ -8,7 +8,7 @@
 import { and, asc, eq, gte, inArray, isNull, lte, sql } from "drizzle-orm";
 import { _settings } from "@flock/app-kit";
 import { ingredients, library, rules, slot_days, slot_dishes, slots } from "./db/schema";
-import { LOOKS_LIKE_MAX, SETTINGS, type AllergySeverity, type Strength, SLOT_ORDER, STAPLE_MIN_ROWS, STAPLE_SHARE, STAPLE_WINDOW,
+import { LOOKS_LIKE_MAX, SETTINGS, type AllergySeverity, type FastKind, type Strength, SLOT_ORDER, STAPLE_MIN_ROWS, STAPLE_SHARE, STAPLE_WINDOW,
   type Frequency, type LibraryOrigin, type RuleWhat, type Skip, type SlotDayStatus, type SlotKind } from "./db/constants";
 import { addDays, type Weekday } from "./dates";
 import { dishKey } from "./dishText";
@@ -62,6 +62,7 @@ export type Rule = { id: string; hard: boolean; what: RuleWhat; who: string | nu
   /** The rule holds only at slot-days where one of these people is (or a guest counted as them); null: always. */
   when_present?: string[] | null;
   /** must | should | prefer (design C3); unset: must when hard, else should. */ strength?: Strength | null;
+  /** A fasting rule's kind (planDays fastKind); unset: food when fasting_food is given, else total. */ fast?: FastKind | null;
   /** The dates it holds on, inclusive, and the occasion in the family's words (held only on the dates given: design C4). */
   from_date?: string | null; to_date?: string | null; occasion?: string | null;
   /** severe | mild: an allergy (the field decides, design C2). */ allergy?: AllergySeverity | null;
@@ -82,7 +83,7 @@ export type LibraryInput = { name: string; slot: string; origin?: LibraryOrigin;
   kind?: string | null; sub?: string | null; catalog_item?: string | null };
 export type RuleInput = Omit<Rule, "id" | "who" | "slots" | "days" | "items" | "to" | "frequency" | "per_meal" | "fasting_food" | "targets" | "gives" | "when_present"> &
   Partial<Pick<Rule, "who" | "slots" | "days" | "items" | "to" | "frequency" | "per_meal" | "fasting_food" | "targets" | "gives" | "when_present">>;
-const EXTRA_RULE_COLS = ["strength", "from_date", "to_date", "occasion", "allergy", "source"] as const;
+const EXTRA_RULE_COLS = ["strength", "from_date", "to_date", "occasion", "allergy", "source", "fast"] as const;
 
 // ── JSON lists and flags ──
 

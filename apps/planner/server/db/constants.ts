@@ -242,6 +242,12 @@ export const PRIVATE_TABLES = ["score_profile", "score_log"];
 
 // ── Fasts (vrat) ──
 
+/** A fast's kind, decided by the read from the family's words: `total`, nothing to eat at its meals ("till evening",
+ *  nirjala, "skips lunch"), so the person is off them; `food`, a vrat on fasting food (upvas, Navratri, Ekadashi), its foods
+ *  named or the usual ones. */
+export const FAST_KINDS = ["total", "food"] as const;
+export type FastKind = (typeof FAST_KINDS)[number];
+
 /** What a vrat is usually eaten with, allowed on any fast unless the family's rules forbid it (owner, 28 Nov): "only
  *  sabudana and fruit" still has sabudana khichdi, vada and kheer. No grain is here: a no-grains fast stays strict. */
 export const VRAT_ACCOMPANIMENTS = ["potato", "sweet potato", "milk", "curd", "paneer", "ghee", "sugar", "jaggery", "honey", "peanuts", "makhana",

@@ -314,7 +314,8 @@ export const rules = sqliteTable("rules", {
   to: text("to"),                                              // a swap's target ("millets")
   frequency: text("frequency"),                                // soft only: usually | sometimes | rarely | "<n>/week"
   per_meal: integer("per_meal"),                               // cap: dishes per meal
-  fasting_food: text("fasting_food"),                          // JSON string[]: what a fast allows ("fruit"); empty = nothing
+  fasting_food: text("fasting_food"),                          // JSON string[]: what a food fast allows ("fruit"); empty = the usual vrat foods
+  fast: text("fast"),                                          // total | food (constants.ts FAST_KINDS); null: food when fasting_food is given, else total
   when_present: text("when_present"),                          // JSON string[]: the rule holds only at slot-days where one of these people is (a guest counted as them too); null = always
   quote: text("quote").notNull(),                              // the family's own words
   strength: text("strength"),                                  // must | should | prefer (constants.ts STRENGTHS); null: must when hard, else should

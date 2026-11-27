@@ -295,7 +295,7 @@ describe("a fast with its foods: only those on the faster's plate where it binds
     expect(isFastMeal(w, "Breakfast", "Seasonal fruit", navratri)).toBe(true);
   });
   it("a fast with no foods named is a usual vrat: the vrat foods and their accompaniments, grains still not", () => {
-    const vrat = rule({ ...navratri, fasting_food: null, quote: "Navratri vrat" }), w = make(vrat), d = at(w, "2026-12-01");
+    const vrat = rule({ ...navratri, fast: "food", fasting_food: null, quote: "Navratri vrat" }), w = make(vrat), d = at(w, "2026-12-01");
     expect(notFor(w, d, "Sabudana khichdi")).toEqual([]);
     expect(notFor(w, d, "Poha")).toEqual(["Asha"]);
     expect(notFor(w, d, "Rice kheer")).toEqual(["Asha"]);

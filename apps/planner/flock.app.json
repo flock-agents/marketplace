@@ -1487,7 +1487,7 @@
       },
       {
         "name": "set_rule",
-        "description": "Add, change or take away a food rule (an allergy, no onion and garlic, millets twice a week for one person). { id?: the rule's id (to change or take away one; read the rules table), hard?: true for one always kept (or strength), what?: veg | egg | no_eggs | avoid | only | swap | require | fasting | cap | note, who?: a person or a list of them (none: everyone), strength?: must | should | prefer, allergy?: severe | mild, when?: { meals?, days?, from?, to?, occasion?, while_home? }, slots?: [slot names], days?: [\"Mon\", ...], items?: [tags, like \"onion_garlic\", \"peanut\", \"white_rice\"], to?: what a swap puts in place, frequency?: soft only, sometimes | usually | rarely | \"<n>/week\", per_meal?: dishes a meal (cap), fasting_food?: [what they eat when fasting], when_present?: [names]: the rule holds only at meals where one of them is (\"no eggs when my parents are here\"), quote?: the family's own words (needed for a new rule), remove?: true }. Saved and answered at once, with no model call: the planned meals from today on that it may change come back as stale. Answers { ok, rule, replanned: [], stale?: [{ date, slot, why }], replan? }: once all of the family's changes are saved, one make_plan { meals: stale } (every change's stale meals together) plans them again and answers the message to send.",
+        "description": "Add, change or take away a food rule (an allergy, no onion and garlic, millets twice a week for one person). { id?: the rule's id (to change or take away one; read the rules table), hard?: true for one always kept (or strength), what?: veg | egg | no_eggs | avoid | only | swap | require | fasting | cap | note, who?: a person or a list of them (none: everyone), strength?: must | should | prefer, allergy?: severe | mild, when?: { meals?, days?, from?, to?, occasion?, while_home? }, slots?: [slot names], days?: [\"Mon\", ...], items?: [tags, like \"onion_garlic\", \"peanut\", \"white_rice\"], to?: what a swap puts in place, frequency?: soft only, sometimes | usually | rarely | \"<n>/week\", per_meal?: dishes a meal (cap), fast?: total (nothing to eat at those meals: \"till evening\", nirjala) | food (a vrat on fasting food), fasting_food?: [what they eat on a food fast; none: the usual vrat foods], when_present?: [names]: the rule holds only at meals where one of them is (\"no eggs when my parents are here\"), quote?: the family's own words (needed for a new rule), remove?: true }. Saved and answered at once, with no model call: the planned meals from today on that it may change come back as stale. Answers { ok, rule, replanned: [], stale?: [{ date, slot, why }], replan? }: once all of the family's changes are saved, one make_plan { meals: stale } (every change's stale meals together) plans them again and answers the message to send.",
         "use": "A food rule is said, changed or dropped: a diet, an allergy, no onion and garlic, a fast, a wish like millets twice a week.",
         "input": {
           "type": "object",
@@ -1587,6 +1587,18 @@
               ],
               "minimum": 1,
               "description": "A cap: dishes a meal"
+            },
+            "fast": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "enum": [
+                "total",
+                "food",
+                null
+              ],
+              "description": "A fast's kind: total (nothing to eat at those meals) or food (a vrat on fasting food)"
             },
             "fasting_food": {
               "type": [

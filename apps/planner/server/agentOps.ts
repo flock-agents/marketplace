@@ -91,7 +91,7 @@ export const FIELDS: Record<string, { fields: string[]; need?: string[] }> = {
   set_slot: { fields: ["name", "kind", "addon_of", "usual_people", "days", "skip_days", "order", "remove"], need: ["name"] },
   set_slot_day: { fields: ["date", "slot", "people", "add_people", "remove_people", "guests", "occasion", "new_dishes_allowed", "skip", "dishes"], need: ["date", "slot"] },
   add_dish: { fields: ["name", "slot", "frequency", "days", "quote", "link"], need: ["name", "slot"] },
-  set_rule: { fields: ["id", "hard", "what", "who", "slots", "days", "items", "to", "frequency", "per_meal", "fasting_food", "when_present", "strength", "when", "allergy", "quote", "remove"] },
+  set_rule: { fields: ["id", "hard", "what", "who", "slots", "days", "items", "to", "frequency", "per_meal", "fast", "fasting_food", "when_present", "strength", "when", "allergy", "quote", "remove"] },
   set_setting: { fields: ["new_dishes_per_week"], need: ["new_dishes_per_week"] },
   record_made: { fields: ["date", "slot", "dishes"], need: ["date", "slot", "dishes"] },
   record_feedback: { fields: ["date", "slot", "dish", "who", "made", "liked", "again", "answer", "quote"], need: ["date", "dish"] },
