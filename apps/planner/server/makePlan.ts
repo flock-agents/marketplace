@@ -131,9 +131,10 @@ export function shareOf<T extends Ingredient>(list: T[], of: number, at: number)
 
 /** The cook's visits the fill keeps to a dish limit: one per visit of the cook's with a hard cap rule whose meals are all made
  *  in that visit (a visit with no meals said makes them all). Its meals: the rule's, and the boxes and add-ons cooked with them
- *  (a box replacing one of them, an add-on of one, a slot with a part linked to one); `cap` the rule's per_meal (the least
- *  when two fit); its days the rule's, else the cook's (`days`), else every day; `label` the main meals ("breakfast and
- *  lunch"). No cook, or no cap rule: none. */
+ *  (a box replacing one of them, an add-on of one, a slot with a part linked to one); `free` the visit's other meals with
+ *  theirs ("breakfast and two lunch dishes": breakfast); `cap` the rule's per_meal (the least when two fit); its days the
+ *  rule's, else the cook's (`days`), else every day; `label` the main meals ("breakfast and lunch"). No cook, or no cap rule:
+ *  none. */
 export function visitsOf(rules: Rule[], cook: { name: string | null; visits: { at?: string; meals?: string[] }[]; days?: Weekday[] } | null, slots: Slot[]): Visit[] {
   if (!cook) return [];
   const caps = rules.filter((r) => r.hard && r.what === "cap" && !!r.per_meal && !!r.slots?.length);
@@ -143,10 +144,13 @@ export function visitsOf(rules: Rule[], cook: { name: string | null; visits: { a
     const r = caps.filter((c) => c.slots!.every(made)).sort((a, b) => a.per_meal! - b.per_meal!)[0];
     if (!r) continue;
     const mains = uniq(r.slots!.map((n) => slots.find((x) => same(x.name, n))?.name ?? n.trim()));
-    const ofMain = (n: string | null | undefined) => !!n && mains.some((m) => same(m, n));
+    const of = (ms: string[]) => (n: string | null | undefined) => !!n && ms.some((m) => same(m, n));
+    const ofMain = of(mains);
     const withThem = slots.filter((x) => !ofMain(x.name) && (ofMain(x.addon_of) || ofMain(replacedMeal(x, slots)?.name)
       || (x.templates ?? []).some((t) => t.parts.some((p) => isLinkedPart(p) && ofMain(p.from))))).map((x) => x.name);
-    out.push({ cook: cook.name, meals: [...mains, ...withThem], days: r.days?.length ? [...r.days] : cook.days?.length ? [...cook.days] : [...WEEKDAYS],
+    const meals = [...mains, ...withThem], counted = of(meals);
+    const free = slots.filter((x) => !counted(x.name) && [x.name, x.addon_of, replacedMeal(x, slots)?.name].some((n) => !!n && made(n))).map((x) => x.name);
+    out.push({ cook: cook.name, meals, free, days: r.days?.length ? [...r.days] : cook.days?.length ? [...cook.days] : [...WEEKDAYS],
       cap: r.per_meal!, label: andList(mains.map((m) => m.toLowerCase())) });
   }
   return out;

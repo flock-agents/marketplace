@@ -26,12 +26,13 @@ const rule = (o: Partial<Rule>): Rule => ({ id: `r${Math.random()}`, hard: true,
 const seed = (rows: string[][]): HistoryRow[] => rows.map((r) => ({ date: null, status: "confirmed", skip: null, dishes: r.map((d) => ({ dish: d })) }) as HistoryRow);
 
 function run(o: { slots: Slot[]; library: LibraryDish[]; people?: string[]; rules?: Rule[]; history?: Record<string, HistoryRow[]>; cuisines?: string[]; newCap?: number | null;
-  days?: PlanDay[]; visits?: Visit[]; today?: string; children?: string[]; eats?: string[]; goals?: Record<string, string[]> }): FillResult & { at: (date: string, slot: string) => string[]; dishAt: (date: string, slot: string, name: string) => { not_for: string[]; note: string | null; new: boolean } | undefined } {
+  days?: PlanDay[]; visits?: Visit[]; today?: string; children?: string[]; eats?: string[]; goals?: Record<string, string[]>; chooseTemplate?: FillInput["chooseTemplate"] }): FillResult & { at: (date: string, slot: string) => string[]; dishAt: (date: string, slot: string, name: string) => { not_for: string[]; note: string | null; new: boolean } | undefined } {
   const people = o.people ?? ["Asha", "Ravi"];
   const days = o.days ?? o.slots.flatMap((s) => WEEK.map((d) => day(d, s.name, people)));
   const input: FillInput = { days, slots: o.slots, library: o.library, rules: o.rules ?? [], history: new Map(Object.entries(o.history ?? {}).map(([k, v]) => [k.toLowerCase(), v])),
     cuisines: o.cuisines ?? [], newCap: o.newCap ?? null, ...(o.visits ? { visits: o.visits } : {}), ...(o.today ? { today: o.today } : {}),
-    ...(o.children ? { children: o.children } : {}), ...(o.eats ? { eats: o.eats } : {}), ...(o.goals ? { goals: new Map(Object.entries(o.goals)) } : {}) };
+    ...(o.children ? { children: o.children } : {}), ...(o.eats ? { eats: o.eats } : {}), ...(o.goals ? { goals: new Map(Object.entries(o.goals)) } : {}),
+    ...(o.chooseTemplate ? { chooseTemplate: o.chooseTemplate } : {}) };
   const r = fillWeek(input);
   const at = (date: string, s: string) => (r.plates.get(slotDayKey(date, s)) ?? []).map((x) => x.name);
   const dishAt = (date: string, s: string, name: string) => (r.plates.get(slotDayKey(date, s)) ?? []).find((x) => x.name === name);
@@ -60,6 +61,17 @@ describe("templates (rule 1)", () => {
   it("every part of the template is filled: never a bare staple plate", () => {
     const r = run({ slots: [slot("Dinner", { templates: [T({ kind: "Roti" }, { kind: "Sabzi" })] })], library: lib });
     for (const p of weekOf(r, "Dinner")) { expect(p[0]).toBe("Phulka"); expect(p).toHaveLength(2); }
+  });
+});
+
+describe("a part's words that name one dish", () => {
+  it("are that dish when read under another kind: \"curd rice\" read as a flavoured rice is their Curd rice, never a coconut rice (Shiva's run, 27 Nov)", () => {
+    const tpl = (words: string) => [slot("Dinner", { templates: [T({ kind: "Roti" }, { kind: "Sabzi" }), share(T({ kind: "Flavoured rice", words }), "2/week")] })];
+    const lib = [dish("Phulka", "Dinner", "Roti"), ...SABZIS.map((n) => dish(n, "Dinner", "Sabzi")), dish("Curd rice", "Dinner", "Curd", { sub: "Curd" })];
+    const rice = (r: ReturnType<typeof run>) => weekOf(r, "Dinner").filter((p) => p.length === 1).flat();
+    expect(rice(run({ slots: tpl("curd rice"), library: lib }))).toEqual(["Curd rice", "Curd rice"]);
+    // A kind's own word names no one dish: their "flavoured rice" rotates.
+    expect(new Set(rice(run({ slots: tpl("flavoured rice"), library: lib }))).size).toBe(2);
   });
 });
 
@@ -1056,6 +1068,39 @@ describe("per-person versions of a shared meal (§5.4) and the cook's visit (§9
       const r = run({ slots: own, library: KLIB, days: daysFor(own), newCap: 0, visits: [visit] });
       expect(lines(r)).toContain("Mon breakfast and lunch: 5 dishes to cook, more than the cook's 4");
     });
+  });
+});
+
+describe("a cook's limit said of lunch beside her breakfast (Shiva's run, 27 Nov: \"does breakfast and maybe two lunch dishes\")", () => {
+  const SCHOOL: Weekday[] = ["Mon", "Tue", "Wed", "Thu", "Fri"];
+  const visit: Visit = { cook: "Lakshmi", meals: ["Lunch", "Agastya's tiffin"], free: ["Breakfast"], cap: 2, days: SCHOOL, label: "lunch" };
+  const tiffin = (...templates: MealTemplate[]) => slot("Agastya's tiffin", { kind: "custom", order: 35, usual_people: ["Agastya"], days: [...SCHOOL], templates });
+  const DALS = ["Moong dal", "Dal tadka", "Masoor dal"];
+  const LIB = [dish("Idli", "Breakfast", "Idli"), dish("Rava idli", "Breakfast", "Idli"), dish("Rice", "Lunch", "Rice"), ...SABZIS.map((n) => dish(n, "Lunch", "Sabzi")),
+    ...DALS.map((n) => dish(n, "Lunch", "Dal")), dish("Poha", "Agastya's tiffin", "Poha")];
+  const days = (slots: Slot[]) => slots.flatMap((s) => WEEK.filter((d) => !s.days.length || s.days.includes(weekdayOf(d)))
+    .map((d) => day(d, s.name, s.usual_people.length ? s.usual_people : ["Asha", "Ravi"])));
+  const school = WEEK.filter((d) => SCHOOL.includes(weekdayOf(d)));
+  const lines = (r: ReturnType<typeof run>) => r.unmet.filter((u) => u.includes("dishes to cook"));
+
+  it("breakfast costs nothing; the tiffin at her limit takes the idli breakfast has and the dal lunch has: made once", () => {
+    const slots = [slot("Breakfast", { templates: [T({ kind: "Idli" })] }), slot("Lunch", { templates: [T({ kind: "Rice" }, { kind: "Dal" }, { kind: "Sabzi" })] }),
+      tiffin(T({ kind: "Idli" }, { kind: "Dal" }))];
+    const r = run({ slots, library: LIB, days: days(slots), newCap: 0, visits: [visit] });
+    expect(lines(r)).toEqual([]);
+    for (const d of school) expect(r.at(d, "Agastya's tiffin")).toEqual([r.at(d, "Breakfast")[0], r.at(d, "Lunch")[1]]);
+  });
+
+  it("a tiffin that keeps her limit comes before its turn, and the meal score chooses among those that keep it", () => {
+    // Lunch is rice, dal and sabzi (2 to cook): the tiffin's own idli would be a third, its poha too unless breakfast is poha.
+    const slots = [slot("Breakfast", { templates: [T({ kind: "Idli" })] }), slot("Lunch", { templates: [T({ kind: "Rice" }, { kind: "Dal" }, { kind: "Sabzi" })] }),
+      tiffin(share(T({ kind: "Poha" }), "usually"), share(T({ kind: "Idli" }), "sometimes"))];
+    const offered: number[][] = [];
+    const r = run({ slots, library: LIB, days: days(slots), newCap: 0, visits: [visit],
+      chooseTemplate: (c) => { if (c.slot.name === "Agastya's tiffin") offered.push(c.candidates); return c.candidates[c.candidates.length - 1]; } });
+    expect(lines(r)).toEqual([]);
+    for (const d of school) expect(r.at(d, "Agastya's tiffin")).toEqual([r.at(d, "Breakfast")[0]]);
+    expect(offered.every((c) => !c.includes(0))).toBe(true);
   });
 });
 

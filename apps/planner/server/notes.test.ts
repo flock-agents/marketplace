@@ -2,9 +2,8 @@
 import { describe, expect, it } from "bun:test";
 import { boot } from "./testkit";
 import { mealAside } from "./notes";
-import type { ModelRequest, ModelResult } from "./model";
 import type { Rule } from "./slotStore";
-import { loadYShivaFamily, Y_FROM, Y_HOUSEHOLD, Y_TODAY } from "./yShivaFamily.fixture";
+import { loadYShivaFamily, yPlanModel as model, Y_FROM, Y_HOUSEHOLD, Y_TODAY } from "./yShivaFamily.fixture";
 
 const rule = (o: Partial<Rule>) => ({ id: o.quote, hard: false, what: "note", who: null, slots: null, days: null, items: null, to: null, frequency: null, per_meal: null,
   fasting_food: null, quote: "", targets: null, gives: null, ...o }) as Rule;
@@ -46,16 +45,6 @@ describe("a meal line's note: each person's needs there in a few words", () => {
       .toBe("Appa: two phulkas; Kabir: less spicy");
   });
 });
-
-async function model(req: ModelRequest): Promise<ModelResult> {
-  const user = JSON.parse(req.user), p = req.purpose ?? "";
-  const ok = (json: unknown): ModelResult => ({ ok: true, model: "fake", json });
-  if (p.includes("carefully")) return ok({ dishes: user.dishes.map((d: string) => ({ dish: d, has: [] })) });
-  if (p.includes("contain")) return ok({});
-  if (p.includes("guests")) return ok({ rules: [] });
-  if (p.includes("calendar")) return ok({ changes: [] });
-  return ok({ dishes: (user.dishes ?? []).map((d: { slot: string; name: string }) => ({ slot: d.slot, name: d.name, ingredients: [{ item: "salt", amount: 1, unit: "g" }] })) });
-}
 
 /** Each meal line's note in parentheses at its end, by "<weekday> <meal>"; a line without one: null. */
 function notesByMeal(message: string): Record<string, string | null> {

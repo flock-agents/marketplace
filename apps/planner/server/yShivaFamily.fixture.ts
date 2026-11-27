@@ -2,7 +2,11 @@
 // test rows: Shiva, Ankita, Agastya (school tiffin, no nuts) and appa (diabetic: less rice at lunch and dinner, two phulkas and
 // no rice at night, a fast on Thursdays till evening, his own breakfast of ragi dosa or oats). The meals, dishes and rules are
 // the run's own, word for word; the profiles are saved as the run saved them, so their rules are made the way the run's were.
+// Lakshmi cooks breakfast and lunch at 7:30 and dinner at 6. Two rows differ from the run's: the tiffin is in place of lunch, where
+// setup now saves it (the run kept it as a snack, as first read), and her limit is two lunch dishes beside breakfast, as her
+// words say (the run read 2 over breakfast and lunch together, which no week can keep: the setup prompt's reading, still open).
 import { getHouse, type Db, type Emit } from "./family";
+import type { ModelRequest, ModelResult } from "./model";
 import type { MealTemplate } from "./kinds";
 import { addRule, commit, upsertLibrary, upsertSlot, type LibraryInput, type RuleInput, type SlotInput } from "./slotStore";
 import { savePerson, saveProfile } from "./profiles";
@@ -32,7 +36,7 @@ const SLOTS: SlotInput[] = [
     T([P("Rice", "rice"), P("Rice curry", "sambar", { sub: "Sambar" }), P("Sabzi", "sabji", { sub: "Sabzi" }), P("Curd", "curd")], "usually", LUNCH),
     T([P("Dal", "rajma", { sub: "Rajma/Chole", dish: "Rajma" }), P("Rice", "chawal")], "2/week", "we do rajma chawal twice a week"),
     T([P("Flavoured rice", "bisi bele bath", { dish: "Bisi bele bath" })], null, "saturday we do bisi bele bath", ["Sat"])] },
-  { name: "Agastya's tiffin", kind: "custom", order: 40, usual_people: ["Agastya"], days: SCHOOL, templates: [
+  { name: "Agastya's tiffin", kind: "custom", order: 35, usual_people: ["Agastya"], days: SCHOOL, templates: [
     T([P("Idli", "idli", { dish: "Idli" }), P("Rice curry", "sambar", { sub: "Sambar", dish: "Sambar" })], "usually", "we usually just do idli with sambar", SCHOOL),
     T([P("Poha", "poha")], "sometimes", "or sometimes poha", SCHOOL),
     T([P("Rice", "rice"), P("Sabzi", "a simple sabji like bhindi", { sub: "Sabzi", dish: "Bhindi" })], null, "rice with a simple sabji like bhindi", SCHOOL),
@@ -41,6 +45,7 @@ const SLOTS: SlotInput[] = [
     T([P("Roti", "chapati"), P("Dal", "dal", { sub: "Dal", dish: "Palak dal" })]), T([P("Roti", "chapati"), P("Gravy", "some gravy")]),
     T([P("Roti", "chapati"), P("Sabzi", "dry sabji", { sub: "Sabzi", dish: "Bhindi" })]), T([P("Roti", "chapati"), P("Dal", "chole", { sub: "Rajma/Chole", dish: "Chole" })], "1/week", DINNER),
     T([P("Roti", "chapati"), P("Sabzi", "aloo gobi", { sub: "Sabzi", dish: "Aloo gobi" })]),
+    T([P("Flavoured rice", "curd rice")], "sometimes", "when agastya is tired we give him curd rice, less spicy"),
     T([P("Upma", "upma")], "1/week", THURSDAY, ["Thu"]), T([P("Khichdi", "khichdi", { sub: "Khichdi", dish: "Moong dal khichdi" })], "1/week", THURSDAY, ["Thu"])] },
   { name: "appa's breakfast", kind: "addon", addon_of: "Breakfast", order: 60, usual_people: ["appa"],
     templates: [T([P("Dosa", "ragi dosa", { dish: "Ragi dosa" })]), T([P("Porridge", "oats", { dish: "Oats" })])] },
@@ -70,7 +75,7 @@ export const Y_RULES: RuleInput[] = [
   { hard: false, what: "note", who: "appa", slots: ["Dinner"], quote: "appa at night just two phulkas" },
   { hard: true, what: "fasting", who: "appa", slots: ["Breakfast", "Lunch"], days: ["Thu"], fast: "total", quote: "appa fasts on thursdays till evening" },
   { hard: false, what: "note", who: "appa", slots: ["Dinner"], days: ["Thu"], quote: "then just a light dinner" },
-  { hard: true, what: "cap", slots: ["Breakfast", "Lunch"], per_meal: 2, quote: "does breakfast and maybe two lunch dishes" },
+  { hard: true, what: "cap", slots: ["Lunch"], per_meal: 2, quote: "does breakfast and maybe two lunch dishes" },
   { hard: false, what: "note", who: "appa", frequency: "2/week", quote: "millets couple times a week would be good for him" },
   { hard: false, what: "note", who: "Agastya", slots: ["Agastya's tiffin"], quote: "not too spicy" },
 ];
@@ -92,5 +97,17 @@ export function loadYShivaFamily(db: Db, emit: Emit, sqlite: { query: (q: string
     for (const r of Y_RULES) addRule(tx, r, "t", ch);
   });
   getHouse(db);
-  sqlite.query("UPDATE house SET cuisines = ?").run(JSON.stringify(["karnataka", "south"]));
+  sqlite.query("UPDATE house SET cuisines = ?, cook_name = ?, cook_days = ?, cook_arrival = ?").run(JSON.stringify(["karnataka", "south"]), "Lakshmi", "[]",
+    JSON.stringify([{ at: "07:30", meals: ["Breakfast", "Lunch"] }, { at: "18:00", meals: ["Dinner"] }]));
+}
+
+/** A fake model for planning the fixture's week: every dish read with nothing in it, its recipe a pinch of salt. */
+export async function yPlanModel(req: ModelRequest): Promise<ModelResult> {
+  const user = JSON.parse(req.user), p = req.purpose ?? "";
+  const ok = (json: unknown): ModelResult => ({ ok: true, model: "fake", json });
+  if (p.includes("carefully")) return ok({ dishes: user.dishes.map((d: string) => ({ dish: d, has: [] })) });
+  if (p.includes("contain")) return ok({});
+  if (p.includes("guests")) return ok({ rules: [] });
+  if (p.includes("calendar")) return ok({ changes: [] });
+  return ok({ dishes: (user.dishes ?? []).map((d: { slot: string; name: string }) => ({ slot: d.slot, name: d.name, ingredients: [{ item: "salt", amount: 1, unit: "g" }] })) });
 }
