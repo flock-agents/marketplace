@@ -7,7 +7,7 @@ import { saysNoEggs, buildMeal, bareOf, codePlace, nearestDish, cuisinesOf, regi
 import { keptOften, swapItems } from "./setup";
 import { dishKey } from "./dishText";
 import { checkRead, diffSetup, familyLines, familySentences, frequencyOf, householdOf, lunchLine, personOf, plainWords, quoteHasHowOften, readOf, resolveSlot,
-  ruleSaid, saidByFamily, savedOf, homeViolations, swapOnly, uncited, mergeDishes, kindsRead, kindsAsk, DISHES_ASK, SETUP_PARTS, SETUP_SYSTEM, CONTAINS_BATCH, daysOf, clockOf, itemWord, allergyAsk, answeredIn, mealOf, type Saved, type SetupRead } from "./setup";
+  ruleSaid, saidByFamily, savedOf, transcriptLines, homeViolations, swapOnly, uncited, mergeDishes, kindsRead, kindsAsk, DISHES_ASK, SETUP_PARTS, SETUP_SYSTEM, CONTAINS_BATCH, daysOf, clockOf, itemWord, allergyAsk, answeredIn, mealOf, type Saved, type SetupRead } from "./setup";
 import { isAllergyRule } from "./allergy";
 import { houseCook, visitsOf } from "./makePlan";
 import { listRules, listSlots } from "./slotStore";
@@ -2658,5 +2658,68 @@ describe("apply_setup: dish families (H7) and kind words with days (H8)", () => 
       // The dish named by its own name keeps its own words on its row.
       expect(row(k, dish, slot)!.frequency, `${slot}`).toBe("sometimes");
     }
+  });
+});
+
+// The Butler's setup (spec 2026-11-27 "Contract"): apply_setup is the setup's read, called mid-setup with the setup chat as
+// plain text, again and again; it merges, never overwrites, and a chat with nothing new calls no model.
+describe("apply_setup as the Butler's read", () => {
+  const CHAT = TRANSCRIPT.map((l) => (l.startsWith("Q:") ? `Butler: ${l.slice(3)}` : `Kiran: ${l.slice(3)}`)).join("\n");
+
+  it("reads the setup chat as Butler / person lines, the same as Q: / A: lines", async () => {
+    const f = fake();
+    const k = await boot({ model: f.model });
+    const r = await k.op("apply_setup", { household: HOUSEHOLD, transcript: CHAT });
+    expect(r.ok).toBe(true);
+    expect(JSON.parse(f.of("home")[0].user).transcript).toContain("A2: actually Rani comes at 8:15");
+    expect(JSON.parse(f.of("home")[0].user).transcript).toContain("Q: Any food rules?");
+  });
+
+  it("a line with no speaker goes on the line before; a label that is a meal stays in the reply", () => {
+    expect(transcriptLines("Butler: What did you have for breakfast?\nKiran: idli mostly\nBreakfast: poha on Sundays\nand upma once", { people: ["Kiran"] }))
+      .toEqual(["Q: What did you have for breakfast?", "A: idli mostly Breakfast: poha on Sundays and upma once"]);
+    expect(transcriptLines("Maya: Which meals?\nKiran: lunch", { butler: "Maya", people: ["Kiran"] })).toEqual(["Q: Which meals?", "A: lunch"]);
+    expect(transcriptLines("[10:02] Butler: Any allergies?\n[10:03] Kiran: none")).toEqual(["Q: Any allergies?", "A: none"]);
+  });
+
+  it("the whole chat again, nothing new: the same read-back, no model call; a new reply is read as a correction", async () => {
+    const f = fake();
+    const k = await boot({ model: f.model });
+    await k.op("apply_setup", { household: HOUSEHOLD, transcript: CHAT });
+    const calls = f.asked.length, rules = k.rows("rules").length;
+    const again = await k.op("apply_setup", { household: HOUSEHOLD, transcript: CHAT });
+    expect(again.ok).toBe(true);
+    expect(f.asked.length).toBe(calls);
+    expect(again.said.startsWith("I didn't change anything from that.")).toBe(true);
+    expect(k.rows("rules")).toHaveLength(rules);
+    const more = await k.op("apply_setup", { household: HOUSEHOLD, transcript: `${CHAT}\nButler: Anything else?\nKiran: we have curd rice on Sundays` });
+    expect(more.correction).toBe(true);
+    expect(f.asked.length).toBeGreaterThan(calls);
+  });
+
+  it("keeps the questions the chat asked on the saved setup, for the Butler's status", async () => {
+    const f = fake();
+    const k = await boot({ model: f.model });
+    await k.op("apply_setup", { household: HOUSEHOLD, transcript: "Butler: What did the family have for lunch over the past week? Tell me the dishes.\nKiran: rice, sambar, beans poriyal, curd. Rajma twice." });
+    expect(JSON.parse(k.rows("house")[0].setup_state).asked).toContain("familyLunch");
+    await k.op("apply_setup", { household: HOUSEHOLD, transcript: "Butler: What did the family have for lunch over the past week? Tell me the dishes.\nKiran: rice, sambar, beans poriyal, curd. Rajma twice.\nButler: Does anyone eat differently: something they don't eat, an allergy, less spice or salt, a fasting day, or something extra on their plate?\nKiran: no" });
+    expect(JSON.parse(k.rows("house")[0].setup_state).asked).toEqual(expect.arrayContaining(["familyLunch", "differently"]));
+  });
+
+  it("a first read keeps a rule saved before it through set_rule (merged, never overwritten)", async () => {
+    const f = fake();
+    const k = await boot({ model: f.model });
+    const saved = await k.op("set_rule", { hard: true, what: "avoid", items: ["mushroom"], quote: "no mushrooms at home" });
+    expect(saved.error).toBeUndefined();
+    await k.op("apply_setup", { household: HOUSEHOLD, transcript: CHAT });
+    expect(k.rows("rules").some((r) => r.quote === "no mushrooms at home")).toBe(true);
+  });
+
+  it("with no household sent, reads the household Flock gives fresh", async () => {
+    const f = fake();
+    const k = await boot({ model: f.model, household: async () => HOUSEHOLD });
+    const r = await k.op("apply_setup", { transcript: CHAT });
+    expect(r.ok).toBe(true);
+    expect(JSON.parse(f.of("home")[0].user).household).toEqual(HOUSEHOLD);
   });
 });

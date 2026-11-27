@@ -19,6 +19,8 @@ import { routineEnv } from "./routines/ctx";
 import { mountMakePlanRoute } from "./makePlan";
 import { sdkModel } from "./model";
 import { mountSetupRoute } from "./setup";
+import { mountSetupStatusRoute } from "./setupStatus";
+import { platformPeers } from "./planDays";
 import { mountChangeRoutes } from "./changes";
 
 // The app's operations for its agent (agentOps.ts): Flock relays the agent's calls to them.
@@ -42,7 +44,11 @@ mountMealRoutes(flock.hono, kit.db, kit.emitChange, { basePath: flock.env.basePa
 // platform gives it the household fresh and the Family Calendar's events, when this Flock has them (planDays.ts platformPeers).
 mountMakePlanRoute(flock.hono, kit.db, kit.emitChange, { basePath: flock.env.basePath, model: (req) => sdkModel(flock.platform)(req), platform: () => flock.platform, sqlite: kit.sqlite });
 // apply_setup: the whole interview read once by the model and saved by the app's code (setup.ts).
-mountSetupRoute(flock.hono, kit.db, kit.emitChange, { model: (req) => sdkModel(flock.platform)(req) });
+// The household facts fresh from Flock, for the Butler's setup (status, and apply_setup called with the setup chat alone).
+const freshHousehold = async () => (await platformPeers(flock.platform).household?.()) ?? null;
+mountSetupRoute(flock.hono, kit.db, kit.emitChange, { model: (req) => sdkModel(flock.platform)(req), household: freshHousehold });
+// status: the setup's checklist the Butler reads every setup turn (agentInterface.setup; setupStatus.ts).
+mountSetupStatusRoute(flock.hono, kit.db, kit.emitChange, { household: freshHousehold });
 // The later changes (set_slot, set_slot_day, add_dish, set_rule, set_setting, record_made, record_feedback): changes.ts; a
 // change re-plans only the slot-days it touches, with the plan's own steps.
 mountChangeRoutes(flock.hono, { db: kit.db, emit: kit.emitChange, basePath: flock.env.basePath, model: (req) => sdkModel(flock.platform)(req),

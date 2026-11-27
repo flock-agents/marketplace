@@ -544,6 +544,14 @@
       "handler": "order-clock"
     }
   ],
+  "publishedSkills": [
+    {
+      "id": "planner-setup",
+      "name": "Setting up meals",
+      "description": "How to set up Meal Planner with a family in chat: the planner's own questions from status, each reply read with apply_setup, the first 3-day plan, feedback, the rest of the week and the grocery apps after.",
+      "setup": true
+    }
+  ],
   "agentInterface": {
     "intents": [
       {
@@ -678,6 +686,7 @@
         "description": "What the app knows of one dish. { dish: its name as planned }. Answers { dish: { name, video: { url, title, thumbnail } or null, rating, note, rated_on, said_by, history: [{ rating, note, date, by }] } }, empty for a dish it knows nothing of."
       }
     ],
-    "instructions": "Meal Planner owns this family's people, meals, the items they buy, their carts and recipes. Read the app before you answer and change it only through its operations, then tell the family what the app now says. A routine wake (the Sunday plan, the 15:00 and 19:00 reminders) names its own steps. What the app writes for the family (a plan's message and intro, a reminder's text, an order's message) is sent word for word. Nothing is ordered until the family replies or taps Order: \"Order my <App> cart\" is that yes. Call guide before a first conversation or when unsure which operation fits. Save the family's own words; never fill anything from guesses. A shared reel plus \"save this\" is a save_recipe call; for a dish it is also its video (set_dish_video). How a meal went is rate_dishes."
+    "setup": { "status": "status", "skill": "planner-setup", "read": "apply_setup" },
+    "instructions": "Meal Planner owns this family's people, meals, the items they buy, their carts and recipes. Read the app before you answer and change it only through its operations, then tell the family what the app now says. A routine wake (the Sunday plan, the 15:00 and 19:00 reminders) names its own steps. What the app writes for the family (a plan's message and intro, a reminder's text, an order's message) is sent word for word. Nothing is ordered until the family replies or taps Order: \"Order my <App> cart\" is that yes. Setting up: follow the planner-setup skill and status. Call guide when unsure which operation fits. Save the family's own words; never fill anything from guesses. A shared reel plus \"save this\" is a save_recipe call; for a dish it is also its video (set_dish_video). How a meal went is rate_dishes."
   }
 }

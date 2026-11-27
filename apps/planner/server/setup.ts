@@ -30,6 +30,7 @@ import type { ModelCall, ModelResult } from "./model";
 import { isAllergyRule } from "./allergy";
 import { replacedMeal } from "./planDays";
 import { exactCatalogItem } from "./planChecks";
+import { askedIn } from "./setupQuestions";
 
 // ── The prompts: one made-up example family for every part (never a test family: the name guard checks) ──
 
@@ -451,11 +452,37 @@ export function namedIn(name: string, lines: string[]): boolean {
   return !!n && lines.some((l) => ` ${l} `.includes(` ${n} `) || ` ${l} `.includes(` ${n}s `));
 }
 
-/** The transcript as lines "Q: …" / "A: …": a string of lines, a list of lines, or a list of { q, a }. */
-export function transcriptLines(v: unknown): string[] {
-  if (typeof v === "string") return v.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
-  return arr(v).flatMap((x) => (typeof x === "string" ? [x.trim()] : isObject(x)
-    ? [...(str(x.q) ? [`Q: ${str(x.q)}`] : []), ...(str(x.a) ? [`A: ${str(x.a)}`] : [])] : [])).filter(Boolean);
+/** The transcript as lines "Q: …" / "A: …": a string of lines, a list of lines, or a list of { q, a }. A setup chat as the Butler
+ *  sends it ("Butler: …", "Ankita: …", newest last) becomes the same: a line of the Butler's (its name, `butler`, or Butler,
+ *  Assistant, Flock) is a Q line, anyone else's an A line, and a line with no speaker goes on the line before it. */
+export function transcriptLines(v: unknown, who: { butler?: string; people?: string[] } = {}): string[] {
+  const raw = typeof v === "string" ? v.split(/\r?\n/).map((l) => l.trim()).filter(Boolean)
+    : arr(v).flatMap((x) => (typeof x === "string" ? x.split(/\r?\n/).map((l) => l.trim()) : isObject(x)
+      ? [...(str(x.q) ? [`Q: ${str(x.q)}`] : []), ...(str(x.a) ? [`A: ${str(x.a)}`] : [])] : [])).filter(Boolean);
+  if (raw.every((l) => /^[QA]\d*:/i.test(l))) return raw;
+  const butlers = new Set(["butler", "assistant", "flock", "q", ...(who.butler?.trim() ? [who.butler.trim().toLowerCase()] : [])]);
+  // A label is a speaker when it is someone at home (their name or first name) or a word for the person; with no names known,
+  // any short label but a meal's or a day's ("Breakfast: idli" inside a reply stays the reply's).
+  const names = new Set((who.people ?? []).flatMap((n) => [n, n.split(/\s+/)[0]]).map((n) => n.trim().toLowerCase()).filter(Boolean));
+  // A meal's, a box's or a day's name (the app's own slots and weekdays) labels part of a reply, never a speaker.
+  const notSpeaker = (k: string) => (SLOTS as readonly string[]).some((x) => same(x, k)) || BOX_WORDS.some((w) => k.split(/\s+/).includes(w)) || daysOf([k]).length > 0;
+  const speaker = (label: string): "Q" | "A" | null => {
+    const k = label.trim().toLowerCase();
+    if (butlers.has(k)) return "Q";
+    if (names.has(k) || ["me", "person", "family", "user", "owner", "a"].includes(k)) return "A";
+    return !names.size && !notSpeaker(k) && /^[\p{Lu}][\p{L}.'-]*(?: [\p{Lu}][\p{L}.'-]*)?$/u.test(label.trim()) ? "A" : null;
+  };
+  const out: string[] = [];
+  for (const line of raw) {
+    const l = line.replace(/^\[[^\]]{1,40}\]\s*/, "");
+    if (/^[QA]\d*:/i.test(l)) { out.push(l); continue; }
+    const m = /^([^:\n]{1,40}?):\s+(.+)$/.exec(l);
+    const by = m ? speaker(m[1]) : null;
+    if (m && by) { out.push(`${by}: ${m[2].trim()}`); continue; }
+    // A line no one said (an agent's own summary before any speaker) is no reply: never read as the family's (#29).
+    if (out.length) out[out.length - 1] = `${out[out.length - 1]} ${l}`;
+  }
+  return out.length ? out : raw;
 }
 
 // ── The household facts ──
@@ -1181,7 +1208,10 @@ export type SetupState = { replies: string[]; family_cooks: FamilyCook[]; weekda
   /** The how-often a bare kind word was said with, per meal, by the dish it names ("parathas at the weekend": Plain paratha, Sat
    *  and Sun; H8). The days are the meal's template's, never that dish's row; kept here so a correction builds the template
    *  again with them. Nothing in planning reads them. */
-  bare_words?: Record<string, MealDishRow[]> };
+  bare_words?: Record<string, MealDishRow[]>;
+  /** The setup questions (flock.app.json setup[] ids) the setup chat asked and got a reply to (setupQuestions.ts askedIn): the
+   *  Butler's setup status reads them. */
+  asked?: string[] };
 /** A category word of a meal, as kept for corrections. */
 export type MealDishRow = { name: string; frequency: Frequency | null; days: Weekday[] | null; said: string | null };
 export type Saved = { slots: ReadSlot[]; rules: (Rule)[]; library: LibraryDish[]; seed: ReadSeed[]; cook: Cook | null; state: SetupState | null };
@@ -1228,7 +1258,7 @@ export function diffSetup(saved: Saved, next: SetupRead, fresh: string[], all: b
   const ops: Ops = { slots: [], removeSlots: [], rules: [], removeRules: [], library: [], removeLibrary: [], seed: [], subscriptions: [],
     state: { family_cooks: saved.state?.family_cooks ?? [], weekday_lunch: saved.state?.weekday_lunch ?? [], lunch_unclear: next.lunch_unclear,
       noted: saved.state?.noted ?? [], asks: [], places: saved.state?.places, meals: saved.state?.meals, links: saved.state?.links, categories: saved.state?.categories,
-      bare_words: saved.state?.bare_words },
+      bare_words: saved.state?.bare_words, asked: saved.state?.asked },
     changed: [], discarded: [] };
 
   for (const s of next.slots) {
@@ -1358,12 +1388,13 @@ function writeOps(tx: Db, ops: Ops, opts: { first: boolean; household: Household
       : tx.insert(peopleTable).values({ ...set, name: p.name, updated_by: by }).returning().get();
     changes.push(["people", row.id, had ? "update" : "insert", by]);
   }
-  // A first setup replaces what an earlier one saved: its rules, its seed, its own dishes, its custom and add-on slots.
+  // A first setup replaces what an earlier setup saved (its seed, its own dishes) and a rule it reads again; what the family
+  // saved before it through the other operations (a rule, a meal, set while the Butler was still asking) stays: merged, never
+  // overwritten.
   if (opts.first) {
-    for (const r of listRules(tx)) removeRule(tx, r.id, by, changes);
+    for (const r of listRules(tx)) if (ops.rules.some((x) => ruleKey(x) === ruleKey(r))) removeRule(tx, r.id, by, changes);
     deleteSeedSlotDays(tx, by, changes);
     for (const d of listLibrary(tx).filter((x) => x.origin === "setup_named")) removeLibrary(tx, d.name, d.slot, by, changes);
-    for (const s of listSlots(tx)) if (s.kind !== "main" && !ops.slots.some((x) => same(x.name, s.name))) upsertSlot(tx, { name: s.name, active: false }, by, changes);
   }
   let addon = listSlots(tx, { all: true }).filter((s) => s.kind === "addon").length;
   for (const s of ops.slots) {
@@ -1453,7 +1484,7 @@ export function ruleSaid(r: Pick<Rule, "what" | "items" | "to" | "slots" | "days
 const ruleLine = (r: ReadRule) => `${r.who ?? "Everyone"}: ${ruleSaid({ ...r, items: r.items ?? null, to: r.to ?? null, slots: r.slots ?? null, days: r.days ?? null,
   frequency: r.frequency ?? null, per_meal: r.per_meal ?? null, fasting_food: r.fasting_food ?? null })}`;
 const dishLine = (d: ReadDish) => `${d.name} at ${mealWord(d.slot)}${d.frequency ? `, ${frequencyText(d.frequency)}` : ""}${d.days ? `, ${daysSaid(d.days)}` : ""}`;
-function cookLine(c: Pick<Cook, "name" | "days" | "visits" | "limits_words">): string {
+export function cookLine(c: Pick<Cook, "name" | "days" | "visits" | "limits_words">): string {
   const visits = c.visits.map((v) => [v.meals?.length ? andWords(v.meals.map(mealWord)) : "", v.at ? `at ${clockText(v.at)}` : ""].filter(Boolean).join(" "));
   // Visits said by their meals alone are told apart by a comma: "breakfast and lunch, and dinner".
   const said = visits.length > 1 && c.visits.some((v) => !v.at) ? `${visits.slice(0, -1).join(", ")}, and ${visits[visits.length - 1]}` : andWords(visits);
@@ -2388,6 +2419,29 @@ export const kindsAsk = (word: string, slot: Pick<Slot, "name" | "kind">): strin
 
 // ── apply_setup ──
 
+/** A saved setup and a chat with no reply it has not read: what was saved, said again, and what is still to confirm; null when
+ *  there is something new to read. */
+function noNewReplies(db: Db, transcript: string[]): { said: string; asks: string[] } | null {
+  const state = savedOf(db).state;
+  if (!state) return null;
+  const before = new Set(state.replies ?? []);
+  if (repliesOf(transcript).map(plainWords).some((l) => l && !before.has(l))) return null;
+  const meals = Object.entries(state.meals ?? {}).filter(([, v]) => v).map(([k, v]) => `${k}: ${v}`);
+  return { said: ["I didn't change anything from that.", ...meals, ...(state.asks ?? [])].join("\n"), asks: state.asks ?? [] };
+}
+
+/** The questions the setup chat has asked, kept on the saved setup. */
+function saveAsked(db: Db, emit: Emit, asked: string[], by: string): void {
+  const h = getHouse(db);
+  let state: Record<string, unknown> = {};
+  try { state = h.setup_state ? JSON.parse(h.setup_state) : {}; } catch { state = {}; }
+  if (JSON.stringify(state.asked ?? []) === JSON.stringify(asked)) return;
+  commit(db, emit, (tx, changes) => {
+    tx.update(house).set({ setup_state: JSON.stringify({ ...state, asked }), updated_at: new Date().toISOString(), updated_by: by }).where(eq(house.id, h.id)).run();
+    changes.push(["house", h.id, "update", by]);
+  });
+}
+
 /** One write through the app's own route: its answer, or its refusal's reason. */
 type Post = (path: string, body: unknown) => Promise<{ ok: true; body: any } | { ok: false; reason: string }>;
 
@@ -2402,6 +2456,15 @@ export async function applySetup(deps: { db: Db; emit: Emit; model: ModelCall; p
   log?: (l: string) => void; budgetMs?: number; oftenMs?: number; containsReserveMs?: number }): Promise<SetupResult> {
   const log = deps.log ?? ((l: string) => console.log(`[planner] apply_setup: ${l}`));
   const by = deps.by ?? "app";
+  // The Butler reads the setup chat into the app as it goes, the whole chat each time: the questions it asked are kept, and a
+  // chat with no reply the app has not read yet changes nothing else and calls no model.
+  const asked = uniq([...(savedOf(deps.db).state?.asked ?? []), ...askedIn(deps.transcript)]);
+  const unchanged = noNewReplies(deps.db, deps.transcript);
+  if (unchanged) {
+    saveAsked(deps.db, deps.emit, asked, by);
+    return { ok: true, said: unchanged.said, changed: [], noted: [], dropped: [], asks: unchanged.asks, read: readOf(null, null, null), correction: true,
+      contains_read: 0, contains_missing: 0, model: "none" };
+  }
   const household = householdOf(deps.household);
   // H16: the cook household.help lists stands in for a cook the first setup's read left out. On a correction the family's own
   // words about the cook win: a saved cook stays until a new reply removes her (diffSetup), never put back from the facts.
@@ -2556,6 +2619,7 @@ export async function applySetup(deps: { db: Db; emit: Emit; model: ModelCall; p
   // will not plan a meal it knows no dish for.
   if (!checked.read.library.length && !saved.library.length) checked.asks.push(DISHES_ASK);
   ops.state.asks = checked.asks;
+  ops.state.asked = asked;
   for (const d of ops.discarded) log(`not in the new replies, not changed: ${d}`);
   commit(deps.db, deps.emit, (tx, changes) => writeOps(tx, ops, { first, household, replies: replies.map(plainWords) }, by, changes));
 
@@ -2645,10 +2709,13 @@ export async function applySetup(deps: { db: Db; emit: Emit; model: ModelCall; p
 }
 
 /** apply_setup { household, transcript }: answers { ok, said, changed, noted, dropped, asks, read } or { ok: false, reason, say }. */
-export function mountSetupRoute(hono: Hono<any>, db: Db, emit: Emit, opts: { model: ModelCall; budgetMs?: number; oftenMs?: number; containsReserveMs?: number }) {
+export function mountSetupRoute(hono: Hono<any>, db: Db, emit: Emit, opts: { model: ModelCall; budgetMs?: number; oftenMs?: number; containsReserveMs?: number;
+  /** The household facts fresh from Flock, for a call that sends none (the Butler's mid-setup read); none: not read. */ household?: () => Promise<unknown> }) {
   const write = writeRoutes(hono);
   write("/api/family/setup", async (b, by, c) => {
-    const transcript = transcriptLines(b.transcript);
+    if (b.butler !== undefined && b.butler !== null && typeof b.butler !== "string") refuse("butler must be the Butler's name as it labels its lines");
+    const facts = b.household ?? (opts.household ? await opts.household().catch(() => null) : null) ?? undefined;
+    const transcript = transcriptLines(b.transcript, { butler: typeof b.butler === "string" ? b.butler : undefined, people: householdOf(facts).people.map((p) => p.name) });
     if (!transcript.length) refuse("transcript is required: the planner's questions and the family's replies, word for word, as Q: / A: lines");
     // A setup is read from the family's own replies (owner 24 Nov, #29: an agent sent one line of its own, "Ankita is the only
     // person eating at home", and the setup saved with no dishes). No reply, nothing to read: refused, never saved empty.
@@ -2660,6 +2727,6 @@ export function mountSetupRoute(hono: Hono<any>, db: Db, emit: Emit, opts: { mod
       const out = await res.json().catch(() => null) as any;
       return res.ok ? { ok: true, body: out } : { ok: false, reason: out?.reason ?? `refused (${res.status})` };
     };
-    return { body: await applySetup({ db, emit, model: opts.model, post, household: b.household, transcript, by, budgetMs: opts.budgetMs, oftenMs: opts.oftenMs, containsReserveMs: opts.containsReserveMs }) };
+    return { body: await applySetup({ db, emit, model: opts.model, post, household: facts, transcript, by, budgetMs: opts.budgetMs, oftenMs: opts.oftenMs, containsReserveMs: opts.containsReserveMs }) };
   });
 }
