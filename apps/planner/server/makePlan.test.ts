@@ -1039,13 +1039,13 @@ describe("a person's difference kept to one meal (Shiva's run: \"appa's dinner: 
   const rule = (o: Partial<Rule>) => ({ id: o.quote, hard: false, what: "note", who: null, slots: null, days: null, items: null, to: null, frequency: null, per_meal: null,
     fasting_food: null, quote: "", targets: null, gives: null, ...o }) as Rule;
 
-  it("is said on the shared meal's line, his words once, never under All week; his plate is the family's roti and gravy, a full plate", async () => {
+  it("is said on the shared meal's line as his needs in a few words, never under All week; his plate is the family's roti and gravy, a full plate", async () => {
     const k = await home({ people: SHIVA, rules: HIS });
     const r = await k.plan(fakeModel().model);
     if (!r.ok) throw new Error(r.say);
     const dinners = r.message.split("\n").filter((l: string) => l.startsWith("Dinner: "));
     expect(dinners).toHaveLength(7);
-    for (const l of dinners) expect(l).toEndWith(" (Gowri Shankar: at night he just has two phulkas, no rice)");
+    for (const l of dinners) expect(l).toEndWith(" (Gowri Shankar: two phulkas, no rice)");
     expect(r.message).not.toMatch(/^(Breakfast|Lunch): .*phulkas/m);
     expect(r.message).not.toMatch(/All week:.*phulkas/);
     const dinnerScores = scorePlan(k.kit.db, { from: MON, to: WEEK[6] }).meals.filter((m) => m.slot === "Dinner");
@@ -1057,13 +1057,13 @@ describe("a person's difference kept to one meal (Shiva's run: \"appa's dinner: 
     await k.op("set_person", { name: "Gowri Shankar", label: "appa" });
     const r = await k.plan(fakeModel().model);
     if (!r.ok) throw new Error(r.say);
-    expect(r.message).toContain(" (Appa: at night he just has two phulkas, no rice)");
+    expect(r.message).toContain(" (Appa: two phulkas, no rice)");
   });
 
-  it("each of his words once (a quote another says whole), and a chat sentence too long for a note left out", () => {
+  it("each of his needs once (a quote another says whole), and a chat sentence with no need in it left out", () => {
     const name = (w: string) => w;
     expect(mealAside([rule({ who: "appa", slots: ["Dinner"], quote: "at night he just has two phulkas" }),
-      rule({ hard: true, what: "avoid", who: "appa", slots: ["Dinner"], quote: "at night he just has two phulkas, no rice" })], name)).toBe("appa: at night he just has two phulkas, no rice");
+      rule({ hard: true, what: "avoid", who: "appa", slots: ["Dinner"], quote: "at night he just has two phulkas, no rice" })], name)).toBe("appa: two phulkas, no rice");
     expect(mealAside([rule({ hard: true, what: "avoid", who: "Agastya", slots: ["Tiffin"], quote: "the school is nut-free so we really cannot send anything with nuts in it" })], name)).toBeNull();
   });
 
