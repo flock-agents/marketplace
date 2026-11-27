@@ -5,6 +5,7 @@
 // Search is Parallel only. Hotel options carry a rating tier (not a number) and one offer per seller; the numbers come
 // later, from the agent reading the finalists' seller pages (look-closer).
 import { RATING_TIERS, type CandidateInput, type RatingTier } from "./types";
+import { knownSite } from "./sites";
 
 /** The search tool kinds this app asks for itself (places and web are the agent's own, for things to do). */
 export type ToolKind = "hotels" | "flights";
@@ -32,6 +33,9 @@ const KNOWN_SELLERS = ["booking", "makemytrip", "goibibo", "airbnb", "agoda", "e
 
 /** A seller's name as the rating bars and site jobs know it: "Booking.com" → "booking", "Make My Trip" → "makemytrip"; else its first word. */
 export function sellerSite(seller: string): string {
+  // A site this app knows by any of its names ("HDFC SmartBuy" → "smartbuy").
+  const site = knownSite(seller);
+  if (site) return site.id;
   const s = seller.trim().toLowerCase();
   const compact = s.replace(/[^a-z0-9]/g, "");
   const known = KNOWN_SELLERS.find((k) => compact.includes(k));
@@ -44,6 +48,8 @@ export function siteOfUrl(url: unknown): string {
   if (typeof url !== "string") return "web";
   try {
     const host = new URL(url).hostname.replace(/^www\./, "");
+    const site = knownSite(host);
+    if (site) return site.id;
     const known = KNOWN_SELLERS.find((k) => host.includes(k));
     return known ?? (host.split(".")[0] || "web");
   } catch { return "web"; }

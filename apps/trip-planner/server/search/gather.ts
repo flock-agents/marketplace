@@ -15,6 +15,7 @@ import { normaliseRating, cleanPhotos, cleanReviews, unionPhotos } from "./intak
 import { rankStays, rankTravel, nightsOf } from "./rank";
 import { search_runs, candidates, rejections } from "./schema";
 import { tellRunDone } from "./shortlist";
+import { knownSite } from "./sites";
 import type { SearchDeps } from "./routes";
 import { RATING_TIERS, type CandidateInput, type CandidateRow } from "./types";
 
@@ -122,6 +123,13 @@ function patchRun(kit: K, run_id: string, patch: Record<string, unknown>, by: st
   kit.emitChange("search_runs", run_id, "update", by);
 }
 
+/** What a site job is told about a site this app knows: its name, where to open it, and its note (sign-in, points, read-only). */
+export function siteFacts(s: string): { site_name?: string; site_url?: string; site_note?: string } {
+  const k = knownSite(s);
+  if (!k) return {};
+  return { site_name: k.name, site_url: k.url, ...(k.note ? { site_note: k.note } : {}) };
+}
+
 /** One search tool call for the agent: Flock's `search` tool input. */
 export type ToolSearch = { tool: "search"; kind: ToolKind; query: HotelsQuery | FlightsQuery };
 
@@ -163,7 +171,7 @@ export async function startSearch(kit: K, deps: SearchDeps, kind: SearchKind, by
   const { id: _id, ...brief } = b;
   const woke = await Promise.all(sites.map(async (s) => {
     try {
-      const r = await d.intent(SEARCH_SITE_INTENT, { run_id: run.id, site: s, kind, brief, api: `/api/search/${run.id}/candidates` }) as any;
+      const r = await d.intent(SEARCH_SITE_INTENT, { run_id: run.id, site: s, ...siteFacts(s), kind, brief, api: `/api/search/${run.id}/candidates` }) as any;
       return !(r && typeof r === "object" && r.ok === false);
     } catch { return false; }
   }));

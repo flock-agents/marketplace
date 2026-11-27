@@ -18,6 +18,7 @@ export const brief = sqliteTable("brief", {
   must_dos: text("must_dos"),                           // JSON string[]
   from_place: text("from_place"),
   travel_modes: text("travel_modes"),                   // JSON ("flight"|"train")[]
+  near: text("near"),                                   // what the family wants to be near ("Varkala Beach"): distances are measured from it
 });
 
 /** One search: gathering from sites and the search tool, then ranking, then done. */

@@ -2,7 +2,8 @@ import type { Hono } from "hono";
 import type { Kit } from "@flock/app-kit";
 import { readBrief, setBrief, missingForStay, missingForTravel } from "./brief";
 import { startSearch, addCandidates, addDetails, finishIfDone, runView } from "./gather";
-import { shortlistView, setCandidateState } from "./shortlist";
+import { shortlistView, setCandidateState, agentOptions } from "./shortlist";
+import { pinTrip } from "./distance";
 import { suggestActivities, addActivitySuggestions, SuggestionsInput, type ActivityDeps } from "./activities";
 
 /** What the search lane is given: each optional so a test (or an older Flock) can leave it out. */
@@ -41,8 +42,10 @@ export function mountBriefRoutes(hono: Hono<any>, kit: Kit, deps: SearchDeps = {
       if (ready(after) && (!ready(before) || before?.place !== after?.place)) {
         suggestActivities(kit, deps).catch((e) => console.error("[search] activity suggestions failed:", e));
       }
+      // Points for the app's own distances (the place, what to stay near, the things to do); never holds up the save.
+      pinTrip(kit, deps.geocode, after).catch((e) => console.error("[search] pinning the trip failed:", e));
     }
-    return c.json(res, res.ok ? 200 : 400);
+    return c.json(res, res.ok ? 200 : !res.ok && res.code === "OTHER_TRIP" ? 409 : 400);
   });
 }
 
@@ -96,6 +99,7 @@ export function mountActivityRoutes(hono: Hono<any>, kit: Kit, deps: SearchDeps)
 
 export function mountShortlistRoutes(hono: Hono<any>, kit: Kit) {
   hono.get("/api/shortlist", (c) => c.json(shortlistView(kit)));
+  hono.get("/api/options", (c) => c.json(agentOptions(kit)));
   hono.post("/api/candidates/:id", async (c) => {
     const body = await readJson(c);
     const res = setCandidateState(kit, c.req.param("id"), typeof body?.state === "string" ? body.state : "", by((n) => c.req.header(n)));

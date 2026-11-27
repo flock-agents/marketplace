@@ -73,6 +73,7 @@ function OptionCard({ c, trip, onState, picked }: { c: Opt; trip: Shortlist["tri
         </Row>
         {card.labels.length ? <Value kind="multi" value={card.labels} /> : null}
         {card.why ? <span>{card.why}</span> : null}
+        {card.distance ? <span>{card.distance}</span> : null}
         {card.cancellation ? <span>{card.cancellation}</span> : null}
         <Row>
           <Button size="sm" variant="soft" icon="external-link" disabled={!href} onClick={() => { if (href) window.open(href, "_blank", "noopener,noreferrer"); }}>Open listing</Button>

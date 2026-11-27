@@ -2,6 +2,7 @@
 import type { CandidateRow, Offer } from "../../server/search/types";
 import { siteName, siteNames, inWords } from "../../server/search/sites";
 import { cleanPhotos } from "../../server/search/intake";
+import { distanceText } from "../../server/search/travel";
 
 export interface ShortlistCard {
   title: string;
@@ -18,6 +19,8 @@ export interface ShortlistCard {
   site: string;
   other_sites: string[];
   why: string;
+  /** The app's own distance, "1.2 km from Varkala Beach (straight line)": only when the server measured one. */
+  distance?: string;
   labels: string[];
   url: string;
 }
@@ -59,6 +62,7 @@ export function buildCard(c: CandidateRow, nights: number, budget?: number, trav
   if (rating) out.rating = rating;
   if (points) out.points = points;
   if (cancellation) out.cancellation = cancellation;
+  if (typeof c.distance_km === "number" && typeof c.distance_from === "string" && c.distance_from) out.distance = distanceText({ distance_km: c.distance_km, from: c.distance_from });
   return out;
 }
 

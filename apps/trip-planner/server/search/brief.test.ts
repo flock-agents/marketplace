@@ -28,7 +28,7 @@ describe("trip brief", () => {
     const res = await (await post(MUNNAR)).json() as any;
     expect(res).toMatchObject({ ok: true, said: "Saved: Munnar, 20 Dec–24 Dec, 2 adults, 2 children." });
     const b = (await get()).brief;
-    expect(b).toMatchObject({ place: "Munnar", adults: 2, children_ages: [6, 9], stay_sites: ["booking.com"], stay_budget_per_night: 6000 });
+    expect(b).toMatchObject({ place: "Munnar", adults: 2, children_ages: [6, 9], stay_sites: ["booking"], stay_budget_per_night: 6000 });
   });
   it("only sent fields change", async () => {
     const { post, get } = await boot();
@@ -75,5 +75,96 @@ describe("trip brief", () => {
     const out = await agentOps(() => hono).set_brief(MUNNAR, { platform: {} as any, agentId: "trip-agent", pressToken: null } as any) as any;
     expect(out.ok).toBe(true);
     expect((kit.db.select().from(schema.brief).all() as any[])[0].updated_by).toBe("agent:trip-agent");
+  });
+});
+
+describe("one copy per trip", () => {
+  const book = (kit: any) => kit.db.insert(schema.bookings).values({ kind: "stay", provider: "Tea Valley", ref: "TV1", key: "tea valley:TV1", updated_by: "agent:a" }).run();
+  const option = (kit: any) => kit.db.insert(schema.candidates).values({ kind: "stay", name: "Misty Hills", run_id: "r1", updated_by: "agent:a" }).run();
+  const stop = (kit: any) => kit.db.insert(schema.stops).values({ day: "2026-12-20", kind: "stay", title: "Tea Valley Resort", updated_by: "agent:a" }).run();
+  const OTHER = "This Trip Planner is for Munnar, 20 Dec–24 Dec and already has bookings. Varkala is another trip: ask the Flock Assistant to install a new Trip Planner for it, and save the brief there.";
+
+  it("a copy with bookings refuses another place, and keeps its brief", async () => {
+    const { post, get, kit } = await boot();
+    await post(MUNNAR);
+    book(kit);
+    const r = await post({ place: "Varkala", start_date: "2027-01-10", end_date: "2027-01-14" });
+    expect(r.status).toBe(409);
+    expect(await r.json()).toEqual({ ok: false, code: "OTHER_TRIP", say: OTHER });
+    expect((await get()).brief).toMatchObject({ place: "Munnar", start_date: "2026-12-20", children_ages: [6, 9] });
+  });
+  it("real stops or search options count too; the sample trip does not", async () => {
+    const a = await boot();
+    await a.post(MUNNAR);
+    stop(a.kit);
+    expect(await (await a.post({ place: "Goa" })).json()).toMatchObject({ ok: false, code: "OTHER_TRIP", say: expect.stringContaining("already has stops on its itinerary. Goa is another trip") });
+    const b = await boot();
+    await b.post(MUNNAR);
+    option(b.kit);
+    expect(await (await b.post({ place: "Goa" })).json()).toMatchObject({ ok: false, code: "OTHER_TRIP", say: expect.stringContaining("already has options from a search") });
+    // A fresh copy holds only the seeded sample stops: a new place is taken.
+    const c = await boot();
+    await c.post(MUNNAR);
+    expect((await c.post({ place: "Goa" })).status).toBe(200);
+  });
+  it("the same place in other words, and dates moved a little or overlapping, are the same trip", async () => {
+    const { post, get, kit } = await boot();
+    await post(MUNNAR);
+    book(kit);
+    expect((await post({ place: "Munnar, Kerala" })).status).toBe(200);
+    // Shorter, overlapping the saved range.
+    expect((await post({ end_date: "2026-12-21" })).status).toBe(200);
+    // The start moved by 3 days, no overlap: still this trip.
+    expect((await post({ start_date: "2026-12-23", end_date: "2026-12-25" })).status).toBe(200);
+    // Eleven days on with no overlap is another trip.
+    expect((await post({ start_date: "2027-01-03", end_date: "2027-01-06", place: "Munnar" })).status).toBe(409);
+    // Overlapping the saved range is this trip, however far the end moves.
+    expect((await post({ start_date: "2026-12-24", end_date: "2027-01-03" })).status).toBe(200);
+    expect((await get()).brief).toMatchObject({ place: "Munnar, Kerala", start_date: "2026-12-24", end_date: "2027-01-03", children_ages: [6, 9] });
+  });
+  it("dates far from the saved ones are refused on a copy with bookings", async () => {
+    const { post, kit } = await boot();
+    await post(MUNNAR);
+    book(kit);
+    const r = await post({ start_date: "2027-03-01", end_date: "2027-03-05" });
+    expect(r.status).toBe(409);
+    expect((await r.json() as any).say).toBe("This Trip Planner is for Munnar, 20 Dec–24 Dec and already has bookings. 1 Mar–5 Mar is another trip: ask the Flock Assistant to install a new Trip Planner for it, and save the brief there.");
+  });
+  it("a new place on an empty copy starts a fresh brief: unsent fields and things to do are cleared, and named", async () => {
+    const { post, get, hono } = await boot();
+    await post({ ...MUNNAR, stay_sites: ["booking.com"], must_dos: ["Tea museum walk"] });
+    const res = await (await post({ place: "Varkala", start_date: "2027-01-10", end_date: "2027-01-14", adults: 2 })).json() as any;
+    expect(res).toMatchObject({ ok: true, said: "Saved: Varkala, 10 Jan–14 Jan, 2 adults." });
+    expect(res.cleared).toEqual(["children's ages", "stay budget", "stay booking sites", "must-dos", "things to do"]);
+    expect((await get()).brief).toMatchObject({ place: "Varkala", adults: 2, children_ages: null, stay_sites: null, stay_budget_per_night: null, must_dos: null });
+    expect(res.missing).toEqual(["stay_budget_per_night", "stay_sites"]);
+    const acts = ((await (await hono.request("/api/_data/activities?limit=100")).json()) as any).rows as any[];
+    expect(acts).toEqual([]);
+  });
+  it("the first place keeps what was saved before it; the same place again clears nothing", async () => {
+    const { post, get } = await boot();
+    await post({ adults: 3, children_ages: [8] });
+    const first = await (await post({ place: "Varkala" })).json() as any;
+    expect(first.cleared).toBeUndefined();
+    const again = await (await post({ place: "varkala" })).json() as any;
+    expect(again.cleared).toBeUndefined();
+    expect((await get()).brief).toMatchObject({ place: "varkala", adults: 3, children_ages: [8] });
+  });
+  it("the set_brief operation passes the refusal on as its error, with the app's code", async () => {
+    const { hono, kit, post } = await boot();
+    await post(MUNNAR);
+    book(kit);
+    const out = await agentOps(() => hono).set_brief({ place: "Varkala", start_date: "2027-01-10", end_date: "2027-01-14" }, { platform: {} as any, agentId: "a", pressToken: null } as any) as any;
+    expect(out).toMatchObject({ error: OTHER, code: "APP_REFUSED", status: 409, detail: { code: "OTHER_TRIP" } });
+  });
+});
+
+describe("booking sites in the brief", () => {
+  it("named sites are stored as the known site, once; an unknown site as given", async () => {
+    const { post, get } = await boot();
+    await post({ stay_sites: ["HDFC SmartBuy", "smartbuy", "Booking.com", "https://www.agoda.com/", "Kerala Homestays"], travel_sites: ["Make My Trip", "IRCTC", "confirm tkt"] });
+    const b = (await get()).brief;
+    expect(b.stay_sites).toEqual(["smartbuy", "booking", "agoda", "Kerala Homestays"]);
+    expect(b.travel_sites).toEqual(["makemytrip", "irctc", "confirmtkt"]);
   });
 });

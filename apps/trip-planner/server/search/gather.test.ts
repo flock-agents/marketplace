@@ -107,6 +107,20 @@ describe("gather", () => {
     expect(run(res.run_id).status).toBe("gathering");
   });
 
+  it("a points portal named in the brief gets its own job, opened at its known link", async () => {
+    const { kit, deps, woken, run } = await boot();
+    brief(kit, { stay_sites: ["HDFC SmartBuy", "Kerala Homestays"] });
+    const res = await startSearch(kit, deps, "stay") as any;
+    expect(res.sites).toEqual(["smartbuy", "Kerala Homestays"]);
+    expect(woken[0]).toMatchObject({ name: "search-site", payload: { site: "smartbuy", site_name: "HDFC SmartBuy", site_url: "https://offers.smartbuy.hdfcbank.com", site_note: expect.stringContaining("points") } });
+    // A site the app does not know is searched as named, with no link of its own.
+    expect(woken[1].payload.site).toBe("Kerala Homestays");
+    expect(woken[1].payload.site_url).toBeUndefined();
+    // The job answering under SmartBuy's other name still ends its wait, with its points price kept.
+    await addCandidates(kit, deps, { run_id: res.run_id, site: "HDFC SmartBuy", done: true, items: [{ kind: "stay", name: "Cliff Inn", offer: { site: "x", price_total: 18000, url: "https://offers.smartbuy.hdfcbank.com/h/1", points_price: "36,000 points" } } as any] }, "agent:a");
+    expect(JSON.parse(run(res.run_id).pending_sites)).toEqual(["Kerala Homestays"]);
+  });
+
   it("airbnb is searched for homestays even if not named", async () => {
     const { kit, deps, woken } = await boot();
     brief(kit, { stay_sites: ["booking"], stay_kinds: ["homestay"] });

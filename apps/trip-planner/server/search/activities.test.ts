@@ -75,7 +75,8 @@ describe("activity suggestions", () => {
     await json("/api/brief", { adults: 2 });
     await tick();
     expect(calls.length).toBe(1);
-    await json("/api/brief", { place: "Goa" });
+    // A new place starts a fresh brief (the dates are cleared with the rest), so it is sent with its dates.
+    await json("/api/brief", { place: "Goa", start_date: "2027-01-10", end_date: "2027-01-14" });
     await tick();
     expect(calls.length).toBe(2);
   });
@@ -129,6 +130,7 @@ describe("the agent finds things to do", () => {
     // Pins come from the app's own geocoder.
     await json("/api/activities/suggestions", { items: [{ name: "Kolukkumalai sunrise jeep", place: "Kolukkumalai", why: "Sunrise over the hills." }] });
     expect((await rows()).find((r) => r.name === "Kolukkumalai sunrise jeep")).toMatchObject({ lat: 1, lng: 2 });
-    expect(asked).toEqual(["Kolukkumalai"]);
+    // The brief's save asked for the trip's own point first (for the app's distances).
+    expect(asked).toEqual(["Munnar", "Kolukkumalai"]);
   });
 });

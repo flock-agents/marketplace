@@ -6,7 +6,9 @@ import { readBrief } from "./brief";
 import { isStayRunStale } from "./activities";
 import { directionOf, nightsOf } from "./rank";
 import { search_runs, candidates, rejections, activities } from "./schema";
-import { siteNames, inWords } from "./sites";
+import { siteName, siteNames, inWords } from "./sites";
+import { anchorsOf, distanceOf, type Anchor } from "./distance";
+import { distanceText } from "./travel";
 import { cleanPhotos } from "./intake";
 import type { CandidateRow } from "./types";
 
@@ -106,8 +108,15 @@ function runSummary(kit: K, r: Record<string, any>) {
   };
 }
 
+/** A stay with the app's own distance (`distance_km`, `distance_from`) when it and the anchor both have points. */
+function withDistance(c: CandidateRow, anchors: Anchor[]): CandidateRow {
+  const d = c.kind === "stay" ? distanceOf(c, anchors) : null;
+  return d ? { ...c, distance_km: d.distance_km, distance_from: d.from } : c;
+}
+
 export function shortlistView(kit: K) {
   const b = readBrief(kit as Pick<Kit, "db">) as Record<string, any> | null;
+  const anchors = anchorsOf(kit as Pick<Kit, "db">, b);
   const section = (kind: Kind) => {
     const runs = kit.db.select().from(search_runs).where(eq(search_runs.kind, kind)).orderBy(sql`rowid`).all() as any[];
     const latest = runs.at(-1);
@@ -118,7 +127,7 @@ export function shortlistView(kit: K) {
       .where(and(inArray(candidates.kind, kindsOf(kind)), eq(candidates.state, "shortlisted"))).orderBy(sql`rowid`).all() as any[]).map(parseRow).reverse();
     const optionKey = (c: CandidateRow) => `${c.kind}|${c.key ?? c.id}`;
     const seen = new Set<string>();
-    const shortlisted = picked.filter((c) => { const k = optionKey(c); if (seen.has(k)) return false; seen.add(k); return true; });
+    let shortlisted = picked.filter((c) => { const k = optionKey(c); if (seen.has(k)) return false; seen.add(k); return true; });
     // The last finished run's cards (kept while a new run gathers), minus any option already on the shortlist.
     let cards = lastDone
       ? (kit.db.select().from(candidates).where(and(eq(candidates.run_id, lastDone.id), eq(candidates.state, "shown"))).all() as any[]).map(parseRow)
@@ -132,6 +141,7 @@ export function shortlistView(kit: K) {
     } else cards.sort(byRank);
     if (kind === "travel" && b) for (const c of shortlisted) (c as any).direction = directionOf(c, b as any);
     const run = latest ? runSummary(kit, latest) : null;
+    if (kind === "stay") { cards = cards.map((c) => withDistance(c, anchors)); shortlisted = shortlisted.map((c) => withDistance(c, anchors)); }
     return { run, cards, shortlisted, missed_sites: run?.missed_sites ?? [], stale: kind === "stay" ? isStayRunStale(kit) : false };
   };
   return {
@@ -144,6 +154,44 @@ export function shortlistView(kit: K) {
       travellers: Math.max(1, ((b?.adults as number | null) ?? 1) + (((b?.children_ages as number[] | null) ?? []).length)),
       stay_budget_per_night: (b?.stay_budget_per_night as number | null) ?? null,
     },
+  };
+}
+
+/**
+ * The options as the agent reads them (operation `options`): the family's shortlist first, then the latest finished
+ * run's top five, per kind, with the facts the app holds and where each came from. `distance` is the app's own figure
+ * (straight line from `from`); an option without one has no distance to state.
+ */
+export function agentOptions(kit: K) {
+  const v = shortlistView(kit);
+  const { nights, travellers } = v.trip;
+  const one = (c: CandidateRow & Record<string, any>) => {
+    const offers = [...(c.offers ?? [])].sort((a, b) => a.price_total - b.price_total);
+    const best = offers[0];
+    const out: Record<string, unknown> = { id: c.id, kind: c.kind, name: c.name, state: c.state, rank: c.rank ?? null };
+    if (c.direction) out.direction = c.direction;
+    if (best) {
+      out.price_total = best.price_total;
+      if (c.kind === "stay") out.price_per_night = Math.round(best.price_per_night ?? best.price_total / Math.max(1, nights));
+      else out.price_per_person = Math.round(best.price_total / Math.max(1, travellers));
+      out.site = siteName(best.site);
+      out.url = best.url;
+      if (best.points_price) out.points_price = best.points_price;
+      if (best.cancellation) out.cancellation = best.cancellation;
+    }
+    const others = siteNames(offers.slice(1).map((o) => o.site)).filter((n) => n !== out.site);
+    if (others.length) out.other_sites = others;
+    if (typeof c.rating === "number") { out.rating = `${Math.round(c.rating * 10) / 10}/10${c.rating_site ? ` on ${siteName(c.rating_site)}` : ""}`; if (typeof c.reviews === "number") out.reviews = c.reviews; }
+    else if (c.rating_tier) out.rating = `rated ${c.rating_tier} by the search`;
+    if (c.trip) out.trip = c.trip;
+    if (c.why) out.why = c.why;
+    if (typeof c.distance_km === "number") { out.distance_km = c.distance_km; out.from = c.distance_from; out.distance = distanceText({ distance_km: c.distance_km, from: c.distance_from }); }
+    return out;
+  };
+  const section = (s: ReturnType<typeof shortlistView>["stay"]) => ({ status: s.run?.status ?? null, options: [...s.shortlisted, ...s.cards].map((c) => one(c as any)) });
+  return {
+    trip: v.trip, stay: section(v.stay), travel: section(v.travel),
+    note: "Distances are the app's own, in a straight line from the named point; an option without one has none to state.",
   };
 }
 

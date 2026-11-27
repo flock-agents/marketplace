@@ -5,7 +5,7 @@
 // travel minutes to approved activities that have coordinates, else null). The seller-page numbers, photos and reviews
 // come from the agent's look-closer job (gather.ts); `needsLook` says which finalists want one (no number, or under 3 photos). Flights and trains get
 // no look and no minutes. Persisting the result is the caller's job.
-import { eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import type { Kit } from "@flock/app-kit";
 import { activities } from "./schema";
 import type { CandidateRow } from "./types";
@@ -16,9 +16,10 @@ const PHOTOS_WANTED = 3;
 
 export { travelMinutes } from "./travel";
 
-/** Approved activities that have coordinates, with their names (the why line names the nearest). */
+/** Approved activities that have coordinates, with their names (the why line names the nearest). Sample rows are not the family's. */
 export function approvedSpots(kit: Pick<Kit, "db">): Spot[] {
-  return (kit.db.select().from(activities).where(eq(activities.status, "approved")).all() as any[])
+  return (kit.db.select().from(activities)
+    .where(and(eq(activities.status, "approved"), sql`${activities.id} NOT IN (SELECT row_id FROM _samples WHERE table_name = 'activities')`)).all() as any[])
     .filter((a): boolean => hasCoords(a)).map((a) => ({ name: String(a.name), lat: a.lat as number, lng: a.lng as number }));
 }
 

@@ -80,3 +80,10 @@ describe("shortlist card", () => {
     expect(statusLine({ status: "looking", pending_sites: [], missed_sites: ["airbnb"], sites_total: 1, looking_at: 1 })).toBe("Looking closer at 1 option… · Couldn't search Airbnb");
   });
 });
+
+describe("shortlist card distance", () => {
+  it("shows the app's own distance only when the server measured one", () => {
+    expect(buildCard(row({ distance_km: 0.6, distance_from: "Varkala Beach" }), 3).distance).toBe("0.6 km from Varkala Beach (straight line)");
+    expect(buildCard(row(), 3).distance).toBeUndefined();
+  });
+});

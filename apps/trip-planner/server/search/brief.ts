@@ -1,7 +1,9 @@
 import { z } from "zod";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import type { Kit } from "@flock/app-kit";
-import { brief, activities } from "./schema";
+import { brief, activities, candidates } from "./schema";
+import { bookings, stops } from "../db/schema";
+import { normaliseSite } from "./sites";
 
 const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Dates are YYYY-MM-DD.");
 const list = <T extends z.ZodTypeAny>(item: T) => z.array(item).nullable().optional();
@@ -22,6 +24,7 @@ export const BriefInput = z.object({
   must_dos: list(z.string().trim().min(1)),
   from_place: z.string().trim().min(1).nullable().optional(),
   travel_modes: list(z.enum(["flight", "train"])),
+  near: z.string().trim().min(1).nullable().optional(),
 });
 export type BriefInput = z.infer<typeof BriefInput>;
 
@@ -29,6 +32,47 @@ const JSON_FIELDS = ["children_ages", "stay_kinds", "stay_sites", "travel_sites"
 const STAY_NEEDS = ["place", "start_date", "end_date", "adults", "stay_budget_per_night", "stay_sites"] as const;
 const TRAVEL_NEEDS = ["from_place", "travel_modes", "flight_budget_per_person", "travel_sites"] as const;
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+/** Brief fields in the words the agent reads, for the `cleared` list. */
+const FIELD_WORDS: Record<string, string> = {
+  start_date: "start date", end_date: "end date", adults: "adults", children_ages: "children's ages",
+  stay_budget_per_night: "stay budget", flight_budget_per_person: "flight budget", stay_kinds: "kinds of stay",
+  stay_sites: "stay booking sites", travel_sites: "travel booking sites", must_haves: "must-haves", must_dos: "must-dos",
+  from_place: "where they leave from", travel_modes: "flight or train", near: "what to stay near",
+};
+const BRIEF_FIELDS = Object.keys(BriefInput.shape) as (keyof BriefInput)[];
+
+/** A saved trip's dates may move this many days with no overlap and still be the same trip. */
+export const SAME_TRIP_DAYS = 3;
+
+/** "Varkala Beach, Kerala" → ["varkala", "beach"]: the words before the first comma. */
+const placeWords = (s: string | null | undefined) => (s ?? "").split(",")[0].toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+/** The same place when every word of the shorter name is in the longer one ("Varkala" and "Varkala Beach, Kerala"). */
+export function samePlace(a: string | null | undefined, b: string | null | undefined): boolean {
+  const x = placeWords(a), y = placeWords(b);
+  if (!x.length || !y.length) return false;
+  const [short, long] = x.length <= y.length ? [x, y] : [y, x];
+  return short.every((w) => long.includes(w));
+}
+const dayNo = (iso: string) => Date.parse(`${iso}T00:00:00Z`) / 86_400_000;
+/** The same dates when the two ranges overlap, or the start moved by at most SAME_TRIP_DAYS. */
+export function sameDates(before: { start_date?: string | null; end_date?: string | null }, after: { start_date?: string | null; end_date?: string | null }): boolean {
+  const s0 = before.start_date, s1 = after.start_date;
+  if (!s0 || !s1) return true;
+  const e0 = before.end_date ?? s0, e1 = after.end_date ?? s1;
+  if (s1 <= e0 && s0 <= e1) return true;
+  return Math.abs(dayNo(s1) - dayNo(s0)) <= SAME_TRIP_DAYS;
+}
+
+/** What this copy already holds for its trip, in words ("bookings"), or null when it holds nothing yet. Samples don't count. */
+export function tripHolds(kit: Pick<Kit, "db">): string | null {
+  const real = (t: typeof bookings | typeof stops, name: string) => (kit.db.select({ n: sql<number>`count(*)` }).from(t)
+    .where(sql`${t.id} NOT IN (SELECT row_id FROM _samples WHERE table_name = ${name})`).get() as { n: number } | undefined)?.n ?? 0;
+  if (real(bookings, "bookings") > 0) return "bookings";
+  if (real(stops, "stops") > 0) return "stops on its itinerary";
+  if (kit.db.select({ id: candidates.id }).from(candidates).limit(1).get()) return "options from a search";
+  return null;
+}
 
 /** "2026-12-20" → "20 Dec". */
 export const shortDate = (iso: string) => `${Number(iso.slice(8, 10))} ${MONTHS[Number(iso.slice(5, 7)) - 1] ?? ""}`;
@@ -62,17 +106,62 @@ function summary(b: Record<string, any>): string {
   return `Saved: ${parts.join(", ")}.`;
 }
 
-/** Merge the sent fields into the one brief row (null clears a field). */
-export function setBrief(kit: Pick<Kit, "db" | "emitChange">, input: unknown, by: string):
-  { ok: true; said: string; missing: string[] } | { ok: false; say: string } {
+/**
+ * Merge the sent fields into the one brief row (null clears a field). Named booking sites are stored as the known site's
+ * id ("HDFC SmartBuy" → "smartbuy"); an unknown site is kept as given.
+ * One copy is one trip:
+ * - A copy that already holds bookings, real stops or search options refuses another place (samePlace) or dates that
+ *   neither overlap the saved ones nor move by at most SAME_TRIP_DAYS: the refusal (`code: "OTHER_TRIP"`) names the trip
+ *   this copy is for and says to ask the Flock Assistant for a new Trip Planner.
+ * - A copy that holds nothing yet takes a new place as a fresh brief: every field not sent in the same call is cleared,
+ *   and so are the things to do (they were for the old place). `cleared` names what was dropped.
+ */
+export function setBrief(kit: Pick<Kit, "db" | "emitChange"> & Partial<Pick<Kit, "settings">>, input: unknown, by: string):
+  { ok: true; said: string; missing: string[]; cleared?: string[] } | { ok: false; say: string; code?: "OTHER_TRIP" } {
   const parsed = BriefInput.safeParse(input ?? {});
   if (!parsed.success) {
     const i = parsed.error.issues[0];
     return { ok: false, say: i?.message && !/^Invalid/.test(i.message) ? i.message : `I can't use ${i?.path.join(".") || "that"} in the brief.` };
   }
   const sent = parsed.data as Record<string, any>;
+  for (const k of ["stay_sites", "travel_sites"] as const) {
+    if (!Array.isArray(sent[k])) continue;
+    const ids: string[] = [];
+    for (const s of sent[k] as string[]) { const id = normaliseSite(s); if (id && !ids.some((x) => x.toLowerCase() === id.toLowerCase())) ids.push(id); }
+    sent[k] = ids;
+  }
   const before = kit.db.select().from(brief).limit(1).get() as Record<string, any> | undefined;
+  const oldPlace: string | null = before?.place ?? (kit.settings?.get<string>("destination") || null);
+  const newPlace: string | null | undefined = sent.place;
+  const placeChanges = typeof newPlace === "string" && !!oldPlace && !samePlace(oldPlace, newPlace);
+  const dates = { start_date: sent.start_date !== undefined ? sent.start_date : before?.start_date, end_date: sent.end_date !== undefined ? sent.end_date : before?.end_date };
+  const datesChange = !!before && !sameDates(before, dates);
+
+  if (placeChanges || datesChange) {
+    const holds = tripHolds(kit);
+    if (holds) {
+      const when = before?.start_date && before?.end_date ? `, ${shortDate(before.start_date)}–${shortDate(before.end_date)}` : "";
+      const other = placeChanges ? newPlace : dates.start_date && dates.end_date ? `${shortDate(dates.start_date)}–${shortDate(dates.end_date)}` : "That";
+      return {
+        ok: false, code: "OTHER_TRIP",
+        say: `This Trip Planner is for ${oldPlace ?? "another trip"}${when} and already has ${holds}. ${other} is another trip: ask the Flock Assistant to install a new Trip Planner for it, and save the brief there.`,
+      };
+    }
+  }
+
+  // A new place on a copy that holds nothing yet: a fresh brief, not the old one with a new place.
+  const fresh = placeChanges && !!before?.place;
   const merged: Record<string, any> = { ...(before ?? {}) };
+  const cleared: string[] = [];
+  if (fresh) {
+    for (const f of BRIEF_FIELDS) {
+      if (f === "place" || sent[f] !== undefined) continue;
+      const v = before![f];
+      if (v != null && v !== "[]") cleared.push(FIELD_WORDS[f] ?? f);
+      merged[f] = null;
+      sent[f] = null;
+    }
+  }
   for (const [k, v] of Object.entries(sent)) {
     if (v === undefined) continue;
     merged[k] = v !== null && (JSON_FIELDS as readonly string[]).includes(k) ? JSON.stringify(v) : v;
@@ -91,6 +180,15 @@ export function setBrief(kit: Pick<Kit, "db" | "emitChange">, input: unknown, by
     const row = kit.db.insert(brief).values({ ...patch, updated_by: by }).returning().get() as { id: string };
     id = row.id;
     kit.emitChange("brief", id, "insert", by);
+  }
+  if (fresh) {
+    // The things to do were for the old place (the samples too): the new place starts with none.
+    const gone = kit.db.delete(activities).returning({ id: activities.id }).all() as { id: string }[];
+    if (gone.length) {
+      kit.db.run(sql`DELETE FROM _samples WHERE table_name = 'activities'`);
+      cleared.push("things to do");
+      for (const g of gone) kit.emitChange("activities", g.id, "delete", by);
+    }
   }
 
   const mustDos: string[] = sent.must_dos ?? [];
@@ -116,5 +214,5 @@ export function setBrief(kit: Pick<Kit, "db" | "emitChange">, input: unknown, by
 
   const view = readBrief(kit as Pick<Kit, "db">)!;
   // `missing` is what a stay search needs; a travel search's list comes from missingForTravel.
-  return { ok: true, said: summary(view), missing: missingForStay(view) };
+  return { ok: true, said: summary(view), missing: missingForStay(view), ...(cleared.length ? { cleared } : {}) };
 }

@@ -13,5 +13,6 @@ export const SEARCH_ROUTES: Record<string, Route> = {
     if (typeof p.run_id !== "string" || !p.run_id) return { error: "run_id is required", code: "BAD_INPUT", status: 400 };
     return { method: "POST", path: `/api/search/${encodeURIComponent(p.run_id)}/details`, body: { items: Array.isArray(p.items) ? p.items : [], done: p.done } };
   },
+  options: () => ({ method: "GET", path: "/api/options" }),
   suggest_activities: (p) => ({ method: "POST", path: "/api/activities/suggestions", body: { items: p.items } }),
 };

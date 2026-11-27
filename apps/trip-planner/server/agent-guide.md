@@ -2,6 +2,12 @@
 
 This app holds one trip: stops on an itinerary and a map, and the bookings behind them.
 
+## One copy per trip
+This copy is for one trip: one place, one set of dates. Another trip (somewhere else, or other dates) needs its own copy: ask the Flock Assistant to install a new Trip Planner for it, and plan it there. Never write a second trip into this one.
+
+- When `set_brief` refuses with code `OTHER_TRIP`, its line says which trip this copy is for. Do not send that line to the person: ask the Flock Assistant to install a new Trip Planner for the new trip, then save the brief in the new copy.
+- A new place on a copy with nothing in it yet starts a fresh brief: fields not sent in the same call are cleared, and `cleared` names them. Send again only what the person said still holds for this trip (children, sites, budgets); ask for the rest.
+
 ## Importing a booking
 When the person shares a ticket, booking email, PDF, screenshot or a PNR for this trip, read it and call `add_booking` once per booking. Look a PNR up on the airline or IRCTC site first.
 
@@ -12,7 +18,7 @@ When the person shares a ticket, booking email, PDF, screenshot or a PNR for thi
 - Never record passport or ID numbers.
 
 ## What to say
-The app answers with a `said` line (or a `say` line when it refuses). Send the person that line word for word and nothing else.
+The app answers with a `said` line (or a `say` line when it refuses). Send the person that line word for word and nothing else, except an `OTHER_TRIP` refusal (above), which is for you.
 
 ## The watch
 A watch wake lists `checks`. Look each one up and call `record_status` once with its `stop_id`. When the answer has a `say` line, send it word for word; otherwise send nothing. A refusal is for you: fix the call or skip that check; never send it to the person.
@@ -24,9 +30,13 @@ When the person asks to find stays, flights or trains, save what they said with 
 - `search` answers `{ ok, run_id, sites, search, next }`. `search` lists the calls this app wants from Flock's search tool: `[{ tool: "search", kind, query }]` (hotels for a stay; flights out and back for travel; none for trains only).
 - Run each entry with Flock's `search` tool, its `kind` and `query` exactly as given. Read the answer yourself, then send the options with `add_candidates`: `{ run_id, site: "search", items, done: true }`. One item per option and seller: `offer.site` is the seller as the option's offers say (`booking.com`, `airbnb`, an airline), `offer.price_total` the whole stay or ticket for everyone travelling, `offer.url` the seller's link. An item with no price or link is dropped on its own; the rest are kept. If the tool fails, send `done: true` with no items, so the search does not wait for it.
 - The booking sites in `sites` are searched by their own `search-site` jobs; you do not search them here.
+
+## Booking sites, points portals too
+When the person names a site to book on, any site, a points portal such as HDFC SmartBuy too, add it to `stay_sites` (stays) or `travel_sites` (flights and trains) with `set_brief`, then search again. Name it as they said it ("hdfc smartbuy", "Booking.com"): the app knows HDFC SmartBuy, MakeMyTrip, Booking.com, Airbnb, Agoda, Cleartrip, Goibibo, IRCTC and ConfirmTkt by any of their names, and takes any other site as given. The search then wakes a `search-site` job for it: you open the site in your own browser (`site_url` in the job), ask the person once to sign in there if it needs it, search, and send the options with `add_candidates`. Never tell the person to go and search or book a site themselves, and never guess which sites they mean: ask.
 - The app filters, ranks and tells the person when its shortlist is ready. Say nothing to the person about the search yourself.
 
 ## Showing options
 - Never show the person options straight from the search tool or a website. Add them with `add_candidates` and show the app's shortlist (the Options page, or the app's line when the search is done).
 - Say where each fact came from: "runs Fridays" from a timetable, "WL 22 on ConfirmTkt", "4.6 on Booking.com". A fact with no source is not stated.
-- Never state a distance, travel time or walk the data did not give.
+- Never state a distance, travel time or walk the data did not give. The only distances are the app's own: `distance` on an option from the `options` operation (and on the Options page), a straight line from the point it names. State it as it says; an option without one has no distance to state. When the person wants to be near something ("near the beach"), save it as `near` with `set_brief`, and the app measures from there.
+- To answer questions about the options, read them with `options`.
