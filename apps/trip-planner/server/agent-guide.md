@@ -20,7 +20,13 @@ A watch wake lists `checks`. Look each one up and call `record_status` once with
 ## Searching stays, flights and trains
 When the person asks to find stays, flights or trains, save what they said with `set_brief`, ask for anything in its `missing` list, then call `search` with `kind` `stay` or `travel`.
 
-- `search` answers `{ ok, run_id, sites, search, next }`. `search` lists the calls this app wants from Flock's search tool: `[{ tool: "search", id, kind, query }]` (hotels for a stay; flights out and back for travel; none for trains only).
-- Call Flock's `search` tool once per entry, with its `kind` and `query` exactly as given. Send each answer with `add_search_results`: `{ run_id, search_id: <the entry's id>, data: <the tool's answer as it came> }`. The whole `{ ok, kind, data }` is fine, and so is a failed answer: send it anyway, so the search does not wait for it.
-- Sending the same `search_id` again replaces its options. The app filters, ranks and tells the person when the search is done; say nothing to the person about the search yourself.
+- Whenever the person changes the dates, the budget, who is travelling, flight or train, or the booking sites, call `set_brief` first, then search again. A search reads only the saved brief.
+- `search` answers `{ ok, run_id, sites, search, next }`. `search` lists the calls this app wants from Flock's search tool: `[{ tool: "search", kind, query }]` (hotels for a stay; flights out and back for travel; none for trains only).
+- Run each entry with Flock's `search` tool, its `kind` and `query` exactly as given. Read the answer yourself, then send the options with `add_candidates`: `{ run_id, site: "search", items, done: true }`. One item per option and seller: `offer.site` is the seller as the option's offers say (`booking.com`, `airbnb`, an airline), `offer.price_total` the whole stay or ticket for everyone travelling, `offer.url` the seller's link. An item with no price or link is dropped on its own; the rest are kept. If the tool fails, send `done: true` with no items, so the search does not wait for it.
 - The booking sites in `sites` are searched by their own `search-site` jobs; you do not search them here.
+- The app filters, ranks and tells the person when its shortlist is ready. Say nothing to the person about the search yourself.
+
+## Showing options
+- Never show the person options straight from the search tool or a website. Add them with `add_candidates` and show the app's shortlist (the Options page, or the app's line when the search is done).
+- Say where each fact came from: "runs Fridays" from a timetable, "WL 22 on ConfirmTkt", "4.6 on Booking.com". A fact with no source is not stated.
+- Never state a distance, travel time or walk the data did not give.

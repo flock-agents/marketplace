@@ -1,6 +1,7 @@
 // The search tool's answers mapped onto this app's candidates. The paired agent calls Flock's agent tool `search` with the
-// queries this app builds (hotelsQuery / flightsQuery: exactly the body FWS POST /v1/search/:kind takes) and hands the
-// answer's `data` back through add_search_results; candidatesFrom turns it into candidates. Pure: no kit, no SDK import.
+// queries this app builds (hotelsQuery / flightsQuery: exactly the body FWS POST /v1/search/:kind takes), reads the
+// answer itself and sends the options with add_candidates. candidatesFrom maps a raw answer the same way (the evals and
+// tests use it). Pure: no kit, no SDK import.
 // Search is Parallel only. Hotel options carry a rating tier (not a number) and one offer per seller; the numbers come
 // later, from the agent reading the finalists' seller pages (look-closer).
 import { RATING_TIERS, type CandidateInput, type RatingTier } from "./types";
@@ -39,7 +40,7 @@ export function sellerSite(seller: string): string {
 }
 
 /** The site a link points at, as sellerSite names it ("https://www.teavalley.example/x" → "teavalley"); "web" without a usable link. */
-function siteOfUrl(url: unknown): string {
+export function siteOfUrl(url: unknown): string {
   if (typeof url !== "string") return "web";
   try {
     const host = new URL(url).hostname.replace(/^www\./, "");

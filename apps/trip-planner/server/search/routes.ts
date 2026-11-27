@@ -1,7 +1,7 @@
 import type { Hono } from "hono";
 import type { Kit } from "@flock/app-kit";
 import { readBrief, setBrief, missingForStay, missingForTravel } from "./brief";
-import { startSearch, addCandidates, addDetails, addSearchResults, finishIfDone, runView } from "./gather";
+import { startSearch, addCandidates, addDetails, finishIfDone, runView } from "./gather";
 import { shortlistView, setCandidateState } from "./shortlist";
 import { suggestActivities, addActivitySuggestions, SuggestionsInput, type ActivityDeps } from "./activities";
 
@@ -63,17 +63,6 @@ export function mountGatherRoutes(hono: Hono<any>, kit: Kit, deps: SearchDeps) {
     if (!body || typeof body.site !== "string" || !body.site.trim()) return c.json({ ok: false, say: "Send {site, items, done, note} as JSON." }, 400);
     const res = await addCandidates(kit, deps, { run_id: c.req.param("run"), site: body.site, items: Array.isArray(body.items) ? body.items : [], done: body.done === true, note: typeof body.note === "string" ? body.note : undefined }, by((n) => c.req.header(n)));
     if (!res.ok) return c.json({ ok: false, say: res.say }, res.status as 404 | 409);
-    return c.json(res);
-  });
-  hono.post("/api/search/:run/results", async (c) => {
-    const body = await readJson(c);
-    if (!body || !("data" in body)) return c.json({ ok: false, say: "Send {search_id, kind, data} as JSON: data is the search tool's answer." }, 400);
-    const res = await addSearchResults(kit, deps, {
-      run_id: c.req.param("run"), data: body.data,
-      search_id: typeof body.search_id === "string" && body.search_id.trim() ? body.search_id.trim() : undefined,
-      kind: typeof body.kind === "string" && body.kind.trim() ? body.kind.trim() : undefined,
-    }, by((n) => c.req.header(n)));
-    if (!res.ok) return c.json({ ok: false, say: res.say }, res.status as 400 | 404 | 409);
     return c.json(res);
   });
   hono.post("/api/search/:run/details", async (c) => {

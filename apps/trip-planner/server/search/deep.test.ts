@@ -11,7 +11,7 @@ import { eq } from "drizzle-orm";
 import { deepLook, needsLook, travelMinutes } from "./deep";
 import { searchRoutes } from "./routes";
 import { setBrief } from "./brief";
-import { startSearch as begin, addSearchItems } from "./gather";
+import { startSearch as begin, addCandidates } from "./gather";
 import { agentOps } from "../agentOps";
 import type { CandidateInput, CandidateRow } from "./types";
 
@@ -19,7 +19,7 @@ import type { CandidateInput, CandidateRow } from "./types";
 const startSearch = async (kit: any, deps: any, kind: "stay" | "travel") => {
   const res = await begin(kit, deps, kind, "agent:a") as any;
   if (!res.ok) return res;
-  for (const s of res.search) await addSearchItems(kit, deps, res.run_id, s.id, s.kind === "hotels" ? deps.hotels : [], "agent:a");
+  if (res.search.length) await addCandidates(kit, deps, { run_id: res.run_id, site: "search", items: res.search.some((s: any) => s.kind === "hotels") ? deps.hotels : [], done: true }, "agent:a");
   return res;
 };
 

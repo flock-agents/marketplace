@@ -25,9 +25,8 @@ export const search_runs = sqliteTable("search_runs", {
   ...kitColumns(),
   kind: text("kind").notNull(),                         // stay | travel
   status: text("status").notNull().default("gathering"), // gathering | ranking | looking | done | failed
-  pending_sites: text("pending_sites"),                 // JSON string[]
+  pending_sites: text("pending_sites"),                 // JSON string[]: the booking sites, and "search" while the agent's search options are due
   missed_sites: text("missed_sites"),                   // JSON string[]
-  searches: text("searches"),                           // JSON {id, kind, query, answered}[]: the search tool asks the agent runs for this run
   deadline_at: text("deadline_at"),                     // ISO
   said: text("said"),
 });

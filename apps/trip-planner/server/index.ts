@@ -17,7 +17,7 @@ const geo = createGeocoder({ db: kit.db });
 mountRoutes(flock.hono, kit, geo);
 resolveInBackground(kit, geo); // pins any stop still without coordinates; the sample trip is already exact, so this does nothing there
 
-// Search: stays, travel and things to do. The agent runs Flock's search tool and hands the answers back (add_search_results).
+// Search: stays, travel and things to do. The agent runs Flock's search tool and sends the options with add_candidates.
 const searchDeps: SearchDeps = {
   intent: (name, payload) => flock.platform.agent.intent(name, payload),
   model: flock.platform.model,

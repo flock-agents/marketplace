@@ -1,6 +1,7 @@
-// Gather: one search run hands the agent the search tool asks for what Flock's search covers (hotels, flights) and wakes
-// one agent job per booking site it does not, then folds what comes back into candidates. The run finishes when every
-// search was answered and every site said done, or the deadline passed.
+// Gather: one search run hands the agent the search tool calls for what Flock's search covers (hotels, flights) and wakes
+// one agent job per booking site it does not, then folds what comes back through add_candidates into candidates: the
+// site jobs' batches and the agent's options from search alike. The run finishes when every site (and the search, when
+// it asked for one) said done, or the deadline passed.
 import { z } from "zod";
 import { and, eq, inArray, lt } from "drizzle-orm";
 import type { Kit } from "@flock/app-kit";
@@ -9,7 +10,7 @@ import { mergeCandidates } from "./dedupe";
 import { toIata } from "./iata";
 import { applyFilters, barTen, MIN_REVIEWS } from "./filters";
 import { deepLook, needsLook, approvedSpots } from "./deep";
-import { sellerSite, hotelsQuery, flightsQuery, candidatesFrom, type ToolKind, type HotelsQuery, type FlightsQuery } from "./sdk-adapter";
+import { sellerSite, siteOfUrl, hotelsQuery, flightsQuery, type ToolKind, type HotelsQuery, type FlightsQuery } from "./sdk-adapter";
 import { normaliseRating, cleanPhotos, cleanReviews, unionPhotos } from "./intake";
 import { rankStays, rankTravel, nightsOf } from "./rank";
 import { search_runs, candidates, rejections } from "./schema";
@@ -25,6 +26,12 @@ export const SEARCH_SITE_INTENT = "search-site";
 export const LOOK_CLOSER_INTENT = "look-closer";
 /** Wakes the agent to run the search tool asks of a run started from the page (an agent that starts one gets them in the answer). */
 export const RUN_SEARCH_INTENT = "run-search";
+/**
+ * The search's place on a run's wait list (`pending_sites`), beside the booking sites: the agent's options from Flock's
+ * search tool come in through add_candidates with this site, the last batch with done. It is never counted as missed.
+ */
+export const SEARCH_SITE = "search";
+const isSearchSite = (s: string) => s.trim().toLowerCase() === SEARCH_SITE;
 export const LOOK_DEADLINE_MIN = 20;
 /** A run still `ranking` this long after it was claimed was cut off (a crash or restart mid-rank): the sweep fails it. */
 export const RANKING_STUCK_MIN = 15;
@@ -115,31 +122,27 @@ function patchRun(kit: K, run_id: string, patch: Record<string, unknown>, by: st
   kit.emitChange("search_runs", run_id, "update", by);
 }
 
-/** One search tool call for the agent: Flock's `search` tool input, with the id add_search_results names it by. */
-export type ToolSearch = { tool: "search"; id: string; kind: ToolKind; query: HotelsQuery | FlightsQuery };
-/** A run's search as stored (`search_runs.searches`): answered once add_search_results (or a failed wake) settled it. */
-type StoredSearch = { id: string; kind: ToolKind; query: HotelsQuery | FlightsQuery; answered: boolean };
+/** One search tool call for the agent: Flock's `search` tool input. */
+export type ToolSearch = { tool: "search"; kind: ToolKind; query: HotelsQuery | FlightsQuery };
 
 /** What the search tool covers: hotels for a stay; for travel, flights out on the first day and back on the last (trains only through site jobs). */
 export function searchesFor(kind: SearchKind, b: Record<string, any>): ToolSearch[] {
   const children: number[] = b.children_ages ?? [];
   if (kind === "stay") {
-    return [{ tool: "search", id: "hotels", kind: "hotels", query: hotelsQuery({ place: b.place, check_in: b.start_date, check_out: b.end_date, adults: b.adults, children_ages: children, currency: "INR" }) }];
+    return [{ tool: "search", kind: "hotels", query: hotelsQuery({ place: b.place, check_in: b.start_date, check_out: b.end_date, adults: b.adults, children_ages: children, currency: "INR" }) }];
   }
   if (!(b.travel_modes ?? []).includes("flight")) return [];
   const home = toIata(b.from_place), there = toIata(b.place);
   return [
-    { tool: "search", id: "flights-out", kind: "flights", query: flightsQuery({ from: home, to: there, date: b.start_date, adults: b.adults, children: children.length, currency: "INR" }) },
-    { tool: "search", id: "flights-back", kind: "flights", query: flightsQuery({ from: there, to: home, date: b.end_date, adults: b.adults, children: children.length, currency: "INR" }) },
+    { tool: "search", kind: "flights", query: flightsQuery({ from: home, to: there, date: b.start_date, adults: b.adults, children: children.length, currency: "INR" }) },
+    { tool: "search", kind: "flights", query: flightsQuery({ from: there, to: home, date: b.end_date, adults: b.adults, children: children.length, currency: "INR" }) },
   ];
 }
 
-/** What the agent does with a run's search list (the `search` operation's `next`). */
-export const SEARCH_NEXT = "Call Flock's search tool with each entry of search (its kind and query as given), then send each answer with add_search_results {run_id, search_id, data}: data is the tool's answer as it came. If the tool fails, send its answer anyway. Say nothing to the person.";
+/** What the agent does with a run's search list (the `search` operation's `next`, and the run-search job's). */
+export const SEARCH_NEXT = "Run each entry of search with Flock's search tool (its kind and query as given). Then send the options with add_candidates {run_id, site: \"search\", items, done: true}: one item per option and seller, offer.site the seller as the option's offers say (booking.com, airbnb, an airline), offer.price_total the whole stay or ticket for everyone travelling, offer.url the seller's link. An option with no price or link is dropped. If the tool fails, send done true with no items. Then show the person only the app's shortlist when it is done, never the search's own list.";
 
-const searchesOf = (run: Record<string, any>): StoredSearch[] => parse<StoredSearch[]>(run.searches, []);
-
-/** Starts a search: refuses an incomplete brief, else opens a run, stores the API's options and wakes one job per uncovered site. */
+/** Starts a search: refuses an incomplete brief, else opens a run, hands back the search tool calls and wakes one job per uncovered site. */
 export async function startSearch(kit: K, deps: SearchDeps, kind: SearchKind, by = "app"):
   Promise<{ ok: true; run_id: string; sites: string[]; search: ToolSearch[]; next?: string } | { ok: false; say: string }> {
   const d = use(deps);
@@ -149,11 +152,12 @@ export async function startSearch(kit: K, deps: SearchDeps, kind: SearchKind, by
 
   const deadline = new Date(d.now().getTime() + RUN_DEADLINE_MIN * 60_000).toISOString();
   const sites = sitesFor(kind, b);
-  // The run waits for every search tool answer (as for every site), so the 5-minute sweep never ranks it before they land.
+  // The search waits on the list like a site, so the run (and the 5-minute sweep) never ranks before its options land:
+  // without it a run with no site jobs would finish the moment it opened.
   const search = searchesFor(kind, b);
-  const stored: StoredSearch[] = search.map((s) => ({ id: s.id, kind: s.kind, query: s.query, answered: false }));
+  const waitFor = search.length ? [...sites, SEARCH_SITE] : sites;
   // A new run each time; earlier runs and the rejections (kept by kind + key, not by run) stay as they are.
-  const run = kit.db.insert(search_runs).values({ kind, status: "gathering", pending_sites: JSON.stringify(sites), missed_sites: "[]", searches: JSON.stringify(stored), deadline_at: deadline, updated_by: by } as any).returning().get() as { id: string };
+  const run = kit.db.insert(search_runs).values({ kind, status: "gathering", pending_sites: JSON.stringify(waitFor), missed_sites: "[]", deadline_at: deadline, updated_by: by } as any).returning().get() as { id: string };
   kit.emitChange("search_runs", run.id, "insert", by);
 
   const { id: _id, ...brief } = b;
@@ -174,110 +178,20 @@ export async function startSearch(kit: K, deps: SearchDeps, kind: SearchKind, by
     }, "app");
   }
   // Started from the page, not by the agent: nobody holds the search list, so one job is woken to run it. When that
-  // job cannot be started the searches are settled now (with nothing) rather than waited out.
+  // job cannot be started the search is taken off the wait list now rather than waited out.
   if (search.length && !by.startsWith("agent:")) {
     let ok = false;
     try {
-      const r = await d.intent(RUN_SEARCH_INTENT, { run_id: run.id, search, next: SEARCH_NEXT, api: `/api/search/${run.id}/results` }) as any;
+      const r = await d.intent(RUN_SEARCH_INTENT, { run_id: run.id, search, next: SEARCH_NEXT, api: `/api/search/${run.id}/candidates` }) as any;
       ok = !(r && typeof r === "object" && r.ok === false);
     } catch { ok = false; }
     if (!ok) {
       const now = readRun(kit, run.id)!;
-      patchRun(kit, run.id, { searches: JSON.stringify(searchesOf(now).map((s) => ({ ...s, answered: true }))) }, "app");
+      patchRun(kit, run.id, { pending_sites: JSON.stringify(parse<string[]>(now.pending_sites, []).filter((s) => !isSearchSite(s))) }, "app");
     }
   }
   await finishIfDone(kit, deps, run.id, d.now());
   return { ok: true, run_id: run.id, sites, search, ...(search.length ? { next: SEARCH_NEXT } : {}) };
-}
-
-/** The search tool's answer as sent: the bare `data`, the whole `{ok, kind, data}` (a `truncated` beside it is fine), or that answer as JSON text. */
-function unwrap(raw: unknown): { failed: false; kind?: string; data: Record<string, any> } | { failed: true; kind?: string } | null {
-  let x = raw;
-  if (typeof x === "string") { try { x = JSON.parse(x); } catch { return null; } }
-  if (!x || typeof x !== "object" || Array.isArray(x)) return null;
-  const o = x as Record<string, any>;
-  const kind = typeof o.kind === "string" ? o.kind : undefined;
-  if (o.ok === false) return { failed: true, kind };
-  if (o.ok === true && "data" in o) return o.data && typeof o.data === "object" && !Array.isArray(o.data) ? { failed: false, kind, data: o.data } : null;
-  return { failed: false, data: o };
-}
-
-/** The run's search an answer is for: by its id; else the only one of its kind (or the only one at all); flights by the route they fly. */
-function whichSearch(searches: StoredSearch[], id: string | undefined, kind: string | undefined, data: Record<string, any> | undefined): StoredSearch | string {
-  if (id) return searches.find((s) => s.id === id) ?? `This search has no search_id ${id}; it has ${inWords(searches.map((s) => s.id))}.`;
-  const ofKind = kind ? searches.filter((s) => s.kind === kind) : searches;
-  if (ofKind.length === 1) return ofKind[0];
-  if (!ofKind.length) return `This search did not ask for ${kind}.`;
-  if (ofKind.every((s) => s.kind === "flights")) {
-    const leg = Array.isArray(data?.options) ? data!.options.find((o: any) => o?.outbound?.from)?.outbound : undefined;
-    const from = typeof leg?.from === "string" ? leg.from.trim().toUpperCase() : "";
-    const hit = from ? ofKind.filter((s) => ((s.query as FlightsQuery).origins?.[0] ?? "").toUpperCase() === from) : [];
-    if (hit.length === 1) return hit[0];
-  }
-  return `Say which search this answers: search_id ${inWords(ofKind.map((s) => s.id))}.`;
-}
-
-/**
- * The agent's search tool answer for one of a run's searches. `data` is the answer's `data` as it came (or the whole
- * answer); it is mapped like Parallel's options always were (sdk-adapter: one candidate per seller offer, the seller as
- * the site) and folded into the run as the search tool's prices. Sending an answer again replaces that search's prices.
- * A failed answer (`ok: false`) settles the search with nothing. Only while the run is gathering.
- */
-export async function addSearchResults(kit: K, deps: SearchDeps, input: { run_id: string; search_id?: string; kind?: string; data: unknown }, by: string):
-  Promise<{ ok: true; search_id: string; added: number; merged: number; waiting: string[] } | { ok: false; say: string; status: number }> {
-  const run = readRun(kit, input.run_id);
-  if (!run) return { ok: false, say: "There is no such search.", status: 404 };
-  if (run.status !== "gathering") return { ok: false, say: "That search has already finished.", status: 409 };
-  const searches = searchesOf(run);
-  if (!searches.length) return { ok: false, say: "This search did not ask for the search tool.", status: 409 };
-  const ans = unwrap(input.data);
-  if (!ans) return { ok: false, say: "Send the search tool's answer as data: its data ({options: [...]}) or the whole {ok, kind, data}.", status: 400 };
-  const kind = input.kind ?? ans.kind;
-  if (kind !== undefined && kind !== "hotels" && kind !== "flights") return { ok: false, say: `This search asks only for ${inWords([...new Set(searches.map((s) => s.kind))])}, not ${kind}.`, status: 400 };
-  const s = whichSearch(searches, input.search_id, kind, ans.failed ? undefined : ans.data);
-  if (typeof s === "string") return { ok: false, say: s, status: 400 };
-  if (kind && kind !== s.kind) return { ok: false, say: `search_id ${s.id} is a ${s.kind} search, not ${kind}.`, status: 400 };
-  if (!ans.failed && !Array.isArray(ans.data.options)) return { ok: false, say: `A ${s.kind} answer has its options under data.options.`, status: 400 };
-  const items = ans.failed ? [] : candidatesFrom(s.kind, ans.data, s.query);
-  return addSearchItems(kit, deps, input.run_id, s.id, items, by);
-}
-
-/**
- * Folds one search's candidates into the run as the search tool's prices (`api`, tagged with the search id) and marks
- * that search answered. A search answered before has its earlier prices taken off first (an option left with no price
- * is removed), so a resend replaces rather than adds.
- */
-export async function addSearchItems(kit: K, deps: SearchDeps, run_id: string, search_id: string, items: CandidateInput[], by: string):
-  Promise<{ ok: true; search_id: string; added: number; merged: number; waiting: string[] } | { ok: false; say: string; status: number }> {
-  const run = readRun(kit, run_id);
-  if (!run) return { ok: false, say: "There is no such search.", status: 404 };
-  if (run.status !== "gathering") return { ok: false, say: "That search has already finished.", status: 409 };
-  const searches = searchesOf(run);
-  if (!searches.some((s) => s.id === search_id)) return { ok: false, say: `This search has no search_id ${search_id}.`, status: 400 };
-  dropSearchOffers(kit, run_id, search_id, by);
-  const tagged = items.map((c) => ({ ...c, offer: { ...c.offer, api: true, search: search_id } }));
-  const { added, merged } = store(kit, run_id, tagged, by);
-  const now = readRun(kit, run_id)!;
-  const after = searchesOf(now).map((s) => (s.id === search_id ? { ...s, answered: true } : s));
-  patchRun(kit, run_id, { searches: JSON.stringify(after) }, by);
-  await finishIfDone(kit, deps, run_id, use(deps).now());
-  return { ok: true, search_id, added, merged, waiting: after.filter((s) => !s.answered).map((s) => s.id) };
-}
-
-/** Takes one search's prices off the run's rows; a row left with no price at all is deleted. */
-function dropSearchOffers(kit: K, run_id: string, search_id: string, by: string) {
-  const now = new Date().toISOString();
-  for (const r of rowsOf(kit, run_id)) {
-    if (!r.offers.some((o) => o.search === search_id)) continue;
-    const offers = r.offers.filter((o) => o.search !== search_id);
-    if (!offers.length) {
-      kit.db.delete(candidates).where(eq(candidates.id, r.id!)).run();
-      kit.emitChange("candidates", r.id!, "delete", by);
-    } else {
-      kit.db.update(candidates).set({ offers: JSON.stringify(offers), updated_at: now, updated_by: by } as any).where(eq(candidates.id, r.id!)).run();
-      kit.emitChange("candidates", r.id!, "update", by);
-    }
-  }
 }
 
 /** An optional field that is dropped (undefined) when it is not what it should be, rather than losing the item. */
@@ -313,9 +227,15 @@ const SiteItem = z.object({
 });
 
 /**
- * A site job's batch. Only a site this run is still waiting for may post. Items without a link or a whole-stay price,
- * or of a kind that does not fit the run (stay run: stay; travel run: flight or train), are dropped one by one.
- * `done` takes the site off the wait list; a site that is done having given this run nothing (blocked, no sign-in) counts as missed.
+ * A batch of options for a gathering run, from a site job or from the agent's search. Items without a link or a
+ * whole-stay price, or of a kind that does not fit the run (stay run: stay; travel run: flight or train), are dropped one
+ * by one, never the batch.
+ * - A site the run waits for: its offers are filed under that site; `done` takes it off the wait list, and a site done
+ *   having given this run nothing (blocked, no sign-in) counts as missed.
+ * - site "search": the agent's options from Flock's search tool. Each offer is filed under its own seller (offer.site,
+ *   else its link's site) and marked as the search's price (`api`), never a site job's answer; `done` ends the search's wait.
+ * - Any other site (a seller the brief did not name, or a site already done): its options are taken as extra prices from
+ *   that seller; `done` changes nothing.
  */
 export async function addCandidates(kit: K, deps: SearchDeps,
   input: { run_id: string; site: string; items: CandidateInput[]; done: boolean; note?: string }, by: string):
@@ -323,9 +243,9 @@ export async function addCandidates(kit: K, deps: SearchDeps,
   const run = readRun(kit, input.run_id);
   if (!run) return { ok: false, say: "There is no such search.", status: 404 };
   if (run.status !== "gathering") return { ok: false, say: "That search has already finished.", status: 409 };
-  const seller = sellerSite(input.site);
-  if (!parse<string[]>(run.pending_sites, []).some((s) => sellerSite(s) === seller))
-    return { ok: false, say: `This search is not waiting for ${input.site}.`, status: 409 };
+  const fromSearch = isSearchSite(input.site);
+  const seller = fromSearch ? SEARCH_SITE : sellerSite(input.site);
+  const waiting = parse<string[]>(run.pending_sites, []).some((s) => (fromSearch ? isSearchSite(s) : !isSearchSite(s) && sellerSite(s) === seller));
   const items = Array.isArray(input.items) ? input.items : [];
   const travelKind = /irctc|rail|train/i.test(input.site) ? "train" : "flight";
   const fits = (k: unknown) => run.kind === "stay" ? k === "stay" : k === "flight" || k === "train";
@@ -336,23 +256,34 @@ export async function addCandidates(kit: K, deps: SearchDeps,
     const x = p.data;
     const kind = x.kind ?? (run.kind === "stay" ? "stay" : travelKind);
     if (!fits(kind)) return [];
-    const item = { ...x, kind, offer: { ...x.offer, site: seller } } as CandidateInput;
+    const offer = fromSearch ? { ...x.offer, site: offerSeller(raw, x.offer.url), api: true } : { ...x.offer, site: seller };
+    const item = { ...x, kind, offer } as CandidateInput;
     for (const k of Object.keys(item) as (keyof CandidateInput)[]) if (item[k] === undefined) delete item[k];
     return [item];
   });
   const { added, merged } = store(kit, input.run_id, good, by);
 
-  if (input.done) {
+  if (input.done && waiting && fromSearch) {
+    const now = readRun(kit, input.run_id)!;
+    patchRun(kit, input.run_id, { pending_sites: JSON.stringify(parse<string[]>(now.pending_sites, []).filter((s) => !isSearchSite(s))) }, by);
+  } else if (input.done && waiting) {
     const now = readRun(kit, input.run_id)!;
     // The search tool's own price from the same seller is not the site job's answer.
     const gave = rowsOf(kit, input.run_id).some((r) => r.offers.some((o) => !o.api && sellerSite(o.site) === seller));
     patchRun(kit, input.run_id, {
-      pending_sites: JSON.stringify(parse<string[]>(now.pending_sites, []).filter((s) => sellerSite(s) !== seller)),
+      pending_sites: JSON.stringify(parse<string[]>(now.pending_sites, []).filter((s) => isSearchSite(s) || sellerSite(s) !== seller)),
       ...(gave ? {} : { missed_sites: JSON.stringify([...parse<string[]>(now.missed_sites, []), input.site]) }),
     }, by);
   }
   await finishIfDone(kit, deps, input.run_id, use(deps).now());
   return { ok: true, added, merged, dropped: items.length - good.length };
+}
+
+/** The seller of one option from search: the offer's own site ("Booking.com" → "booking"), else its link's site. */
+function offerSeller(raw: unknown, url: string): string {
+  const named = (raw as any)?.offer?.site;
+  if (typeof named === "string" && named.trim() && !isSearchSite(named)) return sellerSite(named);
+  return siteOfUrl(url);
 }
 
 const labelsOf = (c: CandidateRow): string[] => (Array.isArray(c.labels) ? (c.labels as unknown[]).map(String) : []);
@@ -469,8 +400,8 @@ export async function sayRunDone(kit: K, deps: SearchDeps, run: Record<string, a
 }
 
 /**
- * When every site is done and every search answered, or the deadline has passed: leftover sites become missed, the run is ranked (or starts looking
- * closer), then done. A `looking` run past its deadline is ranked on what the look brought. Safe to call often.
+ * When every site (and the search) is done, or the deadline has passed: leftover sites become missed (a search that never
+ * said done is not a site, so it is not), the run is ranked (or starts looking closer), then done. A `looking` run past its deadline is ranked on what the look brought. Safe to call often.
  */
 export async function finishIfDone(kit: K, deps: SearchDeps, run_id: string, now: Date = use(deps).now()): Promise<Record<string, any> | undefined> {
   const run = readRun(kit, run_id);
@@ -479,9 +410,8 @@ export async function finishIfDone(kit: K, deps: SearchDeps, run_id: string, now
   if (run.status === "looking") return late ? advance(kit, deps, run_id, "looking", {}, "after_look", now) : run;
   if (run.status !== "gathering") return run;
   const pending = parse<string[]>(run.pending_sites, []);
-  const asking = searchesOf(run).some((s) => !s.answered);
-  if ((pending.length || asking) && !late) return run;
-  const missed = [...parse<string[]>(run.missed_sites, []), ...pending];
+  if (pending.length && !late) return run;
+  const missed = [...parse<string[]>(run.missed_sites, []), ...pending.filter((s) => !isSearchSite(s))];
   return advance(kit, deps, run_id, "gathering", { pending_sites: "[]", missed_sites: JSON.stringify(missed) }, "first", now);
 }
 
@@ -577,7 +507,7 @@ export function runView(kit: K, run_id: string) {
   const run = readRun(kit, run_id);
   if (!run) return null;
   return {
-    run: { ...run, pending_sites: parse(run.pending_sites, []), missed_sites: parse(run.missed_sites, []), searches: searchesOf(run) },
+    run: { ...run, pending_sites: parse(run.pending_sites, []), missed_sites: parse(run.missed_sites, []) },
     candidates: rowsOf(kit, run_id).map((r) => ({ ...r, labels: parse(r.labels, []), scores: parse(r.scores, null) })),
   };
 }

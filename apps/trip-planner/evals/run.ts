@@ -62,7 +62,7 @@ async function record(id: string) {
   if (!found) { console.error(`No brief called ${id}.`); process.exit(1); return; }
   const b: Brief = found;
   need("FLOCK_API_URL", "FLOCK_APP_TOKEN", "FLOCK_APP_ID");
-  // The same hotels body the app hands the agent for its search tool call, mapped the way add_search_results maps the answer.
+  // The same hotels body the app hands the agent for its search tool call, read into options the way the agent sends them with add_candidates.
   const query = hotelsQuery({ place: b.place ?? "", check_in: b.start_date ?? "", check_out: b.end_date ?? "", adults: b.adults ?? 1, children_ages: b.children_ages ?? [], currency: "INR" });
   const r = await post("search/hotels", query);
   if (!r || r.ok !== true) { console.error(`Search failed (${r?.code}): ${r?.message}`); process.exit(1); return; }

@@ -82,7 +82,8 @@ const siteKey = (s: string) => s.trim().toLowerCase();
 
 /** A run as the page needs it: its sites still searching, missed, and how many it set out to search. */
 function runSummary(kit: K, r: Record<string, any>) {
-  const pending = parse<string[]>(r.pending_sites, []);
+  // The agent's search waits on the run's list as "search" but is not a site the page names.
+  const pending = parse<string[]>(r.pending_sites, []).filter((s) => s.trim().toLowerCase() !== "search");
   const missed = parse<string[]>(r.missed_sites, []);
   const waiting = new Set([...pending, ...missed].map(siteKey));
   // Sites already answered are the site jobs' offers on the run's rows (Google and `api` offers are the search API, not a job).
