@@ -177,7 +177,7 @@ export function mealViews(i: ViewInput): MealView[] {
   const windows = new Map<Unit, MealView["window"]>();
   for (const date of uniq(units.map((u) => u.main.date))) {
     const day = units.filter((u) => u.main.date === date);
-    const ws = dayWindows(day.map((u) => ({ base: windowBase(i.kitchen, date, u.slot), prep: mealMinutes(u.dishes.map((x) => x.view)),
+    const ws = dayWindows(day.map((u) => ({ base: windowBase(i.kitchen, date, u.slot), prep: mealMinutes(u.dishes.map((x) => x.view), i.profile.cook_times),
       earlyBox: mealCategory(u.slot, i.kitchen.slots) === "tiffin" && earlyBox(i.kitchen.weekly, weekdayOf(date), u.eaters) })));
     day.forEach((u, n) => windows.set(u, ws[n]));
   }

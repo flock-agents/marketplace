@@ -27,6 +27,7 @@ import { INGREDIENT_SCHEMA, INGREDIENT_SYSTEM, ingredientsFrom, makePlan, OP_BUD
 import { platformPeers, presentAt, ruleHolds, type PlanDay } from "./planDays";
 import { proposeRule, recordFeedback } from "./feedback";
 import { closest } from "./agentOps";
+import { isHouseWord } from "./profiles";
 import { resolveGives, resolveTarget, targetsFor } from "./targets";
 import { prepOf } from "./kinds";
 import { canonTag, checkSlot, forbidden, notFor, readFor, ruleUnknowns, slotFacts, type Week } from "./planChecks";
@@ -85,11 +86,13 @@ export async function replan(deps: ChangeDeps, targets: Target[]): Promise<Repla
 
 // ── What was sent, checked ──
 
+/** The names a list gives, less a household word ("everyone", "the family"): that is the whole house, no one person. */
+const personWords = (v: unknown, what: string): string[] => names(v, what).filter((n) => !isHouseWord(n));
 const people = (db: Db): string[] => db.select().from(people_t).orderBy(asc(people_t.created_at)).all().filter((p) => p.active !== 0).map((p) => p.name);
 /** Names of people at home, as saved (any capitals); `others`: a visitor's name may be anything. */
 function personNames(db: Db, v: unknown, what: string, others = false): string[] {
   const all = people(db);
-  return names(v, what).map((n) => all.find((p) => same(p, n)) ?? (others ? n : refuse(`${what}: ${n} is not one of the people at home (${all.join(", ") || "none saved"})`)));
+  return personWords(v, what).map((n) => all.find((p) => same(p, n)) ?? (others ? n : refuse(`${what}: ${n} is not one of the people at home (${all.join(", ") || "none saved"})`)));
 }
 function slotNamed(db: Db, v: unknown, what = "slot"): Slot {
   const n = name(v, what);
@@ -216,7 +219,7 @@ export function mountChangeRoutes(hono: Hono<any>, deps: Omit<ChangeDeps, "now">
   const ensurePeople = (v: unknown, what: string, by: string): void => {
     if (v === undefined || v === null) return;
     const all = people(db);
-    for (const n of names(v, what)) {
+    for (const n of personWords(v, what)) {
       if (all.some((p) => same(p, n))) continue;
       const near = closest(n, all);
       if (near) refuse(`${what}: ${n} is not one of the people at home; did you mean ${near}? (${all.join(", ")})`);
@@ -382,7 +385,7 @@ export function mountChangeRoutes(hono: Hono<any>, deps: Omit<ChangeDeps, "now">
     if (whoList?.length) ensurePeople(whoList, "who", by);
     else if (b.who !== undefined && b.who !== null) ensurePeople([b.who], "who", by);
     if (Array.isArray(b.slots)) for (const x of b.slots) ensureMainSlot(x, by);
-    if (b.who !== undefined) input.who = b.who === null || (whoList && !whoList.length) ? null : personNames(db, whoList ?? [b.who], "who")[0];
+    if (b.who !== undefined) input.who = b.who === null || (whoList && !whoList.length) ? null : personNames(db, whoList ?? [b.who], "who")[0] ?? null;
     // How strongly it holds (C3): must is a hard rule; should and prefer are soft (prefer only weighs the plan's choices).
     if (b.strength !== undefined) {
       input.strength = (STRENGTHS as readonly unknown[]).includes(b.strength) ? b.strength as Strength : refuse(`strength must be one of: ${STRENGTHS.join(", ")}`);

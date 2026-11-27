@@ -4,6 +4,7 @@
 import { asc, eq } from "drizzle-orm";
 import { house, people } from "./db/schema";
 import { getHouse, isObject, type Db } from "./family";
+import { isHouseWord } from "./profiles";
 import type { Change } from "./slotStore";
 
 export type HouseRoles = { decides: string[]; shops: string[] };
@@ -27,12 +28,14 @@ export function matchPeople(said: string[], known: string[]): string[] {
   return uniqNames(said.map((n) => known.find((k) => k.toLowerCase() === n.toLowerCase()) ?? n));
 }
 
-/** The roles a read gives ({ decides?, shops? }), its names matched to the planner's people; null when it gives none. */
+/** The roles a read gives ({ decides?, shops? }), its names matched to the planner's people; null when it gives none. A
+ *  household word ("we", "the family") names no one: the role is left to be asked. */
 export function rolesOfRead(v: unknown, known: string[]): Partial<HouseRoles> | null {
   if (!isObject(v)) return null;
+  const people = (x: unknown) => names(x).filter((n) => !isHouseWord(n));
   const out: Partial<HouseRoles> = {};
-  if (names(v.decides).length) out.decides = matchPeople(names(v.decides), known);
-  if (names(v.shops).length) out.shops = matchPeople(names(v.shops), known);
+  if (people(v.decides).length) out.decides = matchPeople(people(v.decides), known);
+  if (people(v.shops).length) out.shops = matchPeople(people(v.shops), known);
   return Object.keys(out).length ? out : null;
 }
 

@@ -2,10 +2,12 @@
 // makes its meals in one go (her morning: breakfast, the boxes and lunch); with no cook the family cooks, with less time on a
 // working day. A box that leaves early makes the morning busy. The meals made in one go are checked together: their minutes
 // against the window's. Pure: no database.
-import { norm } from "../kinds";
+import { norm, type Prep } from "../kinds";
 import { weekdayOf, type Weekday } from "../dates";
 import type { Weekly } from "../planDays";
 import type { Slot } from "../slotStore";
+import { says } from "./factors";
+import type { CookTime } from "./profile";
 import type { DishView, Meal, PrepWindow } from "./types";
 
 /** A cook as the kitchen reads her (makePlan kitchenCooks): her visits and their meals (none: every meal), her days (none: every day). */
@@ -23,14 +25,20 @@ export const FAMILY_MINUTES: Record<"working" | "free", Record<Meal, number>> = 
 export const BUSY_BELOW = 25;
 /** A box leaving before this is an early one. */
 export const EARLY_LEAVE = "09:00";
-/** Minutes to make a dish by its place on the plate; a new dish takes longer, a leftover nothing. */
+/** Minutes to make a dish by its place on the plate (its kind's estimate, also for a dish of no known kind: a main); a new
+ *  dish takes longer, a leftover nothing; the family's own time for a dish stands over the estimate. */
 const DISH_MINUTES = { staple: 15, complete: 25, main: 25, side: 5 } as const;
+/** What a dish's night-before prep says of its cooking on the day: soaked beans and marinated meat cook long. */
+const PREP_EXTRA: Partial<Record<Prep, number>> = { soak_overnight: 20, marinate: 15 };
 const NEW_EXTRA = 10;
 const WORKDAYS: Weekday[] = ["Mon", "Tue", "Wed", "Thu", "Fri"];
 const same = (a: string, b: string) => norm(a) === norm(b);
 
-export const dishMinutes = (d: DishView): number => (d.made ? 0 : DISH_MINUTES[d.role] + (d.isNew ? NEW_EXTRA : 0));
-export const mealMinutes = (ds: DishView[]): number => ds.reduce((n, d) => n + dishMinutes(d), 0);
+const estimate = (d: DishView): number => DISH_MINUTES[d.role] + (d.prep ? PREP_EXTRA[d.prep] ?? 0 : 0);
+/** The family's time for a dish: the one said of its name's word or its kind ("pasta is 15 minutes" holds for every pasta). */
+const saidMinutes = (d: DishView, times: CookTime[]): number | null => times.find((t) => says(t.dish, d))?.minutes ?? null;
+export const dishMinutes = (d: DishView, times: CookTime[] = []): number => (d.made ? 0 : (saidMinutes(d, times) ?? estimate(d)) + (d.isNew ? NEW_EXTRA : 0));
+export const mealMinutes = (ds: DishView[], times: CookTime[] = []): number => ds.reduce((n, d) => n + dishMinutes(d, times), 0);
 
 const MEAL_WORDS: [RegExp, Meal][] = [[/breakfast|nashta/i, "breakfast"], [/tiffin|box|dabba/i, "tiffin"], [/lunch/i, "lunch"], [/snack/i, "snack"], [/dinner|supper/i, "dinner"]];
 /** A slot's place in the day: a box is a tiffin; an add-on its main meal's; else its name, else its planning order. */

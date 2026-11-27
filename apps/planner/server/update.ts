@@ -26,7 +26,7 @@ import { namedIn, plainWords, whoAsked } from "./setup";
 import { done, readSnapshot, setupStatus, FIRST_PLAN_DAYS, type Missing } from "./setupStatus";
 import { addRule, commit, getSlot, listRules, listSlotDays, listSlots, upsertLibrary, upsertSlot, type Change, type Rule, type Slot } from "./slotStore";
 import { isItemsPart, isKindPart, matchDish, norm, type MealTemplate, type TemplatePart } from "./kinds";
-import { PORTION_WORDS, syncAges, changedFields, checkProfile, getProfile, HOUSE, listCooks, listProfiles, listStays, MUST_FIELDS, rederive, saveCook, savePerson, saveProfile, saveStay, setNever,
+import { PORTION_WORDS, syncAges, changedFields, checkProfile, getProfile, HOUSE, isHouseWord, listCooks, listProfiles, listStays, MUST_FIELDS, rederive, saveCook, savePerson, saveProfile, saveStay, setNever,
   stayDates, visitsIn, type DietProfile, type Said } from "./profiles";
 import { resolveTargets } from "./targets";
 import { replan, staleSlotDays, type ChangeDeps } from "./changes";
@@ -36,9 +36,10 @@ import { changeMessage, weekLink } from "./messages";
 import { getRoles, rolesOfRead, rolesSaid, saveRoles } from "./roles";
 import { saveUpdateState, updateState, type ChatLine, type Gap, type Held, type UpdateState } from "./updateState";
 import { PLATE_HINTS, type SaidSource } from "./db/constants";
-import { STYLE_PROPS, STYLE_READ, STYLE_SAID, styleChange } from "./score/feedback";
+import { STYLE_PROPS, STYLE_READ, styleChange, styleSaid } from "./score/feedback";
 import { applyProfileChanges } from "./score/profileStore";
 import type { ProfileChange } from "./score/profile";
+import { PLAN_STYLE_READ, PLAN_STYLE_SCHEMA, readPlanStyle } from "./score/setupStyle";
 
 const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
 const uniq = <T>(xs: T[]) => [...new Set(xs)];
@@ -75,6 +76,7 @@ const PROFILE_SCHEMA = {
       from: { type: "string" }, to: { type: "string" }, occasion: { type: "string" }, quote: { type: "string" } } } },
     answered: { type: "array", items: { type: "object", required: ["id", "quote"], properties: { id: { type: "string" }, quote: { type: "string" } } } },
     roles: { type: "object", properties: { decides: { type: "array", items: { type: "string" } }, shops: { type: "array", items: { type: "string" } }, quote: { type: "string" } } },
+    plan_style: PLAN_STYLE_SCHEMA,
   },
 };
 export const PROFILE_SYSTEM = `You read the new lines of an Indian family's chat with their meal planner and write down, as JSON, only what these lines say about:
@@ -85,6 +87,7 @@ export const PROFILE_SYSTEM = `You read the new lines of an Indian family's chat
 - plates: only a clear change to what every usual plate of a meal has ("add dal to every dinner", "no rice at lunch any more"): the meal, the parts to add, the parts to remove, in their words. Something more they eat at a meal ("we also have X", "sometimes Y") is no plate change: another reader adds it as a meal of its own.
 - dated: food kept off the plate only on some dates or an occasion ("no meat in Navratri", "no sweets in Lent"): who, avoid (the foods), from and to when said, the occasion's name.
 - roles: who decides the meals (decides) and who orders or buys the groceries (shops), each a list of names (the speaker by their own name), only when these lines say it; a role you write replaces the saved one.
+${PLAN_STYLE_READ}
 - answered: each open question given (open, by id) that these lines answer, with the family's words that answer it, also when the answer has nothing else to write down ("the cook handles everything, maybe we order in on a weekend"; "don't sign in to any shop now, I'll do it later" answers a question about their grocery apps).
 Rules: a person's exception is theirs only ("we're veg, eggs okay for our son": house diet veg, the son may egg). Write a field only when these lines say it; a list you write replaces the saved one, so write it whole. quote: the family's own words for each item, copied exactly. Never guess a value: what does not fit goes in words. Today's date is given; write dates from it. The saved state is given so you only write what changes.`;
 
@@ -184,8 +187,7 @@ function saveRead(tx: Db, json: unknown, lines: Line[], o: { after: boolean; by:
       ...(str(p.relationship) ? { relationship: str(p.relationship) } : {}), ...(str(p.group) ? { group: str(p.group) } : {}), said: saidFor(lines, str(p.quote)) }, o.by, o.changes);
   }
   for (const p of items("profiles")) {
-    const who = str(p.who) || HOUSE;
-    const c = checkProfile({ ...p, who: same(who, HOUSE) ? HOUSE : who });
+    const c = checkProfile(p);
     const said = saidFor(lines, str(p.quote));
     for (const m of c.musts) { out.mustsOpen.push(`${c.profile.who}: ${m}`); out.confirm.push(`${same(c.profile.who, HOUSE) ? "At home" : c.profile.who}, ${m}: which foods does that keep off the plate?`); }
     if (!same(c.profile.who, HOUSE)) savePerson(tx, { name: c.profile.who }, o.by, o.changes);
@@ -207,7 +209,7 @@ function saveRead(tx: Db, json: unknown, lines: Line[], o: { after: boolean; by:
     if (line) (o.after ? out.changed : out.saved).push(line);
   }
   for (const s of items("stays")) {
-    const who = strs(s.who), from = str(s.from), to = str(s.to) || str(s.from);
+    const who = strs(s.who).filter((w) => !isHouseWord(w)), from = str(s.from), to = str(s.to) || str(s.from);
     if (!who.length) continue;
     if (!DATE.test(from) || !DATE.test(to) || to < from) { out.confirm.push(`When ${who.length > 1 || /s$/.test(who[0]) ? "are" : "is"} ${who.join(" and ")} coming, and until when?`); continue; }
     saveStay(tx, { who, from, to, meals: strs(s.meals).length ? strs(s.meals) : null, said: saidFor(lines, str(s.quote)) }, o.by, o.changes);
@@ -229,8 +231,7 @@ function saveRead(tx: Db, json: unknown, lines: Line[], o: { after: boolean; by:
   for (const d of items("dated")) {
     const avoid = strs(d.avoid), occasion = str(d.occasion) || null, from = DATE.test(str(d.from)) ? str(d.from) : null, to = DATE.test(str(d.to)) ? str(d.to) : from;
     if (!avoid.length) continue;
-    const who = str(d.who) || null;
-    if (who) savePerson(tx, { name: who }, o.by, o.changes);
+    const who = (str(d.who) && savePerson(tx, { name: str(d.who) }, o.by, o.changes)) || null;
     addRule(tx, { hard: true, strength: "must", what: "avoid", who, items: avoid, targets: uniq(avoid.flatMap(resolveTargets).map((t) => JSON.stringify(t))).map((t) => JSON.parse(t)),
       slots: null, days: null, from_date: from, to_date: to, occasion, quote: str(d.quote) || `no ${avoid.join(", ")}`, said: saidFor(lines, str(d.quote)) } as any, o.by, o.changes);
     if (occasion && !from) out.confirm.push(`When is ${occasion} this time? I'll plan for it on those dates.`);
@@ -480,6 +481,8 @@ export async function runUpdate(deps: UpdateDeps, b: Record<string, unknown>, by
   commit(db, deps.emit, (tx, ch) => narrowNevers(tx, by, ch));
   const rolesRead = rolesOfRead(isObject(profile.json) ? profile.json.roles : null, listPeopleBrief(db).map((p) => p.name));
   const rolesLine = rolesRead ? rolesSaid(commit(db, deps.emit, (tx, ch) => saveRoles(tx, rolesRead, by, ch))) : "";
+  // How the plan should feel (design 07): the household's score profile, each change a checked step logged with their words.
+  const styleLines = applyProfileChanges(db, deps.emit, readPlanStyle(isObject(profile.json) ? profile.json.plan_style : null, listSlots(db)), by).map(styleSaid);
   const answeredWords = { ...st.answered_words, ...closeAnswered(db, deps.emit, profile.json, status0.missing, household, by) };
   held = [...held, ...saving.held];
   const mustsOpen = uniq([...(st.musts_open ?? []).filter((m) => !resolvedMust(db, m)), ...saving.mustsOpen]);
@@ -487,8 +490,8 @@ export async function runUpdate(deps: UpdateDeps, b: Record<string, unknown>, by
   const confirm = uniq([...held.map((x) => x.ask), ...saving.confirm, ...strs(setup.body.asks)]).slice(0, ASK_MAX);
   const setupSaid = (setup.body.correction ? (setup.body.changed ?? []) : (setup.body.facts ?? []).flatMap((l: unknown) => String(l).split("\n")))
     .map(str).filter((l: string) => l && !setup.body.asks?.includes(l));
-  let answer: UpdateAnswer = { ok: true, saved: after ? [] : uniq([...saving.saved, ...setupSaid, ...(rolesLine ? [rolesLine] : [])]), gaps: [], confirm,
-    changed: after ? uniq([...saving.changed, ...strs(setup.body.changed), ...(rolesLine ? [rolesLine] : [])]) : [] };
+  let answer: UpdateAnswer = { ok: true, saved: after ? [] : uniq([...saving.saved, ...setupSaid, ...(rolesLine ? [rolesLine] : []), ...styleLines]), gaps: [], confirm,
+    changed: after ? uniq([...saving.changed, ...strs(setup.body.changed), ...(rolesLine ? [rolesLine] : []), ...styleLines]) : [] };
   if (after) {
     const newStays = listStays(db).filter((s) => !staysBefore.has(s.id));
     const stayMeals = listSlotDays(db, { from: today }).filter((d) => !d.edited && d.status !== "confirmed" && newStays.some((s) => stayDates(s).includes(d.date!)
@@ -605,7 +608,7 @@ export async function runFeedback(deps: UpdateDeps, b: Record<string, unknown>, 
     else swapped.push({ date, slot: day.slot, dishes: (res.body?.slot_day?.dishes ?? []).map((y: { dish: string }) => y.dish) });
   }
   // How the plan should feel: each a small checked step of the household's score, logged with their words (design 07).
-  for (const a of applyProfileChanges(deps.db, deps.emit, styles, by)) changed.push(STYLE_SAID[a.change]);
+  for (const a of applyProfileChanges(deps.db, deps.emit, styles, by)) changed.push(styleSaid(a));
   if (swapped.length) {
     messages.unshift(swapMessage(swapped, deps.change.basePath));
     changed.push(...swapped.map(swapLine));

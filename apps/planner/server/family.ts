@@ -10,7 +10,7 @@ import { house, people } from "./db/schema";
 import { appOf, COOK_NEW_RECIPES, GROUPS, SETTINGS, SHOP_APPS, SLOTS, type GroceryApp } from "./db/constants";
 import { WEEKDAYS, type Weekday } from "./dates";
 import { commit, listRules, listSlots } from "./slotStore";
-import { listCooks, saveCook } from "./profiles";
+import { isHouseWord, listCooks, saveCook } from "./profiles";
 
 export type Db = BunSQLiteDatabase<any>;
 /** Tell live pages a row changed, and who changed it (the kit's emitChange). */
@@ -230,6 +230,7 @@ export function mountFamilyRoutes(hono: Hono<any>, db: Db, emit: Emit, opts: { a
   // stays. `usually_home: false`: in the family but at a meal only when a day adds them (parents who visit).
   write("/api/family/people", (b, by) => {
     const given = name(b.name, "name");
+    if (isHouseWord(given)) refuse(`${given} means the whole household, not one person: send a person's name`);
     const same = db.select().from(people).all().filter((p) => p.name.trim().toLowerCase() === given.toLowerCase());
     const existing = same.find((p) => p.active) ?? same[0];
     if (b.remove === true && !existing) return { status: 404, body: { reason: `nobody named ${given} is in the family` } };

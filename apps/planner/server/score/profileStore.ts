@@ -20,8 +20,8 @@ export function getScoreProfile(db: Db): ScoreProfile {
   try { return withDefaults(parse(row(db)?.profile)); } catch { return DEFAULT_PROFILE; }
 }
 
-/** One logged change: what it was, what moved. */
-export type Applied = { change: ProfileChange["change"]; moved: string[] };
+/** One logged change: the change as read, and what moved. */
+export type Applied = ProfileChange & { moved: string[] };
 
 /** Apply the family's changes in order, each one small checked step; each that moves something is saved and logged. */
 export function applyProfileChanges(db: Db, emit: Emit, changes: ProfileChange[], by: string): Applied[] {
@@ -36,7 +36,7 @@ export function applyProfileChanges(db: Db, emit: Emit, changes: ProfileChange[]
       const json = JSON.stringify(p);
       const log = tx.insert(score_log).values({ change: c.change, moved: step.moved.join("; "), quote: c.quote ?? null, profile: json, updated_by: by }).returning().get();
       ch.push(["score_log", log.id, "insert", by]);
-      out.push({ change: c.change, moved: step.moved });
+      out.push({ ...c, moved: step.moved });
     }
     if (out.length) saveProfile(tx, JSON.stringify(p), by, ch);
     return out;

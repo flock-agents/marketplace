@@ -398,3 +398,75 @@ describe("one fact, one home: reader rows a profile says already", () => {
       [{ who: "Agastya", spice: "mild" }, { who: "Appa", health: ["diabetic", "low_salt"] }]).map((r) => r.quote)).toEqual(["less spicy obviously", "less salt basically"]);
   });
 });
+
+describe("the household is never a person (owner's run, 27 Nov: the people table got a row named house)", () => {
+  it("no read makes a person of house, the family, everyone, we or us: the house's profile keeps who house", async () => {
+    const f = fake({
+      profile: () => ({ people: [{ name: "house", quote: "We're veg" }, { name: "Family", quote: "the family eats together" }],
+        profiles: [{ who: "House", diet: "veg_egg", quote: "We're veg but we eat eggs" }, { who: "the family", likes: ["paneer"], quote: "the family loves paneer" },
+          { who: "everyone", spice: "medium", quote: "everyone likes it medium spicy" }],
+        stays: [{ who: ["us"], from: "2026-12-01", to: "2026-12-03", quote: "we are away 1 to 3 Dec" }], cooks: [], plates: [],
+        dated: [{ who: "we", avoid: ["meat"], occasion: "Navratri", quote: "we skip meat in Navratri" }], roles: { decides: ["we"], shops: ["Kritika"], quote: "we decide, Kritika orders" } }),
+      reader: { home: { slots: [{ name: "Breakfast", kind: "main" }, { name: "Lunch", kind: "main" }, { name: "Dinner", kind: "main" },
+        { name: "Evening snack", kind: "custom", after: "Lunch", usual_people: ["everyone"], quote: "the family loves paneer" }] },
+        rules: { rules: [{ hard: true, what: "avoid", who: "family", items: ["mushroom"], quote: "the family eats together" }], unplaced: [] } },
+    });
+    const k = await boot({ model: f.model, now: NOW, household: async () => HOUSEHOLD });
+    const r = await k.op("update", { chat: chat(["m1", "Butler", "Tell me about food at home"],
+      ["m2", "Kritika", "We're veg but we eat eggs. the family eats together, the family loves paneer, everyone likes it medium spicy. we skip meat in Navratri. we decide, Kritika orders. we are away 1 to 3 Dec"]) });
+    expect(r.ok).toBe(true);
+    expect(k.rows("people").map((p) => p.name).sort()).toEqual(["Evani", "Kritika", "Yogesh"]);
+    expect(k.rows("profiles").map((p) => p.who)).toEqual(["house"]);
+    const house = k.rows("profiles")[0];
+    expect([house.diet, JSON.parse(house.likes), house.spice]).toEqual(["veg_egg", ["paneer"], "medium"]);
+    expect(listRules(k.kit.db).filter((x) => !x.source).map((x) => x.who)).toEqual([null, null]);
+    expect(r.confirm.some((q: string) => /Who is/.test(q))).toBe(false);
+    expect(JSON.parse(k.rows("slots").find((s) => s.name === "Evening snack").usual_people)).toEqual([]);
+    expect(JSON.parse(k.rows("house")[0].roles)).toEqual({ decides: [], shops: ["Kritika"] });
+  });
+
+  it("set_person refuses a household word", async () => {
+    const k = await boot({ now: NOW });
+    const res = await k.owner("POST", "/api/family/people", { name: "Everyone" });
+    expect(res.status).toBe(400);
+    expect(k.rows("people")).toEqual([]);
+  });
+});
+
+describe("setup writes the household's score profile from what was said (design 07)", () => {
+  const STYLE = { variety: [{ meal: "lunch", place: "high", quote: "lunch is something different every day" }, { meal: "breakfast", place: "low", quote: "breakfast is the same every day" }],
+    special_days: [{ day: "Fri", quote: "Fridays something nice" }], effort: { level: "simple", quote: "we keep it simple on weekdays" },
+    leftovers: [{ dish: "Dal", slot: "Dinner", quote: "extra dal at night for the next day" }],
+    cook_time: [{ dish: "Rajma", speed: "long", quote: "rajma takes long" }, { dish: "Pasta", minutes: 15, quote: "pasta is 15 minutes" }, { dish: "Lasagne", minutes: 90, quote: "lasagne takes ages" }] };
+  const LINE = "breakfast is the same every day, lunch is something different every day. Fridays something nice. we keep it simple on weekdays. extra dal at night for the next day. rajma takes long, pasta is 15 minutes, lasagne takes ages";
+  const dishes = { library: [["Poha", "Breakfast", "poha"], ["Rajma", "Lunch", "rajma"], ["Dal", "Dinner", "dal"], ["Pasta", "Dinner", "pasta"]] };
+
+  it("variety by meal, a special day, simple cooking, a planned leftover and cooking times: checked steps, each logged with the family's words", async () => {
+    const f = fake({ profile: () => ({ ...NONE, plan_style: STYLE }), reader: { dishes } });
+    const k = await boot({ model: f.model, now: NOW, household: async () => HOUSEHOLD });
+    const r = await k.op("update", { chat: chat(["m1", "Butler", "How do you like the week's food?"], ["m2", "Kritika", LINE]) });
+    expect(r.ok).toBe(true);
+    const { getScoreProfile, scoreLog } = await import("./score/profileStore");
+    const p = getScoreProfile(k.kit.db);
+    expect([p.variety_place.lunch, p.variety_place.breakfast, p.special_days, p.weights.ease, p.ease_cutoff, p.leftovers])
+      .toEqual(["high", "low", ["Fri"], 35, 4.5, [{ dish: "Dal", slot: "Dinner" }]]);
+    // Breakfast was low already (the default): nothing moved, nothing logged.
+    expect(scoreLog(k.kit.db).map((x) => [x.change, x.quote])).toEqual([["variety_place", "lunch is something different every day"], ["special_day", "Fridays something nice"],
+      ["too_much_work", "we keep it simple on weekdays"], ["make_extra", "extra dal at night for the next day"], ["cook_time", "rajma takes long"],
+      ["cook_time", "pasta is 15 minutes"], ["cook_time", "lasagne takes ages"]]);
+    expect(r.saved).toEqual(expect.arrayContaining(["Noted: lots of variety at lunch", "Noted: something special on Fridays", "Noted: simpler meals when time is short",
+      "Noted: rajma takes about an hour", "Noted: pasta takes about 15 minutes", "Noted: lasagne takes about 90 minutes"]));
+    // The family's cooking times stand over the estimate, for any dish their word names.
+    expect(p.cook_times).toEqual([{ dish: "Rajma", minutes: 60 }, { dish: "Pasta", minutes: 15 }, { dish: "Lasagne", minutes: 90 }]);
+  });
+
+  it("nothing said about how the plan should feel: the defaults, nothing logged", async () => {
+    const f = fake({ reader: { dishes } });
+    const k = await boot({ model: f.model, now: NOW, household: async () => HOUSEHOLD });
+    expect((await k.op("update", { chat: chat(["m1", "Butler", "What do you eat?"], ["m2", "Kritika", "poha, rajma, dal and pasta"]) })).ok).toBe(true);
+    const { getScoreProfile, scoreLog } = await import("./score/profileStore");
+    const { DEFAULT_PROFILE } = await import("./score/profile");
+    expect(getScoreProfile(k.kit.db)).toEqual(DEFAULT_PROFILE);
+    expect(scoreLog(k.kit.db)).toEqual([]);
+  });
+});

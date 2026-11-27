@@ -24,6 +24,12 @@ export type CookVisitDays = { days: Weekday[]; at?: string; meals: string[] };
 export type Cook = { id?: string; name: string | null; visits: CookVisitDays[]; makes: string[]; words: string | null; said?: Said | null };
 
 export const HOUSE = "house";
+/** The words that mean the whole household, never one person (a read once saved "house" as someone at the table). */
+const HOUSE_WORDS = new Set(["house", "household", "home", "family", "everyone", "everybody", "all", "all of us", "both of us", "we", "us", "whole family", "whole house"]);
+/** Does a name the model or a tool gave mean the whole household ("the family", "everyone", "we"): no person is made of it. */
+export const isHouseWord = (name: string): boolean => HOUSE_WORDS.has(name.trim().toLowerCase().replace(/[.!]+$/, "").replace(/^(?:the|our)\s+(?=\S)/, ""));
+/** The profile a `who` is: the house's for a household word, else the name as given. */
+export const profileWho = (who: string): string => (!who.trim() || isHouseWord(who) ? HOUSE : who.trim());
 const PROFILE_LISTS = ["may", "never", "allergies", "health", "goals", "likes", "dislikes"] as const;
 const PROFILE_FIELDS = ["diet", ...PROFILE_LISTS, "spice", "separate_plate", "portion_form", "words"] as const;
 /** The fields whose change touches a must: never changed silently after setup (update.ts asks first). */
@@ -56,7 +62,7 @@ export type Checked = { profile: DietProfile; /** values that fit no closed fiel
 export function checkProfile(p: Record<string, unknown>): Checked {
   const words: string[] = [], musts: string[] = [];
   const strs = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string" && !!x.trim()).map((x) => x.trim()) : []);
-  const out: DietProfile = { who: String(p.who ?? HOUSE).trim() || HOUSE };
+  const out: DietProfile = { who: profileWho(String(p.who ?? "")) };
   if (p.diet !== undefined) {
     const d = typeof p.diet === "string" ? canon(p.diet) : null;
     if (d === null || (DIETS as readonly string[]).includes(d)) out.diet = d as Diet | null;
@@ -139,9 +145,11 @@ export function setNever(tx: Db, who: string, never: string[], by: string, chang
   if (row) changes.push(["profiles", row.id, "update", by]);
 }
 
-/** A person, found by name or label: added when new (a label like "Parents" is their name until one is known). */
+/** A person, found by name or label: added when new (a label like "Parents" is their name until one is known). A household
+ *  word ("house", "the family", "we") is no person: nothing is saved and the answer is null. */
 export function savePerson(tx: Db, p: { name: string; label?: string | null; home?: "usually" | "visits"; relationship?: string | null; group?: string | null; age?: number | null; said?: Said | null },
-  by: string, changes: Change[]): string {
+  by: string, changes: Change[]): string | null {
+  if (!p.name.trim() || isHouseWord(p.name)) return null;
   const all = tx.select().from(people_t).all();
   const had = all.find((x) => same(x.name, p.name) || (!!x.label && same(x.label, p.name)) || (!!p.label && (same(x.name, p.label) || (!!x.label && same(x.label, p.label)))));
   const set = Object.fromEntries(Object.entries({ label: p.label, relationship: p.relationship, group: p.group, age: p.age,
@@ -170,7 +178,7 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
 /** Save a stay (the same people over the same dates is the same stay, changed); the visitors become people who visit. */
 export function saveStay(tx: Db, s: Stay, by: string, changes: Change[]): Stay {
   if (!DATE.test(s.from) || !DATE.test(s.to) || s.to < s.from) throw new Error("a stay needs from and to as YYYY-MM-DD, to on or after from");
-  const who = s.who.map((w) => savePerson(tx, { name: w, home: tx.select().from(people_t).all().some((x) => same(x.name, w) && x.usually_home !== 0) ? undefined : "visits", said: s.said }, by, changes));
+  const who = s.who.flatMap((w) => savePerson(tx, { name: w, home: tx.select().from(people_t).all().some((x) => same(x.name, w) && x.usually_home !== 0) ? undefined : "visits", said: s.said }, by, changes) ?? []);
   const had = listStays(tx).find((x) => x.from === s.from && x.to === s.to && x.who.length === who.length && x.who.every((w) => who.some((y) => same(y, w))));
   const set = { who: JSON.stringify(who), from_date: s.from, to_date: s.to, meals: s.meals?.length ? JSON.stringify(s.meals) : null, said: s.said ? JSON.stringify(s.said) : null };
   const row = had

@@ -40,7 +40,7 @@ export function prospect(o: ChooserInput, c: TemplateChoice, t: MealTemplate): M
   const peopleAt = (s: Slot) => o.days.find((x) => x.date === c.date && same(x.slot, s.name))?.people ?? [];
   const dishes = templateDishes(o.w, c.slot, t);
   const meals = [...c.day.map((x) => ({ slot: x.slot, dishes: templateDishes(o.w, x.slot, x.template) })), { slot: c.slot, dishes }];
-  const ws = dayWindows(meals.map((x) => ({ base: windowBase(o.ctx.kitchen, c.date, x.slot), prep: mealMinutes(x.dishes),
+  const ws = dayWindows(meals.map((x) => ({ base: windowBase(o.ctx.kitchen, c.date, x.slot), prep: mealMinutes(x.dishes, o.ctx.profile.cook_times),
     earlyBox: mealCategory(x.slot, slots) === "tiffin" && earlyBox(o.ctx.kitchen.weekly, day, peopleAt(x.slot)) })));
   const eaters = peopleAt(c.slot).map((name) => ({ name, plate: dishes, breaks: [], shoulds: [], relaxedBefore: false, ...foodOf(o.ctx, name) }));
   return { date: c.date, weekday: day, slot: c.slot.name, meal: mealCategory(c.slot, slots), eaters, dishes, window: ws[ws.length - 1],

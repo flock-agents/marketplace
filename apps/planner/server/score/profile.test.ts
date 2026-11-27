@@ -47,6 +47,21 @@ describe("feedback moves the profile in small steps, never past a bound", () => 
   });
 });
 
+describe("the setup's words set a meal's variety place and a dish's cooking time", () => {
+  it("a place is set as said (nothing moves when it is already so); a cooking time replaces the one said before for that dish", () => {
+    const hi = stepProfile(DEFAULT_PROFILE, { change: "variety_place", meal: "breakfast", place: "high" });
+    expect([hi.profile.variety_place.breakfast, hi.moved]).toEqual(["high", ["breakfast variety low → high"]]);
+    expect(stepProfile(DEFAULT_PROFILE, { change: "variety_place", meal: "dinner", place: "high" }).moved).toEqual([]);
+    const t1 = stepProfile(DEFAULT_PROFILE, { change: "cook_time", dish: "Rajma", minutes: 60 }).profile;
+    const t2 = stepProfile(t1, { change: "cook_time", dish: "rajma", minutes: 45 });
+    expect([t2.profile.cook_times, t2.moved]).toEqual([[{ dish: "rajma", minutes: 45 }], ["cook time: rajma 45 min"]]);
+    expect(stepProfile(t1, { change: "cook_time", dish: "Rajma", minutes: 1000 }).moved).toEqual([]);
+  });
+  it("a stored profile's cooking times are checked", () => {
+    expect(profileErrors({ ...clone(DEFAULT_PROFILE), cook_times: [{ dish: "Rajma", minutes: 1 }] })).toEqual(["cook_times: at most 30 { dish, minutes 5 to 240 }"]);
+  });
+});
+
 describe("the stored profile: defaults until changed, every change logged", () => {
   it("logs each step with what moved and the family's words; a step at a bound is not logged", async () => {
     const k = await boot();
@@ -82,7 +97,7 @@ describe("the feedback read's style items change the profile", () => {
     await k.owner("POST", "/api/slots", { name: "Lunch", kind: "main" });
     const r = await k.op("feedback", { words: said, who: "Ankita" });
     expect(r.ok).toBe(true);
-    expect(r.changed).toEqual(expect.arrayContaining(["Noted: simpler meals when time is short", "Noted: made extra, counted for the next meal"]));
+    expect(r.changed).toEqual(expect.arrayContaining(["Noted: simpler meals when time is short", "Noted: extra rajma at lunch, counted for the next meal"]));
     const p = getScoreProfile(k.kit.db);
     expect(p.weights.ease).toBe(35);
     expect(p.leftovers).toEqual([{ dish: "Rajma", slot: "Lunch" }]);

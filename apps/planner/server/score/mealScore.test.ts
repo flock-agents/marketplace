@@ -5,6 +5,7 @@ import { DEFAULT_PROFILE } from "./profile";
 import { mealWeights, scoreMeal } from "./mealScore";
 import { pickBest } from "./choose";
 import type { DishView, EaterView, MealView, Role } from "./types";
+import { dishMinutes } from "./window";
 
 const dish = (name: string, role: Role, o: Partial<DishView> = {}): DishView => ({ name, key: name.toLowerCase(), kind: null, role, isNew: false, forPeople: [], notFor: [],
   prep: null, cuisines: [], made: false, note: null, ...o });
@@ -90,5 +91,23 @@ describe("generation keeps the best valid candidate", () => {
   it("an invalid first gives way to a valid one; none valid: the least bad", () => {
     expect(pickBest([{ i: 0, s: invalid(9) }, { i: 2, s: valid(5) }])).toBe(2);
     expect(pickBest([{ i: 0, s: invalid(9, 2) }, { i: 1, s: invalid(3, 1) }])).toBe(1);
+  });
+});
+
+describe("a dish's cooking time: the kind's estimate, longer for soaked beans or marinated meat, the family's own time over both", () => {
+  it("estimates by the dish's place on the plate; an unknown dish is a main", () => {
+    expect([dishMinutes(dish("Roti", "staple")), dishMinutes(dish("Bhindi", "main")), dishMinutes(dish("Our own thing", "main")), dishMinutes(dish("Curd", "side"))]).toEqual([15, 25, 25, 5]);
+  });
+  it("a dish soaked the night before cooks longer; a planned leftover costs nothing", () => {
+    expect(dishMinutes(dish("Rajma", "main", { prep: "soak_overnight" }))).toBe(45);
+    expect(dishMinutes(dish("Idli", "complete", { prep: "ferment_overnight" }))).toBe(25);
+    expect(dishMinutes(dish("Rajma", "main", { prep: "soak_overnight", made: true }))).toBe(0);
+  });
+  it("the family's words stand: rajma takes long, pasta (any pasta) is 15 minutes; a new dish still takes a little longer", () => {
+    const said = [{ dish: "rajma", minutes: 60 }, { dish: "pasta", minutes: 15 }];
+    expect(dishMinutes(dish("Rajma masala", "main", { prep: "soak_overnight" }), said)).toBe(60);
+    expect(dishMinutes(dish("Penne arrabbiata", "complete", { kind: "Pasta" }), said)).toBe(15);
+    expect(dishMinutes(dish("Penne arrabbiata", "complete", { kind: "Pasta", isNew: true }), said)).toBe(25);
+    expect(dishMinutes(dish("Chole", "main", { prep: "soak_overnight" }), said)).toBe(45);
   });
 });

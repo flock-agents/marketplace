@@ -8,6 +8,8 @@ import { MEALS, PARTS, SCORES, type Meal, type PartName, type ScoreName } from "
 export const PLACES = ["low", "medium", "high"] as const;
 export type Place = (typeof PLACES)[number];
 export type Leftover = { dish: string; slot: string };
+/** A cooking time the family said ("pasta is 15 minutes"): a dish or kind word and its minutes, over the estimate. */
+export type CookTime = { dish: string; minutes: number };
 export type ScoreProfile = {
   /** Percent of the overall score, each WEIGHT_MIN to WEIGHT_MAX, summing to 100. */ weights: Record<PartName, number>;
   /** For each score, the factors that count and their weights (1 to FACTOR_MAX); a factor not listed does not count. */
@@ -16,12 +18,14 @@ export type ScoreProfile = {
   variety_place: Record<Meal, Place>;
   special_days: Weekday[];
   /** Learned "make extra": that dish at that meal is made extra, and the next meal counts it as made. */ leftovers: Leftover[];
+  cook_times: CookTime[];
 };
 
 export const WEIGHT_MIN = 10, WEIGHT_MAX = 50, WEIGHT_STEP = 5;
 export const CUTOFF_MIN = 2, CUTOFF_MAX = 7, CUTOFF_STEP = 0.5;
 export const FACTOR_MAX = 5;
 export const LEFTOVERS_MAX = 10;
+export const COOK_TIMES_MAX = 30, COOK_MINUTES_MIN = 5, COOK_MINUTES_MAX = 240;
 
 export const DEFAULT_PROFILE: ScoreProfile = {
   weights: { household: 20, people: 35, variety: 15, ease: 30 },
@@ -35,6 +39,7 @@ export const DEFAULT_PROFILE: ScoreProfile = {
   variety_place: { breakfast: "low", lunch: "medium", dinner: "high", tiffin: "low", snack: "low" },
   special_days: [],
   leftovers: [],
+  cook_times: [],
 };
 
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
@@ -72,6 +77,9 @@ function restErrors(p: Record<string, unknown>): string[] {
   if (!Array.isArray(p.special_days) || p.special_days.some((d) => !(WEEKDAYS as readonly string[]).includes(d as string))) errs.push("special_days: weekdays");
   if (!Array.isArray(p.leftovers) || p.leftovers.length > LEFTOVERS_MAX || p.leftovers.some((l) => !isObj(l) || typeof l.dish !== "string" || typeof l.slot !== "string"))
     errs.push(`leftovers: at most ${LEFTOVERS_MAX} { dish, slot }`);
+  if (!Array.isArray(p.cook_times) || p.cook_times.length > COOK_TIMES_MAX
+    || p.cook_times.some((t) => !isObj(t) || typeof t.dish !== "string" || !t.dish.trim() || !inBounds(t.minutes, COOK_MINUTES_MIN, COOK_MINUTES_MAX)))
+    errs.push(`cook_times: at most ${COOK_TIMES_MAX} { dish, minutes ${COOK_MINUTES_MIN} to ${COOK_MINUTES_MAX} }`);
   return errs;
 }
 
@@ -81,11 +89,15 @@ export function profileErrors(p: unknown): string[] {
   return [...weightErrors(p.weights), ...factorErrors(p.factors), ...restErrors(p)];
 }
 
-/** What the family's feedback can change, each in one small step. */
-export const PROFILE_CHANGES = ["too_much_work", "happy_to_cook_more", "too_repetitive", "person_unhappy", "make_extra", "special_day", "not_special", "reset"] as const;
+/** What the family's words can change, each in one small step; `variety_place` sets a meal's place and `cook_time` a dish's
+ *  cooking time as the family said them. */
+export const PROFILE_CHANGES = ["too_much_work", "happy_to_cook_more", "too_repetitive", "person_unhappy", "make_extra", "special_day", "not_special", "variety_place",
+  "cook_time", "reset"] as const;
 export type ProfileChangeKind = (typeof PROFILE_CHANGES)[number];
-/** One change as read from the family's words; `meal`: the meal it is about, when said. */
-export type ProfileChange = { change: ProfileChangeKind; meal?: Meal | null; slot?: string | null; dish?: string | null; day?: Weekday | null; quote?: string | null };
+/** One change as read from the family's words; `meal`: the meal it is about, when said; `place`: the variety place it sets;
+ *  `minutes`: the dish's cooking time. */
+export type ProfileChange = { change: ProfileChangeKind; meal?: Meal | null; slot?: string | null; dish?: string | null; day?: Weekday | null; place?: Place | null;
+  minutes?: number | null; quote?: string | null };
 /** A step taken: the profile after it and what moved, in words (empty: nothing could move, at a bound or nothing given). */
 export type Step = { profile: ScoreProfile; moved: string[] };
 
@@ -119,12 +131,26 @@ function placeUp(p: ScoreProfile, meal: Meal | null | undefined): string | null 
   p.variety_place[meal] = PLACES[i + 1];
   return `${meal} variety ${PLACES[i]} → ${PLACES[i + 1]}`;
 }
+function setPlace(p: ScoreProfile, meal: Meal | null | undefined, place: Place | null | undefined): string | null {
+  if (!meal || !place || p.variety_place[meal] === place) return null;
+  const was = p.variety_place[meal];
+  p.variety_place[meal] = place;
+  return `${meal} variety ${was} → ${place}`;
+}
 function addLeftover(p: ScoreProfile, dish: string | null | undefined, slot: string | null | undefined): string | null {
   if (!dish?.trim() || !slot?.trim()) return null;
   const l = { dish: dish.trim(), slot: slot.trim() };
   if (p.leftovers.some((x) => x.dish.toLowerCase() === l.dish.toLowerCase() && x.slot.toLowerCase() === l.slot.toLowerCase())) return null;
   p.leftovers = [...p.leftovers, l].slice(-LEFTOVERS_MAX);
   return `make extra: ${l.dish} at ${l.slot}`;
+}
+/** A dish's cooking time as said, in place of one said before for it (the newest of COOK_TIMES_MAX kept). */
+function setCookTime(p: ScoreProfile, dish: string | null | undefined, minutes: number | null | undefined): string | null {
+  if (!dish?.trim() || !inBounds(minutes, COOK_MINUTES_MIN, COOK_MINUTES_MAX)) return null;
+  const t = { dish: dish.trim(), minutes: Math.round(minutes) };
+  if (p.cook_times.some((x) => x.dish.toLowerCase() === t.dish.toLowerCase() && x.minutes === t.minutes)) return null;
+  p.cook_times = [...p.cook_times.filter((x) => x.dish.toLowerCase() !== t.dish.toLowerCase()), t].slice(-COOK_TIMES_MAX);
+  return `cook time: ${t.dish} ${t.minutes} min`;
 }
 function setDay(p: ScoreProfile, day: Weekday | null | undefined, on: boolean): string | null {
   if (!day || p.special_days.includes(day) === on) return null;
@@ -140,6 +166,8 @@ const STEPS: Record<ProfileChangeKind, (p: ScoreProfile, c: ProfileChange) => (s
   make_extra: (p, c) => [addLeftover(p, c.dish, c.slot)],
   special_day: (p, c) => [setDay(p, c.day, true)],
   not_special: (p, c) => [setDay(p, c.day, false)],
+  variety_place: (p, c) => [setPlace(p, c.meal, c.place)],
+  cook_time: (p, c) => [setCookTime(p, c.dish, c.minutes)],
   reset: () => ["back to the defaults"],
 };
 
