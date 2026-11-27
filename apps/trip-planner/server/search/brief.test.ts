@@ -82,7 +82,7 @@ describe("one copy per trip", () => {
   const book = (kit: any) => kit.db.insert(schema.bookings).values({ kind: "stay", provider: "Tea Valley", ref: "TV1", key: "tea valley:TV1", updated_by: "agent:a" }).run();
   const option = (kit: any) => kit.db.insert(schema.candidates).values({ kind: "stay", name: "Misty Hills", run_id: "r1", updated_by: "agent:a" }).run();
   const stop = (kit: any) => kit.db.insert(schema.stops).values({ day: "2026-12-20", kind: "stay", title: "Tea Valley Resort", updated_by: "agent:a" }).run();
-  const OTHER = "This Trip Planner is for Munnar, 20 Dec–24 Dec and already has bookings. Varkala is another trip: ask the Flock Assistant to install a new Trip Planner for it, and save the brief there.";
+  const OTHER = "This Trip Planner is for Munnar, 20 Dec–24 Dec and already has bookings. Varkala is another trip: ask the Flock Assistant to install a new Trip Planner named for that trip (\"Varkala trip\", never \"Trip Planner\"), and save the brief there.";
 
   it("a copy with bookings refuses another place, and keeps its brief", async () => {
     const { post, get, kit } = await boot();
@@ -128,7 +128,7 @@ describe("one copy per trip", () => {
     book(kit);
     const r = await post({ start_date: "2027-03-01", end_date: "2027-03-05" });
     expect(r.status).toBe(409);
-    expect((await r.json() as any).say).toBe("This Trip Planner is for Munnar, 20 Dec–24 Dec and already has bookings. 1 Mar–5 Mar is another trip: ask the Flock Assistant to install a new Trip Planner for it, and save the brief there.");
+    expect((await r.json() as any).say).toBe("This Trip Planner is for Munnar, 20 Dec–24 Dec and already has bookings. 1 Mar–5 Mar is another trip: ask the Flock Assistant to install a new Trip Planner named for that trip (\"1 Mar–5 Mar trip\", never \"Trip Planner\"), and save the brief there.");
   });
   it("a new place on an empty copy starts a fresh brief: unsent fields and things to do are cleared, and named", async () => {
     const { post, get, hono } = await boot();

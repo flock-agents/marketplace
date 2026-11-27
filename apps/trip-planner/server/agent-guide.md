@@ -3,7 +3,7 @@
 This app holds one trip: stops on an itinerary and a map, and the bookings behind them.
 
 ## One copy per trip
-This copy is for one trip: one place, one set of dates. Another trip (somewhere else, or other dates) needs its own copy: ask the Flock Assistant to install a new Trip Planner for it, and plan it there. Never write a second trip into this one.
+This copy is for one trip: one place, one set of dates. Another trip (somewhere else, or other dates) needs its own copy: ask the Flock Assistant to install a new Trip Planner named for that trip ("Varkala trip", "Goa, 20–24 Dec"; never just "Trip Planner", which is taken), and plan it there. Never write a second trip into this one.
 
 - When `set_brief` refuses with code `OTHER_TRIP`, its line says which trip this copy is for. Do not send that line to the person: ask the Flock Assistant to install a new Trip Planner for the new trip, then save the brief in the new copy.
 - A new place on a copy with nothing in it yet starts a fresh brief: fields not sent in the same call are cleared, and `cleared` names them. Send again only what the person said still holds for this trip (children, sites, budgets); ask for the rest.

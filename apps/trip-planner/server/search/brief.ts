@@ -144,7 +144,7 @@ export function setBrief(kit: Pick<Kit, "db" | "emitChange"> & Partial<Pick<Kit,
       const other = placeChanges ? newPlace : dates.start_date && dates.end_date ? `${shortDate(dates.start_date)}–${shortDate(dates.end_date)}` : "That";
       return {
         ok: false, code: "OTHER_TRIP",
-        say: `This Trip Planner is for ${oldPlace ?? "another trip"}${when} and already has ${holds}. ${other} is another trip: ask the Flock Assistant to install a new Trip Planner for it, and save the brief there.`,
+        say: `This Trip Planner is for ${oldPlace ?? "another trip"}${when} and already has ${holds}. ${other} is another trip: ask the Flock Assistant to install a new Trip Planner named for that trip ("${other} trip", never "Trip Planner"), and save the brief there.`,
       };
     }
   }
