@@ -21,7 +21,7 @@
 // stays with `not_for` them and they get their own item for that part. A dish whose fit for a rule is not known is planned
 // and asked (res.unknowns), never kept from anyone. A rule broken only by an ingredient the dish can be made without is a
 // note, never a block (planChecks.leaveOutNotes). Pure and deterministic: no database, no model, ties broken by date and slot.
-import { CATALOG, catalogContains, catalogItem, catalogKind, norm, suggestable, suggestMeals, type CatalogItem, type MealKind, type MealTemplate, isItemsPart, isKindPart, isLinkedPart, mealKinds,
+import { CATALOG, catalogContains, catalogItem, catalogKind, norm, prepOf, suggestable, suggestMeals, type CatalogItem, type MealKind, type MealTemplate, isItemsPart, isKindPart, isLinkedPart, mealKinds,
   type KindPart, type LinkedPart, type TemplatePart, plainPlates } from "./kinds";
 import { INSTEAD_STEP, TEMPLATE_DAYS } from "./db/constants";
 import { addDays, weekdayOf, type Weekday } from "./dates";
@@ -60,6 +60,8 @@ export type FillInput = {
   /** The meals the family said to suggest dishes for, knowing none of theirs (make_plan suggest_new): a kind part's catalog
    *  items there are new, never counted as theirs. */
   suggested?: string[];
+  /** The day the plan is made: a dish that needs the night before (kinds.ts prepOf) goes only on later days. */
+  today?: string;
 };
 export type FillResult = {
   /** Each planned slot-day's plate, by slotDayKey. */ plates: Map<string, FilledDish[]>;
@@ -658,12 +660,13 @@ export function fillWeek(input: FillInput): FillResult {
     if (input.newCap != null && distinctNew.size >= input.newCap && !suggestedAt({ name: d.slot })) return false;
     return !share || newCount < newMax;
   };
-  /** May an item go on this plate today: not on it already, within the family's own words for it (its days, how often), not
+  /** May an item go on this plate today: not on it already, not on the day the plan is made when it needs the night before, within the family's own words for it (its days, how often), not
    *  at another meal today, not yesterday (unless `next`), not had this week (unless `repeat`). */
   const fits = (s: Slot, d: PlanDay, plate: Plate, it: Item, o: Opts, loose = false): boolean => {
     if (plate.some((x) => x.key === it.key)) return false;
     if (noAgain.has(it.key)) return false;
     const row = it.family ? rowAt(s.name, it.key) : undefined;
+    if (input.today && d.date <= input.today && prepOf({ name: it.name, ...(row ?? it.row) })) return false;
     if (row?.days?.length && !row.days.includes(weekdayOf(d.date))) return false;
     // The family's words on it (its own row's): their count at this meal and across the meals (class 2).
     if (!loose && saidRowsAt(s.name, it).some((l) => l.max != null && !wordsAllow(s.name, { ...l, days: null }, d.date, limitUse))) return false;

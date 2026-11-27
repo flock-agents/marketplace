@@ -437,6 +437,16 @@ describe("the reminder", () => {
     expect(stockBlock(five.slice(0, 2), "s")).toMatchObject({ type: "Questions", children: [{ props: { tab: "Atta" } }, { props: { tab: "Toor dal" } }] });
   });
 
+  it("the evening names what tomorrow's dishes need tonight; the afternoon never does (design C6)", async () => {
+    const k = await start({ lunch: [{ name: "Rajma", for: ["everyone"], ingredients: [{ item: "rajma", amount: 250, unit: "g" }] }] });
+    // No meals are set up here, so the meal is said as planned ("Lunch"); a main meal set up is said in lower case.
+    const r = await k.reminder("evening");
+    expect(r.prep).toEqual([{ dish: "Rajma", meal: "Lunch", prep: "soak_overnight" }]);
+    expect(r.text.split("\n").slice(0, 3)).toEqual(["Tomorrow: poha · Rajma", "Tonight: soak the rajma for Lunch tomorrow.", "Do you have rajma?"]);
+    k.clock(24, 15);
+    expect((await k.reminder("afternoon")).prep).toEqual([]);
+  });
+
   it("nothing to say is empty", async () => {
     const k = await start({ regulars: false, history: false, plan: false });
     const r = await k.reminder("evening");

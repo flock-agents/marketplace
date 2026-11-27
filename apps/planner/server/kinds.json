@@ -87,6 +87,7 @@
             }
           ],
           "suggest": true,
+          "prep": "ferment_overnight",
           "sub": "Idli"
         },
         {
@@ -164,6 +165,7 @@
             }
           ],
           "suggest": false,
+          "prep": "ferment_overnight",
           "sub": "Idli"
         },
         {
@@ -194,6 +196,7 @@
             }
           ],
           "suggest": false,
+          "prep": "ferment_overnight",
           "sub": "Idli"
         },
         {
@@ -228,6 +231,7 @@
             }
           ],
           "suggest": true,
+          "prep": "ferment_overnight",
           "sub": "Idli"
         },
         {
@@ -253,6 +257,7 @@
             }
           ],
           "suggest": true,
+          "prep": "ferment_overnight",
           "sub": "Idli"
         },
         {
@@ -319,6 +324,7 @@
             }
           ],
           "suggest": false,
+          "prep": "ferment_overnight",
           "sub": "Idli"
         },
         {
@@ -362,6 +368,7 @@
             }
           ],
           "suggest": false,
+          "prep": "ferment_overnight",
           "sub": "Idli"
         }
       ],
@@ -430,6 +437,7 @@
           ],
           "diet": "veg",
           "suggest": true,
+          "prep": "ferment_overnight",
           "sub": "Dosa"
         },
         {
@@ -468,6 +476,7 @@
           ],
           "diet": "veg",
           "suggest": true,
+          "prep": "ferment_overnight",
           "sub": "Dosa"
         },
         {
@@ -521,6 +530,7 @@
           ],
           "diet": "veg",
           "suggest": true,
+          "prep": "ferment_overnight",
           "sub": "Dosa"
         },
         {
@@ -553,6 +563,7 @@
           ],
           "diet": "veg",
           "suggest": true,
+          "prep": "ferment_overnight",
           "sub": "Dosa"
         },
         {
@@ -593,6 +604,7 @@
           ],
           "diet": "veg",
           "suggest": true,
+          "prep": "ferment_overnight",
           "sub": "Dosa"
         },
         {
@@ -631,6 +643,7 @@
           ],
           "diet": "veg",
           "suggest": true,
+          "prep": "ferment_overnight",
           "sub": "Dosa"
         },
         {
@@ -711,6 +724,7 @@
           ],
           "diet": "veg",
           "suggest": false,
+          "prep": "ferment_overnight",
           "sub": "Dosa"
         },
         {
@@ -831,6 +845,7 @@
           ],
           "diet": "veg",
           "suggest": false,
+          "prep": "ferment_overnight",
           "sub": "Dosa"
         },
         {
@@ -868,6 +883,7 @@
           ],
           "diet": "egg",
           "suggest": true,
+          "prep": "ferment_overnight",
           "sub": "Dosa"
         },
         {
@@ -1134,6 +1150,7 @@
           ],
           "diet": "veg",
           "suggest": true,
+          "prep": "ferment_overnight",
           "sub": "Dosa"
         },
         {
@@ -1166,6 +1183,7 @@
           ],
           "diet": "veg",
           "suggest": true,
+          "prep": "ferment_overnight",
           "sub": "Dosa"
         },
         {
@@ -1209,6 +1227,7 @@
           ],
           "diet": "veg",
           "suggest": true,
+          "prep": "ferment_overnight",
           "sub": "Dosa"
         },
         {
@@ -1242,6 +1261,7 @@
           ],
           "diet": "veg",
           "suggest": false,
+          "prep": "ferment_overnight",
           "sub": "Dosa"
         },
         {
@@ -1310,6 +1330,7 @@
           ],
           "diet": "veg",
           "suggest": true,
+          "prep": "ferment_overnight",
           "sub": "Dosa"
         }
       ],
@@ -3447,6 +3468,7 @@
             }
           ],
           "suggest": true,
+          "prep": "ferment_overnight",
           "sub": "Appam"
         },
         {
@@ -3475,6 +3497,7 @@
             }
           ],
           "suggest": true,
+          "prep": "ferment_overnight",
           "sub": "Appam"
         },
         {
@@ -6338,6 +6361,7 @@
             }
           ],
           "suggest": true,
+          "prep": "ferment_overnight",
           "sub": "Dhokla"
         },
         {
@@ -6546,6 +6570,7 @@
             }
           ],
           "suggest": true,
+          "prep": "ferment_overnight",
           "sub": "Dhokla"
         },
         {
@@ -6617,6 +6642,7 @@
             }
           ],
           "suggest": true,
+          "prep": "ferment_overnight",
           "sub": "Dhokla"
         }
       ],
@@ -8467,6 +8493,7 @@
           ],
           "suggest": true,
           "regional": true,
+          "prep": "soak_overnight",
           "sub": "Dal"
         },
         {
@@ -9124,6 +9151,7 @@
             }
           ],
           "suggest": true,
+          "prep": "soak_overnight",
           "sub": "Rajma/Chole"
         },
         {
@@ -9159,6 +9187,7 @@
           ],
           "suggest": true,
           "regional": true,
+          "prep": "soak_overnight",
           "sub": "Rajma/Chole"
         },
         {
@@ -9196,6 +9225,7 @@
             }
           ],
           "suggest": true,
+          "prep": "soak_overnight",
           "sub": "Rajma/Chole"
         },
         {
@@ -9228,6 +9258,7 @@
           ],
           "suggest": true,
           "regional": true,
+          "prep": "soak_overnight",
           "sub": "Rajma/Chole"
         },
         {
@@ -9259,6 +9290,7 @@
             }
           ],
           "suggest": true,
+          "prep": "soak_overnight",
           "sub": "Rajma/Chole"
         },
         {
@@ -9291,6 +9323,7 @@
             }
           ],
           "suggest": true,
+          "prep": "soak_overnight",
           "sub": "Rajma/Chole"
         },
         {
@@ -9319,6 +9352,7 @@
             }
           ],
           "suggest": true,
+          "prep": "soak_overnight",
           "sub": "Rajma/Chole"
         },
         {
@@ -9356,6 +9390,7 @@
           ],
           "suggest": true,
           "regional": true,
+          "prep": "soak_overnight",
           "sub": "Rajma/Chole"
         },
         {
@@ -9388,6 +9423,7 @@
             }
           ],
           "suggest": true,
+          "prep": "soak_overnight",
           "sub": "Rajma/Chole"
         },
         {
@@ -9420,6 +9456,7 @@
             }
           ],
           "suggest": true,
+          "prep": "soak_overnight",
           "sub": "Rajma/Chole"
         },
         {
@@ -9453,6 +9490,7 @@
           ],
           "suggest": true,
           "regional": true,
+          "prep": "soak_overnight",
           "sub": "Rajma/Chole"
         },
         {
@@ -9488,6 +9526,7 @@
           ],
           "suggest": true,
           "regional": true,
+          "prep": "soak_overnight",
           "sub": "Rajma/Chole"
         },
         {
@@ -9513,6 +9552,7 @@
           ],
           "suggest": true,
           "regional": true,
+          "prep": "soak_overnight",
           "sub": "Rajma/Chole"
         },
         {
@@ -19092,6 +19132,7 @@
             }
           ],
           "suggest": false,
+          "prep": "marinate",
           "sub": "Fry/Dry"
         },
         {
@@ -19129,6 +19170,7 @@
             }
           ],
           "suggest": false,
+          "prep": "marinate",
           "sub": "Fry/Dry"
         }
       ],
@@ -25053,6 +25095,7 @@
             }
           ],
           "suggest": true,
+          "prep": "soak_overnight",
           "sub": "Chaat"
         },
         {
@@ -25222,6 +25265,7 @@
             }
           ],
           "suggest": true,
+          "prep": "soak_overnight",
           "sub": "Sundal"
         },
         {
@@ -25269,6 +25313,7 @@
             }
           ],
           "suggest": true,
+          "prep": "soak_overnight",
           "sub": "Sundal"
         },
         {
@@ -25291,6 +25336,7 @@
             }
           ],
           "suggest": true,
+          "prep": "soak_overnight",
           "sub": "Sundal"
         },
         {
@@ -25313,6 +25359,7 @@
             }
           ],
           "suggest": true,
+          "prep": "soak_overnight",
           "sub": "Sundal"
         }
       ],

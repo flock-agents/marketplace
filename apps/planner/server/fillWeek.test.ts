@@ -25,11 +25,11 @@ const rule = (o: Partial<Rule>): Rule => ({ id: `r${Math.random()}`, hard: true,
 const seed = (rows: string[][]): HistoryRow[] => rows.map((r) => ({ date: null, status: "confirmed", skip: null, dishes: r.map((d) => ({ dish: d })) }) as HistoryRow);
 
 function run(o: { slots: Slot[]; library: LibraryDish[]; people?: string[]; rules?: Rule[]; history?: Record<string, HistoryRow[]>; cuisines?: string[]; newCap?: number | null;
-  days?: PlanDay[]; visits?: Visit[] }): FillResult & { at: (date: string, slot: string) => string[]; dishAt: (date: string, slot: string, name: string) => { not_for: string[]; note: string | null; new: boolean } | undefined } {
+  days?: PlanDay[]; visits?: Visit[]; today?: string }): FillResult & { at: (date: string, slot: string) => string[]; dishAt: (date: string, slot: string, name: string) => { not_for: string[]; note: string | null; new: boolean } | undefined } {
   const people = o.people ?? ["Asha", "Ravi"];
   const days = o.days ?? o.slots.flatMap((s) => WEEK.map((d) => day(d, s.name, people)));
   const input: FillInput = { days, slots: o.slots, library: o.library, rules: o.rules ?? [], history: new Map(Object.entries(o.history ?? {}).map(([k, v]) => [k.toLowerCase(), v])),
-    cuisines: o.cuisines ?? [], newCap: o.newCap ?? null, ...(o.visits ? { visits: o.visits } : {}) };
+    cuisines: o.cuisines ?? [], newCap: o.newCap ?? null, ...(o.visits ? { visits: o.visits } : {}), ...(o.today ? { today: o.today } : {}) };
   const r = fillWeek(input);
   const at = (date: string, s: string) => (r.plates.get(slotDayKey(date, s)) ?? []).map((x) => x.name);
   const dishAt = (date: string, s: string, name: string) => (r.plates.get(slotDayKey(date, s)) ?? []).find((x) => x.name === name);
@@ -1223,5 +1223,25 @@ describe("a staple's said frequency (owner, 27 Nov: \"roti every day, rice once 
       expect(r.at(d, "Lunch")).toContain("Phulka");
       for (const kind of ["Dal", "Sabzi"]) expect(r.at(d, "Lunch").some((x) => r.places.get(dishKey(x))?.kind === kind), `${d} ${kind}`).toBe(true);
     }
+  });
+});
+
+describe("a dish that needs the night before (design C6)", () => {
+  const slots = [slot("Lunch", { templates: [T({ kind: "Roti" }, { kind: "Dal" })] })];
+  const lib = [dish("Phulka", "Lunch", "Roti"), dish("Rajma", "Lunch", "Dal"), dish("Moong dal", "Lunch", "Dal"), dish("Toor dal", "Lunch", "Dal")];
+  it("is never planned on the day the plan is made; it comes on a later day", () => {
+    expect(run({ slots, library: lib }).at(WEEK[0], "Lunch")).toContain("Rajma");
+    const r = run({ slots, library: lib, today: WEEK[0] });
+    expect(r.at(WEEK[0], "Lunch")).not.toContain("Rajma");
+    expect(WEEK.slice(1).some((d) => r.at(d, "Lunch").includes("Rajma"))).toBe(true);
+  });
+  it("a plan made the day before may have it the next day: tonight is the night before", () => {
+    const days = WEEK.slice(1).map((d) => day(d, "Lunch", ["Asha", "Ravi"]));
+    expect(run({ slots, library: lib, days, today: WEEK[0] }).at(WEEK[1], "Lunch")).toContain("Rajma");
+  });
+  it("the family's own dish's prep counts too", () => {
+    const own = [dish("Phulka", "Lunch", "Roti"), dish("Nani's beans", "Lunch", "Dal", { prep: "soak_overnight" }), dish("Moong dal", "Lunch", "Dal")];
+    const r = run({ slots, library: own, today: WEEK[0] });
+    expect(r.at(WEEK[0], "Lunch")).toEqual(["Phulka", "Moong dal"]);
   });
 });

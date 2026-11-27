@@ -13,7 +13,11 @@ import type { Weekday } from "./dates";
 export type CatalogIngredient = { name: string; main: boolean };
 /** `contains` is derived from all its ingredients, `contains_main` from its main ones (scripts/kinds/ingredients.js). */
 export type CatalogItem = { name: string; aka?: string[]; cuisines?: string[]; contains: string[]; contains_main: string[]; ingredients: CatalogIngredient[];
-  suggest: boolean; regional?: boolean; /** Not counted for a cook's visit cap (owner decision OD6, 26 Nov): a no-cook extra (salad, cut fruit, boiled eggs) or plain paratha. */ capFree?: boolean; sub: string; diet?: string; meals?: string[] };
+  suggest: boolean; regional?: boolean; /** Not counted for a cook's visit cap (owner decision OD6, 26 Nov): a no-cook extra (salad, cut fruit, boiled eggs) or plain paratha. */ capFree?: boolean; sub: string; diet?: string; meals?: string[];
+  /** What it needs the night before (design C6): never planned for the day the plan is made. */ prep?: Prep };
+/** The night-before steps a dish can need. */
+export const PREPS = ["soak_overnight", "ferment_overnight", "set_curd", "marinate"] as const;
+export type Prep = (typeof PREPS)[number];
 /** `bare`: the one dish a family means by the word alone ("dosa" is Plain dosa), or null when the word is a category that rotates through the items. */
 export type CatalogSub = { name: string; aka: string[]; cuisines: string[]; meals: string[]; bare: string | null };
 export type CatalogKind = { name: string; aka: string[]; cuisines: string[]; meals: string[]; staple: boolean; part: string; diet: string; bare: string | null;
@@ -87,6 +91,13 @@ export const catalogItem = (name: string): { kind: CatalogKind; item: CatalogIte
   }
   return byItemName.get(norm(name)) ?? null;
 };
+
+/** What a dish needs the night before: its own row's `prep`, else its catalog item's (the row's `catalog_item`, else the item
+ *  of its exact name). Null when it needs nothing. */
+export function prepOf(dish: { name: string; prep?: string | null; catalog_item?: string | null }): Prep | null {
+  if ((PREPS as readonly string[]).includes(dish.prep ?? "")) return dish.prep as Prep;
+  return catalogItem(dish.catalog_item ?? dish.name)?.item.prep ?? null;
+}
 
 /** The dish a bare word means: the sub-kind's when one is given and has one, else the kind's. Null for a category word (upma, sabzi,
  *  gravy: it rotates through the catalog), for a staple (its everyday item is `contentsItem`'s) and for a kind the catalog lacks. */
