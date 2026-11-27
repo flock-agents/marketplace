@@ -25,7 +25,7 @@ function fake(a: Answers) {
     if (purpose.includes("plan feedback")) return ok(a.feedback ? a.feedback(user) : { items: [] });
     if (purpose === "setup: the home") return ok(a.reader?.home ?? { slots: [{ name: "Breakfast", kind: "main" }, { name: "Lunch", kind: "main" }, { name: "Dinner", kind: "main" }] });
     if (purpose === "setup: the food rules") return ok(a.reader?.rules ?? { rules: [], unplaced: [] });
-    if (purpose === "setup: the dishes") return ok(a.reader?.dishes ?? { library: [["Poha", "Breakfast", "poha"], ["Dal", "Lunch", "dal"], ["Roti", "Dinner", "roti"]], seed: [] });
+    if (purpose === "setup: the dishes") return ok(a.reader?.dishes ?? { library: [["Poha", "Breakfast", "poha"], ["Dal", "Lunch", "dal"], ["Roti", "Dinner", "roti"]] });
     if (purpose.includes("often")) return ok({ often: [] });
     if (purpose.includes("contain")) return ok(Object.fromEntries((user.dishes ?? []).map((d: string) => [d, Object.fromEntries((user.tags ?? []).map((t: string) => [t, false]))])));
     if (purpose.includes("kinds")) return ok({ dishes: [] });
@@ -37,7 +37,7 @@ const chat = (...lines: [string, string, string][]) => lines.map(([id, who, text
 
 describe("update during setup", () => {
   it("only a name said: saved holds nothing (no default people, cook or meals), the dishes question is in confirm (real run, 27 Nov)", async () => {
-    const f = fake({ reader: { dishes: { library: [], seed: [] } } });
+    const f = fake({ reader: { dishes: { library: [] } } });
     const k = await boot({ model: f.model, now: NOW, household: async () => ({ "household.people": [{ name: "Shiva", relation: "self", group: "adult" }] }) });
     const r = await k.op("update", { chat: chat(["m1", "Butler", "Should I call you Shiva?"], ["m2", "Shiva", "Yeah Shiva is fine. Let's start with meals planning"]) });
     expect(r.ok).toBe(true);

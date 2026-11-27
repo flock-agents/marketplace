@@ -18,7 +18,7 @@ const fake = (profile: () => ModelResult) => async (req: ModelRequest): Promise<
   if (purpose.includes("people, profiles")) return profile();
   if (purpose === "setup: the home") return ok({ slots: [{ name: "Breakfast", kind: "main" }, { name: "Lunch", kind: "main" }, { name: "Dinner", kind: "main" }] });
   if (purpose === "setup: the food rules") return ok({ rules: [], unplaced: [] });
-  if (purpose === "setup: the dishes") return ok({ library: [], seed: [] });
+  if (purpose === "setup: the dishes") return ok({ library: [] });
   return { ok: false, code: "unavailable", message: `no fake for ${purpose}` };
 };
 
