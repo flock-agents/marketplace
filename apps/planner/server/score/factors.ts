@@ -14,6 +14,8 @@ const clamp = (x: number) => Math.max(0, Math.min(10, Math.round(x * 10) / 10));
 const m = (value: number, reason: string): Measure => ({ value: clamp(value), reason });
 const names = (ds: DishView[]) => ds.map((d) => d.name).join(", ");
 
+/** How much a goal kept at another meal that day or the day before counts at a meal that does not keep it. */
+const NEAR_SHARE = 0.5;
 /** How easy a number of dishes to make is: one or none 10, then falling. */
 const EASE_BY_COUNT = [10, 10, 8, 5, 3, 1];
 /** A side (curd, a chutney) is half a dish to make. */
@@ -29,18 +31,34 @@ const GOALS: Record<string, { kinds: string[]; words: string[] }> = {
   high_fibre: { kinds: ["Sabzi", "Salad", "Dal", "Porridge", "Sundal"], words: ["millet", "ragi", "oats"] },
 };
 
+/** The sides that keep a goal on a lunch or dinner plate, in the order they take turns (owner, 28 Nov: "extra protein like
+ *  paneer or dal on the side"); each keeps its goal by GOALS. */
+export const GOAL_SIDES: Record<string, { kind: string; sub?: string }[]> = {
+  high_protein: [{ kind: "Dal", sub: "Dal" }, { kind: "Gravy", sub: "Paneer" }, { kind: "Raita" }, { kind: "Egg", sub: "Egg curry" }],
+  high_calorie: [{ kind: "Gravy", sub: "Paneer" }],
+};
+
 /** Does a word the family said ("paneer", "dosa") name this dish: a whole word of its name, or its kind. */
-export function says(word: string, d: DishView): boolean {
+export function says(word: string, d: Pick<DishView, "name" | "kind">): boolean {
   const w = norm(word);
   return !!w && (` ${norm(d.name)} `.includes(` ${w} `) || (!!d.kind && norm(d.kind) === w));
 }
-const hitsGoal = (goal: string, d: DishView) => !!GOALS[goal] && (GOALS[goal].kinds.some((k) => !!d.kind && norm(k) === norm(d.kind)) || GOALS[goal].words.some((w) => says(w, d)));
+/** Does a dish keep a goal: a kind or a word of the goal's (GOALS). */
+export const keepsGoal = (goal: string, d: Pick<DishView, "name" | "kind">) => !!GOALS[goal] && (GOALS[goal].kinds.some((k) => !!d.kind && norm(k) === norm(d.kind)) || GOALS[goal].words.some((w) => says(w, d)));
 const isSpecial = (d: DishView) => d.isNew || (!!d.kind && (SPECIAL_KINDS.includes(norm(d.kind)) || catalogKind(d.kind)?.part === "sweet"));
 const since = (days: number | null, gap: number, what: string): Measure =>
   days === null || days > gap ? m(10, `${what} not within ${gap} day${gap === 1 ? "" : "s"}`) : m((10 * (days - 1)) / gap, `${what} ${days} day${days === 1 ? "" : "s"} ago`);
 
+/** A home's everyday foods (owner, 28 Nov): dal comes to an Indian home's lunch or dinner every couple of days; a home that eats
+ *  eggs has an egg dish every few days, where everyone at the meal may. `every`: the most days between two. Not a rule: a
+ *  measure of how the week feels. */
+export const REGULARS: { kind: string; meals: readonly string[]; every: number; eggs?: true }[] = [
+  { kind: "Dal", meals: ["lunch", "dinner"], every: 2 },
+  { kind: "Egg", meals: ["breakfast", "lunch", "dinner"], every: 3, eggs: true },
+];
+
 export const FACTOR_IDS = ["dishes_to_make", "new_dishes", "shared_dishes", "staple_swap", "prep_fit", "overnight_prep", "meal_repeat", "category_repeat",
-  "special_day", "cuisine_match", "frequency_fit", "likes", "dislikes", "shoulds", "goals", "liked_back"] as const;
+  "special_day", "cuisine_match", "frequency_fit", "regulars", "likes", "dislikes", "shoulds", "goals", "liked_back"] as const;
 export type FactorId = (typeof FACTOR_IDS)[number];
 
 export const FACTORS: Record<FactorId, Factor> = {
@@ -93,6 +111,12 @@ export const FACTORS: Record<FactorId, Factor> = {
     const by = over.reduce((n, f) => n + f.had - f.max, 0);
     return m(10 - 4 * by, over.length ? `more often than said: ${over.map((f) => `${f.dish} ${f.had}×`).join(", ")}` : "as often as said");
   } },
+  regulars: { scores: ["household", "variety"], about: "the home's everyday foods often enough (dal every couple of days, eggs every few)", meal: (x) => {
+    const rs = x.regulars ?? [];
+    if (!rs.length) return null;
+    const value = (r: (typeof rs)[number]) => (r.since === null ? 2 : r.since <= r.every ? 10 : Math.max(2, 10 - 3 * (r.since - r.every)));
+    return m(rs.reduce((n, r) => n + value(r), 0) / rs.length, rs.map((r) => `${r.kind.toLowerCase()} ${r.since === null ? "not this week" : r.since === 0 ? "here" : `${r.since} day${r.since === 1 ? "" : "s"} ago`}`).join(", "));
+  } },
   likes: { scores: ["person"], about: "a dish they like on their plate", person: (_x, e) => {
     if (!e.likes.length) return null;
     const hit = e.plate.find((d) => e.likes.some((l) => says(l, d)));
@@ -108,11 +132,13 @@ export const FACTORS: Record<FactorId, Factor> = {
     const kept = e.shoulds.filter((s) => s.kept);
     return m(3 + (7 * kept.length) / e.shoulds.length, `${e.name}: ${kept.length} of ${e.shoulds.length} kept`);
   } },
-  goals: { scores: ["person"], about: "their goals on their plate (more protein)", person: (_x, e) => {
+  goals: { scores: ["person"], about: "their goals on their plate (more protein), or at a meal near it", person: (_x, e) => {
     const known = e.goals.filter((g) => GOALS[g]);
     if (!known.length) return null;
-    const kept = known.filter((g) => e.plate.some((d) => hitsGoal(g, d)));
-    return m(kept.length === known.length ? 10 : 4 + (6 * kept.length) / known.length, `${e.name}: ${kept.length} of ${known.length} goals on the plate`);
+    const kept = known.filter((g) => e.plate.some((d) => keepsGoal(g, d)));
+    const near = known.filter((g) => !kept.includes(g) && (e.goalsNear ?? []).includes(g));
+    const reason = `${e.name}: ${kept.length} of ${known.length} goals on the plate${near.length ? `, ${near.length} at a meal near it` : ""}`;
+    return m(kept.length === known.length ? 10 : 4 + (6 * (kept.length + NEAR_SHARE * near.length)) / known.length, reason);
   } },
   liked_back: { scores: ["person"], about: "a liked dish back at a freer meal after a busy one", person: (x, e) => {
     if (!e.relaxedBefore || x.window.busy || !e.likes.length) return null;

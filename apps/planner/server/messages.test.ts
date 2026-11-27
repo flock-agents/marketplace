@@ -356,4 +356,11 @@ describe("All week", () => {
     expect(msg.split("Idli (no cashews for Agastya)").length - 1).toBe(3);
     expect(msg).not.toMatch(/All week:.*cashews/);
   });
+  it("a meal's name as a name, whatever the family typed (run y: \"appa's breakfast\", \"agastya's tiffin\")", () => {
+    const days = [{ label: "Monday", meals: [{ slot: "appa's breakfast", skip: null, note: null, dishes: [{ name: "Ragi dosa", note: null }] },
+      { slot: "agastya's tiffin", skip: null, note: null, dishes: [{ name: "Vegetable poha", note: null }] }] }];
+    const msg = setupPlanMessage({ days, standing: [], unmet: [], new_dishes: [], question: null, link: "/w" });
+    expect(msg).toContain("Appa's breakfast: Ragi dosa");
+    expect(msg).toContain("Agastya's tiffin: Vegetable poha");
+  });
 });

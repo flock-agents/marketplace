@@ -35,12 +35,12 @@ import { buildDays, presentAt, replacedMeal, slotDayKey, lunchSaid, platformPeer
 import { canonTag, factsOf, ingredientTags, readWithout, rowFacts, tagKnown, allergyNotes, forbidden, isDropped, mostlyOnion, notFor, plannable, ruleTags, slotFacts, softSwapNotes, swapNotes,
   ruleBinds, vouched, weekSlots, withParents, type Week } from "./planChecks";
 import { fillWeek, type FillResult, type Visit } from "./fillWeek";
-import { noteNeeds, noteText } from "./notes";
+import { standingLines } from "./notes";
 import { checkMealShape, isLinkedPart } from "./kinds";
 import { isAllergyRule } from "./allergy";
 import { plainPlate, templatesFromDishes } from "./migrateMeaning";
 import { CONTAINS_SCHEMA, CONTAINS_SYSTEM } from "./setup";
-import { scoreContext } from "./score/context";
+import { fillFood, scoreContext } from "./score/context";
 import { templateChooser } from "./score/choose";
 import { scoreFilled } from "./score/filled";
 import type { MealGap } from "./score/flags";
@@ -424,7 +424,8 @@ async function planWeek(deps: MakePlanDeps & { log: (line: string) => void }, in
   // The meal score (design 07): the variety's first few templates of each meal scored, the best valid kept.
   const scoring = scoreContext(db, { slots, cooks, weekly: household.weekly, cuisines: houseCuisines(db) });
   const filled: FillResult = fillWeek({ days, slots, library, history: histories, rules, cuisines: scoring.cuisines, newCap: newDishesSet(db),
-    facts: w.facts, guestTags: w.guestTags, visits, suggested, today, chooseTemplate: templateChooser({ w, days, ctx: scoring, today }) });
+    facts: w.facts, guestTags: w.guestTags, visits, suggested, today, chooseTemplate: templateChooser({ w, days, ctx: scoring, today }),
+    ...fillFood(scoring) });
   for (const line of filled.log) log(line);
   log(`filled ${toPlan.length} slot-days in ${clock() - t0} ms: ${filled.placed.length} new dishes placed`);
   for (const [k, v] of filled.facts) if (!w.facts.has(k)) w.facts.set(k, v);
@@ -631,7 +632,7 @@ async function planWeek(deps: MakePlanDeps & { log: (line: string) => void }, in
       ...(unmet.length ? { unmet: uniq(unmet) } : {}), ...(asked.length ? { asked } : {}), ...(noIngredients.length ? { no_ingredients: noIngredients } : {}), ...(gaps.length ? { gaps } : {}) });
   }
   const closed = closeWeek(db, weekStart, deps.basePath, unmet, { holdIntro: deps.holdIntro });
-  const standing = standingNotes(rules);
+  const standing = standingLines(rules);
   const text: PlanText = {
     days: weekDates(weekStart).filter((d) => d >= from && d <= lastDay).map((date) => ({ date, label: weekdayLong(date), meals: days.filter((d) => d.date === date && !d.fixed && !emptyAddon(d)).map((d) => ({
       slot: d.slot, skip: d.skip, note: d.fasting.join("; ") || null,
@@ -644,22 +645,6 @@ async function planWeek(deps: MakePlanDeps & { log: (line: string) => void }, in
   return done({ ok: true, week_start: weekStart, message: planMessage(text), send_to: sendTo(db, fresh ?? deps.household), ...(deps.range ? { text } : {}),
     ...(closed.intro ? { intro: closed.intro } : {}), instructions: `${closed.instructions} ${SEND_TO_LINE}`,
     ...(unmet.length ? { unmet: uniq(unmet) } : {}), ...(asked.length ? { asked } : {}), ...(noIngredients.length ? { no_ingredients: noIngredients } : {}), ...(gaps.length ? { gaps } : {}) });
-}
-
-/** A note rule as said: "Asha: less spicy", the name only when the family's words do not have it. */
-const noteLine = (r: Rule): string => { const text = noteText(r.quote); return r.who && !text.toLowerCase().includes(r.who.toLowerCase()) ? `${r.who}: ${text}` : text; };
-/** The plan's standing notes, each said once, without filler words: one person's need a profile's note says goes from the
- *  family's own (run y: "Agastya: less spicy obviously; Agastya: mild spice"), and a note all of whose parts another note of
- *  the same person says too goes (run x: "Yogesh: low oil; Yogesh: low oil, high protein"). */
-export function standingNotes(rules: Rule[]): string[] {
-  const kept = rules.filter((r) => r.what === "note" && !r.hard);
-  const sameWho = (a: Rule, b: Rule) => (a.who ?? "").toLowerCase() === (b.who ?? "").toLowerCase();
-  const profileSays = (r: Rule) => !r.source && kept.some((d) => d.source && sameWho(d, r) && noteNeeds(d.quote).some((n) => noteNeeds(r.quote).includes(n)));
-  const lines = [...new Set(kept.filter((r) => !profileSays(r)).map(noteLine).filter(Boolean))];
-  const split = (l: string) => { const m = /^([^:]{1,40}):\s*(.+)$/.exec(l); return { who: (m?.[1] ?? "").trim().toLowerCase(), parts: (m?.[2] ?? l).split(/\s*[,;]\s*/).map((x) => x.trim().toLowerCase()).filter(Boolean) }; };
-  const notes = lines.map(split);
-  const within = (a: typeof notes[number], b: typeof notes[number]) => a.who === b.who && a.parts.every((p) => b.parts.includes(p));
-  return lines.filter((_, i) => !notes.some((b, j) => j !== i && within(notes[i], b) && (b.parts.length > notes[i].parts.length || j < i)));
 }
 
 /** The house's cuisine profile (kinds model: regional items only within it); none read yet: none. */

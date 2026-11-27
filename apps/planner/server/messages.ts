@@ -356,7 +356,7 @@ export function planQuestion(o: { short: ShortAsk[]; events: EventAsk[]; checks?
 export function changeMessage(t: { meals: { label: string; skip: string | null; dishes: { name: string; note: string | null; not_for?: string[]; for_people?: string[] }[] }[];
   unmet: string[]; new_dishes: NewDish[]; question?: string | null; link: string }): string {
   const lines = ["Updated the plan:"];
-  for (const m of t.meals) lines.push(`${m.label}: ${m.skip ? (m.skip === "eaten_out" ? "eating out" : "ordering in")
+  for (const m of t.meals) lines.push(`${capital(m.label)}: ${m.skip ? (m.skip === "eaten_out" ? "eating out" : "ordering in")
     : m.dishes.map((x) => dishText({ name: x.name, portion_note: x.note, not_for: x.not_for, for_people: x.for_people })).join(", ") || "nothing planned"}`);
   if (t.new_dishes.length) lines.push("", `New: ${newDishesText(t.new_dishes).join(", ")}`);
   const gaps = gapsText(t.unmet);
@@ -406,7 +406,7 @@ function planDaysLines(t: PlanText): string[] {
       const what = m.skip ? (m.skip === "eaten_out" ? "eating out" : "ordering in")
         : m.dishes.map((x) => dishText({ name: x.name, portion_note: x.note, not_for: x.not_for, for_people: x.for_people })).join(", ") || "nothing planned";
       // Only the plan's one question ends in "?": a note the model wrote as a question does not.
-      lines.push(`${m.slot}: ${what}${shown(m.note) ? `. ${m.note}` : ""}`.replace(/\?+\s*$/, "."));
+      lines.push(`${capital(m.slot)}: ${what}${shown(m.note) ? `. ${m.note}` : ""}`.replace(/\?+\s*$/, "."));
     }
   }
   const standing = [...new Set([...t.standing, ...allWeek])];

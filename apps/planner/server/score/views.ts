@@ -5,12 +5,13 @@
 import { addDays, weekdayOf } from "../dates";
 import { dishKey } from "../dishText";
 import { catalogItem, catalogKind, prepOf } from "../kinds";
-import { HOUSE, portionForAge, type DietProfile } from "../profiles";
+import { HOUSE, portionForAge, tagOf, type DietProfile } from "../profiles";
+import { DIET_FORBIDS } from "../db/constants";
 import { dishHits, frequencyRange, isFastMeal, isPartialFast, placeOfDish, ruleBinds, ruleBreaks, weekSlots, type Week } from "../planChecks";
 import { fastFoods, fastKind, type PlanDay } from "../planDays";
 import { targetsOf } from "../targets";
 import type { Slot } from "../slotStore";
-import { says } from "./factors";
+import { keepsGoal, REGULARS, says } from "./factors";
 import type { ScoreProfile } from "./profile";
 import type { DishView, EaterView, MealView, Role } from "./types";
 import { dayWindows, earlyBox, mealCategory, mealMinutes, windowBase, type Kitchen } from "./window";
@@ -132,12 +133,13 @@ function usualKinds(w: Week, slot: string): string[] {
   const kinds = ts.map((t) => uniq(t.parts.flatMap((p) => ("kind" in p && p.kind && !("from" in p) ? [p.kind.toLowerCase()] : []))));
   return uniq(kinds.flat()).filter((k) => ts.length > 1 && 2 * kinds.filter((ks) => ks.includes(k)).length >= ts.length);
 }
-type Seen = { date: string; slot: string; keys: string[]; kinds: string[] };
+type Seen = { date: string; slot: string; keys: string[]; kinds: string[]; /** every kind of its dishes */ all: string[] };
 function seenOf(w: Week, past: PastMeal[], units: Unit[]): Seen[] {
   const fromPast = past.map((x) => { const ds = mainsOf(x.dishes.map((n) => dishView(w, x.slot, { name: n, new: false, not_for: [], for_people: [] }))); return { date: x.date, slot: x.slot, ds }; });
   const fromPlan = units.map((u) => ({ date: u.main.date, slot: u.slot.name, ds: mainsOf(u.dishes.map((x) => x.view)) }));
   return [...fromPast, ...fromPlan].map((x) => { const usual = usualKinds(w, x.slot);
-    return { date: x.date, slot: x.slot, keys: uniq(x.ds.map((d) => d.key)).sort(), kinds: uniq(x.ds.flatMap((d) => (d.kind && !usual.includes(d.kind.toLowerCase()) ? [d.kind] : []))) }; });
+    return { date: x.date, slot: x.slot, keys: uniq(x.ds.map((d) => d.key)).sort(), kinds: uniq(x.ds.flatMap((d) => (d.kind && !usual.includes(d.kind.toLowerCase()) ? [d.kind] : []))),
+      all: uniq(x.ds.flatMap((d) => (d.kind ? [d.kind] : []))) }; });
 }
 function sinceOf(seen: Seen[], u: Unit): { same: number | null; kind: number | null } {
   const here = seen.find((s) => s.date === u.main.date && same(s.slot, u.slot.name));
@@ -169,6 +171,35 @@ function markRelaxed(views: MealView[]): MealView[] {
   });
 }
 
+/** Does a home eat eggs: its diet has them, or someone may. */
+const eatsEggs = (profiles: DietProfile[]) => { const house = profiles.find((p) => p.who === HOUSE);
+  return (!!house?.diet && !DIET_FORBIDS[house.diet].includes("egg")) || profiles.some((p) => (p.may ?? []).some((x) => tagOf(x) === "egg")); };
+/** Is egg kept off someone's plate at a meal: a hard rule of egg for one of its eaters that holds there. */
+const eggKept = (w: Week, u: Unit) => w.rules.some((r) => r.hard && r.what === "avoid" && targetsOf(r).some((t) => t.type === "ingredient" && t.tag === "egg")
+  && (!r.who || u.eaters.some((e) => same(e, r.who!))) && ruleBinds(r, u.main.date, u.slot, u.slot.name, weekSlots(w), u.eaters));
+/** The home's everyday foods that hold at each meal (REGULARS) and when one last came at such a meal, this week and the week
+ *  before. */
+function regularsOf(i: ViewInput, units: Unit[], seen: Seen[]): Map<Unit, NonNullable<MealView["regulars"]>> {
+  const eggs = eatsEggs(i.profiles);
+  const mealAt = (slot: string) => { const x = i.kitchen.slots.find((s) => same(s.name, slot)); return x ? mealCategory(x, i.kitchen.slots) : null; };
+  const has = (s: Seen, r: (typeof REGULARS)[number]) => r.meals.includes(mealAt(s.slot) ?? "") && s.all.some((k) => same(k, r.kind));
+  return new Map(units.map((u) => [u, REGULARS.filter((r) => r.meals.includes(mealCategory(u.slot, i.kitchen.slots)) && (!r.eggs || (eggs && !eggKept(i.w, u)))).map((r) => {
+    const back = seen.filter((s) => s.date <= u.main.date && !(s.date === u.main.date && same(s.slot, u.slot.name)) && daysBetween(s.date, u.main.date) <= LOOK_BACK && has(s, r))
+      .map((s) => daysBetween(s.date, u.main.date));
+    const here = u.dishes.some((x) => !!x.view.kind && same(x.view.kind, r.kind));
+    return { kind: r.kind, every: r.every, since: here ? 0 : back.length ? Math.min(...back) : null };
+  })]));
+}
+
+/** Each eater's goals kept on their plate at another meal that day or the day before. */
+function markGoalsNear(views: MealView[]): MealView[] {
+  const keeps = (v: MealView, name: string, g: string) => v.eaters.some((x) => same(x.name, name) && x.plate.some((d) => keepsGoal(g, d)));
+  return views.map((v) => {
+    const near = views.filter((o) => o !== v && (o.date === v.date || o.date === addDays(v.date, -1)));
+    return { ...v, eaters: v.eaters.map((e) => ({ ...e, goalsNear: e.goals.filter((g) => near.some((o) => keeps(o, e.name, g))) })) };
+  });
+}
+
 /** The plan's meals as the score reads them, in date and planning order. */
 export function mealViews(i: ViewInput): MealView[] {
   const units = unitsOf(i);
@@ -181,9 +212,10 @@ export function mealViews(i: ViewInput): MealView[] {
       earlyBox: mealCategory(u.slot, i.kitchen.slots) === "tiffin" && earlyBox(i.kitchen.weekly, weekdayOf(date), u.eaters) })));
     day.forEach((u, n) => windows.set(u, ws[n]));
   }
-  return markRelaxed(units.map((u): MealView => {
+  const regulars = regularsOf(i, units, seen);
+  return markGoalsNear(markRelaxed(units.map((u): MealView => {
     const since = sinceOf(seen, u);
     return { date: u.main.date, weekday: weekdayOf(u.main.date), slot: u.slot.name, meal: mealCategory(u.slot, i.kitchen.slots), eaters: u.eaters.map((e) => eaterOf(i, u, e)),
-      dishes: u.dishes.map((x) => x.view), window: windows.get(u)!, sinceSame: since.same, sinceKind: since.kind, frequency: frequencyOf(i.w, seen, u), cuisines: i.cuisines, today: i.today };
-  }));
+      dishes: u.dishes.map((x) => x.view), window: windows.get(u)!, sinceSame: since.same, sinceKind: since.kind, frequency: frequencyOf(i.w, seen, u), cuisines: i.cuisines, today: i.today, regulars: regulars.get(u) };
+  })));
 }

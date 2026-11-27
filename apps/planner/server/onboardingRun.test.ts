@@ -4,6 +4,7 @@
 // Here: her exact answers as Flock's transcript reach every reader; what a model answers is saved as her dishes; a setup
 // with none of her replies is refused; a meal the planner knows no dish for is asked about, never planned from nothing.
 import { describe, it, expect } from "bun:test";
+import { catalogItem } from "./kinds";
 import { boot } from "./testkit";
 import { DISHES_ASK } from "./setup";
 import type { ModelRequest, ModelResult } from "./model";
@@ -209,7 +210,8 @@ describe("staging, 27 Nov: a breakfast never empty; a staple only as often as sa
     expect(breakfast).toHaveLength(7);
     for (const d of breakfast) {
       expect(d.dishes.length).toBeGreaterThan(0);
-      for (const x of d.dishes) { expect(x.new).toBe(1); expect(["Poha", "Upma", "Idli", "Paratha", "Breakfast"]).not.toContain(x.dish); }
+      // A real dish, never a bare kind word ("Idli" is the catalog's plain idli).
+      for (const x of d.dishes) { expect(x.new).toBe(1); expect(["Poha", "Upma", "Idli", "Paratha", "Breakfast"].includes(x.dish) && !catalogItem(x.dish), x.dish).toBe(false); }
     }
     expect(p.asked?.[0]).toContain("breakfast");
     // Said once, in the question: never the seven breakfasts listed as new as well.

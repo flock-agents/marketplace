@@ -5,7 +5,7 @@
 import { describe, it, expect } from "bun:test";
 import { boot } from "./testkit";
 import { CATALOG, PREPS, bareDish, catalogContains, prepOf, catalogItem, catalogSub, checkMealShape, isItemsPart, isKindPart, isLinkedPart, matchDish, mealKinds, plannerTags, regionalDish, regionalIn, regionalMeaning, regionalWordOf, suggestable, suggestMeals, type MealKind,
-  type MealTemplate } from "./kinds";
+  type MealTemplate, tierRank } from "./kinds";
 import { BASE_TAGS } from "./db/constants";
 import { commit, getLibraryDish, getSlot, upsertLibrary, upsertSlot } from "./slotStore";
 import { getHouse, houseView } from "./family";
@@ -127,6 +127,13 @@ describe("suggestable", () => {
     expect(names(suggestable("Fish & seafood", { sub: "Fish curry" }))).not.toContain("Macher jhol");
     expect(names(suggestable("Fish & seafood", { sub: "Fish curry", cuisines: ["bengal"] }))).toContain("Macher jhol");
     expect(suggestable("Dal", { sub: "Pappu" }).every((i) => i.sub === "Pappu")).toBe(true);
+  });
+  it("how common (owner, 28 Nov): a rare vegetable is never suggested, a dish a young child does not eat never at a child's meal", () => {
+    const names = (xs: { name: string }[]) => xs.map((x) => x.name);
+    for (const rare of ["Tinda sabzi", "Kundru sabzi", "Suran sabzi", "Parwal sabzi", "Arbi sabzi", "Karela sabzi"]) expect(names(suggestable("Sabzi")), rare).not.toContain(rare);
+    expect(names(suggestable("Chicken", { cuisines: ["tamil"] }))).toContain("Chettinad chicken");
+    expect(names(suggestable("Chicken", { cuisines: ["tamil"], child: true }))).not.toContain("Chettinad chicken");
+    expect(tierRank(catalogItem("Aloo gobi")!.item)).toBeLessThan(tierRank(catalogItem("Turai sabzi")!.item));
   });
 });
 

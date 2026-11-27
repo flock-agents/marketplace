@@ -5,7 +5,7 @@
 // confirmed (something the Butler knew from memory is not, until the family says it).
 import { asc, eq, like } from "drizzle-orm";
 import { cooks as cooks_t, people as people_t, profiles as profiles_t, rules as rules_t, stays as stays_t } from "./db/schema";
-import { ALLERGY_SEVERITIES, DIETS, DIET_FORBIDS, HEALTH, PLATE_HINTS, PORTION_FORMS, SPICES, type AllergySeverity, type Diet, type SaidSource } from "./db/constants";
+import { ALLERGY_SEVERITIES, DIETS, DIET_FORBIDS, HEALTH, HEALTH_SHOULD, PLATE_HINTS, PORTION_FORMS, SPICES, type AllergySeverity, type Diet, type SaidSource } from "./db/constants";
 import { CATALOG } from "./kinds";
 import { resolveTarget, resolveTargets, type RuleTarget } from "./targets";
 import { addRule, type Change, type RuleInput } from "./slotStore";
@@ -269,6 +269,8 @@ export function deriveRules(profiles: DietProfile[], eaters: Eater[]): RuleInput
       quote: quoteOf(p, `allergic to ${a.tag.replace(/_/g, " ")}`) } as RuleInput);
     const healthTags = uniq((p.health ?? []).flatMap((h) => HEALTH[h] ?? []));
     if (healthTags.length) out.push({ ...base(who, p, "health"), hard: true, strength: "must", what: "avoid", targets: ing(healthTags), quote: quoteOf(p, (p.health ?? []).join(", ").replace(/_/g, " ")) } as RuleInput);
+    const lessTags = uniq((p.health ?? []).flatMap((h) => HEALTH_SHOULD[h] ?? [])).filter((t) => !healthTags.includes(t));
+    if (lessTags.length) out.push({ ...base(who, p, "health_should"), hard: false, strength: "should", what: "avoid", targets: ing(lessTags), quote: quoteOf(p, (p.health ?? []).join(", ").replace(/_/g, " ")) } as RuleInput);
     if (p.never?.length) out.push({ ...base(who, p, "never"), hard: true, strength: "must", what: "avoid", items: p.never, targets: dedupe(p.never.flatMap(resolveTargets)), quote: quoteOf(p, `never ${p.never.join(", ")}`) } as RuleInput);
     if (p.dislikes?.length) out.push({ ...base(who, p, "dislikes"), hard: false, strength: "should", what: "avoid", items: p.dislikes, targets: dedupe(p.dislikes.flatMap(resolveTargets)), quote: quoteOf(p, `doesn't like ${p.dislikes.join(", ")}`) } as RuleInput);
     if (p.likes?.length) out.push({ ...base(who, p, "likes"), hard: false, strength: "prefer", what: "require", items: p.likes, targets: dedupe(p.likes.map(resolveTarget)), quote: quoteOf(p, `likes ${p.likes.join(", ")}`) } as RuleInput);

@@ -1065,6 +1065,32 @@ Punugulu|Goli baje|Shingara|Maddur vada|Jhal muri
 Phirni|Ada pradhaman|Sakkarai pongal|Rava kesari|Pineapple kesari|Banana sheera
 `.split(/[|\n]/).map((x) => x.trim()).filter(Boolean));
 
+// ---------------- HOW COMMON, AND FOR A YOUNG CHILD (owner, 28 Nov) ----------------
+// A first plan leads with what most homes of a cuisine cook every week, and never suggests a vegetable a home cooks only now
+// and then (tinda, kundru, suran) unless the family named it. `tier`: "everyday" (cooked in most homes of its cuisine every
+// week), none (regular), "rare" (seasonal or cooked now and then: planned when the family names it, never suggested).
+// `kids: false`: a dish a young child does not usually eat (bitter, or very hot): never suggested at a meal a young child eats.
+const EVERYDAY = new Set(`
+Idli|Plain dosa|Masala dosa|Onion uttapam|Rava upma|Vegetable upma|Kanda poha|Batata poha|Matar poha|Vegetable poha
+Aloo paratha|Gobi paratha|Methi paratha|Paneer paratha|Plain paratha|Methi thepla|Besan chilla|Moong dal chilla
+Masala omelette|Plain omelette|Egg bhurji|Boiled eggs|Bread omelette|Vegetable sandwich|Bread butter toast
+Moong dal|Masoor dal|Toor dal|Chana dal|Mixed dal|Dal tadka|Dal fry|Rajma|Chole|Varan|Amti|Gujarati dal|Paruppu|Tomato pappu
+Drumstick sambar|Mixed vegetable sambar|Tomato rasam|Pepper rasam|Punjabi kadhi pakora|Gujarati kadhi|Mor kuzhambu
+Bhindi sabzi|Aloo gobi|Jeera aloo|Aloo methi|Aloo bhaji|Lauki sabzi|Cabbage sabzi|Beans sabzi|Gajar matar|Mixed vegetable sabzi
+Aloo shimla mirch|Bateta nu shaak|Beans poriyal|Cabbage thoran|Carrot poriyal
+Aloo matar|Aloo tamatar|Mix veg curry|Matar paneer|Palak paneer|Kadai paneer
+Moong dal khichdi|Boondi raita|Cucumber raita|Kachumber|Egg curry|Chicken curry|Fish masala curry
+`.split(/[|\n]/).map((x) => x.trim()).filter(Boolean));
+const RARE = new Set(`
+Tinda sabzi|Parwal sabzi|Kundru sabzi|Suran sabzi|Arbi sabzi|Karela sabzi|Bharwa karela|Bharwa tinda|Bharwa parwal
+Kathal sabzi|Papad ki sabzi|Mochar ghonto|Uchhe bhaja|Pavakka theeyal|Hagalakai gojju
+`.split(/[|\n]/).map((x) => x.trim()).filter(Boolean));
+const NOT_FOR_KIDS = new Set(`
+Karela sabzi|Bharwa karela|Uchhe bhaja|Shukto|Pavakka theeyal|Hagalakai gojju
+Chettinad chicken|Andhra chicken curry|Kolhapuri chicken|Kolhapuri misal|Laal maas|Pork vindaloo|Prawn balchao
+Thecha|Mirchi bajji|Schezwan noodles|Schezwan fried rice|Chilli garlic noodles
+`.split(/[|\n]/).map((x) => x.trim()).filter(Boolean));
+
 // ---------------- OWNER ROUND 6 (2026-11-25): coarse kinds with sub-kinds ----------------
 // Lunch/dinner kinds are coarse; each item carries a "sub" (the name families use, often regional).
 // Templates name a kind or a sub-kind; rotation prefers the family's own sub-kinds.
@@ -1251,7 +1277,7 @@ function dietOf(tags) {
   if (tags.includes("egg")) return "egg";
   return "veg";
 }
-const usedNo = new Set(), usedReg = new Set(), usedMeals = new Set(), usedPrep = new Set();
+const usedNo = new Set(), usedReg = new Set(), usedMeals = new Set(), usedPrep = new Set(), usedTier = new Set();
 const out = { version: 1, tags: TAGS, parents: PARENTS, kinds: [] };
 for (const k of kinds) {
   const kc = sp(k.cuisines);
@@ -1296,6 +1322,11 @@ for (const k of kinds) {
     if (regional) { it.regional = true; usedReg.add(name); }
     if (CAPFREE_KINDS.has(k.name) || CAPFREE_ITEMS.has(name)) it.capFree = true;
     if (PREP[name]) { it.prep = PREP[name]; usedPrep.add(name); }
+    if (EVERYDAY.has(name) && RARE.has(name)) errors.push(`${name}: both everyday and rare`);
+    if (EVERYDAY.has(name)) it.tier = "everyday";
+    else if (RARE.has(name)) it.tier = "rare";
+    if (NOT_FOR_KIDS.has(name)) it.kids = false;
+    for (const set of [EVERYDAY, RARE, NOT_FOR_KIDS]) if (set.has(name)) usedTier.add(name);
     it.sub = subOf(k.name, name, it.cuisines || []);
     if (ITEM_MEALS[name]) { const im = ordered(sp(ITEM_MEALS[name])); if (im.join() !== subMeals(it.sub).join()) it.meals = im; usedMeals.add(name); }
     usedNo.add(name);
@@ -1328,6 +1359,7 @@ for (const n of NO_SUGGEST) if (!usedNo.has(n)) errors.push("NO_SUGGEST names no
 for (const n of REGIONAL) if (!usedReg.has(n)) errors.push("REGIONAL names no item: " + n);
 for (const n of Object.keys(ITEM_MEALS)) if (!usedMeals.has(n)) errors.push("ITEM_MEALS names no item: " + n);
 for (const n of Object.keys(PREP)) if (!usedPrep.has(n)) errors.push("PREP names no item: " + n);
+for (const n of [...EVERYDAY, ...RARE, ...NOT_FOR_KIDS]) if (!usedTier.has(n)) errors.push("EVERYDAY, RARE or NOT_FOR_KIDS names no item: " + n);
 out.notes = [
   "Owner 25 Nov: curd rice is plated as rice + curd, never a one-pot item; flavoured rices are one-pot and a plate may hold two different ones.",
   "Owner 25 Nov: onion_garlic is not a blocker: an item that has it can be made without for whoever avoids it (a note on the plate), except an item that is mostly onion.",
@@ -1408,6 +1440,7 @@ The planner proposes only items marked **Suggested** (to every family) or **Sugg
 3. **A variant that changes the flavour base is suggested**: another tempering, sauce, masala, filling or topping (dal tadka and dal fry, masala khichdi, schezwan noodles, pink sauce pasta, Mysore masala or onion dosa, masala chaas, paneer butter masala, butter chicken).
 4. **Recognised only = the same dish in another shape, or needing other equipment or its own plate**: thatte, mini (button) or Kanchipuram idli, sambar idli; set dosa, kal dosai, plain uttapam; lachha paratha; sandwich dhokla; the Bengali and Odia pitha shapes; tandoori chicken and chicken tikka (tandoor or oven).
 5. **Staples are never suggested.** A household keeps its own roti, rice, bhakri, curd, mudde and puri: never missi roti, makki roti or brown rice.
+6. **How common** (owner, 28 Nov): an item marked *everyday* is cooked in most homes of its cuisine every week, and a plan leads with those; one marked *rare* is cooked now and then (tinda, kundru, suran, arbi, karela) and is planned only when the family names it. One marked *not for young children* (bitter, or very hot) is never suggested at a meal a young child eats.
 
 Contents words: egg, chicken, mutton (incl. goat and lamb), pork, beef, fish, prawn (and other shellfish), onion/garlic, dairy (milk, curd, paneer, ghee, butter, cream), nuts (cashew, almond…), peanut, sugar (added sugar or jaggery), rice (rice, rice batter, poha), wheat (incl. sooji/rava, maida, pav, bread), root veg (potato, carrot, beet, yam, radish…), mushroom, brinjal, karela, coconut, soy.
 
@@ -1438,6 +1471,8 @@ for (const [g, title, note] of GROUPS) {
       if (own.length) extra.push(own.join(", "));
       if (it.cuisines) extra.push(it.cuisines.join("/"));
       if (it.meals) extra.push(`suggested at ${it.meals.join(", ")}`);
+      if (it.tier) extra.push(it.tier);
+      if (it.kids === false) extra.push("not for young children");
       const aka = it.aka ? ` (${it.aka.join(", ")})` : "";
       // Its ingredients: the main ones, then those it can be made without (decided 21).
       const main = it.ingredients.filter((x) => x.main).map((x) => x.name), leave = it.ingredients.filter((x) => !x.main).map((x) => x.name);

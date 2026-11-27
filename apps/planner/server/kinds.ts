@@ -14,7 +14,14 @@ export type CatalogIngredient = { name: string; main: boolean };
 /** `contains` is derived from all its ingredients, `contains_main` from its main ones (scripts/kinds/ingredients.js). */
 export type CatalogItem = { name: string; aka?: string[]; cuisines?: string[]; contains: string[]; contains_main: string[]; ingredients: CatalogIngredient[];
   suggest: boolean; regional?: boolean; /** Not counted for a cook's visit cap (owner decision OD6, 26 Nov): a no-cook extra (salad, cut fruit, boiled eggs) or plain paratha. */ capFree?: boolean; sub: string; diet?: string; meals?: string[];
-  /** What it needs the night before (design C6): never planned for the day the plan is made. */ prep?: Prep };
+  /** What it needs the night before (design C6): never planned for the day the plan is made. */ prep?: Prep;
+  /** How common it is in the homes of its cuisine (owner, 28 Nov): everyday, regular (unset) or rare (never suggested). */ tier?: Tier;
+  /** false: a young child does not usually eat it (bitter, very hot): never suggested at a meal a young child eats. */ kids?: false };
+/** How common an item is: "everyday" first in a plan, "rare" planned only when the family names it. */
+export const TIERS = ["everyday", "rare"] as const;
+export type Tier = (typeof TIERS)[number];
+/** An item's rank by how common it is: everyday first, then regular, then rare. */
+export const tierRank = (it: Pick<CatalogItem, "tier">): number => (it.tier === "everyday" ? 0 : it.tier === "rare" ? 2 : 1);
 /** The night-before steps a dish can need. */
 export const PREPS = ["soak_overnight", "ferment_overnight", "set_curd", "marinate"] as const;
 export type Prep = (typeof PREPS)[number];
@@ -156,12 +163,13 @@ export function catalogContains(itemName: string): string[] | null {
 }
 
 /** The items the planner may suggest as new for a kind (or one of its sub-kinds) to a family of these cuisines: `suggest` items,
- *  and a regional one only when one of its cuisines is the family's (decided 7). Staple kinds give none. */
-export function suggestable(kind: string, opts: { sub?: string | null; cuisines?: readonly string[] } = {}): CatalogItem[] {
+ *  a regional one only when one of its cuisines is the family's (decided 7), never a rare one (the family names those), and
+ *  with `child` (a young child eats the meal) never one a young child does not usually eat. Staple kinds give none. */
+export function suggestable(kind: string, opts: { sub?: string | null; cuisines?: readonly string[]; child?: boolean } = {}): CatalogItem[] {
   const k = catalogKind(kind);
   if (!k || k.staple) return [];
   const fam = new Set((opts.cuisines ?? []).map(norm));
-  return k.items.filter((it) => it.suggest && (!opts.sub || norm(it.sub) === norm(opts.sub))
+  return k.items.filter((it) => it.suggest && it.tier !== "rare" && (!opts.child || it.kids !== false) && (!opts.sub || norm(it.sub) === norm(opts.sub))
     && (!it.regional || (it.cuisines ?? []).some((c) => fam.has(norm(c)))));
 }
 

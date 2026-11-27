@@ -208,6 +208,9 @@ export const DIET_FORBIDS: Record<Diet, string[]> = {
   veg: ["meat", "fish", "egg"], veg_egg: ["meat", "fish"], non_veg: [], jain: ["meat", "fish", "egg", "onion_garlic", "root_veg"],
   satvik: ["meat", "fish", "egg", "onion_garlic"], vegan: ["meat", "fish", "egg", "dairy"],
 };
+/** Health needs, and the tags each should keep off the plate where something else fits (a should, never a block): a diabetic's
+ *  rice-heavy dish comes after one that is not. */
+export const HEALTH_SHOULD: Record<string, string[]> = { diabetic: ["white_rice"] };
 /** Health needs, and the tags each keeps off the plate (a must); one with none is kept as a note for the plan. */
 export const HEALTH: Record<string, string[]> = { diabetic: ["sugar"], lactose_free: ["dairy"], gluten_free: ["wheat"], low_salt: [], low_oil: [], renal: [], high_bp: [], pregnant: [], breastfeeding: [] };
 /** What a goal or a health need with no tag means on that person's plate, said in the plan ("Evani: add ghee or paneer");
@@ -226,6 +229,10 @@ export const NOTE_NEEDS: { need: string; words: string[] }[] = [
 ];
 /** Words of the family's that say nothing in a note ("less spicy obviously" is "less spicy"). */
 export const NOTE_FILLER_WORDS = ["obviously", "basically", "actually", "really", "honestly", "literally"];
+/** Endings of the family's that say nothing in a note ("more ghee and all that" is "more ghee"). */
+export const NOTE_FILLER_TAILS = ["and all that", "and all", "and stuff", "and so on", "etc"];
+/** A note of more words than this is a sentence of the chat, never said as it is in the plan's "All week". */
+export const NOTE_WORDS_MAX = 12;
 export const ALLERGY_SEVERITIES = ["severe", "mild"] as const;
 export type AllergySeverity = (typeof ALLERGY_SEVERITIES)[number];
 export const SPICES = ["mild", "medium", "hot"] as const;

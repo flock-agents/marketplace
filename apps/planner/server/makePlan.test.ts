@@ -7,7 +7,8 @@ import { describe, it, expect } from "bun:test";
 import { readFileSync } from "fs";
 import { join } from "path";
 import { boot } from "./testkit";
-import { CONTAINS_SYSTEM, GUESTS_SYSTEM, INGREDIENT_SYSTEM, makePlan, standingNotes } from "./makePlan";
+import { CONTAINS_SYSTEM, GUESTS_SYSTEM, INGREDIENT_SYSTEM, makePlan } from "./makePlan";
+import { standingLines as standingNotes } from "./notes";
 import { migrateMeaning } from "./migrateMeaning";
 import { coveredByWeek, EVENTS_SYSTEM, lunchSaid, platformPeers, readHousehold, withLunchSaid, type CalendarEvent } from "./planDays";
 import type { MealKind, MealTemplate } from "./kinds";
@@ -1006,13 +1007,26 @@ describe("the plan's standing notes", () => {
       per_meal: null, fasting_food: null, quote, targets: null, gives: null }) as Rule;
     expect(standingNotes([note("Yogesh", "low oil"), note("Yogesh", "high protein"), note("Yogesh", "Yogesh: low oil, high protein"),
       note("Kritika", "Kritika: low oil, high protein"), note("Kritika", "Kritika: low oil, high protein"), note("Evani", "Evani: add ghee or paneer")]))
-      .toEqual(["Yogesh: low oil, high protein", "Kritika: low oil, high protein", "Evani: add ghee or paneer"]);
+      .toEqual(["Yogesh and Kritika: low oil, high protein", "Evani: add ghee or paneer"]);
   });
-  it("one per person per need, without filler words (run y: \"Agastya: less spicy obviously; Agastya: mild spice\")", () => {
+  const note = (who: string | null, quote: string, source: string | null = null) => ({ id: quote, hard: false, what: "note", who, slots: null, days: null, items: null,
+    to: null, frequency: null, per_meal: null, fasting_food: null, quote, targets: null, gives: null, source }) as Rule;
+  it("the owner's run's eight notes: one line for the house, one per person or group, each need once in the family's own words", () => {
+    expect(standingNotes([note(null, "Everyone: less oil", "profile:house:notes"), note("Yogesh", "Yogesh: less oil, add paneer, dal or curd", "profile:Yogesh:notes"),
+      note("Kritika", "Kritika: less oil, add paneer, dal or curd", "profile:Kritika:notes"), note("Evani", "Evani: add ghee or paneer", "profile:Evani:notes"),
+      note("Evani", "Evani needs more fat and calories"), note("Yogesh", "extra protein like paneer or dal on the side"),
+      note("Kritika", "extra protein like paneer or dal on the side"), note("Evani", "more ghee and all that")]))
+      .toEqual(["less oil", "Yogesh and Kritika: extra protein like paneer or dal on the side", "Evani: more ghee"]);
+  });
+  it("Shiva's run: a chat sentence is no note, and a name is a name (\"appa: less rice\" is Appa's)", () => {
+    expect(standingNotes([note(null, "my appa is diabetic so we need to be careful with what he eats, less rice and all that"), note("appa", "less rice"),
+      note("Agastya", "Agastya: mild spice", "profile:Agastya:notes")])).toEqual(["Appa: less rice", "Agastya: mild spice"]);
+  });
+  it("one line per person, one per need, without filler words (run y: \"Agastya: less spicy obviously; Agastya: mild spice\")", () => {
     const note = (who: string | null, quote: string, source: string | null = null) => ({ id: quote, hard: false, what: "note", who, slots: null, days: null, items: null,
       to: null, frequency: null, per_meal: null, fasting_food: null, quote, targets: null, gives: null, source }) as Rule;
     expect(standingNotes([note("Appa", "less rice"), note("Agastya", "less spicy obviously"), note("Appa", "Appa: less salt", "profile:Appa:notes"),
       note("Agastya", "Agastya: mild spice", "profile:Agastya:notes"), note("Ankita", "basically no chilli")]))
-      .toEqual(["Appa: less rice", "Appa: less salt", "Agastya: mild spice", "Ankita: no chilli"]);
+      .toEqual(["Appa: less rice, less salt", "Agastya: mild spice", "Ankita: no chilli"]);
   });
 });

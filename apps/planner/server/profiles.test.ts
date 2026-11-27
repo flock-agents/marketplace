@@ -35,6 +35,13 @@ describe("diet profiles: code derives the rules (C1)", () => {
     expect(isAllergyRule({ ...(a as Rule), allergy: null, quote: "allergic to nothing" })).toBe(false);
   });
 
+  it("a diabetic's rice-heavy dish is a should-avoid beside the must on sugar (Shiva's run: rice kanji for Appa's breakfast)", () => {
+    const rules = deriveRules([{ who: "Appa", health: ["diabetic"] }], ["Appa"]);
+    const less = rules.find((r) => r.source === "profile:Appa:health_should")!;
+    expect([less.hard, less.strength, less.what, tags(less)]).toEqual([false, "should", "avoid", ["white_rice"]]);
+    expect(tags(rules.find((r) => r.source === "profile:Appa:health")!)).toEqual(["sugar"]);
+  });
+
   it("a health need with a tag is a must; goals, spice, a separate plate and a portion form are one note for the plan", () => {
     const rules = deriveRules([{ who: "Dadaji", health: ["diabetic", "low_salt"], goals: ["high_protein"], separate_plate: true, portion_form: "soft" }], ["Dadaji"]);
     expect(tags(rules.find((r) => r.source === "profile:Dadaji:health")!)).toEqual(["sugar"]);

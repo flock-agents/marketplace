@@ -2,6 +2,26 @@
 
 ## 4.3.0
 
+- Said "dosa every week"? Dosa comes about once a week, and the other mornings get everyday breakfasts in your style:
+  poha, upma, paratha, chilla, and eggs if you eat them.
+- "Rice once a week" gets its own rice and dal lunch, and a roti-sabzi home gets a dal on some other days too.
+- More protein or more ghee for someone? A paneer, a dal or a raita comes on the side a few times a week, right on the plate.
+- Egg dishes on some days in a home that eats eggs, and never while the visitors who keep eggs off the table are staying.
+- New sabzis are the everyday ones, like bhindi, aloo gobi, lauki and beans. Tinda, kundru or arbi come only if you name
+  them, and nothing bitter or very hot goes to a little one.
+- "All week" is one short line for the house and one for each person: "Yogesh and Kritika: extra protein like paneer or dal
+  on the side; Evani: more ghee".
+- "No eggs while my parents are here" is one clear rule, kept for exactly as long as they stay.
+- Your little extras, like "paneer or dal on the side", stay in your own words, and nothing is said twice.
+- Appa's own breakfast keeps to his ragi dosa and oats, and a diabetic's plate gets less rice wherever something else fits.
+- Two phulkas for Appa are his portion of the family dinner, not a meal of his own.
+- Meal names read like names ("Appa's breakfast"), and a long chat sentence never turns up under "All week".
+- Tiffin choices stay choices: "rice with sabji, upma, poha" is three easy options, not one giant box.
+- A nut-free school rule sticks to the tiffin, so the family's own lunch is free.
+- Tell your Butler a meal is too much and that very meal gets planned again, simpler.
+- Say something once and the planner hears it once, with no odd questions back.
+- Telling your Butler which grocery apps you use just saves them. It offers once to connect them after your first plan,
+  connects straight away when you say yes, and if someone else does the ordering, it connects with them in their own chat.
 - Tell your Butler how you like your week while setting up: "dinner is usually something different", "Fridays something
   nice", "we keep it simple on weekdays", "extra dal at night for tomorrow". The very first plan already plans that way.
 - "Rajma takes long", "pasta is 15 minutes": the planner uses your own cooking times when it checks how much a meal is

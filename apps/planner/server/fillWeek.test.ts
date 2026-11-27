@@ -2,7 +2,7 @@
 // contract, owner rules 1–8). Expected plates are worked out from the owner's rules, not read off the code.
 import { describe, expect, it } from "bun:test";
 import { readFileSync } from "node:fs";
-import { fillWeek, templateCounts, type FillInput, type FillResult, type Visit } from "./fillWeek";
+import { fillWeek, freeDays, sparseFillers, templateCounts, type FillInput, type FillResult, type Visit } from "./fillWeek";
 import { catalogIngredients, catalogItem, suggestable, type MealKind, type MealTemplate } from "./kinds";
 import { OWN_SHARE } from "./planChecks";
 import { slotDayKey, type PlanDay } from "./planDays";
@@ -25,11 +25,12 @@ const rule = (o: Partial<Rule>): Rule => ({ id: `r${Math.random()}`, hard: true,
 const seed = (rows: string[][]): HistoryRow[] => rows.map((r) => ({ date: null, status: "confirmed", skip: null, dishes: r.map((d) => ({ dish: d })) }) as HistoryRow);
 
 function run(o: { slots: Slot[]; library: LibraryDish[]; people?: string[]; rules?: Rule[]; history?: Record<string, HistoryRow[]>; cuisines?: string[]; newCap?: number | null;
-  days?: PlanDay[]; visits?: Visit[]; today?: string }): FillResult & { at: (date: string, slot: string) => string[]; dishAt: (date: string, slot: string, name: string) => { not_for: string[]; note: string | null; new: boolean } | undefined } {
+  days?: PlanDay[]; visits?: Visit[]; today?: string; children?: string[]; eats?: string[]; goals?: Record<string, string[]> }): FillResult & { at: (date: string, slot: string) => string[]; dishAt: (date: string, slot: string, name: string) => { not_for: string[]; note: string | null; new: boolean } | undefined } {
   const people = o.people ?? ["Asha", "Ravi"];
   const days = o.days ?? o.slots.flatMap((s) => WEEK.map((d) => day(d, s.name, people)));
   const input: FillInput = { days, slots: o.slots, library: o.library, rules: o.rules ?? [], history: new Map(Object.entries(o.history ?? {}).map(([k, v]) => [k.toLowerCase(), v])),
-    cuisines: o.cuisines ?? [], newCap: o.newCap ?? null, ...(o.visits ? { visits: o.visits } : {}), ...(o.today ? { today: o.today } : {}) };
+    cuisines: o.cuisines ?? [], newCap: o.newCap ?? null, ...(o.visits ? { visits: o.visits } : {}), ...(o.today ? { today: o.today } : {}),
+    ...(o.children ? { children: o.children } : {}), ...(o.eats ? { eats: o.eats } : {}), ...(o.goals ? { goals: new Map(Object.entries(o.goals)) } : {}) };
   const r = fillWeek(input);
   const at = (date: string, s: string) => (r.plates.get(slotDayKey(date, s)) ?? []).map((x) => x.name);
   const dishAt = (date: string, s: string, name: string) => (r.plates.get(slotDayKey(date, s)) ?? []).find((x) => x.name === name);
@@ -443,12 +444,12 @@ describe("a dish had every day (class 2: daily items)", () => {
 });
 
 describe("a category said how often of", () => {
-  it("'dal sometimes' at dinner: dals there on at most three days, though both templates hold a dal", () => {
+  it("'dal sometimes' at dinner: their own Dal on at most three days, though both templates hold a dal (the other days another dal)", () => {
     const kinds: MealKind[] = [{ name: "Roti", staple: true }, { name: "Sabzi" }, { name: "Dal" }, { name: "Chicken" }];
     const lib = [dish("Phulka", "Dinner", "Roti"), ...SABZIS.map((n) => dish(n, "Dinner", "Sabzi")), dish("Dal", "Dinner", "Dal", { frequency: "sometimes" }),
       ...["Chicken curry", "Kadai chicken"].map((n) => dish(n, "Dinner", "Chicken", { contains: ["chicken"] }))];
     const r = run({ slots: [slot("Dinner", { templates: [T({ kind: "Roti" }, { kind: "Chicken" }, { kind: "Sabzi" }, { kind: "Dal" }), T({ kind: "Roti" }, { kind: "Sabzi" }, { kind: "Dal" })] })], library: lib });
-    expect(WEEK.filter((d) => r.at(d, "Dinner").some((x) => /dal/i.test(x))).length).toBeLessThanOrEqual(3);
+    expect(WEEK.filter((d) => r.at(d, "Dinner").includes("Dal")).length).toBeLessThanOrEqual(3);
     for (const d of WEEK) expect(r.at(d, "Dinner").length).toBeGreaterThanOrEqual(2);
   });
 });
@@ -1144,12 +1145,13 @@ describe("a swap item's library row is never the family's dish of its meal", () 
 
 describe("a main meal at home is never empty (owner, 27 Nov)", () => {
   const BREAKFAST_KINDS = ["Poha", "Upma", "Idli", "Paratha"];
-  /** Every planned dish of a meal: a real dish (a catalog item or the family's own), never a bare kind word. */
+  /** Every planned dish of a meal: a real dish (a catalog item or the family's own), never a bare kind word ("Idli" is the
+   *  catalog's plain idli). */
   const realDishes = (r: ReturnType<typeof run>, s: string) => {
     for (const d of WEEK) {
       const plate = r.plates.get(slotDayKey(d, s)) ?? [];
       expect(plate.length, `${d} ${s}`).toBeGreaterThan(0);
-      for (const x of plate) expect(BREAKFAST_KINDS.includes(x.name), x.name).toBe(false);
+      for (const x of plate) expect(BREAKFAST_KINDS.includes(x.name) && !catalogItem(x.name), x.name).toBe(false);
     }
   };
   it("a breakfast with no templates and no dishes told: a plain breakfast of the catalog every day, offered as new", () => {
@@ -1308,5 +1310,60 @@ describe("plan variety (design 06 point 7: every meal its turn, nothing back wit
     expect(templateCounts([t("1/week"), T({ kind: "Dosa" }), T({ kind: "Dosa" })], 7)).toEqual([1, 3, 3]);
     // Fewer days than templates: the ones had least recently come.
     expect(templateCounts([T({ kind: "Dosa" }), T({ kind: "Dosa" }), T({ kind: "Dosa" })], 2, ["2026-11-29", "", "2026-11-20"])).toEqual([0, 1, 1]);
+  });
+});
+
+describe("a sparse meal's free days (owner, 28 Nov: \"uttapam or dosa every week\")", () => {
+  const kindAt = (r: ReturnType<typeof run>, d: string, s: string) => r.at(d, s).map((x) => catalogItem(x)?.kind.name ?? r.places.get(dishKey(x))?.kind);
+  it("only the days the family's own plates leave free: none when a plate says no count", () => {
+    expect(freeDays([share(T({ kind: "Dosa" }), "1/week")])).toBe(6);
+    expect(freeDays([share(T({ kind: "Roti" }, { kind: "Sabzi" }), "usually"), share(T({ kind: "Rice" }, { kind: "Dal" }), "1/week")])).toBe(1);
+    expect(freeDays([share(T({ kind: "Dosa" }), "1/week"), T({ kind: "Poha" })])).toBe(0);
+  });
+  it("a breakfast's free days: everyday breakfasts of their cuisines, an egg one only in a home that eats eggs; a lunch's: their bread's plain plate", () => {
+    const north = new Set(["north"]), any = () => true, noEgg = (it: { name: string }) => !(catalogItem(it.name)?.item.contains ?? []).includes("egg");
+    const kinds = (ts: MealTemplate[]) => ts.map((t) => t.parts.map((p) => ("kind" in p ? p.kind : "")).join("+"));
+    expect(kinds(sparseFillers([share(T({ kind: "Dosa" }), "1/week")], "breakfast", north, any, 6))).toEqual(["Upma", "Poha", "Paratha", "Chilla", "Egg"]);
+    expect(kinds(sparseFillers([share(T({ kind: "Dosa" }), "1/week")], "breakfast", north, noEgg, 6))).not.toContain("Egg");
+    expect(kinds(sparseFillers([share(T({ kind: "Roti" }, { kind: "Sabzi" }), "usually")], "lunch", north, any, 2))).toEqual(["Roti+Dal+Sabzi"]);
+  });
+  it("the weekly dosa comes once; the other mornings take turns, an egg breakfast on a day no one keeps eggs off the table", () => {
+    const visit = ["2026-12-05", "2026-12-06"];
+    const days = WEEK.map((d) => day(d, "Breakfast", visit.includes(d) ? ["Asha", "Ravi", "Nani"] : ["Asha", "Ravi"]));
+    const r = run({ slots: [slot("Breakfast", { templates: [share(T({ kind: "Dosa", dish: "Plain dosa" }), "1/week")] })], library: [dish("Plain dosa", "Breakfast", "Dosa")],
+      days, cuisines: ["north"], eats: ["egg"], rules: [rule({ items: ["eggs"], targets: [{ type: "ingredient", tag: "egg" }], when_present: ["Nani"], quote: "no eggs when Nani is here" })] });
+    const kinds = WEEK.map((d) => kindAt(r, d, "Breakfast")[0]);
+    expect(kinds.filter((k) => k === "Dosa")).toHaveLength(1);
+    expect(new Set(kinds).size).toBeGreaterThanOrEqual(5);
+    const eggs = WEEK.filter((d, i) => kinds[i] === "Egg");
+    expect(eggs).toHaveLength(1);
+    expect(visit).not.toContain(eggs[0]);
+  });
+});
+
+describe("a person's goals on the plate (owner, 28 Nov: \"extra protein like paneer or dal on the side\")", () => {
+  const lib = [dish("Phulka", "Dinner", "Roti"), ...SABZIS.map((n) => dish(n, "Dinner", "Sabzi"))];
+  it("a plain roti-sabzi dinner gets a protein side every other day at most, of a dal, a paneer, a raita or an egg curry", () => {
+    const r = run({ slots: [slot("Dinner", { templates: [T({ kind: "Roti" }, { kind: "Sabzi" })] })], library: lib, people: ["Asha", "Ravi", "Kabir"],
+      goals: { Asha: ["high_protein"], Ravi: ["high_protein"] }, cuisines: ["north"] });
+    const sides = WEEK.filter((d) => r.at(d, "Dinner").length === 3);
+    expect(sides.length).toBeGreaterThanOrEqual(3);
+    expect(sides.length).toBeLessThanOrEqual(4);
+    for (const [i, d] of sides.entries()) if (i) expect(addDays(sides[i - 1], 1)).not.toBe(d);
+    for (const d of sides) expect(["Dal", "Gravy", "Raita", "Egg"]).toContain(catalogItem(r.at(d, "Dinner")[2])?.kind.name ?? "");
+  });
+  it("no side where the day already keeps the goal", () => {
+    const r = run({ slots: [slot("Dinner", { templates: [T({ kind: "Roti" }, { kind: "Dal" })] })], library: [dish("Phulka", "Dinner", "Roti")], goals: { Asha: ["high_protein"] } });
+    for (const d of WEEK) expect(r.at(d, "Dinner")).toHaveLength(2);
+  });
+});
+
+describe("one person's own meal (Shiva's run: rice kanji for Appa)", () => {
+  it("has their own dishes again before a new one", () => {
+    const own = slot("Appa's breakfast", { kind: "addon", addon_of: "Breakfast", usual_people: ["Appa"], order: 11,
+      templates: [share(T({ kind: "Dosa", dish: "Ragi dosa" }), "usually"), share(T({ kind: "Porridge", dish: "Oats" }), "usually")] });
+    const r = run({ slots: [own], library: [dish("Ragi dosa", "Appa's breakfast", "Dosa", { catalog_item: "Ragi dosa" }), dish("Oats", "Appa's breakfast", "Porridge", { catalog_item: "Oats porridge" })],
+      people: ["Appa"], days: WEEK.map((d) => day(d, "Appa's breakfast", ["Appa"])) });
+    for (const d of WEEK) expect(["Ragi dosa", "Oats"]).toContain(r.at(d, "Appa's breakfast")[0]);
   });
 });

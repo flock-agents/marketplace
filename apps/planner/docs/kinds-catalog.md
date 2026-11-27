@@ -22,6 +22,7 @@ The planner proposes only items marked **Suggested** (to every family) or **Sugg
 3. **A variant that changes the flavour base is suggested**: another tempering, sauce, masala, filling or topping (dal tadka and dal fry, masala khichdi, schezwan noodles, pink sauce pasta, Mysore masala or onion dosa, masala chaas, paneer butter masala, butter chicken).
 4. **Recognised only = the same dish in another shape, or needing other equipment or its own plate**: thatte, mini (button) or Kanchipuram idli, sambar idli; set dosa, kal dosai, plain uttapam; lachha paratha; sandwich dhokla; the Bengali and Odia pitha shapes; tandoori chicken and chicken tikka (tandoor or oven).
 5. **Staples are never suggested.** A household keeps its own roti, rice, bhakri, curd, mudde and puri: never missi roti, makki roti or brown rice.
+6. **How common** (owner, 28 Nov): an item marked *everyday* is cooked in most homes of its cuisine every week, and a plan leads with those; one marked *rare* is cooked now and then (tinda, kundru, suran, arbi, karela) and is planned only when the family names it. One marked *not for young children* (bitter, or very hot) is never suggested at a meal a young child eats.
 
 Contents words: egg, chicken, mutton (incl. goat and lamb), pork, beef, fish, prawn (and other shellfish), onion/garlic, dairy (milk, curd, paneer, ghee, butter, cream), nuts (cashew, almond…), peanut, sugar (added sugar or jaggery), rice (rice, rice batter, poha), wheat (incl. sooji/rava, maida, pav, bread), root veg (potato, carrot, beet, yam, radish…), mushroom, brinjal, karela, coconut, soy.
 
@@ -35,7 +36,7 @@ Breakfast dishes. Many also serve dinner or the tiffin box; the meals are on eac
 aka idly, iddli, idlis; south; complete; breakfast, dinner, tiffin
 
 **Suggested:**
-- Idli (idly) [rice]: idli rice, urad dal
+- Idli (idly) [rice; everyday]: idli rice, urad dal
 - Rava idli (sooji idli) [wheat, dairy, nuts, root veg]: sooji, curd; *without:* cashews, carrot, ghee
 - Ghee podi idli (podi idli) [rice, dairy]: idli rice, urad dal, ghee, podi
 - Ragi idli [rice]: ragi flour, idli rice, urad dal
@@ -51,8 +52,8 @@ aka idly, iddli, idlis; south; complete; breakfast, dinner, tiffin
 aka dosai, dosey; south; complete; breakfast, dinner, tiffin; veg and non-veg
 
 **Suggested:**
-- Plain dosa (sada dosa, dosai, dose) [rice, dairy]: idli rice, urad dal; *without:* ghee
-- Masala dosa [rice, root veg, onion/garlic, dairy]: idli rice, urad dal, potato; *without:* onion, ghee
+- Plain dosa (sada dosa, dosai, dose) [rice, dairy; everyday]: idli rice, urad dal; *without:* ghee
+- Masala dosa [rice, root veg, onion/garlic, dairy; everyday]: idli rice, urad dal, potato; *without:* onion, ghee
 - Mysore masala dosa [rice, root veg, onion/garlic, dairy; karnataka]: idli rice, urad dal, potato, red chilli; *without:* onion, garlic, ghee, butter
 - Ghee roast dosa (ghee roast, nei roast) [rice, dairy]: idli rice, urad dal, ghee
 - Benne dosa (butter dosa, davangere benne dose) [rice, dairy, root veg; karnataka]: idli rice, urad dal, butter; *without:* potato
@@ -66,7 +67,7 @@ aka dosai, dosey; south; complete; breakfast, dinner, tiffin; veg and non-veg
 - Adai (adai dosai, adai dosa) [rice, onion/garlic, root veg; tamil/kerala]: rice, toor dal, chana dal, urad dal; *without:* onion, shallots
 - Vegetable adai [rice, onion/garlic, root veg; tamil/kerala]: rice, toor dal, chana dal; *without:* carrot, onion, cabbage
 - Murungai keerai adai (drumstick leaf adai) [rice, onion/garlic, root veg; tamil/kerala]: rice, toor dal, chana dal, drumstick leaves; *without:* onion
-- Onion uttapam (vengaya uthappam) [rice, onion/garlic, dairy, root veg]: idli rice, urad dal, onion; *without:* ghee
+- Onion uttapam (vengaya uthappam) [rice, onion/garlic, dairy, root veg; everyday]: idli rice, urad dal, onion; *without:* ghee
 - Tomato uttapam [rice, onion/garlic, root veg]: idli rice, urad dal, tomato; *without:* onion
 - Mixed vegetable uttapam (veg uttapam) [rice, onion/garlic, root veg]: idli rice, urad dal, tomato, capsicum; *without:* onion, carrot
 - Rava uttapam (sooji uttapam) [wheat, dairy, onion/garlic, root veg]: sooji, curd; *without:* onion, tomato
@@ -84,8 +85,8 @@ aka dosai, dosey; south; complete; breakfast, dinner, tiffin; veg and non-veg
 aka uppittu, uppumavu, kharabath, upeet, uppuma, khara bath; north, south, west; complete; breakfast, dinner, tiffin; all: root veg
 
 **Suggested:**
-- Rava upma (sooji upma, suji upma, uppittu, upeet) [wheat, onion/garlic, nuts, peanut, dairy]: sooji; *without:* cashews, peanuts, onion, ghee, curry leaves
-- Vegetable upma (khara bath) [wheat, onion/garlic, nuts, dairy]: sooji, mixed vegetables; *without:* carrot, green peas, onion, cashews, ghee
+- Rava upma (sooji upma, suji upma, uppittu, upeet) [wheat, onion/garlic, nuts, peanut, dairy; everyday]: sooji; *without:* cashews, peanuts, onion, ghee, curry leaves
+- Vegetable upma (khara bath) [wheat, onion/garlic, nuts, dairy; everyday]: sooji, mixed vegetables; *without:* carrot, green peas, onion, cashews, ghee
 - Semiya upma (vermicelli upma, shevai upma) [wheat, onion/garlic, nuts]: vermicelli; *without:* onion, carrot, green peas, cashews
 - Dalia upma (broken wheat upma, godhuma rava upma, vegetable dalia, namkeen dalia, masala dalia) [wheat, onion/garlic]: broken wheat; *without:* onion, carrot, green peas
 - Rice upma (arisi upma, akki tari uppittu) [rice, onion/garlic, coconut]: rice rava; *without:* coconut, onion, urad dal
@@ -98,10 +99,10 @@ aka uppittu, uppumavu, kharabath, upeet, uppuma, khara bath; north, south, west;
 aka pohe, aval, avalakki, chira, chire, chuda, atukulu, avil, flattened rice; north, west, south, east, central; complete; breakfast, tiffin, snack; all: rice
 
 **Suggested:**
-- Kanda poha (kande pohe, onion poha) [onion/garlic, peanut, root veg; maharashtra]: poha, onion; *without:* peanuts, curry leaves, coriander
-- Batata poha (batata pohe, aloo poha) [onion/garlic, peanut, root veg; west]: poha, potato; *without:* onion, peanuts
-- Matar poha (peas poha) [onion/garlic, peanut, root veg]: poha, green peas; *without:* onion, peanuts
-- Vegetable poha [onion/garlic, peanut, root veg]: poha; *without:* onion, peanuts, potato, carrot, green peas
+- Kanda poha (kande pohe, onion poha) [onion/garlic, peanut, root veg; maharashtra; everyday]: poha, onion; *without:* peanuts, curry leaves, coriander
+- Batata poha (batata pohe, aloo poha) [onion/garlic, peanut, root veg; west; everyday]: poha, potato; *without:* onion, peanuts
+- Matar poha (peas poha) [onion/garlic, peanut, root veg; everyday]: poha, green peas; *without:* onion, peanuts
+- Vegetable poha [onion/garlic, peanut, root veg; everyday]: poha; *without:* onion, peanuts, potato, carrot, green peas
 
 **Suggested in its region:**
 - Indori poha [onion/garlic, peanut, sugar, root veg; central]: poha; *without:* onion, sugar, peanuts, sev
@@ -116,16 +117,16 @@ aka pohe, aval, avalakki, chira, chire, chuda, atukulu, avil, flattened rice; no
 aka parantha, parotha, prantha, porota; north, punjab, west; complete; breakfast, lunch, dinner, tiffin; veg and non-veg; all: dairy, wheat
 
 **Suggested:**
-- Aloo paratha [root veg, onion/garlic]: atta, potato; *without:* ghee, butter, onion
-- Gobi paratha: atta, cauliflower; *without:* ghee, butter
-- Methi paratha: atta, methi; *without:* ghee, curd
-- Paneer paratha: atta, paneer; *without:* ghee, butter
+- Aloo paratha [root veg, onion/garlic; everyday]: atta, potato; *without:* ghee, butter, onion
+- Gobi paratha [everyday]: atta, cauliflower; *without:* ghee, butter
+- Methi paratha [everyday]: atta, methi; *without:* ghee, curd
+- Paneer paratha [everyday]: atta, paneer; *without:* ghee, butter
 - Mooli paratha [root veg]: atta, mooli; *without:* ghee, butter
 - Palak paratha: atta, spinach; *without:* ghee
 - Pyaaz paratha (onion paratha) [onion/garlic, root veg]: atta, onion; *without:* ghee, butter
 - Mixed vegetable paratha (veg paratha) [root veg]: atta, mixed vegetables; *without:* potato, carrot, ghee
 - Dal paratha: atta, chana dal; *without:* ghee
-- Plain paratha (sada paratha): atta; *without:* ghee
+- Plain paratha (sada paratha) [everyday]: atta; *without:* ghee
 - Matar paratha (peas paratha): atta, green peas; *without:* ghee
 - Sattu paratha [onion/garlic, root veg; east]: atta, sattu; *without:* onion, garlic, ghee
 - Egg paratha (anda paratha) [egg; egg, onion/garlic, root veg]: atta, egg; *without:* onion, ghee
@@ -141,7 +142,7 @@ aka parantha, parotha, prantha, porota; north, punjab, west; complete; breakfast
 aka theplu; gujarat; complete; breakfast, dinner, tiffin, snack; all: dairy, wheat
 
 **Suggested:**
-- Methi thepla (methi na thepla): atta, methi; *without:* curd, ghee
+- Methi thepla (methi na thepla) [everyday]: atta, methi; *without:* curd, ghee
 - Plain thepla (masala thepla): atta; *without:* curd, ghee
 - Dudhi thepla (lauki thepla): atta, lauki; *without:* curd, ghee
 - Palak thepla: atta, spinach; *without:* curd, ghee
@@ -162,8 +163,8 @@ aka thalipith, thalipeet; maharashtra; complete; breakfast, snack; all: root veg
 aka cheela, chila, pudla, puda, poodla; north, west, central; complete; breakfast, dinner, tiffin; all: onion/garlic, root veg
 
 **Suggested:**
-- Besan chilla (besan cheela, pudla): besan; *without:* onion, tomato
-- Moong dal chilla (moong dal cheela): moong dal; *without:* onion, ginger
+- Besan chilla (besan cheela, pudla) [everyday]: besan; *without:* onion, tomato
+- Moong dal chilla (moong dal cheela) [everyday]: moong dal; *without:* onion, ginger
 - Paneer chilla (stuffed paneer chilla) [dairy]: besan, paneer; *without:* onion
 - Rava chilla (sooji chilla) [wheat, dairy]: sooji, curd; *without:* onion
 - Oats chilla: oats, besan; *without:* onion
@@ -279,7 +280,7 @@ aka cornflakes, muesli, chocos; continental; complete; breakfast; all: dairy, su
 aka bread toast, bread butter; continental; complete; breakfast, tiffin, snack; veg and non-veg; all: wheat
 
 **Suggested:**
-- Bread butter toast (butter toast) [dairy]: bread, butter
+- Bread butter toast (butter toast) [dairy; everyday]: bread, butter
 - Bread jam (jam toast) [sugar, dairy]: bread, jam; *without:* butter
 - French toast [egg; egg, dairy, sugar]: bread, egg, milk; *without:* sugar
 - Masala toast [dairy, onion/garlic, root veg]: bread, potato; *without:* onion, butter, cheese
@@ -290,7 +291,7 @@ aka bread toast, bread butter; continental; complete; breakfast, tiffin, snack; 
 aka sandwiches; continental, west; complete; breakfast, tiffin, snack; veg and non-veg; all: dairy, wheat
 
 **Suggested:**
-- Vegetable sandwich (veg sandwich) [onion/garlic, root veg]: bread, cucumber, tomato; *without:* butter, mint, potato, onion
+- Vegetable sandwich (veg sandwich) [onion/garlic, root veg; everyday]: bread, cucumber, tomato; *without:* butter, mint, potato, onion
 - Grilled cheese sandwich (cheese sandwich): bread, cheese; *without:* butter
 - Paneer sandwich [onion/garlic, root veg]: bread, paneer; *without:* butter, onion
 - Aloo sandwich (potato sandwich) [root veg]: bread, potato; *without:* butter
@@ -329,7 +330,7 @@ aka misal pav, usal pav; maharashtra
 **Suggested:**
 - Misal pav [onion/garlic, root veg]: pav, matki; *without:* onion, sev
 - Puneri misal [onion/garlic, rice, sugar, root veg]: pav, matki, poha; *without:* onion, jaggery, sev
-- Kolhapuri misal [onion/garlic, coconut, root veg]: pav, matki; *without:* onion, garlic, dry coconut, sev
+- Kolhapuri misal [onion/garlic, coconut, root veg; not for young children]: pav, matki; *without:* onion, garlic, dry coconut, sev
 - Usal pav [onion/garlic, root veg]: pav, white peas; *without:* onion, garlic
 
 #### Pav meal → Pav bhaji
@@ -420,13 +421,13 @@ aka daal, pappu, paruppu, amti, varan, dali, dalma, tovve, bele, parippu, lentil
 aka daal, dal tadka, dal fry; north, central, east
 
 **Suggested:**
-- Moong dal (yellow moong dal, dhuli moong) [onion/garlic, dairy, root veg]: moong dal; *without:* onion, garlic, ghee
-- Masoor dal (red lentil dal) [onion/garlic, root veg]: masoor dal; *without:* onion, garlic, tomato
-- Toor dal (arhar dal, tuvar dal) [onion/garlic, dairy, root veg]: toor dal; *without:* tomato, onion, garlic, ghee
-- Chana dal (chane ki dal) [onion/garlic, dairy, root veg]: chana dal; *without:* onion, garlic, ghee
-- Mixed dal (panchratna dal) [onion/garlic, dairy, root veg]: toor dal, moong dal, masoor dal, chana dal; *without:* onion, garlic, ghee
-- Dal tadka (yellow dal tadka) [dairy, onion/garlic, root veg]: toor dal; *without:* ghee, onion, garlic, tomato
-- Dal fry [onion/garlic, root veg]: toor dal, tomato; *without:* onion, garlic
+- Moong dal (yellow moong dal, dhuli moong) [onion/garlic, dairy, root veg; everyday]: moong dal; *without:* onion, garlic, ghee
+- Masoor dal (red lentil dal) [onion/garlic, root veg; everyday]: masoor dal; *without:* onion, garlic, tomato
+- Toor dal (arhar dal, tuvar dal) [onion/garlic, dairy, root veg; everyday]: toor dal; *without:* tomato, onion, garlic, ghee
+- Chana dal (chane ki dal) [onion/garlic, dairy, root veg; everyday]: chana dal; *without:* onion, garlic, ghee
+- Mixed dal (panchratna dal) [onion/garlic, dairy, root veg; everyday]: toor dal, moong dal, masoor dal, chana dal; *without:* onion, garlic, ghee
+- Dal tadka (yellow dal tadka) [dairy, onion/garlic, root veg; everyday]: toor dal; *without:* ghee, onion, garlic, tomato
+- Dal fry [onion/garlic, root veg; everyday]: toor dal, tomato; *without:* onion, garlic
 - Palak dal (dal palak) [onion/garlic, root veg]: toor dal, spinach; *without:* onion, garlic
 - Lauki chana dal [onion/garlic, root veg]: chana dal, lauki; *without:* onion, garlic
 
@@ -440,8 +441,8 @@ aka daal, dal tadka, dal fry; north, central, east
 aka rajma, chole, chana, usal, lobia, ghugni, kadala curry, legume curry; north, south, west, east
 
 **Suggested:**
-- Rajma (rajma masala, rajma chawal) [onion/garlic, root veg]: rajma, tomato; *without:* onion, garlic, ginger
-- Chole (chana masala, chhole, kabuli chana) [onion/garlic, root veg]: chickpeas, tomato; *without:* onion, garlic, ginger
+- Rajma (rajma masala, rajma chawal) [onion/garlic, root veg; everyday]: rajma, tomato; *without:* onion, garlic, ginger
+- Chole (chana masala, chhole, kabuli chana) [onion/garlic, root veg; everyday]: chickpeas, tomato; *without:* onion, garlic, ginger
 - Kala chana curry (kale chane) [onion/garlic, root veg]: kala chana, tomato; *without:* onion, garlic
 - Lobia (lobia masala, chawli) [onion/garlic, root veg]: lobia, tomato; *without:* onion, garlic
 - Safed matar (ragda, white peas curry) [onion/garlic, root veg]: white peas; *without:* onion, garlic
@@ -461,7 +462,7 @@ aka rajma, chole, chana, usal, lobia, ghugni, kadala curry, legume curry; north,
 aka pappu; andhra
 
 **Suggested:**
-- Tomato pappu [onion/garlic, root veg; andhra]: toor dal, tomato; *without:* onion, garlic
+- Tomato pappu [onion/garlic, root veg; andhra; everyday]: toor dal, tomato; *without:* onion, garlic
 - Mamidikaya pappu (mango dal) [onion/garlic, root veg; andhra]: toor dal, raw mango; *without:* onion, garlic
 - Dosakaya pappu [onion/garlic, root veg; andhra]: toor dal, cucumber; *without:* onion, garlic
 
@@ -473,8 +474,8 @@ aka pappu; andhra
 aka amti, aamti, varan; maharashtra
 
 **Suggested in its region:**
-- Varan (varan bhaat dal) [dairy; maharashtra]: toor dal; *without:* ghee
-- Amti (katachi amti, toor dal amti) [sugar, coconut; maharashtra]: toor dal, kokum, jaggery; *without:* coconut
+- Varan (varan bhaat dal) [dairy; maharashtra; everyday]: toor dal; *without:* ghee
+- Amti (katachi amti, toor dal amti) [sugar, coconut; maharashtra; everyday]: toor dal, kokum, jaggery; *without:* coconut
 
 #### Dal → Pithla/Zunka
 aka pithla, pitla, zunka, jhunka; maharashtra
@@ -487,7 +488,7 @@ aka pithla, pitla, zunka, jhunka; maharashtra
 aka khatti meethi dal; gujarat
 
 **Suggested in its region:**
-- Gujarati dal (gujarati toor dal, khatti meethi dal) [sugar, peanut; gujarat]: toor dal, jaggery; *without:* peanuts
+- Gujarati dal (gujarati toor dal, khatti meethi dal) [sugar, peanut; gujarat; everyday]: toor dal, jaggery; *without:* peanuts
 
 #### Dal → Bengali dal
 aka cholar dal, musur dal, bhaja moong dal; bengal
@@ -507,7 +508,7 @@ aka dalma; odisha
 aka paruppu, parippu, tovve, bele; tamil, kerala, karnataka
 
 **Suggested in its region:**
-- Paruppu (paruppu kadayal) [dairy; tamil]: toor dal; *without:* ghee
+- Paruppu (paruppu kadayal) [dairy; tamil; everyday]: toor dal; *without:* ghee
 - Kerala parippu curry (parippu) [coconut, onion/garlic, dairy, root veg; kerala]: moong dal, coconut; *without:* shallots, ghee
 - Tovve [dairy; karnataka]: toor dal; *without:* ghee
 
@@ -518,8 +519,8 @@ aka sambar, sambhar, rasam, kuzhambu, kulambu, kootu, kadhi, kadi, saaru, charu,
 aka sambhar, huli; south
 
 **Suggested:**
-- Drumstick sambar (murungakkai sambar) [onion/garlic, root veg; south]: toor dal, drumstick, tamarind; *without:* shallots
-- Mixed vegetable sambar [onion/garlic, root veg; south]: toor dal, mixed vegetables, tamarind; *without:* potato, carrot, shallots
+- Drumstick sambar (murungakkai sambar) [onion/garlic, root veg; south; everyday]: toor dal, drumstick, tamarind; *without:* shallots
+- Mixed vegetable sambar [onion/garlic, root veg; south; everyday]: toor dal, mixed vegetables, tamarind; *without:* potato, carrot, shallots
 - Onion sambar (vengaya sambar, small onion sambar) [onion/garlic, root veg; south]: toor dal, shallots, tamarind
 - Radish sambar (mullangi sambar) [onion/garlic, root veg; south]: toor dal, mooli, tamarind; *without:* onion
 - Brinjal sambar (kathirikai sambar) [onion/garlic, brinjal, root veg; south]: toor dal, brinjal, tamarind; *without:* onion
@@ -536,8 +537,8 @@ aka sambhar, huli; south
 aka saaru, charu; south; suggested at lunch, dinner
 
 **Suggested:**
-- Tomato rasam (thakkali rasam, tomato charu) [onion/garlic, root veg; south]: tomato, tamarind; *without:* garlic, toor dal
-- Pepper rasam (milagu rasam) [onion/garlic, root veg; south]: pepper, tamarind; *without:* garlic
+- Tomato rasam (thakkali rasam, tomato charu) [onion/garlic, root veg; south; everyday]: tomato, tamarind; *without:* garlic, toor dal
+- Pepper rasam (milagu rasam) [onion/garlic, root veg; south; everyday]: pepper, tamarind; *without:* garlic
 - Lemon rasam (elumichai rasam) [south]: lemon, toor dal
 - Garlic rasam (poondu rasam) [onion/garlic, root veg; south]: garlic, tamarind; *without:* toor dal
 - Paruppu rasam (dal rasam) [south]: toor dal, tomato, tamarind
@@ -562,7 +563,7 @@ aka kuzhambu, kulambu, pulusu, gojju; tamil, andhra, karnataka; suggested at lun
 - Sorakaya pulusu [onion/garlic, root veg; andhra]: lauki, tamarind; *without:* onion
 - Bendakaya pulusu (okra pulusu) [onion/garlic, root veg; andhra]: okra, tamarind; *without:* onion
 - Pineapple gojju [sugar; karnataka]: pineapple, tamarind, jaggery
-- Hagalakai gojju (bitter gourd gojju) [karela, sugar; karnataka]: karela, tamarind, jaggery
+- Hagalakai gojju (bitter gourd gojju) [karela, sugar; karnataka; rare; not for young children]: karela, tamarind, jaggery
 
 **Suggested in its region:**
 - Mukkala pulusu [onion/garlic, root veg, brinjal, sugar; andhra]: mixed vegetables, tamarind; *without:* brinjal, potato, onion, jaggery
@@ -583,8 +584,8 @@ aka koottu; tamil, kerala; suggested at lunch, dinner
 aka kadi; north, west, sindhi; suggested at lunch, dinner
 
 **Suggested:**
-- Punjabi kadhi pakora (kadhi pakoda) [dairy, onion/garlic, root veg; punjab]: curd, besan; *without:* onion, garlic
-- Gujarati kadhi [dairy, sugar; gujarat]: curd, besan; *without:* sugar
+- Punjabi kadhi pakora (kadhi pakoda) [dairy, onion/garlic, root veg; punjab; everyday]: curd, besan; *without:* onion, garlic
+- Gujarati kadhi [dairy, sugar; gujarat; everyday]: curd, besan; *without:* sugar
 - Sindhi kadhi [root veg; sindhi]: besan, mixed vegetables, tamarind; *without:* potato, drumstick
 
 **Suggested in its region:**
@@ -595,7 +596,7 @@ aka kadi; north, west, sindhi; suggested at lunch, dinner
 aka mor kuzhambu, majjige huli, pulissery, moru curry; tamil, karnataka, kerala; suggested at lunch, dinner
 
 **Suggested:**
-- Mor kuzhambu [dairy, coconut; tamil]: curd, coconut
+- Mor kuzhambu [dairy, coconut; tamil; everyday]: curd, coconut
 
 **Suggested in its region:**
 - Majjige huli [dairy, coconut; karnataka]: curd, coconut
@@ -610,46 +611,46 @@ aka sabji, subzi, sukhi sabzi, dry sabzi, bhaji, poriyal, porial, thoran, torkar
 aka sukhi sabzi, bhaji, shaak, sukke, fugath; north, west, central
 
 **Suggested:**
-- Bhindi sabzi (bhindi fry, bhindi masala, vendakkai poriyal) [onion/garlic, root veg]: okra; *without:* onion
-- Aloo gobi [root veg, onion/garlic]: potato, cauliflower; *without:* onion, garlic
-- Jeera aloo (aloo jeera) [root veg]: potato
-- Aloo methi [root veg, onion/garlic]: potato, methi; *without:* garlic
-- Aloo bhaji (puri bhaji, batata bhaji, batatyachi bhaji) [root veg, onion/garlic]: potato; *without:* onion
-- Lauki sabzi (doodhi sabzi, ghiya): lauki, tomato
-- Tinda sabzi [onion/garlic, root veg]: tinda; *without:* onion
+- Bhindi sabzi (bhindi fry, bhindi masala, vendakkai poriyal) [onion/garlic, root veg; everyday]: okra; *without:* onion
+- Aloo gobi [root veg, onion/garlic; everyday]: potato, cauliflower; *without:* onion, garlic
+- Jeera aloo (aloo jeera) [root veg; everyday]: potato
+- Aloo methi [root veg, onion/garlic; everyday]: potato, methi; *without:* garlic
+- Aloo bhaji (puri bhaji, batata bhaji, batatyachi bhaji) [root veg, onion/garlic; everyday]: potato; *without:* onion
+- Lauki sabzi (doodhi sabzi, ghiya) [everyday]: lauki, tomato
+- Tinda sabzi [onion/garlic, root veg; rare]: tinda; *without:* onion
 - Turai sabzi (tori, ridge gourd sabzi) [onion/garlic, root veg]: turai; *without:* onion
-- Parwal sabzi (potol) [onion/garlic, root veg]: parwal; *without:* onion
-- Karela sabzi (karela fry) [karela, onion/garlic, root veg]: karela; *without:* onion
-- Cabbage sabzi (patta gobhi) [onion/garlic, root veg]: cabbage; *without:* green peas, onion
-- Beans sabzi (french beans sabzi): french beans
-- Gajar matar [root veg]: carrot, green peas
+- Parwal sabzi (potol) [onion/garlic, root veg; rare]: parwal; *without:* onion
+- Karela sabzi (karela fry) [karela, onion/garlic, root veg; rare; not for young children]: karela; *without:* onion
+- Cabbage sabzi (patta gobhi) [onion/garlic, root veg; everyday]: cabbage; *without:* green peas, onion
+- Beans sabzi (french beans sabzi) [everyday]: french beans
+- Gajar matar [root veg; everyday]: carrot, green peas
 - Kaddu sabzi (khatta meetha kaddu, pumpkin sabzi) [sugar]: pumpkin; *without:* jaggery
-- Arbi sabzi (arbi fry, colocasia) [root veg]: arbi
+- Arbi sabzi (arbi fry, colocasia) [root veg; rare]: arbi
 - Baingan aloo (aloo baingan) [brinjal, root veg, onion/garlic]: brinjal, potato; *without:* onion
-- Aloo shimla mirch (capsicum aloo) [root veg]: potato, capsicum
-- Kundru sabzi (tondli, tindora, tindora nu shaak) [onion/garlic, root veg]: ivy gourd; *without:* onion
-- Mixed vegetable sabzi (mix veg sukhi) [root veg, onion/garlic]: mixed vegetables; *without:* potato, carrot, onion
-- Suran sabzi (yam sabzi) [root veg]: elephant foot yam
+- Aloo shimla mirch (capsicum aloo) [root veg; everyday]: potato, capsicum
+- Kundru sabzi (tondli, tindora, tindora nu shaak) [onion/garlic, root veg; rare]: ivy gourd; *without:* onion
+- Mixed vegetable sabzi (mix veg sukhi) [root veg, onion/garlic; everyday]: mixed vegetables; *without:* potato, carrot, onion
+- Suran sabzi (yam sabzi) [root veg; rare]: elephant foot yam
 - Methi bhaji (methichi bhaji) [onion/garlic, root veg; maharashtra]: methi; *without:* onion, garlic
 - Paneer bhurji [dairy, onion/garlic, root veg]: paneer; *without:* onion, tomato
 
 **Suggested in its region:**
 - Ker sangri [rajasthan]: ker, sangri
 - Haak (haak saag) [kashmir]: collard greens
-- Bateta nu shaak [root veg, sugar; gujarat]: potato; *without:* sugar
+- Bateta nu shaak [root veg, sugar; gujarat; everyday]: potato; *without:* sugar
 
 #### Sabzi → Poriyal/Thoran
 aka poriyal, porial, thoran, upkari, palya; south
 
 **Suggested:**
-- Carrot poriyal [root veg, coconut; south]: carrot; *without:* coconut
+- Carrot poriyal [root veg, coconut; south; everyday]: carrot; *without:* coconut
 - Beetroot poriyal (beetroot thoran) [root veg, coconut; south]: beetroot; *without:* coconut
 - Vazhakkai poriyal (raw banana fry, kachche kele ki sabzi) [south]: raw banana
 - Keerai poriyal (spinach poriyal, cheera thoran) [coconut; south]: amaranth; *without:* coconut
 
 **Suggested in its region:**
-- Beans poriyal (beans thoran, beans palya) [coconut; south]: french beans; *without:* coconut
-- Cabbage thoran (cabbage poriyal) [coconut; south]: cabbage, coconut
+- Beans poriyal (beans thoran, beans palya) [coconut; south; everyday]: french beans; *without:* coconut
+- Cabbage thoran (cabbage poriyal) [coconut; south; everyday]: cabbage, coconut
 - Urulaikizhangu roast (potato roast, aloo fry) [root veg; south]: potato
 - Senai roast (yam fry, suran fry) [root veg; south]: elephant foot yam
 - Kovakkai fry [onion/garlic, root veg; south]: ivy gourd; *without:* onion
@@ -665,10 +666,10 @@ aka vepudu; andhra
 aka torkari, ghonto, chorchori, posto; bengal, odisha
 
 **Suggested:**
-- Mochar ghonto [root veg, coconut; bengal]: banana flower; *without:* potato, coconut
+- Mochar ghonto [root veg, coconut; bengal; rare]: banana flower; *without:* potato, coconut
 
 **Suggested in its region:**
-- Shukto [karela, brinjal, root veg, dairy, sugar; bengal]: karela, raw banana; *without:* brinjal, sweet potato, milk, sugar, mustard paste
+- Shukto [karela, brinjal, root veg, dairy, sugar; bengal; not for young children]: karela, raw banana; *without:* brinjal, sweet potato, milk, sugar, mustard paste
 - Chorchori [root veg, brinjal; bengal]: mixed vegetables; *without:* potato, brinjal
 - Lau ghonto [dairy; bengal]: lauki; *without:* milk
 - Aloo posto [root veg; bengal]: potato, poppy seeds
@@ -681,7 +682,7 @@ aka bhaja; bengal, odisha
 - Begun bhaja [brinjal]: brinjal
 - Alu bhaja (jhuri alu bhaja) [root veg]: potato
 - Potol bhaja: parwal
-- Uchhe bhaja (korola bhaja) [karela]: karela
+- Uchhe bhaja (korola bhaja) [karela; rare; not for young children]: karela
 - Kumro bhaja (pumpkin bhaja): pumpkin
 - Beguni [brinjal]: brinjal, besan
 
@@ -706,9 +707,9 @@ aka bharwa, bharli, gutti, bharela, stuffed; north, west, andhra
 **Suggested:**
 - Bharwa bhindi (stuffed bhindi) [onion/garlic, root veg]: okra; *without:* onion
 - Bharwa baingan (stuffed baingan) [brinjal, onion/garlic, root veg]: brinjal; *without:* onion
-- Bharwa karela (stuffed karela) [karela, onion/garlic, root veg]: karela; *without:* onion
-- Bharwa tinda [onion/garlic, root veg]: tinda; *without:* onion
-- Bharwa parwal [onion/garlic, root veg]: parwal; *without:* onion
+- Bharwa karela (stuffed karela) [karela, onion/garlic, root veg; rare; not for young children]: karela; *without:* onion
+- Bharwa tinda [onion/garlic, root veg; rare]: tinda; *without:* onion
+- Bharwa parwal [onion/garlic, root veg; rare]: parwal; *without:* onion
 - Stuffed capsicum (bharwa shimla mirch) [root veg, onion/garlic]: capsicum, potato; *without:* onion
 
 **Suggested in its region:**
@@ -723,20 +724,20 @@ aka gravy sabzi, rasedar sabzi, tari wali sabzi, masala, korma, kurma, kofta, ko
 aka rasedar sabzi, tari wali sabzi, masala, rassa, shaak, salan; north, west, east
 
 **Suggested:**
-- Aloo matar [root veg, onion/garlic]: potato, green peas, tomato; *without:* onion, garlic
-- Aloo tamatar (aloo rasedar) [root veg]: potato, tomato
+- Aloo matar [root veg, onion/garlic; everyday]: potato, green peas, tomato; *without:* onion, garlic
+- Aloo tamatar (aloo rasedar) [root veg; everyday]: potato, tomato
 - Aloo palak (palak aloo) [root veg, onion/garlic]: potato, spinach; *without:* onion, garlic
 - Dum aloo [root veg, dairy, onion/garlic]: potato, curd; *without:* onion, garlic
 - Matar mushroom [mushroom, onion/garlic, root veg]: mushroom, green peas; *without:* onion, garlic
 - Mushroom masala [mushroom, onion/garlic, root veg]: mushroom, tomato; *without:* onion, garlic
-- Mix veg curry (mixed vegetable curry) [root veg, onion/garlic]: mixed vegetables, tomato; *without:* potato, carrot, onion, garlic
+- Mix veg curry (mixed vegetable curry) [root veg, onion/garlic; everyday]: mixed vegetables, tomato; *without:* potato, carrot, onion, garlic
 - Baingan masala [brinjal, onion/garlic, root veg]: brinjal, tomato; *without:* onion, garlic
 - Methi matar malai [dairy, nuts, onion/garlic, root veg]: methi, green peas, cream, cashews; *without:* onion
-- Kathal sabzi (jackfruit curry, echorer dalna) [onion/garlic, root veg]: jackfruit; *without:* onion, garlic, potato
+- Kathal sabzi (jackfruit curry, echorer dalna) [onion/garlic, root veg; rare]: jackfruit; *without:* onion, garlic, potato
 - Soya chunks curry (soya curry) [soy, onion/garlic, root veg]: soya chunks, tomato; *without:* onion, garlic
 - Sarson da saag (sarson ka saag) [dairy, onion/garlic, root veg; punjab]: mustard greens, spinach; *without:* butter, garlic, onion
 - Gatte ki sabzi [dairy, onion/garlic, root veg; rajasthan]: besan, curd; *without:* onion, garlic
-- Papad ki sabzi [dairy; rajasthan]: papad, curd
+- Papad ki sabzi [dairy; rajasthan; rare]: papad, curd
 - Nadru yakhni [dairy, root veg; kashmir]: lotus stem, curd
 
 **Suggested in its region:**
@@ -751,10 +752,10 @@ aka rasedar sabzi, tari wali sabzi, masala, rassa, shaak, salan; north, west, ea
 aka paneer sabzi, paneer gravy; north
 
 **Suggested:**
-- Palak paneer (saag paneer) [dairy, onion/garlic, root veg]: paneer, spinach; *without:* onion, garlic, cream
-- Matar paneer [dairy, onion/garlic, root veg]: paneer, green peas, tomato; *without:* onion, garlic
+- Palak paneer (saag paneer) [dairy, onion/garlic, root veg; everyday]: paneer, spinach; *without:* onion, garlic, cream
+- Matar paneer [dairy, onion/garlic, root veg; everyday]: paneer, green peas, tomato; *without:* onion, garlic
 - Paneer butter masala [dairy, nuts, sugar, onion/garlic, root veg]: paneer, tomato, butter, cream; *without:* cashews, sugar, onion, garlic
-- Kadai paneer [dairy, onion/garlic, root veg]: paneer, capsicum, tomato; *without:* onion, garlic
+- Kadai paneer [dairy, onion/garlic, root veg; everyday]: paneer, capsicum, tomato; *without:* onion, garlic
 - Shahi paneer [dairy, nuts, onion/garlic, root veg]: paneer, cream, cashews; *without:* onion, garlic, almonds
 - Paneer tikka masala [dairy, onion/garlic, root veg]: paneer, curd, tomato; *without:* onion, garlic, cream
 - Paneer do pyaza [dairy, onion/garlic, root veg]: paneer, onion; *without:* garlic, tomato
@@ -794,7 +795,7 @@ aka avial, aviyal, olan, erissery, kalan, theeyal, stew, ishtu; kerala
 - Kootu curry [coconut, root veg; kerala]: kala chana, raw banana, coconut; *without:* yam
 - Vegetable stew (ishtu) [coconut, root veg, onion/garlic; kerala]: potato, coconut milk; *without:* carrot, onion, green peas
 - Ulli theeyal (theeyal) [coconut, onion/garlic, root veg; kerala]: shallots, coconut, tamarind
-- Pavakka theeyal [karela, coconut, onion/garlic, root veg; kerala]: karela, coconut, tamarind; *without:* shallots
+- Pavakka theeyal [karela, coconut, onion/garlic, root veg; kerala; rare; not for young children]: karela, coconut, tamarind; *without:* shallots
 - Kappa puzhukku (kappa, tapioca mash) [coconut, root veg; kerala]: tapioca, coconut
 
 ## Lunch and dinner: rice dishes
@@ -844,7 +845,7 @@ aka khichri, khichadi, pongal, ven pongal, khara pongal, huggi, pongali; north, 
 aka khichri, khichuri, khichadi; north, west, east; suggested at lunch, dinner
 
 **Suggested:**
-- Moong dal khichdi (khichuri) [rice]: rice, moong dal; *without:* ghee
+- Moong dal khichdi (khichuri) [rice; everyday]: rice, moong dal; *without:* ghee
 - Masala khichdi [rice, onion/garlic, root veg]: rice, moong dal, mixed vegetables; *without:* potato, onion, ghee
 - Vegetable khichdi [rice, root veg]: rice, moong dal, mixed vegetables; *without:* potato, carrot, ghee
 - Bajra khichdi [rajasthan]: bajra, moong dal; *without:* ghee
@@ -887,7 +888,7 @@ aka chinese rice; indo-chinese; complete; lunch, dinner, tiffin; veg and non-veg
 
 **Suggested:**
 - Veg fried rice: rice, mixed vegetables; *without:* soy sauce, spring onion, garlic, carrot
-- Schezwan fried rice: rice, mixed vegetables, red chilli; *without:* soy sauce, garlic, spring onion
+- Schezwan fried rice [not for young children]: rice, mixed vegetables, red chilli; *without:* soy sauce, garlic, spring onion
 - Paneer fried rice [dairy]: rice, paneer; *without:* soy sauce, garlic, spring onion
 - Egg fried rice [egg; egg]: rice, egg; *without:* soy sauce, garlic, spring onion
 - Chicken fried rice [non-veg; chicken, egg]: rice, chicken; *without:* soy sauce, garlic, egg
@@ -901,12 +902,12 @@ aka eggs, anda, muttai, egg curry, anda curry; north, south, west, east; main; b
 aka omelette, bhurji, anda, boiled eggs; north, south, west, east; suggested at breakfast, dinner, tiffin, snack
 
 **Suggested:**
-- Masala omelette (omelette, anda omelette) [onion/garlic, root veg]: egg; *without:* onion, tomato
-- Plain omelette: egg
-- Egg bhurji (anda bhurji) [onion/garlic, root veg]: egg; *without:* onion, tomato
-- Boiled eggs: egg
+- Masala omelette (omelette, anda omelette) [onion/garlic, root veg; everyday]: egg; *without:* onion, tomato
+- Plain omelette [everyday]: egg
+- Egg bhurji (anda bhurji) [onion/garlic, root veg; everyday]: egg; *without:* onion, tomato
+- Boiled eggs [everyday]: egg
 - Half fry (fried egg, bull's eye): egg
-- Bread omelette [wheat, onion/garlic, root veg]: bread, egg; *without:* onion
+- Bread omelette [wheat, onion/garlic, root veg; everyday]: bread, egg; *without:* onion
 
 **Suggested in its region:**
 - Akuri [onion/garlic, dairy, root veg; parsi]: egg; *without:* onion, butter, cream
@@ -917,7 +918,7 @@ aka omelette, bhurji, anda, boiled eggs; north, south, west, east; suggested at 
 aka anda curry, muttai kuzhambu, dimer dalna, egg masala; north, south, west, east; suggested at lunch, dinner
 
 **Suggested:**
-- Egg curry (anda curry) [onion/garlic, root veg]: egg, tomato; *without:* onion, garlic
+- Egg curry (anda curry) [onion/garlic, root veg; everyday]: egg, tomato; *without:* onion, garlic
 - Egg masala [onion/garlic, root veg]: egg, tomato; *without:* onion, garlic
 
 **Suggested in its region:**
@@ -933,7 +934,7 @@ aka chicken, murgh, kozhi, kodi, chicken curry, chicken fry, chicken dry; north,
 aka chicken curry, murgh, kozhi curry, kodi kura, chicken gravy; north, south, west, east; suggested at lunch, dinner
 
 **Suggested:**
-- Chicken curry (home-style chicken curry): chicken, tomato; *without:* onion, garlic
+- Chicken curry (home-style chicken curry) [everyday]: chicken, tomato; *without:* onion, garlic
 - Butter chicken (murgh makhani) [dairy, nuts, sugar]: chicken, tomato, butter, cream; *without:* cashews, sugar, garlic
 - Chicken korma [dairy, nuts]: chicken, curd, cashews; *without:* onion, garlic
 - Chicken do pyaza: chicken, onion; *without:* garlic
@@ -941,11 +942,11 @@ aka chicken curry, murgh, kozhi curry, kodi kura, chicken gravy; north, south, w
 
 **Suggested in its region:**
 - Kadai chicken [north/punjab]: chicken, capsicum, tomato; *without:* onion, garlic
-- Chettinad chicken [coconut; tamil]: chicken, coconut; *without:* shallots, garlic
+- Chettinad chicken [coconut; tamil; not for young children]: chicken, coconut; *without:* shallots, garlic
 - Nadan chicken curry (kerala chicken curry) [coconut; kerala]: chicken, coconut milk; *without:* shallots, garlic
 - Chicken stew [coconut; kerala]: chicken, coconut milk; *without:* potato, carrot, onion
-- Andhra chicken curry (kodi kura) [andhra]: chicken; *without:* onion, garlic
-- Kolhapuri chicken [coconut; maharashtra]: chicken, dry coconut; *without:* onion, garlic
+- Andhra chicken curry (kodi kura) [andhra; not for young children]: chicken; *without:* onion, garlic
+- Kolhapuri chicken [coconut; maharashtra; not for young children]: chicken, dry coconut; *without:* onion, garlic
 - Chicken xacuti [coconut; goa]: chicken, coconut; *without:* onion, garlic
 - Murgir jhol [bengal]: chicken; *without:* potato, onion, garlic
 - Kosha murgi [dairy; bengal]: chicken, curd; *without:* onion, garlic
@@ -987,7 +988,7 @@ aka mutton curry, gosht, mangsho, mangshor jhol; north, south, west, east
 **Suggested in its region:**
 - Rogan josh [onion/garlic, dairy, root veg; kashmir]: mutton, curd; *without:* onion, garlic
 - Mutton yakhni [dairy; kashmir]: mutton, curd
-- Laal maas [onion/garlic, dairy, root veg; rajasthan]: mutton, red chilli, curd; *without:* garlic, onion
+- Laal maas [onion/garlic, dairy, root veg; rajasthan; not for young children]: mutton, red chilli, curd; *without:* garlic, onion
 - Kosha mangsho [onion/garlic, dairy, root veg; bengal]: mutton, curd; *without:* onion, garlic, potato
 - Mangshor jhol [onion/garlic, root veg; bengal]: mutton; *without:* potato, onion, garlic
 - Mutton stew [onion/garlic, coconut, root veg; kerala]: mutton, coconut milk; *without:* potato, carrot, onion
@@ -1017,7 +1018,7 @@ aka pork curry, sorpotel, vindaloo, pandi curry; goa, northeast, karnataka; main
 - Pork curry: pork; *without:* onion, garlic
 
 **Suggested in its region:**
-- Pork vindaloo [sugar; goa]: pork, garlic, vinegar; *without:* onion, sugar
+- Pork vindaloo [sugar; goa; not for young children]: pork, garlic, vinegar; *without:* onion, sugar
 - Sorpotel [goa]: pork; *without:* onion, garlic
 - Pandi curry (coorg pork curry) [karnataka]: pork; *without:* onion, garlic
 - Smoked pork with bamboo shoot (naga pork) [northeast]: pork, bamboo shoot; *without:* garlic
@@ -1030,7 +1031,7 @@ aka fish, machli, meen, maach, mach, seafood, prawns, jhinga, chingri, kolambi, 
 aka macher jhol, meen curry, meen kuzhambu, chepala pulusu, ambot tik, tenga, machli curry; north, south, west, east; suggested at lunch, dinner
 
 **Suggested:**
-- Fish masala curry (machli curry, machli ka salan) [fish, onion/garlic, root veg]: fish, tomato; *without:* onion, garlic
+- Fish masala curry (machli curry, machli ka salan) [fish, onion/garlic, root veg; everyday]: fish, tomato; *without:* onion, garlic
 
 **Suggested in its region:**
 - Macher jhol (maacher jhol) [fish, onion/garlic, root veg; bengal]: fish, tomato; *without:* potato, onion
@@ -1071,7 +1072,7 @@ aka prawns, jhinga, chingri, kolambi, royyalu, eral, shrimp; north, south, west,
 
 **Suggested in its region:**
 - Chingri malai curry [prawn, onion/garlic, coconut, root veg; bengal]: prawns, coconut milk; *without:* onion, garlic
-- Prawn balchao [prawn, onion/garlic, sugar, root veg; goa]: prawns, red chilli; *without:* garlic, onion, sugar
+- Prawn balchao [prawn, onion/garlic, sugar, root veg; goa; not for young children]: prawns, red chilli; *without:* garlic, onion, sugar
 - Prawn ghee roast [prawn, onion/garlic, dairy, root veg; karnataka]: prawns, ghee; *without:* garlic
 - Royyala iguru [onion/garlic, prawn, root veg; andhra]: prawns; *without:* onion, garlic
 
@@ -1082,8 +1083,8 @@ aka chowmein, hakka noodles, maggi, instant noodles; indo-chinese; complete; lun
 
 **Suggested:**
 - Hakka noodles (veg chowmein) [soy]: noodles, cabbage, capsicum; *without:* soy sauce, garlic, spring onion, carrot
-- Schezwan noodles [soy]: noodles, red chilli; *without:* soy sauce, garlic, cabbage
-- Chilli garlic noodles [soy]: noodles, garlic, red chilli; *without:* soy sauce
+- Schezwan noodles [soy; not for young children]: noodles, red chilli; *without:* soy sauce, garlic, cabbage
+- Chilli garlic noodles [soy; not for young children]: noodles, garlic, red chilli; *without:* soy sauce
 - Maggi (instant noodles): noodles; *without:* onion
 - Vegetable maggi (masala maggi): noodles, mixed vegetables; *without:* onion, carrot
 - Egg noodles (egg chowmein) [egg; egg, soy]: noodles, egg; *without:* soy sauce, garlic
@@ -1132,8 +1133,8 @@ aka shorba; continental, indo-chinese; side; dinner, snack; veg and non-veg; all
 aka thayir pachadi, perugu pachadi; north, south, west, east; side; lunch, dinner; all: dairy
 
 **Suggested:**
-- Boondi raita: curd, boondi
-- Cucumber raita (kheera raita): curd, cucumber
+- Boondi raita [everyday]: curd, boondi
+- Cucumber raita (kheera raita) [everyday]: curd, cucumber
 - Onion raita (onion tomato raita) [onion/garlic, root veg]: curd, onion
 - Mixed vegetable raita [onion/garlic, root veg]: curd, cucumber, tomato; *without:* onion
 - Mint raita (pudina raita): curd, mint
@@ -1149,7 +1150,7 @@ aka thayir pachadi, perugu pachadi; north, south, west, east; side; lunch, dinne
 aka kachumber, koshimbir, kosambari; north, south, west, east; side; lunch, dinner, tiffin, snack
 
 **Suggested:**
-- Kachumber (kachumber salad) [onion/garlic, root veg]: cucumber, tomato; *without:* onion, lemon
+- Kachumber (kachumber salad) [onion/garlic, root veg; everyday]: cucumber, tomato; *without:* onion, lemon
 - Green salad (sliced salad) [onion/garlic, root veg]: cucumber, tomato; *without:* onion, carrot
 - Koshimbir (kakdi koshimbir) [peanut, dairy; maharashtra]: cucumber, curd; *without:* peanuts
 - Kosambari (hesarubele kosambari) [coconut; karnataka]: moong dal, cucumber; *without:* coconut
@@ -1180,7 +1181,7 @@ aka chatni, thogayal, thuvaiyal, chammanthi, podi; north, south, west, east; sid
 **Suggested in its region:**
 - Gongura chutney (gongura pachadi) [onion/garlic, root veg; andhra]: gongura; *without:* garlic, onion
 - Dry garlic chutney (lasun chutney) [onion/garlic, coconut, peanut, root veg; maharashtra]: garlic, dry coconut; *without:* peanuts
-- Thecha (hirvi mirchi thecha) [onion/garlic, peanut, root veg; maharashtra]: green chilli, garlic; *without:* peanuts
+- Thecha (hirvi mirchi thecha) [onion/garlic, peanut, root veg; maharashtra; not for young children]: green chilli, garlic; *without:* peanuts
 - Shenga chutney pudi (peanut chutney powder) [peanut, onion/garlic, root veg; karnataka]: peanuts; *without:* garlic
 - Chammanthi (thenga chammanthi) [coconut, onion/garlic, root veg; kerala]: coconut; *without:* shallots
 - Tomato khejur chutney (bengali tomato chutney) [sugar; bengal]: tomato, dates, sugar
@@ -1292,7 +1293,7 @@ aka pakoda, bhajji, bajji, bhajiya, bonda, fritters; north, south, west, east; s
 - Palak pakora: spinach, besan
 - Paneer pakora [dairy]: paneer, besan
 - Gobi pakora: cauliflower, besan
-- Mirchi bajji (mirchi pakora, mirchi vada): green chilli, besan
+- Mirchi bajji (mirchi pakora, mirchi vada) [not for young children]: green chilli, besan
 - Moong dal pakoda [onion/garlic, root veg]: moong dal; *without:* onion
 - Bread pakora [wheat, root veg]: bread, besan; *without:* potato
 - Aloo bonda (batata bonda) [root veg]: potato, besan
