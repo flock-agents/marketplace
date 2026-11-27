@@ -1,6 +1,6 @@
 {
   "name": "trip-planner",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "One trip, planned: flights, trains, stays and things to do on an itinerary and a map, with the bookings behind them. Opens with a Munnar trip in December as samples: give samples for any other trip.",
   "objects": [
     "plane"
