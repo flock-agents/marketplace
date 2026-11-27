@@ -9,8 +9,9 @@
 //   (blocks_first_task), the rest come after (later). Questions with a default never block (improves, with the default).
 //   The grocery questions come after the first plan (improves): naming the apps only saves them; connecting them is offered
 //   once (connectLater answered or skipped), and goes ahead on that one yes.
-//   The one question about a complete plate (score/plates.ts: "Is pasta the whole dinner, or do you have something with it?")
-//   is a gap after the blocking ones, never blocking, until the family's words settle it or it is answered or skipped once.
+//   The question about a complete plate (score/plates.ts: "Is pasta the whole dinner, or do you have something with it?") comes
+//   once the first plan exists, a gap after the blocking ones, never blocking; each meal's is asked until the family's words
+//   settle it or it is answered or skipped once.
 //   Stage: asking until every blocking question is answered; first_task until today is planned; feedback until the
 //   SETUP_PLAN_DAYS from the first plan's start are planned, a round of feedback was saved and the grocery apps were asked;
 //   then done.
@@ -24,7 +25,7 @@ import { cookVisits, daysSaid, getHouse, houseView, isObject, list, refuse, writ
 import { cookLine, daysOf, ruleSaid, type SetupState } from "./setup";
 import { AFTER_PLAN, QUESTIONS, type Question } from "./setupQuestions";
 import { commit, listLibrary, listRules, listSlotDays, listSlots, type Slot } from "./slotStore";
-import { describedPlates, plannedPlates, plateGap, PLATE_GAP_ID } from "./score/plates";
+import { describedPlates, isPlateGapId, plannedPlates, plateGap } from "./score/plates";
 import { getScoreProfile } from "./score/profileStore";
 import { listCooks, listProfiles } from "./profiles";
 import { updateState } from "./updateState";
@@ -306,11 +307,12 @@ function feedbackSince(db: Db, firstAt: string | null): boolean {
 
 const appName = (id: string): string => APP_NAMES[id as GroceryApp] ?? id;
 
-/** The question about a complete plate, from the meals described and planned, unless answered or skipped once. */
+/** The question about a complete plate, from the meals described and planned, once the first plan exists; one answered or
+ *  skipped is never asked again. */
 function openPlate(db: Db, slots: Slot[], closed: string[]): Gap | null {
-  if (closed.includes(PLATE_GAP_ID)) return null;
-  const seen = [...describedPlates(slots), ...plannedPlates(listSlotDays(db), slots, listLibrary(db))];
-  return plateGap(seen, getScoreProfile(db).plates);
+  const days = listSlotDays(db);
+  if (!days.length) return null;
+  return plateGap([...describedPlates(slots), ...plannedPlates(days, slots, listLibrary(db))], getScoreProfile(db).plates, closed);
 }
 
 export function readSnapshot(db: Db, household: unknown): Snapshot {
@@ -393,10 +395,11 @@ export function mountSetupStatusRoute(hono: Hono<any>, db: Db, emit: Emit, opts:
   // set_answered { ids, skipped?, remove? }: setup questions answered with nothing to save ("we all eat the same", "no
   // allergies"), so they are done; skipped: true, ones the family wants to leave for now: they never block, and are asked once
   // more after the first plan (skipped again then: done; the complete plate's: done at once). remove: true takes them back.
-  const IDS = [...new Set([...QUESTIONS.map((q) => q.id), PLATE_GAP_ID])];
+  const IDS = [...new Set(QUESTIONS.map((q) => q.id))];
+  const known = (x: unknown) => typeof x === "string" && (IDS.includes(x) || isPlateGapId(x));
   write("/api/setup/answered", async (b, by) => {
-    const ids = Array.isArray(b.ids) && b.ids.length && b.ids.every((x) => IDS.includes(x as string)) ? b.ids as string[]
-      : refuse(`ids must be a list of the setup's question ids: ${IDS.join(", ")}`);
+    const ids = Array.isArray(b.ids) && b.ids.length && b.ids.every(known) ? b.ids as string[]
+      : refuse(`ids must be a list of the setup's question ids: ${IDS.join(", ")}, or a plate question's id ("plate:dinner|Pasta")`);
     if (b.skipped !== undefined && typeof b.skipped !== "boolean") refuse("skipped must be true or false");
     const h = getHouse(db);
     let answered = list<string>(h.setup_answered), skipped = list<string>(h.setup_skipped);

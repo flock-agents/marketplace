@@ -1228,6 +1228,22 @@ const REGIONAL_WORDS = [
   { word: "pachadi", forms: "pachadi; pachdi", meanings: [["andhra karnataka", "Chutney", null], ["kerala tamil", "Raita", null]] },
 ];
 
+// ---------------- OWNER 28 NOV: a complete plate by cuisine (design 07 "A complete plate is learned") ----------------
+// What a home of a cuisine usually has on the plate at a meal, before the family says anything: one or more ways, each the parts
+// it needs (main, staple, side, or a kind; a dish that is a meal by itself is a main). It counts in the Person score only; a
+// plate the family describes replaces it.
+const NORTH = "north punjab rajasthan kashmir central sindhi west gujarat maharashtra goa parsi", SOUTH = "south tamil kerala karnataka andhra";
+const EAST = "east bengal odisha assam northeast";
+const PLATE_PARTS = ["main", "staple", "side"], PLATE_MEALS = ["breakfast", "lunch", "dinner", "tiffin", "snack"];
+const PLATES = [
+  [CUISINES.join(" "), "breakfast", [["main"]]],
+  [NORTH, "lunch dinner", [["Roti", "main"], ["Rice", "main"]]],
+  [SOUTH, "lunch", [["Rice", "Rice curry", "Sabzi", "Curd"]]],
+  [SOUTH, "dinner", [["Rice", "Rice curry", "Sabzi"], ["Idli", "Rice curry"], ["Dosa", "Chutney"]]],
+  [EAST, "lunch", [["Rice", "Dal", "Sabzi"]]],
+  [EAST, "dinner", [["Roti", "main"], ["Rice", "main"]]],
+];
+
 // ---------------- INGREDIENTS (owner 26 Nov, decided 21) ----------------
 // Every item's ingredients (scripts/kinds/ingredients.js), each main or leave-out-able; its contents are DERIVED from them:
 // `contains` from all of them, `contains_main` from the main ones. The hand tags above are kept only to compare against.
@@ -1349,6 +1365,12 @@ out.regional = REGIONAL_WORDS.map((r) => ({ word: r.word, forms: semi(r.forms), 
   for (const x of sp(c)) if (!CUISINES.includes(x)) errors.push(`regional ${r.word}: cuisine ${x}`);
   return { cuisines: sp(c), kind, sub };
 }) }));
+out.plates = PLATES.flatMap(([c, meals, ways]) => sp(meals).map((meal) => ({ cuisines: sp(c), meal, ways })));
+for (const p of out.plates) {
+  for (const x of p.cuisines) if (!CUISINES.includes(x)) errors.push(`plates: cuisine ${x}`);
+  if (!PLATE_MEALS.includes(p.meal)) errors.push(`plates: meal ${p.meal}`);
+  for (const n of p.ways.flat()) if (!PLATE_PARTS.includes(n) && !out.kinds.some((k) => k.name === n)) errors.push(`plates: ${n} is no part or kind`);
+}
 // A regional word is in no kind's, sub-kind's or item's own names (it is read in context, never matched plainly).
 for (const r of out.regional) for (const f of r.forms) for (const k of out.kinds) {
   if ([k.name, ...k.aka].some((w) => w.toLowerCase() === f)) errors.push(`regional ${f}: a name of kind ${k.name}`);
@@ -1493,6 +1515,8 @@ for (const [g, title, note] of GROUPS) {
 }
 md += `## Words that mean different dishes by region\n\nRead in the family's context, never by plain matching (decided 20).\n\n`;
 for (const r of out.regional) md += `- **${r.word}** (${r.forms.join(", ")}): ${r.meanings.map((m) => `${m.cuisines.join(", ")}: ${m.kind}${m.sub ? ` → ${m.sub}` : ""}`).join("; ")}\n`;
+md += `\n## A complete plate by cuisine\n\nBefore the family says anything, each way a meal is usually plated (a dish that is a meal by itself is a main); counted in the Person score only.\n\n`;
+for (const p of out.plates) md += `- **${p.meal}** (${p.cuisines.length === CUISINES.length ? "every cuisine" : p.cuisines.join(", ")}): ${p.ways.map((w) => w.join(" + ")).join("; or ")}\n`;
 md += "\n";
 md += fs.readFileSync(`${__dirname}/decided.md`, "utf8").trimEnd() + "\n\n";
 md += fs.readFileSync(`${__dirname}/open-questions.md`, "utf8");

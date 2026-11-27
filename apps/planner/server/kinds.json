@@ -27056,6 +27056,173 @@
       ]
     }
   ],
+  "plates": [
+    {
+      "cuisines": [
+        "north",
+        "south",
+        "tamil",
+        "kerala",
+        "karnataka",
+        "andhra",
+        "west",
+        "maharashtra",
+        "gujarat",
+        "goa",
+        "rajasthan",
+        "east",
+        "bengal",
+        "odisha",
+        "assam",
+        "northeast",
+        "central",
+        "kashmir",
+        "punjab",
+        "sindhi",
+        "parsi",
+        "indo_chinese",
+        "continental"
+      ],
+      "meal": "breakfast",
+      "ways": [
+        [
+          "main"
+        ]
+      ]
+    },
+    {
+      "cuisines": [
+        "north",
+        "punjab",
+        "rajasthan",
+        "kashmir",
+        "central",
+        "sindhi",
+        "west",
+        "gujarat",
+        "maharashtra",
+        "goa",
+        "parsi"
+      ],
+      "meal": "lunch",
+      "ways": [
+        [
+          "Roti",
+          "main"
+        ],
+        [
+          "Rice",
+          "main"
+        ]
+      ]
+    },
+    {
+      "cuisines": [
+        "north",
+        "punjab",
+        "rajasthan",
+        "kashmir",
+        "central",
+        "sindhi",
+        "west",
+        "gujarat",
+        "maharashtra",
+        "goa",
+        "parsi"
+      ],
+      "meal": "dinner",
+      "ways": [
+        [
+          "Roti",
+          "main"
+        ],
+        [
+          "Rice",
+          "main"
+        ]
+      ]
+    },
+    {
+      "cuisines": [
+        "south",
+        "tamil",
+        "kerala",
+        "karnataka",
+        "andhra"
+      ],
+      "meal": "lunch",
+      "ways": [
+        [
+          "Rice",
+          "Rice curry",
+          "Sabzi",
+          "Curd"
+        ]
+      ]
+    },
+    {
+      "cuisines": [
+        "south",
+        "tamil",
+        "kerala",
+        "karnataka",
+        "andhra"
+      ],
+      "meal": "dinner",
+      "ways": [
+        [
+          "Rice",
+          "Rice curry",
+          "Sabzi"
+        ],
+        [
+          "Idli",
+          "Rice curry"
+        ],
+        [
+          "Dosa",
+          "Chutney"
+        ]
+      ]
+    },
+    {
+      "cuisines": [
+        "east",
+        "bengal",
+        "odisha",
+        "assam",
+        "northeast"
+      ],
+      "meal": "lunch",
+      "ways": [
+        [
+          "Rice",
+          "Dal",
+          "Sabzi"
+        ]
+      ]
+    },
+    {
+      "cuisines": [
+        "east",
+        "bengal",
+        "odisha",
+        "assam",
+        "northeast"
+      ],
+      "meal": "dinner",
+      "ways": [
+        [
+          "Roti",
+          "main"
+        ],
+        [
+          "Rice",
+          "main"
+        ]
+      ]
+    }
+  ],
   "notes": [
     "Owner 25 Nov: curd rice is plated as rice + curd, never a one-pot item; flavoured rices are one-pot and a plate may hold two different ones.",
     "Owner 25 Nov: onion_garlic is not a blocker: an item that has it can be made without for whoever avoids it (a note on the plate), except an item that is mostly onion.",

@@ -2,6 +2,7 @@
 // it says nothing about that meal. Fixed in code: a new factor is added here, never at run time. Each names the scores it may
 // count for; a household's profile picks which count and how much (profile.ts). Pure.
 import { catalogKind, norm } from "../kinds";
+import { plateFullness } from "./plates";
 import type { ScoreProfile } from "./profile";
 import type { DishView, EaterView, MealView, Measure, ScoreName } from "./types";
 
@@ -58,7 +59,8 @@ export const REGULARS: { kind: string; meals: readonly string[]; every: number; 
 ];
 
 export const FACTOR_IDS = ["dishes_to_make", "new_dishes", "shared_dishes", "staple_swap", "prep_fit", "overnight_prep", "meal_repeat", "category_repeat",
-  "ingredient_repeat", "special_day", "cuisine_match", "frequency_fit", "regulars", "likes", "dislikes", "shoulds", "goals", "liked_back"] as const;
+  "ingredient_repeat", "special_day", "cuisine_match", "frequency_fit", "regulars", "likes", "dislikes", "shoulds", "goals", "liked_back",
+  "plate_full"] as const;
 export type FactorId = (typeof FACTOR_IDS)[number];
 
 export const FACTORS: Record<FactorId, Factor> = {
@@ -149,4 +151,6 @@ export const FACTORS: Record<FactorId, Factor> = {
     const hit = e.plate.find((d) => e.likes.some((l) => says(l, d)));
     return hit ? m(10, `${e.name} gets ${hit.name} back`) : m(3, `${e.name} still waits for a dish they like`);
   } },
+  plate_full: { scores: ["person"], about: "their plate short of their home's plate (learned, else the usual one of their cuisine); a full one says nothing",
+    person: (x, e, p) => { const f = plateFullness(x, e, p.plates); return f && f.value < 10 ? m(f.value, f.reason) : null; } },
 };

@@ -34,7 +34,9 @@ export type CatalogKind = { name: string; aka: string[]; cuisines: string[]; mea
 /** A word that means different dishes by region (decided 20): each meaning holds in its cuisines. */
 export type RegionalMeaning = { cuisines: string[]; kind: string; sub: string | null };
 export type RegionalWord = { word: string; forms: string[]; meanings: RegionalMeaning[] };
-export type Catalog = { version: number; tags: string[]; parents: Record<string, string>; kinds: CatalogKind[]; notes?: string[]; regional?: RegionalWord[];
+/** How a home of these cuisines usually plates a meal (design 07): each way, the parts it needs (main, staple, side, or a kind). */
+export type CatalogPlate = { cuisines: string[]; meal: string; ways: string[][] };
+export type Catalog = { version: number; tags: string[]; parents: Record<string, string>; kinds: CatalogKind[]; notes?: string[]; regional?: RegionalWord[]; plates?: CatalogPlate[];
   /** Every ingredient the items name, and the content tags it brings (decided 21). */ ingredients?: Record<string, string[]> };
 
 export const CATALOG = catalogJson as Catalog;
@@ -232,6 +234,10 @@ export function checkMealShape(templates: readonly MealTemplate[], ctx: { slot: 
   });
   return errs;
 }
+
+/** The ways a home of these cuisines usually plates a meal (the catalog's plates of any of them); none known: none. */
+export const cuisinePlates = (meal: string, cuisines: readonly string[]): string[][] =>
+  (CATALOG.plates ?? []).filter((p) => p.meal === meal && p.cuisines.some((c) => cuisines.includes(c))).flatMap((p) => p.ways);
 
 /** A meal's plain plates (the kinds of each, as a home kitchen has that meal): what is planned where nothing of the family's is
  *  known, or nothing of theirs can be eaten. `meal`: the catalog meal (breakfast, lunch, dinner, tiffin, snack). */

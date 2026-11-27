@@ -1413,6 +1413,18 @@ Read in the family's context, never by plain matching (decided 20).
 - **curry** (curry, curries, kari, kura, koora): andhra: Sabzi → Vepudu; tamil, kerala, karnataka, south: Sabzi → Poriyal/Thoran; north, west, east, central, northeast, punjab, rajasthan, kashmir, gujarat, maharashtra, goa, sindhi, parsi, bengal, odisha, assam: Gravy → Curry
 - **pachadi** (pachadi, pachdi): andhra, karnataka: Chutney; kerala, tamil: Raita
 
+## A complete plate by cuisine
+
+Before the family says anything, each way a meal is usually plated (a dish that is a meal by itself is a main); counted in the Person score only.
+
+- **breakfast** (every cuisine): main
+- **lunch** (north, punjab, rajasthan, kashmir, central, sindhi, west, gujarat, maharashtra, goa, parsi): Roti + main; or Rice + main
+- **dinner** (north, punjab, rajasthan, kashmir, central, sindhi, west, gujarat, maharashtra, goa, parsi): Roti + main; or Rice + main
+- **lunch** (south, tamil, kerala, karnataka, andhra): Rice + Rice curry + Sabzi + Curd
+- **dinner** (south, tamil, kerala, karnataka, andhra): Rice + Rice curry + Sabzi; or Idli + Rice curry; or Dosa + Chutney
+- **lunch** (east, bengal, odisha, assam, northeast): Rice + Dal + Sabzi
+- **dinner** (east, bengal, odisha, assam, northeast): Roti + main; or Rice + main
+
 ## Decided (owner, 25 Nov)
 
 1. **A pinned dish stays fixed.** "Rajma every Sunday": Sunday's template holds the item Rajma, not the kind Dal; other days rotate within Dal.
