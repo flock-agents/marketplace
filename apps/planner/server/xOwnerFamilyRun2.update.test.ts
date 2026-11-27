@@ -6,7 +6,7 @@
 import { describe, expect, it } from "bun:test";
 import { boot } from "./testkit";
 import type { ModelRequest, ModelResult } from "./model";
-import { listSlotDays } from "./slotStore";
+import { commit, getSlot, listSlotDays, upsertSlot } from "./slotStore";
 import { updateState } from "./updateState";
 import { getHouse } from "./family";
 import { loadRun2, loadRun2Plan, R2_HOUSEHOLD, R2_TODAY } from "./score/xOwnerFamilyRun2.fixture";
@@ -47,9 +47,10 @@ function model(slow: (text: string) => number = () => 0) {
   };
 }
 /** The run after its first plans: its setup, and the week its plan messages showed. */
-async function run(slow?: (text: string) => number) {
-  const k = await boot({ model: model(slow), now: () => R2_TODAY, household: async () => R2_HOUSEHOLD,
-    setupRead: async () => ({ ok: true, body: { facts: [], asks: [], changed: [] } }) });
+async function run(slow?: (text: string) => number, reader: (k: Awaited<ReturnType<typeof boot>>) => string[] = () => []) {
+  let k!: Awaited<ReturnType<typeof boot>>;
+  k = await boot({ model: model(slow), now: () => R2_TODAY, household: async () => R2_HOUSEHOLD,
+    setupRead: async () => ({ ok: true, body: { facts: [], asks: [], changed: reader(k) } }) });
   loadRun2(k.kit.db, k.kit.emitChange, k.kit.sqlite);
   loadRun2Plan(k.kit.db, k.kit.emitChange);
   return k;
@@ -120,5 +121,25 @@ describe("feedback: every change in a message applied, an add keeps the meal, on
     const r = await k.op("feedback", { who: "Yogesh", words: "add some curd to that one" });
     expect(r.confirm).toEqual(["Which day and meal is that for: \"add some curd to that one\"?"]);
     expect(r.message).toBeUndefined();
+  });
+});
+
+describe("a message with no change to the week plans nothing again", () => {
+  /** The setup reader's write of Dinner's ways of being plated, as the run's did: its line in `changed`. */
+  const dinner = (edit: (ts: NonNullable<ReturnType<typeof getSlot>>["templates"]) => NonNullable<ReturnType<typeof getSlot>>["templates"]) => (k: Awaited<ReturnType<typeof boot>>) => {
+    commit(k.kit.db, k.kit.emitChange, (tx, ch) => upsertSlot(tx, { name: "Dinner", templates: edit(getSlot(tx, "Dinner")!.templates) }, "t", ch));
+    return ["Dinner: roti and sabzi (most days); or chapati and aloo gobi."];
+  };
+  const MILK = "we get country delight milk every morning, 1 litre";
+  it("a way of plating only added (\"or chapati and aloo gobi\") leaves every dinner as planned (Shiva's run: every dinner re-listed)", async () => {
+    const k = await run(undefined, dinner((ts) => [...ts!, { parts: [{ kind: "Roti", words: "chapati" }, { kind: "Sabzi", words: "aloo gobi", dish: "Aloo gobi" }], share: null, said: null }]));
+    const r = await k.op("update", { chat: [{ id: "m1", who: "Yogesh", text: MILK }] });
+    expect(r.meals).toBeUndefined();
+    expect(r.message).toBeUndefined();
+  });
+  it("a way of plating taken away plans that meal's open days again", async () => {
+    const k = await run(undefined, dinner((ts) => ts!.slice(0, 1)));
+    const r = await k.op("update", { chat: [{ id: "m1", who: "Yogesh", text: "no paneer or dal with dinner, just roti sabzi" }] });
+    expect(new Set(r.meals.map((m: { slot: string }) => m.slot))).toEqual(new Set(["Dinner"]));
   });
 });

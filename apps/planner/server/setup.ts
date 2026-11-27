@@ -2353,6 +2353,11 @@ export async function applySetup(deps: { db: Db; emit: Emit; model: ModelCall; p
   const oftenJson = json(SETUP_PARTS.findIndex((p) => p.id === "often"));
   // H15: the reply sentences that name food, checked against every quote the read saves (uncited).
   const replySentences = repliesOf(deps.transcript).flatMap((l) => l.split(/[.!?;]+/)).map(plainWords).filter(Boolean);
+  // On a correction only a sentence of its new replies is read again or asked: the earlier ones were, when they were new (Shiva's
+  // run, 27 Nov: a message about milk paid a 27 s dishes re-read for an old sentence).
+  const before0 = readBefore(savedOf(deps.db).state?.replies);
+  const newSentences = new Set(repliesOf(deps.transcript).filter((l) => !before0.has(plainWords(l))).flatMap((l) => l.split(/[.!?;]+/)).map(plainWords).filter(Boolean));
+  const unwrittenNew = (read: SetupRead) => uncited(read, replySentences).filter((x) => newSentences.has(x));
   let dishesReread = false, uncitedAsked = false;
   const homeCtx = { household, sentences, transcript: deps.transcript };
   let gaps = homeViolations(checked.read, homeCtx);
@@ -2375,7 +2380,7 @@ export async function applySetup(deps: { db: Db; emit: Emit; model: ModelCall; p
         if (added.length && until - Date.now() >= RETRY_FLOOR_MS) {
           log(`dishes: ${added.map((x) => x.name).join(", ")} added by the home re-read; reading the dishes again`);
           // An uncited sentence joins this re-read (one dishes re-read per setup): its answer is merged into the first read.
-          const unwritten = uncited(checked.read, replySentences);
+          const unwritten = unwrittenNew(checked.read);
           dishesReread = true; uncitedAsked = unwritten.length > 0;
           const d = await reread(partOf("dishes"), { missing: [...added.map((x) => `what goes in ${x.name}`), ...unwritten], meals: checked.read.slots.map((x) => x.name) });
           const again = d.ok ? readOf(null, null, d.json, oftenJson) : null;
@@ -2395,7 +2400,11 @@ export async function applySetup(deps: { db: Db; emit: Emit; model: ModelCall; p
   // rows for that box are taken. Still nothing: writeKinds asks (OD7: no default link).
   // H15: a reply sentence that names food and that no saved quote cites is named in the same re-read (one dishes re-read per
   // setup); the rows that write it down are taken. Still uncited: logged, never guessed.
-  const empty = emptyBoxes(checked.read), unwritten = dishesReread ? [] : uncited(checked.read, replySentences);
+  // H6's rules re-read (below) needs nothing of the dishes': it runs beside the dishes re-read.
+  const incomplete = checked.incomplete, rulesAsked = incomplete.length > 0 && until - Date.now() >= RETRY_FLOOR_MS;
+  if (rulesAsked) log(`rules: ${incomplete.map(incompleteLine).join("; ")}; asking once more`);
+  const rulesAgain = rulesAsked ? reread(partOf("rules"), { missing: incomplete.map(incompleteLine) }) : null;
+  const empty = emptyBoxes(checked.read), unwritten = dishesReread ? [] : unwrittenNew(checked.read);
   if ((empty.length || unwritten.length) && !dishesReread && until - Date.now() >= RETRY_FLOOR_MS) {
     if (empty.length) log(`dishes: nothing read for ${empty.join(", ")}; asking once more`);
     if (unwritten.length) log(`dishes: not written down: ${unwritten.map((s) => `"${s}"`).join("; ")}; asking once more`);
@@ -2408,21 +2417,16 @@ export async function applySetup(deps: { db: Db; emit: Emit; model: ModelCall; p
     } else log(`dishes re-read: model ${r.code}: ${r.message.slice(0, 200)}`);
   }
   // J6: what the re-read still leaves out is a read-back question in the family's words, never a guessed row.
-  // On a correction only a sentence of its new replies is asked: the family has already answered for the earlier ones.
-  const before0 = readBefore(savedOf(deps.db).state?.replies);
-  const newSentences = new Set(repliesOf(deps.transcript).filter((l) => !before0.has(plainWords(l))).flatMap((l) => l.split(/[.!?;]+/)).map(plainWords).filter(Boolean));
-  for (const s of uncited(checked.read, replySentences)) {
+  for (const s of unwrittenNew(checked.read)) {
     log(`dishes${uncitedAsked ? " re-read" : ""}: still not written down, nothing guessed: "${s}"`);
     const ask = unwrittenAsk(s);
-    if (newSentences.has(s) && !checked.asks.includes(ask)) checked.asks.push(ask);
+    if (!checked.asks.includes(ask)) checked.asks.push(ask);
   }
   // H6: a rule kept as a note for a field it lacks is re-read once from the rules part, naming what is missing; the re-read's
   // complete rules said in the same words stand in for it. Still incomplete: kept as a note, and logged.
-  if (checked.incomplete.length) {
-    const asked = until - Date.now() >= RETRY_FLOOR_MS;
-    if (asked) {
-      log(`rules: ${checked.incomplete.map(incompleteLine).join("; ")}; asking once more`);
-      const r = await reread(partOf("rules"), { missing: checked.incomplete.map(incompleteLine) });
+  if (incomplete.length) {
+    if (rulesAgain) {
+      const r = await rulesAgain;
       if (r.ok) {
         const again = readOf(null, r.json, null).rules;
         const sameWords = (a: string, b: string) => { const x = plainWords(a), y = plainWords(b); return !!x && !!y && (x.includes(y) || y.includes(x)); };
@@ -2434,7 +2438,7 @@ export async function applySetup(deps: { db: Db; emit: Emit; model: ModelCall; p
         }
       } else log(`rules re-read: model ${r.code}: ${r.message.slice(0, 200)}`);
     }
-    for (const x of checked.incomplete) log(`rules${asked ? " re-read" : ""}: still incomplete, kept as a note: ${incompleteLine(x)}`);
+    for (const x of checked.incomplete) log(`rules${rulesAsked ? " re-read" : ""}: still incomplete, kept as a note: ${incompleteLine(x)}`);
     // J4: a note still naming a food and a how-often is a read-back question, never a saved guess.
     for (const x of checked.incomplete) if (x.foods?.length) {
       const n = checked.read.rules.find((g) => g.what === "note" && g.quote === x.quote);

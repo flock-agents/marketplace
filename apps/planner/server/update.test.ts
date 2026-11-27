@@ -143,7 +143,7 @@ async function afterSetup(a: Answers) {
 describe("update after setup: sorted first", () => {
   it("a must is never changed silently: held with one question, saved once the family says yes", async () => {
     const k = await afterSetup({
-      sort: (u) => (u.waiting.length ? { lines: [{ n: 0, kind: "none" }], answers: [{ id: u.waiting[0].id, answer: "yes" }] }
+      sort: (u) => (u.waiting.length ? { lines: [{ n: 0, kind: "none" }], answers: [{ id: u.waiting[0].id, answer: "yes", n: 0, quote: "yes" }] }
         : { lines: [{ n: 0, kind: "must", ask: "Just to check: Evani is allergic to peanuts?" }], answers: [] }),
       profile: () => ({ ...NONE, profiles: [{ who: "Evani", allergies: [{ tag: "peanut", severity: "severe" }], quote: "Evani is allergic to peanuts" }] }),
     });
@@ -157,6 +157,17 @@ describe("update after setup: sorted first", () => {
     expect(r2.confirm).toEqual([]);
   });
 
+  it("a held question stays held when no new line answers it (live run 27 Nov: an aloo gobi line came out with a message about milk)", async () => {
+    const k = await afterSetup({
+      sort: (u) => (u.waiting.length ? { lines: [{ n: 0, kind: "none" }], answers: [{ id: u.waiting[0].id, answer: "permanent", n: 0, quote: "we only do aloo gobi every two weeks" }] }
+        : { lines: [{ n: 0, kind: "unclear", ask: "Is that for a while or for good?" }], answers: [] }),
+    });
+    await k.op("update", { chat: chat(["m1", "Kritika", "aloo gobi, not every week, maybe once every two weeks"]) });
+    const r = await k.op("update", { chat: chat(["m2", "Kritika", "we get country delight milk every morning, 1 litre"]) });
+    expect(r.confirm).toEqual(["Is that for a while or for good?"]);
+    expect(k.f.n("people, profiles")).toBe(1);
+  });
+
   it("the code holds a must change the sort missed, unless the family confirmed it", async () => {
     const k = await afterSetup({ sort: () => ({ lines: [{ n: 0, kind: "change" }], answers: [] }),
       profile: () => ({ ...NONE, profiles: [{ who: "house", diet: "veg", quote: "we've stopped eggs" }] }) });
@@ -168,7 +179,7 @@ describe("update after setup: sorted first", () => {
 
   it("unclear whether for a while or for good: asked, never guessed; a temporary answer saves it with its dates", async () => {
     const k = await afterSetup({
-      sort: (u) => (u.waiting.length ? { lines: [{ n: 0, kind: "none" }], answers: [{ id: u.waiting[0].id, answer: "temporary", from: "2026-11-28", to: "2026-11-30" }] }
+      sort: (u) => (u.waiting.length ? { lines: [{ n: 0, kind: "none" }], answers: [{ id: u.waiting[0].id, answer: "temporary", from: "2026-11-28", to: "2026-11-30", n: 0, quote: u.lines[0].text }] }
         : { lines: [{ n: 0, kind: "unclear", ask: "Is that just for a few days, or from now on?" }], answers: [] }),
       profile: (u) => ({ ...NONE, dated: [{ avoid: ["rice"], from: "2026-11-28", to: "2026-11-30", quote: u.lines[0] }] }),
     });

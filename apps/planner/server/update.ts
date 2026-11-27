@@ -100,11 +100,12 @@ const SORT_SCHEMA = {
       kind: { type: "string", enum: ["new", "change", "unclear", "must", "visit", "feedback", "none"] }, ask: { type: "string" },
       stay: { type: "object", required: ["who", "quote"], properties: { who: { type: "array", items: { type: "string" } }, from: { type: "string" }, to: { type: "string" },
         meals: { type: "array", items: { type: "string" } }, quote: { type: "string" } } } } } },
-    answers: { type: "array", items: { type: "object", required: ["id", "answer"], properties: { id: { type: "string" },
-      answer: { type: "string", enum: ["yes", "no", "temporary", "permanent"] }, from: { type: "string" }, to: { type: "string" } } } },
+    answers: { type: "array", items: { type: "object", required: ["id", "answer", "n", "quote"], properties: { id: { type: "string" },
+      answer: { type: "string", enum: ["yes", "no", "temporary", "permanent"] }, from: { type: "string" }, to: { type: "string" }, n: { type: "number" },
+      quote: { type: "string" } } } },
   },
 };
-export const SORT_SYSTEM = `Sort each new line an Indian family sent their meal planner about food, by its number n: new (something new about food), change (it changes something already saved), unclear (it is not clear whether it is for a while or for good: write one short question in ask), must (it adds or changes an allergy, a strict diet or a health need: write one short question in ask that repeats it plainly to confirm), visit (someone comes to stay), feedback (about a plan or a dish), none (nothing about food). A line that says someone comes to stay on some days, whatever its kind (a visit that also keeps a food off the table is must), also gets stay: who (as people names them, else the family's own words), from and to (YYYY-MM-DD from today's date: "next friday for like 10 days" is that Friday and the nine days after it), the meals when said, and quote (their words for the visit). Questions waiting for an answer are given with their ids: for each one a new line answers, write its answer: yes, no, temporary (with from and to as YYYY-MM-DD when said) or permanent. A line that only answers a waiting question is none. Questions: short, plain, friendly, no app words.`;
+export const SORT_SYSTEM = `Sort each new line an Indian family sent their meal planner about food, by its number n: new (something new about food), change (it changes something already saved), unclear (it is not clear whether it is for a while or for good: write one short question in ask), must (it adds or changes an allergy, a strict diet or a health need: write one short question in ask that repeats it plainly to confirm), visit (someone comes to stay), feedback (about a plan or a dish), none (nothing about food). A line that says someone comes to stay on some days, whatever its kind (a visit that also keeps a food off the table is must), also gets stay: who (as people names them, else the family's own words), from and to (YYYY-MM-DD from today's date: "next friday for like 10 days" is that Friday and the nine days after it), the meals when said, and quote (their words for the visit). Questions waiting for an answer are given with their ids: only for one a new line answers, write its answer: yes, no, temporary (with from and to as YYYY-MM-DD when said) or permanent, with n, the line that answers it, and quote, its words that do; a question no line answers is left out. A line that only answers a waiting question is none. Questions: short, plain, friendly, no app words.`;
 
 async function withDeadline(p: Promise<ModelResult>, ms: number): Promise<ModelResult> {
   if (ms <= 0) return { ok: false, code: "timeout", message: "the read took too long" };
@@ -165,7 +166,7 @@ function linesOf(b: Record<string, unknown>): Line[] {
 
 // ── Saving the profile read ──
 
-type Saving = { saved: string[]; confirm: string[]; held: Held[]; mustsOpen: string[]; changed: string[]; /** meals whose plate changed */ plates: string[] };
+type Saving = { saved: string[]; confirm: string[]; held: Held[]; mustsOpen: string[]; changed: string[] };
 /** The line an item's quote is from (else the first family line). */
 const lineFor = (lines: Line[], quote: string): Line | undefined => {
   const q = plainWords(quote);
@@ -190,7 +191,7 @@ const dateText = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString("e
 
 /** Write what the profile read found. After setup a change to a must that the family has not confirmed is held with one question. */
 function saveRead(tx: Db, json: unknown, lines: Line[], o: { after: boolean; by: string; changes: Change[]; today: string }): Saving {
-  const out: Saving = { saved: [], confirm: [], held: [], mustsOpen: [], changed: [], plates: [] };
+  const out: Saving = { saved: [], confirm: [], held: [], mustsOpen: [], changed: [] };
   const j = isObject(json) ? json : {};
   const items = (k: string) => (Array.isArray(j[k]) ? (j[k] as unknown[]).filter(isObject) : []);
   for (const p of items("people")) {
@@ -232,7 +233,6 @@ function saveRead(tx: Db, json: unknown, lines: Line[], o: { after: boolean; by:
     if (!slot) { out.confirm.push(`Which meal is that for: ${listSlots(tx).map((s) => s.name.toLowerCase()).join(", ")}?`); continue; }
     const line = editPlate(tx, slot, strs(x.add), strs(x.remove), o.by, o.changes);
     if (!line) continue;
-    out.plates.push(slot.name);
     (o.after ? out.changed : out.saved).push(line);
   }
   for (const d of items("dated")) {
@@ -458,14 +458,20 @@ function savePass(db: Db, id: string, p: Pass, by: string): void {
   }, by);
 }
 
-/** After setup: the meals a pass changed, planned again: those a rule fails now, a new stay's days, a meal whose plate
- *  changed; never one the family edited or said was made. Nothing to plan: null. */
-async function replanChanged(deps: UpdateDeps, today: string, staysBefore: Set<string>, plates: string[], setupChanged: string[]): Promise<Replanned | null> {
+/** What a pass may change that re-plans meals: the stays and each meal's ways of being plated, as they were before it. */
+type Before = { stays: Set<string>; plates: Map<string, string[]> };
+const before = (db: Db): Before => ({ stays: new Set(listStays(db).map((s) => s.id!)),
+  plates: new Map(listSlots(db).map((s) => [s.name.toLowerCase(), (s.templates ?? []).map((t) => JSON.stringify(t))])) });
+/** After setup: the meals a pass changed, planned again: those a rule fails now, a new stay's days, a meal that lost or changed a
+ *  way of being plated (one only added, "or chapati and aloo gobi", leaves the week as planned: owner, 28 Nov); never one the
+ *  family edited or said was made. Nothing to plan: null. */
+async function replanChanged(deps: UpdateDeps, today: string, was: Before): Promise<Replanned | null> {
   const { db } = deps;
   const open = listSlotDays(db, { from: today }).filter((d) => !d.edited && d.status !== "confirmed");
-  const newStays = listStays(db).filter((s) => !staysBefore.has(s.id!));
+  const newStays = listStays(db).filter((s) => !was.stays.has(s.id!));
   const stayMeals = open.filter((d) => newStays.some((s) => stayDates(s).includes(d.date!) && (!s.meals?.length || s.meals.some((m) => same(m, d.slot)))));
-  const changedSlots = listSlots(db).filter((s) => plates.some((p) => same(p, s.name)) || setupChanged.some((l) => l.toLowerCase().startsWith(`${s.name.toLowerCase()}:`))).map((s) => s.name);
+  const changedSlots = listSlots(db).filter((s) => { const now = new Set((s.templates ?? []).map((t) => JSON.stringify(t)));
+    return (was.plates.get(s.name.toLowerCase()) ?? []).some((t) => !now.has(t)); }).map((s) => s.name);
   const slotMeals = open.filter((d) => changedSlots.some((s) => same(s, d.slot)));
   const meals = [...staleSlotDays(db, today).filter((x) => x.why !== "check").map(({ date, slot }) => ({ date, slot })), ...[...stayMeals, ...slotMeals].map((d) => ({ date: d.date!, slot: d.slot }))]
     .filter((t, i, all) => all.findIndex((x) => x.date === t.date && same(x.slot, t.slot)) === i);
@@ -503,7 +509,7 @@ export async function runUpdate(deps: UpdateDeps, b: Record<string, unknown>, by
     savePass(db, h.id, { unread: fresh }, by);
     return { ok: true, not_read_yet: true, say: NOT_READ_SAY, saved: [], gaps: st.gaps ?? await statusGaps(deps), confirm: ask([]), changed: [] };
   };
-  const staysBefore = new Set(listStays(db).map((s) => s.id!));
+  const was = before(db);
 
   // 2. After setup: sort first; a must or an unclear line is held with its question; an answer releases what it answers. A
   // visit with its dates is saved at once, also from a line held for its must: who is at the table is no must.
@@ -519,9 +525,12 @@ export async function runUpdate(deps: UpdateDeps, b: Record<string, unknown>, by
     const j = isObject(r.json) ? r.json : {};
     const answers = Array.isArray(j.answers) ? j.answers.filter(isObject) : [];
     const released: Line[] = [];
+    // A question is answered only by a new line's own words (live run 27 Nov: a held aloo gobi line came out with a message
+    // about grocery apps and milk, and re-planned every dinner).
+    const answeredBy = (a: Record<string, unknown>) => { const line = family[Number(a.n)], q = plainWords(str(a.quote)); return !!line && !!q && plainWords(line.text).includes(q); };
     for (const a of answers) {
       const x = held.find((y) => y.id === str(a.id));
-      if (!x) continue;
+      if (!x || !answeredBy(a)) continue;
       held = held.filter((y) => y !== x);
       if (a.answer === "no") continue;
       const dates = a.answer === "temporary" && DATE.test(str(a.from)) ? ` (only from ${str(a.from)} to ${DATE.test(str(a.to)) ? str(a.to) : str(a.from)})` : "";
@@ -544,7 +553,7 @@ export async function runUpdate(deps: UpdateDeps, b: Record<string, unknown>, by
   if (!release.length) {
     savePass(db, h.id, { read: fresh, chat: fresh.filter((l) => l.q), consumed: fresh, held: heldNow() }, by);
     const answer: UpdateAnswer = { ok: true, saved: [], gaps: await statusGaps(deps), confirm: uniq([...held.map((x) => x.ask), ...visits.confirm]).slice(0, ASK_MAX), changed: visits.changed };
-    return replanned(answer, visits.changed.length ? await replanChanged(deps, today, staysBefore, [], []) : null);
+    return replanned(answer, visits.changed.length ? await replanChanged(deps, today, was) : null);
   }
 
   // 3. The two reads at once: the setup reader on the whole setup chat (it reads only what is new), the profile read on the new lines.
@@ -592,7 +601,7 @@ export async function runUpdate(deps: UpdateDeps, b: Record<string, unknown>, by
     .map(str).filter((l: string) => l && !setup.body.asks?.includes(l));
   let answer: UpdateAnswer = { ok: true, saved: after ? [] : uniq([...saving.saved, ...setupSaid, ...(rolesLine ? [rolesLine] : []), ...styleLines]), gaps: [], confirm,
     changed: after ? uniq([...visits.changed, ...saving.changed, ...strs(setup.body.changed), ...(rolesLine ? [rolesLine] : []), ...styleLines]) : [] };
-  if (after) answer = replanned(answer, await replanChanged(deps, today, staysBefore, saving.plates, strs(setup.body.changed)));
+  if (after) answer = replanned(answer, await replanChanged(deps, today, was));
   answer.gaps = await statusGaps(deps);
   savePass(db, h.id, { read: fresh, chat: toChat, consumed: fresh, held: heldNow(), gaps: answer.gaps, musts: { add: saving.mustsOpen, resolved: (m) => resolvedMust(db, m) },
     answered }, by);
