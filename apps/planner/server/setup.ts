@@ -22,7 +22,7 @@ import { cookVisits, daysSaid, getHouse, houseView, isObject, LONG_DAY, refuse, 
 import { addRule, commit, deleteSeedSlotDays, getLibraryDish, listLibrary, listRules, listSlots, removeLibrary, removeRule, renameDish, saveSlotDay, seedSlotDays,
   upsertLibrary, upsertSlot, type Change, type LibraryDish, type Rule, type RuleInput, type Slot } from "./slotStore";
 import { bareDish, bareWord, CATALOG, catalogItem, catalogKind, catalogSub, checkMealShape, matchDish, norm, plannerTags, regionalDish, regionalIn, regionalMeaning, regionalWordOf, suggestMeals, type CatalogKind, type RegionalMeaning, type RegionalWord, type MealTemplate,
-  isKindPart, isLinkedPart, type ItemsPart, type KindPart, type LinkedPart } from "./kinds";
+  isKindPart, isLinkedPart, plainPlates, type ItemsPart, type KindPart, type LinkedPart } from "./kinds";
 import { timesOf, timesText } from "./rules";
 import type { Often } from "./db/constants";
 import { foodWordsIn, resolveGives, targetsOf, targetText, type RuleTarget } from "./targets";
@@ -2000,8 +2000,10 @@ function keepBaseWords(drafts: Draft[], d: MealDish): void {
  *  dish at breakfast, a tiffin or a snack; a one-dish meal at lunch or dinner), or the meal's staples with it (rajma twice a
  *  week is rice and rajma); a dish they have every day goes on every plate. A plate's share is the family's how-often words on
  *  its own (not staple) dish. Pure. */
-export function buildMeal(meal: string, dishes: MealDish[], seeds: string[][], links: MealLink[] = [], opts: { box?: boolean; main?: boolean; kindWords?: string[] } = {}): MealShape {
+export function buildMeal(meal: string, dishes: MealDish[], seeds: string[][], links: MealLink[] = [],
+  opts: { box?: boolean; main?: boolean; kindWords?: string[]; /** The meal's rice or bread for a plate when none of its own has one (mealBases). */ bases?: KindPart[] } = {}): MealShape {
   const dropped: string[] = [];
+  const knownBases = (): PlatePart[] => (SMALL_MEALS.includes(meal) ? [] : (opts.bases ?? []).filter(isBase).map((part) => ({ part, words: [], dish: null })));
   const byKey = new Map(dishes.map((d) => [dishKey(d.name), d]));
   const used = new Set<string>();
   const drafts: Draft[] = [];
@@ -2053,7 +2055,7 @@ export function buildMeal(meal: string, dishes: MealDish[], seeds: string[][], l
   const basesFor = (ds: Draft[], left: MealDish[]): PlatePart[] => {
     const bases = (t: Draft) => t.parts.filter((p) => isBase(p.part));
     const first = ds.find((t) => bases(t).length);
-    if (!kept.length) return first ? bases(first) : [];
+    if (!kept.length) return first ? bases(first) : knownBases();
     const free = ds.find((t) => bases(t).some((p) => !isKeptBase(p.part)));
     if (free) return bases(free).filter((p) => !isKeptBase(p.part));
     const daily = left.filter(isDaily).flatMap(partsFor).filter((p) => isBase(p.part) && !isKeptBase(p.part));
@@ -2105,7 +2107,7 @@ export function buildMeal(meal: string, dishes: MealDish[], seeds: string[][], l
     const wholeAlone = (t: Draft) => t.parts.length === 1 && "kind" in t.parts[0].part && catalogKind(t.parts[0].part.kind)?.part === "complete";
     const pairs = (b: Draft, s: Draft) => !(wholeAlone(b) && saidOf(b).length && saidOf(s).length && !saidOf(b).some((x) => saidOf(s).includes(x)));
     const withBase = (s: Draft): void => {
-      const base = plates.flatMap((t) => t.parts).find((p) => isBase(p.part));
+      const base = plates.flatMap((t) => t.parts).find((p) => isBase(p.part)) ?? knownBases()[0];
       if (base && !s.parts.some((p) => partKey(p.part) === partKey(base.part))) s.parts.unshift({ ...base, words: base.words.slice(0, 1) });
     };
     if (!small && bare.length) {
@@ -2410,6 +2412,21 @@ function linkKind(tx: Db, l: ReadLink): { kind: string; sub: string | null } | n
   return m ? { kind: m.kind, sub: m.by === "kind" || !manySubs(m.kind) ? null : m.sub ?? null } : undefined;
 }
 
+/** A main meal's rice or bread, for a plate of its curries alone (a dinner told as "bhindi, aloo gobi, palak dal" keeps its
+ *  chapati): the staples its saved plates have, else those of a person's own plate of it ("two phulkas" at night), else its plain
+ *  plate's. None for any other meal. */
+export function mealBases(tx: Db, slot: Slot, allSlots: Slot[]): KindPart[] {
+  if (slot.kind !== "main") return [];
+  const staples = (kinds: (string | null | undefined)[]): KindPart[] =>
+    uniq(kinds.filter((k): k is string => !!k && isBase({ kind: k })).map((k) => catalogKind(k)!.name)).map((kind) => ({ kind }));
+  const onPlates = (ts: MealTemplate[] | null) => (ts ?? []).flatMap((t) => t.parts).map((p) => (isKindPart(p) ? p.kind : null));
+  const own = staples(onPlates(slot.templates));
+  if (own.length) return own;
+  const addons = allSlots.filter((s) => s.kind === "addon" && same(s.addon_of ?? "", slot.name));
+  const theirs = staples(addons.flatMap((a) => [...onPlates(a.templates), ...familyDishes(tx, a.name).map((d) => d.kind)]));
+  return theirs.length ? theirs : staples(plainPlates(mealOf(slot))[0] ?? []);
+}
+
 /** Write the kinds read: each dish's kind, sub-kind and catalog item; each meal's kinds and templates (a shape the store refuses
  *  is logged and that meal left as it was, never the setup failed); the family's cuisines; what was read, kept for corrections.
  *  Gives each meal's line in the family's words, and the cuisines. */
@@ -2507,7 +2524,7 @@ export function writeKinds(tx: Db, plan: KindsPlan, placed: Map<string, Place>, 
       return [{ ...(r ?? { kind: null, sub: null }), from: l.from, words: l.words }];
     });
     let shape = dishes.length || links.length ? buildMeal(meal, dishes, seeds, links,
-      { box: slot.kind === "custom", main: slot.kind === "main", kindWords: [...words].filter(([, w]) => w.days?.length).map(([key]) => key) }) : { templates: [] as MealTemplate[], line: "", dropped: [] as string[], onParts: [] as string[] };
+      { box: slot.kind === "custom", main: slot.kind === "main", bases: mealBases(tx, slot, allSlots), kindWords: [...words].filter(([, w]) => w.days?.length).map(([key]) => key) }) : { templates: [] as MealTemplate[], line: "", dropped: [] as string[], onParts: [] as string[] };
     for (const d of shape.dropped) opts.log(`kinds: ${slot.name}: ${d}`);
     // H3: a meal in place of a main meal ends with a plate that is not only a swap's item for its people, or it is asked about
     // and planned empty until the family answers (OD7: no default link, no filler).

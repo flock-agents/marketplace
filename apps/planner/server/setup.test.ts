@@ -3,14 +3,14 @@
 // reads back from the rows, and applies a correction as a diff.
 import { describe, it, expect } from "bun:test";
 import { boot } from "./testkit";
-import { saysNoEggs, buildMeal, bareOf, codePlace, joinPlateParts, partsOf, nearestDish, cuisinesOf, regionalFor, kitchenLine, needsNamed, placeOf, wordOf, KINDS_SYSTEM, type MealDish, type Place } from "./setup";
+import { saysNoEggs, buildMeal, mealBases, bareOf, codePlace, joinPlateParts, partsOf, nearestDish, cuisinesOf, regionalFor, kitchenLine, needsNamed, placeOf, wordOf, KINDS_SYSTEM, type MealDish, type Place } from "./setup";
 import { keptOften, swapItems } from "./setup";
 import { dishKey } from "./dishText";
 import { checkRead, diffSetup, familyLines, familySentences, frequencyOf, householdOf, lunchLine, personOf, plainWords, quoteHasHowOften, readOf, resolveSlot,
   ruleSaid, saidByFamily, savedOf, transcriptLines, homeViolations, swapOnly, uncited, mergeDishes, kindsRead, kindsAsk, DISHES_ASK, SETUP_PARTS, SETUP_SYSTEM, CONTAINS_BATCH, daysOf, clockOf, itemWord, allergyAsk, answeredIn, mealOf, type Saved, type SetupRead } from "./setup";
 import { isAllergyRule } from "./allergy";
 import { houseCook, visitsOf } from "./makePlan";
-import { listRules, listSlots } from "./slotStore";
+import { commit, listRules, listSlots, upsertSlot } from "./slotStore";
 import { HOUSEHOLDS } from "../evals/households";
 import { mealKinds, plannerTags, regionalWordOf } from "./kinds";
 import { resolveGives } from "./targets";
@@ -735,6 +735,32 @@ describe("the kinds model: each dish placed, each meal's templates, the cuisines
     expect(l.templates.map(kinds)).toEqual([["Rice", "Rice curry"]]);
     // "Paati has just two phulkas at night": her own dinner, a roti alone.
     expect(buildMeal("dinner", [dish("Phulka")], [["Phulka"]], [], { box: true }).templates.map(kinds)).toEqual([["Roti"]]);
+  });
+
+  it("a dinner told as its curries keeps the meal's bread on every plate (run y: \"Dinner: Bhindi\" with no chapati)", () => {
+    const kinds = (t: { parts: any[] }) => t.parts.map((p) => p.kind ?? `items:${p.items.join("|")}`);
+    const curries = ["Bhindi", "Aloo gobi", "Palak dal", "Chole"].map((n) => dish(n));
+    expect(buildMeal("dinner", curries, [], [], { main: true, bases: [{ kind: "Roti" }] }).templates.map(kinds)).toEqual([["Roti", "Sabzi"], ["Roti", "Dal"]]);
+    // A plate that has its own rice or bread keeps it; a breakfast never takes one.
+    expect(buildMeal("dinner", [dish("Rice"), dish("Rasam")], [["Rice", "Rasam"]], [], { main: true, bases: [{ kind: "Roti" }] }).templates.map(kinds)).toEqual([["Rice", "Rice curry"]]);
+    expect(buildMeal("breakfast", [dish("Poha")], [], [], { main: true, bases: [{ kind: "Roti" }] }).templates.map(kinds)).toEqual([["Poha"]]);
+  });
+
+  it("mealBases: a meal's saved bread, else a person's own plate of it (\"two phulkas at night\"), else its plain plate's", async () => {
+    const k = await boot();
+    const at = (name: string) => listSlots(k.kit.db).find((s) => s.name === name)!;
+    commit(k.kit.db, k.kit.emitChange, (tx, ch) => {
+      upsertSlot(tx, { name: "Dinner", kind: "main", order: 30, templates: null }, "app", ch);
+      upsertSlot(tx, { name: "Lunch", kind: "main", order: 20, templates: [{ parts: [{ kind: "Rice" }, { kind: "Rice curry", sub: "Sambar" }] }] }, "app", ch);
+      upsertSlot(tx, { name: "Breakfast", kind: "main", order: 10, templates: null }, "app", ch);
+    });
+    expect(mealBases(k.kit.db, at("Dinner"), listSlots(k.kit.db))).toEqual([{ kind: "Roti" }]);
+    expect(mealBases(k.kit.db, at("Lunch"), listSlots(k.kit.db))).toEqual([{ kind: "Rice" }]);
+    expect(mealBases(k.kit.db, at("Breakfast"), listSlots(k.kit.db))).toEqual([]);
+    commit(k.kit.db, k.kit.emitChange, (tx, ch) => {
+      upsertSlot(tx, { name: "Appa's dinner", kind: "addon", addon_of: "Dinner", order: 31, usual_people: ["Appa"], templates: [{ parts: [{ kind: "Bhakri" }] }] }, "app", ch);
+    });
+    expect(mealBases(k.kit.db, at("Dinner"), listSlots(k.kit.db))).toEqual([{ kind: "Bhakri" }]);
   });
 
   it("a lunch told as its parts is one plate; a choice or a week's list is not joined (run y: \"rice, sambar, sabji, curd\" read as four plates)", () => {

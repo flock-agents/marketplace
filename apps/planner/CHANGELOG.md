@@ -48,6 +48,8 @@
 - Goals show on the plate: "Evani: add ghee or paneer" for more calories, "add paneer, dal or curd" for more protein,
   "less oil", each said once in the plan.
 - A rule is kept once: "no mushrooms" said twice, or "low oil" said beside a person's needs, is not saved again.
+- A dinner told as its curries ("bhindi, aloo gobi, palak dal") keeps its chapati on every plate: the meal's bread, or the
+  one someone has at that meal ("two phulkas at night"), is never left off.
 - Needs a Flock that runs app setups from the app's own checklist (minFlockVersion is a placeholder until that release).
 
 ## 4.2.0
