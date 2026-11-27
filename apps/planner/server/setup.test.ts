@@ -2715,6 +2715,20 @@ describe("apply_setup as the Butler's read", () => {
     expect(k.rows("rules").some((r) => r.quote === "no mushrooms at home")).toBe(true);
   });
 
+  it("a first read keeps what typed tools wrote before it and did not read again: a person, a meal's dish, a house rule", async () => {
+    const f = fake();
+    const k = await boot({ model: f.model });
+    await k.op("set_person", { name: "Parents", usually_home: false });
+    await k.op("add_dish", { name: "Poha", slot: "Breakfast", quote: "poha on weekdays" });
+    await k.op("set_rule", { hard: true, what: "avoid", items: ["mushroom"], quote: "no mushrooms at home" });
+    await k.op("apply_setup", { household: HOUSEHOLD, transcript: CHAT });
+    expect(k.rows("people").some((p) => p.name === "Parents" && p.active === 1)).toBe(true);
+    // Poha is a kind word: it lives on Breakfast's plates (one meaning model), not as a library row.
+    const breakfast = k.rows("slots").find((x) => x.name === "Breakfast");
+    expect(k.rows("library").some((d) => d.name === "Poha" && d.slot === "Breakfast") || /Poha/.test(breakfast?.templates ?? "")).toBe(true);
+    expect(k.rows("rules").some((r) => r.quote === "no mushrooms at home")).toBe(true);
+  });
+
   it("with no household sent, reads the household Flock gives fresh", async () => {
     const f = fake();
     const k = await boot({ model: f.model, household: async () => HOUSEHOLD });

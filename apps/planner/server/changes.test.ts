@@ -279,7 +279,9 @@ describe("set_rule", () => {
     const k = await planned();
     expect((await k.op("set_rule", { hard: true, what: "avoid", items: ["sugar"], frequency: "rarely", quote: "no sugar" })).error).toContain("a hard rule has no frequency");
     expect((await k.op("set_rule", { hard: true, what: "avoid", items: ["sugar"] })).error).toContain("quote");
-    expect((await k.op("set_rule", { hard: true, what: "veg", who: "Meera", quote: "Meera is veg" })).error).toContain("Meera is not one of the people at home");
+    // Typed tools work before any setup read (owner, "Setup progress and early saves"): a new name is added; one close to a
+    // saved name is a typo, refused with the name meant.
+    expect((await k.op("set_rule", { hard: true, what: "veg", who: "Ashaa", quote: "Asha is veg" })).error).toContain("did you mean Asha");
     expect((await k.op("set_rule", { hard: false, what: "swap", items: ["white_rice"], frequency: "sometimes", quote: "millets sometimes" })).error).toContain("a swap needs to");
     expect((await k.op("set_rule", { id: "nope", quote: "x" })).status).toBe(404);
   });

@@ -24,13 +24,14 @@ describe("set_person", () => {
     expect((await (await boot()).op("set_person", { name: "X", group: "teen" })).code).toBe("APP_REFUSED");
   });
 
-  it("refuses a new person with no name or no group, and a field that is not text", async () => {
+  it("refuses a new person with no name, and a field that is not text; a new person with no group is an adult", async () => {
     const { op, rows } = await boot();
     expect((await op("set_person", { group: "adult" })).code).toBe("APP_REFUSED");
     expect((await op("set_person", { name: "  ", group: "adult" })).code).toBe("APP_REFUSED");
-    expect((await op("set_person", { name: "Dad" })).code).toBe("APP_REFUSED");
     expect((await op("set_person", { name: "Dad", group: "elder", portions: 2 })).code).toBe("APP_REFUSED");
     expect(rows("people")).toHaveLength(0);
+    // Typed tools work before any setup read (owner, "Setup progress and early saves"): a label is a person too.
+    expect((await op("set_person", { name: "Parents", usually_home: false })).person).toMatchObject({ name: "Parents", group: "adult" });
   });
 
   it("changes one field of a person already there without a group, and clears a field given as null", async () => {

@@ -587,8 +587,38 @@
         }
       },
       {
+        "name": "set_answered",
+        "description": "Setup questions answered with nothing to save, or skipped for now. { ids: [the question ids from status], skipped?: true when they want to leave it for now (it never holds the first plan up and is asked once more after it; skipped again then, it is done), remove?: true takes them back }. A question is done when what it asks is saved or it is answered here. Answers { ok, answered, skipped, status }.",
+        "use": "A setup question was answered with nothing to save (\"we all eat the same\", \"no allergies\"), or the person wants to skip it.",
+        "input": {
+          "type": "object",
+          "properties": {
+            "ids": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "minItems": 1,
+              "description": "The question ids, as status gives them"
+            },
+            "skipped": {
+              "type": "boolean",
+              "description": "true: skipped for now, not answered"
+            },
+            "remove": {
+              "type": "boolean",
+              "description": "true: take them back"
+            }
+          },
+          "required": [
+            "ids"
+          ],
+          "additionalProperties": false
+        }
+      },
+      {
         "name": "set_person",
-        "description": "Add or change one person who eats at home, found by name. { name, relationship?, group?: child | adult | elder, portions?, diet?, allergies?, dislikes?, targets?, usually_home?: false for someone in the family who visits (grandparents), at a meal only on the days they are added, note?, remove?: true }. group is needed for a new person. Keep portions, diet and the rest in the family's own words. Only the fields you send change; null clears one; remove: true takes the person out of the family.",
+        "description": "Add or change one person who eats at home, found by name. { name, relationship?, group?: child | adult | elder, portions?, diet?, allergies?, dislikes?, targets?, usually_home?: false for someone in the family who visits (grandparents), at a meal only on the days they are added, note?, remove?: true }. a new person with no group is an adult (a label like \"Parents\" is fine). Keep portions, diet and the rest in the family's own words. Only the fields you send change; null clears one; remove: true takes the person out of the family.",
         "use": "Someone who eats at home was named, or something about them changed: diet, allergies, portions, dislikes.",
         "input": {
           "type": "object",

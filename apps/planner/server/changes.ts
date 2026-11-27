@@ -17,7 +17,7 @@
 import type { Context, Hono } from "hono";
 import { asc, eq, gte } from "drizzle-orm";
 import { people as people_t, slot_dishes, slot_days } from "./db/schema";
-import { NEW_DISHES_CHOICES, RULE_WHATS, SKIPS, SLOT_KINDS, SLOT_ORDER, UNTRIED_MAX_OFFERS, type FeedbackKind, type RuleWhat, type Skip, type SlotKind } from "./db/constants";
+import { NEW_DISHES_CHOICES, RULE_WHATS, SKIPS, SLOT_KINDS, SLOT_ORDER, SLOTS, UNTRIED_MAX_OFFERS, type FeedbackKind, type RuleWhat, type Skip, type SlotKind } from "./db/constants";
 import { addDays, mondayOf, todayStr, weekdayOf, type Weekday } from "./dates";
 import { dishKey } from "./dishText";
 import { dateOf, flag } from "./meals";
@@ -26,6 +26,7 @@ import type { ModelCall } from "./model";
 import { INGREDIENT_SCHEMA, INGREDIENT_SYSTEM, ingredientsFrom, makePlan, OP_BUDGET_MS, type MakePlanResult } from "./makePlan";
 import { platformPeers, presentAt, ruleHolds, type PlanDay } from "./planDays";
 import { proposeRule, recordFeedback } from "./feedback";
+import { closest } from "./agentOps";
 import { resolveGives, resolveTarget, targetsFor } from "./targets";
 import { canonTag, checkSlot, forbidden, notFor, readFor, ruleUnknowns, slotFacts, type Week } from "./planChecks";
 import { containsRead, frequencyOf } from "./setup";
@@ -206,9 +207,31 @@ export function mountChangeRoutes(hono: Hono<any>, deps: Omit<ChangeDeps, "now">
   const { db, emit } = d;
   const today = () => todayStr(d.now());
 
+  // Typed tools work before any setup read (owner, "Setup progress and early saves"): a person a rule or a meal names who is not
+  // saved yet is added (an adult; set_person changes it), unless the name is close to one already saved (a typo: refused with
+  // the name meant); a main meal (Breakfast, Lunch, Dinner) a dish or a rule names is added as a main slot.
+  const ensurePeople = (v: unknown, what: string, by: string): void => {
+    if (v === undefined || v === null) return;
+    const all = people(db);
+    for (const n of names(v, what)) {
+      if (all.some((p) => same(p, n))) continue;
+      const near = closest(n, all);
+      if (near) refuse(`${what}: ${n} is not one of the people at home; did you mean ${near}? (${all.join(", ")})`);
+      const row = db.insert(people_t).values({ name: n, group: "adult", active: 1, updated_by: by }).returning().get();
+      emit("people", row.id, "insert", by);
+      all.push(n);
+    }
+  };
+  const ensureMainSlot = (v: unknown, by: string): void => {
+    const main = typeof v === "string" ? SLOTS.find((x) => same(x, v)) : undefined;
+    if (!main || getSlot(db, main)?.active) return;
+    commit(db, emit, (tx, ch) => upsertSlot(tx, { name: main, kind: "main", active: true, order: SLOT_ORDER[main] }, by, ch));
+  };
+
   // set_slot: a meal slot added, changed or taken away; this week's (and next, when planned) slot-days of it planned again.
   write("/api/slots", async (b, by) => {
     const n = name(b.name, "name");
+    ensurePeople(b.usual_people, "usual_people", by);
     const had = getSlot(db, n);
     if (b.remove === true) {
       if (!had) return { status: 404, body: { reason: `${n} is not one of the meals` } };
@@ -295,6 +318,7 @@ export function mountChangeRoutes(hono: Hono<any>, deps: Omit<ChangeDeps, "now">
   // recipe link they sent: not eaten yet (untried), the link kept as its video.
   write("/api/library", async (b, by) => {
     const dish = name(b.name, "name");
+    ensureMainSlot(b.slot, by);
     const slot = slotNamed(db, b.slot);
     const frequency = b.frequency === undefined || b.frequency === null ? b.frequency as null | undefined
       : frequencyOf(b.frequency) ?? refuse('frequency must be daily, usually, sometimes, rarely or "<n>/week"');
@@ -336,6 +360,8 @@ export function mountChangeRoutes(hono: Hono<any>, deps: Omit<ChangeDeps, "now">
     const input: Partial<RuleInput> = {};
     if (b.hard !== undefined) input.hard = flag(b.hard, "hard");
     if (b.what !== undefined) input.what = (RULE_WHATS as readonly unknown[]).includes(b.what) ? b.what as RuleWhat : refuse(`what must be one of: ${RULE_WHATS.join(", ")}`);
+    if (b.who !== undefined && b.who !== null) ensurePeople([b.who], "who", by);
+    if (Array.isArray(b.slots)) for (const x of b.slots) ensureMainSlot(x, by);
     if (b.who !== undefined) input.who = b.who === null ? null : personNames(db, [b.who], "who")[0];
     if (b.slots !== undefined) input.slots = b.slots === null ? null : names(b.slots, "slots").map((s) => slotNamed(db, s, "slots").name);
     if (b.days !== undefined) input.days = b.days === null ? null : weekdays(b.days, "days");

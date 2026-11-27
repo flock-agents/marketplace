@@ -234,7 +234,8 @@ export function mountFamilyRoutes(hono: Hono<any>, db: Db, emit: Emit, opts: { a
     if (b.remove === true && !existing) return { status: 404, body: { reason: `nobody named ${given} is in the family` } };
     const set: Partial<typeof people.$inferInsert> = { active: b.remove === true ? 0 : 1 };
     if (b.group != null) set.group = (GROUPS as readonly unknown[]).includes(b.group) ? (b.group as string) : refuse(`group must be one of: ${GROUPS.join(", ")}`);
-    else if (!existing) refuse(`group is required: one of ${GROUPS.join(", ")}`);
+    // A new person with no group said is an adult (a label too: "Parents"); set_person { group } changes it.
+    else if (!existing) set.group = "adult";
     for (const k of PERSON_WORDS) if (b[k] !== undefined) set[k] = words(b[k], k);
     if (b.usually_home !== undefined) set.usually_home = typeof b.usually_home === "boolean" ? (b.usually_home ? 1 : 0) : refuse("usually_home must be true or false");
     const person = existing
