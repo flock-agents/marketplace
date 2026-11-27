@@ -27,7 +27,15 @@
     }
   },
   "assemble": true,
-  "model": true,
+  "model": {
+    "tasks": {
+      "setup": { "perHour": 300, "perDay": 1500 },
+      "plan": { "perHour": 120, "perDay": 600 },
+      "update": { "perHour": 120, "perDay": 600 },
+      "shopping": { "perHour": 120, "perDay": 600 },
+      "recipes": { "perHour": 60, "perDay": 300 }
+    }
+  },
   "pages": [
     "week",
     "shopping",

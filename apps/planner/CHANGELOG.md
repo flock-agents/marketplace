@@ -32,6 +32,9 @@
   all its ingredients at once.
 - Dishes that need the night before (rajma to soak, idli batter, a marinade) are never planned for the same day, and the
   evening reminder says what to do tonight: "Tonight: soak the rajma for lunch tomorrow."
+- Setting up, planning, updates, shopping and recipes each have their own share of the day's model use, so a long setup
+  never holds up the week's plan.
+- A long message about who eats what is read in full the first time, not left as "not read yet".
 - Needs a Flock that runs app setups from the app's own checklist (minFlockVersion is a placeholder until that release).
 
 ## 4.2.0

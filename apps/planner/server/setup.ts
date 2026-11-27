@@ -26,7 +26,7 @@ import { bareDish, bareWord, CATALOG, catalogItem, catalogKind, catalogSub, chec
 import { timesOf, timesText } from "./rules";
 import type { Often } from "./db/constants";
 import { foodWordsIn, resolveGives, targetsOf, targetText, type RuleTarget } from "./targets";
-import type { ModelCall, ModelResult } from "./model";
+import { READ_MAX_TOKENS, type ModelCall, type ModelResult, type ModelTask } from "./model";
 import { isAllergyRule } from "./allergy";
 import { replacedMeal } from "./planDays";
 import { exactCatalogItem } from "./planChecks";
@@ -200,10 +200,10 @@ const systemOf = (part: string, example: string) => `${COMMON}\n\n${part}\n\n${E
  *  `tier`: the dishes read copies the family's words out, so it reads on fast (no reasoning): on balanced its reasoning ran into
  *  the token cap and cut the JSON off, twice in some setups (eval 2026-11-25: 3–11 s on fast vs 18–146 s, 94% vs 78% overall). */
 export const SETUP_PARTS = [
-  { id: "home", tier: "balanced", purpose: "setup: the home", system: systemOf(HOME_PART, HOME_EXAMPLE), schema: HOME_SCHEMA, maxTokens: 6000, need: true },
-  { id: "rules", tier: "balanced", purpose: "setup: the food rules", system: systemOf(RULES_PART, RULES_EXAMPLE), schema: RULES_SCHEMA, maxTokens: 6000, need: true },
-  { id: "dishes", tier: "balanced", purpose: "setup: the dishes", system: systemOf(DISHES_PART, DISHES_EXAMPLE), schema: DISHES_SCHEMA, maxTokens: 8000, need: false },
-  { id: "often", tier: "balanced", purpose: "setup: how often each dish", system: systemOf(OFTEN_PART, OFTEN_EXAMPLE), schema: OFTEN_SCHEMA, maxTokens: 6000, need: false },
+  { id: "home", tier: "balanced", task: "setup", purpose: "setup: the home", system: systemOf(HOME_PART, HOME_EXAMPLE), schema: HOME_SCHEMA, maxTokens: READ_MAX_TOKENS, need: true },
+  { id: "rules", tier: "balanced", task: "setup", purpose: "setup: the food rules", system: systemOf(RULES_PART, RULES_EXAMPLE), schema: RULES_SCHEMA, maxTokens: READ_MAX_TOKENS, need: true },
+  { id: "dishes", tier: "balanced", task: "setup", purpose: "setup: the dishes", system: systemOf(DISHES_PART, DISHES_EXAMPLE), schema: DISHES_SCHEMA, maxTokens: READ_MAX_TOKENS, need: false },
+  { id: "often", tier: "balanced", task: "setup", purpose: "setup: how often each dish", system: systemOf(OFTEN_PART, OFTEN_EXAMPLE), schema: OFTEN_SCHEMA, maxTokens: READ_MAX_TOKENS, need: false },
 ] as const;
 
 export const CONTAINS_SYSTEM = `For each dish, say for each tag whether the dish as usually cooked in an Indian home has it: true or false, for every tag asked, for every dish. Answer as { "<dish name as given>": { "<tag>": true | false } }.
@@ -1148,7 +1148,7 @@ async function lintReread(model: ModelCall, dishes: ReadDish[], replies: string[
     line: (quoteHasHowOften(d.quote ?? "") ? reply(d) : check.said.find((l) => namedIn(d.name, [l]) && quoteHasHowOften(l)) ?? reply(d)) ?? d.quote }));
   // Its own deadline (LINT_MS): a second look, never what holds the setup to its budget's end (eval h1, h4: 48–60 s, then out of tokens).
   const r: ModelResult = skipped ? { ok: false, code: "timeout", message: "no time left beside the contains read, skipped" }
-    : await withDeadline(model({ tier: "balanced", purpose: "setup: how often (lint)", system: LINT_SYSTEM, user: JSON.stringify({ dishes: words }), schema: LINT_SCHEMA, maxTokens: 2000 }), Math.min(until - Date.now(), LINT_MS));
+    : await withDeadline(model({ tier: "balanced", task: "setup", purpose: "setup: how often (lint)", system: LINT_SYSTEM, user: JSON.stringify({ dishes: words }), schema: LINT_SCHEMA, maxTokens: READ_MAX_TOKENS }), Math.min(until - Date.now(), LINT_MS));
   // A linted dish the lint gives no how-often (a failed lint, left out, or nothing read) is a dropped line (H5), never a quiet miss.
   const line = (d: ReadDish) => words.find((w) => w.name === d.name && w.slot === d.slot)?.line ?? d.quote;
   const none = (why: string, d: ReadDish) => check.dropped.push(`how often for ${d.name}: ${why} in "${line(d)}"`);
@@ -1174,15 +1174,16 @@ async function lintReread(model: ModelCall, dishes: ReadDish[], replies: string[
 
 /** The contains read (fast, ≤CONTAINS_BATCH dishes a call, the calls at once): for each dish, the tags asked that it has and
  *  has not. A dish or tag the answer leaves out stays unread (unknown: the plan fails closed on it). */
-export async function containsRead(model: ModelCall, ask: Map<string, { name: string; tags: Set<string> }>, until: number, log: (l: string) => void): Promise<Map<string, Record<string, boolean>>> {
+export async function containsRead(model: ModelCall, ask: Map<string, { name: string; tags: Set<string> }>, until: number, log: (l: string) => void,
+  task: ModelTask = "setup"): Promise<Map<string, Record<string, boolean>>> {
   const out = new Map<string, Record<string, boolean>>();
   const items = [...ask.values()];
   const batches: (typeof items)[] = [];
   for (let i = 0; i < items.length; i += CONTAINS_BATCH) batches.push(items.slice(i, i + CONTAINS_BATCH));
   await Promise.all(batches.map(async (b, i) => {
     const tags = [...new Set(b.flatMap((d) => [...d.tags]))].sort();
-    const r = await askOnce(model, { tier: "balanced", purpose: `setup: contains ${i + 1}/${batches.length}`, system: CONTAINS_SYSTEM,
-      user: JSON.stringify({ dishes: b.map((d) => d.name), tags }), schema: CONTAINS_SCHEMA, maxTokens: 4000 }, until, log);
+    const r = await askOnce(model, { tier: "balanced", task, purpose: `${task === "setup" ? "setup" : "meal plan"}: contains ${i + 1}/${batches.length}`, system: CONTAINS_SYSTEM,
+      user: JSON.stringify({ dishes: b.map((d) => d.name), tags }), schema: CONTAINS_SCHEMA, maxTokens: READ_MAX_TOKENS }, until, log);
     if (!r.ok || !isObject(r.json)) { log(`contains ${i + 1}: ${r.ok ? "no answer" : `${r.code}: ${r.message.slice(0, 200)}`}`); return; }
     const byKey = new Map(Object.entries(r.json).map(([k, v]) => [dishKey(k), v]));
     for (const d of b) {
@@ -1804,7 +1805,7 @@ export async function kindsRead(model: ModelCall, asks: KindsAsk[], until: numbe
     const regional = regionalLines(these.map((a) => a.name));
     const user = JSON.stringify({ catalog: catalogLines(), dishes: these.map((a) => ({ name: a.name, meal: a.meal, words: a.words,
       ...(a.known ? { known: [a.known.kind, a.known.sub].filter(Boolean).join(" / ") } : {}) })), ...(regional.length ? { regional, family_dishes: family } : {}) });
-    const r = await askOnce(model, { tier: "balanced", purpose: "setup: kinds", system: KINDS_SYSTEM, user, schema: KINDS_SCHEMA, maxTokens: 4000 }, by, log);
+    const r = await askOnce(model, { tier: "balanced", task: "setup", purpose: "setup: kinds", system: KINDS_SYSTEM, user, schema: KINDS_SCHEMA, maxTokens: READ_MAX_TOKENS }, by, log);
     // No dishes list at all is no answer (a failed read), not one that left every dish out.
     if (!r.ok || !isObject(r.json) || !Array.isArray(r.json.dishes)) { log(`kinds: ${r.ok ? "no answer" : `${r.code}: ${r.message.slice(0, 200)}`}`); return null; }
     const rows = r.json.dishes.filter(isObject);
@@ -2561,7 +2562,7 @@ export async function applySetup(deps: { db: Db; emit: Emit; model: ModelCall; p
   // The often read has its own deadline (OFTEN_MS, H5); the needed reads keep the setup's.
   const oftenUntil = Math.min(until, t0 + (deps.oftenMs ?? OFTEN_MS));
   const results = await Promise.all(SETUP_PARTS.map(async (part): Promise<ModelResult> => {
-    const r = await askOnce(deps.model, { tier: part.tier, purpose: part.purpose, system: part.system, user, schema: part.schema, maxTokens: part.maxTokens },
+    const r = await askOnce(deps.model, { tier: part.tier, task: part.task, purpose: part.purpose, system: part.system, user, schema: part.schema, maxTokens: part.maxTokens },
       part.id === "often" ? oftenUntil : until, log,
       (x) => (x.ok && part.id === "dishes" && !arr(isObject(x.json) ? x.json.library : null).length ? { ok: false, code: "invalid_output", message: "no dishes in the answer" } : x));
     log(`${part.id}: model ${r.ok ? `ok (${r.model})` : `${r.code}: ${r.message.slice(0, 300)}`} in ${Date.now() - t0} ms`);
@@ -2588,7 +2589,7 @@ export async function applySetup(deps: { db: Db; emit: Emit; model: ModelCall; p
   // what is missing; the re-read is merged into the first read (mergeHome: nothing the first had is lost) when that clears
   // something and adds nothing to ask. Still left out: asked in the read-back, never guessed (an add-on with no carrying days is
   // not saved).
-  const reread = (part: (typeof SETUP_PARTS)[number], more: Record<string, unknown>) => askOnce(deps.model, { tier: part.tier, purpose: `${part.purpose} (re-read)`,
+  const reread = (part: (typeof SETUP_PARTS)[number], more: Record<string, unknown>) => askOnce(deps.model, { tier: part.tier, task: part.task, purpose: `${part.purpose} (re-read)`,
     system: part.system, user: JSON.stringify({ ...payload, ...more }), schema: part.schema, maxTokens: part.maxTokens }, until, log);
   const partOf = (id: string) => SETUP_PARTS.find((p) => p.id === id)!;
   const oftenJson = json(SETUP_PARTS.findIndex((p) => p.id === "often"));

@@ -21,7 +21,7 @@ import { and, eq, isNotNull, isNull } from "drizzle-orm";
 import { library as library_t, people as people_t, rules as rules_t, slot_days } from "./db/schema";
 import { addDays, todayStr } from "./dates";
 import { getHouse, isObject, refuse, writeRoutes, type Db, type Emit } from "./family";
-import type { ModelCall, ModelResult } from "./model";
+import { READ_MAX_TOKENS, type ModelCall, type ModelRequest, type ModelResult, type ModelTask } from "./model";
 import { plainWords } from "./setup";
 import { readSnapshot, setupStatus, FIRST_PLAN_DAYS } from "./setupStatus";
 import { addRule, commit, getSlot, listRules, listSlotDays, listSlots, upsertLibrary, upsertSlot, type Change, type Slot } from "./slotStore";
@@ -88,9 +88,20 @@ const SORT_SCHEMA = {
 export const SORT_SYSTEM = `Sort each new line an Indian family sent their meal planner about food, by its number n: new (something new about food), change (it changes something already saved), unclear (it is not clear whether it is for a while or for good: write one short question in ask), must (it adds or changes an allergy, a strict diet or a health need: write one short question in ask that repeats it plainly to confirm), visit (someone comes to stay), feedback (about a plan or a dish), none (nothing about food). Questions waiting for an answer are given with their ids: for each one a new line answers, write its answer: yes, no, temporary (with from and to as YYYY-MM-DD when said) or permanent. A line that only answers a waiting question is none. Questions: short, plain, friendly, no app words.`;
 
 async function withDeadline(p: Promise<ModelResult>, ms: number): Promise<ModelResult> {
+  if (ms <= 0) return { ok: false, code: "timeout", message: "the read took too long" };
   let t: ReturnType<typeof setTimeout> | undefined;
   const late = new Promise<ModelResult>((r) => { t = setTimeout(() => r({ ok: false, code: "timeout", message: "the read took too long" }), ms); });
   try { return await Promise.race([p.catch((e) => ({ ok: false as const, code: "unavailable" as const, message: String(e) })), late]); } finally { clearTimeout(t); }
+}
+/** A second try starts only with this much of the read's time left. */
+const RETRY_FLOOR_MS = 30_000;
+/** One structured read inside `ms`, with room for its answer (READ_MAX_TOKENS); an answer with no JSON (reasoning only, empty)
+ *  is asked once more while RETRY_FLOOR_MS is left. */
+async function readJson(model: ModelCall, req: Omit<ModelRequest, "maxTokens">, ms: number): Promise<ModelResult> {
+  const until = Date.now() + ms;
+  const ask = () => withDeadline(model({ ...req, maxTokens: READ_MAX_TOKENS }), until - Date.now());
+  const r = await ask();
+  return !r.ok && r.code === "invalid_output" && until - Date.now() >= RETRY_FLOOR_MS ? ask() : r;
 }
 
 // ── The lines ──
@@ -262,10 +273,12 @@ export type UpdateAnswer = { ok: true; saved: string[]; gaps: Gap[]; confirm: st
 
 const planned = (db: Db): boolean => !!db.select({ id: slot_days.id }).from(slot_days).where(isNotNull(slot_days.date)).limit(1).get();
 
+const householdOf = async (deps: UpdateDeps): Promise<unknown> => (deps.household ? await deps.household().catch(() => null) : null);
 async function statusGaps(deps: UpdateDeps): Promise<Gap[]> {
-  const household = deps.household ? await deps.household().catch(() => null) : null;
-  return setupStatus(readSnapshot(deps.db, household), todayStr(deps.now())).gaps;
+  return setupStatus(readSnapshot(deps.db, await householdOf(deps)), todayStr(deps.now())).gaps;
 }
+/** The task the reads are for (Flock's per-task limits): setup while the setup is open, update once it is done. */
+const taskOf = (db: Db, household: unknown, today: string): ModelTask => (setupStatus(readSnapshot(db, household), today).stage === "done" ? "update" : "setup");
 
 export async function runUpdate(deps: UpdateDeps, b: Record<string, unknown>, by: string, headers: Record<string, string>): Promise<UpdateAnswer> {
   const { db } = deps;
@@ -285,6 +298,8 @@ export async function runUpdate(deps: UpdateDeps, b: Record<string, unknown>, by
     return { ok: true, saved: [], gaps: await statusGaps(deps), confirm: ask([]), changed: [] };
   }
   const after = planned(db);
+  const household = await householdOf(deps);
+  const task = taskOf(db, household, today);
   const notRead = async (why: string): Promise<UpdateAnswer> => {
     log(`not read yet (${why}): ${fresh.length} lines kept for the next turn`);
     saveUpdateState(db, h.id, { ...st, unread: fresh }, by);
@@ -296,8 +311,8 @@ export async function runUpdate(deps: UpdateDeps, b: Record<string, unknown>, by
   let release = fresh.filter((l) => !l.q);
   if (after) {
     const family = release;
-    const r = await withDeadline(deps.model({ tier: "balanced", purpose: "update: sort the new lines", system: SORT_SYSTEM, schema: SORT_SCHEMA, maxTokens: 1500,
-      user: JSON.stringify({ today, lines: family.map((l, n) => ({ n, text: l.text })), waiting: held.map((x) => ({ id: x.id, ask: x.ask, lines: x.lines })) }) }), deps.readMs ?? READ_MS);
+    const r = await readJson(deps.model, { tier: "balanced", task, purpose: "update: sort the new lines", system: SORT_SYSTEM, schema: SORT_SCHEMA,
+      user: JSON.stringify({ today, lines: family.map((l, n) => ({ n, text: l.text })), waiting: held.map((x) => ({ id: x.id, ask: x.ask, lines: x.lines })) }) }, deps.readMs ?? READ_MS);
     if (!r.ok) return notRead(`sort: ${r.code}`);
     const j = isObject(r.json) ? r.json : {};
     const answers = Array.isArray(j.answers) ? j.answers.filter(isObject) : [];
@@ -329,13 +344,12 @@ export async function runUpdate(deps: UpdateDeps, b: Record<string, unknown>, by
 
   // 3. The two reads at once: the setup reader on the whole setup chat (it reads only what is new), the profile read on the new lines.
   const transcript = asTranscript([...(st.chat ?? []).map((c) => ({ q: c.who === "Q", who: null, text: c.text })), ...toChat.filter((l) => !(st.chat ?? []).some((c) => c.id === l.key))]);
-  const household = deps.household ? await deps.household().catch(() => null) : null;
   const saved0 = { people: listPeopleBrief(db), profiles: listProfiles(db).map(({ said: _s, ...p }) => p), stays: listStays(db).map(({ said: _s, id: _i, ...s }) => s),
     cooks: listCooks(db).map(({ said: _s, id: _i, ...c }) => c) };
   const [setup, profile] = await Promise.all([
     deps.setupRead ? deps.setupRead(transcript, headers) : readSetup(deps.hono, transcript, headers, deps.readMs ?? READ_MS),
-    withDeadline(deps.model({ tier: "balanced", purpose: "update: people, profiles, stays and cooks", system: PROFILE_SYSTEM, schema: PROFILE_SCHEMA, maxTokens: 4000,
-      user: JSON.stringify({ today, household_people: householdNames(household), saved: saved0, lines: release.map((l) => (l.who ? `${l.who}: ${l.text}` : l.text)) }) }), deps.readMs ?? READ_MS),
+    readJson(deps.model, { tier: "balanced", task, purpose: "update: people, profiles, stays and cooks", system: PROFILE_SYSTEM, schema: PROFILE_SCHEMA,
+      user: JSON.stringify({ today, household_people: householdNames(household), saved: saved0, lines: release.map((l) => (l.who ? `${l.who}: ${l.text}` : l.text)) }) }, deps.readMs ?? READ_MS),
   ]);
   if (!profile.ok) return notRead(`profile: ${profile.code}`);
   if (!setup.ok) return notRead(`setup reader: ${setup.reason}`);
@@ -420,8 +434,9 @@ export async function runFeedback(deps: UpdateDeps, b: Record<string, unknown>, 
   const who = str(b.who) || null, today = todayStr(deps.now());
   const meals = listSlotDays(deps.db, { from: addDays(today, -2), to: addDays(today, 13) }).filter((d) => d.dishes.length)
     .map((d) => ({ date: d.date, meal: d.slot, dishes: d.dishes.map((x) => x.dish) }));
-  const r = await withDeadline(deps.model({ tier: "balanced", purpose: "update: plan feedback", system: FEEDBACK_SYSTEM, schema: FEEDBACK_SCHEMA, maxTokens: 1500,
-    user: JSON.stringify({ today, meals, said: words, by: who }) }), deps.readMs ?? READ_MS);
+  const task = taskOf(deps.db, await householdOf(deps), today);
+  const r = await readJson(deps.model, { tier: "balanced", task, purpose: "update: plan feedback", system: FEEDBACK_SYSTEM, schema: FEEDBACK_SCHEMA,
+    user: JSON.stringify({ today, meals, said: words, by: who }) }, deps.readMs ?? READ_MS);
   if (!r.ok) return { ok: true, not_read_yet: true, saved: [], gaps: [], confirm: [], changed: [] };
   const items = (isObject(r.json) && Array.isArray(r.json.items) ? r.json.items.filter(isObject) : []).slice(0, FEEDBACK_ITEMS_MAX);
   const post = async (path: string, body: unknown) => {

@@ -1,15 +1,24 @@
-// The model call Flock gives an app (the manifest's top-level `"model": true`): one structured request, answered with JSON
+// The model call Flock gives an app (the manifest's top-level `"model"`, with its per-task limits): one structured request, answered with JSON
 // that fits a schema, metered to the family by Flock. Everything in the app that asks a model goes through ModelCall, so a
 // test hands in a fake and the wiring to the SDK is the one line in sdkModel.
 
+/** The task a model call is for: Flock holds each to its own limits (flock.app.json `model.tasks`), so a busy setup never
+ *  spends the plan's or the cart's. setup: apply_setup's reads, and update's and feedback's while setup is open; plan: make_plan
+ *  and its reads; update: update's and feedback's after setup; shopping: carts, products, ingredients for orders; recipes:
+ *  recipe and reel reads; other: anything else. */
+export type ModelTask = "setup" | "plan" | "update" | "shopping" | "recipes" | "other";
 /** What the app asks. `tier`: "fast" for cheap, many-times work (a day's ingredients), "balanced" for the week's menu. */
-export type ModelRequest = { system: string; user: string; schema?: object; tier: "fast" | "balanced" | "best"; maxTokens?: number; purpose?: string };
+export type ModelRequest = { system: string; user: string; schema?: object; tier: "fast" | "balanced" | "best"; task: ModelTask; maxTokens?: number; purpose?: string };
 /** A stop that is the family's to fix (no credits, the day's budget spent, too many calls): never tried again in a run. */
 export const STOP_CODES = ["not_declared", "daily_budget", "out_of_credits", "rate_limited", "bad_request"] as const;
 /** bad_request: Flock refused the request's shape (a bug here, never tried again). Flock's daily cap comes as rate_limited. */
 export type ModelFailure = "not_declared" | "daily_budget" | "out_of_credits" | "rate_limited" | "bad_request" | "invalid_output" | "timeout" | "unavailable";
 export type ModelResult = { ok: true; json?: unknown; text?: string; model: string } | { ok: false; code: ModelFailure; message: string };
 export type ModelCall = (req: ModelRequest) => Promise<ModelResult>;
+
+/** Room for a structured read's answer (Flock's cap): a read on a reasoning tier spends most of it thinking, and one with
+ *  less room came back as reasoning only, no JSON (an update's profile read on 4000: 97% of its output was reasoning). */
+export const READ_MAX_TOKENS = 16384;
 
 /** Model calls made by this process so far: an operation's answer says how many it made (agentOps `timing`). */
 export const modelStats = { calls: 0 };
