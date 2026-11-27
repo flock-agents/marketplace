@@ -262,7 +262,7 @@ describe("a change's reply asks its checks right away (Task 10b)", () => {
     const meals = [{ label: "Tuesday Dinner", skip: null, dishes: [{ name: "Bhindi masala", note: null }] }];
     const q = planQuestion({ short: [], events: [], checks: [{ dish: "Bhindi masala", who: "Gowri Shankar", tag: "egg", allergy: false }] });
     expect(changeMessage({ meals, unmet: ["x"], new_dishes: [], question: q, link: "/w" })).toBe(
-      "Updated the plan:\nTuesday Dinner: Bhindi masala\n\nI couldn't keep everything: x. Tell me what to change.\n\nIs the Bhindi masala OK for Gowri Shankar, no egg?\n\nThe whole week: [Week page](/w)");
+      "Updated the plan:\nTuesday Dinner: Bhindi masala\n\nHeads up: X.\n\nIs the Bhindi masala OK for Gowri Shankar, no egg?\n\nThe whole week: [Week page](/w)");
     expect(changeMessage({ meals, unmet: [], new_dishes: [], question: null, link: "/w" })).toBe("Updated the plan:\nTuesday Dinner: Bhindi masala\n\nThe whole week: [Week page](/w)");
   });
 });
@@ -294,7 +294,7 @@ describe("the question about the week's brand-new dishes", () => {
     const msg = plan({ new_dishes: [puttu], unmet: ["Tue Dinner: Rajma comes back sooner than usual"] });
     const lines = msg.split("\n");
     const at = lines.findIndex((l) => l.startsWith("New this week:"));
-    expect(at).toBeGreaterThan(lines.findIndex((l) => l.startsWith("I couldn't keep everything")));
+    expect(at).toBeGreaterThan(lines.findIndex((l) => l.startsWith("Heads up:")));
     expect(at).toBeLessThan(lines.findIndex((l) => l.startsWith("The whole week:")));
   });
 

@@ -153,6 +153,41 @@ export function weekSendText(intro: boolean): string {
   ].filter(Boolean).join(" ");
 }
 
+// ── What a plan could not keep, said plainly ──
+
+/** A meal as a sentence says it: "Tue dinner", "Kabir's tiffin" as named. */
+const mealWords = (label: string): string => label.replace(/\b(Breakfast|Lunch|Dinner)\b/g, (m) => m.toLowerCase());
+/** An ingredient word the planner keeps ("white_rice", "onion_garlic") as the family says it. */
+export const tagWords = (tag: string): string => (tag === "onion_garlic" ? "onion or garlic" : tag.replace(/_/g, " "));
+/** At most this many gaps are said; the rest are counted. */
+export const GAPS_SAID = 3;
+/** One gap of the plan (the fill's line, "Tue Dinner: nothing for its Sabzi") as one plain sentence for the family: "Tue dinner
+ *  has no sabzi yet." Never the planner's own words for its steps; a line it does not know is said as it is, plainly. */
+export function gapSentence(line: string): string {
+  const at = line.indexOf(": ");
+  const where = at > 0 ? mealWords(line.slice(0, at)) : "", what = at > 0 ? line.slice(at + 2) : line;
+  const end = (x: string) => `${x.charAt(0).toUpperCase()}${x.slice(1)}`.replace(/[.\s]*$/, ".");
+  let m: RegExpExecArray | null;
+  if (!where) return end(mealWords(what));
+  if ((m = /^nothing for its (.+) plate$/.exec(what))) return end(`${where} has nothing yet from ${mealWords(m[1])}`);
+  if (what === "nothing for its own dish") return end(`${where} is one dish short`);
+  if ((m = /^nothing for its (.+)$/.exec(what))) return end(`${where} has no ${m[1].toLowerCase()} yet`);
+  if ((m = /^no dish with (.+) for (.+)$/.exec(what))) return end(`${where} has no ${m[1].split(" or ").map(tagWords).join(" or ")} for ${m[2]} yet`);
+  if ((m = /^nothing to give (.+) in place of (.+)$/.exec(what))) return end(`${where} has nothing for ${m[1]} in place of ${m[2]} yet`);
+  if ((m = /^(.+) has nothing to eat there$/.exec(what))) return end(`${where} has nothing for ${m[1]} yet`);
+  if (what === "the guests have nothing of their own") return end(`${where} has nothing yet that suits the guests`);
+  if ((m = /^(.+) comes back sooner than usual$/.exec(what))) return end(`${m[1]} comes back on ${where}, sooner than usual`);
+  if ((m = /^(\d+) dishes to cook, more than (.+)$/.exec(what))) return end(`${where} has ${m[1]} dishes to cook, more than ${m[2]}`);
+  return end(`${where}: ${what}`);
+}
+/** What a plan could not keep, as the family reads it: a few plain sentences, the rest counted. Null with none. */
+export function gapsText(unmet: string[]): string | null {
+  const said = [...new Set(unmet)].map(gapSentence);
+  if (!said.length) return null;
+  const more = said.length - GAPS_SAID;
+  return `Heads up: ${said.slice(0, GAPS_SAID).join(" ")}${more > 0 ? ` And ${more} more on the Week page.` : ""}`;
+}
+
 /** The Sunday message once the week is planned: Monday's meals and the link to the rest. `monday` is Monday's meals, empty when it has
  *  none. `unmet`: what the plan could not keep (the stepped plan's last resort), said plainly. */
 export function weekMessage(i: { monday: MealView[]; link: string; unmet?: string[] }): string {
@@ -161,7 +196,7 @@ export function weekMessage(i: { monday: MealView[]; link: string; unmet?: strin
     "Next week is planned.",
     `Monday: ${meals.length ? meals.join(" · ") : "nothing planned"}`,
     ...dishExtras(i.monday),
-    ...(i.unmet?.length ? ["", `I couldn't keep everything this week: ${i.unmet.join("; ")}. Tell me what to change.`] : []),
+    ...(gapsText(i.unmet ?? []) ? ["", gapsText(i.unmet ?? [])!] : []),
     "",
     `The whole week: [Week page](${i.link})`,
     "Tell me anything to change.",
@@ -278,7 +313,8 @@ export function changeMessage(t: { meals: { label: string; skip: string | null; 
   for (const m of t.meals) lines.push(`${m.label}: ${m.skip ? (m.skip === "eaten_out" ? "eating out" : "ordering in")
     : m.dishes.map((x) => dishText({ name: x.name, portion_note: x.note, not_for: x.not_for, for_people: x.for_people })).join(", ") || "nothing planned"}`);
   if (t.new_dishes.length) lines.push("", `New: ${newDishesText(t.new_dishes).join(", ")}`);
-  if (t.unmet.length) lines.push("", `I couldn't keep everything: ${t.unmet.join("; ")}. Tell me what to change.`);
+  const gaps = gapsText(t.unmet);
+  if (gaps) lines.push("", gaps);
   if (t.question) lines.push("", t.question);
   lines.push("", `The whole week: [Week page](${t.link})`);
   return lines.join("\n");
@@ -310,7 +346,8 @@ export function planMessage(t: PlanText): string {
   }
   const standing = [...new Set([...t.standing, ...allWeek])];
   if (standing.length) lines.push("", `All week: ${standing.join("; ")}`.replace(/\?+\s*$/, "."));
-  if (t.unmet.length) lines.push("", `I couldn't keep everything this week: ${t.unmet.join("; ")}. Tell me what to change.`);
+  const gaps = gapsText(t.unmet);
+  if (gaps) lines.push("", gaps);
   const news = newThisWeekLine(t.new_dishes, !t.question);
   if (news) lines.push("", news);
   if (t.question) lines.push("", t.question);

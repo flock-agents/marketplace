@@ -389,7 +389,7 @@ async function planWeek(deps: MakePlanDeps & { log: (line: string) => void }, in
   const emptyAddon = (d: PlanDay) => !d.fixed && !d.skip && !d.dishes.length && slots.find((s) => same(s.name, d.slot))?.kind === "addon";
   const empty = toPlan.filter((d) => !d.dishes.length && !emptyAddon(d));
   if (toPlan.length && empty.length === toPlan.length)
-    return done({ ok: false, reason: "no_dishes", say: `I couldn't plan the week: I don't know any dishes for ${andList(uniq(empty.map((d) => d.slot.toLowerCase())))} yet. Tell me a few you usually have.` });
+    return done({ ok: false, reason: "no_dishes", say: `I couldn't plan ${deps.range ? "those days" : "the week"}: I don't know any dishes for ${andList(uniq(empty.map((d) => d.slot.toLowerCase())))} yet. Tell me a few you usually have.` });
 
   // Notes on dishes: onion and garlic left out or a portion kept aside (contract rule 7), a hard swap's ("millet in place of
   // white rice for ..."), and one person's allergy kept aside on a family dish that has it ("Ishaan's Poha without peanuts").
