@@ -13,6 +13,7 @@ import { makePlan, ROUTINE_BUDGET_MS } from "../makePlan";
 import { weekSendText } from "../messages";
 import { hasModel, sdkModel, stopSaid, type ModelCall } from "../model";
 import { platformPeers } from "../planDays";
+import { SEND_TO_LINE } from "../recipients";
 import { listRules } from "../slotStore";
 import { routineEnv, wake, type RoutineCtx } from "./ctx";
 import { recordTime, scheduleTime } from "./reminders";
@@ -53,8 +54,8 @@ export async function weeklyPlan(ctx: RoutineCtx, now: Date = new Date(), model?
     // What the festival question is judged from: the people's names and the family's own words about fasts and observances.
     const family = db.select().from(people).orderBy(asc(people.created_at)).all().filter((p) => p.active !== 0).map((p) => p.name);
     const observances = listRules(db).filter((x) => x.what === "fasting" || (x.what === "note" && !!x.days?.length)).map((x) => (x.who ? `${x.who}: ${x.quote}` : x.quote));
-    await wake(ctx, `${DELIVER_PROMPT(!!r.intro)} ${FESTIVAL_PROMPT(weekStart)}`,
-      { week_start: weekStart, message: r.message, ...(r.intro ? { intro: r.intro } : {}), family, ...(observances.length ? { observances } : {}) });
+    await wake(ctx, `${DELIVER_PROMPT(!!r.intro)} ${SEND_TO_LINE} ${FESTIVAL_PROMPT(weekStart)}`,
+      { week_start: weekStart, message: r.message, send_to: r.send_to, ...(r.intro ? { intro: r.intro } : {}), family, ...(observances.length ? { observances } : {}) });
     return;
   }
   // No week this time (no credits, the day's budget, nothing known to plan from): the family is told so, plainly.

@@ -23,6 +23,7 @@ import { CONTAINS_BATCH } from "./db/constants";
 import { addDays, todayStr, weekDates, weekdayLong, weekdayOf, WEEKDAYS, type Weekday } from "./dates";
 import { dishKey } from "./dishText";
 import { closeWeek, dateOf } from "./meals";
+import { SEND_TO_LINE, sendTo } from "./recipients";
 import { changeMessage, planMessage, planQuestion, weekLink, type CheckAsk, type PlanText } from "./messages";
 import { cookVisits, homePeople, isObject, list, refuse, writeRoutes, type Db, type Emit } from "./family";
 import { STOP_CODES, stopSaid, type ModelCall, type ModelFailure, type ModelRequest, type ModelResult } from "./model";
@@ -39,6 +40,7 @@ import { CONTAINS_SCHEMA, CONTAINS_SYSTEM } from "./setup";
 
 export type MakePlanResult =
   | { ok: true; week_start: string; message: string; intro?: string; instructions: string; unmet?: string[]; asked?: string[]; no_ingredients?: string[];
+    /** Who the message goes to (recipients.ts): never visitors or guests. */ send_to: string[];
     /** A part of the week (`range`): what its message is made of, for planRange to join into one message. */
     text?: PlanText }
   | { ok: false; reason: string; say: string; /** A question for the family (no_dishes). */ ask?: string };
@@ -589,7 +591,8 @@ async function planWeek(deps: MakePlanDeps & { log: (line: string) => void }, in
         dishes: d.dishes.map((name) => ({ name, not_for: notForOf(d, name), note: (dishNotes.get(`${d.date}|${d.slot}|${dishKey(name)}`) ?? []).join("; ") || null,
           for_people: forOf(d, name) })) })),
       unmet: uniq(unmet), new_dishes: newNamed, question, link: weekLink(deps.basePath, weekStart) });
-    return done({ ok: true, week_start: weekStart, message, instructions: "Send message to the family word for word, as one message, then end your turn.",
+    return done({ ok: true, week_start: weekStart, message, send_to: sendTo(db, fresh ?? deps.household),
+      instructions: `Send message to the family word for word, as one message, then end your turn. ${SEND_TO_LINE}`,
       ...(unmet.length ? { unmet: uniq(unmet) } : {}), ...(asked.length ? { asked } : {}), ...(noIngredients.length ? { no_ingredients: noIngredients } : {}) });
   }
   const closed = closeWeek(db, weekStart, deps.basePath, unmet, { holdIntro: deps.holdIntro });
@@ -601,7 +604,8 @@ async function planWeek(deps: MakePlanDeps & { log: (line: string) => void }, in
         for_people: forOf(d, name) })) })) })),
     standing, unmet: uniq(unmet), new_dishes: newNamed, question, link: weekLink(deps.basePath, weekStart),
   };
-  return done({ ok: true, week_start: weekStart, message: planMessage(text), ...(deps.range ? { text } : {}), ...(closed.intro ? { intro: closed.intro } : {}), instructions: closed.instructions,
+  return done({ ok: true, week_start: weekStart, message: planMessage(text), send_to: sendTo(db, fresh ?? deps.household), ...(deps.range ? { text } : {}),
+    ...(closed.intro ? { intro: closed.intro } : {}), instructions: `${closed.instructions} ${SEND_TO_LINE}`,
     ...(unmet.length ? { unmet: uniq(unmet) } : {}), ...(asked.length ? { asked } : {}), ...(noIngredients.length ? { no_ingredients: noIngredients } : {}) });
 }
 

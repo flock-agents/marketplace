@@ -10,6 +10,7 @@ import { migrateOldProfile } from "./gate";
 import { routines } from "./routines";
 import { DELIVER_PROMPT, FESTIVAL_PROMPT, weeklyPlan } from "./routines/weekly-plan";
 import { dailyTime, reminder, REMINDER_PROMPT, scheduleTime } from "./routines/reminders";
+import { SEND_TO_LINE } from "./recipients";
 import { orderClock } from "./routines/order-clock";
 
 const guide = readFileSync(join(import.meta.dir, "agent-guide.md"), "utf8");
@@ -83,9 +84,10 @@ describe("weekly plan", () => {
     expect(flockRefusal(k.wakes[0].message, k.wakes[0].data)).toBeNull();
     expect(k.house().plan_time).toBe("11:00");
     const { message, data } = k.wakes[0];
-    expect(message).toBe(`${DELIVER_PROMPT(true)} ${FESTIVAL_PROMPT(MON)}`);
+    expect(message).toBe(`${DELIVER_PROMPT(true)} ${SEND_TO_LINE} ${FESTIVAL_PROMPT(MON)}`);
     for (const banned of ["saturday", "long-life", "long life", "place_order"]) expect(message.toLowerCase()).not.toContain(banned);
     expect(data.week_start).toBe(MON);
+    expect(data.send_to).toEqual(["Asha"]);
     expect(data.message).toContain("Your week is planned.");
     expect(data.intro).toContain("How it works");
     // What the festival question is judged from: the family's names and their own words about fasts.
@@ -268,7 +270,7 @@ describe("the reminders", () => {
     await run(k, "afternoon", MON_3PM);
     expect(k.wakes).toEqual([]);
     await run(k, "evening", MON_7PM);
-    expect(k.wakes).toEqual([{ message: REMINDER_PROMPT("evening"), data: { which: "evening", date: TUE, connected: ["zepto"], since: {} } }]);
+    expect(k.wakes).toEqual([{ message: REMINDER_PROMPT("evening"), data: { which: "evening", date: TUE, connected: ["zepto"], since: {}, send_to: ["Asha"] } }]);
     // The dry run changed nothing.
     expect(k.rows("orders")).toEqual([]);
     expect(k.rows("item_events")).toEqual([]);
@@ -279,10 +281,19 @@ describe("the reminders", () => {
     expect(none.wakes).toEqual([]);
   });
 
+  it("the reminder goes only to the people usually home and the shopper Flock names, never a visitor", async () => {
+    const k = await family({ dinner: true });
+    await k.op("set_person", { name: "Nani", group: "elder", usually_home: false });
+    const platform = { household: { get: async () => ({ ok: true, data: { household: { "household.groceriesBy": [{ person: "Ravi" }] } } }) } };
+    await reminder({ ...k.ctx(DAILY_3PM), platform }, "afternoon", MON_3PM);
+    expect(k.wakes[0].data.send_to).toEqual(["Asha", "Ravi"]);
+    expect(REMINDER_PROMPT("afternoon")).toContain(SEND_TO_LINE);
+  });
+
   it("the afternoon run wakes when tonight's dinner is planned, and the dry run puts nothing on a cart", async () => {
     const k = await family({ dinner: true, curd: true });
     await run(k, "afternoon", MON_3PM);
-    expect(k.wakes).toEqual([{ message: REMINDER_PROMPT("afternoon"), data: { which: "afternoon", date: MON, connected: ["zepto"], since: {} } }]);
+    expect(k.wakes).toEqual([{ message: REMINDER_PROMPT("afternoon"), data: { which: "afternoon", date: MON, connected: ["zepto"], since: {}, send_to: ["Asha"] } }]);
     expect(k.rows("orders")).toEqual([]);
     expect(k.rows("order_lines")).toEqual([]);
   });
@@ -294,7 +305,7 @@ describe("the reminders", () => {
     expect(k.wakes).toHaveLength(1);
     const { message, data } = k.wakes[0];
     expect(flockRefusal(message, data)).toBeNull();
-    expect(data).toEqual({ which: "evening", date: TUE, connected: ["zepto"], since: { zepto: "2026-10-20" } });
+    expect(data).toEqual({ which: "evening", date: TUE, connected: ["zepto"], since: { zepto: "2026-10-20" }, send_to: ["Asha"] });
     // `since` is the woken agent's own reading. Another person's agent read its own account of the same app further: the
     // wake of this agent does not move, so none of its own orders are skipped.
     await k.op("import_order_history", { app: "zepto", orders: [{ date: "2026-11-22", order_ref: "M1", items: [{ item: "milk", group: "daily", pack: "500 ml" }] }] }, "meera-agent");

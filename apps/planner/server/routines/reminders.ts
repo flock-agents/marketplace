@@ -8,6 +8,8 @@ import { house } from "../db/schema";
 import { addDays, todayStr } from "../dates";
 import { getHouse, houseView, isObject, readUntil, shoppingApps } from "../family";
 import { familyKnown } from "../gate";
+import { platformPeers } from "../planDays";
+import { SEND_TO_LINE, sendTo } from "../recipients";
 import { buildReminder, type Which } from "../reminder";
 import { wake, type RoutineCtx } from "./ctx";
 
@@ -38,11 +40,11 @@ export function recordTime(ctx: RoutineCtx, column: "afternoon_time" | "evening_
 /** What the agent does when a reminder wakes it, as the app's operations in the order they are called. The reminder's own
  *  lines are copied to the apps' carts before it is sent, so the delivery gap it quotes is the app's cart as it now is. */
 export const REMINDER_PROMPT = (which: Which): string => [
-  `The ${which === "afternoon" ? "15:00 reminder about tonight's dinner" : "19:00 reminder about tomorrow's meals"} is due. The data below has \`which\`, \`date\` (the reminder's day), \`connected\` (the shopping apps the family signed in to) and \`since\` (how far you read each app's order history).`,
+  `The ${which === "afternoon" ? "15:00 reminder about tonight's dinner" : "19:00 reminder about tomorrow's meals"} is due. The data below has \`which\`, \`date\` (the reminder's day), \`connected\` (the shopping apps the family signed in to), \`since\` (how far you read each app's order history) and \`send_to\`.`,
   "1. Order history first, so nothing bought already is asked about: for each app in `connected` whose connector can read past orders, read the orders placed since `since[app]` (the last 3 months for an app not in `since`) and give them to import_order_history oldest first, delivered or paid orders only, about 8 orders a call, one app a call. Holding more than one account of an app: read each, pass its `account` (its account id, else its label, always the same), and read from `since[\"app:account\"]`, else 3 months back. Skip an app whose connector cannot read orders. Nothing new: go on.",
   `2. get_reminder { which: "${which}", date } with the \`date\` from the data. If it answers \`empty\`: true, stop and send nothing.`,
   "3. For each cart in `carts` with sync: true, put the same lines in that app's cart with its connector, then sync_cart what the app's cart now holds (its delivery gap included).",
-  `4. Call get_reminder { which: "${which}", date } again with the same date: the same reminder, nothing is asked or added twice, and its delivery_gap is now the app's cart as it is. Send that answer's \`text\` on WhatsApp word for word, or its \`app_text\` with its \`block\` in the app chat.`,
+  `4. Call get_reminder { which: "${which}", date } again with the same date: the same reminder, nothing is asked or added twice, and its delivery_gap is now the app's cart as it is. Send that answer's \`text\` on WhatsApp word for word, or its \`app_text\` with its \`block\` in the app chat. ${SEND_TO_LINE}`,
   "5. For each cart in `ordered` (Order without asking is on; a retry lists the same ones): send its `message` word for word, check out on its app as the guide says, then record_order { order_id, placed: true, app_order_ref }.",
   "6. The family's replies: running low or still in stock (\"1 low, 2 fine for 2 weeks\") is answer_running_low; \"add dal\" is set_cart_line; a yes to a cart is order_cart { app }; the answer to \"Yesterday's plan had <dish>...\" (the afternoon text's last lines, from its `feedback`) is record_feedback { date, slot, dish, made, liked, again } for each dish, nothing when they do not answer. The answer to \"Tomorrow's new dish...: OK to make it, or swap?\" (the evening text, from its `new_dishes`) is record_feedback { date, slot, dish, answer: \"ok\" } (they will make it), answer: \"swap\" (plan something else that day) or answer: \"dont_like\" (never suggest it again), one call a dish; a plain \"ok\" covers every dish asked; no reply, no call. Never ask anything else about what was cooked.",
 ].join("\n");
@@ -65,7 +67,8 @@ export async function reminder(ctx: RoutineCtx, which: Which, now: Date = new Da
   const synced = houseView(getHouse(db)).history_synced;
   const mine = (app: string) => (ctx.agentId ? readUntil(synced, app, `agent:${ctx.agentId}`, true) : Object.values(synced[app]).sort()[0] ?? null);
   const since = Object.fromEntries(Object.keys(synced).map((app) => [app, mine(app)]).filter((e): e is [string, string] => !!e[1]));
-  await wake(ctx, REMINDER_PROMPT(which), { which, date, connected, since });
+  const household = platformPeers(ctx.platform).household;
+  await wake(ctx, REMINDER_PROMPT(which), { which, date, connected, since, send_to: sendTo(db, household ? await household() : null) });
 }
 
 export const afternoonReminder = (ctx: RoutineCtx, now?: Date) => reminder(ctx, "afternoon", now);

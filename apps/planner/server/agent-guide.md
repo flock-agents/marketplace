@@ -9,8 +9,8 @@ The app keeps the family's people, food rules, meals (slots) and dishes, the wee
 - **A refusal** says in plain words what to fix (`error`): fix the call and send it again. 404: no such row. 409: the
   row is in a state the call does not fit. Use only the operations and fields listed at the end of this guide. Dates YYYY-MM-DD, times HH:MM (24-hour), weekdays Mon to Sun; a week is its Monday.
 - **Words to the family are plain:** "what you buy every day", "your cart", "running low", never an operation's or a field's
-  name. Say "you"; the cook is "the cook" or their name. The app writes some messages itself (a plan's `message` and
-  `intro`, a reminder's `text`, an order's `message`): send those word for word.
+  name. Say "you"; the cook is "the cook" or their name. The app writes some messages itself (a plan's `message` and `intro`,
+  a reminder's `text`, an order's `message`): send those word for word, only to the people in `send_to`, never visitors.
 
 ## The two problems and the loop
 
