@@ -2730,7 +2730,7 @@ describe("a base said how often or on which days keeps those words (owner, 27 No
   const S = "roti every day, rice once a week";
   const kinds = (t: { parts: any[] }) => t.parts.map((p) => p.kind ?? `items:${p.items.join("|")}`);
   const ricePlates = (b: ReturnType<typeof buildMeal>) => b.templates.filter((t) => t.parts.some((p: any) => p.kind === "Rice"));
-  const check = (b: ReturnType<typeof buildMeal>, want: Partial<{ share: string; days: string[] }>) => {
+  const check = (b: ReturnType<typeof buildMeal>, want: Partial<{ share: string; days: string[]; said: string }>) => {
     const rice = ricePlates(b);
     expect(rice).toHaveLength(1);
     expect(rice[0]).toMatchObject(want);

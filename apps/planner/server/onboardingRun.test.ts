@@ -170,7 +170,7 @@ describe("staging, 27 Nov: a breakfast never empty; a staple only as often as sa
       .map((d) => ({ date: d.date, dishes: dishes.filter((x) => x.slot_day_id === d.id) }));
     return { p, at };
   };
-  const rice = (week: { dishes: { dish: string }[] }[]) => week.filter((d) => d.dishes.some((x) => x.dish === "Rice"));
+  const rice = <T extends { dishes: { dish: string }[] }>(week: T[]) => week.filter((d) => d.dishes.some((x) => x.dish === "Rice"));
 
   it("\"rice once a week\" told on one plate with roti: rice on one lunch, roti every day, each lunch with its dal and sabzi", async () => {
     const { at } = await plan({ breakfast: "Breakfast is poha or upma.", seed: "Roti, Rice, Dal, Sabzi", riceWords: "once a week", rice: ["1/week", ""] });

@@ -1156,7 +1156,7 @@ describe("a main meal at home is never empty (owner, 27 Nov)", () => {
     realDishes(r, "Breakfast");
     for (const d of WEEK) for (const x of r.plates.get(slotDayKey(d, "Breakfast"))!) {
       expect(x.new).toBe(true);
-      expect(BREAKFAST_KINDS).toContain(r.places.get(dishKey(x.name))?.kind);
+      expect(BREAKFAST_KINDS).toContain(r.places.get(dishKey(x.name))?.kind ?? "");
     }
     expect(r.placed.length).toBe(7);
   });
