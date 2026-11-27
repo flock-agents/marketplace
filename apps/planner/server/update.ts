@@ -350,8 +350,10 @@ export async function runUpdate(deps: UpdateDeps, b: Record<string, unknown>, by
   });
   held = [...held, ...saving.held];
   const mustsOpen = uniq([...(st.musts_open ?? []).filter((m) => !resolvedMust(db, m)), ...saving.mustsOpen]);
-  const setupSaid = (setup.body.correction ? (setup.body.changed ?? []) : String(setup.body.said ?? "").split("\n")).map(str).filter(Boolean);
+  // `saved` is only what the family said (the setup's facts, never its defaults); a question goes in `confirm`, never `saved`.
   const confirm = uniq([...held.map((x) => x.ask), ...saving.confirm, ...strs(setup.body.asks)]).slice(0, ASK_MAX);
+  const setupSaid = (setup.body.correction ? (setup.body.changed ?? []) : (setup.body.facts ?? []).flatMap((l: unknown) => String(l).split("\n")))
+    .map(str).filter((l: string) => l && !setup.body.asks?.includes(l));
   let answer: UpdateAnswer = { ok: true, saved: after ? [] : uniq([...saving.saved, ...setupSaid]), gaps: [], confirm,
     changed: after ? uniq([...saving.changed, ...strs(setup.body.changed)]) : [] };
   if (after) {

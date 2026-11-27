@@ -1550,28 +1550,42 @@ export function insteadOf(s: Pick<Slot, "kind" | "order" | "usual_people">, slot
   return main && main.usual_people.length && !s.usual_people.some((p) => main.usual_people.some((q) => same(p, q))) ? main : null;
 }
 
-/** The setup read back from the rows: people, the cook, slots, weekday lunch, meals out, rules, every-day dishes, "Noted, not
- *  checked", then one question. */
-export function readBack(db: Db, household: Household, extra: { noted: string[]; asks: string[] }): string {
+/** Words saying the one person at home eats alone ("it's just me"): who eats was said. */
+const ALONE = /\b(?:just|only) (?:me|myself|i)\b|\b(?:by myself|on my own|live alone|eat alone)\b/;
+/** The slots as the planner starts them: Breakfast, Lunch and Dinner for everyone, every day. */
+const defaultSlots = (slots: Slot[]): boolean => slots.length === SLOTS.length
+  && slots.every((s) => s.kind === "main" && (SLOTS as readonly string[]).includes(s.name) && !s.usual_people.length && !s.days.length && !s.skip_days.length);
+
+/** The setup read back from the rows, split: `facts` are only what the family said or confirmed (people, the cook, slots,
+ *  weekday lunch, meals out, rules, their meals, the kitchen, every-day dishes, "Noted, not checked"); never a default the
+ *  planner starts with (the owner alone at home, the family cooking every day, Breakfast, Lunch and Dinner). `asks` are the
+ *  questions, the last one the lunch question or "Anything to change?". */
+export function readBackParts(db: Db, household: Household, extra: { noted: string[]; asks: string[] }): { facts: string[]; asks: string[] } {
   const saved = savedOf(db);
   const state = saved.state;
   const fam = db.select().from(peopleTable).where(eq(peopleTable.active, 1)).all().map((p) => p.name);
+  const slots = listSlots(db);
   const lines: string[] = [];
-  lines.push(`At home: ${fam.length ? andWords(fam) : "nobody yet"}.`);
-  // Who cooks: the cook, the family members said, and the family on the other days.
+  const whoEatsSaid = fam.length > 1 || slots.some((s) => s.usual_people.length) || (state?.replies ?? []).some((l) => ALONE.test(plainWords(l)));
+  if (fam.length && whoEatsSaid) lines.push(`At home: ${andWords(fam)}.`);
+  // Who cooks: the cook, the family members said, and the family on the other days (only beside a cook or a member said).
   const cookParts: string[] = [];
   if (saved.cook) cookParts.push(cookLine(saved.cook).replace(/\.$/, ""));
   const covered = new Set<string>(saved.cook?.days ?? []);
   for (const f of state?.family_cooks ?? []) { cookParts.push(`${f.person} cooks ${daysSaid(f.days)}`); f.days.forEach((d) => covered.add(d)); }
   const rest = WEEKDAYS.filter((d) => !covered.has(d));
-  if (rest.length === 7) cookParts.push("The family cooks every day");
-  else if (rest.length) cookParts.push(`the family cooks ${rest.length === 1 ? `on ${LONG_DAY[rest[0]]}` : daysSaid(rest)}`);
-  lines.push(`${cookParts.join("; ")}.`);
-  // Slots.
-  const slots = listSlots(db);
+  if (covered.size && rest.length) cookParts.push(`the family cooks ${rest.length === 1 ? `on ${LONG_DAY[rest[0]]}` : daysSaid(rest)}`);
+  if (cookParts.length) lines.push(`${cookParts.join("; ")}.`);
+  // The family's own dishes per meal, so a meal read wrong or left out (run 28: the adults' dinner never asked) is seen here.
+  // Each meal as its plates, in the family's own words (the kinds model), so a plate read wrong is seen here; a meal not read
+  // that way yet lists its dishes.
+  const mealLines = slots.map((s) => [s.name, state?.meals?.[s.name] || saved.library.filter((d) => same(d.slot, s.name)).map((d) => d.name).join(", ")] as const)
+    .filter(([, l]) => l);
+  // Slots: said when they are not the planner's own three, or the family described every one of them.
   const extraSlots = slots.filter((s) => s.kind !== "main").map((s) => s.kind === "addon"
     ? `${s.name} for ${andWords(s.usual_people)} at ${mealWord(s.addon_of ?? "")}` : `${s.name}${daysPart(s.days)}${s.usual_people.length ? ` for ${andWords(s.usual_people)}` : ""}`);
-  lines.push(`Each day: ${andWords(slots.filter((s) => s.kind === "main").map((s) => s.name))}${extraSlots.length ? `, plus ${andWords(extraSlots)}` : ""}.`);
+  if (slots.length && (!defaultSlots(slots) || mealLines.length === slots.length))
+    lines.push(`Each day: ${andWords(slots.filter((s) => s.kind === "main").map((s) => s.name))}${extraSlots.length ? `, plus ${andWords(extraSlots)}` : ""}.`);
   // A person's own meal in place of the family's, said plainly so a family can correct it.
   for (const s of slots) {
     const main = insteadOf(s, slots);
@@ -1588,11 +1602,6 @@ export function readBack(db: Db, household: Household, extra: { noted: string[];
   const by = new Map<string, string[]>();
   for (const r of rules) { const k = r.who ?? "Everyone"; by.set(k, [...(by.get(k) ?? []), ruleSaid(r)]); }
   if (by.size) lines.push(`Food rules:\n${[...by].map(([who, rs]) => `- ${who}: ${rs.join("; ")}`).join("\n")}`);
-  // The family's own dishes per meal, so a meal read wrong or left out (run 28: the adults' dinner never asked) is seen here.
-  // Each meal as its plates, in the family's own words (the kinds model), so a plate read wrong is seen here; a meal not read
-  // that way yet lists its dishes.
-  const mealLines = slots.map((s) => [s.name, state?.meals?.[s.name] || saved.library.filter((d) => same(d.slot, s.name)).map((d) => d.name).join(", ")] as const)
-    .filter(([, l]) => l);
   if (mealLines.length) lines.push(`Your usual meals:\n${mealLines.map(([slot, l]) => `- ${slot}: ${l}`).join("\n")}`);
   const kitchen = kitchenLine(houseView(getHouse(db)).cuisines ?? []);
   if (kitchen) lines.push(kitchen);
@@ -1601,9 +1610,12 @@ export function readBack(db: Db, household: Household, extra: { noted: string[];
   if (daily.length) lines.push(`Every day: ${andWords(daily)}.`);
   const noted = uniq([...saved.rules.filter((r) => r.what === "note").map((r) => `${r.who ? `${r.who}: ` : ""}${ruleSaid(r)}`), ...(state?.noted ?? []), ...extra.noted]);
   if (noted.length) lines.push(`Noted, not checked:\n${noted.map((n) => `- ${n}`).join("\n")}`);
-  for (const a of extra.asks) lines.push(a);
-  lines.push(lunchQuestion(state?.lunch_unclear ?? [], household.weekly) ?? "Anything to change?");
-  return lines.join("\n");
+  return { facts: lines, asks: uniq([...extra.asks, lunchQuestion(state?.lunch_unclear ?? [], household.weekly) ?? "Anything to change?"]) };
+}
+/** The setup read back as one message: what the family said, then the questions. */
+export function readBack(db: Db, household: Household, extra: { noted: string[]; asks: string[] }): string {
+  const { facts, asks } = readBackParts(db, household, extra);
+  return [...facts, ...asks].join("\n");
 }
 /** The one lunch question, when someone's weekday lunch is not known. */
 function lunchQuestion(unclear: string[], weekly: WeeklyEntry[] | null): string | null {
@@ -2203,6 +2215,18 @@ export function cuisinesOf(places: Pick<Place, "kind" | "sub" | "item" | "own">[
   const order = Object.keys(CUISINE_NAMES);
   return [...out].sort((a, b) => (BROAD.includes(a) ? 1 : 0) - (BROAD.includes(b) ? 1 : 0) || order.indexOf(a) - order.indexOf(b));
 }
+/** The dishes that tell the family's kitchen: the family's own, at a meal more than one of them eats; never a row the planner
+ *  added (a suggestion, a swap's item), nor one person's own meal ("oats" for one is no Continental kitchen). A catalog item
+ *  tells its cuisine only when the family's own name names it, else the dish's sub-kind or kind does. */
+export function kitchenDishes(db: Db): Pick<Place, "kind" | "sub" | "item" | "own">[] {
+  const several = db.select().from(peopleTable).where(eq(peopleTable.active, 1)).all().length > 1;
+  const ownMeals = new Set(listSlots(db).filter((s) => several && s.usual_people.length === 1).map((s) => norm(s.name)));
+  const swapItems = new Set(listRules(db).flatMap((r) => (r.what === "swap" && r.gives?.type === "item" ? [norm(r.gives.item)] : [])));
+  const named = (d: LibraryDish) => { const it = d.catalog_item && catalogItem(d.catalog_item)?.item;
+    return !!it && [it.name, ...(it.aka ?? [])].some((w) => norm(w) === norm(d.name)); };
+  return listLibrary(db).filter((d) => d.origin !== "planner_suggested" && !ownMeals.has(norm(d.slot)) && !swapItems.has(norm(d.name)))
+    .map((d) => ({ kind: d.kind, sub: d.sub, item: named(d) ? d.catalog_item : null, own: false }));
+}
 /** The read-back's line for the cuisine profile, inviting a correction. */
 export const kitchenLine = (cuisines: readonly string[]): string | null =>
   cuisines.length ? `Your kitchen: ${cuisines.map((c) => CUISINE_NAMES[c] ?? c).join(", ")}. Tell me if that's not right.` : null;
@@ -2458,8 +2482,7 @@ export function writeKinds(tx: Db, plan: KindsPlan, placed: Map<string, Place>, 
     }
     catch (e) { opts.log(`kinds: ${slot.name} not saved: ${(e as Error).message}`); }
   }
-  const cuisines = cuisinesOf(listLibrary(tx).filter((d) => d.origin !== "planner_suggested")
-    .map((d) => ({ kind: d.kind, sub: d.sub, item: d.catalog_item, own: false })), opts.lines);
+  const cuisines = cuisinesOf(kitchenDishes(tx), opts.lines);
   const h = getHouse(tx);
   let state: Partial<SetupState> = {};
   try { state = h.setup_state ? JSON.parse(h.setup_state) : {}; } catch { state = {}; }
@@ -2505,7 +2528,7 @@ function saveAsked(db: Db, emit: Emit, asked: string[], by: string): void {
 type Post = (path: string, body: unknown) => Promise<{ ok: true; body: any } | { ok: false; reason: string }>;
 
 export type SetupResult =
-  | { ok: true; said: string; changed: string[]; noted: string[]; dropped: string[]; asks: string[]; read: SetupRead; correction: boolean;
+  | { ok: true; said: string; /** The read-back's lines of what the family said: no defaults, no questions. */ facts?: string[]; changed: string[]; noted: string[]; dropped: string[]; asks: string[]; read: SetupRead; correction: boolean;
       contains_read: number; contains_missing: number; model: string }
   | { ok: false; reason: string; say: string };
 
@@ -2521,7 +2544,7 @@ export async function applySetup(deps: { db: Db; emit: Emit; model: ModelCall; p
   const unchanged = noNewReplies(deps.db, deps.transcript);
   if (unchanged) {
     saveAsked(deps.db, deps.emit, asked, by);
-    return { ok: true, said: unchanged.said, changed: [], noted: [], dropped: [], asks: unchanged.asks, read: readOf(null, null, null), correction: true,
+    return { ok: true, said: unchanged.said, facts: [], changed: [], noted: [], dropped: [], asks: unchanged.asks, read: readOf(null, null, null), correction: true,
       contains_read: 0, contains_missing: 0, model: "none" };
   }
   const household = householdOf(deps.household);
@@ -2756,14 +2779,20 @@ export async function applySetup(deps: { db: Db; emit: Emit; model: ModelCall; p
   }
 
   // 6. The read-back: the whole setup the first time; on a correction, only what changed.
-  let text: string;
-  if (first) text = readBack(deps.db, household, { noted, asks: checked.asks });
-  else {
-    const q = lunchQuestion(ops.state.lunch_unclear, household.weekly) ?? "Anything else to change?";
-    text = [ops.changed.length ? ops.changed.join("\n") : "I didn't change anything from that.", ...noted, ...checked.asks, q].join("\n");
+  // `facts`: only what the family said (never a default, never a question); the questions are `asks`.
+  let text: string, facts: string[], lunchAsk: string | null;
+  if (first) {
+    const back = readBackParts(deps.db, household, { noted, asks: checked.asks });
+    facts = back.facts;
+    lunchAsk = lunchQuestion(savedOf(deps.db).state?.lunch_unclear ?? [], household.weekly);
+    text = [...facts, ...back.asks].join("\n");
+  } else {
+    lunchAsk = lunchQuestion(ops.state.lunch_unclear, household.weekly);
+    facts = [...ops.changed, ...noted];
+    text = [ops.changed.length ? ops.changed.join("\n") : "I didn't change anything from that.", ...noted, ...checked.asks, lunchAsk ?? "Anything else to change?"].join("\n");
   }
   log(`${first ? "saved" : `correction: ${ops.changed.length} changes`} in ${Date.now() - t0} ms`);
-  return { ok: true, said: text, changed: ops.changed, noted, dropped: checked.dropped, asks: checked.asks, read: checked.read, correction: !first,
+  return { ok: true, said: text, facts, changed: ops.changed, noted, dropped: checked.dropped, asks: lunchAsk ? uniq([...checked.asks, lunchAsk]) : checked.asks, read: checked.read, correction: !first,
     contains_read: after.length - missing, contains_missing: missing, model };
 }
 

@@ -13,8 +13,9 @@ them into its data, checks them, finds what is missing and plans. Its tools duri
 2. Something you already know from outside this chat (the household facts, an earlier conversation) goes in
    `updates: [{ topic, who, words, source: "memory" }]` (`"household"` for the household facts). It is kept as not yet
    confirmed.
-3. Tell them what was saved in one or two plain lines, from `saved`. Then ask what it answers: `confirm` first, then
-   `gaps`, at most 3 questions in one short message, numbered when there is more than one. Use each `ask` as worded: you may
+3. Don't read `saved` back to them (it is for you), and never list what they said. Ask what it answers: `confirm` first,
+   then `gaps`, at most 3 questions in one short message, numbered when there is more than one. A few words of thanks now
+   and then is fine (after a long answer or a voice note), never a list. Use each `ask` as worded: you may
    make it warmer, never change what it asks. A gap for something already heard is in its recall form ("You mentioned
    idli and poha for breakfast. Anything else?"): ask it that way. Invite a voice note when there are several.
 4. Answered with nothing to save ("we all eat the same", "no allergies"): `planner_set_answered { ids }`. They want to leave

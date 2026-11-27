@@ -146,7 +146,7 @@ describe("apply_setup v2: the model reads, code checks and writes", () => {
     expect(fam.rules.find((x: any) => x.slots?.includes("Ishaan's tiffin")).items).toEqual(["nuts"]);
     expect(r.dropped.join("\n")).toContain("no onion garlic on Tuesdays");
     expect(r.dropped.join("\n")).toContain("a hard rule holds every time");
-    expect(r.asks).toEqual(["Who is Ravi? I don't have them among the people at home.", "What does Padma eat on the Monday fast?"]);
+    expect(r.asks).toEqual(["Who is Ravi? I don't have them among the people at home.", "What does Padma eat on the Monday fast?", "Does Kiran take lunch from home to the office?"]);
     // Library: days backed by a day word kept, unbacked dropped; the lint re-read the count; daily kept; contains read.
     const book = lib(k);
     // Lemon rice is a catalog item: its contents are the catalog's (peanuts, so nuts too), not asked of the model.
@@ -398,6 +398,43 @@ describe("apply_setup v2: the model reads, code checks and writes", () => {
     expect(r.asks).toContain(DISHES_ASK);
     expect(r.noted.join("\n")).not.toContain("dishes");
     expect(r.said).toContain(DISHES_ASK);
+  });
+
+  it("only a name said: nothing read back as said, no default cook, meals or people; the dishes question is an ask (real run, 27 Nov)", async () => {
+    const SHIVA = { "household.people": [{ name: "Shiva", relation: "self", group: "adult" }], "household.speaker": "Shiva" };
+    const T = ["Q: Should I call you Shiva?", "A: Yeah Shiva is fine. Let's start with meals planning"];
+    const f = fake({ home: { slots: [{ name: "Breakfast", kind: "main" }, { name: "Lunch", kind: "main" }, { name: "Dinner", kind: "main" }] },
+      rules: { rules: [], unplaced: [] }, dishes: { library: [], seed: [] }, often: { often: [] } });
+    const k = await boot({ model: f.model });
+    const r = await k.op("apply_setup", { household: SHIVA, transcript: T });
+    expect(r.ok).toBe(true);
+    expect(r.facts).toEqual([]);
+    expect(r.asks).toContain(DISHES_ASK);
+    for (const w of ["At home", "cooks every day", "Each day"]) expect(r.said).not.toContain(w);
+  });
+
+  it("a cook and a family cook said are read back as said; the days left are the family's", async () => {
+    const f = fake({ home: { slots: [{ name: "Breakfast", kind: "main" }, { name: "Lunch", kind: "main" }, { name: "Dinner", kind: "main" }],
+      cook: { name: "Rani", days: ["Mon-Fri"], quote: "actually Rani comes at 8:15" }, family_cooks: [{ person: "Nisha", days: ["Sat"], quote: "Nishu cooks on Saturday" }] } });
+    const k = await boot({ model: f.model });
+    const r = await k.op("apply_setup", { household: HOUSEHOLD, transcript: TRANSCRIPT });
+    expect(r.ok).toBe(true);
+    const cook = r.facts.find((l: string) => l.startsWith("Rani cooks"));
+    expect(cook).toContain("Nisha cooks on Saturdays; the family cooks on Sunday.");
+    expect(r.facts).toContain("At home: Kiran, Nisha, Ishaan and Padma.");
+    expect(r.facts.some((l: string) => l.endsWith("?"))).toBe(false);
+  });
+
+  it("the kitchen is never told by one person's own meal or a swap's item: oats for one is no Continental kitchen", async () => {
+    const f = fake({ home: { ...HOME, slots: [...HOME.slots, { name: "Kiran's breakfast", kind: "custom", after: "Breakfast", usual_people: ["Kiran"], quote: "Kiran has oats" }] },
+      dishes: { ...DISHES, library: [...DISHES.library, ["Oats", "Kiran's breakfast", "Kiran has oats"]] } });
+    const k = await boot({ model: f.model });
+    const r = await k.op("apply_setup", { household: HOUSEHOLD, transcript: [...TRANSCRIPT, "Q: Anyone with their own breakfast?", "A: Kiran has oats"] });
+    expect(r.ok).toBe(true);
+    expect(k.rows("library").some((d) => d.name === "Oats")).toBe(true);
+    const fam = (await k.owner("GET", "/api/family")).body;
+    expect(fam.house.cuisines).not.toContain("continental");
+    expect(r.said).not.toContain("Continental");
   });
 
   it("a transcript with none of the family's replies is refused, never saved empty (#29: the agent sent its own one line)", async () => {

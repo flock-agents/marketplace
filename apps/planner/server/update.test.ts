@@ -4,6 +4,7 @@ import { describe, expect, it } from "bun:test";
 import { boot } from "./testkit";
 import { commit, listRules, upsertLibrary, upsertSlot } from "./slotStore";
 import { saveProfile } from "./profiles";
+import { DISHES_ASK } from "./setup";
 import type { ModelRequest, ModelResult } from "./model";
 
 const NOW = () => new Date(2026, 10, 27, 10, 0);
@@ -35,6 +36,27 @@ function fake(a: Answers) {
 const chat = (...lines: [string, string, string][]) => lines.map(([id, who, text]) => ({ id, who, text }));
 
 describe("update during setup", () => {
+  it("only a name said: saved holds nothing (no default people, cook or meals), the dishes question is in confirm (real run, 27 Nov)", async () => {
+    const f = fake({ reader: { dishes: { library: [], seed: [] } } });
+    const k = await boot({ model: f.model, now: NOW, household: async () => ({ "household.people": [{ name: "Shiva", relation: "self", group: "adult" }] }) });
+    const r = await k.op("update", { chat: chat(["m1", "Butler", "Should I call you Shiva?"], ["m2", "Shiva", "Yeah Shiva is fine. Let's start with meals planning"]) });
+    expect(r.ok).toBe(true);
+    expect(r.not_read_yet).toBeUndefined();
+    expect(r.saved).toEqual([]);
+    expect(r.confirm).toEqual([DISHES_ASK]);
+  });
+
+  it("a cook said is saved; questions stay out of saved", async () => {
+    const f = fake({ reader: { home: { slots: [{ name: "Breakfast", kind: "main" }, { name: "Lunch", kind: "main" }, { name: "Dinner", kind: "main" }],
+      cook: { name: "Lakshmi", days: ["Mon-Sat"], quote: "Lakshmi cooks Monday to Saturday" } } } });
+    const k = await boot({ model: f.model, now: NOW, household: async () => HOUSEHOLD });
+    const r = await k.op("update", { chat: chat(["m1", "Butler", "Who cooks at home?"], ["m2", "Kritika", "Lakshmi cooks Monday to Saturday. We have poha, dal and roti."]) });
+    expect(r.ok).toBe(true);
+    expect(r.saved.some((l: string) => l.startsWith("Lakshmi cooks"))).toBe(true);
+    expect(r.saved.some((l: string) => l.endsWith("?"))).toBe(false);
+    expect(r.saved).not.toContain("Anything to change?");
+  });
+
   it("structures the family's words: a veg house that eats eggs, parents who visit and don't; the reader's diet rows give way to the profiles", async () => {
     const f = fake({
       profile: () => ({ people: [{ name: "Parents", label: "Parents", home: "visits", quote: "My parents visit sometimes" }],
