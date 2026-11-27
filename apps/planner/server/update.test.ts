@@ -363,4 +363,12 @@ describe("one fact, one home: reader rows a profile says already", () => {
     expect(coveredReaderRows([r({ who: "Evani", quote: "nothing" }), r({ who: "Evani", items: ["nuts"], targets: [{ type: "ingredient", tag: "nuts" }] as any })], []).map((x) => x.quote))
       .toEqual(["nothing"]);
   });
+
+  it("a note of a need the profile holds is the profile's (run y: \"less spicy obviously\" beside Agastya's mild spice)", async () => {
+    const { coveredReaderRows } = await import("./update");
+    const note = (who: string, quote: string) => ({ id: quote, hard: false, what: "note", who, slots: null, days: null, items: null, to: null, frequency: null,
+      per_meal: null, fasting_food: null, quote, targets: null, gives: null }) as unknown as import("./slotStore").Rule;
+    expect(coveredReaderRows([note("Agastya", "less spicy obviously"), note("Appa", "less salt basically"), note("Appa", "millets are good for him")],
+      [{ who: "Agastya", spice: "mild" }, { who: "Appa", health: ["diabetic", "low_salt"] }]).map((r) => r.quote)).toEqual(["less spicy obviously", "less salt basically"]);
+  });
 });

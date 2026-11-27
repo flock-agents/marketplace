@@ -340,7 +340,8 @@ export function changeMessage(t: { meals: { label: string; skip: string | null; 
   return lines.join("\n");
 }
 
-/** A note on this many days or more is said once, under "All week", not on each day. */
+/** A meal's note (a fast) on this many days or more is said once, under "All week", not on each day. A dish's own note ("no
+ *  cashews for Agastya") stays on its dish: it holds for that dish, never the whole week. */
 const ALL_WEEK_DAYS = 3;
 
 /** The plan's message (spec §5.6): the week by day, the standing notes once ("All week"), what could not be kept and the
@@ -368,7 +369,7 @@ export function setupPlanMessage(t: PlanText): string {
 function planDaysLines(t: PlanText): string[] {
   const daysWith = new Map<string, Set<string>>();
   const seen = (note: string | null, day: string) => { if (note) daysWith.set(note, (daysWith.get(note) ?? new Set()).add(day)); };
-  for (const d of t.days) for (const m of d.meals) { seen(m.note, d.label); for (const x of m.dishes) seen(x.note, d.label); }
+  for (const d of t.days) for (const m of d.meals) seen(m.note, d.label);
   const allWeek = [...daysWith].filter(([, ds]) => ds.size >= ALL_WEEK_DAYS).map(([n]) => n);
   const shown = (note: string | null) => (note && !allWeek.includes(note) ? note : null);
   const lines = [t.title ?? "Your week is planned."];
@@ -377,7 +378,7 @@ function planDaysLines(t: PlanText): string[] {
     lines.push("", `*${d.label}*`);
     for (const m of d.meals) {
       const what = m.skip ? (m.skip === "eaten_out" ? "eating out" : "ordering in")
-        : m.dishes.map((x) => dishText({ name: x.name, portion_note: shown(x.note), not_for: x.not_for, for_people: x.for_people })).join(", ") || "nothing planned";
+        : m.dishes.map((x) => dishText({ name: x.name, portion_note: x.note, not_for: x.not_for, for_people: x.for_people })).join(", ") || "nothing planned";
       // Only the plan's one question ends in "?": a note the model wrote as a question does not.
       lines.push(`${m.slot}: ${what}${shown(m.note) ? `. ${m.note}` : ""}`.replace(/\?+\s*$/, "."));
     }

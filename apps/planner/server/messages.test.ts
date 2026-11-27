@@ -2,7 +2,7 @@
 // how-to-use intro, the unpaid line; and what a recipe link says about itself.
 import { describe, it, expect } from "bun:test";
 import { andList, changeMessage, CHECKS_NAMED, clockText, dishText, introText, linkSource, NEW_DISH_TEXT_MAX, newDishText, orderingNowText, planMessage, planQuestion,
-  reminderText, unpaidText, weekLink, weekMessage, youtubeThumb, type PlanText, type ReminderText } from "./messages";
+  reminderText, setupPlanMessage, unpaidText, weekLink, weekMessage, youtubeThumb, type PlanText, type ReminderText } from "./messages";
 import type { DishView, MealView } from "./meals";
 
 const dish = (name: string, d: Partial<DishView> = {}): DishView =>
@@ -337,5 +337,15 @@ describe("a plan whose dishes are mostly new", () => {
     expect(msg).toContain("These are suggestions for now, as I don't know your usual dishes yet. Tell me what you usually make, or what to swap.");
     const few = planMessage({ days, standing: [], unmet: [], new_dishes: news.slice(0, 1), question: null, link: "/w" });
     expect(few).toContain("New this week: Monday dal on Mon.");
+  });
+});
+
+describe("All week", () => {
+  it("holds the standing notes and a fast said on many days, never a dish's own note (run y: \"All week: ...; no cashew nuts for Agastya\")", () => {
+    const days = ["Tuesday", "Wednesday", "Thursday"].map((label) => ({ label, meals: [{ slot: "Breakfast", skip: null, note: "Appa fasts", dishes: [{ name: "Idli", note: "no cashews for Agastya" }] }] }));
+    const msg = setupPlanMessage({ days, standing: ["Appa: less salt"], unmet: [], new_dishes: [], question: null, link: "/w" });
+    expect(msg).toContain("All week: Appa: less salt; Appa fasts");
+    expect(msg.split("Idli (no cashews for Agastya)").length - 1).toBe(3);
+    expect(msg).not.toMatch(/All week:.*cashews/);
   });
 });

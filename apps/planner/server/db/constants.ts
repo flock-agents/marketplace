@@ -219,6 +219,15 @@ export const PLATE_HINTS: Record<string, { hint: string; noDairy?: string }> = {
   low_oil: { hint: "less oil" }, low_salt: { hint: "less salt" }, high_bp: { hint: "less salt" }, low_carb: { hint: "less rice or roti, more sabzi" },
   weight_loss: { hint: "smaller portions of rice or roti" },
 };
+/** The needs a standing note says, by the words it says them in ("less spicy": spice): a note of one whose profile holds that
+ *  need already (its spice, a health or a goal) is the profile's, said once. */
+export const NOTE_NEEDS: { need: string; words: string[] }[] = [
+  { need: "spice", words: ["spice", "spicy", "chilli", "chili", "mirchi", "teekha"] },
+  { need: "low_salt", words: ["salt", "salty", "namak"] }, { need: "high_bp", words: ["salt", "salty", "namak"] },
+  { need: "low_oil", words: ["oil", "oily"] },
+];
+/** Words of the family's that say nothing in a note ("less spicy obviously" is "less spicy"). */
+export const NOTE_FILLER_WORDS = ["obviously", "basically", "actually", "really", "honestly", "literally"];
 export const ALLERGY_SEVERITIES = ["severe", "mild"] as const;
 export type AllergySeverity = (typeof ALLERGY_SEVERITIES)[number];
 export const SPICES = ["mild", "medium", "hot"] as const;

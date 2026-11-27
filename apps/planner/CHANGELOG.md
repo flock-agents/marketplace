@@ -55,6 +55,8 @@
 - "No sugar for Appa" shows only on a dish that has sugar: a dish known to be without it says nothing, and coconut is never
   taken for a nut.
 - "The school is nut-free" keeps nuts out of the school tiffin only, not out of the child's every meal.
+- "All week" says each person's needs once, in plain words ("Agastya: mild spice", not also "less spicy obviously"), and
+  a dish's own note stays on that dish.
 - Needs a Flock that runs app setups from the app's own checklist (minFlockVersion is a placeholder until that release).
 
 ## 4.2.0

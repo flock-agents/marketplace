@@ -35,6 +35,7 @@ import { buildDays, presentAt, replacedMeal, slotDayKey, lunchSaid, platformPeer
 import { canonTag, factsOf, ingredientTags, readWithout, rowFacts, tagKnown, allergyNotes, forbidden, isDropped, mostlyOnion, notFor, plannable, ruleTags, slotFacts, softSwapNotes, swapNotes,
   ruleBinds, vouched, weekSlots, withParents, type Week } from "./planChecks";
 import { fillWeek, type FillResult, type Visit } from "./fillWeek";
+import { noteNeeds, noteText } from "./notes";
 import { checkMealShape, isLinkedPart } from "./kinds";
 import { isAllergyRule } from "./allergy";
 import { plainPlate, templatesFromDishes } from "./migrateMeaning";
@@ -629,11 +630,15 @@ async function planWeek(deps: MakePlanDeps & { log: (line: string) => void }, in
 }
 
 /** A note rule as said: "Asha: less spicy", the name only when the family's words do not have it. */
-const noteLine = (r: Rule): string => (r.who && !r.quote.toLowerCase().includes(r.who.toLowerCase()) ? `${r.who}: ${r.quote}` : r.quote);
-/** The plan's standing notes, each said once: a note all of whose parts another note of the same person says too goes (run x:
- *  "Yogesh: low oil; Yogesh: low oil, high protein"). */
+const noteLine = (r: Rule): string => { const text = noteText(r.quote); return r.who && !text.toLowerCase().includes(r.who.toLowerCase()) ? `${r.who}: ${text}` : text; };
+/** The plan's standing notes, each said once, without filler words: one person's need a profile's note says goes from the
+ *  family's own (run y: "Agastya: less spicy obviously; Agastya: mild spice"), and a note all of whose parts another note of
+ *  the same person says too goes (run x: "Yogesh: low oil; Yogesh: low oil, high protein"). */
 export function standingNotes(rules: Rule[]): string[] {
-  const lines = [...new Set(rules.filter((r) => r.what === "note" && !r.hard).map(noteLine).filter(Boolean))];
+  const kept = rules.filter((r) => r.what === "note" && !r.hard);
+  const sameWho = (a: Rule, b: Rule) => (a.who ?? "").toLowerCase() === (b.who ?? "").toLowerCase();
+  const profileSays = (r: Rule) => !r.source && kept.some((d) => d.source && sameWho(d, r) && noteNeeds(d.quote).some((n) => noteNeeds(r.quote).includes(n)));
+  const lines = [...new Set(kept.filter((r) => !profileSays(r)).map(noteLine).filter(Boolean))];
   const split = (l: string) => { const m = /^([^:]{1,40}):\s*(.+)$/.exec(l); return { who: (m?.[1] ?? "").trim().toLowerCase(), parts: (m?.[2] ?? l).split(/\s*[,;]\s*/).map((x) => x.trim().toLowerCase()).filter(Boolean) }; };
   const notes = lines.map(split);
   const within = (a: typeof notes[number], b: typeof notes[number]) => a.who === b.who && a.parts.every((p) => b.parts.includes(p));

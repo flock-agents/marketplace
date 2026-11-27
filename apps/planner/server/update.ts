@@ -31,6 +31,7 @@ import { PORTION_WORDS, syncAges, changedFields, checkProfile, getProfile, HOUSE
 import { resolveTargets } from "./targets";
 import { replan, staleSlotDays, type ChangeDeps } from "./changes";
 import { swappedPlate } from "./feedback";
+import { noteNeeds } from "./notes";
 import { changeMessage, weekLink } from "./messages";
 import { saveUpdateState, updateState, type ChatLine, type Gap, type Held, type UpdateState } from "./updateState";
 import { PLATE_HINTS, type SaidSource } from "./db/constants";
@@ -273,12 +274,18 @@ export function coveredReaderRows(rules: Rule[], profiles: DietProfile[]): Rule[
     return [...own(p?.health), ...own(p?.goals), p?.spice ? `${p.spice} spice` : "", ...derived.filter((r) => r.what === "note" && sameWho(r.who, who)).flatMap((r) => noteWords(r).split(/\s*,\s*/))]
       .map(plainWords).filter(Boolean);
   };
+  // A note of a need the person's profile holds ("less spicy" beside their mild spice) is the profile's.
+  const needsSaid = (r: Rule) => {
+    const p = profiles.find((x) => sameWho(x.who, r.who));
+    const held = [p?.spice ? "spice" : "", ...(p?.health ?? []), ...(p?.goals ?? [])];
+    return noteNeeds(r.quote).some((n) => held.includes(n));
+  };
   return rules.filter((r) => {
     if (r.source) return false;
     if (r.what === "avoid" && r.who && !r.items?.length && !r.targets?.length) return true;
     if (r.what === "avoid" && always(r) && targetKeys(r).length)
       return derived.some((d) => d.what === "avoid" && always(d) && sameWho(d.who, r.who) && targetKeys(r).every((k) => targetKeys(d).includes(k)));
-    if (r.what === "note" && !r.hard) { const words = said(r.who); return !!noteWords(r) && words.includes(noteWords(r)); }
+    if (r.what === "note" && !r.hard) { const words = said(r.who); return (!!noteWords(r) && words.includes(noteWords(r))) || needsSaid(r); }
     return false;
   });
 }

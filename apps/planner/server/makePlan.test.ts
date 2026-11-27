@@ -995,4 +995,11 @@ describe("the plan's standing notes", () => {
       note("Kritika", "Kritika: low oil, high protein"), note("Kritika", "Kritika: low oil, high protein"), note("Evani", "Evani: add ghee or paneer")]))
       .toEqual(["Yogesh: low oil, high protein", "Kritika: low oil, high protein", "Evani: add ghee or paneer"]);
   });
+  it("one per person per need, without filler words (run y: \"Agastya: less spicy obviously; Agastya: mild spice\")", () => {
+    const note = (who: string | null, quote: string, source: string | null = null) => ({ id: quote, hard: false, what: "note", who, slots: null, days: null, items: null,
+      to: null, frequency: null, per_meal: null, fasting_food: null, quote, targets: null, gives: null, source }) as Rule;
+    expect(standingNotes([note("Appa", "less rice"), note("Agastya", "less spicy obviously"), note("Appa", "Appa: less salt", "profile:Appa:notes"),
+      note("Agastya", "Agastya: mild spice", "profile:Agastya:notes"), note("Ankita", "basically no chilli")]))
+      .toEqual(["Appa: less rice", "Appa: less salt", "Agastya: mild spice", "Ankita: no chilli"]);
+  });
 });
