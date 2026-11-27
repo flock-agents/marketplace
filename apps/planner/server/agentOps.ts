@@ -15,6 +15,7 @@ export const ROUTES: Record<string, Route> = {
   set_cook: (p) => ({ method: "POST", path: "/api/family/cook", body: p }),
   set_shopping_apps: (p) => ({ method: "POST", path: "/api/family/shopping-apps", body: p }),
   apply_setup: (p) => ({ method: "POST", path: "/api/family/setup", body: p }),
+  status: (p) => ({ method: "POST", path: "/api/setup/status", body: p }),
   make_plan: (p) => typeof p.week_start === "string" || typeof p.week_start === "number"
     ? { method: "POST", path: `/api/weeks/${encodeURIComponent(String(p.week_start))}/make-plan`, body: p }
     : { error: "week_start is required: the week's Monday as YYYY-MM-DD", code: "APP_REFUSED", status: 400 },
@@ -66,7 +67,8 @@ export const FIELDS: Record<string, { fields: string[]; need?: string[] }> = {
   set_person: { fields: ["name", "relationship", "group", "portions", "diet", "allergies", "dislikes", "targets", "note", "remove"], need: ["name"] },
   set_cook: { fields: ["name", "days", "arrival", "makes_well", "wont_make", "time_limit", "new_recipes", "note"], need: ["name"] },
   set_shopping_apps: { fields: ["main", "fallback", "connected"], need: ["main", "connected"] },
-  apply_setup: { fields: ["household", "transcript"], need: ["transcript"] },
+  apply_setup: { fields: ["household", "transcript", "butler"], need: ["transcript"] },
+  status: { fields: ["person"] },
   make_plan: { fields: ["week_start", "household", "suggest_new"], need: ["week_start"] },
   set_slot: { fields: ["name", "kind", "addon_of", "usual_people", "days", "skip_days", "order", "remove"], need: ["name"] },
   set_slot_day: { fields: ["date", "slot", "people", "add_people", "remove_people", "guests", "occasion", "new_dishes_allowed", "skip", "dishes"], need: ["date", "slot"] },
