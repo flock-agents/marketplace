@@ -54,6 +54,7 @@
   the reply, and plans nothing else again. A dish named for dinner no longer changes lunch.
 - "No sugar for Appa" shows only on a dish that has sugar: a dish known to be without it says nothing, and coconut is never
   taken for a nut.
+- "The school is nut-free" keeps nuts out of the school tiffin only, not out of the child's every meal.
 - Needs a Flock that runs app setups from the app's own checklist (minFlockVersion is a placeholder until that release).
 
 ## 4.2.0

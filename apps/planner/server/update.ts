@@ -22,11 +22,11 @@ import { house as house_t, library as library_t, people as people_t, rules as ru
 import { addDays, mondayOf, todayStr, weekdayLong } from "./dates";
 import { getHouse, isObject, list, refuse, writeRoutes, type Db, type Emit } from "./family";
 import { READ_MAX_TOKENS, type ModelCall, type ModelRequest, type ModelResult, type ModelTask } from "./model";
-import { plainWords, whoAsked } from "./setup";
+import { namedIn, plainWords, whoAsked } from "./setup";
 import { done, readSnapshot, setupStatus, FIRST_PLAN_DAYS, type Missing } from "./setupStatus";
 import { addRule, commit, getSlot, listRules, listSlotDays, listSlots, upsertLibrary, upsertSlot, type Change, type Rule, type Slot } from "./slotStore";
 import { isItemsPart, isKindPart, matchDish, norm, type MealTemplate, type TemplatePart } from "./kinds";
-import { PORTION_WORDS, syncAges, changedFields, checkProfile, getProfile, HOUSE, listCooks, listProfiles, listStays, MUST_FIELDS, rederive, saveCook, savePerson, saveProfile, saveStay,
+import { PORTION_WORDS, syncAges, changedFields, checkProfile, getProfile, HOUSE, listCooks, listProfiles, listStays, MUST_FIELDS, rederive, saveCook, savePerson, saveProfile, saveStay, setNever,
   stayDates, visitsIn, type DietProfile, type Said } from "./profiles";
 import { resolveTargets } from "./targets";
 import { replan, staleSlotDays, type ChangeDeps } from "./changes";
@@ -73,7 +73,7 @@ const PROFILE_SCHEMA = {
 };
 export const PROFILE_SYSTEM = `You read the new lines of an Indian family's chat with their meal planner and write down, as JSON, only what these lines say about:
 - people: who eats at home (home "usually") or visits (home "visits"), with their age in years when said (a baby of 9 months: 0.75); a group named before their names ("Parents", "my in-laws") is one person with that label as name and label.
-- profiles: the household's own (who "house") and each person's differences: diet (veg: no meat, fish or eggs; veg_egg: eats eggs, no meat or fish; non_veg; jain; satvik; vegan), may (what a person eats despite the diet, like "egg"), never (foods never on their plate; the house's: never cooked), allergies (each a food with severity severe or mild), health (diabetic, lactose_free, gluten_free, low_salt, low_oil, renal, high_bp, pregnant, breastfeeding), goals (high_protein, low_carb, high_calorie, weight_loss...), spice, likes, dislikes, separate_plate (always cooked for apart), portion_form (puree, mashed, soft, cut_small, for a baby or an elder), words (what fits nothing else).
+- profiles: the household's own (who "house") and each person's differences: diet (veg: no meat, fish or eggs; veg_egg: eats eggs, no meat or fish; non_veg; jain; satvik; vegan), may (what a person eats despite the diet, like "egg"), never (foods never on their plate at any meal; the house's: never cooked; a food kept off one meal only, like a nut-free school tiffin, is no never), allergies (each a food with severity severe or mild), health (diabetic, lactose_free, gluten_free, low_salt, low_oil, renal, high_bp, pregnant, breastfeeding), goals (high_protein, low_carb, high_calorie, weight_loss...), spice, likes, dislikes, separate_plate (always cooked for apart), portion_form (puree, mashed, soft, cut_small, for a baby or an elder), words (what fits nothing else).
 - stays: visitors at home from a date to a date (YYYY-MM-DD), and the meals, if said.
 - cooks: each one who cooks (a name only when said), their visits (days, time HH:MM, meals) and the dishes they make.
 - plates: a change to what a usual meal has on its plate ("add dal to dinner", "no rice at lunch any more"): the meal, the parts to add, the parts to remove, in their words.
@@ -283,6 +283,36 @@ export function coveredReaderRows(rules: Rule[], profiles: DietProfile[]): Rule[
   });
 }
 
+/** The foods a profile's never holds only because the family said them of one meal ("the school is nut-free" is the tiffin's,
+ *  never Agastya's at every meal): a reader avoid kept to meals that person eats, of that food, said in the profile's own words,
+ *  with the food named nowhere else in them. */
+export function mealOnlyNevers(rules: Rule[], profiles: DietProfile[], slots: Slot[]): { who: string; item: string }[] {
+  const eats = (slot: string, who: string) => slots.some((s) => same(s.name, slot) && s.usual_people.some((p) => same(p, who)));
+  const quotes = (p: DietProfile) => [p.said?.quote ?? "", ...(p.said?.history ?? []).map((h) => h.quote)].map(plainWords).filter(Boolean);
+  const named = (item: string, text: string) => [item, item.replace(/s$/, "")].some((w) => namedIn(w, [text]));
+  const sameFood = (r: Rule, item: string) => (r.items ?? []).some((i) => same(i, item))
+    || resolveTargets(item).some((t) => targetKeys(r).includes(JSON.stringify(t)));
+  return profiles.flatMap((p) => (p.never ?? []).filter((item) => rules.some((r) => {
+    if (r.source || r.what !== "avoid" || !r.slots?.length || !sameFood(r, item)) return false;
+    if (!(r.who ? same(r.who, p.who) : r.slots.every((s) => eats(s, p.who)))) return false;
+    const q = plainWords(r.quote);
+    return !!q && quotes(p).some((t) => t.includes(q)) && !quotes(p).some((t) => named(item, t.split(q).join(" ")));
+  })).map((item) => ({ who: p.who, item })));
+}
+
+/** A profile's never keeps no food said of one meal only (mealOnlyNevers): the reader's rule for that meal holds it, and the
+ *  rules the profiles mean are derived again. */
+function narrowNevers(tx: Db, by: string, changes: Change[]): void {
+  const profiles = listProfiles(tx);
+  const drop = mealOnlyNevers(listRules(tx), profiles, listSlots(tx));
+  if (!drop.length) return;
+  for (const p of profiles) {
+    const gone = drop.filter((d) => same(d.who, p.who)).map((d) => d.item);
+    if (gone.length) setNever(tx, p.who, (p.never ?? []).filter((x) => !gone.includes(x)), by, changes);
+  }
+  rederive(tx, by, changes);
+}
+
 /** The setup reader's diet rows give way to the profiles (one fact, one home): its veg, egg and no_eggs rows go once a profile
  *  says a diet, so do the rows a profile already says (coveredReaderRows), and every row it wrote gets its said. */
 function tidyReaderRows(tx: Db, by: string, changes: Change[], said: Said): void {
@@ -426,6 +456,8 @@ export async function runUpdate(deps: UpdateDeps, b: Record<string, unknown>, by
     if (again.ok) setup = again;
     else log(`setup reader again: ${again.reason}`);
   }
+  // Once both reads stand: a food said of one meal is no person's never.
+  commit(db, deps.emit, (tx, ch) => narrowNevers(tx, by, ch));
   const answeredWords = { ...st.answered_words, ...closeAnswered(db, deps.emit, profile.json, status0.missing, household, by) };
   held = [...held, ...saving.held];
   const mustsOpen = uniq([...(st.musts_open ?? []).filter((m) => !resolvedMust(db, m)), ...saving.mustsOpen]);

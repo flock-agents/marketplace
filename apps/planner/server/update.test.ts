@@ -328,6 +328,34 @@ describe("one fact, one home: reader rows a profile says already", () => {
     expect(rules.find((x) => x.source === "profile:Kritika:notes")!.quote).toBe("Kritika: less oil, add paneer, dal or curd");
   });
 
+  it("a food said of one meal stays that meal's: the nut-free school tiffin is no never for the child (run y: \"no cashew nuts for Agastya\" on every meal)", async () => {
+    const SAID = "Agastya takes school tiffin Monday to Friday, the school is nut-free so Lakshmi has to keep that in mind. Agastya when he's tired we give him curd rice";
+    const f = fake({
+      profile: () => ({ ...NONE, people: [{ name: "Agastya", group: "child", home: "usually", quote: "Agastya takes school tiffin" }],
+        profiles: [{ who: "Agastya", never: ["nuts"], quote: SAID }] }),
+      reader: { home: { slots: [{ name: "Breakfast", kind: "main" }, { name: "Lunch", kind: "main" }, { name: "Dinner", kind: "main" },
+          { name: "Agastya's school tiffin", kind: "custom", after: "Breakfast", usual_people: ["Agastya"], days: ["Mon", "Tue", "Wed", "Thu", "Fri"], quote: "Agastya takes school tiffin Monday to Friday" }] },
+        rules: { rules: [{ hard: true, what: "avoid", items: ["nuts"], slots: ["Agastya's school tiffin"], quote: "the school is nut-free" }], unplaced: [] } },
+    });
+    const k = await boot({ model: f.model, now: NOW, household: async () => HOUSEHOLD });
+    expect((await k.op("update", { chat: chat(["m1", "Butler", "Who takes lunch from home?"], ["m2", "Kritika", `${SAID}. We have poha, dal and roti.`]) })).ok).toBe(true);
+    const rules = listRules(k.kit.db);
+    expect(rules.some((x) => x.source === "profile:Agastya:never")).toBe(false);
+    expect(rules.find((x) => !x.source && x.what === "avoid")!.slots).toEqual(["Agastya's school tiffin"]);
+    expect(JSON.parse(k.rows("profiles").find((p) => p.who === "Agastya").never)).toEqual([]);
+  });
+
+  it("mealOnlyNevers: a never said beside the meal's rule, in words of its own, stays the person's", async () => {
+    const { mealOnlyNevers } = await import("./update");
+    const rule = { id: "x", hard: true, what: "avoid", who: null, slots: ["Agastya's school tiffin"], days: null, items: ["nuts"], to: null, frequency: null, per_meal: null,
+      fasting_food: null, quote: "the school is nut-free", targets: [{ type: "ingredient", tag: "nuts" }], gives: null } as unknown as import("./slotStore").Rule;
+    const slots = [{ name: "Agastya's school tiffin", usual_people: ["Agastya"] }] as import("./slotStore").Slot[];
+    const said = (quote: string) => ({ quote, said_at: "", source: "chat" as const, confirmed: true });
+    expect(mealOnlyNevers([rule], [{ who: "Agastya", never: ["nuts"], said: said("the school is nut-free so keep that in mind") }], slots)).toEqual([{ who: "Agastya", item: "nuts" }]);
+    expect(mealOnlyNevers([rule], [{ who: "Agastya", never: ["nuts"], said: said("he never has nuts, and the school is nut-free") }], slots)).toEqual([]);
+    expect(mealOnlyNevers([rule], [{ who: "Agastya", never: ["nuts"], said: said("no nuts for Agastya") }], slots)).toEqual([]);
+  });
+
   it("a person's avoid with no foods is dropped", async () => {
     const { coveredReaderRows } = await import("./update");
     const r = (o: Partial<import("./slotStore").Rule>) => ({ id: "x", hard: true, what: "avoid", who: null, slots: null, days: null, items: null, to: null, frequency: null,

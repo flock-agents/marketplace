@@ -133,6 +133,12 @@ export function saveProfile(tx: Db, p: DietProfile, by: string, changes: Change[
   return getProfile(tx, p.who)!;
 }
 
+/** A profile's never list set to these foods, nothing else of it changed (the rules it means are derived again by the caller). */
+export function setNever(tx: Db, who: string, never: string[], by: string, changes: Change[]): void {
+  const row = tx.update(profiles_t).set({ never: JSON.stringify(never), updated_at: now(), updated_by: by }).where(eq(profiles_t.who, who)).returning().get();
+  if (row) changes.push(["profiles", row.id, "update", by]);
+}
+
 /** A person, found by name or label: added when new (a label like "Parents" is their name until one is known). */
 export function savePerson(tx: Db, p: { name: string; label?: string | null; home?: "usually" | "visits"; relationship?: string | null; group?: string | null; age?: number | null; said?: Said | null },
   by: string, changes: Change[]): string {
