@@ -2,6 +2,23 @@
 
 ## 4.3.0
 
+- "My parents are coming next Friday for 10 days" is saved as their stay right away, so they are at the table for those
+  meals and their own food rules count, even while your Butler double-checks the rest.
+- Rice and dal is a full lunch in a roti-sabzi home. If a meal still needs something, the plan asks you a simple question
+  instead of flagging it.
+- Ask for a side ("add some paneer or a side of curd to Tuesday lunch") and the meal stays as it is, with the side added.
+- Every change in one message is made, and they come back together in one "Updated the plan" message.
+- Telling your Butler about your grocery apps or your daily milk no longer reshuffles the week's meals, and a question
+  still waiting for your answer stays waiting until you answer it.
+- Eggs and paneer come a few days a week, not every day, and the extra protein takes turns: dal, paneer, curd, raita, chole.
+- Appa's notes on a meal are short and clear, "(Appa: two phulkas, no rice)", never a long sentence.
+- Your cook's mornings stay within what she can do: "breakfast and maybe two lunch dishes" means just that, and the tiffin
+  shares what she is already making.
+- A dish for one person on some days, like curd rice when the little one is tired or a light dinner after a fast, is
+  theirs, not the whole family's dinner.
+- Replies come back quicker: your Butler no longer re-reads things it already understood.
+- A new dish in an update reads simply, "New this week: Rava uttapam (Sat)", and a close cousin of a dish you already
+  make is not called new.
 - Said "dosa every week"? Dosa comes about once a week, and the other mornings get everyday breakfasts in your style:
   poha, upma, paratha, chilla, and eggs if you eat them.
 - "Rice once a week" gets its own rice and dal lunch, and a roti-sabzi home gets a dal on some other days too.
