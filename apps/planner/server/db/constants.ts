@@ -53,6 +53,8 @@ export const LINT_DAY_WORDS = ["monday", "tuesday", "wednesday", "thursday", "fr
  *  linted like a day or count word: words only to spot it, the model reads what they mean. */
 export const LINT_FREQUENCY_WORDS = [...FREQUENCY_WORDS, "mostly", "often", "generally", "normally", "typically", "regularly", "occasionally", "occasional",
   "seldom", "sometime", "everyday"] as const;
+/** Words that make a list of dishes a choice, not one plate ("rice or roti"). */
+export const CHOICE_WORDS = ["or", "ya", "either"] as const;
 export const LINT_COUNT_WORDS = ["once", "twice", "thrice", "one", "two", "three", "four", "five", "six", "seven"] as const;
 /** Staples are counted from confirmed slot-days only (the setup seed is stored confirmed, so it counts); a planned slot-day
  *  never feeds a staple (owner, 23 Nov: the plan's own output must not feed back into it). Flip to let planned ones count. */

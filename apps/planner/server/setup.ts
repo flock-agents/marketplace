@@ -14,7 +14,7 @@
 import type { Hono } from "hono";
 import { eq } from "drizzle-orm";
 import { house, people as peopleTable } from "./db/schema";
-import { APP_NAMES, appOf, BASE_TAGS, FREQUENCY_WORDS, GROUPS, LINT_COUNT_WORDS, LINT_DAY_WORDS, LINT_FREQUENCY_WORDS, RULE_WHATS, SKIPS, SLOT_ORDER, SLOTS, INSTEAD_STEP,
+import { APP_NAMES, appOf, BASE_TAGS, CHOICE_WORDS, FREQUENCY_WORDS, GROUPS, LINT_COUNT_WORDS, LINT_DAY_WORDS, LINT_FREQUENCY_WORDS, RULE_WHATS, SKIPS, SLOT_ORDER, SLOTS, INSTEAD_STEP,
   type Frequency, type GroceryApp, type RuleWhat, type Skip, type SlotKind } from "./db/constants";
 import { WEEKDAYS, clockText, type Weekday } from "./dates";
 import { dishKey } from "./dishText";
@@ -488,8 +488,6 @@ export function transcriptLines(v: unknown, who: { butler?: string; people?: str
   return out.length ? out : raw;
 }
 
-/** Words that make a list a choice or a week's spread, not one plate ("rice or roti", "dosa once", "on Sundays"). */
-const CHOICE_WORDS = /\b(or|ya|either|sometimes|some days|one day|other days|once|twice|thrice|times|week|weekly|daily|every|most days|mon|tue|wed|thu|fri|sat|sun|monday|tuesday|wednesday|thursday|friday|saturday|sunday|weekends?|weekdays?)\b/;
 /** A lunch or dinner told as its parts ("Lunch is South Indian - rice, sambar, sabji, curd") read as one-dish example plates, one
  *  row per dish with the same words: one plate of all of them, when those words name no choice and no days (run y: four
  *  plates, one of them curd alone). A breakfast list is different mornings and is never joined. */
@@ -501,7 +499,8 @@ export function joinPlateParts(seed: ReadSeed[]): void {
     groups.set(key, [...(groups.get(key) ?? []), s]);
   }
   for (const rows of groups.values()) {
-    if (rows.length < 2 || CHOICE_WORDS.test(plainWords(rows[0].quote))) continue;
+    const words = plainWords(rows[0].quote);
+    if (rows.length < 2 || quoteHasHowOften(rows[0].quote) || words.split(" ").some((w) => (CHOICE_WORDS as readonly string[]).includes(w))) continue;
     const first = seed.indexOf(rows[0]);
     for (const r of rows) seed.splice(seed.indexOf(r), 1);
     seed.splice(first, 0, { ...rows[0], dishes: rows.map((r) => r.dishes[0]) });
