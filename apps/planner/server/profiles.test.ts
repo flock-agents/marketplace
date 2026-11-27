@@ -126,11 +126,11 @@ describe("scope and strength (C3, C4)", () => {
       targets: [{ type: "item", item: "Karela sabzi", kind: "Sabzi" }], gives: null, frequency: null, per_meal: null, fasting_food: null, quote: "no karela" };
     const r = fillWeek({ days: [day("2026-11-30")], slots: [{ ...slot, templates: [{ parts: [{ kind: "Sabzi" }] }] }], library: [lib("Karela sabzi"), lib("Aloo gobi")],
       rules: [dislike], history: new Map(), cuisines: [], newCap: 0 });
-    expect([...r.plates.values()][0].map((x) => x.name)).toEqual(["Aloo gobi"]);
+    expect([...r.plates.values()][0].map((x) => x.name)).toEqual(["Aloo gobi", "Phulka"]);
     // Never a block: nothing else fits, and it is planned.
     const only = fillWeek({ days: [day("2026-11-30")], slots: [{ ...slot, templates: [{ parts: [{ items: ["Karela sabzi"] }] }] }], library: [lib("Karela sabzi")],
       rules: [dislike], history: new Map(), cuisines: [], newCap: 0 });
-    expect([...only.plates.values()][0].map((x) => [x.name, x.not_for])).toEqual([["Karela sabzi", []]]);
+    expect([...only.plates.values()][0].map((x) => [x.name, x.not_for])).toEqual([["Karela sabzi", []], ["Phulka", []]]);
   });
 
   it("a visitor's veg profile keeps egg dishes from them while they are at the table, with no rule of its own", () => {

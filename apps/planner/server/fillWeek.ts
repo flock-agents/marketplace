@@ -137,6 +137,17 @@ function catalogFacts(item: string): DishFacts | null {
 
 // ── A meal's shape ──
 
+/** The meals a plate of one category is eaten with bread or rice at. */
+const LUNCH_DINNER = ["lunch", "dinner"];
+/** Is a kind bread or rice (roti, bhakri, rice, mudde, puri: the catalog's staple part). */
+const isBaseKind = (kind: string | null | undefined): boolean => !!kind && catalogKind(kind)?.part === "staple";
+/** Is a main kind bread or rice of its own (appam, idiyappam, pulao): at least half its items have rice or wheat as a main
+ *  ingredient. */
+const carriesBase = (kind: string): boolean => {
+  const items = catalogKind(kind)?.items ?? [];
+  return items.filter((it) => it.contains_main.some((t) => t === "white_rice" || t === "wheat")).length * 2 >= items.length;
+};
+
 const MEAL_NAMES = ["breakfast", "lunch", "dinner", "tiffin", "snack"];
 /** The catalog meal a slot is (where a new item may be suggested): its name, else by its place in the day. */
 function mealOf(s: Slot, slots: Slot[]): string | null {
@@ -450,6 +461,23 @@ export function fillWeek(input: FillInput): FillResult {
     return catalogKind(kind)?.items[0]?.name ?? kind;
   };
 
+  /** The family's bread or rice at a meal, the one had most first, else its plain plate's (roti): what a one-category lunch or
+   *  dinner is eaten with. */
+  const basesOf = (s: Slot): string[] => {
+    const hist = input.history.get(s.name.toLowerCase()) ?? [];
+    const count = (k: string) => hist.filter((h) => h.dishes.some((x) => dishKey(x.dish) === k)).length;
+    const own = famRows.filter((r) => same(r.slot, s.name) && isBaseKind(placeOf(r)?.kind)).sort((a, b) => count(b.key) - count(a.key));
+    return own.length ? uniq(own.map((r) => r.name)) : plainPlates(mealOf(s, input.slots)).flat().filter(isBaseKind).slice(0, 1).map((k) => stapleOf(s, k));
+  };
+  /** Does a shared lunch or dinner plate hold one category alone ("just sabzi", a dal by itself): every dish but a side is of
+   *  one main kind that is no bread or rice of its own, and none holds a staple in its name ("rajma chawal"). Never breakfast. */
+  const needsBase = (s: Slot, plate: Plate): boolean => {
+    if (s.kind !== "main" || !LUNCH_DINNER.includes(mealOf(s, input.slots) ?? "")) return false;
+    const mains = plate.filter((x) => catalogKind(x.kind ?? "")?.part !== "side");
+    const kind = mains[0]?.kind;
+    return !!kind && catalogKind(kind)?.part === "main" && !carriesBase(kind) && mains.every((x) => sameKind(x.kind, kind))
+      && !mains.some((x) => Object.keys(STAPLE_WORDS).some((b) => holdsStaple(x.name, b)));
+  };
   const isStaplePart = (s: Slot, p: TemplatePart) => isKindPart(p) && (!!kindsOf(s).find((k) => sameKind(k.name, p.kind))?.staple || !!catalogKind(p.kind)?.staple);
   /** A non-staple part's candidates: the family's items of it, and the brand-new variants (of the family's own sub-kinds first:
    *  the meal's, else those of their items). A linked part has none here (not filled yet). */
@@ -832,7 +860,7 @@ export function fillWeek(input: FillInput): FillResult {
     // (owner, 27 Nov: a main meal at home is never empty); never a new kind in a tiffin. One pool, so the days take turns
     // (a dal one day, a sabzi the next), never the first kind every day.
     const meal = mealOf(s, input.slots);
-    if (s.kind === "main" || ["lunch", "dinner"].includes(meal ?? "")) tries.push(stepsFor([], plainKinds(meal).flatMap((k) => newPool({ ...s, templates: [] }, k, null))));
+    if (s.kind === "main" || LUNCH_DINNER.includes(meal ?? "")) tries.push(stepsFor([], plainKinds(meal).flatMap((k) => newPool({ ...s, templates: [] }, k, null))));
     for (const steps of tries) {
       const got = choose(s, d, plate, steps, who, true, must);
       if (got) { put(s, d, plate, got.it, part, false); return true; }
@@ -1154,6 +1182,14 @@ export function fillWeek(input: FillInput): FillResult {
       if (guestForbids(w, dayOf(d)).length) {
         const theirs = (name: string) => { prep(name); return guestsCan(w, dayOf(d), name); };
         if (!plate.some((x) => !x.staple && theirs(x.name)) && !feed(s, d, plate, [], t.parts.length, [], [], null, theirs)) res.unmet.push(`${label(d)}: the guests have nothing of their own`);
+      }
+    }
+    // A one-category lunch or dinner gets the family's bread or rice beside it, one everyone there may eat: a full plate.
+    if (atTable.length && needsBase(s, plate)) {
+      const base = basesOf(s).find((n) => !excluded(d, atTable, n).length);
+      if (base) {
+        put(s, d, plate, { name: base, key: dishKey(base), kind: placeOfDish(w, s.name, base).kind ?? base, sub: null, family: true, idx: 0 }, t.parts.length, true);
+        res.log.push(`${label(d)}: one category alone; ${base} beside it`);
       }
     }
     // A dish that already holds a staple of the plate ("rasam rice", "curd rice", "rajma chawal") takes that plain staple's

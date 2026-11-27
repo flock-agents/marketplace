@@ -241,9 +241,10 @@ describe("a rice rule holds the kind and the ingredient (G4; J9: the ingredient 
 });
 
 describe("a fast with its foods: only those on the faster's plate where it binds (design 07)", () => {
-  const navratri = rule({ what: "fasting", who: "Asha", slots: ["Breakfast"], fasting_food: ["sabudana", "fruit"], from_date: "2026-12-01", to_date: "2026-12-03",
-    quote: "Navratri: only sabudana and fruit for me" });
-  const ekadashi = rule({ what: "fasting", who: "Asha", days: ["Wed"], fasting_food: ["fruit", "milk", "sabudana"], quote: "no grains on Ekadashi" });
+  const navratri = rule({ what: "fasting", who: "Asha", slots: ["Breakfast"], fasting_food: ["sabudana", "potato", "fruit"], from_date: "2026-12-01",
+    to_date: "2026-12-03", quote: "Navratri: only sabudana, potato and fruit for me" });
+  const ekadashi = rule({ what: "fasting", who: "Asha", days: ["Wed"], fasting_food: ["fruit", "milk", "sabudana", "sugar", "lauki"],
+    quote: "no grains on Ekadashi" });
   const lib = [dish("Poha", "Breakfast", { kind: "Poha" }), dish("Sabudana vada", "Breakfast"), dish("Rice", "Breakfast", { kind: "Rice" }),
     dish("Amma's fruit bowl", "Breakfast", { contains: ["fruit"], contains_read: [...READ, "fruit"] })];
   const make = (r: Rule) => week({ slots: [slot("Breakfast", { order: 10 })], library: lib, rules: [r] });
@@ -252,22 +253,35 @@ describe("a fast with its foods: only those on the faster's plate where it binds
     const w = make(navratri), d = at(w, "2026-12-01");
     expect(ruleBreaks(w, d, "Sabudana khichdi")).toEqual([]);
     expect(ruleBreaks(w, d, "Seasonal fruit")).toEqual([]);
-    expect(ruleBreaks(w, d, "Poha")).toEqual(['Poha is not fasting food: against Asha\'s fast "Navratri: only sabudana and fruit for me"']);
+    expect(ruleBreaks(w, d, "Poha")).toEqual(['Poha is not fasting food: against Asha\'s fast "Navratri: only sabudana, potato and fruit for me"']);
     expect(notFor(w, d, "Chapati")).toEqual(["Asha"]);
   });
   it("the family's own dish is fasting food by its name or by what it was read to contain", () => {
     const w = make(navratri), d = at(w, "2026-12-01");
     expect(isFastingFood(w, "Breakfast", "Sabudana vada", navratri)).toBe(true);
     expect(isFastingFood(w, "Breakfast", "Amma's fruit bowl", navratri)).toBe(true);
-    expect(ruleTags([navratri])).toEqual(expect.arrayContaining(["sabudana", "fruit"]));
+    expect(ruleTags([navratri])).toEqual(expect.arrayContaining(["sabudana", "potato", "fruit"]));
     expect(notFor(w, d, "Sabudana vada")).toEqual([]);
   });
-  it("Ekadashi, no grains: rice and Rice kheer (rice is its base) are not hers; Sabudana kheer and fruit are", () => {
+  it("Ekadashi, no grains: rice and Rice kheer (rice, though milk and sugar are hers) are not hers; Lauki kheer, Sabudana kheer and fruit are", () => {
     const w = make(ekadashi), d = at(w, "2026-12-02");
     expect(notFor(w, d, "Rice")).toEqual(["Asha"]);
     expect(notFor(w, d, "Rice kheer")).toEqual(["Asha"]);
+    expect(notFor(w, d, "Lauki kheer")).toEqual([]);
     expect(notFor(w, d, "Sabudana kheer")).toEqual([]);
     expect(notFor(w, d, "Fruit custard")).toEqual([]);
+  });
+  it("every main ingredient must be a fast's food, not only the first: Sabudana khichdi's potato is no food of a sabudana and fruit fast", () => {
+    const only = rule({ ...navratri, fasting_food: ["sabudana", "fruit"] }), w = make(only);
+    expect(isFastingFood(w, "Breakfast", "Sabudana khichdi", only)).toBe(false);
+    expect(isFastingFood(w, "Breakfast", "Sabudana kheer", only)).toBe(false);
+    expect(isFastingFood(w, "Breakfast", "Sabudana papad", only)).toBe(true);
+    expect(isFastingFood(w, "Breakfast", "Seasonal fruit", only)).toBe(true);
+  });
+  it("a dish the fast names itself is fasting food, whatever its ingredients", () => {
+    const named = rule({ ...navratri, fasting_food: ["Sabudana khichdi"] }), w = make(named);
+    expect(isFastingFood(w, "Breakfast", "Sabudana khichdi", named)).toBe(true);
+    expect(isFastingFood(w, "Breakfast", "Sabudana vada", named)).toBe(false);
   });
   it("a day the fast does not bind changes nothing", () => {
     const nav = make(navratri), eka = make(ekadashi);

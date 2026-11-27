@@ -21,7 +21,8 @@ const lib = (name: string, slotName: string, kind: string | null): LibraryDish =
 const LIBRARY = [lib("Poha", "Breakfast", "Poha"), lib("Aloo sabzi", "Lunch", "Sabzi"), lib("Dal", "Lunch", "Dal"), lib("Rice", "Lunch", "Rice")];
 const fast = (o: Partial<Rule>): Rule => ({ id: "f", hard: true, what: "fasting", who: "Lalitha", slots: null, days: null, items: null, to: null, targets: null, gives: null,
   frequency: null, per_meal: null, fasting_food: null, quote: "", ...o });
-const NAVRATRI = fast({ slots: ["Breakfast"], fasting_food: ["sabudana", "fruit"], from_date: "2026-12-01", to_date: "2026-12-03", quote: "Navratri: only sabudana and fruit" });
+const NAVRATRI = fast({ slots: ["Breakfast"], fasting_food: ["sabudana", "potato", "fruit"], from_date: "2026-12-01", to_date: "2026-12-03",
+  quote: "Navratri: only sabudana, potato and fruit" });
 const EKADASHI = fast({ days: ["Wed"], fasting_food: ["fruit", "milk", "sabudana"], quote: "no grains on Ekadashi" });
 
 const day = (date: string, slotName: string): PlanDay => ({ date, slot: slotName, people: PEOPLE, guests: [], occasion: null, new_dishes_allowed: null, skip: null,
@@ -47,14 +48,14 @@ describe("a fast with its foods in the critical gate", () => {
   });
   it("Navratri: Poha, or roti and sabzi, on her plate breaks it, in plain words", () => {
     expect(scored(NAVRATRI, "2026-12-01", "Breakfast", [planned("Poha")]).gate("critical"))
-      .toMatchObject({ ok: false, who: ["Lalitha"], reason: 'Poha is not fasting food: against Lalitha\'s fast "Navratri: only sabudana and fruit"' });
+      .toMatchObject({ ok: false, who: ["Lalitha"], reason: 'Poha is not fasting food: against Lalitha\'s fast "Navratri: only sabudana, potato and fruit"' });
     expect(scored(NAVRATRI, "2026-12-01", "Breakfast", [planned("Chapati"), planned("Aloo sabzi")]).gate("critical")).toMatchObject({ ok: false, who: ["Lalitha"] });
   });
   it("Navratri: Poha not for her, her plate is her fasting food: both gates pass, and it costs no cooking", () => {
     const s = scored(NAVRATRI, "2026-12-01", "Breakfast", [planned("Poha", ["Lalitha"])]);
     expect(s.gate("critical").ok).toBe(true);
     expect(s.gate("full_plate").ok).toBe(true);
-    expect(s.plate("Lalitha")).toEqual(["Sabudana, fruit"]);
+    expect(s.plate("Lalitha")).toEqual(["Sabudana, potato, fruit"]);
     expect(s.plate("Ravi")).toEqual(["Poha"]);
     expect(s.view.eaters[0].plate[0]).toMatchObject({ role: "complete", forPeople: ["Lalitha"], made: true });
     expect(s.view.dishes.map((x) => x.name)).toEqual(["Poha"]);

@@ -307,15 +307,23 @@ function fastTargets(r: Pick<Rule, "fasting_food">): RuleTarget[] {
   fastTargetsMemo.set(r, out);
   return out;
 }
-/** Is a dish fasting food for a fast: a kind, sub-kind or item its foods name (fruit: the Fruit kind); a food that is its base,
- *  its first main ingredient, when its ingredients are known (Sabudana kheer's sabudana; Rice kheer is rice, though it has milk),
- *  else in what it was read to contain; or a food word whole in its name (the family's own "Sabudana vada"). */
+/** Is a food word whole in a text, each word as said or as its singular ("seasonal fruit" and "dry fruits" have fruit). */
+const wordsOf = (s: string): string => ` ${norm(s).split(" ").map(singular).join(" ")} `;
+const hasFoodWord = (text: string, r: Pick<Rule, "fasting_food">): boolean =>
+  (r.fasting_food ?? []).some((word) => wordsOf(text).includes(wordsOf(word)));
+/** Is one ingredient a fast's food: one its foods name, or a food word whole in its name. */
+const fastIngredient = (x: DishIngredient, r: Pick<Rule, "fasting_food">): boolean =>
+  fastTargets(r).some((t) => t.type === "ingredient" && ingredientIs(x, t.tag)) || hasFoodWord(x.name, r);
+/** Is a dish fasting food for a fast: an item its foods name; else, its ingredients known, every main one is a fast's food
+ *  (Lauki kheer's lauki, milk and sugar; Rice kheer's rice is no food of a no-grains fast, though its milk is); else a kind or
+ *  sub-kind its foods name (fruit: the Fruit kind), a food in what it was read to contain, or a food word whole in its name
+ *  (the family's own "Sabudana vada"). */
 export function isFastingFood(w: Week, slot: string, dish: string, r: Pick<Rule, "fasting_food">): boolean {
-  const name = ` ${norm(dish)} `;
-  if ((r.fasting_food ?? []).some((word) => name.includes(` ${norm(word)} `))) return true;
-  const f = factsOf(w, slot, dish), base = f.ingredients?.find((x) => x.main);
-  const isBase = (tag: string) => (base ? ingredientIs(base, tag) : hasTag(f, tag));
-  return fastTargets(r).some((t) => (t.type === "ingredient" ? isBase(t.tag) : dishHits(w, slot, dish, t)));
+  const targets = fastTargets(r);
+  if (targets.some((t) => t.type === "item" && dishHits(w, slot, dish, t))) return true;
+  const f = factsOf(w, slot, dish), mains = f.ingredients?.filter((x) => x.main) ?? [];
+  if (mains.length) return mains.every((x) => fastIngredient(x, r));
+  return hasFoodWord(dish, r) || targets.some((t) => (t.type === "ingredient" ? hasTag(f, t.tag) : dishHits(w, slot, dish, t)));
 }
 
 /** Why a dish cannot go to the people of a slot-day (empty: it can): a kind, sub-kind or item target its saved place hits, or

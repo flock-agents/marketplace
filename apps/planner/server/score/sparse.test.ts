@@ -6,7 +6,7 @@ import { boot } from "../testkit";
 import type { ModelRequest, ModelResult } from "../model";
 import { getHouse } from "../family";
 import { catalogItem, catalogKind, type MealTemplate } from "../kinds";
-import { commit, listSlotDays, upsertSlot, type SlotInput } from "../slotStore";
+import { commit, listSlotDays, upsertLibrary, upsertSlot, type LibraryInput, type SlotInput } from "../slotStore";
 import { savePerson } from "../profiles";
 import { scorePlan } from "./scorePlan";
 
@@ -29,12 +29,13 @@ const meals = (breakfast: MealTemplate[], lunch: MealTemplate[], dinner: MealTem
 const kindOf = (dish: string) => catalogItem(dish)?.kind.name ?? dish;
 
 /** Two adults of a north Indian home with only these meals saved, planned for the week and scored. */
-async function plan(slots: SlotInput[]) {
+async function plan(slots: SlotInput[], library: LibraryInput[] = []) {
   const k = await boot({ model, now: () => new Date(2026, 10, 29, 10) });
   commit(k.kit.db, k.kit.emitChange, (tx, ch) => {
     savePerson(tx, { name: "Asha", group: "adult" }, "t", ch);
     savePerson(tx, { name: "Ravi", group: "adult" }, "t", ch);
     for (const s of slots) upsertSlot(tx, s, "t", ch);
+    for (const d of library) upsertLibrary(tx, d, "t", ch);
   });
   getHouse(k.kit.db);
   k.kit.sqlite.query("UPDATE house SET cuisines = ?").run(JSON.stringify(["north"]));
@@ -92,5 +93,20 @@ describe("a sparse setup still gets a sensible week", () => {
     expect(failed).toEqual([]);
     expect(r.unmet ?? []).toEqual([]);
     for (const slot of ["Breakfast", "Lunch", "Dinner"]) for (const d of at(slot)) expect(d.dishes.length).toBeGreaterThan(0);
+  });
+});
+
+describe("a one-category lunch or dinner gets the home's bread or rice", () => {
+  const kinds = (d: { dishes: { dish: string }[] }) => d.dishes.map((x) => kindOf(x.dish)).sort();
+  it("just sabzi, a dal alone: roti beside each, the meal's default; breakfast never gets one", async () => {
+    const { at, failed } = await plan(meals([T("Poha")], [T("Sabzi")], [T("Dal")]));
+    expect(failed).toEqual([]);
+    for (const d of at("Lunch")) expect(kinds(d)).toEqual(["Roti", "Sabzi"]);
+    for (const d of at("Dinner")) expect(kinds(d)).toEqual(["Dal", "Roti"]);
+    for (const d of at("Breakfast")) expect(kinds(d).filter((k) => ["Roti", "Rice"].includes(k))).toEqual([]);
+  });
+  it("the home's own rice saved for dinner is the dal's", async () => {
+    const { at } = await plan(meals([T("Poha")], [T("Sabzi")], [T("Dal")]), [{ name: "Rice", slot: "Dinner", kind: "Rice" }]);
+    for (const d of at("Dinner")) expect(kinds(d)).toEqual(["Dal", "Rice"]);
   });
 });

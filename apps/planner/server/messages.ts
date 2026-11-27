@@ -283,6 +283,13 @@ function newDishesText(news: NewDish[]): string[] {
     .map((x) => newDishText(x.n, [...x.dates].sort().map((d) => weekdayOf(d))));
 }
 
+/** At most this many new dishes are named in the plan message; the rest are counted, for the week page. */
+export const NEW_DISHES_NAMED = 3;
+/** The named new dishes, the first NEW_DISHES_NAMED, and "and N more on the week page" past them. */
+const namedNewText = (named: string[]): string => {
+  const more = named.length - NEW_DISHES_NAMED;
+  return more > 0 ? `${named.slice(0, NEW_DISHES_NAMED).join(", ")} and ${more} more on the week page` : named.join(", ");
+};
 /** The week's brand-new dishes (owner, 25 Nov): "New this week: Ragi puttu on Tue (like your Puttu), Beetroot poriyal on
  *  Thu (like your Beans poriyal)." and, when it is the message's one question, "OK to try these, or should I swap any?".
  *  Null with none. */
@@ -290,7 +297,7 @@ export function newThisWeekLine(news: NewDish[], ask: boolean): string | null {
   const named = newDishesText(news);
   if (!named.length) return null;
   const one = named.length === 1;
-  return `New this week: ${named.join(", ")}.${ask ? ` ${one ? "OK to try it, or should I swap it?" : "OK to try these, or should I swap any?"}` : ""}`;
+  return `New this week: ${namedNewText(named)}.${ask ? ` ${one ? "OK to try it, or should I swap it?" : "OK to try these, or should I swap any?"}` : ""}`;
 }
 
 /** A meal short of the family's dishes, as the plan's question names it ("dinner", "Kabir's tiffin"), and whether new

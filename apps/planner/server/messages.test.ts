@@ -290,6 +290,14 @@ describe("the question about the week's brand-new dishes", () => {
       .toEqual(["New this week: Kambu koozh on Thu. OK to try it, or should I swap it?"]);
   });
 
+  it("names the first three, the rest counted for the week page", () => {
+    const news = ["Ragi puttu", "Beetroot poriyal", "Kambu koozh", "Aval upma", "Kollu rasam"].map((d, i) => ({ dish: d, date: `2026-12-0${i + 1}`, slot: "Lunch", like: null }));
+    expect(questions(plan({ new_dishes: news }))).toEqual([
+      "New this week: Ragi puttu on Tue, Beetroot poriyal on Wed, Kambu koozh on Thu and 2 more on the week page. OK to try these, or should I swap any?"]);
+    expect(questions(plan({ new_dishes: news.slice(0, 3) }))).toEqual([
+      "New this week: Ragi puttu on Tue, Beetroot poriyal on Wed, Kambu koozh on Thu. OK to try these, or should I swap any?"]);
+  });
+
   it("sits where the one question goes: after what could not be kept, before the Week page", () => {
     const msg = plan({ new_dishes: [puttu], unmet: ["Tue Dinner: Rajma comes back sooner than usual"] });
     const lines = msg.split("\n");

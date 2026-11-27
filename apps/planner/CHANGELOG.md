@@ -10,6 +10,11 @@
   rice, sambar, rasam, poriyal and curd. A list of choices is still a list of choices.
 - Fasting days are respected: on Navratri or Ekadashi, only the foods someone fasts on go on their plate, and that counts
   as a proper meal for them.
+- A fasting dish counts only when everything in it is fasting food: lauki kheer is fine on a no-grains day, rice kheer
+  is not.
+- Just a sabzi or a dal for lunch or dinner comes with your usual roti or rice, so everyone gets a full plate. Breakfast
+  stays as it is.
+- The plan message names three new dishes and leaves the rest for the week page.
 - A family that has told us only a little still gets a full week: a plate of just roti gets a dal or sabzi beside it, and
   suggested dishes stay true to your home's cooking.
 - The plan says the same thing once: a meal of new ideas is mentioned in the question only, and a gap on several days
