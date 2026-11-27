@@ -1693,8 +1693,7 @@ describe("setup checks what a read left out (H1-H3)", () => {
     const checkedDishes = (library: string[][]) =>
       checkRead(readOf({ slots: mains }, { rules: [] }, { library }), { household: householdOf(I_HOUSEHOLD), said, sentences: said });
     it("checkRead: a plate worded as one dish is split", () => {
-      const c = checkedDishes(lib(["Bread"], ["Curry"], ["Salad"], ["Curry bread salad"], ["Egg bhurji", "Dinner", "egg bhurji on sundays"]),
-        [["Dinner", "Curry bread salad, Egg bhurji", pq]]);
+      const c = checkedDishes(lib(["Bread"], ["Curry"], ["Salad"], ["Curry bread salad"], ["Egg bhurji", "Dinner", "egg bhurji on sundays"]));
       expect(c.read.library.map((d) => d.name)).toEqual(["Bread", "Curry", "Salad", "Egg bhurji"]);
       expect(c.dropped.some((d) => d.includes("Curry bread salad"))).toBe(true);
     });
