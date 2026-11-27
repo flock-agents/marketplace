@@ -47,6 +47,7 @@ export const HOW_IT_WORKS_NEXT = "Setup is done: tell them once, in one short me
 
 export type StatusHousehold = { people: { name: string; group: string; self: boolean }[]; cookName: string | null; hasCook: boolean; groceriesBy: boolean;
   /** The cook as the household facts say it ("Lakshmi, Mon-Sat, 8am"); "" when none. */ cookSaid: string;
+  /** Who decides or shops (the looked-after-by lists' names, older text values left out) and the named cooks. */ roleHolders: string[];
   weekly: { person: string; where: string; weekdays: string[] }[] };
 export type Snapshot = {
   household: StatusHousehold;
@@ -206,8 +207,9 @@ export function statusHousehold(h: unknown): StatusHousehold {
     .map((w) => ({ person: str(w.person), where: str(w.where) || "home", weekdays: daysOf(w.weekdays) as string[] }));
   const cookSaid = cooks.map((c) => [str(c.name), arr(c.days).map(str).join(", ") || str(c.days), arr(c.times).map(str).join(", ") || str(c.times), arr(c.meals).map(str).join(", ")]
     .filter(Boolean).join(", ")).filter(Boolean).join("; ");
+  const looksAfter = ["mealsBy", "groceriesBy"].flatMap((k) => arr(fact(h, k)).filter(isObject).map((x) => str(x.person)));
   return { people, hasCook: cooks.length > 0, cookSaid, cookName: cooks.map((c) => str(c.name)).find(Boolean) ?? null,
-    groceriesBy: Array.isArray(gb) ? gb.length > 0 : !!str(gb), weekly };
+    groceriesBy: Array.isArray(gb) ? gb.length > 0 : !!str(gb), weekly, roleHolders: [...looksAfter, ...cooks.map((c) => str(c.name))].filter(Boolean) };
 }
 
 function savedSetting(db: Db, key: string): string | null {
