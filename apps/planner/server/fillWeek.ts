@@ -877,6 +877,8 @@ export function fillWeek(input: FillInput): FillResult {
       if (other !== undefined) { res.log.push(`${label(d)}: template ${ti + 1} cannot be filled that day without a repeat; template ${other + 1} instead`); ti = other; tplOf.set(k, ti); }
     }
     const t = s.templates![ti];
+    /** A base part (roti, rice: a staple the catalog plates a meal on) the family's words allow that day. */
+    const isBaseFree = (q: TemplatePart) => isStaplePart(s, q) && catalogKind((q as KindPart).kind)?.part === "staple" && wordsAllow(q);
     const pins = [...(pinsOf.get(k) ?? [])];
     /** The parts left with nothing: said unless another dish fills the plate below. */
     const missing: string[] = [];
@@ -889,6 +891,12 @@ export function fillWeek(input: FillInput): FillResult {
         const kind = (p as { kind: string }).kind;
         // Their staple kept to its words ("chapati twice a week"): past them, another of theirs of its kind free of such words.
         const other = lims.length && !lim ? famRows.find((r) => same(r.slot, ps.name) && sameKind(placeOf(r)?.kind, kind) && !limitOf(r)) : undefined;
+        // Past them with another base on the plate ("roti every day, rice once a week" on one plate): left off, the other base
+        // that day's, never their rice every day.
+        if (lims.length && !lim && !other && ps === s && t.parts.some((q, j) => j !== part && isBaseFree(q))) {
+          res.log.push(`${label(d)}: its ${kind} kept to the family's words; left off`);
+          return;
+        }
         const name = other?.name ?? stapleOf(ps, kind);
         const it: Item = { name, key: dishKey(name), kind, sub: null, family: true, idx: 0 };
         if (plate.some((x) => x.key === it.key)) return;

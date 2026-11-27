@@ -1199,3 +1199,29 @@ describe("a main meal at home is never empty (owner, 27 Nov)", () => {
     for (const d of WEEK) expect(r.at(d, "Kabir's tiffin")).toEqual([]);
   });
 });
+
+describe("a staple's said frequency (owner, 27 Nov: \"roti every day, rice once a week\")", () => {
+  const DALS = ["Moong dal", "Dal tadka", "Masoor dal"];
+  const lib = (rice: Partial<LibraryDish>) => [dish("Phulka", "Lunch", "Roti", { frequency: "daily" }), dish("Rice", "Lunch", "Rice", rice),
+    ...SABZIS.map((n) => dish(n, "Lunch", "Sabzi")), ...DALS.map((n) => dish(n, "Lunch", "Dal"))];
+  const riceDays = (r: ReturnType<typeof run>) => WEEK.filter((d) => r.at(d, "Lunch").includes("Rice"));
+  it("one plate holding both (saved before the setup fix): rice only as often as said, roti every day", () => {
+    const slots = [slot("Lunch", { templates: [T({ kind: "Roti" }, { kind: "Rice" }, { kind: "Dal" }, { kind: "Sabzi" })] })];
+    for (const [rice, n] of [[{ frequency: "1/week" }, 1], [{ frequency: "2/week" }, 2]] as const) {
+      const r = run({ slots, library: lib(rice), newCap: 0 });
+      expect(riceDays(r)).toHaveLength(n);
+      for (const d of WEEK) expect(r.at(d, "Lunch")).toContain("Phulka");
+    }
+    const sun = run({ slots, library: lib({ days: ["Sun"] }), newCap: 0 });
+    expect(riceDays(sun)).toEqual([WEEK[6]]);
+  });
+  it("the plates setup now makes: the rice plate at its share, the roti plate on the other days, each with a dal and a sabzi", () => {
+    const slots = [slot("Lunch", { templates: [T({ kind: "Roti" }, { kind: "Dal" }, { kind: "Sabzi" }), { ...T({ kind: "Rice" }, { kind: "Dal" }, { kind: "Sabzi" }), share: "1/week" }] })];
+    const r = run({ slots, library: lib({ frequency: "1/week" }), newCap: 0 });
+    expect(riceDays(r)).toHaveLength(1);
+    for (const d of WEEK) {
+      expect(r.at(d, "Lunch")).toContain("Phulka");
+      for (const kind of ["Dal", "Sabzi"]) expect(r.at(d, "Lunch").some((x) => r.places.get(dishKey(x))?.kind === kind), `${d} ${kind}`).toBe(true);
+    }
+  });
+});

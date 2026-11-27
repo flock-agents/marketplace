@@ -146,8 +146,9 @@ describe("live run 2, #29: her past week's dishes reach the setup and the plan",
 
 });
 
-// Staging (owner, 27 Nov): a breakfast left empty. Her replies read by the fake model, through setup, to the planned week.
-describe("staging, 27 Nov: a breakfast never empty", () => {
+// Staging (owner, 27 Nov): a breakfast left empty, and "roti every day, rice once a week" planned with rice every day. Her
+// replies read by the fake model, through setup, to the planned week.
+describe("staging, 27 Nov: a breakfast never empty; a staple only as often as said", () => {
   const PEOPLE = { "household.people": [{ name: "Meera", group: "adult", relation: "self" }, { name: "Ravi", group: "adult", relation: "husband" }], "household.speaker": "Meera" };
   const Q = (meal: string) => `Q: What did the family have for ${meal} over the past week? Tell me the dishes.`;
   const home3 = { slots: [{ name: "Breakfast", kind: "main" }, { name: "Lunch", kind: "main" }, { name: "Dinner", kind: "main" }] };
@@ -169,6 +170,27 @@ describe("staging, 27 Nov: a breakfast never empty", () => {
       .map((d) => ({ date: d.date, dishes: dishes.filter((x) => x.slot_day_id === d.id) }));
     return { p, at };
   };
+  const rice = (week: { dishes: { dish: string }[] }[]) => week.filter((d) => d.dishes.some((x) => x.dish === "Rice"));
+
+  it("\"rice once a week\" told on one plate with roti: rice on one lunch, roti every day, each lunch with its dal and sabzi", async () => {
+    const { at } = await plan({ breakfast: "Breakfast is poha or upma.", seed: "Roti, Rice, Dal, Sabzi", riceWords: "once a week", rice: ["1/week", ""] });
+    const lunch = at("Lunch");
+    expect(lunch).toHaveLength(7);
+    expect(rice(lunch)).toHaveLength(1);
+    for (const d of lunch) { expect(d.dishes.map((x) => x.dish)).toContain("Roti"); expect(d.dishes.length).toBeGreaterThanOrEqual(3); }
+  });
+
+  it("\"rice twice a week\": rice on two lunches, never two days running", async () => {
+    const { at } = await plan({ breakfast: "Breakfast is poha or upma.", seed: "Roti, Rice, Dal, Sabzi", riceWords: "twice a week", rice: ["2/week", ""] });
+    const days = rice(at("Lunch")).map((d) => new Date(d.date).getTime() / 86_400_000);
+    expect(days).toHaveLength(2);
+    expect(days[1] - days[0]).toBeGreaterThan(1);
+  });
+
+  it("\"rice on Sundays\": rice only on Sunday's lunch", async () => {
+    const { at } = await plan({ breakfast: "Breakfast is poha or upma.", seed: "Roti, Rice, Dal, Sabzi", riceWords: "on Sundays", rice: ["", "Sun"] });
+    expect(rice(at("Lunch")).map((d) => d.date)).toEqual(["2026-12-06"]);
+  });
 
   it("no breakfast dishes told: every breakfast has a real breakfast dish, new, and the plan asks about breakfast", async () => {
     const { p, at } = await plan({ breakfast: null, seed: "Roti, Dal, Sabzi", riceWords: "once a week", rice: ["1/week", ""] });
