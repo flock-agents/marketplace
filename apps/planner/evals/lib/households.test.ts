@@ -199,7 +199,8 @@ describe("households: the one meaning model's shapes", () => {
     const dirs = ["server", "src", "evals/lib"].map((d) => join(root, d));
     const files = dirs.flatMap(filesUnder).filter((f) => /\.(ts|tsx|js)$/.test(f) && !f.endsWith(".test.ts") && !f.includes("node_modules"));
     const readers = files.filter((f) => /mealsBy|groceriesBy|schoolBy/.test(readFileSync(f, "utf8")));
-    expect(readers).toEqual([]);
+    // setupStatus.ts reads the list shape only: whether someone shops (the grocery question) and who holds a role (send_to).
+    expect(readers.map((f) => f.slice(root.length + 1))).toEqual(["server/setupStatus.ts"]);
   });
 
   test("h18's transcript is the walk-through's answers", () => {

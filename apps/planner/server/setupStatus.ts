@@ -225,7 +225,7 @@ export function statusHousehold(h: unknown): StatusHousehold {
     .filter(Boolean).join(", ")).filter(Boolean).join("; ");
   const looksAfter = ["mealsBy", "groceriesBy"].flatMap((k) => arr(fact(h, k)).filter(isObject).map((x) => str(x.person)));
   return { people, hasCook: cooks.length > 0, cookSaid, cookName: cooks.map((c) => str(c.name)).find(Boolean) ?? null,
-    groceriesBy: Array.isArray(gb) ? gb.length > 0 : !!str(gb), weekly, roleHolders: [...looksAfter, ...cooks.map((c) => str(c.name))].filter(Boolean) };
+    groceriesBy: Array.isArray(gb) && gb.length > 0, weekly, roleHolders: [...looksAfter, ...cooks.map((c) => str(c.name))].filter(Boolean) };
 }
 
 function savedSetting(db: Db, key: string): string | null {

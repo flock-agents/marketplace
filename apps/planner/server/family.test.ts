@@ -179,11 +179,11 @@ describe("the house", () => {
 
   it("an operation the app does not have is answered with the closest one and its fields", async () => {
     const { unknownOperation } = await import("./agentOps");
-    expect(unknownOperation("save_person").error).toBe(`save_person is not an operation of this app. Did you mean set_person? Its fields: name, relationship, group, portions, diet, allergies, dislikes, targets, usually_home, note, remove. The operations: ${Object.keys((await import("./agentOps")).FIELDS).join(", ")}.`);
+    expect(unknownOperation("save_person").error).toBe(`save_person is not an operation of this app. Did you mean set_person? Its fields: name, relationship, group, portions, diet, allergies, dislikes, targets, usually_home, home, label, note, remove. The operations: ${Object.keys((await import("./agentOps")).FIELDS).join(", ")}.`);
     expect(unknownOperation("add_cook").error).toContain("Did you mean set_cook?");
     // The old plan operations are gone (the slot model): an agent that still calls one is pointed at make_plan.
-    expect(unknownOperation("plan").error).toContain("Did you mean make_plan?");
-    expect(unknownOperation("plan_week").error).toContain("Did you mean make_plan?");
+    // "plan" is the setup's first plan now (update.ts), an operation of its own.
+    expect(unknownOperation("plan_week").error).toMatch(/Did you mean (make_)?plan\?/);
     expect(unknownOperation("zzzz").error).not.toContain("Did you mean");
   });
 

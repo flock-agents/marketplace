@@ -71,7 +71,7 @@ export const PROFILE_SYSTEM = `You read the new lines of an Indian family's chat
 - stays: visitors at home from a date to a date (YYYY-MM-DD), and the meals, if said.
 - cooks: each one who cooks (a name only when said), their visits (days, time HH:MM, meals) and the dishes they make.
 - dated: food kept off the plate only on some dates or an occasion ("no meat in Navratri", "no sweets in Lent"): who, avoid (the foods), from and to when said, the occasion's name.
-Rules: a person's exception is theirs only ("veg, eggs okay for Varun": house diet veg, Varun may egg). Write a field only when these lines say it; a list you write replaces the saved one, so write it whole. quote: the family's own words for each item, copied exactly. Never guess a value: what does not fit goes in words. Today's date is given; write dates from it. The saved state is given so you only write what changes.`;
+Rules: a person's exception is theirs only ("we're veg, eggs okay for our son": house diet veg, the son may egg). Write a field only when these lines say it; a list you write replaces the saved one, so write it whole. quote: the family's own words for each item, copied exactly. Never guess a value: what does not fit goes in words. Today's date is given; write dates from it. The saved state is given so you only write what changes.`;
 
 const SORT_SCHEMA = {
   type: "object", required: ["lines", "answers"], properties: {
@@ -211,6 +211,12 @@ function tidyReaderRows(tx: Db, by: string, changes: Change[], said: Said): void
       tx.delete(rules_t).where(eq(rules_t.id, r.id)).run();
       changes.push(["rules", r.id, "delete", by]);
     }
+  // A rule the plan cannot keep (W10: an "only" with no days or meals, a cap per meal with no meals) is kept as words, never
+  // saved as if it held.
+  for (const r of listRules(tx).filter((x) => !x.source && ((x.what === "only" && !x.days?.length && !x.slots?.length) || (x.what === "cap" && !!x.per_meal && !x.slots?.length)))) {
+    tx.update(rules_t).set({ what: "note", hard: 0, strength: "should" }).where(eq(rules_t.id, r.id)).run();
+    changes.push(["rules", r.id, "update", by]);
+  }
   const json = JSON.stringify(said);
   tx.update(rules_t).set({ said: json }).where(and(isNull(rules_t.said), isNull(rules_t.source))).run();
   tx.update(library_t).set({ provenance: json }).where(isNull(library_t.provenance)).run();
