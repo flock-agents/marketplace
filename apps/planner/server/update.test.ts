@@ -58,6 +58,13 @@ describe("update during setup", () => {
     expect([said.quote, said.said_by, said.source, said.confirmed]).toEqual(["We're veg but we eat eggs", "Kritika", "chat", true]);
   });
 
+  it("a reader rule the plan cannot keep (an only with no days or meals) is kept as words by the reader, never as if it held", async () => {
+    const f = fake({ profile: () => NONE, reader: { rules: { rules: [{ hard: true, what: "only", items: ["chicken"], quote: "chicken only" }], unplaced: [] } } });
+    const k = await boot({ model: f.model, now: NOW, household: async () => HOUSEHOLD });
+    await k.op("update", { chat: chat(["m1", "Kritika", "chicken only"]) });
+    expect(listRules(k.kit.db).filter((r) => r.quote === "chicken only").map((r) => r.what)).toEqual(["note"]);
+  });
+
   it("skips chat ids already read: the same chat again makes no model call", async () => {
     const f = fake({ profile: () => NONE });
     const k = await boot({ model: f.model, now: NOW, household: async () => HOUSEHOLD });

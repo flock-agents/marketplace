@@ -211,12 +211,6 @@ function tidyReaderRows(tx: Db, by: string, changes: Change[], said: Said): void
       tx.delete(rules_t).where(eq(rules_t.id, r.id)).run();
       changes.push(["rules", r.id, "delete", by]);
     }
-  // A rule the plan cannot keep (W10: an "only" with no days or meals, a cap per meal with no meals) is kept as words, never
-  // saved as if it held.
-  for (const r of listRules(tx).filter((x) => !x.source && ((x.what === "only" && !x.days?.length && !x.slots?.length) || (x.what === "cap" && !!x.per_meal && !x.slots?.length)))) {
-    tx.update(rules_t).set({ what: "note", hard: 0, strength: "should" }).where(eq(rules_t.id, r.id)).run();
-    changes.push(["rules", r.id, "update", by]);
-  }
   const json = JSON.stringify(said);
   tx.update(rules_t).set({ said: json }).where(and(isNull(rules_t.said), isNull(rules_t.source))).run();
   tx.update(library_t).set({ provenance: json }).where(isNull(library_t.provenance)).run();
