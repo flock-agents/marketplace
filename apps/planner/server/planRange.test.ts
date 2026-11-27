@@ -3,8 +3,8 @@
 import { describe, it, expect } from "bun:test";
 import { boot } from "./testkit";
 import { weekChunks } from "./planRange";
-import { joinPlanTexts, rangeTitle } from "./messages";
-import { listSlotDays } from "./slotStore";
+import { joinPlanTexts, rangeTitle, SETUP_SWAP_LINE } from "./messages";
+import { commit, listSlotDays, saveSlotDay } from "./slotStore";
 
 const SAT = "2026-11-28", SUN = "2026-11-29", MON = "2026-11-30";
 const now = () => new Date(2026, 10, 28, 11, 0);
@@ -109,5 +109,35 @@ describe("make_plan from a date", () => {
     const r = await k.op("make_plan", { from: "2026-11-27", days: 3 });
     expect(r.from).toBe(SAT);
     expect(dates(k)).toEqual([SAT, SUN]);
+  });
+});
+
+describe("the setup's plans", () => {
+  it("fit one WhatsApp message: the days, the swap line, the Week page; the how-to held, not marked sent", async () => {
+    const k = await household();
+    await k.op("set_rule", { hard: false, what: "note", quote: "less oil" });
+    for (const r of [await k.op("make_plan", { from: SAT, days: 3 }), await k.op("make_plan", { from: "2026-12-01", days: 4 })]) {
+      expect(r.ok).toBe(true);
+      expect(r.intro).toBeUndefined();
+      expect(r.message).toContain("All week: less oil");
+      expect(r.message).toContain(SETUP_SWAP_LINE);
+      for (const gone of ["How it works", "The whole week", "Tell me anything to change", "New this week"]) expect(r.message).not.toContain(gone);
+      expect(r.message.trimEnd().split("\n").at(-1)).toMatch(/^\[Week page\]\(.+\)$/);
+      expect(r.message.length).toBeLessThan(1000);
+      expect(r.instructions).not.toContain("intro");
+    }
+    expect(k.rows("house").every((h: any) => h.intro_sent_at === null)).toBe(true);
+  });
+
+  it("once the first plan is a week old, a range plan is said in full with the how-to once", async () => {
+    const k = await household();
+    commit(k.kit.db, k.kit.emitChange, (tx, ch) => saveSlotDay(tx, { date: "2026-11-16", slot: "Lunch", status: "confirmed", dishes: [{ dish: "Rajma" }] }, "app", ch));
+    const r = await k.op("make_plan", { from: SAT, days: 3 });
+    expect(r.ok).toBe(true);
+    expect(r.message).not.toContain(SETUP_SWAP_LINE);
+    expect(r.message).toContain("Tell me anything to change.");
+    expect(r.intro).toContain("How it works:");
+    expect(r.instructions).toContain("intro");
+    expect((await k.op("make_plan", { from: SAT, days: 3 })).intro).toBeUndefined();
   });
 });

@@ -1,12 +1,14 @@
 // make_plan from a date (`{ from, days, keep_edited? }`): some days planned, not a whole week. The plan is made week by week
 // with the plan's own steps (makePlan `range`), each week only on the range's days (across a week's end when the range runs
-// past Sunday), and said as one message. The setup's first plans are such calls: 3 days from today, then the next 4.
+// past Sunday), and said as one message. The setup's first plans are such calls: 3 days from today, then the next 4; while
+// setting up (settingUp) each is said short enough for one WhatsApp message, and the how-to waits for setup's end.
 import type { Hono } from "hono";
-import { PLAN_DAYS_MAX } from "./db/constants";
+import { slot_days } from "./db/schema";
+import { PLAN_DAYS_MAX, SETUP_PLAN_DAYS } from "./db/constants";
 import { addDays, mondayOf, todayStr } from "./dates";
 import { refuse, writeRoutes, type Db, type Emit } from "./family";
 import { dateOf } from "./meals";
-import { joinPlanTexts, planMessage, rangeTitle, weekSendText, type PlanText } from "./messages";
+import { joinPlanTexts, planMessage, rangeTitle, setupPlanMessage, weekSendText, type PlanText } from "./messages";
 import type { ModelCall } from "./model";
 import { makePlan, OP_BUDGET_MS, type MakePlanDeps } from "./makePlan";
 import { platformPeers } from "./planDays";
@@ -29,18 +31,26 @@ export function weekChunks(from: string, to: string): { weekStart: string; from:
 
 const uniq = <T>(xs: T[]) => [...new Set(xs)];
 
+/** Still setting up: no day planned yet, or the first planned day less than SETUP_PLAN_DAYS before today. */
+export function settingUp(db: Db, today: string): boolean {
+  const first = db.select({ date: slot_days.date }).from(slot_days).all().map((r) => r.date).filter((d): d is string => !!d).sort()[0];
+  return !first || first > addDays(today, -SETUP_PLAN_DAYS);
+}
+
 /** Plan `days` days from `from` (today at the earliest), week by week, said as one message. A week that cannot be planned
  *  stops the run: what the weeks before it saved stays (`planned_through`). */
 export async function planRange(deps: RangeDeps): Promise<RangeResult> {
   const to = addDays(deps.from, deps.days - 1);
   if (to < deps.today) refuse(`${deps.from} to ${to} is over: plan from today (${deps.today}) or later`);
   const from = deps.from < deps.today ? deps.today : deps.from;
+  // The setup's plans are said short, one WhatsApp message each, and hold the how-to for setup's end (rerun b, 27 Nov).
+  const setup = settingUp(deps.db, deps.today);
   const weeks = weekChunks(from, to);
   const budgetMs = Math.floor((deps.budgetMs ?? OP_BUDGET_MS) / weeks.length);
   const texts: PlanText[] = [], unmet: string[] = [], asked: string[] = [], none: string[] = [];
   let intro: string | undefined, through: string | undefined;
   for (const week of weeks) {
-    const r = await makePlan({ ...deps, weekStart: week.weekStart, range: { from: week.from, to: week.to }, budgetMs });
+    const r = await makePlan({ ...deps, weekStart: week.weekStart, range: { from: week.from, to: week.to }, budgetMs, holdIntro: setup });
     if (!r.ok) return { ...r, ...(through ? { planned_through: through } : {}) };
     through = week.to;
     if (r.text) texts.push(r.text);
@@ -48,7 +58,7 @@ export async function planRange(deps: RangeDeps): Promise<RangeResult> {
     unmet.push(...(r.unmet ?? [])); asked.push(...(r.asked ?? [])); none.push(...(r.no_ingredients ?? []));
   }
   const text = joinPlanTexts(texts, rangeTitle(from, to));
-  return { ok: true, from, to, message: planMessage(text), ...(intro ? { intro } : {}), instructions: weekSendText(!!intro),
+  return { ok: true, from, to, message: setup ? setupPlanMessage(text) : planMessage(text), ...(intro ? { intro } : {}), instructions: weekSendText(!!intro),
     ...(unmet.length ? { unmet: uniq(unmet) } : {}), ...(asked.length ? { asked: uniq(asked) } : {}), ...(none.length ? { no_ingredients: none } : {}) };
 }
 

@@ -328,6 +328,24 @@ const ALL_WEEK_DAYS = 3;
  *  dishes or a calendar entry changes what is planned at all, and each new dish is asked about again the evening before it
  *  is cooked, so then the new dishes are only named. Else it is the new dishes' "OK to try these, or should I swap any?". */
 export function planMessage(t: PlanText): string {
+  const lines = planDaysLines(t);
+  const news = mostlyNew(t) ? suggestionsLine(!t.question) : newThisWeekLine(t.new_dishes, !t.question);
+  if (news) lines.push("", news);
+  if (t.question) lines.push("", t.question);
+  lines.push("", `The whole week: [Week page](${t.link})`, "Tell me anything to change.");
+  return lines.join("\n");
+}
+
+/** The line a plan made while setting up ends on, in place of the new dishes: every dish is open to a swap. */
+export const SETUP_SWAP_LINE = "Suggestions for now: tell me what to swap.";
+/** A plan made while setting up (the first 3 days, then the next 4), short enough for one WhatsApp message: the days, the
+ *  standing notes and the gaps, one line that the dishes are suggestions, the one question when there is one, the Week link. */
+export function setupPlanMessage(t: PlanText): string {
+  return [...planDaysLines(t), "", SETUP_SWAP_LINE, ...(t.question ? [t.question] : []), `[Week page](${t.link})`].join("\n");
+}
+
+/** The plan's title, its days with their meals, the standing notes once ("All week") and the gaps. */
+function planDaysLines(t: PlanText): string[] {
   const daysWith = new Map<string, Set<string>>();
   const seen = (note: string | null, day: string) => { if (note) daysWith.set(note, (daysWith.get(note) ?? new Set()).add(day)); };
   for (const d of t.days) for (const m of d.meals) { seen(m.note, d.label); for (const x of m.dishes) seen(x.note, d.label); }
@@ -348,12 +366,18 @@ export function planMessage(t: PlanText): string {
   if (standing.length) lines.push("", `All week: ${standing.join("; ")}`.replace(/\?+\s*$/, "."));
   const gaps = gapsText(t.unmet);
   if (gaps) lines.push("", gaps);
-  const news = newThisWeekLine(t.new_dishes, !t.question);
-  if (news) lines.push("", news);
-  if (t.question) lines.push("", t.question);
-  lines.push("", `The whole week: [Week page](${t.link})`, "Tell me anything to change.");
-  return lines.join("\n");
+  return lines;
 }
+
+/** Are most of the plan's dishes new to the family (a first plan, before their own dishes are known): then they are said to
+ *  be suggestions once, never listed one by one (e2e 27 Nov: a 13-dish "New this week" list). */
+function mostlyNew(t: PlanText): boolean {
+  const all = new Set(t.days.flatMap((d) => d.meals.flatMap((m) => m.dishes.map((x) => dishKey(x.name)))));
+  const fresh = new Set(t.new_dishes.map((n) => dishKey(newName(n))).filter((k) => all.has(k)));
+  return fresh.size >= 3 && fresh.size * 2 >= all.size;
+}
+const suggestionsLine = (ask: boolean): string =>
+  `These are suggestions for now, as I don't know your usual dishes yet.${ask ? " Tell me what you usually make, or what to swap." : ""}`;
 
 /** The first line of a plan from a date: "Friday to Sunday is planned.", "Saturday is planned."; a range of more than a week
  *  names the dates ("Fri 27 Nov to Thu 10 Dec is planned."). */

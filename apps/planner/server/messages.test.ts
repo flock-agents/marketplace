@@ -316,3 +316,16 @@ describe("the question about the week's brand-new dishes", () => {
     expect(reminderText(base)).not.toContain("new dish");
   });
 });
+
+describe("a plan whose dishes are mostly new", () => {
+  it("says once they are suggestions, never a long list of new dishes", () => {
+    const dish = (name: string) => ({ name, note: null });
+    const days = ["Monday", "Tuesday"].map((label) => ({ label, meals: [{ slot: "Lunch", skip: null, note: null, dishes: [dish(`${label} dal`), dish(`${label} sabzi`)] }] }));
+    const news = ["Monday dal", "Monday sabzi", "Tuesday dal"].map((d) => ({ dish: d, date: "2026-11-30", slot: "Lunch", like: null }));
+    const msg = planMessage({ days, standing: [], unmet: [], new_dishes: news, question: null, link: "/w" });
+    expect(msg).not.toContain("New this week");
+    expect(msg).toContain("These are suggestions for now, as I don't know your usual dishes yet. Tell me what you usually make, or what to swap.");
+    const few = planMessage({ days, standing: [], unmet: [], new_dishes: news.slice(0, 1), question: null, link: "/w" });
+    expect(few).toContain("New this week: Monday dal on Mon.");
+  });
+});
