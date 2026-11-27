@@ -2,7 +2,7 @@
 // how-to-use intro and the line about an order nobody paid for; and what a recipe's link says about itself (where it is from, its thumbnail). Text in, text out: nothing
 // here reads the database, and nothing imported here is server-only, so the pages can use it too.
 import { APP_NAMES, type GroceryApp } from "./db/constants";
-import { clockText, weekdayOf } from "./dates";
+import { addDays, clockText, dayLabel, weekdayLong, weekdayOf } from "./dates";
 import { dishKey, dishText, lastTimeText } from "./dishText";
 import type { MealView } from "./meals";
 
@@ -172,7 +172,9 @@ export function weekMessage(i: { monday: MealView[]; link: string; unmet?: strin
  *  not for, its note); the family's standing notes (said once); what could not be kept; the new dishes; the one question
  *  (planQuestion: meals short of dishes, calendar entries the plan could not read for meals), or null. */
 export type PlanText = {
-  days: { label: string; meals: { slot: string; skip: string | null; note: string | null; dishes: { name: string; note: string | null; not_for?: string[]; for_people?: string[] }[] }[] }[];
+  /** The first line; none: "Your week is planned." (make_plan from a date: rangeTitle). */
+  title?: string;
+  days: { date?: string; label: string; meals: { slot: string; skip: string | null; note: string | null; dishes: { name: string; note: string | null; not_for?: string[]; for_people?: string[] }[] }[] }[];
   standing: string[]; unmet: string[]; new_dishes: NewDish[]; question: string | null; link: string;
 };
 
@@ -295,7 +297,7 @@ export function planMessage(t: PlanText): string {
   for (const d of t.days) for (const m of d.meals) { seen(m.note, d.label); for (const x of m.dishes) seen(x.note, d.label); }
   const allWeek = [...daysWith].filter(([, ds]) => ds.size >= ALL_WEEK_DAYS).map(([n]) => n);
   const shown = (note: string | null) => (note && !allWeek.includes(note) ? note : null);
-  const lines = ["Your week is planned."];
+  const lines = [t.title ?? "Your week is planned."];
   for (const d of t.days) {
     if (!d.meals.length) continue;
     lines.push("", `*${d.label}*`);
@@ -314,6 +316,26 @@ export function planMessage(t: PlanText): string {
   if (t.question) lines.push("", t.question);
   lines.push("", `The whole week: [Week page](${t.link})`, "Tell me anything to change.");
   return lines.join("\n");
+}
+
+/** The first line of a plan from a date: "Friday to Sunday is planned.", "Saturday is planned."; a range of more than a week
+ *  names the dates ("Fri 27 Nov to Thu 10 Dec is planned."). */
+export function rangeTitle(from: string, to: string): string {
+  const long = to > addDays(from, 6);
+  const name = (d: string) => (long ? dayLabel(d) : weekdayLong(d));
+  return from === to ? `${name(from)} is planned.` : `${name(from)} to ${name(to)} is planned.`;
+}
+
+/** The weeks' parts of a plan from a date as one message's text: their days in order (named by date when the range runs past a
+ *  week, so no weekday comes twice), the standing notes and what could not be kept once, the first question, the first week's link. */
+export function joinPlanTexts(texts: PlanText[], title: string): PlanText {
+  const uniq = (xs: string[]) => [...new Set(xs)];
+  const days = texts.flatMap((t) => t.days);
+  const dated = days.map((d) => d.date).filter((d): d is string => !!d).sort();
+  const long = dated.length > 1 && dated.at(-1)! > addDays(dated[0], 6);
+  return { title, days: long ? days.map((d) => (d.date ? { ...d, label: dayLabel(d.date) } : d)) : days, standing: uniq(texts.flatMap((t) => t.standing)),
+    unmet: uniq(texts.flatMap((t) => t.unmet)), new_dishes: texts.flatMap((t) => t.new_dishes), question: texts.find((t) => t.question)?.question ?? null,
+    link: texts[0]?.link ?? "" };
 }
 
 /** A time of day as it reads inside a sentence: "3", "7:30" (no am or pm). */

@@ -19,6 +19,7 @@ import { mountItemRoutes } from "./items";
 import { mountCartRoutes } from "./cartRoutes";
 import { mountReminderRoutes } from "./reminder";
 import { mountMakePlanRoute } from "./makePlan";
+import { mountPlanRangeRoute } from "./planRange";
 import { NO_MODEL, type ModelCall } from "./model";
 import { mountSetupRoute } from "./setup";
 import { mountChangeRoutes } from "./changes";
@@ -58,6 +59,7 @@ export async function boot(opts: { dbFile?: string; dataDir?: string; token?: st
   mountRecipeRoutes(hono, kit.db, kit.emitChange);
   mountDishBookRoutes(hono, kit.db, kit.emitChange, { now });
   mountMakePlanRoute(hono, kit.db, kit.emitChange, { basePath: opts.basePath ?? "/a/t", model: opts.model ?? NO_MODEL, now, sqlite: kit.sqlite });
+  mountPlanRangeRoute(hono, kit.db, kit.emitChange, { basePath: opts.basePath ?? "/a/t", model: opts.model ?? NO_MODEL, now, sqlite: kit.sqlite });
   mountSetupRoute(hono, kit.db, kit.emitChange, { model: opts.model ?? NO_MODEL, budgetMs: opts.setupBudgetMs, oftenMs: opts.setupOftenMs, containsReserveMs: opts.setupContainsReserveMs });
   mountChangeRoutes(hono, { db: kit.db, emit: kit.emitChange, basePath: opts.basePath ?? "/a/t", model: opts.model ?? NO_MODEL, now, sqlite: kit.sqlite, appToken: opts.token ?? null, log: () => {} });
   /** A request as the owner. */

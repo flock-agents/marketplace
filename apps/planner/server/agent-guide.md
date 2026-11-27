@@ -62,6 +62,8 @@ what was eaten. A slot-day eaten out or ordered in has no dishes, so nothing is 
   (send that). `reason: "no_dishes"`: the app knows none of the family's dishes for some meals and `say` asks them: add
   what they answer with `add_dish`, then `make_plan` again; when they say to suggest some, `make_plan { week_start,
   suggest_new: true }`.
+- **Some days** ("plan the next 3 days", setup's first plans): `make_plan { from, days }` plans only those dates, one
+  `message` sent the same way; meals the family set are kept (`keep_edited: false` plans them again too).
 - **Food rules are checked by the app** against what each dish contains: a plan it makes keeps every hard rule.
 
 **Later changes** (a change plans again only the meals it touches, never one the family changed; send its `message`

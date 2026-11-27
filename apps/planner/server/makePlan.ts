@@ -22,7 +22,7 @@ import { CONTAINS_BATCH } from "./db/constants";
 import { addDays, todayStr, weekDates, weekdayLong, weekdayOf, WEEKDAYS, type Weekday } from "./dates";
 import { dishKey } from "./dishText";
 import { closeWeek, dateOf } from "./meals";
-import { changeMessage, planMessage, planQuestion, weekLink, type CheckAsk } from "./messages";
+import { changeMessage, planMessage, planQuestion, weekLink, type CheckAsk, type PlanText } from "./messages";
 import { cookVisits, isObject, list, refuse, writeRoutes, type Db, type Emit } from "./family";
 import { STOP_CODES, stopSaid, type ModelCall, type ModelFailure, type ModelRequest, type ModelResult } from "./model";
 import { commit, deleteSlotDays, listLibrary, listRules, listSlotDays, listSlots, newDishesPerWeek, saveSlotDay, slotHistory, upsertLibrary, upsertSlot, type LibraryDish,
@@ -38,7 +38,8 @@ import { CONTAINS_SCHEMA, CONTAINS_SYSTEM } from "./setup";
 
 export type MakePlanResult =
   | { ok: true; week_start: string; message: string; intro?: string; instructions: string; unmet?: string[]; asked?: string[]; no_ingredients?: string[];
-    }
+    /** A part of the week (`range`): what its message is made of, for planRange to join into one message. */
+    text?: PlanText }
   | { ok: false; reason: string; say: string; /** A question for the family (no_dishes). */ ask?: string };
 type Ingredient = { item: string; amount: number | null; unit: string | null };
 type Failure = Extract<ModelResult, { ok: false }>;
@@ -147,7 +148,11 @@ export type MakePlanDeps = { db: Db; emit: Emit; model: ModelCall; weekStart: st
   /** The raw database, for what setup kept beside the rows (house.setup_state: weekday lunch); none: not read. */
   sqlite?: { query: (q: string) => { get: () => unknown } };
   /** The family said to plan with new dishes where the planner knows none of theirs (their answer to the no_dishes question). */
-  suggest_new?: boolean };
+  suggest_new?: boolean;
+  /** Plan only these dates of the week (make_plan from a date: planRange); the week's other days are kept as saved. */
+  range?: { from: string; to: string };
+  /** false: the slot-days whose dishes the family set are planned again too (their people and meals out kept). */
+  keepEdited?: boolean };
 
 /** The question when the planner knows none of the family's dishes for some meals (reason no_dishes). */
 export function noDishesAsk(slots: string[]): string {
@@ -163,7 +168,7 @@ export const ROUTINE_BUDGET_MS = 20 * 60_000;
 /** Kept back from the reads for the ingredients (asked for every day at once) and the save. */
 const INGREDIENTS_RESERVE_MS = 90_000, SAVE_RESERVE_MS = 5_000;
 
-type Flight = { run?: Promise<MakePlanResult>; changes?: Promise<void>; inflight: Set<Promise<unknown>> };
+type Flight = { run?: Promise<MakePlanResult>; key?: string; changes?: Promise<void>; inflight: Set<Promise<unknown>> };
 const flights = new WeakMap<object, Map<string, Flight>>();
 function flightOf(db: Db, weekStart: string): Flight {
   let byWeek = flights.get(db as object);
@@ -185,9 +190,13 @@ export function makePlan(deps: MakePlanDeps): Promise<MakePlanResult> {
     f.changes = run.then(() => undefined, () => undefined);
     return run;
   }
-  if (f.run) { log("joined the run already going for this week"); return f.run; }
-  const run: Promise<MakePlanResult> = planWeek({ ...deps, log }, f.inflight).finally(() => { if (f.run === run) f.run = undefined; });
+  // The same plan asked again joins the one running; another plan of the week (some of its days) waits for it.
+  const key = deps.range ? `${deps.range.from}|${deps.range.to}|${deps.keepEdited !== false}` : "week";
+  if (f.run && f.key === key) { log("joined the run already going for this week"); return f.run; }
+  const before = f.run?.then(() => undefined, () => undefined) ?? Promise.resolve();
+  const run: Promise<MakePlanResult> = before.then(() => planWeek({ ...deps, log }, f.inflight)).finally(() => { if (f.run === run) { f.run = undefined; f.key = undefined; } });
   f.run = run;
+  f.key = key;
   return run;
 }
 
@@ -226,19 +235,21 @@ async function planWeek(deps: MakePlanDeps & { log: (line: string) => void }, in
   if (!people.length) return done({ ok: false, reason: "no_family", say: "Tell me who eats at home first, then I'll plan the week." });
   const slots = listSlots(db);
   if (!slots.length) return done({ ok: false, reason: "no_slots", say: "I don't know which meals you have at home yet. Tell me what a usual day's meals are, then I'll plan the week." });
-  const weekEnd = addDays(weekStart, 6), from = weekStart < today ? today : weekStart;
+  const weekEnd = addDays(weekStart, 6), lastDay = deps.range && deps.range.to < weekEnd ? deps.range.to : weekEnd;
+  const from = [weekStart, today, deps.range?.from ?? weekStart].sort().at(-1)!;
   const fresh = deps.peers?.household ? await deps.peers.household() : null;
   const household = withLunchSaid(readHousehold(fresh ?? deps.household), deps.sqlite ? lunchSaid(deps.sqlite) : []);
   log(`household: ${fresh ? "read fresh" : deps.household !== undefined ? "as sent" : "none"}; weekly ${household.weekly ? `${household.weekly.length} patterns` : "unknown"}`);
-  const events = deps.peers?.calendar ? await deps.peers.calendar(from, weekEnd) : null;
-  const read = await readEvents({ events, dated: household.dated, from, to: weekEnd, people, slots: slots.map((s) => s.name), weekly: household.weekly, model: (req) => model(req, INGREDIENTS_RESERVE_MS), log });
+  const events = deps.peers?.calendar ? await deps.peers.calendar(from, lastDay) : null;
+  const read = await readEvents({ events, dated: household.dated, from, to: lastDay, people, slots: slots.map((s) => s.name), weekly: household.weekly, model: (req) => model(req, INGREDIENTS_RESERVE_MS), log });
   if (read.stop) return stopped(read.stop);
   const rules = listRules(db);
   const only = deps.only ? new Set(deps.only.map((x) => slotDayKey(x.date, x.slot))) : undefined;
   const saved = listSlotDays(db, { from: weekStart, to: weekEnd });
-  const days = buildDays({ weekStart, from, slots, people, rules, household, changes: read.changes, saved, only });
+  const days = buildDays({ weekStart, from, slots, people, rules, household, changes: read.changes, saved, only, to: lastDay, replanEdited: deps.keepEdited === false });
   const toPlan = days.filter((d) => !d.fixed && !d.skip);
-  if (!days.some((d) => !d.fixed)) return done({ ok: false, reason: "no_meals", say: only ? "There is no meal left to plan there." : "There are no days left to plan in that week." });
+  if (!days.some((d) => !d.fixed)) return done({ ok: false, reason: "no_meals", say: only ? "There is no meal left to plan there."
+    : deps.range ? "There are no meals left to plan on those days." : "There are no days left to plan in that week." });
 
   // 2. The family's dishes and each meal's history (its seed plates and what was planned or kept there before).
   const library = listLibrary(db);
@@ -458,13 +469,13 @@ async function planWeek(deps: MakePlanDeps & { log: (line: string) => void }, in
     const by = "app";
     const back = new Map<string, number>();   // slot|key → placements taken back
     const replaced = (d: { date: string | null; slot: string }) => days.some((y) => y.date === d.date && same(y.slot, d.slot) && !y.fixed);
-    for (const d of listSlotDays(tx, { from, to: weekEnd })) for (const x of d.dishes) {
+    for (const d of listSlotDays(tx, { from, to: lastDay })) for (const x of d.dishes) {
       const k = `${d.slot.toLowerCase()}|${dishKey(x.dish)}`;
       if (only ? replaced(d) : !d.edited || replaced(d)) back.set(k, (back.get(k) ?? 0) + 1);
     }
     // The whole week: its slot-days from `from` on go (edited ones kept) and are saved again. A change: only its slot-days
     // are saved over (saveSlotDay replaces their dishes).
-    if (!only) deleteSlotDays(tx, { from, to: weekEnd, keepEdited: true }, by, ch);
+    if (!only) deleteSlotDays(tx, { from, to: lastDay, keepEdited: true }, by, ch);
     // A new variant placed: a library row of the planner's, untried, with its kind and catalog item, and what it contains.
     for (const [k, v] of newDishes) {
       const f = w.facts.get(k);
@@ -538,14 +549,14 @@ async function planWeek(deps: MakePlanDeps & { log: (line: string) => void }, in
   }
   const closed = closeWeek(db, weekStart, deps.basePath, unmet);
   const standing = rules.filter((r) => r.what === "note" && !r.hard).map(noteLine);
-  const message = planMessage({
-    days: weekDates(weekStart).filter((d) => d >= from).map((date) => ({ label: weekdayLong(date), meals: days.filter((d) => d.date === date && !d.fixed && !emptyAddon(d)).map((d) => ({
+  const text: PlanText = {
+    days: weekDates(weekStart).filter((d) => d >= from && d <= lastDay).map((date) => ({ date, label: weekdayLong(date), meals: days.filter((d) => d.date === date && !d.fixed && !emptyAddon(d)).map((d) => ({
       slot: d.slot, skip: d.skip, note: d.fasting.join("; ") || null,
       dishes: d.dishes.map((name) => ({ name, not_for: notForOf(d, name), note: (dishNotes.get(`${d.date}|${d.slot}|${dishKey(name)}`) ?? []).join("; ") || null,
         for_people: forOf(d, name) })) })) })),
     standing, unmet: uniq(unmet), new_dishes: newNamed, question, link: weekLink(deps.basePath, weekStart),
-  });
-  return done({ ok: true, week_start: weekStart, message, ...(closed.intro ? { intro: closed.intro } : {}), instructions: closed.instructions,
+  };
+  return done({ ok: true, week_start: weekStart, message: planMessage(text), ...(deps.range ? { text } : {}), ...(closed.intro ? { intro: closed.intro } : {}), instructions: closed.instructions,
     ...(unmet.length ? { unmet: uniq(unmet) } : {}), ...(asked.length ? { asked } : {}), ...(noIngredients.length ? { no_ingredients: noIngredients } : {}) });
 }
 

@@ -15,9 +15,15 @@ export const ROUTES: Record<string, Route> = {
   set_cook: (p) => ({ method: "POST", path: "/api/family/cook", body: p }),
   set_shopping_apps: (p) => ({ method: "POST", path: "/api/family/shopping-apps", body: p }),
   apply_setup: (p) => ({ method: "POST", path: "/api/family/setup", body: p }),
-  make_plan: (p) => typeof p.week_start === "string" || typeof p.week_start === "number"
-    ? { method: "POST", path: `/api/weeks/${encodeURIComponent(String(p.week_start))}/make-plan`, body: p }
-    : { error: "week_start is required: the week's Monday as YYYY-MM-DD", code: "APP_REFUSED", status: 400 },
+  // A whole week ({ week_start }), or from a date ({ from, days }).
+  make_plan: (p) => {
+    const week = p.week_start !== undefined && p.week_start !== null, range = p.from !== undefined || p.days !== undefined;
+    if (week && range) return { error: "send week_start (a whole week), or from and days (some days), not both", code: "APP_REFUSED", status: 400 };
+    if (range) return { method: "POST", path: "/api/plan", body: p };
+    if (typeof p.week_start === "string" || typeof p.week_start === "number")
+      return { method: "POST", path: `/api/weeks/${encodeURIComponent(String(p.week_start))}/make-plan`, body: p };
+    return { error: "send week_start (the week's Monday as YYYY-MM-DD), or from (YYYY-MM-DD) and days (how many)", code: "APP_REFUSED", status: 400 };
+  },
   // Later changes (docs/slot-model-spec.md §6) and the answer to the next-day question (§5.7): changes.ts.
   set_slot: (p) => ({ method: "POST", path: "/api/slots", body: p }),
   set_slot_day: (p) => ({ method: "POST", path: "/api/slot-days", body: p }),
@@ -67,7 +73,7 @@ export const FIELDS: Record<string, { fields: string[]; need?: string[] }> = {
   set_cook: { fields: ["name", "days", "arrival", "makes_well", "wont_make", "time_limit", "new_recipes", "note"], need: ["name"] },
   set_shopping_apps: { fields: ["main", "fallback", "connected"], need: ["main", "connected"] },
   apply_setup: { fields: ["household", "transcript"], need: ["transcript"] },
-  make_plan: { fields: ["week_start", "household", "suggest_new"], need: ["week_start"] },
+  make_plan: { fields: ["week_start", "from", "days", "keep_edited", "household", "suggest_new"] },
   set_slot: { fields: ["name", "kind", "addon_of", "usual_people", "days", "skip_days", "order", "remove"], need: ["name"] },
   set_slot_day: { fields: ["date", "slot", "people", "add_people", "remove_people", "guests", "occasion", "new_dishes_allowed", "skip", "dishes"], need: ["date", "slot"] },
   add_dish: { fields: ["name", "slot", "frequency", "days", "quote", "link"], need: ["name", "slot"] },

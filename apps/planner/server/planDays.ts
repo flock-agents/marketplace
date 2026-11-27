@@ -246,7 +246,11 @@ export const slotDayKey = (date: string, slot: string): string => `${date}|${slo
  *  saved is left out. A slot-day in `only` that the family edited is planned with the people, guests and occasion they set,
  *  its dishes planned again (set_slot_day asks for exactly that). */
 export function buildDays(o: { weekStart: string; from: string; slots: Slot[]; people: string[]; rules: Rule[]; household: Household;
-  changes: Attendance[]; saved: SlotDay[]; only?: Set<string> }): PlanDay[] {
+  changes: Attendance[]; saved: SlotDay[]; only?: Set<string>;
+  /** The last date planned (make_plan from a date): a later day is kept as saved, like one before `from`. None: the week's end. */
+  to?: string;
+  /** Plan the dishes of slot-days the family set them for too (make_plan keep_edited: false): their people and meals out kept. */
+  replanEdited?: boolean }): PlanDay[] {
   const out: PlanDay[] = [];
   const bySlot = new Map(o.slots.map((s) => [s.name.toLowerCase(), s]));
   for (const date of weekDates(o.weekStart)) {
@@ -256,7 +260,9 @@ export function buildDays(o: { weekStart: string; from: string; slots: Slot[]; p
       const had = o.saved.find((d) => d.date === date && same(d.slot, s.name));
       const asked = o.only?.has(slotDayKey(date, s.name));
       if (o.only && !asked && !had) continue;
-      if (date < o.from || (o.only && !asked) || (!asked && had?.edited && had.dishes.length) || (had?.edited && had.skip) || had?.status === "confirmed") {
+      const kept = date < o.from || (!!o.to && date > o.to) || (o.only && !asked) || (!asked && had?.edited && had.dishes.length && !o.replanEdited)
+        || (had?.edited && had.skip) || had?.status === "confirmed";
+      if (kept) {
         if (had) out.push({ date, slot: s.name, people: had.people, guests: had.guests, occasion: had.occasion, new_dishes_allowed: had.new_dishes_allowed, skip: had.skip,
           edited: had.edited, fixed: true, why: [], fasting: [], dishes: had.dishes.map((x) => x.dish), note: had.note });
         continue;

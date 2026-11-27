@@ -17,6 +17,7 @@ import { migrateOldProfile } from "./gate";
 import { routines } from "./routines";
 import { routineEnv } from "./routines/ctx";
 import { mountMakePlanRoute } from "./makePlan";
+import { mountPlanRangeRoute } from "./planRange";
 import { sdkModel } from "./model";
 import { mountSetupRoute } from "./setup";
 import { mountChangeRoutes } from "./changes";
@@ -41,6 +42,8 @@ mountMealRoutes(flock.hono, kit.db, kit.emitChange, { basePath: flock.env.basePa
 // make_plan: the week planned in steps with the model call Flock gives the app (model.ts), the same as the Sunday run; the
 // platform gives it the household fresh and the Family Calendar's events, when this Flock has them (planDays.ts platformPeers).
 mountMakePlanRoute(flock.hono, kit.db, kit.emitChange, { basePath: flock.env.basePath, model: (req) => sdkModel(flock.platform)(req), platform: () => flock.platform, sqlite: kit.sqlite });
+// make_plan from a date ({ from, days }): the same steps on those days only, week by week, said as one message.
+mountPlanRangeRoute(flock.hono, kit.db, kit.emitChange, { basePath: flock.env.basePath, model: (req) => sdkModel(flock.platform)(req), platform: () => flock.platform, sqlite: kit.sqlite });
 // apply_setup: the whole interview read once by the model and saved by the app's code (setup.ts).
 mountSetupRoute(flock.hono, kit.db, kit.emitChange, { model: (req) => sdkModel(flock.platform)(req) });
 // The later changes (set_slot, set_slot_day, add_dish, set_rule, set_setting, record_made, record_feedback): changes.ts; a
