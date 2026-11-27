@@ -12,7 +12,7 @@ import { LOOKS_LIKE_MAX, SETTINGS, type AllergySeverity, type Strength, SLOT_ORD
   type Frequency, type LibraryOrigin, type RuleWhat, type Skip, type SlotDayStatus, type SlotKind } from "./db/constants";
 import { addDays, type Weekday } from "./dates";
 import { dishKey } from "./dishText";
-import { checkMealShape, type MealTemplate } from "./kinds";
+import { checkMealShape, prepOf, type MealTemplate } from "./kinds";
 import type { RuleTarget } from "./targets";
 import type { Db, Emit } from "./family";
 
@@ -297,12 +297,20 @@ export function upsertLibrary(tx: Db, d: LibraryInput, by: string, changes: Chan
   if (had) {
     const row = tx.update(library).set({ ...set, updated_at: now(), updated_by: by }).where(eq(library.id, had.id)).returning().get();
     changes.push(["library", row.id, "update", by]);
-    return libraryOf(row);
+    return withPrep(tx, libraryOf(row));
   }
   const row = tx.insert(library).values({ contains: "[]", contains_read: "[]", ...set, origin: d.origin ?? "family_added", key: dishKey(d.name), slot: d.slot.trim(),
     name: d.name.trim(), updated_by: by }).returning().get();
   changes.push(["library", row.id, "insert", by]);
-  return libraryOf(row);
+  return withPrep(tx, libraryOf(row));
+}
+/** A dish's prep from the catalog item (or sub-kind) it is mapped to, written on its row once known, so every check reads it there. */
+function withPrep(tx: Db, d: LibraryDish): LibraryDish {
+  if (d.prep) return d;
+  const prep = prepOf(d);
+  if (!prep) return d;
+  tx.update(library).set({ prep }).where(eq(library.id, d.id)).run();
+  return { ...d, prep };
 }
 /** Change every row of a dish (all its slots) at once: its video and how it went belong to the dish, not to one slot. */
 export function updateLibraryByName(tx: Db, name: string, set: Partial<Pick<LibraryRow, "video_url" | "video_title" | "video_thumbnail" | "rating" | "rating_note"

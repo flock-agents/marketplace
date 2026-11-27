@@ -3,7 +3,7 @@
 import { describe, expect, it } from "bun:test";
 import { boot } from "./testkit";
 import { checkProfile, deriveRules, HOUSE, listCooks, listStays, saveCook, savePerson, saveProfile, saveStay, stayDates, type DietProfile } from "./profiles";
-import { commit, listRules, type Rule, type LibraryDish, type Slot } from "./slotStore";
+import { commit, listRules, upsertLibrary, type Rule, type LibraryDish, type Slot } from "./slotStore";
 import { isAllergyRule } from "./allergy";
 import { ruleHolds, type PlanDay } from "./planDays";
 import { notFor, type Week } from "./planChecks";
@@ -151,5 +151,19 @@ describe("set_rule: strength, when, allergy, who as a list; an unscoped only and
     expect((await op("set_rule", { hard: true, what: "only", items: ["chicken"], quote: "chicken only" })).error).toContain("needs days or meals");
     expect((await op("set_rule", { hard: true, what: "cap", per_meal: 2, quote: "two dishes" })).error).toContain("needs the meals");
     expect(listRules(kit.db)).toHaveLength(4);
+  });
+});
+
+describe("a family dish's prep (C6)", () => {
+  it("comes from its catalog item or sub-kind and is written on its row; set by hand for today, it is said once", async () => {
+    const { op, kit } = await boot({ now: () => new Date(2026, 10, 27, 10, 0) });
+    await op("set_person", { name: "Asha" });
+    await op("add_dish", { name: "Rajma", slot: "Dinner" });
+    commit(kit.db, kit.emitChange, (tx, ch) => upsertLibrary(tx, { name: "Amma's rajma", slot: "Dinner", kind: "Dal", sub: "Rajma/Chole" }, "app", ch));
+    const prep = Object.fromEntries(kit.sqlite.query("SELECT name, prep FROM library").all().map((r: any) => [r.name, r.prep]));
+    expect(prep).toEqual({ Rajma: "soak_overnight", "Amma's rajma": "soak_overnight" });
+    const r = await op("set_slot_day", { date: "2026-11-27", slot: "Dinner", dishes: ["Amma's rajma"] });
+    expect(r.needs_prep).toBe("Amma's rajma usually needs getting ready the night before. Fine to keep it for today?");
+    expect((await op("set_slot_day", { date: "2026-11-28", slot: "Dinner", dishes: ["Rajma"] })).needs_prep).toBeUndefined();
   });
 });

@@ -28,6 +28,7 @@ import { platformPeers, presentAt, ruleHolds, type PlanDay } from "./planDays";
 import { proposeRule, recordFeedback } from "./feedback";
 import { closest } from "./agentOps";
 import { resolveGives, resolveTarget, targetsFor } from "./targets";
+import { prepOf } from "./kinds";
 import { canonTag, checkSlot, forbidden, notFor, readFor, ruleUnknowns, slotFacts, type Week } from "./planChecks";
 import { containsRead, frequencyOf } from "./setup";
 import { addRule, commit, getLibraryDish, getSlot, getSlotDay, listLibrary, listRules, listSlotDays, listSlots, newDishesPerWeek, recent, removeRule,
@@ -313,7 +314,10 @@ export function mountChangeRoutes(hono: Hono<any>, deps: Omit<ChangeDeps, "now">
     const weekPlanned = listSlotDays(db, { from: mondayOf(date), to: addDays(mondayOf(date), 6) }).some((x) => x.id !== saved.id);
     const again = !dishes && !skip && date >= today() && (weekPlanned || saved.dishes.length > 0);
     const r = again ? await replan(d, [{ date, slot: slot.name }]) : { replanned: [] };
-    return { body: { ok: true, slot_day: getSlotDay(db, date, slot.name), ...r, ...proposal } };
+    // A dish set by hand for today that needs the night before (soaked, fermented, marinated) is kept, and said plainly once.
+    const prep = date <= today() ? (dishes ?? []).filter((x) => prepOf({ name: x.dish, ...(getLibraryDish(db, x.dish, slot.name) ?? {}) })).map((x) => x.dish) : [];
+    return { body: { ok: true, slot_day: getSlotDay(db, date, slot.name), ...r, ...proposal,
+      ...(prep.length ? { needs_prep: `${prep.join(" and ")} usually ${prep.length > 1 ? "need" : "needs"} getting ready the night before. Fine to keep it for today?` } : {}) } };
   });
 
   // add_dish: a dish the family has, added to a slot's library, what it contains read before it answers. From a reel or

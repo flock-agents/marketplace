@@ -18,6 +18,8 @@ export type CatalogItem = { name: string; aka?: string[]; cuisines?: string[]; c
 /** The night-before steps a dish can need. */
 export const PREPS = ["soak_overnight", "ferment_overnight", "set_curd", "marinate"] as const;
 export type Prep = (typeof PREPS)[number];
+/** A sub-kind's prep is its items' when at least this share of them need it. */
+const PREP_SHARE = 0.8;
 /** `bare`: the one dish a family means by the word alone ("dosa" is Plain dosa), or null when the word is a category that rotates through the items. */
 export type CatalogSub = { name: string; aka: string[]; cuisines: string[]; meals: string[]; bare: string | null };
 export type CatalogKind = { name: string; aka: string[]; cuisines: string[]; meals: string[]; staple: boolean; part: string; diet: string; bare: string | null;
@@ -94,9 +96,16 @@ export const catalogItem = (name: string): { kind: CatalogKind; item: CatalogIte
 
 /** What a dish needs the night before: its own row's `prep`, else its catalog item's (the row's `catalog_item`, else the item
  *  of its exact name). Null when it needs nothing. */
-export function prepOf(dish: { name: string; prep?: string | null; catalog_item?: string | null }): Prep | null {
+export function prepOf(dish: { name: string; prep?: string | null; catalog_item?: string | null; kind?: string | null; sub?: string | null }): Prep | null {
   if ((PREPS as readonly string[]).includes(dish.prep ?? "")) return dish.prep as Prep;
-  return catalogItem(dish.catalog_item ?? dish.name)?.item.prep ?? null;
+  const item = catalogItem(dish.catalog_item ?? dish.name)?.item;
+  if (item) return item.prep ?? null;
+  // A family dish mapped only to a sub-kind (their own rajma, saved as Dal / Rajma/Chole): the prep nearly every item of it needs
+  // (PREP_SHARE of them; Rajma/Chole's sprouts curry needs none, the rest a soak).
+  const k = dish.kind && dish.sub ? catalogKind(dish.kind) : null;
+  const items = k ? k.items.filter((x) => x.sub && norm(x.sub) === norm(dish.sub!)) : [];
+  const top = PREPS.map((p) => [p, items.filter((x) => x.prep === p).length] as const).sort((a, b) => b[1] - a[1])[0];
+  return items.length && top[1] >= PREP_SHARE * items.length ? top[0] : null;
 }
 
 /** The dish a bare word means: the sub-kind's when one is given and has one, else the kind's. Null for a category word (upma, sabzi,
