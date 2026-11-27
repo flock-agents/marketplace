@@ -57,6 +57,8 @@
 - "The school is nut-free" keeps nuts out of the school tiffin only, not out of the child's every meal.
 - "All week" says each person's needs once, in plain words ("Agastya: mild spice", not also "less spicy obviously"), and
   a dish's own note stays on that dish.
+- "Don't sign me in to a shop now, later" said with your thoughts on the plan closes the grocery app question: it is not
+  asked again while you chat.
 - Needs a Flock that runs app setups from the app's own checklist (minFlockVersion is a placeholder until that release).
 
 ## 4.2.0

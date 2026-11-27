@@ -259,6 +259,23 @@ describe("feedback: a named swap", () => {
   });
 });
 
+describe("feedback: what else they tell the planner", () => {
+  it("a sign-in put off for later reaches the profile read with the grocery question open, and closes it (run y: asked again which app)", async () => {
+    const LATER = "don't worry about signing in to any shop right now, I'll do that later when I have time";
+    const k = await afterSetup({
+      feedback: () => ({ items: [{ kind: "preference", words: LATER }] }),
+      sort: () => ({ lines: [{ n: 0, kind: "new" }], answers: [] }),
+      profile: (u) => ({ ...NONE, answered: u.open.some((o: any) => o.id === "apps") ? [{ id: "apps", quote: LATER }] : [] }),
+    });
+    expect((await k.op("status", {})).missing.map((m: any) => m.id)).toContain("apps");
+    const r = await k.op("feedback", { words: `the rest looks fine. And ${LATER}`, who: "Kritika" });
+    expect(r.ok).toBe(true);
+    const s = await k.op("status", {});
+    expect(s.missing.map((m: any) => m.id)).not.toContain("apps");
+    expect(s.coverage.find((c: any) => c.id === "apps").covered).toBe("words");
+  });
+});
+
 describe("the setup reader knows the planner's own people", () => {
   const RICE = { rules: [{ hard: true, what: "avoid", who: "Appa", items: ["rice"], slots: ["Dinner"], quote: "no rice at night" },
     { hard: true, what: "fasting", who: "Appa", days: ["Thu"], slots: ["Breakfast", "Lunch"], quote: "He fasts on Thursdays till evening" }], unplaced: [] };
