@@ -222,7 +222,7 @@ export const PLATE_HINTS: Record<string, { hint: string; noDairy?: string }> = {
 export const NOTE_NEEDS: { need: string; words: string[] }[] = [
   { need: "spice", words: ["spice", "spicy", "chilli", "chili", "mirchi", "teekha"] },
   { need: "low_salt", words: ["salt", "salty", "namak"] }, { need: "high_bp", words: ["salt", "salty", "namak"] },
-  { need: "low_oil", words: ["oil", "oily"] },
+  { need: "low_oil", words: ["oil", "oily"] }, { need: "high_protein", words: ["protein"] }, { need: "high_calorie", words: ["calorie", "calories"] },
 ];
 /** Words of the family's that say nothing in a note ("less spicy obviously" is "less spicy"). */
 export const NOTE_FILLER_WORDS = ["obviously", "basically", "actually", "really", "honestly", "literally"];
