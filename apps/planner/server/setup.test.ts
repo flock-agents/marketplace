@@ -1374,6 +1374,8 @@ describe("setup reads into the one meaning model (§5, §6.4)", () => {
     expect([cap.per_meal, JSON.parse(cap.slots), JSON.parse(cap.days), cap.hard]).toEqual([4, ["Breakfast", "Lunch"], MON_SAT, 1]);
     expect(k.rows("house")[0].cook_wont_make).toBeNull();
     expect(SETUP_PARTS.find((p) => p.id === "rules")!.system).toContain("a cook short of time with a number of dishes is cap { per_meal: the larger number said, slots: that visit's meals }");
+    // Shiva's run, 27 Nov: "breakfast and maybe two lunch dishes" is two at lunch, her breakfast beside them.
+    expect(SETUP_PARTS.find((p) => p.id === "rules")!.system).toContain(`"she does breakfast and maybe two lunch dishes" is per_meal 2, slots [Lunch]`);
     expect(ruleSaid({ what: "cap", per_meal: 4, slots: ["Breakfast", "Lunch"], days: MON_SAT as any, items: null, to: null, frequency: null, fasting_food: null, quote: "" }))
       .toBe("at most 4 dishes in the morning visit");
   });
@@ -1442,6 +1444,11 @@ describe("setup reads into the one meaning model (§5, §6.4)", () => {
   it("the prompts teach links, extras, a filling's item and the box that replaces a meal, with the made-up family", () => {
     const dishes = SETUP_PARTS.find((p) => p.id === "dishes")!, home = SETUP_PARTS.find((p) => p.id === "home")!;
     expect(dishes.system).toContain("A filling or stuffing said with a dish makes a dish of its own, named by the filling and the dish, one row for each filling");
+    // Shiva's run, 27 Nov: a meal said of one person on some days was saved as the family's dinner (curd rice, Thursday's upma).
+    const meals = SETUP_PARTS.find((p) => p.id === "meals")!;
+    for (const part of [home, meals]) for (const said of ["when rohan is tired we give him curd rice", "nana's thursday fast, at night something light like upma or khichdi"])
+      expect(part.system).toContain(said);
+    expect(meals.system).toContain("A meal said of one person, on some days or an occasion, is that person's own row");
     expect(dishes.system).toContain("A meal the person has beside the home meal is their add-on's");
     expect(dishes.system).toContain("A box with the home meal's dish names a link, not a dish");
     expect(dishes.system).toContain("is their rule's (a swap), never a dish of the meal");
