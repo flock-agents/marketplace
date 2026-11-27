@@ -22,7 +22,7 @@ import { library as library_t, people as people_t, rules as rules_t, slot_days }
 import { addDays, todayStr } from "./dates";
 import { getHouse, isObject, refuse, writeRoutes, type Db, type Emit } from "./family";
 import { READ_MAX_TOKENS, type ModelCall, type ModelRequest, type ModelResult, type ModelTask } from "./model";
-import { plainWords } from "./setup";
+import { plainWords, whoAsked } from "./setup";
 import { readSnapshot, setupStatus, FIRST_PLAN_DAYS } from "./setupStatus";
 import { addRule, commit, getSlot, listRules, listSlotDays, listSlots, upsertLibrary, upsertSlot, type Change, type Slot } from "./slotStore";
 import { isItemsPart, isKindPart, matchDish, norm, type MealTemplate, type TemplatePart } from "./kinds";
@@ -95,6 +95,8 @@ async function withDeadline(p: Promise<ModelResult>, ms: number): Promise<ModelR
 }
 /** A second try starts only with this much of the read's time left. */
 const RETRY_FLOOR_MS = 30_000;
+/** The setup reader is read again for people just saved only with this much of the read's time left. */
+const REREAD_FLOOR_MS = 45_000;
 /** One structured read inside `ms`, with room for its answer (READ_MAX_TOKENS); an answer with no JSON (reasoning only, empty)
  *  is asked once more while RETRY_FLOOR_MS is left. */
 async function readJson(model: ModelCall, req: Omit<ModelRequest, "maxTokens">, ms: number): Promise<ModelResult> {
@@ -267,7 +269,7 @@ function tidyReaderRows(tx: Db, by: string, changes: Change[], said: Said): void
 
 type SetupRead = { ok: true; body: any } | { ok: false; reason: string };
 export type UpdateDeps = { db: Db; emit: Emit; model: ModelCall; hono: Hono<any>; now: () => Date; household?: () => Promise<unknown>; change: ChangeDeps; readMs?: number;
-  /** The setup reader (default: apply_setup's own route); a test may stand in for it. */ setupRead?: (transcript: string[], headers: Record<string, string>) => Promise<SetupRead> };
+  /** The setup reader (default: apply_setup's own route); a test may stand in for it. */ setupRead?: (transcript: string[], headers: Record<string, string>, again?: string[]) => Promise<SetupRead> };
 export type UpdateAnswer = { ok: true; saved: string[]; gaps: Gap[]; confirm: string[]; changed: string[]; meals?: { date: string; slot: string }[]; message?: string;
   send_to?: string[]; not_read_yet?: true };
 
@@ -346,8 +348,10 @@ export async function runUpdate(deps: UpdateDeps, b: Record<string, unknown>, by
   const transcript = asTranscript([...(st.chat ?? []).map((c) => ({ q: c.who === "Q", who: null, text: c.text })), ...toChat.filter((l) => !(st.chat ?? []).some((c) => c.id === l.key))]);
   const saved0 = { people: listPeopleBrief(db), profiles: listProfiles(db).map(({ said: _s, ...p }) => p), stays: listStays(db).map(({ said: _s, id: _i, ...s }) => s),
     cooks: listCooks(db).map(({ said: _s, id: _i, ...c }) => c) };
-  const [setup, profile] = await Promise.all([
-    deps.setupRead ? deps.setupRead(transcript, headers) : readSetup(deps.hono, transcript, headers, deps.readMs ?? READ_MS),
+  const readUntil = Date.now() + (deps.readMs ?? READ_MS);
+  const setupRead = (again?: string[]) => (deps.setupRead ? deps.setupRead(transcript, headers, again) : readSetup(deps.hono, transcript, headers, readUntil - Date.now(), again));
+  let [setup, profile] = await Promise.all([
+    setupRead(),
     readJson(deps.model, { tier: "balanced", task, purpose: "update: people, profiles, stays and cooks", system: PROFILE_SYSTEM, schema: PROFILE_SCHEMA,
       user: JSON.stringify({ today, household_people: householdNames(household), saved: saved0, lines: release.map((l) => (l.who ? `${l.who}: ${l.text}` : l.text)) }) }, deps.readMs ?? READ_MS),
   ]);
@@ -362,6 +366,15 @@ export async function runUpdate(deps: UpdateDeps, b: Record<string, unknown>, by
     tidyReaderRows(tx, by, ch, { quote: "", said_at: new Date().toISOString(), source: "chat", confirmed: true });
     return out;
   });
+  // The people these lines named were saved by the profile read only now: what the setup reader dropped for them ("Appa is not
+  // someone at home") is read once more with them known, while the read's time lasts; else the first read stands.
+  const known = listPeopleBrief(db).map((p) => p.name);
+  if (whoAsked(strs(setup.body.asks)).some((n) => known.some((k) => same(k, n))) && readUntil - Date.now() >= REREAD_FLOOR_MS) {
+    log("setup reader: read again with the people just saved");
+    const again = await setupRead(release.map((l) => l.text));
+    if (again.ok) setup = again;
+    else log(`setup reader again: ${again.reason}`);
+  }
   held = [...held, ...saving.held];
   const mustsOpen = uniq([...(st.musts_open ?? []).filter((m) => !resolvedMust(db, m)), ...saving.mustsOpen]);
   // `saved` is only what the family said (the setup's facts, never its defaults); a question goes in `confirm`, never `saved`.
@@ -406,11 +419,11 @@ const resolvedMust = (db: Db, m: string): boolean => {
 };
 
 /** The setup reader through its own route (apply_setup), with the setup chat as Q / A lines. */
-async function readSetup(hono: Hono<any>, transcript: string[], headers: Record<string, string>, ms: number): Promise<SetupRead> {
+async function readSetup(hono: Hono<any>, transcript: string[], headers: Record<string, string>, ms: number, again?: string[]): Promise<SetupRead> {
   let t: ReturnType<typeof setTimeout> | undefined;
   const late = new Promise<{ ok: false; reason: string }>((r) => { t = setTimeout(() => r({ ok: false, reason: "timeout" }), ms); });
   const call = (async () => {
-    const res = await hono.request("/api/family/setup", { method: "POST", headers: { "Content-Type": "application/json", ...headers }, body: JSON.stringify({ transcript }) });
+    const res = await hono.request("/api/family/setup", { method: "POST", headers: { "Content-Type": "application/json", ...headers }, body: JSON.stringify({ transcript, ...(again ? { again } : {}) }) });
     const body = await res.json().catch(() => null) as any;
     if (!res.ok || !body || body.ok === false) return { ok: false as const, reason: body?.reason ?? `refused (${res.status})` };
     return { ok: true as const, body };

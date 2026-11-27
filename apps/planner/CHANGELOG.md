@@ -35,6 +35,8 @@
 - Setting up, planning, updates, shopping and recipes each have their own share of the day's model use, so a long setup
   never holds up the week's plan.
 - A long message about who eats what is read in full the first time, not left as "not read yet".
+- Everyone you named to the planner is known when your meals are read: one person's needs, extras and fasts are kept
+  even when you name them in the same message, and "Who is Kritika?" is never asked about someone already saved.
 - Needs a Flock that runs app setups from the app's own checklist (minFlockVersion is a placeholder until that release).
 
 ## 4.2.0

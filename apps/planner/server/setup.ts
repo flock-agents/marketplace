@@ -28,6 +28,7 @@ import type { Often } from "./db/constants";
 import { foodWordsIn, resolveGives, targetsOf, targetText, type RuleTarget } from "./targets";
 import { READ_MAX_TOKENS, type ModelCall, type ModelResult, type ModelTask } from "./model";
 import { isAllergyRule } from "./allergy";
+import { HOUSE } from "./profiles";
 import { replacedMeal } from "./planDays";
 import { exactCatalogItem } from "./planChecks";
 import { askedIn } from "./setupQuestions";
@@ -517,6 +518,24 @@ export function householdOf(h: unknown): Household {
   return { people, weekly, speaker: self.length === 1 ? self[0].name : str(fact(h, "speaker")), ...(cooks.length ? { cooks } : {}) };
 }
 
+/** Flock's household facts with the planner's own people at home added (name, group, age, relationship), none twice by name:
+ *  the reader then knows everyone the family named to the planner, not only the people Flock's facts list (a run dropped a
+ *  child's needs as "Evani is not someone at home" and kept asking "Who is Kritika?"). Visitors stay with their stays. */
+export function withPlannerPeople(facts: unknown, db: Db): unknown {
+  const listed = arr(fact(facts, "people")).filter(isObject);
+  const has = (name: string) => listed.some((p) => same(str(p.name), name) || arr(p.nicknames).some((n) => same(isObject(n) ? str(n.name) : str(n), name)));
+  const own = db.select().from(peopleTable).all().filter((p) => p.active !== 0 && p.usually_home !== 0 && !same(p.name, HOUSE) && !has(p.name))
+    .map((p) => ({ name: p.name, ...(p.group ? { group: p.group } : {}), ...(typeof p.age === "number" ? { age: p.age } : {}), ...(p.relationship ? { relationship: p.relationship } : {}) }));
+  if (!own.length) return facts;
+  const base = isObject(facts) ? facts : {};
+  const key = isObject(facts) && !("household.people" in facts) && "people" in facts ? "people" : "household.people";
+  return { ...base, [key]: [...listed, ...own] };
+}
+
+/** The question the read-back asks about a name it does not know, and the names a list of asks asks about. */
+export const whoAsk = (name: string): string => `Who is ${name}? I don't have them among the people at home.`;
+export const whoAsked = (asks: string[]): string[] => asks.flatMap((a) => { const m = /^Who is (.+)\? I don't have them among the people at home\.$/.exec(a); return m ? [m[1]] : []; });
+
 /** The person a name the model wrote is: the name itself, one of their nicknames, or their first name when only one person
  *  has it. Data only (the household's names and nicknames): no word is given a meaning here. */
 export function personOf(word: string, people: HPerson[]): string | null {
@@ -665,7 +684,7 @@ function aboutTheCook(quote: string, cook: SetupRead["cook"]): boolean {
 export function checkRead(read: SetupRead, ctx: { household: Household; said: string[]; sentences?: string[]; oftenFailed?: boolean }): Checked {
   const dropped: string[] = [], asks: string[] = [], noted: string[] = [], lint: ReadDish[] = [], incomplete: Incomplete[] = [];
   const people = ctx.household.people, said = ctx.said;
-  const ask = (name: string) => { const a = `Who is ${name}? I don't have them among the people at home.`; if (!asks.includes(a)) asks.push(a); };
+  const ask = (name: string) => { const a = whoAsk(name); if (!asks.includes(a)) asks.push(a); };
   const known = (names: string[]): string[] => names.flatMap((n) => { const p = personOf(n, people); if (!p) ask(n); return p ? [p] : []; });
 
   // Slots: the three main ones always; a custom or add-on one only when the family named it.
@@ -2536,25 +2555,29 @@ export type SetupResult =
 /** Read the setup and save it (or, when a setup is saved already, the correction the new replies make). Never refuses the
  *  whole: what does not fit is noted, what was not said is dropped. */
 export async function applySetup(deps: { db: Db; emit: Emit; model: ModelCall; post: Post; household: unknown; transcript: string[]; by?: string;
-  log?: (l: string) => void; budgetMs?: number; oftenMs?: number; containsReserveMs?: number }): Promise<SetupResult> {
+  log?: (l: string) => void; budgetMs?: number; oftenMs?: number; containsReserveMs?: number;
+  /** Replies read before that are read as new again (their people were not known then: what named them was dropped). */ again?: string[] }): Promise<SetupResult> {
   const log = deps.log ?? ((l: string) => console.log(`[planner] apply_setup: ${l}`));
   const by = deps.by ?? "app";
   // The Butler reads the setup chat into the app as it goes, the whole chat each time: the questions it asked are kept, and a
   // chat with no reply the app has not read yet changes nothing else and calls no model.
   const asked = uniq([...(savedOf(deps.db).state?.asked ?? []), ...askedIn(deps.transcript)]);
-  const unchanged = noNewReplies(deps.db, deps.transcript);
+  const again = (deps.again ?? []).map(plainWords).filter(Boolean);
+  const readBefore = (replies: string[] | undefined) => new Set((replies ?? []).filter((r) => !again.some((a) => r === a || r.includes(a) || a.includes(r))));
+  const unchanged = again.length ? null : noNewReplies(deps.db, deps.transcript);
   if (unchanged) {
     saveAsked(deps.db, deps.emit, asked, by);
     return { ok: true, said: unchanged.said, facts: [], changed: [], noted: [], dropped: [], asks: unchanged.asks, read: readOf(null, null, null), correction: true,
       contains_read: 0, contains_missing: 0, model: "none" };
   }
-  const household = householdOf(deps.household);
+  const hhFacts = withPlannerPeople(deps.household, deps.db);
+  const household = householdOf(hhFacts);
   // H16: the cook household.help lists stands in for a cook the first setup's read left out. On a correction the family's own
   // words about the cook win: a saved cook stays until a new reply removes her (diffSetup), never put back from the facts.
   if (savedOf(deps.db).state) delete household.cooks;
   let n = 0;
   const numbered = deps.transcript.map((l) => (/^A\d*:/i.test(l) ? `A${++n}: ${l.replace(/^A\d*:\s*/i, "")}` : l));
-  const payload = { household: deps.household ?? {}, transcript: numbered.join("\n") };
+  const payload = { household: hhFacts ?? {}, transcript: numbered.join("\n") };
   const user = JSON.stringify(payload);
   const t0 = Date.now(), until = t0 + (deps.budgetMs ?? SETUP_BUDGET_MS) - SAVE_MARGIN_MS;
 
@@ -2581,8 +2604,8 @@ export async function applySetup(deps: { db: Db; emit: Emit; model: ModelCall; p
 
   // 2. The checks, and the lint's one re-read.
   const replies = repliesOf(deps.transcript);
-  const said = familyLines(deps.transcript, deps.household);
-  const sentences = familySentences(deps.transcript, deps.household);
+  const said = familyLines(deps.transcript, hhFacts);
+  const sentences = familySentences(deps.transcript, hhFacts);
   const oftenFailed = !results[SETUP_PARTS.findIndex((p) => p.id === "often")].ok;
   let checked = checkRead(read, { household, said, sentences, oftenFailed });
   // H1: what the home read left out (a box the family named, an add-on's carrying days) is asked of the home reader once, with
@@ -2652,7 +2675,7 @@ export async function applySetup(deps: { db: Db; emit: Emit; model: ModelCall; p
   }
   // J6: what the re-read still leaves out is a read-back question in the family's words, never a guessed row.
   // On a correction only a sentence of its new replies is asked: the family has already answered for the earlier ones.
-  const before0 = new Set(savedOf(deps.db).state?.replies ?? []);
+  const before0 = readBefore(savedOf(deps.db).state?.replies);
   const newSentences = new Set(repliesOf(deps.transcript).filter((l) => !before0.has(plainWords(l))).flatMap((l) => l.split(/[.!?;]+/)).map(plainWords).filter(Boolean));
   for (const s of uncited(checked.read, replySentences)) {
     log(`dishes${uncitedAsked ? " re-read" : ""}: still not written down, nothing guessed: "${s}"`);
@@ -2695,7 +2718,7 @@ export async function applySetup(deps: { db: Db; emit: Emit; model: ModelCall; p
   const saved = savedOf(deps.db);
   const first = !saved.state;
   const none: Saved = { slots: [], rules: [], library: [], seed: [], cook: null, state: null };
-  const before = new Set(saved.state?.replies ?? []);
+  const before = readBefore(saved.state?.replies);
   const fresh = first ? said : replies.map(plainWords).filter((l) => l && !before.has(l));
   const ops = diffSetup(first ? none : saved, checked.read, fresh, first);
   // No dish read (the read failed, or found none in the replies): asked as a real question, never a quiet note (#29); make_plan
@@ -2804,7 +2827,7 @@ export function mountSetupRoute(hono: Hono<any>, db: Db, emit: Emit, opts: { mod
   write("/api/family/setup", async (b, by, c) => {
     if (b.butler !== undefined && b.butler !== null && typeof b.butler !== "string") refuse("butler must be the Butler's name as it labels its lines");
     const facts = b.household ?? (opts.household ? await opts.household().catch(() => null) : null) ?? undefined;
-    const transcript = transcriptLines(b.transcript, { butler: typeof b.butler === "string" ? b.butler : undefined, people: householdOf(facts).people.map((p) => p.name) });
+    const transcript = transcriptLines(b.transcript, { butler: typeof b.butler === "string" ? b.butler : undefined, people: householdOf(withPlannerPeople(facts, db)).people.map((p) => p.name) });
     if (!transcript.length) refuse("transcript is required: the planner's questions and the family's replies, word for word, as Q: / A: lines");
     // A setup is read from the family's own replies (owner 24 Nov, #29: an agent sent one line of its own, "Ankita is the only
     // person eating at home", and the setup saved with no dishes). No reply, nothing to read: refused, never saved empty.
@@ -2816,6 +2839,8 @@ export function mountSetupRoute(hono: Hono<any>, db: Db, emit: Emit, opts: { mod
       const out = await res.json().catch(() => null) as any;
       return res.ok ? { ok: true, body: out } : { ok: false, reason: out?.reason ?? `refused (${res.status})` };
     };
-    return { body: await applySetup({ db, emit, model: opts.model, post, household: facts, transcript, by, budgetMs: opts.budgetMs, oftenMs: opts.oftenMs, containsReserveMs: opts.containsReserveMs }) };
+    const again = b.again === undefined ? undefined : Array.isArray(b.again) && b.again.every((x) => typeof x === "string") ? b.again as string[]
+      : refuse("again must be a list of the family's replies to read as new again");
+    return { body: await applySetup({ db, emit, model: opts.model, post, household: facts, transcript, by, budgetMs: opts.budgetMs, oftenMs: opts.oftenMs, containsReserveMs: opts.containsReserveMs, again }) };
   });
 }

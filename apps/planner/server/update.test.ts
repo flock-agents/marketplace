@@ -240,3 +240,31 @@ describe("plan and feedback", () => {
     expect(JSON.parse(k.rows("house")[0].update_state).feedback_rounds).toBe(1);
   });
 });
+
+describe("the setup reader knows the planner's own people", () => {
+  const RICE = { rules: [{ hard: true, what: "avoid", who: "Appa", items: ["rice"], slots: ["Dinner"], quote: "no rice at night" }], unplaced: [] };
+  const appaRule = (k: Awaited<ReturnType<typeof boot>>) => listRules(k.kit.db).find((r) => r.who === "Appa" && r.what === "avoid" && !r.source);
+
+  it("a person named in the same reply: what the reader dropped for them is read again once they are saved (run y, 27 Nov: Appa's no rice at night)", async () => {
+    const f = fake({ profile: () => ({ ...NONE, people: [{ name: "Appa", group: "elder", relationship: "dad", home: "usually", quote: "Appa's my dad - he lives with us" }] }),
+      reader: { rules: RICE } });
+    const k = await boot({ model: f.model, now: NOW, household: async () => ({ "household.people": [{ name: "Shiva", relation: "self", group: "adult" }] }) });
+    const r = await k.op("update", { chat: chat(["m1", "Butler", "Who eats at home, and does anyone eat differently?"],
+      ["m2", "Shiva", "Appa's my dad - he lives with us. He has two phulkas and no rice at night. We have poha, dal and roti."]) });
+    expect(r.ok).toBe(true);
+    expect(f.n("the food rules")).toBe(2);
+    expect(appaRule(k)).toBeDefined();
+    expect(r.confirm.some((q: string) => q.startsWith("Who is Appa"))).toBe(false);
+  });
+
+  it("a person the planner already has, not in Flock's facts, is someone at home: no 'Who is', one read (run x: 'Who is Kritika?' asked again and again)", async () => {
+    const f = fake({ reader: { rules: RICE } });
+    const k = await boot({ model: f.model, now: NOW, household: async () => ({ "household.people": [{ name: "Shiva", relation: "self", group: "adult" }] }) });
+    await k.op("set_person", { name: "Appa", group: "elder", relationship: "dad" });
+    const r = await k.op("update", { chat: chat(["m1", "Butler", "Does anyone eat differently?"], ["m2", "Shiva", "Appa has no rice at night. We have poha, dal and roti."]) });
+    expect(r.ok).toBe(true);
+    expect(f.n("the food rules")).toBe(1);
+    expect(appaRule(k)).toBeDefined();
+    expect(r.confirm.some((q: string) => q.startsWith("Who is"))).toBe(false);
+  });
+});
