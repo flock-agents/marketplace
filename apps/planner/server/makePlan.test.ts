@@ -363,6 +363,17 @@ describe("make_plan: hard rules per person, fail closed", () => {
     expect(notes).toEqual([`${MON} Rice: millet in place of white rice for Ravi`, `${WEEK[1]} Rice: millet in place of white rice for Ravi`]);
   });
 
+  it("a soft swap to one of a few ('ragi dosa or oats') is kept by any of them, his own add-on's too: no note on the family's dosa", async () => {
+    const k = await home({ slots: [{ name: "Breakfast", kind: "main", order: 10, templates: [T({ kind: "Dosa" })] }, MAIN[1], MAIN[2],
+      { name: "Ravi's breakfast", kind: "addon", addon_of: "Breakfast", order: 60, usual_people: ["Ravi"], templates: [T({ kind: "Dosa", dish: "Ragi dosa" }), T({ kind: "Porridge", dish: "Oats" })] }],
+      library: [{ name: "Ragi dosa", slot: "Ravi's breakfast", kind: "Dosa" }, { name: "Oats", slot: "Ravi's breakfast", kind: "Porridge" }],
+      rules: [{ hard: false, what: "swap", who: "Ravi", slots: ["Breakfast"], items: ["dosa"], targets: [{ type: "kind", kind: "Dosa" }], to: "ragi dosa or oats", frequency: "sometimes",
+        quote: "maybe a ragi dosa or oats instead of the regular dosa" }] });
+    await k.plan(fakeModel().model);
+    expect(WEEK.map((d) => k.dishesAt(d, "Ravi's breakfast").length > 0)).toEqual(WEEK.map(() => true));
+    expect(WEEK.flatMap((d) => k.at(d, "Breakfast")!.dishes.filter((x) => x.note).map((x) => `${d} ${x.dish}: ${x.note}`))).toEqual([]);
+  });
+
   it("onion and garlic: a dish is planned for the person with a note, and stays bought (kinds model rule 7)", async () => {
     const k = await home({ rules: [{ hard: true, what: "avoid", who: "Ravi", items: ["onion_garlic"], quote: "Ravi eats no onion or garlic" }],
       library: LIB.Lunch.filter(([, kind]) => kind === "Sabzi").map(([name]) => ({ name, slot: "Lunch", kind: "Sabzi", contains: ["onion_garlic"] })) });

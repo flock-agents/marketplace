@@ -14,6 +14,7 @@ import { looksLike, looksLikeRows, staples, type HistoryRow, type LibraryDish, t
 import { catalogIngredients, catalogItem, catalogKind, CATALOG, mealKinds, norm, plannerTags } from "./kinds";
 import { hitsTarget, resolveTargets, targetsOf, targetText, type DishPlace, type RuleTarget } from "./targets";
 import { fastFoods, fastKind, presentAt, presentFor, ruleHolds, type PlanDay } from "./planDays";
+import { alternatives, matches } from "./rules";
 
 const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
 const uniq = <T>(xs: T[]) => [...new Set(xs)];
@@ -479,9 +480,11 @@ export function softSwapNotes(w: Week): Map<string, string> {
   for (const r of w.rules.filter((x) => !x.hard && x.what === "swap" && x.frequency && x.to && x.who && targetsOfRule(x).length)) {
     const range = frequencyRange(r.frequency);
     if (!range) continue;
-    // The swap item by its typed `gives` or the tag its word is; the swapped dishes by the rule's targets.
-    const to = canonTag(r.to!), gives = r.gives, targets = targetsOfRule(r);
-    const isTo = (slot: string, x: string) => (!!gives && dishHits(w, slot, x, gives)) || factsOf(w, slot, x).tags.has(to);
+    // The swap item by its typed `gives`, else any of its alternatives ("ragi dosa or oats") by name or the tag its word is;
+    // the swapped dishes by the rule's targets.
+    const tos = alternatives(r.to!), gives = r.gives, targets = targetsOfRule(r);
+    const isTo = (slot: string, x: string) => (!!gives && dishHits(w, slot, x, gives))
+      || tos.some((a) => matches(x, a, { name: true }) || factsOf(w, slot, x).tags.has(canonTag(a)));
     const theirs = w.days.filter((d) => !d.skip && d.dishes.length && d.people.some((p) => same(p, r.who!)) && ruleHolds(r, d.date, w.slots.get(slotKey(d.slot))?.slot, d.slot, weekSlots(w), presentIn(w, d)));
     const has = (d: PlanDay, hit: (slot: string, x: string) => boolean) => d.dishes.filter((x) => !notFor(w, d, x).some((p) => same(p, r.who!)) && hit(d.slot, x));
     let kept = theirs.filter((d) => has(d, isTo).length).length;

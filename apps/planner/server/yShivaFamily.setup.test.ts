@@ -7,6 +7,7 @@ import { describe, expect, it } from "bun:test";
 import { boot } from "./testkit";
 import { withLinks } from "./setup";
 import { listRules, listSlots } from "./slotStore";
+import { replacedMeal } from "./planDays";
 import type { MealTemplate } from "./kinds";
 import type { ModelRequest, ModelResult } from "./model";
 
@@ -66,6 +67,17 @@ describe("live run y-shiva-family: what the family said of one person stays that
     await k.op("update", say("m1", PEOPLE_AND_MEALS));
     const nuts = listRules(k.kit.db).filter((r) => (r.items ?? []).includes("nuts"));
     expect(nuts.map((r) => [r.who, r.slots, r.days])).toEqual([["Agastya", ["Lunch"], ["Mon", "Tue", "Wed", "Thu", "Fri"]]]);
+  });
+
+  it("a tiffin first read as a snack and then in place of lunch takes lunch's place, so it is Agastya's lunch on school days", async () => {
+    const reads: Reads = { home: { slots: [...MAINS, { ...TIFFIN, instead_of: undefined, home_meal: undefined, after: "Lunch" }] } };
+    const k = await boot({ model: fake(reads).model, now: NOW, household: async () => HOUSEHOLD });
+    const tiffin = () => replacedMeal(listSlots(k.kit.db).find((s) => s.name === "Agastya's tiffin")!, listSlots(k.kit.db));
+    await k.op("update", say("m1", PEOPLE_AND_MEALS));
+    expect(tiffin()).toBeNull();
+    Object.assign(reads, { home: { slots: [...MAINS, { ...TIFFIN, home_meal: "none" }] }, dishes: [["Upma", "Agastya's tiffin", "sometimes upma, poha"]] });
+    await k.op("update", say("m2", COOK_AND_TIFFIN));
+    expect(tiffin()?.name).toBe("Lunch");
   });
 
   it("Appa's two phulkas at night are his portion of the shared dinner: a note for him at dinner, no meal of his own", async () => {

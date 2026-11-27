@@ -1333,9 +1333,10 @@ export function savedOf(db: Db): Saved {
   const h = getHouse(db), view = houseView(h);
   let state: SetupState | null = null;
   try { state = h.setup_state ? JSON.parse(h.setup_state) : null; } catch { state = null; }
+  const slots = listSlots(db);
   return {
-    slots: listSlots(db).map((s) => ({ name: s.name, kind: s.kind, addon_of: s.addon_of, after: null, usual_people: s.usual_people, days: s.days, skip_days: s.skip_days, quote: "",
-      ...(s.extras ? { extras: true } : {}) })),
+    slots: slots.map((s) => ({ name: s.name, kind: s.kind, addon_of: s.addon_of, after: null, usual_people: s.usual_people, days: s.days, skip_days: s.skip_days, quote: "",
+      instead_of: replacedMeal(s, slots)?.name ?? null, ...(s.extras ? { extras: true } : {}) })),
     rules: listRules(db),
     library: listLibrary(db).filter((d) => d.origin !== "planner_suggested"),
     // A cook without a name is saved with her days (cook_days set, never null for a cook): that is the cook being there.
@@ -1354,7 +1355,8 @@ export type Ops = {
   state: Omit<SetupState, "replies">; changed: string[]; discarded: string[];
 };
 
-const slotSame = (a: ReadSlot, b: ReadSlot) => a.kind === b.kind && (a.addon_of ?? null) === (b.addon_of ?? null)
+/** Is a saved slot `a` as the read `b` has it; a box the read says is in place of a meal is so only when saved in that meal's place. */
+const slotSame = (a: ReadSlot, b: ReadSlot) => a.kind === b.kind && (a.addon_of ?? null) === (b.addon_of ?? null) && (!b.instead_of || a.instead_of === b.instead_of)
   && JSON.stringify([...a.usual_people].sort()) === JSON.stringify([...b.usual_people].sort()) && a.days.join() === b.days.join()
   && JSON.stringify(a.skip_days) === JSON.stringify(b.skip_days) && !!a.extras === !!b.extras;
 const ruleSame = (a: ReadRule, b: ReadRule) => ruleKey(a) === ruleKey(b) && !!a.hard === !!b.hard && (a.frequency ?? null) === (b.frequency ?? null)
@@ -1500,8 +1502,11 @@ function writeOps(tx: Db, ops: Ops, opts: { first: boolean; household: Household
   let addon = listSlots(tx, { all: true }).filter((s) => s.kind === "addon").length;
   for (const s of ops.slots) {
     const had = listSlots(tx, { all: true }).find((x) => same(x.name, s.name));
+    // A new meal takes its place in the day; a box read in place of a meal takes that meal's, also when saved before at another
+    // (a school tiffin first read as a snack: Shiva's run, 27 Nov), so the plan reads it as that meal.
+    const order = !had ? orderOf(s, s.kind === "addon" ? addon++ : 0) : s.instead_of ? orderOf(s, 0) : null;
     upsertSlot(tx, { name: s.name, kind: s.kind, addon_of: s.addon_of, usual_people: s.usual_people, days: s.days, skip_days: s.skip_days, active: true, extras: !!s.extras,
-      ...(had ? {} : { order: orderOf(s, s.kind === "addon" ? addon++ : 0) }) }, by, changes);
+      ...(order === null ? {} : { order }) }, by, changes);
   }
   for (const name of ops.removeSlots) upsertSlot(tx, { name, active: false }, by, changes);
   for (const id of ops.removeRules) removeRule(tx, id, by, changes);
