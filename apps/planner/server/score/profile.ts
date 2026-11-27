@@ -42,7 +42,7 @@ export const DEFAULT_PROFILE: ScoreProfile = {
   factors: {
     household: { cuisine_match: 1, frequency_fit: 2, shared_dishes: 1, regulars: 1 },
     person: { likes: 2, dislikes: 2, shoulds: 2, goals: 1, liked_back: 1 },
-    variety: { meal_repeat: 2, category_repeat: 1, special_day: 1 },
+    variety: { meal_repeat: 2, category_repeat: 1, ingredient_repeat: 1, special_day: 1 },
     ease: { dishes_to_make: 2, new_dishes: 1, shared_dishes: 1, staple_swap: 1, prep_fit: 2, overnight_prep: 1 },
   },
   ease_cutoff: 4,

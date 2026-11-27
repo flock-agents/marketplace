@@ -5,6 +5,7 @@ import { describe, expect, it } from "bun:test";
 import { boot } from "../testkit";
 import type { ModelRequest, ModelResult } from "../model";
 import { catalogItem } from "../kinds";
+import { mainFoods } from "../mainFoods";
 import { listSlotDays } from "../slotStore";
 import { scorePlan } from "./scorePlan";
 import { loadRunPlan, loadXOwnerFamily, X_FROM, X_HOUSEHOLD, X_TO, X_TODAY } from "./xOwnerFamily.fixture";
@@ -84,6 +85,14 @@ describe("the owner's family run, planned again", () => {
       const hit = catalogItem(x.dish);
       expect(hit?.item.tier, x.dish).not.toBe("rare");
       expect(hit?.item.kids, x.dish).not.toBe(false);
+    }
+  });
+
+  it("no main food twice in a day (Friday was aloo paratha, aloo methi and aloo bhaji): potato, paneer once a day at most", async () => {
+    const { week } = await after();
+    for (const date of new Set(week.map((d) => d.date))) {
+      const foods = week.filter((d) => d.date === date).flatMap((d) => [...new Set(d.dishes.flatMap((x) => mainFoods(x.dish)))]);
+      expect(foods.filter((f, i) => foods.indexOf(f) !== i), date ?? "").toEqual([]);
     }
   });
 

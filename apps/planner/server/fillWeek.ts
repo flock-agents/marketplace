@@ -31,6 +31,7 @@ import { INSTEAD_STEP, TEMPLATE_DAYS } from "./db/constants";
 import { addDays, weekdayOf, type Weekday } from "./dates";
 import { dishKey } from "./dishText";
 import { GOAL_SIDES, keepsGoal } from "./score/factors";
+import { mainFoods } from "./mainFoods";
 import { canonTag, factsOf, frequencyRange, guestForbids, guestsCan, isDropped, isStapleAt, leaveOutNotes, mainFeeds, notFor, ownAddon, placeOfDish,
   readFor, ruleUnknowns, slotFacts, swapsAt, weekSlots, withParents, OWN_SHARE, type DishFacts, type Unknown, type Week } from "./planChecks";
 import type { DishPlace } from "./targets";
@@ -394,7 +395,14 @@ export function fillWeek(input: FillInput): FillResult {
   const atSlotDay = new Map<string, Set<string>>();          // date|slot → keys
   const lastUsed = new Map<string, string>();                // key → latest date, then the order placed ("2026-12-01#0007")
   let seq = 0;
+  /** The main foods had on each date (mainFoods), at any meal. */
+  const foodsOn = new Map<string, Set<string>>();
+  const foodsOf = (name: string) => mainFoods(name, library.find((r) => r.key === dishKey(name))?.catalog_item);
+  const eatFoods = (date: string, name: string) => { const fs = foodsOn.get(date) ?? new Set<string>(); for (const f of foodsOf(name)) fs.add(f); foodsOn.set(date, fs); };
+  /** How many of a dish's main foods were had that day or the day before (potato at breakfast keeps it from lunch's sabzi). */
+  const foodRepeats = (date: string, name: string) => foodsOf(name).filter((f) => foodsOn.get(date)?.has(f) || foodsOn.get(addDays(date, -1))?.has(f)).length;
   const use = (date: string, slot: string, name: string) => {
+    eatFoods(date, name);
     const k = dishKey(name);
     usedDates.set(k, (usedDates.get(k) ?? new Set()).add(date));
     const sk = slotDayKey(date, slot);
@@ -406,6 +414,7 @@ export function fillWeek(input: FillInput): FillResult {
   const firstDate = planned.map((d) => d.date).sort()[0] ?? days[0]?.date ?? "";
   for (const [, rows] of input.history) for (const r of rows) if (r.date && r.date < firstDate && !r.skip) for (const x of r.dishes) {
     const k = dishKey(x.dish);
+    eatFoods(r.date, x.dish);
     if ((lastUsed.get(k) ?? "") < r.date) lastUsed.set(k, r.date);
     const sk = slotDayKey(r.date, "?");
     atSlotDay.set(sk, (atSlotDay.get(sk) ?? new Set()).add(k));
@@ -877,10 +886,11 @@ export function fillWeek(input: FillInput): FillResult {
     for (const st of steps) {
       if (!st.items.length || (st.isNew && !newAllowed(d, st.share, feeding || !!st.free))) continue;
       const ok = st.items.filter((it) => fits(s, d, plate, it, st) && (!must || must(it.name)))
-        .map((it) => ({ it, ex: excluded(d, who, it.name), also: beside.length ? excluded(d, beside, it.name).length : 0, soft: softScore(d, [...who, ...beside], it.name) }))
+        .map((it) => ({ it, ex: excluded(d, who, it.name), also: beside.length ? excluded(d, beside, it.name).length : 0, soft: softScore(d, [...who, ...beside], it.name),
+          food: foodRepeats(d.date, it.name) }))
         .filter((x) => (st.zero ? !x.ex.length : !who.length || x.ex.length < who.length));
       if (!ok.length) continue;
-      ok.sort((a, b) => a.ex.length - b.ex.length || a.also - b.also || a.soft - b.soft
+      ok.sort((a, b) => a.ex.length - b.ex.length || a.also - b.also || a.soft - b.soft || a.food - b.food
         || Number(samePart(a.it).some((x) => sameKind(x.sub, a.it.sub))) - Number(samePart(b.it).some((x) => sameKind(x.sub, b.it.sub)))
         || (usedDates.get(a.it.key)?.size ?? 0) - (usedDates.get(b.it.key)?.size ?? 0)
         || (lastUsed.get(a.it.key) ?? "").localeCompare(lastUsed.get(b.it.key) ?? "") || a.it.idx - b.it.idx);

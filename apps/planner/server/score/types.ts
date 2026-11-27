@@ -40,6 +40,7 @@ export type MealView = { date: string; weekday: Weekday; slot: string; meal: Mea
   /** Days since the same dishes came at this meal, and since a dish of the same kind did; null: not within a week. */ sinceSame: number | null; sinceKind: number | null;
   /** The family's dishes with a said frequency on this plate, and how many times each comes in the 7 days to this one. */ frequency: { dish: string; had: number; max: number }[];
   /** The house's cuisines; empty: not known. */ cuisines: string[];
+  /** The main foods of its dishes (mainFoods) had at another meal that day or the day before: potato twice in a day. */ foodRepeats?: string[];
   /** The house's everyday foods that hold at this meal (REGULARS: dal at a lunch or dinner, eggs where everyone there may have
    *  them), and how many days ago one last came at such a meal (0: this one; null: not within a week). */ regulars?: { kind: string; since: number | null; every: number }[];
   /** The day the plan is made, when known: a dish needing the night before cannot be made for it. */ today: string | null };

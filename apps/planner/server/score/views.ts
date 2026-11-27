@@ -12,6 +12,7 @@ import { fastFoods, fastKind, type PlanDay } from "../planDays";
 import { targetsOf } from "../targets";
 import type { Slot } from "../slotStore";
 import { keepsGoal, REGULARS, says } from "./factors";
+import { mainFoods } from "../mainFoods";
 import type { ScoreProfile } from "./profile";
 import type { DishView, EaterView, MealView, Role } from "./types";
 import { dayWindows, earlyBox, mealCategory, mealMinutes, windowBase, type Kitchen } from "./window";
@@ -191,6 +192,16 @@ function regularsOf(i: ViewInput, units: Unit[], seen: Seen[]): Map<Unit, NonNul
   })]));
 }
 
+/** Each meal's main foods had at another meal that day or the day before (the meals scored together). */
+function markFoodRepeats(w: Week, views: MealView[]): MealView[] {
+  const foods = (v: MealView) => uniq(v.dishes.flatMap((d) => mainFoods(d.name, w.library.find((r) => r.key === d.key)?.catalog_item)));
+  const of = new Map(views.map((v) => [v, foods(v)]));
+  return views.map((v) => {
+    const near = views.filter((o) => o !== v && (o.date === v.date || o.date === addDays(v.date, -1) || o.date === addDays(v.date, 1))).flatMap((o) => of.get(o)!);
+    return { ...v, foodRepeats: of.get(v)!.filter((f) => near.includes(f)) };
+  });
+}
+
 /** Each eater's goals kept on their plate at another meal that day or the day before. */
 function markGoalsNear(views: MealView[]): MealView[] {
   const keeps = (v: MealView, name: string, g: string) => v.eaters.some((x) => same(x.name, name) && x.plate.some((d) => keepsGoal(g, d)));
@@ -213,9 +224,9 @@ export function mealViews(i: ViewInput): MealView[] {
     day.forEach((u, n) => windows.set(u, ws[n]));
   }
   const regulars = regularsOf(i, units, seen);
-  return markGoalsNear(markRelaxed(units.map((u): MealView => {
+  return markFoodRepeats(i.w, markGoalsNear(markRelaxed(units.map((u): MealView => {
     const since = sinceOf(seen, u);
     return { date: u.main.date, weekday: weekdayOf(u.main.date), slot: u.slot.name, meal: mealCategory(u.slot, i.kitchen.slots), eaters: u.eaters.map((e) => eaterOf(i, u, e)),
       dishes: u.dishes.map((x) => x.view), window: windows.get(u)!, sinceSame: since.same, sinceKind: since.kind, frequency: frequencyOf(i.w, seen, u), cuisines: i.cuisines, today: i.today, regulars: regulars.get(u) };
-  })));
+  }))));
 }

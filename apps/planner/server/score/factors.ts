@@ -58,7 +58,7 @@ export const REGULARS: { kind: string; meals: readonly string[]; every: number; 
 ];
 
 export const FACTOR_IDS = ["dishes_to_make", "new_dishes", "shared_dishes", "staple_swap", "prep_fit", "overnight_prep", "meal_repeat", "category_repeat",
-  "special_day", "cuisine_match", "frequency_fit", "regulars", "likes", "dislikes", "shoulds", "goals", "liked_back"] as const;
+  "ingredient_repeat", "special_day", "cuisine_match", "frequency_fit", "regulars", "likes", "dislikes", "shoulds", "goals", "liked_back"] as const;
 export type FactorId = (typeof FACTOR_IDS)[number];
 
 export const FACTORS: Record<FactorId, Factor> = {
@@ -94,6 +94,10 @@ export const FACTORS: Record<FactorId, Factor> = {
   } },
   meal_repeat: { scores: ["variety"], about: "the same meal again within a few days", meal: (x, p) => since(x.sinceSame, PLACE_GAP[p.variety_place[x.meal]], "the same meal") },
   category_repeat: { scores: ["variety"], about: "the same kind of dish again within a few days", meal: (x, p) => since(x.sinceKind, PLACE_GAP[p.variety_place[x.meal]], "the same kind of dish") },
+  ingredient_repeat: { scores: ["variety"], about: "the same main food (potato, paneer) at another meal that day or the day before", meal: (x) => {
+    const fs = x.foodRepeats ?? [];
+    return m(10 - 4 * fs.length, fs.length ? `again within a day: ${fs.join(", ")}` : "no main food again within a day");
+  } },
   special_day: { scores: ["variety", "household"], about: "something special on the family's special days", meal: (x, p) => {
     if (!p.special_days.includes(x.weekday)) return null;
     const sp = x.dishes.filter(isSpecial);
