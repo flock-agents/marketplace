@@ -1213,8 +1213,8 @@ export type SetupState = { replies: string[]; family_cooks: FamilyCook[]; weekda
    *  and Sun; H8). The days are the meal's template's, never that dish's row; kept here so a correction builds the template
    *  again with them. Nothing in planning reads them. */
   bare_words?: Record<string, MealDishRow[]>;
-  /** The setup questions (flock.app.json setup[] ids) the setup chat asked and got a reply to (setupQuestions.ts askedIn): the
-   *  Butler's setup status reads them. */
+  /** The setup questions (flock.app.json setup[] ids) the setup chat asked and got a reply to (setupQuestions.ts askedIn): kept
+   *  for diagnostics only; a question is done when what it fills is saved, or set_answered says so (setupStatus.ts). */
   asked?: string[] };
 /** A category word of a meal, as kept for corrections. */
 export type MealDishRow = { name: string; frequency: Frequency | null; days: Weekday[] | null; said: string | null };

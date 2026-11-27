@@ -47,6 +47,8 @@ export const house = sqliteTable("house", {
   sync_session_id: text("sync_session_id"),                    // the session the last sync-cart ask started: the next one reuses it
   meaning_model_at: text("meaning_model_at"),                  // when migrateMeaning moved this house to the one meaning model (the migration's marker)
   setup_state: text("setup_state"),                            // JSON: what apply_setup read beside the rows (the replies it read, who of the family cooks, weekday lunch, open asks), for a correction's diff
+  setup_answered: text("setup_answered"),                      // JSON string[]: setup question ids answered with nothing to save (set_answered)
+  setup_skipped: text("setup_skipped"),                        // JSON string[]: setup question ids the family skipped for now (set_answered skipped): asked once more after the first plan
 });
 
 /** A meal of the day the family plans: the main ones, a custom one (a child's tiffin, an evening snack) and an add-on to a main

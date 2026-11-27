@@ -1,5 +1,5 @@
 // The planner's setup questions (flock.app.json setup[]) as the Butler's setup reads them, and which of them a setup chat has
-// asked and got a reply to. No model: a question is asked when a Butler line has its wording (the longest fixed part of its
+// asked and got a reply to (kept for diagnostics only: never what makes a question done). No model: a question is asked when a Butler line has its wording (the longest fixed part of its
 // ask, recall, reask or fallback) or its topic words, and a reply comes after it.
 import manifest from "../flock.app.json" with { type: "json" };
 

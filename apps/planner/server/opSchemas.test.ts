@@ -64,6 +64,7 @@ const CART = (app: string) => `@cart:${app}`, ORDERED = "@ordered";
 const SAMPLES: [string, Record<string, unknown>][] = [
   ["guide", {}],
   ["status", {}], ["status", { person: "Priya" }],
+  ["set_answered", { ids: ["childSame"] }], ["set_answered", { ids: ["differently"], skipped: true }],
   ["set_person", { name: "Priya", relationship: "self", group: "adult", diet: "veg", portions: "2 rotis, a little rice" }],
   ["set_person", { name: "Rohan", relationship: "husband", group: "adult", diet: "veg", dislikes: "karela" }],
   ["set_person", { name: "Meera", relationship: "daughter", group: "child", allergies: "peanuts", note: "class 2, carries a tiffin" }],

@@ -17,6 +17,7 @@ export const ROUTES: Record<string, Route> = {
   set_shopping_apps: (p) => ({ method: "POST", path: "/api/family/shopping-apps", body: p }),
   apply_setup: (p) => ({ method: "POST", path: "/api/family/setup", body: p }),
   status: (p) => ({ method: "POST", path: "/api/setup/status", body: p }),
+  set_answered: (p) => ({ method: "POST", path: "/api/setup/answered", body: p }),
   // A whole week ({ week_start }), from a date ({ from, days }), or some meals again ({ meals }: a rule change's stale ones).
   make_plan: (p) => {
     const week = p.week_start !== undefined && p.week_start !== null, range = p.from !== undefined || p.days !== undefined, meals = p.meals !== undefined;
@@ -78,6 +79,7 @@ export const FIELDS: Record<string, { fields: string[]; need?: string[] }> = {
   set_shopping_apps: { fields: ["main", "fallback", "connected"], need: ["main", "connected"] },
   apply_setup: { fields: ["household", "transcript", "butler"], need: ["transcript"] },
   status: { fields: ["person"] },
+  set_answered: { fields: ["ids", "skipped", "remove"], need: ["ids"] },
   make_plan: { fields: ["week_start", "from", "days", "keep_edited", "meals", "household", "suggest_new"] },
   set_slot: { fields: ["name", "kind", "addon_of", "usual_people", "days", "skip_days", "order", "remove"], need: ["name"] },
   set_slot_day: { fields: ["date", "slot", "people", "add_people", "remove_people", "guests", "occasion", "new_dishes_allowed", "skip", "dishes"], need: ["date", "slot"] },

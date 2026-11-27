@@ -2,9 +2,9 @@
 // the planner's own setup questions (flock.app.json setup[]): their ids, their wording and their recall form. Deterministic
 // and fast: rows read, no model.
 //
-//   A question is answered once the setup chat apply_setup read has it asked (its wording, or its topic words, in a Butler
-//   line) with a reply after it (setup_state.asked). Facts already saved for it (said in passing) are `heard`, and it is asked
-//   in its recall form ("You mentioned idli and poha for breakfast. Anything else?").
+//   A question is done only when what it fills is saved (the rows apply_setup's read or a typed tool wrote), or set_answered
+//   says it was answered with nothing to save. Skipped (set_answered skipped): never blocks, asked once more after the first
+//   plan. What Flock's household facts already say for it is `heard`, and it is asked in its recall form.
 //   Blocking: the questions without a default, asked before the first plan; at most NOW_MAX of them are "now"
 //   (blocks_first_task), the rest come after (later). Questions with a default never block (improves, with the default).
 //   The grocery questions come after the first plan (improves), one app at a time with the person's yes.
@@ -14,13 +14,13 @@
 import type { Hono } from "hono";
 import { _settings } from "@flock/app-kit";
 import { and, eq, gt, isNotNull, ne } from "drizzle-orm";
-import { items as items_t, library as library_t, people as people_t, plan_feedback, rules as rules_t, slot_days } from "./db/schema";
+import { house as house_t, items as items_t, library as library_t, people as people_t, plan_feedback, rules as rules_t, slot_days } from "./db/schema";
 import { APP_NAMES, type GroceryApp } from "./db/constants";
 import { addDays, todayStr } from "./dates";
-import { cookVisits, daysSaid, getHouse, houseView, isObject, refuse, writeRoutes, type Db, type Emit } from "./family";
+import { cookVisits, daysSaid, getHouse, houseView, isObject, list, refuse, writeRoutes, type Db, type Emit } from "./family";
 import { cookLine, daysOf, ruleSaid, type SetupState } from "./setup";
 import { AFTER_PLAN, QUESTIONS, type Question } from "./setupQuestions";
-import { listRules, listSlots } from "./slotStore";
+import { commit, listLibrary, listRules, listSlots } from "./slotStore";
 
 // ── The answer ──
 
@@ -46,11 +46,14 @@ export const HOW_IT_WORKS_NEXT = "Setup is done: tell them once, in one short me
 // ── What it is read from ──
 
 export type StatusHousehold = { people: { name: string; group: string; self: boolean }[]; cookName: string | null; hasCook: boolean; groceriesBy: boolean;
+  /** The cook as the household facts say it ("Lakshmi, Mon-Sat, 8am"); "" when none. */ cookSaid: string;
   weekly: { person: string; where: string; weekdays: string[] }[] };
 export type Snapshot = {
   household: StatusHousehold;
-  /** The question ids answered in the setup chat (setup_state.asked). */ asked: string[];
-  /** What was heard for each question, in the family's words (empty: nothing). */ heard: Record<string, string>;
+  /** What is saved for each question (the rows it fills), in words; non-empty: the question is done. */ facts: Record<string, string>;
+  /** Answered with nothing to save (set_answered). */ answered: string[];
+  /** Skipped for now (set_answered skipped): never blocks; asked once more after the first plan. */ skipped: string[];
+  /** What Flock's household facts already say for a question (asked in its recall form). */ heard: Record<string, string>;
   /** Lines of what is saved, for `known`. */ saved: string[];
   apps: { named: string[]; connected: string[]; historyRead: boolean };
   /** Boxes and own meals of children (childDiffers). */ childOwn: string[];
@@ -125,8 +128,11 @@ const WHAT: Record<string, string> = {
 
 // ── The status ──
 
-/** Were the grocery apps asked about: one connected or named, or the question answered. */
-const groceryAsked = (s: Snapshot): boolean => s.apps.connected.length > 0 || s.apps.named.length > 0 || s.asked.includes("apps") || s.asked.includes("connectLater");
+/** A question is done only when what it fills is saved, or it was answered with nothing to save (owner, "Setup progress and
+ *  early saves"). A skipped one is not done: it never blocks, and is asked once more after the first plan. */
+const done = (id: string, s: Snapshot): boolean => !!s.facts[id] || s.answered.includes(id);
+/** Were the grocery apps asked about: one connected or named, or the question answered or skipped. */
+const groceryAsked = (s: Snapshot): boolean => ["apps", "connectLater"].some((id) => done(id, s) || s.skipped.includes(id));
 const unplanned = (s: Snapshot, start: string, n: number): string[] => Array.from({ length: n }, (_, i) => addDays(start, i)).filter((d) => !s.planned.includes(d));
 
 /** The status from a snapshot: pure, for tests. */
@@ -134,21 +140,22 @@ export function setupStatus(s: Snapshot, today: string, questions: Question[] = 
   const known = [...s.saved];
   const planned = s.planned.length > 0;
   const seen = new Set<string>();
-  const blocking: Missing[] = [], other: Missing[] = [];
+  const blocking: Missing[] = [], other: Missing[] = [], skipped: Missing[] = [];
   for (const q of questions) {
     if (seen.has(q.id) || !holds(q.when, s)) continue;
     seen.add(q.id);
     const after = AFTER_PLAN.has(q.id);
     if (after && !planned) continue;
     if (q.id === "orderFindings" && !s.apps.historyRead) continue;
-    if (s.asked.includes(q.id)) continue;
+    if (done(q.id, s)) continue;
     const heard = s.heard[q.id] || undefined;
     const item: Missing = { id: q.id, what: WHAT[q.id] ?? q.id, critical: "blocks_first_task", ask: askOf(q, s, heard), ...(heard ? { heard: cut(heard, HEARD_MAX) } : {}) };
-    if (after || q.default !== undefined) other.push({ ...item, critical: "improves", ...(q.assume ? { default: q.assume } : {}) });
+    if (s.skipped.includes(q.id)) skipped.push({ ...item, critical: planned ? "improves" : "later" });
+    else if (after || q.default !== undefined) other.push({ ...item, critical: "improves", ...(q.assume ? { default: q.assume } : {}) });
     else blocking.push(item);
   }
   if (planned && !groceryAsked(s)) other.sort((a, b) => Number(AFTER_PLAN.has(b.id)) - Number(AFTER_PLAN.has(a.id)));
-  const missing = [...blocking.map((m, i) => (i < NOW_MAX ? m : { ...m, critical: "later" as const })), ...other];
+  const missing = [...blocking.map((m, i) => (i < NOW_MAX ? m : { ...m, critical: "later" as const })), ...(planned ? [...skipped, ...other] : [...other, ...skipped])];
   const ready = blocking.length === 0;
   const stage = stageOf(s, ready, today);
   const next = nextOf(s, stage, blocking, today);
@@ -167,7 +174,7 @@ function stageOf(s: Snapshot, ready: boolean, today: string): Stage {
 function nextOf(s: Snapshot, stage: Stage, blocking: Missing[], today: string): string | undefined {
   if (stage === "asking") {
     const now = blocking.slice(0, NOW_MAX).map((m) => m.id);
-    return `Ask ${now.length > 1 ? "these" : "this"} now, in the app's words (recall form where something was heard): ${now.join(", ")}. After each reply, call apply_setup with the setup chat so far`;
+    return `Ask ${now.length > 1 ? "these" : "this"} now, in the app's words (recall form where something was heard): ${now.join(", ")}. After each reply, call apply_setup with the setup chat so far; answered with nothing to save: set_answered { ids }; they skip it: set_answered { ids, skipped: true }`;
   }
   if (stage === "first_task") return `Do the first task now, in this turn: make_plan { from: "${today}", days: ${FIRST_PLAN_DAYS} }; send its message as it is`;
   if (stage === "feedback") {
@@ -197,7 +204,9 @@ export function statusHousehold(h: unknown): StatusHousehold {
   const gb = fact(h, "groceriesBy");
   const weekly = arr(fact(h, "weekly")).filter(isObject).filter((w) => str(w.person))
     .map((w) => ({ person: str(w.person), where: str(w.where) || "home", weekdays: daysOf(w.weekdays) as string[] }));
-  return { people, hasCook: cooks.length > 0, cookName: cooks.map((c) => str(c.name)).find(Boolean) ?? null,
+  const cookSaid = cooks.map((c) => [str(c.name), arr(c.days).map(str).join(", ") || str(c.days), arr(c.times).map(str).join(", ") || str(c.times), arr(c.meals).map(str).join(", ")]
+    .filter(Boolean).join(", ")).filter(Boolean).join("; ");
+  return { people, hasCook: cooks.length > 0, cookSaid, cookName: cooks.map((c) => str(c.name)).find(Boolean) ?? null,
     groceriesBy: Array.isArray(gb) ? gb.length > 0 : !!str(gb), weekly };
 }
 
@@ -229,6 +238,7 @@ export function readSnapshot(db: Db, household: unknown): Snapshot {
   const hh = statusHousehold(household);
   if (!hh.hasCook && h.cook_name) hh.cookName = h.cook_name;
   const slots = listSlots(db), rules = listRules(db);
+  const people = db.select().from(people_t).where(eq(people_t.active, 1)).all();
   const meals = state.meals ?? {};
   const mealOf = (name: string) => Object.entries(meals).find(([k]) => same(k, name))?.[1] ?? "";
   const kids = hh.people.filter((p) => p.group === "child").map((p) => p.name);
@@ -237,39 +247,75 @@ export function readSnapshot(db: Db, household: unknown): Snapshot {
   const skips = slots.flatMap((s) => s.skip_days.map((d) => `${s.name} ${d.skip === "eaten_out" ? "eaten out" : "ordered in"} ${daysSaid([d.day])}`));
   const subs = db.select({ name: items_t.name, by: items_t.subscription }).from(items_t).where(isNotNull(items_t.subscription)).all();
   const named = [savedSetting(db, "grocery_app"), savedSetting(db, "fallback_app")].filter((x): x is string => !!x && x !== "none");
-  const heard: Record<string, string> = {
+  // What is saved for each question, from the rows it fills (apply_setup's read or a typed tool's write).
+  const dishesOf = (slot: string) => listLibrary(db).filter((d) => same(d.slot, slot) && d.origin !== "planner_suggested" && !d.suggested).map((d) => d.name);
+  const mealSaved = (slot: string) => mealOf(slot) || dishesOf(slot).slice(0, 6).join(", ");
+  const facts: Record<string, string> = {
     lunchWhere: [...new Set((state.weekday_lunch ?? []).map((w) => w.quote).filter(Boolean))].join("; "),
     cook, cookTime: h.cook_time_limit ?? "",
     otherDays: [...(state.family_cooks ?? []).map((f) => f.quote), ...skips].filter(Boolean).join("; "),
     childSame: childOwn.join(", "),
-    familyBreakfast: mealOf("Breakfast"), familyLunch: mealOf("Lunch"), familyDinner: mealOf("Dinner"),
-    childMeals: childOwn.map((n) => (mealOf(n) ? `${n}: ${mealOf(n)}` : "")).filter(Boolean).join("; "),
-    differently: rules.map((r) => `${r.who ?? "Everyone"}: ${ruleSaid(r)}`).join("; "),
+    familyBreakfast: mealSaved("Breakfast"), familyLunch: mealSaved("Lunch"), familyDinner: mealSaved("Dinner"),
+    childMeals: childOwn.map((n) => (mealSaved(n) ? `${n}: ${mealSaved(n)}` : "")).filter(Boolean).join("; "),
+    differently: [...rules.map((r) => `${r.who ?? "Everyone"}: ${ruleSaid(r)}`),
+      ...people.filter((p) => p.diet || p.allergies || p.dislikes).map((p) => `${p.name}: ${[p.diet, p.allergies && `allergy ${p.allergies}`, p.dislikes && `not ${p.dislikes}`].filter(Boolean).join(", ")}`)].join("; "),
     subscriptions: subs.map((x) => `${x.name} (${x.by})`).join(", "),
     apps: [...new Set([...named, ...view.connected_apps])].map(appName).join(", "),
+    mainApp: named.length ? appName(named[0]) : "",
+    connectLater: view.connected_apps.map(appName).join(", "),
   };
+  // What Flock's household facts already say, for a question not saved yet: asked in its recall form.
+  const heard: Record<string, string> = { cook: hh.cookSaid };
   const saved = [
-    ...Object.entries(meals).filter(([, v]) => v).map(([k, v]) => `${k}: ${v}`),
+    ...slots.filter((x) => mealSaved(x.name)).map((x) => `${x.name}: ${mealSaved(x.name)}`),
     ...(cook ? [cook] : []),
-    ...rules.map((r) => `${r.who ?? "Everyone"}: ${ruleSaid(r)}`),
+    ...(facts.differently ? facts.differently.split("; ") : []),
     ...(view.connected_apps.length ? [`Grocery apps connected: ${andList(view.connected_apps.map(appName))}`] : named.length ? [`Grocery app: ${appName(named[0])} (not connected yet)`] : []),
   ].map((l) => cut(l, 200));
   const dated = db.select({ date: slot_days.date, created_at: slot_days.created_at }).from(slot_days).where(isNotNull(slot_days.date)).all();
   const planned = [...new Set(dated.map((r) => r.date!))].sort();
   const firstAt = dated.map((r) => r.created_at).filter((x): x is string => !!x).sort()[0] ?? null;
-  return { household: hh, asked: state.asked ?? [], heard, saved, apps: { named, connected: view.connected_apps, historyRead: Object.keys(view.history_synced).length > 0 },
+  return { household: hh, facts, answered: list<string>(h.setup_answered), skipped: list<string>(h.setup_skipped), heard, saved, apps: { named, connected: view.connected_apps, historyRead: Object.keys(view.history_synced).length > 0 },
     childOwn, planned, feedback: feedbackSince(db, firstAt), asks: state.asks ?? [] };
 }
 
 // ── The route ──
 
-export function mountSetupStatusRoute(hono: Hono<any>, db: Db, _emit: Emit, opts: { household?: () => Promise<unknown>; now?: () => Date } = {}) {
+export function mountSetupStatusRoute(hono: Hono<any>, db: Db, emit: Emit, opts: { household?: () => Promise<unknown>; now?: () => Date } = {}) {
   const write = writeRoutes(hono);
+  const today = () => todayStr((opts.now ?? (() => new Date()))());
+  const status = async () => setupStatus(readSnapshot(db, opts.household ? await opts.household().catch(() => null) : null), today());
   // status { person? }: the setup's checklist (the Butler's setup reads it every turn). The household's status is the same for
   // everyone in it.
   write("/api/setup/status", async (b) => {
     if (b.person !== undefined && b.person !== null && typeof b.person !== "string") refuse("person must be a name");
-    const household = opts.household ? await opts.household().catch(() => null) : null;
-    return { body: setupStatus(readSnapshot(db, household), todayStr((opts.now ?? (() => new Date()))())) };
+    return { body: await status() };
+  });
+
+  // set_answered { ids, skipped?, remove? }: setup questions answered with nothing to save ("we all eat the same", "no
+  // allergies"), so they are done; skipped: true, ones the family wants to leave for now: they never block, and are asked once
+  // more after the first plan (skipped again then: done). remove: true takes them back.
+  const IDS = [...new Set(QUESTIONS.map((q) => q.id))];
+  write("/api/setup/answered", async (b, by) => {
+    const ids = Array.isArray(b.ids) && b.ids.length && b.ids.every((x) => IDS.includes(x as string)) ? b.ids as string[]
+      : refuse(`ids must be a list of the setup's question ids: ${IDS.join(", ")}`);
+    if (b.skipped !== undefined && typeof b.skipped !== "boolean") refuse("skipped must be true or false");
+    const h = getHouse(db);
+    let answered = list<string>(h.setup_answered), skipped = list<string>(h.setup_skipped);
+    if (b.remove === true) { answered = answered.filter((x) => !ids.includes(x)); skipped = skipped.filter((x) => !ids.includes(x)); }
+    else if (b.skipped === true) {
+      // The second skip, once the first plan was made (the question was offered once more): done.
+      const planned = !!db.select({ id: slot_days.id }).from(slot_days).where(isNotNull(slot_days.date)).limit(1).get();
+      for (const id of ids) {
+        if (planned && skipped.includes(id)) { skipped = skipped.filter((x) => x !== id); answered = [...new Set([...answered, id])]; }
+        else skipped = [...new Set([...skipped, id])];
+      }
+    } else { answered = [...new Set([...answered, ...ids])]; skipped = skipped.filter((x) => !ids.includes(x)); }
+    commit(db, emit, (tx, ch) => {
+      tx.update(house_t).set({ setup_answered: JSON.stringify(answered), setup_skipped: JSON.stringify(skipped), updated_at: new Date().toISOString(), updated_by: by })
+        .where(eq(house_t.id, h.id)).run();
+      ch.push(["house", h.id, "update", by]);
+    });
+    return { body: { ok: true, answered, skipped, status: await status() } };
   });
 }

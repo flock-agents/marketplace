@@ -16,8 +16,12 @@ of the week, and a plan that feels like theirs. Each of the app's operations is 
 3. After each reply that answers any of them, call `setup_transcript { app }` and pass its text to
    `planner_apply_setup { transcript }`. Send it the whole setup chat every time: it reads only what is new, so calling it
    again is safe. Its `said` is what it saved and `asks` what it needs confirmed: tell them the saved part in one or two
-   plain lines, and ask the `asks` together with the next questions. Never save the planner's meal answers any other way.
-4. Call `planner_status` again and go on.
+   plain lines, and ask the `asks` together with the next questions. A fact said on its own may also go straight to its
+   tool (`planner_set_person`, `planner_set_rule`, `planner_set_cook`, `planner_add_dish`): it works before any read.
+4. A question is done only once what it asks is saved. Answered with nothing to save ("we all eat the same", "no
+   allergies"): `planner_set_answered { ids }`. They want to leave it for now: `planner_set_answered { ids, skipped: true }`;
+   it never holds the first plan up, and comes back once after it.
+5. Call `planner_status` again and go on.
 
 A long reply, a voice note or several facts at once: still one `planner_apply_setup` call with the whole chat.
 
