@@ -152,7 +152,7 @@ describe("set_slot_day: a one-off change", () => {
 });
 
 describe("a re-plan never overwrites an edited slot-day", () => {
-  it("set_rule re-plans the failing slot-days only; the family's own meal with the dish stays as they set it", async () => {
+  it("set_rule answers the failing slot-days as stale, no model call; make_plan { meals } plans only those again; the family's own meal stays", async () => {
     const k = await planned({ has: { Rajma: ["dairy"], Chole: ["dairy"] } });
     // The family set Wednesday's lunch themselves, with chole.
     await k.op("set_slot_day", { date: WED, slot: "Lunch", dishes: ["Chole", "Rice"] });
@@ -172,7 +172,18 @@ describe("a re-plan never overwrites an edited slot-day", () => {
     k.f().reset();
     const r = await k.op("set_rule", { hard: true, what: "avoid", items: ["dairy"], quote: "no dairy at home now" });
     expect(r.ok).toBe(true);
-    expect(r.replanned.map((x: any) => `${x.date}|${x.slot}`).sort()).toEqual(failing);
+    expect(k.f().calls).toEqual([]);
+    expect(r.timing.model_calls).toBe(0);
+    expect(r.replanned).toEqual([]);
+    expect(r.stale.map((x: any) => `${x.date}|${x.slot}`).sort()).toEqual(failing);
+    expect(r.stale.every((x: any) => x.why === "fails")).toBe(true);
+    expect(r.replan).toContain("make_plan { meals: stale }");
+    expect(changed(before, k.snapshot())).toEqual([]);
+    const again = await k.op("make_plan", { meals: r.stale });
+    expect(again.ok).toBe(true);
+    expect(again.replanned.map((x: any) => `${x.date}|${x.slot}`).sort()).toEqual(failing);
+    expect(again.message).toContain("Updated the plan:");
+    expect(again.timing.model_calls).toBe(k.f().calls.length);
     expect(changed(before, k.snapshot())).toEqual(failing);
     expect(k.dishesAt(WED, "Lunch")).toEqual(["Chole", "Rice"]);
     for (const key of failing) { const [d, slot] = key.split("|"); for (const x of ["Rajma", "Chole"]) expect(k.dishesAt(d, slot)).not.toContain(x); }
@@ -180,18 +191,24 @@ describe("a re-plan never overwrites an edited slot-day", () => {
 });
 
 describe("set_rule", () => {
-  it("a rule with a tag no dish was read for: every library dish is read for it first, then only the dishes that have it re-planned", async () => {
-    const k = await planned({ has: { "Palak paneer": ["mushroom"] } });
+  it("a rule with a tag no dish was read for: its meals are stale to check; make_plan { meals } reads them in one batch, then plans again only the ones that have it (a dish the catalog knows is not asked)", async () => {
+    const k = await planned({ has: { Kadhi: ["mushroom"] } });
     const before = k.snapshot();
-    const days = WEEK.filter((d) => k.dishesAt(d, "Dinner").includes("Palak paneer"));
+    const days = WEEK.filter((d) => k.dishesAt(d, "Lunch").includes("Kadhi"));
     const r = await k.op("set_rule", { hard: true, what: "avoid", who: "kabir", items: ["Mushroom"], quote: "Kabir can't have mushrooms" });
     expect(r.rule.who).toBe("Kabir");
     expect(r.rule.items).toEqual(["mushroom"]);
+    expect(k.f().calls).toEqual([]);
+    expect(days.length).toBeGreaterThan(0);
+    expect(r.stale.length).toBeGreaterThan(days.length);
+    expect(r.stale.every((x: any) => x.why === "check")).toBe(true);
+    const again = await k.op("make_plan", { meals: r.stale });
     expect(k.f().contains()).toHaveLength(1);
     expect(k.f().contains()[0].user.tags).toEqual(["mushroom"]);
-    expect(getLibraryDish(k.kit.db, "Palak paneer", "Dinner")!.contains).toContain("mushroom");
+    expect(getLibraryDish(k.kit.db, "Kadhi", "Lunch")!.contains).toContain("mushroom");
     expect(getLibraryDish(k.kit.db, "Poha", "Breakfast")!.contains_read).toContain("mushroom");
-    expect(changed(before, k.snapshot())).toEqual(days.map((d) => `${d}|Dinner`).sort());
+    expect(again.replanned.map((x: any) => `${x.date}|${x.slot}`).sort()).toEqual(days.map((d) => `${d}|Lunch`).sort());
+    expect(changed(before, k.snapshot())).toEqual(days.map((d) => `${d}|Lunch`).sort());
   });
 
   it("a saved \"no rice at night\" rule holds the kind and the ingredient", async () => {
@@ -253,7 +270,8 @@ describe("set_rule", () => {
   it("a fast with nothing to eat takes the person off the slot-days it holds on, re-planned", async () => {
     const k = await planned();
     const r = await k.op("set_rule", { hard: true, what: "fasting", who: "Asha", days: ["Thu"], slots: ["Lunch"], fasting_food: [], quote: "Asha fasts on Thursday till evening" });
-    expect(r.replanned).toEqual([{ date: "2026-12-03", slot: "Lunch" }]);
+    expect(r.stale).toEqual([{ date: "2026-12-03", slot: "Lunch", why: "fast" }]);
+    expect((await k.op("make_plan", { meals: r.stale })).replanned).toEqual([{ date: "2026-12-03", slot: "Lunch" }]);
     expect(k.at("2026-12-03", "Lunch")!.people).toEqual(["Ravi", "Kabir"]);
   });
 
@@ -294,14 +312,14 @@ describe("set_slot", () => {
 });
 
 describe("add_dish", () => {
-  it("a dish the family has: family_added, eaten (not untried), what it contains read before it answers", async () => {
+  it("a dish the family has: family_added, eaten (not untried), nothing read (the next plan reads it with the rest)", async () => {
     const k = await home({ has: { "Egg curry": ["egg"] } });
     commit(k.kit.db, k.kit.emitChange, (tx, ch) => { addRule(tx, { hard: true, what: "avoid", items: ["mushroom"], quote: "no mushrooms" }, "app", ch); });
     const r = await k.op("add_dish", { name: "Egg curry", slot: "lunch", frequency: "2 a week", days: ["Tue", "Fri"] });
     expect(r.ok).toBe(true);
-    expect(r.dish).toMatchObject({ name: "Egg curry", slot: "Lunch", origin: "family_added", untried: false, suggested: false, frequency: "2/week", days: ["Tue", "Fri"], contains: ["egg"] });
-    expect([...r.dish.contains_read].sort()).toEqual([...READ, "mushroom"].sort());
-    expect(k.f().contains()).toHaveLength(1);
+    expect(r.dish).toMatchObject({ name: "Egg curry", slot: "Lunch", origin: "family_added", untried: false, suggested: false, frequency: "2/week", days: ["Tue", "Fri"] });
+    expect(k.f().calls).toEqual([]);
+    expect(r.timing.model_calls).toBe(0);
   });
 
   it("from a reel: untried, the link its video; a dish they already eat stays eaten", async () => {

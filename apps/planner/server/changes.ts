@@ -6,8 +6,10 @@
 //
 //   set_slot        { name, kind?, addon_of?, usual_people?, days?, skip_days?, order?, remove? }
 //   set_slot_day    { date, slot, people?, add_people?, remove_people?, guests?, occasion?, new_dishes_allowed?, skip?, dishes? }
-//   add_dish        { name, slot, frequency?, days?, quote?, link? }
+//   add_dish        { name, slot, frequency?, days?, quote?, link? }   (nothing read: the next plan reads it with the rest)
 //   set_rule        { id?, hard?, what?, who?, slots?, days?, items?, to?, frequency?, per_meal?, fasting_food?, quote?, remove? }
+//                   saved and answered at once, no model call: the meals it may change come back as `stale`, planned again
+//                   once all of the family's changes are in by make_plan { meals: stale } (POST /api/plan/meals)
 //   set_setting     { new_dishes_per_week }
 //   record_made     { date, slot, dishes }
 //   record_feedback { date, slot, dish, made, liked?, again? }, or before it is cooked { date, slot, dish, answer: ok | swap | dont_like },
@@ -15,7 +17,7 @@
 import type { Context, Hono } from "hono";
 import { asc, eq, gte } from "drizzle-orm";
 import { people as people_t, slot_dishes, slot_days } from "./db/schema";
-import { BASE_TAGS, NEW_DISHES_CHOICES, RULE_WHATS, SKIPS, SLOT_KINDS, SLOT_ORDER, UNTRIED_MAX_OFFERS, type RuleWhat, type Skip, type SlotKind } from "./db/constants";
+import { NEW_DISHES_CHOICES, RULE_WHATS, SKIPS, SLOT_KINDS, SLOT_ORDER, UNTRIED_MAX_OFFERS, type RuleWhat, type Skip, type SlotKind } from "./db/constants";
 import { addDays, mondayOf, todayStr, weekdayOf, type Weekday } from "./dates";
 import { dishKey } from "./dishText";
 import { dateOf, flag } from "./meals";
@@ -24,7 +26,7 @@ import type { ModelCall } from "./model";
 import { INGREDIENT_SCHEMA, INGREDIENT_SYSTEM, ingredientsFrom, makePlan, OP_BUDGET_MS, type MakePlanResult } from "./makePlan";
 import { platformPeers, ruleHolds, type PlanDay } from "./planDays";
 import { resolveGives, resolveTarget, targetsFor } from "./targets";
-import { canonTag, checkSlot, forbidden, notFor, readFor, ruleTags, slotFacts, type Week } from "./planChecks";
+import { canonTag, checkSlot, forbidden, notFor, readFor, ruleUnknowns, slotFacts, type Week } from "./planChecks";
 import { containsRead, frequencyOf } from "./setup";
 import { addRule, commit, getLibraryDish, getSlot, getSlotDay, listLibrary, listRules, listSlotDays, listSlots, newDishesPerWeek, recent, removeRule,
   removeSlot, saveSlotDay, slotHistory, updateLibraryByName, updateRule, upsertLibrary, upsertSlot, type Guest, type Rule, type RuleInput, type Slot,
@@ -40,6 +42,9 @@ const CONTAINS_BUDGET_MS = 90_000;
 export type ChangeDeps = { db: Db; emit: Emit; model: ModelCall; basePath: string; now: () => Date; platform?: () => unknown;
   sqlite?: { query: (q: string) => { get: () => unknown } }; log?: (line: string) => void };
 type Target = { date: string; slot: string };
+/** A meal a rule change may have changed: it fails a rule now (`fails`), a fast holds or held there (`fast`), or a dish of it
+ *  was never read for the rule (`check`: read first, planned again only if it then fails). */
+export type Stale = Target & { why: "fails" | "fast" | "check" };
 /** What a re-plan answers beside the change: the slot-days planned again, the message to send, its check question (asked), or why it could not. */
 export type Replanned = { replanned: Target[]; message?: string; unmet?: string[]; asked?: string[]; planned?: false; say?: string };
 
@@ -150,16 +155,14 @@ async function readContains(deps: ChangeDeps, dishes: { name: string; slot: stri
     }
   });
 }
-/** Every tag the house's rules name, and the base ones. */
-const houseTags = (db: Db) => uniq([...BASE_TAGS, ...ruleTags(listRules(db))].map(canonTag));
 
 // ── The re-check of saved slot-days against the rules (set_rule) ──
 
-/** The saved slot-days from `today` on that the rules as they are now fail: a person left with nothing to eat, a required
- *  item missing, a soft rule kept too often (planChecks' own checks), or a dish nobody at the slot-day may eat. Only
- *  slot-days a re-plan may touch are answered. */
-export function failingSlotDays(db: Db, today: string): Target[] {
-  const out: Target[] = [];
+/** The saved slot-days from `today` on that the rules as they are now fail (`fails`): a person left with nothing to eat, a
+ *  required item missing, a soft rule kept too often (planChecks' own checks), or a dish nobody at the slot-day may eat; and
+ *  (`check`) the others with a dish never read for a hard rule of someone there. Only slot-days a re-plan may touch. */
+export function staleSlotDays(db: Db, today: string): Stale[] {
+  const out: Stale[] = [];
   const rules = listRules(db), library = listLibrary(db), slots = listSlots(db, { all: true });
   for (const week of plannedWeeks(db, today)) {
     const saved = listSlotDays(db, { from: week, to: addDays(week, 6) });
@@ -179,18 +182,19 @@ export function failingSlotDays(db: Db, today: string): Target[] {
       for (const d of mine) {
         const bad = (problems.get(d.date) ?? []).some((x) => !x.soft && (x.kind === "rule" || x.kind === "soft_over"))
           || (d.people.length > 0 && d.dishes.some((x) => notFor(w, d, x).length === d.people.length));
-        if (bad) out.push({ date: d.date, slot: d.slot });
+        if (bad) out.push({ date: d.date, slot: d.slot, why: "fails" });
+        else if (d.dishes.some((x) => ruleUnknowns(w, d, x).length)) out.push({ date: d.date, slot: d.slot, why: "check" });
       }
     }
   }
   return out;
 }
 /** The saved slot-days from `today` on where a fasting rule holds for someone there (its people change with it). */
-function fastingSlotDays(db: Db, today: string, r: Rule): Target[] {
+function fastingSlotDays(db: Db, today: string, r: Rule): Stale[] {
   if (r.what !== "fasting") return [];
   const slots = listSlots(db, { all: true });
   return listSlotDays(db, { from: today }).filter((d) => replannable(d, today) && ruleHolds(r, d.date!, slots.find((s) => same(s.name, d.slot)), d.slot, slots)
-    && (!r.who || d.people.some((p) => same(p, r.who!)) || getSlot(db, d.slot)?.usual_people.length === 0)).map((d) => ({ date: d.date!, slot: d.slot }));
+    && (!r.who || d.people.some((p) => same(p, r.who!)) || getSlot(db, d.slot)?.usual_people.length === 0)).map((d) => ({ date: d.date!, slot: d.slot, why: "fast" as const }));
 }
 
 // ── The routes ──
@@ -296,11 +300,22 @@ export function mountChangeRoutes(hono: Hono<any>, deps: Omit<ChangeDeps, "now">
       // The family's own dish now, not a suggestion; one named in setup keeps its origin.
       ...(had?.origin === "setup_named" ? {} : { origin: "family_added" as const }), suggested: false,
       ...(link ? { video_url: link, ...(had && !had.untried ? {} : { untried: true }) } : had ? {} : { untried: false }) }, by, ch));
-    await readContains(d, [{ name: row.name, slot: row.slot }], houseTags(db));
+    // What it contains is read by the next plan, with every other dish not read yet, in one batch (perf, 27 Nov).
     return { body: { ok: true, dish: getLibraryDish(db, row.name, row.slot) } };
   });
 
-  // set_rule: a food rule added, changed (by its id) or taken away; this week's slot-days re-checked, the failing ones planned again.
+  /** What a rule change answers about the plan: the meals it may change, each once, and how to plan them again. */
+  const staleAnswer = (targets: Stale[]) => {
+    const rank = { fast: 0, fails: 1, check: 2 } as const;
+    const by = new Map<string, Stale>();
+    for (const t of targets) { const k = `${t.date}|${t.slot.toLowerCase()}`, had = by.get(k); if (!had || rank[t.why] < rank[had.why]) by.set(k, t); }
+    const stale = [...by.values()].sort((a, b) => a.date.localeCompare(b.date));
+    if (!stale.length) return { replanned: [] };
+    return { replanned: [], stale, replan: "Plan these meals again once the family's changes are all saved: one make_plan { meals: stale } for every change's stale meals together, then send its message." };
+  };
+
+  // set_rule: a food rule added, changed (by its id) or taken away: saved at once, no model call (perf, 27 Nov: a rule took
+  // 19 s); the meals it may change are answered as stale, for make_plan { meals } after all of the family's changes.
   write("/api/rules", async (b, by) => {
     const id = b.id === undefined ? null : name(b.id, "id");
     const before = id ? listRules(db).find((r) => r.id === id) ?? null : null;
@@ -308,7 +323,7 @@ export function mountChangeRoutes(hono: Hono<any>, deps: Omit<ChangeDeps, "now">
     if (b.remove === true) {
       if (!before) refuse("remove needs the rule's id");
       commit(db, emit, (tx, ch) => removeRule(tx, before!.id, by, ch));
-      return { body: { ok: true, removed: before, ...(await replan(d, fastingSlotDays(db, today(), before!))) } };
+      return { body: { ok: true, removed: before, ...staleAnswer(fastingSlotDays(db, today(), before!)) } };
     }
     const input: Partial<RuleInput> = {};
     if (b.hard !== undefined) input.hard = flag(b.hard, "hard");
@@ -341,11 +356,23 @@ export function mountChangeRoutes(hono: Hono<any>, deps: Omit<ChangeDeps, "now">
     if (merged.what === "swap" && !merged.to) refuse("a swap needs to: what goes in place of its items");
     if (["avoid", "only", "swap", "require"].includes(merged.what!) && !merged.items?.length) refuse(`a ${merged.what} rule needs items: the tags it names`);
     const rule = commit(db, emit, (tx, ch) => before ? updateRule(tx, before.id, input, by, ch)! : addRule(tx, input as RuleInput, by, ch));
-    // What the dishes contain for the rule's tags, read for every dish of the library first (unknown would fail closed).
-    const tags = uniq([...forbidden(rule), ...(rule.items ?? []), ...(rule.to ? [rule.to] : [])].map(canonTag)).filter(Boolean);
-    if (tags.length) await readContains(d, listLibrary(db).map((x) => ({ name: x.name, slot: x.slot })), tags);
-    const targets = [...failingSlotDays(db, today()), ...fastingSlotDays(db, today(), rule), ...(before ? fastingSlotDays(db, today(), before) : [])];
-    return { body: { ok: true, rule, ...(await replan(d, targets)) } };
+    return { body: { ok: true, rule, ...staleAnswer([...staleSlotDays(db, today()), ...fastingSlotDays(db, today(), rule), ...(before ? fastingSlotDays(db, today(), before) : [])]) } };
+  });
+
+  // make_plan { meals: [{ date, slot, why? }] }: those meals planned again (a rule change's stale ones), every other kept. Their
+  // dishes never read for a hard rule are read first, in one batch; a meal only to `check` is planned again only if it then fails.
+  write("/api/plan/meals", async (b) => {
+    if (!Array.isArray(b.meals) || !b.meals.length) refuse("meals must be a list of { date, slot }: the stale meals a change answered");
+    const given = (b.meals as unknown[]).map((m, i) => {
+      if (!isObject(m)) return refuse(`meals[${i}] must be { date, slot }`);
+      return { date: dateOf(m.date, `meals[${i}].date`), slot: slotNamed(db, m.slot, `meals[${i}].slot`).name, check: m.why === "check" };
+    }).filter((t) => t.date >= today());
+    const tags = uniq(listRules(db).filter((r) => r.hard).flatMap(forbidden).map(canonTag));
+    const dishes = given.flatMap((t) => (getSlotDay(db, t.date, t.slot)?.dishes ?? []).map((x) => ({ name: x.dish, slot: t.slot })));
+    if (tags.length && dishes.length) await readContains(d, dishes, tags);
+    const failing = given.some((t) => t.check) ? new Set(staleSlotDays(db, today()).filter((x) => x.why === "fails").map((x) => `${x.date}|${x.slot.toLowerCase()}`)) : new Set<string>();
+    const targets = given.filter((t) => !t.check || failing.has(`${t.date}|${t.slot.toLowerCase()}`)).map(({ date, slot }) => ({ date, slot }));
+    return { body: { ok: true, ...(await replan(d, targets)) } };
   });
 
   // set_setting { new_dishes_per_week }: through the kit's settings route, with its check and change log.

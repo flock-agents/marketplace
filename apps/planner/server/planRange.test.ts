@@ -100,7 +100,7 @@ describe("make_plan from a date", () => {
     expect((await k.op("make_plan", { from: SAT, days: 0 })).error).toContain("days must be a whole number from 1 to 14");
     expect((await k.op("make_plan", { from: SAT, days: 15 })).error).toContain("days must be a whole number from 1 to 14");
     expect((await k.op("make_plan", { from: "2026-11-20", days: 3 })).error).toContain("is over");
-    expect((await k.op("make_plan", { from: SAT, days: 3, week_start: MON })).error).toContain("not both");
+    expect((await k.op("make_plan", { from: SAT, days: 3, week_start: MON })).error).toContain("send one of");
     expect((await k.op("make_plan", {})).error).toContain("from (YYYY-MM-DD) and days");
   });
 

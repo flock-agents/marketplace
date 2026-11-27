@@ -91,13 +91,13 @@ async function home(o: { people?: [string, string][]; slots?: SlotInput[]; lib?:
 const STAPLES = ["Rice", "Phulka"];
 
 describe("make_plan: the week filled by code from the templates", () => {
-  it("no model call plans a meal: only each day's ingredients are asked; every slot-day saved planned, with ingredients; the week by day in the message", async () => {
+  it("no model call plans a meal: only the dishes' ingredients are asked, once for the week; every slot-day saved planned, with ingredients; the week by day in the message", async () => {
     const k = await home();
     const f = fakeModel();
     const lines: string[] = [];
     const r = await k.plan(f.model, { log: (l) => lines.push(l) });
     if (!r.ok) throw new Error(r.say);
-    expect(f.calls.map((c) => c.req.purpose)).toEqual(Array(7).fill("meal plan: a day's ingredients"));
+    expect(f.calls.map((c) => c.req.purpose)).toEqual(["meal plan: the dishes' ingredients"]);
     expect(f.days().every((c) => c.req.tier === "balanced" && c.req.system === INGREDIENT_SYSTEM)).toBe(true);
     expect(k.week()).toHaveLength(21);
     for (const d of k.week()) {
@@ -522,14 +522,14 @@ describe("make_plan: plan and ask (one meaning model, Task 10)", () => {
   const FAM: [string, string][] = [["Asha", "adult"], [GS, "elder"], ["Agastya", "child"]];
   const NO_EGG: RuleInput = { hard: true, what: "no_eggs", who: GS, quote: "Dad doesn't eat egg" };
 
-  it("no careful read: one fast ingredients call a day, and unknowns asked in the one question", async () => {
+  it("no careful read: one ingredients call for the week, and unknowns asked in the one question", async () => {
     const k = await home({ people: FAM, rules: [NO_EGG], slots: [MAIN[0], { name: "Lunch", kind: "main", order: 30, templates: [T({ kind: "Rice" }, { items: ["Kadhi"] })] }, MAIN[2]],
       library: [{ name: "Kadhi", slot: "Lunch", kind: "Rice curry", contains: [], contains_read: [] }] });
     const f = fakeModel();
     const r = await k.plan(f.model);
     if (!r.ok) throw new Error(r.say);
     expect(f.calls.map((c) => c.req.purpose)).not.toContain("meal plan: what dishes contain, carefully (allergies)");
-    expect(f.days()).toHaveLength(7);
+    expect(f.days()).toHaveLength(1);
     expect(f.calls.every((c) => c.req.tier === "balanced")).toBe(true);
     expect(k.at(MON, "Lunch")!.dishes.find((x) => x.dish === "Kadhi")!.not_for).toEqual([]);
     expect(r.asked).toHaveLength(1);
@@ -735,14 +735,27 @@ describe("make_plan: failures", () => {
     expect(k.week()).toHaveLength(0);
   });
 
-  it("a day's ingredients are asked once more for what was left out, then saved without them and named", async () => {
+  it("the ingredients are asked once more for what was left out, then saved without them and named on each of its days", async () => {
     const k = await home();
-    const f = fakeModel({ day: (u) => (u.date === MON ? { dishes: [] } : ingredients(u)) });
+    const f = fakeModel({ day: (u) => ({ dishes: (ingredients(u) as any).dishes.filter((d: any) => d.slot !== "Breakfast") }) });
     const r = await k.plan(f.model);
-    expect(f.days().filter((c) => c.user.date === MON)).toHaveLength(2);
+    expect(f.days()).toHaveLength(2);
+    expect(f.days()[1].user.dishes.every((d: any) => d.slot === "Breakfast")).toBe(true);
     if (!r.ok) throw new Error(r.say);
-    expect(r.no_ingredients).toEqual([...k.dishesAt(MON, "Breakfast").map((x) => `Mon Breakfast: ${x}`), ...k.dishesAt(MON, "Lunch").map((x) => `Mon Lunch: ${x}`),
-      ...k.dishesAt(MON, "Dinner").map((x) => `Mon Dinner: ${x}`)]);
+    const breakfasts = WEEK.flatMap((date) => k.dishesAt(date, "Breakfast").map((x) => ({ date, x })));
+    expect([...r.no_ingredients!].sort()).toEqual(breakfasts.map(({ date, x }) => `${["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"][WEEK.indexOf(date)]} Breakfast: ${x}`).sort());
+    expect(k.at(MON, "Lunch")!.dishes.every((d: any) => d.ingredients.length > 0)).toBe(true);
+  });
+
+  it("a dish on days with fewer people takes its share of the amounts", async () => {
+    const k = await home();
+    const f = fakeModel({ day: (u) => ({ dishes: u.dishes.map((d: any) => ({ slot: d.slot, name: d.name, ingredients: [{ item: "atta", amount: 300, unit: "g", tags: [] }] })) }) });
+    const r = await k.plan(f.model);
+    if (!r.ok) throw new Error(r.say);
+    for (const d of k.week()) for (const x of d.dishes) {
+      const asked = f.days()[0].user.dishes.find((y: any) => y.slot === d.slot && y.name === x.dish);
+      expect(x.ingredients[0].amount).toBeCloseTo(300 * d.people.length / asked.people, 1);
+    }
   });
 
   it("make_plan needs a Monday, a family and the slots; two runs for one week at once are one run; with no model the week is still planned", async () => {
@@ -755,7 +768,7 @@ describe("make_plan: failures", () => {
     const f = fakeModel({ wait: 5 });
     const [a, b] = await Promise.all([k.plan(f.model), k.plan(f.model)]);
     expect(a).toEqual(b);
-    expect(f.days()).toHaveLength(7);
+    expect(f.days()).toHaveLength(1);
     // Flock's op, no model to ask: planned by code, the ingredients named as missing.
     const r = await k.op("make_plan", { week_start: MON, household: { "household.weekly": [] } });
     expect(r.ok).toBe(true);
