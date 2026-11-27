@@ -201,6 +201,14 @@ export function checkMealShape(templates: readonly MealTemplate[], ctx: { slot: 
   return errs;
 }
 
+/** A meal's plain plates (the kinds of each, as a home kitchen has that meal): what is planned where nothing of the family's is
+ *  known, or nothing of theirs can be eaten. `meal`: the catalog meal (breakfast, lunch, dinner, tiffin, snack). */
+export function plainPlates(meal: string | null): string[][] {
+  if (meal === "breakfast" || meal === "tiffin") return [["Poha"], ["Upma"], ["Idli"], ["Paratha"]];
+  if (meal === "snack") return [["Fruit"], ["Chaat"], ["Sundal"]];
+  return [["Roti", "Dal", "Sabzi"], ["Rice", "Dal", "Sabzi"]];
+}
+
 /** The kinds a meal has, derived each run from its templates, never stored: staple from the catalog, own = not a catalog kind,
  *  subs = the sub-kinds its parts name. A linked part's kind is the other meal's, not this one's. */
 export function mealKinds(templates: readonly MealTemplate[]): MealKind[] {

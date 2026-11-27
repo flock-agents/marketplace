@@ -17,7 +17,7 @@ import { INSTEAD_STEP, SLOT_ORDER } from "./db/constants";
 import { todayStr, type Weekday } from "./dates";
 import { dishKey } from "./dishText";
 import { getHouse, type Db } from "./family";
-import { bareDish, bareWord, catalogKind, checkMealShape, isItemsPart, isKindPart, matchDish, norm, regionalWordOf, type KindPart, type MealTemplate, type TemplatePart } from "./kinds";
+import { bareDish, bareWord, catalogKind, checkMealShape, isItemsPart, isKindPart, matchDish, norm, plainPlates, regionalWordOf, type KindPart, type MealTemplate, type TemplatePart } from "./kinds";
 import { isDropped, slotFacts } from "./planChecks";
 import { mealOf as setupMealOf } from "./setup";
 import { commit, listLibrary, listRules, listSlots, removeLibrary, slotHistory, updateRule, upsertSlot, type LibraryDish, type Slot, type SlotDay } from "./slotStore";
@@ -94,10 +94,7 @@ export function deriveTemplates(s: Slot, plates: string[][], library: LibraryDis
     return ts.length ? ts : staple.length ? [{ parts: staple }] : [];
   }
   // Nothing of theirs (they said to suggest some): a plain plate of the meal.
-  const k = (...xs: string[]): MealTemplate => ({ parts: xs.map((kind) => ({ kind })) });
-  if (meal === "breakfast" || meal === "tiffin") return [k("Poha"), k("Upma"), k("Idli"), k("Paratha")];
-  if (meal === "snack") return [k("Fruit"), k("Chaat"), k("Sundal")];
-  return [k("Roti", "Dal", "Sabzi"), k("Rice", "Dal", "Sabzi")];
+  return plainPlates(meal).map((kinds) => ({ parts: kinds.map((kind) => ({ kind })) }));
 }
 
 /** A plain plate of a meal (its catalog meal's usual shapes), for a meal the family knows none of their dishes for and said to
