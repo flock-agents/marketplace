@@ -242,7 +242,8 @@ describe("plan and feedback", () => {
 });
 
 describe("the setup reader knows the planner's own people", () => {
-  const RICE = { rules: [{ hard: true, what: "avoid", who: "Appa", items: ["rice"], slots: ["Dinner"], quote: "no rice at night" }], unplaced: [] };
+  const RICE = { rules: [{ hard: true, what: "avoid", who: "Appa", items: ["rice"], slots: ["Dinner"], quote: "no rice at night" },
+    { hard: true, what: "fasting", who: "Appa", days: ["Thu"], slots: ["Breakfast", "Lunch"], quote: "He fasts on Thursdays till evening" }], unplaced: [] };
   const appaRule = (k: Awaited<ReturnType<typeof boot>>) => listRules(k.kit.db).find((r) => r.who === "Appa" && r.what === "avoid" && !r.source);
 
   it("a person named in the same reply: what the reader dropped for them is read again once they are saved (run y, 27 Nov: Appa's no rice at night)", async () => {
@@ -250,10 +251,13 @@ describe("the setup reader knows the planner's own people", () => {
       reader: { rules: RICE } });
     const k = await boot({ model: f.model, now: NOW, household: async () => ({ "household.people": [{ name: "Shiva", relation: "self", group: "adult" }] }) });
     const r = await k.op("update", { chat: chat(["m1", "Butler", "Who eats at home, and does anyone eat differently?"],
-      ["m2", "Shiva", "Appa's my dad - he lives with us. He has two phulkas and no rice at night. We have poha, dal and roti."]) });
+      ["m2", "Shiva", "Appa's my dad - he lives with us. He has two phulkas and no rice at night. He fasts on Thursdays till evening then just light dinner. We have poha, dal and roti."]) });
     expect(r.ok).toBe(true);
     expect(f.n("the food rules")).toBe(2);
     expect(appaRule(k)).toBeDefined();
+    // His Thursday fast is a rule of his too (item I): Thursday breakfast and lunch.
+    const fast = listRules(k.kit.db).find((x) => x.who === "Appa" && x.what === "fasting")!;
+    expect([fast.days, fast.slots]).toEqual([["Thu"], ["Breakfast", "Lunch"]]);
     expect(r.confirm.some((q: string) => q.startsWith("Who is Appa"))).toBe(false);
   });
 
