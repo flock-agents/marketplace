@@ -2721,6 +2721,8 @@ describe("apply_setup as the Butler's read", () => {
     const r = await k.op("apply_setup", { transcript: CHAT });
     expect(r.ok).toBe(true);
     expect(JSON.parse(f.of("home")[0].user).household).toEqual(HOUSEHOLD);
+  });
+});
 
 describe("a base said how often or on which days keeps those words (owner, 27 Nov: \"roti every day, rice once a week\")", () => {
   const dish = (name: string, o: Partial<MealDish> = {}): MealDish =>

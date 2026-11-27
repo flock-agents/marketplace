@@ -588,7 +588,7 @@
       },
       {
         "name": "set_person",
-        "description": "Add or change one person who eats at home, found by name. { name, relationship?, group?: child | adult | elder, portions?, diet?, allergies?, dislikes?, targets?, note?, remove?: true }. group is needed for a new person. Keep portions, diet and the rest in the family's own words. Only the fields you send change; null clears one; remove: true takes the person out of the family.",
+        "description": "Add or change one person who eats at home, found by name. { name, relationship?, group?: child | adult | elder, portions?, diet?, allergies?, dislikes?, targets?, usually_home?: false for someone in the family who visits (grandparents), at a meal only on the days they are added, note?, remove?: true }. group is needed for a new person. Keep portions, diet and the rest in the family's own words. Only the fields you send change; null clears one; remove: true takes the person out of the family.",
         "use": "Someone who eats at home was named, or something about them changed: diet, allergies, portions, dislikes.",
         "input": {
           "type": "object",
@@ -662,6 +662,13 @@
             "remove": {
               "type": "boolean",
               "description": "true takes them out of the family"
+            },
+            "usually_home": {
+              "type": [
+                "boolean",
+                "null"
+              ],
+              "description": "false: in the family but not usually home (visits); they are at a meal only on days it adds them"
             }
           },
           "required": [
@@ -965,7 +972,7 @@
       },
       {
         "name": "set_slot_day",
-        "description": "A one-off change to one meal on one day: guests, someone away or joining, an occasion, eating out, or the dishes the family wants. { date, slot, people?: [names] (all of them), add_people?: [names] (a visitor too), remove_people?: [names], guests?: [{ count, rules?: [their food rules in words] }], occasion?: in their words (\"dinner party\"), new_dishes_allowed?: how many new dishes that meal may have, skip?: eaten_out | ordered_in | null (cooked at home again), dishes?: [dish names] }. The meal is marked as the family's change and never planned over; its dishes are planned again for the change unless dishes are given or it is eaten out or ordered in. Answers { ok, slot_day, replanned, message? } (send message word for word) or { ok, slot_day, planned: false, say }.",
+        "description": "A one-off change to one meal on one day: guests, someone away or joining, an occasion, eating out, or the dishes the family wants. { date, slot, people?: [names] (all of them), add_people?: [names] (a visitor too), remove_people?: [names], guests?: [{ count, rules?: [their food rules in words], as?: [the names of the family they are, for a rule kept to when they are here] }], occasion?: in their words (\"dinner party\"), new_dishes_allowed?: how many new dishes that meal may have, skip?: eaten_out | ordered_in | null (cooked at home again), dishes?: [dish names] }. The meal is marked as the family's change and never planned over; its dishes are planned again for the change unless dishes are given or it is eaten out or ordered in. Answers { ok, slot_day, replanned, message?, proposed_rule? } (send message word for word) or { ok, slot_day, planned: false, say }. When an answer has proposed_rule (a dish turned down twice), ask its say to the family once, as it is; on a yes, call proposed_rule.op with proposed_rule.body.",
         "use": "One meal on one day changes: guests, someone away or joining, an occasion, eating out, or the dishes they want.",
         "input": {
           "type": "object",
@@ -1014,6 +1021,13 @@
                       "type": "string"
                     },
                     "description": "Their food rules in words"
+                  },
+                  "as": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "description": "The family members these guests count as, for their rules"
                   }
                 },
                 "required": [
@@ -1182,7 +1196,7 @@
       },
       {
         "name": "set_rule",
-        "description": "Add, change or take away a food rule (an allergy, no onion and garlic, millets twice a week for one person). { id?: the rule's id (to change or take away one; read the rules table), hard?: true for one always kept, what?: veg | egg | no_eggs | avoid | only | swap | require | fasting | cap | note, who?: a person (none: everyone), slots?: [slot names], days?: [\"Mon\", ...], items?: [tags, like \"onion_garlic\", \"peanut\", \"white_rice\"], to?: what a swap puts in place, frequency?: soft only, sometimes | usually | rarely | \"<n>/week\", per_meal?: dishes a meal (cap), fasting_food?: [what they eat when fasting], quote?: the family's own words (needed for a new rule), remove?: true }. The planned meals from today on are checked again and only those that now fail are planned again. Answers { ok, rule, replanned, message? } (send message word for word) or { ok, rule, planned: false, say }.",
+        "description": "Add, change or take away a food rule (an allergy, no onion and garlic, millets twice a week for one person). { id?: the rule's id (to change or take away one; read the rules table), hard?: true for one always kept, what?: veg | egg | no_eggs | avoid | only | swap | require | fasting | cap | note, who?: a person (none: everyone), slots?: [slot names], days?: [\"Mon\", ...], items?: [tags, like \"onion_garlic\", \"peanut\", \"white_rice\"], to?: what a swap puts in place, frequency?: soft only, sometimes | usually | rarely | \"<n>/week\", per_meal?: dishes a meal (cap), fasting_food?: [what they eat when fasting], when_present?: [names]: the rule holds only at meals where one of them is (\"no eggs when my parents are here\"), quote?: the family's own words (needed for a new rule), remove?: true }. The planned meals from today on are checked again and only those that now fail are planned again. Answers { ok, rule, replanned, message? } (send message word for word) or { ok, rule, planned: false, say }.",
         "use": "A food rule is said, changed or dropped: a diet, an allergy, no onion and garlic, a fast, a wish like millets twice a week.",
         "input": {
           "type": "object",
@@ -1296,6 +1310,16 @@
             "remove": {
               "type": "boolean",
               "description": "true takes the rule away"
+            },
+            "when_present": {
+              "type": [
+                "array",
+                "null"
+              ],
+              "items": {
+                "type": "string"
+              },
+              "description": "Names: the rule holds only at meals where one of them is there"
             }
           },
           "additionalProperties": false
@@ -1410,7 +1434,7 @@
       },
       {
         "name": "record_feedback",
-        "description": "The answer to the reminder's question about a dish on yesterday's plan the family had not had before (\"Did you make it, did you like it, and should I suggest it again?\"). { date: the day it was planned, slot, dish: as the reminder named it, made: true or false, liked?: needed when made, again?: needed when made and liked; answer?: ok | swap | dont_like (in place of made, before a brand-new dish is cooked) | fits | not_for (the plan's check question); who?: the person a check named, needed with fits and not_for }. Made, liked and again: it becomes one of their dishes. Made and not liked: never planned again. Liked but not again: not planned again unless they ask. Not made: it may be planned once more. One call for each dish asked about; no reply, no call. The answer to a brand-new dish's \"OK to try these, or should I swap any?\" (the week's message) or \"OK to make it, or swap?\" (the evening before): ok: it becomes one of their dishes; swap: that day's meal is planned again with nothing new; dont_like: never suggested again, and a day still to come is planned again without it. The answer to the week's check question \"Is the <dish> OK for <person>, no <ingredient>?\": fits: the dish is fine for them, never asked again; not_for: it is not for them, and that day is planned again so they get another dish. Answers { ok, dish, outcome, replanned?, message? }: send message word for word when there is one.",
+        "description": "The answer to the reminder's question about a dish on yesterday's plan the family had not had before (\"Did you make it, did you like it, and should I suggest it again?\"). { date: the day it was planned, slot, dish: as the reminder named it, made: true or false, liked?: needed when made, again?: needed when made and liked; answer?: ok | swap | dont_like (in place of made, before a brand-new dish is cooked) | fits | not_for (the plan's check question); who?: the person a check named, needed with fits and not_for; else who said it, quote?: their words }. Made, liked and again: it becomes one of their dishes. Made and not liked: never planned again. Liked but not again: not planned again unless they ask. Not made: it may be planned once more. One call for each dish asked about; no reply, no call. The answer to a brand-new dish's \"OK to try these, or should I swap any?\" (the week's message) or \"OK to make it, or swap?\" (the evening before): ok: it becomes one of their dishes; swap: that day's meal is planned again with nothing new; dont_like: never suggested again, and a day still to come is planned again without it. The answer to the week's check question \"Is the <dish> OK for <person>, no <ingredient>?\": fits: the dish is fine for them, never asked again; not_for: it is not for them, and that day is planned again so they get another dish. Answers { ok, dish, outcome, replanned?, message?, proposed_rule? }: send message word for word when there is one. When an answer has proposed_rule (a dish turned down twice), ask its say to the family once, as it is; on a yes, call proposed_rule.op with proposed_rule.body.",
         "use": "The family answered the reminder's or the plan's question about one planned dish.",
         "input": {
           "type": "object",
@@ -1462,6 +1486,13 @@
                 "not_for"
               ],
               "description": "In place of made: ok, swap, dont_like (a new dish before it is cooked), fits, not_for (the plan's check question)"
+            },
+            "quote": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "The family's words"
             }
           },
           "required": [
@@ -2378,7 +2409,7 @@
       },
       {
         "name": "rate_dishes",
-        "description": "How dishes went when the family ate them. { date?: the day they were eaten, today when left out, ratings: [{ dish: its name as planned, or dish_id, rating: good | okay | didnt_work, note?: what went well or didn't, in their words (\"too oily\"), said_by?: who said it }] }. One call for all of a reply. The latest rating and its note show the next time the dish is planned (\"last time: too oily\") on the Week page and in the cook's message; a short history is kept. A dish rated didnt_work is planned rarely, not never. Answers { dishes: [{ name, video, rating, note, rated_on, said_by, history }] }.",
+        "description": "How dishes went when the family ate them. { date?: the day they were eaten, today when left out, ratings: [{ dish: its name as planned, or dish_id, rating: good | okay | didnt_work, note?: what went well or didn't, in their words (\"too oily\"), said_by?: who said it, again?: false when they never want it planned again }] }. One call for all of a reply. The latest rating and its note show the next time the dish is planned (\"last time: too oily\") on the Week page and in the cook's message; a short history is kept. A dish rated didnt_work is planned rarely, not never; with again: false, never. Answers { dishes: [{ name, video, rating, note, rated_on, said_by, history }], proposed_rule? }. When an answer has proposed_rule (a dish turned down twice), ask its say to the family once, as it is; on a yes, call proposed_rule.op with proposed_rule.body.",
         "use": "The family said how dishes went (\"the dal was too salty\").",
         "input": {
           "type": "object",
@@ -2427,6 +2458,13 @@
                       "null"
                     ],
                     "description": "Who said it"
+                  },
+                  "again": {
+                    "type": [
+                      "boolean",
+                      "null"
+                    ],
+                    "description": "false: never plan it again"
                   }
                 },
                 "required": [
@@ -2462,7 +2500,11 @@
         }
       }
     ],
-    "setup": { "status": "status", "skill": "planner-setup", "read": "apply_setup" },
+    "setup": {
+      "status": "status",
+      "skill": "planner-setup",
+      "read": "apply_setup"
+    },
     "instructions": "Meal Planner owns this family's people, meals, the items they buy, their carts and recipes. Read the app before you answer and change it only through its operations, then tell the family what the app now says. A routine wake (the Sunday plan, the 15:00 and 19:00 reminders) names its own steps. What the app writes for the family (a plan's message and intro, a reminder's text, an order's message) is sent word for word. Nothing is ordered until the family replies or taps Order: \"Order my <App> cart\" is that yes. Setting up: follow the planner-setup skill and status. Call guide when unsure which operation fits. Save the family's own words; never fill anything from guesses. A shared reel plus \"save this\" is a save_recipe call; for a dish it is also its video (set_dish_video). How a meal went is rate_dishes."
   }
 }

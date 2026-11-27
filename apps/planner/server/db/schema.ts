@@ -17,6 +17,7 @@ export const people = sqliteTable("people", {
   targets: text("targets"),
   note: text("note"),
   active: integer("active").default(1),
+  usually_home: integer("usually_home").default(1),            // 0: in the family but not usually at home (parents who visit): at a meal only when a day adds them
 });
 
 /** The household itself: one row. The rules, the slots, the meals eaten out and the meal examples are their own tables now
@@ -266,7 +267,22 @@ export const rules = sqliteTable("rules", {
   frequency: text("frequency"),                                // soft only: usually | sometimes | rarely | "<n>/week"
   per_meal: integer("per_meal"),                               // cap: dishes per meal
   fasting_food: text("fasting_food"),                          // JSON string[]: what a fast allows ("fruit"); empty = nothing
+  when_present: text("when_present"),                          // JSON string[]: the rule holds only at slot-days where one of these people is (a guest counted as them too); null = always
   quote: text("quote").notNull(),                              // the family's own words
+});
+
+/** What the family said about a planned dish, one row each (feedback.ts): record_feedback, rate_dishes and a dish swapped out
+ *  with set_slot_day. A dish turned down twice is asked about once. */
+export const plan_feedback = sqliteTable("plan_feedback", {
+  ...kitColumns(),
+  date: text("date"),                                          // the day it was planned or eaten
+  slot: text("slot"),                                          // the meal; null when not said (a rating)
+  dish: text("dish").notNull(),                                // the dish it is about (a swap: the one swapped out)
+  kind: text("kind").notNull(),                                // made | liked | disliked | swapped | again_no (constants.ts FEEDBACK_KINDS)
+  to: text("to"),                                              // a swap: the dishes put in its place, joined
+  who: text("who"),                                            // who said it, when known
+  quote: text("quote"),                                        // their words
+  proposed: integer("proposed").default(0),                    // 1: counted in a question already asked ("Should I stop planning it?")
 });
 
 export const saved_recipes = sqliteTable("saved_recipes", {

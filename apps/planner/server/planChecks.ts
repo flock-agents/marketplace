@@ -13,7 +13,7 @@ import { dishKey } from "./dishText";
 import { looksLike, looksLikeRows, staples, type HistoryRow, type LibraryDish, type Rule, type Slot } from "./slotStore";
 import { catalogIngredients, catalogItem, catalogKind, CATALOG, mealKinds, plannerTags } from "./kinds";
 import { hitsTarget, targetsOf, targetText, type DishPlace, type RuleTarget } from "./targets";
-import { ruleHolds, type PlanDay } from "./planDays";
+import { presentAt, presentFor, ruleHolds, type PlanDay } from "./planDays";
 
 const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
 const uniq = <T>(xs: T[]) => [...new Set(xs)];
@@ -112,11 +112,14 @@ export function forbidden(r: Rule): string[] {
 }
 /** Does a hard rule bind at a slot-day: an "only" rule kept to days or meals ("chicken only at Sunday lunch") binds everywhere
  *  outside them, in every kind of meal (a tiffin, someone's own meal), and never inside; every other rule where its days and
- *  meals hold. */
-export function ruleBinds(r: Rule, date: string, slot: Slot | undefined, slotName: string, slots: Slot[]): boolean {
-  if (r.what === "only") return !!(r.days?.length || r.slots?.length) && !ruleHolds(r, date, slot, slotName, slots);
-  return ruleHolds(r, date, slot, slotName, slots);
+ *  meals hold. A rule kept to when someone is there (when_present) binds only where they are (`present`: presentAt). */
+export function ruleBinds(r: Rule, date: string, slot: Slot | undefined, slotName: string, slots: Slot[], present: readonly string[] = []): boolean {
+  if (!presentFor(r, present)) return false;
+  if (r.what === "only") return !!(r.days?.length || r.slots?.length) && !ruleHolds({ days: r.days, slots: r.slots }, date, slot, slotName, slots);
+  return ruleHolds(r, date, slot, slotName, slots, present);
 }
+/** Who is at the week's own slot-day for `d` (a check may pass a copy of it with one person): its people and its guests' as. */
+export const presentIn = (w: Pick<Week, "days">, d: PlanDay): string[] => presentAt(w.days.find((x) => x.date === d.date && same(x.slot, d.slot)) ?? d);
 /** Every tag the family's rules name, and the base ones: what a new dish is read for. */
 export function ruleTags(rules: Rule[]): string[] {
   return uniq([...BASE_TAGS, ...rules.flatMap((r) => [...forbidden(r), ...(r.items ?? []).map(canonTag), ...(r.to ? [canonTag(r.to)] : [])])]).filter(Boolean);
@@ -277,7 +280,7 @@ export function ownSlotDish(w: Week, person: string, dish: string): boolean {
 /** The hard rules that hold for one person at a slot-day. */
 function rulesFor(w: Week, d: PlanDay, person: string): Rule[] {
   const slot = w.slots.get(slotKey(d.slot))?.slot;
-  return w.rules.filter((r) => r.hard && (!r.who || same(r.who, person)) && ruleBinds(r, d.date, slot, d.slot, weekSlots(w)));
+  return w.rules.filter((r) => r.hard && (!r.who || same(r.who, person)) && ruleBinds(r, d.date, slot, d.slot, weekSlots(w), presentIn(w, d)));
 }
 /** Does a rule speak about this person and dish at all: not a swap (it never breaks: swapsAt), not their own slot's family dish
  *  (made for them, by the family's word), not an allergy the family vouches for the dish under. */
@@ -424,7 +427,7 @@ export function softSwapNotes(w: Week): Map<string, string> {
     // The swap item by its typed `gives` or the tag its word is; the swapped dishes by the rule's targets.
     const to = canonTag(r.to!), gives = r.gives, targets = targetsOfRule(r);
     const isTo = (slot: string, x: string) => (!!gives && dishHits(w, slot, x, gives)) || factsOf(w, slot, x).tags.has(to);
-    const theirs = w.days.filter((d) => !d.skip && d.dishes.length && d.people.some((p) => same(p, r.who!)) && ruleHolds(r, d.date, w.slots.get(slotKey(d.slot))?.slot, d.slot, weekSlots(w)));
+    const theirs = w.days.filter((d) => !d.skip && d.dishes.length && d.people.some((p) => same(p, r.who!)) && ruleHolds(r, d.date, w.slots.get(slotKey(d.slot))?.slot, d.slot, weekSlots(w), presentIn(w, d)));
     const has = (d: PlanDay, hit: (slot: string, x: string) => boolean) => d.dishes.filter((x) => !notFor(w, d, x).some((p) => same(p, r.who!)) && hit(d.slot, x));
     let kept = theirs.filter((d) => has(d, isTo).length).length;
     const done = new Set(theirs.filter((d) => has(d, isTo).length).map((d) => d.date));
@@ -495,7 +498,7 @@ export function checkSlot(w: Week, slotName: string, p: Proposal): Map<string, P
     const range = frequencyRange(r.frequency);
     if (!range) continue;
     const want = (r.what === "swap" ? [r.to ?? ""] : r.items ?? []).map(canonTag).filter(Boolean);
-    const applies = (d: PlanDay) => !d.skip && (!r.who || d.people.some((x) => same(x, r.who!))) && ruleHolds(r, d.date, w.slots.get(slotKey(d.slot))?.slot, d.slot, weekSlots(w));
+    const applies = (d: PlanDay) => !d.skip && (!r.who || d.people.some((x) => same(x, r.who!))) && ruleHolds(r, d.date, w.slots.get(slotKey(d.slot))?.slot, d.slot, weekSlots(w), presentIn(w, d));
     const hit = (d: PlanDay, ds: string[]) => ds.some((x) => want.some((t) => factsOf(w, d.slot, x).tags.has(t)));
     const elsewhere = w.days.filter((d) => !same(d.slot, slotName) && counts(w, d) && applies(d) && hit(d, d.dishes)).length;
     const here = mine.filter((d) => applies(d) && hit(d, p.days.get(d.date) ?? [])).map((d) => d.date);

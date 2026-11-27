@@ -34,6 +34,12 @@ export type HouseView = Omit<HouseRow, "cook_days" | "connected_apps" | "history
 export type HistorySynced = Record<string, Record<string, string>>;
 export const ANY_READER = "*";
 
+/** The names of the people at every meal unless a day says otherwise: in the family and usually home, oldest first. Someone
+ *  not usually home (parents who visit) is at a meal only when a day adds them (set_slot_day, a calendar entry, a dated stay). */
+export function homePeople(db: Db): string[] {
+  return db.select().from(people).orderBy(asc(people.created_at)).all().filter((p) => p.active !== 0 && p.usually_home !== 0).map((p) => p.name);
+}
+
 /** The household's one row, made the first time anything asks for it. */
 export function getHouse(db: Db): HouseRow {
   const row = db.select().from(house).orderBy(asc(house.created_at)).limit(1).get();
@@ -218,8 +224,9 @@ export function mountFamilyRoutes(hono: Hono<any>, db: Db, emit: Emit, opts: { a
     shopping: shoppingApps(db),
   }));
 
-  // set_person { name, relationship?, group, portions?, diet?, allergies?, dislikes?, targets?, note?, remove?: true }: one person by
-  // name, whatever its capitals. Only the fields given change. `remove` takes them out of the family; their row stays.
+  // set_person { name, relationship?, group, portions?, diet?, allergies?, dislikes?, targets?, usually_home?, note?, remove?: true }:
+  // one person by name, whatever its capitals. Only the fields given change. `remove` takes them out of the family; their row
+  // stays. `usually_home: false`: in the family but at a meal only when a day adds them (parents who visit).
   write("/api/family/people", (b, by) => {
     const given = name(b.name, "name");
     const same = db.select().from(people).all().filter((p) => p.name.trim().toLowerCase() === given.toLowerCase());
@@ -229,6 +236,7 @@ export function mountFamilyRoutes(hono: Hono<any>, db: Db, emit: Emit, opts: { a
     if (b.group != null) set.group = (GROUPS as readonly unknown[]).includes(b.group) ? (b.group as string) : refuse(`group must be one of: ${GROUPS.join(", ")}`);
     else if (!existing) refuse(`group is required: one of ${GROUPS.join(", ")}`);
     for (const k of PERSON_WORDS) if (b[k] !== undefined) set[k] = words(b[k], k);
+    if (b.usually_home !== undefined) set.usually_home = typeof b.usually_home === "boolean" ? (b.usually_home ? 1 : 0) : refuse("usually_home must be true or false");
     const person = existing
       ? db.update(people).set({ ...set, updated_at: new Date().toISOString(), updated_by: by }).where(eq(people.id, existing.id)).returning().get()
       : db.insert(people).values({ ...set, name: given, updated_by: by }).returning().get();

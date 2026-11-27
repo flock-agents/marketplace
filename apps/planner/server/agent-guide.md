@@ -67,6 +67,7 @@ what was eaten. A slot-day eaten out or ordered in has no dishes, so nothing is 
 **Later changes** (a change plans again only the meals it touches, never one the family changed; send its `message`
 word for word, or `say` when it answers `planned: false`):
 - One meal, one day (guests, someone away or visiting, "we're eating out on Friday", "make poha on Tuesday"): `set_slot_day`.
+- Family who visit (grandparents): `set_person { usually_home: false }`, at a meal only on a day that adds them; "no eggs when my parents are here": `set_rule { when_present: [names] }`.
 - For good: a meal slot (`set_slot`), a food rule (`set_rule`, with the family's `quote`; its `id` to change or take one
   away), a dish they have (`add_dish`; a reel or recipe link for a dish they have not made yet goes in its `link`), how
   many new dishes a week (`set_setting`). The app reads what a dish contains itself.
@@ -105,7 +106,8 @@ The wake gives `which`, `date`, `connected` and `since`. In this order:
   `record_feedback { date, slot, dish, made, liked, again }` per dish, from the reminder's `feedback`. No reply: no call.
 - **To a new dish's "OK to try it, or should I swap it?"** (the week's message, "<dish> on Tue": that day of the week) **or "Tomorrow's new dish: ... OK to make it, or swap?"** (the evening's `new_dishes`): `record_feedback { date, slot, dish, answer }` per dish, no `made`. `answer: "ok"`: it becomes theirs; `"swap"`: that meal planned again, nothing new; `"dont_like"`: never suggested again (a day to come planned again). A plain "ok" is every dish asked; send a re-plan's `message` word for word.
 - **To the plan's check question, "Is the <dish> OK for <person>, no <ingredient>?"** (the week's message; a dish not known to fit a person's rule, planned and asked): `record_feedback { date, slot, dish, who, answer }` per dish asked, `who` the person named. `answer: "fits"`: the dish is fine for them (never asked again); `"not_for"`: not for them (they get another dish that day, re-planned; send its `message` word for word). The date is the first day that dish is on the plan. Dishes counted as "<n> more to check on the week page" are answered only when the family names them.
-- **How a dish went, said by them:** `rate_dishes { ratings: [{ dish, rating: "good" | "okay" | "didnt_work", note, said_by }] }`.
+- **How a dish went, said by them:** `rate_dishes { ratings: [{ dish, rating: "good" | "okay" | "didnt_work", note, said_by, again? }] }`.
+  An answer with `proposed_rule` (a dish turned down twice): ask its `say` once; on a yes, make its call (`op`, `body`).
   Never ask whether the plan was cooked: a plan is a suggestion.
 - **"Add dal":** `set_cart_line { item, qty }`. **"Got atta at the kirana":** `record_bought_outside`. **"Don't ask about
   ghee", "rajma follows the plan":** `set_item`.

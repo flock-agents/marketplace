@@ -64,7 +64,7 @@ export const ROUTES: Record<string, Route> = {
  *  it cannot do without. */
 export const FIELDS: Record<string, { fields: string[]; need?: string[] }> = {
   guide: { fields: [] },
-  set_person: { fields: ["name", "relationship", "group", "portions", "diet", "allergies", "dislikes", "targets", "note", "remove"], need: ["name"] },
+  set_person: { fields: ["name", "relationship", "group", "portions", "diet", "allergies", "dislikes", "targets", "usually_home", "note", "remove"], need: ["name"] },
   set_cook: { fields: ["name", "days", "arrival", "makes_well", "wont_make", "time_limit", "new_recipes", "note"], need: ["name"] },
   set_shopping_apps: { fields: ["main", "fallback", "connected"], need: ["main", "connected"] },
   apply_setup: { fields: ["household", "transcript", "butler"], need: ["transcript"] },
@@ -73,10 +73,10 @@ export const FIELDS: Record<string, { fields: string[]; need?: string[] }> = {
   set_slot: { fields: ["name", "kind", "addon_of", "usual_people", "days", "skip_days", "order", "remove"], need: ["name"] },
   set_slot_day: { fields: ["date", "slot", "people", "add_people", "remove_people", "guests", "occasion", "new_dishes_allowed", "skip", "dishes"], need: ["date", "slot"] },
   add_dish: { fields: ["name", "slot", "frequency", "days", "quote", "link"], need: ["name", "slot"] },
-  set_rule: { fields: ["id", "hard", "what", "who", "slots", "days", "items", "to", "frequency", "per_meal", "fasting_food", "quote", "remove"] },
+  set_rule: { fields: ["id", "hard", "what", "who", "slots", "days", "items", "to", "frequency", "per_meal", "fasting_food", "when_present", "quote", "remove"] },
   set_setting: { fields: ["new_dishes_per_week"], need: ["new_dishes_per_week"] },
   record_made: { fields: ["date", "slot", "dishes"], need: ["date", "slot", "dishes"] },
-  record_feedback: { fields: ["date", "slot", "dish", "who", "made", "liked", "again", "answer"], need: ["date", "dish"] },
+  record_feedback: { fields: ["date", "slot", "dish", "who", "made", "liked", "again", "answer", "quote"], need: ["date", "dish"] },
   set_regular: { fields: ["item", "amount", "unit", "every", "times_per_week", "weekdays", "for_whom", "active", "paused_until", "remove"], need: ["item"] },
   import_order_history: { fields: ["app", "account", "orders"], need: ["app", "orders"] },
   record_bought_outside: { fields: ["item", "date"], need: ["item"] },

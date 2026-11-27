@@ -203,9 +203,18 @@ export async function readEvents(o: { events: CalendarEvent[] | null; dated: Dat
 export type PlanDay = { date: string; slot: string; people: string[]; guests: Guest[]; occasion: string | null; new_dishes_allowed: number | null;
   skip: Skip | null; edited: boolean; fixed: boolean; why: string[]; fasting: string[]; dishes: string[]; note: string | null };
 
-/** Does a rule hold on this slot-day: its days, and its slots (an add-on slot is held by its main slot's rules too; so is a box
- *  that replaces the meal, the week's `slots`: a meal's rules hold at the box eaten in its place, §5.4). */
-export function ruleHolds(r: Pick<Rule, "days" | "slots">, date: string, slot: Slot | undefined, slotName: string, slots: Slot[]): boolean {
+/** Who is at a slot-day for a rule's when_present: its people, and the people its guests count as. */
+export const presentAt = (d: { people: string[]; guests?: Guest[] }): string[] => [...d.people, ...(d.guests ?? []).flatMap((g) => g.as ?? [])];
+/** Is one of a rule's when_present people at the slot-day (always, for a rule with none). */
+export const presentFor = (r: Pick<Rule, "when_present">, present: readonly string[]): boolean =>
+  !r.when_present?.length || r.when_present.some((w) => present.some((p) => same(p, w)));
+
+/** Does a rule hold on this slot-day: its days, its slots (an add-on slot is held by its main slot's rules too; so is a box
+ *  that replaces the meal, the week's `slots`: a meal's rules hold at the box eaten in its place, §5.4), and the people it
+ *  waits for (when_present; `present`: who is there, presentAt). */
+export function ruleHolds(r: Pick<Rule, "days" | "slots" | "when_present">, date: string, slot: Slot | undefined, slotName: string, slots: Slot[],
+  present: readonly string[] = []): boolean {
+  if (!presentFor(r, present)) return false;
   if (r.days?.length && !r.days.includes(weekdayOf(date))) return false;
   const meal = slot ? replacedMeal(slot, slots) : null;
   if (r.slots?.length && !r.slots.some((s) => same(s, slotName) || (!!slot?.addon_of && same(s, slot.addon_of)) || (!!meal && same(s, meal.name)))) return false;
@@ -292,7 +301,7 @@ export function buildDays(o: { weekStart: string; from: string; slots: Slot[]; p
         else if (!s.usual_people.length || s.kind === "main") for (const p of c.people) if (!people.some((x) => same(x, p))) { people.push(p); why.push(`${p} joins: ${c.why}`); }
       }
       // Fasting: with nothing to eat, the person is not at this slot-day; with fasting food, they stay, with a note.
-      for (const r of o.rules.filter((x) => x.what === "fasting" && ruleHolds(x, date, s, s.name, o.slots))) {
+      for (const r of o.rules.filter((x) => x.what === "fasting" && ruleHolds(x, date, s, s.name, o.slots, people))) {
         const who = r.who ? people.filter((p) => same(p, r.who!)) : [...people];
         if (!who.length) continue;
         if (r.fasting_food?.length) for (const p of who) fasting.push(`${p} fasts: only ${r.fasting_food.join(", ")} (${r.quote})`);
