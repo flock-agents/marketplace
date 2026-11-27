@@ -315,6 +315,16 @@ describe("the question about the week's brand-new dishes", () => {
     expect(reminderText({ ...base, new_dishes: [{ dish: "Ragi puttu", meal: "Kabir's tiffin", like: null }] })).toContain("Tomorrow's new dish: Ragi puttu at Kabir's tiffin. OK to make it, or swap?");
     expect(reminderText(base)).not.toContain("new dish");
   });
+
+  it("the evening before: what tomorrow's dishes need tonight, in one plain line (design C6)", () => {
+    const base: ReminderText = { which: "evening", meals: [meal(TUE, "Lunch", [dish("Rajma")])], ask_ingredients: [], added: [],
+      cart_items: [], asks: [], delivery_gap: null, ordered: [], carts: [], empty: false };
+    expect(reminderText({ ...base, prep: [{ dish: "Rajma", meal: "lunch", prep: "soak_overnight" }] })).toBe("Tomorrow: Rajma\nTonight: soak the rajma for lunch tomorrow.");
+    expect(reminderText({ ...base, prep: [{ dish: "Rajma", meal: "lunch", prep: "soak_overnight" }, { dish: "Idli", meal: "Kabir's tiffin", prep: "ferment_overnight" }] }))
+      .toContain("Tonight: soak the rajma for lunch and get the idli batter ready for Kabir's tiffin tomorrow.");
+    expect(reminderText({ ...base, which: "afternoon", prep: [{ dish: "Rajma", meal: "lunch", prep: "soak_overnight" }] })).not.toContain("soak");
+    expect(reminderText(base)).not.toContain("Tonight");
+  });
 });
 
 describe("a plan whose dishes are mostly new", () => {
