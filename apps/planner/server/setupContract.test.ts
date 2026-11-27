@@ -65,6 +65,21 @@ describe("update takes Flock's body", () => {
   });
 });
 
+describe("who decides and who shops are the planner's own data", () => {
+  it("the update read saves them, matched to the planner's people; the roles question is done, and the plan goes to them", async () => {
+    const k = await boot({ household: async () => FACTS, now: at,
+      model: fake(() => ok({ ...NONE, roles: { decides: ["meera"], shops: ["Ravi"], quote: "I decide, Ravi our neighbour's son orders" } })) });
+    await k.op("set_person", { name: "Meera", group: "adult" });
+    const r = await k.op("update", { chat: [{ id: "m1", who: "Butler", text: "Who decides what's cooked each day, and who orders the groceries?" },
+      { id: "m2", who: "Meera", text: "I decide, Ravi our neighbour's son orders" }] });
+    expect(r.saved).toContain("Meera decides the meals; Ravi buys the groceries");
+    expect(JSON.parse(k.rows("house")[0].roles)).toEqual({ decides: ["Meera"], shops: ["Ravi"] });
+    const c = (await k.owner("GET", "/api/setup/checklist")).body;
+    expect(c.coverage.find((x: any) => x.id === "roles").covered).toBe("structured");
+    expect(c.missing.map((m: any) => m.id)).not.toContain("roles");
+  });
+});
+
 describe("a read that could not run says what to do", () => {
   it("update: not read yet, with the planner's own words for the Butler", async () => {
     const k = await boot({ household: async () => FACTS, now: at, model: fake(() => down) });

@@ -82,7 +82,8 @@ describe("the agent's interface", () => {
   it("the interview uses the weekly pattern the lunch question is built from", () => {
     const uses: string[] = manifest.setupOptions.uses;
     expect(uses).toContain("household.weekly");
-    for (const f of ["household.people", "household.children", "household.elders", "household.help", "household.mealsBy", "household.groceriesBy"]) expect(uses, f).toContain(f);
+    for (const f of ["household.people", "household.children", "household.elders", "household.help"]) expect(uses, f).toContain(f);
+    for (const f of ["household.mealsBy", "household.groceriesBy"]) expect(uses, f).not.toContain(f);
     expect(uses.filter((f) => f.startsWith("household.school"))).toEqual([]);
   });
 

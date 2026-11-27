@@ -33,6 +33,7 @@ import { replan, staleSlotDays, type ChangeDeps } from "./changes";
 import { swappedPlate } from "./feedback";
 import { noteNeeds } from "./notes";
 import { changeMessage, weekLink } from "./messages";
+import { getRoles, rolesOfRead, rolesSaid, saveRoles } from "./roles";
 import { saveUpdateState, updateState, type ChatLine, type Gap, type Held, type UpdateState } from "./updateState";
 import { PLATE_HINTS, type SaidSource } from "./db/constants";
 
@@ -70,6 +71,7 @@ const PROFILE_SCHEMA = {
     dated: { type: "array", items: { type: "object", required: ["avoid", "quote"], properties: { who: { type: "string" }, avoid: { type: "array", items: { type: "string" } },
       from: { type: "string" }, to: { type: "string" }, occasion: { type: "string" }, quote: { type: "string" } } } },
     answered: { type: "array", items: { type: "object", required: ["id", "quote"], properties: { id: { type: "string" }, quote: { type: "string" } } } },
+    roles: { type: "object", properties: { decides: { type: "array", items: { type: "string" } }, shops: { type: "array", items: { type: "string" } }, quote: { type: "string" } } },
   },
 };
 export const PROFILE_SYSTEM = `You read the new lines of an Indian family's chat with their meal planner and write down, as JSON, only what these lines say about:
@@ -79,6 +81,7 @@ export const PROFILE_SYSTEM = `You read the new lines of an Indian family's chat
 - cooks: each one who cooks (a name only when said), their visits (days, time HH:MM, meals) and the dishes they make.
 - plates: a change to what a usual meal has on its plate ("add dal to dinner", "no rice at lunch any more"): the meal, the parts to add, the parts to remove, in their words.
 - dated: food kept off the plate only on some dates or an occasion ("no meat in Navratri", "no sweets in Lent"): who, avoid (the foods), from and to when said, the occasion's name.
+- roles: who decides the meals (decides) and who orders or buys the groceries (shops), each a list of names (the speaker by their own name), only when these lines say it; a role you write replaces the saved one.
 - answered: each open question given (open, by id) that these lines answer, with the family's words that answer it, also when the answer has nothing else to write down ("the cook handles everything, maybe we order in on a weekend"; "don't sign in to any shop now, I'll do it later" answers a question about their grocery apps).
 Rules: a person's exception is theirs only ("we're veg, eggs okay for our son": house diet veg, the son may egg). Write a field only when these lines say it; a list you write replaces the saved one, so write it whole. quote: the family's own words for each item, copied exactly. Never guess a value: what does not fit goes in words. Today's date is given; write dates from it. The saved state is given so you only write what changes.`;
 
@@ -438,7 +441,7 @@ export async function runUpdate(deps: UpdateDeps, b: Record<string, unknown>, by
   // 3. The two reads at once: the setup reader on the whole setup chat (it reads only what is new), the profile read on the new lines.
   const transcript = asTranscript([...(st.chat ?? []).map((c) => ({ q: c.who === "Q", who: null, text: c.text })), ...toChat.filter((l) => !(st.chat ?? []).some((c) => c.id === l.key))]);
   const saved0 = { people: listPeopleBrief(db), profiles: listProfiles(db).map(({ said: _s, ...p }) => p), stays: listStays(db).map(({ said: _s, id: _i, ...s }) => s),
-    cooks: listCooks(db).map(({ said: _s, id: _i, ...c }) => c) };
+    cooks: listCooks(db).map(({ said: _s, id: _i, ...c }) => c), roles: getRoles(db) };
   const readUntil = Date.now() + (deps.readMs ?? READ_MS);
   const setupRead = (again?: string[]) => (deps.setupRead ? deps.setupRead(transcript, headers, again) : readSetup(deps.hono, transcript, headers, readUntil - Date.now(), again));
   let [setup, profile] = await Promise.all([
@@ -469,6 +472,8 @@ export async function runUpdate(deps: UpdateDeps, b: Record<string, unknown>, by
   }
   // Once both reads stand: a food said of one meal is no person's never.
   commit(db, deps.emit, (tx, ch) => narrowNevers(tx, by, ch));
+  const rolesRead = rolesOfRead(isObject(profile.json) ? profile.json.roles : null, listPeopleBrief(db).map((p) => p.name));
+  const rolesLine = rolesRead ? rolesSaid(commit(db, deps.emit, (tx, ch) => saveRoles(tx, rolesRead, by, ch))) : "";
   const answeredWords = { ...st.answered_words, ...closeAnswered(db, deps.emit, profile.json, status0.missing, household, by) };
   held = [...held, ...saving.held];
   const mustsOpen = uniq([...(st.musts_open ?? []).filter((m) => !resolvedMust(db, m)), ...saving.mustsOpen]);
@@ -476,8 +481,8 @@ export async function runUpdate(deps: UpdateDeps, b: Record<string, unknown>, by
   const confirm = uniq([...held.map((x) => x.ask), ...saving.confirm, ...strs(setup.body.asks)]).slice(0, ASK_MAX);
   const setupSaid = (setup.body.correction ? (setup.body.changed ?? []) : (setup.body.facts ?? []).flatMap((l: unknown) => String(l).split("\n")))
     .map(str).filter((l: string) => l && !setup.body.asks?.includes(l));
-  let answer: UpdateAnswer = { ok: true, saved: after ? [] : uniq([...saving.saved, ...setupSaid]), gaps: [], confirm,
-    changed: after ? uniq([...saving.changed, ...strs(setup.body.changed)]) : [] };
+  let answer: UpdateAnswer = { ok: true, saved: after ? [] : uniq([...saving.saved, ...setupSaid, ...(rolesLine ? [rolesLine] : [])]), gaps: [], confirm,
+    changed: after ? uniq([...saving.changed, ...strs(setup.body.changed), ...(rolesLine ? [rolesLine] : [])]) : [] };
   if (after) {
     const newStays = listStays(db).filter((s) => !staysBefore.has(s.id));
     const stayMeals = listSlotDays(db, { from: today }).filter((d) => !d.edited && d.status !== "confirmed" && newStays.some((s) => stayDates(s).includes(d.date!)

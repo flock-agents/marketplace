@@ -24,6 +24,7 @@ import { commit, listLibrary, listRules, listSlots } from "./slotStore";
 import { listCooks, listProfiles } from "./profiles";
 import { updateState } from "./updateState";
 import { undecidedPeople } from "./mealRead";
+import { getRoles, hasRoles, rolesSaid, type HouseRoles } from "./roles";
 import { setupFocus } from "./setupFocus";
 
 // ── The answer ──
@@ -65,9 +66,9 @@ export const HOW_IT_WORKS_NEXT = "Setup is done: tell them once, in one short me
 
 // ── What it is read from ──
 
-export type StatusHousehold = { people: { name: string; group: string; self: boolean }[]; cookName: string | null; hasCook: boolean; groceriesBy: boolean;
+export type StatusHousehold = { people: { name: string; group: string; self: boolean }[]; cookName: string | null; hasCook: boolean;
   /** The cook as the household facts say it ("Lakshmi, Mon-Sat, 8am"); "" when none. */ cookSaid: string;
-  /** Who decides or shops (the looked-after-by lists' names, older text values left out) and the named cooks. */ roleHolders: string[];
+  /** The named cooks of the household's help. */ cookNames: string[];
   weekly: { person: string; where: string; weekdays: string[] }[] };
 export type Snapshot = {
   household: StatusHousehold;
@@ -81,6 +82,7 @@ export type Snapshot = {
   planned: string[]; feedback: boolean; asks: string[];
   /** The topics whose structured core is saved (the coverage map). */ structured?: string[];
   /** Musts said only in words (an allergy or a diet no closed value fits): the topic is not covered until they are structured. */ mustsOpen?: string[];
+  /** Who decides the meals and who buys the groceries, as the planner saved them (roles.ts). */ roles?: HouseRoles;
   /** People whose needs differ from the house's with no own dish, swap or answer yet (mealRead.ts undecidedPeople). */ undecided?: string[];
 };
 
@@ -99,7 +101,7 @@ export function holds(when: string | undefined, s: Snapshot): boolean {
       case "household.people": return h.people.length > 0;
       case "household.several": return h.people.length > 1;
       case "household.children": return h.people.some((p) => p.group === "child");
-      case "household.groceriesBy": return h.groceriesBy;
+      case "shoppers": return !!s.roles?.shops.length;
       case "groceryApps": return s.apps.named.length > 0 || s.apps.connected.length > 0;
       case "childDiffers": return s.childOwn.length > 0;
       case "undecided": return !!s.undecided?.length;
@@ -256,14 +258,12 @@ export function statusHousehold(h: unknown): StatusHousehold {
     return { name: str(p.name), group, self: same(str(p.relation ?? p.relationship), "self") };
   });
   const cooks = arr(fact(h, "help")).filter(isObject).filter((x) => same(str(x.role), "cook"));
-  const gb = fact(h, "groceriesBy");
   const weekly = arr(fact(h, "weekly")).filter(isObject).filter((w) => str(w.person))
     .map((w) => ({ person: str(w.person), where: str(w.where) || "home", weekdays: daysOf(w.weekdays) as string[] }));
   const cookSaid = cooks.map((c) => [str(c.name), arr(c.days).map(str).join(", ") || str(c.days), arr(c.times).map(str).join(", ") || str(c.times), arr(c.meals).map(str).join(", ")]
     .filter(Boolean).join(", ")).filter(Boolean).join("; ");
-  const looksAfter = ["mealsBy", "groceriesBy"].flatMap((k) => arr(fact(h, k)).filter(isObject).map((x) => str(x.person)));
   return { people, hasCook: cooks.length > 0, cookSaid, cookName: cooks.map((c) => str(c.name)).find(Boolean) ?? null,
-    groceriesBy: Array.isArray(gb) && gb.length > 0, weekly, roleHolders: [...looksAfter, ...cooks.map((c) => str(c.name))].filter(Boolean) };
+    weekly, cookNames: cooks.map((c) => str(c.name)).filter(Boolean) };
 }
 
 function savedSetting(db: Db, key: string): string | null {
@@ -302,13 +302,14 @@ export function readSnapshot(db: Db, household: unknown): Snapshot {
   const cook = h.cook_name || h.cook_days ? cookLine({ name: h.cook_name, days: view.cook_days, visits: cookVisits(h.cook_arrival), limits_words: null }) : "";
   const skips = slots.flatMap((s) => s.skip_days.map((d) => `${s.name} ${d.skip === "eaten_out" ? "eaten out" : "ordered in"} ${daysSaid([d.day])}`));
   const subs = db.select({ name: items_t.name, by: items_t.subscription }).from(items_t).where(isNotNull(items_t.subscription)).all();
+  const roles = getRoles(db);
   const named = [savedSetting(db, "grocery_app"), savedSetting(db, "fallback_app")].filter((x): x is string => !!x && x !== "none");
   // What is saved for each question, from the rows it fills (apply_setup's read or a typed tool's write).
   const dishesOf = (slot: string) => listLibrary(db).filter((d) => same(d.slot, slot) && d.origin !== "planner_suggested" && !d.suggested).map((d) => d.name);
   const mealSaved = (slot: string) => mealOf(slot) || dishesOf(slot).slice(0, 6).join(", ");
   const facts: Record<string, string> = {
     lunchWhere: [...new Set((state.weekday_lunch ?? []).map((w) => w.quote).filter(Boolean))].join("; "),
-    cook, cookTime: h.cook_time_limit ?? "",
+    cook, cookTime: h.cook_time_limit ?? "", roles: rolesSaid(roles),
     otherDays: [...(state.family_cooks ?? []).map((f) => f.quote), ...skips].filter(Boolean).join("; "),
     childSame: childOwn.join(", "),
     familyBreakfast: mealSaved("Breakfast"), familyLunch: mealSaved("Lunch"), familyDinner: mealSaved("Dinner"),
@@ -327,6 +328,7 @@ export function readSnapshot(db: Db, household: unknown): Snapshot {
   const saved = [
     ...slots.filter((x) => mealSaved(x.name)).map((x) => `${x.name}: ${mealSaved(x.name)}`),
     ...(cook ? [cook] : []),
+    ...(hasRoles(roles) ? [rolesSaid(roles)] : []),
     ...(facts.differently ? facts.differently.split("; ") : []),
     ...(view.connected_apps.length ? [`Grocery apps connected: ${andList(view.connected_apps.map(appName))}`] : named.length ? [`Grocery app: ${appName(named[0])} (not connected yet)`] : []),
   ].map((l) => cut(l, 200));
@@ -340,9 +342,10 @@ export function readSnapshot(db: Db, household: unknown): Snapshot {
     ...((state.weekday_lunch ?? []).length ? ["lunchWhere"] : []),
     ...((state.family_cooks ?? []).length || skips.length ? ["otherDays"] : []),
     ...(childOwn.length ? ["childSame", "childMeals"] : []),
+    ...(hasRoles(roles) ? ["roles"] : []),
     ...(profiled || rules.some((r) => !r.source) ? ["differently"] : []),
   ];
-  return { household: hh, facts, structured, mustsOpen: updateState(h).musts_open ?? [], undecided: undecidedPeople(db), answered: list<string>(h.setup_answered), skipped: list<string>(h.setup_skipped), heard, saved, apps: { named, connected: view.connected_apps, historyRead: Object.keys(view.history_synced).length > 0 },
+  return { household: hh, facts, structured, mustsOpen: updateState(h).musts_open ?? [], undecided: undecidedPeople(db), roles, answered: list<string>(h.setup_answered), skipped: list<string>(h.setup_skipped), heard, saved, apps: { named, connected: view.connected_apps, historyRead: Object.keys(view.history_synced).length > 0 },
     childOwn, planned, feedback: feedbackSince(db, firstAt), asks: state.asks ?? [] };
 }
 

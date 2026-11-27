@@ -80,7 +80,8 @@ describe("status from the planner's own questions", () => {
     expect(ids(s)).not.toContain("cook");
     expect(ids(s)).not.toContain("childSame");
     expect(s.missing.find((m) => m.id === "otherDays")!.ask).toBe("Who cooks at home, and is any meal eaten out or ordered in, on which days?");
-    expect(holds("!groceryApps and household.groceriesBy", snap({ household: { ...statusHousehold(facts), groceriesBy: true } }))).toBe(true);
+    expect(holds("!groceryApps and shoppers", snap({ roles: { decides: [], shops: ["Arjun"] } }))).toBe(true);
+    expect(holds("!groceryApps and shoppers", snap({ household: statusHousehold({ ...facts, "household.groceriesBy": [{ person: "Arjun" }] }) }))).toBe(false);
     expect(holds("childDiffers", snap({ childOwn: ["Tara's lunch box"] }))).toBe(true);
   });
 

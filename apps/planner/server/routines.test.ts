@@ -281,10 +281,11 @@ describe("the reminders", () => {
     expect(none.wakes).toEqual([]);
   });
 
-  it("the reminder goes only to the people usually home and the shopper Flock names, never a visitor", async () => {
+  it("the reminder goes only to the people usually home and the shopper the planner saved, never a visitor", async () => {
     const k = await family({ dinner: true });
     await k.op("set_person", { name: "Nani", group: "elder", usually_home: false });
-    const platform = { household: { get: async () => ({ ok: true, data: { household: { "household.groceriesBy": [{ person: "Ravi" }] } } }) } };
+    k.kit.sqlite.query("UPDATE house SET roles = ?").run(JSON.stringify({ decides: [], shops: ["Ravi"] }));
+    const platform = { household: { get: async () => ({ ok: true, data: { household: { "household.groceriesBy": [{ person: "Nani" }] } } }) } };
     await reminder({ ...k.ctx(DAILY_3PM), platform }, "afternoon", MON_3PM);
     expect(k.wakes[0].data.send_to).toEqual(["Asha", "Ravi"]);
     expect(REMINDER_PROMPT("afternoon")).toContain(SEND_TO_LINE);

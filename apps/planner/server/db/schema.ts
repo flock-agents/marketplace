@@ -93,6 +93,7 @@ export const house = sqliteTable("house", {
   setup_answered: text("setup_answered"),                      // JSON string[]: setup question ids answered with nothing to save (set_answered)
   update_state: text("update_state"),                          // JSON (update.ts): the chat ids read, the chat kept for the reader, updates held for a question, the last gaps
   setup_skipped: text("setup_skipped"),                        // JSON string[]: setup question ids the family skipped for now (set_answered skipped): asked once more after the first plan
+  roles: text("roles"),                                        // JSON { decides: string[], shops: string[] } (roles.ts): who decides the meals and who buys the groceries, by name
 });
 
 /** A meal of the day the family plans: the main ones, a custom one (a child's tiffin, an evening snack) and an add-on to a main

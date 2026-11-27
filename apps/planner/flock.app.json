@@ -168,8 +168,6 @@
       "household.children",
       "household.elders",
       "household.help",
-      "household.mealsBy",
-      "household.groceriesBy",
       "household.weekly"
     ],
     "connectors": [
@@ -443,7 +441,7 @@
     },
     {
       "id": "connectLater",
-      "when": "!groceryApps and household.groceriesBy",
+      "when": "!groceryApps and shoppers",
       "fixed": true,
       "ask": "Before I make the final plan, shall I sign in to your grocery app, Zepto, Blinkit, Instamart, BigBasket or Amazon, and read your past orders, so the plan and the shopping list fit what your home buys?",
       "reask": "Should I sign in to your grocery app to see what you usually buy? Yes or no is fine.",
@@ -2877,7 +2875,8 @@
         "update",
         "plan",
         "feedback",
-        "set_answered"
+        "set_answered",
+        "import_order_history"
       ]
     },
     "instructions": "Meal Planner owns this family's people, meals, the items they buy, their carts and recipes. Read the app before you answer and change it only through its operations, then tell the family what the app now says. A routine wake (the Sunday plan, the 15:00 and 19:00 reminders) names its own steps. What the app writes for the family (a plan's message and intro, a reminder's text, an order's message) is sent word for word. Nothing is ordered until the family replies or taps Order: \"Order my <App> cart\" is that yes. Setting up: follow the planner-setup skill and status. Call guide when unsure which operation fits. Save the family's own words; never fill anything from guesses. A shared reel plus \"save this\" is a save_recipe call; for a dish it is also its video (set_dish_video). How a meal went is rate_dishes."
