@@ -11,8 +11,8 @@ import { BASE_TAGS, FREQUENCY_DAYS, STAPLES_FROM_PLANNED, TAG_PARENT, UNTRIED_MA
 import { isAllergyRule } from "./allergy";
 import { dishKey } from "./dishText";
 import { looksLike, looksLikeRows, staples, type HistoryRow, type LibraryDish, type Rule, type Slot } from "./slotStore";
-import { catalogIngredients, catalogItem, catalogKind, CATALOG, mealKinds, plannerTags } from "./kinds";
-import { hitsTarget, targetsOf, targetText, type DishPlace, type RuleTarget } from "./targets";
+import { catalogIngredients, catalogItem, catalogKind, CATALOG, mealKinds, norm, plannerTags } from "./kinds";
+import { hitsTarget, resolveTargets, targetsOf, targetText, type DishPlace, type RuleTarget } from "./targets";
 import { presentAt, presentFor, ruleHolds, type PlanDay } from "./planDays";
 
 const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
@@ -125,7 +125,8 @@ export function ruleBinds(r: Rule, date: string, slot: Slot | undefined, slotNam
 export const presentIn = (w: Pick<Week, "days">, d: PlanDay): string[] => presentAt(w.days.find((x) => x.date === d.date && same(x.slot, d.slot)) ?? d);
 /** Every tag the family's rules name, and the base ones: what a new dish is read for. */
 export function ruleTags(rules: Rule[]): string[] {
-  return uniq([...BASE_TAGS, ...rules.flatMap((r) => [...forbidden(r), ...(r.items ?? []).map(canonTag), ...(r.to ? [canonTag(r.to)] : [])])]).filter(Boolean);
+  return uniq([...BASE_TAGS, ...rules.flatMap((r) => [...forbidden(r), ...(r.items ?? []).map(canonTag), ...(r.to ? [canonTag(r.to)] : []),
+    ...(r.fasting_food ?? []).map(canonTag)])]).filter(Boolean);
 }
 
 // ── A slot's own facts for the week ──
@@ -294,13 +295,41 @@ const checked = (w: Week, r: Rule, person: string, dish: string): boolean =>
 const onionSoft = (r: Rule, f: DishFacts, dish: string, tag: string): boolean =>
   tag === ONION_GARLIC && !isAllergyRule(r) && !f.ingredients?.length && !mostlyOnion(dish);
 
+/** A hard fast with its foods said (Navratri: sabudana and fruit): where it binds, only those may be on the faster's plate. A
+ *  fast with nothing to eat takes the person off the slot-day instead (planDays). */
+export const isPartialFast = (r: Rule): boolean => r.hard && r.what === "fasting" && !!r.fasting_food?.length;
+/** A fast's foods as targets, once per rule object (resolveTargets: "fruit" is the Fruit kind and the fruit ingredient). */
+const fastTargetsMemo = new WeakMap<object, RuleTarget[]>();
+function fastTargets(r: Pick<Rule, "fasting_food">): RuleTarget[] {
+  const had = fastTargetsMemo.get(r);
+  if (had) return had;
+  const out = (r.fasting_food ?? []).flatMap(resolveTargets);
+  fastTargetsMemo.set(r, out);
+  return out;
+}
+/** Is a dish fasting food for a fast: a kind, sub-kind or item its foods name (fruit: the Fruit kind); a food that is its base,
+ *  its first main ingredient, when its ingredients are known (Sabudana kheer's sabudana; Rice kheer is rice, though it has milk),
+ *  else in what it was read to contain; or a food word whole in its name (the family's own "Sabudana vada"). */
+export function isFastingFood(w: Week, slot: string, dish: string, r: Pick<Rule, "fasting_food">): boolean {
+  const name = ` ${norm(dish)} `;
+  if ((r.fasting_food ?? []).some((word) => name.includes(` ${norm(word)} `))) return true;
+  const f = factsOf(w, slot, dish), base = f.ingredients?.find((x) => x.main);
+  const isBase = (tag: string) => (base ? ingredientIs(base, tag) : hasTag(f, tag));
+  return fastTargets(r).some((t) => (t.type === "ingredient" ? isBase(t.tag) : dishHits(w, slot, dish, t)));
+}
+
 /** Why a dish cannot go to the people of a slot-day (empty: it can): a kind, sub-kind or item target its saved place hits, or
- *  an ingredient target it has as a main ingredient (one it can be made without is a note: leaveOutNotes). A dish never read
- *  for an ingredient target is no break (one meaning model: unknown = ask, ruleUnknowns). Pass a slot-day with one person to
- *  ask for that person. */
+ *  an ingredient target it has as a main ingredient (one it can be made without is a note: leaveOutNotes), or not fasting food
+ *  where a fast with its foods binds (isFastingFood). A dish never read for an ingredient target is no break (one meaning
+ *  model: unknown = ask, ruleUnknowns). Pass a slot-day with one person to ask for that person. */
 export function ruleBreaks(w: Week, d: PlanDay, dish: string): string[] {
   const f = factsOf(w, d.slot, dish), out: string[] = [];
   for (const p of d.people) for (const r of rulesFor(w, d, p)) {
+    // A fast holds for their own slot's dish too: what they usually eat is not their fast-day food.
+    if (isPartialFast(r)) {
+      if (!isFastingFood(w, d.slot, dish, r)) out.push(`${dish} is not fasting food: against ${p}'s fast "${r.quote}"`);
+      continue;
+    }
     if (!checked(w, r, p, dish)) continue;
     for (const t of ruleTargets(r)) {
       if (t.type !== "ingredient") {
