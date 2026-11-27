@@ -214,7 +214,7 @@ describe("the agent's interface", () => {
   const askedIds = (): string[] => [...new Set(setup.map((q) => q.id))];
   const first = (id: string) => setup.find((q) => q.id === id)!;
   it("the meal questions are the contract's, in its order", () => {
-    expect(askedIds()).toEqual(["pain", "apps", "mainApp", "lunchWhere", "cook", "cookTime", "otherDays", "childSame", "familyBreakfast", "familyLunch", "familyDinner",
+    expect(askedIds()).toEqual(["pain", "apps", "mainApp", "lunchWhere", "cook", "cookTime", "otherDays", "roles", "childSame", "familyBreakfast", "familyLunch", "familyDinner",
       "childMeals", "differently", "subscriptions", "connectLater", "orderFindings", "final"]);
     for (const gone of ["people", "cookingDays", "kidsBreakfast", "kidsLunch", "kidsDinner", "adultsBreakfast", "adultsLunch", "adultsDinner", "diet", "elders", "rules", "orderIn"])
       expect(askedIds(), gone).not.toContain(gone);

@@ -119,7 +119,7 @@ describe("update during setup", () => {
     const r = await k.op("update", { updates: [{ who: "Yogesh", words: "I'm allergic to dust", source: "memory" }] });
     expect(r.confirm.some((q: string) => q.includes("allergy to dust"))).toBe(true);
     expect(listRules(k.kit.db).filter((x) => x.allergy)).toEqual([]);
-    const s = await k.op("status");
+    const s = (await k.owner("GET", "/api/setup/checklist")).body;
     expect(s.coverage.find((c: any) => c.id === "differently").covered).toBeNull();
     // A fact the Butler knew from memory is saved unconfirmed.
     expect(JSON.parse(k.rows("profiles").find((p) => p.who === "Yogesh").said).confirmed).toBe(false);
@@ -267,10 +267,10 @@ describe("feedback: what else they tell the planner", () => {
       sort: () => ({ lines: [{ n: 0, kind: "new" }], answers: [] }),
       profile: (u) => ({ ...NONE, answered: u.open.some((o: any) => o.id === "apps") ? [{ id: "apps", quote: LATER }] : [] }),
     });
-    expect((await k.op("status", {})).missing.map((m: any) => m.id)).toContain("apps");
+    expect((await k.owner("GET", "/api/setup/checklist")).body.missing.map((m: any) => m.id)).toContain("apps");
     const r = await k.op("feedback", { words: `the rest looks fine. And ${LATER}`, who: "Kritika" });
     expect(r.ok).toBe(true);
-    const s = await k.op("status", {});
+    const s = (await k.owner("GET", "/api/setup/checklist")).body;
     expect(s.missing.map((m: any) => m.id)).not.toContain("apps");
     expect(s.coverage.find((c: any) => c.id === "apps").covered).toBe("words");
   });
@@ -317,7 +317,7 @@ describe("a question answered with nothing to save", () => {
     expect(r.ok).toBe(true);
     expect(r.gaps.map((g: any) => g.id)).not.toContain("otherDays");
     expect(JSON.parse(k.rows("house")[0].setup_answered)).toEqual(["otherDays"]);
-    const s = await k.op("status", {});
+    const s = (await k.owner("GET", "/api/setup/checklist")).body;
     expect(s.coverage.find((c: any) => c.id === "otherDays").covered).toBe("words");
     expect(s.missing.map((m: any) => m.id)).not.toContain("otherDays");
   });

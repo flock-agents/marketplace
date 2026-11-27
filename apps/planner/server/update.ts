@@ -339,7 +339,11 @@ type SetupRead = { ok: true; body: any } | { ok: false; reason: string };
 export type UpdateDeps = { db: Db; emit: Emit; model: ModelCall; hono: Hono<any>; now: () => Date; household?: () => Promise<unknown>; change: ChangeDeps; readMs?: number;
   /** The setup reader (default: apply_setup's own route); a test may stand in for it. */ setupRead?: (transcript: string[], headers: Record<string, string>, again?: string[]) => Promise<SetupRead> };
 export type UpdateAnswer = { ok: true; saved: string[]; gaps: Gap[]; confirm: string[]; changed: string[]; meals?: { date: string; slot: string }[]; message?: string;
-  send_to?: string[]; not_read_yet?: true };
+  send_to?: string[]; not_read_yet?: true; say?: string };
+
+/** What the Butler does this turn when a read could not run yet (Flock adds nothing of its own). */
+export const NOT_READ_SAY = "Not read yet, nothing is lost: the next update reads it. Tell them in a few words you'll come back to it; ask from these gaps; don't retry or wait this turn.";
+export const FEEDBACK_NOT_READ_SAY = "Not read yet, nothing is lost. Tell them in a few words you'll come back to it, and go on; don't retry or wait this turn.";
 
 const planned = (db: Db): boolean => !!db.select({ id: slot_days.id }).from(slot_days).where(isNotNull(slot_days.date)).limit(1).get();
 
@@ -392,7 +396,7 @@ export async function runUpdate(deps: UpdateDeps, b: Record<string, unknown>, by
   const notRead = async (why: string): Promise<UpdateAnswer> => {
     log(`not read yet (${why}): ${fresh.length} lines kept for the next turn`);
     saveUpdateState(db, h.id, { ...st, unread: fresh }, by);
-    return { ok: true, not_read_yet: true, saved: [], gaps: st.gaps ?? await statusGaps(deps), confirm: ask([]), changed: [] };
+    return { ok: true, not_read_yet: true, say: NOT_READ_SAY, saved: [], gaps: st.gaps ?? await statusGaps(deps), confirm: ask([]), changed: [] };
   };
 
   // 2. After setup: sort first; a must or an unclear line is held with its question; an answer releases what it answers.
@@ -551,7 +555,7 @@ export async function runFeedback(deps: UpdateDeps, b: Record<string, unknown>, 
   const task = taskOf(deps.db, await householdOf(deps), today);
   const r = await readJson(deps.model, { tier: "balanced", task, purpose: "update: plan feedback", system: FEEDBACK_SYSTEM, schema: FEEDBACK_SCHEMA,
     user: JSON.stringify({ today, meals, said: words, by: who }) }, deps.readMs ?? READ_MS);
-  if (!r.ok) return { ok: true, not_read_yet: true, saved: [], gaps: [], confirm: [], changed: [] };
+  if (!r.ok) return { ok: true, not_read_yet: true, say: FEEDBACK_NOT_READ_SAY, saved: [], gaps: [], confirm: [], changed: [] };
   const items = (isObject(r.json) && Array.isArray(r.json.items) ? r.json.items.filter(isObject) : []).slice(0, FEEDBACK_ITEMS_MAX);
   const post = async (path: string, body: unknown) => {
     const res = await deps.hono.request(path, { method: "POST", headers: { "Content-Type": "application/json", ...headers }, body: JSON.stringify(body) });
@@ -597,7 +601,7 @@ export async function runFeedback(deps: UpdateDeps, b: Record<string, unknown>, 
     : null;
   return { ok: true, saved: more?.saved ?? [], gaps: more?.gaps ?? [], confirm: more?.confirm ?? [], changed: [...changed, ...(more?.changed ?? [])],
     meals: [...replanned, ...(more?.meals ?? [])], ...(messages.length || more?.message ? { message: [...messages, ...(more?.message ? [more.message] : [])].join("\n\n") } : {}),
-    ...(more?.not_read_yet ? { not_read_yet: true as const } : {}) };
+    ...(more?.not_read_yet ? { not_read_yet: true as const, say: more.say } : {}) };
 }
 
 // ── The routes ──

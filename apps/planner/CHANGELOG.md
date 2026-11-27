@@ -2,6 +2,10 @@
 
 ## 4.3.0
 
+- Your Butler offers the Meal Planner as "Planning the week's meals and groceries", first in its list of what it can help
+  with. Each setup turn the planner itself tells the Butler what to ask next and how, so questions come one topic at a
+  time, short enough for one voice note, and the first plan comes in the same turn it is ready.
+- In a home of more than one, the Butler asks who decides the meals and who buys the groceries, never guessing.
 - Your Butler sets up your meals in your own chat: it asks the planner's own questions a few at a time, never asks again
   what you already told it ("You mentioned idli and poha for breakfast. Anything else?"), and saves your answers as you go,
   a long voice note included.

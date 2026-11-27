@@ -21,6 +21,7 @@ const TOPICS: Record<string, string[]> = {
   pain: ["hardest part", "most annoying"], apps: ["grocery app", "grocery apps", "groceries on"], mainApp: ["main app"],
   lunchWhere: ["carries lunch", "carry lunch", "weekday lunch", "weekdays who"], cook: ["meals does", "cook make", "cook makes", "does she come", "does he come"],
   cookTime: ["short of time", "time for the whole meal", "only a few dishes"], otherDays: ["days off", "who cooks", "ordered in", "order in", "eat out on"],
+  roles: ["who decides", "orders the groceries", "buys the groceries", "plans the meals"],
   childSame: ["familys food", "what the family eats", "box for school", "box to school"],
   familyBreakfast: ["breakfast"], familyLunch: ["for lunch", "have lunch"], familyDinner: ["dinner"],
   childMeals: ["in the box", "school box", "on the plate"],

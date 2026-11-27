@@ -16,6 +16,8 @@ const FACTS = {
 };
 const snap = (over: Partial<Snapshot> = {}): Snapshot => ({ household: statusHousehold(FACTS), facts: {}, answered: [], skipped: [], heard: {}, saved: [],
   apps: { named: [], connected: [], historyRead: false }, childOwn: [], planned: [], feedback: false, asks: [], ...over });
+/** The planner's own checklist (the rich status), as its page reads it. */
+const checklist = async (k: Awaited<ReturnType<typeof boot>>): Promise<any> => (await k.owner("GET", "/api/setup/checklist")).body;
 const ids = (s: ReturnType<typeof setupStatus>, critical?: string) => s.missing.filter((m) => !critical || m.critical === critical).map((m) => m.id);
 
 describe("status from the planner's own questions", () => {
@@ -25,7 +27,7 @@ describe("status from the planner's own questions", () => {
     expect(s.stage).toBe("asking");
     expect(ids(s, "blocks_first_task")).toHaveLength(NOW_MAX);
     expect(ids(s, "blocks_first_task")).toEqual(["lunchWhere", "childSame", "differently"]);
-    expect(ids(s, "later")).toEqual(["cook", "otherDays", "familyBreakfast", "familyLunch", "familyDinner"]);
+    expect(ids(s, "later")).toEqual(["cook", "otherDays", "roles", "familyBreakfast", "familyLunch", "familyDinner"]);
     const cook = s.missing.find((m) => m.id === "cook")!;
     expect(cook.ask).toBe("Which meals does Lakshmi make, and when does she come?");
     expect(s.missing.find((m) => m.id === "lunchWhere")!.ask).toBe("On weekdays Arjun is at the office and Tara is at school; you have lunch at home. Who carries lunch from home, and who eats out?");
@@ -37,7 +39,7 @@ describe("status from the planner's own questions", () => {
     const s = setupStatus(snap(), TODAY);
     expect(s.gaps.map((g) => [g.id, g.topic])).toEqual([["lunchWhere", "people"], ["childSame", "people"], ["differently", "people"]]);
     const people = setupStatus(snap({ answered: ["lunchWhere", "childSame", "differently"] }), TODAY);
-    expect(people.gaps.map((g) => [g.id, g.topic])).toEqual([["cook", "cooking"], ["otherDays", "cooking"], ["familyBreakfast", "meals"]]);
+    expect(people.gaps.map((g) => [g.id, g.topic])).toEqual([["cook", "cooking"], ["otherDays", "cooking"], ["roles", "cooking"]]);
     expect(byTopic([{ id: "familyLunch" }, { id: "cook" }, { id: "familyDinner" }, { id: "pain" }, { id: "otherDays" }]).map((x) => x.id))
       .toEqual(["familyLunch", "familyDinner", "cook", "otherDays", "pain"]);
   });
@@ -60,11 +62,11 @@ describe("status from the planner's own questions", () => {
     const s = setupStatus(snap({ facts: { lunchWhere: "Arjun carries lunch" }, answered: ["cook"] }), TODAY);
     expect(ids(s)).not.toContain("lunchWhere");
     expect(ids(s)).not.toContain("cook");
-    expect(ids(s, "blocks_first_task")).toEqual(["otherDays", "childSame", "differently"]);
+    expect(ids(s, "blocks_first_task")).toEqual(["otherDays", "roles", "childSame"]);
   });
 
   it("a skipped question never blocks: later before the first plan, offered once more after it", () => {
-    const all = ["lunchWhere", "cook", "otherDays", "childSame", "familyBreakfast", "familyLunch", "familyDinner"];
+    const all = ["lunchWhere", "cook", "otherDays", "roles", "childSame", "familyBreakfast", "familyLunch", "familyDinner"];
     let s = setupStatus(snap({ answered: all, skipped: ["differently"] }), TODAY);
     expect(s.ready).toBe(true);
     expect(s.missing.find((m) => m.id === "differently")!.critical).toBe("later");
@@ -83,7 +85,7 @@ describe("status from the planner's own questions", () => {
   });
 
   it("answered questions leave the list; all blocking answered is ready, then the first task: 3 days from tomorrow", () => {
-    const blocking = ["lunchWhere", "cook", "otherDays", "childSame", "familyBreakfast", "familyLunch", "familyDinner", "differently"];
+    const blocking = ["lunchWhere", "cook", "otherDays", "roles", "childSame", "familyBreakfast", "familyLunch", "familyDinner", "differently"];
     const s = setupStatus(snap({ answered: blocking }), TODAY);
     expect(s.ready).toBe(true);
     expect(s.stage).toBe("first_task");
@@ -106,7 +108,7 @@ describe("status from the planner's own questions", () => {
   });
 
   it("after the first plan: feedback, the rest of the week, then the grocery apps; done once those are asked", () => {
-    const blocking = ["lunchWhere", "cook", "otherDays", "childSame", "familyBreakfast", "familyLunch", "familyDinner", "differently"];
+    const blocking = ["lunchWhere", "cook", "otherDays", "roles", "childSame", "familyBreakfast", "familyLunch", "familyDinner", "differently"];
     const three = [0, 1, 2].map((i) => addDays(TODAY, i));
     let s = setupStatus(snap({ answered: blocking, planned: three }), TODAY);
     expect(s.stage).toBe("feedback");
@@ -158,7 +160,8 @@ describe("the status route", () => {
   it("answers the checklist with the household fresh from Flock, and no model call", async () => {
     let calls = 0;
     const k = await boot({ household: async () => FACTS, model: async (r) => { calls++; return noModel(r); }, now: () => new Date(`${TODAY}T10:00:00`) });
-    const s = await k.op("status", { person: "Meera" });
+    expect((await k.op("status", { person: "Meera" })).done).toBe(false);
+    const s = await checklist(k);
     expect(s.ready).toBe(false);
     expect(s.missing.find((m: { id: string }) => m.id === "cook").ask).toContain("Lakshmi");
     expect(calls).toBe(0);
@@ -175,12 +178,12 @@ describe("the status route through the setup's first week", () => {
   it("after the first plan, a rating kept in the feedback log is the feedback round: next is the rest of the week", async () => {
     const k = await boot({ household: async () => FACTS, now: () => new Date(`${TODAY}T10:00:00`) });
     k.plan([0, 1, 2].map((i) => ({ date: addDays(TODAY, i), slot: "Lunch", dishes: [{ name: "Poha" }] })));
-    await k.op("status", {});
+    await checklist(k);
     const house = k.rows("house")[0];
-    k.kit.sqlite.query("UPDATE house SET setup_answered = ? WHERE id = ?").run(JSON.stringify(["lunchWhere", "cook", "otherDays", "childSame", "familyBreakfast", "familyLunch", "familyDinner", "differently"]), house.id);
-    expect((await k.op("status", {})).next).toContain("Ask one question about the plan");
+    k.kit.sqlite.query("UPDATE house SET setup_answered = ? WHERE id = ?").run(JSON.stringify(["lunchWhere", "cook", "otherDays", "roles", "childSame", "familyBreakfast", "familyLunch", "familyDinner", "differently"]), house.id);
+    expect((await checklist(k)).next).toContain("Ask one question about the plan");
     await k.op("rate_dishes", { ratings: [{ dish: "Poha", rating: "good" }] });
-    expect((await k.op("status", {})).next).toContain(`make_plan { from: "${addDays(TODAY, 3)}", days: 4 }`);
+    expect((await checklist(k)).next).toContain(`make_plan { from: "${addDays(TODAY, 3)}", days: 4 }`);
   });
 });
 
@@ -190,10 +193,11 @@ describe("set_answered and the typed tools before any setup read", () => {
     const k = await boot({ household: async () => FACTS, now: at });
     let r = await k.op("set_answered", { ids: ["childSame"] });
     expect(r.answered).toEqual(["childSame"]);
-    expect(r.status.missing.map((m: { id: string }) => m.id)).not.toContain("childSame");
+    expect((await checklist(k)).missing.map((m: { id: string }) => m.id)).not.toContain("childSame");
+    expect(r.status.focus).not.toContain("(id childSame)");
     r = await k.op("set_answered", { ids: ["differently"], skipped: true });
     expect(r.skipped).toEqual(["differently"]);
-    expect(r.status.missing.find((m: { id: string }) => m.id === "differently").critical).toBe("later");
+    expect((await checklist(k)).missing.find((m: { id: string }) => m.id === "differently").critical).toBe("later");
     k.plan([{ date: TODAY, slot: "Lunch", dishes: [{ name: "Dal" }] }]);
     r = await k.op("set_answered", { ids: ["differently"], skipped: true });
     expect(r.answered).toContain("differently");
@@ -203,9 +207,9 @@ describe("set_answered and the typed tools before any setup read", () => {
 
   it("an asked question with a reply but nothing saved stays open", async () => {
     const k = await boot({ household: async () => FACTS, now: at });
-    await k.op("status", {});
+    await checklist(k);
     k.kit.sqlite.query("UPDATE house SET setup_state = ?").run(JSON.stringify({ asked: ["cook", "lunchWhere"] }));
-    const s = await k.op("status", {});
+    const s = await checklist(k);
     expect(s.missing.map((m: { id: string }) => m.id)).toEqual(expect.arrayContaining(["cook", "lunchWhere"]));
   });
 
@@ -217,13 +221,13 @@ describe("set_answered and the typed tools before any setup read", () => {
     expect((await k.op("set_rule", { hard: true, what: "no_eggs", who: "Arjn", quote: "no eggs" })).error).toContain("did you mean Arjun");
     expect((await k.op("set_cook", { name: "Lakshmi", days: ["Mon"], arrival: "08:00" })).house.cook_name).toBe("Lakshmi");
     expect((await k.op("add_dish", { name: "Poha", slot: "Breakfast", quote: "poha" })).ok).toBe(true);
-    const s = await k.op("status", {});
+    const s = await checklist(k);
     for (const id of ["cook", "familyBreakfast", "differently"]) expect(s.missing.map((m: { id: string }) => m.id)).not.toContain(id);
   });
 
   it("the cook Flock's household names is heard: asked in its recall form", async () => {
     const k = await boot({ household: async () => FACTS, now: at });
-    const cook = (await k.op("status", {})).missing.find((m: { id: string }) => m.id === "cook");
+    const cook = (await checklist(k)).missing.find((m: { id: string }) => m.id === "cook");
     expect(cook.heard).toBe("Lakshmi, Mon-Sat, 8am");
     expect(cook.ask).toBe("About the cook you said: Lakshmi, Mon-Sat, 8am. Anything to add?");
   });

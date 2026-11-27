@@ -23,6 +23,7 @@ import { AFTER_PLAN, QUESTIONS, type Question } from "./setupQuestions";
 import { commit, listLibrary, listRules, listSlots } from "./slotStore";
 import { listCooks, listProfiles } from "./profiles";
 import { updateState } from "./updateState";
+import { setupFocus } from "./setupFocus";
 
 // ── The answer ──
 
@@ -37,7 +38,15 @@ export type Topic = "people" | "meals" | "cooking" | "other";
 /** A question worth asking now (at most NOW_MAX, ranked): the app's wording (the recall form when something was heard), why,
  *  and its area. */
 export type Gap = { id: string; ask: string; why: string; topic: Topic };
-export type SetupStatus = { ready: boolean; stage: Stage; known: string[]; missing: Missing[]; coverage: Coverage[]; gaps: Gap[]; first_task: string; next?: string };
+/** What the Butler does next, as data: the checklist words it as `next`, the focus (setupFocus.ts) as the Butler's instruction. */
+export type Step =
+  | { do: "ask"; ids: string[] }
+  | { do: "first_plan"; from: string; days: number }
+  | { do: "ask_feedback" }
+  | { do: "plan_rest"; from: string; days: number }
+  | { do: "grocery_apps" }
+  | { do: "done" };
+export type SetupStatus = { ready: boolean; stage: Stage; known: string[]; missing: Missing[]; coverage: Coverage[]; gaps: Gap[]; first_task: string; step?: Step; next?: string };
 
 /** The first plan of the setup: this many days from today; then the rest of the first week. */
 export const FIRST_PLAN_DAYS = 3;
@@ -86,6 +95,7 @@ export function holds(when: string | undefined, s: Snapshot): boolean {
     if (has) return h.hasCook;
     switch (t) {
       case "household.people": return h.people.length > 0;
+      case "household.several": return h.people.length > 1;
       case "household.children": return h.people.some((p) => p.group === "child");
       case "household.groceriesBy": return h.groceriesBy;
       case "groceryApps": return s.apps.named.length > 0 || s.apps.connected.length > 0;
@@ -134,6 +144,7 @@ function askOf(q: Question, s: Snapshot, heard?: string): string {
 const WHAT: Record<string, string> = {
   pain: "The hardest part of meals", apps: "The grocery apps", mainApp: "The main grocery app", lunchWhere: "Weekday lunch: who has it at home, who carries it",
   cook: "The cook's meals and times", cookTime: "The cook's time", otherDays: "Who cooks on other days, and meals eaten out or ordered in",
+  roles: "Who decides the meals, and who buys the groceries",
   childSame: "Whether the children eat the family's food", familyBreakfast: "The family's breakfasts", familyLunch: "The family's lunches",
   familyDinner: "The family's dinners", childMeals: "The children's own meals and boxes", differently: "Anyone who eats differently",
   subscriptions: "Anything on a subscription", connectLater: "Signing in to a grocery app", orderFindings: "What their orders say they buy",
@@ -142,7 +153,7 @@ const WHAT: Record<string, string> = {
 const TOPICS: Record<string, Topic> = {
   differently: "people", childSame: "people", lunchWhere: "people",
   familyBreakfast: "meals", familyLunch: "meals", familyDinner: "meals", childMeals: "meals",
-  cook: "cooking", cookTime: "cooking", otherDays: "cooking",
+  cook: "cooking", cookTime: "cooking", otherDays: "cooking", roles: "cooking",
 };
 export const topicOf = (id: string): Topic => TOPICS[id] ?? "other";
 /** The questions with each area's together, the areas in the order their most needed question comes: the first NOW_MAX asked
@@ -192,8 +203,9 @@ export function setupStatus(s: Snapshot, today: string, questions: Question[] = 
   const missing = [...blocking.map((m, i) => (i < NOW_MAX ? m : { ...m, critical: "later" as const })), ...(planned ? [...skipped, ...other] : [...other, ...skipped])];
   const ready = blocking.length === 0;
   const stage = stageOf(s, ready, today);
-  const next = nextOf(s, stage, blocking, today);
-  return { ready, stage, known, missing, coverage, gaps, first_task: FIRST_TASK, ...(next ? { next } : {}) };
+  const step = stepOf(s, stage, blocking, today);
+  const next = step && nextOf(step);
+  return { ready, stage, known, missing, coverage, gaps, first_task: FIRST_TASK, ...(step ? { step } : {}), ...(next ? { next } : {}) };
 }
 
 function stageOf(s: Snapshot, ready: boolean, today: string): Stage {
@@ -205,20 +217,26 @@ function stageOf(s: Snapshot, ready: boolean, today: string): Stage {
   return "feedback";
 }
 
-function nextOf(s: Snapshot, stage: Stage, blocking: Missing[], today: string): string | undefined {
-  if (stage === "asking") {
-    const now = blocking.slice(0, NOW_MAX).map((m) => m.id);
-    return `Ask ${now.length > 1 ? "these" : "this"} now (the gaps): ${now.join(", ")}${now.length > 1 ? ", the ones of one topic as one question" : ""}. After each reply, send their words to update with the setup chat; answered with nothing to save: set_answered { ids }; they skip it: set_answered { ids, skipped: true }`;
+function stepOf(s: Snapshot, stage: Stage, blocking: Missing[], today: string): Step | undefined {
+  if (stage === "asking") return { do: "ask", ids: blocking.slice(0, NOW_MAX).map((m) => m.id) };
+  if (stage === "first_task") return { do: "first_plan", from: addDays(today, 1), days: FIRST_PLAN_DAYS };
+  if (stage === "done") return { do: "done" };
+  if (!s.feedback) return { do: "ask_feedback" };
+  const gap = unplanned(s, s.planned[0], SETUP_PLAN_DAYS);
+  if (gap.length) return { do: "plan_rest", from: gap[0], days: daysBetween(gap[0], addDays(s.planned[0], SETUP_PLAN_DAYS - 1)) + 1 };
+  return groceryAsked(s) ? undefined : { do: "grocery_apps" };
+}
+
+/** The checklist's `next`: a step in the planner's own words (its UI and tests read it; the Butler reads the focus). */
+function nextOf(step: Step): string {
+  switch (step.do) {
+    case "ask": return `Ask ${step.ids.length > 1 ? "these" : "this"} now (the gaps): ${step.ids.join(", ")}${step.ids.length > 1 ? ", the ones of one topic as one question" : ""}. After each reply, send their words to update with the setup chat; answered with nothing to save: set_answered { ids }; they skip it: set_answered { ids, skipped: true }`;
+    case "first_plan": return `Do the first task now, in this turn: plan (${step.days} days from tomorrow, ${step.from}); send its message as it is`;
+    case "ask_feedback": return "Ask one question about the plan; send what they say to feedback, and send its message as it is";
+    case "plan_rest": return `Plan the rest of the week: make_plan { from: "${step.from}", days: ${step.days} }`;
+    case "grocery_apps": return "Ask which grocery apps they use; connect them one at a time with their yes, then read their past orders (import_order_history)";
+    case "done": return HOW_IT_WORKS_NEXT;
   }
-  if (stage === "first_task") return `Do the first task now, in this turn: plan (${FIRST_PLAN_DAYS} days from tomorrow, ${addDays(today, 1)}); send its message as it is`;
-  if (stage === "feedback") {
-    if (!s.feedback) return "Ask one question about the plan; send what they say to feedback, and send its message as it is";
-    const gap = unplanned(s, s.planned[0], SETUP_PLAN_DAYS);
-    if (gap.length) return `Plan the rest of the week: make_plan { from: "${gap[0]}", days: ${daysBetween(gap[0], addDays(s.planned[0], SETUP_PLAN_DAYS - 1)) + 1} }`;
-    if (!groceryAsked(s)) return "Ask which grocery apps they use; connect them one at a time with their yes, then read their past orders (import_order_history)";
-  }
-  if (stage === "done") return HOW_IT_WORKS_NEXT;
-  return undefined;
 }
 
 // ── Reading the household ──
@@ -330,13 +348,16 @@ export function readSnapshot(db: Db, household: unknown): Snapshot {
 export function mountSetupStatusRoute(hono: Hono<any>, db: Db, emit: Emit, opts: { household?: () => Promise<unknown>; now?: () => Date } = {}) {
   const write = writeRoutes(hono);
   const today = () => todayStr((opts.now ?? (() => new Date()))());
-  const status = async () => setupStatus(readSnapshot(db, opts.household ? await opts.household().catch(() => null) : null), today());
-  // status { person? }: the setup's checklist (the Butler's setup reads it every turn). The household's status is the same for
-  // everyone in it.
+  const checklist = async () => setupStatus(readSnapshot(db, opts.household ? await opts.household().catch(() => null) : null), today());
+  const focus = async () => setupFocus(await checklist());
+  // status { person? }: what Flock's Butler reads every setup turn, { done, focus, act_now? } (setupFocus.ts). The household's
+  // status is the same for everyone in it.
   write("/api/setup/status", async (b) => {
     if (b.person !== undefined && b.person !== null && typeof b.person !== "string") refuse("person must be a name");
-    return { body: await status() };
+    return { body: await focus() };
   });
+  // The setup's checklist itself (coverage, gaps, missing, stage), for the planner's own page and tests; never Flock's.
+  hono.get("/api/setup/checklist", async (c) => c.json(await checklist()));
 
   // set_answered { ids, skipped?, remove? }: setup questions answered with nothing to save ("we all eat the same", "no
   // allergies"), so they are done; skipped: true, ones the family wants to leave for now: they never block, and are asked once
@@ -362,6 +383,6 @@ export function mountSetupStatusRoute(hono: Hono<any>, db: Db, emit: Emit, opts:
         .where(eq(house_t.id, h.id)).run();
       ch.push(["house", h.id, "update", by]);
     });
-    return { body: { ok: true, answered, skipped, status: await status() } };
+    return { body: { ok: true, answered, skipped, status: await focus() } };
   });
 }

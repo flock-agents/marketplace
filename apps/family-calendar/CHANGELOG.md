@@ -1,5 +1,10 @@
 # Changelog
 
+## 3.1.3
+
+- **Butler's menu line.** The Butler offers the calendar as "Keeping the family's calendar and reminders", second in its
+  list of what it can help with (`agentInterface.offer`).
+
 ## 3.1.2
 
 Needs Flock 0.19.0 or later.

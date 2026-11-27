@@ -310,6 +310,19 @@
       "core": "who cooks on the other days; meals eaten out or ordered in"
     },
     {
+      "id": "roles",
+      "fixed": true,
+      "when": "household.several",
+      "ask": "Who decides what's cooked each day, and who orders the groceries?",
+      "reask": "Who plans the meals at home, and who buys the groceries?",
+      "fills": [
+        "roles:text"
+      ],
+      "help": "roles: who decides the meals and who orders or buys the groceries, in their words, with names; the plan and the shopping list go to them too.",
+      "required": "first_plan",
+      "core": "who decides the meals; who buys the groceries"
+    },
+    {
       "id": "childSame",
       "fixed": true,
       "when": "household.children",
@@ -584,6 +597,7 @@
     }
   ],
   "agentInterface": {
+    "offer": { "label": "Planning the week's meals and groceries", "order": 1 },
     "intents": [
       {
         "name": "sync-cart",
@@ -604,7 +618,7 @@
       },
       {
         "name": "status",
-        "description": "The setup's coverage map: what the Meal Planner knows, what it still needs, and the first task. { person?: who you are talking to }. Answers { ready, stage, known, coverage: [{ id, what, required, covered }], gaps: [{ id, ask, why }] (at most 3: ask these, in their wording), missing: [{ id, what, critical, ask, default?, heard? }], first_task, next? }. No model call.",
+        "description": "Where the setup is, as this turn's instruction. { person?: who you are talking to }. Answers { done, focus, act_now? }: focus says what is known (for you, never to read back), the next questions and how to ask them, and when to plan; follow it. act_now: true, do it now without waiting for a message. done: true, the setup is finished. No model call.",
         "use": "Every setup turn, before asking the next setup question.",
         "input": {
           "type": "object",
@@ -619,7 +633,7 @@
       },
       {
         "name": "set_answered",
-        "description": "Setup questions answered with nothing to save, or skipped for now. { ids: [the question ids from status], skipped?: true when they want to leave it for now (it never holds the first plan up and is asked once more after it; skipped again then, it is done), remove?: true takes them back }. A question is done when what it asks is saved or it is answered here. Answers { ok, answered, skipped, status }.",
+        "description": "Setup questions answered with nothing to save, or skipped for now. { ids: [the question ids from status], skipped?: true when they want to leave it for now (it never holds the first plan up and is asked once more after it; skipped again then, it is done), remove?: true takes them back }. A question is done when what it asks is saved or it is answered here. Answers { ok, answered, skipped, status: { done, focus, act_now? } as status gives it }.",
         "use": "A setup question was answered with nothing to save (\"we all eat the same\", \"no allergies\"), or the person wants to skip it.",
         "input": {
           "type": "object",
@@ -649,7 +663,7 @@
       },
       {
         "name": "update",
-        "description": "Pass on what the family said about food: the Meal Planner structures it, saves it, checks it and plans only the meals it changes. { updates?: [{ topic?, who?, words: their words, source?: chat | memory | household }], chat?: [{ id, who, text }]: the setup chat (or the recent chat) since the last update, with message ids, butler?: your name as it labels your lines }. Chat ids already read are skipped. Answers { saved: [plain lines of what the family said, for you: never read back], gaps: [{ id, ask, why }] (at most 3, ask these), confirm: [questions to ask first], changed: [what changed], meals?, message?, not_read_yet?: true (nothing lost; ask from gaps) }. Never structure the words yourself.",
+        "description": "Pass on what the family said about food: the Meal Planner structures it, saves it, checks it and plans only the meals it changes. { updates?: [{ topic?, who?, words: their words, source?: chat | memory | household }], chat?: [{ id, who, text }]: the setup chat (or the recent chat) since the last update, with message ids, butler?: your name as it labels your lines }. Chat ids already read are skipped. Answers { saved: [plain lines of what the family said, for you: never read back], gaps: [{ id, ask, why }] (at most 3, ask these), confirm: [questions to ask first], changed: [what changed], meals?, message?, not_read_yet?: true with say: what to do this turn (nothing is lost) }. Never structure the words yourself.",
         "use": "Every time food comes up: a setup answer, a voice note, a new diet, a dislike, a visit, a fast, a school tiffin rule. Facts you know from memory or the household go here too, with their source.",
         "input": {
           "type": "object",
@@ -726,7 +740,7 @@
       {
         "name": "plan",
         "description": "The setup's first meal plan, 3 days from tomorrow, saved. { from?: YYYY-MM-DD (tomorrow when left out), days?: 1 to 14 (3 when left out) }. Answers make_plan's answer: send its message word for word, only to the people in send_to.",
-        "use": "status says the first task is ready (stage first_task), or the next days of the setup's week.",
+        "use": "status's focus says to plan: the first plan, or the next days of the setup's week.",
         "input": {
           "type": "object",
           "properties": {
@@ -746,7 +760,7 @@
       },
       {
         "name": "feedback",
-        "description": "What the family said about the plan: a swap, how a dish went, a meal they did not make, or a wish. { words: their words, who?: who said it, chat?: [{ id, who, text }] }. A swap changes that one meal; the rest goes through update. Answers { changed, meals, message?, confirm, gaps }: send its message word for word.",
+        "description": "What the family said about the plan: a swap, how a dish went, a meal they did not make, or a wish. { words: their words, who?: who said it, chat?: [{ id, who, text }] }. A swap changes that one meal; the rest goes through update. Answers { changed, meals, message?, confirm, gaps, not_read_yet?, say? }: send its message word for word; with say, do what it says.",
         "use": "The family replies to a plan: change this, we didn't make that, the dal was great, someone doesn't like karela.",
         "input": {
           "type": "object",
