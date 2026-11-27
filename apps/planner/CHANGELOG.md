@@ -16,6 +16,8 @@
 - Every like, dislike and swap is remembered. A dish turned down twice gets one question: "Should I stop planning it?"
 - Faster changes: a new food rule is saved at once, and the meals it changes are planned again together. A plan asks for
   all its ingredients at once.
+- Dishes that need the night before (rajma to soak, idli batter, a marinade) are never planned for the same day, and the
+  evening reminder says what to do tonight: "Tonight: soak the rajma for lunch tomorrow."
 - Needs a Flock that runs app setups from the app's own checklist (minFlockVersion is a placeholder until that release).
 
 ## 4.2.0
