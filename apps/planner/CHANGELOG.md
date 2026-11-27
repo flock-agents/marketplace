@@ -45,6 +45,9 @@
   last question, and plain rice or roti alone is never a meal's plate.
 - "Lunch is rice, sambar, sabji, curd" is one plate with all four. "Rajma chawal" stays rajma in the plan, and what one
   person has most days ("Appa has ragi dosa or oats") is theirs, not the family's breakfast.
+- Goals show on the plate: "Evani: add ghee or paneer" for more calories, "add paneer, dal or curd" for more protein,
+  "less oil", each said once in the plan.
+- A rule is kept once: "no mushrooms" said twice, or "low oil" said beside a person's needs, is not saved again.
 - Needs a Flock that runs app setups from the app's own checklist (minFlockVersion is a placeholder until that release).
 
 ## 4.2.0

@@ -7,12 +7,12 @@ import { describe, it, expect } from "bun:test";
 import { readFileSync } from "fs";
 import { join } from "path";
 import { boot } from "./testkit";
-import { CONTAINS_SYSTEM, GUESTS_SYSTEM, INGREDIENT_SYSTEM, makePlan } from "./makePlan";
+import { CONTAINS_SYSTEM, GUESTS_SYSTEM, INGREDIENT_SYSTEM, makePlan, standingNotes } from "./makePlan";
 import { migrateMeaning } from "./migrateMeaning";
 import { coveredByWeek, EVENTS_SYSTEM, lunchSaid, platformPeers, readHousehold, withLunchSaid, type CalendarEvent } from "./planDays";
 import type { MealKind, MealTemplate } from "./kinds";
 import type { ModelRequest, ModelResult } from "./model";
-import { addRule, commit, getLibraryDish, listSlotDays, saveSlotDay, upsertLibrary, upsertSlot, type LibraryInput, type RuleInput, type SlotInput } from "./slotStore";
+import { addRule, commit, getLibraryDish, listSlotDays, saveSlotDay, upsertLibrary, upsertSlot, type LibraryInput, type Rule, type RuleInput, type SlotInput } from "./slotStore";
 import { DELIVER_PROMPT, FESTIVAL_PROMPT } from "./routines/weekly-plan";
 import { CATALOG_READ } from "./fillWeek";
 import { factsOf, type Week } from "./planChecks";
@@ -959,5 +959,15 @@ describe("make_plan: guards", () => {
       for (const r of src.match(/\/\^?\(?[^/\n*][^/\n]*\/[gimsuy]*\.test|new RegExp\([^)]*\)|\/[^/\n]+\/[gimsuy]*(?=\.test|,\s*"|\))/g) ?? [])
         expect(r, `${file}: ${r}`).not.toMatch(/monday|tuesday|\bmon\b|\bsun\b|weekend|amma|papa|nani|mother|father|\bless\b|\bmore\b/i);
     }
+  });
+});
+
+describe("the plan's standing notes", () => {
+  it("each said once: a note another note of the same person says whole goes (run x: \"Yogesh: low oil; Yogesh: low oil, high protein\")", () => {
+    const note = (who: string | null, quote: string) => ({ id: quote, hard: false, what: "note", who, slots: null, days: null, items: null, to: null, frequency: null,
+      per_meal: null, fasting_food: null, quote, targets: null, gives: null }) as Rule;
+    expect(standingNotes([note("Yogesh", "low oil"), note("Yogesh", "high protein"), note("Yogesh", "Yogesh: low oil, high protein"),
+      note("Kritika", "Kritika: low oil, high protein"), note("Kritika", "Kritika: low oil, high protein"), note("Evani", "Evani: add ghee or paneer")]))
+      .toEqual(["Yogesh: low oil, high protein", "Kritika: low oil, high protein", "Evani: add ghee or paneer"]);
   });
 });

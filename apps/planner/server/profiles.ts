@@ -5,7 +5,7 @@
 // confirmed (something the Butler knew from memory is not, until the family says it).
 import { asc, eq, like } from "drizzle-orm";
 import { cooks as cooks_t, people as people_t, profiles as profiles_t, rules as rules_t, stays as stays_t } from "./db/schema";
-import { ALLERGY_SEVERITIES, DIETS, DIET_FORBIDS, HEALTH, PORTION_FORMS, SPICES, type AllergySeverity, type Diet, type SaidSource } from "./db/constants";
+import { ALLERGY_SEVERITIES, DIETS, DIET_FORBIDS, HEALTH, PLATE_HINTS, PORTION_FORMS, SPICES, type AllergySeverity, type Diet, type SaidSource } from "./db/constants";
 import { CATALOG } from "./kinds";
 import { resolveTarget, resolveTargets, type RuleTarget } from "./targets";
 import { addRule, type Change, type RuleInput } from "./slotStore";
@@ -258,8 +258,11 @@ export function deriveRules(profiles: DietProfile[], eaters: Eater[]): RuleInput
     if (p.never?.length) out.push({ ...base(who, p, "never"), hard: true, strength: "must", what: "avoid", items: p.never, targets: dedupe(p.never.flatMap(resolveTargets)), quote: quoteOf(p, `never ${p.never.join(", ")}`) } as RuleInput);
     if (p.dislikes?.length) out.push({ ...base(who, p, "dislikes"), hard: false, strength: "should", what: "avoid", items: p.dislikes, targets: dedupe(p.dislikes.flatMap(resolveTargets)), quote: quoteOf(p, `doesn't like ${p.dislikes.join(", ")}`) } as RuleInput);
     if (p.likes?.length) out.push({ ...base(who, p, "likes"), hard: false, strength: "prefer", what: "require", items: p.likes, targets: dedupe(p.likes.map(resolveTarget)), quote: quoteOf(p, `likes ${p.likes.join(", ")}`) } as RuleInput);
-    const note = [...(p.health ?? []).filter((h) => !(HEALTH[h] ?? []).length).map((h) => h.replace(/_/g, " ")), ...(p.goals ?? []).map((g) => g.replace(/_/g, " ")),
-      p.spice ? `${p.spice} spice` : "", p.separate_plate ? "cooked for separately" : "", p.portion_form ? PORTION_WORDS[p.portion_form] : ""].filter(Boolean);
+    const noDairy = DIET_FORBIDS[(p.diet ?? (who ? house.diet : null)) ?? "non_veg"].includes("dairy") || (p.health ?? []).some((h) => HEALTH[h]?.includes("dairy"))
+      || (p.allergies ?? []).some((a) => a.tag === "dairy");
+    const hint = (x: string) => { const h = PLATE_HINTS[x]; return h ? (noDairy && h.noDairy) || h.hint : x.replace(/_/g, " "); };
+    const note = uniq([...(p.health ?? []).filter((h) => !(HEALTH[h] ?? []).length).map(hint), ...(p.goals ?? []).map(hint),
+      p.spice ? `${p.spice} spice` : "", p.separate_plate ? "cooked for separately" : "", p.portion_form ? PORTION_WORDS[p.portion_form] : ""].filter(Boolean));
     if (note.length) out.push({ ...base(who, p, "notes"), hard: false, strength: "should", what: "note", quote: `${who ?? "Everyone"}: ${note.join(", ")}` } as RuleInput);
   }
   return out;

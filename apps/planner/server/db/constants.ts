@@ -210,6 +210,13 @@ export const DIET_FORBIDS: Record<Diet, string[]> = {
 };
 /** Health needs, and the tags each keeps off the plate (a must); one with none is kept as a note for the plan. */
 export const HEALTH: Record<string, string[]> = { diabetic: ["sugar"], lactose_free: ["dairy"], gluten_free: ["wheat"], low_salt: [], low_oil: [], renal: [], high_bp: [], pregnant: [], breastfeeding: [] };
+/** What a goal or a health need with no tag means on that person's plate, said in the plan ("Evani: add ghee or paneer");
+ *  `noDairy`: the same for someone who has no dairy. One not here is said in its own words. */
+export const PLATE_HINTS: Record<string, { hint: string; noDairy?: string }> = {
+  high_calorie: { hint: "add ghee or paneer", noDairy: "a bigger portion" }, high_protein: { hint: "add paneer, dal or curd", noDairy: "add dal or chana" },
+  low_oil: { hint: "less oil" }, low_salt: { hint: "less salt" }, high_bp: { hint: "less salt" }, low_carb: { hint: "less rice or roti, more sabzi" },
+  weight_loss: { hint: "smaller portions of rice or roti" },
+};
 export const ALLERGY_SEVERITIES = ["severe", "mild"] as const;
 export type AllergySeverity = (typeof ALLERGY_SEVERITIES)[number];
 export const SPICES = ["mild", "medium", "hot"] as const;

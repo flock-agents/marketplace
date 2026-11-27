@@ -24,14 +24,14 @@ import { getHouse, isObject, list, refuse, writeRoutes, type Db, type Emit } fro
 import { READ_MAX_TOKENS, type ModelCall, type ModelRequest, type ModelResult, type ModelTask } from "./model";
 import { plainWords, whoAsked } from "./setup";
 import { done, readSnapshot, setupStatus, FIRST_PLAN_DAYS, type Missing } from "./setupStatus";
-import { addRule, commit, getSlot, listRules, listSlotDays, listSlots, upsertLibrary, upsertSlot, type Change, type Slot } from "./slotStore";
+import { addRule, commit, getSlot, listRules, listSlotDays, listSlots, upsertLibrary, upsertSlot, type Change, type Rule, type Slot } from "./slotStore";
 import { isItemsPart, isKindPart, matchDish, norm, type MealTemplate, type TemplatePart } from "./kinds";
 import { PORTION_WORDS, syncAges, changedFields, checkProfile, getProfile, HOUSE, listCooks, listProfiles, listStays, MUST_FIELDS, rederive, saveCook, savePerson, saveProfile, saveStay,
   stayDates, visitsIn, type DietProfile, type Said } from "./profiles";
 import { resolveTargets } from "./targets";
 import { replan, staleSlotDays, type ChangeDeps } from "./changes";
 import { saveUpdateState, updateState, type ChatLine, type Gap, type Held, type UpdateState } from "./updateState";
-import type { SaidSource } from "./db/constants";
+import { PLATE_HINTS, type SaidSource } from "./db/constants";
 
 const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
 const uniq = <T>(xs: T[]) => [...new Set(xs)];
@@ -253,18 +253,45 @@ function editPlate(tx: Db, slot: Slot, add: string[], remove: string[], by: stri
   return `${slot.name}: ${[add.length ? `now with ${add.join(" and ")}` : "", remove.length ? `no ${remove.join(" or ")}` : ""].filter(Boolean).join(", ")}`;
 }
 
+/** A rule that holds every time: no meal, day, date, occasion or person it waits for. */
+const always = (r: Rule) => !r.slots?.length && !r.days?.length && !r.from_date && !r.to_date && !r.occasion && !r.when_present?.length;
+const targetKeys = (r: Rule) => (r.targets ?? []).map((t) => JSON.stringify(t));
+/** The words of a note, less the name it starts with ("Yogesh: low oil" is "low oil"). */
+const noteWords = (r: Rule) => plainWords(r.who && r.quote.toLowerCase().startsWith(`${r.who.toLowerCase()}:`) ? r.quote.slice(r.who.length + 1) : r.quote);
+
+/** The reader rows a profile already says (one fact, one home): an avoid that holds every time whose foods a profile's rule for
+ *  the same person keeps off already ("No mushrooms" beside the house's never mushrooms), a note whose words are all in that
+ *  person's profile note ("low oil" beside "Yogesh: less oil, ..."), and a person's avoid with nothing to avoid. */
+export function coveredReaderRows(rules: Rule[], profiles: DietProfile[]): Rule[] {
+  const derived = rules.filter((r) => r.source);
+  const sameWho = (a: string | null, b: string | null) => same(a ?? HOUSE, b ?? HOUSE);
+  const said = (who: string | null) => {
+    const p = profiles.find((x) => sameWho(x.who, who));
+    const own = (xs?: string[]) => (xs ?? []).flatMap((x) => [x.replace(/_/g, " "), PLATE_HINTS[x]?.hint ?? "", PLATE_HINTS[x]?.noDairy ?? ""]);
+    return [...own(p?.health), ...own(p?.goals), p?.spice ? `${p.spice} spice` : "", ...derived.filter((r) => r.what === "note" && sameWho(r.who, who)).flatMap((r) => noteWords(r).split(/\s*,\s*/))]
+      .map(plainWords).filter(Boolean);
+  };
+  return rules.filter((r) => {
+    if (r.source) return false;
+    if (r.what === "avoid" && r.who && !r.items?.length && !r.targets?.length) return true;
+    if (r.what === "avoid" && always(r) && targetKeys(r).length)
+      return derived.some((d) => d.what === "avoid" && always(d) && sameWho(d.who, r.who) && targetKeys(r).every((k) => targetKeys(d).includes(k)));
+    if (r.what === "note" && !r.hard) { const words = said(r.who); return !!noteWords(r) && words.includes(noteWords(r)); }
+    return false;
+  });
+}
+
 /** The setup reader's diet rows give way to the profiles (one fact, one home): its veg, egg and no_eggs rows go once a profile
- *  says a diet, and every row it wrote gets its said. */
+ *  says a diet, so do the rows a profile already says (coveredReaderRows), and every row it wrote gets its said. */
 function tidyReaderRows(tx: Db, by: string, changes: Change[], said: Said): void {
+  const drop = (r: Rule) => { tx.delete(rules_t).where(eq(rules_t.id, r.id)).run(); changes.push(["rules", r.id, "delete", by]); };
   if (listProfiles(tx).some((p) => p.diet))
-    for (const r of listRules(tx).filter((x) => !x.source && ["veg", "egg", "no_eggs"].includes(x.what))) {
-      tx.delete(rules_t).where(eq(rules_t.id, r.id)).run();
-      changes.push(["rules", r.id, "delete", by]);
-    }
+    for (const r of listRules(tx).filter((x) => !x.source && ["veg", "egg", "no_eggs"].includes(x.what))) drop(r);
   const json = JSON.stringify(said);
   tx.update(rules_t).set({ said: json }).where(and(isNull(rules_t.said), isNull(rules_t.source))).run();
   tx.update(library_t).set({ provenance: json }).where(isNull(library_t.provenance)).run();
   rederive(tx, by, changes);
+  for (const r of coveredReaderRows(listRules(tx), listProfiles(tx))) drop(r);
 }
 
 // ── The update ──

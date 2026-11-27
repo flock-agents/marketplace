@@ -292,7 +292,7 @@ export function readSnapshot(db: Db, household: unknown): Snapshot {
     childSame: childOwn.join(", "),
     familyBreakfast: mealSaved("Breakfast"), familyLunch: mealSaved("Lunch"), familyDinner: mealSaved("Dinner"),
     childMeals: childOwn.map((n) => (mealSaved(n) ? `${n}: ${mealSaved(n)}` : "")).filter(Boolean).join("; "),
-    differently: [...rules.map((r) => `${r.who ?? "Everyone"}: ${ruleSaid(r)}`),
+    differently: [...rules.map((r) => { const s = ruleSaid(r); return s.toLowerCase().startsWith(`${(r.who ?? "").toLowerCase()}:`) && r.who ? s : `${r.who ?? "Everyone"}: ${s}`; }),
       ...people.filter((p) => p.diet || p.allergies || p.dislikes).map((p) => `${p.name}: ${[p.diet, p.allergies && `allergy ${p.allergies}`, p.dislikes && `not ${p.dislikes}`].filter(Boolean).join(", ")}`)].join("; "),
     subscriptions: subs.map((x) => `${x.name} (${x.by})`).join(", "),
     apps: [...new Set([...named, ...view.connected_apps])].map(appName).join(", "),

@@ -283,3 +283,34 @@ describe("a question answered with nothing to save", () => {
     expect(s.missing.map((m: any) => m.id)).not.toContain("otherDays");
   });
 });
+
+describe("one fact, one home: reader rows a profile says already", () => {
+  it("the reader's 'No mushrooms' and 'low oil' go beside the profile's; a person's avoid with nothing to avoid is never kept (run y, run x)", async () => {
+    const f = fake({
+      profile: () => ({ ...NONE, profiles: [{ who: "house", never: ["mushrooms"], quote: "No mushrooms in the house either" },
+        { who: "Kritika", health: ["low_oil"], goals: ["high_protein"], quote: "low oil and high protein" }] }),
+      reader: { rules: { rules: [{ hard: true, what: "avoid", items: ["mushrooms"], quote: "No mushrooms in the house either" },
+        { hard: false, what: "note", who: "Kritika", quote: "low oil" }, { hard: true, what: "avoid", items: ["peanuts"], slots: ["Lunch"], quote: "no peanuts at lunch" }], unplaced: [] } },
+    });
+    const k = await boot({ model: f.model, now: NOW, household: async () => HOUSEHOLD });
+    const r = await k.op("update", { chat: chat(["m1", "Butler", "Does anyone eat differently?"],
+      ["m2", "Kritika", "No mushrooms in the house either. For me low oil and high protein. And no peanuts at lunch. We have poha, dal and roti."]) });
+    expect(r.ok).toBe(true);
+    const rules = listRules(k.kit.db);
+    const own = rules.filter((x) => !x.source);
+    expect(own.some((x) => x.quote === "No mushrooms in the house either")).toBe(false);
+    expect(own.some((x) => x.what === "note")).toBe(false);
+    // A rule only for lunch is the family's own, kept.
+    expect(own.some((x) => x.quote === "no peanuts at lunch")).toBe(true);
+    expect(rules.some((x) => x.source === "profile:house:never")).toBe(true);
+    expect(rules.find((x) => x.source === "profile:Kritika:notes")!.quote).toBe("Kritika: less oil, add paneer, dal or curd");
+  });
+
+  it("a person's avoid with no foods is dropped", async () => {
+    const { coveredReaderRows } = await import("./update");
+    const r = (o: Partial<import("./slotStore").Rule>) => ({ id: "x", hard: true, what: "avoid", who: null, slots: null, days: null, items: null, to: null, frequency: null,
+      per_meal: null, fasting_food: null, quote: "q", targets: null, gives: null, ...o }) as import("./slotStore").Rule;
+    expect(coveredReaderRows([r({ who: "Evani", quote: "nothing" }), r({ who: "Evani", items: ["nuts"], targets: [{ type: "ingredient", tag: "nuts" }] as any })], []).map((x) => x.quote))
+      .toEqual(["nothing"]);
+  });
+});

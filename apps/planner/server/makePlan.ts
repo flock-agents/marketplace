@@ -610,7 +610,7 @@ async function planWeek(deps: MakePlanDeps & { log: (line: string) => void }, in
       ...(unmet.length ? { unmet: uniq(unmet) } : {}), ...(asked.length ? { asked } : {}), ...(noIngredients.length ? { no_ingredients: noIngredients } : {}) });
   }
   const closed = closeWeek(db, weekStart, deps.basePath, unmet, { holdIntro: deps.holdIntro });
-  const standing = rules.filter((r) => r.what === "note" && !r.hard).map(noteLine);
+  const standing = standingNotes(rules);
   const text: PlanText = {
     days: weekDates(weekStart).filter((d) => d >= from && d <= lastDay).map((date) => ({ date, label: weekdayLong(date), meals: days.filter((d) => d.date === date && !d.fixed && !emptyAddon(d)).map((d) => ({
       slot: d.slot, skip: d.skip, note: d.fasting.join("; ") || null,
@@ -625,6 +625,15 @@ async function planWeek(deps: MakePlanDeps & { log: (line: string) => void }, in
 
 /** A note rule as said: "Asha: less spicy", the name only when the family's words do not have it. */
 const noteLine = (r: Rule): string => (r.who && !r.quote.toLowerCase().includes(r.who.toLowerCase()) ? `${r.who}: ${r.quote}` : r.quote);
+/** The plan's standing notes, each said once: a note all of whose parts another note of the same person says too goes (run x:
+ *  "Yogesh: low oil; Yogesh: low oil, high protein"). */
+export function standingNotes(rules: Rule[]): string[] {
+  const lines = [...new Set(rules.filter((r) => r.what === "note" && !r.hard).map(noteLine).filter(Boolean))];
+  const split = (l: string) => { const m = /^([^:]{1,40}):\s*(.+)$/.exec(l); return { who: (m?.[1] ?? "").trim().toLowerCase(), parts: (m?.[2] ?? l).split(/\s*[,;]\s*/).map((x) => x.trim().toLowerCase()).filter(Boolean) }; };
+  const notes = lines.map(split);
+  const within = (a: typeof notes[number], b: typeof notes[number]) => a.who === b.who && a.parts.every((p) => b.parts.includes(p));
+  return lines.filter((_, i) => !notes.some((b, j) => j !== i && within(notes[i], b) && (b.parts.length > notes[i].parts.length || j < i)));
+}
 
 /** The house's cuisine profile (kinds model: regional items only within it); none read yet: none. */
 function houseCuisines(db: Db): string[] {
