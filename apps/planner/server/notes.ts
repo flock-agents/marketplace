@@ -63,12 +63,38 @@ function onePerNeed(parts: NotePart[]): NotePart[] {
 const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 const andNames = (xs: string[]) => (xs.length < 2 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`);
 
+/** Is a rule kept to some meals, so said on those meals' lines and never under "All week": a soft note of some meals, or one
+ *  person's hard avoid there ("at night he just has two phulkas", "no rice" at Dinner). */
+export const keptToMeals = (r: Rule): boolean => !!r.slots?.length && (r.what === "note" ? !r.hard : r.what === "avoid" && r.hard && !!r.who);
+
+/** What a meal's line says of the people whose food differs there, beside its dishes: the rules kept to that meal
+ *  (keptToMeals) that hold there, each person once and each of their words once ("Gowri Shankar: at night he just has two
+ *  phulkas, no rice"), a chat sentence too long for a note left out. `nameOf`: how a person is named. None: null. */
+export function mealAside(rules: Rule[], nameOf: (who: string) => string): string | null {
+  const byWho = new Map<string, { who: string; parts: string[] }>();
+  for (const r of rules) {
+    const who = r.who?.trim() ?? "", k = who.toLowerCase(), words = unnamed(r);
+    const parts = words.split(/\s+/).length > NOTE_WORDS_MAX ? [] : words.split(/\s*[,;]\s*/).map(noteText).filter(Boolean);
+    byWho.set(k, { who, parts: [...(byWho.get(k)?.parts ?? []), ...parts] });
+  }
+  const lines = [...byWho.values()].flatMap(({ who, parts }) => {
+    const text = wholeOnce(parts).join(", ");
+    return !text ? [] : [who ? `${nameOf(who)}: ${text}` : text];
+  });
+  return lines.length ? lines.join("; ") : null;
+}
+/** Each part once, and never one whose words another part says whole. */
+function wholeOnce(parts: string[]): string[] {
+  const kept = parts.filter((p, i) => parts.findIndex((x) => norm(x) === norm(p)) === i);
+  return kept.filter((p) => !kept.some((b) => b !== p && ` ${norm(b)} `.includes(` ${norm(p)} `)));
+}
+
 /** The plan's standing notes (its "All week"), each thing said once: one line for the house and one per person or group of
  *  people who need the same, each need once in the family's words where they said more than the profile ("Yogesh and Kritika:
  *  extra protein like paneer or dal on the side"), a need the house holds never again for one person, filler and chat
- *  sentences left out, names as names ("appa" is Appa). */
+ *  sentences left out, names as names ("appa" is Appa); a note kept to some meals is said on their lines (mealAside). */
 export function standingLines(rules: Rule[]): string[] {
-  const notes = rules.filter((r) => r.what === "note" && !r.hard);
+  const notes = rules.filter((r) => r.what === "note" && !r.hard && !keptToMeals(r));
   const whos: string[] = [];
   const parts = new Map<string, NotePart[]>();
   for (const r of notes) {
