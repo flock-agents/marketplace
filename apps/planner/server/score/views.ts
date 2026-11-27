@@ -6,8 +6,8 @@ import { addDays, weekdayOf } from "../dates";
 import { dishKey } from "../dishText";
 import { catalogItem, catalogKind, prepOf } from "../kinds";
 import { HOUSE, portionForAge, type DietProfile } from "../profiles";
-import { dishHits, frequencyRange, isFastingFood, isPartialFast, placeOfDish, ruleBinds, ruleBreaks, weekSlots, type Week } from "../planChecks";
-import type { PlanDay } from "../planDays";
+import { dishHits, frequencyRange, isFastMeal, isPartialFast, placeOfDish, ruleBinds, ruleBreaks, weekSlots, type Week } from "../planChecks";
+import { fastFoods, type PlanDay } from "../planDays";
 import { targetsOf } from "../targets";
 import type { Slot } from "../slotStore";
 import { says } from "./factors";
@@ -80,12 +80,9 @@ function markLeftovers(units: Unit[], p: ScoreProfile): void {
 
 const plateOf = (u: Unit, e: string) => u.dishes.filter((x) => !x.view.notFor.some((p) => same(p, e)) && (!x.view.forPeople.length || x.view.forPeople.some((p) => same(p, e))));
 
-/** The hard rules a person keeps at a meal that the plate breaks, and a fast with nothing to eat held there. */
-function breaksOf(w: Week, u: Unit, e: string, plate: Unit["dishes"]): string[] {
-  const slots = weekSlots(w);
-  const fast = w.rules.filter((r) => r.hard && r.what === "fasting" && !r.fasting_food?.length && (!r.who || same(r.who, e))
-    && ruleBinds(r, u.main.date, u.slot, u.slot.name, slots, u.eaters)).map((r) => `${e} fasts then ("${r.quote}")`);
-  return uniq([...fast, ...plate.flatMap((x) => ruleBreaks(w, { ...x.day, people: [e] }, x.view.name))]);
+/** The hard rules a person keeps at a meal that the plate breaks. */
+function breaksOf(w: Week, e: string, plate: Unit["dishes"]): string[] {
+  return uniq(plate.flatMap((x) => ruleBreaks(w, { ...x.day, people: [e] }, x.view.name)));
 }
 /** A person's soft rules that hold at the meal, and whether their plate keeps each (a swap with nothing to swap says nothing). */
 function shouldsOf(w: Week, u: Unit, e: string, plate: Unit["dishes"]): EaterView["shoulds"] {
@@ -111,17 +108,17 @@ export function foodOf(i: Pick<ViewInput, "people" | "profiles">, e: string): Pi
   const words = (k: "likes" | "dislikes" | "goals") => uniq([...(own?.[k] ?? []), ...(house?.[k] ?? [])]);
   return { likes: words("likes"), dislikes: words("dislikes"), goals: words("goals"), portionForm: own?.portion_form ?? portionForAge(age) ?? null };
 }
-/** A faster's own fasting food where a fast with its foods binds and nothing on their plate is it (the common dishes are not
+/** A faster's own fasting food where a fast binds and nothing on their plate is a fast's meal (isFastMeal: the common dishes are not
  *  for them): their plate is that food, as the plan's note says, theirs alone and no cooking. */
 function fastingPlate(w: Week, u: Unit, e: string, plate: Unit["dishes"]): DishView[] {
   const fasts = w.rules.filter((r) => isPartialFast(r) && (!r.who || same(r.who, e)) && ruleBinds(r, u.main.date, u.slot, u.slot.name, weekSlots(w), u.eaters));
-  if (!fasts.length || plate.some((x) => fasts.every((r) => isFastingFood(w, x.day.slot, x.view.name, r)))) return [];
-  const words = uniq(fasts.flatMap((r) => r.fasting_food!)).join(", "), name = words.charAt(0).toUpperCase() + words.slice(1);
+  if (!fasts.length || plate.some((x) => fasts.every((r) => isFastMeal(w, x.day.slot, x.view.name, r)))) return [];
+  const words = uniq(fasts.flatMap(fastFoods)).join(", "), name = words.charAt(0).toUpperCase() + words.slice(1);
   return [{ name, key: dishKey(name), kind: null, role: "complete", isNew: false, forPeople: [e], notFor: [], prep: null, cuisines: [], made: true, note: null }];
 }
 function eaterOf(i: ViewInput, u: Unit, e: string): EaterView {
   const plate = plateOf(u, e);
-  return { name: e, plate: [...plate.map((x) => x.view), ...fastingPlate(i.w, u, e, plate)], breaks: breaksOf(i.w, u, e, plate), shoulds: shouldsOf(i.w, u, e, plate), relaxedBefore: false, ...foodOf(i, e) };
+  return { name: e, plate: [...plate.map((x) => x.view), ...fastingPlate(i.w, u, e, plate)], breaks: breaksOf(i.w, e, plate), shoulds: shouldsOf(i.w, u, e, plate), relaxedBefore: false, ...foodOf(i, e) };
 }
 
 /** The non-staple dishes of a plate (what makes it this meal) and their kinds. */

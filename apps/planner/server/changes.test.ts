@@ -269,12 +269,13 @@ describe("set_rule", () => {
     expect(changed(before, k.snapshot())).toEqual([]);
   });
 
-  it("a fast with nothing to eat takes the person off the slot-days it holds on, re-planned", async () => {
+  it("a fast with no foods named re-plans the slot-days it holds on: the person stays, on the usual vrat foods", async () => {
     const k = await planned();
     const r = await k.op("set_rule", { hard: true, what: "fasting", who: "Asha", days: ["Thu"], slots: ["Lunch"], fasting_food: [], quote: "Asha fasts on Thursday till evening" });
     expect(r.stale).toEqual([{ date: "2026-12-03", slot: "Lunch", why: "fast" }]);
     expect((await k.op("make_plan", { meals: r.stale })).replanned).toEqual([{ date: "2026-12-03", slot: "Lunch" }]);
-    expect(k.at("2026-12-03", "Lunch")!.people).toEqual(["Ravi", "Kabir"]);
+    expect(k.at("2026-12-03", "Lunch")!.people).toContain("Asha");
+    expect(k.at("2026-12-03", "Lunch")!.note).toContain("Asha fasts: only sabudana, kuttu, singhara, rajgira, sama rice");
   });
 
   it("refuses a hard rule with a frequency, a new rule without its quote, an unknown person, a swap without to, and an unknown id", async () => {

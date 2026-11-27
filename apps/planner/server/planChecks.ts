@@ -7,13 +7,13 @@
 // is a note, never a block (rule 7, decided 21: onion and garlic, cashews in upma), one broken by a main ingredient the dish
 // not theirs. A swap never breaks: its person gets the swap item (swapsAt). Who is left with nothing; the checks a saved
 // week is read against (changes.ts). The week itself is filled by fillWeek.ts. Pure: no database, no model.
-import { BASE_TAGS, FREQUENCY_DAYS, STAPLES_FROM_PLANNED, TAG_PARENT, UNTRIED_MAX_OFFERS, type Frequency } from "./db/constants";
+import { BASE_TAGS, FREQUENCY_DAYS, STAPLES_FROM_PLANNED, TAG_PARENT, UNTRIED_MAX_OFFERS, VRAT_ACCOMPANIMENTS, type Frequency } from "./db/constants";
 import { isAllergyRule } from "./allergy";
 import { dishKey } from "./dishText";
 import { looksLike, looksLikeRows, staples, type HistoryRow, type LibraryDish, type Rule, type Slot } from "./slotStore";
 import { catalogIngredients, catalogItem, catalogKind, CATALOG, mealKinds, norm, plannerTags } from "./kinds";
 import { hitsTarget, resolveTargets, targetsOf, targetText, type DishPlace, type RuleTarget } from "./targets";
-import { presentAt, presentFor, ruleHolds, type PlanDay } from "./planDays";
+import { fastFoods, presentAt, presentFor, ruleHolds, type PlanDay } from "./planDays";
 
 const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
 const uniq = <T>(xs: T[]) => [...new Set(xs)];
@@ -126,7 +126,7 @@ export const presentIn = (w: Pick<Week, "days">, d: PlanDay): string[] => presen
 /** Every tag the family's rules name, and the base ones: what a new dish is read for. */
 export function ruleTags(rules: Rule[]): string[] {
   return uniq([...BASE_TAGS, ...rules.flatMap((r) => [...forbidden(r), ...(r.items ?? []).map(canonTag), ...(r.to ? [canonTag(r.to)] : []),
-    ...(r.fasting_food ?? []).map(canonTag)])]).filter(Boolean);
+    ...(r.what === "fasting" ? fastFoods(r).map(canonTag) : [])])]).filter(Boolean);
 }
 
 // ── A slot's own facts for the week ──
@@ -295,36 +295,50 @@ const checked = (w: Week, r: Rule, person: string, dish: string): boolean =>
 const onionSoft = (r: Rule, f: DishFacts, dish: string, tag: string): boolean =>
   tag === ONION_GARLIC && !isAllergyRule(r) && !f.ingredients?.length && !mostlyOnion(dish);
 
-/** A hard fast with its foods said (Navratri: sabudana and fruit): where it binds, only those may be on the faster's plate. A
- *  fast with nothing to eat takes the person off the slot-day instead (planDays). */
-export const isPartialFast = (r: Rule): boolean => r.hard && r.what === "fasting" && !!r.fasting_food?.length;
-/** A fast's foods as targets, once per rule object (resolveTargets: "fruit" is the Fruit kind and the fruit ingredient). */
-const fastTargetsMemo = new WeakMap<object, RuleTarget[]>();
-function fastTargets(r: Pick<Rule, "fasting_food">): RuleTarget[] {
-  const had = fastTargetsMemo.get(r);
+/** A hard fast (Navratri: sabudana and fruit; a vrat with no foods named: the usual vrat foods, fastFoods): where it binds,
+ *  only its foods and the vrat accompaniments may be on the faster's plate. */
+export const isPartialFast = (r: Rule): boolean => r.hard && r.what === "fasting";
+type FastRule = Pick<Rule, "fasting_food"> & Partial<Pick<Rule, "items" | "targets">>;
+/** The vrat accompaniments a fast allows (VRAT_ACCOMPANIMENTS): all but one its own rule forbids. The faster's other rules
+ *  still hold for every dish (ruleBreaks). */
+const accompaniments = (r: FastRule): string[] => {
+  const no = new Set((r.items ?? []).map(canonTag));
+  return VRAT_ACCOMPANIMENTS.filter((x) => !no.has(canonTag(x)));
+};
+/** Food words and their targets (resolveTargets: "fruit" is the Fruit kind and the fruit ingredient). */
+type FoodSet = { words: string[]; targets: RuleTarget[] };
+const foodSet = (words: string[]): FoodSet => ({ words, targets: words.flatMap(resolveTargets) });
+/** A fast's own foods, and those with the accompaniments it allows, once per rule object. */
+const fastSetsMemo = new WeakMap<object, { own: FoodSet; allowed: FoodSet }>();
+function fastSets(r: FastRule): { own: FoodSet; allowed: FoodSet } {
+  const had = fastSetsMemo.get(r);
   if (had) return had;
-  const out = (r.fasting_food ?? []).flatMap(resolveTargets);
-  fastTargetsMemo.set(r, out);
+  const out = { own: foodSet(fastFoods(r)), allowed: foodSet([...fastFoods(r), ...accompaniments(r)]) };
+  fastSetsMemo.set(r, out);
   return out;
 }
 /** Is a food word whole in a text, each word as said or as its singular ("seasonal fruit" and "dry fruits" have fruit). */
 const wordsOf = (s: string): string => ` ${norm(s).split(" ").map(singular).join(" ")} `;
-const hasFoodWord = (text: string, r: Pick<Rule, "fasting_food">): boolean =>
-  (r.fasting_food ?? []).some((word) => wordsOf(text).includes(wordsOf(word)));
-/** Is one ingredient a fast's food: one its foods name, or a food word whole in its name. */
-const fastIngredient = (x: DishIngredient, r: Pick<Rule, "fasting_food">): boolean =>
-  fastTargets(r).some((t) => t.type === "ingredient" && ingredientIs(x, t.tag)) || hasFoodWord(x.name, r);
-/** Is a dish fasting food for a fast: an item its foods name; else, its ingredients known, every main one is a fast's food
- *  (Lauki kheer's lauki, milk and sugar; Rice kheer's rice is no food of a no-grains fast, though its milk is); else a kind or
- *  sub-kind its foods name (fruit: the Fruit kind), a food in what it was read to contain, or a food word whole in its name
- *  (the family's own "Sabudana vada"). */
-export function isFastingFood(w: Week, slot: string, dish: string, r: Pick<Rule, "fasting_food">): boolean {
-  const targets = fastTargets(r);
-  if (targets.some((t) => t.type === "item" && dishHits(w, slot, dish, t))) return true;
+const hasWord = (text: string, words: readonly string[]): boolean => words.some((word) => wordsOf(text).includes(wordsOf(word)));
+/** Is one ingredient of a food set: one it names, or one's word whole in its name. */
+const isFood = (x: DishIngredient, set: FoodSet): boolean =>
+  set.targets.some((t) => t.type === "ingredient" && ingredientIs(x, t.tag)) || hasWord(x.name, set.words);
+/** Does a dish match a fast's food set: an item it names; else, its ingredients known, every main one (`every`) or one of them
+ *  is of the set; else a kind or sub-kind it names (fruit: the Fruit kind), one in what it was read to contain, or one of the
+ *  fast's own foods whole in its name (the family's own "Sabudana vada"; never an accompaniment's: "Peanut rice"). */
+function fastMatch(w: Week, slot: string, dish: string, r: FastRule, set: FoodSet, every: boolean): boolean {
+  if (set.targets.some((t) => t.type === "item" && dishHits(w, slot, dish, t))) return true;
   const f = factsOf(w, slot, dish), mains = f.ingredients?.filter((x) => x.main) ?? [];
-  if (mains.length) return mains.every((x) => fastIngredient(x, r));
-  return hasFoodWord(dish, r) || targets.some((t) => (t.type === "ingredient" ? hasTag(f, t.tag) : dishHits(w, slot, dish, t)));
+  if (mains.length) return every ? mains.every((x) => isFood(x, set)) : mains.some((x) => isFood(x, set));
+  return hasWord(dish, fastFoods(r)) || set.targets.some((t) => (t.type === "ingredient" ? hasTag(f, t.tag) : dishHits(w, slot, dish, t)));
 }
+/** Is a dish fasting food for a fast: every main ingredient is a fast's food or accompaniment (Sabudana khichdi's sabudana and
+ *  potato; Rice kheer's rice is no food of a no-grains fast, though its milk and sugar are). */
+export const isFastingFood = (w: Week, slot: string, dish: string, r: FastRule): boolean => fastMatch(w, slot, dish, r, fastSets(r).allowed, true);
+/** Is a dish a fast's meal: fasting food made of one of the fast's own foods, not of accompaniments alone (an aloo bhaja is
+ *  fasting food, never a faster's whole plate). */
+export const isFastMeal = (w: Week, slot: string, dish: string, r: FastRule): boolean =>
+  isFastingFood(w, slot, dish, r) && fastMatch(w, slot, dish, r, fastSets(r).own, false);
 
 /** Why a dish cannot go to the people of a slot-day (empty: it can): a kind, sub-kind or item target its saved place hits, or
  *  an ingredient target it has as a main ingredient (one it can be made without is a note: leaveOutNotes), or not fasting food

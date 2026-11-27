@@ -239,3 +239,12 @@ export type SaidSource = (typeof SAID_SOURCES)[number];
 
 /** The app's own tables only its routes touch (mountKit privateTables): the household's score and its change log (design 07). */
 export const PRIVATE_TABLES = ["score_profile", "score_log"];
+
+// ── Fasts (vrat) ──
+
+/** What a vrat is usually eaten with, allowed on any fast unless the family's rules forbid it (owner, 28 Nov): "only
+ *  sabudana and fruit" still has sabudana khichdi, vada and kheer. No grain is here: a no-grains fast stays strict. */
+export const VRAT_ACCOMPANIMENTS = ["potato", "sweet potato", "milk", "curd", "paneer", "ghee", "sugar", "jaggery", "honey", "peanuts", "makhana",
+  "sendha namak", "cumin", "green chilli", "coconut", "fruit"] as const;
+/** A fast's foods when the family named none ("Navratri vrat"): the usual vrat flours and grains-in-name. */
+export const VRAT_FOODS = ["sabudana", "kuttu", "singhara", "rajgira", "sama rice"] as const;

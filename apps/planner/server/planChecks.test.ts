@@ -2,7 +2,7 @@
 // own plates, every other dish read carefully), onion and garlic as a note (kinds model rule 7), and the check a saved week is
 // read against (changes.ts). The week's fill is fillWeek.test.ts's.
 import { describe, expect, it } from "bun:test";
-import { allergyNotes, checkSlot, forbidden, isFastingFood, leaveOutNotes, mostlyOnion, notFor, onionNotes, placeOfDish, ruleBreaks, ruleTags, ruleUnknowns, slotFacts, swapNotes, swapsAt, vouched, type Proposal, type Week } from "./planChecks";
+import { allergyNotes, checkSlot, forbidden, isFastingFood, isFastMeal, leaveOutNotes, mostlyOnion, notFor, onionNotes, placeOfDish, ruleBreaks, ruleTags, ruleUnknowns, slotFacts, swapNotes, swapsAt, vouched, type Proposal, type Week } from "./planChecks";
 import { dishKey } from "./dishText";
 import { resolveTargets, targetsFor } from "./targets";
 import type { PlanDay } from "./planDays";
@@ -241,9 +241,9 @@ describe("a rice rule holds the kind and the ingredient (G4; J9: the ingredient 
 });
 
 describe("a fast with its foods: only those on the faster's plate where it binds (design 07)", () => {
-  const navratri = rule({ what: "fasting", who: "Asha", slots: ["Breakfast"], fasting_food: ["sabudana", "potato", "fruit"], from_date: "2026-12-01",
-    to_date: "2026-12-03", quote: "Navratri: only sabudana, potato and fruit for me" });
-  const ekadashi = rule({ what: "fasting", who: "Asha", days: ["Wed"], fasting_food: ["fruit", "milk", "sabudana", "sugar", "lauki"],
+  const navratri = rule({ what: "fasting", who: "Asha", slots: ["Breakfast"], fasting_food: ["sabudana", "fruit"], from_date: "2026-12-01", to_date: "2026-12-03",
+    quote: "Navratri: only sabudana and fruit for me" });
+  const ekadashi = rule({ what: "fasting", who: "Asha", days: ["Wed"], fasting_food: ["fruit", "milk", "sabudana", "lauki"],
     quote: "no grains on Ekadashi" });
   const lib = [dish("Poha", "Breakfast", { kind: "Poha" }), dish("Sabudana vada", "Breakfast"), dish("Rice", "Breakfast", { kind: "Rice" }),
     dish("Amma's fruit bowl", "Breakfast", { contains: ["fruit"], contains_read: [...READ, "fruit"] })];
@@ -253,14 +253,14 @@ describe("a fast with its foods: only those on the faster's plate where it binds
     const w = make(navratri), d = at(w, "2026-12-01");
     expect(ruleBreaks(w, d, "Sabudana khichdi")).toEqual([]);
     expect(ruleBreaks(w, d, "Seasonal fruit")).toEqual([]);
-    expect(ruleBreaks(w, d, "Poha")).toEqual(['Poha is not fasting food: against Asha\'s fast "Navratri: only sabudana, potato and fruit for me"']);
+    expect(ruleBreaks(w, d, "Poha")).toEqual(['Poha is not fasting food: against Asha\'s fast "Navratri: only sabudana and fruit for me"']);
     expect(notFor(w, d, "Chapati")).toEqual(["Asha"]);
   });
   it("the family's own dish is fasting food by its name or by what it was read to contain", () => {
     const w = make(navratri), d = at(w, "2026-12-01");
     expect(isFastingFood(w, "Breakfast", "Sabudana vada", navratri)).toBe(true);
     expect(isFastingFood(w, "Breakfast", "Amma's fruit bowl", navratri)).toBe(true);
-    expect(ruleTags([navratri])).toEqual(expect.arrayContaining(["sabudana", "potato", "fruit"]));
+    expect(ruleTags([navratri])).toEqual(expect.arrayContaining(["sabudana", "fruit"]));
     expect(notFor(w, d, "Sabudana vada")).toEqual([]);
   });
   it("Ekadashi, no grains: rice and Rice kheer (rice, though milk and sugar are hers) are not hers; Lauki kheer, Sabudana kheer and fruit are", () => {
@@ -271,12 +271,34 @@ describe("a fast with its foods: only those on the faster's plate where it binds
     expect(notFor(w, d, "Sabudana kheer")).toEqual([]);
     expect(notFor(w, d, "Fruit custard")).toEqual([]);
   });
-  it("every main ingredient must be a fast's food, not only the first: Sabudana khichdi's potato is no food of a sabudana and fruit fast", () => {
-    const only = rule({ ...navratri, fasting_food: ["sabudana", "fruit"] }), w = make(only);
-    expect(isFastingFood(w, "Breakfast", "Sabudana khichdi", only)).toBe(false);
-    expect(isFastingFood(w, "Breakfast", "Sabudana kheer", only)).toBe(false);
-    expect(isFastingFood(w, "Breakfast", "Sabudana papad", only)).toBe(true);
-    expect(isFastingFood(w, "Breakfast", "Seasonal fruit", only)).toBe(true);
+  it("the usual vrat accompaniments count beside its foods: sabudana khichdi, vada and kheer keep a sabudana and fruit fast", () => {
+    const w = make(navratri);
+    for (const x of ["Sabudana khichdi", "Sabudana vada", "Sabudana kheer", "Makhana kheer"]) expect(isFastingFood(w, "Breakfast", x, navratri), x).toBe(true);
+    // Every main ingredient counts, not only the first: Rice kheer's milk and sugar are fine, its rice is not.
+    expect(isFastingFood(w, "Breakfast", "Rice kheer", navratri)).toBe(false);
+    expect(isFastingFood(w, "Breakfast", "Semiya payasam", navratri)).toBe(false);
+  });
+  it("an accompaniment the family forbids is not allowed: on the fast itself, or by their own rule", () => {
+    const noPotato = rule({ ...navratri, items: ["potato"] });
+    expect(isFastingFood(make(noPotato), "Breakfast", "Sabudana khichdi", noPotato)).toBe(false);
+    const avoid = rule({ what: "avoid", who: "Asha", items: ["peanut"], quote: "no peanuts for me" });
+    const w = week({ slots: [slot("Breakfast", { order: 10 })], library: lib, rules: [navratri, avoid] });
+    expect(isFastingFood(w, "Breakfast", "Peanut ladoo", navratri)).toBe(true);
+    expect(notFor(w, at(w, "2026-12-01"), "Sabudana kheer")).toEqual([]);
+    expect(notFor(w, at(w, "2026-12-01"), "Peanut ladoo")).toEqual(["Asha"]);
+  });
+  it("a dish of accompaniments alone is fasting food, but no fast's meal: an aloo bhaja is not her whole plate", () => {
+    const w = make(navratri);
+    expect(isFastingFood(w, "Breakfast", "Alu bhaja", navratri)).toBe(true);
+    expect(isFastMeal(w, "Breakfast", "Alu bhaja", navratri)).toBe(false);
+    expect(isFastMeal(w, "Breakfast", "Sabudana khichdi", navratri)).toBe(true);
+    expect(isFastMeal(w, "Breakfast", "Seasonal fruit", navratri)).toBe(true);
+  });
+  it("a fast with no foods named is a usual vrat: the vrat foods and their accompaniments, grains still not", () => {
+    const vrat = rule({ ...navratri, fasting_food: null, quote: "Navratri vrat" }), w = make(vrat), d = at(w, "2026-12-01");
+    expect(notFor(w, d, "Sabudana khichdi")).toEqual([]);
+    expect(notFor(w, d, "Poha")).toEqual(["Asha"]);
+    expect(notFor(w, d, "Rice kheer")).toEqual(["Asha"]);
   });
   it("a dish the fast names itself is fasting food, whatever its ingredients", () => {
     const named = rule({ ...navratri, fasting_food: ["Sabudana khichdi"] }), w = make(named);

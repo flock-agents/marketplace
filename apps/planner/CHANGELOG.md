@@ -11,7 +11,9 @@
 - Fasting days are respected: on Navratri or Ekadashi, only the foods someone fasts on go on their plate, and that counts
   as a proper meal for them.
 - A fasting dish counts only when everything in it is fasting food: lauki kheer is fine on a no-grains day, rice kheer
-  is not.
+  is not. The usual vrat extras (potato, milk, sugar, peanuts, ghee and the like) are always fine unless you say otherwise,
+  so "only sabudana and fruit" still means sabudana khichdi, vada and kheer. A plain "Navratri vrat" gets the usual vrat
+  foods.
 - Just a sabzi or a dal for lunch or dinner comes with your usual roti or rice, so everyone gets a full plate. Breakfast
   stays as it is.
 - The plan message names three new dishes and leaves the rest for the week page.

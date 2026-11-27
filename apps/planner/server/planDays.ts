@@ -4,7 +4,7 @@
 // eat; a slot the family eats out or orders in that weekday is skipped. A slot-day the family changed (`edited`) is kept as
 // it is. Nothing here reads the meaning of a word: a calendar event whose effect on meals code cannot see from its fields
 // goes to one small model call (eventsRead), and what that call is unsure of is asked of the family.
-import { CALENDAR_APP, INSTEAD_STEP, MAIN_SLOT_HOURS, SLOT_ORDER, type Skip } from "./db/constants";
+import { CALENDAR_APP, INSTEAD_STEP, MAIN_SLOT_HOURS, SLOT_ORDER, VRAT_FOODS, type Skip } from "./db/constants";
 import { addDays, weekDates, weekdayOf, type Weekday } from "./dates";
 import { isObject } from "./family";
 import type { EventAsk } from "./messages";
@@ -19,6 +19,9 @@ const isClock = (v: unknown): v is string => typeof v === "string" && /^([01]\d|
 // ── The household, as Flock sends it ──
 
 /** One weekday pattern (spec §2.3 household.weekly). */
+
+/** A fast's own foods: those the family named, else the usual vrat foods (VRAT_FOODS). */
+export const fastFoods = (r: Pick<Rule, "fasting_food">): string[] => (r.fasting_food?.length ? r.fasting_food : [...VRAT_FOODS]);
 export type Weekly = { person: string; where: string; weekdays: Weekday[]; from?: string; to?: string; lunch?: string | null };
 /** One dated stay or trip (household.dated), the fallback for a family with no Family Calendar. */
 export type Dated = { person?: string; what: string; from: string; to?: string; slots?: string[] };
@@ -308,12 +311,10 @@ export function buildDays(o: { weekStart: string; from: string; slots: Slot[]; p
         // A visitor joins the shared slots, never a person's own (a tiffin, an add-on).
         else if (!s.usual_people.length || s.kind === "main") for (const p of c.people) if (!people.some((x) => same(x, p))) { people.push(p); why.push(`${p} joins: ${c.why}`); }
       }
-      // Fasting: with nothing to eat, the person is not at this slot-day; with fasting food, they stay, with a note.
+      // Fasting: the person stays, with a note of their fast's foods (the usual vrat foods when none were named).
       for (const r of o.rules.filter((x) => x.what === "fasting" && ruleHolds(x, date, s, s.name, o.slots, people))) {
         const who = r.who ? people.filter((p) => same(p, r.who!)) : [...people];
-        if (!who.length) continue;
-        if (r.fasting_food?.length) for (const p of who) fasting.push(`${p} fasts: only ${r.fasting_food.join(", ")} (${r.quote})`);
-        else { people = people.filter((p) => !who.includes(p)); for (const p of who) why.push(`${p} fasts (${r.quote})`); }
+        for (const p of who) fasting.push(`${p} fasts: only ${fastFoods(r).join(", ")} (${r.quote})`);
       }
       // An add-on is cooked beside its main slot: a main slot eaten out or ordered in that weekday takes its add-ons with it.
       const skip = s.skip_days.find((x) => x.day === day)?.skip ?? (s.kind === "addon" && main && main !== s ? main.skip_days.find((x) => x.day === day)?.skip : null) ?? null;

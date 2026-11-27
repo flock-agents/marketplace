@@ -922,7 +922,7 @@ describe("make_plan: who eats (spec §5.1)", () => {
     expect(k.at("2026-12-02", "Dinner")!.people).toEqual(["Ravi", "Kabir"]);
   });
 
-  it("a fast with nothing to eat takes the person off that slot-day; one with fasting food keeps them, with a note; a skip day is skipped, not asked", async () => {
+  it("a fast keeps the person at the meal with a note: its foods, else the usual vrat foods; a skip day is skipped, not asked", async () => {
     const k = await home({
       slots: [MAIN[0], MAIN[1], { ...MAIN[2], skip_days: [{ day: "Sun", skip: "eaten_out" }] }, { name: "Ravi's dinner", kind: "addon", addon_of: "Dinner", order: 60, usual_people: ["Ravi"],
         templates: [T({ items: ["Phulka", "Jowar roti"] })] }],
@@ -931,7 +931,8 @@ describe("make_plan: who eats (spec §5.1)", () => {
         { hard: true, what: "fasting", who: "Ravi", days: ["Mon"], fasting_food: ["fruit", "sabudana"], quote: "Monday fast, only fruit" }],
     });
     const r = await k.plan(fakeModel().model);
-    expect(k.at("2026-12-03", "Lunch")!.people).toEqual(["Ravi", "Kabir"]);
+    expect(k.at("2026-12-03", "Lunch")!.people).toContain("Asha");
+    expect(k.at("2026-12-03", "Lunch")!.note).toBe("Asha fasts: only sabudana, kuttu, singhara, rajgira, sama rice (I fast Thursdays till evening)");
     expect(k.at(MON, "Lunch")!.people).toContain("Ravi");
     expect(k.at(MON, "Lunch")!.note).toBe("Ravi fasts: only fruit, sabudana (Monday fast, only fruit)");
     expect(k.at("2026-12-06", "Dinner")).toMatchObject({ skip: "eaten_out", dishes: [] });
