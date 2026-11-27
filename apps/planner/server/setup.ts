@@ -134,7 +134,7 @@ const RULES_SCHEMA = {
   properties: {
     rules: { type: "array", items: { type: "object", required: ["hard", "what", "quote"], properties: {
       hard: { type: "boolean" }, what: { type: "string", enum: [...RULE_WHATS] }, who: STR, slots: STRS, days: DAYS, items: STRS, to: STR,
-      frequency: STR, per_meal: { type: "number" }, fasting_food: STRS, quote: STR } } },
+      frequency: STR, per_meal: { type: "number" }, fasting_food: STRS, when_present: STRS, quote: STR } } },
     unplaced: { type: "array", items: { type: "object", required: ["text", "quote"], properties: { text: STR, quote: STR } } },
   },
 };
@@ -149,6 +149,7 @@ Rules are said in any reply, the meals' answers too ("same dinner, just less spi
 - A staple named for one person at a meal that differs from the others' (their bread or rice where the rest have another) is a hard swap for that person at that meal, from the others' staple to theirs; the others' staple is the meal's own, no rule for them. "Lalitha has ragi mudde, not the rice, at lunch" is { hard, swap, who "Lalitha", items ["rice"], to "ragi mudde", slots ["Lunch"] }.
 - A swap tied to another dish being made (the person has their own dish on the days that dish is made) is hard: items [that dish], to their dish, slots [that dish's meal]. A frequency word said with it tells how often that dish comes, never a soft swap. "Tara gets jeera rice whenever there is puliyogare" is { hard, swap, who "Tara", items ["puliyogare"], to "jeera rice", slots ["Lunch"] }.
 - An allergy is a hard avoid for that person, quoting the words that say allergy. When the family says the whole kitchen goes without it ("everything at home is without it", "we don't use it at all"), add a hard avoid with no who, quoting those words; "only his food" or "he has his own food" adds nothing.
+- when_present: a rule that holds only while someone is at home with them, often a visitor ("no eggs when my parents are here", "no onion when Paati stays"): the names of those people as the family calls them (["Amma", "Appa"]); left out for a rule that always holds.
 - unplaced: a food wish that is no rule and no dish, cook or shopping matter: { text, quote }. Usually none.
 ${MISSING_LINE}`;
 const RULES_EXAMPLE = `gives rules [{ hard, egg, quote "eggs fine but no meat" }, { hard, veg, who "Lalitha", quote "Amma is pure veg" }, { hard, no_eggs, who "Lalitha", quote "Amma is pure veg, no eggs" }, { hard, avoid, who "Lalitha", items ["onion_garlic"], quote "she doesn't eat onion or garlic" }, { hard, fasting, who "Lalitha", days [Sat], slots [Breakfast, Lunch], fasting_food ["fruit"], quote "fasts on Saturdays till sunset, only fruit" }, { soft, swap, who "Lalitha", items ["white_rice"], to "brown rice", frequency "sometimes", quote "Brown rice is better for her" }, { soft, note, who "Lalitha", quote "less oil" }, { hard, avoid, who "Lalitha", items ["rice"], slots ["Dinner"], quote "no rice" }, { hard, avoid, items ["peanut"], slots ["Tara's tiffin"], quote "no peanuts" }, { soft, note, who "Tara", quote "just less spicy" }].
@@ -369,7 +370,8 @@ export function readOf(home: unknown, rules: unknown, dishes: unknown, often: un
       const n = typeof x.per_meal === "number" ? Math.round(x.per_meal) : Number(str(x.per_meal)) || null;
       return { hard: x.hard === true || x.hard === "true", what, quote: str(x.quote), who: str(x.who) || null, slots: list(x.slots),
         days: daysOf(x.days).length ? daysOf(x.days) : null, items: list(x.items)?.map(tagOf) ?? null, to: str(x.to) || null,
-        frequency: frequencyOf(x.frequency), per_meal: n && n > 0 ? n : null, fasting_food: Array.isArray(x.fasting_food) ? strs(x.fasting_food) : null };
+        frequency: frequencyOf(x.frequency), per_meal: n && n > 0 ? n : null, fasting_food: Array.isArray(x.fasting_food) ? strs(x.fasting_food) : null,
+        ...(list(x.when_present) ? { when_present: list(x.when_present) } : {}) };
     }),
     unplaced: arr(r.unplaced).filter(isObject).filter((u) => str(u.text)).map((u) => ({ text: str(u.text), quote: str(u.quote) || str(u.text) })),
     library: withOften(arr(d.library).flatMap((row): ReadDish[] => {
@@ -607,9 +609,9 @@ export const incompleteLine = (x: Incomplete): string => x.foods?.length
   ? `the note '${x.quote}' names ${x.foods.join(" and ")} and '${x.frequency}': is it a rule to plan it (require) or to swap something for it?`
   : `the ${x.what} '${x.quote}' has no ${x.missing.map((f) => `'${f}' (${FIELD_WORDS[f]})`).join(" and no ")}`;
 /** A rule's identity: two notes are two rules by their words (H6: "less salt" and "less oil" for one person are both kept). */
-export const ruleKey = (r: Pick<ReadRule, "what" | "who" | "items" | "slots" | "days" | "to"> & { quote?: string }): string =>
+export const ruleKey = (r: Pick<ReadRule, "what" | "who" | "items" | "slots" | "days" | "to" | "when_present"> & { quote?: string }): string =>
   JSON.stringify([r.what, r.who?.toLowerCase() ?? null, [...(r.items ?? [])].sort(), [...(r.slots ?? [])].map((s) => s.toLowerCase()).sort(), [...(r.days ?? [])].sort(), r.to?.toLowerCase() ?? null,
-    ...(r.what === "note" ? [plainWords(r.quote ?? "")] : [])]);
+    ...(r.what === "note" ? [plainWords(r.quote ?? "")] : []), ...(r.when_present?.length ? [r.when_present.map((p) => p.toLowerCase()).sort()] : [])]);
 
 /** Words that say no eggs: "no eggs", "doesn't eat eggs", "won't touch anda", "without egg", "eggless", "pure veg". Only to
  *  back a no_eggs rule the reader left out beside a person's vegetarian rule. */
@@ -727,6 +729,8 @@ export function checkRead(read: SetupRead, ctx: { household: Household; said: st
       if (!p) { ask(r.who); dropped.push(`${what}: ${r.who} is not someone at home`); continue; }
       r.who = p;
     }
+    // The people it waits for: a person at home by their saved name, a visitor by the family's word.
+    if (r.when_present?.length) r.when_present = uniq(r.when_present.map((w) => personOf(w, people) ?? w));
     if (r.slots) {
       const found = r.slots.map(slotOf);
       if (found.some((s) => !s)) {
@@ -1431,7 +1435,11 @@ const visitLabel = (slots: readonly string[]): string | null => {
 };
 /** One rule in words, without its person: built from its typed targets when it has them (§6.4: "no egg, no salad", "Pancakes
  *  when it's upma"), else from its words. */
-export function ruleSaid(r: Pick<Rule, "what" | "items" | "to" | "slots" | "days" | "frequency" | "per_meal" | "fasting_food" | "quote"> & Partial<Pick<Rule, "targets" | "gives">>): string {
+export function ruleSaid(r: Pick<Rule, "what" | "items" | "to" | "slots" | "days" | "frequency" | "per_meal" | "fasting_food" | "quote"> & Partial<Pick<Rule, "targets" | "gives" | "when_present">>): string {
+  const said = ruleSaidAlways(r);
+  return r.when_present?.length ? `${said} while ${andWords(r.when_present)} ${r.when_present.length > 1 ? "are" : "is"} here` : said;
+}
+function ruleSaidAlways(r: Parameters<typeof ruleSaid>[0]): string {
   const targets = r.targets?.length ? r.targets : null;
   const said = (t: RuleTarget) => targetText(t).toLowerCase();
   const items = targets ? andWords(targets.map(said)) : andWords((r.items ?? []).map(tagWords));

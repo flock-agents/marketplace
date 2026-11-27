@@ -29,7 +29,7 @@ import { dishKey } from "./dishText";
 import { canonTag, factsOf, frequencyRange, guestForbids, guestsCan, isDropped, isStapleAt, leaveOutNotes, mainFeeds, notFor, ownAddon, placeOfDish,
   readFor, ruleUnknowns, slotFacts, swapsAt, weekSlots, withParents, OWN_SHARE, type DishFacts, type Unknown, type Week } from "./planChecks";
 import type { DishPlace } from "./targets";
-import { ruleHolds, slotDayKey, type PlanDay } from "./planDays";
+import { presentAt, ruleHolds, slotDayKey, type PlanDay } from "./planDays";
 import type { HistoryRow, LibraryDish, Rule, Slot } from "./slotStore";
 
 /** One dish on a filled plate. `new`: a brand-new variant (the family never had it). `for_people`: only for these people (a swap's
@@ -1004,7 +1004,7 @@ export function fillWeek(input: FillInput): FillResult {
         if (!feed(s, d, plate, [who], t.parts.length, [], [], null)) res.unmet.push(`${label(d)}: ${who} has nothing to eat there`);
       }
       // A require kept: one dish with its item for its person.
-      for (const r of rules.filter((x) => x.hard && x.what === "require" && x.items?.length && x.who && atTable.some((p) => same(p, x.who!)) && ruleHolds(x, d.date, s, s.name, weekSlotList))) {
+      for (const r of rules.filter((x) => x.hard && x.what === "require" && x.items?.length && x.who && atTable.some((p) => same(p, x.who!)) && ruleHolds(x, d.date, s, s.name, weekSlotList, presentAt(dayOf(d))))) {
         const who = atTable.find((p) => same(p, r.who!))!;
         const has = (name: string) => holdsItem(r, s.name, name);
         if (plate.some((x) => has(x.name) && !excluded(d, [who], x.name).length)) continue;

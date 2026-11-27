@@ -36,7 +36,8 @@ export type Slot = { id: string; name: string; kind: SlotKind; addon_of: string 
   extras: boolean;
   /** The ways the meal is plated (kinds.ts); null = not read yet. The kinds it has come from these (mealKinds). */
   templates: MealTemplate[] | null };
-export type Guest = { count: number; rules?: string[] };
+/** Unnamed guests at one meal; `as`: the people of the family they count as for a rule's when_present (the parents, visiting). */
+export type Guest = { count: number; rules?: string[]; as?: string[] };
 export type Ingredient = { item: string; amount: number | null; unit: string | null };
 export type SlotDish = { id: string; position: number; dish: string; new: boolean; feedback_asked: boolean; note: string | null; not_for: string[];
   /** A dish only for these people (a swap's item); empty = the slot-day's people. */
@@ -57,7 +58,9 @@ export type LibraryDish = { id: string; key: string; slot: string; name: string;
 export type Rule = { id: string; hard: boolean; what: RuleWhat; who: string | null; slots: string[] | null; days: Weekday[] | null;
   items: string[] | null; to: string | null; frequency: Frequency | null; per_meal: number | null; fasting_food: string[] | null; quote: string;
   /** What the rule is about, and what a swap gives instead (targets.ts); null = not typed (the older `items` / `to`). */
-  targets: RuleTarget[] | null; gives: RuleTarget | null };
+  targets: RuleTarget[] | null; gives: RuleTarget | null;
+  /** The rule holds only at slot-days where one of these people is (or a guest counted as them); null: always. */
+  when_present?: string[] | null };
 
 // ── What a write takes: only the fields given change (an update), the rest take their defaults (an insert) ──
 
@@ -71,8 +74,8 @@ export type LibraryInput = { name: string; slot: string; origin?: LibraryOrigin;
   contains?: string[]; contains_read?: string[]; suggested?: boolean; untried?: boolean; offers?: number; disliked?: boolean;
   prep?: string | null; video_url?: string | null; video_title?: string | null; video_thumbnail?: string | null;
   kind?: string | null; sub?: string | null; catalog_item?: string | null };
-export type RuleInput = Omit<Rule, "id" | "who" | "slots" | "days" | "items" | "to" | "frequency" | "per_meal" | "fasting_food" | "targets" | "gives"> &
-  Partial<Pick<Rule, "who" | "slots" | "days" | "items" | "to" | "frequency" | "per_meal" | "fasting_food" | "targets" | "gives">>;
+export type RuleInput = Omit<Rule, "id" | "who" | "slots" | "days" | "items" | "to" | "frequency" | "per_meal" | "fasting_food" | "targets" | "gives" | "when_present"> &
+  Partial<Pick<Rule, "who" | "slots" | "days" | "items" | "to" | "frequency" | "per_meal" | "fasting_food" | "targets" | "gives" | "when_present">>;
 
 // ── JSON lists and flags ──
 
@@ -95,7 +98,8 @@ export const libraryOf = (r: LibraryRow): LibraryDish => ({ id: r.id, key: r.key
   kind: r.kind ?? null, sub: r.sub ?? null, catalog_item: r.catalog_item ?? null });
 export const ruleOf = (r: RuleRow): Rule => ({ id: r.id, hard: !!r.hard, what: r.what as RuleWhat, who: r.who, slots: arrOrNull(r.slots), days: arrOrNull(r.days),
   items: arrOrNull(r.items), to: r.to, frequency: (r.frequency as Frequency | null) ?? null, per_meal: r.per_meal, fasting_food: arrOrNull(r.fasting_food), quote: r.quote,
-  targets: arrOrNull(r.targets), gives: objOrNull<RuleTarget>(r.gives) });
+  targets: arrOrNull(r.targets), gives: objOrNull<RuleTarget>(r.gives),
+  ...(r.when_present ? { when_present: arrOrNull<string>(r.when_present) } : {}) });
 
 /** Run a write in one transaction; the pages hear of its changes only once it is committed. */
 export function commit<T>(db: Db, emit: Emit, run: (tx: Db, changes: Change[]) => T): T {
@@ -332,7 +336,8 @@ export function listRules(db: Db): Rule[] {
 const ruleCols = (r: Partial<RuleInput>) => given({ hard: bit(r.hard), what: r.what, who: r.who, slots: r.slots === undefined ? undefined : js(r.slots),
   days: r.days === undefined ? undefined : js(r.days), items: r.items === undefined ? undefined : js(r.items), to: r.to, frequency: r.frequency,
   per_meal: r.per_meal, fasting_food: r.fasting_food === undefined ? undefined : js(r.fasting_food), quote: r.quote,
-  targets: r.targets === undefined ? undefined : js(r.targets), gives: r.gives === undefined ? undefined : r.gives === null ? null : JSON.stringify(r.gives) });
+  targets: r.targets === undefined ? undefined : js(r.targets), gives: r.gives === undefined ? undefined : r.gives === null ? null : JSON.stringify(r.gives),
+  when_present: r.when_present === undefined ? undefined : r.when_present?.length ? js(r.when_present) : null });
 export function addRule(tx: Db, r: RuleInput, by: string, changes: Change[]): Rule {
   const row = tx.insert(rules).values({ ...ruleCols(r), hard: r.hard ? 1 : 0, what: r.what, quote: r.quote, updated_by: by }).returning().get();
   changes.push(["rules", row.id, "insert", by]);

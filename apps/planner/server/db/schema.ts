@@ -17,6 +17,7 @@ export const people = sqliteTable("people", {
   targets: text("targets"),
   note: text("note"),
   active: integer("active").default(1),
+  usually_home: integer("usually_home").default(1),            // 0: in the family but not usually at home (parents who visit): at a meal only when a day adds them
 });
 
 /** The household itself: one row. The rules, the slots, the meals eaten out and the meal examples are their own tables now
@@ -266,6 +267,7 @@ export const rules = sqliteTable("rules", {
   frequency: text("frequency"),                                // soft only: usually | sometimes | rarely | "<n>/week"
   per_meal: integer("per_meal"),                               // cap: dishes per meal
   fasting_food: text("fasting_food"),                          // JSON string[]: what a fast allows ("fruit"); empty = nothing
+  when_present: text("when_present"),                          // JSON string[]: the rule holds only at slot-days where one of these people is (a guest counted as them too); null = always
   quote: text("quote").notNull(),                              // the family's own words
 });
 

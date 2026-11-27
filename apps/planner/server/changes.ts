@@ -7,7 +7,7 @@
 //   set_slot        { name, kind?, addon_of?, usual_people?, days?, skip_days?, order?, remove? }
 //   set_slot_day    { date, slot, people?, add_people?, remove_people?, guests?, occasion?, new_dishes_allowed?, skip?, dishes? }
 //   add_dish        { name, slot, frequency?, days?, quote?, link? }
-//   set_rule        { id?, hard?, what?, who?, slots?, days?, items?, to?, frequency?, per_meal?, fasting_food?, quote?, remove? }
+//   set_rule        { id?, hard?, what?, who?, slots?, days?, items?, to?, frequency?, per_meal?, fasting_food?, when_present?, quote?, remove? }
 //   set_setting     { new_dishes_per_week }
 //   record_made     { date, slot, dishes }
 //   record_feedback { date, slot, dish, made, liked?, again? }, or before it is cooked { date, slot, dish, answer: ok | swap | dont_like },
@@ -19,10 +19,10 @@ import { BASE_TAGS, NEW_DISHES_CHOICES, RULE_WHATS, SKIPS, SLOT_KINDS, SLOT_ORDE
 import { addDays, mondayOf, todayStr, weekdayOf, type Weekday } from "./dates";
 import { dishKey } from "./dishText";
 import { dateOf, flag } from "./meals";
-import { isObject, name, names, refuse, weekdays, words, writeRoutes, type Db, type Emit } from "./family";
+import { homePeople, isObject, name, names, refuse, weekdays, words, writeRoutes, type Db, type Emit } from "./family";
 import type { ModelCall } from "./model";
 import { INGREDIENT_SCHEMA, INGREDIENT_SYSTEM, ingredientsFrom, makePlan, OP_BUDGET_MS, type MakePlanResult } from "./makePlan";
-import { platformPeers, ruleHolds, type PlanDay } from "./planDays";
+import { platformPeers, presentAt, ruleHolds, type PlanDay } from "./planDays";
 import { resolveGives, resolveTarget, targetsFor } from "./targets";
 import { canonTag, checkSlot, forbidden, notFor, readFor, ruleTags, slotFacts, type Week } from "./planChecks";
 import { containsRead, frequencyOf } from "./setup";
@@ -89,11 +89,11 @@ function slotNamed(db: Db, v: unknown, what = "slot"): Slot {
 }
 const skipOf = (v: unknown, what: string): Skip | null => (v === null ? null : (SKIPS as readonly unknown[]).includes(v) ? v as Skip : refuse(`${what} must be one of: ${SKIPS.join(", ")}, or null`));
 function guestsOf(v: unknown): Guest[] {
-  const shape = "guests must be a list of { count, rules? }: unnamed guests for this meal, rules their food rules in words";
+  const shape = "guests must be a list of { count, rules?, as? }: unnamed guests for this meal, rules their food rules in words, as the people of the family they count as";
   if (!Array.isArray(v)) return refuse(shape);
   return v.map((g) => {
     if (!isObject(g) || typeof g.count !== "number" || !Number.isInteger(g.count) || g.count < 1) return refuse(shape);
-    return { count: g.count, ...(g.rules !== undefined ? { rules: names(g.rules, "guests' rules") } : {}) };
+    return { count: g.count, ...(g.rules !== undefined ? { rules: names(g.rules, "guests' rules") } : {}), ...(g.as !== undefined ? { as: names(g.as, "guests' as") } : {}) };
   });
 }
 /** Dishes as sent: names, or { dish, note?, ingredients? }. */
@@ -189,7 +189,7 @@ export function failingSlotDays(db: Db, today: string): Target[] {
 function fastingSlotDays(db: Db, today: string, r: Rule): Target[] {
   if (r.what !== "fasting") return [];
   const slots = listSlots(db, { all: true });
-  return listSlotDays(db, { from: today }).filter((d) => replannable(d, today) && ruleHolds(r, d.date!, slots.find((s) => same(s.name, d.slot)), d.slot, slots)
+  return listSlotDays(db, { from: today }).filter((d) => replannable(d, today) && ruleHolds(r, d.date!, slots.find((s) => same(s.name, d.slot)), d.slot, slots, presentAt(d))
     && (!r.who || d.people.some((p) => same(p, r.who!)) || getSlot(db, d.slot)?.usual_people.length === 0)).map((d) => ({ date: d.date!, slot: d.slot }));
 }
 
@@ -253,7 +253,7 @@ export function mountChangeRoutes(hono: Hono<any>, deps: Omit<ChangeDeps, "now">
     const slot = slotNamed(db, b.slot);
     const had = getSlotDay(db, date, slot.name);
     if (had?.status === "confirmed") return { status: 409, body: { reason: `${slot.name} on ${date} is already recorded as made: record_made changes what was made` } };
-    let ppl = had?.people.length ? had.people : slot.usual_people.length ? slot.usual_people : people(db);
+    let ppl = had?.people.length ? had.people : slot.usual_people.length ? slot.usual_people : homePeople(db);
     if (b.people !== undefined) ppl = personNames(db, b.people, "people", true);
     if (b.add_people !== undefined) ppl = uniq([...ppl, ...personNames(db, b.add_people, "add_people", true)]);
     if (b.remove_people !== undefined) { const gone = personNames(db, b.remove_people, "remove_people", true); ppl = ppl.filter((p) => !gone.some((g) => same(g, p))); }
@@ -332,6 +332,8 @@ export function mountChangeRoutes(hono: Hono<any>, deps: Omit<ChangeDeps, "now">
     }
     if (b.per_meal !== undefined) input.per_meal = b.per_meal === null ? null : typeof b.per_meal === "number" && Number.isInteger(b.per_meal) && b.per_meal > 0 ? b.per_meal : refuse("per_meal must be a whole number above 0");
     if (b.fasting_food !== undefined) input.fasting_food = b.fasting_food === null ? null : names(b.fasting_food, "fasting_food");
+    // Kept to when someone is there ("no eggs when my parents are here"): a person of the family or a visitor's name.
+    if (b.when_present !== undefined) input.when_present = b.when_present === null ? null : personNames(db, b.when_present, "when_present", true);
     if (b.quote !== undefined) input.quote = name(b.quote, "quote");
     const merged = { ...(before ?? {}), ...input } as Partial<Rule>;
     if (!before) {

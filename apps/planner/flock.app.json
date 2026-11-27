@@ -559,7 +559,7 @@
       },
       {
         "name": "set_person",
-        "description": "Add or change one person who eats at home, found by name. { name, relationship?, group?: child | adult | elder, portions?, diet?, allergies?, dislikes?, targets?, note?, remove?: true }. group is needed for a new person. Keep portions, diet and the rest in the family's own words. Only the fields you send change; null clears one; remove: true takes the person out of the family."
+        "description": "Add or change one person who eats at home, found by name. { name, relationship?, group?: child | adult | elder, portions?, diet?, allergies?, dislikes?, targets?, usually_home?: false for someone in the family who visits (grandparents), at a meal only on the days they are added, note?, remove?: true }. group is needed for a new person. Keep portions, diet and the rest in the family's own words. Only the fields you send change; null clears one; remove: true takes the person out of the family."
       },
       {
         "name": "set_cook",
@@ -583,7 +583,7 @@
       },
       {
         "name": "set_slot_day",
-        "description": "A one-off change to one meal on one day: guests, someone away or joining, an occasion, eating out, or the dishes the family wants. { date, slot, people?: [names] (all of them), add_people?: [names] (a visitor too), remove_people?: [names], guests?: [{ count, rules?: [their food rules in words] }], occasion?: in their words (\"dinner party\"), new_dishes_allowed?: how many new dishes that meal may have, skip?: eaten_out | ordered_in | null (cooked at home again), dishes?: [dish names] }. The meal is marked as the family's change and never planned over; its dishes are planned again for the change unless dishes are given or it is eaten out or ordered in. Answers { ok, slot_day, replanned, message? } (send message word for word) or { ok, slot_day, planned: false, say }."
+        "description": "A one-off change to one meal on one day: guests, someone away or joining, an occasion, eating out, or the dishes the family wants. { date, slot, people?: [names] (all of them), add_people?: [names] (a visitor too), remove_people?: [names], guests?: [{ count, rules?: [their food rules in words], as?: [the names of the family they are, for a rule kept to when they are here] }], occasion?: in their words (\"dinner party\"), new_dishes_allowed?: how many new dishes that meal may have, skip?: eaten_out | ordered_in | null (cooked at home again), dishes?: [dish names] }. The meal is marked as the family's change and never planned over; its dishes are planned again for the change unless dishes are given or it is eaten out or ordered in. Answers { ok, slot_day, replanned, message? } (send message word for word) or { ok, slot_day, planned: false, say }."
       },
       {
         "name": "add_dish",
@@ -591,7 +591,7 @@
       },
       {
         "name": "set_rule",
-        "description": "Add, change or take away a food rule (an allergy, no onion and garlic, millets twice a week for one person). { id?: the rule's id (to change or take away one; read the rules table), hard?: true for one always kept, what?: veg | egg | no_eggs | avoid | only | swap | require | fasting | cap | note, who?: a person (none: everyone), slots?: [slot names], days?: [\"Mon\", ...], items?: [tags, like \"onion_garlic\", \"peanut\", \"white_rice\"], to?: what a swap puts in place, frequency?: soft only, sometimes | usually | rarely | \"<n>/week\", per_meal?: dishes a meal (cap), fasting_food?: [what they eat when fasting], quote?: the family's own words (needed for a new rule), remove?: true }. The planned meals from today on are checked again and only those that now fail are planned again. Answers { ok, rule, replanned, message? } (send message word for word) or { ok, rule, planned: false, say }."
+        "description": "Add, change or take away a food rule (an allergy, no onion and garlic, millets twice a week for one person). { id?: the rule's id (to change or take away one; read the rules table), hard?: true for one always kept, what?: veg | egg | no_eggs | avoid | only | swap | require | fasting | cap | note, who?: a person (none: everyone), slots?: [slot names], days?: [\"Mon\", ...], items?: [tags, like \"onion_garlic\", \"peanut\", \"white_rice\"], to?: what a swap puts in place, frequency?: soft only, sometimes | usually | rarely | \"<n>/week\", per_meal?: dishes a meal (cap), fasting_food?: [what they eat when fasting], when_present?: [names]: the rule holds only at meals where one of them is (\"no eggs when my parents are here\"), quote?: the family's own words (needed for a new rule), remove?: true }. The planned meals from today on are checked again and only those that now fail are planned again. Answers { ok, rule, replanned, message? } (send message word for word) or { ok, rule, planned: false, say }."
       },
       {
         "name": "set_setting",
