@@ -397,7 +397,7 @@ async function planWeek(deps: MakePlanDeps & { log: (line: string) => void }, in
   const t0 = clock();
   const visits = visitsOf(rules, houseCook(db), slots);
   const filled: FillResult = fillWeek({ days, slots, library, history: histories, rules, cuisines: houseCuisines(db), newCap: newDishesSet(db),
-    facts: w.facts, guestTags: w.guestTags, visits, suggested });
+    facts: w.facts, guestTags: w.guestTags, visits, suggested, today });
   for (const line of filled.log) log(line);
   log(`filled ${toPlan.length} slot-days in ${clock() - t0} ms: ${filled.placed.length} new dishes placed`);
   for (const [k, v] of filled.facts) if (!w.facts.has(k)) w.facts.set(k, v);
