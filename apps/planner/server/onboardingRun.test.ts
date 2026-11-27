@@ -212,6 +212,8 @@ describe("staging, 27 Nov: a breakfast never empty; a staple only as often as sa
       for (const x of d.dishes) { expect(x.new).toBe(1); expect(["Poha", "Upma", "Idli", "Paratha", "Breakfast"]).not.toContain(x.dish); }
     }
     expect(p.asked?.[0]).toContain("breakfast");
-    expect(p.message).toContain("New this week:");
+    // Said once, in the question: never the seven breakfasts listed as new as well.
+    expect(p.message).toContain("so I've added some new ones");
+    expect(p.message).not.toContain("New this week:");
   });
 });

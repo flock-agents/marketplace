@@ -198,11 +198,30 @@ export function gapSentence(line: string): string {
   if (what === "the guests have nothing of their own") return end(`${where} has nothing yet that suits the guests`);
   if ((m = /^(.+) comes back sooner than usual$/.exec(what))) return end(`${m[1]} comes back on ${where}, sooner than usual`);
   if ((m = /^(\d+) dishes to cook, more than (.+)$/.exec(what))) return end(`${where} has ${m[1]} dishes to cook, more than ${m[2]}`);
+  if (what === "nothing to plan") return end(`${where} has nothing planned yet`);
+  // The meal score's flags (score/flags.ts): "not a full plate for Asha yet", "a lot of cooking for that time".
+  if (/^(not|a lot of) /.test(what)) return end(`${where} is ${what}`);
   return end(`${where}: ${what}`);
 }
-/** What a plan could not keep, as the family reads it: a few plain sentences, the rest counted. Null with none. */
+
+const DAY_GAP = /^(Mon|Tue|Wed|Thu|Fri|Sat|Sun) (.+?): (.+)$/;
+/** The same gap at one meal on several days said once, with its days ("Lunch on Mon, Tue and Wed: nothing for its Sabzi";
+ *  all seven: "Lunch every day: ..."), where the first of them was; any other line as it is. */
+export function gapsByMeal(unmet: string[]): string[] {
+  const by = new Map<string, { slot: string; what: string; days: string[] }>();
+  for (const u of new Set(unmet)) {
+    const m = DAY_GAP.exec(u), k = m ? `${m[2]}|${m[3]}` : u;
+    const g = by.get(k) ?? { slot: m?.[2] ?? "", what: m?.[3] ?? u, days: [] };
+    if (m && !g.days.includes(m[1])) g.days.push(m[1]);
+    by.set(k, g);
+  }
+  return [...by.values()].map((g) => !g.days.length ? g.what : g.days.length === 1 ? `${g.days[0]} ${g.slot}: ${g.what}`
+    : `${g.slot} ${g.days.length === 7 ? "every day" : `on ${andList(g.days)}`}: ${g.what}`);
+}
+/** What a plan could not keep, as the family reads it: a few plain sentences (a gap of several days of one meal said once),
+ *  the rest counted. Null with none. */
 export function gapsText(unmet: string[]): string | null {
-  const said = [...new Set(unmet)].map(gapSentence);
+  const said = gapsByMeal(unmet).map(gapSentence);
   if (!said.length) return null;
   const more = said.length - GAPS_SAID;
   return `Heads up: ${said.slice(0, GAPS_SAID).join(" ")}${more > 0 ? ` And ${more} more on the Week page.` : ""}`;

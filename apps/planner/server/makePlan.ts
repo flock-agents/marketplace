@@ -637,7 +637,9 @@ async function planWeek(deps: MakePlanDeps & { log: (line: string) => void }, in
       slot: d.slot, skip: d.skip, note: d.fasting.join("; ") || null,
       dishes: d.dishes.map((name) => ({ name, not_for: notForOf(d, name), note: (dishNotes.get(`${d.date}|${d.slot}|${dishKey(name)}`) ?? []).join("; ") || null,
         for_people: forOf(d, name) })) })) })),
-    standing, unmet: uniq(unmet), new_dishes: newNamed, question, link: weekLink(deps.basePath, weekStart),
+    // A meal planned all new because none of theirs is known is said once, in the question ("I've added some new ones"),
+    // never dish by dish as well.
+    standing, unmet: uniq(unmet), new_dishes: newNamed.filter((n) => !added.some((a) => same(a, n.slot))), question, link: weekLink(deps.basePath, weekStart),
   };
   return done({ ok: true, week_start: weekStart, message: planMessage(text), send_to: sendTo(db, fresh ?? deps.household), ...(deps.range ? { text } : {}),
     ...(closed.intro ? { intro: closed.intro } : {}), instructions: `${closed.instructions} ${SEND_TO_LINE}`,

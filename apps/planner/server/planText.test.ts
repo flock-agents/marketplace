@@ -3,7 +3,7 @@
 // everything", "nothing for its own dish"). A scan of the messages a few real plans produce for those words.
 import { describe, it, expect } from "bun:test";
 import { boot } from "./testkit";
-import { gapSentence, gapsText, planMessage, changeMessage, weekMessage, GAPS_SAID } from "./messages";
+import { gapSentence, gapsByMeal, gapsText, planMessage, changeMessage, weekMessage, GAPS_SAID } from "./messages";
 import type { ModelRequest, ModelResult } from "./model";
 
 /** Words of the planner's own, never in a message to the family. */
@@ -32,6 +32,21 @@ describe("a plan's gaps, said plainly", () => {
     expect(gapsText([])).toBeNull();
     expect(gapsText(GAPS.slice(0, 2))).toBe("Heads up: Tue dinner has no sabzi yet. Wed lunch is one dish short.");
     expect(gapsText(GAPS)).toBe(`Heads up: ${GAPS.slice(0, GAPS_SAID).map(gapSentence).join(" ")} And ${GAPS.length - GAPS_SAID} more on the Week page.`);
+  });
+
+  it("the meal score's flags and an empty main meal are plain sentences too", () => {
+    expect(["Mon Lunch: not a full plate for Asha and Ravi yet", "Tue Dinner: not right for Nani's food needs yet", "Wed Breakfast: a lot of cooking for that time",
+      "Thu Lunch: nothing to plan"].map(gapSentence)).toEqual(["Mon lunch is not a full plate for Asha and Ravi yet.", "Tue dinner is not right for Nani's food needs yet.",
+      "Wed breakfast is a lot of cooking for that time.", "Thu lunch has nothing planned yet."]);
+  });
+
+  it("the same gap at one meal on several days is said once, with its days, where the first was", () => {
+    const week = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((d) => `${d} Lunch: nothing for its Sabzi`);
+    expect(gapsByMeal(["Mon Dinner: nothing for its Dal", "Tue Lunch: nothing for its Sabzi", "Tue Dinner: nothing for its Dal", "Pappu at Dinner comes back sooner than usual (Tue, Wed)",
+      "Thu Dinner: nothing for its Dal", "Tue Dinner: nothing for its Dal"]))
+      .toEqual(["Dinner on Mon, Tue and Thu: nothing for its Dal", "Tue Lunch: nothing for its Sabzi", "Pappu at Dinner comes back sooner than usual (Tue, Wed)"]);
+    expect(gapsText(week)).toBe("Heads up: Lunch every day has no sabzi yet.");
+    expect(gapsText(["Mon Lunch: not a full plate for Asha yet", "Wed Lunch: not a full plate for Asha yet"])).toBe("Heads up: Lunch on Mon and Wed is not a full plate for Asha yet.");
   });
 
   it("the week's message, a change's and Sunday's carry no planner words, whatever was left unkept", () => {
