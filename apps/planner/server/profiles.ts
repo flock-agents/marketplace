@@ -196,8 +196,9 @@ export function saveCook(tx: Db, c: Cook, by: string, changes: Change[]): Cook {
   const all = listCooks(tx);
   // A name given to the one unnamed cook names her ("the cook is Lakshmi"), unless it comes with visits of its own: a second cook.
   const unnamed = all.length === 1 && !all[0].name && (!c.visits.length || JSON.stringify(c.visits) === JSON.stringify(all[0].visits)) ? all[0] : undefined;
-  const had = c.name ? all.find((x) => x.name && same(x.name, c.name!)) ?? unnamed : all.find((x) => !x.name) ?? (all.length === 1 ? all[0] : undefined);
-  const set = { name: c.name ?? had?.name ?? null, visits: JSON.stringify(c.visits.length ? c.visits : had?.visits ?? []),
+  const had = c.id ? all.find((x) => x.id === c.id)
+    : c.name ? all.find((x) => x.name && same(x.name, c.name!)) ?? unnamed : all.find((x) => !x.name) ?? (all.length === 1 ? all[0] : undefined);
+  const set = { name: c.id ? c.name : c.name ?? had?.name ?? null, visits: JSON.stringify(c.visits.length ? c.visits : had?.visits ?? []),
     makes: JSON.stringify(c.makes.length ? c.makes : had?.makes ?? []), words: c.words ?? had?.words ?? null, said: JSON.stringify(withHistory(had?.said, c.said ?? null)) };
   const row = had
     ? tx.update(cooks_t).set({ ...set, updated_at: now(), updated_by: by }).where(eq(cooks_t.id, had.id!)).returning().get()

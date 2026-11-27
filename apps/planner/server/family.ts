@@ -9,7 +9,8 @@ import { _settings } from "@flock/app-kit";
 import { house, people } from "./db/schema";
 import { appOf, COOK_NEW_RECIPES, GROUPS, SETTINGS, SHOP_APPS, SLOTS, type GroceryApp } from "./db/constants";
 import { WEEKDAYS, type Weekday } from "./dates";
-import { listRules, listSlots } from "./slotStore";
+import { commit, listRules, listSlots } from "./slotStore";
+import { listCooks, saveCook } from "./profiles";
 
 export type Db = BunSQLiteDatabase<any>;
 /** Tell live pages a row changed, and who changed it (the kit's emitChange). */
@@ -291,6 +292,14 @@ export function mountFamilyRoutes(hono: Hono<any>, db: Db, emit: Emit, opts: { a
       if (b[field] !== undefined) set[column] = words(b[field], field);
     if (b.new_recipes !== undefined) set.cook_new_recipes = b.new_recipes === null ? null : (COOK_NEW_RECIPES as readonly unknown[]).includes(b.new_recipes)
       ? (b.new_recipes as string) : refuse(`new_recipes must be one of: ${COOK_NEW_RECIPES.join(", ")} (open: tries new recipes from reels and the internet; set_menu: better with familiar dishes), or null`);
-    return saveHouse(set, by);
+    const answer = saveHouse(set, by);
+    // The cooks list is what the plan reads (design: several cooks): this cook is written there too, as one row; the house's
+    // columns stay for the Family page and an install from before the list.
+    const h = getHouse(db), days = list<Weekday>(h.cook_days), visits = cookVisits(h.cook_arrival);
+    const known = listCooks(db), mine = known.find((x) => !!x.name && [h.cook_name, had.cook_name].some((n) => !!n && n.trim().toLowerCase() === x.name!.trim().toLowerCase())) ?? (known.length === 1 ? known[0] : undefined);
+    const said = [h.cook_makes_well && `makes well: ${h.cook_makes_well}`, h.cook_wont_make && `won't make: ${h.cook_wont_make}`, h.cook_time_limit, h.cook_note].filter(Boolean).join("; ") || null;
+    commit(db, emit, (tx, ch) => saveCook(tx, { ...(mine?.id ? { id: mine.id } : {}), name: h.cook_name ?? null,
+      visits: (visits.length ? visits : [{}]).map((v) => ({ days, ...(v.at ? { at: v.at } : {}), meals: v.meals ?? [] })), makes: [], words: said }, by, ch));
+    return answer;
   });
 }

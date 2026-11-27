@@ -90,6 +90,16 @@ describe("saved profiles, people, stays and cooks (C5, smaller changes)", () => 
   });
 });
 
+describe("set_cook writes the cooks list", () => {
+  it("one row for the cook, renamed in place; the plan reads it from the list", async () => {
+    const { op, kit } = await boot();
+    await op("set_cook", { name: "Lakshmi", days: ["Mon", "Tue"], arrival: [{ at: "07:30", meals: ["Breakfast"] }] , time_limit: "an hour" });
+    await op("set_cook", { name: "Laxmi" });
+    expect(listCooks(kit.db).map((c) => [c.name, c.visits, c.words])).toEqual([["Laxmi", [{ days: ["Mon", "Tue"], at: "07:30", meals: ["Breakfast"] }], "an hour"]]);
+    expect(kitchenCooks(kit.db)).toEqual([{ name: "Laxmi", visits: [{ at: "07:30", meals: ["Breakfast"] }], days: ["Mon", "Tue"] }]);
+  });
+});
+
 describe("scope and strength (C3, C4)", () => {
   const slot: Slot = { id: "d", name: "Dinner", kind: "main", addon_of: null, usual_people: [], days: [], skip_days: [], order: 50, active: true, extras: false, templates: null };
   it("a dated rule holds only on its dates; an occasion with no dates never binds", () => {
