@@ -271,6 +271,20 @@ export const rules = sqliteTable("rules", {
   quote: text("quote").notNull(),                              // the family's own words
 });
 
+/** What the family said about a planned dish, one row each (feedback.ts): record_feedback, rate_dishes and a dish swapped out
+ *  with set_slot_day. A dish turned down twice is asked about once. */
+export const plan_feedback = sqliteTable("plan_feedback", {
+  ...kitColumns(),
+  date: text("date"),                                          // the day it was planned or eaten
+  slot: text("slot"),                                          // the meal; null when not said (a rating)
+  dish: text("dish").notNull(),                                // the dish it is about (a swap: the one swapped out)
+  kind: text("kind").notNull(),                                // made | liked | disliked | swapped | again_no (constants.ts FEEDBACK_KINDS)
+  to: text("to"),                                              // a swap: the dishes put in its place, joined
+  who: text("who"),                                            // who said it, when known
+  quote: text("quote"),                                        // their words
+  proposed: integer("proposed").default(0),                    // 1: counted in a question already asked ("Should I stop planning it?")
+});
+
 export const saved_recipes = sqliteTable("saved_recipes", {
   ...kitColumns(),
   name: text("name").notNull(),

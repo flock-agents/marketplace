@@ -145,6 +145,14 @@ export type DishRating = (typeof DISH_RATINGS)[number];
 /** How many of a dish's ratings are kept, newest first. */
 export const RATINGS_KEPT = 5;
 
+/** What the family said of a planned dish (plan_feedback): made it (said neither way), liked it, did not like it, swapped it
+ *  for another, or never again. */
+export const FEEDBACK_KINDS = ["made", "liked", "disliked", "swapped", "again_no"] as const;
+export type FeedbackKind = (typeof FEEDBACK_KINDS)[number];
+/** The kinds that turn a dish down, and how many of them make it worth asking once whether to stop planning it. */
+export const AGAINST_KINDS: readonly FeedbackKind[] = ["disliked", "swapped", "again_no"];
+export const PROPOSE_AFTER = 2;
+
 /** How far back an order history is read, in days. */
 export const HISTORY_DAYS = 92;
 /** A placed order still unpaid this long after is closed as not paid. */
