@@ -32,7 +32,7 @@ import { STOP_CODES, stopSaid, type ModelCall, type ModelFailure, type ModelRequ
 import { commit, deleteSlotDays, listLibrary, listRules, listSlotDays, listSlots, newDishesPerWeek, saveSlotDay, slotHistory, upsertLibrary, upsertSlot, type LibraryDish,
   type Rule, type Slot } from "./slotStore";
 import { buildDays, presentAt, replacedMeal, slotDayKey, lunchSaid, platformPeers, readEvents, readHousehold, withLunchSaid, type PlanDay, type Peers } from "./planDays";
-import { canonTag, rowFacts, tagKnown, allergyNotes, forbidden, isDropped, mostlyOnion, notFor, plannable, ruleTags, slotFacts, softSwapNotes, swapNotes,
+import { canonTag, factsOf, ingredientTags, readWithout, rowFacts, tagKnown, allergyNotes, forbidden, isDropped, mostlyOnion, notFor, plannable, ruleTags, slotFacts, softSwapNotes, swapNotes,
   ruleBinds, vouched, weekSlots, withParents, type Week } from "./planChecks";
 import { fillWeek, type FillResult, type Visit } from "./fillWeek";
 import { checkMealShape, isLinkedPart } from "./kinds";
@@ -88,8 +88,10 @@ export function ingredientsFrom(json: unknown): { slot: string; name: string; in
       if (!isObject(i)) return [];
       const item = typeof i.item === "string" ? i.item.trim() : "";
       if (!item) return [];
+      // An ingredient the catalog knows brings the catalog's tags, never the read's (coconut is no nut).
+      const known = ingredientTags(item);
       return [{ item, amount: typeof i.amount === "number" && Number.isFinite(i.amount) && i.amount > 0 ? i.amount : null,
-        unit: typeof i.unit === "string" && i.unit.trim() ? i.unit.trim() : null, tags: strs(i.tags).map(canonTag) }];
+        unit: typeof i.unit === "string" && i.unit.trim() ? i.unit.trim() : null, tags: known.length ? known : strs(i.tags).map(canonTag) }];
     });
     return [{ slot: typeof d.slot === "string" ? d.slot : "", name: d.name.trim(), ingredients }];
   });
@@ -501,6 +503,7 @@ async function planWeek(deps: MakePlanDeps & { log: (line: string) => void }, in
     if (!list) continue;
     let left = list;
     const notHis = notFor(w, d, dish);
+    const facts = factsOf(w, d.slot, dish);
     // A swap's item is only its person's (for_people): no one else's rule takes from it or notes it.
     const eaters = forOf(d, dish).length ? forOf(d, dish) : d.people;
     for (const p of eaters.filter((x) => !notHis.includes(x))) for (const r of hardAt(d, p)) {
@@ -516,9 +519,11 @@ async function planWeek(deps: MakePlanDeps & { log: (line: string) => void }, in
       if (out.length * 2 > list.length) { log(`${weekdayOf(d.date)} ${d.slot} ${dish}: the ingredients read tags ${out.length} of ${list.length} against ${p}'s rule; not believed, kept`); continue; }
       left = left.filter((i) => !out.includes(i));
       log(`${weekdayOf(d.date)} ${d.slot} ${dish}: took out ${out.map((i) => i.item).join(", ")} (${p})`);
+      // Said only of what the dish has: an ingredient of a tag the dish was read without is the read's mistake, left out unsaid.
+      const has = out.filter((i) => i.tags.some((t) => avoided(r, dish).includes(t) && !readWithout(facts, t)));
       // (Not said twice: the fill's "make without cashews for <person>" already says it.)
-      if (r.who && eaters.length > 1 && !(dishNotes.get(k) ?? []).some((t) => t.startsWith("make without") && t.includes(p)))
-        noteOn(d, dish, `no ${andList(uniq(out.map((i) => i.item.toLowerCase())))} for ${p}`);
+      if (has.length && r.who && eaters.length > 1 && !(dishNotes.get(k) ?? []).some((t) => t.startsWith("make without") && t.includes(p)))
+        noteOn(d, dish, `no ${andList(uniq(has.map((i) => i.item.toLowerCase())))} for ${p}`);
     }
     got.set(k, left);
   }

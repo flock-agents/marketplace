@@ -57,6 +57,9 @@ const ingredientIs = (x: DishIngredient, tag: string): boolean => {
 };
 /** Does a dish have an ingredient target's tag: its contents say so, or one of its ingredients is named so ("curd", "maida":
  *  a catalog item's contents carry only the planner's tags, dairy and wheat). */
+/** Was the dish read as without the tag (read for it, or a family of it, and not holding it): an ingredient read that says
+ *  otherwise is wrong about it (cashews in an onion dosa read without nuts). */
+export const readWithout = (f: DishFacts, tag: string): boolean => readFor(f.read, tag) && !hasTag(f, tag);
 export const hasTag = (f: DishFacts, tag: string): boolean => {
   const t = canonTag(tag);
   return f.tags.has(t) || !!f.ingredients?.some((x) => { const n = canonTag(x.name); return n === t || singular(n) === t; });
@@ -64,7 +67,7 @@ export const hasTag = (f: DishFacts, tag: string): boolean => {
 /** The planner tags a catalog ingredient word brings ("curd": dairy; "maida": wheat), with their families; [] for a word the
  *  catalog's ingredients do not name. An exact lookup of the ingredient's own name. */
 let ingredientTagsMemo: Map<string, string[]> | null = null;
-function ingredientTags(tag: string): string[] {
+export function ingredientTags(tag: string): string[] {
   if (!ingredientTagsMemo) {
     ingredientTagsMemo = new Map();
     for (const [name, tags] of Object.entries(CATALOG.ingredients ?? {})) ingredientTagsMemo.set(canonTag(name), [...withParents(tags as string[])]);

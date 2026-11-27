@@ -372,8 +372,11 @@ describe("make_plan: hard rules per person, fail closed", () => {
     expect(sabzi.ingredients.map((i) => i.item)).toContain("onion");
   });
 
-  it("an ingredient tagged with what a person at the slot-day avoids is taken out, and a shared dish says so", async () => {
-    const k = await home({ rules: [{ hard: true, what: "avoid", who: "Asha", items: ["sugar"], quote: "no sugar for me" }] });
+  it("an ingredient tagged with what a person at the slot-day avoids is taken out, and a shared dish not read for it says so", async () => {
+    // The family's own dishes, read for everything but sugar (a catalog item is read for every tag by its ingredients).
+    const own = { ...LIB, Breakfast: [["Amma's poha", "Poha"], ["Amma's upma", "Upma"]] as [string, string][] };
+    const unread = own.Breakfast.map(([name, kind]) => ({ name, slot: "Breakfast", kind, contains: [], contains_read: READ.filter((t) => t !== "sugar") }));
+    const k = await home({ rules: [{ hard: true, what: "avoid", who: "Asha", items: ["sugar"], quote: "no sugar for me" }], lib: own, library: unread });
     const f = fakeModel({ day: (u) => ({ dishes: u.dishes.map((d: any) => ({ slot: d.slot, name: d.name, ingredients: [{ item: "rice", amount: 100, unit: "g", tags: [] },
       ...(d.slot === "Breakfast" ? [{ item: "jaggery", amount: 10, unit: "g", tags: ["sugar"] }] : [])] })) }) });
     await k.plan(f.model);
@@ -381,6 +384,28 @@ describe("make_plan: hard rules per person, fail closed", () => {
     const first = k.at(MON, "Breakfast")!.dishes[0];
     expect(first.ingredients.map((i) => i.item)).toEqual(["rice"]);
     expect(first.note).toBe("no jaggery for Asha");
+  });
+
+  it("a dish read without what someone avoids says nothing of it, whatever the ingredients read tags (run y: \"Idli (no sugar for Appa)\")", async () => {
+    const k = await home({ rules: [{ hard: true, what: "avoid", who: "Asha", items: ["sugar"], quote: "no sugar for me" }] });
+    const f = fakeModel({ day: (u) => ({ dishes: u.dishes.map((d: any) => ({ slot: d.slot, name: d.name, ingredients: [{ item: "rice", amount: 100, unit: "g", tags: [] },
+      { item: "sugar", amount: 5, unit: "g", tags: ["sugar"] }] })) }) });
+    await k.plan(f.model);
+    const notes = WEEK.flatMap((d) => ["Breakfast", "Lunch", "Dinner"].flatMap((s) => k.at(d, s)?.dishes.map((x) => x.note) ?? [])).filter(Boolean);
+    expect(notes.filter((n) => n!.includes("sugar"))).toEqual([]);
+    expect(k.at(MON, "Breakfast")!.dishes[0].ingredients.map((i) => i.item)).toEqual(["rice"]);
+  });
+
+  it("an ingredient the catalog knows brings the catalog's tags: coconut is no nut (run y: \"no coconut for Agastya\")", async () => {
+    const own = { ...LIB, Breakfast: [["Amma's poha", "Poha"], ["Amma's upma", "Upma"]] as [string, string][] };
+    const unread = own.Breakfast.map(([name, kind]) => ({ name, slot: "Breakfast", kind, contains: [], contains_read: READ.filter((t) => t !== "nuts" && t !== "peanut") }));
+    const k = await home({ rules: [{ hard: true, what: "avoid", who: "Kabir", items: ["nuts"], quote: "no nuts for Kabir" }], lib: own, library: unread });
+    const f = fakeModel({ day: (u) => ({ dishes: u.dishes.map((d: any) => ({ slot: d.slot, name: d.name, ingredients: [{ item: "coconut", amount: 50, unit: "g", tags: ["nuts"] },
+      { item: "cashews", amount: 10, unit: "g", tags: [] }] })) }) });
+    await k.plan(f.model);
+    const poha = k.at(MON, "Breakfast")!.dishes[0];
+    expect(poha.ingredients.map((i) => i.item)).toEqual(["coconut"]);
+    expect(poha.note).toBe("no cashews for Kabir");
   });
 });
 
