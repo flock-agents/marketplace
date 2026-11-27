@@ -7,7 +7,8 @@
 //   plan. What Flock's household facts already say for it is `heard`, and it is asked in its recall form.
 //   Blocking: the questions without a default, asked before the first plan; at most NOW_MAX of them are "now"
 //   (blocks_first_task), the rest come after (later). Questions with a default never block (improves, with the default).
-//   The grocery questions come after the first plan (improves), one app at a time with the person's yes.
+//   The grocery questions come after the first plan (improves): naming the apps only saves them; connecting them is offered
+//   once (connectLater answered or skipped), and goes ahead on that one yes.
 //   Stage: asking until every blocking question is answered; first_task until today is planned; feedback until the
 //   SETUP_PLAN_DAYS from the first plan's start are planned, a round of feedback was saved and the grocery apps were asked;
 //   then done.
@@ -46,7 +47,10 @@ export type Step =
   | { do: "first_plan"; from: string; days: number }
   | { do: "ask_feedback" }
   | { do: "plan_rest"; from: string; days: number }
-  | { do: "grocery_apps" }
+  /** shoppers: who buys the groceries, as the planner saved it (roles.shops). */
+  | { do: "grocery_apps"; shoppers?: string[] }
+  /** The apps are named, none connected and connecting was never offered: offer it once. */
+  | { do: "connect_apps"; apps: string[]; shoppers: string[] }
   | { do: "done" };
 export type SetupStatus = { ready: boolean; stage: Stage; known: string[]; missing: Missing[]; coverage: Coverage[]; gaps: Gap[]; first_task: string; step?: Step; next?: string };
 
@@ -179,6 +183,10 @@ const coveredOf = (id: string, s: Snapshot): Coverage["covered"] => !done(id, s)
 const firstPlan = (q: Question): boolean => (q.required ? q.required === "first_plan" : q.default === undefined) && !AFTER_PLAN.has(q.id);
 /** Were the grocery apps asked about: one connected or named, or the question answered or skipped. */
 const groceryAsked = (s: Snapshot): boolean => ["apps", "connectLater"].some((id) => done(id, s) || s.skipped.includes(id));
+/** Is connecting still to be offered: apps named, none connected, and the offer (connectLater) never answered or skipped. */
+const connectDue = (s: Snapshot): boolean => s.apps.named.length > 0 && !s.apps.connected.length
+  && !done("connectLater", s) && !s.skipped.includes("connectLater");
+const groceryDone = (s: Snapshot): boolean => groceryAsked(s) && !connectDue(s);
 const unplanned = (s: Snapshot, start: string, n: number): string[] => Array.from({ length: n }, (_, i) => addDays(start, i)).filter((d) => !s.planned.includes(d));
 
 /** The status from a snapshot: pure, for tests. */
@@ -217,7 +225,7 @@ function stageOf(s: Snapshot, ready: boolean, today: string): Stage {
   const start = s.planned[0];
   if (start && daysBetween(start, today) >= SETUP_SETTLED_DAYS) return "done";
   if (!ready) return "asking";
-  if (start && s.feedback && !unplanned(s, start, SETUP_PLAN_DAYS).length && groceryAsked(s)) return "done";
+  if (start && s.feedback && !unplanned(s, start, SETUP_PLAN_DAYS).length && groceryDone(s)) return "done";
   if (!s.planned.includes(addDays(today, 1))) return "first_task";
   return "feedback";
 }
@@ -229,7 +237,9 @@ function stepOf(s: Snapshot, stage: Stage, blocking: Missing[], today: string): 
   if (!s.feedback) return { do: "ask_feedback" };
   const gap = unplanned(s, s.planned[0], SETUP_PLAN_DAYS);
   if (gap.length) return { do: "plan_rest", from: gap[0], days: daysBetween(gap[0], addDays(s.planned[0], SETUP_PLAN_DAYS - 1)) + 1 };
-  return groceryAsked(s) ? undefined : { do: "grocery_apps" };
+  const shoppers = s.roles?.shops ?? [];
+  if (!groceryAsked(s)) return { do: "grocery_apps", shoppers };
+  return connectDue(s) ? { do: "connect_apps", apps: s.apps.named.map(appName), shoppers } : undefined;
 }
 
 /** The checklist's `next`: a step in the planner's own words (its UI and tests read it; the Butler reads the focus). */
@@ -239,7 +249,8 @@ function nextOf(step: Step): string {
     case "first_plan": return `Do the first task now, in this turn: plan (${step.days} days from tomorrow, ${step.from}); send its message as it is`;
     case "ask_feedback": return "Ask one question about the plan; send what they say to feedback, and send its message as it is";
     case "plan_rest": return `Plan the rest of the week: make_plan { from: "${step.from}", days: ${step.days} }`;
-    case "grocery_apps": return "Ask which grocery apps they use; connect them one at a time with their yes, then read their past orders (import_order_history)";
+    case "grocery_apps": return "Ask which grocery apps they use; naming them only saves them, then offer once to connect them";
+    case "connect_apps": return `Offer once to connect ${andList(step.apps)}; on a yes connect it at once, then read its past orders (import_order_history)`;
     case "done": return HOW_IT_WORKS_NEXT;
   }
 }

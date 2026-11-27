@@ -1,6 +1,6 @@
 // The focus the Butler reads each setup turn (setupFocus.ts), from checklists made here: pure.
 import { describe, expect, it } from "bun:test";
-import { setupFocus, nextQuestions, HOW_TO_ASK, KNOWN_MAX } from "./setupFocus";
+import { connectRules, setupFocus, nextQuestions, HOW_TO_ASK, KNOWN_MAX } from "./setupFocus";
 import { FIRST_TASK, HOW_IT_WORKS_NEXT, type Gap, type SetupStatus } from "./setupStatus";
 
 const gap = (id: string, topic: Gap["topic"], ask: string): Gap => ({ id, ask, why: "needed for the first plan", topic });
@@ -55,6 +55,24 @@ describe("the focus", () => {
     const f = setupFocus(status({ ready: true, stage: "done", step: { do: "done" }, next: HOW_IT_WORKS_NEXT }));
     expect(f.done).toBe(true);
     expect(f.focus).toContain(HOW_IT_WORKS_NEXT);
+  });
+
+  it("grocery apps: naming only saves; one offer to connect, one yes goes at once; another person's ordering is theirs", () => {
+    const ask = setupFocus(status({ ready: true, stage: "feedback", step: { do: "grocery_apps", shoppers: [] } })).focus;
+    expect(ask).toContain("Naming them only saves them: pass the reply to planner_update { chat }, and start no sign-in from it.");
+    expect(ask).toContain("offer to connect them");
+    expect(ask).not.toContain("buys the groceries");
+    const offer = setupFocus(status({ ready: true, stage: "feedback", step: { do: "connect_apps", apps: ["Zepto", "Swiggy Instamart"], shoppers: ["Ankita"] } })).focus;
+    expect(offer).toContain("They order groceries on Zepto and Swiggy Instamart, not connected yet.");
+    expect(offer).toContain("Offer once, in one short question");
+    expect(offer).toContain("Never offer it again.");
+    expect(offer).toContain(`planner_set_answered { ids: ["connectLater"] }; not now, the same with skipped: true`);
+    expect(offer).toContain("On a yes, connect it at once, in this same turn, without asking again.");
+    expect(offer).toContain("Ankita buys the groceries. If someone other than the person you are talking to orders, offer to connect it with that person, in their own chat.");
+    expect(offer).toContain("Never sign in this person's account for someone else's ordering.");
+    expect(connectRules(["Ankita", "Shiva"])).toContain("Ankita and Shiva buy the groceries.");
+    // While asking the setup's questions, an app they name is only saved.
+    expect(setupFocus(status({ gaps: [gap("cook", "cooking", "Which meals?")], step: { do: "ask", ids: ["cook"] } })).focus).toContain("never start a sign-in during these questions");
   });
 
   it("nextQuestions keeps the first gap's topic only", () => {

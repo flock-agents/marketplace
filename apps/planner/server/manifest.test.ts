@@ -359,6 +359,22 @@ describe("the agent's interface", () => {
     expect(Buffer.byteLength(JSON.stringify(history), "utf8")).toBeLessThan(16_384);
   });
 
+  it("naming a grocery app only saves it: the skill, the guide and set_shopping_apps say connecting waits for the one offer", () => {
+    const skill = readFileSync(join(import.meta.dir, "..", "skills", "planner-setup", "instructions.md"), "utf8").replace(/\s+/g, " ");
+    expect(skill).toContain("Naming the apps only saves them: never start a sign-in because someone named an app.");
+    expect(skill).toContain("offer once to connect them");
+    expect(skill).toContain(`planner_set_answered { ids: ["connectLater"] }`);
+    expect(skill).toContain("On a yes, connect it at once, in that same turn: no second yes.");
+    expect(skill).toContain("If someone else orders");
+    expect(skill).toContain("offer to connect it with that person, in their own chat. Never sign in the account of the person you are talking to for someone else's ordering.");
+    const shopping = operations.find((o) => o.name === "set_shopping_apps")!.description;
+    expect(shopping).toContain("Naming an app only saves it: start no sign-in from this call; connecting is offered once, starts at once on that yes");
+    expect(shopping).toContain("never with this person's account");
+    expect(guide).toContain("Naming an app only saves it: connecting is offered once, and starts at once on that yes");
+    // The offer itself stays one question, answered once: a no is final.
+    expect(setup.find((q) => q.id === "connectLater")!.help).toContain("Asked once; a no is final.");
+  });
+
   it("the instructions and the guide name only operations the app has", () => {
     const known = new Set<string>(OPERATION_NAMES);
     // Written like an operation (a verb, then "_"), and not one: the app's tables, and a tool of Zepto's own connection.

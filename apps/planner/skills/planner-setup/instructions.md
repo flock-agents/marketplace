@@ -46,9 +46,14 @@ the `focus` says.
 
 ### The grocery apps, after the first plan
 
-Never before the first plan. When the `focus` asks about the grocery apps, ask which apps they use and connect them
-one at a time, each only with the person's yes. Once one is connected, read its past orders with that app's connector and
-give them to `planner_import_order_history`, one app a call.
+Never before the first plan. Naming the apps only saves them: never start a sign-in because someone named an app. When
+the `focus` says, offer once to connect them, and record the answer with `planner_set_answered { ids: ["connectLater"] }`
+(with `skipped: true` for "not now"). On a yes, connect it at once, in that same turn: no second yes. Once one is
+connected, read its past orders with that app's connector and give them to `planner_import_order_history`, one app a call.
+
+The sign-in is the account of the person who orders. If someone else orders (the `focus` names who buys the groceries, or
+they say so), offer to connect it with that person, in their own chat. Never sign in the account of the person you are
+talking to for someone else's ordering.
 
 When the setup is done, tell them once, in one short message, how it goes from here (the `focus` says what).
 

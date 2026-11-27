@@ -21,7 +21,21 @@ export const AFTER_REPLY = [
   "After each reply: call planner_update { chat } with the setup chat since your last update, and ask what it answers (its confirm first, then its gaps).",
   "Answered with nothing to save: planner_set_answered { ids }. They want to leave it for now: planner_set_answered { ids, skipped: true }.",
   "When planner_update answers with no gaps left, call planner_plan {} in this same turn and send its message as it is.",
+  "Grocery apps they name now are only saved: never start a sign-in during these questions.",
 ].join("\n");
+
+const andList = (xs: string[]) => (xs.length <= 1 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`);
+
+/** Connecting the grocery apps: offered once, after the first plan; one yes is enough; another person's ordering is theirs. */
+export function connectRules(shoppers: string[]): string {
+  const who = shoppers.length ? `${andList(shoppers)} ${shoppers.length > 1 ? "buy" : "buys"} the groceries. ` : "";
+  return [
+    "Offer once, in one short question, to connect them so you can read past orders and fill the cart. Never offer it again.",
+    "Record the answer first: a yes or a no, planner_set_answered { ids: [\"connectLater\"] }; not now, the same with skipped: true.",
+    "On a yes, connect it at once, in this same turn, without asking again. Once one is connected, read its past orders with that app's connector and give them to planner_import_order_history.",
+    `${who}If someone other than the person you are talking to orders, offer to connect it with that person, in their own chat. Never sign in this person's account for someone else's ordering.`,
+  ].join("\n");
+}
 
 const SEND_PLAN = "send its message as it is, only to the people in send_to, with nothing of your own before or after it";
 
@@ -45,7 +59,10 @@ function stepPart(step: Step | undefined, s: SetupStatus): string {
     case "first_plan": return `Everything the first plan needs is known. Call planner_plan {} now, in this turn, without asking first, and ${SEND_PLAN}.`;
     case "ask_feedback": return `The first plan is with them. Ask one short question about it (what to swap, what they would like more of). Send what they say to planner_feedback { words, who } and send its message as it is.\n\n${HOW_TO_ASK}`;
     case "plan_rest": return `Plan the rest of the week now: planner_plan { from: "${step.from}", days: ${step.days} }, and ${SEND_PLAN}.`;
-    case "grocery_apps": return `Ask which apps they order groceries on (Zepto, Blinkit, Instamart, BigBasket or Amazon). Connect them one at a time, each only with their yes; once one is connected, read its past orders with that app's connector and give them to planner_import_order_history.\n\n${HOW_TO_ASK}`;
+    case "grocery_apps": return [
+      "Ask which apps they order groceries on (Zepto, Blinkit, Instamart, BigBasket or Amazon). Naming them only saves them: pass the reply to planner_update { chat }, and start no sign-in from it.",
+      `In the turn they name them, once saved, offer to connect them:\n${connectRules(step.shoppers ?? [])}`, HOW_TO_ASK].join("\n\n");
+    case "connect_apps": return [`They order groceries on ${andList(step.apps)}, not connected yet.`, connectRules(step.shoppers), HOW_TO_ASK].join("\n\n");
     case "done": return s.next ?? "";
     default: return `Nothing to ask now. When food comes up, pass their words to planner_update { chat }.`;
   }

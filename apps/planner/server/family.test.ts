@@ -4,6 +4,7 @@ import { describe, it, expect } from "bun:test";
 import { boot } from "./testkit";
 import { commit, upsertSlot } from "./slotStore";
 import { house } from "./db/schema";
+import { NAMED_ONLY } from "./family";
 
 describe("set_person", () => {
   it("set_person upserts by name and keeps the family's words", async () => {
@@ -144,6 +145,10 @@ describe("the house", () => {
     // The live case: a main app and a fallback, neither signed in to yet.
     const none = await k.op("set_shopping_apps", { main: "zepto", fallback: "swiggy-instamart", connected: [] });
     expect(none).toMatchObject({ main: "zepto", fallback: "swiggy-instamart", connected: [], house: { connected_apps: [] } });
+    // Naming an app only saves it: the answer says so, and that a sign-in waits for the one offer's yes.
+    expect(none.next).toBe(NAMED_ONLY);
+    expect(none.next).toContain("start a sign-in only on that yes");
+    expect((await k.op("set_shopping_apps", { main: "zepto", fallback: null, connected: ["zepto"] })).next).toBeUndefined();
     expect((await k.op("set_shopping_apps", { main: "zepto", fallback: null, connected: [] })).fallback).toBeNull();
     expect((await k.owner("GET", "/api/_app")).body.settings.fallback_app).toBe("none");
     expect((await k.op("set_shopping_apps", { main: "dmart", fallback: null, connected: [] })).error).toContain("zepto");

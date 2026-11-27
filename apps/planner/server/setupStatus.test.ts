@@ -125,6 +125,24 @@ describe("status from the planner's own questions", () => {
     expect(s.stage).toBe("done");
   });
 
+  it("named grocery apps are only saved: connecting is offered once after the plan, then done whatever the answer", () => {
+    const blocking = ["lunchWhere", "cook", "otherDays", "roles", "childSame", "familyBreakfast", "familyLunch", "familyDinner", "differently"];
+    const week = Array.from({ length: 7 }, (_, i) => addDays(TODAY, i));
+    const named = { named: ["zepto", "swiggy-instamart"], connected: [], historyRead: false };
+    const base = { answered: blocking, planned: week, feedback: true, apps: named, facts: { apps: "Zepto, Swiggy Instamart" }, roles: { decides: [], shops: ["Arjun"] } };
+    let s = setupStatus(snap(base), TODAY);
+    expect(s.stage).toBe("feedback");
+    expect(s.step).toEqual({ do: "connect_apps", apps: ["Zepto", "Swiggy Instamart"], shoppers: ["Arjun"] });
+    expect(s.next).toContain("Offer once to connect Zepto and Swiggy Instamart");
+    // Before the first plan, naming them offers nothing.
+    expect(setupStatus(snap({ ...base, planned: [] }), TODAY).step?.do).toBe("first_plan");
+    // A yes or a no (answered), or not now (skipped): offered, never again.
+    for (const over of [{ answered: [...blocking, "connectLater"] }, { skipped: ["connectLater"] }, { apps: { ...named, connected: ["zepto"] } }])
+      expect(setupStatus(snap({ ...base, ...over }), TODAY).stage).toBe("done");
+    // Not yet named: ask which apps first, with who buys the groceries.
+    expect(setupStatus(snap({ ...base, apps: { named: [], connected: [], historyRead: false }, facts: {} }), TODAY).step).toEqual({ do: "grocery_apps", shoppers: ["Arjun"] });
+  });
+
   it("childMeals is asked only once a child has meals or a box of their own", () => {
     expect(ids(setupStatus(snap(), TODAY))).not.toContain("childMeals");
     expect(ids(setupStatus(snap({ childOwn: ["Tara's lunch box"] }), TODAY))).toContain("childMeals");
