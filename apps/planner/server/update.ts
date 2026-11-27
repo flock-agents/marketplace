@@ -19,7 +19,7 @@
 import type { Context, Hono } from "hono";
 import { and, eq, isNotNull, isNull } from "drizzle-orm";
 import { house as house_t, library as library_t, people as people_t, rules as rules_t, slot_days } from "./db/schema";
-import { addDays, mondayOf, todayStr, weekdayLong } from "./dates";
+import { addDays, mondayOf, todayStr, weekdayLong, weekdayOf } from "./dates";
 import { getHouse, isObject, list, refuse, writeRoutes, type Db, type Emit } from "./family";
 import { READ_MAX_TOKENS, type ModelCall, type ModelRequest, type ModelResult, type ModelTask } from "./model";
 import { namedIn, plainWords, whoAsked } from "./setup";
@@ -126,6 +126,13 @@ async function readJson(model: ModelCall, req: Omit<ModelRequest, "maxTokens">, 
 type Line = { key: string; q: boolean; who: string | null; text: string; source: SaidSource; confirmed: boolean;
   /** The family's answer released it: a question about it was asked and answered (a must may change then). */ answered?: boolean };
 const updKey = (who: string | null, words: string) => `u:${plainWords(`${who ?? ""} ${words}`)}`;
+/** Was a line sent as an update (keyed by its words) rather than a chat line (keyed by its id). */
+const isUpdate = (l: Pick<Line, "key">) => l.key.startsWith("u:");
+/** A family line's words as one kind of line sent them: one message sent as an update and again as a chat line is read once
+ *  (a chat line said twice, "yes" to two questions, is two lines). */
+const wordsKey = (l: Pick<Line, "text">, asUpdate: boolean) => `w${asUpdate ? "u" : "c"}:${plainWords(l.text)}`;
+/** Are two family lines the one message sent both ways. */
+const sentBothWays = (a: Line, b: Line) => !a.q && !b.q && isUpdate(a) !== isUpdate(b) && plainWords(a.text) === plainWords(b.text);
 const asTranscript = (ls: { q: boolean; who: string | null; text: string }[]) => ls.map((l) => (l.q ? `Q: ${l.text}` : `A: ${l.text}`));
 
 function linesOf(b: Record<string, unknown>): Line[] {
@@ -143,9 +150,10 @@ function linesOf(b: Record<string, unknown>): Line[] {
     if (!isObject(u) || !str(u.words)) refuse(`updates[${i}] must be { topic?, who?, words, source? }: words is what the family said, in their words`);
     const source = u.source === undefined ? "chat" : (["chat", "memory", "household"] as unknown[]).includes(u.source) ? u.source as SaidSource
       : refuse(`updates[${i}].source must be chat, memory or household`);
-    const who = str(u.who) || null, topic = str(u.topic);
+    const who = str(u.who) || null;
     // Facts the Butler knew from elsewhere are kept unconfirmed until the family says them (design 03 "Making failure unlikely").
-    out.push({ key: updKey(who, str(u.words)), q: false, who: null, text: `${topic ? `(${topic}) ` : ""}${who ? `${who}: ` : ""}${str(u.words)}`, source, confirmed: source === "chat" });
+    // The text is the family's words alone: the Butler's topic and who are no words of theirs to read or quote back.
+    out.push({ key: updKey(who, str(u.words)), q: false, who, text: str(u.words), source, confirmed: source === "chat" });
   }
   return out;
 }
@@ -423,13 +431,16 @@ export async function runUpdate(deps: UpdateDeps, b: Record<string, unknown>, by
   const st: UpdateState = updateState(h);
   const read = new Set(st.read ?? []);
   const given = linesOf(b);
-  // Lines a failed read kept come first, then the new ones; a line read before is skipped.
+  // Lines a failed read kept come first, then the new ones; a line read before is skipped, by its key or its words (the
+  // Butler may send one message as an update and again as a chat line).
   const unread: Line[] = st.unread ?? [];
-  const fresh = [...unread, ...given].filter((l, i, all) => !read.has(l.key) && all.findIndex((x) => x.key === l.key) === i);
+  const seen = (l: Line) => read.has(l.key) || (!l.q && read.has(wordsKey(l, !isUpdate(l))));
+  const fresh = [...unread, ...given].filter((l, i, all) => !seen(l) && all.findIndex((x) => x.key === l.key || sentBothWays(x, l)) === i);
+  const readKeys = (ls: Line[]) => [...read, ...ls.flatMap((l) => (l.q ? [l.key] : [l.key, wordsKey(l, isUpdate(l))]))];
   const ask = (more: string[]) => uniq([...(st.held ?? []).map((x) => x.ask), ...more]).slice(0, ASK_MAX);
   if (!fresh.some((l) => !l.q)) {
     // Nothing new from the family: no read, the questions as they are.
-    if (fresh.length) saveUpdateState(db, h.id, { ...st, read: [...read, ...fresh.map((l) => l.key)], chat: [...(st.chat ?? []), ...fresh.map(chatOf)] }, by);
+    if (fresh.length) saveUpdateState(db, h.id, { ...st, read: readKeys(fresh), chat: [...(st.chat ?? []), ...fresh.map(chatOf)] }, by);
     return { ok: true, saved: [], gaps: await statusGaps(deps), confirm: ask([]), changed: [] };
   }
   const after = planned(db);
@@ -474,7 +485,7 @@ export async function runUpdate(deps: UpdateDeps, b: Record<string, unknown>, by
   const releasedKeys = new Set(release.map((l) => l.key));
   const toChat = [...fresh.filter((l) => l.q), ...release];
   if (!release.length) {
-    saveUpdateState(db, h.id, { ...st, unread: [], held, read: [...read, ...fresh.map((l) => l.key)], chat: [...(st.chat ?? []), ...fresh.filter((l) => l.q).map(chatOf)] }, by);
+    saveUpdateState(db, h.id, { ...st, unread: [], held, read: readKeys(fresh), chat: [...(st.chat ?? []), ...fresh.filter((l) => l.q).map(chatOf)] }, by);
     return { ok: true, saved: [], gaps: await statusGaps(deps), confirm: uniq(held.map((x) => x.ask)).slice(0, ASK_MAX), changed: [] };
   }
 
@@ -541,7 +552,7 @@ export async function runUpdate(deps: UpdateDeps, b: Record<string, unknown>, by
   }
   const gaps = await statusGaps(deps);
   answer.gaps = gaps;
-  saveUpdateState(db, h.id, { ...st, unread: [], held, gaps, musts_open: mustsOpen, answered_words: answeredWords, read: [...read, ...fresh.map((l) => l.key)],
+  saveUpdateState(db, h.id, { ...st, unread: [], held, gaps, musts_open: mustsOpen, answered_words: answeredWords, read: readKeys(fresh),
     chat: [...(st.chat ?? []), ...toChat.filter((l) => releasedKeys.has(l.key) || l.q).map(chatOf)] }, by);
   return answer;
 }
@@ -580,7 +591,7 @@ const FEEDBACK_SCHEMA = {
     kind: { type: "string", enum: ["swap", "not_made", "rating", "preference", "style"] }, date: { type: "string" }, slot: { type: "string" }, dish: { type: "string" },
     to: { type: "array", items: { type: "string" } }, rating: { type: "string", enum: ["good", "okay", "didnt_work"] }, words: { type: "string" }, ...STYLE_PROPS } } } },
 };
-export const FEEDBACK_SYSTEM = `An Indian family said something about their meal plan. The planned meals are given (date, meal, dishes). Write each thing they said as one item: swap (they want a planned dish changed: its date, meal and dish exactly as planned; to: the dishes they want instead, each its own ("sambar and rice": ["sambar", "rice"]), only when they said them; what they say about the swap itself, like how often they have it, is the swap's words, never a preference), not_made (they did not make a planned dish: date, meal, dish), rating (how a dish they ate went: good, okay or didnt_work, with the dish), preference (anything about what they eat in general: a like, a dislike, a rule, someone's diet, a visit; and anything else they tell the planner: who shops, their grocery apps, signing in to a shop now or later), ${STYLE_READ}. One thing said can be a swap and a style ("Monday breakfast was too much work, something simpler"). words: their own words for the item, copied exactly. Never guess a dish or a date they did not mean.`;
+export const FEEDBACK_SYSTEM = `An Indian family said something about their meal plan. The planned meals are given (date, meal, dishes). Write each thing they said as one item: swap (they want a planned dish changed: its date, meal and dish exactly as planned; to: the dishes they want instead, each its own ("sambar and rice": ["sambar", "rice"]), only when they said them; what they say about the swap itself, like how often they have it, is the swap's words, never a preference), not_made (they did not make a planned dish: date, meal, dish), rating (how a dish they ate went: good, okay or didnt_work, with the dish), preference (anything about what they eat in general: a like, a dislike, a rule, someone's diet, a visit; and anything else they tell the planner: who shops, their grocery apps, signing in to a shop now or later), ${STYLE_READ}. One thing said can be a swap and a style ("Monday breakfast was too much work, something simpler"). A style said of some planned meals ("Wednesday and Friday tiffin is a bit much") is one item for each meal they name, with its date and meal exactly as planned. words: their own words for the item, copied exactly. Never guess a dish or a date they did not mean.`;
 /** At most this many items of one piece of feedback are acted on: a small one changes one meal. */
 export const FEEDBACK_ITEMS_MAX = 3;
 
@@ -612,11 +623,17 @@ export async function runFeedback(deps: UpdateDeps, b: Record<string, unknown>, 
   const swapped: Swapped[] = [];
   const prefs: string[] = [];
   const styles: ProfileChange[] = [];
+  const simpler: { date: string; slot: string }[] = [];
   const slots = listSlots(deps.db);
   for (const x of items) {
     const date = str(x.date), slot = str(x.slot), dish = str(x.dish), said = str(x.words) || words;
     if (x.kind === "preference") { prefs.push(said); continue; }
-    if (x.kind === "style") { const c = styleChange({ ...x, words: said }, slots); if (c) styles.push(c); continue; }
+    if (x.kind === "style") {
+      const c = styleChange({ ...x, words: said }, slots);
+      if (c && !styles.some((y) => sameStep(y, c))) styles.push(c);
+      if (c) simpler.push(...styleMeals(deps.db, x, today));
+      continue;
+    }
     if (x.kind === "rating" && dish) {
       const res = await post("/api/dish-book/ratings", { ...(DATE.test(date) ? { date } : {}), ratings: [{ dish, rating: str(x.rating) || "okay", note: said, ...(who ? { said_by: who } : {}) }] });
       if (res.ok) changed.push(`${dish}: noted`);
@@ -640,8 +657,15 @@ export async function runFeedback(deps: UpdateDeps, b: Record<string, unknown>, 
     if (res.body?.message) messages.push(res.body.message);
     else swapped.push({ date, slot: day.slot, dishes: (res.body?.slot_day?.dishes ?? []).map((y: { dish: string }) => y.dish) });
   }
-  // How the plan should feel: each a small checked step of the household's score, logged with their words (design 07).
+  // How the plan should feel: each a small checked step of the household's score, logged with their words (design 07); the
+  // meals it was said of are planned again with it.
   for (const a of applyProfileChanges(deps.db, deps.emit, styles, by)) changed.push(styleSaid(a));
+  const again = simpler.filter((t) => !replanned.some((x) => x.date === t.date && same(x.slot, t.slot)));
+  if (again.length) {
+    const r = await replan(deps.change, again);
+    replanned.push(...r.replanned);
+    if (r.message) messages.push(r.message);
+  }
   if (swapped.length) {
     messages.unshift(swapMessage(swapped, deps.change.basePath));
     changed.push(...swapped.map(swapLine));
@@ -654,6 +678,19 @@ export async function runFeedback(deps: UpdateDeps, b: Record<string, unknown>, 
   return { ok: true, saved: more?.saved ?? [], gaps: more?.gaps ?? [], confirm: more?.confirm ?? [], changed: [...changed, ...(more?.changed ?? [])],
     meals: [...replanned, ...(more?.meals ?? [])], ...(messages.length || more?.message ? { message: [...messages, ...(more?.message ? [more.message] : [])].join("\n\n") } : {}),
     ...(more?.not_read_yet ? { not_read_yet: true as const, say: more.say } : {}) };
+}
+
+/** Two style changes of one message that are one step: the same change of the same meal, day or dish, as the family hears it
+ *  back ("Wednesday's tiffin is too much" and "Thursday lunch too": one simpler step, never two). */
+const sameStep = (a: ProfileChange, b: ProfileChange): boolean => styleSaid(a) === styleSaid(b);
+
+/** The planned meals a style item is about: its meal on its date, or on its weekday, from today in the planned weeks; never one
+ *  the family edited or said was made. None when it names no meal or no day. */
+export function styleMeals(db: Db, x: Record<string, unknown>, today: string): { date: string; slot: string }[] {
+  const slot = str(x.slot), date = str(x.date), day = str(x.day);
+  if (!slot || (!DATE.test(date) && !day)) return [];
+  return listSlotDays(db, { from: today }).filter((d) => !d.edited && d.status !== "confirmed" && same(d.slot, slot)
+    && (DATE.test(date) ? d.date === date : weekdayOf(d.date!) === day)).map((d) => ({ date: d.date!, slot: d.slot }));
 }
 
 // ── The routes ──

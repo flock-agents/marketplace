@@ -2,6 +2,7 @@
 // fixtures. Each fake meals read is what the read is asked to give for those words; the expected meals were written first.
 import { describe, expect, it } from "bun:test";
 import { boot } from "./testkit";
+import { listRules } from "./slotStore";
 import type { ModelRequest, ModelResult } from "./model";
 import { isKindPart, isItemsPart, type MealTemplate } from "./kinds";
 
@@ -137,12 +138,13 @@ const SHIVA_MEALS = { meals: [
   { slot: "Gowri Shankar's breakfast", plate: [plate("Porridge", ["Oats"])], frequency: "usually", often: "most days", quote: "Appa has ragi dosa or oats most days" }] };
 
 describe("B. Shiva's runs: one plate told as its parts, a bread with its curries, one person's own", () => {
-  const setup = async () => {
+  const boots = async () => {
     const f = fake({ home: SHIVA_HOME, dishes: SHIVA_DISHES, meals: SHIVA_MEALS }, { Sabji: { kind: "Sabzi", sub: "Sabzi", named: "category" } });
     const k = await boot({ model: f.model });
     expect((await k.op("apply_setup", { household: SHIVA_HOUSEHOLD, transcript: [`A: ${S_BREAKFAST}`, `A: ${S_LUNCH}`, `A: ${S_DINNER}`] })).ok).toBe(true);
-    return (await slotsOf(k));
+    return k;
   };
+  const setup = async () => slotsOf(await boots());
   it("lunch is rice, sambar, sabzi and curd on one plate, and rice with rajma twice a week", async () => {
     const lunch = (await setup()).find((s) => s.name === "Lunch")!.templates!;
     expect(lunch.map((t) => [words(t), t.share])).toEqual([[["Rice", "Rice curry", "Sabzi", "Curd"], null], [["Rice", "Dal"], "2/week"]]);
@@ -153,9 +155,12 @@ describe("B. Shiva's runs: one plate told as its parts, a bread with its curries
     expect(dinner.map(words)).toEqual([["Roti", "Dal"], ["Roti", "Sabzi"]]);
     expect(dinner[0].parts[1]).toMatchObject({ kind: "Dal", dish: "Palak dal" });
   });
-  it("Appa's own stays his: his phulkas and his ragi dosa or oats, never the family's breakfast", async () => {
-    const slots = await setup();
-    expect(slots.find((s) => s.name === "Gowri Shankar's dinner")!.templates!.map(words)).toEqual([["Roti"]]);
+  it("Appa's two phulkas are his portion of the shared dinner (owner, 28 Nov), his ragi dosa or oats his own breakfast", async () => {
+    const k = await boots();
+    const slots = await slotsOf(k);
+    expect(slots.map((s) => s.name)).not.toContain("Gowri Shankar's dinner");
+    expect(listRules(k.kit.db).filter((r) => r.who === "Gowri Shankar" && !r.source).map((r) => [r.what, r.hard, r.slots, r.quote]))
+      .toEqual([["note", false, ["Dinner"], "Appa has two phulkas at night"]]);
     expect(slots.find((s) => s.name === "Gowri Shankar's breakfast")!.templates!.map(words)).toEqual([["Dosa"], ["Porridge"]]);
     expect(slots.find((s) => s.name === "Breakfast")!.templates!.map(words)).toEqual([["Idli"], ["Dosa"], ["Poha"]]);
   });

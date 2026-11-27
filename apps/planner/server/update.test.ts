@@ -250,6 +250,22 @@ describe("plan and feedback", () => {
   });
 });
 
+describe("feedback: meals said to be too much (run y: \"Wednesday and Friday tiffin is a bit much, and Thursday lunch too\")", () => {
+  it("plans exactly those meals again, by date or weekday, and steps the plan's ease once", async () => {
+    const words = "Saturday dinner is a bit much, and Sunday's too, simplify those";
+    const k = await afterSetup({ feedback: () => ({ items: [{ kind: "style", style: "too_much_work", date: "2026-11-28", slot: "Dinner", words: "Saturday dinner is a bit much" },
+      { kind: "style", style: "too_much_work", day: "Sun", slot: "Dinner", words: "and Sunday's too" }] }) });
+    const r = await k.op("feedback", { words, who: "Kritika" });
+    expect(r.meals).toEqual([{ date: "2026-11-28", slot: "Dinner" }, { date: "2026-11-29", slot: "Dinner" }]);
+    expect(r.changed.filter((l: string) => l === "Noted: simpler meals when time is short")).toHaveLength(1);
+    expect(k.rows("score_log").filter((x) => x.change === "too_much_work")).toHaveLength(1);
+  });
+  it("a style said of no meal or day plans nothing again", async () => {
+    const k = await afterSetup({ feedback: () => ({ items: [{ kind: "style", style: "too_much_work", words: "it's all a bit much" }] }) });
+    expect((await k.op("feedback", { words: "it's all a bit much", who: "Kritika" })).meals).toEqual([]);
+  });
+});
+
 describe("feedback: a named swap", () => {
   it("changes exactly that meal to what they named, says it, and plans nothing else (run y: Saturday lunch kept its mixed dal)", async () => {
     const k = await afterSetup({ feedback: () => ({ items: [{ kind: "swap", date: "2026-11-28", slot: "Lunch", dish: "Mixed dal", to: ["sambar", "rice"],
