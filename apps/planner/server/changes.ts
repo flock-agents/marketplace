@@ -48,7 +48,7 @@ type Target = { date: string; slot: string };
  *  was never read for the rule (`check`: read first, planned again only if it then fails). */
 export type Stale = Target & { why: "fails" | "fast" | "check" };
 /** What a re-plan answers beside the change: the slot-days planned again, the message to send, its check question (asked), or why it could not. */
-export type Replanned = { replanned: Target[]; message?: string; unmet?: string[]; asked?: string[]; planned?: false; say?: string };
+export type Replanned = { replanned: Target[]; message?: string; send_to?: string[]; unmet?: string[]; asked?: string[]; planned?: false; say?: string };
 
 // ── Re-planning only what a change touches ──
 
@@ -67,6 +67,7 @@ export async function replan(deps: ChangeDeps, targets: Target[]): Promise<Repla
   const today = todayStr(deps.now());
   const out: Replanned = { replanned: [] };
   const messages: string[] = [], unmet: string[] = [], asked: string[] = [];
+  let sendTo: string[] = [];
   for (const week of uniq(list.map((t) => mondayOf(t.date))).sort()) {
     const only = list.filter((t) => mondayOf(t.date) === week);
     const r: MakePlanResult = await makePlan({ db: deps.db, emit: deps.emit, model: deps.model, weekStart: week, today, basePath: deps.basePath,
@@ -74,10 +75,11 @@ export async function replan(deps: ChangeDeps, targets: Target[]): Promise<Repla
     if (!r.ok) return { ...out, planned: false, say: r.say };
     out.replanned.push(...only);
     messages.push(r.message);
+    sendTo = r.send_to;
     unmet.push(...(r.unmet ?? []));
     asked.push(...(r.asked ?? []));
   }
-  return { ...out, message: messages.join("\n\n"), ...(unmet.length ? { unmet: uniq(unmet) } : {}), ...(asked.length ? { asked } : {}) };
+  return { ...out, message: messages.join("\n\n"), send_to: sendTo, ...(unmet.length ? { unmet: uniq(unmet) } : {}), ...(asked.length ? { asked } : {}) };
 }
 
 // ── What was sent, checked ──

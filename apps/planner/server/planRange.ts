@@ -12,9 +12,10 @@ import { joinPlanTexts, planMessage, rangeTitle, setupPlanMessage, weekSendText,
 import type { ModelCall } from "./model";
 import { makePlan, OP_BUDGET_MS, type MakePlanDeps } from "./makePlan";
 import { platformPeers } from "./planDays";
+import { SEND_TO_LINE } from "./recipients";
 
 export type RangeResult =
-  | { ok: true; from: string; to: string; message: string; intro?: string; instructions: string; unmet?: string[]; asked?: string[]; no_ingredients?: string[] }
+  | { ok: true; from: string; to: string; message: string; send_to: string[]; intro?: string; instructions: string; unmet?: string[]; asked?: string[]; no_ingredients?: string[] }
   | { ok: false; reason: string; say: string; ask?: string; planned_through?: string };
 
 export type RangeDeps = Omit<MakePlanDeps, "weekStart" | "range"> & { from: string; days: number };
@@ -48,17 +49,19 @@ export async function planRange(deps: RangeDeps): Promise<RangeResult> {
   const weeks = weekChunks(from, to);
   const budgetMs = Math.floor((deps.budgetMs ?? OP_BUDGET_MS) / weeks.length);
   const texts: PlanText[] = [], unmet: string[] = [], asked: string[] = [], none: string[] = [];
-  let intro: string | undefined, through: string | undefined;
+  let intro: string | undefined, through: string | undefined, sendTo: string[] = [];
   for (const week of weeks) {
     const r = await makePlan({ ...deps, weekStart: week.weekStart, range: { from: week.from, to: week.to }, budgetMs, holdIntro: setup });
     if (!r.ok) return { ...r, ...(through ? { planned_through: through } : {}) };
     through = week.to;
     if (r.text) texts.push(r.text);
     intro ??= r.intro;
+    sendTo = r.send_to;
     unmet.push(...(r.unmet ?? [])); asked.push(...(r.asked ?? [])); none.push(...(r.no_ingredients ?? []));
   }
   const text = joinPlanTexts(texts, rangeTitle(from, to));
-  return { ok: true, from, to, message: setup ? setupPlanMessage(text) : planMessage(text), ...(intro ? { intro } : {}), instructions: weekSendText(!!intro),
+  return { ok: true, from, to, message: setup ? setupPlanMessage(text) : planMessage(text), send_to: sendTo, ...(intro ? { intro } : {}),
+    instructions: `${weekSendText(!!intro)} ${SEND_TO_LINE}`,
     ...(unmet.length ? { unmet: uniq(unmet) } : {}), ...(asked.length ? { asked: uniq(asked) } : {}), ...(none.length ? { no_ingredients: none } : {}) };
 }
 

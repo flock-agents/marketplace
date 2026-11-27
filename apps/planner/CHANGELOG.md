@@ -13,6 +13,7 @@
 - "Rice once a week" means once a week: rice comes on its day and roti on the others.
 - Grocery apps come after the first plan: named apps are saved, and connected one at a time with your yes.
 - Rules for when someone visits: "no eggs when my parents are here" holds only on the days they are at the table.
+- Plans and shopping lists go only to the people who live at home and whoever cooks or shops, never to visitors or guests.
 - Every like, dislike and swap is remembered. A dish turned down twice gets one question: "Should I stop planning it?"
 - Faster changes: a new food rule is saved at once, and the meals it changes are planned again together. A plan asks for
   all its ingredients at once.
