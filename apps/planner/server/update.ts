@@ -1,0 +1,452 @@
+// The Butler's one write path for what the family says about food (design 03 "Proposed flow", "After setup"): update, and the
+// setup's plan and feedback around it. The Butler talks and passes the family's words on; the Meal Planner alone structures,
+// stores, checks and plans.
+//
+//   update { updates?: [{ topic?, who?, words, source?: chat | memory | household }], chat?: [{ id, who, text }], butler? }
+//     1. Chat ids already read are skipped (idempotent); lines from a read that failed are kept and read again first.
+//     2. After setup (a plan exists), each new line is sorted first: one that touches a must, or is unclear whether it is for a
+//        while or for good, is held and answered with one question (never saved silently, never guessed); the family's answer
+//        releases it.
+//     3. The released lines are read: Shiva's setup reader on the setup chat (meals, plates, dishes, rules; it reads only what is
+//        new and never deletes what it did not re-read) and the profile read (people, diet profiles, stays, cooks, dated rules)
+//        at once. Code checks every closed value; the rules a profile means are derived by code (profiles.ts).
+//     4. Answers { saved, gaps (at most 3, ranked, the status's), confirm, changed } and, after setup, the affected meals only
+//        planned again ({ meals, message }). A read that fails or runs out of time answers { not_read_yet: true } and the last
+//        good gaps; nothing is lost.
+//   plan { from?, days? }: the first plan, 3 days from tomorrow (make_plan from a date).
+//   feedback { words, who?, chat? }: plan feedback, ratings, swaps and "we didn't make this", through the same path; a small one
+//     changes one meal.
+import type { Context, Hono } from "hono";
+import { and, eq, isNotNull, isNull } from "drizzle-orm";
+import { library as library_t, people as people_t, rules as rules_t, slot_days } from "./db/schema";
+import { addDays, todayStr } from "./dates";
+import { getHouse, isObject, refuse, writeRoutes, type Db, type Emit } from "./family";
+import type { ModelCall, ModelResult } from "./model";
+import { plainWords } from "./setup";
+import { readSnapshot, setupStatus, FIRST_PLAN_DAYS } from "./setupStatus";
+import { addRule, commit, listRules, listSlotDays, listSlots, type Change } from "./slotStore";
+import { changedFields, checkProfile, getProfile, HOUSE, listCooks, listProfiles, listStays, MUST_FIELDS, rederive, saveCook, savePerson, saveProfile, saveStay,
+  stayDates, visitsIn, type DietProfile, type Said } from "./profiles";
+import { resolveTargets } from "./targets";
+import { replan, staleSlotDays, type ChangeDeps } from "./changes";
+import { saveUpdateState, updateState, type ChatLine, type Gap, type Held, type UpdateState } from "./updateState";
+import type { SaidSource } from "./db/constants";
+
+const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
+const uniq = <T>(xs: T[]) => [...new Set(xs)];
+const str = (v: unknown): string => (typeof v === "string" ? v.trim() : "");
+const strs = (v: unknown): string[] => (Array.isArray(v) ? v.map(str).filter(Boolean) : []);
+const DATE = /^\d{4}-\d{2}-\d{2}$/;
+/** At most this many questions go back to the Butler at a time (2 to 3 per message: design 02 principle 6). */
+export const ASK_MAX = 3;
+/** How long a read may take before the answer is "not read yet" (Flock waits 3 minutes for an operation). */
+export const READ_MS = 150_000;
+const BUTLERS = ["butler", "assistant", "flock", "q"];
+
+// ── The reads ──
+
+const PROFILE_SCHEMA = {
+  type: "object", required: ["people", "profiles", "stays", "cooks", "dated"], properties: {
+    people: { type: "array", items: { type: "object", required: ["name", "quote"], properties: { name: { type: "string" }, label: { type: "string" },
+      home: { type: "string", enum: ["usually", "visits"] }, relationship: { type: "string" }, group: { type: "string", enum: ["child", "adult", "elder"] }, quote: { type: "string" } } } },
+    profiles: { type: "array", items: { type: "object", required: ["who", "quote"], properties: { who: { type: "string" },
+      diet: { type: "string", enum: ["veg", "veg_egg", "non_veg", "jain", "satvik", "vegan"] }, may: { type: "array", items: { type: "string" } },
+      never: { type: "array", items: { type: "string" } },
+      allergies: { type: "array", items: { type: "object", required: ["tag", "severity"], properties: { tag: { type: "string" }, severity: { type: "string", enum: ["severe", "mild"] } } } },
+      health: { type: "array", items: { type: "string" } }, goals: { type: "array", items: { type: "string" } }, spice: { type: "string", enum: ["mild", "medium", "hot"] },
+      likes: { type: "array", items: { type: "string" } }, dislikes: { type: "array", items: { type: "string" } }, separate_plate: { type: "boolean" },
+      portion_form: { type: "string", enum: ["puree", "mashed", "soft", "cut_small"] }, words: { type: "string" }, quote: { type: "string" } } } },
+    stays: { type: "array", items: { type: "object", required: ["who", "quote"], properties: { who: { type: "array", items: { type: "string" } }, from: { type: "string" },
+      to: { type: "string" }, meals: { type: "array", items: { type: "string" } }, quote: { type: "string" } } } },
+    cooks: { type: "array", items: { type: "object", required: ["quote"], properties: { name: { type: "string" }, visits: { type: "array", items: { type: "object", properties: {
+      days: { type: "array", items: { type: "string", enum: ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"] } }, at: { type: "string" }, meals: { type: "array", items: { type: "string" } } } } },
+      makes: { type: "array", items: { type: "string" } }, words: { type: "string" }, quote: { type: "string" } } } },
+    dated: { type: "array", items: { type: "object", required: ["avoid", "quote"], properties: { who: { type: "string" }, avoid: { type: "array", items: { type: "string" } },
+      from: { type: "string" }, to: { type: "string" }, occasion: { type: "string" }, quote: { type: "string" } } } },
+  },
+};
+export const PROFILE_SYSTEM = `You read the new lines of an Indian family's chat with their meal planner and write down, as JSON, only what these lines say about:
+- people: who eats at home (home "usually") or visits (home "visits"); a group named before their names ("Parents", "my in-laws") is one person with that label as name and label.
+- profiles: the household's own (who "house") and each person's differences: diet (veg: no meat, fish or eggs; veg_egg: eats eggs, no meat or fish; non_veg; jain; satvik; vegan), may (what a person eats despite the diet, like "egg"), never (foods never on their plate; the house's: never cooked), allergies (each a food with severity severe or mild), health (diabetic, lactose_free, gluten_free, low_salt, low_oil, renal, high_bp, pregnant, breastfeeding), goals (high_protein, low_carb, high_calorie, weight_loss...), spice, likes, dislikes, separate_plate (always cooked for apart), portion_form (puree, mashed, soft, cut_small, for a baby or an elder), words (what fits nothing else).
+- stays: visitors at home from a date to a date (YYYY-MM-DD), and the meals, if said.
+- cooks: each one who cooks (a name only when said), their visits (days, time HH:MM, meals) and the dishes they make.
+- dated: food kept off the plate only on some dates or an occasion ("no meat in Navratri", "no sweets in Lent"): who, avoid (the foods), from and to when said, the occasion's name.
+Rules: a person's exception is theirs only ("veg, eggs okay for Varun": house diet veg, Varun may egg). Write a field only when these lines say it; a list you write replaces the saved one, so write it whole. quote: the family's own words for each item, copied exactly. Never guess a value: what does not fit goes in words. Today's date is given; write dates from it. The saved state is given so you only write what changes.`;
+
+const SORT_SCHEMA = {
+  type: "object", required: ["lines", "answers"], properties: {
+    lines: { type: "array", items: { type: "object", required: ["n", "kind"], properties: { n: { type: "number" },
+      kind: { type: "string", enum: ["new", "change", "unclear", "must", "visit", "feedback", "none"] }, ask: { type: "string" } } } },
+    answers: { type: "array", items: { type: "object", required: ["id", "answer"], properties: { id: { type: "string" },
+      answer: { type: "string", enum: ["yes", "no", "temporary", "permanent"] }, from: { type: "string" }, to: { type: "string" } } } },
+  },
+};
+export const SORT_SYSTEM = `Sort each new line an Indian family sent their meal planner about food, by its number n: new (something new about food), change (it changes something already saved), unclear (it is not clear whether it is for a while or for good: write one short question in ask), must (it adds or changes an allergy, a strict diet or a health need: write one short question in ask that repeats it plainly to confirm), visit (someone comes to stay), feedback (about a plan or a dish), none (nothing about food). Questions waiting for an answer are given with their ids: for each one a new line answers, write its answer: yes, no, temporary (with from and to as YYYY-MM-DD when said) or permanent. A line that only answers a waiting question is none. Questions: short, plain, friendly, no app words.`;
+
+async function withDeadline(p: Promise<ModelResult>, ms: number): Promise<ModelResult> {
+  let t: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<ModelResult>((r) => { t = setTimeout(() => r({ ok: false, code: "timeout", message: "the read took too long" }), ms); });
+  try { return await Promise.race([p.catch((e) => ({ ok: false as const, code: "unavailable" as const, message: String(e) })), late]); } finally { clearTimeout(t); }
+}
+
+// ── The lines ──
+
+/** A line of this pass: a chat line, or an update the Butler sent (no id: keyed by its words). */
+type Line = { key: string; q: boolean; who: string | null; text: string; source: SaidSource; confirmed: boolean;
+  /** The family's answer released it: a question about it was asked and answered (a must may change then). */ answered?: boolean };
+const updKey = (who: string | null, words: string) => `u:${plainWords(`${who ?? ""} ${words}`)}`;
+const asTranscript = (ls: { q: boolean; who: string | null; text: string }[]) => ls.map((l) => (l.q ? `Q: ${l.text}` : `A: ${l.text}`));
+
+function linesOf(b: Record<string, unknown>): Line[] {
+  const butler = str(b.butler).toLowerCase();
+  const chat = b.chat === undefined ? [] : Array.isArray(b.chat) ? b.chat : refuse("chat must be a list of { id, who, text }: the setup chat's lines with their message ids");
+  const updates = b.updates === undefined ? [] : Array.isArray(b.updates) ? b.updates : refuse("updates must be a list of { topic?, who?, words, source? }");
+  const out: Line[] = [];
+  for (const [i, c] of chat.entries()) {
+    if (!isObject(c) || !str(c.id) || !str(c.text)) refuse(`chat[${i}] must be { id, who, text }`);
+    const who = str(c.who) || null;
+    const q = !!who && (BUTLERS.includes(who.toLowerCase()) || (!!butler && who.toLowerCase() === butler));
+    out.push({ key: str(c.id), q, who: q ? null : who, text: str(c.text), source: "chat", confirmed: true });
+  }
+  for (const [i, u] of updates.entries()) {
+    if (!isObject(u) || !str(u.words)) refuse(`updates[${i}] must be { topic?, who?, words, source? }: words is what the family said, in their words`);
+    const source = u.source === undefined ? "chat" : (["chat", "memory", "household"] as unknown[]).includes(u.source) ? u.source as SaidSource
+      : refuse(`updates[${i}].source must be chat, memory or household`);
+    const who = str(u.who) || null, topic = str(u.topic);
+    // Facts the Butler knew from elsewhere are kept unconfirmed until the family says them (design 03 "Making failure unlikely").
+    out.push({ key: updKey(who, str(u.words)), q: false, who: null, text: `${topic ? `(${topic}) ` : ""}${who ? `${who}: ` : ""}${str(u.words)}`, source, confirmed: source === "chat" });
+  }
+  return out;
+}
+
+// ── Saving the profile read ──
+
+type Saving = { saved: string[]; confirm: string[]; held: Held[]; mustsOpen: string[]; changed: string[] };
+/** The line an item's quote is from (else the first family line). */
+const lineFor = (lines: Line[], quote: string): Line | undefined => {
+  const q = plainWords(quote);
+  return lines.find((l) => !l.q && q && plainWords(l.text).includes(q)) ?? lines.find((l) => !l.q);
+};
+const saidFor = (lines: Line[], quote: string): Said => {
+  const line = lineFor(lines, quote);
+  return { quote: quote || line?.text || "", said_by: line?.source === "chat" ? line.who : null, said_at: new Date().toISOString(),
+    source: line?.source ?? "chat", confirmed: line?.confirmed ?? false };
+};
+const DIET_TEXT: Record<string, string> = { veg: "vegetarian", veg_egg: "vegetarian with eggs", non_veg: "eats meat and fish", jain: "Jain", satvik: "satvik", vegan: "vegan" };
+/** A profile's fields in plain words, for the read-back. */
+export function profileLine(p: DietProfile): string {
+  const who = same(p.who, HOUSE) ? "At home" : p.who;
+  const parts = [p.diet ? DIET_TEXT[p.diet] : "", p.may?.length ? `may have ${p.may.join(", ")}` : "", p.never?.length ? `never ${p.never.join(", ")}` : "",
+    ...(p.allergies ?? []).map((a) => `${a.severity === "mild" ? "mild " : ""}allergy to ${a.tag.replace(/_/g, " ")}`), ...(p.health ?? []).map((h) => h.replace(/_/g, " ")),
+    ...(p.goals ?? []).map((g) => g.replace(/_/g, " ")), p.spice ? `${p.spice} spice` : "", p.likes?.length ? `likes ${p.likes.join(", ")}` : "",
+    p.dislikes?.length ? `doesn't like ${p.dislikes.join(", ")}` : "", p.separate_plate ? "cooked for separately" : "", p.portion_form ? `${p.portion_form.replace(/_/g, " ")} food` : ""].filter(Boolean);
+  return parts.length ? `${who}: ${parts.join(", ")}` : "";
+}
+const dateText = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
+
+/** Write what the profile read found. After setup a change to a must that the family has not confirmed is held with one question. */
+function saveRead(tx: Db, json: unknown, lines: Line[], o: { after: boolean; by: string; changes: Change[]; today: string }): Saving {
+  const out: Saving = { saved: [], confirm: [], held: [], mustsOpen: [], changed: [] };
+  const j = isObject(json) ? json : {};
+  const items = (k: string) => (Array.isArray(j[k]) ? (j[k] as unknown[]).filter(isObject) : []);
+  for (const p of items("people")) {
+    const name = str(p.name);
+    if (!name) continue;
+    savePerson(tx, { name, label: str(p.label) || null, ...(p.home === "usually" || p.home === "visits" ? { home: p.home } : {}),
+      ...(str(p.relationship) ? { relationship: str(p.relationship) } : {}), ...(str(p.group) ? { group: str(p.group) } : {}), said: saidFor(lines, str(p.quote)) }, o.by, o.changes);
+  }
+  for (const p of items("profiles")) {
+    const who = str(p.who) || HOUSE;
+    const c = checkProfile({ ...p, who: same(who, HOUSE) ? HOUSE : who });
+    const said = saidFor(lines, str(p.quote));
+    for (const m of c.musts) { out.mustsOpen.push(`${c.profile.who}: ${m}`); out.confirm.push(`${same(c.profile.who, HOUSE) ? "At home" : c.profile.who}, ${m}: which foods does that keep off the plate?`); }
+    if (!same(c.profile.who, HOUSE)) savePerson(tx, { name: c.profile.who }, o.by, o.changes);
+    const had = getProfile(tx, c.profile.who);
+    // A must already saved is never changed silently after setup (design 03): held, with one question, until the family
+    // confirms it. A new one is saved and said in `changed` (the sort holds a new allergy or diet with its own question).
+    const had0 = (f: string) => { const v = (had as any)?.[f]; return Array.isArray(v) ? v.length > 0 : v != null; };
+    const musts = changedFields(had, c.profile).filter((f) => (MUST_FIELDS as readonly string[]).includes(f) && had0(f));
+    if (o.after && musts.length && !lineFor(lines, str(p.quote))?.answered) {
+      const held: DietProfile = { who: c.profile.who };
+      for (const f of musts) { (held as any)[f] = (c.profile as any)[f]; delete (c.profile as any)[f]; }
+      const ask = `Just to check: ${profileLine(held).replace(/^At home: /, "everyone at home: ") || "that change"}, from now on?`;
+      out.held.push({ id: `h${Date.now().toString(36)}${out.held.length}`, lines: [said.quote], ask, why: "must", source: said.source });
+    }
+    const left = changedFields(had, c.profile);
+    if (!left.length && !c.words.length) continue;
+    const saved = saveProfile(tx, { ...c.profile, said }, o.by, o.changes);
+    const line = profileLine(saved);
+    if (line) (o.after ? out.changed : out.saved).push(line);
+  }
+  for (const s of items("stays")) {
+    const who = strs(s.who), from = str(s.from), to = str(s.to) || str(s.from);
+    if (!who.length) continue;
+    if (!DATE.test(from) || !DATE.test(to) || to < from) { out.confirm.push(`When ${who.length > 1 || /s$/.test(who[0]) ? "are" : "is"} ${who.join(" and ")} coming, and until when?`); continue; }
+    saveStay(tx, { who, from, to, meals: strs(s.meals).length ? strs(s.meals) : null, said: saidFor(lines, str(s.quote)) }, o.by, o.changes);
+    (o.after ? out.changed : out.saved).push(`${who.join(" and ")} at home ${dateText(from)}${to !== from ? ` to ${dateText(to)}` : ""}`);
+  }
+  for (const c of items("cooks")) {
+    const cook = saveCook(tx, { name: str(c.name) || null, visits: visitsIn(c.visits), makes: strs(c.makes), words: str(c.words) || null, said: saidFor(lines, str(c.quote)) }, o.by, o.changes);
+    const when = cook.visits.map((v) => [v.meals.join(" and ").toLowerCase(), v.at ?? ""].filter(Boolean).join(" at ")).filter(Boolean).join("; ");
+    (o.after ? out.changed : out.saved).push(`${cook.name ?? "The cook"}${when ? `: ${when}` : ""}`);
+  }
+  for (const d of items("dated")) {
+    const avoid = strs(d.avoid), occasion = str(d.occasion) || null, from = DATE.test(str(d.from)) ? str(d.from) : null, to = DATE.test(str(d.to)) ? str(d.to) : from;
+    if (!avoid.length) continue;
+    const who = str(d.who) || null;
+    if (who) savePerson(tx, { name: who }, o.by, o.changes);
+    addRule(tx, { hard: true, strength: "must", what: "avoid", who, items: avoid, targets: uniq(avoid.flatMap(resolveTargets).map((t) => JSON.stringify(t))).map((t) => JSON.parse(t)),
+      slots: null, days: null, from_date: from, to_date: to, occasion, quote: str(d.quote) || `no ${avoid.join(", ")}`, said: saidFor(lines, str(d.quote)) } as any, o.by, o.changes);
+    if (occasion && !from) out.confirm.push(`When is ${occasion} this time? I'll plan for it on those dates.`);
+    (o.after ? out.changed : out.saved).push(`${who ?? "Everyone"}: no ${avoid.join(", ")}${occasion ? ` in ${occasion}` : ""}${from ? ` from ${dateText(from)}${to && to !== from ? ` to ${dateText(to)}` : ""}` : ""}`);
+  }
+  return out;
+}
+
+/** The setup reader's diet rows give way to the profiles (one fact, one home): its veg, egg and no_eggs rows go once a profile
+ *  says a diet, and every row it wrote gets its said. */
+function tidyReaderRows(tx: Db, by: string, changes: Change[], said: Said): void {
+  if (listProfiles(tx).some((p) => p.diet))
+    for (const r of listRules(tx).filter((x) => !x.source && ["veg", "egg", "no_eggs"].includes(x.what))) {
+      tx.delete(rules_t).where(eq(rules_t.id, r.id)).run();
+      changes.push(["rules", r.id, "delete", by]);
+    }
+  const json = JSON.stringify(said);
+  tx.update(rules_t).set({ said: json }).where(and(isNull(rules_t.said), isNull(rules_t.source))).run();
+  tx.update(library_t).set({ provenance: json }).where(isNull(library_t.provenance)).run();
+  rederive(tx, by, changes);
+}
+
+// ── The update ──
+
+type SetupRead = { ok: true; body: any } | { ok: false; reason: string };
+export type UpdateDeps = { db: Db; emit: Emit; model: ModelCall; hono: Hono<any>; now: () => Date; household?: () => Promise<unknown>; change: ChangeDeps; readMs?: number;
+  /** The setup reader (default: apply_setup's own route); a test may stand in for it. */ setupRead?: (transcript: string[], headers: Record<string, string>) => Promise<SetupRead> };
+export type UpdateAnswer = { ok: true; saved: string[]; gaps: Gap[]; confirm: string[]; changed: string[]; meals?: { date: string; slot: string }[]; message?: string;
+  send_to?: string[]; not_read_yet?: true };
+
+const planned = (db: Db): boolean => !!db.select({ id: slot_days.id }).from(slot_days).where(isNotNull(slot_days.date)).limit(1).get();
+
+async function statusGaps(deps: UpdateDeps): Promise<Gap[]> {
+  const household = deps.household ? await deps.household().catch(() => null) : null;
+  return setupStatus(readSnapshot(deps.db, household), todayStr(deps.now())).gaps;
+}
+
+export async function runUpdate(deps: UpdateDeps, b: Record<string, unknown>, by: string, headers: Record<string, string>): Promise<UpdateAnswer> {
+  const { db } = deps;
+  const today = todayStr(deps.now());
+  const log = deps.change.log ?? ((l: string) => console.log(`[planner] update: ${l}`));
+  const h = getHouse(db);
+  const st: UpdateState = updateState(h);
+  const read = new Set(st.read ?? []);
+  const given = linesOf(b);
+  // Lines a failed read kept come first, then the new ones; a line read before is skipped.
+  const unread: Line[] = st.unread ?? [];
+  const fresh = [...unread, ...given].filter((l, i, all) => !read.has(l.key) && all.findIndex((x) => x.key === l.key) === i);
+  const ask = (more: string[]) => uniq([...(st.held ?? []).map((x) => x.ask), ...more]).slice(0, ASK_MAX);
+  if (!fresh.some((l) => !l.q)) {
+    // Nothing new from the family: no read, the questions as they are.
+    if (fresh.length) saveUpdateState(db, h.id, { ...st, read: [...read, ...fresh.map((l) => l.key)], chat: [...(st.chat ?? []), ...fresh.map(chatOf)] }, by);
+    return { ok: true, saved: [], gaps: await statusGaps(deps), confirm: ask([]), changed: [] };
+  }
+  const after = planned(db);
+  const notRead = async (why: string): Promise<UpdateAnswer> => {
+    log(`not read yet (${why}): ${fresh.length} lines kept for the next turn`);
+    saveUpdateState(db, h.id, { ...st, unread: fresh }, by);
+    return { ok: true, not_read_yet: true, saved: [], gaps: st.gaps ?? await statusGaps(deps), confirm: ask([]), changed: [] };
+  };
+
+  // 2. After setup: sort first; a must or an unclear line is held with its question; an answer releases what it answers.
+  let held = [...(st.held ?? [])];
+  let release = fresh.filter((l) => !l.q);
+  if (after) {
+    const family = release;
+    const r = await withDeadline(deps.model({ tier: "balanced", purpose: "update: sort the new lines", system: SORT_SYSTEM, schema: SORT_SCHEMA, maxTokens: 1500,
+      user: JSON.stringify({ today, lines: family.map((l, n) => ({ n, text: l.text })), waiting: held.map((x) => ({ id: x.id, ask: x.ask, lines: x.lines })) }) }), deps.readMs ?? READ_MS);
+    if (!r.ok) return notRead(`sort: ${r.code}`);
+    const j = isObject(r.json) ? r.json : {};
+    const answers = Array.isArray(j.answers) ? j.answers.filter(isObject) : [];
+    const released: Line[] = [];
+    for (const a of answers) {
+      const x = held.find((y) => y.id === str(a.id));
+      if (!x) continue;
+      held = held.filter((y) => y !== x);
+      if (a.answer === "no") continue;
+      const dates = a.answer === "temporary" && DATE.test(str(a.from)) ? ` (only from ${str(a.from)} to ${DATE.test(str(a.to)) ? str(a.to) : str(a.from)})` : "";
+      for (const t of x.lines) released.push({ key: `${x.id}:${t}`, q: false, who: x.by ?? null, text: `${t}${dates}`, source: "chat", confirmed: true, answered: true });
+    }
+    const kinds = Array.isArray(j.lines) ? j.lines.filter(isObject) : [];
+    const hold = new Set<number>();
+    for (const k of kinds) {
+      const n = Number(k.n), line = family[n];
+      if (!line || !(k.kind === "must" || k.kind === "unclear")) continue;
+      hold.add(n);
+      held.push({ id: `h${Date.now().toString(36)}${n}`, lines: [line.text], ask: str(k.ask) || "Is that for a while, or from now on?", why: k.kind === "must" ? "must" : "unclear", by: line.who, source: line.source });
+    }
+    release = [...family.filter((_, n) => !hold.has(n)), ...released];
+  }
+  const releasedKeys = new Set(release.map((l) => l.key));
+  const toChat = [...fresh.filter((l) => l.q), ...release];
+  if (!release.length) {
+    saveUpdateState(db, h.id, { ...st, unread: [], held, read: [...read, ...fresh.map((l) => l.key)], chat: [...(st.chat ?? []), ...fresh.filter((l) => l.q).map(chatOf)] }, by);
+    return { ok: true, saved: [], gaps: await statusGaps(deps), confirm: uniq(held.map((x) => x.ask)).slice(0, ASK_MAX), changed: [] };
+  }
+
+  // 3. The two reads at once: the setup reader on the whole setup chat (it reads only what is new), the profile read on the new lines.
+  const transcript = asTranscript([...(st.chat ?? []).map((c) => ({ q: c.who === "Q", who: null, text: c.text })), ...toChat.filter((l) => !(st.chat ?? []).some((c) => c.id === l.key))]);
+  const household = deps.household ? await deps.household().catch(() => null) : null;
+  const saved0 = { people: listPeopleBrief(db), profiles: listProfiles(db).map(({ said: _s, ...p }) => p), stays: listStays(db).map(({ said: _s, id: _i, ...s }) => s),
+    cooks: listCooks(db).map(({ said: _s, id: _i, ...c }) => c) };
+  const [setup, profile] = await Promise.all([
+    deps.setupRead ? deps.setupRead(transcript, headers) : readSetup(deps.hono, transcript, headers, deps.readMs ?? READ_MS),
+    withDeadline(deps.model({ tier: "balanced", purpose: "update: people, profiles, stays and cooks", system: PROFILE_SYSTEM, schema: PROFILE_SCHEMA, maxTokens: 4000,
+      user: JSON.stringify({ today, household_people: householdNames(household), saved: saved0, lines: release.map((l) => (l.who ? `${l.who}: ${l.text}` : l.text)) }) }), deps.readMs ?? READ_MS),
+  ]);
+  if (!profile.ok) return notRead(`profile: ${profile.code}`);
+  if (!setup.ok) return notRead(`setup reader: ${setup.reason}`);
+
+  // 4. Saved, checked, and only the affected meals planned again.
+  const staysBefore = new Set(listStays(db).map((s) => s.id));
+  const saving = commit(db, deps.emit, (tx, ch) => {
+    const out = saveRead(tx, profile.json, release, { after, by, changes: ch, today });
+    tidyReaderRows(tx, by, ch, { quote: "", said_at: new Date().toISOString(), source: "chat", confirmed: true });
+    return out;
+  });
+  held = [...held, ...saving.held];
+  const mustsOpen = uniq([...(st.musts_open ?? []).filter((m) => !resolvedMust(db, m)), ...saving.mustsOpen]);
+  const setupSaid = (setup.body.correction ? (setup.body.changed ?? []) : String(setup.body.said ?? "").split("\n")).map(str).filter(Boolean);
+  const confirm = uniq([...held.map((x) => x.ask), ...saving.confirm, ...strs(setup.body.asks)]).slice(0, ASK_MAX);
+  let answer: UpdateAnswer = { ok: true, saved: after ? [] : uniq([...saving.saved, ...setupSaid]), gaps: [], confirm,
+    changed: after ? uniq([...saving.changed, ...strs(setup.body.changed)]) : [] };
+  if (after) {
+    const newStays = listStays(db).filter((s) => !staysBefore.has(s.id));
+    const stayMeals = listSlotDays(db, { from: today }).filter((d) => !d.edited && d.status !== "confirmed" && newStays.some((s) => stayDates(s).includes(d.date!)
+      && (!s.meals?.length || s.meals.some((m) => same(m, d.slot))))).map((d) => ({ date: d.date!, slot: d.slot }));
+    const changedSlots = listSlots(db).filter((s) => strs(setup.body.changed).some((l) => l.toLowerCase().startsWith(`${s.name.toLowerCase()}:`))).map((s) => s.name);
+    const slotMeals = listSlotDays(db, { from: today }).filter((d) => !d.edited && d.status !== "confirmed" && changedSlots.some((s) => same(s, d.slot))).map((d) => ({ date: d.date!, slot: d.slot }));
+    const meals = [...staleSlotDays(db, today).filter((x) => x.why !== "check").map(({ date, slot }) => ({ date, slot })), ...stayMeals, ...slotMeals]
+      .filter((t, i, all) => all.findIndex((x) => x.date === t.date && same(x.slot, t.slot)) === i);
+    if (meals.length) {
+      const r = await replan(deps.change, meals);
+      const sendTo = (r as { send_to?: string[] }).send_to;
+      answer = { ...answer, meals: r.replanned, ...(r.message ? { message: r.message } : {}), ...(r.say ? { changed: [...answer.changed, r.say] } : {}), ...(sendTo ? { send_to: sendTo } : {}) };
+    }
+  }
+  const gaps = await statusGaps(deps);
+  answer.gaps = gaps;
+  saveUpdateState(db, h.id, { ...st, unread: [], held, gaps, musts_open: mustsOpen, read: [...read, ...fresh.map((l) => l.key)],
+    chat: [...(st.chat ?? []), ...toChat.filter((l) => releasedKeys.has(l.key) || l.q).map(chatOf)] }, by);
+  return answer;
+}
+
+const chatOf = (l: Line): ChatLine => ({ id: l.key, who: l.q ? "Q" : l.who ?? "A", text: l.text });
+const listPeopleBrief = (db: Db) => db.select().from(people_t).all().filter((p) => p.active !== 0)
+  .map((p) => ({ name: p.name, label: p.label, home: p.usually_home === 0 ? "visits" : "usually" }));
+const householdNames = (h: unknown): string[] => {
+  const ps = isObject(h) ? (h["household.people"] ?? h.people) : null;
+  return Array.isArray(ps) ? ps.filter(isObject).map((p) => str(p.name)).filter(Boolean) : [];
+};
+/** A must said in words is resolved once that person's (or the house's) allergies or diet are saved. */
+const resolvedMust = (db: Db, m: string): boolean => {
+  const who = m.split(":")[0];
+  const p = getProfile(db, who);
+  return !!p && (!!p.diet || !!p.allergies?.length);
+};
+
+/** The setup reader through its own route (apply_setup), with the setup chat as Q / A lines. */
+async function readSetup(hono: Hono<any>, transcript: string[], headers: Record<string, string>, ms: number): Promise<SetupRead> {
+  let t: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<{ ok: false; reason: string }>((r) => { t = setTimeout(() => r({ ok: false, reason: "timeout" }), ms); });
+  const call = (async () => {
+    const res = await hono.request("/api/family/setup", { method: "POST", headers: { "Content-Type": "application/json", ...headers }, body: JSON.stringify({ transcript }) });
+    const body = await res.json().catch(() => null) as any;
+    if (!res.ok || !body || body.ok === false) return { ok: false as const, reason: body?.reason ?? `refused (${res.status})` };
+    return { ok: true as const, body };
+  })();
+  try { return await Promise.race([call.catch((e) => ({ ok: false as const, reason: String(e) })), late]); } finally { clearTimeout(t); }
+}
+
+// ── Feedback on the plan ──
+
+const FEEDBACK_SCHEMA = {
+  type: "object", required: ["items"], properties: { items: { type: "array", items: { type: "object", required: ["kind", "words"], properties: {
+    kind: { type: "string", enum: ["swap", "not_made", "rating", "preference"] }, date: { type: "string" }, slot: { type: "string" }, dish: { type: "string" },
+    to: { type: "string" }, rating: { type: "string", enum: ["good", "okay", "didnt_work"] }, words: { type: "string" } } } } },
+};
+export const FEEDBACK_SYSTEM = `An Indian family said something about their meal plan. The planned meals are given (date, meal, dishes). Write each thing they said as one item: swap (they want a planned dish changed: its date, meal and dish exactly as planned; to: what they want instead, only when they said it), not_made (they did not make a planned dish: date, meal, dish), rating (how a dish they ate went: good, okay or didnt_work, with the dish), preference (anything about what they eat in general: a like, a dislike, a rule, someone's diet, a visit). words: their own words for the item, copied exactly. Never guess a dish or a date they did not mean.`;
+/** At most this many items of one piece of feedback are acted on: a small one changes one meal. */
+export const FEEDBACK_ITEMS_MAX = 3;
+
+export async function runFeedback(deps: UpdateDeps, b: Record<string, unknown>, by: string, headers: Record<string, string>): Promise<UpdateAnswer> {
+  const words = str(b.words) || refuse("words is required: what the family said about the plan, in their words");
+  const who = str(b.who) || null, today = todayStr(deps.now());
+  const meals = listSlotDays(deps.db, { from: addDays(today, -2), to: addDays(today, 13) }).filter((d) => d.dishes.length)
+    .map((d) => ({ date: d.date, meal: d.slot, dishes: d.dishes.map((x) => x.dish) }));
+  const r = await withDeadline(deps.model({ tier: "balanced", purpose: "update: plan feedback", system: FEEDBACK_SYSTEM, schema: FEEDBACK_SCHEMA, maxTokens: 1500,
+    user: JSON.stringify({ today, meals, said: words, by: who }) }), deps.readMs ?? READ_MS);
+  if (!r.ok) return { ok: true, not_read_yet: true, saved: [], gaps: [], confirm: [], changed: [] };
+  const items = (isObject(r.json) && Array.isArray(r.json.items) ? r.json.items.filter(isObject) : []).slice(0, FEEDBACK_ITEMS_MAX);
+  const post = async (path: string, body: unknown) => {
+    const res = await deps.hono.request(path, { method: "POST", headers: { "Content-Type": "application/json", ...headers }, body: JSON.stringify(body) });
+    return { ok: res.ok, body: await res.json().catch(() => null) as any };
+  };
+  const changed: string[] = [], messages: string[] = [], replanned: { date: string; slot: string }[] = [];
+  const prefs: string[] = [];
+  for (const x of items) {
+    const date = str(x.date), slot = str(x.slot), dish = str(x.dish), said = str(x.words) || words;
+    if (x.kind === "preference") { prefs.push(said); continue; }
+    if (x.kind === "rating" && dish) {
+      const res = await post("/api/dish-book/ratings", { ...(DATE.test(date) ? { date } : {}), ratings: [{ dish, rating: str(x.rating) || "okay", note: said, ...(who ? { said_by: who } : {}) }] });
+      if (res.ok) changed.push(`${dish}: noted`);
+      continue;
+    }
+    if (!DATE.test(date) || !dish) continue;
+    if (x.kind === "not_made") {
+      const res = await post("/api/slot-days/feedback", { date, slot, dish, made: false, ...(who ? { who } : {}), quote: said });
+      if (res.ok) changed.push(`${dish} on ${dateText(date)}: noted as not made`);
+      continue;
+    }
+    // A swap changes that one meal: to what they named, else planned again with something else.
+    const day = listSlotDays(deps.db, { from: date, to: date }).find((d) => same(d.slot, slot) || d.dishes.some((y) => same(y.dish, dish)));
+    if (!day) continue;
+    const res = str(x.to)
+      ? await post("/api/slot-days", { date, slot: day.slot, dishes: day.dishes.map((y) => (same(y.dish, dish) ? str(x.to) : y.dish)) })
+      : await post("/api/slot-days/feedback", { date, slot: day.slot, dish, answer: "swap", ...(who ? { who } : {}), quote: said });
+    if (!res.ok) continue;
+    replanned.push({ date, slot: day.slot });
+    if (res.body?.message) messages.push(res.body.message);
+    else changed.push(`${day.slot} on ${dateText(date)}: ${str(x.to) || "changed"}`);
+  }
+  const st = updateState(getHouse(deps.db));
+  saveUpdateState(deps.db, getHouse(deps.db).id, { ...st, feedback_rounds: (st.feedback_rounds ?? 0) + 1 }, by);
+  const more = prefs.length || !items.length
+    ? await runUpdate(deps, { updates: (prefs.length ? prefs : [words]).map((w) => ({ topic: "plan", ...(who ? { who } : {}), words: w })), ...(b.chat !== undefined ? { chat: b.chat } : {}) }, by, headers)
+    : null;
+  return { ok: true, saved: more?.saved ?? [], gaps: more?.gaps ?? [], confirm: more?.confirm ?? [], changed: [...changed, ...(more?.changed ?? [])],
+    meals: [...replanned, ...(more?.meals ?? [])], ...(messages.length || more?.message ? { message: [...messages, ...(more?.message ? [more.message] : [])].join("\n\n") } : {}),
+    ...(more?.not_read_yet ? { not_read_yet: true as const } : {}) };
+}
+
+// ── The routes ──
+
+const forwarded = (c: Context): Record<string, string> => {
+  const out: Record<string, string> = {};
+  for (const k of ["x-flock-agent", "x-flock-user"]) { const v = c.req.header(k); if (v) out[k] = v; }
+  return out;
+};
+
+export function mountUpdateRoutes(hono: Hono<any>, deps: Omit<UpdateDeps, "hono">) {
+  const write = writeRoutes(hono);
+  const d: UpdateDeps = { ...deps, hono };
+  write("/api/setup/update", async (b, by, c) => ({ body: await runUpdate(d, b, by, forwarded(c)) }));
+  write("/api/setup/feedback", async (b, by, c) => ({ body: await runFeedback(d, b, by, forwarded(c)) }));
+  // plan { from?, days? }: the first plan of the setup, 3 days from tomorrow unless said (make_plan from a date).
+  write("/api/setup/plan", async (b, _by, c) => {
+    const from = b.from === undefined ? addDays(todayStr(d.now()), 1) : str(b.from);
+    const days = b.days === undefined ? FIRST_PLAN_DAYS : b.days;
+    const res = await hono.request("/api/plan", { method: "POST", headers: { "Content-Type": "application/json", ...forwarded(c) }, body: JSON.stringify({ from, days }) });
+    const body = await res.json().catch(() => null) as any;
+    if (!res.ok) refuse(body?.reason ?? `the plan was not made (${res.status})`);
+    return { body };
+  });
+}

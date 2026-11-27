@@ -23,6 +23,7 @@ import { mountSetupRoute } from "./setup";
 import { mountSetupStatusRoute } from "./setupStatus";
 import { platformPeers } from "./planDays";
 import { mountChangeRoutes } from "./changes";
+import { mountUpdateRoutes } from "./update";
 
 // The app's operations for its agent (agentOps.ts): Flock relays the agent's calls to them.
 const flock = createFlockApp({ ops: agentOps(() => flock.hono) });
@@ -56,6 +57,9 @@ mountSetupStatusRoute(flock.hono, kit.db, kit.emitChange, { household: freshHous
 // change re-plans only the slot-days it touches, with the plan's own steps.
 mountChangeRoutes(flock.hono, { db: kit.db, emit: kit.emitChange, basePath: flock.env.basePath, model: (req) => sdkModel(flock.platform)(req),
   platform: () => flock.platform, sqlite: kit.sqlite, appToken: flock.env.token ?? process.env.FLOCK_APP_TOKEN ?? null });
+// update, feedback and plan: the Butler's one write path for what the family says about food, and the setup's first plan (update.ts).
+mountUpdateRoutes(flock.hono, { db: kit.db, emit: kit.emitChange, model: (req) => sdkModel(flock.platform)(req), now: () => new Date(), household: freshHousehold,
+  change: { db: kit.db, emit: kit.emitChange, model: (req) => sdkModel(flock.platform)(req), basePath: flock.env.basePath, now: () => new Date(), platform: () => flock.platform, sqlite: kit.sqlite } });
 routineEnv.basePath = flock.env.basePath;
 // set_regular, the older way to state an item's cycle (regulars.ts).
 mountRegularRoutes(flock.hono, kit.db, kit.emitChange);

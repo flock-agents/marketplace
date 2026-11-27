@@ -18,6 +18,10 @@ export const ROUTES: Record<string, Route> = {
   apply_setup: (p) => ({ method: "POST", path: "/api/family/setup", body: p }),
   status: (p) => ({ method: "POST", path: "/api/setup/status", body: p }),
   set_answered: (p) => ({ method: "POST", path: "/api/setup/answered", body: p }),
+  // The Butler's one write path for what the family says about food, the setup's first plan, and plan feedback (update.ts).
+  update: (p) => ({ method: "POST", path: "/api/setup/update", body: p }),
+  plan: (p) => ({ method: "POST", path: "/api/setup/plan", body: p }),
+  feedback: (p) => ({ method: "POST", path: "/api/setup/feedback", body: p }),
   // A whole week ({ week_start }), from a date ({ from, days }), or some meals again ({ meals }: a rule change's stale ones).
   make_plan: (p) => {
     const week = p.week_start !== undefined && p.week_start !== null, range = p.from !== undefined || p.days !== undefined, meals = p.meals !== undefined;
@@ -80,6 +84,9 @@ export const FIELDS: Record<string, { fields: string[]; need?: string[] }> = {
   apply_setup: { fields: ["household", "transcript", "butler"], need: ["transcript"] },
   status: { fields: ["person"] },
   set_answered: { fields: ["ids", "skipped", "remove"], need: ["ids"] },
+  update: { fields: ["updates", "chat", "butler"] },
+  plan: { fields: ["from", "days"] },
+  feedback: { fields: ["words", "who", "chat"], need: ["words"] },
   make_plan: { fields: ["week_start", "from", "days", "keep_edited", "meals", "household", "suggest_new"] },
   set_slot: { fields: ["name", "kind", "addon_of", "usual_people", "days", "skip_days", "order", "remove"], need: ["name"] },
   set_slot_day: { fields: ["date", "slot", "people", "add_people", "remove_people", "guests", "occasion", "new_dishes_allowed", "skip", "dishes"], need: ["date", "slot"] },
@@ -166,7 +173,7 @@ export function checkFields(op: string, p: Record<string, unknown>): { error: st
 }
 
 /** The operations that answer `timing` { ms, model_calls }: the ones that may plan or read with a model. */
-const TIMED = new Set(["make_plan", "set_rule", "set_slot", "set_slot_day", "add_dish", "record_feedback", "apply_setup"]);
+const TIMED = new Set(["update", "plan", "feedback", "make_plan", "set_rule", "set_slot", "set_slot_day", "add_dish", "record_feedback", "apply_setup"]);
 
 /** Operations that take more than one call, or none. */
 type Multi = (p: Record<string, unknown>, call: (c: Call) => Promise<{ status: number; body: any }>) => Promise<unknown>;
