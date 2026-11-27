@@ -22,7 +22,7 @@
 // and asked (res.unknowns), never kept from anyone. A rule broken only by an ingredient the dish can be made without is a
 // note, never a block (planChecks.leaveOutNotes). Pure and deterministic: no database, no model, ties broken by date and slot.
 import { CATALOG, catalogContains, catalogItem, catalogKind, norm, suggestable, suggestMeals, type CatalogItem, type MealKind, type MealTemplate, isItemsPart, isKindPart, isLinkedPart, mealKinds,
-  type KindPart, type LinkedPart, type TemplatePart } from "./kinds";
+  type KindPart, type LinkedPart, type TemplatePart, plainPlates } from "./kinds";
 import { INSTEAD_STEP, TEMPLATE_DAYS } from "./db/constants";
 import { addDays, weekdayOf, type Weekday } from "./dates";
 import { dishKey } from "./dishText";
@@ -194,6 +194,17 @@ function countEach(templates: MealTemplate[], n: number): number[] {
   return out;
 }
 
+/** A main meal's plates read off its own dishes (it has no templates: a dish added after setup said it had none): each dish of
+ *  theirs on a plate of its own, their staples there beside it. */
+function ownPlates(rows: LibraryDish[]): MealTemplate[] {
+  const staple = (r: LibraryDish) => !!r.kind && !!catalogKind(r.kind)?.staple;
+  const staples = uniq(rows.filter(staple).map((r) => catalogKind(r.kind!)!.name)).map((kind) => ({ kind }));
+  const own = rows.filter((r) => !staple(r)).map((r): MealTemplate => ({ parts: [...staples, r.kind ? { kind: r.kind, ...(r.sub ? { sub: r.sub } : {}), dish: r.name } : { items: [r.name] }] }));
+  return own.length ? own : staples.length ? [{ parts: staples }] : [];
+}
+/** The kinds of a meal's plain plates that are no staple (a poha at breakfast, a dal or sabzi at lunch). */
+const plainKinds = (meal: string | null): string[] => uniq(plainPlates(meal).flat()).filter((k) => !catalogKind(k)?.staple);
+
 /** The sub-kinds that are wet (the catalog's Gravy sub-kinds): a sabzi of one does not roll (§5.4, egg/cheese days). */
 export const WET_SUBS = ["Curry", "Kofta", "Kurma", "Dalna", "Kerala curry", "Paneer"];
 
@@ -205,10 +216,18 @@ export function fillWeek(input: FillInput): FillResult {
   const res: FillResult = { plates: new Map(), placed: [], named: [], unmet: [], log: [], unknowns: [], places: new Map(), templates: new Map(), kinds: new Map(), facts: new Map() };
   const slotByKey = new Map(input.slots.map((s) => [s.name.toLowerCase(), s]));
 
-  // Each slot's shape: its own templates. A meal with none plans nothing (makePlan asks about it).
+  // Each slot's shape: its own templates. A meal with none plans nothing (makePlan asks about it), but a main meal eaten at
+  // home (owner, 27 Nov: never an empty breakfast): its dishes' own plates, else the meal's plain plate, its dishes new.
+  /** The main meals planned from their meal's plain plate (nothing of theirs there): their catalog items are new. */
+  const plainAt = new Set<string>();
   const shaped = input.slots.map((s): Slot => {
-    const templates = s.templates ?? [];
-    if (!templates.length) res.log.push(`${s.name}: no templates`);
+    let templates = s.templates ?? [];
+    if (!templates.length && s.kind === "main") {
+      const swapItem = (r: LibraryDish) => rules.some((x) => x.hard && x.what === "swap" && x.gives?.type === "item" && dishKey(x.gives.item) === r.key);
+      templates = ownPlates(library.filter((r) => familyRow(r) && !swapItem(r) && same(r.slot, s.name)));
+      if (!templates.length) { templates = plainPlates(mealOf(s, input.slots)).map((ks) => ({ parts: ks.map((kind) => ({ kind })) })); plainAt.add(s.name.toLowerCase()); }
+      res.log.push(`${s.name}: no templates; ${plainAt.has(s.name.toLowerCase()) ? "a plain plate of the meal" : "a plate of each of its dishes"}`);
+    } else if (!templates.length) res.log.push(`${s.name}: no templates`);
     res.templates.set(s.name.toLowerCase(), templates);
     res.kinds.set(s.name.toLowerCase(), mealKinds(templates));
     return { ...s, templates };
@@ -327,7 +346,7 @@ export function fillWeek(input: FillInput): FillResult {
     const theirs = prefer.length ? [...out.filter((x) => prefer.some((p) => sameKind(p, x.sub))), ...out.filter((x) => !prefer.some((p) => sameKind(p, x.sub)))] : out;
     return theirs.map((x, i) => ({ ...x, idx: i }));
   };
-  const suggestedAt = (s: Slot) => (input.suggested ?? []).some((n) => same(n, s.name));
+  const suggestedAt = (s: Pick<Slot, "name">) => (input.suggested ?? []).some((n) => same(n, s.name)) || plainAt.has(s.name.toLowerCase());
   /** A kind part's family pool (§5.1): their rows of it at the meal; then with a `dish`, that dish (theirs, even with no row)
    *  first; with none, the catalog's items of the kind or sub-kind, counted as theirs, those called by their `words` first. */
   const familyPool = (s: Slot, p: KindPart, prefer: string[] = []): Item[] => {
@@ -626,7 +645,7 @@ export function fillWeek(input: FillInput): FillResult {
     if (d.new_dishes_allowed != null && (newOnDay.get(slotDayKey(d.date, d.slot)) ?? 0) >= d.new_dishes_allowed) return false;
     if (feeding) return true;
     // A meal they said to suggest for is all new by their word: the weekly cap (its default included) does not hold there.
-    if (input.newCap != null && distinctNew.size >= input.newCap && !(input.suggested ?? []).some((n) => same(n, d.slot))) return false;
+    if (input.newCap != null && distinctNew.size >= input.newCap && !suggestedAt({ name: d.slot })) return false;
     return !share || newCount < newMax;
   };
   /** May an item go on this plate today: not on it already, within the family's own words for it (its days, how often), not
@@ -720,8 +739,10 @@ export function fillWeek(input: FillInput): FillResult {
       .map((r, i) => ({ name: r.name, key: r.key, kind: placeOf(r)?.kind ?? r.name, sub: placeOf(r)?.sub ?? null, family: true, idx: i, row: r }));
     tries.push(stepsFor(here, []));
     for (const k of otherKinds(s, kind)) tries.push(stepsFor([], newPool(s, k.name, null)));
-    // A plain dal or sabzi only at lunch or dinner (never a new kind at breakfast or in a tiffin).
-    if (["lunch", "dinner"].includes(mealOf(s, input.slots) ?? "")) for (const k of ["Dal", "Sabzi"]) tries.push(stepsFor([], newPool({ ...s, templates: [] }, k, null)));
+    // The meal's plain kinds last: a plain dal or sabzi at lunch or dinner; at a main breakfast a poha, upma, idli or paratha
+    // (owner, 27 Nov: a main meal at home is never empty); never a new kind in a tiffin.
+    const meal = mealOf(s, input.slots);
+    if (s.kind === "main" || ["lunch", "dinner"].includes(meal ?? "")) for (const k of plainKinds(meal)) tries.push(stepsFor([], newPool({ ...s, templates: [] }, k, null)));
     for (const steps of tries) {
       const got = choose(s, d, plate, steps, who, true, must);
       if (got) { put(s, d, plate, got.it, part, false); return true; }
@@ -802,7 +823,12 @@ export function fillWeek(input: FillInput): FillResult {
     // (Only an add-on that has something to give: one with no dish of theirs and no template feeds nobody.)
     // An extras add-on (Shiva's eggs and salad beside the home lunch) keeps its people at the main meal.
     const atTable = s.kind === "addon" ? people : people.filter((p) => { const a = ownAddon(w, dayOf(d), p); return !a || !canFeed(a.slot) || !!slotByKey.get(a.slot.toLowerCase())?.extras; });
-    if (ti === undefined) { res.plates.set(k, []); continue; }
+    if (ti === undefined) {
+      // A main meal at home with no template for that day still has a plate: a dish of theirs here, else a plain one, new.
+      if (s.kind === "main" && atTable.length && feed(s, d, plate, atTable, 0, [], [], null)) { res.log.push(`${label(d)}: no template that day; another dish instead`); keepPlate(d, k, plate); }
+      else res.plates.set(k, []);
+      continue;
+    }
     // Egg/cheese days (§5.4): in a meal with a part linked to another's kind, a template of its own with a share (the "sometimes"
     // roll) comes on the days that kind's item there is wet, its days taken from the other days it was given.
     {
@@ -851,7 +877,11 @@ export function fillWeek(input: FillInput): FillResult {
       if (other !== undefined) { res.log.push(`${label(d)}: template ${ti + 1} cannot be filled that day without a repeat; template ${other + 1} instead`); ti = other; tplOf.set(k, ti); }
     }
     const t = s.templates![ti];
+    /** A base part (roti, rice: a staple the catalog plates a meal on) the family's words allow that day. */
+    const isBaseFree = (q: TemplatePart) => isStaplePart(s, q) && catalogKind((q as KindPart).kind)?.part === "staple" && wordsAllow(q);
     const pins = [...(pinsOf.get(k) ?? [])];
+    /** The parts left with nothing: said unless another dish fills the plate below. */
+    const missing: string[] = [];
     /** Fill one part on this plate. `ps`: the meal whose items fill it (a linked part's own meal when that meal is not cooked
      *  that day); the dish is still this slot-day's. */
     const fillPart = (p: KindPart | TemplatePart, part: number, ps: Slot = s) => {
@@ -861,6 +891,12 @@ export function fillWeek(input: FillInput): FillResult {
         const kind = (p as { kind: string }).kind;
         // Their staple kept to its words ("chapati twice a week"): past them, another of theirs of its kind free of such words.
         const other = lims.length && !lim ? famRows.find((r) => same(r.slot, ps.name) && sameKind(placeOf(r)?.kind, kind) && !limitOf(r)) : undefined;
+        // Past them with another base on the plate ("roti every day, rice once a week" on one plate): left off, the other base
+        // that day's, never their rice every day.
+        if (lims.length && !lim && !other && ps === s && t.parts.some((q, j) => j !== part && isBaseFree(q))) {
+          res.log.push(`${label(d)}: its ${kind} kept to the family's words; left off`);
+          return;
+        }
         const name = other?.name ?? stapleOf(ps, kind);
         const it: Item = { name, key: dishKey(name), kind, sub: null, family: true, idx: 0 };
         if (plate.some((x) => x.key === it.key)) return;
@@ -890,7 +926,7 @@ export function fillWeek(input: FillInput): FillResult {
       if (!pin && lims.length && !lim) { res.log.push(`${label(d)}: its ${sub ?? kind ?? "own dish"} kept to the family's words; left off`); return; }
       got ??= choose(s, d, plate, stepsFor(fam, neu), atTable, false);
       if (!got) {
-        if (s.kind !== "addon") res.unmet.push(`${label(d)}: nothing for its ${sub ?? kind ?? "own dish"}`);
+        if (s.kind !== "addon") missing.push(`${label(d)}: nothing for its ${sub ?? kind ?? "own dish"}`);
         return;
       }
       // Said only where the part had another item to give: a part whose one dish it is (a box's Paratha every day it runs)
@@ -982,9 +1018,12 @@ export function fillWeek(input: FillInput): FillResult {
     }
     // Still nothing beside the staples where the template had more (no template could be filled that day): the family's own
     // dish of this meal had longest ago, or one of another part's kind. Nobody's meal is ever empty.
-    if (s.kind !== "addon" && atTable.length && !plate.some((x) => !x.staple) && t.parts.some((p) => !isStaplePart(s, p) && !isLinkedPart(p))) {
-      if (feed(s, d, plate, atTable, t.parts.length, [], [], null)) res.log.push(`${label(d)}: nothing of its template that day; another dish of theirs instead`);
+    // A main meal's plate is never empty, whatever its template (every dish of it kept from the people there).
+    if (s.kind !== "addon" && atTable.length && !plate.some((x) => !x.staple) && (t.parts.some((p) => !isStaplePart(s, p) && !isLinkedPart(p)) || (s.kind === "main" && !plate.length))) {
+      if (feed(s, d, plate, atTable, t.parts.length, [], [], null)) { res.log.push(`${label(d)}: nothing of its template that day; another dish instead`); missing.length = 0; }
+      else if (s.kind === "main") res.unmet.push(`${label(d)}: nothing to plan`);
     }
+    res.unmet.push(...missing);
     // An add-on day with nothing: fine where its people eat the main meal's dishes; else one of its dishes comes back (its fixed
     // dishes, or its own items of a part's kind), one its people may eat first.
     if (s.kind === "addon" && !plate.length && !mainFeeds(w, dayOf(d))) {

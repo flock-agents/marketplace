@@ -1892,6 +1892,42 @@ const wholePlate = (d: MealDish): boolean => {
 const isBase = (p: TemplatePart): boolean => "kind" in p && isStaple(p.kind) && catalogKind(p.kind)?.part === "staple";
 const SMALL_MEALS = ["breakfast", "tiffin", "snack"];
 const isDaily = (d: MealDish): boolean => d.frequency === "daily";
+/** A dish said with how often or on which days, other than every day ("rice once a week", "rice on Sundays"). */
+const isKept = (d: MealDish): boolean => !isDaily(d) && (!!d.frequency || !!d.days?.length);
+/** A base (rice, roti) the family said how often or on which days of: each such dish, when every dish of that base at the meal
+ *  is said so (a "Rice" every day beside a "Brown rice once a week" keeps the base every day). */
+function keptBases(dishes: MealDish[]): MealDish[] {
+  const baseKind = (d: MealDish) => (d.place?.kind && !d.place.parts && isBase({ kind: d.place.kind }) ? norm(d.place.kind) : null);
+  return dishes.filter((d) => isKept(d) && !!baseKind(d) && dishes.every((x) => baseKind(x) !== baseKind(d) || isKept(x)));
+}
+/** A base said with how often or days ("roti every day, rice once a week") keeps those words (they are its plate's share, never
+ *  lost because a staple defines no plate): it comes on a plate of its own with the meal's sides, at that share and on those
+ *  days, and the plates it shared with another base go on with that base alone. A base the meal has no other plate for keeps
+ *  its plates as they are. The base had every day stays on its plate too. */
+function keepBaseWords(drafts: Draft[], d: MealDish): void {
+  const kind = norm(d.place!.kind!);
+  const isK = (p: PlatePart) => "kind" in p.part && norm(p.part.kind) === kind;
+  const otherBase = (p: PlatePart) => isBase(p.part) && !isK(p);
+  const copy = (p: PlatePart): PlatePart => ({ ...p, words: [...p.words] });
+  const holders = drafts.filter((t) => t.parts.some(isK));
+  const mixed = holders.filter((t) => t.parts.some(otherBase));
+  const own = holders.filter((t) => !mixed.includes(t));
+  const others = drafts.filter((t) => !holders.includes(t) && t.parts.some((p) => !isBase(p.part)));
+  if (!holders.length || (!mixed.length && !others.length)) return;
+  const daily = (p: PlatePart) => !!p.dish && isDaily(p.dish);
+  if (!own.length) {
+    const t: Draft = { parts: mixed[0].parts.filter((p) => !otherBase(p) || daily(p)).map(copy), defining: [] };
+    drafts.splice(drafts.indexOf(mixed[0]) + 1, 0, t);
+    own.push(t);
+  }
+  for (const t of mixed) t.parts = t.parts.filter((p) => !isK(p));
+  const everyday = [...others, ...mixed].find((t) => t.parts.some((p) => !isBase(p.part)));
+  for (const t of own) {
+    if (everyday && !t.parts.some((p) => !isBase(p.part)))
+      t.parts.push(...everyday.parts.filter((p) => (!isBase(p.part) || daily(p)) && !t.parts.some((x) => partKey(x.part) === partKey(p.part))).map(copy));
+    t.defining = [d, ...t.defining.filter((x) => x !== d)];
+  }
+}
 
 /** A meal's kinds and templates from the family's example plates (each seed row one way the plate is made) and their dishes
  *  there. A dish in no plate: an option of a part of its kind already there; else its own plate when it is a whole meal (any
@@ -1943,6 +1979,20 @@ export function buildMeal(meal: string, dishes: MealDish[], seeds: string[][], l
 
   const rest = dishes.filter((d) => !used.has(dishKey(d.name)));
   const joined = new Set<string>();
+  const kept = keptBases(dishes);
+  const isKeptBase = (p: TemplatePart) => isBase(p) && kept.some((d) => norm(d.place!.kind!) === norm((p as KindPart).kind));
+  /** The base a main dish in none of the family's plates is had with: a plate's base the family has with no how-often of its
+   *  own first ("rice once a week" is never the everyday base), else the base they have every day not on a plate yet, else
+   *  the first plate's. */
+  const basesFor = (ds: Draft[], left: MealDish[]): PlatePart[] => {
+    const bases = (t: Draft) => t.parts.filter((p) => isBase(p.part));
+    const first = ds.find((t) => bases(t).length);
+    if (!kept.length) return first ? bases(first) : [];
+    const free = ds.find((t) => bases(t).some((p) => !isKeptBase(p.part)));
+    if (free) return bases(free).filter((p) => !isKeptBase(p.part));
+    const daily = left.filter(isDaily).flatMap(partsFor).filter((p) => isBase(p.part) && !isKeptBase(p.part));
+    return daily.length ? daily.slice(0, 1) : first ? bases(first) : [];
+  };
   for (const d of rest.filter((x) => !isDaily(x))) {
     const ps = partsFor(d);
     // An option of every part of its kind already on a plate.
@@ -1951,8 +2001,7 @@ export function buildMeal(meal: string, dishes: MealDish[], seeds: string[][], l
     if (at.length) { joined.add(dishKey(d.name)); continue; }
     if (SMALL_MEALS.includes(meal) || wholePlate(d) || d.place?.parts) { add({ parts: ps, defining: [d] }); continue; }
     if (catalogKind(d.place!.kind!)?.part === "main" || !drafts.length) {
-      const staples = drafts.find((t) => t.parts.some((p) => isBase(p.part)))?.parts
-        .filter((p) => isBase(p.part)).map((p) => ({ ...p, words: p.words.slice(0, 1) })) ?? [];
+      const staples = basesFor(drafts, rest).map((p) => ({ ...p, words: p.words.slice(0, 1) }));
       add({ parts: [...staples.filter((s) => !ps.some((p) => partKey(p.part) === partKey(s.part))), ...ps], defining: [d] });
       continue;
     }
@@ -2011,6 +2060,8 @@ export function buildMeal(meal: string, dishes: MealDish[], seeds: string[][], l
       drafts.splice(drafts.indexOf(s), 1);
     }
   }
+
+  if (!small) for (const d of kept) keepBaseWords(drafts, d);
 
   // At lunch or dinner a plate of only a bread or rice ("chapati" told on its own) is no meal: where another plate has that
   // bread with something, the bare one goes (eval h2: "Wed dinner: only Chapati").

@@ -274,16 +274,22 @@ async function planWeek(deps: MakePlanDeps & { log: (line: string) => void }, in
       || library.some((d) => same(d.slot, n) && plannable(d)); };
   const unknown = order.filter((n) => !known(n));
   const leftOut: string[] = [];
+  /** A main meal eaten at home is never left empty (owner, 27 Nov): with nothing of theirs known there, it is planned with new
+   *  dishes of that meal and asked about, while another meal of theirs is known. */
+  const isMain = (n: string) => slots.find((x) => same(x.name, n))?.kind === "main";
   if (unknown.length && !deps.only && !deps.suggest_new) {
     if (unknown.length === order.length) return done({ ok: false, reason: "no_dishes", ask: noDishesAsk(unknown), say: noDishesAsk(unknown) });
-    const out = (n: string) => unknown.some((u) => same(u, n)) || (() => { const s = slots.find((x) => same(x.name, n)); return s?.kind === "addon" && !!s.addon_of && unknown.some((u) => same(u, s.addon_of!)); })();
+    const gone = unknown.filter((n) => !isMain(n));
+    const out = (n: string) => gone.some((u) => same(u, n)) || (() => { const s = slots.find((x) => same(x.name, n)); return s?.kind === "addon" && !!s.addon_of && gone.some((u) => same(u, s.addon_of!)); })();
     for (const xs of [days, toPlan]) for (let i = xs.length - 1; i >= 0; i--) if (!xs[i].fixed && out(xs[i].slot)) xs.splice(i, 1);
     for (const n of order.filter(out)) leftOut.push(n);
-    log(`no dishes known for ${leftOut.join(", ")}: left out of this week, asked`);
+    if (leftOut.length) log(`no dishes known for ${leftOut.join(", ")}: left out of this week, asked`);
   }
-  // They said to suggest some (their answer to the no_dishes question): a meal with nothing of theirs is planned this once from
-  // a plain plate of that meal, its dishes new (never saved as their templates).
-  const suggested = deps.suggest_new ? unknown.filter((n) => { const s = slots.find((x) => same(x.name, n)); return !!s && s.kind !== "addon" && !s.templates?.length; }) : [];
+  // They said to suggest some (their answer to the no_dishes question), or a main meal of theirs has nothing known: a meal with
+  // nothing of theirs is planned this once from a plain plate of that meal, its dishes new (never saved as their templates).
+  const suggested = unknown.filter((n) => { const s = slots.find((x) => same(x.name, n)); return !!s && s.kind !== "addon" && !s.templates?.length && (!!deps.suggest_new || s.kind === "main"); });
+  /** The main meals planned with new dishes only because none of theirs is known: asked about in the one question. */
+  const added = deps.suggest_new ? [] : suggested;
   for (const n of suggested) { const i = slots.findIndex((x) => same(x.name, n)); slots[i] = { ...slots[i], templates: plainPlate(slots[i], slots) }; }
   if (suggested.length) log(`suggesting new dishes for ${suggested.join(", ")}: a plain plate of each`);
   const unmet: string[] = [];
@@ -522,7 +528,8 @@ async function planWeek(deps: MakePlanDeps & { log: (line: string) => void }, in
   const checks = checksOf(filled.unknowns.filter((u) => planned.has(slotDayKey(u.date, u.slot))), slots);
   if (checks.length) log(`to check: ${checks.map((c) => `${c.dish} for ${c.who} (${c.tag}${c.allergy ? ", allergy" : ""})`).join("; ")}`);
   const question = only ? planQuestion({ short: [], checks, events: [] }) : planQuestion({ short: [...leftOut.filter((n) => slots.find((s) => same(s.name, n))?.kind !== "addon")
-    .map((n) => ({ meal: slots.find((s) => same(s.name, n))?.kind === "main" ? n.toLowerCase() : n, added: false }))], checks, events: read.asked });
+    .map((n) => ({ meal: slots.find((s) => same(s.name, n))?.kind === "main" ? n.toLowerCase() : n, added: false })), ...added.map((n) => ({ meal: n.toLowerCase(), added: true }))],
+    checks, events: read.asked });
   const asked = question ? [question] : [];
   // One entry a placement, with its day and meal (the message names the weekday).
   const newNamed = filled.placed.filter((p) => toPlan.some((d) => d.date === p.date && same(d.slot, p.slot) && d.dishes.some((x) => dishKey(x) === dishKey(p.dish))))
