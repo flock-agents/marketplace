@@ -1446,7 +1446,7 @@ describe("setup reads into the one meaning model (§5, §6.4)", () => {
     expect(dishes.system).toContain("A filling or stuffing said with a dish makes a dish of its own, named by the filling and the dish, one row for each filling");
     // Shiva's run, 27 Nov: a meal said of one person on some days was saved as the family's dinner (curd rice, Thursday's upma).
     const meals = SETUP_PARTS.find((p) => p.id === "meals")!;
-    for (const part of [home, meals]) for (const said of ["when rohan is tired we give him curd rice", "nana's thursday fast, at night something light like upma or khichdi"])
+    for (const part of [home, meals]) for (const said of ["when the little one is tired we give him curd rice", "grandpa's thursday fast, at night something light like upma or khichdi"])
       expect(part.system).toContain(said);
     expect(meals.system).toContain("A meal said of one person, on some days or an occasion, is that person's own row");
     expect(dishes.system).toContain("A meal the person has beside the home meal is their add-on's");
