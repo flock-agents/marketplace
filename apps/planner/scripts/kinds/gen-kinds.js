@@ -1015,6 +1015,13 @@ fold("Makhana", "Namkeen", "north");
 const CAPFREE_KINDS = new Set(["Salad"]);
 // Plain paratha is on the owner's list of staples the cap skips (OD6), though its kind is not a staple kind.
 const CAPFREE_ITEMS = new Set(["Boiled eggs", "Plain paratha", "Seasonal fruit", "Banana", "Apple slices", "Papaya"]);
+// Design C6: the dishes that need the night before (soaked beans, a fermented batter, a long marinade); never planned for the
+// day the plan is made. Only the obvious ones: an instant batter (rava, oats, besan with soda) or a short soak is none.
+const PREP = Object.fromEntries([
+  ["soak_overnight", "Rajma|Jammu rajma|Chole|Pindi chole|Kala chana curry|Lobia|Safed matar|Ghugni|Kadala curry|Chana ghassi|Matki usal|Moong usal|Vatana usal|Dal makhani|Ragda pattice|Chana sundal|Karamani sundal|Pattani sundal|Pachai payaru sundal"],
+  ["ferment_overnight", "Idli|Kanchipuram idli|Mini idli|Ghee podi idli|Thatte idli|Sambar idli|Ragi idli|Plain dosa|Masala dosa|Mysore masala dosa|Ghee roast dosa|Benne dosa|Onion dosa|Set dosa|Kal dosai|Egg dosa|Onion uttapam|Tomato uttapam|Mixed vegetable uttapam|Plain uttapam|Podi uttapam|Appam|Kallappam|Khatta dhokla|Handvo|Vegetable handvo"],
+  ["marinate", "Tandoori chicken|Chicken tikka"],
+].flatMap(([prep, names]) => names.split("|").map((n) => [n, prep])));
 const NO_SUGGEST_KINDS = new Set(["Roti", "Bhakri", "Rice", "Curd", "Mudde", "Puri"]);
 // Owner round 5: recognised only = the same dish in another shape, or needing other equipment or its own plate.
 // Flavour-base variants (tempering, sauce, masala, filling, topping) are suggestable.
@@ -1244,7 +1251,7 @@ function dietOf(tags) {
   if (tags.includes("egg")) return "egg";
   return "veg";
 }
-const usedNo = new Set(), usedReg = new Set(), usedMeals = new Set();
+const usedNo = new Set(), usedReg = new Set(), usedMeals = new Set(), usedPrep = new Set();
 const out = { version: 1, tags: TAGS, parents: PARENTS, kinds: [] };
 for (const k of kinds) {
   const kc = sp(k.cuisines);
@@ -1288,6 +1295,7 @@ for (const k of kinds) {
     it.suggest = !(k.staple || NO_SUGGEST_KINDS.has(k.name) || (NO_SUGGEST.has(name) && !regional));
     if (regional) { it.regional = true; usedReg.add(name); }
     if (CAPFREE_KINDS.has(k.name) || CAPFREE_ITEMS.has(name)) it.capFree = true;
+    if (PREP[name]) { it.prep = PREP[name]; usedPrep.add(name); }
     it.sub = subOf(k.name, name, it.cuisines || []);
     if (ITEM_MEALS[name]) { const im = ordered(sp(ITEM_MEALS[name])); if (im.join() !== subMeals(it.sub).join()) it.meals = im; usedMeals.add(name); }
     usedNo.add(name);
@@ -1319,6 +1327,7 @@ for (const n of itemIngredients.keys()) if (!usedIng.has(n)) errors.push("ingred
 for (const n of NO_SUGGEST) if (!usedNo.has(n)) errors.push("NO_SUGGEST names no item: " + n);
 for (const n of REGIONAL) if (!usedReg.has(n)) errors.push("REGIONAL names no item: " + n);
 for (const n of Object.keys(ITEM_MEALS)) if (!usedMeals.has(n)) errors.push("ITEM_MEALS names no item: " + n);
+for (const n of Object.keys(PREP)) if (!usedPrep.has(n)) errors.push("PREP names no item: " + n);
 out.notes = [
   "Owner 25 Nov: curd rice is plated as rice + curd, never a one-pot item; flavoured rices are one-pot and a plate may hold two different ones.",
   "Owner 25 Nov: onion_garlic is not a blocker: an item that has it can be made without for whoever avoids it (a note on the plate), except an item that is mostly onion.",

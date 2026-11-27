@@ -4,7 +4,7 @@
 // cuisine profile.
 import { describe, it, expect } from "bun:test";
 import { boot } from "./testkit";
-import { CATALOG, bareDish, catalogContains, catalogItem, catalogSub, checkMealShape, isItemsPart, isKindPart, isLinkedPart, matchDish, mealKinds, plannerTags, regionalDish, regionalIn, regionalMeaning, regionalWordOf, suggestable, suggestMeals, type MealKind,
+import { CATALOG, PREPS, bareDish, catalogContains, prepOf, catalogItem, catalogSub, checkMealShape, isItemsPart, isKindPart, isLinkedPart, matchDish, mealKinds, plannerTags, regionalDish, regionalIn, regionalMeaning, regionalWordOf, suggestable, suggestMeals, type MealKind,
   type MealTemplate } from "./kinds";
 import { BASE_TAGS } from "./db/constants";
 import { commit, getLibraryDish, getSlot, upsertLibrary, upsertSlot } from "./slotStore";
@@ -304,5 +304,22 @@ describe("bare words", () => {
     expect(catalogItem("Mixed vegetable kootu")?.item.sub).toBe("Kootu");
     expect(catalogItem("Rice kanji")?.kind.name).toBe("Porridge");
     expect(matchDish("plain paratha")).toMatchObject({ item: "Plain paratha" });
+  });
+});
+
+describe("prep: what a dish needs the night before (design C6)", () => {
+  it("the catalog marks the obvious dishes only, each with a known step", () => {
+    expect(catalogItem("Rajma")!.item.prep).toBe("soak_overnight");
+    expect(catalogItem("Idli")!.item.prep).toBe("ferment_overnight");
+    expect(catalogItem("Tandoori chicken")!.item.prep).toBe("marinate");
+    for (const instant of ["Rava idli", "Rava dosa", "Khaman dhokla", "Moong dal", "Poha"]) expect(catalogItem(instant)?.item.prep).toBeUndefined();
+    for (const k of CATALOG.kinds) for (const it of k.items) if (it.prep) expect(PREPS).toContain(it.prep);
+  });
+  it("a library dish takes its own prep, else its catalog item's, else its exact name's", () => {
+    expect(prepOf({ name: "Mom's beans", catalog_item: "Rajma" })).toBe("soak_overnight");
+    expect(prepOf({ name: "Rajma" })).toBe("soak_overnight");
+    expect(prepOf({ name: "Rajma", prep: "marinate" })).toBe("marinate");
+    expect(prepOf({ name: "Aloo gobi", prep: "" })).toBeNull();
+    expect(prepOf({ name: "Our special curry" })).toBeNull();
   });
 });
