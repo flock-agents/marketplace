@@ -13,9 +13,10 @@ import type { ModelCall } from "./model";
 import { makePlan, OP_BUDGET_MS, type MakePlanDeps } from "./makePlan";
 import { platformPeers } from "./planDays";
 import { SEND_TO_LINE } from "./recipients";
+import type { MealGap } from "./score/flags";
 
 export type RangeResult =
-  | { ok: true; from: string; to: string; message: string; send_to: string[]; intro?: string; instructions: string; unmet?: string[]; asked?: string[]; no_ingredients?: string[] }
+  | { ok: true; from: string; to: string; message: string; send_to: string[]; intro?: string; instructions: string; unmet?: string[]; asked?: string[]; no_ingredients?: string[]; gaps?: MealGap[] }
   | { ok: false; reason: string; say: string; ask?: string; planned_through?: string };
 
 export type RangeDeps = Omit<MakePlanDeps, "weekStart" | "range"> & { from: string; days: number };
@@ -48,7 +49,7 @@ export async function planRange(deps: RangeDeps): Promise<RangeResult> {
   const setup = settingUp(deps.db, deps.today);
   const weeks = weekChunks(from, to);
   const budgetMs = Math.floor((deps.budgetMs ?? OP_BUDGET_MS) / weeks.length);
-  const texts: PlanText[] = [], unmet: string[] = [], asked: string[] = [], none: string[] = [];
+  const texts: PlanText[] = [], unmet: string[] = [], asked: string[] = [], none: string[] = [], gaps: MealGap[] = [];
   let intro: string | undefined, through: string | undefined, sendTo: string[] = [];
   for (const week of weeks) {
     const r = await makePlan({ ...deps, weekStart: week.weekStart, range: { from: week.from, to: week.to }, budgetMs, holdIntro: setup });
@@ -57,12 +58,12 @@ export async function planRange(deps: RangeDeps): Promise<RangeResult> {
     if (r.text) texts.push(r.text);
     intro ??= r.intro;
     sendTo = r.send_to;
-    unmet.push(...(r.unmet ?? [])); asked.push(...(r.asked ?? [])); none.push(...(r.no_ingredients ?? []));
+    unmet.push(...(r.unmet ?? [])); asked.push(...(r.asked ?? [])); none.push(...(r.no_ingredients ?? [])); gaps.push(...(r.gaps ?? []));
   }
   const text = joinPlanTexts(texts, rangeTitle(from, to));
   return { ok: true, from, to, message: setup ? setupPlanMessage(text) : planMessage(text), send_to: sendTo, ...(intro ? { intro } : {}),
     instructions: `${weekSendText(!!intro)} ${SEND_TO_LINE}`,
-    ...(unmet.length ? { unmet: uniq(unmet) } : {}), ...(asked.length ? { asked: uniq(asked) } : {}), ...(none.length ? { no_ingredients: none } : {}) };
+    ...(unmet.length ? { unmet: uniq(unmet) } : {}), ...(asked.length ? { asked: uniq(asked) } : {}), ...(none.length ? { no_ingredients: none } : {}), ...(gaps.length ? { gaps } : {}) };
 }
 
 /** POST /api/plan { from, days, keep_edited?, household?, suggest_new? }: make_plan from a date (agentOps routes it here). */

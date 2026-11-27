@@ -101,7 +101,7 @@ counts), the feasibility pre-check; `dishText.ts` a dish in one line; `regulars.
 `items.ts` items, their events, order history and the answers; `estimate.ts` the estimate and an item's cycle as pure functions; `cart.ts` carts
 and their life; `cartRoutes.ts` the cart operations and keeping each app's own cart in step; `reminder.ts` what a reminder
 says and does; `products.ts` remembered products and pack arithmetic (g, ml, pc); `recipes.ts` saved recipes;
-`dishBook.ts` each dish's video and how it went, by its name across weeks, on its library rows; `messages.ts` the texts the agent sends word for word; `dates.ts` local dates; `gate.ts` the family gate and the 2.0 profile;
+`dishBook.ts` each dish's video and how it went, by its name across weeks, on its library rows; `messages.ts` the texts the agent sends word for word; `dates.ts` local dates; `gate.ts` the family gate and the 2.0 profile; `score/` the meal plan score (design 07: the factor catalog, the gates, the four scores, each meal's prep window, the household's score profile and its change log in the private `score_profile` and `score_log` tables; make_plan scores the variety's first few templates of each meal and keeps the best valid one, and flags a meal none makes work; `GET /api/plan/score?from&to` for tests and the harness, never shown to the family);
 `routines/` the four routines; `testkit.ts` boots the app for tests. Pages (`src/pages/`): `WeekPage` + `DishPanel`;
 `ShoppingPage` with `CartPanel` (one cart per app) and `OrdersList`; `PantryPage` and `ItemPage` (Snooze, "Don't ask about
 this" and "Comes on subscription" with an optional who-delivers-it: a subscription is a pantry item's setting, shown as

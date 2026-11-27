@@ -1,0 +1,152 @@
+// Each household's own score (design 07): which factors count for each score and how much, the score weights, the Ease
+// cut-off, the variety place of each meal, special days and planned leftovers. The planner's agent changes it from what the
+// family says; code checks every profile (known factors only, bounds, sums) and moves it in small steps. Pure: no database.
+import { WEEKDAYS, type Weekday } from "../dates";
+import { FACTORS, type FactorId } from "./factors";
+import { MEALS, PARTS, SCORES, type Meal, type PartName, type ScoreName } from "./types";
+
+export const PLACES = ["low", "medium", "high"] as const;
+export type Place = (typeof PLACES)[number];
+export type Leftover = { dish: string; slot: string };
+export type ScoreProfile = {
+  /** Percent of the overall score, each WEIGHT_MIN to WEIGHT_MAX, summing to 100. */ weights: Record<PartName, number>;
+  /** For each score, the factors that count and their weights (1 to FACTOR_MAX); a factor not listed does not count. */
+  factors: Record<ScoreName, Partial<Record<FactorId, number>>>;
+  /** Below this Ease (CUTOFF_MIN to CUTOFF_MAX) a meal is not accepted. */ ease_cutoff: number;
+  variety_place: Record<Meal, Place>;
+  special_days: Weekday[];
+  /** Learned "make extra": that dish at that meal is made extra, and the next meal counts it as made. */ leftovers: Leftover[];
+};
+
+export const WEIGHT_MIN = 10, WEIGHT_MAX = 50, WEIGHT_STEP = 5;
+export const CUTOFF_MIN = 2, CUTOFF_MAX = 7, CUTOFF_STEP = 0.5;
+export const FACTOR_MAX = 5;
+export const LEFTOVERS_MAX = 10;
+
+export const DEFAULT_PROFILE: ScoreProfile = {
+  weights: { household: 20, people: 35, variety: 15, ease: 30 },
+  factors: {
+    household: { cuisine_match: 1, frequency_fit: 2, shared_dishes: 1 },
+    person: { likes: 2, dislikes: 2, shoulds: 2, goals: 1, liked_back: 1 },
+    variety: { meal_repeat: 2, category_repeat: 1, special_day: 1 },
+    ease: { dishes_to_make: 2, new_dishes: 1, shared_dishes: 1, staple_swap: 1, prep_fit: 2, overnight_prep: 1 },
+  },
+  ease_cutoff: 4,
+  variety_place: { breakfast: "low", lunch: "medium", dinner: "high", tiffin: "low", snack: "low" },
+  special_days: [],
+  leftovers: [],
+};
+
+const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
+const sum = (xs: number[]) => xs.reduce((a, b) => a + b, 0);
+const inBounds = (x: unknown, lo: number, hi: number): x is number => typeof x === "number" && Number.isFinite(x) && x >= lo && x <= hi;
+
+function weightErrors(v: unknown): string[] {
+  if (!isObj(v)) return ["weights: missing"];
+  const errs = PARTS.filter((k) => !inBounds(v[k], WEIGHT_MIN, WEIGHT_MAX)).map((k) => `weights.${k}: ${WEIGHT_MIN} to ${WEIGHT_MAX}`);
+  if (Object.keys(v).some((k) => !(PARTS as readonly string[]).includes(k))) errs.push("weights: only household, people, variety, ease");
+  if (!errs.length && sum(PARTS.map((k) => v[k] as number)) !== 100) errs.push("weights: must sum to 100");
+  return errs;
+}
+function factorErrors(v: unknown): string[] {
+  if (!isObj(v)) return ["factors: missing"];
+  const errs: string[] = [];
+  for (const s of SCORES) {
+    const fs = v[s];
+    if (!isObj(fs)) { errs.push(`factors.${s}: missing`); continue; }
+    for (const [id, w] of Object.entries(fs)) {
+      const f = FACTORS[id as FactorId];
+      if (!f) errs.push(`factors.${s}.${id}: no such factor`);
+      else if (!f.scores.includes(s)) errs.push(`factors.${s}.${id}: not a ${s} factor`);
+      else if (!inBounds(w, 1, FACTOR_MAX) || !Number.isInteger(w)) errs.push(`factors.${s}.${id}: 1 to ${FACTOR_MAX}`);
+    }
+    if (!Object.keys(fs).length) errs.push(`factors.${s}: at least one factor`);
+  }
+  return errs;
+}
+function restErrors(p: Record<string, unknown>): string[] {
+  const errs: string[] = [];
+  if (!inBounds(p.ease_cutoff, CUTOFF_MIN, CUTOFF_MAX)) errs.push(`ease_cutoff: ${CUTOFF_MIN} to ${CUTOFF_MAX}`);
+  const place = p.variety_place;
+  if (!isObj(place) || MEALS.some((m) => !(PLACES as readonly string[]).includes(place[m] as string))) errs.push(`variety_place: ${PLACES.join(" | ")} for each of ${MEALS.join(", ")}`);
+  if (!Array.isArray(p.special_days) || p.special_days.some((d) => !(WEEKDAYS as readonly string[]).includes(d as string))) errs.push("special_days: weekdays");
+  if (!Array.isArray(p.leftovers) || p.leftovers.length > LEFTOVERS_MAX || p.leftovers.some((l) => !isObj(l) || typeof l.dish !== "string" || typeof l.slot !== "string"))
+    errs.push(`leftovers: at most ${LEFTOVERS_MAX} { dish, slot }`);
+  return errs;
+}
+
+/** What is wrong with a profile (empty: it is good): only known factors in the scores they belong to, every bound, the sums. */
+export function profileErrors(p: unknown): string[] {
+  if (!isObj(p)) return ["profile: not an object"];
+  return [...weightErrors(p.weights), ...factorErrors(p.factors), ...restErrors(p)];
+}
+
+/** What the family's feedback can change, each in one small step. */
+export const PROFILE_CHANGES = ["too_much_work", "happy_to_cook_more", "too_repetitive", "person_unhappy", "make_extra", "special_day", "not_special", "reset"] as const;
+export type ProfileChangeKind = (typeof PROFILE_CHANGES)[number];
+/** One change as read from the family's words; `meal`: the meal it is about, when said. */
+export type ProfileChange = { change: ProfileChangeKind; meal?: Meal | null; slot?: string | null; dish?: string | null; day?: Weekday | null; quote?: string | null };
+/** A step taken: the profile after it and what moved, in words (empty: nothing could move, at a bound or nothing given). */
+export type Step = { profile: ScoreProfile; moved: string[] };
+
+const clone = (p: ScoreProfile): ScoreProfile => JSON.parse(JSON.stringify(p));
+
+/** Move one step of weight to `to` (up) or away from it (down), the other side the score with the most room. */
+function moveWeight(w: Record<PartName, number>, to: PartName, up: boolean): string | null {
+  const others = PARTS.filter((k) => k !== to);
+  if (up) {
+    const donor = others.filter((k) => w[k] - WEIGHT_STEP >= WEIGHT_MIN).sort((a, b) => w[b] - w[a])[0];
+    if (!donor || w[to] + WEIGHT_STEP > WEIGHT_MAX) return null;
+    w[to] += WEIGHT_STEP; w[donor] -= WEIGHT_STEP;
+    return `${to} ${w[to] - WEIGHT_STEP}% → ${w[to]}% (from ${donor})`;
+  }
+  const taker = others.filter((k) => w[k] + WEIGHT_STEP <= WEIGHT_MAX).sort((a, b) => w[a] - w[b])[0];
+  if (!taker || w[to] - WEIGHT_STEP < WEIGHT_MIN) return null;
+  w[to] -= WEIGHT_STEP; w[taker] += WEIGHT_STEP;
+  return `${to} ${w[to] + WEIGHT_STEP}% → ${w[to]}% (to ${taker})`;
+}
+function moveCutoff(p: ScoreProfile, up: boolean): string | null {
+  const next = p.ease_cutoff + (up ? CUTOFF_STEP : -CUTOFF_STEP);
+  if (next < CUTOFF_MIN || next > CUTOFF_MAX) return null;
+  const was = p.ease_cutoff;
+  p.ease_cutoff = next;
+  return `ease cut-off ${was} → ${next}`;
+}
+function placeUp(p: ScoreProfile, meal: Meal | null | undefined): string | null {
+  if (!meal) return null;
+  const i = PLACES.indexOf(p.variety_place[meal]);
+  if (i >= PLACES.length - 1) return null;
+  p.variety_place[meal] = PLACES[i + 1];
+  return `${meal} variety ${PLACES[i]} → ${PLACES[i + 1]}`;
+}
+function addLeftover(p: ScoreProfile, dish: string | null | undefined, slot: string | null | undefined): string | null {
+  if (!dish?.trim() || !slot?.trim()) return null;
+  const l = { dish: dish.trim(), slot: slot.trim() };
+  if (p.leftovers.some((x) => x.dish.toLowerCase() === l.dish.toLowerCase() && x.slot.toLowerCase() === l.slot.toLowerCase())) return null;
+  p.leftovers = [...p.leftovers, l].slice(-LEFTOVERS_MAX);
+  return `make extra: ${l.dish} at ${l.slot}`;
+}
+function setDay(p: ScoreProfile, day: Weekday | null | undefined, on: boolean): string | null {
+  if (!day || p.special_days.includes(day) === on) return null;
+  p.special_days = on ? [...p.special_days, day] : p.special_days.filter((d) => d !== day);
+  return `${day} ${on ? "is" : "is no longer"} a special day`;
+}
+
+const STEPS: Record<ProfileChangeKind, (p: ScoreProfile, c: ProfileChange) => (string | null)[]> = {
+  too_much_work: (p) => [moveWeight(p.weights, "ease", true), moveCutoff(p, true)],
+  happy_to_cook_more: (p) => [moveWeight(p.weights, "ease", false), moveCutoff(p, false)],
+  too_repetitive: (p, c) => [moveWeight(p.weights, "variety", true), placeUp(p, c.meal)],
+  person_unhappy: (p) => [moveWeight(p.weights, "people", true)],
+  make_extra: (p, c) => [addLeftover(p, c.dish, c.slot)],
+  special_day: (p, c) => [setDay(p, c.day, true)],
+  not_special: (p, c) => [setDay(p, c.day, false)],
+  reset: () => ["back to the defaults"],
+};
+
+/** One small step for one change, always within bounds (a change at a bound moves nothing). */
+export function stepProfile(p: ScoreProfile, c: ProfileChange): Step {
+  if (c.change === "reset") return { profile: clone(DEFAULT_PROFILE), moved: STEPS.reset(p, c) as string[] };
+  const next = clone(p);
+  const moved = STEPS[c.change](next, c).filter((x): x is string => !!x);
+  return { profile: moved.length ? next : p, moved };
+}

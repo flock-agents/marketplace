@@ -236,3 +236,6 @@ export type Strength = (typeof STRENGTHS)[number];
 /** Where an update's words came from: the chat itself, or what the Butler knows from memory or the household facts (unconfirmed). */
 export const SAID_SOURCES = ["chat", "voice", "memory", "household", "order_history", "guessed"] as const;
 export type SaidSource = (typeof SAID_SOURCES)[number];
+
+/** The app's own tables only its routes touch (mountKit privateTables): the household's score and its change log (design 07). */
+export const PRIVATE_TABLES = ["score_profile", "score_log"];

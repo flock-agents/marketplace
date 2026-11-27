@@ -40,9 +40,14 @@ import { checkMealShape, isLinkedPart } from "./kinds";
 import { isAllergyRule } from "./allergy";
 import { plainPlate, templatesFromDishes } from "./migrateMeaning";
 import { CONTAINS_SCHEMA, CONTAINS_SYSTEM } from "./setup";
+import { scoreContext } from "./score/context";
+import { templateChooser } from "./score/choose";
+import { scoreFilled } from "./score/filled";
+import type { MealGap } from "./score/flags";
 
 export type MakePlanResult =
   | { ok: true; week_start: string; message: string; intro?: string; instructions: string; unmet?: string[]; asked?: string[]; no_ingredients?: string[];
+    /** Meals no candidate could make work for everyone (the meal score's gates): kept as the least bad, said in unmet, asked. */ gaps?: MealGap[];
     /** Who the message goes to (recipients.ts): never visitors or guests. */ send_to: string[];
     /** A part of the week (`range`): what its message is made of, for planRange to join into one message. */
     text?: PlanText }
@@ -414,9 +419,12 @@ async function planWeek(deps: MakePlanDeps & { log: (line: string) => void }, in
   // 3. The week filled by code from the templates; the cook's visits kept to her limit where a template fits; what is not
   // known for someone's rule comes back in unknowns, asked in the one question.
   const t0 = clock();
-  const visits = kitchenCooks(db).flatMap((c) => visitsOf(rules, c, slots));
-  const filled: FillResult = fillWeek({ days, slots, library, history: histories, rules, cuisines: houseCuisines(db), newCap: newDishesSet(db),
-    facts: w.facts, guestTags: w.guestTags, visits, suggested, today });
+  const cooks = kitchenCooks(db);
+  const visits = cooks.flatMap((c) => visitsOf(rules, c, slots));
+  // The meal score (design 07): the variety's first few templates of each meal scored, the best valid kept.
+  const scoring = scoreContext(db, { slots, cooks, weekly: household.weekly, cuisines: houseCuisines(db) });
+  const filled: FillResult = fillWeek({ days, slots, library, history: histories, rules, cuisines: scoring.cuisines, newCap: newDishesSet(db),
+    facts: w.facts, guestTags: w.guestTags, visits, suggested, today, chooseTemplate: templateChooser({ w, days, ctx: scoring, today }) });
   for (const line of filled.log) log(line);
   log(`filled ${toPlan.length} slot-days in ${clock() - t0} ms: ${filled.placed.length} new dishes placed`);
   for (const [k, v] of filled.facts) if (!w.facts.has(k)) w.facts.set(k, v);
@@ -453,6 +461,13 @@ async function planWeek(deps: MakePlanDeps & { log: (line: string) => void }, in
   }
   // A soft swap with a count the week falls short of, kept by a note on some of the person's days.
   for (const [k, t] of softSwapNotes(w)) { const [date, slot] = k.split("|"); const d = toPlan.find((x) => x.date === date && same(x.slot, slot)); const dish = d?.dishes.find((x) => k.endsWith(`|${dishKey(x)}`)); if (d && dish) noteOn(d, dish, t); }
+
+  // The filled meals scored: one that still fails a gate is kept as the least bad, said in the plan and asked about.
+  const flags = scoreFilled({ w, days, toPlan, ctx: scoring, today, dishOf: (d, name) => ({ name, new: placedAs.get(`${d.date}|${d.slot}|${dishKey(name)}`)?.new ?? false,
+    not_for: notForOf(d, name), for_people: forOf(d, name), note: (dishNotes.get(`${d.date}|${d.slot}|${dishKey(name)}`) ?? []).join("; ") || null }) });
+  for (const f of flags) { unmet.push(f.line); log(`score: ${f.date} ${f.slot}: ${f.gap.why}`); }
+  const flagNote = new Map(flags.map((f) => [slotDayKey(f.date, f.slot), f.line.slice(f.line.indexOf(": ") + 2)]));
+  const gaps = flags.map((f) => f.gap);
 
   // 5. The ingredients: each dish of a meal asked once for all its days (perf, 27 Nov: a call a day was 3 to 7 calls), in
   // batches, once more for what a batch left out; a day with fewer people takes its share of the amounts.
@@ -564,7 +579,7 @@ async function planWeek(deps: MakePlanDeps & { log: (line: string) => void }, in
       if (f && !newDishes.has(row.key)) upsertLibrary(tx, { name: row.name, slot: row.slot, contains: [...f.tags], contains_read: [...f.read] }, by, ch);
     }
     for (const d of days.filter((x) => !x.fixed && !emptyAddon(x))) {
-      const note = d.fasting.join("; ") || null;
+      const note = [...d.fasting, ...(flagNote.has(slotDayKey(d.date, d.slot)) ? [flagNote.get(slotDayKey(d.date, d.slot))!] : [])].join("; ") || null;
       saveSlotDay(tx, { date: d.date, slot: d.slot, people: d.people, guests: d.guests, occasion: d.occasion, new_dishes_allowed: d.new_dishes_allowed,
         skip: d.skip, status: "planned", edited: d.edited, note, dishes: d.skip ? [] : d.dishes.map((name) => ({ dish: name, new: placedAs.get(`${d.date}|${d.slot}|${dishKey(name)}`)?.new ?? false, not_for: notForOf(d, name),
           note: (dishNotes.get(`${d.date}|${d.slot}|${dishKey(name)}`) ?? []).join("; ") || null, for_people: forOf(d, name),
@@ -613,7 +628,7 @@ async function planWeek(deps: MakePlanDeps & { log: (line: string) => void }, in
       unmet: uniq(unmet), new_dishes: newNamed, question, link: weekLink(deps.basePath, weekStart) });
     return done({ ok: true, week_start: weekStart, message, send_to: sendTo(db, fresh ?? deps.household),
       instructions: `Send message to the family word for word, as one message, then end your turn. ${SEND_TO_LINE}`,
-      ...(unmet.length ? { unmet: uniq(unmet) } : {}), ...(asked.length ? { asked } : {}), ...(noIngredients.length ? { no_ingredients: noIngredients } : {}) });
+      ...(unmet.length ? { unmet: uniq(unmet) } : {}), ...(asked.length ? { asked } : {}), ...(noIngredients.length ? { no_ingredients: noIngredients } : {}), ...(gaps.length ? { gaps } : {}) });
   }
   const closed = closeWeek(db, weekStart, deps.basePath, unmet, { holdIntro: deps.holdIntro });
   const standing = standingNotes(rules);
@@ -626,7 +641,7 @@ async function planWeek(deps: MakePlanDeps & { log: (line: string) => void }, in
   };
   return done({ ok: true, week_start: weekStart, message: planMessage(text), send_to: sendTo(db, fresh ?? deps.household), ...(deps.range ? { text } : {}),
     ...(closed.intro ? { intro: closed.intro } : {}), instructions: `${closed.instructions} ${SEND_TO_LINE}`,
-    ...(unmet.length ? { unmet: uniq(unmet) } : {}), ...(asked.length ? { asked } : {}), ...(noIngredients.length ? { no_ingredients: noIngredients } : {}) });
+    ...(unmet.length ? { unmet: uniq(unmet) } : {}), ...(asked.length ? { asked } : {}), ...(noIngredients.length ? { no_ingredients: noIngredients } : {}), ...(gaps.length ? { gaps } : {}) });
 }
 
 /** A note rule as said: "Asha: less spicy", the name only when the family's words do not have it. */
@@ -646,7 +661,7 @@ export function standingNotes(rules: Rule[]): string[] {
 }
 
 /** The house's cuisine profile (kinds model: regional items only within it); none read yet: none. */
-function houseCuisines(db: Db): string[] {
+export function houseCuisines(db: Db): string[] {
   try { const row = db.select({ cuisines: house.cuisines }).from(house).orderBy(asc(house.created_at)).limit(1).get(); return row?.cuisines ? list<string>(row.cuisines) : []; }
   catch { return []; }
 }

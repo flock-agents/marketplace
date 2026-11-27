@@ -2,7 +2,7 @@ import { createFlockApp } from "@flock/app-sdk";
 import { mountKit } from "@flock/app-kit";
 import { agentOps } from "./agentOps";
 import * as schema from "./db/schema";
-import { OLD_TABLES, SETTINGS } from "./db/constants";
+import { OLD_TABLES, PRIVATE_TABLES, SETTINGS } from "./db/constants";
 import { mountFamilyRoutes } from "./family";
 import { mountMealRoutes } from "./meals";
 import { mountRegularRoutes, moveRegulars } from "./regulars";
@@ -24,11 +24,12 @@ import { mountSetupStatusRoute } from "./setupStatus";
 import { platformPeers } from "./planDays";
 import { mountChangeRoutes } from "./changes";
 import { mountUpdateRoutes } from "./update";
+import { mountScoreRoute } from "./score/scorePlan";
 
 // The app's operations for its agent (agentOps.ts): Flock relays the agent's calls to them.
 const flock = createFlockApp({ ops: agentOps(() => flock.hono) });
 // Meal Planner 2.0's tables are kept as they are beside the new ones, so an upgrade is never a destructive change.
-const kit = await mountKit(flock, { schema, settings: SETTINGS, keepTables: OLD_TABLES, routines });
+const kit = await mountKit(flock, { schema, settings: SETTINGS, keepTables: OLD_TABLES, privateTables: PRIVATE_TABLES, routines });
 
 // An install upgraded from 2.0 has its family as profile text only: it is carried over for the agent to structure (gate.ts).
 // Only once the schema landed: a boot that is still waiting on it has no house table to write.
@@ -53,6 +54,8 @@ const freshHousehold = async () => (await platformPeers(flock.platform).househol
 mountSetupRoute(flock.hono, kit.db, kit.emitChange, { model: (req) => sdkModel(flock.platform)(req), household: freshHousehold });
 // status: the setup's checklist the Butler reads every setup turn (agentInterface.setup; setupStatus.ts).
 mountSetupStatusRoute(flock.hono, kit.db, kit.emitChange, { household: freshHousehold });
+// The plan's score for tests and the harness, never shown to the family (score/, design 07).
+mountScoreRoute(flock.hono, kit.db, { household: freshHousehold });
 // The later changes (set_slot, set_slot_day, add_dish, set_rule, set_setting, record_made, record_feedback): changes.ts; a
 // change re-plans only the slot-days it touches, with the plan's own steps.
 mountChangeRoutes(flock.hono, { db: kit.db, emit: kit.emitChange, basePath: flock.env.basePath, model: (req) => sdkModel(flock.platform)(req),

@@ -36,6 +36,9 @@ import { changeMessage, weekLink } from "./messages";
 import { getRoles, rolesOfRead, rolesSaid, saveRoles } from "./roles";
 import { saveUpdateState, updateState, type ChatLine, type Gap, type Held, type UpdateState } from "./updateState";
 import { PLATE_HINTS, type SaidSource } from "./db/constants";
+import { STYLE_PROPS, STYLE_READ, STYLE_SAID, styleChange } from "./score/feedback";
+import { applyProfileChanges } from "./score/profileStore";
+import type { ProfileChange } from "./score/profile";
 
 const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
 const uniq = <T>(xs: T[]) => [...new Set(xs)];
@@ -538,10 +541,10 @@ async function readSetup(hono: Hono<any>, transcript: string[], headers: Record<
 
 const FEEDBACK_SCHEMA = {
   type: "object", required: ["items"], properties: { items: { type: "array", items: { type: "object", required: ["kind", "words"], properties: {
-    kind: { type: "string", enum: ["swap", "not_made", "rating", "preference"] }, date: { type: "string" }, slot: { type: "string" }, dish: { type: "string" },
-    to: { type: "array", items: { type: "string" } }, rating: { type: "string", enum: ["good", "okay", "didnt_work"] }, words: { type: "string" } } } } },
+    kind: { type: "string", enum: ["swap", "not_made", "rating", "preference", "style"] }, date: { type: "string" }, slot: { type: "string" }, dish: { type: "string" },
+    to: { type: "array", items: { type: "string" } }, rating: { type: "string", enum: ["good", "okay", "didnt_work"] }, words: { type: "string" }, ...STYLE_PROPS } } } },
 };
-export const FEEDBACK_SYSTEM = `An Indian family said something about their meal plan. The planned meals are given (date, meal, dishes). Write each thing they said as one item: swap (they want a planned dish changed: its date, meal and dish exactly as planned; to: the dishes they want instead, each its own ("sambar and rice": ["sambar", "rice"]), only when they said them; what they say about the swap itself, like how often they have it, is the swap's words, never a preference), not_made (they did not make a planned dish: date, meal, dish), rating (how a dish they ate went: good, okay or didnt_work, with the dish), preference (anything about what they eat in general: a like, a dislike, a rule, someone's diet, a visit; and anything else they tell the planner: who shops, their grocery apps, signing in to a shop now or later). words: their own words for the item, copied exactly. Never guess a dish or a date they did not mean.`;
+export const FEEDBACK_SYSTEM = `An Indian family said something about their meal plan. The planned meals are given (date, meal, dishes). Write each thing they said as one item: swap (they want a planned dish changed: its date, meal and dish exactly as planned; to: the dishes they want instead, each its own ("sambar and rice": ["sambar", "rice"]), only when they said them; what they say about the swap itself, like how often they have it, is the swap's words, never a preference), not_made (they did not make a planned dish: date, meal, dish), rating (how a dish they ate went: good, okay or didnt_work, with the dish), preference (anything about what they eat in general: a like, a dislike, a rule, someone's diet, a visit; and anything else they tell the planner: who shops, their grocery apps, signing in to a shop now or later), ${STYLE_READ}. One thing said can be a swap and a style ("Monday breakfast was too much work, something simpler"). words: their own words for the item, copied exactly. Never guess a dish or a date they did not mean.`;
 /** At most this many items of one piece of feedback are acted on: a small one changes one meal. */
 export const FEEDBACK_ITEMS_MAX = 3;
 
@@ -572,9 +575,12 @@ export async function runFeedback(deps: UpdateDeps, b: Record<string, unknown>, 
   const changed: string[] = [], messages: string[] = [], replanned: { date: string; slot: string }[] = [];
   const swapped: Swapped[] = [];
   const prefs: string[] = [];
+  const styles: ProfileChange[] = [];
+  const slots = listSlots(deps.db);
   for (const x of items) {
     const date = str(x.date), slot = str(x.slot), dish = str(x.dish), said = str(x.words) || words;
     if (x.kind === "preference") { prefs.push(said); continue; }
+    if (x.kind === "style") { const c = styleChange({ ...x, words: said }, slots); if (c) styles.push(c); continue; }
     if (x.kind === "rating" && dish) {
       const res = await post("/api/dish-book/ratings", { ...(DATE.test(date) ? { date } : {}), ratings: [{ dish, rating: str(x.rating) || "okay", note: said, ...(who ? { said_by: who } : {}) }] });
       if (res.ok) changed.push(`${dish}: noted`);
@@ -598,6 +604,8 @@ export async function runFeedback(deps: UpdateDeps, b: Record<string, unknown>, 
     if (res.body?.message) messages.push(res.body.message);
     else swapped.push({ date, slot: day.slot, dishes: (res.body?.slot_day?.dishes ?? []).map((y: { dish: string }) => y.dish) });
   }
+  // How the plan should feel: each a small checked step of the household's score, logged with their words (design 07).
+  for (const a of applyProfileChanges(deps.db, deps.emit, styles, by)) changed.push(STYLE_SAID[a.change]);
   if (swapped.length) {
     messages.unshift(swapMessage(swapped, deps.change.basePath));
     changed.push(...swapped.map(swapLine));

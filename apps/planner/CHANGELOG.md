@@ -2,6 +2,15 @@
 
 ## 4.3.0
 
+- Every meal is checked before it goes in the plan: everyone at the table gets a full plate they can eat, with their own
+  phulkas or swap where they need one, and nothing they must not have.
+- Busy mornings get simpler food: when the school tiffin leaves early or the cook has only an hour, the plan keeps it easy,
+  and the favourite dish comes back at a calmer meal.
+- Tell your Butler "that was too much work" or "the same again" and the next plans get simpler or more varied, a little at a
+  time.
+- "Make extra rajma for tomorrow" is remembered: the next meal counts it as already cooked.
+- "Friday is special"? Say so, and Fridays get something special.
+- When a meal just can't work for everyone, the plan says so and your Butler asks you how you'd like it.
 - Your Butler offers the Meal Planner as "Planning the week's meals and groceries", first in its list of what it can help
   with. Each setup turn the planner itself tells the Butler what to ask next and how, so questions come one topic at a
   time, short enough for one voice note, and the first plan comes in the same turn it is ready.

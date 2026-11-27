@@ -1,0 +1,53 @@
+// The meal plan score's shapes (design 07): a meal as the score reads it, the four scores, a factor's measure, the gates.
+// Pure data: nothing here reads the database.
+import type { Prep } from "../kinds";
+import type { Weekday } from "../dates";
+
+/** The four scores of a meal; People is the lowest eater's Person score. */
+export const SCORES = ["household", "person", "variety", "ease"] as const;
+export type ScoreName = (typeof SCORES)[number];
+/** The parts of the overall score: the four, Person read as People. */
+export const PARTS = ["household", "people", "variety", "ease"] as const;
+export type PartName = (typeof PARTS)[number];
+
+/** A meal's place in the day, for the variety place and the prep window. */
+export const MEALS = ["breakfast", "lunch", "dinner", "tiffin", "snack"] as const;
+export type Meal = (typeof MEALS)[number];
+
+/** A dish's place on a plate: bread or rice, a dish that is a meal by itself, a main beside a staple, a side. */
+export type Role = "staple" | "complete" | "main" | "side";
+
+/** One dish of a meal as the score reads it. `forPeople`: only theirs (a swap's or an add-on's); empty = everyone's.
+ *  `made`: already made (a planned leftover), so it costs nothing to make. */
+export type DishView = { name: string; key: string; kind: string | null; role: Role; isNew: boolean; forPeople: string[]; notFor: string[];
+  prep: Prep | null; cuisines: string[]; made: boolean; /** The plan's note on it ("millet in place of white rice for Appa"). */ note: string | null };
+
+/** One person at a meal: what is on their plate, what of it breaks their critical needs, what they said about food. */
+export type EaterView = { name: string; plate: DishView[];
+  /** Their critical needs the meal breaks (an allergy, a strict diet, a medical need, a fast), in words. */ breaks: string[];
+  /** puree | mashed for a baby: their plate must have food that can be made so. */ portionForm: string | null;
+  likes: string[]; dislikes: string[]; goals: string[];
+  /** Their soft rules that hold at this meal, and whether a dish on their plate keeps each. */ shoulds: { quote: string; kept: boolean }[];
+  /** They had a busy meal lately whose likes were relaxed: a liked dish now makes up for it. */ relaxedBefore: boolean };
+
+/** When the meal is made and how much time there is (window.ts). `group`: the meals made in one go that day (a cook's morning
+ *  visit: breakfast, the boxes and lunch); `groupPrep`: the minutes all of them take, the day checked together. */
+export type PrepWindow = { minutes: number; busy: boolean; group: string; groupPrep: number; reason: string };
+
+/** A meal as scored: a main slot-day with its add-ons, or a box or own meal. */
+export type MealView = { date: string; weekday: Weekday; slot: string; meal: Meal; eaters: EaterView[]; dishes: DishView[]; window: PrepWindow;
+  /** Days since the same dishes came at this meal, and since a dish of the same kind did; null: not within a week. */ sinceSame: number | null; sinceKind: number | null;
+  /** The family's dishes with a said frequency on this plate, and how many times each comes in the 7 days to this one. */ frequency: { dish: string; had: number; max: number }[];
+  /** The house's cuisines; empty: not known. */ cuisines: string[];
+  /** The day the plan is made, when known: a dish needing the night before cannot be made for it. */ today: string | null };
+
+/** A factor's measure: 0 to 10 with why, or null when it says nothing about this meal. */
+export type Measure = { value: number; reason: string } | null;
+
+/** A gate's verdict: passed, or failed with why. */
+export type GateResult = { gate: "critical" | "full_plate" | "ease_cutoff"; ok: boolean; reason: string; /** The eaters it failed for. */ who: string[] };
+
+export type MealScore = { date: string; slot: string; gates: GateResult[]; valid: boolean;
+  scores: { household: number; people: number; variety: number; ease: number; person: Record<string, number> };
+  /** The weights used for this meal (busy meals shift People to Ease; the variety place scales Variety), percent. */ weights: Record<PartName, number>;
+  overall: number; reasons: string[] };

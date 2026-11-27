@@ -340,6 +340,22 @@ export const plan_feedback = sqliteTable("plan_feedback", {
   proposed: integer("proposed").default(0),                    // 1: counted in a question already asked ("Should I stop planning it?")
 });
 
+/** The household's own score (score/profile.ts, design 07): one row, the profile as JSON. Written by code only, from the family's
+ *  feedback in small checked steps; absent: the defaults. Private: never shown to the family. */
+export const score_profile = sqliteTable("score_profile", {
+  ...kitColumns(),
+  profile: text("profile").notNull(),                          // JSON ScoreProfile
+});
+
+/** Every change to the score profile, one row each: what moved and why (private). */
+export const score_log = sqliteTable("score_log", {
+  ...kitColumns(),
+  change: text("change").notNull(),                            // score/profile.ts PROFILE_CHANGES
+  moved: text("moved").notNull(),                              // what moved, in words ("ease 30% → 35% (from people)")
+  quote: text("quote"),                                        // the family's words it came from
+  profile: text("profile").notNull(),                          // JSON ScoreProfile after the change
+});
+
 export const saved_recipes = sqliteTable("saved_recipes", {
   ...kitColumns(),
   name: text("name").notNull(),

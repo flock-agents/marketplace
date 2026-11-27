@@ -63,7 +63,13 @@ export type FillInput = {
   suggested?: string[];
   /** The day the plan is made: a dish that needs the night before (kinds.ts prepOf) goes only on later days. */
   today?: string;
+  /** Picks a slot-day's template among the ones the week's variety allows (makePlan: the meal score, score/choose.ts); none:
+   *  the variety's first. */
+  chooseTemplate?: (c: TemplateChoice) => number;
 };
+/** A slot-day's template choice: the templates allowed, the variety's best first, and the templates given to the day's other
+ *  meals so far. */
+export type TemplateChoice = { slot: Slot; date: string; candidates: number[]; day: { slot: Slot; template: MealTemplate }[] };
 export type FillResult = {
   /** Each planned slot-day's plate, by slotDayKey. */ plates: Map<string, FilledDish[]>;
   placed: PlacedNew[];
@@ -572,6 +578,8 @@ export function fillWeek(input: FillInput): FillResult {
   const pinsOf = new Map<string, LibraryDish[]>();
   const holds = (t: MealTemplate, r: LibraryDish) => t.parts.some((p) => (isItemsPart(p) ? p.items.some((x) => dishKey(x) === r.key)
     : isLinkedPart(p) ? false : sameKind(p.kind, placeOf(r)?.kind) && (!p.sub || sameKind(p.sub, placeOf(r)?.sub))));
+  /** The templates given to a date's other meals so far. */
+  const dayTemplates = (date: string, s: Slot) => shaped.flatMap((o) => { const i = o === s ? undefined : tplOf.get(slotDayKey(date, o.name)); return i === undefined ? [] : [{ slot: o, template: o.templates![i] }]; });
   /** A template kept to days ("bread omelette on Sundays") comes only on them. */
   const onDay = (t: MealTemplate, date: string) => !t.days?.length || (t.days as string[]).includes(weekdayOf(date));
   // The meals in their order of the day, so a visit's later meal sees what its earlier ones were given.
@@ -671,8 +679,10 @@ export function fillWeek(input: FillInput): FillResult {
       // A template that keeps the cook's visit within her limit that day comes before one that does not (§9.3).
       const vs = visitsAt(s.name, d.date);
       const over = (i: number) => Number(vs.some((v) => loadOf(v, d.date) + cooked(ts[i], s) > v.cap));
-      const pick = [...cand].sort((a, b) => over(a) - over(b) || repeatNear(a, d.date) - repeatNear(b, d.date)
-        || kindsNear(a, d.date) - kindsNear(b, d.date) || cur[b] - cur[a] || a - b)[0];
+      const ordered = [...cand].sort((a, b) => over(a) - over(b) || repeatNear(a, d.date) - repeatNear(b, d.date)
+        || kindsNear(a, d.date) - kindsNear(b, d.date) || cur[b] - cur[a] || a - b);
+      const chosen = input.chooseTemplate?.({ slot: s, date: d.date, candidates: ordered, day: dayTemplates(d.date, s) });
+      const pick = chosen !== undefined && ordered.includes(chosen) ? chosen : ordered[0];
       cur[pick] -= total;
       if (left[pick] > 0) left[pick]--;
       tplOf.set(k, pick);
