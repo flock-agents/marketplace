@@ -193,14 +193,13 @@ describe("households: the one meaning model's shapes", () => {
     }
   });
 
-  test("the planner's server never reads the looked-after-by facts as text", () => {
-    // A reader added later must change this test on purpose (and read the list shape, spec §6.3b).
+  test("the planner's server never reads the looked-after-by facts", () => {
+    // Who decides and who shops are the planner's own data (roles.ts); Flock's mealsBy/groceriesBy/schoolBy are not read.
     const root = join(import.meta.dir, "../..");
     const dirs = ["server", "src", "evals/lib"].map((d) => join(root, d));
     const files = dirs.flatMap(filesUnder).filter((f) => /\.(ts|tsx|js)$/.test(f) && !f.endsWith(".test.ts") && !f.includes("node_modules"));
     const readers = files.filter((f) => /mealsBy|groceriesBy|schoolBy/.test(readFileSync(f, "utf8")));
-    // setupStatus.ts reads the list shape only: whether someone shops (the grocery question) and who holds a role (send_to).
-    expect(readers.map((f) => f.slice(root.length + 1))).toEqual(["server/setupStatus.ts"]);
+    expect(readers.map((f) => f.slice(root.length + 1))).toEqual([]);
   });
 
   test("h18's transcript is the walk-through's answers", () => {
