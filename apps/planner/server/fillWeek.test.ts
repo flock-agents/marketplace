@@ -8,7 +8,7 @@ import { OWN_SHARE } from "./planChecks";
 import { slotDayKey, type PlanDay } from "./planDays";
 import { dishKey } from "./dishText";
 import type { HistoryRow, LibraryDish, Rule, Slot } from "./slotStore";
-import { weekdayOf, type Weekday } from "./dates";
+import { addDays, weekdayOf, type Weekday } from "./dates";
 
 const WEEK = ["2026-11-30", "2026-12-01", "2026-12-02", "2026-12-03", "2026-12-04", "2026-12-05", "2026-12-06"];
 const ALL_READ = ["egg", "meat", "fish", "onion_garlic", "nuts", "peanut", "dairy", "mushroom", "white_rice"];
@@ -518,9 +518,9 @@ describe("template shares (rule 1)", () => {
       { ...share(T({ kind: "Rice" }, { items: ["Chole"] }), "1/week"), said: "rajma or chole twice a week" }], 6);
     expect(c).toEqual([3, 1, 1, 1]);
   });
-  it("two different said phrases each keep their own share", () => {
+  it("two different said phrases each keep their own share; asked for more days than the week has, each in proportion", () => {
     const c = templateCounts([share(T({ kind: "Roti" }), "usually"), said("sometimes", "gobi paratha sometimes"), said("sometimes", "egg curry sometimes")], 7);
-    expect(c).toEqual([3, 2, 2]);
+    expect(c).toEqual([4, 2, 1]);
   });
 });
 
@@ -1243,5 +1243,69 @@ describe("a dish that needs the night before (design C6)", () => {
     const own = [dish("Phulka", "Lunch", "Roti"), dish("Nani's beans", "Lunch", "Dal", { prep: "soak_overnight" }), dish("Moong dal", "Lunch", "Dal")];
     const r = run({ slots, library: own, today: WEEK[0] });
     expect(r.at(WEEK[0], "Lunch")).toEqual(["Phulka", "Moong dal"]);
+  });
+});
+
+describe("plan variety (design 06 point 7: every meal its turn, nothing back within a few days)", () => {
+  const sometimes = (...parts: MealTemplate["parts"]) => share(T(...parts), "sometimes");
+  const usually = (...parts: MealTemplate["parts"]) => share(T(...parts), "usually");
+  const slots = [
+    slot("Breakfast", { templates: [T({ kind: "Dosa" }), T({ kind: "Poha" }), T({ kind: "Sandwich" }), T({ kind: "Egg", sub: "Eggs", words: "omelette" }), T({ kind: "Chilla" })] }),
+    slot("Lunch", { templates: [usually({ kind: "Roti" }, { kind: "Sabzi" }), sometimes({ kind: "Rice" }, { kind: "Dal", sub: "Rajma/Chole" })] }),
+    slot("Dinner", { templates: [usually({ kind: "Paratha" }), usually({ kind: "Roti" }, { kind: "Sabzi" }, { kind: "Dal" }), sometimes({ kind: "Pasta" }), sometimes({ kind: "Dosa" }),
+      sometimes({ kind: "Egg", dish: "Shakshuka" }), sometimes({ kind: "Noodles" })] }),
+  ];
+  const lib = [dish("Phulka", "Lunch", "Roti"), dish("Phulka", "Dinner", "Roti"), dish("Steamed rice", "Lunch", "Rice"), dish("Shakshuka", "Dinner", "Egg")];
+  /** The plan's days from WEEK[0] for `n` days, Sunday dinner ordered in. */
+  const plan = (n: number) => {
+    const dates = Array.from({ length: n }, (_, i) => addDays(WEEK[0], i));
+    const days = slots.flatMap((s) => dates.map((d) => ({ ...day(d, s.name, ["Asha", "Ravi"]), ...(s.name === "Dinner" && weekdayOf(d) === "Sun" ? { skip: "ordered_in" as const } : {}) })));
+    const r = run({ slots, library: lib, days });
+    /** Each planned day's meal, by the kind that tells its template apart (its first part that is no staple). */
+    const meals = (s: string) => dates.filter((d) => r.plates.has(slotDayKey(d, s)))
+      .map((d) => r.at(d, s).map((x) => r.places.get(dishKey(x))?.kind).find((k) => k !== "Roti" && k !== "Rice") ?? "?");
+    return { meals };
+  };
+  /** No meal of `keep` twice within `gap` days of a run of meals. */
+  const apart = (ms: string[], gap: number, keep: (m: string) => boolean = () => true) => ms.every((m, i) => !keep(m) || !ms.slice(i + 1, i + 1 + gap).includes(m));
+
+  it("breakfast: each of the five meals once before any comes again, none twice within 3 days", () => {
+    const ms = plan(7).meals("Breakfast");
+    expect(new Set(ms.slice(0, 5))).toEqual(new Set(["Dosa", "Poha", "Sandwich", "Egg", "Chilla"]));
+    expect(apart(ms, 3)).toBe(true);
+  });
+  it("lunch: mostly roti and sabzi, rice and rajma once or twice", () => {
+    const ms = plan(7).meals("Lunch");
+    const rajma = ms.filter((m) => m === "Dal").length;
+    expect(rajma).toBeGreaterThanOrEqual(1);
+    expect(rajma).toBeLessThanOrEqual(2);
+    expect(ms.filter((m) => m === "Sabzi").length).toBeGreaterThanOrEqual(5);
+  });
+  it("dinner over a week with Sunday ordered in: each of the six meals once", () => {
+    expect(plan(7).meals("Dinner").sort()).toEqual(["Dosa", "Egg", "Noodles", "Paratha", "Pasta", "Sabzi"]);
+  });
+  it("dinner over two weeks: every meal comes, the two usual ones carry most days, no 'sometimes' one twice within 3 days", () => {
+    const ms = plan(14).meals("Dinner");
+    expect(new Set(ms)).toEqual(new Set(["Dosa", "Egg", "Noodles", "Paratha", "Pasta", "Sabzi"]));
+    expect(ms.filter((m) => m === "Paratha" || m === "Sabzi").length).toBeGreaterThan(ms.length / 2);
+    expect(apart(ms, 3, (m) => !["Paratha", "Sabzi"].includes(m))).toBe(true);
+  });
+  it("a kind of dish is not had at two meals of a day: dosa breakfast, no dosa dinner that day or the next", () => {
+    const p = plan(14);
+    const b = p.meals("Breakfast"), dates = Array.from({ length: 14 }, (_, i) => addDays(WEEK[0], i));
+    const dinnerDates = dates.filter((d) => weekdayOf(d) !== "Sun"), dn = p.meals("Dinner");
+    for (const [j, d] of dinnerDates.entries()) for (const k of ["Dosa", "Egg"]) {
+      if (dn[j] !== k) continue;
+      const i = dates.indexOf(d);
+      expect([b[i - 1], b[i], b[i + 1]], `${d} ${k}`).not.toContain(k);
+    }
+  });
+  it("a template with an exact count keeps it, and every template has its turn when the days allow", () => {
+    const t = (sh: MealTemplate["share"]) => share(T({ kind: "Dosa" }), sh);
+    expect(templateCounts([t("usually"), t("usually"), t("sometimes"), t("sometimes"), t("sometimes"), t("sometimes")], 6)).toEqual([1, 1, 1, 1, 1, 1]);
+    expect(templateCounts([t("usually"), t("usually"), t("sometimes"), t("sometimes"), t("sometimes"), t("sometimes")], 12)).toEqual([4, 4, 1, 1, 1, 1]);
+    expect(templateCounts([t("1/week"), T({ kind: "Dosa" }), T({ kind: "Dosa" })], 7)).toEqual([1, 3, 3]);
+    // Fewer days than templates: the ones had least recently come.
+    expect(templateCounts([T({ kind: "Dosa" }), T({ kind: "Dosa" }), T({ kind: "Dosa" })], 2, ["2026-11-29", "", "2026-11-20"])).toEqual([0, 1, 1]);
   });
 });

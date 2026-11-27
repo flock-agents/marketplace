@@ -1,7 +1,8 @@
 // The week filled by code from the meals' templates (docs/2026-11-26-one-meaning-model-design.md §5.1–5.3, owner rules 1–8):
 // the templates are the only place a family word's meaning lives, the library is history. For each slot-day a template is
-// chosen (shares first, a template kept to days only on them, a pinned dish's day the template that holds it, the rest
-// spread evenly, never the same one two days running when there is another), and each of its parts is filled with an item:
+// chosen (shares first, every template its turn, a template kept to days only on them, a pinned dish's day the template that
+// holds it; the same template or kind of dish not back within a few days unless had that often), and each of its parts is
+// filled with an item:
 //   - a staple part: the family's usual item of that kind (their row had most at the meal), every time;
 //   - a kind part ({kind, sub?, words?, dish?}): the family's items of it (their library rows of that kind at the meal; with no
 //     `dish`, the catalog's items of the kind or sub-kind too, those called by their `words` first; with a `dish`, that dish
@@ -147,14 +148,23 @@ const kindsOf = (s: Slot): MealKind[] => mealKinds(s.templates ?? []);
 // deriveTemplates (a meal's templates read off its plates) moved to migrateMeaning.ts: it runs there once per install.
 
 /** How many of `n` days each template has: a share in the family's words exactly ("2/week") or as its words' days (a part
- *  week its share of them); the days left spread evenly over the templates with none. The templates read from one phrase (the
- *  same `said` and worded share: "Or sometimes gobi paratha, aloo paratha, etc.") have that phrase's days once, spread over them: to
- *  the one had least recently first (`lastHad`, by template: its latest date, "" for never; ties in their order), so a variant
- *  comes again only when all have come. */
+ *  week its share of them), scaled down together when they ask for more days than there are; the days left spread evenly
+ *  over the templates with none. Every template has its turn: with as many days as templates, each has at least one; with
+ *  fewer, the ones had least recently (`lastHad`, by template: its latest date, "" for never; ties in their order) have one
+ *  each. The templates read from one phrase (the same `said` and worded share: "Or sometimes gobi paratha, aloo paratha,
+ *  etc.") have that phrase's days once, spread over them the same way, so a variant comes again only when all have come. */
 /** A worded share kept to fewer than this many of the week's days comes by recency (F7 review ruling), and how many of its
  *  last days it may have been had on before it skips one. */
 const RECENCY_DAYS = 3;
 const RECENCY_BACK = { sometimes: 1, rarely: 1, usually: 2 } as const;
+/** How many days before and after a meal's day the same meal, or a meal of the same kind of dish, is kept away (design 06
+ *  point 7), unless the family has it more often than that. */
+const REPEAT_GAP = 3;
+/** Does a share come more often than REPEAT_GAP keeps (daily, usually, "3/week"): then only the next and previous day. */
+function comesOften(share: MealTemplate["share"]): boolean {
+  const days = shareDays(share, 7);
+  return days !== null && days > Math.ceil(7 / (REPEAT_GAP + 1));
+}
 export function templateCounts(templates: MealTemplate[], n: number, lastHad?: readonly string[]): number[] {
   const groups: number[][] = [];
   const byPhrase = new Map<string, number[]>();
@@ -167,33 +177,65 @@ export function templateCounts(templates: MealTemplate[], n: number, lastHad?: r
     const g = byPhrase.get(k);
     if (g) g.push(i); else { const ng = [i]; byPhrase.set(k, ng); groups.push(ng); }
   });
-  const counts = countEach(groups.map((g) => templates[g[0]]), n);
+  const had = templates.map((_, i) => lastHad?.[i] ?? "");
+  const groupHad = groups.map((g) => g.reduce((a, i) => (had[i] > a ? had[i] : a), ""));
+  const counts = countEach(groups.map((g) => templates[g[0]]), n, groupHad);
   const out = templates.map(() => 0);
   groups.forEach((g, j) => {
-    const order = lastHad ? [...g].sort((a, b) => (lastHad[a] ?? "").localeCompare(lastHad[b] ?? "") || a - b) : g;
+    const order = leastRecentFirst(g, had);
     for (let x = 0; x < counts[j]; x++) out[order[x % order.length]]++;
   });
   return out;
 }
 
-/** templateCounts for templates each its own share. */
-function countEach(templates: MealTemplate[], n: number): number[] {
-  const want = templates.map((t) => {
-    const s = t.share;
-    if (!s) return null;
-    if (s in TEMPLATE_DAYS) { const v = TEMPLATE_DAYS[s as keyof typeof TEMPLATE_DAYS]; return s === "daily" ? n : Math.min(n, Math.round((v * n) / 7)); }
-    const x = Number.parseInt(s, 10);
-    return Number.isFinite(x) ? Math.min(n, x) : null;
-  });
-  const out = want.map((x) => x ?? 0);
-  let sum = out.reduce((a, b) => a + b, 0);
-  while (sum > n) { const i = out.indexOf(Math.max(...out)); out[i]--; sum--; }
+/** The days a share asks for of `n`: all for "daily", its words' part of the week, an exact count; null with no share. */
+function shareDays(share: MealTemplate["share"], n: number): number | null {
+  if (!share) return null;
+  if (share in TEMPLATE_DAYS) return share === "daily" ? n : Math.min(n, Math.round((TEMPLATE_DAYS[share as keyof typeof TEMPLATE_DAYS] * n) / 7));
+  const x = Number.parseInt(share, 10);
+  return Number.isFinite(x) ? Math.min(n, x) : null;
+}
+
+/** templateCounts for templates each its own share (`lastHad` by template). */
+function countEach(templates: MealTemplate[], n: number, lastHad: readonly string[]): number[] {
+  const want = templates.map((t) => shareDays(t.share, n));
+  const turns = templates.map((_, i) => i).filter((i) => want[i] !== 0);
+  if (n < turns.length) return fewerDays(turns, templates.length, n, lastHad);
+  const out = want.map((x) => (x === 0 ? 0 : 1));
+  let room = n - turns.length;
+  // The shared days one at a time to the share furthest below its days (each in proportion when they ask for too many).
+  for (; room > 0; room--) {
+    const i = furthestBelow(want, out);
+    if (i < 0) break;
+    out[i]++;
+  }
+  // Days left go to the templates with no share, else those said in words ("sometimes"), never past an exact "2/week".
   const free = want.map((x, i) => (x === null ? i : -1)).filter((i) => i >= 0);
-  // Days left with every template given a share go to those said in words ("sometimes"), never past an exact "2/week".
   const worded = templates.map((t, i) => (t.share && t.share in TEMPLATE_DAYS ? i : -1)).filter((i) => i >= 0);
   const spread = free.length ? free : worded.length ? worded : templates.map((_, i) => i);
-  for (let j = 0; sum < n; j++, sum++) out[spread[j % spread.length]]++;
+  for (let j = 0; room > 0; j++, room--) out[spread[j % spread.length]]++;
   return out;
+}
+
+/** Fewer days than templates: one day each to the ones had least recently. */
+function fewerDays(turns: number[], size: number, n: number, lastHad: readonly string[]): number[] {
+  const out = Array.from({ length: size }, () => 0);
+  for (const i of leastRecentFirst(turns, lastHad).slice(0, n)) out[i] = 1;
+  return out;
+}
+
+/** Templates by index, the ones had least recently first (`had`: latest date, "" for never; ties in their order). */
+const leastRecentFirst = (ix: number[], had: readonly string[]) => [...ix].sort((a, b) => had[a].localeCompare(had[b]) || a - b);
+
+/** The template with a share whose days are furthest below what it asks for (by its share of them), -1 when all have them. */
+function furthestBelow(want: (number | null)[], out: number[]): number {
+  let best = -1, bestGap = 0;
+  want.forEach((x, i) => {
+    if (x === null || out[i] >= x) return;
+    const gap = x / (out[i] + 0.5);
+    if (gap > bestGap) { best = i; bestGap = gap; }
+  });
+  return best;
 }
 
 /** A main meal's plates read off its own dishes (it has no templates: a dish added after setup said it had none): each dish of
@@ -523,6 +565,10 @@ export function fillWeek(input: FillInput): FillResult {
 
   // ── Templates for each slot's days ──
   const tplOf = new Map<string, number>();   // slotDayKey → template index
+  /** The kinds of dish a template brings, its staples left out. */
+  const dishKinds = (s: Slot, t: MealTemplate) => t.parts.flatMap((p) => (isKindPart(p) && !isStaplePart(s, p) ? [norm(p.kind)] : []));
+  /** The kinds of dish given to a slot-day so far. */
+  const kindsGiven = (date: string, s: Slot) => { const i = tplOf.get(slotDayKey(date, s.name)); return i === undefined ? [] : dishKinds(s, s.templates![i]); };
   const pinsOf = new Map<string, LibraryDish[]>();
   const holds = (t: MealTemplate, r: LibraryDish) => t.parts.some((p) => (isItemsPart(p) ? p.items.some((x) => dishKey(x) === r.key)
     : isLinkedPart(p) ? false : sameKind(p.kind, placeOf(r)?.kind) && (!p.sub || sameKind(p.sub, placeOf(r)?.sub))));
@@ -591,10 +637,28 @@ export function fillWeek(input: FillInput): FillResult {
       if (left[i] > 0) left[i]--;
       else { const j = left.indexOf(Math.max(...left)); if (left[j] > 0) left[j]--; }
     }
-    // The rest spread evenly (a smooth weighted round), never the same template two days running when another is left; never
-    // one the family's words keep from that day.
+    // The rest by their counts (a smooth weighted round), never one the family's words keep from that day. Variety first: a
+    // template had within REPEAT_GAP days of the day (the nearer, the later it comes), then one sharing a kind of dish with a
+    // plate there or at another meal that day or the next or previous, come last. One the family has more often than that
+    // keeps off only the next and previous day.
+    const gapOf = ts.map((t) => (comesOften(t.share) ? 1 : REPEAT_GAP));
+    const around = (date: string, gap: number) => Array.from({ length: gap }, (_, k) => [addDays(date, -k - 1), addDays(date, k + 1)]);
+    /** How near the template was had to the day: 0 when not within its gap, its gap for the next or previous day. */
+    const repeatNear = (i: number, date: string) => {
+      const k = around(date, gapOf[i]).findIndex((xs) => xs.some((x) => hadTpl(i, x)));
+      return k < 0 ? 0 : gapOf[i] - k;
+    };
+    /** The plates within the template's gap at this meal, and at the other meals that day and the next and previous, that share
+     *  a kind of dish with it. */
+    const kindsNear = (i: number, date: string) => {
+      if (gapOf[i] === 1) return 0;
+      const mine = dishKinds(s, ts[i]);
+      const shares = (ks: string[]) => ks.some((k) => mine.includes(k));
+      const here = around(date, gapOf[i]).flat().filter((x) => shares(kindsGiven(x, s))).length;
+      const others = shaped.filter((o) => o !== s && o.templates?.length);
+      return here + [addDays(date, -1), date, addDays(date, 1)].reduce((n, x) => n + others.filter((o) => shares(kindsGiven(x, o))).length, 0);
+    };
     const cur = ts.map(() => 0);
-    const tplAt = (date: string) => tplOf.get(slotDayKey(date, s.name));
     for (const d of mine) {
       const k = slotDayKey(d.date, s.name);
       if (tplOf.has(k)) continue;
@@ -607,9 +671,8 @@ export function fillWeek(input: FillInput): FillResult {
       // A template that keeps the cook's visit within her limit that day comes before one that does not (§9.3).
       const vs = visitsAt(s.name, d.date);
       const over = (i: number) => Number(vs.some((v) => loadOf(v, d.date) + cooked(ts[i], s) > v.cap));
-      const ranked = [...cand].sort((a, b) => over(a) - over(b) || cur[b] - cur[a] || a - b);
-      const near = new Set([tplAt(addDays(d.date, -1)), tplAt(addDays(d.date, 1))]);
-      const pick = ranked.find((i) => !near.has(i) && over(i) === over(ranked[0])) ?? ranked[0];
+      const pick = [...cand].sort((a, b) => over(a) - over(b) || repeatNear(a, d.date) - repeatNear(b, d.date)
+        || kindsNear(a, d.date) - kindsNear(b, d.date) || cur[b] - cur[a] || a - b)[0];
       cur[pick] -= total;
       if (left[pick] > 0) left[pick]--;
       tplOf.set(k, pick);
