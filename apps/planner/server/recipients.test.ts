@@ -3,6 +3,8 @@
 import { describe, it, expect } from "bun:test";
 import { boot } from "./testkit";
 import { recipients, sendTo, SEND_TO_LINE } from "./recipients";
+import { saveCook } from "./profiles";
+import { commit } from "./slotStore";
 
 const person = (name: string, o: { visitor?: boolean; gone?: boolean } = {}) => ({ name, active: o.gone ? 0 : 1, usually_home: o.visitor ? 0 : 1 });
 const now = () => new Date(2026, 10, 28, 11, 0);
@@ -25,6 +27,17 @@ describe("recipients", () => {
     expect(sendTo(k.kit.db, household)).toEqual(["Asha", "Nani", "Meena", "Lakshmi"]);
     expect(sendTo(k.kit.db, { "household.groceriesBy": "Dadu does the weekly order" })).toEqual(["Asha", "Lakshmi"]);
     expect(sendTo(k.kit.db, null)).toEqual(["Asha", "Lakshmi"]);
+  });
+
+  it("a cook from the cooks list is sent to; an unnamed cook and a visitor are not", async () => {
+    const k = await boot({ now });
+    await k.op("set_person", { name: "Asha", group: "adult" });
+    await k.op("set_person", { name: "Parents", home: "visits" });
+    commit(k.kit.db, k.kit.emitChange, (tx, ch) => {
+      saveCook(tx, { name: null, visits: [{ days: ["Mon"], meals: ["Lunch"] }], makes: [], words: null }, "app", ch);
+      saveCook(tx, { name: "Dadi", visits: [{ days: ["Sun"], meals: ["Lunch"] }], makes: [], words: null }, "app", ch);
+    });
+    expect(sendTo(k.kit.db, null)).toEqual(["Asha", "Dadi"]);
   });
 
   it("make_plan answers send_to with its message, and its instructions say to send only to them", async () => {

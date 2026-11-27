@@ -8,7 +8,7 @@ import { addRule, commit, upsertLibrary, upsertSlot } from "./slotStore";
 import type { ModelRequest, ModelResult } from "./model";
 import { migrateOldProfile } from "./gate";
 import { routines } from "./routines";
-import { DELIVER_PROMPT, FESTIVAL_PROMPT, weeklyPlan } from "./routines/weekly-plan";
+import { DELIVER_PROMPT, FESTIVAL_PROMPT, NEWS_PROMPT, weeklyPlan } from "./routines/weekly-plan";
 import { dailyTime, reminder, REMINDER_PROMPT, scheduleTime } from "./routines/reminders";
 import { SEND_TO_LINE } from "./recipients";
 import { orderClock } from "./routines/order-clock";
@@ -84,7 +84,7 @@ describe("weekly plan", () => {
     expect(flockRefusal(k.wakes[0].message, k.wakes[0].data)).toBeNull();
     expect(k.house().plan_time).toBe("11:00");
     const { message, data } = k.wakes[0];
-    expect(message).toBe(`${DELIVER_PROMPT(true)} ${SEND_TO_LINE} ${FESTIVAL_PROMPT(MON)}`);
+    expect(message).toBe(`${NEWS_PROMPT} ${DELIVER_PROMPT(true)} ${SEND_TO_LINE} ${FESTIVAL_PROMPT(MON)}`);
     for (const banned of ["saturday", "long-life", "long life", "place_order"]) expect(message.toLowerCase()).not.toContain(banned);
     expect(data.week_start).toBe(MON);
     expect(data.send_to).toEqual(["Asha"]);
@@ -101,7 +101,7 @@ describe("weekly plan", () => {
     for (const said of ["Mon 23 Nov to Sun 29 Nov", "people's names in `family`", "`observances`", "calendar or search tool", "Want any changes?", "Always as a question", "Never change the plan", "No such day: send nothing more"])
       expect(p).toContain(said);
     expect(p).not.toContain("\u2014");
-    expect((DELIVER_PROMPT(true) + FESTIVAL_PROMPT(MON)).length).toBeLessThanOrEqual(WAKE_MESSAGE_MAX_CHARS);
+    expect(`${NEWS_PROMPT} ${DELIVER_PROMPT(true)} ${SEND_TO_LINE} ${FESTIVAL_PROMPT(MON)}`.length).toBeLessThanOrEqual(WAKE_MESSAGE_MAX_CHARS);
   });
 
   it("a run on a Monday plans the week after", async () => {

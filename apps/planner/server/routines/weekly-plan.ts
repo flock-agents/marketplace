@@ -26,6 +26,12 @@ const STRUCTURE_PROFILE = (weekStart: string): string => "Structure the family p
 export const DELIVER_PROMPT = (intro: boolean): string =>
   `Send this message to the family word for word: \`message\` in the data below. ${weekSendText(intro)} Plan nothing and change nothing: the week is already saved.`;
 
+/** The safety net of the weekly run (design 03 "After setup"): before the week goes out, the agent passes on anything new about
+ *  the family's food it heard that week and did not send yet; update plans again only the meals it changes. */
+export const NEWS_PROMPT = "First, check your memory and this week's chats for anything new about the family's food you have not passed on yet "
+  + "(a new diet, a dislike, a visit, a fast): send it to the Meal Planner's update in the family's own words. It plans again only the meals it changes. "
+  + "Then send the week as below; if update answered a `message`, send it right after, word for word.";
+
 /** The festival question (spec §5.6): not a table or a list, the agent's own judgement, always asked, never assumed. */
 export const FESTIVAL_PROMPT = (weekStart: string): string =>
   `Before ending your turn, look at the week of ${dayLabel(weekStart)} to ${dayLabel(addDays(weekStart, 6))}: if a festival or observance this family likely keeps falls in it `
@@ -54,7 +60,7 @@ export async function weeklyPlan(ctx: RoutineCtx, now: Date = new Date(), model?
     // What the festival question is judged from: the people's names and the family's own words about fasts and observances.
     const family = db.select().from(people).orderBy(asc(people.created_at)).all().filter((p) => p.active !== 0).map((p) => p.name);
     const observances = listRules(db).filter((x) => x.what === "fasting" || (x.what === "note" && !!x.days?.length)).map((x) => (x.who ? `${x.who}: ${x.quote}` : x.quote));
-    await wake(ctx, `${DELIVER_PROMPT(!!r.intro)} ${SEND_TO_LINE} ${FESTIVAL_PROMPT(weekStart)}`,
+    await wake(ctx, `${NEWS_PROMPT} ${DELIVER_PROMPT(!!r.intro)} ${SEND_TO_LINE} ${FESTIVAL_PROMPT(weekStart)}`,
       { week_start: weekStart, message: r.message, send_to: r.send_to, ...(r.intro ? { intro: r.intro } : {}), family, ...(observances.length ? { observances } : {}) });
     return;
   }

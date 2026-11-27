@@ -4,6 +4,7 @@ import { asc } from "drizzle-orm";
 import { people } from "./db/schema";
 import { getHouse, type Db } from "./family";
 import { statusHousehold } from "./setupStatus";
+import { listCooks } from "./profiles";
 
 /** The line the agent is told with a `send_to`. */
 export const SEND_TO_LINE = "Send it only to the people in `send_to`; never to visitors or guests.";
@@ -20,6 +21,7 @@ export function recipients(family: Person[], roleHolders: string[]): string[] {
 /** recipients for this app's family and the household facts Flock holds (`household`: none read, only the saved cook). */
 export function sendTo(db: Db, household: unknown): string[] {
   const family = db.select().from(people).orderBy(asc(people.created_at)).all();
-  const cook = getHouse(db).cook_name;
-  return recipients(family, [...statusHousehold(household).roleHolders, ...(cook ? [cook] : [])]);
+  // The cooks with a name (the cooks list, design: several cooks; else the house's one cook of an install from before it).
+  const cooks = [...listCooks(db).map((c) => c.name), getHouse(db).cook_name].filter((n): n is string => !!n);
+  return recipients(family, [...statusHousehold(household).roleHolders, ...cooks]);
 }

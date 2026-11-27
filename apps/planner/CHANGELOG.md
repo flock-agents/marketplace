@@ -5,8 +5,19 @@
 - Your Butler sets up your meals in your own chat: it asks the planner's own questions a few at a time, never asks again
   what you already told it ("You mentioned idli and poha for breakfast. Anything else?"), and saves your answers as you go,
   a long voice note included.
-- The first plan comes as soon as the few things it needs are known: 3 days from today, then the rest of the week after
+- Tell your Butler about food in your own words, in a voice note too: the Meal Planner works out what it means, asks only
+  the few things it still needs, and never asks twice.
+- The first plan comes as soon as the few things it needs are known: 3 days from tomorrow, then the rest of the week after
   your first thoughts on it. Plan any few days, not only a whole week.
+- Each person's food is kept once: vegetarian, eggs okay for one, an allergy and how bad it is, a health need, likes and
+  dislikes. An exception for one person never limits anyone else.
+- Something new after setup, like a visit, a fast or a new dislike, changes only the meals it touches. An allergy or a diet
+  is never changed without asking you first, and "is that for a while or for good?" is asked, never guessed.
+- Visitors: "my parents come on Friday for a week" puts them at the table those days, and their food needs hold there by
+  themselves.
+- More than one cook, with or without a name, each on their own days.
+- Dislikes no longer block a dish: it just comes less often. Rules can hold on dates or for an occasion ("no meat in Lent").
+- Every week, before the plan goes out, your Butler passes on anything new about food it heard that week.
 - The plans made while setting up fit in one WhatsApp message, and say plainly what could not be planned. How it all works
   comes once, at the end.
 - Breakfast is never left empty: a meal with none of your dishes gets a few plain ones, and you are asked what you make.
