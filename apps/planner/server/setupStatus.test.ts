@@ -136,6 +136,24 @@ describe("status from the planner's own questions", () => {
   });
 });
 
+describe("a dish of their own, for someone whose needs differ (one common menu by default)", () => {
+  const people = ["lunchWhere", "childSame", "differently"];
+  it("asked only while someone is undecided, with their names, beside the other people questions", () => {
+    expect(ids(setupStatus(snap(), TODAY))).not.toContain("ownDish");
+    const rest = ["lunchWhere", "childSame", "cook", "otherDays", "roles", "familyBreakfast", "familyLunch", "familyDinner"];
+    const s = setupStatus(snap({ undecided: ["Arjun", "Tara"], answered: rest }), TODAY);
+    expect(s.gaps.map((g) => [g.id, g.topic])).toEqual([["differently", "people"], ["ownDish", "people"]]);
+    expect(s.missing.find((m) => m.id === "ownDish")).toMatchObject({ critical: "blocks_first_task",
+      ask: "Is a different dish made for Arjun and Tara, or do they eat the family's food adjusted?" });
+  });
+
+  it("done once nobody is undecided, or answered with set_answered", () => {
+    expect(ids(setupStatus(snap({ undecided: [], answered: people }), TODAY))).not.toContain("ownDish");
+    expect(ids(setupStatus(snap({ undecided: ["Arjun"], answered: [...people, "ownDish"] }), TODAY))).not.toContain("ownDish");
+    expect(setupStatus(snap({ undecided: ["Arjun"], answered: people }), TODAY).coverage.find((c) => c.id === "ownDish")!.covered).toBeNull();
+  });
+});
+
 describe("which questions a setup chat asked", () => {
   it("by the planner's wording, by its recall form, or by its topic, only with a reply after it", () => {
     expect(askedIn(["Q: Which meals does Lakshmi make, and when does she come?", "A: breakfast and lunch, 8 am"])).toEqual(["cook"]);

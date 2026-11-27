@@ -151,7 +151,7 @@ describe("the agent's interface", () => {
   // 3.4.0: Flock's interview runner sends every setup line as written and a model reads each reply into the facts and each
   // target's payload, reading `help`. So an ask is the line a person reads, and a help speaks to that reader, not the Butler.
   it("every setup line is the exact line a person reads, and every help is how to read the reply", () => {
-    const FLOCK_VALUES = ["firstName", "inviter", "sharedApps", "appLink", "appId", "appName", "plannerId", "offerLink", "sharedAppLink", "shareQuestion", "said", "menu", "householdPeople", "householdCook", "householdMeals", "you", "cookName", "children", "lunchKnown"];
+    const FLOCK_VALUES = ["firstName", "inviter", "sharedApps", "appLink", "appId", "appName", "plannerId", "offerLink", "sharedAppLink", "shareQuestion", "said", "menu", "householdPeople", "householdCook", "householdMeals", "you", "cookName", "children", "lunchKnown", "undecided"];
     for (const q of [...setup, ...joiner]) {
       if (q.action) continue;
       expect(q.fixed, q.id).toBe(true);
@@ -215,7 +215,7 @@ describe("the agent's interface", () => {
   const first = (id: string) => setup.find((q) => q.id === id)!;
   it("the meal questions are the contract's, in its order", () => {
     expect(askedIds()).toEqual(["pain", "apps", "mainApp", "lunchWhere", "cook", "cookTime", "otherDays", "roles", "childSame", "familyBreakfast", "familyLunch", "familyDinner",
-      "childMeals", "differently", "subscriptions", "connectLater", "orderFindings", "final"]);
+      "childMeals", "differently", "ownDish", "subscriptions", "connectLater", "orderFindings", "final"]);
     for (const gone of ["people", "cookingDays", "kidsBreakfast", "kidsLunch", "kidsDinner", "adultsBreakfast", "adultsLunch", "adultsDinner", "diet", "elders", "rules", "orderIn"])
       expect(askedIds(), gone).not.toContain(gone);
     expect(first("pain").ask).toBe("What's the hardest part of meals for you? Or something else.");

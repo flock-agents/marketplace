@@ -410,6 +410,20 @@
       "core": "each person's and the home's diet, allergies and health (musts structured)"
     },
     {
+      "id": "ownDish",
+      "fixed": true,
+      "when": "undecided",
+      "ask": "Is a different dish made for {{undecided}}, or do they eat the family's food adjusted?",
+      "reask": "Does anyone get a dish of their own, or does everyone eat the family's food, adjusted?",
+      "fallback": "Is a different dish made for anyone whose food differs, or do they eat the family's food adjusted?",
+      "fills": [
+        "ownDish:text"
+      ],
+      "help": "ownDish: for each person named, whether a different dish is made for them (which meal, what) or they eat the family's food adjusted, in their words. One common menu is the default; a dish of their own only when their needs differ.",
+      "required": "first_plan",
+      "core": "for each person whose needs differ: a dish of their own, or the family's food adjusted"
+    },
+    {
       "id": "subscriptions",
       "fixed": true,
       "ask": "Does anything come on a subscription, like Country Delight or a milkman?",

@@ -23,6 +23,7 @@ import { AFTER_PLAN, QUESTIONS, type Question } from "./setupQuestions";
 import { commit, listLibrary, listRules, listSlots } from "./slotStore";
 import { listCooks, listProfiles } from "./profiles";
 import { updateState } from "./updateState";
+import { undecidedPeople } from "./mealRead";
 import { setupFocus } from "./setupFocus";
 
 // ── The answer ──
@@ -80,6 +81,7 @@ export type Snapshot = {
   planned: string[]; feedback: boolean; asks: string[];
   /** The topics whose structured core is saved (the coverage map). */ structured?: string[];
   /** Musts said only in words (an allergy or a diet no closed value fits): the topic is not covered until they are structured. */ mustsOpen?: string[];
+  /** People whose needs differ from the house's with no own dish, swap or answer yet (mealRead.ts undecidedPeople). */ undecided?: string[];
 };
 
 const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
@@ -100,6 +102,7 @@ export function holds(when: string | undefined, s: Snapshot): boolean {
       case "household.groceriesBy": return h.groceriesBy;
       case "groceryApps": return s.apps.named.length > 0 || s.apps.connected.length > 0;
       case "childDiffers": return s.childOwn.length > 0;
+      case "undecided": return !!s.undecided?.length;
       default: return false;
     }
   };
@@ -128,7 +131,7 @@ function fill(text: string, s: Snapshot, heard?: string): string | null {
   const kids = s.household.people.filter((p) => p.group === "child").map((p) => p.name);
   const values: Record<string, string | null> = {
     you: "you", heard: heard ?? null, cookName: s.household.cookName ?? "your cook", children: kids.length ? andList(kids) : null,
-    lunchKnown: lunchKnown(s.household), boughtSaid: null,
+    lunchKnown: lunchKnown(s.household), boughtSaid: null, undecided: s.undecided?.length ? andList(s.undecided) : null,
   };
   let ok = true;
   const out = text.replace(/\{\{(\w+)\}\}/g, (_, k: string) => { const v = values[k]; if (!v) ok = false; return v ?? ""; });
@@ -147,11 +150,11 @@ const WHAT: Record<string, string> = {
   roles: "Who decides the meals, and who buys the groceries",
   childSame: "Whether the children eat the family's food", familyBreakfast: "The family's breakfasts", familyLunch: "The family's lunches",
   familyDinner: "The family's dinners", childMeals: "The children's own meals and boxes", differently: "Anyone who eats differently",
-  subscriptions: "Anything on a subscription", connectLater: "Signing in to a grocery app", orderFindings: "What their orders say they buy",
+  ownDish: "Whether someone with different needs has a dish of their own", subscriptions: "Anything on a subscription", connectLater: "Signing in to a grocery app", orderFindings: "What their orders say they buy",
 };
 
 const TOPICS: Record<string, Topic> = {
-  differently: "people", childSame: "people", lunchWhere: "people",
+  differently: "people", ownDish: "people", childSame: "people", lunchWhere: "people",
   familyBreakfast: "meals", familyLunch: "meals", familyDinner: "meals", childMeals: "meals",
   cook: "cooking", cookTime: "cooking", otherDays: "cooking", roles: "cooking",
 };
@@ -339,7 +342,7 @@ export function readSnapshot(db: Db, household: unknown): Snapshot {
     ...(childOwn.length ? ["childSame", "childMeals"] : []),
     ...(profiled || rules.some((r) => !r.source) ? ["differently"] : []),
   ];
-  return { household: hh, facts, structured, mustsOpen: updateState(h).musts_open ?? [], answered: list<string>(h.setup_answered), skipped: list<string>(h.setup_skipped), heard, saved, apps: { named, connected: view.connected_apps, historyRead: Object.keys(view.history_synced).length > 0 },
+  return { household: hh, facts, structured, mustsOpen: updateState(h).musts_open ?? [], undecided: undecidedPeople(db), answered: list<string>(h.setup_answered), skipped: list<string>(h.setup_skipped), heard, saved, apps: { named, connected: view.connected_apps, historyRead: Object.keys(view.history_synced).length > 0 },
     childOwn, planned, feedback: feedbackSince(db, firstAt), asks: state.asks ?? [] };
 }
 

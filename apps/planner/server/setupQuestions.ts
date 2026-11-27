@@ -25,6 +25,7 @@ const TOPICS: Record<string, string[]> = {
   childSame: ["familys food", "what the family eats", "box for school", "box to school"],
   familyBreakfast: ["breakfast"], familyLunch: ["for lunch", "have lunch"], familyDinner: ["dinner"],
   childMeals: ["in the box", "school box", "on the plate"],
+  ownDish: ["different dish", "food adjusted", "dish of their own"],
   differently: ["eat differently", "eats differently", "allergy", "allergies", "doesnt eat", "dont eat"],
   subscriptions: ["subscription", "delivered regularly", "milkman"], connectLater: ["sign in"], orderFindings: ["your orders", "anything off"],
 };
