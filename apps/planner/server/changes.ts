@@ -360,6 +360,16 @@ export function mountChangeRoutes(hono: Hono<any>, deps: Omit<ChangeDeps, "now">
     const input: Partial<RuleInput> = {};
     if (b.hard !== undefined) input.hard = flag(b.hard, "hard");
     if (b.what !== undefined) input.what = (RULE_WHATS as readonly unknown[]).includes(b.what) ? b.what as RuleWhat : refuse(`what must be one of: ${RULE_WHATS.join(", ")}`);
+    // when (C4): { meals?, days?, from?, to?, occasion?, while_home? }, the same as slots, days, the dates and when_present.
+    if (b.when !== undefined && b.when !== null) {
+      const w = isObject(b.when) ? b.when : refuse("when must be { meals?, days?, from?, to?, occasion?, while_home? }");
+      if (w.meals !== undefined) b.slots = w.meals;
+      if (w.days !== undefined) b.days = w.days;
+      if (w.while_home !== undefined) b.when_present = w.while_home;
+      if (w.from !== undefined) input.from_date = w.from === null ? null : dateOf(w.from, "when.from");
+      if (w.to !== undefined) input.to_date = w.to === null ? null : dateOf(w.to, "when.to");
+      if (w.occasion !== undefined) input.occasion = words(w.occasion, "when.occasion");
+    }
     // who as a list (design, smaller changes): one row each, said in the same words.
     const whoList = Array.isArray(b.who) ? names(b.who, "who") : null;
     if (whoList && id) refuse("who: one person when changing a rule by its id");
@@ -374,16 +384,6 @@ export function mountChangeRoutes(hono: Hono<any>, deps: Omit<ChangeDeps, "now">
       else if (flag(b.hard, "hard") !== (input.strength === "must")) refuse("strength must is a hard rule; should and prefer are not: send one of them");
     }
     if (b.allergy !== undefined) input.allergy = b.allergy === null ? null : (ALLERGY_SEVERITIES as readonly unknown[]).includes(b.allergy) ? b.allergy as AllergySeverity : refuse(`allergy must be one of: ${ALLERGY_SEVERITIES.join(", ")}, or null`);
-    // when (C4): { meals?, days?, from?, to?, occasion?, while_home? }, the same as slots, days, the dates and when_present.
-    if (b.when !== undefined && b.when !== null) {
-      const w = isObject(b.when) ? b.when : refuse("when must be { meals?, days?, from?, to?, occasion?, while_home? }");
-      if (w.meals !== undefined) b.slots = w.meals;
-      if (w.days !== undefined) b.days = w.days;
-      if (w.while_home !== undefined) b.when_present = w.while_home;
-      if (w.from !== undefined) input.from_date = w.from === null ? null : dateOf(w.from, "when.from");
-      if (w.to !== undefined) input.to_date = w.to === null ? null : dateOf(w.to, "when.to");
-      if (w.occasion !== undefined) input.occasion = words(w.occasion, "when.occasion");
-    }
     if (b.slots !== undefined) input.slots = b.slots === null ? null : names(b.slots, "slots").map((s) => slotNamed(db, s, "slots").name);
     if (b.days !== undefined) input.days = b.days === null ? null : weekdays(b.days, "days");
     if (b.items !== undefined) {

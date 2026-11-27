@@ -571,7 +571,7 @@
     {
       "id": "planner-setup",
       "name": "Setting up meals",
-      "description": "How to set up Meal Planner with a family in chat: the planner's own questions from status, each reply read with apply_setup, the first 3-day plan, feedback, the rest of the week and the grocery apps after.",
+      "description": "How to set up Meal Planner with a family in chat: pass their words to update, ask only the gaps it returns, send the first 3-day plan from tomorrow, then take feedback.",
       "setup": true
     }
   ],
@@ -596,7 +596,7 @@
       },
       {
         "name": "status",
-        "description": "The setup's checklist: what the Meal Planner knows, what it still needs (the next 2 or 3 questions to ask, in its own words, with what was already heard), and the first task. { person?: who you are talking to }. Answers { ready, stage, known, missing: [{ id, what, critical, ask, default?, heard? }], first_task, next? }. No model call.",
+        "description": "The setup's coverage map: what the Meal Planner knows, what it still needs, and the first task. { person?: who you are talking to }. Answers { ready, stage, known, coverage: [{ id, what, required, covered }], gaps: [{ id, ask, why }] (at most 3: ask these, in their wording), missing: [{ id, what, critical, ask, default?, heard? }], first_task, next? }. No model call.",
         "use": "Every setup turn, before asking the next setup question.",
         "input": {
           "type": "object",
@@ -640,8 +640,154 @@
         }
       },
       {
+        "name": "update",
+        "description": "Pass on what the family said about food: the Meal Planner structures it, saves it, checks it and plans only the meals it changes. { updates?: [{ topic?, who?, words: their words, source?: chat | memory | household }], chat?: [{ id, who, text }]: the setup chat (or the recent chat) since the last update, with message ids, butler?: your name as it labels your lines }. Chat ids already read are skipped. Answers { saved: [plain lines], gaps: [{ id, ask, why }] (at most 3, ask these), confirm: [questions to ask first], changed: [what changed], meals?, message?, not_read_yet?: true (nothing lost; ask from gaps) }. Never structure the words yourself.",
+        "use": "Every time food comes up: a setup answer, a voice note, a new diet, a dislike, a visit, a fast, a school tiffin rule. Facts you know from memory or the household go here too, with their source.",
+        "input": {
+          "type": "object",
+          "properties": {
+            "updates": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "topic": {
+                    "type": "string",
+                    "description": "What it is about, in a word or two (\"breakfast\", \"visit\")"
+                  },
+                  "who": {
+                    "type": "string",
+                    "description": "Who it is about, by name or label"
+                  },
+                  "words": {
+                    "type": "string",
+                    "description": "What the family said, in their own words"
+                  },
+                  "source": {
+                    "type": "string",
+                    "enum": [
+                      "chat",
+                      "memory",
+                      "household"
+                    ],
+                    "description": "chat: said in this chat; memory or household: what you know from elsewhere (kept unconfirmed)"
+                  }
+                },
+                "required": [
+                  "words"
+                ],
+                "additionalProperties": false
+              },
+              "description": "What the family said, one item per fact"
+            },
+            "chat": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "description": "The message id"
+                  },
+                  "who": {
+                    "type": "string",
+                    "description": "Who wrote it: your name or the person's"
+                  },
+                  "text": {
+                    "type": "string",
+                    "description": "The message, word for word"
+                  }
+                },
+                "required": [
+                  "id",
+                  "who",
+                  "text"
+                ],
+                "additionalProperties": false
+              },
+              "description": "The chat lines since the last update, with their message ids"
+            },
+            "butler": {
+              "type": "string",
+              "description": "Your name as it labels your own lines in chat"
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      {
+        "name": "plan",
+        "description": "The setup's first meal plan, 3 days from tomorrow, saved. { from?: YYYY-MM-DD (tomorrow when left out), days?: 1 to 14 (3 when left out) }. Answers make_plan's answer: send its message word for word, only to the people in send_to.",
+        "use": "status says the first task is ready (stage first_task), or the next days of the setup's week.",
+        "input": {
+          "type": "object",
+          "properties": {
+            "from": {
+              "type": "string",
+              "description": "The first date to plan, YYYY-MM-DD"
+            },
+            "days": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 14,
+              "description": "How many days"
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      {
+        "name": "feedback",
+        "description": "What the family said about the plan: a swap, how a dish went, a meal they did not make, or a wish. { words: their words, who?: who said it, chat?: [{ id, who, text }] }. A swap changes that one meal; the rest goes through update. Answers { changed, meals, message?, confirm, gaps }: send its message word for word.",
+        "use": "The family replies to a plan: change this, we didn't make that, the dal was great, someone doesn't like karela.",
+        "input": {
+          "type": "object",
+          "properties": {
+            "words": {
+              "type": "string",
+              "description": "What they said, in their own words"
+            },
+            "who": {
+              "type": "string",
+              "description": "Who said it"
+            },
+            "chat": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "description": "The message id"
+                  },
+                  "who": {
+                    "type": "string",
+                    "description": "Who wrote it"
+                  },
+                  "text": {
+                    "type": "string",
+                    "description": "The message"
+                  }
+                },
+                "required": [
+                  "id",
+                  "who",
+                  "text"
+                ],
+                "additionalProperties": false
+              },
+              "description": "The chat lines since the last update"
+            }
+          },
+          "required": [
+            "words"
+          ],
+          "additionalProperties": false
+        }
+      },
+      {
         "name": "set_person",
-        "description": "Add or change one person who eats at home, found by name. { name, relationship?, group?: child | adult | elder, portions?, diet?, allergies?, dislikes?, targets?, usually_home?: false for someone in the family who visits (grandparents), at a meal only on the days they are added, note?, remove?: true }. a new person with no group is an adult (a label like \"Parents\" is fine). Keep portions, diet and the rest in the family's own words. Only the fields you send change; null clears one; remove: true takes the person out of the family.",
+        "description": "Add or change one person who eats at home, found by name. { name, relationship?, group?: child | adult | elder, portions?, diet?, allergies?, dislikes?, targets?, usually_home?: false for someone in the family who visits (grandparents), at a meal only on the days they are added, home?: usually | visits (the same), label?: how the family names them before a name (\"Parents\"), note?, remove?: true }. a new person with no group is an adult (a label like \"Parents\" is fine). Keep portions, diet and the rest in the family's own words. Only the fields you send change; null clears one; remove: true takes the person out of the family.",
         "use": "Someone who eats at home was named, or something about them changed: diet, allergies, portions, dislikes.",
         "input": {
           "type": "object",
@@ -722,6 +868,25 @@
                 "null"
               ],
               "description": "false: in the family but not usually home (visits); they are at a meal only on days it adds them"
+            },
+            "home": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "enum": [
+                "usually",
+                "visits",
+                null
+              ],
+              "description": "usually: lives at home; visits: at a meal only on the days a stay or a day adds them"
+            },
+            "label": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "How the family names them before a name is known (\"Parents\")"
             }
           },
           "required": [
@@ -1288,7 +1453,7 @@
       },
       {
         "name": "set_rule",
-        "description": "Add, change or take away a food rule (an allergy, no onion and garlic, millets twice a week for one person). { id?: the rule's id (to change or take away one; read the rules table), hard?: true for one always kept, what?: veg | egg | no_eggs | avoid | only | swap | require | fasting | cap | note, who?: a person (none: everyone), slots?: [slot names], days?: [\"Mon\", ...], items?: [tags, like \"onion_garlic\", \"peanut\", \"white_rice\"], to?: what a swap puts in place, frequency?: soft only, sometimes | usually | rarely | \"<n>/week\", per_meal?: dishes a meal (cap), fasting_food?: [what they eat when fasting], when_present?: [names]: the rule holds only at meals where one of them is (\"no eggs when my parents are here\"), quote?: the family's own words (needed for a new rule), remove?: true }. Saved and answered at once, with no model call: the planned meals from today on that it may change come back as stale. Answers { ok, rule, replanned: [], stale?: [{ date, slot, why }], replan? }: once all of the family's changes are saved, one make_plan { meals: stale } (every change's stale meals together) plans them again and answers the message to send.",
+        "description": "Add, change or take away a food rule (an allergy, no onion and garlic, millets twice a week for one person). { id?: the rule's id (to change or take away one; read the rules table), hard?: true for one always kept (or strength), what?: veg | egg | no_eggs | avoid | only | swap | require | fasting | cap | note, who?: a person or a list of them (none: everyone), strength?: must | should | prefer, allergy?: severe | mild, when?: { meals?, days?, from?, to?, occasion?, while_home? }, slots?: [slot names], days?: [\"Mon\", ...], items?: [tags, like \"onion_garlic\", \"peanut\", \"white_rice\"], to?: what a swap puts in place, frequency?: soft only, sometimes | usually | rarely | \"<n>/week\", per_meal?: dishes a meal (cap), fasting_food?: [what they eat when fasting], when_present?: [names]: the rule holds only at meals where one of them is (\"no eggs when my parents are here\"), quote?: the family's own words (needed for a new rule), remove?: true }. Saved and answered at once, with no model call: the planned meals from today on that it may change come back as stale. Answers { ok, rule, replanned: [], stale?: [{ date, slot, why }], replan? }: once all of the family's changes are saved, one make_plan { meals: stale } (every change's stale meals together) plans them again and answers the message to send.",
         "use": "A food rule is said, changed or dropped: a diet, an allergy, no onion and garlic, a fast, a wish like millets twice a week.",
         "input": {
           "type": "object",
@@ -1320,9 +1485,13 @@
             "who": {
               "type": [
                 "string",
+                "array",
                 "null"
               ],
-              "description": "One person at home (none: everyone)"
+              "items": {
+                "type": "string"
+              },
+              "description": "One person, or a list of people (one rule each); none: everyone"
             },
             "slots": {
               "type": [
@@ -1412,6 +1581,76 @@
                 "type": "string"
               },
               "description": "Names: the rule holds only at meals where one of them is there"
+            },
+            "strength": {
+              "type": "string",
+              "enum": [
+                "must",
+                "should",
+                "prefer"
+              ],
+              "description": "must: always kept; should: kept unless nothing else fits; prefer: only weighs the plan's choices"
+            },
+            "allergy": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "enum": [
+                "severe",
+                "mild",
+                null
+              ],
+              "description": "The rule is an allergy, with how severe"
+            },
+            "when": {
+              "type": "object",
+              "properties": {
+                "meals": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "Only these meals"
+                },
+                "days": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "enum": [
+                      "Mon",
+                      "Tue",
+                      "Wed",
+                      "Thu",
+                      "Fri",
+                      "Sat",
+                      "Sun"
+                    ]
+                  },
+                  "description": "Only these weekdays"
+                },
+                "from": {
+                  "type": "string",
+                  "description": "From this date, YYYY-MM-DD"
+                },
+                "to": {
+                  "type": "string",
+                  "description": "Up to this date, YYYY-MM-DD"
+                },
+                "occasion": {
+                  "type": "string",
+                  "description": "The occasion in their words (\"Navratri\"); kept only on the dates given"
+                },
+                "while_home": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "Only while one of these people is at the meal"
+                }
+              },
+              "additionalProperties": false,
+              "description": "When it holds"
             }
           },
           "additionalProperties": false
@@ -2595,7 +2834,15 @@
     "setup": {
       "status": "status",
       "skill": "planner-setup",
-      "read": "apply_setup"
+      "read": "apply_setup",
+      "update": "update",
+      "tools": [
+        "status",
+        "update",
+        "plan",
+        "feedback",
+        "set_answered"
+      ]
     },
     "instructions": "Meal Planner owns this family's people, meals, the items they buy, their carts and recipes. Read the app before you answer and change it only through its operations, then tell the family what the app now says. A routine wake (the Sunday plan, the 15:00 and 19:00 reminders) names its own steps. What the app writes for the family (a plan's message and intro, a reminder's text, an order's message) is sent word for word. Nothing is ordered until the family replies or taps Order: \"Order my <App> cart\" is that yes. Setting up: follow the planner-setup skill and status. Call guide when unsure which operation fits. Save the family's own words; never fill anything from guesses. A shared reel plus \"save this\" is a save_recipe call; for a dish it is also its video (set_dish_video). How a meal went is rate_dishes."
   }
