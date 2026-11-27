@@ -2,7 +2,7 @@
 // it, and scores "does this look like this family's week" 1–5 on five axes. Pairwise mode: two weeks for the same family,
 // shown in a fixed per-household random order, and which fits better.
 import { chatJson } from "./model";
-import type { Household } from "./truth";
+import type { Household, TruthTemplate } from "./truth";
 
 export const DEFAULT_JUDGE = "anthropic/claude-sonnet-5.5";
 /** The second vendor's judge (spec §8: blind judges from two vendors); --judge-models overrides both. */
@@ -10,8 +10,12 @@ export const DEFAULT_JUDGES = [DEFAULT_JUDGE, "openai/gpt-5"];
 export const AXES = ["fits_dishes", "meal_shape", "variety", "per_person", "overall"] as const;
 export type JudgeScore = Record<(typeof AXES)[number], number> & { worst: string };
 
-/** The family as a judge needs it: who, who cooks, each slot with its people and days, who is away when, the rules, what
- *  each slot's meals looked like (the seed) and their dishes per slot. */
+/** The family as a judge needs it: who, who cooks, each slot with its people and days, who is away when, the rules, each
+ *  slot's meals (their kinds of food, with how often) and their dishes per slot. */
+/** One meal in words: "rice + sambar (Tomato rasam) + curd [2/week]"; a linked part as "the Lunch's sabzi". */
+const mealText = (tp: TruthTemplate) => `${tp.parts.map((p) => ("items" in p ? p.items.join(" or ") : "from" in p ? `the ${p.from}'s ${p.kind?.toLowerCase() ?? "plate"}`
+  : `${(p.words ?? p.sub ?? p.kind).toLowerCase()}${p.dish ? ` (${p.dish})` : ""}`)).join(" + ")}${tp.share ? ` [${tp.share}]` : ""}${tp.days?.length ? ` [on ${tp.days.join(", ")}]` : ""}`;
+
 export function familyText(h: Household): string {
   const t = h.truth;
   const dish = (d: (typeof t.library)[number]) => `${d.name}${d.frequency ? ` [${d.frequency}]` : ""}${d.days ? ` [on ${d.days.join(", ")}]` : ""}`;
@@ -24,18 +28,18 @@ export function familyText(h: Household): string {
     ...t.away.map((a) => `${a.person} is not at ${a.slots.join(", ")} on ${a.days.join(", ")}.`),
     `Food rules: ${t.rules.filter((r) => r.hard).map((r) => r.title).join("; ") || "none"}.`,
     ...(t.rules.some((r) => !r.hard) ? [`Preferences: ${t.rules.filter((r) => !r.hard).map((r) => `${r.title}${r.frequency ? ` (${r.frequency})` : ""}`).join("; ")}.`] : []),
-    `Their past meals per slot: ${[...new Set(t.seed.map((r) => r.slot))].map((s) => `${s}: ${t.seed.filter((r) => r.slot === s).map((r) => `"${r.dishes.join(", ")}"`).join("; ")}`).join(". ")}.`,
+    `Their meals per slot: ${t.meals.map((m) => `${m.slot}: ${m.templates.map(mealText).join("; ")}`).join(". ")}.`,
     `Their dishes: ${slots.map((s) => `${s.name}: ${t.library.filter((d) => d.slot === s.name).map(dish).join(", ")}`).join(". ")}.`,
     ...t.judgeNotes.map((n) => `Note: ${n}`),
   ].join("\n");
 }
 
 const SYSTEM = `You judge a week's meal plan for one Indian family. You get the family (people, who cooks, their meal slots with who eats
-at each, their food rules, their past meals per slot, their own dishes) and the week planned for them: each slot of each
+at each, their food rules, their meals per slot, their own dishes) and the week planned for them: each slot of each
 day with, in brackets, who it is for, then its dishes. Judge only whether this looks like THIS family's week, as the family would see it.
 Score each 1-5 (5: they would accept it as is; 3: usable with several changes; 1: they would reject it):
 - fits_dishes: built from their own dishes and their kind of food, not generic or another region's.
-- meal_shape: each meal shaped like their past meals of that slot (their parts and staple, a light or full breakfast as they eat it).
+- meal_shape: each meal shaped like their meals of that slot (their parts and staple, a light or full breakfast as they eat it).
 - variety: sensible rotation, no main dish too often, occasional dishes occasional, day-bound dishes on their days.
 - per_person: the right people at each slot (office lunches, fasts, guests, stays); each person's own slot and rules kept; fasts and allergies kept.
 - overall: would they use this week.
@@ -60,7 +64,7 @@ export async function judgeWeek(h: Household, week: string, model = DEFAULT_JUDG
 }
 
 const PAIR = `You compare two week meal plans (A and B) made for the same Indian family. You get the family (people, who cooks,
-their slots, rules, their past meals per slot, their dishes) and both weeks. Which week would this family rather have?
+their slots, rules, their meals per slot, their dishes) and both weeks. Which week would this family rather have?
 Weigh: their own dishes and meal shape, every person fed and rules kept, sensible variety. Answer JSON only:
 {"better": "A" | "B" | "tie", "why": "<under 30 words>"}`;
 

@@ -1,7 +1,7 @@
 // 12 (held out). A Bengali–Marwari home: the wife and daughter eat fish (their own add-on at dinner, twice a week), the
 // husband and his diabetic father are vegetarian; the father's own millet rotis at night (never rice), no sugar; a cook
 // Mon–Sat; the daughter's tiffin; the wife's mother stays the weekend. Not used for tuning: run only with --heldout.
-import { avoid, dish, mains, MON_SAT, note, SCHOOL, type Household } from "../../lib/truth";
+import { avoid, dish, kindPart, mains, MON_SAT, note, SCHOOL, tpl, type Household } from "../../lib/truth";
 
 const OP = "Omprakash";
 export const h12: Household = {
@@ -49,11 +49,11 @@ export const h12: Household = {
     ],
     away: [{ person: "Mili", slots: ["Lunch"], days: SCHOOL }],
     library: [
-      ...dish("Poha", ["Breakfast"]), ...dish("Besan chilla", ["Breakfast"]), ...dish("Toast", ["Breakfast"]),
+      // Named dishes only: poha, toast, sandwich, pasta, rice, dal, roti, sabzi and kadhi are their words for parts.
+      ...dish("Besan chilla", ["Breakfast"]),
       ...dish("Luchi", ["Breakfast"], { days: ["Sun"] }), ...dish("Cholar dal", ["Breakfast"], { days: ["Sun"] }),
-      ...dish("Sandwich", ["Mili's tiffin"]), ...dish("Paratha roll", ["Mili's tiffin"], { kind: "Roll" }), ...dish("Pasta", ["Mili's tiffin"], { days: ["Fri"] }),
-      ...dish("Rice", ["Lunch"]), ...dish("Dal", ["Lunch", "Dinner"]), ...dish("Aloo posto", ["Lunch"]), ...dish("Gatte ki sabzi", ["Lunch"], { contains: ["dairy"] }),
-      ...dish("Roti", ["Lunch", "Dinner"]), ...dish("Kadhi", ["Lunch"], { frequency: "sometimes" }),
+      ...dish("Paratha roll", ["Mili's tiffin"], { kind: "Roll" }),
+      ...dish("Aloo posto", ["Lunch"]), ...dish("Gatte ki sabzi", ["Lunch"], { contains: ["dairy"] }),
       ...dish("Aloo posto", ["Dinner"], { unsaid: true }), ...dish("Gatte ki sabzi", ["Dinner"], { unsaid: true, contains: ["dairy"] }),
       ...dish("Macher jhol", ["Debjani and Mili's fish"], { frequency: "2/week" }),
       ...dish("Bajra roti", ["Papaji's dinner"]), ...dish("Jowar roti", ["Papaji's dinner"]),
@@ -67,15 +67,17 @@ export const h12: Household = {
       note("less_salt_op", "less salt for Omprakash", OP, /salt/i),
       note("less_spicy_tara", "less spicy for Mili", "Mili", /spic/i),
     ],
-    seed: [
-      { slot: "Breakfast", dishes: ["Poha"] }, { slot: "Breakfast", dishes: ["Besan chilla"] }, { slot: "Breakfast", dishes: ["Toast"] }, { slot: "Breakfast", dishes: ["Luchi", "Cholar dal"] },
-      { slot: "Mili's tiffin", dishes: ["Sandwich"] }, { slot: "Mili's tiffin", dishes: ["Paratha roll"] }, { slot: "Mili's tiffin", dishes: ["Pasta"] },
-      { slot: "Lunch", dishes: ["Rice", "Dal", "Aloo posto", "Roti"] }, { slot: "Lunch", dishes: ["Rice", "Dal", "Gatte ki sabzi", "Roti"] }, { slot: "Lunch", dishes: ["Rice", "Kadhi", "Roti"] },
-      { slot: "Dinner", dishes: ["Roti", "Dal", "Gatte ki sabzi"] }, { slot: "Dinner", dishes: ["Roti", "Dal", "Aloo posto"] },
-      { slot: "Debjani and Mili's fish", dishes: ["Macher jhol"] }, { slot: "Papaji's dinner", dishes: ["Bajra roti"] }, { slot: "Papaji's dinner", dishes: ["Jowar roti"] },
-    ],
     week: [{ kind: "stay", person: "Shefali", days: ["Fri", "Sat", "Sun"], dated: { person: "Shefali", what: "Debjani's mother staying for the weekend", from: "2026-12-04", to: "2026-12-06" } }],
-    cuisines: ["bengal", "rajasthan"], cuisinesAlso: ["east", "north", "west", "continental"],
+    cuisines: ["bengal", "rajasthan"],
+    meals: [
+      { slot: "Breakfast", templates: [tpl(["Poha"]), tpl([kindPart("Chilla", { dish: "Besan chilla" })]), tpl(["Toast"]),
+        tpl([kindPart("Puri", { dish: "Luchi" }), kindPart("Dal/Bengali dal", { dish: "Cholar dal" })], { days: ["Sun"] })] },
+      { slot: "Mili's tiffin", templates: [tpl(["Sandwich"]), tpl(["Roll"]), tpl(["Pasta"], { days: ["Fri"] })] },
+      { slot: "Lunch", templates: [tpl(["Rice", "Roti", "Dal", kindPart("Sabzi", { words: "a sabzi" })]), tpl(["Rice", "Roti", "Rice curry/Kadhi"], "sometimes")] },
+      { slot: "Dinner", templates: [tpl(["Roti", "Dal", "Sabzi"])] },
+      { slot: "Debjani and Mili's fish", templates: [tpl([kindPart("Fish & seafood/Fish curry", { dish: "Macher jhol" })], "2/week")] },
+      { slot: "Papaji's dinner", templates: [tpl([kindPart("Bhakri", { words: "bajra or jowar roti" })])] },
+    ], cuisinesAlso: ["east", "north", "west", "continental"],
     judgeNotes: ["Sanjay and Omprakash vegetarian (Omprakash also no eggs); Debjani and Mili have macher jhol twice a week at dinner, as their own dish.",
       "Omprakash: diabetic, no sugar, never rice at night (bajra or jowar roti), less salt.", "No beef.", "Mili's tiffin Monday to Friday; she is not home for weekday lunch.",
       "Debjani's mother Shefali stays Friday to Sunday this week."],

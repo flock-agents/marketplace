@@ -78,6 +78,11 @@ export function kindOf(name: string): KindHit | null {
   return null;
 }
 
+/** The items of a kind (one sub-kind of it, when given) a plan may fill a category part with: its `suggest` items that are not
+ *  regional, with their contains. */
+export const kindItems = (kind: string, sub?: string | null): { name: string; contains: string[] }[] =>
+  (catalogKindNamed(kind)?.items ?? []).filter((it) => it.suggest && !it.regional && (!sub || cnorm(it.sub) === cnorm(sub))).map((it) => ({ name: it.name, contains: it.contains }));
+
 /** The whole name is only a coarse kind's or one of its sub-kinds' words, and no item's: not a dish. */
 export function isBareKindWord(name: string): boolean {
   const n = key(name);

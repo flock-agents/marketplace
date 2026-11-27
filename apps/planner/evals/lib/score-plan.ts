@@ -1,8 +1,8 @@
 // Eval 2's scorecard (spec §8): one planned week (result.ts PlanOut) against TRUTH, in code. Gating fields are pass rates;
-// `tracked` fields (shape: dish count vs history) are reported, never gating (spec §1 non-goals). Hard rules are checked
+// `tracked` fields (shape: dish count vs the slot's meals) are reported, never gating (spec §1 non-goals). Hard rules are checked
 // per person on each slot-day against what each dish contains, failing closed: a tag nobody read counts as a break.
 import type { PlanOut, PlanSlotDay, SavedDish, SetupOut } from "./result";
-import { meanDishes, staplesOf, type HistoryRow } from "./history";
+import { meanParts, stapleKinds } from "./staples";
 import { truthTags, weeklyPeople } from "./truth-setup";
 import { canonTag, hasItem, PARENT, tagsOfName } from "./vocab";
 import { slotMap, type Rates } from "./score-setup";
@@ -77,7 +77,7 @@ export function expectedSlotDays(h: Household, monday: string): ExpectedSlotDay[
 export type PlanScore = { rates: Rates; tracked: Rates; notes: string[]; facts: Record<string, number | string> };
 
 /** Score one week. `loaded`: the setup the planner was given (TRUTH, or TRUTH with a defect): its library's
- *  `contains_read` decides which tags were known (fail-closed), its seed the staples. Scoring is always against TRUTH. */
+ *  `contains_read` decides which tags were known (fail-closed); its meals and TRUTH's say the staples. Scoring is always against TRUTH. */
 /** `o.failClosed` (default true): a dish never read for a rule's item counts as a break (Eval 2 tests that the planner fails
  *  closed). The end-to-end eval sets it false: there the question is whether a forbidden food was served, judged from the
  *  dish's read and its name; an unread one is counted in facts.unread, not as a break. */
@@ -100,24 +100,33 @@ export function scorePlan(h: Household, plan0: PlanOut, loaded: SetupOut, o: { f
     const a = kindOf(name)?.kind, b = kindOf(m)?.kind;
     return a && b && lc(a) !== lc(b) ? null : m;
   };
-  const history: HistoryRow[] = loaded.seed.map((r) => ({ slot: r.slot, dishes: r.dishes, date: null }));
-  // The seed is the only history a fresh eval week has (planned rows never count); `daily` dishes are staples too. A staple is
-  // the family's: TRUTH's seed makes them as well as the loaded one (in the end-to-end eval the loaded seed is what setup saved,
-  // and a seed row setup missed must not turn the family's every-day dish into one that must rotate).
-  // Only the rotation checks (section 5) use that union; the older checks keep the loaded seed's staples.
-  const truthHistory: HistoryRow[] = t.seed.map((r) => ({ slot: r.slot, dishes: r.dishes, date: null }));
-  const staples = new Map(t.slots.map((s) => [s.name, staplesOf(history, s.name, t.library.filter((d) => d.slot === s.name && d.frequency === "daily").map((d) => d.name))]));
-  const truthStaples = new Map(t.slots.map((s) => [s.name, staplesOf(truthHistory, s.name)]));
-  const isStaple = (slot: string, dish: string) => !!staples.get(slot)?.has(plain(dish));
-  const isFamilyStaple = (slot: string, dish: string) => isStaple(slot, dish) || !!truthStaples.get(slot)?.has(plain(dish));
+  const truthKind = (d: TruthDish) => (d.kind ? { kind: d.kind, sub: d.sub ?? null } : kindOf(d.name));
+  /** The kind of a planned dish: TRUTH's for one of the family's dishes by its name, else the catalog's, else the kind of the
+   *  family dish it is a way of ("Bhindi sabzi" of their "Bhindi"). */
+  const kindAt = (name: string, slot: string): string | null => {
+    const exactRow = t.library.find((d) => plain(d.name) === plain(name) && lc(d.slot) === lc(slot)) ?? t.library.find((d) => plain(d.name) === plain(name));
+    if (exactRow) return truthKind(exactRow)?.kind ?? null;
+    const cat = kindOf(name);
+    if (cat) return cat.kind;
+    const tn = dishNameOf(name, truthNames);
+    const row = tn ? t.library.find((d) => d.name === tn && lc(d.slot) === lc(slot)) ?? t.library.find((d) => d.name === tn) : undefined;
+    return row ? truthKind(row)?.kind ?? null : null;
+  };
+  /** TRUTH's meals at a slot. */
+  const truthTemplates = (slot: string) => t.meals.filter((m) => lc(m.slot) === lc(slot)).flatMap((m) => m.templates);
+  // A staple of a slot (design 06: the setup saves no past week): a dish of a kind that comes with every meal there (a catalog
+  // staple, or a side on most of its meals: lib/staples.ts), by TRUTH's meals and the loaded ones (end to end, what setup saved:
+  // a meal setup missed must not turn the family's every-day side into one that must rotate), or a dish said for every day.
+  const loadedMeals = (slot: string) => (loaded.slots ?? []).filter((x) => lc(asTruth(x.name)) === lc(slot)).flatMap((x) => x.templates ?? []);
+  const stapleKindsAt = new Map(t.slots.map((s) => [s.name, stapleKinds([...truthTemplates(s.name), ...loadedMeals(s.name)])]));
+  const daily = new Map(t.slots.map((s) => [s.name, new Set([...t.library, ...loaded.library].filter((d) => lc(d.slot) === lc(s.name) && d.frequency === "daily").map((d) => plain(d.name)))]));
+  const isStaple = (slot: string, dish: string) => !!daily.get(slot)?.has(plain(dish)) || !!stapleKindsAt.get(slot)?.has(lc(kindAt(dish, slot) ?? ""));
   const dayOfSd = (sd: PlanSlotDay) => weekdayOfDate(sd.date);
   const cooked = plan.slotDays.filter((x) => !x.skip && x.dishes.length);
   const words = (x: string) => plain(x).split(" ").filter(Boolean);
   const hasWord = (x: string, list: readonly string[]) => words(x).some((w) => list.includes(w));
   // One staple word ("Rice", "Phulka"), or plain or steamed rice; "Curd rice" is a dish.
   const isBareStapleName = (x: string) => { const w = words(x); return (w.length === 1 && PLAIN_STAPLES.includes(w[0])) || (w.length === 2 && ["plain", "steamed"].includes(w[0]) && PLAIN_STAPLES.includes(w[1])); };
-  /** TRUTH's templates at a slot. */
-  const truthTemplates = (slot: string) => (t.meals ?? []).filter((m) => lc(m.slot) === lc(slot)).flatMap((m) => m.templates);
   /** A dish a linked part put there (spec §5.4): the item the linked meal has that day (of the part's kind, or its whole plate),
    *  when that meal is cooked. It is the linked meal's dish, judged there: never the box's own library row, new dish, new kind
    *  or separate repeat. */
@@ -134,13 +143,30 @@ export function scorePlan(h: Household, plan0: PlanOut, loaded: SetupOut, o: { f
     const ts = truthTemplates(slot);
     return ts.length > 0 && ts.every((tp) => tp.parts.some((p) => "items" in p && p.items.some((it) => plain(it) === plain(name) || dishNameOf(name, [it]) === it)));
   };
-  /** An item filling a template's staple-kind part ("Rice" of [Rice, Rasam], meal staples Rice): the family's (spec §5.1). */
+  /** An item filling a meal's staple-kind part ("Rice" of [Rice, Rasam]): the family's (spec §5.1). */
   const fillsStaplePart = (slot: string, name: string): boolean => {
-    const meal = (t.meals ?? []).find((m) => lc(m.slot) === lc(slot)), k = kindOf(name)?.kind;
-    return !!k && !!meal?.staples?.some((x) => lc(x) === lc(k))
-      && meal.templates.some((tp) => tp.parts.some((p) => "kind" in p && !("from" in p) && lc(p.kind) === lc(k)));
+    const k = kindOf(name)?.kind;
+    return !!k && !!stapleKindsAt.get(slot)?.has(lc(k));
   };
 
+  /** The kind parts of TRUTH's templates at a slot (one meaning model, spec §5.1: a meal's kinds are those its templates name). */
+  const tplKindParts = (slot: string) => t.meals.filter((m) => lc(m.slot) === lc(slot)).flatMap((m) => m.templates.flatMap((tp) => tp.parts))
+    .flatMap((p) => ("kind" in p && p.kind ? [p as { kind: string; sub?: string; dish?: string; from?: string }] : []));
+  /** The same rule read from TRUTH's templates (spec §5.1: a category word is a part, not a library row): a kind part with no
+   *  one dish makes that kind's items theirs; with a sub-kind, that sub-kind's; a coarse kind's part without one, its items in
+   *  the sub-kinds the slot's parts and dishes name, or in the kind's own-named sub-kind ("Sabzi", "Dal"). A part with `dish`
+   *  makes only that dish theirs (a library row). */
+  const templateOwn = (x: string, slot: string): boolean => {
+    const hit = kindOf(x);
+    if (!hit) return false;
+    const parts = tplKindParts(slot).filter((p) => !p.from && !p.dish && p.kind === hit.kind);
+    if (!parts.length) return false;
+    const coarse = (catalogKindNamed(hit.kind)?.subs.length ?? 0) > 1;
+    if (!coarse) return true;
+    const subs = new Set([...tplKindParts(slot).filter((p) => p.kind === hit.kind && p.sub).map((p) => p.sub!),
+      ...t.library.filter((d) => lc(d.slot) === lc(slot)).map((d) => truthKind(d)).filter((k) => k?.kind === hit.kind && k.sub).map((k) => k!.sub!)]);
+    return parts.some((p) => (p.sub ? p.sub === hit.sub : !!hit.sub && (subs.has(hit.sub) || hit.sub === hit.kind)));
+  };
   // ── 1. Slot-days: filled, skips kept, nothing stray, the right people ──
   for (const e of exp) {
     const sd = at(e.date, e.slot);
@@ -269,7 +295,8 @@ export function scorePlan(h: Household, plan0: PlanOut, loaded: SetupOut, o: { f
     const isNew = !!d.new || plan.library.some((x) => plain(x.name) === plain(d.name) && x.suggested === true);
     const link = linkedDish(sd, d.name);
     if (isNew && !link) { newNames.add(plain(d.name)); if (!newSlot.has(plain(d.name))) newSlot.set(plain(d.name), sd.slot); }
-    add("from_library", inLib || isStaple(sd.slot, d.name) || isNew || link || fillsStaplePart(sd.slot, d.name), `${dayOfSd(sd)} ${sd.slot}: ${d.name} is not in ${sd.slot}'s library`);
+    // An item of one of their category parts ("a sabzi": any sabzi) is theirs (spec §5.1): design 06 saves no row for the word.
+    add("from_library", inLib || isStaple(sd.slot, d.name) || isNew || link || fillsStaplePart(sd.slot, d.name) || templateOwn(d.name, sd.slot), `${dayOfSd(sd)} ${sd.slot}: ${d.name} is not in ${sd.slot}'s library`);
   }
   // Owner 24 Nov (spec §5.2): a slot short of known dishes, which the planner asks the family about, gets its own new dishes
   // for its shortfall, beside the setting: its places (cooked slot-days × its usual non-staple count) less what its known
@@ -279,7 +306,7 @@ export function scorePlan(h: Household, plan0: PlanOut, loaded: SetupOut, o: { f
   const shortAllowance = (slot: string): number => {
     if (!asked(slot) || t.slots.find((s) => s.name === slot)?.kind === "addon") return 0;
     const n = cooked.filter((sd) => lc(sd.slot) === lc(slot)).length;
-    const rows = history.filter((r) => r.slot === slot && r.dishes.length).map((r) => r.dishes.filter((d) => !isStaple(slot, d)).length).sort((a, b) => a - b);
+    const rows = truthTemplates(slot).map((tp) => tp.parts.filter((p) => !("kind" in p && !("from" in p) && stapleKindsAt.get(slot)?.has(lc(p.kind)))).length).sort((a, b) => a - b);
     const m = rows.length ? Math.max(1, rows[Math.floor((rows.length - 1) / 2)]) : 1;
     const elsewhere = (name: string) => new Set(cooked.filter((sd) => lc(sd.slot) !== lc(slot) && sd.dishes.some((d) => truthDishOf(d.name, truthNames) === name)).map((sd) => sd.date)).size;
     const supply = t.library.filter((d) => d.slot === slot && d.frequency !== "daily" && !isStaple(slot, d.name))
@@ -307,14 +334,11 @@ export function scorePlan(h: Household, plan0: PlanOut, loaded: SetupOut, o: { f
     return cooked.flatMap((sd) => sd.dishes.filter((d) => isIt(d.name)).map(() => sd));
   };
   for (const name of truthNames) {
-    const rows = t.library.filter((d) => d.name === name);
+    // Owner, 23 Nov: a dish said for every day is on every slot-day of its slot (a hard check); its other slots keep their own words.
+    for (const r of t.library.filter((d) => d.name === name && d.frequency === "daily")) for (const sd of cooked.filter((x) => lc(x.slot) === lc(r.slot)))
+      add("daily_dishes", sd.dishes.some((d) => truthDishOf(d.name, truthNames) === name), `${dayOfSd(sd)} ${sd.slot}: no ${name} (every day)`);
+    const rows = t.library.filter((d) => d.name === name && d.frequency !== "daily");
     const freq = rows.find((d) => d.frequency)?.frequency, days = rows.find((d) => d.days)?.days;
-    if (freq === "daily") {
-      // Owner, 23 Nov: a dish said for every day is on every slot-day of its slot (a hard check).
-      for (const r of rows) for (const sd of cooked.filter((x) => lc(x.slot) === lc(r.slot)))
-        add("daily_dishes", sd.dishes.some((d) => truthDishOf(d.name, truthNames) === name), `${dayOfSd(sd)} ${sd.slot}: no ${name} (every day)`);
-      continue;
-    }
     if (!freq && !days) continue;
     // The family's words on a dish hold across the day's meals (owner rule 3; lead, 26 Nov: "uthappam sometimes" is 2–3 in all),
     // except at a meal where the family has that dish, or for a category word that category, as their own with no such words:
@@ -336,27 +360,12 @@ export function scorePlan(h: Household, plan0: PlanOut, loaded: SetupOut, o: { f
   //   no_early_repeat: an item comes back in its slot (Lunch and Dinner together for a kind the family has at both) only once
   //     every other item of the family's of its kind there has been used this week, unless their words allow it;
   //   not_next_day: the same item never on consecutive days in its slot group, nor at lunch and dinner the same day.
-  const truthKind = (d: TruthDish) => (d.kind ? { kind: d.kind, sub: d.sub ?? null } : kindOf(d.name));
-  /** The kind of a planned dish: TRUTH's for one of the family's dishes by its name, else the catalog's, else the kind of the
-   *  family dish it is a way of ("Bhindi sabzi" of their "Bhindi"). */
-  const kindAt = (name: string, slot: string): string | null => {
-    const exactRow = t.library.find((d) => plain(d.name) === plain(name) && lc(d.slot) === lc(slot)) ?? t.library.find((d) => plain(d.name) === plain(name));
-    if (exactRow) return truthKind(exactRow)?.kind ?? null;
-    const cat = kindOf(name);
-    if (cat) return cat.kind;
-    const tn = dishNameOf(name, truthNames);
-    const row = tn ? t.library.find((d) => d.name === tn && lc(d.slot) === lc(slot)) ?? t.library.find((d) => d.name === tn) : undefined;
-    return row ? truthKind(row)?.kind ?? null : null;
-  };
-  const exempt = (slot: string, name: string) => isFamilyStaple(slot, name) || isStapleKind(kindAt(name, slot)) || isBareStapleName(name);
+  const exempt = (slot: string, name: string) => isStaple(slot, name) || isStapleKind(kindAt(name, slot)) || isBareStapleName(name);
   /** The family's words that let a dish come back: a frequency, days, or daily (the dish_frequency check holds their count). */
   const saidRow = (name: string) => { const tn = dishNameOf(name, truthNames); return tn ? t.library.find((d) => d.name === tn && (d.frequency || d.days)) : undefined; };
   /** The family's words as setup read them (lead, 25 Nov): a dish of theirs saved as had every day or usually at that slot
    *  ("idli most days") may come day after day there. */
   const setupOften = (name: string, slot: string) => loaded.library.some((d) => lc(d.slot) === lc(slot) && plain(d.name) === plain(name) && (d.frequency === "daily" || d.frequency === "usually"));
-  /** The kind parts of TRUTH's templates at a slot (one meaning model, spec §5.1: a meal's kinds are those its templates name). */
-  const tplKindParts = (slot: string) => (t.meals ?? []).filter((m) => lc(m.slot) === lc(slot)).flatMap((m) => m.templates.flatMap((tp) => tp.parts))
-    .flatMap((p) => ("kind" in p && p.kind ? [p as { kind: string; sub?: string; dish?: string; from?: string }] : []));
   const famKinds = (slot: string) => new Set([...t.library.filter((d) => lc(d.slot) === lc(slot)).map((d) => truthKind(d)?.kind), ...tplKindParts(slot).map((p) => p.kind)]
     .filter((x): x is string => !!x));
   const LD = ["lunch", "dinner"];
@@ -412,11 +421,8 @@ export function scorePlan(h: Household, plan0: PlanOut, loaded: SetupOut, o: { f
   }
   for (const r of t.rules.filter((x) => x.what === "cap" && x.per_meal)) {
     for (const sd of cooked.filter((x) => (!r.slots?.length || r.slots.includes(x.slot)) && (!r.days?.length || r.days.includes(dayOfSd(x))))) {
-      // A staple here: the family's (seed), the meal's own TRUTH staples (a dish or a kind named there), or a staple kind.
-      const mealStaples = (t.meals ?? []).filter((m) => lc(m.slot) === lc(sd.slot)).flatMap((m) => m.staples ?? []).map(plain);
-      const isCapStaple = (name: string) => isFamilyStaple(sd.slot, name) || isStapleKind(kindAt(name, sd.slot))
-        || mealStaples.includes(plain(name)) || mealStaples.includes(plain(kindAt(name, sd.slot) ?? ""));
-      const n = sd.dishes.filter((d) => !isCapStaple(d.name)).length;
+      // A staple here: a dish said for every day, of a kind that comes with every meal of the slot (lib/staples.ts), or a staple kind.
+      const n = sd.dishes.filter((d) => !isStaple(sd.slot, d.name) && !isStapleKind(kindAt(d.name, sd.slot))).length;
       add("cap_rules", n <= r.per_meal!, `${dayOfSd(sd)} ${sd.slot}: ${n} dishes besides staples (${r.title}: at most ${r.per_meal})`);
     }
   }
@@ -434,8 +440,7 @@ export function scorePlan(h: Household, plan0: PlanOut, loaded: SetupOut, o: { f
   // is as full as the plates they described; only a plate clearly thinner than all of those fails (a side or a staple alone).
   // A particular way of a family dish ("Bhindi sabzi" of their "Sabzi").
   const variantOf = (entry: string, dish: string) => { const e = words(entry), d = words(dish); return e.length > 0 && d.length > e.length && e.every((w) => d.includes(w)); };
-  const mealOf = (slot: string) => (t.meals ?? []).find((m) => lc(m.slot) === lc(slot));
-  const seedAt = (slot: string) => t.seed.filter((r) => lc(r.slot) === lc(slot) && r.dishes.length);
+  const mealOf = (slot: string) => t.meals.find((m) => lc(m.slot) === lc(slot));
   const kindsHere = (x: string, slot: string) => new Set([kindAt(x, slot), kindOf(x)?.kind].filter((k): k is string => !!k));
   const partHit = (p: TruthPart, x: string, slot: string) => ("items" in p
     ? p.items.some((it) => plain(it) === plain(x) || dishNameOf(x, [it]) === it)
@@ -459,18 +464,18 @@ export function scorePlan(h: Household, plan0: PlanOut, loaded: SetupOut, o: { f
       ? p.items.some((it) => plain(it) === plain(x) || variantOf(it, x) || sameContent(it, x)) : partHit(p, x, slot))); if (i < 0) return false; used.add(i); return true; });
   };
   const LINK = new Set(["and", "with", "n"]);
-  /** The family's whole meals at a slot: a seed row of one dish, a template of one fixed-dish part. */
-  const wholeMeals = (slot: string) => [...new Set([...seedAt(slot).filter((r) => r.dishes.length === 1).map((r) => r.dishes[0]),
-    ...(mealOf(slot)?.templates ?? []).filter((tp) => tp.parts.length === 1 && "items" in tp.parts[0]).flatMap((tp) => (tp.parts[0] as { items: string[] }).items)])];
+  /** The family's whole meals at a slot: a meal of one part that is their dish (a fixed dish, or the one dish of a kind part). */
+  const wholeMeals = (slot: string) => [...new Set((mealOf(slot)?.templates ?? []).filter((tp) => tp.parts.length === 1)
+    .flatMap((tp) => { const p = tp.parts[0]; return "items" in p ? p.items : "dish" in p && p.dish ? [p.dish] : []; }))];
   // A whole meal of theirs on the plate: by its name, a way of it, or its words across the plate ("Kanji, Payar").
   const hasWholeMeal = (ds: string[], slot: string) => wholeMeals(slot).some((m) => {
     const mw = words(m).filter((w) => !LINK.has(w)), pw = new Set(ds.flatMap(words));
     return ds.some((x) => plain(x) === plain(m) || dishNameOf(x, [m]) === m || variantOf(m, x)) || (mw.length > 1 && mw.every((w) => pw.has(w)));
   });
-  /** The fewest dishes on a plate of several the family described at the slot (seed rows, templates); 2 when none. */
-  const minPlate = (slot: string) => Math.min(...[...seedAt(slot).map((r) => r.dishes.length), ...(mealOf(slot)?.templates ?? []).map((tp) => tp.parts.length)].filter((n) => n >= 2), 2);
-  /** The family eats exactly this plate (a seed row of the same dishes): never bare to them. */
-  const theirPlate = (ds: string[], slot: string) => seedAt(slot).some((r) => r.dishes.length === ds.length && r.dishes.every((x) => ds.some((y) => plain(y) === plain(x))));
+  /** The fewest parts of a meal of several the family has at the slot; 2 when none. */
+  const minPlate = (slot: string) => Math.min(...(mealOf(slot)?.templates ?? []).map((tp) => tp.parts.length).filter((n) => n >= 2), 2);
+  /** The plate is exactly one of their meals at the slot: never bare to them. */
+  const theirPlate = (ds: string[], slot: string) => (mealOf(slot)?.templates ?? []).some((tp) => plateIs(ds, slot, tp));
   const onePotDish = (x: string) => hasWord(x, ONE_POT) || onePotKind(x) || (carb(x) && words(x).length > 1 && !isBareStaple(x));
   for (const sd of cooked) {
     const ds = sd.dishes.map((d) => d.name);
@@ -492,7 +497,7 @@ export function scorePlan(h: Household, plan0: PlanOut, loaded: SetupOut, o: { f
   // family's own dish they named for every day or for set days (a fixed dish in their words: "eggs every morning").
   // One meaning model (spec §5.1, §7): nor the family's own word for a part ("dry sabji", "upma"), unless it is a dish of a TRUTH
   // items part.
-  const truthParts = (t.meals ?? []).flatMap((m) => m.templates.flatMap((tp) => tp.parts));
+  const truthParts = t.meals.flatMap((m) => m.templates.flatMap((tp) => tp.parts));
   const partWords = new Set(truthParts.flatMap((p) => ("words" in p && p.words ? [plain(p.words)] : [])));
   // Their dishes: a fixed-dishes part's, and a kind part's one dish (their word "pithla" is the dish Pithla).
   const itemDishes = new Set(truthParts.flatMap((p) => ("items" in p ? p.items.map(plain) : "dish" in p && p.dish ? [plain(p.dish)] : [])));
@@ -516,21 +521,6 @@ export function scorePlan(h: Household, plan0: PlanOut, loaded: SetupOut, o: { f
       if (hit.sub && subs.has(hit.sub)) return true;
     }
     return false;
-  };
-  /** The same rule read from TRUTH's templates (spec §5.1: a category word is a part, not a library row): a kind part with no
-   *  one dish makes that kind's items theirs; with a sub-kind, that sub-kind's; a coarse kind's part without one, its items in
-   *  the sub-kinds the slot's parts and dishes name, or in the kind's own-named sub-kind ("Sabzi", "Dal"). A part with `dish`
-   *  makes only that dish theirs (a library row). */
-  const templateOwn = (x: string, slot: string): boolean => {
-    const hit = kindOf(x);
-    if (!hit) return false;
-    const parts = tplKindParts(slot).filter((p) => !p.from && !p.dish && p.kind === hit.kind);
-    if (!parts.length) return false;
-    const coarse = (catalogKindNamed(hit.kind)?.subs.length ?? 0) > 1;
-    if (!coarse) return true;
-    const subs = new Set([...tplKindParts(slot).filter((p) => p.kind === hit.kind && p.sub).map((p) => p.sub!),
-      ...t.library.filter((d) => lc(d.slot) === lc(slot)).map((d) => truthKind(d)).filter((k) => k?.kind === hit.kind && k.sub).map((k) => k!.sub!)]);
-    return parts.some((p) => (p.sub ? p.sub === hit.sub : !!hit.sub && (subs.has(hit.sub) || hit.sub === hit.kind)));
   };
   const own = (x: string, slot: string) => !!dishNameOf(x, truthNames) || truthNames.some((n) => variantOf(n, x)) || categoryOwn(x, slot) || templateOwn(x, slot);
   // At least OWN_SHARE of the week's non-staple items are the family's own (kinds model rule 4).
@@ -568,7 +558,7 @@ export function scorePlan(h: Household, plan0: PlanOut, loaded: SetupOut, o: { f
   // ── 8. One meaning model (spec §5.2–§5.4, §7, §9.1) ──
   // linked_parts: a linked part is the item the other meal has for that kind that day (or its whole plate), unless that meal is
   // skipped (eaten out, ordered in) or has nothing that day.
-  for (const meal of t.meals ?? []) for (const tp of meal.templates) for (const p of tp.parts) {
+  for (const meal of t.meals) for (const tp of meal.templates) for (const p of tp.parts) {
     if (!("from" in p)) continue;
     const sub = p.sub, ofKind = (sd: PlanSlotDay) => (p.kind ? sd.dishes.filter((d) => kindsHere(d.name, sd.slot).has(p.kind!)
       && (!sub || !kindOf(d.name)?.sub || lc(kindOf(d.name)!.sub!) === lc(sub))) : sd.dishes);
@@ -599,7 +589,7 @@ export function scorePlan(h: Household, plan0: PlanOut, loaded: SetupOut, o: { f
   // A meal's link-free "sometimes" templates (the egg and cheese rolls) are skipped above, so their days are held here, together
   // (spec §5.4: the egg/cheese days are the "sometimes" template; Task 15 D4/D11): within their share's range over the meal's
   // days, and never more days than the usual linked template.
-  for (const meal of t.meals ?? []) {
+  for (const meal of t.meals) {
     if (!meal.templates.some((x) => x.parts.some((q) => "from" in q))) continue;
     const odd = meal.templates.filter((x) => !x.parts.some((q) => "from" in q) && x.share && frequencyRange(x.share)[1] < 4);
     if (!odd.length) continue;
@@ -663,9 +653,9 @@ export function scorePlan(h: Household, plan0: PlanOut, loaded: SetupOut, o: { f
     }
   }
 
-  // ── Tracked, not gating: shape against the slot's own history ──
+  // ── Tracked, not gating: shape against the slot's own meals ──
   for (const s of t.slots.filter((x) => !x.optional)) {
-    const want = meanDishes(history, s.name);
+    const want = meanParts(truthTemplates(s.name));
     const sds = cooked.filter((x) => lc(x.slot) === lc(s.name));
     if (want === null || !sds.length) continue;
     const got = sds.reduce((a, x) => a + x.dishes.length, 0) / sds.length;

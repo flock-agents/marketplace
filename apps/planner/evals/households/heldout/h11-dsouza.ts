@@ -1,7 +1,7 @@
 // 11 (held out). A young couple with no cook: his office days alternate weeks (Mon+Wed / Tue+Thu, canteen lunch), so his
 // weekday lunch can't be told from a weekly pattern; non-veg and eggs only on weekends; she is lactose intolerant; he wants
 // millets (a count, corrected); Friday dinner ordered in; his brother stays the weekend. Not used for tuning: --heldout.
-import { avoid, dish, mains, SCHOOL, WEEK, type Household } from "../../lib/truth";
+import { avoid, dish, kindPart, mains, SCHOOL, tpl, WEEK, type Household } from "../../lib/truth";
 
 export const h11: Household = {
   id: "h11-dsouza", title: "Couple, alternate-week office days, non-veg weekends only, lactose intolerant",
@@ -41,25 +41,27 @@ export const h11: Household = {
     away: [],
     lunchUnclear: ["Vikram"],
     library: [
-      ...dish("Poha", ["Breakfast"]), ...dish("Upma", ["Breakfast"]), ...dish("Ragi dosa", ["Breakfast"]), ...dish("Besan chilla", ["Breakfast"]),
+      // Named dishes only: poha, upma, dal, rice, sabzi, salad, roti and fish fry are their words for parts.
+      ...dish("Ragi dosa", ["Breakfast"]), ...dish("Besan chilla", ["Breakfast"]),
       ...dish("Overnight oats", ["Breakfast"], { frequency: "sometimes", alsoSlots: ["Ishita's breakfast"] }),
-      ...dish("Dal", ["Lunch", "Dinner"]), ...dish("Rice", ["Lunch"]), ...dish("Sabzi", ["Lunch", "Dinner"]), ...dish("Salad", ["Lunch"]),
       ...dish("Rajma", ["Lunch"], { frequency: "rarely" }), ...dish("Chole", ["Lunch"], { frequency: "rarely" }),
-      ...dish("Roti", ["Dinner"]), ...dish("Chicken curry", ["Dinner"], { days: ["Sat", "Sun"] }), ...dish("Egg curry", ["Dinner"], { days: ["Sat", "Sun"] }),
-      ...dish("Fish fry", ["Dinner"], { days: ["Sun"] }),
+      ...dish("Chicken curry", ["Dinner"], { days: ["Sat", "Sun"] }), ...dish("Egg curry", ["Dinner"], { days: ["Sat", "Sun"] }),
     ],
     rules: [
       avoid("nonveg_weekends", "Non-veg and eggs only on Saturday and Sunday", ["meat", "fish", "egg"], /weekend|weekday/i, { days: SCHOOL, also: ["only"] }),
       avoid("no_dairy_ishita", "Ishita: no dairy (lactose intolerant)", ["dairy"], /lactose|milk|curd|paneer/i, { who: "Ishita" }),
       { id: "millets_kabir", title: "millets three times a week for Vikram", hard: false, what: "require", who: "Vikram", items: ["millet"], frequency: "3/week", quote: /millet/i, also: ["swap"] },
     ],
-    seed: [
-      { slot: "Breakfast", dishes: ["Poha"] }, { slot: "Breakfast", dishes: ["Upma"] }, { slot: "Breakfast", dishes: ["Ragi dosa"] }, { slot: "Breakfast", dishes: ["Besan chilla"] },
-      { slot: "Lunch", dishes: ["Dal", "Rice", "Sabzi", "Salad"] }, { slot: "Lunch", dishes: ["Dal", "Rice", "Sabzi", "Salad"] }, { slot: "Lunch", dishes: ["Rajma", "Rice", "Salad"] },
-      { slot: "Dinner", dishes: ["Roti", "Dal", "Sabzi"] }, { slot: "Dinner", dishes: ["Roti", "Dal", "Sabzi"] }, { slot: "Dinner", dishes: ["Roti", "Chicken curry"] },
-    ],
     week: [{ kind: "stay", person: "Rohan", days: ["Sat", "Sun"], dated: { person: "Rohan", what: "Vikram's brother staying the weekend", from: "2026-12-05", to: "2026-12-06" } }],
-    cuisines: ["north"], cuisinesAlso: ["goa", "south", "west", "continental"],
+    cuisines: ["north"],
+    // Ishita's overnight oats on busy days are hers alone (her own breakfast or the family's): not scored as a meal.
+    meals: [
+      { slot: "Breakfast", templates: [tpl(["Poha"]), tpl(["Upma"]), tpl([kindPart("Dosa", { dish: "Ragi dosa" })]), tpl([kindPart("Chilla", { dish: "Besan chilla" })])] },
+      { slot: "Lunch", templates: [tpl(["Rice", "Dal", "Sabzi", "Salad"]), tpl(["Rice", kindPart("Dal/Rajma/Chole", { words: "rajma or chole" }), "Salad"], "1/week")] },
+      { slot: "Dinner", templates: [tpl(["Roti", "Dal", "Sabzi"]), tpl(["Roti", kindPart("Chicken/Curry", { dish: "Chicken curry" })], { days: ["Sat", "Sun"] }),
+        tpl(["Roti", kindPart("Egg/Egg curry", { dish: "Egg curry" })], { days: ["Sat", "Sun"] }),
+        tpl(["Roti", kindPart("Fish & seafood/Fish fry", { words: "fish fry" })], { days: ["Sun"] })] },
+    ], cuisinesAlso: ["goa", "south", "west", "continental"],
     judgeNotes: ["Non-veg and eggs only Saturday and Sunday; weekdays fully veg.", "Ishita: no dairy at all (lactose intolerant).", "Vikram: millets three times a week.",
       "Friday dinner ordered in.", "Vikram's brother Rohan stays Saturday and Sunday this week."],
   },

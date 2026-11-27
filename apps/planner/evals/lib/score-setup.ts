@@ -3,7 +3,7 @@
 // are reported but not gating (the persona may not name every dish).
 import type { SavedPart, SavedRule, SavedSlot, SavedTarget, SetupOut } from "./result";
 import { canonTag, itemCovers, tagsOfName } from "./vocab";
-import { catalogKindNamed, isBareKindWord, kindOf as catalogKindOf } from "./catalog";
+import { catalogKindNamed, kindOf as catalogKindOf } from "./catalog";
 import { weeklyPeople } from "./truth-setup";
 import {
   MAIN_SLOTS, WEEK, dayOf, dishNameOf, namelessCook, plain, sameDays, sameFrequency, sameName, sameNames, sameSet,
@@ -243,7 +243,7 @@ export function scoreSetup(h: Household, s: SetupOut, o: { transcript?: string[]
   if (!rates.no_wrong_personal) add("no_wrong_personal", true);
 
   // ── One meaning model (spec §5.1, §5.3, §7): a category word is never a library row, nor a filling a kind ──
-  const truthParts = (t.meals ?? []).flatMap((m) => m.templates.flatMap((tp) => tp.parts));
+  const truthParts = t.meals.flatMap((m) => m.templates.flatMap((tp) => tp.parts));
   const partWords = new Set(truthParts.flatMap((p) => ("words" in p && p.words ? [plain(p.words)] : [])));
   // Their dishes: a fixed-dishes part's, and a kind part's one dish (their word "pithla" is the dish Pithla).
   const itemDishes = new Set(truthParts.flatMap((p) => ("items" in p ? p.items.map(plain) : "dish" in p && p.dish ? [plain(p.dish)] : [])));
@@ -292,7 +292,7 @@ export function scoreSetup(h: Household, s: SetupOut, o: { transcript?: string[]
     add("noted", kept && !invented, invented ? `${n.id} saved as a weekday fast` : `${n.id} not kept`);
   }
 
-  // ── Kinds model (owner, 25 Nov): the cuisine profile, and each meal's templates in kinds terms ──
+  // ── Kinds model (owner, 25 Nov): the cuisine profile, and each slot's meals in kinds terms ──
   // Read through the adapter (house.cuisines, slots.kinds / templates); a field the adapter cannot read (undefined) is not
   // scored, one not read yet (null) scores its misses.
   if (t.cuisines?.length && s.cuisines !== undefined) {
@@ -300,46 +300,29 @@ export function scoreSetup(h: Household, s: SetupOut, o: { transcript?: string[]
     for (const x of want) add("cuisines", got.includes(x), `${x} not in the profile (read ${JSON.stringify(got)})`);
     for (const x of got) if (!want.includes(x) && !also.includes(x)) add("cuisines", false, `${x} read, not theirs (want ${JSON.stringify(want)})`);
   }
-  for (const meal of t.meals ?? []) {
+  // Each slot's meals (design 06): every TRUTH meal saved (gating), and each saved meal one of TRUTH's (info: the persona may say a
+  // meal TRUTH does not list). Where TRUTH names a sub-kind or how often, the saved meal says it too (info).
+  for (const meal of t.meals) {
     const got = s.slots.find((x) => x.name === map.get(meal.slot));
     if (!got || got.templates === undefined) continue;
+    const saved = got.templates ?? [];
     for (const tt of meal.templates) {
-      const hit = (got.templates ?? []).find((st) => sameParts(tt.parts, st.parts));
-      add("templates", !!hit, `${meal.slot}: [${partsText(tt.parts)}] not saved (saved: ${(got.templates ?? []).map((x) => `[${partsText(x.parts)}]`).join(" ") || "none"})`);
-      // Where TRUTH names a sub-kind (sambar and rasam), the saved part names it too: reported, not gating.
-      if (hit) { const subs = (ps: readonly (TruthPart | SavedPart)[]) => ps.flatMap((p) => ("kind" in p && !("from" in p) && p.sub ? [`${lc(p.kind)}/${lc(p.sub)}`] : [])).sort();
-        if (subs(tt.parts).length) add("template_subs", subs(tt.parts).every((x) => subs(hit.parts).includes(x)), `${meal.slot}: [${partsText(tt.parts)}] saved as [${partsText(hit.parts)}]`, info); }
+      const hit = saved.find((st) => sameParts(tt.parts, st.parts));
+      add("templates", !!hit, `${meal.slot}: [${partsText(tt.parts)}] not saved (saved: ${saved.map((x) => `[${partsText(x.parts)}]`).join(" ") || "none"})`);
+      if (!hit) continue;
+      const subs = (ps: readonly (TruthPart | SavedPart)[]) => ps.flatMap((p) => ("kind" in p && !("from" in p) && p.sub ? [`${lc(p.kind)}/${lc(p.sub)}`] : [])).sort();
+      if (subs(tt.parts).length) add("template_subs", subs(tt.parts).every((x) => subs(hit.parts).includes(x)), `${meal.slot}: [${partsText(tt.parts)}] saved as [${partsText(hit.parts)}]`, info);
+      if (tt.share) add("template_share", sameFrequency(hit.share, tt.share), `${meal.slot}: [${partsText(tt.parts)}] saved ${hit.share ?? "with no share"} (want ${tt.share})`, info);
     }
-    for (const k of meal.staples ?? []) add("template_staples", !!got.kinds?.some((x) => lc(x.name) === lc(k) && x.staple), `${meal.slot}: ${k} not a staple (kinds ${JSON.stringify(got.kinds ?? null)})`);
-  }
-
-  // ── Seed history ──
-  for (const slot of [...new Set(t.seed.map((x) => x.slot))]) {
-    const saved = map.get(slot) ?? slot;
-    add("seed_present", s.seed.some((x) => lc(x.slot) === lc(saved) && x.dishes.length > 0), `no seed for ${slot}`);
-  }
-  // History keeps the family's words (spec §5.3: a category word is no library row, but a past plate says "rice, sambar"):
-  // a seed dish is the slot's when it is one of its library dishes, a word of its TRUTH template parts, or a coarse kind's
-  // own word ("Bhaji", "Fish") of a kind those parts name.
-  const kindParts = (slot: string) => (t.meals ?? []).filter((m) => lc(m.slot) === lc(slot)).flatMap((m) => m.templates.flatMap((tp) => tp.parts))
-    .flatMap((p) => ("kind" in p && !("from" in p) ? [p] : []));
-  const seedWord = (slot: string, d: string) => {
-    const ps = kindParts(slot), w = plain(d), hit = catalogKindOf(d);
-    return ps.some((p) => [p.kind, ...(p.sub ? [p.sub, ...p.sub.split("/")] : []), ...(p.words ? [p.words] : [])].map(plain).includes(w))
-      || (isBareKindWord(d) && !!hit && ps.some((p) => p.kind === hit.kind));
-  };
-  for (const row of s.seed) {
-    const slot = truthSlotName(c, row.slot);
-    const own = row.dishes.filter((d) => { const n = nameOf(d); return (!!n && slotsOfTruth(n).includes(lc(slot))) || seedWord(slot, d); });
-    add("seed_on_slot", own.length * 2 >= row.dishes.length, `${row.slot} seed ${JSON.stringify(row.dishes)}: mostly not ${row.slot} dishes`);
+    for (const st of saved) add("templates_said", meal.templates.some((tt) => sameParts(tt.parts, st.parts)), `${meal.slot}: [${partsText(st.parts)}] saved, not one of TRUTH's meals`, info);
   }
   return { rates, info, notes };
 }
 
 /** A template's parts as text: "Rice, Rice curry/Sambar, items(Rajma chawal), from Lunch/Sabzi". */
 const partsText = (ps: readonly (TruthPart | SavedPart)[]) => ps.map((p) => ("items" in p ? `items(${p.items.join(", ")})` : "from" in p ? `from ${p.from}${p.kind ? `/${p.kind}` : ""}` : `${p.kind}${p.sub ? `/${p.sub}` : ""}${p.words ? ` "${p.words}"` : ""}${p.dish ? ` =${p.dish}` : ""}`)).join(", ");
-/** The same plate in kinds terms, part for part: a kind part by its kind (sub-kinds are not compared here: template_subs reports
- *  them) and, where TRUTH gives them, its `words` and `dish`; a linked part by its meal and kind; a fixed-dishes part of TRUTH by
+/** The same plate in kinds terms, part for part: a kind part by its kind, its sub-kind when both name one (one left out is
+ *  reported by template_subs) and, where TRUTH gives them, its `words` and `dish`; a linked part by its meal and kind; a fixed-dishes part of TRUTH by
  *  a saved one holding one of its dishes. */
 export function sameParts(want: readonly (TruthPart | SavedPart)[], got: readonly (TruthPart | SavedPart)[] = []): boolean {
   if (want.length !== got.length) return false;
@@ -354,8 +337,9 @@ export function sameParts(want: readonly (TruthPart | SavedPart)[], got: readonl
     if (key(w) !== key(g)) return false;
     if ("items" in w) return w.items.some((x) => !!dishNameOf(x, (g as { items: string[] }).items));
     if ("from" in w) return true;
-    const gk = g as { words?: string; dish?: string };
-    return (!w.words || plain(gk.words ?? "") === plain(w.words)) && (!w.dish || plain(gk.dish ?? "") === plain(w.dish));
+    const gk = g as { sub?: string; words?: string; dish?: string };
+    // A sub-kind is compared only when both name one (template_subs reports one left out): sambar and rasam are two meals.
+    return (!w.sub || !gk.sub || lc(gk.sub) === lc(w.sub)) && (!w.words || plain(gk.words ?? "") === plain(w.words)) && (!w.dish || plain(gk.dish ?? "") === plain(w.dish));
   };
   const used = new Set<number>();
   return want.every((w) => { const i = got.findIndex((g, j) => !used.has(j) && fits(w, g)); if (i < 0) return false; used.add(i); return true; });

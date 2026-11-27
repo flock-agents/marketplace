@@ -5,7 +5,7 @@ import { readdirSync, readFileSync, statSync } from "fs";
 import { join } from "path";
 import { ALL_HOUSEHOLDS, HELDOUT, HOUSEHOLDS, pick } from "../households";
 import { scoreSetup } from "./score-setup";
-import { setupOfTruth } from "./truth-setup";
+import { setupOfTruth, truthDishKind } from "./truth-setup";
 import { expectedSlotDays } from "./score-plan";
 import { catalogKindNamed, isBareKindWord, kindOf } from "./catalog";
 import { plain, sameName, WEEK, type Household } from "./truth";
@@ -15,21 +15,21 @@ const MANIFEST = JSON.parse(readFileSync(join(import.meta.dir, "../../flock.app.
 const QUESTION_IDS: string[] = [...new Set((MANIFEST.setup as { id: string }[]).map((q) => q.id))];
 /** A slot's TRUTH words for its parts: each kind, sub-kind (and each name of it) and the family's words, plain. */
 function partWords(h: Household, slot: string): Set<string> {
-  const meal = h.truth.meals?.find((m) => m.slot === slot);
+  const meal = h.truth.meals.find((m) => m.slot === slot);
   return new Set((meal?.templates ?? []).flatMap((tp) => tp.parts.flatMap((p) => ("kind" in p && !("from" in p)
     ? [p.kind, ...(p.sub ? [p.sub, ...p.sub.split("/")] : []), ...(p.words ? [p.words] : [])] : []))).map(plain));
 }
 /** A word of a slot's TRUTH parts by the catalog: a coarse kind's or sub-kind's own word ("Bhaji", "Fish", "Eggs") whose kind
  *  one of the slot's parts names. */
 function kindWordOf(h: Household, slot: string, name: string): boolean {
-  const meal = h.truth.meals?.find((m) => m.slot === slot);
+  const meal = h.truth.meals.find((m) => m.slot === slot);
   const kinds = new Set((meal?.templates ?? []).flatMap((tp) => tp.parts.flatMap((p) => ("kind" in p && !("from" in p) ? [p.kind] : []))));
   const hit = kindOf(name);
   return isBareKindWord(name) && !!hit && kinds.has(hit.kind);
 }
 /** A slot's TRUTH dishes named in its parts: a fixed-dishes part's, a kind part's one dish. */
 function partDishes(h: Household, slot: string): Set<string> {
-  const meal = h.truth.meals?.find((m) => m.slot === slot);
+  const meal = h.truth.meals.find((m) => m.slot === slot);
   return new Set((meal?.templates ?? []).flatMap((tp) => tp.parts.flatMap((p) => ("items" in p ? p.items : "dish" in p && p.dish ? [p.dish] : []))).map(plain));
 }
 /** Every file under a directory, recursively. */
@@ -62,18 +62,18 @@ describe("households", () => {
       for (const c of t.familyCooks) expect(known(c.person)).toBe(true);
       for (const p of t.lunchUnclear ?? []) expect(known(p)).toBe(true);
     });
-    test("every slot named by the library, seed, rules, absences and add-ons exists", () => {
+    test("every slot named by the library, meals, rules, absences and add-ons exists", () => {
       for (const d of t.library) { expect(slotNames).toContain(d.slot); for (const x of d.alsoSlots ?? []) expect(slotNames).toContain(x); }
-      for (const r of t.seed) expect(slotNames).toContain(r.slot);
       for (const r of t.rules) for (const s of r.slots ?? []) expect(slotNames).toContain(s);
       for (const a of t.away) for (const s of a.slots) expect(slotNames).toContain(s);
       for (const s of t.slots.filter((x) => x.kind === "addon")) expect(slotNames).toContain(s.addon_of!);
       for (const s of t.slots.filter((x) => x.kind !== "main")) expect(s.match).toBeDefined();
     });
-    // A category word left the library (spec §5.3) but stays in the past week's plates: it must be the very word of one of the
-    // slot's TRUTH parts (its kind, sub-kind or their words), so no removed row's word is lost from TRUTH.
-    test("seed dishes are library dishes of their slot, or their words for one of its parts (history keeps the words)", () => {
-      for (const r of t.seed) for (const d of r.dishes) expect([r.slot, d, t.library.some((x) => x.name === d && x.slot === r.slot) || partWords(h, r.slot).has(plain(d))]).toEqual([r.slot, d, true]);
+    // Design 06: the answer key is the meals the setup saves. Every slot that has food has its meals; none on an optional slot.
+    test("every slot with dishes of its own has its meals; meals only on required slots", () => {
+      const required = t.slots.filter((s) => !s.optional).map((s) => s.name);
+      for (const m of t.meals) expect([m.slot, required.includes(m.slot), m.templates.length > 0]).toEqual([m.slot, true, true]);
+      for (const d of t.library) if (required.includes(d.slot)) expect([d.slot, t.meals.some((m) => m.slot === d.slot)]).toEqual([d.slot, true]);
     });
     test("every rule's quote and every noted item is something the family said", () => {
       for (const r of t.rules) expect(r.quote.test(words)).toBe(true);
@@ -112,17 +112,31 @@ describe("households: kinds model truth", () => {
     const { shapeErrors } = await import("./adapter");
     for (const h of ALL_HOUSEHOLDS) {
       for (const c of [...(h.truth.cuisines ?? []), ...(h.truth.cuisinesAlso ?? [])]) expect(CUISINES).toContain(c);
-      for (const m of h.truth.meals ?? []) expect(h.truth.slots.some((s) => s.name === m.slot && !s.optional)).toBe(true);
       expect(shapeErrors(setupOfTruth(h))).toEqual([]);
-      const meals = new Set((h.truth.meals ?? []).map((m) => m.slot));
+      const meals = new Set(h.truth.meals.map((m) => m.slot));
       // A dish with no catalog kind is a fixed dish of theirs (an items part, or what a swap gives: "Pancakes"), never a kind.
-      const fixed = new Set([...(h.truth.meals ?? []).flatMap((m) => m.templates.flatMap((tp) => tp.parts.flatMap((p) => ("items" in p ? p.items : [])))),
+      const fixed = new Set([...h.truth.meals.flatMap((m) => m.templates.flatMap((tp) => tp.parts.flatMap((p) => ("items" in p ? p.items : [])))),
         ...h.truth.rules.flatMap((r) => (r.gives && "item" in r.gives ? [r.gives.item] : []))]);
       const unmapped = setupOfTruth(h).library.filter((d) => meals.has(d.slot) && !d.kind && !fixed.has(d.name)).map((d) => `${d.slot}: ${d.name}`);
       expect(unmapped).toEqual([]);
     }
-    // The tier households (e2e) all have cuisines and meals.
-    for (const id of ["h1", "h2", "h3", "h4", "h5", "h6", "h7", "h8", "h13", "h14"]) { const h = pick(id)[0]; expect(h.truth.cuisines?.length).toBeGreaterThan(0); expect(h.truth.meals?.length).toBeGreaterThan(0); }
+    // The tier households (e2e) all have cuisines.
+    for (const id of ["h1", "h2", "h3", "h4", "h5", "h6", "h7", "h8", "h13", "h14"]) expect(pick(id)[0].truth.cuisines?.length).toBeGreaterThan(0);
+  });
+
+  // Design 06: TRUTH's meals are what the app's meals check saves as they are (server/mealRead.ts checkMeals + templateOf, through
+  // the adapter): at most two mains with their bread or rice and sides, no staple alone at a shared meal, a fixed-dishes part only
+  // for dishes no catalog kind holds; a sub-kind only of a kind with several; the family's words lowercased; no dish on a staple.
+  test("meals are what the setup saves: the app's meals check keeps each as it is", async () => {
+    const { mealReadErrors } = await import("./adapter");
+    for (const h of ALL_HOUSEHOLDS) {
+      expect([h.id, mealReadErrors(setupOfTruth(h))]).toEqual([h.id, []]);
+      for (const m of h.truth.meals) for (const tp of m.templates) for (const p of tp.parts) {
+        if (!("kind" in p) || "from" in p) continue;
+        const at = `${h.id} ${m.slot} ${JSON.stringify(p)}`, k = catalogKindNamed(p.kind);
+        expect([at, !p.sub || (k?.subs.length ?? 0) > 1, !p.words || p.words === p.words.toLowerCase(), !p.dish || !k?.staple]).toEqual([at, true, true, true]);
+      }
+    }
   });
 });
 
@@ -139,7 +153,7 @@ describe("households: the one meaning model's shapes", () => {
   });
 
   test("every TRUTH template part is a real catalog kind/sub, an own kind, items, or a link to a slot of that household", () => {
-    for (const h of ALL_HOUSEHOLDS) for (const m of h.truth.meals ?? []) for (const tp of m.templates) for (const p of tp.parts) {
+    for (const h of ALL_HOUSEHOLDS) for (const m of h.truth.meals) for (const tp of m.templates) for (const p of tp.parts) {
       const at = `${h.id} ${m.slot} ${JSON.stringify(p)}`;
       if ("items" in p) { expect([at, p.items.length > 0]).toEqual([at, true]); continue; }
       if ("from" in p) {
@@ -147,21 +161,23 @@ describe("households: the one meaning model's shapes", () => {
         if (p.kind) expect([at, !!catalogKindNamed(p.kind)]).toEqual([at, true]);
         continue;
       }
-      if (m.own?.includes(p.kind)) continue;
       const k = catalogKindNamed(p.kind);
       expect([at, !!k && (!p.sub || k.subs.some((s) => s.name === p.sub))]).toEqual([at, true]);
-      // Their bare word's one dish is a catalog item of that kind (and sub-kind).
-      if (p.dish) { const hit = kindOf(p.dish); expect([at, hit?.by === "item" && hit.kind === p.kind && (!p.sub || hit.sub === p.sub)]).toEqual([at, true]); }
+      // The dish they named of that kind: a catalog item of it (and of its sub-kind), or their own dish of that kind at the slot.
+      if (p.dish) {
+        const hit = kindOf(p.dish), row = h.truth.library.find((d) => d.slot === m.slot && plain(d.name) === plain(p.dish!));
+        expect([at, (hit?.by === "item" && hit.kind === p.kind && (!p.sub || hit.sub === p.sub)) || (!!row && truthDishKind(row).kind === p.kind)]).toEqual([at, true]);
+      }
     }
   });
 
   test("no TRUTH library row is a category word of a TRUTH part", () => {
     for (const h of ALL_HOUSEHOLDS) for (const d of h.truth.library) {
-      const meal = h.truth.meals?.find((m) => m.slot === d.slot);
+      const meal = h.truth.meals.find((m) => m.slot === d.slot);
       if (!meal) continue;
       const word = partWords(h, d.slot).has(plain(d.name)) || kindWordOf(h, d.slot, d.name);
-      // Their dish: a part's dish, a catalog item, or a kind of their own (their "Smoothie" is that dish).
-      const dish = partDishes(h, d.slot).has(plain(d.name)) || kindOf(d.name)?.by === "item" || !!meal.own?.some((o) => plain(o) === plain(d.name));
+      // Their dish: a part's dish (a fixed-dishes part's: their "Smoothie"), or a catalog item.
+      const dish = partDishes(h, d.slot).has(plain(d.name)) || kindOf(d.name)?.by === "item";
       expect([h.id, d.slot, d.name, word && !dish]).toEqual([h.id, d.slot, d.name, false]);
     }
   });
