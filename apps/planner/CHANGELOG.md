@@ -37,6 +37,10 @@
 - A long message about who eats what is read in full the first time, not left as "not read yet".
 - Everyone you named to the planner is known when your meals are read: one person's needs, extras and fasts are kept
   even when you name them in the same message, and "Who is Kritika?" is never asked about someone already saved.
+- An answer with nothing to write down ("the cook handles everything, maybe we order in on a weekend") closes that
+  question: it is never asked again.
+- The questions asked together are about one thing (who eats and how, the usual meals, who cooks and when), so your Butler
+  can ask them as one easy question you can answer in one voice note.
 - Needs a Flock that runs app setups from the app's own checklist (minFlockVersion is a placeholder until that release).
 
 ## 4.2.0

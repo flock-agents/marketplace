@@ -268,3 +268,18 @@ describe("the setup reader knows the planner's own people", () => {
     expect(r.confirm.some((q: string) => q.startsWith("Who is"))).toBe(false);
   });
 });
+
+describe("a question answered with nothing to save", () => {
+  it("closes: answered as set_answered does, the family's words kept, never asked again (run x: 'the cook handles everything' asked four times)", async () => {
+    const words = "the cook handles everything, maybe weekend order-in";
+    const f = fake({ profile: (u) => ({ ...NONE, answered: u.open.some((q: any) => q.id === "otherDays") ? [{ id: "otherDays", quote: words }, { id: "nope", quote: "x" }] : [] }) });
+    const k = await boot({ model: f.model, now: NOW, household: async () => ({ ...HOUSEHOLD, "household.help": [{ role: "cook", name: "Lakshmi", days: ["Mon-Sat"] }] }) });
+    const r = await k.op("update", { chat: chat(["m1", "Butler", "On her days off, who cooks, and is any meal eaten out or ordered in?"], ["m2", "Kritika", `Dude, ${words}. We have poha, dal and roti.`]) });
+    expect(r.ok).toBe(true);
+    expect(r.gaps.map((g: any) => g.id)).not.toContain("otherDays");
+    expect(JSON.parse(k.rows("house")[0].setup_answered)).toEqual(["otherDays"]);
+    const s = await k.op("status", {});
+    expect(s.coverage.find((c: any) => c.id === "otherDays").covered).toBe("words");
+    expect(s.missing.map((m: any) => m.id)).not.toContain("otherDays");
+  });
+});

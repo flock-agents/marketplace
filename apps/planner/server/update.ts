@@ -18,12 +18,12 @@
 //     changes one meal.
 import type { Context, Hono } from "hono";
 import { and, eq, isNotNull, isNull } from "drizzle-orm";
-import { library as library_t, people as people_t, rules as rules_t, slot_days } from "./db/schema";
+import { house as house_t, library as library_t, people as people_t, rules as rules_t, slot_days } from "./db/schema";
 import { addDays, todayStr } from "./dates";
-import { getHouse, isObject, refuse, writeRoutes, type Db, type Emit } from "./family";
+import { getHouse, isObject, list, refuse, writeRoutes, type Db, type Emit } from "./family";
 import { READ_MAX_TOKENS, type ModelCall, type ModelRequest, type ModelResult, type ModelTask } from "./model";
 import { plainWords, whoAsked } from "./setup";
-import { readSnapshot, setupStatus, FIRST_PLAN_DAYS } from "./setupStatus";
+import { done, readSnapshot, setupStatus, FIRST_PLAN_DAYS, type Missing } from "./setupStatus";
 import { addRule, commit, getSlot, listRules, listSlotDays, listSlots, upsertLibrary, upsertSlot, type Change, type Slot } from "./slotStore";
 import { isItemsPart, isKindPart, matchDish, norm, type MealTemplate, type TemplatePart } from "./kinds";
 import { PORTION_WORDS, syncAges, changedFields, checkProfile, getProfile, HOUSE, listCooks, listProfiles, listStays, MUST_FIELDS, rederive, saveCook, savePerson, saveProfile, saveStay,
@@ -66,6 +66,7 @@ const PROFILE_SCHEMA = {
       remove: { type: "array", items: { type: "string" } }, quote: { type: "string" } } } },
     dated: { type: "array", items: { type: "object", required: ["avoid", "quote"], properties: { who: { type: "string" }, avoid: { type: "array", items: { type: "string" } },
       from: { type: "string" }, to: { type: "string" }, occasion: { type: "string" }, quote: { type: "string" } } } },
+    answered: { type: "array", items: { type: "object", required: ["id", "quote"], properties: { id: { type: "string" }, quote: { type: "string" } } } },
   },
 };
 export const PROFILE_SYSTEM = `You read the new lines of an Indian family's chat with their meal planner and write down, as JSON, only what these lines say about:
@@ -75,6 +76,7 @@ export const PROFILE_SYSTEM = `You read the new lines of an Indian family's chat
 - cooks: each one who cooks (a name only when said), their visits (days, time HH:MM, meals) and the dishes they make.
 - plates: a change to what a usual meal has on its plate ("add dal to dinner", "no rice at lunch any more"): the meal, the parts to add, the parts to remove, in their words.
 - dated: food kept off the plate only on some dates or an occasion ("no meat in Navratri", "no sweets in Lent"): who, avoid (the foods), from and to when said, the occasion's name.
+- answered: each open question given (open, by id) that these lines answer, with the family's words that answer it, also when the answer has nothing else to write down ("the cook handles everything, maybe we order in on a weekend").
 Rules: a person's exception is theirs only ("we're veg, eggs okay for our son": house diet veg, the son may egg). Write a field only when these lines say it; a list you write replaces the saved one, so write it whole. quote: the family's own words for each item, copied exactly. Never guess a value: what does not fit goes in words. Today's date is given; write dates from it. The saved state is given so you only write what changes.`;
 
 const SORT_SCHEMA = {
@@ -282,6 +284,24 @@ async function statusGaps(deps: UpdateDeps): Promise<Gap[]> {
 /** The task the reads are for (Flock's per-task limits): setup while the setup is open, update once it is done. */
 const taskOf = (db: Db, household: unknown, today: string): ModelTask => (setupStatus(readSnapshot(db, household), today).stage === "done" ? "update" : "setup");
 
+/** The open questions the profile read found answered and nothing saved fills: answered (as set_answered), with the family's
+ *  words kept, so they are never asked again (a run asked "who cooks on other days" four times after "the cook handles
+ *  everything"). The words kept, by id. */
+function closeAnswered(db: Db, emit: Emit, json: unknown, open: Missing[], household: unknown, by: string): Record<string, string> {
+  const said = (isObject(json) && Array.isArray(json.answered) ? json.answered.filter(isObject) : [])
+    .map((a) => ({ id: str(a.id), words: str(a.quote) })).filter((a) => a.words && open.some((m) => m.id === a.id));
+  const snap = readSnapshot(db, household);
+  const close = said.filter((a, i) => !done(a.id, snap) && said.findIndex((x) => x.id === a.id) === i);
+  if (!close.length) return {};
+  const h = getHouse(db);
+  const answered = uniq([...list<string>(h.setup_answered), ...close.map((a) => a.id)]);
+  commit(db, emit, (tx, ch) => {
+    tx.update(house_t).set({ setup_answered: JSON.stringify(answered), updated_at: new Date().toISOString(), updated_by: by }).where(eq(house_t.id, h.id)).run();
+    ch.push(["house", h.id, "update", by]);
+  });
+  return Object.fromEntries(close.map((a) => [a.id, a.words]));
+}
+
 export async function runUpdate(deps: UpdateDeps, b: Record<string, unknown>, by: string, headers: Record<string, string>): Promise<UpdateAnswer> {
   const { db } = deps;
   const today = todayStr(deps.now());
@@ -301,7 +321,8 @@ export async function runUpdate(deps: UpdateDeps, b: Record<string, unknown>, by
   }
   const after = planned(db);
   const household = await householdOf(deps);
-  const task = taskOf(db, household, today);
+  const status0 = setupStatus(readSnapshot(db, household), today);
+  const task: ModelTask = status0.stage === "done" ? "update" : "setup";
   const notRead = async (why: string): Promise<UpdateAnswer> => {
     log(`not read yet (${why}): ${fresh.length} lines kept for the next turn`);
     saveUpdateState(db, h.id, { ...st, unread: fresh }, by);
@@ -353,7 +374,8 @@ export async function runUpdate(deps: UpdateDeps, b: Record<string, unknown>, by
   let [setup, profile] = await Promise.all([
     setupRead(),
     readJson(deps.model, { tier: "balanced", task, purpose: "update: people, profiles, stays and cooks", system: PROFILE_SYSTEM, schema: PROFILE_SCHEMA,
-      user: JSON.stringify({ today, household_people: householdNames(household), saved: saved0, lines: release.map((l) => (l.who ? `${l.who}: ${l.text}` : l.text)) }) }, deps.readMs ?? READ_MS),
+      user: JSON.stringify({ today, household_people: householdNames(household), saved: saved0, open: status0.missing.map((m) => ({ id: m.id, ask: m.ask })),
+        lines: release.map((l) => (l.who ? `${l.who}: ${l.text}` : l.text)) }) }, deps.readMs ?? READ_MS),
   ]);
   if (!profile.ok) return notRead(`profile: ${profile.code}`);
   if (!setup.ok) return notRead(`setup reader: ${setup.reason}`);
@@ -375,6 +397,7 @@ export async function runUpdate(deps: UpdateDeps, b: Record<string, unknown>, by
     if (again.ok) setup = again;
     else log(`setup reader again: ${again.reason}`);
   }
+  const answeredWords = { ...st.answered_words, ...closeAnswered(db, deps.emit, profile.json, status0.missing, household, by) };
   held = [...held, ...saving.held];
   const mustsOpen = uniq([...(st.musts_open ?? []).filter((m) => !resolvedMust(db, m)), ...saving.mustsOpen]);
   // `saved` is only what the family said (the setup's facts, never its defaults); a question goes in `confirm`, never `saved`.
@@ -399,7 +422,7 @@ export async function runUpdate(deps: UpdateDeps, b: Record<string, unknown>, by
   }
   const gaps = await statusGaps(deps);
   answer.gaps = gaps;
-  saveUpdateState(db, h.id, { ...st, unread: [], held, gaps, musts_open: mustsOpen, read: [...read, ...fresh.map((l) => l.key)],
+  saveUpdateState(db, h.id, { ...st, unread: [], held, gaps, musts_open: mustsOpen, answered_words: answeredWords, read: [...read, ...fresh.map((l) => l.key)],
     chat: [...(st.chat ?? []), ...toChat.filter((l) => releasedKeys.has(l.key) || l.q).map(chatOf)] }, by);
   return answer;
 }

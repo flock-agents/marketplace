@@ -8,10 +8,11 @@ import type { SaidSource } from "./db/constants";
 
 export type ChatLine = { id: string; who: string; text: string };
 export type Held = { id: string; lines: string[]; ask: string; why: "must" | "unclear"; by?: string | null; source?: string };
-export type Gap = { id: string; ask: string; why: string };
+export type Gap = { id: string; ask: string; why: string; topic?: "people" | "meals" | "cooking" | "other" };
 /** A line from a read that failed, kept to be read first next time. */
 export type UnreadLine = { key: string; q: boolean; who: string | null; text: string; source: SaidSource; confirmed: boolean };
-export type UpdateState = { read?: string[]; chat?: ChatLine[]; held?: Held[]; gaps?: Gap[]; musts_open?: string[]; feedback_rounds?: number; unread?: UnreadLine[] };
+export type UpdateState = { read?: string[]; chat?: ChatLine[]; held?: Held[]; gaps?: Gap[]; musts_open?: string[]; feedback_rounds?: number; unread?: UnreadLine[];
+  /** A setup question answered with nothing to save, by id: the family's words for it ("the cook handles everything"). */ answered_words?: Record<string, string> };
 
 /** The chat lines kept for the reader: the newest this many. */
 export const CHAT_KEPT = 300;

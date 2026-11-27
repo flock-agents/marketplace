@@ -32,8 +32,11 @@ export type Stage = "asking" | "first_task" | "feedback" | "done";
 /** One topic of the coverage map (design 03: structure is a coverage map inside a rigid frame): structured when its core is
  *  saved, words when only the family's words are, answered when there was nothing to save, null when not yet. */
 export type Coverage = { id: string; what: string; required: "first_plan" | "later"; covered: "structured" | "words" | "answered" | null };
-/** A question worth asking now (at most NOW_MAX, ranked): the app's wording (the recall form when something was heard) and why. */
-export type Gap = { id: string; ask: string; why: string };
+/** The area a question is about: the gaps asked together are of one area, so the Butler can ask them as one question. */
+export type Topic = "people" | "meals" | "cooking" | "other";
+/** A question worth asking now (at most NOW_MAX, ranked): the app's wording (the recall form when something was heard), why,
+ *  and its area. */
+export type Gap = { id: string; ask: string; why: string; topic: Topic };
 export type SetupStatus = { ready: boolean; stage: Stage; known: string[]; missing: Missing[]; coverage: Coverage[]; gaps: Gap[]; first_task: string; next?: string };
 
 /** The first plan of the setup: this many days from today; then the rest of the first week. */
@@ -136,11 +139,24 @@ const WHAT: Record<string, string> = {
   subscriptions: "Anything on a subscription", connectLater: "Signing in to a grocery app", orderFindings: "What their orders say they buy",
 };
 
+const TOPICS: Record<string, Topic> = {
+  differently: "people", childSame: "people", lunchWhere: "people",
+  familyBreakfast: "meals", familyLunch: "meals", familyDinner: "meals", childMeals: "meals",
+  cook: "cooking", cookTime: "cooking", otherDays: "cooking",
+};
+export const topicOf = (id: string): Topic => TOPICS[id] ?? "other";
+/** The questions with each area's together, the areas in the order their most needed question comes: the first NOW_MAX asked
+ *  are related (one area, then the next), never three from three areas. */
+export const byTopic = <T extends { id: string }>(xs: T[]): T[] => {
+  const order = [...new Set(xs.map((x) => topicOf(x.id)))];
+  return order.flatMap((t) => xs.filter((x) => topicOf(x.id) === t));
+};
+
 // ── The status ──
 
 /** A question is done only when what it fills is saved, or it was answered with nothing to save (owner, "Setup progress and
  *  early saves"). A skipped one is not done: it never blocks, and is asked once more after the first plan. */
-const done = (id: string, s: Snapshot): boolean => (!!s.facts[id] || s.answered.includes(id) || !!s.structured?.includes(id)) && !(id === "differently" && s.mustsOpen?.length);
+export const done = (id: string, s: Snapshot): boolean => (!!s.facts[id] || s.answered.includes(id) || !!s.structured?.includes(id)) && !(id === "differently" && s.mustsOpen?.length);
 const coveredOf = (id: string, s: Snapshot): Coverage["covered"] => !done(id, s) ? null
   : s.structured?.includes(id) ? "structured" : s.facts[id] ? "words" : "answered";
 /** Asked before the first plan: required first_plan, else (a question saved before `required`) one with no default. */
@@ -170,7 +186,8 @@ export function setupStatus(s: Snapshot, today: string, questions: Question[] = 
   }
   const coverage: Coverage[] = [...seen].map((id) => questions.find((q) => q.id === id && holds(q.when, s))!).filter(Boolean)
     .map((q) => ({ id: q.id, what: WHAT[q.id] ?? q.id, required: firstPlan(q) ? "first_plan" : "later", covered: coveredOf(q.id, s) }));
-  const gaps: Gap[] = blocking.slice(0, NOW_MAX).map((m) => ({ id: m.id, ask: m.ask ?? "", why: `${m.what}: needed for the first plan` }));
+  blocking.splice(0, blocking.length, ...byTopic(blocking));
+  const gaps: Gap[] = blocking.slice(0, NOW_MAX).map((m) => ({ id: m.id, ask: m.ask ?? "", why: `${m.what}: needed for the first plan`, topic: topicOf(m.id) }));
   if (planned && !groceryAsked(s)) other.sort((a, b) => Number(AFTER_PLAN.has(b.id)) - Number(AFTER_PLAN.has(a.id)));
   const missing = [...blocking.map((m, i) => (i < NOW_MAX ? m : { ...m, critical: "later" as const })), ...(planned ? [...skipped, ...other] : [...other, ...skipped])];
   const ready = blocking.length === 0;
@@ -191,7 +208,7 @@ function stageOf(s: Snapshot, ready: boolean, today: string): Stage {
 function nextOf(s: Snapshot, stage: Stage, blocking: Missing[], today: string): string | undefined {
   if (stage === "asking") {
     const now = blocking.slice(0, NOW_MAX).map((m) => m.id);
-    return `Ask ${now.length > 1 ? "these" : "this"} now, in the app's words (recall form where something was heard): ${now.join(", ")}. After each reply, send their words to update with the setup chat; answered with nothing to save: set_answered { ids }; they skip it: set_answered { ids, skipped: true }`;
+    return `Ask ${now.length > 1 ? "these" : "this"} now (the gaps): ${now.join(", ")}${now.length > 1 ? ", the ones of one topic as one question" : ""}. After each reply, send their words to update with the setup chat; answered with nothing to save: set_answered { ids }; they skip it: set_answered { ids, skipped: true }`;
   }
   if (stage === "first_task") return `Do the first task now, in this turn: plan (${FIRST_PLAN_DAYS} days from tomorrow, ${addDays(today, 1)}); send its message as it is`;
   if (stage === "feedback") {
@@ -282,6 +299,8 @@ export function readSnapshot(db: Db, household: unknown): Snapshot {
     mainApp: named.length ? appName(named[0]) : "",
     connectLater: view.connected_apps.map(appName).join(", "),
   };
+  // A question answered with nothing to save keeps the family's words for it (update: the read found it answered).
+  for (const [id, words] of Object.entries(updateState(h).answered_words ?? {})) if (!facts[id] && words) facts[id] = words;
   // What Flock's household facts already say, for a question not saved yet: asked in its recall form.
   const heard: Record<string, string> = { cook: hh.cookSaid };
   const saved = [

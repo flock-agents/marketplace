@@ -2,7 +2,7 @@
 // snapshot, and the route on a booted app with a fake model.
 import { describe, it, expect } from "bun:test";
 import { boot } from "./testkit";
-import { holds, lunchKnown, setupStatus, statusHousehold, FIRST_PLAN_DAYS, NOW_MAX, type Snapshot } from "./setupStatus";
+import { byTopic, holds, lunchKnown, setupStatus, statusHousehold, FIRST_PLAN_DAYS, NOW_MAX, type Snapshot } from "./setupStatus";
 import { askedIn, QUESTIONS } from "./setupQuestions";
 import { addDays } from "./dates";
 import type { ModelRequest, ModelResult } from "./model";
@@ -19,17 +19,27 @@ const snap = (over: Partial<Snapshot> = {}): Snapshot => ({ household: statusHou
 const ids = (s: ReturnType<typeof setupStatus>, critical?: string) => s.missing.filter((m) => !critical || m.critical === critical).map((m) => m.id);
 
 describe("status from the planner's own questions", () => {
-  it("asks at most NOW_MAX blocking questions now, in the manifest's order and wording; the rest after", () => {
+  it("asks at most NOW_MAX blocking questions now, related ones together, in the manifest's order and wording; the rest after", () => {
     const s = setupStatus(snap(), TODAY);
     expect(s.ready).toBe(false);
     expect(s.stage).toBe("asking");
     expect(ids(s, "blocks_first_task")).toHaveLength(NOW_MAX);
-    expect(ids(s, "blocks_first_task")).toEqual(["lunchWhere", "cook", "otherDays"]);
-    expect(ids(s, "later")).toEqual(["childSame", "familyBreakfast", "familyLunch", "familyDinner", "differently"]);
+    expect(ids(s, "blocks_first_task")).toEqual(["lunchWhere", "childSame", "differently"]);
+    expect(ids(s, "later")).toEqual(["cook", "otherDays", "familyBreakfast", "familyLunch", "familyDinner"]);
     const cook = s.missing.find((m) => m.id === "cook")!;
     expect(cook.ask).toBe("Which meals does Lakshmi make, and when does she come?");
     expect(s.missing.find((m) => m.id === "lunchWhere")!.ask).toBe("On weekdays Arjun is at the office and Tara is at school; you have lunch at home. Who carries lunch from home, and who eats out?");
-    expect(s.next).toContain("lunchWhere, cook, otherDays");
+    expect(s.next).toContain("lunchWhere, childSame, differently");
+    expect(s.next).not.toContain("app's words");
+  });
+
+  it("the gaps asked together are of one topic, most needed first; a topic short of NOW_MAX is followed by the next one's", () => {
+    const s = setupStatus(snap(), TODAY);
+    expect(s.gaps.map((g) => [g.id, g.topic])).toEqual([["lunchWhere", "people"], ["childSame", "people"], ["differently", "people"]]);
+    const people = setupStatus(snap({ answered: ["lunchWhere", "childSame", "differently"] }), TODAY);
+    expect(people.gaps.map((g) => [g.id, g.topic])).toEqual([["cook", "cooking"], ["otherDays", "cooking"], ["familyBreakfast", "meals"]]);
+    expect(byTopic([{ id: "familyLunch" }, { id: "cook" }, { id: "familyDinner" }, { id: "pain" }, { id: "otherDays" }]).map((x) => x.id))
+      .toEqual(["familyLunch", "familyDinner", "cook", "otherDays", "pain"]);
   });
 
   it("never asks the grocery apps before the first plan; a question with a default never blocks", () => {
@@ -50,7 +60,7 @@ describe("status from the planner's own questions", () => {
     const s = setupStatus(snap({ facts: { lunchWhere: "Arjun carries lunch" }, answered: ["cook"] }), TODAY);
     expect(ids(s)).not.toContain("lunchWhere");
     expect(ids(s)).not.toContain("cook");
-    expect(ids(s, "blocks_first_task")).toEqual(["otherDays", "childSame", "familyBreakfast"]);
+    expect(ids(s, "blocks_first_task")).toEqual(["otherDays", "childSame", "differently"]);
   });
 
   it("a skipped question never blocks: later before the first plan, offered once more after it", () => {
