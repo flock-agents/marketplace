@@ -21,7 +21,7 @@
 - Visitors: "my parents come on Friday for a week" puts them at the table those days, and their food needs hold there by
   themselves.
 - More than one cook, with or without a name, each on their own days.
-- "Add dal to dinner" changes just that meal's usual plate. A baby's food comes pureed and a toddler's cut small, unless
+- "Add dal to every dinner" changes just that meal's usual plates, only when you ask for it. A baby's food comes pureed and a toddler's cut small, unless
   you say otherwise.
 - Dislikes no longer block a dish: it just comes less often. Rules can hold on dates or for an occasion ("no meat in Lent").
 - Every week, before the plan goes out, your Butler passes on anything new about food it heard that week.
@@ -64,6 +64,15 @@
   a dish's own note stays on that dish.
 - "Don't sign me in to a shop now, later" said with your thoughts on the plan closes the grocery app question: it is not
   asked again while you chat.
+- Your meals are read as you eat them: "dosa, uttapam, poha, sandwich" is four breakfasts to choose from, "roti and
+  sabji" is one plate, and "usually roti sabji, sometimes rice rajma" keeps both, each as often as you said.
+- "We also have egg omelette and chilla" adds them as breakfasts of their own: your other breakfasts stay just as they were.
+  "Chilla type things" brings a few kinds of chilla, never a question.
+- One menu for the whole family: a dish of someone's own only when their food is different, and when that is not clear
+  yet, one simple question: a different dish for them, or the family's food made a little differently?
+- A tiffin with the usual food is that meal packed: no extra meal to fill in, and nobody left off the family's plan.
+- Each meal you told us about gets its turn across the week, and the same meal or kind of dish does not come back within
+  a few days unless you have it that often.
 - Needs a Flock that runs app setups from the app's own checklist (minFlockVersion is a placeholder until that release).
 
 ## 4.2.0

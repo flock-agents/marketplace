@@ -79,7 +79,7 @@ export const PROFILE_SYSTEM = `You read the new lines of an Indian family's chat
 - profiles: the household's own (who "house") and each person's differences: diet (veg: no meat, fish or eggs; veg_egg: eats eggs, no meat or fish; non_veg; jain; satvik; vegan), may (what a person eats despite the diet, like "egg"), never (foods never on their plate at any meal; the house's: never cooked; a food kept off one meal only, like a nut-free school tiffin, is no never), allergies (each a food with severity severe or mild), health (diabetic, lactose_free, gluten_free, low_salt, low_oil, renal, high_bp, pregnant, breastfeeding), goals (high_protein, low_carb, high_calorie, weight_loss...), spice, likes, dislikes, separate_plate (always cooked for apart), portion_form (puree, mashed, soft, cut_small, for a baby or an elder), words (what fits nothing else).
 - stays: visitors at home from a date to a date (YYYY-MM-DD), and the meals, if said.
 - cooks: each one who cooks (a name only when said), their visits (days, time HH:MM, meals) and the dishes they make.
-- plates: a change to what a usual meal has on its plate ("add dal to dinner", "no rice at lunch any more"): the meal, the parts to add, the parts to remove, in their words.
+- plates: only a clear change to what every usual plate of a meal has ("add dal to every dinner", "no rice at lunch any more"): the meal, the parts to add, the parts to remove, in their words. Something more they eat at a meal ("we also have X", "sometimes Y") is no plate change: another reader adds it as a meal of its own.
 - dated: food kept off the plate only on some dates or an occasion ("no meat in Navratri", "no sweets in Lent"): who, avoid (the foods), from and to when said, the occasion's name.
 - roles: who decides the meals (decides) and who orders or buys the groceries (shops), each a list of names (the speaker by their own name), only when these lines say it; a role you write replaces the saved one.
 - answered: each open question given (open, by id) that these lines answer, with the family's words that answer it, also when the answer has nothing else to write down ("the cook handles everything, maybe we order in on a weekend"; "don't sign in to any shop now, I'll do it later" answers a question about their grocery apps).
@@ -238,7 +238,8 @@ function saveRead(tx: Db, json: unknown, lines: Line[], o: { after: boolean; by:
 
 /** One meal's usual plate changed in place (design W9: a small plate fix, no full re-read): each part added to every one of its
  *  templates that lacks it (a catalog kind, sub-kind or dish by its exact words; else the family's own dish), each part named
- *  removed. Its line in plain words; null when nothing changed or the plate would not be one the plan can fill. */
+ *  removed. A part that is a meal of its own there already (the setup read just added "we also have X" as X's meal: design 06)
+ *  is no part of the other plates. Its line in plain words; null when nothing changed or the plate would not be one the plan can fill. */
 function editPlate(tx: Db, slot: Slot, add: string[], remove: string[], by: string, changes: Change[]): string | null {
   const partOf = (w: string): TemplatePart => {
     const m = matchDish(w);
@@ -248,6 +249,8 @@ function editPlate(tx: Db, slot: Slot, add: string[], remove: string[], by: stri
   const names = (p: TemplatePart): string[] => (isItemsPart(p) ? p.items : isKindPart(p) ? [p.kind, p.sub, p.dish, p.words].filter((x): x is string => !!x) : []);
   const hits = (p: TemplatePart, w: string) => { const m = matchDish(w); return names(p).some((n) => norm(n) === norm(w)) || (!!m && isKindPart(p) && norm(p.kind) === norm(m.kind) && (!m.sub || norm(p.sub ?? "") === norm(m.sub))); };
   const before = JSON.stringify(slot.templates ?? []);
+  const ownMeal = (w: string) => (slot.templates ?? []).some((t) => t.parts.length === 1 && hits(t.parts[0], w));
+  add = add.filter((w) => !ownMeal(w));
   let templates: MealTemplate[] = (slot.templates?.length ? slot.templates : [{ parts: [] }]).map((t) => ({ ...t, parts: t.parts.filter((p) => !remove.some((w) => hits(p, w))) }));
   for (const w of add) templates = templates.map((t) => (t.parts.some((p) => hits(p, w)) ? t : { ...t, parts: [...t.parts, partOf(w)] }));
   templates = templates.filter((t) => t.parts.length);

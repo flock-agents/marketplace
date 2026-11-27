@@ -20,11 +20,9 @@ describe("a meal's shape: at most two mains with their bread or rice and sides",
     const all = meal("Dinner", [part("Paratha"), part("Roti"), part("Sabzi"), part("Dal"), part("Pasta"), part("Dosa"), part("Noodles")]);
     expect(splitMeal(all).map(kinds)).toEqual([["Paratha"], ["Roti", "Sabzi"], ["Roti", "Dal"], ["Pasta"], ["Dosa"], ["Noodles"]]);
   });
-  it("drops a staple alone at a shared meal, keeps it for a person's own meal, and joins the same meal said twice", () => {
-    const rows = [meal("Lunch", [part("Rice")]), meal("Lunch", [part("Roti"), part("Sabzi", ["Bhindi"])]), meal("Lunch", [part("Roti"), part("Sabzi", ["Aloo gobi"])])];
-    const shared = checkMeals(rows, true);
+  it("drops a staple alone at a shared meal, keeps it for a person's own meal", () => {
+    const shared = checkMeals([meal("Lunch", [part("Rice")]), meal("Lunch", [part("Roti"), part("Sabzi", ["Bhindi"])])], true);
     expect(shared.meals.map(kinds)).toEqual([["Roti", "Sabzi"]]);
-    expect(shared.meals[0].parts[1].dishes).toEqual(["Bhindi", "Aloo gobi"]);
     expect(shared.dropped[0]).toContain("alone is no meal");
     expect(checkMeals([meal("Appa's dinner", [part("Roti", ["Phulka"])])], false).meals).toHaveLength(1);
   });

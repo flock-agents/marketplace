@@ -49,29 +49,15 @@ export function splitMeal(m: ReadMeal): ReadMeal[] {
 /** A meal of staples alone (rice, roti, curd): no shared meal, the staple goes with the family's other plates. */
 export const stapleAlone = (m: ReadMeal): boolean => m.parts.every((p) => !!partKind(p)?.staple);
 
-/** The meals of one slot as checked: split to the shape, a staple alone dropped at a shared meal (`shared`), the same meal
- *  twice one meal with both's dishes. `dropped`: what was left out, in words. */
+/** The meals of one slot as checked: split to the shape, a staple alone dropped at a shared meal (`shared`). `dropped`: what
+ *  was left out, in words. The same meal said twice is one meal when saved (addTemplates). */
 export function checkMeals(meals: ReadMeal[], shared: boolean): { meals: ReadMeal[]; dropped: string[] } {
   const out: ReadMeal[] = [], dropped: string[] = [];
   for (const m of meals.flatMap(splitMeal)) {
-    if (!m.parts.length) continue;
-    if (shared && stapleAlone(m)) { dropped.push(`${m.slot} "${m.quote}": ${m.parts.map((p) => p.kind).join(", ")} alone is no meal`); continue; }
-    const had = out.find((x) => mealKey(x) === mealKey(m));
-    if (had) joinMeal(had, m); else out.push({ ...m, parts: m.parts.map((p) => ({ ...p, dishes: [...p.dishes] })) });
+    if (shared && stapleAlone(m)) dropped.push(`${m.slot} "${m.quote}": ${m.parts.map((p) => p.kind).join(", ")} alone is no meal`);
+    else if (m.parts.length) out.push(m);
   }
   return { meals: out, dropped };
-}
-
-const partKey = (p: Pick<MealPart, "kind" | "sub" | "dishes" | "words">): string => { const k = partKind(p); return k ? norm(k.name) : `own:${norm(p.words || p.kind)}`; };
-const mealKey = (m: ReadMeal): string => `${norm(m.slot)}|${m.parts.map(partKey).sort().join("+")}`;
-
-/** The same meal said again: its dishes join the first's, its how-often wins when the first has none. */
-function joinMeal(had: ReadMeal, m: ReadMeal): void {
-  for (const p of m.parts) {
-    const q = had.parts.find((x) => partKey(x) === partKey(p));
-    if (q) q.dishes = [...q.dishes, ...p.dishes.filter((d) => !q.dishes.some((x) => dishKey(x) === dishKey(d)))];
-  }
-  if (!had.frequency && !had.days && (m.frequency || m.days)) Object.assign(had, { frequency: m.frequency, days: m.days, often: m.often, quote: m.quote });
 }
 
 /** The family's dish a part is filled first from: the saved name of a dish they named in it, when it is a named dish of the
@@ -92,11 +78,11 @@ export function templateOf(m: ReadMeal, dishOf: DishOf): MealTemplate {
   return { parts, share: m.frequency, said: m.frequency || m.days ? m.quote || null : null, ...(m.days?.length ? { days: m.days } : {}) };
 }
 
-const tplPartKey = (p: TemplatePart): string => (isKindPart(p) ? `k:${norm(p.kind)}` : "items" in p ? `i:${p.items.map(dishKey).sort().join("|")}` : `l:${norm(p.from)}|${norm(p.kind ?? "")}`);
+const tplPartKey = (p: TemplatePart): string => (isKindPart(p) ? `k:${norm(p.kind)}|${p.dish ? dishKey(p.dish) : ""}` : "items" in p ? `i:${p.items.map(dishKey).sort().join("|")}` : `l:${norm(p.from)}|${norm(p.kind ?? "")}`);
 const tplKey = (t: MealTemplate): string => t.parts.map(tplPartKey).sort().join("+");
 
-/** The saved meals with the new ones added (new words only add): a meal already saved keeps its parts, the new words joining
- *  its parts' and a how-often said now standing; any other is added after them. */
+/** The saved meals with the new ones added (new words only add): a meal already saved (the same categories and named dishes)
+ *  keeps its parts, the new words joining its parts' and a how-often said now standing; any other is added after them. */
 export function addTemplates(saved: readonly MealTemplate[], added: readonly MealTemplate[]): MealTemplate[] {
   const out = saved.map((t) => ({ ...t, parts: [...t.parts] }));
   for (const t of added) {

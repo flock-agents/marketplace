@@ -209,6 +209,15 @@ describe("a small plate fix through update", () => {
     // Only the planned lunch is planned again; the dinners stay as they were.
     expect(r.meals).toEqual([{ date: "2026-11-29", slot: "Lunch" }]);
   });
+  it("\"we also have omelette\" read as a plate change adds it to no other plate: it is a breakfast of its own (design 06, the owner's run)", async () => {
+    const k = await afterSetup({ sort: () => ({ lines: [{ n: 0, kind: "new" }], answers: [] }),
+      profile: () => ({ ...NONE, plates: [{ meal: "Breakfast", add: ["egg omelette"], remove: [], quote: "We also have egg omelette in the breakfast" }] }) });
+    const breakfast = [{ parts: [{ kind: "Dosa", words: "dosa" }] }, { parts: [{ kind: "Egg", sub: "Eggs", words: "egg omelette" }] }];
+    commit(k.kit.db, k.kit.emitChange, (tx, ch) => upsertSlot(tx, { name: "Breakfast", kind: "main", order: 10, templates: breakfast }, "app", ch));
+    const r = await k.op("update", { chat: chat(["m1", "Kritika", "We also have egg omelette in the breakfast"]) });
+    expect(r.changed.join("\n")).not.toContain("now with");
+    expect(JSON.parse(k.rows("slots").find((x) => x.name === "Breakfast").templates)).toEqual(breakfast);
+  });
 });
 
 describe("plan and feedback", () => {

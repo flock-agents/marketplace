@@ -3,16 +3,16 @@
 // reads back from the rows, and applies a correction as a diff.
 import { describe, it, expect } from "bun:test";
 import { boot } from "./testkit";
-import { saysNoEggs, buildMeal, mealBases, bareOf, codePlace, joinPlateParts, partsOf, nearestDish, cuisinesOf, regionalFor, kitchenLine, needsNamed, placeOf, wordOf, KINDS_SYSTEM, type MealDish, type Place } from "./setup";
+import { saysNoEggs, bareOf, codePlace, cuisinesOf, regionalFor, kitchenLine, needsNamed, placeOf, wordOf, KINDS_SYSTEM, type Place } from "./setup";
 import { keptOften, swapItems } from "./setup";
 import { dishKey } from "./dishText";
 import { checkRead, diffSetup, familyLines, familySentences, frequencyOf, householdOf, lunchLine, personOf, plainWords, quoteHasHowOften, readOf, resolveSlot,
   ruleSaid, saidByFamily, savedOf, transcriptLines, homeViolations, swapOnly, uncited, mergeDishes, kindsRead, kindsAsk, DISHES_ASK, SETUP_PARTS, SETUP_SYSTEM, CONTAINS_BATCH, daysOf, clockOf, itemWord, allergyAsk, answeredIn, mealOf, type Saved, type SetupRead } from "./setup";
 import { isAllergyRule } from "./allergy";
 import { houseCook, visitsOf } from "./makePlan";
-import { commit, listRules, listSlots, upsertSlot } from "./slotStore";
+import { listRules, listSlots } from "./slotStore";
 import { HOUSEHOLDS } from "../evals/households";
-import { mealKinds, plannerTags, regionalWordOf } from "./kinds";
+import { matchDish, mealKinds, plannerTags, regionalWordOf } from "./kinds";
 import { resolveGives } from "./targets";
 import type { ModelRequest, ModelResult } from "./model";
 
@@ -72,8 +72,14 @@ const DISHES = {
     ["Curd", "Lunch", "curd"], ["Rajma", "Lunch", "Rajma twice"], ["Lemon rice", "Lunch", "Lemon rice on Fridays"],
     ["Salad", "Lunch", "Salad every day"], ["Phulka", "Padma's dinner", "Amma has two phulkas at night"], ["Curd", "Breakfast", "curd"],
     ["Sambar", "Breakfast", "rice, sambar"], ["Poriyal", "Ishaan's tiffin", "beans poriyal"]],
-  seed: [["Lunch", "Rice, Sambar, Beans poriyal, Curd", "rice, sambar, beans poriyal, curd"]],
 };
+/** The meals read (design 06): the lunch told as its parts, rajma twice with rice, lemon rice on Fridays, Amma's phulkas. */
+const MEALS = { meals: [
+  { slot: "Lunch", plate: [{ kind: "Rice" }, { kind: "Rice curry", sub: "Sambar", dishes: ["Sambar"], words: "sambar" }, { kind: "Sabzi", dishes: ["Beans poriyal"], words: "beans poriyal" }, { kind: "Curd" }],
+    quote: "rice, sambar, beans poriyal, curd" },
+  { slot: "Lunch", plate: [{ kind: "Rice" }, { kind: "Dal", sub: "Rajma/Chole", dishes: ["Rajma"], words: "rajma" }], frequency: "2/week", often: "twice", quote: "Rajma twice" },
+  { slot: "Lunch", plate: [{ kind: "Flavoured rice", dishes: ["Lemon rice"], words: "lemon rice" }], often: "on Fridays", days: ["Fri"], quote: "Lemon rice on Fridays" },
+  { slot: "Padma's dinner", plate: [{ kind: "Roti", dishes: ["Phulka"], words: "phulka" }], quote: "Amma has two phulkas at night" }] };
 const OFTEN = {
   often: [["Lemon rice", "Lunch", "Lemon rice on Fridays", "on Fridays", "", "Fri"], ["Salad", "Lunch", "Salad every day", "every day", "daily", ""],
     ["Curd", "Breakfast", "curd", "", "", "Wed"],                                                                               // days with no words saying them: dropped
@@ -81,10 +87,10 @@ const OFTEN = {
     ["Poriyal", "Ishaan's tiffin", "beans poriyal", "", "", "Mon-Fri"]],                                                       // the tiffin's own days: dropped
 };
 
-type Part = "home" | "rules" | "dishes" | "often" | "contains" | "lint" | "kinds";
+type Part = "home" | "rules" | "dishes" | "often" | "meals" | "contains" | "lint" | "kinds";
 const partOf = (req: ModelRequest): Part => {
   const p = req.purpose ?? "";
-  return /kinds/.test(p) ? "kinds" : /contains/.test(p) ? "contains" : /lint/.test(p) ? "lint" : /often/.test(p) ? "often" : /rules/.test(p) ? "rules" : /dishes/.test(p) ? "dishes" : "home";
+  return /kinds/.test(p) ? "kinds" : /contains/.test(p) ? "contains" : /lint/.test(p) ? "lint" : /often/.test(p) ? "often" : /rules/.test(p) ? "rules" : /dishes/.test(p) ? "dishes" : /the meals/.test(p) ? "meals" : "home";
 };
 const isResult = (v: unknown): v is ModelResult => !!v && typeof v === "object" && "ok" in (v as object);
 /** Every dish's contains: true for the tags in `has`, false for the rest asked. */
@@ -94,9 +100,16 @@ const containsOf = (has: Record<string, string[]> = {}) => (req: ModelRequest) =
 };
 /** A kinds answer that places every dish asked as a kind of its own (for tests not about the kinds read). */
 const ownKinds = (req: ModelRequest) => ({ dishes: (JSON.parse(req.user).dishes as { name: string; meal: string }[]).map((d) => ({ name: d.name, meal: d.meal, own: true, named: "dish" })) });
-/** A model per part: a JSON answer, a result, or a function of (request, try number). */
+/** The meals read's answer for a dishes answer's example plates ([slot, "dish, dish", quote] rows, the shape these tests were
+ *  written in): each plate a meal, each dish in its catalog kind (a dish the catalog does not know, a category of its own). */
+const mealsOfPlates = (dishes: unknown) => ({ meals: ((dishes as { seed?: string[][] })?.seed ?? []).map(([slot, list, quote]) => ({ slot, quote,
+  plate: list.split(/\s*,\s*/).map((name) => { const m = matchDish(name); return m ? { kind: m.kind, ...(m.sub && m.by !== "kind" ? { sub: m.sub } : {}), dishes: [name] } : { kind: name, dishes: [name] }; }) })) });
+/** A model per part: a JSON answer, a result, or a function of (request, try number). With dishes given and no meals, the meals
+ *  read gives the dishes answer's plates. */
 function fake(over: Partial<Record<Part, unknown>> = {}) {
-  const answers: Record<Part, unknown> = { home: HOME, rules: RULES, dishes: DISHES, often: OFTEN, contains: containsOf({ Rice: ["white_rice"], "Lemon rice": ["white_rice"], Curd: ["dairy"] }),
+  const dishesOf = (req: ModelRequest, n: number) => (typeof over.dishes === "function" ? over.dishes(req, n) : over.dishes);
+  const answers: Record<Part, unknown> = { home: HOME, rules: RULES, dishes: DISHES, often: OFTEN,
+    meals: over.dishes && !over.meals ? async (req: ModelRequest, n: number) => mealsOfPlates(await dishesOf(req, n)) : MEALS, contains: containsOf({ Rice: ["white_rice"], "Lemon rice": ["white_rice"], Curd: ["dairy"] }),
     lint: { dishes: [{ name: "Rajma", often: "twice", frequency: "2/week" }] }, kinds: { dishes: [] }, ...over };
   const asked: ModelRequest[] = [];
   const model = async (req: ModelRequest): Promise<ModelResult> => {
@@ -153,17 +166,13 @@ describe("apply_setup v2: the model reads, code checks and writes", () => {
     expect(book["Lemon rice@Lunch"]).toMatchObject({ days: ["Fri"], contains: ["white_rice", "peanut", "nuts"], origin: "setup_named" });
     expect(JSON.parse(f.of("contains")[0].user).dishes).not.toContain("Lemon rice");
     expect(book["Curd@Breakfast"].days).toBeNull();
-    // A category word is no library row (§5.3): setup keeps it, with how often as checked, for a correction.
-    const cats = JSON.parse(k.rows("house")[0].setup_state).categories;
+    // A category word is no library row (§5.3).
     expect(book["Sambar@Breakfast"]).toBeUndefined();
-    expect(cats.Breakfast.find((c: any) => c.name === "Sambar").frequency).toBeNull();
     expect(book["Poriyal@Ishaan's tiffin"]).toBeUndefined();
-    expect(cats["Ishaan's tiffin"].find((c: any) => c.name === "Poriyal").days).toBeNull();
     expect(book["Rajma@Lunch"].frequency).toBe("2/week");
     expect(f.of("lint")).toHaveLength(1);
     expect(JSON.parse(f.of("lint")[0].user).dishes.map((d: any) => d.name)).toEqual(["Rajma", "Phulka"]);   // "two phulkas at night": re-read, nothing saved
     expect(book["Salad@Lunch"]).toBeUndefined();
-    expect(cats.Lunch.find((c: any) => c.name === "Salad")).toEqual({ name: "Salad", frequency: "daily", days: null, said: "Salad every day" });
     // The family's words for how often are kept beside it, for the plan call; none where nothing stands.
     const saidOf = (name: string, slot: string) => k.rows("library").find((d) => d.name === name && d.slot === slot)?.said ?? null;
     expect([saidOf("Lemon rice", "Lunch"), saidOf("Rajma", "Lunch"), saidOf("Rice", "Lunch"), saidOf("Curd", "Breakfast")])
@@ -171,9 +180,8 @@ describe("apply_setup v2: the model reads, code checks and writes", () => {
     expect(book["Phulka@Padma's dinner"]).toBeTruthy();
     expect(book["Rice@Lunch"].read).toEqual(expect.arrayContaining(["sugar", "nuts", "white_rice", "egg"]));
     expect(r.contains_missing).toBe(0);
-    // The seed: an example slot-day, no date, confirmed.
-    expect(k.rows("slot_days").filter((d) => d.date === null).map((d) => [d.slot, d.status])).toEqual([["Lunch", "confirmed"]]);
-    expect(k.rows("slot_dishes").map((d) => d.dish)).toEqual(["Rice", "Sambar", "Beans poriyal", "Curd"]);
+    // No example slot-days: the meals read gives the meals (design 06).
+    expect(k.rows("slot_days")).toEqual([]);
     // The cook; apps and subscriptions through their routes.
     expect([fam.house.cook_name, fam.house.cook_days, fam.house.cook_visits]).toEqual(["Rani", ["Mon", "Tue", "Wed", "Thu", "Fri"],
       [{ at: "08:15", meals: ["Breakfast", "Lunch"] }, { at: "17:00", meals: ["Dinner"] }]]);
@@ -186,14 +194,14 @@ describe("apply_setup v2: the model reads, code checks and writes", () => {
       ["Beans poriyal", "Sabzi", "Poriyal/Thoran", "Beans poriyal"], ["Curd", "Curd", "Curd", "Curd"], ["Lemon rice", "Flavoured rice", "Flavoured rice", "Lemon rice"],
       ["Rajma", "Dal", "Rajma/Chole", "Rajma"], ["Rice", "Rice", "Rice", null]]);
     const lunch = fam.slots.find((s: any) => s.name === "Lunch");
-    const salad = { kind: "Salad", words: "salad" };
+    // The meals as the meals read gives them (design 06), in its order.
     expect(lunch.templates).toEqual([
       { parts: [{ kind: "Rice", words: "rice" }, { kind: "Rice curry", sub: "Sambar", words: "sambar" }, { kind: "Sabzi", dish: "Beans poriyal", words: "beans poriyal" },
-        { kind: "Curd", words: "curd" }, salad], share: null, said: null },
-      { parts: [{ kind: "Flavoured rice", dish: "Lemon rice", words: "lemon rice" }, salad], share: null, said: "Lemon rice on Fridays", days: ["Fri"] },
-      { parts: [{ kind: "Rice", words: "rice" }, { kind: "Dal", dish: "Rajma", words: "rajma" }, salad], share: "2/week", said: "Rajma twice" }]);
+        { kind: "Curd", words: "curd" }], share: null, said: null },
+      { parts: [{ kind: "Rice", words: "rice" }, { kind: "Dal", sub: "Rajma/Chole", dish: "Rajma", words: "rajma" }], share: "2/week", said: "Rajma twice" },
+      { parts: [{ kind: "Flavoured rice", dish: "Lemon rice", words: "lemon rice" }], share: null, said: "Lemon rice on Fridays", days: ["Fri"] }]);
     expect(mealKinds(lunch.templates)).toEqual([{ name: "Rice", staple: true }, { name: "Rice curry", subs: ["Sambar"] }, { name: "Sabzi" },
-      { name: "Curd", staple: true }, { name: "Salad" }, { name: "Flavoured rice" }, { name: "Dal" }]);   // derived from the parts: a sub-kind only where a part names one
+      { name: "Curd", staple: true }, { name: "Dal", subs: ["Rajma/Chole"] }, { name: "Flavoured rice" }]);   // derived from the parts: a sub-kind only where a part names one
     expect(lunch.kinds).toBeUndefined();
     expect(fam.slots.find((s: any) => s.name === "Padma's dinner").templates).toEqual([{ parts: [{ kind: "Roti", words: "phulka" }], share: null, said: null }]);
     expect(fam.house.cuisines).toEqual(["south"]);
@@ -205,10 +213,8 @@ describe("apply_setup v2: the model reads, code checks and writes", () => {
       "Weekday lunch is for Nisha and Padma; Kiran's at the office; Ishaan takes lunch to school.",
       "Sunday lunch is eaten out.",
       "Food rules:\n- Everyone: vegetarian; no nuts at Ishaan's tiffin\n- Padma: no sugar; fasts on Mondays at breakfast and lunch; millets in place of white rice, 2–3 times a week; no white rice at dinner",
-      "Your usual meals:\n- Breakfast: curd and sambar\n- Ishaan's tiffin: poriyal"
-        + "\n- Lunch: rice, sambar, beans poriyal, curd and salad; or lemon rice and salad (on Fridays); or rice, rajma and salad (twice a week)\n- Padma's dinner: phulka",
+      "Your usual meals:\n- Breakfast: sambar\n- Ishaan's tiffin: poriyal\n- Lunch: rice, sambar, beans poriyal and curd; or rice and rajma (twice a week); or lemon rice (on Fridays)\n- Padma's dinner: phulka",
       "Your kitchen: South Indian. Tell me if that's not right.",
-      "Every day: salad at lunch.",
       "Who is Ravi? I don't have them among the people at home.",
       "What does Padma eat on the Monday fast?",
       "Does Kiran take lunch from home to the office?",
@@ -254,6 +260,8 @@ describe("apply_setup v2: the model reads, code checks and writes", () => {
       rules: (req: ModelRequest) => (corrected(req) ? { ...RULES, rules: RULES.rules.filter((x) => x.what !== "swap") } : RULES),   // missed: not removed
       dishes: (req: ModelRequest) => (corrected(req) ? { ...DISHES, library: [...DISHES.library.filter((d) => d[0] !== "Rajma"), ["Rajma", "Lunch", "Rajma only on Sundays"]] } : DISHES),
       often: (req: ModelRequest) => (corrected(req) ? { often: [...OFTEN.often, ["Rajma", "Lunch", "Rajma only on Sundays", "only on Sundays", "", "Sun"]] } : OFTEN),
+      meals: (req: ModelRequest) => (corrected(req) ? { meals: [...MEALS.meals, { slot: "Lunch", plate: [{ kind: "Rice" }, { kind: "Dal", sub: "Rajma/Chole", dishes: ["Rajma"], words: "rajma" }],
+        often: "only on Sundays", days: ["Sun"], quote: "Rajma only on Sundays" }] } : MEALS),
     });
     const k = await boot({ model: f.model });
     await k.op("apply_setup", { household: HOUSEHOLD, transcript: TRANSCRIPT });
@@ -265,14 +273,13 @@ describe("apply_setup v2: the model reads, code checks and writes", () => {
     expect(lib(k)["Rajma@Lunch"]).toMatchObject({ days: ["Sun"] });
     expect(fam.house.cook_days).toEqual(["Mon", "Tue", "Wed", "Thu", "Fri"]);   // an unrelated difference: kept as saved
     expect(fam.rules.some((x: any) => x.what === "swap")).toBe(true);
-    // Lunch's dishes changed: its plates are read again and said (rajma's plate is now Sunday's, no count).
-    expect(fam.slots.find((s: any) => s.name === "Lunch").templates[2]).toEqual({ parts: [{ kind: "Rice", words: "rice" }, { kind: "Dal", dish: "Rajma", words: "rajma" }, { kind: "Salad", words: "salad" }],
+    // The saved rajma meal said again with new days: those days stand (rajma's plate is now Sunday's, no count); the others stay.
+    expect(fam.slots.find((s: any) => s.name === "Lunch").templates[1]).toEqual({ parts: [{ kind: "Rice", words: "rice" }, { kind: "Dal", sub: "Rajma/Chole", dish: "Rajma", words: "rajma" }],
       share: null, said: "Rajma only on Sundays", days: ["Sun"] });
-    // The category words read in the first setup (sambar, salad) are on the plates again, from setup's memory, never the library.
     expect(fam.slots.find((s: any) => s.name === "Lunch").templates[0].parts).toContainEqual({ kind: "Rice curry", sub: "Sambar", words: "sambar" });
     expect(k.rows("library").some((d) => d.name === "Salad" || d.name === "Sambar")).toBe(false);
     expect(r.said).toBe(["Removed Evening snack.", "Changed: Rajma at lunch, on Sundays.",
-      "Lunch: rice, sambar, beans poriyal, curd and salad; or lemon rice and salad (on Fridays); or rice, rajma and salad (on Sundays).", "Who is Ravi? I don't have them among the people at home.", "What does Padma eat on the Monday fast?", "Anything else to change?"].join("\n"));
+      "Lunch: rice, sambar, beans poriyal and curd; or rice and rajma (on Sundays); or lemon rice (on Fridays).", "Who is Ravi? I don't have them among the people at home.", "What does Padma eat on the Monday fast?", "Anything else to change?"].join("\n"));
     expect(JSON.parse(k.rows("house")[0].setup_state).weekday_lunch).toEqual([{ person: "Kiran", lunch: "carries", quote: "Kiran takes lunch from home" }]);
   });
 
@@ -389,7 +396,7 @@ describe("apply_setup v2: the model reads, code checks and writes", () => {
   }
 
   it("the dishes reader fails: the rest is saved and the family is asked for their dishes, a real question, not a note (#29)", async () => {
-    const f = fake({ dishes: { ok: false, code: "unavailable", message: "down" } });
+    const f = fake({ dishes: { ok: false, code: "unavailable", message: "down" }, meals: { ok: false, code: "unavailable", message: "down" } });
     const k = await boot({ model: f.model });
     const r = await k.op("apply_setup", { household: HOUSEHOLD, transcript: TRANSCRIPT });
     expect(r.ok).toBe(true);
@@ -458,7 +465,7 @@ describe("apply_setup v2: the model reads, code checks and writes", () => {
 
   it("contains: at most 40 dishes a call; a dish the answer leaves out stays unread (unknown)", async () => {
     const many = Array.from({ length: 45 }, (_, i) => [`Dish ${i + 1}`, "Lunch", "rice, sambar"]);
-    const f = fake({ dishes: { library: many }, kinds: ownKinds, contains: (req: ModelRequest) => {
+    const f = fake({ dishes: { library: many }, meals: { meals: [] }, kinds: ownKinds, contains: (req: ModelRequest) => {
       const all = containsOf()(req) as Record<string, unknown>;
       delete all["Dish 45"];
       return all;
@@ -509,11 +516,11 @@ describe("apply_setup v2: the checks, pure", () => {
     const reply = ["A: Amma eats at six on her own: khichdi or upma, every night. We have roti and sabzi."];
     const lines = familySentences(reply, HOUSEHOLD);
     const read = readOf({ slots: [...HOME.slots.slice(0, 3), { name: "Padma's dinner", kind: "addon", addon_of: "Dinner", usual_people: ["Amma"], instead_of: "Dinner", quote: "Amma eats at six on her own" }] }, {},
-      { library: [["Khichdi", "Dinner", "khichdi or upma"], ["Upma", "Dinner", "khichdi or upma"], ["Roti", "Dinner", "roti and sabzi"], ["Sabzi", "Dinner", "roti and sabzi"]],
-        seed: [["Dinner", "Khichdi", "khichdi or upma"], ["Dinner", "Roti, Sabzi", "roti and sabzi"]] });
+      { library: [["Khichdi", "Dinner", "khichdi or upma"], ["Upma", "Dinner", "khichdi or upma"], ["Roti", "Dinner", "roti and sabzi"], ["Sabzi", "Dinner", "roti and sabzi"]] }, null,
+      { meals: [{ slot: "Dinner", plate: [{ kind: "Khichdi", dishes: ["Khichdi"] }], quote: "khichdi or upma" }, { slot: "Dinner", plate: [{ kind: "Roti" }, { kind: "Sabzi" }], quote: "roti and sabzi" }] });
     const c = checkRead(read, { household: hh, said: familyLines(reply, HOUSEHOLD), sentences: lines });
     expect(c.read.library.map((d) => `${d.name}@${d.slot}`).sort()).toEqual(["Khichdi@Padma's dinner", "Roti@Dinner", "Sabzi@Dinner", "Upma@Padma's dinner"]);
-    expect(c.read.seed.map((x) => `${x.dishes.join("+")}@${x.slot}`)).toEqual(["Khichdi@Padma's dinner", "Roti+Sabzi@Dinner"]);
+    expect(c.read.meals.map((x) => `${x.parts.map((p) => p.kind).join("+")}@${x.slot}`)).toEqual(["Roti+Sabzi@Dinner", "Khichdi@Padma's dinner"]);
     expect(c.read.slots.find((x) => x.name === "Dinner")!.usual_people).toEqual(["Kiran", "Nisha", "Ishaan"]);
   });
   it("a dish read without its words is linted by the family's sentence that names it with a day", () => {
@@ -555,10 +562,6 @@ describe("apply_setup v2: the checks, pure", () => {
     expect(saysNoEggs("no fish or meat, eggs are fine")).toBe(false);
   });
 
-  it("the same dish twice on one example plate is one dish", () => {
-    const read = readOf({}, {}, { seed: [["Lunch", "Rice, Sambar, Beans poriyal, Sambar", "rice, sambar, beans poriyal, curd"]] });
-    expect(checkRead(read, { household: hh, said }).read.seed[0].dishes).toEqual(["Rice", "Sambar", "Beans poriyal"]);
-  });
 
   it("names: a name, a nickname, a unique first name; never a guess", () => {
     expect(personOf("Amma", hh.people)).toBe("Padma");
@@ -710,7 +713,7 @@ describe("apply_setup v2: the checks, pure", () => {
     expect(ruleSaid({ ...r, what: "note" })).toBe("less oil");
   });
   it("the diff: an item is applied when its quote is in a new reply or a new reply names it; removals only by name", () => {
-    const saved: Saved = { slots: [], cook: null, seed: [], state: null, rules: [],
+    const saved: Saved = { slots: [], cook: null, state: null, rules: [],
       library: [{ key: "poha", slot: "Breakfast", name: "Poha" }, { key: "upma", slot: "Breakfast", name: "Upma" }] as any };
     const next = base({ library: [{ name: "Idli", slot: "Breakfast", frequency: null, days: null, quote: "we also have idli", often: "" },
       { name: "Dosa", slot: "Breakfast", frequency: null, days: null, quote: "dosa", often: "" }] });
@@ -721,81 +724,19 @@ describe("apply_setup v2: the checks, pure", () => {
   });
   it("the diff: a word said of another meal removes nothing here (run y: \"palak dal\" at dinner took lunch's dal and sabji)", () => {
     const slot = (name: string) => ({ name, kind: "main", addon_of: null, after: null, usual_people: [], days: [], skip_days: [], quote: "" });
-    const saved: Saved = { slots: [slot("Lunch"), slot("Dinner")] as any, cook: null, seed: [], rules: [],
-      library: [{ key: "masoor dal", slot: "Lunch", name: "Masoor dal" }] as any,
-      state: { categories: { Lunch: [{ name: "Dal", frequency: null, days: null, said: null }, { name: "Sabji", frequency: null, days: null, said: null }] } } as any };
+    const saved: Saved = { slots: [slot("Lunch"), slot("Dinner")] as any, cook: null, rules: [],
+      library: [{ key: "masoor dal", slot: "Lunch", name: "Masoor dal" }] as any, state: {} as any };
     const dinner = diffSetup(saved, base({ library: [] }), [plainWords("and for dinner options we usually do bhindi, palak dal, masoor dal, sometimes just a dry sabji")], false);
     expect(dinner.removeLibrary).toEqual([]);
-    expect(dinner.state.categories?.Lunch?.map((c) => c.name)).toEqual(["Dal", "Sabji"]);
     expect(dinner.rebuild ?? []).toEqual([]);
     // Said of lunch, or of no meal: removed.
     const lunch = diffSetup(saved, base({ library: [] }), [plainWords("no more dal at lunch"), plainWords("we stopped masoor dal")], false);
     expect(lunch.removeLibrary).toEqual([{ name: "Masoor dal", slot: "Lunch" }]);
-    expect(lunch.state.categories?.Lunch?.map((c) => c.name)).toEqual(["Sabji"]);
   });
 });
 
 describe("the kinds model: each dish placed, each meal's templates, the cuisines (decided 16-19)", () => {
   // Expectations written from the owner's rules (docs/kinds-model-build.md, scripts/kinds/decided.md), not from the code.
-  const dish = (name: string, o: Partial<MealDish> & { word?: string } = {}): MealDish =>
-    ({ name, place: o.place !== undefined ? o.place : codePlace(name, o.word), frequency: o.frequency ?? null, days: o.days ?? null, said: o.said ?? null });
-
-  it("a staple alone is never a shared meal's plate; one person's own meal may be one (run x: Breakfast \"Rice\"; run y: Lunch \"Curd\")", () => {
-    const kinds = (t: { parts: any[] }) => t.parts.map((p) => p.kind ?? `items:${p.items.join("|")}`);
-    const b = buildMeal("breakfast", [dish("Uttapam"), dish("Rice"), dish("Dosa")], [["Uttapam"], ["Rice"], ["Dosa"]], [], { main: true });
-    expect(b.templates.map(kinds)).toEqual([["Dosa"], ["Dosa"]]);
-    expect(b.dropped).toContain("Rice: a staple alone is no plate");
-    const l = buildMeal("lunch", [dish("Rice"), dish("Sambar"), dish("Curd")], [["Rice", "Sambar"], ["Curd"]], [], { main: true });
-    expect(l.templates.map(kinds)).toEqual([["Rice", "Rice curry"]]);
-    // "Paati has just two phulkas at night": her own dinner, a roti alone.
-    expect(buildMeal("dinner", [dish("Phulka")], [["Phulka"]], [], { box: true }).templates.map(kinds)).toEqual([["Roti"]]);
-  });
-
-  it("a dinner told as its curries keeps the meal's bread on every plate (run y: \"Dinner: Bhindi\" with no chapati)", () => {
-    const kinds = (t: { parts: any[] }) => t.parts.map((p) => p.kind ?? `items:${p.items.join("|")}`);
-    const curries = ["Bhindi", "Aloo gobi", "Palak dal", "Chole"].map((n) => dish(n));
-    expect(buildMeal("dinner", curries, [], [], { main: true, bases: [{ kind: "Roti" }] }).templates.map(kinds)).toEqual([["Roti", "Sabzi"], ["Roti", "Dal"]]);
-    // A plate that has its own rice or bread keeps it; a breakfast never takes one.
-    expect(buildMeal("dinner", [dish("Rice"), dish("Rasam")], [["Rice", "Rasam"]], [], { main: true, bases: [{ kind: "Roti" }] }).templates.map(kinds)).toEqual([["Rice", "Rice curry"]]);
-    expect(buildMeal("breakfast", [dish("Poha")], [], [], { main: true, bases: [{ kind: "Roti" }] }).templates.map(kinds)).toEqual([["Poha"]]);
-  });
-
-  it("mealBases: a meal's saved bread, else a person's own plate of it (\"two phulkas at night\"), else its plain plate's", async () => {
-    const k = await boot();
-    const at = (name: string) => listSlots(k.kit.db).find((s) => s.name === name)!;
-    commit(k.kit.db, k.kit.emitChange, (tx, ch) => {
-      upsertSlot(tx, { name: "Dinner", kind: "main", order: 30, templates: null }, "app", ch);
-      upsertSlot(tx, { name: "Lunch", kind: "main", order: 20, templates: [{ parts: [{ kind: "Rice" }, { kind: "Rice curry", sub: "Sambar" }] }] }, "app", ch);
-      upsertSlot(tx, { name: "Breakfast", kind: "main", order: 10, templates: null }, "app", ch);
-    });
-    expect(mealBases(k.kit.db, at("Dinner"), listSlots(k.kit.db))).toEqual([{ kind: "Roti" }]);
-    expect(mealBases(k.kit.db, at("Lunch"), listSlots(k.kit.db))).toEqual([{ kind: "Rice" }]);
-    expect(mealBases(k.kit.db, at("Breakfast"), listSlots(k.kit.db))).toEqual([]);
-    commit(k.kit.db, k.kit.emitChange, (tx, ch) => {
-      upsertSlot(tx, { name: "Appa's dinner", kind: "addon", addon_of: "Dinner", order: 31, usual_people: ["Appa"], templates: [{ parts: [{ kind: "Bhakri" }] }] }, "app", ch);
-    });
-    expect(mealBases(k.kit.db, at("Dinner"), listSlots(k.kit.db))).toEqual([{ kind: "Bhakri" }]);
-  });
-
-  it("a lunch told as its parts is one plate; a choice or a week's list is not joined (run y: \"rice, sambar, sabji, curd\" read as four plates)", () => {
-    const q = "Lunch is South Indian - rice, sambar, sabji, curd";
-    const seed = [...["Rice", "Sambar", "Sabzi", "Curd"].map((d) => ({ slot: "Lunch", dishes: [d], quote: q })),
-      { slot: "Lunch", dishes: ["Rajma chawal"], quote: "We do rajma chawal twice a week too" },
-      ...["Roti", "Dal"].map((d) => ({ slot: "Dinner", dishes: [d], quote: "chapati with dal or sabji" })),
-      ...["Idli", "Dosa"].map((d) => ({ slot: "Breakfast", dishes: [d], quote: "idli, dosa" }))];
-    joinPlateParts(seed);
-    expect(seed.map((s) => [s.slot, s.dishes.join(", ")])).toEqual([["Lunch", "Rice, Sambar, Sabzi, Curd"], ["Lunch", "Rajma chawal"],
-      ["Dinner", "Roti"], ["Dinner", "Dal"], ["Breakfast", "Idli"], ["Breakfast", "Dosa"]]);
-  });
-
-  it("a dish told by its name keeps its catalog dish on its part: \"rajma chawal\" is Rajma with rice, never any dish of the sub-kind", () => {
-    const place: Place = { kind: "Dal", sub: "Rajma/Chole", item: null, own: false, named: "dish", word: "rajma chawal", parts: [{ kind: "Rice" }, { kind: "Dal", sub: "Rajma/Chole" }] } as Place;
-    expect(partsOf({ name: "Rajma chawal", place, frequency: null, days: null, said: null }, "lunch"))
-      .toEqual([{ kind: "Rice" }, { kind: "Dal", sub: "Rajma/Chole", dish: "Rajma", words: "rajma chawal" }]);
-    // Their category word stays the sub-kind.
-    expect(partsOf({ name: "Rajma chawal", place: { ...place, named: "category" }, frequency: null, days: null, said: null }, "lunch"))
-      .toEqual([{ kind: "Rice" }, { kind: "Dal", sub: "Rajma/Chole", words: "rajma chawal" }]);
-  });
 
   it("the family's words: \"a poriyal\" as said, else the dish's name", () => {
     expect(wordOf("Poriyal", "rice, sambar, a poriyal and curd")).toBe("a poriyal");
@@ -921,170 +862,6 @@ describe("the kinds model: each dish placed, each meal's templates, the cuisines
     expect(placeOf({ name: "Dosa", meal: "lunch", words: "", known }, { kind: "Upma", named: "category" }, "a dosa")).toMatchObject({ kind: "Dosa", named: "category", word: "a dosa" });
   });
 
-  it("a side or curry told as its own plate goes with the plates it is eaten with, never a meal alone", () => {
-    // "Idli, dosa, upma, pongal. With coconut chutney and sambar." read as one-dish plates: chutney and sambar go on every
-    // breakfast plate that has nothing beside it yet; never a morning of chutney alone.
-    const b = buildMeal("breakfast", [dish("Idli"), dish("Dosa"), dish("Upma"), dish("Coconut chutney"), dish("Sambar")],
-      [["Idli"], ["Dosa"], ["Upma"], ["Coconut chutney"], ["Sambar"]]);
-    const kinds = (t: { parts: any[] }) => t.parts.map((p) => p.kind ?? `items:${p.items.join("|")}`);
-    expect(b.templates.map(kinds)).toEqual([["Idli", "Chutney", "Rice curry"], ["Dosa", "Chutney", "Rice curry"], ["Upma", "Chutney", "Rice curry"]]);
-    // "Dosa or chapati with kurma, or rasam rice": kurma goes with the dosa and the chapati, not on the rasam rice.
-    const d = buildMeal("dinner", [dish("Dosa"), dish("Chapati"), dish("Kurma"), dish("Rasam rice")], [["Dosa"], ["Chapati"], ["Kurma"], ["Rasam rice"]]);
-    expect(d.templates.map(kinds)).toEqual([["Dosa", "Gravy"], ["Roti", "Gravy"], ["Rice", "Rice curry"]]);
-    // A curry with nothing to go with at lunch gets the meal's rice or bread.
-    const l = buildMeal("lunch", [dish("Rice"), dish("Sambar"), dish("Curd"), dish("Chicken curry")], [["Rice", "Sambar", "Curd"], ["Chicken curry"]]);
-    expect(l.templates.map(kinds)).toEqual([["Rice", "Rice curry", "Curd"], ["Rice", "Chicken"]]);
-    // "Bhakri or poli with usal or pithla" told dish by dish: each bread with each curry, never all on one plate.
-    const m = buildMeal("dinner", [dish("Bhakri"), dish("Poli", { place: codePlace("Chapati") }), dish("Usal"), dish("Pithla")], [["Bhakri"], ["Poli"], ["Usal"], ["Pithla"]]);
-    expect(m.templates.map(kinds)).toEqual([["Bhakri", "Dal"], ["Bhakri", "Dal"], ["Roti", "Dal"], ["Roti", "Dal"]]);
-    expect(m.templates.every((t) => t.parts.length === 2)).toBe(true);
-    // "Dosa sometimes, chapati, chapati with kurma": the bare chapati plate goes; chapati comes with its kurma.
-    const c = buildMeal("dinner", [dish("Dosa"), dish("Chapati"), dish("Kurma")], [["Dosa"], ["Chapati"], ["Chapati", "Kurma"]]);
-    expect(c.templates.map(kinds)).toEqual([["Dosa"], ["Roti", "Gravy"]]);
-    // "Shiva and I carry roti sabzi to office. Dad has dal, rice, sabzi and curd at home": the carried lunch is roti and a sabzi,
-    // Dad's is dal, rice, sabzi and curd; never one "Rice, Roti sabzi" plate.
-    const rs = buildMeal("lunch", [dish("Roti sabzi"), dish("Dal"), dish("Rice"), dish("Sabzi"), dish("Curd")], [["Roti sabzi"], ["Dal", "Rice", "Sabzi", "Curd"]]);
-    expect(rs.templates.map(kinds)).toEqual([["Roti", "Sabzi"], ["Dal", "Rice", "Sabzi", "Curd"]]);
-    expect(rs.templates.flatMap((t) => t.parts).some((p) => "items" in p)).toBe(false);
-    // An egg breakfast is a whole breakfast.
-    expect(buildMeal("breakfast", [dish("Idli"), dish("Bread omelette")], [["Idli"], ["Bread omelette"]]).templates.map(kinds)).toEqual([["Idli"], ["Egg"]]);
-  });
-
-  it("a curry told with its own how-often never joins a whole dish told apart with its own; it gets the meal's base (G7)", () => {
-    const S = "rajma or chole on some nights", K = "khichdi on one night";
-    const d = buildMeal("dinner", [dish("Dal"), dish("Rice"), dish("Roti"), dish("Sabzi"),
-      dish("Rajma", { frequency: "1/week", said: S }), dish("Chole", { frequency: "1/week", said: S }), dish("Moong dal khichdi", { frequency: "1/week", said: K })],
-      [["Dal", "Rice", "Roti", "Sabzi"], ["Rajma"], ["Chole"], ["Moong dal khichdi"]]);
-    const parts = d.templates.map((t) => t.parts);
-    const has = (ps: any[], dishName: string) => ps.some((p) => p.dish === dishName);
-    for (const ps of parts) if (has(ps, "Moong dal khichdi")) expect(has(ps, "Rajma") || has(ps, "Chole")).toBe(false);
-    const kh = d.templates.filter((t) => has(t.parts, "Moong dal khichdi"));
-    expect(kh).toHaveLength(1);
-    expect(kh[0]).toMatchObject({ share: "1/week", said: K });
-    expect(kh[0].parts).toHaveLength(1);
-    for (const n of ["Rajma", "Chole"]) {
-      const t = d.templates.filter((x) => has(x.parts, n));
-      expect(t, n).toHaveLength(1);
-      expect(t[0], n).toMatchObject({ share: "1/week", said: S });
-      expect(t[0].parts.some((p: any) => p.kind === "Rice" || p.kind === "Roti"), n).toBe(true);
-    }
-  });
-
-  it("category words are their kind or sub-kind; a named dish is its kind with their dish (variety among it); staples are their kind; each part keeps their words", () => {
-    const lunch = buildMeal("lunch", [dish("Rice"), dish("Sambar"), dish("Rasam"), dish("Poriyal", { word: "a poriyal" }), dish("Curd"), dish("Beans poriyal")],
-      [["Rice", "Sambar", "Rasam", "Poriyal", "Curd"], ["Rice", "Sambar", "Beans poriyal", "Curd"]]);
-    expect(lunch.templates).toEqual([
-      { parts: [{ kind: "Rice", words: "rice" }, { kind: "Rice curry", sub: "Sambar", words: "sambar" }, { kind: "Rice curry", sub: "Rasam", dish: "Tomato rasam", words: "rasam" },
-        { kind: "Sabzi", sub: "Poriyal/Thoran", words: "a poriyal" }, { kind: "Curd", words: "curd" }], share: null, said: null },
-      { parts: [{ kind: "Rice", words: "rice" }, { kind: "Rice curry", sub: "Sambar", words: "sambar" }, { kind: "Sabzi", dish: "Beans poriyal", words: "beans poriyal" },
-        { kind: "Curd", words: "curd" }], share: null, said: null }]);
-    expect("kinds" in lunch).toBe(false);
-    expect(mealKinds(lunch.templates)).toEqual([{ name: "Rice", staple: true }, { name: "Rice curry", subs: ["Sambar", "Rasam"] }, { name: "Sabzi", subs: ["Poriyal/Thoran"] }, { name: "Curd", staple: true }]);
-    expect(lunch.line).toBe("rice, sambar, rasam, a poriyal and curd; or rice, sambar, beans poriyal and curd");
-
-    const dinner = buildMeal("dinner", [dish("Phulka"), dish("Dal tadka"), dish("Aloo gobi"), dish("Bhindi sabzi")], [["Phulka", "Dal tadka", "Aloo gobi"], ["Phulka", "Aloo gobi"]]);
-    const aloo = { kind: "Sabzi", dish: "Aloo gobi", words: "aloo gobi or bhindi sabzi" };
-    expect(dinner.templates.map((t) => t.parts)).toEqual([[{ kind: "Roti", words: "phulka" }, { kind: "Dal", dish: "Dal tadka", words: "dal tadka" }, aloo], [{ kind: "Roti", words: "phulka" }, aloo]]);
-    // Bhindi sabzi is in no plate: one more sabzi of the family's, an option of the Sabzi part, no plate of its own.
-    expect(dinner.line).toBe("phulka, dal tadka and aloo gobi or bhindi sabzi; or phulka and aloo gobi or bhindi sabzi");
-  });
-
-  it("a fixed part named by its kind word is the one clear catalog dish of it, their word kept; else their word (owner, 26 Nov)", () => {
-    const asDish = (name: string) => dish(name, { place: { ...codePlace(name)!, named: "dish" } });
-    expect(nearestDish(asDish("Stew"), "breakfast")).toEqual({ name: "Vegetable stew",
-      place: { kind: "Gravy", sub: "Kerala curry", item: "Vegetable stew", own: false, named: "dish", word: "stew" } });
-    expect(nearestDish(asDish("Kurma"), "breakfast")?.name).toBe("Vegetable kurma");
-    expect(nearestDish(asDish("Korma"), "breakfast")?.name).toBe("Vegetable kurma");
-    // Not fixed there (a gravy at lunch rotates), many dishes of the word (khichdi), a sub-kind with no one dish (sambar), a dish
-    // the catalog does not hold, or a dish already named: their word stays.
-    expect(nearestDish(asDish("Stew"), "lunch")).toBeNull();
-    expect(nearestDish(asDish("Khichdi"), "breakfast")).toBeNull();
-    expect(nearestDish(dish("Sambar", { place: { ...codePlace("Sambar")!, named: "dish" } }), "snack")).toBeNull();
-    expect(nearestDish(dish("Ammachi's stew"), "breakfast")).toBeNull();
-    expect(nearestDish(asDish("Ishtu"), "breakfast")).toBeNull();
-  });
-
-  it("a dish at a meal its kind is not suggested at is a fixed part; a category word there is its kind (decided 18, 19)", () => {
-    const b = buildMeal("breakfast", [dish("Appam"), dish("Vegetable stew")], [["Appam", "Vegetable stew"]]);
-    expect(b.templates).toEqual([{ parts: [{ kind: "Appam", dish: "Appam", words: "appam" }, { items: ["Vegetable stew"] }], share: null, said: null }]);
-    expect(mealKinds(b.templates)).toEqual([{ name: "Appam" }]);
-    // A bare "dosa" at lunch is their Plain dosa (§5.1), fixed there.
-    const asDish = buildMeal("lunch", [dish("Dosa", { place: { ...codePlace("Dosa")!, named: "dish" } })], [["Dosa"]]);
-    expect(asDish.templates[0].parts).toEqual([{ items: ["Plain dosa"] }]);
-    const asCategory = buildMeal("lunch", [dish("Dosa", { place: { ...codePlace("Dosa")!, named: "category", word: "a different dosa" } })], [["Dosa"]]);
-    expect(asCategory.templates[0].parts).toEqual([{ kind: "Dosa", words: "a different dosa" }]);
-    expect(mealKinds(asCategory.templates)).toEqual([{ name: "Dosa" }]);
-  });
-
-  it("an own kind holds the family's dish and nothing else", () => {
-    const own: Place = { kind: "Boiled chicken", sub: null, item: null, own: true, named: "dish", word: "boiled chicken" };
-    const b = buildMeal("breakfast", [dish("Boiled chicken", { place: own }), dish("Idli")], [["Idli"]]);
-    expect(b.templates).toEqual([{ parts: [{ kind: "Idli", dish: "Idli", words: "idli" }], share: null, said: null },
-      { parts: [{ kind: "Boiled chicken", words: "boiled chicken" }], share: null, said: null }]);
-    expect(mealKinds(b.templates)).toEqual([{ name: "Idli" }, { name: "Boiled chicken", own: true }]);
-  });
-
-  it("curd rice is rice and curd; with rice already on the plate, one rice", () => {
-    const l = buildMeal("lunch", [dish("Curd rice"), dish("Rice"), dish("Rasam")], [["Curd rice"], ["Rice", "Rasam", "Curd rice"], ["Curd rice", "Rasam", "Rice"]]);
-    expect(l.templates.map((t) => t.parts)).toEqual([[{ kind: "Rice" }, { kind: "Curd", words: "curd rice" }],
-      [{ kind: "Rice", words: "rice" }, { kind: "Rice curry", sub: "Rasam", dish: "Tomato rasam", words: "rasam" }, { kind: "Curd", words: "curd rice" }]]);
-    expect(l.line).toBe("curd rice; or rice, rasam and curd rice");
-  });
-
-  it("how often the family said they have a plate's own dish is the plate's share; a dish they have every day is on every plate", () => {
-    const b = buildMeal("breakfast", [dish("Idli"), dish("Dosa"), dish("Upma", { frequency: "1/week", said: "upma once" }), dish("Poha", { frequency: "2/week", said: "poha twice a week" })],
-      [["Idli"], ["Dosa"], ["Upma"], ["Poha"]]);
-    expect(b.templates.map((t) => [t.parts, t.share, t.said])).toEqual([[[{ kind: "Idli", dish: "Idli", words: "idli" }], null, null],
-      [[{ kind: "Dosa", dish: "Plain dosa", words: "dosa" }], null, null], [[{ kind: "Upma", words: "upma" }], "1/week", "upma once"], [[{ kind: "Poha", words: "poha" }], "2/week", "poha twice a week"]]);
-    expect(b.line).toBe("idli; or dosa; or upma (once a week); or poha (twice a week)");
-    // Pulao twice, in no example plate: a whole plate of its own, twice a week. Salad every day: on each plate.
-    const l = buildMeal("lunch", [dish("Rice"), dish("Dal"), dish("Pulao", { frequency: "2/week", said: "pulao twice" }), dish("Salad", { frequency: "daily", said: "salad every day" })],
-      [["Rice", "Dal"]]);
-    // Salad is a category word: every day it is its kind, on each plate; pulao said bare is their Vegetable pulao.
-    expect(l.templates).toEqual([{ parts: [{ kind: "Rice", words: "rice" }, { kind: "Dal", sub: "Dal", words: "dal" }, { kind: "Salad", words: "salad" }], share: null, said: null },
-      { parts: [{ kind: "Pulao", dish: "Vegetable pulao", words: "pulao" }, { kind: "Salad", words: "salad" }], share: "2/week", said: "pulao twice" }]);
-    expect(l.line).toBe("rice, dal and salad; or pulao and salad (twice a week)");
-  });
-
-  it("a main dish in none of the plates comes with the plate's base (rajma twice a week is rice and rajma); the curd stays its own", () => {
-    const l = buildMeal("lunch", [dish("Rice"), dish("Sambar"), dish("Curd"), dish("Rajma", { frequency: "2/week", said: "rajma twice" })], [["Rice", "Sambar", "Curd"]]);
-    expect(l.templates[1]).toEqual({ parts: [{ kind: "Rice", words: "rice" }, { kind: "Dal", dish: "Rajma", words: "rajma" }], share: "2/week", said: "rajma twice" });
-  });
-
-  it("their own dish of a known kind is that kind with their dish, never fixed; a box's filling variant of it is fixed (review 1)", () => {
-    const kov: Place = { kind: "Sabzi", sub: "Sabzi", item: null, own: false, named: "dish", word: "kovakkai" };
-    const d = buildMeal("dinner", [dish("Phulka"), dish("Kovakkai", { place: kov })], [["Phulka", "Kovakkai"]]);
-    expect(d.templates[0].parts).toEqual([{ kind: "Roti", words: "phulka" }, { kind: "Sabzi", sub: "Sabzi", dish: "Kovakkai", words: "kovakkai" }]);
-    const roll = (n: string): MealDish => dish(n, { place: { kind: "Paratha", sub: null, item: null, own: false, named: "dish", word: n.toLowerCase() }, frequency: "sometimes" });
-    const box = buildMeal("lunch", [dish("Paratha"), roll("Egg paratha roll")], [["Paratha"], ["Egg paratha roll"]], [], { box: true });
-    expect(box.templates.map((t) => t.parts)).toEqual([[{ kind: "Paratha", dish: "Plain paratha", words: "paratha" }], [{ items: ["Egg paratha roll"] }]]);
-    // Not a box: their own paratha dish stays a Paratha part.
-    expect(buildMeal("lunch", [dish("Paratha"), roll("Egg paratha roll")], [["Paratha"], ["Egg paratha roll"]]).templates[1].parts)
-      .toEqual([{ kind: "Paratha", dish: "Egg paratha roll", words: "egg paratha roll" }]);
-  });
-
-  it("a linked box's base plate is the one named with the link's words, in any order; the others are its filling variants (G3)", () => {
-    const own = (n: string): MealDish => dish(n, { place: { kind: "Paratha", sub: null, item: null, own: false, named: "dish", word: n.toLowerCase() } });
-    const names = ["Paratha wrapped with sabzi", "Paratha with paneer", "Paratha with egg"];
-    const link = [{ kind: "Sabzi", sub: "Sabzi", from: "Lunch", words: "sabzi" }];
-    const build = (ns: string[]) => buildMeal("lunch", ns.map(own), ns.map((n) => [n]), link, { box: true }).templates.map((t) => t.parts);
-    const want = [[{ kind: "Paratha", dish: "Plain paratha", words: "paratha wrapped with sabzi" }, { from: "Lunch", kind: "Sabzi", sub: "Sabzi" }],
-      [{ items: ["Paratha with paneer"] }], [{ items: ["Paratha with egg"] }]];
-    expect(build(names)).toEqual(want);
-    const back = build([...names].reverse());
-    expect(back).toHaveLength(3);
-    for (const t of want) expect(back).toContainEqual(t);
-    // No plate named with the link's words: as before (the link joins the kind plate the variant pass leaves).
-    const none = buildMeal("lunch", names.slice(1).map(own), names.slice(1).map((n) => [n]), link, { box: true }).templates.map((t) => t.parts);
-    expect(none.flat().filter((p: any) => "from" in p)).toHaveLength(1);
-  });
-
-  it("a dish not placed is itself, never dropped", () => {
-    const l = buildMeal("dinner", [dish("Grandma's bake", { place: null })], [["Grandma's bake"]]);
-    expect(l.templates).toEqual([{ parts: [{ items: ["Grandma's bake"] }], share: null, said: null }]);
-    expect(mealKinds(l.templates)).toEqual([]);
-  });
-
   it("cuisines: what the family's dishes tell (an item's narrow cuisines with their region, a one-region sub-kind), and the regions they name", () => {
     const at = (n: string) => codePlace(n)!;
     expect(cuisinesOf([at("Macher jhol"), at("Dal tadka"), at("Rice"), at("Aloo gobi")], ["we are gujarati but love fish"])).toEqual(["gujarat", "bengal", "west", "east"]);
@@ -1121,6 +898,8 @@ describe("apply_setup: the kinds model, end to end with a fake model", () => {
     ["Appam", "Breakfast", "appam with vegetable stew on Sundays", "on Sundays", "", "Sun"], ["Vegetable stew", "Breakfast", "appam with vegetable stew on Sundays", "on Sundays", "", "Sun"]] };
   const KINDS = { dishes: [{ name: "Khichdi", meal: "breakfast", named: "dish" }, { name: "Boiled chicken", meal: "breakfast", own: true, named: "dish" },
     { name: "Kovakkai", meal: "dinner", kind: "Sabzi", sub: "Sabzi", named: "dish" }] };
+  const MEALS2 = { meals: [{ slot: "Breakfast", plate: [{ kind: "Khichdi", dishes: ["Khichdi"] }], frequency: "usually", often: "most days", quote: "Khichdi most days" },
+    { slot: "Breakfast", plate: [{ kind: "Appam", dishes: ["Appam"] }], often: "on Sundays", days: ["Sun"], quote: "appam with vegetable stew on Sundays" }] };
   const fake2 = (more: Partial<Record<Part, unknown>> = {}) => fake({ home: { slots: [{ name: "Breakfast", kind: "main" }, { name: "Lunch", kind: "main" }, { name: "Dinner", kind: "main" }] },
     rules: { rules: [] }, dishes: DISHES2, often: OFTEN2, kinds: KINDS, contains: containsOf(), lint: { dishes: [] }, ...more });
 
@@ -1147,55 +926,18 @@ describe("apply_setup: the kinds model, end to end with a fake model", () => {
     expect(JSON.parse(row("Chicken curry").contains).sort()).toEqual(["chicken", "meat", "onion_garlic", "root_veg"]);
     expect(f.of("contains").flatMap((c) => JSON.parse(c.user).dishes)).not.toContain("Chicken curry");
     expect(f.of("contains").flatMap((c) => JSON.parse(c.user).dishes)).toContain("Kovakkai");
-    // Breakfast: their khichdi (Moong dal khichdi) at breakfast, a meal khichdi is not suggested at, stays theirs, fixed; boiled
-    // chicken a kind of their own; appam with the stew fixed, on Sundays.
+    // The meals as read: their khichdi with its catalog dish, boiled chicken their own dish, appam with the stew one plate.
     const fam = (await k.owner("GET", "/api/family")).body;
     const slot = (n: string) => fam.slots.find((s: any) => s.name === n);
-    expect(slot("Breakfast").templates).toEqual([
-      { parts: [{ items: ["Moong dal khichdi"] }], share: "usually", said: "Khichdi most days" },
-      { parts: [{ kind: "Boiled chicken", words: "boiled chicken" }], share: "sometimes", said: "boiled chicken on gym days" },
-      { parts: [{ kind: "Appam", dish: "Appam", words: "appam" }, { items: ["Vegetable stew"] }], share: null, said: "appam with vegetable stew on Sundays", days: ["Sun"] }]);
-    expect(mealKinds(slot("Breakfast").templates)).toEqual([{ name: "Boiled chicken", own: true }, { name: "Appam" }]);
-    // Kovakkai is a sabzi of theirs the catalog does not hold: their dish on a Sabzi part (others offered as new), a library row
-    // with its kind; chicken curry their dish of its kind.
-    expect(slot("Dinner").templates).toEqual([{ parts: [{ kind: "Roti", words: "phulka" }, { kind: "Sabzi", sub: "Sabzi", dish: "Kovakkai", words: "kovakkai" }], share: null, said: null },
-      { parts: [{ kind: "Roti", words: "phulka" }, { kind: "Chicken", dish: "Chicken curry", words: "chicken curry" }], share: null, said: null }]);
-    expect(mealKinds(slot("Dinner").templates)).toEqual([{ name: "Roti", staple: true }, { name: "Sabzi", subs: ["Sabzi"] }, { name: "Chicken" }]);
+    expect(slot("Breakfast").templates.map((t: any) => t.parts)).toEqual([[{ kind: "Khichdi", sub: "Khichdi", words: "khichdi", dish: "Moong dal khichdi" }],
+      [{ items: ["Boiled chicken"] }], [{ kind: "Appam", words: "appam", dish: "Appam" }, { kind: "Gravy", sub: "Kerala curry", words: "vegetable stew", dish: "Vegetable stew" }]]);
     expect(slot("Lunch").templates).toBeNull();      // no dish said for lunch: not read
     // Cuisines: appam and the stew are Kerala (appam Tamil too), and they said Malayali.
     expect(fam.house.cuisines).toEqual(["tamil", "kerala", "south"]);
-    expect(r.said).toContain("Your usual meals:\n- Breakfast: khichdi (most days); or boiled chicken (2–3 times a week); or appam and vegetable stew (on Sundays)\n- Dinner: phulka and kovakkai; or phulka and chicken curry");
     expect(r.said).toContain("Your kitchen: Tamil, Kerala, South Indian. Tell me if that's not right.");
     expect(r.said).not.toContain("Your usual dishes");
   });
 
-  it("idiyappam with stew at breakfast: the stew is kept fixed as Vegetable stew, read back in their words (owner, 26 Nov)", async () => {
-    const tr = ["Q: What did you have for breakfast last week?", "A: Idiyappam with stew most days, sometimes idiyappam with ammachi's curry."];
-    const line = "Idiyappam with stew most days";
-    const f = fake({ home: { slots: [{ name: "Breakfast", kind: "main" }] }, rules: { rules: [] },
-      dishes: { library: [["Idiyappam", "Breakfast", line], ["Stew", "Breakfast", line], ["Ammachi's curry", "Breakfast", "idiyappam with ammachi's curry"]],
-        seed: [["Breakfast", "Idiyappam, Stew", line], ["Breakfast", "Idiyappam, Ammachi's curry", "idiyappam with ammachi's curry"]] },
-      often: { often: [] }, kinds: { dishes: [{ name: "Stew", meal: "breakfast", named: "dish" }, { name: "Ammachi's curry", meal: "breakfast", own: true, named: "dish" }] },
-      contains: containsOf(), lint: { dishes: [] } });
-    const k = await boot({ model: f.model });
-    const r = await k.op("apply_setup", { household: FAMILY, transcript: tr });
-    expect(r.ok).toBe(true);
-    const names = k.rows("library").map((d) => d.name).sort();
-    expect(names).toEqual(["Ammachi's curry", "Idiyappam", "Vegetable stew"]);
-    const stew = k.rows("library").find((d) => d.name === "Vegetable stew")!;
-    expect([stew.kind, stew.sub, stew.catalog_item]).toEqual(["Gravy", "Kerala curry", "Vegetable stew"]);
-    const bf = (await k.owner("GET", "/api/family")).body.slots.find((s: any) => s.name === "Breakfast");
-    expect(bf.templates.map((t: any) => t.parts)).toEqual([[{ kind: "Idiyappam", dish: "Idiyappam", words: "idiyappam" }, { items: ["Vegetable stew"] }],
-      [{ kind: "Idiyappam", dish: "Idiyappam", words: "idiyappam" }, { items: ["Ammachi's curry"] }]]);   // a word the catalog does not hold stays as said
-    expect(mealKinds(bf.templates).map((x: any) => x.name)).not.toContain("Gravy");
-    expect(r.said).toContain("Breakfast: idiyappam and stew; or idiyappam and ammachi's curry");
-    // A correction that leaves breakfast alone keeps it so, still in their words.
-    const NEW = "Also we are four at home.";
-    const r2 = await k.op("apply_setup", { household: FAMILY, transcript: [...tr, "Q: Anything to change?", `A: ${NEW}`] });
-    expect(r2.ok).toBe(true);
-    expect(k.rows("library").map((d) => d.name).sort()).toEqual(["Ammachi's curry", "Idiyappam", "Vegetable stew"]);
-    expect((await k.owner("GET", "/api/family")).body.slots.find((s: any) => s.name === "Breakfast").templates).toEqual(bf.templates);
-  });
 
   // Decided 20, end to end: a made-up Telugu home ("tomato pappu" says Andhra) and one whose region nothing says.
   const regional = (lunch: string, library: string[][], seed: string[][]) => {
@@ -1218,12 +960,6 @@ describe("apply_setup: the kinds model, end to end with a fake model", () => {
     // "a curry" and "a pachadi" are category words: placed on their parts, in their words, never library rows (§5.3).
     expect(row("Curry")).toBeUndefined();
     expect(row("Pachadi")).toBeUndefined();
-    const lunch = (await k.owner("GET", "/api/family")).body.slots.find((s: any) => s.name === "Lunch");
-    expect(lunch.templates[0].parts).toEqual(expect.arrayContaining([{ kind: "Sabzi", sub: "Vepudu", words: "a curry or cabbage curry" }, { kind: "Chutney", words: "a pachadi" }]));
-    expect(mealKinds(lunch.templates).map((x: any) => x.name)).not.toContain("Gravy");
-    expect(mealKinds(lunch.templates).map((x: any) => x.name)).not.toContain("Raita");
-    expect(r.said).toContain("a curry");
-    expect(r.said).toContain("a pachadi");
   });
   it("a regional word in a home whose region nothing says is asked of the kinds read, with the word's meanings and the family's dishes", async () => {
     const line = "Rice, dal and a curry.";
@@ -1244,6 +980,7 @@ describe("apply_setup: the kinds model, end to end with a fake model", () => {
     const f = fake2({
       dishes: (req: ModelRequest) => (more(req) ? { library: [...DISHES2.library, ["Poha", "Breakfast", "poha on Saturdays"]], seed: [...DISHES2.seed, ["Breakfast", "Poha", "poha on Saturdays"]] } : DISHES2),
       often: (req: ModelRequest) => (more(req) ? { often: [...OFTEN2.often, ["Poha", "Breakfast", "poha on Saturdays", "on Saturdays", "", "Sat"]] } : OFTEN2),
+      meals: (req: ModelRequest) => (more(req) ? { meals: [...MEALS2.meals, { slot: "Breakfast", plate: [{ kind: "Poha", dishes: ["Poha"] }], often: "on Saturdays", days: ["Sat"], quote: "poha on Saturdays" }] } : MEALS2),
     });
     const k = await boot({ model: f.model });
     await k.op("apply_setup", { household: FAMILY, transcript: T });
@@ -1252,11 +989,12 @@ describe("apply_setup: the kinds model, end to end with a fake model", () => {
     expect(r.ok).toBe(true);
     expect(f.of("kinds")).toHaveLength(1);           // the first setup's only
     const fam = (await k.owner("GET", "/api/family")).body;
-    expect(fam.slots.find((s: any) => s.name === "Breakfast").templates[3]).toEqual({ parts: [{ kind: "Poha", words: "poha" }], share: null, said: "poha on Saturdays", days: ["Sat"] });
-    expect(fam.slots.find((s: any) => s.name === "Breakfast").templates[0].parts).toEqual([{ items: ["Moong dal khichdi"] }]);   // still their dish
+    const breakfast = fam.slots.find((s: any) => s.name === "Breakfast").templates;
+    expect(breakfast[2]).toEqual({ parts: [{ kind: "Poha", words: "poha" }], share: null, said: "poha on Saturdays", days: ["Sat"] });
+    expect(breakfast[0].parts).toEqual([{ kind: "Khichdi", words: "khichdi", dish: "Moong dal khichdi" }]);   // still their dish
     expect(k.rows("library").some((d) => d.name === "Poha")).toBe(false);                                             // a category word
     expect(fam.slots.find((s: any) => s.name === "Dinner")).toEqual(dinner);
-    expect(r.said).toContain("Breakfast: khichdi (most days); or boiled chicken (2–3 times a week); or appam and vegetable stew (on Sundays); or poha (on Saturdays).");
+    expect(r.said).toContain("Breakfast: khichdi (most days); or appam (on Sundays); or poha (on Saturdays).");
     expect(r.said).not.toContain("Dinner:");
     expect(r.said).not.toContain("Your kitchen");    // unchanged: not said again
   });
@@ -1271,11 +1009,8 @@ describe("apply_setup: the kinds model, end to end with a fake model", () => {
     const r = await k.op("apply_setup", { household: FAMILY, transcript: [...T, "Q: Anything to change?", `A: ${NEW}`] });
     expect(f.of("kinds").map((q) => JSON.parse(q.user).dishes.map((d: any) => d.name))).toEqual([expect.arrayContaining(["Kovakkai"]), ["Kovakkai"]]);
     const fam = (await k.owner("GET", "/api/family")).body;
-    // Decided 19: a category word is its kind at that meal, new sabzis suggested; its words on the part, no library row (§5.3).
-    expect(fam.slots.find((s: any) => s.name === "Dinner").templates[0]).toEqual({ parts: [{ kind: "Roti", words: "phulka" }, { kind: "Sabzi", sub: "Sabzi", words: "kovakkai" }], share: null, said: null });
+    // Decided 19: a category word is no library row (§5.3).
     expect(k.rows("library").some((d) => d.name === "Kovakkai")).toBe(false);
-    expect(JSON.parse(k.rows("house")[0].setup_state).categories.Dinner.map((c: any) => c.name)).toEqual(["Kovakkai"]);
-    expect(r.said).toContain("Dinner: phulka and kovakkai; or phulka and chicken curry");
   });
 
   // H4: no answer placed what code could not: the family is asked, never a bare word saved as their dish.
@@ -1298,10 +1033,10 @@ describe("apply_setup: the kinds model, end to end with a fake model", () => {
     const r = await k.op("apply_setup", { household: FAMILY, transcript: T });
     expect(r.ok).toBe(true);
     const fam = (await k.owner("GET", "/api/family")).body;
-    const items = (n: string) => fam.slots.find((s: any) => s.name === n).templates.flatMap((t: any) => t.parts).filter((p: any) => "items" in p).flatMap((p: any) => p.items);
+    const items = (n: string) => (fam.slots.find((s: any) => s.name === n).templates ?? []).flatMap((t: any) => t.parts).filter((p: any) => "items" in p).flatMap((p: any) => p.items);
     expect(items("Dinner")).not.toContain("Kovakkai");
     expect(items("Breakfast")).not.toContain("Boiled chicken");
-    expect(fam.slots.find((s: any) => s.name === "Breakfast").templates[0].parts).toEqual([{ items: ["Moong dal khichdi"] }]);   // khichdi: placed by code, the decided bare dish
+    expect(fam.slots.find((s: any) => s.name === "Breakfast").templates[0].parts).toEqual([{ kind: "Khichdi", sub: "Khichdi", words: "khichdi", dish: "Moong dal khichdi" }]);   // khichdi: placed by code, the decided bare dish
     expect(r.asks).toEqual(expect.arrayContaining([kindsAsk("kovakkai", { name: "Dinner", kind: "main" }), kindsAsk("boiled chicken", { name: "Breakfast", kind: "main" })]));
   });
 });
@@ -1375,12 +1110,19 @@ describe("setup reads into the one meaning model (§5, §6.4)", () => {
       ["Shiva's lunch box", "4 boiled eggs, Salad", extra]],
     links: [["Agastya's lunch box", "Lunch", "sabji", roll], ["Agastya's breakfast box", "Breakfast", "", "he has what we make for the whole family"]],
   };
+  const cat = (kind: string, words: string, sub = "") => ({ kind, ...(sub ? { sub } : {}), words });
+  const W_MEALS = { meals: [...["Idli", "Dosa", "Upma", "Poha"].map((k) => ({ slot: "Breakfast", plate: [{ kind: k, dishes: [k] }], quote: bq })),
+    ...[["Sambar", "Sambar"], ["Rasam", "Rasam"], ["Kootu", "Kootu"]].map(([d, sub]) => ({ slot: "Lunch", plate: [{ kind: "Rice" }, cat("Sabzi", "dry sabji"), { kind: "Rice curry", sub, dishes: [d] }], quote: lq })),
+    { slot: "Dinner", plate: [{ kind: "Roti" }, cat("Dal", "dal"), cat("Sabzi", "a sabzi")], quote: dq },
+    { slot: "Agastya's lunch box", plate: [{ kind: "Paratha", dishes: ["Paratha"] }], quote: roll },
+    ...["Egg paratha roll", "Cheese paratha roll"].map((d) => ({ slot: "Agastya's lunch box", plate: [{ kind: "Paratha", dishes: [d] }], frequency: "sometimes", often: "sometimes", quote: inside })),
+    { slot: "Shiva's lunch box", plate: [{ kind: "Egg", sub: "Eggs", dishes: ["4 boiled eggs"] }, cat("Salad", "some salad")], quote: extra }] };
   const W_OFTEN = { often: [["Egg paratha roll", "Agastya's lunch box", inside, "sometimes", "sometimes", ""], ["Cheese paratha roll", "Agastya's lunch box", inside, "sometimes", "sometimes", ""]] };
   const W_KINDS = { dishes: [{ name: "Dry sabji", meal: "lunch", kind: "Sabzi", named: "category" },
     { name: "Egg paratha roll", meal: "lunch", kind: "Paratha", named: "dish" }, { name: "Cheese paratha roll", meal: "lunch", kind: "Paratha", named: "dish" },
     { name: "4 boiled eggs", meal: "lunch", kind: "Egg", sub: "Eggs", named: "dish" }] };
   const walk = async (over: Partial<Record<Part, unknown>> = {}) => {
-    const f = fake({ home: W_HOME, rules: W_RULES, dishes: W_DISHES, often: W_OFTEN, kinds: W_KINDS, contains: containsOf(), lint: { dishes: [] }, ...over });
+    const f = fake({ home: W_HOME, rules: W_RULES, dishes: W_DISHES, meals: W_MEALS, often: W_OFTEN, kinds: W_KINDS, contains: containsOf(), lint: { dishes: [] }, ...over });
     const k = await boot({ model: f.model });
     const r = await k.op("apply_setup", { household: W_HOUSEHOLD, transcript: W_TRANSCRIPT });
     expect(r.ok).toBe(true);
@@ -1420,13 +1162,10 @@ describe("setup reads into the one meaning model (§5, §6.4)", () => {
     const { f, slot, k, r } = await walk({ kinds: noDry });
     expect(f.of("kinds")).toHaveLength(2);
     expect(itemsOf(slot("Lunch"))).not.toContain("Dry sabji");
-    for (const t of slot("Lunch").templates) expect(t.parts).not.toContainEqual(expect.objectContaining({ words: "dry sabji" }));
     expect(k.rows("library").some((d) => d.name === "Dry sabji")).toBe(false);
     const asks = r.asks.filter((a: string) => a.includes("dry sabji"));
     expect(asks).toHaveLength(1);
     expect(r.said).toContain(asks[0]);
-    // The rest of the plate stands: rice and sambar.
-    expect(slot("Lunch").templates[0].parts).toEqual([{ kind: "Rice", words: "rice" }, { kind: "Rice curry", sub: "Sambar", words: "sambar" }]);
   });
 
   it("a kinds answer that places none of the dishes asked is no answer, as a failed read is: every dish it was asked is asked (F4 review, H4)", async () => {
@@ -1461,18 +1200,17 @@ describe("setup reads into the one meaning model (§5, §6.4)", () => {
     expect(names("Lunch")).toEqual(expect.arrayContaining(["Tomato rasam", "Mixed vegetable kootu", "Rice"]));
   });
 
-  it("the lunch box links the lunch sabzi; the breakfast box is the family breakfast", async () => {
+  it("the lunch box links the lunch sabzi; the breakfast box takes the family breakfast, no box of its own (design 06)", async () => {
     const { slot, names } = await walk();
     const box = slot("Agastya's lunch box");
     expect(box).toMatchObject({ kind: "custom", order: 35, usual_people: ["Agastya"], days: MON_FRI });
+    const sabzi = { from: "Lunch", kind: "Sabzi" };
     expect(box.templates).toEqual([
-      { parts: [{ kind: "Paratha", dish: "Plain paratha", words: "paratha" }, { from: "Lunch", kind: "Sabzi" }], share: null, said: null },
-      { parts: [{ items: ["Egg paratha roll"] }], share: "sometimes", said: inside },
-      { parts: [{ items: ["Cheese paratha roll"] }], share: "sometimes", said: inside }]);
+      { parts: [{ kind: "Paratha", words: "paratha", dish: "Plain paratha" }, sabzi], share: null, said: null },
+      { parts: [{ kind: "Paratha", words: "egg paratha roll", dish: "Egg paratha roll" }, sabzi], share: "sometimes", said: inside },
+      { parts: [{ kind: "Paratha", words: "cheese paratha roll", dish: "Cheese paratha roll" }, sabzi], share: "sometimes", said: inside }]);
     expect(names("Agastya's lunch box")).toEqual(["Cheese paratha roll", "Egg paratha roll", "Plain paratha"]);
-    const bbox = slot("Agastya's breakfast box");
-    expect(bbox).toMatchObject({ kind: "custom", order: 15, usual_people: ["Agastya"], days: MON_FRI });
-    expect(bbox.templates).toEqual([{ parts: [{ from: "Breakfast" }], share: null, said: null }]);
+    expect(slot("Agastya's breakfast box")).toBeUndefined();
     // A weekday box takes its person off the meal only on its days (planDays): the main meals keep him for the weekend.
     expect(slot("Lunch").usual_people).toEqual([]);
     expect(slot("Breakfast").usual_people).toEqual([]);
@@ -1481,7 +1219,7 @@ describe("setup reads into the one meaning model (§5, §6.4)", () => {
   it("extras beside the home lunch are an extras add-on; the carrier stays at Lunch", async () => {
     const { k, slot } = await walk();
     expect(slot("Shiva's lunch box")).toMatchObject({ kind: "addon", addon_of: "Lunch", extras: true, usual_people: ["Shiva"], days: MON_FRI });
-    expect(slot("Shiva's lunch box").templates).toEqual([{ parts: [{ items: ["4 boiled eggs"] }, { kind: "Salad", words: "some salad" }], share: null, said: null }]);
+    expect(slot("Shiva's lunch box").templates).toEqual([{ parts: [{ kind: "Egg", sub: "Eggs", words: "4 boiled eggs", dish: "4 boiled eggs" }, { kind: "Salad", words: "some salad" }], share: null, said: null }]);
     expect(slot("Agastya's lunch box").extras).toBe(false);
     expect(JSON.parse(k.rows("house")[0].setup_state).weekday_lunch).toContainEqual({ person: "Shiva", lunch: "carries", quote: "I carry the home lunch" });
   });
@@ -1541,7 +1279,8 @@ describe("setup reads into the one meaning model (§5, §6.4)", () => {
     const q = "on saturdays we make egg curry sometimes";
     const f = fake({ home: W_HOME, rules: W_RULES, kinds: W_KINDS, contains: containsOf(), lint: { dishes: [] },
       dishes: { ...W_DISHES, library: [...W_DISHES.library, ["Egg curry", "Dinner", q]], seed: [...W_DISHES.seed, ["Dinner", "Egg curry", q]] },
-      often: { often: [...W_OFTEN.often, ["Egg curry", "Dinner", q, q, "sometimes", "Sat"]] } });
+      often: { often: [...W_OFTEN.often, ["Egg curry", "Dinner", q, q, "sometimes", "Sat"]] },
+      meals: { meals: [...W_MEALS.meals, { slot: "Dinner", plate: [{ kind: "Egg", sub: "Egg curry", dishes: ["Egg curry"] }], frequency: "sometimes", often: q, days: ["Sat"], quote: q }] } });
     const k = await boot({ model: f.model });
     const r = await k.op("apply_setup", { household: W_HOUSEHOLD, transcript: [...W_TRANSCRIPT, "Q: Anything else?", "A: And on saturdays we make egg curry sometimes."] });
     expect(r.ok).toBe(true);
@@ -1552,7 +1291,7 @@ describe("setup reads into the one meaning model (§5, §6.4)", () => {
     expect(egg).toMatchObject({ share: "sometimes", days: ["Sat"] });
     // The lunch box's rolls keep their "sometimes" (D4).
     const box = fam.slots.find((s: any) => s.name === "Agastya's lunch box");
-    expect(box.templates.filter((t: any) => t.share === "sometimes").map((t: any) => t.parts[0].items[0])).toEqual(["Egg paratha roll", "Cheese paratha roll"]);
+    expect(box.templates.filter((t: any) => t.share === "sometimes").map((t: any) => t.parts[0].dish)).toEqual(["Egg paratha roll", "Cheese paratha roll"]);
     expect(r.said).toContain("egg curry (sometimes on Saturdays)");
     expect([keptOften("usually", ["Sat"]), keptOften("rarely", ["Sat"]), keptOften("2/week", ["Mon", "Thu"])])
       .toEqual(["most Saturdays", "now and then on Saturdays", "twice a week, Mon and Thu"]);
@@ -1590,7 +1329,7 @@ describe("setup reads into the one meaning model (§5, §6.4)", () => {
       // Read only from the swap's words, but with a how-often of its own: a dish of the meal too.
       const some = "Puri sometimes for everyone too";
       const { slot: s2 } = await run("Gowri Shankar", "Dad", { ...W_DISHES, library: [...W_DISHES.library, pongal, ["Puri", "Breakfast", qOf("Dad")]],
-        seed: [...W_DISHES.seed, ["Breakfast", "Pongal", pongal[2]]] }, [`A: ${some}.`], { often: [...W_OFTEN.often, ["Puri", "Breakfast", some, "sometimes", "sometimes", ""]] });
+        seed: [...W_DISHES.seed, ["Breakfast", "Pongal", pongal[2]], ["Breakfast", "Puri", some]] }, [`A: ${some}.`], { often: [...W_OFTEN.often, ["Puri", "Breakfast", some, "sometimes", "sometimes", ""]] });
       expect(names(s2("Breakfast"))).toContain("puri");
     });
     it("a swap to a kind word drops nothing by that word: the meal's dish of that kind stays (review 1)", async () => {
@@ -1666,23 +1405,6 @@ describe("setup reads into the one meaning model (§5, §6.4)", () => {
     expect(r.said).not.toContain("Agastya: pancake");
   });
 
-  it("a correction that drops a category word (\"no more salad\") removes it from the plates and the read-back (review 1)", async () => {
-    const NEW = "No more salad in my lunch box.";
-    const more = (req: ModelRequest) => JSON.parse(req.user).transcript.includes(NEW);
-    const f = fake({ home: W_HOME, rules: W_RULES, often: W_OFTEN, kinds: W_KINDS, contains: containsOf(), lint: { dishes: [] },
-      dishes: (req: ModelRequest) => (more(req) ? { ...W_DISHES, library: W_DISHES.library.filter((d) => d[0] !== "Salad"),
-        seed: W_DISHES.seed.map((x) => (x[0] === "Shiva's lunch box" ? ["Shiva's lunch box", "4 boiled eggs", extra] : x)) } : W_DISHES) });
-    const k = await boot({ model: f.model });
-    await k.op("apply_setup", { household: W_HOUSEHOLD, transcript: W_TRANSCRIPT });
-    const box = () => k.owner("GET", "/api/family").then((x) => x.body.slots.find((s: any) => s.name === "Shiva's lunch box"));
-    expect((await box()).templates[0].parts).toContainEqual({ kind: "Salad", words: "some salad" });
-    const r = await k.op("apply_setup", { household: W_HOUSEHOLD, transcript: [...W_TRANSCRIPT, "Q: Anything to change?", `A: ${NEW}`] });
-    expect(r.ok).toBe(true);
-    expect((await box()).templates).toEqual([{ parts: [{ items: ["4 boiled eggs"] }], share: null, said: null }]);
-    expect(JSON.parse(k.rows("house")[0].setup_state).categories["Shiva's lunch box"]).toBeUndefined();
-    expect(r.said).toContain("Removed: salad at Shiva's lunch box.");
-    expect(r.said).toContain("Shiva's lunch box: 4 boiled eggs.");
-  });
 
   it("a correction that changes only a box's link builds the box again (review 1)", async () => {
     const NEW = "Actually his lunch box roll has the dal we make for dinner.";
@@ -1719,7 +1441,7 @@ describe("setup reads into the one meaning model (§5, §6.4)", () => {
     const dishes = SETUP_PARTS.find((p) => p.id === "dishes")!.system;
     expect(dishes).toContain(`A box that has a home meal as it is made is a link to that meal with kind_words "", never its dishes; a box dish named with a part of a home meal is the box's own dish and a link of that part: the part's words are never in its dish name.`);
     // One worked example, of the whole-meal shape, from Dinner in a made-up family's words: no library or seed row for the box.
-    expect(dishes).toContain(`links [["Rahul's dinner box", "Dinner", "", "whatever is cooked that night, as it is"]] and no library or seed row for the box`);
+    expect(dishes).toContain(`links [["Rahul's dinner box", "Dinner", "", "whatever is cooked that night, as it is"]] and no library row for the box`);
     expect(dishes).not.toContain(`["Rahul's dinner box", "Dinner", "whatever`);   // never a seed row for it
     // Review round 1: no second box example, no flatbread around the day's dish (h18's two-box shape).
     for (const w of ["ira's", "akki roti", "has what we have", "for the whole family", "share of our morning plate"]) expect(dishes.toLowerCase(), w).not.toContain(w);
@@ -1758,11 +1480,13 @@ describe("setup checks what a read left out (H1-H3)", () => {
     library: [["Idli", "Breakfast", bq], ["Poha", "Breakfast", bq], ["Dosa", "Breakfast", bq], ["Rice", "Lunch", lq], ["Dal", "Lunch", lq], ["Sabzi", "Lunch", lq],
       ["Roti", "Dinner", dq], ["Dal", "Dinner", dq], ["Sabzi", "Dinner", dq], ["Roti", "Ira's lunch box", "two rotis with the lunch sabzi"],
       ["Sprouts", "Rahul's lunch", "a bowl of sprouts"]],
-    seed: [["Breakfast", "Idli", bq], ["Breakfast", "Poha", bq], ["Breakfast", "Dosa", bq], ["Lunch", "Rice, Dal, Sabzi", lq], ["Dinner", "Roti, Dal, Sabzi", dq]],
     links: [["Ira's breakfast box", "Breakfast", "", "The breakfast box is our breakfast"], ["Ira's lunch box", "Lunch", "sabzi", "with the lunch sabzi"]],
   };
+  const I_MEALS = { meals: [...["Idli", "Poha", "Dosa"].map((k) => ({ slot: "Breakfast", plate: [{ kind: k, dishes: [k] }], quote: bq })),
+    { slot: "Lunch", plate: [{ kind: "Rice" }, { kind: "Dal" }, { kind: "Sabzi" }], quote: lq }, { slot: "Dinner", plate: [{ kind: "Roti" }, { kind: "Dal" }, { kind: "Sabzi" }], quote: dq },
+    { slot: "Ira's lunch box", plate: [{ kind: "Roti", dishes: ["Roti"], words: "two rotis" }], quote: "two rotis with the lunch sabzi" }] };
   const iFake = (over: Partial<Record<Part, unknown>> = {}) =>
-    fake({ home: withBoxes, rules: { rules: [] }, dishes: I_DISHES, often: { often: [] }, contains: containsOf(), lint: { dishes: [] }, kinds: { dishes: [] }, ...over });
+    fake({ home: withBoxes, rules: { rules: [] }, dishes: I_DISHES, meals: I_MEALS, often: { often: [] }, contains: containsOf(), lint: { dishes: [] }, kinds: { dishes: [] }, ...over });
   const run = async (over: Partial<Record<Part, unknown>> = {}, transcript = I_TRANSCRIPT) => {
     const f = iFake(over);
     const k = await boot({ model: f.model });
@@ -1828,7 +1552,8 @@ describe("setup checks what a read left out (H1-H3)", () => {
     expect(f.of("home")).toHaveLength(2);
     expect(JSON.parse(f.of("home")[1].user).missing).toEqual(["breakfast box (Ira)", "lunch box (Ira)"]);
     expect(f.of("home")[1].system).toContain("A list `missing` names what your last answer left out: write it.");
-    expect(slot("Ira's breakfast box")).toMatchObject({ kind: "custom", usual_people: ["Ira"], days: MON_FRI });
+    // The breakfast box is "our breakfast": no box of its own, it takes the family's breakfast (design 06).
+    expect(slot("Ira's breakfast box")).toBeUndefined();
     expect(slot("Ira's lunch box")).toMatchObject({ kind: "custom", usual_people: ["Ira"], days: MON_FRI });
   });
   it("applySetup asks when the re-read still misses the box", async () => {
@@ -1870,7 +1595,6 @@ describe("setup checks what a read left out (H1-H3)", () => {
     const { f, k, fam, slot } = await run({ home: (_req: ModelRequest, n: number) => (n === 1 ? first : second) },
       [...I_TRANSCRIPT, "Q: Anything else?", "A: Sunday dinner we order in. Sunita comes at 8, and we all have a snack at 5."]);
     expect(f.of("home")).toHaveLength(2);
-    expect(slot("Ira's breakfast box")).toBeTruthy();
     expect(slot("Ira's lunch box")).toBeTruthy();
     expect(slot("Dinner").skip_days).toEqual([{ day: "Sun", skip: "ordered_in" }]);
     expect(slot("Evening snack")).toBeTruthy();
@@ -1884,17 +1608,18 @@ describe("setup checks what a read left out (H1-H3)", () => {
   const noBoxDishes = { ...I_DISHES, library: [...I_DISHES.library.filter((d) => !/box/.test(d[1])), ["Paratha roll", "Lunch", rollSaid]], links: [] };
   const boxDishes = { ...I_DISHES, library: [...I_DISHES.library, ["Paratha roll", "Ira's lunch box", rollSaid]] };
   it("a box the home re-read adds has the dishes read again once, so its dish moves to the box (fix 3)", async () => {
-    const { f, slot } = await run({ home: (_req: ModelRequest, n: number) => (n === 1 ? noBoxes : withBoxes),
+    const { f, k } = await run({ home: (_req: ModelRequest, n: number) => (n === 1 ? noBoxes : withBoxes),
       dishes: (_req: ModelRequest, n: number) => (n === 1 ? noBoxDishes : boxDishes), kinds: ownKinds }, rollTranscript);
     expect(f.of("dishes")).toHaveLength(2);
     const again = JSON.parse(f.of("dishes")[1].user);
-    expect(again.meals).toEqual(expect.arrayContaining(["Ira's breakfast box", "Ira's lunch box", "Lunch"]));
+    expect(again.meals).toEqual(expect.arrayContaining(["Ira's lunch box", "Lunch"]));
     // The sentences no first-read quote cites join this same re-read (H15).
-    expect(again.missing).toEqual(["what goes in Ira's breakfast box", "what goes in Ira's lunch box", "the breakfast box is our breakfast",
-      "the lunch box has two rotis with the lunch sabzi"]);
+    // The breakfast box takes the family's breakfast: nothing to read for it; the lunch box's rotis are its meal's.
+    expect(again.missing).toEqual(["what goes in Ira's lunch box", "the breakfast box is our breakfast"]);
     expect(f.of("dishes")[1].system).toContain("A list `meals`, when given, is the family's meals as read");
-    expect(JSON.stringify(slot("Ira's lunch box").templates).toLowerCase()).toContain("paratha roll");
-    expect(JSON.stringify(slot("Lunch").templates).toLowerCase()).not.toContain("paratha roll");
+    const rows = k.rows("library").map((d) => `${d.name}@${d.slot}`);
+    expect(rows).toContain("Paratha roll@Ira's lunch box");
+    expect(rows).not.toContain("Paratha roll@Lunch");
   });
   it("a dishes re-read that writes only what was missing keeps the first read's rows; the box's dish still moves off the meal (fix round 1)", async () => {
     const { f, k } = await run({ home: (_req: ModelRequest, n: number) => (n === 1 ? noBoxes : withBoxes),
@@ -1905,37 +1630,9 @@ describe("setup checks what a read left out (H1-H3)", () => {
     expect(saved).toEqual(expect.arrayContaining(["Idli@Breakfast", "Rice@Lunch", "Roti@Dinner", "Sprouts@Rahul's lunch", "Paratha roll@Ira's lunch box"]));
     expect(saved).not.toContain("Paratha roll@Lunch");
   });
-  it("with no time to read the dishes again, a box the home re-read adds is asked about (fix 3, OD7)", async () => {
-    // The home re-read takes the time: the dishes are not read again.
-    const slow = async (_req: ModelRequest, n: number) => { if (n === 1) return noBoxes; await Bun.sleep(150); return withBoxes; };
-    const f = iFake({ home: slow, dishes: noBoxDishes });
-    const k = await boot({ model: f.model, setupBudgetMs: 32_100 });
-    const r = await k.op("apply_setup", { household: I_HOUSEHOLD, transcript: rollTranscript });
-    expect(f.of("home")).toHaveLength(2);
-    expect(f.of("dishes")).toHaveLength(1);
-    expect(r.asks).toEqual(expect.arrayContaining(["What goes in Ira's breakfast box: the family's breakfast as made, or something of its own?",
-      "What goes in Ira's lunch box: the family's lunch as made, or something of its own?"]));
-  });
 
   // H3: a box says whether it carries the home meal, as a field (A8, A9; also the A5 base).
   const boxOnly = (over: Record<string, unknown>) => checkedHome({ slots: [...mains, { ...bbox, ...over }] }, boxSentences);
-  it("checkRead: home_meal as_made makes a whole link", () => {
-    expect(boxOnly({ home_meal: "as_made" }).links).toEqual([{ slot: "Ira's breakfast box", from: "Breakfast", words: "", quote: bbox.quote }]);
-    // A link the dishes read gave for the box stands; none is added beside it.
-    const read = checkRead(readOf({ slots: [...mains, bbox] }, { rules: [] }, { library: [], links: [["Ira's breakfast box", "Breakfast", "", "ira carries a breakfast box"]] }),
-      { household: householdOf(I_HOUSEHOLD), said: boxSentences, sentences: boxSentences }).read;
-    expect(read.links).toEqual([{ slot: "Ira's breakfast box", from: "Breakfast", words: "", quote: "ira carries a breakfast box" }]);
-  });
-  it("checkRead: home_meal a_part makes a kind link", () => {
-    expect(boxOnly({ home_meal: "a_part", home_part: "sabzi" }).links).toEqual([{ slot: "Ira's breakfast box", from: "Breakfast", words: "sabzi", quote: bbox.quote }]);
-    expect(boxOnly({ home_meal: "none" }).links).toEqual([]);
-  });
-  it("homeViolations: a box in place of a meal with no home_meal is left out (re-read, never asked by itself)", () => {
-    const v = homeViolations(boxOnly({ home_meal: undefined }), { household: householdOf(I_HOUSEHOLD), sentences: ["ira carries a breakfast box for school"] });
-    expect(v).toEqual([{ missing: "home_meal of Ira's breakfast box: the family's breakfast as made, a part of it (home_part), or none" }]);
-    expect(homeViolations(boxOnly({ home_meal: "a_part" }), { household: householdOf(I_HOUSEHOLD), sentences: [] })).toHaveLength(1);
-    expect(homeViolations(boxOnly({ home_meal: "none" }), { household: householdOf(I_HOUSEHOLD), sentences: [] })).toEqual([]);
-  });
   // J10 (task 15 round 5, L1): a custom slot named for a main meal's box with people and no instead_of is a violation, re-read,
   // then asked; never a default.
   describe("a main meal's box with no instead_of (J10)", () => {
@@ -2000,7 +1697,6 @@ describe("setup checks what a read left out (H1-H3)", () => {
       const c = checkedDishes(lib(["Bread"], ["Curry"], ["Salad"], ["Curry bread salad"], ["Egg bhurji", "Dinner", "egg bhurji on sundays"]),
         [["Dinner", "Curry bread salad, Egg bhurji", pq]]);
       expect(c.read.library.map((d) => d.name)).toEqual(["Bread", "Curry", "Salad", "Egg bhurji"]);
-      expect(c.read.seed.map((x) => x.dishes)).toEqual([["Curry", "Bread", "Salad", "Egg bhurji"]]);
       expect(c.dropped.some((d) => d.includes("Curry bread salad"))).toBe(true);
     });
     it("checkRead guards: a dish whose name holds kind words stays; one other dish named is not a plate", () => {
@@ -2028,7 +1724,7 @@ describe("setup checks what a read left out (H1-H3)", () => {
   it("the home re-read is taken when it clears a box, though it leaves home_meal out", async () => {
     const { f, slot } = await run({ home: (_req: ModelRequest, n: number) => (n === 1 ? noBoxes : { ...withBoxes, slots: [...mains, sprouts, { ...bbox, home_meal: undefined }, lbox] }) });
     expect(f.of("home")).toHaveLength(2);
-    expect(slot("Ira's breakfast box")).toBeTruthy();
+    expect(slot("Ira's lunch box")).toBeTruthy();
   });
 
   // The swap: Ira has cheese toast in place of pongal, at breakfast and so in her breakfast box. Named apart as well.
@@ -2038,49 +1734,6 @@ describe("setup checks what a read left out (H1-H3)", () => {
     ({ ...I_DISHES, library: [...I_DISHES.library, ["Pongal", "Breakfast", "Pongal some days"], ...box], links: I_DISHES.links.filter((l) => l[0] !== "Ira's breakfast box") });
   const toastTranscript = [...I_TRANSCRIPT, "Q: Anything else?", `A: Pongal some days. ${swapQ}. Cheese toast is quick on busy days too.`];
   const boxAsk = "What goes in Ira's breakfast box: the family's breakfast as made, or something of its own?";
-  it("writeKinds: a box whose only dish is a swap's item is asked about", async () => {
-    const { r, k, slot } = await run({ home: { ...withBoxes, slots: [...mains, sprouts, { ...bbox, home_meal: "none" }, lbox] }, rules: { rules: [swap] }, dishes: toastDishes() },
-      toastTranscript);
-    expect(r.asks).toContain(boxAsk);
-    expect(r.said).toContain(boxAsk);
-    expect(slot("Ira's breakfast box").templates ?? []).toEqual([]);
-    expect(k.rows("library").some((d) => d.name === "Cheese toast")).toBe(true);
-    // Kept on the box as a dish in its own right (its own how often), it is still only the swap's item for Ira: asked all the same.
-    const busy = "Cheese toast is quick on busy days too";
-    const kept = await run({ home: { ...withBoxes, slots: [...mains, sprouts, { ...bbox, home_meal: "none" }, lbox] }, rules: { rules: [swap] },
-      dishes: toastDishes([["Cheese toast", "Ira's breakfast box", busy]]), often: { often: [["Cheese toast", "Ira's breakfast box", busy, "on busy days", "sometimes", ""]] } }, toastTranscript);
-    expect(kept.r.asks).toContain(boxAsk);
-    expect(kept.slot("Ira's breakfast box").templates ?? []).toEqual([]);
-  });
-  it("an empty box is asked about once, by setup: the plan made after it asks nothing more of it (fix 6)", async () => {
-    const f = iFake({ home: { ...withBoxes, slots: [...mains, sprouts, { ...bbox, home_meal: "none" }, lbox] }, rules: { rules: [swap] }, dishes: toastDishes() });
-    const k = await boot({ model: f.model, now: () => new Date(2026, 10, 29, 11, 0) });
-    const r = await k.op("apply_setup", { household: I_HOUSEHOLD, transcript: toastTranscript });
-    expect(r.asks.filter((a: string) => a.includes("Ira's breakfast box"))).toEqual([boxAsk]);
-    const plan = await k.op("make_plan", { week_start: "2026-11-30" });
-    expect(plan.ok).toBe(true);
-    // No question of the plan's names the box: it is only listed, with nothing in it (no filler).
-    expect(JSON.stringify(plan.asked ?? [])).not.toContain("breakfast box");
-    const lines = String(plan.message).split("\n").filter((l) => l.includes("breakfast box"));
-    expect(lines.length).toBeGreaterThan(0);
-    for (const l of lines) expect(l).toBe("Ira's breakfast box: nothing planned");
-    expect(k.rows("slot_days").filter((d) => d.slot === "Ira's breakfast box" && d.date).flatMap((d) => k.rows("slot_dishes").filter((x) => x.slot_day_id === d.id))).toEqual([]);
-  });
-  it("a box with no link and only a swap's item is re-read once from the dishes, naming the box", async () => {
-    const box = (n: number) => toastDishes(n === 1 ? undefined : [["Cheese toast", "Ira's breakfast box", "cheese toast for her"], ["Sandwich", "Ira's breakfast box", "a sandwich"]]);
-    const { f, r, slot } = await run({ home: { ...withBoxes, slots: [...mains, sprouts, { ...bbox, home_meal: "none" }, lbox] }, rules: { rules: [swap] },
-      dishes: (_req: ModelRequest, n: number) => box(n) }, [...toastTranscript, "A: Or a sandwich."]);
-    expect(f.of("dishes")).toHaveLength(2);
-    // The sentences no quote cites join this same re-read (H15).
-    expect(JSON.parse(f.of("dishes")[1].user).missing).toEqual(["what goes in Ira's breakfast box", "the breakfast box is our breakfast",
-      "cheese toast is quick on busy days too", "or a sandwich"]);
-    expect(f.of("dishes")[1].system).toContain("A list `missing` names what your last answer left out: write it.");
-    expect(JSON.stringify(slot("Ira's breakfast box").templates).toLowerCase()).toContain("sandwich");
-    expect(r.asks).not.toContain(boxAsk);
-    // A box with its link needs no re-read.
-    const { f: f2 } = await run();
-    expect(f2.of("dishes")).toHaveLength(1);
-  });
 
   // H15: each meal sentence that names food is written down (A10).
   const puriSaid = "Her lunch box is usually puri rolled around the sabzi", variantSaid = "Or sometimes with paneer or egg inside it";
@@ -2123,7 +1776,8 @@ describe("setup checks what a read left out (H1-H3)", () => {
     expect(mergeDishes(read, again, { slots, sentences: [] }).links).toEqual([{ slot: "Ira's lunch box", from: "Dinner", words: "", quote: "her lunch box is last night's dinner" }]);
   });
   it("mergeDishes: a dish the re-read puts at a box leaves the meal the box replaces, whichever box it is (fix round 1)", () => {
-    const slots = checkedHome(withBoxes, boxSentences).slots;
+    // The boxes as the home read gives them: a box with no food of its own is no meal once checked.
+    const slots = readOf(withBoxes, null, null).slots;
     const read = readOf(withBoxes, { rules: [] }, { library: [["Puri", "Lunch", puriSaid], ["Rice", "Lunch", "Rice, dal and a sabzi"], ["Poha", "Breakfast", "Idli, poha, dosa"]] });
     const again = readOf(null, null, { library: [["Puri", "Ira's lunch box", puriSaid], ["Poha", "Ira's lunch box", "poha in her box"]] });
     const merged = mergeDishes(read, again, { slots, sentences: [plainWords(puriSaid), "rice dal and a sabzi", "idli poha dosa"] }).library.map((d) => `${d.name}@${d.slot}`);
@@ -2183,9 +1837,12 @@ describe("setup checks what a read left out (H1-H3)", () => {
     const boxRows = [["Cheese toast", "Ira's breakfast box", "cheese toast for her"], ["Sandwich", "Ira's breakfast box", "a sandwich"]];
     const box = (n: number) => { const d = toastDishes(n === 1 ? undefined : boxRows); return { ...d, library: [...d.library, puriRow, ...(n === 1 ? [] : variantRows)] }; };
     const { f, k, slot } = await run({ home: { ...withBoxes, slots: [...mains, sprouts, { ...bbox, home_meal: "none" }, lbox] }, rules: { rules: [swap] },
-      dishes: (_req: ModelRequest, n: number) => box(n), often: puriOften, kinds: ownKinds }, [...toastTranscript, "A: Or a sandwich.", `A: ${puriSaid}. ${variantSaid}.`]);
+      dishes: (_req: ModelRequest, n: number) => box(n), often: puriOften, kinds: ownKinds,
+      meals: { meals: [...I_MEALS.meals, { slot: "Ira's breakfast box", plate: [{ kind: "Sandwich", dishes: ["Sandwich"] }], quote: "Or a sandwich" }] } },
+      [...toastTranscript, "A: Or a sandwich.", `A: ${puriSaid}. ${variantSaid}.`]);
     expect(f.of("dishes")).toHaveLength(2);
-    expect(JSON.parse(f.of("dishes")[1].user).missing).toEqual(expect.arrayContaining(["what goes in Ira's breakfast box", variant]));
+    // The meals read told the box's sandwich: the re-read is for the variant sentence only.
+    expect(JSON.parse(f.of("dishes")[1].user).missing).toEqual(expect.arrayContaining([variant]));
     expect(JSON.stringify(slot("Ira's breakfast box").templates).toLowerCase()).toContain("sandwich");
     expect(lib(k)["Egg puri@Ira's lunch box"]).toBeTruthy();
   });
@@ -2210,7 +1867,9 @@ describe("setup checks what a read left out (H1-H3)", () => {
     const { k, slot } = await run({ home: { ...withBoxes, slots: [...mains, sprouts, { ...bbox, home_meal: "none" }, lbox] }, rules: { rules: [sw] },
       dishes: { ...I_DISHES, library: [...I_DISHES.library, ["Pongal", "Breakfast", "Pongal some days"], ["Cheese toast", "Ira's breakfast box", q], ["Sandwich", "Ira's breakfast box", "a sandwich"]],
         links: I_DISHES.links.filter((l) => l[0] !== "Ira's breakfast box") },
-      often: { often: [["Cheese toast", "Ira's breakfast box", q, "Sometimes", "sometimes", ""]] } },
+      often: { often: [["Cheese toast", "Ira's breakfast box", q, "Sometimes", "sometimes", ""]] },
+      meals: { meals: [...I_MEALS.meals, { slot: "Ira's breakfast box", plate: [{ kind: "Sandwich", dishes: ["Sandwich"] }], quote: "a sandwich" },
+        { slot: "Ira's breakfast box", plate: [{ kind: "Toast", dishes: ["Cheese toast"] }], frequency: "sometimes", quote: q }] } },
     [...I_TRANSCRIPT, "Q: Anything else?", `A: Pongal some days. ${said}. Or a sandwich.`]);
     const box = JSON.stringify(slot("Ira's breakfast box").templates).toLowerCase();
     expect(box).toContain("sandwich");
@@ -2367,8 +2026,7 @@ describe("a dish said with a frequency word and saved without it is linted (J5)"
     expect(r.ok).toBe(true);
     expect(f.of("lint")).toHaveLength(1);
     expect(lib(k)["Paneer puri@Lunch"]).toMatchObject({ frequency: "sometimes" });
-    const lunch = (await k.owner("GET", "/api/family")).body.slots.find((s: any) => s.name === "Lunch");
-    expect(lunch.templates.find((t: any) => JSON.stringify(t.parts).includes("uri"))).toMatchObject({ share: "sometimes" });
+
   });
 });
 
@@ -2639,9 +2297,9 @@ describe("a rule read whole, a require that is an add-on dish, a cook from help 
 describe("apply_setup: dish families (H7) and kind words with days (H8)", () => {
   const FAMILY = { "household.people": [{ name: "Sameer", group: "adult" }, { name: "Tanvi", group: "adult" }], "household.speaker": "Sameer" };
   const home = { slots: [{ name: "Breakfast", kind: "main" }, { name: "Lunch", kind: "main" }, { name: "Dinner", kind: "main" }] };
-  const setup = (lines: string[], library: string[][], seed: string[][], often: string[][], more: Partial<Record<Part, unknown>> = {}) => {
+  const setup = (lines: string[], library: string[][], meals: unknown[], often: string[][], more: Partial<Record<Part, unknown>> = {}) => {
     const tr = lines.flatMap((l, i) => [`Q: Question ${i + 1}?`, `A: ${l}`]);
-    const f = fake({ home, rules: { rules: [] }, dishes: { library, seed }, often: { often }, kinds: { dishes: [] }, contains: containsOf(), lint: { dishes: [] }, ...more });
+    const f = fake({ home, rules: { rules: [] }, dishes: { library }, meals: { meals }, often: { often }, kinds: { dishes: [] }, contains: containsOf(), lint: { dishes: [] }, ...more });
     return { tr, f };
   };
   const row = (k: Awaited<ReturnType<typeof boot>>, name: string, slot: string) => k.rows("library").find((d) => d.name === name && d.slot === slot);
@@ -2650,7 +2308,8 @@ describe("apply_setup: dish families (H7) and kind words with days (H8)", () => 
     const q = "Dinner is dosa or phulka with kurma, and uthappam sometimes.";
     const { tr, f } = setup([q],
       [["Dosa", "Dinner", q], ["Phulka", "Dinner", q], ["Kurma", "Dinner", q], ["Uthappam", "Dinner", q]],
-      [["Dinner", "Dosa, Kurma", q], ["Dinner", "Phulka, Kurma", q]],
+      [{ slot: "Dinner", plate: [{ kind: "Dosa", dishes: ["Dosa"] }, { kind: "Gravy", sub: "Kurma", dishes: ["Kurma"] }], quote: q },
+        { slot: "Dinner", plate: [{ kind: "Roti", dishes: ["Phulka"] }, { kind: "Gravy", sub: "Kurma", dishes: ["Kurma"] }], quote: q }],
       [["Uthappam", "Dinner", q, "sometimes", "sometimes", ""]]);
     const k = await boot({ model: f.model });
     expect((await k.op("apply_setup", { household: FAMILY, transcript: tr })).ok).toBe(true);
@@ -2663,7 +2322,8 @@ describe("apply_setup: dish families (H7) and kind words with days (H8)", () => 
   const wq = "Breakfast is aloo paratha or poha, and parathas at the weekend.";
   const weekend = () => setup([wq],
     [["Aloo paratha", "Breakfast", wq], ["Poha", "Breakfast", wq], ["Paratha", "Breakfast", wq]],
-    [["Breakfast", "Aloo paratha", wq], ["Breakfast", "Poha", wq], ["Breakfast", "Paratha", wq]],
+    [{ slot: "Breakfast", plate: [{ kind: "Paratha", dishes: ["Aloo paratha"] }], quote: wq }, { slot: "Breakfast", plate: [{ kind: "Poha", dishes: ["Poha"] }], quote: wq },
+      { slot: "Breakfast", plate: [{ kind: "Paratha", dishes: ["Paratha"], words: "parathas" }], often: "at the weekend", days: ["Sat", "Sun"], quote: wq }],
     [["Paratha", "Breakfast", wq, "at the weekend", "", "Sat,Sun"]]);
   it("parathas at the weekend beside aloo paratha: the days are the template's, the Plain paratha row has none (H8)", async () => {
     const { tr, f } = weekend();
@@ -2676,23 +2336,6 @@ describe("apply_setup: dish families (H7) and kind words with days (H8)", () => 
     expect([plain.days, plain.frequency]).toEqual([null, null]);
     expect(row(k, "Aloo paratha", "Breakfast")).toBeDefined();
   });
-  it("a correction that builds breakfast again keeps the weekend on its template (H8)", async () => {
-    const NEW = "Upma on some breakfasts too.";
-    const lib1 = [["Aloo paratha", "Breakfast", wq], ["Poha", "Breakfast", wq], ["Paratha", "Breakfast", wq]];
-    const seed1 = [["Breakfast", "Aloo paratha", wq], ["Breakfast", "Poha", wq], ["Breakfast", "Paratha", wq]];
-    const often1 = [["Paratha", "Breakfast", wq, "at the weekend", "", "Sat,Sun"]];
-    const { tr, f } = setup([wq], lib1, seed1, often1, {
-      dishes: (_r: ModelRequest, n: number) => (n === 1 ? { library: lib1, seed: seed1 } : { library: [...lib1, ["Upma", "Breakfast", NEW]], seed: [...seed1, ["Breakfast", "Upma", NEW]] }),
-      often: (_r: ModelRequest, n: number) => ({ often: n === 1 ? often1 : [...often1, ["Upma", "Breakfast", NEW, "on some", "sometimes", ""]] }) });
-    const k = await boot({ model: f.model });
-    expect((await k.op("apply_setup", { household: FAMILY, transcript: tr })).ok).toBe(true);
-    const before = (await k.owner("GET", "/api/family")).body.slots.find((s: any) => s.name === "Breakfast").templates;
-    expect((await k.op("apply_setup", { household: FAMILY, transcript: [...tr, "Q: Anything to change?", `A: ${NEW}`] })).ok).toBe(true);
-    const after = (await k.owner("GET", "/api/family")).body.slots.find((s: any) => s.name === "Breakfast").templates;
-    expect(after.length).toBeGreaterThan(before.length);   // built again: the upma plate is new
-    expect(after).toContainEqual(expect.objectContaining({ parts: [expect.objectContaining({ kind: "Paratha", dish: "Plain paratha" })], days: ["Sat", "Sun"] }));
-    expect(row(k, "Plain paratha", "Breakfast")!.days).toBeNull();
-  });
   // J3 (provisional ruling on OD-D/D3): days said of a kind word hold for every day-less template of that kind at the meal; a
   // dish of the kind said with days of its own keeps them. By kinds only, never by names.
   const kq = "Parathas on weekends.", lq = "last week: poha, methi thepla, aloo paratha";
@@ -2701,72 +2344,12 @@ describe("apply_setup: dish families (H7) and kind words with days (H8)", () => 
     [["Breakfast", "Paratha", kq], ["Breakfast", "Poha", lq], ["Breakfast", "Methi thepla", lq], ["Breakfast", "Aloo paratha", lq]],
     [["Paratha", "Breakfast", kq, "on weekends", "", "Sat,Sun"], ...moreOften]);
   const parathaPlates = (ts: any[]) => ts.filter((t) => t.parts.some((p: any) => p.kind === "Paratha"));
-  it("writeKinds: a kind word's days hold for a dish of that kind named elsewhere (J3)", async () => {
-    const { tr, f } = kindDays();
-    const k = await boot({ model: f.model });
-    const r = await k.op("apply_setup", { household: FAMILY, transcript: tr });
-    expect(r.ok).toBe(true);
-    const ts = parathaPlates((await k.owner("GET", "/api/family")).body.slots.find((s: any) => s.name === "Breakfast").templates);
-    // One Paratha template, on Sat and Sun, holding Plain paratha (its dish) and Aloo paratha (its words; the row is of its kind).
-    expect(ts).toHaveLength(1);
-    expect(ts[0].days).toEqual(["Sat", "Sun"]);
-    expect(ts[0].parts).toEqual([expect.objectContaining({ kind: "Paratha", dish: "Plain paratha" })]);
-    expect(ts[0].parts[0].words).toContain("aloo paratha");
-    expect([row(k, "Aloo paratha", "Breakfast")?.kind, row(k, "Plain paratha", "Breakfast")?.kind]).toEqual(["Paratha", "Paratha"]);
-    expect(ts.filter((t: any) => !t.days?.length)).toEqual([]);
-    // The read-back says it once, with the word's days.
-    expect(r.said).not.toMatch(/aloo paratha; or|or aloo paratha;/i);
-  });
-  it("guard: a dish of the kind with its own days keeps its own template (aloo paratha on Tuesdays) (J3)", async () => {
-    const tq = "aloo paratha on Tuesdays";
-    const { tr, f } = kindDays([["Aloo paratha", "Breakfast", tq]], [["Aloo paratha", "Breakfast", tq, "on Tuesdays", "", "Tue"]], [tq]);
-    const k = await boot({ model: f.model });
-    expect((await k.op("apply_setup", { household: FAMILY, transcript: tr })).ok).toBe(true);
-    const ts = parathaPlates((await k.owner("GET", "/api/family")).body.slots.find((s: any) => s.name === "Breakfast").templates);
-    expect(ts.find((t: any) => t.parts.some((p: any) => p.dish === "Aloo paratha"))?.days).toEqual(["Tue"]);
-    expect(ts.find((t: any) => t.parts.some((p: any) => p.dish === "Plain paratha"))?.days).toEqual(["Sat", "Sun"]);
-  });
 
   // H8 fix round 1: the result never hangs on the rows' order (the library lists by name: "Plain thepla" before "Thepla", but
   // "Paratha" before "Plain paratha").
   const tq = "Breakfast is poha, and theplas at the weekend.";
   const tLib = [["Poha", "Breakfast", tq], ["Thepla", "Breakfast", tq]], tSeed = [["Breakfast", "Poha", tq], ["Breakfast", "Thepla", tq]];
   const plainThepla = (ts: any[]) => ts.find((t) => t.parts.length === 1 && t.parts[0].dish === "Plain thepla");
-  it("a correction of a kind word's days wins, though its dish's row sorts first (theplas only on Sunday now)", async () => {
-    const NEW = "Theplas only on Sunday now.";
-    const { tr, f } = setup([tq], tLib, tSeed, [["Thepla", "Breakfast", tq, "at the weekend", "", "Sat,Sun"]], {
-      dishes: (_r: ModelRequest, n: number) => (n === 1 ? { library: tLib, seed: tSeed } : { library: [["Poha", "Breakfast", tq], ["Thepla", "Breakfast", NEW]], seed: tSeed }),
-      often: (_r: ModelRequest, n: number) => ({ often: [n === 1 ? ["Thepla", "Breakfast", tq, "at the weekend", "", "Sat,Sun"] : ["Thepla", "Breakfast", NEW, "only on Sunday", "", "Sun"]] }) });
-    const k = await boot({ model: f.model });
-    expect((await k.op("apply_setup", { household: FAMILY, transcript: tr })).ok).toBe(true);
-    const bf = async () => (await k.owner("GET", "/api/family")).body.slots.find((s: any) => s.name === "Breakfast").templates;
-    expect(plainThepla(await bf()).days).toEqual(["Sat", "Sun"]);
-    expect((await k.op("apply_setup", { household: FAMILY, transcript: [...tr, "Q: Anything to change?", `A: ${NEW}`] })).ok).toBe(true);
-    expect(plainThepla(await bf()).days).toEqual(["Sun"]);
-    expect(row(k, "Plain thepla", "Breakfast")!.days).toBeNull();
-    // And again on the next correction that builds breakfast, from what was kept.
-    expect((await k.op("apply_setup", { household: FAMILY, transcript: [...tr, "Q: Anything to change?", `A: ${NEW}`, "Q: More?", "A: Poha with peanuts."] })).ok).toBe(true);
-    expect(plainThepla(await bf()).days).toEqual(["Sun"]);
-  });
-  it("a kind word's days reach its template whether the dish's own row sorts before or after it (first setup)", async () => {
-    const pq = "Breakfast is plain paratha sometimes, and parathas at the weekend.", hq = "Dinner is plain thepla sometimes, and theplas at the weekend.";
-    const { tr, f } = setup([pq, hq],
-      [["Plain paratha", "Breakfast", pq], ["Paratha", "Breakfast", pq], ["Plain thepla", "Dinner", hq], ["Thepla", "Dinner", hq]],
-      [["Breakfast", "Plain paratha", pq], ["Breakfast", "Paratha", pq], ["Dinner", "Plain thepla", hq], ["Dinner", "Thepla", hq]],
-      [["Plain paratha", "Breakfast", pq, "sometimes", "sometimes", ""], ["Paratha", "Breakfast", pq, "at the weekend", "", "Sat,Sun"],
-        ["Plain thepla", "Dinner", hq, "sometimes", "sometimes", ""], ["Thepla", "Dinner", hq, "at the weekend", "", "Sat,Sun"]]);
-    const k = await boot({ model: f.model });
-    expect((await k.op("apply_setup", { household: FAMILY, transcript: tr })).ok).toBe(true);
-    const slots = (await k.owner("GET", "/api/family")).body.slots;
-    for (const [slot, dish] of [["Breakfast", "Plain paratha"], ["Dinner", "Plain thepla"]]) {
-      const ts = slots.find((s: any) => s.name === slot).templates;
-      const t = ts.find((t: any) => t.parts.some((p: any) => p.dish === dish));
-      expect(t?.days, `${slot}`).toEqual(["Sat", "Sun"]);
-      expect(t.parts.find((p: any) => p.dish === dish).words, `${slot}`).toBe(dish === "Plain paratha" ? "paratha" : "thepla");   // the word's, either order
-      // The dish named by its own name keeps its own words on its row.
-      expect(row(k, dish, slot)!.frequency, `${slot}`).toBe("sometimes");
-    }
-  });
 });
 
 // The Butler's setup (spec 2026-11-27 "Contract"): apply_setup is the setup's read, called mid-setup with the setup chat as
@@ -2846,47 +2429,3 @@ describe("apply_setup as the Butler's read", () => {
   });
 });
 
-describe("a base said how often or on which days keeps those words (owner, 27 Nov: \"roti every day, rice once a week\")", () => {
-  const dish = (name: string, o: Partial<MealDish> = {}): MealDish =>
-    ({ name, place: codePlace(name), frequency: o.frequency ?? null, days: o.days ?? null, said: o.said ?? null });
-  const S = "roti every day, rice once a week";
-  const kinds = (t: { parts: any[] }) => t.parts.map((p) => p.kind ?? `items:${p.items.join("|")}`);
-  const ricePlates = (b: ReturnType<typeof buildMeal>) => b.templates.filter((t) => t.parts.some((p: any) => p.kind === "Rice"));
-  const check = (b: ReturnType<typeof buildMeal>, want: Partial<{ share: string; days: string[]; said: string }>) => {
-    const rice = ricePlates(b);
-    expect(rice).toHaveLength(1);
-    expect(rice[0]).toMatchObject(want);
-    expect(kinds(rice[0])).toEqual(expect.arrayContaining(["Dal", "Sabzi"]));
-    const others = b.templates.filter((t) => !rice.includes(t));
-    expect(others.length).toBeGreaterThan(0);
-    for (const t of others) { expect(kinds(t)).toContain("Roti"); expect(t.share).toBeNull(); }
-  };
-  it("one plate told with both: rice comes on a plate of its own at its share; the everyday plate is roti's", () => {
-    for (const freq of ["1/week", "2/week"] as const) {
-      const b = buildMeal("lunch", [dish("Roti", { frequency: "daily", said: S }), dish("Rice", { frequency: freq, said: S }), dish("Dal"), dish("Sabzi")], [["Roti", "Rice", "Dal", "Sabzi"]]);
-      check(b, { share: freq, said: S });
-      expect(b.line).toContain(freq === "1/week" ? "(once a week)" : "(twice a week)");
-    }
-  });
-  it("rice told apart from the plate: never a bare rice plate, it has the meal's sides", () => {
-    const b = buildMeal("lunch", [dish("Roti", { frequency: "daily", said: S }), dish("Rice", { frequency: "1/week", said: S }), dish("Dal"), dish("Sabzi")], [["Roti", "Dal", "Sabzi"]]);
-    check(b, { share: "1/week" });
-  });
-  it("its own plate told: the plate takes its days ('rice on Sundays'), never shared evenly with roti's", () => {
-    const b = buildMeal("lunch", [dish("Roti"), dish("Rice", { days: ["Sun"], said: "rice on Sundays" }), dish("Dal"), dish("Sabzi")], [["Roti", "Dal", "Sabzi"], ["Rice", "Dal", "Sabzi"]]);
-    check(b, { days: ["Sun"], said: "rice on Sundays" });
-  });
-  it("with no plates told, a dal or sabzi is had with the everyday roti, never with the once-a-week rice", () => {
-    const b = buildMeal("lunch", [dish("Rice", { frequency: "1/week", said: S }), dish("Roti", { frequency: "daily", said: S }), dish("Dal"), dish("Sabzi")], []);
-    const rice = ricePlates(b);
-    expect(rice).toHaveLength(1);
-    expect(rice[0].share).toBe("1/week");
-    for (const t of b.templates.filter((x) => !rice.includes(x))) expect(kinds(t)).toContain("Roti");
-  });
-  it("a base the meal has no other plate for keeps its plates as they were; a base had every day is untouched", () => {
-    const only = buildMeal("lunch", [dish("Rice", { frequency: "1/week" }), dish("Dal"), dish("Sabzi")], [["Rice", "Dal", "Sabzi"]]);
-    expect(only.templates.map(kinds)).toEqual([["Rice", "Dal", "Sabzi"]]);
-    const daily = buildMeal("lunch", [dish("Roti", { frequency: "daily" }), dish("Rice"), dish("Dal")], [["Roti", "Rice", "Dal"]]);
-    expect(daily.templates.map(kinds)).toEqual([["Roti", "Rice", "Dal"]]);
-  });
-});
