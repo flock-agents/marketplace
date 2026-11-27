@@ -2,6 +2,7 @@
 // whose own needs are still undecided (one common menu by default).
 import { describe, expect, it } from "bun:test";
 import { boot } from "./testkit";
+import { plainPlates } from "./kinds";
 import { addTemplates, checkMeals, splitMeal, templateOf, undecidedPeople, type MealPart, type ReadMeal } from "./mealRead";
 import { commit, upsertSlot, addRule } from "./slotStore";
 import { savePerson, saveProfile } from "./profiles";
@@ -10,6 +11,7 @@ const part = (kind: string, dishes: string[] = [], words = "", sub: string | nul
 const meal = (slot: string, parts: MealPart[], frequency: ReadMeal["frequency"] = null, quote = "q"): ReadMeal => ({ slot, parts, frequency, days: null, often: "", quote });
 const kinds = (m: ReadMeal) => m.parts.map((p) => p.kind);
 const noDish = () => null;
+const LUNCH = plainPlates("lunch");
 
 describe("a meal's shape: one plate of many parts stays whole, options glued together split", () => {
   it("keeps roti, sabzi and dal one plate; rice, sambar, sabzi and curd one plate", () => {
@@ -19,12 +21,12 @@ describe("a meal's shape: one plate of many parts stays whole, options glued tog
   it("a Tamil Brahmin lunch (docs 04 scenario 14): rice, sambar, rasam, poriyal and curd is one plate", () => {
     const lunch = meal("Lunch", [part("Rice"), part("Rice curry", ["Sambar"], "sambar", "Sambar"), part("Rice curry", ["Rasam"], "rasam", "Rasam"),
       part("Sabzi", [], "poriyal", "Poriyal/Thoran"), part("Curd")], "daily", "rice, sambar, rasam, poriyal, curd every day");
-    expect(checkMeals([lunch], true).meals.map(kinds)).toEqual([["Rice", "Rice curry", "Rice curry", "Sabzi", "Curd"]]);
+    expect(checkMeals([lunch], LUNCH).meals.map(kinds)).toEqual([["Rice", "Rice curry", "Rice curry", "Sabzi", "Curd"]]);
   });
   it("a Gujarati thali (docs 04 scenario 15): dal, kadhi, rotli, rice and the weekend farsan stay one plate each", () => {
     const thali = (more: MealPart[]) => meal("Lunch", [part("Dal", [], "dal", "Gujarati dal"), part("Rice curry", ["Kadhi"], "kadhi", "Kadhi"), part("Roti", ["Rotli"]), part("Rice"), ...more]);
     const read = [thali([]), thali([part("Dhokla", [], "farsan")]), meal("Lunch", [part("Dal", [], "dal", "Gujarati dal"), part("Sabzi", [], "shaak"), part("Roti", ["Rotli"]), part("Rice")])];
-    expect(checkMeals(read, true).meals.map(kinds)).toEqual([["Dal", "Rice curry", "Roti", "Rice"], ["Dal", "Rice curry", "Roti", "Rice", "Dhokla"], ["Dal", "Sabzi", "Roti", "Rice"]]);
+    expect(checkMeals(read, LUNCH).meals.map(kinds)).toEqual([["Dal", "Rice curry", "Roti", "Rice"], ["Dal", "Rice curry", "Roti", "Rice", "Dhokla"], ["Dal", "Sabzi", "Roti", "Rice"]]);
   });
   it("splits options glued onto one plate: each dish that is a meal by itself alone, the curries with their bread as one more", () => {
     const all = meal("Dinner", [part("Paratha"), part("Roti"), part("Sabzi"), part("Dal"), part("Pasta"), part("Dosa"), part("Noodles")]);
@@ -36,10 +38,16 @@ describe("a meal's shape: one plate of many parts stays whole, options glued tog
     expect(splitMeal(meal("Breakfast", [part("Dosa"), part("Rice curry", ["Sambar"]), part("Chutney")])).map(kinds)).toEqual([["Dosa", "Rice curry", "Chutney"]]);
   });
   it("drops a staple alone at a shared meal, keeps it for a person's own meal", () => {
-    const shared = checkMeals([meal("Lunch", [part("Rice")]), meal("Lunch", [part("Roti"), part("Sabzi", ["Bhindi"])])], true);
+    const shared = checkMeals([meal("Lunch", [part("Rice")]), meal("Lunch", [part("Roti"), part("Sabzi", ["Bhindi"])])], LUNCH);
     expect(shared.meals.map(kinds)).toEqual([["Roti", "Sabzi"]]);
     expect(shared.dropped[0]).toContain("alone is no meal");
-    expect(checkMeals([meal("Appa's dinner", [part("Roti", ["Phulka"])])], false).meals).toHaveLength(1);
+    expect(checkMeals([meal("Appa's dinner", [part("Roti", ["Phulka"])])], null).meals).toHaveLength(1);
+  });
+  it("a staple alone said with how often is its own meal with the plain main (\"rice maybe once a week\": rice and dal, 1/week)", () => {
+    const c = checkMeals([meal("Lunch", [part("Rice")], "1/week", "rice maybe once a week"), meal("Dinner", [part("Roti")], null, "roti")], LUNCH);
+    expect(c.meals.map((m) => [kinds(m), m.frequency])).toEqual([[["Rice", "Dal"], "1/week"]]);
+    expect(c.dropped).toHaveLength(1);
+    expect(checkMeals([{ ...meal("Lunch", [part("Roti")]), days: ["Sun"] }], LUNCH).meals.map(kinds)).toEqual([["Roti", "Dal"]]);
   });
 });
 
@@ -56,6 +64,14 @@ describe("a meal as a template", () => {
     const next = addTemplates(saved, [templateOf(meal("Breakfast", [part("Egg", [], "egg omelette")]), noDish), templateOf(meal("Breakfast", [part("Dosa", [], "masala dosa")]), noDish)]);
     expect(next.map((t) => t.parts.map((p) => ("kind" in p ? p.kind : "")))).toEqual([["Dosa"], ["Poha"], ["Egg"]]);
     expect(next[0].parts[0]).toMatchObject({ words: "dosa or uttapam or masala dosa" });
+  });
+  it("the same words said in two replies are joined once, and a how-often said later stands (live run x-owner-family)", () => {
+    const said = (frequency: ReadMeal["frequency"]) => templateOf(meal("Breakfast", [part("Dosa", [], "uttapam or dosa")], frequency, "uttapam or dosa every week"), noDish);
+    const next = addTemplates([said(null)], [said("1/week")]);
+    expect(next).toHaveLength(1);
+    expect(next[0].parts[0]).toMatchObject({ words: "uttapam or dosa" });
+    expect(next[0].share).toBe("1/week");
+    expect(addTemplates([said(null)], [templateOf(meal("Breakfast", [part("Dosa", [], "dosa or masala dosa")]), noDish)])[0].parts[0]).toMatchObject({ words: "uttapam or dosa or masala dosa" });
   });
   it("two meals of one kind but different sub-kinds stay two: rice with a bhaja is not rice with a torkari", () => {
     const bhaja = templateOf(meal("Lunch", [part("Rice"), part("Sabzi", [], "bhaja", "Bhaja")]), noDish);

@@ -28,10 +28,10 @@ import { addRule, commit, getSlot, listRules, listSlotDays, listSlots, upsertLib
 import { isItemsPart, isKindPart, matchDish, norm, type MealTemplate, type TemplatePart } from "./kinds";
 import { PORTION_WORDS, syncAges, changedFields, checkProfile, getProfile, HOUSE, isHouseWord, listCooks, listProfiles, listStays, MUST_FIELDS, rederive, saveCook, savePerson, saveProfile, saveStay, setNever,
   stayDates, visitsIn, type DietProfile, type Said } from "./profiles";
-import { resolveTargets } from "./targets";
+import { resolveTargets, type RuleTarget } from "./targets";
 import { replan, staleSlotDays, type ChangeDeps } from "./changes";
 import { swappedPlate } from "./feedback";
-import { noteNeeds } from "./notes";
+import { noteFoods, noteNeeds, noteText } from "./notes";
 import { changeMessage, weekLink } from "./messages";
 import { getRoles, rolesOfRead, rolesSaid, saveRoles } from "./roles";
 import { saveUpdateState, updateState, type ChatLine, type Gap, type Held, type UpdateState } from "./updateState";
@@ -232,13 +232,42 @@ function saveRead(tx: Db, json: unknown, lines: Line[], o: { after: boolean; by:
     const avoid = strs(d.avoid), occasion = str(d.occasion) || null, from = DATE.test(str(d.from)) ? str(d.from) : null, to = DATE.test(str(d.to)) ? str(d.to) : from;
     if (!avoid.length) continue;
     const who = (str(d.who) && savePerson(tx, { name: str(d.who) }, o.by, o.changes)) || null;
-    addRule(tx, { hard: true, strength: "must", what: "avoid", who, items: avoid, targets: uniq(avoid.flatMap(resolveTargets).map((t) => JSON.stringify(t))).map((t) => JSON.parse(t)),
+    const targets: RuleTarget[] = uniq(avoid.flatMap(resolveTargets).map((t) => JSON.stringify(t))).map((t) => JSON.parse(t));
+    const present = presentFor(tx, occasion, from, to);
+    if (present.length) {
+      // A visit's rule ("no egg dishes when my parents are here"): held while they are here, once, whatever dates it names.
+      if (heldWhilePresent(listRules(tx), who, present, targets)) continue;
+      addRule(tx, { hard: true, strength: "must", what: "avoid", who, items: avoid, targets, slots: null, days: null, when_present: present,
+        quote: str(d.quote) || `no ${avoid.join(", ")}`, said: saidFor(lines, str(d.quote)) } as any, o.by, o.changes);
+      (o.after ? out.changed : out.saved).push(`${who ?? "Everyone"}: no ${avoid.join(", ")} while ${present.join(" and ")} ${present.length > 1 ? "are" : "is"} here`);
+      continue;
+    }
+    addRule(tx, { hard: true, strength: "must", what: "avoid", who, items: avoid, targets,
       slots: null, days: null, from_date: from, to_date: to, occasion, quote: str(d.quote) || `no ${avoid.join(", ")}`, said: saidFor(lines, str(d.quote)) } as any, o.by, o.changes);
     if (occasion && !from) out.confirm.push(`When is ${occasion} this time? I'll plan for it on those dates.`);
     (o.after ? out.changed : out.saved).push(`${who ?? "Everyone"}: no ${avoid.join(", ")}${occasion ? ` in ${occasion}` : ""}${from ? ` from ${dateText(from)}${to && to !== from ? ` to ${dateText(to)}` : ""}` : ""}`);
   }
   return out;
 }
+
+/** The people a dated read's occasion is the visit of ("when my parents visit"): the saved people it names (by name or label)
+ *  or the people a saved rule already waits for, when it has no dates or its dates are a stay of theirs. None for a date or
+ *  festival of its own ("Navratri", or other dates). */
+export function presentFor(tx: Db, occasion: string | null, from: string | null, to: string | null): string[] {
+  if (!occasion) return [];
+  const words = [plainWords(occasion)];
+  const saved = listPeopleBrief(tx).filter((p) => [p.name, p.label].some((n) => !!n && namedIn(n, words))).map((p) => p.name);
+  const waited = listRules(tx).flatMap((r) => r.when_present ?? []).filter((n) => namedIn(n, words));
+  const people = [...saved, ...waited].filter((n, i, all) => all.findIndex((x) => same(x, n)) === i);
+  const theirStay = listStays(tx).some((s) => s.from === from && s.to === to && people.every((n) => s.who.some((w) => same(w, n))));
+  return people.length && (!from || theirStay) ? people : [];
+}
+
+/** Is a food already kept off while these people are here: a rule for the same person (or the house) that waits for them and
+ *  blocks every one of these targets. */
+const heldWhilePresent = (rules: Rule[], who: string | null, present: string[], targets: RuleTarget[]): boolean =>
+  rules.some((r) => r.what === "avoid" && same(r.who ?? HOUSE, who ?? HOUSE) && present.every((n) => (r.when_present ?? []).some((w) => same(w, n)))
+    && targets.every((t) => targetKeys(r).includes(JSON.stringify(t))));
 
 /** One meal's usual plate changed in place (design W9: a small plate fix, no full re-read): each part added to every one of its
  *  templates that lacks it (a catalog kind, sub-kind or dish by its exact words; else the family's own dish), each part named
@@ -274,7 +303,9 @@ const noteWords = (r: Rule) => plainWords(r.who && r.quote.toLowerCase().startsW
 
 /** The reader rows a profile already says (one fact, one home): an avoid that holds every time whose foods a profile's rule for
  *  the same person keeps off already ("No mushrooms" beside the house's never mushrooms), a note whose words are all in that
- *  person's profile note ("low oil" beside "Yogesh: less oil, ..."), and a person's avoid with nothing to avoid. */
+ *  person's profile note ("low oil" beside "Yogesh: less oil, ..."), a note that only says a need their profile holds, naming
+ *  no food ("needs more calories" beside their high calorie; "extra protein like paneer on the side" names one and stays), a
+ *  note with no words, and a person's avoid with nothing to avoid. */
 export function coveredReaderRows(rules: Rule[], profiles: DietProfile[]): Rule[] {
   const derived = rules.filter((r) => r.source);
   const sameWho = (a: string | null, b: string | null) => same(a ?? HOUSE, b ?? HOUSE);
@@ -284,18 +315,18 @@ export function coveredReaderRows(rules: Rule[], profiles: DietProfile[]): Rule[
     return [...own(p?.health), ...own(p?.goals), p?.spice ? `${p.spice} spice` : "", ...derived.filter((r) => r.what === "note" && sameWho(r.who, who)).flatMap((r) => noteWords(r).split(/\s*,\s*/))]
       .map(plainWords).filter(Boolean);
   };
-  // A note of a need the person's profile holds ("less spicy" beside their mild spice) is the profile's.
+  // A note of a need the person's profile holds ("less spicy" beside their mild spice), and of no food, is the profile's.
   const needsSaid = (r: Rule) => {
     const p = profiles.find((x) => sameWho(x.who, r.who));
     const held = [p?.spice ? "spice" : "", ...(p?.health ?? []), ...(p?.goals ?? [])];
-    return noteNeeds(r.quote).some((n) => held.includes(n));
+    return noteNeeds(r.quote).some((n) => held.includes(n)) && !noteFoods(r.quote).length;
   };
   return rules.filter((r) => {
     if (r.source) return false;
     if (r.what === "avoid" && r.who && !r.items?.length && !r.targets?.length) return true;
     if (r.what === "avoid" && always(r) && targetKeys(r).length)
       return derived.some((d) => d.what === "avoid" && always(d) && sameWho(d.who, r.who) && targetKeys(r).every((k) => targetKeys(d).includes(k)));
-    if (r.what === "note" && !r.hard) { const words = said(r.who); return (!!noteWords(r) && words.includes(noteWords(r))) || needsSaid(r); }
+    if (r.what === "note" && !r.hard) return !noteText(noteWords(r)) || said(r.who).includes(noteWords(r)) || needsSaid(r);
     return false;
   });
 }
@@ -331,14 +362,16 @@ function narrowNevers(tx: Db, by: string, changes: Change[]): void {
 }
 
 /** The setup reader's diet rows give way to the profiles (one fact, one home): its veg, egg and no_eggs rows go once a profile
- *  says a diet, so do the rows a profile already says (coveredReaderRows), and every row it wrote gets its said. */
-function tidyReaderRows(tx: Db, by: string, changes: Change[], said: Said): void {
+ *  says a diet, so do the rows a profile already says (coveredReaderRows), and every row it wrote gets its said: a rule by its
+ *  own quote, a dish by its name (`saidOf`: who said those words, and where). */
+function tidyReaderRows(tx: Db, by: string, changes: Change[], saidOf: (quote: string) => Said): void {
   const drop = (r: Rule) => { tx.delete(rules_t).where(eq(rules_t.id, r.id)).run(); changes.push(["rules", r.id, "delete", by]); };
   if (listProfiles(tx).some((p) => p.diet))
     for (const r of listRules(tx).filter((x) => !x.source && ["veg", "egg", "no_eggs"].includes(x.what))) drop(r);
-  const json = JSON.stringify(said);
-  tx.update(rules_t).set({ said: json }).where(and(isNull(rules_t.said), isNull(rules_t.source))).run();
-  tx.update(library_t).set({ provenance: json }).where(isNull(library_t.provenance)).run();
+  for (const r of tx.select().from(rules_t).where(and(isNull(rules_t.said), isNull(rules_t.source))).all())
+    tx.update(rules_t).set({ said: JSON.stringify(saidOf(r.quote)) }).where(eq(rules_t.id, r.id)).run();
+  for (const d of tx.select().from(library_t).where(isNull(library_t.provenance)).all())
+    tx.update(library_t).set({ provenance: JSON.stringify(saidOf(d.name)) }).where(eq(library_t.id, d.id)).run();
   rederive(tx, by, changes);
   for (const r of coveredReaderRows(listRules(tx), listProfiles(tx))) drop(r);
 }
@@ -465,7 +498,7 @@ export async function runUpdate(deps: UpdateDeps, b: Record<string, unknown>, by
   const saving = commit(db, deps.emit, (tx, ch) => {
     const out = saveRead(tx, profile.json, release, { after, by, changes: ch, today });
     syncAges(tx, household);
-    tidyReaderRows(tx, by, ch, { quote: "", said_at: new Date().toISOString(), source: "chat", confirmed: true });
+    tidyReaderRows(tx, by, ch, (quote) => saidFor(release, quote));
     return out;
   });
   // The people these lines named were saved by the profile read only now: what the setup reader dropped for them ("Appa is not

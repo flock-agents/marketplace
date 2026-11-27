@@ -397,6 +397,50 @@ describe("one fact, one home: reader rows a profile says already", () => {
     expect(coveredReaderRows([note("Agastya", "less spicy obviously"), note("Appa", "less salt basically"), note("Appa", "millets are good for him")],
       [{ who: "Agastya", spice: "mild" }, { who: "Appa", health: ["diabetic", "low_salt"] }]).map((r) => r.quote)).toEqual(["less spicy obviously", "less salt basically"]);
   });
+
+  it("a note with no words is dropped; one of a held need that names a food keeps the family's words (x-owner-family)", async () => {
+    const { coveredReaderRows } = await import("./update");
+    const note = (who: string, quote: string) => ({ id: quote, hard: false, what: "note", who, slots: null, days: null, items: null, to: null, frequency: null,
+      per_meal: null, fasting_food: null, quote, targets: null, gives: null }) as unknown as import("./slotStore").Rule;
+    const profiles = [{ who: "Yogesh", health: ["low_oil"], goals: ["high_protein"] }, { who: "Agastya", spice: "mild" as const }];
+    expect(coveredReaderRows([note("Yogesh", ""), note("Yogesh", "obviously"), note("Yogesh", "less oil for us"), note("Yogesh", "less oil, paneer or dal on the side"),
+      note("Agastya", "less chilli")], profiles).map((r) => r.quote)).toEqual(["", "obviously", "less oil for us", "less chilli"]);
+  });
+
+  it("a note of a goal the profile holds is the profile's (x-owner-family: \"Evani needs more fat and calories\" beside her high calorie)", async () => {
+    const { coveredReaderRows } = await import("./update");
+    const note = (who: string, quote: string) => ({ id: quote, hard: false, what: "note", who, slots: null, days: null, items: null, to: null, frequency: null,
+      per_meal: null, fasting_food: null, quote, targets: null, gives: null }) as unknown as import("./slotStore").Rule;
+    expect(coveredReaderRows([note("Evani", "Evani needs more fat and calories"), note("Yogesh", "high protein for me")],
+      [{ who: "Evani", goals: ["high_calorie"] }, { who: "Yogesh", goals: ["high_protein"] }]).map((r) => r.quote)).toEqual(["Evani needs more fat and calories", "high protein for me"]);
+  });
+});
+
+describe("a visit's food rule is one rule that waits for the visitors (x-owner-family)", () => {
+  const visitors = { name: "my parents", label: "my parents", home: "visits", quote: "my parents visit sometimes" };
+  const stay = { who: ["my parents"], from: "2026-12-04", to: "2026-12-14", quote: "they'll be here for about 10 days" };
+  const eggRules = (k: Awaited<ReturnType<typeof boot>>) => listRules(k.kit.db).filter((r) => !r.source && (r.targets ?? []).some((t) => "tag" in t && t.tag === "egg"));
+
+  it("an occasion naming the visitors, with no dates or the dates of their stay, waits for them; a festival stays dated", async () => {
+    const f = fake({ profile: () => ({ ...NONE, people: [visitors], stays: [stay], dated: [
+      { avoid: ["egg dishes"], occasion: "when my parents visit", quote: "when they're here we can't have any egg dishes" },
+      { avoid: ["eggs"], from: "2026-12-04", to: "2026-12-14", occasion: "my parents visiting", quote: "drop all the eggs from that week" },
+      { avoid: ["meat"], from: "2026-10-03", to: "2026-10-11", occasion: "Navratri", quote: "no meat in Navratri" }] }) });
+    const k = await boot({ model: f.model, now: NOW, household: async () => HOUSEHOLD });
+    await k.op("update", { chat: chat(["m1", "Yogesh", "my parents visit sometimes, when they're here we can't have any egg dishes; no meat in Navratri"]) });
+    const eggs = eggRules(k);
+    expect(eggs.map((r) => [r.who, r.when_present, r.from_date ?? null, r.targets])).toEqual([[null, ["my parents"], null, [{ type: "ingredient", tag: "egg" }]]]);
+    const navratri = listRules(k.kit.db).find((r) => r.occasion === "Navratri")!;
+    expect([navratri.from_date, navratri.when_present ?? null]).toEqual(["2026-10-03", null]);
+  });
+
+  it("the setup reader's rule for the visit stands alone: the profile read's dated row of the same food adds none", async () => {
+    const f = fake({ profile: () => ({ ...NONE, people: [visitors], dated: [{ avoid: ["eggs"], occasion: "when my parents are here", quote: "no eggs when they are here" }] }),
+      reader: { rules: { rules: [{ hard: true, what: "avoid", items: ["egg"], when_present: ["my parents"], quote: "no eggs when they are here" }], unplaced: [] } } });
+    const k = await boot({ model: f.model, now: NOW, household: async () => HOUSEHOLD });
+    await k.op("update", { chat: chat(["m1", "Yogesh", "My parents visit sometimes, so no eggs when they are here"]) });
+    expect(eggRules(k)).toHaveLength(1);
+  });
 });
 
 describe("the household is never a person (owner's run, 27 Nov: the people table got a row named house)", () => {

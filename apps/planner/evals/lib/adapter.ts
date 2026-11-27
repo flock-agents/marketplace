@@ -13,7 +13,7 @@
 //           set_slot_day { date, slot, guests, occasion }   (Eval 2 guests)
 //           add_dish { name, slot }                          (Eval 1 contains accuracy: the contains read of one dish)
 import type { ModelCall } from "../../server/model";
-import { checkMealShape, mealKinds, type MealTemplate } from "../../server/kinds";
+import { checkMealShape, mealKinds, plainPlates, type MealTemplate } from "../../server/kinds";
 import { checkMeals, templateOf, type MealPart, type ReadMeal } from "../../server/mealRead";
 import type { PlanOut, SavedDish, SavedRule, SavedSlot, SetupOut } from "./result";
 import { WEEK, dateOf, type Household, type WeekEvent } from "./truth";
@@ -209,7 +209,7 @@ export function mealReadErrors(s: SetupOut): string[] {
     if (t.parts.some((p) => "from" in p)) continue;
     const parts = t.parts.map((p): MealPart => ("items" in p ? { kind: "", sub: null, dishes: p.items, words: "" }
       : { kind: (p as { kind: string }).kind, sub: (p as { sub?: string }).sub ?? null, dishes: (p as { dish?: string }).dish ? [(p as { dish: string }).dish] : [], words: (p as { words?: string }).words ?? "" }));
-    const c = checkMeals([{ slot: sl.name, parts, frequency: (t.share ?? null) as ReadMeal["frequency"], days: (t.days ?? null) as ReadMeal["days"], often: "", quote: "" }], sl.kind === "main");
+    const c = checkMeals([{ slot: sl.name, parts, frequency: (t.share ?? null) as ReadMeal["frequency"], days: (t.days ?? null) as ReadMeal["days"], often: "", quote: "" }], sl.kind === "main" ? plainPlates(sl.name.toLowerCase()) : null);
     const got = c.meals.map((m) => templateOf(m, (_kind, name) => name));
     if (got.length !== 1 || text(got[0].parts) !== text(t.parts)) errs.push(`${sl.name}: ${text(t.parts)} is saved as ${got.map((g) => text(g.parts)).join(" + ") || `nothing (${c.dropped.join("; ")})`}`);
   }

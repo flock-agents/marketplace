@@ -53,13 +53,24 @@ export function splitMeal(m: ReadMeal): ReadMeal[] {
 /** A meal of staples alone (rice, roti, curd): no shared meal, the staple goes with the family's other plates. */
 export const stapleAlone = (m: ReadMeal): boolean => m.parts.every((p) => !!partKind(p)?.staple);
 
-/** The meals of one slot as checked: split to the shape, a staple alone dropped at a shared meal (`shared`). `dropped`: what
- *  was left out, in words. The same meal said twice is one meal when saved (addTemplates). */
-export function checkMeals(meals: ReadMeal[], shared: boolean): { meals: ReadMeal[]; dropped: string[] } {
+/** A staple alone said with how often ("rice maybe once a week") as the meal it is: the staple with the plain main its plain
+ *  plate has it with (kinds.ts plainPlates: rice with dal). Null when it has no how-often, or no plain plate has the staple. */
+function withPlainMain(m: ReadMeal, plates: string[][]): ReadMeal | null {
+  if (!m.frequency && !m.days?.length) return null;
+  const has = (plate: string[]) => m.parts.some((p) => plate.some((k) => norm(k) === norm(partKind(p)?.name ?? p.kind)));
+  const main = plates.find(has)?.find((k) => !catalogKind(k)?.staple);
+  return main ? { ...m, parts: [...m.parts, { kind: main, sub: null, dishes: [], words: "" }] } : null;
+}
+
+/** The meals of one slot as checked: split to the shape; at a shared meal (`shared`: its plain plates, kinds.ts plainPlates;
+ *  null at one person's own) a staple alone said with how often is the plate of it with the plain main, one said without is
+ *  dropped. `dropped`: what was left out, in words. The same meal said twice is one meal when saved (addTemplates). */
+export function checkMeals(meals: ReadMeal[], shared: string[][] | null): { meals: ReadMeal[]; dropped: string[] } {
   const out: ReadMeal[] = [], dropped: string[] = [];
   for (const m of meals.flatMap(splitMeal)) {
-    if (shared && stapleAlone(m)) dropped.push(`${m.slot} "${m.quote}": ${m.parts.map((p) => p.kind).join(", ")} alone is no meal`);
-    else if (m.parts.length) out.push(m);
+    const meal = shared && stapleAlone(m) ? withPlainMain(m, shared) : m;
+    if (!meal) dropped.push(`${m.slot} "${m.quote}": ${m.parts.map((p) => p.kind).join(", ")} alone is no meal`);
+    else if (meal.parts.length) out.push(meal);
   }
   return { meals: out, dropped };
 }
@@ -85,6 +96,10 @@ export function templateOf(m: ReadMeal, dishOf: DishOf): MealTemplate {
 const tplPartKey = (p: TemplatePart): string => (isKindPart(p) ? `k:${norm(p.kind)}|${norm(p.sub ?? "")}|${p.dish ? dishKey(p.dish) : ""}` : "items" in p ? `i:${p.items.map(dishKey).sort().join("|")}` : `l:${norm(p.from)}|${norm(p.kind ?? "")}`);
 const tplKey = (t: MealTemplate): string => t.parts.map(tplPartKey).sort().join("+");
 
+/** A part's words with a new reply's joined: each option once ("uttapam or dosa" said again stays "uttapam or dosa"). */
+const orWords = (had: string | undefined, more: string): string =>
+  [...new Set([had ?? "", more].flatMap((w) => w.split(" or ")).map((w) => w.trim()).filter(Boolean))].join(" or ");
+
 /** The saved meals with the new ones added (new words only add): a meal already saved (the same categories, sub-kinds and named dishes)
  *  keeps its parts, the new words joining its parts' and a how-often said now standing; any other is added after them. */
 export function addTemplates(saved: readonly MealTemplate[], added: readonly MealTemplate[]): MealTemplate[] {
@@ -94,8 +109,7 @@ export function addTemplates(saved: readonly MealTemplate[], added: readonly Mea
     if (!had) { out.push(t); continue; }
     had.parts = had.parts.map((p) => {
       const q = t.parts.find((x) => tplPartKey(x) === tplPartKey(p));
-      if (!q || !isKindPart(p) || !isKindPart(q) || !q.words || p.words?.split(" or ").includes(q.words)) return p;
-      return { ...p, words: p.words ? `${p.words} or ${q.words}` : q.words };
+      return q && isKindPart(p) && isKindPart(q) && q.words ? { ...p, words: orWords(p.words, q.words) } : p;
     });
     if (t.share || t.days?.length) Object.assign(had, { share: t.share ?? null, said: t.said ?? null, ...(t.days?.length ? { days: t.days } : {}) });
   }

@@ -21,11 +21,11 @@ import { dishKey } from "./dishText";
 import { cookVisits, daysSaid, getHouse, houseView, isObject, LONG_DAY, refuse, writeRoutes, type Db, type Emit } from "./family";
 import { addRule, commit, getLibraryDish, listLibrary, listRules, listSlots, removeLibrary, removeRule, renameDish,
   upsertLibrary, upsertSlot, type Change, type LibraryDish, type Rule, type RuleInput, type Slot } from "./slotStore";
-import { bareDish, bareWord, CATALOG, catalogItem, catalogKind, catalogSub, matchDish, norm, plannerTags, regionalDish, regionalIn, regionalMeaning, regionalWordOf, suggestMeals, type CatalogKind, type RegionalMeaning, type RegionalWord, type MealTemplate,
+import { bareDish, bareWord, CATALOG, catalogItem, catalogKind, catalogSub, matchDish, norm, plainPlates, plannerTags, regionalDish, regionalIn, regionalMeaning, regionalWordOf, suggestMeals, type CatalogKind, type RegionalMeaning, type RegionalWord, type MealTemplate,
   isKindPart, isLinkedPart, type LinkedPart, type TemplatePart } from "./kinds";
 import { timesOf, timesText } from "./rules";
 import type { FastKind, Often } from "./db/constants";
-import { foodWordsIn, resolveGives, targetsOf, targetText, type RuleTarget } from "./targets";
+import { foodWordsIn, resolveGives, resolveTargets, targetsOf, targetText, type RuleTarget } from "./targets";
 import { READ_MAX_TOKENS, type ModelCall, type ModelResult, type ModelTask } from "./model";
 import { isAllergyRule } from "./allergy";
 import { isHouseWord } from "./profiles";
@@ -209,8 +209,8 @@ const MEALS_PART = `Write this part: the meals the family eats, each as the cate
 - "X and Y", "X with Y" or "X Y" inside one meal is one plate ("roti and sabzi", "chapati with dal"); a meal told as its parts ("rice, sambar, a poriyal, curd") is one plate of all of them. "Roti with dal or sabzi" is two plates, each with the roti. A curry or dal said alone in a list of options goes on the plate of the bread or rice it is eaten with, never on every plate.
 - A category word ("some sabzi", "egg dishes", "upma type things") is that category with no dishes, its words kept: never a dish, never a question.
 - One plate or options: judge it from their words. A plate they describe keeps all its parts, however many: "full thali: dal, kadhi or shaak, rotli, rice" is [Dal, Kadhi, Roti, Rice] and [Dal, Sabzi, Roti, Rice]; "rice, sambar, rasam, poriyal, curd" is one plate of all five. Words that list options split, one row each: "paratha, roti sabzi, dal, pasta or dosa" is [Paratha], [Roti, Sabzi, Dal], [Pasta], [Dosa]. Two dishes that are each a meal by themselves (dosa, poha, pasta, khichdi) are never one plate. A part had only on some days is a row of its own with those days ("farsan on weekends": the thali with the farsan, days Sat, Sun).
-- often: the family's words for how often they have THIS meal ("usually", "sometimes", "twice a week", "on Sundays"); frequency from them: daily, usually, sometimes, rarely, "<n>/week", else "". "Usually A, sometimes B" is A usually, B sometimes; a word said over a list is each of its meals'. days: the weekdays it is tied to, else [].
-- Rice or roti alone is no meal of the family's: it goes on the plates it is eaten with.
+- often: the family's words for how often they have THIS meal ("usually", "sometimes", "twice a week", "on Sundays"); frequency from them: daily, usually, sometimes, rarely, "<n>/week" ("every week", "once a week": "1/week"; "twice a week": "2/week"), else "". "Usually A, sometimes B" is A usually, B sometimes; a word said over a list is each of its meals'. days: the weekdays it is tied to, else [].
+- Rice or roti alone is no meal of the family's: it goes on the plates it is eaten with. Said with how often of its own ("rice maybe once a week"), it is a meal of its own at one meal: the rice or roti with what it is eaten with ([Rice, Dal]), with that frequency.
 - One common menu: a person's own row only for what is made for them and not the others ("Paati has her own ragi porridge"); what someone has that the others have too is the family's.
 - A box or tiffin with the family's meal ("same as ours", "the usual") has no row: it takes that meal. A row for a box only when its own food is told.
 - quote: the family's words for that meal.
@@ -219,7 +219,7 @@ The catalog (kind [the meals it is had at]: its sub-kinds):
 ${catalogLines().join("\n")}
 ${MISSING_LINE}`;
 const MEALS_EXAMPLE = `gives meals [{ Breakfast, plate [{ Idli, dishes [Idli], words "idli" }, { Chutney, words "chutney" }], frequency usually, often "usually", quote "usually idli with chutney or dosa" }, { Breakfast, plate [{ Dosa, dishes [Dosa], words "dosa" }], frequency usually, often "usually", quote "usually idli with chutney or dosa" }, { Breakfast, plate [{ Upma, dishes [Upma] }], frequency "1/week", often "once", quote "upma once" }, { Breakfast, plate [{ Toast, dishes [Bread toast] }], frequency sometimes, often "on busy days", quote "bread toast on busy days" }, { Lunch, plate [{ Rice }, { Rice curry, sub Rasam, dishes [Rasam] }, { Sabzi, sub "Poriyal/Thoran", words "a poriyal" }, { Curd }], frequency usually, often "Most days", quote "Most days rice, rasam or dal, a poriyal, curd" }, { Lunch, plate [{ Rice }, { Dal, words "dal" }, { Sabzi, sub "Poriyal/Thoran", words "a poriyal" }, { Curd }], frequency usually, often "Most days", quote "Most days rice, rasam or dal, a poriyal, curd" }, { Lunch, plate [{ Pulao, dishes [Pulao] }], frequency "2/week", often "twice", quote "Pulao twice" }, { "Lalitha's dinner", plate [{ Roti, dishes [Phulka] }], quote "Paati has just two phulkas at night" }, { "Lalitha's breakfast", plate [{ Porridge, dishes [Ragi porridge] }], quote "Paati has her own ragi porridge" }, { "Tara's tiffin", plate [{ Sandwich, dishes [Sandwich] }], quote "sandwiches or poha" }, { "Tara's tiffin", plate [{ Poha, dishes [Poha] }], quote "sandwiches or poha" }] (Kavu's ragi dosa is the family's: the others have it too).
-And "Dinner is mostly phulka and a sabzi, and khichdi, pav bhaji or some egg dish now and then" gives [{ Dinner, plate [{ Roti, dishes [Phulka] }, { Sabzi, words "a sabzi" }], frequency usually, often "mostly" }, { Dinner, plate [{ Khichdi, dishes [Khichdi] }], frequency sometimes, often "now and then" }, { Dinner, plate [{ Pav meal, sub "Pav bhaji", dishes [Pav bhaji] }], frequency sometimes }, { Dinner, plate [{ Egg, words "some egg dish" }], frequency sometimes }] (a category word: no dishes). Then "we also have methi thepla in the morning" adds [{ Breakfast, plate [{ Thepla, dishes [Methi thepla] }] }] and changes no other meal.`;
+And "Dinner is mostly phulka and a sabzi, and khichdi, pav bhaji or some egg dish now and then" gives [{ Dinner, plate [{ Roti, dishes [Phulka] }, { Sabzi, words "a sabzi" }], frequency usually, often "mostly" }, { Dinner, plate [{ Khichdi, dishes [Khichdi] }], frequency sometimes, often "now and then" }, { Dinner, plate [{ Pav meal, sub "Pav bhaji", dishes [Pav bhaji] }], frequency sometimes }, { Dinner, plate [{ Egg, words "some egg dish" }], frequency sometimes }] (a category word: no dishes). And "mostly chapati and sabzi, rice once a week, idli or dosa every week" (no meal named) gives [{ Lunch, plate [{ Roti, dishes [Chapati] }, { Sabzi, words "sabzi" }], frequency usually, often "mostly" }, { Dinner, the same plate, frequency usually }, { Lunch, plate [{ Rice }, { Dal }], frequency "1/week", often "once a week" }, { Breakfast, plate [{ Idli, dishes [Idli] }], frequency "1/week", often "every week" }, { Breakfast, plate [{ Dosa, dishes [Dosa] }], frequency "1/week", often "every week" }]: each keeps its own how often. Then "we also have methi thepla in the morning" adds [{ Breakfast, plate [{ Thepla, dishes [Methi thepla] }] }] and changes no other meal.`;
 
 const systemOf = (part: string, example: string) => `${COMMON}\n\n${part}\n\n${EXAMPLE}\n${example}\n${NOT_THE_EXAMPLE}`;
 
@@ -320,12 +320,17 @@ export function clockOf(v: unknown): string | null {
   if (ap.startsWith("a") && h === 12) h = 0;
   return h < 24 && min < 60 ? `${String(h).padStart(2, "0")}:${String(min).padStart(2, "0")}` : null;
 }
-/** A frequency as stored: daily | usually | sometimes | rarely | "<n>/week" (1–7), or null. */
+/** The read's count words in a weekly frequency ("once a week", "twice weekly"). Format only: it was asked for "<n>/week". */
+const WEEK_COUNTS: Record<string, number> = { once: 1, twice: 2, thrice: 3 };
+/** A frequency as stored: daily | usually | sometimes | rarely | "<n>/week" (1–7), or null. A count a week as the read may
+ *  write it is that "<n>/week": "2", "2x", "2 times a week", "twice a week"; a week with no count ("weekly", "every week") once. */
 export function frequencyOf(v: unknown): Frequency | null {
   const t = str(v).toLowerCase();
   if ((FREQUENCY_WORDS as readonly string[]).includes(t)) return t as Frequency;
-  const n = /^(\d+)\s*(?:\/\s*w(?:ee)?k|(?:times )?(?:per|a) week|x)?$/.exec(t)?.[1];
-  return n && Number(n) >= 1 && Number(n) <= 7 ? `${Number(n)}/week` as Frequency : null;
+  const m = /^(\d+|once|twice|thrice)?\s*(?:times?\s*)?(\/\s*w(?:ee)?k|(?:(?:per|a|every|each)\s+)?week(?:ly)?|x)?$/.exec(t);
+  if (!m || (!m[1] && (!m[2] || m[2] === "x"))) return null;
+  const n = m[1] ? WEEK_COUNTS[m[1]] ?? Number(m[1]) : 1;
+  return n >= 1 && n <= 7 ? `${n}/week` as Frequency : null;
 }
 /** A rule's tag as stored: lower case, underscores, no "@". */
 export const tagOf = (v: string): string => v.trim().toLowerCase().replace(/^@/, "").replace(/[\s-]+/g, "_");
@@ -692,9 +697,10 @@ export type Incomplete = { quote: string; what: RuleWhat; missing: RuleField[];
 export const incompleteLine = (x: Incomplete): string => x.foods?.length
   ? `the note '${x.quote}' names ${x.foods.join(" and ")} and '${x.frequency}': is it a rule to plan it (require) or to swap something for it?`
   : `the ${x.what} '${x.quote}' has no ${x.missing.map((f) => `'${f}' (${FIELD_WORDS[f]})`).join(" and no ")}`;
-/** A rule's identity: two notes are two rules by their words (H6: "less salt" and "less oil" for one person are both kept). */
+/** A rule's identity: two notes are two rules by their words (H6: "less salt" and "less oil" for one person are both kept); a
+ *  food is what it names, however spelt ("eggs", "egg", "egg dishes" are one food). */
 export const ruleKey = (r: Pick<ReadRule, "what" | "who" | "items" | "slots" | "days" | "to" | "when_present"> & { quote?: string }): string =>
-  JSON.stringify([r.what, r.who?.toLowerCase() ?? null, [...(r.items ?? [])].sort(), [...(r.slots ?? [])].map((s) => s.toLowerCase()).sort(), [...(r.days ?? [])].sort(), r.to?.toLowerCase() ?? null,
+  JSON.stringify([r.what, r.who?.toLowerCase() ?? null, uniq((r.items ?? []).map((w) => JSON.stringify(resolveTargets(w)))).sort(), [...(r.slots ?? [])].map((s) => s.toLowerCase()).sort(), [...(r.days ?? [])].sort(), r.to?.toLowerCase() ?? null,
     ...(r.what === "note" ? [plainWords(r.quote ?? "")] : []), ...(r.when_present?.length ? [r.when_present.map((p) => p.toLowerCase()).sort()] : [])]);
 
 /** Words that say no eggs: "no eggs", "doesn't eat eggs", "won't touch anda", "without egg", "eggless", "pure veg". Only to
@@ -1013,8 +1019,12 @@ export function checkRead(read: SetupRead, ctx: { household: Household; said: st
     else if (s.home_meal === "a_part" && s.home_part?.trim()) links.push({ slot: s.name, from: s.instead_of, words: s.home_part.trim(), quote: s.quote });
   }
 
-  // Each meal in the shape of a plate (mealRead.ts): at a shared meal a staple alone is none.
-  const shaped = slots.flatMap((x) => { const c = checkMeals(meals.filter((m) => m.slot === x.name), x.kind === "main"); dropped.push(...c.dropped); return c.meals; });
+  // Each meal in the shape of a plate (mealRead.ts): at a shared meal a staple alone is a plate with its plain main, or none.
+  const shaped = slots.flatMap((x) => {
+    const c = checkMeals(meals.filter((m) => m.slot === x.name), x.kind === "main" ? plainPlates(x.name.toLowerCase()) : null);
+    dropped.push(...c.dropped);
+    return c.meals;
+  });
   return { read: { ...read, slots, rules: rules.map(typed), library, meals: shaped, cook, family_cooks, weekday_lunch, lunch_unclear, unplaced, links, followed }, dropped, asks, noted, lint, slotDays, incomplete };
 }
 

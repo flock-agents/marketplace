@@ -701,6 +701,10 @@ describe("apply_setup v2: the checks, pure", () => {
     expect(frequencyOf("3/week")).toBe("3/week");
     expect(frequencyOf("daily")).toBe("daily");
     expect(frequencyOf("often")).toBeNull();
+    // A weekly answer in words is the count it says (x-owner-family: "uttapam or dosa every week" lost its share as "weekly").
+    for (const w of ["weekly", "every week", "once a week", "1 time per week", "once"]) expect(frequencyOf(w)).toBe("1/week");
+    for (const w of ["twice a week", "2 times a week", "2x", "twice weekly"]) expect(frequencyOf(w)).toBe("2/week");
+    for (const w of ["", "x", "times", "8 times a week", "every month"]) expect(frequencyOf(w)).toBeNull();
     expect(readOf({}, { rules: [{ what: "avoid", items: ["@Nuts"], quote: "x" }] }, {}).rules[0].items).toEqual(["nuts"]);
   });
   it("a quote is the family's when it is in one of their replies or facts; a question's words are not", () => {
