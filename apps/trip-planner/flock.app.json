@@ -9,7 +9,6 @@
   "type": "fullstack",
   "access": "private",
   "model": true,
-  "search": true,
   "spa": true,
   "apiPrefix": "/api",
   "buildCommand": "bun run app:build",
@@ -61,7 +60,12 @@
       {
         "name": "suggest-activities",
         "description": "Suggest things to do for the trip and send them to the app to approve.",
-        "instructions": "Suggest up to 8 things to do for the trip in the payload that fit this family (kids' ages, elders, diet from what you know). Use web search for current guides, opening hours and recent reviews. Skip anything already approved or rejected. Send them with suggest_activities: name, place (town or address), one line why. Message nobody."
+        "instructions": "Suggest up to 8 things to do for the trip in the payload that fit this family (kids' ages, elders, diet from what you know). To find them you may use Flock's search tool: kind places (query such as tourist attractions, viewpoints, waterfalls or parks, location the trip's place) and kind web for current guides, opening hours and recent reviews. Skip anything already approved or rejected. Send them with suggest_activities: name, place (town or address), one line why. Message nobody."
+      },
+      {
+        "name": "run-search",
+        "description": "Run the search tool asks of a search started from the Options page and send the answers back to the app.",
+        "instructions": "For each entry in the payload's search list, call Flock's search tool with its kind and query exactly as given, then send the answer with add_search_results {run_id, search_id: the entry's id, data: the tool's answer as it came}. If the tool fails, send its answer anyway. Message nobody."
       },
       {
         "name": "tell-person",
@@ -80,11 +84,15 @@
       },
       {
         "name": "search",
-        "description": "Start a search from the trip brief: {kind: \"stay\"|\"travel\"}. Asks the search API and wakes one search-site job per booking site. Returns {ok, run_id, sites} or {ok: false, say} naming what the brief still needs."
+        "description": "Start a search from the trip brief: {kind: \"stay\"|\"travel\"}. Wakes one search-site job per booking site. Returns {ok, run_id, sites, search: [{tool: \"search\", id, kind, query}], next} or {ok: false, say} naming what the brief still needs. Then call Flock's search tool with each search entry's kind and query exactly as given, and send each answer with add_search_results. Say nothing to the person about it."
       },
       {
         "name": "add_candidates",
         "description": "From a search-site job: send a batch of options for one run: {run_id, site, items[], done, note?}. Each item {kind, name, rating?, rating_scale? (5|10), reviews?, offer: {site, price_total, price_per_night?, url, cancellation?}, photos?[] (https links, up to 12; old {url, room?} objects accepted), recent_reviews?[{text, date?}], trip?{number, carrier, from, to, depart_at, arrive_at, stops, duration_min, baggage_kg?}}. Items without offer.url or offer.price_total are dropped. done true on the last batch. Returns {added, merged, dropped}."
+      },
+      {
+        "name": "add_search_results",
+        "description": "Send one search tool answer for a run's search: {run_id, search_id, kind?, data}. search_id is the search entry's id; data is the tool's answer as it came (its data {options: [...]}, or the whole {ok, kind, data}; a failed answer too). Sending the same search again replaces its options. Returns {ok, search_id, added, merged, waiting}. A refusal comes back as an error whose message says what to fix."
       },
       {
         "name": "add_details",

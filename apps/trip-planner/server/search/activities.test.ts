@@ -8,10 +8,8 @@ import * as schema from "../db/schema";
 import { seed } from "../db/seed";
 import { SETTINGS, PRIVATE_TABLES, SERVER_COLUMNS } from "../db/constants";
 import { searchRoutes, type SearchDeps } from "./routes";
-import { isStayRunStale, placesGeocoder, gatherLeads, LEAD_PLACE_QUERIES } from "./activities";
-import { adaptSearch } from "./sdk-adapter";
-import recordedPlaces from "./fixtures/parallel-places.json";
-import recordedWeb from "./fixtures/parallel-web.json";
+import { isStayRunStale } from "./activities";
+import manifest from "../../flock.app.json";
 import { agentOps } from "../agentOps";
 
 const boot = async (deps: SearchDeps = {}) => {
@@ -116,77 +114,21 @@ describe("activity suggestions", () => {
   });
 });
 
-describe("activity coordinates", () => {
-  it("places answers first, the free geocoder when it has nothing", async () => {
-    const asked: any[] = [];
-    const api: any = { places: async (q: any) => { asked.push(q); return q.query === "Dam" ? { ok: true, items: [{ name: "Dam, no coords" }, { name: "Dam", lat: 10.1, lng: 77.1 }] } : q.query === "Down" ? { ok: false, code: "quota", message: "spent" } : { ok: true, items: [] }; } };
-    const fell: string[] = [];
-    const geocode = placesGeocoder(api, () => "Munnar", async (q) => { fell.push(q); return q === "Down" ? { lat: 1, lng: 2 } : null; });
-    expect(await geocode("Dam")).toEqual({ lat: 10.1, lng: 77.1 });
-    expect(await geocode("Down")).toEqual({ lat: 1, lng: 2 });
-    expect(await geocode("Nothing")).toBeNull();
-    expect(asked[0]).toEqual({ query: "Dam", near: "Munnar" });
-    expect(fell).toEqual(["Down", "Nothing"]);
-    // No API, or a throw: straight to the fallback.
-    expect(await placesGeocoder(undefined, () => null, async () => ({ lat: 3, lng: 4 }))("x")).toEqual({ lat: 3, lng: 4 });
-    expect(await placesGeocoder({ places: async () => { throw new Error("x"); } } as any, () => null, async () => null)("x")).toBeNull();
-  });
-});
-
-// A fake platform.search answering with the recorded Parallel places/web answers, through the real adapter.
-const recordedApi = (opts: { placesFail?: boolean; webThrows?: boolean } = {}) => {
-  const asked: { places: any[]; web: any[] } = { places: [], web: [] };
-  const api = adaptSearch({
-    places: async (req) => { asked.places.push(req); return opts.placesFail ? { ok: false, code: "rate_limited", message: "slow down" } : recordedPlaces as any; },
-    web: async (req) => { asked.web.push(req); if (opts.webThrows) throw new Error("down"); return recordedWeb as any; },
-  });
-  return { api, asked };
-};
-
-describe("activity leads", () => {
-  it("places for four kinds of sight and one web search, de-duplicated and capped", async () => {
-    const { api, asked } = recordedApi();
-    const leads = await gatherLeads(api, "Munnar");
-    expect(asked.places.map((r) => r.query)).toEqual([...LEAD_PLACE_QUERIES]);
-    expect(asked.places.every((r) => r.location === "Munnar" && r.max_results === 10)).toBe(true);
-    expect(asked.web).toHaveLength(1);
-    expect(asked.web[0].search_queries).toEqual(["things to do in Munnar with kids", "Munnar attractions opening hours"]);
-    // The same recorded answer four times: each name once ("Munnar" twice in it is one lead), never over 25.
-    const names = leads.places.map((p) => p.name);
-    expect(new Set(names).size).toBe(names.length);
-    expect(names.filter((n) => n === "Munnar")).toHaveLength(1);
-    expect(leads.places.length).toBe(19);
-    expect(leads.places.length).toBeLessThanOrEqual(25);
-    expect(leads.places.find((p) => p.name === "Eravikulam National Park")).toMatchObject({ lat: expect.any(Number), lng: expect.any(Number), address: expect.any(String) });
-    expect(leads.web.length).toBe(5);
-    expect(leads.web.every((w) => w.snippet.length <= 300 && w.url.startsWith("http"))).toBe(true);
-    expect(JSON.stringify(leads).length).toBeLessThan(12_000);
-  });
-  it("failed calls give empty leads and the agent is still woken", async () => {
-    const { api } = recordedApi({ placesFail: true, webThrows: true });
-    const calls: any[] = [];
-    const { json } = await boot({ api, intent: async (n, p) => { calls.push({ n, p }); return {}; } });
-    await json("/api/brief", MUNNAR); await tick();
-    expect(calls).toHaveLength(1);
-    expect(calls[0].p.leads).toEqual({ places: [], web: [] });
-  });
-  it("the suggest payload carries the leads; a suggestion naming a lead takes its coordinates before the geocoder", async () => {
-    const { api } = recordedApi();
+describe("the agent finds things to do", () => {
+  it("the wake carries the brief and the lists, no app-side search; the job may use the search tool", async () => {
     const calls: any[] = [];
     const asked: string[] = [];
-    const { json, rows } = await boot({ api, intent: async (n, p) => { calls.push(p); return {}; }, geocode: async (q) => { asked.push(q); return { lat: 1, lng: 1 }; } });
+    const { json, rows } = await boot({ intent: async (n, p) => { calls.push({ n, p }); return {}; }, geocode: async (q) => { asked.push(q); return { lat: 1, lng: 2 }; } });
     await json("/api/brief", MUNNAR); await tick();
     expect(calls).toHaveLength(1);
-    expect(calls[0].leads.places.some((p: any) => p.name === "Attukad Waterfalls")).toBe(true);
-    expect(calls[0].leads.web[0]).toMatchObject({ title: expect.any(String), url: expect.any(String), snippet: expect.any(String) });
-    const eravikulam = (recordedPlaces as any).data.options.find((p: any) => p.name === "Eravikulam National Park");
-    await json("/api/activities/suggestions", { items: [
-      { name: "Eravikulam national park", place: "Rajamalai", why: "Nilgiri tahr." },
-      { name: "Kolukkumalai sunrise jeep", place: "Kolukkumalai", why: "Sunrise over the hills." },
-    ] });
-    const got = await rows();
-    expect(got.find((r) => r.name === "Eravikulam national park")).toMatchObject({ lat: eravikulam.lat, lng: eravikulam.lng });
-    expect(got.find((r) => r.name === "Kolukkumalai sunrise jeep")).toMatchObject({ lat: 1, lng: 1 });
+    expect(Object.keys(calls[0].p).sort()).toEqual(["api", "approved", "brief", "rejected"]);
+    const job = (manifest as any).agentInterface.intents.find((i: any) => i.name === "suggest-activities");
+    expect(job.instructions).toContain("Flock's search tool");
+    expect(job.instructions).toContain("kind places");
+    expect(job.instructions).toContain("kind web");
+    // Pins come from the app's own geocoder.
+    await json("/api/activities/suggestions", { items: [{ name: "Kolukkumalai sunrise jeep", place: "Kolukkumalai", why: "Sunrise over the hills." }] });
+    expect((await rows()).find((r) => r.name === "Kolukkumalai sunrise jeep")).toMatchObject({ lat: 1, lng: 2 });
     expect(asked).toEqual(["Kolukkumalai"]);
   });
 });

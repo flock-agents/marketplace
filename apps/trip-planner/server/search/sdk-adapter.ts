@@ -1,36 +1,22 @@
-// Lane F's platform.search answers `{ ok: true, data } | { ok: false, code, message }` in its own shapes (its final
-// HotelsRequest/FlightsRequest/PlacesRequest/WebRequest names); this maps them onto the search lane's SearchApi (types.ts). Pure: no kit, no SDK import, so it tests with a fake platform.
-// Search is Parallel only: hotels, flights, places and web. Hotel options carry a rating tier (not a number) and one
-// offer per seller; the numbers come later, from the agent reading the finalists' seller pages (look-closer).
-import { RATING_TIERS, type ApiResult, type CandidateInput, type RatingTier, type SearchApi } from "./types";
+// The search tool's answers mapped onto this app's candidates. The paired agent calls Flock's agent tool `search` with the
+// queries this app builds (hotelsQuery / flightsQuery: exactly the body FWS POST /v1/search/:kind takes) and hands the
+// answer's `data` back through add_search_results; candidatesFrom turns it into candidates. Pure: no kit, no SDK import.
+// Search is Parallel only. Hotel options carry a rating tier (not a number) and one offer per seller; the numbers come
+// later, from the agent reading the finalists' seller pages (look-closer).
+import { RATING_TIERS, type CandidateInput, type RatingTier } from "./types";
 
-type LaneFResult = { ok: true; data: any } | { ok: false; code: string; message: string };
-type LaneFSearch = Partial<Record<"hotels" | "flights" | "places" | "web", (req: any) => Promise<LaneFResult>>>;
-type Fail = Extract<ApiResult<unknown>, { ok: false }>;
+/** The search tool kinds this app asks for itself (places and web are the agent's own, for things to do). */
+export type ToolKind = "hotels" | "flights";
+export type HotelsQuery = { location: string; check_in_date: string; check_out_date: string; adults: number; children_ages: number[]; currency: "INR" };
+export type FlightsQuery = { origins: string[]; destinations: string[]; departure_date: string; return_date?: string; adults: number; children: number; currency: "INR" };
 
-const UNAVAILABLE = new Set(["not_declared", "not_linked", "unavailable", "upstream_unavailable"]);
-const QUOTA = new Set(["daily_budget", "out_of_credits", "rate_limited"]);
+/** The hotels search body for a stay: the place and the trip's dates. */
+export const hotelsQuery = (q: { place: string; check_in: string; check_out: string; adults: number; children_ages: number[]; currency: "INR" }): HotelsQuery =>
+  ({ location: q.place, check_in_date: q.check_in, check_out_date: q.check_out, adults: q.adults, children_ages: q.children_ages, currency: q.currency });
 
-export function mapCode(code: string): Fail["code"] {
-  if (UNAVAILABLE.has(code)) return "unavailable";
-  if (QUOTA.has(code)) return "quota";
-  if (code === "bad_request") return "bad_request";
-  return "error";
-}
-
-/** Calls one lane F method and maps its answer; a missing method is `unavailable`, a throw is `error`. */
-async function call<T>(search: LaneFSearch, method: keyof LaneFSearch, req: unknown, map: (data: any) => T): Promise<ApiResult<T>> {
-  const f = search[method];
-  if (typeof f !== "function") return { ok: false, code: "unavailable", message: `search.${method} is not available on this Flock` };
-  try {
-    const r = await f.call(search, req);
-    if (!r || typeof r !== "object") return { ok: false, code: "error", message: `search.${method} gave no answer` };
-    if (r.ok === true) return { ok: true, items: map(r.data) };
-    return { ok: false, code: mapCode(String(r.code)), message: String(r.message ?? r.code) };
-  } catch (e) {
-    return { ok: false, code: "error", message: e instanceof Error ? e.message : String(e) };
-  }
-}
+/** The flights search body for one direction (one way unless return_date is given). */
+export const flightsQuery = (q: { from: string; to: string; date: string; return_date?: string; adults: number; children: number; currency: "INR" }): FlightsQuery =>
+  ({ origins: [q.from], destinations: [q.to], departure_date: q.date, ...(q.return_date ? { return_date: q.return_date } : {}), adults: q.adults, children: q.children, currency: q.currency });
 
 const nightsBetween = (a: string, b: string) => Math.max(1, Math.round((Date.parse(b) - Date.parse(a)) / 86_400_000));
 
@@ -67,7 +53,7 @@ const num = (x: unknown) => (typeof x === "number" && Number.isFinite(x) ? x : u
 const isTier = (x: unknown): x is RatingTier => (RATING_TIERS as readonly unknown[]).includes(x);
 
 /**
- * A lane F (Parallel) HotelOption as stay candidates: one per seller offer, all with the same name, coordinates,
+ * A Parallel HotelOption as stay candidates: one per seller offer, all with the same name, coordinates,
  * photos and tier, so mergeCandidates folds them into one candidate carrying every seller's price. An option with
  * no usable offers is one candidate from the option itself. An offer (or option) without any price, or an offer
  * without a link, is skipped; an offer without a seller is filed under its link's site; the option's own link falls
@@ -107,7 +93,7 @@ export function hotelToCandidates(o: any, q: { place: string; check_in: string; 
   } }];
 }
 
-/** One leg of a lane F FlightOption as a flight candidate: number and carrier from the leg's first segment. Null without the leg. */
+/** One leg of a Parallel FlightOption as a flight candidate: number and carrier from the leg's first segment. Null without the leg. */
 function legToCandidate(leg: any, price: number, site: string, url: string): CandidateInput | null {
   if (!leg || typeof leg !== "object") return null;
   const segs = Array.isArray(leg.segments) ? leg.segments : [];
@@ -125,7 +111,7 @@ function legToCandidate(leg: any, price: number, site: string, url: string): Can
 }
 
 /**
- * A lane F FlightOption as flight candidates. The price is the total for every traveller in the request (the whole
+ * A Parallel FlightOption as flight candidates. The price is the total for every traveller in the request (the whole
  * party's ticket). Searches are one way per direction, so an option normally has only `outbound`: one candidate at
  * the full price. An option that also carries `inbound` (Parallel answered with a round trip) gives two candidates,
  * the outbound leg and the inbound leg, each priced at HALF the round-trip total: an approximation, since the real
@@ -142,25 +128,16 @@ export function flightToCandidates(o: any, q: { from: string; to: string; date: 
 }
 
 
-/** The search lane's SearchApi over lane F's platform.search. */
-export function adaptSearch(search: LaneFSearch): SearchApi {
-  return {
-    hotels: (q) => call(search, "hotels",
-      { location: q.place, check_in_date: q.check_in, check_out_date: q.check_out, adults: q.adults, children_ages: q.children_ages, currency: q.currency },
-      (d) => (Array.isArray(d?.options) ? d.options : []).flatMap((o: any) => hotelToCandidates(o, q))),
-    flights: (q) => call(search, "flights",
-      { origins: [q.from], destinations: [q.to], departure_date: q.date, ...(q.return_date ? { return_date: q.return_date } : {}), adults: q.adults, children: q.children, currency: q.currency },
-      (d) => (Array.isArray(d?.options) ? d.options : []).flatMap((o: any) => flightToCandidates(o, q))),
-    web: (q) => call(search, "web", { query: q.query, num: Math.min(10, q.max), ...(q.queries?.length ? { search_queries: q.queries.slice(0, 3) } : {}) },
-      (d) => (d?.results ?? []).map((r: any) => ({ title: r.title, url: r.url, text: r.snippet ?? "" }))),
-    places: (q) => call(search, "places", { query: q.query, ...(q.near ? { location: q.near } : {}), ...(q.max ? { max_results: Math.min(20, q.max) } : {}) },
-      (d) => {
-        const list = Array.isArray(d?.options) ? d.options : Array.isArray(d?.places) ? d.places : Array.isArray(d?.results) ? d.results : [];
-        return list.filter((p: any) => p && typeof p.name === "string" && p.name).map((p: any) => ({
-          name: p.name,
-          ...(typeof p.lat === "number" && typeof p.lng === "number" ? { lat: p.lat, lng: p.lng } : {}),
-          ...(typeof p.address === "string" ? { address: p.address } : {}),
-        }));
-      }),
-  };
+/**
+ * A search tool answer's `data` (options under `options`) as candidates, read against the query that asked for it
+ * (its place and dates give the Google fallback links and the nights). Anything that is not an option is skipped.
+ */
+export function candidatesFrom(kind: ToolKind, data: unknown, query: HotelsQuery | FlightsQuery): CandidateInput[] {
+  const options: unknown[] = Array.isArray((data as any)?.options) ? (data as any).options : [];
+  if (kind === "hotels") {
+    const h = query as HotelsQuery;
+    return options.flatMap((o) => hotelToCandidates(o, { place: h.location, check_in: h.check_in_date, check_out: h.check_out_date }));
+  }
+  const f = query as FlightsQuery;
+  return options.flatMap((o) => flightToCandidates(o, { from: f.origins?.[0] ?? "", to: f.destinations?.[0] ?? "", date: f.departure_date }));
 }

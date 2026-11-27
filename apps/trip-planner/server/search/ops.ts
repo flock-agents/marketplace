@@ -9,6 +9,10 @@ export const SEARCH_ROUTES: Record<string, Route> = {
     if (typeof p.run_id !== "string" || !p.run_id) return { error: "run_id is required", code: "BAD_INPUT", status: 400 };
     return { method: "POST", path: `/api/search/${encodeURIComponent(p.run_id)}/candidates`, body: { site: p.site, items: p.items, done: p.done, note: p.note } };
   },
+  add_search_results: (p) => {
+    if (typeof p.run_id !== "string" || !p.run_id) return { error: "run_id is required", code: "BAD_INPUT", status: 400 };
+    return { method: "POST", path: `/api/search/${encodeURIComponent(p.run_id)}/results`, body: { search_id: p.search_id, kind: p.kind, data: p.data } };
+  },
   add_details: (p) => {
     if (typeof p.run_id !== "string" || !p.run_id) return { error: "run_id is required", code: "BAD_INPUT", status: 400 };
     return { method: "POST", path: `/api/search/${encodeURIComponent(p.run_id)}/details`, body: { items: Array.isArray(p.items) ? p.items : [], done: p.done } };

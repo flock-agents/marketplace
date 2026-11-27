@@ -5,10 +5,7 @@ import { agentOps } from "./agentOps";
 import { mountRoutes, resolveInBackground } from "./routes";
 import { SOON_ROUTINE, WATCH_ROUTINE, soonRoutine, watchRoutine } from "./watch";
 import { searchRoutes, type SearchDeps } from "./search/routes";
-import { platformSearchApi } from "./search/search-api";
 import { finishDueRuns } from "./search/gather";
-import { placesGeocoder } from "./search/activities";
-import { readBrief } from "./search/brief";
 import * as schema from "./db/schema";
 import { seed } from "./db/seed";
 import { SETTINGS, PRIVATE_TABLES, SERVER_COLUMNS } from "./db/constants";
@@ -20,15 +17,13 @@ const geo = createGeocoder({ db: kit.db });
 mountRoutes(flock.hono, kit, geo);
 resolveInBackground(kit, geo); // pins any stop still without coordinates; the sample trip is already exact, so this does nothing there
 
-// Search: stays, travel and things to do.
-const searchApi = platformSearchApi(flock.platform);
+// Search: stays, travel and things to do. The agent runs Flock's search tool and hands the answers back (add_search_results).
 const searchDeps: SearchDeps = {
-  api: searchApi,
   intent: (name, payload) => flock.platform.agent.intent(name, payload),
   model: flock.platform.model,
   now: () => new Date(),
-  // Parallel places first, near the trip's place; then the free geocoder.
-  geocode: placesGeocoder(searchApi, () => readBrief(kit)?.place, (q) => geo.lookup(q)),
+  // Activity pins: this app's free geocoder (OSM).
+  geocode: (q) => geo.lookup(q),
 };
 searchRoutes(flock.hono, kit, searchDeps);
 // Runs whose site jobs went quiet still finish at their deadline.

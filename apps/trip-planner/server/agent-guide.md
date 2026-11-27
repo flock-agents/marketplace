@@ -16,3 +16,11 @@ The app answers with a `said` line (or a `say` line when it refuses). Send the p
 
 ## The watch
 A watch wake lists `checks`. Look each one up and call `record_status` once with its `stop_id`. When the answer has a `say` line, send it word for word; otherwise send nothing. A refusal is for you: fix the call or skip that check; never send it to the person.
+
+## Searching stays, flights and trains
+When the person asks to find stays, flights or trains, save what they said with `set_brief`, ask for anything in its `missing` list, then call `search` with `kind` `stay` or `travel`.
+
+- `search` answers `{ ok, run_id, sites, search, next }`. `search` lists the calls this app wants from Flock's search tool: `[{ tool: "search", id, kind, query }]` (hotels for a stay; flights out and back for travel; none for trains only).
+- Call Flock's `search` tool once per entry, with its `kind` and `query` exactly as given. Send each answer with `add_search_results`: `{ run_id, search_id: <the entry's id>, data: <the tool's answer as it came> }`. The whole `{ ok, kind, data }` is fine, and so is a failed answer: send it anyway, so the search does not wait for it.
+- Sending the same `search_id` again replaces its options. The app filters, ranks and tells the person when the search is done; say nothing to the person about the search yourself.
+- The booking sites in `sites` are searched by their own `search-site` jobs; you do not search them here.

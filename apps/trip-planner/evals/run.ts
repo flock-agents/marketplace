@@ -9,7 +9,7 @@ import { applyFilters } from "../server/search/filters";
 import { mergeCandidates } from "../server/search/dedupe";
 import { rankStays, nightsOf } from "../server/search/rank";
 import { selectFinalists } from "../server/search/finalists";
-import { adaptSearch } from "../server/search/sdk-adapter";
+import { hotelsQuery, candidatesFrom } from "../server/search/sdk-adapter";
 import type { CandidateInput, CandidateRow } from "../server/search/types";
 import { summarize, isLabelled, type Label, type BriefOutcome } from "./score";
 
@@ -62,12 +62,14 @@ async function record(id: string) {
   if (!found) { console.error(`No brief called ${id}.`); process.exit(1); return; }
   const b: Brief = found;
   need("FLOCK_API_URL", "FLOCK_APP_TOKEN", "FLOCK_APP_ID");
-  const search = { hotels: (req: any) => post("search/hotels", req), flights: (req: any) => post("search/flights", req), places: (req: any) => post("search/places", req), web: (req: any) => post("search/web", req) };
-  const r = await adaptSearch(search).hotels({ place: b.place ?? "", check_in: b.start_date ?? "", check_out: b.end_date ?? "", adults: b.adults ?? 1, children_ages: b.children_ages ?? [], currency: "INR" });
-  if (!r.ok) { console.error(`Search failed (${r.code}): ${r.message}`); process.exit(1); return; }
-  const out: CandFile = { recorded_at: new Date().toISOString().slice(0, 10), sources: [...new Set(r.items.map((i) => i.offer.site))].sort(), items: r.items };
+  // The same hotels body the app hands the agent for its search tool call, mapped the way add_search_results maps the answer.
+  const query = hotelsQuery({ place: b.place ?? "", check_in: b.start_date ?? "", check_out: b.end_date ?? "", adults: b.adults ?? 1, children_ages: b.children_ages ?? [], currency: "INR" });
+  const r = await post("search/hotels", query);
+  if (!r || r.ok !== true) { console.error(`Search failed (${r?.code}): ${r?.message}`); process.exit(1); return; }
+  const items = candidatesFrom("hotels", r.data, query);
+  const out: CandFile = { recorded_at: new Date().toISOString().slice(0, 10), sources: [...new Set(items.map((i) => i.offer.site))].sort(), items };
   writeFileSync(candPath(id), JSON.stringify(out, null, 2) + "\n");
-  console.log(`${id}: recorded ${r.items.length} items to evals/candidates/${id}.json`);
+  console.log(`${id}: recorded ${items.length} items to evals/candidates/${id}.json`);
 }
 
 async function main() {

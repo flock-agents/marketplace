@@ -11,27 +11,42 @@ import { SETTINGS, PRIVATE_TABLES, SERVER_COLUMNS } from "../db/constants";
 import { searchRoutes } from "./routes";
 import { agentOps } from "../agentOps";
 import { setBrief } from "./brief";
-import { startSearch, addCandidates, finishIfDone, finishDueRuns, seams } from "./gather";
-import type { CandidateInput, SearchApi } from "./types";
+import { startSearch as begin, addCandidates, addSearchItems, addSearchResults, finishIfDone, finishDueRuns, seams, SEARCH_NEXT } from "./gather";
+import type { CandidateInput } from "./types";
+import recordedHotels from "./fixtures/parallel-hotels.json";
+import recordedFlights from "./fixtures/parallel-flights.json";
 
 const UNAVAILABLE = { ok: false as const, code: "unavailable" as const, message: "search is not available on this Flock" };
 
 const stay = (name: string, site: string, price_total: number | undefined, url: string | undefined): CandidateInput =>
   ({ kind: "stay", name, offer: { site, price_total: price_total as number, url: url as string } });
 
-const fakeApi = (over: Partial<SearchApi> = {}): SearchApi & { calls: any[] } => {
+// What the agent's search tool calls come back as, already in candidate form: the tests below feed them through
+// addSearchItems (the path add_search_results takes after mapping); the add_search_results tests use Parallel's own shape.
+type Answer = { ok: true; items: CandidateInput[] } | typeof UNAVAILABLE;
+type FakeApi = { calls: any[]; hotels: (q: any) => Promise<Answer>; flights: (q: any) => Promise<Answer> };
+const fakeApi = (over: Partial<Omit<FakeApi, "calls">> = {}): FakeApi => {
   const calls: any[] = [];
   return {
     calls,
     hotels: async (q) => { calls.push(["hotels", q]); return { ok: true, items: [stay("Tea Valley Resort", "google", 20000, "https://g/1"), stay("Misty Hills", "google", 15000, "https://g/2")] }; },
-    places: async () => UNAVAILABLE,
     flights: async (q) => { calls.push(["flights", q]); return { ok: true, items: [] }; },
-    web: async () => UNAVAILABLE,
     ...over,
   };
 };
 
-const boot = async (api: SearchApi = fakeApi()) => {
+/** Starts a search as the agent does and answers each search tool call it hands back with the fake's answer. */
+const startSearch = async (kit: any, deps: any, kind: "stay" | "travel", by = "agent:a") => {
+  const res = await begin(kit, deps, kind, by) as any;
+  if (!res.ok || !deps.api) return res;
+  for (const s of res.search) {
+    const r = await deps.api[s.kind](s.query);
+    await addSearchItems(kit, deps, res.run_id, s.id, r.ok ? r.items : [], "agent:a");
+  }
+  return res;
+};
+
+const boot = async (api: FakeApi | undefined = fakeApi()) => {
   const hono = new Hono();
   const kit = await mountKit({ hono, env: { appId: "t", dataDir: mkdtempSync(join(tmpdir(), "trip-gather-")), apiUrl: null, token: null, agent: null } },
     { schema, seed, settings: SETTINGS, privateTables: PRIVATE_TABLES, serverColumns: SERVER_COLUMNS, dbFile: ":memory:", appName: "T" });
@@ -67,7 +82,9 @@ describe("gather", () => {
     brief(kit, { stay_sites: ["google"] });
     const res = await startSearch(kit, deps, "stay") as any;
     expect(res.ok).toBe(true);
-    expect(api.calls[0]).toEqual(["hotels", { place: "Munnar", check_in: "2026-12-20", check_out: "2026-12-24", adults: 2, children_ages: [6, 9], currency: "INR" }]);
+    expect(res.search).toEqual([{ tool: "search", id: "hotels", kind: "hotels", query: { location: "Munnar", check_in_date: "2026-12-20", check_out_date: "2026-12-24", adults: 2, children_ages: [6, 9], currency: "INR" } }]);
+    expect(res.next).toBe(SEARCH_NEXT);
+    expect(api.calls[0]).toEqual(["hotels", res.search[0].query]);
     const rows = cands(res.run_id);
     expect(rows.map((r) => r.name).sort()).toEqual(["Misty Hills", "Tea Valley Resort"]);
     expect(JSON.parse(rows[0].offers)[0].site).toBe("google");
@@ -80,7 +97,7 @@ describe("gather", () => {
     const { kit, deps, woken, run } = await boot();
     brief(kit, { stay_sites: ["booking", "airbnb", "google"], stay_kinds: ["hotel"] });
     const res = await startSearch(kit, deps, "stay") as any;
-    expect(res).toEqual({ ok: true, run_id: res.run_id, sites: ["booking", "airbnb"] });
+    expect(res).toEqual({ ok: true, run_id: res.run_id, sites: ["booking", "airbnb"], search: [expect.objectContaining({ id: "hotels" })], next: SEARCH_NEXT });
     expect(woken.map((w) => [w.name, w.payload.site])).toEqual([["search-site", "booking"], ["search-site", "airbnb"]]);
     expect(woken[0].payload).toMatchObject({ run_id: res.run_id, kind: "stay", brief: { place: "Munnar", adults: 2 }, api: `/api/search/${res.run_id}/candidates` });
     expect(JSON.parse(run(res.run_id).pending_sites)).toEqual(["booking", "airbnb"]);
@@ -109,10 +126,11 @@ describe("gather", () => {
     const { kit, deps, woken } = await boot(api);
     brief(kit, { place: "Kochi", from_place: "Bangalore", travel_modes: ["flight", "train"], flight_budget_per_person: 8000, travel_sites: ["makemytrip", "irctc"] });
     const res = await startSearch(kit, deps, "travel") as any;
-    expect(api.calls).toEqual([
-      ["flights", { from: "BLR", to: "COK", date: "2026-12-20", adults: 2, children: 2, currency: "INR" }],
-      ["flights", { from: "COK", to: "BLR", date: "2026-12-24", adults: 2, children: 2, currency: "INR" }],
+    expect(res.search).toEqual([
+      { tool: "search", id: "flights-out", kind: "flights", query: { origins: ["BLR"], destinations: ["COK"], departure_date: "2026-12-20", adults: 2, children: 2, currency: "INR" } },
+      { tool: "search", id: "flights-back", kind: "flights", query: { origins: ["COK"], destinations: ["BLR"], departure_date: "2026-12-24", adults: 2, children: 2, currency: "INR" } },
     ]);
+    expect(api.calls.map((c) => c[1])).toEqual(res.search.map((x: any) => x.query));
     expect(res.sites).toEqual(["makemytrip", "irctc"]);
     expect(woken.every((w) => w.payload.kind === "travel")).toBe(true);
   });
@@ -205,7 +223,8 @@ describe("gather", () => {
     const ops = agentOps(() => hono);
     const ctx = { platform: {} as any, agentId: "trip-agent", pressToken: null } as any;
     const started = await ops.search({ kind: "stay" }, ctx) as any;
-    expect(started).toMatchObject({ ok: true, sites: ["booking"] });
+    expect(started).toMatchObject({ ok: true, sites: ["booking"], search: [{ tool: "search", id: "hotels", kind: "hotels" }], next: SEARCH_NEXT });
+    await ops.add_search_results({ run_id: started.run_id, search_id: "hotels", data: { options: [] } }, ctx);
     const added = await ops.add_candidates({ run_id: started.run_id, site: "booking", done: true, items: [stay("Lakeview", "booking", 18000, "https://b/1")] }, ctx) as any;
     expect(added).toEqual({ ok: true, added: 1, merged: 0, dropped: 0 });
     expect(run(started.run_id).status).toBe("done");
@@ -614,5 +633,135 @@ describe("one shortlist entry per hotel across runs", () => {
     await addCandidates(kit, deps, { run_id: missed.run_id, site: "makemytrip", done: true, items: [flight("2026-12-20")] }, "agent:a");
     await addCandidates(kit, deps, { run_id: missed.run_id, site: "goibibo", done: true, items: [] }, "agent:a");
     expect(told(woken).at(-1)).toBe("Found 5 stays for Munnar, take a look. (Couldn't search Goibibo.)");
+  });
+});
+
+// The agent runs Flock's search tool with the `search` op's entries and sends each answer back (add_search_results).
+describe("add_search_results", () => {
+  const HOTELS = recordedHotels as any;   // the tool's whole answer: {ok, data: {options}}
+  const FLIGHTS = recordedFlights as any;
+  const agent = { platform: {} as any, agentId: "trip-agent", pressToken: null } as any;
+  const apiRows = (rows: any[]) => rows.filter((r) => JSON.parse(r.offers).some((o: any) => o.api));
+
+  it("the search op returns the tool inputs and the run waits for their answers", async () => {
+    const { hono, kit, run, woken } = await boot(undefined);
+    brief(kit, { stay_sites: ["google"] });
+    const ops = agentOps(() => hono);
+    const started = await ops.search({ kind: "stay" }, agent) as any;
+    expect(started).toEqual({ ok: true, run_id: started.run_id, sites: [], next: SEARCH_NEXT,
+      search: [{ tool: "search", id: "hotels", kind: "hotels", query: { location: "Munnar", check_in_date: "2026-12-20", check_out_date: "2026-12-24", adults: 2, children_ages: [6, 9], currency: "INR" } }] });
+    // Started by the agent: no job is woken to run the calls, and the run waits.
+    expect(woken).toEqual([]);
+    expect(run(started.run_id).status).toBe("gathering");
+    const got = await ops.add_search_results({ run_id: started.run_id, search_id: "hotels", data: HOTELS.data }, agent) as any;
+    expect(got).toMatchObject({ ok: true, search_id: "hotels", waiting: [] });
+    expect(got.added + got.merged).toBe(40);
+    expect(run(started.run_id).status).toBe("done");
+  });
+
+  it("hotels: the tool's data (or the whole answer) lands as search tool prices, sellers as sites", async () => {
+    const { kit, deps, cands, run } = await boot(undefined);
+    brief(kit, { stay_sites: ["booking"] });
+    const { run_id } = await begin(kit, deps, "stay", "agent:a") as any;
+    const out = await addSearchResults(kit, deps, { run_id, kind: "hotels", data: { ...HOTELS, kind: "hotels", truncated: 12 } }, "agent:a") as any;
+    expect(out).toEqual({ ok: true, search_id: "hotels", added: 39, merged: 1, waiting: [] });
+    const rows = cands(run_id);
+    expect(rows).toHaveLength(39);
+    const offers = rows.flatMap((r) => JSON.parse(r.offers));
+    expect(offers.every((o: any) => o.api === true && o.search === "hotels")).toBe(true);
+    expect(new Set(offers.map((o: any) => o.site))).toEqual(new Set(["booking", "airbnb", "agoda", "ktdc", "vrbo", "cloudsvalleymunnar"]));
+    // Booking's site job is still to come: the run waits for it, and its answer is not taken from the tool's booking prices.
+    expect(run(run_id).status).toBe("gathering");
+    await addCandidates(kit, deps, { run_id, site: "booking", done: true, items: [] }, "agent:a");
+    expect([run(run_id).status, JSON.parse(run(run_id).missed_sites)]).toEqual(["done", ["booking"]]);
+  });
+
+  it("a resend replaces that search's options, it does not add to them", async () => {
+    const { kit, deps, cands } = await boot(undefined);
+    brief(kit, { stay_sites: ["booking"] });
+    const { run_id } = await begin(kit, deps, "stay", "agent:a") as any;
+    await addSearchResults(kit, deps, { run_id, search_id: "hotels", data: HOTELS }, "agent:a");
+    // A site job's own option on the run stays through the resend.
+    await addCandidates(kit, deps, { run_id, site: "booking", done: false, items: [stay("Lakeview Homestay", "booking", 18000, "https://b/lake")] }, "agent:a");
+    const first = HOTELS.data.options.slice(0, 3);
+    const again = await addSearchResults(kit, deps, { run_id, search_id: "hotels", data: { options: first } }, "agent:a") as any;
+    expect(again).toMatchObject({ ok: true, search_id: "hotels", waiting: [] });
+    const rows = cands(run_id);
+    expect(apiRows(rows).map((r) => r.name).sort()).toEqual(first.map((o: any) => o.name).sort());
+    expect(rows.map((r) => r.name)).toContain("Lakeview Homestay");
+    // Sending the same answer twice leaves the same rows and prices.
+    const before = cands(run_id).map((r) => [r.name, r.offers]).sort();
+    await addSearchResults(kit, deps, { run_id, search_id: "hotels", data: { options: first } }, "agent:a");
+    expect(cands(run_id).map((r) => [r.name, r.offers]).sort()).toEqual(before);
+  });
+
+  it("flights: out and back are told apart by search_id, or by the route they fly", async () => {
+    const { kit, deps, cands, run } = await boot(undefined);
+    brief(kit, { place: "Kochi", from_place: "Bangalore", travel_modes: ["flight"], flight_budget_per_person: 30000, travel_sites: ["makemytrip"] });
+    const res = await begin(kit, deps, "travel", "agent:a") as any;
+    expect(res.search.map((s: any) => s.id)).toEqual(["flights-out", "flights-back"]);
+    // The recorded answer flies BLR → COK: without an id it is taken for the way out.
+    const out = await addSearchResults(kit, deps, { run_id: res.run_id, kind: "flights", data: FLIGHTS }, "agent:a") as any;
+    expect(out).toMatchObject({ ok: true, search_id: "flights-out", waiting: ["flights-back"] });
+    expect(cands(res.run_id).length).toBeGreaterThan(0);
+    // An answer flying neither way needs its id.
+    const odd = { options: [{ ...FLIGHTS.data.options[0], outbound: { ...FLIGHTS.data.options[0].outbound, from: "DEL" } }] };
+    expect(await addSearchResults(kit, deps, { run_id: res.run_id, kind: "flights", data: odd }, "agent:a"))
+      .toEqual({ ok: false, say: "Say which search this answers: search_id flights-out and flights-back.", status: 400 });
+    // A failed tool answer settles its search with nothing.
+    expect(await addSearchResults(kit, deps, { run_id: res.run_id, search_id: "flights-back", data: { ok: false, code: "rate_limited", message: "slow" } }, "agent:a"))
+      .toEqual({ ok: true, search_id: "flights-back", added: 0, merged: 0, waiting: [] });
+    expect(run(res.run_id).status).toBe("gathering"); // makemytrip's job is still out
+  });
+
+  it("bad shapes and wrong searches are refused with a line", async () => {
+    const { hono, kit, deps, run } = await boot(undefined);
+    brief(kit, { stay_sites: ["booking"] });
+    const { run_id } = await begin(kit, deps, "stay", "agent:a") as any;
+    const add = (p: any) => addSearchResults(kit, deps, { run_id, ...p }, "agent:a");
+    expect(await add({ data: [1, 2] })).toMatchObject({ ok: false, status: 400, say: expect.stringContaining("Send the search tool's answer") });
+    expect(await add({ data: "not json" })).toMatchObject({ ok: false, status: 400 });
+    expect(await add({ data: { ok: true, data: [] } })).toMatchObject({ ok: false, status: 400 });
+    expect(await add({ data: { results: [] } })).toEqual({ ok: false, say: "A hotels answer has its options under data.options.", status: 400 });
+    expect(await add({ kind: "web", data: { results: [] } })).toEqual({ ok: false, say: "This search asks only for hotels, not web.", status: 400 });
+    expect(await add({ kind: "flights", data: { options: [] } })).toEqual({ ok: false, say: "This search did not ask for flights.", status: 400 });
+    expect(await add({ search_id: "nope", data: { options: [] } })).toEqual({ ok: false, say: "This search has no search_id nope; it has hotels.", status: 400 });
+    expect(await addSearchResults(kit, deps, { run_id: "missing", data: { options: [] } }, "agent:a")).toMatchObject({ ok: false, status: 404 });
+    // The answer as JSON text is read too.
+    expect(await add({ data: JSON.stringify({ ok: true, kind: "hotels", data: { options: [] } }) })).toMatchObject({ ok: true, search_id: "hotels" });
+    // The operation: no run_id, and a refusal as an error with the app's line.
+    const ops = agentOps(() => hono);
+    expect(await ops.add_search_results({ data: {} }, agent)).toMatchObject({ error: "run_id is required", code: "BAD_INPUT", status: 400 });
+    expect(await ops.add_search_results({ run_id }, agent)).toMatchObject({ code: "APP_REFUSED", status: 400 });
+    // Once finished, answers are refused.
+    await addCandidates(kit, deps, { run_id, site: "booking", done: true, items: [] }, "agent:a");
+    expect(run(run_id).status).toBe("done");
+    expect(await add({ data: { options: [] } })).toEqual({ ok: false, say: "That search has already finished.", status: 409 });
+  });
+
+  it("a search started from the page wakes one run-search job with the calls; if it cannot start, the run does not wait", async () => {
+    const { kit, deps, woken, run } = await boot(undefined);
+    brief(kit, { stay_sites: ["google"] });
+    const res = await begin(kit, deps, "stay", "user:o") as any;
+    const job = woken.find((w) => w.name === "run-search");
+    expect(job?.payload).toEqual({ run_id: res.run_id, search: res.search, next: SEARCH_NEXT, api: `/api/search/${res.run_id}/results` });
+    expect(run(res.run_id).status).toBe("gathering");
+
+    const down = await boot(undefined);
+    (down.deps as any).intent = async () => ({ ok: false, reason: "no agent" });
+    brief(down.kit, { stay_sites: ["google"] });
+    const r2 = await begin(down.kit, down.deps, "stay", "user:o") as any;
+    expect(down.run(r2.run_id).status).toBe("done");
+  });
+
+  it("the sweep finishes a run whose search was never answered, at its deadline", async () => {
+    const { kit, deps, run, setClock } = await boot(undefined);
+    brief(kit, { stay_sites: ["google"] });
+    const { run_id } = await begin(kit, deps, "stay", "agent:a") as any;
+    await finishDueRuns(kit, deps);
+    expect(run(run_id).status).toBe("gathering");
+    setClock(new Date("2026-11-23T10:31:00Z"));
+    await finishDueRuns(kit, deps);
+    expect(run(run_id).status).toBe("done");
   });
 });

@@ -1,6 +1,9 @@
 /** One price for a candidate from one site. */
-/** `api` marks a price the search API found (one of Parallel's sellers), so it is never taken for a site job's answer. */
-export type Offer = { site: string; price_total: number; price_per_night?: number; points_price?: string; url: string; cancellation?: string; member_price?: boolean; api?: boolean };
+/**
+ * `api` marks a price the search tool found (one of Parallel's sellers), so it is never taken for a site job's answer;
+ * `search` is the id of the run's search that answered it, so a resent answer replaces that search's prices.
+ */
+export type Offer = { site: string; price_total: number; price_per_night?: number; points_price?: string; url: string; cancellation?: string; member_price?: boolean; api?: boolean; search?: string };
 
 /** Parallel's word for a stay's rating, in place of a number. */
 export type RatingTier = "fair" | "good" | "great" | "excellent";
@@ -11,7 +14,7 @@ export type Photo = string;
 export type RecentReview = { text: string; date?: string };
 export type Trip = { number: string; carrier: string; from: string; to: string; depart_at: string; arrive_at: string; stops: number; duration_min: number; baggage_kg?: number; class?: string };
 
-/** What a site (or the API) hands us for one option. */
+/** What a site (or the search tool) hands us for one option. */
 export type CandidateInput = {
   kind: "stay" | "flight" | "train";
   name: string;
@@ -20,7 +23,7 @@ export type CandidateInput = {
   /** Scale of `rating`. Absent: the site's own scale, else 5 or under is /5 (intake.ts normaliseRating). Stored out of 10. */
   rating_scale?: 5 | 10;
   reviews?: number;
-  /** The search API's tier, when it gives no number. */
+  /** The search tool's tier, when it gives no number. */
   rating_tier?: RatingTier;
   property_type?: "hotel" | "vacation_rental";
   offer: Offer;
@@ -28,16 +31,6 @@ export type CandidateInput = {
   recent_reviews?: RecentReview[];
   trip?: Trip;
   property_token?: string;
-};
-
-export type ApiResult<T> = { ok: true; items: T } | { ok: false; code: "unavailable" | "quota" | "bad_request" | "error"; message: string };
-
-export type SearchApi = {
-  hotels(q: { place: string; check_in: string; check_out: string; adults: number; children_ages: number[]; currency: "INR" }): Promise<ApiResult<CandidateInput[]>>;
-  flights(q: { from: string; to: string; date: string; return_date?: string; adults: number; children: number; currency: "INR" }): Promise<ApiResult<CandidateInput[]>>;
-  /** `queries` (1 to 3 short keyword searches) are sent as Parallel's search_queries; `query` stays the fallback. */
-  web(q: { query: string; max: number; queries?: string[] }): Promise<ApiResult<{ title: string; url: string; text: string }[]>>;
-  places(q: { query: string; near?: string; max?: number }): Promise<ApiResult<{ name: string; lat?: number; lng?: number; address?: string }[]>>;
 };
 
 /**

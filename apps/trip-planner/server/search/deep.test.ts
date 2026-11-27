@@ -11,9 +11,17 @@ import { eq } from "drizzle-orm";
 import { deepLook, needsLook, travelMinutes } from "./deep";
 import { searchRoutes } from "./routes";
 import { setBrief } from "./brief";
-import { startSearch } from "./gather";
+import { startSearch as begin, addSearchItems } from "./gather";
 import { agentOps } from "../agentOps";
-import type { CandidateInput, CandidateRow, SearchApi } from "./types";
+import type { CandidateInput, CandidateRow } from "./types";
+
+/** Starts a search as the agent does and answers its hotels search tool call with the deps' hotels (in candidate form). */
+const startSearch = async (kit: any, deps: any, kind: "stay" | "travel") => {
+  const res = await begin(kit, deps, kind, "agent:a") as any;
+  if (!res.ok) return res;
+  for (const s of res.search) await addSearchItems(kit, deps, res.run_id, s.id, s.kind === "hotels" ? deps.hotels : [], "agent:a");
+  return res;
+};
 
 const boot = async () => {
   const kit = await mountKit({ hono: new Hono(), env: { appId: "t", dataDir: mkdtempSync(join(tmpdir(), "trip-deep-")), apiUrl: null, token: null, agent: null } },
@@ -92,7 +100,6 @@ describe("deep look", () => {
 });
 
 // The look closer: Parallel gives tiers, not numbers; the agent reads the finalists' seller pages.
-const NO = { ok: false as const, code: "unavailable" as const, message: "no" };
 const tierStay = (name: string, tier: CandidateInput["rating_tier"], site: string, total: number): CandidateInput => ({
   kind: "stay", name, rating_tier: tier, offer: { site, price_total: total, url: `https://${site}.example/${encodeURIComponent(name)}`, api: true },
   photos: [`https://img/${encodeURIComponent(name)}.jpg`],
@@ -111,8 +118,7 @@ const bootRun = async (hotels: CandidateInput[] = PARALLEL) => {
     { schema, seed, settings: SETTINGS, privateTables: PRIVATE_TABLES, serverColumns: SERVER_COLUMNS, dbFile: ":memory:", appName: "T" });
   const woken: { name: string; payload: any }[] = [];
   let clock = new Date("2026-11-23T10:00:00Z");
-  const api: SearchApi = { hotels: async () => ({ ok: true, items: hotels }), flights: async () => NO, web: async () => NO, places: async () => NO };
-  const deps = { api, intent: async (name: string, payload: any) => { woken.push({ name, payload }); return { ok: true }; }, now: () => clock };
+  const deps = { hotels, intent: async (name: string, payload: any) => { woken.push({ name, payload }); return { ok: true }; }, now: () => clock };
   searchRoutes(hono, kit, deps);
   const r = setBrief(kit, { place: "Munnar", start_date: "2026-12-20", end_date: "2026-12-24", adults: 2, children_ages: [6], stay_budget_per_night: 6000, stay_sites: ["google"] }, "user:o");
   if (!r.ok) throw new Error(r.say);
