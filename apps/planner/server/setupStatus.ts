@@ -9,6 +9,8 @@
 //   (blocks_first_task), the rest come after (later). Questions with a default never block (improves, with the default).
 //   The grocery questions come after the first plan (improves): naming the apps only saves them; connecting them is offered
 //   once (connectLater answered or skipped), and goes ahead on that one yes.
+//   The one question about a complete plate (score/plates.ts: "Is pasta the whole dinner, or do you have something with it?")
+//   is a gap after the blocking ones, never blocking, until the family's words settle it or it is answered or skipped once.
 //   Stage: asking until every blocking question is answered; first_task until today is planned; feedback until the
 //   SETUP_PLAN_DAYS from the first plan's start are planned, a round of feedback was saved and the grocery apps were asked;
 //   then done.
@@ -21,7 +23,9 @@ import { addDays, todayStr } from "./dates";
 import { cookVisits, daysSaid, getHouse, houseView, isObject, list, refuse, writeRoutes, type Db, type Emit } from "./family";
 import { cookLine, daysOf, ruleSaid, type SetupState } from "./setup";
 import { AFTER_PLAN, QUESTIONS, type Question } from "./setupQuestions";
-import { commit, listLibrary, listRules, listSlots } from "./slotStore";
+import { commit, listLibrary, listRules, listSlotDays, listSlots, type Slot } from "./slotStore";
+import { describedPlates, plannedPlates, plateGap, PLATE_GAP_ID } from "./score/plates";
+import { getScoreProfile } from "./score/profileStore";
 import { listCooks, listProfiles } from "./profiles";
 import { updateState } from "./updateState";
 import { undecidedPeople } from "./mealRead";
@@ -88,6 +92,7 @@ export type Snapshot = {
   /** Musts said only in words (an allergy or a diet no closed value fits): the topic is not covered until they are structured. */ mustsOpen?: string[];
   /** Who decides the meals and who buys the groceries, as the planner saved them (roles.ts). */ roles?: HouseRoles;
   /** People whose needs differ from the house's with no own dish, swap or answer yet (mealRead.ts undecidedPeople). */ undecided?: string[];
+  /** The question about a complete plate, while open (score/plates.ts plateGap). */ plate?: Gap | null;
 };
 
 const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
@@ -211,7 +216,8 @@ export function setupStatus(s: Snapshot, today: string, questions: Question[] = 
   const coverage: Coverage[] = [...seen].map((id) => questions.find((q) => q.id === id && holds(q.when, s))!).filter(Boolean)
     .map((q) => ({ id: q.id, what: WHAT[q.id] ?? q.id, required: firstPlan(q) ? "first_plan" : "later", covered: coveredOf(q.id, s) }));
   blocking.splice(0, blocking.length, ...byTopic(blocking));
-  const gaps: Gap[] = blocking.slice(0, NOW_MAX).map((m) => ({ id: m.id, ask: m.ask ?? "", why: `${m.what}: needed for the first plan`, topic: topicOf(m.id) }));
+  const gaps: Gap[] = [...blocking.map((m) => ({ id: m.id, ask: m.ask ?? "", why: `${m.what}: needed for the first plan`, topic: topicOf(m.id) })),
+    ...(s.plate ? [s.plate] : [])].slice(0, NOW_MAX);
   if (planned && !groceryAsked(s)) other.sort((a, b) => Number(AFTER_PLAN.has(b.id)) - Number(AFTER_PLAN.has(a.id)));
   const missing = [...blocking.map((m, i) => (i < NOW_MAX ? m : { ...m, critical: "later" as const })), ...(planned ? [...skipped, ...other] : [...other, ...skipped])];
   const ready = blocking.length === 0;
@@ -300,6 +306,13 @@ function feedbackSince(db: Db, firstAt: string | null): boolean {
 
 const appName = (id: string): string => APP_NAMES[id as GroceryApp] ?? id;
 
+/** The question about a complete plate, from the meals described and planned, unless answered or skipped once. */
+function openPlate(db: Db, slots: Slot[], closed: string[]): Gap | null {
+  if (closed.includes(PLATE_GAP_ID)) return null;
+  const seen = [...describedPlates(slots), ...plannedPlates(listSlotDays(db), slots, listLibrary(db))];
+  return plateGap(seen, getScoreProfile(db).plates);
+}
+
 export function readSnapshot(db: Db, household: unknown): Snapshot {
   const h = getHouse(db), view = houseView(h), state = stateOf(db);
   const hh = statusHousehold(household);
@@ -356,8 +369,9 @@ export function readSnapshot(db: Db, household: unknown): Snapshot {
     ...(hasRoles(roles) ? ["roles"] : []),
     ...(profiled || rules.some((r) => !r.source) ? ["differently"] : []),
   ];
-  return { household: hh, facts, structured, mustsOpen: updateState(h).musts_open ?? [], undecided: undecidedPeople(db), roles, answered: list<string>(h.setup_answered), skipped: list<string>(h.setup_skipped), heard, saved, apps: { named, connected: view.connected_apps, historyRead: Object.keys(view.history_synced).length > 0 },
-    childOwn, planned, feedback: feedbackSince(db, firstAt), asks: state.asks ?? [] };
+  const answered = list<string>(h.setup_answered), skipped = list<string>(h.setup_skipped);
+  return { household: hh, facts, structured, mustsOpen: updateState(h).musts_open ?? [], undecided: undecidedPeople(db), roles, answered, skipped, heard, saved, apps: { named, connected: view.connected_apps, historyRead: Object.keys(view.history_synced).length > 0 },
+    childOwn, planned, feedback: feedbackSince(db, firstAt), asks: state.asks ?? [], plate: openPlate(db, slots, [...answered, ...skipped]) };
 }
 
 // ── The route ──
@@ -378,8 +392,8 @@ export function mountSetupStatusRoute(hono: Hono<any>, db: Db, emit: Emit, opts:
 
   // set_answered { ids, skipped?, remove? }: setup questions answered with nothing to save ("we all eat the same", "no
   // allergies"), so they are done; skipped: true, ones the family wants to leave for now: they never block, and are asked once
-  // more after the first plan (skipped again then: done). remove: true takes them back.
-  const IDS = [...new Set(QUESTIONS.map((q) => q.id))];
+  // more after the first plan (skipped again then: done; the complete plate's: done at once). remove: true takes them back.
+  const IDS = [...new Set([...QUESTIONS.map((q) => q.id), PLATE_GAP_ID])];
   write("/api/setup/answered", async (b, by) => {
     const ids = Array.isArray(b.ids) && b.ids.length && b.ids.every((x) => IDS.includes(x as string)) ? b.ids as string[]
       : refuse(`ids must be a list of the setup's question ids: ${IDS.join(", ")}`);

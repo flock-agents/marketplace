@@ -1,10 +1,11 @@
 // How the family wants the plan to feel, from what they say in setup or later (design 07 "Each household's own score"): how
-// much variety a meal has, their special days, how much cooking is fine, a dish made extra for the next meal, and how long a
-// dish takes to cook. The update's profile read gives it as one field (plan_style); code checks every value and turns it into
-// checked profile steps (profileStore.ts logs each). Nothing said: the defaults. Pure.
+// much variety a meal has, their special days, how much cooking is fine, a dish made extra for the next meal, how long a dish
+// takes to cook, and what makes a meal a complete plate. The update's profile read gives it as one field (plan_style); code
+// checks every value and turns it into checked profile steps (profileStore.ts logs each). Nothing said: the defaults. Pure.
 import { WEEKDAYS, type Weekday } from "../dates";
+import { matchDish } from "../kinds";
 import type { Slot } from "../slotStore";
-import { COOK_MINUTES_MAX, COOK_MINUTES_MIN, PLACES, type Place, type ProfileChange } from "./profile";
+import { COOK_MINUTES_MAX, COOK_MINUTES_MIN, PLACES, PLATE_PARTS, type Place, type PlateShape, type ProfileChange } from "./profile";
 import { MEALS, type Meal } from "./types";
 import { mealCategory } from "./window";
 
@@ -22,8 +23,10 @@ export const PLAN_STYLE_SCHEMA = { type: "object", properties: {
   leftovers: { type: "array", items: { type: "object", required: ["dish", "slot", "quote"], properties: { dish: STR, slot: STR, quote: STR } } },
   cook_time: { type: "array", items: { type: "object", required: ["dish", "quote"], properties: { dish: STR, minutes: { type: "number" }, speed: { type: "string", enum: [...SPEEDS] },
     quote: STR } } },
+  plates: { type: "array", items: { type: "object", required: ["meal", "needs", "quote"], properties: { meal: { type: "string", enum: [...MEALS] }, who: STR, dish: STR,
+    needs: { type: "array", items: STR }, quote: STR } } },
 } };
-export const PLAN_STYLE_READ = `- plan_style: how they want the plan to feel, only when these lines say it: variety (a meal they like varied, place high: "dinner is usually something different"; or kept to their favourites, place low: "breakfast is the same every day"), special_days (weekdays with something nice: "Fridays something nice"), effort (simple: "we keep it simple on weekdays", "nothing elaborate"; elaborate: "we love cooking, elaborate is fine"), leftovers (a dish made extra for the next meal: "extra dal at dinner for tomorrow's lunch": the dish and the meal it is made at), cook_time (how long a dish takes to cook: minutes when a number is said, "pasta is 15 minutes"; else speed quick or long, "rajma takes long").`;
+export const PLAN_STYLE_READ = `- plan_style: how they want the plan to feel, only when these lines say it: variety (a meal they like varied, place high: "dinner is usually something different"; or kept to their favourites, place low: "breakfast is the same every day"), special_days (weekdays with something nice: "Fridays something nice"), effort (simple: "we keep it simple on weekdays", "nothing elaborate"; elaborate: "we love cooking, elaborate is fine"), leftovers (a dish made extra for the next meal: "extra dal at dinner for tomorrow's lunch": the dish and the meal it is made at), cook_time (how long a dish takes to cook: minutes when a number is said, "pasta is 15 minutes"; else speed quick or long, "rajma takes long"), plates (what makes a meal a complete plate for them, beside a main dish and their rice or bread: needs, each "${PLATE_PARTS.join('", "')}" or a dish category they name; "dinner is incomplete without dal": meal dinner, needs ["dal"]; with dish when it is about one dish, "pasta is enough on its own": dish "pasta", needs []; "we have salad with pasta": dish "pasta", needs ["side"]; with who when it is one person's, by their name: "at night appa has his two phulkas with the dal": who that person, meal dinner, needs ["main", "roti"]).`;
 
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 const str = (v: unknown) => (typeof v === "string" ? v.trim() : "");
@@ -62,8 +65,25 @@ function cookTimeChanges(v: unknown): ProfileChange[] {
   });
 }
 
-/** The read's plan_style as the profile changes it means, checked; anything not in shape is left out. */
-export function readPlanStyle(v: unknown, slots: Slot[]): ProfileChange[] {
+/** A need as said: a part of the plate, else the catalog kind its word names; neither: null. */
+const needOf = (w: string): string | null => PLATE_PARTS.find((p) => same(p, w)) ?? matchDish(w)?.kind ?? null;
+/** A complete plate as said: its meal, its person (one of the household's, by name), its dish's catalog kind, its needs; a
+ *  word the catalog does not know, or a person not of the household, leaves the plate out. */
+function plateChanges(v: unknown, people: string[]): ProfileChange[] {
+  return items(v).flatMap((x) => {
+    const meal = oneOf<Meal>(MEALS, x.meal), said = str(x.who), dish = str(x.dish);
+    const who = said ? people.find((p) => same(p, said)) ?? null : null, kind = dish ? matchDish(dish)?.kind ?? null : null;
+    const words = Array.isArray(x.needs) ? x.needs.map(str).filter(Boolean) : [], needs = [...new Set(words.map(needOf))];
+    if (!meal || (said && !who) || (dish && !kind) || needs.includes(null)) return [];
+    const plate: PlateShape = { meal, who, kind, needs: needs as string[] };
+    return [{ change: "plate" as const, meal, plate, quote: quote(x) }];
+  });
+}
+
+/** The read's plan_style as the profile changes it means, checked; anything not in shape is left out. `people`: the
+ *  household's names (a plate of one person's is theirs only by name). */
+export function readPlanStyle(v: unknown, slots: Slot[], people: string[]): ProfileChange[] {
   if (!isObj(v)) return [];
-  return [...varietyChanges(v.variety), ...dayChanges(v.special_days), ...effortChanges(v.effort), ...leftoverChanges(v.leftovers, slots), ...cookTimeChanges(v.cook_time)];
+  return [...varietyChanges(v.variety), ...dayChanges(v.special_days), ...effortChanges(v.effort), ...leftoverChanges(v.leftovers, slots), ...cookTimeChanges(v.cook_time),
+    ...plateChanges(v.plates, people)];
 }

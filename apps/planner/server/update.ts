@@ -526,7 +526,7 @@ export async function runUpdate(deps: UpdateDeps, b: Record<string, unknown>, by
   const rolesRead = rolesOfRead(isObject(profile.json) ? profile.json.roles : null, listPeopleBrief(db).map((p) => p.name));
   const rolesLine = rolesRead ? rolesSaid(commit(db, deps.emit, (tx, ch) => saveRoles(tx, rolesRead, by, ch))) : "";
   // How the plan should feel (design 07): the household's score profile, each change a checked step logged with their words.
-  const styleLines = applyProfileChanges(db, deps.emit, readPlanStyle(isObject(profile.json) ? profile.json.plan_style : null, listSlots(db)), by).map(styleSaid);
+  const styleLines = applyProfileChanges(db, deps.emit, readPlanStyle(isObject(profile.json) ? profile.json.plan_style : null, listSlots(db), known), by).map(styleSaid);
   const answeredWords = { ...st.answered_words, ...closeAnswered(db, deps.emit, profile.json, status0.missing, household, by) };
   held = [...held, ...saving.held];
   const mustsOpen = uniq([...(st.musts_open ?? []).filter((m) => !resolvedMust(db, m)), ...saving.mustsOpen]);

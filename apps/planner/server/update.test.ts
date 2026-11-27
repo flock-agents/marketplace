@@ -26,6 +26,7 @@ function fake(a: Answers) {
     if (purpose === "setup: the home") return ok(a.reader?.home ?? { slots: [{ name: "Breakfast", kind: "main" }, { name: "Lunch", kind: "main" }, { name: "Dinner", kind: "main" }] });
     if (purpose === "setup: the food rules") return ok(a.reader?.rules ?? { rules: [], unplaced: [] });
     if (purpose === "setup: the dishes") return ok(a.reader?.dishes ?? { library: [["Poha", "Breakfast", "poha"], ["Dal", "Lunch", "dal"], ["Roti", "Dinner", "roti"]] });
+    if (purpose === "setup: the meals" && a.reader?.meals) return ok(a.reader.meals);
     if (purpose.includes("often")) return ok({ often: [] });
     if (purpose.includes("contain")) return ok(Object.fromEntries((user.dishes ?? []).map((d: string) => [d, Object.fromEntries((user.tags ?? []).map((t: string) => [t, false]))])));
     if (purpose.includes("kinds")) return ok({ dishes: [] });
@@ -490,6 +491,44 @@ describe("the household is never a person (owner's run, 27 Nov: the people table
     const res = await k.owner("POST", "/api/family/people", { name: "Everyone" });
     expect(res.status).toBe(400);
     expect(k.rows("people")).toEqual([]);
+  });
+});
+
+describe("a complete plate asked about once (design 07 \"A complete plate is learned\")", () => {
+  const dishes = { library: [["Poha", "Breakfast", "poha"], ["Dal", "Lunch", "dal"], ["Roti", "Lunch", "roti"], ["Pasta", "Dinner", "pasta"]] };
+  const meals = { meals: [{ slot: "Lunch", plate: [{ kind: "Roti", dishes: ["Roti"] }, { kind: "Dal", dishes: ["Dal"] }], quote: "dal and roti" },
+    { slot: "Dinner", plate: [{ kind: "Pasta", dishes: ["Pasta"] }], quote: "pasta at night" }] };
+  const ASK = "Is pasta the whole dinner, or do you have something with it?";
+  const gapsOf = async (k: Awaited<ReturnType<typeof boot>>): Promise<{ id: string; ask: string; why: string; topic: string }[]> => (await k.owner("GET", "/api/setup/checklist")).body.gaps;
+  const plateGaps = (gaps: { id: string }[]) => gaps.filter((g) => g.id === "plate");
+  /** The family said their meals, and every question before the first plan is answered: what is left to ask. */
+  async function told(profile?: (u: any, n: number) => unknown) {
+    const f = fake({ reader: { dishes, meals }, ...(profile ? { profile } : {}) });
+    const k = await boot({ model: f.model, now: NOW, household: async () => HOUSEHOLD });
+    const r = await k.op("update", { chat: chat(["m1", "Butler", "What do you eat?"], ["m2", "Kritika", "dal and roti, and pasta at night"]) });
+    for (let gaps = await gapsOf(k); gaps.some((g) => g.id !== "plate"); gaps = await gapsOf(k))
+      await k.op("set_answered", { ids: gaps.filter((g) => g.id !== "plate").map((g) => g.id) });
+    return { k, r };
+  }
+
+  it("a dinner of pasta alone is asked about, in plain words, as one gap of the meals, after the questions the first plan needs", async () => {
+    const { k } = await told();
+    expect(await gapsOf(k)).toEqual([{ id: "plate", ask: ASK, why: "pasta alone at dinner: a full plate or not", topic: "meals" }]);
+  });
+  it("answered, or skipped, it is never asked again", async () => {
+    for (const skipped of [false, true]) {
+      const { k } = await told();
+      expect((await k.op("set_answered", { ids: ["plate"], ...(skipped ? { skipped } : {}) })).ok).toBe(true);
+      expect(await gapsOf(k)).toEqual([]);
+    }
+  });
+  it("their answer is kept as the dinner's plate: settled, so never asked again", async () => {
+    const said = { ...NONE, plan_style: { plates: [{ meal: "dinner", dish: "pasta", needs: [], quote: "that's the whole dinner" }] } };
+    const { k, r } = await told((_u, n) => (n === 1 ? said : NONE));
+    expect(r.saved).toContain("Noted: pasta is the whole dinner");
+    const { getScoreProfile } = await import("./score/profileStore");
+    expect(getScoreProfile(k.kit.db).plates).toEqual([{ meal: "dinner", who: null, kind: "Pasta", needs: [] }]);
+    expect(plateGaps(await gapsOf(k))).toEqual([]);
   });
 });
 

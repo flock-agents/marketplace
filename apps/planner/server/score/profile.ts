@@ -1,7 +1,9 @@
 // Each household's own score (design 07): which factors count for each score and how much, the score weights, the Ease
-// cut-off, the variety place of each meal, special days and planned leftovers. The planner's agent changes it from what the
-// family says; code checks every profile (known factors only, bounds, sums) and moves it in small steps. Pure: no database.
+// cut-off, the variety place of each meal, special days, planned leftovers, cooking times and what a complete plate is. The
+// planner's agent changes it from what the family says; code checks every profile (known factors only, bounds, sums) and
+// moves it in small steps. Pure: no database.
 import { WEEKDAYS, type Weekday } from "../dates";
+import { catalogKind } from "../kinds";
 import { FACTORS, type FactorId } from "./factors";
 import { MEALS, PARTS, SCORES, type Meal, type PartName, type ScoreName } from "./types";
 
@@ -10,6 +12,12 @@ export type Place = (typeof PLACES)[number];
 export type Leftover = { dish: string; slot: string };
 /** A cooking time the family said ("pasta is 15 minutes"): a dish or kind word and its minutes, over the estimate. */
 export type CookTime = { dish: string; minutes: number };
+/** What a complete plate needs beside a catalog kind (Dal, Roti): a main dish, rice or bread, a side. */
+export const PLATE_PARTS = ["main", "staple", "side"] as const;
+/** A complete plate at a meal as the family said it (design 07 "A complete plate is learned"): for the house, or for one person
+ *  (`who`) whose plate differs; `kind`: only a plate with a dish of this catalog kind ("pasta is enough on its own": Pasta,
+ *  needs nothing more); `needs`: each a PLATE_PARTS or a catalog kind's name ("dinner is incomplete without dal": Dal). */
+export type PlateShape = { meal: Meal; who: string | null; kind: string | null; needs: string[] };
 export type ScoreProfile = {
   /** Percent of the overall score, each WEIGHT_MIN to WEIGHT_MAX, summing to 100. */ weights: Record<PartName, number>;
   /** For each score, the factors that count and their weights (1 to FACTOR_MAX); a factor not listed does not count. */
@@ -19,6 +27,7 @@ export type ScoreProfile = {
   special_days: Weekday[];
   /** Learned "make extra": that dish at that meal is made extra, and the next meal counts it as made. */ leftovers: Leftover[];
   cook_times: CookTime[];
+  /** Learned complete plates; a meal and person with none: a main and their staple, or a dish that is a meal by itself. */ plates: PlateShape[];
 };
 
 export const WEIGHT_MIN = 10, WEIGHT_MAX = 50, WEIGHT_STEP = 5;
@@ -26,6 +35,7 @@ export const CUTOFF_MIN = 2, CUTOFF_MAX = 7, CUTOFF_STEP = 0.5;
 export const FACTOR_MAX = 5;
 export const LEFTOVERS_MAX = 10;
 export const COOK_TIMES_MAX = 30, COOK_MINUTES_MIN = 5, COOK_MINUTES_MAX = 240;
+export const PLATES_MAX = 30;
 
 export const DEFAULT_PROFILE: ScoreProfile = {
   weights: { household: 20, people: 35, variety: 15, ease: 30 },
@@ -40,6 +50,7 @@ export const DEFAULT_PROFILE: ScoreProfile = {
   special_days: [],
   leftovers: [],
   cook_times: [],
+  plates: [],
 };
 
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
@@ -69,6 +80,21 @@ function factorErrors(v: unknown): string[] {
   }
   return errs;
 }
+/** Is it a catalog kind, by its own name. */
+const isKind = (v: unknown): v is string => typeof v === "string" && catalogKind(v)?.name === v;
+const isNeed = (v: unknown) => (PLATE_PARTS as readonly unknown[]).includes(v) || isKind(v);
+const plateKey = (x: Pick<PlateShape, "meal" | "who" | "kind">) => `${x.meal}|${(x.who ?? "").toLowerCase()}|${x.kind ?? ""}`;
+function plateErrors(v: unknown): string[] {
+  const shape = `plates: at most ${PLATES_MAX} { meal, who (a name or null), kind (a catalog kind or null), needs (${PLATE_PARTS.join(", ")} or catalog kinds, each once; some when no kind) }, one per meal, who and kind`;
+  if (!Array.isArray(v) || v.length > PLATES_MAX) return [shape];
+  return v.some((x) => !plateOk(x)) || new Set(v.map((x) => plateKey(x as PlateShape))).size !== v.length ? [shape] : [];
+}
+/** One plate in shape: a meal, a name or none, a catalog kind or none, each need once (some, when it is the meal's own). */
+function plateOk(x: unknown): boolean {
+  if (!isObj(x) || !(MEALS as readonly unknown[]).includes(x.meal) || !(x.who === null || (typeof x.who === "string" && !!x.who.trim()))) return false;
+  if (!(x.kind === null || isKind(x.kind)) || !Array.isArray(x.needs) || !x.needs.every(isNeed)) return false;
+  return new Set(x.needs).size === x.needs.length && (x.kind !== null || x.needs.length > 0);
+}
 function restErrors(p: Record<string, unknown>): string[] {
   const errs: string[] = [];
   if (!inBounds(p.ease_cutoff, CUTOFF_MIN, CUTOFF_MAX)) errs.push(`ease_cutoff: ${CUTOFF_MIN} to ${CUTOFF_MAX}`);
@@ -86,18 +112,18 @@ function restErrors(p: Record<string, unknown>): string[] {
 /** What is wrong with a profile (empty: it is good): only known factors in the scores they belong to, every bound, the sums. */
 export function profileErrors(p: unknown): string[] {
   if (!isObj(p)) return ["profile: not an object"];
-  return [...weightErrors(p.weights), ...factorErrors(p.factors), ...restErrors(p)];
+  return [...weightErrors(p.weights), ...factorErrors(p.factors), ...restErrors(p), ...plateErrors(p.plates)];
 }
 
-/** What the family's words can change, each in one small step; `variety_place` sets a meal's place and `cook_time` a dish's
- *  cooking time as the family said them. */
+/** What the family's words can change, each in one small step; `variety_place` sets a meal's place, `cook_time` a dish's
+ *  cooking time and `plate` a complete plate as the family said them. */
 export const PROFILE_CHANGES = ["too_much_work", "happy_to_cook_more", "too_repetitive", "person_unhappy", "make_extra", "special_day", "not_special", "variety_place",
-  "cook_time", "reset"] as const;
+  "cook_time", "plate", "reset"] as const;
 export type ProfileChangeKind = (typeof PROFILE_CHANGES)[number];
 /** One change as read from the family's words; `meal`: the meal it is about, when said; `place`: the variety place it sets;
- *  `minutes`: the dish's cooking time. */
+ *  `minutes`: the dish's cooking time; `plate`: the complete plate it sets. */
 export type ProfileChange = { change: ProfileChangeKind; meal?: Meal | null; slot?: string | null; dish?: string | null; day?: Weekday | null; place?: Place | null;
-  minutes?: number | null; quote?: string | null };
+  minutes?: number | null; plate?: PlateShape | null; quote?: string | null };
 /** A step taken: the profile after it and what moved, in words (empty: nothing could move, at a bound or nothing given). */
 export type Step = { profile: ScoreProfile; moved: string[] };
 
@@ -152,6 +178,14 @@ function setCookTime(p: ScoreProfile, dish: string | null | undefined, minutes: 
   p.cook_times = [...p.cook_times.filter((x) => x.dish.toLowerCase() !== t.dish.toLowerCase()), t].slice(-COOK_TIMES_MAX);
   return `cook time: ${t.dish} ${t.minutes} min`;
 }
+/** A complete plate as said, in place of one said before for the same meal, person and kind (the newest PLATES_MAX kept). */
+function setPlate(p: ScoreProfile, x: PlateShape | null | undefined): string | null {
+  if (!x || plateErrors([x]).length) return null;
+  const had = p.plates.find((y) => plateKey(y) === plateKey(x));
+  if (had && had.needs.join("|") === x.needs.join("|")) return null;
+  p.plates = [...p.plates.filter((y) => y !== had), x].slice(-PLATES_MAX);
+  return `plate: ${x.who ? `${x.who}'s ` : ""}${x.meal}${x.kind ? ` with ${x.kind}` : ""} needs ${x.needs.join(", ") || "nothing more"}`;
+}
 function setDay(p: ScoreProfile, day: Weekday | null | undefined, on: boolean): string | null {
   if (!day || p.special_days.includes(day) === on) return null;
   p.special_days = on ? [...p.special_days, day] : p.special_days.filter((d) => d !== day);
@@ -168,12 +202,14 @@ const STEPS: Record<ProfileChangeKind, (p: ScoreProfile, c: ProfileChange) => (s
   not_special: (p, c) => [setDay(p, c.day, false)],
   variety_place: (p, c) => [setPlace(p, c.meal, c.place)],
   cook_time: (p, c) => [setCookTime(p, c.dish, c.minutes)],
+  plate: (p, c) => [setPlate(p, c.plate)],
   reset: () => ["back to the defaults"],
 };
 
-/** One small step for one change, always within bounds (a change at a bound moves nothing). */
+/** One small step for one change, always within bounds (a change at a bound moves nothing). A reset keeps the plates: what
+ *  a complete plate is, the family said, not a tuning. */
 export function stepProfile(p: ScoreProfile, c: ProfileChange): Step {
-  if (c.change === "reset") return { profile: clone(DEFAULT_PROFILE), moved: STEPS.reset(p, c) as string[] };
+  if (c.change === "reset") return { profile: { ...clone(DEFAULT_PROFILE), plates: clone(p).plates }, moved: STEPS.reset(p, c) as string[] };
   const next = clone(p);
   const moved = STEPS[c.change](next, c).filter((x): x is string => !!x);
   return { profile: moved.length ? next : p, moved };

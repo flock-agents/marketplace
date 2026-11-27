@@ -1,6 +1,8 @@
 // The gates (design 07): checked before any score and never tuned away. A meal fails, overall 0, when an eater's critical need
-// is not met, when an eater is left without a full plate they can eat, or when it is too hard to make (Ease below the cut-off).
-// Pure.
+// is not met, when an eater is left without a full plate they can eat (by the plate learned for them: plates.ts), or when it
+// is too hard to make (Ease below the cut-off). Pure.
+import { shapeFor, shapeLacks } from "./plates";
+import type { PlateShape } from "./profile";
 import type { DishView, EaterView, GateResult, MealView } from "./types";
 
 /** Portion forms a baby needs: their plate needs food that can be made so (a main, a staple or a dish that is a meal). */
@@ -17,8 +19,9 @@ export function criticalGate(m: MealView): GateResult {
 
 /** Does the meal have bread or rice for someone: then every plate needs one (their own swap counts). */
 const needsStaple = (m: MealView) => m.dishes.some((d) => d.role === "staple");
-/** What a plate lacks to be a meal: a dish that is a meal by itself is enough; else a main, and a staple when the meal has one. */
-export function plateLacks(e: EaterView, staple: boolean): string | null {
+/** What a plate lacks to be a meal by the usual rule: a dish that is a meal by itself is enough; else a main, and a staple
+ *  when the meal has one. */
+function usualLacks(e: EaterView, staple: boolean): string | null {
   if (!e.plate.length) return "nothing to eat";
   if (e.plate.some((d) => d.role === "complete")) return null;
   const main = e.plate.some((d) => d.role === "main"), base = e.plate.some((d) => d.role === "staple");
@@ -26,11 +29,16 @@ export function plateLacks(e: EaterView, staple: boolean): string | null {
   if (!main) return "no main dish";
   return staple && !base ? "no rice or bread they can eat" : null;
 }
+/** What a plate lacks to be a meal: the usual rule, then what the plate learned for them at this meal needs beside it. */
+export function plateLacks(e: EaterView, staple: boolean, shape: PlateShape | null): string | null {
+  return usualLacks(e, staple) ?? (shape ? shapeLacks(shape, e.plate) : null);
+}
 
-/** Every eater has a full plate from the common dishes they can eat and their own add-on or swap. */
-export function fullPlateGate(m: MealView): GateResult {
+/** Every eater has a full plate from the common dishes they can eat and their own add-on or swap, by the plate learned for
+ *  them (`plates`: the household's). */
+export function fullPlateGate(m: MealView, plates: PlateShape[]): GateResult {
   const staple = needsStaple(m);
-  const short = m.eaters.flatMap((e) => { const lack = plateLacks(e, staple); return lack ? [{ name: e.name, lack }] : []; });
+  const short = m.eaters.flatMap((e) => { const lack = plateLacks(e, staple, shapeFor(plates, m.meal, e.name, e.plate)); return lack ? [{ name: e.name, lack }] : []; });
   return { gate: "full_plate", ok: !short.length, reason: short.length ? short.map((x) => `${x.name}: ${x.lack}`).join("; ") : "everyone has a full plate", who: short.map((x) => x.name) };
 }
 

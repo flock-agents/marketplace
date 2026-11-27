@@ -54,7 +54,7 @@ export function scoreMeal(m: MealView, p: ScoreProfile): MealScore {
   const household = scoreOf("household", m, p), variety = scoreOf("variety", m, p), ease = scoreOf("ease", m, p);
   const persons = m.eaters.map((e) => ({ name: e.name, ...personOf(m, e, p) }));
   const people = persons.length ? Math.min(...persons.map((x) => x.value)) : NOTHING_AGAINST;
-  const gates = [criticalGate(m), fullPlateGate(m), easeGate(ease.value, p.ease_cutoff)];
+  const gates = [criticalGate(m), fullPlateGate(m, p.plates), easeGate(ease.value, p.ease_cutoff)];
   const valid = gates.every((g) => g.ok);
   const weights = mealWeights(p, m);
   const scores = { household: household.value, people, variety: variety.value, ease: ease.value };
