@@ -189,7 +189,8 @@
         "pain:text"
       ],
       "default": "assume",
-      "assume": "I assumed deciding what to make every day is the hardest part."
+      "assume": "I assumed deciding what to make every day is the hardest part.",
+      "required": "later"
     },
     {
       "id": "apps",
@@ -207,7 +208,8 @@
       ],
       "help": "groceryApps: each app they order groceries on, by name (Zepto, Blinkit, Instamart, BigBasket, Amazon); [] when someone else orders or they use none. A reply naming one app only also answers mainApp: that app is the main, fallback null.",
       "default": [],
-      "assume": "I left the grocery apps for now; you can connect them any time."
+      "assume": "I left the grocery apps for now; you can connect them any time.",
+      "required": "later"
     },
     {
       "id": "mainApp",
@@ -224,7 +226,8 @@
           "operation": "set_shopping_apps"
         }
       ],
-      "help": "mainApp: the app they use most; fallbackApp: the one tried when something is not on it, null for none."
+      "help": "mainApp: the app they use most; fallbackApp: the one tried when something is not on it, null for none.",
+      "required": "later"
     },
     {
       "id": "lunchWhere",
@@ -236,7 +239,9 @@
       "fills": [
         "lunchWhere:text"
       ],
-      "help": "lunchWhere: who has weekday lunch at home, who carries it from home, and who eats out, in their words, with who and which days."
+      "help": "lunchWhere: who has weekday lunch at home, who carries it from home, and who eats out, in their words, with who and which days.",
+      "required": "first_plan",
+      "core": "who has weekday lunch at home, who carries it, who is away"
     },
     {
       "id": "cook",
@@ -249,7 +254,9 @@
       "fills": [
         "cook:text"
       ],
-      "help": "cook: which meals the cook makes and when she comes (days and times), in their words, with her name when said."
+      "help": "cook: which meals the cook makes and when she comes (days and times), in their words, with her name when said.",
+      "required": "first_plan",
+      "core": "each cook's visits: days, time, meals"
     },
     {
       "id": "cookTime",
@@ -263,7 +270,8 @@
       ],
       "default": "assume",
       "assume": "I assumed the cook has time for the full meal.",
-      "help": "cookTime: the cook's time in their words (\"about an hour in the morning, two dishes for lunch\"), \"\" when she has time for the full meal."
+      "help": "cookTime: the cook's time in their words (\"about an hour in the morning, two dishes for lunch\"), \"\" when she has time for the full meal.",
+      "required": "later"
     },
     {
       "id": "otherDays",
@@ -275,7 +283,9 @@
       "fills": [
         "otherDays:text"
       ],
-      "help": "otherDays: who cooks on the days that need it, and any meal eaten out or ordered in (which meal, which day), in their words; \"\" for nothing."
+      "help": "otherDays: who cooks on the days that need it, and any meal eaten out or ordered in (which meal, which day), in their words; \"\" for nothing.",
+      "required": "first_plan",
+      "core": "who cooks on the other days; meals eaten out or ordered in"
     },
     {
       "id": "otherDays",
@@ -287,7 +297,9 @@
       "fills": [
         "otherDays:text"
       ],
-      "help": "otherDays: who cooks on the days that need it, and any meal eaten out or ordered in (which meal, which day), in their words; \"\" for nothing."
+      "help": "otherDays: who cooks on the days that need it, and any meal eaten out or ordered in (which meal, which day), in their words; \"\" for nothing.",
+      "required": "first_plan",
+      "core": "who cooks on the other days; meals eaten out or ordered in"
     },
     {
       "id": "childSame",
@@ -301,7 +313,9 @@
         "childSame:text",
         "childDiffers:list"
       ],
-      "help": "childSame: what they said about whether the children eat what the family eats, in their words. childDiffers: one { person, meals: [Breakfast, Lunch, Dinner] (the meals that child has something else), box: true when that child carries a box to school } per child who differs; [] when none does."
+      "help": "childSame: what they said about whether the children eat what the family eats, in their words. childDiffers: one { person, meals: [Breakfast, Lunch, Dinner] (the meals that child has something else), box: true when that child carries a box to school } per child who differs; [] when none does.",
+      "required": "first_plan",
+      "core": "the children's own meals or boxes, if any"
     },
     {
       "id": "familyBreakfast",
@@ -313,7 +327,9 @@
       "fills": [
         "pastWeek.breakfast:text"
       ],
-      "help": "pastWeek.breakfast: what they said the family had for breakfast, in their words: each dish, who had it when not everyone, and any extra meal (a school tiffin, an evening snack) with whose it is when they say."
+      "help": "pastWeek.breakfast: what they said the family had for breakfast, in their words: each dish, who had it when not everyone, and any extra meal (a school tiffin, an evening snack) with whose it is when they say.",
+      "required": "first_plan",
+      "core": "breakfast's usual plates"
     },
     {
       "id": "familyLunch",
@@ -325,7 +341,9 @@
       "fills": [
         "pastWeek.lunch:text"
       ],
-      "help": "pastWeek.lunch: what they said the family had for lunch, in their words: each dish, who had it when not everyone, and any extra meal (a school tiffin, an evening snack) with whose it is when they say."
+      "help": "pastWeek.lunch: what they said the family had for lunch, in their words: each dish, who had it when not everyone, and any extra meal (a school tiffin, an evening snack) with whose it is when they say.",
+      "required": "first_plan",
+      "core": "lunch's usual plates"
     },
     {
       "id": "familyDinner",
@@ -337,7 +355,9 @@
       "fills": [
         "pastWeek.dinner:text"
       ],
-      "help": "pastWeek.dinner: what they said the family had for dinner, in their words: each dish, who had it when not everyone, and any extra meal (a school tiffin, an evening snack) with whose it is when they say."
+      "help": "pastWeek.dinner: what they said the family had for dinner, in their words: each dish, who had it when not everyone, and any extra meal (a school tiffin, an evening snack) with whose it is when they say.",
+      "required": "first_plan",
+      "core": "dinner's usual plates"
     },
     {
       "id": "childMeals",
@@ -351,7 +371,9 @@
       "fills": [
         "childMeals:text"
       ],
-      "help": "childMeals: what each child who differs has at those meals and what goes in the box, in their words, with whose it is."
+      "help": "childMeals: what each child who differs has at those meals and what goes in the box, in their words, with whose it is.",
+      "required": "first_plan",
+      "core": "what goes on the children's plate and in the box"
     },
     {
       "id": "differently",
@@ -362,8 +384,9 @@
       "fills": [
         "differently:text"
       ],
-      "required": false,
-      "help": "differently: what anyone eats differently (something they don't eat, an allergy, less spice or salt, a fasting day, something extra), in their words, with who; \"\" for nobody."
+      "required": "first_plan",
+      "help": "differently: what anyone eats differently (something they don't eat, an allergy, less spice or salt, a fasting day, something extra), in their words, with who; \"\" for nobody.",
+      "core": "each person's and the home's diet, allergies and health (musts structured)"
     },
     {
       "id": "subscriptions",
@@ -378,7 +401,7 @@
           "operation": "set_subscription"
         }
       ],
-      "required": false,
+      "required": "later",
       "help": "subscriptions: each item that comes on a subscription, with who delivers it (\"milk from Country Delight\"); [] for none.",
       "default": [],
       "assume": "I assumed nothing comes on a subscription."
@@ -403,7 +426,7 @@
           "operation": "set_shopping_apps"
         }
       ],
-      "required": false,
+      "required": "later",
       "help": "Asked once; a no is final. laterApps: the apps named, by name; [] for a no."
     },
     {
@@ -427,7 +450,7 @@
           "operation": "set_item"
         }
       ],
-      "required": false,
+      "required": "later",
       "help": "boughtSaid is what the app worked out from the orders. orderFindings: what they say is off, in their words (\"milk is 2 litres a day\"); \"\" when it looks right."
     },
     {

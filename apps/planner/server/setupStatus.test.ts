@@ -72,13 +72,27 @@ describe("status from the planner's own questions", () => {
     expect(holds("childDiffers", snap({ childOwn: ["Tara's lunch box"] }))).toBe(true);
   });
 
-  it("answered questions leave the list; all blocking answered is ready, then the first task: 3 days from today", () => {
+  it("answered questions leave the list; all blocking answered is ready, then the first task: 3 days from tomorrow", () => {
     const blocking = ["lunchWhere", "cook", "otherDays", "childSame", "familyBreakfast", "familyLunch", "familyDinner", "differently"];
     const s = setupStatus(snap({ answered: blocking }), TODAY);
     expect(s.ready).toBe(true);
     expect(s.stage).toBe("first_task");
-    expect(s.first_task).toBe(`Make a ${FIRST_PLAN_DAYS}-day meal plan from today`);
-    expect(s.next).toContain(`make_plan { from: "${TODAY}", days: ${FIRST_PLAN_DAYS} }`);
+    expect(s.first_task).toBe(`Make a ${FIRST_PLAN_DAYS}-day meal plan from tomorrow`);
+    expect(s.next).toContain(`plan (${FIRST_PLAN_DAYS} days from tomorrow, ${addDays(TODAY, 1)})`);
+    expect(s.gaps).toEqual([]);
+    expect(s.coverage.filter((c) => c.required === "first_plan").every((c) => c.covered === "answered")).toBe(true);
+  });
+
+  it("coverage: a topic is covered by its structured core, or by words; a must said only in words keeps it open; at most 3 gaps, ranked", () => {
+    let s = setupStatus(snap({}), TODAY);
+    expect(s.gaps.map((g) => g.id)).toEqual(s.missing.filter((m) => m.critical === "blocks_first_task").map((m) => m.id));
+    expect(s.gaps.length).toBe(3);
+    expect(s.gaps[0].why).toContain("needed for the first plan");
+    s = setupStatus(snap({ structured: ["familyDinner", "differently"], facts: { familyLunch: "rice, dal" } }), TODAY);
+    const cov = Object.fromEntries(s.coverage.map((c) => [c.id, c.covered]));
+    expect([cov.familyDinner, cov.familyLunch, cov.differently, cov.familyBreakfast]).toEqual(["structured", "words", "structured", null]);
+    s = setupStatus(snap({ structured: ["differently"], mustsOpen: ["Meera: allergy to dust"] }), TODAY);
+    expect(s.coverage.find((c) => c.id === "differently")!.covered).toBeNull();
   });
 
   it("after the first plan: feedback, the rest of the week, then the grocery apps; done once those are asked", () => {

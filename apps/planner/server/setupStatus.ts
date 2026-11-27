@@ -21,13 +21,20 @@ import { cookVisits, daysSaid, getHouse, houseView, isObject, list, refuse, writ
 import { cookLine, daysOf, ruleSaid, type SetupState } from "./setup";
 import { AFTER_PLAN, QUESTIONS, type Question } from "./setupQuestions";
 import { commit, listLibrary, listRules, listSlots } from "./slotStore";
+import { listCooks, listProfiles } from "./profiles";
+import { updateState } from "./updateState";
 
 // ── The answer ──
 
 export type Critical = "blocks_first_task" | "improves" | "later";
 export type Missing = { id: string; what: string; critical: Critical; ask?: string; default?: string; heard?: string };
 export type Stage = "asking" | "first_task" | "feedback" | "done";
-export type SetupStatus = { ready: boolean; stage: Stage; known: string[]; missing: Missing[]; first_task: string; next?: string };
+/** One topic of the coverage map (design 03: structure is a coverage map inside a rigid frame): structured when its core is
+ *  saved, words when only the family's words are, answered when there was nothing to save, null when not yet. */
+export type Coverage = { id: string; what: string; required: "first_plan" | "later"; covered: "structured" | "words" | "answered" | null };
+/** A question worth asking now (at most NOW_MAX, ranked): the app's wording (the recall form when something was heard) and why. */
+export type Gap = { id: string; ask: string; why: string };
+export type SetupStatus = { ready: boolean; stage: Stage; known: string[]; missing: Missing[]; coverage: Coverage[]; gaps: Gap[]; first_task: string; next?: string };
 
 /** The first plan of the setup: this many days from today; then the rest of the first week. */
 export const FIRST_PLAN_DAYS = 3;
@@ -40,7 +47,7 @@ const HEARD_MAX = 160;
 /** Whole days from `a` to `b` (YYYY-MM-DD). */
 const daysBetween = (a: string, b: string): number => Math.round((Date.parse(`${b}T12:00:00`) - Date.parse(`${a}T12:00:00`)) / 86_400_000);
 
-export const FIRST_TASK = `Make a ${FIRST_PLAN_DAYS}-day meal plan from today`;
+export const FIRST_TASK = `Make a ${FIRST_PLAN_DAYS}-day meal plan from tomorrow`;
 export const HOW_IT_WORKS_NEXT = "Setup is done: tell them once, in one short message, how it goes from here: a plan for the week every Sunday, a check at 3 pm and 7 pm with the cart, nothing ordered without their yes, and a reel they send can be saved as a recipe";
 
 // ── What it is read from ──
@@ -58,6 +65,8 @@ export type Snapshot = {
   apps: { named: string[]; connected: string[]; historyRead: boolean };
   /** Boxes and own meals of children (childDiffers). */ childOwn: string[];
   planned: string[]; feedback: boolean; asks: string[];
+  /** The topics whose structured core is saved (the coverage map). */ structured?: string[];
+  /** Musts said only in words (an allergy or a diet no closed value fits): the topic is not covered until they are structured. */ mustsOpen?: string[];
 };
 
 const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
@@ -130,7 +139,11 @@ const WHAT: Record<string, string> = {
 
 /** A question is done only when what it fills is saved, or it was answered with nothing to save (owner, "Setup progress and
  *  early saves"). A skipped one is not done: it never blocks, and is asked once more after the first plan. */
-const done = (id: string, s: Snapshot): boolean => !!s.facts[id] || s.answered.includes(id);
+const done = (id: string, s: Snapshot): boolean => (!!s.facts[id] || s.answered.includes(id) || !!s.structured?.includes(id)) && !(id === "differently" && s.mustsOpen?.length);
+const coveredOf = (id: string, s: Snapshot): Coverage["covered"] => !done(id, s) ? null
+  : s.structured?.includes(id) ? "structured" : s.facts[id] ? "words" : "answered";
+/** Asked before the first plan: required first_plan, else (a question saved before `required`) one with no default. */
+const firstPlan = (q: Question): boolean => (q.required ? q.required === "first_plan" : q.default === undefined) && !AFTER_PLAN.has(q.id);
 /** Were the grocery apps asked about: one connected or named, or the question answered or skipped. */
 const groceryAsked = (s: Snapshot): boolean => ["apps", "connectLater"].some((id) => done(id, s) || s.skipped.includes(id));
 const unplanned = (s: Snapshot, start: string, n: number): string[] => Array.from({ length: n }, (_, i) => addDays(start, i)).filter((d) => !s.planned.includes(d));
@@ -151,15 +164,18 @@ export function setupStatus(s: Snapshot, today: string, questions: Question[] = 
     const heard = s.heard[q.id] || undefined;
     const item: Missing = { id: q.id, what: WHAT[q.id] ?? q.id, critical: "blocks_first_task", ask: askOf(q, s, heard), ...(heard ? { heard: cut(heard, HEARD_MAX) } : {}) };
     if (s.skipped.includes(q.id)) skipped.push({ ...item, critical: planned ? "improves" : "later" });
-    else if (after || q.default !== undefined) other.push({ ...item, critical: "improves", ...(q.assume ? { default: q.assume } : {}) });
+    else if (!firstPlan(q)) other.push({ ...item, critical: "improves", ...(q.assume ? { default: q.assume } : {}) });
     else blocking.push(item);
   }
+  const coverage: Coverage[] = [...seen].map((id) => questions.find((q) => q.id === id && holds(q.when, s))!).filter(Boolean)
+    .map((q) => ({ id: q.id, what: WHAT[q.id] ?? q.id, required: firstPlan(q) ? "first_plan" : "later", covered: coveredOf(q.id, s) }));
+  const gaps: Gap[] = blocking.slice(0, NOW_MAX).map((m) => ({ id: m.id, ask: m.ask ?? "", why: `${m.what}: needed for the first plan` }));
   if (planned && !groceryAsked(s)) other.sort((a, b) => Number(AFTER_PLAN.has(b.id)) - Number(AFTER_PLAN.has(a.id)));
   const missing = [...blocking.map((m, i) => (i < NOW_MAX ? m : { ...m, critical: "later" as const })), ...(planned ? [...skipped, ...other] : [...other, ...skipped])];
   const ready = blocking.length === 0;
   const stage = stageOf(s, ready, today);
   const next = nextOf(s, stage, blocking, today);
-  return { ready, stage, known, missing, first_task: FIRST_TASK, ...(next ? { next } : {}) };
+  return { ready, stage, known, missing, coverage, gaps, first_task: FIRST_TASK, ...(next ? { next } : {}) };
 }
 
 function stageOf(s: Snapshot, ready: boolean, today: string): Stage {
@@ -167,18 +183,18 @@ function stageOf(s: Snapshot, ready: boolean, today: string): Stage {
   if (start && daysBetween(start, today) >= SETUP_SETTLED_DAYS) return "done";
   if (!ready) return "asking";
   if (start && s.feedback && !unplanned(s, start, SETUP_PLAN_DAYS).length && groceryAsked(s)) return "done";
-  if (!s.planned.includes(today)) return "first_task";
+  if (!s.planned.includes(addDays(today, 1))) return "first_task";
   return "feedback";
 }
 
 function nextOf(s: Snapshot, stage: Stage, blocking: Missing[], today: string): string | undefined {
   if (stage === "asking") {
     const now = blocking.slice(0, NOW_MAX).map((m) => m.id);
-    return `Ask ${now.length > 1 ? "these" : "this"} now, in the app's words (recall form where something was heard): ${now.join(", ")}. After each reply, call apply_setup with the setup chat so far; answered with nothing to save: set_answered { ids }; they skip it: set_answered { ids, skipped: true }`;
+    return `Ask ${now.length > 1 ? "these" : "this"} now, in the app's words (recall form where something was heard): ${now.join(", ")}. After each reply, send their words to update with the setup chat; answered with nothing to save: set_answered { ids }; they skip it: set_answered { ids, skipped: true }`;
   }
-  if (stage === "first_task") return `Do the first task now, in this turn: make_plan { from: "${today}", days: ${FIRST_PLAN_DAYS} }; send its message as it is`;
+  if (stage === "first_task") return `Do the first task now, in this turn: plan (${FIRST_PLAN_DAYS} days from tomorrow, ${addDays(today, 1)}); send its message as it is`;
   if (stage === "feedback") {
-    if (!s.feedback) return "Ask one question about the plan; save what they say, and plan again the days it changes";
+    if (!s.feedback) return "Ask one question about the plan; send what they say to feedback, and send its message as it is";
     const gap = unplanned(s, s.planned[0], SETUP_PLAN_DAYS);
     if (gap.length) return `Plan the rest of the week: make_plan { from: "${gap[0]}", days: ${daysBetween(gap[0], addDays(s.planned[0], SETUP_PLAN_DAYS - 1)) + 1} }`;
     if (!groceryAsked(s)) return "Ask which grocery apps they use; connect them one at a time with their yes, then read their past orders (import_order_history)";
@@ -275,7 +291,16 @@ export function readSnapshot(db: Db, household: unknown): Snapshot {
   const dated = db.select({ date: slot_days.date, created_at: slot_days.created_at }).from(slot_days).where(isNotNull(slot_days.date)).all();
   const planned = [...new Set(dated.map((r) => r.date!))].sort();
   const firstAt = dated.map((r) => r.created_at).filter((x): x is string => !!x).sort()[0] ?? null;
-  return { household: hh, facts, answered: list<string>(h.setup_answered), skipped: list<string>(h.setup_skipped), heard, saved, apps: { named, connected: view.connected_apps, historyRead: Object.keys(view.history_synced).length > 0 },
+  const profiled = listProfiles(db).some((p) => p.diet || p.may?.length || p.never?.length || p.allergies?.length || p.health?.length || p.likes?.length || p.dislikes?.length);
+  const structured = [
+    ...["Breakfast", "Lunch", "Dinner"].filter((n) => slots.some((x) => same(x.name, n) && x.templates?.length)).map((n) => `family${n}`),
+    ...(listCooks(db).length || h.cook_name || h.cook_days ? ["cook"] : []),
+    ...((state.weekday_lunch ?? []).length ? ["lunchWhere"] : []),
+    ...((state.family_cooks ?? []).length || skips.length ? ["otherDays"] : []),
+    ...(childOwn.length ? ["childSame", "childMeals"] : []),
+    ...(profiled || rules.some((r) => !r.source) ? ["differently"] : []),
+  ];
+  return { household: hh, facts, structured, mustsOpen: updateState(h).musts_open ?? [], answered: list<string>(h.setup_answered), skipped: list<string>(h.setup_skipped), heard, saved, apps: { named, connected: view.connected_apps, historyRead: Object.keys(view.history_synced).length > 0 },
     childOwn, planned, feedback: feedbackSince(db, firstAt), asks: state.asks ?? [] };
 }
 

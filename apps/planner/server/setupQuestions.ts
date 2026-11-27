@@ -7,7 +7,9 @@ const isObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v =
 /** Lower case, letters and digits only (setup.ts plainWords; kept here so setup.ts can read this file without a cycle). */
 const plainWords = (s: string): string => s.toLowerCase().replace(/[’']/g, "").replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 
-export type Question = { id: string; ask: string; recall?: string; reask?: string; fallback?: string; when?: string; default?: unknown; assume?: string; required?: boolean; action?: string };
+/** `required`: first_plan (asked before the first plan) or later; `core`: the structured part the topic needs, in words. */
+export type Question = { id: string; ask: string; recall?: string; reask?: string; fallback?: string; when?: string; default?: unknown; assume?: string;
+  required?: "first_plan" | "later"; core?: string; action?: string };
 export const QUESTIONS: Question[] = ((manifest as { setup?: unknown[] }).setup ?? []).filter(isObject)
   .filter((q) => typeof q.id === "string" && typeof q.ask === "string" && !q.action) as Question[];
 
