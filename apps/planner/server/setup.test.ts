@@ -2660,3 +2660,48 @@ describe("apply_setup: dish families (H7) and kind words with days (H8)", () => 
     }
   });
 });
+
+describe("a base said how often or on which days keeps those words (owner, 27 Nov: \"roti every day, rice once a week\")", () => {
+  const dish = (name: string, o: Partial<MealDish> = {}): MealDish =>
+    ({ name, place: codePlace(name), frequency: o.frequency ?? null, days: o.days ?? null, said: o.said ?? null });
+  const S = "roti every day, rice once a week";
+  const kinds = (t: { parts: any[] }) => t.parts.map((p) => p.kind ?? `items:${p.items.join("|")}`);
+  const ricePlates = (b: ReturnType<typeof buildMeal>) => b.templates.filter((t) => t.parts.some((p: any) => p.kind === "Rice"));
+  const check = (b: ReturnType<typeof buildMeal>, want: Partial<{ share: string; days: string[] }>) => {
+    const rice = ricePlates(b);
+    expect(rice).toHaveLength(1);
+    expect(rice[0]).toMatchObject(want);
+    expect(kinds(rice[0])).toEqual(expect.arrayContaining(["Dal", "Sabzi"]));
+    const others = b.templates.filter((t) => !rice.includes(t));
+    expect(others.length).toBeGreaterThan(0);
+    for (const t of others) { expect(kinds(t)).toContain("Roti"); expect(t.share).toBeNull(); }
+  };
+  it("one plate told with both: rice comes on a plate of its own at its share; the everyday plate is roti's", () => {
+    for (const freq of ["1/week", "2/week"] as const) {
+      const b = buildMeal("lunch", [dish("Roti", { frequency: "daily", said: S }), dish("Rice", { frequency: freq, said: S }), dish("Dal"), dish("Sabzi")], [["Roti", "Rice", "Dal", "Sabzi"]]);
+      check(b, { share: freq, said: S });
+      expect(b.line).toContain(freq === "1/week" ? "(once a week)" : "(twice a week)");
+    }
+  });
+  it("rice told apart from the plate: never a bare rice plate, it has the meal's sides", () => {
+    const b = buildMeal("lunch", [dish("Roti", { frequency: "daily", said: S }), dish("Rice", { frequency: "1/week", said: S }), dish("Dal"), dish("Sabzi")], [["Roti", "Dal", "Sabzi"]]);
+    check(b, { share: "1/week" });
+  });
+  it("its own plate told: the plate takes its days ('rice on Sundays'), never shared evenly with roti's", () => {
+    const b = buildMeal("lunch", [dish("Roti"), dish("Rice", { days: ["Sun"], said: "rice on Sundays" }), dish("Dal"), dish("Sabzi")], [["Roti", "Dal", "Sabzi"], ["Rice", "Dal", "Sabzi"]]);
+    check(b, { days: ["Sun"], said: "rice on Sundays" });
+  });
+  it("with no plates told, a dal or sabzi is had with the everyday roti, never with the once-a-week rice", () => {
+    const b = buildMeal("lunch", [dish("Rice", { frequency: "1/week", said: S }), dish("Roti", { frequency: "daily", said: S }), dish("Dal"), dish("Sabzi")], []);
+    const rice = ricePlates(b);
+    expect(rice).toHaveLength(1);
+    expect(rice[0].share).toBe("1/week");
+    for (const t of b.templates.filter((x) => !rice.includes(x))) expect(kinds(t)).toContain("Roti");
+  });
+  it("a base the meal has no other plate for keeps its plates as they were; a base had every day is untouched", () => {
+    const only = buildMeal("lunch", [dish("Rice", { frequency: "1/week" }), dish("Dal"), dish("Sabzi")], [["Rice", "Dal", "Sabzi"]]);
+    expect(only.templates.map(kinds)).toEqual([["Rice", "Dal", "Sabzi"]]);
+    const daily = buildMeal("lunch", [dish("Roti", { frequency: "daily" }), dish("Rice"), dish("Dal")], [["Roti", "Rice", "Dal"]]);
+    expect(daily.templates.map(kinds)).toEqual([["Roti", "Rice", "Dal"]]);
+  });
+});
