@@ -176,7 +176,7 @@ export function routeRoutes(hono: Hono<any>, kit: Kit, deps: RouteDeps = {}) {
     // "Nothing found" holds only for the dates it was found for: once the row's dates move (a leg beside it chosen, nights
     // set, the route changed) the row reads as never searched. Worked out here, the one read, so no write has to clear it.
     out = out.map((r) => (r.none_found != null && r.none_found_for !== currentDates(rows, r) ? { ...r, none_found: null } : r));
-    const asks = pendingAsks(kit, now(), (key) => (options[key.slice("more:".length)] ?? []).map((o) => o.id).sort());
+    const asks = pendingAsks(kit, now(), (key) => (options[key.slice("more:".length)] ?? []).map((o) => o.id).sort(), ["more:"]);
     return c.json({ rows: out, stops: from && to ? stopDates(rows, from, to) : {}, options, asks });
   });
 
@@ -197,6 +197,7 @@ export function routeRoutes(hono: Hono<any>, kit: Kit, deps: RouteDeps = {}) {
     if (!from || !to) return c.json(no("The route has no dates yet.").body, 409);
     const for_dates = currentDates(rows, row);
     const stamp = { status, deadline_at: chosenNoSellers ? null : deadline(), none_found: null, none_found_for: null }, by = who((n) => c.req.header(n)).by;
+    const moreBase = (rowOptions(kit, rows)[row.id] ?? []).map((o) => o.id).sort(); // taken before the ask goes
     let refusal;
     if (row.type === "leg") {
       const i = rows.indexOf(row), prev = rows[i - 1], next = rows[i + 1];
@@ -210,7 +211,7 @@ export function routeRoutes(hono: Hono<any>, kit: Kit, deps: RouteDeps = {}) {
     }
     if (refusal) return c.json(refusal.body, refusal.status as 502);
     // Find more (the row already shows options): kept so the button still waits after a reload; answered when the options differ.
-    if (row.status === "options") recordAsk(kit, `more:${row.id}`, (rowOptions(kit, rows)[row.id] ?? []).map((o) => o.id).sort(), now(), by);
+    if (row.status === "options") recordAsk(kit, `more:${row.id}`, moreBase, now(), by);
     return c.json({ ok: true, status });
   });
 

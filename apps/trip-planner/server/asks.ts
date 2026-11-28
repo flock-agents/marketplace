@@ -10,11 +10,11 @@ export function recordAsk(kit: Kit, key: string, base: unknown, now: Date, by = 
 }
 
 /** The asks still waiting: sent less than the answer deadline ago, and the item still looks as it did at the ask (`current` gives
- *  the item's look now for a key). An answered or expired ask is dropped. Returns key to asked_at. */
-export function pendingAsks(kit: Kit, now: Date, current: (key: string) => unknown, prefix = ""): Record<string, string> {
+ *  the item's look now for a key). An answered or expired ask is dropped. Only keys starting with one of `prefixes` are looked at or dropped. Returns key to asked_at. */
+export function pendingAsks(kit: Kit, now: Date, current: (key: string) => unknown, prefixes: string[]): Record<string, string> {
   const out: Record<string, string> = {};
   for (const a of kit.db.select().from(asks).all() as { id: string; key: string; asked_at: string; base: string }[]) {
-    if (!a.key.startsWith(prefix)) continue;
+    if (!prefixes.some((p) => a.key.startsWith(p))) continue; // only the reads own keys: another page's asks are never touched
     const live = now.getTime() < Date.parse(a.asked_at) + ANSWER_DEADLINE_MIN * 60_000 && JSON.stringify(current(a.key)) === a.base;
     if (live) out[a.key] = a.asked_at;
     else kit.db.delete(asks).where(eq(asks.id, a.id)).run();

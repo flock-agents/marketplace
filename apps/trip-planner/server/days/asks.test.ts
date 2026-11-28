@@ -58,4 +58,15 @@ describe("pending asks on the days read", () => {
     expect(r.status).toBe(400);
     expect((await t.get()).asks).toEqual({});
   });
+  it("a Route read leaves a Days ask pending, and a Days read leaves a Find more ask", async () => {
+    const t = await boot();
+    await t.send("POST", `/api/days/${t.stop.id}/ideas`, { day: t.day, start: "10:00", end: "12:00" });
+    await t.send("GET", "/api/route");
+    expect(Object.keys((await t.get()).asks).length).toBe(1);
+    const { asks } = await import("../db/schema");
+    const { recordAsk } = await import("../asks");
+    recordAsk(t.kit, "more:r1", [], t.clock.t);
+    await t.get();
+    expect((t.kit.db.select().from(asks).all() as any[]).map((a) => a.key).sort()).toEqual([`ideas:${t.stop.id}:${t.day}:10:00:12:00`, "more:r1"].sort());
+  });
 });

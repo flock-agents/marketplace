@@ -106,7 +106,7 @@ export function daysRoutes(hono: Hono<any>, kit: Kit, deps: DaysDeps = {}) {
       const offers = a ? offersOf(a) : [];
       return { ...i, ...(offers.length && { offers }) };
     });
-    const asked = pendingAsks(kit, now(), lookOf);
+    const asked = pendingAsks(kit, now(), lookOf, ["ideas:", "swap:"]);
     return c.json({ asks: asked, stop: { id: d.stop.id, place: d.stop.place, from: d.from, to: d.to, photo: (d.stop as { photo?: string | null }).photo ?? null, stay: d.stay?.lat != null && d.stay.lng != null ? { name: d.stay.name, lat: d.stay.lat, lng: d.stay.lng } : null }, lines: out, ideas });
   });
 
@@ -219,16 +219,18 @@ export function daysRoutes(hono: Hono<any>, kit: Kit, deps: DaysDeps = {}) {
     const d = stopData(kit, c.req.param("stopId"));
     if (!d) return c.json(no("There is no such stop on the route.", 404).body, 404);
     if (typeof body.day !== "string" || !d.days.includes(body.day) || !TIME.test(String(body.start)) || !TIME.test(String(body.end))) return c.json(no("Send {day, start, end} for a free slot in this stop.", 400).body, 400);
+    const base = stopIds(d.stop.id);
     const r = await ask("ideas", { stop_id: d.stop.id, day: body.day, start: body.start, end: body.end });
-    if (!r) recordAsk(kit, `ideas:${d.stop.id}:${body.day}:${body.start}:${body.end}`, stopIds(d.stop.id), now());
+    if (!r) recordAsk(kit, `ideas:${d.stop.id}:${body.day}:${body.start}:${body.end}`, base, now());
     return r ? c.json(r.body, r.status as 502) : c.json({ ok: true });
   });
   hono.post("/api/activities/:id/swap", async (c) => {
     const a = find(c.req.param("id"));
     if (!a) return c.json(no("There is no such activity.", 404).body, 404);
     const stopId = a.stop_id ?? (a.day ? stopOfDay(kit, a.day)?.stop.id : undefined);
+    const base = lookOf(`swap:${a.id}`);
     const r = await ask("swap", { activity_id: a.id, ...(stopId && { stop_id: stopId }) });
-    if (!r) recordAsk(kit, `swap:${a.id}`, lookOf(`swap:${a.id}`), now());
+    if (!r) recordAsk(kit, `swap:${a.id}`, base, now());
     return r ? c.json(r.body, r.status as 502) : c.json({ ok: true });
   });
   hono.post("/api/activities/:id/fit-in", async (c) => {
