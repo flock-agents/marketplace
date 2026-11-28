@@ -10,6 +10,8 @@ import { SETTINGS, PRIVATE_TABLES, SERVER_COLUMNS } from "./db/constants";
 import { agentOps } from "./agentOps";
 import { createGeocoder } from "./geo";
 import { mapRoutes } from "./map";
+import { activities } from "./search/schema";
+import { route_rows } from "./db/schema";
 import { routeRoutes } from "./route/routes";
 
 const ROUTE = {
@@ -38,7 +40,7 @@ const boot = async (route: unknown = ROUTE) => {
   const events: string[] = [];
   kit.ctx.events.subscribe((e: { table: string }) => events.push(e.table));
   const map = async () => ((await (await hono.request("/api/map")).json()) as { coords: Record<string, { lat: number; lng: number } | null> }).coords;
-  return { kit, geo, asked, events, map };
+  return { kit, geo, asked, events, map, hono };
 };
 const settle = () => new Promise((r) => setTimeout(r, 30));
 
@@ -64,5 +66,13 @@ describe("GET /api/map", () => {
     expect((await t.map()).Home).toBeNull();
     await settle();
     expect(t.asked).not.toContain("home");
+  });
+  it("a placed activity with no stop of its own is a point of the stop its day is in (as Places & days places it)", async () => {
+    const t = await boot();
+    const budapest = t.kit.db.select().from(route_rows).all().find((r) => r.place === "Budapest")!;
+    t.kit.db.insert(activities).values({ name: "Thermal bath", status: "kept", day: "2027-10-29", start: "10:00", lat: 47.5, lng: 19.05, source: "agent", updated_by: "app" } as any).run();
+    t.kit.db.insert(activities).values({ name: "Undated idea", status: "suggested", lat: 47.5, lng: 19.06, source: "agent", updated_by: "app" } as any).run();
+    const spots = ((await (await t.hono.request("/api/map")).json()) as any).spots;
+    expect(spots).toEqual([{ name: "Thermal bath", lat: 47.5, lng: 19.05, stopId: budapest.id }]);
   });
 });

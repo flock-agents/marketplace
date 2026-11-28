@@ -1,8 +1,9 @@
 /** Which button asked the agent for something. */
 export type WaitAction = "ideas" | "swap" | "find" | "stays" | "more" | "book";
 
-/** The same ten minutes the server gives the agent to answer a find or a book (ANSWER_DEADLINE_MIN in server/route/routes.ts). */
-export const ANSWER_DEADLINE_MIN = 10;
+import { ANSWER_DEADLINE_MIN } from "../../server/route/deadline";
+/** The same deadline the server gives the agent to answer a find or a book: one constant, shared. */
+export { ANSWER_DEADLINE_MIN };
 
 const WORDS: Record<WaitAction, string> = {
   ideas: "Finding ideas…", swap: "Swapping…", find: "Finding options…", stays: "Finding stays…", more: "Finding more…", book: "Booking…",

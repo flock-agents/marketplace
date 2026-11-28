@@ -45,6 +45,9 @@ export const BookingInput = z.object({
   legs: z.array(Leg).optional(),
   stay: Stay.optional(),
   note: z.string().optional(),
+  /** The source's own time for this booking (the mail's sent time, the calendar event's changed time), with its zone. */
+  changed_at: z.string().refine((v) => /(Z|[+-]\d{2}:?\d{2})$/.test(v) && !Number.isNaN(Date.parse(v)),
+    "I need changed_at as a date and time with its zone, like 2026-11-20T09:30:00+05:30.").optional(),
 });
 export type BookingInput = z.infer<typeof BookingInput>;
 type Leg = z.infer<typeof Leg>;
@@ -176,8 +179,11 @@ export function importBooking(kit: Kit, input: unknown, by: string): ImportResul
 
   kit.sqlite.transaction(() => {
     const stamp = { updated_by: by, updated_at: new Date().toISOString() };
+    // A booking recorded from a mail or a calendar event keeps that source's time, so its calendar push is never newer than the
+    // source; one made in the app has none, and its own update time stands.
+    const changed_at = b.changed_at ? new Date(b.changed_at).toISOString() : null;
     if (known && b.status === "cancelled") {
-      db.update(bookings).set({ status: "cancelled", ...stamp }).where(eq(bookings.id, known.id)).run();
+      db.update(bookings).set({ status: "cancelled", changed_at, ...stamp }).where(eq(bookings.id, known.id)).run();
       written.push({ table: "bookings", id: known.id, op: "update" });
       const old = db.select().from(stops).where(eq(stops.booking_id, known.id)).all();
       for (const s of old) { db.update(stops).set({ status: "cancelled", ...stamp }).where(eq(stops.id, s.id)).run(); written.push({ table: "stops", id: s.id, op: "update" }); }
@@ -189,7 +195,7 @@ export function importBooking(kit: Kit, input: unknown, by: string): ImportResul
       ...(b.kind === "stay" && b.stay ? [stayStop(b, b.stay, "")] : []),
       ...(b.kind !== "stay" ? (b.legs ?? []).map((l) => legStop(b, l, "")) : []),
     ];
-    const fields = { kind: b.kind, provider: b.provider, ref, status: b.status, travellers: JSON.stringify(b.travellers), source: b.source, note: b.note ?? null };
+    const fields = { kind: b.kind, provider: b.provider, ref, status: b.status, travellers: JSON.stringify(b.travellers), source: b.source, note: b.note ?? null, changed_at };
     // A new booking's stops are planned; stops added to a known booking by a later email are a change to it.
     let addedStatus: (typeof stops.$inferInsert)["status"] = "planned";
     let toAdd = fresh;

@@ -5,6 +5,7 @@ import { eq } from "drizzle-orm";
 import { places, route_rows } from "./db/schema";
 import type { Geocoder } from "./geo";
 import { activities } from "./search/schema";
+import { stopForActivity, stopOfDay } from "./days/data";
 
 export type Point = { lat: number; lng: number };
 
@@ -28,11 +29,18 @@ const cached = (kit: Kit, place: string): Point | null => {
   return row?.found && row.lat != null && row.lng != null ? { lat: row.lat, lng: row.lng } : null;
 };
 
-/** The city places a map can show as small points: activities on the list with a point, each with the stop it belongs to. */
+/** The city places a map can show as small points: activities on the list with a point, each with the stop it belongs to — its
+ *  own stop while that is on the route, else the stop its day is in (as Places & days places it); one on no day of the trip has none. */
 export function mapSpots(kit: Kit): { name: string; lat: number; lng: number; stopId: string }[] {
+  const stops = new Set(kit.db.select().from(route_rows).all().filter((r) => r.type === "stop").map((r) => r.id));
+  const stopOf = (a: any): string | null => {
+    if (a.stop_id && stops.has(a.stop_id)) return a.stop_id;
+    if (!a.day) return null;
+    return stopForActivity(kit, a.day, a.start ?? null, null) ?? stopOfDay(kit, a.day)?.stop.id ?? null;
+  };
   return (kit.db.select().from(activities).all() as any[])
-    .filter((a) => a.status !== "rejected" && a.stop_id && typeof a.lat === "number" && typeof a.lng === "number")
-    .map((a) => ({ name: String(a.name), lat: a.lat as number, lng: a.lng as number, stopId: String(a.stop_id) }));
+    .filter((a) => a.status !== "rejected" && typeof a.lat === "number" && typeof a.lng === "number")
+    .flatMap((a) => { const stopId = stopOf(a); return stopId ? [{ name: String(a.name), lat: a.lat as number, lng: a.lng as number, stopId }] : []; });
 }
 
 /** GET /api/map: each route place's point or null (and the city places, `spots`). A place not in the cache is looked up in the background; when it is

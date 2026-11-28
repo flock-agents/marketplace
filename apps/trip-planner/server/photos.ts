@@ -37,19 +37,37 @@ export function isPrivateAddress(addr: string): boolean {
 export type Resolver = (host: string) => Promise<string[]>;
 const systemResolver: Resolver = async (host) => (await lookup(host, { all: true })).map((a) => a.address);
 
-/** An http(s) link whose host is a public address (every address it resolves to), or null: never a file:, loopback, private or link-local one. */
-async function publicUrl(raw: string, resolve: Resolver): Promise<URL | null> {
+/** A host lookup that does not answer in time is given up: a slow resolver never holds a photo request open. */
+const LOOKUP_TIMEOUT_MS = 3000;
+
+/** An http(s) link that is not by name a local one, or null: never a file:, localhost or .local link. Its addresses are checked apart. */
+function httpUrl(raw: string): URL | null {
   let u: URL;
   try { u = new URL(raw); } catch { return null; }
   if (u.protocol !== "http:" && u.protocol !== "https:") return null;
   const h = u.hostname.toLowerCase().replace(/^\[|\]$/g, "");
   if (!h || h === "localhost" || h.endsWith(".localhost") || h.endsWith(".local") || h.endsWith(".internal")) return null;
-  const literal = /^[\d.]+$/.test(h) || h.includes(":");
-  try {
-    const addrs = literal ? [h] : await resolve(h);
-    if (!addrs.length || addrs.some(isPrivateAddress)) return null;
-  } catch { return null; }
   return u;
+}
+
+/** True when every address the link's host resolves to is a public one (looked up within the timeout). */
+async function publicHost(u: URL, resolve: Resolver, timeoutMs: number): Promise<boolean> {
+  const h = u.hostname.toLowerCase().replace(/^\[|\]$/g, "");
+  const literal = /^[\d.]+$/.test(h) || h.includes(":");
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const addrs = literal ? [h] : await Promise.race([
+      resolve(h),
+      new Promise<never>((_, rej) => { timer = setTimeout(() => rej(new Error("lookup timed out")), timeoutMs); }),
+    ]);
+    return addrs.length > 0 && !addrs.some(isPrivateAddress);
+  } catch { return false; } finally { clearTimeout(timer); }
+}
+
+/** An http(s) link whose host is a public address (every address it resolves to), or null. */
+async function publicUrl(raw: string, resolve: Resolver, timeoutMs: number): Promise<URL | null> {
+  const u = httpUrl(raw);
+  return u && (await publicHost(u, resolve, timeoutMs)) ? u : null;
 }
 
 /** Raster types only: an SVG is a document that can run script in the app's origin. */
@@ -85,8 +103,9 @@ async function sizeOf(dir: string): Promise<number> {
 
 type Photo = { bytes: Uint8Array; type: string };
 
-export function photoRoutes(hono: Hono<any>, opts: { dir: string; fetch?: typeof fetch; maxCacheBytes?: number; timeoutMs?: number; resolve?: Resolver }) {
+export function photoRoutes(hono: Hono<any>, opts: { dir: string; fetch?: typeof fetch; maxCacheBytes?: number; timeoutMs?: number; resolve?: Resolver; lookupTimeoutMs?: number }) {
   const resolve = opts.resolve ?? systemResolver;
+  const lookupMs = opts.lookupTimeoutMs ?? LOOKUP_TIMEOUT_MS;
   const doFetch = opts.fetch ?? fetch;
   const cap = opts.maxCacheBytes ?? MAX_PHOTO_CACHE_BYTES;
   const inflight = new Map<string, Promise<Photo | null>>();
@@ -96,13 +115,19 @@ export function photoRoutes(hono: Hono<any>, opts: { dir: string; fetch?: typeof
   const failed = async (path: string) => { try { return Date.now() - (await stat(path)).mtimeMs < FAIL_MS; } catch { return false; } };
   const remember = async (path: string) => { try { await mkdir(opts.dir, { recursive: true }); await writeFile(path, ""); } catch { /* best effort */ } };
 
+  const paths = (u: URL) => { const key = photoKey(u.href); return { key, path: join(opts.dir, `${key}.img`), typePath: join(opts.dir, `${key}.type`), failPath: join(opts.dir, `${key}.fail`) }; };
+  const cached = async (u: URL): Promise<Photo | null> => {
+    const { path, typePath } = paths(u);
+    try { return { bytes: new Uint8Array(await readFile(path)), type: (await readFile(typePath, "utf8")) || "image/jpeg" }; } catch { return null; }
+  };
+
   const photo = (u: URL): Promise<Photo | null> => {
-    const key = photoKey(u.href);
+    const { key, path, typePath, failPath } = paths(u);
     const running = inflight.get(key);
     if (running) return running;
-    const path = join(opts.dir, `${key}.img`), typePath = join(opts.dir, `${key}.type`), failPath = join(opts.dir, `${key}.fail`);
     const p = (async (): Promise<Photo | null> => {
-      try { return { bytes: new Uint8Array(await readFile(path)), type: (await readFile(typePath, "utf8")) || "image/jpeg" }; } catch { /* not cached yet */ }
+      const kept = await cached(u);
+      if (kept) return kept;
       if (await failed(failPath)) return null;
       try {
         // A hung connection is given up (and remembered as a failure, so it is not tried in a loop). Redirects are followed by hand,
@@ -115,7 +140,7 @@ export function photoRoutes(hono: Hono<any>, opts: { dir: string; fetch?: typeof
           if (!to) break;
           await res.body?.cancel().catch(() => {});
           let next: URL | null = null;
-          try { next = await publicUrl(new URL(to, at).href, resolve); } catch { next = null; }
+          try { next = await publicUrl(new URL(to, at).href, resolve, lookupMs); } catch { next = null; }
           if (!next || hop === MAX_HOPS) { await remember(failPath); return null; }
           at = next;
         }
@@ -144,9 +169,11 @@ export function photoRoutes(hono: Hono<any>, opts: { dir: string; fetch?: typeof
   };
 
   hono.get("/api/photo", async (c) => {
-    const u = await publicUrl(c.req.query("u") ?? "", resolve);
+    const u = httpUrl(c.req.query("u") ?? "");
     if (!u) return c.json({ ok: false, say: "No such photo." }, 400);
-    const found = await photo(u);
+    // A photo already kept is served without looking its host up again; a new one only once its host is public.
+    const found = (await cached(u)) ?? ((await publicHost(u, resolve, lookupMs)) ? await photo(u) : undefined);
+    if (found === undefined) return c.json({ ok: false, say: "No such photo." }, 400);
     if (!found) return c.json({ ok: false, say: "No photo." }, 404);
     return c.body(found.bytes as any, 200, { "Content-Type": found.type, "Cache-Control": CACHE_HEADER, "X-Content-Type-Options": "nosniff", "Content-Security-Policy": "sandbox; default-src 'none'" });
   });

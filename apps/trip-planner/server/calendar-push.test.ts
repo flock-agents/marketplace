@@ -156,6 +156,31 @@ describe("the trip app pushes booked rows to Family Calendar", () => {
     expect(t.fam.calls.length).toBe(1);
   });
 
+  it("a booking recorded from a mail or a calendar event carries that source's own time as changed_at, never the app's", async () => {
+    const t = await boot();
+    const r = await t.share({ ...lh763(), source: "email", changed_at: "2026-04-02T08:15:00+05:30" });
+    expect(r.ok).toBe(true);
+    expect(t.fam.calls[0].items[0].changed_at).toBe("2026-04-02T02:45:00.000Z");
+  });
+  it("a booking the agent makes through the app keeps the app's time", async () => {
+    const t = await boot();
+    const before = Date.now();
+    await t.share(lh763());
+    expect(Date.parse(t.fam.calls[0].items[0].changed_at)).toBeGreaterThanOrEqual(before - 1000);
+  });
+  it("the same booking edited later in the app without a source time reads as newer", async () => {
+    const t = await boot();
+    await t.share({ ...lh763(), source: "email", changed_at: "2026-04-02T08:15:00+05:30" });
+    await t.share(lh763("2026-05-30T11:00", "2026-05-30T17:00"));
+    expect(Date.parse(t.fam.calls[1].items[0].changed_at)).toBeGreaterThan(Date.parse("2026-04-02T02:45:00Z"));
+  });
+  it("refuses a changed_at with no zone", async () => {
+    const t = await boot();
+    const r = await t.share({ ...lh763(), source: "email", changed_at: "2026-04-02T08:15" });
+    expect(r.ok).toBe(false);
+    expect(t.fam.calls.length).toBe(0);
+  });
+
   it("a moved booking sends the item again with a later changed_at", async () => {
     const t = await boot();
     await t.share(lh763());

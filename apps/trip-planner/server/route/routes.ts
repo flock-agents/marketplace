@@ -17,6 +17,7 @@ import type { SearchDeps } from "../search/routes";
 import { sellerSite, siteOfUrl } from "../search/sdk-adapter";
 import { bookingJourneys } from "./link";
 import { pushAfterChange, type PushDeps } from "../calendar-push";
+import { ANSWER_DEADLINE_MIN } from "./deadline";
 
 /** What the route's row buttons are given: each optional so a test (or an older Flock) can leave it out. */
 export interface RouteDeps {
@@ -29,8 +30,8 @@ export interface RouteDeps {
   push?: PushDeps;
 }
 
-/** How long the agent has to answer a Find or a Book before the row reads no_answer. */
-export const ANSWER_DEADLINE_MIN = 10;
+/** How long the agent has to answer a Find or a Book (one constant, shared with the page). */
+export { ANSWER_DEADLINE_MIN };
 
 /** A candidate's first photo link (photos is JSON: https strings, older rows {url}). */
 const firstPhoto = (raw: string | null): string | null => { const p = parse<unknown[]>(raw, [])[0]; const u = typeof p === "string" ? p : (p as { url?: string } | undefined)?.url; return typeof u === "string" && /^https?:\/\//.test(u) ? u : null; };

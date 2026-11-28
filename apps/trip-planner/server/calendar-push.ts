@@ -42,6 +42,9 @@ function zoned(s: string | null | undefined): string | undefined {
   return Number.isNaN(ms) ? undefined : new Date(ms).toISOString();
 }
 
+/** A booking's time for the calendar: its source's own time when it came from a mail or a calendar event, else its last update. */
+const bookingTime = (b: { changed_at?: string | null; updated_at?: string | null }) => zoned(b.changed_at) ?? zoned(b.updated_at);
+
 /** The trip's name, as the Route page titles it: the destination when set, else its cities ("Budapest, Prague and Vienna"). */
 export function tripTitle(kit: Kit, rows: { type: string; place: string | null }[]): string {
   const dest = (kit.settings.get<string>("destination") ?? "").trim();
@@ -84,7 +87,7 @@ export function itemsForTrip(kit: Kit, appId: string): ImportItem[] {
     // A cancelled booking's entries are all cancelled: the item still says what it was.
     return b.status === "cancelled" ? all : all.filter((e) => e.status !== "cancelled");
   };
-  const head = (b: Booking) => ({ kind: "event" as const, notes, ...(b.status === "cancelled" && { cancelled: true as const }), changed_at: zoned(b.updated_at) });
+  const head = (b: Booking) => ({ kind: "event" as const, notes, ...(b.status === "cancelled" && { cancelled: true as const }), changed_at: bookingTime(b) });
 
   const out: ImportItem[] = [];
   for (const r of held) {
@@ -116,7 +119,7 @@ export function itemsForTrip(kit: Kit, appId: string): ImportItem[] {
     const b = byId.get(a.booking_id);
     if (!b || !a.day || !a.booked || a.status === "rejected") continue;
     // Its time changes with the activity too: the later of the booking's and the activity's own update.
-    const changed = [zoned(b.updated_at), zoned(a.updated_at)].filter((x): x is string => !!x).sort().pop();
+    const changed = [bookingTime(b), zoned(a.updated_at)].filter((x): x is string => !!x).sort().pop();
     out.push(compact({ ref: activityRef(appId, a.id), match: uniq([bare(b.ref)]), ...head(b), title: a.name, date: a.day,
       start_time: a.start, end_time: a.end, location: a.place, changed_at: changed }));
   }
@@ -175,7 +178,7 @@ export async function pushTrip(kit: Kit, family: FamilyPush | undefined, appId: 
         const b = bookingOf(o.ref, was);
         // Its booking still holds: nothing to take off the calendar.
         if (!o.sent_hash || (b && b.status !== "cancelled")) { drop(o.ref); continue; }
-        keep({ ...was, cancelled: true, changed_at: zoned(b?.updated_at) ?? now });
+        keep({ ...was, cancelled: true, changed_at: (b && bookingTime(b)) ?? now });
       }
     })();
 

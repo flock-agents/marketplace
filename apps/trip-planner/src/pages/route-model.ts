@@ -11,6 +11,8 @@ export type StopSpans = Record<string, { from: string; to: string; nights: numbe
 /** An option as GET /api/route returns it for a row (chips come from the server). */
 export interface ViewOption {
   id: string; kind: string; name: string | null; offers: { site: string; price_total: number; currency?: string }[];
+  /** The option's currency, for an offer that names none. */
+  currency?: string;
   trip: { depart_at?: string; arrive_at?: string; duration_min?: number; stops?: number } | null;
   /** A stay's rating out of 10, its first photo link and its area, when the search has them. */
   rating?: number | null; photo?: string | null; area?: string | null; for_dates: string | null; stale: boolean; chips?: string[]; chip_kinds?: ("nights" | "clash" | "warning")[];
@@ -93,10 +95,9 @@ export function nightsBar(rows: ViewRow[], stops: StopSpans): { id: string; city
   return rows.flatMap((r) => r.type === "stop" ? [{ id: r.id, city: r.place ?? "", n: stops[r.id]?.nights ?? r.nights ?? 0, draft: r.nights == null && !stops[r.id] }] : []);
 }
 
-const rupees = (n: number) => `₹${Math.round(n).toLocaleString("en-IN")}`;
 /** Where an option can be booked, cheapest first. */
-export function sellerPicks(o: Pick<ViewOption, "offers">): { seller: string; price: string }[] {
-  return [...o.offers].sort((a, b) => a.price_total - b.price_total).map((x) => ({ seller: x.site, price: rupees(x.price_total) }));
+export function sellerPicks(o: Pick<ViewOption, "offers" | "currency">): { seller: string; price: string }[] {
+  return [...o.offers].sort((a, b) => a.price_total - b.price_total).map((x) => ({ seller: x.site, price: money(x, o.currency) }));
 }
 
 /** Options for the dates the row has now, and options the agent found for dates it no longer has. */
@@ -181,12 +182,13 @@ const FULL_MONTHS = ["January", "February", "March", "April", "May", "June", "Ju
 /** "Tue 2 Jun". */
 const dayLabel = (d?: string) => (d && /^\d{4}-\d{2}-\d{2}/.test(d) ? `${WD[new Date(`${d.slice(0, 10)}T00:00:00Z`).getUTCDay()]} ${dMon(d)}` : "");
 const CURRENCY: Record<string, string> = { EUR: "€", USD: "$", GBP: "£", INR: "₹" };
-/** "€58", "₹4,200" (an offer with no currency is in rupees, as the search reports). */
-const money = (o: { price_total: number; currency?: string }) => {
-  const sym = CURRENCY[(o.currency ?? "INR").toUpperCase()];
-  const n = Math.round(o.price_total).toLocaleString(sym === "₹" || !sym ? "en-IN" : "en-GB");
-  return sym ? `${sym}${n}` : `${n} ${o.currency}`;
-};
+/** "€58", "₹4,200", "900 CZK": the offer's currency, else the option's; with neither, the plain number ("4,200"), never a guessed symbol. */
+function money(o: { price_total: number; currency?: string }, fallback?: string): string {
+  const cur = (o.currency ?? fallback)?.toUpperCase();
+  const sym = cur ? CURRENCY[cur] : undefined;
+  const n = Math.round(o.price_total).toLocaleString(!cur || cur === "INR" ? "en-IN" : "en-GB");
+  return sym ? `${sym}${n}` : cur ? `${n} ${cur}` : n;
+}
 const cheapest = (o: Pick<ViewOption, "offers">) => [...o.offers].sort((a, b) => a.price_total - b.price_total)[0];
 const KIND_WORD: Record<string, string> = { flight: "Flight", train: "Train", bus: "Bus" };
 const times = (t: ViewOption["trip"]) => (t?.depart_at && t.arrive_at ? `${hhmm(t.depart_at)} → ${hhmm(t.arrive_at)}` : "");
@@ -198,7 +200,7 @@ function legOptionCard(o: ViewOption): OptionCard {
   const mins = o.trip?.duration_min;
   const lead = [direct, typeof mins === "number" && mins > 0 ? duration(mins) : ""].filter(Boolean).join(", ");
   return {
-    id: o.id, title: [o.name ?? "Option", best && money(best)].filter(Boolean).join(" · "),
+    id: o.id, title: [o.name ?? "Option", best && money(best, o.currency)].filter(Boolean).join(" · "),
     subtitle: [KIND_WORD[o.kind] ?? "", times(o.trip)].filter(Boolean).join(" · "),
     description: [lead, ...(o.chips ?? [])].filter(Boolean).map(sentence).join(" "),
     clash: (o.chip_kinds ?? []).includes("clash"), action: "Choose", mode: o.kind === "flight" ? "fly" : o.kind === "train" ? "train" : o.kind === "bus" ? "bus" : undefined,
@@ -207,14 +209,14 @@ function legOptionCard(o: ViewOption): OptionCard {
 function stayOptionCard(o: ViewOption): OptionCard {
   const best = cheapest(o);
   return {
-    id: o.id, title: [o.name ?? "Stay", best && money(best)].filter(Boolean).join(" · "),
+    id: o.id, title: [o.name ?? "Stay", best && money(best, o.currency)].filter(Boolean).join(" · "),
     subtitle: [o.area, typeof o.rating === "number" ? o.rating.toFixed(1) : ""].filter(Boolean).join(" · "),
     description: sentence((o.chips ?? []).join(". ")), clash: (o.chip_kinds ?? []).includes("clash"), action: "Choose", image: photoSrc(o.photo),
   };
 }
 /** A chosen option's sellers, cheapest first, each with Book. */
 const sellerCards = (o: ViewOption): OptionCard[] => [...o.offers].sort((a, b) => a.price_total - b.price_total)
-  .map((x) => ({ id: `${o.id}:${x.site}`, seller: x.site, title: `${x.site} · ${money(x)}`, subtitle: o.name ?? "", description: "", clash: false, action: "Book" as const, image: o.kind === "stay" ? photoSrc(o.photo) : null }));
+  .map((x) => ({ id: `${o.id}:${x.site}`, seller: x.site, title: `${x.site} · ${money(x, o.currency)}`, subtitle: o.name ?? "", description: "", clash: false, action: "Book" as const, image: o.kind === "stay" ? photoSrc(o.photo) : null }));
 
 /** A row's status word on its card: only the next decision reads "to choose"; a clash reads "to choose" in its own tone. */
 function cardStatus(row: ViewRow, next: string | null): { status?: StatusWord; tone?: "risk" | "ok" } {
@@ -269,7 +271,7 @@ export function timelineItems(rows: ViewRow[], stops: StopSpans, options: Record
     const legOpts = r.status === "options" ? fresh.map(legOptionCard) : (r.status === "book" || r.status === "no_answer") && chosen ? sellerCards(chosen) : [];
     const best = chosen && cheapest(chosen);
     const mins = chosen?.trip?.duration_min;
-    const chosenDesc = picked ? [typeof mins === "number" && mins > 0 ? duration(mins) : "", best ? money(best) : ""].filter(Boolean).join(" · ") : "";
+    const chosenDesc = picked ? [typeof mins === "number" && mins > 0 ? duration(mins) : "", best ? money(best, chosen?.currency) : ""].filter(Boolean).join(" · ") : "";
     // A booked leg reads as its ticket: provider and number, the ticket's own times.
     const bk = r.booked, bkTimes = bk?.from?.includes("T") ? `${hhmm(bk.from)}${bk.to?.includes("T") ? ` → ${hhmm(bk.to)}` : ""}` : "";
     const bkDay = bk?.from?.slice(0, 10);

@@ -106,7 +106,13 @@ describe("nightsBar", () => {
 describe("sellerPicks", () => {
   it("cheapest first, with the price words", () => {
     const o = { offers: [{ site: "kiwi", price_total: 12400 }, { site: "ryanair", price_total: 11600 }] };
-    expect(sellerPicks(o)).toEqual([{ seller: "ryanair", price: "₹11,600" }, { seller: "kiwi", price: "₹12,400" }]);
+    expect(sellerPicks(o)).toEqual([{ seller: "ryanair", price: "11,600" }, { seller: "kiwi", price: "12,400" }]);
+  });
+  it("a price with no currency is the plain number, never rupees; an offer's or the option's currency gives the symbol", () => {
+    expect(sellerPicks({ offers: [{ site: "kiwi", price_total: 58, currency: "EUR" }] })).toEqual([{ seller: "kiwi", price: "€58" }]);
+    expect(sellerPicks({ currency: "EUR", offers: [{ site: "kiwi", price_total: 1200 }] })).toEqual([{ seller: "kiwi", price: "€1,200" }]);
+    expect(sellerPicks({ offers: [{ site: "irctc", price_total: 4200, currency: "INR" }] })).toEqual([{ seller: "irctc", price: "₹4,200" }]);
+    expect(sellerPicks({ offers: [{ site: "x", price_total: 900, currency: "CZK" }] })).toEqual([{ seller: "x", price: "900 CZK" }]);
   });
 });
 

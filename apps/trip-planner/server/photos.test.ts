@@ -112,6 +112,24 @@ describe("GET /api/photo", () => {
     expect((await t.get(U)).status).toBe(200);
     expect(readdirSync(t.dir).filter((n) => n.endsWith(".tmp") || n.endsWith(".img")).length).toBe(0);
   });
+  it("does not resolve the host again for a photo already on disk", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "trip-photos-"));
+    let lookups = 0;
+    const hono = new Hono();
+    photoRoutes(hono, { dir, fetch: (async () => jpg()) as unknown as typeof fetch, resolve: async () => { lookups++; return ["93.184.216.34"]; } });
+    const get = () => hono.request(`/api/photo?u=${encodeURIComponent(U)}`);
+    expect((await get()).status).toBe(200);
+    expect((await get()).status).toBe(200);
+    expect(lookups).toBe(1);
+  });
+  it("gives up on a host whose lookup hangs", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "trip-photos-"));
+    const hono = new Hono();
+    photoRoutes(hono, { dir, fetch: (async () => jpg()) as unknown as typeof fetch, resolve: () => new Promise<string[]>(() => {}), lookupTimeoutMs: 50 });
+    const started = Date.now();
+    expect((await hono.request(`/api/photo?u=${encodeURIComponent(U)}`)).status).toBe(400);
+    expect(Date.now() - started).toBeLessThan(2000);
+  });
   it("tells private addresses from public ones", () => {
     for (const a of ["127.0.0.1", "10.1.2.3", "172.16.0.1", "192.168.0.1", "169.254.1.1", "0.0.0.0", "::1", "fe80::1", "fc00::1", "::ffff:127.0.0.1"]) expect(isPrivateAddress(a)).toBe(true);
     for (const a of ["93.184.216.34", "8.8.8.8", "2606:4700::1111"]) expect(isPrivateAddress(a)).toBe(false);

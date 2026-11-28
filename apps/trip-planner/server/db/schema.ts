@@ -42,6 +42,7 @@ export const bookings = sqliteTable("bookings", {
   // source: chat | email | pnr
   source: text("source").notNull().default("chat"),
   note: text("note"),
+  changed_at: text("changed_at"),                     // the source's own time (a mail's, a calendar event's), ISO; empty when made in the app
 });
 
 /** The geocode cache: every answer, hit or miss, so a place is asked once. */

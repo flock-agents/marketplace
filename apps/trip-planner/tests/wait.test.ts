@@ -1,5 +1,6 @@
 import { describe, it, expect } from "bun:test";
 import { waitingWord, isWaiting, ANSWER_DEADLINE_MIN } from "../src/pages/wait";
+import { ANSWER_DEADLINE_MIN as SERVER_DEADLINE_MIN } from "../server/route/deadline";
 
 describe("waitingWord", () => {
   it("has the owner's word for each of the six buttons", () => {
@@ -17,6 +18,7 @@ describe("isWaiting", () => {
   const at = (s: number) => new Date(Date.parse(sent) + s * 1000);
   it("waits until the deadline", () => {
     expect(ANSWER_DEADLINE_MIN).toBe(10);
+    expect(ANSWER_DEADLINE_MIN).toBe(SERVER_DEADLINE_MIN);
     expect(isWaiting(sent, null, at(599))).toBe(true);
     expect(isWaiting(sent, null, at(600))).toBe(false);
   });
