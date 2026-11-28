@@ -3,8 +3,8 @@ import { eq, and } from "drizzle-orm";
 import type { Kit } from "@flock/app-kit";
 import { activities, search_runs } from "./schema";
 import { readBrief } from "./brief";
-import { stopData, activityRows, itemsOn, otherDaysOf, type ActivityRow } from "../days/data";
-import { placements } from "../days/place";
+import { activityRows, routeRowsOf, type ActivityRow } from "../days/data";
+import { firstPlace, placedSaid, resolveStop, stopPoints } from "../days/ideas";
 
 export const SUGGEST_ACTIVITIES_INTENT = "suggest-activities";
 export const SUGGESTIONS_API = "/api/activities/suggestions";
@@ -48,13 +48,19 @@ export async function suggestActivities(kit: Pick<Kit, "db">, deps: ActivityDeps
   return { ok: true };
 }
 
-/** Add the agent's suggestions as `suggested`, skipping names already present (any status). */
-export async function addActivitySuggestions(kit: Db, deps: Pick<ActivityDeps, "geocode">, rawItems: unknown[], by: string, stopId?: string): Promise<{ added: number; skipped: number; invalid: number }> {
+/**
+ * Add the agent's suggestions as `suggested`, skipping names already present (any status). Each is placed in the days of its
+ * stop: `stopId` when given, else the stop worked out from the idea (the trip's only stop, the stop its place names, or the
+ * one within 50 km). One with no stop, or no free place, waits under "Ideas not placed yet". The reply says where they went.
+ */
+export async function addActivitySuggestions(kit: Db, deps: Pick<ActivityDeps, "geocode">, rawItems: unknown[], by: string, stopId?: string): Promise<{ added: number; skipped: number; invalid: number; placed: number; unplaced: number; said: string }> {
   const have = new Set((kit.db.select({ name: activities.name }).from(activities).all() as { name: string }[]).map((a) => a.name.toLowerCase()));
-  let added = 0, skipped = 0, invalid = 0;
-  const stop = stopId ? stopData(kit, stopId) : null;
-  const stay = stop?.stay?.lat != null && stop.stay.lng != null ? { lat: stop.stay.lat, lng: stop.stay.lng } : null;
-  const onList: ActivityRow[] = stop ? activityRows(kit) : [];
+  let added = 0, skipped = 0, invalid = 0, unplaced = 0;
+  const rows = routeRowsOf(kit);
+  const given = stopId && rows.some((r) => r.id === stopId && r.type === "stop") ? stopId : null;
+  const points = given ? new Map() : await stopPoints(rows, deps.geocode);
+  const onList: ActivityRow[] = activityRows(kit);
+  const placedIn = new Map<string, number>();
   for (const raw of rawItems) {
     const p = SuggestionItem.safeParse(raw);
     if (!p.success) { invalid++; continue; }
@@ -63,22 +69,19 @@ export async function addActivitySuggestions(kit: Db, deps: Pick<ActivityDeps, "
     have.add(name.toLowerCase());
     let geo: { lat: number; lng: number } | null = null;
     try { geo = (await deps.geocode?.(place ?? name)) ?? null; } catch { geo = null; }
-    // Placed with the first choice the app's placement code gives, on the first day of the stop that has one; none: left unplaced.
-    let at: { day: string; start: string; end: string } | null = null;
-    if (stop) {
-      const draft: ActivityRow = { id: "new", name, lat: geo?.lat ?? null, lng: geo?.lng ?? null, duration_min: duration_min ?? null, opening: opening ?? null, ticket: ticket ?? null };
-      for (const d of stop.days) {
-        const first = placements(draft, d, null, itemsOn(onList, d), stay, otherDaysOf(onList, stop.days, d))[0];
-        if (first && !first.replaces) { at = { day: first.day ?? d, start: first.start, end: first.end }; break; }
-      }
-    }
+    const draft: ActivityRow = { id: "new", name, place: place ?? null, lat: geo?.lat ?? null, lng: geo?.lng ?? null, duration_min: duration_min ?? null, opening: opening ?? null, ticket: ticket ?? null };
+    const sid = given ?? resolveStop(rows, points, draft);
+    // Placed with the first choice the app's placement code gives, on the first day of the stop that has one; none: left in the list.
+    const at = sid ? firstPlace(kit, draft, sid, onList) : null;
     const row = kit.db.insert(activities).values({ name, place: place ?? null, why, lat: geo?.lat ?? null, lng: geo?.lng ?? null, source: "agent", status: "suggested", updated_by: by,
-      duration_min: duration_min ?? null, opening: opening ? JSON.stringify(opening) : null, ticket: ticket ?? null, offers: offers?.length ? JSON.stringify(offers) : null, day: at?.day ?? null, start: at?.start ?? null, end: at?.end ?? null, stop_id: stop?.stop.id ?? null } as any).returning().get() as { id: string };
-    if (at) onList.push({ id: row.id, name, lat: geo?.lat ?? null, lng: geo?.lng ?? null, duration_min: duration_min ?? null, status: "suggested", stop_id: stop?.stop.id ?? null, ...at });
+      duration_min: duration_min ?? null, opening: opening ? JSON.stringify(opening) : null, ticket: ticket ?? null, offers: offers?.length ? JSON.stringify(offers) : null, day: at?.day ?? null, start: at?.start ?? null, end: at?.end ?? null, stop_id: sid } as any).returning().get() as { id: string };
+    if (at && sid) { onList.push({ ...draft, id: row.id, status: "suggested", stop_id: sid, ...at }); placedIn.set(sid, (placedIn.get(sid) ?? 0) + 1); }
+    else unplaced++;
     kit.emitChange("activities", row.id, "insert", by);
     added++;
   }
-  return { added, skipped, invalid };
+  const placed = rows.filter((r) => r.type === "stop" && placedIn.has(r.id)).map((r) => ({ city: r.place ?? "this stop", n: placedIn.get(r.id)! }));
+  return { added, skipped, invalid, placed: added - unplaced, unplaced, said: placedSaid(placed, unplaced, added) };
 }
 
 /** True when the latest finished stay search is older than the latest approved activity, so it should be run again. */

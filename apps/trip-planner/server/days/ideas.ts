@@ -1,0 +1,122 @@
+// Ideas (things to do the agent suggested) and the stop they belong to. An idea sent with no stop_id is given its stop here:
+// a one-stop trip's stop, else the stop its place names, else the stop within 50 km of it. It is then placed in that stop's
+// days as the placement code says. What cannot be placed shows under its city as "Ideas not placed yet".
+import { and, eq, isNull } from "drizzle-orm";
+import type { Kit } from "@flock/app-kit";
+import { activities } from "../search/schema";
+import { kmBetween, type Point } from "../search/travel";
+import type { RouteRow } from "../route/types";
+import { activityRows, itemsOn, otherDaysOf, routeRowsOf, stopData, type ActivityRow } from "./data";
+import { placements } from "./place";
+
+export const NEAR_KM = 50;
+export type Geocode = (q: string) => Promise<Point | null>;
+type Db = Pick<Kit, "db" | "emitChange">;
+type Idea = { name: string; place?: string | null; lat?: number | null; lng?: number | null };
+
+const stopsOf = (rows: RouteRow[]) => rows.filter((r) => r.type === "stop" && r.place);
+
+/** Each stop's point, from the app's geocoder (cached there); a stop it cannot find has none. */
+export async function stopPoints(rows: RouteRow[], geocode?: Geocode): Promise<Map<string, Point>> {
+  const out = new Map<string, Point>();
+  if (!geocode) return out;
+  for (const s of stopsOf(rows)) {
+    try { const p = await geocode(s.place!); if (p) out.set(s.id, p); } catch { /* no point for it */ }
+  }
+  return out;
+}
+
+const pointOf = (a: Idea): Point | null => (a.lat != null && a.lng != null ? { lat: a.lat, lng: a.lng } : null);
+const words = (s: string) => s.toLowerCase();
+
+/** The stop an idea belongs to: the trip's only stop; the stop its place or name names; the stop within 50 km; else null. */
+export function resolveStop(rows: RouteRow[], points: Map<string, Point>, a: Idea): string | null {
+  const stops = stopsOf(rows);
+  if (stops.length === 1) return stops[0].id;
+  const text = words(`${a.place ?? ""} ${a.name}`);
+  const named = stops.filter((s) => new RegExp(`\\b${words(s.place!).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`).test(text));
+  if (named.length === 1) return named[0].id;
+  const p = pointOf(a);
+  if (!p) return null;
+  const near = stops.filter((s) => points.has(s.id)).map((s) => ({ id: s.id, km: kmBetween(p, points.get(s.id)!) })).sort((x, y) => x.km - y.km)[0];
+  return near && near.km <= NEAR_KM ? near.id : null;
+}
+
+/** The city an idea with no stop shows under: the nearest one (any distance), else the first. */
+export function shownUnder(rows: RouteRow[], points: Map<string, Point>, a: Idea): string | null {
+  const stops = stopsOf(rows);
+  const p = pointOf(a);
+  const near = p ? stops.filter((s) => points.has(s.id)).map((s) => ({ id: s.id, km: kmBetween(p, points.get(s.id)!) })).sort((x, y) => x.km - y.km)[0] : undefined;
+  return near?.id ?? stops[0]?.id ?? null;
+}
+
+/** The first free place the placement code gives in the stop's days, trying the emptiest day first (so several ideas spread
+ *  over the stay instead of filling one day), or null. `onList` is what is on the days already. */
+export function firstPlace(kit: Pick<Kit, "db">, a: ActivityRow, stopId: string, onList: ActivityRow[]): { day: string; start: string; end: string } | null {
+  const stop = stopData(kit, stopId);
+  if (!stop) return null;
+  const stay = stop.stay?.lat != null && stop.stay.lng != null ? { lat: stop.stay.lat, lng: stop.stay.lng } : null;
+  // Only the stop's full days: the placement code does not know arrival and departure times, so on a travel day it could
+  // put an idea before the arrival or across check-out. The person can still add one to a travel day themselves.
+  const full = stop.days.slice(1, -1);
+  const order = [...full].sort((a, b) => itemsOn(onList, a).length - itemsOn(onList, b).length || a.localeCompare(b));
+  for (const d of order) {
+    const first = placements(a, d, null, itemsOn(onList, d), stay, otherDaysOf(onList, full, d))[0];
+    if (first && !first.replaces && full.includes(first.day ?? d)) return { day: first.day ?? d, start: first.start, end: first.end };
+  }
+  return null;
+}
+
+const sampleIds = (kit: Pick<Kit, "flagSamples">, rows: ActivityRow[]) => new Set(kit.flagSamples("activities", rows as any[]).filter((r) => r._sample).map((r) => r.id));
+
+/**
+ * Ideas the agent sent before they were given a stop (suggested, no stop, no day): each gets its stop and, when one is free,
+ * a place in its days. Written once: a resolved idea has its stop from then on, so it is never placed again by the app, and
+ * nothing the person placed (it has a day) or sent back to the list (it has its stop) is touched. Sample ideas are left.
+ */
+export async function placeWaiting(kit: Db & Pick<Kit, "flagSamples">, geocode?: Geocode, by = "app"): Promise<number> {
+  const waiting = kit.db.select().from(activities).where(and(eq(activities.status, "suggested"), isNull(activities.stop_id), isNull(activities.day))).all() as ActivityRow[];
+  if (!waiting.length) return 0;
+  const samples = sampleIds(kit, waiting);
+  const rows = routeRowsOf(kit);
+  const points = await stopPoints(rows, geocode);
+  const onList = activityRows(kit);
+  let n = 0;
+  for (const a of waiting) {
+    if (samples.has(a.id)) continue;
+    const stopId = resolveStop(rows, points, a);
+    if (!stopId) continue;
+    const at = firstPlace(kit, { ...a, opening: onList.find((x) => x.id === a.id)?.opening ?? null }, stopId, onList);
+    kit.db.update(activities).set({ stop_id: stopId, ...(at ?? {}), updated_at: new Date().toISOString(), updated_by: by } as any).where(eq(activities.id, a.id)).run();
+    if (at) onList.push({ ...a, ...at, stop_id: stopId });
+    kit.emitChange("activities", a.id, "update", by);
+    n++;
+  }
+  return n;
+}
+
+/** The ideas shown under one city as "Ideas not placed yet": suggested or kept, not on a day, this city's (by their stop, or
+ *  shown under it when they have none). Sample ideas never show. */
+export async function ideasFor(kit: Pick<Kit, "db" | "flagSamples">, stopId: string, geocode?: Geocode) {
+  const rows = routeRowsOf(kit);
+  const loose = activityRows(kit).filter((a) => !a.day && (a.status === "suggested" || a.status === "kept"));
+  if (!loose.length) return [];
+  const samples = sampleIds(kit, loose);
+  const onRoute = (id?: string | null) => !!id && rows.some((r) => r.type === "stop" && r.id === id);
+  const needPoints = loose.some((a) => !onRoute(a.stop_id));
+  const points = needPoints ? await stopPoints(rows, geocode) : new Map<string, Point>();
+  return loose
+    .filter((a) => !samples.has(a.id) && (onRoute(a.stop_id) ? a.stop_id : shownUnder(rows, points, a)) === stopId)
+    .map((a) => ({ id: a.id, name: a.name, ...(a.place && { place: a.place }), ...(a.why && { why: a.why }), state: a.status === "kept" ? "kept" as const : "suggested" as const }));
+}
+
+/** The reply to suggest_activities: how many were placed and where, and how many wait in the list. */
+export function placedSaid(placed: { city: string; n: number }[], unplaced: number, added: number): string {
+  if (!added) return "Nothing new to add: every idea is already on the list.";
+  const parts = placed.filter((p) => p.n > 0);
+  const where = parts.map((p, i) => (i === 0 ? `${p.n} on the days in ${p.city}` : `${p.n} in ${p.city}`));
+  const list = where.length > 1 ? `${where.slice(0, -1).join(", ")} and ${where.at(-1)}` : where[0];
+  const rest = unplaced ? `${unplaced} ${unplaced === 1 ? "is" : "are"} under 'Ideas not placed yet'` : "";
+  if (!list) return `${rest[0].toUpperCase()}${rest.slice(1)} in Places & days.`;
+  return `Placed ${list}${rest ? `; ${rest}` : ""}.`;
+}

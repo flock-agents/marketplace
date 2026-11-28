@@ -59,7 +59,8 @@ describe("activity suggestions", () => {
     const { json, rows } = await boot({ geocode: async (q) => { asked.push(q); return q === "Eravikulam" ? { lat: 10.2, lng: 77.05 } : null; } });
     await json("/api/activities/suggestions", { items: [{ name: "Eravikulam walk", place: "Eravikulam", why: "a" }, { name: "Cafe", why: "b" }] });
     const got = await rows();
-    expect(asked).toEqual(["Eravikulam", "Cafe"]);
+    // The route's stops are looked up too (to give each idea its stop); then each idea once.
+    expect(asked.filter((q) => !["Budapest", "Prague", "Amsterdam", "Paris"].includes(q))).toEqual(["Eravikulam", "Cafe"]);
     expect(got.find((r) => r.name === "Eravikulam walk")).toMatchObject({ lat: 10.2, lng: 77.05 });
     expect(got.find((r) => r.name === "Cafe").lat).toBeNull();
   });
@@ -131,6 +132,6 @@ describe("the agent finds things to do", () => {
     await json("/api/activities/suggestions", { items: [{ name: "Kolukkumalai sunrise jeep", place: "Kolukkumalai", why: "Sunrise over the hills." }] });
     expect((await rows()).find((r) => r.name === "Kolukkumalai sunrise jeep")).toMatchObject({ lat: 1, lng: 2 });
     // The brief's save asked for the trip's own point first (for the app's distances).
-    expect(asked).toEqual(["Munnar", "Kolukkumalai"]);
+    expect(asked.filter((q) => !["Budapest", "Prague", "Amsterdam", "Paris"].includes(q))).toEqual(["Munnar", "Kolukkumalai"]);
   });
 });

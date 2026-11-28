@@ -38,7 +38,7 @@ const searchDeps: SearchDeps = {
 };
 searchRoutes(flock.hono, kit, searchDeps);
 routeRoutes(flock.hono, kit, { intent: searchDeps.intent, now: searchDeps.now, model: searchDeps.model });
-daysRoutes(flock.hono, kit, { intent: searchDeps.intent });
+daysRoutes(flock.hono, kit, { intent: searchDeps.intent, geocode: searchDeps.geocode });
 // The Map tab: the route's places from the geocoder, and OpenStreetMap tiles fetched and kept by the app (the page may load
 // images only from the app itself).
 mapRoutes(flock.hono, kit, geo);

@@ -12,9 +12,10 @@ import { logChange } from "../route/ops";
 import { who } from "../route/routes";
 import { dayLines } from "./lines";
 import { placements, type Part, type Placement } from "./place";
+import { ideasFor, placeWaiting, type Geocode } from "./ideas";
 import { activityRows, itemsOn, otherDaysOf, stopData, stopOfDay, stopForActivity, type ActivityRow } from "./data";
 
-export interface DaysDeps { now?: () => Date; intent?: (name: string, payload: Record<string, unknown>) => Promise<unknown> }
+export interface DaysDeps { now?: () => Date; intent?: (name: string, payload: Record<string, unknown>) => Promise<unknown>; geocode?: Geocode }
 
 const PARTS = new Set(["morning", "afternoon", "evening"]);
 const DATE = /^\d{4}-\d{2}-\d{2}$/, TIME = /^\d{2}:\d{2}$/;
@@ -56,9 +57,11 @@ export function daysRoutes(hono: Hono<any>, kit: Kit, deps: DaysDeps = {}) {
     } catch { return no("The agent didn't answer; try again.", 502); }
   };
 
-  hono.get("/api/days/:stopId", (c) => {
+  hono.get("/api/days/:stopId", async (c) => {
     const d = stopData(kit, c.req.param("stopId"));
     if (!d) return c.json(no("There is no such stop on the route.", 404).body, 404);
+    // Ideas sent before they were given a stop get one, and a place in its days, once.
+    try { await placeWaiting(kit, deps.geocode); } catch (e) { console.warn("[days] placing waiting ideas failed:", (e as Error).message); }
     const all = activityRows(kit);
     const lines: Array<Record<string, any>> = dayLines({ stopId: d.stop.id, rows: d.rows, tripStart: d.tripStart, tripEnd: d.tripEnd, stay: d.stay, activities: all as any });
     const clashes = activityClashes(kit);
@@ -83,7 +86,12 @@ export function daysRoutes(hono: Hono<any>, kit: Kit, deps: DaysDeps = {}) {
       out.push({ type: "day", id: `${d.stop.id}:gone:${a.id}`, title: heading(a.day), caption: `no longer in ${d.stop.place ?? "this stop"}` });
       out.push(decorate({ type: "activity", id: a.id, time: a.start, ...(a.end && { end: a.end }), title: a.name, state: "set", booked: a.booked }));
     }
-    return c.json({ stop: { id: d.stop.id, place: d.stop.place, from: d.from, to: d.to }, lines: out });
+    const ideas = (await ideasFor(kit, d.stop.id, deps.geocode)).map((i) => {
+      const a = all.find((x) => x.id === i.id) as any;
+      const offers = a ? offersOf(a) : [];
+      return { ...i, ...(offers.length && { offers }) };
+    });
+    return c.json({ stop: { id: d.stop.id, place: d.stop.place, from: d.from, to: d.to }, lines: out, ideas });
   });
 
   // Person writes: change_log only, nothing wakes the agent.
