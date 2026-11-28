@@ -62,6 +62,19 @@ describe("row buttons ask the agent", () => {
     expect(row.deadline_at).toBe("2026-10-01T10:10:00.000Z");
   });
 
+  it("find on a row still searching says so, and sends nothing again", async () => {
+    const t = await boot();
+    expect((await t.send("POST", `/api/route/${t.legs[0].id}/find`)).status).toBe(200);
+    const res = await t.send("POST", `/api/route/${t.legs[0].id}/find`);
+    expect(res.status).toBe(409);
+    expect(((await res.json()) as any).say).toBe("Still searching. Options will show here.");
+    expect(t.sent).toHaveLength(1);
+    t.set(t.legs[0].id, { status: "book" }); t.set(t.legs[1].id, { status: "done" });
+    const bud = t.stop("Budapest");
+    expect((await t.send("POST", `/api/route/${bud.id}/find`)).status).toBe(200);
+    expect(((await (await t.send("POST", `/api/route/${bud.id}/find`)).json()) as any).say).toBe("Still searching. Stays will show here.");
+  });
+
   it("find on a stay whose legs are chosen sends find-stays with its dates", async () => {
     const t = await boot();
     t.set(t.legs[0].id, { status: "book" }); t.set(t.legs[1].id, { status: "done" });

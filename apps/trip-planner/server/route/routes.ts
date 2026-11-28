@@ -183,6 +183,8 @@ export function routeRoutes(hono: Hono<any>, kit: Kit, deps: RouteDeps = {}) {
     // A chosen option the agent found no seller for may be searched again: the row keeps its choice, and what is found lands beside it.
     const chosenNoSellers = row.status === "book" && !!row.chosen_id && (rowOptions(kit, rows)[row.id] ?? []).some((o) => o.id === row.chosen_id && o.offers.length === 0);
     const status = chosenNoSellers ? row.status : step(row, rows, { kind: "find" });
+    // A find already running says so; only a row that has a choice is told to change it first.
+    if (row.status === "searching") return c.json(no(row.type === "leg" ? "Still searching. Options will show here." : "Still searching. Stays will show here.").body, 409);
     if (status === row.status && !chosenNoSellers) return c.json(no("This row already has a choice; change it first.").body, 409);
     const { from, to } = tripSpan(rows);
     if (!from || !to) return c.json(no("The route has no dates yet.").body, 409);
