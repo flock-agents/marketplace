@@ -3,6 +3,7 @@ import { Button, Empty, ErrorCard, Page, Skeleton, kitFetch, useChat, useToast }
 import { dMon } from "../../server/format";
 import { useApi } from "./shared";
 import { BookCard } from "./BookCard";
+import { AskButton } from "./WaitButton";
 import { bookAside, choiceLabel, cityTabs, cityTitleCard, clashOf, dayCards, dayGroups, ideaActions, slotWindow, stopDays, type ApiLine, type DayCard, type Idea } from "./days-model";
 import { CardImage, TripCard } from "./TripCard";
 import { photoSrc } from "./photo";
@@ -14,7 +15,7 @@ type Choice = { day?: string; start: string; end: string; replaces?: string };
 const PARTS = [{ id: "morning", label: "Morning" }, { id: "afternoon", label: "Afternoon" }, { id: "evening", label: "Evening" }] as const;
 
 /** One idea not on a day yet: drawn dashed like a suggestion, with Add to a day (pick a day and part of it), Keep, Swap, Remove. */
-function IdeaCard({ idea, stop, lines, call }: { idea: Idea; stop: CityDays["stop"]; lines: ApiLine[]; call: (path: string, body?: unknown, done?: string) => Promise<unknown> }) {
+function IdeaCard({ idea, stop, lines, call, signal }: { signal: string; idea: Idea; stop: CityDays["stop"]; lines: ApiLine[]; call: (path: string, body?: unknown, done?: string) => Promise<unknown> }) {
   const [adding, setAdding] = useState(false);
   const days = stopDays(stop.from, stop.to);
   const [day, setDay] = useState(days[1]?.day ?? days[0]?.day ?? stop.from);
@@ -32,7 +33,7 @@ function IdeaCard({ idea, stop, lines, call }: { idea: Idea; stop: CityDays["sto
       {acts.includes("add") ? <Button size="sm" variant="soft" icon="plus" onClick={() => { setAdding(!adding); setTaken(null); }}>Add to a day</Button> : null}
       {acts.includes("keep") ? <Button size="sm" variant="soft" icon="check" onClick={() => call(`activities/${id}/keep`)}>Keep</Button> : null}
       {acts.includes("remove") ? <Button size="sm" variant="soft" onClick={() => call(`activities/${id}/remove`)}>Remove</Button> : null}
-      {acts.includes("ideas") ? <Button size="sm" variant="soft" icon="sparkles" onClick={() => call(`activities/${id}/swap`, {}, "Asked for another")}>Ideas</Button> : null}
+      {acts.includes("ideas") ? <AskButton action="ideas" size="sm" variant="soft" icon="sparkles" signal={signal} ask={() => call(`activities/${id}/swap`, {}, "Asked for another")}>Ideas</AskButton> : null}
     </>
   );
   return (
@@ -79,10 +80,12 @@ function CityTimeline({ stopId, view, pickView }: { stopId: string; view: "list"
     if (busy) return;
     setBusy(true);
     try { const r = await post(path, body); if (done) toast.show({ message: done, tone: "success" }); await refetch(); return r; }
-    catch (e) { toast.show({ message: sayOf(e), tone: "danger" }); }
+    catch (e) { toast.show({ message: sayOf(e), tone: "danger" }); return false; }
     finally { setBusy(false); }
   };
   const ideas = data.ideas ?? [];
+  /** What the agent's answer changes on this page: a waiting button ends when it differs from what it was at the ask. */
+  const sig = JSON.stringify([lines, ideas]);
   const where = stop.place ?? "this stop";
   const lineOf = (id: string) => lines.find((l) => l.id === id);
 
@@ -95,7 +98,7 @@ function CityTimeline({ stopId, view, pickView }: { stopId: string; view: "list"
       return (
         <>
           <Button size="sm" variant="soft" icon="plus" onClick={() => openChat({ message: `Add something in ${where}${w ? ` on ${dMon(w.day)}` : ""} at ${c.time.split(" → ")[0]}` })}>Add something</Button>
-          {w ? <Button size="sm" variant="soft" icon="sparkles" onClick={() => call(`days/${encodeURIComponent(stop.id)}/ideas`, w, "Asked for ideas")}>Ideas</Button> : null}
+          {w ? <AskButton action="ideas" size="sm" variant="soft" icon="sparkles" signal={sig} ask={() => call(`days/${encodeURIComponent(stop.id)}/ideas`, w, "Asked for ideas")}>Ideas</AskButton> : null}
         </>
       );
     }
@@ -105,7 +108,7 @@ function CityTimeline({ stopId, view, pickView }: { stopId: string; view: "list"
       <>
         <Button size="sm" variant="soft" icon="check" onClick={() => call(`activities/${id}/keep`)}>Keep</Button>
         <Button size="sm" variant="soft" onClick={() => call(`activities/${id}/remove`)}>Remove</Button>
-        <Button size="sm" variant="soft" icon="sparkles" onClick={() => call(`activities/${id}/swap`, {}, "Asked for another")}>Ideas</Button>
+        <AskButton action="ideas" size="sm" variant="soft" icon="sparkles" signal={sig} ask={() => call(`activities/${id}/swap`, {}, "Asked for another")}>Ideas</AskButton>
       </>
     );
   };
@@ -126,7 +129,7 @@ function CityTimeline({ stopId, view, pickView }: { stopId: string; view: "list"
       <>
         {a.state === "no_answer" ? <p className="tp-detail tp-asking">No answer yet.</p> : null}
         <BookCard picks={a.picks} what={l.type === "activity" ? l.title : ""}
-          onBook={(seller) => call(`activities/${encodeURIComponent(l.id)}/book`, { seller }, "Asked the agent to book it")} />
+          signal={sig} onBook={(seller) => call(`activities/${encodeURIComponent(l.id)}/book`, { seller }, "Asked the agent to book it")} />
       </>
     );
   };
@@ -170,7 +173,7 @@ function CityTimeline({ stopId, view, pickView }: { stopId: string; view: "list"
       {view === "list" && ideas.length ? (
         <section className="tp-ideas" aria-label="Ideas not placed yet">
           <h3>Ideas not placed yet</h3>
-          <ul>{ideas.map((i) => <IdeaCard key={i.id} idea={i} stop={stop} lines={lines} call={call} />)}</ul>
+          <ul>{ideas.map((i) => <IdeaCard key={i.id} idea={i} stop={stop} lines={lines} call={call} signal={sig} />)}</ul>
         </section>
       ) : null}
     </>

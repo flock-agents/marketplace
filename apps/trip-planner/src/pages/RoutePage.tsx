@@ -4,6 +4,8 @@ import { Timeline, modeIcon } from "./Timeline";
 import { RouteMap } from "./RouteMap";
 import { Button, ErrorCard, Page, Skeleton, kitFetch, useApp, useChat } from "../flock/ui";
 import { useApi } from "./shared";
+import { AskButton } from "./WaitButton";
+import type { WaitAction } from "./wait";
 import { confirmLead, confirmLines, findAsk as findAskOf, firstOpenId, legDate, noAnswerAsk, noneFoundAsk, noSellersAsk, splitOptions, timelineItems, tripSubtitle, tripTitle, type NeedsYes, type OptionCard, type StopSpans, type TimelineItem, type ViewOption, type ViewRow } from "./route-model";
 
 interface RouteData { rows: ViewRow[]; stops: StopSpans; options: Record<string, ViewOption[]> }
@@ -16,8 +18,8 @@ const TABLES = ["route_rows", "candidates", "bookings"];
 const sayOf = (e: unknown) => ((e as { body?: { say?: string } })?.body?.say) || (e as Error)?.message || "Something went wrong";
 const post = (path: string, body?: unknown) => kitFetch<Reply>(path, { method: "POST", ...(body !== undefined && { body: JSON.stringify(body) }) });
 
-function AskRow({ text, button, onAsk }: { text: string; button: string; onAsk: () => void }) {
-  return <div className="tp-ask"><span className="tp-detail">{text}</span><Button size="sm" variant="app" icon="sparkles" onClick={onAsk}>{button}</Button></div>;
+function AskRow({ text, button, action, signal, onAsk }: { text: string; button: string; action: WaitAction; signal: string; onAsk: () => Promise<unknown> | void }) {
+  return <div className="tp-ask"><span className="tp-detail">{text}</span><AskButton action={action} signal={signal} size="sm" variant="app" icon="sparkles" ask={onAsk}>{button}</AskButton></div>;
 }
 
 const VIEW_KEY = "tp-route-view";
@@ -58,7 +60,7 @@ export function RoutePage() {
       const r = await post(`route/${encodeURIComponent(rowId)}/${path}`, body);
       if (!r.ok && r.needsConfirm) setPending({ rowId, what: what ?? "choose", candidateId, clashes: r.clashes });
       else { setPending(null); await refetch(); }
-    } catch (e) { setRefusal({ rowId, say: sayOf(e) }); }
+    } catch (e) { setRefusal({ rowId, say: sayOf(e) }); return false; }
     finally { setBusy(false); }
   };
   const choose = (rowId: string, candidateId: string, confirm = false) => act(rowId, "choose", { candidate_id: candidateId, ...(confirm && { confirm: true }) }, "choose", candidateId);
@@ -74,11 +76,14 @@ export function RoutePage() {
     </div>
   ) : null;
 
+  /** What a row's answer changes: its status, its options, its none-found note. A waiting button ends when it differs. */
+  const signalOf = (row: ViewRow) => JSON.stringify([row.status, (options[row.id] ?? []).map((o) => o.id), row.none_found ?? null]);
   const optionCard = (row: ViewRow, o: OptionCard) => (
     <TripCard key={o.id} size="option" image={o.image} icon={row.type === "leg" ? modeIcon(o.mode ?? row.mode) : undefined} title={o.title} subtitle={o.subtitle}
       description={o.description} tone={o.clash ? "risk" : "default"}
-      actions={<Button size="sm" variant={o.action === "Book" ? "app" : "soft"} disabled={busy}
-        onClick={() => (o.action === "Book" ? act(row.id, "book", { seller: o.seller }) : choose(row.id, o.id))}>{o.action}</Button>} />
+      actions={o.action === "Book"
+        ? <AskButton action="book" size="sm" variant="app" signal={signalOf(row)} ask={() => act(row.id, "book", { seller: o.seller })}>{o.action}</AskButton>
+        : <Button size="sm" variant="soft" disabled={busy} onClick={() => choose(row.id, o.id)}>{o.action}</Button>} />
   );
   /** Options found for dates the row no longer has: shown faded, to look at, never to choose. */
   const oldCards = (list: ViewOption[]) => {
@@ -107,8 +112,8 @@ export function RoutePage() {
       <div className="tp-body">
         {row.status === "later" && !isLeg ? <p className="tp-detail">Stays are searched once the legs in and out are chosen: rooms depend on the dates.</p> : null}
         {opts.length ? <div className="tp-options">{opts.map((o) => optionCard(row, o))}</div> : null}
-        {row.status === "options" && opts.length ? <div><button type="button" className="tp-more" onClick={find}>Find more</button></div> : null}
-        {ask ? <AskRow text={ask.text} button={ask.button} onAsk={find} /> : null}
+        {row.status === "options" && opts.length ? <div><AskButton action="more" size="sm" variant="ghost" signal={signalOf(row)} ask={find}>Find more</AskButton></div> : null}
+        {ask ? <AskRow text={ask.text} button={ask.button} action={isLeg ? "find" : "stays"} signal={signalOf(row)} onAsk={find} /> : null}
         {row.status === "clash" ? <div className="tp-ask"><Button size="sm" variant="app" icon="sparkles" onClick={() => act(row.id, "fix", {})}>Ask the agent to fix</Button>{changeBtn}</div> : null}
         {row.status === "book" || row.status === "done" || (row.status === "no_answer" && row.chosen_id) ? <div>{changeBtn}</div> : null}
         {oldCards(list)}

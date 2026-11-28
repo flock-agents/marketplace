@@ -1,9 +1,10 @@
 import { useState } from "react";
 import { Button, Card } from "../flock/ui";
 import { bookButtonText } from "./route-model";
+import { AskButton } from "./WaitButton";
 
 /** The seller pick list and the one button that asks the agent to book there (the agent books it itself; no link out). */
-export function BookCard({ picks, what, onBook, onChange }: { picks: { seller: string; price: string }[]; what: string; onBook: (seller: string) => void; onChange?: () => void }) {
+export function BookCard({ picks, what, onBook, onChange, signal = "" }: { picks: { seller: string; price: string }[]; what: string; onBook: (seller: string) => Promise<unknown> | void; signal?: string; onChange?: () => void }) {
   const [pick, setPick] = useState(0);
   const at = picks[pick];
   return (
@@ -17,7 +18,7 @@ export function BookCard({ picks, what, onBook, onChange }: { picks: { seller: s
           ))}
         </div>
       ) : null}
-      {at ? <Button size="sm" variant="app" icon="sparkles" onClick={() => onBook(at.seller)}>{bookButtonText(at)}</Button> : null}
+      {at ? <AskButton action="book" size="sm" variant="app" icon="sparkles" signal={signal} ask={() => onBook(at.seller)}>{bookButtonText(at)}</AskButton> : null}
     </Card>
   );
 }
