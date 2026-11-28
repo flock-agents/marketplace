@@ -54,10 +54,11 @@ describe("route table and ops", () => {
   });
   it("set_route refuses nights that overrun the trip end, with a say line", async () => {
     const { ops, ctx, send, route } = await boot();
+    const before = (await route()).rows; // the sample route
     const r = await ops.set_route({ ...EUROPE, stops: [{ place: "Budapest", nights: 3 }, { place: "Prague", nights: 3 }] } as any, ctx) as any;
     expect(r.code).toBe("APP_REFUSED");
     expect(r.error).toBe("The nights add up to more than the trip: Budapest 3, Prague 3 is 6, the trip has 5.");
-    expect((await route()).rows).toEqual([]);
+    expect((await route()).rows).toEqual(before);
     const bad = await send("POST", "/api/route", { start: { place: "A", date: "2026-10-28" }, stops: [], end: { place: "A", date: "2026-10-20" } });
     expect(bad.status).toBe(400);
     expect(((await bad.json()) as any).say).toBeString();

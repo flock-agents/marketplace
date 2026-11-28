@@ -7,6 +7,8 @@ import { mountKit } from "@flock/app-kit";
 import * as schema from "./db/schema";
 import { seed } from "./db/seed";
 import { SETTINGS, PRIVATE_TABLES, SERVER_COLUMNS } from "./db/constants";
+import { OPERATION_NAMES } from "./agentOps";
+import { existsSync, readFileSync, readdirSync, statSync } from "fs";
 
 const boot = async () => {
   const hono = new Hono();
@@ -35,5 +37,40 @@ describe("trip planner data", () => {
     expect(rows.length).toBeGreaterThanOrEqual(6);
     expect(rows.every((r) => r._sample === true)).toBe(true);
     for (const k of ["flight", "stay", "activity"]) expect(rows.map((r) => r.kind)).toContain(k);
+  });
+});
+
+// The manifest says what the agent can call: it must match the code, both ways.
+const root = join(import.meta.dir, "..");
+const json = (f: string) => JSON.parse(readFileSync(join(root, f), "utf8"));
+const sources = (dir: string): string[] => readdirSync(dir).flatMap((n) => { const p = join(dir, n); return statSync(p).isDirectory() ? sources(p) : /\.ts$/.test(n) && !/\.test\.ts$/.test(n) ? [p] : []; });
+
+describe("the manifest", () => {
+  const app = json("flock.app.json");
+  it("declares every operation the app answers, and answers every operation it declares", () => {
+    const declared = app.agentInterface.operations.map((o: { name: string }) => o.name).sort();
+    expect(declared).toEqual([...OPERATION_NAMES].sort());
+    for (const n of ["set_route", "change_route", "changes_since", "row_booked", "add_candidates", "activity_booked", "suggest_activities"]) expect(declared).toContain(n);
+  });
+  it("declares every intent the server sends", () => {
+    const code = sources(join(root, "server")).map((f) => readFileSync(f, "utf8")).join("\n");
+    const sent = new Set([...code.matchAll(/\bask\("([a-z-]+)"/g), ...code.matchAll(/_INTENT = "([a-z-]+)"/g)].map((m) => m[1]));
+    const declared = app.agentInterface.intents.map((i: { name: string }) => i.name);
+    expect([...sent].sort()).toEqual(expect.arrayContaining(["find-options", "find-stays", "book", "fix-clash", "ideas", "swap", "fit-in", "search-site", "tell-person"]));
+    for (const n of sent) expect(declared).toContain(n);
+    for (const n of declared) expect([...sent]).toContain(n);
+  });
+  it("has the three tabs Route, Places & days and Bookings, and no old page", () => {
+    expect(app.pages).toEqual(["route", "days", "bookings"]);
+    expect(app.labels).toMatchObject({ "nav.route": "Route", "nav.days": "Places & days", "nav.bookings": "Bookings" });
+    expect(Object.keys(app.labels).filter((k) => /itinerary|map|shortlist/.test(k))).toEqual([]);
+  });
+  it("is one version everywhere: 0.3.0, needing Flock 0.25.0", () => {
+    // The assembled copy the server tests run in holds only flock.app.json; in the package the other three are checked too.
+    for (const f of ["flock.app.json", "flock.marketplace.json", "catalog.json", "CHANGELOG.md"]) {
+      if (!existsSync(join(root, f))) { expect(f).not.toBe("flock.app.json"); continue; }
+      if (f === "CHANGELOG.md") { expect(readFileSync(join(root, f), "utf8")).toMatch(/^## 0\.3\.0$/m); continue; }
+      expect([f, json(f).version, json(f).minFlockVersion ?? "0.25.0"]).toEqual([f, "0.3.0", "0.25.0"]);
+    }
   });
 });

@@ -1,19 +1,17 @@
 {
   "name": "trip-planner",
-  "version": "0.2.0",
-  "description": "One trip, planned: flights, trains, stays and things to do on an itinerary and a map, with the bookings behind them. Opens with a Munnar trip in December as samples: give samples for any other trip.",
+  "version": "0.3.0",
+  "description": "One trip, planned as a route: places and the ways between them, stays and things to do day by day, with the bookings behind them. Opens with a Europe route as a sample: give samples for any other trip.",
   "objects": [
     "plane"
   ],
   "labels": {
-    "nav.itinerary": "Itinerary",
-    "nav.map": "Map",
+    "nav.route": "Route",
+    "nav.days": "Places & days",
     "nav.bookings": "Bookings",
-    "nav.shortlist": "Options",
-    "title.itinerary": "Itinerary",
-    "title.map": "Map",
-    "title.bookings": "Bookings",
-    "title.shortlist": "Options"
+    "title.route": "Route",
+    "title.days": "Places & days",
+    "title.bookings": "Bookings"
   },
   "tables": {
     "stops": {
@@ -149,6 +147,62 @@
           "required": false,
           "nullable": false,
           "default": "suggested"
+        },
+        "day": {
+          "type": "string",
+          "required": false,
+          "nullable": true
+        },
+        "start": {
+          "type": "string",
+          "required": false,
+          "nullable": true
+        },
+        "end": {
+          "type": "string",
+          "required": false,
+          "nullable": true
+        },
+        "duration_min": {
+          "type": "integer",
+          "required": false,
+          "nullable": true
+        },
+        "opening": {
+          "type": "string",
+          "required": false,
+          "nullable": true
+        },
+        "ticket": {
+          "type": "string",
+          "required": false,
+          "nullable": true
+        },
+        "booked": {
+          "type": "string",
+          "required": false,
+          "nullable": true
+        },
+        "offers": {
+          "type": "string",
+          "required": false,
+          "nullable": true
+        },
+        "booking_at": {
+          "type": "string",
+          "required": false,
+          "nullable": true
+        },
+        "booking_seller": {
+          "type": "string",
+          "required": false,
+          "nullable": true
+        },
+        "booking_id": {
+          "type": "string",
+          "required": false,
+          "nullable": true,
+          "note": "metadata only (foreign keys are off); the server sets it"
         }
       }
     }

@@ -1,5 +1,6 @@
 import type { BunSQLiteDatabase } from "drizzle-orm/bun-sqlite";
 import { stops, activities } from "./schema";
+import { setRoute } from "../route/ops";
 
 type Stop = typeof stops.$inferInsert;
 const exact = { coord: "exact" } as const;
@@ -26,11 +27,15 @@ export const sampleStops = (): Stop[] => [
     place: "Kochi Airport", lat: 10.152, lng: 76.4019, to_place: "Bengaluru Airport", to_lat: 13.1986, to_lng: 77.7066, number: "6E 7146", ...exact },
 ];
 
+/** The sample route: Europe in four stops, built through the same code the agent's set_route uses (no change-log entry: it is not the person's edit). */
+export const sampleRoute = { start: { place: "Home", date: "2027-10-28" }, stops: [{ place: "Budapest", nights: 3 }, { place: "Prague", nights: 3 }, { place: "Amsterdam", nights: 3 }, { place: "Paris", nights: 3 }], end: { place: "Home", date: "2027-11-10" } };
+
 /** One second apart and all in the past, so the rows keep this order instead of tying on created_at. */
 export const staggered = <T extends object>(rows: T[], from = new Date()) =>
   rows.map((r, i) => ({ ...r, created_at: new Date(from.getTime() - (rows.length - i) * 1000).toISOString() }));
 
 export async function seed(db: BunSQLiteDatabase<any>) {
+  setRoute({ db, sqlite: (db as any).$client, emitChange: () => {} } as any, sampleRoute, "agent", "app", { log: false });
   await db.insert(stops).values(staggered(sampleStops()));
   await db.insert(activities).values(staggered([
     { name: "Tea Museum", place: "Tea Museum, Munnar", lat: 10.0866, lng: 77.0629, source: "family", status: "approved" },

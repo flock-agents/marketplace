@@ -1,0 +1,68 @@
+import { describe, it, expect } from "bun:test";
+import { mkdtempSync } from "fs";
+import { join } from "path";
+import { tmpdir } from "os";
+import { Hono } from "hono";
+import { mountKit } from "@flock/app-kit";
+import * as schema from "../db/schema";
+import { SETTINGS, PRIVATE_TABLES, SERVER_COLUMNS } from "../db/constants";
+import { migrateOldCopy } from "./migrate";
+import { routeView } from "./ops";
+import { changeRoute } from "./ops";
+
+// An installed 0.2.0 copy: no route yet, the old timeline stops, a brief, and options found by a run.
+const oldCopy = async () => {
+  const hono = new Hono();
+  const kit = await mountKit({ hono, env: { appId: "t", dataDir: mkdtempSync(join(tmpdir(), "trip-migrate-")), apiUrl: null, token: null, agent: null } },
+    { schema, settings: SETTINGS, privateTables: PRIVATE_TABLES, serverColumns: SERVER_COLUMNS, dbFile: ":memory:", appName: "T" });
+  const db = kit.db as any;
+  const booking = (ref: string, kind: string) => db.insert(schema.bookings).values({ provider: "P", ref, key: `p:${ref}`, kind }).returning().get().id as string;
+  const [bStay, bOut, bBack] = [booking("S1", "stay"), booking("F1", "flight"), booking("F2", "flight")];
+  db.insert(schema.brief).values({ place: "Varkala", start_date: "2026-12-10", end_date: "2026-12-16", adults: 2, from_place: "Bengaluru" }).run();
+  db.insert(schema.stops).values([
+    { day: "2026-12-10", time: "06:00", end_day: "2026-12-10", end_time: "07:30", kind: "flight", title: "BLR to TRV", place: "Bengaluru Airport", booking_id: bOut },
+    { day: "2026-12-10", time: "14:00", end_day: "2026-12-16", kind: "stay", title: "Cliff villa", place: "Varkala Beach", booking_id: bStay },
+    { day: "2026-12-16", time: "20:00", end_day: "2026-12-16", end_time: "21:30", kind: "flight", title: "TRV to BLR", place: "Trivandrum Airport", booking_id: bBack },
+  ]).run();
+  db.insert(schema.candidates).values([{ kind: "stay", name: "Cliff villa", run_id: "r1" }, { kind: "stay", name: "Sea house", run_id: "r1" }]).run();
+  return { kit, db, ids: { bStay, bOut, bBack } };
+};
+
+describe("migrating an installed copy to the route", () => {
+  it("a copy with stops and a brief for Varkala becomes start, leg, one stop, leg, end, with its bookings kept on the rows", async () => {
+    const { kit, db, ids } = await oldCopy();
+    const r = migrateOldCopy(kit as any);
+    expect(r).toEqual({ migrated: true, stops: ["Varkala"], booked: 3 });
+    const rows = routeView(kit as any);
+    expect(rows.map((x) => x.type === "leg" ? "leg" : `${x.type}:${x.place}`)).toEqual(["start:Bengaluru", "leg", "stop:Varkala", "leg", "end:Bengaluru"]);
+    expect(rows[0].depart_at).toBe("2026-12-10");
+    expect(rows[4].arrive_at).toBe("2026-12-16");
+    expect(rows[2].nights).toBe(6);
+    // Every booking sits on a row as done, and the old timeline still holds each link.
+    expect(rows.slice(1, 4).map((x) => [x.status, x.booking_id])).toEqual([["done", ids.bOut], ["done", ids.bStay], ["done", ids.bBack]]);
+    expect(rows[1]).toMatchObject({ mode: "fly", depart_at: "2026-12-10T06:00", arrive_at: "2026-12-10T07:30" });
+    expect((db.select().from(schema.stops).all() as any[]).map((s) => s.booking_id).sort()).toEqual([ids.bBack, ids.bOut, ids.bStay].sort());
+    // The old stay options attach to the stop.
+    const opts = db.select().from(schema.candidates).all() as any[];
+    expect(opts.every((c) => c.row_id === rows[2].id && c.for_dates === "2026-12-10|6")).toBe(true);
+    // The route is a normal route: a person's change goes through the usual code.
+    expect(changeRoute(kit as any, { op: "set_nights", stop: "Varkala", nights: 5 }, "agent", "t").ok).toBe(true);
+  });
+  it("running the migration twice changes nothing the second time", async () => {
+    const { kit, db } = await oldCopy();
+    migrateOldCopy(kit as any);
+    const snap = () => JSON.stringify([routeView(kit as any), db.select().from(schema.candidates).all(), db.select().from(schema.change_log).all().length]);
+    const before = snap();
+    expect(migrateOldCopy(kit as any)).toMatchObject({ migrated: false });
+    expect(snap()).toBe(before);
+  });
+  it("a route the agent has set is never replaced, and an empty new copy has nothing to migrate", async () => {
+    const { kit } = await oldCopy();
+    (kit.sqlite as any).prepare("INSERT INTO route_rows (id, seq, type, status, created_at, updated_at, updated_by) VALUES ('x', 1, 'start', 'todo', 'n', 'n', 'u')").run();
+    expect(migrateOldCopy(kit as any)).toEqual({ migrated: false, why: "has a route" });
+    const hono = new Hono();
+    const fresh = await mountKit({ hono, env: { appId: "t", dataDir: mkdtempSync(join(tmpdir(), "trip-migrate-")), apiUrl: null, token: null, agent: null } },
+      { schema, settings: SETTINGS, privateTables: PRIVATE_TABLES, serverColumns: SERVER_COLUMNS, dbFile: ":memory:", appName: "T" });
+    expect(migrateOldCopy(fresh as any)).toEqual({ migrated: false, why: "nothing old to migrate" });
+  });
+});

@@ -67,7 +67,7 @@ const insertRow = (kit: Db, seq: number, r: Partial<RouteRow>, by: string) => {
 };
 
 /** Replaces the whole skeleton: start, a todo leg between each pair of places, the stops, the end. */
-export function setRoute(kit: Db & Pick<Kit, "sqlite">, input: unknown, actor: "person" | "agent", by: string): { ok: true; said: string } | Refused {
+export function setRoute(kit: Db & Pick<Kit, "sqlite">, input: unknown, actor: "person" | "agent", by: string, opts: { log?: boolean } = {}): { ok: true; said: string } | Refused {
   const parsed = SetRouteInput.safeParse(input ?? {});
   if (!parsed.success) return { ok: false, say: firstSay(parsed.error) };
   const { start, stops, end } = parsed.data;
@@ -87,7 +87,7 @@ export function setRoute(kit: Db & Pick<Kit, "sqlite">, input: unknown, actor: "
     }
     insertRow(kit, ++seq, { type: "leg" }, by);
     insertRow(kit, ++seq, { type: "end", place: end.place, arrive_at: end.date }, by);
-    logChange(kit, actor, { op: "set_route", places: stops.map((s) => s.place), start: start.date, end: end.date }, by);
+    if (opts.log !== false) logChange(kit, actor, { op: "set_route", places: stops.map((s) => s.place), start: start.date, end: end.date }, by);
   })();
   return { ok: true, said: `Route saved: ${[start.place, ...stops.map((s) => s.place), end.place].join(" → ")}.` };
 }

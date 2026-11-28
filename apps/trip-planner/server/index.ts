@@ -7,6 +7,7 @@ import { SOON_ROUTINE, WATCH_ROUTINE, soonRoutine, watchRoutine } from "./watch"
 import { searchRoutes, type SearchDeps } from "./search/routes";
 import { routeRoutes } from "./route/routes";
 import { daysRoutes } from "./days/routes";
+import { migrateOldCopy } from "./route/migrate";
 import { finishDueRuns } from "./search/gather";
 import * as schema from "./db/schema";
 import { seed } from "./db/seed";
@@ -15,6 +16,8 @@ import { SETTINGS, PRIVATE_TABLES, SERVER_COLUMNS } from "./db/constants";
 // The app's operations for its agent (agentOps.ts): Flock relays the agent's calls to them.
 const flock = createFlockApp({ ops: agentOps(() => flock.hono) });
 const kit = await mountKit(flock, { schema, seed, settings: SETTINGS, privateTables: PRIVATE_TABLES, serverColumns: SERVER_COLUMNS });
+// A copy installed before the route (0.2.0 and earlier) gets its route from its old stops, once, right after the kit's schema push.
+migrateOldCopy(kit);
 const geo = createGeocoder({ db: kit.db });
 mountRoutes(flock.hono, kit, geo);
 resolveInBackground(kit, geo); // pins any stop still without coordinates; the sample trip is already exact, so this does nothing there
