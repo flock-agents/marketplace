@@ -212,3 +212,77 @@ describe("a find that found nothing (owner copy)", () => {
     expect(noneFoundAsk("", { button: "Find options" })).toEqual({ text: "No options found.", button: "Find options" });
   });
 });
+
+// ---- Task 2 (2026-11-29): the route as the approved timeline of cards ----
+import { timelineItems, firstOpenId, tripSubtitle, type ViewOption as VO } from "../src/pages/route-model";
+
+describe("timelineItems (Main.dc.html: Route · desktop List)", () => {
+  const sp = { bud: { from: "2026-06-02", to: "2026-06-05", nights: 3 }, prg: { from: "2026-06-05", to: "2026-06-08", nights: 3 } };
+  const o = (x: Partial<VO> & { id: string }): VO => ({ kind: "train", name: null, offers: [], trip: null, for_dates: null, stale: false, ...x });
+  const rj = o({ id: "c1", name: "RegioJet 1041", offers: [{ site: "regiojet.com", price_total: 58, currency: "EUR" }, { site: "omio", price_total: 61, currency: "EUR" }],
+    trip: { depart_at: "2026-06-05T07:40", arrive_at: "2026-06-05T14:20", duration_min: 400, stops: 0 }, chips: ["Prague keeps 3 nights"], chip_kinds: ["nights"] });
+  const nj = o({ id: "c2", name: "ÖBB Nightjet 476", offers: [{ site: "oebb.at", price_total: 72, currency: "EUR" }],
+    trip: { depart_at: "2026-06-04T22:10", arrive_at: "2026-06-05T06:30", duration_min: 500, stops: 0 }, chips: ["Budapest loses a night", "Clashes with the Danube cruise on Friday at 20:05"], chip_kinds: ["nights", "clash"] });
+  const hotel = o({ id: "h1", kind: "stay", name: "Hotel Moments", area: "Andrássy út", rating: 8.9, photo: "https://x.test/h.jpg", offers: [{ site: "booking.com", price_total: 420, currency: "EUR" }] });
+  const base: ViewRow[] = [
+    r({ id: "a", type: "start", place: "Bangalore" }),
+    r({ id: "l1", type: "leg", status: "done", mode: "fly", depart_at: "2026-06-02T02:10", arrive_at: "2026-06-02T12:35", chosen_id: "f1" }),
+    r({ id: "bud", type: "stop", place: "Budapest", nights: 3, status: "options", photo: "https://x.test/bud.jpg" }),
+    r({ id: "l2", type: "leg", status: "options" }),
+    r({ id: "prg", type: "stop", place: "Prague", nights: 3, status: "later" }),
+    r({ id: "z", type: "end", place: "Bangalore" }),
+  ];
+  const opts = { l1: [o({ id: "f1", kind: "flight", name: "Lufthansa LH 763", trip: { depart_at: "2026-06-02T02:10", arrive_at: "2026-06-02T12:35", duration_min: 835, stops: 1 }, offers: [{ site: "lufthansa.com", price_total: 768, currency: "EUR" }] })], l2: [rj, nj], bud: [hotel] };
+  const items = timelineItems(base, sp, opts);
+  const at = (id: string) => items.find((i) => i.id === id)!;
+
+  it('a leg with no option reads "No way chosen yet" and status "to choose"', () => {
+    const t = timelineItems(base.map((x) => (x.id === "l2" ? { ...x, status: "todo" as const } : x)), sp, {});
+    expect(t.find((i) => i.id === "l2")!.card).toMatchObject({ title: "Budapest to Prague", subtitle: "No way chosen yet", status: "to choose" });
+  });
+  it('a city card reads "3 nights · 2 – 5 Jun"', () => {
+    expect(at("bud")).toMatchObject({ kind: "city", card: { title: "Budapest", subtitle: "3 nights · 2 – 5 Jun", image: "/api/photo?u=https%3A%2F%2Fx.test%2Fbud.jpg" } });
+    expect(at("bud").left.date).toBe("Tue 2 Jun");
+  });
+  it('a booked leg shows its time in the left column and status "booked"', () => {
+    expect(at("l1").left).toEqual({ date: "Tue 2 Jun", time: "02:10" });
+    expect(at("l1").card.status).toBe("booked");
+    expect(at("l1").card.subtitle).toBe("Lufthansa LH 763 · 02:10 → 12:35");
+  });
+  it('leg option line: "RegioJet 1041 · €58" / "Train · 07:40 → 14:20" / "Direct, 6h 40m. Prague keeps 3 nights."', () => {
+    expect(at("l2").options![0]).toEqual({ id: "c1", title: "RegioJet 1041 · €58", subtitle: "Train · 07:40 → 14:20", description: "Direct, 6h 40m. Prague keeps 3 nights.", clash: false, action: "Choose", mode: "train" });
+  });
+  it("an option that clashes has clash true and its line says the clash", () => {
+    const n = at("l2").options![1];
+    expect(n.clash).toBe(true);
+    expect(n.description).toContain("Clashes with the Danube cruise on Friday at 20:05");
+  });
+  it('stay option: "Hotel Moments · €420" / "Andrássy út · 8.9"', () => {
+    expect(at("bud").options![0]).toMatchObject({ title: "Hotel Moments · €420", subtitle: "Andrássy út · 8.9", action: "Choose", image: "/api/photo?u=https%3A%2F%2Fx.test%2Fh.jpg" });
+  });
+  it('a chosen leg\'s options are its sellers with action "Book"', () => {
+    const t = timelineItems(base.map((x) => (x.id === "l2" ? { ...x, status: "book" as const, chosen_id: "c1", mode: "train" as const, depart_at: "2026-06-05T07:40", arrive_at: "2026-06-05T14:20" } : x)), sp, opts);
+    const l2 = t.find((i) => i.id === "l2")!;
+    expect(l2.card.status).toBe("to book");
+    expect(l2.options!.map((x) => [x.title, x.action])).toEqual([["regiojet.com · €58", "Book"], ["omio · €61", "Book"]]);
+  });
+  it("firstOpenId is the first row needing a decision", () => {
+    expect(firstOpenId(items)).toBe("l2");
+    expect(firstOpenId(timelineItems(base.map((x) => (x.status === "options" ? { ...x, status: "done" as const } : x)), sp, opts))).toBe(null);
+  });
+  it('no card text contains an uppercase eyebrow like "TRAIN ·"', () => {
+    for (const it of items) for (const t of [it.card.title, it.card.subtitle, ...(it.options ?? []).flatMap((x) => [x.title, x.subtitle])]) expect(t).not.toMatch(/\b[A-Z]{3,} ·/);
+  });
+  it("start and home are plain lines with the trip's first and last day", () => {
+    expect(at("a")).toMatchObject({ kind: "start", left: { date: "Tue 2 Jun" }, card: { title: "Bangalore" } });
+    expect(at("z")).toMatchObject({ kind: "home", left: { date: "Mon 8 Jun" } });
+  });
+});
+
+describe("tripSubtitle", () => {
+  it('reads "2 – 13 June · 2 adults · 11 nights"', () => {
+    const rs: ViewRow[] = [r({ id: "s1", type: "stop", place: "A" }), r({ id: "s2", type: "stop", place: "B" })];
+    expect(tripSubtitle(rs, { s1: { from: "2026-06-02", to: "2026-06-05", nights: 3 }, s2: { from: "2026-06-05", to: "2026-06-13", nights: 8 } }, 2)).toBe("2 – 13 June · 2 adults · 11 nights");
+    expect(tripSubtitle(rs, { s1: { from: "2026-10-28", to: "2026-10-31", nights: 3 }, s2: { from: "2026-10-31", to: "2026-11-03", nights: 3 } })).toBe("28 October – 3 November · 6 nights");
+  });
+});

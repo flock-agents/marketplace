@@ -1,14 +1,17 @@
 import type { RouteItem, RouteStatus } from "../flock/ui";
 import { dMon, hhmm } from "../../server/format";
 import type { RouteRow } from "../../server/route/types";
+import { photoSrc } from "./photo";
 
 /** A row as GET /api/route returns it. */
 export type ViewRow = RouteRow & { clash_say?: string };
 export type StopSpans = Record<string, { from: string; to: string; nights: number }>;
 /** An option as GET /api/route returns it for a row (chips come from the server). */
 export interface ViewOption {
-  id: string; kind: string; name: string | null; offers: { site: string; price_total: number }[];
-  trip: { depart_at?: string; arrive_at?: string; duration_min?: number } | null; for_dates: string | null; stale: boolean; chips?: string[]; chip_kinds?: ("nights" | "clash" | "warning")[];
+  id: string; kind: string; name: string | null; offers: { site: string; price_total: number; currency?: string }[];
+  trip: { depart_at?: string; arrive_at?: string; duration_min?: number; stops?: number } | null;
+  /** A stay's rating out of 10, its first photo link and its area, when the search has them. */
+  rating?: number | null; photo?: string | null; area?: string | null; for_dates: string | null; stale: boolean; chips?: string[]; chip_kinds?: ("nights" | "clash" | "warning")[];
 }
 
 /** Where the page opens, and the one row that reads amber: the first leg still to choose, else the first stay still to choose
@@ -156,3 +159,140 @@ export function confirmLead(items: NeedsYes[], what: "choose" | "change"): strin
 
 /** How many of an option's chips are clashes (they follow the nights chip), for the amber tone. */
 export const clashChipCount = (o: Pick<ViewOption, "chip_kinds">): number => (o.chip_kinds ?? []).filter((k) => k === "clash").length;
+
+// ---- The route as the approved timeline of cards (Main.dc.html) ----
+
+/** The one plain coloured word at a card's right. */
+export type StatusWord = "to choose" | "to book" | "booked" | "later";
+/** One option under an open card: same shape as a card, and its one action. */
+export interface OptionCard { mode?: RouteRow["mode"]; id: string; title: string; subtitle: string; description: string; clash: boolean; action: "Choose" | "Book"; image?: string | null; seller?: string }
+export interface TimelineItem {
+  id: string; kind: "start" | "home" | "leg" | "city";
+  /** The mono column: the day, and the time for a booked leg. */
+  left: { date: string; time?: string };
+  card: { title: string; subtitle: string; description: string; status?: StatusWord; image?: string | null; tone?: "risk" | "ok" | "default"; mode?: RouteRow["mode"]; n?: number };
+  options?: OptionCard[];
+}
+
+const WD = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const FULL_MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+/** "Tue 2 Jun". */
+const dayLabel = (d?: string) => (d && /^\d{4}-\d{2}-\d{2}/.test(d) ? `${WD[new Date(`${d.slice(0, 10)}T00:00:00Z`).getUTCDay()]} ${dMon(d)}` : "");
+const CURRENCY: Record<string, string> = { EUR: "€", USD: "$", GBP: "£", INR: "₹" };
+/** "€58", "₹4,200" (an offer with no currency is in rupees, as the search reports). */
+const money = (o: { price_total: number; currency?: string }) => {
+  const sym = CURRENCY[(o.currency ?? "INR").toUpperCase()];
+  const n = Math.round(o.price_total).toLocaleString(sym === "₹" || !sym ? "en-IN" : "en-GB");
+  return sym ? `${sym}${n}` : `${n} ${o.currency}`;
+};
+const cheapest = (o: Pick<ViewOption, "offers">) => [...o.offers].sort((a, b) => a.price_total - b.price_total)[0];
+const KIND_WORD: Record<string, string> = { flight: "Flight", train: "Train", bus: "Bus" };
+const times = (t: ViewOption["trip"]) => (t?.depart_at && t.arrive_at ? `${hhmm(t.depart_at)} → ${hhmm(t.arrive_at)}` : "");
+const sentence = (s: string) => (s && !/[.!?]$/.test(s) ? `${s}.` : s);
+
+function legOptionCard(o: ViewOption): OptionCard {
+  const best = cheapest(o);
+  const direct = o.trip?.stops === 0 ? "Direct" : typeof o.trip?.stops === "number" ? `${o.trip.stops} stop${o.trip.stops === 1 ? "" : "s"}` : "";
+  const mins = o.trip?.duration_min;
+  const lead = [direct, typeof mins === "number" && mins > 0 ? duration(mins) : ""].filter(Boolean).join(", ");
+  return {
+    id: o.id, title: [o.name ?? "Option", best && money(best)].filter(Boolean).join(" · "),
+    subtitle: [KIND_WORD[o.kind] ?? "", times(o.trip)].filter(Boolean).join(" · "),
+    description: [lead, ...(o.chips ?? [])].filter(Boolean).map(sentence).join(" "),
+    clash: (o.chip_kinds ?? []).includes("clash"), action: "Choose", mode: o.kind === "flight" ? "fly" : o.kind === "train" ? "train" : o.kind === "bus" ? "bus" : undefined,
+  };
+}
+function stayOptionCard(o: ViewOption): OptionCard {
+  const best = cheapest(o);
+  return {
+    id: o.id, title: [o.name ?? "Stay", best && money(best)].filter(Boolean).join(" · "),
+    subtitle: [o.area, typeof o.rating === "number" ? o.rating.toFixed(1) : ""].filter(Boolean).join(" · "),
+    description: sentence((o.chips ?? []).join(". ")), clash: (o.chip_kinds ?? []).includes("clash"), action: "Choose", image: photoSrc(o.photo),
+  };
+}
+/** A chosen option's sellers, cheapest first, each with Book. */
+const sellerCards = (o: ViewOption): OptionCard[] => [...o.offers].sort((a, b) => a.price_total - b.price_total)
+  .map((x) => ({ id: `${o.id}:${x.site}`, seller: x.site, title: `${x.site} · ${money(x)}`, subtitle: o.name ?? "", description: "", clash: false, action: "Book" as const, image: o.kind === "stay" ? photoSrc(o.photo) : null }));
+
+/** A row's status word on its card: only the next decision reads "to choose"; a clash reads "to choose" in its own tone. */
+function cardStatus(row: ViewRow, next: string | null): { status?: StatusWord; tone?: "risk" | "ok" } {
+  switch (row.status) {
+    case "todo": case "options": return row.id === next ? { status: "to choose" } : { status: "later" };
+    case "clash": return { status: "to choose", tone: "risk" };
+    case "book": case "booking": return { status: "to book" };
+    case "done": return { status: "booked", tone: "ok" };
+    default: return { status: "later" };
+  }
+}
+
+/** The state line a card's description slot carries while the row waits (owner-set wording, as before). */
+function stateLine(row: ViewRow, stops: StopSpans, isLeg: boolean, list: ViewOption[]): string {
+  switch (row.status) {
+    case "searching": return isLeg ? "Searching in progress. Options will show here." : "Searching in progress. Stays will show here.";
+    case "no_answer": return "No answer yet.";
+    case "booking": return "Booking in progress. The agent will ask you in the chat if it needs something.";
+    case "clash": return clashLine(row, stops);
+    case "book": return row.chosen_id && list.some((o) => o.id === row.chosen_id && !o.offers.length) ? "No sellers yet." : "";
+    default: return "";
+  }
+}
+
+/** The Route list: one item per row, start and home plain, legs and cities as cards, the open row's options under it. */
+export function timelineItems(rows: ViewRow[], stops: StopSpans, options: Record<string, ViewOption[]> = {}): TimelineItem[] {
+  const spans = rows.filter((r) => r.type === "stop").map((r) => stops[r.id]).filter(Boolean);
+  const next = firstOpen(rows);
+  let n = 0;
+  return rows.map((r, i): TimelineItem => {
+    if (r.type === "start" || r.type === "end") {
+      const day = r.type === "start" ? spans[0]?.from : spans[spans.length - 1]?.to;
+      return { id: r.id, kind: r.type === "start" ? "start" : "home", left: { date: dayLabel(day) }, card: { title: r.place ?? "", subtitle: "", description: "" } };
+    }
+    const list = options[r.id] ?? [];
+    const fresh = splitOptions(list).fresh;
+    const chosen = list.find((o) => o.id === r.chosen_id);
+    const st = cardStatus(r, next);
+    if (r.type === "stop") {
+      const s = stops[r.id];
+      const subtitle = s ? `${nightsWord(s.nights)} · ${range(s.from, s.to)}` : r.nights != null ? nightsWord(r.nights) : "";
+      const stayOpts = r.status === "options" ? fresh.map(stayOptionCard) : r.status === "book" && chosen ? sellerCards(chosen) : [];
+      return {
+        id: r.id, kind: "city", left: { date: dayLabel(s?.from) },
+        card: { title: r.place ?? "", subtitle: chosen && (r.status === "book" || r.status === "booking" || r.status === "done") ? `${subtitle} · ${chosen.name ?? ""}` : subtitle,
+          description: stateLine(r, stops, false, list), image: photoSrc(r.photo), n: ++n, ...st },
+        ...(stayOpts.length && { options: stayOpts }),
+      };
+    }
+    const from = rows[i - 1]?.place ?? "", to = rows[i + 1]?.place ?? "";
+    const picked = !!(r.mode && r.depart_at && r.arrive_at);
+    const legOpts = r.status === "options" ? fresh.map(legOptionCard) : r.status === "book" && chosen ? sellerCards(chosen) : [];
+    const best = chosen && cheapest(chosen);
+    const mins = chosen?.trip?.duration_min;
+    const chosenDesc = picked ? [typeof mins === "number" && mins > 0 ? duration(mins) : "", best ? money(best) : ""].filter(Boolean).join(" · ") : "";
+    return {
+      id: r.id, kind: "leg",
+      left: { date: dayLabel(r.depart_at ?? legDate(rows, i, stops)), ...(r.status === "done" && r.depart_at && { time: hhmm(r.depart_at) }) },
+      card: {
+        title: `${from} to ${to}`,
+        subtitle: picked ? [chosen?.name ?? MODE_WORD[r.mode!], `${hhmm(r.depart_at!)} → ${hhmm(r.arrive_at!)}`].join(" · ") : "No way chosen yet",
+        description: stateLine(r, stops, true, list) || chosenDesc, image: null, ...(picked && { mode: r.mode }), ...st,
+      },
+      ...(legOpts.length && { options: legOpts }),
+    };
+  });
+}
+
+/** The card open on load: the next decision (a row to choose), else the first one to book; none when all is settled. */
+export function firstOpenId(items: TimelineItem[]): string | null {
+  return (items.find((i) => i.card.status === "to choose" && i.card.tone !== "risk") ?? items.find((i) => i.card.status === "to book" && i.options?.length))?.id ?? null;
+}
+
+/** The header line: "2 – 13 June · 2 adults · 11 nights". */
+export function tripSubtitle(rows: ViewRow[], stops: StopSpans, adults?: number | null): string {
+  const spans = rows.filter((r) => r.type === "stop").map((r) => stops[r.id]).filter(Boolean);
+  if (!spans.length) return adults ? `${adults} adult${adults === 1 ? "" : "s"}` : "";
+  const a = spans[0].from, b = spans[spans.length - 1].to;
+  const m = (d: string) => FULL_MONTHS[Number(d.slice(5, 7)) - 1];
+  const dates = a.slice(5, 7) === b.slice(5, 7) ? `${Number(a.slice(8, 10))} – ${Number(b.slice(8, 10))} ${m(b)}` : `${Number(a.slice(8, 10))} ${m(a)} – ${Number(b.slice(8, 10))} ${m(b)}`;
+  const nights = spans.reduce((s, x) => s + x.nights, 0);
+  return [dates, adults ? `${adults} adult${adults === 1 ? "" : "s"}` : "", nightsWord(nights)].filter(Boolean).join(" · ");
+}

@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from "react";
-import { BookCard } from "./BookCard";
+import { TripCard } from "./TripCard";
+import { Timeline, modeIcon } from "./Timeline";
 import { RouteMap } from "./RouteMap";
-import { BigCard, Button, ErrorCard, Page, Route, Skeleton, kitFetch, useChat } from "../flock/ui";
-import { dMon } from "../../server/format";
+import { Button, ErrorCard, Page, Skeleton, kitFetch, useApp, useChat } from "../flock/ui";
 import { useApi } from "./shared";
-import { clashChipCount, clashLine, confirmLead, confirmLines, findAsk as findAskOf, firstOpen, legDate, nightsBar, noAnswerAsk, noneFoundAsk, noSellersAsk, routeItems, sellerPicks, splitOptions, type NeedsYes, type StopSpans, type ViewOption, type ViewRow } from "./route-model";
+import { confirmLead, confirmLines, findAsk as findAskOf, firstOpenId, legDate, noAnswerAsk, noneFoundAsk, noSellersAsk, splitOptions, timelineItems, tripSubtitle, type NeedsYes, type OptionCard, type StopSpans, type TimelineItem, type ViewOption, type ViewRow } from "./route-model";
 
 interface RouteData { rows: ViewRow[]; stops: StopSpans; options: Record<string, ViewOption[]> }
 /** What one row button's call said: done, or the person's confirm is needed first. */
@@ -20,11 +20,9 @@ function AskRow({ text, button, onAsk }: { text: string; button: string; onAsk: 
   return <div className="tp-ask"><span className="tp-detail">{text}</span><Button size="sm" variant="app" icon="sparkles" onClick={onAsk}>{button}</Button></div>;
 }
 
-const optionCaption = (o: ViewOption) => {
-  const best = sellerPicks(o)[0];
-  const at = o.trip?.depart_at ? dMon(o.trip.depart_at) + " " + o.trip.depart_at.slice(11, 16) : "";
-  return [at, best?.price].filter(Boolean).join(" · ");
-};
+const VIEW_KEY = "tp-route-view";
+const readView = (): "list" | "map" => { try { return localStorage.getItem(VIEW_KEY) === "map" ? "map" : "list"; } catch { return "list"; } };
+const saveView = (v: "list" | "map") => { try { localStorage.setItem(VIEW_KEY, v); } catch { /* no storage: the view just is not remembered */ } };
 
 export function RoutePage() {
   const { data, error, loading, refetch } = useApi<RouteData>("route", TABLES);
@@ -37,18 +35,19 @@ export function RoutePage() {
   /** The app's refusal of the last button, shown in the row it was for. */
   const [refusal, setRefusal] = useState<{ rowId: string; say: string } | null>(null);
   const opened = useRef(false);
+  const app = useApp();
+  const [view, setView] = useState<"list" | "map">(readView);
 
-  // One open row at a time: the first thing to choose, once, when the route first arrives.
+  // One open card at a time: the next decision, once, when the route first arrives.
   useEffect(() => {
-    if (data && !opened.current) { opened.current = true; setOpenId(firstOpen(data.rows)); }
+    if (data && !opened.current) { opened.current = true; setOpenId(firstOpenId(timelineItems(data.rows, data.stops, data.options))); }
   }, [data]);
 
   if (loading && !data) return <Page width="narrow" title="Route"><Skeleton /></Page>;
   if (error && !data) return <Page width="narrow" title="Route"><ErrorCard message={error} onRetry={refetch} /></Page>;
   if (!data) return null;
   const { rows, stops, options } = data;
-  const spans = Object.values(stops);
-  const span = spans.length ? `${dMon(spans[0].from)} → ${dMon(spans[spans.length - 1].to)} · ${spans.reduce((n, s) => n + s.nights, 0)} nights` : undefined;
+  const items = timelineItems(rows, stops, options);
 
   /** One call to the app; a clash needing the person's yes comes back as `needsConfirm`. */
   const act = async (rowId: string, path: string, body: unknown, what?: Pending["what"], candidateId?: string) => {
@@ -75,115 +74,72 @@ export function RoutePage() {
     </div>
   ) : null;
 
-  const card = (o: ViewOption, extra: { pick?: string; onPick?: (id: string) => void; label?: string } = {}) => (
-    <div key={o.id} className={`tp-opt tp-cl-${Math.min(clashChipCount(o), 5)}`}>
-      {extra.onPick
-        ? <BigCard as="button" chosen={o.id === extra.pick} faded={o.id !== extra.pick} onClick={() => extra.onPick!(o.id)} title={o.name ?? "Option"} caption={optionCaption(o)} chips={o.chips} />
-        : <BigCard as="button" disabled faded {...(extra.label !== "" && { label: extra.label ?? "for the old dates" })} title={o.name ?? "Option"} caption={optionCaption(o)} chips={o.chips} />}
-    </div>
+  const optionCard = (row: ViewRow, o: OptionCard) => (
+    <TripCard key={o.id} size="option" image={o.image} icon={row.type === "leg" ? modeIcon(o.mode ?? row.mode) : undefined} title={o.title} subtitle={o.subtitle}
+      description={o.description} tone={o.clash ? "risk" : "default"}
+      actions={<Button size="sm" variant={o.action === "Book" ? "app" : "soft"} disabled={busy}
+        onClick={() => (o.action === "Book" ? act(row.id, "book", { seller: o.seller }) : choose(row.id, o.id))}>{o.action}</Button>} />
   );
+  /** Options found for dates the row no longer has: shown faded, to look at, never to choose. */
+  const oldCards = (list: ViewOption[]) => {
+    const { stale } = splitOptions(list);
+    return stale.length ? <div className="tp-old"><p className="tp-detail">Found for the old dates</p>{stale.map((o) => <TripCard key={o.id} size="option" title={o.name ?? "Option"} />)}</div> : null;
+  };
 
-  const body = (it: { id: string }) => {
+  /** What an open card shows under it: its options (indented), its one ask, Change, the confirm. */
+  const body = (it: TimelineItem) => {
     const i = rows.findIndex((r) => r.id === it.id);
     const row = rows[i];
     if (!row) return null;
     const list = options[row.id] ?? [];
-    const { fresh, stale } = splitOptions(list);
-    const chosen = list.find((o) => o.id === row.chosen_id);
-    const oldCards = stale.length ? <div className="tp-options">{stale.map((o) => card(o))}</div> : null;
     const isLeg = row.type === "leg";
-    const stay = stops[row.id];
     const date = isLeg ? legDate(rows, i, stops) : undefined;
-    const findAsk = findAskOf({ isLeg, date, people, stay });
-    const what = chosen ? `${chosen.name ?? row.place ?? ""} · ${optionCaption(chosen)}` : "";
+    const findAsk = findAskOf({ isLeg, date, people, stay: stops[row.id] });
     const find = () => act(row.id, "find", {});
-    switch (row.status) {
-      // Options found before (a migrated copy, or a leg changed since) still show, to look at: a stay is chosen once its legs are.
-      case "later": return (
-        <div className="tp-body">
-          <p className="tp-detail">Stays are searched once the legs in and out are chosen: rooms depend on the dates.</p>
-          {fresh.length ? <div className="tp-options">{fresh.map((o) => card(o, { label: "" }))}</div> : null}
-          {oldCards}
-        </div>
-      );
-      case "todo": {
-        // The agent's find came back with nothing: what it said, and the same button to find again.
-        const ask = row.none_found != null ? noneFoundAsk(row.none_found, findAsk) : findAsk;
-        return <div className="tp-body"><AskRow text={ask.text} button={ask.button} onAsk={find} />{oldCards}</div>;
-      }
-      case "searching": return <div className="tp-body"><p className="tp-detail tp-asking">{isLeg ? "Searching in progress. Options will show here." : "Searching in progress. Stays will show here."}</p>{oldCards}</div>;
-      case "options": {
-        // Options for dates the row no longer has are shown as such and cannot be chosen: the row offers to find again.
-        if (!fresh.length) return <div className="tp-body"><AskRow text={findAsk.text} button={findAsk.button} onAsk={find} />{oldCards}</div>;
-        const pick = fresh.some((o) => o.id === shown[row.id]) ? shown[row.id] : fresh[0].id;
-        const picked = fresh.find((o) => o.id === pick);
-        return (
-          <div className="tp-body">
-            <div><Button size="sm" variant="soft" onClick={find}>Find more</Button></div>
-            <div className="tp-options">{fresh.map((o) => card(o, { pick, onPick: (id) => setShown({ ...shown, [row.id]: id }) }))}</div>
-            {oldCards}
-            {picked ? <div><Button variant="app" size="sm" onClick={() => choose(row.id, picked.id)}>Choose {picked.name ?? "this"}</Button></div> : null}
-            {confirmBar(row)}
-          </div>
-        );
-      }
-      case "book": case "no_answer":
-        if (row.status === "no_answer" && !chosen) { const again = noAnswerAsk(findAsk); return <div className="tp-body"><AskRow text={again.text} button={again.button} onAsk={find} />{oldCards}</div>; }
-        if (chosen && row.status === "book" && !sellerPicks(chosen).length) {
-          const ask = noSellersAsk(findAsk);
-          return <div className="tp-body"><p className="tp-detail">{what}</p><AskRow text={ask.text} button={ask.button} onAsk={find} /><div><Button size="sm" variant="ghost" onClick={() => change(row.id)}>Change</Button></div>{confirmBar(row)}</div>;
-        }
-        return chosen ? (
-          <div className="tp-body">
-            {row.status === "no_answer" ? <p className="tp-detail tp-asking">No answer yet.</p> : null}
-            <BookCard picks={sellerPicks(chosen)} what={what} onBook={(seller) => act(row.id, "book", { seller })} onChange={() => change(row.id)} />
-            {confirmBar(row)}
-          </div>
-        ) : null;
-      case "booking": return <p className="tp-detail tp-asking">Booking in progress. The agent will ask you in the chat if it needs something.</p>;
-      case "clash": return (
-        <div className="tp-body">
-          <div className="tp-clash">
-            <p className="tp-detail">{clashLine(row, stops)}</p>
-            <div className="tp-ask"><Button size="sm" variant="app" icon="sparkles" onClick={() => act(row.id, "fix", {})}>Ask the agent to fix</Button><Button size="sm" variant="ghost" onClick={() => change(row.id)}>Change</Button></div>
-          </div>
-          {confirmBar(row)}
-        </div>
-      );
-      case "done": return (
-        <div className="tp-body">
-          <p className="tp-detail">{chosen ? `${what} · booked` : "Booked"}</p>
-          <div><Button size="sm" variant="ghost" onClick={() => change(row.id)}>Change</Button></div>
-          {confirmBar(row)}
-        </div>
-      );
-    }
+    const opts = it.options ?? [];
+    const changeBtn = <Button size="sm" variant="ghost" onClick={() => change(row.id)}>Change</Button>;
+    let ask: { text: string; button: string } | null = null;
+    if (row.status === "todo") ask = row.none_found != null ? noneFoundAsk(row.none_found, findAsk) : findAsk;
+    else if (row.status === "options" && !opts.length) ask = findAsk;
+    else if (row.status === "no_answer") ask = row.chosen_id ? null : noAnswerAsk(findAsk);
+    else if (row.status === "book" && !opts.length && row.chosen_id) ask = noSellersAsk(findAsk);
+    return (
+      <div className="tp-body">
+        {row.status === "later" && !isLeg ? <p className="tp-detail">Stays are searched once the legs in and out are chosen: rooms depend on the dates.</p> : null}
+        {opts.length ? <div className="tp-options">{opts.map((o) => optionCard(row, o))}</div> : null}
+        {row.status === "options" && opts.length ? <div><button type="button" className="tp-more" onClick={find}>Find more</button></div> : null}
+        {ask ? <AskRow text={ask.text} button={ask.button} onAsk={find} /> : null}
+        {row.status === "no_answer" && row.chosen_id ? <div className="tp-ask"><span className="tp-detail">No answer yet.</span><Button size="sm" variant="app" onClick={() => act(row.id, "book", {})}>Book again</Button></div> : null}
+        {row.status === "clash" ? <div className="tp-ask"><Button size="sm" variant="app" icon="sparkles" onClick={() => act(row.id, "fix", {})}>Ask the agent to fix</Button>{changeBtn}</div> : null}
+        {row.status === "book" || row.status === "done" || (row.status === "no_answer" && row.chosen_id) ? <div>{changeBtn}</div> : null}
+        {oldCards(list)}
+        {confirmBar(row)}
+        {refusal?.rowId === row.id ? <p className="tp-detail tp-clash" role="alert">{refusal.say}</p> : null}
+      </div>
+    );
   };
 
-  /** A pin opens its stop's row, as tapping the row does, and brings the row into view. */
+  /** A pin opens its city in the list, as tapping its card does. */
   const openFromMap = (id: string) => {
     setPending(null);
     setOpenId(id);
+    setView("list");
     requestAnimationFrame(() => document.querySelector(`[data-row="${CSS.escape(id)}"]`)?.scrollIntoView({ block: "nearest", behavior: "smooth" }));
   };
+  const pickView = (v: "list" | "map") => { setView(v); saveView(v); };
 
   return (
-    <Page width="wide" title="Route" subtitle={span}>
-      <div className="tp-route-layout">
-      <div className="tp-route-col">
-      <div className="tp-nights" aria-label="Nights per city">
-        {nightsBar(rows, stops).map((c, i) => (
-          <div key={c.id} className={`tp-night tp-night-${i % 4}${c.draft ? " tp-night-draft" : ""}`} style={{ flexGrow: Math.max(c.n, 1) }} title={`${c.city}, ${c.n} nights`}>
-            {/* On a phone the segment shows the stop's number on the route instead of its name: no cut-off names. */}
-            <b>{c.city}</b><i className="tp-night-num" aria-hidden="true">{i + 1}</i><span>{c.n}n</span>
-          </div>
-        ))}
-      </div>
-      <Route items={routeItems(rows, stops, options)} openId={openId} onToggle={(id) => { setPending(null); setOpenId(openId === id ? null : id); }} body={(it) => <>{body(it)}{refusal?.rowId === it.id ? <p className="tp-detail tp-clash" role="alert">{refusal.say}</p> : null}</>} />
-      <div className="tp-add"><Button size="sm" variant="soft" icon="plus" onClick={() => openChat({ message: "Add a stop to the trip" })}>+ Add a stop</Button></div>
-      </div>
-      <RouteMap rows={rows} openId={openId} onPick={openFromMap} />
-      </div>
+    <Page width="narrow" title={app.name ?? "Route"} subtitle={tripSubtitle(rows, stops, people)}
+      actions={<div role="group" aria-label="View" className="tp-seg">
+        <button type="button" aria-pressed={view === "list"} onClick={() => pickView("list")}>List</button>
+        <button type="button" aria-pressed={view === "map"} onClick={() => pickView("map")}>Map</button>
+      </div>}>
+      {view === "map" ? <RouteMap rows={rows} openId={openId} onPick={openFromMap} /> : (
+        <>
+          <Timeline items={items} openId={openId} onToggle={(id) => { setPending(null); setOpenId(openId === id ? null : id); }} body={body} />
+          <div className="tp-add"><Button size="sm" variant="soft" icon="plus" onClick={() => openChat({ message: "Add a stop to the trip" })}>Add a stop</Button></div>
+        </>
+      )}
     </Page>
   );
 }

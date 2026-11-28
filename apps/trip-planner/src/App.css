@@ -80,3 +80,69 @@
 .tp-idea b { font-weight: 600; color: var(--ink); overflow-wrap: anywhere; }
 .tp-idea-acts, .tp-idea-pick { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .tp-select { padding: 6px 10px; border: 1px solid var(--line); border-radius: var(--radius-pill); background: var(--surface-2); color: var(--ink); font: 14px var(--body); max-width: 100%; }
+
+/* Route list (Main.dc.html): a mono date column, a rail, then cards of one shape (image, title, subtitle, description). */
+.tp-seg { display: inline-flex; padding: 3px; gap: 2px; border-radius: 999px; background: var(--surface); border: 1px solid var(--line-2); }
+.tp-seg button { font: 500 14px var(--body, inherit); border: 0; border-radius: 999px; padding: 7px 16px; cursor: pointer; background: transparent; color: var(--ink); }
+.tp-seg button[aria-pressed="true"] { background: var(--ink); color: var(--bg); }
+.tp-timeline { display: flex; flex-direction: column; gap: 12px; }
+.tp-tl-row { display: grid; grid-template-columns: 84px 24px minmax(0, 1fr); gap: 0 14px; }
+.tp-tl-date { font-family: var(--mono); font-size: 13px; color: var(--ink-2); text-align: right; padding-top: 18px; text-transform: uppercase; line-height: 1.4; white-space: nowrap; }
+.tp-tl-start .tp-tl-date, .tp-tl-home .tp-tl-date { padding-top: 4px; }
+.tp-tl-city .tp-tl-date { padding-top: 16px; }
+.tp-tl-rail { position: relative; display: flex; justify-content: center; }
+.tp-tl-rail::before { content: ""; position: absolute; top: -12px; bottom: -12px; width: 2px; background: var(--line-2); }
+.tp-tl-start .tp-tl-rail::before { top: 8px; }
+.tp-tl-home .tp-tl-rail::before { bottom: auto; height: 20px; }
+.tp-tl-rail-next::before { background: var(--ua-soft); }
+.tp-mark { position: relative; box-sizing: border-box; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 600; color: var(--bg); }
+.tp-mark-end { margin-top: 6px; width: 12px; height: 12px; background: var(--ink); }
+.tp-mark-leg { margin-top: 20px; width: 10px; height: 10px; background: var(--surface); border: 2px solid var(--ink-4); }
+.tp-mark-next { border-color: var(--ua); }
+.tp-mark-city { margin-top: 14px; width: 24px; height: 24px; background: var(--ink); }
+.tp-tl-body { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.tp-tl-end { padding: 2px 0; font-size: 18px; font-weight: 600; }
+.tp-tl-open { margin-left: 20px; padding-left: 16px; border-left: 2px solid var(--line-2); }
+.tp-card-wrap { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.tp-card { appearance: none; text-align: left; font: inherit; color: inherit; width: 100%; display: flex; align-items: stretch; padding: 0; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-lg); overflow: hidden; }
+button.tp-card { cursor: pointer; }
+button.tp-card:hover { border-color: var(--line-2); }
+.tp-card-open { border-color: var(--line-2); }
+.tp-card-dashed { border-style: dashed; border-color: var(--ua); }
+.tp-card-img { position: relative; flex: none; width: 72px; min-height: 76px; background: var(--tint-2); color: var(--ink-3); display: flex; align-items: center; justify-content: center; overflow: hidden; }
+.tp-card-img img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; }
+.tp-card-city .tp-card-img { width: 150px; min-height: 112px; }
+.tp-card-option { align-items: center; }
+.tp-card-option .tp-card-img { width: 96px; min-height: 84px; align-self: stretch; background: var(--tint); }
+.tp-card-text { flex: 1; min-width: 0; padding: 14px 16px; display: flex; flex-direction: column; gap: 3px; }
+.tp-card-option .tp-card-text { padding: 12px 14px; gap: 2px; }
+.tp-card-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+.tp-card-title { font-size: 17px; line-height: 1.15; font-weight: 600; letter-spacing: -0.015em; }
+.tp-card-city .tp-card-title { font-size: 22px; }
+.tp-card-option .tp-card-title { font-size: 16px; letter-spacing: 0; }
+.tp-card-sub { font-size: 15px; color: var(--ink-2); }
+.tp-card-option .tp-card-sub { font-size: 14px; }
+.tp-card-desc { font-size: 14px; line-height: 1.45; color: var(--ink-3); }
+.tp-card-option .tp-card-desc { font-size: 13px; }
+.tp-card-desc.tp-risk { color: var(--risk); }
+.tp-status { font-size: 13px; font-weight: 500; white-space: nowrap; }
+.tp-card-actions { padding: 0 14px; flex: none; }
+.tp-route-page .tp-options, .tp-tl-open .tp-options { display: flex; flex-direction: column; gap: 8px; }
+.tp-more { align-self: flex-start; font: 500 14px var(--body, inherit); border: 0; background: none; color: var(--ink-2); padding: 6px 0; cursor: pointer; }
+.tp-old { display: flex; flex-direction: column; gap: 6px; opacity: .6; }
+.tp-timeline + .tp-add { padding: 16px 0 0 122px; }
+@media (max-width: 600px) {
+  .tp-tl-row { grid-template-columns: 44px 14px minmax(0, 1fr); gap: 0 8px; }
+  .tp-tl-date { font-size: 10.5px; white-space: normal; }
+  .tp-card-img { width: 44px; min-height: 0; }
+  .tp-card-city .tp-card-img { width: 76px; min-height: 84px; }
+  .tp-card-city .tp-card-title { font-size: 19px; }
+  .tp-card-text { padding: 12px; }
+  .tp-card-head { gap: 8px; }
+  .tp-card-title { min-width: 0; overflow-wrap: anywhere; }
+  .tp-card-option { flex-wrap: wrap; }
+  .tp-card-option .tp-card-img { display: none; }
+  .tp-card-option .tp-card-actions { width: 100%; padding: 0 12px 12px; display: flex; justify-content: flex-end; }
+  .tp-tl-open { margin-left: 2px; padding-left: 10px; }
+  .tp-timeline + .tp-add { padding-left: 66px; }
+}

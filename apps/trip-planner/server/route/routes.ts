@@ -27,7 +27,9 @@ export interface RouteDeps {
 /** How long the agent has to answer a Find or a Book before the row reads no_answer. */
 export const ANSWER_DEADLINE_MIN = 10;
 
-type Option = { chips?: string[]; chip_kinds?: ("nights" | "clash" | "warning")[]; id: string; kind: string; name: string | null; offers: { site: string; price_total: number; url: string }[]; trip: any; for_dates: string | null; stale: boolean };
+/** A candidate's first photo link (photos is JSON: https strings, older rows {url}). */
+const firstPhoto = (raw: string | null): string | null => { const p = parse<unknown[]>(raw, [])[0]; const u = typeof p === "string" ? p : (p as { url?: string } | undefined)?.url; return typeof u === "string" && /^https?:\/\//.test(u) ? u : null; };
+type Option = { rating?: number | null; photo?: string | null; chips?: string[]; chip_kinds?: ("nights" | "clash" | "warning")[]; id: string; kind: string; name: string | null; offers: { site: string; price_total: number; url: string }[]; trip: any; for_dates: string | null; stale: boolean };
 
 /** Who wrote: an agent op carries x-flock-agent (agentOps.ts); anything else is the person. */
 export const who = (get: (n: string) => string | undefined): { actor: "person" | "agent"; by: string } => {
@@ -83,7 +85,7 @@ function rowOptions(kit: Kit, rows: RouteRow[]): Record<string, Option[]> {
   const out: Record<string, Option[]> = {};
   const dates = new Map(rows.map((r) => [r.id, currentDates(rows, r)]));
   const all = kit.db.select().from(candidates).where(and(isNotNull(candidates.row_id), ne(candidates.state, "dropped"))).orderBy(sql`rowid`).all() as any[];
-  for (const c of all) (out[c.row_id] ??= []).push({ id: c.id, kind: c.kind, name: c.name, offers: parse(c.offers, []), trip: parse(c.trip, null), for_dates: c.for_dates, stale: !!c.stale || (dates.has(c.row_id) && c.for_dates !== dates.get(c.row_id)) });
+  for (const c of all) (out[c.row_id] ??= []).push({ id: c.id, kind: c.kind, name: c.name, offers: parse(c.offers, []), trip: parse(c.trip, null), rating: c.rating ?? null, photo: firstPhoto(c.photos), for_dates: c.for_dates, stale: !!c.stale || (dates.has(c.row_id) && c.for_dates !== dates.get(c.row_id)) });
   return out;
 }
 
