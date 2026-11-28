@@ -7,8 +7,10 @@ import { mountKit } from "@flock/app-kit";
 import { eq } from "drizzle-orm";
 import * as schema from "../db/schema";
 import { SETTINGS, PRIVATE_TABLES, SERVER_COLUMNS } from "../db/constants";
+import varkala from "./fixtures/varkala-old-stops.json";
 import { migrateOldCopy } from "./migrate";
 import { routeView } from "./ops";
+import { currentDates } from "./nights";
 import { changeRoute } from "./ops";
 
 // An installed 0.2.0 copy: no route yet, the old timeline stops, a brief, and options found by a run.
@@ -35,7 +37,7 @@ describe("migrating an installed copy to the route", () => {
     const r = migrateOldCopy(kit as any);
     expect(r).toEqual({ migrated: true, stops: ["Varkala"], booked: 3 });
     const rows = routeView(kit as any);
-    expect(rows.map((x) => x.type === "leg" ? "leg" : `${x.type}:${x.place}`)).toEqual(["start:Bengaluru", "leg", "stop:Varkala", "leg", "end:Bengaluru"]);
+    expect(rows.map((x) => x.type === "leg" ? "leg" : `${x.type}:${x.place}`)).toEqual(["start:Bengaluru Airport", "leg", "stop:Varkala", "leg", "end:Bengaluru Airport"]);
     expect(rows[0].depart_at).toBe("2026-12-10");
     expect(rows[4].arrive_at).toBe("2026-12-16");
     expect(rows[2].nights).toBe(6);
@@ -104,5 +106,31 @@ describe("finding 10: migrated stay options can be seen", () => {
     const { kit } = await oldCopy();
     migrateOldCopy(kit as any);
     expect(routeView(kit as any).find((r) => r.type === "stop")!.status).toBe("done");
+  });
+  it("the real old Varkala copy (no brief, three timeline entries) becomes SBC to SBC with the train chosen, 4 nights, and a return to choose", async () => {
+    const hono = new Hono();
+    const kit = await mountKit({ hono, env: { appId: "t", dataDir: mkdtempSync(join(tmpdir(), "trip-migrate-")), apiUrl: null, token: null, agent: null } },
+      { schema, settings: SETTINGS, privateTables: PRIVATE_TABLES, serverColumns: SERVER_COLUMNS, dbFile: ":memory:", appName: "T" });
+    const db = kit.db as any;
+    db.insert(schema.stops).values(varkala as any[]).run();
+    expect(migrateOldCopy(kit as any)).toEqual({ migrated: true, stops: ["Varkala"], booked: 0 });
+    const rows = routeView(kit as any);
+    const pick = (r: any) => [r.type, r.place, r.nights, r.mode, r.depart_at, r.arrive_at, r.status];
+    expect(rows.map(pick)).toEqual([
+      ["start", "KSR Bengaluru (SBC)", null, null, "2026-12-25", null, "todo"],
+      ["leg", null, null, "train", "2026-12-25T20:10", "2026-12-26T10:37", "book"],
+      ["stop", "Varkala", 4, null, null, null, "todo"],
+      ["leg", null, null, "train", "2026-12-30", null, "todo"],
+      ["end", "KSR Bengaluru (SBC)", null, null, null, "2026-12-30", "todo"],
+    ]);
+    // The outbound train is the leg's chosen option (no price or link invented); the return has none, so it reads "to choose".
+    const opts = db.select().from(schema.candidates).all() as any[];
+    expect(opts).toHaveLength(1);
+    expect(rows[1].chosen_id).toBe(opts[0].id);
+    expect(opts[0]).toMatchObject({ row_id: rows[1].id, kind: "train", name: "Kanyakumari Express 16526 SBC → VAK", offers: "[]", for_dates: "2026-12-25", stale: false });
+    expect(JSON.parse(opts[0].trip)).toMatchObject({ number: "16526", from: "KSR Bengaluru (SBC)", to: "Varkala Sivagiri (VAK)", depart_at: "2026-12-25T20:10", arrive_at: "2026-12-26T10:37" });
+    expect(rows[3].chosen_id).toBeNull();
+    // Filed for the dates the leg has now, so it is not stale on the route.
+    expect(opts[0].for_dates).toBe(currentDates(rows, rows[1]));
   });
 });
