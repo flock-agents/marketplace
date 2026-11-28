@@ -84,6 +84,9 @@ export function slugOf(title: string): string {
 
 const LABELLED_RE = /\b(?:pnr|invoice|inv|policy|booking|order|reference|ref|ticket|receipt|application|challan|consumer)\b\s*(?:no\.?|number|id|#)?\s*[:#.-]?\s*([A-Za-z0-9][A-Za-z0-9/-]{3,40})/gi;
 const PNR_RE = /\b(?:pnr|booking\s+(?:reference|ref|code|id)|reference|ref)\b\s*(?:no\.?|number|#)?\s*[:#.-]?\s*([A-Za-z]{6})(?![\p{L}\p{N}])/giu;
+/** Six-letter words a mail writes in capitals after "PNR" or "ref" ("PNR STATUS", "BOOKING REFERENCE UPDATE"): never a PNR. */
+const NOT_A_PNR = new Set(["STATUS", "CHANGE", "UPDATE", "DETAIL", "NUMBER", "PLEASE", "CANCEL", "ACTIVE", "BOOKED", "ISSUED", "TICKET",
+  "RECORD", "MANAGE", "ONLINE", "VERIFY", "CHECKS", "ENTERS", "STATED", "AGENCY", "AIRWAY", "FLIGHT", "HOTELS", "TRAVEL", "RETURN", "REMOVE", "SEARCH"]);
 // A code of capitals and digits, both present: INV-2291, 6E-512, Q8X2LP. Five or more characters, or a hyphenated one.
 const CODE_RE = /(?<![\p{L}\p{N}])(?=[A-Z0-9-]*\d)(?=[A-Z0-9-]*[A-Z])(?:[A-Z0-9]+(?:-[A-Z0-9]+)+|[A-Z0-9]{5,})(?![\p{L}\p{N}])/gu;
 
@@ -96,7 +99,7 @@ export function referenceNumbersIn(text: string): string[] {
   }
   // An airline PNR is often six capitals and no digit ("PNR: KXJQPM", "Booking reference: KXJQPM"): taken after such a label only,
   // as written (upper case), so the trip app's copy of the booking matches the mail's on Family Calendar.
-  for (const m of text.matchAll(PNR_RE)) if (/^[A-Z]{6}$/.test(m[1]!)) found.push({ at: m.index! + m[0].lastIndexOf(m[1]!), v: m[1]! });
+  for (const m of text.matchAll(PNR_RE)) if (/^[A-Z]{6}$/.test(m[1]!) && !NOT_A_PNR.has(m[1]!)) found.push({ at: m.index! + m[0].lastIndexOf(m[1]!), v: m[1]! });
   for (const m of text.matchAll(CODE_RE)) if (!/^\d{4}-\d{2}-\d{2}$/.test(m[0])) found.push({ at: m.index!, v: m[0] });
   const out: string[] = [];
   for (const { v } of found.sort((a, b) => a.at - b.at)) if (!out.includes(v)) out.push(v);

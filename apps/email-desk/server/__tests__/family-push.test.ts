@@ -60,6 +60,11 @@ describe("slugOf / referenceNumbersIn / refAnchor", () => {
     expect(referenceNumbersIn("PNR: KXJQPM, flight 6E-512")).toEqual(["KXJQPM", "6E-512"]);
     expect(referenceNumbersIn("Booking reference KXJQPM")).toEqual(["KXJQPM"]);
     expect(referenceNumbersIn("Your PNR status was checked; ref: Status")).toEqual([]);
+    // A six-capital word after the label is a word, not a PNR (mails write headings in capitals).
+    expect(referenceNumbersIn("PNR STATUS: CONFIRMED")).toEqual([]);
+    expect(referenceNumbersIn("CHECK PNR STATUS BELOW. PNR: KXJQPM")).toEqual(["KXJQPM"]);
+    expect(referenceNumbersIn("BOOKING REFERENCE UPDATE for your trip")).toEqual([]);
+    expect(referenceNumbersIn("REF: CHANGE REQUEST")).toEqual([]);
   });
   test("the anchor is the mail's Message-ID, or the Gmail thread when the read gave none", () => {
     expect(refAnchor(MID, "t1")).toBe(MID);
