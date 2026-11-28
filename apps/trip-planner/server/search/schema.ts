@@ -25,6 +25,8 @@ export const brief = sqliteTable("brief", {
 export const search_runs = sqliteTable("search_runs", {
   ...kitColumns(),
   kind: text("kind").notNull(),                         // stay | travel
+  row_id: text("row_id"),                               // the route row this run searches for; null = a trip-wide run
+  for_dates: text("for_dates"),                         // that row's dates when the run started (candidates are filed under them)
   status: text("status").notNull().default("gathering"), // gathering | ranking | looking | done | failed
   pending_sites: text("pending_sites"),                 // JSON string[]: the booking sites, and "search" while the agent's search options are due
   missed_sites: text("missed_sites"),                   // JSON string[]

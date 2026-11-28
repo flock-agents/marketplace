@@ -1,15 +1,17 @@
 import type { Hono } from "hono";
 import type { Kit } from "@flock/app-kit";
 import { and, eq, isNotNull, ne, sql } from "drizzle-orm";
-import { stopDates } from "./nights";
+import { stopDates, tripSpan, currentDates } from "./nights";
 import { setRoute, changeRoute, routeView, changesSince, logChange } from "./ops";
 import { nextStatus, blockedStay } from "./state";
 import { consequences, optionChips, type Booked, type Consequence } from "./deps";
 import type { RouteMode, RouteRow, RowEvent, RowStatus } from "./types";
 import { route_rows, stops as bookedStops, bookings } from "../db/schema";
 import { candidates } from "../search/schema";
-import { SiteItem } from "../search/gather";
+import { SiteItem, addRowOptions } from "../search/gather";
+import type { CandidateInput } from "../search/types";
 import { readBrief } from "../search/brief";
+import type { SearchDeps } from "../search/routes";
 import { sellerSite, siteOfUrl } from "../search/sdk-adapter";
 
 /** What the route's row buttons are given: each optional so a test (or an older Flock) can leave it out. */
@@ -17,6 +19,8 @@ export interface RouteDeps {
   /** Wakes the paired agent with a declared intent (platform.agent.intent). */
   intent?: (name: string, payload: Record<string, unknown>) => Promise<unknown>;
   now?: () => Date;
+  /** The ranking model for options added to a row (none: ranked by code alone). */
+  model?: SearchDeps["model"];
 }
 
 /** How long the agent has to answer a Find or a Book before the row reads no_answer. */
@@ -33,27 +37,9 @@ const who = (get: (n: string) => string | undefined): { actor: "person" | "agent
 
 const readJson = async (c: { req: { json: () => Promise<unknown> } }): Promise<unknown> => { try { return await c.req.json(); } catch { return null; } };
 
-const tripSpan = (rows: RouteRow[]) => {
-  const start = rows.find((r) => r.type === "start"), end = rows.find((r) => r.type === "end");
-  return { from: start?.depart_at ?? start?.arrive_at ?? null, to: end?.arrive_at ?? end?.depart_at ?? null };
-};
-
 /** Searching or booking past the deadline reads no_answer; worked out on read, no timers. */
 const effective = (r: RouteRow, now: Date): RouteRow =>
   (r.status === "searching" || r.status === "booking") && r.deadline_at && Date.parse(r.deadline_at) < now.getTime() ? { ...r, status: nextStatus(r, { kind: "timeout" }, { currentDates: "" }) } : r;
-
-/** The dates a row's options must be for: a leg, its travel day; a stay, its check-in and nights ("2026-10-31|2"). */
-function currentDates(rows: RouteRow[], row: RouteRow): string {
-  const { from, to } = tripSpan(rows);
-  if (!from || !to) return "";
-  if (row.type === "stop") { const d = stopDates(rows, from, to)[row.id]; return d ? `${d.from}|${d.nights}` : ""; }
-  // A leg's own times are left out: its travel day is the plan's, whatever it holds now.
-  const plain = rows.map((r) => (r.id === row.id ? { ...r, depart_at: null, arrive_at: null } : r));
-  const prev = plain[plain.findIndex((r) => r.id === row.id) - 1];
-  if (!prev) return "";
-  if (prev.type === "start") return from.slice(0, 10);
-  return stopDates(plain, from, to)[prev.id]?.to ?? "";
-}
 
 /** Everything booked on the trip, from the bookings' timeline entries; each linked to the route row holding its booking. */
 function bookedItems(kit: Kit, rows: RouteRow[]): Booked[] {
@@ -170,7 +156,7 @@ export function routeRoutes(hono: Hono<any>, kit: Kit, deps: RouteDeps = {}) {
     if (!body || typeof body.for_dates !== "string" || !Array.isArray(body.items)) return c.json(no("Send {row_id, for_dates, items} as JSON; for_dates exactly as the request gave it.", 400).body, 400);
     const by = who((n) => c.req.header(n)).by;
     const stale = body.for_dates !== currentDates(rows, row);
-    let added = 0;
+    const good: CandidateInput[] = [];
     for (const raw of body.items as unknown[]) {
       const p = SiteItem.safeParse(raw);
       if (!p.success) continue;
@@ -178,11 +164,12 @@ export function routeRoutes(hono: Hono<any>, kit: Kit, deps: RouteDeps = {}) {
       const kind = x.kind ?? (row.type === "stop" ? "stay" : "flight");
       if ((row.type === "stop") !== (kind === "stay")) continue;
       const named = (raw as any)?.offer?.site;
-      const offer = { ...x.offer, site: typeof named === "string" && named.trim() ? sellerSite(named) : siteOfUrl(x.offer.url) };
-      const r = kit.db.insert(candidates).values({ row_id: row.id, for_dates: body.for_dates, stale, kind, name: x.name, rating: x.rating ?? null, reviews: x.reviews ?? null, offers: JSON.stringify([offer]), trip: x.trip ? JSON.stringify(x.trip) : null, photos: x.photos?.length ? JSON.stringify(x.photos) : null, cancellation: x.offer.cancellation ?? null, updated_by: by } as any).returning().get() as { id: string };
-      kit.emitChange("candidates", r.id, "insert", by);
-      added++;
+      const item = { ...x, kind, offer: { ...x.offer, site: typeof named === "string" && named.trim() ? sellerSite(named) : siteOfUrl(x.offer.url) } } as CandidateInput;
+      for (const k of Object.keys(item) as (keyof CandidateInput)[]) if (item[k] === undefined) delete item[k];
+      good.push(item);
     }
+    const added = good.length;
+    if (added) await addRowOptions(kit, { model: deps.model }, { row_id: row.id, for_dates: body.for_dates, stale, items: good }, by);
     const status = added ? step(row, rows, { kind: "options_added", forDates: body.for_dates }) : row.status;
     if (status !== row.status) touch(row.id, { status, deadline_at: null }, by);
     return c.json({ ok: true, added, dropped: body.items.length - added, stale, status });

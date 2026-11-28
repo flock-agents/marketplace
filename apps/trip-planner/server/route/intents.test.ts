@@ -106,6 +106,20 @@ describe("row buttons ask the agent", () => {
     expect((await t.route()).options[leg.id].map((o) => o.stale)).toEqual([true, false]);
   });
 
+  it("options added for a row are deduped and ranked within that row only", async () => {
+    const t = await boot();
+    const leg = t.legs[1], other = t.legs[0];
+    const o = (dep: string, price: number) => train(`2026-10-31T${dep}`, "2026-10-31T16:00", price);
+    await t.ops.add_candidates({ row_id: leg.id, for_dates: "2026-10-31", items: [o("09:00", 4200)] }, t.ctx);
+    await t.ops.add_candidates({ row_id: leg.id, for_dates: "2026-10-31", items: [o("09:00", 3900), o("11:00", 5000)] }, t.ctx);
+    await t.ops.add_candidates({ row_id: other.id, for_dates: "2026-10-28", items: [train("2026-10-28T09:00", "2026-10-28T16:00", 4200)] }, t.ctx);
+    const opts = (await t.route()).options;
+    expect(opts[leg.id].length).toBe(2);
+    expect(opts[other.id].length).toBe(1);
+    const rows = t.kit.db.select().from(schema.candidates).where(eq(schema.candidates.row_id, leg.id)).all() as any[];
+    expect(rows.every((r) => r.state !== "new")).toBe(true);
+  });
+
   it("a row past its deadline reads no_answer on GET /api/route", async () => {
     const t = await boot();
     await t.send("POST", `/api/route/${t.legs[0].id}/find`);

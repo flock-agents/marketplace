@@ -5,7 +5,7 @@
 import { z } from "zod";
 import { and, eq, inArray, lt } from "drizzle-orm";
 import type { Kit } from "@flock/app-kit";
-import { readBrief, missingForStay, missingForTravel } from "./brief";
+import { readBrief, briefForRow, missingForStay, missingForTravel } from "./brief";
 import { mergeCandidates } from "./dedupe";
 import { toIata } from "./iata";
 import { applyFilters, barTen, MIN_REVIEWS } from "./filters";
@@ -91,9 +91,9 @@ function rowsOf(kit: K, run_id: string): CandidateRow[] {
 }
 
 /** Folds candidates into the run's own rows; returns how many were new and how many merged into one already there. */
-function store(kit: K, run_id: string, items: CandidateInput[], by: string): { added: number; merged: number } {
+function store(kit: K, existing: CandidateRow[], extra: Record<string, unknown>, items: CandidateInput[], by: string): { added: number; merged: number } {
   if (!items.length) return { added: 0, merged: 0 };
-  const { insert, update } = mergeCandidates(rowsOf(kit, run_id), items);
+  const { insert, update } = mergeCandidates(existing, items);
   const cols = (r: CandidateRow) => {
     const out: Record<string, unknown> = {
       kind: r.kind, key: r.key, name: r.name, lat: r.lat, lng: r.lng, rating: r.rating, rating_site: r.rating_site, rating_tier: r.rating_tier ?? null, reviews: r.reviews, property_token: r.property_token,
@@ -103,7 +103,7 @@ function store(kit: K, run_id: string, items: CandidateInput[], by: string): { a
   };
   const now = new Date().toISOString();
   for (const r of insert) {
-    const row = kit.db.insert(candidates).values({ ...cols(r), run_id, updated_by: by } as any).returning().get() as { id: string };
+    const row = kit.db.insert(candidates).values({ ...cols(r), ...extra, updated_by: by } as any).returning().get() as { id: string };
     kit.emitChange("candidates", row.id, "insert", by);
   }
   for (const r of update) {
@@ -143,18 +143,36 @@ export function searchesFor(kind: SearchKind, b: Record<string, any>): ToolSearc
   const home = toIata(b.from_place), there = toIata(b.place);
   return [
     { tool: "search", kind: "flights", query: flightsQuery({ from: home, to: there, date: b.start_date, adults: b.adults, children: children.length, currency: "INR" }) },
-    { tool: "search", kind: "flights", query: flightsQuery({ from: there, to: home, date: b.end_date, adults: b.adults, children: children.length, currency: "INR" }) },
+    // A leg's run is one way: only the trip-wide run also searches the way home.
+    ...(b.one_way ? [] : [{ tool: "search" as const, kind: "flights" as const, query: flightsQuery({ from: there, to: home, date: b.end_date, adults: b.adults, children: children.length, currency: "INR" }) }]),
   ];
 }
 
 /** What the agent does with a run's search list (the `search` operation's `next`, and the run-search job's). */
 export const SEARCH_NEXT = "Run each entry of search with Flock's search tool (its kind and query as given). Then send the options with add_candidates {run_id, site: \"search\", items, done: true}: one item per option and seller, offer.site the seller as the option's offers say (booking.com, airbnb, an airline), offer.price_total the whole stay or ticket for everyone travelling, offer.url the seller's link. An option with no price or link is dropped. If the tool fails, send done true with no items. Then show the person only the app's shortlist when it is done, never the search's own list.";
 
-/** Starts a search: refuses an incomplete brief, else opens a run, hands back the search tool calls and wakes one job per uncovered site. */
-export async function startSearch(kit: K, deps: SearchDeps, kind: SearchKind, by = "app"):
+/** The brief a run works from: its route row's place, dates and preferences over the trip brief, or the trip brief for a trip-wide run. */
+function runBrief(kit: K, run: Record<string, any>): NonNullable<ReturnType<typeof readBrief>> | null {
+  const trip = readBrief(kit as Pick<Kit, "db">);
+  const row = run.row_id ? briefForRow(kit as Pick<Kit, "db">, run.row_id) : null;
+  return (row ?? trip) as any;
+}
+
+/** Starts a search: refuses an incomplete brief, else opens a run, hands back the search tool calls and wakes one job per uncovered site.
+ * With `rowId` the run is for that route row (its place, dates, near and parking); without, it is trip-wide as before. */
+export async function startSearch(kit: K, deps: SearchDeps, kind: SearchKind, by = "app", rowId?: string):
   Promise<{ ok: true; run_id: string; sites: string[]; search: ToolSearch[]; next?: string } | { ok: false; say: string }> {
   const d = use(deps);
-  const b = readBrief(kit as Pick<Kit, "db">) as Record<string, any> | null;
+  let b = readBrief(kit as Pick<Kit, "db">) as Record<string, any> | null;
+  let rowFor: { row_id: string; for_dates: string } | null = null;
+  if (rowId) {
+    const rb = briefForRow(kit as Pick<Kit, "db">, rowId);
+    if (!rb) return { ok: false, say: "There is no such row on the route to search for." };
+    if ((rb.row_type === "stop") !== (kind === "stay")) return { ok: false, say: kind === "stay" ? "A stay search is for a stop on the route, not a leg." : "A travel search is for a leg on the route, not a stop." };
+    rowFor = { row_id: rb.row_id, for_dates: rb.for_dates };
+    const { row_id: _r, for_dates: _f, row_type: _t, ...rest } = rb;
+    b = rest;
+  }
   const missing = missingFor(kind, b);
   if (missing.length || !b) return { ok: false, say: `I still need ${inWords(missing.map((f) => LABELS[f] ?? f.replace(/_/g, " ")))} before I can search.` };
 
@@ -165,7 +183,7 @@ export async function startSearch(kit: K, deps: SearchDeps, kind: SearchKind, by
   const search = searchesFor(kind, b);
   const waitFor = search.length ? [...sites, SEARCH_SITE] : sites;
   // A new run each time; earlier runs and the rejections (kept by kind + key, not by run) stay as they are.
-  const run = kit.db.insert(search_runs).values({ kind, status: "gathering", pending_sites: JSON.stringify(waitFor), missed_sites: "[]", deadline_at: deadline, updated_by: by } as any).returning().get() as { id: string };
+  const run = kit.db.insert(search_runs).values({ kind, ...(rowFor ?? {}), status: "gathering", pending_sites: JSON.stringify(waitFor), missed_sites: "[]", deadline_at: deadline, updated_by: by } as any).returning().get() as { id: string };
   kit.emitChange("search_runs", run.id, "insert", by);
 
   const { id: _id, ...brief } = b;
@@ -269,7 +287,7 @@ export async function addCandidates(kit: K, deps: SearchDeps,
     for (const k of Object.keys(item) as (keyof CandidateInput)[]) if (item[k] === undefined) delete item[k];
     return [item];
   });
-  const { added, merged } = store(kit, input.run_id, good, by);
+  const { added, merged } = store(kit, rowsOf(kit, input.run_id), { run_id: input.run_id, ...(run.row_id ? { row_id: run.row_id, for_dates: run.for_dates ?? "" } : {}) }, good, by);
 
   if (input.done && waiting && fromSearch) {
     const now = readRun(kit, input.run_id)!;
@@ -292,6 +310,31 @@ function offerSeller(raw: unknown, url: string): string {
   const named = (raw as any)?.offer?.site;
   if (typeof named === "string" && named.trim() && !isSearchSite(named)) return sellerSite(named);
   return siteOfUrl(url);
+}
+
+/**
+ * Options the agent adds for one route row (route add_candidates): folded into the row's options for those dates by the
+ * same dedupe a run uses, then, when they are for the row's current dates, filtered and ranked like a run's, scoped to the
+ * row (the row's own place, dates and preferences over the trip brief). No look-closer job: options keep what they came with.
+ */
+export async function addRowOptions(kit: K, deps: Pick<SearchDeps, "model">, input: { row_id: string; for_dates: string; stale: boolean; items: CandidateInput[] }, by: string): Promise<void> {
+  const existing = (kit.db.select().from(candidates).where(and(eq(candidates.row_id, input.row_id), eq(candidates.for_dates, input.for_dates))).all() as any[])
+    .map((r) => ({ ...r, offers: parse(r.offers, []), photos: cleanPhotos(parse(r.photos, [])), recent_reviews: parse(r.recent_reviews, []), trip: parse(r.trip, null) } as CandidateRow));
+  store(kit, existing, { row_id: input.row_id, for_dates: input.for_dates, stale: input.stale }, input.items, by);
+  if (input.stale) return;
+  const b = briefForRow(kit as Pick<Kit, "db">, input.row_id);
+  if (!b) return;
+  const rows = (kit.db.select().from(candidates).where(and(eq(candidates.row_id, input.row_id), eq(candidates.for_dates, input.for_dates))).all() as any[])
+    .map((r): CandidateRow => ({ ...r, offers: parse(r.offers, []), photos: cleanPhotos(parse(r.photos, [])), recent_reviews: parse(r.recent_reviews, []), trip: parse(r.trip, null), labels: [], state: "new", reason: null, rank: null, why: null, scores: null }));
+  const stayRow = b.row_type === "stop";
+  const rejected = new Set((kit.db.select({ key: rejections.key }).from(rejections).where(inArray(rejections.kind, stayRow ? ["stay"] : ["flight", "train"])).all() as { key: string }[]).map((r) => r.key));
+  const { passed, dropped } = applyFilters(rows, b as any, rejected, nightsOf(b as any));
+  const ranked = stayRow
+    ? [...await rankStays(passed.filter((c) => c.state === "finalist"), b as any, deps.model, approvedSpots(kit as Pick<Kit, "db">)), ...passed.filter((c) => c.state !== "finalist")]
+    : rankTravel(passed.map((c) => ({ ...c, state: "finalist" })), b as any);
+  const out = new Map<string, CandidateRow>(ranked.map((c) => [c.id!, c]));
+  for (const d of dropped) { const c = rows.find((r) => r.id === d.id); if (c && !out.has(d.id)) out.set(d.id, { ...c, state: "dropped", reason: d.reason }); }
+  writeOutcome(kit, rows, out);
 }
 
 const labelsOf = (c: CandidateRow): string[] => (Array.isArray(c.labels) ? (c.labels as unknown[]).map(String) : []);
@@ -340,7 +383,7 @@ async function startLook(kit: K, deps: SearchDeps, run_id: string, want: Candida
  * No model (or a failed call, or a finalist with no photos) still ranks, in code, and says the photos were not checked.
  */
 export async function rankRun(kit: K, deps: SearchDeps, run: Record<string, any>, phase: "first" | "after_look" = "first"): Promise<"looking" | void> {
-  const b = readBrief(kit as Pick<Kit, "db">);
+  const b = runBrief(kit, run);
   if (!b) throw new Error("no brief to rank against");
   if (phase === "after_look") return rankLooked(kit, deps, run, b);
   const rows = rowsOf(kit, run.id).map((r): CandidateRow => ({ ...r, labels: [], state: "new", reason: null, rank: null, why: null, scores: null }));

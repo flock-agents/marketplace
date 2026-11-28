@@ -11,6 +11,7 @@ import { SETTINGS, PRIVATE_TABLES, SERVER_COLUMNS } from "../db/constants";
 import { searchRoutes } from "./routes";
 import { agentOps } from "../agentOps";
 import { setBrief } from "./brief";
+import { setRoute } from "../route/ops";
 import { startSearch as begin, addCandidates, finishIfDone, finishDueRuns, seams, SEARCH_NEXT } from "./gather";
 import { candidatesFrom } from "./sdk-adapter";
 import { shortlistView } from "./shortlist";
@@ -769,5 +770,48 @@ describe("options from search", () => {
     await finishDueRuns(kit, deps);
     expect(run(run_id).status).toBe("done");
     expect(JSON.parse(run(run_id).missed_sites)).toEqual([]);
+  });
+
+  describe("per route row", () => {
+    const routeOf = (kit: any) => {
+      const r = setRoute(kit, { start: { place: "Home", date: "2026-11-03" }, stops: [{ place: "Amsterdam", nights: 3 }, { place: "Prague", nights: 2 }], end: { place: "Home", date: "2026-11-12" } }, "agent", "agent:a");
+      if (!r.ok) throw new Error((r as any).say);
+      const rows = kit.db.select().from(schema.route_rows).all() as any[];
+      const ams = rows.find((x) => x.place === "Amsterdam"), prg = rows.find((x) => x.place === "Prague");
+      kit.db.update(schema.route_rows).set({ prefs: JSON.stringify({ near: "Dam Square", parking: true }) }).where(eq(schema.route_rows.id, ams.id)).run();
+      return { ams, prg };
+    };
+
+    it("a stay run for the Amsterdam row uses Amsterdam, 3-6 Nov and the row's parking pref, with the brief's budget", async () => {
+      const { kit, deps, woken, run } = await boot();
+      brief(kit, { stay_sites: ["booking.com"], near: "the old harbour" });
+      const { ams } = routeOf(kit);
+      const res = await begin(kit, deps, "stay", "agent:a", ams.id) as any;
+      expect(res.ok).toBe(true);
+      expect(run(res.run_id).row_id).toBe(ams.id);
+      expect(res.search[0].query).toMatchObject({ location: "Amsterdam", check_in_date: "2026-11-03", check_out_date: "2026-11-06" });
+      const job = woken.find((w) => w.name === "search-site")!.payload.brief;
+      expect(job).toMatchObject({ place: "Amsterdam", start_date: "2026-11-03", end_date: "2026-11-06", near: "Dam Square", parking: true, stay_budget_per_night: 6000, adults: 2 });
+    });
+
+    it("two rows can have runs at once; candidates keep their row_id", async () => {
+      const { kit, deps, cands, run } = await boot();
+      brief(kit, { stay_sites: ["booking.com"] });
+      const { ams, prg } = routeOf(kit);
+      const a = await begin(kit, deps, "stay", "agent:a", ams.id) as any;
+      const p = await begin(kit, deps, "stay", "agent:a", prg.id) as any;
+      expect(run(a.run_id).status).toBe("gathering");
+      expect(run(p.run_id).status).toBe("gathering");
+      await addCandidates(kit, deps, { run_id: a.run_id, site: "search", items: [stay("Canal House", "booking", 30000, "https://b/1")], done: false }, "agent:a");
+      await addCandidates(kit, deps, { run_id: p.run_id, site: "search", items: [stay("Canal House", "booking", 20000, "https://b/2")], done: false }, "agent:a");
+      expect(cands(a.run_id).map((c) => [c.row_id, c.for_dates])).toEqual([[ams.id, "2026-11-03|3"]]);
+      expect(cands(p.run_id).map((c) => [c.row_id, c.for_dates])).toEqual([[prg.id, "2026-11-06|2"]]);
+    });
+
+    it("a run for an unknown row is refused", async () => {
+      const { kit, deps } = await boot();
+      brief(kit, {});
+      expect(await begin(kit, deps, "stay", "agent:a", "nope")).toMatchObject({ ok: false });
+    });
   });
 });

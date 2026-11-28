@@ -2,7 +2,9 @@ import { z } from "zod";
 import { eq, sql } from "drizzle-orm";
 import type { Kit } from "@flock/app-kit";
 import { brief, activities, candidates } from "./schema";
-import { bookings, stops } from "../db/schema";
+import { bookings, stops, route_rows } from "../db/schema";
+import { tripSpan, currentDates, stopDates } from "../route/nights";
+import type { RouteRow } from "../route/types";
 import { normaliseSite } from "./sites";
 
 const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Dates are YYYY-MM-DD.");
@@ -86,6 +88,33 @@ export function readBrief(kit: Pick<Kit, "db">): (BriefView & { id: string }) | 
   const out: Record<string, any> = { ...row };
   for (const f of JSON_FIELDS) out[f] = row[f] == null ? null : JSON.parse(row[f]);
   return out as any;
+}
+
+/**
+ * The brief a run for one route row works from: the row's place, dates and own preferences (near, parking) over the
+ * trip-wide brief (budget, rating bar, sites, travel modes, travellers stay as they are). A stay row gives its place and
+ * check-in/out; a leg gives where it leaves from, where it goes and its travel day. Null when the row does not exist
+ * or the trip has no span yet.
+ */
+export function briefForRow(kit: Pick<Kit, "db">, rowId: string): (Record<string, any> & { row_id: string; for_dates: string; row_type: string }) | null {
+  const all = kit.db.select().from(route_rows).orderBy(route_rows.seq).all() as any[];
+  const rows = all.map(({ prefs: _p, ...r }) => r as RouteRow);
+  const i = rows.findIndex((r) => r.id === rowId);
+  if (i < 0) return null;
+  const row = rows[i];
+  const { from, to } = tripSpan(rows);
+  if (!from || !to) return null;
+  const for_dates = currentDates(rows, row);
+  const base = { ...(readBrief(kit) ?? {}) } as Record<string, any>;
+  if (row.type === "stop") {
+    const d = stopDates(rows, from, to)[row.id];
+    if (!d) return null;
+    let prefs: Record<string, any> = {};
+    try { prefs = JSON.parse(all[i].prefs ?? "{}") ?? {}; } catch { /* no prefs */ }
+    return { ...base, place: row.place, start_date: d.from, end_date: d.to, near: prefs.near ?? null, parking: prefs.parking ?? null, row_id: row.id, for_dates, row_type: row.type };
+  }
+  if (row.type !== "leg" || !for_dates) return null;
+  return { ...base, from_place: rows[i - 1]?.place ?? null, place: rows[i + 1]?.place ?? null, start_date: for_dates, end_date: for_dates, row_id: row.id, for_dates, row_type: row.type, one_way: true };
 }
 
 const empty = (v: unknown) => v == null || (Array.isArray(v) && v.length === 0);

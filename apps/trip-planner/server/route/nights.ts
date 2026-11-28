@@ -96,3 +96,22 @@ export function effectOf(
   }
   return { ...(before && { before }), ...(after && { after }), emptiesStop, pastEnd, chip };
 }
+
+export const tripSpan = (rows: RouteRow[]) => {
+  const start = rows.find((r) => r.type === "start"), end = rows.find((r) => r.type === "end");
+  return { from: start?.depart_at ?? start?.arrive_at ?? null, to: end?.arrive_at ?? end?.depart_at ?? null };
+};
+
+/** The dates a row's options must be for: a leg, its travel day; a stay, its check-in and nights ("2026-10-31|2"). */
+export function currentDates(rows: RouteRow[], row: RouteRow): string {
+  const { from, to } = tripSpan(rows);
+  if (!from || !to) return "";
+  if (row.type === "stop") { const d = stopDates(rows, from, to)[row.id]; return d ? `${d.from}|${d.nights}` : ""; }
+  // A leg's own times are left out: its travel day is the plan's, whatever it holds now.
+  const plain = rows.map((r) => (r.id === row.id ? { ...r, depart_at: null, arrive_at: null } : r));
+  const prev = plain[plain.findIndex((r) => r.id === row.id) - 1];
+  if (!prev) return "";
+  if (prev.type === "start") return from.slice(0, 10);
+  return stopDates(plain, from, to)[prev.id]?.to ?? "";
+}
+
