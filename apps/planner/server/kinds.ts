@@ -211,7 +211,7 @@ export function checkMealShape(templates: readonly MealTemplate[], ctx: { slot: 
   templates.forEach((t, i) => {
     const at = `template ${i + 1}`;
     if (!t?.parts?.length) { errs.push(`${at}: has no parts`); return; }
-    if (t.share != null && !isFrequency(t.share)) errs.push(`${at}: share ${String(t.share)} is not usually, sometimes, rarely, daily or "<n>/week"`);
+    if (t.share != null && !isFrequency(t.share)) errs.push(`${at}: share ${String(t.share)} is not usually, sometimes, rarely, daily, fortnightly, monthly or "<n>/week"`);
     if (t.parts.length > 1 && t.parts.some((p) => isLinkedPart(p) && !p.kind)) errs.push(`${at}: a whole plate link is the template's only part`);
     for (const p of t.parts) {
       if (isItemsPart(p)) {

@@ -30,7 +30,7 @@
 // Pure and deterministic: no database, no model, ties broken by date and slot.
 import { CATALOG, catalogContains, catalogItem, catalogKind, norm, prepOf, suggestable, tierRank, suggestMeals, type CatalogItem, type MealKind, type MealTemplate, isItemsPart, isKindPart, isLinkedPart, mealKinds,
   type KindPart, type LinkedPart, type TemplatePart, plainPlates } from "./kinds";
-import { INSTEAD_STEP, TEMPLATE_DAYS } from "./db/constants";
+import { FREQUENCY_GAP, INSTEAD_STEP, TEMPLATE_DAYS } from "./db/constants";
 import { addDays, weekdayOf, type Weekday } from "./dates";
 import { dishKey } from "./dishText";
 import { GOAL_SIDES, keepsGoal } from "./score/factors";
@@ -198,7 +198,13 @@ function comesOften(share: MealTemplate["share"]): boolean {
   const days = shareDays(share, 7);
   return days !== null && days > Math.ceil(7 / (REPEAT_GAP + 1));
 }
-export function templateCounts(templates: MealTemplate[], n: number, lastHad?: readonly string[]): number[] {
+/** Was a share said once every so many weeks ("once every two weeks": FREQUENCY_GAP) last had within its gap before `from`. */
+export const withinGap = (share: MealTemplate["share"] | null | undefined, last: string | undefined, from: string | undefined): boolean => {
+  const gap = share ? FREQUENCY_GAP[share as keyof typeof FREQUENCY_GAP] : undefined;
+  return !!gap && !!last && !!from && last < from && last > addDays(from, -gap);
+};
+/** `from`: the first day being planned: a share said once every so many weeks had within its gap before it has none. */
+export function templateCounts(templates: MealTemplate[], n: number, lastHad?: readonly string[], from?: string): number[] {
   const groups: number[][] = [];
   const byPhrase = new Map<string, number[]>();
   templates.forEach((t, i) => {
@@ -212,7 +218,7 @@ export function templateCounts(templates: MealTemplate[], n: number, lastHad?: r
   });
   const had = templates.map((_, i) => lastHad?.[i] ?? "");
   const groupHad = groups.map((g) => g.reduce((a, i) => (had[i] > a ? had[i] : a), ""));
-  const counts = countEach(groups.map((g) => templates[g[0]]), n, groupHad);
+  const counts = countEach(groups.map((g) => templates[g[0]]), n, groupHad, from);
   const out = templates.map(() => 0);
   groups.forEach((g, j) => {
     const order = leastRecentFirst(g, had);
@@ -230,8 +236,8 @@ function shareDays(share: MealTemplate["share"], n: number): number | null {
 }
 
 /** templateCounts for templates each its own share (`lastHad` by template). */
-function countEach(templates: MealTemplate[], n: number, lastHad: readonly string[]): number[] {
-  const want = templates.map((t) => shareDays(t.share, n));
+function countEach(templates: MealTemplate[], n: number, lastHad: readonly string[], from?: string): number[] {
+  const want = templates.map((t, i) => (withinGap(t.share, lastHad[i], from) ? 0 : shareDays(t.share, n)));
   const turns = templates.map((_, i) => i).filter((i) => want[i] !== 0);
   if (n < turns.length) return fewerDays(turns, templates.length, n, lastHad);
   const out = want.map((x) => (x === 0 ? 0 : 1));
@@ -242,9 +248,10 @@ function countEach(templates: MealTemplate[], n: number, lastHad: readonly strin
     if (i < 0) break;
     out[i]++;
   }
-  // Days left go to the templates with no share, else those said in words ("sometimes"), never past an exact "2/week".
+  // Days left go to the templates with no share, else those said in words ("sometimes"), never past an exact "2/week", nor to
+  // one said once every so many weeks (once is its most).
   const free = want.map((x, i) => (x === null ? i : -1)).filter((i) => i >= 0);
-  const worded = templates.map((t, i) => (t.share && t.share in TEMPLATE_DAYS ? i : -1)).filter((i) => i >= 0);
+  const worded = templates.map((t, i) => (t.share && t.share in TEMPLATE_DAYS && !(t.share in FREQUENCY_GAP) && want[i] !== 0 ? i : -1)).filter((i) => i >= 0);
   const spread = free.length ? free : worded.length ? worded : templates.map((_, i) => i);
   for (let j = 0; room > 0; j++, room--) out[spread[j % spread.length]]++;
   return out;
@@ -316,19 +323,32 @@ export function keepFoodShare(counts: readonly number[], foods: readonly (readon
 /** Is a catalog item of the family's cuisines: its own cuisines, else its kind's (an item of none is everyone's). */
 const ofCuisines = (it: CatalogItem, kind: { cuisines: string[] }, cuisines: ReadonlySet<string>) =>
   (it.cuisines?.length ? it.cuisines : kind.cuisines).some((c) => cuisines.has(norm(c)));
+/** One of a few filler days for a goal of the family's (`goals`) the meal's own plates keep none of (Evani's calories at an egg
+ *  and dosa breakfast: a paratha some mornings), never all of them: with none of the first `free` keeping one, the first plate
+ *  after them that does takes the last day. */
+function withGoalDay(plates: string[][], free: number, templates: readonly MealTemplate[], goals: readonly string[]): string[][] {
+  const first = plates.slice(0, free);
+  const own = templates.flatMap((t) => t.parts).flatMap((p) => (isKindPart(p) ? [{ name: p.dish ?? p.kind, kind: p.kind }] : []));
+  const open = goals.filter((g) => !own.some((d) => keepsGoal(g, d)));
+  const keeps = (ks: string[]) => ks.some((k) => open.some((g) => keepsGoal(g, { name: k, kind: k })));
+  const goal = free > 1 && !first.some(keeps) ? plates.slice(free).find(keeps) : undefined;
+  return goal ? [...first.slice(0, -1), goal] : first;
+}
 /** The plates that fill a sparse meal's free days, at most `free` of them: for a breakfast, tiffin or snack each kind of the
- *  meal with an everyday item the family may be suggested (their cuisines, a diet they eat: `eats`), not one they have; for a
- *  lunch or dinner the meal's plain plates on their own bread or rice that they do not have already. */
-export function sparseFillers(templates: readonly MealTemplate[], meal: string | null, cuisines: ReadonlySet<string>, eats: (it: CatalogItem) => boolean, free: number): MealTemplate[] {
+ *  meal with an everyday item the family may be suggested (their cuisines, a diet they eat: `eats`), not one they have, one of
+ *  them for a goal of theirs (`goals`, withGoalDay); for a lunch or dinner the meal's plain plates on their own bread or rice
+ *  that they do not have already (a goal there gets its side: addGoalSides). */
+export function sparseFillers(templates: readonly MealTemplate[], meal: string | null, cuisines: ReadonlySet<string>, eats: (it: CatalogItem) => boolean, free: number,
+  goals: readonly string[] = []): MealTemplate[] {
   if (!free || !meal) return [];
   const kinds = new Set(templates.flatMap((t) => t.parts).flatMap((p) => (isKindPart(p) ? [norm(p.kind)] : [])));
   const has = (ks: string[]) => templates.some((t) => { const own = t.parts.flatMap((p) => (isKindPart(p) ? [norm(p.kind)] : [])); return own.length === ks.length && ks.every((k) => own.includes(norm(k))); });
   const plates = LUNCH_DINNER.includes(meal)
-    ? (() => { const all = plainPlates(meal), theirs = all.filter((ks) => ks.some((k) => isBaseKind(k) && kinds.has(norm(k)))); return theirs.length ? theirs : all.slice(0, 1); })().filter((ks) => !has(ks))
-    : CATALOG.kinds.filter((k) => !k.staple && !kinds.has(norm(k.name)) && suggestMeals({ kind: k.name }).includes(meal)
+    ? (() => { const all = plainPlates(meal), theirs = all.filter((ks) => ks.some((k) => isBaseKind(k) && kinds.has(norm(k)))); return theirs.length ? theirs : all.slice(0, 1); })().filter((ks) => !has(ks)).slice(0, free)
+    : withGoalDay(CATALOG.kinds.filter((k) => !k.staple && !kinds.has(norm(k.name)) && suggestMeals({ kind: k.name }).includes(meal)
       && suggestable(k.name, { cuisines: [...cuisines] }).some((it) => it.tier === "everyday" && ofCuisines(it, k, cuisines) && eats(it) && suggestMeals({ kind: k.name, item: it.name }).includes(meal)))
-      .map((k) => [k.name]);
-  return plates.slice(0, free).map((ks) => ({ parts: ks.map((kind) => ({ kind })), share: null, said: null }));
+      .map((k) => [k.name]), free, templates, goals);
+  return plates.map((ks) => ({ parts: ks.map((kind) => ({ kind })), share: null, said: null }));
 }
 
 /** The kinds of a meal's plain plates that are no staple (a poha at breakfast, a dal or sabzi at lunch). */
@@ -359,6 +379,8 @@ export function fillWeek(input: FillInput): FillResult {
   const homeEats = (it: CatalogItem) => (catalogContains(it.name) ?? []).map(asPlanner).every((t) => !DIET_TAGS.includes(t) || homeTags.has(t));
   /** The protein foods the week keeps to FOOD_WEEK_DAYS (the family's words have none of them more often). */
   const capped = cappedFoods(input.slots.flatMap((s) => s.templates ?? []));
+  /** Everyone's goals, for a sparse meal's filler day (sparseFillers). */
+  const homeGoals = uniq([...(input.goals?.values() ?? [])].flat());
   const shaped = input.slots.map((s): Slot => {
     let templates = s.templates ?? [];
     if (!templates.length && s.kind === "main") {
@@ -368,7 +390,7 @@ export function fillWeek(input: FillInput): FillResult {
       res.log.push(`${s.name}: no templates; ${plainAt.has(s.name.toLowerCase()) ? "a plain plate of the meal" : "a plate of each of its dishes"}`);
     } else if (!templates.length) res.log.push(`${s.name}: no templates`);
     else if (s.kind === "main" && input.newCap !== 0) {
-      const fill = sparseFillers(templates, mealOf(s, input.slots), cuisines, homeEats, freeDays(templates, capped));
+      const fill = sparseFillers(templates, mealOf(s, input.slots), cuisines, homeEats, freeDays(templates, capped), homeGoals);
       const theirs = new Set(templates.flatMap((t) => t.parts).flatMap((p) => (isKindPart(p) ? [norm(p.kind)] : [])));
       for (const p of fill.flatMap((t) => t.parts)) if (isKindPart(p) && !theirs.has(norm(p.kind))) fillerParts.add(p);
       if (fill.length) res.log.push(`${s.name}: its free days get ${fill.map((t) => t.parts.map((p) => (isKindPart(p) ? p.kind : "")).join(" + ")).join(", ")}`);
@@ -438,8 +460,11 @@ export function fillWeek(input: FillInput): FillResult {
   };
   const planned = days.filter((d) => !d.fixed && !d.skip);
   const firstDate = planned.map((d) => d.date).sort()[0] ?? days[0]?.date ?? "";
+  /** The dates each dish was had before the week (the history), by key. */
+  const pastDates = new Map<string, string[]>();
   for (const [slot, rows] of input.history) for (const r of rows) if (r.date && r.date < firstDate && !r.skip) for (const x of r.dishes) {
     const k = dishKey(x.dish);
+    pastDates.set(k, [...(pastDates.get(k) ?? []), r.date]);
     eatFoods(r.date, foodsAt(slot, x.dish));
     if ((lastUsed.get(k) ?? "") < r.date) lastUsed.set(k, r.date);
     const sk = slotDayKey(r.date, "?");
@@ -618,6 +643,8 @@ export function fillWeek(input: FillInput): FillResult {
     const range = r.frequency && r.frequency !== "daily" && r.frequency !== "usually" ? frequencyRange(r.frequency) : null;
     return days || range ? { row: r, days, max: range ? range[1] : null } : null;
   };
+  /** A dish said once every so many weeks ("aloo gobi once every two weeks") had within that gap before a date, this week or before. */
+  const tooSoon = (r: LibraryDish, date: string) => [...(pastDates.get(r.key) ?? []), ...(usedDates.get(r.key) ?? [])].some((d) => withinGap(r.frequency, d, date));
   /** The rows of the family's words at this meal that hold an item: its own named row there. A catalog item of a category
    *  part is free of any dish's words. */
   const wordsFor = (slot: string, it: Item): Limit[] =>
@@ -645,7 +672,7 @@ export function fillWeek(input: FillInput): FillResult {
   };
   const usesOf = (uses: Map<string, Set<string>>, k: string, date: string) => [...(uses.get(k) ?? [])].filter((x) => x !== date).length;
   /** Do a row's words still allow it at this meal on a date: its days, its count at this meal, and the count across the meals. */
-  const wordsAllow = (slot: string, l: Limit, date: string, uses: Map<string, Set<string>>) => (!l.days || l.days.includes(weekdayOf(date)))
+  const wordsAllow = (slot: string, l: Limit, date: string, uses: Map<string, Set<string>>) => (!l.days || l.days.includes(weekdayOf(date))) && !tooSoon(l.row, date)
     && (l.max == null || (usesOf(uses, `${slot.toLowerCase()}|${l.row.key}`, date) < l.max && usesOf(uses, `*|${l.row.key}`, date) < mostOf(l.row.key)));
   /** The words of a part that still allow it on a date; null when none does. `uses`: the dates each row's words were used, by
    *  slot|row key at its meal and *|row key across the meals. */
@@ -787,8 +814,8 @@ export function fillWeek(input: FillInput): FillResult {
       return foods[i].reduce((a, f) => [...foodDates(f)].reduce(latest, a), own.reduce((a, k) => latest(a, (lastUsed.get(k) ?? "").slice(0, 10)), ""));
     });
     let left = free.length && free.length < ts.length
-      ? (() => { const c = templateCounts(free.map((i) => ts[i]), mine.length, free.map((i) => lastHad[i])), out = ts.map(() => 0); free.forEach((i, j) => { out[i] = c[j]; }); return out; })()
-      : templateCounts(ts, mine.length, lastHad);
+      ? (() => { const c = templateCounts(free.map((i) => ts[i]), mine.length, free.map((i) => lastHad[i]), mine[0]?.date), out = ts.map(() => 0); free.forEach((i, j) => { out[i] = c[j]; }); return out; })()
+      : templateCounts(ts, mine.length, lastHad, mine[0]?.date);
     // A template whose part is held to a count ("chapati and a kurma twice a week") comes at most that often; its other days go
     // to the templates free of such words.
     const most = tplLimits.map((parts) => Math.min(Infinity, ...parts.map((ls) => (ls.every((l) => l.max != null) ? ls.reduce((n, l) => n + l.max!, 0) : Infinity))));

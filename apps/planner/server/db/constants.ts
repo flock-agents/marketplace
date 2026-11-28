@@ -27,10 +27,10 @@ export type LibraryOrigin = (typeof LIBRARY_ORIGINS)[number];
  *  frequency; note is words only, not checked. */
 export const RULE_WHATS = ["veg", "egg", "no_eggs", "avoid", "only", "swap", "require", "fasting", "cap", "note"] as const;
 export type RuleWhat = (typeof RULE_WHATS)[number];
-/** How often a library dish or a soft rule comes: usually (4–5 a week), sometimes (2–3), rarely (at most 1), or "<n>/week".
- *  daily (a dish only): the family said to have it every day ("salad every day"): a staple by their word, on every slot-day of
- *  its slot, exempt from the repeat window (owner, 23 Nov). */
-export const FREQUENCY_WORDS = ["usually", "sometimes", "rarely", "daily"] as const;
+/** How often a library dish or a soft rule comes: usually (4–5 a week), sometimes (2–3), rarely (at most 1), fortnightly
+ *  (once every two weeks), monthly (once a month), or "<n>/week". daily (a dish only): the family said to have it every day
+ *  ("salad every day"): a staple by their word, on every slot-day of its slot, exempt from the repeat window (owner, 23 Nov). */
+export const FREQUENCY_WORDS = ["usually", "sometimes", "rarely", "daily", "fortnightly", "monthly"] as const;
 export type Frequency = (typeof FREQUENCY_WORDS)[number] | `${number}/week`;
 /** Staples of a slot: dishes in at least this share of the slot's last STAPLE_WINDOW history rows with dishes (owner, 23 Nov). */
 export const STAPLE_SHARE = 0.6;
@@ -62,10 +62,13 @@ export const STAPLES_FROM_PLANNED = false;
 
 /** The days (inclusive range [min, max]) a week a dish or a soft rule comes, by how often. A daily dish comes on every
  *  slot-day of its slot. A dish with nothing said has no count: the rotation spreads it (kinds model, owner 25 Nov). */
-export const FREQUENCY_DAYS: Record<"usually" | "sometimes" | "rarely" | "daily", [number, number]> = { usually: [4, 5], sometimes: [2, 3], rarely: [0, 1], daily: [7, 7] };
+export const FREQUENCY_DAYS: Record<(typeof FREQUENCY_WORDS)[number], [number, number]> = { usually: [4, 5], sometimes: [2, 3], rarely: [0, 1], daily: [7, 7],
+  fortnightly: [0, 1], monthly: [0, 1] };
+/** The days between two of a dish or meal said once every so many weeks (owner, 28 Nov: "once every two weeks" is not weekly). */
+export const FREQUENCY_GAP: Partial<Record<(typeof FREQUENCY_WORDS)[number], number>> = { fortnightly: 14, monthly: 28 };
 /** How many days of a 7-day week a meal's template comes when the family said it in words ("usually", "sometimes"): a part
  *  week has its share of these. "<n>/week" is exactly n. */
-export const TEMPLATE_DAYS: Record<"usually" | "sometimes" | "rarely" | "daily", number> = { usually: 5, sometimes: 2, rarely: 1, daily: 7 };
+export const TEMPLATE_DAYS: Record<(typeof FREQUENCY_WORDS)[number], number> = { usually: 5, sometimes: 2, rarely: 1, daily: 7, fortnightly: 1, monthly: 1 };
 /** At most this many dishes a contains read asks about in one call. */
 export const CONTAINS_BATCH = 40;
 /** make_plan from a date plans at most this many days (two weeks). */

@@ -11,7 +11,7 @@ import { dishHits, frequencyRange, isFastMeal, isPartialFast, placeOfDish, ruleB
 import { fastFoods, fastKind, type PlanDay } from "../planDays";
 import { targetsOf } from "../targets";
 import type { Slot } from "../slotStore";
-import { keepsGoal, REGULARS, says } from "./factors";
+import { keepsGoal, noteKeepsGoal, REGULARS, says } from "./factors";
 import { cappedFoods, FOOD_WEEK_DAYS, mainFoods } from "../mainFoods";
 import type { ScoreProfile } from "./profile";
 import type { DishView, EaterView, MealView, Role } from "./types";
@@ -121,9 +121,16 @@ function fastingPlate(w: Week, u: Unit, e: string, plate: Unit["dishes"]): DishV
   const words = uniq(fasts.flatMap(fastFoods)).join(", "), name = words.charAt(0).toUpperCase() + words.slice(1);
   return [{ name, key: dishKey(name), kind: null, role: "complete", isNew: false, forPeople: [e], notFor: [], prep: null, cuisines: [], made: true, note: null }];
 }
-function eaterOf(i: ViewInput, u: Unit, e: string): EaterView {
-  const plate = plateOf(u, e);
-  return { name: e, plate: [...plate.map((x) => x.view), ...fastingPlate(i.w, u, e, plate)], breaks: breaksOf(i.w, u, e, plate), shoulds: shouldsOf(i.w, u, e, plate), relaxedBefore: false, ...foodOf(i, e) };
+/** A person's goals their standing notes that hold at the meal keep (noteKeepsGoal: "Evani: add ghee or paneer" is more calories
+ *  in her portion at every meal; `capped`: the foods the week keeps to a few days). */
+function goalsNotedOf(w: Week, u: Unit, e: string, goals: string[], capped: ReadonlySet<string>): string[] {
+  const notes = w.rules.filter((r) => r.what === "note" && !r.hard && (!r.who || same(r.who, e)) && ruleBinds(r, u.main.date, u.slot, u.slot.name, weekSlots(w), u.eaters));
+  return goals.filter((g) => notes.some((r) => noteKeepsGoal(g, r.quote, capped)));
+}
+function eaterOf(i: ViewInput, u: Unit, e: string, capped: ReadonlySet<string>): EaterView {
+  const plate = plateOf(u, e), food = foodOf(i, e);
+  return { name: e, plate: [...plate.map((x) => x.view), ...fastingPlate(i.w, u, e, plate)], breaks: breaksOf(i.w, u, e, plate), shoulds: shouldsOf(i.w, u, e, plate), relaxedBefore: false,
+    ...food, goalsNoted: goalsNotedOf(i.w, u, e, food.goals, capped) };
 }
 
 /** The non-staple dishes of a plate (what makes it this meal) and their kinds. */
@@ -194,12 +201,11 @@ function regularsOf(i: ViewInput, units: Unit[], seen: Seen[]): Map<Unit, NonNul
 
 /** Each meal's main foods had at another meal that day or the day before (the meals scored together), and its capped protein
  *  foods (cappedFoods: egg, paneer) had on more than FOOD_WEEK_DAYS of the 7 days to it (the meals before the plan too). */
-function markFoods(w: Week, views: MealView[], past: PastMeal[]): MealView[] {
+function markFoods(w: Week, views: MealView[], past: PastMeal[], capped: ReadonlySet<string>): MealView[] {
   const foods = (slot: string, names: string[]) => uniq(names.flatMap((n) => { const pl = placeOfDish(w, slot, n); return mainFoods(n, pl.item, pl); }));
   const of = new Map(views.map((v) => [v, foods(v.slot, v.dishes.map((d) => d.name))]));
   const had = [...past.map((x) => ({ date: x.date, foods: foods(x.slot, x.dishes) })), ...views.map((v) => ({ date: v.date, foods: of.get(v)! }))];
   const daysOf = (f: string, date: string) => uniq(had.filter((x) => x.date <= date && daysBetween(x.date, date) < LOOK_BACK && x.foods.includes(f)).map((x) => x.date)).length;
-  const capped = cappedFoods(weekSlots(w).flatMap((s) => s.templates ?? []));
   return views.map((v) => {
     const near = views.filter((o) => o !== v && (o.date === v.date || o.date === addDays(v.date, -1) || o.date === addDays(v.date, 1))).flatMap((o) => of.get(o)!);
     const week = of.get(v)!.filter((f) => capped.has(f)).map((food) => ({ food, days: daysOf(food, v.date) }));
@@ -207,9 +213,9 @@ function markFoods(w: Week, views: MealView[], past: PastMeal[]): MealView[] {
   });
 }
 
-/** Each eater's goals kept on their plate at another meal that day or the day before. */
+/** Each eater's goals kept at another meal that day or the day before: on their plate, or by their note there. */
 function markGoalsNear(views: MealView[]): MealView[] {
-  const keeps = (v: MealView, name: string, g: string) => v.eaters.some((x) => same(x.name, name) && x.plate.some((d) => keepsGoal(g, d)));
+  const keeps = (v: MealView, name: string, g: string) => v.eaters.some((x) => same(x.name, name) && (x.plate.some((d) => keepsGoal(g, d)) || (x.goalsNoted ?? []).includes(g)));
   return views.map((v) => {
     const near = views.filter((o) => o !== v && (o.date === v.date || o.date === addDays(v.date, -1)));
     return { ...v, eaters: v.eaters.map((e) => ({ ...e, goalsNear: e.goals.filter((g) => near.some((o) => keeps(o, e.name, g))) })) };
@@ -228,10 +234,10 @@ export function mealViews(i: ViewInput): MealView[] {
       earlyBox: mealCategory(u.slot, i.kitchen.slots) === "tiffin" && earlyBox(i.kitchen.weekly, weekdayOf(date), u.eaters) })));
     day.forEach((u, n) => windows.set(u, ws[n]));
   }
-  const regulars = regularsOf(i, units, seen);
+  const regulars = regularsOf(i, units, seen), capped = cappedFoods(weekSlots(i.w).flatMap((s) => s.templates ?? []));
   return markFoods(i.w, markGoalsNear(markRelaxed(units.map((u): MealView => {
     const since = sinceOf(seen, u);
-    return { date: u.main.date, weekday: weekdayOf(u.main.date), slot: u.slot.name, meal: mealCategory(u.slot, i.kitchen.slots), eaters: u.eaters.map((e) => eaterOf(i, u, e)),
+    return { date: u.main.date, weekday: weekdayOf(u.main.date), slot: u.slot.name, meal: mealCategory(u.slot, i.kitchen.slots), eaters: u.eaters.map((e) => eaterOf(i, u, e, capped)),
       dishes: u.dishes.map((x) => x.view), window: windows.get(u)!, sinceSame: since.same, sinceKind: since.kind, frequency: frequencyOf(i.w, seen, u), cuisines: i.cuisines, today: i.today, regulars: regulars.get(u) };
-  }))), i.past);
+  }))), i.past, capped);
 }

@@ -143,6 +143,7 @@ const RULES_SCHEMA = {
       hard: { type: "boolean" }, what: { type: "string", enum: [...RULE_WHATS] }, who: STR, slots: STRS, days: DAYS, items: STRS, to: STR,
       frequency: STR, per_meal: { type: "number" }, fast: { type: "string", enum: [...FAST_KINDS] }, fasting_food: STRS, when_present: STRS, quote: STR } } },
     unplaced: { type: "array", items: { type: "object", required: ["text", "quote"], properties: { text: STR, quote: STR } } },
+    stopped: { type: "array", items: { type: "object", required: ["items", "quote"], properties: { who: STR, items: STRS, quote: STR } } },
   },
 };
 const RULES_PART = `Write this part: the family's food rules, one per thing they said: what must or must not be eaten. What someone usually eats is no rule (another reader writes dishes).
@@ -158,6 +159,7 @@ Rules are said in any reply, the meals' answers too ("same dinner, just less spi
 - An allergy is a hard avoid for that person, quoting the words that say allergy. When the family says the whole kitchen goes without it ("everything at home is without it", "we don't use it at all"), add a hard avoid with no who, quoting those words; "only his food" or "he has his own food" adds nothing.
 - when_present: a rule that holds only while someone is at home with them, often a visitor ("no eggs when my parents are here", "no onion when Paati stays"): the names of those people as the family calls them (["Amma", "Appa"]); left out for a rule that always holds.
 - unplaced: a food wish that is no rule and no dish, cook or shopping matter: { text, quote }. Usually none.
+- stopped: a rule the family now says no longer holds ("we eat eggs again", "she can have nuts now", "no need to keep onion off"): { who?, items, quote }. A new rule beside an old one ("no eggs from next friday" beside "no eggs when my parents are here") stops nothing.
 ${MISSING_LINE}`;
 const RULES_EXAMPLE = `gives rules [{ hard, egg, quote "eggs fine but no meat" }, { hard, veg, who "Lalitha", quote "Amma is pure veg" }, { hard, no_eggs, who "Lalitha", quote "Amma is pure veg, no eggs" }, { hard, avoid, who "Lalitha", items ["onion_garlic"], quote "she doesn't eat onion or garlic" }, { hard, fasting, who "Lalitha", days [Sat], slots [Breakfast, Lunch], fast "food", fasting_food ["fruit"], quote "fasts on Saturdays till sunset, only fruit" }, { hard, fasting, who "Appa", days [Thu], slots [Breakfast, Lunch], fast "total", quote "Appa fasts on Thursdays till evening, then a light dinner" }, { soft, note, who "Appa", days [Thu], slots [Dinner], quote "then a light dinner" }, { hard, fasting, who "Lalitha", fast "food", quote "Navratri vrat" }, { soft, swap, who "Lalitha", items ["white_rice"], to "brown rice", frequency "sometimes", quote "Brown rice is better for her" }, { soft, note, who "Lalitha", quote "less oil" }, { hard, avoid, who "Lalitha", items ["rice"], slots ["Dinner"], quote "no rice" }, { soft, note, who "Lalitha", slots ["Dinner"], quote "Paati has just two phulkas at night" }, { hard, avoid, items ["peanut"], slots ["Tara's tiffin"], quote "no peanuts" }, { soft, note, who "Tara", quote "just less spicy" }].
 And "A: Kavu is vegetarian. She won't touch eggs either." gives [{ hard, veg, who "Kavya", quote "Kavu is vegetarian" }, { hard, no_eggs, who "Kavya", quote "She won't touch eggs either" }]: both, every time.
@@ -190,7 +192,7 @@ const OFTEN_PART = `Write this part: how often the family has a dish, or the wee
 - often: one row per such dish and meal: [name, slot, quote, often, frequency, days].
   name, slot: the dish ("Lemon rice") and the meal it is eaten at (Breakfast, Lunch, Dinner, "<child>'s tiffin", "<person>'s <meal>"). quote: the family's words naming the dish.
   often: the family's exact words, copied from the same sentence, that say how often or on which weekdays they have THIS one dish ("twice", "on Sundays", "every Friday", "most nights", "every day"; "sometimes appam", "bread toast on busy days", "pasta if it's late", "khichdi when someone is unwell" are about that one dish: sometimes). A variant said with a frequency word (a filling, topping or side the dish has only "sometimes") is its own dish with those words, one row per variant; the plain dish has none. A dish told in any reply has its row, at the meal it is eaten. A count or weekdays said over two dishes, the one or the other ("chole or kadhi twice a week") or one eaten with the other ("puri with aloo on Sundays"), are both dishes': a row for each, with the same often and quote. Other words said over a list or a whole meal are about none of its dishes alone, so give no row for them: "usually idli or dosa", "sometimes pesarattu or upma", "most days rice, dal and a sabzi", "sambar or rasam with rice most days", "that's our usual", "mostly", "on weekdays it's poha or upma". The meal's own days (a tiffin's school days, the days the cook comes) are no dish's days. A count of the dish itself ("two phulkas") is not how often. A dish joined to a list with its own words, at any meal and for anyone ("upma or poha, and an apple every day", "his own dinner of roti or rice, and buttermilk every night"), has them: the apple and the buttermilk every day, the others none.
-  frequency: from often: daily (every day), usually (most days, most nights), sometimes (sometimes, "when she's unwell", "on busy days", now and then), rarely (once in a while), "<n>/week" for a count ("twice": "2/week", "once": "1/week"), else "". A count said over the one or the other of two dishes is shared between them, rounded up: "chole or kadhi twice a week" is "1/week" each, "once" over the two is "1/week" each, "four times a week" over the two is "2/week" each. Two dishes eaten together as one meal each keep the whole count ("chapati and a kurma twice a week": "2/week" each).
+  frequency: from often: daily (every day), usually (most days, most nights), sometimes (sometimes, "when she's unwell", "on busy days", now and then), rarely (once in a while), fortnightly (once every two weeks), monthly (once a month), "<n>/week" for a count ("twice": "2/week", "once": "1/week"), else "". A count said over the one or the other of two dishes is shared between them, rounded up: "chole or kadhi twice a week" is "1/week" each, "once" over the two is "1/week" each, "four times a week" over the two is "2/week" each. Two dishes eaten together as one meal each keep the whole count ("chapati and a kurma twice a week": "2/week" each).
   A dish said with weekdays and a frequency word keeps both: its frequency and its days, often the words that say them.
   days: from often: the weekdays the dish is tied to every week ("every Friday": "Fri"; "puri at the weekend": "Sat, Sun"; "on Sunday mornings": "Sun"), else "". Days said over two dishes are each one's days. A list of what was eaten on which day last week is no days.`;
 const OFTEN_EXAMPLE = `gives often [["Pulao", "Lunch", "Pulao twice", "twice", "2/week", ""], ["Puri", "Lunch", "puri on Sundays", "on Sundays", "", "Sun"], ["Lemon rice", "Lunch", "Lemon rice every Friday", "every Friday", "", "Fri"], ["Salad", "Lunch", "Salad every day", "every day", "daily", ""], ["Upma", "Breakfast", "upma once", "once", "1/week", ""], ["Bread toast", "Breakfast", "bread toast on busy days", "on busy days", "sometimes", ""]]]. No row for rice, rasam, dal, poriyal or curd ("Most days" is said of the whole plate), none for idli or dosa ("usually" is said of the list, and is no count or day), none for the tiffin's dishes (Mon-Fri are the tiffin's days), none for the phulkas ("two" is how many).
@@ -209,7 +211,7 @@ const MEALS_PART = `Write this part: the meals the family eats, each as the cate
 - "X and Y", "X with Y" or "X Y" inside one meal is one plate ("roti and sabzi", "chapati with dal"); a meal told as its parts ("rice, sambar, a poriyal, curd") is one plate of all of them. "Roti with dal or sabzi" is two plates, each with the roti. A curry or dal said alone in a list of options goes on the plate of the bread or rice it is eaten with, never on every plate.
 - A category word ("some sabzi", "egg dishes", "upma type things") is that category with no dishes, its words kept: never a dish, never a question.
 - One plate or options: judge it from their words. A plate they describe keeps all its parts, however many: "full thali: dal, kadhi or shaak, rotli, rice" is [Dal, Kadhi, Roti, Rice] and [Dal, Sabzi, Roti, Rice]; "rice, sambar, rasam, poriyal, curd" is one plate of all five. Words that list options split, one row each: "paratha, roti sabzi, dal, pasta or dosa" is [Paratha], [Roti, Sabzi, Dal], [Pasta], [Dosa]. Two dishes that are each a meal by themselves (dosa, poha, pasta, khichdi) are never one plate. A part had only on some days is a row of its own with those days ("farsan on weekends": the thali with the farsan, days Sat, Sun).
-- often: the family's words for how often they have THIS meal ("usually", "sometimes", "twice a week", "on Sundays"); frequency from them: daily, usually, sometimes, rarely, "<n>/week" ("every week", "once a week": "1/week"; "twice a week": "2/week"), else "". "Usually A, sometimes B" is A usually, B sometimes; a word said over a list is each of its meals'. days: the weekdays it is tied to, else [].
+- often: the family's words for how often they have THIS meal ("usually", "sometimes", "twice a week", "on Sundays"); frequency from them: daily, usually, sometimes, rarely, fortnightly ("once every two weeks"), monthly ("once a month"), "<n>/week" ("every week", "once a week": "1/week"; "twice a week": "2/week"), else "". "Usually A, sometimes B" is A usually, B sometimes; a word said over a list is each of its meals'. days: the weekdays it is tied to, else [].
 - Rice or roti alone is no meal of the family's: it goes on the plates it is eaten with. Said with how often of its own ("rice maybe once a week"), it is a meal of its own at one meal: the rice or roti with what it is eaten with ([Rice, Dal]), with that frequency.
 - One common menu: a person's own row only for what is made for them and not the others ("Paati has her own ragi porridge"); what someone has that the others have too is the family's.
 - A meal said of one person, on some days or an occasion, is that person's own row ("<person>'s <meal>", its days when said), never a meal of the family's: "when the little one is tired we give him curd rice" is the little one's dinner ("<their name>'s dinner") of curd rice, sometimes; "grandpa's thursday fast, at night something light like upma or khichdi" is Grandpa's dinner on Thursdays, upma or khichdi.
@@ -243,7 +245,7 @@ export const CONTAINS_SCHEMA = { type: "object", additionalProperties: { type: "
 
 export const LINT_SYSTEM = `Each dish below comes with the family's words naming it (quote) and their whole reply (line). Read from the line only how often the family has THIS one dish, or the weekdays they have it every week. Answer { "dishes": [{ "name", "often", "frequency", "days" }] }, one entry per dish:
 often: the exact words of the line that say it, about this dish, else "". A count or weekdays said over this dish and one other, the one or the other ("chole or kadhi twice a week") or one eaten with the other ("puri with aloo on Sundays"), are this dish's too. Words about another dish of the line, or other words said over a list or a whole meal ("usually idli or dosa", "most days rice, dal and a sabzi", "that's our usual", a tiffin's "Mon-Fri"), are not this dish's: "". A dish joined to a list with its own words ("upma or poha, and an apple every day") has them: the apple every day. A count of something else ("two phulkas") or a list of last week's days is neither.
-frequency (from often only): daily (every day) | usually (most days) | sometimes | rarely | "<n>/week" for a count ("twice": "2/week"); a count said over the one or the other of two dishes is shared, rounded up ("chole or kadhi twice a week": "1/week"), while two eaten together each keep it ("chapati and a kurma twice a week": "2/week"), else "". days (from often only): weekdays (Mon..Sun) the dish is tied to every week ("on Fridays", "on Sunday mornings": ["Sun"]), else [].`;
+frequency (from often only): daily (every day) | usually (most days) | sometimes | rarely | fortnightly (once every two weeks) | monthly (once a month) | "<n>/week" for a count ("twice": "2/week"); a count said over the one or the other of two dishes is shared, rounded up ("chole or kadhi twice a week": "1/week"), while two eaten together each keep it ("chapati and a kurma twice a week": "2/week"), else "". days (from often only): weekdays (Mon..Sun) the dish is tied to every week ("on Fridays", "on Sunday mornings": ["Sun"]), else [].`;
 const LINT_SCHEMA = { type: "object", required: ["dishes"], properties: { dishes: { type: "array", items: { type: "object", required: ["name"],
   properties: { name: STR, often: STR, frequency: STR, days: DAYS } } } } };
 
@@ -328,6 +330,8 @@ const WEEK_COUNTS: Record<string, number> = { once: 1, twice: 2, thrice: 3 };
 export function frequencyOf(v: unknown): Frequency | null {
   const t = str(v).toLowerCase();
   if ((FREQUENCY_WORDS as readonly string[]).includes(t)) return t as Frequency;
+  if (/^(?:once\s+)?(?:every|each|in|a)\s+(?:two|2)\s+weeks?$|^(?:once\s+)?(?:a|every)\s+fortnight$|^bi-?weekly$/.test(t)) return "fortnightly";
+  if (/^(?:once\s+)?(?:a|every|each|per)\s+month$/.test(t)) return "monthly";
   const m = /^(\d+|once|twice|thrice)?\s*(?:times?\s*)?(\/\s*w(?:ee)?k|(?:(?:per|a|every|each)\s+)?week(?:ly)?|x)?$/.exec(t);
   if (!m || (!m[1] && (!m[2] || m[2] === "x"))) return null;
   const n = m[1] ? WEEK_COUNTS[m[1]] ?? Number(m[1]) : 1;
@@ -368,6 +372,8 @@ export type ReadRule = RuleInput;
 export type SetupRead = { slots: ReadSlot[]; cook: Cook | null; family_cooks: FamilyCook[]; apps: { main: string | null; fallback: string | null };
   subscriptions: { item: string; source: string; note?: string }[]; weekday_lunch: WeekdayLunch[]; lunch_unclear: string[];
   rules: ReadRule[]; unplaced: { text: string; quote: string }[]; library: ReadDish[]; meals: ReadMeal[]; links: ReadLink[];
+  /** The rules the family said no longer hold, by their items (and person): only these end a saved rule not read again. */
+  stopped?: { who: string | null; items: string[]; quote: string }[];
   /** Set by the checks: each box that takes the family's meal (no box of its own: design 06), its people and the words of it. */
   followed?: { slot: string; people: string[]; quotes: string[] }[] };
 
@@ -412,6 +418,7 @@ export function readOf(home: unknown, rules: unknown, dishes: unknown, often: un
         ...(list(x.when_present) ? { when_present: list(x.when_present) } : {}) };
     }),
     unplaced: arr(r.unplaced).filter(isObject).filter((u) => str(u.text)).map((u) => ({ text: str(u.text), quote: str(u.quote) || str(u.text) })),
+    stopped: arr(r.stopped).filter(isObject).map((x) => ({ who: str(x.who) || null, items: strs(x.items), quote: str(x.quote) })).filter((x) => x.items.length && x.quote),
     library: withOften(arr(d.library).flatMap((row): ReadDish[] => {
       const [name, slot, quote] = Array.isArray(row) ? row : isObject(row) ? [row.name, row.slot, row.quote] : [];
       return str(name) && str(slot) ? [{ name: str(name), slot: str(slot), frequency: null, days: null, quote: str(quote), often: "" }] : [];
@@ -1398,11 +1405,17 @@ export function diffSetup(saved: Saved, next: SetupRead, fresh: string[], all: b
     if (inNew(r.quote) || foodSaid) { ops.rules.push(r); applied.push(r); if (had) ops.removeRules.push(had.id); if (!all) ops.changed.push(`${had ? "Changed" : "Added"}: ${ruleLine(r)}.`); }
     else ops.discarded.push(`rule ${ruleKey(r)}`);
   }
+  // A saved rule not read again ends only when the family asks (owner, 28 Nov: new words only add): a rule said in its place,
+  // the same kind for the same person over the same meals, days and visitors; or one they say no longer holds (`stopped`, in
+  // their new words). Live run 27 Nov: "no eggs from next friday" took away "no eggs while my parents are here".
+  const sameHold = (a: ReadRule, b: ReadRule) => JSON.stringify([a.slots ?? [], a.days ?? [], (a.when_present ?? []).map((w) => w.toLowerCase()).sort()])
+    === JSON.stringify([b.slots ?? [], b.days ?? [], (b.when_present ?? []).map((w) => w.toLowerCase()).sort()]);
+  const stopped = (next.stopped ?? []).filter((x) => inNew(x.quote));
   if (!all) for (const r of saved.rules) {
     if (next.rules.some((x) => ruleKey(x) === ruleKey(r)) || ops.removeRules.includes(r.id)) continue;
-    const replaced = applied.some((x) => (x.who ?? null) === (r.who ?? null) && (x.what === r.what || (x.items ?? []).some((i) => r.items?.includes(i))));
-    const said = (r.who ? named(r.who) : true) && [...(r.items ?? []), ...(r.to ? [r.to] : [])].some(named);
-    if (replaced || said) { ops.removeRules.push(r.id); ops.changed.push(`Removed: ${ruleLine(r)}.`); }
+    const replaced = applied.some((x) => (x.who ?? null) === (r.who ?? null) && x.what === r.what && sameHold(x, r));
+    const ended = stopped.some((x) => (x.who ?? null) === (r.who ?? null) && x.items.some((i) => [...(r.items ?? []), ...(r.to ? [r.to] : [])].some((y) => same(y, i))));
+    if (replaced || ended) { ops.removeRules.push(r.id); ops.changed.push(`Removed: ${ruleLine(r)}.`); }
     else ops.discarded.push(`rule ${ruleKey(r)} not read`);
   }
 
@@ -1552,6 +1565,8 @@ export function frequencyText(f: Frequency | null | undefined): string {
   if (f === "usually") return "most days";
   if (f === "sometimes") return "2–3 times a week";
   if (f === "rarely") return "at most once a week";
+  if (f === "fortnightly") return "once every two weeks";
+  if (f === "monthly") return "once a month";
   const n = Number(f.split("/")[0]);
   return n === 1 ? "once a week" : n === 2 ? "twice a week" : `${n} times a week`;
 }

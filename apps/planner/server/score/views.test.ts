@@ -5,6 +5,7 @@ import { describe, expect, it } from "bun:test";
 import { dishKey } from "../dishText";
 import { slotFacts, type Week } from "../planChecks";
 import type { PlanDay } from "../planDays";
+import type { DietProfile } from "../profiles";
 import type { LibraryDish, Rule, Slot } from "../slotStore";
 import { FACTORS, isPersonFactor } from "./factors";
 import { scoreMeal } from "./mealScore";
@@ -105,5 +106,40 @@ describe("a protein food on more days of the week than a few (owner, 28 Nov: \"p
   });
   it("a family that said paneer most days has it as often as they said", () => {
     expect(week([{ parts: [{ kind: "Roti" }, { kind: "Gravy", sub: "Paneer" }], share: "usually" }]).every((v) => !v.foodsOverWeek?.length)).toBe(true);
+  });
+});
+
+describe("a person's standing portion practice keeps their goal at every meal it holds (\"Kritika gives her more ghee and butter\")", () => {
+  const GOAL = { who: "Lalitha", goals: ["high_calorie"] } as DietProfile;
+  const note = (quote: string, o: Partial<Rule> = {}) => fast({ hard: false, what: "note", quote, ...o });
+  /** One meal of a week with these rules and Lalitha's goal, viewed: Lalitha at it and her goals factor. */
+  function goalAt(rules: Rule[], slotName: string, dishes: string[], profiles: DietProfile[] = [GOAL]) {
+    const d = { ...day("2026-12-01", slotName), dishes };
+    const w: Week = { days: [d], slots: new Map(SLOTS.map((s) => [s.name.toLowerCase(), slotFacts(s, LIBRARY, [])])), rules, library: LIBRARY, facts: new Map(),
+      done: new Set(), newDishes: new Map() };
+    const [view] = mealViews({ w, meals: [{ day: d, dishes: dishes.map((n) => planned(n)) }], past: [], people: PEOPLE.map((name) => ({ name, age: 40 })), profiles,
+      kitchen: { cooks: [], weekly: null, slots: SLOTS }, profile: DEFAULT_PROFILE, cuisines: [], today: null });
+    const e = view.eaters.find((x) => x.name === "Lalitha")!, f = FACTORS.goals;
+    return { noted: e.goalsNoted, measure: isPersonFactor(f) ? f.person(view, e, DEFAULT_PROFILE) : null };
+  }
+  it("her note naming ghee keeps her calories at a poha breakfast, in plain words", () => {
+    expect(goalAt([note("Lalitha: add ghee or paneer", { who: "Lalitha", source: "profile:Lalitha:notes" })], "Breakfast", ["Poha"]))
+      .toEqual({ noted: ["high_calorie"], measure: { value: 10, reason: "Lalitha: 0 of 1 goals on the plate, 1 by their note" } });
+  });
+  it("the house's note holds for her too; with no note her plate alone decides", () => {
+    expect(goalAt([note("more butter on the rotis")], "Lunch", ["Chapati", "Aloo sabzi"]).noted).toEqual(["high_calorie"]);
+    expect(goalAt([], "Breakfast", ["Poha"])).toEqual({ noted: [], measure: { value: 4, reason: "Lalitha: 0 of 1 goals on the plate" } });
+  });
+  it("only at the meals the note is kept to, and never someone else's note", () => {
+    const lunch = note("Lalitha: ghee with lunch", { who: "Lalitha", slots: ["Lunch"] });
+    expect(goalAt([lunch], "Lunch", ["Chapati", "Aloo sabzi"]).noted).toEqual(["high_calorie"]);
+    expect(goalAt([lunch], "Breakfast", ["Poha"]).noted).toEqual([]);
+    expect(goalAt([note("Ravi: add ghee", { who: "Ravi" })], "Breakfast", ["Poha"]).noted).toEqual([]);
+  });
+  it("a food the week keeps to a few days is no standing practice: \"add paneer, dal or curd\" keeps more protein only where its dish is", () => {
+    const protein = [{ who: "Lalitha", goals: ["high_protein"] } as DietProfile];
+    const extra = note("Lalitha: less oil, add paneer, dal or curd", { who: "Lalitha" });
+    expect(goalAt([extra], "Breakfast", ["Poha"], protein).noted).toEqual([]);
+    expect(goalAt([extra], "Lunch", ["Chapati", "Dal"], protein).measure?.value).toBe(10);
   });
 });

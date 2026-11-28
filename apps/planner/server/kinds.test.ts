@@ -151,7 +151,7 @@ describe("checkMealShape", () => {
     expect(checkMealShape([{ parts: [{ kind: "Rice curry", sub: "Pappu" }] }], ctx)).toEqual(["template 1: Pappu is not a sub-kind of Rice curry"]);
     expect(checkMealShape([{ parts: [] }, { parts: [{ items: [] }] }, { parts: [{ kind: "Rice" }], share: "often" as never }], ctx)).toEqual([
       "template 1: has no parts", "template 2: a part of items needs their dishes' names",
-      "template 3: share often is not usually, sometimes, rarely, daily or \"<n>/week\""]);
+      "template 3: share often is not usually, sometimes, rarely, daily, fortnightly, monthly or \"<n>/week\""]);
   });
   it("a kind part may carry the family's words and a dish of that kind", () => {
     expect(checkMealShape([{ parts: [{ kind: "Dosa", dish: "Plain dosa", words: "dosa" }] }], ctx)).toEqual([]);

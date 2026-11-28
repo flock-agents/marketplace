@@ -334,7 +334,7 @@ export function mountChangeRoutes(hono: Hono<any>, deps: Omit<ChangeDeps, "now">
     ensureMainSlot(b.slot, by);
     const slot = slotNamed(db, b.slot);
     const frequency = b.frequency === undefined || b.frequency === null ? b.frequency as null | undefined
-      : frequencyOf(b.frequency) ?? refuse('frequency must be daily, usually, sometimes, rarely or "<n>/week"');
+      : frequencyOf(b.frequency) ?? refuse('frequency must be daily, usually, sometimes, rarely, fortnightly, monthly or "<n>/week"');
     const days = b.days === undefined || b.days === null ? b.days as null | undefined : weekdays(b.days, "days") as Weekday[];
     const link = b.link === undefined || b.link === null ? null : typeof b.link === "string" && /^https?:\/\//i.test(b.link.trim()) ? b.link.trim() : refuse("link must be the reel's or recipe's http(s) link");
     if (b.quote !== undefined) words(b.quote, "quote");
@@ -407,7 +407,7 @@ export function mountChangeRoutes(hono: Hono<any>, deps: Omit<ChangeDeps, "now">
       input.targets = said && (what ? targetsFor({ what, items: said }) : said.flatMap((w) => [resolveTarget(w)]));
     }
     if (b.to !== undefined) input.to = words(b.to, "to");
-    if (b.frequency !== undefined) input.frequency = b.frequency === null ? null : frequencyOf(b.frequency) ?? refuse('frequency must be usually, sometimes, rarely or "<n>/week"');
+    if (b.frequency !== undefined) input.frequency = b.frequency === null ? null : frequencyOf(b.frequency) ?? refuse('frequency must be usually, sometimes, rarely, fortnightly, monthly or "<n>/week"');
     // A swap's item: a soft swap with a frequency ("millets sometimes") stays its own kind, so it gives nothing typed.
     if (b.to !== undefined || b.frequency !== undefined) {
       const to = input.to ?? before?.to ?? null, freq = input.frequency !== undefined ? input.frequency : before?.frequency ?? null;

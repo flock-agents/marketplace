@@ -1,13 +1,15 @@
 // The owner's family's second live run (xOwnerFamilyRun2.fixture.ts), planned again with a fake model: its week had eggs at
 // breakfast 5 mornings of 7 and paneer on 6 days ("uttapam or dosa every week", "omelets or boiled eggs, or sometimes
 // scrambled"; "roti sabzi mostly, sometimes she'll add paneer or dal"). Owner, 28 Nov: "eggs a few times a week unless they
-// said daily; paneer 2-3 times", the protein sides taking turns. Checked against the run's own week, scored the same way.
+// said daily; paneer 2-3 times", the protein sides taking turns; Evani's calories are the ghee Kritika gives her portion (her
+// note "add ghee or paneer"), at every meal, not only on paneer days. Checked against the run's own week, scored the same way.
 import { beforeAll, describe, expect, it } from "bun:test";
 import { boot } from "../testkit";
 import { catalogItem } from "../kinds";
 import { FOOD_WEEK_DAYS, mainFoods } from "../mainFoods";
 import type { ModelRequest, ModelResult } from "../model";
 import { listSlotDays } from "../slotStore";
+import { keepsGoal } from "./factors";
 import { scorePlan } from "./scorePlan";
 import { loadRun2, loadRun2Plan, R2_FROM, R2_HOUSEHOLD, R2_TO, R2_TODAY } from "./xOwnerFamilyRun2.fixture";
 
@@ -33,7 +35,8 @@ async function week(plan: (k: Awaited<ReturnType<typeof boot>>) => Promise<void>
   return { at, score: scorePlan(k.kit.db, { from: R2_FROM, to: R2_TO }, { household: R2_HOUSEHOLD }) };
 }
 type Week = Awaited<ReturnType<typeof week>>;
-const variety = (s: Scored) => s.meals.reduce((n, m) => n + m.scores.variety, 0) / s.meals.length;
+const meanOf = (s: Scored, part: "people" | "variety") => s.meals.reduce((n, m) => n + m.scores[part], 0) / s.meals.length;
+const variety = (s: Scored) => meanOf(s, "variety");
 const isEgg = (dish: string) => /egg|omelet/i.test(dish);
 const hasPaneer = (dish: string) => mainFoods(dish).includes("paneer") || /paneer/i.test(dish);
 const kindOf = (dish: string) => catalogItem(dish)?.kind.name ?? null;
@@ -60,6 +63,16 @@ describe("the owner's family's second run: eggs and paneer a few days a week, th
     const protein = [...now.at("Lunch"), ...now.at("Dinner")].flat().filter((d) => ["Dal", "Gravy", "Curd", "Raita", "Egg"].includes(kindOf(d) ?? ""));
     expect(protein.some((d) => ["Dal", "Curd", "Raita"].includes(kindOf(d)!))).toBe(true);
     expect(protein.every(hasPaneer)).toBe(false);
+  });
+  it("Evani's ghee keeps her calories at every meal; one morning's filler is a paratha for them, the everyday breakfasts stay", () => {
+    expect(now.score.meals.filter((m) => "Evani" in m.scores.person).every((m) => m.reasons.some((r) => /Evani: (1 of 1 goals on the plate|0 of 1 goals on the plate, 1 by their note)/.test(r)))).toBe(true);
+    const breakfasts = now.at("Breakfast").flat();
+    expect(breakfasts.filter((d) => keepsGoal("high_calorie", { name: d, kind: kindOf(d) })).length).toBe(1);
+    expect(new Set(breakfasts.map(kindOf).filter((k) => ["Poha", "Upma", "Paratha"].includes(k ?? ""))).size).toBeGreaterThanOrEqual(2);
+  });
+  it("People recovers (6.7 with paneer capped and her ghee not counted): no one below 7 at any meal; what is left of the run's 8.7 is its five egg mornings, kept to a few by the owner's rule", () => {
+    expect(meanOf(now.score, "people")).toBeGreaterThan(8);
+    expect(Math.min(...now.score.meals.map((m) => m.scores.people))).toBeGreaterThanOrEqual(7);
   });
   it("every meal the run's week had right is still right, Variety is higher and the week's score no lower", () => {
     const valid = (s: Scored) => new Set(s.meals.filter((m) => m.valid).map((m) => `${m.date} ${m.slot}`));

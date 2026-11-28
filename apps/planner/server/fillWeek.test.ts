@@ -469,6 +469,18 @@ describe("a category said how often of", () => {
   });
 });
 
+describe("a dish said once every two weeks (Shiva's run: aloo gobi \"not every week, maybe once every two weeks\")", () => {
+  const lib = () => [dish("Phulka", "Dinner", "Roti"), ...SABZIS.map((n) => dish(n, "Dinner", "Sabzi", n === "Aloo gobi" ? { frequency: "fortnightly" } : {}))];
+  const dinner = () => slot("Dinner", { templates: [T({ kind: "Roti" }, { kind: "Sabzi" })] });
+  const had = (date: string): Record<string, HistoryRow[]> => ({ Dinner: [{ date, status: "confirmed", skip: null, dishes: [{ dish: "Phulka" }, { dish: "Aloo gobi" }] } as HistoryRow] });
+  it("had last week: not this week; had three weeks ago: once this week at most", () => {
+    const soon = run({ slots: [dinner()], library: lib(), history: had("2026-11-26") });
+    expect(WEEK.filter((d) => soon.at(d, "Dinner").includes("Aloo gobi"))).toEqual([]);
+    const later = run({ slots: [dinner()], library: lib(), history: had("2026-11-09") });
+    expect(WEEK.filter((d) => later.at(d, "Dinner").includes("Aloo gobi")).length).toBeLessThanOrEqual(1);
+  });
+});
+
 describe("a dish had most days, kept by its template's share", () => {
   it("'idli most days' with an idli template @usually: never a second idli beside another breakfast", () => {
     const kinds: MealKind[] = [{ name: "Idli" }, { name: "Dosa" }];
@@ -479,6 +491,13 @@ describe("a dish had most days, kept by its template's share", () => {
 });
 
 describe("template shares (rule 1)", () => {
+  it("once every two weeks, once a month: one day when its gap has passed, none while it has not", () => {
+    const t = (sh: MealTemplate["share"]) => share(T({ kind: "Sabzi" }), sh);
+    expect(templateCounts([t("usually"), t("fortnightly")], 7, ["", ""], "2026-11-30")).toEqual([6, 1]);
+    expect(templateCounts([t("usually"), t("fortnightly")], 7, ["", "2026-11-25"], "2026-11-30")).toEqual([7, 0]);
+    expect(templateCounts([t("usually"), t("fortnightly")], 7, ["", "2026-11-15"], "2026-11-30")).toEqual([6, 1]);
+    expect(templateCounts([t("usually"), t("monthly")], 7, ["", "2026-11-15"], "2026-11-30")).toEqual([7, 0]);
+  });
   it("an exact '2/week' is never exceeded: the days left go to the templates said in words", () => {
     const t = (sh: MealTemplate["share"]) => share(T({ kind: "Dosa" }), sh);
     expect(templateCounts([t("2/week"), t("sometimes"), t("sometimes")], 7)).toEqual([2, 3, 2]);
@@ -1374,6 +1393,14 @@ describe("a sparse meal's free days (owner, 28 Nov: \"uttapam or dosa every week
     expect(kinds(sparseFillers([share(T({ kind: "Dosa" }), "1/week")], "breakfast", north, any, 6))).toEqual(["Upma", "Poha", "Paratha", "Chilla", "Egg"]);
     expect(kinds(sparseFillers([share(T({ kind: "Dosa" }), "1/week")], "breakfast", north, noEgg, 6))).not.toContain("Egg");
     expect(kinds(sparseFillers([share(T({ kind: "Roti" }, { kind: "Sabzi" }), "usually")], "lunch", north, any, 2))).toEqual(["Roti+Dal+Sabzi"]);
+  });
+  it("one of a breakfast's filler days is for a goal its own plates keep none of (more calories: a paratha), never all of them", () => {
+    const north = new Set(["north"]), any = () => true, dosa = share(T({ kind: "Dosa" }), "1/week");
+    const kinds = (ts: MealTemplate[]) => ts.map((t) => t.parts.map((p) => ("kind" in p ? p.kind : "")).join("+"));
+    expect(kinds(sparseFillers([dosa], "breakfast", north, any, 2, ["high_calorie"]))).toEqual(["Upma", "Paratha"]);
+    expect(kinds(sparseFillers([dosa], "breakfast", north, any, 3, ["high_protein"]))).toEqual(["Upma", "Poha", "Chilla"]);
+    expect(kinds(sparseFillers([dosa, T({ kind: "Egg" })], "breakfast", north, any, 2, ["high_protein"]))).toEqual(["Upma", "Poha"]);
+    expect(kinds(sparseFillers([dosa], "breakfast", north, any, 1, ["high_calorie"]))).toEqual(["Upma"]);
   });
   it("the weekly dosa comes once; the other mornings take turns, an egg breakfast on a day no one keeps eggs off the table", () => {
     const visit = ["2026-12-05", "2026-12-06"];

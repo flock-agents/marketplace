@@ -6,8 +6,8 @@ import { boot } from "./testkit";
 import { saysNoEggs, bareOf, codePlace, cuisinesOf, regionalFor, kitchenLine, needsNamed, placeOf, wordOf, KINDS_SYSTEM, type Place } from "./setup";
 import { keptOften, swapItems } from "./setup";
 import { dishKey } from "./dishText";
-import { checkRead, diffSetup, familyLines, familySentences, frequencyOf, householdOf, lunchLine, personOf, plainWords, quoteHasHowOften, readOf, resolveSlot,
-  ruleSaid, saidByFamily, savedOf, transcriptLines, homeViolations, swapOnly, uncited, mergeDishes, kindsRead, kindsAsk, DISHES_ASK, SETUP_PARTS, SETUP_SYSTEM, CONTAINS_BATCH, daysOf, clockOf, itemWord, allergyAsk, answeredIn, mealOf, type Saved, type SetupRead } from "./setup";
+import { checkRead, diffSetup, frequencyText, familyLines, familySentences, frequencyOf, householdOf, lunchLine, personOf, plainWords, quoteHasHowOften, readOf, resolveSlot,
+  ruleSaid, saidByFamily, savedOf, transcriptLines, homeViolations, swapOnly, uncited, mergeDishes, kindsRead, kindsAsk, DISHES_ASK, SETUP_PARTS, SETUP_SYSTEM, CONTAINS_BATCH, daysOf, clockOf, itemWord, allergyAsk, answeredIn, mealOf, type Saved, type SetupRead, type ReadRule } from "./setup";
 import { isAllergyRule } from "./allergy";
 import { houseCook, visitsOf } from "./makePlan";
 import { listRules, listSlots } from "./slotStore";
@@ -701,10 +701,14 @@ describe("apply_setup v2: the checks, pure", () => {
     expect(frequencyOf("3/week")).toBe("3/week");
     expect(frequencyOf("daily")).toBe("daily");
     expect(frequencyOf("often")).toBeNull();
+    // Shiva's run: aloo gobi "once every two weeks" was saved as rarely and read back as "at most once a week".
+    expect(["fortnightly", "once every two weeks", "every 2 weeks", "once a fortnight", "biweekly"].map(frequencyOf)).toEqual(Array(5).fill("fortnightly"));
+    expect(["monthly", "once a month", "every month"].map(frequencyOf)).toEqual(Array(3).fill("monthly"));
+    expect([frequencyText("fortnightly"), frequencyText("monthly")]).toEqual(["once every two weeks", "once a month"]);
     // A weekly answer in words is the count it says (x-owner-family: "uttapam or dosa every week" lost its share as "weekly").
     for (const w of ["weekly", "every week", "once a week", "1 time per week", "once"]) expect(frequencyOf(w)).toBe("1/week");
     for (const w of ["twice a week", "2 times a week", "2x", "twice weekly"]) expect(frequencyOf(w)).toBe("2/week");
-    for (const w of ["", "x", "times", "8 times a week", "every month"]) expect(frequencyOf(w)).toBeNull();
+    for (const w of ["", "x", "times", "8 times a week", "every year"]) expect(frequencyOf(w)).toBeNull();
     expect(readOf({}, { rules: [{ what: "avoid", items: ["@Nuts"], quote: "x" }] }, {}).rules[0].items).toEqual(["nuts"]);
   });
   it("a quote is the family's when it is in one of their replies or facts; a question's words are not", () => {
@@ -747,6 +751,28 @@ describe("apply_setup v2: the checks, pure", () => {
     // Said of lunch, or of no meal: removed.
     const lunch = diffSetup(saved, base({ library: [] }), [plainWords("no more dal at lunch"), plainWords("we stopped masoor dal")], false);
     expect(lunch.removeLibrary).toEqual([{ name: "Masoor dal", slot: "Lunch" }]);
+  });
+});
+
+describe("the diff: a saved rule ends only when the family asks", () => {
+  const rule = (o: Partial<ReadRule>): ReadRule => ({ hard: true, what: "avoid", who: null, items: ["egg"], slots: null, days: null, to: null, frequency: null, per_meal: null,
+    fasting_food: null, quote: "no eggs when my parents are here", ...o } as ReadRule);
+  const VISIT = { ...rule({ when_present: ["Parents"] }), id: "r1" } as any;
+  const saved: Saved = { slots: [], cook: null, library: [], state: {} as any, rules: [VISIT] };
+  const said = (line: string) => [plainWords(line)];
+  const base = (over: Partial<SetupRead>): SetupRead => ({ ...readOf({ slots: [] }, {}, {}), ...over });
+  it("a new rule beside it (live run 27 Nov: \"no eggs from next friday for 10 days\") keeps \"no eggs while my parents are here\"", () => {
+    const line = "yeah exactly no eggs from next friday for 10 days swap them all out";
+    const ops = diffSetup(saved, base({ rules: [rule({ quote: line })] }), said(line), false);
+    expect(ops.removeRules).toEqual([]);
+    expect(ops.changed.some((l) => l.startsWith("Removed"))).toBe(false);
+  });
+  it("the same rule said again for the same visitors takes its place; one they say no longer holds ends", () => {
+    const again = "when my parents are here no eggs and no onion";
+    expect(diffSetup(saved, base({ rules: [rule({ items: ["egg", "onion_garlic"], when_present: ["Parents"], quote: again })] }), said(again), false).removeRules).toEqual(["r1"]);
+    const stop = "they know now, eggs are fine even when they are here";
+    expect(diffSetup(saved, base({ rules: [], stopped: [{ who: null, items: ["egg"], quote: stop }] }), said(stop), false).removeRules).toEqual(["r1"]);
+    expect(diffSetup(saved, base({ rules: [], stopped: [{ who: null, items: ["egg"], quote: "not said" }] }), said(stop), false).removeRules).toEqual([]);
   });
 });
 

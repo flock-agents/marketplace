@@ -47,6 +47,11 @@ export function says(word: string, d: Pick<DishView, "name" | "kind">): boolean 
 }
 /** Does a dish keep a goal: a kind or a word of the goal's (GOALS). */
 export const keepsGoal = (goal: string, d: Pick<DishView, "name" | "kind">) => !!GOALS[goal] && (GOALS[goal].kinds.some((k) => !!d.kind && norm(k) === norm(d.kind)) || GOALS[goal].words.some((w) => says(w, d)));
+/** Does a person's standing note keep a goal at every meal it holds, their plate's dishes aside: it names a word of the goal's
+ *  (GOALS: "add ghee" is more calories in their portion), never a food the week keeps to a few days (`capped`: paneer comes on
+ *  its days only, so there its dish keeps the goal). */
+export const noteKeepsGoal = (goal: string, words: string, capped: ReadonlySet<string>) =>
+  !!GOALS[goal] && GOALS[goal].words.some((w) => !capped.has(w) && says(w, { name: words, kind: null }));
 const isSpecial = (d: DishView) => d.isNew || (!!d.kind && (SPECIAL_KINDS.includes(norm(d.kind)) || catalogKind(d.kind)?.part === "sweet"));
 const since = (days: number | null, gap: number, what: string): Measure =>
   days === null || days > gap ? m(10, `${what} not within ${gap} day${gap === 1 ? "" : "s"}`) : m((10 * (days - 1)) / gap, `${what} ${days} day${days === 1 ? "" : "s"} ago`);
@@ -140,12 +145,14 @@ export const FACTORS: Record<FactorId, Factor> = {
     const kept = e.shoulds.filter((s) => s.kept);
     return m(3 + (7 * kept.length) / e.shoulds.length, `${e.name}: ${kept.length} of ${e.shoulds.length} kept`);
   } },
-  goals: { scores: ["person"], about: "their goals on their plate (more protein), or at a meal near it", person: (_x, e) => {
+  goals: { scores: ["person"], about: "their goals on their plate (more protein) or kept by their standing note (more ghee in their portion), or at a meal near it", person: (_x, e) => {
     const known = e.goals.filter((g) => GOALS[g]);
     if (!known.length) return null;
-    const kept = known.filter((g) => e.plate.some((d) => keepsGoal(g, d)));
+    const onPlate = known.filter((g) => e.plate.some((d) => keepsGoal(g, d)));
+    const noted = known.filter((g) => !onPlate.includes(g) && (e.goalsNoted ?? []).includes(g));
+    const kept = [...onPlate, ...noted];
     const near = known.filter((g) => !kept.includes(g) && (e.goalsNear ?? []).includes(g));
-    const reason = `${e.name}: ${kept.length} of ${known.length} goals on the plate${near.length ? `, ${near.length} at a meal near it` : ""}`;
+    const reason = `${e.name}: ${onPlate.length} of ${known.length} goals on the plate${noted.length ? `, ${noted.length} by their note` : ""}${near.length ? `, ${near.length} at a meal near it` : ""}`;
     return m(kept.length === known.length ? 10 : 4 + (6 * (kept.length + NEAR_SHARE * near.length)) / known.length, reason);
   } },
   liked_back: { scores: ["person"], about: "a liked dish back at a freer meal after a busy one", person: (x, e) => {

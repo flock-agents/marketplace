@@ -1424,7 +1424,7 @@
       },
       {
         "name": "add_dish",
-        "description": "Add a dish the family has to a slot's dishes, or one from a reel or recipe link they sent. { name, slot, frequency?: daily | usually | sometimes | rarely | \"<n>/week\", days?: [\"Fri\"] (only those days), quote?: their words, link?: the reel's or recipe's link }. What it contains is read by the next plan, with every dish not read yet. With link the dish is new to them: the link is its video, and the day after it is first planned the reminder asks whether they made and liked it. Answers { ok, dish }.",
+        "description": "Add a dish the family has to a slot's dishes, or one from a reel or recipe link they sent. { name, slot, frequency?: daily | usually | sometimes | rarely | fortnightly | monthly | \"<n>/week\", days?: [\"Fri\"] (only those days), quote?: their words, link?: the reel's or recipe's link }. What it contains is read by the next plan, with every dish not read yet. With link the dish is new to them: the link is its video, and the day after it is first planned the reminder asks whether they made and liked it. Answers { ok, dish }.",
         "use": "The family named a dish they have at a meal, or sent a reel or recipe link for one to try.",
         "input": {
           "type": "object",
@@ -1442,7 +1442,7 @@
                 "string",
                 "null"
               ],
-              "description": "daily, usually, sometimes, rarely, or \"<n>/week\""
+              "description": "daily, usually, sometimes, rarely, fortnightly, monthly, or \"<n>/week\""
             },
             "days": {
               "type": [
@@ -1578,7 +1578,7 @@
                 "string",
                 "null"
               ],
-              "description": "Soft rules only: usually, sometimes, rarely, or \"<n>/week\""
+              "description": "Soft rules only: usually, sometimes, rarely, fortnightly, monthly, or \"<n>/week\""
             },
             "per_meal": {
               "type": [
