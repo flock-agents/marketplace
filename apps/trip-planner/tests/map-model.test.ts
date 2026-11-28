@@ -1,5 +1,5 @@
 import { describe, it, expect } from "bun:test";
-import { buildRouteMap, missingLine } from "../src/pages/map-model";
+import { buildRouteMap, missingLine, pinOpens } from "../src/pages/map-model";
 import type { ViewRow } from "../src/pages/route-model";
 
 const r = (o: Partial<ViewRow> & { id: string; type: ViewRow["type"] }): ViewRow => ({
@@ -42,6 +42,10 @@ describe("buildRouteMap", () => {
     expect(missingLine(m.missing)).toBe("Not on the map yet: Bangalore, Budapest.");
     expect(missingLine([])).toBeNull();
   });
+  it("Home is not a place: never listed as missing", () => {
+    const home = rows.map((x) => (x.type === "start" || x.type === "end" ? { ...x, place: "Home" } : x));
+    expect(buildRouteMap(home, { ...coords, Prague: null }).missing).toEqual(["Prague"]);
+  });
   it("a different end place gets its own pin", () => {
     const m = buildRouteMap(rows.map((x) => (x.id === "z" ? { ...x, place: "Prague" } : x)), coords);
     expect(m.pins.filter((p) => p.kind === "end").map((p) => p.title)).toEqual(["Bangalore", "Prague"]);
@@ -50,5 +54,12 @@ describe("buildRouteMap", () => {
     expect(buildRouteMap(rows, coords).bounds).toEqual([[12.97, 14.43], [50.08, 77.59]]);
     expect(buildRouteMap(rows, {}).bounds).toBeNull();
     expect(buildRouteMap([], {})).toEqual({ pins: [], lines: [], missing: [], bounds: null });
+  });
+});
+
+describe("pinOpens", () => {
+  it("a stop's pin opens that stop's row (the same id the Route opens); the start or end pin opens nothing", () => {
+    const m = buildRouteMap(rows, coords);
+    expect(m.pins.map(pinOpens)).toEqual([null, "s1", "s2"]);
   });
 });

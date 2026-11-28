@@ -139,6 +139,11 @@ export function findAsk(o: { isLeg: boolean; date?: string; people?: number; sta
 }
 /** A find the agent did not answer: the same button, "No answer yet." above it. */
 export const noAnswerAsk = (ask: { button: string }) => ({ text: "No answer yet.", button: ask.button });
+/** A find the agent answered with nothing: its note why (owner copy "No options found: {note}") and the row's find button. */
+export const noneFoundAsk = (note: string, ask: { button: string }) => {
+  const n = note.trim();
+  return { text: n ? `No options found: ${/[.!?]$/.test(n) ? n : `${n}.`}` : "No options found.", button: ask.button };
+};
 /** A chosen option the agent found no seller for (a migrated leg): the row's own find button asks for sellers; Change still picks another. */
 export const noSellersAsk = (ask: { button: string }) => ({ text: "No sellers yet.", button: ask.button });
 /** The one Book button: "Book on {seller} · {price}" (a retry has "No answer yet." above it, which says why). */

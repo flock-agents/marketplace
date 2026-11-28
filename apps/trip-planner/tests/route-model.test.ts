@@ -1,5 +1,5 @@
 import { describe, it, expect } from "bun:test";
-import { routeItems, statusWord, firstOpen, legDate, nightsBar, sellerPicks, type ViewRow } from "../src/pages/route-model";
+import { routeItems, statusWord, firstOpen, legDate, noneFoundAsk, nightsBar, sellerPicks, type ViewRow } from "../src/pages/route-model";
 
 const r = (o: Partial<ViewRow> & { id: string; type: ViewRow["type"] }): ViewRow => ({
   seq: 0, place: null, nights: null, depart_at: null, arrive_at: null, mode: null, status: "todo", chosen_id: null, booking_id: null, ...o,
@@ -202,5 +202,13 @@ describe("a chosen option with no sellers", () => {
   it("says so and offers the row's own find button", () => {
     expect(noSellersAsk(findAsk({ isLeg: true, date: "2026-10-31" }))).toEqual({ text: "No sellers yet.", button: "Find options" });
     expect(noSellersAsk(findAsk({ isLeg: false }))).toEqual({ text: "No sellers yet.", button: "Find stays" });
+  });
+});
+
+describe("a find that found nothing (owner copy)", () => {
+  it("says what the agent said, with the row's own find button", () => {
+    expect(noneFoundAsk("No direct trains on 28 Oct", { button: "Find options" })).toEqual({ text: "No options found: No direct trains on 28 Oct.", button: "Find options" });
+    expect(noneFoundAsk("Sold out.", { button: "Find stays" })).toEqual({ text: "No options found: Sold out.", button: "Find stays" });
+    expect(noneFoundAsk("", { button: "Find options" })).toEqual({ text: "No options found.", button: "Find options" });
   });
 });

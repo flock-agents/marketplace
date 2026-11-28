@@ -10,14 +10,27 @@
   font-family: var(--mono); font-size: 12px; line-height: 20px; white-space: nowrap;
 }
 
-/* Map page: Leaflet's own chrome stays; the pins and lines use the theme. */
-.tp-map { height: 62vh; min-height: 320px; border: 1px solid var(--line); border-radius: var(--radius-lg, 12px); overflow: hidden; }
+/* Route tab: the route column (as wide as a narrow page) with the map beside it, kept in view while the route scrolls;
+   on a narrower screen a compact map above the route. */
+.tp-route-layout { display: grid; grid-template-columns: minmax(0, 640px) minmax(260px, 1fr); gap: 28px; align-items: start; }
+.tp-route-col { min-width: 0; }
+.tp-route-map { position: sticky; top: 16px; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+@media (max-width: 960px) {
+  .tp-route-layout { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+  .tp-route-map { position: static; order: -1; }
+  .tp-route-map .tp-map { height: 220px; min-height: 0; }
+}
+/* The map: Leaflet's own chrome stays; the pins and lines use the theme. */
+.tp-map { height: min(calc(100vh - 160px), 640px); min-height: 360px; border: 1px solid var(--line); border-radius: var(--radius-lg, 12px); overflow: hidden; }
+.tp-map-empty { display: flex; align-items: center; justify-content: center; padding: 16px; text-align: center; background: var(--surface-2); }
+.tp-map-note { font-size: 13px; color: var(--ink-3); }
 .tp-pin-wrap { background: none; border: 0; }
 .tp-pin {
   display: flex; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: var(--radius-pill);
   background: var(--ink); color: var(--bg); border: 2px solid var(--bg); box-shadow: 0 1px 3px rgb(0 0 0 / .35);
   font: 650 13px var(--body); box-sizing: border-box;
 }
+.tp-pin-on { background: var(--ua); color: var(--bg); transform: scale(1.12); }
 .tp-pin-end { width: 16px; height: 16px; background: var(--ink-2); border-width: 3px; }
 .tp-leg { stroke: var(--ua); }
 .tp-leg-open { stroke: var(--risk); }

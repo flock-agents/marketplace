@@ -9,6 +9,8 @@ export interface MapLine { id: string; from: [number, number]; to: [number, numb
 export interface RouteMap { pins: MapPin[]; lines: MapLine[]; missing: string[]; bounds: [[number, number], [number, number]] | null }
 
 const CHOSEN = new Set(["book", "booking", "done", "clash"]);
+/** The family's own place, not a place on a map (the server never looks it up either): never listed as missing. */
+const NOT_A_PLACE = /^\s*(home|house)\s*$/i;
 
 /**
  * The route on a map: stops numbered as on the Route tab, the start and end place (once when they are the same place), and
@@ -20,7 +22,7 @@ export function buildRouteMap(rows: ViewRow[], coords: Record<string, Point | nu
   const pins: MapPin[] = [];
   const lines: MapLine[] = [];
   const missing: string[] = [];
-  const miss = (place: string | null | undefined) => { const p = place?.trim(); if (p && !missing.includes(p)) missing.push(p); };
+  const miss = (place: string | null | undefined) => { const p = place?.trim(); if (p && !NOT_A_PLACE.test(p) && !missing.includes(p)) missing.push(p); };
   let n = 0;
   rows.forEach((r, i) => {
     if (r.type === "leg") {
@@ -43,3 +45,6 @@ export function buildRouteMap(rows: ViewRow[], coords: Record<string, Point | nu
 
 /** The words under the map for the places it cannot show yet. */
 export const missingLine = (missing: string[]): string | null => (missing.length ? `Not on the map yet: ${missing.join(", ")}.` : null);
+
+/** The Route row a tapped pin opens: a stop's own row (the same openId as tapping the row); the start or end opens nothing. */
+export const pinOpens = (pin: MapPin): string | null => (pin.kind === "stop" ? pin.id : null);

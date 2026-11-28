@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import { BookCard } from "./BookCard";
+import { RouteMap } from "./RouteMap";
 import { BigCard, Button, ErrorCard, Page, Route, Skeleton, kitFetch, useChat } from "../flock/ui";
 import { dMon } from "../../server/format";
 import { useApi } from "./shared";
-import { clashChipCount, clashLine, confirmLead, confirmLines, findAsk as findAskOf, firstOpen, legDate, nightsBar, noAnswerAsk, noSellersAsk, routeItems, sellerPicks, splitOptions, type NeedsYes, type StopSpans, type ViewOption, type ViewRow } from "./route-model";
+import { clashChipCount, clashLine, confirmLead, confirmLines, findAsk as findAskOf, firstOpen, legDate, nightsBar, noAnswerAsk, noneFoundAsk, noSellersAsk, routeItems, sellerPicks, splitOptions, type NeedsYes, type StopSpans, type ViewOption, type ViewRow } from "./route-model";
 
 interface RouteData { rows: ViewRow[]; stops: StopSpans; options: Record<string, ViewOption[]> }
 /** What one row button's call said: done, or the person's confirm is needed first. */
@@ -105,7 +106,11 @@ export function RoutePage() {
           {oldCards}
         </div>
       );
-      case "todo": return <div className="tp-body"><AskRow text={findAsk.text} button={findAsk.button} onAsk={find} />{oldCards}</div>;
+      case "todo": {
+        // The agent's find came back with nothing: what it said, and the same button to find again.
+        const ask = row.none_found != null ? noneFoundAsk(row.none_found, findAsk) : findAsk;
+        return <div className="tp-body"><AskRow text={ask.text} button={ask.button} onAsk={find} />{oldCards}</div>;
+      }
       case "searching": return <div className="tp-body"><p className="tp-detail tp-asking">{isLeg ? "Searching in progress. Options will show here." : "Searching in progress. Stays will show here."}</p>{oldCards}</div>;
       case "options": {
         // Options for dates the row no longer has are shown as such and cannot be chosen: the row offers to find again.
@@ -155,8 +160,17 @@ export function RoutePage() {
     }
   };
 
+  /** A pin opens its stop's row, as tapping the row does, and brings the row into view. */
+  const openFromMap = (id: string) => {
+    setPending(null);
+    setOpenId(id);
+    requestAnimationFrame(() => document.querySelector(`[data-row="${CSS.escape(id)}"]`)?.scrollIntoView({ block: "nearest", behavior: "smooth" }));
+  };
+
   return (
-    <Page width="narrow" title="Route" subtitle={span}>
+    <Page width="wide" title="Route" subtitle={span}>
+      <div className="tp-route-layout">
+      <div className="tp-route-col">
       <div className="tp-nights" aria-label="Nights per city">
         {nightsBar(rows, stops).map((c, i) => (
           <div key={c.id} className={`tp-night tp-night-${i % 4}${c.draft ? " tp-night-draft" : ""}`} style={{ flexGrow: Math.max(c.n, 1) }}>
@@ -166,6 +180,9 @@ export function RoutePage() {
       </div>
       <Route items={routeItems(rows, stops, options)} openId={openId} onToggle={(id) => { setPending(null); setOpenId(openId === id ? null : id); }} body={(it) => <>{body(it)}{refusal?.rowId === it.id ? <p className="tp-detail tp-clash" role="alert">{refusal.say}</p> : null}</>} />
       <div className="tp-add"><Button size="sm" variant="soft" icon="plus" onClick={() => openChat({ message: "Add a stop to the trip" })}>+ Add a stop</Button></div>
+      </div>
+      <RouteMap rows={rows} openId={openId} onPick={openFromMap} />
+      </div>
     </Page>
   );
 }
