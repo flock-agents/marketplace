@@ -69,3 +69,27 @@ export const status_checks = sqliteTable("status_checks", {
   changed: integer("changed", { mode: "boolean" }).default(false),
   said: text("said"),                                 // the one line the person was sent for this check, if any
 });
+
+/** The trip's route as one ordered list: start, then leg / stop pairs, then end. Private: written by the route routes (operations set_route, change_route). Columns: status is todo | searching | options | book | booking | done | later | clash | no_answer; prefs is JSON { near?: string; parking?: boolean }, a stop's own stay preferences; chosen_id is the chosen candidate. The start row carries the trip start in depart_at, the end row the trip end in arrive_at. */
+export const route_rows = sqliteTable("route_rows", {
+  ...kitColumns(),
+  seq: integer("seq").notNull(),
+  type: text("type").notNull(),
+  place: text("place"),
+  nights: integer("nights"),
+  depart_at: text("depart_at"),
+  arrive_at: text("arrive_at"),
+  mode: text("mode"),
+  status: text("status").notNull().default("todo"),
+  chosen_id: text("chosen_id"),
+  booking_id: text("booking_id"),
+  prefs: text("prefs"),
+});
+
+/** What changed on the route and who changed it, for the agent to read on its next turn. actor is person | agent; what is JSON { op, ... }. Private: written by the route routes. */
+export const change_log = sqliteTable("change_log", {
+  ...kitColumns(),
+  at: text("at").notNull(),
+  actor: text("actor").notNull(),
+  what: text("what").notNull(),
+});

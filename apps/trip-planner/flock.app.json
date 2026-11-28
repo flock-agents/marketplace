@@ -27,7 +27,7 @@
   "assemble": true,
   "pages": ["itinerary", "map", "bookings", "shortlist"],
   "tables": ["stops", "activities"],
-  "privateTables": ["bookings", "places", "status_checks", "brief", "search_runs", "candidates", "rejections"],
+  "privateTables": ["bookings", "places", "status_checks", "brief", "search_runs", "candidates", "rejections", "route_rows", "change_log"],
   "objects": ["plane"],
   "nav": "auto",
   "chat": "side",
@@ -101,6 +101,18 @@
       {
         "name": "suggest_activities",
         "description": "From a suggest-activities job: send things to do for the family to approve: {items: [{name, place?, why}]}. Names already on the list (approved, suggested or rejected) are skipped. Returns {added, skipped, invalid}."
+      },
+      {
+        "name": "set_route",
+        "description": "Build or replace the trip's route from the chat: {start: {place, date}, stops: [{place, nights}], end: {place, date}} (dates YYYY-MM-DD; nights whole numbers, at least 1). The app lays out the start, a leg between each pair of places, the stops and the end, every leg still to do. The nights must fit between the two dates; if they do not it refuses with a line saying so, for you and not the person: fix the nights and send again. Returns {ok, said}."
+      },
+      {
+        "name": "change_route",
+        "description": "Change the route: {op: \"add_stop\", place, nights, after?} (after = a stop's place or row id, or the start's place; default the last stop; the leg it splits becomes two legs still to do), {op: \"remove_stop\", stop} (its two legs become one leg still to do) or {op: \"set_nights\", stop, nights}. stop is the place or the row id. A refusal is a line for you: fix the call or ask the person; never pass it on word for word. Returns {ok, said}."
+      },
+      {
+        "name": "changes_since",
+        "description": "What changed on the route since a time, and who changed it (person or agent): {at: ISO time}. Read it at the start of a turn to see the person's edits; they do not wake you. Returns {changes: [{at, actor, what}]}, oldest first."
       }
     ]
   },

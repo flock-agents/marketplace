@@ -1,0 +1,108 @@
+import { describe, it, expect } from "bun:test";
+import { mkdtempSync } from "fs";
+import { join } from "path";
+import { tmpdir } from "os";
+import { Hono } from "hono";
+import { mountKit } from "@flock/app-kit";
+import * as schema from "../db/schema";
+import { seed } from "../db/seed";
+import { SETTINGS, PRIVATE_TABLES, SERVER_COLUMNS } from "../db/constants";
+import { routeRoutes } from "./routes";
+import { agentOps } from "../agentOps";
+import type { RouteRow } from "./types";
+
+const boot = async () => {
+  const hono = new Hono();
+  const kit = await mountKit({ hono, env: { appId: "t", dataDir: mkdtempSync(join(tmpdir(), "trip-route-")), apiUrl: null, token: null, agent: null } },
+    { schema, seed, settings: SETTINGS, privateTables: PRIVATE_TABLES, serverColumns: SERVER_COLUMNS, dbFile: ":memory:", appName: "T" });
+  routeRoutes(hono, kit);
+  const ops = agentOps(() => hono);
+  const ctx = { platform: {} as any, agentId: "trip-agent", pressToken: null } as any;
+  const send = (method: string, path: string, body?: unknown, headers: Record<string, string> = {}) =>
+    hono.request(path, { method, headers: { "Content-Type": "application/json", ...headers }, body: body === undefined ? undefined : JSON.stringify(body) });
+  const route = async () => (await (await send("GET", "/api/route")).json()) as { rows: RouteRow[]; stops: Record<string, { from: string; to: string; nights: number }> };
+  return { hono, kit, ops, ctx, send, route };
+};
+
+const EUROPE = {
+  start: { place: "Home", date: "2026-10-28" },
+  stops: [{ place: "Budapest", nights: 3 }, { place: "Prague", nights: 2 }],
+  end: { place: "Home", date: "2026-11-02" },
+};
+const shape = (rows: RouteRow[]) => rows.map((r) => r.type === "leg" ? "leg" : `${r.type}:${r.place}`);
+
+describe("route table and ops", () => {
+  it("set_route builds start, legs between places, stops and end in order", async () => {
+    const { ops, ctx, route } = await boot();
+    const r = await ops.set_route(EUROPE as any, ctx) as any;
+    expect(r.ok).toBe(true);
+    const { rows, stops } = await route();
+    expect(rows.map((x) => x.type)).toEqual(["start", "leg", "stop", "leg", "stop", "leg", "end"]);
+    expect(shape(rows)).toEqual(["start:Home", "leg", "stop:Budapest", "leg", "stop:Prague", "leg", "end:Home"]);
+    expect(rows.filter((x) => x.type === "leg").every((x) => x.status === "todo")).toBe(true);
+    expect(rows.map((x) => x.seq)).toEqual([1, 2, 3, 4, 5, 6, 7]);
+    expect(rows[0].depart_at).toBe("2026-10-28");
+    expect(rows[6].arrive_at).toBe("2026-11-02");
+    const bud = rows.find((x) => x.place === "Budapest")!;
+    expect(stops[bud.id]).toEqual({ from: "2026-10-28", to: "2026-10-31", nights: 3 });
+  });
+  it("set_route replaces the skeleton it had", async () => {
+    const { ops, ctx, route } = await boot();
+    await ops.set_route(EUROPE as any, ctx);
+    await ops.set_route({ ...EUROPE, stops: [{ place: "Vienna", nights: 4 }] } as any, ctx);
+    expect(shape((await route()).rows)).toEqual(["start:Home", "leg", "stop:Vienna", "leg", "end:Home"]);
+  });
+  it("set_route refuses nights that overrun the trip end, with a say line", async () => {
+    const { ops, ctx, send, route } = await boot();
+    const r = await ops.set_route({ ...EUROPE, stops: [{ place: "Budapest", nights: 3 }, { place: "Prague", nights: 3 }] } as any, ctx) as any;
+    expect(r.code).toBe("APP_REFUSED");
+    expect(r.error).toBe("The nights add up to more than the trip: Budapest 3, Prague 3 is 6, the trip has 5.");
+    expect((await route()).rows).toEqual([]);
+    const bad = await send("POST", "/api/route", { start: { place: "A", date: "2026-10-28" }, stops: [], end: { place: "A", date: "2026-10-20" } });
+    expect(bad.status).toBe(400);
+    expect(((await bad.json()) as any).say).toBeString();
+  });
+  it("change_route add_stop after Prague inserts a stop and splits the leg into two todo legs", async () => {
+    const { ops, ctx, route } = await boot();
+    await ops.set_route({ ...EUROPE, stops: [{ place: "Budapest", nights: 1 }, { place: "Prague", nights: 1 }] } as any, ctx);
+    const r = await ops.change_route({ op: "add_stop", place: "Vienna", nights: 2, after: "Prague" }, ctx) as any;
+    expect(r.ok).toBe(true);
+    const { rows } = await route();
+    expect(shape(rows)).toEqual(["start:Home", "leg", "stop:Budapest", "leg", "stop:Prague", "leg", "stop:Vienna", "leg", "end:Home"]);
+    expect(rows.map((x) => x.seq)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9]);
+    expect(rows.filter((x) => x.type === "leg").every((x) => x.status === "todo")).toBe(true);
+  });
+  it("add_stop without 'after' goes last; remove_stop joins its two legs; set_nights changes the nights", async () => {
+    const { ops, ctx, route } = await boot();
+    await ops.set_route(EUROPE as any, ctx);
+    expect(((await ops.change_route({ op: "add_stop", place: "Vienna", nights: 0 }, ctx)) as any).error).toBe("Nights are a whole number, at least 1.");
+    expect(((await ops.change_route({ op: "set_nights", stop: "Prague", nights: 1 }, ctx)) as any).ok).toBe(true);
+    expect(((await ops.change_route({ op: "add_stop", place: "Vienna", nights: 1 }, ctx)) as any).ok).toBe(true);
+    expect(shape((await route()).rows)).toEqual(["start:Home", "leg", "stop:Budapest", "leg", "stop:Prague", "leg", "stop:Vienna", "leg", "end:Home"]);
+    expect(((await ops.change_route({ op: "remove_stop", stop: "prague" }, ctx)) as any).ok).toBe(true);
+    const { rows } = await route();
+    expect(shape(rows)).toEqual(["start:Home", "leg", "stop:Budapest", "leg", "stop:Vienna", "leg", "end:Home"]);
+    expect(rows.map((x) => x.seq)).toEqual([1, 2, 3, 4, 5, 6, 7]);
+    const r = await ops.change_route({ op: "set_nights", stop: "Budapest", nights: 5 }, ctx) as any;
+    expect(r.error).toBe("The nights add up to more than the trip: Budapest 5, Vienna 1 is 6, the trip has 5.");
+    expect(((await ops.change_route({ op: "set_nights", stop: "Atlantis", nights: 1 }, ctx)) as any).error).toContain("Atlantis");
+  });
+  it("a person's write through the app API adds a change_log row with actor 'person'; an agent op adds 'agent'", async () => {
+    const { ops, ctx, send } = await boot();
+    await ops.set_route(EUROPE as any, ctx);
+    const person = await send("POST", "/api/route/change", { op: "set_nights", stop: "Budapest", nights: 2 });
+    expect(person.status).toBe(200);
+    await ops.change_route({ op: "set_nights", stop: "Prague", nights: 1 }, ctx);
+    const log = (await ops.changes_since({ at: "1970-01-01T00:00:00.000Z" }, ctx) as any).changes as { actor: string; what: any; at: string }[];
+    expect(log.map((l) => l.actor)).toEqual(["agent", "person", "agent"]);
+    expect(log[1].what).toMatchObject({ op: "set_nights", place: "Budapest", from: 3, to: 2 });
+    const later = (await ops.changes_since({ at: log[1].at }, ctx) as any).changes;
+    expect(later.map((l: any) => l.actor)).toEqual(["agent"]);
+  });
+  it("a refused change leaves no log row", async () => {
+    const { ops, ctx } = await boot();
+    await ops.set_route(EUROPE as any, ctx);
+    await ops.change_route({ op: "set_nights", stop: "Nowhere", nights: 1 }, ctx);
+    expect(((await ops.changes_since({ at: "1970-01-01T00:00:00.000Z" }, ctx)) as any).changes).toHaveLength(1);
+  });
+});

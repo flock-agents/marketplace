@@ -32,10 +32,11 @@ export const search_runs = sqliteTable("search_runs", {
   said: text("said"),
 });
 
-/** One option found by a run (a stay, a flight or a train). */
+/** One option found by a run (a stay, a flight or a train); row_id is the route row it is for. */
 export const candidates = sqliteTable("candidates", {
   ...kitColumns(),
   run_id: text("run_id"),
+  row_id: text("row_id"),
   kind: text("kind").notNull(),                         // stay | flight | train
   key: text("key"),                                     // dedupe key
   name: text("name"),

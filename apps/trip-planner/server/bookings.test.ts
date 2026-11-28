@@ -121,7 +121,7 @@ describe("add_booking", () => {
   it("the add_booking operation goes through the route; guide returns the guide", async () => {
     const { hono, stops } = await boot();
     const ops = agentOps(() => hono);
-    expect(OPERATION_NAMES.sort()).toEqual(["add_booking", "add_candidates", "add_details", "guide", "options", "record_status", "search", "set_brief", "suggest_activities"]);
+    expect(OPERATION_NAMES.sort()).toEqual(["add_booking", "add_candidates", "add_details", "change_route", "changes_since", "guide", "options", "record_status", "search", "set_brief", "set_route", "suggest_activities"]);
     const r = await ops.add_booking(flight() as any, { agentId: "a1" } as any) as any;
     expect(r.said).toStartWith("Added 6E 461");
     expect(await stops()).toHaveLength(1);

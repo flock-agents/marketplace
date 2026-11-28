@@ -24,6 +24,8 @@ export const PRIVATE_TABLES = {
   search_runs: "server-only record of each search run",
   candidates: "server-only options a search found",
   rejections: "server-only options the family said no to",
+  route_rows: "the trip's route: GET <api>/route; written through operations set_route and change_route",
+  change_log: "what changed on the route and who changed it; read through operation changes_since",
 };
 
 /** The columns the server derives, never the page or an import. */
