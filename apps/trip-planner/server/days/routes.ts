@@ -72,11 +72,15 @@ export function daysRoutes(hono: Hono<any>, kit: Kit, deps: DaysDeps = {}) {
       write(a.id, { day: p.day ?? body.day, start: p.start, end: p.end }, w.by);
       logChange(kit, w.actor, { op: "move", activity: a.id, name: a.name, day: p.day ?? body.day, start: p.start, ...(p.replaces && { replaces: p.replaces }) }, w.by);
     })();
-    if (typeof body.start === "string" && TIME.test(body.start) && typeof body.end === "string" && TIME.test(body.end)) {
-      apply({ day: body.day, start: body.start, end: body.end, replaces: typeof body.replaces === "string" ? body.replaces : undefined });
+    const choices = choicesFor(kit, a, body.day, part);
+    // A pick is applied only when it is one of the choices the server works out now: never what the client says it is.
+    if (typeof body.start === "string" || typeof body.end === "string" || body.replaces !== undefined) {
+      const pickDay = typeof body.pick_day === "string" ? body.pick_day : body.day;
+      const hit = choices.find((p) => p.start === body.start && p.end === body.end && (p.replaces ?? null) === (body.replaces ?? null) && (p.day ?? body.day) === pickDay);
+      if (!hit) return c.json({ ok: false, say: "That choice is no longer there. Pick one of these.", choices });
+      apply({ ...hit, day: pickDay });
       return c.json({ ok: true });
     }
-    const choices = choicesFor(kit, a, body.day, part);
     const free = choices.find((p) => !p.replaces && (p.day ?? body.day) === body.day);
     if (free) { apply(free); return c.json({ ok: true, start: free.start, end: free.end }); }
     return c.json({ ok: false, say: choices.length ? "That slot is taken. Pick one of these." : "Nothing fits there.", choices });

@@ -122,4 +122,51 @@ describe("days API", () => {
     expect(seq[i - 1]).toBe("move");
     expect(seq[i + 1]).toBe("move");
   });
+
+  it("a pick is applied only when it is one of the server's own choices", async () => {
+    const { send, stop, acts, kit } = await boot();
+    await send("POST", "/api/activities/suggestions", { stop_id: stop.id, items });
+    const a = acts()[0];
+    const day = a.day;
+    const b = kit.db.insert(activities).values({ name: "Walking tour", status: "kept", day, start: "09:00", end: "12:30", source: "family", updated_by: "app" } as any).returning().get() as any;
+    const kept = () => kit.db.select().from(activities).where(eq(activities.id, b.id)).get() as any;
+    const crafted = [{ day, part: "morning", start: "09:00", end: "11:00", replaces: b.id }, { day, part: "morning", start: "10:00", end: "12:00" }];
+    for (const pick of crafted) {
+      const res = (await (await send("POST", `/api/activities/${a.id}/move`, pick)).json()) as any;
+      expect(res.ok).toBe(false);
+      expect(res.choices).toBeDefined();
+    }
+    expect(kept()).toMatchObject({ day, start: "09:00", end: "12:30" });
+    expect(acts()[0].start).toBe(a.start);
+    // A real choice is applied.
+    const real = ((await (await send("POST", `/api/activities/${a.id}/move`, { day, part: "afternoon" })).json()) as any);
+    expect(real.ok).toBe(true);
+  });
+
+  it("a booked activity is in the Booked list and a later arrival clashes with it", async () => {
+    const { stop, kit, days } = await boot();
+    kit.db.insert(activities).values({ name: "Canal tour", status: "kept", day: days[0], start: "10:00", end: "12:00", booked: "2 tickets · €45", source: "family", updated_by: "app" } as any).run();
+    const { bookedItems } = await import("../route/routes");
+    const { consequences } = await import("../route/deps");
+    const { routeRowsOf } = await import("./data");
+    const rows = routeRowsOf(kit);
+    const booked = bookedItems(kit, rows);
+    expect(booked.find((x) => x.kind === "activity")).toMatchObject({ rowId: stop.id, label: "Canal tour", from: `${days[0]}T10:00` });
+    const leg = rows[rows.indexOf(rows.find((r) => r.id === stop.id)!) - 1];
+    const cs = consequences(rows, booked, { legId: leg.id, option: { depart_at: `${days[0]}T12:00`, arrive_at: `${days[0]}T15:00`, from_place: "Home", to_place: "Amsterdam", mode: "fly" } }, "2026-11-06");
+    expect(cs.some((x) => x.kind === "clash" && x.booked.kind === "activity")).toBe(true);
+  });
+
+  it("the leave day has a travel line from the last activity to the check-out and departure", async () => {
+    const { send, stop, kit } = await boot();
+    const cand = kit.db.insert((await import("../search/schema")).candidates).values({ kind: "stay", name: "Hotel Zuid", lat: 52.34, lng: 4.88, row_id: stop.id, state: "new", updated_by: "app" } as any).returning().get() as any;
+    kit.db.update(schema.route_rows).set({ chosen_id: cand.id } as any).where(eq(schema.route_rows.id, stop.id)).run();
+    const first = ((await (await send("GET", "/api/route")).json()) as any).stops[stop.id];
+    kit.db.insert(activities).values({ name: "Museum", status: "kept", day: first.to, start: "08:00", end: "09:00", lat: 52.37, lng: 4.9, source: "family", updated_by: "app" } as any).run();
+    const view = (await (await send("GET", `/api/days/${stop.id}`)).json()) as any;
+    const l = view.lines as any[];
+    const i = l.findIndex((x) => x.type === "activity" && x.title === "Museum");
+    expect(l[i + 1].type).toBe("move");
+    expect(l[i + 2].text).toMatch(/^Check out/);
+  });
 });
