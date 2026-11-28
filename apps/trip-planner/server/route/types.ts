@@ -13,6 +13,8 @@ export type RouteRow = {
   status: RowStatus;
   chosen_id: string | null;
   booking_id: string | null;
+  /** While searching or booking: when the agent's answer is due (ISO). Past it the row reads no_answer. */
+  deadline_at?: string | null;
 };
 
 export type RowEvent =

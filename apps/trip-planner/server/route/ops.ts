@@ -13,6 +13,10 @@ type Refused = { ok: false; say: string };
 export const ROUTE_ROUTES: Record<string, Route> = {
   set_route: (p) => ({ method: "POST", path: "/api/route", body: p }),
   change_route: (p) => ({ method: "POST", path: "/api/route/change", body: p }),
+  row_booked: (p) => {
+    if (typeof p.row_id !== "string" || !p.row_id) return { error: "row_id is required", code: "BAD_INPUT", status: 400 };
+    return { method: "POST", path: `/api/route/${encodeURIComponent(p.row_id)}/booked`, body: { booking_id: p.booking_id } };
+  },
   changes_since: (p) => ({ method: "GET", path: `/api/route/changes?since=${encodeURIComponent(typeof p.at === "string" ? p.at : "")}` }),
 };
 
@@ -47,7 +51,7 @@ function overrun(stops: { place: string | null; nights: number | null }[], start
   return { ok: false, say: `The nights add up to more than the trip: ${stops.map((s) => `${s.place} ${s.nights}`).join(", ")} is ${total}, the trip has ${days}.` };
 }
 
-const log = (kit: Db, actor: "person" | "agent", what: Record<string, unknown>, by: string) => {
+export const logChange = (kit: Db, actor: "person" | "agent", what: Record<string, unknown>, by: string) => {
   // `at` only ever grows, so "since this time" never skips or repeats a row written in the same millisecond.
   const last = (kit.db.select({ at: change_log.at }).from(change_log).orderBy(desc(change_log.at)).limit(1).get() as { at: string } | undefined)?.at;
   const now = new Date();
@@ -83,7 +87,7 @@ export function setRoute(kit: Db & Pick<Kit, "sqlite">, input: unknown, actor: "
     }
     insertRow(kit, ++seq, { type: "leg" }, by);
     insertRow(kit, ++seq, { type: "end", place: end.place, arrive_at: end.date }, by);
-    log(kit, actor, { op: "set_route", places: stops.map((s) => s.place), start: start.date, end: end.date }, by);
+    logChange(kit, actor, { op: "set_route", places: stops.map((s) => s.place), start: start.date, end: end.date }, by);
   })();
   return { ok: true, said: `Route saved: ${[start.place, ...stops.map((s) => s.place), end.place].join(" → ")}.` };
 }
@@ -120,7 +124,7 @@ export function changeRoute(kit: Db & Pick<Kit, "sqlite">, input: unknown, actor
     if (s.type !== "stop") return { ok: false, say: `${c.stop} is not a stop.` };
     const over = overrun(stops.map((x) => x.id === s.id ? { ...x, nights: c.nights } : x), tripStart, tripEnd);
     if (over) return over;
-    kit.sqlite.transaction(() => { touch(s.id, { nights: c.nights }); log(kit, actor, { op: "set_nights", place: s.place, from: s.nights, to: c.nights }, by); })();
+    kit.sqlite.transaction(() => { touch(s.id, { nights: c.nights }); logChange(kit, actor, { op: "set_nights", place: s.place, from: s.nights, to: c.nights }, by); })();
     return { ok: true, said: `${s.place} is ${c.nights} night${c.nights === 1 ? "" : "s"}.` };
   }
 
@@ -138,7 +142,7 @@ export function changeRoute(kit: Db & Pick<Kit, "sqlite">, input: unknown, actor
       touch(leg.id, reset);
       insertRow(kit, leg.seq + 1, { type: "stop", place: c.place, nights: c.nights }, by);
       insertRow(kit, leg.seq + 2, { type: "leg" }, by);
-      log(kit, actor, { op: "add_stop", place: c.place, nights: c.nights, after: anchor.place }, by);
+      logChange(kit, actor, { op: "add_stop", place: c.place, nights: c.nights, after: anchor.place }, by);
     })();
     return { ok: true, said: `Added ${c.place}, ${c.nights} night${c.nights === 1 ? "" : "s"}, after ${anchor.place}.` };
   }
@@ -153,7 +157,7 @@ export function changeRoute(kit: Db & Pick<Kit, "sqlite">, input: unknown, actor
     kit.emitChange("route_rows", s.id, "delete", by); kit.emitChange("route_rows", after.id, "delete", by);
     touch(before.id, reset);
     for (const r of rows.slice(at + 2)) touch(r.id, { seq: r.seq - 2 });
-    log(kit, actor, { op: "remove_stop", place: s.place, nights: s.nights }, by);
+    logChange(kit, actor, { op: "remove_stop", place: s.place, nights: s.nights }, by);
   })();
   return { ok: true, said: `Removed ${s.place}.` };
 }

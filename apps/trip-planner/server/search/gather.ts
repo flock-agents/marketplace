@@ -211,7 +211,7 @@ const finite = z.number(); // zod 4 numbers are finite
  * known kind when one is given. Every other field is dropped on its own when bad: photos and reviews become none, bad
  * coordinates, tiers or tokens are left off. The rating stays raw here: the dedupe fold normalises it (normaliseRating).
  */
-const SiteItem = z.object({
+export const SiteItem = z.object({
   kind: z.enum(["stay", "flight", "train"]).optional(),
   name: z.string().trim().min(1),
   lat: opt(finite.min(-90).max(90)), lng: opt(finite.min(-180).max(180)),

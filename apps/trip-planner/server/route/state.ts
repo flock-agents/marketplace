@@ -15,11 +15,12 @@ export function nextStatus(row: RouteRow, event: RowEvent, ctx: { currentDates: 
     case "choose":
       return s === "options" ? "book" : s;
     case "change":
-      return s === "book" || s === "done" ? "options" : s;
+      return s === "book" || s === "done" || s === "clash" ? "options" : s;
     case "book":
       return s === "book" ? "booking" : s;
     case "booked":
-      return s === "booking" ? "done" : s;
+      // A clash ends when the agent records the row booked again (after fix-clash).
+      return s === "booking" || s === "clash" ? "done" : s;
     case "nights_changed":
       return s === "done" ? "clash" : s;
     case "timeout":

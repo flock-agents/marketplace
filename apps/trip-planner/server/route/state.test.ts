@@ -52,6 +52,12 @@ describe("row states", () => {
     expect(nextStatus(at("todo"), { kind: "booked", bookingId: "b" }, ctx)).toBe("todo");
   });
 
+  it("clash leaves when the row is recorded booked or the person changes it", () => {
+    expect(nextStatus(at("clash"), { kind: "booked", bookingId: "b2" }, ctx)).toBe("done");
+    expect(nextStatus(at("clash"), { kind: "change" }, ctx)).toBe("options");
+    expect(nextStatus(at("clash"), { kind: "find" }, ctx)).toBe("clash");
+  });
+
   it("a stay is blocked until both legs around its stop are chosen", () => {
     const rows = (a: RowStatus, b: RowStatus) => [
       row({ id: "st", type: "start" }),

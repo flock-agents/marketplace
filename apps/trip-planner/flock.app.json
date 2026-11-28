@@ -71,6 +71,41 @@
         "name": "tell-person",
         "description": "Send the person one message the app wrote.",
         "instructions": "Send the text in the payload to the person, word for word, as one message. Nothing else."
+      },
+      {
+        "name": "find-options",
+        "description": "Find ways to travel one leg of the route (a row's Find button) and send them back to that row.",
+        "instructions": "Search the leg in the payload: from, to, date (YYYY-MM-DD), travellers ({adults, children_ages}). Use Flock's search tool and, when it helps, the booking sites in your own browser. Prefer options that keep keep_nights at the stop after. Send up to 10 options with add_candidates {row_id, for_dates, items}: row_id and for_dates exactly as the payload gives them, each item {kind: flight|train, name, offer: {site, price_total, url}, trip: {number, carrier, from, to, depart_at, arrive_at (YYYY-MM-DDTHH:MM, local), stops, duration_min}}. Say one short line at most (\"Found 3 ways, they're on the route\"); the options show on the route."
+      },
+      {
+        "name": "find-stays",
+        "description": "Find places to stay at one stop of the route and send them back to that row.",
+        "instructions": "Search stays in place for check_in to check_out (near and parking when the payload gives them) with Flock's search tool and the brief's booking sites in your own browser. Send up to 10 with add_candidates {row_id, for_dates, items}: row_id and for_dates exactly as given, each item {kind: stay, name, rating?, reviews?, offer: {site, price_total for the whole stay, url, cancellation?}, photos?}. Say one short line at most; the options show on the route."
+      },
+      {
+        "name": "book",
+        "description": "Book the chosen option of one route row on the seller the person picked.",
+        "instructions": "Open the seller's page for candidate_id (read it with options) in your own browser and book it for the trip's travellers. Ask the person before paying, and stop if the price is not about price. When it is booked, record it with add_booking, then call row_booked {row_id, booking_id}. If it cannot be booked, tell the person in one line why."
+      },
+      {
+        "name": "fix-clash",
+        "description": "Work out how to fix a route row that no longer fits what was booked around it.",
+        "instructions": "Read the route (GET route) and changes_since to see what moved. Find what fits the new dates for row_id (a new booking or a change to the booked one), and ask the person before changing or cancelling anything booked. When it is booked again, record it with add_booking and row_booked {row_id, booking_id}."
+      },
+      {
+        "name": "ideas",
+        "description": "Suggest things to do for one stop and day.",
+        "instructions": "Suggest a few things to do at stop_id on day between start and end (HH:MM), fitting what the family likes. Send them with suggest_activities. One short line at most."
+      },
+      {
+        "name": "swap",
+        "description": "Suggest something else in place of one planned activity.",
+        "instructions": "Suggest two or three other things to do in place of activity_id, at the same place and time of day. Send them with suggest_activities. One short line at most."
+      },
+      {
+        "name": "fit-in",
+        "description": "Fit one activity into a day of the trip.",
+        "instructions": "Find a time on day for activity_id that fits around what is booked and planned that day, and tell the person in one line when it goes. Ask before moving anything booked."
       }
     ],
     "instructions": "Trip Planner holds one trip: one app copy per trip. A new trip (another place, or other dates) needs its own copy: ask the Flock Assistant to install a new Trip Planner named for that trip (e.g. \"Varkala trip\", never just \"Trip Planner\"); when set_brief refuses with code OTHER_TRIP, do that and save the brief in the new copy. When the person shares a ticket, booking email, PDF, screenshot or a PNR for this trip, read it and call add_booking once per booking (look a PNR up on the airline or IRCTC site first). Never guess a time or reference: ask for what is missing. Send the person the app's said line word for word and nothing else. When the person asks to find stays, flights or trains, save what they said with set_brief, ask for anything in its missing list, then call search. Whenever the person changes dates, budget, who is travelling, flight or train, or booking sites, call set_brief first. When the person names a site to book on (any site, points portals such as HDFC SmartBuy too), add it to stay_sites or travel_sites with set_brief and search again: the app wakes a search-site job that opens it in your own browser; never tell the person to go and search it themselves. Never show the person options straight from search or a website: add them with add_candidates and show the app's shortlist. Say where each fact came from (\"runs Fridays\" from a timetable, \"WL 22 on ConfirmTkt\") and never state a distance the data did not give: the only distances are the app's own (distance in the options operation, on the Options page). A watch wake names its own steps.",
@@ -88,7 +123,7 @@
       },
       {
         "name": "add_candidates",
-        "description": "Send a batch of options for one run: {run_id, site, items[], done, note?}. From a search-site job, site is that job's site. Options from Flock's search tool go here too, with site \"search\" and each item's offer.site its seller (booking.com, airbnb, an airline). Any other seller site is taken as extra prices. Each item {kind, name, rating?, rating_scale? (5|10), reviews?, offer: {site, price_total, price_per_night?, url, cancellation?}, photos?[] (https links, up to 12; old {url, room?} objects accepted), recent_reviews?[{text, date?}], trip?{number, carrier, from, to, depart_at, arrive_at, stops, duration_min, baggage_kg?}}. price_total is the whole stay or ticket for everyone travelling. Items without offer.url or offer.price_total are dropped one by one, never the batch. done true on the last batch. Returns {added, merged, dropped}."
+        "description": "Send a batch of options for one run: {run_id, site, items[], done, note?}. From a search-site job, site is that job's site. Options from Flock's search tool go here too, with site \"search\" and each item's offer.site its seller (booking.com, airbnb, an airline). Any other seller site is taken as extra prices. Each item {kind, name, rating?, rating_scale? (5|10), reviews?, offer: {site, price_total, price_per_night?, url, cancellation?}, photos?[] (https links, up to 12; old {url, room?} objects accepted), recent_reviews?[{text, date?}], trip?{number, carrier, from, to, depart_at, arrive_at, stops, duration_min, baggage_kg?}}. price_total is the whole stay or ticket for everyone travelling. Items without offer.url or offer.price_total are dropped one by one, never the batch. done true on the last batch. Returns {added, merged, dropped}. For one route row (a find-options or find-stays request) send {row_id, for_dates, items} instead of run_id: row_id and for_dates exactly as the request gave them; options for dates the row no longer has are kept but marked stale."
       },
       {
         "name": "add_details",
@@ -113,6 +148,10 @@
       {
         "name": "changes_since",
         "description": "What changed on the route since a time, and who changed it (person or agent): {at: ISO time}. Read it at the start of a turn to see the person's edits; they do not wake you. Returns {changes: [{at, actor, what}]}, oldest first."
+      },
+      {
+        "name": "row_booked",
+        "description": "Record that a route row is booked: {row_id, booking_id} (booking_id from add_booking). The row turns done; a row in clash leaves it. Returns {ok, status}."
       }
     ]
   },

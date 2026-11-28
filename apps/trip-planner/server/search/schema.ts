@@ -37,6 +37,8 @@ export const candidates = sqliteTable("candidates", {
   ...kitColumns(),
   run_id: text("run_id"),
   row_id: text("row_id"),
+  for_dates: text("for_dates"),                         // the row's dates the option was found for (leg: YYYY-MM-DD; stay: YYYY-MM-DD|nights)
+  stale: integer("stale", { mode: "boolean" }).notNull().default(false), // found for dates the row no longer has
   kind: text("kind").notNull(),                         // stay | flight | train
   key: text("key"),                                     // dedupe key
   name: text("name"),

@@ -27,7 +27,7 @@ const searchDeps: SearchDeps = {
   geocode: (q) => geo.lookup(q),
 };
 searchRoutes(flock.hono, kit, searchDeps);
-routeRoutes(flock.hono, kit);
+routeRoutes(flock.hono, kit, { intent: searchDeps.intent, now: searchDeps.now });
 // Runs whose site jobs went quiet still finish at their deadline.
 const sweep = setInterval(() => { finishDueRuns(kit, searchDeps).catch((e) => console.error("[search] finishing runs failed:", e)); }, 5 * 60_000);
 sweep.unref?.();
