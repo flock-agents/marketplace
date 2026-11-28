@@ -76,6 +76,17 @@ Route · Places & days · Bookings. Itinerary, Options and Map tabs go (Map retu
 - Line kinds: moments (leave the hotel, check in) as a ring; travel between things on the line ("Walk · 15 min", "Tram 2 · 12 min"); activities as cards (photo, kind, title, one line, times); free time as a dashed slot with **Add something** and **Ideas**.
 - Booked activities show "✓ 2 tickets · €45" inside the card. A suggested activity is drawn dashed with Swap and Remove, and under it the same Book card as the route (sellers pick list + Book on …). Nothing else gets a booking box.
 
+### What a choice touches (owner: the important part)
+
+A leg depends on what comes before and after it. For every option, before it is chosen, the app works out in code what it changes along the route and what it clashes with, and shows it on the option card:
+- nights at the stop before and the stop after (the two-stop rule above);
+- a booked stay whose dates no longer fit the new arrival or departure;
+- a booked onward leg the arrival misses or reaches with too little time (minimum connections: 30 min same station, 2 h flight to flight, 3 h when a flight meets another mode);
+- booked activities on a day no longer in that city, or before the new arrival time;
+- a chosen but unbooked stay whose nights changed (back to *to book*, price re-checked).
+
+Choosing an option with clashes asks once in place. After choosing, every clashing booked row shows its clash with **Ask the agent to fix**; nothing booked is changed or cancelled on its own.
+
 ### Who does what
 
 The app, in code, with no model call:
@@ -118,6 +129,10 @@ The agent builds and changes the route from the chat: "Europe, 28 Oct to 10 Nov:
 - **Who fills the days.** The agent suggests activities for a city; the app's placement code puts each in a slot, drawn dashed as a suggestion until the person keeps it. Arrivals, check-in, check-out and departures are generated from the legs and stays. Travel lines between things are computed by the app.
 - **Shipping.** The two blocks ship in a Flock release first; the app raises `minFlockVersion` to it and is not offered to older Flocks. The block API may still change before that release (row states map onto block statuses plus a status word).
 - **Existing copies.** An installed copy is migrated on update: its stops become one stop with its legs, its options attach to that stop. Test copies can start fresh.
+
+## Next, separately
+
+Bookings found in email build this same app: the agent reads booking and ticket emails through Email Desk and creates or fills the route from them, each booking attached to its row as booked, with the same clash checks. Its own spec after this build is live.
 
 ## Left to the builder
 

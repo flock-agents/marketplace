@@ -26,6 +26,7 @@
 
 ## Review Focus
 
+0. Choosing an option that clashes with something already booked further along the route: the clash shows on the option card before choosing, and after choosing the booked row shows the clash with "Ask the agent to fix"; nothing booked is changed or cancelled on its own (Tasks 4b, 7, 11).
 1. The agent never answers a find or book request: the row must not say "Searching in progress" forever; after 10 minutes it shows "No answer yet." with "Find options" / "Find stays" again (Task 7).
 2. A one-stop trip (the live Varkala copy after migration): the route shows start, leg, one stop, leg, end, and the nights bar has one segment (Tasks 5, 12).
 3. An option that arrives on or after the next leg's departure leaves the stop with 0 nights: its card says so and choosing it needs a confirm (Task 4).
@@ -149,6 +150,41 @@ it("stopDates of a one-stop trip gives one stop with all the nights", () => {});
 - [ ] **Step 4: Run.** Expected: PASS
 - [ ] **Step 5: Commit** `feat(trip-planner): nights arithmetic for the route`
 
+### Task 4b: What a choice touches, and what it clashes with (the core of this plan)
+
+The owner's priority: a leg depends on what comes before and after it. Choosing (or previewing) an option must show every consequence for the route and every clash with something already booked, before and after the choice.
+
+**Files:**
+- Create: `server/route/deps.ts`
+- Test: `server/route/deps.test.ts`
+
+**Interfaces:**
+- Consumes: `RouteRow`, `stopDates`, `effectOf` (Task 4); booked items: `bookings` + their `stops` rows, and booked activities (Task 9 columns; until Task 9 lands, pass `[]`)
+- Produces:
+  - `type Booked = { id: string; kind: "stay" | "leg" | "activity"; rowId: string | null; from: string; to: string; place: string; label: string }` (`from`/`to` are `YYYY-MM-DDTHH:MM`; a stay's are check-in 14:00 and check-out 11:00 unless the booking says otherwise)
+  - `type Consequence = { kind: "nights"; stopId: string; delta: number } | { kind: "clash"; booked: Booked; why: "stay_dates" | "missed_connection" | "short_connection" | "day_gone" | "overlaps_arrival"; say: string } | { kind: "stay_to_recheck"; stopId: string } | { kind: "past_end" } | { kind: "empties_stop"; stopId: string }`
+  - `consequences(rows: RouteRow[], booked: Booked[], change: { legId: string; option: { depart_at: string; arrive_at: string; from_place: string; to_place: string } }, tripEnd: string): Consequence[]`
+  - `optionChips(cs: Consequence[]): string[]` (first chip = the nights chip from `effectOf`; then one chip per clash, its `say`)
+  - Minimum connection times (constants in `deps.ts`): same station or stop 30 min; flight to flight 2 h; anything involving a flight and another mode 3 h; arriving at a stay after 22:00 → `overlaps_arrival` warning, not a clash.
+
+- [ ] **Step 1: Write the failing tests** (Europe trip; Canal House booked 3–6 Nov; Eurostar booked Wed 6 Nov 11:15; Rijksmuseum booked Mon 4 Nov 09:00)
+
+```ts
+it("a Budapest→Prague option on 1 Nov only moves Budapest and Prague nights; no clash with Amsterdam bookings", () => {});
+it("a Prague→Amsterdam option arriving 4 Nov clashes with Canal House (booked from 3 Nov): why 'stay_dates', say 'Canal House is booked from Sun 3 Nov'", () => {});
+it("the same option also clashes with the Rijksmuseum on Mon 4 Nov 09:00 if it arrives after 09:00: why 'day_gone' or 'overlaps_arrival'", () => {});
+it("an Amsterdam→Paris option leaving 6 Nov 10:30 from Centraal before the booked Eurostar 11:15 is a missed connection for the Eurostar", () => {});
+it("a flight landing 1h before a booked onward flight is 'short_connection' (needs 2 h)", () => {});
+it("an unchosen leg's option with nothing booked around it gives only the nights consequence", () => {});
+it("optionChips lists the nights chip first, then one chip per clash in route order", () => {});
+it("consequences never returns a moved trip end; past_end instead", () => {});
+```
+
+- [ ] **Step 2: Run** `bun test server/route/deps.test.ts`. Expected: FAIL
+- [ ] **Step 3: Implement** `consequences` from `effectOf` (nights) plus a walk over `booked` in route order: stays against the new stop dates, legs against arrival + minimum connection, activities against the days and arrival time; `stay_to_recheck` for a chosen, unbooked stay whose nights changed.
+- [ ] **Step 4: Run.** Expected: PASS
+- [ ] **Step 5: Commit** `feat(trip-planner): a choice's consequences and clashes along the route`
+
 ### Task 5: Route table, change log and the agent's route ops
 
 **Files:**
@@ -214,7 +250,7 @@ it("a stay is blocked until both legs around its stop are chosen", () => {});
 - Test: `server/route/intents.test.ts`
 
 **Interfaces:**
-- Consumes: `nextStatus`, `blockedStay`, `effectOf`
+- Consumes: `nextStatus`, `blockedStay`, `consequences`, `optionChips` (Task 4b)
 - Produces:
   - intents (manifest `agentInterface.intents`): `find-options { row_id, from, to, date, travellers, keep_nights }`, `find-stays { row_id, place, check_in, check_out, near?, parking? }`, `book { row_id, candidate_id, seller, price }`, `fix-clash { row_id }`, `ideas { stop_id, day, start, end }`, `swap { activity_id }`, `fit-in { activity_id, day }`
   - `POST /api/route/:id/find` → sends `find-options` or `find-stays`, row → `searching`, sets `deadline_at = now + 10 min`
@@ -232,6 +268,7 @@ it("find on a blocked stay is refused with the say line 'Stays are searched once
 it("book sends the chosen candidate and seller; the row turns booking", () => {});
 it("add_candidates for the row's dates turns it to options; for old dates keeps it todo and marks the candidates stale", () => {});
 it("a row past its deadline reads no_answer on GET /api/route", () => {});
+it("choose with clashes returns them and needs confirm: true; on confirm, every clashing booked row turns clash and chosen-unbooked stays turn book", () => {});
 ```
 
 - [ ] **Step 2–4:** `bun test server/route/intents.test.ts` FAIL → implement → PASS.
@@ -308,7 +345,7 @@ it("person writes go to change_log and send no intent", () => {});
 - Produces: `routeItems(rows, stops): RouteItem[]`; `statusWord(row): { status: RouteStatus; text?: string }` mapping `todo→todo "to choose"` (stop: "stay to choose"), `searching/options→todo`, `book/booking→book "to book"`, `done→done`, `later→later "stay after the leg"`, `clash→todo "clash"`, `no_answer→todo "no answer yet"`; `firstOpen(rows): string | null`
 
 - [ ] **Step 1: Write the failing tests** for `routeItems`, `statusWord` (each mapping above) and `firstOpen` (the first `todo` leg, else the first stay `todo`).
-- [ ] **Step 2–4:** `bun test tests/route-model.test.ts` FAIL → implement → PASS. Build the page: nights bar; one open row (`firstOpen` on load); per state the copy and buttons in Global Constraints; option cards via kit `BigCard` with `chips={[effectOf(...).chip]}`; Book card = seller pick list + "Book on {seller} · {price}"; a `clash` row shows "Booked for {n} nights, the trip now has {m}." + "Ask the agent to fix" (`fix-clash`); "+ Add a stop" opens the app chat with "Add a stop to the trip".
+- [ ] **Step 2–4:** `bun test tests/route-model.test.ts` FAIL → implement → PASS. Build the page: nights bar; one open row (`firstOpen` on load); per state the copy and buttons in Global Constraints; option cards via kit `BigCard` with `chips={optionChips(...)}` (clash chips in amber); Choose on an option with clashes asks once in place ("This clashes with: … Choose anyway?"); Book card = seller pick list + "Book on {seller} · {price}"; a `clash` row shows "Booked for {n} nights, the trip now has {m}." + "Ask the agent to fix" (`fix-clash`); "+ Add a stop" opens the app chat with "Add a stop to the trip".
 - [ ] **Step 5: Commit** `feat(trip-planner): Route tab`
 
 ### Task 12: Places & days page and nav
@@ -339,3 +376,9 @@ it("running the migration twice changes nothing the second time", () => {});
 - [ ] **Step 2–4:** FAIL → implement → PASS; then `bun test` for the whole app (not the Flock suite) and `bun run app:build`. Expected: all pass, build exits 0.
 - [ ] **Step 5: Commit** `feat(trip-planner): 0.3.0 route and days`
 - [ ] **Step 6: Live check on 35871** (fresh home `~/.flock-trip-fresh`, fake WhatsApp): ask the Butler for "Europe, 28 Oct to 10 Nov: Budapest, Prague, Amsterdam, Paris"; check the route appears, Find options fills the Budapest → Prague row, Choose moves the nights bar, Book on … shows "Booking in progress…". Report to the owner before any PR.
+
+---
+
+## After this plan (separate, owner 2026-11-28)
+
+**Bookings found in email build this same app.** The agent reads booking and ticket emails (flights, trains, hotels) through Email Desk, and creates or fills a trip route from them: `set_route` from the booked places and dates, each booking attached to its row as booked ✓, with `consequences` run so any clash between two found bookings shows. Its own spec and plan come after the fresh-planning build is live.
