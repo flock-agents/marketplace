@@ -166,3 +166,46 @@ button.tp-card:hover { border-color: var(--line-2); }
 .tp-card-actions .fl-btn-soft:hover:not(:disabled) { background: var(--tint); }
 /* Room under the list for the floating chat button, so it never sits on the last card. */
 .tp-timeline + .tp-add { padding-bottom: 88px; }
+
+/* Places & days: city switcher, title card with the cover photo, the day cards (Days.dc.html). */
+.tp-cities { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 16px; }
+.tp-cities button { font: 500 14px var(--body, inherit); border: 1px solid var(--line-2); border-radius: 999px; background: none; color: var(--ink); padding: 7px 14px; cursor: pointer; }
+.tp-cities button[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: var(--bg); }
+.tp-city-title { border-radius: var(--radius-lg); overflow: hidden; border: 1px solid var(--line); background: var(--surface); }
+.tp-city-title .tp-city-cover { display: block; width: 100%; height: 220px; min-height: 0; background: var(--tint-2); }
+.tp-city-text { padding: 18px 20px; display: flex; flex-direction: column; gap: 4px; }
+.tp-city-text h2 { margin: 0; font-size: 36px; line-height: 1.05; font-weight: 700; letter-spacing: -0.03em; color: var(--ink); }
+.tp-city-sub { margin: 0; font-size: 16px; color: var(--ink-2); }
+.tp-city-desc { margin: 4px 0 0; font-size: 14px; color: var(--ink-3); }
+.tp-days-switch { display: flex; justify-content: flex-end; margin: 16px 0 8px; }
+.tp-days { display: flex; flex-direction: column; gap: 10px; padding-bottom: 24px; }
+.tp-day { display: flex; flex-direction: column; gap: 10px; }
+.tp-day-title { margin: 16px 0 2px 90px; font-size: 20px; font-weight: 600; letter-spacing: -0.01em; color: var(--ink); }
+.tp-day-cap { font-weight: 400; color: var(--ink-3); font-size: 15px; letter-spacing: 0; }
+.tp-day-row { display: grid; grid-template-columns: 76px minmax(0, 1fr); gap: 14px; align-items: start; }
+.tp-day-time { font-family: var(--mono); font-size: 13px; color: var(--ink-2); text-align: right; padding-top: 12px; }
+.tp-day-travel .tp-day-time { padding-top: 0; }
+.tp-day-line { font-size: 15px; color: var(--ink-2); }
+.tp-day-travel:has(.tp-day-time:empty) .tp-day-line { font-size: 13px; color: var(--ink-3); }
+.tp-card-day .tp-card-img { width: 120px; min-height: 100px; }
+.tp-card-day .tp-card-text { padding: 12px 14px; gap: 2px; }
+.tp-card-day .tp-card-sub { font-size: 14px; }
+.tp-card-day .tp-card-desc { font-size: 13px; }
+.tp-day-free .tp-card-day { border: 1.5px dashed var(--line-2); }
+.tp-day-free .tp-card-img { background: var(--tint); }
+.tp-card-day.tp-card-dashed { border-width: 1.5px; }
+.tp-card-acts { display: flex; gap: 6px; flex-wrap: wrap; padding-top: 8px; }
+.tp-card-acts .fl-btn-soft { background: var(--surface); color: var(--ink); border-color: var(--line-2); }
+.tp-card-acts .fl-btn-soft:hover:not(:disabled) { background: var(--tint); }
+.tp-ideas ul > li { list-style: none; }
+@media (max-width: 600px) {
+  .tp-city-title .tp-city-cover { height: 160px; }
+  .tp-city-text h2 { font-size: 28px; }
+  .tp-day-title { margin-left: 0; }
+  .tp-day-row { grid-template-columns: 44px minmax(0, 1fr); gap: 10px; }
+  .tp-day-time { font-size: 12px; }
+  .tp-card-day .tp-card-img { width: 72px; min-height: 84px; }
+  .tp-card-day .tp-card-head { flex-wrap: wrap; column-gap: 8px; row-gap: 0; }
+  .tp-card-day .tp-card-title { overflow-wrap: break-word; word-break: normal; }
+  .tp-day-free .tp-card-img { display: none; }
+}

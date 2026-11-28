@@ -98,7 +98,7 @@ export function daysRoutes(hono: Hono<any>, kit: Kit, deps: DaysDeps = {}) {
       const offers = a ? offersOf(a) : [];
       return { ...i, ...(offers.length && { offers }) };
     });
-    return c.json({ stop: { id: d.stop.id, place: d.stop.place, from: d.from, to: d.to }, lines: out, ideas });
+    return c.json({ stop: { id: d.stop.id, place: d.stop.place, from: d.from, to: d.to, photo: (d.stop as { photo?: string | null }).photo ?? null }, lines: out, ideas });
   });
 
   // Person writes: change_log only, nothing wakes the agent.

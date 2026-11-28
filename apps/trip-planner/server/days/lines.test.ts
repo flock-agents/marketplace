@@ -33,6 +33,15 @@ describe("dayLines", () => {
     expect(lines.findIndex((l) => l.type === "slot")).toBeLessThan(lines.findIndex((l) => l.type === "activity"));
   });
   const base = { stopId: "ams", rows, tripStart: "2026-11-03", tripEnd: "2026-11-05", stay: { name: "Hotel Zuid" } };
+  it("gives an activity its photo and its one line why, for the card", () => {
+    const lines = dayLines({ ...base, activities: [
+      { id: "a1", name: "Rijksmuseum", day: "2026-11-04", start: "10:00", end: "12:00", photo: "https://img.example/r.jpg", why: "The Night Watch, before the crowds." },
+      { id: "a2", name: "Vondelpark", day: "2026-11-04", start: "14:00", end: "15:00" },
+    ] });
+    expect(lines.find((l) => l.id === "a1")).toMatchObject({ image: "https://img.example/r.jpg", caption: "The Night Watch, before the crowds." });
+    const plain = lines.find((l) => l.id === "a2")!;
+    expect("image" in plain || "caption" in plain).toBe(false);
+  });
   const texts = (ls: ReturnType<typeof dayLines>) => ls.map((x) => ("text" in x ? x.text : "title" in x ? x.title : ""));
   it("has no slot between check-out and departure", () => {
     const ls = dayLines({ ...base, activities: [] });

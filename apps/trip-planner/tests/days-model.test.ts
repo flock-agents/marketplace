@@ -131,3 +131,40 @@ describe("slotWindow with the server's until", () => {
     expect(slotWindow(lines, "x", "2026-11-04")).toEqual({ day: "2026-11-04", start: "16:00", end: "18:00" });
   });
 });
+
+import { cityTitleCard, dayCards, dayGroups } from "../src/pages/days-model";
+
+describe("Places & days cards (the approved look)", () => {
+  const act = (o: Record<string, unknown>) => ({ type: "activity", id: "a", time: "09:00", end: "10:00", title: "Fisherman's Bastion", ...o }) as ApiLine;
+  it('a booked activity shows "2 tickets · €24" where the status sits', () => {
+    const [c] = dayCards([act({ state: "set", booked: "2 tickets · €24", caption: "Seven towers over the Danube.", image: "https://img.example/b.jpg" })]);
+    expect(c).toMatchObject({ kind: "activity", time: "09:00 → 10:00", title: "Fisherman's Bastion", subtitle: "09:00 → 10:00", description: "Seven towers over the Danube.", booked: "2 tickets · €24", actions: [] });
+    expect(c.image).toBe(`./api/photo?u=${encodeURIComponent("https://img.example/b.jpg")}`);
+  });
+  it("a suggestion is dashed with Keep, Remove, Ideas", () => {
+    const [c] = dayCards([act({ id: "b2", time: "10:05", end: "11:35", title: "Buda Castle", state: "suggested" })]);
+    expect(c).toMatchObject({ kind: "suggestion", time: "10:05 → 11:35", title: "Buda Castle", actions: ["Keep", "Remove", "Ideas"] });
+    expect(c.booked).toBeUndefined();
+  });
+  it('free time reads "Free afternoon" with "11:55 → 17:00" and Add something, Ideas', () => {
+    const [c] = dayCards([{ type: "slot", id: "f2", time: "11:55", text: "Free afternoon", until: "17:00" }]);
+    expect(c).toMatchObject({ kind: "free", time: "11:55 → 17:00", title: "Free afternoon", subtitle: "11:55 → 17:00", actions: ["Add something", "Ideas"] });
+    expect(c.image).toBeUndefined();
+  });
+  it('travel between cards stays a plain line (kind "travel")', () => {
+    const cards = dayCards([act({ state: "set" }), { type: "move", id: "m", text: "Walk · 5 min" }, { type: "point", id: "p", time: "12:35", text: "Arrive in Budapest" }]);
+    expect(cards[1]).toEqual({ kind: "travel", id: "m", time: "", title: "Walk · 5 min", actions: [] });
+    expect(cards[2]).toEqual({ kind: "travel", id: "p", time: "12:35", title: "Arrive in Budapest", actions: [] });
+  });
+  it('city title card subtitle "3 nights · 2 – 5 June"', () => {
+    expect(cityTitleCard({ place: "Budapest", from: "2026-06-02", to: "2026-06-05", photo: "https://img.example/bud.jpg" })).toEqual({
+      image: `./api/photo?u=${encodeURIComponent("https://img.example/bud.jpg")}`, title: "Budapest", subtitle: "3 nights · 2 – 5 June", description: "" });
+    expect(cityTitleCard({ place: "Paris", from: "2026-06-30", to: "2026-07-01" }).subtitle).toBe("1 night · 30 June – 1 July");
+    expect(cityTitleCard({ place: null, from: "2026-06-02", to: "2026-06-05" })).toMatchObject({ image: null, title: "This stop" });
+  });
+  it("a slot with no until runs to the end of the day; the days split at their headings", () => {
+    expect(dayCards([{ type: "slot", id: "x", time: "09:00", text: "Free day" }])[0].time).toBe("09:00 → 22:00");
+    const g = dayGroups([{ type: "day", id: "d0", title: "Wed 2 Jun", caption: "arrive" }, { type: "point", id: "p", time: "12:35", text: "Arrive" }, { type: "day", id: "d1", title: "Thu 3 Jun" }, act({})]);
+    expect(g.map((d) => [d.id, d.title, d.lines.map((l) => l.id)])).toEqual([["d0", "Wed 2 Jun", ["p"]], ["d1", "Thu 3 Jun", ["a"]]]);
+  });
+});

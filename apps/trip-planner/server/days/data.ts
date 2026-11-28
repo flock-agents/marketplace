@@ -11,7 +11,7 @@ type Db = Pick<Kit, "db">;
 const DAY = 86_400_000;
 const addDays = (d: string, n: number) => new Date(Date.parse(`${d}T00:00:00Z`) + n * DAY).toISOString().slice(0, 10);
 
-export type ActivityRow = PlaceActivity & { place?: string | null; why?: string | null; kind?: string | null; stop_id?: string | null };
+export type ActivityRow = PlaceActivity & { place?: string | null; why?: string | null; photo?: string | null; kind?: string | null; stop_id?: string | null };
 
 export const routeRowsOf = (kit: Db): RouteRow[] =>
   (kit.db.select().from(route_rows).orderBy(asc(route_rows.seq)).all() as any[]).map(({ prefs: _p, ...r }) => r as RouteRow);

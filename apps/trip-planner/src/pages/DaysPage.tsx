@@ -1,12 +1,14 @@
 import { useState } from "react";
-import { Button, DayPlan, Empty, ErrorCard, Page, Skeleton, Tabs, kitFetch, useChat, useToast } from "../flock/ui";
+import { Button, Empty, ErrorCard, Page, Skeleton, kitFetch, useChat, useToast } from "../flock/ui";
 import { dMon } from "../../server/format";
 import { useApi } from "./shared";
 import { BookCard } from "./BookCard";
-import { activityActions, bookAside, choiceLabel, cityTabs, clashOf, daysItems, ideaActions, slotWindow, stopDays, type ApiLine, type Idea } from "./days-model";
+import { bookAside, choiceLabel, cityTabs, cityTitleCard, clashOf, dayCards, dayGroups, ideaActions, slotWindow, stopDays, type ApiLine, type DayCard, type Idea } from "./days-model";
+import { CardImage, TripCard } from "./TripCard";
+import { photoSrc } from "./photo";
 import type { ViewRow } from "./route-model";
 
-interface CityDays { stop: { id: string; place: string | null; from: string; to: string }; lines: ApiLine[]; ideas?: Idea[] }
+interface CityDays { stop: { id: string; place: string | null; from: string; to: string; photo?: string | null }; lines: ApiLine[]; ideas?: Idea[] }
 type Choice = { day?: string; start: string; end: string; replaces?: string };
 const PARTS = [{ id: "morning", label: "Morning" }, { id: "afternoon", label: "Afternoon" }, { id: "evening", label: "Evening" }] as const;
 
@@ -24,33 +26,35 @@ function IdeaCard({ idea, stop, lines, call }: { idea: Idea; stop: CityDays["sto
     else { setTaken(null); setAdding(false); }
   };
   const acts = ideaActions(idea);
+  const buttons = (
+    <>
+      {acts.includes("add") ? <Button size="sm" variant="soft" icon="plus" onClick={() => { setAdding(!adding); setTaken(null); }}>Add to a day</Button> : null}
+      {acts.includes("keep") ? <Button size="sm" variant="soft" icon="check" onClick={() => call(`activities/${id}/keep`)}>Keep</Button> : null}
+      {acts.includes("swap") ? <Button size="sm" variant="soft" onClick={() => call(`activities/${id}/swap`, {}, "Asked for another")}>Swap</Button> : null}
+      {acts.includes("remove") ? <Button size="sm" variant="soft" onClick={() => call(`activities/${id}/remove`)}>Remove</Button> : null}
+    </>
+  );
   return (
-    <li className="tp-idea">
-      <b>{idea.name}</b>
-      {idea.why || idea.place ? <span className="tp-detail">{[idea.place, idea.why].filter(Boolean).join(" · ")}</span> : null}
-      <div className="tp-idea-acts">
-        {acts.includes("add") ? <Button size="sm" variant="soft" icon="plus" onClick={() => { setAdding(!adding); setTaken(null); }}>Add to a day</Button> : null}
-        {acts.includes("keep") ? <Button size="sm" variant="ghost" icon="check" onClick={() => call(`activities/${id}/keep`)}>Keep</Button> : null}
-        {acts.includes("swap") ? <Button size="sm" variant="ghost" onClick={() => call(`activities/${id}/swap`, {}, "Asked for another")}>Swap</Button> : null}
-        {acts.includes("remove") ? <Button size="sm" variant="ghost" onClick={() => call(`activities/${id}/remove`)}>Remove</Button> : null}
-      </div>
-      {adding ? (
-        <div className="tp-idea-pick">
-          <select className="tp-select" aria-label="Day" value={day} onChange={(e) => { setDay(e.target.value); setTaken(null); }}>
-            {days.map((d) => <option key={d.day} value={d.day}>{d.label}</option>)}
-          </select>
-          <select className="tp-select" aria-label="Part of the day" value={part} onChange={(e) => { setPart(e.target.value as typeof part); setTaken(null); }}>
-            {PARTS.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
-          </select>
-          <Button size="sm" variant="app" onClick={() => add()}>Add</Button>
-        </div>
-      ) : null}
-      {taken ? (
-        <div className="tp-idea-pick">
-          <p className="tp-detail">{taken.say}</p>
-          {taken.choices.map((c, k) => <Button key={k} size="sm" variant="soft" onClick={() => add(c)}>{choiceLabel(c, day, lines)}</Button>)}
-        </div>
-      ) : null}
+    <li>
+      <TripCard size="day" dashed={idea.state === "suggested"} image={photoSrc(idea.photo)} title={idea.name} subtitle={idea.place} description={idea.why} actions={buttons} actionsInText>
+        {adding ? (
+          <div className="tp-idea-pick">
+            <select className="tp-select" aria-label="Day" value={day} onChange={(e) => { setDay(e.target.value); setTaken(null); }}>
+              {days.map((d) => <option key={d.day} value={d.day}>{d.label}</option>)}
+            </select>
+            <select className="tp-select" aria-label="Part of the day" value={part} onChange={(e) => { setPart(e.target.value as typeof part); setTaken(null); }}>
+              {PARTS.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
+            </select>
+            <Button size="sm" variant="app" onClick={() => add()}>Add</Button>
+          </div>
+        ) : null}
+        {taken ? (
+          <div className="tp-idea-pick">
+            <p className="tp-detail">{taken.say}</p>
+            {taken.choices.map((c, k) => <Button key={k} size="sm" variant="soft" onClick={() => add(c)}>{choiceLabel(c, day, lines)}</Button>)}
+          </div>
+        ) : null}
+      </TripCard>
     </li>
   );
 }
@@ -59,7 +63,7 @@ const sayOf = (e: unknown) => ((e as { body?: { say?: string } })?.body?.say) ||
 const post = (path: string, body?: unknown) => kitFetch(path, { method: "POST", ...(body !== undefined && { body: JSON.stringify(body) }) });
 
 /** One city's days, all in one timeline. The page only calls the days API: placements, travel times and the agent's asks are the server's. */
-function CityTimeline({ stopId }: { stopId: string }) {
+function CityTimeline({ stopId, view, pickView }: { stopId: string; view: "list" | "map"; pickView: (v: "list" | "map") => void }) {
   const { data, error, loading, refetch } = useApi<CityDays>(`days/${encodeURIComponent(stopId)}`, ["activities", "route_rows", "bookings"]);
   const { openChat } = useChat();
   const toast = useToast();
@@ -81,69 +85,106 @@ function CityTimeline({ stopId }: { stopId: string }) {
   const where = stop.place ?? "this stop";
   const lineOf = (id: string) => lines.find((l) => l.id === id);
 
+  const title = cityTitleCard(stop);
+  // One card's buttons, and what goes under it (the Book card, booking in progress, a clash): the same endpoints as before.
+  const buttons = (c: DayCard) => {
+    const id = encodeURIComponent(c.id);
+    if (c.kind === "free") {
+      const w = slotWindow(lines, c.id, stop.from);
+      return (
+        <>
+          <Button size="sm" variant="soft" icon="plus" onClick={() => openChat({ message: `Add something in ${where}${w ? ` on ${dMon(w.day)}` : ""} at ${c.time.split(" → ")[0]}` })}>Add something</Button>
+          {w ? <Button size="sm" variant="soft" icon="sparkles" onClick={() => call(`days/${encodeURIComponent(stop.id)}/ideas`, w, "Asked for ideas")}>Ideas</Button> : null}
+        </>
+      );
+    }
+    if (!c.actions.length) return null;
+    // Keep and Remove are the person's own edits (change_log only); Ideas asks the agent for another for this time.
+    return (
+      <>
+        <Button size="sm" variant="soft" icon="check" onClick={() => call(`activities/${id}/keep`)}>Keep</Button>
+        <Button size="sm" variant="soft" onClick={() => call(`activities/${id}/remove`)}>Remove</Button>
+        <Button size="sm" variant="soft" icon="sparkles" onClick={() => call(`activities/${id}/swap`, {}, "Asked for another")}>Ideas</Button>
+      </>
+    );
+  };
+  const under = (c: DayCard) => {
+    const l = lineOf(c.id);
+    if (!l) return null;
+    const say = clashOf(l);
+    if (say) return (
+      <div className="tp-clash">
+        <p className="tp-detail">{say}</p>
+        <Button size="sm" variant="app" icon="sparkles" onClick={() => call(`activities/${encodeURIComponent(c.id)}/fix`, {}, "Asked the agent to fix it")}>Ask the agent to fix</Button>
+      </div>
+    );
+    const a = bookAside(l);
+    if (!a) return null;
+    if (a.state === "booking") return <p className="tp-detail tp-asking">Booking in progress. The agent will ask you in the chat if it needs something.</p>;
+    return (
+      <>
+        {a.state === "no_answer" ? <p className="tp-detail tp-asking">No answer yet.</p> : null}
+        <BookCard picks={a.picks} what={l.type === "activity" ? l.title : ""}
+          onBook={(seller) => call(`activities/${encodeURIComponent(l.id)}/book`, { seller }, "Asked the agent to book it")} />
+      </>
+    );
+  };
+
   return (
     <>
-    <DayPlan
-      items={daysItems(lines)}
-      aside={(it) => {
-        const l = lineOf(it.id);
-        const a = l && bookAside(l);
-        if (!l || !a) return null;
-        if (a.state === "booking") return <p className="tp-detail tp-asking">Booking in progress. The agent will ask you in the chat if it needs something.</p>;
-        return (
-          <>
-            {a.state === "no_answer" ? <p className="tp-detail tp-asking">No answer yet.</p> : null}
-            <BookCard picks={a.picks} what={l.type === "activity" ? l.title : ""}
-              onBook={(seller) => call(`activities/${encodeURIComponent(l.id)}/book`, { seller }, "Asked the agent to book it")} />
-          </>
-        );
-      }}
-      actions={(it) => {
-        const l = lineOf(it.id);
-        const say = l && clashOf(l);
-        if (say) return (
-          <div className="tp-clash">
-            <p className="tp-detail">{say}</p>
-            <Button size="sm" variant="app" icon="sparkles" onClick={() => call(`activities/${encodeURIComponent(it.id)}/fix`, {}, "Asked the agent to fix it")}>Ask the agent to fix</Button>
-          </div>
-        );
-        if (it.type === "slot") {
-          const w = slotWindow(lines, it.id, stop.from);
-          return (
-            <>
-              <Button size="sm" variant="soft" icon="plus" onClick={() => openChat({ message: `Add something in ${where}${w ? ` on ${dMon(w.day)}` : ""} at ${it.time}` })}>Add something</Button>
-              {w ? <Button size="sm" variant="ghost" icon="sparkles" onClick={() => call(`days/${encodeURIComponent(stop.id)}/ideas`, w, "Asked for ideas")}>Ideas</Button> : null}
-            </>
-          );
-        }
-        const buttons = l ? activityActions(l) : [];
-        if (buttons.length) {
-          const id = encodeURIComponent(it.id);
-          // Keep and Remove are the person's own edits (change_log only); Swap asks the agent.
-          return (
-            <>
-              {buttons.includes("keep") ? <Button size="sm" variant="soft" icon="check" onClick={() => call(`activities/${id}/keep`)}>Keep</Button> : null}
-              {buttons.includes("swap") ? <Button size="sm" variant="ghost" onClick={() => call(`activities/${id}/swap`, {}, "Asked for another")}>Swap</Button> : null}
-              {buttons.includes("remove") ? <Button size="sm" variant="ghost" onClick={() => call(`activities/${id}/remove`)}>Remove</Button> : null}
-            </>
-          );
-        }
-        return null;
-      }}
-    />
-    {ideas.length ? (
-      <section className="tp-ideas" aria-label="Ideas not placed yet">
-        <h3>Ideas not placed yet</h3>
-        <ul>{ideas.map((i) => <IdeaCard key={i.id} idea={i} stop={stop} lines={lines} call={call} />)}</ul>
-      </section>
-    ) : null}
+      <article className="tp-city-title">
+        <CardImage image={title.image} className="tp-city-cover" />
+        <div className="tp-city-text">
+          <h2>{title.title}</h2>
+          <p className="tp-city-sub">{title.subtitle}</p>
+          {title.description ? <p className="tp-city-desc">{title.description}</p> : null}
+        </div>
+      </article>
+      <div className="tp-days-switch">
+        <div role="group" aria-label="View" className="tp-seg">
+          <button type="button" aria-pressed={view === "list"} onClick={() => pickView("list")}>List</button>
+          <button type="button" aria-pressed={view === "map"} onClick={() => pickView("map")}>Map</button>
+        </div>
+      </div>
+      {view === "map" ? <Empty title={`The map of ${where}`} hint="The places of each day show here soon. The list has them all." object="map" /> : (
+        <section className="tp-days" aria-label={`${where} days`}>
+          {dayGroups(lines).map((d) => (
+            <div key={d.id} className="tp-day">
+              {d.title ? <h3 className="tp-day-title">{d.title}{d.caption ? <span className="tp-day-cap">, {d.caption}</span> : null}</h3> : null}
+              {dayCards(d.lines).map((c) => (
+                <div key={c.id} className={`tp-day-row tp-day-${c.kind}`}>
+                  <span className="tp-day-time">{c.time.split(" → ")[0]}</span>
+                  {c.kind === "travel" ? <div className="tp-day-line">{c.title}</div> : (
+                    <TripCard size="day" dashed={c.kind !== "activity"} image={c.image} title={c.title} subtitle={c.subtitle} description={c.description}
+                      booked={c.booked} actions={buttons(c)} actionsInText>
+                      {under(c)}
+                    </TripCard>
+                  )}
+                </div>
+              ))}
+            </div>
+          ))}
+        </section>
+      )}
+      {view === "list" && ideas.length ? (
+        <section className="tp-ideas" aria-label="Ideas not placed yet">
+          <h3>Ideas not placed yet</h3>
+          <ul>{ideas.map((i) => <IdeaCard key={i.id} idea={i} stop={stop} lines={lines} call={call} />)}</ul>
+        </section>
+      ) : null}
     </>
   );
 }
 
+const VIEW_KEY = "tp-days-view";
+const readView = (): "list" | "map" => { try { return localStorage.getItem(VIEW_KEY) === "map" ? "map" : "list"; } catch { return "list"; } };
+const saveView = (v: "list" | "map") => { try { localStorage.setItem(VIEW_KEY, v); } catch { /* no storage: the view just is not remembered */ } };
+
 export function DaysPage() {
   const { data, error, loading, refetch } = useApi<{ rows: ViewRow[] }>("route", ["route_rows"]);
   const [picked, setPicked] = useState<string | null>(null);
+  const [view, setView] = useState<"list" | "map">(readView);
+  const pickView = (v: "list" | "map") => { setView(v); saveView(v); };
   if (loading && !data) return <Page width="narrow" title="Places & days"><Skeleton /></Page>;
   if (error && !data) return <Page width="narrow" title="Places & days"><ErrorCard message={error} onRetry={refetch} /></Page>;
   const tabs = cityTabs(data?.rows ?? []);
@@ -151,8 +192,10 @@ export function DaysPage() {
   const city = tabs.some((t) => t.id === picked) ? picked! : tabs[0].id;
   return (
     <Page width="narrow" title="Places & days">
-      <Tabs value={city} onChange={setPicked} tabs={tabs} />
-      <CityTimeline key={city} stopId={city} />
+      <div role="group" aria-label="Cities" className="tp-cities">
+        {tabs.map((t) => <button key={t.id} type="button" aria-pressed={t.id === city} onClick={() => setPicked(t.id)}>{t.label}</button>)}
+      </div>
+      <CityTimeline key={city} stopId={city} view={view} pickView={pickView} />
     </Page>
   );
 }

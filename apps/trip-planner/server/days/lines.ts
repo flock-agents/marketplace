@@ -31,6 +31,7 @@ export type DayActivity = {
   id: string; name: string; kind?: string | null; lat?: number | null; lng?: number | null;
   day: string | null; start: string | null; end: string | null; duration_min?: number | null;
   status?: string | null; booked?: string | null; stop_id?: string | null;
+  /** The idea's photo link and its one line why, for the card. */ photo?: string | null; why?: string | null;
 };
 
 export type DayLinesInput = {
@@ -96,7 +97,7 @@ export function dayLines(inp: DayLinesInput): DayLine[] {
     for (const a of inp.activities.filter((x) => x.day === d && x.start && (!own(x) || own(x) === inp.stopId))) {
       const s = toMin(a.start!), e = a.end ? toMin(a.end) : s + (a.duration_min ?? 90);
       events.push({ at: s, end: e, point: a.lat != null && a.lng != null ? { lat: a.lat, lng: a.lng } : undefined,
-        line: { type: "activity", id: a.id, time: a.start!, end: fromMin(e), title: a.name, ...(a.kind && { kind: a.kind }), state: a.status === "suggested" ? "suggested" : "set", ...(a.booked && { booked: a.booked }) } });
+        line: { type: "activity", id: a.id, time: a.start!, end: fromMin(e), title: a.name, ...(a.kind && { kind: a.kind }), ...(a.photo && { image: a.photo }), ...(a.why && { caption: a.why }), state: a.status === "suggested" ? "suggested" : "set", ...(a.booked && { booked: a.booked }) } });
     }
     events.sort((x, y) => x.at - y.at);
     let prevEnd: number | null = first ? null : DAY_START;

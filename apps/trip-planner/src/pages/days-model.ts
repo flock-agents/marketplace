@@ -1,4 +1,5 @@
 import type { ViewRow } from "./route-model";
+import { photoSrc } from "./photo";
 
 /** One line of a stop's timeline as GET /api/days/:stopId sends it (the kit's DayPlanItem shape). */
 export type ApiLine =
@@ -61,7 +62,7 @@ export function activityActions(l: ApiLine): ("keep" | "swap" | "remove")[] {
 }
 
 /** An idea not on a day yet, as GET /api/days/:stopId sends it under `ideas`. */
-export interface Idea { id: string; name: string; place?: string; why?: string; state: "suggested" | "kept"; offers?: { seller: string; price: string }[] }
+export interface Idea { id: string; name: string; place?: string; why?: string; photo?: string | null; state: "suggested" | "kept"; offers?: { seller: string; price: string }[] }
 
 /** An idea's buttons: "Add to a day" (the slot's Add something, the other way round), Keep and Swap while it is a
  *  suggestion, and Remove. */
@@ -84,4 +85,58 @@ export function choiceLabel(c: { day?: string; start: string; end: string; repla
   const what = c.replaces ? lines.find((l) => l.id === c.replaces) : undefined;
   const instead = what && what.type === "activity" ? `, instead of ${what.title}` : c.replaces ? ", instead of something planned" : "";
   return `${dayLabel(c.day ?? asked)} · ${c.start}–${c.end}${instead}`;
+}
+
+/** One card (or plain line) of a day in the Places & days list. Travel and arrival lines stay plain text between the cards. */
+export type DayCardAction = "Keep" | "Remove" | "Ideas" | "Add something";
+export interface DayCard {
+  kind: "activity" | "suggestion" | "free" | "travel"; id: string;
+  /** "09:00 → 10:00" (a plain line: its own time, or none). */ time: string;
+  title: string; subtitle?: string; description?: string; image?: string | null;
+  /** A booked activity's tag, where the status sits: "2 tickets · €24". */ booked?: string;
+  actions: DayCardAction[];
+}
+
+const span = (a: string, b?: string) => (b ? `${a} → ${b}` : a);
+
+/** A day's lines as cards: activity (photo, title, its time, one line), a suggestion (dashed, Keep · Remove · Ideas), free time
+ *  (dashed, its name and time, Add something · Ideas), and travel as a plain line. Day headings are not cards. */
+export function dayCards(lines: ApiLine[]): DayCard[] {
+  const out: DayCard[] = [];
+  for (const l of daysItems(lines)) {
+    if (l.type === "day") continue;
+    if (l.type === "move") { out.push({ kind: "travel", id: l.id, time: "", title: l.text, actions: [] }); continue; }
+    if (l.type === "point") { out.push({ kind: "travel", id: l.id, time: l.time, title: l.text, actions: [] }); continue; }
+    if (l.type === "slot") {
+      const t = span(l.time, l.until ?? /^Free until (\d{2}:\d{2})$/.exec(l.text)?.[1] ?? DAY_END);
+      out.push({ kind: "free", id: l.id, time: t, title: l.text, subtitle: t, actions: ["Add something", "Ideas"] });
+      continue;
+    }
+    const t = span(l.time, l.end);
+    const suggested = l.state === "suggested" && !l.booked;
+    out.push({ kind: suggested ? "suggestion" : "activity", id: l.id, time: t, title: l.title, subtitle: t,
+      ...(l.caption && { description: l.caption }), image: photoSrc(l.image), ...(l.booked && { booked: l.booked }),
+      actions: suggested ? ["Keep", "Remove", "Ideas"] : [] });
+  }
+  return out;
+}
+
+/** The lines split at their day headings: one group per day, with the heading's title and caption. */
+export function dayGroups(lines: ApiLine[]): { id: string; title: string; caption?: string; lines: ApiLine[] }[] {
+  const out: { id: string; title: string; caption?: string; lines: ApiLine[] }[] = [];
+  for (const l of lines) {
+    if (l.type === "day") out.push({ id: l.id, title: l.title, ...(l.caption && { caption: l.caption }), lines: [] });
+    else if (out.length) out[out.length - 1].lines.push(l);
+    else out.push({ id: `${l.id}:day`, title: "", lines: [l] });
+  }
+  return out;
+}
+
+const longDate = (d: string, withMonth = true) => new Date(`${d}T00:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", ...(withMonth && { month: "long" }), timeZone: "UTC" });
+
+/** The city's title card: its cover photo, the city, "3 nights · 2 – 5 June", and a line about it (none in the data yet). */
+export function cityTitleCard(stop: { place: string | null; from: string; to: string; photo?: string | null }): { image: string | null; title: string; subtitle: string; description: string } {
+  const nights = Math.round((Date.parse(`${stop.to}T00:00:00Z`) - Date.parse(`${stop.from}T00:00:00Z`)) / 86_400_000);
+  const dates = stop.from.slice(0, 7) === stop.to.slice(0, 7) ? `${longDate(stop.from, false)} – ${longDate(stop.to)}` : `${longDate(stop.from)} – ${longDate(stop.to)}`;
+  return { image: photoSrc(stop.photo), title: stop.place || "This stop", subtitle: `${nights} night${nights === 1 ? "" : "s"} · ${dates}`, description: "" };
 }

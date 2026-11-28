@@ -226,7 +226,7 @@ export async function ideasFor(kit: Pick<Kit, "db" | "flagSamples">, stopId: str
   const points = needPoints ? await stopPoints(rows, geocode) : new Map<string, Point>();
   return loose
     .filter((a) => !samples.has(a.id) && (onRoute(a.stop_id) ? a.stop_id : shownUnder(rows, points, a)) === stopId)
-    .map((a) => ({ id: a.id, name: a.name, ...(a.place && { place: a.place }), ...(a.why && { why: a.why }), state: a.status === "kept" ? "kept" as const : "suggested" as const }));
+    .map((a) => ({ id: a.id, name: a.name, ...(a.place && { place: a.place }), ...(a.why && { why: a.why }), ...(a.photo && { photo: a.photo }), state: a.status === "kept" ? "kept" as const : "suggested" as const }));
 }
 
 /** The reply to suggest_activities: how many were placed and where, and how many wait in the list. */

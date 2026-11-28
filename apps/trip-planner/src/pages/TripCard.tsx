@@ -23,19 +23,23 @@ export function CardImage({ image, icon, className }: { image?: string | null; i
 export interface TripCardProps {
   image?: string | null; icon?: ReactNode; title: string; subtitle?: string; description?: string;
   status?: StatusWord; tone?: "risk" | "ok" | "default"; dashed?: boolean; actions?: ReactNode;
-  onClick?: () => void; open?: boolean; children?: ReactNode; size?: "city" | "leg" | "option";
+  onClick?: () => void; open?: boolean; children?: ReactNode; size?: "city" | "leg" | "option" | "day";
+  /** In place of the status word: a booked thing's tag ("2 tickets · €24") in --ok. */ booked?: string;
+  /** The actions sit under the description, in the card's text, instead of at its right. */ actionsInText?: boolean;
 }
 
 /** Every card on the trip has this shape: image, title, subtitle, description; the status word at the right. */
-export function TripCard({ image, icon, title, subtitle, description, status, tone, dashed, actions, onClick, open, children, size = "leg" }: TripCardProps) {
+export function TripCard({ image, icon, title, subtitle, description, status, tone, dashed, actions, onClick, open, children, size = "leg", booked, actionsInText }: TripCardProps) {
+  const inText = actionsInText && !onClick && actions;
   const text = (
     <span className="tp-card-text">
       <span className="tp-card-head">
         <span className="tp-card-title">{title}</span>
-        {status ? <Status word={status} tone={tone} /> : null}
+        {booked ? <span className="tp-status" style={{ color: "var(--ok)" }}>{booked}</span> : status ? <Status word={status} tone={tone} /> : null}
       </span>
       {subtitle ? <span className="tp-card-sub">{subtitle}</span> : null}
       {description ? <span className={`tp-card-desc${tone === "risk" ? " tp-risk" : ""}`}>{description}</span> : null}
+      {inText ? <span className="tp-card-acts">{actions}</span> : null}
     </span>
   );
   const cls = `tp-card tp-card-${size}${dashed ? " tp-card-dashed" : ""}${open ? " tp-card-open" : ""}`;
@@ -43,7 +47,7 @@ export function TripCard({ image, icon, title, subtitle, description, status, to
     <div className="tp-card-wrap">
       {onClick
         ? <button type="button" className={cls} onClick={onClick} aria-expanded={open}><CardImage image={image} icon={icon} />{text}</button>
-        : <article className={cls}><CardImage image={image} icon={icon} />{text}{actions ? <span className="tp-card-actions">{actions}</span> : null}</article>}
+        : <article className={cls}><CardImage image={image} icon={icon} />{text}{actions && !inText ? <span className="tp-card-actions">{actions}</span> : null}</article>}
       {onClick && actions ? <div className="tp-card-actions tp-card-actions-below">{actions}</div> : null}
       {children}
     </div>
