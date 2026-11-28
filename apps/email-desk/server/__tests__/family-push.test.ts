@@ -265,6 +265,31 @@ describe("FamilyPushBatch", () => {
     expect(b.takesFact(fact({ audience: undefined }))).toBe(false);
     expect(b.takesFact(fact({ salience: 0.3 }))).toBe(false);
   });
+  test("an item carries the mail's sent time as changed_at (ISO)", async () => {
+    const b = batch();
+    b.addBlocks([wire("t-annual", [fact()])]);
+    const f = flushDeps(accepted);
+    await b.flush(f.deps);
+    expect(f.calls[0]!.items[0]!.changed_at).toBe("2026-11-24T04:00:00.000Z");
+  });
+  test("two mails folded into one item carry the later", async () => {
+    const b = batch();
+    const at = (w: FamilyBlockWire, mailDate: string): FamilyBlockWire => ({ ...w, ctx: { ...w.ctx!, mailDate } });
+    b.addBlocks([at(wire("t-annual", [fact()]), "2026-11-25T10:00:00+05:30")]);
+    b.addBlocks([at(wire("t-annual", [fact()]), "2026-11-24T04:00:00Z")]);
+    const f = flushDeps(accepted);
+    await b.flush(f.deps);
+    expect(f.calls[0]!.items).toHaveLength(1);
+    expect(f.calls[0]!.items[0]!.changed_at).toBe("2026-11-25T04:30:00.000Z");
+  });
+  test("a mail with no date sends no changed_at", async () => {
+    const b = batch();
+    const w = wire("t-annual", [fact()]);
+    b.addBlocks([{ ...w, ctx: { ...w.ctx!, mailDate: "not a date" } }]);
+    const f = flushDeps(accepted);
+    await b.flush(f.deps);
+    expect(f.calls[0]!.items[0]).not.toHaveProperty("changed_at");
+  });
   test("a mail met in two blocks is one block: its item once, its to-do once", async () => {
     const b = batch();
     b.addBlocks([wire("t-annual", [fact()], [task("Buy the costume", "2026-12-05")])]);

@@ -62,6 +62,8 @@ export interface FamilyBlock {
   /** The ref an earlier import sent a fact these facts replace under (a correction), or null. */
   prevRef?: string | null;
   tasks: HeldTask[];
+  /** When the mail was sent (ISO, with its zone): the latest of the mails folded into this block. Absent when no mail gave a date. */
+  sentAt?: string;
 }
 /** One import item and what it came from: its facts' words and the start times they give (what the run names it from). */
 export interface PlannedItem {
@@ -209,6 +211,7 @@ export function planImport(blocks: readonly FamilyBlock[], ctx: ItemContext): { 
   const leftover: HeldTask[] = [];
   for (const b of blocks) {
     const anchor = refAnchor(b.messageId, b.threadKey);
+    const changedAt = b.sentAt ? { changed_at: b.sentAt } : {};
     const mine: PlannedItem[] = [];
     const place = (item: Omit<ImportItem, "ref" | "match">, texts: string[], named: boolean, content: string | null, ids: readonly string[] = []): PlannedItem => {
       const same = mine.find((p) => p.item.date === item.date);
@@ -219,7 +222,7 @@ export function planImport(blocks: readonly FamilyBlock[], ctx: ItemContext): { 
         return same;
       }
       const { notes: _notes, ...rest } = item;
-      const p: PlannedItem = { item: { ref: `${anchor}#${item.date}`, match: matchOf(b.messageId, texts), ...rest }, tasks: [], facts: [], times: [] };
+      const p: PlannedItem = { item: { ref: `${anchor}#${item.date}`, match: matchOf(b.messageId, texts), ...rest, ...changedAt }, tasks: [], facts: [], times: [] };
       if (named) p.named = true;
       if (item.start_time) p.times.push(item.start_time);
       if (content) { p.facts.push(content); p.item.notes = clip(content, MAX_NOTES); }
@@ -408,6 +411,8 @@ export class FamilyPushBatch {
         this.blocks.set(key, b);
       }
       if (!b.prevRef && w.prevRef) b.prevRef = w.prevRef;
+      const sent = Date.parse(w.ctx?.mailDate ?? "");
+      if (Number.isFinite(sent) && (!b.sentAt || sent > Date.parse(b.sentAt))) b.sentAt = new Date(sent).toISOString();
       (w.facts ?? []).forEach((f, i) => {
         const id = typeof w.factIds?.[i] === "string" ? w.factIds[i]! : null;
         if (!this.takesFact(f)) return;
