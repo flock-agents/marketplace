@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { BigCard, Button, Card, ErrorCard, Page, Route, Skeleton, kitFetch, useChat, useToast } from "../flock/ui";
+import { BookCard } from "./BookCard";
+import { BigCard, Button, ErrorCard, Page, Route, Skeleton, kitFetch, useChat, useToast } from "../flock/ui";
 import { dMon } from "../../server/format";
 import { useApi } from "./shared";
 import { clashChipCount, clashLine, confirmLead, confirmLines, firstOpen, nightsBar, routeItems, sellerPicks, splitOptions, type NeedsYes, type StopSpans, type ViewOption, type ViewRow } from "./route-model";
@@ -13,27 +14,6 @@ interface Pending { rowId: string; what: "choose" | "change"; candidateId?: stri
 const TABLES = ["route_rows", "candidates", "bookings"];
 const sayOf = (e: unknown) => ((e as { body?: { say?: string } })?.body?.say) || (e as Error)?.message || "Something went wrong";
 const post = (path: string, body?: unknown) => kitFetch<Reply>(path, { method: "POST", ...(body !== undefined && { body: JSON.stringify(body) }) });
-
-/** The seller pick list and the one button that asks the agent to book there (the agent books it itself; no link out). */
-function BookBox({ option, what, again, onBook, onChange }: { option: ViewOption; what: string; again?: boolean; onBook: (seller: string) => void; onChange: () => void }) {
-  const picks = sellerPicks(option);
-  const [pick, setPick] = useState(0);
-  const at = picks[pick];
-  return (
-    <Card title="Book it" meta={what} actions={<Button size="sm" variant="ghost" onClick={onChange}>Change</Button>}>
-      {picks.length > 1 ? (
-        <div className="tp-seller-pick" role="radiogroup" aria-label="Where to book">
-          {picks.map((p, i) => (
-            <button key={p.seller} type="button" role="radio" aria-checked={i === pick} className={`tp-seller${i === pick ? " tp-seller-on" : ""}`} onClick={() => setPick(i)}>
-              <span>{p.seller}</span><b>{p.price}</b>
-            </button>
-          ))}
-        </div>
-      ) : null}
-      {at ? <Button size="sm" variant="app" icon="sparkles" onClick={() => onBook(at.seller)}>{again ? "Book again on" : "Book on"} {at.seller} · {at.price}</Button> : null}
-    </Card>
-  );
-}
 
 function AskRow({ text, button, onAsk }: { text: string; button: string; onAsk: () => void }) {
   return <div className="tp-ask"><span className="tp-detail">{text}</span><Button size="sm" variant="app" icon="sparkles" onClick={onAsk}>{button}</Button></div>;
@@ -141,7 +121,7 @@ export function RoutePage() {
         return chosen ? (
           <div className="tp-body">
             {row.status === "no_answer" ? <p className="tp-detail tp-asking">No answer yet.</p> : null}
-            <BookBox option={chosen} what={what} again={row.status === "no_answer"} onBook={(seller) => act(row.id, "book", { seller })} onChange={() => change(row.id)} />
+            <BookCard picks={sellerPicks(chosen)} what={what} again={row.status === "no_answer"} onBook={(seller) => act(row.id, "book", { seller })} onChange={() => change(row.id)} />
             {confirmBar(row)}
           </div>
         ) : null;

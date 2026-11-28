@@ -32,14 +32,12 @@
   "nav": "auto",
   "chat": "side",
   "labels": {
-    "nav.itinerary": "Itinerary",
-    "nav.map": "Map",
+    "nav.route": "Route",
+    "nav.days": "Places & days",
     "nav.bookings": "Bookings",
-    "nav.shortlist": "Options",
-    "title.itinerary": "Itinerary",
-    "title.map": "Map",
-    "title.bookings": "Bookings",
-    "title.shortlist": "Options"
+    "title.route": "Route",
+    "title.days": "Places & days",
+    "title.bookings": "Bookings"
   },
   "settings": [
     { "key": "destination", "type": "string", "scope": "owner", "learnable": true, "default": "", "label": "Main town of the trip, used when a place cannot be found" },

@@ -1,0 +1,66 @@
+import { describe, it, expect } from "bun:test";
+import { daysItems, cityTabs, slotWindow, type ApiLine } from "../src/pages/days-model";
+import type { ViewRow } from "../src/pages/route-model";
+
+const r = (o: Partial<ViewRow> & { id: string; type: ViewRow["type"] }): ViewRow => ({
+  seq: 0, place: null, nights: null, depart_at: null, arrive_at: null, mode: null, status: "todo", chosen_id: null, booking_id: null, ...o,
+});
+
+describe("daysItems", () => {
+  const lines: ApiLine[] = [
+    { type: "day", id: "s1:day:0", title: "Wed, 28 Oct", caption: "arrive" },
+    { type: "point", id: "s1:arrive:1", time: "15:20", text: "Arrive in Budapest", icon: "arrive" },
+    { type: "move", id: "s1:move:2", text: "Walk · 12 min" },
+    { type: "activity", id: "a1", time: "10:00", end: "12:00", title: "Parliament tour", kind: "Sight", state: "set", booked: "2 tickets · €45" },
+    { type: "activity", id: "a2", time: "14:00", end: "15:30", title: "Baths", state: "suggested" },
+    { type: "slot", id: "s1:slot:3", time: "16:00", text: "Free until 19:00" },
+  ];
+  it("keeps the day headings, in order, with their captions", () => {
+    const items = daysItems(lines);
+    expect(items.map((i) => i.type)).toEqual(["day", "point", "move", "activity", "activity", "slot"]);
+    expect(items[0]).toMatchObject({ type: "day", title: "Wed, 28 Oct", caption: "arrive" });
+  });
+  it("shows a booked activity's tag as the server wrote it", () => {
+    expect(daysItems(lines)[3]).toMatchObject({ id: "a1", state: "set", booked: "2 tickets · €45" });
+  });
+  it("draws a suggested activity as suggested, and an activity with no state as set", () => {
+    const items = daysItems([...lines, { type: "activity", id: "a3", time: "17:00", title: "Cafe" } as ApiLine]);
+    expect(items[4]).toMatchObject({ id: "a2", state: "suggested" });
+    expect(items[6]).toMatchObject({ id: "a3", state: "set" });
+  });
+  it("drops an empty booked tag", () => {
+    expect(daysItems([{ type: "activity", id: "a", time: "10:00", title: "x", booked: "  " }])[0]).not.toHaveProperty("booked");
+  });
+});
+
+describe("cityTabs", () => {
+  it("shows one tab per stop, in route order", () => {
+    const rows = [r({ id: "a", type: "start" }), r({ id: "s1", type: "stop", place: "Budapest" }), r({ id: "l", type: "leg" }), r({ id: "s2", type: "stop", place: "Prague" }), r({ id: "z", type: "end" })];
+    expect(cityTabs(rows)).toEqual([{ id: "s1", label: "Budapest" }, { id: "s2", label: "Prague" }]);
+  });
+  it("shows one city tab for a one-stop trip", () => {
+    const rows = [r({ id: "a", type: "start" }), r({ id: "s1", type: "stop", place: "Varkala" }), r({ id: "z", type: "end" })];
+    expect(cityTabs(rows)).toEqual([{ id: "s1", label: "Varkala" }]);
+  });
+  it("names a stop with no place", () => {
+    expect(cityTabs([r({ id: "s1", type: "stop" })])).toEqual([{ id: "s1", label: "Stop 1" }]);
+  });
+});
+
+describe("slotWindow", () => {
+  const lines: ApiLine[] = [
+    { type: "day", id: "d0", title: "Wed, 28 Oct", caption: "arrive" },
+    { type: "slot", id: "x0", time: "16:00", text: "Free until 19:00" },
+    { type: "day", id: "d1", title: "Thu, 29 Oct" },
+    { type: "slot", id: "x1", time: "09:00", text: "Free day" },
+    { type: "slot", id: "x2", time: "20:00", text: "Free evening" },
+  ];
+  it("gives the day (counted from the stop's first night) and the free window", () => {
+    expect(slotWindow(lines, "x0", "2026-10-28")).toEqual({ day: "2026-10-28", start: "16:00", end: "19:00" });
+    expect(slotWindow(lines, "x1", "2026-10-28")).toEqual({ day: "2026-10-29", start: "09:00", end: "22:00" });
+    expect(slotWindow(lines, "x2", "2026-10-28")).toEqual({ day: "2026-10-29", start: "20:00", end: "22:00" });
+  });
+  it("is null for a line that is not a slot", () => {
+    expect(slotWindow(lines, "d1", "2026-10-28")).toBeNull();
+  });
+});

@@ -1,0 +1,39 @@
+import type { ViewRow } from "./route-model";
+
+/** One line of a stop's timeline as GET /api/days/:stopId sends it (the kit's DayPlanItem shape). */
+export type ApiLine =
+  | { type: "activity"; id: string; time: string; end?: string; title: string; kind?: string; caption?: string; meta?: string; image?: string; state?: "set" | "suggested"; booked?: string }
+  | { type: "move"; id: string; text: string; icon?: string }
+  | { type: "point"; id: string; time: string; text: string; icon?: string }
+  | { type: "slot"; id: string; time: string; text: string }
+  | { type: "day"; id: string; title: string; caption?: string };
+
+/** The lines as the timeline draws them: an activity is `set` unless suggested, and an empty booked tag is no tag. */
+export function daysItems(lines: ApiLine[]): ApiLine[] {
+  return lines.map((l) => {
+    if (l.type !== "activity") return l;
+    const { booked, ...rest } = l;
+    const tag = booked?.trim();
+    return { ...rest, state: l.state === "suggested" ? "suggested" : "set", ...(tag && { booked: tag }) };
+  });
+}
+
+/** One tab per stop of the route, in order. */
+export function cityTabs(rows: Pick<ViewRow, "id" | "type" | "place">[]): { id: string; label: string }[] {
+  return rows.filter((r) => r.type === "stop").map((r, i) => ({ id: r.id, label: r.place || `Stop ${i + 1}` }));
+}
+
+const DAY_END = "22:00";
+const addDays = (d: string, n: number) => new Date(Date.parse(`${d}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
+
+/** The day and free window a slot line stands for (what the Ideas button sends): the day is the stop's first day plus the day headings before the line. */
+export function slotWindow(lines: ApiLine[], slotId: string, from: string): { day: string; start: string; end: string } | null {
+  let days = -1;
+  for (const l of lines) {
+    if (l.type === "day") days++;
+    if (l.id !== slotId) continue;
+    if (l.type !== "slot" || days < 0) return null;
+    return { day: addDays(from, days), start: l.time, end: /^Free until (\d{2}:\d{2})$/.exec(l.text)?.[1] ?? DAY_END };
+  }
+  return null;
+}
