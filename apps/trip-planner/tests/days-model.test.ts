@@ -121,3 +121,13 @@ describe("ideas not placed yet", () => {
     expect(choiceLabel({ start: "10:00", end: "11:30", replaces: "x1" }, "2026-12-26", lines)).toBe("Sat 26 Dec · 10:00–11:30, instead of Sunset Point");
   });
 });
+
+describe("slotWindow with the server's until", () => {
+  it("uses the slot's own until when it has one", () => {
+    const lines: ApiLine[] = [
+      { type: "day", id: "d0", title: "Wed 4 Nov" },
+      { type: "slot", id: "x", time: "16:00", text: "Free afternoon", until: "18:00" } as ApiLine,
+    ];
+    expect(slotWindow(lines, "x", "2026-11-04")).toEqual({ day: "2026-11-04", start: "16:00", end: "18:00" });
+  });
+});

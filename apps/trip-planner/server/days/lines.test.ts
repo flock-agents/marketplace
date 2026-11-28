@@ -5,12 +5,12 @@ import type { RouteRow } from "../route/types";
 const row = (o: Partial<RouteRow> & Pick<RouteRow, "id" | "type" | "seq">): RouteRow => ({ place: null, nights: null, depart_at: null, arrive_at: null, mode: null, status: "todo", chosen_id: null, booking_id: null, ...o });
 
 describe("travelLine", () => {
-  it("750 m is 'Walk · 13 min'; 4 km is transit with '(estimate)'", () => {
+  it("under 1.5 km a walk at 5 km/h: 750 m is 'Walk · 12 min'; further a cab at ~25 km/h, as an estimate", () => {
     const a = { lat: 52.36, lng: 4.9 };
-    expect(travelLine(a, { lat: 52.36 + 0.00674, lng: 4.9 }).text).toBe("Walk · 13 min");
+    expect(travelLine(a, { lat: 52.36 + 0.00674, lng: 4.9 }).text).toBe("Walk · 12 min");
     const t = travelLine(a, { lat: 52.36 + 0.036, lng: 4.9 });
-    expect(t.mode).toBe("transit");
-    expect(t.text.endsWith("(estimate)")).toBe(true);
+    expect(t.mode).toBe("cab");
+    expect(t.text).toMatch(/^Cab · ~\d+ min \(estimate\)$/);
   });
 });
 
@@ -55,5 +55,57 @@ describe("dayLines", () => {
     expect(texts(ls)).toContain("Arrive in Amsterdam");
     const ci = ls.find((x) => x.type === "point" && x.text.startsWith("Check in"))!;
     expect((ci as { time: string }).time).toBe("23:50");
+  });
+});
+
+describe("free time is named by when it starts", () => {
+  const rows2 = [
+    row({ id: "s", type: "start", seq: 1, depart_at: "2026-11-03" }),
+    row({ id: "l0", type: "leg", seq: 2, mode: "fly", depart_at: "2026-11-03T08:00", arrive_at: "2026-11-03T10:00" }),
+    row({ id: "ams", type: "stop", seq: 3, place: "Amsterdam", nights: 3 }),
+    row({ id: "l1", type: "leg", seq: 4, mode: "train", depart_at: "2026-11-06T14:00", arrive_at: "2026-11-06T17:00" }),
+    row({ id: "e", type: "end", seq: 5, arrive_at: "2026-11-06" }),
+  ];
+  const b = { stopId: "ams", rows: rows2, tripStart: "2026-11-03", tripEnd: "2026-11-06", stay: { name: "Hotel Zuid" } };
+  it("morning before 12:00, afternoon 12:00–17:00, evening from 17:00, and an empty day is a free day; each says until when", () => {
+    const ls = dayLines({ ...b, activities: [
+      { id: "a", name: "A", day: "2026-11-04", start: "15:00", end: "16:00" },
+      { id: "c", name: "C", day: "2026-11-04", start: "18:00", end: "19:00" },
+    ] });
+    const day = (title: string) => { const i = ls.findIndex((x) => x.type === "day" && x.title.startsWith(title)); const j = ls.findIndex((x, k) => k > i && x.type === "day"); return ls.slice(i, j < 0 ? undefined : j); };
+    const slots = day("Wed").filter((x) => x.type === "slot") as { text: string; time: string; until?: string }[];
+    expect(slots.map((x) => [x.text, x.time, x.until])).toEqual([["Free morning", "09:00", "15:00"], ["Free afternoon", "16:00", "18:00"], ["Free evening", "19:00", "22:00"]]);
+    expect((day("Thu").find((x) => x.type === "slot") as { text: string }).text).toBe("Free day");
+  });
+});
+
+describe("travel lines between things that have a place", () => {
+  const rows = [
+    row({ id: "s", type: "start", seq: 1, depart_at: "2026-11-03" }),
+    row({ id: "l0", type: "leg", seq: 2, mode: "fly", depart_at: "2026-11-03T08:00", arrive_at: "2026-11-03T10:00" }),
+    row({ id: "ams", type: "stop", seq: 3, place: "Amsterdam", nights: 2 }),
+    row({ id: "l1", type: "leg", seq: 4, mode: "train", depart_at: "2026-11-05T14:00", arrive_at: "2026-11-05T17:00" }),
+    row({ id: "e", type: "end", seq: 5, arrive_at: "2026-11-05" }),
+  ];
+  const b = { stopId: "ams", rows, tripStart: "2026-11-03", tripEnd: "2026-11-05" };
+  const stay = { name: "Hotel Zuid", lat: 52.355, lng: 4.89 };
+  const near = (lat: number) => ({ lat, lng: 4.89 });
+  it("draws a line from the arrival to the stay, between activities and back to the stay; none next to a place with no point", () => {
+    const ls = dayLines({ ...b, stay, arrival: { lat: 52.379, lng: 4.9 }, activities: [
+      { id: "a", name: "A", day: "2026-11-04", start: "10:00", end: "11:00", ...near(52.357) },
+      { id: "b", name: "B", day: "2026-11-04", start: "11:30", end: "12:30", ...near(52.37) },
+      { id: "c", name: "C", day: "2026-11-04", start: "14:00", end: "15:00" },
+    ] });
+    const kinds = ls.map((x) => (x.type === "activity" ? x.id : x.type === "point" ? x.text : x.type));
+    const i = kinds.indexOf("Arrive in Amsterdam");
+    expect(kinds.slice(i, i + 3)).toEqual(["Arrive in Amsterdam", "move", "Check in, Hotel Zuid"]);
+    const a = kinds.indexOf("a");
+    expect(kinds[a - 1]).toBe("move"); // from the stay in the morning
+    expect(kinds.slice(a, a + 3)).toEqual(["a", "move", "b"]);
+    const c = kinds.indexOf("c");
+    expect(kinds[c - 1]).not.toBe("move");
+    expect(kinds[c + 1]).not.toBe("move");
+    const walk = ls.find((x) => x.type === "move") as { text: string };
+    expect(walk.text).toMatch(/^(Walk · \d+ min|Cab · ~\d+ min \(estimate\))$/);
   });
 });

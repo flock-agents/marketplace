@@ -8,7 +8,7 @@ export type ApiLine =
     /** Booked, and no longer fits the route: the server's words. */ clash?: boolean; clash_say?: string }
   | { type: "move"; id: string; text: string; icon?: string }
   | { type: "point"; id: string; time: string; text: string; icon?: string }
-  | { type: "slot"; id: string; time: string; text: string }
+  | { type: "slot"; id: string; time: string; text: string; /** When the free time ends. */ until?: string }
   | { type: "day"; id: string; title: string; caption?: string };
 
 /** The lines as the timeline draws them: an activity is `set` unless suggested, and an empty booked tag is no tag. */
@@ -36,7 +36,7 @@ export function slotWindow(lines: ApiLine[], slotId: string, from: string): { da
     if (l.type === "day") days++;
     if (l.id !== slotId) continue;
     if (l.type !== "slot" || days < 0) return null;
-    return { day: addDays(from, days), start: l.time, end: /^Free until (\d{2}:\d{2})$/.exec(l.text)?.[1] ?? DAY_END };
+    return { day: addDays(from, days), start: l.time, end: l.until ?? /^Free until (\d{2}:\d{2})$/.exec(l.text)?.[1] ?? DAY_END };
   }
   return null;
 }
