@@ -119,8 +119,14 @@ export function daysRoutes(hono: Hono<any>, kit: Kit, deps: DaysDeps = {}) {
     if (typeof body.day !== "string" || !DATE.test(body.day)) return c.json(no("Send {day: YYYY-MM-DD, part}.", 400).body, 400);
     const w = who((n) => c.req.header(n));
     const apply = (p: { day?: string; start: string; end: string; replaces?: string }) => kit.sqlite.transaction(() => {
-      if (p.replaces) { write(p.replaces, { day: null, start: null, end: null }, w.by); }
       const day = p.day ?? body.day;
+      // The replaced idea goes back to the list keeping a stop (its own, else the one this pick lands in), so the app sees it
+      // as the person's and never places it again by itself.
+      if (p.replaces) {
+        const was = kit.db.select().from(activities).where(eq(activities.id, p.replaces)).get() as { stop_id?: string | null; day?: string | null; start?: string | null } | undefined;
+        const keep = was?.stop_id ?? (was?.day ? stopForActivity(kit, was.day, was.start ?? null, null) : null) ?? stopForActivity(kit, day, p.start, a.stop_id ?? null) ?? a.stop_id ?? null;
+        write(p.replaces, { day: null, start: null, end: null, stop_id: keep }, w.by);
+      }
       write(a.id, { day, start: p.start, end: p.end, stop_id: stopForActivity(kit, day, p.start, a.stop_id ?? null) }, w.by);
       logChange(kit, w.actor, { op: "move", activity: a.id, name: a.name, day: p.day ?? body.day, start: p.start, ...(p.replaces && { replaces: p.replaces }) }, w.by);
     })();

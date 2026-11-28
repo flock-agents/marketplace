@@ -13,6 +13,7 @@ import { searchRoutes } from "../search/routes";
 import { daysRoutes } from "./routes";
 import { agentOps } from "../agentOps";
 import { activities } from "../search/schema";
+import { resolveStop } from "./ideas";
 
 const PTS: Record<string, { lat: number; lng: number }> = {
   Budapest: { lat: 47.49, lng: 19.04 }, Prague: { lat: 50.08, lng: 14.43 }, Varkala: { lat: 8.73, lng: 76.71 },
@@ -22,11 +23,13 @@ const TWO = { start: { place: "Home", date: "2026-10-28" }, stops: [{ place: "Bu
 const ONE = { start: { place: "Bangalore", date: "2026-12-26" }, stops: [{ place: "Varkala", nights: 4 }], end: { place: "Bangalore", date: "2026-12-30" } };
 
 const boot = async (route: unknown = TWO) => {
+  /** While set, the geocoder answers only when it resolves (a first, uncached network lookup). */
+  const slow: { gate: Promise<void> | null } = { gate: null };
   const hono = new Hono();
   const kit = await mountKit({ hono, env: { appId: "t", dataDir: mkdtempSync(join(tmpdir(), "trip-ideas-")), apiUrl: null, token: null, agent: null } },
     { schema, seed, settings: SETTINGS, privateTables: PRIVATE_TABLES, serverColumns: SERVER_COLUMNS, dbFile: ":memory:", appName: "T" });
   const intent = async () => ({ ok: true });
-  const geocode = async (q: string) => PTS[q] ?? null;
+  const geocode = async (q: string) => { if (slow.gate) await slow.gate; return PTS[q] ?? null; };
   searchRoutes(hono, kit, { intent, geocode });
   routeRoutes(hono, kit, { intent });
   daysRoutes(hono, kit, { intent, geocode });
@@ -40,7 +43,7 @@ const boot = async (route: unknown = TWO) => {
   const span = (p: string) => view.stops[stop(p).id] as { from: string; to: string };
   const act = (name: string) => (kit.db.select().from(activities).all() as any[]).find((a) => a.name === name);
   const days = async (p: string) => (await (await send("GET", `/api/days/${stop(p).id}`)).json()) as any;
-  return { kit, ops, ctx, send, stop, span, act, days };
+  return { kit, ops, ctx, send, stop, span, act, days, slow };
 };
 const item = (name: string, place?: string) => ({ name, ...(place && { place }), why: "Good for the family", duration_min: 90 });
 const inSpan = (day: string, s: { from: string; to: string }) => day >= s.from && day <= s.to;
@@ -132,6 +135,53 @@ describe("ideas left unplaced before this fix", () => {
     expect(t.act("Placed by hand")).toMatchObject({ day: s.from, start: "18:00", stop_id: null });
     expect(t.act("Sent back")).toMatchObject({ day: null, start: null });
     expect(v.ideas.map((i: any) => i.name)).toEqual(["Sent back"]);
+  });
+
+  it("two reads at once (a slow geocode) place each idea once, never on top of another, and never undo a person's move made meanwhile", async () => {
+    const t = await boot(ONE);
+    let open!: () => void;
+    const s = t.span("Varkala");
+    const mid = new Date(Date.parse(`${s.from}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
+    t.kit.db.delete(activities).run();
+    for (const n of ["C1", "C2", "C3", "C4", "C5"]) unplaced(t, n);
+    // Two reads start and wait on the geocoder; the person places C1 by hand in between.
+    t.slow.gate = new Promise<void>((r) => { open = r; });
+    const r1 = t.days("Varkala"), r2 = t.days("Varkala");
+    const moved = (await (await t.send("POST", `/api/activities/${t.act("C1").id}/move`, { day: mid, part: "evening" })).json()) as any;
+    expect(moved.ok).toBe(true);
+    const mine = { day: t.act("C1").day, start: t.act("C1").start };
+    open();
+    await Promise.all([r1, r2]);
+    expect({ day: t.act("C1").day, start: t.act("C1").start }).toEqual(mine);
+    const placed = (t.kit.db.select().from(activities).all() as any[]).filter((a) => a.day);
+    expect(placed.map((a) => a.name).sort()).toEqual(["C1", "C2", "C3", "C4", "C5"]);
+    for (const a of placed) for (const b of placed) if (a !== b && a.day === b.day) expect(a.end <= b.start || b.end <= a.start).toBe(true);
+  });
+
+  it("an idea the person's pick replaces goes back to the list with a stop, so the app never places it again", async () => {
+    const t = await boot();
+    const day = t.span("Budapest").to; // the travel day, in both cities: no stop can be told from it alone
+    const r = unplaced(t, "Replaced one", { day, start: "09:00", end: "21:00" });
+    // Every other Budapest day is full, so the only offer is "instead of" the one there.
+    const b = t.span("Budapest");
+    for (let d = b.from, k = 0; d < b.to; d = new Date(Date.parse(`${d}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10), k++) unplaced(t, `Blocker ${k}`, { status: "kept", day: d, start: "08:00", end: "22:00", stop_id: t.stop("Budapest").id });
+    const x = unplaced(t, "Newcomer", { stop_id: t.stop("Budapest").id, duration_min: 180 });
+    const asked = (await (await t.send("POST", `/api/activities/${x.id}/move`, { day, part: "morning" })).json()) as any;
+    const pick = (asked.choices ?? []).find((c: any) => c.replaces === r.id);
+    expect(pick).toBeTruthy();
+    const done = (await (await t.send("POST", `/api/activities/${x.id}/move`, { day, part: "morning", start: pick.start, end: pick.end, replaces: r.id, pick_day: pick.day ?? day })).json()) as any;
+    expect(done.ok).toBe(true);
+    expect(t.act("Replaced one")).toMatchObject({ day: null, start: null });
+    expect(t.act("Replaced one").stop_id).toBeTruthy();
+    await t.days("Budapest");
+    expect(t.act("Replaced one").day).toBeNull();
+  });
+
+  it("a stop name with letters beyond ASCII is matched as a whole word", () => {
+    const rows = [{ id: "s1", type: "stop", place: "Zürich" }, { id: "s2", type: "stop", place: "Kraków" }] as any;
+    expect(resolveStop(rows, new Map(), { name: "Lake walk", place: "Seefeld, Zürich" })).toBe("s1");
+    expect(resolveStop(rows, new Map(), { name: "Old Town of Kraków" })).toBe("s2");
+    expect(resolveStop(rows, new Map(), { name: "Zürichberg woods" })).toBeNull();
   });
 
   it("an idea in the list can be added to a day with the move endpoint", async () => {

@@ -34,7 +34,8 @@ export function resolveStop(rows: RouteRow[], points: Map<string, Point>, a: Ide
   const stops = stopsOf(rows);
   if (stops.length === 1) return stops[0].id;
   const text = words(`${a.place ?? ""} ${a.name}`);
-  const named = stops.filter((s) => new RegExp(`\\b${words(s.place!).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`).test(text));
+  // A whole-word match that knows letters beyond ASCII ("Zürich", "Kraków"), so an accented edge still counts as a word edge.
+  const named = stops.filter((s) => new RegExp(`(?<![\\p{L}\\p{N}])${words(s.place!).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\p{L}\\p{N}])`, "u").test(text));
   if (named.length === 1) return named[0].id;
   const p = pointOf(a);
   if (!p) return null;
@@ -69,30 +70,42 @@ export function firstPlace(kit: Pick<Kit, "db">, a: ActivityRow, stopId: string,
 
 const sampleIds = (kit: Pick<Kit, "flagSamples">, rows: ActivityRow[]) => new Set(kit.flagSamples("activities", rows as any[]).filter((r) => r._sample).map((r) => r.id));
 
+const waitingWhere = () => and(eq(activities.status, "suggested"), isNull(activities.stop_id), isNull(activities.day));
+
 /**
  * Ideas the agent sent before they were given a stop (suggested, no stop, no day): each gets its stop and, when one is free,
  * a place in its days. Written once: a resolved idea has its stop from then on, so it is never placed again by the app, and
  * nothing the person placed (it has a day) or sent back to the list (it has its stop) is touched. Sample ideas are left.
+ *
+ * Two reads can run at once (the stop points may wait on the geocoder's network), and the person may keep, move or remove an
+ * idea meanwhile. So the only wait comes first; then, in one transaction, the waiting ideas and what is on the days are read
+ * fresh, and each write still requires the idea to be waiting: one the other read or the person got to first is skipped.
  */
-export async function placeWaiting(kit: Db & Pick<Kit, "flagSamples">, geocode?: Geocode, by = "app"): Promise<number> {
-  const waiting = kit.db.select().from(activities).where(and(eq(activities.status, "suggested"), isNull(activities.stop_id), isNull(activities.day))).all() as ActivityRow[];
-  if (!waiting.length) return 0;
-  const samples = sampleIds(kit, waiting);
-  const rows = routeRowsOf(kit);
-  const points = await stopPoints(rows, geocode);
-  const onList = activityRows(kit);
-  let n = 0;
-  for (const a of waiting) {
-    if (samples.has(a.id)) continue;
-    const stopId = resolveStop(rows, points, a);
-    if (!stopId) continue;
-    const at = firstPlace(kit, { ...a, opening: onList.find((x) => x.id === a.id)?.opening ?? null }, stopId, onList);
-    kit.db.update(activities).set({ stop_id: stopId, ...(at ?? {}), updated_at: new Date().toISOString(), updated_by: by } as any).where(eq(activities.id, a.id)).run();
-    if (at) onList.push({ ...a, ...at, stop_id: stopId });
-    kit.emitChange("activities", a.id, "update", by);
-    n++;
-  }
-  return n;
+export async function placeWaiting(kit: Db & Pick<Kit, "flagSamples" | "sqlite">, geocode?: Geocode, by = "app"): Promise<number> {
+  const any = kit.db.select({ id: activities.id }).from(activities).where(waitingWhere()).get();
+  if (!any) return 0;
+  const points = await stopPoints(routeRowsOf(kit), geocode);
+  const done = kit.sqlite.transaction(() => {
+    const rows = routeRowsOf(kit);
+    const waiting = kit.db.select().from(activities).where(waitingWhere()).all() as ActivityRow[];
+    const samples = sampleIds(kit, waiting);
+    const onList = activityRows(kit);
+    const ids: string[] = [];
+    for (const a of waiting) {
+      if (samples.has(a.id)) continue;
+      const stopId = resolveStop(rows, points, a);
+      if (!stopId) continue;
+      const at = firstPlace(kit, { ...a, opening: onList.find((x) => x.id === a.id)?.opening ?? null }, stopId, onList);
+      const res = kit.db.update(activities).set({ stop_id: stopId, ...(at ?? {}), updated_at: new Date().toISOString(), updated_by: by } as any)
+        .where(and(eq(activities.id, a.id), waitingWhere())).run() as unknown as { changes?: number } | undefined;
+      if (!res?.changes) continue;
+      if (at) onList.push({ ...a, ...at, stop_id: stopId });
+      ids.push(a.id);
+    }
+    return ids;
+  })();
+  for (const id of done) kit.emitChange("activities", id, "update", by);
+  return done.length;
 }
 
 /** The ideas shown under one city as "Ideas not placed yet": suggested or kept, not on a day, this city's (by their stop, or
