@@ -1,0 +1,66 @@
+import type { RouteItem, RouteStatus } from "../flock/ui";
+import { dMon, hhmm } from "../../server/format";
+import type { RouteRow, RowStatus } from "../../server/route/types";
+
+/** A row as GET /api/route returns it. */
+export type ViewRow = RouteRow;
+export type StopSpans = Record<string, { from: string; to: string; nights: number }>;
+/** An option as GET /api/route returns it for a row (chips come from the server). */
+export interface ViewOption {
+  id: string; kind: string; name: string | null; offers: { site: string; price_total: number }[];
+  trip: { depart_at?: string; arrive_at?: string } | null; for_dates: string | null; stale: boolean; chips?: string[];
+}
+
+const WORD: Record<RowStatus, [RouteStatus, string | undefined]> = {
+  todo: ["todo", "to choose"], searching: ["todo", "to choose"], options: ["todo", "to choose"],
+  book: ["book", "to book"], booking: ["book", "to book"], done: ["done", undefined], later: ["later", "stay after the leg"],
+  clash: ["todo", "clash"], no_answer: ["todo", "no answer yet"],
+};
+
+/** The one status a row shows, and its words (a stay's own to-choose reads "stay to choose"). */
+export function statusWord(row: ViewRow): { status: RouteStatus; text?: string } {
+  const [status, text] = WORD[row.status];
+  if (row.type === "stop" && row.status !== "later" && text === "to choose") return { status, text: "stay to choose" };
+  return text === undefined ? { status } : { status, text };
+}
+
+/** Where the page opens: the first leg still to choose, else the first stay still to choose. */
+export function firstOpen(rows: ViewRow[]): string | null {
+  return (rows.find((r) => r.type === "leg" && r.status === "todo") ?? rows.find((r) => r.type === "stop" && r.status === "todo"))?.id ?? null;
+}
+
+const MODE_WORD = { fly: "Fly", train: "Train", bus: "Bus", drive: "Drive", ferry: "Ferry", walk: "Walk" } as const;
+const nightsWord = (n: number) => `${n} night${n === 1 ? "" : "s"}`;
+const range = (from: string, to: string) => (from.slice(5, 7) === to.slice(5, 7) ? `${dMon(from).split(" ")[0]} – ${dMon(to)}` : `${dMon(from)} – ${dMon(to)}`);
+
+export function routeItems(rows: ViewRow[], stops: StopSpans): RouteItem[] {
+  const spans = rows.filter((r) => r.type === "stop").map((r) => stops[r.id]).filter(Boolean);
+  let n = 0;
+  return rows.map((r, i): RouteItem => {
+    if (r.type === "start" || r.type === "end") {
+      const day = r.type === "start" ? spans[0]?.from : spans[spans.length - 1]?.to;
+      return { type: "end", id: r.id, title: r.place ?? "", ...(day && { caption: dMon(day) }) };
+    }
+    const w = statusWord(r);
+    if (r.type === "stop") {
+      const s = stops[r.id];
+      const caption = s ? `${nightsWord(s.nights)} · ${range(s.from, s.to)}` : r.nights != null ? nightsWord(r.nights) : "";
+      return { type: "stop", id: r.id, n: ++n, title: r.place ?? "", caption, status: w.status, ...(w.text && { statusText: w.text }) };
+    }
+    const chosen = r.mode && r.depart_at && r.arrive_at;
+    const title = chosen ? `${MODE_WORD[r.mode!]} · ${hhmm(r.depart_at!)} → ${hhmm(r.arrive_at!)}` : `${rows[i - 1]?.place ?? ""} → ${rows[i + 1]?.place ?? ""}`;
+    return { type: "leg", id: r.id, ...(r.mode && { mode: r.mode }), title, status: w.status, ...(w.text && { statusText: w.text }) };
+  });
+}
+
+/** The trip's nights, one segment per stop; drafted (dashed) while a leg beside it is still to be chosen. */
+export function nightsBar(rows: ViewRow[], stops: StopSpans): { id: string; city: string; n: number; draft: boolean }[] {
+  const open = (r?: ViewRow) => !!r && r.type === "leg" && r.status !== "done" && r.status !== "book" && r.status !== "booking";
+  return rows.flatMap((r, i) => r.type === "stop" ? [{ id: r.id, city: r.place ?? "", n: stops[r.id]?.nights ?? r.nights ?? 0, draft: open(rows[i - 1]) || open(rows[i + 1]) }] : []);
+}
+
+const rupees = (n: number) => `₹${Math.round(n).toLocaleString("en-IN")}`;
+/** Where an option can be booked, cheapest first. */
+export function sellerPicks(o: Pick<ViewOption, "offers">): { seller: string; price: string }[] {
+  return [...o.offers].sort((a, b) => a.price_total - b.price_total).map((x) => ({ seller: x.site, price: rupees(x.price_total) }));
+}

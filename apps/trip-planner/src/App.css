@@ -30,3 +30,25 @@
 .tp-price-picked { background: var(--accent); color: var(--surface); border-color: var(--accent); }
 .tp-pin-approx { background: var(--surface); color: var(--accent); border: 2px dashed var(--accent); }
 .tp-leg { stroke: var(--accent); }
+
+/* Route page */
+.tp-nights { display: flex; gap: 3px; height: 40px; border-radius: 12px; overflow: hidden; margin-bottom: var(--space-4, 16px); }
+.tp-night { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 0 10px; min-width: 0; font-size: 12.5px; background: var(--ua-soft); color: var(--ink); }
+.tp-night b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tp-night span { color: var(--ink-3); font-family: var(--mono); font-size: 11.5px; }
+.tp-night-1 { background: var(--info-bg); } .tp-night-2 { background: var(--ok-bg); } .tp-night-3 { background: var(--surface-2); }
+.tp-night-draft { background: transparent; outline: 1.5px dashed var(--risk); outline-offset: -2px; }
+.tp-detail { margin: 0; font-size: 14px; color: var(--ink-2); line-height: 1.5; }
+.tp-link { appearance: none; border: 0; background: none; padding: 0; color: var(--ua); font: inherit; cursor: pointer; }
+.tp-options { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 12px; }
+/* After the nights chip, a chip names a clash or a warning: amber. */
+.tp-options .fl-props > .fl-prop:not(:first-child) { color: var(--risk); border-color: var(--risk); }
+.tp-body { display: flex; flex-direction: column; gap: 12px; }
+.tp-seller-pick { display: flex; flex-direction: column; gap: 6px; margin-bottom: 10px; }
+.tp-seller { appearance: none; display: flex; justify-content: space-between; align-items: center; gap: 12px; min-height: 44px; padding: 0 12px; border-radius: 10px; border: 1px solid var(--line); background: transparent; color: var(--ink-2); font: 14px var(--body); cursor: pointer; text-align: left; }
+.tp-seller b { color: var(--ink); font-weight: 600; font-variant-numeric: tabular-nums; }
+.tp-seller-on { border-color: var(--ua); box-shadow: 0 0 0 1px var(--ua); color: var(--ink); }
+.tp-ask { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; padding: 12px 14px; border-radius: 12px; border: 1px dashed var(--line-2); }
+.tp-asking { padding: 12px 14px; border-radius: 12px; background: var(--ua-soft); color: var(--ink-2); }
+.tp-clash { padding: 12px 14px; border-radius: 12px; border: 1px solid var(--risk); color: var(--ink); }
+.tp-add { margin-top: var(--space-3, 12px); }
