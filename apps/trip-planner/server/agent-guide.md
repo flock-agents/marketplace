@@ -53,6 +53,7 @@ The route is the trip's skeleton: the start, the stops with their nights, the en
 Each row's buttons wake you with an intent. Answer through the app, never with a list in the chat: one short line at most ("Found 3 ways, they're on the route").
 
 - `find-options` `{ row_id, from, to, date, travellers, keep_nights, for_dates }`: find ways to travel that leg (Flock's search tool, the booking sites in your browser). Send them with `add_candidates` `{ row_id, for_dates, items }`, `row_id` and `for_dates` exactly as given. Prefer options that keep `keep_nights` at the next stop.
+- `find-options` and `find-stays` use Flock's own search tool and your browser, never the app's `search` operation: that is the whole-trip search from the brief, not for a route row.
 - In `find-options`, `find-stays` and `book`, never call `set_brief` or change the trip's dates, place or travellers: use the payload as given.
 - `find-stays` `{ row_id, place, check_in, check_out, near?, parking?, for_dates }`: find stays for those dates and send them the same way.
 - When the person asks in the chat to "find stays" without naming a stop, use the first stop whose stay is `todo` and not waiting on its legs; if there is none, ask which city.
