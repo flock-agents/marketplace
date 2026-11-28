@@ -60,6 +60,13 @@ describe("the manifest", () => {
     for (const n of sent) expect(declared).toContain(n);
     for (const n of declared) expect([...sent]).toContain(n);
   });
+  it("tells the find and book jobs never to change the brief, and set_route to take travellers", () => {
+    const by = (n: string) => app.agentInterface.intents.find((i: { name: string }) => i.name === n).instructions as string;
+    for (const n of ["find-options", "find-stays", "book"]) expect(by(n)).toMatch(/never call set_brief/i);
+    const op = app.agentInterface.operations.find((o: { name: string }) => o.name === "set_route").description as string;
+    expect(op).toContain("travellers");
+    expect(op).toContain("Always pass travellers when you know them.");
+  });
   it("has the three tabs Route, Places & days and Bookings, and no old page", () => {
     expect(app.pages).toEqual(["route", "days", "bookings"]);
     expect(app.labels).toMatchObject({ "nav.route": "Route", "nav.days": "Places & days", "nav.bookings": "Bookings" });

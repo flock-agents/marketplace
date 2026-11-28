@@ -177,6 +177,8 @@ export function routeRoutes(hono: Hono<any>, kit: Kit, deps: RouteDeps = {}) {
   hono.post("/api/route/:id/find", async (c) => {
     const { rows, row } = rowOf(c.req.param("id"));
     if (!row || (row.type !== "leg" && row.type !== "stop")) return c.json(no("There is no such row on the route.", 404).body, 404);
+    // The agent is not asked what the person has not said: with no adults in the brief nothing is sent and the row is left as it is.
+    if (!(readBrief(kit) as Record<string, any> | null)?.adults) return c.json(no("Who's travelling? Tell me in the chat first.").body, 409);
     if (row.type === "stop" && blockedStay(rows, row.id)) return c.json(no("Stays are searched once the legs are chosen.").body, 409);
     // A chosen option the agent found no seller for may be searched again: the row keeps its choice, and what is found lands beside it.
     const chosenNoSellers = row.status === "book" && !!row.chosen_id && (rowOptions(kit, rows)[row.id] ?? []).some((o) => o.id === row.chosen_id && o.offers.length === 0);

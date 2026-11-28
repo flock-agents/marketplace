@@ -73,17 +73,17 @@
       {
         "name": "find-options",
         "description": "Find ways to travel one leg of the route (a row's Find button) and send them back to that row.",
-        "instructions": "Search the leg in the payload: from, to, date (YYYY-MM-DD), travellers ({adults, children_ages}). Use Flock's search tool and, when it helps, the booking sites in your own browser. Prefer options that keep keep_nights at the stop after. Send up to 10 options with add_candidates {row_id, for_dates, items}: row_id and for_dates exactly as the payload gives them, each item {kind: flight|train, name, offer: {site, price_total, url}, trip: {number, carrier, from, to, depart_at, arrive_at (YYYY-MM-DDTHH:MM, local), stops, duration_min}}. Say one short line at most (\"Found 3 ways, they're on the route\"); the options show on the route."
+        "instructions": "Search the leg in the payload: from, to, date (YYYY-MM-DD), travellers ({adults, children_ages}). Use Flock's search tool and, when it helps, the booking sites in your own browser. Prefer options that keep keep_nights at the stop after. Send up to 10 options with add_candidates {row_id, for_dates, items}: row_id and for_dates exactly as the payload gives them, each item {kind: flight|train, name, offer: {site, price_total, url}, trip: {number, carrier, from, to, depart_at, arrive_at (YYYY-MM-DDTHH:MM, local), stops, duration_min}}. Say one short line at most (\"Found 3 ways, they're on the route\"); the options show on the route. Never call set_brief or change the trip's dates, place or travellers from this job: use the payload as given."
       },
       {
         "name": "find-stays",
         "description": "Find places to stay at one stop of the route and send them back to that row.",
-        "instructions": "Search stays in place for check_in to check_out (near and parking when the payload gives them) with Flock's search tool and the brief's booking sites in your own browser. Send up to 10 with add_candidates {row_id, for_dates, items}: row_id and for_dates exactly as given, each item {kind: stay, name, rating?, reviews?, offer: {site, price_total for the whole stay, url, cancellation?}, photos?}. Say one short line at most; the options show on the route."
+        "instructions": "Search stays in place for check_in to check_out (near and parking when the payload gives them) with Flock's search tool and the brief's booking sites in your own browser. Send up to 10 with add_candidates {row_id, for_dates, items}: row_id and for_dates exactly as given, each item {kind: stay, name, rating?, reviews?, offer: {site, price_total for the whole stay, url, cancellation?}, photos?}. Say one short line at most; the options show on the route. Never call set_brief or change the trip's dates, place or travellers from this job: use the payload as given."
       },
       {
         "name": "book",
         "description": "Book the chosen option of one route row on the seller the person picked.",
-        "instructions": "Open the seller's page for candidate_id (read it with options) in your own browser and book it for the payload's dates (a stay: check_in, check_out, nights; a leg: date) and travellers ({adults, children_ages}). Ask the person before paying. If the seller's price differs from the payload's price, stop and ask the person before going on. When it is booked, record it with add_booking, then call row_booked {row_id, booking_id}. If it cannot be booked, tell the person in one line why. When the payload has activity_id instead of row_id (a thing to do: what, day, start, seller, price, travellers), book that on the seller and record it with add_booking, then activity_booked {activity_id, booking_id}."
+        "instructions": "Open the seller's page for candidate_id (read it with options) in your own browser and book it for the payload's dates (a stay: check_in, check_out, nights; a leg: date) and travellers ({adults, children_ages}). Ask the person before paying. If the seller's price differs from the payload's price, stop and ask the person before going on. When it is booked, record it with add_booking, then call row_booked {row_id, booking_id}. If it cannot be booked, tell the person in one line why. When the payload has activity_id instead of row_id (a thing to do: what, day, start, seller, price, travellers), book that on the seller and record it with add_booking, then activity_booked {activity_id, booking_id}. Never call set_brief or change the trip's dates, place or travellers from this job: use the payload as given."
       },
       {
         "name": "fix-clash",
@@ -137,7 +137,7 @@
       },
       {
         "name": "set_route",
-        "description": "Build or replace the trip's route from the chat: {start: {place, date}, stops: [{place, nights}], end: {place, date}} (dates YYYY-MM-DD; nights whole numbers, at least 1). The app lays out the start, a leg between each pair of places, the stops and the end, every leg still to do. The nights must fit between the two dates; if they do not it refuses with a line saying so, for you and not the person: fix the nights and send again. Returns {ok, said}."
+        "description": "Build or replace the trip's route from the chat: {start: {place, date}, stops: [{place, nights}], end: {place, date}, travellers?: {adults, children_ages?[]}} (dates YYYY-MM-DD; nights whole numbers, at least 1). The app lays out the start, a leg between each pair of places, the stops and the end, every leg still to do. The nights must fit between the two dates; if they do not it refuses with a line saying so, for you and not the person: fix the nights and send again. Always pass travellers when you know them. They are saved to the trip, and the find and book jobs read them there. A route that would drop a booked row is refused. Returns {ok, said}."
       },
       {
         "name": "change_route",

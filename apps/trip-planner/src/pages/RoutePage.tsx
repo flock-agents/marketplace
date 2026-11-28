@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { BookCard } from "./BookCard";
-import { BigCard, Button, ErrorCard, Page, Route, Skeleton, kitFetch, useChat, useToast } from "../flock/ui";
+import { BigCard, Button, ErrorCard, Page, Route, Skeleton, kitFetch, useChat } from "../flock/ui";
 import { dMon } from "../../server/format";
 import { useApi } from "./shared";
 import { clashChipCount, clashLine, confirmLead, confirmLines, findAsk as findAskOf, firstOpen, nightsBar, noAnswerAsk, noSellersAsk, routeItems, sellerPicks, splitOptions, type NeedsYes, type StopSpans, type ViewOption, type ViewRow } from "./route-model";
@@ -29,11 +29,12 @@ export function RoutePage() {
   const { data, error, loading, refetch } = useApi<RouteData>("route", TABLES);
   const people = useApi<{ trip?: { travellers?: number } }>("shortlist", ["brief"]).data?.trip?.travellers;
   const { openChat } = useChat();
-  const toast = useToast();
   const [openId, setOpenId] = useState<string | null>(null);
   const [shown, setShown] = useState<Record<string, string>>({});
   const [pending, setPending] = useState<Pending | null>(null);
   const [busy, setBusy] = useState(false);
+  /** The app's refusal of the last button, shown in the row it was for. */
+  const [refusal, setRefusal] = useState<{ rowId: string; say: string } | null>(null);
   const opened = useRef(false);
 
   // One open row at a time: the first thing to choose, once, when the route first arrives.
@@ -52,11 +53,12 @@ export function RoutePage() {
   const act = async (rowId: string, path: string, body: unknown, what?: Pending["what"], candidateId?: string) => {
     if (busy) return;
     setBusy(true);
+    setRefusal(null);
     try {
       const r = await post(`route/${encodeURIComponent(rowId)}/${path}`, body);
       if (!r.ok && r.needsConfirm) setPending({ rowId, what: what ?? "choose", candidateId, clashes: r.clashes });
       else { setPending(null); await refetch(); }
-    } catch (e) { toast.show({ message: sayOf(e), tone: "danger" }); }
+    } catch (e) { setRefusal({ rowId, say: sayOf(e) }); }
     finally { setBusy(false); }
   };
   const choose = (rowId: string, candidateId: string, confirm = false) => act(rowId, "choose", { candidate_id: candidateId, ...(confirm && { confirm: true }) }, "choose", candidateId);
@@ -163,7 +165,7 @@ export function RoutePage() {
           </div>
         ))}
       </div>
-      <Route items={routeItems(rows, stops, options)} openId={openId} onToggle={(id) => { setPending(null); setOpenId(openId === id ? null : id); }} body={body} />
+      <Route items={routeItems(rows, stops, options)} openId={openId} onToggle={(id) => { setPending(null); setOpenId(openId === id ? null : id); }} body={(it) => <>{body(it)}{refusal?.rowId === it.id ? <p className="tp-detail tp-clash" role="alert">{refusal.say}</p> : null}</>} />
       <div className="tp-add"><Button size="sm" variant="soft" icon="plus" onClick={() => openChat({ message: "Add a stop to the trip" })}>+ Add a stop</Button></div>
     </Page>
   );

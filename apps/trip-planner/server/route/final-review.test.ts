@@ -42,6 +42,7 @@ const boot = async () => {
   searchRoutes(hono, kit, { intent, geocode: async () => null });
   routeRoutes(hono, kit, { intent, now: () => clock.now });
   daysRoutes(hono, kit, { intent, now: () => clock.now });
+  setBrief(kit, { adults: 2 }, "app");
   const ops = agentOps(() => hono);
   const ctx = { platform: {} as any, agentId: "trip-agent", pressToken: null } as any;
   const send = (method: string, path: string, body?: unknown) =>
@@ -333,7 +334,7 @@ describe("finding 9: book and fix-clash carry the row's dates, and the agent can
     const leg = t.legs[1];
     await t.chooseLeg(leg.id, "2026-10-31", "2026-10-31T09:00", "2026-10-31T16:00");
     await t.json("POST", `/api/route/${leg.id}/book`, { seller: "regiojet" });
-    expect(t.sent.at(-1)!.payload).toMatchObject({ row_id: leg.id, date: "2026-10-31", travellers: { adults: null, children_ages: [] } });
+    expect(t.sent.at(-1)!.payload).toMatchObject({ row_id: leg.id, date: "2026-10-31", travellers: { adults: 2, children_ages: [] } });
   });
 
   it("fix-clash on a stay sends what was booked and what the trip has now", async () => {

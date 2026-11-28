@@ -1,6 +1,7 @@
 // The route skeleton and its changes. Routes write through these; the agent reaches them as set_route, change_route and
 // changes_since (thin doors onto the routes, planner pattern). Every accepted write adds one change_log row.
 import { z } from "zod";
+import { setBrief } from "../search/brief";
 import { and, asc, desc, eq, gt, isNotNull } from "drizzle-orm";
 import type { Kit } from "@flock/app-kit";
 import { route_rows, change_log } from "../db/schema";
@@ -31,6 +32,8 @@ const SetRouteInput = z.object({
   start: z.object({ place, date }),
   stops: z.array(z.object({ place, nights })),
   end: z.object({ place, date }),
+  // Who is travelling, when the agent knows: written to the brief in the same call (the find and book jobs read it there).
+  travellers: z.object({ adults: z.number().int().min(1, "At least one adult."), children_ages: z.array(z.number().int().min(0).max(17)).optional() }).optional(),
 });
 const ChangeInput = z.discriminatedUnion("op", [
   z.object({ op: z.literal("add_stop"), place, nights, after: z.string().trim().min(1).optional() }),
@@ -87,7 +90,7 @@ const same = (a: string | null | undefined, b: string | null | undefined) => (a 
 export function setRouteIn(kit: Db & Pick<Kit, "sqlite">, input: unknown, actor: "person" | "agent", by: string, opts: { log?: boolean } = {}): { ok: true; said: string } | Refused {
   const parsed = SetRouteInput.safeParse(input ?? {});
   if (!parsed.success) return { ok: false, say: firstSay(parsed.error) };
-  const { start, stops, end } = parsed.data;
+  const { start, stops, end, travellers } = parsed.data;
   if (tripNights(start.date, end.date) < 1) return { ok: false, say: "The trip end has to be after the trip start." };
   const over = overrun(stops, start.date, end.date);
   if (over) return over;
@@ -127,6 +130,10 @@ export function setRouteIn(kit: Db & Pick<Kit, "sqlite">, input: unknown, actor:
   }
   for (const d of dropped) { if (d.type !== "stop") continue; const refusal = bookedActivityAt(kit, d); if (refusal) return refusal; }
 
+  if (travellers) {
+    const saved = setBrief(kit, { adults: travellers.adults, ...(travellers.children_ages && { children_ages: travellers.children_ages }) }, by);
+    if (!saved.ok) return { ok: false, say: saved.say };
+  }
   for (const d of dropped) { kit.sqlite.prepare("DELETE FROM route_rows WHERE id = ?").run(d.id); kit.emitChange("route_rows", d.id, "delete", by); }
   const now = new Date().toISOString();
   pairs.forEach(({ w, o }, i) => {

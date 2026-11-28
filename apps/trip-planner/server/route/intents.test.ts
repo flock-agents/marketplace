@@ -30,6 +30,7 @@ const boot = async (clock = { now: new Date("2026-10-01T10:00:00Z") }) => {
   const send = (method: string, path: string, body?: unknown) =>
     hono.request(path, { method, headers: { "Content-Type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
   const route = async () => (await (await send("GET", "/api/route")).json()) as { rows: RouteRow[]; options: Record<string, { id: string; stale: boolean }[]> };
+  setBrief(kit, { adults: 2 }, "app");
   await ops.set_route(EUROPE as any, ctx);
   const rows = (await route()).rows;
   const legs = rows.filter((r) => r.type === "leg");
@@ -88,7 +89,7 @@ describe("row buttons ask the agent", () => {
     expect(await t.status(leg.id)).toBe("book");
     const res = await t.send("POST", `/api/route/${leg.id}/book`, { seller: "regiojet" });
     expect(res.status).toBe(200);
-    expect(t.sent).toEqual([{ name: "book", payload: { row_id: leg.id, candidate_id: cand.id, seller: "regiojet", price: 4200, date: "2026-10-31", travellers: { adults: null, children_ages: [] } } }]);
+    expect(t.sent).toEqual([{ name: "book", payload: { row_id: leg.id, candidate_id: cand.id, seller: "regiojet", price: 4200, date: "2026-10-31", travellers: { adults: 2, children_ages: [] } } }]);
     expect(await t.status(leg.id)).toBe("booking");
     // The agent records the booking on the row: it is done.
     expect(((await t.ops.row_booked({ row_id: leg.id, booking_id: t.booking("train") }, t.ctx)) as any).ok).toBe(true);
@@ -348,5 +349,19 @@ describe("a chosen option with no sellers (a migrated leg)", () => {
     const opt = (await t.route()).options[t.legs[0].id][0].id;
     expect((await t.send("POST", `/api/route/${t.legs[0].id}/choose`, { candidate_id: opt })).status).toBe(200);
     expect((await t.send("POST", `/api/route/${t.legs[0].id}/find`)).status).toBe(409);
+  });
+});
+
+describe("find needs to know who is travelling", () => {
+  it("a leg or a stay find with no adults in the brief is refused with the say, nothing sent, the row unchanged", async () => {
+    const t = await boot();
+    setBrief(t.kit, { adults: null }, "app");
+    for (const id of [t.legs[0].id, t.stop("Budapest").id]) {
+      const res = await t.send("POST", `/api/route/${id}/find`);
+      expect(res.status).toBe(409);
+      expect(((await res.json()) as any).say).toBe("Who's travelling? Tell me in the chat first.");
+    }
+    expect(t.sent).toEqual([]);
+    expect(await t.status(t.legs[0].id)).toBe("todo");
   });
 });

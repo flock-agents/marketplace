@@ -183,4 +183,26 @@ describe("route table and ops", () => {
       expect(await parisState(route)).toEqual([["done", "bk-first"], ["later", null]]);
     });
   });
+  describe("set_route travellers", () => {
+    const brief = (kit: any) => kit.db.select().from(schema.brief).get() as any;
+    it("writes the travellers to the brief in the same call", async () => {
+      const { ops, ctx, kit } = await boot();
+      const r = await ops.set_route({ ...EUROPE, travellers: { adults: 2, children_ages: [6] } } as any, ctx) as any;
+      expect(r.ok).toBe(true);
+      expect(brief(kit)).toMatchObject({ adults: 2, children_ages: "[6]" });
+    });
+    it("leaves the brief as it was when travellers are not sent", async () => {
+      const { ops, ctx, kit } = await boot();
+      await ops.set_route({ ...EUROPE, travellers: { adults: 3 } } as any, ctx);
+      await ops.set_route(EUROPE as any, ctx);
+      expect(brief(kit).adults).toBe(3);
+    });
+    it("a refused route writes no travellers either", async () => {
+      const { ops, ctx, kit } = await boot();
+      const before = brief(kit)?.adults ?? null;
+      const r = await ops.set_route({ ...EUROPE, stops: [{ place: "A", nights: 9 }], travellers: { adults: 4 } } as any, ctx) as any;
+      expect(r.code).toBe("APP_REFUSED");
+      expect(brief(kit)?.adults ?? null).toBe(before);
+    });
+  });
 });
