@@ -290,6 +290,24 @@ describe("FamilyPushBatch", () => {
     await b.flush(f.deps);
     expect(f.calls[0]!.items[0]).not.toHaveProperty("changed_at");
   });
+  test("an older calendar that refuses changed_at gets the items again without it, in the same run", async () => {
+    const b = batch();
+    b.addBlocks([wire("t-annual", [fact()])]);
+    const seen: Array<Array<{ ref: string; changed_at?: string }>> = [];
+    const older = (p: ImportPayload) => {
+      seen.push(p.items.map((i) => ({ ref: i.ref, changed_at: i.changed_at })));
+      return Promise.resolve({ ok: true, answer: { results: p.items.map((i, n) => i.changed_at
+        ? { ref: i.ref, result: "refused", reason: "changed_at is not a field of an item (title, who, date)" }
+        : { ref: i.ref, id: `e${n}`, result: "added" }), members_added: [] } });
+    };
+    const f = flushDeps(older);
+    const out = await b.flush(f.deps);
+    expect(seen).toHaveLength(2);
+    expect(seen[0]![0]!.changed_at).toBe("2026-11-24T04:00:00.000Z");
+    expect(seen[1]![0]!.changed_at).toBeUndefined();
+    expect(out.pushedRefs).toHaveLength(1);
+    expect(out.fellBack).toBe(0);
+  });
   test("a mail met in two blocks is one block: its item once, its to-do once", async () => {
     const b = batch();
     b.addBlocks([wire("t-annual", [fact()], [task("Buy the costume", "2026-12-05")])]);

@@ -480,6 +480,23 @@ export class FamilyPushBatch {
         for (const r of results as Array<{ ref?: unknown; result?: unknown; reason?: unknown }>) {
           if (r && typeof r.ref === "string" && r.result === "refused") refused.set(r.ref, typeof r.reason === "string" ? r.reason : "refused");
         }
+        // An older Family Calendar refuses an item that carries changed_at ("... is not a field of an item"): those items go
+        // again without it, in this run.
+        const stale = send.filter((p) => /\bchanged_at\b[^;]*\bnot a field\b/.test(refused.get(p.item.ref) ?? "") || /\bchanged_at\b[^;]*\bnot fields\b/.test(refused.get(p.item.ref) ?? ""));
+        if (stale.length > 0) {
+          for (const p of stale) delete p.item.changed_at;
+          deps.log("family_push_changed_at_dropped", `${stale.length} item(s) resent without changed_at: the calendar does not take it yet`);
+          let again: ImportCallResult;
+          try { again = await deps.send({ ...head, items: stale.map((p) => p.item) }); }
+          catch (e: any) { again = { ok: false, error: e?.message ?? String(e) }; }
+          const rs = again.ok ? (again.answer as { results?: unknown })?.results : undefined;
+          for (const r of (Array.isArray(rs) ? rs : []) as Array<{ ref?: unknown; result?: unknown; reason?: unknown }>) {
+            if (r && typeof r.ref === "string") {
+              if (r.result === "refused") refused.set(r.ref, typeof r.reason === "string" ? r.reason : "refused"); else refused.delete(r.ref);
+            }
+          }
+          // Items the second answer did not mention stay refused.
+        }
         for (const p of send) {
           if (refused.has(p.item.ref)) { back.push(p); deps.log("family_push_refused", `${p.item.ref}: ${refused.get(p.item.ref)}`); }
           else out.pushedRefs.push(p.item.ref);
