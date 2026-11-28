@@ -106,4 +106,50 @@ describe("route table and ops", () => {
     await ops.change_route({ op: "set_nights", stop: "Nowhere", nights: 1 }, ctx);
     expect(((await ops.changes_since({ at: "1970-01-01T00:00:00.000Z" }, ctx)) as any).changes).toHaveLength(1);
   });
+  describe("set_route keeps what is booked", () => {
+    const book = (kit: any, row: RouteRow, patch: Record<string, unknown>) =>
+      kit.sqlite.prepare(`UPDATE route_rows SET ${Object.keys(patch).map((k) => `${k} = ?`).join(", ")} WHERE id = ?`).run(...Object.values(patch), row.id);
+    const withBookings = async () => {
+      const t = await boot();
+      await t.ops.set_route(EUROPE as any, t.ctx);
+      const rows = (await t.route()).rows;
+      const [bud, prague] = [rows.find((r) => r.place === "Budapest")!, rows.find((r) => r.place === "Prague")!];
+      book(t.kit, bud, { status: "done", booking_id: "bk-stay", chosen_id: "c1" });
+      book(t.kit, rows[1], { status: "done", booking_id: "bk-leg", chosen_id: "c2", mode: "fly", depart_at: "2026-10-28T08:00", arrive_at: "2026-10-28T10:00" });
+      return { ...t, bud, prague, before: (await t.route()).rows };
+    };
+    const state = (rows: RouteRow[]) => rows.map((r) => [r.id, r.type, r.place, r.status, r.booking_id, r.chosen_id]);
+    it("sending the same route again keeps booking, choice and status on every row", async () => {
+      const { ops, ctx, route, before } = await withBookings();
+      expect(((await ops.set_route(EUROPE as any, ctx)) as any).ok).toBe(true);
+      expect(state((await route()).rows)).toEqual(state(before));
+    });
+    it("adding a stop after a booked one keeps the booked rows' state", async () => {
+      const { ops, ctx, route, bud, before } = await withBookings();
+      const r = await ops.set_route({ ...EUROPE, stops: [{ place: "Budapest", nights: 3 }, { place: "Vienna", nights: 1 }, { place: "Prague", nights: 1 }] } as any, ctx) as any;
+      expect(r.ok).toBe(true);
+      const { rows } = await route();
+      expect(shape(rows)).toEqual(["start:Home", "leg", "stop:Budapest", "leg", "stop:Vienna", "leg", "stop:Prague", "leg", "end:Home"]);
+      expect(rows.map((x) => x.seq)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9]);
+      expect(state(rows.filter((x) => x.id === bud.id || x.id === before[1].id))).toEqual(state([before[1], before[2]]));
+      // Prague kept its row, but its nights changed (2 to 1): unbooked, so it stays as it was.
+      expect(rows.find((x) => x.place === "Prague")!.nights).toBe(1);
+    });
+    it("a booked stay whose nights change goes to clash", async () => {
+      const { ops, ctx, route, bud } = await withBookings();
+      await ops.set_route({ ...EUROPE, stops: [{ place: "Budapest", nights: 2 }, { place: "Prague", nights: 2 }] } as any, ctx);
+      const x = (await route()).rows.find((r) => r.id === bud.id)!;
+      expect(x).toMatchObject({ status: "clash", booking_id: "bk-stay", nights: 2 });
+    });
+    it("dropping a booked row is refused with a say and nothing changes", async () => {
+      const { ops, ctx, route, before, kit } = await withBookings();
+      const logs = () => (kit.sqlite.query("SELECT count(*) AS n FROM change_log").get() as any).n;
+      const n = logs();
+      const r = await ops.set_route({ ...EUROPE, stops: [{ place: "Prague", nights: 2 }] } as any, ctx) as any;
+      expect(r.code).toBe("APP_REFUSED");
+      expect(r.error).toBe("Budapest stay is booked; ask the person before removing it.");
+      expect(await route()).toMatchObject({ rows: before });
+      expect(logs()).toBe(n);
+    });
+  });
 });

@@ -6,6 +6,7 @@ import type { Kit } from "@flock/app-kit";
 import { route_rows, change_log } from "../db/schema";
 import type { Route } from "../search/ops";
 import type { RouteRow } from "./types";
+import { nextStatus } from "./state";
 
 type Db = Pick<Kit, "db" | "emitChange">;
 type Refused = { ok: false; say: string };
@@ -66,30 +67,77 @@ const insertRow = (kit: Db, seq: number, r: Partial<RouteRow>, by: string) => {
   return row.id;
 };
 
-/** Replaces the whole skeleton: start, a todo leg between each pair of places, the stops, the end. */
-export function setRoute(kit: Db & Pick<Kit, "sqlite">, input: unknown, actor: "person" | "agent", by: string, opts: { log?: boolean } = {}): { ok: true; said: string } | Refused {
+const BOOKED_STATES = ["done", "booking", "clash"];
+const heldBooking = (r: { booking_id?: string | null; status: string }) => !!r.booking_id || BOOKED_STATES.includes(r.status);
+const same = (a: string | null | undefined, b: string | null | undefined) => (a ?? "").trim().toLowerCase() === (b ?? "").trim().toLowerCase();
+
+/**
+ * Replaces the skeleton: start, a leg between each pair of places, the stops, the end. A new row that matches an old one (a
+ * stop with the same place, a leg between the same two places, the start, the end) keeps the old row: its id, status, chosen
+ * option, booking and times. An old row that is booked and has no match is never dropped: the whole call is refused and
+ * nothing is written. Writes no transaction of its own (setRoute wraps it; the migration puts it in its own).
+ */
+export function setRouteIn(kit: Db & Pick<Kit, "sqlite">, input: unknown, actor: "person" | "agent", by: string, opts: { log?: boolean } = {}): { ok: true; said: string } | Refused {
   const parsed = SetRouteInput.safeParse(input ?? {});
   if (!parsed.success) return { ok: false, say: firstSay(parsed.error) };
   const { start, stops, end } = parsed.data;
   if (tripNights(start.date, end.date) < 1) return { ok: false, say: "The trip end has to be after the trip start." };
   const over = overrun(stops, start.date, end.date);
   if (over) return over;
-  kit.sqlite.transaction(() => {
-    for (const old of kit.db.select({ id: route_rows.id }).from(route_rows).all() as { id: string }[]) {
-      kit.sqlite.prepare("DELETE FROM route_rows WHERE id = ?").run(old.id);
-      kit.emitChange("route_rows", old.id, "delete", by);
+
+  type New = { type: "start" | "leg" | "stop" | "end"; place: string | null; nights: number | null; depart_at?: string; arrive_at?: string; from?: string; to?: string };
+  const places = [start.place, ...stops.map((s) => s.place), end.place];
+  const want: New[] = [{ type: "start", place: start.place, nights: null, depart_at: start.date }];
+  stops.forEach((s, i) => {
+    want.push({ type: "leg", place: null, nights: null, from: places[i], to: s.place });
+    want.push({ type: "stop", place: s.place, nights: s.nights });
+  });
+  want.push({ type: "leg", place: null, nights: null, from: places[places.length - 2], to: end.place });
+  want.push({ type: "end", place: end.place, nights: null, arrive_at: end.date });
+
+  const old = kit.db.select().from(route_rows).orderBy(asc(route_rows.seq)).all() as any[];
+  const placeOf = (list: { type: string; place: string | null }[], i: number, d: -1 | 1) => list[i + d]?.place ?? null;
+  const taken = new Set<string>();
+  const match = (w: New, wi: number): any | undefined => {
+    const hit = old.find((o, oi) => !taken.has(o.id) && o.type === w.type && (
+      w.type === "start" || w.type === "end" ? true
+      : w.type === "stop" ? same(o.place, w.place)
+      : same(placeOf(old, oi, -1), w.from) && same(placeOf(old, oi, 1), w.to)));
+    if (hit) taken.add(hit.id);
+    return hit;
+  };
+  const pairs = want.map((w, i) => ({ w, o: match(w, i) as any | undefined }));
+  const dropped = old.filter((o) => !taken.has(o.id));
+  const held = dropped.find((o) => o.type === "stop" && heldBooking(o)) ?? dropped.find(heldBooking);
+  if (held) {
+    const i = old.indexOf(held);
+    const what = held.type === "stop" ? `${held.place} stay` : `${placeOf(old, i, -1)} to ${placeOf(old, i, 1)} leg`;
+    return { ok: false, say: `${what[0].toUpperCase()}${what.slice(1)} is booked; ask the person before removing it.` };
+  }
+
+  for (const d of dropped) { kit.sqlite.prepare("DELETE FROM route_rows WHERE id = ?").run(d.id); kit.emitChange("route_rows", d.id, "delete", by); }
+  const now = new Date().toISOString();
+  pairs.forEach(({ w, o }, i) => {
+    const seq = i + 1;
+    if (!o) { insertRow(kit, seq, w as Partial<RouteRow>, by); return; }
+    const patch: Record<string, unknown> = { seq, place: w.place };
+    if (w.type === "stop") {
+      patch.nights = w.nights;
+      // A booked stay whose nights changed no longer fits what was booked: the status machine marks it.
+      if (o.nights !== w.nights) patch.status = nextStatus({ ...o } as RouteRow, { kind: "nights_changed" }, { currentDates: "" });
     }
-    let seq = 0;
-    insertRow(kit, ++seq, { type: "start", place: start.place, depart_at: start.date }, by);
-    for (const s of stops) {
-      insertRow(kit, ++seq, { type: "leg" }, by);
-      insertRow(kit, ++seq, { type: "stop", place: s.place, nights: s.nights }, by);
-    }
-    insertRow(kit, ++seq, { type: "leg" }, by);
-    insertRow(kit, ++seq, { type: "end", place: end.place, arrive_at: end.date }, by);
-    if (opts.log !== false) logChange(kit, actor, { op: "set_route", places: stops.map((s) => s.place), start: start.date, end: end.date }, by);
-  })();
-  return { ok: true, said: `Route saved: ${[start.place, ...stops.map((s) => s.place), end.place].join(" → ")}.` };
+    if (w.type === "start") patch.depart_at = w.depart_at;
+    if (w.type === "end") patch.arrive_at = w.arrive_at;
+    kit.sqlite.prepare(`UPDATE route_rows SET ${Object.keys(patch).map((k) => `${k} = ?`).join(", ")}, updated_at = ?, updated_by = ? WHERE id = ?`).run(...Object.values(patch) as any[], now, by, o.id);
+    kit.emitChange("route_rows", o.id, "update", by);
+  });
+  if (opts.log !== false) logChange(kit, actor, { op: "set_route", places: stops.map((s) => s.place), start: start.date, end: end.date }, by);
+  return { ok: true, said: `Route saved: ${places.join(" → ")}.` };
+}
+
+/** setRouteIn in one transaction: all of it or none of it. */
+export function setRoute(kit: Db & Pick<Kit, "sqlite">, input: unknown, actor: "person" | "agent", by: string, opts: { log?: boolean } = {}): { ok: true; said: string } | Refused {
+  return kit.sqlite.transaction(() => setRouteIn(kit, input, actor, by, opts))();
 }
 
 /** Finds a stop by row id or place (case-insensitive); the start's place counts when `allowStart`. */

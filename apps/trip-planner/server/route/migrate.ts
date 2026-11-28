@@ -6,7 +6,7 @@ import { and, asc, eq, isNull, ne } from "drizzle-orm";
 import type { Kit } from "@flock/app-kit";
 import { stops as timeline, route_rows, change_log, brief, candidates } from "../db/schema";
 import { samePlace } from "../search/brief";
-import { setRoute, logChange } from "./ops";
+import { setRouteIn, logChange } from "./ops";
 import { stopDates } from "./nights";
 import type { RouteMode, RouteRow } from "./types";
 
@@ -23,7 +23,15 @@ const sampleIds = (kit: Db, table: string): Set<string> =>
 
 export type Migrated = { migrated: false; why: string } | { migrated: true; stops: string[]; booked: number };
 
+/** Never throws: a migration that fails is logged and the app starts as it was (empty route, old timeline intact); the next start retries. */
 export function migrateOldCopy(kit: Db): Migrated {
+  try { return migrate(kit); } catch (e) {
+    console.warn(`[trip-planner] migrating the old trip to a route failed, will retry on next start: ${(e as Error).message}`);
+    return { migrated: false, why: `failed: ${(e as Error).message}` };
+  }
+}
+
+function migrate(kit: Db): Migrated {
   if (kit.db.select({ id: route_rows.id }).from(route_rows).limit(1).all().length) return { migrated: false, why: "has a route" };
   if ((kit.db.select({ what: change_log.what }).from(change_log).all() as { what: string }[]).some((r) => r.what.includes('"op":"migrated"'))) return { migrated: false, why: "already migrated" };
 
@@ -52,7 +60,9 @@ export function migrateOldCopy(kit: Db): Migrated {
   const nights = places.length === 1 ? [trip] : places.map((p, i) => (keep ? p.nights! : even(i)));
   const home = b?.from_place || "Home";
 
-  const made = setRoute(kit as any, { start: { place: home, date: startDate }, stops: places.map((p, i) => ({ place: p.place, nights: nights[i] })), end: { place: home, date: endDate } }, "agent", BY, { log: false });
+  // One transaction for the route, the attachments and the marker: a failure anywhere leaves no route, and the next start retries.
+  const out = kit.sqlite.transaction((): Migrated => {
+  const made = setRouteIn(kit as any, { start: { place: home, date: startDate }, stops: places.map((p, i) => ({ place: p.place, nights: nights[i] })), end: { place: home, date: endDate } }, "agent", BY, { log: false });
   if (!made.ok) return { migrated: false, why: made.say };
 
   const rows = (kit.db.select().from(route_rows).orderBy(asc(route_rows.seq)).all() as any[]).map(({ prefs: _p, ...r }) => r as RouteRow);
@@ -64,7 +74,7 @@ export function migrateOldCopy(kit: Db): Migrated {
   };
   const held = new Set<string>();
   let booked = 0;
-  kit.sqlite.transaction(() => {
+  {
     // The old stay options go to the stop for the same place (the only stop, on most copies).
     for (const c of oldOptions) {
       const stop = stopRows.length === 1 ? stopRows[0] : stopRows.find((s) => samePlace(s.place, c.name));
@@ -88,6 +98,8 @@ export function migrateOldCopy(kit: Db): Migrated {
       }
     }
     logChange(kit, "agent", { op: "migrated", places: places.map((p) => p.place), start: startDate, end: endDate }, BY);
-  })();
+  }
   return { migrated: true, stops: places.map((p) => p.place), booked };
+  })();
+  return out;
 }

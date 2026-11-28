@@ -65,4 +65,26 @@ describe("migrating an installed copy to the route", () => {
       { schema, settings: SETTINGS, privateTables: PRIVATE_TABLES, serverColumns: SERVER_COLUMNS, dbFile: ":memory:", appName: "T" });
     expect(migrateOldCopy(fresh as any)).toEqual({ migrated: false, why: "nothing old to migrate" });
   });
+  it("a migration that throws does not propagate, and the next start retries", async () => {
+    const { kit } = await oldCopy();
+    const spy = console.warn; const warned: string[] = []; console.warn = (m: string) => { warned.push(m); };
+    try {
+      const broken = new Proxy(kit as any, { get: (t, k) => (k === "db" ? { select: () => { throw new Error("db locked"); } } : t[k]) });
+      expect(migrateOldCopy(broken)).toMatchObject({ migrated: false });
+    } finally { console.warn = spy; }
+    expect(warned.join()).toContain("db locked");
+    expect(migrateOldCopy(kit as any)).toMatchObject({ migrated: true });
+  });
+  it("is all or nothing: a failure after the route is written leaves no route rows, and the next start migrates", async () => {
+    const { kit, db } = await oldCopy();
+    const warn = console.warn; console.warn = () => {};
+    try {
+      const failing = new Proxy(kit as any, { get: (t, k) => (k === "emitChange" ? (table: string, ...a: unknown[]) => { if (table === "candidates") throw new Error("boom"); return t.emitChange(table, ...a); } : t[k]) });
+      expect(migrateOldCopy(failing)).toMatchObject({ migrated: false });
+    } finally { console.warn = warn; }
+    expect(routeView(kit as any)).toEqual([]);
+    expect((db.select().from(schema.change_log).all() as any[]).length).toBe(0);
+    expect(migrateOldCopy(kit as any)).toMatchObject({ migrated: true, booked: 3 });
+    expect(routeView(kit as any)).toHaveLength(5);
+  });
 });
