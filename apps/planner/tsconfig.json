@@ -4,5 +4,6 @@
     "strict": true, "skipLibCheck": true, "noEmit": true, "resolveJsonModule": true, "isolatedModules": true,
     "types": ["bun", "vite/client"]
   },
-  "include": ["src", "server"]
+  "include": ["src", "server"],
+  "exclude": ["**/*.test.ts", "**/*.fixture.ts"]
 }

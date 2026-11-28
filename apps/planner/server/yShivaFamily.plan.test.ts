@@ -16,7 +16,7 @@ async function planned() {
   const week = listSlotDays(k.kit.db, { from: Y_FROM, to: Y_TO });
   const at = (date: string, slot: string) => week.find((d) => d.date === date && d.slot === slot);
   const dishes = (date: string, slot: string) => at(date, slot)?.dishes.map((x) => x.dish) ?? [];
-  return { message: r.message as string, week, at, dishes, dates: [...new Set(week.map((d) => d.date))].sort() };
+  return { message: r.message as string, week, at, dishes, dates: [...new Set(week.flatMap((d) => (d.date ? [d.date] : [])))].sort() };
 }
 
 describe("Shiva's run planned again: Lakshmi's mornings, appa's swap, Agastya's tiffin, his curd rice", () => {
