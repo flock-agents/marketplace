@@ -26,6 +26,12 @@ describe("trip planner data", () => {
     for (const n of ["bookings", "places", "status_checks", "brief", "search_runs", "candidates", "rejections", "route_rows", "change_log"]) expect(s.tables[n].routes).toBeString();
     expect((await (await boot()).request("/api/_data/bookings")).status).toBe(404);
   });
+  it("route_rows and activities have photo", async () => {
+    const hono = await boot();
+    const s = await (await hono.request("/api/_data/_schema")).json() as any;
+    expect(s.tables.activities.columns.map((c: any) => c.name ?? c)).toContain("photo");
+    expect(schema.route_rows.photo).toBeDefined();
+  });
   it("stops has no passport or id column", async () => {
     const s = await (await (await boot()).request("/api/_data/_schema")).json() as any;
     const names = (s.tables.stops.columns as { name: string }[]).map((c) => c.name);

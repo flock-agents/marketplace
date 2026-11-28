@@ -9,6 +9,7 @@ import { activities } from "../search/schema";
 import type { Route } from "../search/ops";
 import type { RouteRow } from "./types";
 import { holdsBooking, settleHeld } from "./held";
+import { isWebUrl } from "../search/intake";
 
 type Db = Pick<Kit, "db" | "emitChange">;
 type Refused = { ok: false; say: string };
@@ -30,7 +31,7 @@ const nights = z.number({ error: "Nights are a whole number, at least 1." }).int
 
 const SetRouteInput = z.object({
   start: z.object({ place, date }),
-  stops: z.array(z.object({ place, nights })),
+  stops: z.array(z.object({ place, nights, photo: z.unknown().optional() })),
   end: z.object({ place, date }),
   // Who is travelling, when the agent knows: written to the brief in the same call (the find and book jobs read it there).
   travellers: z.object({ adults: z.number().int().min(1, "At least one adult."), children_ages: z.array(z.number().int().min(0).max(17)).optional() }).optional(),
@@ -67,7 +68,7 @@ export const logChange = (kit: Db, actor: "person" | "agent", what: Record<strin
 };
 
 const insertRow = (kit: Db, seq: number, r: Partial<RouteRow>, by: string) => {
-  const row = kit.db.insert(route_rows).values({ seq, type: r.type!, place: r.place ?? null, nights: r.nights ?? null, depart_at: r.depart_at ?? null, arrive_at: r.arrive_at ?? null, status: "todo", updated_by: by }).returning().get() as { id: string };
+  const row = kit.db.insert(route_rows).values({ seq, type: r.type!, place: r.place ?? null, nights: r.nights ?? null, depart_at: r.depart_at ?? null, arrive_at: r.arrive_at ?? null, photo: (r as { photo?: string | null }).photo ?? null, status: "todo", updated_by: by }).returning().get() as { id: string };
   kit.emitChange("route_rows", row.id, "insert", by);
   return row.id;
 };
@@ -95,12 +96,12 @@ export function setRouteIn(kit: Db & Pick<Kit, "sqlite">, input: unknown, actor:
   const over = overrun(stops, start.date, end.date);
   if (over) return over;
 
-  type New = { type: "start" | "leg" | "stop" | "end"; place: string | null; nights: number | null; depart_at?: string; arrive_at?: string; from?: string; to?: string };
+  type New = { type: "start" | "leg" | "stop" | "end"; place: string | null; nights: number | null; photo?: string | null; depart_at?: string; arrive_at?: string; from?: string; to?: string };
   const places = [start.place, ...stops.map((s) => s.place), end.place];
   const want: New[] = [{ type: "start", place: start.place, nights: null, depart_at: start.date }];
   stops.forEach((s, i) => {
     want.push({ type: "leg", place: null, nights: null, from: places[i], to: s.place });
-    want.push({ type: "stop", place: s.place, nights: s.nights });
+    want.push({ type: "stop", place: s.place, nights: s.nights, photo: isWebUrl(s.photo) ? s.photo : null });
   });
   want.push({ type: "leg", place: null, nights: null, from: places[places.length - 2], to: end.place });
   want.push({ type: "end", place: end.place, nights: null, arrive_at: end.date });
@@ -140,7 +141,7 @@ export function setRouteIn(kit: Db & Pick<Kit, "sqlite">, input: unknown, actor:
     const seq = i + 1;
     if (!o) { insertRow(kit, seq, w as Partial<RouteRow>, by); return; }
     const patch: Record<string, unknown> = { seq, place: w.place };
-    if (w.type === "stop") patch.nights = w.nights;
+    if (w.type === "stop") { patch.nights = w.nights; if (w.photo) patch.photo = w.photo; }
     if (w.type === "start") patch.depart_at = w.depart_at;
     if (w.type === "end") patch.arrive_at = w.arrive_at;
     kit.sqlite.prepare(`UPDATE route_rows SET ${Object.keys(patch).map((k) => `${k} = ?`).join(", ")}, updated_at = ?, updated_by = ? WHERE id = ?`).run(...Object.values(patch) as any[], now, by, o.id);

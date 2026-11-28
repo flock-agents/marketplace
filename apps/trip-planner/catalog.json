@@ -137,6 +137,11 @@
           "required": false,
           "nullable": true
         },
+        "photo": {
+          "type": "string",
+          "required": false,
+          "nullable": true
+        },
         "source": {
           "type": "string",
           "required": false,

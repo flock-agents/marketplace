@@ -10,6 +10,7 @@ import { routeRoutes } from "./route/routes";
 import { daysRoutes } from "./days/routes";
 import { mapRoutes } from "./map";
 import { tileRoutes } from "./tiles";
+import { photoRoutes } from "./photos";
 import { migrateOldCopy } from "./route/migrate";
 import { backfillActivityStops } from "./days/data";
 import { finishDueRuns } from "./search/gather";
@@ -43,6 +44,8 @@ daysRoutes(flock.hono, kit, { intent: searchDeps.intent, geocode: searchDeps.geo
 // images only from the app itself).
 mapRoutes(flock.hono, kit, geo);
 tileRoutes(flock.hono, { dir: join(kit.ctx.dataDir, "cache", "tiles") });
+// City and idea photos, the same way: fetched once from their link, kept, served same-origin.
+photoRoutes(flock.hono, { dir: join(kit.ctx.dataDir, "cache", "photos") });
 // Runs whose site jobs went quiet still finish at their deadline.
 const sweep = setInterval(() => { finishDueRuns(kit, searchDeps).catch((e) => console.error("[search] finishing runs failed:", e)); }, 5 * 60_000);
 sweep.unref?.();

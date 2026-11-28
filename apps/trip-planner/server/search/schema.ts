@@ -80,6 +80,7 @@ export const activities = sqliteTable("activities", {
   lat: real("lat"),
   lng: real("lng"),
   why: text("why"),
+  photo: text("photo"),                                 // a photo link (https), loaded by the page through /api/photo
   source: text("source"),                               // family | agent
   status: text("status").notNull().default("suggested"), // suggested | approved | kept | rejected
   // Where it sits in the days. All nullable, so the schema push adds them to existing copies.

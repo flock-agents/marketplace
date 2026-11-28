@@ -315,3 +315,13 @@ describe("sample rows are never moved by the app", () => {
     expect(t.act("Sample beach")).toMatchObject({ start: "11:00" });
   });
 });
+
+describe("photo on ideas", () => {
+  it("keeps an https photo link and drops any other", async () => {
+    const t = await boot(ONE);
+    await t.ops.suggest_activities({ items: [{ ...item("Varkala Cliff"), photo: "https://img.example/cliff.jpg" }, { ...item("Kappil Beach"), photo: "javascript:x" }, item("Aquarium")] }, t.ctx);
+    expect(t.act("Varkala Cliff").photo).toBe("https://img.example/cliff.jpg");
+    expect(t.act("Kappil Beach").photo).toBeNull();
+    expect(t.act("Aquarium").photo).toBeNull();
+  });
+});

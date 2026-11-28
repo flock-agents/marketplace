@@ -5,6 +5,7 @@ import { activities, search_runs } from "./schema";
 import { readBrief } from "./brief";
 import { activityRows, routeRowsOf, type ActivityRow } from "../days/data";
 import { firstPlace, inferBestTime, placedSaid, resolveStop, stopPoints } from "../days/ideas";
+import { isWebUrl } from "./intake";
 
 export const SUGGEST_ACTIVITIES_INTENT = "suggest-activities";
 export const SUGGESTIONS_API = "/api/activities/suggestions";
@@ -13,6 +14,8 @@ export const SuggestionItem = z.object({
   name: z.string().trim().min(1, "Each suggestion needs a name."),
   place: z.string().trim().min(1).nullable().optional(),
   why: z.string().trim().min(1, "Each suggestion needs a one-line why."),
+  /** A photo link (https): anything else is dropped, never refused. */
+  photo: z.unknown().optional(),
   duration_min: z.number().int().min(15).max(24 * 60).nullable().optional(),
   /** Opening hours by weekday: { mon: ["09:00","17:00"] | null, ... }; a missing day is unknown. */
   opening: z.record(z.enum(["mon", "tue", "wed", "thu", "fri", "sat", "sun"]), z.tuple([z.string().regex(/^\d{2}:\d{2}$/), z.string().regex(/^\d{2}:\d{2}$/)]).nullable()).nullable().optional(),
@@ -67,6 +70,7 @@ export async function addActivitySuggestions(kit: Db, deps: Pick<ActivityDeps, "
     const p = SuggestionItem.safeParse(raw);
     if (!p.success) { invalid++; continue; }
     const { name, place, why, duration_min, opening, ticket, offers, best_time } = p.data;
+    const photo = isWebUrl(p.data.photo) ? p.data.photo : null;
     if (have.has(name.toLowerCase())) { skipped++; continue; }
     have.add(name.toLowerCase());
     let geo: { lat: number; lng: number } | null = null;
@@ -75,7 +79,7 @@ export async function addActivitySuggestions(kit: Db, deps: Pick<ActivityDeps, "
     const sid = given ?? resolveStop(rows, points, draft);
     // Placed with the first choice the app's placement code gives, on the first day of the stop that has one; none: left in the list.
     const at = sid ? firstPlace(kit, draft, sid, onList) : null;
-    const row = kit.db.insert(activities).values({ name, place: place ?? null, why, lat: geo?.lat ?? null, lng: geo?.lng ?? null, source: "agent", status: "suggested", updated_by: by,
+    const row = kit.db.insert(activities).values({ name, place: place ?? null, why, photo, lat: geo?.lat ?? null, lng: geo?.lng ?? null, source: "agent", status: "suggested", updated_by: by,
       duration_min: duration_min ?? null, opening: opening ? JSON.stringify(opening) : null, ticket: ticket ?? null, offers: offers?.length ? JSON.stringify(offers) : null, day: at?.day ?? null, start: at?.start ?? null, end: at?.end ?? null, stop_id: sid, best_time: draft.best_time ?? null } as any).returning().get() as { id: string };
     if (at && sid) { onList.push({ ...draft, id: row.id, status: "suggested", stop_id: sid, ...at }); placedIn.set(sid, (placedIn.get(sid) ?? 0) + 1); }
     else unplaced++;

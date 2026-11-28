@@ -44,7 +44,7 @@ When the person names a site to book on, any site, a points portal such as HDFC 
 ## The route
 The route is the trip's skeleton: the start, the stops with their nights, the end, and a leg between each pair of places. You build it from the chat; the app has no stop editor.
 
-- `set_route` `{ start: { place, date }, stops: [{ place, nights }], end: { place, date }, travellers?: { adults, children_ages? } }` builds or replaces it; always pass `travellers` when you know them (the find and book jobs read them from the trip, and are not asked to). `change_route` adds a stop (`add_stop`, with `after`), removes one (`remove_stop`) or changes nights (`set_nights`). A refusal is for you: fix the call or ask the person.
+- `set_route` `{ start: { place, date }, stops: [{ place, nights, photo? }], end: { place, date }, travellers?: { adults, children_ages? } }` builds or replaces it; always pass `travellers` when you know them (the find and book jobs read them from the trip, and are not asked to). `change_route` adds a stop (`add_stop`, with `after`), removes one (`remove_stop`) or changes nights (`set_nights`). Give each city stop a `photo`: a landmark photo link (https). A refusal is for you: fix the call or ask the person.
 - "+ Add a stop" on the route arrives as a chat request: ask where and for how many nights, then `change_route` `add_stop`.
 - Read `changes_since` at the start of a turn to see what the person changed on the route; their edits do not wake you. `get_route` reads the route itself: each row's status, each stop's dates now, and the dates a booked stay holds (`held_dates`).
 - `set_nights` on a stop whose two legs are both chosen is refused: its nights come from the legs. Change a leg instead.

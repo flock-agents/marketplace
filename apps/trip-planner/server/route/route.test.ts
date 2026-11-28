@@ -205,4 +205,12 @@ describe("route table and ops", () => {
       expect(brief(kit)?.adults ?? null).toBe(before);
     });
   });
+  it("set_route keeps an https photo on a stop and drops any other; a later set_route without one keeps it", async () => {
+    const { ops, ctx, route } = await boot();
+    await ops.set_route({ ...EUROPE, stops: [{ place: "Budapest", nights: 3, photo: "https://img.example/b.jpg" }, { place: "Prague", nights: 2, photo: "http://img.example/p.jpg" }] } as any, ctx);
+    const photos = async () => (await route()).rows.filter((r) => r.type === "stop").map((r) => (r as any).photo);
+    expect(await photos()).toEqual(["https://img.example/b.jpg", null]);
+    await ops.set_route(EUROPE as any, ctx);
+    expect(await photos()).toEqual(["https://img.example/b.jpg", null]);
+  });
 });
