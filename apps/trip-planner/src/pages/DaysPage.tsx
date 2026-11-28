@@ -30,8 +30,8 @@ function IdeaCard({ idea, stop, lines, call }: { idea: Idea; stop: CityDays["sto
     <>
       {acts.includes("add") ? <Button size="sm" variant="soft" icon="plus" onClick={() => { setAdding(!adding); setTaken(null); }}>Add to a day</Button> : null}
       {acts.includes("keep") ? <Button size="sm" variant="soft" icon="check" onClick={() => call(`activities/${id}/keep`)}>Keep</Button> : null}
-      {acts.includes("swap") ? <Button size="sm" variant="soft" onClick={() => call(`activities/${id}/swap`, {}, "Asked for another")}>Swap</Button> : null}
       {acts.includes("remove") ? <Button size="sm" variant="soft" onClick={() => call(`activities/${id}/remove`)}>Remove</Button> : null}
+      {acts.includes("ideas") ? <Button size="sm" variant="soft" icon="sparkles" onClick={() => call(`activities/${id}/swap`, {}, "Asked for another")}>Ideas</Button> : null}
     </>
   );
   return (

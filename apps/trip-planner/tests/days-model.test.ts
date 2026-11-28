@@ -106,8 +106,8 @@ describe("a suggestion's buttons (finding 11)", () => {
 });
 
 describe("ideas not placed yet", () => {
-  it("a suggestion offers Add to a day, Keep, Swap and Remove; a kept one Add to a day and Remove", () => {
-    expect(ideaActions({ id: "a", name: "Kappil Beach", state: "suggested" })).toEqual(["add", "keep", "swap", "remove"]);
+  it("a suggestion offers Add to a day, Keep, Remove and Ideas (no Swap); a kept one Add to a day and Remove", () => {
+    expect(ideaActions({ id: "a", name: "Kappil Beach", state: "suggested" })).toEqual(["add", "keep", "remove", "ideas"]);
     expect(ideaActions({ id: "a", name: "Kappil Beach", state: "kept" })).toEqual(["add", "remove"]);
   });
   it("the days to pick from are the stop's days, labelled like the timeline", () => {

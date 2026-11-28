@@ -64,10 +64,10 @@ export function activityActions(l: ApiLine): ("keep" | "swap" | "remove")[] {
 /** An idea not on a day yet, as GET /api/days/:stopId sends it under `ideas`. */
 export interface Idea { id: string; name: string; place?: string; why?: string; photo?: string | null; state: "suggested" | "kept"; offers?: { seller: string; price: string }[] }
 
-/** An idea's buttons: "Add to a day" (the slot's Add something, the other way round), Keep and Swap while it is a
- *  suggestion, and Remove. */
-export function ideaActions(i: Pick<Idea, "state">): ("add" | "keep" | "swap" | "remove")[] {
-  return i.state === "suggested" ? ["add", "keep", "swap", "remove"] : ["add", "remove"];
+/** An idea's buttons, as on a placed suggestion: "Add to a day" (the slot's Add something, the other way round), Keep while
+ *  it is a suggestion, Remove, and Ideas (the agent finds another) while it is a suggestion. */
+export function ideaActions(i: Pick<Idea, "state">): ("add" | "keep" | "remove" | "ideas")[] {
+  return i.state === "suggested" ? ["add", "keep", "remove", "ideas"] : ["add", "remove"];
 }
 
 /** The same heading the timeline uses: "Sat 26 Dec". */
