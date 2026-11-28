@@ -14,27 +14,42 @@
    on a narrower screen a compact map above the route. */
 .tp-route-layout { display: grid; grid-template-columns: minmax(0, 640px) minmax(260px, 1fr); gap: 28px; align-items: start; }
 .tp-route-col { min-width: 0; }
-.tp-route-map { position: sticky; top: 16px; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.tp-route-map { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 @media (max-width: 960px) {
   .tp-route-layout { grid-template-columns: minmax(0, 1fr); gap: 16px; }
-  .tp-route-map { position: static; order: -1; }
-  .tp-route-map .tp-map { height: 220px; min-height: 0; }
+  .tp-map { min-height: 360px; }
 }
 /* The map: Leaflet's own chrome stays; the pins and lines use the theme. */
-.tp-map { height: min(calc(100vh - 160px), 640px); min-height: 360px; border: 1px solid var(--line); border-radius: var(--radius-lg, 12px); overflow: hidden; }
+.tp-map { height: min(calc(100vh - 200px), 680px); min-height: 420px; border: 1px solid var(--line); border-radius: var(--radius-lg, 12px); overflow: hidden; }
 .tp-map-empty { display: flex; align-items: center; justify-content: center; padding: 16px; text-align: center; background: var(--surface-2); }
 .tp-map-note { font-size: 13px; color: var(--ink-3); }
-.tp-pin-wrap { background: none; border: 0; }
+.tp-pin-wrap { background: none; border: 0; overflow: visible; }
+.tp-pin-wrap .tp-pin-card { position: absolute; left: 38px; top: -3px; white-space: nowrap; }
 .tp-pin {
-  display: flex; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: var(--radius-pill);
-  background: var(--ink); color: var(--bg); border: 2px solid var(--bg); box-shadow: 0 1px 3px rgb(0 0 0 / .35);
-  font: 650 13px var(--body); box-sizing: border-box;
+  display: flex; align-items: center; justify-content: center; width: 30px; height: 30px; border-radius: var(--radius-pill);
+  background: var(--ink); color: var(--bg); box-shadow: 0 0 0 3px var(--bg); font: 600 13px var(--body); box-sizing: border-box;
 }
-.tp-pin-on { background: var(--ua); color: var(--bg); transform: scale(1.12); }
-.tp-pin-end { width: 16px; height: 16px; background: var(--ink-2); border-width: 3px; }
-.tp-leg { stroke: var(--ua); }
-.tp-leg-open { stroke: var(--risk); }
-.tp-leg-origin { stroke-opacity: .85; }
+.tp-pin-on { background: var(--ua); }
+.tp-pin-card {
+  display: flex; flex-direction: column; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius, 8px);
+  padding: 6px 10px; font-size: 12px; color: var(--ink-2); line-height: 1.3;
+}
+.tp-pin-card b { font-size: 15px; font-weight: 600; color: var(--ink); }
+/* A city's places: small points, drawn only once the map is zoomed in. */
+.tp-spot-wrap { background: none; border: 0; overflow: visible; }
+.tp-map:not(.tp-map-zoomed) .tp-spot-wrap { display: none; }
+.tp-spot { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+.tp-spot i { width: 10px; height: 10px; border-radius: 50%; background: var(--ua); box-shadow: 0 0 0 2px var(--bg); flex: none; }
+.tp-spot b { font: 400 12px var(--body); color: var(--ink); background: var(--surface); padding: 1px 6px; border-radius: 5px; }
+.tp-leg { stroke: var(--ink); }
+.tp-leg-dashed { stroke: var(--ink-3); }
+.tp-leg-dotted-off { stroke: var(--ink-3); stroke-opacity: .85; }
+@media (max-width: 600px) {
+  .tp-pin-wrap .tp-pin-card { left: 34px; padding: 4px 8px; }
+  .tp-pin-card b { font-size: 13px; }
+  .tp-pin-card span { display: none; }
+  .tp-pin { width: 26px; height: 26px; font-size: 12px; }
+}
 
 /* Route page */
 .tp-nights { display: flex; gap: 3px; height: 40px; border-radius: 12px; overflow: hidden; margin-bottom: var(--space-4, 16px); }

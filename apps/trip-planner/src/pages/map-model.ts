@@ -1,5 +1,5 @@
 import type { RouteMode } from "../../server/route/types";
-import type { ViewRow } from "./route-model";
+import { nightsWord, range, type StopSpans, type ViewRow } from "./route-model";
 
 export type Point = { lat: number; lng: number };
 /** A place on the map: a stop with its route number, or where the trip starts or ends. */
@@ -63,4 +63,46 @@ export function mapFocus(model: RouteMap): MapFocus {
   const sw: [number, number] = [Math.min(...lats), Math.min(...lngs)], ne: [number, number] = [Math.max(...lats), Math.max(...lngs)];
   if (sw[0] === ne[0] && sw[1] === ne[1]) return { centre: sw, zoom: CITY_ZOOM };
   return { bounds: [sw, ne] };
+}
+
+/** What the map reads from the server: each place's point, and the city's places (activities with a point) by stop. */
+export interface MapPlaces { coords: Record<string, Point | null | undefined>; spots: { name: string; lat: number; lng: number; stopId: string }[] }
+export interface RouteMapModel {
+  pins: { n: number; rowId: string; lat: number; lng: number; name: string; sub: string }[];
+  legs: { from: [number, number]; to: [number, number]; style: "solid" | "dashed" | "dotted-off" }[];
+  points: { lat: number; lng: number; name: string }[];
+  bounds: [[number, number], [number, number]] | null;
+}
+/** The small points are drawn only when the map is zoomed in this far, so a whole-route view stays clear. */
+export const SPOT_ZOOM = 11;
+const SPOTS_PER_CITY = 8;
+
+/**
+ * The route map as the mockup draws it: the stops numbered in route order with their nights and dates, each leg as a line
+ * (solid once chosen, dashed while open, dotted-off when it runs to or from home), and each city's places as small points
+ * (at most 8). The bounds fit the stops only: home stays outside them, its legs run off the edge toward it.
+ */
+export function routeMapModel(rows: ViewRow[], spans: StopSpans, places: MapPlaces): RouteMapModel {
+  const at = (place: string | null | undefined): Point | null => (place ? places.coords[place.trim()] ?? null : null);
+  const pins: RouteMapModel["pins"] = [], legs: RouteMapModel["legs"] = [], points: RouteMapModel["points"] = [];
+  let n = 0;
+  rows.forEach((r, i) => {
+    if (r.type === "leg") {
+      const a = at(rows[i - 1]?.place), b = at(rows[i + 1]?.place);
+      if (!a || !b) return;
+      const home = rows[i - 1]?.type === "start" || rows[i + 1]?.type === "end";
+      legs.push({ from: [a.lat, a.lng], to: [b.lat, b.lng], style: home ? "dotted-off" : CHOSEN.has(r.status) ? "solid" : "dashed" });
+      return;
+    }
+    if (r.type !== "stop") return;
+    n++;
+    const p = at(r.place);
+    if (!p) return;
+    const s = spans[r.id];
+    pins.push({ n, rowId: r.id, lat: p.lat, lng: p.lng, name: r.place ?? "", sub: s ? `${nightsWord(s.nights)} · ${range(s.from, s.to)}` : r.nights != null ? nightsWord(r.nights) : "" });
+    for (const x of places.spots.filter((x) => x.stopId === r.id).slice(0, SPOTS_PER_CITY)) points.push({ lat: x.lat, lng: x.lng, name: x.name });
+  });
+  if (!pins.length) return { pins, legs, points, bounds: null };
+  const lats = pins.map((p) => p.lat), lngs = pins.map((p) => p.lng);
+  return { pins, legs, points, bounds: [[Math.min(...lats), Math.min(...lngs)], [Math.max(...lats), Math.max(...lngs)]] };
 }

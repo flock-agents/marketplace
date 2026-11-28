@@ -52,8 +52,8 @@ export function legDate(rows: ViewRow[], i: number, stops: StopSpans): string | 
 }
 
 const MODE_WORD = { fly: "Fly", train: "Train", bus: "Bus", drive: "Drive", ferry: "Ferry", walk: "Walk" } as const;
-const nightsWord = (n: number) => `${n} night${n === 1 ? "" : "s"}`;
-const range = (from: string, to: string) => (from.slice(5, 7) === to.slice(5, 7) ? `${dMon(from).split(" ")[0]} – ${dMon(to)}` : `${dMon(from)} – ${dMon(to)}`);
+export const nightsWord = (n: number) => `${n} night${n === 1 ? "" : "s"}`;
+export const range = (from: string, to: string) => (from.slice(5, 7) === to.slice(5, 7) ? `${dMon(from).split(" ")[0]} – ${dMon(to)}` : `${dMon(from)} – ${dMon(to)}`);
 
 /** "1h 10m", "2h", "45m". */
 const duration = (min: number) => { const h = Math.floor(min / 60), m = Math.round(min % 60); return h && m ? `${h}h ${m}m` : h ? `${h}h` : `${m}m`; };

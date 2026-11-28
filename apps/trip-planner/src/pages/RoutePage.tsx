@@ -128,12 +128,12 @@ export function RoutePage() {
   const pickView = (v: "list" | "map") => { setView(v); saveView(v); };
 
   return (
-    <Page width="narrow" title={tripTitle(rows, typeof app.settings?.destination === "string" ? app.settings.destination : null) || "Route"} subtitle={tripSubtitle(rows, stops, people)}
+    <Page width={view === "map" ? "wide" : "narrow"} title={tripTitle(rows, typeof app.settings?.destination === "string" ? app.settings.destination : null) || "Route"} subtitle={tripSubtitle(rows, stops, people)}
       actions={<div role="group" aria-label="View" className="tp-seg">
         <button type="button" aria-pressed={view === "list"} onClick={() => pickView("list")}>List</button>
         <button type="button" aria-pressed={view === "map"} onClick={() => pickView("map")}>Map</button>
       </div>}>
-      {view === "map" ? <RouteMap rows={rows} openId={openId} onPick={openFromMap} /> : (
+      {view === "map" ? <RouteMap rows={rows} spans={stops} openId={openId} onPick={openFromMap} /> : (
         <>
           <Timeline items={items} openId={openId} onToggle={(id) => { setPending(null); setOpenId(openId === id ? null : id); }} body={body} />
           <div className="tp-add"><Button size="sm" variant="soft" icon="plus" onClick={() => openChat({ message: "Add a stop to the trip" })}>Add a stop</Button></div>

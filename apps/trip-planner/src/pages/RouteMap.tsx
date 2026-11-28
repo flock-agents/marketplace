@@ -2,21 +2,28 @@ import { useEffect, useMemo, useRef } from "react";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import { useApi } from "./shared";
-import { buildRouteMap, mapFocus, missingLine, pinOpens, type Point } from "./map-model";
-import type { ViewRow } from "./route-model";
+import { CITY_ZOOM, SPOT_ZOOM, missingLine, routeMapModel, type MapPlaces } from "./map-model";
+import type { StopSpans, ViewRow } from "./route-model";
 
 /** Tiles come from the app itself (server/tiles.ts): the page may load images only from the app. */
 const TILES = "./api/tiles/{z}/{x}/{y}.png";
 const ATTRIBUTION = "© OpenStreetMap contributors";
 
-/** The route on a map, beside the Route rows: a stop's pin opens its row (`onPick`), the open stop's pin is marked. */
-export function RouteMap({ rows, openId, onPick }: { rows: ViewRow[]; openId: string | null; onPick: (id: string) => void }) {
-  const where = useApi<{ coords: Record<string, Point | null> }>("map", ["route_rows", "places"]);
-  const model = useMemo(() => buildRouteMap(rows, where.data?.coords ?? {}), [rows, where.data]);
+const esc = (t: string) => t.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
+const DASH = { solid: undefined, dashed: "4 8", "dotted-off": "1 8" } as const;
+
+/** The route on a map, full width: numbered stops with a card (name, nights and dates), a line for each leg, and the city's
+ *  places as small points from zoom 11. A stop's pin opens its city in the list (`onPick`); the open stop's pin is marked. */
+export function RouteMap({ rows, spans, openId, onPick }: { rows: ViewRow[]; spans: StopSpans; openId: string | null; onPick: (id: string) => void }) {
+  const where = useApi<{ coords: MapPlaces["coords"]; spots?: MapPlaces["spots"] }>("map", ["route_rows", "places", "activities"]);
+  const model = useMemo(() => routeMapModel(rows, spans, { coords: where.data?.coords ?? {}, spots: where.data?.spots ?? [] }), [rows, spans, where.data]);
+  const missing = useMemo(() => rows.filter((r) => r.type === "stop" && r.place && !where.data?.coords[r.place.trim()]).map((r) => r.place!.trim()), [rows, where.data]);
   const el = useRef<HTMLDivElement>(null);
   const map = useRef<L.Map | null>(null);
   const layer = useRef<L.LayerGroup | null>(null);
   const fitted = useRef<string | null>(null);
+  const touched = useRef(false); // the person has moved or zoomed the map: it is theirs from then on
+  const refit = useRef<() => void>(() => {});
   const pick = useRef(onPick); pick.current = onPick;
   const hasMap = model.pins.length > 0;
 
@@ -30,7 +37,14 @@ export function RouteMap({ rows, openId, onPick }: { rows: ViewRow[]; openId: st
     layer.current = L.layerGroup().addTo(m);
     fitted.current = null;
     m.setView([30, 20], 2);
-    const ro = typeof ResizeObserver === "function" ? new ResizeObserver(() => m.invalidateSize()) : null;
+    // The small points show from zoom 11 up (a class on the map's box, so no redraw is needed while zooming).
+    const sync = () => el.current?.classList.toggle("tp-map-zoomed", m.getZoom() >= SPOT_ZOOM);
+    m.on("zoomend", sync); sync();
+    touched.current = false;
+    m.on("dragstart", () => { touched.current = true; });
+    el.current.querySelector(".leaflet-control-zoom")?.addEventListener("click", () => { touched.current = true; });
+    // A box that changes size (first layout, a phone turning) is fitted again until the person has moved the map.
+    const ro = typeof ResizeObserver === "function" ? new ResizeObserver(() => { m.invalidateSize(); if (!touched.current) refit.current(); }) : null;
     ro?.observe(el.current);
     const t = setTimeout(() => m.invalidateSize(), 0);
     return () => { clearTimeout(t); ro?.disconnect(); m.remove(); map.current = null; layer.current = null; };
@@ -40,37 +54,40 @@ export function RouteMap({ rows, openId, onPick }: { rows: ViewRow[]; openId: st
     const m = map.current, g = layer.current;
     if (!m || !g) return;
     g.clearLayers();
-    for (const l of model.lines) {
-      // A leg to or from the start or end runs dotted off the edge toward it; between stops, dashed until chosen.
-      const dash = l.origin ? "1 8" : l.chosen ? undefined : "6 8";
-      L.polyline([l.from, l.to], { className: `tp-leg${l.chosen ? "" : " tp-leg-open"}${l.origin ? " tp-leg-origin" : ""}`, weight: 3, lineCap: "round", interactive: false, ...(dash && { dashArray: dash }) }).addTo(g);
+    for (const l of model.legs) {
+      const dash = DASH[l.style];
+      L.polyline([l.from, l.to], { className: `tp-leg tp-leg-${l.style}`, weight: 2, lineCap: "round", interactive: false, ...(dash && { dashArray: dash }) }).addTo(g);
+    }
+    for (const x of model.points) {
+      const icon = L.divIcon({ className: "tp-spot-wrap", html: `<span class="tp-spot"><i></i><b>${esc(x.name)}</b></span>`, iconSize: [10, 10], iconAnchor: [5, 5] });
+      L.marker([x.lat, x.lng], { icon, title: x.name, interactive: false, keyboard: false }).addTo(g);
     }
     for (const p of model.pins) {
-      const opens = pinOpens(p);
-      // The number is made from a count, so it is safe as html; the place's name goes in only as text (the marker's title).
-      const html = p.kind === "stop" ? `<span class="tp-pin${p.id === openId ? " tp-pin-on" : ""}">${p.n}</span>` : `<span class="tp-pin tp-pin-end"></span>`;
-      const size = p.kind === "stop" ? 28 : 16;
-      const icon = L.divIcon({ className: "tp-pin-wrap", html, iconSize: [size, size], iconAnchor: [size / 2, size / 2] });
-      const marker = L.marker([p.lat, p.lng], { icon, title: p.title, keyboard: !!opens, interactive: !!opens, zIndexOffset: p.kind === "stop" ? 100 : 0 }).addTo(g);
-      if (opens) marker.on("click", () => pick.current(opens));
+      // Names are escaped: they are the person's and the agent's words.
+      const html = `<span class="tp-pin${p.rowId === openId ? " tp-pin-on" : ""}">${p.n}</span><span class="tp-pin-card"><b>${esc(p.name)}</b><span>${esc(p.sub)}</span></span>`;
+      const icon = L.divIcon({ className: "tp-pin-wrap", html, iconSize: [30, 30], iconAnchor: [15, 15] });
+      L.marker([p.lat, p.lng], { icon, title: p.name, zIndexOffset: 100 }).addTo(g).on("click", () => pick.current(p.rowId));
     }
-    // Zoom and pan are the person's own: fit only on the first draw and when the set of places changes. The view is the
-    // stops (never the start or end place); one place at a city zoom.
-    const key = model.pins.map((p) => `${p.id}@${p.lat},${p.lng}`).join("|");
-    const focus = mapFocus(model);
-    if (focus && fitted.current !== key) {
-      fitted.current = key;
+    // Zoom and pan are the person's own: fit only on the first draw and when the set of stops changes. The view is the
+    // stops (never home); one stop at a city zoom.
+    const key = model.pins.map((p) => `${p.rowId}@${p.lat},${p.lng}`).join("|");
+    const fit = () => {
+      if (!model.bounds) return;
+      const [sw, ne] = model.bounds;
       m.invalidateSize();
-      if ("bounds" in focus) m.fitBounds(focus.bounds, { padding: [32, 32], maxZoom: 12 });
-      else m.setView(focus.centre, focus.zoom);
-    }
+      // The stops' cards sit to the right of their pins: leave room for them, less on a phone.
+      const right = Math.min(190, m.getSize().x * 0.3);
+      if (sw[0] === ne[0] && sw[1] === ne[1]) m.setView(sw, CITY_ZOOM);
+      else m.fitBounds(model.bounds, { paddingTopLeft: [40, 40], paddingBottomRight: [right, 40], maxZoom: 12 });
+    };
+    refit.current = fit;
+    if (model.bounds && fitted.current !== key) { fitted.current = key; fit(); }
   }, [model, hasMap, openId]);
 
-  const note = missingLine(model.missing);
   return (
     <div className="tp-route-map">
-      {hasMap ? <div ref={el} className="tp-map" role="region" aria-label="Map of the route" /> : <div className="tp-map tp-map-empty"><span className="tp-detail">{where.data ? "The route's places show here once they're found." : ""}</span></div>}
-      {note ? <p className="tp-detail tp-map-note">{note}</p> : null}
+      {hasMap ? <div ref={el} className="tp-map" role="region" aria-label="Route map" /> : <div className="tp-map tp-map-empty"><span className="tp-detail">{where.data ? "The route's places show here once they're found." : ""}</span></div>}
+      {missingLine(missing) ? <p className="tp-detail tp-map-note">{missingLine(missing)}</p> : null}
     </div>
   );
 }

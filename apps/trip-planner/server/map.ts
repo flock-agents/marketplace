@@ -4,6 +4,7 @@ import type { Kit } from "@flock/app-kit";
 import { eq } from "drizzle-orm";
 import { places, route_rows } from "./db/schema";
 import type { Geocoder } from "./geo";
+import { activities } from "./search/schema";
 
 export type Point = { lat: number; lng: number };
 
@@ -27,7 +28,14 @@ const cached = (kit: Kit, place: string): Point | null => {
   return row?.found && row.lat != null && row.lng != null ? { lat: row.lat, lng: row.lng } : null;
 };
 
-/** GET /api/map: each route place's point or null. A place not in the cache is looked up in the background; when it is
+/** The city places a map can show as small points: activities on the list with a point, each with the stop it belongs to. */
+export function mapSpots(kit: Kit): { name: string; lat: number; lng: number; stopId: string }[] {
+  return (kit.db.select().from(activities).all() as any[])
+    .filter((a) => a.status !== "rejected" && a.stop_id && typeof a.lat === "number" && typeof a.lng === "number")
+    .map((a) => ({ name: String(a.name), lat: a.lat as number, lng: a.lng as number, stopId: String(a.stop_id) }));
+}
+
+/** GET /api/map: each route place's point or null (and the city places, `spots`). A place not in the cache is looked up in the background; when it is
  *  found the page hears a change on `places` and reads again. A place the geocoder could not find stays null (the page lists
  *  it under the map), and the geocoder's own miss cache keeps it from being asked again for a week. */
 export function mapRoutes(hono: Hono<any>, kit: Kit, geo: Geocoder | null) {
@@ -43,6 +51,6 @@ export function mapRoutes(hono: Hono<any>, kit: Kit, geo: Geocoder | null) {
         if (row) kit.emitChange("places", row.id, "update", "app");
       }).catch(() => { /* network down: asked again on the next read */ });
     }
-    return c.json({ coords });
+    return c.json({ coords, spots: mapSpots(kit) });
   });
 }

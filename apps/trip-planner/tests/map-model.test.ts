@@ -1,5 +1,5 @@
 import { describe, it, expect } from "bun:test";
-import { buildRouteMap, mapFocus, missingLine, pinOpens } from "../src/pages/map-model";
+import { buildRouteMap, mapFocus, missingLine, pinOpens, routeMapModel, SPOT_ZOOM } from "../src/pages/map-model";
 import type { ViewRow } from "../src/pages/route-model";
 
 const r = (o: Partial<ViewRow> & { id: string; type: ViewRow["type"] }): ViewRow => ({
@@ -85,4 +85,37 @@ describe("legs to and from the origin", () => {
   it("are marked so they draw dotted, running off toward the start or end; legs between stops are not", () => {
     expect(buildRouteMap(rows, coords).lines.map((l) => [l.id, l.origin])).toEqual([["l1", true], ["l2", false], ["l3", true]]);
   });
+});
+
+describe("routeMapModel", () => {
+  const spans = { s1: { from: "2026-06-02", to: "2026-06-05", nights: 3 }, s2: { from: "2026-06-05", to: "2026-06-08", nights: 3 } };
+  const spots = (n: number, id = "s1") => Array.from({ length: n }, (_, i) => ({ name: `Spot ${i}`, lat: (id === "s1" ? 47 : 50) + i / 100, lng: 19 + i / 100, stopId: id }));
+  const model = (extra: Partial<Parameters<typeof routeMapModel>[2]> = {}) => routeMapModel(rows, spans, { coords, spots: [], ...extra });
+
+  it("pins are numbered in route order with \"3 nights · 2 – 5 Jun\"", () => {
+    expect(model().pins).toEqual([
+      { n: 1, rowId: "s1", lat: 47.49, lng: 19.04, name: "Budapest", sub: "3 nights · 2 – 5 Jun" },
+      { n: 2, rowId: "s2", lat: 50.08, lng: 14.43, name: "Prague", sub: "3 nights · 5 – 8 Jun" },
+    ]);
+  });
+  it("a chosen leg is solid, an unchosen one dashed", () => {
+    const m = routeMapModel(rows.map((x) => (x.id === "l2" ? { ...x, status: "book" as const } : x)), spans, { coords, spots: [] });
+    expect(m.legs.find((l) => l.from[0] === 47.49)?.style).toBe("solid");
+    expect(model().legs.find((l) => l.from[0] === 47.49)?.style).toBe("dashed");
+  });
+  it("legs to and from home are dotted-off and home is not in bounds", () => {
+    const m = model();
+    expect(m.legs.map((l) => l.style)).toEqual(["dotted-off", "dashed", "dotted-off"]);
+    expect(m.bounds).toEqual([[47.49, 14.43], [50.08, 19.04]]);
+  });
+  it("points are the city's places, at most 8 per city", () => {
+    const m = model({ spots: [...spots(12, "s1"), ...spots(2, "s2")] });
+    expect(m.points.filter((p) => p.lat < 48).length).toBe(8);
+    expect(m.points.length).toBe(10);
+    expect(m.points[0]).toEqual({ lat: 47, lng: 19, name: "Spot 0" });
+  });
+  it("a place with no point is left off", () => {
+    expect(model({ coords: { ...coords, Prague: null } }).pins.map((p) => p.name)).toEqual(["Budapest"]);
+  });
+  it("small points show only from zoom 11 up", () => { expect(SPOT_ZOOM).toBe(11); });
 });
