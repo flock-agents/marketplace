@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef } from "react";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import { useApi } from "./shared";
-import { buildRouteMap, missingLine, pinOpens, type Point } from "./map-model";
+import { buildRouteMap, mapFocus, missingLine, pinOpens, type Point } from "./map-model";
 import type { ViewRow } from "./route-model";
 
 /** Tiles come from the app itself (server/tiles.ts): the page may load images only from the app. */
@@ -41,7 +41,9 @@ export function RouteMap({ rows, openId, onPick }: { rows: ViewRow[]; openId: st
     if (!m || !g) return;
     g.clearLayers();
     for (const l of model.lines) {
-      L.polyline([l.from, l.to], { className: `tp-leg${l.chosen ? "" : " tp-leg-open"}`, weight: 3, interactive: false, ...(!l.chosen && { dashArray: "6 8" }) }).addTo(g);
+      // A leg to or from the start or end runs dotted off the edge toward it; between stops, dashed until chosen.
+      const dash = l.origin ? "1 8" : l.chosen ? undefined : "6 8";
+      L.polyline([l.from, l.to], { className: `tp-leg${l.chosen ? "" : " tp-leg-open"}${l.origin ? " tp-leg-origin" : ""}`, weight: 3, lineCap: "round", interactive: false, ...(dash && { dashArray: dash }) }).addTo(g);
     }
     for (const p of model.pins) {
       const opens = pinOpens(p);
@@ -52,9 +54,16 @@ export function RouteMap({ rows, openId, onPick }: { rows: ViewRow[]; openId: st
       const marker = L.marker([p.lat, p.lng], { icon, title: p.title, keyboard: !!opens, interactive: !!opens, zIndexOffset: p.kind === "stop" ? 100 : 0 }).addTo(g);
       if (opens) marker.on("click", () => pick.current(opens));
     }
-    // Zoom and pan are the person's own: fit only on the first draw and when the set of places changes.
+    // Zoom and pan are the person's own: fit only on the first draw and when the set of places changes. The view is the
+    // stops (never the start or end place); one place at a city zoom.
     const key = model.pins.map((p) => `${p.id}@${p.lat},${p.lng}`).join("|");
-    if (model.bounds && fitted.current !== key) { fitted.current = key; m.invalidateSize(); m.fitBounds(model.bounds, { padding: [28, 28], maxZoom: 10 }); }
+    const focus = mapFocus(model);
+    if (focus && fitted.current !== key) {
+      fitted.current = key;
+      m.invalidateSize();
+      if ("bounds" in focus) m.fitBounds(focus.bounds, { padding: [32, 32], maxZoom: 12 });
+      else m.setView(focus.centre, focus.zoom);
+    }
   }, [model, hasMap, openId]);
 
   const note = missingLine(model.missing);

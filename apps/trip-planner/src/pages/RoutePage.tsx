@@ -173,8 +173,9 @@ export function RoutePage() {
       <div className="tp-route-col">
       <div className="tp-nights" aria-label="Nights per city">
         {nightsBar(rows, stops).map((c, i) => (
-          <div key={c.id} className={`tp-night tp-night-${i % 4}${c.draft ? " tp-night-draft" : ""}`} style={{ flexGrow: Math.max(c.n, 1) }}>
-            <b>{c.city}</b><span>{c.n}n</span>
+          <div key={c.id} className={`tp-night tp-night-${i % 4}${c.draft ? " tp-night-draft" : ""}`} style={{ flexGrow: Math.max(c.n, 1) }} title={`${c.city}, ${c.n} nights`}>
+            {/* On a phone the segment shows the stop's number on the route instead of its name: no cut-off names. */}
+            <b>{c.city}</b><i className="tp-night-num" aria-hidden="true">{i + 1}</i><span>{c.n}n</span>
           </div>
         ))}
       </div>

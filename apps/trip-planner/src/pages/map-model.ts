@@ -4,8 +4,9 @@ import type { ViewRow } from "./route-model";
 export type Point = { lat: number; lng: number };
 /** A place on the map: a stop with its route number, or where the trip starts or ends. */
 export interface MapPin { id: string; kind: "stop" | "end"; n?: number; title: string; lat: number; lng: number }
-/** A leg as a line between its two places: solid once chosen, dashed while still to choose. */
-export interface MapLine { id: string; from: [number, number]; to: [number, number]; chosen: boolean; mode?: RouteMode }
+/** A leg as a line between its two places: solid once chosen, dashed while still to choose; `origin` when it leaves from or
+ *  returns to the start or end place (drawn dotted, running off the map toward it). */
+export interface MapLine { id: string; from: [number, number]; to: [number, number]; chosen: boolean; origin: boolean; mode?: RouteMode }
 export interface RouteMap { pins: MapPin[]; lines: MapLine[]; missing: string[]; bounds: [[number, number], [number, number]] | null }
 
 const CHOSEN = new Set(["book", "booking", "done", "clash"]);
@@ -27,7 +28,8 @@ export function buildRouteMap(rows: ViewRow[], coords: Record<string, Point | nu
   rows.forEach((r, i) => {
     if (r.type === "leg") {
       const a = at(rows[i - 1]?.place), b = at(rows[i + 1]?.place);
-      if (a && b) lines.push({ id: r.id, from: [a.lat, a.lng], to: [b.lat, b.lng], chosen: CHOSEN.has(r.status), ...(CHOSEN.has(r.status) && r.mode && { mode: r.mode }) });
+      const origin = rows[i - 1]?.type === "start" || rows[i + 1]?.type === "end";
+      if (a && b) lines.push({ id: r.id, from: [a.lat, a.lng], to: [b.lat, b.lng], chosen: CHOSEN.has(r.status), origin, ...(CHOSEN.has(r.status) && r.mode && { mode: r.mode }) });
       return;
     }
     const num = r.type === "stop" ? ++n : undefined;
@@ -48,3 +50,17 @@ export const missingLine = (missing: string[]): string | null => (missing.length
 
 /** The Route row a tapped pin opens: a stop's own row (the same openId as tapping the row); the start or end opens nothing. */
 export const pinOpens = (pin: MapPin): string | null => (pin.kind === "stop" ? pin.id : null);
+
+/** Where the map looks (owner 2026-11-28): the destination and the places visited, on every screen. The stops' bounds, never
+ *  the start or end place (its pin stays on the map, its legs run off the edge toward it); one place at a city zoom. */
+export type MapFocus = { bounds: [[number, number], [number, number]] } | { centre: [number, number]; zoom: number } | null;
+export const CITY_ZOOM = 11;
+export function mapFocus(model: RouteMap): MapFocus {
+  const stops = model.pins.filter((p) => p.kind === "stop");
+  const pts = stops.length ? stops : model.pins;
+  if (!pts.length) return null;
+  const lats = pts.map((p) => p.lat), lngs = pts.map((p) => p.lng);
+  const sw: [number, number] = [Math.min(...lats), Math.min(...lngs)], ne: [number, number] = [Math.max(...lats), Math.max(...lngs)];
+  if (sw[0] === ne[0] && sw[1] === ne[1]) return { centre: sw, zoom: CITY_ZOOM };
+  return { bounds: [sw, ne] };
+}

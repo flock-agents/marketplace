@@ -1,5 +1,5 @@
 import { describe, it, expect } from "bun:test";
-import { buildRouteMap, missingLine, pinOpens } from "../src/pages/map-model";
+import { buildRouteMap, mapFocus, missingLine, pinOpens } from "../src/pages/map-model";
 import type { ViewRow } from "../src/pages/route-model";
 
 const r = (o: Partial<ViewRow> & { id: string; type: ViewRow["type"] }): ViewRow => ({
@@ -28,9 +28,9 @@ describe("buildRouteMap", () => {
   it("draws each leg between its places: chosen solid with its mode, still to choose dashed with none", () => {
     const m = buildRouteMap(rows, coords);
     expect(m.lines).toEqual([
-      { id: "l1", from: [12.97, 77.59], to: [47.49, 19.04], chosen: true, mode: "fly" },
-      { id: "l2", from: [47.49, 19.04], to: [50.08, 14.43], chosen: false },
-      { id: "l3", from: [50.08, 14.43], to: [12.97, 77.59], chosen: false },
+      { id: "l1", from: [12.97, 77.59], to: [47.49, 19.04], chosen: true, origin: true, mode: "fly" },
+      { id: "l2", from: [47.49, 19.04], to: [50.08, 14.43], chosen: false, origin: false },
+      { id: "l3", from: [50.08, 14.43], to: [12.97, 77.59], chosen: false, origin: true },
     ]);
   });
   it("never invents a point: a place without one is left off, with its legs, and named once under the map", () => {
@@ -61,5 +61,28 @@ describe("pinOpens", () => {
   it("a stop's pin opens that stop's row (the same id the Route opens); the start or end pin opens nothing", () => {
     const m = buildRouteMap(rows, coords);
     expect(m.pins.map(pinOpens)).toEqual([null, "s1", "s2"]);
+  });
+});
+
+describe("mapFocus (the destination and the places visited)", () => {
+  it("fits the stops only, never the start or end place", () => {
+    expect(mapFocus(buildRouteMap(rows, coords))).toEqual({ bounds: [[47.49, 14.43], [50.08, 19.04]] });
+    const near = buildRouteMap(rows, { ...coords, Bangalore: { lat: 48.21, lng: 16.37 } });
+    expect(mapFocus(near)).toEqual({ bounds: [[47.49, 14.43], [50.08, 19.04]] });
+  });
+  it("one stop is shown at a city zoom, not the closest zoom", () => {
+    const one = [rows[0], rows[1], rows[2], r({ id: "l9", type: "leg" }), rows[6]];
+    expect(mapFocus(buildRouteMap(one, coords))).toEqual({ centre: [47.49, 19.04], zoom: 11 });
+  });
+  it("with no stop on the map, whatever there is", () => {
+    const m = buildRouteMap(rows, { Bangalore: coords.Bangalore });
+    expect(mapFocus(m)).toEqual({ centre: [12.97, 77.59], zoom: 11 });
+    expect(mapFocus(buildRouteMap([], {}))).toBeNull();
+  });
+});
+
+describe("legs to and from the origin", () => {
+  it("are marked so they draw dotted, running off toward the start or end; legs between stops are not", () => {
+    expect(buildRouteMap(rows, coords).lines.map((l) => [l.id, l.origin])).toEqual([["l1", true], ["l2", false], ["l3", true]]);
   });
 });
