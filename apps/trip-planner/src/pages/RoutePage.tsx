@@ -2,21 +2,20 @@ import { useEffect, useRef, useState } from "react";
 import { BigCard, Button, Card, ErrorCard, Page, Route, Skeleton, kitFetch, useChat, useToast } from "../flock/ui";
 import { dMon } from "../../server/format";
 import { useApi } from "./shared";
-import { firstOpen, nightsBar, routeItems, sellerPicks, type StopSpans, type ViewOption, type ViewRow } from "./route-model";
+import { clashChipCount, clashLine, confirmLines, firstOpen, nightsBar, routeItems, sellerPicks, splitOptions, type NeedsYes, type StopSpans, type ViewOption, type ViewRow } from "./route-model";
 
 interface RouteData { rows: ViewRow[]; stops: StopSpans; options: Record<string, ViewOption[]> }
-interface Clash { say: string }
 /** What one row button's call said: done, or the person's confirm is needed first. */
-type Reply = { ok: true } | { ok: false; needsConfirm: true; clashes: Clash[] };
+type Reply = { ok: true } | { ok: false; needsConfirm: true; clashes: NeedsYes[] };
 /** A choice or change waiting for the person's yes, asked once in place. */
-interface Pending { rowId: string; what: "choose" | "change"; candidateId?: string; clashes: Clash[] }
+interface Pending { rowId: string; what: "choose" | "change"; candidateId?: string; clashes: NeedsYes[] }
 
 const TABLES = ["route_rows", "candidates", "bookings"];
 const sayOf = (e: unknown) => ((e as { body?: { say?: string } })?.body?.say) || (e as Error)?.message || "Something went wrong";
 const post = (path: string, body?: unknown) => kitFetch<Reply>(path, { method: "POST", ...(body !== undefined && { body: JSON.stringify(body) }) });
 
 /** The seller pick list and the one button that asks the agent to book there (the agent books it itself; no link out). */
-function BookBox({ option, what, onBook, onChange }: { option: ViewOption; what: string; onBook: (seller: string) => void; onChange: () => void }) {
+function BookBox({ option, what, again, onBook, onChange }: { option: ViewOption; what: string; again?: boolean; onBook: (seller: string) => void; onChange: () => void }) {
   const picks = sellerPicks(option);
   const [pick, setPick] = useState(0);
   const at = picks[pick];
@@ -31,7 +30,7 @@ function BookBox({ option, what, onBook, onChange }: { option: ViewOption; what:
           ))}
         </div>
       ) : null}
-      {at ? <Button size="sm" variant="app" icon="sparkles" onClick={() => onBook(at.seller)}>Book on {at.seller} · {at.price}</Button> : null}
+      {at ? <Button size="sm" variant="app" icon="sparkles" onClick={() => onBook(at.seller)}>{again ? "Book again on" : "Book on"} {at.seller} · {at.price}</Button> : null}
     </Card>
   );
 }
@@ -85,7 +84,7 @@ export function RoutePage() {
 
   const confirmBar = (row: ViewRow) => pending && pending.rowId === row.id ? (
     <div className="tp-clash" role="alert">
-      <p className="tp-detail">This clashes with: {pending.clashes.map((c) => c.say).join(" ")} {pending.what === "choose" ? "Choose anyway?" : "Change anyway?"}</p>
+      <p className="tp-detail">This clashes with: {confirmLines(pending.clashes, rows).join(". ")}. {pending.what === "choose" ? "Choose anyway?" : "Change anyway?"}</p>
       <div className="tp-ask">
         <Button size="sm" variant="app" onClick={() => (pending.what === "choose" ? choose(row.id, pending.candidateId!, true) : change(row.id, true))}>{pending.what === "choose" ? "Choose anyway" : "Change anyway"}</Button>
         <Button size="sm" variant="ghost" onClick={() => setPending(null)}>Cancel</Button>
@@ -93,12 +92,22 @@ export function RoutePage() {
     </div>
   ) : null;
 
+  const card = (o: ViewOption, extra: { pick?: string; onPick?: (id: string) => void } = {}) => (
+    <div key={o.id} className={`tp-opt tp-cl-${Math.min(clashChipCount(o), 5)}`}>
+      {extra.onPick
+        ? <BigCard as="button" chosen={o.id === extra.pick} faded={o.id !== extra.pick} onClick={() => extra.onPick!(o.id)} title={o.name ?? "Option"} caption={optionCaption(o)} chips={o.chips} />
+        : <BigCard as="button" disabled faded label="for the old dates" title={o.name ?? "Option"} caption={optionCaption(o)} chips={o.chips} />}
+    </div>
+  );
+
   const body = (it: { id: string }) => {
     const i = rows.findIndex((r) => r.id === it.id);
     const row = rows[i];
     if (!row) return null;
     const list = options[row.id] ?? [];
+    const { fresh, stale } = splitOptions(list);
     const chosen = list.find((o) => o.id === row.chosen_id);
+    const oldCards = stale.length ? <div className="tp-options">{stale.map((o) => card(o))}</div> : null;
     const isLeg = row.type === "leg";
     const stay = stops[row.id];
     const prevStop = rows.slice(0, i).reverse().find((r) => r.type === "stop");
@@ -110,30 +119,29 @@ export function RoutePage() {
     const find = () => act(row.id, "find", {});
     switch (row.status) {
       case "later": return <p className="tp-detail">Stays are searched once the legs in and out are chosen: rooms depend on the dates.</p>;
-      case "todo": return <AskRow text={findAsk.text} button={findAsk.button} onAsk={find} />;
-      case "searching": return <p className="tp-detail tp-asking">{isLeg ? "Searching in progress. Options will show here." : "Searching in progress. Stays will show here."}</p>;
+      case "todo": return <div className="tp-body"><AskRow text={findAsk.text} button={findAsk.button} onAsk={find} />{oldCards}</div>;
+      case "searching": return <div className="tp-body"><p className="tp-detail tp-asking">{isLeg ? "Searching in progress. Options will show here." : "Searching in progress. Stays will show here."}</p>{oldCards}</div>;
       case "options": {
-        const pick = shown[row.id] ?? list[0]?.id;
-        const picked = list.find((o) => o.id === pick);
+        // Options for dates the row no longer has are shown as such and cannot be chosen: the row offers to find again.
+        if (!fresh.length) return <div className="tp-body"><AskRow text={findAsk.text} button={findAsk.button} onAsk={find} />{oldCards}</div>;
+        const pick = fresh.some((o) => o.id === shown[row.id]) ? shown[row.id] : fresh[0].id;
+        const picked = fresh.find((o) => o.id === pick);
         return (
           <div className="tp-body">
-            <p className="tp-detail"><button type="button" className="tp-link" onClick={find}>Find more</button></p>
-            <div className="tp-options">
-              {list.map((o) => (
-                <BigCard key={o.id} as="button" chosen={o.id === pick} faded={o.id !== pick} onClick={() => setShown({ ...shown, [row.id]: o.id })}
-                  title={o.name ?? "Option"} caption={optionCaption(o)} chips={o.chips} />
-              ))}
-            </div>
+            <div><Button size="sm" variant="soft" onClick={find}>Find more</Button></div>
+            <div className="tp-options">{fresh.map((o) => card(o, { pick, onPick: (id) => setShown({ ...shown, [row.id]: id }) }))}</div>
+            {oldCards}
             {picked ? <div><Button variant="app" size="sm" onClick={() => choose(row.id, picked.id)}>Choose {picked.name ?? "this"}</Button></div> : null}
             {confirmBar(row)}
           </div>
         );
       }
       case "book": case "no_answer":
-        if (row.status === "no_answer" && !chosen) return <AskRow text="No answer yet from the agent." button={findAsk.button} onAsk={find} />;
+        if (row.status === "no_answer" && !chosen) return <div className="tp-body"><AskRow text="No answer yet." button="Find again" onAsk={find} />{oldCards}</div>;
         return chosen ? (
           <div className="tp-body">
-            <BookBox option={chosen} what={what} onBook={(seller) => act(row.id, "book", { seller })} onChange={() => change(row.id)} />
+            {row.status === "no_answer" ? <p className="tp-detail tp-asking">No answer yet.</p> : null}
+            <BookBox option={chosen} what={what} again={row.status === "no_answer"} onBook={(seller) => act(row.id, "book", { seller })} onChange={() => change(row.id)} />
             {confirmBar(row)}
           </div>
         ) : null;
@@ -141,7 +149,7 @@ export function RoutePage() {
       case "clash": return (
         <div className="tp-body">
           <div className="tp-clash">
-            <p className="tp-detail">Booked for {row.nights} nights, the trip now has {stay?.nights ?? 0}.</p>
+            <p className="tp-detail">{clashLine(row, stops)}</p>
             <div className="tp-ask"><Button size="sm" variant="app" icon="sparkles" onClick={() => act(row.id, "fix", {})}>Ask the agent to fix</Button><Button size="sm" variant="ghost" onClick={() => change(row.id)}>Change</Button></div>
           </div>
           {confirmBar(row)}

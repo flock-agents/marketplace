@@ -8,7 +8,7 @@ export type StopSpans = Record<string, { from: string; to: string; nights: numbe
 /** An option as GET /api/route returns it for a row (chips come from the server). */
 export interface ViewOption {
   id: string; kind: string; name: string | null; offers: { site: string; price_total: number }[];
-  trip: { depart_at?: string; arrive_at?: string } | null; for_dates: string | null; stale: boolean; chips?: string[];
+  trip: { depart_at?: string; arrive_at?: string } | null; for_dates: string | null; stale: boolean; chips?: string[]; chip_kinds?: ("nights" | "clash" | "warning")[];
 }
 
 const WORD: Record<RowStatus, [RouteStatus, string | undefined]> = {
@@ -64,3 +64,33 @@ const rupees = (n: number) => `₹${Math.round(n).toLocaleString("en-IN")}`;
 export function sellerPicks(o: Pick<ViewOption, "offers">): { seller: string; price: string }[] {
   return [...o.offers].sort((a, b) => a.price_total - b.price_total).map((x) => ({ seller: x.site, price: rupees(x.price_total) }));
 }
+
+/** Options for the dates the row has now, and options the agent found for dates it no longer has. */
+export function splitOptions<T extends { stale: boolean }>(list: T[]): { fresh: T[]; stale: T[] } {
+  return { fresh: list.filter((o) => !o.stale), stale: list.filter((o) => o.stale) };
+}
+
+/** Something the server wants the person to say yes to before a choice or change: a clash (with its own words), a stop left with no night, a trip end passed. */
+export type NeedsYes = { kind: "clash"; say?: string } | { kind: "empties_stop"; stopId: string } | { kind: "past_end" } | { kind: string; say?: string; stopId?: string };
+
+/** One line per thing to confirm; a kind with no words of its own gets its own wording. */
+export function confirmLines(items: NeedsYes[], rows: ViewRow[]): string[] {
+  return items.map((c) => {
+    const say = (c as { say?: string }).say;
+    if (say) return say;
+    if (c.kind === "empties_stop") return `${rows.find((r) => r.id === (c as { stopId?: string }).stopId)?.place ?? "A stop"} would have no night`;
+    if (c.kind === "past_end") return "This goes past the trip end";
+    return "This clashes with something booked";
+  });
+}
+
+/** What a clash row says: a stay, its nights; anything else a neutral line (the row holds no words of the clash). */
+export function clashLine(row: ViewRow, stops: StopSpans): string {
+  const now = stops[row.id]?.nights;
+  return row.type === "stop" && row.nights != null && now != null
+    ? `Booked for ${nightsWord(row.nights)}, the trip now has ${now}.`
+    : "This no longer fits the rest of the trip.";
+}
+
+/** How many of an option's chips are clashes (they follow the nights chip), for the amber tone. */
+export const clashChipCount = (o: Pick<ViewOption, "chip_kinds">): number => (o.chip_kinds ?? []).filter((k) => k === "clash").length;

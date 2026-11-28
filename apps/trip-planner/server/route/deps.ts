@@ -185,3 +185,14 @@ export function optionChips(cs: Consequence[]): string[] {
   const says = (kind: "clash" | "warning") => cs.flatMap((c) => (c.kind === kind ? [c.say] : []));
   return [first, ...says("clash"), ...says("warning")];
 }
+
+/** The kind of each chip `optionChips` returns, in the same order: the nights chip, then clashes, then warnings. */
+export function optionChipKinds(cs: Consequence[]): ("nights" | "clash" | "warning")[] {
+  const n = (k: "clash" | "warning") => cs.filter((c) => c.kind === k).length;
+  return ["nights", ...Array<"clash">(n("clash")).fill("clash"), ...Array<"warning">(n("warning")).fill("warning")];
+}
+
+/** What needs the person's yes before a choice or change goes through: a clash, a stop left with no night, a passed trip end. */
+export function needsConfirm(cs: Consequence[]): Consequence[] {
+  return cs.filter((c) => c.kind === "clash" || c.kind === "empties_stop" || c.kind === "past_end");
+}

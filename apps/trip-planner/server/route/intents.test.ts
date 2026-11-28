@@ -270,3 +270,41 @@ describe("row buttons ask the agent", () => {
     expect(row).toMatchObject({ status: "options", chosen_id: null, depart_at: null, arrive_at: null });
   });
 });
+
+describe("choices that need the person's yes beyond clashes", () => {
+  it("choose that leaves a stop with no night asks to confirm, writes nothing, then goes through on confirm", async () => {
+    const t = await boot();
+    const leg = t.legs[1];
+    // Leaving Budapest on arrival day: Budapest keeps no night.
+    await t.ops.add_candidates({ row_id: leg.id, for_dates: "2026-10-31", items: [train("2026-10-28T09:00", "2026-10-28T16:00")] }, t.ctx);
+    const cand = (await t.route()).options[leg.id][0];
+    const body = (await (await t.send("POST", `/api/route/${leg.id}/choose`, { candidate_id: cand.id })).json()) as any;
+    expect(body).toMatchObject({ ok: false, needsConfirm: true });
+    expect(body.clashes.map((c: any) => c.kind)).toEqual(["empties_stop"]);
+    expect(body.clashes[0].stopId).toBe(t.stop("Budapest").id);
+    expect(await t.status(leg.id)).toBe("options");
+    expect(((await (await t.send("POST", `/api/route/${leg.id}/choose`, { candidate_id: cand.id, confirm: true })).json()) as any).ok).toBe(true);
+    expect(await t.status(leg.id)).toBe("book");
+  });
+
+  it("choose that goes past the trip end asks to confirm, writes nothing, then goes through on confirm", async () => {
+    const t = await boot();
+    const leg = t.legs[1];
+    await t.ops.add_candidates({ row_id: leg.id, for_dates: "2026-10-31", items: [train("2026-11-04T09:00", "2026-11-04T16:00")] }, t.ctx);
+    const cand = (await t.route()).options[leg.id][0];
+    const body = (await (await t.send("POST", `/api/route/${leg.id}/choose`, { candidate_id: cand.id })).json()) as any;
+    expect(body).toMatchObject({ ok: false, needsConfirm: true });
+    expect(body.clashes.map((c: any) => c.kind)).toContain("past_end");
+    expect(await t.status(leg.id)).toBe("options");
+    expect(((await (await t.send("POST", `/api/route/${leg.id}/choose`, { candidate_id: cand.id, confirm: true })).json()) as any).ok).toBe(true);
+  });
+
+  it("GET /api/route sends each option's chip kinds beside its chips, same order", async () => {
+    const t = await boot();
+    const leg = t.legs[1];
+    await t.ops.add_candidates({ row_id: leg.id, for_dates: "2026-10-31", items: [train("2026-10-31T09:00", "2026-10-31T16:00")] }, t.ctx);
+    const o = (await t.route()).options[leg.id][0] as any;
+    expect(o.chip_kinds).toEqual(["nights"]);
+    expect(o.chip_kinds).toHaveLength(o.chips.length);
+  });
+});

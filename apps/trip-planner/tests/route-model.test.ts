@@ -67,3 +67,33 @@ describe("sellerPicks", () => {
     expect(sellerPicks(o)).toEqual([{ seller: "ryanair", price: "₹11,600" }, { seller: "kiwi", price: "₹12,400" }]);
   });
 });
+
+import { splitOptions, confirmLines, clashLine, clashChipCount } from "../src/pages/route-model";
+
+describe("stale options", () => {
+  it("splits options for the old dates from the current ones", () => {
+    const { fresh, stale } = splitOptions([{ id: "a", stale: false }, { id: "b", stale: true }]);
+    expect(fresh.map((o) => o.id)).toEqual(["a"]);
+    expect(stale.map((o) => o.id)).toEqual(["b"]);
+  });
+});
+
+describe("confirmLines", () => {
+  it("uses a clash's own words and words each other kind itself", () => {
+    expect(confirmLines([{ kind: "clash", say: "Canal House is booked from Sun 3 Nov" }, { kind: "empties_stop", stopId: "s2" }, { kind: "past_end" }], rows))
+      .toEqual(["Canal House is booked from Sun 3 Nov", "Prague would have no night", "This goes past the trip end"]);
+  });
+});
+
+describe("clashLine", () => {
+  it("a stay: booked nights against the trip's nights now", () => {
+    expect(clashLine(r({ id: "s1", type: "stop", nights: 4 }), stops)).toBe("Booked for 4 nights, the trip now has 3.");
+  });
+  it("a leg never reads null nights", () => {
+    expect(clashLine(r({ id: "l1", type: "leg" }), stops)).not.toMatch(/null|nights/);
+  });
+});
+
+describe("clashChipCount", () => {
+  it("counts only the clash chips", () => expect(clashChipCount({ chip_kinds: ["nights", "clash", "warning"] })).toBe(1));
+});

@@ -1,6 +1,6 @@
 import { describe, it, expect } from "bun:test";
 import type { RouteMode, RouteRow } from "./types";
-import { consequences, optionChips, type Booked, type Consequence } from "./deps";
+import { consequences, optionChips, optionChipKinds, type Booked, type Consequence } from "./deps";
 
 // Dates are in 2024 so the weekdays read as in the plan (Sun 3 Nov, Mon 4 Nov, Wed 6 Nov).
 const START = "2024-10-28";
@@ -226,5 +226,18 @@ describe("consequences", () => {
     expect(cs.every((c) => ["nights", "clash", "stay_to_recheck", "past_end", "empties_stop"].includes(c.kind))).toBe(true);
     expect(optionChips(cs)[0]).toBe("Past the trip end");
     expect(END).toBe("2024-11-10");
+  });
+});
+
+describe("optionChipKinds", () => {
+  it("names each chip in optionChips order: nights, clashes, warnings", () => {
+    const cs = consequences(europe(), booked, { legId: "l2", option: opt("2024-11-04T08:00", "2024-11-04T16:00") }, END);
+    const kinds = optionChipKinds(cs);
+    expect(kinds).toHaveLength(optionChips(cs).length);
+    expect(kinds).toEqual(["nights", "clash", "clash"]);
+  });
+  it("a late arrival is a warning, after the nights chip", () => {
+    const cs: Consequence[] = [{ kind: "nights", stopId: "a", delta: 0, chip: "x" }, { kind: "warning", why: "late_arrival", say: "late" }];
+    expect(optionChipKinds(cs)).toEqual(["nights", "warning"]);
   });
 });

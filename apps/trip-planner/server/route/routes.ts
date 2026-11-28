@@ -4,7 +4,7 @@ import { and, eq, isNotNull, ne, sql } from "drizzle-orm";
 import { stopDates, tripSpan, currentDates } from "./nights";
 import { setRoute, changeRoute, routeView, changesSince, logChange } from "./ops";
 import { nextStatus, blockedStay } from "./state";
-import { consequences, optionChips, type Booked, type Consequence } from "./deps";
+import { consequences, optionChips, optionChipKinds, needsConfirm, type Booked, type Consequence } from "./deps";
 import type { RouteMode, RouteRow, RowEvent, RowStatus } from "./types";
 import { route_rows, stops as bookedStops, bookings } from "../db/schema";
 import { candidates, activities } from "../search/schema";
@@ -26,7 +26,7 @@ export interface RouteDeps {
 /** How long the agent has to answer a Find or a Book before the row reads no_answer. */
 export const ANSWER_DEADLINE_MIN = 10;
 
-type Option = { id: string; kind: string; name: string | null; offers: { site: string; price_total: number; url: string }[]; trip: any; for_dates: string | null; stale: boolean };
+type Option = { chips?: string[]; chip_kinds?: ("nights" | "clash" | "warning")[]; id: string; kind: string; name: string | null; offers: { site: string; price_total: number; url: string }[]; trip: any; for_dates: string | null; stale: boolean };
 
 /** Who wrote: an agent op carries x-flock-agent (agentOps.ts); anything else is the person. */
 export const who = (get: (n: string) => string | undefined): { actor: "person" | "agent"; by: string } => {
@@ -119,8 +119,11 @@ export function routeRoutes(hono: Hono<any>, kit: Kit, deps: RouteDeps = {}) {
       const booked = bookedItems(kit, rows);
       for (const [rowId, list] of Object.entries(options)) {
         if (rows.find((r) => r.id === rowId)?.type !== "leg") continue;
-        for (const o of list as (Option & { chips?: string[] })[]) {
-          try { o.chips = optionChips(consequences(rows, booked, { legId: rowId, option: legOption(rows, rowId, o) }, to)); } catch { /* an option without times has no chips */ }
+        for (const o of list) {
+          try {
+            const cs = consequences(rows, booked, { legId: rowId, option: legOption(rows, rowId, o) }, to);
+            o.chips = optionChips(cs); o.chip_kinds = optionChipKinds(cs);
+          } catch { /* an option without times has no chips */ }
         }
       }
     }
@@ -202,7 +205,9 @@ export function routeRoutes(hono: Hono<any>, kit: Kit, deps: RouteDeps = {}) {
     if (!to || !opt.depart_at || !opt.arrive_at) return c.json(no("That option has no times.", 400).body, 400);
     const cs = consequences(rows, bookedItems(kit, rows), { legId: row.id, option: opt }, to);
     const clashes = cs.filter((x): x is Extract<Consequence, { kind: "clash" }> => x.kind === "clash");
-    if (clashes.length && body?.confirm !== true) return c.json({ ok: false, needsConfirm: true, clashes, chips: optionChips(cs) });
+    // Clashes, a stop left with no night, and a trip end passed all need the person's yes; the trip end never moves unasked.
+    const ask = needsConfirm(cs);
+    if (ask.length && body?.confirm !== true) return c.json({ ok: false, needsConfirm: true, clashes: ask, chips: optionChips(cs) });
     // A chosen stay whose nights moved: still to book goes back to book (its price was for the old nights); one being
     // booked becomes a clash (what is being bought may not match the new dates); a booked one is never touched here.
     const moved = cs.flatMap((x) => (x.kind === "stay_to_recheck" ? [rows.find((r) => r.id === x.stopId)!] : []));
@@ -281,9 +286,10 @@ export function routeRoutes(hono: Hono<any>, kit: Kit, deps: RouteDeps = {}) {
       const i = rows.indexOf(row);
       const back = { depart_at: planned, arrive_at: planned, from_place: rows[i - 1]?.place ?? "", to_place: rows[i + 1]?.place ?? "", mode: row.mode ?? "train" };
       // The leg's own booking is not a clash with clearing it.
-      const clashes = consequences(rows, bookedItems(kit, rows), { legId: row.id, option: back }, to)
-        .filter((x): x is Extract<Consequence, { kind: "clash" }> => x.kind === "clash" && x.booked.rowId !== row.id);
-      if (clashes.length && body?.confirm !== true) return c.json({ ok: false, needsConfirm: true, clashes });
+      const all = consequences(rows, bookedItems(kit, rows), { legId: row.id, option: back }, to);
+      const ask = needsConfirm(all).filter((x) => x.kind !== "clash" || x.booked.rowId !== row.id);
+      const clashes = ask.filter((x): x is Extract<Consequence, { kind: "clash" }> => x.kind === "clash");
+      if (ask.length && body?.confirm !== true) return c.json({ ok: false, needsConfirm: true, clashes: ask });
       hit = [...new Set(clashes.map((x) => x.booked.rowId).filter((id): id is string => !!id))];
     }
     kit.sqlite.transaction(() => {
