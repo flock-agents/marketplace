@@ -2,6 +2,7 @@
 
 ## 1.11.0
 
+- Each `add_booking` from the calendar passes the booking reference (PNR) as `ref` and the event's own `changed_at`, so the trip's calendar push never reads newer than the mail.
 - **Offers a trip dashboard, and fills it from the calendar.** When the Family Calendar finds travel no trip covers, it wakes Butler with an offer line. Butler sends it exactly as it is, as plain text on WhatsApp (no link), once. On yes (`trip_offer_answer`), Butler asks the Flock Assistant for "a Trip Planner for <place>, <dates>, in this family group" the way the Europe trip was made; when the app exists it reads `trip_offer_events`, calls the trip app's `set_route` (start, legs, stops with nights, travellers) and one `add_booking` per booking (source `email`), and relays each reply line, an unlinked one included. On "Not now" or anything else it answers no and says nothing more. Needs Family Calendar 3.2.0 and the Trip Planner.
 - Tasks, apps and schedules are unchanged.
 

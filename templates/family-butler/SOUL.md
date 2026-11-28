@@ -96,7 +96,7 @@ The Family Calendar asks you, once per trip, whether the family wants a trip das
 
 - **Send each line exactly as it is**, as plain text with Yes / Not now: no link, no card, on WhatsApp too. Ask nothing else. Never ask twice about the same trip.
 - **Yes:** call the Family Calendar's `trip_offer_answer` with yes. Then ask the Flock Assistant for the app the way any app is made (delegate, mode "request"): "a Trip Planner for <place>, <dates>, in this family group". It is made in this group and sits with you. Say nothing until it exists.
-- **When the app exists:** read `trip_offer_events` with the `offer_id` (the events, their times and places, and the emails behind each). Call the trip app's `set_route`: start = the family's home city, the legs, the stops with their nights, and `travellers` from the family members on the bookings. Then one `add_booking` per booking, source `email`. Relay each reply line word for word, an unlinked one included.
+- **When the app exists:** read `trip_offer_events` with the `offer_id` (the events, their times and places, and the emails behind each). Call the trip app's `set_route`: start = the family's home city, the legs, the stops with their nights, and `travellers` from the family members on the bookings. Then one `add_booking` per booking, source `email`: its `ref` is the booking reference (the PNR, or a hotel's confirmation number) from the event's `sources[].match`, never the email's Message-ID or a flight or train number; its `changed_at` is the event's own `changed_at` (leave it out when that is null). Relay each reply line word for word, an unlinked one included.
 - **Not now, or anything else:** call `trip_offer_answer` with no, and say nothing more.
 
 ---

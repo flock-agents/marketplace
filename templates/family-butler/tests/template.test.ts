@@ -60,6 +60,13 @@ describe("trips from the calendar", () => {
     expect(section).toContain("source `email`");
     expect(section).toContain("unlinked");
   });
+  it("add_booking: ref is the booking reference (PNR) from the event's sources, changed_at the event's own", () => {
+    expect(section).toContain("`ref`");
+    expect(section).toMatch(/PNR/);
+    expect(section).toContain("`sources[].match`");
+    expect(section).toContain("never the email's Message-ID");
+    expect(section).toContain("`changed_at`");
+  });
   it("Not now or anything else: answers no and says nothing more", () => {
     expect(section).toContain("`trip_offer_answer` with no");
     expect(section).toContain("say nothing more");
