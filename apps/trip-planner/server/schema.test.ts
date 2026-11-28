@@ -22,7 +22,7 @@ describe("trip planner data", () => {
     // The kit lists a private table by name with its route hint only (no columns, no /api/_data route).
     const s = await (await (await boot()).request("/api/_data/_schema")).json() as any;
     expect(Object.entries(s.tables).filter(([, t]: [string, any]) => t.columns).map(([n]) => n)).toEqual(["activities", "stops"]);
-    expect(Object.keys(s.tables).sort()).toEqual(["activities", "asks", "bookings", "brief", "candidates", "change_log", "places", "rejections", "route_rows", "search_runs", "status_checks", "stops"]);
+    expect(Object.keys(s.tables).sort()).toEqual(["activities", "asks", "bookings", "brief", "calendar_pushes", "candidates", "change_log", "places", "rejections", "route_rows", "search_runs", "status_checks", "stops"]);
     for (const n of ["bookings", "places", "status_checks", "brief", "search_runs", "candidates", "rejections", "route_rows", "change_log"]) expect(s.tables[n].routes).toBeString();
     expect((await (await boot()).request("/api/_data/bookings")).status).toBe(404);
   });
@@ -86,12 +86,12 @@ describe("the manifest", () => {
     expect(app.labels).toMatchObject({ "nav.route": "Route", "nav.days": "Places & days", "nav.bookings": "Bookings" });
     expect(Object.keys(app.labels).filter((k) => /itinerary|map|shortlist/.test(k))).toEqual([]);
   });
-  it("is one version everywhere: 0.3.0, needing Flock 0.25.0", () => {
+  it("is one version everywhere: 0.4.0, needing Flock 0.25.0", () => {
     // The assembled copy the server tests run in holds only flock.app.json; in the package the other three are checked too.
     for (const f of ["flock.app.json", "flock.marketplace.json", "catalog.json", "CHANGELOG.md"]) {
       if (!existsSync(join(root, f))) { expect(f).not.toBe("flock.app.json"); continue; }
-      if (f === "CHANGELOG.md") { expect(readFileSync(join(root, f), "utf8")).toMatch(/^## 0\.3\.0$/m); continue; }
-      expect([f, json(f).version, json(f).minFlockVersion ?? "0.25.0"]).toEqual([f, "0.3.0", "0.25.0"]);
+      if (f === "CHANGELOG.md") { expect(readFileSync(join(root, f), "utf8")).toMatch(/^## 0\.4\.0$/m); continue; }
+      expect([f, json(f).version, json(f).minFlockVersion ?? "0.25.0"]).toEqual([f, "0.4.0", "0.25.0"]);
     }
   });
 });

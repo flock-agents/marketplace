@@ -8,6 +8,7 @@ import { findGaps, type StopRow } from "./gaps";
 import { recordStatus } from "./watch";
 import { linkBooking } from "./route/link";
 import { who } from "./route/routes";
+import { pushAfterChange, type PushDeps } from "./calendar-push";
 
 const KIND_ORDER = ["flight", "train", "transit", "stay", "activity", "food"];
 const byTime = (a: StopRow, b: StopRow) =>
@@ -28,7 +29,8 @@ async function clearSamplesOnFirstBooking(hono: Hono<any>, kit: Kit, agent?: str
   await hono.request("/api/_data/_samples/clear", { method: "POST", headers });
 }
 
-export function mountRoutes(hono: Hono<any>, kit: Kit, geo: ReturnType<typeof createGeocoder> | null = null) {
+/** `push`: the family calendar push run after each booking change (none in a test that leaves it out). */
+export function mountRoutes(hono: Hono<any>, kit: Kit, geo: ReturnType<typeof createGeocoder> | null = null, push?: PushDeps) {
   hono.post("/api/bookings/import", async (c) => {
     const input = await c.req.json().catch(() => null);
     const by = c.req.header("x-flock-agent") ?? c.req.header("x-flock-user") ?? "app";
@@ -42,6 +44,8 @@ export function mountRoutes(hono: Hono<any>, kit: Kit, geo: ReturnType<typeof cr
       if (link.say) res.said = link.say.startsWith("Cancelled.") ? link.say : `${res.said} ${link.say}`;
     }
     if (res.ok && geo) resolveInBackground(kit, geo);
+    // The family's calendar hears of it once the reply is ready; a failed push waits for the next change.
+    if (res.ok) await pushAfterChange(kit, push);
     return c.json(res, res.ok ? 200 : 400);
   });
 
@@ -64,7 +68,7 @@ export function mountRoutes(hono: Hono<any>, kit: Kit, geo: ReturnType<typeof cr
   });
 
   // Remove a booking and its stops (and their status checks). Private rows: no undo.
-  hono.delete("/api/bookings/:id", (c) => {
+  hono.delete("/api/bookings/:id", async (c) => {
     const id = c.req.param("id");
     const by = c.req.header("x-flock-agent") ?? c.req.header("x-flock-user") ?? "app";
     const known = kit.db.select().from(bookings).where(eq(bookings.id, id)).get();
@@ -78,6 +82,7 @@ export function mountRoutes(hono: Hono<any>, kit: Kit, geo: ReturnType<typeof cr
     })();
     for (const s of gone) kit.emitChange("stops", s, "delete", by);
     kit.emitChange("bookings", id, "delete", by);
+    await pushAfterChange(kit, push);
     return c.json({ ok: true, removed: gone.length });
   });
 

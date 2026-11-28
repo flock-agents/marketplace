@@ -106,3 +106,15 @@ export const asks = sqliteTable("asks", {
   asked_at: text("asked_at").notNull(),
   base: text("base").notNull(),
 });
+
+/** The family calendar outbox: one row per item the trip sends to Family Calendar (calendar-push.ts). Private: written by the
+ *  server after each booking change. item is the ImportItem JSON; sent_hash what was last sent and taken (null: waiting);
+ *  last_error why the last try did not land; changed_at the item's own changed_at. */
+export const calendar_pushes = sqliteTable("calendar_pushes", {
+  ...kitColumns(),
+  ref: text("ref").notNull().unique(),
+  item: text("item").notNull(),
+  sent_hash: text("sent_hash"),
+  last_error: text("last_error"),
+  changed_at: text("changed_at").notNull(),
+});

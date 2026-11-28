@@ -16,6 +16,7 @@ import { pendingAsks, recordAsk } from "../asks";
 import type { SearchDeps } from "../search/routes";
 import { sellerSite, siteOfUrl } from "../search/sdk-adapter";
 import { bookingJourneys } from "./link";
+import { pushAfterChange, type PushDeps } from "../calendar-push";
 
 /** What the route's row buttons are given: each optional so a test (or an older Flock) can leave it out. */
 export interface RouteDeps {
@@ -24,6 +25,8 @@ export interface RouteDeps {
   now?: () => Date;
   /** The ranking model for options added to a row (none: ranked by code alone). */
   model?: SearchDeps["model"];
+  /** The family calendar push, run after a change to a booked row. */
+  push?: PushDeps;
 }
 
 /** How long the agent has to answer a Find or a Book before the row reads no_answer. */
@@ -360,6 +363,7 @@ export function routeRoutes(hono: Hono<any>, kit: Kit, deps: RouteDeps = {}) {
       final = (kit.db.select({ status: route_rows.status }).from(route_rows).where(eq(route_rows.id, row.id)).get() as { status: RowStatus }).status;
       logChange(kit, w.actor, { op: "booked", row: row.id, place: row.place, booking_id: bookingId, ...(final !== status && { clash: true }) }, w.by);
     })();
+    await pushAfterChange(kit, deps.push);
     return c.json({ ok: true, status: final });
   });
 
@@ -413,6 +417,7 @@ export function routeRoutes(hono: Hono<any>, kit: Kit, deps: RouteDeps = {}) {
       hit.push(...settleHeld(kit, stored, w.by));
       logChange(kit, w.actor, { op: "change", row: row.id, place: row.place, clashes: hit }, w.by);
     })();
+    if (row.booking_id) await pushAfterChange(kit, deps.push);
     return c.json({ ok: true, status });
   });
   hono.post("/api/route", async (c) => {
@@ -420,6 +425,7 @@ export function routeRoutes(hono: Hono<any>, kit: Kit, deps: RouteDeps = {}) {
     if (!body || typeof body !== "object") return c.json({ ok: false, say: "Send the route as JSON." }, 400);
     const w = who((n) => c.req.header(n));
     const res = setRoute(kit, body, w.actor, w.by);
+    if (res.ok) await pushAfterChange(kit, deps.push);
     return c.json(res, res.ok ? 200 : 400);
   });
   hono.post("/api/route/change", async (c) => {
@@ -427,6 +433,7 @@ export function routeRoutes(hono: Hono<any>, kit: Kit, deps: RouteDeps = {}) {
     if (!body || typeof body !== "object") return c.json({ ok: false, say: "Send the change as JSON." }, 400);
     const w = who((n) => c.req.header(n));
     const res = changeRoute(kit, body, w.actor, w.by);
+    if (res.ok) await pushAfterChange(kit, deps.push);
     return c.json(res, res.ok ? 200 : 400);
   });
   hono.get("/api/route/changes", (c) => c.json({ changes: changesSince(kit, c.req.query("since") ?? "") }));

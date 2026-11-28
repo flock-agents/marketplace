@@ -15,8 +15,10 @@ import { dayLines } from "./lines";
 import { placements, type Part, type Placement } from "./place";
 import { fitBestTimes, ideasFor, placeWaiting, respaceDays, type Geocode } from "./ideas";
 import { activityRows, itemsOn, otherDaysOf, stopData, stopOfDay, stopForActivity, type ActivityRow } from "./data";
+import { pushAfterChange, type PushDeps } from "../calendar-push";
 
-export interface DaysDeps { now?: () => Date; intent?: (name: string, payload: Record<string, unknown>) => Promise<unknown>; geocode?: Geocode }
+/** push: the family calendar push, run after a thing to do is booked. */
+export interface DaysDeps { now?: () => Date; intent?: (name: string, payload: Record<string, unknown>) => Promise<unknown>; geocode?: Geocode; push?: PushDeps }
 
 const PARTS = new Set(["morning", "afternoon", "evening"]);
 const DATE = /^\d{4}-\d{2}-\d{2}$/, TIME = /^\d{2}:\d{2}$/;
@@ -200,6 +202,7 @@ export function daysRoutes(hono: Hono<any>, kit: Kit, deps: DaysDeps = {}) {
     const tag = [people ? `${people} ${people === 1 ? "ticket" : "tickets"}` : "Booked", price].filter(Boolean).join(" · ");
     const w = who((n) => c.req.header(n));
     kit.sqlite.transaction(() => { write(a.id, { status: "kept", booked: tag, booking_id: bookingId, booking_at: null }, w.by); logChange(kit, w.actor, { op: "booked", activity: a.id, name: a.name, booking_id: bookingId }, w.by); })();
+    await pushAfterChange(kit, deps.push);
     return c.json({ ok: true });
   });
 

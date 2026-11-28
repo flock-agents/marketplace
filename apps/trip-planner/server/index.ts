@@ -12,6 +12,7 @@ import { mapRoutes } from "./map";
 import { tileRoutes } from "./tiles";
 import { photoRoutes } from "./photos";
 import { migrateOldCopy } from "./route/migrate";
+import type { FamilyPush, PushDeps } from "./calendar-push";
 import { backfillActivityStops } from "./days/data";
 import { finishDueRuns } from "./search/gather";
 import * as schema from "./db/schema";
@@ -26,7 +27,9 @@ migrateOldCopy(kit);
 // Things to do placed before each kept its stop get one where their day tells it (a travel day with no times stays as it was).
 try { backfillActivityStops(kit); } catch (e) { console.warn("[trip-planner] giving activities their stop failed:", (e as Error).message); }
 const geo = createGeocoder({ db: kit.db });
-mountRoutes(flock.hono, kit, geo);
+// Booked legs, stays and tickets go to the family's calendar through Flock's gate (absent on an older Flock: they wait).
+const push: PushDeps = { family: (flock.platform as { family?: FamilyPush }).family, appId: flock.platform.appId };
+mountRoutes(flock.hono, kit, geo, push);
 resolveInBackground(kit, geo); // pins any stop still without coordinates; the sample trip is already exact, so this does nothing there
 
 // Search: stays, travel and things to do. The agent runs Flock's search tool and sends the options with add_candidates.
@@ -38,8 +41,8 @@ const searchDeps: SearchDeps = {
   geocode: (q) => geo.lookup(q),
 };
 searchRoutes(flock.hono, kit, searchDeps);
-routeRoutes(flock.hono, kit, { intent: searchDeps.intent, now: searchDeps.now, model: searchDeps.model });
-daysRoutes(flock.hono, kit, { intent: searchDeps.intent, geocode: searchDeps.geocode });
+routeRoutes(flock.hono, kit, { intent: searchDeps.intent, now: searchDeps.now, model: searchDeps.model, push });
+daysRoutes(flock.hono, kit, { intent: searchDeps.intent, geocode: searchDeps.geocode, push });
 // The Map tab: the route's places from the geocoder, and OpenStreetMap tiles fetched and kept by the app (the page may load
 // images only from the app itself).
 mapRoutes(flock.hono, kit, geo);

@@ -1,0 +1,242 @@
+import { describe, it, expect } from "bun:test";
+import { mkdtempSync } from "fs";
+import { join } from "path";
+import { tmpdir } from "os";
+import { Hono } from "hono";
+import { mountKit } from "@flock/app-kit";
+import * as schema from "./db/schema";
+import { seed } from "./db/seed";
+import { SETTINGS, PRIVATE_TABLES, SERVER_COLUMNS } from "./db/constants";
+import { mountRoutes } from "./routes";
+import { routeRoutes } from "./route/routes";
+import { daysRoutes } from "./days/routes";
+import { agentOps } from "./agentOps";
+import { activities } from "./search/schema";
+import { calendar_pushes } from "./db/schema";
+import { pushTrip, itemsForTrip, type FamilyPush, type PushDeps } from "./calendar-push";
+import type { RouteRow } from "./route/types";
+
+const APP = "trip1";
+const AGENT = { "x-flock-agent": "trip-agent" };
+const ZONED = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/;
+
+/** A Family Calendar behind Flock's gate: records each call; answers every item added, or fails the whole call. */
+const fakeFamily = () => {
+  const calls: { source: string; label: string; items: any[] }[] = [];
+  let fail: string | null = null;
+  const family: FamilyPush = {
+    importEvents: async (p) => {
+      calls.push(JSON.parse(JSON.stringify(p)));
+      if (fail) return { ok: false, reason: fail, status: 404 };
+      return { ok: true, data: { answer: { results: p.items.map((i) => ({ ref: i.ref, result: "added" })) }, marked: 0 } };
+    },
+  };
+  return { calls, family, failWith: (why: string | null) => { fail = why; } };
+};
+
+// Delhi → Budapest (30 May – 2 Jun) → Prague (2 – 5 Jun) → Vienna (5 – 7 Jun) → Delhi.
+const EUROPE = {
+  start: { place: "Delhi", date: "2026-05-30" },
+  stops: [{ place: "Budapest", nights: 3 }, { place: "Prague", nights: 3 }, { place: "Vienna", nights: 2 }],
+  end: { place: "Delhi", date: "2026-06-07" },
+};
+
+const boot = async (opts: { family?: boolean } = {}) => {
+  const hono = new Hono();
+  const kit = await mountKit({ hono, env: { appId: APP, dataDir: mkdtempSync(join(tmpdir(), "trip-push-")), apiUrl: null, token: null, agent: null } },
+    { schema, seed, settings: SETTINGS, privateTables: PRIVATE_TABLES, serverColumns: SERVER_COLUMNS, dbFile: ":memory:", appName: "T" });
+  const fam = fakeFamily();
+  const push: PushDeps = { appId: APP, family: opts.family === false ? undefined : fam.family };
+  const intent = async () => ({ ok: true });
+  mountRoutes(hono, kit, null, push);
+  routeRoutes(hono, kit, { intent, push });
+  daysRoutes(hono, kit, { intent, push });
+  const ops = agentOps(() => hono);
+  const ctx = { platform: {} as any, agentId: "trip-agent", pressToken: null } as any;
+  const send = (method: string, path: string, body?: unknown) =>
+    hono.request(path, { method, headers: { "Content-Type": "application/json", ...AGENT }, body: body === undefined ? undefined : JSON.stringify(body) });
+  await send("POST", "/api/_data/_samples/clear");
+  expect(((await ops.set_route(EUROPE as any, ctx)) as any).ok).toBe(true);
+  const rows = () => (kit.db.select().from(schema.route_rows).all() as RouteRow[]).sort((a, b) => a.seq - b.seq);
+  const legs = () => rows().filter((r) => r.type === "leg");
+  const stop = (place: string) => rows().find((r) => r.type === "stop" && r.place === place)!;
+  const share = async (b: Record<string, unknown>) => (await (await send("POST", "/api/bookings/import", { status: "booked", travellers: ["Asha"], source: "chat", ...b })).json()) as any;
+  const outbox = () => kit.db.select().from(calendar_pushes).all() as any[];
+  return { kit, fam, push, rows, legs, stop, share, send, outbox };
+};
+
+const lh763 = (depart = "2026-05-30T09:00", arrive = "2026-05-30T15:00", status = "booked") => ({
+  kind: "flight", provider: "Lufthansa", ref: "abc123", status, legs: [{ from: "DEL", to: "BUD", depart_at: depart, arrive_at: arrive, number: "LH 763" }],
+});
+const josef = { kind: "stay", provider: "Booking.com", ref: "BK-77 21", stay: { name: "Hotel Josef", address: "Rybná 20, 110 00 Praha 1, Prague", check_in: "2026-06-02", check_out: "2026-06-05", check_in_time: "14:00" } };
+const pause = () => new Promise((r) => setTimeout(r, 5));
+
+describe("the trip app pushes booked rows to Family Calendar", () => {
+  it("a booked flight row becomes \"Flight to Budapest, LH 763\" with match [\"ABC123\",\"LH763\"] and ref trip:<app>:<row>", async () => {
+    const t = await boot();
+    const r = await t.share(lh763());
+    expect(r.ok).toBe(true);
+    expect(t.fam.calls.length).toBe(1);
+    const call = t.fam.calls[0];
+    expect(call.source).toBe(`trip:${APP}`);
+    expect(call.label).toStartWith("Trip: ");
+    expect(call.items.length).toBe(1);
+    const item = call.items[0];
+    expect(item).toMatchObject({ ref: `trip:${APP}:${t.legs()[0].id}`, match: ["ABC123", "LH763"], kind: "event", title: "Flight to Budapest, LH 763",
+      date: "2026-05-30", start_time: "09:00", end_time: "15:00", location: "DEL" });
+    expect(item.end_date).toBeUndefined();
+    expect(item.cancelled).toBeUndefined();
+    expect(item.notes).toBe(`Part of the ${call.label.slice("Trip: ".length)} trip`);
+    expect(item.changed_at).toMatch(ZONED);
+    expect(t.outbox()[0].sent_hash).toBeString();
+    expect(t.outbox()[0].last_error).toBeNull();
+  });
+
+  it("a night flight ends on another day: end_date and end_time from its arrival", async () => {
+    const t = await boot();
+    await t.share(lh763("2026-05-30T23:30", "2026-05-31T06:10"));
+    expect(t.fam.calls[0].items[0]).toMatchObject({ date: "2026-05-30", start_time: "23:30", end_date: "2026-05-31", end_time: "06:10" });
+  });
+
+  it("a train is \"Train to <city>, <number>\"", async () => {
+    const t = await boot();
+    await t.share({ kind: "train", provider: "RegioJet", ref: "rj 99", legs: [{ from: "Budapest", to: "Prague", depart_at: "2026-06-02T07:40", arrive_at: "2026-06-02T14:20", number: "RJ 1041" }] });
+    const item = t.fam.calls[0].items[0];
+    expect(item).toMatchObject({ ref: `trip:${APP}:${t.legs()[1].id}`, title: "Train to Prague, RJ 1041", match: ["RJ99", "RJ1041"], location: "Budapest" });
+  });
+
+  it("a stay has end_date = check-out", async () => {
+    const t = await boot();
+    await t.share(josef);
+    const item = t.fam.calls[0].items[0];
+    expect(item).toMatchObject({ ref: `trip:${APP}:${t.stop("Prague").id}`, title: "Stay at Hotel Josef", date: "2026-06-02", end_date: "2026-06-05",
+      start_time: "14:00", location: "Rybná 20, 110 00 Praha 1, Prague", match: ["BK-7721"], kind: "event" });
+  });
+
+  it("a booked activity pushes with ref trip:<app>:act:<id>", async () => {
+    const t = await boot();
+    const prague = t.stop("Prague");
+    const a = t.kit.db.insert(activities).values({ name: "Castle tour", status: "kept", day: "2026-06-03", start: "10:00", end: "12:00", place: "Prague Castle", source: "agent", stop_id: prague.id,
+      offers: JSON.stringify([{ seller: "GetYourGuide", price: "€36" }]), booking_at: new Date().toISOString(), booking_seller: "GetYourGuide", updated_by: "agent:a" } as any).returning().get() as any;
+    const b = await t.share({ kind: "other", provider: "GetYourGuide", ref: "gyg 5512" });
+    expect(t.fam.calls.length).toBe(0); // an activity booking books no route row
+    const res = await t.send("POST", `/api/activities/${a.id}/booked`, { booking_id: b.booking_id });
+    expect(res.status).toBe(200);
+    expect(t.fam.calls.length).toBe(1);
+    expect(t.fam.calls[0].items).toEqual([expect.objectContaining({ ref: `trip:${APP}:act:${a.id}`, title: "Castle tour", date: "2026-06-03", start_time: "10:00", end_time: "12:00",
+      location: "Prague Castle", match: ["GYG5512"], kind: "event" })]);
+  });
+
+  it("nothing booked → no call", async () => {
+    const t = await boot();
+    await t.send("POST", "/api/route/change", { op: "set_nights", stop: "Prague", nights: 2 });
+    expect(await pushTrip(t.kit, t.fam.family, APP)).toEqual({ sent: 0, waiting: 0 });
+    expect(itemsForTrip(t.kit, APP)).toEqual([]);
+    expect(t.fam.calls.length).toBe(0);
+  });
+
+  it("a second push with nothing changed sends nothing", async () => {
+    const t = await boot();
+    await t.share(lh763());
+    expect(t.fam.calls.length).toBe(1);
+    expect(await pushTrip(t.kit, t.fam.family, APP)).toEqual({ sent: 0, waiting: 0 });
+    await pause();
+    await t.share(lh763()); // the same ticket shared again
+    expect(t.fam.calls.length).toBe(1);
+  });
+
+  it("a moved booking sends the item again with a later changed_at", async () => {
+    const t = await boot();
+    await t.share(lh763());
+    await pause();
+    await t.share(lh763("2026-05-30T11:00", "2026-05-30T17:00"));
+    expect(t.fam.calls.length).toBe(2);
+    const [a, b] = [t.fam.calls[0].items[0], t.fam.calls[1].items[0]];
+    expect(b.ref).toBe(a.ref);
+    expect(b).toMatchObject({ start_time: "11:00", end_time: "17:00" });
+    expect(Date.parse(b.changed_at)).toBeGreaterThan(Date.parse(a.changed_at));
+  });
+
+  it("a cancelled booking sends cancelled: true", async () => {
+    const t = await boot();
+    await t.share(lh763());
+    const ref = t.fam.calls[0].items[0].ref;
+    await pause();
+    const r = await t.share(lh763(undefined, undefined, "cancelled"));
+    expect(r.ok).toBe(true);
+    expect(t.fam.calls.length).toBe(2);
+    const item = t.fam.calls[1].items[0];
+    expect(item).toMatchObject({ ref, cancelled: true, title: "Flight to Budapest, LH 763" });
+    expect(Date.parse(item.changed_at)).toBeGreaterThan(Date.parse(t.fam.calls[0].items[0].changed_at));
+    // Sent once: the next push has nothing to say.
+    expect(await pushTrip(t.kit, t.fam.family, APP)).toEqual({ sent: 0, waiting: 0 });
+  });
+
+  it("importEvents fails → booking saved, item waiting, next change sends both", async () => {
+    const t = await boot();
+    t.fam.failWith("platform 404: not found");
+    const r = await t.share(lh763());
+    expect(r.ok).toBe(true);
+    expect(r.linked).toEqual([t.legs()[0].id]);
+    expect(t.fam.calls.length).toBe(1);
+    expect(t.outbox()).toEqual([expect.objectContaining({ sent_hash: null, last_error: expect.stringContaining("404") })]);
+    t.fam.failWith(null);
+    await t.share(josef);
+    expect(t.fam.calls.length).toBe(2);
+    expect(t.fam.calls[1].items.map((i: any) => i.ref).sort()).toEqual([`trip:${APP}:${t.legs()[0].id}`, `trip:${APP}:${t.stop("Prague").id}`].sort());
+    expect(t.outbox().every((o) => o.sent_hash && o.last_error === null)).toBe(true);
+  });
+
+  it("an item the calendar refuses waits with its reason; the rest are sent", async () => {
+    const t = await boot();
+    await t.share(lh763());
+    await t.share(josef);
+    const before = t.fam.calls.length;
+    t.kit.db.update(calendar_pushes).set({ sent_hash: null }).run();
+    const refusing: FamilyPush = { importEvents: async (p) => ({ ok: true, data: { answer: { results: p.items.map((i) => ({ ref: i.ref, result: i.title.startsWith("Stay") ? "refused" : "unchanged", reason: "bad" })) }, marked: 0 } }) };
+    expect(await pushTrip(t.kit, refusing, APP)).toEqual({ sent: 1, waiting: 1 });
+    expect(t.fam.calls.length).toBe(before);
+    const stay = t.outbox().find((o) => o.ref.endsWith(t.stop("Prague").id));
+    expect(stay).toMatchObject({ sent_hash: null, last_error: "bad" });
+  });
+
+  it("platform.family undefined → waiting, no throw", async () => {
+    const t = await boot({ family: false });
+    const r = await t.share(lh763());
+    expect(r.ok).toBe(true);
+    expect(r.linked.length).toBe(1);
+    expect(await pushTrip(t.kit, undefined, APP)).toEqual({ sent: 0, waiting: 1 });
+    expect(t.outbox()[0]).toMatchObject({ sent_hash: null });
+    expect(t.outbox()[0].last_error).toBeString();
+  });
+
+  it("a throwing importEvents never throws out of pushTrip", async () => {
+    const t = await boot({ family: false });
+    await t.share(lh763());
+    const boom: FamilyPush = { importEvents: async () => { throw new Error("socket closed"); } };
+    expect(await pushTrip(t.kit, boom, APP)).toEqual({ sent: 0, waiting: 1 });
+    expect(t.outbox()[0].last_error).toContain("socket closed");
+  });
+
+  it("51 items → two calls", async () => {
+    const t = await boot({ family: false });
+    const b = t.kit.db.insert(schema.bookings).values({ kind: "other", provider: "GYG", ref: "GYG1", key: "gyg:GYG1", updated_by: "app" } as any).returning().get() as { id: string };
+    for (let i = 0; i < 51; i++) {
+      t.kit.db.insert(activities).values({ name: `Tour ${i}`, status: "kept", day: "2026-06-03", start: "10:00", source: "agent", booked: "1 ticket", booking_id: b.id, updated_by: "app" } as any).run();
+    }
+    expect(itemsForTrip(t.kit, APP).length).toBe(51);
+    expect(await pushTrip(t.kit, t.fam.family, APP)).toEqual({ sent: 51, waiting: 0 });
+    expect(t.fam.calls.map((c) => c.items.length)).toEqual([50, 1]);
+  });
+
+  it("a call stays under 32 KB", async () => {
+    const t = await boot({ family: false });
+    const b = t.kit.db.insert(schema.bookings).values({ kind: "other", provider: "GYG", ref: "GYG1", key: "gyg:GYG1", updated_by: "app" } as any).returning().get() as { id: string };
+    for (let i = 0; i < 20; i++) {
+      t.kit.db.insert(activities).values({ name: `Tour ${i} ${"x".repeat(2000)}`, status: "kept", day: "2026-06-03", source: "agent", booked: "1 ticket", booking_id: b.id, updated_by: "app" } as any).run();
+    }
+    expect(await pushTrip(t.kit, t.fam.family, APP)).toEqual({ sent: 20, waiting: 0 });
+    expect(t.fam.calls.length).toBeGreaterThan(1);
+    for (const c of t.fam.calls) expect(new TextEncoder().encode(JSON.stringify(c)).length).toBeLessThanOrEqual(32 * 1024);
+  });
+});

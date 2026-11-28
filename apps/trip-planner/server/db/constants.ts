@@ -27,6 +27,7 @@ export const PRIVATE_TABLES = {
   route_rows: "the trip's route: GET <api>/route; written through operations set_route and change_route",
   asks: "server-only record of asks the agent has not answered yet",
   change_log: "what changed on the route and who changed it; read through operation changes_since",
+  calendar_pushes: "server-only outbox of the trip's items for the family's calendar",
 };
 
 /** The columns the server derives, never the page or an import. */
