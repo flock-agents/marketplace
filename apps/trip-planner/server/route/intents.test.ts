@@ -76,7 +76,7 @@ describe("row buttons ask the agent", () => {
     expect(res.status).toBe(409);
     expect(((await res.json()) as any).say).toBe("Stays are searched once the legs are chosen.");
     expect(t.sent).toEqual([]);
-    expect(await t.status(t.stop("Budapest").id)).toBe("todo");
+    expect(await t.status(t.stop("Budapest").id)).toBe("later");
   });
 
   it("book sends the chosen candidate and seller; the row turns booking", async () => {
@@ -88,7 +88,7 @@ describe("row buttons ask the agent", () => {
     expect(await t.status(leg.id)).toBe("book");
     const res = await t.send("POST", `/api/route/${leg.id}/book`, { seller: "regiojet" });
     expect(res.status).toBe(200);
-    expect(t.sent).toEqual([{ name: "book", payload: { row_id: leg.id, candidate_id: cand.id, seller: "regiojet", price: 4200 } }]);
+    expect(t.sent).toEqual([{ name: "book", payload: { row_id: leg.id, candidate_id: cand.id, seller: "regiojet", price: 4200, date: "2026-10-31", travellers: { adults: null, children_ages: [] } } }]);
     expect(await t.status(leg.id)).toBe("booking");
     // The agent records the booking on the row: it is done.
     expect(((await t.ops.row_booked({ row_id: leg.id, booking_id: t.booking("train") }, t.ctx)) as any).ok).toBe(true);
@@ -251,7 +251,7 @@ describe("row buttons ask the agent", () => {
 
     // fix sends fix-clash; the row leaves clash once the agent records it booked.
     expect((await t.send("POST", `/api/route/${bud.id}/fix`)).status).toBe(200);
-    expect(t.sent).toEqual([{ name: "fix-clash", payload: { row_id: bud.id } }]);
+    expect(t.sent).toEqual([{ name: "fix-clash", payload: { row_id: bud.id, place: "Budapest", booked: { check_in: "2026-10-28", check_out: "2026-10-31" }, now: { check_in: "2026-10-28", check_out: "2026-10-30", nights: 2 } } }]);
     await t.ops.row_booked({ row_id: bud.id, booking_id: t.booking() }, t.ctx);
     expect(await t.status(bud.id)).toBe("done");
     // Prague's stay was being booked when its nights moved: it is a clash, and the agent's booking still lands.

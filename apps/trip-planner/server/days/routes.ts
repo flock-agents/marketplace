@@ -12,7 +12,7 @@ import { logChange } from "../route/ops";
 import { who } from "../route/routes";
 import { dayLines } from "./lines";
 import { placements, type Part, type Placement } from "./place";
-import { activityRows, itemsOn, otherDaysOf, stopData, stopOfDay, type ActivityRow } from "./data";
+import { activityRows, itemsOn, otherDaysOf, stopData, stopOfDay, stopForActivity, type ActivityRow } from "./data";
 
 export interface DaysDeps { now?: () => Date; intent?: (name: string, payload: Record<string, unknown>) => Promise<unknown> }
 
@@ -22,7 +22,8 @@ const readJson = async (c: { req: { json: () => Promise<unknown> } }): Promise<R
 
 /** Where a new or moved activity can go: choices over the stop holding `day` (other days of that stop only as offers). */
 export function choicesFor(kit: Pick<Kit, "db">, a: ActivityRow, day: string, part: Part | null): Placement[] {
-  const s = stopOfDay(kit, day);
+  const own = a.stop_id ? stopData(kit, a.stop_id) : null;
+  const s = own?.days.includes(day) ? own : stopOfDay(kit, day);
   const all = activityRows(kit);
   const st = s?.stay?.lat != null && s.stay.lng != null ? { lat: s.stay.lat, lng: s.stay.lng } : null;
   return placements(a, day, part, itemsOn(all, day), st, s ? otherDaysOf(all, s.days, day) : []);
@@ -46,9 +47,13 @@ export function daysRoutes(hono: Hono<any>, kit: Kit, deps: DaysDeps = {}) {
     kit.db.update(activities).set({ ...patch, updated_at: new Date().toISOString(), updated_by: by } as any).where(eq(activities.id, id)).run();
     kit.emitChange("activities", id, "update", by);
   };
+  /** platform.agent.intent never throws: a refusal is {ok:false, reason}, and is no more sent than a throw. */
   const ask = async (name: string, payload: Record<string, unknown>) => {
     if (!deps.intent) return no("The agent can't be reached from here.", 503);
-    try { await deps.intent(name, payload); return null; } catch { return no("The agent didn't answer; try again.", 502); }
+    try {
+      const r = (await deps.intent(name, payload)) as { ok?: unknown } | null | undefined;
+      return r && r.ok === false ? no("The agent didn't answer; try again.", 502) : null;
+    } catch { return no("The agent didn't answer; try again.", 502); }
   };
 
   hono.get("/api/days/:stopId", (c) => {
@@ -70,9 +75,10 @@ export function daysRoutes(hono: Hono<any>, kit: Kit, deps: DaysDeps = {}) {
     for (const [id, cl] of clashes) {
       const a = all.find((x) => x.id === id) as any;
       if (!a?.booked || !a.day || !a.start || (a.day >= d.from && a.day <= d.to) || !cl.stopIds.includes(d.stop.id)) continue;
-      if (stopOfDay(kit, a.day)) continue;
-      const near = cl.stopIds.map((sid) => ({ sid, s: stopData(kit, sid) })).filter((x) => x.s).sort((x, y) => dist(a.day, x.s!) - dist(a.day, y.s!))[0];
-      if (near?.sid !== d.stop.id) continue;
+      // One with its own stop shows at the end of that stop; one without, in the nearest of the leg's stops when no stop holds its day.
+      const nearest = () => cl.stopIds.map((sid) => ({ sid, s: stopData(kit, sid) })).filter((x) => x.s).sort((x, y) => dist(a.day, x.s!) - dist(a.day, y.s!))[0]?.sid;
+      const here = a.stop_id ? a.stop_id === d.stop.id : !stopOfDay(kit, a.day) && nearest() === d.stop.id;
+      if (!here) continue;
       out.push({ type: "day", id: `${d.stop.id}:gone:${a.id}`, title: heading(a.day), caption: `no longer in ${d.stop.place ?? "this stop"}` });
       out.push(decorate({ type: "activity", id: a.id, time: a.start, ...(a.end && { end: a.end }), title: a.name, state: "set", booked: a.booked }));
     }
@@ -105,7 +111,8 @@ export function daysRoutes(hono: Hono<any>, kit: Kit, deps: DaysDeps = {}) {
     const w = who((n) => c.req.header(n));
     const apply = (p: { day?: string; start: string; end: string; replaces?: string }) => kit.sqlite.transaction(() => {
       if (p.replaces) { write(p.replaces, { day: null, start: null, end: null }, w.by); }
-      write(a.id, { day: p.day ?? body.day, start: p.start, end: p.end }, w.by);
+      const day = p.day ?? body.day;
+      write(a.id, { day, start: p.start, end: p.end, stop_id: stopForActivity(kit, day, p.start, a.stop_id ?? null) }, w.by);
       logChange(kit, w.actor, { op: "move", activity: a.id, name: a.name, day: p.day ?? body.day, start: p.start, ...(p.replaces && { replaces: p.replaces }) }, w.by);
     })();
     const choices = choicesFor(kit, a, body.day, part);
@@ -133,10 +140,16 @@ export function daysRoutes(hono: Hono<any>, kit: Kit, deps: DaysDeps = {}) {
     if (a.booked) return c.json(no("This is already booked.", 409).body, 409);
     if (bookingState(a, now()) === "booking") return c.json(no("Booking in progress. The agent will ask you in the chat if it needs something.", 409).body, 409);
     const b = readBrief(kit);
-    const refusal = await ask("book", { activity_id: a.id, what: a.name, day: a.day ?? null, start: a.start ?? null, seller: offer.seller, price: offer.price, travellers: { adults: b?.adults ?? null, children_ages: b?.children_ages ?? [] } });
-    if (refusal) return c.json(refusal.body, refusal.status as 502);
     const w = who((n) => c.req.header(n));
-    write(a.id, { booking_at: now().toISOString(), booking_seller: offer.seller }, w.by);
+    // Stamped first, so the agent's session sees it being booked; a refusal puts it back as it was.
+    const stamp = { booking_at: now().toISOString(), booking_seller: offer.seller };
+    write(a.id, stamp, w.by);
+    const refusal = await ask("book", { activity_id: a.id, what: a.name, day: a.day ?? null, start: a.start ?? null, seller: offer.seller, price: offer.price, travellers: { adults: b?.adults ?? null, children_ages: b?.children_ages ?? [] } });
+    if (refusal) {
+      const nowRow = kit.db.select().from(activities).where(eq(activities.id, a.id)).get() as any;
+      if (nowRow && !nowRow.booked && nowRow.booking_at === stamp.booking_at) write(a.id, { booking_at: a.booking_at ?? null, booking_seller: a.booking_seller ?? null }, w.by);
+      return c.json(refusal.body, refusal.status as 502);
+    }
     return c.json({ ok: true, status: "booking" });
   });
 
@@ -181,7 +194,7 @@ export function daysRoutes(hono: Hono<any>, kit: Kit, deps: DaysDeps = {}) {
   hono.post("/api/activities/:id/swap", async (c) => {
     const a = find(c.req.param("id"));
     if (!a) return c.json(no("There is no such activity.", 404).body, 404);
-    const stopId = a.day ? stopOfDay(kit, a.day)?.stop.id : undefined;
+    const stopId = a.stop_id ?? (a.day ? stopOfDay(kit, a.day)?.stop.id : undefined);
     const r = await ask("swap", { activity_id: a.id, ...(stopId && { stop_id: stopId }) });
     return r ? c.json(r.body, r.status as 502) : c.json({ ok: true });
   });

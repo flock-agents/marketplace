@@ -4,6 +4,7 @@ import { and, eq, isNotNull, ne, sql } from "drizzle-orm";
 import { stopDates, tripSpan, currentDates } from "./nights";
 import { setRoute, changeRoute, routeView, changesSince, logChange } from "./ops";
 import { nextStatus, blockedStay } from "./state";
+import { heldSpan, heldText, settleHeld } from "./held";
 import { consequences, optionChips, optionChipKinds, needsConfirm, type Booked, type Consequence } from "./deps";
 import type { RouteMode, RouteRow, RowEvent, RowStatus } from "./types";
 import { route_rows, stops as bookedStops, bookings } from "../db/schema";
@@ -62,13 +63,14 @@ export function bookedItems(kit: Kit, rows: RouteRow[]): Booked[] {
     if (r.type === "leg" && r.depart_at && r.arrive_at) {
       return [{ id: r.id, kind: "leg", rowId: r.id, from: r.depart_at, to: r.arrive_at, place: rows[i + 1]?.place ?? "", label: `${rows[i - 1]?.place ?? ""} → ${rows[i + 1]?.place ?? ""}`, ...(r.mode && { mode: r.mode }) }];
     }
-    const d = spans[r.id];
+    // A stay counts at the dates it was booked for when they are known, else at the row's dates now.
+    const d = r.type === "stop" ? heldSpan(kit, { held_dates: r.held_dates, booking_id: null }) ?? spans[r.id] : undefined;
     return r.type === "stop" && d ? [{ id: r.id, kind: "stay", rowId: r.id, from: d.from, to: d.to, place: r.place ?? "", label: `The stay in ${r.place}` }] : [];
   });
-  // An activity with a booked value counts at its own day and times, tied to the stop whose days hold it.
+  // An activity with a booked value counts at its own day and times, tied to its own stop (else the stop whose days hold it).
   const fromActivities = (kit.db.select().from(activities).where(isNotNull(activities.booked)).all() as any[]).flatMap((a): Booked[] => {
     if (!a.day || a.status === "rejected") return [];
-    const stop = rows.find((r) => r.type === "stop" && spans[r.id] && a.day >= spans[r.id].from && a.day <= spans[r.id].to);
+    const stop = (a.stop_id && rows.find((r) => r.id === a.stop_id && r.type === "stop")) || rows.find((r) => r.type === "stop" && spans[r.id] && a.day >= spans[r.id].from && a.day <= spans[r.id].to);
     return [{ id: a.id, kind: "activity", rowId: stop?.id ?? null, from: a.start ? `${a.day}T${a.start}` : a.day, to: a.end ? `${a.day}T${a.end}` : a.start ? `${a.day}T${a.start}` : a.day, place: stop?.place ?? a.place ?? "", label: a.name }];
   });
   return [...fromTimeline, ...fromRows, ...fromActivities];
@@ -76,10 +78,12 @@ export function bookedItems(kit: Kit, rows: RouteRow[]): Booked[] {
 
 const parse = <T>(s: unknown, fallback: T): T => { try { return s == null ? fallback : JSON.parse(String(s)); } catch { return fallback; } };
 
-function rowOptions(kit: Kit): Record<string, Option[]> {
+/** Each row's options. Stale is worked out on read: found for other dates than the row has now (or marked so when a leg was reset). */
+function rowOptions(kit: Kit, rows: RouteRow[]): Record<string, Option[]> {
   const out: Record<string, Option[]> = {};
+  const dates = new Map(rows.map((r) => [r.id, currentDates(rows, r)]));
   const all = kit.db.select().from(candidates).where(and(isNotNull(candidates.row_id), ne(candidates.state, "dropped"))).orderBy(sql`rowid`).all() as any[];
-  for (const c of all) (out[c.row_id] ??= []).push({ id: c.id, kind: c.kind, name: c.name, offers: parse(c.offers, []), trip: parse(c.trip, null), for_dates: c.for_dates, stale: !!c.stale });
+  for (const c of all) (out[c.row_id] ??= []).push({ id: c.id, kind: c.kind, name: c.name, offers: parse(c.offers, []), trip: parse(c.trip, null), for_dates: c.for_dates, stale: !!c.stale || (dates.has(c.row_id) && c.for_dates !== dates.get(c.row_id)) });
   return out;
 }
 
@@ -103,18 +107,40 @@ export function routeRoutes(hono: Hono<any>, kit: Kit, deps: RouteDeps = {}) {
     const row = rows.find((r) => r.id === id);
     return { rows, row };
   };
+  /** Sends an intent. platform.agent.intent never throws: a refusal is {ok:false, reason}, and is no more sent than a throw. */
   const ask = async (name: string, payload: Record<string, unknown>) => {
     if (!deps.intent) return no("The agent can't be reached from here.", 503);
-    try { await deps.intent(name, payload); return null; } catch { return no("The agent didn't answer; try again.", 502); }
+    try {
+      const r = (await deps.intent(name, payload)) as { ok?: unknown } | null | undefined;
+      return r && r.ok === false ? no("The agent didn't answer; try again.", 502) : null;
+    } catch { return no("The agent didn't answer; try again.", 502); }
   };
+  /**
+   * Stamps the row first (so the agent's session sees it searching or booking), then sends; a refusal puts the row back as it
+   * was, unless something else has written it since.
+   */
+  const stampThenAsk = async (name: string, payload: Record<string, unknown>, row: RouteRow, patch: Record<string, unknown>, by: string) => {
+    const was = kit.db.select().from(route_rows).where(eq(route_rows.id, row.id)).get() as any;
+    const undo = Object.fromEntries(Object.keys(patch).map((k) => [k, was?.[k] ?? null]));
+    touch(row.id, patch, by);
+    const refusal = await ask(name, payload);
+    if (refusal) {
+      const nowRow = kit.db.select().from(route_rows).where(eq(route_rows.id, row.id)).get() as any;
+      if (nowRow && Object.keys(patch).every((k) => (nowRow[k] ?? null) === (patch[k] ?? null))) touch(row.id, undo, by);
+    }
+    return refusal;
+  };
+  const travellers = () => { const b = readBrief(kit) as Record<string, any> | null; return { adults: b?.adults ?? null, children_ages: b?.children_ages ?? [] }; };
+  const deadline = () => new Date(now().getTime() + ANSWER_DEADLINE_MIN * 60_000).toISOString();
   /** A Book that got no answer can be retried or changed: it still holds its choice. */
   const retryable = (row: RouteRow): RouteRow => (row.status === "no_answer" && row.chosen_id ? { ...row, status: "book" } : row);
   const step = (row: RouteRow, rows: RouteRow[], event: RowEvent): RowStatus => nextStatus(row, event, { currentDates: currentDates(rows, row) });
+  const spansNow = (rows: RouteRow[]) => { const { from, to } = tripSpan(rows); return from && to ? stopDates(rows, from, to) : {}; };
 
   hono.get("/api/route", (c) => {
     const rows = rowsNow();
     const { from, to } = tripSpan(rows);
-    const options = rowOptions(kit);
+    const options = rowOptions(kit, rows);
     if (from && to) {
       const booked = bookedItems(kit, rows);
       for (const [rowId, list] of Object.entries(options)) {
@@ -136,11 +162,14 @@ export function routeRoutes(hono: Hono<any>, kit: Kit, deps: RouteDeps = {}) {
         if (l.type !== "leg" || !l.depart_at || !l.arrive_at || !l.mode || !["book", "booking", "done", "no_answer"].includes(l.status)) return;
         const option = { depart_at: l.depart_at, arrive_at: l.arrive_at, from_place: rows[i - 1]?.place ?? "", to_place: rows[i + 1]?.place ?? "", mode: l.mode };
         for (const x of consequences(rows, booked, { legId: l.id, option }, to)) {
-          if (x.kind === "clash" && x.booked.rowId && x.booked.rowId !== l.id) says[x.booked.rowId] ??= x.say;
+          // Only a booked leg's or stay's own clash names its row: an activity's clash is the days tab's.
+          if (x.kind === "clash" && x.booked.kind !== "activity" && x.booked.rowId && x.booked.rowId !== l.id) says[x.booked.rowId] ??= x.say;
         }
       });
       out = rows.map((r) => (r.status === "clash" && says[r.id] ? { ...r, clash_say: says[r.id] } : r));
     }
+    // A stay still to choose while a leg beside it is not chosen waits: it reads later (worked out on read, nothing stored).
+    out = out.map((r) => (r.type === "stop" && (r.status === "todo" || r.status === "options") && blockedStay(rows, r.id) ? { ...r, status: "later" as const } : r));
     return c.json({ rows: out, stops: from && to ? stopDates(rows, from, to) : {}, options });
   });
 
@@ -154,20 +183,19 @@ export function routeRoutes(hono: Hono<any>, kit: Kit, deps: RouteDeps = {}) {
     const { from, to } = tripSpan(rows);
     if (!from || !to) return c.json(no("The route has no dates yet.").body, 409);
     const for_dates = currentDates(rows, row);
+    const stamp = { status, deadline_at: deadline() }, by = who((n) => c.req.header(n)).by;
     let refusal;
     if (row.type === "leg") {
       const i = rows.indexOf(row), prev = rows[i - 1], next = rows[i + 1];
-      const b = readBrief(kit) as Record<string, any> | null;
       const keep = next?.type === "stop" ? next.nights : prev?.type === "stop" ? prev.nights : null;
-      refusal = await ask("find-options", { row_id: row.id, from: prev?.place, to: next?.place, date: for_dates, travellers: { adults: b?.adults ?? null, children_ages: b?.children_ages ?? [] }, keep_nights: keep, for_dates });
+      refusal = await stampThenAsk("find-options", { row_id: row.id, from: prev?.place, to: next?.place, date: for_dates, travellers: travellers(), keep_nights: keep, for_dates }, row, stamp, by);
     } else {
       const d = stopDates(rows, from, to)[row.id];
       const near = (readBrief(kit) as Record<string, any> | null)?.near;
       const prefs = parse<Record<string, any>>((kit.db.select({ prefs: route_rows.prefs }).from(route_rows).where(eq(route_rows.id, row.id)).get() as any)?.prefs, {});
-      refusal = await ask("find-stays", { row_id: row.id, place: row.place, check_in: d.from, check_out: d.to, ...(near && { near }), ...(prefs.parking != null && { parking: prefs.parking }), for_dates });
+      refusal = await stampThenAsk("find-stays", { row_id: row.id, place: row.place, check_in: d.from, check_out: d.to, ...(near && { near }), ...(prefs.parking != null && { parking: prefs.parking }), for_dates }, row, stamp, by);
     }
     if (refusal) return c.json(refusal.body, refusal.status as 502);
-    touch(row.id, { status, deadline_at: new Date(now().getTime() + ANSWER_DEADLINE_MIN * 60_000).toISOString() }, who((n) => c.req.header(n)).by);
     return c.json({ ok: true, status });
   });
 
@@ -204,8 +232,10 @@ export function routeRoutes(hono: Hono<any>, kit: Kit, deps: RouteDeps = {}) {
     const { rows, row } = rowOf(c.req.param("id"));
     if (!row) return c.json(no("There is no such row on the route.", 404).body, 404);
     if (row.status !== "options" && row.status !== "book") return c.json(no("This row has no options to choose from yet.").body, 409);
-    const option = (rowOptions(kit)[row.id] ?? []).find((o) => o.id === body?.candidate_id);
+    const option = (rowOptions(kit, rows)[row.id] ?? []).find((o) => o.id === body?.candidate_id);
     if (!option) return c.json(no("That option isn't one of this row's.", 404).body, 404);
+    if (option.stale) return c.json(no("That option is for other dates; find options again.").body, 409);
+    if (row.type === "stop" && blockedStay(rows, row.id)) return c.json(no("A stay is chosen once the legs around it are chosen.").body, 409);
     const w = who((n) => c.req.header(n));
     if (row.type === "stop") {
       kit.sqlite.transaction(() => {
@@ -222,16 +252,18 @@ export function routeRoutes(hono: Hono<any>, kit: Kit, deps: RouteDeps = {}) {
     // Clashes, a stop left with no night, and a trip end passed all need the person's yes; the trip end never moves unasked.
     const ask = needsConfirm(cs);
     if (ask.length && body?.confirm !== true) return c.json({ ok: false, needsConfirm: true, clashes: ask, chips: optionChips(cs) });
-    // A chosen stay whose nights moved: still to book goes back to book (its price was for the old nights); one being
-    // booked becomes a clash (what is being bought may not match the new dates); a booked one is never touched here.
+    // A chosen stay whose nights moved: still to book goes back to book (its price was for the old nights). A booked stay, or
+    // one being booked, is checked against what it was booked for by the one pass every route write runs (settleHeld).
     const moved = cs.flatMap((x) => (x.kind === "stay_to_recheck" ? [rows.find((r) => r.id === x.stopId)!] : []));
     const recheck = moved.filter((r) => r.status === "book" || r.status === "options").map((r) => r.id);
+    const stored = routeView(kit);
     kit.sqlite.transaction(() => {
       touch(row.id, { status: "book", chosen_id: option.id, depart_at: opt.depart_at, arrive_at: opt.arrive_at, mode: opt.mode, deadline_at: null }, w.by);
-      const hit = new Set(clashes.map((x) => x.booked.rowId).filter((id): id is string => !!id && id !== row.id));
-      for (const r of moved) if (r.status === "booking" || (r.status === "no_answer" && r.chosen_id)) hit.add(r.id);
+      // A booked leg this one misses is marked here; stays through settleHeld; an activity's clash stays on the days tab.
+      const hit = new Set(clashes.filter((x) => x.booked.kind === "leg").map((x) => x.booked.rowId).filter((id): id is string => !!id && id !== row.id));
       for (const id of hit) touch(id, { status: "clash" }, w.by);
       for (const id of recheck) touch(id, { status: "book", deadline_at: null }, w.by);
+      for (const id of settleHeld(kit, stored, w.by)) hit.add(id);
       logChange(kit, w.actor, { op: "choose", row: row.id, option: option.name, depart_at: opt.depart_at, arrive_at: opt.arrive_at, clashes: [...hit], stay_to_recheck: recheck }, w.by);
     })();
     return c.json({ ok: true, status: "book", recheck, warnings: cs.flatMap((x) => (x.kind === "warning" ? [x.say] : [])) });
@@ -245,12 +277,15 @@ export function routeRoutes(hono: Hono<any>, kit: Kit, deps: RouteDeps = {}) {
     const seller = typeof body?.seller === "string" ? body.seller.trim() : "";
     if (!seller) return c.json(no("Say which seller to book on.", 400).body, 400);
     const status = step(retryable(row), rows, { kind: "book" });
-    const option = (rowOptions(kit)[row.id] ?? []).find((o) => o.id === row.chosen_id);
+    const option = (rowOptions(kit, rows)[row.id] ?? []).find((o) => o.id === row.chosen_id);
     if (status === row.status || !option) return c.json(no("Choose an option before booking.").body, 409);
     const offer = option.offers.find((o) => sellerSite(o.site) === sellerSite(seller)) ?? option.offers[0];
-    const refusal = await ask("book", { row_id: row.id, candidate_id: option.id, seller, price: offer?.price_total ?? null });
+    // The dates the row has now: a stay's nights may have moved since its option was found, and the agent re-checks the price.
+    const span = row.type === "stop" ? spansNow(rows)[row.id] : undefined;
+    const dates = span ? { check_in: span.from, check_out: span.to, nights: span.nights } : { date: String(option.trip?.depart_at ?? "").slice(0, 10) || currentDates(rows, row) };
+    const stamp = { status, deadline_at: deadline(), ...(span && { held_dates: heldText(span) }) };
+    const refusal = await stampThenAsk("book", { row_id: row.id, candidate_id: option.id, seller, price: offer?.price_total ?? null, ...dates, travellers: travellers() }, row, stamp, who((n) => c.req.header(n)).by);
     if (refusal) return c.json(refusal.body, refusal.status as 502);
-    touch(row.id, { status, deadline_at: new Date(now().getTime() + ANSWER_DEADLINE_MIN * 60_000).toISOString() }, who((n) => c.req.header(n)).by);
     return c.json({ ok: true, status });
   });
 
@@ -266,8 +301,10 @@ export function routeRoutes(hono: Hono<any>, kit: Kit, deps: RouteDeps = {}) {
     const status = step(row.status === "no_answer" ? { ...row, status: "booking" } : row, rows, { kind: "booked", bookingId });
     if (status !== "done") return c.json(no("This row is not being booked.").body, 409);
     const w = who((n) => c.req.header(n));
+    // A stay holds the dates it was booked for: its booking's timeline entry when there is one, else the dates it has now.
+    const span = row.type === "stop" ? heldSpan(kit, { held_dates: null, booking_id: bookingId }) ?? spansNow(rows)[row.id] : undefined;
     kit.sqlite.transaction(() => {
-      touch(row.id, { status, booking_id: bookingId, deadline_at: null }, w.by);
+      touch(row.id, { status, booking_id: bookingId, deadline_at: null, ...(span && { held_dates: heldText(span) }) }, w.by);
       logChange(kit, w.actor, { op: "booked", row: row.id, place: row.place, booking_id: bookingId }, w.by);
     })();
     return c.json({ ok: true, status });
@@ -275,10 +312,19 @@ export function routeRoutes(hono: Hono<any>, kit: Kit, deps: RouteDeps = {}) {
 
   // Fix a clash: the agent works out what to change. The row leaves clash when it is booked again or changed.
   hono.post("/api/route/:id/fix", async (c) => {
-    const { row } = rowOf(c.req.param("id"));
+    const { rows, row } = rowOf(c.req.param("id"));
     if (!row) return c.json(no("There is no such row on the route.", 404).body, 404);
     if (row.status !== "clash") return c.json(no("This row has no clash to fix.").body, 409);
-    const refusal = await ask("fix-clash", { row_id: row.id });
+    // What was booked and what the trip has now, so the agent's new session starts from the dates.
+    let dates: Record<string, unknown>;
+    if (row.type === "stop") {
+      const held = heldSpan(kit, row), at = spansNow(rows)[row.id];
+      dates = { place: row.place, ...(held && { booked: { check_in: held.from, check_out: held.to } }), ...(at && { now: { check_in: at.from, check_out: at.to, nights: at.nights } }) };
+    } else {
+      const i = rows.indexOf(row);
+      dates = { from: rows[i - 1]?.place ?? null, to: rows[i + 1]?.place ?? null, booked: { depart_at: row.depart_at, arrive_at: row.arrive_at }, date: currentDates(rows, row) };
+    }
+    const refusal = await ask("fix-clash", { row_id: row.id, ...dates });
     if (refusal) return c.json(refusal.body, refusal.status as 502);
     return c.json({ ok: true, status: row.status });
   });
@@ -304,11 +350,14 @@ export function routeRoutes(hono: Hono<any>, kit: Kit, deps: RouteDeps = {}) {
       const ask = needsConfirm(all).filter((x) => x.kind !== "clash" || x.booked.rowId !== row.id);
       const clashes = ask.filter((x): x is Extract<Consequence, { kind: "clash" }> => x.kind === "clash");
       if (ask.length && body?.confirm !== true) return c.json({ ok: false, needsConfirm: true, clashes: ask });
-      hit = [...new Set(clashes.map((x) => x.booked.rowId).filter((id): id is string => !!id))];
+      // A booked leg is marked here; stays through settleHeld; an activity's clash stays on the days tab.
+      hit = [...new Set(clashes.filter((x) => x.booked.kind === "leg").map((x) => x.booked.rowId).filter((id): id is string => !!id))];
     }
+    const stored = routeView(kit);
     kit.sqlite.transaction(() => {
       touch(row.id, { status, chosen_id: null, deadline_at: null, ...(row.type === "leg" && { depart_at: null, arrive_at: null, mode: null }) }, w.by);
       for (const id of hit) touch(id, { status: "clash" }, w.by);
+      hit.push(...settleHeld(kit, stored, w.by));
       logChange(kit, w.actor, { op: "change", row: row.id, place: row.place, clashes: hit }, w.by);
     })();
     return c.json({ ok: true, status });

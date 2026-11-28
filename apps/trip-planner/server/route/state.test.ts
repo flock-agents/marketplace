@@ -38,6 +38,16 @@ describe("row states", () => {
     expect(nextStatus(row({ id: "s", type: "stop", status: "done" }), { kind: "nights_changed" }, ctx)).toBe("clash");
   });
 
+  it("nights_changed on a stay being booked becomes 'clash' (what is being bought no longer fits)", () => {
+    expect(nextStatus(row({ id: "s", type: "stop", status: "booking" }), { kind: "nights_changed" }, ctx)).toBe("clash");
+  });
+
+  it("dates_fit takes a booked stay out of clash; a clash with no booking stays", () => {
+    expect(nextStatus(row({ id: "s", type: "stop", status: "clash", booking_id: "b1" }), { kind: "dates_fit" }, ctx)).toBe("done");
+    expect(nextStatus(row({ id: "s", type: "stop", status: "clash" }), { kind: "dates_fit" }, ctx)).toBe("clash");
+    expect(nextStatus(row({ id: "s", type: "stop", status: "done", booking_id: "b1" }), { kind: "dates_fit" }, ctx)).toBe("done");
+  });
+
   it("options_added for other dates than currentDates leaves the row at 'todo'", () => {
     expect(nextStatus(at("todo"), { kind: "options_added", forDates: "2026-11-01|2" }, ctx)).toBe("todo");
   });

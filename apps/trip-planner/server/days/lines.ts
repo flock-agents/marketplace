@@ -29,7 +29,7 @@ export { toMin, fromMin };
 export type DayActivity = {
   id: string; name: string; kind?: string | null; lat?: number | null; lng?: number | null;
   day: string | null; start: string | null; end: string | null; duration_min?: number | null;
-  status?: string | null; booked?: string | null;
+  status?: string | null; booked?: string | null; stop_id?: string | null;
 };
 
 export type DayLinesInput = {
@@ -79,7 +79,8 @@ export function dayLines(inp: DayLinesInput): DayLine[] {
       events.push({ at: co, line: { type: "point", id: id("out"), time: fromMin(co), text: `Check out, ${stayName}`, icon: "bed" } });
       events.push({ at: dep, line: { type: "point", id: id("dep"), time: fromMin(dep), text: "Depart", icon: "depart" } });
     }
-    for (const a of inp.activities.filter((x) => x.day === d && x.start)) {
+    // An activity with its own stop shows only there (a travel day is in two cities); one without, by its day.
+    for (const a of inp.activities.filter((x) => x.day === d && x.start && (!x.stop_id || x.stop_id === inp.stopId))) {
       const s = toMin(a.start!), e = a.end ? toMin(a.end) : s + (a.duration_min ?? 90);
       events.push({ at: s, end: e, point: a.lat != null && a.lng != null ? { lat: a.lat, lng: a.lng } : undefined,
         line: { type: "activity", id: a.id, time: a.start!, end: fromMin(e), title: a.name, ...(a.kind && { kind: a.kind }), state: a.status === "suggested" ? "suggested" : "set", ...(a.booked && { booked: a.booked }) } });

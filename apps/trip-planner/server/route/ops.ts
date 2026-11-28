@@ -6,7 +6,7 @@ import type { Kit } from "@flock/app-kit";
 import { route_rows, change_log } from "../db/schema";
 import type { Route } from "../search/ops";
 import type { RouteRow } from "./types";
-import { nextStatus } from "./state";
+import { holdsBooking, settleHeld } from "./held";
 
 type Db = Pick<Kit, "db" | "emitChange">;
 type Refused = { ok: false; say: string };
@@ -19,6 +19,7 @@ export const ROUTE_ROUTES: Record<string, Route> = {
     return { method: "POST", path: `/api/route/${encodeURIComponent(p.row_id)}/booked`, body: { booking_id: p.booking_id } };
   },
   changes_since: (p) => ({ method: "GET", path: `/api/route/changes?since=${encodeURIComponent(typeof p.at === "string" ? p.at : "")}` }),
+  get_route: () => ({ method: "GET", path: "/api/route" }),
 };
 
 const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Dates are YYYY-MM-DD.");
@@ -67,8 +68,7 @@ const insertRow = (kit: Db, seq: number, r: Partial<RouteRow>, by: string) => {
   return row.id;
 };
 
-const BOOKED_STATES = ["done", "booking", "clash"];
-const heldBooking = (r: { booking_id?: string | null; status: string }) => !!r.booking_id || BOOKED_STATES.includes(r.status);
+const heldBooking = holdsBooking;
 const same = (a: string | null | undefined, b: string | null | undefined) => (a ?? "").trim().toLowerCase() === (b ?? "").trim().toLowerCase();
 
 /**
@@ -125,16 +125,14 @@ export function setRouteIn(kit: Db & Pick<Kit, "sqlite">, input: unknown, actor:
     const seq = i + 1;
     if (!o) { insertRow(kit, seq, w as Partial<RouteRow>, by); return; }
     const patch: Record<string, unknown> = { seq, place: w.place };
-    if (w.type === "stop") {
-      patch.nights = w.nights;
-      // A booked stay whose nights changed no longer fits what was booked: the status machine marks it.
-      if (o.nights !== w.nights) patch.status = nextStatus({ ...o } as RouteRow, { kind: "nights_changed" }, { currentDates: "" });
-    }
+    if (w.type === "stop") patch.nights = w.nights;
     if (w.type === "start") patch.depart_at = w.depart_at;
     if (w.type === "end") patch.arrive_at = w.arrive_at;
     kit.sqlite.prepare(`UPDATE route_rows SET ${Object.keys(patch).map((k) => `${k} = ?`).join(", ")}, updated_at = ?, updated_by = ? WHERE id = ?`).run(...Object.values(patch) as any[], now, by, o.id);
     kit.emitChange("route_rows", o.id, "update", by);
   });
+  // A booked stay whose dates moved (a new start, other nights before it) no longer fits what was booked.
+  settleHeld(kit, old.map(({ prefs: _p, ...r }) => r as RouteRow), by);
   if (opts.log !== false) logChange(kit, actor, { op: "set_route", places: stops.map((s) => s.place), start: start.date, end: end.date }, by);
   return { ok: true, said: `Route saved: ${places.join(" → ")}.` };
 }
@@ -167,16 +165,22 @@ export function changeRoute(kit: Db & Pick<Kit, "sqlite">, input: unknown, actor
     kit.sqlite.prepare(`UPDATE route_rows SET ${Object.keys(patch).map((k) => `${k} = ?`).join(", ")}, updated_at = ?, updated_by = ? WHERE id = ?`).run(...Object.values(patch) as any[], new Date().toISOString(), by, id);
     kit.emitChange("route_rows", id, "update", by);
   };
-  // A leg that changes what it joins starts over: its choice was for another journey.
-  const reset = { depart_at: null, arrive_at: null, mode: null, status: "todo", chosen_id: null };
-  const resettable = (leg: RouteRow): Refused | null => leg.booking_id ? { ok: false, say: `The leg after ${rows[rows.indexOf(leg) - 1]?.place} is booked, so it cannot be split or joined here; ask the person.` } : null;
+  // A leg that changes what it joins starts over: its choice was for another journey, and so were its options.
+  const resetLeg = (id: string) => {
+    touch(id, { depart_at: null, arrive_at: null, mode: null, status: "todo", chosen_id: null, deadline_at: null });
+    kit.sqlite.prepare("UPDATE candidates SET stale = 1 WHERE row_id = ?").run(id);
+  };
+  const resettable = (leg: RouteRow): Refused | null => heldBooking(leg) ? { ok: false, say: `The leg after ${rows[rows.indexOf(leg) - 1]?.place} is booked or being booked, so it cannot be split or joined here; ask the person.` } : null;
 
   if (c.op === "set_nights") {
     const s = find(rows, c.stop); if (refused(s)) return s;
     if (s.type !== "stop") return { ok: false, say: `${c.stop} is not a stop.` };
+    // Planned nights are pinned, and a chosen leg moves only its two stops: with both legs chosen the nights are the legs'.
+    const at = rows.indexOf(s), legIn = rows[at - 1], legOut = rows[at + 1];
+    if (legIn?.type === "leg" && legIn.arrive_at && legOut?.type === "leg" && legOut.depart_at) return { ok: false, say: `${s.place}'s nights come from its chosen legs; change a leg to change them.` };
     const over = overrun(stops.map((x) => x.id === s.id ? { ...x, nights: c.nights } : x), tripStart, tripEnd);
     if (over) return over;
-    kit.sqlite.transaction(() => { touch(s.id, { nights: c.nights }); logChange(kit, actor, { op: "set_nights", place: s.place, from: s.nights, to: c.nights }, by); })();
+    kit.sqlite.transaction(() => { touch(s.id, { nights: c.nights }); settleHeld(kit, rows, by); logChange(kit, actor, { op: "set_nights", place: s.place, from: s.nights, to: c.nights }, by); })();
     return { ok: true, said: `${s.place} is ${c.nights} night${c.nights === 1 ? "" : "s"}.` };
   }
 
@@ -191,9 +195,10 @@ export function changeRoute(kit: Db & Pick<Kit, "sqlite">, input: unknown, actor
     kit.sqlite.transaction(() => {
       // Everything after the split leg moves down two places, then the new stop and its leg go in after the old leg.
       for (const r of rows.slice(at + 2).reverse()) touch(r.id, { seq: r.seq + 2 });
-      touch(leg.id, reset);
+      resetLeg(leg.id);
       insertRow(kit, leg.seq + 1, { type: "stop", place: c.place, nights: c.nights }, by);
       insertRow(kit, leg.seq + 2, { type: "leg" }, by);
+      settleHeld(kit, rows, by);
       logChange(kit, actor, { op: "add_stop", place: c.place, nights: c.nights, after: anchor.place }, by);
     })();
     return { ok: true, said: `Added ${c.place}, ${c.nights} night${c.nights === 1 ? "" : "s"}, after ${anchor.place}.` };
@@ -201,14 +206,15 @@ export function changeRoute(kit: Db & Pick<Kit, "sqlite">, input: unknown, actor
 
   const s = find(rows, c.stop); if (refused(s)) return s;
   if (s.type !== "stop") return { ok: false, say: `${c.stop} is not a stop.` };
-  if (s.booking_id) return { ok: false, say: `${s.place} has a booking, so it cannot be removed here; ask the person.` };
+  if (heldBooking(s)) return { ok: false, say: `${s.place} has a booking or is being booked, so it cannot be removed here; ask the person.` };
   const at = rows.indexOf(s), before = rows[at - 1], after = rows[at + 1];
   const blocked = resettable(before) ?? resettable(after); if (blocked) return blocked;
   kit.sqlite.transaction(() => {
     kit.sqlite.prepare("DELETE FROM route_rows WHERE id IN (?, ?)").run(s.id, after.id);
     kit.emitChange("route_rows", s.id, "delete", by); kit.emitChange("route_rows", after.id, "delete", by);
-    touch(before.id, reset);
+    resetLeg(before.id);
     for (const r of rows.slice(at + 2)) touch(r.id, { seq: r.seq - 2 });
+    settleHeld(kit, rows, by);
     logChange(kit, actor, { op: "remove_stop", place: s.place, nights: s.nights }, by);
   })();
   return { ok: true, said: `Removed ${s.place}.` };

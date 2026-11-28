@@ -180,7 +180,7 @@ describe("route table and ops", () => {
       const { ops, ctx, route } = await setup();
       const r = await ops.set_route({ ...PARIS, stops: [PARIS.stops[0], { place: "Lyon", nights: 1 }, PARIS.stops[1], PARIS.stops[2]] } as any, ctx) as any;
       expect(r.ok).toBe(true);
-      expect(await parisState(route)).toEqual([["done", "bk-first"], ["todo", null]]);
+      expect(await parisState(route)).toEqual([["done", "bk-first"], ["later", null]]);
     });
   });
 });

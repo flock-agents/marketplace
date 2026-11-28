@@ -22,7 +22,10 @@ export function nextStatus(row: RouteRow, event: RowEvent, ctx: { currentDates: 
       // A clash ends when the agent records the row booked again (after fix-clash).
       return s === "booking" || s === "clash" ? "done" : s;
     case "nights_changed":
-      return s === "done" ? "clash" : s;
+      // Booked, or being booked: what is (being) bought no longer matches. To book stays to book (the agent re-checks the price).
+      return s === "done" || s === "booking" ? "clash" : s;
+    case "dates_fit":
+      return s === "clash" && !!row.booking_id ? "done" : s;
     case "timeout":
       return s === "searching" || s === "booking" ? "no_answer" : s;
   }

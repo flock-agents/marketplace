@@ -72,7 +72,7 @@ function migrate(kit: Db): Migrated {
     kit.sqlite.prepare(`UPDATE route_rows SET ${Object.keys(patch).map((k) => `${k} = ?`).join(", ")}, updated_at = ?, updated_by = ? WHERE id = ?`).run(...Object.values(patch) as any[], new Date().toISOString(), BY, id);
     kit.emitChange("route_rows", id, "update", BY);
   };
-  const held = new Set<string>();
+  const held = new Set<string>(), withOptions = new Set<string>();
   let booked = 0;
   {
     // The old stay options go to the stop for the same place (the only stop, on most copies).
@@ -81,6 +81,7 @@ function migrate(kit: Db): Migrated {
       if (!stop) continue;
       kit.sqlite.prepare("UPDATE candidates SET row_id = ?, for_dates = ?, stale = 0 WHERE id = ?").run(stop.id, `${spans[stop.id].from}|${spans[stop.id].nights}`, c.id);
       kit.emitChange("candidates", c.id, "update", BY);
+      withOptions.add(stop.id);
     }
     for (const e of entries) {
       if (!e.booking_id) continue;
@@ -97,6 +98,8 @@ function migrate(kit: Db): Migrated {
         booked++;
       }
     }
+    // A stop given the old options shows them (options), unless its stay is booked; one waiting on its legs reads later on GET.
+    for (const id of withOptions) if (!held.has(id)) touch(id, { status: "options" });
     logChange(kit, "agent", { op: "migrated", places: places.map((p) => p.place), start: startDate, end: endDate }, BY);
   }
   return { migrated: true, stops: places.map((p) => p.place), booked };

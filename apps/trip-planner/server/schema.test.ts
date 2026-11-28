@@ -54,7 +54,7 @@ describe("the manifest", () => {
   });
   it("declares every intent the server sends", () => {
     const code = sources(join(root, "server")).map((f) => readFileSync(f, "utf8")).join("\n");
-    const sent = new Set([...code.matchAll(/\bask\("([a-z-]+)"/g), ...code.matchAll(/_INTENT = "([a-z-]+)"/g)].map((m) => m[1]));
+    const sent = new Set([...code.matchAll(/\b(?:ask|stampThenAsk)\("([a-z-]+)"/g), ...code.matchAll(/_INTENT = "([a-z-]+)"/g)].map((m) => m[1]));
     const declared = app.agentInterface.intents.map((i: { name: string }) => i.name);
     expect([...sent].sort()).toEqual(expect.arrayContaining(["find-options", "find-stays", "book", "fix-clash", "ideas", "swap", "fit-in", "search-site", "tell-person"]));
     for (const n of sent) expect(declared).toContain(n);

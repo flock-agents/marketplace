@@ -94,4 +94,5 @@ export const activities = sqliteTable("activities", {
   booking_at: text("booking_at"),                       // ISO time the person asked for it to be booked; set while the agent is booking
   booking_seller: text("booking_seller"),
   booking_id: text("booking_id"),                       // the booking that holds it, once booked
+  stop_id: text("stop_id"),                             // the route stop it belongs to (a travel day is in two cities); null: by its day
 });

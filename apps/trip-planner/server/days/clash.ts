@@ -4,6 +4,11 @@ import { consequences } from "../route/deps";
 import { tripSpan } from "../route/nights";
 import { bookedItems } from "../route/routes";
 import { routeRowsOf } from "./data";
+import { spansOf } from "../route/held";
+import { activities } from "../search/schema";
+import { and, isNotNull } from "drizzle-orm";
+
+const sayDay = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" }).replace(",", "");
 
 export type ActivityClash = { say: string; /** the stops either side of the leg whose times cause it */ stopIds: string[] };
 
@@ -14,8 +19,7 @@ export function activityClashes(kit: Kit): Map<string, ActivityClash> {
     const rows = routeRowsOf(kit);
     const { to } = tripSpan(rows);
     if (!to) return out;
-    if (!bookedItems(kit, rows).some((b) => b.kind === "activity")) return out;
-    rows.forEach((l, i) => {
+    if (bookedItems(kit, rows).some((b) => b.kind === "activity")) rows.forEach((l, i) => {
       if (l.type !== "leg" || !l.depart_at || !l.arrive_at || !l.mode) return;
       try {
         // The route's question, asked of what is now: with this leg's times as the option, against the plan before it (its times let go).
@@ -28,6 +32,14 @@ export function activityClashes(kit: Kit): Map<string, ActivityClash> {
         }
       } catch { /* a leg that cannot be checked shows no clash */ }
     });
+    // A booked activity with its own stop whose day that stop no longer has (its nights or the trip start moved, with no
+    // leg chosen to say so): the same words as the route's day_gone.
+    const spans = spansOf(rows);
+    for (const a of kit.db.select().from(activities).where(and(isNotNull(activities.booked), isNotNull(activities.stop_id))).all() as any[]) {
+      const s = spans[a.stop_id];
+      if (out.has(a.id) || !a.day || a.status === "rejected" || !s || (a.day >= s.from && a.day <= s.to)) continue;
+      out.set(a.id, { say: `${a.name} is booked ${sayDay(a.day)}${a.start ? ` ${a.start}` : ""}`, stopIds: [a.stop_id] });
+    }
   } catch { /* the days still show without clashes */ }
   return out;
 }

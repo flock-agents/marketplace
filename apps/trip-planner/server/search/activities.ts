@@ -73,8 +73,8 @@ export async function addActivitySuggestions(kit: Db, deps: Pick<ActivityDeps, "
       }
     }
     const row = kit.db.insert(activities).values({ name, place: place ?? null, why, lat: geo?.lat ?? null, lng: geo?.lng ?? null, source: "agent", status: "suggested", updated_by: by,
-      duration_min: duration_min ?? null, opening: opening ? JSON.stringify(opening) : null, ticket: ticket ?? null, offers: offers?.length ? JSON.stringify(offers) : null, day: at?.day ?? null, start: at?.start ?? null, end: at?.end ?? null }).returning().get() as { id: string };
-    if (at) onList.push({ id: row.id, name, lat: geo?.lat ?? null, lng: geo?.lng ?? null, duration_min: duration_min ?? null, status: "suggested", ...at });
+      duration_min: duration_min ?? null, opening: opening ? JSON.stringify(opening) : null, ticket: ticket ?? null, offers: offers?.length ? JSON.stringify(offers) : null, day: at?.day ?? null, start: at?.start ?? null, end: at?.end ?? null, stop_id: stop?.stop.id ?? null } as any).returning().get() as { id: string };
+    if (at) onList.push({ id: row.id, name, lat: geo?.lat ?? null, lng: geo?.lng ?? null, duration_min: duration_min ?? null, status: "suggested", stop_id: stop?.stop.id ?? null, ...at });
     kit.emitChange("activities", row.id, "insert", by);
     added++;
   }

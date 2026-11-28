@@ -8,6 +8,7 @@ import { searchRoutes, type SearchDeps } from "./search/routes";
 import { routeRoutes } from "./route/routes";
 import { daysRoutes } from "./days/routes";
 import { migrateOldCopy } from "./route/migrate";
+import { backfillActivityStops } from "./days/data";
 import { finishDueRuns } from "./search/gather";
 import * as schema from "./db/schema";
 import { seed } from "./db/seed";
@@ -18,6 +19,8 @@ const flock = createFlockApp({ ops: agentOps(() => flock.hono) });
 const kit = await mountKit(flock, { schema, seed, settings: SETTINGS, privateTables: PRIVATE_TABLES, serverColumns: SERVER_COLUMNS });
 // A copy installed before the route (0.2.0 and earlier) gets its route from its old stops, once, right after the kit's schema push.
 migrateOldCopy(kit);
+// Things to do placed before each kept its stop get one where their day tells it (a travel day with no times stays as it was).
+try { backfillActivityStops(kit); } catch (e) { console.warn("[trip-planner] giving activities their stop failed:", (e as Error).message); }
 const geo = createGeocoder({ db: kit.db });
 mountRoutes(flock.hono, kit, geo);
 resolveInBackground(kit, geo); // pins any stop still without coordinates; the sample trip is already exact, so this does nothing there

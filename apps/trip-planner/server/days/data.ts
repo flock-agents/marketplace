@@ -1,5 +1,5 @@
 // What the days code needs from the database: one stop's span, its stay, and the city's activities by day.
-import { asc, eq } from "drizzle-orm";
+import { and, asc, eq, isNotNull, isNull } from "drizzle-orm";
 import type { Kit } from "@flock/app-kit";
 import { route_rows } from "../db/schema";
 import { candidates, activities } from "../search/schema";
@@ -11,7 +11,7 @@ type Db = Pick<Kit, "db">;
 const DAY = 86_400_000;
 const addDays = (d: string, n: number) => new Date(Date.parse(`${d}T00:00:00Z`) + n * DAY).toISOString().slice(0, 10);
 
-export type ActivityRow = PlaceActivity & { place?: string | null; why?: string | null; kind?: string | null };
+export type ActivityRow = PlaceActivity & { place?: string | null; why?: string | null; kind?: string | null; stop_id?: string | null };
 
 export const routeRowsOf = (kit: Db): RouteRow[] =>
   (kit.db.select().from(route_rows).orderBy(asc(route_rows.seq)).all() as any[]).map(({ prefs: _p, ...r }) => r as RouteRow);
@@ -51,3 +51,41 @@ export function stopOfDay(kit: Db, day: string): StopData | null {
 /** The timed activities on one day, and the same for the stop's other days (for an offer on another day). */
 export const itemsOn = (all: ActivityRow[], day: string) => all.filter((a) => a.day === day && a.start);
 export const otherDaysOf = (all: ActivityRow[], days: string[], not: string): OtherDay[] => days.filter((d) => d !== not).map((d) => ({ day: d, items: itemsOn(all, d) }));
+
+const clockOf = (iso: string | null | undefined) => (iso && iso.length > 10 ? iso.slice(11, 16) : null);
+
+/**
+ * The stop an activity on `day` at `start` belongs to: `prefer` when its days hold the day; else the only stop whose days
+ * hold it. A travel day is in two stops: before the leg's departure it is the earlier stop's, from its arrival the later
+ * one's; with no times to tell, null.
+ */
+export function stopForActivity(kit: Db, day: string, start: string | null, prefer: string | null): string | null {
+  const rows = routeRowsOf(kit);
+  const { from, to } = tripSpan(rows);
+  if (!from || !to) return prefer;
+  const spans = stopDates(rows, from, to);
+  const holding = rows.filter((r) => r.type === "stop" && spans[r.id] && day >= spans[r.id].from && day <= spans[r.id].to);
+  if (prefer && holding.some((r) => r.id === prefer)) return prefer;
+  if (holding.length === 1) return holding[0].id;
+  if (holding.length !== 2 || !start) return null;
+  const leg = rows[rows.indexOf(holding[0]) + 1];
+  if (leg?.type !== "leg") return null;
+  const dep = leg.depart_at?.slice(0, 10) === day ? clockOf(leg.depart_at) : null;
+  const arr = leg.arrive_at?.slice(0, 10) === day ? clockOf(leg.arrive_at) : null;
+  if (dep && start < dep) return holding[0].id;
+  if (arr && start >= arr) return holding[1].id;
+  return null;
+}
+
+/** Placed activities from before stops were stored get their stop where the day tells it without doubt. Run at app start. */
+export function backfillActivityStops(kit: Pick<Kit, "db" | "emitChange">): number {
+  let n = 0;
+  for (const a of kit.db.select().from(activities).where(and(isNull(activities.stop_id), isNotNull(activities.day))).all() as any[]) {
+    const stopId = stopForActivity(kit, a.day, a.start ?? null, null);
+    if (!stopId) continue;
+    kit.db.update(activities).set({ stop_id: stopId } as any).where(eq(activities.id, a.id)).run();
+    kit.emitChange("activities", a.id, "update", "app:backfill");
+    n++;
+  }
+  return n;
+}

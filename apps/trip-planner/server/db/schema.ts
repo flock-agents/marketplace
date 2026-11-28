@@ -85,6 +85,7 @@ export const route_rows = sqliteTable("route_rows", {
   booking_id: text("booking_id"),
   prefs: text("prefs"),
   deadline_at: text("deadline_at"),                   // ISO: when the agent's answer to find or book is due
+  held_dates: text("held_dates"),                     // "from|to": the dates a stay was booked (or sent to be booked) for
 });
 
 /** What changed on the route and who changed it, for the agent to read on its next turn. actor is person | agent; what is JSON { op, ... }. Private: written by the route routes. */

@@ -4,6 +4,7 @@ import { join } from "path";
 import { tmpdir } from "os";
 import { Hono } from "hono";
 import { mountKit } from "@flock/app-kit";
+import { eq } from "drizzle-orm";
 import * as schema from "../db/schema";
 import { SETTINGS, PRIVATE_TABLES, SERVER_COLUMNS } from "../db/constants";
 import { migrateOldCopy } from "./migrate";
@@ -46,7 +47,8 @@ describe("migrating an installed copy to the route", () => {
     const opts = db.select().from(schema.candidates).all() as any[];
     expect(opts.every((c) => c.row_id === rows[2].id && c.for_dates === "2026-12-10|6")).toBe(true);
     // The route is a normal route: a person's change goes through the usual code.
-    expect(changeRoute(kit as any, { op: "set_nights", stop: "Varkala", nights: 5 }, "agent", "t").ok).toBe(true);
+    // Both its flights are booked, so Varkala's nights are theirs.
+    expect(changeRoute(kit as any, { op: "set_nights", stop: "Varkala", nights: 5 }, "agent", "t")).toEqual({ ok: false, say: "Varkala's nights come from its chosen legs; change a leg to change them." });
   });
   it("running the migration twice changes nothing the second time", async () => {
     const { kit, db } = await oldCopy();
@@ -86,5 +88,21 @@ describe("migrating an installed copy to the route", () => {
     expect((db.select().from(schema.change_log).all() as any[]).length).toBe(0);
     expect(migrateOldCopy(kit as any)).toMatchObject({ migrated: true, booked: 3 });
     expect(routeView(kit as any)).toHaveLength(5);
+  });
+});
+
+describe("finding 10: migrated stay options can be seen", () => {
+  it("a stop given the old options and no booked stay is in options, and its options are current", async () => {
+    const { kit, db } = await oldCopy();
+    // No booked stay: only the flights are booked.
+    db.update(schema.stops).set({ booking_id: null }).where(eq(schema.stops.kind, "stay")).run();
+    expect(migrateOldCopy(kit as any)).toMatchObject({ migrated: true, booked: 2 });
+    const stop = routeView(kit as any).find((r) => r.type === "stop")!;
+    expect(stop.status).toBe("options");
+  });
+  it("a booked stay keeps done when the old options attach to it", async () => {
+    const { kit } = await oldCopy();
+    migrateOldCopy(kit as any);
+    expect(routeView(kit as any).find((r) => r.type === "stop")!.status).toBe("done");
   });
 });
