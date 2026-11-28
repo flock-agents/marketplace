@@ -82,4 +82,13 @@ export const activities = sqliteTable("activities", {
   why: text("why"),
   source: text("source"),                               // family | agent
   status: text("status").notNull().default("suggested"), // suggested | approved | rejected
+  // Where it sits in the days. All nullable, so the schema push adds them to existing copies.
+  day: text("day"),                                     // YYYY-MM-DD
+  start: text("start"),                                 // HH:MM
+  end: text("end"),
+  duration_min: integer("duration_min"),
+  opening: text("opening"),                             // JSON: { mon: ["09:00","17:00"] | null, ... }; missing = unknown
+  ticket: text("ticket"),                               // none | timed | sells_out
+  state: text("state"),                                 // suggested | kept
+  booked: text("booked"),                               // "2 tickets · €45"
 });
