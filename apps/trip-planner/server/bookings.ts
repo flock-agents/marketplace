@@ -4,6 +4,7 @@ import { eq, inArray } from "drizzle-orm";
 import type { Kit } from "@flock/app-kit";
 import { bookings, status_checks, stops, BOOKING_KINDS, BOOKING_STATUSES, BOOKING_SOURCES } from "./db/schema";
 import { dMon, hhmm } from "./format";
+import { cityOf } from "./route/place-names";
 
 const realDate = (s: string) => {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s);
@@ -146,7 +147,8 @@ function body(b: BookingInput): string {
   return `${b.provider} (ref ${ref})`;
 }
 
-/** The town of a stay: the text after the last comma of its address, else (for travel) where the first leg ends. */
+/** The town of a stay: the text after the last comma of its address, else (for travel) where the first leg ends (its city when
+ *  that is a code the place table knows: "BUD" is Budapest). */
 function townOf(b: BookingInput): string | null {
   if (b.stay?.address?.includes(",")) return b.stay.address.slice(b.stay.address.lastIndexOf(",") + 1).trim() || null;
   return b.legs?.[0]?.to || null;
@@ -229,7 +231,7 @@ export function importBooking(kit: Kit, input: unknown, by: string): ImportResul
     count = fresh.length;
     said = `${known ? "Updated" : "Added"} ${body(b)}.`;
     // The trip's town, when the person has not named one: where the first stay is, else where the first leg ends.
-    if (!kit.settings.get<string>("destination")) { const town = townOf(b); if (town) kit.settings.learn("destination", town); }
+    if (!kit.settings.get<string>("destination")) { const town = townOf(b); if (town) kit.settings.learn("destination", cityOf(town)); }
   })();
   for (const w of written) kit.emitChange(w.table, w.id, w.op, by);
   return { ok: true, booking_id: bookingId, stops: count, said, linked: [] };

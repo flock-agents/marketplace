@@ -60,9 +60,16 @@ function legTitle(b: Booking, city: string, numbers: string[]): string {
   return named ? `${what} to ${city}, ${named}` : `${what} to ${city}`;
 }
 
+/** An item's ref, keyed by what was booked, never by the route row holding it: a re-link or a route edit keeps the ref, so
+ *  Family Calendar keeps one event. `part` is the journey's index in its booking (0 the way out, 1 the way back) or "stay". */
+export const bookingRef = (appId: string, bookingId: string, part: number | "stay") => `trip:${appId}:booking:${bookingId}:${part}`;
+export const activityRef = (appId: string, activityId: string) => `trip:${appId}:activity:${activityId}`;
+/** A flight or train number Email Desk would find: letters and digits ("LH763", "RJ1041"); a bare "763" never matches a mail. */
+const matchable = (kind: string) => (n: string) => kind !== "flight" || /[A-Z]/.test(n);
+
 /**
- * The trip's calendar items: one per booked route row (its booking's journey on the row's held day, or its stay) and one per
- * booked activity. A row whose booking is cancelled is an item with cancelled: true. Reads only.
+ * The trip's calendar items: one per booking part a route row holds (the journey on the row's held day, or the stay) and one
+ * per booked activity. A part whose booking is cancelled is an item with cancelled: true. Reads only.
  */
 export function itemsForTrip(kit: Kit, appId: string): ImportItem[] {
   const rows = kit.db.select().from(route_rows).orderBy(asc(route_rows.seq)).all() as any[];
@@ -84,11 +91,10 @@ export function itemsForTrip(kit: Kit, appId: string): ImportItem[] {
     const b = byId.get(r.booking_id);
     if (!b) continue;
     const entries = entriesOf(b);
-    const ref = `trip:${appId}:${r.id}`;
     if (r.type === "stop") {
       const e = entries.find((x) => x.kind === "stay");
       if (!e) continue;
-      out.push(compact({ ref, match: uniq([bare(b.ref)]), ...head(b), title: `Stay at ${e.title}`, date: e.day, end_date: e.end_day,
+      out.push(compact({ ref: bookingRef(appId, b.id, "stay"), match: uniq([bare(b.ref)]), ...head(b), title: `Stay at ${e.title}`, date: e.day, end_date: e.end_day,
         start_time: e.time, location: e.place }));
       continue;
     }
@@ -102,15 +108,17 @@ export function itemsForTrip(kit: Kit, appId: string): ImportItem[] {
     const numbers = j.map((e) => e.number).filter((n): n is string => !!n);
     const endDay = last.end_day ?? last.day;
     const other = endDay !== first.day;
-    out.push(compact({ ref, match: uniq([bare(b.ref), ...numbers.map(bare)]), ...head(b), title: legTitle(b, city, numbers), date: first.day,
+    out.push(compact({ ref: bookingRef(appId, b.id, all.indexOf(j)), match: uniq([bare(b.ref), ...numbers.map(bare).filter(matchable(b.kind))]), ...head(b), title: legTitle(b, city, numbers), date: first.day,
       start_time: first.time, ...(other && { end_date: endDay }), ...(last.end_time && (other || last.end_time !== first.time) && { end_time: last.end_time }),
       location: first.place }));
   }
   for (const a of acts) {
     const b = byId.get(a.booking_id);
     if (!b || !a.day || !a.booked || a.status === "rejected") continue;
-    out.push(compact({ ref: `trip:${appId}:act:${a.id}`, match: uniq([bare(b.ref)]), ...head(b), title: a.name, date: a.day,
-      start_time: a.start, end_time: a.end, location: a.place, changed_at: zoned(b.updated_at) ?? zoned(a.updated_at) }));
+    // Its time changes with the activity too: the later of the booking's and the activity's own update.
+    const changed = [zoned(b.updated_at), zoned(a.updated_at)].filter((x): x is string => !!x).sort().pop();
+    out.push(compact({ ref: activityRef(appId, a.id), match: uniq([bare(b.ref)]), ...head(b), title: a.name, date: a.day,
+      start_time: a.start, end_time: a.end, location: a.place, changed_at: changed }));
   }
   return out;
 }
@@ -133,8 +141,9 @@ function batches(head: Omit<ImportPayload, "items">, items: ImportItem[]): Impor
 }
 
 /**
- * Brings the outbox up to date with the trip and sends what changed. An item no longer on the trip (its booking cancelled, so
- * its row opened again, or the booking removed) goes as cancelled once it had been sent; one never sent is dropped. Never throws.
+ * Brings the outbox up to date with the trip and sends what changed. An item no longer on the trip goes as cancelled only when
+ * its booking is cancelled or removed (and it had been sent); otherwise (a route edit let go of it) its outbox row is dropped
+ * and the event stays on the calendar. Outbox rows keyed the pre-release way (by route row) are dropped too. Never throws.
  */
 export async function pushTrip(kit: Kit, family: FamilyPush | undefined, appId: string): Promise<{ sent: number; waiting: number }> {
   try {
@@ -150,18 +159,27 @@ export async function pushTrip(kit: Kit, family: FamilyPush | undefined, appId: 
     kit.sqlite.transaction(() => {
       const live = new Set(items.map((i) => i.ref));
       for (const it of items) keep(it);
+      const drop = (ref: string) => kit.db.delete(calendar_pushes).where(eq(calendar_pushes.ref, ref)).run();
+      const allBookings = kit.db.select().from(bookings).all() as Booking[];
+      const bookingOf = (ref: string, was: ImportItem): Booking | undefined => {
+        const id = ref.slice(`trip:${appId}:booking:`.length).replace(/:[^:]*$/, "");
+        if (ref.startsWith(`trip:${appId}:booking:`)) return allBookings.find((b) => b.id === id);
+        const act = kit.db.select().from(activities).where(eq(activities.id, ref.slice(`trip:${appId}:activity:`.length))).get() as any;
+        return allBookings.find((b) => (act?.booking_id ? b.id === act.booking_id : bare(b.ref) === was.match[0]));
+      };
       for (const o of known.values()) {
         if (live.has(o.ref)) continue;
+        if (!o.ref.startsWith(`trip:${appId}:booking:`) && !o.ref.startsWith(`trip:${appId}:activity:`)) { drop(o.ref); continue; }
         const was = parse(o.item);
         if (!was || was.cancelled) continue;
-        if (!o.sent_hash) { kit.db.delete(calendar_pushes).where(eq(calendar_pushes.ref, o.ref)).run(); continue; }
-        // When it was cancelled: the cancelled booking's own update time when it is still there, else now.
-        const gone = (kit.db.select().from(bookings).where(eq(bookings.status, "cancelled")).all() as Booking[]).find((b) => bare(b.ref) === was.match[0]);
-        keep({ ...was, cancelled: true, changed_at: zoned(gone?.updated_at) ?? now });
+        const b = bookingOf(o.ref, was);
+        // Its booking still holds: nothing to take off the calendar.
+        if (!o.sent_hash || (b && b.status !== "cancelled")) { drop(o.ref); continue; }
+        keep({ ...was, cancelled: true, changed_at: zoned(b?.updated_at) ?? now });
       }
     })();
 
-    const due = (kit.db.select().from(calendar_pushes).all() as (typeof calendar_pushes.$inferSelect)[])
+    const due = (kit.db.select().from(calendar_pushes).orderBy(asc(calendar_pushes.changed_at), asc(calendar_pushes.ref)).all() as (typeof calendar_pushes.$inferSelect)[])
       .map((o) => ({ o, it: parse(o.item) })).filter((x): x is { o: typeof x.o; it: ImportItem } => !!x.it && hashOf(x.it) !== x.o.sent_hash);
     if (!due.length) return { sent: 0, waiting: 0 };
     const mark = (ref: string, patch: { sent_hash?: string | null; last_error: string | null }) =>

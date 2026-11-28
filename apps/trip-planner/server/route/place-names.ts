@@ -33,6 +33,14 @@ function groupOf(name: string): number {
   return ALIASES.findIndex((g) => g.some((a) => a === n || (a.length >= 4 && padded.includes(` ${a} `))));
 }
 
+/** A code the table knows ("BUD", "ndls") as its city ("Budapest"); any other name as given. Only a whole-name match counts. */
+export function cityOf(name: string): string {
+  const n = norm(name);
+  const g = ALIASES.findIndex((grp) => grp.includes(n));
+  if (g < 0 || ALIASES[g][0] === n) return name;
+  return ALIASES[g][0].replace(/\b[a-z]/g, (c) => c.toUpperCase());
+}
+
 export type Point = { lat: number; lng: number };
 export const NEAR_KM = 60;
 
