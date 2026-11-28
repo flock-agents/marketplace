@@ -8,8 +8,9 @@ import { activities } from "../search/schema";
 import { kmBetween, type Point } from "../search/travel";
 import type { RouteRow } from "../route/types";
 import { activityRows, itemsOn, otherDaysOf, routeRowsOf, stopData, type ActivityRow } from "./data";
-import { bestWindow, placements, type BestTime } from "./place";
-import { toMin } from "./time";
+import { bestWindow, ceil5, placements, type BestTime } from "./place";
+import { fromMin, toMin } from "./time";
+import { travelLine } from "./lines";
 
 export const NEAR_KM = 50;
 export type Geocode = (q: string) => Promise<Point | null>;
@@ -150,6 +151,48 @@ export function fitBestTimes(kit: Db & Pick<Kit, "sqlite">, by = "app"): string[
       if (!r?.changes) continue;
       Object.assign(a, at);
       if (!changed.includes(a.id)) changed.push(a.id);
+    }
+    return changed;
+  })();
+}
+
+const DAY_END_MIN = 22 * 60;
+
+/**
+ * Make each day's app-placed ideas feasible, once (owner 2026-11-29): an idea the app placed (still suggested, never moved by
+ * the person, not being booked) that starts before the thing before it ends plus the way there is moved later, to that time
+ * rounded up to 5 min, keeping its length. If it then no longer fits (past its best-time window or the day's end, or into the
+ * way to a fixed thing after it) it goes back to "Ideas not placed yet", keeping its stop. The person's own and kept things
+ * are never moved (the timeline marks a tight change between them). One transaction; each write requires the row unchanged.
+ * A day that is already feasible is not written, so a second read changes nothing.
+ */
+export function respaceDays(kit: Db & Pick<Kit, "sqlite">, by = "app"): string[] {
+  return kit.sqlite.transaction(() => {
+    const changed: string[] = [];
+    const placed = activityRows(kit).filter((a) => a.day && a.start) as (ActivityRow & { booking_at?: string | null })[];
+    const len = (a: ActivityRow) => (a.end ? toMin(a.end) - toMin(a.start!) : a.duration_min ?? 90);
+    const way = (x: ActivityRow, y: ActivityRow) => (pointOf(x) && pointOf(y) ? travelLine(pointOf(x)!, pointOf(y)!).minutes : 0);
+    const movable = (a: (typeof placed)[number]) => a.status === "suggested" && !a.booked && !a.booking_at && !touchedByPerson(kit, a.id);
+    for (const day of [...new Set(placed.map((a) => a.day!))]) {
+      const list = placed.filter((a) => a.day === day).sort((x, y) => toMin(x.start!) - toMin(y.start!));
+      let prev: ActivityRow | null = null;
+      for (let k = 0; k < list.length; k++) {
+        const a = list[k];
+        const need = prev ? ceil5(toMin(prev.start!) + len(prev) + way(prev, a)) : 0;
+        if (!prev || toMin(a.start!) >= need || !movable(a)) { prev = a; continue; }
+        const s0 = need, e0 = s0 + len(a);
+        const stop = a.stop_id ? stopData(kit, a.stop_id) : null;
+        const stay = stop?.stay?.lat != null && stop.stay.lng != null ? { lat: stop.stay.lat, lng: stop.stay.lng } : null;
+        const w = bestWindow(a, day, stay);
+        const next = list.slice(k + 1).find((x) => !movable(x as any));
+        const fits = e0 <= DAY_END_MIN && (!w || s0 < w[1]) && (!next || e0 + way(a, next) <= toMin(next.start!));
+        const patch = fits ? { start: fromMin(s0), end: fromMin(e0) } : { day: null, start: null, end: null };
+        const r = kit.db.update(activities).set({ ...patch, updated_at: new Date().toISOString(), updated_by: by } as any)
+          .where(and(eq(activities.id, a.id), eq(activities.status, "suggested"), eq(activities.day, day), eq(activities.start, a.start!))).run() as unknown as { changes?: number } | undefined;
+        if (!r?.changes) { prev = a; continue; }
+        changed.push(a.id);
+        if (fits) { a.start = patch.start!; a.end = patch.end!; prev = a; }
+      }
     }
     return changed;
   })();

@@ -79,6 +79,7 @@ const timed = (x: PlaceActivity) => !!x.start;
 const startOf = (x: PlaceActivity) => toMin(x.start!);
 const endOf = (x: PlaceActivity) => (x.end ? toMin(x.end) : startOf(x) + (x.duration_min ?? 90));
 const minutes = (a: PlaceActivity | null, b: PlaceActivity | null) => (a && b && pt(a) && pt(b) ? travelLine(pt(a)!, pt(b)!).minutes : 0);
+export const ceil5 = (m: number) => Math.ceil(m / 5) * 5;
 const overlaps = (items: PlaceActivity[], s: number, e: number) => items.some((x) => s < endOf(x) && e > startOf(x));
 
 /** Free fits on one day, cheapest first (by extra travel), one per start time. */
@@ -96,7 +97,8 @@ function freeFits(a: PlaceActivity, day: string, part: Part | null, items: Place
   const fits: Array<Placement & { score: number }> = [];
   const anchors: Array<PlaceActivity | null> = [null, ...sorted];
   for (const prev of anchors) {
-    const from = prev ? endOf(prev) + minutes(prev, a) : 0;
+    // Not before the one before ends and the way here is done, on a 5-minute mark.
+    const from = prev ? ceil5(endOf(prev) + minutes(prev, a)) : 0;
     // A sunset start aims at its time (the window's middle), never earlier than it can be.
     const s = Math.max(sunset ? Math.round((w0 + w1 - 1) / 2) : w0, open, from), e = s + dur;
     if (s >= w1 || e > close || seen.has(s) || overlaps(sorted, s, e)) continue;

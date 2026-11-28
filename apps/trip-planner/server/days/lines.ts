@@ -45,8 +45,14 @@ export type DayLinesInput = {
   arrival?: Point | null;
 };
 
-/** Free time named by when it starts (owner 2026-11-29); a whole empty day is a free day. */
-const freeText = (start: number) => (start < 12 * 60 ? "Free morning" : start < 17 * 60 ? "Free afternoon" : "Free evening");
+/** Free time named by the part of the day most of it falls in (morning to 12:00, afternoon to 17:00, evening after; a tie
+ *  goes to the earlier part); one running through all three says when it starts. A whole empty day is a free day. */
+export function freeText(start: number, end: number): string {
+  const parts: [string, number, number][] = [["Free morning", 0, 12 * 60], ["Free afternoon", 12 * 60, 17 * 60], ["Free evening", 17 * 60, 24 * 60]];
+  const inEach = parts.map(([, a, b]) => Math.max(0, Math.min(end, b) - Math.max(start, a)));
+  if (inEach.every((m) => m > 0)) return `Free from ${fromMin(start)}`;
+  return parts[inEach.indexOf(Math.max(...inEach))][0];
+}
 
 const DAY = 86_400_000;
 const addDays = (d: string, n: number) => new Date(Date.parse(`${d}T00:00:00Z`) + n * DAY).toISOString().slice(0, 10);
@@ -102,9 +108,14 @@ export function dayLines(inp: DayLinesInput): DayLine[] {
     for (const ev of events) {
       const isDepart = ev.line.type === "point" && ev.line.text === "Depart";
       if (prevEnd != null && !isDepart && ev.at - prevEnd >= GAP_MIN) {
-        out.push({ type: "slot", id: id("slot"), time: fromMin(prevEnd), text: freeText(prevEnd), until: fromMin(ev.at) });
+        out.push({ type: "slot", id: id("slot"), time: fromMin(prevEnd), text: freeText(prevEnd, ev.at), until: fromMin(ev.at) });
       }
-      if (ev.point && prevPt) out.push({ type: "move", id: id("move"), text: travelLine(prevPt, ev.point).text });
+      if (ev.point && prevPt) {
+        // The person's own things may sit closer than the way between takes: said, never moved.
+        const t = travelLine(prevPt, ev.point);
+        const tight = lastAct && ev.line.type === "activity" && prevEnd != null && prevEnd + t.minutes > ev.at;
+        out.push({ type: "move", id: id("move"), text: tight ? `${t.text} · tight` : t.text });
+      }
       out.push(ev.line);
       prevEnd = ev.end ?? ev.at;
       prevPt = ev.point ?? null;
@@ -113,7 +124,7 @@ export function dayLines(inp: DayLinesInput): DayLine[] {
     // Back to the stay at the end of a day out.
     if (lastAct && prevPt && stayPt && !last) out.push({ type: "move", id: id("move"), text: travelLine(prevPt, stayPt).text });
     if (!events.length) out.push({ type: "slot", id: id("slot"), time: fromMin(DAY_START), text: "Free day", until: fromMin(DAY_END) });
-    else if (!last && prevEnd != null && DAY_END - prevEnd >= GAP_MIN) out.push({ type: "slot", id: id("slot"), time: fromMin(prevEnd), text: freeText(prevEnd), until: fromMin(DAY_END) });
+    else if (!last && prevEnd != null && DAY_END - prevEnd >= GAP_MIN) out.push({ type: "slot", id: id("slot"), time: fromMin(prevEnd), text: freeText(prevEnd, DAY_END), until: fromMin(DAY_END) });
   }
   return out;
 }

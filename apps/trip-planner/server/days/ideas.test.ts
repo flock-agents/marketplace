@@ -242,3 +242,46 @@ describe("best time of day for ideas", () => {
     expect(t.act("Sunset view")).toMatchObject({ start: "17:10", best_time: "evening" }); // its own best time stands, and it fits
   });
 });
+
+describe("ideas the app placed back to back are re-spaced once for the way between", () => {
+  const onDays = (t: Awaited<ReturnType<typeof boot>>, name: string, extra: Record<string, unknown>) =>
+    t.kit.db.insert(activities).values({ name, why: "x", source: "agent", status: "suggested", updated_by: "app", ...extra } as any).returning().get() as { id: string };
+  const mins = (hhmm: string) => Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3, 5));
+  const mid = (t: Awaited<ReturnType<typeof boot>>) => new Date(Date.parse(`${t.span("Varkala").from}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
+
+  it("shifts the later one past the travel time, rounded up to 5 min, and leaves a feasible day alone", async () => {
+    const t = await boot(ONE);
+    const v = t.stop("Varkala").id, d = mid(t);
+    onDays(t, "Aquarium", { stop_id: v, day: d, start: "09:00", end: "10:00", duration_min: 60, lat: 8.7362, lng: 76.7065 });
+    onDays(t, "Boat tour", { stop_id: v, day: d, start: "10:00", end: "12:00", duration_min: 120, lat: 8.788, lng: 76.68 });
+    await t.days("Varkala");
+    const b = t.act("Boat tour");
+    expect(mins(b.start)).toBeGreaterThanOrEqual(10 * 60 + 15);
+    expect(mins(b.start) % 5).toBe(0);
+    expect(mins(b.end) - mins(b.start)).toBe(120);
+    const at = b.start;
+    await t.days("Varkala");
+    expect(t.act("Boat tour").start).toBe(at);
+  });
+
+  it("one that no longer fits its window goes to 'Ideas not placed yet', keeping its stop", async () => {
+    const t = await boot(ONE);
+    const v = t.stop("Varkala").id, d = mid(t);
+    onDays(t, "Temple", { stop_id: v, day: d, start: "11:00", end: "11:45", duration_min: 45, lat: 8.7343, lng: 76.7111, status: "kept" });
+    onDays(t, "Morning beach", { stop_id: v, day: d, start: "11:45", end: "12:45", duration_min: 60, lat: 8.785, lng: 76.678, best_time: "morning" });
+    const view = await t.days("Varkala");
+    expect(t.act("Morning beach")).toMatchObject({ day: null, start: null, stop_id: v });
+    expect(view.ideas.map((i: any) => i.name)).toContain("Morning beach");
+    expect(t.act("Temple")).toMatchObject({ day: d, start: "11:00" });
+  });
+
+  it("never moves the person's own: a pair they placed back to back stays, with the way between marked tight", async () => {
+    const t = await boot(ONE);
+    const v = t.stop("Varkala").id, d = mid(t);
+    onDays(t, "Kept one", { stop_id: v, day: d, start: "09:00", end: "09:45", duration_min: 45, lat: 8.7343, lng: 76.7111, status: "kept" });
+    onDays(t, "Kept two", { stop_id: v, day: d, start: "09:45", end: "11:45", duration_min: 120, lat: 8.75, lng: 76.696, status: "kept" });
+    const view = await t.days("Varkala");
+    expect(t.act("Kept two").start).toBe("09:45");
+    expect(view.lines.some((l: any) => l.type === "move" && / · tight$/.test(l.text))).toBe(true);
+  });
+});

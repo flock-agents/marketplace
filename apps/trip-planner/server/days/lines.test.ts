@@ -75,6 +75,11 @@ describe("free time is named by when it starts", () => {
     const day = (title: string) => { const i = ls.findIndex((x) => x.type === "day" && x.title.startsWith(title)); const j = ls.findIndex((x, k) => k > i && x.type === "day"); return ls.slice(i, j < 0 ? undefined : j); };
     const slots = day("Wed").filter((x) => x.type === "slot") as { text: string; time: string; until?: string }[];
     expect(slots.map((x) => [x.text, x.time, x.until])).toEqual([["Free morning", "09:00", "15:00"], ["Free afternoon", "16:00", "18:00"], ["Free evening", "19:00", "22:00"]]);
+    // Named by where most of it falls; one running through morning, afternoon and evening says when it starts.
+    const one = (start: string, end: string) => (dayLines({ ...b, activities: [{ id: "z", name: "Z", day: "2026-11-04", start, end }] })
+      .filter((x) => x.type === "slot" && (x as any).time === end)[0] as { text: string } | undefined)?.text;
+    expect(one("09:00", "11:45")).toBe("Free from 11:45");
+    expect(one("09:00", "13:00")).toBe("Free evening"); // 13:00-22:00: 4 h afternoon, 5 h evening
     expect((day("Thu").find((x) => x.type === "slot") as { text: string }).text).toBe("Free day");
   });
 });
@@ -107,5 +112,25 @@ describe("travel lines between things that have a place", () => {
     expect(kinds[c + 1]).not.toBe("move");
     const walk = ls.find((x) => x.type === "move") as { text: string };
     expect(walk.text).toMatch(/^(Walk · \d+ min|Cab · ~\d+ min \(estimate\))$/);
+  });
+});
+
+describe("a tight change between two things the person placed", () => {
+  it("keeps them where they are and says the way between is tight", () => {
+    const rows = [
+      row({ id: "s", type: "start", seq: 1, depart_at: "2026-11-03" }),
+      row({ id: "l0", type: "leg", seq: 2, mode: "fly", depart_at: "2026-11-03T08:00", arrive_at: "2026-11-03T10:00" }),
+      row({ id: "ams", type: "stop", seq: 3, place: "Amsterdam", nights: 2 }),
+      row({ id: "l1", type: "leg", seq: 4, mode: "train", depart_at: "2026-11-05T14:00", arrive_at: "2026-11-05T17:00" }),
+      row({ id: "e", type: "end", seq: 5, arrive_at: "2026-11-05" }),
+    ];
+    const ls = dayLines({ stopId: "ams", rows, tripStart: "2026-11-03", tripEnd: "2026-11-05", stay: null, activities: [
+      { id: "a", name: "A", day: "2026-11-04", start: "10:00", end: "11:00", lat: 52.36, lng: 4.9, status: "kept" },
+      { id: "b", name: "B", day: "2026-11-04", start: "11:00", end: "12:00", lat: 52.4, lng: 4.9, status: "kept" },
+      { id: "c", name: "C", day: "2026-11-04", start: "13:00", end: "14:00", lat: 52.401, lng: 4.9, status: "kept" },
+    ] });
+    const moves = ls.filter((x) => x.type === "move") as { text: string }[];
+    expect(moves[0].text).toMatch(/^Cab · ~\d+ min \(estimate\) · tight$/);
+    expect(moves[1].text.endsWith("tight")).toBe(false);
   });
 });

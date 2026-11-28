@@ -107,3 +107,18 @@ describe("sunsetAt (local solar time, minutes after midnight)", () => {
   });
 });
 const toM = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
+
+describe("travel time between things is kept free", () => {
+  it("a new item starts no earlier than the one before ends plus the way there, rounded up to 5 min", () => {
+    const before = [act({ id: "p", name: "Aquarium", lat: 8.7362, lng: 76.7065, start: "09:00", end: "10:00" })];
+    const p = placements(act({ id: "n", name: "Boat tour", lat: 8.788, lng: 76.68, duration_min: 60 }), DAY, "morning", before, null)[0];
+    // ~6.4 km: a cab ride of about 20 min, so not before 10:20.
+    expect(p.start >= "10:20").toBe(true);
+    expect(Number(p.start.slice(3)) % 5).toBe(0);
+  });
+  it("and ends early enough to get to the next one", () => {
+    const after = [act({ id: "x", name: "Temple", lat: 8.7343, lng: 76.7111, start: "11:00", end: "12:00", status: "kept" })];
+    const p = placements(act({ id: "n", name: "Kappil Beach", lat: 8.785, lng: 76.678, duration_min: 60 }), DAY, "morning", after, null)[0];
+    expect(!p || p.start >= "12:00" || toM(p.end) + 18 <= 11 * 60).toBe(true);
+  });
+});
