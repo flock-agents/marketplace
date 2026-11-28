@@ -1,3 +1,4 @@
+import { join } from "path";
 import { createFlockApp } from "@flock/app-sdk";
 import { mountKit } from "@flock/app-kit";
 import { createGeocoder } from "./geo";
@@ -7,6 +8,8 @@ import { SOON_ROUTINE, WATCH_ROUTINE, soonRoutine, watchRoutine } from "./watch"
 import { searchRoutes, type SearchDeps } from "./search/routes";
 import { routeRoutes } from "./route/routes";
 import { daysRoutes } from "./days/routes";
+import { mapRoutes } from "./map";
+import { tileRoutes } from "./tiles";
 import { migrateOldCopy } from "./route/migrate";
 import { backfillActivityStops } from "./days/data";
 import { finishDueRuns } from "./search/gather";
@@ -36,6 +39,10 @@ const searchDeps: SearchDeps = {
 searchRoutes(flock.hono, kit, searchDeps);
 routeRoutes(flock.hono, kit, { intent: searchDeps.intent, now: searchDeps.now, model: searchDeps.model });
 daysRoutes(flock.hono, kit, { intent: searchDeps.intent });
+// The Map tab: the route's places from the geocoder, and OpenStreetMap tiles fetched and kept by the app (the page may load
+// images only from the app itself).
+mapRoutes(flock.hono, kit, geo);
+tileRoutes(flock.hono, { dir: join(kit.ctx.dataDir, "cache", "tiles") });
 // Runs whose site jobs went quiet still finish at their deadline.
 const sweep = setInterval(() => { finishDueRuns(kit, searchDeps).catch((e) => console.error("[search] finishing runs failed:", e)); }, 5 * 60_000);
 sweep.unref?.();
