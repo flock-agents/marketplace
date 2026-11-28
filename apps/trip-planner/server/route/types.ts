@@ -14,3 +14,13 @@ export type RouteRow = {
   chosen_id: string | null;
   booking_id: string | null;
 };
+
+export type RowEvent =
+  | { kind: "find" }
+  | { kind: "options_added"; forDates: string }
+  | { kind: "choose"; candidateId: string }
+  | { kind: "change" }
+  | { kind: "book" }
+  | { kind: "booked"; bookingId: string }
+  | { kind: "nights_changed" }
+  | { kind: "timeout" };
