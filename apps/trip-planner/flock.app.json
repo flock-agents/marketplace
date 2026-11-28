@@ -25,7 +25,7 @@
     }
   },
   "assemble": true,
-  "pages": ["route", "days", "map", "bookings"],
+  "pages": ["route", "days", "bookings"],
   "tables": ["stops", "activities"],
   "privateTables": ["bookings", "places", "status_checks", "brief", "search_runs", "candidates", "rejections", "route_rows", "change_log"],
   "objects": ["plane"],
@@ -34,11 +34,9 @@
   "labels": {
     "nav.route": "Route",
     "nav.days": "Places & days",
-    "nav.map": "Map",
     "nav.bookings": "Bookings",
     "title.route": "Route",
     "title.days": "Places & days",
-    "title.map": "Map",
     "title.bookings": "Bookings"
   },
   "settings": [
@@ -75,12 +73,12 @@
       {
         "name": "find-options",
         "description": "Find ways to travel one leg of the route (a row's Find button) and send them back to that row.",
-        "instructions": "Search the leg in the payload: from, to, date (YYYY-MM-DD), travellers ({adults, children_ages}). Use Flock's search tool and, when it helps, the booking sites in your own browser. Prefer options that keep keep_nights at the stop after. Send up to 10 options with add_candidates {row_id, for_dates, items}: row_id and for_dates exactly as the payload gives them, each item {kind: flight|train, name, offer: {site, price_total, url}, trip: {number, carrier, from, to, depart_at, arrive_at (YYYY-MM-DDTHH:MM, local), stops, duration_min}}. Say one short line at most (\"Found 3 ways, they're on the route\"); the options show on the route. Use Flock's own search tool and the browser for this, never the app's search operation (that is the whole-trip search from the brief, not for a route row). Never call set_brief or change the trip's dates, place or travellers from this job: use the payload as given."
+        "instructions": "Search the leg in the payload: from, to, date (YYYY-MM-DD), travellers ({adults, children_ages}). Use Flock's search tool and, when it helps, the booking sites in your own browser. Prefer options that keep keep_nights at the stop after. Send up to 10 options with add_candidates {row_id, for_dates, items}: row_id and for_dates exactly as the payload gives them, each item {kind: flight|train, name, offer: {site, price_total, url}, trip: {number, carrier, from, to, depart_at, arrive_at (YYYY-MM-DDTHH:MM, local), stops, duration_min}}. If nothing is found, still call add_candidates with items: [] and a one-line note saying why. Say one short line at most (\"Found 3 ways, they're on the route\"); the options show on the route. Use Flock's own search tool and the browser for this, never the app's search operation (that is the whole-trip search from the brief, not for a route row). Never call set_brief or change the trip's dates, place or travellers from this job: use the payload as given."
       },
       {
         "name": "find-stays",
         "description": "Find places to stay at one stop of the route and send them back to that row.",
-        "instructions": "Search stays in place for check_in to check_out (near and parking when the payload gives them) with Flock's search tool and the brief's booking sites in your own browser. Send up to 10 with add_candidates {row_id, for_dates, items}: row_id and for_dates exactly as given, each item {kind: stay, name, rating?, reviews?, offer: {site, price_total for the whole stay, url, cancellation?}, photos?}. Say one short line at most; the options show on the route. Use Flock's own search tool and the browser for this, never the app's search operation (that is the whole-trip search from the brief, not for a route row). Never call set_brief or change the trip's dates, place or travellers from this job: use the payload as given."
+        "instructions": "Search stays in place for check_in to check_out (near and parking when the payload gives them) with Flock's search tool and the brief's booking sites in your own browser. Send up to 10 with add_candidates {row_id, for_dates, items}: row_id and for_dates exactly as given, each item {kind: stay, name, rating?, reviews?, offer: {site, price_total for the whole stay, url, cancellation?}, photos?}. If nothing is found, still call add_candidates with items: [] and a one-line note saying why. Say one short line at most; the options show on the route. Use Flock's own search tool and the browser for this, never the app's search operation (that is the whole-trip search from the brief, not for a route row). Never call set_brief or change the trip's dates, place or travellers from this job: use the payload as given."
       },
       {
         "name": "book",
@@ -123,7 +121,7 @@
       },
       {
         "name": "add_candidates",
-        "description": "Send a batch of options for one run: {run_id, site, items[], done, note?}. From a search-site job, site is that job's site. Options from Flock's search tool go here too, with site \"search\" and each item's offer.site its seller (booking.com, airbnb, an airline). Any other seller site is taken as extra prices. Each item {kind, name, rating?, rating_scale? (5|10), reviews?, offer: {site, price_total, price_per_night?, url, cancellation?}, photos?[] (https links, up to 12; old {url, room?} objects accepted), recent_reviews?[{text, date?}], trip?{number, carrier, from, to, depart_at, arrive_at, stops, duration_min, baggage_kg?}}. price_total is the whole stay or ticket for everyone travelling. Items without offer.url or offer.price_total are dropped one by one, never the batch. done true on the last batch. Returns {added, merged, dropped}. For one route row (a find-options or find-stays request) send {row_id, for_dates, items} instead of run_id: row_id and for_dates exactly as the request gave them; options for dates the row no longer has are kept but marked stale."
+        "description": "Send a batch of options for one run: {run_id, site, items[], done, note?}. From a search-site job, site is that job's site. Options from Flock's search tool go here too, with site \"search\" and each item's offer.site its seller (booking.com, airbnb, an airline). Any other seller site is taken as extra prices. Each item {kind, name, rating?, rating_scale? (5|10), reviews?, offer: {site, price_total, price_per_night?, url, cancellation?}, photos?[] (https links, up to 12; old {url, room?} objects accepted), recent_reviews?[{text, date?}], trip?{number, carrier, from, to, depart_at, arrive_at, stops, duration_min, baggage_kg?}}. price_total is the whole stay or ticket for everyone travelling. Items without offer.url or offer.price_total are dropped one by one, never the batch. done true on the last batch. Returns {added, merged, dropped}. For one route row (a find-options or find-stays request) send {row_id, for_dates, items, note?} instead of run_id: row_id and for_dates exactly as the request gave them; options for dates the row no longer has are kept but marked stale. When nothing was found, send items: [] with a one-line note saying why: the row then shows that it found nothing and offers to find again."
       },
       {
         "name": "add_details",

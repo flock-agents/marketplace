@@ -75,6 +75,39 @@ describe("row buttons ask the agent", () => {
     expect(((await (await t.send("POST", `/api/route/${bud.id}/find`)).json()) as any).say).toBe("Still searching. Stays will show here.");
   });
 
+  it("a find that found nothing reports back: add_candidates with no items and a note takes the row to todo with the note; Find again clears it", async () => {
+    const t = await boot();
+    const id = t.legs[0].id;
+    await t.send("POST", `/api/route/${id}/find`);
+    const res = await t.ops.add_candidates({ row_id: id, for_dates: "2026-10-28", items: [], note: "No direct trains or flights on 28 Oct" }, t.ctx) as any;
+    expect(res).toMatchObject({ ok: true, added: 0, status: "todo" });
+    const row = (await t.route()).rows.find((r) => r.id === id) as any;
+    expect(row).toMatchObject({ status: "todo", none_found: "No direct trains or flights on 28 Oct", deadline_at: null });
+    expect((await t.send("POST", `/api/route/${id}/find`)).status).toBe(200);
+    expect((await t.route()).rows.find((r) => r.id === id)).toMatchObject({ status: "searching", none_found: null });
+  });
+
+  it("nothing found with no note still leaves searching; an unanswered row too; options found later clear the note", async () => {
+    const t = await boot();
+    const id = t.legs[0].id;
+    await t.send("POST", `/api/route/${id}/find`);
+    t.set(id, { status: "no_answer" });
+    await t.ops.add_candidates({ row_id: id, for_dates: "2026-10-28", items: [] }, t.ctx);
+    expect((await t.route()).rows.find((r) => r.id === id)).toMatchObject({ status: "todo", none_found: "" });
+    await t.ops.add_candidates({ row_id: id, for_dates: "2026-10-28", items: [train("2026-10-28T09:00", "2026-10-28T16:00")] }, t.ctx);
+    expect((await t.route()).rows.find((r) => r.id === id)).toMatchObject({ status: "options", none_found: null });
+  });
+
+  it("an empty answer for dates the row no longer has, or items that were all dropped, change nothing", async () => {
+    const t = await boot();
+    const id = t.legs[0].id;
+    await t.send("POST", `/api/route/${id}/find`);
+    await t.ops.add_candidates({ row_id: id, for_dates: "2026-10-20", items: [], note: "old" }, t.ctx);
+    expect(await t.status(id)).toBe("searching");
+    await t.ops.add_candidates({ row_id: id, for_dates: "2026-10-28", items: [{ kind: "train", name: "no url" }] }, t.ctx);
+    expect(await t.status(id)).toBe("searching");
+  });
+
   it("find on a stay whose legs are chosen sends find-stays with its dates", async () => {
     const t = await boot();
     t.set(t.legs[0].id, { status: "book" }); t.set(t.legs[1].id, { status: "done" });

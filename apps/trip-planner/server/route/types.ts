@@ -17,11 +17,15 @@ export type RouteRow = {
   deadline_at?: string | null;
   /** A stay: the dates it was booked, or sent to be booked, for ("from|to"). What a moved route is checked against. */
   held_dates?: string | null;
+  /** The agent's find came back empty: its one-line note why ("" with none). Cleared by the next find or options. */
+  none_found?: string | null;
 };
 
 export type RowEvent =
   | { kind: "find" }
   | { kind: "options_added"; forDates: string }
+  /** The agent searched and found nothing for these dates. */
+  | { kind: "none_found"; forDates: string }
   | { kind: "choose"; candidateId: string }
   | { kind: "change" }
   | { kind: "book" }

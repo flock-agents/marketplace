@@ -189,7 +189,7 @@ export function routeRoutes(hono: Hono<any>, kit: Kit, deps: RouteDeps = {}) {
     const { from, to } = tripSpan(rows);
     if (!from || !to) return c.json(no("The route has no dates yet.").body, 409);
     const for_dates = currentDates(rows, row);
-    const stamp = { status, deadline_at: chosenNoSellers ? null : deadline() }, by = who((n) => c.req.header(n)).by;
+    const stamp = { status, deadline_at: chosenNoSellers ? null : deadline(), none_found: null }, by = who((n) => c.req.header(n)).by;
     let refusal;
     if (row.type === "leg") {
       const i = rows.indexOf(row), prev = rows[i - 1], next = rows[i + 1];
@@ -227,8 +227,14 @@ export function routeRoutes(hono: Hono<any>, kit: Kit, deps: RouteDeps = {}) {
     }
     const added = good.length;
     if (added) await addRowOptions(kit, { model: deps.model }, { row_id: row.id, for_dates: body.for_dates, stale, items: good }, by);
-    const status = added ? step(row, rows, { kind: "options_added", forDates: body.for_dates }) : row.status;
-    if (status !== row.status) touch(row.id, { status, deadline_at: null }, by);
+    // An empty answer is the agent reporting that it found nothing: the row leaves searching with the agent's note, and offers
+    // Find again. Items that were all dropped are not that (the agent did find something), so they change nothing.
+    const noneFound = !added && body.items.length === 0;
+    const status = added ? step(row, rows, { kind: "options_added", forDates: body.for_dates })
+      : noneFound ? step(row, rows, { kind: "none_found", forDates: body.for_dates }) : row.status;
+    const note = typeof body.note === "string" ? body.note.trim().slice(0, 300) : "";
+    if (status !== row.status) touch(row.id, { status, deadline_at: null, none_found: noneFound ? note : null }, by);
+    else if (added && row.none_found != null) touch(row.id, { none_found: null }, by);
     return c.json({ ok: true, added, dropped: body.items.length - added, stale, status });
   });
 

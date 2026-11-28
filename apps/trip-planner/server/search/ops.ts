@@ -8,7 +8,7 @@ export const SEARCH_ROUTES: Record<string, Route> = {
   add_candidates: (p) => {
     // Options for one route row (a row's Find button): filed under the row, for the dates the intent gave.
     if (typeof p.row_id === "string" && p.row_id) {
-      return { method: "POST", path: `/api/route/${encodeURIComponent(p.row_id)}/candidates`, body: { for_dates: p.for_dates, items: p.items } };
+      return { method: "POST", path: `/api/route/${encodeURIComponent(p.row_id)}/candidates`, body: { for_dates: p.for_dates, items: p.items, ...(typeof p.note === "string" && { note: p.note }) } };
     }
     if (typeof p.run_id !== "string" || !p.run_id) return { error: "run_id is required", code: "BAD_INPUT", status: 400 };
     return { method: "POST", path: `/api/search/${encodeURIComponent(p.run_id)}/candidates`, body: { site: p.site, items: p.items, done: p.done, note: p.note } };

@@ -25,6 +25,12 @@ describe("row states", () => {
     expect(s).toBe("done");
   });
 
+  it("none_found (the agent searched and found nothing) takes a searching or unanswered row back to todo; others stay", () => {
+    expect(nextStatus(at("searching"), { kind: "none_found", forDates: D }, ctx)).toBe("todo");
+    expect(nextStatus(at("no_answer"), { kind: "none_found", forDates: D }, ctx)).toBe("todo");
+    expect(nextStatus(at("searching"), { kind: "none_found", forDates: "2026-11-01|2" }, ctx)).toBe("searching");
+    for (const s of ["todo", "options", "book", "booking", "done", "clash"] as RowStatus[]) expect(nextStatus(at(s), { kind: "none_found", forDates: D }, ctx)).toBe(s);
+  });
   it("change from book or done returns to options", () => {
     expect(nextStatus(at("book"), { kind: "change" }, ctx)).toBe("options");
     expect(nextStatus(at("done"), { kind: "change" }, ctx)).toBe("options");

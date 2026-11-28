@@ -12,6 +12,9 @@ export function nextStatus(row: RouteRow, event: RowEvent, ctx: { currentDates: 
     case "options_added":
       if (event.forDates !== ctx.currentDates) return s;
       return s === "todo" || s === "searching" || s === "options" || s === "no_answer" ? "options" : s;
+    case "none_found":
+      if (event.forDates !== ctx.currentDates) return s;
+      return s === "searching" || s === "no_answer" ? "todo" : s;
     case "choose":
       return s === "options" ? "book" : s;
     case "change":
