@@ -870,6 +870,8 @@ export function tripOfferEvents(cal: Cal, p: Record<string, unknown>) {
     events: list.map((e) => ({
       id: e.id, title: e.title, type: types[e.id] ?? null, date: e.date, end_date: lastDay(e), start_time: e.start_time, end_time: e.end_time,
       location: e.location, who: e.who, notes: e.notes, status: e.status,
+      // When the event's latest change happened, as its source said (a mail's sent time): add_booking takes it as changed_at.
+      changed_at: e.changed_at != null ? new Date(e.changed_at).toISOString() : null,
       sources: db.select().from(event_sources).where(eq(event_sources.event_id, e.id)).all().map((s) => {
         let match: string[] = [];
         try { const m = s.match ? JSON.parse(s.match) : []; if (Array.isArray(m)) match = m.filter((x): x is string => typeof x === "string"); } catch { /* none */ }

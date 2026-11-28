@@ -182,6 +182,16 @@ describe("trip-offer", () => {
     expect(await k.op("trip_offer_answer", { offer_id: "nope", answer: "yes" })).toMatchObject({ code: "APP_REFUSED", status: 404 });
   });
 
+  it("trip_offer_events gives each event's own changed_at (zoned), for add_booking; null when its source said none", async () => {
+    const k = await offered();
+    await k.op("import_events", { source: "email:shiva", label: "Shiva's email", items: [{ ref: "f1", title: "Flight to Goa, IndiGo 6E 512", date: "2027-01-14", start_time: "07:10",
+      location: "Kempegowda International Airport", changed_at: "2026-11-20T09:30:00+05:30" }] });
+    const r = await k.op("trip_offer_events", { offer_id: k.offerId });
+    const byTitle = Object.fromEntries(r.events.map((e: any) => [e.title, e.changed_at]));
+    expect(byTitle["Flight to Goa, IndiGo 6E 512"]).toBe("2026-11-20T04:00:00.000Z");
+    expect(byTitle["Stay at Taj Fort Aguada"]).toBeNull();
+  });
+
   it("trip_offer_events answers the offer's events with times, places and their sources' match ids", async () => {
     const k = await offered();
     const r = await k.op("trip_offer_events", { offer_id: k.offerId });
