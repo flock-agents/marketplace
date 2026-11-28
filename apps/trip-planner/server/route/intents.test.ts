@@ -98,6 +98,18 @@ describe("row buttons ask the agent", () => {
     expect((await t.route()).rows.find((r) => r.id === id)).toMatchObject({ status: "options", none_found: null });
   });
 
+  it("the note holds only for the dates it was found for: once the row's dates move, the row reads as never searched", async () => {
+    const t = await boot();
+    const id = t.legs[1].id; // Budapest → Prague, 31 Oct
+    t.set(id, { status: "searching" });
+    await t.ops.add_candidates({ row_id: id, for_dates: "2026-10-31", items: [], note: "No trains on 31 Oct" }, t.ctx);
+    expect((await t.route()).rows.find((r) => r.id === id)).toMatchObject({ status: "todo", none_found: "No trains on 31 Oct" });
+    expect(((await t.ops.change_route({ op: "set_nights", stop: "Budapest", nights: 2 }, t.ctx)) as any).ok).toBe(true);
+    const row = (await t.route()).rows.find((r) => r.id === id) as any;
+    expect(row.status).toBe("todo");
+    expect(row.none_found ?? null).toBeNull();
+  });
+
   it("an empty answer for dates the row no longer has, or items that were all dropped, change nothing", async () => {
     const t = await boot();
     const id = t.legs[0].id;

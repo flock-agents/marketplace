@@ -19,6 +19,8 @@ export type RouteRow = {
   held_dates?: string | null;
   /** The agent's find came back empty: its one-line note why ("" with none). Cleared by the next find or options. */
   none_found?: string | null;
+  /** The dates that note was for (for_dates); the route read drops the note once the row's dates are others. */
+  none_found_for?: string | null;
 };
 
 export type RowEvent =

@@ -170,6 +170,9 @@ export function routeRoutes(hono: Hono<any>, kit: Kit, deps: RouteDeps = {}) {
     }
     // A stay still to choose while a leg beside it is not chosen waits: it reads later (worked out on read, nothing stored).
     out = out.map((r) => (r.type === "stop" && (r.status === "todo" || r.status === "options") && blockedStay(rows, r.id) ? { ...r, status: "later" as const } : r));
+    // "Nothing found" holds only for the dates it was found for: once the row's dates move (a leg beside it chosen, nights
+    // set, the route changed) the row reads as never searched. Worked out here, the one read, so no write has to clear it.
+    out = out.map((r) => (r.none_found != null && r.none_found_for !== currentDates(rows, r) ? { ...r, none_found: null } : r));
     return c.json({ rows: out, stops: from && to ? stopDates(rows, from, to) : {}, options });
   });
 
@@ -189,7 +192,7 @@ export function routeRoutes(hono: Hono<any>, kit: Kit, deps: RouteDeps = {}) {
     const { from, to } = tripSpan(rows);
     if (!from || !to) return c.json(no("The route has no dates yet.").body, 409);
     const for_dates = currentDates(rows, row);
-    const stamp = { status, deadline_at: chosenNoSellers ? null : deadline(), none_found: null }, by = who((n) => c.req.header(n)).by;
+    const stamp = { status, deadline_at: chosenNoSellers ? null : deadline(), none_found: null, none_found_for: null }, by = who((n) => c.req.header(n)).by;
     let refusal;
     if (row.type === "leg") {
       const i = rows.indexOf(row), prev = rows[i - 1], next = rows[i + 1];
@@ -233,8 +236,8 @@ export function routeRoutes(hono: Hono<any>, kit: Kit, deps: RouteDeps = {}) {
     const status = added ? step(row, rows, { kind: "options_added", forDates: body.for_dates })
       : noneFound ? step(row, rows, { kind: "none_found", forDates: body.for_dates }) : row.status;
     const note = typeof body.note === "string" ? body.note.trim().slice(0, 300) : "";
-    if (status !== row.status) touch(row.id, { status, deadline_at: null, none_found: noneFound ? note : null }, by);
-    else if (added && row.none_found != null) touch(row.id, { none_found: null }, by);
+    if (status !== row.status) touch(row.id, { status, deadline_at: null, none_found: noneFound ? note : null, none_found_for: noneFound ? body.for_dates : null }, by);
+    else if (added && row.none_found != null) touch(row.id, { none_found: null, none_found_for: null }, by);
     return c.json({ ok: true, added, dropped: body.items.length - added, stale, status });
   });
 
