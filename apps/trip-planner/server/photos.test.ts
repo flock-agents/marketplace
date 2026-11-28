@@ -3,11 +3,11 @@ import { mkdtempSync, readdirSync } from "fs";
 import { join } from "path";
 import { tmpdir } from "os";
 import { Hono } from "hono";
-import { photoRoutes, photoKey, MAX_PHOTO_BYTES } from "./photos";
+import { photoRoutes, photoKey, isPrivateAddress, MAX_PHOTO_BYTES } from "./photos";
 
 const JPG = new Uint8Array([0xff, 0xd8, 0xff, 1, 2, 3]);
 const jpg = () => new Response(JPG, { status: 200, headers: { "Content-Type": "image/jpeg" } });
-const boot = (answer: (init?: RequestInit) => Response | Promise<Response> = jpg, extra: { maxCacheBytes?: number; timeoutMs?: number } = {}) => {
+const boot = (answer: (init?: RequestInit) => Response | Promise<Response> = jpg, extra: { maxCacheBytes?: number; timeoutMs?: number } = {}, dns: Record<string, string[]> = {}) => {
   const calls: { url: string; ua: string | null }[] = [];
   const fetcher = (async (url: string, init?: RequestInit) => {
     calls.push({ url, ua: new Headers(init?.headers).get("User-Agent") });
@@ -15,7 +15,7 @@ const boot = (answer: (init?: RequestInit) => Response | Promise<Response> = jpg
   }) as unknown as typeof fetch;
   const dir = mkdtempSync(join(tmpdir(), "trip-photos-"));
   const hono = new Hono();
-  photoRoutes(hono, { dir, fetch: fetcher, ...extra });
+  photoRoutes(hono, { dir, fetch: fetcher, resolve: async (h) => dns[h] ?? ["93.184.216.34"], ...extra });
   const get = (u: string) => hono.request(`/api/photo?u=${encodeURIComponent(u)}`);
   return { calls, dir, get };
 };
@@ -66,5 +66,54 @@ describe("GET /api/photo", () => {
     expect(photoKey(U)).toMatch(/^[0-9a-f]{64}$/);
     expect(photoKey(U)).toBe(photoKey(U));
     expect(photoKey(U)).not.toBe(photoKey(`${U}?x`));
+  });
+  it("refuses a host that resolves to a private address", async () => {
+    const t = boot(jpg, {}, { "evil.example.org": ["93.184.216.34", "127.0.0.1"], "v6.example.org": ["fd00::1"], "m.example.org": ["::ffff:10.0.0.1"] });
+    for (const h of ["evil.example.org", "v6.example.org", "m.example.org"]) expect((await t.get(`https://${h}/a.jpg`)).status).toBe(400);
+    expect(t.calls.length).toBe(0);
+  });
+  it("refuses a redirect to a private address and does not follow it", async () => {
+    const t = boot(() => new Response(null, { status: 302, headers: { Location: "http://127.0.0.1:35626/x.jpg" } }));
+    expect((await t.get(U)).status).toBe(404);
+    expect(t.calls.length).toBe(1);
+  });
+  it("follows a redirect to a public host, at most 3 hops", async () => {
+    const ok = boot((init) => jpg());
+    let n = 0;
+    const hop = boot(() => ++n === 1 ? new Response(null, { status: 301, headers: { Location: "/real.jpg" } }) : jpg());
+    expect((await hop.get(U)).status).toBe(200);
+    expect(hop.calls.map((c) => c.url)).toEqual([U, "https://upload.example.org/real.jpg"]);
+    const loop = boot(() => new Response(null, { status: 302, headers: { Location: "/again.jpg" } }));
+    expect((await loop.get(U)).status).toBe(404);
+    expect(loop.calls.length).toBe(4);
+    expect(ok).toBeDefined();
+  });
+  it("refuses an SVG and any non-raster image", async () => {
+    for (const type of ["image/svg+xml", "image/x-icon", "image/tiff"]) {
+      const t = boot(() => new Response("<svg/>", { status: 200, headers: { "Content-Type": type } }));
+      expect((await t.get(U)).status).toBe(404);
+      expect(readdirSync(t.dir).filter((n) => !n.endsWith(".fail")).length).toBe(0);
+    }
+  });
+  it("serves with nosniff and a sandbox policy", async () => {
+    const res = await boot().get(U);
+    expect(res.headers.get("x-content-type-options")).toBe("nosniff");
+    expect(res.headers.get("content-security-policy")).toBe("sandbox; default-src 'none'");
+  });
+  it("stops reading a body that runs past 3 MB", async () => {
+    let pulled = 0;
+    const body = new ReadableStream<Uint8Array>({ pull(c) { pulled++; c.enqueue(new Uint8Array(1_000_000)); } });
+    const t = boot(() => new Response(body, { status: 200, headers: { "Content-Type": "image/png" } }));
+    expect((await t.get(U)).status).toBe(404);
+    expect(pulled).toBeLessThan(8);
+  });
+  it("keeps no .tmp file and serves past the cache cap without caching", async () => {
+    const t = boot(jpg, { maxCacheBytes: 1 });
+    expect((await t.get(U)).status).toBe(200);
+    expect(readdirSync(t.dir).filter((n) => n.endsWith(".tmp") || n.endsWith(".img")).length).toBe(0);
+  });
+  it("tells private addresses from public ones", () => {
+    for (const a of ["127.0.0.1", "10.1.2.3", "172.16.0.1", "192.168.0.1", "169.254.1.1", "0.0.0.0", "::1", "fe80::1", "fc00::1", "::ffff:127.0.0.1"]) expect(isPrivateAddress(a)).toBe(true);
+    for (const a of ["93.184.216.34", "8.8.8.8", "2606:4700::1111"]) expect(isPrivateAddress(a)).toBe(false);
   });
 });

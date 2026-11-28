@@ -68,7 +68,7 @@ export const logChange = (kit: Db, actor: "person" | "agent", what: Record<strin
 };
 
 const insertRow = (kit: Db, seq: number, r: Partial<RouteRow>, by: string) => {
-  const row = kit.db.insert(route_rows).values({ seq, type: r.type!, place: r.place ?? null, nights: r.nights ?? null, depart_at: r.depart_at ?? null, arrive_at: r.arrive_at ?? null, photo: (r as { photo?: string | null }).photo ?? null, status: "todo", updated_by: by }).returning().get() as { id: string };
+  const row = kit.db.insert(route_rows).values({ seq, type: r.type!, place: r.place ?? null, nights: r.nights ?? null, depart_at: r.depart_at ?? null, arrive_at: r.arrive_at ?? null, photo: r.photo ?? null, status: "todo", updated_by: by }).returning().get() as { id: string };
   kit.emitChange("route_rows", row.id, "insert", by);
   return row.id;
 };
