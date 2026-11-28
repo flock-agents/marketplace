@@ -6,15 +6,16 @@ import { Hono } from "hono";
 import { parseTile, tileRoutes, TILE_USER_AGENT } from "./tiles";
 
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 1, 2, 3]);
-const boot = (answer: () => Response = () => new Response(PNG, { status: 200 })) => {
+const png = () => new Response(PNG, { status: 200, headers: { "Content-Type": "image/png" } });
+const boot = (answer: (init?: RequestInit) => Response | Promise<Response> = png, extra: { maxCacheBytes?: number; timeoutMs?: number } = {}) => {
   const calls: { url: string; ua: string | null }[] = [];
   const fetcher = (async (url: string, init?: RequestInit) => {
     calls.push({ url, ua: new Headers(init?.headers).get("User-Agent") });
-    return answer();
+    return answer(init);
   }) as unknown as typeof fetch;
   const dir = mkdtempSync(join(tmpdir(), "trip-tiles-"));
   const hono = new Hono();
-  tileRoutes(hono, { dir, fetch: fetcher });
+  tileRoutes(hono, { dir, fetch: fetcher, ...extra });
   return { hono, calls, dir, get: (p: string) => hono.request(p) };
 };
 
@@ -71,6 +72,35 @@ describe("GET /api/tiles/:z/:x/:y.png", () => {
     expect(existsSync(join(t.dir, "3", "1", "1.png"))).toBe(false);
     expect((await t.get("/api/tiles/3/1/1.png")).status).toBe(502);
     expect(t.calls).toHaveLength(2);
+  });
+  it("a 200 that is not an image (a portal page) or is too big is not served or kept", async () => {
+    const html = boot(() => new Response("<html>sign in</html>", { status: 200, headers: { "Content-Type": "text/html" } }));
+    expect((await html.get("/api/tiles/3/1/1.png")).status).toBe(502);
+    expect(existsSync(join(html.dir, "3", "1", "1.png"))).toBe(false);
+    const big = boot(() => new Response(new Uint8Array(1_100_000), { status: 200, headers: { "Content-Type": "image/png" } }));
+    expect((await big.get("/api/tiles/3/1/1.png")).status).toBe(502);
+    expect(existsSync(join(big.dir, "3", "1", "1.png"))).toBe(false);
+  });
+  it("a hung upstream is given up after the timeout, and the tile can be asked again", async () => {
+    let n = 0;
+    const t = boot((init) => (++n === 1
+      ? new Promise<Response>((_, reject) => init?.signal?.addEventListener("abort", () => reject(new Error("aborted"))))
+      : png()), { timeoutMs: 50 });
+    expect((await t.get("/api/tiles/3/1/1.png")).status).toBe(502);
+    expect((await t.get("/api/tiles/3/1/1.png")).status).toBe(200);
+  });
+  it("past the disk cap tiles are still served but no longer kept", async () => {
+    const t = boot(png, { maxCacheBytes: PNG.length * 2 });
+    for (const y of [0, 1, 2]) expect((await t.get(`/api/tiles/2/0/${y}.png`)).status).toBe(200);
+    expect([0, 1, 2].map((y) => existsSync(join(t.dir, "2", "0", `${y}.png`)))).toEqual([true, true, false]);
+  });
+  it("the cap counts tiles already on disk from before a restart", async () => {
+    const t = boot(png, { maxCacheBytes: PNG.length * 2 });
+    await t.get("/api/tiles/2/0/0.png"); await t.get("/api/tiles/2/0/1.png");
+    const again = new Hono();
+    tileRoutes(again, { dir: t.dir, fetch: (async () => png()) as unknown as typeof fetch, maxCacheBytes: PNG.length * 2 });
+    expect((await again.request("/api/tiles/2/0/2.png")).status).toBe(200);
+    expect(existsSync(join(t.dir, "2", "0", "2.png"))).toBe(false);
   });
   it("a network error is a 502", async () => {
     const t = boot(() => { throw new Error("offline"); });
