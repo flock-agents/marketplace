@@ -133,4 +133,39 @@ describe("finding 10: migrated stay options can be seen", () => {
     // Filed for the dates the leg has now, so it is not stale on the route.
     expect(opts[0].for_dates).toBe(currentDates(rows, rows[1]));
   });
+  const bare = async () => {
+    const hono = new Hono();
+    const kit = await mountKit({ hono, env: { appId: "t", dataDir: mkdtempSync(join(tmpdir(), "trip-migrate-")), apiUrl: null, token: null, agent: null } },
+      { schema, settings: SETTINGS, privateTables: PRIVATE_TABLES, serverColumns: SERVER_COLUMNS, dbFile: ":memory:", appName: "T" });
+    return { kit, db: kit.db as any };
+  };
+  it("two stays after an overnight train keep their nights: 26-28 and 28-30 are 2 and 2", async () => {
+    const { kit, db } = await bare();
+    const [out, ...rest] = (varkala as any[]);
+    db.insert(schema.stops).values([
+      out, { ...rest[0], title: "Varkala stay", place: "Varkala", day: "2026-12-26", end_day: "2026-12-28" },
+      { ...rest[0], title: "Kovalam stay", place: "Kovalam", day: "2026-12-28", end_day: "2026-12-30" }, rest[1],
+    ]).run();
+    expect(migrateOldCopy(kit as any)).toMatchObject({ migrated: true, stops: ["Varkala", "Kovalam"] });
+    const rows = routeView(kit as any);
+    expect(rows.filter((r) => r.type === "stop").map((r) => r.nights)).toEqual([2, 2]);
+    expect(rows[3]).toMatchObject({ type: "leg", depart_at: "2026-12-28", arrive_at: "2026-12-28" });
+    const { stopDates } = await import("./nights");
+    expect(Object.values(stopDates(rows, "2026-12-25", "2026-12-30")).map((d) => [d.from, d.to, d.nights])).toEqual([["2026-12-26", "2026-12-28", 2], ["2026-12-28", "2026-12-30", 2]]);
+  });
+  it("a cab before a flight on one leg: the flight wins, the cab is listed in the marker, and start and end follow the flights", async () => {
+    const { kit, db } = await bare();
+    db.insert(schema.stops).values([
+      { day: "2026-12-10", time: "04:00", end_day: "2026-12-10", end_time: "05:00", kind: "transit", title: "Cab to the airport", place: "Home", to_place: "BLR airport" },
+      { day: "2026-12-10", time: "06:00", end_day: "2026-12-10", end_time: "09:30", kind: "flight", title: "BLR to TRV", place: "BLR airport", to_place: "TRV airport", number: "6E 1" },
+      { day: "2026-12-10", time: "14:00", end_day: "2026-12-14", kind: "stay", title: "Villa", place: "Varkala" },
+      { day: "2026-12-14", time: "10:00", end_day: "2026-12-14", end_time: "12:30", kind: "flight", title: "TRV to BLR", place: "TRV airport", to_place: "BLR airport", number: "6E 2" },
+    ]).run();
+    expect(migrateOldCopy(kit as any)).toMatchObject({ migrated: true });
+    const rows = routeView(kit as any);
+    expect(rows.map((r) => [r.type, r.place, r.mode, r.status])).toEqual([["start", "BLR airport", null, "todo"], ["leg", null, "fly", "book"], ["stop", "Varkala", null, "todo"], ["leg", null, "fly", "book"], ["end", "BLR airport", null, "todo"]]);
+    expect(rows[1].depart_at).toBe("2026-12-10T06:00");
+    const marker = (db.select().from(schema.change_log).all() as any[]).map((l) => JSON.parse(l.what)).find((w) => w.op === "migrated");
+    expect(marker.dropped).toEqual(["Cab to the airport"]);
+  });
 });

@@ -178,12 +178,14 @@ export function routeRoutes(hono: Hono<any>, kit: Kit, deps: RouteDeps = {}) {
     const { rows, row } = rowOf(c.req.param("id"));
     if (!row || (row.type !== "leg" && row.type !== "stop")) return c.json(no("There is no such row on the route.", 404).body, 404);
     if (row.type === "stop" && blockedStay(rows, row.id)) return c.json(no("Stays are searched once the legs are chosen.").body, 409);
-    const status = step(row, rows, { kind: "find" });
-    if (status === row.status) return c.json(no("This row already has a choice; change it first.").body, 409);
+    // A chosen option the agent found no seller for may be searched again: the row keeps its choice, and what is found lands beside it.
+    const chosenNoSellers = row.status === "book" && !!row.chosen_id && (rowOptions(kit, rows)[row.id] ?? []).some((o) => o.id === row.chosen_id && o.offers.length === 0);
+    const status = chosenNoSellers ? row.status : step(row, rows, { kind: "find" });
+    if (status === row.status && !chosenNoSellers) return c.json(no("This row already has a choice; change it first.").body, 409);
     const { from, to } = tripSpan(rows);
     if (!from || !to) return c.json(no("The route has no dates yet.").body, 409);
     const for_dates = currentDates(rows, row);
-    const stamp = { status, deadline_at: deadline() }, by = who((n) => c.req.header(n)).by;
+    const stamp = { status, deadline_at: chosenNoSellers ? null : deadline() }, by = who((n) => c.req.header(n)).by;
     let refusal;
     if (row.type === "leg") {
       const i = rows.indexOf(row), prev = rows[i - 1], next = rows[i + 1];

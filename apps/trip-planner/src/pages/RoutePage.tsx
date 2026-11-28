@@ -3,7 +3,7 @@ import { BookCard } from "./BookCard";
 import { BigCard, Button, ErrorCard, Page, Route, Skeleton, kitFetch, useChat, useToast } from "../flock/ui";
 import { dMon } from "../../server/format";
 import { useApi } from "./shared";
-import { clashChipCount, clashLine, confirmLead, confirmLines, findAsk as findAskOf, firstOpen, nightsBar, noAnswerAsk, routeItems, sellerPicks, splitOptions, type NeedsYes, type StopSpans, type ViewOption, type ViewRow } from "./route-model";
+import { clashChipCount, clashLine, confirmLead, confirmLines, findAsk as findAskOf, firstOpen, nightsBar, noAnswerAsk, noSellersAsk, routeItems, sellerPicks, splitOptions, type NeedsYes, type StopSpans, type ViewOption, type ViewRow } from "./route-model";
 
 interface RouteData { rows: ViewRow[]; stops: StopSpans; options: Record<string, ViewOption[]> }
 /** What one row button's call said: done, or the person's confirm is needed first. */
@@ -123,6 +123,10 @@ export function RoutePage() {
       }
       case "book": case "no_answer":
         if (row.status === "no_answer" && !chosen) { const again = noAnswerAsk(findAsk); return <div className="tp-body"><AskRow text={again.text} button={again.button} onAsk={find} />{oldCards}</div>; }
+        if (chosen && row.status === "book" && !sellerPicks(chosen).length) {
+          const ask = noSellersAsk(findAsk);
+          return <div className="tp-body"><p className="tp-detail">{what}</p><AskRow text={ask.text} button={ask.button} onAsk={find} /><div><Button size="sm" variant="ghost" onClick={() => change(row.id)}>Change</Button></div>{confirmBar(row)}</div>;
+        }
         return chosen ? (
           <div className="tp-body">
             {row.status === "no_answer" ? <p className="tp-detail tp-asking">No answer yet.</p> : null}

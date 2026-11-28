@@ -117,6 +117,8 @@ export function findAsk(o: { isLeg: boolean; date?: string; people?: number; sta
 }
 /** A find the agent did not answer: the same button, "No answer yet." above it. */
 export const noAnswerAsk = (ask: { button: string }) => ({ text: "No answer yet.", button: ask.button });
+/** A chosen option the agent found no seller for (a migrated leg): the row's own find button asks for sellers; Change still picks another. */
+export const noSellersAsk = (ask: { button: string }) => ({ text: "No sellers yet.", button: ask.button });
 /** The one Book button: "Book on {seller} · {price}" (a retry has "No answer yet." above it, which says why). */
 export const bookButtonText = (at: { seller: string; price: string }) => `Book on ${at.seller} · ${at.price}`;
 

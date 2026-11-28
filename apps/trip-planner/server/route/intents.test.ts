@@ -322,3 +322,31 @@ describe("why a row is in clash", () => {
     expect(rows.find((r: any) => r.id === t.legs[1].id).clash_say).toBeUndefined();
   });
 });
+
+describe("a chosen option with no sellers (a migrated leg)", () => {
+  const setup = async () => {
+    const t = await boot();
+    const leg = t.legs[0];
+    const c = t.kit.db.insert(schema.candidates).values({ row_id: leg.id, for_dates: "2026-10-28", kind: "train", name: "Old train", offers: "[]", trip: JSON.stringify({ depart_at: "2026-10-28T20:10", arrive_at: "2026-10-29T10:37" }), state: "shown", updated_by: "app" } as any).returning().get() as { id: string };
+    t.set(leg.id, { status: "book", chosen_id: c.id, mode: "train", depart_at: "2026-10-28T20:10", arrive_at: "2026-10-29T10:37" });
+    return { ...t, leg, chosen: c.id };
+  };
+  it("find is allowed, keeps the choice, and the new options land beside it", async () => {
+    const t = await setup();
+    expect((await t.send("POST", `/api/route/${t.leg.id}/find`)).status).toBe(200);
+    expect(t.sent[0].name).toBe("find-options");
+    expect(await t.status(t.leg.id)).toBe("book");
+    await t.ops.add_candidates({ row_id: t.leg.id, for_dates: "2026-10-28", items: [train("2026-10-28T09:00", "2026-10-28T16:00")] }, t.ctx);
+    const r = await t.route();
+    const row = r.rows.find((x) => x.id === t.leg.id)!;
+    expect(row).toMatchObject({ status: "book", chosen_id: t.chosen });
+    expect(r.options[t.leg.id]).toHaveLength(2);
+  });
+  it("a chosen option that has sellers still refuses find", async () => {
+    const t = await boot();
+    await t.ops.add_candidates({ row_id: t.legs[0].id, for_dates: "2026-10-28", items: [train("2026-10-28T09:00", "2026-10-28T16:00")] }, t.ctx);
+    const opt = (await t.route()).options[t.legs[0].id][0].id;
+    expect((await t.send("POST", `/api/route/${t.legs[0].id}/choose`, { candidate_id: opt })).status).toBe(200);
+    expect((await t.send("POST", `/api/route/${t.legs[0].id}/find`)).status).toBe(409);
+  });
+});

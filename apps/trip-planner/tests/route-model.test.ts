@@ -112,7 +112,7 @@ describe("clash_say and confirm lead-in", () => {
 });
 
 // Final review fixes: the copy and the clash line.
-import { findAsk, noAnswerAsk, bookButtonText } from "../src/pages/route-model";
+import { findAsk, noAnswerAsk, noSellersAsk, bookButtonText } from "../src/pages/route-model";
 
 describe("clashLine against what was booked (finding 6)", () => {
   it("uses the booked nights, not the planned ones", () => {
@@ -153,5 +153,12 @@ describe("retry copy (minors 12 and 13)", () => {
   });
   it("the book button is always Book on {seller} · {price}", () => {
     expect(bookButtonText({ seller: "regiojet", price: "₹4,200" })).toBe("Book on regiojet · ₹4,200");
+  });
+});
+
+describe("a chosen option with no sellers", () => {
+  it("says so and offers the row's own find button", () => {
+    expect(noSellersAsk(findAsk({ isLeg: true, date: "2026-10-31" }))).toEqual({ text: "No sellers yet.", button: "Find options" });
+    expect(noSellersAsk(findAsk({ isLeg: false }))).toEqual({ text: "No sellers yet.", button: "Find stays" });
   });
 });
