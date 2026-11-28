@@ -32,4 +32,28 @@ describe("dayLines", () => {
     expect(slot).toBeDefined();
     expect(lines.findIndex((l) => l.type === "slot")).toBeLessThan(lines.findIndex((l) => l.type === "activity"));
   });
+  const base = { stopId: "ams", rows, tripStart: "2026-11-03", tripEnd: "2026-11-05", stay: { name: "Hotel Zuid" } };
+  const texts = (ls: ReturnType<typeof dayLines>) => ls.map((x) => ("text" in x ? x.text : "title" in x ? x.title : ""));
+  it("has no slot between check-out and departure", () => {
+    const ls = dayLines({ ...base, activities: [] });
+    const i = ls.findIndex((x) => x.type === "point" && x.text === "Depart");
+    expect(ls[i - 1]).toMatchObject({ type: "point", text: "Check out, Hotel Zuid" });
+  });
+  it("a leading gap of 90 min or more before the first activity is a slot; travel between two activities stays", () => {
+    const ls = dayLines({ ...base, activities: [
+      { id: "a", name: "A", day: "2026-11-04", start: "15:00", end: "16:00", lat: 52.36, lng: 4.9 },
+      { id: "b", name: "B", day: "2026-11-04", start: "18:00", end: "19:00", lat: 52.37, lng: 4.9 },
+    ] });
+    const d = ls.findIndex((x) => x.type === "day" && x.title.startsWith("Wed"));
+    expect(ls[d + 1]).toMatchObject({ type: "slot", time: "09:00" });
+    const a = ls.findIndex((x) => x.type === "activity" && x.id === "a");
+    expect(ls.slice(a, a + 4).map((x) => x.type)).toEqual(["activity", "slot", "move", "activity"]);
+  });
+  it("names the place on arrival and clamps a late arrival", () => {
+    const late = rows.map((r) => (r.id === "l0" ? { ...r, arrive_at: "2026-11-03T23:30" } : r));
+    const ls = dayLines({ ...base, rows: late, activities: [] });
+    expect(texts(ls)).toContain("Arrive in Amsterdam");
+    const ci = ls.find((x) => x.type === "point" && x.text.startsWith("Check in"))!;
+    expect((ci as { time: string }).time).toBe("23:50");
+  });
 });

@@ -1,4 +1,5 @@
-import { travelLine, toMin, fromMin } from "./lines";
+import { travelLine } from "./lines";
+import { toMin, fromMin } from "./time";
 import type { Point } from "../search/travel";
 
 export type Part = "morning" | "afternoon" | "evening";
@@ -8,15 +9,18 @@ export type PlaceActivity = {
   id: string; name: string; lat?: number | null; lng?: number | null;
   day?: string | null; start?: string | null; end?: string | null; duration_min?: number | null;
   opening?: Opening | null; ticket?: "none" | "timed" | "sells_out" | null;
-  state?: string | null; booked?: string | null;
+  /** suggested | approved | kept | rejected. */
+  status?: string | null; booked?: string | null;
 };
 export type Placement = { start: string; end: string; day?: string; replaces?: string; addsMinutes: number; label: string };
+export type OtherDay = { day: string; items: PlaceActivity[] };
 
 const WEEK = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"] as const;
 const weekday = (d: string) => WEEK[new Date(`${d}T00:00:00Z`).getUTCDay()];
 const longDay = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString("en-GB", { weekday: "short", timeZone: "UTC" });
-const nextDay = (d: string) => new Date(Date.parse(`${d}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
-const WINDOW: Record<Part | "all", [number, number]> = { morning: [9 * 60, 12 * 60 + 30], afternoon: [12 * 60 + 30, 18 * 60], evening: [18 * 60, 22 * 60], all: [9 * 60, 22 * 60] };
+/** The part of the day bounds where an activity STARTS; its end runs on to the opening close, the next item and DAY_END. */
+const START_WINDOW: Record<Part | "all", [number, number]> = { morning: [9 * 60, 12 * 60 + 30], afternoon: [12 * 60 + 30, 18 * 60], evening: [18 * 60, 22 * 60], all: [9 * 60, 22 * 60] };
+const DAY_END = 22 * 60;
 const DINNER = 19 * 60 + 30;
 
 const hours = (a: PlaceActivity, day: string): "closed" | "unknown" | [number, number] => {
@@ -38,68 +42,71 @@ export function flags(a: PlaceActivity, day: string): string[] {
 
 const pt = (p: { lat?: number | null; lng?: number | null } | null | undefined): Point | null => (p && p.lat != null && p.lng != null ? { lat: p.lat, lng: p.lng } : null);
 const timed = (x: PlaceActivity) => !!x.start;
-const endOf = (x: PlaceActivity) => (x.end ? toMin(x.end) : toMin(x.start!) + (x.duration_min ?? 90));
-const partName = (p: Part | null) => p ?? "";
+const startOf = (x: PlaceActivity) => toMin(x.start!);
+const endOf = (x: PlaceActivity) => (x.end ? toMin(x.end) : startOf(x) + (x.duration_min ?? 90));
+const minutes = (a: PlaceActivity | null, b: PlaceActivity | null) => (a && b && pt(a) && pt(b) ? travelLine(pt(a)!, pt(b)!).minutes : 0);
+const overlaps = (items: PlaceActivity[], s: number, e: number) => items.some((x) => s < endOf(x) && e > startOf(x));
 
-/** Where an activity can go on a day: at most 3 choices, never moving an item the person kept or booked. */
-export function placements(a: PlaceActivity, day: string, part: Part | null, dayItems: PlaceActivity[], stay: Point | null): Placement[] {
+/** Free fits on one day, cheapest first (by extra travel), one per start time. */
+function freeFits(a: PlaceActivity, day: string, part: Part | null, items: PlaceActivity[]): Placement[] {
   const dur = a.duration_min ?? 90;
-  const out: Placement[] = [];
   const h = hours(a, day);
-  const [w0, w1] = WINDOW[part ?? "all"];
-  const others = dayItems.filter((x) => x.id !== a.id && timed(x)).sort((x, y) => toMin(x.start!) - toMin(y.start!));
-  const [lo, hi] = h === "closed" ? [1, 0] : h === "unknown" ? [w0, w1] : [Math.max(w0, h[0]), Math.min(w1, h[1])];
-  const label = (base: string) => (h === "unknown" ? `${base} · hours unknown` : base);
+  if (h === "closed") return [];
+  const [w0, w1] = START_WINDOW[part ?? "all"];
+  const open = h === "unknown" ? 0 : h[0], close = h === "unknown" ? DAY_END : Math.min(h[1], DAY_END);
+  const sorted = items.filter(timed).sort((x, y) => startOf(x) - startOf(y));
+  const suffix = h === "unknown" ? " · hours unknown" : "";
+  const seen = new Set<number>();
+  const fits: Array<Placement & { score: number }> = [];
+  const anchors: Array<PlaceActivity | null> = [null, ...sorted];
+  for (const prev of anchors) {
+    const from = prev ? endOf(prev) + minutes(prev, a) : 0;
+    const s = Math.max(w0, open, from), e = s + dur;
+    if (s >= w1 || e > close || seen.has(s) || overlaps(sorted, s, e)) continue;
+    const next = sorted.find((x) => startOf(x) >= e && x !== prev) ?? null;
+    if (next && e + minutes(a, next) > startOf(next)) continue;
+    seen.add(s);
+    const adds = prev ? Math.max(0, minutes(prev, a) + minutes(a, next) - minutes(prev, next)) : 0;
+    const t = prev && pt(prev) && pt(a) ? travelLine(pt(prev)!, pt(a)!) : null;
+    const base = prev
+      ? `After ${prev.name} at ${fromMin(s)}${t ? ` · adds a ${adds} min ${t.mode === "walk" ? "walk" : "transit"}` : ""}`
+      : `${longDay(day)} ${part ?? "day"} · free`;
+    fits.push({ start: fromMin(s), end: fromMin(e), day, addsMinutes: adds, label: base + suffix, score: adds });
+  }
+  return fits.sort((x, y) => x.score - y.score).map(({ score, ...p }) => p);
+}
 
-  if (lo < hi) {
-    // Anchor points: the day's start (stay) and the end of each item.
-    const anchors: Array<{ from: number; prev: PlaceActivity | null }> = [{ from: lo, prev: null }, ...others.map((x) => ({ from: endOf(x), prev: x }))];
-    const fits: Array<Placement & { score: number }> = [];
-    for (const an of anchors) {
-      const prevPt = an.prev ? pt(an.prev) : stay;
-      const here = pt(a);
-      const t = prevPt && here ? travelLine(prevPt, here) : null;
-      const start = Math.max(lo, an.from + (an.prev && t ? t.minutes : 0));
-      const end = start + dur;
-      if (end > hi) continue;
-      const next = others.find((x) => toMin(x.start!) >= (an.prev ? endOf(an.prev) : 0) && x !== an.prev);
-      const tNext = next && pt(next) && here ? travelLine(here, pt(next)!) : null;
-      if (next && end + (tNext?.minutes ?? 0) > toMin(next.start!)) continue;
-      if (!next && false) continue;
-      if (others.some((x) => start < endOf(x) && end > toMin(x.start!))) continue;
-      const adds = (t?.minutes ?? 0) + (tNext?.minutes ?? 0) - (an.prev && next && pt(an.prev) && pt(next) ? travelLine(pt(an.prev)!, pt(next)!).minutes : 0);
-      const mode = t ? (t.mode === "walk" ? "walk" : "tram") : "";
-      const base = an.prev
-        ? `After ${an.prev.name} at ${fromMin(start)}${t ? ` · adds a ${Math.max(0, adds)} min ${mode}` : ""}`
-        : `${longDay(day)} ${partName(part) || "day"} · free`;
-      fits.push({ start: fromMin(start), end: fromMin(end), day, addsMinutes: Math.max(0, adds), label: label(base), score: Math.max(0, adds) });
+/** Where an activity can go on a day: at most 3 choices, never moving an item the person kept or booked. Another day is offered only from `otherDays`, where its part is checked free. */
+export function placements(a: PlaceActivity, day: string, part: Part | null, dayItems: PlaceActivity[], stay: Point | null, otherDays: OtherDay[] = []): Placement[] {
+  void stay;
+  const items = dayItems.filter((x) => x.id !== a.id);
+  const out: Placement[] = freeFits(a, day, part, items).slice(0, 2);
+
+  if (!out.length) {
+    const dur = a.duration_min ?? 90;
+    const h = hours(a, day);
+    if (h !== "closed") {
+      const [w0, w1] = START_WINDOW[part ?? "all"];
+      const open = h === "unknown" ? 0 : h[0], close = h === "unknown" ? DAY_END : Math.min(h[1], DAY_END);
+      const sorted = items.filter(timed).sort((x, y) => startOf(x) - startOf(y));
+      for (const x of sorted) {
+        if (out.length >= 2) break;
+        if (x.status === "kept" || x.booked) continue;
+        const s = startOf(x), e = s + dur;
+        if (s < Math.max(w0, open) || s >= w1 || e > close) continue;
+        const rest = sorted.filter((y) => y !== x);
+        if (overlaps(rest, s, e)) continue;
+        const prev = [...rest].reverse().find((y) => startOf(y) < s) ?? null, next = rest.find((y) => startOf(y) >= s) ?? null;
+        const adds = Math.max(0, minutes(prev, a) + minutes(a, next) - minutes(prev, x) - minutes(x, next));
+        out.push({ start: fromMin(s), end: fromMin(e), day, replaces: x.id, addsMinutes: adds, label: `Instead of ${x.name}${h === "unknown" ? " · hours unknown" : ""}` });
+      }
     }
-    fits.sort((x, y) => x.score - y.score);
-    for (const f of fits.slice(0, 2)) { const { score, ...p } = f; out.push(p); }
   }
 
-  if (!out.length && lo < hi) {
-    // Taken: offer to replace what is there, unless the person kept or booked it.
-    for (const x of others) {
-      if (out.length >= 2) break;
-      if (x.state === "kept" || x.booked) continue;
-      if (toMin(x.start!) >= hi || endOf(x) <= lo) continue;
-      const s = toMin(x.start!);
-      out.push({ start: fromMin(s), end: fromMin(s + dur), day, replaces: x.id, addsMinutes: 0, label: label(`Instead of ${x.name}`) });
-    }
-  }
-
-  // Another day: the same part, the next day it is open.
-  let d = day;
-  for (let k = 0; k < 7 && out.length < 3; k++) {
-    d = nextDay(d);
-    const hh = hours(a, d);
-    if (hh === "closed") continue;
-    const s = hh === "unknown" ? w0 : Math.max(w0, hh[0]);
-    const e = s + dur;
-    if (hh !== "unknown" && e > Math.min(w1, hh[1])) continue;
-    out.push({ start: fromMin(s), end: fromMin(e), day: d, addsMinutes: 0, label: `${longDay(d)} ${partName(part) || "day"} · free${hh === "unknown" ? " · hours unknown" : ""}` });
-    break;
+  for (const o of otherDays) {
+    if (out.length >= 3) break;
+    const fit = freeFits(a, o.day, part, o.items.filter((x) => x.id !== a.id))[0];
+    if (fit) { out.push(fit); break; }
   }
   return out.slice(0, 3);
 }

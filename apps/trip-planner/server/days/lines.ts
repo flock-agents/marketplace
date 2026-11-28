@@ -1,5 +1,6 @@
 import { kmBetween, type Point } from "../search/travel";
 import type { RouteRow } from "../route/types";
+import { toMin, fromMin } from "./time";
 import { stopDates } from "../route/nights";
 
 /** The kit's DayPlanItem shape (Flock's UI kit, which the server cannot import). */
@@ -23,13 +24,12 @@ export function travelLine(a: Point, b: Point): { mode: "walk" | "transit"; minu
   return { mode: "transit", minutes, text: `Transit · ${minutes} min (estimate)` };
 }
 
-export const toMin = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
-export const fromMin = (m: number) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+export { toMin, fromMin };
 
 export type DayActivity = {
   id: string; name: string; kind?: string | null; lat?: number | null; lng?: number | null;
   day: string | null; start: string | null; end: string | null; duration_min?: number | null;
-  state?: string | null; booked?: string | null;
+  status?: string | null; booked?: string | null;
 };
 
 export type DayLinesInput = {
@@ -68,7 +68,7 @@ export function dayLines(inp: DayLinesInput): DayLine[] {
     const events: Array<{ at: number; line: DayLine; end?: number; point?: Point }> = [];
     if (first) {
       const at = toMin(hhmm(legIn?.arrive_at) ?? "12:00");
-      events.push({ at, line: { type: "point", id: id("arrive"), time: fromMin(at), text: legIn?.place ? `Arrive in ${list[i].place ?? ""}`.trim() : "Arrive", icon: "arrive" } });
+      events.push({ at, line: { type: "point", id: id("arrive"), time: fromMin(at), text: list[i].place ? `Arrive in ${list[i].place}` : "Arrive", icon: "arrive" } });
       const ci = at + 60;
       events.push({ at: ci, line: { type: "point", id: id("in"), time: fromMin(ci), text: `Check in, ${stayName}`, icon: "bed" } });
     }
@@ -81,25 +81,24 @@ export function dayLines(inp: DayLinesInput): DayLine[] {
     for (const a of inp.activities.filter((x) => x.day === d && x.start)) {
       const s = toMin(a.start!), e = a.end ? toMin(a.end) : s + (a.duration_min ?? 90);
       events.push({ at: s, end: e, point: a.lat != null && a.lng != null ? { lat: a.lat, lng: a.lng } : undefined,
-        line: { type: "activity", id: a.id, time: a.start!, end: fromMin(e), title: a.name, ...(a.kind && { kind: a.kind }), state: a.state === "suggested" ? "suggested" : "set", ...(a.booked && { booked: a.booked }) } });
+        line: { type: "activity", id: a.id, time: a.start!, end: fromMin(e), title: a.name, ...(a.kind && { kind: a.kind }), state: a.status === "suggested" ? "suggested" : "set", ...(a.booked && { booked: a.booked }) } });
     }
     events.sort((x, y) => x.at - y.at);
-    let prevEnd: number | null = null, prevPt: Point | undefined = inp.stay && inp.stay.lat != null && inp.stay.lng != null ? { lat: inp.stay.lat, lng: inp.stay.lng } : undefined;
-    let prevWasAct = false;
+    let prevEnd: number | null = first ? null : DAY_START;
+    let prevAct: (typeof events)[number] | null = null;
     for (const ev of events) {
-      const isAct = ev.line.type === "activity";
-      if (prevEnd != null && ev.at - prevEnd >= GAP_MIN && !(first && !prevWasAct && !isAct) && !(!isAct && last && ev.line.type === "point" && ev.line.text === "Depart" && ev.at - prevEnd < GAP_MIN)) {
+      const isDepart = ev.line.type === "point" && ev.line.text === "Depart";
+      if (prevEnd != null && !isDepart && ev.at - prevEnd >= GAP_MIN) {
         out.push({ type: "slot", id: id("slot"), time: fromMin(prevEnd), text: `Free until ${fromMin(ev.at)}` });
-      } else if (prevWasAct && isAct && prevPt && ev.point) {
-        out.push({ type: "move", id: id("move"), text: travelLine(prevPt, ev.point).text });
       }
+      const isAct = ev.line.type === "activity";
+      if (isAct && prevAct?.point && ev.point) out.push({ type: "move", id: id("move"), text: travelLine(prevAct.point, ev.point).text });
       out.push(ev.line);
       prevEnd = ev.end ?? ev.at;
-      prevWasAct = isAct;
-      if (ev.point) prevPt = ev.point;
+      prevAct = isAct ? ev : null;
     }
     if (!events.length) out.push({ type: "slot", id: id("slot"), time: fromMin(DAY_START), text: "Free day" });
-    else if (!last && prevEnd != null && DAY_END - prevEnd >= GAP_MIN && prevEnd < DAY_END - GAP_MIN) out.push({ type: "slot", id: id("slot"), time: fromMin(prevEnd), text: "Free evening" });
+    else if (!last && prevEnd != null && DAY_END - prevEnd >= GAP_MIN) out.push({ type: "slot", id: id("slot"), time: fromMin(prevEnd), text: "Free evening" });
   }
   return out;
 }

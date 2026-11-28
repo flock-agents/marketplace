@@ -16,8 +16,8 @@ describe("placements", () => {
     expect(p.length).toBeLessThanOrEqual(3);
   });
   it("offers 'Instead of {title}' and the next free part of another day when the slot is taken", () => {
-    const items = [act({ id: "a", name: "Canal boat tour", start: "09:00", end: "12:30", state: "suggested" }), act({ id: "k", name: "Kept thing", start: "13:00", end: "14:00", state: "kept" })];
-    const p = placements(act({ id: "n", name: "Museum", duration_min: 120, opening: { wed: ["09:00", "18:00"], thu: ["09:00", "18:00"] } }), DAY, "morning", items, null);
+    const items = [act({ id: "a", name: "Canal boat tour", start: "09:00", end: "12:30", status: "suggested" }), act({ id: "k", name: "Kept thing", start: "13:00", end: "14:00", status: "kept" })];
+    const p = placements(act({ id: "n", name: "Museum", duration_min: 120, opening: { wed: ["09:00", "18:00"], thu: ["09:00", "18:00"] } }), DAY, "morning", items, null, [{ day: "2026-11-05", items: [] }]);
     expect(p.some((x) => x.label === "Instead of Canal boat tour" && x.replaces === "a")).toBe(true);
     expect(p.some((x) => x.day === "2026-11-05" && x.label === "Thu morning · free")).toBe(true);
     expect(p.some((x) => x.replaces === "k")).toBe(false);
@@ -34,5 +34,39 @@ describe("placements", () => {
   it("flags closed, ticket and dinner", () => {
     expect(flags(act({ id: "x", name: "X", opening: { wed: null }, ticket: "sells_out", start: "19:00", end: "20:30" }), DAY)).toEqual(["closed that day", "sells out", "runs past dinner"]);
     expect(flags(act({ id: "x", name: "X", opening: { wed: ["09:00", "17:00"] }, ticket: "timed" }), DAY)).toEqual(["needs a timed ticket"]);
+  });
+
+  const OPEN = { wed: ["09:00", "18:00"], thu: ["09:00", "18:00"] } as PlaceActivity["opening"];
+  it("the part bounds the start only: a 2 h item after a 09:00-11:00 tour starts 11:00 in the morning", () => {
+    const items = [act({ id: "a", name: "Canal tour", start: "09:00", end: "11:00" })];
+    const p = placements(act({ id: "n", name: "Museum", duration_min: 120, opening: OPEN }), DAY, "morning", items, null);
+    expect(p[0]).toMatchObject({ start: "11:00", end: "13:00", label: "After Canal tour at 11:00" });
+    expect(p.some((x) => x.replaces)).toBe(false);
+  });
+  it("an 'Instead of' offer never overlaps a kept item and stays inside opening hours", () => {
+    const items = [act({ id: "s", name: "Sugg", start: "09:00", end: "10:00", status: "suggested" }), act({ id: "k", name: "Kept", start: "10:30", end: "12:30", status: "kept" }), act({ id: "z", name: "Zoo", start: "12:30", end: "18:00", status: "kept" })];
+    const p = placements(act({ id: "n", name: "Long thing", duration_min: 180, opening: OPEN }), DAY, "morning", items, null);
+    expect(p.some((x) => x.replaces === "s")).toBe(false);
+    expect(p.some((x) => x.replaces === "k" || x.replaces === "z")).toBe(false);
+  });
+  it("an 'Instead of' offer carries its extra travel", () => {
+    const near = { lat: 52.37, lng: 4.9 }, far = { lat: 52.37, lng: 4.96 };
+    const items = [act({ id: "p", name: "Prev", ...near, start: "09:00", end: "10:00", status: "kept" }), act({ id: "s", name: "Sugg", ...near, start: "10:00", end: "12:00", status: "suggested" }), act({ id: "q", name: "Next", ...near, start: "12:00", end: "12:30", status: "kept" })];
+    const p = placements(act({ id: "n", name: "Far thing", ...far, duration_min: 120, opening: OPEN }), DAY, "morning", items, null);
+    const r = p.find((x) => x.replaces === "s")!;
+    expect(r.label).toBe("Instead of Sugg");
+    expect(r.addsMinutes).toBeGreaterThan(0);
+  });
+  it("another-day offers come only from otherDays and only when that part is really free", () => {
+    const full = [act({ id: "a", name: "Boat", start: "09:00", end: "12:30", status: "kept" })];
+    const act1 = act({ id: "n", name: "Museum", duration_min: 120, opening: { wed: ["09:00", "18:00"], thu: ["09:00", "18:00"], fri: ["09:00", "18:00"] } });
+    expect(placements(act1, DAY, "morning", full, null).filter((x) => x.day !== DAY)).toEqual([]);
+    const p = placements(act1, DAY, "morning", full, null, [{ day: "2026-11-05", items: [act({ id: "b", name: "Other", day: "2026-11-05", start: "09:00", end: "12:30", status: "kept" })] }, { day: "2026-11-06", items: [] }]);
+    expect(p).toEqual([{ start: "09:00", end: "11:00", day: "2026-11-06", addsMinutes: 0, label: "Fri morning · free" }]);
+  });
+  it("offers at most 3", () => {
+    const items = [0, 1, 2, 3].map((i) => act({ id: `i${i}`, name: `I${i}`, start: `${String(10 + i * 2).padStart(2, "0")}:00`, end: `${String(10 + i * 2).padStart(2, "0")}:30`, status: "kept" }));
+    const p = placements(act({ id: "n", name: "X", duration_min: 30, opening: OPEN }), DAY, null, items, null, [{ day: "2026-11-05", items: [] }]);
+    expect(p.length).toBe(3);
   });
 });
