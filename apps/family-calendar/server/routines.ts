@@ -67,15 +67,16 @@ export async function planPrepRoutine(ctx: Omit<RoutineCtx, "state"> & { state?:
 
 export const TRIP_OFFER_PROMPT = "Family Calendar found travel on the family's calendar that no trip dashboard covers. For each offer in `offers`, send its `line` to the family chat exactly as it is, as plain text, followed by the two answers Yes / Not now (on WhatsApp too: plain text only, no link, no card). Send each line once and ask nothing else. No answer is final: never ask about an offer again. When the family answers, call trip_offer_answer { offer_id, answer: \"yes\" }, or answer: \"no\" for Not now or anything that is not a yes. On yes, follow the trip steps in your SOUL: read the offer's events with trip_offer_events { offer_id } and build the trip dashboard from them.";
 
-/** One trip-offer run: every offer due goes in one wake, and is asked once the wake went. A wake that failed leaves them due
+/** One trip-offer run: every offer due (checked again first: travel a trip now covers, or cancelled, is withdrawn) goes in one
+ *  wake, and is asked once the wake went. A wake that failed leaves them due
  *  for the next run; an asked offer is never woken again, answered or not. */
 export async function tripOfferRoutine(ctx: Pick<RoutineCtx, "kit" | "wakeAgent">, now: Date = new Date()): Promise<void> {
-  const sqlite = (ctx.kit as KitLike).sqlite;
-  const due = tripOffersDue(sqlite);
+  const kit = ctx.kit as KitLike;
+  const due = tripOffersDue({ kit, now: () => now });
   if (!due.length) return;
   const r = await ctx.wakeAgent(TRIP_OFFER_PROMPT, { offers: due.map((o) => ({ offer_id: o.id, line: o.title_line })) });
   if (!r?.ok) throw new Error(`the agent was not woken: ${r?.reason ?? "no answer"}`);
-  markTripOfferAsked(sqlite, due.map((o) => o.id), now.getTime());
+  markTripOfferAsked(kit.sqlite, due.map((o) => o.id), now.getTime());
 }
 
 export const routines: Record<string, (ctx: any) => Promise<void>> = {

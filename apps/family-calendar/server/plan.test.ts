@@ -349,4 +349,31 @@ describe("trip offers: which travel is offered", () => {
       "Your train to Mysuru on 25 Jan is on the calendar. Want a trip dashboard for it?",
       "Your trip to Ooty on 10 Feb is on the calendar. Want a trip dashboard for it?"]);
   });
+
+  it("out-flight offered then the return emailed → no second ask; while the offer is still due the return joins it", async () => {
+    const k = await start();
+    await k.imp({ ref: "out", title: "Flight to Goa, IndiGo 6E 512", date: "2027-01-14" });
+    await planned(k, { "Flight to Goa, IndiGo 6E 512": "journey" });
+    await k.imp({ ref: "back", title: "Flight to Bengaluru, IndiGo 6E 513", date: "2027-01-17" });
+    await planned(k, { "Flight to Bengaluru, IndiGo 6E 513": "journey" });
+    expect(offers(k).map((o) => [o.event_ids.length, o.first_date, o.last_date, o.state, o.title_line])).toEqual([
+      [2, "2027-01-14", "2027-01-17", "due", "Your flight to Goa on 14 Jan is on the calendar. Want a trip dashboard for it?"]]);
+    for (const state of ["asked", "no"]) {
+      const j = await start();
+      await j.imp({ ref: "out", title: "Flight to Goa, IndiGo 6E 512", date: "2027-01-14" });
+      await planned(j, { "Flight to Goa, IndiGo 6E 512": "journey" });
+      j.kit.sqlite.run("UPDATE trip_offers SET state = ?", [state]);
+      await j.imp({ ref: "back", title: "Flight to Bengaluru, IndiGo 6E 513", date: "2027-01-17" });
+      await planned(j, { "Flight to Bengaluru, IndiGo 6E 513": "journey" });
+      expect(offers(j).map((o) => [o.event_ids.length, o.state])).toEqual([[1, state]]);
+    }
+  });
+
+  it("a long stay starting before a trip's dates but overlapping them is covered", async () => {
+    const k = await start();
+    await k.op("import_events", { ...TRIP, items: [{ ref: "trip:trip-goa:booking:b1:0", title: "Flight to Goa, IndiGo 6E 512", date: "2027-01-14" }] });
+    await k.imp({ ref: "stay", title: "Stay at Casa Anjuna", date: "2027-01-10", end_date: "2027-01-16" });
+    await planned(k, { "Flight to Goa, IndiGo 6E 512": "journey", "Stay at Casa Anjuna": "stay" });
+    expect(k.rows("trip_offers")).toEqual([]);
+  });
 });

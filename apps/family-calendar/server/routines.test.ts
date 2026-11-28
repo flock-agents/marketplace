@@ -135,6 +135,29 @@ describe("trip-offer", () => {
     expect(k.rows("trip_offers")[0].state).toBe("asked");
   });
 
+  it("a trip push lands after plan_done → the offer is withdrawn, no ask, and cannot be answered", async () => {
+    const k = await offered();
+    await k.op("import_events", { source: "trip:trip-goa", label: "Trip: Goa", items: [{ ref: "trip:trip-goa:booking:b1:0", match: ["TAJ7781"], kind: "event", title: "Stay at Taj Fort Aguada", date: "2027-01-14", end_date: "2027-01-17" }] });
+    await k.run();
+    expect(k.wakes).toEqual([]);
+    expect(k.rows("trip_offers")[0]).toMatchObject({ state: "void", asked_at: null });
+    expect(await k.op("trip_offer_answer", { offer_id: k.offerId, answer: "yes" })).toMatchObject({ code: "APP_REFUSED", status: 409 });
+  });
+
+  it("flight cancelled before :35 → no ask for it: the stay left is asked about; all cancelled, no ask at all", async () => {
+    const k = await offered();
+    await k.op("import_events", { source: "email:shiva", label: "Shiva's email", items: [{ ref: "f1", title: "Flight to Goa, IndiGo 6E 512", date: "2027-01-14", cancelled: true }] });
+    await k.run();
+    expect(k.wakes.map((w) => w.data.offers)).toEqual([[{ offer_id: k.offerId, line: "Your stay at Taj Fort Aguada on 14 Jan is on the calendar. Want a trip dashboard for it?" }]]);
+    expect(JSON.parse(k.rows("trip_offers")[0].event_ids)).toHaveLength(1);
+    const j = await offered();
+    await j.op("import_events", { source: "email:shiva", label: "Shiva's email", items: [{ ref: "f1", title: "Flight to Goa, IndiGo 6E 512", date: "2027-01-14", cancelled: true },
+      { ref: "s1", title: "Stay at Taj Fort Aguada", date: "2027-01-14", end_date: "2027-01-17", cancelled: true }] });
+    await j.run();
+    expect(j.wakes).toEqual([]);
+    expect(j.rows("trip_offers")[0].state).toBe("void");
+  });
+
   it("an asked offer is never woken again, answered or not", async () => {
     const k = await offered();
     await k.run();
