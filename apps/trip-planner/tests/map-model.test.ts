@@ -1,5 +1,6 @@
 import { describe, it, expect } from "bun:test";
-import { buildRouteMap, mapFocus, missingLine, pinOpens, routeMapModel, SPOT_ZOOM } from "../src/pages/map-model";
+import { buildRouteMap, dayMapModel, DAY_COLORS, mapFocus, missingLine, pinOpens, routeMapModel, SPOT_ZOOM } from "../src/pages/map-model";
+import type { ApiLine } from "../src/pages/days-model";
 import type { ViewRow } from "../src/pages/route-model";
 
 const r = (o: Partial<ViewRow> & { id: string; type: ViewRow["type"] }): ViewRow => ({
@@ -118,4 +119,39 @@ describe("routeMapModel", () => {
     expect(model({ coords: { ...coords, Prague: null } }).pins.map((p) => p.name)).toEqual(["Budapest"]);
   });
   it("small points show only from zoom 11 up", () => { expect(SPOT_ZOOM).toBe(11); });
+});
+
+describe("dayMapModel", () => {
+  const act = (id: string): ApiLine => ({ type: "activity", id, time: "10:00", title: id });
+  const day = (...ids: string[]) => ({ lines: ids.map(act) });
+  const stay = { lat: 47.5, lng: 19.0 };
+  const P = (i: number) => ({ lat: 47 + i / 10, lng: 19 + i / 10 });
+  const places = { a: P(1), b: P(2), c: P(3), d: P(4), e: P(5), f: P(6), g: P(7) };
+  it("numbers the points in each day's order, continuing across days", () => {
+    const m = dayMapModel({ stay }, [day("a", "b"), day("c")], places);
+    expect(m.points.map((p) => [p.n, p.day, p.lat])).toEqual([[1, 0, P(1).lat], [2, 0, P(2).lat], [3, 1, P(3).lat]]);
+    expect(m.stay).toEqual(stay);
+  });
+  it("day 6 takes the first colour again", () => {
+    const m = dayMapModel({ stay }, [day("a"), day("b"), day("c"), day("d"), day("e"), day("f")], places);
+    expect(m.points.map((p) => p.color)).toEqual([...DAY_COLORS, DAY_COLORS[0]]);
+    expect(DAY_COLORS[0]).toBe("var(--ua)");
+  });
+  it("joins a day's points in order, starting from the stay", () => {
+    const m = dayMapModel({ stay }, [day("a", "b"), day("c")], places);
+    expect(m.lines).toEqual([
+      { from: stay, to: P(1), color: DAY_COLORS[0] }, { from: P(1), to: P(2), color: DAY_COLORS[0] },
+      { from: stay, to: P(3), color: DAY_COLORS[1] },
+    ]);
+  });
+  it("leaves an item with no coordinates off, and numbering continues without a gap", () => {
+    const m = dayMapModel({ stay }, [day("a", "nope", "b")], places);
+    expect(m.points.map((p) => p.n)).toEqual([1, 2]);
+    expect(m.lines.map((l) => l.to)).toEqual([P(1), P(2)]);
+  });
+  it("with no stay, the first point starts the line; non-activity lines are ignored", () => {
+    const m = dayMapModel({ stay: null }, [{ lines: [act("a"), { type: "move", id: "m", text: "Walk" }, act("b")] }], places);
+    expect(m.stay).toBeNull();
+    expect(m.lines).toEqual([{ from: P(1), to: P(2), color: DAY_COLORS[0] }]);
+  });
 });

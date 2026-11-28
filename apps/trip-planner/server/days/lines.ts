@@ -5,7 +5,7 @@ import { stopDates } from "../route/nights";
 
 /** The kit's DayPlanItem shape (Flock's UI kit, which the server cannot import). */
 export type DayLine =
-  | { type: "activity"; id: string; time: string; end?: string; title: string; kind?: string; caption?: string; meta?: string; image?: string; state?: "set" | "suggested"; booked?: string }
+  | { type: "activity"; id: string; time: string; end?: string; title: string; kind?: string; caption?: string; meta?: string; image?: string; lat?: number; lng?: number; state?: "set" | "suggested"; booked?: string }
   | { type: "move"; id: string; text: string; icon?: string }
   | { type: "point"; id: string; time: string; text: string; icon?: string }
   | { type: "slot"; id: string; time: string; text: string; until?: string }
@@ -97,7 +97,7 @@ export function dayLines(inp: DayLinesInput): DayLine[] {
     for (const a of inp.activities.filter((x) => x.day === d && x.start && (!own(x) || own(x) === inp.stopId))) {
       const s = toMin(a.start!), e = a.end ? toMin(a.end) : s + (a.duration_min ?? 90);
       events.push({ at: s, end: e, point: a.lat != null && a.lng != null ? { lat: a.lat, lng: a.lng } : undefined,
-        line: { type: "activity", id: a.id, time: a.start!, end: fromMin(e), title: a.name, ...(a.kind && { kind: a.kind }), ...(a.photo && { image: a.photo }), ...(a.why && { caption: a.why }), state: a.status === "suggested" ? "suggested" : "set", ...(a.booked && { booked: a.booked }) } });
+        line: { type: "activity", id: a.id, time: a.start!, end: fromMin(e), title: a.name, ...(a.kind && { kind: a.kind }), ...(a.photo && { image: a.photo }), ...(a.why && { caption: a.why }), ...(a.lat != null && a.lng != null && { lat: a.lat, lng: a.lng }), state: a.status === "suggested" ? "suggested" : "set", ...(a.booked && { booked: a.booked }) } });
     }
     events.sort((x, y) => x.at - y.at);
     let prevEnd: number | null = first ? null : DAY_START;

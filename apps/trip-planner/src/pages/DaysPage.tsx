@@ -6,9 +6,10 @@ import { BookCard } from "./BookCard";
 import { bookAside, choiceLabel, cityTabs, cityTitleCard, clashOf, dayCards, dayGroups, ideaActions, slotWindow, stopDays, type ApiLine, type DayCard, type Idea } from "./days-model";
 import { CardImage, TripCard } from "./TripCard";
 import { photoSrc } from "./photo";
+import { DayMap } from "./DayMap";
 import type { ViewRow } from "./route-model";
 
-interface CityDays { stop: { id: string; place: string | null; from: string; to: string; photo?: string | null }; lines: ApiLine[]; ideas?: Idea[] }
+interface CityDays { stop: { id: string; place: string | null; from: string; to: string; photo?: string | null; stay?: { name: string; lat: number; lng: number } | null }; lines: ApiLine[]; ideas?: Idea[] }
 type Choice = { day?: string; start: string; end: string; replaces?: string };
 const PARTS = [{ id: "morning", label: "Morning" }, { id: "afternoon", label: "Afternoon" }, { id: "evening", label: "Evening" }] as const;
 
@@ -146,7 +147,7 @@ function CityTimeline({ stopId, view, pickView }: { stopId: string; view: "list"
           <button type="button" aria-pressed={view === "map"} onClick={() => pickView("map")}>Map</button>
         </div>
       </div>
-      {view === "map" ? <Empty title={`The map of ${where}`} hint="The places of each day show here soon. The list has them all." object="map" /> : (
+      {view === "map" ? <DayMap where={where} stay={stop.stay ?? null} lines={lines} /> : (
         <section className="tp-days" aria-label={`${where} days`}>
           {dayGroups(lines).map((d) => (
             <div key={d.id} className="tp-day">

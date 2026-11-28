@@ -1,4 +1,5 @@
 import type { RouteMode } from "../../server/route/types";
+import type { ApiLine } from "./days-model";
 import { nightsWord, range, type StopSpans, type ViewRow } from "./route-model";
 
 export type Point = { lat: number; lng: number };
@@ -105,4 +106,35 @@ export function routeMapModel(rows: ViewRow[], spans: StopSpans, places: MapPlac
   if (!pins.length) return { pins, legs, points, bounds: null };
   const lats = pins.map((p) => p.lat), lngs = pins.map((p) => p.lng);
   return { pins, legs, points, bounds: [[Math.min(...lats), Math.min(...lngs)], [Math.max(...lats), Math.max(...lngs)]] };
+}
+
+/** One colour a day, cycled by the day's index (day 6 takes the first again). */
+export const DAY_COLORS = ["var(--ua)", "var(--info)", "var(--ok)", "var(--risk)", "var(--ink-3)"];
+export interface DayMapModel {
+  stay: Point | null;
+  points: { n: number; id: string; name: string; lat: number; lng: number; day: number; color: string }[];
+  lines: { from: Point; to: Point; color: string }[];
+}
+
+/**
+ * A city's days on a map: each day's places numbered in its order (numbering runs on across days, with no gap for a place
+ * that has no point), coloured by day, and a line joining a day's places in order from the stay. `places` is each activity's
+ * point by id; the stay is the stop's chosen one. Only activities are places: travel, free time and day headings are not.
+ */
+export function dayMapModel(stop: { stay: Point | null }, days: { lines: ApiLine[] }[], places: Record<string, Point | null | undefined>): DayMapModel {
+  const points: DayMapModel["points"] = [], lines: DayMapModel["lines"] = [];
+  let n = 0;
+  days.forEach((d, day) => {
+    const color = DAY_COLORS[day % DAY_COLORS.length];
+    let prev: Point | null = stop.stay;
+    for (const l of d.lines) {
+      if (l.type !== "activity") continue;
+      const p = places[l.id];
+      if (!p) continue;
+      points.push({ n: ++n, id: l.id, name: l.title, lat: p.lat, lng: p.lng, day, color });
+      if (prev) lines.push({ from: prev, to: { lat: p.lat, lng: p.lng }, color });
+      prev = { lat: p.lat, lng: p.lng };
+    }
+  });
+  return { stay: stop.stay, points, lines };
 }

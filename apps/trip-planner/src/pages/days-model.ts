@@ -3,7 +3,7 @@ import { photoSrc } from "./photo";
 
 /** One line of a stop's timeline as GET /api/days/:stopId sends it (the kit's DayPlanItem shape). */
 export type ApiLine =
-  | { type: "activity"; id: string; time: string; end?: string; title: string; kind?: string; caption?: string; meta?: string; image?: string; state?: "set" | "suggested"; booked?: string;
+  | { type: "activity"; id: string; time: string; end?: string; title: string; kind?: string; caption?: string; meta?: string; image?: string; lat?: number; lng?: number; state?: "set" | "suggested"; booked?: string;
     /** Where it can be booked (not yet booked). */ offers?: { seller: string; price: string }[];
     /** The agent is booking it, or did not answer in time. */ booking?: "booking" | "no_answer";
     /** Booked, and no longer fits the route: the server's words. */ clash?: boolean; clash_say?: string }
