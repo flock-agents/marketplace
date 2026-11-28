@@ -8,7 +8,7 @@ export type StopSpans = Record<string, { from: string; to: string; nights: numbe
 /** An option as GET /api/route returns it for a row (chips come from the server). */
 export interface ViewOption {
   id: string; kind: string; name: string | null; offers: { site: string; price_total: number }[];
-  trip: { depart_at?: string; arrive_at?: string } | null; for_dates: string | null; stale: boolean; chips?: string[]; chip_kinds?: ("nights" | "clash" | "warning")[];
+  trip: { depart_at?: string; arrive_at?: string; duration_min?: number } | null; for_dates: string | null; stale: boolean; chips?: string[]; chip_kinds?: ("nights" | "clash" | "warning")[];
 }
 
 const WORD: Record<RowStatus, [RouteStatus, string | undefined]> = {
@@ -33,7 +33,10 @@ const MODE_WORD = { fly: "Fly", train: "Train", bus: "Bus", drive: "Drive", ferr
 const nightsWord = (n: number) => `${n} night${n === 1 ? "" : "s"}`;
 const range = (from: string, to: string) => (from.slice(5, 7) === to.slice(5, 7) ? `${dMon(from).split(" ")[0]} – ${dMon(to)}` : `${dMon(from)} – ${dMon(to)}`);
 
-export function routeItems(rows: ViewRow[], stops: StopSpans): RouteItem[] {
+/** "1h 10m", "2h", "45m". */
+const duration = (min: number) => { const h = Math.floor(min / 60), m = Math.round(min % 60); return h && m ? `${h}h ${m}m` : h ? `${h}h` : `${m}m`; };
+
+export function routeItems(rows: ViewRow[], stops: StopSpans, options: Record<string, ViewOption[]> = {}): RouteItem[] {
   const spans = rows.filter((r) => r.type === "stop").map((r) => stops[r.id]).filter(Boolean);
   let n = 0;
   return rows.map((r, i): RouteItem => {
@@ -48,7 +51,11 @@ export function routeItems(rows: ViewRow[], stops: StopSpans): RouteItem[] {
       return { type: "stop", id: r.id, n: ++n, title: r.place ?? "", caption, status: w.status, ...(w.text && { statusText: w.text }) };
     }
     const chosen = r.mode && r.depart_at && r.arrive_at;
-    const title = chosen ? `${MODE_WORD[r.mode!]} · ${hhmm(r.depart_at!)} → ${hhmm(r.arrive_at!)}` : `${rows[i - 1]?.place ?? ""} → ${rows[i + 1]?.place ?? ""}`;
+    // How long it takes when the chosen option says so (local times cross time zones), else its local times.
+    const mins = (options[r.id] ?? []).find((o) => o.id === r.chosen_id)?.trip?.duration_min;
+    const title = !chosen ? `${rows[i - 1]?.place ?? ""} → ${rows[i + 1]?.place ?? ""}`
+      : typeof mins === "number" && mins > 0 ? `${MODE_WORD[r.mode!]} · ${duration(mins)}`
+      : `${MODE_WORD[r.mode!]} · ${hhmm(r.depart_at!)} → ${hhmm(r.arrive_at!)}`;
     return { type: "leg", id: r.id, ...(r.mode && { mode: r.mode }), title, status: w.status, ...(w.text && { statusText: w.text }) };
   });
 }
@@ -84,12 +91,34 @@ export function confirmLines(items: NeedsYes[], rows: ViewRow[]): string[] {
   });
 }
 
-/** What a clash row says: a stay, its nights; anything else the clash's own words from the server, else a neutral line. */
+const DAY_MS = 86_400_000;
+const nightsBetween = (a: string, b: string) => Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / DAY_MS);
+
+/**
+ * What a clash row says. A stay: what it was booked for against what the trip has now (nights, or the dates when the
+ * nights are the same); anything else, or a stay with no record of its booked dates, the server's own words.
+ */
 export function clashLine(row: ViewRow, stops: StopSpans): string {
-  const now = stops[row.id]?.nights;
-  if (row.type === "stop" && row.nights != null && now != null) return `Booked for ${nightsWord(row.nights)}, the trip now has ${now}.`;
+  const now = stops[row.id];
+  const held = /^(\d{4}-\d{2}-\d{2})\|(\d{4}-\d{2}-\d{2})$/.exec(row.held_dates ?? "");
+  if (row.type === "stop" && now && held) {
+    const booked = nightsBetween(held[1], held[2]);
+    if (booked !== now.nights) return `Booked for ${nightsWord(booked)}, the trip now has ${now.nights}.`;
+    return `Booked for ${range(held[1], held[2])}, the trip now has ${range(now.from, now.to)}.`;
+  }
   return row.clash_say || "This no longer fits the rest of the trip.";
 }
+
+/** An empty row's words and its one button (owner's copy). */
+export function findAsk(o: { isLeg: boolean; date?: string; people?: number; stay?: { from: string; to: string } }): { text: string; button: string } {
+  return o.isLeg
+    ? { text: `No options yet for ${o.date ? dMon(o.date) : "this leg"}${o.people ? `, ${o.people} ${o.people === 1 ? "person" : "people"}` : ""}.`, button: "Find options" }
+    : { text: `No stays yet for ${o.stay ? `${dMon(o.stay.from)} – ${dMon(o.stay.to)}` : "these nights"}.`, button: "Find stays" };
+}
+/** A find the agent did not answer: the same button, "No answer yet." above it. */
+export const noAnswerAsk = (ask: { button: string }) => ({ text: "No answer yet.", button: ask.button });
+/** The one Book button: "Book on {seller} · {price}" (a retry has "No answer yet." above it, which says why). */
+export const bookButtonText = (at: { seller: string; price: string }) => `Book on ${at.seller} · ${at.price}`;
 
 /** The lead-in to the confirm: "This clashes with:" only when something clashes; otherwise "Before you choose:" / "Before you change:". */
 export function confirmLead(items: NeedsYes[], what: "choose" | "change"): string {

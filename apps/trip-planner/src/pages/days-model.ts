@@ -54,3 +54,8 @@ export function bookAside(l: ApiLine): Aside | null {
 export function clashOf(l: ApiLine): string | null {
   return l.type === "activity" && l.clash ? l.clash_say || "This no longer fits the rest of the trip." : null;
 }
+
+/** A suggestion's own buttons: Keep (it stops being a suggestion), Swap (the agent finds another), Remove. Anything else has none. */
+export function activityActions(l: ApiLine): ("keep" | "swap" | "remove")[] {
+  return l.type === "activity" && l.state === "suggested" ? ["keep", "swap", "remove"] : [];
+}

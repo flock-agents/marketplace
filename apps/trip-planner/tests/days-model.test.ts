@@ -92,3 +92,15 @@ describe("clashOf", () => {
     expect(clashOf({ type: "activity", id: "a", time: "10:00", title: "x", clash: true } as ApiLine)).toBe("This no longer fits the rest of the trip.");
   });
 });
+
+import { activityActions } from "../src/pages/days-model";
+
+describe("a suggestion's buttons (finding 11)", () => {
+  it("a suggested activity can be kept, swapped or removed", () => {
+    expect(activityActions({ type: "activity", id: "a", time: "10:00", title: "Castle", state: "suggested" })).toEqual(["keep", "swap", "remove"]);
+  });
+  it("a kept or booked one has none of them", () => {
+    expect(activityActions({ type: "activity", id: "a", time: "10:00", title: "Castle", state: "set" })).toEqual([]);
+    expect(activityActions({ type: "slot", id: "s", time: "10:00", text: "Free day" })).toEqual([]);
+  });
+});

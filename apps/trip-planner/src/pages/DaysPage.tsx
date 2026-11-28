@@ -3,7 +3,7 @@ import { Button, DayPlan, Empty, ErrorCard, Page, Skeleton, Tabs, kitFetch, useC
 import { dMon } from "../../server/format";
 import { useApi } from "./shared";
 import { BookCard } from "./BookCard";
-import { bookAside, cityTabs, clashOf, daysItems, slotWindow, type ApiLine } from "./days-model";
+import { activityActions, bookAside, cityTabs, clashOf, daysItems, slotWindow, type ApiLine } from "./days-model";
 import type { ViewRow } from "./route-model";
 
 interface CityDays { stop: { id: string; place: string | null; from: string; to: string }; lines: ApiLine[] }
@@ -44,7 +44,7 @@ function CityTimeline({ stopId }: { stopId: string }) {
         return (
           <>
             {a.state === "no_answer" ? <p className="tp-detail tp-asking">No answer yet.</p> : null}
-            <BookCard picks={a.picks} what={l.type === "activity" ? l.title : ""} again={a.state === "no_answer"}
+            <BookCard picks={a.picks} what={l.type === "activity" ? l.title : ""}
               onBook={(seller) => call(`activities/${encodeURIComponent(l.id)}/book`, { seller }, "Asked the agent to book it")} />
           </>
         );
@@ -67,12 +67,15 @@ function CityTimeline({ stopId }: { stopId: string }) {
             </>
           );
         }
-        if (it.type === "activity" && it.state === "suggested") {
+        const buttons = l ? activityActions(l) : [];
+        if (buttons.length) {
           const id = encodeURIComponent(it.id);
+          // Keep and Remove are the person's own edits (change_log only); Swap asks the agent.
           return (
             <>
-              <Button size="sm" variant="ghost" onClick={() => call(`activities/${id}/swap`, {}, "Asked for another")}>Swap</Button>
-              <Button size="sm" variant="ghost" onClick={() => call(`activities/${id}/remove`)}>Remove</Button>
+              {buttons.includes("keep") ? <Button size="sm" variant="soft" icon="check" onClick={() => call(`activities/${id}/keep`)}>Keep</Button> : null}
+              {buttons.includes("swap") ? <Button size="sm" variant="ghost" onClick={() => call(`activities/${id}/swap`, {}, "Asked for another")}>Swap</Button> : null}
+              {buttons.includes("remove") ? <Button size="sm" variant="ghost" onClick={() => call(`activities/${id}/remove`)}>Remove</Button> : null}
             </>
           );
         }

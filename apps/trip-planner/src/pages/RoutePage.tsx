@@ -3,7 +3,7 @@ import { BookCard } from "./BookCard";
 import { BigCard, Button, ErrorCard, Page, Route, Skeleton, kitFetch, useChat, useToast } from "../flock/ui";
 import { dMon } from "../../server/format";
 import { useApi } from "./shared";
-import { clashChipCount, clashLine, confirmLead, confirmLines, firstOpen, nightsBar, routeItems, sellerPicks, splitOptions, type NeedsYes, type StopSpans, type ViewOption, type ViewRow } from "./route-model";
+import { clashChipCount, clashLine, confirmLead, confirmLines, findAsk as findAskOf, firstOpen, nightsBar, noAnswerAsk, routeItems, sellerPicks, splitOptions, type NeedsYes, type StopSpans, type ViewOption, type ViewRow } from "./route-model";
 
 interface RouteData { rows: ViewRow[]; stops: StopSpans; options: Record<string, ViewOption[]> }
 /** What one row button's call said: done, or the person's confirm is needed first. */
@@ -72,11 +72,11 @@ export function RoutePage() {
     </div>
   ) : null;
 
-  const card = (o: ViewOption, extra: { pick?: string; onPick?: (id: string) => void } = {}) => (
+  const card = (o: ViewOption, extra: { pick?: string; onPick?: (id: string) => void; label?: string } = {}) => (
     <div key={o.id} className={`tp-opt tp-cl-${Math.min(clashChipCount(o), 5)}`}>
       {extra.onPick
         ? <BigCard as="button" chosen={o.id === extra.pick} faded={o.id !== extra.pick} onClick={() => extra.onPick!(o.id)} title={o.name ?? "Option"} caption={optionCaption(o)} chips={o.chips} />
-        : <BigCard as="button" disabled faded label="for the old dates" title={o.name ?? "Option"} caption={optionCaption(o)} chips={o.chips} />}
+        : <BigCard as="button" disabled faded {...(extra.label !== "" && { label: extra.label ?? "for the old dates" })} title={o.name ?? "Option"} caption={optionCaption(o)} chips={o.chips} />}
     </div>
   );
 
@@ -92,13 +92,18 @@ export function RoutePage() {
     const stay = stops[row.id];
     const prevStop = rows.slice(0, i).reverse().find((r) => r.type === "stop");
     const date = isLeg ? (prevStop ? stops[prevStop.id]?.to : spans[0]?.from) : undefined;
-    const findAsk = isLeg
-      ? { text: `No options yet for ${date ? dMon(date) : "this leg"}${people ? `, ${people} ${people === 1 ? "person" : "people"}` : ""}.`, button: "Find options" }
-      : { text: `No stays yet for ${stay ? `${dMon(stay.from)} – ${dMon(stay.to)}` : "these nights"}.`, button: "Find stays" };
+    const findAsk = findAskOf({ isLeg, date, people, stay });
     const what = chosen ? `${chosen.name ?? row.place ?? ""} · ${optionCaption(chosen)}` : "";
     const find = () => act(row.id, "find", {});
     switch (row.status) {
-      case "later": return <p className="tp-detail">Stays are searched once the legs in and out are chosen: rooms depend on the dates.</p>;
+      // Options found before (a migrated copy, or a leg changed since) still show, to look at: a stay is chosen once its legs are.
+      case "later": return (
+        <div className="tp-body">
+          <p className="tp-detail">Stays are searched once the legs in and out are chosen: rooms depend on the dates.</p>
+          {fresh.length ? <div className="tp-options">{fresh.map((o) => card(o, { label: "" }))}</div> : null}
+          {oldCards}
+        </div>
+      );
       case "todo": return <div className="tp-body"><AskRow text={findAsk.text} button={findAsk.button} onAsk={find} />{oldCards}</div>;
       case "searching": return <div className="tp-body"><p className="tp-detail tp-asking">{isLeg ? "Searching in progress. Options will show here." : "Searching in progress. Stays will show here."}</p>{oldCards}</div>;
       case "options": {
@@ -117,11 +122,11 @@ export function RoutePage() {
         );
       }
       case "book": case "no_answer":
-        if (row.status === "no_answer" && !chosen) return <div className="tp-body"><AskRow text="No answer yet." button="Find again" onAsk={find} />{oldCards}</div>;
+        if (row.status === "no_answer" && !chosen) { const again = noAnswerAsk(findAsk); return <div className="tp-body"><AskRow text={again.text} button={again.button} onAsk={find} />{oldCards}</div>; }
         return chosen ? (
           <div className="tp-body">
             {row.status === "no_answer" ? <p className="tp-detail tp-asking">No answer yet.</p> : null}
-            <BookCard picks={sellerPicks(chosen)} what={what} again={row.status === "no_answer"} onBook={(seller) => act(row.id, "book", { seller })} onChange={() => change(row.id)} />
+            <BookCard picks={sellerPicks(chosen)} what={what} onBook={(seller) => act(row.id, "book", { seller })} onChange={() => change(row.id)} />
             {confirmBar(row)}
           </div>
         ) : null;
@@ -154,7 +159,7 @@ export function RoutePage() {
           </div>
         ))}
       </div>
-      <Route items={routeItems(rows, stops)} openId={openId} onToggle={(id) => { setPending(null); setOpenId(openId === id ? null : id); }} body={body} />
+      <Route items={routeItems(rows, stops, options)} openId={openId} onToggle={(id) => { setPending(null); setOpenId(openId === id ? null : id); }} body={body} />
       <div className="tp-add"><Button size="sm" variant="soft" icon="plus" onClick={() => openChat({ message: "Add a stop to the trip" })}>+ Add a stop</Button></div>
     </Page>
   );

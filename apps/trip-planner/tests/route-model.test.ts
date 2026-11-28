@@ -86,8 +86,9 @@ describe("confirmLines", () => {
 });
 
 describe("clashLine", () => {
-  it("a stay: booked nights against the trip's nights now", () => {
-    expect(clashLine(r({ id: "s1", type: "stop", nights: 4 }), stops)).toBe("Booked for 4 nights, the trip now has 3.");
+  it("a stay: booked nights against the trip's nights now (planned nights are not what was booked)", () => {
+    expect(clashLine(r({ id: "s1", type: "stop", nights: 4, held_dates: "2026-10-28|2026-11-01" }), stops)).toBe("Booked for 4 nights, the trip now has 3.");
+    expect(clashLine(r({ id: "s1", type: "stop", nights: 4 }), stops)).toBe("This no longer fits the rest of the trip.");
   });
   it("a leg never reads null nights", () => {
     expect(clashLine(r({ id: "l1", type: "leg" }), stops)).not.toMatch(/null|nights/);
@@ -107,5 +108,50 @@ describe("clash_say and confirm lead-in", () => {
     expect(confirmLead([{ kind: "clash", say: "x" }, { kind: "past_end" }], "choose")).toBe("This clashes with:");
     expect(confirmLead([{ kind: "past_end" }], "choose")).toBe("Before you choose:");
     expect(confirmLead([{ kind: "empties_stop", stopId: "s2" }], "change")).toBe("Before you change:");
+  });
+});
+
+// Final review fixes: the copy and the clash line.
+import { findAsk, noAnswerAsk, bookButtonText } from "../src/pages/route-model";
+
+describe("clashLine against what was booked (finding 6)", () => {
+  it("uses the booked nights, not the planned ones", () => {
+    // Planned 3, booked for 4 (its legs gave it 4), now 3.
+    expect(clashLine(r({ id: "s1", type: "stop", nights: 3, held_dates: "2026-10-28|2026-11-01" }), stops)).toBe("Booked for 4 nights, the trip now has 3.");
+  });
+  it("names the dates when the nights are the same but the dates moved", () => {
+    expect(clashLine(r({ id: "s1", type: "stop", nights: 3, held_dates: "2026-10-29|2026-11-01" }), stops)).toBe("Booked for 29 Oct – 1 Nov, the trip now has 28 – 31 Oct.");
+  });
+  it("with no record of the booked dates, the server's own words", () => {
+    expect(clashLine(r({ id: "s1", type: "stop", nights: 3, clash_say: "Hotel Gellert is booked until Sat 31 Oct" }), stops)).toBe("Hotel Gellert is booked until Sat 31 Oct");
+  });
+});
+
+describe("a leg row's title (ruling: Mode · duration)", () => {
+  const legRows = [rows[0], r({ id: "l1", type: "leg", status: "book", mode: "fly", chosen_id: "o1", depart_at: "2026-10-28T03:55", arrive_at: "2026-10-28T05:05" }), rows[2], rows[3], rows[4], rows[5]];
+  it("is Fly · 1h 10m when the chosen option has a duration", () => {
+    const items = routeItems(legRows, stops, { l1: [{ id: "o1", kind: "flight", name: "6E 1", offers: [], trip: { duration_min: 70 }, for_dates: null, stale: false }] });
+    expect(items[1]).toMatchObject({ title: "Fly · 1h 10m" });
+  });
+  it("is the local times when it has none", () => {
+    expect(routeItems(legRows, stops, {})[1]).toMatchObject({ title: "Fly · 03:55 → 05:05" });
+  });
+  it("whole hours and minutes alone read short", () => {
+    const at = (m: number) => routeItems(legRows, stops, { l1: [{ id: "o1", kind: "flight", name: "x", offers: [], trip: { duration_min: m }, for_dates: null, stale: false }] })[1].title;
+    expect(at(120)).toBe("Fly · 2h");
+    expect(at(45)).toBe("Fly · 45m");
+  });
+});
+
+describe("retry copy (minors 12 and 13)", () => {
+  it("a find with no answer asks with the row's own button, never Find again", () => {
+    expect(noAnswerAsk(findAsk({ isLeg: true, date: "2026-10-31", people: 2 }))).toEqual({ text: "No answer yet.", button: "Find options" });
+    expect(noAnswerAsk(findAsk({ isLeg: false, stay: { from: "2026-10-28", to: "2026-10-31" } }))).toEqual({ text: "No answer yet.", button: "Find stays" });
+  });
+  it("the empty row keeps the owner's words", () => {
+    expect(findAsk({ isLeg: true, date: "2026-10-31", people: 2 })).toEqual({ text: "No options yet for 31 Oct, 2 people.", button: "Find options" });
+  });
+  it("the book button is always Book on {seller} · {price}", () => {
+    expect(bookButtonText({ seller: "regiojet", price: "₹4,200" })).toBe("Book on regiojet · ₹4,200");
   });
 });
