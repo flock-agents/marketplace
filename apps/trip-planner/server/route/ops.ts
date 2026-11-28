@@ -97,16 +97,20 @@ export function setRouteIn(kit: Db & Pick<Kit, "sqlite">, input: unknown, actor:
 
   const old = kit.db.select().from(route_rows).orderBy(asc(route_rows.seq)).all() as any[];
   const placeOf = (list: { type: string; place: string | null }[], i: number, d: -1 | 1) => list[i + d]?.place ?? null;
+  // Match in order: the longest common subsequence of row keys, so a repeated place (Paris, Rome, Paris) keeps each row's own state.
+  const norm = (x: string | null | undefined) => (x ?? "").trim().toLowerCase();
+  const oldKeys = old.map((o, oi) => o.type === "stop" ? `stop:${norm(o.place)}` : o.type === "leg" ? `leg:${norm(placeOf(old, oi, -1))}|${norm(placeOf(old, oi, 1))}` : o.type as string);
+  const newKeys = want.map((w) => w.type === "stop" ? `stop:${norm(w.place)}` : w.type === "leg" ? `leg:${norm(w.from)}|${norm(w.to)}` : w.type as string);
+  const lcs: number[][] = Array.from({ length: old.length + 1 }, () => new Array(want.length + 1).fill(0));
+  for (let a = old.length - 1; a >= 0; a--) for (let b = want.length - 1; b >= 0; b--)
+    lcs[a][b] = oldKeys[a] === newKeys[b] ? lcs[a + 1][b + 1] + 1 : Math.max(lcs[a + 1][b], lcs[a][b + 1]);
   const taken = new Set<string>();
-  const match = (w: New, wi: number): any | undefined => {
-    const hit = old.find((o, oi) => !taken.has(o.id) && o.type === w.type && (
-      w.type === "start" || w.type === "end" ? true
-      : w.type === "stop" ? same(o.place, w.place)
-      : same(placeOf(old, oi, -1), w.from) && same(placeOf(old, oi, 1), w.to)));
-    if (hit) taken.add(hit.id);
-    return hit;
-  };
-  const pairs = want.map((w, i) => ({ w, o: match(w, i) as any | undefined }));
+  const kept: (any | undefined)[] = new Array(want.length).fill(undefined);
+  for (let a = 0, b = 0; a < old.length && b < want.length;) {
+    if (oldKeys[a] === newKeys[b] && lcs[a][b] === lcs[a + 1][b + 1] + 1) { kept[b] = old[a]; taken.add(old[a].id); a++; b++; }
+    else if (lcs[a + 1][b] >= lcs[a][b + 1]) a++; else b++;
+  }
+  const pairs = want.map((w, i) => ({ w, o: kept[i] as any | undefined }));
   const dropped = old.filter((o) => !taken.has(o.id));
   const held = dropped.find((o) => o.type === "stop" && heldBooking(o)) ?? dropped.find(heldBooking);
   if (held) {

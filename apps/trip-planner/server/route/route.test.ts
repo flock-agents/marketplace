@@ -152,4 +152,35 @@ describe("route table and ops", () => {
       expect(logs()).toBe(n);
     });
   });
+  describe("set_route with a repeated place", () => {
+    const PARIS = { start: { place: "Home", date: "2026-10-28" }, stops: [{ place: "Paris", nights: 2 }, { place: "Rome", nights: 2 }, { place: "Paris", nights: 2 }], end: { place: "Home", date: "2026-11-10" } };
+    const setup = async () => {
+      const t = await boot();
+      await t.ops.set_route(PARIS as any, t.ctx);
+      const rows = (await t.route()).rows;
+      const stay = (r: RouteRow, id: string) => t.kit.sqlite.prepare("UPDATE route_rows SET status = 'done', booking_id = ? WHERE id = ?").run(id, r.id);
+      const parises = rows.filter((r) => r.place === "Paris");
+      stay(parises[0], "bk-first");
+      return { ...t, parises };
+    };
+    const parisState = async (route: () => Promise<{ rows: RouteRow[] }>) => (await route()).rows.filter((r) => r.place === "Paris").map((r) => [r.status, r.booking_id]);
+    it("removing the last Paris keeps the first one's booking", async () => {
+      const { ops, ctx, route } = await setup();
+      expect(((await ops.set_route({ ...PARIS, stops: PARIS.stops.slice(0, 2) } as any, ctx)) as any).ok).toBe(true);
+      expect(await parisState(route)).toEqual([["done", "bk-first"]]);
+    });
+    it("removing the first (booked) Paris is refused and nothing changes", async () => {
+      const { ops, ctx, route } = await setup();
+      const before = (await route()).rows;
+      const r = await ops.set_route({ ...PARIS, stops: PARIS.stops.slice(1) } as any, ctx) as any;
+      expect(r.error).toBe("Paris stay is booked; ask the person before removing it.");
+      expect((await route()).rows).toEqual(before);
+    });
+    it("a stop between them keeps both Paris rows' own state", async () => {
+      const { ops, ctx, route } = await setup();
+      const r = await ops.set_route({ ...PARIS, stops: [PARIS.stops[0], { place: "Lyon", nights: 1 }, PARIS.stops[1], PARIS.stops[2]] } as any, ctx) as any;
+      expect(r.ok).toBe(true);
+      expect(await parisState(route)).toEqual([["done", "bk-first"], ["todo", null]]);
+    });
+  });
 });
