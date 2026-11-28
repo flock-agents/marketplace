@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.2.0
+
+Needs Flock 0.19.0 or later.
+
+- **The latest change wins on a booking both sides know.** An `import_events` item may say when its change happened (`changed_at`, an ISO date and time: an email's own sent time, the trip app's own update time for a booking it changed); one that is not a date and time is refused, saying so. For an event matched by a shared identifier (the same PNR or booking number from the mail and from the trip app), the item whose `changed_at` is later than the event's changes its fields, from either side, judged by when the change happened, not when it was read: an older mail read again does not move a flight the trip app moved since. An event with no `changed_at` yet counts as oldest. Without `changed_at`, or for an event matched only by its title, the rule is as before: its own source changes it, another only fills what is empty. A cancel still lands from either side, and a cancelled event never comes back. A moved event is offered to plan-prep again. Sources named `trip:<app id>` are taken like any other.
+
 ## 3.1.1
 
 Needs Flock 0.19.0 or later.

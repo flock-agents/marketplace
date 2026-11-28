@@ -234,3 +234,87 @@ describe("import_events: an item over several days (end_date)", () => {
   });
 });
 
+
+// A booking both sides know (the same PNR from the mail and from the trip app): the latest change wins, judged by when the
+// change happened (`changed_at`: the mail's own sent time, the trip app's own update time), not when it was read.
+describe("import_events: changed_at on a booking both sides know", () => {
+  const TRIP = { source: "trip:trip-planner", label: "Trip planner" };
+  const mail = { ref: "<pnr@airline>#flight", match: ["PNR ABC123"], title: "Flight to Goa", date: "2026-12-20", start_time: "08:00", changed_at: "2026-11-20T09:00:00+05:30" };
+  const trip = { ref: "leg-1", match: ["pnr abc123"], title: "Flight BLR to GOI", date: "2026-12-20", start_time: "08:00", changed_at: "2026-11-21T09:00:00+05:30" };
+  const { changed_at: _m, ...mailNoTime } = mail;
+  const { changed_at: _t, ...tripNoTime } = trip;
+
+  it("email first, then trip push with later changed_at moves the time", async () => {
+    const k = await boot({ now: NOW });
+    await importOf(k, SHIVA, mail);
+    const r = await importOf(k, TRIP, { ...trip, start_time: "11:30" });
+    expect(r.results.map((x: any) => x.result)).toEqual(["moved"]);
+    expect(k.rows("events")).toHaveLength(1);
+    expect(k.rows("events")[0]).toMatchObject({ start_time: "11:30", changed_at: Date.parse(trip.changed_at) });
+    expect(k.rows("event_sources").map((s) => [s.source, s.changed_at])).toEqual([["email:shiva", Date.parse(mail.changed_at)], ["trip:trip-planner", Date.parse(trip.changed_at)]]);
+  });
+
+  it("trip first, then an older email re-read does not move it back", async () => {
+    const k = await boot({ now: NOW });
+    await importOf(k, TRIP, { ...trip, start_time: "11:30" });
+    expect((await importOf(k, SHIVA, mail)).results[0].result).toBe("merged");
+    expect((await importOf(k, SHIVA, mail)).results[0].result).toBe("unchanged");   // the re-read, found by its own ref
+    expect(k.rows("events")[0]).toMatchObject({ start_time: "11:30", changed_at: Date.parse(trip.changed_at) });
+    // A newer mail (the airline moved it again) does move it, though it is not the event's first source.
+    const r = await importOf(k, SHIVA, { ...mail, start_time: "14:00", changed_at: "2026-11-22T09:00:00Z" });
+    expect(r.results[0].result).toBe("moved");
+    expect(k.rows("events")[0]).toMatchObject({ start_time: "14:00", changed_at: Date.parse("2026-11-22T09:00:00Z") });
+  });
+
+  it("same order without changed_at keeps the origin rule", async () => {
+    const k = await boot({ now: NOW });
+    await importOf(k, SHIVA, mailNoTime);
+    expect((await importOf(k, TRIP, { ...tripNoTime, start_time: "11:30" })).results[0].result).toBe("merged");
+    expect(k.rows("events")[0]).toMatchObject({ start_time: "08:00", changed_at: null });
+  });
+
+  it("title-matched (no shared id) events keep the origin rule even with changed_at", async () => {
+    const k = await boot({ now: NOW });
+    await importOf(k, SHIVA, { ...mail, match: [], title: "Flight to Goa" });
+    const r = await importOf(k, TRIP, { ...trip, match: [], title: "Flight to Goa", start_time: "08:30" });
+    expect(r.results[0].result).toBe("merged");
+    expect(k.rows("events")).toHaveLength(1);
+    expect(k.rows("events")[0]).toMatchObject({ start_time: "08:00" });
+  });
+
+  it("changed_at \"yesterday-ish\" garbage is refused with a reason", async () => {
+    const k = await boot({ now: NOW });
+    const r = await importOf(k, SHIVA, { ...mail, changed_at: "yesterday-ish" });
+    expect(r.results[0]).toMatchObject({ ref: mail.ref, result: "refused" });
+    expect(r.results[0].reason).toContain("changed_at");
+    expect(k.rows("events")).toHaveLength(0);
+  });
+
+  it("trip:<id> source accepted", async () => {
+    const k = await boot({ now: NOW });
+    const r = await importOf(k, TRIP, trip);
+    expect(r.results[0].result).toBe("added");
+    expect(k.rows("event_sources")[0]).toMatchObject({ source: "trip:trip-planner", label: "Trip planner" });
+  });
+
+  it("a cancel lands from either side, and a cancelled event never comes back", async () => {
+    const k = await boot({ now: NOW });
+    await importOf(k, SHIVA, mail);
+    await importOf(k, TRIP, trip);
+    expect((await importOf(k, SHIVA, { ...mail, cancelled: true })).results[0].result).toBe("cancelled");
+    const r = await importOf(k, TRIP, { ...trip, start_time: "11:30", changed_at: "2026-11-25T09:00:00Z" });
+    expect(r.results[0].result).toBe("unchanged");
+    expect(k.rows("events")[0]).toMatchObject({ status: "cancelled", start_time: "08:00" });
+  });
+
+  it("moved event is offered to plan-prep again", async () => {
+    const k = await boot({ now: NOW });
+    await importOf(k, SHIVA, mail);
+    const { eventsToPlan } = await import("./calendar");
+    const [e] = k.rows("events");
+    k.kit.sqlite.query("UPDATE events SET planned_at = ?, plan_basis = ? WHERE id = ?").run(NOW().getTime(), "2026-12-20T08:00", e.id);
+    expect(eventsToPlan(k.cal as any)).toEqual([]);
+    await importOf(k, TRIP, { ...trip, start_time: "11:30" });
+    expect(eventsToPlan(k.cal as any).map((x) => [x.e.id, x.change])).toEqual([[e.id, "moved"]]);
+  });
+});

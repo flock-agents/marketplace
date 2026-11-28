@@ -212,7 +212,7 @@ export function setTodoDone(cal: Cal, eventId: string, key: string, done: boolea
 
 export const IMPORT_MAX_ITEMS = 50, IMPORT_MAX_BYTES = 32 * 1024;
 export const IMPORT_FIELDS = ["source", "label", "items"];
-export const ITEM_FIELDS = ["ref", "match", "kind", "title", "date", "end_date", "start_time", "end_time", "who", "location", "notes", "cancelled", "todos"];
+export const ITEM_FIELDS = ["ref", "match", "kind", "title", "date", "end_date", "start_time", "end_time", "who", "location", "notes", "cancelled", "todos", "changed_at"];
 /** A new timed import is nudged this long before it starts. */
 export const IMPORT_REMINDER_MINUTES = 30;
 
@@ -234,7 +234,7 @@ const norm = (id: string) => id.trim().toLowerCase();
 
 type Item = { ref: string; match: string[]; kind: (typeof KINDS)[number]; title: string; date: string; end_date: string | null; start_time: string | null; end_time: string | null;
   who: string | null; location: string | null; notes: string | null; cancelled: boolean; todos: { key: string; title: string; due: string | null; show_from: string | null }[];
-  given: Set<string> };
+  changed_at: number | null; given: Set<string> };
 
 /** One item, checked; every problem said, so the source can fix it. */
 function checkItem(v: unknown): { ok: Item } | { why: string } {
@@ -264,6 +264,9 @@ function checkItem(v: unknown): { ok: Item } | { why: string } {
   else if (end_date && date && end_date <= date) errors.push(`end_date (${end_date}) must be after date (${date}): it is the last day; leave it out for one day`);
   if (v.match != null && (!Array.isArray(v.match) || v.match.some((m) => typeof m !== "string"))) errors.push("match must be a list of identifiers (text)");
   if (v.cancelled != null && typeof v.cancelled !== "boolean") errors.push("cancelled must be true or false");
+  // When the change itself happened (a mail's own sent time, the trip app's own update time), not when it was read.
+  const changed_at = v.changed_at == null ? null : changedAt(v.changed_at);
+  if (v.changed_at != null && changed_at == null) errors.push(`changed_at must be a date and time like "2026-11-20T09:30:00+05:30" (${JSON.stringify(v.changed_at)} is not)`);
   const list: Item["todos"] = [];
   if (v.todos != null) {
     if (!Array.isArray(v.todos)) errors.push("todos must be a list of { title, due?, show_from? }");
@@ -279,25 +282,43 @@ function checkItem(v: unknown): { ok: Item } | { why: string } {
   }
   if (errors.length) return { why: errors.join("; ") };
   return { ok: { ref: ref!, match: ((v.match as string[] | undefined) ?? []).map((m) => m.trim()).filter(Boolean), kind: kind!, title: title!, date: date!, end_date, ...times,
-    who: text(v.who), location: text(v.location), notes: text(v.notes), cancelled: v.cancelled === true, todos: list,
+    who: text(v.who), location: text(v.location), notes: text(v.notes), cancelled: v.cancelled === true, todos: list, changed_at,
     given: new Set(Object.keys(v).filter((k) => v[k] != null)) } };
 }
+
+/** An ISO date and time as ms, or null when it is not one. */
+const changedAt = (v: unknown): number | null => {
+  if (typeof v !== "string" || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:?\d{2})?$/.test(v.trim())) return null;
+  const t = Date.parse(v.trim());
+  return Number.isFinite(t) ? t : null;
+};
 
 /** The event an item is: rule 1 (same source and ref), else rule 2 (a shared identifier on the same date), else rule 3 (the same
  *  date, titles alike, times within an hour). Rules 2 and 3 look only at events that do not repeat, and take a match only when
  *  exactly one event fits: when two could be meant, or a set `who` differs, nothing matches and both are kept. */
-function findMatch(db: Db, source: string, it: Item): EventRow | null {
+function findMatch(db: Db, source: string, it: Item): { hit: EventRow; by: "ref" | "id" | "title" } | null {
   const own = db.select().from(event_sources).where(and(eq(event_sources.source, source), eq(event_sources.ref, it.ref))).get();
-  if (own) { const e = db.select().from(events).where(eq(events.id, own.event_id)).get(); if (e) return e; }
+  if (own) { const e = db.select().from(events).where(eq(events.id, own.event_id)).get(); if (e) return { hit: e, by: "ref" }; }
   const sameDay = db.select().from(events).where(eq(events.date, it.date)).all().filter((e) => !repeats(e) && !(it.who && e.who && !same(it.who, e.who)));
   if (it.match.length) {
     const want = new Set(it.match.map(norm));
     const hits = sameDay.filter((e) => db.select().from(event_sources).where(eq(event_sources.event_id, e.id)).all().some((s) => idsOf(s.match).some((m) => want.has(norm(m)))));
-    if (hits.length === 1) return hits[0];
+    if (hits.length === 1) return { hit: hits[0], by: "id" };
     if (hits.length > 1) return null;
   }
   const alike = sameDay.filter((e) => titlesAlike(e.title, it.title) && timesNear(e.start_time, it.start_time));
-  return alike.length === 1 ? alike[0] : null;
+  return alike.length === 1 ? { hit: alike[0], by: "title" } : null;
+}
+
+/** Whether this item's event is known to another source by a shared identifier (a booking both sides know): found by it
+ *  now, or found by its own ref on an event another source row names with one of the same identifiers. */
+function bookingMatched(db: Db, eventId: string, source: string, it: Item, by: "ref" | "id" | "title"): boolean {
+  if (by === "id") return true;
+  if (by !== "ref") return false;
+  const rows = db.select().from(event_sources).where(eq(event_sources.event_id, eventId)).all();
+  const mine = rows.find((r) => r.source === source && r.ref === it.ref);
+  const want = new Set([...it.match, ...idsOf(mine?.match ?? null)].map(norm));
+  return want.size > 0 && rows.some((r) => r !== mine && idsOf(r.match).some((m) => want.has(norm(m))));
 }
 
 /** The source that made the event: its first source row, for an event an import made; none for a typed-in one. */
@@ -338,14 +359,14 @@ export async function importEvents(cal: Cal, p: Record<string, unknown>): Promis
 }
 
 function importOne(db: Db, sqlite: Database, source: string, label: string | null, it: Item, nowMs: number, today: string, by: string, added: string[], changes: [string, string, "insert" | "update"][]): ImportResult {
-  const hit = findMatch(db, source, it);
+  const found = findMatch(db, source, it), hit = found?.hit ?? null;
   if (!hit && it.cancelled) return { ref: it.ref, result: "ignored", reason: "no event on the calendar matches this cancellation" };
   const who = it.who ? memberNamed(db, it.who, by, added, changes) : null;
 
   if (!hit) {
     const row = db.insert(events).values({ title: it.title, date: it.date, end_date: it.end_date, repeat: "none", start_time: it.start_time, end_time: it.end_time, who, location: it.location, notes: it.notes,
-      reminder_minutes: it.start_time ? IMPORT_REMINDER_MINUTES : null, kind: it.kind, status: "active", added_by: null, imported: 1, updated_by: by }).returning().get();
-    db.insert(event_sources).values({ event_id: row.id, source, ref: it.ref, label, match: JSON.stringify(it.match), first_seen_at: nowMs, last_seen_at: nowMs, updated_by: by }).run();
+      reminder_minutes: it.start_time ? IMPORT_REMINDER_MINUTES : null, kind: it.kind, status: "active", added_by: null, imported: 1, changed_at: it.changed_at, updated_by: by }).returning().get();
+    db.insert(event_sources).values({ event_id: row.id, source, ref: it.ref, label, match: JSON.stringify(it.match), first_seen_at: nowMs, last_seen_at: nowMs, changed_at: it.changed_at, updated_by: by }).run();
     for (const t of it.todos) { const due = t.due ?? row.date; putTodo(db, row.id, { key: t.key, title: t.title, due, show_from: t.show_from ?? defaultShowFrom(due, today) }, by); }
     logChange(sqlite, row.id, nowMs, "added");
     changes.push(["events", row.id, "insert"]);
@@ -354,13 +375,15 @@ function importOne(db: Db, sqlite: Database, source: string, label: string | nul
 
   // The source row: a new one joins the event (merged); a known one is seen again and takes any new identifiers.
   let joined = false;
+  const booking = it.changed_at != null && bookingMatched(db, hit.id, source, it, found!.by);
   const mine = db.select().from(event_sources).where(and(eq(event_sources.event_id, hit.id), eq(event_sources.source, source), eq(event_sources.ref, it.ref))).get();
   if (!mine) {
-    db.insert(event_sources).values({ event_id: hit.id, source, ref: it.ref, label, match: JSON.stringify(it.match), first_seen_at: nowMs, last_seen_at: nowMs, updated_by: by }).run();
+    db.insert(event_sources).values({ event_id: hit.id, source, ref: it.ref, label, match: JSON.stringify(it.match), first_seen_at: nowMs, last_seen_at: nowMs, changed_at: it.changed_at, updated_by: by }).run();
     joined = true;
   } else {
     const ids = [...new Set([...idsOf(mine.match), ...it.match])];
-    db.update(event_sources).set({ last_seen_at: nowMs, match: JSON.stringify(ids), ...(label && label !== mine.label ? { label } : {}) }).where(eq(event_sources.id, mine.id)).run();
+    const later = it.changed_at != null && (mine.changed_at == null || it.changed_at > mine.changed_at);
+    db.update(event_sources).set({ last_seen_at: nowMs, match: JSON.stringify(ids), ...(label && label !== mine.label ? { label } : {}), ...(later ? { changed_at: it.changed_at } : {}) }).where(eq(event_sources.id, mine.id)).run();
   }
 
   if (it.cancelled) {
@@ -372,16 +395,20 @@ function importOne(db: Db, sqlite: Database, source: string, label: string | nul
     return { ref: it.ref, id: hit.id, result: "cancelled" };
   }
 
-  // Fields: the event's own source changes what it sends; any other source only fills what is empty. A cancelled event is
-  // never brought back by an import (a re-send of the first mail would undo the cancellation that came after it).
+  // Fields: the event's own source changes what it sends; any other source only fills what is empty. On a booking both sides
+  // know (a shared identifier) and an item that says when its change happened, the latest change wins instead, from either
+  // side (no changed_at on the event counts as oldest). A cancelled event is never brought back by an import (a re-send of
+  // the first mail would undo the cancellation that came after it).
   const fromOrigin = originOf(db, hit) === source;
+  const newer = booking && (hit.changed_at == null || it.changed_at! > hit.changed_at);
+  const changes_fields = booking ? newer : fromOrigin;
   const want: Partial<EventRow> = { title: it.title, date: it.date, end_date: it.end_date, start_time: it.start_time, end_time: it.end_time, who, location: it.location, notes: it.notes, kind: it.kind };
   const field: Record<string, string> = { who: "who", start_time: "start_time", end_time: "end_time", location: "location", notes: "notes", kind: "kind", title: "title", date: "date", end_date: "end_date" };
   const set: Partial<EventRow> = {};
   for (const [k, v] of Object.entries(want) as [keyof EventRow, any][]) {
     if (!it.given.has(field[k as string]) && k !== "title" && k !== "date") continue;   // a field the item left out is never cleared
     if (v == null || v === (hit as any)[k]) continue;
-    if (fromOrigin || (hit as any)[k] == null || (hit as any)[k] === "") (set as any)[k] = v;
+    if (changes_fields || (hit as any)[k] == null || (hit as any)[k] === "") (set as any)[k] = v;
   }
   if (hit.status === "cancelled") for (const k of Object.keys(set)) delete (set as any)[k];
   // A trip moved by its own source without its last day keeps its length; a last day left on or before the new date is dropped.
@@ -391,9 +418,12 @@ function importOne(db: Db, sqlite: Database, source: string, label: string | nul
   }
   if ((set.end_date ?? hit.end_date) && (set.end_date ?? hit.end_date)! <= (set.date ?? hit.date)) set.end_date = null;
   const moved = set.date !== undefined || set.start_time !== undefined;
+  // The event keeps the time of the latest change it took (its own source's, or a booking's newer one).
+  const stampChange = hit.status !== "cancelled" && it.changed_at != null && (newer || (fromOrigin && (hit.changed_at == null || it.changed_at > hit.changed_at)));
   let row = hit;
+  if (stampChange && !Object.keys(set).length) row = db.update(events).set({ changed_at: it.changed_at }).where(eq(events.id, hit.id)).returning().get();
   if (Object.keys(set).length) {
-    row = db.update(events).set({ ...set, updated_at: stamp(), updated_by: by }).where(eq(events.id, hit.id)).returning().get();
+    row = db.update(events).set({ ...set, ...(stampChange ? { changed_at: it.changed_at } : {}), updated_at: stamp(), updated_by: by }).where(eq(events.id, hit.id)).returning().get();
     if (moved) { logChange(sqlite, hit.id, nowMs, "moved", { date: hit.date, time: hit.start_time }); clampTodos(db, row, by); }
     changes.push(["events", hit.id, "update"]);
   }
