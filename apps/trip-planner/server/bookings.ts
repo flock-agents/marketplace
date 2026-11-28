@@ -48,7 +48,8 @@ export const BookingInput = z.object({
 export type BookingInput = z.infer<typeof BookingInput>;
 type Leg = z.infer<typeof Leg>;
 
-export type ImportResult = { ok: true; booking_id: string; stops: number; said: string } | { ok: false; say: string };
+/** `linked`: the route rows the booking books (the import route links them). */
+export type ImportResult = { ok: true; booking_id: string; stops: number; said: string; linked: string[] } | { ok: false; say: string };
 
 const refuse = (say: string): ImportResult => ({ ok: false, say });
 
@@ -163,7 +164,7 @@ export function importBooking(kit: Kit, input: unknown, by: string): ImportResul
   // A cancellation is final: sharing the old ticket again (or a "changed" email for it) never reopens the booking or its stops.
   if (known?.status === "cancelled" && b.status !== "cancelled") {
     const count = kit.db.select().from(stops).where(eq(stops.booking_id, known.id)).all().length;
-    return { ok: true, booking_id: known.id, stops: count, said: `${known.provider} ${ref} was cancelled; nothing changed.` };
+    return { ok: true, booking_id: known.id, stops: count, said: `${known.provider} ${ref} was cancelled; nothing changed.`, linked: [] };
   }
 
   const written: { table: string; id: string; op: "insert" | "update" | "delete" }[] = [];
@@ -231,5 +232,5 @@ export function importBooking(kit: Kit, input: unknown, by: string): ImportResul
     if (!kit.settings.get<string>("destination")) { const town = townOf(b); if (town) kit.settings.learn("destination", town); }
   })();
   for (const w of written) kit.emitChange(w.table, w.id, w.op, by);
-  return { ok: true, booking_id: bookingId, stops: count, said };
+  return { ok: true, booking_id: bookingId, stops: count, said, linked: [] };
 }

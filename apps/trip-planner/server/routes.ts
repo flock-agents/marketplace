@@ -6,6 +6,8 @@ import { bookings, status_checks, stops } from "./db/schema";
 import { createGeocoder, resolvePins } from "./geo";
 import { findGaps, type StopRow } from "./gaps";
 import { recordStatus } from "./watch";
+import { linkBooking } from "./route/link";
+import { who } from "./route/routes";
 
 const KIND_ORDER = ["flight", "train", "transit", "stay", "activity", "food"];
 const byTime = (a: StopRow, b: StopRow) =>
@@ -32,6 +34,12 @@ export function mountRoutes(hono: Hono<any>, kit: Kit, geo: ReturnType<typeof cr
     const by = c.req.header("x-flock-agent") ?? c.req.header("x-flock-user") ?? "app";
     const res = importBooking(kit, input, by);
     if (res.ok) await clearSamplesOnFirstBooking(hono, kit, c.req.header("x-flock-agent"), c.req.header("x-flock-user"));
+    // The booking books its route row when it matches one (after the samples go); else the reply says it is on Bookings only.
+    if (res.ok) {
+      const link = linkBooking(kit, res.booking_id, who((n) => c.req.header(n)).by);
+      res.linked = link.linked;
+      if (link.say) res.said = `${res.said} ${link.say}`;
+    }
     if (res.ok && geo) resolveInBackground(kit, geo);
     return c.json(res, res.ok ? 200 : 400);
   });

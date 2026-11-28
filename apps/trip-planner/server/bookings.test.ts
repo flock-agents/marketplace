@@ -7,6 +7,7 @@ import { mountKit } from "@flock/app-kit";
 import * as schema from "./db/schema";
 import { SETTINGS, PRIVATE_TABLES, SERVER_COLUMNS } from "./db/constants";
 import { mountRoutes } from "./routes";
+import { UNLINKED_SAY } from "./route/link";
 import { agentOps, OPERATION_NAMES } from "./agentOps";
 import { dMon, weekdayDMon } from "./format";
 import { seed } from "./db/seed";
@@ -31,7 +32,7 @@ describe("add_booking", () => {
     const { post, stops } = await boot();
     const r = await post(flight());
     expect(r.status).toBe(200);
-    expect(r.json.said).toBe("Added 6E 461 BLR→COK, 12 Dec 07:05 (PNR ABC123) for Shiva, Ankita.");
+    expect(r.json.said).toBe("Added 6E 461 BLR→COK, 12 Dec 07:05 (PNR ABC123) for Shiva, Ankita. " + UNLINKED_SAY);
     const rows = await stops();
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({ kind: "flight", day: "2026-12-12", time: "07:05", end_day: "2026-12-12", end_time: "08:30", title: "6E 461 BLR → COK", place: "BLR", to_place: "COK", coord: "none", status: "planned", booking_id: r.json.booking_id });
@@ -40,7 +41,7 @@ describe("add_booking", () => {
     const { post, stops } = await boot();
     const r = await post({ kind: "stay", provider: "Booking.com", ref: "s99", travellers: ["Shiva"], source: "email",
       stay: { name: "Tea Valley Resort", address: "Top Station Road, Munnar", check_in: "2026-12-18", check_out: "2026-12-21", check_in_time: "14:00" } });
-    expect(r.json.said).toBe("Added Tea Valley Resort, 18 Dec–21 Dec (ref S99).");
+    expect(r.json.said).toBe("Added Tea Valley Resort, 18 Dec–21 Dec (ref S99). " + UNLINKED_SAY);
     const rows = await stops();
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({ kind: "stay", day: "2026-12-18", end_day: "2026-12-21", time: "14:00", title: "Tea Valley Resort", place: "Top Station Road, Munnar" });
@@ -53,7 +54,7 @@ describe("add_booking", () => {
     expect((await stops())[0].status).toBe("planned");
     const second = await post(flight({ legs: [{ number: "6E 461", from: "BLR", to: "COK", depart_at: "2026-12-12T09:20", arrive_at: "2026-12-12T10:45" }] }));
     expect(second.json.booking_id).toBe(first.json.booking_id);
-    expect(second.json.said).toBe("Updated 6E 461 BLR→COK, 12 Dec 09:20 (PNR ABC123) for Shiva, Ankita.");
+    expect(second.json.said).toBe("Updated 6E 461 BLR→COK, 12 Dec 09:20 (PNR ABC123) for Shiva, Ankita. " + UNLINKED_SAY);
     const rows = await stops();
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({ status: "changed", time: "09:20" });
