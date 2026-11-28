@@ -232,7 +232,8 @@ export function titlesAlike(a: string, b: string): boolean {
 }
 const timesNear = (a: string | null, b: string | null) => !a || !b || Math.abs(toMin(a) - toMin(b)) <= 60;
 const idsOf = (m: string | null): string[] => { try { const v = JSON.parse(m ?? "[]"); return Array.isArray(v) ? v.filter((x) => typeof x === "string") : []; } catch { return []; } };
-const norm = (id: string) => id.trim().toLowerCase();
+/** An identifier as both sides compare it: case, spaces and hyphens ignored ("6E-512" from a mail is the trip's "6E512"). */
+const norm = (id: string) => id.trim().toLowerCase().replace(/[\s-]+/g, "");
 
 type Item = { ref: string; match: string[]; kind: (typeof KINDS)[number]; title: string; date: string; end_date: string | null; start_time: string | null; end_time: string | null;
   who: string | null; location: string | null; notes: string | null; cancelled: boolean; todos: { key: string; title: string; due: string | null; show_from: string | null }[];

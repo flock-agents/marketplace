@@ -89,6 +89,14 @@ describe("import_events: matching", () => {
     expect(k.rows("event_sources").map((s) => [s.source, s.label])).toEqual([["email:shiva", "Shiva's email"], ["email:ankita", "Ankita's email"]]);
   });
 
+  it("rule 2: an identifier written with a hyphen or a space is the same one (a mail's 6E-512 is the trip app's 6E512)", async () => {
+    const k = await boot({ now: NOW });
+    await importOf(k, SHIVA, { ref: "<m9@airline>#2026-12-10", match: ["6E-512"], title: "IndiGo Delhi to Goa", date: "2026-12-10", start_time: "07:40" });
+    const r = await importOf(k, ANKITA, { ref: "trip:t1:booking:b1:0", match: ["6E512"], title: "Flight to Goa, 6E 512", date: "2026-12-10", start_time: "07:40" });
+    expect(r.results[0].result).toBe("merged");
+    expect(k.rows("events")).toHaveLength(1);
+  });
+
   it("rule 2: a shared identifier on another date is not the same event: both are kept", async () => {
     const k = await boot({ now: NOW });
     await importOf(k, SHIVA, fee);

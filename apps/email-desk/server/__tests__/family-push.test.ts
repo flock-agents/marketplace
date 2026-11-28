@@ -56,6 +56,10 @@ describe("slugOf / referenceNumbersIn / refAnchor", () => {
       .toEqual(["INV-2291", "Q8X2LP", "6E-512"]);
     expect(referenceNumbersIn("Your policy no. 30012345 renews on 20 Dec")).toEqual(["30012345"]);
     expect(referenceNumbersIn("Card 4321 payment due")).toEqual([]);
+    // An airline PNR of six capitals and no digit, after a booking label only (the trip app's copy matches on it).
+    expect(referenceNumbersIn("PNR: KXJQPM, flight 6E-512")).toEqual(["KXJQPM", "6E-512"]);
+    expect(referenceNumbersIn("Booking reference KXJQPM")).toEqual(["KXJQPM"]);
+    expect(referenceNumbersIn("Your PNR status was checked; ref: Status")).toEqual([]);
   });
   test("the anchor is the mail's Message-ID, or the Gmail thread when the read gave none", () => {
     expect(refAnchor(MID, "t1")).toBe(MID);
