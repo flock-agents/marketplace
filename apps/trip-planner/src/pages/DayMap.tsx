@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import { dayMapModel } from "./map-model";
@@ -23,6 +23,8 @@ export function DayMap({ where, stay, lines }: { where: string; stay: { name: st
   const map = useRef<L.Map | null>(null);
   const layer = useRef<L.LayerGroup | null>(null);
   const touched = useRef(false);
+  const markers = useRef<Record<string, L.Marker>>({});
+  const [sel, setSel] = useState<string | null>(null); // the one pin whose card is open (hover and focus show it too)
   const has = model.points.length > 0 || !!model.stay;
 
   useEffect(() => {
@@ -31,6 +33,7 @@ export function DayMap({ where, stay, lines }: { where: string; stay: { name: st
     L.tileLayer(TILES, { attribution: ATTRIBUTION, maxZoom: 19 }).addTo(m);
     map.current = m; layer.current = L.layerGroup().addTo(m);
     m.setView([30, 20], 2);
+    m.on("click", () => setSel(null));
     m.on("dragstart", () => { touched.current = true; });
     const t = setTimeout(() => m.invalidateSize(), 0);
     return () => { clearTimeout(t); m.remove(); map.current = null; layer.current = null; };
@@ -40,14 +43,16 @@ export function DayMap({ where, stay, lines }: { where: string; stay: { name: st
     const m = map.current, g = layer.current;
     if (!m || !g) return;
     g.clearLayers();
+    markers.current = {};
     for (const l of model.lines) L.polyline([[l.from.lat, l.from.lng], [l.to.lat, l.to.lng]], { color: l.color, weight: 2, interactive: false }).addTo(g);
     if (model.stay) {
       const html = `<span class="tp-stay"></span><span class="tp-spot"><b>${esc(stay?.name || "Stay")}</b></span>`;
-      L.marker([model.stay.lat, model.stay.lng], { icon: L.divIcon({ className: "tp-pin-wrap tp-stay-wrap", html, iconSize: [20, 20], iconAnchor: [10, 10] }), title: stay?.name, interactive: false }).addTo(g);
+      L.marker([model.stay.lat, model.stay.lng], { icon: L.divIcon({ className: "tp-pin-wrap tp-stay-wrap", html, iconSize: [20, 20], iconAnchor: [10, 10] }), title: stay?.name, interactive: false, zIndexOffset: 500 }).addTo(g);
     }
     for (const p of model.points) {
       const html = `<span class="tp-pin" style="background:${p.color}">${p.n}</span><span class="tp-pin-card"><b>${esc(p.name)}</b><span>${esc(model.when[p.id] ?? "")}</span></span>`;
-      L.marker([p.lat, p.lng], { icon: L.divIcon({ className: "tp-pin-wrap", html, iconSize: [30, 30], iconAnchor: [15, 15] }), title: p.name, zIndexOffset: 100 }).addTo(g);
+      const mk = L.marker([p.lat, p.lng], { icon: L.divIcon({ className: "tp-pin-wrap", html, iconSize: [30, 30], iconAnchor: [15, 15] }), title: p.name, zIndexOffset: 100 }).addTo(g).on("click", () => setSel((c) => (c === p.id ? null : p.id)));
+      markers.current[p.id] = mk;
     }
     const pts: [number, number][] = [...model.points.map((p): [number, number] => [p.lat, p.lng]), ...(model.stay ? [[model.stay.lat, model.stay.lng] as [number, number]] : [])];
     const fit = () => {
@@ -63,7 +68,27 @@ export function DayMap({ where, stay, lines }: { where: string; stay: { name: st
     return () => ro?.disconnect();
   }, [model, has, stay]);
 
-  return has
-    ? <div ref={el} className="tp-map tp-daymap" role="region" aria-label={`Map of ${where}`} />
-    : <div className="tp-map tp-map-empty"><span className="tp-detail">The places of {where} show here once they are found. The list has them all.</span></div>;
+  // The open pin's card: a class on its marker, and raised above the others.
+  useEffect(() => {
+    for (const [id, mk] of Object.entries(markers.current)) { mk.getElement()?.classList.toggle("tp-pin-open", id === sel); mk.setZIndexOffset(id === sel ? 1000 : 100); }
+  }, [sel, model]);
+  const open = (id: string) => { setSel(id); const p = model.points.find((x) => x.id === id); if (p) map.current?.panTo([p.lat, p.lng]); };
+
+  return has ? (
+    <div className="tp-route-map">
+      <div ref={el} className="tp-map tp-daymap" role="region" aria-label={`Map of ${where}`} />
+      {model.points.length ? (
+        <ol className="tp-daymap-list" aria-label={`Places in ${where}`}>
+          {model.points.map((p) => (
+            <li key={p.id}><button type="button" aria-pressed={p.id === sel} onClick={() => open(p.id)}>
+              <span className="tp-pin tp-pin-sm" style={{ background: p.color }}>{p.n}</span>
+              <b>{p.name}</b><span className="tp-detail">{model.when[p.id] ?? ""}</span>
+            </button></li>
+          ))}
+        </ol>
+      ) : null}
+    </div>
+  ) : (
+    <div className="tp-map tp-map-empty"><span className="tp-detail">The places of {where} show here once they are found. The list has them all.</span></div>
+  );
 }

@@ -123,6 +123,19 @@ describe("days API", () => {
     expect(seq[i + 1]).toBe("move");
   });
 
+  it("the days API sends the chosen stay and each activity's point, for the map", async () => {
+    const { send, stop, kit, days } = await boot();
+    const cand = kit.db.insert((await import("../search/schema")).candidates).values({ kind: "stay", name: "Hotel Zuid", lat: 52.34, lng: 4.88, row_id: stop.id, state: "new", updated_by: "app" } as any).returning().get() as any;
+    kit.db.update(schema.route_rows).set({ chosen_id: cand.id } as any).where(eq(schema.route_rows.id, stop.id)).run();
+    const mid = new Date(Date.parse(`${days[0]}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
+    kit.db.insert(activities).values({ name: "Museum", status: "kept", day: mid, start: "10:00", end: "12:00", lat: 52.36, lng: 4.9, source: "family", updated_by: "app" } as any).run();
+    kit.db.insert(activities).values({ name: "Walk", status: "kept", day: mid, start: "14:00", end: "15:00", source: "family", updated_by: "app" } as any).run();
+    const view = (await (await send("GET", `/api/days/${stop.id}`)).json()) as any;
+    expect(view.stop.stay).toEqual({ name: "Hotel Zuid", lat: 52.34, lng: 4.88 });
+    const museum = view.lines.find((l: any) => l.title === "Museum"), walk = view.lines.find((l: any) => l.title === "Walk");
+    expect([museum.lat, museum.lng]).toEqual([52.36, 4.9]);
+    expect("lat" in walk).toBe(false); // no point: none sent, never a guess
+  });
   it("a pick is applied only when it is one of the server's own choices", async () => {
     const { send, stop, acts, kit } = await boot();
     await send("POST", "/api/activities/suggestions", { stop_id: stop.id, items });

@@ -30,8 +30,20 @@
   background: var(--ink); color: var(--bg); box-shadow: 0 0 0 3px var(--bg); font: 600 13px var(--body); box-sizing: border-box;
 }
 .tp-pin-on { background: var(--ua); }
+/* The day map: numbered dots always; a pin's card only on hover, focus or tap (one at a time); the list under the map names them all.
+   Text on a day colour is --bg (dark on the lighter dark-mode colours, white on the light-mode ones), 14px bold so --ink-3 holds 3:1. */
+.tp-daymap .tp-pin { font: 700 14px var(--body); }
+.tp-daymap .tp-pin-card { display: none; }
+.tp-daymap .tp-pin-wrap:hover, .tp-daymap .tp-pin-wrap:focus, .tp-daymap .tp-pin-open { z-index: 2000 !important; }
+.tp-daymap .tp-pin-wrap:hover .tp-pin-card, .tp-daymap .tp-pin-wrap:focus .tp-pin-card, .tp-daymap .tp-pin-open .tp-pin-card { display: flex; }
+.tp-daymap-list { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 2px; }
+.tp-daymap-list button { all: unset; box-sizing: border-box; width: 100%; display: flex; align-items: center; gap: 10px; padding: 6px 4px; cursor: pointer; border-radius: 8px; font-size: 15px; color: var(--ink); }
+.tp-daymap-list button[aria-pressed="true"], .tp-daymap-list button:hover { background: var(--tint); }
+.tp-daymap-list button:focus-visible { outline: 2px solid var(--ua); }
+.tp-daymap-list .tp-detail { margin-left: auto; font-size: 13px; }
+.tp-pin-sm { width: 24px; height: 24px; font-size: 12px !important; box-shadow: none; flex: none; }
 .tp-stay-wrap { display: flex; align-items: center; gap: 6px; }
-.tp-stay { width: 20px; height: 20px; border-radius: 5px; background: var(--ink); box-shadow: 0 0 0 3px var(--bg); flex: none; }
+.tp-stay { display: block; width: 20px; height: 20px; border-radius: 5px; background: var(--ink); box-shadow: 0 0 0 3px var(--bg); flex: none; }
 .tp-stay-wrap .tp-spot b { font-size: 13px; }
 .tp-pin-card {
   display: flex; flex-direction: column; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius, 8px);
