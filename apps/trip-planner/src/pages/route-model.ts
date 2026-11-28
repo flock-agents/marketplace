@@ -280,7 +280,7 @@ export function timelineItems(rows: ViewRow[], stops: StopSpans, options: Record
       card: {
         title: `${from} to ${to}`,
         subtitle: bk ? [[bk.provider, bk.number].filter(Boolean).join(" "), bkTimes].filter(Boolean).join(" · ") : picked ? [chosen?.name ?? MODE_WORD[r.mode!], `${hhmm(r.depart_at!)} → ${hhmm(r.arrive_at!)}`].join(" · ") : "No way chosen yet",
-        description: stateLine(r, stops, true, list) || chosenDesc, image: null, ...(picked && { mode: r.mode }), ...st,
+        description: stateLine(r, stops, true, list) || (bk ? "" : chosenDesc), image: null, ...(picked && { mode: r.mode }), ...st,
       },
       ...(legOpts.length && { options: legOpts }),
     };

@@ -243,6 +243,10 @@ describe("timelineItems (Main.dc.html: Route · desktop List)", () => {
     const leg = t.find((i) => i.id === "l1")!;
     expect(leg.card.subtitle).toBe("Air India AI 155 · 09:00 → 15:00");
     expect(leg.left.time).toBe("09:00");
+    // The chosen option (Lufthansa LH 763, 13h 55m, €768) differs from the ticket: nothing of it shows.
+    expect(leg.card.title).toBe("Bangalore to Budapest");
+    expect(leg.card.description).toBe("");
+    expect(JSON.stringify(leg.card)).not.toMatch(/Lufthansa|768|13h/);
     expect(t.find((i) => i.id === "bud")!.card.subtitle).toBe("3 nights · 2 – 5 Jun · Hotel Josef");
   });
   it('a leg with no option reads "No way chosen yet" and status "to choose"', () => {
