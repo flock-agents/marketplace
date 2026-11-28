@@ -307,6 +307,41 @@ describe("import_events: changed_at on a booking both sides know", () => {
     expect(k.rows("events")[0]).toMatchObject({ status: "cancelled", start_time: "08:00" });
   });
 
+  it("mail, then the trip moves it, then the same mail again: the time stays moved", async () => {
+    const k = await boot({ now: NOW });
+    await importOf(k, SHIVA, mailNoTime);
+    expect((await importOf(k, TRIP, { ...trip, start_time: "11:30" })).results[0].result).toBe("moved");
+    expect((await importOf(k, SHIVA, mailNoTime)).results[0].result).toBe("unchanged");   // no changed_at: the oldest
+    expect(k.rows("events")[0]).toMatchObject({ start_time: "11:30", changed_at: Date.parse(trip.changed_at) });
+    // It still fills what is empty.
+    await importOf(k, SHIVA, { ...mailNoTime, location: "Kempegowda T1" });
+    expect(k.rows("events")[0]).toMatchObject({ start_time: "11:30", location: "Kempegowda T1" });
+  });
+
+  it("changed_at without a time zone, or on an impossible day, is refused", async () => {
+    const k = await boot({ now: NOW });
+    const r = await importOf(k, SHIVA, { ...mail, ref: "a", changed_at: "2026-11-20T09:00:00" }, { ...mail, ref: "b", changed_at: "2026-02-31T09:00:00Z" },
+      { ...mail, ref: "c", changed_at: "2026-11-20T25:00:00Z" });
+    expect(r.results.map((x: any) => x.result)).toEqual(["refused", "refused", "refused"]);
+    for (const x of r.results) expect(x.reason).toContain("changed_at");
+  });
+
+  it("a cancel from the trip side lands on an event the mail made", async () => {
+    const k = await boot({ now: NOW });
+    await importOf(k, SHIVA, mail);
+    expect((await importOf(k, TRIP, { ...trip, cancelled: true, changed_at: "2026-11-19T09:00:00Z" })).results[0].result).toBe("cancelled");   // older still cancels
+    expect(k.rows("events")[0]).toMatchObject({ status: "cancelled" });
+    expect((await importOf(k, SHIVA, { ...mail, changed_at: "2026-11-26T09:00:00Z", start_time: "15:00" })).results[0].result).toBe("unchanged");
+    expect(k.rows("events")[0]).toMatchObject({ status: "cancelled", start_time: "08:00" });
+  });
+
+  it("a changed_at-only write stamps updated_at and updated_by", async () => {
+    const k = await boot({ now: NOW });
+    await importOf(k, SHIVA, mail);
+    await importOf(k, TRIP, trip);   // same fields, later changed_at
+    expect(k.rows("events")[0]).toMatchObject({ start_time: "08:00", changed_at: Date.parse(trip.changed_at), updated_by: "import:trip:trip-planner" });
+  });
+
   it("moved event is offered to plan-prep again", async () => {
     const k = await boot({ now: NOW });
     await importOf(k, SHIVA, mail);
