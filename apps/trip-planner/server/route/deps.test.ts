@@ -1,5 +1,5 @@
 import { describe, it, expect } from "bun:test";
-import type { RouteRow } from "./types";
+import type { RouteMode, RouteRow } from "./types";
 import { consequences, optionChips, type Booked, type Consequence } from "./deps";
 
 // Dates are in 2024 so the weekdays read as in the plan (Sun 3 Nov, Mon 4 Nov, Wed 6 Nov).
@@ -33,14 +33,15 @@ const eurostar: Booked = { id: "b-eurostar", kind: "leg", rowId: "l3", from: "20
 const rijks: Booked = { id: "b-rijks", kind: "activity", rowId: "ams", from: "2024-11-04T09:00", to: "2024-11-04T12:00", place: "Amsterdam", label: "Rijksmuseum" };
 const booked = [eurostar, rijks, canal];
 
-const opt = (depart_at: string, arrive_at: string, from_place = "", to_place = "") => ({ depart_at, arrive_at, from_place, to_place });
+const opt = (depart_at: string, arrive_at: string, mode: RouteMode = "train", from_place = "", to_place = "") =>
+  ({ depart_at, arrive_at, from_place, to_place, mode });
 const clashes = (cs: Consequence[]) => cs.filter((c): c is Extract<Consequence, { kind: "clash" }> => c.kind === "clash");
 const nights = (cs: Consequence[]) =>
   cs.filter((c) => c.kind === "nights").map((c) => c.kind === "nights" && { stopId: c.stopId, delta: c.delta });
 
 describe("consequences", () => {
   it("a Budapest→Prague option on 1 Nov only moves Budapest and Prague nights; no clash with Amsterdam bookings", () => {
-    const cs = consequences(europe(), booked, { legId: "l1", option: opt("2024-11-01T09:00", "2024-11-01T13:00", "Budapest", "Prague") }, END);
+    const cs = consequences(europe(), booked, { legId: "l1", option: opt("2024-11-01T09:00", "2024-11-01T13:00", "train", "Budapest", "Prague") }, END);
     expect(nights(cs)).toEqual([{ stopId: "bud", delta: 1 }, { stopId: "prg", delta: -1 }]);
     expect(cs.every((c) => c.kind === "nights")).toBe(true);
   });
@@ -73,14 +74,43 @@ describe("consequences", () => {
     expect(clashes(cs).map((x) => [x.why, x.say])).toEqual([["stay_dates", "Canal House is booked until Wed 6 Nov"]]);
   });
 
-  it("arriving at a booked stay after 22:00 on its check-in day is an overlaps_arrival warning", () => {
-    const cs = consequences(europe(), [canal], { legId: "l2", option: opt("2024-11-03T18:00", "2024-11-03T23:10") }, END);
-    expect(clashes(cs).map((x) => [x.why, x.say])).toEqual([["overlaps_arrival", "Arriving after 22:00 at Canal House on Sun 3 Nov"]]);
+  it("arriving at a booked stay at 23:30 on its check-in day is a late_arrival warning, not a clash", () => {
+    const cs = consequences(europe(), [canal], { legId: "l2", option: opt("2024-11-03T18:00", "2024-11-03T23:30") }, END);
+    expect(clashes(cs)).toEqual([]);
+    expect(cs.filter((c) => c.kind === "warning")).toEqual([
+      { kind: "warning", why: "late_arrival", say: "Arriving after 22:00 at Canal House on Sun 3 Nov" },
+    ]);
+    expect(optionChips(cs).at(-1)).toBe("Arriving after 22:00 at Canal House on Sun 3 Nov");
   });
 
-  it("an Amsterdam→Paris option leaving 6 Nov 10:30 from Centraal before the booked Eurostar 11:15 is a missed connection for the Eurostar", () => {
-    const cs = consequences(europe(), booked, { legId: "l3", option: opt("2024-11-06T10:30", "2024-11-06T15:50", "Amsterdam Centraal", "Paris Nord") }, END);
-    expect(clashes(cs).map((x) => [x.booked.id, x.why, x.say])).toEqual([["b-eurostar", "missed_connection", "Eurostar is booked Wed 6 Nov 11:15"]]);
+  it("warnings come after clashes in the chips", () => {
+    const cs = consequences(europe(), [canal, eurostar], { legId: "l2", option: opt("2024-11-06T18:00", "2024-11-06T23:30") }, END);
+    expect(optionChips(cs).slice(1)).toEqual(["Canal House is booked from Sun 3 Nov", "Eurostar is booked Wed 6 Nov 11:15"]);
+    const late = consequences(europe(), [canal, eurostar], { legId: "l2", option: opt("2024-11-03T18:00", "2024-11-03T23:30") }, END);
+    expect(optionChips(late).slice(1)).toEqual(["Arriving after 22:00 at Canal House on Sun 3 Nov"]);
+  });
+
+  it("an unlinked booked stay in Amsterdam is still caught, by place", () => {
+    const unlinked = { ...canal, rowId: null };
+    const cs = consequences(europe({ ams: { booking_id: null } }), [unlinked], { legId: "l2", option: opt("2024-11-04T06:00", "2024-11-04T08:00") }, END);
+    expect(clashes(cs).map((x) => [x.why, x.say])).toEqual([["stay_dates", "Canal House is booked from Sun 3 Nov"]]);
+  });
+
+  it("an unlinked booked stay with no matching place is matched by its dates", () => {
+    const unlinked = { ...canal, rowId: null, place: "Jordaan" };
+    const cs = consequences(europe({ ams: { booking_id: null } }), [unlinked], { legId: "l2", option: opt("2024-11-04T06:00", "2024-11-04T08:00") }, END);
+    expect(clashes(cs).map((x) => x.why)).toEqual(["stay_dates"]);
+  });
+
+  it("an unlinked booked stay in a city the leg does not touch is left alone", () => {
+    const unlinked = { ...canal, rowId: null };
+    const cs = consequences(europe({ ams: { booking_id: null } }), [unlinked], { legId: "l1", option: opt("2024-11-01T09:00", "2024-11-01T13:00") }, END);
+    expect(clashes(cs)).toEqual([]);
+  });
+
+  it("an Amsterdam→Paris option leaving 6 Nov 10:30 from Centraal, for the leg the Eurostar 11:15 is booked on, replaces the booked Eurostar", () => {
+    const cs = consequences(europe(), booked, { legId: "l3", option: opt("2024-11-06T10:30", "2024-11-06T15:50", "train", "Amsterdam Centraal", "Paris Nord") }, END);
+    expect(clashes(cs).map((x) => [x.booked.id, x.why, x.say])).toEqual([["b-eurostar", "replaces_booked", "Replaces the booked Eurostar (Wed 6 Nov 11:15)"]]);
   });
 
   it("the booked option itself clashes with nothing", () => {
@@ -109,15 +139,39 @@ describe("consequences", () => {
     const onward: Booked = { id: "b-on", kind: "leg", rowId: "b", from: "2024-10-28T12:00", to: "2024-10-28T13:30", place: "Frankfurt", label: "LH 1340" };
 
     it("a flight landing 1h before a booked onward flight is 'short_connection' (needs 2 h)", () => {
-      const cs = consequences(hub("fly"), [onward], { legId: "a", option: opt("2024-10-28T08:00", "2024-10-28T11:00") }, END);
+      const cs = consequences(hub("fly"), [onward], { legId: "a", option: opt("2024-10-28T08:00", "2024-10-28T11:00", "fly") }, END);
       expect(clashes(cs).map((x) => [x.why, x.say])).toEqual([["short_connection", "LH 1340 is booked Mon 28 Oct 12:00"]]);
     });
     it("a flight landing 2h before a booked onward flight is fine", () => {
-      const cs = consequences(hub("fly"), [onward], { legId: "a", option: opt("2024-10-28T07:00", "2024-10-28T10:00") }, END);
+      const cs = consequences(hub("fly"), [onward], { legId: "a", option: opt("2024-10-28T07:00", "2024-10-28T10:00", "fly") }, END);
       expect(clashes(cs)).toEqual([]);
     });
+    it("the option's mode counts, not the unchosen leg's row", () => {
+      const rows = hub("fly").map((x) => (x.id === "a" ? { ...x, mode: "train" as const } : x));
+      // A flight option landing 1h before a booked onward flight: short (needs 2 h).
+      const short = consequences(rows, [onward], { legId: "a", option: opt("2024-10-28T08:00", "2024-10-28T11:00", "fly") }, END);
+      expect(clashes(short).map((x) => x.why)).toEqual(["short_connection"]);
+      // 2h30 is enough flight to flight, though the row's train would have needed 3 h.
+      const fine = consequences(rows, [onward], { legId: "a", option: opt("2024-10-28T08:00", "2024-10-28T09:30", "fly") }, END);
+      expect(clashes(fine)).toEqual([]);
+      // A train option onto a booked train needs 30 min, though the row says fly.
+      const flyRow = hub("train");
+      const train = consequences(flyRow, [onward], { legId: "a", option: opt("2024-10-28T08:00", "2024-10-28T11:00", "train") }, END);
+      expect(clashes(train)).toEqual([]);
+    });
+    it("a booked flight with no row uses its own mode", () => {
+      const rows = hub("train").map((x) =>
+        x.id === "a" ? { ...x, mode: "train" as const } : x.id === "b" ? { ...x, booking_id: null, depart_at: null, arrive_at: null } : x);
+      const loose: Booked = { ...onward, id: "b-loose", rowId: null, mode: "fly" };
+      // A train landing 1h30 before a flight needs 3 h.
+      const cs = consequences(rows, [loose], { legId: "a", option: opt("2024-10-28T08:00", "2024-10-28T10:30", "train") }, END);
+      expect(clashes(cs).map((x) => [x.why, x.say])).toEqual([["short_connection", "LH 1340 is booked Mon 28 Oct 12:00"]]);
+      // With no mode and no row, it counts as non-flight: 30 min.
+      const noMode = consequences(rows, [{ ...loose, mode: undefined }], { legId: "a", option: opt("2024-10-28T08:00", "2024-10-28T10:30", "train") }, END);
+      expect(clashes(noMode)).toEqual([]);
+    });
     it("a flight meeting a booked train needs 3 h", () => {
-      const cs = consequences(hub("train"), [onward], { legId: "a", option: opt("2024-10-28T07:00", "2024-10-28T10:00") }, END);
+      const cs = consequences(hub("train"), [onward], { legId: "a", option: opt("2024-10-28T07:00", "2024-10-28T10:00", "fly") }, END);
       expect(clashes(cs).map((x) => x.why)).toEqual(["short_connection"]);
     });
     it("two trains at the same stop need 30 min", () => {
@@ -130,7 +184,7 @@ describe("consequences", () => {
     it("a booked leg before the option needs the same time before it leaves", () => {
       const rows = hub("fly").map((x) => (x.id === "b" ? { ...x, booking_id: null, depart_at: null, arrive_at: null } : x));
       const inbound: Booked = { id: "b-in", kind: "leg", rowId: "a", from: "2024-10-28T08:00", to: "2024-10-28T11:00", place: "Home", label: "LH 900" };
-      const cs = consequences(rows, [inbound], { legId: "b", option: opt("2024-10-28T12:00", "2024-10-28T13:30") }, END);
+      const cs = consequences(rows, [inbound], { legId: "b", option: opt("2024-10-28T12:00", "2024-10-28T13:30", "fly") }, END);
       expect(clashes(cs).map((x) => [x.why, x.say])).toEqual([["short_connection", "LH 900 is booked Mon 28 Oct 08:00"]]);
     });
   });

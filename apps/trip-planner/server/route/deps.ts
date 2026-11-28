@@ -1,4 +1,4 @@
-import type { RouteRow } from "./types";
+import type { RouteMode, RouteRow } from "./types";
 import { effectOf, stopDates } from "./nights";
 
 /** Something already booked on the trip. `from`/`to` are YYYY-MM-DDTHH:MM (a stay: check-in and check-out). */
@@ -10,6 +10,8 @@ export type Booked = {
   to: string;
   place: string;
   label: string;
+  /** For a booked leg: how it travels. Falls back to its row's mode, then to non-flight. */
+  mode?: RouteMode;
 };
 
 export type Consequence =
@@ -17,21 +19,23 @@ export type Consequence =
   | {
       kind: "clash";
       booked: Booked;
-      why: "stay_dates" | "missed_connection" | "short_connection" | "day_gone" | "overlaps_arrival";
+      why: "stay_dates" | "missed_connection" | "short_connection" | "day_gone" | "overlaps_arrival" | "replaces_booked";
       say: string;
     }
+  | { kind: "warning"; why: "late_arrival"; say: string }
   | { kind: "stay_to_recheck"; stopId: string }
   | { kind: "past_end" }
   | { kind: "empties_stop"; stopId: string };
 
-type Option = { depart_at: string; arrive_at: string; from_place: string; to_place: string };
+type Option = { depart_at: string; arrive_at: string; from_place: string; to_place: string; mode: RouteMode };
 type Clash = Extract<Consequence, { kind: "clash" }>;
+type Warning = Extract<Consequence, { kind: "warning" }>;
 
 /** Minimum connection times, in minutes. */
 export const MIN_CONNECTION_SAME_STOP = 30;
 export const MIN_CONNECTION_FLIGHT_TO_FLIGHT = 120;
 export const MIN_CONNECTION_FLIGHT_AND_OTHER = 180;
-/** Arriving at a booked stay after this on its check-in day is a warning. */
+/** Arriving at a booked stay after this on its check-in day is a warning, not a clash. */
 export const LATE_ARRIVAL = "22:00";
 
 const day = (iso: string) => iso.slice(0, 10);
@@ -46,7 +50,10 @@ const sayDay = (iso: string) => {
   return `${DOW[d.getUTCDay()]} ${d.getUTCDate()} ${MON[d.getUTCMonth()]}`;
 };
 
-const minConnection = (a: RouteRow["mode"], b: RouteRow["mode"]) => {
+const overlaps = (b: Booked, span: { from: string; to: string }) =>
+  b.kind === "activity" ? day(b.from) >= span.from && day(b.from) <= span.to : day(b.from) < span.to && day(b.to) > span.from;
+
+const minConnection = (a: RouteMode | null, b: RouteMode | null) => {
   const flights = Number(a === "fly") + Number(b === "fly");
   return flights === 2 ? MIN_CONNECTION_FLIGHT_TO_FLIGHT : flights === 1 ? MIN_CONNECTION_FLIGHT_AND_OTHER : MIN_CONNECTION_SAME_STOP;
 };
@@ -73,7 +80,9 @@ export function consequences(
 
   const startRow = list.find((r) => r.type === "start")!;
   const tripStart = day(startRow.depart_at ?? startRow.arrive_at ?? "");
-  const dates = stopDates(list.map((r) => (r.id === legId ? { ...r, ...option } : r)), tripStart, tripEnd);
+  const times = { depart_at: option.depart_at, arrive_at: option.arrive_at };
+  const dates = stopDates(list.map((r) => (r.id === legId ? { ...r, ...times } : r)), tripStart, tripEnd);
+  const datesNow = stopDates(list, tripStart, tripEnd);
 
   const out: Consequence[] = [];
   const moved = [effect.before, effect.after].filter((m): m is { stopId: string; delta: number } => !!m);
@@ -82,10 +91,26 @@ export function consequences(
   if (!moved.length && kept) out.push({ kind: "nights", stopId: kept.id, delta: 0, chip: effect.chip });
 
   const seqOf = new Map(list.map((r) => [r.id, r.seq]));
-  const rank = (b: Booked) => (b.rowId != null && seqOf.has(b.rowId) ? seqOf.get(b.rowId)! : Number.POSITIVE_INFINITY);
+  const touched = [stopBefore, stopAfter].filter((s): s is RouteRow => !!s);
+  // A stay or activity with no row is matched to a touched stop by place, else by overlap with its dates now.
+  const stopOf = (b: Booked): RouteRow | undefined => {
+    if (b.kind === "leg") return undefined;
+    if (b.rowId != null) return touched.find((s) => s.id === b.rowId);
+    const place = b.place.trim().toLowerCase();
+    const byPlace = touched.find((s) => (s.place ?? "").trim().toLowerCase() === place);
+    if (byPlace || !place) return byPlace ?? touched.find((s) => overlaps(b, datesNow[s.id]));
+    return list.some((r) => r.type === "stop" && (r.place ?? "").trim().toLowerCase() === place)
+      ? undefined
+      : touched.find((s) => overlaps(b, datesNow[s.id]));
+  };
+  const rank = (b: Booked) => {
+    const id = b.rowId ?? stopOf(b)?.id;
+    return id != null && seqOf.has(id) ? seqOf.get(id)! : Number.POSITIVE_INFINITY;
+  };
   const inRouteOrder = [...booked].sort((a, b) => rank(a) - rank(b) || minutes(a.from) - minutes(b.from));
 
   const clash = (b: Booked, why: Clash["why"], say: string): Clash => ({ kind: "clash", booked: b, why, say });
+  const warnings: Warning[] = [];
   const bookedAt = (b: Booked) => `${b.label} is booked ${sayDay(b.from)} ${clock(b.from)}`;
 
   for (const b of inRouteOrder) {
@@ -94,14 +119,13 @@ export function consequences(
       if (c) out.push(c);
       continue;
     }
-    for (const side of ["after", "before"] as const) {
-      const stop = side === "after" ? stopAfter : stopBefore;
-      if (!stop || b.rowId !== stop.id) continue;
-      const span = dates[stop.id];
-      const c = b.kind === "stay" ? checkStay(b, side, span) : checkActivity(b, side, span);
-      if (c) out.push(c);
-    }
+    const stop = stopOf(b);
+    if (!stop) continue;
+    const side = stop === stopAfter ? "after" : "before";
+    const c = b.kind === "stay" ? checkStay(b, side, dates[stop.id]) : checkActivity(b, side, dates[stop.id]);
+    if (c) out.push(c);
   }
+  out.push(...warnings);
 
   for (const m of moved) {
     const stop = list.find((r) => r.id === m.stopId)!;
@@ -116,12 +140,12 @@ export function consequences(
 
   function checkLeg(b: Booked): Clash | undefined {
     if (b.rowId === legId) {
-      // The leg is booked: any other option travels without the booked ticket.
+      // The leg is booked: any other option replaces the booked ticket.
       const same = minutes(b.from) === minutes(option.depart_at) && minutes(b.to) === minutes(option.arrive_at);
-      return same ? undefined : clash(b, "missed_connection", bookedAt(b));
+      return same ? undefined : clash(b, "replaces_booked", `Replaces the booked ${b.label} (${sayDay(b.from)} ${clock(b.from)})`);
     }
     const other = list.find((r) => r.id === b.rowId);
-    const need = minConnection(leg.mode, other?.mode ?? null);
+    const need = minConnection(option.mode, b.mode ?? other?.mode ?? null);
     const onward = other ? other.seq > leg.seq : minutes(b.from) >= minutes(option.depart_at);
     const gap = onward ? minutes(b.from) - minutes(option.arrive_at) : minutes(option.depart_at) - minutes(b.to);
     if (gap < 0) return clash(b, "missed_connection", bookedAt(b));
@@ -133,7 +157,7 @@ export function consequences(
     if (side === "after") {
       if (day(b.from) !== span.from) return clash(b, "stay_dates", `${b.label} is booked from ${sayDay(b.from)}`);
       if (day(option.arrive_at) === day(b.from) && clock(option.arrive_at) > LATE_ARRIVAL) {
-        return clash(b, "overlaps_arrival", `Arriving after ${LATE_ARRIVAL} at ${b.label} on ${sayDay(b.from)}`);
+        warnings.push({ kind: "warning", why: "late_arrival", say: `Arriving after ${LATE_ARRIVAL} at ${b.label} on ${sayDay(b.from)}` });
       }
       return undefined;
     }
@@ -154,9 +178,10 @@ export function consequences(
   }
 }
 
-/** The option card's chips: the nights chip first, then one chip per clash in route order. */
+/** The option card's chips: the nights chip first, then one chip per clash in route order, then warnings. */
 export function optionChips(cs: Consequence[]): string[] {
   const n = cs.find((c) => c.kind === "nights");
   const first = n?.kind === "nights" ? n.chip : cs.some((c) => c.kind === "past_end") ? "Past the trip end" : "Keeps the planned dates";
-  return [first, ...cs.flatMap((c) => (c.kind === "clash" ? [c.say] : []))];
+  const says = (kind: "clash" | "warning") => cs.flatMap((c) => (c.kind === kind ? [c.say] : []));
+  return [first, ...says("clash"), ...says("warning")];
 }
