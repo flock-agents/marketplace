@@ -4,7 +4,9 @@ import type { RouteRow } from "../../server/route/types";
 import { photoSrc } from "./photo";
 
 /** A row as GET /api/route returns it. */
-export type ViewRow = RouteRow & { clash_say?: string };
+/** What a booked row holds, from its booking (the server reads it): shown instead of the option once chosen. */
+export type BookedDetails = { provider: string; ref: string; number?: string; name?: string; from?: string; to?: string };
+export type ViewRow = RouteRow & { clash_say?: string; booked?: BookedDetails };
 export type StopSpans = Record<string, { from: string; to: string; nights: number }>;
 /** An option as GET /api/route returns it for a row (chips come from the server). */
 export interface ViewOption {
@@ -257,7 +259,7 @@ export function timelineItems(rows: ViewRow[], stops: StopSpans, options: Record
       const stayOpts = r.status === "options" ? fresh.map(stayOptionCard) : (r.status === "book" || r.status === "no_answer") && chosen ? sellerCards(chosen) : [];
       return {
         id: r.id, kind: "city", left: { date: dayLabel(s?.from) },
-        card: { title: r.place ?? "", subtitle: chosen && (r.status === "book" || r.status === "booking" || r.status === "done") ? `${subtitle} · ${chosen.name ?? ""}` : subtitle,
+        card: { title: r.place ?? "", subtitle: r.booked?.name ? `${subtitle} · ${r.booked.name}` : chosen && (r.status === "book" || r.status === "booking" || r.status === "done") ? `${subtitle} · ${chosen.name ?? ""}` : subtitle,
           description: stateLine(r, stops, false, list), image: photoSrc(r.photo), n: ++n, ...st },
         ...(stayOpts.length && { options: stayOpts }),
       };
@@ -268,12 +270,16 @@ export function timelineItems(rows: ViewRow[], stops: StopSpans, options: Record
     const best = chosen && cheapest(chosen);
     const mins = chosen?.trip?.duration_min;
     const chosenDesc = picked ? [typeof mins === "number" && mins > 0 ? duration(mins) : "", best ? money(best) : ""].filter(Boolean).join(" · ") : "";
+    // A booked leg reads as its ticket: provider and number, the ticket's own times.
+    const bk = r.booked, bkTimes = bk?.from?.includes("T") ? `${hhmm(bk.from)}${bk.to?.includes("T") ? ` → ${hhmm(bk.to)}` : ""}` : "";
+    const bkDay = bk?.from?.slice(0, 10);
     return {
       id: r.id, kind: "leg",
-      left: { date: dayLabel(r.depart_at ?? legDate(rows, i, stops)), ...(r.status === "done" && r.depart_at && { time: hhmm(r.depart_at) }) },
+      left: bk ? { date: dayLabel(bkDay ?? r.depart_at ?? legDate(rows, i, stops)), ...(r.status === "done" && bk.from?.includes("T") && { time: hhmm(bk.from) }) }
+        : { date: dayLabel(r.depart_at ?? legDate(rows, i, stops)), ...(r.status === "done" && r.depart_at && { time: hhmm(r.depart_at) }) },
       card: {
         title: `${from} to ${to}`,
-        subtitle: picked ? [chosen?.name ?? MODE_WORD[r.mode!], `${hhmm(r.depart_at!)} → ${hhmm(r.arrive_at!)}`].join(" · ") : "No way chosen yet",
+        subtitle: bk ? [[bk.provider, bk.number].filter(Boolean).join(" "), bkTimes].filter(Boolean).join(" · ") : picked ? [chosen?.name ?? MODE_WORD[r.mode!], `${hhmm(r.depart_at!)} → ${hhmm(r.arrive_at!)}`].join(" · ") : "No way chosen yet",
         description: stateLine(r, stops, true, list) || chosenDesc, image: null, ...(picked && { mode: r.mode }), ...st,
       },
       ...(legOpts.length && { options: legOpts }),

@@ -6,6 +6,7 @@
 import { and, asc, eq, ne, sql } from "drizzle-orm";
 import type { Kit } from "@flock/app-kit";
 import { bookings, places, route_rows, stops as timeline } from "../db/schema";
+import { candidates } from "../search/schema";
 import { heldText, settleHeld, spansOf } from "./held";
 import { logChange } from "./ops";
 import { nextStatus } from "./state";
@@ -13,9 +14,14 @@ import { samePlace, type Point } from "./place-names";
 import type { RouteRow } from "./types";
 
 export const UNLINKED_SAY = "Saved. It doesn't match a leg on the route: add it in the chat if it belongs here.";
+export const alreadyBookedSay = (what: "leg" | "stay", provider: string, ref: string) => `Saved. That ${what} is already booked (${provider} ${ref}): tell me if this one replaces it.`;
+export const partialSay = (way: "outbound" | "return") => `Saved. Linked the ${way}; the other way doesn't match a leg on the route.`;
+export const cancelledSay = (rows: Pick<RouteRow, "type">[]) =>
+  rows.length > 1 ? "Cancelled. Legs are open again." : `Cancelled. ${rows[0]?.type === "stop" ? "Stay" : "Leg"} is open again.`;
 
 type Entry = typeof timeline.$inferSelect;
-type Part = { kind: "journey"; from: string; to: string; day: string } | { kind: "stay"; place: string[]; from: string; to: string };
+type Part = { kind: "journey"; from: string; to: string; day: string; arrive: string; n: number }
+  | { kind: "stay"; place: string[]; from: string; to: string; n: number };
 
 const minutes = (e: Entry, end = false) => Date.parse(`${end ? e.end_day ?? e.day : e.day}T${(end ? e.end_time ?? e.time : e.time) ?? "00:00"}:00Z`) / 60000;
 /** Legs more than a day apart are separate journeys (the way out and the way back); closer, one connection. */
@@ -37,14 +43,27 @@ function journeys(legs: Entry[], same: (a: string, b: string) => boolean): Entry
   return out;
 }
 
+/** Where a stay is: each comma part of its address with the numbers taken out ("110 00 Praha 1" → "Praha"); its name only
+ *  when it has no address. */
+const stayPlaces = (e: Entry): string[] => {
+  const parts = (e.place ?? "").split(",").map((p) => p.replace(/\d+/g, " ").replace(/\s+/g, " ").trim()).filter(Boolean);
+  return e.place && e.place !== e.title ? parts : [e.title];
+};
+
+/** The booking's legs as journeys, in order; the journeys of one booking, for a row's booked details. */
+export function bookingJourneys(entries: Entry[]): Entry[][] {
+  const legs = entries.filter((e) => e.status !== "cancelled" && ["flight", "train", "transit"].includes(e.kind) && e.place && e.to_place).sort((a, b) => minutes(a) - minutes(b));
+  return journeys(legs, (a, b) => samePlace(a, b));
+}
+
 function partsOf(entries: Entry[], same: (a: string, b: string) => boolean): Part[] {
   const live = entries.filter((e) => e.status !== "cancelled");
-  const stays: Part[] = live.filter((e) => e.kind === "stay" && e.end_day).map((e) => {
-    const town = e.place?.includes(",") ? e.place.slice(e.place.lastIndexOf(",") + 1).trim() : "";
-    return { kind: "stay", place: [e.place ?? "", town, e.title].filter(Boolean), from: e.day, to: e.end_day! };
-  });
+  const stays: Part[] = live.filter((e) => e.kind === "stay" && e.end_day).map((e, n) => ({ kind: "stay", place: stayPlaces(e), from: e.day, to: e.end_day!, n }));
   const legs = live.filter((e) => ["flight", "train", "transit"].includes(e.kind) && e.place && e.to_place).sort((a, b) => minutes(a) - minutes(b));
-  const trips: Part[] = journeys(legs, same).map((j) => ({ kind: "journey", from: j[0].place!, to: j[j.length - 1].to_place!, day: j[0].day }));
+  const trips: Part[] = journeys(legs, same).map((j, n) => {
+    const last = j[j.length - 1];
+    return { kind: "journey", from: j[0].place!, to: last.to_place!, day: j[0].day, arrive: last.end_day ?? last.day, n };
+  });
   return [...stays, ...trips];
 }
 
@@ -63,47 +82,105 @@ function rowsFor(part: Part, rows: RouteRow[], spans: ReturnType<typeof spansOf>
     return rows.filter((r) => r.type === "stop" && spans[r.id] && part.place.some((p) => same(p, r.place ?? ""))
       && part.from < spans[r.id].to && spans[r.id].from < part.to);
   }
-  return rows.filter((r, i) => r.type === "leg" && same(part.from, rows[i - 1]?.place ?? "") && same(part.to, rows[i + 1]?.place ?? "")
-    && travelDay(rows, i, spans) === part.day);
+  // A row with no time yet also takes a night journey that arrives on its travel day.
+  return rows.filter((r, i) => {
+    if (r.type !== "leg" || !same(part.from, rows[i - 1]?.place ?? "") || !same(part.to, rows[i + 1]?.place ?? "")) return false;
+    const d = travelDay(rows, i, spans);
+    return d === part.day || (!r.depart_at && d === part.arrive);
+  });
 }
 
+const heldOf = (p: Part) => p.kind === "stay" ? heldText({ from: p.from, to: p.to }) : heldText({ from: p.day, to: p.day });
+const fits = (row: RouteRow, p: Part) => (row.type === "stop") === (p.kind === "stay");
+
+/**
+ * Link a booking to its route rows, after it is added, changed, shared again or cancelled. A cancel opens its rows again; a
+ * change moves what each row holds to the booking's new dates (a row it no longer fits keeps it as a clash when nothing else
+ * fits, else it opens again and the booking links where it fits). Returns the rows newly booked and the reply's line.
+ */
 export function linkBooking(kit: Kit, bookingId: string, by: string): { linked: string[]; say: string | null } {
   const booking = kit.db.select().from(bookings).where(eq(bookings.id, bookingId)).get();
-  // A cancelled booking keeps its rows linked (its cancel is pushed later); nothing new links to it.
-  if (!booking || booking.status === "cancelled") return { linked: [], say: null };
+  if (!booking) return { linked: [], say: null };
   const rows = (kit.db.select().from(route_rows).orderBy(asc(route_rows.seq)).all() as any[]).map(({ prefs: _p, ...r }) => r as RouteRow);
+  if (!rows.some((r) => r.type === "leg" || r.type === "stop")) return { linked: [], say: null };
+  const mine = rows.filter((r) => r.booking_id === bookingId);
+  const writes: { row: RouteRow; patch: Record<string, unknown> }[] = [];
+  const reopen = (r: RouteRow) => {
+    const hasOptions = !!kit.db.select({ id: candidates.id }).from(candidates).where(eq(candidates.row_id, r.id)).get();
+    writes.push({ row: r, patch: { status: r.chosen_id ? "book" : hasOptions ? "options" : "todo", booking_id: null, held_dates: null, deadline_at: null } });
+  };
+  const commit = () => {
+    if (!writes.length) return;
+    const actor = by.startsWith("agent:") ? "agent" : "person";
+    kit.sqlite.transaction(() => {
+      for (const { row, patch } of writes) kit.db.update(route_rows).set({ ...patch, updated_at: new Date().toISOString(), updated_by: by } as any).where(eq(route_rows.id, row.id)).run();
+      settleHeld(kit, rows, by);
+      for (const { row, patch } of writes) {
+        const final = (kit.db.select({ status: route_rows.status }).from(route_rows).where(eq(route_rows.id, row.id)).get() as { status: string }).status;
+        const op = patch.booking_id === null ? "unbooked" : "booked";
+        logChange(kit, actor, { op, row: row.id, place: row.place, booking_id: bookingId, ...(op === "booked" && final !== "done" && { clash: true }) }, by);
+      }
+    })();
+    for (const { row } of writes) kit.emitChange("route_rows", row.id, "update", by);
+  };
+
+  if (booking.status === "cancelled") {
+    mine.forEach(reopen);
+    commit();
+    return { linked: [], say: mine.length ? cancelledSay(mine) : null };
+  }
+
   const lookup = (name: string): Point | null => {
     const p = kit.db.select().from(places).where(and(eq(sql`lower(${places.query})`, name.toLowerCase()), eq(places.found, true))).get();
     return p?.lat != null && p.lng != null ? { lat: p.lat, lng: p.lng } : null;
   };
   const same = (a: string, b: string) => samePlace(a, b, lookup);
+  const holder = (id: string) => kit.db.select().from(bookings).where(eq(bookings.id, id)).get();
+  const free = (r: RouteRow) => !r.booking_id || r.booking_id === bookingId || holder(r.booking_id)?.status === "cancelled";
   const entries = kit.db.select().from(timeline).where(and(eq(timeline.booking_id, bookingId), ne(timeline.status, "cancelled"))).all();
   const spans = spansOf(rows);
-  const toLink: { row: RouteRow; held: string }[] = [];
-  let unmatched = false;
-  for (const part of partsOf(entries, same)) {
+  const parts = partsOf(entries, same);
+  const placed = new Map<string, Part>();
+  const unmatched: Part[] = [];
+  let taken: RouteRow | null = null;
+  for (const part of parts) {
     const found = rowsFor(part, rows, spans, same);
-    if (found.length !== 1) { unmatched = true; continue; }
-    const row = found[0];
-    if (row.booking_id === bookingId) continue; // shared again: already linked
-    if (row.booking_id || toLink.some((t) => t.row.id === row.id)) { unmatched = true; continue; } // holds another booking
-    toLink.push({ row, held: part.kind === "stay" ? heldText({ from: part.from, to: part.to }) : heldText({ from: part.day, to: part.day }) });
+    if (found.length !== 1 || placed.has(found[0].id)) { unmatched.push(part); continue; }
+    if (!free(found[0])) { taken ??= found[0]; unmatched.push(part); continue; }
+    placed.set(found[0].id, part);
   }
-  if (toLink.length) {
-    const actor = by.startsWith("agent:") ? "agent" : "person";
-    kit.sqlite.transaction(() => {
-      for (const { row, held } of toLink) {
-        // Booked from whatever it was: the state machine's booked step, as if it had been sent to book.
-        const status = nextStatus({ ...row, status: "booking" }, { kind: "booked", bookingId }, { currentDates: "" });
-        kit.db.update(route_rows).set({ status, booking_id: bookingId, deadline_at: null, held_dates: held, updated_at: new Date().toISOString(), updated_by: by } as any).where(eq(route_rows.id, row.id)).run();
-        kit.emitChange("route_rows", row.id, "update", by);
-      }
-      settleHeld(kit, rows, by);
-      for (const { row } of toLink) {
-        const final = (kit.db.select({ status: route_rows.status }).from(route_rows).where(eq(route_rows.id, row.id)).get() as { status: string }).status;
-        logChange(kit, actor, { op: "booked", row: row.id, place: row.place, booking_id: bookingId, ...(final !== "done" && { clash: true }) }, by);
-      }
-    })();
+  // A row this booking held that no part fits now: it keeps the booking as a clash when a part of its kind fits nowhere,
+  // else it opens again.
+  for (const r of mine) {
+    if (placed.has(r.id)) continue;
+    const i = unmatched.findIndex((p) => fits(r, p));
+    if (i < 0) { reopen(r); continue; }
+    const [p] = unmatched.splice(i, 1);
+    if (r.held_dates !== heldOf(p) || r.status !== "clash") writes.push({ row: r, patch: { held_dates: heldOf(p), status: "clash" } });
   }
-  return { linked: toLink.map((t) => t.row.id), say: unmatched ? UNLINKED_SAY : null };
+  const linked: string[] = [];
+  for (const [id, part] of placed) {
+    const row = rows.find((r) => r.id === id)!;
+    const held = heldOf(part);
+    if (row.booking_id === bookingId) {
+      if (row.held_dates !== held) writes.push({ row, patch: { held_dates: held, ...(row.status === "clash" && { status: "done" }) } });
+      continue;
+    }
+    // Booked from whatever it was: the state machine's booked step, as if it had been sent to book.
+    const status = nextStatus({ ...row, status: "booking" }, { kind: "booked", bookingId }, { currentDates: "" });
+    writes.push({ row, patch: { status, booking_id: bookingId, deadline_at: null, held_dates: held } });
+    linked.push(id);
+  }
+  commit();
+
+  let say: string | null = null;
+  if (taken) {
+    const other = holder(taken.booking_id!);
+    say = alreadyBookedSay(taken.type === "stop" ? "stay" : "leg", other?.provider ?? "", other?.ref ?? "");
+  } else if (unmatched.length) {
+    const ways = parts.filter((p) => p.kind === "journey");
+    const linkedJourney = [...placed.values()].find((p) => p.kind === "journey");
+    say = ways.length === 2 && linkedJourney ? partialSay(linkedJourney.n === 0 ? "outbound" : "return") : UNLINKED_SAY;
+  }
+  return { linked, say };
 }

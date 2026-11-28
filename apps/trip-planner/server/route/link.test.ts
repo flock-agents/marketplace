@@ -11,7 +11,7 @@ import { SETTINGS, PRIVATE_TABLES, SERVER_COLUMNS } from "../db/constants";
 import { mountRoutes } from "../routes";
 import { routeRoutes } from "./routes";
 import { agentOps } from "../agentOps";
-import { UNLINKED_SAY } from "./link";
+import { UNLINKED_SAY, alreadyBookedSay, partialSay } from "./link";
 import { samePlace } from "./place-names";
 import type { RouteRow } from "./types";
 
@@ -27,12 +27,13 @@ const boot = async (route: unknown) => {
   const send = (method: string, path: string, body?: unknown) =>
     hono.request(path, { method, headers: { "Content-Type": "application/json", ...AGENT }, body: body === undefined ? undefined : JSON.stringify(body) });
   await send("POST", "/api/_data/_samples/clear");
-  expect(((await ops.set_route(route as any, ctx)) as any).ok).toBe(true);
+  if (route) expect(((await ops.set_route(route as any, ctx)) as any).ok).toBe(true);
   const rows = () => (kit.db.select().from(schema.route_rows).all() as RouteRow[]).sort((a, b) => a.seq - b.seq);
   const legs = () => rows().filter((r) => r.type === "leg");
   const stop = (place: string) => rows().find((r) => r.type === "stop" && r.place === place)!;
   const share = async (b: Record<string, unknown>) => (await (await send("POST", "/api/bookings/import", { status: "booked", travellers: ["Asha"], source: "chat", ...b })).json()) as any;
-  return { kit, rows, legs, stop, share, send };
+  const view = async () => ((await (await send("GET", "/api/route")).json()) as any).rows as (RouteRow & { booked?: any })[];
+  return { kit, rows, legs, stop, share, send, view };
 };
 
 // Delhi → Budapest (30 May – 2 Jun) → Prague (2 – 5 Jun) → Vienna (5 – 7 Jun) → Delhi.
@@ -175,5 +176,102 @@ describe("a booking shared in chat links to its route row", () => {
     expect(r.ok).toBe(true);
     expect(r.said.endsWith(` ${UNLINKED_SAY}`)).toBe(true);
     expect(UNLINKED_SAY).toBe("Saved. It doesn't match a leg on the route: add it in the chat if it belongs here.");
+  });
+
+  it("a cancelled booking opens its row again, and a new booking then links", async () => {
+    const t = await boot(EUROPE);
+    const b = flight("CX0001", [{ from: "DEL", to: "BUD", depart_at: "2026-05-30T09:00", arrive_at: "2026-05-30T15:00" }]);
+    await t.share(b);
+    const c = await t.share({ ...b, status: "cancelled" });
+    expect(c.said).toBe("Cancelled. Leg is open again.");
+    const leg = t.legs()[0];
+    expect([leg.status, leg.booking_id, leg.held_dates]).toEqual(["todo", null, null]);
+    const again = await t.share(flight("CX0002", [{ from: "DEL", to: "BUD", depart_at: "2026-05-30T11:00" }]));
+    expect(again.linked).toEqual([leg.id]);
+    expect(t.legs()[0].status).toBe("done");
+  });
+
+  it("a cancelled stay with a chosen option goes back to book", async () => {
+    const t = await boot(EUROPE);
+    const b = { kind: "stay", provider: "Booking.com", ref: "HC1", stay: { name: "Hotel Josef", address: "Rybná 20, Prague", check_in: "2026-06-02", check_out: "2026-06-05" } };
+    await t.share(b);
+    t.kit.db.update(schema.route_rows).set({ chosen_id: "h1" } as any).where(eq(schema.route_rows.id, t.stop("Prague").id)).run();
+    expect((await t.share({ ...b, status: "cancelled" })).said).toBe("Cancelled. Stay is open again.");
+    expect(t.stop("Prague").status).toBe("book");
+  });
+
+  it("a stay moved from 2–5 to 3–6 Jun keeps its row, holds the new dates and shows the clash", async () => {
+    const t = await boot(EUROPE);
+    const b = { kind: "stay", provider: "Booking.com", ref: "HM1", stay: { name: "Hotel Josef", address: "Rybná 20, Prague", check_in: "2026-06-02", check_out: "2026-06-05" } };
+    await t.share(b);
+    expect(t.stop("Prague").status).toBe("done");
+    const r = await t.share({ ...b, stay: { ...b.stay, check_in: "2026-06-03", check_out: "2026-06-06" } });
+    const prague = t.stop("Prague");
+    expect([prague.held_dates, prague.status, prague.nights]).toEqual(["2026-06-03|2026-06-06", "clash", 3]);
+    expect(r.said).not.toContain("Saved.");
+  });
+
+  it("a leg moved to another day links that day's leg and opens the old one", async () => {
+    const t = await boot({ start: { place: "Delhi", date: "2026-05-30" }, stops: [{ place: "Budapest", nights: 1 }, { place: "Delhi", nights: 1 }, { place: "Budapest", nights: 1 }], end: { place: "Delhi", date: "2026-06-02" } });
+    const [a, , c] = t.legs();
+    const b = flight("MV0001", [{ from: "DEL", to: "BUD", depart_at: "2026-05-30T09:00" }]);
+    expect((await t.share(b)).linked).toEqual([a.id]);
+    const r = await t.share(flight("MV0001", [{ from: "DEL", to: "BUD", depart_at: "2026-06-01T09:00" }]));
+    expect(r.linked).toEqual([c.id]);
+    const [a2, , c2] = t.legs();
+    expect([a2.status, a2.booking_id]).toEqual(["todo", null]);
+    expect([c2.status, c2.booking_id, c2.held_dates]).toEqual(["done", r.booking_id, "2026-06-01|2026-06-01"]);
+  });
+
+  it("a leg moved to a day no leg has keeps its row, as a clash", async () => {
+    const t = await boot(EUROPE);
+    await t.share(flight("MV0002", [{ from: "DEL", to: "BUD", depart_at: "2026-05-30T09:00" }]));
+    await t.share(flight("MV0002", [{ from: "DEL", to: "BUD", depart_at: "2026-05-28T09:00" }]));
+    const leg = t.legs()[0];
+    expect([leg.status, leg.held_dates]).toEqual(["clash", "2026-05-28|2026-05-28"]);
+  });
+
+  it('a stay at "Rybná 20, 110 00 Praha 1, Czechia" books the Prague stop', async () => {
+    const t = await boot(EUROPE);
+    const r = await t.share({ kind: "stay", provider: "Booking.com", ref: "HA1", stay: { name: "Hotel Josef", address: "Rybná 20, 110 00 Praha 1, Czechia", check_in: "2026-06-02", check_out: "2026-06-05" } });
+    expect(r.linked).toEqual([t.stop("Prague").id]);
+  });
+
+  it("a second booking for a booked stay changes nothing and says it is already booked", async () => {
+    const t = await boot(EUROPE);
+    await t.share({ kind: "stay", provider: "Booking.com", ref: "HX9", stay: { name: "Hotel Josef", address: "Rybná 20, Prague", check_in: "2026-06-02", check_out: "2026-06-05" } });
+    const before = t.rows();
+    const r = await t.share({ kind: "stay", provider: "Airbnb", ref: "ZZ1", stay: { name: "Flat", address: "Dlouhá 5, Prague", check_in: "2026-06-02", check_out: "2026-06-05" } });
+    expect(r.linked).toEqual([]);
+    expect(r.said.endsWith(` ${alreadyBookedSay("stay", "Booking.com", "HX9")}`)).toBe(true);
+    expect(alreadyBookedSay("stay", "Booking.com", "HX9")).toBe("Saved. That stay is already booked (Booking.com HX9): tell me if this one replaces it.");
+    expect(t.rows()).toEqual(before);
+  });
+
+  it("a return whose way back matches no leg links the way out and says so", async () => {
+    const t = await boot(KERALA);
+    coords(t.kit);
+    const r = await t.share(flight("PR0001", [
+      { from: "BLR", to: "TRV", depart_at: "2027-01-10T06:00", arrive_at: "2027-01-10T07:30" },
+      { from: "TRV", to: "BLR", depart_at: "2027-01-20T19:00", arrive_at: "2027-01-20T20:30" },
+    ]));
+    expect(r.linked).toEqual([t.legs()[0].id]);
+    expect(r.said.endsWith(" Saved. Linked the outbound; the other way doesn't match a leg on the route.")).toBe(true);
+    expect(partialSay("return")).toBe("Saved. Linked the return; the other way doesn't match a leg on the route.");
+  });
+
+  it("with no route, the reply has no line about the route", async () => {
+    const t = await boot(null);
+    t.kit.db.delete(schema.route_rows).run();
+    const r = await t.share(flight("NR0001", [{ from: "DEL", to: "BUD", depart_at: "2026-05-30T09:00" }]));
+    expect(r.ok).toBe(true);
+    expect(r.said).not.toContain("Saved.");
+  });
+
+  it("the route read gives a booked leg the booking's own provider, number and times", async () => {
+    const t = await boot(EUROPE);
+    await t.share(flight("RD0001", [{ from: "DEL", to: "BUD", depart_at: "2026-05-30T09:00", arrive_at: "2026-05-30T15:00", number: "AI 155" }]));
+    const leg = (await t.view()).find((x) => x.type === "leg")!;
+    expect(leg.booked).toEqual({ provider: "Air India", ref: "RD0001", number: "AI 155", from: "2026-05-30T09:00", to: "2026-05-30T15:00" });
   });
 });

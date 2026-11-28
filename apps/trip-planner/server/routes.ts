@@ -38,7 +38,8 @@ export function mountRoutes(hono: Hono<any>, kit: Kit, geo: ReturnType<typeof cr
     if (res.ok) {
       const link = linkBooking(kit, res.booking_id, who((n) => c.req.header(n)).by);
       res.linked = link.linked;
-      if (link.say) res.said = `${res.said} ${link.say}`;
+      // A cancel's line says what it did to the route; any other line follows what was saved.
+      if (link.say) res.said = link.say.startsWith("Cancelled.") ? link.say : `${res.said} ${link.say}`;
     }
     if (res.ok && geo) resolveInBackground(kit, geo);
     return c.json(res, res.ok ? 200 : 400);

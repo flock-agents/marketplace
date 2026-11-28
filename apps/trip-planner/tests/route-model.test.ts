@@ -236,6 +236,15 @@ describe("timelineItems (Main.dc.html: Route · desktop List)", () => {
   const items = timelineItems(base, sp, opts);
   const at = (id: string) => items.find((i) => i.id === id)!;
 
+  it("a booked leg and stay read as the booking's own details, not the chosen option", () => {
+    const booked = base.map((x) => x.id === "l1" ? { ...x, booked: { provider: "Air India", ref: "AB1", number: "AI 155", from: "2026-06-02T09:00", to: "2026-06-02T15:00" } }
+      : x.id === "bud" ? { ...x, status: "done" as const, booking_id: "b2", booked: { provider: "Booking.com", ref: "HX", name: "Hotel Josef", from: "2026-06-02", to: "2026-06-05" } } : x);
+    const t = timelineItems(booked, sp, opts);
+    const leg = t.find((i) => i.id === "l1")!;
+    expect(leg.card.subtitle).toBe("Air India AI 155 · 09:00 → 15:00");
+    expect(leg.left.time).toBe("09:00");
+    expect(t.find((i) => i.id === "bud")!.card.subtitle).toBe("3 nights · 2 – 5 Jun · Hotel Josef");
+  });
   it('a leg with no option reads "No way chosen yet" and status "to choose"', () => {
     const t = timelineItems(base.map((x) => (x.id === "l2" ? { ...x, status: "todo" as const } : x)), sp, {});
     expect(t.find((i) => i.id === "l2")!.card).toMatchObject({ title: "Budapest to Prague", subtitle: "No way chosen yet", status: "to choose" });

@@ -15,6 +15,7 @@ import { readBrief } from "../search/brief";
 import { pendingAsks, recordAsk } from "../asks";
 import type { SearchDeps } from "../search/routes";
 import { sellerSite, siteOfUrl } from "../search/sdk-adapter";
+import { bookingJourneys } from "./link";
 
 /** What the route's row buttons are given: each optional so a test (or an older Flock) can leave it out. */
 export interface RouteDeps {
@@ -44,6 +45,26 @@ const readJson = async (c: { req: { json: () => Promise<unknown> } }): Promise<u
 /** Searching or booking past the deadline reads no_answer; worked out on read, no timers. */
 const effective = (r: RouteRow, now: Date): RouteRow =>
   (r.status === "searching" || r.status === "booking") && r.deadline_at && Date.parse(r.deadline_at) < now.getTime() ? { ...r, status: nextStatus(r, { kind: "timeout" }, { currentDates: "" }) } : r;
+
+/** What a booked row holds, from its booking: provider, reference, the leg's numbers and times (the journey on the row's
+ *  held day) or the stay's name and dates. */
+export function bookedDetails(kit: Kit, row: RouteRow): BookedDetails | null {
+  const b = kit.db.select().from(bookings).where(eq(bookings.id, row.booking_id!)).get();
+  if (!b) return null;
+  const entries = kit.db.select().from(bookedStops).where(and(eq(bookedStops.booking_id, b.id), ne(bookedStops.status, "cancelled"))).all() as any[];
+  const at = (d: string, t: string | null) => (t ? `${d}T${t}` : d);
+  if (row.type === "stop") {
+    const e = entries.find((x) => x.kind === "stay");
+    return e ? { provider: b.provider, ref: b.ref, name: e.title, from: e.day, to: e.end_day ?? e.day } : { provider: b.provider, ref: b.ref };
+  }
+  const day = row.held_dates?.slice(0, 10);
+  const j = bookingJourneys(entries).find((x) => x[0].day === day) ?? bookingJourneys(entries)[0];
+  if (!j) return { provider: b.provider, ref: b.ref };
+  const last = j[j.length - 1];
+  const number = j.map((e) => e.number).filter(Boolean).join(", ");
+  return { provider: b.provider, ref: b.ref, ...(number && { number }), from: at(j[0].day, j[0].time), to: at(last.end_day ?? last.day, last.end_time) };
+}
+export type BookedDetails = { provider: string; ref: string; number?: string; name?: string; from?: string; to?: string };
 
 /** Everything booked on the trip, from the bookings' timeline entries; each linked to the route row holding its booking. */
 export function bookedItems(kit: Kit, rows: RouteRow[]): Booked[] {
@@ -157,7 +178,7 @@ export function routeRoutes(hono: Hono<any>, kit: Kit, deps: RouteDeps = {}) {
       }
     }
     // Why a row is in clash: the say of the clash a chosen leg's times make with it (a clash row still holds its booking).
-    let out: (RouteRow & { clash_say?: string })[] = rows;
+    let out: (RouteRow & { clash_say?: string; booked?: BookedDetails })[] = rows;
     if (from && to && rows.some((r) => r.status === "clash")) {
       const booked = bookedItems(kit, rows.map((r) => (r.status === "clash" ? { ...r, status: "done" as const } : r)));
       const says: Record<string, string> = {};
@@ -176,6 +197,8 @@ export function routeRoutes(hono: Hono<any>, kit: Kit, deps: RouteDeps = {}) {
     // "Nothing found" holds only for the dates it was found for: once the row's dates move (a leg beside it chosen, nights
     // set, the route changed) the row reads as never searched. Worked out here, the one read, so no write has to clear it.
     out = out.map((r) => (r.none_found != null && r.none_found_for !== currentDates(rows, r) ? { ...r, none_found: null } : r));
+    // A booked row reads as what was bought (provider, number, times), not as the option once chosen.
+    out = out.map((r) => (r.booking_id && (r.status === "done" || r.status === "clash") ? { ...r, booked: bookedDetails(kit, r) ?? undefined } : r));
     const asks = pendingAsks(kit, now(), (key) => (options[key.slice("more:".length)] ?? []).map((o) => o.id).sort(), ["more:"]);
     return c.json({ rows: out, stops: from && to ? stopDates(rows, from, to) : {}, options, asks });
   });
