@@ -92,3 +92,88 @@ describe("due-reminders", () => {
     expect(dueBetween(k.kit.db, "2026-11-26T15:30", "2026-11-26T15:45")).toEqual([]);
   });
 });
+
+// 3.2: the trip-offer routine asks Butler, in a wake of its own after plan-prep, to offer a trip dashboard once for each offer
+// that is due; the family's answer is stored on the offer with trip_offer_answer and is final.
+import { readFileSync } from "fs";
+import { join } from "path";
+import { planPrep } from "./calendar";
+import { TRIP_OFFER_PROMPT, tripOfferRoutine } from "./routines";
+
+describe("trip-offer", () => {
+  const LINE = "Your flight to Goa on 14 Jan is on the calendar. Want a trip dashboard for it?";
+  async function offered() {
+    const k = await boot({ now: () => new Date(2026, 10, 22, 10, 0) });
+    await k.op("import_events", { source: "email:shiva", label: "Shiva's email", items: [{ ref: "f1", title: "Flight to Goa, IndiGo 6E 512", date: "2027-01-14", start_time: "07:10", location: "Kempegowda International Airport" },
+      { ref: "s1", title: "Stay at Taj Fort Aguada", date: "2027-01-14", end_date: "2027-01-17", match: ["TAJ7781"] }] });
+    let plan: any = null;
+    await planPrep(k.cal, async (_m, d) => { plan = d; return { ok: true }; });
+    await k.op("plan_done", { planId: plan.planId, events: plan.events.map((e: any) => ({ event: e.ref, type: e.title.startsWith("Stay") ? "stay" : "journey", steps: [] })) });
+    const wakes: { message: string; data: any }[] = [];
+    let ok = true;
+    const ctx = { kit: k.kit, state: { get: () => null, set: () => {} }, wakeAgent: async (message: string, data?: unknown) => { if (!ok) return { ok: false, reason: "busy" }; wakes.push({ message, data }); return { ok: true }; } };
+    const offerId = k.rows("trip_offers")[0].id as string;
+    return Object.assign(k, { wakes, offerId, run: () => tripOfferRoutine(ctx), fail: (v: boolean) => { ok = !v; } });
+  }
+
+  it("the wake carries the exact line, with the prompt; nothing due, no wake", async () => {
+    const k = await offered();
+    await k.run();
+    expect(k.wakes).toEqual([{ message: TRIP_OFFER_PROMPT, data: { offers: [{ offer_id: k.offerId, line: LINE }] } }]);
+    expect(k.rows("trip_offers")[0]).toMatchObject({ state: "asked" });
+    expect(k.rows("trip_offers")[0].asked_at).toBeNumber();
+  });
+
+  it("a failed wake stays due and goes on the next run", async () => {
+    const k = await offered();
+    k.fail(true);
+    await expect(k.run()).rejects.toThrow("busy");
+    expect(k.rows("trip_offers")[0]).toMatchObject({ state: "due", asked_at: null });
+    k.fail(false);
+    await k.run();
+    expect(k.wakes).toHaveLength(1);
+    expect(k.rows("trip_offers")[0].state).toBe("asked");
+  });
+
+  it("an asked offer is never woken again, answered or not", async () => {
+    const k = await offered();
+    await k.run();
+    await k.run();
+    expect(k.wakes).toHaveLength(1);
+    expect(await k.op("trip_offer_answer", { offer_id: k.offerId, answer: "no" })).toEqual({ offer_id: k.offerId, state: "no" });
+    await k.run();
+    expect(k.wakes).toHaveLength(1);
+  });
+
+  it("trip_offer_answer stores yes/no; a second answer is refused; a wrong one says what it takes", async () => {
+    const k = await offered();
+    await k.run();
+    expect(await k.op("trip_offer_answer", { offer_id: k.offerId, answer: "yes" })).toEqual({ offer_id: k.offerId, state: "yes" });
+    expect(k.rows("trip_offers")[0]).toMatchObject({ state: "yes" });
+    expect(k.rows("trip_offers")[0].answered_at).toBeNumber();
+    const again = await k.op("trip_offer_answer", { offer_id: k.offerId, answer: "no" });
+    expect(again).toMatchObject({ code: "APP_REFUSED", status: 409 });
+    expect(again.error).toContain("already answered yes");
+    expect(k.rows("trip_offers")[0].state).toBe("yes");
+    expect(await k.op("trip_offer_answer", { offer_id: k.offerId, answer: "maybe" })).toMatchObject({ code: "APP_REFUSED", status: 400 });
+    expect(await k.op("trip_offer_answer", { offer_id: "nope", answer: "yes" })).toMatchObject({ code: "APP_REFUSED", status: 404 });
+  });
+
+  it("trip_offer_events answers the offer's events with times, places and their sources' match ids", async () => {
+    const k = await offered();
+    const r = await k.op("trip_offer_events", { offer_id: k.offerId });
+    expect(r).toMatchObject({ offer_id: k.offerId, state: "due", line: LINE });
+    expect(r.events.map((e: any) => [e.title, e.type, e.date, e.end_date, e.start_time])).toEqual([
+      ["Stay at Taj Fort Aguada", "stay", "2027-01-14", "2027-01-17", null], ["Flight to Goa, IndiGo 6E 512", "journey", "2027-01-14", null, "07:10"]]);
+    expect(r.events[1]).toMatchObject({ location: "Kempegowda International Airport", status: "active", sources: [{ source: "email:shiva", label: "Shiva's email", match: [] }] });
+    expect(r.events[0].sources[0].match).toEqual(["TAJ7781"]);
+    expect(await k.op("trip_offer_events", { offer_id: "nope" })).toMatchObject({ code: "APP_REFUSED", status: 404 });
+  });
+
+  it("the manifest's trip-offer routine runs the handler hourly at :35 with the same prompt", () => {
+    const manifest = JSON.parse(readFileSync(join(import.meta.dir, "..", "flock.app.json"), "utf8"));
+    const r = manifest.routines.find((x: any) => x.id === "trip-offer");
+    expect(r).toMatchObject({ handler: "trip-offer", executionMode: "app-relay", trigger: { type: "schedule", cron: "35 * * * *" }, prompt: TRIP_OFFER_PROMPT });
+    for (const w of ["line", "plain text", "Yes / Not now", "trip_offer_answer", "SOUL", "trip_offer_events"]) expect(TRIP_OFFER_PROMPT).toContain(w);
+  });
+});

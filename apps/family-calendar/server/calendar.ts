@@ -39,7 +39,7 @@ const refuse = (error: string, status = 400): OpError => ({ error, code: "APP_RE
 
 /** The app's own bookkeeping, beside the kit's tables (mountKit keepTables: the kit never changes or shows them):
  *  fc_meta, a few values (the open plan, the brief's mark, the update's marks); fc_log, what imports added, moved or cancelled. */
-export const INTERNAL_TABLES = ["fc_meta", "fc_log"];
+export const INTERNAL_TABLES = ["fc_meta", "fc_log", "trip_offers"];
 /** Written only by the app's own routes (import_events, plan_done, a tick on the page): hidden from /api/_data. */
 export const PRIVATE_TABLES: Record<string, string> = {
   event_sources: "Read an event's sources with GET /api/events/extras; they are written only by import_events.",
@@ -47,7 +47,9 @@ export const PRIVATE_TABLES: Record<string, string> = {
 };
 export function ensureInternalTables(sqlite: Database) {
   sqlite.exec(`CREATE TABLE IF NOT EXISTS fc_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
-    CREATE TABLE IF NOT EXISTS fc_log (seq INTEGER PRIMARY KEY AUTOINCREMENT, event_id TEXT NOT NULL, at INTEGER NOT NULL, change TEXT NOT NULL, was_date TEXT, was_time TEXT)`);
+    CREATE TABLE IF NOT EXISTS fc_log (seq INTEGER PRIMARY KEY AUTOINCREMENT, event_id TEXT NOT NULL, at INTEGER NOT NULL, change TEXT NOT NULL, was_date TEXT, was_time TEXT);
+    CREATE TABLE IF NOT EXISTS trip_offers (id TEXT PRIMARY KEY, event_ids TEXT NOT NULL, first_date TEXT NOT NULL, last_date TEXT NOT NULL,
+      title_line TEXT NOT NULL, state TEXT NOT NULL DEFAULT 'due', asked_at INTEGER, answered_at INTEGER)`);
 }
 export const getMeta = <T,>(sqlite: Database, key: string): T | null => {
   const r = sqlite.query("SELECT value FROM fc_meta WHERE key = ?").get(key) as { value: string } | null;
@@ -601,6 +603,7 @@ export async function planDone(cal: Cal, p: Record<string, unknown>, by: string)
     });
   }
   setMeta(sqlite, "types", types);
+  markTripOffers(cal);
   const { covered } = await syncTodos(cal);
   return { accepted: accepted.map((a) => (covered.has(a.ref) ? `${a.item} covered by a TODO` : a.item)), refused };
 }
@@ -716,3 +719,119 @@ export function eventLine(e: { title: string; start_time: string | null; end_tim
   return [`${e.title}: ${day}${time}${e.location ? `, ${e.location}` : ""}`, e.notes].filter(Boolean).join(". ");
 }
 export { nextOccurrence };
+
+// ---- Trip offers ------------------------------------------------------------------------------------------------------------
+// After plan_done types an event `journey` or `stay`, travel no trip covers gets an offer of a trip dashboard (the internal
+// `trip_offers` table): the trip-offer routine (routines.ts) has the agent ask the family once, in a wake of its own, and the
+// answer is stored here. Plan-prep itself never asks.
+
+export type TripOfferState = "due" | "asked" | "yes" | "no";
+type TripOfferRow = { id: string; event_ids: string; first_date: string; last_date: string; title_line: string; state: TripOfferState; asked_at: number | null; answered_at: number | null };
+const TRAVEL_TYPES = new Set(["journey", "stay"]);
+/** Travel this many days apart or closer is one trip: one offer. */
+export const TRIP_GROUP_DAYS = 3;
+const endOf = (e: EventRow) => lastDay(e) ?? e.date;
+const dayMonth = (date: string) => { const [m, d] = shortDate(date).split(" "); return `${d} ${m}`; };
+
+/** The offer's line, exactly as the family reads it: the first journey's word and destination, else the stay's place. */
+export function tripOfferLine(group: { e: EventRow; type: string }[]): string {
+  const journey = group.find((g) => g.type === "journey");
+  if (journey) {
+    const first = journey.e.title.trim().split(/\s+/)[0].toLowerCase();
+    const word = first === "flight" || first === "train" ? first : "trip";
+    const to = /\bto\s+([^,(]+)/i.exec(journey.e.title)?.[1]?.trim();
+    return `Your ${word}${to ? ` to ${to}` : ""} on ${dayMonth(journey.e.date)} is on the calendar. Want a trip dashboard for it?`;
+  }
+  const stay = group[0].e;
+  const place = /^stay at\s+([^,(]+)/i.exec(stay.title.trim())?.[1]?.trim() || text(stay.location) || stay.title.trim();
+  return `Your stay at ${place} on ${dayMonth(stay.date)} is on the calendar. Want a trip dashboard for it?`;
+}
+
+/** Marks the travel no trip covers as offers due (at the end of plan_done), and answers how many offers it made. An event is
+ *  travel when plan_done typed it `journey` or `stay`, it is active and not over. It is covered when it has a `trip:` source,
+ *  or its date lies within one `trip:` source's events' dates, one day either side. Uncovered travel within 3 days of each
+ *  other (a chain: out, stay, back) is one offer; a lone flight or train is one too. An event in any offer, answered or not,
+ *  is never offered again. */
+export function markTripOffers(cal: Cal): number {
+  const { sqlite, db } = cal.kit;
+  const types = typesOf(sqlite), today = isoDate(cal.now());
+  const offered = new Set<string>();
+  for (const o of sqlite.query("SELECT event_ids FROM trip_offers").all() as { event_ids: string }[]) {
+    try { for (const id of JSON.parse(o.event_ids) as string[]) offered.add(id); } catch { /* a broken row offers nothing */ }
+  }
+  const all = db.select().from(events).all();
+  const byId = new Map(all.map((e) => [e.id, e]));
+  // Each trip's span: its active events' first date to last day, one day either side.
+  const tripEvents = new Map<string, Set<string>>(), tripSourced = new Set<string>();
+  for (const s of db.select().from(event_sources).all()) {
+    if (!s.source.startsWith("trip:")) continue;
+    tripSourced.add(s.event_id);
+    if (!tripEvents.has(s.source)) tripEvents.set(s.source, new Set());
+    tripEvents.get(s.source)!.add(s.event_id);
+  }
+  const spans: [string, string][] = [];
+  for (const ids of tripEvents.values()) {
+    const list = [...ids].map((id) => byId.get(id)).filter((e): e is EventRow => !!e && e.status !== "cancelled");
+    if (!list.length) continue;
+    const from = list.map((e) => e.date).sort()[0], to = list.map(endOf).sort().at(-1)!;
+    spans.push([addDays(from, -1), addDays(to, 1)]);
+  }
+  const open = all
+    .filter((e) => TRAVEL_TYPES.has(types[e.id]) && e.status !== "cancelled" && endOf(e) >= today && !offered.has(e.id) && !tripSourced.has(e.id))
+    .filter((e) => !spans.some(([from, to]) => e.date >= from && e.date <= to))
+    .sort((a, b) => (a.date === b.date ? (a.start_time ?? "").localeCompare(b.start_time ?? "") : a.date.localeCompare(b.date)));
+  const groups: { e: EventRow; type: string }[][] = [];
+  let last = "";
+  for (const e of open) {
+    const g = groups.at(-1);
+    if (g && e.date <= addDays(last, TRIP_GROUP_DAYS)) { g.push({ e, type: types[e.id] }); if (endOf(e) > last) last = endOf(e); }
+    else { groups.push([{ e, type: types[e.id] }]); last = endOf(e); }
+  }
+  for (const g of groups)
+    sqlite.run("INSERT INTO trip_offers (id, event_ids, first_date, last_date, title_line, state) VALUES (?, ?, ?, ?, ?, 'due')",
+      [crypto.randomUUID(), JSON.stringify(g.map((x) => x.e.id)), g[0].e.date, g.map((x) => endOf(x.e)).sort().at(-1)!, tripOfferLine(g)]);
+  return groups.length;
+}
+
+export const tripOffersDue = (sqlite: Database): TripOfferRow[] =>
+  sqlite.query("SELECT * FROM trip_offers WHERE state = 'due' ORDER BY first_date, rowid").all() as TripOfferRow[];
+export const markTripOfferAsked = (sqlite: Database, ids: string[], at: number) => {
+  for (const id of ids) sqlite.run("UPDATE trip_offers SET state = 'asked', asked_at = ? WHERE id = ? AND state = 'due'", [at, id]);
+};
+const offerOf = (sqlite: Database, id: unknown): TripOfferRow | null =>
+  typeof id === "string" ? (sqlite.query("SELECT * FROM trip_offers WHERE id = ?").get(id) as TripOfferRow | null) : null;
+
+export const TRIP_OFFER_ANSWER_FIELDS = ["offer_id", "answer"];
+/** The family's answer to an offer, stored once: yes or no (Not now). A second answer is refused. */
+export function tripOfferAnswer(cal: Cal, p: Record<string, unknown>): { offer_id: string; state: TripOfferState } | OpError {
+  const o = offerOf(cal.kit.sqlite, p.offer_id);
+  if (!o) return refuse("offer_id is not an offer of this calendar: use the offer_id from the trip-offer wake", 404);
+  if (p.answer !== "yes" && p.answer !== "no") return refuse("answer must be \"yes\" or \"no\" (Not now, or anything that is not a yes, is no)");
+  if (o.state === "yes" || o.state === "no") return refuse(`this offer was already answered ${o.state}: an answer is final`, 409);
+  cal.kit.sqlite.run("UPDATE trip_offers SET state = ?, answered_at = ? WHERE id = ?", [p.answer, cal.now().getTime(), o.id]);
+  return { offer_id: o.id, state: p.answer };
+}
+
+export const TRIP_OFFER_EVENTS_FIELDS = ["offer_id"];
+/** The offer's events, to build the trip from: times, places, type, and each source with its match ids (PNR, flight number). */
+export function tripOfferEvents(cal: Cal, p: Record<string, unknown>) {
+  const { sqlite, db } = cal.kit;
+  const o = offerOf(sqlite, p.offer_id);
+  if (!o) return refuse("offer_id is not an offer of this calendar: use the offer_id from the trip-offer wake", 404);
+  const types = typesOf(sqlite);
+  let ids: string[] = [];
+  try { ids = JSON.parse(o.event_ids); } catch { /* none */ }
+  const list = ids.map((id) => db.select().from(events).where(eq(events.id, id)).get()).filter((e): e is EventRow => !!e);
+  return {
+    offer_id: o.id, state: o.state, line: o.title_line,
+    events: list.map((e) => ({
+      id: e.id, title: e.title, type: types[e.id] ?? null, date: e.date, end_date: lastDay(e), start_time: e.start_time, end_time: e.end_time,
+      location: e.location, who: e.who, notes: e.notes, status: e.status,
+      sources: db.select().from(event_sources).where(eq(event_sources.event_id, e.id)).all().map((s) => {
+        let match: string[] = [];
+        try { const m = s.match ? JSON.parse(s.match) : []; if (Array.isArray(m)) match = m.filter((x): x is string => typeof x === "string"); } catch { /* none */ }
+        return { source: s.source, label: s.label, match };
+      }),
+    })),
+  };
+}

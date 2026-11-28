@@ -269,3 +269,84 @@ describe("plan-prep: one wake's size", () => {
     expect(k.wakes[1].data.events.map((e: any) => e.title)).toEqual(["Event 16", "Event 17", "Event 18", "Event 19", "Event 20"]);
   });
 });
+
+// 3.2: after plan_done types an event `journey` or `stay`, travel no trip covers is marked "trip offer due" (an offer row): a
+// `trip:` source on the event, or its date within one trip's pushed events' dates ±1 day, covers it; uncovered travel within
+// 3 days of each other is one offer; an event in an offer is never offered again. Plan-prep itself never asks.
+describe("trip offers: which travel is offered", () => {
+  const TRIP = { source: "trip:trip-goa", label: "Trip: Goa" };
+  /** Import the items from the email, plan them with the types given (by title), and answer the plan. */
+  async function planned(k: Awaited<ReturnType<typeof start>>, typed: Record<string, string>) {
+    await k.run();
+    const plan = k.wakes.at(-1)!.data;
+    const done = await k.op("plan_done", { planId: plan.planId, events: plan.events.map((e: any) => ({ event: e.ref, type: typed[e.title] ?? "other", steps: [] })) });
+    expect(done.refused).toEqual([]);
+  }
+  const offers = (k: Awaited<ReturnType<typeof start>>) => k.rows("trip_offers").map((o) => ({ ...o, event_ids: JSON.parse(o.event_ids) }));
+
+  it("a journey with no trip source is marked due after plan_done", async () => {
+    const k = await start();
+    await k.imp({ ref: "f1", title: "Flight to Goa, IndiGo 6E 512", date: "2027-01-14", start_time: "07:10" });
+    expect(k.rows("trip_offers")).toEqual([]);
+    await planned(k, { "Flight to Goa, IndiGo 6E 512": "journey" });
+    const o = offers(k);
+    expect(o).toHaveLength(1);
+    expect(o[0]).toMatchObject({ event_ids: [idOf(k, "Flight to Goa, IndiGo 6E 512")], first_date: "2027-01-14", last_date: "2027-01-14", state: "due", asked_at: null, answered_at: null,
+      title_line: "Your flight to Goa on 14 Jan is on the calendar. Want a trip dashboard for it?" });
+    expect(k.wakes).toHaveLength(1);   // plan-prep made no other wake: it never asks
+  });
+
+  it("a journey with a trip: source is not", async () => {
+    const k = await start();
+    await k.op("import_events", { ...TRIP, items: [{ ref: "trip:trip-goa:booking:b1:0", match: ["6E512"], kind: "event", title: "Flight to Goa, IndiGo 6E 512", date: "2027-01-14", start_time: "07:10" }] });
+    await planned(k, { "Flight to Goa, IndiGo 6E 512": "journey" });
+    expect(k.rows("trip_offers")).toEqual([]);
+  });
+
+  it("a flight one day after a trip's last pushed date is covered; two days after is offered", async () => {
+    const k = await start();
+    await k.op("import_events", { ...TRIP, items: [{ ref: "trip:trip-goa:booking:b2:0", title: "Stay at Taj Fort Aguada", date: "2027-01-14", end_date: "2027-01-17" }] });
+    await k.imp({ ref: "back", title: "Flight to Bengaluru, IndiGo 6E 513", date: "2027-01-18", start_time: "18:00" },
+      { ref: "later", title: "Flight to Mumbai, Air India 664", date: "2027-01-19", start_time: "09:00" },
+      { ref: "before", title: "Train to Madgaon, 12133", date: "2027-01-13", start_time: "22:00" });
+    await planned(k, { "Stay at Taj Fort Aguada": "stay", "Flight to Bengaluru, IndiGo 6E 513": "journey", "Flight to Mumbai, Air India 664": "journey", "Train to Madgaon, 12133": "journey" });
+    expect(offers(k).map((o) => [o.event_ids, o.title_line])).toEqual([[[idOf(k, "Flight to Mumbai, Air India 664")], "Your flight to Mumbai on 19 Jan is on the calendar. Want a trip dashboard for it?"]]);
+  });
+
+  it("flight out 14 Jan + stay 14-17 + flight back 17 Jan → one offer", async () => {
+    const k = await start();
+    await k.imp({ ref: "out", title: "Flight to Goa, IndiGo 6E 512", date: "2027-01-14", start_time: "07:10" },
+      { ref: "stay", title: "Stay at Taj Fort Aguada", date: "2027-01-14", end_date: "2027-01-17" },
+      { ref: "back", title: "Flight to Bengaluru, IndiGo 6E 513", date: "2027-01-17", start_time: "18:00" });
+    await planned(k, { "Flight to Goa, IndiGo 6E 512": "journey", "Stay at Taj Fort Aguada": "stay", "Flight to Bengaluru, IndiGo 6E 513": "journey" });
+    const o = offers(k);
+    expect(o).toHaveLength(1);
+    expect(o[0].event_ids.sort()).toEqual([idOf(k, "Flight to Goa, IndiGo 6E 512"), idOf(k, "Stay at Taj Fort Aguada"), idOf(k, "Flight to Bengaluru, IndiGo 6E 513")].sort());
+    expect(o[0]).toMatchObject({ first_date: "2027-01-14", last_date: "2027-01-17", title_line: "Your flight to Goa on 14 Jan is on the calendar. Want a trip dashboard for it?" });
+  });
+
+  it("two flights 5 days apart → two offers; a stay alone is offered by its place; a moved event is never offered again", async () => {
+    const k = await start();
+    await k.imp({ ref: "a", title: "Flight to Delhi, Vistara 802", date: "2027-01-05" }, { ref: "b", title: "Flight to Pune, Akasa 1104", date: "2027-01-10" },
+      { ref: "c", title: "Stay at Glenburn Tea Estate", date: "2027-02-01", end_date: "2027-02-03" });
+    await planned(k, { "Flight to Delhi, Vistara 802": "journey", "Flight to Pune, Akasa 1104": "journey", "Stay at Glenburn Tea Estate": "stay" });
+    expect(offers(k).map((o) => o.title_line)).toEqual([
+      "Your flight to Delhi on 5 Jan is on the calendar. Want a trip dashboard for it?",
+      "Your flight to Pune on 10 Jan is on the calendar. Want a trip dashboard for it?",
+      "Your stay at Glenburn Tea Estate on 1 Feb is on the calendar. Want a trip dashboard for it?"]);
+    await k.imp({ ref: "a", title: "Flight to Delhi, Vistara 802", date: "2027-01-06" });   // moved: planned again, never offered again
+    await planned(k, { "Flight to Delhi, Vistara 802": "journey" });
+    expect(offers(k)).toHaveLength(3);
+  });
+
+  it("an occasion never makes an offer, nor a cancelled journey; a train or a journey of another word reads so", async () => {
+    const k = await start();
+    await k.imp({ ref: "o", title: "Goa wedding", date: "2027-01-14" }, { ref: "t", title: "Train to Mysuru, 12614", date: "2027-01-25" },
+      { ref: "x", title: "Bus to Ooty", date: "2027-02-10" }, { ref: "y", title: "Flight to Kochi", date: "2027-02-15" });
+    await k.imp({ ref: "y", title: "Flight to Kochi", date: "2027-02-15", cancelled: true });
+    await planned(k, { "Goa wedding": "occasion", "Train to Mysuru, 12614": "journey", "Bus to Ooty": "journey", "Flight to Kochi": "journey" });
+    expect(offers(k).map((o) => o.title_line)).toEqual([
+      "Your train to Mysuru on 25 Jan is on the calendar. Want a trip dashboard for it?",
+      "Your trip to Ooty on 10 Feb is on the calendar. Want a trip dashboard for it?"]);
+  });
+});

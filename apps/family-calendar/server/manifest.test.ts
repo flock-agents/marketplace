@@ -20,7 +20,7 @@ const desc = (name: string) => operations.find((o) => o.name === name)!.descript
 describe("the agent's interface", () => {
   it("declares guide, add_events, import_events, plan_done, brief and get_events, each with a handler, and says what each takes", () => {
     expect(operations.map((o) => o.name).sort()).toEqual([...OPERATION_NAMES].sort());
-    expect(OPERATION_NAMES).toEqual(["guide", "add_events", "import_events", "plan_done", "brief", "get_events"]);
+    expect(OPERATION_NAMES).toEqual(["guide", "add_events", "import_events", "plan_done", "brief", "get_events", "trip_offer_answer", "trip_offer_events"]);
     const handlers = agentOps(() => null as any, () => null as any);
     for (const o of operations) { expect(o.description, o.name).toContain("{"); expect(typeof handlers[o.name], o.name).toBe("function"); }
   });
@@ -36,6 +36,10 @@ describe("the agent's interface", () => {
     expect(FIELDS_SECTION).toContain("- brief { kind: morning | evening }");
     for (const f of ["from", "to", "end_date", "repeat", "kind", "who", "62 days", "home or away"]) expect(desc("get_events"), f).toContain(f);
     expect(FIELDS_SECTION).toContain("- get_events { from: YYYY-MM-DD, to: YYYY-MM-DD }");
+    for (const f of ["offer_id", "answer", "yes", "no"]) expect(desc("trip_offer_answer"), f).toContain(f);
+    for (const f of ["offer_id", "match", "start_time", "location", "sources"]) expect(desc("trip_offer_events"), f).toContain(f);
+    expect(FIELDS_SECTION).toContain("- trip_offer_answer { offer_id, answer: yes | no }");
+    expect(FIELDS_SECTION).toContain("- trip_offer_events { offer_id }");
   });
 
   it("an operation refuses a field it does not take, with its field list", async () => {
@@ -75,11 +79,12 @@ describe("the agent's interface", () => {
   });
 
   it("the routines the manifest names have their handlers, run by the app; plan-prep carries the planning prompt", () => {
-    expect(manifest.routines.map((r: any) => r.id)).toEqual(["due-reminders", "plan-prep"]);
+    expect(manifest.routines.map((r: any) => r.id)).toEqual(["due-reminders", "plan-prep", "trip-offer"]);
     expect(manifest.routines[0]).toMatchObject({ id: "due-reminders", handler: "due-reminders", executionMode: "app-relay", trigger: { type: "schedule", cron: "*/15 * * * *" } });
     expect(manifest.routines[1]).toMatchObject({ id: "plan-prep", handler: "plan-prep", executionMode: "app-relay", trigger: { type: "schedule", cron: "20 * * * *" } });
     expect(manifest.routines[1].prompt).toBe(prompt.trimEnd());
-    expect(Object.keys(routines).sort()).toEqual(["due-reminders", "plan-prep"]);
+    expect(Object.keys(routines).sort()).toEqual(["due-reminders", "plan-prep", "trip-offer"]);
+    expect(manifest.routines[2]).toMatchObject({ id: "trip-offer", handler: "trip-offer", executionMode: "app-relay", trigger: { type: "schedule", cron: "35 * * * *" } });
     for (const r of manifest.routines) expect(r.description).not.toContain("evening before");
   });
 

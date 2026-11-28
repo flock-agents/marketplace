@@ -1,13 +1,15 @@
-// The app's two routines.
+// The app's three routines.
 // - `due-reminders` (every 15 minutes): what has come due since its last run (an event's own nudge, `reminder_minutes` before its
 //   start, every week for a weekly event; a deadline's notice a week before) is handed to the agent to send. The app decides what
 //   is due and what each line says; the agent only delivers it. Nothing due: no wake, so no model call.
 // - `plan-prep` (hourly): imported events that are new or have moved are handed to the agent with the manifest's planning prompt;
 //   its answer comes back through plan_done (calendar.ts). Nothing to plan: no wake.
+// - `trip-offer` (hourly, after plan-prep): travel plan_done typed that no trip covers (calendar.ts markTripOffers) is offered
+//   once: the agent sends each offer's line to the family and stores their answer with trip_offer_answer. Nothing due: no wake.
 import type { BunSQLiteDatabase } from "drizzle-orm/bun-sqlite";
 import { events } from "./db/schema";
 import { addDays, deadlineNoticeAt, DEADLINE_NOTICE_DAYS, eventRemindersDue, isoDate, pad, shortDate, starts, weekday } from "../src/pages/dates";
-import { eventLine, planPrep, type KitLike, type TasksPlatform } from "./calendar";
+import { eventLine, markTripOfferAsked, planPrep, tripOffersDue, type KitLike, type TasksPlatform } from "./calendar";
 
 /** What the routine uses of its run: the SDK's RoutineContext (the wake, its own small state, Flock) and the kit's database. */
 export type RoutineCtx = {
@@ -63,7 +65,21 @@ export async function planPrepRoutine(ctx: Omit<RoutineCtx, "state"> & { state?:
   if (r.woke) console.log(`[family-calendar] plan-prep: woke the agent with plan ${r.planId}`);
 }
 
+export const TRIP_OFFER_PROMPT = "Family Calendar found travel on the family's calendar that no trip dashboard covers. For each offer in `offers`, send its `line` to the family chat exactly as it is, as plain text, followed by the two answers Yes / Not now (on WhatsApp too: plain text only, no link, no card). Send each line once and ask nothing else. No answer is final: never ask about an offer again. When the family answers, call trip_offer_answer { offer_id, answer: \"yes\" }, or answer: \"no\" for Not now or anything that is not a yes. On yes, follow the trip steps in your SOUL: read the offer's events with trip_offer_events { offer_id } and build the trip dashboard from them.";
+
+/** One trip-offer run: every offer due goes in one wake, and is asked once the wake went. A wake that failed leaves them due
+ *  for the next run; an asked offer is never woken again, answered or not. */
+export async function tripOfferRoutine(ctx: Pick<RoutineCtx, "kit" | "wakeAgent">, now: Date = new Date()): Promise<void> {
+  const sqlite = (ctx.kit as KitLike).sqlite;
+  const due = tripOffersDue(sqlite);
+  if (!due.length) return;
+  const r = await ctx.wakeAgent(TRIP_OFFER_PROMPT, { offers: due.map((o) => ({ offer_id: o.id, line: o.title_line })) });
+  if (!r?.ok) throw new Error(`the agent was not woken: ${r?.reason ?? "no answer"}`);
+  markTripOfferAsked(sqlite, due.map((o) => o.id), now.getTime());
+}
+
 export const routines: Record<string, (ctx: any) => Promise<void>> = {
   "due-reminders": (ctx) => dueReminders(ctx),
   "plan-prep": (ctx) => planPrepRoutine(ctx),
+  "trip-offer": (ctx) => tripOfferRoutine(ctx),
 };
