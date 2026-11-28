@@ -40,7 +40,11 @@
 .tp-night-draft { background: transparent; outline: 1.5px dashed var(--risk); outline-offset: -2px; }
 .tp-detail { margin: 0; font-size: 14px; color: var(--ink-2); line-height: 1.5; }
 .tp-link { appearance: none; border: 0; background: none; padding: 0; color: var(--ua); font: inherit; cursor: pointer; }
-.tp-options { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 12px; }
+/* 240px columns: a card's title sits beside its "Chosen" badge, so a narrower column let a long title push the card over its neighbour. */
+.tp-options { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr)); gap: 12px; }
+.tp-opt { min-width: 0; }
+.tp-opt > .fl-ocard { width: 100%; }
+.tp-opt .fl-ocard-title { overflow-wrap: anywhere; }
 /* The chips after the nights chip name clashes first, then warnings: only the clashes are amber (tp-cl-N = N clashes). */
 .tp-cl-1 .fl-prop:nth-child(-n+2):not(:first-child), .tp-cl-2 .fl-prop:nth-child(-n+3):not(:first-child), .tp-cl-3 .fl-prop:nth-child(-n+4):not(:first-child),
 .tp-cl-4 .fl-prop:nth-child(-n+5):not(:first-child), .tp-cl-5 .fl-prop:nth-child(-n+9):not(:first-child) { color: var(--risk); border-color: var(--risk); }
@@ -53,3 +57,5 @@
 .tp-asking { padding: 12px 14px; border-radius: 12px; background: var(--ua-soft); color: var(--ink-2); }
 .tp-clash { padding: 12px 14px; border-radius: 12px; border: 1px solid var(--risk); color: var(--ink); }
 .tp-add { margin-top: var(--space-3, 12px); }
+/* A button that names an option or a seller ("Choose …", "Book on …") wraps on a phone instead of running off the page. */
+.tp-body .fl-btn, .fl-day .fl-btn { max-width: 100%; white-space: normal; line-height: 1.25; text-align: center; padding-block: 6px; }
