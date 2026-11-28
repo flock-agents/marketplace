@@ -1,5 +1,5 @@
 import { describe, it, expect } from "bun:test";
-import { travelLine, dayLines } from "./lines";
+import { travelLine, dayLines, freeText } from "./lines";
 import type { RouteRow } from "../route/types";
 
 const row = (o: Partial<RouteRow> & Pick<RouteRow, "id" | "type" | "seq">): RouteRow => ({ place: null, nights: null, depart_at: null, arrive_at: null, mode: null, status: "todo", chosen_id: null, booking_id: null, ...o });
@@ -74,12 +74,15 @@ describe("free time is named by when it starts", () => {
     ] });
     const day = (title: string) => { const i = ls.findIndex((x) => x.type === "day" && x.title.startsWith(title)); const j = ls.findIndex((x, k) => k > i && x.type === "day"); return ls.slice(i, j < 0 ? undefined : j); };
     const slots = day("Wed").filter((x) => x.type === "slot") as { text: string; time: string; until?: string }[];
-    expect(slots.map((x) => [x.text, x.time, x.until])).toEqual([["Free morning", "09:00", "15:00"], ["Free afternoon", "16:00", "18:00"], ["Free evening", "19:00", "22:00"]]);
-    // Named by where most of it falls; one running through morning, afternoon and evening says when it starts.
+    expect(slots.map((x) => [x.text, x.time, x.until])).toEqual([["Free from 09:00", "09:00", "15:00"], ["Free from 16:00", "16:00", "18:00"], ["Free evening", "19:00", "22:00"]]);
+    // Within one part of the day: that part's name; across two or more: when it starts.
     const one = (start: string, end: string) => (dayLines({ ...b, activities: [{ id: "z", name: "Z", day: "2026-11-04", start, end }] })
       .filter((x) => x.type === "slot" && (x as any).time === end)[0] as { text: string } | undefined)?.text;
-    expect(one("09:00", "11:45")).toBe("Free from 11:45");
-    expect(one("09:00", "13:00")).toBe("Free evening"); // 13:00-22:00: 4 h afternoon, 5 h evening
+    expect(one("09:00", "13:00")).toBe("Free from 13:00"); // 13:00-22:00
+    expect(one("09:00", "18:05")).toBe("Free evening"); // 18:05-22:00
+    expect(freeText(13 * 60, 16 * 60 + 30)).toBe("Free afternoon");
+    expect(freeText(9 * 60, 11 * 60 + 30)).toBe("Free morning");
+    expect(freeText(11 * 60 + 45, 22 * 60)).toBe("Free from 11:45");
     expect((day("Thu").find((x) => x.type === "slot") as { text: string }).text).toBe("Free day");
   });
 });

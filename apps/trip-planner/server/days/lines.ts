@@ -45,13 +45,12 @@ export type DayLinesInput = {
   arrival?: Point | null;
 };
 
-/** Free time named by the part of the day most of it falls in (morning to 12:00, afternoon to 17:00, evening after; a tie
- *  goes to the earlier part); one running through all three says when it starts. A whole empty day is a free day. */
+/** Free time (owner 2026-11-29): within one part of the day it is that part's name (morning to 12:00, afternoon to 17:00,
+ *  evening after); across two or more it says when it starts. A whole empty day is a free day. */
 export function freeText(start: number, end: number): string {
   const parts: [string, number, number][] = [["Free morning", 0, 12 * 60], ["Free afternoon", 12 * 60, 17 * 60], ["Free evening", 17 * 60, 24 * 60]];
-  const inEach = parts.map(([, a, b]) => Math.max(0, Math.min(end, b) - Math.max(start, a)));
-  if (inEach.every((m) => m > 0)) return `Free from ${fromMin(start)}`;
-  return parts[inEach.indexOf(Math.max(...inEach))][0];
+  const touched = parts.filter(([, a, b]) => Math.min(end, b) > Math.max(start, a));
+  return touched.length === 1 ? touched[0][0] : `Free from ${fromMin(start)}`;
 }
 
 const DAY = 86_400_000;
