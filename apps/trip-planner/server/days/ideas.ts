@@ -1,7 +1,7 @@
 // Ideas (things to do the agent suggested) and the stop they belong to. An idea sent with no stop_id is given its stop here:
 // a one-stop trip's stop, else the stop its place names, else the stop within 50 km of it. It is then placed in that stop's
 // days as the placement code says. What cannot be placed shows under its city as "Ideas not placed yet".
-import { and, eq, isNotNull, isNull, like } from "drizzle-orm";
+import { and, eq, isNotNull, isNull, like, sql } from "drizzle-orm";
 import { change_log } from "../db/schema";
 import type { Kit } from "@flock/app-kit";
 import { activities } from "../search/schema";
@@ -114,9 +114,13 @@ export async function placeWaiting(kit: Db & Pick<Kit, "flagSamples" | "sqlite">
 /** A best time the name makes plain (an older idea sent before ideas carried one): only a sunset, nothing else is guessed. */
 export const inferBestTime = (name: string): BestTime | null => (/(?<![\p{L}])sunsets?(?![\p{L}])/iu.test(name) ? "sunset" : null);
 
-/** True when the person moved or replaced this activity through the app (their edits are logged as theirs). */
-const touchedByPerson = (kit: Pick<Kit, "db">, id: string) =>
-  !!kit.db.select({ id: change_log.id }).from(change_log).where(and(eq(change_log.actor, "person"), like(change_log.what, `%${id}%`))).get();
+/** True when the person moved or replaced this activity through the app (their edits are logged as theirs): an entry naming
+ *  it exactly as the activity or the one replaced (the LIKE only narrows, with its wildcards escaped). */
+const touchedByPerson = (kit: Pick<Kit, "db">, id: string) => {
+  const pattern = `%"${id.replace(/[\\%_]/g, (c) => `\\${c}`)}"%`;
+  const rows = kit.db.select({ what: change_log.what }).from(change_log).where(and(eq(change_log.actor, "person"), sql`${change_log.what} LIKE ${pattern} ESCAPE '\\'`)).all() as { what: string }[];
+  return rows.some((r) => { try { const w = JSON.parse(r.what); return w.activity === id || w.replaces === id; } catch { return false; } });
+};
 
 /**
  * Best times on ideas already in the days (owner 2026-11-29), once:
@@ -125,17 +129,21 @@ const touchedByPerson = (kit: Pick<Kit, "db">, id: string) =>
  *   the first place that does in its stop's full days; with none it stays where it is.
  * Same care as placeWaiting: one transaction over fresh rows, and each write requires the row unchanged since it was read.
  */
-export function fitBestTimes(kit: Db & Pick<Kit, "sqlite">, by = "app"): string[] {
+export function fitBestTimes(kit: Db & Pick<Kit, "sqlite" | "flagSamples">, by = "app"): string[] {
   return kit.sqlite.transaction(() => {
     const changed: string[] = [];
-    for (const a of kit.db.select().from(activities).where(and(isNull(activities.best_time), like(activities.name, "%unset%"))).all() as ActivityRow[]) {
+    const named = kit.db.select().from(activities).where(and(isNull(activities.best_time), like(activities.name, "%unset%"))).all() as ActivityRow[];
+    const namedSamples = sampleIds(kit, named);
+    for (const a of named) {
+      if (namedSamples.has(a.id)) continue; // the template's sample rows stay as they are
       const b = inferBestTime(a.name);
       if (!b) continue;
       const r = kit.db.update(activities).set({ best_time: b } as any).where(and(eq(activities.id, a.id), isNull(activities.best_time))).run() as unknown as { changes?: number } | undefined;
       if (r?.changes) changed.push(a.id);
     }
     const onList = activityRows(kit);
-    const placed = onList.filter((a) => a.status === "suggested" && a.best_time && a.best_time !== "any" && a.day && a.start && a.stop_id);
+    const samples = sampleIds(kit, onList);
+    const placed = onList.filter((a) => !samples.has(a.id) && a.status === "suggested" && a.best_time && a.best_time !== "any" && a.day && a.start && a.stop_id);
     for (const a of placed) {
       const stop = stopData(kit, a.stop_id!);
       if (!stop) continue;
@@ -166,32 +174,40 @@ const DAY_END_MIN = 22 * 60;
  * are never moved (the timeline marks a tight change between them). One transaction; each write requires the row unchanged.
  * A day that is already feasible is not written, so a second read changes nothing.
  */
-export function respaceDays(kit: Db & Pick<Kit, "sqlite">, by = "app"): string[] {
+export function respaceDays(kit: Db & Pick<Kit, "sqlite" | "flagSamples">, by = "app"): string[] {
   return kit.sqlite.transaction(() => {
     const changed: string[] = [];
     const placed = activityRows(kit).filter((a) => a.day && a.start) as (ActivityRow & { booking_at?: string | null })[];
+    const samples = sampleIds(kit, placed);
     const len = (a: ActivityRow) => (a.end ? toMin(a.end) - toMin(a.start!) : a.duration_min ?? 90);
     const way = (x: ActivityRow, y: ActivityRow) => (pointOf(x) && pointOf(y) ? travelLine(pointOf(x)!, pointOf(y)!).minutes : 0);
-    const movable = (a: (typeof placed)[number]) => a.status === "suggested" && !a.booked && !a.booking_at && !touchedByPerson(kit, a.id);
+    const movable = (a: (typeof placed)[number]) => !samples.has(a.id) && a.status === "suggested" && !a.booked && !a.booking_at && !touchedByPerson(kit, a.id);
+    const endM = (a: ActivityRow) => toMin(a.start!) + len(a);
     for (const day of [...new Set(placed.map((a) => a.day!))]) {
       const list = placed.filter((a) => a.day === day).sort((x, y) => toMin(x.start!) - toMin(y.start!));
+      // The earlier thing that ends last (a long one may still run past a short one that started after it).
       let prev: ActivityRow | null = null;
+      const keep = (a: ActivityRow) => { if (!prev || endM(a) > endM(prev)) prev = a; };
       for (let k = 0; k < list.length; k++) {
         const a = list[k];
-        const need = prev ? ceil5(toMin(prev.start!) + len(prev) + way(prev, a)) : 0;
-        if (!prev || toMin(a.start!) >= need || !movable(a)) { prev = a; continue; }
+        if (a.day !== day) continue; // moved to another day earlier in this pass
+        const need = prev ? ceil5(endM(prev) + way(prev, a)) : 0;
+        if (!prev || toMin(a.start!) >= need || !movable(a)) { keep(a); continue; }
         const s0 = need, e0 = s0 + len(a);
         const stop = a.stop_id ? stopData(kit, a.stop_id) : null;
         const stay = stop?.stay?.lat != null && stop.stay.lng != null ? { lat: stop.stay.lat, lng: stop.stay.lng } : null;
         const w = bestWindow(a, day, stay);
         const next = list.slice(k + 1).find((x) => !movable(x as any));
         const fits = e0 <= DAY_END_MIN && (!w || s0 < w[1]) && (!next || e0 + way(a, next) <= toMin(next.start!));
-        const patch = fits ? { start: fromMin(s0), end: fromMin(e0) } : { day: null, start: null, end: null };
+        // No room later that day: another full day of its stop with room, before giving up to the list.
+        const elsewhere = !fits && a.stop_id ? firstPlace(kit, a, a.stop_id, placed.filter((x) => x.id !== a.id && x.day)) : null;
+        const patch = fits ? { start: fromMin(s0), end: fromMin(e0) } : elsewhere ? { day: elsewhere.day, start: elsewhere.start, end: elsewhere.end } : { day: null, start: null, end: null };
         const r = kit.db.update(activities).set({ ...patch, updated_at: new Date().toISOString(), updated_by: by } as any)
           .where(and(eq(activities.id, a.id), eq(activities.status, "suggested"), eq(activities.day, day), eq(activities.start, a.start!))).run() as unknown as { changes?: number } | undefined;
-        if (!r?.changes) { prev = a; continue; }
+        if (!r?.changes) { keep(a); continue; }
         changed.push(a.id);
-        if (fits) { a.start = patch.start!; a.end = patch.end!; prev = a; }
+        Object.assign(a, patch);
+        if (fits) keep(a);
       }
     }
     return changed;

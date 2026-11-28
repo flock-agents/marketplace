@@ -1,5 +1,6 @@
 import { describe, it, expect } from "bun:test";
 import { placements, flags, sunsetAt, type PlaceActivity } from "./place";
+import { travelLine } from "./lines";
 
 const DAY = "2026-11-04"; // a Wednesday
 const act = (o: Partial<PlaceActivity> & { id: string; name: string }): PlaceActivity => ({ day: DAY, ...o });
@@ -120,5 +121,27 @@ describe("travel time between things is kept free", () => {
     const after = [act({ id: "x", name: "Temple", lat: 8.7343, lng: 76.7111, start: "11:00", end: "12:00", status: "kept" })];
     const p = placements(act({ id: "n", name: "Kappil Beach", lat: 8.785, lng: 76.678, duration_min: 60 }), DAY, "morning", after, null)[0];
     expect(!p || p.start >= "12:00" || toM(p.end) + 18 <= 11 * 60).toBe(true);
+  });
+});
+
+describe("the first free start leaves the way from what ended just before", () => {
+  it("an item 10:00-12:00 with a cab ride to the idea: never offered at 12:00, first at 12:00 + the ride, on a 5-min mark", () => {
+    const before = [act({ id: "x1", name: "Backwaters", lat: 8.788, lng: 76.68, start: "10:00", end: "12:00", status: "kept" })];
+    const idea = act({ id: "a", name: "Cliff walk", lat: 8.7353, lng: 76.7038, duration_min: 60, best_time: "afternoon" });
+    const p = placements(idea, DAY, null, before, null);
+    expect(p.length).toBeGreaterThan(0);
+    const ride = travelLine({ lat: 8.788, lng: 76.68 }, { lat: 8.7353, lng: 76.7038 }).minutes;
+    const first = Math.ceil((12 * 60 + ride) / 5) * 5;
+    expect(ride).toBeGreaterThan(10);
+    for (const x of p.filter((y) => (y.day ?? DAY) === DAY && !y.replaces)) expect(toM(x.start)).toBeGreaterThanOrEqual(first);
+    expect(toM(p[0].start)).toBe(first);
+  });
+  it("counts every earlier item, not only the one just before by start (a long one still running)", () => {
+    const before = [
+      act({ id: "long", name: "Long tour", lat: 8.788, lng: 76.68, start: "09:00", end: "13:00", status: "kept" }),
+      act({ id: "short", name: "Coffee", lat: 8.7353, lng: 76.7038, start: "09:30", end: "10:00", status: "kept" }),
+    ];
+    const p = placements(act({ id: "a", name: "Beach", lat: 8.7353, lng: 76.7038, duration_min: 60 }), DAY, null, before, null);
+    for (const x of p.filter((y) => (y.day ?? DAY) === DAY && !y.replaces)) expect(x.start >= "13:20").toBe(true);
   });
 });

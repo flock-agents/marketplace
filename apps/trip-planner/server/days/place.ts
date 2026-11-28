@@ -100,7 +100,14 @@ function freeFits(a: PlaceActivity, day: string, part: Part | null, items: Place
     // Not before the one before ends and the way here is done, on a 5-minute mark.
     const from = prev ? ceil5(endOf(prev) + minutes(prev, a)) : 0;
     // A sunset start aims at its time (the window's middle), never earlier than it can be.
-    const s = Math.max(sunset ? Math.round((w0 + w1 - 1) / 2) : w0, open, from), e = s + dur;
+    let s = Math.max(sunset ? Math.round((w0 + w1 - 1) / 2) : w0, open, from);
+    // Never before the way from anything that ended earlier is done (not only the anchor: the first candidate has none).
+    for (let k = 0; k < 3; k++) {
+      const lead = sorted.filter((x) => endOf(x) <= s).reduce((m, x) => Math.max(m, ceil5(endOf(x) + minutes(x, a))), 0);
+      if (lead <= s) break;
+      s = lead;
+    }
+    const e = s + dur;
     if (s >= w1 || e > close || seen.has(s) || overlaps(sorted, s, e)) continue;
     const next = sorted.find((x) => startOf(x) >= e && x !== prev) ?? null;
     if (next && e + minutes(a, next) > startOf(next)) continue;

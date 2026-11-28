@@ -264,9 +264,22 @@ describe("ideas the app placed back to back are re-spaced once for the way betwe
     expect(t.act("Boat tour").start).toBe(at);
   });
 
-  it("one that no longer fits its window goes to 'Ideas not placed yet', keeping its stop", async () => {
+  it("one that no longer fits its window moves to another full day of the stop when one has room", async () => {
     const t = await boot(ONE);
     const v = t.stop("Varkala").id, d = mid(t);
+    onDays(t, "Temple", { stop_id: v, day: d, start: "11:00", end: "11:45", duration_min: 45, lat: 8.7343, lng: 76.7111, status: "kept" });
+    onDays(t, "Morning beach", { stop_id: v, day: d, start: "11:45", end: "12:45", duration_min: 60, lat: 8.785, lng: 76.678, best_time: "morning" });
+    await t.days("Varkala");
+    const b = t.act("Morning beach");
+    expect(b.day).not.toBeNull();
+    expect(b.day).not.toBe(d);
+    expect(b.start >= "08:00" && b.start < "12:00").toBe(true);
+  });
+
+  it("one that no longer fits its window, with no other day free, goes to 'Ideas not placed yet', keeping its stop", async () => {
+    const t = await boot(ONE);
+    const v = t.stop("Varkala").id, d = mid(t), s = t.span("Varkala");
+    for (let x = s.from; x <= s.to; x = new Date(Date.parse(`${x}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10)) onDays(t, `Busy ${x}`, { stop_id: v, day: x, start: "08:00", end: x === d ? "10:30" : "13:00", status: "kept" });
     onDays(t, "Temple", { stop_id: v, day: d, start: "11:00", end: "11:45", duration_min: 45, lat: 8.7343, lng: 76.7111, status: "kept" });
     onDays(t, "Morning beach", { stop_id: v, day: d, start: "11:45", end: "12:45", duration_min: 60, lat: 8.785, lng: 76.678, best_time: "morning" });
     const view = await t.days("Varkala");
@@ -283,5 +296,22 @@ describe("ideas the app placed back to back are re-spaced once for the way betwe
     const view = await t.days("Varkala");
     expect(t.act("Kept two").start).toBe("09:45");
     expect(view.lines.some((l: any) => l.type === "move" && / · tight$/.test(l.text))).toBe(true);
+  });
+});
+
+describe("sample rows are never moved by the app", () => {
+  it("fitBestTimes and respaceDays leave the template's sample ideas as they are", async () => {
+    const t = await boot(ONE);
+    const v = t.stop("Varkala").id, d = new Date(Date.parse(`${t.span("Varkala").from}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
+    const mk = (name: string, extra: Record<string, unknown>) => {
+      const r = t.kit.db.insert(activities).values({ name, why: "x", source: "agent", status: "suggested", updated_by: "app", stop_id: v, day: d, duration_min: 60, ...extra } as any).returning().get() as { id: string };
+      t.kit.sqlite.query("INSERT INTO _samples (id, created_at, updated_at, updated_by, table_name, row_id) VALUES (?, ?, ?, 'app', 'activities', ?)").run(`s-${r.id}`, "2026-01-01", "2026-01-01", r.id);
+      return r;
+    };
+    mk("Sample sunset", { start: "10:00", end: "11:00", lat: 8.7343, lng: 76.7111 });
+    mk("Sample beach", { start: "11:00", end: "12:00", lat: 8.785, lng: 76.678 });
+    await t.days("Varkala");
+    expect(t.act("Sample sunset")).toMatchObject({ start: "10:00", best_time: null });
+    expect(t.act("Sample beach")).toMatchObject({ start: "11:00" });
   });
 });
