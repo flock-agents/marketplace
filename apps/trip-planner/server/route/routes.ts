@@ -12,6 +12,7 @@ import { candidates, activities } from "../search/schema";
 import { SiteItem, addRowOptions } from "../search/gather";
 import type { CandidateInput } from "../search/types";
 import { readBrief } from "../search/brief";
+import { pendingAsks, recordAsk } from "../asks";
 import type { SearchDeps } from "../search/routes";
 import { sellerSite, siteOfUrl } from "../search/sdk-adapter";
 
@@ -175,7 +176,8 @@ export function routeRoutes(hono: Hono<any>, kit: Kit, deps: RouteDeps = {}) {
     // "Nothing found" holds only for the dates it was found for: once the row's dates move (a leg beside it chosen, nights
     // set, the route changed) the row reads as never searched. Worked out here, the one read, so no write has to clear it.
     out = out.map((r) => (r.none_found != null && r.none_found_for !== currentDates(rows, r) ? { ...r, none_found: null } : r));
-    return c.json({ rows: out, stops: from && to ? stopDates(rows, from, to) : {}, options });
+    const asks = pendingAsks(kit, now(), (key) => (options[key.slice("more:".length)] ?? []).map((o) => o.id).sort());
+    return c.json({ rows: out, stops: from && to ? stopDates(rows, from, to) : {}, options, asks });
   });
 
   // Find: a leg asks for ways to travel, a stay for places to stay (once both its legs are chosen).
@@ -207,6 +209,8 @@ export function routeRoutes(hono: Hono<any>, kit: Kit, deps: RouteDeps = {}) {
       refusal = await stampThenAsk("find-stays", { row_id: row.id, place: row.place, check_in: d.from, check_out: d.to, ...(near && { near }), ...(prefs.parking != null && { parking: prefs.parking }), for_dates }, row, stamp, by);
     }
     if (refusal) return c.json(refusal.body, refusal.status as 502);
+    // Find more (the row already shows options): kept so the button still waits after a reload; answered when the options differ.
+    if (row.status === "options") recordAsk(kit, `more:${row.id}`, (rowOptions(kit, rows)[row.id] ?? []).map((o) => o.id).sort(), now(), by);
     return c.json({ ok: true, status });
   });
 

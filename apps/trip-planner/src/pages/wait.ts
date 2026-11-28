@@ -15,3 +15,12 @@ export function isWaiting(sentAt: string | null, answeredAt: string | null, now:
   if (!sentAt || answeredAt) return false;
   return now.getTime() < Date.parse(sentAt) + ANSWER_DEADLINE_MIN * 60_000;
 }
+
+/** The keys the server records asks under (server/days/routes.ts, server/route/routes.ts), and when the page's button for one has been asked. */
+export const askKey = {
+  swap: (activityId: string) => `swap:${activityId}`,
+  ideas: (stopId: string, w: { day: string; start: string; end: string }) => `ideas:${stopId}:${w.day}:${w.start}:${w.end}`,
+  more: (rowId: string) => `more:${rowId}`,
+};
+/** Waiting from what the server sent: the ask for `key` is pending (the server drops it once answered or past the deadline; this checks the deadline too, for a page left open). */
+export const waitingFor = (asks: Record<string, string> | undefined, key: string, now: Date): boolean => isWaiting(asks?.[key] ?? null, null, now);

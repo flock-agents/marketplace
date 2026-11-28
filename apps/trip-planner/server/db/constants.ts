@@ -25,6 +25,7 @@ export const PRIVATE_TABLES = {
   candidates: "server-only options a search found",
   rejections: "server-only options the family said no to",
   route_rows: "the trip's route: GET <api>/route; written through operations set_route and change_route",
+  asks: "server-only record of asks the agent has not answered yet",
   change_log: "what changed on the route and who changed it; read through operation changes_since",
 };
 

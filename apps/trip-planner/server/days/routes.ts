@@ -7,6 +7,7 @@ import { activities } from "../search/schema";
 import { bookings } from "../db/schema";
 import { readBrief } from "../search/brief";
 import { ANSWER_DEADLINE_MIN } from "../route/routes";
+import { pendingAsks, recordAsk } from "../asks";
 import { activityClashes } from "./clash";
 import { logChange } from "../route/ops";
 import { who } from "../route/routes";
@@ -57,6 +58,13 @@ export function daysRoutes(hono: Hono<any>, kit: Kit, deps: DaysDeps = {}) {
     } catch { return no("The agent didn't answer; try again.", 502); }
   };
 
+  /** What an ask is about, as it looks now: the activity itself (for a swap) and the ideas its stop holds. An answer changes it. */
+  const stopIds = (stopId: string) => activityRows(kit).filter((a) => (a.stop_id ?? (a.day ? stopOfDay(kit, a.day)?.stop.id : undefined)) === stopId).map((a) => a.id).sort();
+  const lookOf = (key: string): unknown => {
+    const [kind, ...rest] = key.split(":");
+    if (kind === "swap") { const a = find(rest[0]) as any; return a ? [[a.name, a.day, a.start, a.end, a.place], stopIds(a.stop_id ?? (a.day ? stopOfDay(kit, a.day)?.stop.id : "") ?? "")] : null; }
+    return stopIds(rest[0]);
+  };
   hono.get("/api/days/:stopId", async (c) => {
     const d = stopData(kit, c.req.param("stopId"));
     if (!d) return c.json(no("There is no such stop on the route.", 404).body, 404);
@@ -98,7 +106,8 @@ export function daysRoutes(hono: Hono<any>, kit: Kit, deps: DaysDeps = {}) {
       const offers = a ? offersOf(a) : [];
       return { ...i, ...(offers.length && { offers }) };
     });
-    return c.json({ stop: { id: d.stop.id, place: d.stop.place, from: d.from, to: d.to, photo: (d.stop as { photo?: string | null }).photo ?? null, stay: d.stay?.lat != null && d.stay.lng != null ? { name: d.stay.name, lat: d.stay.lat, lng: d.stay.lng } : null }, lines: out, ideas });
+    const asked = pendingAsks(kit, now(), lookOf);
+    return c.json({ asks: asked, stop: { id: d.stop.id, place: d.stop.place, from: d.from, to: d.to, photo: (d.stop as { photo?: string | null }).photo ?? null, stay: d.stay?.lat != null && d.stay.lng != null ? { name: d.stay.name, lat: d.stay.lat, lng: d.stay.lng } : null }, lines: out, ideas });
   });
 
   // Person writes: change_log only, nothing wakes the agent.
@@ -211,6 +220,7 @@ export function daysRoutes(hono: Hono<any>, kit: Kit, deps: DaysDeps = {}) {
     if (!d) return c.json(no("There is no such stop on the route.", 404).body, 404);
     if (typeof body.day !== "string" || !d.days.includes(body.day) || !TIME.test(String(body.start)) || !TIME.test(String(body.end))) return c.json(no("Send {day, start, end} for a free slot in this stop.", 400).body, 400);
     const r = await ask("ideas", { stop_id: d.stop.id, day: body.day, start: body.start, end: body.end });
+    if (!r) recordAsk(kit, `ideas:${d.stop.id}:${body.day}:${body.start}:${body.end}`, stopIds(d.stop.id), now());
     return r ? c.json(r.body, r.status as 502) : c.json({ ok: true });
   });
   hono.post("/api/activities/:id/swap", async (c) => {
@@ -218,6 +228,7 @@ export function daysRoutes(hono: Hono<any>, kit: Kit, deps: DaysDeps = {}) {
     if (!a) return c.json(no("There is no such activity.", 404).body, 404);
     const stopId = a.stop_id ?? (a.day ? stopOfDay(kit, a.day)?.stop.id : undefined);
     const r = await ask("swap", { activity_id: a.id, ...(stopId && { stop_id: stopId }) });
+    if (!r) recordAsk(kit, `swap:${a.id}`, lookOf(`swap:${a.id}`), now());
     return r ? c.json(r.body, r.status as 502) : c.json({ ok: true });
   });
   hono.post("/api/activities/:id/fit-in", async (c) => {

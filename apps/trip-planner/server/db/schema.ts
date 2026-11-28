@@ -98,3 +98,11 @@ export const change_log = sqliteTable("change_log", {
   actor: text("actor").notNull(),
   what: text("what").notNull(),
 });
+
+/** Asks the person sent the agent that it has not answered yet (Ideas, Find more): so a button keeps its loader after a reload. Private: written by the days and route routes. key names the item (swap:<activity>, ideas:<day>:<start>:<end>, more:<row>); base is what the item looked like at the ask (JSON): the ask is answered once it looks different. */
+export const asks = sqliteTable("asks", {
+  ...kitColumns(),
+  key: text("key").notNull(),
+  asked_at: text("asked_at").notNull(),
+  base: text("base").notNull(),
+});
