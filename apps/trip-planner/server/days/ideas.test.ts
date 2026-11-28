@@ -196,3 +196,49 @@ describe("ideas left unplaced before this fix", () => {
     void eq;
   });
 });
+
+describe("best time of day for ideas", () => {
+  const onDays = (t: Awaited<ReturnType<typeof boot>>, name: string, extra: Record<string, unknown>) =>
+    t.kit.db.insert(activities).values({ name, why: "x", source: "agent", status: "suggested", updated_by: "app", ...extra } as any).returning().get() as { id: string };
+  const mins = (hhmm: string) => Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3, 5));
+
+  it("the agent's best_time is kept and honoured when the idea is placed", async () => {
+    const t = await boot(ONE);
+    await t.ops.suggest_activities({ items: [{ ...item("Kathakali show"), best_time: "evening" }, { ...item("Sunset Point"), place: "Varkala", best_time: "sunset" }] }, t.ctx);
+    expect(t.act("Kathakali show")).toMatchObject({ best_time: "evening" });
+    expect(t.act("Kathakali show").start >= "17:00").toBe(true);
+    expect(mins(t.act("Sunset Point").start)).toBeGreaterThanOrEqual(16 * 60 + 30);
+  });
+
+  it("an older idea named for the sunset gets best_time sunset once, and moves to the evening if the app put it elsewhere", async () => {
+    const t = await boot(ONE);
+    const v = t.stop("Varkala").id, s = t.span("Varkala");
+    const mid = new Date(Date.parse(`${s.from}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
+    onDays(t, "Sunset Point", { stop_id: v, day: mid, start: "10:30", end: "11:30", duration_min: 60, lat: 8.73, lng: 76.71 });
+    onDays(t, "Varkala Aquarium", { stop_id: v, day: mid, start: "09:00", end: "10:00", duration_min: 60 });
+    await t.days("Varkala");
+    expect(t.act("Sunset Point").best_time).toBe("sunset");
+    expect(mins(t.act("Sunset Point").start)).toBeGreaterThanOrEqual(16 * 60 + 30);
+    expect(t.act("Varkala Aquarium")).toMatchObject({ best_time: null, start: "09:00" });
+    const at = t.act("Sunset Point").start;
+    await t.days("Varkala");
+    expect(t.act("Sunset Point").start).toBe(at);
+  });
+
+  it("never moves one the person placed, kept, or one already at its best time", async () => {
+    const t = await boot(ONE);
+    const v = t.stop("Varkala").id, s = t.span("Varkala");
+    const mid = new Date(Date.parse(`${s.from}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
+    const mine = onDays(t, "Sunset cruise", { stop_id: v, day: mid, start: "09:00", end: "10:00", duration_min: 60 });
+    // The person put it there themselves (a move through the app is logged as theirs).
+    const moved = (await (await t.send("POST", `/api/activities/${mine.id}/move`, { day: mid, part: "morning" })).json()) as any;
+    expect(moved.ok).toBe(true);
+    const placedByPerson = t.act("Sunset cruise").start;
+    onDays(t, "Sunset walk", { stop_id: v, day: mid, start: "11:00", end: "12:00", duration_min: 60, status: "kept" });
+    onDays(t, "Sunset view", { stop_id: v, day: mid, start: "17:10", end: "18:10", duration_min: 60, best_time: "evening" });
+    await t.days("Varkala");
+    expect(t.act("Sunset cruise").start).toBe(placedByPerson);
+    expect(t.act("Sunset walk").start).toBe("11:00");
+    expect(t.act("Sunset view")).toMatchObject({ start: "17:10", best_time: "evening" }); // its own best time stands, and it fits
+  });
+});

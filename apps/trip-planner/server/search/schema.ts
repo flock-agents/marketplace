@@ -95,4 +95,5 @@ export const activities = sqliteTable("activities", {
   booking_seller: text("booking_seller"),
   booking_id: text("booking_id"),                       // the booking that holds it, once booked
   stop_id: text("stop_id"),                             // the route stop it belongs to (a travel day is in two cities); null: by its day
+  best_time: text("best_time"),                         // morning | afternoon | evening | sunset | any: when it is best, as the agent found
 });

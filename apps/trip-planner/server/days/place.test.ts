@@ -1,5 +1,5 @@
 import { describe, it, expect } from "bun:test";
-import { placements, flags, type PlaceActivity } from "./place";
+import { placements, flags, sunsetAt, type PlaceActivity } from "./place";
 
 const DAY = "2026-11-04"; // a Wednesday
 const act = (o: Partial<PlaceActivity> & { id: string; name: string }): PlaceActivity => ({ day: DAY, ...o });
@@ -70,3 +70,40 @@ describe("placements", () => {
     expect(p.length).toBe(3);
   });
 });
+
+describe("best time of day", () => {
+  const at = (best: PlaceActivity["best_time"], extra: Partial<PlaceActivity> = {}) => placements(act({ id: "n", name: "X", duration_min: 60, best_time: best, ...extra }), DAY, null, [], null)[0];
+  it("morning starts 08:00–12:00, afternoon 12:00–17:00, evening 17:00–22:00", () => {
+    const m = at("morning"); expect(m.start >= "08:00" && m.start < "12:00").toBe(true);
+    const a = at("afternoon"); expect(a.start >= "12:00" && a.start < "17:00").toBe(true);
+    const e = at("evening"); expect(e.start >= "17:00" && e.start < "22:00").toBe(true);
+  });
+  it("sunset starts about 45 min before the sun sets there, from the place's latitude and the date", () => {
+    const s = at("sunset", { lat: 8.73, lng: 76.71 });
+    const set = sunsetAt(8.73, DAY);
+    expect(Math.abs(toM(s.start) - (set - 45))).toBeLessThanOrEqual(10);
+  });
+  it("sunset with no latitude starts at 17:30", () => {
+    expect(at("sunset").start).toBe("17:30");
+  });
+  it("any, or none, places as before", () => {
+    expect(at("any").start).toBe(at(null).start);
+  });
+  it("a part the person picks wins over the best time", () => {
+    const p = placements(act({ id: "n", name: "X", duration_min: 60, best_time: "evening" }), DAY, "morning", [], null)[0];
+    expect(p.start < "12:00").toBe(true);
+  });
+  it("a best time with no room that day gives no place on that day", () => {
+    const busy = [act({ id: "b", name: "Long dinner", start: "16:00", end: "22:00", status: "kept" })];
+    expect(placements(act({ id: "n", name: "X", duration_min: 60, best_time: "evening" }), DAY, null, busy, null).filter((x) => !x.replaces && x.day === DAY)).toEqual([]);
+  });
+});
+
+describe("sunsetAt (local solar time, minutes after midnight)", () => {
+  it("is near 18:00 at the equator and later in a northern summer than a northern winter", () => {
+    expect(Math.abs(sunsetAt(0, "2026-03-20") - 18 * 60)).toBeLessThanOrEqual(15);
+    expect(sunsetAt(52, "2026-06-21")).toBeGreaterThan(20 * 60 + 15);
+    expect(sunsetAt(52, "2026-12-21")).toBeLessThan(16 * 60 + 15);
+  });
+});
+const toM = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));

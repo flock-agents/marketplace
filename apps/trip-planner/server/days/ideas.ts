@@ -1,13 +1,15 @@
 // Ideas (things to do the agent suggested) and the stop they belong to. An idea sent with no stop_id is given its stop here:
 // a one-stop trip's stop, else the stop its place names, else the stop within 50 km of it. It is then placed in that stop's
 // days as the placement code says. What cannot be placed shows under its city as "Ideas not placed yet".
-import { and, eq, isNull } from "drizzle-orm";
+import { and, eq, isNotNull, isNull, like } from "drizzle-orm";
+import { change_log } from "../db/schema";
 import type { Kit } from "@flock/app-kit";
 import { activities } from "../search/schema";
 import { kmBetween, type Point } from "../search/travel";
 import type { RouteRow } from "../route/types";
 import { activityRows, itemsOn, otherDaysOf, routeRowsOf, stopData, type ActivityRow } from "./data";
-import { placements } from "./place";
+import { bestWindow, placements, type BestTime } from "./place";
+import { toMin } from "./time";
 
 export const NEAR_KM = 50;
 export type Geocode = (q: string) => Promise<Point | null>;
@@ -106,6 +108,51 @@ export async function placeWaiting(kit: Db & Pick<Kit, "flagSamples" | "sqlite">
   })();
   for (const id of done) kit.emitChange("activities", id, "update", by);
   return done.length;
+}
+
+/** A best time the name makes plain (an older idea sent before ideas carried one): only a sunset, nothing else is guessed. */
+export const inferBestTime = (name: string): BestTime | null => (/(?<![\p{L}])sunsets?(?![\p{L}])/iu.test(name) ? "sunset" : null);
+
+/** True when the person moved or replaced this activity through the app (their edits are logged as theirs). */
+const touchedByPerson = (kit: Pick<Kit, "db">, id: string) =>
+  !!kit.db.select({ id: change_log.id }).from(change_log).where(and(eq(change_log.actor, "person"), like(change_log.what, `%${id}%`))).get();
+
+/**
+ * Best times on ideas already in the days (owner 2026-11-29), once:
+ * - an idea with no best time whose name says sunset gets "sunset" (nothing else is guessed);
+ * - an idea the app placed (still suggested, never moved by the person) whose start does not fit its best time is moved to
+ *   the first place that does in its stop's full days; with none it stays where it is.
+ * Same care as placeWaiting: one transaction over fresh rows, and each write requires the row unchanged since it was read.
+ */
+export function fitBestTimes(kit: Db & Pick<Kit, "sqlite">, by = "app"): string[] {
+  return kit.sqlite.transaction(() => {
+    const changed: string[] = [];
+    for (const a of kit.db.select().from(activities).where(and(isNull(activities.best_time), like(activities.name, "%unset%"))).all() as ActivityRow[]) {
+      const b = inferBestTime(a.name);
+      if (!b) continue;
+      const r = kit.db.update(activities).set({ best_time: b } as any).where(and(eq(activities.id, a.id), isNull(activities.best_time))).run() as unknown as { changes?: number } | undefined;
+      if (r?.changes) changed.push(a.id);
+    }
+    const onList = activityRows(kit);
+    const placed = onList.filter((a) => a.status === "suggested" && a.best_time && a.best_time !== "any" && a.day && a.start && a.stop_id);
+    for (const a of placed) {
+      const stop = stopData(kit, a.stop_id!);
+      if (!stop) continue;
+      const stay = stop.stay?.lat != null && stop.stay.lng != null ? { lat: stop.stay.lat, lng: stop.stay.lng } : null;
+      const w = bestWindow(a, a.day!, stay);
+      if (!w || (toMin(a.start!) >= w[0] && toMin(a.start!) < w[1])) continue;
+      if (touchedByPerson(kit, a.id)) continue;
+      const others = onList.filter((x) => x.id !== a.id);
+      const at = firstPlace(kit, a, a.stop_id!, others);
+      if (!at) continue;
+      const r = kit.db.update(activities).set({ ...at, updated_at: new Date().toISOString(), updated_by: by } as any)
+        .where(and(eq(activities.id, a.id), eq(activities.status, "suggested"), eq(activities.day, a.day!), eq(activities.start, a.start!), isNotNull(activities.stop_id))).run() as unknown as { changes?: number } | undefined;
+      if (!r?.changes) continue;
+      Object.assign(a, at);
+      if (!changed.includes(a.id)) changed.push(a.id);
+    }
+    return changed;
+  })();
 }
 
 /** The ideas shown under one city as "Ideas not placed yet": suggested or kept, not on a day, this city's (by their stop, or

@@ -66,6 +66,8 @@ describe("the manifest", () => {
     for (const n of ["find-options", "find-stays"]) expect(by(n)).toContain("never the app's search operation");
     const sa = app.agentInterface.operations.find((o: { name: string }) => o.name === "suggest_activities").description as string;
     expect(sa).toContain("said");
+    expect(sa).toContain("best_time");
+    expect(app.agentInterface.intents.find((i: { name: string }) => i.name === "suggest-activities").instructions).toContain("best_time");
     expect(`${sa} ${app.agentInterface.intents.find((i: { name: string }) => i.name === "suggest-activities").description}`).not.toMatch(/approve|reject/i);
     for (const n of ["find-options", "find-stays"]) expect(by(n)).toContain("If nothing is found, still call add_candidates with items: [] and a one-line note saying why.");
     expect(app.agentInterface.operations.find((o: { name: string }) => o.name === "search").description).toContain("not for a route row's find job");

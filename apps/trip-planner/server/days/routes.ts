@@ -12,7 +12,7 @@ import { logChange } from "../route/ops";
 import { who } from "../route/routes";
 import { dayLines } from "./lines";
 import { placements, type Part, type Placement } from "./place";
-import { ideasFor, placeWaiting, type Geocode } from "./ideas";
+import { fitBestTimes, ideasFor, placeWaiting, type Geocode } from "./ideas";
 import { activityRows, itemsOn, otherDaysOf, stopData, stopOfDay, stopForActivity, type ActivityRow } from "./data";
 
 export interface DaysDeps { now?: () => Date; intent?: (name: string, payload: Record<string, unknown>) => Promise<unknown>; geocode?: Geocode }
@@ -62,8 +62,13 @@ export function daysRoutes(hono: Hono<any>, kit: Kit, deps: DaysDeps = {}) {
     if (!d) return c.json(no("There is no such stop on the route.", 404).body, 404);
     // Ideas sent before they were given a stop get one, and a place in its days, once.
     try { await placeWaiting(kit, deps.geocode); } catch (e) { console.warn("[days] placing waiting ideas failed:", (e as Error).message); }
+    // Ideas the app placed at a time that does not suit them (a sunset point in the morning) move to their best time, once.
+    try { for (const id of fitBestTimes(kit)) kit.emitChange("activities", id, "update", "app"); } catch (e) { console.warn("[days] fitting best times failed:", (e as Error).message); }
+    // The arrival's own point (the place, from the geocoder), for the line from the arrival to the stay.
+    let arrival: { lat: number; lng: number } | null = null;
+    try { arrival = d.stop.place && deps.geocode ? await deps.geocode(d.stop.place) : null; } catch { arrival = null; }
     const all = activityRows(kit);
-    const lines: Array<Record<string, any>> = dayLines({ stopId: d.stop.id, rows: d.rows, tripStart: d.tripStart, tripEnd: d.tripEnd, stay: d.stay, activities: all as any });
+    const lines: Array<Record<string, any>> = dayLines({ stopId: d.stop.id, rows: d.rows, tripStart: d.tripStart, tripEnd: d.tripEnd, stay: d.stay, activities: all as any, arrival });
     const clashes = activityClashes(kit);
     const t = now();
     const decorate = (l: Record<string, any>) => {

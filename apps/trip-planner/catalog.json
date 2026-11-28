@@ -203,6 +203,11 @@
           "required": false,
           "nullable": true,
           "note": "metadata only (foreign keys are off); the server sets it"
+        },
+        "best_time": {
+          "type": "string",
+          "required": false,
+          "nullable": true
         }
       }
     }
