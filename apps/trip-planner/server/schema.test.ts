@@ -69,10 +69,10 @@ describe("the manifest", () => {
     expect(op).toContain("travellers");
     expect(op).toContain("Always pass travellers when you know them.");
   });
-  it("has the three tabs Route, Places & days and Bookings, and no old page", () => {
-    expect(app.pages).toEqual(["route", "days", "bookings"]);
-    expect(app.labels).toMatchObject({ "nav.route": "Route", "nav.days": "Places & days", "nav.bookings": "Bookings" });
-    expect(Object.keys(app.labels).filter((k) => /itinerary|map|shortlist/.test(k))).toEqual([]);
+  it("has the four tabs Route, Places & days, Map and Bookings, and no old page", () => {
+    expect(app.pages).toEqual(["route", "days", "map", "bookings"]);
+    expect(app.labels).toMatchObject({ "nav.route": "Route", "nav.days": "Places & days", "nav.map": "Map", "nav.bookings": "Bookings", "title.map": "Map" });
+    expect(Object.keys(app.labels).filter((k) => /itinerary|shortlist/.test(k))).toEqual([]);
   });
   it("is one version everywhere: 0.3.0, needing Flock 0.25.0", () => {
     // The assembled copy the server tests run in holds only flock.app.json; in the package the other three are checked too.

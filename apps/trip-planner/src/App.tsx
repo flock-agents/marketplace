@@ -3,16 +3,18 @@ import { AppShell, AgentChat, useApp, useHashRoute, label, type AppShellProps } 
 import { RoutePage } from "./pages/RoutePage";
 import { DaysPage } from "./pages/DaysPage";
 import { BookingsPage } from "./pages/BookingsPage";
+import { MapPage } from "./pages/MapPage";
 
 // The name, object, accent, starters and labels come from the app's display (GET /api/_app); these are the fallbacks.
 const STARTERS = ["What is planned for tomorrow?", "What is still not booked?", "Is there a night without a stay?"];
 
 export default function App() {
   const app = useApp();
-  const [page, go] = useHashRoute("route", ["route", "days", "bookings"]);
+  const [page, go] = useHashRoute("route", ["route", "days", "map", "bookings"]);
   const pages = [
     { id: "route", label: label("nav.route", "Route"), icon: "route" },
     { id: "days", label: label("nav.days", "Places & days"), icon: "calendar-days" },
+    { id: "map", label: label("nav.map", "Map"), icon: "map" },
     { id: "bookings", label: label("nav.bookings", "Bookings"), icon: "ticket" },
   ];
   return (
@@ -23,6 +25,7 @@ export default function App() {
     >
       {page === "bookings" ? <BookingsPage />
         : page === "days" ? <DaysPage />
+        : page === "map" ? <MapPage />
         : <RoutePage />}
     </AppShell>
   );

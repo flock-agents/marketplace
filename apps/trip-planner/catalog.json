@@ -8,9 +8,11 @@
   "labels": {
     "nav.route": "Route",
     "nav.days": "Places & days",
+    "nav.map": "Map",
     "nav.bookings": "Bookings",
     "title.route": "Route",
     "title.days": "Places & days",
+    "title.map": "Map",
     "title.bookings": "Bookings"
   },
   "tables": {
