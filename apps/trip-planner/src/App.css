@@ -146,3 +146,8 @@ button.tp-card:hover { border-color: var(--line-2); }
   .tp-tl-open { margin-left: 2px; padding-left: 10px; }
   .tp-timeline + .tp-add { padding-left: 66px; }
 }
+/* Choose reads as a live button (the mockup's white pill), not the soft grey that looks disabled. */
+.tp-card-actions .fl-btn-soft { background: var(--surface); color: var(--ink); border-color: var(--line-2); }
+.tp-card-actions .fl-btn-soft:hover:not(:disabled) { background: var(--tint); }
+/* Room under the list for the floating chat button, so it never sits on the last card. */
+.tp-timeline + .tp-add { padding-bottom: 88px; }

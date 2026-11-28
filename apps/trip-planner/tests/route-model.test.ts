@@ -214,7 +214,7 @@ describe("a find that found nothing (owner copy)", () => {
 });
 
 // ---- Task 2 (2026-11-29): the route as the approved timeline of cards ----
-import { timelineItems, firstOpenId, tripSubtitle, type ViewOption as VO } from "../src/pages/route-model";
+import { timelineItems, firstOpenId, tripSubtitle, tripTitle, type ViewOption as VO } from "../src/pages/route-model";
 
 describe("timelineItems (Main.dc.html: Route · desktop List)", () => {
   const sp = { bud: { from: "2026-06-02", to: "2026-06-05", nights: 3 }, prg: { from: "2026-06-05", to: "2026-06-08", nights: 3 } };
@@ -241,7 +241,7 @@ describe("timelineItems (Main.dc.html: Route · desktop List)", () => {
     expect(t.find((i) => i.id === "l2")!.card).toMatchObject({ title: "Budapest to Prague", subtitle: "No way chosen yet", status: "to choose" });
   });
   it('a city card reads "3 nights · 2 – 5 Jun"', () => {
-    expect(at("bud")).toMatchObject({ kind: "city", card: { title: "Budapest", subtitle: "3 nights · 2 – 5 Jun", image: "/api/photo?u=https%3A%2F%2Fx.test%2Fbud.jpg" } });
+    expect(at("bud")).toMatchObject({ kind: "city", card: { title: "Budapest", subtitle: "3 nights · 2 – 5 Jun", image: "./api/photo?u=https%3A%2F%2Fx.test%2Fbud.jpg" } });
     expect(at("bud").left.date).toBe("Tue 2 Jun");
   });
   it('a booked leg shows its time in the left column and status "booked"', () => {
@@ -258,7 +258,7 @@ describe("timelineItems (Main.dc.html: Route · desktop List)", () => {
     expect(n.description).toContain("Clashes with the Danube cruise on Friday at 20:05");
   });
   it('stay option: "Hotel Moments · €420" / "Andrássy út · 8.9"', () => {
-    expect(at("bud").options![0]).toMatchObject({ title: "Hotel Moments · €420", subtitle: "Andrássy út · 8.9", action: "Choose", image: "/api/photo?u=https%3A%2F%2Fx.test%2Fh.jpg" });
+    expect(at("bud").options![0]).toMatchObject({ title: "Hotel Moments · €420", subtitle: "Andrássy út · 8.9", action: "Choose", image: "./api/photo?u=https%3A%2F%2Fx.test%2Fh.jpg" });
   });
   it('a chosen leg\'s options are its sellers with action "Book"', () => {
     const t = timelineItems(base.map((x) => (x.id === "l2" ? { ...x, status: "book" as const, chosen_id: "c1", mode: "train" as const, depart_at: "2026-06-05T07:40", arrive_at: "2026-06-05T14:20" } : x)), sp, opts);
@@ -284,5 +284,24 @@ describe("tripSubtitle", () => {
     const rs: ViewRow[] = [r({ id: "s1", type: "stop", place: "A" }), r({ id: "s2", type: "stop", place: "B" })];
     expect(tripSubtitle(rs, { s1: { from: "2026-06-02", to: "2026-06-05", nights: 3 }, s2: { from: "2026-06-05", to: "2026-06-13", nights: 8 } }, 2)).toBe("2 – 13 June · 2 adults · 11 nights");
     expect(tripSubtitle(rs, { s1: { from: "2026-10-28", to: "2026-10-31", nights: 3 }, s2: { from: "2026-10-31", to: "2026-11-03", nights: 3 } })).toBe("28 October – 3 November · 6 nights");
+  });
+});
+
+describe("fix round 1", () => {
+  const sp = { s: { from: "2026-06-02", to: "2026-06-05", nights: 3 } };
+  const rs = (status: ViewRow["status"]): ViewRow[] => [
+    r({ id: "a", type: "start", place: "Bangalore" }),
+    r({ id: "l", type: "leg", status, chosen_id: "f", mode: "fly", depart_at: "2026-06-02T02:10", arrive_at: "2026-06-02T12:35" }),
+    r({ id: "s", type: "stop", place: "Budapest", nights: 3, status: "later" }),
+  ];
+  const opts = { l: [{ id: "f", kind: "flight", name: "LH 763", offers: [{ site: "lufthansa.com", price_total: 768, currency: "EUR" }], trip: null, for_dates: null, stale: false }] };
+  it("a chosen leg with no answer to its Book still offers its sellers with Book", () => {
+    const l = timelineItems(rs("no_answer"), sp, opts).find((i) => i.id === "l")!;
+    expect(l.options!.map((x) => [x.title, x.action, x.seller])).toEqual([["lufthansa.com · €768", "Book", "lufthansa.com"]]);
+    expect(l.card.description).toBe("No answer yet.");
+  });
+  it("the trip title is the destination, else the cities", () => {
+    expect(tripTitle(rs("book"), "Europe")).toBe("Europe");
+    expect(tripTitle([...rs("book"), r({ id: "p", type: "stop", place: "Prague" }), r({ id: "q", type: "stop", place: "Paris" })], "")).toBe("Budapest, Prague and Paris");
   });
 });

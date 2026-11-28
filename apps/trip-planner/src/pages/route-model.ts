@@ -254,7 +254,7 @@ export function timelineItems(rows: ViewRow[], stops: StopSpans, options: Record
     if (r.type === "stop") {
       const s = stops[r.id];
       const subtitle = s ? `${nightsWord(s.nights)} · ${range(s.from, s.to)}` : r.nights != null ? nightsWord(r.nights) : "";
-      const stayOpts = r.status === "options" ? fresh.map(stayOptionCard) : r.status === "book" && chosen ? sellerCards(chosen) : [];
+      const stayOpts = r.status === "options" ? fresh.map(stayOptionCard) : (r.status === "book" || r.status === "no_answer") && chosen ? sellerCards(chosen) : [];
       return {
         id: r.id, kind: "city", left: { date: dayLabel(s?.from) },
         card: { title: r.place ?? "", subtitle: chosen && (r.status === "book" || r.status === "booking" || r.status === "done") ? `${subtitle} · ${chosen.name ?? ""}` : subtitle,
@@ -264,7 +264,7 @@ export function timelineItems(rows: ViewRow[], stops: StopSpans, options: Record
     }
     const from = rows[i - 1]?.place ?? "", to = rows[i + 1]?.place ?? "";
     const picked = !!(r.mode && r.depart_at && r.arrive_at);
-    const legOpts = r.status === "options" ? fresh.map(legOptionCard) : r.status === "book" && chosen ? sellerCards(chosen) : [];
+    const legOpts = r.status === "options" ? fresh.map(legOptionCard) : (r.status === "book" || r.status === "no_answer") && chosen ? sellerCards(chosen) : [];
     const best = chosen && cheapest(chosen);
     const mins = chosen?.trip?.duration_min;
     const chosenDesc = picked ? [typeof mins === "number" && mins > 0 ? duration(mins) : "", best ? money(best) : ""].filter(Boolean).join(" · ") : "";
@@ -295,4 +295,11 @@ export function tripSubtitle(rows: ViewRow[], stops: StopSpans, adults?: number 
   const dates = a.slice(5, 7) === b.slice(5, 7) ? `${Number(a.slice(8, 10))} – ${Number(b.slice(8, 10))} ${m(b)}` : `${Number(a.slice(8, 10))} ${m(a)} – ${Number(b.slice(8, 10))} ${m(b)}`;
   const nights = spans.reduce((s, x) => s + x.nights, 0);
   return [dates, adults ? `${adults} adult${adults === 1 ? "" : "s"}` : "", nightsWord(nights)].filter(Boolean).join(" · ");
+}
+
+/** The page's title: the trip's destination when set, else its cities ("Budapest, Prague and Paris"). */
+export function tripTitle(rows: ViewRow[], destination?: string | null): string {
+  if (destination && destination.trim()) return destination.trim();
+  const cities = rows.filter((r) => r.type === "stop" && r.place).map((r) => r.place!);
+  return cities.length <= 1 ? cities[0] ?? "" : `${cities.slice(0, -1).join(", ")} and ${cities[cities.length - 1]}`;
 }

@@ -4,7 +4,7 @@ import { Timeline, modeIcon } from "./Timeline";
 import { RouteMap } from "./RouteMap";
 import { Button, ErrorCard, Page, Skeleton, kitFetch, useApp, useChat } from "../flock/ui";
 import { useApi } from "./shared";
-import { confirmLead, confirmLines, findAsk as findAskOf, firstOpenId, legDate, noAnswerAsk, noneFoundAsk, noSellersAsk, splitOptions, timelineItems, tripSubtitle, type NeedsYes, type OptionCard, type StopSpans, type TimelineItem, type ViewOption, type ViewRow } from "./route-model";
+import { confirmLead, confirmLines, findAsk as findAskOf, firstOpenId, legDate, noAnswerAsk, noneFoundAsk, noSellersAsk, splitOptions, timelineItems, tripSubtitle, tripTitle, type NeedsYes, type OptionCard, type StopSpans, type TimelineItem, type ViewOption, type ViewRow } from "./route-model";
 
 interface RouteData { rows: ViewRow[]; stops: StopSpans; options: Record<string, ViewOption[]> }
 /** What one row button's call said: done, or the person's confirm is needed first. */
@@ -109,7 +109,6 @@ export function RoutePage() {
         {opts.length ? <div className="tp-options">{opts.map((o) => optionCard(row, o))}</div> : null}
         {row.status === "options" && opts.length ? <div><button type="button" className="tp-more" onClick={find}>Find more</button></div> : null}
         {ask ? <AskRow text={ask.text} button={ask.button} onAsk={find} /> : null}
-        {row.status === "no_answer" && row.chosen_id ? <div className="tp-ask"><span className="tp-detail">No answer yet.</span><Button size="sm" variant="app" onClick={() => act(row.id, "book", {})}>Book again</Button></div> : null}
         {row.status === "clash" ? <div className="tp-ask"><Button size="sm" variant="app" icon="sparkles" onClick={() => act(row.id, "fix", {})}>Ask the agent to fix</Button>{changeBtn}</div> : null}
         {row.status === "book" || row.status === "done" || (row.status === "no_answer" && row.chosen_id) ? <div>{changeBtn}</div> : null}
         {oldCards(list)}
@@ -129,7 +128,7 @@ export function RoutePage() {
   const pickView = (v: "list" | "map") => { setView(v); saveView(v); };
 
   return (
-    <Page width="narrow" title={app.name ?? "Route"} subtitle={tripSubtitle(rows, stops, people)}
+    <Page width="narrow" title={tripTitle(rows, typeof app.settings?.destination === "string" ? app.settings.destination : null) || "Route"} subtitle={tripSubtitle(rows, stops, people)}
       actions={<div role="group" aria-label="View" className="tp-seg">
         <button type="button" aria-pressed={view === "list"} onClick={() => pickView("list")}>List</button>
         <button type="button" aria-pressed={view === "map"} onClick={() => pickView("map")}>Map</button>
