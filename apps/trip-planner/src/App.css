@@ -71,3 +71,12 @@
 .tp-add { margin-top: var(--space-3, 12px); }
 /* A button that names an option or a seller ("Choose …", "Book on …") wraps on a phone instead of running off the page. */
 .tp-body .fl-btn, .fl-day .fl-btn { max-width: 100%; white-space: normal; line-height: 1.25; text-align: center; padding-block: 6px; }
+
+/* Places & days: ideas the app could not put on a day yet, drawn dashed like a suggestion. */
+.tp-ideas { margin-top: var(--space-5, 24px); display: flex; flex-direction: column; gap: 10px; }
+.tp-ideas h3 { margin: 0; font: 600 15px var(--body); color: var(--ink); }
+.tp-ideas ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.tp-idea { display: flex; flex-direction: column; gap: 6px; padding: 12px 14px; border-radius: 12px; border: 1.5px dashed var(--line-2); min-width: 0; }
+.tp-idea b { font-weight: 600; color: var(--ink); overflow-wrap: anywhere; }
+.tp-idea-acts, .tp-idea-pick { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.tp-select { padding: 6px 10px; border: 1px solid var(--line); border-radius: var(--radius-pill); background: var(--surface-2); color: var(--ink); font: 14px var(--body); max-width: 100%; }

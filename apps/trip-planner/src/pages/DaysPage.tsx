@@ -3,10 +3,57 @@ import { Button, DayPlan, Empty, ErrorCard, Page, Skeleton, Tabs, kitFetch, useC
 import { dMon } from "../../server/format";
 import { useApi } from "./shared";
 import { BookCard } from "./BookCard";
-import { activityActions, bookAside, cityTabs, clashOf, daysItems, slotWindow, type ApiLine } from "./days-model";
+import { activityActions, bookAside, choiceLabel, cityTabs, clashOf, daysItems, ideaActions, slotWindow, stopDays, type ApiLine, type Idea } from "./days-model";
 import type { ViewRow } from "./route-model";
 
-interface CityDays { stop: { id: string; place: string | null; from: string; to: string }; lines: ApiLine[] }
+interface CityDays { stop: { id: string; place: string | null; from: string; to: string }; lines: ApiLine[]; ideas?: Idea[] }
+type Choice = { day?: string; start: string; end: string; replaces?: string };
+const PARTS = [{ id: "morning", label: "Morning" }, { id: "afternoon", label: "Afternoon" }, { id: "evening", label: "Evening" }] as const;
+
+/** One idea not on a day yet: drawn dashed like a suggestion, with Add to a day (pick a day and part of it), Keep, Swap, Remove. */
+function IdeaCard({ idea, stop, lines, call }: { idea: Idea; stop: CityDays["stop"]; lines: ApiLine[]; call: (path: string, body?: unknown, done?: string) => Promise<unknown> }) {
+  const [adding, setAdding] = useState(false);
+  const days = stopDays(stop.from, stop.to);
+  const [day, setDay] = useState(days[1]?.day ?? days[0]?.day ?? stop.from);
+  const [part, setPart] = useState<(typeof PARTS)[number]["id"]>("morning");
+  const [taken, setTaken] = useState<{ say: string; choices: Choice[] } | null>(null);
+  const id = encodeURIComponent(idea.id);
+  const add = async (pick?: Choice) => {
+    const r = (await call(`activities/${id}/move`, pick ? { day, part, start: pick.start, end: pick.end, ...(pick.replaces && { replaces: pick.replaces }), pick_day: pick.day ?? day } : { day, part })) as { ok?: boolean; say?: string; choices?: Choice[] } | undefined;
+    if (r && r.ok === false) setTaken({ say: r.say ?? "That slot is taken.", choices: r.choices ?? [] });
+    else { setTaken(null); setAdding(false); }
+  };
+  const acts = ideaActions(idea);
+  return (
+    <li className="tp-idea">
+      <b>{idea.name}</b>
+      {idea.why || idea.place ? <span className="tp-detail">{[idea.place, idea.why].filter(Boolean).join(" · ")}</span> : null}
+      <div className="tp-idea-acts">
+        {acts.includes("add") ? <Button size="sm" variant="soft" icon="plus" onClick={() => { setAdding(!adding); setTaken(null); }}>Add to a day</Button> : null}
+        {acts.includes("keep") ? <Button size="sm" variant="ghost" icon="check" onClick={() => call(`activities/${id}/keep`)}>Keep</Button> : null}
+        {acts.includes("swap") ? <Button size="sm" variant="ghost" onClick={() => call(`activities/${id}/swap`, {}, "Asked for another")}>Swap</Button> : null}
+        {acts.includes("remove") ? <Button size="sm" variant="ghost" onClick={() => call(`activities/${id}/remove`)}>Remove</Button> : null}
+      </div>
+      {adding ? (
+        <div className="tp-idea-pick">
+          <select className="tp-select" aria-label="Day" value={day} onChange={(e) => { setDay(e.target.value); setTaken(null); }}>
+            {days.map((d) => <option key={d.day} value={d.day}>{d.label}</option>)}
+          </select>
+          <select className="tp-select" aria-label="Part of the day" value={part} onChange={(e) => { setPart(e.target.value as typeof part); setTaken(null); }}>
+            {PARTS.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
+          </select>
+          <Button size="sm" variant="app" onClick={() => add()}>Add</Button>
+        </div>
+      ) : null}
+      {taken ? (
+        <div className="tp-idea-pick">
+          <p className="tp-detail">{taken.say}</p>
+          {taken.choices.map((c, k) => <Button key={k} size="sm" variant="soft" onClick={() => add(c)}>{choiceLabel(c, day, lines)}</Button>)}
+        </div>
+      ) : null}
+    </li>
+  );
+}
 
 const sayOf = (e: unknown) => ((e as { body?: { say?: string } })?.body?.say) || (e as Error)?.message || "Something went wrong";
 const post = (path: string, body?: unknown) => kitFetch(path, { method: "POST", ...(body !== undefined && { body: JSON.stringify(body) }) });
@@ -26,14 +73,16 @@ function CityTimeline({ stopId }: { stopId: string }) {
   const call = async (path: string, body?: unknown, done?: string) => {
     if (busy) return;
     setBusy(true);
-    try { await post(path, body); if (done) toast.show({ message: done, tone: "success" }); await refetch(); }
+    try { const r = await post(path, body); if (done) toast.show({ message: done, tone: "success" }); await refetch(); return r; }
     catch (e) { toast.show({ message: sayOf(e), tone: "danger" }); }
     finally { setBusy(false); }
   };
+  const ideas = data.ideas ?? [];
   const where = stop.place ?? "this stop";
   const lineOf = (id: string) => lines.find((l) => l.id === id);
 
   return (
+    <>
     <DayPlan
       items={daysItems(lines)}
       aside={(it) => {
@@ -82,6 +131,13 @@ function CityTimeline({ stopId }: { stopId: string }) {
         return null;
       }}
     />
+    {ideas.length ? (
+      <section className="tp-ideas" aria-label="Ideas not placed yet">
+        <h3>Ideas not placed yet</h3>
+        <ul>{ideas.map((i) => <IdeaCard key={i.id} idea={i} stop={stop} lines={lines} call={call} />)}</ul>
+      </section>
+    ) : null}
+    </>
   );
 }
 

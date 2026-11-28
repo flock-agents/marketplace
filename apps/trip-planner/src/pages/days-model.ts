@@ -59,3 +59,29 @@ export function clashOf(l: ApiLine): string | null {
 export function activityActions(l: ApiLine): ("keep" | "swap" | "remove")[] {
   return l.type === "activity" && l.state === "suggested" ? ["keep", "swap", "remove"] : [];
 }
+
+/** An idea not on a day yet, as GET /api/days/:stopId sends it under `ideas`. */
+export interface Idea { id: string; name: string; place?: string; why?: string; state: "suggested" | "kept"; offers?: { seller: string; price: string }[] }
+
+/** An idea's buttons: "Add to a day" (the slot's Add something, the other way round), Keep and Swap while it is a
+ *  suggestion, and Remove. */
+export function ideaActions(i: Pick<Idea, "state">): ("add" | "keep" | "swap" | "remove")[] {
+  return i.state === "suggested" ? ["add", "keep", "swap", "remove"] : ["add", "remove"];
+}
+
+/** The same heading the timeline uses: "Sat 26 Dec". */
+const dayLabel = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" }).replace(",", "");
+
+/** The stop's days, for "Add to a day". */
+export function stopDays(from: string, to: string): { day: string; label: string }[] {
+  const out: { day: string; label: string }[] = [];
+  for (let d = from; d <= to; d = addDays(d, 1)) out.push({ day: d, label: dayLabel(d) });
+  return out;
+}
+
+/** A choice the move endpoint offers when the asked slot is taken: "Sun 27 Dec · 10:00–11:30, instead of Sunset Point". */
+export function choiceLabel(c: { day?: string; start: string; end: string; replaces?: string }, asked: string, lines: ApiLine[]): string {
+  const what = c.replaces ? lines.find((l) => l.id === c.replaces) : undefined;
+  const instead = what && what.type === "activity" ? `, instead of ${what.title}` : c.replaces ? ", instead of something planned" : "";
+  return `${dayLabel(c.day ?? asked)} · ${c.start}–${c.end}${instead}`;
+}

@@ -1,5 +1,5 @@
 import { describe, it, expect } from "bun:test";
-import { daysItems, cityTabs, slotWindow, bookAside, clashOf, type ApiLine } from "../src/pages/days-model";
+import { daysItems, cityTabs, slotWindow, bookAside, clashOf, type ApiLine , ideaActions, stopDays, choiceLabel } from "../src/pages/days-model";
 import type { ViewRow } from "../src/pages/route-model";
 
 const r = (o: Partial<ViewRow> & { id: string; type: ViewRow["type"] }): ViewRow => ({
@@ -102,5 +102,22 @@ describe("a suggestion's buttons (finding 11)", () => {
   it("a kept or booked one has none of them", () => {
     expect(activityActions({ type: "activity", id: "a", time: "10:00", title: "Castle", state: "set" })).toEqual([]);
     expect(activityActions({ type: "slot", id: "s", time: "10:00", text: "Free day" })).toEqual([]);
+  });
+});
+
+describe("ideas not placed yet", () => {
+  it("a suggestion offers Add to a day, Keep, Swap and Remove; a kept one Add to a day and Remove", () => {
+    expect(ideaActions({ id: "a", name: "Kappil Beach", state: "suggested" })).toEqual(["add", "keep", "swap", "remove"]);
+    expect(ideaActions({ id: "a", name: "Kappil Beach", state: "kept" })).toEqual(["add", "remove"]);
+  });
+  it("the days to pick from are the stop's days, labelled like the timeline", () => {
+    expect(stopDays("2026-12-26", "2026-12-28")).toEqual([
+      { day: "2026-12-26", label: "Sat 26 Dec" }, { day: "2026-12-27", label: "Sun 27 Dec" }, { day: "2026-12-28", label: "Mon 28 Dec" },
+    ]);
+  });
+  it("a taken slot's choices read as day and time, naming what one would replace", () => {
+    const lines = [{ type: "activity" as const, id: "x1", time: "10:00", title: "Sunset Point" }];
+    expect(choiceLabel({ day: "2026-12-27", start: "10:00", end: "11:30" }, "2026-12-26", lines)).toBe("Sun 27 Dec · 10:00–11:30");
+    expect(choiceLabel({ start: "10:00", end: "11:30", replaces: "x1" }, "2026-12-26", lines)).toBe("Sat 26 Dec · 10:00–11:30, instead of Sunset Point");
   });
 });
