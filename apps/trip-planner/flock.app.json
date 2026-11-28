@@ -83,12 +83,12 @@
       {
         "name": "book",
         "description": "Book the chosen option of one route row on the seller the person picked.",
-        "instructions": "Open the seller's page for candidate_id (read it with options) in your own browser and book it for the trip's travellers. Ask the person before paying, and stop if the price is not about price. When it is booked, record it with add_booking, then call row_booked {row_id, booking_id}. If it cannot be booked, tell the person in one line why."
+        "instructions": "Open the seller's page for candidate_id (read it with options) in your own browser and book it for the trip's travellers. Ask the person before paying, and stop if the price is not about price. When it is booked, record it with add_booking, then call row_booked {row_id, booking_id}. If it cannot be booked, tell the person in one line why. When the payload has activity_id instead of row_id (a thing to do: what, day, start, seller, price, travellers), book that on the seller and record it with add_booking, then activity_booked {activity_id, booking_id}."
       },
       {
         "name": "fix-clash",
         "description": "Work out how to fix a route row that no longer fits what was booked around it.",
-        "instructions": "Read the route (GET route) and changes_since to see what moved. Find what fits the new dates for row_id (a new booking or a change to the booked one), and ask the person before changing or cancelling anything booked. When it is booked again, record it with add_booking and row_booked {row_id, booking_id}."
+        "instructions": "Read the route (GET route) and changes_since to see what moved. Find what fits the new dates for row_id (a new booking or a change to the booked one), and ask the person before changing or cancelling anything booked. When it is booked again, record it with add_booking and row_booked {row_id, booking_id}. When the payload has activity_id (a booked thing to do that no longer fits its day or the arrival), find another time or day with the person and ask before changing or cancelling the booking; record a new booking with activity_booked {activity_id, booking_id}."
       },
       {
         "name": "ideas",
@@ -133,7 +133,7 @@
       },
       {
         "name": "suggest_activities",
-        "description": "From a suggest-activities job: send things to do for the family to approve: {stop_id?, items: [{name, place?, why, duration_min?, opening?: {mon: [\"09:00\",\"17:00\"] | null, ...}, ticket?: \"none\"|\"timed\"|\"sells_out\"}]}. With stop_id (the stop of an ideas or swap job) the app places each one in a free slot of that stop; opening, duration_min and ticket are facts you found, never guessed. Names already on the list (approved, suggested or rejected) are skipped. Returns {added, skipped, invalid}."
+        "description": "From a suggest-activities job: send things to do for the family to approve: {stop_id?, items: [{name, place?, why, duration_min?, opening?: {mon: [\"09:00\",\"17:00\"] | null, ...}, ticket?: \"none\"|\"timed\"|\"sells_out\", offers?: [{seller, price}]}]}. offers = where each can be booked, cheapest first, price as the seller shows it (\"€36\"): send them when you found a seller, so the person can book from the app. With stop_id (the stop of an ideas or swap job) the app places each one in a free slot of that stop; opening, duration_min and ticket are facts you found, never guessed. Names already on the list (approved, suggested or rejected) are skipped. Returns {added, skipped, invalid}."
       },
       {
         "name": "set_route",
@@ -150,6 +150,10 @@
       {
         "name": "row_booked",
         "description": "Record that a route row is booked: {row_id, booking_id} (booking_id from add_booking). The row turns done; a row in clash leaves it. Returns {ok, status}."
+      },
+      {
+        "name": "activity_booked",
+        "description": "Record that a thing to do is booked: {activity_id, booking_id} (booking_id from add_booking). It turns booked and kept; a clash on it clears. Returns {ok}."
       }
     ]
   },

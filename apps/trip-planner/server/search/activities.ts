@@ -17,6 +17,8 @@ export const SuggestionItem = z.object({
   /** Opening hours by weekday: { mon: ["09:00","17:00"] | null, ... }; a missing day is unknown. */
   opening: z.record(z.enum(["mon", "tue", "wed", "thu", "fri", "sat", "sun"]), z.tuple([z.string().regex(/^\d{2}:\d{2}$/), z.string().regex(/^\d{2}:\d{2}$/)]).nullable()).nullable().optional(),
   ticket: z.enum(["none", "timed", "sells_out"]).nullable().optional(),
+  /** Where it can be booked, cheapest first: price as the seller shows it ("€36"). */
+  offers: z.array(z.object({ seller: z.string().trim().min(1), price: z.string().trim().min(1) })).max(8).nullable().optional(),
 });
 export const SuggestionsInput = z.object({ stop_id: z.string().trim().min(1).optional(), items: z.array(z.unknown()).max(50) });
 
@@ -56,7 +58,7 @@ export async function addActivitySuggestions(kit: Db, deps: Pick<ActivityDeps, "
   for (const raw of rawItems) {
     const p = SuggestionItem.safeParse(raw);
     if (!p.success) { invalid++; continue; }
-    const { name, place, why, duration_min, opening, ticket } = p.data;
+    const { name, place, why, duration_min, opening, ticket, offers } = p.data;
     if (have.has(name.toLowerCase())) { skipped++; continue; }
     have.add(name.toLowerCase());
     let geo: { lat: number; lng: number } | null = null;
@@ -71,7 +73,7 @@ export async function addActivitySuggestions(kit: Db, deps: Pick<ActivityDeps, "
       }
     }
     const row = kit.db.insert(activities).values({ name, place: place ?? null, why, lat: geo?.lat ?? null, lng: geo?.lng ?? null, source: "agent", status: "suggested", updated_by: by,
-      duration_min: duration_min ?? null, opening: opening ? JSON.stringify(opening) : null, ticket: ticket ?? null, day: at?.day ?? null, start: at?.start ?? null, end: at?.end ?? null }).returning().get() as { id: string };
+      duration_min: duration_min ?? null, opening: opening ? JSON.stringify(opening) : null, ticket: ticket ?? null, offers: offers?.length ? JSON.stringify(offers) : null, day: at?.day ?? null, start: at?.start ?? null, end: at?.end ?? null }).returning().get() as { id: string };
     if (at) onList.push({ id: row.id, name, lat: geo?.lat ?? null, lng: geo?.lng ?? null, duration_min: duration_min ?? null, status: "suggested", ...at });
     kit.emitChange("activities", row.id, "insert", by);
     added++;

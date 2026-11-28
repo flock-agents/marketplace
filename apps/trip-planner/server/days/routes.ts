@@ -4,13 +4,17 @@ import type { Hono } from "hono";
 import { eq } from "drizzle-orm";
 import type { Kit } from "@flock/app-kit";
 import { activities } from "../search/schema";
+import { bookings } from "../db/schema";
+import { readBrief } from "../search/brief";
+import { ANSWER_DEADLINE_MIN } from "../route/routes";
+import { activityClashes } from "./clash";
 import { logChange } from "../route/ops";
 import { who } from "../route/routes";
 import { dayLines } from "./lines";
 import { placements, type Part, type Placement } from "./place";
 import { activityRows, itemsOn, otherDaysOf, stopData, stopOfDay, type ActivityRow } from "./data";
 
-export interface DaysDeps { intent?: (name: string, payload: Record<string, unknown>) => Promise<unknown> }
+export interface DaysDeps { now?: () => Date; intent?: (name: string, payload: Record<string, unknown>) => Promise<unknown> }
 
 const PARTS = new Set(["morning", "afternoon", "evening"]);
 const DATE = /^\d{4}-\d{2}-\d{2}$/, TIME = /^\d{2}:\d{2}$/;
@@ -24,7 +28,18 @@ export function choicesFor(kit: Pick<Kit, "db">, a: ActivityRow, day: string, pa
   return placements(a, day, part, itemsOn(all, day), st, s ? otherDaysOf(all, s.days, day) : []);
 }
 
+type Offer = { seller: string; price: string };
+const offersOf = (a: { offers?: unknown }): Offer[] => {
+  try { const v = a.offers ? JSON.parse(String(a.offers)) : []; return Array.isArray(v) ? v.filter((o) => o && typeof o.seller === "string" && typeof o.price === "string") : []; } catch { return []; }
+};
+/** Asked to be booked and not yet answered reads `booking`, and `no_answer` once the answer is late: worked out on read, no timers. */
+export const bookingState = (a: { booked?: string | null; booking_at?: string | null }, now: Date): "booking" | "no_answer" | null =>
+  a.booked || !a.booking_at ? null : Date.parse(a.booking_at) + ANSWER_DEADLINE_MIN * 60_000 < now.getTime() ? "no_answer" : "booking";
+
+const heading = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" });
+
 export function daysRoutes(hono: Hono<any>, kit: Kit, deps: DaysDeps = {}) {
+  const now = () => (deps.now ?? (() => new Date()))();
   const find = (id: string) => activityRows(kit).find((a) => a.id === id);
   const no = (say: string, status: 400 | 404 | 409 | 502 | 503) => ({ body: { ok: false as const, say }, status });
   const write = (id: string, patch: Record<string, unknown>, by: string) => {
@@ -39,8 +54,29 @@ export function daysRoutes(hono: Hono<any>, kit: Kit, deps: DaysDeps = {}) {
   hono.get("/api/days/:stopId", (c) => {
     const d = stopData(kit, c.req.param("stopId"));
     if (!d) return c.json(no("There is no such stop on the route.", 404).body, 404);
-    const lines = dayLines({ stopId: d.stop.id, rows: d.rows, tripStart: d.tripStart, tripEnd: d.tripEnd, stay: d.stay, activities: activityRows(kit) as any });
-    return c.json({ stop: { id: d.stop.id, place: d.stop.place, from: d.from, to: d.to }, lines });
+    const all = activityRows(kit);
+    const lines: Array<Record<string, any>> = dayLines({ stopId: d.stop.id, rows: d.rows, tripStart: d.tripStart, tripEnd: d.tripEnd, stay: d.stay, activities: all as any });
+    const clashes = activityClashes(kit);
+    const t = now();
+    const decorate = (l: Record<string, any>) => {
+      const a = all.find((x) => x.id === l.id) as any;
+      if (l.type !== "activity" || !a) return l;
+      const offers = offersOf(a), state = bookingState(a, t), clash = clashes.get(a.id);
+      return { ...l, ...(!a.booked && offers.length && { offers }), ...(state && { booking: state, ...(a.booking_seller && { booking_seller: a.booking_seller }) }), ...(a.booked && clash && { clash: true, clash_say: clash.say }) };
+    };
+    const out = lines.map(decorate);
+    // A booked thing whose day this city lost: shown at the end of the stop it was cut from, with its old date.
+    const dist = (day: string, s: { from: string; to: string }) => Math.abs(Date.parse(day) - Date.parse(day < s.from ? s.from : s.to));
+    for (const [id, cl] of clashes) {
+      const a = all.find((x) => x.id === id) as any;
+      if (!a?.booked || !a.day || !a.start || (a.day >= d.from && a.day <= d.to) || !cl.stopIds.includes(d.stop.id)) continue;
+      if (stopOfDay(kit, a.day)) continue;
+      const near = cl.stopIds.map((sid) => ({ sid, s: stopData(kit, sid) })).filter((x) => x.s).sort((x, y) => dist(a.day, x.s!) - dist(a.day, y.s!))[0];
+      if (near?.sid !== d.stop.id) continue;
+      out.push({ type: "day", id: `${d.stop.id}:gone:${a.id}`, title: heading(a.day), caption: `no longer in ${d.stop.place ?? "this stop"}` });
+      out.push(decorate({ type: "activity", id: a.id, time: a.start, ...(a.end && { end: a.end }), title: a.name, state: "set", booked: a.booked }));
+    }
+    return c.json({ stop: { id: d.stop.id, place: d.stop.place, from: d.from, to: d.to }, lines: out });
   });
 
   // Person writes: change_log only, nothing wakes the agent.
@@ -84,6 +120,53 @@ export function daysRoutes(hono: Hono<any>, kit: Kit, deps: DaysDeps = {}) {
     const free = choices.find((p) => !p.replaces && (p.day ?? body.day) === body.day);
     if (free) { apply(free); return c.json({ ok: true, start: free.start, end: free.end }); }
     return c.json({ ok: false, say: choices.length ? "That slot is taken. Pick one of these." : "Nothing fits there.", choices });
+  });
+
+  // Book a suggested or kept activity on one of its sellers: the agent books it in its own browser (the route's book).
+  hono.post("/api/activities/:id/book", async (c) => {
+    const a = find(c.req.param("id")) as any;
+    if (!a) return c.json(no("There is no such activity.", 404).body, 404);
+    const body = await readJson(c);
+    const seller = typeof body.seller === "string" ? body.seller.trim() : "";
+    const offer = offersOf(a).find((o) => o.seller.toLowerCase() === seller.toLowerCase());
+    if (!seller || !offer) return c.json(no("Pick one of the sellers shown for it.", 400).body, 400);
+    if (a.booked) return c.json(no("This is already booked.", 409).body, 409);
+    if (bookingState(a, now()) === "booking") return c.json(no("Booking in progress. The agent will ask you in the chat if it needs something.", 409).body, 409);
+    const b = readBrief(kit);
+    const refusal = await ask("book", { activity_id: a.id, what: a.name, day: a.day ?? null, start: a.start ?? null, seller: offer.seller, price: offer.price, travellers: { adults: b?.adults ?? null, children_ages: b?.children_ages ?? [] } });
+    if (refusal) return c.json(refusal.body, refusal.status as 502);
+    const w = who((n) => c.req.header(n));
+    write(a.id, { booking_at: now().toISOString(), booking_seller: offer.seller }, w.by);
+    return c.json({ ok: true, status: "booking" });
+  });
+
+  // The agent records the booking (activity_booked): booked, and kept.
+  hono.post("/api/activities/:id/booked", async (c) => {
+    const a = find(c.req.param("id")) as any;
+    if (!a) return c.json(no("There is no such activity.", 404).body, 404);
+    const body = await readJson(c);
+    const bookingId = typeof body.booking_id === "string" ? body.booking_id.trim() : "";
+    if (!bookingId) return c.json(no("booking_id is required: add the booking with add_booking first.", 400).body, 400);
+    if (!kit.db.select({ id: bookings.id }).from(bookings).where(eq(bookings.id, bookingId)).get()) return c.json(no("There is no booking with that id: add it with add_booking first, then use the booking_id it returns.", 404).body, 404);
+    // A late answer still lands; a booked one with a clash may be booked again.
+    if (!a.booking_at && !(a.booked && activityClashes(kit).has(a.id))) return c.json(no("This activity is not being booked.", 409).body, 409);
+    const b = readBrief(kit);
+    const people = (b?.adults ?? 0) + (b?.children_ages?.length ?? 0);
+    const price = offersOf(a).find((o) => o.seller === a.booking_seller)?.price;
+    const tag = [people ? `${people} ${people === 1 ? "ticket" : "tickets"}` : "Booked", price].filter(Boolean).join(" · ");
+    const w = who((n) => c.req.header(n));
+    kit.sqlite.transaction(() => { write(a.id, { status: "kept", booked: tag, booking_id: bookingId, booking_at: null }, w.by); logChange(kit, w.actor, { op: "booked", activity: a.id, name: a.name, booking_id: bookingId }, w.by); })();
+    return c.json({ ok: true });
+  });
+
+  // A booked activity that no longer fits: the agent works out what to change; nothing booked is changed here.
+  hono.post("/api/activities/:id/fix", async (c) => {
+    const a = find(c.req.param("id"));
+    if (!a) return c.json(no("There is no such activity.", 404).body, 404);
+    if (!activityClashes(kit).has(a.id)) return c.json(no("This has no clash to fix.", 409).body, 409);
+    const refusal = await ask("fix-clash", { activity_id: a.id });
+    if (refusal) return c.json(refusal.body, refusal.status as 502);
+    return c.json({ ok: true });
   });
 
   // Agent buttons.

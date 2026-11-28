@@ -90,4 +90,8 @@ export const activities = sqliteTable("activities", {
   opening: text("opening"),                             // JSON: { mon: ["09:00","17:00"] | null, ... }; missing = unknown
   ticket: text("ticket"),                               // none | timed | sells_out
   booked: text("booked"),                               // "2 tickets · €45"
+  offers: text("offers"),                               // JSON: [{ seller, price }] where it can be booked, as the agent found them
+  booking_at: text("booking_at"),                       // ISO time the person asked for it to be booked; set while the agent is booking
+  booking_seller: text("booking_seller"),
+  booking_id: text("booking_id"),                       // the booking that holds it, once booked
 });

@@ -5,6 +5,7 @@ import type { OpHandler } from "@flock/app-sdk";
 import guide from "./agent-guide.md" with { type: "text" };
 import { SEARCH_ROUTES, type Call, type Route } from "./search/ops";
 import { ROUTE_ROUTES } from "./route/ops";
+import { DAYS_ROUTES } from "./days/ops";
 
 /** Each operation: where it goes in the app's own API. */
 export const ROUTES: Record<string, Route> = {
@@ -12,6 +13,7 @@ export const ROUTES: Record<string, Route> = {
   record_status: (p) => ({ method: "POST", path: "/api/status", body: p }),
   ...SEARCH_ROUTES,
   ...ROUTE_ROUTES,
+  ...DAYS_ROUTES,
 };
 
 type Multi = (p: Record<string, unknown>, call: (c: Call) => Promise<{ status: number; body: any }>) => Promise<unknown>;

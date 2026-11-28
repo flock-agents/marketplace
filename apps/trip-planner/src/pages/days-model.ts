@@ -2,7 +2,10 @@ import type { ViewRow } from "./route-model";
 
 /** One line of a stop's timeline as GET /api/days/:stopId sends it (the kit's DayPlanItem shape). */
 export type ApiLine =
-  | { type: "activity"; id: string; time: string; end?: string; title: string; kind?: string; caption?: string; meta?: string; image?: string; state?: "set" | "suggested"; booked?: string }
+  | { type: "activity"; id: string; time: string; end?: string; title: string; kind?: string; caption?: string; meta?: string; image?: string; state?: "set" | "suggested"; booked?: string;
+    /** Where it can be booked (not yet booked). */ offers?: { seller: string; price: string }[];
+    /** The agent is booking it, or did not answer in time. */ booking?: "booking" | "no_answer";
+    /** Booked, and no longer fits the route: the server's words. */ clash?: boolean; clash_say?: string }
   | { type: "move"; id: string; text: string; icon?: string }
   | { type: "point"; id: string; time: string; text: string; icon?: string }
   | { type: "slot"; id: string; time: string; text: string }
@@ -36,4 +39,18 @@ export function slotWindow(lines: ApiLine[], slotId: string, from: string): { da
     return { day: addDays(from, days), start: l.time, end: /^Free until (\d{2}:\d{2})$/.exec(l.text)?.[1] ?? DAY_END };
   }
   return null;
+}
+
+/** What goes under an activity's card: the Book card with its sellers, "booking in progress", or nothing (no sellers, or booked). */
+export type Aside = { state: "book"; picks: { seller: string; price: string }[] } | { state: "no_answer"; picks: { seller: string; price: string }[] } | { state: "booking" };
+export function bookAside(l: ApiLine): Aside | null {
+  if (l.type !== "activity" || l.booked) return null;
+  if (l.booking === "booking") return { state: "booking" };
+  if (!l.offers?.length) return null;
+  return l.booking === "no_answer" ? { state: "no_answer", picks: l.offers } : { state: "book", picks: l.offers };
+}
+
+/** The clash words of a booked activity that no longer fits, else null. */
+export function clashOf(l: ApiLine): string | null {
+  return l.type === "activity" && l.clash ? l.clash_say || "This no longer fits the rest of the trip." : null;
 }

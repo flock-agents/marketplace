@@ -2,7 +2,8 @@ import { useState } from "react";
 import { Button, DayPlan, Empty, ErrorCard, Page, Skeleton, Tabs, kitFetch, useChat, useToast } from "../flock/ui";
 import { dMon } from "../../server/format";
 import { useApi } from "./shared";
-import { cityTabs, daysItems, slotWindow, type ApiLine } from "./days-model";
+import { BookCard } from "./BookCard";
+import { bookAside, cityTabs, clashOf, daysItems, slotWindow, type ApiLine } from "./days-model";
 import type { ViewRow } from "./route-model";
 
 interface CityDays { stop: { id: string; place: string | null; from: string; to: string }; lines: ApiLine[] }
@@ -30,11 +31,33 @@ function CityTimeline({ stopId }: { stopId: string }) {
     finally { setBusy(false); }
   };
   const where = stop.place ?? "this stop";
+  const lineOf = (id: string) => lines.find((l) => l.id === id);
 
   return (
     <DayPlan
       items={daysItems(lines)}
+      aside={(it) => {
+        const l = lineOf(it.id);
+        const a = l && bookAside(l);
+        if (!l || !a) return null;
+        if (a.state === "booking") return <p className="tp-detail tp-asking">Booking in progress. The agent will ask you in the chat if it needs something.</p>;
+        return (
+          <>
+            {a.state === "no_answer" ? <p className="tp-detail tp-asking">No answer yet.</p> : null}
+            <BookCard picks={a.picks} what={l.type === "activity" ? l.title : ""} again={a.state === "no_answer"}
+              onBook={(seller) => call(`activities/${encodeURIComponent(l.id)}/book`, { seller }, "Asked the agent to book it")} />
+          </>
+        );
+      }}
       actions={(it) => {
+        const l = lineOf(it.id);
+        const say = l && clashOf(l);
+        if (say) return (
+          <div className="tp-clash">
+            <p className="tp-detail">{say}</p>
+            <Button size="sm" variant="app" icon="sparkles" onClick={() => call(`activities/${encodeURIComponent(it.id)}/fix`, {}, "Asked the agent to fix it")}>Ask the agent to fix</Button>
+          </div>
+        );
         if (it.type === "slot") {
           const w = slotWindow(lines, it.id, stop.from);
           return (

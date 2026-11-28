@@ -1,5 +1,5 @@
 import { describe, it, expect } from "bun:test";
-import { daysItems, cityTabs, slotWindow, type ApiLine } from "../src/pages/days-model";
+import { daysItems, cityTabs, slotWindow, bookAside, clashOf, type ApiLine } from "../src/pages/days-model";
 import type { ViewRow } from "../src/pages/route-model";
 
 const r = (o: Partial<ViewRow> & { id: string; type: ViewRow["type"] }): ViewRow => ({
@@ -62,5 +62,33 @@ describe("slotWindow", () => {
   });
   it("is null for a line that is not a slot", () => {
     expect(slotWindow(lines, "d1", "2026-10-28")).toBeNull();
+  });
+});
+
+describe("bookAside", () => {
+  const act = (o: Record<string, unknown>) => ({ type: "activity", id: "a", time: "10:00", title: "Canal tour", ...o }) as ApiLine;
+  const offers = [{ seller: "Klook", price: "€38" }];
+  it("offers the Book card for an unbooked activity with sellers", () => {
+    expect(bookAside(act({ state: "suggested", offers }))).toEqual({ state: "book", picks: offers });
+  });
+  it("shows no card without offers, for a booked activity, or for a line that is not an activity", () => {
+    expect(bookAside(act({ state: "suggested" }))).toBeNull();
+    expect(bookAside(act({ state: "suggested", offers: [] }))).toBeNull();
+    expect(bookAside(act({ booked: "2 tickets · €45", offers }))).toBeNull();
+    expect(bookAside({ type: "slot", id: "s", time: "10:00", text: "Free" })).toBeNull();
+  });
+  it("says booking in progress while the agent books, without a card", () => {
+    expect(bookAside(act({ offers, booking: "booking" }))).toEqual({ state: "booking" });
+  });
+  it("offers to book again, with the sellers, when there was no answer", () => {
+    expect(bookAside(act({ offers, booking: "no_answer" }))).toEqual({ state: "no_answer", picks: offers });
+  });
+});
+
+describe("clashOf", () => {
+  it("gives the say of a booked activity's clash, else null", () => {
+    expect(clashOf({ type: "activity", id: "a", time: "10:00", title: "x", booked: "2 tickets", clash: true, clash_say: "x is booked Tue 3 Nov 10:00" } as ApiLine)).toBe("x is booked Tue 3 Nov 10:00");
+    expect(clashOf({ type: "activity", id: "a", time: "10:00", title: "x" } as ApiLine)).toBeNull();
+    expect(clashOf({ type: "activity", id: "a", time: "10:00", title: "x", clash: true } as ApiLine)).toBe("This no longer fits the rest of the trip.");
   });
 });
