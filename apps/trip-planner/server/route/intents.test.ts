@@ -36,7 +36,9 @@ const boot = async (clock = { now: new Date("2026-10-01T10:00:00Z") }) => {
   const stop = (p: string) => rows.find((r) => r.place === p)!;
   const set = (id: string, patch: Record<string, unknown>) => kit.db.update(schema.route_rows).set(patch as any).where(eq(schema.route_rows.id, id)).run();
   const status = async (id: string) => (await route()).rows.find((r) => r.id === id)!.status;
-  return { kit, ops, ctx, send, route, sent, legs, stop, set, status, clock };
+  let n = 0;
+  const booking = (kind = "stay") => (kit.db.insert(schema.bookings).values({ kind, provider: "P", ref: `R${++n}`, key: `p:r${n}`, updated_by: "app" } as any).returning().get() as { id: string }).id;
+  return { kit, ops, ctx, send, route, sent, legs, stop, set, status, clock, booking };
 };
 
 const train = (depart: string, arrive: string, price = 5000) => ({
@@ -89,7 +91,7 @@ describe("row buttons ask the agent", () => {
     expect(t.sent).toEqual([{ name: "book", payload: { row_id: leg.id, candidate_id: cand.id, seller: "regiojet", price: 4200 } }]);
     expect(await t.status(leg.id)).toBe("booking");
     // The agent records the booking on the row: it is done.
-    expect(((await t.ops.row_booked({ row_id: leg.id, booking_id: "bk9" }, t.ctx)) as any).ok).toBe(true);
+    expect(((await t.ops.row_booked({ row_id: leg.id, booking_id: t.booking("train") }, t.ctx)) as any).ok).toBe(true);
     expect(await t.status(leg.id)).toBe("done");
   });
 
@@ -116,6 +118,77 @@ describe("row buttons ask the agent", () => {
     expect(await t.status(t.legs[0].id)).toBe("searching");
   });
 
+  it("on confirm, a chosen stay still to book whose nights moved turns book and is named in recheck", async () => {
+    const t = await boot();
+    const pra = t.stop("Prague"), leg = t.legs[1];
+    t.set(pra.id, { status: "book", chosen_id: "stay-1" });
+    await t.ops.add_candidates({ row_id: leg.id, for_dates: "2026-10-31", items: [train("2026-10-30T09:00", "2026-10-30T16:00")] }, t.ctx);
+    const cand = (await t.route()).options[leg.id][0];
+    const ok = (await (await t.send("POST", `/api/route/${leg.id}/choose`, { candidate_id: cand.id })).json()) as any;
+    expect(ok.recheck).toEqual([pra.id]);
+    expect(await t.status(pra.id)).toBe("book");
+  });
+
+  it("row_booked refuses a booking id the app does not have", async () => {
+    const t = await boot();
+    const leg = t.legs[0];
+    t.set(leg.id, { status: "booking", chosen_id: "c1" });
+    const r = (await t.ops.row_booked({ row_id: leg.id, booking_id: "nope" }, t.ctx)) as any;
+    expect(r.ok).not.toBe(true);
+    expect(await t.status(leg.id)).toBe("booking");
+  });
+
+  it("a done route row with no timeline entry still counts as booked for clashes", async () => {
+    const t = await boot();
+    const bud = t.stop("Budapest"), leg = t.legs[1];
+    t.set(bud.id, { status: "done", booking_id: t.booking() });
+    await t.ops.add_candidates({ row_id: leg.id, for_dates: "2026-10-31", items: [train("2026-10-30T09:00", "2026-10-30T16:00")] }, t.ctx);
+    const cand = (await t.route()).options[leg.id][0];
+    const body = (await (await t.send("POST", `/api/route/${leg.id}/choose`, { candidate_id: cand.id })).json()) as any;
+    expect(body.needsConfirm).toBe(true);
+    expect(body.clashes.map((c: any) => c.booked.rowId)).toEqual([bud.id]);
+  });
+
+  it("after a Book gets no answer, Book can be pressed again", async () => {
+    const t = await boot();
+    const leg = t.legs[1];
+    await t.ops.add_candidates({ row_id: leg.id, for_dates: "2026-10-31", items: [train("2026-10-31T09:00", "2026-10-31T16:00", 4200)] }, t.ctx);
+    const cand = (await t.route()).options[leg.id][0];
+    await t.send("POST", `/api/route/${leg.id}/choose`, { candidate_id: cand.id });
+    await t.send("POST", `/api/route/${leg.id}/book`, { seller: "regiojet" });
+    t.clock.now = new Date("2026-10-01T10:11:00Z");
+    expect(await t.status(leg.id)).toBe("no_answer");
+    expect((await t.send("POST", `/api/route/${leg.id}/book`, { seller: "regiojet" })).status).toBe(200);
+    expect(t.sent.map((x) => x.name)).toEqual(["book", "book"]);
+    expect(await t.status(leg.id)).toBe("booking");
+    // A late answer to the first press lands too.
+    t.clock.now = new Date("2026-10-01T10:30:00Z");
+    expect(((await t.ops.row_booked({ row_id: leg.id, booking_id: t.booking("train") }, t.ctx)) as any).ok).toBe(true);
+    expect(await t.status(leg.id)).toBe("done");
+  });
+
+  it("changing a booked Prague→Amsterdam leg that clashes with the booked Canal House asks to confirm, then marks it clash", async () => {
+    const t = await boot();
+    await t.ops.set_route({ start: { place: "Home", date: "2026-10-28" }, stops: [{ place: "Prague", nights: 2 }, { place: "Amsterdam", nights: 2 }], end: { place: "Home", date: "2026-11-02" } } as any, t.ctx);
+    const rows = (await t.route()).rows;
+    const leg = rows.filter((r) => r.type === "leg")[1], ams = rows.find((r) => r.place === "Amsterdam")!;
+    // The leg was booked a day early (29 Oct) and the Canal House from that day.
+    const legBk = t.booking("train"), stayBk = t.booking();
+    t.set(leg.id, { status: "done", booking_id: legBk, depart_at: "2026-10-29T09:00", arrive_at: "2026-10-29T15:00", mode: "train" });
+    t.kit.db.insert(schema.stops).values({ day: "2026-10-29", end_day: "2026-11-01", kind: "stay", title: "Canal House", place: "Amsterdam", booking_id: stayBk, updated_by: "app" } as any).run();
+    t.set(ams.id, { status: "done", booking_id: stayBk });
+
+    const first = (await (await t.send("POST", `/api/route/${leg.id}/change`)).json()) as any;
+    expect(first.needsConfirm).toBe(true);
+    expect(first.clashes.map((c: any) => c.say)).toEqual(["Canal House is booked from Thu 29 Oct"]);
+    expect(await t.status(leg.id)).toBe("done");
+
+    expect(((await (await t.send("POST", `/api/route/${leg.id}/change`, { confirm: true })).json()) as any).ok).toBe(true);
+    const after = (await t.route()).rows;
+    expect(after.find((r) => r.id === leg.id)).toMatchObject({ status: "options", booking_id: legBk, depart_at: null });
+    expect(after.find((r) => r.id === ams.id)!.status).toBe("clash");
+  });
+
   it("choose with clashes returns them and needs confirm: true; on confirm, every clashing booked row turns clash and chosen-unbooked stays turn book", async () => {
     const t = await boot();
     const bud = t.stop("Budapest"), pra = t.stop("Prague"), leg = t.legs[1];
@@ -136,16 +209,19 @@ describe("row buttons ask the agent", () => {
 
     const ok = (await (await t.send("POST", `/api/route/${leg.id}/choose`, { candidate_id: cand.id, confirm: true })).json()) as any;
     expect(ok.ok).toBe(true);
-    expect(ok.recheck).toEqual([pra.id]);
+    expect(ok.recheck).toEqual([]);
     expect(await t.status(leg.id)).toBe("book");
     expect(await t.status(bud.id)).toBe("clash");
-    expect(await t.status(pra.id)).toBe("book");
+    expect(await t.status(pra.id)).toBe("clash");
 
     // fix sends fix-clash; the row leaves clash once the agent records it booked.
     expect((await t.send("POST", `/api/route/${bud.id}/fix`)).status).toBe(200);
     expect(t.sent).toEqual([{ name: "fix-clash", payload: { row_id: bud.id } }]);
-    await t.ops.row_booked({ row_id: bud.id, booking_id: "bk2" }, t.ctx);
+    await t.ops.row_booked({ row_id: bud.id, booking_id: t.booking() }, t.ctx);
     expect(await t.status(bud.id)).toBe("done");
+    // Prague's stay was being booked when its nights moved: it is a clash, and the agent's booking still lands.
+    expect(((await t.ops.row_booked({ row_id: pra.id, booking_id: t.booking() }, t.ctx)) as any).ok).toBe(true);
+    expect(await t.status(pra.id)).toBe("done");
   });
 
   it("change on a chosen leg returns it to options and clears its times", async () => {
