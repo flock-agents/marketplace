@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.11.0
+
+- **Offers a trip dashboard, and fills it from the calendar.** When the Family Calendar finds travel no trip covers, it wakes Butler with an offer line. Butler sends it exactly as it is, as plain text on WhatsApp (no link), once. On yes (`trip_offer_answer`), Butler asks the Flock Assistant for "a Trip Planner for <place>, <dates>, in this family group" the way the Europe trip was made; when the app exists it reads `trip_offer_events`, calls the trip app's `set_route` (start, legs, stops with nights, travellers) and one `add_booking` per booking (source `email`), and relays each reply line, an unlinked one included. On "Not now" or anything else it answers no and says nothing more. Needs Family Calendar 3.2.0 and the Trip Planner.
+- Tasks, apps and schedules are unchanged.
+
 ## 1.10.0
 
 - **Named Butler.** The template's name, the agent's default name, the catalog entry and its onboarding card say "Butler" (was "Family Butler"), so there is one butler, the family's, beside each person's Personal Assistant. The template's slug stays `family-butler`.

@@ -33,12 +33,44 @@ describe("a direct chat (Butler-first, 1.10.0)", () => {
 });
 
 describe("version", () => {
-  it("is 1.10.0 in the manifest, the changelog's newest entry and the catalog", () => {
-    expect(manifest.version).toBe("1.10.0");
-    expect(read("CHANGELOG.md")).toMatch(/^# Changelog\n\n## 1\.10\.0\n/);
+  it("is 1.11.0 in the manifest, the changelog's newest entry and the catalog", () => {
+    expect(manifest.version).toBe("1.11.0");
+    expect(read("CHANGELOG.md")).toMatch(/^# Changelog\n\n## 1\.11\.0\n/);
     const entry = catalog.items.find((i: any) => i.slug === "family-butler");
-    expect(entry.latestVersion).toBe("1.10.0");
-    expect(entry.latestTag).toBe("family-butler-v1.10.0");
+    expect(entry.latestVersion).toBe("1.11.0");
+    expect(entry.latestTag).toBe("family-butler-v1.11.0");
+  });
+});
+
+describe("trips from the calendar", () => {
+  const soul = read("SOUL.md");
+  const section = soul.split("## Trips from the calendar")[1]?.split("\n---")[0] ?? "";
+  it("the SOUL has the section, naming the offer ops and the trip app's ops", () => {
+    expect(section).not.toBe("");
+    for (const op of ["trip_offer_answer", "trip_offer_events", "set_route", "add_booking"]) expect(section).toContain(op);
+  });
+  it("sends each offer line as it is, plain text, asked once", () => {
+    expect(section).toContain("exactly as it is");
+    expect(section).toContain("plain text");
+    expect(section).toContain("Never ask twice");
+  });
+  it("yes: answers yes, asks the Flock Assistant for the Trip Planner in the family group, then fills it", () => {
+    expect(section).toContain("`trip_offer_answer` with yes");
+    expect(section).toContain('"a Trip Planner for <place>, <dates>, in this family group"');
+    expect(section).toContain("source `email`");
+    expect(section).toContain("unlinked");
+  });
+  it("Not now or anything else: answers no and says nothing more", () => {
+    expect(section).toContain("`trip_offer_answer` with no");
+    expect(section).toContain("say nothing more");
+  });
+  it("never sends a link on WhatsApp", () => {
+    expect(section).toContain("no link");
+    expect(section).not.toMatch(/send (them |the family )?(a |the )?link/i);
+  });
+  it("README and CHANGELOG say so", () => {
+    expect(read("README.md")).toContain("trip dashboard");
+    expect(read("CHANGELOG.md")).toContain("Trip Planner");
   });
 });
 

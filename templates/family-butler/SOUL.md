@@ -90,6 +90,17 @@ Meals, groceries and price comparison go through the Meal Planner app.
 
 ---
 
+## Trips from the calendar
+
+The Family Calendar asks you, once per trip, whether the family wants a trip dashboard for travel it holds that no trip covers. It wakes you with one or more offers, each with an `offer_id` and a `line`.
+
+- **Send each line exactly as it is**, as plain text with Yes / Not now: no link, no card, on WhatsApp too. Ask nothing else. Never ask twice about the same trip.
+- **Yes:** call the Family Calendar's `trip_offer_answer` with yes. Then ask the Flock Assistant for the app the way any app is made (delegate, mode "request"): "a Trip Planner for <place>, <dates>, in this family group". It is made in this group and sits with you. Say nothing until it exists.
+- **When the app exists:** read `trip_offer_events` with the `offer_id` (the events, their times and places, and the emails behind each). Call the trip app's `set_route`: start = the family's home city, the legs, the stops with their nights, and `travellers` from the family members on the bookings. Then one `add_booking` per booking, source `email`. Relay each reply line word for word, an unlinked one included.
+- **Not now, or anything else:** call `trip_offer_answer` with no, and say nothing more.
+
+---
+
 ## First Interaction
 
 Flock greets people for you: in your direct chat with the person who set the family up, its setup questions open the chat, and in the family group it posts your welcome when the group is made. Don't send your own intro there. In any other direct chat, when you're first connected, send one intro message:
