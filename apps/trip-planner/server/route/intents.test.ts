@@ -120,6 +120,27 @@ describe("row buttons ask the agent", () => {
     expect(rows.every((r) => r.state !== "new")).toBe(true);
   });
 
+  it("adding options keeps the family's verdicts, and dropped options are not listed", async () => {
+    const t = await boot();
+    const leg = t.legs[1];
+    const o = (dep: string, price: number) => train(`2026-10-31T${dep}`, "2026-10-31T16:00", price);
+    await t.ops.add_candidates({ row_id: leg.id, for_dates: "2026-10-31", items: [o("09:00", 4200), o("10:00", 4300)] }, t.ctx);
+    const rows = () => t.kit.db.select().from(schema.candidates).where(eq(schema.candidates.row_id, leg.id)).orderBy(schema.candidates.created_at).all() as any[];
+    const [a, b] = rows();
+    t.kit.db.update(schema.candidates).set({ state: "shortlisted" }).where(eq(schema.candidates.id, a.id)).run();
+    t.kit.db.update(schema.candidates).set({ state: "rejected" }).where(eq(schema.candidates.id, b.id)).run();
+    await t.ops.add_candidates({ row_id: leg.id, for_dates: "2026-10-31", items: [o("11:00", 4000), o("12:00", 4100)] }, t.ctx);
+    const now = new Map(rows().map((r) => [r.id, r.state]));
+    expect(now.get(a.id)).toBe("shortlisted");
+    expect(now.get(b.id)).toBe("rejected");
+    expect(now.size).toBe(4);
+    const dropped = rows().find((r) => r.id !== a.id && r.id !== b.id)!;
+    t.kit.db.update(schema.candidates).set({ state: "dropped" }).where(eq(schema.candidates.id, dropped.id)).run();
+    const listed = (await t.route()).options[leg.id].map((x: any) => x.id);
+    expect(listed).not.toContain(dropped.id);
+    expect(listed).toContain(a.id);
+  });
+
   it("a row past its deadline reads no_answer on GET /api/route", async () => {
     const t = await boot();
     await t.send("POST", `/api/route/${t.legs[0].id}/find`);

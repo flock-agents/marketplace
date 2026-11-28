@@ -325,7 +325,10 @@ export async function addRowOptions(kit: K, deps: Pick<SearchDeps, "model">, inp
   const b = briefForRow(kit as Pick<Kit, "db">, input.row_id);
   if (!b) return;
   const rows = (kit.db.select().from(candidates).where(and(eq(candidates.row_id, input.row_id), eq(candidates.for_dates, input.for_dates))).all() as any[])
-    .map((r): CandidateRow => ({ ...r, offers: parse(r.offers, []), photos: cleanPhotos(parse(r.photos, [])), recent_reviews: parse(r.recent_reviews, []), trip: parse(r.trip, null), labels: [], state: "new", reason: null, rank: null, why: null, scores: null }));
+    .map((r): CandidateRow & { was?: string } => ({ ...r, offers: parse(r.offers, []), photos: cleanPhotos(parse(r.photos, [])), recent_reviews: parse(r.recent_reviews, []), trip: parse(r.trip, null), labels: [], state: "new", was: r.state, reason: null, rank: null, why: null, scores: null }));
+  // Only the app's own verdicts are redone: an option the family shortlisted, rejected or was shown keeps its state.
+  const kept = rows.filter((r) => ["new", "finalist", "dropped"].includes(String((r as any).was)));
+  rows.splice(0, rows.length, ...kept);
   const stayRow = b.row_type === "stop";
   const rejected = new Set((kit.db.select({ key: rejections.key }).from(rejections).where(inArray(rejections.kind, stayRow ? ["stay"] : ["flight", "train"])).all() as { key: string }[]).map((r) => r.key));
   const { passed, dropped } = applyFilters(rows, b as any, rejected, nightsOf(b as any));

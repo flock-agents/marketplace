@@ -72,7 +72,7 @@ const parse = <T>(s: unknown, fallback: T): T => { try { return s == null ? fall
 
 function rowOptions(kit: Kit): Record<string, Option[]> {
   const out: Record<string, Option[]> = {};
-  const all = kit.db.select().from(candidates).where(isNotNull(candidates.row_id)).orderBy(sql`rowid`).all() as any[];
+  const all = kit.db.select().from(candidates).where(and(isNotNull(candidates.row_id), ne(candidates.state, "dropped"))).orderBy(sql`rowid`).all() as any[];
   for (const c of all) (out[c.row_id] ??= []).push({ id: c.id, kind: c.kind, name: c.name, offers: parse(c.offers, []), trip: parse(c.trip, null), for_dates: c.for_dates, stale: !!c.stale });
   return out;
 }
