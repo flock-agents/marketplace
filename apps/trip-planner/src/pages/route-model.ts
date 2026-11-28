@@ -1,6 +1,6 @@
 import type { RouteItem, RouteStatus } from "../flock/ui";
 import { dMon, hhmm } from "../../server/format";
-import type { RouteRow, RowStatus } from "../../server/route/types";
+import type { RouteRow } from "../../server/route/types";
 
 /** A row as GET /api/route returns it. */
 export type ViewRow = RouteRow & { clash_say?: string };
@@ -11,22 +11,41 @@ export interface ViewOption {
   trip: { depart_at?: string; arrive_at?: string; duration_min?: number } | null; for_dates: string | null; stale: boolean; chips?: string[]; chip_kinds?: ("nights" | "clash" | "warning")[];
 }
 
-const WORD: Record<RowStatus, [RouteStatus, string | undefined]> = {
-  todo: ["todo", "to choose"], searching: ["todo", "to choose"], options: ["todo", "to choose"],
-  book: ["book", "to book"], booking: ["book", "to book"], done: ["done", undefined], later: ["later", "stay after the leg"],
-  clash: ["todo", "clash"], no_answer: ["todo", "no answer yet"],
-};
-
-/** The one status a row shows, and its words (a stay's own to-choose reads "stay to choose"). */
-export function statusWord(row: ViewRow): { status: RouteStatus; text?: string } {
-  const [status, text] = WORD[row.status];
-  if (row.type === "stop" && row.status !== "later" && text === "to choose") return { status, text: "stay to choose" };
-  return text === undefined ? { status } : { status, text };
+/** Where the page opens, and the one row that reads amber: the first leg still to choose, else the first stay still to choose
+ *  (a stay is choosable once both its legs are chosen; until then the server sends it as later). A row waiting on the agent
+ *  (searching, no answer) is not the person's next decision. */
+export function firstOpen(rows: ViewRow[]): string | null {
+  const open = (r: ViewRow) => r.status === "todo" || r.status === "options";
+  return (rows.find((r) => r.type === "leg" && open(r)) ?? rows.find((r) => r.type === "stop" && open(r)))?.id ?? null;
 }
 
-/** Where the page opens: the first leg still to choose, else the first stay still to choose. */
-export function firstOpen(rows: ViewRow[]): string | null {
-  return (rows.find((r) => r.type === "leg" && r.status === "todo") ?? rows.find((r) => r.type === "stop" && r.status === "todo"))?.id ?? null;
+/**
+ * The one status a row shows, and its words (owner 2026-11-28): only the next decision reads amber "to choose" ("stay to
+ * choose" for a stay); any other row still to choose reads grey ("later" for a leg, "stay to choose" for a stay); a stay
+ * waiting on its legs shows no status; to book is blue, done a tick; a clash keeps its own amber; a row waiting on the agent
+ * says so in grey.
+ */
+export function statusWord(row: ViewRow, next: string | null = null): { status: RouteStatus; text?: string } {
+  const isNext = row.id === next;
+  switch (row.status) {
+    case "todo": case "options":
+      if (row.type === "stop") return { status: isNext ? "todo" : "later", text: "stay to choose" };
+      return isNext ? { status: "todo", text: "to choose" } : { status: "later", text: "later" };
+    case "searching": return { status: "later", text: "searching" };
+    case "no_answer": return { status: "later", text: "no answer yet" };
+    case "book": case "booking": return { status: "book", text: "to book" };
+    case "done": return { status: "done" };
+    case "clash": return { status: "todo", text: "clash" };
+    case "later": return { status: "later", text: "" };
+  }
+}
+
+/** The day a leg travels: the day the stop before it ends, or the trip's first day for the first leg. */
+export function legDate(rows: ViewRow[], i: number, stops: StopSpans): string | undefined {
+  const prev = rows.slice(0, i).reverse().find((r) => r.type === "stop");
+  if (prev) return stops[prev.id]?.to;
+  const first = rows.find((r) => r.type === "stop");
+  return first ? stops[first.id]?.from : undefined;
 }
 
 const MODE_WORD = { fly: "Fly", train: "Train", bus: "Bus", drive: "Drive", ferry: "Ferry", walk: "Walk" } as const;
@@ -38,32 +57,35 @@ const duration = (min: number) => { const h = Math.floor(min / 60), m = Math.rou
 
 export function routeItems(rows: ViewRow[], stops: StopSpans, options: Record<string, ViewOption[]> = {}): RouteItem[] {
   const spans = rows.filter((r) => r.type === "stop").map((r) => stops[r.id]).filter(Boolean);
+  const next = firstOpen(rows);
   let n = 0;
   return rows.map((r, i): RouteItem => {
     if (r.type === "start" || r.type === "end") {
       const day = r.type === "start" ? spans[0]?.from : spans[spans.length - 1]?.to;
       return { type: "end", id: r.id, title: r.place ?? "", ...(day && { caption: dMon(day) }) };
     }
-    const w = statusWord(r);
+    const w = statusWord(r, next);
     if (r.type === "stop") {
       const s = stops[r.id];
       const caption = s ? `${nightsWord(s.nights)} · ${range(s.from, s.to)}` : r.nights != null ? nightsWord(r.nights) : "";
-      return { type: "stop", id: r.id, n: ++n, title: r.place ?? "", caption, status: w.status, ...(w.text && { statusText: w.text }) };
+      return { type: "stop", id: r.id, n: ++n, title: r.place ?? "", caption, status: w.status, ...(w.text !== undefined && { statusText: w.text }) };
     }
     const chosen = r.mode && r.depart_at && r.arrive_at;
     // How long it takes when the chosen option says so (local times cross time zones), else its local times.
     const mins = (options[r.id] ?? []).find((o) => o.id === r.chosen_id)?.trip?.duration_min;
-    const title = !chosen ? `${rows[i - 1]?.place ?? ""} → ${rows[i + 1]?.place ?? ""}`
+    const day = legDate(rows, i, stops);
+    const title = !chosen ? `${rows[i - 1]?.place ?? ""} → ${rows[i + 1]?.place ?? ""}${day ? ` · ${dMon(day)}` : ""}`
       : typeof mins === "number" && mins > 0 ? `${MODE_WORD[r.mode!]} · ${duration(mins)}`
       : `${MODE_WORD[r.mode!]} · ${hhmm(r.depart_at!)} → ${hhmm(r.arrive_at!)}`;
-    return { type: "leg", id: r.id, ...(r.mode && { mode: r.mode }), title, status: w.status, ...(w.text && { statusText: w.text }) };
+    // The mode's icon marks a leg once it is chosen; before that the rail shows a plain dot.
+    const picked = r.status === "book" || r.status === "booking" || r.status === "done" || r.status === "clash";
+    return { type: "leg", id: r.id, ...(picked && r.mode && { mode: r.mode }), title, status: w.status, ...(w.text !== undefined && { statusText: w.text }) };
   });
 }
 
-/** The trip's nights, one segment per stop; drafted (dashed) while a leg beside it is still to be chosen. */
+/** The trip's nights, one segment per stop: solid for a planned city, dashed (draft) only for a stop with no nights planned yet. */
 export function nightsBar(rows: ViewRow[], stops: StopSpans): { id: string; city: string; n: number; draft: boolean }[] {
-  const open = (r?: ViewRow) => !!r && r.type === "leg" && r.status !== "done" && r.status !== "book" && r.status !== "booking";
-  return rows.flatMap((r, i) => r.type === "stop" ? [{ id: r.id, city: r.place ?? "", n: stops[r.id]?.nights ?? r.nights ?? 0, draft: open(rows[i - 1]) || open(rows[i + 1]) }] : []);
+  return rows.flatMap((r) => r.type === "stop" ? [{ id: r.id, city: r.place ?? "", n: stops[r.id]?.nights ?? r.nights ?? 0, draft: r.nights == null && !stops[r.id] }] : []);
 }
 
 const rupees = (n: number) => `₹${Math.round(n).toLocaleString("en-IN")}`;

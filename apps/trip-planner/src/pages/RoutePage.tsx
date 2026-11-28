@@ -3,7 +3,7 @@ import { BookCard } from "./BookCard";
 import { BigCard, Button, ErrorCard, Page, Route, Skeleton, kitFetch, useChat } from "../flock/ui";
 import { dMon } from "../../server/format";
 import { useApi } from "./shared";
-import { clashChipCount, clashLine, confirmLead, confirmLines, findAsk as findAskOf, firstOpen, nightsBar, noAnswerAsk, noSellersAsk, routeItems, sellerPicks, splitOptions, type NeedsYes, type StopSpans, type ViewOption, type ViewRow } from "./route-model";
+import { clashChipCount, clashLine, confirmLead, confirmLines, findAsk as findAskOf, firstOpen, legDate, nightsBar, noAnswerAsk, noSellersAsk, routeItems, sellerPicks, splitOptions, type NeedsYes, type StopSpans, type ViewOption, type ViewRow } from "./route-model";
 
 interface RouteData { rows: ViewRow[]; stops: StopSpans; options: Record<string, ViewOption[]> }
 /** What one row button's call said: done, or the person's confirm is needed first. */
@@ -92,8 +92,7 @@ export function RoutePage() {
     const oldCards = stale.length ? <div className="tp-options">{stale.map((o) => card(o))}</div> : null;
     const isLeg = row.type === "leg";
     const stay = stops[row.id];
-    const prevStop = rows.slice(0, i).reverse().find((r) => r.type === "stop");
-    const date = isLeg ? (prevStop ? stops[prevStop.id]?.to : spans[0]?.from) : undefined;
+    const date = isLeg ? legDate(rows, i, stops) : undefined;
     const findAsk = findAskOf({ isLeg, date, people, stay });
     const what = chosen ? `${chosen.name ?? row.place ?? ""} · ${optionCaption(chosen)}` : "";
     const find = () => act(row.id, "find", {});

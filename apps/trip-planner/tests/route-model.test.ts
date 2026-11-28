@@ -1,5 +1,5 @@
 import { describe, it, expect } from "bun:test";
-import { routeItems, statusWord, firstOpen, nightsBar, sellerPicks, type ViewRow } from "../src/pages/route-model";
+import { routeItems, statusWord, firstOpen, legDate, nightsBar, sellerPicks, type ViewRow } from "../src/pages/route-model";
 
 const r = (o: Partial<ViewRow> & { id: string; type: ViewRow["type"] }): ViewRow => ({
   seq: 0, place: null, nights: null, depart_at: null, arrive_at: null, mode: null, status: "todo", chosen_id: null, booking_id: null, ...o,
@@ -14,23 +14,36 @@ const rows: ViewRow[] = [
   r({ id: "z", type: "end", place: "Bengaluru" }),
 ];
 
-describe("statusWord", () => {
-  it("maps each status to the words fixed by the owner", () => {
-    expect(statusWord(r({ id: "l", type: "leg", status: "todo" }))).toEqual({ status: "todo", text: "to choose" });
-    expect(statusWord(r({ id: "s", type: "stop", status: "todo" }))).toEqual({ status: "todo", text: "stay to choose" });
-    expect(statusWord(r({ id: "l", type: "leg", status: "searching" })).status).toBe("todo");
-    expect(statusWord(r({ id: "l", type: "leg", status: "options" })).status).toBe("todo");
+describe("statusWord (owner 2026-11-28: one amber row, the next decision)", () => {
+  it("the next decision reads amber to choose; any other row still to choose reads grey", () => {
+    expect(statusWord(r({ id: "l", type: "leg", status: "todo" }), "l")).toEqual({ status: "todo", text: "to choose" });
+    expect(statusWord(r({ id: "l", type: "leg", status: "options" }), "l")).toEqual({ status: "todo", text: "to choose" });
+    expect(statusWord(r({ id: "l", type: "leg", status: "todo" }), "x")).toEqual({ status: "later", text: "later" });
+    expect(statusWord(r({ id: "l", type: "leg", status: "options" }))).toEqual({ status: "later", text: "later" });
+    expect(statusWord(r({ id: "s", type: "stop", status: "todo" }), "s")).toEqual({ status: "todo", text: "stay to choose" });
+    expect(statusWord(r({ id: "s", type: "stop", status: "todo" }), "l")).toEqual({ status: "later", text: "stay to choose" });
+  });
+  it("a stay waiting on its legs shows no status", () => {
+    expect(statusWord(r({ id: "s", type: "stop", status: "later" }))).toEqual({ status: "later", text: "" });
+  });
+  it("rows waiting on the agent say so in grey; to book is blue, done a tick, a clash its own amber", () => {
+    expect(statusWord(r({ id: "l", type: "leg", status: "searching" }), "l")).toEqual({ status: "later", text: "searching" });
+    expect(statusWord(r({ id: "l", type: "leg", status: "no_answer" }), "l")).toEqual({ status: "later", text: "no answer yet" });
     expect(statusWord(r({ id: "l", type: "leg", status: "book" }))).toEqual({ status: "book", text: "to book" });
     expect(statusWord(r({ id: "l", type: "leg", status: "booking" }))).toEqual({ status: "book", text: "to book" });
-    expect(statusWord(r({ id: "l", type: "leg", status: "done" })).status).toBe("done");
-    expect(statusWord(r({ id: "s", type: "stop", status: "later" }))).toEqual({ status: "later", text: "stay after the leg" });
+    expect(statusWord(r({ id: "l", type: "leg", status: "done" }))).toEqual({ status: "done" });
     expect(statusWord(r({ id: "l", type: "leg", status: "clash" }))).toEqual({ status: "todo", text: "clash" });
-    expect(statusWord(r({ id: "l", type: "leg", status: "no_answer" }))).toEqual({ status: "todo", text: "no answer yet" });
   });
 });
 
 describe("firstOpen", () => {
   it("is the first leg still to choose", () => expect(firstOpen(rows)).toBe("l2"));
+  it("counts a leg with options not yet chosen", () => expect(firstOpen(rows.map((x) => (x.id === "l2" ? { ...x, status: "options" as const } : x)))).toBe("l2"));
+  it("skips a leg waiting on the agent", () => {
+    const more = [...rows.slice(0, 5), r({ id: "l3", type: "leg", status: "todo" }), rows[5]];
+    expect(firstOpen(more.map((x) => (x.id === "l2" ? { ...x, status: "no_answer" as const } : x)))).toBe("l3");
+    expect(firstOpen(more.map((x) => (x.id === "l2" ? { ...x, status: "searching" as const } : x)))).toBe("l3");
+  });
   it("falls back to the first stay still to choose", () => {
     const done = rows.map((x) => (x.id === "l2" ? { ...x, status: "done" as const } : x.id === "s2" ? { ...x, status: "todo" as const } : x));
     expect(firstOpen(done)).toBe("s2");
@@ -45,19 +58,48 @@ describe("routeItems", () => {
     expect(items[0]).toMatchObject({ title: "Bengaluru", caption: "28 Oct" });
     expect(items[5]).toMatchObject({ caption: "3 Nov" });
   });
-  it("a chosen leg shows how it travels and its times (local, so no duration); an open one its two places", () => {
+  it("a chosen leg shows how it travels and its times (local, so no duration); an open one its two places and its date", () => {
     expect(items[1]).toMatchObject({ mode: "fly", title: "Fly · 03:55 → 15:20", status: "done" });
-    expect(items[3]).toMatchObject({ title: "Budapest → Prague", status: "todo", statusText: "to choose" });
+    expect(items[3]).toMatchObject({ title: "Budapest → Prague · 31 Oct", status: "todo", statusText: "to choose" });
+    expect(items[3]).not.toHaveProperty("mode");
   });
-  it("a stop shows its nights and dates", () => {
+  it("a stop shows its nights and dates; one waiting on its legs no status", () => {
     expect(items[2]).toMatchObject({ n: 1, title: "Budapest", caption: "3 nights · 28 – 31 Oct", status: "done" });
-    expect(items[4]).toMatchObject({ n: 2, status: "later", statusText: "stay after the leg" });
+    expect(items[4]).toMatchObject({ n: 2, status: "later", statusText: "" });
+  });
+  it("exactly one row reads amber to choose, the one the page opens", () => {
+    // The Europe sample: every leg still to choose, every stay waiting on its legs.
+    const all: ViewRow[] = [
+      r({ id: "a", type: "start", place: "Bangalore" }),
+      r({ id: "l1", type: "leg" }), r({ id: "s1", type: "stop", place: "Budapest", nights: 3, status: "later" }),
+      r({ id: "l2", type: "leg" }), r({ id: "s2", type: "stop", place: "Prague", nights: 3, status: "later" }),
+      r({ id: "l3", type: "leg", mode: "train" }), r({ id: "z", type: "end", place: "Bangalore" }),
+    ];
+    const its = routeItems(all, stops);
+    const amber = its.filter((i) => i.type !== "end" && i.status === "todo");
+    expect(amber.map((i) => i.id)).toEqual([firstOpen(all)!]);
+    expect(its[1]).toMatchObject({ title: "Bangalore → Budapest · 28 Oct", status: "todo", statusText: "to choose" });
+    expect(its[3]).toMatchObject({ title: "Budapest → Prague · 31 Oct", status: "later", statusText: "later" });
+    expect(its[5]).toMatchObject({ status: "later", statusText: "later" });
+    expect(its[5]).not.toHaveProperty("mode"); // a mode is drawn only once the leg is chosen
+    expect(its[2]).toMatchObject({ status: "later", statusText: "" });
+  });
+});
+
+describe("legDate", () => {
+  it("is the day the stop before ends, or the trip's first day for the first leg", () => {
+    expect(legDate(rows, 1, stops)).toBe("2026-10-28");
+    expect(legDate(rows, 3, stops)).toBe("2026-10-31");
   });
 });
 
 describe("nightsBar", () => {
-  it("one segment per stop, drafted while a leg beside it is unchosen", () => {
-    expect(nightsBar(rows, stops)).toEqual([{ id: "s1", city: "Budapest", n: 3, draft: true }, { id: "s2", city: "Prague", n: 3, draft: true }]);
+  it("one solid segment per planned city", () => {
+    expect(nightsBar(rows, stops)).toEqual([{ id: "s1", city: "Budapest", n: 3, draft: false }, { id: "s2", city: "Prague", n: 3, draft: false }]);
+  });
+  it("a stop with no nights planned yet is a draft", () => {
+    const draft = [...rows.slice(0, 5), r({ id: "s3", type: "stop", place: "Vienna" }), rows[5]];
+    expect(nightsBar(draft, stops)[2]).toEqual({ id: "s3", city: "Vienna", n: 0, draft: true });
   });
 });
 
