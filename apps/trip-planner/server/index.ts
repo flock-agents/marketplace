@@ -6,6 +6,7 @@ import { mountRoutes, resolveInBackground } from "./routes";
 import { SOON_ROUTINE, WATCH_ROUTINE, soonRoutine, watchRoutine } from "./watch";
 import { searchRoutes, type SearchDeps } from "./search/routes";
 import { routeRoutes } from "./route/routes";
+import { daysRoutes } from "./days/routes";
 import { finishDueRuns } from "./search/gather";
 import * as schema from "./db/schema";
 import { seed } from "./db/seed";
@@ -28,6 +29,7 @@ const searchDeps: SearchDeps = {
 };
 searchRoutes(flock.hono, kit, searchDeps);
 routeRoutes(flock.hono, kit, { intent: searchDeps.intent, now: searchDeps.now, model: searchDeps.model });
+daysRoutes(flock.hono, kit, { intent: searchDeps.intent });
 // Runs whose site jobs went quiet still finish at their deadline.
 const sweep = setInterval(() => { finishDueRuns(kit, searchDeps).catch((e) => console.error("[search] finishing runs failed:", e)); }, 5 * 60_000);
 sweep.unref?.();

@@ -92,7 +92,7 @@ export function mountActivityRoutes(hono: Hono<any>, kit: Kit, deps: SearchDeps)
     const body = await readJson(c);
     const parsed = SuggestionsInput.safeParse(body);
     if (!parsed.success) return c.json({ ok: false, say: "Send {items: [{name, place?, why}]} as JSON." }, 400);
-    const res = await addActivitySuggestions(kit, deps, parsed.data.items, by((n) => c.req.header(n)));
+    const res = await addActivitySuggestions(kit, deps, parsed.data.items, by((n) => c.req.header(n)), parsed.data.stop_id);
     return c.json({ ok: true, ...res });
   });
 }

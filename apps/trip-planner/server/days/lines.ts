@@ -58,6 +58,7 @@ export function dayLines(inp: DayLinesInput): DayLine[] {
   const legIn = list[i - 1]?.type === "leg" ? list[i - 1] : null;
   const legOut = list[i + 1]?.type === "leg" ? list[i + 1] : null;
   const stayName = inp.stay?.name ?? list[i].place ?? "the stay";
+  const stayPt: Point | null = inp.stay?.lat != null && inp.stay?.lng != null ? { lat: inp.stay.lat, lng: inp.stay.lng } : null;
   const out: DayLine[] = [];
   let n = 0;
   const id = (p: string) => `${inp.stopId}:${p}:${n++}`;
@@ -92,11 +93,18 @@ export function dayLines(inp: DayLinesInput): DayLine[] {
         out.push({ type: "slot", id: id("slot"), time: fromMin(prevEnd), text: `Free until ${fromMin(ev.at)}` });
       }
       const isAct = ev.line.type === "activity";
-      if (isAct && prevAct?.point && ev.point) out.push({ type: "move", id: id("move"), text: travelLine(prevAct.point, ev.point).text });
+      // Between two activities; from the stay to the first one; from the last one back to the stay (check-out, departure).
+      if (isAct && ev.point) {
+        const from = prevAct ? prevAct.point : stayPt;
+        if (from) out.push({ type: "move", id: id("move"), text: travelLine(from, ev.point).text });
+      } else if (ev.line.type === "point" && /^(Check out|Depart)/.test(ev.line.text) && prevAct?.point && stayPt) {
+        out.push({ type: "move", id: id("move"), text: travelLine(prevAct.point, stayPt).text });
+      }
       out.push(ev.line);
       prevEnd = ev.end ?? ev.at;
       prevAct = isAct ? ev : null;
     }
+    if (prevAct?.point && stayPt && !last) out.push({ type: "move", id: id("move"), text: travelLine(prevAct.point, stayPt).text });
     if (!events.length) out.push({ type: "slot", id: id("slot"), time: fromMin(DAY_START), text: "Free day" });
     else if (!last && prevEnd != null && DAY_END - prevEnd >= GAP_MIN) out.push({ type: "slot", id: id("slot"), time: fromMin(prevEnd), text: "Free evening" });
   }

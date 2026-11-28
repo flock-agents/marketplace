@@ -7,7 +7,7 @@ import { nextStatus, blockedStay } from "./state";
 import { consequences, optionChips, type Booked, type Consequence } from "./deps";
 import type { RouteMode, RouteRow, RowEvent, RowStatus } from "./types";
 import { route_rows, stops as bookedStops, bookings } from "../db/schema";
-import { candidates } from "../search/schema";
+import { candidates, activities } from "../search/schema";
 import { SiteItem, addRowOptions } from "../search/gather";
 import type { CandidateInput } from "../search/types";
 import { readBrief } from "../search/brief";
@@ -29,7 +29,7 @@ export const ANSWER_DEADLINE_MIN = 10;
 type Option = { id: string; kind: string; name: string | null; offers: { site: string; price_total: number; url: string }[]; trip: any; for_dates: string | null; stale: boolean };
 
 /** Who wrote: an agent op carries x-flock-agent (agentOps.ts); anything else is the person. */
-const who = (get: (n: string) => string | undefined): { actor: "person" | "agent"; by: string } => {
+export const who = (get: (n: string) => string | undefined): { actor: "person" | "agent"; by: string } => {
   const a = get("x-flock-agent")?.trim(); if (a) return { actor: "agent", by: `agent:${a}` };
   const u = get("x-flock-user")?.trim();
   return { actor: "person", by: u ? `user:${u}` : "app" };
@@ -42,7 +42,7 @@ const effective = (r: RouteRow, now: Date): RouteRow =>
   (r.status === "searching" || r.status === "booking") && r.deadline_at && Date.parse(r.deadline_at) < now.getTime() ? { ...r, status: nextStatus(r, { kind: "timeout" }, { currentDates: "" }) } : r;
 
 /** Everything booked on the trip, from the bookings' timeline entries; each linked to the route row holding its booking. */
-function bookedItems(kit: Kit, rows: RouteRow[]): Booked[] {
+export function bookedItems(kit: Kit, rows: RouteRow[]): Booked[] {
   const entries = kit.db.select().from(bookedStops).where(and(isNotNull(bookedStops.booking_id), ne(bookedStops.status, "cancelled"))).all() as any[];
   const fromTimeline = entries.flatMap((e): Booked[] => {
     const kind = e.kind === "stay" ? "stay" : e.kind === "activity" ? "activity" : e.kind === "flight" || e.kind === "train" || e.kind === "transit" ? "leg" : null;
@@ -65,7 +65,13 @@ function bookedItems(kit: Kit, rows: RouteRow[]): Booked[] {
     const d = spans[r.id];
     return r.type === "stop" && d ? [{ id: r.id, kind: "stay", rowId: r.id, from: d.from, to: d.to, place: r.place ?? "", label: `The stay in ${r.place}` }] : [];
   });
-  return [...fromTimeline, ...fromRows];
+  // An activity with a booked value counts at its own day and times, tied to the stop whose days hold it.
+  const fromActivities = (kit.db.select().from(activities).where(isNotNull(activities.booked)).all() as any[]).flatMap((a): Booked[] => {
+    if (!a.day || a.status === "rejected") return [];
+    const stop = rows.find((r) => r.type === "stop" && spans[r.id] && a.day >= spans[r.id].from && a.day <= spans[r.id].to);
+    return [{ id: a.id, kind: "activity", rowId: stop?.id ?? null, from: a.start ? `${a.day}T${a.start}` : a.day, to: a.end ? `${a.day}T${a.end}` : a.start ? `${a.day}T${a.start}` : a.day, place: stop?.place ?? a.place ?? "", label: a.name }];
+  });
+  return [...fromTimeline, ...fromRows, ...fromActivities];
 }
 
 const parse = <T>(s: unknown, fallback: T): T => { try { return s == null ? fallback : JSON.parse(String(s)); } catch { return fallback; } };

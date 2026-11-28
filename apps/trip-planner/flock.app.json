@@ -95,12 +95,12 @@
       {
         "name": "ideas",
         "description": "Suggest things to do for one stop and day.",
-        "instructions": "Suggest a few things to do at stop_id on day between start and end (HH:MM), fitting what the family likes. Send them with suggest_activities. One short line at most."
+        "instructions": "Suggest a few things to do at stop_id on day between start and end (HH:MM), fitting what the family likes. Send them with suggest_activities, passing stop_id. One short line at most."
       },
       {
         "name": "swap",
         "description": "Suggest something else in place of one planned activity.",
-        "instructions": "Suggest two or three other things to do in place of activity_id, at the same place and time of day. Send them with suggest_activities. One short line at most."
+        "instructions": "Suggest two or three other things to do in place of activity_id, at the same place and time of day. Send them with suggest_activities, passing stop_id when the payload has it. One short line at most."
       },
       {
         "name": "fit-in",
@@ -135,7 +135,7 @@
       },
       {
         "name": "suggest_activities",
-        "description": "From a suggest-activities job: send things to do for the family to approve: {items: [{name, place?, why}]}. Names already on the list (approved, suggested or rejected) are skipped. Returns {added, skipped, invalid}."
+        "description": "From a suggest-activities job: send things to do for the family to approve: {stop_id?, items: [{name, place?, why, duration_min?, opening?: {mon: [\"09:00\",\"17:00\"] | null, ...}, ticket?: \"none\"|\"timed\"|\"sells_out\"}]}. With stop_id (the stop of an ideas or swap job) the app places each one in a free slot of that stop; opening, duration_min and ticket are facts you found, never guessed. Names already on the list (approved, suggested or rejected) are skipped. Returns {added, skipped, invalid}."
       },
       {
         "name": "set_route",

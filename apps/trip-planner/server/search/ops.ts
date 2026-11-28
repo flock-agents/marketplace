@@ -18,5 +18,5 @@ export const SEARCH_ROUTES: Record<string, Route> = {
     return { method: "POST", path: `/api/search/${encodeURIComponent(p.run_id)}/details`, body: { items: Array.isArray(p.items) ? p.items : [], done: p.done } };
   },
   options: () => ({ method: "GET", path: "/api/options" }),
-  suggest_activities: (p) => ({ method: "POST", path: "/api/activities/suggestions", body: { items: p.items } }),
+  suggest_activities: (p) => ({ method: "POST", path: "/api/activities/suggestions", body: { stop_id: p.stop_id, items: p.items } }),
 };
