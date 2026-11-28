@@ -301,13 +301,21 @@ export function routeRoutes(hono: Hono<any>, kit: Kit, deps: RouteDeps = {}) {
     const status = step(row.status === "no_answer" ? { ...row, status: "booking" } : row, rows, { kind: "booked", bookingId });
     if (status !== "done") return c.json(no("This row is not being booked.").body, 409);
     const w = who((n) => c.req.header(n));
-    // A stay holds the dates it was booked for: its booking's timeline entry when there is one, else the dates it has now.
-    const span = row.type === "stop" ? heldSpan(kit, { held_dates: null, booking_id: bookingId }) ?? spansNow(rows)[row.id] : undefined;
+    // A stay holds the dates it was bought for: its booking's timeline entry when there is one; else, on a first booking, the
+    // dates it was sent to book for (stamped at Book, never the dates now: they may have moved while the agent was buying);
+    // else (a rebooking after fix-clash, sent the dates now) the dates it has now.
+    const stamped = !row.booking_id ? heldSpan(kit, { held_dates: row.held_dates, booking_id: null }) : null;
+    const span = row.type === "stop" ? heldSpan(kit, { held_dates: null, booking_id: bookingId }) ?? stamped ?? spansNow(rows)[row.id] : undefined;
+    const stored = routeView(kit);
+    let final: RowStatus = status;
     kit.sqlite.transaction(() => {
       touch(row.id, { status, booking_id: bookingId, deadline_at: null, ...(span && { held_dates: heldText(span) }) }, w.by);
-      logChange(kit, w.actor, { op: "booked", row: row.id, place: row.place, booking_id: bookingId }, w.by);
+      // What was bought against the dates now: the same pass every route write runs (done, or clash when they differ).
+      settleHeld(kit, stored, w.by);
+      final = (kit.db.select({ status: route_rows.status }).from(route_rows).where(eq(route_rows.id, row.id)).get() as { status: RowStatus }).status;
+      logChange(kit, w.actor, { op: "booked", row: row.id, place: row.place, booking_id: bookingId, ...(final !== status && { clash: true }) }, w.by);
     })();
-    return c.json({ ok: true, status });
+    return c.json({ ok: true, status: final });
   });
 
   // Fix a clash: the agent works out what to change. The row leaves clash when it is booked again or changed.

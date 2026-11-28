@@ -364,3 +364,92 @@ describe("minor 14: the book intent's payment line reads plainly", () => {
     expect(intent("fix-clash")).not.toContain("GET route");
   });
 });
+
+describe("B1: row_booked on a stay checks what was bought against the dates now", () => {
+  /** Prague's legs chosen, its stay chosen and sent to book for 31 Oct – 2 Nov. */
+  const sentToBook = async () => {
+    const t = await boot();
+    const pra = t.stop("Prague");
+    t.set(t.legs[1].id, { status: "book" }); t.set(t.legs[2].id, { status: "book" });
+    await t.ops.add_candidates({ row_id: pra.id, for_dates: "2026-10-31|2", items: [stay("Golden Well")] }, t.ctx);
+    const o = (await t.route()).options[pra.id][0];
+    await t.json("POST", `/api/route/${pra.id}/choose`, { candidate_id: o.id });
+    expect((await t.json("POST", `/api/route/${pra.id}/book`, { seller: "booking.com" })).ok).toBe(true);
+    expect(t.raw(pra.id).held_dates).toBe("2026-10-31|2026-11-02");
+    return { t, pra };
+  };
+
+  it("dates moved while booking, then row_booked: clash, and held_dates stays what was sent to book (Q1)", async () => {
+    const { t, pra } = await sentToBook();
+    expect(((await t.ops.change_route({ op: "set_nights", stop: "Budapest", nights: 2 }, t.ctx)) as any).ok).toBe(true);
+    expect(t.raw(pra.id).status).toBe("clash");
+    const r = (await t.ops.row_booked({ row_id: pra.id, booking_id: t.booking() }, t.ctx)) as any;
+    expect(r.ok).toBe(true);
+    expect(r.status).toBe("clash");
+    expect(t.raw(pra.id)).toMatchObject({ status: "clash", held_dates: "2026-10-31|2026-11-02" });
+    const row = (await t.route()).rows.find((x) => x.id === pra.id)!;
+    expect(row.held_dates).toBe("2026-10-31|2026-11-02");
+  });
+
+  it("with a timeline entry for the old dates: clash, and still clash after an unrelated route write (Q1)", async () => {
+    const { t, pra } = await sentToBook();
+    await t.ops.change_route({ op: "set_nights", stop: "Budapest", nights: 2 }, t.ctx);
+    const bk = t.booking();
+    t.kit.db.insert(schema.stops).values({ day: "2026-10-31", end_day: "2026-11-02", kind: "stay", title: "Golden Well", place: "Prague", booking_id: bk, updated_by: "app" } as any).run();
+    expect(((await t.ops.row_booked({ row_id: pra.id, booking_id: bk }, t.ctx)) as any).status).toBe("clash");
+    // An unrelated write: a night of slack at the end, Budapest's 2 nights kept.
+    expect(((await t.ops.set_route({ ...EUROPE, stops: [{ place: "Budapest", nights: 2 }, { place: "Prague", nights: 2 }], end: { place: "Home", date: "2026-11-03" } } as any, t.ctx)) as any).ok).toBe(true);
+    expect(t.raw(pra.id).status).toBe("clash");
+  });
+
+  it("nothing moved: row_booked gives done, held at the booked dates", async () => {
+    const { t, pra } = await sentToBook();
+    const r = (await t.ops.row_booked({ row_id: pra.id, booking_id: t.booking() }, t.ctx)) as any;
+    expect(r.status).toBe("done");
+    expect(t.raw(pra.id)).toMatchObject({ status: "done", held_dates: "2026-10-31|2026-11-02" });
+  });
+});
+
+describe("B2: a stop holding a booked activity", () => {
+  it("remove_stop refuses, writing nothing", async () => {
+    const t = await boot();
+    const bud = t.stop("Budapest");
+    t.activity({ name: "Gellert Baths", day: "2026-10-29", start: "10:00", booked: "2 tickets", booking_id: t.booking("other"), stop_id: bud.id });
+    const r = (await t.ops.change_route({ op: "remove_stop", stop: "Budapest" }, t.ctx)) as any;
+    expect(r.error).toBe("Gellert Baths is booked; ask the person before removing Budapest.");
+    expect(t.raw(bud.id)).toBeTruthy();
+  });
+
+  it("set_route dropping it refuses, writing nothing", async () => {
+    const t = await boot();
+    const bud = t.stop("Budapest");
+    t.activity({ name: "Gellert Baths", day: "2026-10-29", start: "10:00", booked: "2 tickets", booking_id: t.booking("other"), stop_id: bud.id });
+    const before = (await t.route()).rows;
+    const r = (await t.ops.set_route({ ...EUROPE, stops: [{ place: "Prague", nights: 2 }] } as any, t.ctx)) as any;
+    expect(r.error).toBe("Gellert Baths is booked; ask the person before removing Budapest.");
+    expect((await t.route()).rows).toEqual(before);
+  });
+
+  it("an unbooked activity does not stop the removal", async () => {
+    const t = await boot();
+    t.activity({ name: "Market", status: "suggested", day: "2026-10-29", start: "10:00", stop_id: t.stop("Budapest").id });
+    expect(((await t.ops.change_route({ op: "remove_stop", stop: "Budapest" }, t.ctx)) as any).ok).toBe(true);
+  });
+
+  it("safety net: a booked activity whose stop is gone shows by its day, flagged as a clash (Q3)", async () => {
+    const t = await boot();
+    const pra = t.stop("Prague");
+    // Its stop_id points at a row no longer on the route (as if removed some other way).
+    const a = t.activity({ name: "Gellert Baths", day: "2026-10-31", start: "15:00", end: "16:00", booked: "2 tickets", booking_id: t.booking("other"), stop_id: "gone-stop" });
+    const line = ((await t.json("GET", `/api/days/${pra.id}`)).lines as any[]).find((l) => l.id === a.id);
+    expect(line).toMatchObject({ clash: true, clash_say: "Its city is no longer on the route." });
+  });
+
+  it("safety net: one whose day no stop holds shows in the nearest stop's gone block", async () => {
+    const t = await boot();
+    const pra = t.stop("Prague");
+    const a = t.activity({ name: "Late show", day: "2026-11-05", start: "20:00", booked: "2 tickets", booking_id: t.booking("other"), stop_id: "gone-stop" });
+    const line = ((await t.json("GET", `/api/days/${pra.id}`)).lines as any[]).find((l) => l.id === a.id);
+    expect(line).toMatchObject({ clash: true, clash_say: "Its city is no longer on the route." });
+  });
+});

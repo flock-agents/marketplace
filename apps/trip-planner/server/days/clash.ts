@@ -35,9 +35,15 @@ export function activityClashes(kit: Kit): Map<string, ActivityClash> {
     // A booked activity with its own stop whose day that stop no longer has (its nights or the trip start moved, with no
     // leg chosen to say so): the same words as the route's day_gone.
     const spans = spansOf(rows);
+    const ms = (d: string) => Date.parse(`${d}T00:00:00Z`);
+    /** The stop whose days hold `day`, else the one nearest to it. */
+    const nearestStop = (day: string) => Object.entries(spans).map(([id, s]) => ({ id, far: day < s.from ? ms(s.from) - ms(day) : day > s.to ? ms(day) - ms(s.to) : 0 })).sort((x, y) => x.far - y.far)[0]?.id;
     for (const a of kit.db.select().from(activities).where(and(isNotNull(activities.booked), isNotNull(activities.stop_id))).all() as any[]) {
+      if (!a.day || a.status === "rejected") continue;
       const s = spans[a.stop_id];
-      if (out.has(a.id) || !a.day || a.status === "rejected" || !s || (a.day >= s.from && a.day <= s.to)) continue;
+      // Safety net: its stop is no longer on the route. It shows by its day, and says so whatever else clashes.
+      if (!s) { const near = nearestStop(a.day); out.set(a.id, { say: "Its city is no longer on the route.", stopIds: near ? [near] : [] }); continue; }
+      if (out.has(a.id) || (a.day >= s.from && a.day <= s.to)) continue;
       out.set(a.id, { say: `${a.name} is booked ${sayDay(a.day)}${a.start ? ` ${a.start}` : ""}`, stopIds: [a.stop_id] });
     }
   } catch { /* the days still show without clashes */ }

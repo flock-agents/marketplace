@@ -77,7 +77,8 @@ export function daysRoutes(hono: Hono<any>, kit: Kit, deps: DaysDeps = {}) {
       if (!a?.booked || !a.day || !a.start || (a.day >= d.from && a.day <= d.to) || !cl.stopIds.includes(d.stop.id)) continue;
       // One with its own stop shows at the end of that stop; one without, in the nearest of the leg's stops when no stop holds its day.
       const nearest = () => cl.stopIds.map((sid) => ({ sid, s: stopData(kit, sid) })).filter((x) => x.s).sort((x, y) => dist(a.day, x.s!) - dist(a.day, y.s!))[0]?.sid;
-      const here = a.stop_id ? a.stop_id === d.stop.id : !stopOfDay(kit, a.day) && nearest() === d.stop.id;
+      const ownStop = a.stop_id && d.rows.some((r) => r.type === "stop" && r.id === a.stop_id) ? a.stop_id : null;
+      const here = ownStop ? ownStop === d.stop.id : !stopOfDay(kit, a.day) && nearest() === d.stop.id;
       if (!here) continue;
       out.push({ type: "day", id: `${d.stop.id}:gone:${a.id}`, title: heading(a.day), caption: `no longer in ${d.stop.place ?? "this stop"}` });
       out.push(decorate({ type: "activity", id: a.id, time: a.start, ...(a.end && { end: a.end }), title: a.name, state: "set", booked: a.booked }));

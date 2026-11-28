@@ -1,9 +1,10 @@
 // The route skeleton and its changes. Routes write through these; the agent reaches them as set_route, change_route and
 // changes_since (thin doors onto the routes, planner pattern). Every accepted write adds one change_log row.
 import { z } from "zod";
-import { asc, desc, gt } from "drizzle-orm";
+import { and, asc, desc, eq, gt, isNotNull } from "drizzle-orm";
 import type { Kit } from "@flock/app-kit";
 import { route_rows, change_log } from "../db/schema";
+import { activities } from "../search/schema";
 import type { Route } from "../search/ops";
 import type { RouteRow } from "./types";
 import { holdsBooking, settleHeld } from "./held";
@@ -69,6 +70,12 @@ const insertRow = (kit: Db, seq: number, r: Partial<RouteRow>, by: string) => {
 };
 
 const heldBooking = holdsBooking;
+
+/** A stop that holds a booked thing to do is never dropped unasked: the refusal names it, or null. */
+const bookedActivityAt = (kit: Pick<Kit, "db">, stop: { id: string; place: string | null }): Refused | null => {
+  const a = (kit.db.select({ name: activities.name, status: activities.status }).from(activities).where(and(eq(activities.stop_id, stop.id), isNotNull(activities.booked))).all() as { name: string; status: string }[]).find((x) => x.status !== "rejected");
+  return a ? { ok: false, say: `${a.name} is booked; ask the person before removing ${stop.place ?? "that stop"}.` } : null;
+};
 const same = (a: string | null | undefined, b: string | null | undefined) => (a ?? "").trim().toLowerCase() === (b ?? "").trim().toLowerCase();
 
 /**
@@ -118,6 +125,7 @@ export function setRouteIn(kit: Db & Pick<Kit, "sqlite">, input: unknown, actor:
     const what = held.type === "stop" ? `${held.place} stay` : `${placeOf(old, i, -1)} to ${placeOf(old, i, 1)} leg`;
     return { ok: false, say: `${what[0].toUpperCase()}${what.slice(1)} is booked; ask the person before removing it.` };
   }
+  for (const d of dropped) { if (d.type !== "stop") continue; const refusal = bookedActivityAt(kit, d); if (refusal) return refusal; }
 
   for (const d of dropped) { kit.sqlite.prepare("DELETE FROM route_rows WHERE id = ?").run(d.id); kit.emitChange("route_rows", d.id, "delete", by); }
   const now = new Date().toISOString();
@@ -207,6 +215,7 @@ export function changeRoute(kit: Db & Pick<Kit, "sqlite">, input: unknown, actor
   const s = find(rows, c.stop); if (refused(s)) return s;
   if (s.type !== "stop") return { ok: false, say: `${c.stop} is not a stop.` };
   if (heldBooking(s)) return { ok: false, say: `${s.place} has a booking or is being booked, so it cannot be removed here; ask the person.` };
+  const holdsActivity = bookedActivityAt(kit, s); if (holdsActivity) return holdsActivity;
   const at = rows.indexOf(s), before = rows[at - 1], after = rows[at + 1];
   const blocked = resettable(before) ?? resettable(after); if (blocked) return blocked;
   kit.sqlite.transaction(() => {
