@@ -97,3 +97,15 @@ describe("clashLine", () => {
 describe("clashChipCount", () => {
   it("counts only the clash chips", () => expect(clashChipCount({ chip_kinds: ["nights", "clash", "warning"] })).toBe(1));
 });
+
+import { confirmLead } from "../src/pages/route-model";
+describe("clash_say and confirm lead-in", () => {
+  it("a leg's clash row shows the server's say", () => {
+    expect(clashLine(r({ id: "l1", type: "leg", clash_say: "Eurostar is booked Wed 6 Nov 11:15" }), stops)).toBe("Eurostar is booked Wed 6 Nov 11:15");
+  });
+  it("leads with 'This clashes with:' only when something clashes", () => {
+    expect(confirmLead([{ kind: "clash", say: "x" }, { kind: "past_end" }], "choose")).toBe("This clashes with:");
+    expect(confirmLead([{ kind: "past_end" }], "choose")).toBe("Before you choose:");
+    expect(confirmLead([{ kind: "empties_stop", stopId: "s2" }], "change")).toBe("Before you change:");
+  });
+});

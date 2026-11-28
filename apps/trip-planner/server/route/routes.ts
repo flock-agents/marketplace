@@ -127,7 +127,21 @@ export function routeRoutes(hono: Hono<any>, kit: Kit, deps: RouteDeps = {}) {
         }
       }
     }
-    return c.json({ rows, stops: from && to ? stopDates(rows, from, to) : {}, options });
+    // Why a row is in clash: the say of the clash a chosen leg's times make with it (a clash row still holds its booking).
+    let out: (RouteRow & { clash_say?: string })[] = rows;
+    if (from && to && rows.some((r) => r.status === "clash")) {
+      const booked = bookedItems(kit, rows.map((r) => (r.status === "clash" ? { ...r, status: "done" as const } : r)));
+      const says: Record<string, string> = {};
+      rows.forEach((l, i) => {
+        if (l.type !== "leg" || !l.depart_at || !l.arrive_at || !l.mode || !["book", "booking", "done", "no_answer"].includes(l.status)) return;
+        const option = { depart_at: l.depart_at, arrive_at: l.arrive_at, from_place: rows[i - 1]?.place ?? "", to_place: rows[i + 1]?.place ?? "", mode: l.mode };
+        for (const x of consequences(rows, booked, { legId: l.id, option }, to)) {
+          if (x.kind === "clash" && x.booked.rowId && x.booked.rowId !== l.id) says[x.booked.rowId] ??= x.say;
+        }
+      });
+      out = rows.map((r) => (r.status === "clash" && says[r.id] ? { ...r, clash_say: says[r.id] } : r));
+    }
+    return c.json({ rows: out, stops: from && to ? stopDates(rows, from, to) : {}, options });
   });
 
   // Find: a leg asks for ways to travel, a stay for places to stay (once both its legs are chosen).

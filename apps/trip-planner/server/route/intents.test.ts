@@ -308,3 +308,17 @@ describe("choices that need the person's yes beyond clashes", () => {
     expect(o.chip_kinds).toHaveLength(o.chips.length);
   });
 });
+
+describe("why a row is in clash", () => {
+  it("GET /api/route gives a booked onward leg that the earlier leg's arrival misses a clash_say", async () => {
+    const t = await boot();
+    const onward = t.legs[2];
+    t.set(onward.id, { status: "clash", booking_id: t.booking("train"), depart_at: "2026-10-31T10:00", arrive_at: "2026-10-31T14:00", mode: "train" });
+    t.set(t.legs[1].id, { status: "book", chosen_id: "c1", depart_at: "2026-10-31T09:00", arrive_at: "2026-10-31T16:00", mode: "train" });
+    const rows = ((await (await t.send("GET", "/api/route")).json()) as any).rows;
+    const row = rows.find((r: any) => r.id === onward.id);
+    expect(row.status).toBe("clash");
+    expect(row.clash_say).toMatch(/is booked/);
+    expect(rows.find((r: any) => r.id === t.legs[1].id).clash_say).toBeUndefined();
+  });
+});

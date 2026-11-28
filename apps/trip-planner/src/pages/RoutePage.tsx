@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { BigCard, Button, Card, ErrorCard, Page, Route, Skeleton, kitFetch, useChat, useToast } from "../flock/ui";
 import { dMon } from "../../server/format";
 import { useApi } from "./shared";
-import { clashChipCount, clashLine, confirmLines, firstOpen, nightsBar, routeItems, sellerPicks, splitOptions, type NeedsYes, type StopSpans, type ViewOption, type ViewRow } from "./route-model";
+import { clashChipCount, clashLine, confirmLead, confirmLines, firstOpen, nightsBar, routeItems, sellerPicks, splitOptions, type NeedsYes, type StopSpans, type ViewOption, type ViewRow } from "./route-model";
 
 interface RouteData { rows: ViewRow[]; stops: StopSpans; options: Record<string, ViewOption[]> }
 /** What one row button's call said: done, or the person's confirm is needed first. */
@@ -84,7 +84,7 @@ export function RoutePage() {
 
   const confirmBar = (row: ViewRow) => pending && pending.rowId === row.id ? (
     <div className="tp-clash" role="alert">
-      <p className="tp-detail">This clashes with: {confirmLines(pending.clashes, rows).join(". ")}. {pending.what === "choose" ? "Choose anyway?" : "Change anyway?"}</p>
+      <p className="tp-detail">{confirmLead(pending.clashes, pending.what)} {confirmLines(pending.clashes, rows).join(". ")}. {pending.what === "choose" ? "Choose anyway?" : "Change anyway?"}</p>
       <div className="tp-ask">
         <Button size="sm" variant="app" onClick={() => (pending.what === "choose" ? choose(row.id, pending.candidateId!, true) : change(row.id, true))}>{pending.what === "choose" ? "Choose anyway" : "Change anyway"}</Button>
         <Button size="sm" variant="ghost" onClick={() => setPending(null)}>Cancel</Button>

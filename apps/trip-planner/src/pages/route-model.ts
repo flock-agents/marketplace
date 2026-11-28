@@ -3,7 +3,7 @@ import { dMon, hhmm } from "../../server/format";
 import type { RouteRow, RowStatus } from "../../server/route/types";
 
 /** A row as GET /api/route returns it. */
-export type ViewRow = RouteRow;
+export type ViewRow = RouteRow & { clash_say?: string };
 export type StopSpans = Record<string, { from: string; to: string; nights: number }>;
 /** An option as GET /api/route returns it for a row (chips come from the server). */
 export interface ViewOption {
@@ -84,12 +84,16 @@ export function confirmLines(items: NeedsYes[], rows: ViewRow[]): string[] {
   });
 }
 
-/** What a clash row says: a stay, its nights; anything else a neutral line (the row holds no words of the clash). */
+/** What a clash row says: a stay, its nights; anything else the clash's own words from the server, else a neutral line. */
 export function clashLine(row: ViewRow, stops: StopSpans): string {
   const now = stops[row.id]?.nights;
-  return row.type === "stop" && row.nights != null && now != null
-    ? `Booked for ${nightsWord(row.nights)}, the trip now has ${now}.`
-    : "This no longer fits the rest of the trip.";
+  if (row.type === "stop" && row.nights != null && now != null) return `Booked for ${nightsWord(row.nights)}, the trip now has ${now}.`;
+  return row.clash_say || "This no longer fits the rest of the trip.";
+}
+
+/** The lead-in to the confirm: "This clashes with:" only when something clashes; otherwise "Before you choose:" / "Before you change:". */
+export function confirmLead(items: NeedsYes[], what: "choose" | "change"): string {
+  return items.some((c) => c.kind === "clash") ? "This clashes with:" : `Before you ${what}:`;
 }
 
 /** How many of an option's chips are clashes (they follow the nights chip), for the amber tone. */
