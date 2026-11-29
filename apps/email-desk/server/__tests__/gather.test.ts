@@ -6,7 +6,7 @@ import { join } from "path";
 import { openStore, _setStoreForTesting } from "../store";
 import {
   gatherNewMail, gatherWaitingOutBusy, BUSY_RETRY_MS, HARVEST_CONSUMER, EARLIER_MESSAGE_MARK, LIST_PARAMS, BOOKING_LOOKBACK,
-  bookingLookbackQuery, type GatherResult,
+  bookingLookbackQuery, pendingLookbackThreads, type GatherResult,
 } from "../routines/gather";
 import { runMemoryExtraction, runFirstRead, runBookingLookback, bookingLookbackDone } from "../routines/memory-extraction";
 import { THREAD_BODY_SEPARATOR } from "../lib/thread-format";
@@ -543,7 +543,9 @@ describe("the booking lookback", () => {
   test("the query: booking subject words over the last 180 days, not sent copies", () => {
     expect(BOOKING_LOOKBACK).toEqual({ days: 180, maxThreads: 20 });
     const q = bookingLookbackQuery(180);
-    expect(q).toBe('subject:(booking OR booked OR "e-ticket" OR ticket OR tickets OR pnr OR reservation OR "check-in" OR itinerary OR confirmation OR confirmed OR boarding OR trip) newer_than:180d -in:sent');
+    expect(q).toBe('subject:(booking OR booked OR "e-ticket" OR ticket OR pnr OR reservation OR itinerary OR "boarding pass" OR "check-in") newer_than:180d -in:sent');
+    // Review M1: no bare words that order, account and support mail use.
+    for (const w of ["trip", "confirmation", "confirmed", "tickets"]) expect(q).not.toMatch(new RegExp(`[( ]${w}[ )]`));
   });
 
   test("first read: one search; a 60-day-old booking is read, a 60-day-old non-booking thread is still dropped", async () => {
@@ -662,9 +664,13 @@ describe("the booking lookback, end to end (once per mailbox)", () => {
     await runFirstRead(before.ctx, ACCOUNT, "family.home@gmail.com", { gather: (c, a) => gatherNewMail(c, a, { openDays: 14, horizonDays: 30, maxThreads: 10 }) });
     expect(bookingLookbackDone(ACCOUNT)).toBe(false);
 
-    const catchUp = fake({ mailbox: "family.home@gmail.com", inbox: [recent], lookback: [old], platformExtra: memory(items) });
+    const newer: Mail = { ...recent, threadId: "t-new", subject: "Monday?", body: "And Monday?", minutesAgo: 5 };
+    const catchUp = fake({ mailbox: "family.home@gmail.com", inbox: [newer, recent], lookback: [old], platformExtra: memory(items) });
     expect(await runBookingLookback(catchUp.ctx, ACCOUNT, "family.home@gmail.com")).toBe("read");
     expect(lookbacks(catchUp)).toBe(1);
+    // Review I2: the catch-up is the lookback only: no inbox listing, no sent read; new inbox mail is the routine's.
+    expect(catchUp.calls.map((c) => c.fn)).not.toContain("listInbox");
+    expect(catchUp.calls.filter((c) => c.fn === "searchEmails")).toHaveLength(1);
     expect(items).toEqual(["t-hi", "t-varkala"]);
     expect(bookingLookbackDone(ACCOUNT)).toBe(true);
 
@@ -681,5 +687,53 @@ describe("the booking lookback, end to end (once per mailbox)", () => {
       expect(await runFirstRead(f.ctx, ACCOUNT, "family.home@gmail.com")).toBe("read");
     } finally { console.warn = warn; }
     expect(bookingLookbackDone(ACCOUNT)).toBe(false);
+  });
+});
+
+// Review I1: a lookback thread the run did not finish (Flock's write limit deferred its chunk) must be read by a later run,
+// never dropped by the routine's 5-day horizon.
+describe("the lookback's threads stay its own until read", () => {
+  const DAY = 24 * 60;
+  const old: Mail = { threadId: "t-varkala", from: "IRCTC <ticketadmin@irctc.co.in>", subject: "Booking Confirmed: PNR 4560634299",
+    body: "Your e-ticket is booked. Train 16348, departs 25 Dec.", minutesAgo: 70 * DAY, to: ["family.home@gmail.com"] };
+  const recent: Mail = { threadId: "t-hi", from: "Meera <meera.k@gmail.com>", subject: "Sunday?", body: "Coming over on Sunday?", minutesAgo: 30, to: ["family.home@gmail.com"] };
+
+  test("a deferred lookback chunk, then the routine's run: the booking is still read", async () => {
+    const extracted: string[] = [];
+    let deferVarkala = true;
+    const memory = { memory: { extract: async (batch: any[]) => {
+      const id = batch[0].id;
+      if (id === "t-varkala" && deferVarkala) return { ok: true, data: { ok: true, processedItems: 0, failedItems: 0, deferredItems: 1 } };
+      extracted.push(id);
+      return { ok: true, data: { ok: true, processedItems: 1, failedItems: 0, deferredItems: 0 } };
+    } } };
+    const first = fake({ mailbox: "family.home@gmail.com", inbox: [recent], lookback: [old], platformExtra: memory });
+    await runFirstRead(first.ctx, ACCOUNT, "family.home@gmail.com");
+    expect(extracted).toEqual(["t-hi"]);
+    // The search answered: the lookback is done, and its unread thread stays its own.
+    expect(bookingLookbackDone(ACCOUNT)).toBe(true);
+    expect(stateOf("t-varkala")).toEqual({ state: "pending", reason: null });
+    expect([...pendingLookbackThreads(db, ACCOUNT)]).toEqual(["t-varkala"]);
+
+    // The routine's run (5-day horizon, no lookback search) reads it.
+    deferVarkala = false;
+    const routine = fake({ mailbox: "family.home@gmail.com", inbox: [recent], lookback: [old], platformExtra: memory });
+    await runMemoryExtraction(routine.ctx, { ensureVoice: async () => {} });
+    expect(routine.calls.filter((c) => c.fn === "searchEmails" && !String(c.params.query).startsWith("in:sent"))).toHaveLength(0);
+    expect(extracted).toEqual(["t-hi", "t-varkala"]);
+    expect(stateOf("t-varkala")?.state).toBe("extracted");
+    // Read: no longer the lookback's (the next gather forgets it; asking prunes it the same way).
+    expect([...pendingLookbackThreads(db, ACCOUNT)]).toEqual([]);
+    expect(db.query("SELECT 1 FROM app_meta WHERE key = ?").get(`booking-lookback-threads:${ACCOUNT}`)).toBeNull();
+  });
+
+  test("once read, the routine's horizon applies to the thread again", async () => {
+    const memory = { memory: { extract: async (batch: any[]) => ({ ok: true, data: { ok: true, processedItems: batch.length, failedItems: 0, deferredItems: 0 } }) } };
+    const first = fake({ mailbox: "family.home@gmail.com", inbox: [], lookback: [old], platformExtra: memory });
+    await runFirstRead(first.ctx, ACCOUNT, "family.home@gmail.com");
+    expect(stateOf("t-varkala")?.state).toBe("extracted");
+    // Read: no longer the lookback's (the next gather forgets it; asking prunes it the same way).
+    expect([...pendingLookbackThreads(db, ACCOUNT)]).toEqual([]);
+    expect(db.query("SELECT 1 FROM app_meta WHERE key = ?").get(`booking-lookback-threads:${ACCOUNT}`)).toBeNull();
   });
 });

@@ -19,7 +19,7 @@ import type { Result } from "@flock/app-sdk";
 import { NO_READ_TURNS, type ReadTurnResult, type RoutineCtx } from "../platform-ext";
 import { getStore } from "../store";
 import {
-  GMAIL_SOURCE, MEMORY_CONSUMER, RESOLVE,
+  GMAIL_SOURCE, MAX_COMPREHENSION_ATTEMPTS, MEMORY_CONSUMER, RESOLVE,
   SENT_LIST_MAX, appendEvents, applyResolve, claimPending, getCursor, isValidEvent, knownEventIds, markComprehension,
   needsResolve, normalizeInboxRow, normalizeSentRow, sentQuery, setCursor, setEventBody,
   type ClaimedJournalEntry, type EventKey,
@@ -73,17 +73,47 @@ const DAY_MS = 24 * 60 * 60 * 1000;
  *  `maxThreads` threads. Those threads are exempt from the run's horizon, open window and thread cap (their own cap); they
  *  go through the same rules, extraction and family push as any mail (the push's own event gate drops a past trip). */
 export const BOOKING_LOOKBACK = { days: 180, maxThreads: 20 } as const;
-/** KEEP_SUBJECT's travel and booking words (lib/personal-mail-rules.ts rule 2), plus the words a travel confirmation's
- *  subject says instead. */
+/** KEEP_SUBJECT's travel and booking words (lib/personal-mail-rules.ts rule 2), plus "itinerary" and "boarding pass". */
 export const BOOKING_SUBJECT_WORDS: readonly string[] = [
-  "booking", "booked", "e-ticket", "ticket", "tickets", "pnr", "reservation", "check-in",
-  "itinerary", "confirmation", "confirmed", "boarding", "trip",
+  "booking", "booked", "e-ticket", "ticket", "pnr", "reservation", "itinerary", "boarding pass", "check-in",
 ];
+// Not "trip", "confirmation" or "confirmed" alone (review M1): order, account and support mail say them, and the newest 20
+// of those would fill the cap before a booking made months ago. "Booking confirmation/confirmed" is matched by "booking".
 /** The lookback's one search: booking-subject mail of the last `days`, not the person's own sent copies. */
 export function bookingLookbackQuery(days: number): string {
   const words = BOOKING_SUBJECT_WORDS.map((w) => (/[^a-z0-9]/i.test(w) ? `"${w}"` : w)).join(" OR ");
   return `subject:(${words}) newer_than:${Math.max(1, Math.ceil(days))}d -in:sent`;
 }
+/** THE LOOKBACK'S THREADS STAY ITS OWN UNTIL READ (review I1). A thread the lookback found is 5 to 180 days old, so the
+ *  routine's 5-day horizon would drop it for good if this run left it unread (a deferred chunk, a failed thread read, over
+ *  the cap). Its key is kept in app_meta `booking-lookback-threads:<account>` while any of its rows is still claimable, and
+ *  every gather (the routine's too) reads such a thread under the lookback's horizon and cap. */
+export const lookbackThreadsKey = (accountId: string) => `booking-lookback-threads:${accountId}`;
+
+/** The lookback threads that still have a claimable row (pending, or failed under the attempt cap); the rest are forgotten. */
+export function pendingLookbackThreads(db: Database, accountId: string): Set<string> {
+  const row = db.query("SELECT value FROM app_meta WHERE key = ?").get(lookbackThreadsKey(accountId)) as { value: string } | null;
+  if (!row) return new Set();
+  let keys: string[] = [];
+  try { const v = JSON.parse(row.value); if (Array.isArray(v)) keys = v.filter((k): k is string => typeof k === "string"); } catch { /* none */ }
+  const open = db.query(
+    `SELECT 1 FROM ingest_comprehension c JOIN ingest_events e USING (source_id, account_id, event_id)
+      WHERE c.source_id = ? AND c.account_id = ? AND c.consumer = ? AND e.thread_key = ?
+        AND c.state IN ('pending','failed') AND c.attempts < ? LIMIT 1`,
+  );
+  const still = new Set(keys.filter((k) => open.get(GMAIL_SOURCE, accountId, MEMORY_CONSUMER, k, MAX_COMPREHENSION_ATTEMPTS)));
+  saveLookbackThreads(db, accountId, still);
+  return still;
+}
+
+function saveLookbackThreads(db: Database, accountId: string, keys: Set<string>): void {
+  if (keys.size === 0) { db.run("DELETE FROM app_meta WHERE key = ?", [lookbackThreadsKey(accountId)]); return; }
+  db.run(
+    "INSERT INTO app_meta (key, value, updated_at) VALUES (?,?,?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
+    [lookbackThreadsKey(accountId), JSON.stringify([...keys]), Date.now()],
+  );
+}
+
 /** A lookback batch read: up to 20 threads (getThreads reads at most 25 by id, 20 s each): the manifest's own timeout. */
 const LOOKBACK_BATCH_TIMEOUT_MS = 330_000;
 
@@ -153,6 +183,9 @@ export interface GatherOptions {
   maxThreads?: number;
   /** The booking lookback (BOOKING_LOOKBACK): asked by the first read and a mailbox's one catch-up, never the routine's run. */
   lookback?: { days: number; maxThreads: number };
+  /** The catch-up (review I2): only the lookback, no inbox listing, no sent read, and only lookback threads claimed. The
+   *  routine's own runs read the rest on their cadence. */
+  lookbackOnly?: boolean;
   /** The pause between two engaged-domain searches. Default 3-7 s, randomised; tests pass 0. */
   lookupPauseMs?: number;
 }
@@ -574,7 +607,7 @@ async function gatherUnderTurn(
 
   // 1. LIST (ingest-runner runReadCycle with the gmail manifest's poll).
   const listedAt = Date.now();
-  const listed = await gmail("listInbox", { ...LIST_PARAMS }, LIST_TIMEOUT_MS);
+  const listed: Result<unknown> = opts.lookbackOnly ? { ok: true, data: [] } : await gmail("listInbox", { ...LIST_PARAMS }, LIST_TIMEOUT_MS);
   if (!listed.ok) {
     const stop = stopReason(listed);
     if (stop) return { ...out, note: `mailbox not read (${stop})`, stopped: stop };
@@ -627,7 +660,8 @@ async function gatherUnderTurn(
   // 4b. SENT MAIL (harvest's sent pre-step, sent-source.ts readSentIntoJournal): `in:sent` over the open window, journaled
   // like the inbox so a thread the person started reaches memory. Best effort: a failed read is logged and the run goes on;
   // a refusal of the mailbox stops the run as any read's does.
-  const sent = await gmail("searchEmails", { query: sentQuery(opts.openDays ?? OPEN_DAYS), maxResults: SENT_LIST_MAX }, LIST_TIMEOUT_MS);
+  const sent: Result<unknown> = opts.lookbackOnly ? { ok: true, data: [] }
+    : await gmail("searchEmails", { query: sentQuery(opts.openDays ?? OPEN_DAYS), maxResults: SENT_LIST_MAX }, LIST_TIMEOUT_MS);
   const sentStop = stopReason(sent);
   if (sentStop) return { ...out, note: `mailbox not read (${sentStop})`, stopped: sentStop };
   if (sent.ok) {
@@ -645,7 +679,8 @@ async function gatherUnderTurn(
   // 4c. THE BOOKING LOOKBACK (BOOKING_LOOKBACK): one search, its rows journaled like the inbox's (an event id already
   // journaled is not added twice). A row an earlier read dropped only for its age is opened again: it was never read. Best
   // effort like the sent read: a failed search is logged and the run goes on; a refusal of the mailbox stops the run.
-  const lookbackThreads = new Set<string>();
+  // Threads an earlier lookback found and no run has read yet stay the lookback's (pendingLookbackThreads).
+  const lookbackThreads = pendingLookbackThreads(db, accountId);
   if (opts.lookback) {
     const found = await gmail("searchEmails", { query: bookingLookbackQuery(opts.lookback.days), maxResults: opts.lookback.maxThreads }, LIST_TIMEOUT_MS);
     const foundStop = stopReason(found);
@@ -661,6 +696,7 @@ async function gatherUnderTurn(
       appendEvents(db, accountId, hits);
       reopenTooOld(db, accountId, hits.map((e) => e.eventId));
       for (const e of hits) if (e.threadKey) lookbackThreads.add(e.threadKey);
+      saveLookbackThreads(db, accountId, lookbackThreads);
       out.lookback = "searched";
     } else {
       out.lookback = "failed";
@@ -671,7 +707,8 @@ async function gatherUnderTurn(
   // 5. CLAIM in pages → threads → horizon → cold outreach (harvest runHarvestOnceInner).
   const retentionCutoff = now - (opts.horizonDays ?? HORIZON_DAYS) * DAY_MS;
   const openCutoff = now - (opts.openDays ?? OPEN_DAYS) * DAY_MS;
-  const lookbackCutoff = opts.lookback ? now - opts.lookback.days * DAY_MS : null;
+  const lookbackActive = !!opts.lookback || lookbackThreads.size > 0;
+  const lookbackCutoff = lookbackActive ? now - (opts.lookback?.days ?? BOOKING_LOOKBACK.days) * DAY_MS : null;
   const blocks: Block[] = [];
   const lookbackBlocks: Block[] = [];
   let offset = 0;
@@ -690,6 +727,8 @@ async function gatherUnderTurn(
         if (newest < lookbackCutoff) tooOld(block); else addBlock(lookbackBlocks, block);
         continue;
       }
+      // The catch-up claims only the lookback's threads: the rest is the routine's, untouched.
+      if (opts.lookbackOnly) continue;
       if (newest < retentionCutoff) { tooOld(block); continue; }
       if (newest < openCutoff) { out.deferred += block.rows.length; continue; }
       // A personal mailbox has no cold-outreach deferral: on a family's Gmail a stranger is the class teacher.
@@ -713,7 +752,7 @@ async function gatherUnderTurn(
     }
     // Claimed oldest first: a lookback's old rows come first, so a lookback run claims every page (up to the cap) rather than
     // stopping at the first page that gave something, which would leave the newest inbox mail unclaimed.
-    if ((blocks.length > 0 && !opts.lookback) || rows.length < CLAIM_LIMIT) break;
+    if ((blocks.length > 0 && !lookbackActive) || rows.length < CLAIM_LIMIT) break;
     // Everything claimed and not dropped is still pending, and the next claim skips past it.
     offset += rows.length - dropped;
   }
@@ -726,7 +765,7 @@ async function gatherUnderTurn(
   const inboxWork = blocks.slice(0, maxThreads);
   for (const b of blocks.slice(maxThreads)) overCap(b);
   lookbackBlocks.sort((a, b) => (b.rows[b.rows.length - 1]?.ts ?? 0) - (a.rows[a.rows.length - 1]?.ts ?? 0));
-  const lookbackWork = lookbackBlocks.slice(0, opts.lookback?.maxThreads ?? 0);
+  const lookbackWork = lookbackBlocks.slice(0, opts.lookback?.maxThreads ?? BOOKING_LOOKBACK.maxThreads);
   for (const b of lookbackBlocks.slice(lookbackWork.length)) overCap(b);
   const work = [...inboxWork, ...lookbackWork];
   if (work.length === 0) return out;

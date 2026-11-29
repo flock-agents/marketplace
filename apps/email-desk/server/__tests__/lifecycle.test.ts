@@ -17,7 +17,7 @@ import {
   createEmailDeskHooks, isInitialized, historyOf, STALL_MS, RETRY_AFTER_MS, DONE_VISIBLE_MS,
   READING_LABEL, VOICE_LABEL, STILL_LABEL, SETUP_DONE_LABEL,
 } from "../lifecycle";
-import { runFirstRead, FIRST_READ_WINDOW, bookingLookbackKey, _setLogForTesting } from "../routines/memory-extraction";
+import { runFirstRead, FIRST_READ_WINDOW, bookingLookbackKey, recordLookbackTry, _setLogForTesting } from "../routines/memory-extraction";
 import { BOOKING_LOOKBACK } from "../routines/gather";
 import { removalRoutes, BUSY_REFUSAL } from "../removal";
 import { MAIL_DELETED_AT_KEY, SEQUENCE_STALL_MS, mailDeletedAt } from "../mail-data";
@@ -543,18 +543,36 @@ describe("tick: the booking lookback for a mailbox read before it", () => {
     expect(lookbacks).toEqual([A1]);
   });
 
-  test("a lookback that did not mark itself done (a failed search) is tried again on a later tick, after the backoff", async () => {
-    const { h, p } = hooks({ lookback: async (_p, a) => { lookbacks.push(a); return "failed"; } }, platform([A1]));
+  // Review I2: a failed search is tried again after a growing backoff kept in the db, so a restart does not retry early, and
+  // after the cap it stops.
+  test("a failed search is tried again after the backoff, also across a restart, and stops after the cap", async () => {
+    const failedTry = async (_p: unknown, a: string) => { lookbacks.push(a); recordLookbackTry(a, false, clock); return "failed" as const; };
+    let { h, p } = hooks({ lookback: failedTry }, platform([A1]));
     done(A1);
     await h.tick!({ readRoutines: [], platform: p });
     await settle();
     await h.tick!({ readRoutines: [], platform: p });
     await settle();
     expect(lookbacks).toEqual([A1]);
-    clock += RETRY_AFTER_MS;
+    // A restart (new hooks, same db) inside the backoff: no try.
+    ({ h, p } = hooks({ lookback: failedTry }, platform([A1])));
+    clock += 15 * 60_000 - 1;
+    await h.tick!({ readRoutines: [], platform: p });
+    await settle();
+    expect(lookbacks).toEqual([A1]);
+    clock += 1;
     await h.tick!({ readRoutines: [], platform: p });
     await settle();
     expect(lookbacks).toEqual([A1, A1]);
+    clock += 60 * 60_000;
+    await h.tick!({ readRoutines: [], platform: p });
+    await settle();
+    expect(lookbacks).toEqual([A1, A1, A1]);
+    // Given up after three tries: never again.
+    clock += 30 * 24 * 60 * 60_000;
+    await h.tick!({ readRoutines: [], platform: p });
+    await settle();
+    expect(lookbacks).toHaveLength(3);
   });
 
   test("the tick does not wait for the lookback", async () => {

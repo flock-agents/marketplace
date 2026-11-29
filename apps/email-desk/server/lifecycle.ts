@@ -24,7 +24,7 @@ import type { Database } from "bun:sqlite";
 import { getStore } from "./store";
 import { GMAIL_SOURCE, MEMORY_CONSUMER } from "./journal";
 import { lastHarvestKey } from "./platform-ops";
-import { bookingLookbackDone, runBookingLookback, runFirstRead } from "./routines/memory-extraction";
+import { bookingLookbackOwed, runBookingLookback, runFirstRead } from "./routines/memory-extraction";
 import { runVoiceCrawl, whenVoiceSettles } from "./voice/crawl";
 import { routineCtxFor } from "./routine-ctx";
 import { noteTickCadence } from "./routines/harvest-schedule";
@@ -133,15 +133,13 @@ export function createEmailDeskHooks(deps: LifecycleDeps = {}): AppLifecycleHook
   const busy = (accountId: string) => running.has(accountId) || queued.has(accountId);
   /** One sequence at a time, across calls. */
   let queue: Promise<void> = Promise.resolve();
-  /** Mailboxes whose booking lookback is queued or running, and when each was last tried (a failed one waits RETRY_AFTER_MS). */
+  /** Mailboxes whose booking lookback is queued or running (its tries and backoff are in the db: bookingLookbackOwed). */
   const lookingBack = new Set<string>();
-  const lookbackTried = new Map<string, number>();
 
   /** Queues the mailbox's booking lookback behind any sequence, without waiting for it: a tick must not hold on a read. */
   function startLookback(platform: PlatformContext, mailbox: Mailbox): void {
     const { accountId } = mailbox;
     lookingBack.add(accountId);
-    lookbackTried.set(accountId, now());
     const run = queue
       .then(() => lookback(platform, accountId, mailbox.email).catch(() => "failed" as const))
       .then((r) => log(`[email-desk] tick: booking lookback for ${accountId.slice(0, 8)} = ${r}`))
@@ -327,15 +325,13 @@ export function createEmailDeskHooks(deps: LifecycleDeps = {}): AppLifecycleHook
           log(`[email-desk] tick: first read check for ${m.accountId.slice(0, 8)} failed (${e?.message ?? e})`);
         }
       }
-      // A mailbox whose first read finished before the booking lookback existed (or whose lookback failed) gets it once: done
-      // is the app_meta mark the lookback run writes (memory-extraction.ts). Not awaited.
+      // A mailbox whose first read finished before the booking lookback existed (or whose lookback's search failed) gets it:
+      // its state, tries and backoff are app_meta's (memory-extraction.ts bookingLookbackOwed). Not awaited.
       for (const m of mailboxes) {
         if (busy(m.accountId) || lookingBack.has(m.accountId)) continue;
         try {
           const t = now();
-          const tried = lookbackTried.get(m.accountId);
-          if (tried !== undefined && t - tried < RETRY_AFTER_MS) continue;
-          if (isInitialized(db, m.accountId, t) && !bookingLookbackDone(m.accountId)) startLookback(platform, m);
+          if (isInitialized(db, m.accountId, t) && bookingLookbackOwed(m.accountId, t)) startLookback(platform, m);
         } catch (e: any) {
           log(`[email-desk] tick: booking lookback check for ${m.accountId.slice(0, 8)} failed (${e?.message ?? e})`);
         }

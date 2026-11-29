@@ -355,32 +355,68 @@ export const FIRST_READ_WINDOW = { openDays: 14, horizonDays: 30, maxThreads: 10
 
 // ---- the booking lookback, once per mailbox --------------------------------------------------------------------------------
 // The first read looks back for booking mail; a mailbox whose first read finished before this version gets the same lookback
-// once, on a tick (lifecycle.ts), without the person reconnecting Gmail. Done is app_meta `booking-lookback:<account>`,
-// written when the search answered and the run read the mailbox through with every kept mail in memory; anything else
-// leaves it owed for a later tick.
+// once, on a tick (lifecycle.ts), without the person reconnecting Gmail. Its state is app_meta `booking-lookback:<account>`:
+// done once the search answered (the threads it found stay the lookback's until read: gather.ts pendingLookbackThreads, so
+// nothing else about the run decides it). A try whose search did not answer waits LOOKBACK_BACKOFF_MS[tries - 1]; after
+// LOOKBACK_MAX_TRIES the lookback is given up (logged) and marked done. Kept in the db, so a restart does not retry early.
 
 export const bookingLookbackKey = (accountId: string) => `booking-lookback:${accountId}`;
+export const LOOKBACK_BACKOFF_MS = [15 * 60_000, 60 * 60_000, 6 * 60 * 60_000] as const;
+export const LOOKBACK_MAX_TRIES = 3;
+export interface BookingLookbackState { done?: number; givenUp?: boolean; tries: number; nextAt?: number }
 
-export function bookingLookbackDone(accountId: string): boolean {
-  return getStore().query("SELECT 1 FROM app_meta WHERE key = ?").get(bookingLookbackKey(accountId)) !== null;
+export function bookingLookbackState(accountId: string): BookingLookbackState | null {
+  const row = getStore().query("SELECT value FROM app_meta WHERE key = ?").get(bookingLookbackKey(accountId)) as { value: string } | null;
+  if (!row) return null;
+  try {
+    const v = JSON.parse(row.value);
+    if (v && typeof v === "object" && typeof v.tries === "number") return v as BookingLookbackState;
+  } catch { /* an older mark: done */ }
+  return { done: Number(row.value) || 1, tries: 0 };
 }
 
-function markBookingLookback(accountId: string, run: { outcome: string; lookback?: string }, failures: readonly string[]): void {
-  if (run.lookback !== "searched" || run.outcome !== "read" || failures.length > 0) return;
+export function bookingLookbackDone(accountId: string): boolean {
+  return bookingLookbackState(accountId)?.done !== undefined;
+}
+
+/** Owed now: not done, and past the backoff of its last failed try. */
+export function bookingLookbackOwed(accountId: string, now: number): boolean {
+  const st = bookingLookbackState(accountId);
+  if (!st) return true;
+  return st.done === undefined && (st.nextAt === undefined || now >= st.nextAt);
+}
+
+/** One try's outcome: the search answered (done), or it did not (a try; given up after the cap). */
+export function recordLookbackTry(accountId: string, searched: boolean, now: number): void {
+  const prev = bookingLookbackState(accountId) ?? { tries: 0 };
+  if (prev.done !== undefined) return;
+  let next: BookingLookbackState;
+  if (searched) next = { done: now, tries: prev.tries + 1 };
+  else {
+    const tries = prev.tries + 1;
+    if (tries >= LOOKBACK_MAX_TRIES) {
+      next = { done: now, givenUp: true, tries };
+      say(accountId, `booking lookback given up after ${tries} tries: its search never answered`);
+    } else next = { tries, nextAt: now + LOOKBACK_BACKOFF_MS[tries - 1]! };
+  }
   getStore().run(
     "INSERT INTO app_meta (key, value, updated_at) VALUES (?,?,?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
-    [bookingLookbackKey(accountId), String(Date.now()), Date.now()],
+    [bookingLookbackKey(accountId), JSON.stringify(next), now],
   );
 }
 
+/** The catch-up's window: the lookback only (review I2): no inbox listing, no sent read, only the lookback's threads. */
+export const LOOKBACK_CATCH_UP_WINDOW = { lookback: BOOKING_LOOKBACK, lookbackOnly: true } as const;
+
 /**
- * The booking lookback for a mailbox read before it existed: the routine's own run (the daily window) plus the lookback, with
- * no wake and no day stamp, like the first read. Same outcomes as runFirstRead. Never throws.
+ * The booking lookback for a mailbox read before it existed: the search and the threads it finds, through the routine's
+ * per-account run (extract, family, hand over), with no wake and no day stamp, like the first read. Same outcomes as
+ * runFirstRead. Never throws.
  */
 export async function runBookingLookback(
   ctx: RoutineCtx, accountId: string, email: string | null, deps: MemoryExtractionDeps = {},
 ): Promise<"read" | "busy" | "failed"> {
-  const gather = deps.gather ?? ((c, a) => gatherNewMail(c, a, { lookback: BOOKING_LOOKBACK }));
+  const gather = deps.gather ?? ((c, a) => gatherNewMail(c, a, LOOKBACK_CATCH_UP_WINDOW));
   return firstReadLike(ctx, accountId, email, gather, deps, "booking lookback");
 }
 
@@ -409,13 +445,16 @@ async function firstReadLike(
     settles: deps.voiceSettles ?? whenVoiceSettles,
   };
   const failures: string[] = [];
+  const at = () => (deps.now ?? Date.now)();
   try {
     const run = await runAccount(ctx, accountId, email, gather, handOver, voice, failures, false);
-    markBookingLookback(accountId, run, failures);
+    // A busy mailbox was not tried: the lookback's state is left as it was.
+    if (run.outcome !== "busy") recordLookbackTry(accountId, run.lookback === "searched", at());
     const outcome = run.outcome;
     return outcome === "busy" ? "busy" : outcome === "stopped" || failures.length > 0 ? "failed" : "read";
   } catch (e: any) {
     say(accountId, `${what} failed: ${e?.message ?? String(e)}`);
+    recordLookbackTry(accountId, false, at());
     return "failed";
   }
 }
