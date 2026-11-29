@@ -13,7 +13,7 @@
 import { describe, test, expect } from "bun:test";
 import {
   slugOf, referenceNumbersIn, refAnchor, factItem, planImport, emailLabel, FamilyPushBatch, titleFromContent, namingPrompt, parseNamings,
-  MAX_IMPORT_ITEMS, type HeldTask, type FlushDeps, type ImportPayload, bookingWords, type KnownBooking,
+  MAX_IMPORT_ITEMS, type HeldTask, type FlushDeps, type ImportPayload, bookingWords, planCancellations, type KnownBooking, type Cancellation,
 } from "../family/push";
 import type { FamilyBlockWire } from "@flock/app-sdk";
 
@@ -542,5 +542,68 @@ describe("cancelled bookings", () => {
 
   test("bookingWords: codes and numbers, not stop words", () => {
     expect(bookingWords("PNR 1234567890, train 06555 SMVB TVCN SPL from (YPR) to (KCG), flight 6E-6404").sort()).toEqual(["#06555", "#6E6404", "KCG", "SMVB", "TVCN", "YPR"].sort());
+  });
+});
+
+// Review (task 25): the rebooked trip must stay. Real shapes (anonymized): the Varkala and Kollam tickets were the same train
+// 06555 on the same day, under two PNRs.
+describe("cancelled bookings: the rebooked trip stays", () => {
+  const DAY = "2026-12-25";
+  const varkala = fact({ content: "Outbound train PNR 1111111111 (Train 06555, SMVB-TVCN SPL): City A to Varkala, departs 25-Dec-2026 at 22:00.",
+    entities: [], dateRole: "travel", salience: 0.95, when: { date: DAY, time: "22:00", tz: null, end: null, recurrence: null } });
+  const kollam = fact({ content: "Asha has a train booking from City A (SMVB) to Kollam (QLN) on 25 Dec 2026 at 22:00, Train 06555 SMVB TVCN SPL, Third AC, PNR 2222222222.",
+    entities: [], dateRole: "travel", salience: 0.9, when: { date: DAY, time: "22:00", tz: null, end: null, recurrence: null } });
+  const cancelFact = (content: string, when: string | null) => fact({ content, entities: [], dateRole: when ? "travel" : "milestone", salience: 0.6,
+    when: when ? { date: when, time: null, tz: null, end: null, recurrence: null } : null });
+  const send = async (blocks: FamilyBlockWire[], deps: Partial<FlushDeps> = {}) => {
+    const batch = new FamilyPushBatch({ ...CTX, sourceId: "ed-1", label: "Email" });
+    batch.addBlocks(blocks);
+    const sent: ImportPayload[] = [];
+    const logs: string[] = [];
+    await batch.flush({ send: async (p) => { sent.push(p); return { ok: true, answer: { results: p.items.map((i) => ({ ref: i.ref, id: "e", result: "added" })) } }; },
+      publishTasks: async () => 0, log: (o, d) => { logs.push(`${o} ${d}`); }, ...deps });
+    return { sent, logs, cancelled: sent.flatMap((p) => p.items.filter((i: any) => i.cancelled).map((i) => i.ref)) };
+  };
+  const both = [wire("t-varkala", [varkala]), wire("t-kollam", [kollam])];
+
+  test("a route cancellation for Kollam with no PNR (same train, same day) cancels Kollam only: QLN rules Varkala out", async () => {
+    const r = await send([...both, wire("t-cancel", [cancelFact("The 25 Dec train 06555 from SMVB to Kollam (QLN) has been cancelled.", DAY)])]);
+    expect(r.cancelled).toEqual([`gmail-thread:t-kollam#${DAY}`]);
+  });
+
+  test("'PNR A was cancelled and rebooked as PNR B' cancels A only", async () => {
+    const r = await send([...both, wire("t-cancel", [cancelFact("Asha's ticket PNR 2222222222 was cancelled and rebooked as PNR 1111111111 to Varkala.", null)])]);
+    expect(r.cancelled).toEqual([`gmail-thread:t-kollam#${DAY}`]);
+  });
+
+  test("a cancellation that matches two bookings cancels none, and says so", async () => {
+    const r = await send([...both, wire("t-cancel", [cancelFact("The 25 Dec train 06555 has been cancelled.", DAY)])]);
+    expect(r.cancelled).toEqual([]);
+    expect(r.logs.some((l) => l.startsWith("family_push_cancel_ambiguous"))).toBe(true);
+  });
+
+  test("a negated cancellation (a strike notice) is no cancellation", async () => {
+    const r = await send([...both, wire("t-notice", [cancelFact("The 25 Dec train 06555 to Kollam (QLN) was not cancelled despite the strike.", DAY)])]);
+    expect(r.cancelled).toEqual([]);
+  });
+
+  test("a booking a newer mail affirms is not cancelled by an older cancellation", () => {
+    const known: KnownBooking[] = [{ ref: "r-1", date: DAY, title: "Train", match: ["2222222222"], words: ["#06555"], at: "2026-11-27T10:00:00Z" }];
+    const older: Cancellation = { fact: cancelFact("Asha's ticket PNR 2222222222 was cancelled successfully.", null), factIds: [], at: "2026-11-26T10:00:00Z" };
+    const newer: Cancellation = { ...older, at: "2026-11-28T10:00:00Z" };
+    expect(planCancellations([older], known).items).toEqual([]);
+    expect(planCancellations([newer], known).items.map((i) => i.ref)).toEqual(["r-1"]);
+  });
+
+  test("a cancellation met before its booking is kept, and cancels it when a later run records the booking", async () => {
+    const kept: Cancellation[] = [];
+    const first = await send([wire("t-cancel", [cancelFact("Asha's ticket PNR 2222222222 was cancelled successfully.", null)])],
+      { keepCancels: (unmatched) => { kept.push(...unmatched); } });
+    expect(first.sent).toEqual([]);
+    expect(kept).toHaveLength(1);
+    let matched: Cancellation[] = [];
+    const later = await send([wire("t-kollam", [kollam])], { pendingCancels: kept, keepCancels: (_u, m) => { matched = m; } });
+    expect(later.cancelled).toEqual([`gmail-thread:t-kollam#${DAY}`]);
+    expect(matched).toHaveLength(1);
   });
 });

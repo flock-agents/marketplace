@@ -867,9 +867,23 @@ describe("memory-extraction: a later run's cancellation takes an earlier run's b
   const TRIP = inDays(26);
   const base = { category: "event", domain: "travel", relationships: [], scope: "wiki", validFrom: null, validUntil: null, entities: [], audience: "family" } as const;
   const booking = (key: string): FamilyBlockWire => ({ blockId: key, facts: [{ ...base, content: `Asha has a confirmed train booking (PNR 1234567890, train 06555) from City A to City B on ${TRIP}, departing 22:00.`, kind: "event", salience: 0.95, dateRole: "travel", when: { date: TRIP, time: "22:00" } } as any],
-    factIds: [`${key}-f0`], prevRef: null, heldTasks: [], ctx: { threadKey: key, messageId: null, mailDate: new Date().toISOString(), sender: "rail@example.com" } });
+    factIds: [`${key}-f0`], prevRef: null, heldTasks: [], ctx: { threadKey: key, messageId: null, mailDate: "2026-11-20T10:00:00Z", sender: "rail@example.com" } });
   const cancellation = (key: string): FamilyBlockWire => ({ blockId: key, facts: [{ ...base, content: "Asha's train ticket against PNR Number 1234567890 was cancelled on 2026-11-26.", kind: "event", salience: 0.6, dateRole: "milestone", when: { date: today } } as any],
-    factIds: [`${key}-f0`], prevRef: null, heldTasks: [], ctx: { threadKey: key, messageId: null, mailDate: new Date().toISOString(), sender: "rail@example.com" } });
+    factIds: [`${key}-f0`], prevRef: null, heldTasks: [], ctx: { threadKey: key, messageId: null, mailDate: "2026-11-26T10:00:00Z", sender: "rail@example.com" } });
+
+  test("a cancellation read before its booking is kept, and cancels the booking when a later run pushes it", async () => {
+    const f = fake({
+      kept: [kept(2, { mailboxKind: "personal" })], family: {},
+      extract: (items) => ({ ok: true, data: { family: { blocks: [items[0].id === "t-1" ? booking("t-1") : cancellation("t-2")] } } }),
+    });
+    await f.run();
+    expect(f.imports).toEqual([]);
+    expect(db.query("SELECT 1 FROM app_meta WHERE key = ?").get(`family-cancels-pending:${ACCOUNT}`)).not.toBeNull();
+    f.next.kept = [kept(1, { mailboxKind: "personal" })];
+    await f.run();
+    expect(f.imports[0]!.items.map((i: any) => [i.ref, !!i.cancelled])).toEqual([[`gmail-thread:t-1#${TRIP}`, false], [`gmail-thread:t-1#${TRIP}`, true]]);
+    expect(db.query("SELECT 1 FROM app_meta WHERE key = ?").get(`family-cancels-pending:${ACCOUNT}`)).toBeNull();
+  });
 
   test("the booking is remembered when the calendar takes it; the cancellation, a run later, cancels it under its ref", async () => {
     const f = fake({

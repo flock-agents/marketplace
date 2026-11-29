@@ -28,15 +28,37 @@ const ADVICE_OR_COVER = /\b(?:must|carry|carrying|remember|advis(?:e|es|ed|ory)|
 const NEVER_A_BOOKING = /\b(?:cancel(?:l?ed|s)?|cancellation\s+of|refund(?:ed|s)?)\b|\b(?:check[- ]?in|boarding|bag\s+drop)\b[^.;]{0,30}\bclos(?:es|ed|ing)\b/i;
 
 // A CANCELLED BOOKING (owner, 2026-11-29). A cancellation is never a booking (above), but it is news for the calendar: the
-// booked journey it names comes off. Only a cancellation that happened counts ("was cancelled", "has been cancelled",
-// "cancelled successfully"), never a policy ("free cancellation until", "if cancelled before", "cancellation fee", "can be
-// cancelled"). Which booking it cancels is the caller's to find (a PNR or reference it names, else the same day and route).
+// booked journey it names comes off. It counts only when it happened, for travel, in a clause of its own:
+//   - a cancellation that happened ("was cancelled", "has been cancelled", "cancelled successfully / as per / as of"), never a
+//     negated one ("was not cancelled", "hasn't been cancelled", "never cancelled": a strike notice says that of a running train);
+//   - never a policy, fee or condition in the same clause ("free cancellation until", "if cancelled before", "can be
+//     cancelled", "cancellation charges of Rs 240 apply" on its own), but "cancellation charges apply; the ticket was cancelled
+//     successfully" is a cancellation: its own clause says so;
+//   - only travel: the fact names a train, flight, bus, PNR, ticket, hotel, stay, booking, reservation, journey or trip (an
+//     order or an appointment cancelled is not the trip's).
+// cancellationText gives the words the cancellation is about: its clauses, each cut where a rebooking starts ("… and rebooked
+// as PNR B", "new PNR"), so the caller matches only the booking the cancel verb attaches to.
 const CANCELLED = /\b(?:was|were|has\s+been|have\s+been|had\s+been|is|got|been)\s+(?:\w+\s+){0,2}cancel(?:l)?ed\b|\bcancel(?:l)?ed\s+(?:successfully|as\s+(?:per|of))\b/i;
+const NOT_CANCELLED = /\b(?:not|never|no\s+longer)\b(?:\s+\w+){0,3}?\s+cancel(?:l)?ed\b|n['’]t(?:\s+\w+){0,2}?\s+cancel(?:l)?ed\b/i;
 const CANCELLATION_TERMS = /\b(?:if|can|could|may|unless|policy|fee|fees|charge|charges|free\s+cancellation|cancellation\s+(?:fee|charge|policy))\b/i;
+const TRAVEL_WORDS = /\b(?:train|trains|flight|flights|bus|pnr|ticket|tickets|e-ticket|hotel|stay|booking|reservation|journey|trip|itinerary|berth|seat)\b/i;
+const REBOOKING = /\b(?:re-?booked|rebooking|new\s+(?:pnr|booking|ticket|reservation)|replaced\s+(?:by|with)|instead)\b/i;
 
-/** Does this fact's content say a booking was cancelled (see above)? */
+// Clauses end at ";", a line break, or a full stop that ends a sentence (not "PNR No. 47…", "Rs. 3841", "Dr. Rao").
+const clausesOf = (content: string) => content
+  .split(/;\s*|\n|(?<!\b(?:No|Nos|Rs|Dr|Mr|Mrs|Ms|St|Ref|vs|approx))\.\s+(?=[A-Z])/)
+  .map((c) => c.trim()).filter(Boolean);
+const cancelClause = (c: string) => CANCELLED.test(c) && !NOT_CANCELLED.test(c) && !CANCELLATION_TERMS.test(c);
+
+/** Does this fact's content say a travel booking was cancelled (see above)? */
 export function isTravelCancellation(content: string | null | undefined): boolean {
-  return !!content && CANCELLED.test(content) && !CANCELLATION_TERMS.test(content);
+  return !!content && TRAVEL_WORDS.test(content) && clausesOf(content).some(cancelClause);
+}
+
+/** The words a cancellation is about (see above): its cancelling clauses, each cut before a rebooking. "" when none. */
+export function cancellationText(content: string | null | undefined): string {
+  if (!content) return "";
+  return clausesOf(content).filter(cancelClause).map((c) => { const m = REBOOKING.exec(c); return m ? c.slice(0, m.index) : c; }).join(". ");
 }
 
 /** Does this fact's content show a booking (see above)? */

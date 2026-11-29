@@ -1,7 +1,7 @@
 // Email Desk's copy of Flock's event gate (lib/event-gate.ts, kept identical to flock wiki/event-gate.ts). Owner, 2026-11-29:
 // booked travel (content that shows the booking: isBookedTravel) has a 0.3 salience floor; every other fact keeps 0.6.
 import { describe, test, expect } from "bun:test";
-import { qualifiesAsEvent, isBookedTravel } from "../lib/event-gate";
+import { qualifiesAsEvent, isBookedTravel, isTravelCancellation, cancellationText } from "../lib/event-gate";
 
 const TODAY = "2026-10-05";
 const IST = "Asia/Kolkata";
@@ -58,5 +58,22 @@ describe("booked travel has a 0.3 floor", () => {
     for (const dateRole of ["appointment", "occasion", "renewal"]) {
       expect(qualifiesAsEvent(f({ dateRole, content: BOOKED, salience: 0.4 }), TODAY, IST)).toEqual({ ok: false, reason: "low-salience" });
     }
+  });
+});
+
+describe("isTravelCancellation (identical to Flock's)", () => {
+  test("negated cancellations are not cancellations", () => {
+    for (const c of ["The 25 Dec train was not cancelled despite the strike.", "The train has not been cancelled.", "The flight is not cancelled.", "The train hasn't been cancelled.", "The bus was never cancelled."])
+      expect(isTravelCancellation(c)).toBe(false);
+  });
+  test("a charges clause does not hide a cancellation in its own clause; a non-travel cancellation never counts", () => {
+    expect(isTravelCancellation("Cancellation charges of Rs 240 apply; the ticket was cancelled successfully.")).toBe(true);
+    expect(isTravelCancellation("Cancellation charges of Rs 240 apply.")).toBe(false);
+    expect(isTravelCancellation("Your Amazon order 40312 was cancelled.")).toBe(false);
+    expect(isTravelCancellation("Asha had their train ticket (PNR No. 1234567890) from City A, cancelled as of 28 Nov 2026.")).toBe(true);
+  });
+  test("cancellationText stops where a rebooking starts", () => {
+    expect(cancellationText("Asha's ticket PNR 2222222222 was cancelled and rebooked as PNR 1111111111 to Varkala.")).not.toContain("1111111111");
+    expect(cancellationText("Asha's ticket PNR 2222222222 was cancelled and rebooked as PNR 1111111111 to Varkala.")).toContain("2222222222");
   });
 });

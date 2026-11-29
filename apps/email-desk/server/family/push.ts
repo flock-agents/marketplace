@@ -25,7 +25,7 @@
 // THE MESSAGE-ID GAP. The contract's anchor is the mail's RFC Message-ID header. Gmail's print view carries none, so until a
 // read supplies it (FamilyBlockWire.ctx.messageId) the anchor is the Gmail thread id, `gmail-thread:<id>`: stable for the
 // same item from the same mailbox, not shared with another person's copy.
-import { isTravelCancellation, qualifiesAsEvent } from "../lib/event-gate";
+import { cancellationText, isTravelCancellation, qualifiesAsEvent } from "../lib/event-gate";
 import { localDateAndTime } from "../lib/local-day";
 import type { ExtractedFactWire, ExtractedTaskWire, FamilyBlockWire, ImportItem, ImportPayload, ImportTodo } from "@flock/app-sdk";
 
@@ -65,7 +65,7 @@ export interface FamilyBlock {
   /** When the mail was sent (ISO, with its zone): the latest of the mails folded into this block. Absent when no mail gave a date. */
   sentAt?: string;
   /** The mail's cancelled bookings (event-gate isTravelCancellation), with their wiki ids: matched to the booking they cancel. */
-  cancels?: Array<{ fact: ExtractedFactWire; factIds: string[] }>;
+  cancels?: Cancellation[];
 }
 /** One import item and what it came from: its facts' words and the start times they give (what the run names it from). */
 export interface PlannedItem {
@@ -366,55 +366,92 @@ export function emailLabel(firstName: string | null | undefined): string {
 // --- Cancelled bookings ------------------------------------------------------------------------------------------------------
 // Owner, 2026-11-29: a train cancelled and rebooked under another PNR stayed on the family's calendar. A family fact that
 // says a booking was cancelled (isTravelCancellation) is matched to a booking this app pushed (the KnownBooking ledger, kept
-// by memory-extraction.ts, plus this run's items): by a PNR or reference it names; else, when it gives the journey's date, by
-// that date and the route (a shared train or flight number, or two shared station/airport codes). Each match goes to the
-// calendar as that booking's item with `cancelled: true`, under its ref, so Family Calendar takes the event off. A
-// cancellation that matches nothing this app pushed sends nothing.
+// by memory-extraction.ts, plus this run's items) and sent as that booking's item, under its ref, with `cancelled: true`, so
+// Family Calendar takes the event off. Matching is careful, because the rebooked trip must stay (review, task 25):
+//   - by a PNR or reference the cancellation names in its cancelling words (cancellationText: "PNR A was cancelled and
+//     rebooked as PNR B" names A only);
+//   - else, when it gives the journey's date, by that date and the route: a shared train or flight number, or two shared
+//     station/airport codes, and no station code it names that the booking lacks (QLN rules out a train to VAK);
+//   - a match is one booking (its refs share an id, or it is one ref); one that finds two or more cancels none (logged);
+//   - never a booking a newer booking fact affirms (a ledger or this run's item sharing its id, from a mail after the
+//     cancellation's);
+//   - a cancellation that matches nothing is kept (memory-extraction.ts, 30 days) and tried again when a later run records
+//     bookings.
 
-/** A booking this app pushed: what a cancellation is matched against. */
-export interface KnownBooking { ref: string; date: string; title: string; match: string[]; words: string[] }
+/** A booking this app pushed: what a cancellation is matched against. `at`: its mail's time (ISO), when known. */
+export interface KnownBooking { ref: string; date: string; title: string; match: string[]; words: string[]; at?: string }
+/** A family cancellation fact, its wiki ids, and when its mail was sent (ISO, when known). */
+export interface Cancellation { fact: ExtractedFactWire; factIds: string[]; at?: string }
 
-const CODE_STOP = new Set(["PNR", "SPL", "IRCTC", "GST", "INR", "THIRD", "SMS", "VRM", "AC", "UTC", "IST", "PM", "AM", "ID", "NO"]);
+const CODE_STOP = new Set(["PNR", "SPL", "IRCTC", "GST", "INR", "THIRD", "SMS", "VRM", "AC", "UTC", "IST", "PM", "AM", "ID", "NO", "SL", "GN", "CNF", "RAC", "WL"]);
 /** A text's station/airport codes ("YPR", "KCG", "BLR") and train/flight numbers ("#06555", "#6E6404"). */
 export function bookingWords(text: string): string[] {
   const out = new Set<string>();
   for (const m of text.matchAll(/\b[A-Z]{3,4}\b/g)) if (!CODE_STOP.has(m[0])) out.add(m[0]);
-  for (const m of text.matchAll(/\b\d{5}\b/g)) out.add(`#${m[0]}`);
-  for (const m of text.matchAll(/\b(?:[A-Z][A-Z0-9]|[0-9][A-Z])[ -]?\d{3,4}\b/g)) out.add(`#${m[0].replace(/[ -]/g, "")}`);
+  // A train or flight number next to its word: "train 06555", "Train No. 05542", "flight 6E 6404", "06555 SMVB TVCN SPL".
+  for (const m of text.matchAll(/\b(?:[Tt]rain|[Ff]light|[Bb]us)\s*(?:[Nn]o\.?|[Nn]umber|#)?\s*[:#]?\s*(?:[A-Z][A-Za-z]+\s+){0,2}((?:[A-Z][A-Z0-9]|[0-9][A-Z])[ -]?\d{3,4}|\d{4,5})\b/g)) out.add(`#${m[1]!.replace(/[ -]/g, "")}`);
+  for (const m of text.matchAll(/\b(\d{5})\s+[A-Z]{3,4}\s+[A-Z]{3,4}\b/g)) out.add(`#${m[1]}`);
   return [...out];
 }
 
 export function knownBookingOf(item: ImportItem): KnownBooking {
-  return { ref: item.ref, date: item.date, title: item.title, match: [...item.match], words: bookingWords(`${item.title} ${item.notes ?? ""} ${item.match.join(" ")}`) };
+  return {
+    ref: item.ref, date: item.date, title: item.title, match: [...item.match],
+    words: bookingWords(`${item.title} ${item.notes ?? ""} ${item.match.join(" ")}`),
+    ...((item as { changed_at?: string }).changed_at ? { at: (item as { changed_at?: string }).changed_at } : {}),
+  };
 }
 
 const normId = (s: string) => s.replace(/[^A-Za-z0-9]/g, "").toUpperCase();
+const codesOf = (words: readonly string[]) => words.filter((w) => !w.startsWith("#"));
 
-/** The cancelled items for a run's cancellations: one per booking each one matches, under the booking's ref. Pure. */
-export function planCancellations(cancels: ReadonlyArray<{ fact: ExtractedFactWire; factIds: string[] }>, known: readonly KnownBooking[]): ImportItem[] {
-  const out = new Map<string, ImportItem>();
+/** Known bookings that are one booking: a single ref, or refs that all share an id with the first. */
+function oneBooking(hits: readonly KnownBooking[]): boolean {
+  if (hits.length <= 1) return true;
+  const first = new Set(hits[0]!.match.map(normId));
+  return hits.every((k) => k.date === hits[0]!.date && k.match.some((m) => first.has(normId(m))));
+}
+
+export interface CancelPlan { items: ImportItem[]; unmatched: Cancellation[]; ambiguous: Array<{ cancel: Cancellation; refs: string[] }> }
+
+/** The cancelled items for a run's cancellations (see above). Pure. */
+export function planCancellations(cancels: readonly Cancellation[], known: readonly KnownBooking[]): CancelPlan {
+  const items = new Map<string, ImportItem>();
+  const plan: CancelPlan = { items: [], unmatched: [], ambiguous: [] };
   for (const c of cancels) {
     const content = c.fact.content ?? "";
-    const ids = new Set(referenceNumbersIn(content).map(normId));
-    let hits = known.filter((k) => k.match.some((m) => ids.has(normId(m))));
+    const about = cancellationText(content) || content;
+    const ids = new Set(referenceNumbersIn(about).map(normId));
+    let hits = ids.size ? known.filter((k) => k.match.some((m) => ids.has(normId(m)))) : [];
     const date = c.fact.when?.date;
     if (hits.length === 0 && date) {
-      const words = new Set(bookingWords(content));
+      const words = bookingWords(about);
+      const codes = codesOf(words);
       hits = known.filter((k) => {
         if (k.date !== date) return false;
-        const shared = k.words.filter((w) => words.has(w));
-        return shared.some((w) => w.startsWith("#")) || shared.filter((w) => !w.startsWith("#")).length >= 2;
+        // A station the cancellation names that this booking does not go to rules it out.
+        if (codes.some((w) => !k.words.includes(w))) return false;
+        const shared = k.words.filter((w) => words.includes(w));
+        return shared.some((w) => w.startsWith("#")) || codesOf(shared).length >= 2;
       });
     }
+    // A newer booking fact for the same booking affirms it: not cancelled.
+    if (c.at) {
+      const when = Date.parse(c.at);
+      hits = hits.filter((k) => !known.some((o) => o.at && Date.parse(o.at) > when && o.match.some((m) => k.match.map(normId).includes(normId(m)))));
+    }
+    if (hits.length === 0) { plan.unmatched.push(c); continue; }
+    if (!oneBooking(hits)) { plan.ambiguous.push({ cancel: c, refs: hits.map((k) => k.ref) }); continue; }
     for (const k of hits) {
-      const had = out.get(k.ref);
+      const had = items.get(k.ref);
       if (had) { addFactIds(had, c.factIds); continue; }
       const item = { ref: k.ref, kind: "event", title: k.title, date: k.date, match: k.match.slice(0, MAX_MATCH), notes: clip(content, MAX_NOTES), cancelled: true } as ImportItem & { cancelled: true };
       addFactIds(item, c.factIds);
-      out.set(k.ref, item);
+      items.set(k.ref, item);
     }
   }
-  return [...out.values()];
+  plan.items = [...items.values()];
+  return plan;
 }
 
 // --- The run's batch ---------------------------------------------------------------------------------------------------------
@@ -436,6 +473,10 @@ export interface FlushDeps {
   known?: readonly KnownBooking[];
   /** The bookings the calendar took this run, for the ledger. */
   remember?(pushed: KnownBooking[]): void;
+  /** Cancellations an earlier run could not match yet (memory-extraction.ts keeps them 30 days). */
+  pendingCancels?: readonly Cancellation[];
+  /** This run's cancellations that matched nothing (the caller keeps them), and the earlier ones matched now. */
+  keepCancels?(unmatched: Cancellation[], matched: Cancellation[]): void;
 }
 export interface FlushOutcome {
   /** true: the app answered; false: the push failed and everything fell back; null: nothing to push. */
@@ -491,7 +532,7 @@ export class FamilyPushBatch {
         if (f.audience === "family" && isTravelCancellation(f.content)) {
           const list = (b!.cancels ??= []);
           const had = list.find((x) => x.fact.content === f.content);
-          if (had) { if (id && !had.factIds.includes(id)) had.factIds.push(id); } else list.push({ fact: f, factIds: id ? [id] : [] });
+          if (had) { if (id && !had.factIds.includes(id)) had.factIds.push(id); } else list.push({ fact: f, factIds: id ? [id] : [], ...(w.ctx?.mailDate ? { at: w.ctx.mailDate } : {}) });
           return;
         }
         if (!this.takesFact(f)) return;
@@ -562,8 +603,15 @@ export class FamilyPushBatch {
 
     // The run's cancellations, after its bookings (the calendar takes a booking first, then its cancellation).
     const known = [...(deps.known ?? []), ...planned.map((p) => knownBookingOf(p.item))];
-    const cancelled = planCancellations([...this.blocks.values()].flatMap((b) => b.cancels ?? []), known);
+    const fresh = [...this.blocks.values()].flatMap((b) => b.cancels ?? []);
+    const earlier = (deps.pendingCancels ?? []).filter((e) => !fresh.some((c) => c.fact.content === e.fact.content));
+    const plan = planCancellations([...fresh, ...earlier], known);
+    const cancelled = plan.items;
     if (cancelled.length) deps.log("family_push_cancels", `${cancelled.length} booking(s) cancelled: ${cancelled.map((c) => c.ref).join(", ")}`);
+    for (const a of plan.ambiguous) deps.log("family_push_cancel_ambiguous", `a cancellation matches ${a.refs.length} bookings (${a.refs.join(", ")}): none cancelled`);
+    if (deps.keepCancels) {
+      try { deps.keepCancels(plan.unmatched, earlier.filter((e) => !plan.unmatched.includes(e))); } catch (e: any) { deps.log("family_push_cancel_keep_failed", e?.message ?? String(e)); }
+    }
     planned.push(...cancelled.map((item): PlannedItem => ({ item, tasks: [], facts: [], times: [] })));
 
     // Within the op's limits: the soonest first; what does not fit falls back.

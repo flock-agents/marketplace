@@ -48,7 +48,7 @@ import {
 import { markHandedOver } from "./seen";
 import { recordHarvestRun } from "../platform-ops";
 import { harvestHourOf, isMemoryRunDue, routineSettings } from "./harvest-schedule";
-import { FamilyPushBatch, NAMING_SCHEMA, emailLabel, slugOf, type FamilyBlock, type HeldTask, type ImportCallResult, type KnownBooking } from "../family/push";
+import { FamilyPushBatch, NAMING_SCHEMA, emailLabel, slugOf, type FamilyBlock, type HeldTask, type ImportCallResult, type KnownBooking, type Cancellation } from "../family/push";
 import { householdNames, personFirstName } from "../family/context";
 import { blockTaskGate, senderKindOf } from "../lib/task-gates";
 import { voiceBlockOrNull } from "../voice/block";
@@ -668,6 +668,8 @@ async function flushFamily(ctx: RoutineCtx, accountId: string, email: string | n
     hold: (blocks) => { writeHeldFamily(accountId, { since: held?.since ?? Date.now(), blocks }); kept = true; },
     known: readKnownBookings(accountId, todayIn(run.tz)),
     remember: (pushed) => rememberBookings(accountId, pushed, todayIn(run.tz)),
+    pendingCancels: readPendingCancels(accountId),
+    keepCancels: (unmatched, matched) => keepPendingCancels(accountId, unmatched, matched),
   });
   if (!kept && held) writeHeldFamily(accountId, null);
   say(accountId, `family push to ${run.target} ok=${out.ok} sent=${out.sent} fellBack=${out.fellBack} home=${out.tasksPublished} held=${out.held}`);
@@ -696,6 +698,39 @@ function rememberBookings(accountId: string, pushed: readonly KnownBooking[], to
   getStore().run(
     "INSERT INTO app_meta (key, value, updated_at) VALUES (?,?,?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
     [knownBookingsKey(accountId), JSON.stringify(Object.fromEntries(kept.map((k) => [k.ref, k]))), Date.now()],
+  );
+}
+
+// ---- cancellations waiting for their booking -------------------------------------------------------------------------------
+// A cancellation that matched no booking yet (its booking mail not read yet: the lookback reads newest first, 20 a run) is
+// kept in app_meta `family-cancels-pending:<account>` for PENDING_CANCEL_MS and tried again by every later push.
+
+export const PENDING_CANCEL_MS = 30 * 24 * 60 * 60 * 1000;
+const pendingCancelsKey = (accountId: string) => `family-cancels-pending:${accountId}`;
+type KeptCancel = Cancellation & { keptAt: number };
+
+function readKept(accountId: string): KeptCancel[] {
+  const row = getStore().query("SELECT value FROM app_meta WHERE key = ?").get(pendingCancelsKey(accountId)) as { value: string } | null;
+  if (!row) return [];
+  try {
+    const v = JSON.parse(row.value);
+    return (Array.isArray(v) ? v : []).filter((c: KeptCancel) => c?.fact?.content && typeof c.keptAt === "number" && Date.now() - c.keptAt < PENDING_CANCEL_MS);
+  } catch { return []; }
+}
+
+export function readPendingCancels(accountId: string): Cancellation[] {
+  return readKept(accountId).map(({ keptAt: _k, ...c }) => c);
+}
+
+function keepPendingCancels(accountId: string, unmatched: readonly Cancellation[], matched: readonly Cancellation[]): void {
+  const done = new Set(matched.map((c) => c.fact.content));
+  const kept = new Map(readKept(accountId).filter((c) => !done.has(c.fact.content)).map((c) => [c.fact.content, c]));
+  for (const c of unmatched) if (!kept.has(c.fact.content)) kept.set(c.fact.content, { ...c, keptAt: Date.now() });
+  const db = getStore();
+  if (kept.size === 0) { db.run("DELETE FROM app_meta WHERE key = ?", [pendingCancelsKey(accountId)]); return; }
+  db.run(
+    "INSERT INTO app_meta (key, value, updated_at) VALUES (?,?,?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
+    [pendingCancelsKey(accountId), JSON.stringify([...kept.values()]), Date.now()],
   );
 }
 
