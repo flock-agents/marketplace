@@ -13,6 +13,7 @@ import { daysRoutes } from "./routes";
 import { agentOps } from "../agentOps";
 import { activities } from "../search/schema";
 import { checkAt } from "./move";
+import { eq } from "drizzle-orm";
 
 const TWO = { start: { place: "Home", date: "2026-10-28" }, stops: [{ place: "Budapest", nights: 3 }, { place: "Prague", nights: 3 }], end: { place: "Home", date: "2026-11-03" } };
 
@@ -130,5 +131,59 @@ describe("task 21: drops resolved by the server, and the app's own suggestions g
     t.add({ name: "Bath", status: "kept", day: "2026-10-31", start: "09:00", end: "11:00" });
     const res = await t.send(`/api/activities/${id}/at`, { day: "2026-10-31", start: "10:00" });
     expect(((await res.json()) as any).say).toBe("Clashes with Bath 09:00–11:00.");
+  });
+});
+
+describe("task 21 review I1: a suggestion that gives way never stays under the moved card", () => {
+  const overlaps = (rows: any[], day: string) => {
+    const on = rows.filter((a) => a.day === day && a.start && a.status !== "rejected").map((a) => [a.start, a.end] as [string, string]).sort();
+    return on.some((x, i) => i > 0 && on[i - 1][1] > x[0]);
+  };
+  it("the Zoo 10:00–11:30 suggestion moves to a free slot (or the list) when Basilica moves to 10:30", async () => {
+    const t = await boot();
+    const zoo = t.add({ name: "Zoo", status: "suggested", day: "2026-10-29", start: "10:00", end: "11:30" });
+    const id = t.add({ name: "Basilica", day: "2026-10-30", start: "09:00", end: "10:00" });
+    expect(((await (await t.send(`/api/activities/${id}/at`, { day: "2026-10-29", start: "10:30" })).json()) as any).ok).toBe(true);
+    const z = t.row(zoo);
+    expect(z.day === null || !(z.day === "2026-10-29" && z.start < "11:30" && z.end > "10:30")).toBe(true);
+    expect(overlaps(t.kit.db.select().from(activities).all() as any[], "2026-10-29")).toBe(false);
+    if (z.day) expect(z.stop_id).toBe(t.bud);
+  });
+  it("a suggestion the person moved earlier gives way too", async () => {
+    const t = await boot();
+    const zoo = t.add({ name: "Zoo", status: "suggested", day: "2026-10-30", start: "14:00", end: "15:30" });
+    await t.send(`/api/activities/${zoo}/at`, { day: "2026-10-29", start: "10:00" });
+    const id = t.add({ name: "Basilica", day: "2026-10-30", start: "09:00", end: "10:00" });
+    expect(((await (await t.send(`/api/activities/${id}/at`, { day: "2026-10-29", start: "10:00" })).json()) as any).ok).toBe(true);
+    expect(overlaps(t.kit.db.select().from(activities).all() as any[], "2026-10-29")).toBe(false);
+  });
+  it("with no free slot left in the stop it goes back to Ideas not placed yet, keeping its stop", async () => {
+    const t = await boot();
+    for (const d of ["2026-10-29", "2026-10-30"]) t.add({ name: `Fill ${d}`, day: d, start: "07:00", end: "23:00" });
+    const zoo = t.add({ name: "Zoo", status: "suggested", day: "2026-10-29", start: "07:00", end: "08:00" });
+    // The fill blocks everything; Basilica sits on the arrival day and moves over the Zoo's time on a day it can be placed nowhere else.
+    t.kit.db.update(activities).set({ day: "2026-10-31", start: "07:00", end: "08:00" } as any).where(eq(activities.id, zoo)).run();
+    const id = t.add({ name: "Basilica", day: "2026-10-28", start: "20:00", end: "21:00" });
+    const r = (await (await t.send(`/api/activities/${id}/at`, { day: "2026-10-31", start: "07:00" })).json()) as any;
+    expect(r.ok).toBe(true);
+    expect(t.row(zoo)).toMatchObject({ day: null, start: null, stop_id: t.bud });
+  });
+});
+
+describe("task 21 review: drops never start before 07:00 unless the card above already does", () => {
+  it("before an 07:30 card, a one-hour thing would start 06:30: it is held at 07:00, which clashes, so it is refused", async () => {
+    const t = await boot();
+    const nemo = t.add({ name: "NEMO", day: "2026-10-29", start: "07:30", end: "09:00" });
+    const id = t.add({ name: "Basilica", day: "2026-10-30", start: "10:00", end: "11:00" });
+    const res = await t.send(`/api/activities/${id}/at`, { day: "2026-10-29", before: nemo });
+    expect(res.status).toBe(409);
+    expect(t.row(id)).toMatchObject({ day: "2026-10-30", start: "10:00" });
+  });
+  it("after a card that itself starts before 07:00, the early start stands", async () => {
+    const t = await boot();
+    const early = t.add({ name: "Sunrise walk", day: "2026-10-29", start: "05:30", end: "06:00" });
+    const id = t.add({ name: "Basilica", day: "2026-10-30", start: "10:00", end: "11:00" });
+    expect(((await (await t.send(`/api/activities/${id}/at`, { day: "2026-10-29", after: early })).json()) as any).ok).toBe(true);
+    expect(t.row(id).start).toBe("06:00");
   });
 });

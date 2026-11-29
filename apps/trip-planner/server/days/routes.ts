@@ -15,9 +15,11 @@ import { dayLines } from "./lines";
 import { placements, type Part, type Placement } from "./place";
 import { checkAt, ticketNote, travelMinutes } from "./move";
 /** The app's own suggestion (not kept, not booked) gives way to the person's move (coordinator's ruling); the next read respaces it. */
+/** The earliest a drop between cards starts (review). */
+const EARLIEST = 7 * 60;
 const givesWay = (x: { status?: string | null; booked?: string | null; booking_at?: string | null }) => x.status === "suggested" && !x.booked && !(x as { booking_at?: string | null }).booking_at;
 import { toMin, fromMin } from "./time";
-import { fitBestTimes, ideasFor, placeWaiting, respaceDays, type Geocode } from "./ideas";
+import { firstPlace, fitBestTimes, ideasFor, placeWaiting, respaceDays, type Geocode } from "./ideas";
 import { activityRows, itemsOn, otherDaysOf, stopData, stopOfDay, stopForActivity, type ActivityRow } from "./data";
 import { pushAfterChange, type PushDeps } from "../calendar-push";
 
@@ -186,9 +188,12 @@ export function daysRoutes(hono: Hono<any>, kit: Kit, deps: DaysDeps = {}) {
       const ref = find(String(body.after ?? body.before));
       if (!ref?.start || ref.day !== body.day) return c.json(no("That card is not on that day.", 409).body, 409);
       const refEnd = ref.end ? toMin(ref.end) : toMin(ref.start) + (ref.duration_min ?? 90);
+      // Never before 07:00 from a drop, unless the card it follows already starts that early (review): held at 07:00, where the
+      // checks then decide.
+      const early = body.after && toMin(ref.start) < EARLIEST ? 0 : EARLIEST;
       body.start = body.after
-        ? fromMin(Math.ceil((refEnd + travelMinutes(ref, a)) / 5) * 5)
-        : fromMin(Math.max(0, Math.floor((toMin(ref.start) - travelMinutes(a, ref) - len) / 5) * 5));
+        ? fromMin(Math.max(early, Math.ceil((refEnd + travelMinutes(ref, a)) / 5) * 5))
+        : fromMin(Math.max(EARLIEST, Math.floor((toMin(ref.start) - travelMinutes(a, ref) - len) / 5) * 5));
       delete body.end;
     }
     const end = body.end ?? fromMin(toMin(body.start) + len);
@@ -209,6 +214,18 @@ export function daysRoutes(hono: Hono<any>, kit: Kit, deps: DaysDeps = {}) {
     kit.sqlite.transaction(() => {
       write(a.id, { day: body.day, start: body.start, end, stop_id: d.stop.id, ...(a.booked && { booked_for: heldFor === to ? null : heldFor }) }, w.by);
       logChange(kit, w.actor, { op: "move_time", activity: a.id, name: a.name, day: body.day, start: body.start, end, from: was }, w.by);
+      // The app's own suggestions the move now overlaps give way (review I1): each goes to the next free place in its stop that
+      // passes the placing checks, else back to "Ideas not placed yet" keeping its stop. Nothing is left under the moved card.
+      const s0 = toMin(body.start), e0 = toMin(end);
+      const all = activityRows(kit);
+      for (const x of itemsOn(all, body.day)) {
+        if (x.id === a.id || !givesWay(x) || (x.stop_id && x.stop_id !== d.stop.id)) continue;
+        const xs = toMin(x.start!), xe = x.end ? toMin(x.end) : xs + (x.duration_min ?? 90);
+        if (!(xs < e0 && xe > s0)) continue;
+        const stopId = x.stop_id ?? d.stop.id;
+        const at = firstPlace(kit, x, stopId, activityRows(kit).filter((y) => y.id !== x.id));
+        write(x.id, at ? { ...at, stop_id: stopId } : { day: null, start: null, end: null, stop_id: stopId }, "app");
+      }
     })();
     return c.json({ ok: true, ...(heldFor && heldFor !== to && { warning: ticketNote(heldFor) }) });
   });
