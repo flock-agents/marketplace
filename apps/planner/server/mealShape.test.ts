@@ -44,8 +44,13 @@ describe("a whole dish said once with what goes with it has it each time at that
 describe("a plate said of a planned day is the meal's plate (A1)", () => {
   it("\"Friday dinner still looks off ... just do one dal with chapati and a sabji\": every dinner's plate, not Friday's", () => {
     const fri: MealTemplate = { parts: [{ kind: "Roti", words: "chapati" }, { kind: "Dal", words: "one dal" }, { kind: "Sabzi", words: "a sabji" }],
-      said: "Friday dinner still looks off - you've got like three dals in there, that's too many dishes for one meal, just do one dal with chapati and a sabji", days: ["Fri"] };
+      said: "Friday dinner still looks off - you've got like three dals in there, that's too many dishes for one meal, just do one dal with chapati and a sabji, keep it simple like the rest of the week", days: ["Fri"] };
     expect(planDayOnly(fri).days).toBeUndefined();
+  });
+  it("a change asked of one planned day stays that day's (round 10: \"friday dinner ... can we add some paneer for her\")", () => {
+    const fri: MealTemplate = { parts: [{ kind: "Dal", words: "toor dal" }, { kind: "Sabzi", words: "gajar matar" }, { kind: "Gravy", sub: "Paneer", words: "some paneer" }],
+      said: "friday dinner has toor dal and gajar matar, that's quite light for evani, can we add some paneer or maybe an egg curry for her?", days: ["Fri"] };
+    expect(planDayOnly(fri).days).toEqual(["Fri"]);
   });
   it("words that keep a plate to its days for good keep them", () => {
     const sun: MealTemplate = { parts: [{ kind: "Puri", words: "puri" }], said: "on Sundays we have puri bhaji", days: ["Sun"] };

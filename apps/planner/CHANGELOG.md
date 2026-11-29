@@ -1,5 +1,14 @@
 # Changelog
 
+## 4.4.1
+
+- "No eggs from next Friday while my parents are here" holds only while they stay, as one rule, and the week before keeps
+  its eggs.
+- "We are vegetarian but we eat eggs" is your diet, never a list of things to avoid.
+- A rule said twice is kept once.
+- "Just paneer with some sabzi" gives a paneer dish and a sabzi by name.
+- Asking for something on one day changes that day, not every dinner, and a complaint about the plan is never saved as a rule.
+
 ## 4.4.0
 
 - Setup asks in a clear order: the cooking, who eats where, breakfast and lunch, then dinner, and each question only once.

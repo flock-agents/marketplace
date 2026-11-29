@@ -35,6 +35,15 @@ describe("a swap to a plate said is that plate, one dish for each food said", ()
     expect(plate).toHaveLength(3);
     expect(plate.map((d) => d.toLowerCase())).not.toEqual(expect.arrayContaining(["sabji", "dal", "sabzi"]));
   });
+  it("\"maybe just paneer with some sabzi instead\" of the shahi paneer: a paneer dish and a sabzi by name, never \"Paneer, Sabzi\" (round 10)", async () => {
+    const { k, day } = await house();
+    const wed = day(WED, ["Phulka", "Beans sabzi", "Shahi paneer"]);
+    const plate = swapPlate(k.kit.db, wed, "Shahi paneer", ["paneer", "some sabzi"], ["north_indian"]);
+    expect(plate).not.toContain("Paneer");
+    expect(plate.map((d) => d.toLowerCase())).not.toEqual(expect.arrayContaining(["sabzi", "sabji"]));
+    expect(plate.some((d) => /paneer/i.test(d))).toBe(true);
+    expect(plate).toContain("Beans sabzi");
+  });
   it("one dish said is that dish in place of the one swapped; a category word is still named", async () => {
     const { k, day } = await house();
     const d = day(TUE, ["Chapati", "Mixed dal", "Bhindi"]);

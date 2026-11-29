@@ -24,7 +24,7 @@ import { getHouse, isObject, list, refuse, writeRoutes, type Db, type Emit } fro
 import { READ_MAX_TOKENS, type ModelCall, type ModelRequest, type ModelResult, type ModelTask } from "./model";
 import { namedIn, placePerson, plainWords, renamePlaceholder, ruleSaid, whoAsked, withNamed } from "./setup";
 import { done, readSnapshot, setupStatus, FIRST_PLAN_DAYS, type Missing } from "./setupStatus";
-import { addRule, commit, getSlot, listLibrary, listRules, listSlotDays, listSlots, upsertLibrary, upsertSlot, type Change, type LibraryDish, type Rule, type Slot, type SlotDay } from "./slotStore";
+import { addRule, commit, getSlot, removeRule, updateRule, listLibrary, listRules, listSlotDays, listSlots, upsertLibrary, upsertSlot, type Change, type LibraryDish, type Rule, type Slot, type SlotDay } from "./slotStore";
 import { catalogKind, isItemsPart, isKindPart, matchDish, norm, suggestable, type MealTemplate, type TemplatePart } from "./kinds";
 import { dishKey } from "./dishText";
 import { houseCuisines } from "./makePlan";
@@ -32,6 +32,8 @@ import { says } from "./score/factors";
 import { PORTION_WORDS, syncAges, changedFields, checkProfile, getProfile, HOUSE, isHouseWord, listCooks, listProfiles, listStays, MUST_FIELDS, rederive, saveCook, savePerson, saveProfile, saveStay, setNever,
   stayDates, visitsIn, type DietProfile, type Said } from "./profiles";
 import { resolveTargets, type RuleTarget } from "./targets";
+import { meaningOf, saysNoFood, visitOf } from "./ruleScope";
+import { MEAL_WAY } from "./mealRead";
 import { replan, staleSlotDays, type ChangeDeps, type Replanned } from "./changes";
 import { applyMealChanges, isMealChange, recordFeedback, replanDays, swappedPlate } from "./feedback";
 import { noteFoods, noteNeeds, noteText } from "./notes";
@@ -393,6 +395,25 @@ export function mealOnlyNevers(rules: Rule[], profiles: DietProfile[], slots: Sl
   })).map((item) => ({ who: p.who, item })));
 }
 
+/** The family's rules as one meaning each (round 10): an avoid of no food goes ("We are vegetarian but we eat eggs" read as
+ *  four empty avoids: the diet is the profile's); a house rule said of a visit waits for the visitors, so it holds on their
+ *  stay's dates only (ruleScope visitOf); two of one meaning are one, the first kept. Returns the rules let go. */
+export function tidyRules(tx: Db, by: string, changes: Change[], today: string): number {
+  let gone = 0;
+  const stays = listStays(tx).filter((x) => x.to >= today);
+  for (const r of listRules(tx).filter((x) => !x.source)) {
+    if (saysNoFood(r)) { removeRule(tx, r.id, by, changes); gone++; continue; }
+    const visit = visitOf(r, stays);
+    if (visit) updateRule(tx, r.id, { when_present: visit }, by, changes);
+  }
+  const seen = new Set<string>();
+  for (const r of listRules(tx).filter((x) => !x.source)) {
+    const k = meaningOf(r);
+    if (seen.has(k)) { removeRule(tx, r.id, by, changes); gone++; } else seen.add(k);
+  }
+  return gone;
+}
+
 /** A profile's never keeps no food said of one meal only (mealOnlyNevers): the reader's rule for that meal holds it, and the
  *  rules the profiles mean are derived again. */
 function narrowNevers(tx: Db, by: string, changes: Change[]): void {
@@ -654,7 +675,7 @@ export async function runUpdate(deps: UpdateDeps, b: Record<string, unknown>, by
     else log(`setup reader again: ${again.reason}`);
   }
   // Once both reads stand: a food said of one meal is no person's never.
-  commit(db, deps.emit, (tx, ch) => narrowNevers(tx, by, ch));
+  commit(db, deps.emit, (tx, ch) => { narrowNevers(tx, by, ch); tidyRules(tx, by, ch, today); });
   const rolesRead = rolesOfRead(isObject(profile.json) ? profile.json.roles : null, listPeopleBrief(db).map((p) => p.name));
   const rolesLine = rolesRead ? rolesSaid(commit(db, deps.emit, (tx, ch) => saveRoles(tx, rolesRead, by, ch))) : "";
   // How the plan should feel (design 07): the household's score profile, each change a checked step logged with their words.
@@ -715,8 +736,6 @@ const FEEDBACK_SCHEMA = {
 };
 export const FEEDBACK_SYSTEM = `An Indian family said something about their meal plan. The planned meals are given (date, meal, dishes). Write every thing they said as its own item, however many there are in one message: swap (they want a planned dish changed: its date, meal and dish exactly as planned; to: the dishes they want instead, each its own ("sambar and rice": ["sambar", "rice"]), only when they said them; what they say about the swap itself, like how often they have it, is the swap's words, never a preference), add (they want something more on a planned meal, the meal kept: its date and meal exactly as planned; add: what they want added, each choice its own, as the food ("add some paneer or maybe a side of curd": ["paneer", "curd"]); who: the person it is for, when said; "that one too" or "same as tuesday" said of another meal is an add of its own for that meal), not_made (they did not make a planned dish: date, meal, dish), rating (how a dish they ate went: good, okay or didnt_work, with the dish), preference (anything about what they eat in general: a like, a dislike, a rule, someone's diet, a visit; and anything else they tell the planner: who shops, their grocery apps, signing in to a shop now or later), ${STYLE_READ}, rename (a person's name corrected, "Son's name is Aarav (not Arav)": person: their name as in people, when you can tell which; name: the right name, as they spell it), merge (two meals they say are the same one, "you are repeating two lunch boxes, make one box for Aarav": meals: their names exactly as in slots; who: the person the one kept is for, when said), remove (a meal they no longer want planned at all, "no need for the kid's tiffin": slot: its name exactly as in slots), replan (they ask for planned days to be planned again, "update Monday to Wednesday too", "redo the plan with this": from_date and to_date, YYYY-MM-DD, the days they name; none named: leave them out). One thing said can be a swap and a style ("Monday breakfast was too much work, something simpler"). A style said of some planned meals ("Wednesday and Friday tiffin is a bit much") is one item for each meal they name, with its date and meal exactly as planned. words: their own words for the item, copied exactly. Never guess a dish or a date they did not mean.`;
 
-/** Words that make a plate said in feedback the meal's way, not one day's. */
-const MEAL_WAY = /\b(?:always|usually|generally|normally|every|in general|from now on|keep it (?:simple|consistent|like)|like the rest|rest of the week|consistent|like we (?:said|do)|the way we)\b/;
 /** A swap's dishes as the read gave them: a list, or one dish. */
 const swapDishes = (to: unknown): string[] => (Array.isArray(to) ? strs(to) : str(to) ? [str(to)] : []).map((d) => d.charAt(0).toUpperCase() + d.slice(1));
 /** A meal changed to the dishes the family named. */
@@ -754,9 +773,9 @@ function namedDishOf(db: Db, day: SlotDay, word: string, cuisines: string[], pla
   const w = foodWord(word), m = matchDish(w);
   if (!m) return null;
   if (m.item) return m.item;
-  // A word for one dish of a kind ("sambar", "rasam") is that dish as said; only a word for a whole kind of curry or vegetable
-  // ("sabji", "dal") is made a dish of it.
-  if (m.by === "sub" && !same(m.sub ?? "", m.kind)) return w.charAt(0).toUpperCase() + w.slice(1);
+  // A word for one dish of a kind ("sambar", "rasam") is that dish as said; a word for a whole kind of curry or vegetable
+  // ("sabji", "dal") or for a food ("paneer", round 10: "Paneer, Sabzi" planned) is made a dish of it.
+  if (m.by === "sub" && !same(m.sub ?? "", m.kind) && resolveTargets(w)[0]?.type !== "ingredient") return w.charAt(0).toUpperCase() + w.slice(1);
   // A base said by its word ("rice", "roti") is that plain dish, and so is a whole dish's ("dosa", "upma"): a cook knows it.
   const k = catalogKind(m.kind);
   if (k?.staple || k?.part === "complete") return w.charAt(0).toUpperCase() + w.slice(1);

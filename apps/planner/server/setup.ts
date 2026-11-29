@@ -32,7 +32,7 @@ import { noteText, portionNote } from "./notes";
 import { replacedMeal } from "./planDays";
 import { exactCatalogItem } from "./planChecks";
 import { askedIn } from "./setupQuestions";
-import { scopedToMeal, whileHere } from "./ruleScope";
+import { aboutThePlan, saysNoFood, scopedToMeal, whileHere } from "./ruleScope";
 import { askKey, asksIn, recordAsks, type AskKind, type NewAsk, type OpenAsk } from "./updateState";
 import { addTemplates, asSaid, asSide, checkMeals, correctedAway, partKind, planDayOnly, sideOn, templateOf, wholePlates, withCompanions, withOwnParts, type ReadMeal, type Said } from "./mealRead";
 
@@ -1173,6 +1173,9 @@ export function checkRead(read: SetupRead, ctx: { household: Household; said: st
     let r: ReadRule = { ...r0 };
     const what = `${r.what}${r.who ? ` for ${r.who}` : ""}${r.items?.length ? ` ${r.items.join(", ")}` : ""} ("${r.quote}")`;
     if (!saidByFamily(r.quote, said)) { dropped.push(`${what}: not something the family said`); continue; }
+    // A complaint about the plan is the feedback's to act on, never a standing rule; an avoid of no food says nothing (round 10).
+    if (aboutThePlan(r.quote)) { dropped.push(`${what}: about the plan, not a standing rule`); continue; }
+    if (saysNoFood(r)) { dropped.push(`${what}: no food said`); continue; }
     if (r.who && isHouseWord(r.who)) r = { ...r, who: null };
     if (r.who) {
       const p = personOf(r.who, people);

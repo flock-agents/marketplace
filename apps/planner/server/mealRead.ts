@@ -281,6 +281,8 @@ export function undecidedPeople(db: Db): string[] {
 
 // ── A meal's shape from the plan's feedback (Shiva's family, 29 Nov: A1, A6) ──
 
+/** Words that make a plate said of a planned day the meal's way, not that day's ("keep it simple like the rest of the week"). */
+export const MEAL_WAY = /\b(?:always|usually|generally|normally|every|in general|from now on|keep it (?:simple|consistent|like)|like the rest|rest of the week|consistent|like we (?:said|do)|the way we)\b/;
 const WEEKDAYS = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"];
 /** Words that keep a plate to its weekdays for good: "on Fridays", "every Friday", "each Sunday", "weekends". */
 const RECURRING = new RegExp(`\\b(?:(?:every|each)\\s+(?:${WEEKDAYS.join("|")})|(?:${WEEKDAYS.join("|")})s|weekends?)\\b`, "i");
@@ -288,7 +290,8 @@ const RECURRING = new RegExp(`\\b(?:(?:every|each)\\s+(?:${WEEKDAYS.join("|")})|
  *  like the rest of the week") is the meal's plate, never Friday's alone: its days go unless the words keep it to those days for
  *  good ("every Friday", "on Sundays"). For the replies after a plan is out, where a weekday names a day of that plan. */
 export function planDayOnly(t: MealTemplate): MealTemplate {
-  if (!t.days?.length || RECURRING.test(t.said ?? "")) return t;
+  // Only words that say the meal's way: "Friday dinner is light for her, add some paneer" is that Friday's (round 10).
+  if (!t.days?.length || RECURRING.test(t.said ?? "") || !MEAL_WAY.test(plainWords(t.said ?? ""))) return t;
   const { days: _d, ...rest } = t;
   return rest;
 }
