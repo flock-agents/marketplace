@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.6.0
+
+- **`find { row_id?, ask? }`: the app finds a trip's options itself** (spec rev 3, owner 2026-11-29: "App gets options in JSON from LLM call or search API call … We use it to build cards."). The Find button and the new op are one handler. A flight leg or a stay is one `platform.search` (`flights` / `hotels`; the manifest declares `"search": true`) and one model call (task `rank`) that picks and orders the options with the family's likes (the brief, the household's names and ages, a short memory search) and `ask`, their words ("cheaper", "near the beach"). Prices come only from the search. Without `row_id`, every leg and stay still to book; booked rows never. A train leg goes to the `find-options` job as before, its payload gaining `likes` and `ask` and its instructions one line (fit this family from what you know of them); so does a leg of unknown mode the flights search finds nothing for, and every row on a Flock with no app search ("Search is not available on this Flock."). A failed search leaves the row saying why.
+- **The setup's end finds the options.** The save that closes the setup's last item (`setup_confirm`, `setup_skip`, `set_brief`, `apply_setup`) starts `find` for the whole trip once, and `status` is `done`: the "fill the route now" turn (`act_now`) is gone. When the options are on the trip, the group hears one plain line ("Options for 3 journeys and 2 stays are on the trip now."), no link.
+- **A date change finds again** for the rows whose dates moved (`set_brief`, `change_route`, `set_route` after the setup), booked rows kept.
+- **Removed: Butler filling a row itself.** `add_candidates` for a row answers a find only: with no find out it is refused ("call find"). A find's late answer for old dates is still kept, stale. `row_dates` stays a read. The setup tools trade `add_candidates` for `find`; the op descriptions, the setup skill and the app's instructions say to call `find` for a leg or stay on the trip and never to show options straight from the search tool.
+
 ## 0.5.1
 
 - A booking matches its leg by the city's stations too: Yelahanka, Yesvantpur and KSR are Bengaluru; Kacheguda and Secunderabad are Hyderabad (Task 6 sim: the Hyderabad train home to Yelahanka never linked, so the leg home stayed open and from was asked).
