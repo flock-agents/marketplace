@@ -12,7 +12,7 @@ import { mapRoutes } from "./map";
 import { tileRoutes } from "./tiles";
 import { photoRoutes } from "./photos";
 import { operatorLogos } from "./operator-logos";
-import { fillPhotos, photosSoon } from "./photo-find";
+import { fillPhotos, photosSoon, revalidatePhotos } from "./photo-find";
 import { migrateOldCopy } from "./route/migrate";
 import type { FamilyPush, PushDeps } from "./calendar-push";
 import { backfillActivityStops } from "./days/data";
@@ -46,6 +46,8 @@ searchRoutes(flock.hono, kit, searchDeps);
 // Cities and things to do with no photo link get one from Wikipedia (a page read waits for it a moment).
 const photos = () => photosSoon(kit);
 void fillPhotos(kit);
+// Photos the lookup found before it checked them are judged once, with the checks (task 19); the agent's are never touched.
+void revalidatePhotos(kit).then((n) => { if (n) console.log(`[trip-planner] re-checked ${n} looked-up photo(s)`); }).catch(() => {});
 // Operator logos for the route's options, looked up once per operator and kept beside the photo cache.
 const logos = operatorLogos(join(kit.ctx.dataDir, "cache", "operators.json"));
 routeRoutes(flock.hono, kit, { photos, logos, intent: searchDeps.intent, now: searchDeps.now, model: searchDeps.model, push });

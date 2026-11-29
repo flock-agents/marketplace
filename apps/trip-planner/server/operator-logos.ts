@@ -68,7 +68,8 @@ export function operatorLogos(file: string | null, fetcher: typeof fetch = fetch
       if (h === null) return null;
       return !h || h === ph || h === KNOWN_PLACEHOLDER ? "" : airlineLogoUrl(code);
     }
-    if (key.startsWith("op:")) return findPhoto(key.slice(3), fetcher);
+    // An operator's picture must be its own article (photo-find's checks: the title, no disaster image, not a person).
+    if (key.startsWith("op:")) return findPhoto(key.slice(3), fetcher, { name: key.slice(3) });
     return "";
   };
   const look = (key: string) => {

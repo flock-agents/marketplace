@@ -25,7 +25,8 @@ export const SuggestionItem = z.object({
   /** Where it can be booked, cheapest first: price as the seller shows it ("€36"). */
   offers: z.array(z.object({ seller: z.string().trim().min(1), price: z.string().trim().min(1) })).max(8).nullable().optional(),
 });
-export const SuggestionsInput = z.object({ stop_id: z.string().trim().min(1).optional(), items: z.array(z.unknown()).max(50) });
+export const SuggestionsInput = z.object({ stop_id: z.string().trim().min(1).optional(), items: z.array(z.unknown()).max(50),
+  /** A swap job's activity_id: the ideas are alternatives to it (task 19: an unplaced one's alternatives stay unplaced). */ swap_for: z.string().trim().min(1).optional() });
 
 export interface ActivityDeps {
   intent?: (name: string, payload: Record<string, unknown>) => Promise<unknown>;
@@ -58,7 +59,8 @@ export async function suggestActivities(kit: Pick<Kit, "db">, deps: ActivityDeps
  * stop: `stopId` when given, else the stop worked out from the idea (the trip's only stop, the stop its place names, or the
  * one within 50 km). One with no stop, or no free place, waits under "Ideas not placed yet". The reply says where they went.
  */
-export async function addActivitySuggestions(kit: Db, deps: Pick<ActivityDeps, "geocode">, rawItems: unknown[], by: string, stopId?: string): Promise<{ added: number; skipped: number; invalid: number; placed: number; unplaced: number; said: string }> {
+export async function addActivitySuggestions(kit: Db, deps: Pick<ActivityDeps, "geocode">, rawItems: unknown[], by: string, stopId?: string,
+  /** Leave every idea in "Ideas not placed yet" (alternatives to an idea that is not placed). */ opts: { unplaced?: boolean } = {}): Promise<{ added: number; skipped: number; invalid: number; placed: number; unplaced: number; said: string }> {
   const have = new Set((kit.db.select({ name: activities.name }).from(activities).all() as { name: string }[]).map((a) => a.name.toLowerCase()));
   let added = 0, skipped = 0, invalid = 0, unplaced = 0;
   const rows = routeRowsOf(kit);
@@ -78,7 +80,7 @@ export async function addActivitySuggestions(kit: Db, deps: Pick<ActivityDeps, "
     const draft: ActivityRow = { id: "new", name, place: place ?? null, lat: geo?.lat ?? null, lng: geo?.lng ?? null, duration_min: duration_min ?? null, opening: opening ?? null, ticket: ticket ?? null, best_time: best_time ?? inferBestTime(name) };
     const sid = given ?? resolveStop(rows, points, draft);
     // Placed with the first choice the app's placement code gives, on the first day of the stop that has one; none: left in the list.
-    const at = sid ? firstPlace(kit, draft, sid, onList) : null;
+    const at = sid && !opts.unplaced ? firstPlace(kit, draft, sid, onList) : null;
     const row = kit.db.insert(activities).values({ name, place: place ?? null, why, photo, lat: geo?.lat ?? null, lng: geo?.lng ?? null, source: "agent", status: "suggested", updated_by: by,
       duration_min: duration_min ?? null, opening: opening ? JSON.stringify(opening) : null, ticket: ticket ?? null, offers: offers?.length ? JSON.stringify(offers) : null, day: at?.day ?? null, start: at?.start ?? null, end: at?.end ?? null, stop_id: sid, best_time: draft.best_time ?? null } as any).returning().get() as { id: string };
     if (at && sid) { onList.push({ ...draft, id: row.id, status: "suggested", stop_id: sid, ...at }); placedIn.set(sid, (placedIn.get(sid) ?? 0) + 1); }

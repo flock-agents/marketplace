@@ -91,9 +91,11 @@ export function RoutePage() {
     </div>
   ) : null;
 
-  const optionCard = (row: ViewRow, o: OptionCard) => {
+  /** One option or seller card. A seller card (Book) carries Change beside its Book when `withChange` (the first seller): task 19. */
+  const optionCard = (row: ViewRow, o: OptionCard, withChange = false) => {
+    const book = <AskButton action="book" size="sm" variant="app" ask={() => act(row.id, "book", { seller: o.seller })}>{o.action}</AskButton>;
     const btn = o.action === "Book"
-      ? <AskButton action="book" size="sm" variant="app" ask={() => act(row.id, "book", { seller: o.seller })}>{o.action}</AskButton>
+      ? (withChange ? <span className="tp-book-acts"><Button size="sm" variant="ghost" onClick={() => change(row.id)}>Change</Button>{book}</span> : book)
       : <Button size="sm" variant="soft" disabled={busy} onClick={() => choose(row.id, o.id)}>{o.action}</Button>;
     if (o.leg) return <LegOptionCard key={o.id} o={o} icon={modeIcon(o.mode ?? row.mode)} tint={`tp-mode-${o.mode ?? row.mode ?? "other"}`} action={btn} />;
     return (
@@ -105,7 +107,7 @@ export function RoutePage() {
   /** A leg's options under tabs by way of travel ("Trains 4 · Flights 2"); one way of travel needs no tabs. */
   const optionList = (row: ViewRow, opts: OptionCard[]) => {
     const groups = row.type === "leg" && opts.every((o) => o.action === "Choose") ? modeGroups(opts) : [];
-    if (groups.length < 2) return <div className="tp-options">{opts.map((o) => optionCard(row, o))}</div>;
+    if (groups.length < 2) return <div className="tp-options">{opts.map((o, k) => optionCard(row, o, k === 0 && o.action === "Book"))}</div>;
     const cur = groups.find((g) => g.mode === modeTab[row.id]) ?? groups[0];
     return (
       <>
@@ -150,7 +152,8 @@ export function RoutePage() {
             </div>) : null}
         {ask ? <AskRow text={ask.text} button={ask.button} action={isLeg ? "find" : "stays"} onAsk={find} /> : null}
         {row.status === "clash" ? <div className="tp-ask"><Button size="sm" variant="app" icon="sparkles" onClick={() => act(row.id, "fix", {})}>Ask the agent to fix</Button>{changeBtn}</div> : null}
-        {row.status === "book" || row.status === "done" || (row.status === "no_answer" && row.chosen_id) ? <div>{changeBtn}</div> : null}
+        {/* Change sits beside Book on the seller card; alone only when there is no seller card to put it on. */}
+        {(row.status === "book" || row.status === "done" || (row.status === "no_answer" && row.chosen_id)) && !opts.some((o) => o.action === "Book") ? <div>{changeBtn}</div> : null}
         {oldCards(list)}
         {confirmBar(row)}
         {refusal?.rowId === row.id ? <p className="tp-detail tp-clash" role="alert">{refusal.say}</p> : null}

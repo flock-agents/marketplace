@@ -288,7 +288,10 @@ describe("timelineItems (Main.dc.html: Route · desktop List)", () => {
     const t = timelineItems(base.map((x) => (x.id === "l2" ? { ...x, status: "book" as const, chosen_id: "c1", mode: "train" as const, depart_at: "2026-06-05T07:40", arrive_at: "2026-06-05T14:20" } : x)), sp, opts);
     const l2 = t.find((i) => i.id === "l2")!;
     expect(l2.card.status).toBe("to book");
-    expect(l2.options!.map((x) => [x.title, x.action])).toEqual([["regiojet.com · €58", "Book"], ["omio · €61", "Book"]]);
+    // Task 19: a seller card is the chosen option's flight-list row (times, operator, price), the seller beside the price.
+    expect(l2.options!.map((x) => [x.title, x.price, x.seller, x.action])).toEqual([["07:40 → 14:20", "€58", "regiojet.com", "Book"], ["07:40 → 14:20", "€61", "omio", "Book"]]);
+    expect(l2.options![0].leg).toMatchObject({ operator: "RegioJet", number: "1041", duration: "6h 40m", via: "Direct" });
+    expect(l2.options!.map((x) => x.title).join(" ")).not.toContain("·");
   });
   it("firstOpenId is the first row needing a decision", () => {
     expect(firstOpenId(items)).toBe("l2");
@@ -321,7 +324,7 @@ describe("fix round 1", () => {
   const opts = { l: [{ id: "f", kind: "flight", name: "LH 763", offers: [{ site: "lufthansa.com", price_total: 768, currency: "EUR" }], trip: null, for_dates: null, stale: false }] };
   it("a chosen leg with no answer to its Book still offers its sellers with Book", () => {
     const l = timelineItems(rs("no_answer"), sp, opts).find((i) => i.id === "l")!;
-    expect(l.options!.map((x) => [x.title, x.action, x.seller])).toEqual([["lufthansa.com · €768", "Book", "lufthansa.com"]]);
+    expect(l.options!.map((x) => [x.price, x.action, x.seller])).toEqual([["€768", "Book", "lufthansa.com"]]);
     expect(l.card.description).toBe("No answer yet.");
   });
   it("the trip title is the destination, else the cities", () => {
@@ -615,5 +618,21 @@ describe("task 18 fix round 1 (M3): a thing to do's ticket text", () => {
     expect(priceText("EUR 36", "INR")).toBe("EUR 36");
     expect(priceText("Rs 500", "INR")).toBe("Rs 500");
     expect(priceText("36 EUR", "INR")).toBe("36 EUR");
+  });
+});
+
+describe("task 19: a stay's seller card", () => {
+  it("is the stay's name with its seller and price apart, not \"booking.com · €420\"", () => {
+    const rows: ViewRow[] = [r({ id: "a", type: "start", place: "A" }), r({ id: "s", type: "stop", place: "Paris", nights: 2, status: "book", chosen_id: "h" }), r({ id: "z", type: "end", place: "A" })];
+    const h: VO = { id: "h", kind: "stay", name: "Hotel Lutetia", area: "Saint-Germain", offers: [{ site: "booking.com", price_total: 420, currency: "EUR" }], trip: null, for_dates: null, stale: false };
+    expect(timelineItems(rows, {}, { s: [h] }).find((i) => i.id === "s")!.options![0]).toMatchObject({ title: "Hotel Lutetia", subtitle: "booking.com", price: "€420", seller: "booking.com", action: "Book" });
+  });
+});
+
+describe("task 19: a chosen leg's card names the option short", () => {
+  it("\"KLM KL1401 · 06:55 → 08:10\", not the agent's whole line", () => {
+    const rows: ViewRow[] = [r({ id: "a", type: "start", place: "Amsterdam" }), r({ id: "l", type: "leg", status: "book", chosen_id: "k", mode: "fly", depart_at: "2026-06-11T06:55", arrive_at: "2026-06-11T08:10" }), r({ id: "p", type: "stop", place: "Paris", nights: 2 })];
+    const k: VO = { id: "k", kind: "flight", name: "KLM KL1401 AMS→CDG 06:55", offers: [{ site: "klm.com", price_total: 26251, currency: "INR" }], trip: { depart_at: "2026-06-11T06:55", arrive_at: "2026-06-11T08:10", number: "KL1401", carrier: "KLM" }, for_dates: null, stale: false };
+    expect(timelineItems(rows, {}, { l: [k] }).find((i) => i.id === "l")!.card.subtitle).toBe("KLM KL1401 · 06:55 → 08:10");
   });
 });

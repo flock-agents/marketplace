@@ -2,7 +2,8 @@
 // a one-stop trip's stop, else the stop its place names, else the stop within 50 km of it. It is then placed in that stop's
 // days as the placement code says. What cannot be placed shows under its city as "Ideas not placed yet".
 import { and, eq, isNotNull, isNull, like, sql } from "drizzle-orm";
-import { change_log } from "../db/schema";
+import { asks, change_log } from "../db/schema";
+import { ANSWER_DEADLINE_MIN } from "../route/deadline";
 import type { Kit } from "@flock/app-kit";
 import { activities } from "../search/schema";
 import { kmBetween, type Point } from "../search/travel";
@@ -238,4 +239,18 @@ export function placedSaid(placed: { city: string; n: number }[], unplaced: numb
   const rest = unplaced ? `${unplaced} ${unplaced === 1 ? "is" : "are"} under 'Ideas not placed yet'` : "";
   if (!list) return `${rest[0].toUpperCase()}${rest.slice(1)} in Places & days.`;
   return `Placed ${list}${rest ? `; ${rest}` : ""}.`;
+}
+
+/**
+ * True when ideas just sent are alternatives to an idea that is not on a day (its Ideas button, task 19): they then go to
+ * "Ideas not placed yet" beside it, never onto a day. The agent names the idea (`swap_for`); one that does not, while an
+ * Ideas ask on an unplaced idea of the same stop is still pending, is read the same way. A placed activity's swap is placed.
+ */
+export function swapStaysUnplaced(kit: Pick<Kit, "db">, o: { stopId?: string; swapFor?: string }, now = new Date()): boolean {
+  const row = (id: string) => kit.db.select().from(activities).where(eq(activities.id, id)).get() as { day?: string | null; stop_id?: string | null } | undefined;
+  if (o.swapFor) { const a = row(o.swapFor); return !!a && !a.day; }
+  if (!o.stopId) return false;
+  const live = (kit.db.select().from(asks).where(like(asks.key, "swap:%")).all() as { key: string; asked_at: string }[])
+    .filter((x) => now.getTime() < Date.parse(x.asked_at) + ANSWER_DEADLINE_MIN * 60_000);
+  return live.some((x) => { const a = row(x.key.slice(5)); return !!a && !a.day && a.stop_id === o.stopId; });
 }

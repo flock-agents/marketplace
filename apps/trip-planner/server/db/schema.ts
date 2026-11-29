@@ -89,6 +89,7 @@ export const route_rows = sqliteTable("route_rows", {
   held_dates: text("held_dates"),                     // "from|to": the dates a stay was booked (or sent to be booked) for
   none_found: text("none_found"),                     // the agent's find found nothing: its note why ("" with none); null otherwise
   photo: text("photo"),                               // a stop's landmark photo link (https); the page loads it through /api/photo
+  photo_by: text("photo_by"),                         // "lookup" when the app's Wikipedia lookup set the photo; null: the agent's (never re-judged)
   none_found_for: text("none_found_for"),             // the row's dates that note was for (as for_dates): it holds only while they are the row's dates
 });
 

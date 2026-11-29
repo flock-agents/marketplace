@@ -406,8 +406,17 @@ export function searchingLine(o: { isLeg: boolean; date?: string; people?: numbe
   return `Looking for ${what}${who}${by ? ` · back by ${by}` : ""}`;
 }
 /** A chosen option's sellers, cheapest first, each with Book. */
-const sellerCards = (o: ViewOption): OptionCard[] => [...o.offers].sort((a, b) => a.price_total - b.price_total)
-  .map((x) => ({ id: `${o.id}:${x.site}`, seller: x.site, title: `${x.site} · ${money(x, o)}`, subtitle: o.name ?? "", description: "", clash: false, action: "Book" as const, image: o.kind === "stay" ? photoSrc(o.photo) : null }));
+/** Task 19: a leg's seller is the chosen option's flight-list row (times, operator, logo) with that seller's price and the
+ *  seller beside it; a stay's is the stay's name with the seller under it. Never "easyjet · ₹13,272" as a title. */
+const sellerCards = (o: ViewOption): OptionCard[] => {
+  const leg = o.kind === "stay" ? null : legLayout(o);
+  return [...o.offers].sort((a, b) => a.price_total - b.price_total).map((x) => ({
+    id: `${o.id}:${x.site}`, seller: x.site, price: money(x, o), action: "Book" as const, clash: false, description: "",
+    ...(leg
+      ? { title: [leg.depart.time, leg.arrive.time].filter(Boolean).join(" → ") || (o.name ?? x.site), subtitle: [leg.operator, leg.number].filter(Boolean).join(" "), leg, mode: modeOfKind(o.kind), image: photoSrc(o.logo) }
+      : { title: o.name ?? "Stay", subtitle: x.site, image: photoSrc(o.photo) }),
+  }));
+};
 
 /** A row's status word on its card: only the next decision reads "to choose" (amber; "stay to choose" for a stay); every other
  *  open row the same words in grey (task 18: "later" read as blocked, and nothing is); a clash reads "to choose" in its own tone. */
@@ -479,7 +488,7 @@ export function timelineItems(rows: ViewRow[], stops: StopSpans, options: Record
         : { date: dayLabel(r.depart_at ?? legDate(rows, i, stops)), ...(r.status === "done" && r.depart_at && { time: hhmm(r.depart_at) }) },
       card: {
         title: `${from} to ${to}`,
-        subtitle: bk ? [[bk.provider, bk.number].filter(Boolean).join(" "), bkTimes].filter(Boolean).join(" · ") : picked ? [chosen?.name ?? MODE_WORD[r.mode!], `${hhmm(r.depart_at!)} → ${hhmm(r.arrive_at!)}`].join(" · ") : "No way chosen yet",
+        subtitle: bk ? [[bk.provider, bk.number].filter(Boolean).join(" "), bkTimes].filter(Boolean).join(" · ") : picked ? [chosenName(chosen) ?? MODE_WORD[r.mode!], `${hhmm(r.depart_at!)} → ${hhmm(r.arrive_at!)}`].join(" · ") : "No way chosen yet",
         description: stateLine(r, stops, true, list, { date: legDate(rows, i, stops), people }) || (bk ? "" : chosenDesc), image: null, ...(picked && { mode: r.mode }), ...st, ...busy,
       },
       ...(legOpts.length && { options: legOpts }),
@@ -489,6 +498,13 @@ export function timelineItems(rows: ViewRow[], stops: StopSpans, options: Record
 
 /** The one amber row: a row to choose that is the next decision (not grey, not a clash). */
 export const isNextDecision = (i: TimelineItem) => (i.card.status === "to choose" || i.card.status === "stay to choose") && !i.card.tone;
+
+/** A chosen option's short name on its leg card ("KLM KL1401", not the agent's whole line with its stations and times). */
+function chosenName(o?: ViewOption): string | undefined {
+  if (!o) return undefined;
+  const { operator, number } = operatorOf(o.name, o.trip);
+  return operator && number ? `${operator} ${number}` : o.name ?? undefined;
+}
 
 /** The card open on load: the next decision (a row to choose), else the first one to book; none when all is settled. */
 export function firstOpenId(items: TimelineItem[]): string | null {

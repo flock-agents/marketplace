@@ -66,7 +66,8 @@ describe("task 18: an option's operator logo", () => {
     const wiki = (src: string | null, ok = true) => async (url: string | URL | Request) => {
       asked.push(decodeURIComponent(String(url)).match(/gsrsearch=([^&]+)/)![1]);
       if (!ok) return new Response("no", { status: 503 });
-      return new Response(JSON.stringify({ query: { pages: [src ? { thumbnail: { source: src } } : {}] } }), { headers: { "Content-Type": "application/json" } });
+      const title = decodeURIComponent(String(url)).match(/gsrsearch=([^&]+)/)![1];
+      return new Response(JSON.stringify({ query: { pages: [src ? { title, thumbnail: { source: src } } : { title }] } }), { headers: { "Content-Type": "application/json" } });
     };
     const a = operatorLogos(file, wiki("https://upload.wikimedia.org/e.png") as any);
     await a.soon(["op:Eurostar", "op:Eurostar"]);

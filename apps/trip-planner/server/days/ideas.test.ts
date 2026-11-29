@@ -325,3 +325,45 @@ describe("photo on ideas", () => {
     expect(t.act("Aquarium").photo).toBeNull();
   });
 });
+
+describe("task 19: Ideas on an idea not placed yet keeps its alternatives off the days", () => {
+  const unplacedIdea = async (t: Awaited<ReturnType<typeof boot>>) => {
+    const s = t.stop("Budapest").id;
+    t.kit.db.insert(activities).values({ name: "Danube canal cruise", source: "agent", status: "suggested", stop_id: s, updated_by: "agent:a" } as any).run();
+    return { s, idea: t.act("Danube canal cruise") };
+  };
+  it("swap_for an unplaced idea: what the agent sends goes to the list, never onto a day, even with a day free", async () => {
+    const t = await boot();
+    const { s, idea } = await unplacedIdea(t);
+    expect((await t.send("POST", `/api/activities/${idea.id}/swap`)).status).toBe(200);
+    const r = (await t.ops.suggest_activities({ stop_id: s, swap_for: idea.id, items: [item("Parliament tour"), item("Fisherman's Bastion")] }, t.ctx)) as any;
+    expect(r).toMatchObject({ added: 2, placed: 0, unplaced: 2 });
+    for (const n of ["Parliament tour", "Fisherman's Bastion"]) expect(t.act(n)).toMatchObject({ stop_id: s, day: null, start: null });
+    const names = (await t.days("Budapest")).ideas.map((i: any) => i.name);
+    expect(names).toEqual(expect.arrayContaining(["Danube canal cruise", "Parliament tour", "Fisherman's Bastion"]));
+  });
+  it("the agent forgets swap_for: a pending Ideas ask on an unplaced idea of that stop still keeps them off the days", async () => {
+    const t = await boot();
+    const { s, idea } = await unplacedIdea(t);
+    await t.send("POST", `/api/activities/${idea.id}/swap`);
+    const r = (await t.ops.suggest_activities({ stop_id: s, items: [item("Parliament tour")] }, t.ctx)) as any;
+    expect(r).toMatchObject({ placed: 0, unplaced: 1 });
+    expect(t.act("Parliament tour").day).toBeNull();
+  });
+  it("a swap of a placed activity keeps today's behaviour: its alternatives are placed", async () => {
+    const t = await boot();
+    const s = t.stop("Budapest").id;
+    await t.ops.suggest_activities({ stop_id: s, items: [item("Thermal bath")] }, t.ctx);
+    const placed = t.act("Thermal bath");
+    expect(placed.day).not.toBeNull();
+    await t.send("POST", `/api/activities/${placed.id}/swap`);
+    const r = (await t.ops.suggest_activities({ stop_id: s, swap_for: placed.id, items: [item("Parliament tour")] }, t.ctx)) as any;
+    expect(r).toMatchObject({ placed: 1 });
+    expect(t.act("Parliament tour").day).not.toBeNull();
+  });
+  it("the swap intent tells the agent to pass swap_for", async () => {
+    const app = JSON.parse(await Bun.file(new URL("../../flock.app.json", import.meta.url)).text());
+    const swap = app.agentInterface.intents.find((i: any) => i.name === "swap").instructions as string;
+    expect(swap).toContain("swap_for");
+  });
+});

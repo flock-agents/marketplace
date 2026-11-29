@@ -13,6 +13,8 @@ import { logChange } from "../route/ops";
 import { who } from "../route/routes";
 import { dayLines } from "./lines";
 import { placements, type Part, type Placement } from "./place";
+import { checkAt, ticketNote } from "./move";
+import { toMin, fromMin } from "./time";
 import { fitBestTimes, ideasFor, placeWaiting, respaceDays, type Geocode } from "./ideas";
 import { activityRows, itemsOn, otherDaysOf, stopData, stopOfDay, stopForActivity, type ActivityRow } from "./data";
 import { pushAfterChange, type PushDeps } from "../calendar-push";
@@ -88,7 +90,9 @@ export function daysRoutes(hono: Hono<any>, kit: Kit, deps: DaysDeps = {}) {
       const a = all.find((x) => x.id === l.id) as any;
       if (l.type !== "activity" || !a) return l;
       const offers = offersOf(a), state = bookingState(a, t), clash = clashes.get(a.id);
-      return { ...l, ...(!a.booked && offers.length && { offers }), ...(state && { booking: state, ...(a.booking_seller && { booking_seller: a.booking_seller }) }), ...(a.booked && clash && { clash: true, clash_say: clash.say }) };
+      // A booked thing the person moved: its card says the ticket is for the old time, never silently (task 19).
+      const moved = a.booked && a.booked_for && a.booked_for !== `${a.day} ${a.start}` ? { ticket_note: ticketNote(a.booked_for) } : {};
+      return { ...l, ...moved, ...(!a.booked && offers.length && { offers }), ...(state && { booking: state, ...(a.booking_seller && { booking_seller: a.booking_seller }) }), ...(a.booked && clash && { clash: true, clash_say: clash.say }) };
     };
     const out = lines.map(decorate);
     // A booked thing whose day this city lost: shown at the end of the stop it was cut from, with its old date.
@@ -161,6 +165,38 @@ export function daysRoutes(hono: Hono<any>, kit: Kit, deps: DaysDeps = {}) {
     const free = choices.find((p) => !p.replaces && (p.day ?? body.day) === body.day);
     if (free) { apply(free); return c.json({ ok: true, start: free.start, end: free.end }); }
     return c.json({ ok: false, say: choices.length ? "That slot is taken. Pick one of these." : "Nothing fits there.", choices });
+  });
+
+  // Move a placed thing to another time (task 19: the card's time editor, or a drag): {day, start, end?}. The length stays unless an
+  // end is sent. The placing checks decide; what does not fit is refused with the sentence the card shows. A booked thing may move,
+  // and its card then says the ticket is for the old time. Logged as the person's edit; the free times and ways recompute on read.
+  hono.post("/api/activities/:id/at", async (c) => {
+    const a = find(c.req.param("id")) as (ActivityRow & { booked?: string | null; booked_for?: string | null }) | undefined;
+    if (!a) return c.json(no("There is no such activity.", 404).body, 404);
+    const body = await readJson(c);
+    if (typeof body.day !== "string" || !DATE.test(body.day) || !TIME.test(String(body.start)) || (body.end != null && !TIME.test(String(body.end)))) return c.json(no("Send {day: YYYY-MM-DD, start: HH:MM, end?: HH:MM}.", 400).body, 400);
+    if (!a.day || !a.start) return c.json(no("Add it to a day first.", 409).body, 409);
+    const len = a.end ? toMin(a.end) - toMin(a.start) : a.duration_min ?? 90;
+    const end = body.end ?? fromMin(toMin(body.start) + Math.max(15, len));
+    const own = a.stop_id ? stopData(kit, a.stop_id) : null;
+    const d = own?.days.includes(body.day) ? own : own ?? stopOfDay(kit, body.day);
+    if (!d) return c.json(no("That day is not in this stop.", 409).body, 409);
+    const list = [...d.rows].sort((x, y) => x.seq - y.seq);
+    const i = list.findIndex((r) => r.id === d.stop.id);
+    const hhmm = (v?: string | null) => (v && v.length >= 16 ? v.slice(11, 16) : null);
+    const legIn = list[i - 1]?.type === "leg" ? list[i - 1] : null, legOut = list[i + 1]?.type === "leg" ? list[i + 1] : null;
+    const verdict = checkAt({ a, day: body.day, start: body.start, end, items: itemsOn(activityRows(kit), body.day).filter((x) => x.id !== a.id && (!x.stop_id || x.stop_id === d.stop.id)),
+      days: d.days, firstDay: d.from, lastDay: d.to, arriveAt: hhmm(legIn?.arrive_at), departAt: hhmm(legOut?.depart_at) });
+    if (!verdict.ok) return c.json(no(verdict.say, 409).body, 409);
+    const w = who((n) => c.req.header(n));
+    const was = `${a.day} ${a.start}`, to = `${body.day} ${body.start}`;
+    // The time a booked thing was bought for, kept the first time it moves; moving it back there clears it.
+    const heldFor = a.booked ? (a.booked_for ?? was) : null;
+    kit.sqlite.transaction(() => {
+      write(a.id, { day: body.day, start: body.start, end, stop_id: d.stop.id, ...(a.booked && { booked_for: heldFor === to ? null : heldFor }) }, w.by);
+      logChange(kit, w.actor, { op: "move_time", activity: a.id, name: a.name, day: body.day, start: body.start, end, from: was }, w.by);
+    })();
+    return c.json({ ok: true, ...(heldFor && heldFor !== to && { warning: ticketNote(heldFor) }) });
   });
 
   // Book a suggested or kept activity on one of its sellers: the agent books it in its own browser (the route's book).

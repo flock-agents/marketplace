@@ -1,0 +1,104 @@
+// Task 19: a placed thing to do moved to another time (the card's time editor, or a drag): one op with the placing checks.
+import { describe, it, expect } from "bun:test";
+import { mkdtempSync } from "fs";
+import { join } from "path";
+import { tmpdir } from "os";
+import { Hono } from "hono";
+import { mountKit } from "@flock/app-kit";
+import * as schema from "../db/schema";
+import { seed } from "../db/seed";
+import { SETTINGS, PRIVATE_TABLES, SERVER_COLUMNS } from "../db/constants";
+import { routeRoutes } from "../route/routes";
+import { daysRoutes } from "./routes";
+import { agentOps } from "../agentOps";
+import { activities } from "../search/schema";
+import { checkAt } from "./move";
+
+const TWO = { start: { place: "Home", date: "2026-10-28" }, stops: [{ place: "Budapest", nights: 3 }, { place: "Prague", nights: 3 }], end: { place: "Home", date: "2026-11-03" } };
+
+const boot = async () => {
+  const hono = new Hono();
+  const kit = await mountKit({ hono, env: { appId: "t", dataDir: mkdtempSync(join(tmpdir(), "trip-move-")), apiUrl: null, token: null, agent: null } },
+    { schema, seed, settings: SETTINGS, privateTables: PRIVATE_TABLES, serverColumns: SERVER_COLUMNS, dbFile: ":memory:", appName: "T" });
+  routeRoutes(hono, kit, {});
+  daysRoutes(hono, kit, {});
+  const ops = agentOps(() => hono);
+  const ctx = { platform: {} as any, agentId: "trip-agent", pressToken: null } as any;
+  expect(await ops.set_route(TWO as any, ctx)).toMatchObject({ ok: true });
+  kit.db.delete(activities).run();
+  const send = (path: string, body?: unknown) => hono.request(path, { method: "POST", headers: { "Content-Type": "application/json", "x-flock-user": "u1" }, body: JSON.stringify(body ?? {}) });
+  const view = (await (await hono.request("/api/route")).json()) as any;
+  const bud = view.rows.find((r: any) => r.place === "Budapest").id as string;
+  const add = (o: Record<string, unknown>) => (kit.db.insert(activities).values({ source: "agent", status: "kept", stop_id: bud, updated_by: "t", ...o } as any).returning().get() as { id: string }).id;
+  const row = (id: string) => kit.db.select().from(activities).all().find((a: any) => a.id === id) as any;
+  const days = async () => (await (await hono.request(`/api/days/${bud}`)).json()) as any;
+  const log = () => (kit.db.select().from(schema.change_log).all() as any[]).map((r) => JSON.parse(r.what));
+  return { kit, send, add, row, days, log, bud };
+};
+
+describe("checkAt: the placing checks for one time", () => {
+  const base = { days: ["2026-10-28", "2026-10-29", "2026-10-30", "2026-10-31"], firstDay: "2026-10-28", lastDay: "2026-10-31" };
+  const nemo = { id: "n", name: "NEMO", day: "2026-10-29", start: "12:00", end: "14:00" };
+  it("fits a free time", () => {
+    expect(checkAt({ ...base, a: { id: "x", name: "Vondelpark" }, day: "2026-10-29", start: "15:00", end: "16:00", items: [nemo] })).toEqual({ ok: true });
+  });
+  it("refuses a clash with the plain sentence", () => {
+    expect(checkAt({ ...base, a: { id: "x", name: "Vondelpark" }, day: "2026-10-29", start: "13:00", end: "14:30", items: [nemo] })).toEqual({ ok: false, say: "Clashes with NEMO 12:00–14:00." });
+  });
+  it("refuses a day it is closed, and a time outside its hours", () => {
+    const a = { id: "x", name: "Rijksmuseum", opening: { thu: null, fri: ["09:00", "17:00"] as [string, string] } };
+    expect(checkAt({ ...base, a, day: "2026-10-29", start: "10:00", end: "12:00", items: [] })).toEqual({ ok: false, say: "Closed on Thursdays." });
+    expect(checkAt({ ...base, a, day: "2026-10-30", start: "16:00", end: "18:00", items: [] })).toEqual({ ok: false, say: "Open 09:00–17:00 on Fridays." });
+  });
+  it("leaves the way from the thing before and to the thing after", () => {
+    const near = { id: "x", name: "Basilica", lat: 47.5, lng: 19.05 };
+    const far = { ...nemo, lat: 47.6, lng: 19.3 };
+    const r = checkAt({ ...base, a: near, day: "2026-10-29", start: "14:00", end: "15:00", items: [far] });
+    expect(r.ok).toBe(false);
+    expect((r as any).say).toMatch(/^Too soon after NEMO: it ends at 14:00 and the way takes \d+ min\.$/);
+  });
+  it("keeps to the stay: after check-in on the arrival day, before check-out on the leaving day; never another stop's day", () => {
+    const a = { id: "x", name: "Walk" };
+    expect(checkAt({ ...base, a, day: "2026-10-28", start: "10:00", end: "11:00", items: [], arriveAt: "14:20" })).toEqual({ ok: false, say: "You arrive at 14:20 and check in at 15:20 that day." });
+    expect(checkAt({ ...base, a, day: "2026-10-31", start: "11:00", end: "12:00", items: [], departAt: "12:00" })).toEqual({ ok: false, say: "Check-out is at 09:30 that day." });
+    expect(checkAt({ ...base, a, day: "2026-11-02", start: "10:00", end: "11:00", items: [] })).toEqual({ ok: false, say: "That day is not in this stop." });
+    expect(checkAt({ ...base, a, day: "2026-10-29", start: "11:00", end: "10:00", items: [] })).toEqual({ ok: false, say: "The end is before the start." });
+  });
+});
+
+describe("POST /api/activities/:id/at", () => {
+  it("moves a placed thing to a new day and time, keeping its length unless an end is sent; logs it as the person's", async () => {
+    const t = await boot();
+    const id = t.add({ name: "Vondelpark", day: "2026-10-29", start: "17:00", end: "18:00" });
+    const r = (await (await t.send(`/api/activities/${id}/at`, { day: "2026-10-30", start: "10:00" })).json()) as any;
+    expect(r).toEqual({ ok: true });
+    expect(t.row(id)).toMatchObject({ day: "2026-10-30", start: "10:00", end: "11:00" });
+    expect(t.log().at(-1)).toMatchObject({ op: "move_time", activity: id, day: "2026-10-30", start: "10:00", end: "11:00" });
+    await t.send(`/api/activities/${id}/at`, { day: "2026-10-30", start: "10:00", end: "12:30" });
+    expect(t.row(id)).toMatchObject({ start: "10:00", end: "12:30" });
+  });
+  it("refuses what does not fit with the card's sentence, and moves nothing", async () => {
+    const t = await boot();
+    t.add({ name: "NEMO", day: "2026-10-29", start: "12:00", end: "14:00" });
+    const id = t.add({ name: "Vondelpark", day: "2026-10-29", start: "17:00", end: "18:00" });
+    const res = await t.send(`/api/activities/${id}/at`, { day: "2026-10-29", start: "13:00" });
+    expect(res.status).toBe(409);
+    expect(((await res.json()) as any).say).toBe("Clashes with NEMO 12:00–14:00.");
+    expect(t.row(id)).toMatchObject({ start: "17:00" });
+  });
+  it("a booked thing may move, but its card says the ticket is for the old time (until it is back)", async () => {
+    const t = await boot();
+    const id = t.add({ name: "Parliament tour", day: "2026-10-29", start: "10:00", end: "11:00", booked: "2 tickets · €24" });
+    const r = (await (await t.send(`/api/activities/${id}/at`, { day: "2026-10-30", start: "15:00" })).json()) as any;
+    expect(r).toEqual({ ok: true, warning: "Your ticket is for Thu 29 Oct 10:00." });
+    const line = (await t.days()).lines.find((l: any) => l.id === id);
+    expect(line.ticket_note).toBe("Your ticket is for Thu 29 Oct 10:00.");
+    await t.send(`/api/activities/${id}/at`, { day: "2026-10-29", start: "10:00" });
+    expect((await t.days()).lines.find((l: any) => l.id === id).ticket_note).toBeUndefined();
+  });
+  it("refuses an idea that is not placed (it is added to a day with Add to a day)", async () => {
+    const t = await boot();
+    const id = t.add({ name: "Loose idea", status: "suggested" });
+    expect((await t.send(`/api/activities/${id}/at`, { day: "2026-10-29", start: "10:00" })).status).toBe(409);
+  });
+});

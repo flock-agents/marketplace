@@ -6,7 +6,8 @@ export type ApiLine =
   | { type: "activity"; id: string; time: string; end?: string; title: string; kind?: string; caption?: string; meta?: string; image?: string; lat?: number; lng?: number; state?: "set" | "suggested"; booked?: string;
     /** Where it can be booked (not yet booked). */ offers?: { seller: string; price: string }[];
     /** The agent is booking it, or did not answer in time. */ booking?: "booking" | "no_answer";
-    /** Booked, and no longer fits the route: the server's words. */ clash?: boolean; clash_say?: string }
+    /** Booked, and no longer fits the route: the server's words. */ clash?: boolean; clash_say?: string;
+    /** Booked, and the person moved it: "Your ticket is for Thu 29 Oct 10:00." (task 19). */ ticket_note?: string }
   | { type: "move"; id: string; text: string; icon?: string }
   | { type: "point"; id: string; time: string; text: string; icon?: string }
   | { type: "slot"; id: string; time: string; text: string; /** When the free time ends. */ until?: string }
@@ -40,6 +41,45 @@ export function slotWindow(lines: ApiLine[], slotId: string, from: string): { da
     return { day: addDays(from, days), start: l.time, end: l.until ?? /^Free until (\d{2}:\d{2})$/.exec(l.text)?.[1] ?? DAY_END };
   }
   return null;
+}
+
+/** The day a line is on: the stop's first day plus the day headings before it; null for a line not in the list. */
+export function dayOfLine(lines: ApiLine[], id: string, from: string): string | null {
+  let days = -1;
+  for (const l of lines) {
+    if (l.type === "day") days++;
+    if (l.id === id) return days < 0 ? null : addDays(from, days);
+  }
+  return null;
+}
+
+const toM = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
+const fromM = (m: number) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+
+/** Where a dragged card lands (task 19): onto a free time, at that free time's start; after a card, when it ends plus the way
+ *  after it (the travel line under it, to 5 min). Anything else is not a place to drop. The server checks the fit. */
+export function dropTarget(lines: ApiLine[], from: string, at: { onto: string } | { after: string }): { day: string; start: string } | null {
+  if ("onto" in at) {
+    const w = slotWindow(lines, at.onto, from);
+    return w ? { day: w.day, start: w.start } : null;
+  }
+  const i = lines.findIndex((l) => l.id === at.after);
+  const l = lines[i];
+  if (!l || l.type !== "activity") return null;
+  const day = dayOfLine(lines, l.id, from);
+  if (!day) return null;
+  const end = toM(l.end ?? l.time) ;
+  const way = lines[i + 1]?.type === "move" ? Number(/(\d+)\s*min/.exec((lines[i + 1] as { text: string }).text)?.[1] ?? 0) : 0;
+  return { day, start: fromM(Math.min(23 * 60 + 50, Math.ceil((end + way) / 5) * 5)) };
+}
+
+/** The card's time editor (task 19): its own day and times, and the stop's days to pick from; none for a line that is not a placed thing. */
+export function timeEditor(lines: ApiLine[], id: string, from: string, to: string): { day: string; start: string; end: string; days: { day: string; label: string }[] } | null {
+  const l = lines.find((x) => x.id === id);
+  if (!l || l.type !== "activity") return null;
+  const day = dayOfLine(lines, id, from);
+  if (!day) return null;
+  return { day, start: l.time, end: l.end ?? fromM(toM(l.time) + 90), days: stopDays(from, to) };
 }
 
 /** What goes under an activity's card: the Book card with its sellers, "booking in progress", or nothing (no sellers, or booked). */
@@ -97,6 +137,7 @@ export interface DayCard {
   title: string; subtitle?: string; description?: string; image?: string | null;
   /** A booked activity's tag, where the status sits: "2 tickets · €24". */ booked?: string;
   /** Free time's own icon in its tinted block (never the grey of a missing photo). */ icon?: FreeIcon;
+  /** A booked thing moved off the time its ticket is for: said on its card. */ ticketNote?: string;
   actions: DayCardAction[];
 }
 
@@ -125,7 +166,7 @@ export function dayCards(lines: ApiLine[]): DayCard[] {
     const t = span(l.time, l.end);
     const suggested = l.state === "suggested" && !l.booked;
     out.push({ kind: suggested ? "suggestion" : "activity", id: l.id, time: t, title: l.title, subtitle: t,
-      ...(l.caption && { description: l.caption }), image: photoSrc(l.image), ...(l.booked && { booked: l.booked }),
+      ...(l.caption && { description: l.caption }), image: photoSrc(l.image), ...(l.booked && { booked: l.booked }), ...(l.ticket_note && { ticketNote: l.ticket_note }),
       actions: suggested ? ["Keep", "Remove", "Ideas"] : [] });
   }
   return out;

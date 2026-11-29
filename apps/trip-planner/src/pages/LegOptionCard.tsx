@@ -33,6 +33,7 @@ export function LegOptionCard({ o, icon, tint, action }: { o: OptionCard; icon: 
       </div>
       <div className="tp-legopt-buy">
         {o.price ? <span className="tp-price">{o.price}</span> : null}
+        {o.seller ? <span className="tp-legopt-seller">on {o.seller}</span> : null}
         {action}
       </div>
       {o.description ? <p className={`tp-legopt-note${o.clash ? " tp-risk" : ""}`}>{o.description}</p> : null}

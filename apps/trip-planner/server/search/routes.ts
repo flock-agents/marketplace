@@ -5,6 +5,7 @@ import { startSearch, addCandidates, addDetails, finishIfDone, runView } from ".
 import { shortlistView, setCandidateState, agentOptions } from "./shortlist";
 import { pinTrip } from "./distance";
 import { suggestActivities, addActivitySuggestions, SuggestionsInput, type ActivityDeps } from "./activities";
+import { swapStaysUnplaced } from "../days/ideas";
 
 /** What the search lane is given: each optional so a test (or an older Flock) can leave it out. */
 export interface SearchDeps {
@@ -92,7 +93,10 @@ export function mountActivityRoutes(hono: Hono<any>, kit: Kit, deps: SearchDeps)
     const body = await readJson(c);
     const parsed = SuggestionsInput.safeParse(body);
     if (!parsed.success) return c.json({ ok: false, say: "Send {items: [{name, place?, why}]} as JSON." }, 400);
-    const res = await addActivitySuggestions(kit, deps, parsed.data.items, by((n) => c.req.header(n)), parsed.data.stop_id);
+    // Alternatives to an idea that is not on a day stay off the days too (task 19), whether the agent names the idea (swap_for)
+    // or not (an Ideas ask still pending on an unplaced idea of that stop).
+    const unplaced = swapStaysUnplaced(kit, { stopId: parsed.data.stop_id, swapFor: parsed.data.swap_for });
+    const res = await addActivitySuggestions(kit, deps, parsed.data.items, by((n) => c.req.header(n)), parsed.data.stop_id, { unplaced });
     return c.json({ ok: true, ...res });
   });
 }

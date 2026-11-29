@@ -1,11 +1,11 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type DragEvent } from "react";
 import { Button, Empty, ErrorCard, Page, Skeleton, kitFetch, useApp, useChat, useToast } from "../flock/ui";
 import { dMon } from "../../server/format";
 import { useApi } from "./shared";
 import { BookCard } from "./BookCard";
 import { AskButton } from "./WaitButton";
 import { askKey } from "./wait";
-import { bookAside, choiceLabel, cityTabs, cityTitleCard, clashOf, dayCards, dayGroups, ideaActions, slotWindow, stopDays, type ApiLine, type DayCard, type Idea } from "./days-model";
+import { bookAside, choiceLabel, cityTabs, cityTitleCard, clashOf, dayCards, dayGroups, dropTarget, ideaActions, slotWindow, stopDays, timeEditor, type ApiLine, type DayCard, type Idea } from "./days-model";
 import { CardImage, TripCard } from "./TripCard";
 import { photoSrc } from "./photo";
 import { DayMap } from "./DayMap";
@@ -66,6 +66,35 @@ function IdeaCard({ idea, stop, lines, call, asks }: { asks?: Record<string, str
   );
 }
 
+/** A placed thing's time, edited in its card (task 19): day, start and end (the length stays unless the end is changed). */
+function TimeEditor({ init, onSave, onCancel, refusal }: { init: NonNullable<ReturnType<typeof timeEditor>>; onSave: (v: { day: string; start: string; end?: string }) => void; onCancel: () => void; refusal?: string }) {
+  const [day, setDay] = useState(init.day);
+  const [start, setStart] = useState(init.start);
+  const [end, setEnd] = useState(init.end);
+  const [endTouched, setEndTouched] = useState(false);
+  return (
+    <div className="tp-time-edit" role="group" aria-label="Change the time">
+      <div className="tp-idea-pick">
+        <select className="tp-select" aria-label="Day" value={day} onChange={(e) => setDay(e.target.value)}>
+          {init.days.map((d) => <option key={d.day} value={d.day}>{d.label}</option>)}
+        </select>
+        <input className="tp-select tp-time-input" type="time" aria-label="Start" value={start} step={300} onChange={(e) => setStart(e.target.value)} />
+        <span className="tp-detail">to</span>
+        <input className="tp-select tp-time-input" type="time" aria-label="End" value={end} step={300} onChange={(e) => { setEnd(e.target.value); setEndTouched(true); }} />
+      </div>
+      {refusal ? <p className="tp-detail tp-gap" role="alert">{refusal}</p> : null}
+      <div className="tp-idea-pick">
+        <Button size="sm" variant="app" onClick={() => onSave({ day, start, ...(endTouched && { end }) })}>Save</Button>
+        <Button size="sm" variant="ghost" onClick={onCancel}>Cancel</Button>
+      </div>
+    </div>
+  );
+}
+
+const dragZoneOk = (dragging: string | null) => !!dragging;
+/** Drag a card to another time on a desktop only (a mouse or trackpad); a phone edits the time instead. */
+const canDrag = () => typeof matchMedia === "function" && matchMedia("(pointer: fine)").matches;
+
 const sayOf = (e: unknown) => ((e as { body?: { say?: string } })?.body?.say) || (e as Error)?.message || "Something went wrong";
 const post = (path: string, body?: unknown) => kitFetch(path, { method: "POST", ...(body !== undefined && { body: JSON.stringify(body) }) });
 
@@ -76,6 +105,12 @@ function CityTimeline({ stopId, view, pickView }: { stopId: string; view: "list"
   const toast = useToast();
   const currency = personCurrency(useApp().settings);
   const [busy, setBusy] = useState(false);
+  /** The card whose time editor is open, and the sentence a refused move left on a card. */
+  const [editing, setEditing] = useState<string | null>(null);
+  const [refused, setRefused] = useState<{ id: string; say: string } | null>(null);
+  /** The card being dragged, and the drop place under the pointer. */
+  const [dragging, setDragging] = useState<string | null>(null);
+  const [over, setOver] = useState<string | null>(null);
   if (loading && !data) return <Skeleton />;
   if (error && !data) return <ErrorCard message={error} onRetry={refetch} />;
   if (!data) return null;
@@ -95,6 +130,26 @@ function CityTimeline({ stopId, view, pickView }: { stopId: string; view: "list"
   const lineOf = (id: string) => lines.find((l) => l.id === id);
 
   const title = cityTitleCard(stop);
+  /** One op for both the editor and a drop (task 19): the server checks the fit; a refusal stays on the card, a ticket warning is said. */
+  const moveTo = async (id: string, v: { day: string; start: string; end?: string }) => {
+    try {
+      const r = (await kitFetch(`activities/${encodeURIComponent(id)}/at`, { method: "POST", body: JSON.stringify(v) })) as { warning?: string };
+      setRefused(null); setEditing(null);
+      if (r?.warning) toast.show({ message: r.warning, tone: "warning" });
+      await refetch();
+    } catch (e) { setRefused({ id, say: sayOf(e) }); }
+  };
+  const dropOn = (at: { onto: string } | { after: string }) => {
+    const id = dragging;
+    setDragging(null); setOver(null);
+    const t = id ? dropTarget(lines, stop.from, at) : null;
+    if (id && t) void moveTo(id, t);
+  };
+  const dropZone = (key: string, at: { onto: string } | { after: string }) => ({
+    onDragOver: (e: DragEvent) => { if (!dragging) return; e.preventDefault(); if (over !== key) setOver(key); },
+    onDragLeave: () => { if (over === key) setOver(null); },
+    onDrop: (e: DragEvent) => { e.preventDefault(); dropOn(at); },
+  });
   /** A map pin clicked: the list, scrolled to that place's card. */
   const showInList = (id: string) => {
     pickView("list");
@@ -165,18 +220,32 @@ function CityTimeline({ stopId, view, pickView }: { stopId: string; view: "list"
           {dayGroups(lines).map((d) => (
             <div key={d.id} className="tp-day">
               {d.title ? <h3 className="tp-day-title">{d.title}{d.caption ? <span className="tp-day-cap">, {d.caption}</span> : null}</h3> : null}
-              {dayCards(d.lines).map((c) => (
-                <div key={c.id} className={`tp-day-row tp-day-${c.kind}`} data-card={c.id}>
-                  <span className="tp-day-time">{c.time.split(" → ")[0]}</span>
-                  {c.kind === "travel" ? <div className="tp-day-line">{c.title}</div> : (
-                    <TripCard size="day" dashed={c.kind !== "activity"} image={c.image} title={c.title}
-                      icon={c.icon ? (() => { const I = FREE_ICON[c.icon]; return <I size={24} strokeWidth={1.6} />; })() : undefined} subtitle={c.subtitle} description={c.description}
-                      booked={c.booked} actions={buttons(c)} actionsInText>
-                      {under(c)}
-                    </TripCard>
-                  )}
-                </div>
-              ))}
+              {dayCards(d.lines).map((c) => {
+                const placed = c.kind === "activity" || c.kind === "suggestion";
+                const drag = placed && canDrag();
+                const ed = editing === c.id ? timeEditor(lines, c.id, stop.from, stop.to) : null;
+                return (
+                  <div key={c.id} className="tp-day-slot">
+                    <div className={`tp-day-row tp-day-${c.kind}${dragging === c.id ? " tp-dragging" : ""}${over === `onto:${c.id}` ? " tp-drop-on" : ""}`} data-card={c.id}
+                      {...(drag && { draggable: true, onDragStart: (e: DragEvent) => { e.dataTransfer.setData("text/plain", c.id); e.dataTransfer.effectAllowed = "move"; setDragging(c.id); setRefused(null); }, onDragEnd: () => { setDragging(null); setOver(null); } })}
+                      {...(c.kind === "free" && dragZoneOk(dragging) && dropZone(`onto:${c.id}`, { onto: c.id }))}>
+                      <span className="tp-day-time">{c.time.split(" → ")[0]}</span>
+                      {c.kind === "travel" ? <div className="tp-day-line">{c.title}</div> : (
+                        <TripCard size="day" dashed={c.kind !== "activity"} image={c.image} title={c.title}
+                          icon={c.icon ? (() => { const I = FREE_ICON[c.icon]; return <I size={24} strokeWidth={1.6} />; })() : undefined} subtitle={c.subtitle} description={c.description}
+                          booked={c.booked} actions={buttons(c)} actionsInText onSubtitle={placed ? () => { setEditing(editing === c.id ? null : c.id); setRefused(null); } : undefined}>
+                          {c.ticketNote ? <p className="tp-detail tp-gap">{c.ticketNote}</p> : null}
+                          {ed ? <TimeEditor init={ed} onSave={(v) => moveTo(c.id, v)} onCancel={() => { setEditing(null); setRefused(null); }} refusal={refused?.id === c.id ? refused.say : undefined} /> : null}
+                          {!ed && refused?.id === c.id ? <p className="tp-detail tp-gap" role="alert">{refused.say}</p> : null}
+                          {under(c)}
+                        </TripCard>
+                      )}
+                    </div>
+                    {/* While a card is dragged: a drop line after every other placed card (starts when it ends plus the way). */}
+                    {dragging && placed && dragging !== c.id ? <div className={`tp-drop${over === `after:${c.id}` ? " tp-drop-on" : ""}`} aria-hidden="true" {...dropZone(`after:${c.id}`, { after: c.id })} /> : null}
+                  </div>
+                );
+              })}
             </div>
           ))}
         </section>

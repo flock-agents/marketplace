@@ -81,6 +81,7 @@ export const activities = sqliteTable("activities", {
   lng: real("lng"),
   why: text("why"),
   photo: text("photo"),                                 // a photo link (https), loaded by the page through /api/photo
+  photo_by: text("photo_by"),                           // "lookup" when the app's Wikipedia lookup set the photo; null: the agent's (never re-judged)
   source: text("source"),                               // family | agent
   status: text("status").notNull().default("suggested"), // suggested | approved | kept | rejected
   // Where it sits in the days. All nullable, so the schema push adds them to existing copies.
@@ -91,6 +92,7 @@ export const activities = sqliteTable("activities", {
   opening: text("opening"),                             // JSON: { mon: ["09:00","17:00"] | null, ... }; missing = unknown
   ticket: text("ticket"),                               // none | timed | sells_out
   booked: text("booked"),                               // "2 tickets · €45"
+  booked_for: text("booked_for"),                       // "YYYY-MM-DD HH:MM" a booked thing was bought for, set when the person moves it; null while it is there
   offers: text("offers"),                               // JSON: [{ seller, price }] where it can be booked, as the agent found them
   booking_at: text("booking_at"),                       // ISO time the person asked for it to be booked; set while the agent is booking
   booking_seller: text("booking_seller"),

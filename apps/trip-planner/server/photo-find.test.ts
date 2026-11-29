@@ -10,9 +10,10 @@ import { SETTINGS, PRIVATE_TABLES, SERVER_COLUMNS } from "./db/constants";
 import { agentOps } from "./agentOps";
 import { routeRoutes } from "./route/routes";
 import { activities } from "./search/schema";
-import { findPhoto, fillPhotos } from "./photo-find";
+import { findPhoto, fillPhotos, revalidatePhotos } from "./photo-find";
 
-const page = (src?: string) => new Response(JSON.stringify({ query: { pages: [src ? { title: "x", thumbnail: { source: src } } : { title: "x" }] } }), { status: 200 });
+// The article found is named as asked (a good match), unless a test says otherwise.
+const page = (src?: string, title = "x") => new Response(JSON.stringify({ query: { pages: [src ? { title, thumbnail: { source: src } } : { title }] } }), { status: 200 });
 const fake = (answers: Record<string, string | undefined | "fail">) => {
   const asked: string[] = [];
   const f = (async (url: string) => {
@@ -20,7 +21,7 @@ const fake = (answers: Record<string, string | undefined | "fail">) => {
     asked.push(q);
     const a = answers[q];
     if (a === "fail") throw new Error("offline");
-    return page(a);
+    return page(a, q);
   }) as unknown as typeof fetch;
   return { f, asked };
 };
@@ -78,5 +79,73 @@ describe("fillPhotos", () => {
     await fillPhotos(kit, again.f);
     expect(again.asked).toEqual(["Budapest"]);
     expect(stops().find((s) => s.place === "Budapest").photo).toBe("https://thumb.wikimedia.org/bud.jpg");
+  });
+});
+
+describe("task 19: a looked-up photo must be of the thing itself", () => {
+  /** A Wikipedia answer with the article's title, lead image file and short description. */
+  const wiki = (hits: Record<string, { title: string; file: string; desc?: string }>) => {
+    const asked: string[] = [];
+    const f = (async (url: string) => {
+      const u = new URL(url);
+      const q = u.searchParams.get("gsrsearch")!;
+      asked.push(q);
+      const h = hits[q];
+      if (!h) return new Response(JSON.stringify({ query: { pages: [] } }), { status: 200 });
+      return new Response(JSON.stringify({ query: { pages: [{ title: h.title, pageimage: h.file, ...(h.desc && { description: h.desc }),
+        thumbnail: { source: `https://upload.wikimedia.org/wikipedia/commons/thumb/a/ab/${h.file}/960px-${h.file}` } }] } }), { status: 200 });
+    }) as unknown as typeof fetch;
+    return { f, asked };
+  };
+  const hits = {
+    "Family bike tour with Mike's Bike Tours Amsterdam": { title: "Mike Teunissen", file: "Mike_Teunissen_2019.jpg", desc: "Dutch racing cyclist (born 1992)" },
+    "This Is Holland flight simulator experience Amsterdam": { title: "Turkish Airlines Flight 1951", file: "TK1951_wreck.jpg", desc: "2009 aviation accident" },
+    "Széchenyi Baths Budapest": { title: "Széchenyi thermal bath", file: "Szechenyi_Baths.jpg", desc: "Thermal bath complex in Budapest" },
+    Budapest: { title: "Budapest", file: "Budapest_Parliament.jpg", desc: "Capital city of Hungary" },
+    "Vondelpark Amsterdam": { title: "Vondelpark", file: "Vondelpark_protest_2020.jpg", desc: "Park in Amsterdam" },
+    "Anne Frank House Amsterdam": { title: "Anne Frank", file: "Anne_Frank_portrait.jpg", desc: "German-born diarist (1929–1945)" },
+  };
+  it("the two bad photos are refused: a cyclist for a bike tour, a crash for a flight simulator", async () => {
+    const { f } = wiki(hits);
+    expect(await findPhoto("Family bike tour with Mike's Bike Tours Amsterdam", f, { name: "Family bike tour with Mike's Bike Tours", city: "Amsterdam" })).toBe("");
+    expect(await findPhoto("This Is Holland flight simulator experience Amsterdam", f, { name: "This Is Holland flight simulator experience", city: "Amsterdam" })).toBe("");
+  });
+  it("the good ones are kept: Széchenyi Baths, Budapest", async () => {
+    const { f } = wiki(hits);
+    expect(await findPhoto("Széchenyi Baths Budapest", f, { name: "Széchenyi Baths", city: "Budapest" })).toContain("Szechenyi_Baths.jpg");
+    expect(await findPhoto("Budapest", f, { name: "Budapest" })).toContain("Budapest_Parliament.jpg");
+  });
+  it("a title that matches is still refused for a disaster-looking image or a person's page", async () => {
+    const { f } = wiki(hits);
+    expect(await findPhoto("Vondelpark Amsterdam", f, { name: "Vondelpark", city: "Amsterdam" })).toBe("");
+    expect(await findPhoto("Anne Frank House Amsterdam", f, { name: "Anne Frank House", city: "Amsterdam" })).toBe("");
+  });
+  it("fillPhotos marks what it found as the lookup's; revalidatePhotos re-judges only those (old ones by their lookup link), never the agent's", async () => {
+    const hono = new Hono();
+    const kit = await mountKit({ hono, env: { appId: "t", dataDir: mkdtempSync(join(tmpdir(), "trip-pf-")), apiUrl: null, token: null, agent: null } },
+      { schema, seed, settings: SETTINGS, privateTables: PRIVATE_TABLES, serverColumns: SERVER_COLUMNS, dbFile: ":memory:", appName: "T" });
+    routeRoutes(hono, kit, {});
+    await agentOps(() => hono).set_route({ start: { place: "Home", date: "2026-06-02" }, stops: [{ place: "Amsterdam", nights: 3, photo: "https://agent.example/ams.jpg" }], end: { place: "Home", date: "2026-06-05" } } as any, { platform: {}, agentId: "a", pressToken: null } as any);
+    kit.db.delete(activities).run();
+    const ams = (kit.db.select().from(schema.route_rows).all() as any[]).find((r) => r.place === "Amsterdam");
+    const old = "https://upload.wikimedia.org/wikipedia/commons/thumb/a/ab/TK1951_wreck.jpg/960px-TK1951_wreck.jpg";
+    kit.db.insert(activities).values({ name: "This Is Holland flight simulator experience", status: "suggested", stop_id: ams.id, photo: old, updated_by: "t" } as any).run();
+    kit.db.insert(activities).values({ name: "Canal cruise", status: "suggested", stop_id: ams.id, photo: "https://agent.example/cruise.jpg", updated_by: "agent:a" } as any).run();
+    kit.db.insert(activities).values({ name: "Széchenyi Baths", status: "suggested", stop_id: ams.id, updated_by: "t" } as any).run();
+    const { f, asked } = wiki({ ...hits, "Széchenyi Baths Amsterdam": hits["Széchenyi Baths Budapest"] });
+    await fillPhotos(kit, f);
+    const row = (n: string) => (kit.db.select().from(activities).all() as any[]).find((a) => a.name === n);
+    expect(row("Széchenyi Baths")).toMatchObject({ photo_by: "lookup" });
+    expect(row("Széchenyi Baths").photo).toContain("Szechenyi_Baths.jpg");
+    const n = await revalidatePhotos(kit, f);
+    expect(n).toBe(1);
+    expect(row("This Is Holland flight simulator experience")).toMatchObject({ photo: "", photo_by: "lookup" });
+    expect(row("Canal cruise")).toMatchObject({ photo: "https://agent.example/cruise.jpg" });
+    expect(row("Canal cruise").photo_by ?? null).toBeNull();
+    expect((kit.db.select().from(schema.route_rows).all() as any[]).find((r) => r.place === "Amsterdam").photo).toBe("https://agent.example/ams.jpg");
+    // Once judged, never again.
+    asked.length = 0;
+    expect(await revalidatePhotos(kit, f)).toBe(0);
+    expect(asked).toEqual([]);
   });
 });

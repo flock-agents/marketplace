@@ -191,3 +191,41 @@ describe("task 18: a thing to do's ticket price is in the person's currency", ()
     expect(bookAside(l, "INR")).toEqual({ state: "book", picks: [{ seller: "GetYourGuide", price: "₹2,400" }, { seller: "Klook", price: "€36" }] });
   });
 });
+
+import { dayOfLine, dropTarget, timeEditor } from "../src/pages/days-model";
+describe("task 19: moving a card to another time", () => {
+  const lines: ApiLine[] = [
+    { type: "day", id: "d0", title: "Wed 28 Oct", caption: "arrive" },
+    { type: "point", id: "p0", time: "14:20", text: "Arrive in Amsterdam", icon: "arrive" },
+    { type: "slot", id: "s0", time: "15:20", text: "Free from 15:20" },
+    { type: "day", id: "d1", title: "Thu 29 Oct" },
+    { type: "activity", id: "nemo", time: "12:00", end: "14:00", title: "NEMO", state: "set" },
+    { type: "move", id: "m1", text: "Walk · 12 min" },
+    { type: "activity", id: "vp", time: "17:00", end: "18:00", title: "Vondelpark", state: "suggested" },
+    { type: "slot", id: "s1", time: "18:00", text: "Free evening" },
+    { type: "day", id: "d2", title: "Fri 30 Oct" },
+    { type: "activity", id: "rijks", time: "10:00", end: "12:00", title: "Rijksmuseum", state: "set" },
+  ];
+  it("a line's day is the stop's first day plus the day headings before it", () => {
+    expect(dayOfLine(lines, "nemo", "2026-10-28")).toBe("2026-10-29");
+    expect(dayOfLine(lines, "rijks", "2026-10-28")).toBe("2026-10-30");
+    expect(dayOfLine(lines, "nope", "2026-10-28")).toBeNull();
+  });
+  it("drop targets: onto a free time starts at its start; after a card starts when it ends plus the way after it (to 5 min)", () => {
+    expect(dropTarget(lines, "2026-10-28", { onto: "s1" })).toEqual({ day: "2026-10-29", start: "18:00" });
+    expect(dropTarget(lines, "2026-10-28", { onto: "s0" })).toEqual({ day: "2026-10-28", start: "15:20" });
+    expect(dropTarget(lines, "2026-10-28", { after: "nemo" })).toEqual({ day: "2026-10-29", start: "14:15" });
+    expect(dropTarget(lines, "2026-10-28", { after: "rijks" })).toEqual({ day: "2026-10-30", start: "12:00" });
+    expect(dropTarget(lines, "2026-10-28", { onto: "nemo" })).toBeNull();
+  });
+  it("the editor opens on the card's own day and times, with the stop's days to pick from", () => {
+    const e = timeEditor(lines, "vp", "2026-10-28", "2026-10-31")!;
+    expect(e).toMatchObject({ day: "2026-10-29", start: "17:00", end: "18:00" });
+    expect(e.days.map((d) => d.day)).toEqual(["2026-10-28", "2026-10-29", "2026-10-30", "2026-10-31"]);
+    expect(timeEditor(lines, "s1", "2026-10-28", "2026-10-31")).toBeNull();
+  });
+  it("a moved ticket's note shows on its card", () => {
+    const c = dayCards([{ type: "activity", id: "t", time: "15:00", end: "16:00", title: "Parliament", state: "set", booked: "2 tickets", ticket_note: "Your ticket is for Thu 29 Oct 10:00." } as ApiLine])[0];
+    expect(c).toMatchObject({ ticketNote: "Your ticket is for Thu 29 Oct 10:00." });
+  });
+});
