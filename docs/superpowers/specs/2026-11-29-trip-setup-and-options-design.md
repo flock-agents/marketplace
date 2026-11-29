@@ -1,102 +1,80 @@
-# Trip setup and options: Butler talks, the app keeps the trip and makes cards (design rev 3, not built)
+# Trip setup and options (design rev 3, not built)
 
-Owner, 2026-11-29 (after stopping the sim runs): "App gets options in JSON from LLM call or search API call. And it can be
-cities, places, flights, trains, whatever. We use it to build cards." "How do we make use of memory for preferences. Like
-who are family members, what was the last trip like, etc. Isn't that why sending the message to the agent makes sense?"
+Revises `2026-11-29-trip-yes-to-app-interview-design.md` (rev 2). Everything in rev 2 not named here stays.
 
-This revises `2026-11-29-trip-yes-to-app-interview-design.md` (rev 2). Everything in rev 2 that is not named below stays.
+Owner, 2026-11-29: "App gets options in JSON from LLM call or search API call … We use it to build cards." "Keep it like
+the app calling the LLM directly to get structured data AND also a tool for the agent. Any app has the choice. Use it for
+options." This reverses, for apps, the 27 Nov "apps no longer search from their own code" (04326cf41): search is again a
+platform call an app may make, like the model call, and stays a tool for agents.
 
-## 1. The split
+## 1. Today (on feat/trip-yes-to-app + feat/trip-route)
 
-| | Butler (the agent) | Trip Planner (the app) |
-|---|---|---|
-| Talks to people | Yes: any chat (Family group, its own chat, WhatsApp), any time, in its own words | Never. It reads no person's message |
-| Knows | Memory: who the family is, ages, the last trip, what they liked or disliked; household facts | The trip: route, days, bookings, dates, what's known/confirmed, the options it holds |
-| Decides | What to ask the family, what to ask the app for, and with which likes | What a trip needs next (`status`), the dates of every row, how options become cards |
-| Fetches options | No. It asks the app | Yes: as JSON, from a model call or a search, then cards |
+1. Email Desk → Family Calendar events per booking; cancelled ones removed.
+2. Family Calendar's trip-offer routine asks the Family group ("Want a trip dashboard?").
+3. Yes → Butler names the trip and asks Flock for a new Trip Planner copy (`member_choose_help { new_copy, name }`); Flock
+   installs it in the group, as the group agent's app, and opens its setup there.
+4. Butler saves what's known (`set_trip_name`, `set_route`, `set_brief` with `known`, `add_booking`); the app's code
+   builds the itinerary (legs, stays, nights, dates from the travel, "2 adults, 1 child (6)", Route/Days).
+5. Setup: each Butler turn the app's `status` says what to ask back and what's missing; Butler asks in its own words and
+   saves replies; another member can answer; `apply_setup` reads the setup transcript for anything Butler missed.
+6. **Options (changes):** `status` gives Butler a "fill the route now" turn and Butler loops over the rows, searching
+   and sending `add_candidates` itself. Outside the setup, the Find button starts a `find-options`/`find-stays` agent job.
 
-**Why:** preferences live in Butler's memory and household facts; the app cannot see them. So every message goes to Butler
-(the only one who can use memory), and Butler passes what matters to the app on each request.
+## 2. Flock: search for apps, like the model call
 
-## 2. The setup (stage's structure, unchanged in Flock)
+- `POST /apps/:appId/search/:kind` (kinds the search service has: `flights`, `hotels`, `places`, `web`), body as the
+  service takes it; answers `{ ok, data } | { ok: false, code, message }`. Restored from 1ddc8523f, on today's `runSearch`.
+- An app may use it only if its manifest declares it (`"search": true`). Booked in the owner's usage as the app, under
+  its paired agent, the same way `/apps/:appId/model` is; its own per-app limits.
+- The agent's `search` tool is unchanged. The app SDK gets `platform.search(kind, body)` back.
 
-Stage's setup as Yogesh built it: the manifest declares `setup.status` + `setup.skill` + `offer`; every Butler turn in the
-setup's chat gets the app's `focus` text in a `<setup-focus>` block; Butler talks and calls the app's ops; after each turn the
-keeper reads `status` again (`done` closes it, `act_now` gives one more turn).
+## 3. Trip Planner: `find`
 
-The trip's setup is only this:
+New op **`find { row_id?, ask? }`**, the same code as the Find button (`POST /api/route/:id/find` calls it too).
+- With `row_id`: that leg or stay. Without: every unbooked leg and stay. Booked rows are never searched.
+- The app's code works out each row's from/to, dates, travellers, nights to keep, currency.
+- `ask`: the person's words ("cheaper", "near the beach"), from Butler.
+- Likes, gathered by the app's code: the brief (must-haves, stay kinds, budgets), household facts (names, ages) and a
+  short memory search (`/apps/:appId/memory/search`) for the family's travel likes.
 
-1. On Yes, Butler makes the new copy (rev 2 §7, Flock F1/F2 as built) and saves what the calendar offer and its memory say:
-   `set_trip_name`, `set_route`, `set_brief` with `known` naming the fields from the offer or memory, one `add_booking` per
-   booking. Names and ages from household facts are saved as confirmed; from memory only, as known.
-2. `status` reads the trip and answers the focus: what to ask back (known), what's still missing (needed, never answered),
-   "one short message". The §3 question list and the needed rules from rev 2 stay.
-3. Butler asks in its own words, adds what memory suggests ("last time the drive was too long for Agastya: train this
-   time?"), and saves replies through the app's ops: a yes → `setup_confirm`, a correction → `set_brief` without `known`.
-4. When every needed item is confirmed or skipped, `status` returns `act_now` once: "Ask the app for this trip's options
-   (§3), passing what the family likes from memory." Butler makes one `ask_options` call per kind the trip needs.
-5. The next `status` is `done`.
+Per row kind:
 
-**Not rigid:** the app never scripts the conversation. Answers may come in any order, several in one message, from any
-family member, before they are asked, or days later. Outside a setup there is no focus block at all: "move it a day later"
-three days on is Butler calling `set_brief` / `change_route`, as for any app. The setup is just the app's list of what's
-still missing.
+| Row | How |
+|---|---|
+| flight leg | `search("flights", …)` → JSON → the app's model call ranks with likes + `ask` → cards |
+| stay | `search("hotels", …)` → JSON → model call ranks → cards |
+| train leg | no train search exists: the existing `find-options` job on Butler (browser: IRCTC, ConfirmTkt), its instructions told to fit the family from what it knows; it answers with `add_candidates` as today |
+| a booking site the family named, or one that needs a sign-in | the existing `search-site` job, unchanged |
 
-## 3. Options: one request, JSON, cards
+Things to do and cities to visit can use the same pattern later (`search("places")` + a model call); not in this change.
 
-New op **`ask_options { kind, for?, ask?, likes? }`**:
-- `kind`: `cities` · `places` (places to visit / things to do) · `flights` · `trains` · `stays` (any other kind the card
-  set can show is added the same way).
-- `for`: a route row id (a leg or a stay) for live kinds; omitted for the whole trip.
-- `ask`: what the family asked for, in their words ("not a long drive", "near the beach").
-- `likes`: what Butler knows from memory that bears on it ("Agastya is 6; prefers overnight trains; liked the Coorg
-  homestay, not big resorts").
+Prices only come from a search, never from the model call. Every option becomes a card the way it does today (ranking,
+photos, operator logos).
 
-The app answers at once `{ ok, said }` and fills cards when the options come:
+## 4. Setup's end and chat
 
-| Kind | Source | How |
-|---|---|---|
-| `cities`, `places` | the app's model call (`POST /apps/:appId/model`, structured JSON out) | one call with the trip, `ask` and `likes` → JSON list (name, one line why, best time, area) → cards; photos by the app's own lookup (photo-find, as today) |
-| `flights`, `trains`, `stays` | a search | the app starts its own Find job for the row, the same path as the Find button, with the dates, travellers, nights and currency computed in code; the job's agent searches and returns JSON via `add_candidates` → cards; `ask`/`likes` go into the job payload so the job's ranking uses them |
+- When the last needed item is confirmed or skipped (whichever save closes it: `setup_confirm`, `set_brief`,
+  `setup_skip`, `apply_setup`), the app's code calls `find` for the whole trip, then `status` is `done`. No "fill the route
+  now" turn.
+- When options land, the group hears once that they are on the trip (one plain line, no link).
+- In any chat later: "cheaper trains back?" → Butler calls `find { row_id, ask: "cheaper" }`; "leaving a day later" →
+  `set_brief`, and the app finds again for the rows whose dates moved, keeping booked ones. The op's description and the
+  "Setting up a trip" skill say when to call `find`.
 
-Without `for` on a live kind, the app starts the Find job for every unbooked row of that kind. Booked rows are never
-searched.
+## 5. Removed / kept
 
-Cards are built the same way for every kind (rev 1 card shapes: route rows for legs/stays, activity cards for places,
-city cards for cities). The model call never invents a price: prices only come from a search.
+Removed: the "fill the route now" turn (FILL_NOW), Butler's row loop, `add_candidates` without a find. `row_dates`
+stays as a read.
 
-## 4. Likes go back to memory
+Kept: `apply_setup` (any setup, including a marketplace install with no offer); a new copy per trip; setup in the group;
+another member's answers; failed installs cleaned up; the Butler upgrade fix; known vs confirmed; dates follow the travel;
+the sim-round fixes.
 
-What the family picks or turns down on a card is what Butler should remember next time ("picked the overnight train",
-"turned down the resort"). The app records each pick/turn-down with the card's kind and one line about it, and
-`changes_since` returns them. Butler reads `changes_since` on its next trip turn and saves the likes to its memory.
+## 6. Tests before any sim run
 
-## 5. What this removes from the build so far
-
-- `apply_setup` (the app's model call reading the setup transcript) and its `setup` model task. Butler does that reading,
-  with its memory.
-- Butler looping over `row_dates` to send `add_candidates` itself (Task 4b part 2, and the `act_now` FILL_NOW text).
-  `row_dates` stays as a read; `add_candidates` from a Find job is unchanged. `add_candidates` with a row's own dates and no
-  Find job is removed.
-- The trip-setup skill's text about `apply_setup` and filling rows.
-
-What stays from tonight's build: a new copy per trip, setup in the Family group, another member's answers saved, failed
-installs cleaned up, the Butler upgrade replacing changed sections, trip dates following the travel, known vs confirmed,
-"2 adults, 1 child (6)", no Flock Assistant path, and the sim-round fixes.
-
-## 6. Tests (before any live run)
-
-- **App, offline:** `ask_options` per kind with a fake model / fake job → cards; live kinds start one Find job per unbooked
-  row with code-computed dates; booked rows are skipped; picks and turn-downs show in `changes_since`.
-- **Butler, offline:** a small set of chat lines → the expected app calls, including memory use (likes passed in
-  `ask_options`) and answers in odd orders, from another member, or days later.
-- **Sims:** the five rev 2 scenarios, re-run once the above pass.
-
-## 7. Open (owner's call)
-
-1. **The search source for live kinds:** the app's Find job (an agent with Flock's search tool and the browser, as today),
-   or a direct search API call from the app's code where Flock has one. This design uses the Find job; a direct call is a
-   later swap behind the same `ask_options`.
-2. **`places` from the model call or a search:** a model call is cheap and quick but can be out of date (opening hours,
-   closures). This design uses the model call for the list and keeps the existing "suggest things to do" job for when the
-   family asks for current details.
+- Flock: the app search route answers for a declaring app and refuses one that does not; booked as the app; the agent's
+  tool unchanged.
+- Trip Planner, offline (fake search, fake model): `find` per row and for the whole trip; booked rows skipped; flights
+  and stays become ranked cards; a train row starts the `find-options` job; likes and `ask` reach the model call; the
+  setup's last confirm starts `find` once; a date change finds again only for the moved rows.
+- Then the five rev 2 sims, then the live proof.
