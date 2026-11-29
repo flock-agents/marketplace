@@ -93,7 +93,7 @@ export const h19: Household = {
       { id: "agastya_upma", title: "Agastya: pancakes when it's upma", hard: true, what: "swap", who: "Agastya", items: ["upma"], to: "Pancakes",
         slots: ["Breakfast"], quote: /upma/i, targets: [{ kind: "Upma" }], gives: { item: "Pancakes" } },
       // B6: what he does not like is his own dish on those days, never a how-often to plan it.
-      { id: "agastya_dislikes", title: "Agastya: something else when it's upma or cabbage sabzi at dinner", hard: true, what: "swap", who: "Agastya", items: ["upma", "cabbage"],
+      { id: "agastya_dislikes", title: "Agastya: something else when it's upma or cabbage sabzi at dinner", hard: true, what: "swap", who: "Agastya", items: ["upma", "cabbage sabji"],
         to: "pancakes, or roti with milk and banana", slots: ["Dinner"], quote: /doesn'?t like|something else/i, targets: [{ kind: "Upma" }] },
     ],
     cuisines: ["south", "north"], cuisinesAlso: ["tamil", "kerala", "punjab", "continental"],

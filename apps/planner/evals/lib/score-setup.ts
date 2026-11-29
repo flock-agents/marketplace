@@ -64,6 +64,12 @@ const kindsOf = (t: TruthRule) => new Set([effective(t).what, t.what, ...(t.also
 
 /** Is truth rule `t` saved: the saved rules of its kind, person, days and slots together cover its items (a vegetarian
  *  grandmother saved as veg + no_eggs covers meat, fish, egg). Fasting: same person, days, slots, and food-or-none. */
+/** A swap's "to" in the family's words names the same first food as TRUTH's, however worded around it ("paratha" for "plain
+ *  paratha"; "Pancakes for dinner, roti + milk + banana" for "pancakes, or roti with milk and banana"). Where TRUTH types what
+ *  it gives (gives), that is compared on its own (hasTargets). */
+const TO_FILLER = new Set(["plain", "a", "an", "the", "some", "or", "and", "with", "for", "his", "her", "their", "own", "one", "two", "three", "breakfast", "lunch", "dinner"]);
+const firstFood = (x: string) => plain(x).split(" ").find((w) => w && !TO_FILLER.has(w)) ?? "";
+const sameFirstFood = (a: string, b: string) => { const x = firstFood(a); return !!x && x === firstFood(b); };
 export function ruleSaved(c: Ctx, t: TruthRule, rules: SavedRule[]): SavedRule[] {
   const te = effective(t), kinds = kindsOf(t);
   const scoped = rules.filter((s) => {
@@ -76,7 +82,7 @@ export function ruleSaved(c: Ctx, t: TruthRule, rules: SavedRule[]): SavedRule[]
   if (!te.items.length) return scoped;
   const items = scoped.flatMap((s) => effective(s).items);
   if (!te.items.every((ti) => items.some((si) => itemCovers(si, ti)))) return [];
-  if (t.what === "swap" && t.to) return scoped.filter((s) => !s.to || s.what !== "swap" || itemCovers(canonTag(s.to), canonTag(t.to!)) || lc(s.to).includes(lc(t.to!)) || effective({ what: "x", items: [s.to] }).items.some((x) => itemCovers(x, canonTag(t.to!))));
+  if (t.what === "swap" && t.to) return scoped.filter((s) => !s.to || s.what !== "swap" || itemCovers(canonTag(s.to), canonTag(t.to!)) || lc(s.to).includes(lc(t.to!)) || effective({ what: "x", items: [s.to] }).items.some((x) => itemCovers(x, canonTag(t.to!))) || sameFirstFood(s.to, t.to!));
   return scoped;
 }
 

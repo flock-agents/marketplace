@@ -87,10 +87,10 @@ const OFTEN = {
     ["Poriyal", "Ishaan's tiffin", "beans poriyal", "", "", "Mon-Fri"]],                                                       // the tiffin's own days: dropped
 };
 
-type Part = "home" | "rules" | "dishes" | "often" | "meals" | "contains" | "lint" | "kinds";
+type Part = "home" | "rules" | "dishes" | "often" | "meals" | "contains" | "lint" | "kinds" | "swaps";
 const partOf = (req: ModelRequest): Part => {
   const p = req.purpose ?? "";
-  return /kinds/.test(p) ? "kinds" : /contains/.test(p) ? "contains" : /lint/.test(p) ? "lint" : /often/.test(p) ? "often" : /rules/.test(p) ? "rules" : /dishes/.test(p) ? "dishes" : /the meals/.test(p) ? "meals" : "home";
+  return /swaps/.test(p) ? "swaps" : /kinds/.test(p) ? "kinds" : /contains/.test(p) ? "contains" : /lint/.test(p) ? "lint" : /often/.test(p) ? "often" : /rules/.test(p) ? "rules" : /dishes/.test(p) ? "dishes" : /the meals/.test(p) ? "meals" : "home";
 };
 const isResult = (v: unknown): v is ModelResult => !!v && typeof v === "object" && "ok" in (v as object);
 /** Every dish's contains: true for the tags in `has`, false for the rest asked. */
@@ -109,7 +109,7 @@ const mealsOfPlates = (dishes: unknown) => ({ meals: ((dishes as { plates?: stri
  *  read gives the dishes answer's plates. */
 function fake(over: Partial<Record<Part, unknown>> = {}) {
   const dishesOf = (req: ModelRequest, n: number) => (typeof over.dishes === "function" ? over.dishes(req, n) : over.dishes);
-  const answers: Record<Part, unknown> = { home: HOME, rules: RULES, dishes: DISHES, often: OFTEN,
+  const answers: Record<Part, unknown> = { swaps: { swaps: [] }, home: HOME, rules: RULES, dishes: DISHES, often: OFTEN,
     meals: over.dishes && !over.meals ? async (req: ModelRequest, n: number) => mealsOfPlates(await dishesOf(req, n)) : MEALS, contains: containsOf({ Rice: ["white_rice"], "Lemon rice": ["white_rice"], Curd: ["dairy"] }),
     lint: { dishes: [{ name: "Rajma", often: "twice", frequency: "2/week" }] }, kinds: { dishes: [] }, ...over };
   const asked: ModelRequest[] = [];
