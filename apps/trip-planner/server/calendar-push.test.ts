@@ -412,3 +412,39 @@ describe("task 24: the calendar says the trip's name", () => {
     expect(call.label).not.toContain(",");
   });
 });
+
+describe("task 24 fix round 1 (I2, M1): a rename reaches the calendar once", () => {
+  it("set_trip_name and a Settings rename each send every item once more, same refs, new notes; no duplicates", async () => {
+    const t = await boot();
+    await t.share(lh763());
+    await t.share(josef);
+    await pause();
+    const before = t.fam.calls.length;
+    const refs = (c: any) => c.items.map((i: any) => i.ref).sort();
+    const sentRefs = [...new Set(t.fam.calls.flatMap((c: any) => c.items.map((i: any) => i.ref)))].sort();
+    expect((await t.send("POST", "/api/trip-name", { name: "Eurotrip in summer" })).status).toBe(200);
+    await pause(); await pause();
+    expect(t.fam.calls.length).toBe(before + 1);
+    const renamed = t.fam.calls.at(-1)!;
+    expect(refs(renamed)).toEqual(sentRefs);
+    expect(renamed.label).toBe("Eurotrip in summer");
+    for (const it of renamed.items) expect(it.notes).toBe("Part of Eurotrip in summer");
+    // A rename in Settings (the settings route; this test's caller is the agent, the push is the same for the person's).
+    await t.send("PATCH", "/api/_app/settings", { trip_name: "Christmas in Varkala" });
+    await pause(); await pause();
+    expect(t.fam.calls.length).toBe(before + 2);
+    expect(t.fam.calls.at(-1)!.items.every((i: any) => i.notes === "Part of Christmas in Varkala")).toBe(true);
+    expect(new Set(t.fam.calls.at(-1)!.items.map((i: any) => i.ref)).size).toBe(t.fam.calls.at(-1)!.items.length);
+    // Nothing changed: no call.
+    await t.send("POST", "/api/trip-name", { name: "Christmas in Varkala" });
+    await pause();
+    expect(t.fam.calls.length).toBe(before + 2);
+  });
+  it("M1: a name ending in \"trip\" reads \"Part of the … trip\"", async () => {
+    const t = await boot();
+    await t.share(lh763());
+    await t.send("POST", "/api/trip-name", { name: "Varkala trip" });
+    await pause(); await pause();
+    expect(t.fam.calls.at(-1)!.items[0].notes).toBe("Part of the Varkala trip");
+  });
+});

@@ -90,3 +90,30 @@ describe("the app's trip name", () => {
     expect(asked).toHaveLength(2);
   });
 });
+
+import { looksLikeAList } from "./trip-name";
+describe("task 24 fix round 1", () => {
+  const owner = (t: Awaited<ReturnType<typeof boot>>, body: unknown) => t.hono.request("/api/_app/settings", { method: "PATCH", headers: { "Content-Type": "application/json", "X-Flock-User": "owner" }, body: JSON.stringify(body) });
+  it("I1: a name the person set in Settings is never overwritten by the agent (pinned or not)", async () => {
+    const t = await boot();
+    expect((await owner(t, { trip_name: "Our Big Europe Trip" })).status).toBe(200);
+    const r = (await t.ops.set_trip_name({ name: "Eurotrip in summer" }, t.ctx)) as any;
+    expect(r.ok === false || !!r.error).toBe(true);
+    expect(JSON.stringify(r)).toContain("Our Big Europe Trip");
+    expect(tripTitleOf(t.kit, t.rows())).toBe("Our Big Europe Trip");
+  });
+  it("I1: the agent may change a name it set itself", async () => {
+    const t = await boot();
+    expect(await t.ops.set_trip_name({ name: "Eurotrip in summer" }, t.ctx)).toMatchObject({ ok: true });
+    expect(await t.ops.set_trip_name({ name: "Europe by train" }, t.ctx)).toMatchObject({ ok: true, name: "Europe by train" });
+  });
+  it("M5: at most 5 words and 40 characters, as the guidance says", async () => {
+    const t = await boot();
+    expect(((await t.ops.set_trip_name({ name: "Our big family trip to Europe" }, t.ctx)) as any).ok).not.toBe(true);
+    expect(await t.ops.set_trip_name({ name: "Our big family Europe trip" }, t.ctx)).toMatchObject({ ok: true });
+  });
+  it("M3: a stop counts as named only as a whole word", () => {
+    expect(looksLikeAList("Goan food crawl", ["Goa", "Go", "Food"])).toBe(false);
+    expect(looksLikeAList("Goa, Panaji and Calangute", ["Goa", "Panaji", "Calangute"])).toBe(true);
+  });
+});

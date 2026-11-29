@@ -669,3 +669,11 @@ describe("task 21: a long operator name never breaks inside a word", () => {
     expect(operatorShort("Deutsche Bahn")).toEqual({ text: "Deutsche Bahn", full: "Deutsche Bahn" });
   });
 });
+
+describe("task 24 fix round 1 (M4): the page's own fallback reads like the server's", () => {
+  it("with the trip's first day it says the month", () => {
+    const four = ["Budapest", "Prague", "Amsterdam", "Paris"].map((p, i) => r({ id: `s${i}`, type: "stop", place: p }));
+    expect(tripTitle(four, null, null, "2026-06-02")).toBe("Budapest & 3 more in June");
+    expect(tripTitle([four[0]], null, null, "2026-12-26")).toBe("Budapest in December");
+  });
+});

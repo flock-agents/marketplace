@@ -14,7 +14,7 @@ import { photoRoutes } from "./photos";
 import { operatorLogos } from "./operator-logos";
 import { fillPhotos, photosSoon, revalidatePhotos } from "./photo-find";
 import { migrateOldCopy } from "./route/migrate";
-import type { FamilyPush, PushDeps } from "./calendar-push";
+import { pushAfterChange, type FamilyPush, type PushDeps } from "./calendar-push";
 import { backfillActivityStops } from "./days/data";
 import { finishDueRuns } from "./search/gather";
 import * as schema from "./db/schema";
@@ -52,6 +52,9 @@ void revalidatePhotos(kit).then((n) => { if (n) console.log(`[trip-planner] re-c
 const logos = operatorLogos(join(kit.ctx.dataDir, "cache", "operators.json"));
 routeRoutes(flock.hono, kit, { photos, logos, country: (q) => geo.country!(q), intent: searchDeps.intent, now: searchDeps.now, model: searchDeps.model, push });
 daysRoutes(flock.hono, kit, { photos, intent: searchDeps.intent, geocode: searchDeps.geocode, push });
+// Once on boot: the trip's calendar items as they are now (a new name since the last push, or this version's wording). Unchanged
+// items are skipped by the push's own comparison, so a restart sends nothing new (task 24 review I2).
+void pushAfterChange(kit, push);
 // The Map tab: the route's places from the geocoder, and OpenStreetMap tiles fetched and kept by the app (the page may load
 // images only from the app itself).
 mapRoutes(flock.hono, kit, geo);

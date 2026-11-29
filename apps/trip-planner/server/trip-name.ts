@@ -41,22 +41,37 @@ export function setCountries(kit: Pick<Kit, "db">, byPlace: Record<string, strin
   }
 }
 
-/** A list of places is not a name: two or more commas, or three or more stop names in it. */
+const esc = (x: string) => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+/** A list of places is not a name: two or more commas, or three or more stop names in it (each as whole words: "Goa" is not in "Goan"). */
 export function looksLikeAList(name: string, stops: string[]): boolean {
-  const n = name.toLowerCase();
-  return (name.match(/,/g)?.length ?? 0) >= 2 || stops.filter((s) => n.includes(s.toLowerCase())).length >= 3;
+  const named = stops.filter((s) => s.trim() && new RegExp(`(?<![\\p{L}\\p{N}])${esc(s.trim())}(?![\\p{L}\\p{N}])`, "iu").test(name));
+  return (name.match(/,/g)?.length ?? 0) >= 2 || named.length >= 3;
 }
 
+/** Who last wrote the trip_name setting ("learned" for the agent's set_trip_name, "agent:…" for an agent's settings call). */
+const writerOf = (kit: Pick<Kit, "sqlite">, key: string): string | null => {
+  try { return (kit.sqlite.query("SELECT updated_by FROM _settings WHERE key = ?").get(key) as { updated_by?: string } | null)?.updated_by ?? null; }
+  catch { return null; }
+};
+
 /** POST /api/trip-name {name}: the agent names the trip (the person's own name in Settings wins: a pinned setting is kept). */
-export function tripNameRoutes(hono: Hono<any>, kit: Kit, rowsNow: () => { type: string; place: string | null }[]) {
+export function tripNameRoutes(hono: Hono<any>, kit: Kit, rowsNow: () => { type: string; place: string | null }[], onRename?: () => void) {
+  // A new name (the agent's, or the person's in Settings) or destination reaches the family calendar: every item once, unchanged
+  // ones skipped by the push's own comparison (review I2).
+  if (onRename) kit.ctx.events.subscribe((e) => { if (e.table === "_settings" && (e.id === "trip_name" || e.id === "destination")) onRename(); });
   hono.post("/api/trip-name", async (c) => {
     let body: { name?: unknown } = {};
     try { body = (await c.req.json()) as { name?: unknown }; } catch { /* empty */ }
     const name = typeof body.name === "string" ? body.name.trim().replace(/\s+/g, " ") : "";
-    if (!name || name.length > 40 || name.split(" ").length > 6) return c.json({ ok: false, say: "Give the trip a short name, 2 to 5 words (\"Eurotrip in summer\", \"Christmas in Varkala\")." }, 400);
+    if (!name || name.length > 40 || name.split(" ").length > 5) return c.json({ ok: false, say: "Give the trip a short name, 2 to 5 words (\"Eurotrip in summer\", \"Christmas in Varkala\")." }, 400);
     if (looksLikeAList(name, stopPlaces(rowsNow()))) return c.json({ ok: false, say: "Give the trip a short name, not a list of its places (\"Europe in June\", \"Eurotrip in summer\")." }, 400);
+    // The person's own name (written in Settings, pinned or not) is never overwritten: only an empty name, or one the agent or the
+    // app's learning wrote, is replaced (review I1).
+    const now = (kit.settings.get<string>("trip_name") ?? "").trim();
+    const by = writerOf(kit, "trip_name");
+    if (now && now !== name && by && by !== "learned" && !by.startsWith("agent:")) return c.json({ ok: false, say: `The person named this trip "${now}" in Settings; keep that name.` }, 409);
     const wrote = kit.settings.learn("trip_name", name);
-    const now = kit.settings.get<string>("trip_name") ?? "";
-    return wrote || now === name ? c.json({ ok: true, name }) : c.json({ ok: false, say: `The person named this trip "${now}" in Settings; keep that name.` }, 409);
+    const after = (kit.settings.get<string>("trip_name") ?? "").trim();
+    return wrote || after === name ? c.json({ ok: true, name }) : c.json({ ok: false, say: `The person named this trip "${after}" in Settings; keep that name.` }, 409);
   });
 }

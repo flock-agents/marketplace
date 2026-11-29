@@ -176,7 +176,7 @@ export function routeRoutes(hono: Hono<any>, kit: Kit, deps: RouteDeps = {}) {
   const step = (row: RouteRow, rows: RouteRow[], event: RowEvent): RowStatus => nextStatus(row, event, { currentDates: currentDates(rows, row) });
   const spansNow = (rows: RouteRow[]) => { const { from, to } = tripSpan(rows); return from && to ? stopDates(rows, from, to) : {}; };
 
-  tripNameRoutes(hono, kit, () => rowsNow());
+  tripNameRoutes(hono, kit, () => rowsNow(), deps.push ? () => void pushAfterChange(kit, deps.push) : undefined);
 
   hono.get("/api/route", async (c) => {
     // The city photos and the operator logos are waited for together (each bounded), not one after the other.

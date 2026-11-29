@@ -74,7 +74,9 @@ const matchable = (kind: string) => (n: string) => kind !== "flight" || /[A-Z]/.
  */
 export function itemsForTrip(kit: Kit, appId: string): ImportItem[] {
   const rows = kit.db.select().from(route_rows).orderBy(asc(route_rows.seq)).all() as any[];
-  const notes = `Part of ${tripTitle(kit, rows)}`;
+  const name = tripTitle(kit, rows);
+  // "Part of Christmas in Varkala"; a name that ends in "trip" reads "Part of the Varkala trip" (review M1).
+  const notes = /\btrip$/i.test(name) ? `Part of the ${name}` : `Part of ${name}`;
   const held = rows.filter((r) => r.booking_id && (r.type === "leg" || r.type === "stop"));
   const acts = kit.db.select().from(activities).where(isNotNull(activities.booking_id)).all() as any[];
   const ids = uniq([...held.map((r) => r.booking_id), ...acts.map((a) => a.booking_id)]);

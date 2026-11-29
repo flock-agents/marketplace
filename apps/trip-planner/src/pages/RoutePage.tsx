@@ -16,7 +16,8 @@ type Reply = { ok: true } | { ok: false; needsConfirm: true; clashes: NeedsYes[]
 /** A choice or change waiting for the person's yes, asked once in place. */
 interface Pending { rowId: string; what: "choose" | "change"; candidateId?: string; clashes: NeedsYes[] }
 
-const TABLES = ["route_rows", "candidates", "bookings"];
+// _settings: a rename in Settings (the trip's name) shows without a reload (review M2).
+const TABLES = ["route_rows", "candidates", "bookings", "_settings"];
 const sayOf = (e: unknown) => ((e as { body?: { say?: string } })?.body?.say) || (e as Error)?.message || "Something went wrong";
 const post = (path: string, body?: unknown) => kitFetch<Reply>(path, { method: "POST", ...(body !== undefined && { body: JSON.stringify(body) }) });
 
@@ -171,7 +172,7 @@ export function RoutePage() {
   const pickView = (v: "list" | "map") => { setView(v); saveView(v); };
 
   return (
-    <Page width={view === "map" ? "wide" : "narrow"} title={data.title || tripTitle(rows, typeof app.settings?.destination === "string" ? app.settings.destination : null, typeof app.settings?.trip_name === "string" ? app.settings.trip_name : null) || "Route"} subtitle={tripSubtitle(rows, stops, people)}
+    <Page width={view === "map" ? "wide" : "narrow"} title={data.title || tripTitle(rows, typeof app.settings?.destination === "string" ? app.settings.destination : null, typeof app.settings?.trip_name === "string" ? app.settings.trip_name : null, Object.values(stops).map((s) => s.from).sort()[0]) || "Route"} subtitle={tripSubtitle(rows, stops, people)}
       actions={<div role="group" aria-label="View" className="tp-seg">
         <button type="button" aria-pressed={view === "list"} onClick={() => pickView("list")}>List</button>
         <button type="button" aria-pressed={view === "map"} onClick={() => pickView("map")}>Map</button>
