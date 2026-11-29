@@ -18,3 +18,15 @@ export function weekdayDMon(date: string): string {
   if (!m) return date;
   return `${WEEKDAYS[new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])).getUTCDay()]} ${dMon(date)}`;
 }
+
+/**
+ * The trip's name, one rule for the Route page's header and the family calendar's "Part of the … trip" (owner 2026-11-29): the
+ * destination setting when it names the trip, else its cities joined ("Budapest, Prague, Amsterdam, Paris"). A destination that
+ * is only one of several stops (the first city the brief named) is not the trip's name.
+ */
+export function tripName(destination: string | null | undefined, cities: string[]): string {
+  const names = cities.map((c) => c.trim()).filter(Boolean);
+  const d = destination?.trim();
+  const oneStop = !!d && names.length > 1 && names.some((c) => c.toLowerCase() === d.toLowerCase());
+  return d && !oneStop ? d : names.join(", ");
+}

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { TripCard } from "./TripCard";
 import { Timeline, modeIcon } from "./Timeline";
 import { RouteMap } from "./RouteMap";
@@ -6,7 +6,7 @@ import { Button, ErrorCard, Page, Skeleton, kitFetch, useApp, useChat } from "..
 import { useApi } from "./shared";
 import { AskButton } from "./WaitButton";
 import { ANSWER_DEADLINE_MIN, askKey, waitingFor, type WaitAction } from "./wait";
-import { backBy, confirmLead, confirmLines, findAsk as findAskOf, firstOpenId, legDate, modeGroups, noAnswerAsk, noneFoundAsk, noSellersAsk, splitOptions, timelineItems, tripSubtitle, tripTitle, type NeedsYes, type OptionCard, type StopSpans, type TimelineItem, type ViewOption, type ViewRow } from "./route-model";
+import { backBy, confirmLead, confirmLines, findAsk as findAskOf, firstOpenId, legDate, modeGroups, modeOfKind, noAnswerAsk, noneFoundAsk, noSellersAsk, splitOptions, timelineItems, tripSubtitle, tripTitle, type NeedsYes, type OptionCard, type StopSpans, type TimelineItem, type ViewOption, type ViewRow } from "./route-model";
 import { openCityDays } from "./nav";
 
 interface RouteData { asks?: Record<string, string>; rows: ViewRow[]; stops: StopSpans; options: Record<string, ViewOption[]> }
@@ -51,6 +51,7 @@ export function RoutePage() {
   /** The way of travel shown for each open leg's options (its tab); the first group until one is picked. */
   const [modeTab, setModeTab] = useState<Record<string, string>>({});
   const [, tick] = useState(0);
+  const rerender = useCallback(() => tick((n) => n + 1), []);
 
   // One open card at a time: the next decision, once, when the route first arrives.
   useEffect(() => {
@@ -115,7 +116,7 @@ export function RoutePage() {
   /** Options found for dates the row no longer has: shown faded, to look at, never to choose. */
   const oldCards = (list: ViewOption[]) => {
     const { stale } = splitOptions(list);
-    return stale.length ? <div className="tp-old"><p className="tp-detail">Found for the old dates</p>{stale.map((o) => <TripCard key={o.id} size="option" icon={o.kind === "stay" ? undefined : modeIcon(o.kind === "flight" ? "fly" : o.kind === "train" ? "train" : o.kind === "bus" ? "bus" : undefined)} title={o.name ?? "Option"} />)}</div> : null;
+    return stale.length ? <div className="tp-old"><p className="tp-detail">Found for the old dates</p>{stale.map((o) => <TripCard key={o.id} size="option" icon={o.kind === "stay" ? undefined : modeIcon(modeOfKind(o.kind))} title={o.name ?? "Option"} />)}</div> : null;
   };
 
   /** What an open card shows under it: its options (indented), its one ask, Change, the confirm. */
@@ -140,8 +141,11 @@ export function RoutePage() {
         {row.status === "later" && !isLeg ? <p className="tp-detail">Stays are searched once the legs in and out are chosen: rooms depend on the dates.</p> : null}
         {opts.length ? optionList(row, opts) : null}
         {row.status === "options" && opts.length ? (waitingFor(data.asks, askKey.more(row.id), new Date())
-          ? <FindingMore askedAt={data.asks![askKey.more(row.id)]} onDone={() => tick((n) => n + 1)} />
-          : <div><AskButton action="more" size="sm" variant="ghost" ask={find}>Find more</AskButton></div>) : null}
+          ? <FindingMore askedAt={data.asks![askKey.more(row.id)]} onDone={rerender} />
+          : <div className="tp-more-row">
+              {data.asks?.[askKey.nomore(row.id)] ? <span className="tp-detail">No more found.</span> : null}
+              <AskButton action="more" size="sm" variant="ghost" ask={find}>Find more</AskButton>
+            </div>) : null}
         {ask ? <AskRow text={ask.text} button={ask.button} action={isLeg ? "find" : "stays"} onAsk={find} /> : null}
         {row.status === "clash" ? <div className="tp-ask"><Button size="sm" variant="app" icon="sparkles" onClick={() => act(row.id, "fix", {})}>Ask the agent to fix</Button>{changeBtn}</div> : null}
         {row.status === "book" || row.status === "done" || (row.status === "no_answer" && row.chosen_id) ? <div>{changeBtn}</div> : null}

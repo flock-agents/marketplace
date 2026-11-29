@@ -1,5 +1,5 @@
 import type { RouteItem, RouteStatus } from "../flock/ui";
-import { dMon, hhmm } from "../../server/format";
+import { dMon, hhmm, tripName } from "../../server/format";
 import type { RouteRow } from "../../server/route/types";
 import { photoSrc } from "./photo";
 
@@ -13,7 +13,7 @@ export interface ViewOption {
   id: string; kind: string; name: string | null; offers: { site: string; price_total: number; currency?: string }[];
   /** The option's currency, for an offer that names none. */
   currency?: string;
-  trip: { depart_at?: string; arrive_at?: string; duration_min?: number; stops?: number } | null;
+  trip: { depart_at?: string; arrive_at?: string; duration_min?: number; stops?: number; from?: string; to?: string } | null;
   /** A stay's rating out of 10, its first photo link and its area, when the search has them. */
   rating?: number | null; photo?: string | null; area?: string | null; for_dates: string | null; stale: boolean; chips?: string[]; chip_kinds?: ("nights" | "clash" | "warning")[];
 }
@@ -194,50 +194,88 @@ const cheapest = (o: Pick<ViewOption, "offers">) => [...o.offers].sort((a, b) =>
 const times = (t: ViewOption["trip"]) => (t?.depart_at && t.arrive_at ? `${hhmm(t.depart_at)} → ${hhmm(t.arrive_at)}` : "");
 const sentence = (s: string) => (s && !/[.!?]$/.test(s) ? `${s}.` : s);
 
-const TIME = /\b\d{1,2}[:.]\d{2}\b/g;
-const ARROW = /→|->/;
-/** A trailing "· 24,000", "· €95", "· 39 EUR": the price, which the card shows apart. */
-const TRAILING_PRICE = /\s*·\s*(?:[€$£₹]\s?)?\d[\d,.\s]*(?:\s?[A-Z]{3})?\s*$/;
-/** A service number: "ER9310", "AF1341", "ER9328/9428", or a bare "1041" after the operator. */
-const SERVICE_NO = /^(?:[A-Z0-9]{1,3}\d{2,5}|\d{1,5})(?:\/\d{1,5})?$/;
+/** The way of travel an option's kind is (one mapping for the cards, the tabs and the old-dates list). */
+export function modeOfKind(kind: string): RouteRow["mode"] | undefined {
+  return ({ flight: "fly", train: "train", bus: "bus", ferry: "ferry" } as Record<string, RouteRow["mode"]>)[kind];
+}
+/** What the find-options intent tells the agent to search (flock.app.json, "kind: flight|train"; a test keeps the two the same). */
+export const FIND_KINDS = ["train", "flight"] as const;
+const KIND_PLURAL: Record<string, string> = { train: "trains", flight: "flights", bus: "buses", ferry: "ferries" };
+const MODE_KIND: Record<string, string> = { fly: "flight", train: "train", bus: "bus", ferry: "ferry" };
+const andList = (xs: string[]) => (xs.length <= 1 ? xs[0] ?? "" : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`);
+
+const MONTH = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+/** Another name an operator's service is sold under: an aside of only this adds nothing ("Eurostar (Thalys)"). */
+const OPERATOR_ALIASES = new Set(["thalys", "eurostar", "ouigo", "izy"]);
 const capital = (x: string) => x.charAt(0).toUpperCase() + x.slice(1);
+const digits = (x: string) => x.replace(/\D/g, "");
+const END = String.raw`(?=\s|$|·|,)`;
+
+/** What an option card shows apart from its title: a piece of the title that says exactly this may go. */
+export interface ShownOnCard {
+  /** The leg's cities (its card's "Amsterdam to Paris") and the option's own station codes, when the agent gave them. */
+  from?: string | null; to?: string | null; fromCode?: string | null; toCode?: string | null;
+  /** YYYY-MM-DDTHH:MM, as the subtitle's times; the depart day is the card's day. */ depart?: string; arrive?: string;
+  /** The price shown at the right. */ price?: number;
+  /** As the subtitle's "direct" / "2 stops". */ stops?: number;
+}
+
+/** "Amsterdam Centraal→Paris Nord" or "AMS→CDG" taken out, only when its two ends are the leg's cities (or the option's codes). */
+function dropStations(s: string, shown: ShownOnCard): string {
+  const m = /\s*(?:→|->)\s*/.exec(s);
+  if (!m) return s;
+  const left = s.slice(0, m.index), right = s.slice(m.index + m[0].length);
+  const codeL = /(^|\s)([A-Z]{3})$/.exec(left), codeR = /^([A-Z]{3})(?=\s|$|·|,)/.exec(right);
+  const codesOk = codeL && codeR && (!shown.fromCode || shown.fromCode === codeL[2]) && (!shown.toCode || shown.toCode === codeR[1]);
+  if (codesOk) return `${left.slice(0, codeL!.index + codeL![1].length)} ${right.slice(3)}`;
+  if (!shown.from || !shown.to) return s;
+  const a = left.toLowerCase().lastIndexOf(shown.from.toLowerCase());
+  if (a < 0 || (a > 0 && !/\s/.test(left[a - 1])) || !right.toLowerCase().startsWith(shown.to.toLowerCase())) return s;
+  const e = right.search(/\s+(?:\d{1,2}[:.]\d{2}\b|·|\(|non-?stop\b|direct\b|\d+\s*stops?\b|via\b|\+)/i);
+  return `${left.slice(0, a)} ${right.slice(e < 0 ? right.length : e)}`;
+}
 
 /**
- * An agent's long option title split for the card (owner 2026-11-29): the short name (operator and number) as the title, and a
- * longer bracketed aside as the note. The stations, the times and a trailing "· price" go (the subtitle and the price show them);
- * a one-word aside ("(Thalys)") goes too. With no service number, the text before the stations (`from` is the leg's start city).
- * Falls back to the raw title when nothing would be left.
+ * An agent's long option title split for the card (owner 2026-11-29; never dropping information, fix round 1): every bracketed
+ * aside becomes the note, except an operator's other name ("(Thalys)"). The stations, times, stops, day and trailing price go only
+ * when each says exactly what the card already shows (`shown`); anything else stays in the title, connections ("+ Air France
+ * AF1341") and words after the number included. With nothing left, the raw title.
  */
-export function splitOptionName(name: string | null | undefined, from?: string | null): { title: string; note: string } {
+export function splitOptionName(name: string | null | undefined, shown: ShownOnCard = {}): { title: string; note: string } {
   const raw = (name ?? "").trim();
   if (!raw) return { title: "Option", note: "" };
   const notes: string[] = [];
-  let s = raw.replace(TRAILING_PRICE, "").replace(/\s*\(([^()]*)\)/g, (_, inner: string) => { if (/\s/.test(inner.trim())) notes.push(inner.trim()); return ""; });
-  const note = notes.map((n) => sentence(capital(n))).join(" ");
-  const words = s.split(/\s+/).filter(Boolean);
-  const stop = words.findIndex((w) => ARROW.test(w) || TIME.test(w));
-  TIME.lastIndex = 0;
-  const head = stop < 0 ? words : words.slice(0, stop);
-  const n = head.findIndex((w, i) => i > 0 && SERVICE_NO.test(w));
-  if (n > 0) return { title: head.slice(0, n + 1).join(" "), note };
-  let before = head.join(" ");
-  const at = from ? before.toLowerCase().indexOf(from.toLowerCase()) : -1;
-  if (at >= 0) before = before.slice(0, at);
-  s = (stop < 0 ? s : before).replace(TIME, "").replace(/\s+/g, " ").replace(/[\s·,-]+$/, "").trim();
-  if (ARROW.test(s) || !s) return { title: raw, note: "" };
-  return { title: s, note };
+  let s = raw.replace(/\s*\(([^()]*)\)/g, (_, inner: string) => {
+    const t = inner.trim();
+    if (t && !OPERATOR_ALIASES.has(t.toLowerCase())) notes.push(t);
+    return "";
+  });
+  s = s.replace(/\s*·\s*((?:[€$£₹]\s?)?\d[\d,.\s]*(?:\s?[A-Z]{3})?)\s*$/, (m, p: string) => (shown.price != null && digits(p) === String(Math.round(shown.price)) ? "" : m));
+  s = dropStations(s, shown);
+  const shownTimes = [shown.depart, shown.arrive].filter((x): x is string => !!x && x.length >= 16).map(hhmm);
+  s = s.replace(new RegExp(String.raw`(^|\s)(\d{1,2})[:.](\d{2})${END}`, "g"), (m, sp: string, h: string, mm: string) => (shownTimes.includes(`${h.padStart(2, "0")}:${mm}`) ? sp : m));
+  if (shown.stops === 0) s = s.replace(new RegExp(String.raw`(^|\s)(?:non-?stop|direct)${END}`, "gi"), "$1");
+  else if (typeof shown.stops === "number") s = s.replace(new RegExp(String.raw`(^|\s)${shown.stops}\s+stops?${END}`, "i"), "$1");
+  if (shown.depart && /^\d{4}-\d{2}-\d{2}/.test(shown.depart)) {
+    const day = Number(shown.depart.slice(8, 10)), mon = MONTH[Number(shown.depart.slice(5, 7)) - 1];
+    s = s.replace(new RegExp(String.raw`(^|\s)${day}\s+${mon}[a-z]*\.?${END}`, "i"), "$1");
+  }
+  s = s.replace(/\s+/g, " ").replace(/^[\s·,-]+|[\s·,-]+$/g, "").trim();
+  if (!s) return { title: raw, note: "" };
+  return { title: s, note: notes.map((n) => sentence(capital(n))).join(" ") };
 }
 
-function legOptionCard(o: ViewOption, from?: string | null): OptionCard {
+function legOptionCard(o: ViewOption, from?: string | null, to?: string | null): OptionCard {
   const best = cheapest(o);
   const via = o.trip?.stops === 0 ? "direct" : typeof o.trip?.stops === "number" ? `${o.trip.stops} stop${o.trip.stops === 1 ? "" : "s"}` : "";
   const mins = o.trip?.duration_min;
-  const { title, note } = splitOptionName(o.name, from);
+  const { title, note } = splitOptionName(o.name, { from, to, fromCode: o.trip?.from ?? null, toCode: o.trip?.to ?? null,
+    depart: o.trip?.depart_at, arrive: o.trip?.arrive_at, stops: o.trip?.stops, price: best?.price_total });
   return {
     id: o.id, title, ...(best && { price: money(best, o.currency) }),
     subtitle: [times(o.trip), typeof mins === "number" && mins > 0 ? duration(mins) : "", via].filter(Boolean).join(" · "),
     description: [note, ...(o.chips ?? [])].filter(Boolean).map(sentence).join(" "),
-    clash: (o.chip_kinds ?? []).includes("clash"), action: "Choose", mode: o.kind === "flight" ? "fly" : o.kind === "train" ? "train" : o.kind === "bus" ? "bus" : o.kind === "ferry" ? "ferry" : undefined,
+    clash: (o.chip_kinds ?? []).includes("clash"), action: "Choose", mode: modeOfKind(o.kind),
   };
 }
 function stayOptionCard(o: ViewOption): OptionCard {
@@ -271,8 +309,10 @@ export function backBy(iso: string | null | undefined): string {
   return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
 }
 /** What a row being searched says (owner 2026-11-29): what is looked for, for when and whom, and when it is due back. */
-export function searchingLine(o: { isLeg: boolean; date?: string; people?: number; stay?: { from: string; to: string }; deadline?: string | null }): string {
-  const what = o.isLeg ? `trains and flights for ${o.date ? dMon(o.date) : "this leg"}` : `stays for ${o.stay ? range(o.stay.from, o.stay.to) : "these nights"}`;
+export function searchingLine(o: { isLeg: boolean; date?: string; people?: number; stay?: { from: string; to: string }; deadline?: string | null; mode?: RouteRow["mode"] }): string {
+  // A leg: its own way of travel when it has one, else what find-options searches.
+  const kinds = o.mode && MODE_KIND[o.mode] ? [MODE_KIND[o.mode]] : [...FIND_KINDS];
+  const what = o.isLeg ? `${andList(kinds.map((k) => KIND_PLURAL[k]))} for ${o.date ? dMon(o.date) : "this leg"}` : `stays for ${o.stay ? range(o.stay.from, o.stay.to) : "these nights"}`;
   const who = o.people ? `, ${o.people} ${o.people === 1 ? "person" : "people"}` : "";
   const by = backBy(o.deadline);
   return `Looking for ${what}${who}${by ? ` · back by ${by}` : ""}`;
@@ -296,7 +336,7 @@ function cardStatus(row: ViewRow, next: string | null): { status?: StatusWord; t
 /** The state line a card's description slot carries while the row waits (owner-set wording, as before). */
 function stateLine(row: ViewRow, stops: StopSpans, isLeg: boolean, list: ViewOption[], ask: { date?: string; people?: number } = {}): string {
   switch (row.status) {
-    case "searching": return searchingLine({ isLeg, date: ask.date, people: ask.people, stay: stops[row.id], deadline: row.deadline_at });
+    case "searching": return searchingLine({ isLeg, date: ask.date, people: ask.people, stay: stops[row.id], deadline: row.deadline_at, mode: row.mode });
     case "no_answer": return "No answer yet.";
     case "booking": return "Booking in progress. The agent will ask you in the chat if it needs something.";
     case "clash": return clashLine(row, stops);
@@ -333,7 +373,7 @@ export function timelineItems(rows: ViewRow[], stops: StopSpans, options: Record
     }
     const from = rows[i - 1]?.place ?? "", to = rows[i + 1]?.place ?? "";
     const picked = !!(r.mode && r.depart_at && r.arrive_at);
-    const legOpts = r.status === "options" ? fresh.map((o) => legOptionCard(o, from)) : (r.status === "book" || r.status === "no_answer") && chosen ? sellerCards(chosen) : [];
+    const legOpts = r.status === "options" ? fresh.map((o) => legOptionCard(o, from, to)) : (r.status === "book" || r.status === "no_answer") && chosen ? sellerCards(chosen) : [];
     const best = chosen && cheapest(chosen);
     const mins = chosen?.trip?.duration_min;
     const chosenDesc = picked ? [typeof mins === "number" && mins > 0 ? duration(mins) : "", best ? money(best, chosen?.currency) : ""].filter(Boolean).join(" · ") : "";
@@ -370,12 +410,7 @@ export function tripSubtitle(rows: ViewRow[], stops: StopSpans, adults?: number 
   return [dates, adults ? `${adults} adult${adults === 1 ? "" : "s"}` : "", nightsWord(nights)].filter(Boolean).join(" · ");
 }
 
-/** The page's title: the trip's name (its destination setting) when it names the trip, else its cities ("Budapest, Prague,
- *  Amsterdam, Paris"). A destination that is just one of several stops (the first city the brief named) is not the trip's name. */
+/** The page's title: the trip's name, by the one rule the calendar push uses too (server/format.ts tripName). */
 export function tripTitle(rows: ViewRow[], destination?: string | null): string {
-  const cities = rows.filter((r) => r.type === "stop" && r.place).map((r) => r.place!.trim());
-  const d = destination?.trim();
-  const oneStop = !!d && cities.length > 1 && cities.some((c) => c.toLowerCase() === d.toLowerCase());
-  if (d && !oneStop) return d;
-  return cities.join(", ");
+  return tripName(destination, rows.filter((r) => r.type === "stop" && r.place).map((r) => r.place!));
 }

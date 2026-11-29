@@ -283,8 +283,10 @@ describe("the trip title", () => {
     const t = await boot();
     await t.share(lh763());
     expect(t.kit.settings.get("destination")).toBe("Budapest");
-    expect(t.fam.calls[0].label).toBe("Trip: Budapest");
-    expect(t.fam.calls[0].items[0].notes).toBe("Part of the Budapest trip");
+    // The destination (Budapest) is only one of the trip's stops: the trip is named by its cities, as on the Route header (I3).
+    expect(t.fam.calls[0].label).toBe("Trip: Budapest, Prague, Vienna");
+    expect(t.fam.calls[0].items[0].notes).toBe("Part of the Budapest, Prague, Vienna trip");
+    expect(JSON.stringify(t.fam.calls[0])).not.toMatch(/Trip: BUD\b/);
   });
 });
 
@@ -376,5 +378,24 @@ describe.skipIf(!fcSource)("through Family Calendar's real merge", () => {
     expect(events.length).toBe(2);
     expect(events.every((e) => e.status === "active")).toBe(true);
     expect(events.map((e) => e.title).sort()).toEqual(["Flight to Budapest, LH 763", "Stay at Hotel Josef"]);
+  });
+});
+
+import { tripName } from "./format";
+import { tripTitle } from "./calendar-push";
+import { tripTitle as pageTripTitle } from "../src/pages/route-model";
+describe("fix round 1 (I3): one trip name for the Route header and the calendar push", () => {
+  it("a destination that is only one of several stops gives way to the stops joined; a name of its own is kept", () => {
+    expect(tripName("Budapest", ["Budapest", "Prague", "Paris"])).toBe("Budapest, Prague, Paris");
+    expect(tripName("Europe summer", ["Budapest", "Prague"])).toBe("Europe summer");
+    expect(tripName("Budapest", ["Budapest"])).toBe("Budapest");
+    expect(tripName("", ["Budapest", "Prague"])).toBe("Budapest, Prague");
+    expect(tripName(null, [])).toBe("");
+  });
+  it("the server's trip title and the page's are the same function's answer", () => {
+    const rows = ["Budapest", "Prague", "Amsterdam"].map((place, i) => ({ id: `s${i}`, seq: i, type: "stop" as const, place, nights: 2, depart_at: null, arrive_at: null, mode: null, status: "later" as const, chosen_id: null, booking_id: null }));
+    const kit = { settings: { get: () => "Budapest" } } as any;
+    expect(tripTitle(kit, rows)).toBe("Budapest, Prague, Amsterdam");
+    expect(pageTripTitle(rows, "Budapest")).toBe(tripTitle(kit, rows));
   });
 });

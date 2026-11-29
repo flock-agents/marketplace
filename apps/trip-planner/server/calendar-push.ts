@@ -9,6 +9,7 @@ import type { Kit } from "@flock/app-kit";
 import { bookings, calendar_pushes, route_rows, stops as timeline } from "./db/schema";
 import { activities } from "./search/schema";
 import { bookingJourneys } from "./route/link";
+import { tripName } from "./format";
 
 /** One Family Calendar import_events item, as the trip app sends it (kind is always "event": plan-prep types it). */
 export type ImportItem = {
@@ -45,12 +46,9 @@ function zoned(s: string | null | undefined): string | undefined {
 /** A booking's time for the calendar: its source's own time when it came from a mail or a calendar event, else its last update. */
 const bookingTime = (b: { changed_at?: string | null; updated_at?: string | null }) => zoned(b.changed_at) ?? zoned(b.updated_at);
 
-/** The trip's name, as the Route page titles it: the destination when set, else its cities ("Budapest, Prague and Vienna"). */
+/** The trip's name, the one rule the Route page's header uses too (format.ts tripName). */
 export function tripTitle(kit: Kit, rows: { type: string; place: string | null }[]): string {
-  const dest = (kit.settings.get<string>("destination") ?? "").trim();
-  if (dest) return dest;
-  const cities = rows.filter((r) => r.type === "stop" && r.place).map((r) => r.place!);
-  return cities.length <= 1 ? cities[0] ?? "" : `${cities.slice(0, -1).join(", ")} and ${cities[cities.length - 1]}`;
+  return tripName(kit.settings.get<string>("destination"), rows.filter((r) => r.type === "stop" && r.place).map((r) => r.place!));
 }
 
 /** Drops the fields with no value, so an item's hash and its JSON say only what it has. */

@@ -264,3 +264,10 @@ button.tp-card:hover { border-color: var(--line-2); }
 .tp-map-card .tp-card-img { display: flex !important; width: 84px; }
 .tp-map-card .tp-card-option { flex-wrap: nowrap; }
 .tp-city-title .tp-city-cover { display: flex; }
+/* Fix round 1: "No more found." beside Find more; a hovered pin's own label hides under its card; the way-of-travel tabs fit a phone. */
+.tp-more-row { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 12px; }
+.tp-pin-hover .tp-pin-card { visibility: hidden !important; }
+@media (max-width: 600px) {
+  .tp-mode-tabs { flex-wrap: wrap; overflow-x: visible; border-radius: 18px; }
+  .tp-mode-tabs button { padding: 6px 10px; font-size: 13px; }
+}

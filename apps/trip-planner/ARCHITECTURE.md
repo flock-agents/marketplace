@@ -42,3 +42,5 @@ Distances are measured by the app only (`distance.ts`), never taken from a model
 ### Private tables
 
 `bookings` (one row per provider + reference, `key`), `places` (geocode cache) and `status_checks` (every looked-up status and the line the person was sent), and search's `brief`, `search_runs`, `candidates` and `rejections` are private: written only by the app's own routes, hidden from `/api/_data`. No column holds a passport or ID number.
+
+Find more (a route row's Find on a row already showing options for its dates) leaves the row `options` on purpose: its options stay listed and choosable while the agent looks again, and the wait is the private `asks` row `more:<row>`, not a `searching` status (the find-options intent itself carries the request). Any answer for the row's dates ends that wait; an answer, or a deadline, that brings nothing new leaves `nomore:<row>` so the page says "No more found." until the options change. A choice ends both.

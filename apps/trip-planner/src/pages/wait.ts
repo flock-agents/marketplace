@@ -22,6 +22,8 @@ export const askKey = {
   swap: (activityId: string) => `swap:${activityId}`,
   ideas: (stopId: string, w: { day: string; start: string; end: string }) => `ideas:${stopId}:${w.day}:${w.start}:${w.end}`,
   more: (rowId: string) => `more:${rowId}`,
+  /** A Find more answered (or timed out) with nothing new: the page says "No more found." until the options change. */
+  nomore: (rowId: string) => `nomore:${rowId}`,
 };
 /** Waiting from what the server sent: the ask for `key` is pending (the server drops it once answered or past the deadline; this checks the deadline too, for a page left open). */
 export const waitingFor = (asks: Record<string, string> | undefined, key: string, now: Date): boolean => isWaiting(asks?.[key] ?? null, null, now);

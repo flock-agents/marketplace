@@ -90,6 +90,7 @@ export function DayMap({ where, stay, lines, onPick }: { where: string; stay: { 
   useEffect(() => {
     for (const [id, mk] of Object.entries(markers.current)) { mk.getElement()?.classList.toggle("tp-pin-open", id === sel); mk.setZIndexOffset(id === sel ? 1000 : 100); }
   }, [sel, model]);
+  useEffect(() => { for (const [id, mk] of Object.entries(markers.current)) mk.getElement()?.classList.toggle("tp-pin-hover", id === hover?.id); }, [hover, model]);
   const open = (id: string) => { setSel(id); const p = model.points.find((x) => x.id === id); if (p) map.current?.panTo([p.lat, p.lng]); };
 
   return has ? (

@@ -206,7 +206,15 @@ export function routeRoutes(hono: Hono<any>, kit: Kit, deps: RouteDeps = {}) {
     out = out.map((r) => (r.none_found != null && r.none_found_for !== currentDates(rows, r) ? { ...r, none_found: null } : r));
     // A booked row reads as what was bought (provider, number, times), not as the option once chosen.
     out = out.map((r) => (r.booking_id && (r.status === "done" || r.status === "clash") ? { ...r, booked: bookedDetails(kit, r) ?? undefined } : r));
-    const asks = pendingAsks(kit, now(), (key) => (options[key.slice("more:".length)] ?? []).map((o) => o.id).sort(), ["more:"]);
+    // Find more's wait (more:<row>), and its "No more found" (nomore:<row>): both last until the row's options change or their
+    // deadline. A wait that reaches its deadline with nothing new becomes a "No more found".
+    const idsOf = (key: string) => (options[key.slice(key.indexOf(":") + 1)] ?? []).map((o) => o.id).sort();
+    const unanswered: string[] = [];
+    let asks = pendingAsks(kit, now(), idsOf, ["more:", "nomore:"], (key) => { if (key.startsWith("more:")) unanswered.push(key.slice("more:".length)); });
+    if (unanswered.length) {
+      for (const id of unanswered) recordAsk(kit, `nomore:${id}`, idsOf(`nomore:${id}`), now());
+      asks = pendingAsks(kit, now(), idsOf, ["more:", "nomore:"]);
+    }
     return c.json({ rows: out, stops: from && to ? stopDates(rows, from, to) : {}, options, asks });
   });
 
@@ -247,7 +255,7 @@ export function routeRoutes(hono: Hono<any>, kit: Kit, deps: RouteDeps = {}) {
     }
     if (refusal) return c.json(refusal.body, refusal.status as 502);
     // Find more (the row already shows options): kept so the button still waits after a reload; answered when the options differ.
-    if (more) recordAsk(kit, `more:${row.id}`, moreBase, now(), by);
+    if (more) { dropAsk(kit, `nomore:${row.id}`); recordAsk(kit, `more:${row.id}`, moreBase, now(), by); }
     return c.json({ ok: true, status });
   });
 
@@ -272,6 +280,8 @@ export function routeRoutes(hono: Hono<any>, kit: Kit, deps: RouteDeps = {}) {
       good.push(item);
     }
     const added = good.length;
+    const idsNow = () => (rowOptions(kit, rowsNow())[row.id] ?? []).map((o) => o.id).sort();
+    const idsBefore = idsNow();
     if (added) await addRowOptions(kit, { model: deps.model }, { row_id: row.id, for_dates: body.for_dates, stale, items: good }, by);
     // An empty answer is the agent reporting that it found nothing: the row leaves searching with the agent's note, and offers
     // Find again. Items that were all dropped are not that (the agent did find something), so they change nothing.
@@ -281,8 +291,12 @@ export function routeRoutes(hono: Hono<any>, kit: Kit, deps: RouteDeps = {}) {
     const note = typeof body.note === "string" ? body.note.trim().slice(0, 300) : "";
     if (status !== row.status) touch(row.id, { status, deadline_at: null, none_found: noneFound ? note : null, none_found_for: noneFound ? body.for_dates : null }, by);
     else if (added && row.none_found != null) touch(row.id, { none_found: null, none_found_for: null }, by);
-    // Find more answered with nothing new: the options stay, and the wait ends now rather than at the deadline.
-    if (noneFound && !stale) dropAsk(kit, `more:${row.id}`);
+    // Any answer for the row's dates ends a Find more's wait, now rather than at the deadline. An answer that brought nothing new
+    // (empty, or only the options already shown, merged into them) says so: "No more found".
+    if (!stale && dropAsk(kit, `more:${row.id}`)) {
+      const ids = idsNow();
+      if (JSON.stringify(ids) === JSON.stringify(idsBefore)) recordAsk(kit, `nomore:${row.id}`, ids, now(), by);
+    }
     return c.json({ ok: true, added, dropped: body.items.length - added, stale, status });
   });
 
@@ -297,7 +311,10 @@ export function routeRoutes(hono: Hono<any>, kit: Kit, deps: RouteDeps = {}) {
     if (option.stale) return c.json(no("That option is for other dates; find options again.").body, 409);
     if (row.type === "stop" && blockedStay(rows, row.id)) return c.json(no("A stay is chosen once the legs around it are chosen.").body, 409);
     const w = who((n) => c.req.header(n));
+    // A choice ends any Find more for the row (its wait, or its "No more found").
+    const endMore = () => { dropAsk(kit, `more:${row.id}`); dropAsk(kit, `nomore:${row.id}`); };
     if (row.type === "stop") {
+      endMore();
       kit.sqlite.transaction(() => {
         touch(row.id, { status: "book", chosen_id: option.id }, w.by);
         logChange(kit, w.actor, { op: "choose", row: row.id, place: row.place, option: option.name }, w.by);
@@ -317,6 +334,7 @@ export function routeRoutes(hono: Hono<any>, kit: Kit, deps: RouteDeps = {}) {
     const moved = cs.flatMap((x) => (x.kind === "stay_to_recheck" ? [rows.find((r) => r.id === x.stopId)!] : []));
     const recheck = moved.filter((r) => r.status === "book" || r.status === "options").map((r) => r.id);
     const stored = routeView(kit);
+    endMore();
     kit.sqlite.transaction(() => {
       touch(row.id, { status: "book", chosen_id: option.id, depart_at: opt.depart_at, arrive_at: opt.arrive_at, mode: opt.mode, deadline_at: null }, w.by);
       // A booked leg this one misses is marked here; stays through settleHeld; an activity's clash stays on the days tab.

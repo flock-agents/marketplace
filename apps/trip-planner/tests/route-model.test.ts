@@ -359,6 +359,8 @@ describe("a row being searched reads as working (task 16 fix 1)", () => {
   });
   it("without people or a deadline the line still reads", () => {
     expect(searchingLine({ isLeg: true, date: "2026-06-11" })).toBe("Looking for trains and flights for 11 Jun");
+    // The leg's own way of travel when it has one (M5); else what find-options searches.
+    expect(searchingLine({ isLeg: true, date: "2026-06-11", mode: "bus" })).toBe("Looking for buses for 11 Jun");
     expect(searchingLine({ isLeg: false, people: 1, deadline: null })).toBe("Looking for stays for these nights, 1 person");
   });
   it("a row not searching is not busy", () => {
@@ -367,20 +369,37 @@ describe("a row being searched reads as working (task 16 fix 1)", () => {
 });
 
 describe("an option's long agent title is split (task 16 fix 3)", () => {
-  it("drops the stations, times, the trailing price and a one-word aside; a longer aside becomes the note", () => {
-    expect(splitOptionName("Eurostar (Thalys) ER9310 Amsterdam Centraal→Paris Nord 06:10 (fare estimated, not yet on sale for this date) · 24,000"))
+  // What the card shows elsewhere (fix round 1, I2): a piece of the title goes only when it is exactly this.
+  const ams = { from: "Amsterdam", to: "Paris", depart: "2026-06-11T06:10", arrive: "2026-06-11T09:35", stops: 0 };
+  it("drops the stations, times and price the card shows, and a known operator alias; a longer aside becomes the note", () => {
+    expect(splitOptionName("Eurostar (Thalys) ER9310 Amsterdam Centraal→Paris Nord 06:10 (fare estimated, not yet on sale for this date) · 24,000", { ...ams, price: 24000 }))
       .toEqual({ title: "Eurostar ER9310", note: "Fare estimated, not yet on sale for this date." });
-    expect(splitOptionName("Air France AF1341 AMS→CDG nonstop 10:50 · 33,989")).toEqual({ title: "Air France AF1341", note: "" });
-    expect(splitOptionName("Eurostar (Thalys) ER9328/9428 Amsterdam Centraal→Paris Nord 13:10 · €95")).toEqual({ title: "Eurostar ER9328/9428", note: "" });
-    expect(splitOptionName("RegioJet 1041")).toEqual({ title: "RegioJet 1041", note: "" });
+    expect(splitOptionName("Air France AF1341 AMS→CDG nonstop 10:50 · 33,989", { ...ams, depart: "2026-06-11T10:50", price: 33989 })).toEqual({ title: "Air France AF1341", note: "" });
+    expect(splitOptionName("Eurostar (Thalys) ER9328/9428 Amsterdam Centraal→Paris Nord 13:10 · €95", { ...ams, depart: "2026-06-11T13:10", price: 95 })).toEqual({ title: "Eurostar ER9328/9428", note: "" });
+    expect(splitOptionName("RegioJet 1041", ams)).toEqual({ title: "RegioJet 1041", note: "" });
     expect(splitOptionName("IndiGo 6E 6125")).toEqual({ title: "IndiGo 6E 6125", note: "" });
+    expect(splitOptionName("FlixBus Amsterdam Sloterdijk → Paris Bercy 22:15 · 39", { ...ams, depart: "2026-06-11T22:15", price: 39 })).toEqual({ title: "FlixBus", note: "" });
+    expect(splitOptionName("Night bus via Brussels 22:15 · €39", { depart: "2026-06-11T22:15", price: 39 })).toEqual({ title: "Night bus via Brussels", note: "" });
   });
-  it("with no service number: the text before the stations, with times and price gone", () => {
-    expect(splitOptionName("FlixBus Amsterdam Sloterdijk → Paris Bercy 22:15 · 39", "Amsterdam")).toEqual({ title: "FlixBus", note: "" });
-    expect(splitOptionName("Night bus via Brussels 22:15 · €39")).toEqual({ title: "Night bus via Brussels", note: "" });
+  it("never drops information (reviewer's cases): connections, every aside, numbers that are dates or stops, words after the number", () => {
+    expect(splitOptionName("KLM KL1223 + Air France AF1341 via CDG 06:00 · €210", { depart: "2026-06-11T06:00", price: 210 }))
+      .toEqual({ title: "KLM KL1223 + Air France AF1341 via CDG", note: "" });
+    expect(splitOptionName("Intercity IC 9235 + TGV 9876 Amsterdam→Paris 08:00", { ...ams, depart: "2026-06-11T08:00" }))
+      .toEqual({ title: "Intercity IC 9235 + TGV 9876", note: "" });
+    expect(splitOptionName("Eurostar ER9310 (estimated) · 24,000", { price: 24000 })).toEqual({ title: "Eurostar ER9310", note: "Estimated." });
+    expect(splitOptionName("Air France 11 Jun AMS→CDG", { ...ams, depart: "2026-06-11T10:50" })).toEqual({ title: "Air France", note: "" });
+    expect(splitOptionName("Air France 12 Jun AMS→CDG", { ...ams, depart: "2026-06-11T10:50" })).toEqual({ title: "Air France 12 Jun", note: "" });
+    expect(splitOptionName("Flight 2 stops via Dubai · ₹33,000", { stops: 2, price: 33000 })).toEqual({ title: "Flight via Dubai", note: "" });
+    expect(splitOptionName("Flight 2 stops via Dubai · ₹33,000", { stops: 1, price: 33000 })).toEqual({ title: "Flight 2 stops via Dubai", note: "" });
+    expect(splitOptionName("Nightjet NJ 40421 sleeper (couchette 6-berth)")).toEqual({ title: "Nightjet NJ 40421 sleeper", note: "Couchette 6-berth." });
+  });
+  it("a piece that is not exactly what the card shows stays", () => {
+    // Price and time differ from the card's: kept. Stations of other cities: kept.
+    expect(splitOptionName("Air France AF1341 AMS→CDG 10:50 · 30,000", { ...ams, depart: "2026-06-11T11:05", price: 33989 })).toEqual({ title: "Air France AF1341 10:50 · 30,000", note: "" });
+    expect(splitOptionName("FlixBus Brussels Nord → Lille 22:15", { ...ams, depart: "2026-06-11T22:15" })).toEqual({ title: "FlixBus Brussels Nord → Lille", note: "" });
   });
   it("falls back to the raw title when nothing would be left", () => {
-    expect(splitOptionName("Amsterdam→Paris 06:10", "Amsterdam")).toEqual({ title: "Amsterdam→Paris 06:10", note: "" });
+    expect(splitOptionName("Amsterdam→Paris 06:10", ams)).toEqual({ title: "Amsterdam→Paris 06:10", note: "" });
     expect(splitOptionName(null)).toEqual({ title: "Option", note: "" });
     expect(splitOptionName("  ")).toEqual({ title: "Option", note: "" });
   });
@@ -424,5 +443,18 @@ describe("the Route header names the trip, not its first stop (task 16 fix 6)", 
     expect(tripTitle(four, "Europe summer")).toBe("Europe summer");
     expect(tripTitle([four[0]], "Budapest")).toBe("Budapest");
     expect(tripTitle(four, null)).toBe("Budapest, Prague, Amsterdam, Paris");
+  });
+});
+
+import { modeOfKind, FIND_KINDS } from "../src/pages/route-model";
+import appJson from "../flock.app.json";
+describe("ways of travel in one place (fix round 1, M5/M6)", () => {
+  it("kind to mode", () => {
+    expect(["flight", "train", "bus", "ferry", "stay", "x"].map(modeOfKind)).toEqual(["fly", "train", "bus", "ferry", undefined, undefined]);
+  });
+  it("the searching line names what find-options is told to search", () => {
+    const find = (appJson as any).agentInterface.intents.find((i: any) => i.name === "find-options").instructions as string;
+    const kinds = /kind: ([a-z|]+)/.exec(find)![1].split("|").sort();
+    expect([...FIND_KINDS].sort()).toEqual(kinds);
   });
 });

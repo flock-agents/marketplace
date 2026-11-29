@@ -459,14 +459,52 @@ describe("Find more keeps the options (owner 2026-11-29: 'i asked for more optio
     expect(r.options[t.leg.id]).toHaveLength(2);
     expect((r as any).asks).toEqual({});
   });
-  it("nothing more found keeps the options and ends the wait", async () => {
+  it("nothing more found keeps the options, ends the wait and says no more were found", async () => {
     const t = await withOptions();
     await t.send("POST", `/api/route/${t.leg.id}/find`);
     await t.ops.add_candidates({ row_id: t.leg.id, for_dates: "2026-10-28", items: [], note: "Nothing else that day" }, t.ctx);
     const r = await t.route();
     expect(r.rows.find((x) => x.id === t.leg.id)!.status).toBe("options");
     expect(r.options[t.leg.id]).toHaveLength(1);
-    expect((r as any).asks).toEqual({});
+    expect(Object.keys((r as any).asks)).toEqual([`nomore:${t.leg.id}`]);
+  });
+  it("fix round 1 (I1): an answer that only repeats the options already shown ends the wait, with no more found", async () => {
+    const t = await withOptions();
+    await t.send("POST", `/api/route/${t.leg.id}/find`);
+    await t.ops.add_candidates({ row_id: t.leg.id, for_dates: "2026-10-28", items: [train("2026-10-28T09:00", "2026-10-28T16:00")] }, t.ctx);
+    const r = await t.route();
+    expect(r.options[t.leg.id]).toHaveLength(1);
+    expect(Object.keys((r as any).asks)).toEqual([`nomore:${t.leg.id}`]);
+  });
+  it("fix round 1 (I1): new options end the wait with nothing to say", async () => {
+    const t = await withOptions();
+    await t.send("POST", `/api/route/${t.leg.id}/find`);
+    await t.ops.add_candidates({ row_id: t.leg.id, for_dates: "2026-10-28", items: [train("2026-10-28T12:00", "2026-10-28T19:00")] }, t.ctx);
+    expect(((await t.route()) as any).asks).toEqual({});
+  });
+  it("fix round 1 (I1): the deadline passing with nothing new says no more were found, for one more deadline", async () => {
+    const t = await withOptions();
+    await t.send("POST", `/api/route/${t.leg.id}/find`);
+    t.clock.now = new Date("2026-10-01T10:11:00Z");
+    expect(Object.keys(((await t.route()) as any).asks)).toEqual([`nomore:${t.leg.id}`]);
+    t.clock.now = new Date("2026-10-01T10:22:00Z");
+    expect(((await t.route()) as any).asks).toEqual({});
+  });
+  it("fix round 1: an answer for old dates does not end the wait; a choice ends it", async () => {
+    const t = await withOptions();
+    await t.send("POST", `/api/route/${t.leg.id}/find`);
+    await t.ops.add_candidates({ row_id: t.leg.id, for_dates: "2026-10-01", items: [] }, t.ctx);
+    expect(Object.keys(((await t.route()) as any).asks)).toEqual([`more:${t.leg.id}`]);
+    const opt = (await t.route()).options[t.leg.id].find((o) => !o.stale)!.id;
+    expect((await t.send("POST", `/api/route/${t.leg.id}/choose`, { candidate_id: opt })).status).toBe(200);
+    expect(((await t.route()) as any).asks).toEqual({});
+  });
+  it("fix round 1: a new Find more clears the old no-more-found", async () => {
+    const t = await withOptions();
+    await t.send("POST", `/api/route/${t.leg.id}/find`);
+    await t.ops.add_candidates({ row_id: t.leg.id, for_dates: "2026-10-28", items: [] }, t.ctx);
+    expect((await t.send("POST", `/api/route/${t.leg.id}/find`)).status).toBe(200);
+    expect(Object.keys(((await t.route()) as any).asks)).toEqual([`more:${t.leg.id}`]);
   });
   it("a row whose options are all for old dates searches afresh (the first-search state)", async () => {
     const t = await boot();

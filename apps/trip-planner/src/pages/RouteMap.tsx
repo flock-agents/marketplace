@@ -30,6 +30,7 @@ export function RouteMap({ rows, spans, items, openId, onPick }: { rows: ViewRow
   // The city whose card shows over the map (hover, or a first tap on a phone), at its pin's point in the map's box.
   const [hover, setHover] = useState<{ id: string; x: number; y: number; w: number; h: number } | null>(null);
   const hoverRef = useRef(hover); hoverRef.current = hover;
+  const markers = useRef<Record<string, L.Marker>>({});
   const leaving = useRef<ReturnType<typeof setTimeout> | null>(null);
   const stay = () => { if (leaving.current) clearTimeout(leaving.current); leaving.current = null; };
   const leave = () => { stay(); leaving.current = setTimeout(() => setHover(null), 180); };
@@ -68,6 +69,7 @@ export function RouteMap({ rows, spans, items, openId, onPick }: { rows: ViewRow
     const m = map.current, g = layer.current;
     if (!m || !g) return;
     g.clearLayers();
+    markers.current = {};
     for (const l of model.legs) {
       const dash = DASH[l.style];
       L.polyline([l.from, l.to], { className: `tp-leg tp-leg-${l.style}`, weight: 2, lineCap: "round", interactive: false, ...(dash && { dashArray: dash }) }).addTo(g);
@@ -80,7 +82,7 @@ export function RouteMap({ rows, spans, items, openId, onPick }: { rows: ViewRow
       // Names are escaped: they are the person's and the agent's words.
       const html = `<span class="tp-pin${p.rowId === openId ? " tp-pin-on" : ""}">${p.n}</span><span class="tp-pin-card"><b>${esc(p.name)}</b><span>${esc(p.sub)}</span></span>`;
       const icon = L.divIcon({ className: "tp-pin-wrap", html, iconSize: [30, 30], iconAnchor: [15, 15] });
-      L.marker([p.lat, p.lng], { icon, title: p.name, zIndexOffset: 100 }).addTo(g)
+      markers.current[p.rowId] = L.marker([p.lat, p.lng], { icon, title: p.name, zIndexOffset: 100 }).addTo(g)
         .on("mouseover", () => show(p.rowId, p.lat, p.lng)).on("mouseout", leave)
         // A phone has no hover: the first tap shows the card, a tap on it (or the pin again) opens the city in the list.
         .on("click", () => (noHover() && hoverRef.current?.id !== p.rowId ? show(p.rowId, p.lat, p.lng) : pick.current(p.rowId)));
@@ -101,6 +103,8 @@ export function RouteMap({ rows, spans, items, openId, onPick }: { rows: ViewRow
     if (model.bounds && fitted.current !== key) { fitted.current = key; fit(); }
   }, [model, hasMap, openId]);
 
+  // The hovered pin's own name label hides under its card (no sliver of it shows below).
+  useEffect(() => { for (const [id, mk] of Object.entries(markers.current)) mk.getElement()?.classList.toggle("tp-pin-hover", id === hover?.id); }, [hover, model]);
   const cardOf = (id: string) => routePinCard(items, id);
   return (
     <div className="tp-route-map">
