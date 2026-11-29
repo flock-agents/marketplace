@@ -892,4 +892,22 @@ describe("the one-off booking re-read", () => {
     expect(bookingRereadDone(db, ACCOUNT)).toBe(true);
     expect(prepareBookingReread(db, ACCOUNT)).toBeNull();
   });
+
+  // Review R1-2: a gather prunes the lookback's list once its threads are read, so the re-read falls back to the journal.
+  test("with the lookback's list emptied by a gather, the journal's booking-subject threads of 180 days are re-read; none found is not done", async () => {
+    const memory = { memory: { extract: async () => ({ ok: true, data: { ok: true, processedItems: 1, failedItems: 0, deferredItems: 0 } }) } };
+    const old: Mail = { ...train, threadId: "t-old-booking", minutesAgo: 200 * DAY };
+    const f1 = fake({ mailbox: "family.home@gmail.com", inbox: [chat, old], lookback: [train], platformExtra: memory });
+    await runFirstRead(f1.ctx, ACCOUNT, "family.home@gmail.com");
+    // The routine's next gather prunes the list: every lookback thread is read.
+    await gatherNewMail(fake({ mailbox: "family.home@gmail.com", inbox: [] }).ctx, ACCOUNT);
+    expect(db.query("SELECT 1 FROM app_meta WHERE key = 'booking-lookback-threads:acct-1'").get()).toBeNull();
+    // The 30-day train comes back by its subject; the 200-day booking and the chat do not.
+    expect(prepareBookingReread(db, ACCOUNT)).toEqual(["t-train"]);
+
+    // A mailbox with nothing to re-read is not marked done.
+    freshDb();
+    expect(prepareBookingReread(db, ACCOUNT)).toEqual([]);
+    expect(bookingRereadDone(db, ACCOUNT)).toBe(false);
+  });
 });

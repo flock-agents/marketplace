@@ -10,6 +10,15 @@ const BOOKED = "Asha's train booking PNR 1234567890, train 01234 from City A to 
 const STAY = "Asha has a hotel reservation at Seaside Cottages, checking in at 1:00 PM and checking out at 11:00 AM.";
 const OK = { ok: true as const, date: "2026-10-06", time: null };
 
+const REAL = {
+  // Live shapes (35871, 2026-11-29), anonymized.
+  returnTrain: "Asha has a confirmed train booking (PNR 1234567890, train 01234 CITYB CITYA SPL) from City B to City A on 29 Dec 2026, departing 15:49, arriving 30 Dec at 08:30. Total fare includes GST, convenience fee, and travel insurance for 3 passengers.",
+  flight: "Asha has a confirmed flight booking from City A to City C on Fri, 04 Dec 2026 at 13:35, flight IndiGo 6E-6404, for 4 passengers.",
+  cancelled: "Asha's train PNR 1234567899 on 03 Dec at 22:40 has been cancelled.",
+  checkInCloses: "Check-in and bag drop closes at 12:35 on 04 Dec for flight 6E 6404.",
+  arrives: "Train arrives at City B on 26 Dec 2026 at 12:02, completing the trip journey.",
+};
+
 describe("booked travel has a 0.3 floor", () => {
   test("a booked journey or stay passes at 0.4 and 0.3; under 0.3 or unrated it does not", () => {
     for (const content of [BOOKED, STAY]) {
@@ -26,6 +35,18 @@ describe("booked travel has a 0.3 floor", () => {
       "Reach the station 30 minutes before departure on 25 Dec.",
       "Travel insurance covers the family from 25-29 Dec.",
     ]) {
+      expect(isBookedTravel(content)).toBe(false);
+      expect(qualifiesAsEvent(f({ content, salience: 0.4 }), TODAY, IST)).toEqual({ ok: false, reason: "low-salience" });
+    }
+  });
+  test("real shapes: a booking that itemises insurance, and a flight named with its airline, are bookings", () => {
+    expect(isBookedTravel(REAL.returnTrain)).toBe(true);
+    expect(isBookedTravel(REAL.flight)).toBe(true);
+    expect(qualifiesAsEvent(f({ content: REAL.returnTrain, salience: 0.4 }), TODAY, IST)).toEqual({ ok: true, date: "2026-10-06", time: null });
+    expect(qualifiesAsEvent(f({ content: REAL.flight, salience: 0.4 }), TODAY, IST)).toEqual({ ok: true, date: "2026-10-06", time: null });
+  });
+  test("real shapes: a cancellation, a check-in-closes line and an arrival-only line are not", () => {
+    for (const content of [REAL.cancelled, REAL.checkInCloses, REAL.arrives]) {
       expect(isBookedTravel(content)).toBe(false);
       expect(qualifiesAsEvent(f({ content, salience: 0.4 }), TODAY, IST)).toEqual({ ok: false, reason: "low-salience" });
     }

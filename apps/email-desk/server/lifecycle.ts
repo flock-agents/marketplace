@@ -247,7 +247,9 @@ export function createEmailDeskHooks(deps: LifecycleDeps = {}): AppLifecycleHook
           if (reread && isPersonalMailbox(m.email)) {
             try {
               const threads = prepareBookingReread(db, m.accountId, now());
-              log(`[email-desk] initialize: booking re-read for ${m.accountId.slice(0, 8)} ${threads ? `= ${threads.length} thread(s), read by the next Build memory run` : "was done before"}`);
+              log(`[email-desk] initialize: booking re-read for ${m.accountId.slice(0, 8)} ${!threads ? "was done before"
+                : threads.length === 0 ? "found nothing to re-read; the flag stays for the next start"
+                : `= ${threads.length} thread(s), read by the next Build memory run`}`);
             } catch (e: any) {
               log(`[email-desk] initialize: booking re-read for ${m.accountId.slice(0, 8)} not prepared (${e?.message ?? e}); the flag stays for the next start`);
             }

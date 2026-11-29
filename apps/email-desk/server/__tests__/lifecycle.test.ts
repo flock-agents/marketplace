@@ -683,7 +683,7 @@ describe("initialize: the one-off booking re-read", () => {
   test("a personal mailbox not yet read (or busy) keeps the flag; the next start prepares it and takes the flag", async () => {
     const dir = mkdtempSync(join(tmpdir(), "email-desk-reread-"));
     const p = box([[HOME, "family.home@gmail.com"], ["acct-new", "other.home@gmail.com"]], dir);
-    read(HOME);
+    read(HOME); lookbackFound(HOME); lookbackFound("acct-new");
     writeFileSync(join(dir, BOOKING_REREAD_FLAG), "");
     // acct-new is not read yet: initialize gives it its first read now, and the flag stays.
     const { h } = hooks({}, p);
@@ -694,6 +694,19 @@ describe("initialize: the one-off booking re-read", () => {
     await h.initialize!({ reason: "onboarding", platform: p });
     expect(prepared("acct-new")).toBe(true);
     expect(existsSync(join(dir, BOOKING_REREAD_FLAG))).toBe(false);
+  });
+
+  test("a personal mailbox with nothing to re-read keeps the flag (not marked done)", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "email-desk-reread-"));
+    const p = box([[HOME, "family.home@gmail.com"]], dir);
+    const lines: string[] = [];
+    const { h } = hooks({ log: (l) => lines.push(l) }, p);
+    read(HOME);
+    writeFileSync(join(dir, BOOKING_REREAD_FLAG), "");
+    await h.initialize!({ reason: "onboarding", platform: p });
+    expect(prepared(HOME)).toBe(false);
+    expect(existsSync(join(dir, BOOKING_REREAD_FLAG))).toBe(true);
+    expect(lines.some((l) => l.includes("found nothing to re-read"))).toBe(true);
   });
 
   test("a db error preparing it is logged, never thrown out of initialize, and the flag stays", async () => {

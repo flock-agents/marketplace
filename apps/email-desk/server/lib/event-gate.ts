@@ -9,23 +9,32 @@ export const EVENT_SALIENCE_FLOOR = 0.6; // owner-approved 2026-10-05 (eval 34/3
 export const EVENT_HORIZON_DAYS = 90;
 
 // A BOOKED JOURNEY OR STAY (owner, 2026-11-29). Booking mail is full of dated travel lines that are not the trip: "must carry an
-// ID proof for the 25 Dec journey", "web check-in opens 24 Dec", "travel insurance covers 25-29 Dec". Only content that shows the
-// booking itself counts: a PNR, booking, reference or confirmation number; a flight, train or bus number; or a departure,
-// arrival, check-in or check-out with a time or a place. Obligation, advice and cover wording never counts. Such a fact is an
-// event on its date (extraction), and a travel one has the lower BOOKED_TRAVEL_SALIENCE_FLOOR (the gate below; unrated stays out).
+// ID proof for the 25 Dec journey", "web check-in opens 24 Dec", "travel insurance covers 25-29 Dec", "train arrives at 12:02".
+// Content shows the booking when it names the booking's identifier (a PNR, booking, reference or confirmation number; a flight,
+// train or bus number, "flight IndiGo 6E-6404" included) or its departure, check-in or check-out with a time or a place. Advice
+// and cover wording (must, carry, advised, opens, covers, insurance, policy) vetoes it, except in a fact that has both the
+// identifier and the departure or check-in time: IRCTC itemises the insurance in a booking's fare. A cancellation or a refund,
+// and a "check-in closes" line, are never a booking. Such a fact is an event on its date (extraction), and a travel one has the
+// lower BOOKED_TRAVEL_SALIENCE_FLOOR (the gate below; unrated stays out).
 export const BOOKED_TRAVEL_SALIENCE_FLOOR = 0.3;
-const BOOKING_EVIDENCE: readonly RegExp[] = [
-  /\b(?:pnr|booking\s*(?:id|ref(?:erence)?|no\.?|number|code)|reference\s*(?:no\.?|number|code)?|confirmation\s*(?:no\.?|number|code)|ref\s*(?:no\.?)?)\s*[:#.-]?\s*[A-Z0-9][A-Z0-9-]{4,}/i,
-  /\b(?:flight|train|bus)\s*(?:no\.?|number|#)?\s*[:#]?\s*(?:[A-Z0-9]{1,3}[ -]?)?\d{2,5}\b/i,
-  /\b(?:depart(?:s|ed|ing|ure)?|arriv(?:es|ed|ing|al)|check(?:s|ed|ing)?[- ]?(?:in|out))\b[^.;]{0,40}?(?:\b\d{1,2}[:.]\d{2}\b|\b\d{1,2}\s*(?:am|pm)\b|\b(?:from|to|at)\s+[A-Z])/i,
-];
-const NOT_A_BOOKING = /\b(?:must|carry|carrying|remember|advis(?:e|es|ed|ory)|opens?|covers?|coverage|insurance|insured|policy)\b/i;
+// A number with a digit in it after its label: "PNR 4560634299", "Booking ID 44907768926723363433", "Ref JDP4SB".
+const BOOKING_NUMBER = /\b(?:pnr|booking\s*(?:id|ref(?:erence)?|no\.?|number|code)|reference(?:\s*(?:no\.?|number|code))?|confirmation\s*(?:no\.?|number|code)|ref(?:\s*no\.?)?)\b\s*[:#.-]?\s*(?=[A-Za-z0-9-]*\d)[A-Za-z0-9][A-Za-z0-9-]{4,}/i;
+// "train 06524", "flight 6E 6404", "flight no. 512", "flight IndiGo 6E-6404", "Bus 7712". The code carries a capital or is all digits.
+const SERVICE_NUMBER = /\b(?:[Ff]light|[Tt]rain|[Bb]us)\s*(?:[Nn]o\.?|[Nn]umber|#)?\s*[:#]?\s*(?:[A-Z][A-Za-z]+\s+){0,2}(?:(?:[A-Z][A-Z0-9]|[0-9][A-Z])[ -]?\d{2,4}|\d{3,5})\b/;
+// Its departure, check-in or check-out with a time ("departing 22:00", "checking in on 26 Dec at 1:00 PM") or a place.
+const LEAVES_AT = /\b(?:depart(?:s|ed|ing|ure)?|check(?:s|ed|ing)?[- ]?(?:in|out))\b[^.;]{0,40}?(?:\b\d{1,2}[:.]\d{2}\b|\b\d{1,2}\s*(?:am|pm)\b)/i;
+const LEAVES_FROM = /\b(?:[Dd]epart(?:s|ed|ing|ure)?|[Cc]heck(?:s|ed|ing)?[- ]?(?:in|out))\b[^.;]{0,40}?\b(?:from|to|at)\s+[A-Z]/;
+const ADVICE_OR_COVER = /\b(?:must|carry|carrying|remember|advis(?:e|es|ed|ory)|opens?|covers?|coverage|insurance|insured|policy)\b/i;
+const NEVER_A_BOOKING = /\b(?:cancel(?:l?ed|s)?|cancellation\s+of|refund(?:ed|s)?)\b|\b(?:check[- ]?in|boarding|bag\s+drop)\b[^.;]{0,30}\bclos(?:es|ed|ing)\b/i;
 
 /** Does this fact's content show a booking (see above)? */
 export function isBookedTravel(content: string | null | undefined): boolean {
   if (!content) return false;
-  if (NOT_A_BOOKING.test(content)) return false;
-  return BOOKING_EVIDENCE.some((re) => re.test(content));
+  if (NEVER_A_BOOKING.test(content)) return false;
+  const named = BOOKING_NUMBER.test(content) || SERVICE_NUMBER.test(content);
+  const leaves = LEAVES_AT.test(content) || LEAVES_FROM.test(content);
+  if (!named && !leaves) return false;
+  return !ADVICE_OR_COVER.test(content) || (named && leaves);
 }
 export type GateReason = "no-date" | "no-role" | "past" | "beyond-horizon" | "unrated" | "low-salience" | "deadline" | "milestone" | "state" | "family-calendar";
 
