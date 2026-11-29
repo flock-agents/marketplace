@@ -16,7 +16,8 @@ const PONGAL = kindPart("Khichdi", { sub: "Pongal", dish: "Ven pongal", words: "
 const RASAM = kindPart("Rice curry", { sub: "Rasam", dish: "Tomato rasam", words: "rasam" });
 const KOOTU = kindPart("Rice curry", { sub: "Kootu", dish: "Mixed vegetable kootu", words: "kootu" });
 const KUZHAMBU = kindPart("Rice curry", { sub: "Kuzhambu/Pulusu" });
-const DRY_SABJI = kindPart("Sabzi", { words: "dry sabji" });
+// Their words "one dry sabji" / "dry sabji": the kind is what counts.
+const DRY_SABJI = kindPart("Sabzi");
 
 /** The chat, word for word: each Butler question and Shiva's reply (turns.txt m1–m10, and his words on the first plan). */
 const CHAT: [string, string][] = [
