@@ -453,9 +453,9 @@
     },
     {
       "id": "connectLater",
-      "when": "!groceryApps and shoppers",
+      "when": "groceryApps and !connected and feedback",
       "fixed": true,
-      "ask": "Before I make the final plan, shall I sign in to your grocery app, Zepto, Blinkit, Instamart, BigBasket or Amazon, and read your past orders, so the plan and the shopping list fit what your home buys?",
+      "ask": "Shall I sign in to your grocery app here and read your past orders, so the plan and the shopping list fit what your home buys? Nothing is ordered without your yes.",
       "reask": "Should I sign in to your grocery app to see what you usually buy? Yes or no is fine.",
       "fills": [
         "laterApps:list"
@@ -472,7 +472,7 @@
         }
       ],
       "required": "later",
-      "help": "Asked once; a no is final. laterApps: the apps named, by name; [] for a no."
+      "help": "Asked once; a no is final. The one offer to connect: after the first plan's feedback, when an app is named and none is connected (the connect_apps step). laterApps: the apps they say yes to, by name; [] for a no."
     },
     {
       "id": "orderFindings",

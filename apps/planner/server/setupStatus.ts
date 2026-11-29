@@ -146,8 +146,10 @@ export function holds(when: string | undefined, s: Snapshot): boolean {
       case "household.people": return h.people.length > 0;
       case "household.several": return h.people.length > 1;
       case "household.children": return h.people.some((p) => p.group === "child");
-      case "shoppers": return !!s.roles?.shops.length;
       case "groceryApps": return s.apps.named.length > 0 || s.apps.connected.length > 0;
+      case "connected": return s.apps.connected.length > 0;
+      // Said something about the plan since the first one (the connect offer comes after the first plan's feedback).
+      case "feedback": return s.feedback;
       case "childDiffers": return s.childOwn.length > 0;
       case "undecided": return !!s.undecided?.length;
       default: return false;

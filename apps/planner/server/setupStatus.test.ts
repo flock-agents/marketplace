@@ -100,8 +100,12 @@ describe("status from the planner's own questions", () => {
     expect(ids(s)).not.toContain("childSame");
     expect(s.step).toEqual({ do: "ask", ids: ["otherDays", "roles"] });
     expect(s.missing.find((m) => m.id === "otherDays")!.ask).toBe("Who cooks at home, and is any meal eaten out or ordered in, on which days?");
-    expect(holds("!groceryApps and shoppers", snap({ roles: { decides: [], shops: ["Arjun"] } }))).toBe(true);
-    expect(holds("!groceryApps and shoppers", snap({ household: statusHousehold({ ...facts, "household.groceriesBy": [{ person: "Arjun" }] }) }))).toBe(false);
+    // The one connect offer (connectLater): an app named, none connected, after the first plan's feedback; who shops is no fact.
+    const named = { named: ["zepto"], connected: [], historyRead: false };
+    expect(holds("groceryApps and !connected and feedback", snap({ apps: named, feedback: true }))).toBe(true);
+    expect(holds("groceryApps and !connected and feedback", snap({ apps: named, feedback: false }))).toBe(false);
+    expect(holds("groceryApps and !connected and feedback", snap({ apps: { ...named, connected: ["zepto"] }, feedback: true }))).toBe(false);
+    expect(holds("groceryApps and !connected and feedback", snap({ roles: { decides: [], shops: ["Arjun"] }, feedback: true }))).toBe(false);
     expect(holds("childDiffers", snap({ childOwn: ["Tara's lunch box"] }))).toBe(true);
   });
 
@@ -154,6 +158,11 @@ describe("status from the planner's own questions", () => {
     expect(s.stage).toBe("feedback");
     expect(s.step).toEqual({ do: "connect_apps", apps: ["Zepto", "Swiggy Instamart"] });
     expect(s.next).toContain("Offer once to connect Zepto and Swiggy Instamart");
+    // One offer: the step and the connectLater question are the same one.
+    expect(s.missing.filter((m) => m.id === "connectLater").map((m) => m.ask)).toEqual(["Shall I sign in to your grocery app here and read your past orders, so the plan and the shopping list fit what your home buys? Nothing is ordered without your yes."]);
+    // Before the first plan's feedback, or with no app named, there is no offer at all.
+    expect(ids(setupStatus(snap({ ...base, feedback: false }), TODAY))).not.toContain("connectLater");
+    expect(ids(setupStatus(snap({ ...base, apps: { named: [], connected: [], historyRead: false }, facts: {} }), TODAY))).not.toContain("connectLater");
     // Before the first plan, naming them offers nothing.
     expect(setupStatus(snap({ ...base, planned: [] }), TODAY).step?.do).toBe("first_plan");
     // A yes or a no (answered), or not now (skipped): offered, never again.
