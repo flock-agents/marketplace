@@ -13,7 +13,7 @@
 // only what the new replies said (by quote, or by naming the slot, dish or person) is applied; the read-back says only that.
 import type { Hono } from "hono";
 import { eq } from "drizzle-orm";
-import { house, library as libraryTable, people as peopleTable, profiles as profilesTable, rules as rulesTable, slot_days as slotDaysTable, slots as slotsTable, stays as staysTable } from "./db/schema";
+import { house, people as peopleTable } from "./db/schema";
 import { APP_NAMES, appOf, BASE_TAGS, FAST_KINDS, FREQUENCY_WORDS, GROUPS, LINT_COUNT_WORDS, LINT_DAY_WORDS, LINT_FREQUENCY_WORDS, RULE_WHATS, SKIPS, SLOT_ORDER, SLOTS, INSTEAD_STEP,
   type Frequency, type GroceryApp, type RuleWhat, type Skip, type SlotKind } from "./db/constants";
 import { WEEKDAYS, clockText, type Weekday } from "./dates";
@@ -28,7 +28,7 @@ import type { FastKind, Often } from "./db/constants";
 import { foodWordsIn, resolveGives, resolveTargets, targetsOf, targetText, type RuleTarget } from "./targets";
 import { READ_MAX_TOKENS, type ModelCall, type ModelResult, type ModelTask } from "./model";
 import { isAllergyRule } from "./allergy";
-import { isHouseWord, rederive } from "./profiles";
+import { isHouseWord, renamePerson } from "./profiles";
 import { replacedMeal } from "./planDays";
 import { exactCatalogItem } from "./planChecks";
 import { askedIn } from "./setupQuestions";
@@ -637,79 +637,16 @@ export function placePerson(db: Db, p: { name: string; household_person?: string
   return { ask: whoAsk(name) };
 }
 
-/** A saved person renamed everywhere the setup keeps them: the person (their group, age and relationship kept; a person
- *  already saved by the new name is the same one), their profile, the meals they eat and the meals named for them
- *  ("kid's tiffin" is "Agasti's tiffin"), their rules, stays, the setup's weekday lunch and family cooks; and the name kept
- *  so Flock's household facts read the new name for the old (withNamed). */
-export function renamePerson(tx: Db, from: string, to: string, by: string, changes: Change[]): void {
-  if (same(from, to)) return;
-  const now = new Date().toISOString();
-  const rows = tx.select().from(peopleTable).all();
-  const src = rows.find((x) => same(x.name, from));
-  if (!src) return;
-  const dup = rows.find((x) => same(x.name, to) && x.id !== src.id);
-  if (dup) { tx.delete(peopleTable).where(eq(peopleTable.id, dup.id)).run(); changes.push(["people", dup.id, "delete", by]); }
-  tx.update(peopleTable).set({ name: to, ...(same(src.label ?? "", from) ? { label: null } : {}), relationship: src.relationship ?? (roleOf(from) ? from : null),
-    updated_at: now, updated_by: by }).where(eq(peopleTable.id, src.id)).run();
-  changes.push(["people", src.id, "update", by]);
-  const swap = (xs: string[]) => uniq(xs.map((x) => (same(x, from) ? to : x)));
-  const json = (v: string | null) => { try { const a = JSON.parse(v ?? "null"); return Array.isArray(a) ? a.map(String) : null; } catch { return null; } };
-  for (const pr of tx.select().from(profilesTable).all()) if (same(pr.who, from)) {
-    if (tx.select().from(profilesTable).all().some((x) => same(x.who, to))) tx.delete(profilesTable).where(eq(profilesTable.id, pr.id)).run();
-    else tx.update(profilesTable).set({ who: to }).where(eq(profilesTable.id, pr.id)).run();
-    changes.push(["profiles", pr.id, "update", by]);
-  }
-  // The meals named for them, and the meals they eat.
-  const possessive = new RegExp(`^${from.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(['’]s\\b.*)$`, "i");
-  const slotNames = new Map<string, string>();
-  const all = tx.select().from(slotsTable).all();
-  for (const sl of all) {
-    const m = possessive.exec(sl.name), name = m ? `${to}${m[1]}` : sl.name;
-    if (m && !all.some((x) => same(x.name, name))) slotNames.set(sl.name, name);
-    const people = json(sl.usual_people);
-    const set = { ...(slotNames.has(sl.name) ? { name } : {}), ...(people?.some((x) => same(x, from)) ? { usual_people: JSON.stringify(swap(people)) } : {}) };
-    if (!Object.keys(set).length) continue;
-    tx.update(slotsTable).set({ ...set, updated_at: now, updated_by: by }).where(eq(slotsTable.id, sl.id)).run();
-    changes.push(["slots", sl.id, "update", by]);
-  }
-  const slotOf = (s: string) => slotNames.get(s) ?? s;
-  for (const [a, b] of slotNames) {
-    tx.update(libraryTable).set({ slot: b }).where(eq(libraryTable.slot, a)).run();
-    tx.update(slotDaysTable).set({ slot: b }).where(eq(slotDaysTable.slot, a)).run();
-  }
-  for (const r of tx.select().from(rulesTable).all()) {
-    const sls = json(r.slots);
-    const set = { ...(r.who && same(r.who, from) ? { who: to } : {}), ...(sls?.some((x) => slotNames.has(x)) ? { slots: JSON.stringify(sls.map(slotOf)) } : {}) };
-    if (!Object.keys(set).length) continue;
-    tx.update(rulesTable).set(set).where(eq(rulesTable.id, r.id)).run();
-    changes.push(["rules", r.id, "update", by]);
-  }
-  for (const st of tx.select().from(staysTable).all()) {
-    const who = json(st.who);
-    if (!who?.some((x) => same(x, from))) continue;
-    tx.update(staysTable).set({ who: JSON.stringify(swap(who)) }).where(eq(staysTable.id, st.id)).run();
-    changes.push(["stays", st.id, "update", by]);
-  }
-  // The setup's own memory, and the name kept for Flock's facts.
-  const h = getHouse(tx);
-  let state: Record<string, any> = {};
-  try { state = h.setup_state ? JSON.parse(h.setup_state) : {}; } catch { state = {}; }
-  const person = (x: { person: string }) => (same(x.person, from) ? { ...x, person: to } : x);
-  const named: Record<string, string> = Object.fromEntries(Object.entries(state.named ?? {}).map(([k, v]) => [k, same(String(v), from) ? to : String(v)]));
-  named[from] = to;
-  const meals = state.meals && typeof state.meals === "object" ? Object.fromEntries(Object.entries(state.meals).map(([k, v]) => [slotOf(k), v])) : state.meals;
-  // A question about them not yet asked is about them by their name now (one question, asked once, whatever they are called).
-  const word = new RegExp(`\\b${from.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "gi"), keyWord = new RegExp(`\\b${plainWords(from)}\\b`, "g");
-  const asks = asksIn(state.asks).map((a) => (a.asked_at || a.closed_at ? a : { ...a, text: a.text.replace(word, to), key: a.key.replace(keyWord, plainWords(to)) }))
-    .filter((a, i, all) => all.findIndex((x) => x.key === a.key) === i);
-  const next = { ...state, named, asks, ...(meals ? { meals } : {}),
-    ...(Array.isArray(state.weekday_lunch) ? { weekday_lunch: state.weekday_lunch.map(person) } : {}),
-    ...(Array.isArray(state.family_cooks) ? { family_cooks: state.family_cooks.map(person) } : {}),
-    ...(Array.isArray(state.links) ? { links: state.links.map((l: ReadLink) => ({ ...l, slot: slotOf(l.slot) })) } : {}),
-    ...(Array.isArray(state.lunch_unclear) ? { lunch_unclear: swap(state.lunch_unclear) } : {}) };
-  tx.update(house).set({ setup_state: JSON.stringify(next), updated_at: now, updated_by: by }).where(eq(house.id, h.id)).run();
-  changes.push(["house", h.id, "update", by]);
-  rederive(tx, by, changes);
+/** A saved person takes the name the chat uses for them (B3: a waitlist placeholder, or another spelling): renamed everywhere,
+ *  one person (profiles.ts renamePerson), and a placeholder's role word kept as their relationship ("spouse" is Ankita's). */
+export function renamePlaceholder(tx: Db, from: string, to: string, by: string, changes: Change[]): void {
+  const src = tx.select().from(peopleTable).all().find((x) => same(x.name, from));
+  const r = renamePerson(tx, from, to, by, changes);
+  if (!r || !src || src.relationship || !roleOf(from)) return;
+  const row = tx.select().from(peopleTable).all().find((x) => same(x.name, r.to));
+  if (!row || row.relationship) return;
+  tx.update(peopleTable).set({ relationship: src.name, updated_at: new Date().toISOString(), updated_by: by }).where(eq(peopleTable.id, row.id)).run();
+  changes.push(["people", row.id, "update", by]);
 }
 
 /** Which waitlist placeholder each name the setup read is (B3): the home read's `names` (a name for an entry listed by its
@@ -773,7 +710,7 @@ export function renameInRead(read: SetupRead, naming: Record<string, string>): S
     ...(read.cook ? { cook: read.cook } : {}) };
 }
 
-/** The names the planner gave Flock's placeholders (renamePerson), by the placeholder. */
+/** The names the planner gave Flock's placeholders (profiles.ts renamePerson), by the placeholder. */
 export function namedPeople(db: Db): Record<string, string> {
   try { const s = JSON.parse(getHouse(db).setup_state ?? "{}"); return s && typeof s.named === "object" && s.named ? s.named : {}; } catch { return {}; }
 }
@@ -1609,7 +1546,7 @@ export type SetupState = { replies: string[]; family_cooks: FamilyCook[]; weekda
   /** The setup questions (flock.app.json setup[] ids) the setup chat asked and got a reply to (setupQuestions.ts askedIn): kept
    *  for diagnostics only; a question is done when what it fills is saved, or set_answered says so (setupStatus.ts). */
   asked?: string[];
-  /** The names the waitlist's placeholders took in the chat ("kid" is Agastya: renamePerson), by the placeholder. */
+  /** The names the waitlist's placeholders took in the chat ("kid" is Agastya: renamePlaceholder), by the placeholder. */
   named?: Record<string, string> };
 export type Saved = { slots: ReadSlot[]; rules: (Rule)[]; library: LibraryDish[]; cook: Cook | null; state: SetupState | null };
 
@@ -2653,7 +2590,7 @@ export async function applySetup(deps: { db: Db; emit: Emit; model: ModelCall; p
   const noted: string[] = [];
   // B3 (spec 2026-11-29): the waitlist's placeholders ("spouse", "kid", "parents") take the names the replies use for them
   // ("Ankita", "Agastya", "dad"): one person each, the placeholder a nickname, its meals named for the name. A saved
-  // placeholder is renamed everywhere (renamePerson); a first setup saves the person by the name.
+  // placeholder is renamed everywhere (renamePlaceholder); a first setup saves the person by the name.
   const naming = placeholderNames(isObject(jsonOf("home")) ? (jsonOf("home") as Record<string, unknown>).names : null, household, read, deps.transcript);
   const readAs: typeof readOf = (...a) => renameInRead(readOf(...a), naming);
   if (Object.keys(naming).length) {
@@ -2663,7 +2600,7 @@ export async function applySetup(deps: { db: Db; emit: Emit; model: ModelCall; p
     if (savedOf(deps.db).state) delete household.cooks;
     payload = { ...payload, household: hhFacts ?? {} };
     read = renameInRead(read, naming);
-    if (savedOf(deps.db).state) commit(deps.db, deps.emit, (tx, changes) => { for (const [from, to] of Object.entries(naming)) renamePerson(tx, from, to, by, changes); });
+    if (savedOf(deps.db).state) commit(deps.db, deps.emit, (tx, changes) => { for (const [from, to] of Object.entries(naming)) renamePlaceholder(tx, from, to, by, changes); });
   }
 
 

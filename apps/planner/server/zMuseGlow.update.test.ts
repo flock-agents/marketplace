@@ -17,6 +17,7 @@ import { boot } from "./testkit";
 import { getHouse } from "./family";
 import { listRules, listSlots } from "./slotStore";
 import { asksOf, markAsked, type OpenAsk } from "./updateState";
+import { namedPeople } from "./setup";
 import type { ModelRequest, ModelResult } from "./model";
 
 const NOW = () => new Date(2026, 10, 29, 10, 0);
@@ -105,6 +106,9 @@ describe("B3: the waitlist's placeholders are the people named in the chat", () 
     // The placeholder's facts stay on the person: Agasti is the 6-year-old child.
     const agasti = k.rows("people").find((p) => p.name === "Agasti");
     expect(agasti.group).toBe("child");
+    // One rename (profiles.ts renamePerson): the placeholder's word is their relationship, and Flock's facts read the names.
+    expect(k.rows("people").find((p) => p.name === "Ankita").relationship).toBe("spouse");
+    expect(namedPeople(k.kit.db)).toMatchObject({ spouse: "Ankita", kid: "Agasti" });
   });
 
   it("\"Ekam\", a name the reads cannot place, is a who question, never a person", async () => {

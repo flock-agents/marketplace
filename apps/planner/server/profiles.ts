@@ -216,6 +216,31 @@ export function personToRename(db: Db, from: string | null, to: string): string 
   return null;
 }
 
+/** The setup's own memory after a rename (its people already swapped): the name kept so Flock's household facts read the new
+ *  name for the old (setup.ts withNamed), the meals it keeps by name ("kid's tiffin" is "Agastya's tiffin"), and a question
+ *  about them not yet asked is about them by their name now (one question, asked once, whatever they are called). */
+function setupStateRenamed(raw: string | null, from: string, to: string): string | null {
+  if (!raw) return raw;
+  let state: Record<string, unknown>;
+  try { const v = JSON.parse(raw); if (!v || typeof v !== "object" || Array.isArray(v)) return raw; state = v; } catch { return raw; }
+  const inWords = (t: string) => t.replace(wordRe(from, "giu"), to);
+  const plain = (t: string) => t.toLowerCase().replace(/[’']/g, "").replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+  const named = state.named && typeof state.named === "object" && !Array.isArray(state.named) ? { ...(state.named as Record<string, string>) } : {};
+  named[from] = to;
+  const next: Record<string, unknown> = { ...state, named };
+  if (state.meals && typeof state.meals === "object" && !Array.isArray(state.meals))
+    next.meals = Object.fromEntries(Object.entries(state.meals).map(([k, v]) => [inWords(k), v]));
+  if (Array.isArray(state.links))
+    next.links = state.links.map((l) => (l && typeof l === "object" && typeof (l as { slot?: unknown }).slot === "string" ? { ...l, slot: inWords((l as { slot: string }).slot) } : l));
+  if (Array.isArray(state.asks)) {
+    const keyWord = new RegExp(`\\b${plain(from).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "g");
+    const asks = state.asks.map((a) => (a && typeof a === "object" && typeof a.key === "string" && typeof a.text === "string" && !a.asked_at && !a.closed_at
+      ? { ...a, text: inWords(a.text), key: a.key.replace(keyWord, plain(to)) } : a));
+    next.asks = asks.filter((a, i) => !(a && typeof a === "object" && typeof a.key === "string") || asks.findIndex((x) => x && typeof x === "object" && x.key === a.key) === i);
+  }
+  return JSON.stringify(next);
+}
+
 /** A person renamed everywhere the planner names them ("Son's name is Agastya (not Agasti)"): their row, their profile, the
  *  rules that are theirs or hold when they are there, the meals that are theirs (their people, and the meal's name:
  *  "Agasti's lunch box" → "Agastya's lunch box"), the planned days and dishes, their stays, a cook of that name, the house's
@@ -302,7 +327,7 @@ export function renamePerson(tx: Db, from: string, to: string, by: string, chang
       : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([k, w]) => [k, deep(w)])) : v);
     const swapList = (xs: unknown[]) => xs.filter((x, i) => typeof x !== "string" || xs.findIndex((y) => typeof y === "string" && same(y, x)) === i);
     const json = (s: string | null) => { if (!s) return s; try { return JSON.stringify(deep(JSON.parse(s))); } catch { return s; } };
-    const set = { roles: json(h.roles), setup_state: json(h.setup_state), cook_name: h.cook_name && same(h.cook_name, old) ? to_ : h.cook_name };
+    const set = { roles: json(h.roles), setup_state: setupStateRenamed(json(h.setup_state), old, to_), cook_name: h.cook_name && same(h.cook_name, old) ? to_ : h.cook_name };
     if (set.roles === h.roles && set.setup_state === h.setup_state && set.cook_name === h.cook_name) continue;
     tx.update(house_t).set({ ...set, updated_at: now(), updated_by: by }).where(eq(house_t.id, h.id)).run();
     changes.push(["house", h.id, "update", by]);
