@@ -372,12 +372,17 @@ describe("the agent's interface", () => {
     expect(skill).toContain("Naming the apps only saves them: never start a sign-in because someone named an app.");
     expect(skill).toContain("offer once to connect them");
     expect(skill).toContain(`planner_set_answered { ids: ["connectLater"] }`);
-    expect(skill).toContain("On a yes, connect it at once, in that same turn: no second yes.");
-    expect(skill).toContain("If someone else orders");
-    expect(skill).toContain("offer to connect it with that person, in their own chat. Never sign in the account of the person you are talking to for someone else's ordering.");
+    expect(skill).toContain("On a yes, connect it at once, here in this chat with the person you are talking to, in that same turn: no second yes.");
+    expect(skill).toContain("Never ask who orders the groceries.");
     const shopping = operations.find((o) => o.name === "set_shopping_apps")!.description;
-    expect(shopping).toContain("Naming an app only saves it: start no sign-in from this call; connecting is offered once, starts at once on that yes");
-    expect(shopping).toContain("never with this person's account");
+    expect(shopping).toContain("Naming an app only saves it: start no sign-in from this call; connecting is offered once, and starts at once on that yes, in the chat you are in.");
+    // Spec 2026-11-29 A4: no "whoever orders connects in their own chat" anywhere (the staging run lost the yes that way).
+    for (const text of [skill, shopping, guide, manifest.agentInterface.instructions]) for (const gone of ["their own chat", "someone else's ordering", "this person's account"]) expect(text, gone).not.toContain(gone);
+    // A5: an update's or a feedback's message is sent first, word for word, then the Butler goes on.
+    expect(skill).toContain("An update's or a feedback's `message` is sent first, word for word, then go on.");
+    expect(manifest.agentInterface.instructions).toContain("an update or feedback answer's message is sent first, word for word, then go on");
+    expect(operations.find((o) => o.name === "update")!.description).toContain("A message is sent first, word for word, then go on");
+    expect(operations.find((o) => o.name === "feedback")!.description).toContain("send its message first, word for word, then go on");
     expect(guide).toContain("Naming an app only saves it: connecting is offered once, and starts at once on that yes");
     // The offer itself stays one question, answered once: a no is final.
     expect(setup.find((q) => q.id === "connectLater")!.help).toContain("Asked once; a no is final.");

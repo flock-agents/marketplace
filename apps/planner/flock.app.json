@@ -687,7 +687,7 @@
       },
       {
         "name": "update",
-        "description": "Pass on what the family said about food: the Meal Planner structures it, saves it, checks it and plans only the meals it changes. { updates?: [{ topic?, who?, words: their words, source?: chat | memory | household }], chat?: [{ id, who, text }]: the setup chat (or the recent chat) since the last update, with message ids, butler?: your name as it labels your lines }. Chat ids already read are skipped. Answers { saved: [plain lines of what the family said, for you: never read back], gaps: [{ id, ask, why }] (at most 3, ask these), confirm: [questions to ask first], changed: [what changed], meals?, message?, not_read_yet?: true with say: what to do this turn (nothing is lost) }. Never structure the words yourself.",
+        "description": "Pass on what the family said about food: the Meal Planner structures it, saves it, checks it and plans only the meals it changes. { updates?: [{ topic?, who?, words: their words, source?: chat | memory | household }], chat?: [{ id, who, text }]: the setup chat (or the recent chat) since the last update, with message ids, butler?: your name as it labels your lines }. Chat ids already read are skipped. Answers { saved: [plain lines of what the family said, for you: never read back], gaps: [{ id, ask, why }] (at most 3, ask these), confirm: [questions to ask first], changed: [what changed], meals?, message?, not_read_yet?: true with say: what to do this turn (nothing is lost) }. A message is sent first, word for word, then go on; no gaps left during setup: call status and do what its focus says. Never structure the words yourself.",
         "use": "Every time food comes up: a setup answer, a voice note, a new diet, a dislike, a visit, a fast, a school tiffin rule. Facts you know from memory or the household go here too, with their source.",
         "input": {
           "type": "object",
@@ -784,7 +784,7 @@
       },
       {
         "name": "feedback",
-        "description": "What the family said about the plan: a swap, how a dish went, a meal they did not make, or a wish. { words: their words, who?: who said it, chat?: [{ id, who, text }] }. A swap changes that one meal; the rest goes through update. Answers { changed, meals, message?, confirm, gaps, not_read_yet?, say? }: send its message word for word; with say, do what it says.",
+        "description": "What the family said about the plan: a swap, how a dish went, a meal they did not make, or a wish. { words: their words, who?: who said it, chat?: [{ id, who, text }] }. A swap changes that one meal; the rest goes through update. Answers { changed, meals, message?, confirm, gaps, not_read_yet?, say? }: send its message first, word for word, then go on; with say, do what it says.",
         "use": "The family replies to a plan: change this, we didn't make that, the dal was great, someone doesn't like karela.",
         "input": {
           "type": "object",
@@ -1047,7 +1047,7 @@
       },
       {
         "name": "set_shopping_apps",
-        "description": "The family's shopping apps. { main: zepto | swiggy-instamart | zomato-blinkit | bigbasket | amazon, fallback: the app to try when something is not on the main one, or null, connected: [only the apps the family has signed in to in Flock; [] when none yet] }. Apps by id or name (\"Blinkit\"). main and fallback may be apps not signed in to yet, and are never added to connected: send the call again after each sign-in. Naming an app only saves it: start no sign-in from this call; connecting is offered once, starts at once on that yes, and when someone else orders is done with that person in their own chat, never with this person's account. Order history is read, and a cart copied, only for a connected app; fallback must differ from main. Answers { main, fallback, connected, order_without_asking, house, next? (when a named app is not connected: what to do about connecting it) }.",
+        "description": "The family's shopping apps. { main: zepto | swiggy-instamart | zomato-blinkit | bigbasket | amazon, fallback: the app to try when something is not on the main one, or null, connected: [only the apps the family has signed in to in Flock; [] when none yet] }. Apps by id or name (\"Blinkit\"). main and fallback may be apps not signed in to yet, and are never added to connected: send the call again after each sign-in. Naming an app only saves it: start no sign-in from this call; connecting is offered once, and starts at once on that yes, in the chat you are in. Order history is read, and a cart copied, only for a connected app; fallback must differ from main. Answers { main, fallback, connected, order_without_asking, house, next? (when a named app is not connected: what to do about connecting it) }.",
         "use": "The family named their grocery apps, or signed in to one.",
         "input": {
           "type": "object",
@@ -2903,6 +2903,6 @@
         "import_order_history"
       ]
     },
-    "instructions": "Meal Planner owns this family's people, meals, the items they buy, their carts and recipes. Read the app before you answer and change it only through its operations, then tell the family what the app now says. A routine wake (the Sunday plan, the 15:00 and 19:00 reminders) names its own steps. What the app writes for the family (a plan's message and intro, a reminder's text, an order's message) is sent word for word. Nothing is ordered until the family replies or taps Order: \"Order my <App> cart\" is that yes. Setting up: follow the planner-setup skill and status. Call guide when unsure which operation fits. Save the family's own words; never fill anything from guesses. A shared reel plus \"save this\" is a save_recipe call; for a dish it is also its video (set_dish_video). How a meal went is rate_dishes."
+    "instructions": "Meal Planner owns this family's people, meals, the items they buy, their carts and recipes. Read the app before you answer and change it only through its operations, then tell the family what the app now says. A routine wake (the Sunday plan, the 15:00 and 19:00 reminders) names its own steps. What the app writes for the family (a plan's message and intro, a reminder's text, an order's message) is sent word for word. Nothing is ordered until the family replies or taps Order: \"Order my <App> cart\" is that yes. Setting up: follow the planner-setup skill and status; an update or feedback answer's message is sent first, word for word, then go on. Call guide when unsure which operation fits. Save the family's own words; never fill anything from guesses. A shared reel plus \"save this\" is a save_recipe call; for a dish it is also its video (set_dish_video). How a meal went is rate_dishes."
   }
 }
