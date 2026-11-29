@@ -114,11 +114,28 @@ function shownOf(items: CandidateInput[]): Shown[] {
   });
 }
 
+const CURRENCY = /(₹|\brs\.?|\binr\b|\$|€|£|\busd\b|\beur\b|\brupees?\b|\bdollars?\b|\beuros?\b|\blakh\b|\bk\b)/i;
+const numbersIn = (t: string) => (t.replace(/(\d),(\d)/g, "$1$2").match(/\d+(?:\.\d+)?/g) ?? []);
+
+/**
+ * The model's why, kept to the reason (Task 9 fix I2): a sentence naming a currency or an amount, the option's price, or any
+ * number the option's data does not hold is left out. Prices on a card come only from the search.
+ */
+export function cleanWhy(why: string, summary: Record<string, unknown>): string {
+  const given = new Set(numbersIn(JSON.stringify({ ...summary, price_total: undefined })));
+  const price = String(summary.price_total ?? "");
+  const keep = why.split(/(?<=[.!?])\s+/).map((x) => x.trim()).filter(Boolean).filter((sentence) => {
+    if (CURRENCY.test(sentence)) return false;
+    return numbersIn(sentence).every((n) => n !== price && given.has(n));
+  });
+  return keep.join(" ").slice(0, WHY_MAX);
+}
+
 export const FIND_RANK_SYSTEM = [
   "You pick the options that fit one family best, for one leg or one stay of their trip.",
   "You are given the row (where and when), the options a search found, what the family likes (their brief, the people going with their ages, and what is remembered about how they travel), and what they asked for now (ask, their own words; it outranks the rest).",
   `Pick up to ${PICKS} options, best first. For each: its id, and why: one plain line a parent would read, naming what fits them.`,
-  "Use only what is given: never state a price, a time or a fact the options do not give, and never invent an option.",
+  "Never state a price, an amount or a number the options do not give: say why it fits, in words. Use only what is given, and never invent an option.",
 ].join("\n");
 
 const RANK_SCHEMA = {
@@ -154,7 +171,8 @@ export async function pickOptions(model: ModelLike | undefined, r: LegFind | Sta
     const s = shown.find((x) => x.id === p?.id);
     if (!s || order.includes(s.key)) continue;
     order.push(s.key);
-    if (typeof p.why === "string" && p.why.trim()) why.set(s.key, p.why.trim().slice(0, WHY_MAX));
+    const clean = typeof p.why === "string" ? cleanWhy(p.why, s.summary) : "";
+    if (clean) why.set(s.key, clean);
     if (order.length >= PICKS) break;
   }
   if (!order.length) return all();
