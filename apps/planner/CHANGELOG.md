@@ -1,5 +1,23 @@
 # Changelog
 
+## 4.4.0
+
+- Setup asks in a clear order: the cooking, who eats where, breakfast and lunch, then dinner, and each question only once.
+- Before the first plan comes one short "Anything special, like something someone doesn't eat, an allergy or a fasting
+  day?". Nothing you said is read back to you: the plan is what you check.
+- "Just do chapati with one dal and a sabzi" gives exactly that: one dal, a sabzi with a name, never a plain "Sabji".
+- "Lemon rice is a lunch thing, not dinner" keeps flavoured rice off dinner, and lunch still gets it with its sabzi and curd.
+- Appa's "no rice" stays at dinner when at lunch he has a little.
+- A school tiffin is one dish and maybe one beside it, on every school day, never six dishes.
+- "Curd rice when he's tired" comes some days, not every night.
+- Your parents' "no eggs while we're here" keeps eggs off the whole table while they stay.
+- Eating light with more protein? No rich paneer gravy on the side; "a little extra ghee on her chapati" sits on her plate
+  where her chapati is, and nothing else is planned for her when you said nothing special.
+- Your feedback changes only the meals it is about, every word of it is kept, and if something could not change I say so.
+- Notes are short and plain ("less sabzi, more dal or paneer", "two phulkas"), with no planner notes about missing dishes.
+- The evening reminder lists each meal on its own line: "Breakfast: ...", "Agastya's tiffin: ...", "Lunch: ...".
+- Saying yes to connecting your grocery app connects it right there, and nobody is asked who orders the groceries.
+
 ## 4.3.1
 
 - What you had yesterday stays an example of that day: "yesterday we had mixed veg sabji" no longer puts mixed veg on
