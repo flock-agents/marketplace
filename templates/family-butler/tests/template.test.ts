@@ -33,12 +33,12 @@ describe("a direct chat (Butler-first, 1.10.0)", () => {
 });
 
 describe("version", () => {
-  it("is 1.11.3 in the manifest, the changelog's newest entry and the catalog", () => {
-    expect(manifest.version).toBe("1.11.3");
-    expect(read("CHANGELOG.md")).toMatch(/^# Changelog\n\n## 1\.11\.3\n/);
+  it("is 1.11.4 in the manifest, the changelog's newest entry and the catalog", () => {
+    expect(manifest.version).toBe("1.11.4");
+    expect(read("CHANGELOG.md")).toMatch(/^# Changelog\n\n## 1\.11\.4\n/);
     const entry = catalog.items.find((i: any) => i.slug === "family-butler");
-    expect(entry.latestVersion).toBe("1.11.3");
-    expect(entry.latestTag).toBe("family-butler-v1.11.3");
+    expect(entry.latestVersion).toBe("1.11.4");
+    expect(entry.latestTag).toBe("family-butler-v1.11.4");
   });
 });
 
@@ -49,7 +49,7 @@ describe("task 24: Butler names a trip the way a person would", () => {
     expect(section).toContain("set_trip_name");
     for (const example of ["Eurotrip in summer", "Christmas in Varkala"]) expect(section).toContain(example);
     expect(section).toMatch(/never a list of places/i);
-    expect(section).toContain("called <the trip's name>");
+    expect(section).toContain("`name`: the trip's name");
   });
 });
 
@@ -65,16 +65,31 @@ describe("trips from the calendar", () => {
     expect(section).toContain("plain text");
     expect(section).toContain("Never ask twice");
   });
-  it("yes: answers yes, asks the Flock Assistant for the Trip Planner in the family group, then fills it", () => {
+  it("yes (1.11.4): answers yes, makes its own Trip Planner copy in this chat with the trip's name, then fills it with known marks", () => {
     expect(section).toContain("`trip_offer_answer` with yes");
-    expect(section).toContain('"a Trip Planner called <the trip\'s name> for <place>, <dates>, in this family group, with no sample trip; once it is live, its customise step: Butler fills it from the Family Calendar\'s trip offer <offer_id>"');
+    expect(section).toContain('member_choose_help { app: "trip-planner", new_copy: true, name }');
+    expect(section).toContain("in this chat");
+    expect(section).toContain("A name already being made is refused");
+    expect(section).toContain("`known`");
+    expect(section).toContain("Then follow the setup-focus block.");
     expect(section).toContain("source `email`");
     expect(section).toContain("unlinked");
+    expect(section).not.toContain("ask the Flock Assistant for the app");
+    expect(section).not.toContain("customise step");
   });
-  it("an answer in the family chat finds its offer with trip_offers; the app's customise step wakes Butler to fill it; no cancelled booking", () => {
+  it("a trip asked for in chat is the same, with no offer, and what they said is saved without known", () => {
+    expect(section).toContain("A trip asked for in chat");
+    expect(section).toContain("saved without `known`");
+  });
+  it("names and ages: household facts without known, memory only with known, ages kept with household_fact once who is confirmed", () => {
+    expect(section).toContain("household facts");
+    expect(section).toContain("only in your memory");
+    expect(section).toContain("`household_fact`");
+    expect(section).toContain('"Agastya, 6 (Nov 2026)"');
+  });
+  it("an answer in the family chat finds its offer with trip_offers; no cancelled booking", () => {
     expect(section).toContain("`trip_offers`");
     expect(section).toContain("match the line they said yes to");
-    expect(section).toContain("its customise step wakes you with the `offer_id`");
     expect(section).toContain("never one whose event is cancelled");
   });
   it("add_booking: ref is the booking reference (PNR) from the event's sources, changed_at the event's own", () => {

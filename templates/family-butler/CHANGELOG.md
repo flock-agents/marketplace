@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.11.4
+
+- **A trip's Yes makes its own Trip Planner, set up in the chat where they said it** (Trip Planner 0.5.0). In "Trips from the calendar", Butler no longer asks the Flock Assistant for the app. It calls `member_choose_help { app: "trip-planner", new_copy: true, name }` with the trip's name, in this chat. A name already being made is refused, so no second copy is made. Once the app is ready, it reads `trip_offer_events` and calls `set_trip_name`, `set_route` and `set_brief`, with `known` naming every field taken from the offer or its memory, so the trip's setup asks those back. Then one `add_booking` per booking (rules unchanged), then the setup-focus block.
+- A trip asked for in chat goes the same way, with no offer, and what they said is saved without `known`.
+- Names and ages: from household facts, passed without `known`; found only in memory, passed with `known`. Once `who` is confirmed, each age is kept with `household_fact` (for example `children-ages`: "Agastya, 6 (Nov 2026)").
+
 ## 1.11.3
 
 - Trips from the calendar, from the live run: the family's yes comes in the family chat, not the wake that asked, so Butler finds the offer's `offer_id` with Family Calendar's `trip_offers` (3.2.2). Butler asks for the Trip Planner with no sample trip and a customise step that has Butler fill it from the offer once it is live (nothing else woke Butler when the app went live). A cancelled booking is never added to the trip. A stop's nights in `set_route` count from the day the journey to it leaves (a night train's night counts to the stop), Trip Planner 0.4.3.
