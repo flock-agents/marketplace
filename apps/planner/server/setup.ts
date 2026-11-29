@@ -2889,7 +2889,7 @@ export async function applySetup(deps: { db: Db; emit: Emit; model: ModelCall; p
     } else log(`dishes re-read: model ${r.code}: ${r.message.slice(0, 200)}`);
   }
   // J6: what the re-read still leaves out is logged, never a guessed row; and never a question either (spec 2026-11-29: the
-  // "You said '…': which meal is that?" question on sentence fragments is gone; the outline's read-back catches what is missing).
+  // "You said '…': which meal is that?" question on sentence fragments is gone; the first plan's feedback catches what is missing).
   for (const s of unwrittenNew(checked.read)) log(`dishes${uncitedAsked ? " re-read" : ""}: still not written down, nothing guessed: "${s}"`);
   // H6: a rule kept as a note for a field it lacks is re-read once from the rules part, naming what is missing; the re-read's
   // complete rules said in the same words stand in for it. Still incomplete: kept as a note, and logged.

@@ -19,9 +19,10 @@
 //   The order (spec 2026-11-29 "The flow"): the blocking questions are the four rounds (setupQuestions.ts ROUNDS), one topic
 //   each and one round at a time: cooking, who eats where, breakfast and lunch, dinner. Then the confirms (the open asks the
 //   update kept): one message of at most two, an allergy, a health need or a fast first,
-//   none at all when there are none; each handed out once (markAsked). Then the outline (outline.ts) with "anything special?";
-//   its yes (set_answered outline) is the first plan, in that turn. Setup is never done while an ask handed out has no reply or
-//   the outline is unanswered; once done it stays done (the update asks what comes after).
+//   none at all when there are none; each handed out once (markAsked). "Anything special?" (setupQuestions.ts SPECIAL_ID) is
+//   asked once among them, as an ask of its own that any reply closes; then the first plan. Nothing said or saved is read back
+//   (owner, 29 Nov): the plan is what the family checks. Setup is never done while an ask handed out has no reply; once done it
+//   stays done (the update asks what comes after).
 import type { Hono } from "hono";
 import { _settings } from "@flock/app-kit";
 import { and, eq, gt, isNotNull, ne } from "drizzle-orm";
@@ -30,13 +31,12 @@ import { APP_NAMES, type GroceryApp } from "./db/constants";
 import { addDays, todayStr } from "./dates";
 import { cookVisits, daysSaid, getHouse, houseView, isObject, list, refuse, writeRoutes, type Db, type Emit } from "./family";
 import { cookLine, daysOf, ruleSaid, withoutPlaceholders, type SetupState } from "./setup";
-import { AFTER_PLAN, IN_OUTLINE, OUTLINE_ID, QUESTIONS, ROUNDS, type Question } from "./setupQuestions";
+import { AFTER_PLAN, IN_SPECIAL, QUESTIONS, ROUNDS, SPECIAL_ID, type Question } from "./setupQuestions";
 import { commit, listLibrary, listRules, listSlotDays, listSlots, type Slot } from "./slotStore";
 import { describedPlates, isPlateGapId, plannedPlates, plateGap } from "./score/plates";
 import { getScoreProfile } from "./score/profileStore";
 import { listCooks, listProfiles } from "./profiles";
-import { asksOf, markAsked, patchUpdateState, updateState, type AskKind, type OpenAsk, type UpdateState } from "./updateState";
-import { readOutline } from "./outline";
+import { askKey, asksOf, markAsked, patchUpdateState, recordAsks, updateState, type AskKind, type OpenAsk, type UpdateState } from "./updateState";
 import { undecidedPeople } from "./mealRead";
 import { getRoles, hasRoles, rolesSaid, type HouseRoles } from "./roles";
 import { setupFocus } from "./setupFocus";
@@ -58,10 +58,8 @@ export type Gap = { id: string; ask: string; why: string; topic: Topic };
 export type Step =
   /** One round's questions; `ask`: the round's one question, when its questions merge into one (breakfast and lunch). */
   | { do: "ask"; ids: string[]; ask?: string }
-  /** The confirms after the rounds: at most CONFIRM_MAX, in one message. */
+  /** The confirms after the rounds: at most CONFIRM_MAX, with "anything special?" once, in one message. */
   | { do: "confirm"; asks: OpenAsk[] }
-  /** The outline with its question; updated: it changed since it was last shown (a correction). */
-  | { do: "outline"; text: string; updated: boolean }
   | { do: "first_plan"; from: string; days: number }
   | { do: "ask_feedback" }
   | { do: "plan_rest"; from: string; days: number }
@@ -121,7 +119,6 @@ export type Snapshot = {
   /** Boxes and own meals of children (childDiffers). */ childOwn: string[];
   planned: string[]; feedback: boolean;
   /** The open confirms the update kept (lane B's setup state `asks`); closed ones carry closed_at. */ asks: OpenAsk[];
-  /** The outline as it reads now (outline.ts), and whether it changed since it was last shown. */ outline?: { text: string; updated: boolean };
   /** When setup was first done: it stays done. */ doneAt?: string | null;
   /** Now, as an ISO time: when an ask handed out is still fresh (tests give it; else the clock). */ now?: string;
   /** The topics whose structured core is saved (the coverage map). */ structured?: string[];
@@ -195,7 +192,7 @@ function askOf(q: Question, s: Snapshot, heard?: string): string {
 /** What a question is about, for the checklist: its fills in plain words. */
 const WHAT: Record<string, string> = {
   pain: "The hardest part of meals", apps: "The grocery apps", mainApp: "The main grocery app", lunchWhere: "Weekday lunch: who has it at home, who carries it",
-  outline: "The meals read back, said right", cook: "The cook's meals and times", cookTime: "The cook's time", otherDays: "Who cooks on other days, and meals eaten out or ordered in",
+  special: "Anything someone doesn't eat, an allergy or a fasting day", cook: "The cook's meals and times", cookTime: "The cook's time", otherDays: "Who cooks on other days, and meals eaten out or ordered in",
   roles: "Who takes care of the cooking",
   childSame: "Whether the children eat the family's food", familyBreakfast: "The family's breakfasts", familyLunch: "The family's lunches",
   familyDinner: "The family's dinners", childMeals: "The children's own meals and boxes", differently: "Anyone who eats differently",
@@ -232,15 +229,24 @@ const connectDue = (s: Snapshot): boolean => s.apps.named.length > 0 && !s.apps.
 const groceryDone = (s: Snapshot): boolean => groceryAsked(s) && !connectDue(s);
 const unplanned = (s: Snapshot, start: string, n: number): string[] => Array.from({ length: n }, (_, i) => addDays(start, i)).filter((d) => !s.planned.includes(d));
 
-/** The outline answered (their yes) or left for now. */
-const outlineDone = (s: Snapshot): boolean => s.answered.includes(OUTLINE_ID) || s.skipped.includes(OUTLINE_ID);
-/** The round a question is in (0 to 3); -1: none (asked after, or as the outline's "anything special"). */
+/** "Anything special?" as an ask of its own (asked once, closed by any reply). */
+const SPECIAL_QUESTION = QUESTIONS.find((q) => q.id === SPECIAL_ID);
+export const SPECIAL_KEY = askKey("fallback", SPECIAL_ID);
+const specialAsk = (s: Snapshot): OpenAsk | undefined => s.asks.find((a) => a.key === SPECIAL_KEY);
+/** "Anything special?" answered (any reply closed it), set answered or skipped, or not a question of this setup. */
+const specialDone = (s: Snapshot): boolean => !SPECIAL_QUESTION || !!specialAsk(s)?.closed_at || s.answered.includes(SPECIAL_ID) || s.skipped.includes(SPECIAL_ID);
+/** The round a question is in (0 to 3); -1: none (asked after, or as "anything special"). */
 const roundOf = (id: string): number => ROUNDS.findIndex((r) => r.ids.includes(id));
 /** The confirms to hand out now: the update's open asks, ranked, at most CONFIRM_MAX. (The complete-plate question stays the
  *  meals' gap once the first plan exists, as before.) */
 function confirmsNow(s: Snapshot): OpenAsk[] {
   const now = s.now ?? new Date().toISOString();
-  return rankAsks(s.asks.filter((a) => toHand(a, now))).slice(0, CONFIRM_MAX);
+  const confirms = rankAsks(s.asks.filter((a) => a.key !== SPECIAL_KEY && toHand(a, now))).slice(0, CONFIRM_MAX);
+  // "Anything special?" last, once, before the first plan: never handed out yet, or only just now (the same turn reading the
+  // status twice). Once a plan is out, the family's feedback on it says what is special.
+  const special = specialAsk(s);
+  if (SPECIAL_QUESTION && !s.planned.length && !specialDone(s) && (!special || toHand(special, now))) confirms.push(special ?? { key: SPECIAL_KEY, text: SPECIAL_QUESTION.ask, kind: "fallback" });
+  return confirms;
 }
 
 /** The status from a snapshot: pure, for tests. */
@@ -255,9 +261,9 @@ export function setupStatus(s: Snapshot, today: string, questions: Question[] = 
     const after = AFTER_PLAN.has(q.id);
     if (after && !planned) continue;
     if (q.id === "orderFindings" && !s.apps.historyRead) continue;
-    // The outline is a step of its own (stepOf), never a gap; what it asks is done with it.
-    if (q.id === OUTLINE_ID) continue;
-    if (IN_OUTLINE.has(q.id) && outlineDone(s)) continue;
+    // "Anything special?" is asked with the confirms (confirmsNow), never a gap; what it asks is done with it.
+    if (q.id === SPECIAL_ID) continue;
+    if (IN_SPECIAL.has(q.id) && specialDone(s)) continue;
     if (done(q.id, s)) continue;
     const heard = s.heard[q.id] || undefined;
     const item: Missing = { id: q.id, what: WHAT[q.id] ?? q.id, critical: "blocks_first_task", ask: askOf(q, s, heard), ...(heard ? { heard: cut(heard, HEARD_MAX) } : {}) };
@@ -265,15 +271,15 @@ export function setupStatus(s: Snapshot, today: string, questions: Question[] = 
     else if (!firstPlan(q) || roundOf(q.id) < 0) other.push({ ...item, critical: "improves", ...(q.assume ? { default: q.assume } : {}) });
     else blocking.push(item);
   }
-  const coverage: Coverage[] = [...seen].filter((id) => id !== OUTLINE_ID).map((id) => questions.find((q) => q.id === id && holds(q.when, s))!).filter(Boolean)
+  const coverage: Coverage[] = [...seen].filter((id) => id !== SPECIAL_ID).map((id) => questions.find((q) => q.id === id && holds(q.when, s))!).filter(Boolean)
     .map((q) => ({ id: q.id, what: WHAT[q.id] ?? q.id, required: firstPlan(q) ? "first_plan" : "later", covered: coveredOf(q.id, s) }));
   // One round at a time, in the rounds' order: the first round with a question open is asked now, the others later.
   blocking.sort((a, b) => roundOf(a.id) - roundOf(b.id) || ROUNDS[roundOf(a.id)].ids.indexOf(a.id) - ROUNDS[roundOf(b.id)].ids.indexOf(b.id));
   const round = blocking.length ? roundOf(blocking[0].id) : -1;
   const now = blocking.filter((m) => roundOf(m.id) === round).slice(0, NOW_MAX);
   const confirms = confirmsNow(s);
-  // Before the first plan: the rounds, then the confirms, then the outline. A plan made already needs none of them first.
-  const ready = !blocking.length && (planned || (!confirms.length && outlineDone(s)));
+  // Before the first plan: the rounds, then the confirms with "anything special?". A plan made already needs none of them first.
+  const ready = !blocking.length && (planned || (!confirms.length && specialDone(s)));
   const stage = stageOf(s, ready, today);
   // The round's questions; the complete-plate question (only once a plan exists) after them, as before.
   const gaps: Gap[] = [...now.map((m) => ({ id: m.id, ask: m.ask ?? "", why: `${m.what}: needed for the first plan`, topic: topicOf(m.id) })),
@@ -290,8 +296,8 @@ function stageOf(s: Snapshot, ready: boolean, today: string): Stage {
   if (s.doneAt) return "done";
   if (start && daysBetween(start, today) >= SETUP_SETTLED_DAYS) return "done";
   if (!ready) return "asking";
-  // Never done while a confirm handed out has no reply, one is still to ask, or the outline is unanswered (A6).
-  const open = s.asks.some(waiting) || confirmsNow(s).length > 0 || !outlineDone(s);
+  // Never done while a confirm handed out has no reply or one is still to ask (A6).
+  const open = s.asks.some(waiting) || confirmsNow(s).length > 0;
   if (start && s.feedback && !unplanned(s, start, SETUP_PLAN_DAYS).length && groceryDone(s) && !open) return "done";
   if (!s.planned.includes(addDays(today, 1))) return "first_task";
   return "feedback";
@@ -305,10 +311,10 @@ function roundAsk(now: Missing[]): string | undefined {
 }
 
 function stepOf(s: Snapshot, stage: Stage, now: Missing[], confirms: OpenAsk[], today: string): Step | undefined {
-  const outline = (): Step => ({ do: "outline", text: s.outline?.text ?? "", updated: s.outline?.updated ?? false });
   if (stage === "asking") {
     if (now.length) { const ask = roundAsk(now); return { do: "ask", ids: now.map((m) => m.id), ...(ask ? { ask } : {}) }; }
-    return confirms.length ? { do: "confirm", asks: confirms } : outline();
+    // The confirms handed out wait for the family's reply: nothing more to ask meanwhile.
+    return confirms.length ? { do: "confirm", asks: confirms } : undefined;
   }
   if (stage === "first_task") return { do: "first_plan", from: addDays(today, 1), days: FIRST_PLAN_DAYS };
   if (stage === "done") return { do: "done" };
@@ -319,8 +325,7 @@ function stepOf(s: Snapshot, stage: Stage, now: Missing[], confirms: OpenAsk[], 
   if (gap.length) return { do: "plan_rest", from: gap[0], days: daysBetween(gap[0], addDays(s.planned[0], SETUP_PLAN_DAYS - 1)) + 1 };
   if (!groceryAsked(s)) return { do: "grocery_apps" };
   if (connectDue(s)) return { do: "connect_apps", apps: s.apps.named.map(appName) };
-  // A plan made before the outline was shown: it is shown now, before setup is done.
-  return outlineDone(s) ? undefined : outline();
+  return undefined;
 }
 
 /** The checklist's `next`: a step in the planner's own words (its UI and tests read it; the Butler reads the focus). */
@@ -328,7 +333,6 @@ function nextOf(step: Step): string {
   switch (step.do) {
     case "ask": return `Ask ${step.ids.length > 1 ? "these" : "this"} now (the gaps): ${step.ids.join(", ")}${step.ids.length > 1 ? ", the ones of one topic as one question" : ""}. After each reply, send their words to update with the setup chat; answered with nothing to save: set_answered { ids }; they skip it: set_answered { ids, skipped: true }`;
     case "confirm": return `Ask ${step.asks.length > 1 ? "these" : "this"} in one message: ${step.asks.map((a) => a.text).join(" / ")}`;
-    case "outline": return `Show the outline${step.updated ? " as it is now" : ""} and ask if anything is special or if it is right; on a yes, set_answered { ids: ["outline"] } and plan`;
     case "first_plan": return `Do the first task now, in this turn: plan (${step.days} days from tomorrow, ${step.from}); send its message as it is`;
     case "ask_feedback": return "Ask one question about the plan; send what they say to feedback, and send its message as it is";
     case "plan_rest": return `Plan the rest of the week: make_plan { from: "${step.from}", days: ${step.days} }`;
@@ -391,9 +395,8 @@ function openPlate(db: Db, slots: Slot[], closed: string[]): Gap | null {
   return plateGap([...describedPlates(slots), ...plannedPlates(days, slots, listLibrary(db))], getScoreProfile(db).plates, closed);
 }
 
-/** What the status keeps for itself between turns (house.update_state.setup_flow): the outline last shown and the one before it,
- *  and when setup was first done. */
-export type SetupFlow = { outline_shown?: string; outline_before?: string; done_at?: string };
+/** What the status keeps for itself between turns (house.update_state.setup_flow): when setup was first done. */
+export type SetupFlow = { done_at?: string };
 const flowOf = (h: { update_state: string | null }): SetupFlow => { const f = (updateState(h) as UpdateState & { setup_flow?: unknown }).setup_flow; return isObject(f) ? f as SetupFlow : {}; };
 function saveFlow(db: Db, patch: (f: SetupFlow) => SetupFlow): void {
   patchUpdateState(db, getHouse(db).id, (now) => ({ ...now, setup_flow: patch(flowOf({ update_state: JSON.stringify(now) })) }) as UpdateState, "app");
@@ -463,11 +466,9 @@ export function readSnapshot(db: Db, household: unknown, at?: Date): Snapshot {
     ...(profiled || rules.some((r) => !r.source) ? ["differently"] : []),
   ];
   const answered = list<string>(h.setup_answered), skipped = list<string>(h.setup_skipped);
-  const text = readOutline(db);
-  const updated = flow.outline_shown !== undefined && (flow.outline_shown !== text || flow.outline_before !== undefined);
   return { household: hh, facts, structured, mustsOpen: updateState(h).musts_open ?? [], undecided: undecidedPeople(db), roles, answered, skipped, heard, saved, apps: { named, connected: view.connected_apps, historyRead: Object.keys(view.history_synced).length > 0 },
     childOwn, planned, feedback: feedbackSince(db, firstAt), asks: asksOf(db), plate: openPlate(db, slots, [...answered, ...skipped]),
-    outline: { text, updated }, doneAt: flow.done_at ?? null, now: nowIso };
+    doneAt: flow.done_at ?? null, now: nowIso };
 }
 
 // ── The route ──
@@ -475,8 +476,12 @@ export function readSnapshot(db: Db, household: unknown, at?: Date): Snapshot {
 /** Records what a focus hands out (only a focus does: the checklist and the update's own status never do). */
 function handOut(db: Db, s: SetupStatus): void {
   const step = s.step;
-  if (step?.do === "confirm") markAsked(db, step.asks.map((a) => a.key));
-  if (step?.do === "outline") saveFlow(db, (f) => (f.outline_shown === step.text ? f : { ...f, outline_shown: step.text, ...(f.outline_shown !== undefined ? { outline_before: f.outline_shown } : {}) }));
+  if (step?.do === "confirm") {
+    // "Anything special?" is kept as an ask of its own the first time it is handed out, so any reply closes it.
+    const special = step.asks.find((a) => a.key === SPECIAL_KEY);
+    if (special && !asksOf(db).some((a) => a.key === SPECIAL_KEY)) recordAsks(db, [special]);
+    markAsked(db, step.asks.map((a) => a.key));
+  }
   if (s.stage === "done") saveFlow(db, (f) => (f.done_at ? f : { ...f, done_at: new Date().toISOString() }));
 }
 
@@ -485,8 +490,7 @@ export function mountSetupStatusRoute(hono: Hono<any>, db: Db, emit: Emit, opts:
   const clock = () => (opts.now ?? (() => new Date()))();
   const today = () => todayStr(clock());
   const checklist = async () => setupStatus(readSnapshot(db, opts.household ? await opts.household().catch(() => null) : null, clock()), today());
-  // The focus hands out this turn's step: the confirms it gives are asked (each once), the outline it shows is the one shown,
-  // and setup once done stays done.
+  // The focus hands out this turn's step: the confirms it gives are asked (each once), and setup once done stays done.
   const focus = async () => {
     const s = await checklist();
     handOut(db, s);

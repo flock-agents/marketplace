@@ -20,7 +20,7 @@ describe("the focus", () => {
     expect(f.focus).toContain("You mentioned ..., anything to add?");
     expect(f.focus).toContain("\"ok\", \"next\" or \"?\" means go on");
     expect(f.focus).toContain("Never repeat back");
-    // No gaps left: the status says what comes next (the confirms, the outline), never a plan straight away.
+    // No gaps left: the status says what comes next (the confirms with "anything special?"), never a plan straight away.
     expect(f.focus).toContain("When planner_update answers with no gaps left, call planner_status in this same turn and do what its focus says.");
     expect(f.focus).not.toContain("no gaps left, call planner_plan");
     // An update's message is sent first, word for word, then the Butler goes on (A5).
@@ -34,25 +34,17 @@ describe("the focus", () => {
     expect(f.focus).not.toContain("1. What did the family have for breakfast?");
   });
 
-  it("the confirms: these, at most two, in one message; an allergy, a health need or a fast needs their own clear answer", () => {
+  it("the confirms: these, in one message, nothing read back; an allergy, a health need or a fast needs their own clear answer", () => {
     const asks = [{ key: "allergy:Ishaan", text: "Do you cook everything without peanuts, or only Ishaan's food?", kind: "allergy" as const },
       { key: "box:Agastya", text: "Does Agastya carry a box to school, and what goes in it?", kind: "box" as const }];
     const f = setupFocus(status({ step: { do: "confirm", asks } }));
     expect(f.done).toBe(false);
-    expect(f.focus).toContain("Ask these, at most two, in one message:\n1. Do you cook everything without peanuts, or only Ishaan's food?\n2. Does Agastya carry a box to school, and what goes in it?");
+    expect(f.focus).toContain("nothing said or saved read back");
+    expect(f.focus).toContain("Ask these in one message:\n1. Do you cook everything without peanuts, or only Ishaan's food?\n2. Does Agastya carry a box to school, and what goes in it?");
     expect(f.focus).toContain("their own clear answer");
     expect(f.focus).toContain("planner_update { chat }");
     expect(f.focus).toContain("Never ask them again");
     expect(setupFocus(status({ step: { do: "confirm", asks: [asks[1]] } })).focus).toContain("Ask this in one message: Does Agastya carry a box to school, and what goes in it?");
-  });
-
-  it("the outline: shown as it is with anything special or is this right; a correction shows the updated one; a yes plans in that turn", () => {
-    const f = setupFocus(status({ step: { do: "outline", text: "Breakfast: poha or upma.", updated: false } }));
-    expect(f.focus).toContain("Send this outline as it is, in one message, with a few words of your own before it at most:\nBreakfast: poha or upma.\nAnything special, like something someone doesn't eat, an allergy or a fasting day? Or is this right?");
-    expect(f.focus).toContain("A reply that adds or corrects anything: planner_update { chat }, then planner_status in this same turn");
-    expect(f.focus).toContain(`Their yes (it is right, nothing special): planner_set_answered { ids: ["outline"] }, then planner_plan {} in this same turn`);
-    const again = setupFocus(status({ step: { do: "outline", text: "Breakfast: poha, upma or idli.", updated: true } })).focus;
-    expect(again).toContain("Send this updated outline as it is, in one message, with a few words of your own before it at most:\nBreakfast: poha, upma or idli.\nIs this right now?");
   });
 
   it("one question is asked as it is, not numbered; nothing saved says so", () => {

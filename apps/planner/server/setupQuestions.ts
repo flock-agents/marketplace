@@ -17,18 +17,19 @@ export const QUESTIONS: Question[] = ((manifest as { setup?: unknown[] }).setup 
 export const AFTER_PLAN = new Set(["apps", "mainApp", "connectLater", "orderFindings"]);
 /** The setup's rounds before the first plan (spec 2026-11-29 "The flow"), in order, one topic each: cooking (who cooks, the cook's
  *  meals and time, her days off, who takes care of the cooking), who eats where (weekday lunch, the children's food and box),
- *  breakfast and lunch with each box, then dinner. Then the confirms, then the outline (its "anything special" is where
- *  differently and ownDish are asked now). */
+ *  breakfast and lunch with each box, then dinner. Then the confirms, with "anything special?" asked among them once (where
+ *  differently and ownDish are asked now). Nothing said or saved is read back: the first plan is what the family checks. */
 export const ROUNDS: { name: string; ids: string[] }[] = [
   { name: "cooking", ids: ["cook", "otherDays", "roles"] },
   { name: "where", ids: ["lunchWhere", "childSame"] },
   { name: "breakfast and lunch", ids: ["familyBreakfast", "familyLunch", "childMeals"] },
   { name: "dinner", ids: ["familyDinner"] },
 ];
-/** The outline's question id: its yes is set_answered { ids: ["outline"] }. */
-export const OUTLINE_ID = "outline";
-/** Asked by the outline's "anything special": done once the outline is answered. */
-export const IN_OUTLINE = new Set(["differently", "ownDish"]);
+/** "Anything special?" (something someone doesn't eat, an allergy, a fasting day): asked once with the confirms, before the
+ *  first plan; any reply closes it. */
+export const SPECIAL_ID = "special";
+/** Asked by "anything special": done once it is answered. */
+export const IN_SPECIAL = new Set(["differently", "ownDish"]);
 /** Each question's topic phrases, in plain words: a Butler line with one of them, and a reply after it, asked the question in its
  *  own words. A line asking several at once ("breakfast, lunch and dinner?") asks each. */
 const TOPICS: Record<string, string[]> = {
@@ -41,7 +42,7 @@ const TOPICS: Record<string, string[]> = {
   childMeals: ["in the box", "school box", "on the plate"],
   ownDish: ["different dish", "food adjusted", "dish of their own"],
   differently: ["eat differently", "eats differently", "allergy", "allergies", "doesnt eat", "dont eat"],
-  outline: ["anything special", "is this right"],
+  special: ["anything special"],
   subscriptions: ["subscription", "delivered regularly", "milkman"], connectLater: ["sign in"], orderFindings: ["your orders", "anything off"],
 };
 const hasPhrase = (line: string, phrase: string) => ` ${line} `.includes(` ${phrase} `);

@@ -216,7 +216,7 @@ describe("the agent's interface", () => {
   const first = (id: string) => setup.find((q) => q.id === id)!;
   it("the meal questions are the contract's, in its order", () => {
     expect(askedIds()).toEqual(["pain", "apps", "mainApp", "lunchWhere", "cook", "cookTime", "otherDays", "roles", "childSame", "familyBreakfast", "familyLunch", "familyDinner",
-      "childMeals", "differently", "ownDish", "outline", "subscriptions", "connectLater", "orderFindings", "final"]);
+      "childMeals", "differently", "ownDish", "special", "subscriptions", "connectLater", "orderFindings", "final"]);
     for (const gone of ["people", "cookingDays", "kidsBreakfast", "kidsLunch", "kidsDinner", "adultsBreakfast", "adultsLunch", "adultsDinner", "diet", "elders", "rules", "orderIn"])
       expect(askedIds(), gone).not.toContain(gone);
     expect(first("pain").ask).toBe("What's the hardest part of meals for you? Or something else.");
@@ -258,8 +258,8 @@ describe("the agent's interface", () => {
     // Round one's "who takes care of the cooking": never who orders the groceries (A1).
     expect(first("roles").ask).toBe("Who takes care of the cooking, deciding what's made each day?");
     for (const q of setup) expect(`${q.ask} ${q.reask ?? ""}`, q.id).not.toMatch(/orders the groceries|buys the groceries/);
-    // Allergies, fasts and the rest are the outline's "anything special", after the four rounds (A1).
-    expect(first("outline").ask).toBe("Anything special, like something someone doesn't eat, an allergy or a fasting day? Or is this right?");
+    // Allergies, fasts and the rest are "anything special", asked with the confirms after the four rounds (A1); nothing read back.
+    expect(first("special").ask).toBe("Anything special, like something someone doesn't eat, an allergy or a fasting day?");
     for (const id of ["differently", "ownDish"]) expect(first(id).required, id).toBe("later");
     expect(first("childMeals").ask).toBe("What's on the plate for {{children}} at those meals, and what goes in the box?");
     expect(first("differently").ask).toBe("Does anyone eat differently: something they don't eat, an allergy, less spice or salt, a fasting day, or something extra on their plate?");

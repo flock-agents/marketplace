@@ -34,8 +34,8 @@ describe("status as Flock reads it", () => {
   it("act_now once the first plan is ready and not made; done once setup is finished", async () => {
     const k = await boot({ household: async () => FACTS, now: at });
     const house = (await k.owner("GET", "/api/setup/checklist")).body && k.rows("house")[0];
-    // Spec 2026-11-29: the outline's yes comes before the first plan.
-    const all = ["lunchWhere", "otherDays", "roles", "familyBreakfast", "familyLunch", "familyDinner", "differently", "outline", "apps"];
+    // Spec 2026-11-29 (owner): "anything special?" is answered before the first plan; nothing is read back.
+    const all = ["lunchWhere", "otherDays", "roles", "familyBreakfast", "familyLunch", "familyDinner", "differently", "special", "apps"];
     k.kit.sqlite.query("UPDATE house SET setup_answered = ? WHERE id = ?").run(JSON.stringify(all), house.id);
     const ready = await k.op("status", {});
     expect(ready).toMatchObject({ done: false, act_now: true });

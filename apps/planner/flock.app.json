@@ -422,16 +422,16 @@
       "core": "for each person whose needs differ: a dish of their own, or the family's food adjusted"
     },
     {
-      "id": "outline",
+      "id": "special",
       "fixed": true,
-      "ask": "Anything special, like something someone doesn't eat, an allergy or a fasting day? Or is this right?",
-      "reask": "Is anything different for someone at home, or is this right?",
+      "ask": "Anything special, like something someone doesn't eat, an allergy or a fasting day?",
+      "reask": "Is anything different for someone at home, like an allergy or a fasting day?",
       "fills": [
-        "outline:text"
+        "special:text"
       ],
-      "help": "outline: what they add to or correct in the meals read back to them (something someone doesn't eat, an allergy, a fasting day, a meal that is different), in their words, with who; \"\" when it is right.",
+      "help": "special: something someone doesn't eat, an allergy, a fasting day or a meal that is different, in their words, with who; \"\" for nothing.",
       "required": "first_plan",
-      "core": "the family says the meals read back are right"
+      "core": "asked once before the first plan: anything someone doesn't eat, an allergy or a fasting day"
     },
     {
       "id": "subscriptions",

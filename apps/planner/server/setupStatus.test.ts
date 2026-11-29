@@ -2,7 +2,7 @@
 // snapshot, and the route on a booted app with a fake model.
 import { describe, it, expect } from "bun:test";
 import { boot } from "./testkit";
-import { byTopic, holds, lunchKnown, setupStatus, statusHousehold, FIRST_PLAN_DAYS, NOW_MAX, type OpenAsk, type Snapshot } from "./setupStatus";
+import { byTopic, holds, lunchKnown, setupStatus, statusHousehold, FIRST_PLAN_DAYS, NOW_MAX, SPECIAL_KEY, type OpenAsk, type Snapshot } from "./setupStatus";
 import { askedIn, QUESTIONS } from "./setupQuestions";
 import { addDays } from "./dates";
 import { closeAsked } from "./updateState";
@@ -21,11 +21,13 @@ const snap = (over: Partial<Snapshot> = {}): Snapshot => ({ household: statusHou
 const checklist = async (k: Awaited<ReturnType<typeof boot>>): Promise<any> => (await k.owner("GET", "/api/setup/checklist")).body;
 const ids = (s: ReturnType<typeof setupStatus>, critical?: string) => s.missing.filter((m) => !critical || m.critical === critical).map((m) => m.id);
 
-// The setup's order (spec 2026-11-29 "The flow"): four rounds of one topic each, then the confirms, then the outline, then the
-// first plan. The questions a round has answered are done; the next round's come only then.
+// The setup's order (spec 2026-11-29 "The flow"; owner: nothing read back): four rounds of one topic each, then the confirms with
+// "anything special?" asked once among them, then the first plan. The questions a round has answered are done; the next round's come only then.
 const COOKING = ["cook", "otherDays", "roles"], WHERE = ["lunchWhere", "childSame"], DAYTIME = ["familyBreakfast", "familyLunch"], DINNER = ["familyDinner"];
 const ROUNDS_DONE = [...COOKING, ...WHERE, ...DAYTIME, ...DINNER];
-const READY = [...ROUNDS_DONE, "outline"];
+const READY = [...ROUNDS_DONE, "special"];
+/** "Anything special?" as the confirms carry it (never handed out yet). */
+const SPECIAL = { key: SPECIAL_KEY, text: "Anything special, like something someone doesn't eat, an allergy or a fasting day?", kind: "fallback" as const };
 const NOW = "2026-11-27T10:00:00.000Z";
 const ask = (key: string, kind: OpenAsk["kind"], over: Partial<OpenAsk> = {}): OpenAsk => ({ key, text: `${key}?`, kind, ...over });
 
@@ -41,7 +43,7 @@ describe("status from the planner's own questions", () => {
     expect(s.missing.find((m) => m.id === "cook")!.ask).toBe("Which meals does Lakshmi make, and when does she come?");
     expect(s.missing.find((m) => m.id === "roles")!.ask).toBe("Who takes care of the cooking, deciding what's made each day?");
     expect(s.next).toContain("cook, otherDays, roles");
-    // Allergies and the rest of "anyone eats differently" are the outline's "anything special", never a round's question.
+    // Allergies and the rest of "anyone eats differently" are "anything special", asked with the confirms, never a round's question.
     expect(s.gaps.map((g) => g.id)).not.toContain("differently");
     expect(ids(s, "blocks_first_task")).not.toContain("differently");
   });
@@ -86,10 +88,10 @@ describe("status from the planner's own questions", () => {
 
   it("a skipped question never blocks: later before the first plan, offered once more after it", () => {
     const rest = ROUNDS_DONE.filter((x) => x !== "childSame");
-    let s = setupStatus(snap({ answered: [...rest, "outline"], skipped: ["childSame"] }), TODAY);
+    let s = setupStatus(snap({ answered: [...rest, "special"], skipped: ["childSame"] }), TODAY);
     expect(s.ready).toBe(true);
     expect(s.missing.find((m) => m.id === "childSame")!.critical).toBe("later");
-    s = setupStatus(snap({ answered: [...rest, "outline"], skipped: ["childSame"], planned: [TODAY] }), TODAY);
+    s = setupStatus(snap({ answered: [...rest, "special"], skipped: ["childSame"], planned: [TODAY] }), TODAY);
     expect(s.missing[0]).toMatchObject({ id: "childSame", critical: "improves" });
   });
 
@@ -109,7 +111,7 @@ describe("status from the planner's own questions", () => {
     expect(holds("childDiffers", snap({ childOwn: ["Tara's lunch box"] }))).toBe(true);
   });
 
-  it("the rounds answered and the outline said right is ready: the first task, 3 days from tomorrow", () => {
+  it("the rounds and anything special answered is ready: the first task, 3 days from tomorrow", () => {
     const s = setupStatus(snap({ answered: READY }), TODAY);
     expect(s.ready).toBe(true);
     expect(s.stage).toBe("first_task");
@@ -117,7 +119,7 @@ describe("status from the planner's own questions", () => {
     expect(s.next).toContain(`plan (${FIRST_PLAN_DAYS} days from tomorrow, ${addDays(TODAY, 1)})`);
     expect(s.gaps).toEqual([]);
     expect(s.coverage.filter((c) => c.required === "first_plan").every((c) => c.covered === "answered")).toBe(true);
-    // The outline's "anything special" asked what differently and ownDish asked: done with it.
+    // "Anything special?" asked what differently and ownDish asked: done with it.
     for (const id of ["differently", "ownDish"]) expect(ids(s)).not.toContain(id);
   });
 
@@ -190,19 +192,19 @@ describe("the confirms, after the four rounds (step 5)", () => {
     expect(s.step).toEqual({ do: "ask", ids: WHERE });
   });
 
-  it("then one message of at most two, an allergy, a health need or a fast first", () => {
+  it("then one message of at most two, an allergy, a health need or a fast first, and \"anything special?\" last", () => {
     const asks = [ask("box:Tara", "box"), ask("word:kootu", "word"), ask("allergy:Ishaan", "allergy"), ask("fast:dad", "fast")];
     const s = setupStatus(snap({ answered: ROUNDS_DONE, asks, now: NOW }), TODAY);
     expect(s.stage).toBe("asking");
     expect(s.ready).toBe(false);
-    expect(s.step).toEqual({ do: "confirm", asks: [asks[2], asks[3]] });
+    expect(s.step).toEqual({ do: "confirm", asks: [asks[2], asks[3], SPECIAL] });
     expect(s.gaps).toEqual([]);
   });
 
   it("each asked once: one asked a while ago or closed is never handed out again; one just handed out is, until the reply", () => {
     const old = "2026-11-27T09:00:00.000Z", just = "2026-11-27T09:58:00.000Z";
     const asks = [ask("health:dad", "health", { asked_at: old }), ask("box:Tara", "box", { asked_at: old, closed_at: just }), ask("word:kootu", "word", { asked_at: just }), ask("plate:x", "plate")];
-    const s = setupStatus(snap({ answered: ROUNDS_DONE, asks, now: NOW }), TODAY);
+    const s = setupStatus(snap({ answered: READY, asks, now: NOW }), TODAY);
     expect(s.step).toEqual({ do: "confirm", asks: [asks[2], asks[3]] });
   });
 
@@ -212,26 +214,32 @@ describe("the confirms, after the four rounds (step 5)", () => {
     expect(setupStatus(snap({ answered: READY, planned: [TODAY], plate, now: NOW }), TODAY).gaps).toEqual([plate]);
   });
 
-  it("none: no message at all, straight to the outline", () => {
-    const s = setupStatus(snap({ answered: ROUNDS_DONE, outline: { text: "Breakfast: poha.", updated: false }, now: NOW }), TODAY);
-    expect(s.step).toEqual({ do: "outline", text: "Breakfast: poha.", updated: false });
+  it("none: \"anything special?\" alone, never a read-back of what is saved", () => {
+    const s = setupStatus(snap({ answered: ROUNDS_DONE, now: NOW }), TODAY);
+    expect(s.step).toEqual({ do: "confirm", asks: [SPECIAL] });
   });
 });
 
-describe("the outline (step 6)", () => {
-  it("shown once the rounds and confirms are done; after a correction, the updated one", () => {
-    expect(setupStatus(snap({ answered: ROUNDS_DONE, outline: { text: "Dinner: roti and sabzi.", updated: true } }), TODAY).step)
-      .toEqual({ do: "outline", text: "Dinner: roti and sabzi.", updated: true });
+describe("\"anything special?\", asked once with the confirms (owner: nothing read back)", () => {
+  it("handed out and waiting for the reply: nothing more to ask; any reply closes it and the first plan is next", () => {
+    const asked = { ...SPECIAL, asked_at: "2026-11-27T09:00:00.000Z" };
+    let s = setupStatus(snap({ answered: ROUNDS_DONE, asks: [asked], now: NOW }), TODAY);
+    expect(s.ready).toBe(false);
+    expect(s.step).toBeUndefined();
+    s = setupStatus(snap({ answered: ROUNDS_DONE, asks: [{ ...asked, closed_at: "2026-11-27T09:30:00.000Z" }], now: NOW }), TODAY);
+    expect(s.step?.do).toBe("first_plan");
   });
 
-  it("a confirm the outline's reply raises is asked first, then the outline again", () => {
-    const s = setupStatus(snap({ answered: ROUNDS_DONE, asks: [ask("allergy:Ishaan", "allergy")], outline: { text: "x", updated: true }, now: NOW }), TODAY);
-    expect(s.step?.do).toBe("confirm");
+  it("a confirm its reply raises (an allergy) is asked next, never \"anything special?\" again", () => {
+    const closed = { ...SPECIAL, asked_at: "2026-11-27T09:00:00.000Z", closed_at: "2026-11-27T09:30:00.000Z" };
+    const s = setupStatus(snap({ answered: ROUNDS_DONE, asks: [closed, ask("allergy:Ishaan", "allergy")], now: NOW }), TODAY);
+    expect(s.step).toEqual({ do: "confirm", asks: [ask("allergy:Ishaan", "allergy")] });
   });
 
-  it("their yes (answered) or leaving it (skipped): the first plan", () => {
+  it("answered or left for now with set_answered: the first plan; once a plan is out it is never asked", () => {
     expect(setupStatus(snap({ answered: READY }), TODAY).step?.do).toBe("first_plan");
-    expect(setupStatus(snap({ answered: ROUNDS_DONE, skipped: ["outline"] }), TODAY).step?.do).toBe("first_plan");
+    expect(setupStatus(snap({ answered: ROUNDS_DONE, skipped: ["special"] }), TODAY).step?.do).toBe("first_plan");
+    expect(setupStatus(snap({ answered: ROUNDS_DONE, planned: [TODAY], now: NOW }), TODAY).step?.do).not.toBe("confirm");
   });
 });
 
@@ -243,12 +251,6 @@ describe("setup is done only with nothing left open (A6)", () => {
     const s = setupStatus(snap({ ...all, answered: READY, asks: [ask("fast:dad", "fast", { asked_at: "2026-11-26T10:00:00.000Z" })] }), TODAY);
     expect(s.stage).toBe("feedback");
     expect(s.step).toBeUndefined();
-  });
-
-  it("not while the outline is unanswered: it is shown, even after a plan made before it", () => {
-    const s = setupStatus(snap({ ...all, answered: ROUNDS_DONE, outline: { text: "Lunch: dal rice.", updated: false } }), TODAY);
-    expect(s.stage).toBe("feedback");
-    expect(s.step).toEqual({ do: "outline", text: "Lunch: dal rice.", updated: false });
   });
 
   it("a confirm raised during the first week is asked by the status (the update hands none out during setup)", () => {
@@ -264,14 +266,14 @@ describe("setup is done only with nothing left open (A6)", () => {
 });
 
 describe("a dish of their own, for someone whose needs differ (one common menu by default)", () => {
-  it("asked by the outline's anything special, never as a round's question", () => {
+  it("asked by \"anything special?\", never as a round's question", () => {
     const s = setupStatus(snap({ undecided: ["Arjun", "Tara"], answered: ROUNDS_DONE, now: NOW }), TODAY);
-    expect(s.step?.do).toBe("outline");
+    expect(s.step).toEqual({ do: "confirm", asks: [SPECIAL] });
     expect(s.missing.find((m) => m.id === "ownDish")).toMatchObject({ critical: "improves",
       ask: "Is a different dish made for Arjun and Tara, or do they eat the family's food adjusted?" });
   });
 
-  it("done once nobody is undecided, or answered with set_answered, or the outline answered", () => {
+  it("done once nobody is undecided, or answered with set_answered, or \"anything special?\" answered", () => {
     expect(ids(setupStatus(snap({ undecided: [], answered: ROUNDS_DONE }), TODAY))).not.toContain("ownDish");
     expect(ids(setupStatus(snap({ undecided: ["Arjun"], answered: [...ROUNDS_DONE, "ownDish"] }), TODAY))).not.toContain("ownDish");
     expect(ids(setupStatus(snap({ undecided: ["Arjun"], answered: READY }), TODAY))).not.toContain("ownDish");
@@ -397,7 +399,7 @@ describe("the cook the waitlist ticked (A2)", () => {
   });
 });
 
-describe("the status route hands out the confirms and the outline", () => {
+describe("the status route hands out the confirms", () => {
   const at = () => new Date(`${TODAY}T10:00:00`);
   const seed = (k: Awaited<ReturnType<typeof boot>>, answered: string[], asks: OpenAsk[] = []) => {
     k.kit.sqlite.query("UPDATE house SET setup_answered = ?, setup_state = ?").run(JSON.stringify(answered), JSON.stringify({ asks }));
@@ -410,10 +412,10 @@ describe("the status route hands out the confirms and the outline", () => {
     seed(k, ROUNDS_DONE, [ask("box:Tara", "box", { text: "Does Tara carry a box to school, and what goes in it?" }), ask("allergy:Ishaan", "allergy", { text: "Do you cook everything without peanuts, or only Ishaan's food?" }), ask("word:kootu", "word")]);
     const f = await k.op("status", {});
     expect(f.done).toBe(false);
-    expect(f.focus).toContain("1. Do you cook everything without peanuts, or only Ishaan's food?\n2. Does Tara carry a box to school, and what goes in it?");
+    expect(f.focus).toContain("1. Do you cook everything without peanuts, or only Ishaan's food?\n2. Does Tara carry a box to school, and what goes in it?\n3. Anything special, like something someone doesn't eat, an allergy or a fasting day?");
     expect(f.focus).not.toContain("word:kootu?");
     const saved = asksSaved(k);
-    expect(saved.filter((a) => a.asked_at).map((a) => a.key)).toEqual(["box:Tara", "allergy:Ishaan"]);
+    expect(saved.filter((a) => a.asked_at).map((a) => a.key)).toEqual(["box:Tara", "allergy:Ishaan", SPECIAL_KEY]);
     // Read again in the same turn: the same two, not the next.
     expect((await k.op("status", {})).focus).toContain("Do you cook everything without peanuts");
     // The family replies (planner_update closes every ask asked before it): within the ten minutes they are not shown again;
@@ -425,20 +427,18 @@ describe("the status route hands out the confirms and the outline", () => {
     expect(next.focus).toContain("word:kootu?");
   });
 
-  it("the outline step: the outline as it is, its question, and on a yes the first plan in that turn", async () => {
+  it("no outline: the saved meals are never read back; \"anything special?\" is asked, and after any reply the first plan", async () => {
     const k = await boot({ household: async () => FACTS, now: at });
     await k.op("add_dish", { name: "Poha", slot: "Breakfast", quote: "poha" });
-    await k.op("add_dish", { name: "Upma", slot: "Breakfast", quote: "upma" });
     await checklist(k);
     seed(k, ROUNDS_DONE);
-    let f = await k.op("status", {});
-    expect(f.focus).toContain("Breakfast: poha or upma.\nAnything special, like something someone doesn't eat, an allergy or a fasting day? Or is this right?");
-    // A correction: the outline shown again, updated, with "Is this right now?".
-    await k.op("add_dish", { name: "Idli", slot: "Breakfast", quote: "idli too" });
-    f = await k.op("status", {});
-    expect(f.focus).toContain("Breakfast: one of idli, poha or upma.\nIs this right now?");
-    const r = await k.op("set_answered", { ids: ["outline"] });
-    expect(r.status.act_now).toBe(true);
-    expect(r.status.focus).toContain("Call planner_plan {} now");
+    const f = await k.op("status", {});
+    expect(f.focus).toContain("Ask this in one message: Anything special, like something someone doesn't eat, an allergy or a fasting day?");
+    expect(f.focus).not.toContain("Breakfast: poha");
+    expect(f.focus).not.toMatch(/outline|is this right/i);
+    closeAsked(k.kit.db, new Date().toISOString());
+    const r = await k.op("status", {});
+    expect(r.act_now).toBe(true);
+    expect(r.focus).toContain("Call planner_plan {} now");
   });
 });

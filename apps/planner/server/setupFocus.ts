@@ -2,7 +2,6 @@
 // act_now? }. `focus` is the whole instruction for this turn in plain text, written here: Flock adds it as it is and never
 // reads inside it. Built from the planner's own checklist (setupStatus.ts); pure, no model.
 import type { Gap, OpenAsk, SetupStatus, Step } from "./setupStatus";
-import { outlineMessage } from "./outline";
 
 export type SetupFocus = { done: boolean; focus: string; act_now?: true };
 
@@ -55,21 +54,12 @@ function askPart(gaps: Gap[], one?: string): string {
   return [`Ask next, as one natural question short enough for one voice note:`, ...asks.map((g, i) => `${i + 1}. ${g.ask} (id ${g.id})`)].join("\n");
 }
 
-/** The confirms after the rounds (spec "Confirms"): only these, at most two, in one message, each asked once. */
+/** The confirms after the rounds (spec "Confirms"): only these, "anything special?" among them, in one message, each asked once. */
 function confirmPart(asks: OpenAsk[]): string {
-  const list = asks.length === 1 ? `Ask this in one message: ${asks[0].text}` : [`Ask these, at most two, in one message:`, ...asks.map((a, i) => `${i + 1}. ${a.text}`)].join("\n");
+  const list = asks.length === 1 ? `Ask this in one message: ${asks[0].text}` : [`Ask these in one message:`, ...asks.map((a, i) => `${i + 1}. ${a.text}`)].join("\n");
   return [list,
-    "Ask them as worded, warmer if you like; nothing else in the message. An allergy, a health need or a fast needs their own clear answer: never take it as said.",
+    "Ask them as worded, warmer if you like; nothing else in the message, and nothing said or saved read back. An allergy, a health need or a fast needs their own clear answer: never take it as said.",
     "Their reply: planner_update { chat }, then planner_status in this same turn and do what its focus says. Any reply closes these, also \"I already told you\". Never ask them again.",
-  ].join("\n");
-}
-
-/** The outline (spec "The flow" 6): the saved meals read back; anything special or a correction is saved and the outline shown
- *  again; their yes is the first plan, in that turn. */
-function outlinePart(text: string, updated: boolean): string {
-  return [`Send this ${updated ? "updated " : ""}outline as it is, in one message, with a few words of your own before it at most:\n${outlineMessage(text, updated)}`,
-    "A reply that adds or corrects anything: planner_update { chat }, then planner_status in this same turn and do what its focus says (an allergy or a fast it raises is asked first, then the updated outline).",
-    `Their yes (it is right, nothing special): planner_set_answered { ids: ["outline"] }, then planner_plan {} in this same turn, and ${SEND_PLAN}.`,
   ].join("\n");
 }
 
@@ -78,8 +68,6 @@ function stepPart(step: Step | undefined, s: SetupStatus): string {
   switch (step?.do) {
     case "ask": return [askPart(s.gaps, step.ask), HOW_TO_ASK, AFTER_REPLY].join("\n\n");
     case "confirm": return [confirmPart(step.asks), HOW_TO_ASK].join("\n\n");
-    // The outline is the one message that reads back what is saved: HOW_TO_ASK's "never repeat back" is not for it.
-    case "outline": return outlinePart(step.text, step.updated);
     case "first_plan": return `Everything the first plan needs is known. Call planner_plan {} now, in this turn, without asking first, and ${SEND_PLAN}.`;
     case "ask_feedback": return `The first plan is with them. Ask one short question about it (what to swap, what they would like more of). Send what they say to planner_feedback { words, who } and send its message as it is.\n\n${HOW_TO_ASK}`;
     case "plan_rest": return `Plan the rest of the week now: planner_plan { from: "${step.from}", days: ${step.days} }, and ${SEND_PLAN}.`;

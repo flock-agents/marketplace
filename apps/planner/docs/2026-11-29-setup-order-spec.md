@@ -1,5 +1,9 @@
 # Meal Planner setup: question order, confirms, outline (2026-11-29)
 
+> Changed (owner, 29 Nov): no outline is shown. Nothing said or saved is read back; "Anything special, like something
+> someone doesn't eat, an allergy or a fasting day?" is asked once with the confirms (setupStatus.ts SPECIAL_ID), and the
+> first plan follows their reply. The rest of this spec stands.
+
 Owner-approved after the staging run on muse-glow-2882 (29 Nov, planner 4.3.0 = marketplace stage d70b18a). Evidence:
 the Butler's full turns with every setup-focus and tool input/output are in
 `/private/tmp/claude-502/-Users-shivashankar-Developer-flock/d995875a-5ce0-4fa4-b784-a88d3b35fcad/scratchpad/muse/turns.txt`
