@@ -1853,22 +1853,22 @@ describe("setup checks what a read left out (H1-H3)", () => {
     expect(lines.some((l) => l.includes("still not written down") && l.includes(variant))).toBe(true);
     expect(Object.keys(lib(out.k)).filter((x) => /paneer|egg/i.test(x))).toEqual([]);
   });
-  it("applySetup asks for a sentence the re-read still leaves out (J6)", async () => {
+  it("a sentence the re-read still leaves out is never a question (spec 2026-11-29: no \"You said '…'\" asks)", async () => {
     const out = await run({ dishes: puriDishes(false), often: puriOften, kinds: ownKinds }, puriTranscript);
     expect(out.f.of("dishes")).toHaveLength(2);
-    expect(out.r.asks).toContain(`You said '${variant}': which meal is that, and what's the dish?`);
+    expect(out.r.asks.some((a: string) => a.startsWith("You said '"))).toBe(false);
+    expect(out.r.said).not.toContain("You said '");
     expect(Object.keys(lib(out.k)).filter((x) => /paneer|egg/i.test(x))).toEqual([]);
   });
-  it("a correction asks only for the unwritten sentences of its new replies (J6)", async () => {
+  it("a correction's unwritten sentences are re-read, never asked (J6, spec 2026-11-29)", async () => {
     const f = iFake({ dishes: puriDishes(false), often: puriOften, kinds: ownKinds });
     const k = await boot({ model: f.model });
     const first = await k.op("apply_setup", { household: I_HOUSEHOLD, transcript: puriTranscript });
-    expect(first.asks).toContain(`You said '${variant}': which meal is that, and what's the dish?`);
+    expect(first.asks.some((a: string) => a.startsWith("You said '"))).toBe(false);
     const fresh = "pasta for dinner on some days";
     const r = await k.op("apply_setup", { household: I_HOUSEHOLD, transcript: [...puriTranscript, "Q: Anything else?", `A: ${fresh}.`] });
     expect(r.ok).toBe(true);
-    expect(r.asks).toContain(`You said '${fresh}': which meal is that, and what's the dish?`);
-    expect(r.asks).not.toContain(`You said '${variant}': which meal is that, and what's the dish?`);
+    expect(r.asks.some((a: string) => a.startsWith("You said '"))).toBe(false);
   });
   it("one dishes re-read only: an uncited sentence joins the re-read for a box the home re-read adds (fix 3)", async () => {
     const first = { ...noBoxDishes, library: [...noBoxDishes.library, ["Puri", "Lunch", puriSaid]] };
