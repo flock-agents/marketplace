@@ -404,6 +404,11 @@ export function knownBookingOf(item: ImportItem): KnownBooking {
 
 const normId = (s: string) => s.replace(/[^A-Za-z0-9]/g, "").toUpperCase();
 const codesOf = (words: readonly string[]) => words.filter((w) => !w.startsWith("#"));
+/** A flight or train code (6E-6404, AI 202, 06555): it repeats every day, so it is never a booking id, on either side of a
+ *  cancellation match (review, task 26 C1). The airline prefix has a letter, so a six-digit booking number stays an id. */
+const isServiceCode = (id: string) => /^(?:[A-Z]{2}|[A-Z]\d|\d[A-Z])[ -]?\d{3,4}$/i.test(id.trim()) || /^\d{4,5}$/.test(normId(id));
+/** The ids a booking or a cancellation can be matched on: PNR and booking-reference-shaped ones only. */
+const bookingIdsOf = (ids: readonly string[]) => ids.filter((id) => !isServiceCode(id)).map(normId);
 
 /** The known bookings, one entry per ref: a ref met twice (the ledger's and this run's item) is one booking, its ids and
  *  words merged (live 35871: the same ref counted as two bookings, so the cancellation cancelled none). */
@@ -444,8 +449,8 @@ export function cancellationsInMail(text: string, at?: string): Cancellation[] {
 /** Known bookings that are one booking: a single ref, or refs that all share an id with the first. */
 function oneBooking(hits: readonly KnownBooking[]): boolean {
   if (hits.length <= 1) return true;
-  const first = new Set(hits[0]!.match.map(normId));
-  return hits.every((k) => k.date === hits[0]!.date && k.match.some((m) => first.has(normId(m))));
+  const first = new Set(bookingIdsOf(hits[0]!.match));
+  return hits.every((k) => k.date === hits[0]!.date && bookingIdsOf(k.match).some((m) => first.has(m)));
 }
 
 export interface CancelPlan { items: ImportItem[]; unmatched: Cancellation[]; ambiguous: Array<{ cancel: Cancellation; refs: string[] }> }
@@ -462,8 +467,8 @@ export function planCancellations(cancels: readonly Cancellation[], knownIn: rea
     // task 26: "IndiGo flight 6E-6404 on 10 Dec has been cancelled" took the family's 4 Dec 6E-6404 off), so it counts only
     // with the same date, on the route path below.
     const services = new Set(bookingWords(about).filter((w) => w.startsWith("#")).map((w) => normId(w.slice(1))));
-    const ids = new Set(referenceNumbersIn(about).map(normId).filter((id) => !services.has(id)));
-    let hits = ids.size ? known.filter((k) => k.match.some((m) => ids.has(normId(m)))) : [];
+    const ids = new Set(bookingIdsOf(referenceNumbersIn(about)).filter((id) => !services.has(id)));
+    let hits = ids.size ? known.filter((k) => bookingIdsOf(k.match).some((m) => ids.has(m))) : [];
     const date = c.fact.when?.date;
     // Only a family cancellation falls back to the route: a "personal" one (the model's word for the person's own ticket, or
     // for something that is not the family's at all) cancels a family booking only by an id it names (review Q1).

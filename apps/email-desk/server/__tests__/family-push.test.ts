@@ -689,6 +689,22 @@ describe("cancellations: a flight number is no booking id; partial or changed is
     expect(fromFact("IndiGo flight 6E-6404 on 04 Dec 2026 has been cancelled.", "2026-12-04")).toEqual([flight.ref]);
   });
 
+  test("C1 re-review: a flight or train code is never a booking id, on the cancellation or the ledger side", () => {
+    const otherPnr = "Your IndiGo booking ZZZ999 (6E-6404, 10 Dec) was cancelled successfully";
+    const noPnr = "Your 6E-6404 BLR-HYD booking on 10 Dec has been cancelled";
+    expect(cancelsOf(otherPnr)).toEqual([]);
+    expect(cancelsOf(noPnr)).toEqual([]);
+    expect(fromFact(otherPnr, "2026-12-10", "personal")).toEqual([]);
+    expect(fromFact(noPnr, "2026-12-10", "personal")).toEqual([]);
+    expect(fromFact(otherPnr, null)).toEqual([]);
+    expect(fromFact(noPnr, null)).toEqual([]);
+    // A bare train number is no booking id either.
+    expect(planCancellations(cancellationsInMail("Your booking 06555 has been cancelled.", "2026-11-30T10:00:00Z"), known).items).toEqual([]);
+    // The flight's own PNR still cancels it; Kollam's IRCTC mail still cancels Kollam.
+    expect(cancelsOf("Your IndiGo booking CY7L7M (6E-6404, 4 Dec) was cancelled successfully")).toEqual([flight.ref]);
+    expect(cancelsOf("We wish to inform you that your ticket against PNR Number: 2222222222 has been cancelled successfully as per your request.")).toEqual([kollam.ref]);
+  });
+
   test("I1: a partial cancellation or a modified booking cancels nothing", () => {
     expect(cancelsOf("We wish to inform you that your ticket against PNR No. 2222222222 has been partially cancelled as per your request.")).toEqual([]);
     expect(cancelsOf("Your ticket against PNR 2222222222 has been cancelled for passenger 2 as per your request.")).toEqual([]);
