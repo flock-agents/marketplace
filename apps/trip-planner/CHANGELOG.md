@@ -2,7 +2,6 @@
 
 ## 0.7.1
 
-- **A setup question is asked once until someone replies** (6b sims s4: Varkala's four questions went out in two Butler messages in a row). `status` remembers what it last handed Butler with the setup's saved state: a later turn with the same asks and nothing saved since gets them as waiting ("Already asked in this chat, and nobody has replied since: …"), with nothing to ask. Any save (a reply Butler takes) opens them again; a read again within the same turn still gets the asks; a save's own `setup_now` only looks.
 - **The group's lines reach the group** (Task 13; found live in the sims). The setup's "Options for … are on the trip now." and `booking_changed`'s cancel, "now leaves" and "on the trip now" lines are said in the app's own chat with `platform.chat.say` (Flock Task 12, SDK 0.8.0): the exact line, no model call, plain on WhatsApp. The tell-person intent had run in its own session and only became an owner notification. It is now the fallback when chat.say is missing (an older SDK) or answers not ok, logged.
 - The manifest declares `"chat": { "say": true, "placement": "side" }` (the chat panel's placement is kept beside it). The once and one-line-per-push guards are as before.
 - A new train taken from the family's mail lands its departure on its leg (and its arrival when known, or from its arrival-day item), so the trip's dates follow it (sims s7c).

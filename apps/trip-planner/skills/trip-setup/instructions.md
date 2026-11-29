@@ -13,8 +13,7 @@ trip needs no from). Say in one line that the trip's dashboard is coming; Flock 
 
 ### Every setup turn
 
-`status` gives this turn's `focus`: the known items to ask back, then the questions still open. Follow it. `done: true`: the setup is finished. When it says what it holds was already asked and nobody has
-replied since, ask none of it again; save the reply when one comes.
+`status` gives this turn's `focus`: the known items to ask back, then the questions still open. Follow it. `done: true`: the setup is finished.
 
 ### What you already know
 
