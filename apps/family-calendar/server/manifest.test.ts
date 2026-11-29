@@ -20,7 +20,7 @@ const desc = (name: string) => operations.find((o) => o.name === name)!.descript
 describe("the agent's interface", () => {
   it("declares guide, add_events, import_events, plan_done, brief and get_events, each with a handler, and says what each takes", () => {
     expect(operations.map((o) => o.name).sort()).toEqual([...OPERATION_NAMES].sort());
-    expect(OPERATION_NAMES).toEqual(["guide", "add_events", "import_events", "plan_done", "brief", "get_events", "trip_offer_answer", "trip_offer_events"]);
+    expect(OPERATION_NAMES).toEqual(["guide", "add_events", "import_events", "plan_done", "brief", "get_events", "trip_offer_answer", "trip_offer_events", "trip_offers"]);
     const handlers = agentOps(() => null as any, () => null as any);
     for (const o of operations) { expect(o.description, o.name).toContain("{"); expect(typeof handlers[o.name], o.name).toBe("function"); }
   });
@@ -40,6 +40,8 @@ describe("the agent's interface", () => {
     for (const f of ["offer_id", "match", "start_time", "location", "sources"]) expect(desc("trip_offer_events"), f).toContain(f);
     expect(FIELDS_SECTION).toContain("- trip_offer_answer { offer_id, answer: yes | no }");
     expect(FIELDS_SECTION).toContain("- trip_offer_events { offer_id }");
+    for (const f of ["offer_id", "asked", "yes", "line"]) expect(desc("trip_offers"), f).toContain(f);
+    expect(FIELDS_SECTION).toContain("- trip_offers {}");
   });
 
   it("an operation refuses a field it does not take, with its field list", async () => {

@@ -1,5 +1,10 @@
 # Changelog
 
+## 3.2.2
+
+- `trip_offers {}`: the offers the family was asked about (asked or yes), each with its `offer_id`, line and dates, so an answer given in the family group (not in the wake that asked) finds its offer. Live: Butler sent the offers from the routine's own run, then could not answer them from the group.
+- `trip_offer_events` also gives the trip's active travel that came after the ask (within the grouping days of the offer's dates, in no offer and no trip): the train back, a stay booked later. A cancelled booking is never in it.
+
 ## 3.2.1
 
 - **Plan-prep never posts.** Its run ends with exactly `NOTHING_NEW` (Flock's quiet reply), so no "Planned 1 event: ..." line reaches the family's chat; the steps reach the to-do list on their own. Trip-offer's reply is only its offer lines and their answers, never a word about the run.

@@ -192,6 +192,32 @@ describe("trip-offer", () => {
     expect(byTitle["Stay at Taj Fort Aguada"]).toBeNull();
   });
 
+  it("trip_offer_events also gives the trip's travel that came after the ask (the train back), never a cancelled one", async () => {
+    const k = await offered();
+    await k.run(); // asked: later travel of this trip no longer joins the offer
+    await k.op("import_events", { source: "email:shiva", label: "Shiva's email", items: [
+      { ref: "t2", title: "Train to Bengaluru", date: "2027-01-17", start_time: "21:00", match: ["PNR4411"] },
+      { ref: "t0", title: "Train to Goa", date: "2027-01-13", cancelled: true },
+      { ref: "far", title: "Flight to Delhi", date: "2027-02-10" }] });
+    let plan: any = null;
+    await planPrep(k.cal, async (_m, d) => { plan = d; return { ok: true }; });
+    if (plan) await k.op("plan_done", { planId: plan.planId, events: plan.events.map((e: any) => ({ event: e.ref, type: "journey", steps: [] })) });
+    expect(JSON.parse(k.rows("trip_offers")[0].event_ids)).toHaveLength(2);
+    const r = await k.op("trip_offer_events", { offer_id: k.offerId });
+    expect(r.events.map((e: any) => [e.title, e.status])).toEqual([
+      ["Stay at Taj Fort Aguada", "active"], ["Flight to Goa, IndiGo 6E 512", "active"], ["Train to Bengaluru", "active"]]);
+  });
+
+  it("trip_offers lists the offers the family was asked about, with their ids, so an answer in another chat finds its offer", async () => {
+    const k = await offered();
+    expect((await k.op("trip_offers", {})).offers).toEqual([]); // due, not yet asked
+    await k.run();
+    expect((await k.op("trip_offers", {})).offers).toEqual([{ offer_id: k.offerId, state: "asked", line: LINE, first_date: "2027-01-14", last_date: "2027-01-17" }]);
+    await k.op("trip_offer_answer", { offer_id: k.offerId, answer: "yes" });
+    expect((await k.op("trip_offers", {})).offers.map((o: any) => o.state)).toEqual(["yes"]);
+    expect(await k.op("trip_offers", { offer_id: "x" })).toMatchObject({ code: "APP_REFUSED" });
+  });
+
   it("trip_offer_events answers the offer's events with times, places and their sources' match ids", async () => {
     const k = await offered();
     const r = await k.op("trip_offer_events", { offer_id: k.offerId });

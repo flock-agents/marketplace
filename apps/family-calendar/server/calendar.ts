@@ -855,6 +855,13 @@ export function tripOfferAnswer(cal: Cal, p: Record<string, unknown>): { offer_i
   return { offer_id: o.id, state: p.answer };
 }
 
+/** The offers the family was asked about (asked, or answered yes), with their ids: the answer may come in another chat than
+ *  the wake that asked, and `trip_offer_answer` and `trip_offer_events` take the id. */
+export function tripOffers(cal: Cal) {
+  const rows = cal.kit.sqlite.query("SELECT * FROM trip_offers WHERE state IN ('asked', 'yes') ORDER BY first_date, rowid").all() as TripOfferRow[];
+  return { offers: rows.map((o) => ({ offer_id: o.id, state: o.state, line: o.title_line, first_date: o.first_date, last_date: o.last_date })) };
+}
+
 export const TRIP_OFFER_EVENTS_FIELDS = ["offer_id"];
 /** The offer's events, to build the trip from: times, places, type, and each source with its match ids (PNR, flight number). */
 export function tripOfferEvents(cal: Cal, p: Record<string, unknown>) {
@@ -864,7 +871,15 @@ export function tripOfferEvents(cal: Cal, p: Record<string, unknown>) {
   const types = typesOf(sqlite);
   let ids: string[] = [];
   try { ids = JSON.parse(o.event_ids); } catch { /* none */ }
-  const list = ids.map((id) => db.select().from(events).where(eq(events.id, id)).get()).filter((e): e is EventRow => !!e);
+  const own = ids.map((id) => db.select().from(events).where(eq(events.id, id)).get()).filter((e): e is EventRow => !!e);
+  // Travel that came after the family was asked never joins the offer (markTripOffers), but it is this trip: active travel
+  // within the grouping days of the offer's dates, in no offer and no trip, comes with it (the train back, a stay booked later).
+  const offered = new Set((sqlite.query("SELECT event_ids FROM trip_offers").all() as { event_ids: string }[]).flatMap((r) => idsOf(r.event_ids)));
+  const tripSourced = new Set(db.select().from(event_sources).all().filter((s) => s.source.startsWith("trip:")).map((s) => s.event_id));
+  const span: [string, string] = [addDays(o.first_date, -TRIP_GROUP_DAYS), addDays(o.last_date, TRIP_GROUP_DAYS)];
+  const later = db.select().from(events).all().filter((e) => !offered.has(e.id) && !tripSourced.has(e.id) && TRAVEL_TYPES.has(types[e.id])
+    && e.status !== "cancelled" && overlaps(e, span));
+  const list = [...own, ...later].sort(byStart);
   return {
     offer_id: o.id, state: o.state, line: o.title_line,
     events: list.map((e) => ({

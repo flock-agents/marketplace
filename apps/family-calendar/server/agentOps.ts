@@ -7,7 +7,7 @@ import type { OpHandler } from "@flock/app-sdk";
 import guide from "./agent-guide.md" with { type: "text" };
 import { EVENT_FIELDS, MEMBER_FIELDS } from "./events";
 import { GET_EVENTS_FIELDS, getEvents } from "./getEvents";
-import { BRIEF_FIELDS, IMPORT_FIELDS, ITEM_FIELDS, PLAN_DONE_FIELDS, STEP_FIELDS, TRIP_OFFER_ANSWER_FIELDS, TRIP_OFFER_EVENTS_FIELDS, brief, importEvents, planDone,
+import { BRIEF_FIELDS, IMPORT_FIELDS, ITEM_FIELDS, PLAN_DONE_FIELDS, STEP_FIELDS, TRIP_OFFER_ANSWER_FIELDS, TRIP_OFFER_EVENTS_FIELDS, tripOffers, brief, importEvents, planDone,
   tripOfferAnswer, tripOfferEvents, type Cal } from "./calendar";
 
 /** Each operation's fields, exactly as its route reads them. A field outside the list is refused with the list, so a guessed
@@ -21,6 +21,7 @@ export const FIELDS: Record<string, { fields: string[]; need?: string[] }> = {
   get_events: { fields: GET_EVENTS_FIELDS, need: ["from", "to"] },
   trip_offer_answer: { fields: TRIP_OFFER_ANSWER_FIELDS, need: ["offer_id", "answer"] },
   trip_offer_events: { fields: TRIP_OFFER_EVENTS_FIELDS, need: ["offer_id"] },
+  trip_offers: { fields: [] },
 };
 
 /** How alike two names are: shared words count most, then the edit distance between them. Lower is closer. */
@@ -65,7 +66,8 @@ export const FIELDS_SECTION = ["## Operations and their fields (exactly these; n
   "- get_events { from: YYYY-MM-DD, to: YYYY-MM-DD } (read only, at most 62 days)",
   `- import_events { source, label?, items: [{ ${ITEM_FIELDS.map((k) => (["ref", "title", "date"].includes(k) ? k : `${k}?`)).join(", ")} }] } (Flock's own harvest calls this one, not you)`,
   "- trip_offer_answer { offer_id, answer: yes | no } (once per offer, from a trip-offer wake)",
-  "- trip_offer_events { offer_id } (read only)"].join("\n");
+  "- trip_offer_events { offer_id } (read only)",
+  "- trip_offers {} (read only: the offers the family was asked about, with their offer_id)"].join("\n");
 
 /** The operation names, for the manifest test: every declared operation has a handler. */
 export const OPERATION_NAMES = Object.keys(FIELDS);
@@ -92,5 +94,6 @@ export function agentOps(hono: () => Hono<any>, cal: () => Omit<Cal, "platform">
     get_events: async (payload) => checkFields("get_events", payload ?? {}) ?? getEvents(cal().kit.db, payload ?? {}),
     trip_offer_answer: async (payload, ctx) => checkFields("trip_offer_answer", payload ?? {}) ?? tripOfferAnswer(withFlock(ctx), payload ?? {}),
     trip_offer_events: async (payload, ctx) => checkFields("trip_offer_events", payload ?? {}) ?? tripOfferEvents(withFlock(ctx), payload ?? {}),
+    trip_offers: async (payload, ctx) => checkFields("trip_offers", payload ?? {}) ?? tripOffers(withFlock(ctx)),
   };
 }
