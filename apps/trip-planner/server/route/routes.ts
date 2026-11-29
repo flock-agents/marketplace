@@ -520,10 +520,13 @@ export function routeRoutes(hono: Hono<any>, kit: Kit, deps: RouteDeps = {}) {
     recordAsk(kit, SETUP_FIND, { said: false, code_done: false }, now(), "app");
     later((async () => {
       const track: Promise<unknown>[] = [];
-      await find({}, "app", track);
+      const r = await find({}, "app", track);
       await Promise.all(track);
       const f = setupFind();
-      if (f) recordAsk(kit, SETUP_FIND, { ...f, code_done: true }, now(), "app");
+      // A setup that left nothing to find (every leg and stay booked) has nothing to tell: its line is spent, so a later find
+      // (a cancelled booking's) never says it.
+      const started = ((r?.body as { rows?: { ok?: boolean }[] } | undefined)?.rows ?? []).some((x) => x.ok !== false);
+      if (f) recordAsk(kit, SETUP_FIND, { ...f, code_done: true, ...(started ? {} : { said: true }) }, now(), "app");
       await tellSetupFind();
     })());
   };

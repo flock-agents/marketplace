@@ -13,6 +13,7 @@
 
 Needs Flock's receive call (Task 10: `receives` in the installed package's manifest); an older Flock never calls it.
 
+- **A setup with nothing to find has no line to say later** (Task 6b sim, round 2: Varkala closed its setup with every row booked; after a cancellation's find landed a train, the group also got the setup's "Options for 1 journey are on the trip now." after the cancellation's own line). A setup's find that started no row marks its line spent.
 - **A start a year gone is refused as the wrong year** (Task 6b sim, round 2: "15 to 18 January" said on 30 Nov 2026 was saved as 2026-01-15). `set_brief` refuses a start date 300 or more days gone and names the year it falls next, so the agent saves it again.
 - **A leg the family takes by train gets no flight cards** (Task 6b sim: Coorg "by train" showed flights on both legs, from the find-options job). The job's payload says `ways` (`["train"]`, or the leg's own train/bus/ferry mode), and a flight a job sends back for such a leg is dropped in code. With flights wanted, or nothing said, every kind still comes through.
 - **A booking's cancellation, change or new booking reaches the trip, in code** (owner 2026-11-29: "any event should sort of propagate to the appropriate action to the live apps"). The manifest declares `"receives": { "op": "booking_changed", "kinds": ["event"] }`, so Flock posts an Email Desk push's items to the new op `booking_changed`, which answers `{ taken, ignored }`. No model call is made, and nothing wakes the agent for an item it ignores.

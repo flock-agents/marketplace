@@ -364,6 +364,26 @@ describe("the setup's end", () => {
     expect(told[0].payload.text).not.toMatch(/https?:|open the app/i);
   });
 
+  it("6b: a setup's find with nothing to find tells nobody, and a later find (a cancelled leg's) never says the setup's line", async () => {
+    // Task 6b sim (s7a, round 2): Varkala closed its setup with every row booked; a cancel's find later landed a train and the
+    // group got the setup's "Options for 1 journey are on the trip now." after the cancel's own line.
+    const t = await open();
+    const rows = (await t.route()).rows.filter((r) => r.type === "leg" || r.type === "stop");
+    for (const r of rows) t.set(r.id, { status: "done", booking_id: `b-${r.id}` });
+    await t.ops.setup_confirm({ keys: ["where", "when", "who", "from", "stay", "fare", "musts", "sites"] }, t.ctx);
+    await t.settled();
+    expect(t.searches).toEqual([]);
+    const leg = rows.find((r) => r.type === "leg")!;
+    t.set(leg.id, { status: "todo", booking_id: null, mode: "train" });
+    await t.ops.find({ row_id: leg.id }, t.ctx);
+    await t.settled();
+    const train = { kind: "train", name: "Netravati Express", offer: { url: "https://irctc.example/1", price_total: 2400, site: "irctc" },
+      trip: { number: "16345", carrier: "IR", from: "SBC", to: "MAO", depart_at: "2026-10-28T06:00", arrive_at: "2026-10-28T17:00", stops: 5, duration_min: 660 } };
+    const r = await t.ops.add_candidates({ row_id: leg.id, for_dates: "2026-10-28", items: [train] }, t.ctx) as any;
+    expect(r.ok).toBe(true);
+    expect(t.sent.filter((x) => x.name === "tell-person")).toEqual([]);
+  });
+
   it("C1: the group's count is the rows with cards: a stay whose every option was dropped is not counted", async () => {
     const t = await boot({ hotels: (b: any) => ({ options: [{ name: `Dull Inn ${b.location}`, rating_tier: b.location === "Goa" ? "fair" : "great", offers: [{ seller: "Booking.com", total_price: 9000, url: `https://booking.example/${b.location}` }] }] }) });
     await t.ops.set_route({ ...EUROPE, travellers: { adults: 2, children_ages: [6] } } as any, t.ctx);
