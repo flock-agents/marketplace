@@ -37,6 +37,7 @@ import { messageFingerprint } from "../lib/message-fingerprint";
 import { noteHandoverFingerprints, wasHandedOver } from "./seen";
 import { mailDeletedAt } from "../mail-data";
 import { closeIfRepliedInGmail } from "../replied-in-gmail";
+import { rereadThreads } from "./booking-reread";
 
 /** The read turn's consumer name: Flock's lease and its logs say who holds the mailbox. */
 export const HARVEST_CONSUMER = "email-desk:harvest";
@@ -153,6 +154,8 @@ export interface KeptMail {
   from: string;
   /** A thread the booking lookback found (its failed extraction counts against its rows: markLookbackExtractFailed). */
   lookback?: true;
+  /** A thread of the one-off booking re-read (booking-reread.ts): extracted for facts only, its to-dos were made before. */
+  reread?: true;
   /** The newest message's To addresses, comma-separated; "" when the read did not say. */
   to: string;
   /** The newest kept message's time, ISO. */
@@ -704,6 +707,7 @@ async function gatherUnderTurn(
   // effort like the sent read: a failed search is logged and the run goes on; a refusal of the mailbox stops the run.
   // Threads an earlier lookback found and no run has read yet stay the lookback's (pendingLookbackThreads).
   const lookbackThreads = pendingLookbackThreads(db, accountId, now);
+  const rereading = rereadThreads(db, accountId);
   if (opts.lookback) {
     const found = await gmail("searchEmails", { query: bookingLookbackQuery(opts.lookback.days), maxResults: opts.lookback.maxThreads }, LIST_TIMEOUT_MS);
     const foundStop = stopReason(found);
@@ -874,8 +878,9 @@ async function gatherUnderTurn(
       ...(recipients.some((r) => r.to || r.cc) ? { recipients } : {}),
       mailboxKind,
       ...(lookbackThreads.has(block.key) ? { lookback: true as const } : {}),
+      ...(rereading.has(block.key) ? { reread: true as const } : {}),
       // An old booking the lookback found is read for memory and the calendar, never offered for a reply.
-      draftEligible: !isSentRow(newestRow) && !(lookbackThreads.has(block.key) && newestRow.ts < openCutoff)
+      draftEligible: !isSentRow(newestRow) && !(lookbackThreads.has(block.key) && newestRow.ts < openCutoff) && !rereading.has(block.key)
         && draftEligible(thread, mailbox, Boolean(unsubscribeLink), !!ownDraft.get(accountId, block.key)),
     });
   }

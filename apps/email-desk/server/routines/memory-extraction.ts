@@ -152,6 +152,12 @@ export function keptToItem(k: KeptMail, owner: { email: string | null }, openTas
   };
   if (participants.length > 0) item.participants = participants;
   if (messages.length > 0) item.messages = messages;
+  // The one-off booking re-read (booking-reread.ts): facts only. Its to-dos were made by the first read; asked again, Flock
+  // would mint the ones already done a second time.
+  if (k.reread) {
+    item.hints = { extractTasks: false };
+    context.tasksOff = "booking_reread";
+  }
   return item;
 }
 

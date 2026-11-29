@@ -25,6 +25,7 @@ import { getStore } from "./store";
 import { GMAIL_SOURCE, MEMORY_CONSUMER } from "./journal";
 import { lastHarvestKey } from "./platform-ops";
 import { bookingLookbackOwed, runBookingLookback, runFirstRead } from "./routines/memory-extraction";
+import { prepareBookingReread, takeRereadFlag } from "./routines/booking-reread";
 import { runVoiceCrawl, whenVoiceSettles } from "./voice/crawl";
 import { routineCtxFor } from "./routine-ctx";
 import { noteTickCadence } from "./routines/harvest-schedule";
@@ -235,11 +236,17 @@ export function createEmailDeskHooks(deps: LifecycleDeps = {}): AppLifecycleHook
         : all;
       const owed: Mailbox[] = [];
       const lookbackOwed: Mailbox[] = [];
+      // The one-off booking re-read the controller asked for with the flag file (routines/booking-reread.ts).
+      const reread = takeRereadFlag(ctx.platform.dataDir);
       for (const m of wanted) {
         if (busy(m.accountId)) continue;
         if (isInitialized(db, m.accountId, now())) {
           // Already read (a moved db, or a finished sequence): not read again from scratch. The row says done.
           await report(ctx.platform, m.accountId, { status: "done", phase: "drafting", doneLabel: SETUP_DONE_LABEL });
+          if (reread) {
+            const threads = prepareBookingReread(db, m.accountId, now());
+            log(`[email-desk] initialize: booking re-read for ${m.accountId.slice(0, 8)} ${threads ? `= ${threads.length} thread(s), read by the next Build memory run` : "was done before"}`);
+          }
           if (!lookingBack.has(m.accountId) && bookingLookbackOwed(m.accountId, now())) lookbackOwed.push(m);
           continue;
         }

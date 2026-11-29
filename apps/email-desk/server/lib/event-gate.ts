@@ -2,7 +2,7 @@
 // owner-local date, YYYY-MM-DD, supplied by the caller). The family push (family/push.ts factItem) gates a family fact the
 // way Calendar Desk gates an event, and reads the owner-local date and time the gate gives. Flock gates the facts it hands
 // back too (memory.extract `family.blocks`); the app gates again because it needs the gate's date and time, not only its yes.
-// Unrated facts (salience null) never qualify.
+// Unrated facts (salience null) never qualify, except a booked journey or stay (dateRole travel), which has no salience floor.
 import type { ExtractedFactWire } from "@flock/app-sdk";
 
 export const EVENT_SALIENCE_FLOOR = 0.6; // owner-approved 2026-10-05 (eval 34/37 both runs; junk <= 0.5)
@@ -102,7 +102,11 @@ export function qualifiesAsEvent(
   if (!f.dateRole) return { ok: false, reason: "no-role" };
   if (date < today) return { ok: false, reason: "past" };
   if (dayNumber(date) > dayNumber(today) + EVENT_HORIZON_DAYS) return { ok: false, reason: "beyond-horizon" };
-  if (f.salience === null || f.salience === undefined) return { ok: false, reason: "unrated" };
-  if (f.salience < EVENT_SALIENCE_FLOOR) return { ok: false, reason: "low-salience" };
+  // A BOOKED JOURNEY OR STAY HAS NO SALIENCE FLOOR (owner, 2026-11-29): a family's hotel stay was rated 0.4 in one run and 0.95
+  // in another, and a trip that is booked is on the family's calendar either way. Every other rule above still applies.
+  if (f.dateRole !== "travel") {
+    if (f.salience === null || f.salience === undefined) return { ok: false, reason: "unrated" };
+    if (f.salience < EVENT_SALIENCE_FLOOR) return { ok: false, reason: "low-salience" };
+  }
   return { ok: true, date, time };
 }

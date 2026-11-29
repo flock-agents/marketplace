@@ -9,6 +9,7 @@ import {
   bookingLookbackQuery, pendingLookbackThreads, LOOKBACK_THREAD_LIFE_MS, type GatherResult,
 } from "../routines/gather";
 import { runMemoryExtraction, runFirstRead, runBookingLookback, bookingLookbackDone } from "../routines/memory-extraction";
+import { prepareBookingReread, bookingRereadDone, rereadThreads } from "../routines/booking-reread";
 import { THREAD_BODY_SEPARATOR } from "../lib/thread-format";
 import { markHandedOver, wasHandedOver } from "../routines/seen";
 import { getCursor, setCursor, GMAIL_SOURCE } from "../journal";
@@ -800,5 +801,94 @@ describe("the lookback's hold on a thread ends", () => {
     freshDb();
     const looking = await gatherNewMail(fake({ mailbox: "me@acme.com", inbox, lookback: [] }).ctx, ACCOUNT, { maxThreads: 500, lookback: BOOKING_LOOKBACK });
     expect(looking.kept).toHaveLength(105);
+  });
+});
+
+// Task 20 (3a): a one-off re-read of the booking threads, so a trip Flock filed as states is read again with the fixed Flock,
+// and nothing the first read made (a to-do, a family item) is made twice.
+describe("the one-off booking re-read", () => {
+  const DAY = 24 * 60;
+  const today = new Date().toLocaleDateString("en-CA");
+  const inDays = (n: number) => { const d = new Date(`${today}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+  const TRIP = inDays(26);
+  const train: Mail = { threadId: "t-train", from: "Rail Tickets <ticketadmin@rail.example>", subject: "Booking Confirmation on Rail, Train: 01234",
+    body: `Booking confirmed. PNR 1234567890. Train 01234 departs City A ${TRIP} 22:00.`, minutesAgo: 30 * DAY, to: ["family.home@gmail.com"] };
+  const chat: Mail = { threadId: "t-chat", from: "Meera <meera.k@gmail.com>", subject: "Sunday?", body: "Coming over on Sunday?", minutesAgo: 60, to: ["family.home@gmail.com"] };
+  const journey = (kind: "state" | "event") => ({
+    content: `Asha has a confirmed train booking (PNR 1234567890) from City A to City B on ${TRIP}, departing 22:00.`, kind, salience: 0.95,
+    dateRole: "travel", audience: "family", category: "fact", domain: "travel", relationships: [], scope: "wiki", validFrom: null, validUntil: null,
+    entities: [{ name: "Train to City B", type: "event" }], when: { date: TRIP, time: "22:00" },
+  });
+  const TODO = { title: "Save the train ticket screenshot", detail: null, due: TRIP, audience: "family" };
+
+  /** Flock as it answers: the first read (old Flock) files the journey as a state and holds its to-do; a re-read item asks for
+   *  facts only, and the fixed Flock files the journey as an event. */
+  function flock(state: { items: any[]; imports: any[]; published: any[]; fixed: boolean }) {
+    return {
+      memory: { extract: async (batch: any[]) => {
+        state.items.push(...batch);
+        const item = batch[0];
+        const blocks = item.id === "t-train" ? [{
+          blockId: "t-train", facts: [journey(state.fixed ? "event" : "state")], factIds: ["f-1"], prevRef: null,
+          heldTasks: item.hints?.extractTasks === false ? [] : [TODO],
+          ctx: { threadKey: "t-train", messageId: null, mailDate: new Date().toISOString(), sender: "ticketadmin@rail.example" },
+        }] : [];
+        return { ok: true, data: { ok: true, processedItems: 1, failedItems: 0, deferredItems: 0, family: { blocks } } };
+      } },
+      family: {
+        targets: async () => ({ ok: true, data: { appIds: ["family-calendar"] } }),
+        importEvents: async (p: any) => { state.imports.push(p); return { ok: true, data: { answer: { results: p.items.map((i: any) => ({ ref: i.ref, id: "e", result: "added" })) } } }; },
+        household: async () => ({ ok: true, data: { names: ["Asha"] } }),
+      },
+      tasks: { publish: async (t: any) => { state.published.push(t); return { ok: true, data: {} }; }, list: async () => ({ ok: true, data: { tasks: [] } }), withdraw: async () => ({ ok: true, data: undefined }) },
+      identity: { names: async () => ({ ok: true, data: { names: ["Asha"] } }) },
+    };
+  }
+  const todosIn = (state: { imports: any[]; published: any[] }) =>
+    state.imports.flatMap((p) => p.items.flatMap((i: any) => (i.todos ?? []).map((t: any) => t.title))).concat(state.published.map((t) => t.title));
+
+  test("re-reading a thread whose to-dos were already made makes none again; its journey, now an event, is pushed", async () => {
+    const state = { items: [] as any[], imports: [] as any[], published: [] as any[], fixed: false };
+    // The first read: the journey is a state (not pushed); its to-do becomes a deadline of its own on the trip's day.
+    const first = fake({ mailbox: "family.home@gmail.com", inbox: [chat], lookback: [train], platformExtra: flock(state) });
+    await runFirstRead(first.ctx, ACCOUNT, "family.home@gmail.com");
+    expect(todosIn(state)).toEqual([TODO.title]);
+    expect(state.imports).toHaveLength(1);
+    expect(state.imports[0].items.map((i: any) => [i.ref, i.kind])).toEqual([[`gmail-thread:t-train#${TRIP}`, "deadline"]]);
+    expect(stateOf("t-train")?.state).toBe("extracted");
+
+    // The re-read, once Flock is fixed.
+    state.fixed = true;
+    expect(prepareBookingReread(db, ACCOUNT)).toEqual(["t-train"]);
+    expect(stateOf("t-train")).toEqual({ state: "pending", reason: "booking_reread" });
+    expect(stateOf("t-chat")?.state).toBe("extracted");
+    expect((db.query("SELECT COUNT(*) AS n FROM extracted_messages WHERE thread_key = 't-train'").get() as { n: number }).n).toBe(0);
+
+    const routine = fake({ mailbox: "family.home@gmail.com", inbox: [], lookback: [train], platformExtra: flock(state) });
+    await runMemoryExtraction(routine.ctx, { ensureVoice: async () => {} });
+    // One more item, for the train only, asking Flock for facts only; read whole, nothing marked already read.
+    const again = state.items.slice(2);
+    expect(again.map((i) => i.id)).toEqual(["t-train"]);
+    expect(again[0].hints).toEqual({ extractTasks: false });
+    expect(again[0].context.tasksOff).toBe("booking_reread");
+    expect(again[0].text).not.toContain("[EARLIER");
+    // The journey is pushed under the first read's ref (Family Calendar updates that item); no to-do made twice.
+    expect(state.imports).toHaveLength(2);
+    expect(state.imports[1].items).toHaveLength(1);
+    expect(state.imports[1].items[0]).toMatchObject({ ref: `gmail-thread:t-train#${TRIP}`, kind: "event", start_time: "22:00" });
+    expect(state.imports[1].items[0].todos).toBeUndefined();
+    expect(todosIn(state)).toEqual([TODO.title]);
+    expect(stateOf("t-train")?.state).toBe("extracted");
+    expect([...rereadThreads(db, ACCOUNT)]).toEqual([]);
+  });
+
+  test("once per mailbox; threads found by the lookback or a booking subject in the journal, nothing else", async () => {
+    const memory = { memory: { extract: async () => ({ ok: true, data: { ok: true, processedItems: 1, failedItems: 0, deferredItems: 0 } }) } };
+    const old: Mail = { ...train, threadId: "t-old", minutesAgo: 200 * DAY };
+    await runFirstRead(fake({ mailbox: "family.home@gmail.com", inbox: [chat, { ...train, threadId: "t-inbox-booking", minutesAgo: 3 * DAY }, old], platformExtra: memory }).ctx, ACCOUNT, "family.home@gmail.com");
+    // No lookback ran: the booking in the inbox is found by its subject; the chat and the 200-day-old booking are not.
+    expect(prepareBookingReread(db, ACCOUNT)).toEqual(["t-inbox-booking"]);
+    expect(bookingRereadDone(db, ACCOUNT)).toBe(true);
+    expect(prepareBookingReread(db, ACCOUNT)).toBeNull();
   });
 });

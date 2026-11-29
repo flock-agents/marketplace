@@ -19,6 +19,8 @@ import {
 } from "../lifecycle";
 import { runFirstRead, FIRST_READ_WINDOW, bookingLookbackKey, recordLookbackTry, _setLogForTesting } from "../routines/memory-extraction";
 import { BOOKING_LOOKBACK } from "../routines/gather";
+import { bookingRereadKey, BOOKING_REREAD_FLAG } from "../routines/booking-reread";
+import { existsSync, writeFileSync } from "fs";
 import { removalRoutes, BUSY_REFUSAL } from "../removal";
 import { MAIL_DELETED_AT_KEY, SEQUENCE_STALL_MS, mailDeletedAt } from "../mail-data";
 import { beginWork, workInProgress, trackedRoutine, _resetWorkForTesting } from "../activity";
@@ -645,5 +647,25 @@ describe("tick: the booking lookback for a mailbox read before it", () => {
     await settle();
     expect(events).toContain(`read ${A1}`);
     expect(lookbacks).toEqual([]);
+  });
+});
+
+// Task 20 (3a): the controller asks for the one-off booking re-read with a flag file in the app's data dir; Flock asks the app
+// to initialize on every start, and initialize takes the flag.
+describe("initialize: the one-off booking re-read", () => {
+  test("the flag file starts the re-read once per already-read mailbox and is taken; without it nothing happens", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "email-desk-reread-"));
+    const p = { ...platform([A1]), dataDir: dir };
+    const { h } = hooks({}, p);
+    db.run("INSERT INTO lifecycle_state (account_id, stage, started_at, finished_at, outcome, last_progress_at, updated_at) VALUES (?, 'sequence', 1, 1, 'done', 1, 1)", [A1]);
+    await h.initialize!({ reason: "onboarding", platform: p });
+    expect(db.query("SELECT 1 FROM app_meta WHERE key = ?").get(bookingRereadKey(A1))).toBeNull();
+
+    writeFileSync(join(dir, BOOKING_REREAD_FLAG), "");
+    await h.initialize!({ reason: "onboarding", platform: p });
+    expect(existsSync(join(dir, BOOKING_REREAD_FLAG))).toBe(false);
+    expect(db.query("SELECT 1 FROM app_meta WHERE key = ?").get(bookingRereadKey(A1))).not.toBeNull();
+    // No first read again.
+    expect(events).toEqual([]);
   });
 });
