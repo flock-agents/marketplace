@@ -99,6 +99,6 @@ describe("the owner's family run, planned again", () => {
   it("All week: one short line for the house and each person or group", async () => {
     const { r } = await after();
     const line = (r.message as string).split("\n").find((l) => l.startsWith("All week:"))!;
-    expect(line).toBe("All week: less oil; Yogesh and Kritika: extra protein like paneer or dal on the side; Evani: more ghee");
+    expect(line).toBe("All week: Yogesh and Kritika: extra protein like paneer or dal on the side. Evani: more ghee. Less oil.");
   });
 });

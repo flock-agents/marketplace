@@ -8,7 +8,9 @@ import { STOCK_OPTIONS, stockBlock } from "./messages";
 
 const MON = "2026-11-23", TUE = "2026-11-24";
 
-const EVENING_SAMPLE = `Tomorrow: poha · rajma chawal, bhindi
+const EVENING_SAMPLE = `Tomorrow:
+Breakfast: poha
+Lunch: rajma chawal, bhindi
 Do you have rajma and bhindi?
 
 I've added curd and bread to your cart.
@@ -124,7 +126,7 @@ describe("the reminder", () => {
     k.clock(23, 19);
     const evening = await k.reminder("evening");
     expect(evening.added).toEqual([]);
-    expect(evening.text.split("\n").slice(0, 4)).toEqual(["Tomorrow: poha · rajma chawal, bhindi", "Do you have rajma and bhindi?", "", "Your cart: curd and bread."]);
+    expect(evening.text.split("\n").slice(0, 6)).toEqual(["Tomorrow:", "Breakfast: poha", "Lunch: rajma chawal, bhindi", "Do you have rajma and bhindi?", "", "Your cart: curd and bread."]);
   });
 
   it("monthly and everyday items are never asked as ingredients; subscribed items never anywhere", async () => {
@@ -273,7 +275,7 @@ describe("the reminder", () => {
     // Nothing was asked, so nothing counted.
     expect(item(k, "atta").asks_unanswered).toBe(0);
     expect(r.text).toBe([
-      "Tomorrow: poha · rajma chawal, bhindi",
+      "Tomorrow:", "Breakfast: poha", "Lunch: rajma chawal, bhindi",
       "Do you have rajma and bhindi?",
       "",
       "I've ordered curd, bread, atta and toor dal on Zepto."].join("\n"));
@@ -442,7 +444,7 @@ describe("the reminder", () => {
     // No meals are set up here, so the meal is said as planned ("Lunch"); a main meal set up is said in lower case.
     const r = await k.reminder("evening");
     expect(r.prep).toEqual([{ dish: "Rajma", meal: "Lunch", prep: "soak_overnight" }]);
-    expect(r.text.split("\n").slice(0, 3)).toEqual(["Tomorrow: poha · Rajma", "Tonight: soak the rajma for Lunch tomorrow.", "Do you have rajma?"]);
+    expect(r.text.split("\n").slice(0, 5)).toEqual(["Tomorrow:", "Breakfast: poha", "Lunch: Rajma", "Tonight: soak the rajma for Lunch tomorrow.", "Do you have rajma?"]);
     k.clock(24, 15);
     expect((await k.reminder("afternoon")).prep).toEqual([]);
   });

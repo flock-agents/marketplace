@@ -72,6 +72,20 @@ function buildIndex(c: Catalog): Index {
 }
 const ix = (): Index => (index ??= buildIndex(CATALOG));
 
+/** Words that count what follows them ("two rotis", "3 idlis", "one burger"). */
+const COUNT_WORDS = ["one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "half"];
+const isCount = (w: string) => COUNT_WORDS.includes(w) || /^\d+$/.test(w);
+/** One of a counted word ("rotis": roti, "dosas": dosa, "sandwiches": sandwich). */
+export const singleWord = (w: string): string => (w.endsWith("es") && w.length > 4 && !matchDish(w.slice(0, -1)) && matchDish(w.slice(0, -2)) ? w.slice(0, -2) : w.endsWith("s") && w.length > 3 ? w.slice(0, -1) : w);
+/** The words a line counts, each as one ("Ankita takes, uh, two rotis": roti; "dad: one burger": burger); none without a count. */
+export function countedWords(quote: string): string[] {
+  const ws = quote.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean), out: string[] = [];
+  for (let i = 0; i < ws.length - 1; i++) if (isCount(ws[i]) && !isCount(ws[i + 1]) && ws[i + 1].length > 2) out.push(singleWord(ws[i + 1]));
+  return [...new Set(out)];
+}
+/** Does a line count anything at all. */
+export const saysCount = (quote: string): boolean => quote.toLowerCase().split(/[^a-z0-9]+/).some(isCount);
+
 /** Match a family's words for a dish ("aloo gobi", "poriyal", "idlis") to the catalog: an item first, then a sub-kind, then a
  *  kind, each by its name or other names, as said or as a singular. Null when nothing matches, or when the words name more than
  *  one place at the level that matched ("shaak" is both a dry and a gravy vegetable): those are left to the model. */

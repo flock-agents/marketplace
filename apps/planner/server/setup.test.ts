@@ -4,7 +4,7 @@
 import { describe, it, expect } from "bun:test";
 import { boot } from "./testkit";
 import { saysNoEggs, bareOf, codePlace, cuisinesOf, regionalFor, kitchenLine, needsNamed, placeOf, wordOf, KINDS_SYSTEM, type Place } from "./setup";
-import { keptOften, swapItems } from "./setup";
+import { keptOften, swapItems, saysCookGone, saysDislike, sameNameSpelt, setupAsk, roleOf, whoAsk, allergyAsk, fastingAsk, kindsAsk, DISHES_ASK } from "./setup";
 import { dishKey } from "./dishText";
 import { checkRead, diffSetup, frequencyText, familyLines, familySentences, frequencyOf, householdOf, lunchLine, personOf, plainWords, quoteHasHowOften, readOf, resolveSlot,
   ruleSaid, saidByFamily, savedOf, transcriptLines, homeViolations, swapOnly, uncited, mergeDishes, kindsRead, kindsAsk, DISHES_ASK, SETUP_PARTS, SETUP_SYSTEM, CONTAINS_BATCH, daysOf, clockOf, itemWord, allergyAsk, answeredIn, mealOf, type Saved, type SetupRead, type ReadRule } from "./setup";
@@ -87,10 +87,10 @@ const OFTEN = {
     ["Poriyal", "Ishaan's tiffin", "beans poriyal", "", "", "Mon-Fri"]],                                                       // the tiffin's own days: dropped
 };
 
-type Part = "home" | "rules" | "dishes" | "often" | "meals" | "contains" | "lint" | "kinds";
+type Part = "home" | "rules" | "dishes" | "often" | "meals" | "contains" | "lint" | "kinds" | "swaps";
 const partOf = (req: ModelRequest): Part => {
   const p = req.purpose ?? "";
-  return /kinds/.test(p) ? "kinds" : /contains/.test(p) ? "contains" : /lint/.test(p) ? "lint" : /often/.test(p) ? "often" : /rules/.test(p) ? "rules" : /dishes/.test(p) ? "dishes" : /the meals/.test(p) ? "meals" : "home";
+  return /swaps/.test(p) ? "swaps" : /kinds/.test(p) ? "kinds" : /contains/.test(p) ? "contains" : /lint/.test(p) ? "lint" : /often/.test(p) ? "often" : /rules/.test(p) ? "rules" : /dishes/.test(p) ? "dishes" : /the meals/.test(p) ? "meals" : "home";
 };
 const isResult = (v: unknown): v is ModelResult => !!v && typeof v === "object" && "ok" in (v as object);
 /** Every dish's contains: true for the tags in `has`, false for the rest asked. */
@@ -109,7 +109,7 @@ const mealsOfPlates = (dishes: unknown) => ({ meals: ((dishes as { plates?: stri
  *  read gives the dishes answer's plates. */
 function fake(over: Partial<Record<Part, unknown>> = {}) {
   const dishesOf = (req: ModelRequest, n: number) => (typeof over.dishes === "function" ? over.dishes(req, n) : over.dishes);
-  const answers: Record<Part, unknown> = { home: HOME, rules: RULES, dishes: DISHES, often: OFTEN,
+  const answers: Record<Part, unknown> = { swaps: { swaps: [] }, home: HOME, rules: RULES, dishes: DISHES, often: OFTEN,
     meals: over.dishes && !over.meals ? async (req: ModelRequest, n: number) => mealsOfPlates(await dishesOf(req, n)) : MEALS, contains: containsOf({ Rice: ["white_rice"], "Lemon rice": ["white_rice"], Curd: ["dairy"] }),
     lint: { dishes: [{ name: "Rajma", often: "twice", frequency: "2/week" }] }, kinds: { dishes: [] }, ...over };
   const asked: ModelRequest[] = [];
@@ -160,7 +160,7 @@ describe("apply_setup v2: the model reads, code checks and writes", () => {
     expect(fam.rules.find((x: any) => x.slots?.includes("Ishaan's tiffin")).items).toEqual(["nuts"]);
     expect(r.dropped.join("\n")).toContain("no onion garlic on Tuesdays");
     expect(r.dropped.join("\n")).toContain("a hard rule holds every time");
-    expect(r.asks).toEqual(["Who is Ravi? I don't have them among the people at home.", "What does Padma eat on the Monday fast?", "Does Kiran take lunch from home to the office?"]);
+    expect(r.asks).toEqual(["Just to check: who is Ravi to you, and is that the right spelling?", "What does Padma eat on the Monday fast?", "Does Kiran take lunch from home to the office?"]);
     // Library: days backed by a day word kept, unbacked dropped; the lint re-read the count; daily kept; contains read.
     const book = lib(k);
     // Lemon rice is a catalog item: its contents are the catalog's (peanuts, so nuts too), not asked of the model.
@@ -213,10 +213,10 @@ describe("apply_setup v2: the model reads, code checks and writes", () => {
       "Each day: Breakfast, Lunch and Dinner, plus Ishaan's tiffin Mon–Fri for Ishaan, Evening snack and Padma's dinner for Padma at dinner.",
       "Weekday lunch is for Nisha and Padma; Kiran's at the office; Ishaan takes lunch to school.",
       "Sunday lunch is eaten out.",
-      "Food rules:\n- Everyone: vegetarian; no nuts at Ishaan's tiffin\n- Padma: no sugar; fasts on Mondays at breakfast and lunch; millets in place of white rice, 2–3 times a week; no white rice at dinner",
+      "Food rules:\n- Everyone: vegetarian; no nuts at Ishaan's tiffin\n- Padma: no sugar; fasts on Mondays at breakfast and lunch; millets in place of white rice, sometimes; no white rice at dinner",
       "Your usual meals:\n- Breakfast: sambar\n- Ishaan's tiffin: poriyal\n- Lunch: rice, sambar, beans poriyal and curd; or rice and rajma (twice a week); or lemon rice (on Fridays)\n- Padma's dinner: phulka",
       "Your kitchen: South Indian. Tell me if that's not right.",
-      "Who is Ravi? I don't have them among the people at home.",
+      "Just to check: who is Ravi to you, and is that the right spelling?",
       "What does Padma eat on the Monday fast?",
       "Does Kiran take lunch from home to the office?",
     ].join("\n"));
@@ -280,7 +280,7 @@ describe("apply_setup v2: the model reads, code checks and writes", () => {
     expect(fam.slots.find((s: any) => s.name === "Lunch").templates[0].parts).toContainEqual({ kind: "Rice curry", sub: "Sambar", words: "sambar" });
     expect(k.rows("library").some((d) => d.name === "Salad" || d.name === "Sambar")).toBe(false);
     expect(r.said).toBe(["Removed Evening snack.", "Changed: Rajma at lunch, on Sundays.",
-      "Lunch: rice, sambar, beans poriyal and curd; or rice and rajma (on Sundays); or lemon rice (on Fridays).", "Who is Ravi? I don't have them among the people at home.", "What does Padma eat on the Monday fast?", "Anything else to change?"].join("\n"));
+      "Lunch: rice, sambar, beans poriyal and curd; or rice and rajma (on Sundays); or lemon rice (on Fridays).", "Just to check: who is Ravi to you, and is that the right spelling?", "What does Padma eat on the Monday fast?", "Anything else to change?"].join("\n"));
     expect(JSON.parse(k.rows("house")[0].setup_state).weekday_lunch).toEqual([{ person: "Kiran", lunch: "carries", quote: "Kiran takes lunch from home" }]);
   });
 
@@ -417,7 +417,7 @@ describe("apply_setup v2: the model reads, code checks and writes", () => {
     expect(r.said).toContain(DISHES_ASK);
   });
 
-  it("only a name said: nothing read back as said, no default cook, meals or people; the dishes question is an ask (real run, 27 Nov)", async () => {
+  it("only a name said: nothing read back as said, no default cook, meals or people, no dishes question before any meal is told", async () => {
     const SHIVA = { "household.people": [{ name: "Shiva", relation: "self", group: "adult" }], "household.speaker": "Shiva" };
     const T = ["Q: Should I call you Shiva?", "A: Yeah Shiva is fine. Let's start with meals planning"];
     const f = fake({ home: { slots: [{ name: "Breakfast", kind: "main" }, { name: "Lunch", kind: "main" }, { name: "Dinner", kind: "main" }] },
@@ -426,7 +426,8 @@ describe("apply_setup v2: the model reads, code checks and writes", () => {
     const r = await k.op("apply_setup", { household: SHIVA, transcript: T });
     expect(r.ok).toBe(true);
     expect(r.facts).toEqual([]);
-    expect(r.asks).toContain(DISHES_ASK);
+    // No meal told yet: the rounds ask them, never "I couldn't read your dishes" (manual test, 30 Nov).
+    expect(r.asks).not.toContain(DISHES_ASK);
     for (const w of ["At home", "cooks every day", "Each day"]) expect(r.said).not.toContain(w);
   });
 
@@ -725,7 +726,7 @@ describe("apply_setup v2: the checks, pure", () => {
   });
   it("rules in words", () => {
     const r = { items: null, to: null, slots: null, days: null, frequency: null, per_meal: null, fasting_food: null, quote: "less oil" };
-    expect(ruleSaid({ ...r, what: "swap", items: ["white_rice"], to: "millets", frequency: "sometimes" })).toBe("millets in place of white rice, 2–3 times a week");
+    expect(ruleSaid({ ...r, what: "swap", items: ["white_rice"], to: "millets", frequency: "sometimes" })).toBe("millets in place of white rice, sometimes");
     expect(ruleSaid({ ...r, what: "fasting", days: ["Mon"], slots: ["Breakfast", "Lunch"], fasting_food: ["fruit"] })).toBe("fasts on Mondays at breakfast and lunch (fruit allowed)");
     expect(ruleSaid({ ...r, what: "fasting", days: ["Thu"], slots: ["Breakfast", "Lunch"], fast: "total" })).toBe("fasts on Thursdays at breakfast and lunch (nothing to eat)");
     expect(ruleSaid({ ...r, what: "cap", per_meal: 2 })).toBe("at most 2 dishes a meal");
@@ -1853,22 +1854,22 @@ describe("setup checks what a read left out (H1-H3)", () => {
     expect(lines.some((l) => l.includes("still not written down") && l.includes(variant))).toBe(true);
     expect(Object.keys(lib(out.k)).filter((x) => /paneer|egg/i.test(x))).toEqual([]);
   });
-  it("applySetup asks for a sentence the re-read still leaves out (J6)", async () => {
+  it("a sentence the re-read still leaves out is never a question (spec 2026-11-29: no \"You said '…'\" asks)", async () => {
     const out = await run({ dishes: puriDishes(false), often: puriOften, kinds: ownKinds }, puriTranscript);
     expect(out.f.of("dishes")).toHaveLength(2);
-    expect(out.r.asks).toContain(`You said '${variant}': which meal is that, and what's the dish?`);
+    expect(out.r.asks.some((a: string) => a.startsWith("You said '"))).toBe(false);
+    expect(out.r.said).not.toContain("You said '");
     expect(Object.keys(lib(out.k)).filter((x) => /paneer|egg/i.test(x))).toEqual([]);
   });
-  it("a correction asks only for the unwritten sentences of its new replies (J6)", async () => {
+  it("a correction's unwritten sentences are re-read, never asked (J6, spec 2026-11-29)", async () => {
     const f = iFake({ dishes: puriDishes(false), often: puriOften, kinds: ownKinds });
     const k = await boot({ model: f.model });
     const first = await k.op("apply_setup", { household: I_HOUSEHOLD, transcript: puriTranscript });
-    expect(first.asks).toContain(`You said '${variant}': which meal is that, and what's the dish?`);
+    expect(first.asks.some((a: string) => a.startsWith("You said '"))).toBe(false);
     const fresh = "pasta for dinner on some days";
     const r = await k.op("apply_setup", { household: I_HOUSEHOLD, transcript: [...puriTranscript, "Q: Anything else?", `A: ${fresh}.`] });
     expect(r.ok).toBe(true);
-    expect(r.asks).toContain(`You said '${fresh}': which meal is that, and what's the dish?`);
-    expect(r.asks).not.toContain(`You said '${variant}': which meal is that, and what's the dish?`);
+    expect(r.asks.some((a: string) => a.startsWith("You said '"))).toBe(false);
   });
   it("one dishes re-read only: an uncited sentence joins the re-read for a box the home re-read adds (fix 3)", async () => {
     const first = { ...noBoxDishes, library: [...noBoxDishes.library, ["Puri", "Lunch", puriSaid]] };
@@ -2284,7 +2285,8 @@ describe("a rule read whole, a require that is an add-on dish, a cook from help 
     const r = await k.op("apply_setup", { household: R_HOUSEHOLD, transcript: RAGI_TRANSCRIPT });
     expect(r.ok).toBe(true);
     expect(f.of("rules")).toHaveLength(2);
-    expect(r.asks).toContain("Should I plan ragi dishes for Lalitha sometimes (2–3 times a week)?");
+    // In their words, how often asked open: never a count they did not say (owner, 29 Nov).
+    expect(r.asks).toContain("You said \"Ragi is good for her\": how often should I plan ragi for Lalitha?");
     expect(rulesOf(k)).toMatchObject([{ what: "note", who: "Lalitha", quote: "Ragi is good for her" }]);
   });
 
@@ -2474,3 +2476,37 @@ describe("apply_setup as the Butler's read", () => {
   });
 });
 
+
+describe("spec 2026-11-29: the cook, people's names, dislikes and each question's key", () => {
+  it("B2: only words saying the cook is gone end her; her days off never do", () => {
+    for (const l of ["we don't have a cook any more", "the cook has left", "we let go of our cook", "no cook anymore, Ankita cooks"]) expect(saysCookGone(l)).toBe(true);
+    for (const l of ["When the cook is off, like, uh, typically Ankita cooks", "when the cook doesn't come we order", "no cook on Sundays", "the cook makes breakfast"]) expect(saysCookGone(l)).toBe(false);
+  });
+  it("B3: a placeholder's role, and two spellings of one name", () => {
+    expect(["spouse", "kid", "parents", "dad", "my dad"].map(roleOf)).toEqual(["spouse", "child", "parent", "parent", "parent"]);
+    expect(roleOf("Ankita")).toBeNull();
+    expect(sameNameSpelt("Agasti", "Agastya")).toBe(true);
+    expect(sameNameSpelt("Ankita", "Ankit")).toBe(true);
+    expect(sameNameSpelt("Ekam", "Ankita")).toBe(false);
+    expect(sameNameSpelt("Shiva", "Shreya")).toBe(false);
+    const ppl = [{ name: "Agastya", group: "child", nicknames: [] }, { name: "Ankita", group: "adult", nicknames: [] }];
+    expect(personOf("Agasti", ppl)).toBe("Agastya");
+    expect(personOf("Ekam", ppl)).toBeNull();
+  });
+  it("B6: words saying someone does not like a food", () => {
+    expect(saysDislike("On some days when he doesn't like what we have made for adults (like upma)")).toBe(true);
+    expect(saysDislike("she hates karela")).toBe(true);
+    expect(saysDislike("upma is good for him sometimes")).toBe(false);
+  });
+  it("B4: one key per thing asked about: the boxes of one child, a breakfast box apart; each kind its own", () => {
+    const k = (t: string) => [setupAsk(t).kind, setupAsk(t).key];
+    expect(k("Does kid carry a tiffin to school, and what goes in it?")).toEqual(k("Does kid carry a box to school, and what goes in it?"));
+    expect(k("Does kid carry a lunch box to school, and what goes in it?")).toEqual(k("Does kid carry a box to school, and what goes in it?"));
+    expect(k("Does kid carry a breakfast box to school, and what goes in it?")).not.toEqual(k("Does kid carry a box to school, and what goes in it?"));
+    expect(setupAsk(whoAsk("Ekam"))).toMatchObject({ kind: "who", key: "who:ekam" });
+    expect(setupAsk(allergyAsk({ who: "Ishaan", items: ["peanut"], quote: "allergic to peanuts" })).kind).toBe("allergy");
+    expect(setupAsk(fastingAsk("dad", ["Thu"])).kind).toBe("fast");
+    expect(setupAsk(kindsAsk("vatakuzhambu", { name: "Lunch", kind: "main" })).kind).toBe("word");
+    expect(setupAsk(DISHES_ASK)).toMatchObject({ kind: "fallback", key: "fallback:dishes" });
+  });
+});

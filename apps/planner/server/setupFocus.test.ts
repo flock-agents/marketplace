@@ -20,7 +20,31 @@ describe("the focus", () => {
     expect(f.focus).toContain("You mentioned ..., anything to add?");
     expect(f.focus).toContain("\"ok\", \"next\" or \"?\" means go on");
     expect(f.focus).toContain("Never repeat back");
-    expect(f.focus).toContain("call planner_plan {} in this same turn and send its message as it is");
+    // No gaps left: the status says what comes next (the confirms with "anything special?"), never a plan straight away.
+    expect(f.focus).toContain("When planner_update answers with no gaps left, call planner_status in this same turn and do what its focus says.");
+    expect(f.focus).not.toContain("no gaps left, call planner_plan");
+    // An update's message is sent first, word for word, then the Butler goes on (A5).
+    expect(f.focus).toContain("When planner_update or planner_feedback answers with a message, send that message first, word for word, then go on.");
+  });
+
+  it("a round that is one question is asked as that one question", () => {
+    const gaps = [gap("familyBreakfast", "meals", "What did the family have for breakfast?"), gap("familyLunch", "meals", "What did the family have for lunch?")];
+    const f = setupFocus(status({ gaps, step: { do: "ask", ids: ["familyBreakfast", "familyLunch"], ask: "What did the family have for breakfast and lunch over the past week? Tell me the dishes." } }));
+    expect(f.focus).toContain("Ask next, as one question: What did the family have for breakfast and lunch over the past week? Tell me the dishes. (ids familyBreakfast, familyLunch)");
+    expect(f.focus).not.toContain("1. What did the family have for breakfast?");
+  });
+
+  it("the confirms: these, in one message, nothing read back; an allergy, a health need or a fast needs their own clear answer", () => {
+    const asks = [{ key: "allergy:Ishaan", text: "Do you cook everything without peanuts, or only Ishaan's food?", kind: "allergy" as const },
+      { key: "box:Agastya", text: "Does Agastya carry a box to school, and what goes in it?", kind: "box" as const }];
+    const f = setupFocus(status({ step: { do: "confirm", asks } }));
+    expect(f.done).toBe(false);
+    expect(f.focus).toContain("nothing said or saved read back");
+    expect(f.focus).toContain("Ask these in one message:\n1. Do you cook everything without peanuts, or only Ishaan's food?\n2. Does Agastya carry a box to school, and what goes in it?");
+    expect(f.focus).toContain("their own clear answer");
+    expect(f.focus).toContain("planner_update { chat }");
+    expect(f.focus).toContain("Never ask them again");
+    expect(setupFocus(status({ step: { do: "confirm", asks: [asks[1]] } })).focus).toContain("Ask this in one message: Does Agastya carry a box to school, and what goes in it?");
   });
 
   it("one question is asked as it is, not numbered; nothing saved says so", () => {
@@ -57,20 +81,20 @@ describe("the focus", () => {
     expect(f.focus).toContain(HOW_IT_WORKS_NEXT);
   });
 
-  it("grocery apps: naming only saves; one offer to connect, one yes goes at once; another person's ordering is theirs", () => {
-    const ask = setupFocus(status({ ready: true, stage: "feedback", step: { do: "grocery_apps", shoppers: [] } })).focus;
+  it("grocery apps: naming only saves; one offer to connect, a yes connects at once in this chat; never who orders the groceries", () => {
+    const ask = setupFocus(status({ ready: true, stage: "feedback", step: { do: "grocery_apps" } })).focus;
     expect(ask).toContain("Naming them only saves them: pass the reply to planner_update { chat }, and start no sign-in from it.");
     expect(ask).toContain("offer to connect them");
-    expect(ask).not.toContain("buys the groceries");
-    const offer = setupFocus(status({ ready: true, stage: "feedback", step: { do: "connect_apps", apps: ["Zepto", "Swiggy Instamart"], shoppers: ["Ankita"] } })).focus;
+    const offer = setupFocus(status({ ready: true, stage: "feedback", step: { do: "connect_apps", apps: ["Zepto", "Swiggy Instamart"] } })).focus;
     expect(offer).toContain("They order groceries on Zepto and Swiggy Instamart, not connected yet.");
     expect(offer).toContain("Offer once, in one short question");
     expect(offer).toContain("Never offer it again.");
     expect(offer).toContain(`planner_set_answered { ids: ["connectLater"] }; not now, the same with skipped: true`);
-    expect(offer).toContain("On a yes, connect it at once, in this same turn, without asking again.");
-    expect(offer).toContain("Ankita buys the groceries. If someone other than the person you are talking to orders, offer to connect it with that person, in their own chat.");
-    expect(offer).toContain("Never sign in this person's account for someone else's ordering.");
-    expect(connectRules(["Ankita", "Shiva"])).toContain("Ankita and Shiva buy the groceries.");
+    expect(offer).toContain("On a yes, connect it at once, here in this chat with the person you are talking to, in this same turn, without asking again.");
+    expect(offer).toContain("They may ignore the offer: then go on.");
+    expect(offer).toContain("Never ask who orders the groceries.");
+    // The staging run (29 Nov): "Ankita buys the groceries ... in their own chat" sent the yes to Ankita's chat and dropped it.
+    for (const text of [ask, offer, connectRules()]) for (const gone of ["buys the groceries", "their own chat", "someone else's ordering"]) expect(text).not.toContain(gone);
     // While asking the setup's questions, an app they name is only saved.
     expect(setupFocus(status({ gaps: [gap("cook", "cooking", "Which meals?")], step: { do: "ask", ids: ["cook"] } })).focus).toContain("never start a sign-in during these questions");
   });

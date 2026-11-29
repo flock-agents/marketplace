@@ -15,7 +15,10 @@ export const SLOT_ORDER = { Breakfast: 10, tiffin: 20, Lunch: 30, snack: 40, Din
 /** A person's own meal in place of a main meal (a custom slot) sits this far after it in the day's order: its meal is that one. */
 export const INSTEAD_STEP = 5;
 /** A slot-day not cooked at home. */
-export const SKIPS = ["eaten_out", "ordered_in"] as const;
+/** A meal not cooked that day: eaten out, ordered in, or the leftovers of the meal before ("leftovers for Sunday morning"). */
+export const SKIPS = ["eaten_out", "ordered_in", "leftovers"] as const;
+/** A meal not cooked, in the family's words. */
+export const SKIP_WORDS: Record<(typeof SKIPS)[number], string> = { eaten_out: "eating out", ordered_in: "ordering in", leftovers: "leftovers" };
 export type Skip = (typeof SKIPS)[number];
 /** planned: a suggestion the family was shown, never read as eaten; confirmed: the family said what was made (or a setup seed). */
 export const SLOT_DAY_STATUSES = ["planned", "confirmed"] as const;
@@ -53,6 +56,9 @@ export const LINT_DAY_WORDS = ["monday", "tuesday", "wednesday", "thursday", "fr
  *  linted like a day or count word: words only to spot it, the model reads what they mean. */
 export const LINT_FREQUENCY_WORDS = [...FREQUENCY_WORDS, "mostly", "often", "generally", "normally", "typically", "regularly", "occasionally", "occasional",
   "seldom", "sometime", "everyday"] as const;
+/** Words of a sentence that tell one day's meal (owner, 29 Nov: "yesterday lunch we had mixed veg sabji and roti, and for dinner
+ *  we had pasta" is an example of one day, not what they have every day): when it was, or that it was had. */
+export const ONE_DAY_WORDS = ["yesterday", "today", "tonight", "had", "ate", "made", "cooked"] as const;
 export const LINT_COUNT_WORDS = ["once", "twice", "thrice", "one", "two", "three", "four", "five", "six", "seven"] as const;
 /** Staples are counted from confirmed slot-days only (the setup seed is stored confirmed, so it counts); a planned slot-day
  *  never feeds a staple (owner, 23 Nov: the plan's own output must not feed back into it). Flip to let planned ones count. */
@@ -155,7 +161,8 @@ export const RATINGS_KEPT = 5;
 
 /** What the family said of a planned dish (plan_feedback): made it (said neither way), liked it, did not like it, swapped it
  *  for another, or never again. */
-export const FEEDBACK_KINDS = ["made", "liked", "disliked", "swapped", "again_no"] as const;
+/** said: the family's words about the plan kept as they said them (a change asked, a wish, "not too oily"), A9. */
+export const FEEDBACK_KINDS = ["made", "liked", "disliked", "swapped", "again_no", "said"] as const;
 export type FeedbackKind = (typeof FEEDBACK_KINDS)[number];
 /** The kinds that turn a dish down, and how many of them make it worth asking once whether to stop planning it. */
 export const AGAINST_KINDS: readonly FeedbackKind[] = ["disliked", "swapped", "again_no"];
@@ -219,10 +226,17 @@ export const HEALTH: Record<string, string[]> = { diabetic: ["sugar"], lactose_f
 /** What a goal or a health need with no tag means on that person's plate, said in the plan ("Evani: add ghee or paneer");
  *  `noDairy`: the same for someone who has no dairy. One not here is said in its own words. */
 export const PLATE_HINTS: Record<string, { hint: string; noDairy?: string }> = {
-  high_calorie: { hint: "add ghee or paneer", noDairy: "a bigger portion" }, high_protein: { hint: "add paneer, dal or curd", noDairy: "add dal or chana" },
-  low_oil: { hint: "less oil" }, low_salt: { hint: "less salt" }, high_bp: { hint: "less salt" }, low_carb: { hint: "less rice or roti, more sabzi" },
+  high_calorie: { hint: "add ghee or paneer", noDairy: "a bigger portion" }, high_protein: { hint: "extra protein", noDairy: "add dal or chana" },
+  low_oil: { hint: "less oil" }, low_calorie: { hint: "less oil" }, low_salt: { hint: "less salt" }, high_bp: { hint: "less salt" }, low_carb: { hint: "less rice or roti, more sabzi" },
   weight_loss: { hint: "smaller portions of rice or roti" },
 };
+/** Flock's labels for someone it knows with no name yet (profiles.ts isUnnamedPlaceholder). */
+export const FLOCK_LABELS = new Set(["spouse", "partner", "kid", "kids", "child", "children", "parent", "parents", "sibling", "siblings", "friend", "friends"]);
+/** Those of them that name many people: a group, never one person's. */
+export const MANY_LABELS = new Set(["kids", "children", "parents", "siblings", "friends"]);
+/** The goals of eating light: what they keep down comes before what they add ("less oil, extra protein"), and their sides are
+ *  light ones (score/factors.ts goalSidesOf). */
+export const LIGHT_GOALS = ["low_calorie", "weight_loss", "low_carb"];
 /** The needs a standing note says, by the words it says them in ("less spicy": spice): a note of one whose profile holds that
  *  need already (its spice, a health or a goal) is the profile's, said once. */
 export const NOTE_NEEDS: { need: string; words: string[] }[] = [
@@ -230,10 +244,16 @@ export const NOTE_NEEDS: { need: string; words: string[] }[] = [
   { need: "low_salt", words: ["salt", "salty", "namak"] }, { need: "high_bp", words: ["salt", "salty", "namak"] },
   { need: "low_oil", words: ["oil", "oily"] }, { need: "high_protein", words: ["protein"] }, { need: "high_calorie", words: ["calorie", "calories"] },
 ];
-/** Words of the family's that say nothing in a note ("less spicy obviously" is "less spicy"). */
-export const NOTE_FILLER_WORDS = ["obviously", "basically", "actually", "really", "honestly", "literally"];
+/** Words of the family's that say nothing in a note ("less spicy obviously" is "less spicy"; a voice note's "uh"). */
+export const NOTE_FILLER_WORDS = ["obviously", "basically", "actually", "really", "honestly", "literally", "uh", "uhh", "um", "umm", "hmm", "er", "erm"];
 /** Endings of the family's that say nothing in a note ("more ghee and all that" is "more ghee"). */
-export const NOTE_FILLER_TAILS = ["and all that", "and all", "and stuff", "and so on", "etc"];
+export const NOTE_FILLER_TAILS = ["and all that", "and all", "and stuff", "and so on", "etc", "and things like those", "and things like that", "in general"];
+/** How a family's sentence about what they do begins, which a note says without (owner, 29 Nov: "we generally put a little bit
+ *  of extra ghee on her chapati" is "a little extra ghee on her chapati"): who does it, how often, what they do. */
+export const NOTE_LEAD = { who: ["we", "i", "she", "he", "they"], often: ["generally", "usually", "mostly", "always", "normally", "also", "just", "often"],
+  does: ["put", "add", "give", "make", "keep", "use", "do"] };
+/** A family's longer way of saying an amount, said shorter in a note. */
+export const NOTE_SHORTER: [string, string][] = [["a little bit of", "a little"], ["a little bit", "a little"], ["a bit of", "a little"]];
 /** A note of more words than this is a sentence of the chat, never said as it is in the plan's "All week". */
 export const NOTE_WORDS_MAX = 12;
 export const ALLERGY_SEVERITIES = ["severe", "mild"] as const;
@@ -264,3 +284,15 @@ export const VRAT_ACCOMPANIMENTS = ["potato", "sweet potato", "milk", "curd", "p
   "sendha namak", "cumin", "green chilli", "coconut", "fruit"] as const;
 /** A fast's foods when the family named none ("Navratri vrat"): the usual vrat flours and grains-in-name. */
 export const VRAT_FOODS = ["sabudana", "kuttu", "singhara", "rajgira", "sama rice"] as const;
+
+/** Lines (plain words) that say the house has no cook any more (B2: never one about her days off, "when the cook is off").
+ *  Words only to tell a passing mention of the cook from the end of one. */
+const HELP_WORDS = ["cook", "maid", "bai"];
+const each = (...parts: string[][]): string[] => parts.reduce<string[]>((acc, xs) => acc.flatMap((a) => xs.map((x) => `${a}${x}`)), [""]).map((x) => x.replace(/\s+/g, " ").trim());
+export const COOK_GONE_PHRASES: readonly string[] = [
+  ...each(["do not ", "dont ", "no longer ", "not ", "never "], ["have ", "keep ", "employ ", "get "], ["", "a ", "any ", "the ", "our "], HELP_WORDS),
+  ...each(HELP_WORDS.map((h) => `${h} `), ["", "has ", "have "], ["left", "quit", "stopped coming", "is gone", "no longer comes", "doesnt come any more", "doesnt come anymore", "does not come any more", "does not come anymore"]),
+  ...each(["let go ", "stopped ", "fired "], ["", "of "], ["", "the ", "our ", "a "], HELP_WORDS),
+  ...each(["no "], HELP_WORDS.map((h) => `${h} `), ["any more", "anymore"]),
+  ...each(["dont ", "do not ", "no longer "], ["need "], ["", "a ", "the "], ["cook", "maid"]),
+];

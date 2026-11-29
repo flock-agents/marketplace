@@ -10,7 +10,7 @@ import type { DishView, Meal } from "./types";
 import { styleSaid } from "./feedback";
 import { scoreMeal } from "./mealScore";
 import { DEFAULT_PROFILE, profileErrors, stepProfile, type PlateShape, type ScoreProfile } from "./profile";
-import { describedPlates, isPlateGapId, plateFullness, plateGap } from "./plates";
+import { describedPlates, isPlateGapId, plateFullness, plateGap, shapeFor } from "./plates";
 import { readPlanStyle } from "./setupStyle";
 import { mealViews, type PlannedDish } from "./views";
 
@@ -160,5 +160,14 @@ describe("plates as read and kept", () => {
       expect(profileErrors({ ...DEFAULT_PROFILE, plates: bad })).toHaveLength(1);
     expect(stepProfile(ok, { change: "reset" }).profile.plates).toEqual(ok.plates);
     expect(stepProfile(ok, { change: "plate", plate: APPA }).moved).toEqual([]);
+  });
+});
+
+describe("a whole dish that is the meal by itself is a full plate as said (manual test, 30 Nov)", () => {
+  it("dinner's dal is the roti-sabzi plate's: idli with sambar, or pav bhaji, lacks nothing", () => {
+    const dal = [{ meal: "dinner" as const, who: null, kind: null, needs: ["Dal"] }];
+    expect(shapeFor(dal, "dinner", "Yogesh", [{ kind: "Idli", role: "complete" }, { kind: "Rice curry", role: "main" }])).toBeNull();
+    expect(shapeFor(dal, "dinner", "Yogesh", [{ kind: "Pav meal", role: "complete" }])).toBeNull();
+    expect(shapeFor(dal, "dinner", "Yogesh", [{ kind: "Roti", role: "staple" }, { kind: "Sabzi", role: "main" }])).not.toBeNull();
   });
 });

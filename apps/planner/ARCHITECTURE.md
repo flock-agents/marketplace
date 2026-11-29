@@ -87,7 +87,7 @@ the routes; `agentOps.ts` maps each operation to one of those routes, so the age
 the estimate's tuning and the 2.0 table names; `family.ts` people, the house row, the cook and shopping apps;
 `slotStore.ts` the slot model's typed rows, reads and writes (slots, slot-days with dishes and ingredients, library, rules)
 and its derived values (staples, looks like, recent); `meals.ts` the week as the pages read it and a planned week's close;
-`setup.ts` `apply_setup` (spec §4: four balanced reads (home, rules, dishes, how often) and a fast contains read, structural checks, the writes, the read-back, a correction as a diff); `makePlan.ts` the week's plan (`make_plan`, spec §5): the plates' parts read, the slot calls in planning order (per-day allowed
+`ruleScope.ts` the meal a rule is about from the family's sentence ("lemon rice is lunch, not dinner": flavoured rice off dinner; "at dinner ... no rice") and a visitor's food kept off the table while they are here; `setup.ts` `apply_setup` (spec §4: four balanced reads (home, rules, dishes, how often) and a fast contains read, structural checks, the writes, the read-back, a correction as a diff); `makePlan.ts` the week's plan (`make_plan`, spec §5): the plates' parts read, the slot calls in planning order (per-day allowed
 lists, must-have rice or bread, spares), the contains and careful allergy reads of new dishes, the one targeted call for gaps, the ingredients, the one-transaction save and the message, or (`only`, a later change) the same steps for some
 slot-days of the week with the rest kept and read for the checks; `changes.ts` the later changes of spec §6 (`set_slot`,
 `set_slot_day`, `add_dish`, `set_rule`, `set_setting`, `record_made`) and the answer to the next-day question

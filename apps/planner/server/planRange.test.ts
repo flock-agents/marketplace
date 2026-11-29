@@ -119,7 +119,7 @@ describe("the setup's plans", () => {
     for (const r of [await k.op("make_plan", { from: SAT, days: 3 }), await k.op("make_plan", { from: "2026-12-01", days: 4 })]) {
       expect(r.ok).toBe(true);
       expect(r.intro).toBeUndefined();
-      expect(r.message).toContain("All week: less oil");
+      expect(r.message).toContain("All week: Less oil.");
       expect(r.message).toContain(SETUP_SWAP_LINE);
       for (const gone of ["How it works", "The whole week", "Tell me anything to change", "New this week"]) expect(r.message).not.toContain(gone);
       expect(r.message.trimEnd().split("\n").at(-1)).toMatch(/^\[Week page\]\(.+\)$/);

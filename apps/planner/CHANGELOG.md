@@ -1,5 +1,70 @@
 # Changelog
 
+## 4.4.4
+
+- Behind the scenes: the planner keeps a private log of when its own rules change what it read or planned, to check
+  they help. Nothing you see changes.
+
+## 4.4.3
+
+- New people found together are checked in one question: "who are Kritika and Ivani to you, and are those the right
+  spellings?"
+
+## 4.4.2
+
+- No more "I couldn't read your dishes" after you told your meals, or before you told any.
+- Ivani, Evani or Evaani in a voice note is one daughter: no "who is Ivani?", and no box of hers twice.
+- Someone new in the chat gets one quick check, who they are and how their name is spelt, and is saved once.
+- A tiffin that carries the family's lunch is just the family's lunch, never a meal with "no dishes known".
+- Nobody is set as the one who decides or buys unless you said so.
+- Pav bhaji or idli with sambar is a whole dinner: no "no dal" for it.
+- "Leftovers for Sunday morning" plans Sunday breakfast as leftovers.
+- Setting up just after midnight? The first plan starts today.
+
+## 4.4.1
+
+- "No eggs from next Friday while my parents are here" holds only while they stay, as one rule, and the week before keeps
+  its eggs.
+- "We are vegetarian but we eat eggs" is your diet, never a list of things to avoid.
+- A rule said twice is kept once.
+- "Just paneer with some sabzi" gives a paneer dish and a sabzi by name.
+- Asking for something on one day changes that day, not every dinner, and a complaint about the plan is never saved as a rule.
+
+## 4.4.0
+
+- Setup asks in a clear order: the cooking, who eats where, breakfast and lunch, then dinner, and each question only once.
+- Before the first plan comes one short "Anything special, like something someone doesn't eat, an allergy or a fasting
+  day?". Nothing you said is read back to you: the plan is what you check.
+- "Just do chapati with one dal and a sabzi" gives exactly that: one dal, a sabzi with a name, never a plain "Sabji".
+- "Lemon rice is a lunch thing, not dinner" keeps flavoured rice off dinner, and lunch still gets it with its sabzi and curd.
+- Appa's "no rice" stays at dinner when at lunch he has a little.
+- A school tiffin is one dish and maybe one beside it, on every school day, never six dishes.
+- "Curd rice when he's tired" comes some days, not every night.
+- Your parents' "no eggs while we're here" keeps eggs off the whole table while they stay.
+- Eating light with more protein? No rich paneer gravy on the side; "a little extra ghee on her chapati" sits on her plate
+  where her chapati is, and nothing else is planned for her when you said nothing special.
+- Your feedback changes only the meals it is about, every word of it is kept, and if something could not change I say so.
+- Notes are short and plain ("less sabzi, more dal or paneer", "two phulkas"), with no planner notes about missing dishes.
+- The evening reminder lists each meal on its own line: "Breakfast: ...", "Agastya's tiffin: ...", "Lunch: ...".
+- Saying yes to connecting your grocery app connects it right there, and nobody is asked who orders the groceries.
+
+## 4.3.1
+
+- What you had yesterday stays an example of that day: "yesterday we had mixed veg sabji" no longer puts mixed veg on
+  almost every plate.
+- "Mostly roti and sabzi" plans roti with a different sabzi each day, and the dal you have most nights comes with it.
+- Pasta stays pasta: no dal glued on, garlic bread comes with it and never beside chapati, and "once in two weeks" means
+  just that.
+- "Rice once a week" holds for the whole week, even when the week is planned in two goes.
+- "One sabji is good enough at lunch": lunch is roti and one sabji, nothing extra beside it.
+- Eating light with more protein? A dal, some curd or an egg dish now and then, never a rich paneer curry at most lunches.
+- Out for Sunday dinner but making a little at home for your little one? Her dinner is planned, never "eating out".
+- Only the people you name sit at your table, and a name you fix ("Evaani, not Ivani") is fixed everywhere.
+- "All week" reads short and clear: "Yogesh and Kritika: less oil, extra protein. Evaani: a little extra ghee on her
+  chapati. Medium spice."
+- Questions use your own words, never a guessed "4-5 times a week", and "nothing special to plan for her" is the answer.
+- Your feedback on the plan updates the days already planned too, and says which meals changed.
+
 ## 4.3.0
 
 - "My parents are coming next Friday for 10 days" is saved as their stay right away, so they are at the table for those

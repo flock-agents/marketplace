@@ -58,3 +58,20 @@ export function rolesSaid(r: HouseRoles): string {
 /** The planner's active people's names, oldest first. */
 export const peopleNames = (db: Db): string[] => db.select({ name: people.name, active: people.active }).from(people).orderBy(asc(people.created_at)).all()
   .filter((p) => p.active !== 0).map((p) => p.name);
+
+/** The words that say each role ("Kritika decides what gets cooked", "she orders the groceries"). */
+const ROLE_WORDS: Record<keyof HouseRoles, RegExp> = {
+  decides: /\b(?:decid\w*|plans?|planning|what (?:to|gets|we) cook|takes? care of the cooking|in charge)\b/i,
+  shops: /\b(?:orders?|ordering|buys?|buying|shops?|shopping|groceries|grocery)\b/i,
+};
+/** A role kept only for someone the family's own lines give it to (manual test 30 Nov: "Yogesh decides the meals; Yogesh buys
+ *  the groceries" was never said): a line with the role's words that names them, or their own line saying it of themselves. */
+export function rolesSaidIn(given: Partial<HouseRoles>, lines: readonly { who: string | null; text: string }[]): Partial<HouseRoles> | null {
+  const out: Partial<HouseRoles> = {};
+  for (const k of Object.keys(given) as (keyof HouseRoles)[]) {
+    const kept = (given[k] ?? []).filter((n) => lines.some((l) => ROLE_WORDS[k].test(l.text)
+      && (new RegExp(`\\b${n.split(/\s+/)[0].replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i").test(l.text) || (!!l.who && l.who.toLowerCase() === n.toLowerCase() && /\b(?:i|me|myself)\b/i.test(l.text)))));
+    if (kept.length) out[k] = kept;
+  }
+  return Object.keys(out).length ? out : null;
+}
