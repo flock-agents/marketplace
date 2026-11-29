@@ -35,7 +35,7 @@ import { commit, listLibrary, listRules, listSlotDays, listSlots, type Slot } fr
 import { describedPlates, isPlateGapId, plannedPlates, plateGap } from "./score/plates";
 import { getScoreProfile } from "./score/profileStore";
 import { listCooks, listProfiles } from "./profiles";
-import { patchUpdateState, updateState, type UpdateState } from "./updateState";
+import { asksOf, markAsked, patchUpdateState, updateState, type AskKind, type OpenAsk, type UpdateState } from "./updateState";
 import { readOutline } from "./outline";
 import { undecidedPeople } from "./mealRead";
 import { getRoles, hasRoles, rolesSaid, type HouseRoles } from "./roles";
@@ -87,26 +87,11 @@ export const DAYTIME_ASK = "What did the family have for breakfast and lunch ove
 export const DAYTIME_BOX_ASK = "What did the family have for breakfast and lunch over the past week, and what goes in each box? Tell me the dishes.";
 
 // ── The confirms (spec "Contract between lane A and lane B") ──
-// STUB until lane B: AskKind, OpenAsk and markAsked are lane B's, exported from server/updateState.ts; these are their exact
-// names and shapes. The merge replaces this block with `import { markAsked, type AskKind, type OpenAsk } from "./updateState"`.
-export type AskKind = "box" | "who" | "word" | "plate" | "allergy" | "fast" | "health" | "visit" | "feedback" | "fallback" | "held";
-export type OpenAsk = { key: string; text: string; kind: AskKind; asked_at?: string; closed_at?: string };
-/** STUB until lane B: sets asked_at on the setup state's asks with these keys (one already asked keeps its time). */
-export function markAsked(db: Db, keys: string[]): void {
-  if (!keys.length) return;
-  const h = getHouse(db);
-  let state: Record<string, unknown>;
-  try { const v = JSON.parse(h.setup_state ?? "null"); state = isObject(v) ? v : {}; } catch { state = {}; }
-  if (!Array.isArray(state.asks)) return;
-  const at = new Date().toISOString();
-  const asks = state.asks.map((a) => (isObject(a) && keys.includes(String(a.key)) && !a.asked_at ? { ...a, asked_at: at } : a));
-  db.update(house_t).set({ setup_state: JSON.stringify({ ...state, asks }) }).where(eq(house_t.id, h.id)).run();
-}
-// END STUB
+// AskKind, OpenAsk, markAsked and the kept asks are lane B's store (updateState.ts); re-exported for the focus and tests.
+export type { AskKind, OpenAsk };
 
 /** The order confirms are asked in: what is about someone's health first, then the rest as the spec's table has them. */
 const KIND_RANK: AskKind[] = ["allergy", "health", "fast", "box", "who", "word", "plate", "visit", "feedback", "fallback", "held"];
-const ASK_KINDS = new Set<string>(KIND_RANK);
 const rankAsks = (xs: OpenAsk[]): OpenAsk[] => xs.map((a, i) => ({ a, i })).sort((x, y) => KIND_RANK.indexOf(x.a.kind) - KIND_RANK.indexOf(y.a.kind) || x.i - y.i).map((x) => x.a);
 /** An ask still to hand out: open, and never handed out, or handed out only just now. */
 const toHand = (a: OpenAsk, now: string): boolean => !a.closed_at && (!a.asked_at || Date.parse(now) - Date.parse(a.asked_at) < ASKED_FRESH_MS);
@@ -411,11 +396,6 @@ const flowOf = (h: { update_state: string | null }): SetupFlow => { const f = (u
 function saveFlow(db: Db, patch: (f: SetupFlow) => SetupFlow): void {
   patchUpdateState(db, getHouse(db).id, (now) => ({ ...now, setup_flow: patch(flowOf({ update_state: JSON.stringify(now) })) }) as UpdateState, "app");
 }
-/** The confirms the setup state keeps, in the contract's shape (an older string ask is the old flow's: not read). */
-const asksOf = (v: unknown): OpenAsk[] => (Array.isArray(v) ? v : []).filter(isObject)
-  .filter((a) => typeof a.key === "string" && typeof a.text === "string" && ASK_KINDS.has(String(a.kind)))
-  .map((a) => ({ key: a.key as string, text: a.text as string, kind: a.kind as AskKind, ...(typeof a.asked_at === "string" ? { asked_at: a.asked_at } : {}),
-    ...(typeof a.closed_at === "string" ? { closed_at: a.closed_at } : {}) }));
 /** Is a cook's answer said: a visit with its meals or its time (the household's "a cook, every day" alone is not, nor a family
  *  member who cooks on her days off). */
 const cookSaidInChat = (db: Db, arrival: string | null): boolean =>
@@ -483,7 +463,7 @@ export function readSnapshot(db: Db, household: unknown, at?: Date): Snapshot {
   const text = readOutline(db);
   const updated = flow.outline_shown !== undefined && (flow.outline_shown !== text || flow.outline_before !== undefined);
   return { household: hh, facts, structured, mustsOpen: updateState(h).musts_open ?? [], undecided: undecidedPeople(db), roles, answered, skipped, heard, saved, apps: { named, connected: view.connected_apps, historyRead: Object.keys(view.history_synced).length > 0 },
-    childOwn, planned, feedback: feedbackSince(db, firstAt), asks: asksOf((state as { asks?: unknown }).asks), plate: openPlate(db, slots, [...answered, ...skipped]),
+    childOwn, planned, feedback: feedbackSince(db, firstAt), asks: asksOf(db), plate: openPlate(db, slots, [...answered, ...skipped]),
     outline: { text, updated }, doneAt: flow.done_at ?? null, now: nowIso };
 }
 

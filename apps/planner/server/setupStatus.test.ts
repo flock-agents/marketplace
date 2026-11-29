@@ -5,6 +5,7 @@ import { boot } from "./testkit";
 import { byTopic, holds, lunchKnown, setupStatus, statusHousehold, FIRST_PLAN_DAYS, NOW_MAX, type OpenAsk, type Snapshot } from "./setupStatus";
 import { askedIn, QUESTIONS } from "./setupQuestions";
 import { addDays } from "./dates";
+import { closeAsked } from "./updateState";
 import type { ModelRequest, ModelResult } from "./model";
 
 const TODAY = "2026-11-27";
@@ -406,6 +407,13 @@ describe("the status route hands out the confirms and the outline", () => {
     expect(saved.filter((a) => a.asked_at).map((a) => a.key)).toEqual(["box:Tara", "allergy:Ishaan"]);
     // Read again in the same turn: the same two, not the next.
     expect((await k.op("status", {})).focus).toContain("Do you cook everything without peanuts");
+    // The family replies (planner_update closes every ask asked before it): within the ten minutes they are not shown again;
+    // the one never handed out comes next.
+    closeAsked(k.kit.db, new Date().toISOString());
+    const next = await k.op("status", {});
+    expect(next.focus).not.toContain("Do you cook everything without peanuts");
+    expect(next.focus).not.toContain("Does Tara carry a box");
+    expect(next.focus).toContain("word:kootu?");
   });
 
   it("the outline step: the outline as it is, its question, and on a yes the first plan in that turn", async () => {
