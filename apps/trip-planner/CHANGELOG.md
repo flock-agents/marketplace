@@ -2,6 +2,8 @@
 
 ## 0.5.0
 
+Needs Flock 0.25.0-beta.10 or later (a new copy per trip, and its setup in the group the yes came from). The floor moves to the next stage release when this lands.
+
 - **Its own setup** (Flock's app setup: `agentInterface.setup` and `offer`). Butler offers it as "Planning a family holiday" (third) and runs it with the published `trip-setup` skill. Each question (where, when, who, from, stay, fare, musts, sites) is known, confirmed or skipped (private `setup_items`). `set_brief` and `set_route` take `known: [fields]` for what came from the Family Calendar offer or Butler's memory. Those are asked back, and only the family's yes (`setup_confirm`) or their correction (saved again without `known`) confirms them. `setup_skip` leaves one. `status` answers `{ done, focus, act_now? }`: the ask-backs, then only the questions this trip still needs, in one short message. A booked journey or stay asks no from, stay, fare or sites. It is done only when every needed item is confirmed or skipped. With something still to book and nothing looked for yet, it stays open one more turn with `act_now` to fill the route.
 - `apply_setup { transcript }` (the setup's `read`): one model call reads the setup chat for answers Butler did not save. Only a value quoted from the family's own lines is saved, as confirmed, each on its own.
 - **Trip dates follow the travel.** The Route header and the start and end rows read the first leg's departure and the last leg's arrival when those legs have them, else the stays' dates. Christmas in Varkala (night train out 25 Dec, PADDLE CULT 26–29 Dec, train back arriving 30 Dec) reads 25–30 Dec, not 26–29 Dec. Hyderabad (flight 4 Dec, overnight train back 5 Dec) reads 4–6 Dec.

@@ -86,8 +86,8 @@ describe("the manifest", () => {
     expect(app.labels).toMatchObject({ "nav.route": "Route", "nav.days": "Places & days", "nav.bookings": "Bookings" });
     expect(Object.keys(app.labels).filter((k) => /itinerary|map|shortlist/.test(k))).toEqual([]);
   });
-  // The Flock that has the per-trip copy and the group setup (Lane F, Tasks 1-2). TODO(minFlockVersion): set from flock-version.txt.
-  const MIN_FLOCK = "0.25.0-beta.1";
+  // The Flock that has the per-trip copy and the group setup (new_copy, the setup in the group the Yes came from).
+  const MIN_FLOCK = "0.25.0-beta.10";
   it(`is one version everywhere: 0.5.0, needing Flock ${MIN_FLOCK}`, () => {
     // The assembled copy the server tests run in holds only flock.app.json; in the package the other three are checked too.
     for (const f of ["flock.app.json", "flock.marketplace.json", "catalog.json", "CHANGELOG.md"]) {
