@@ -84,6 +84,17 @@ describe("the trip's setup status", () => {
     expect(s.act_now).toBeUndefined();
   });
 
+  it("(Task 6 sim) when is asked back as the travel runs, 25–30 Dec, even when the brief was given the stay's 29 Dec", async () => {
+    // Live: Butler sent end_date 29 Dec (the train back's departure) to set_brief, and the route's end 30 Dec (its
+    // arrival). The trip's dates follow the travel (0.5.0), so the ask-back must too.
+    const b = await boot();
+    await b.ops.set_route({ start: { place: "Bengaluru", date: "2026-12-25" }, stops: [{ place: "Varkala", nights: 4 }], end: { place: "Bengaluru", date: "2026-12-30" },
+      travellers: { adults: 2, children_ages: [6] }, known: ["stops", "start", "end", "travellers"] }, b.ctx);
+    await b.ops.set_brief({ place: "Varkala", start_date: "2026-12-25", end_date: "2026-12-29", known: ["place", "start_date", "end_date"] }, b.ctx);
+    const when = askBacks((await b.status()).focus).find((l) => l.includes("when"))!;
+    expect(when).toContain("25 Dec–30 Dec, 5 nights");
+  });
+
   it("(b) the family's yes confirms the ask-backs and a must-do closes musts: done", async () => {
     const { ops, ctx, status } = await varkala();
     const c = await ops.setup_confirm({ keys: ["where", "when", "who"] }, ctx) as any;

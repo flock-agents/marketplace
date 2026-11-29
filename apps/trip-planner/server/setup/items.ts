@@ -73,13 +73,14 @@ const day = (s: string | null | undefined) => (s ?? "").slice(0, 10) || null;
 const nightsBetween = (a: string, b: string) => Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86_400_000);
 const MUST_WORDS: Record<string, string> = { free_cancellation: "free cancellation", kid_friendly: "kid-friendly", pool: "a pool", breakfast: "breakfast", elder_friendly: "elder-friendly" };
 
-/** The trip's dates: the brief's, else the route's start and end. */
+/** The trip's dates: the route's start and end when both are dated (they follow the travel: the day the way out leaves to
+ *  the day the way back arrives), else the brief's. A brief given a stay's last night (29 Dec) still asks back 25–30 Dec. */
 function datesOf(v: TripView): { from: string; to: string } | null {
-  const b = v.brief;
-  if (b?.start_date && b.end_date) return { from: b.start_date, to: b.end_date };
   const start = v.rows.find((r) => r.type === "start"), end = v.rows.find((r) => r.type === "end");
   const from = day(start?.depart_at ?? start?.arrive_at), to = day(end?.arrive_at ?? end?.depart_at);
-  return from && to ? { from, to } : null;
+  if (from && to) return { from, to };
+  const b = v.brief;
+  return b?.start_date && b.end_date ? { from: b.start_date, to: b.end_date } : null;
 }
 
 /** Whether the trip holds an answer for the key. (Musts may also be answered with nothing: NOTHING_IS_AN_ANSWER.) */
