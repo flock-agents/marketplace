@@ -319,8 +319,10 @@ export function buildDays(o: { weekStart: string; from: string; slots: Slot[]; p
         if (fastKind(r) === "food") for (const p of who) fasting.push(`${p} fasts: only ${fastFoods(r).join(", ")} (${r.quote})`);
         else { people = people.filter((p) => !who.includes(p)); for (const p of who) why.push(`${p} fasts (${r.quote})`); }
       }
-      // An add-on is cooked beside its main slot: a main slot eaten out or ordered in that weekday takes its add-ons with it.
-      const skip = s.skip_days.find((x) => x.day === day)?.skip ?? (s.kind === "addon" && main && main !== s ? main.skip_days.find((x) => x.day === day)?.skip : null) ?? null;
+      // An add-on is cooked beside its main slot: a main slot eaten out or ordered in that weekday takes its add-ons with it,
+      // but for an add-on with its own dish that weekday (a template of that day: "oats for dad on Sunday" when they order in).
+      const ownDay = (s.templates ?? []).some((t) => (t.days as string[] | undefined)?.includes(day));
+      const skip = s.skip_days.find((x) => x.day === day)?.skip ?? (s.kind === "addon" && main && main !== s && !ownDay ? main.skip_days.find((x) => x.day === day)?.skip : null) ?? null;
       if (!people.length && !skip) continue;
       out.push({ date, slot: s.name, people, guests: [], occasion: null, new_dishes_allowed: null, skip, edited: false, fixed: false, why, fasting, dishes: [], note: null });
     }

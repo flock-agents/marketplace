@@ -1153,4 +1153,32 @@ describe("the plan's output for a family like muse-glow's (lane D)", () => {
     for (const d of WEEK.filter((x) => !upmaDays.includes(x))) expect(k.dishesAt(d, "Agastya's breakfast box"), d).toEqual(k.dishesAt(d, "Breakfast"));
     for (const [i, day] of DAYS.entries()) if (upmaDays.includes(WEEK[i])) expect(lineOf(r.message, day, "Agastya's breakfast box")).toBe("Agastya's breakfast box: Pancakes");
   });
+
+  it("an add-on with its own dish on a day the family orders in keeps that dish: Sunday oats for dad and Agastya, never 'ordering in'", async () => {
+    const OATS = "Ankita makes oats for Agastya and for my dad for Sunday dinner.";
+    const k = await home({ people: FAMILY, lib,
+      slots: [MAIN[0], MAIN[1], { ...MAIN[2], skip_days: [{ day: "Sun", skip: "ordered_in" }] },
+        { name: "Agastya's dinner", kind: "addon", addon_of: "Dinner", order: 60, usual_people: ["Agastya"], days: ["Sun"],
+          templates: [{ parts: [{ kind: "Porridge", dish: "Oats" }], said: OATS, days: ["Sun"] }] },
+        { name: "dad's dinner", kind: "addon", addon_of: "Dinner", order: 61, usual_people: ["dad"],
+          templates: [{ parts: [{ kind: "Paratha", dish: "Plain paratha" }, { kind: "Gravy" }], share: "usually" }, { parts: [{ kind: "Porridge", dish: "Oats" }], said: OATS, days: ["Sun"] }] }],
+      library: [{ name: "Oats", slot: "Agastya's dinner", kind: "Porridge" }, { name: "Oats", slot: "dad's dinner", kind: "Porridge" },
+        { name: "Plain paratha", slot: "dad's dinner", kind: "Paratha" }, { name: "Paneer butter masala", slot: "dad's dinner", kind: "Gravy" }] });
+    const r = await k.plan(fakeModel().model);
+    if (!r.ok) throw new Error(r.say);
+    const SUN = WEEK[6];
+    expect(k.at(SUN, "Dinner")).toMatchObject({ skip: "ordered_in", dishes: [] });
+    for (const slot of ["Agastya's dinner", "dad's dinner"]) {
+      expect(k.at(SUN, slot)?.skip ?? null, slot).toBeNull();
+      expect(k.dishesAt(SUN, slot), slot).toEqual(["Oats"]);
+      const said = `${slot.charAt(0).toUpperCase()}${slot.slice(1)}`;
+      expect(lineOf(r.message, "Sunday", said), slot).toBe(`${said}: Oats`);
+    }
+    expect(lineOf(r.message, "Sunday", "Dinner")).toBe("Dinner: ordering in");
+    // On the days the family cooks, dad's own plate is his usual one, and Agastya's Sunday add-on has no other day.
+    for (const d of WEEK.slice(0, 6)) {
+      expect(k.dishesAt(d, "dad's dinner").some((x) => /paratha/i.test(x)), d).toBe(true);
+      expect(k.at(d, "Agastya's dinner"), d).toBeUndefined();
+    }
+  });
 });
