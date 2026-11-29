@@ -499,6 +499,16 @@ describe("Find more keeps the options (owner 2026-11-29: 'i asked for more optio
     expect((await t.send("POST", `/api/route/${t.leg.id}/choose`, { candidate_id: opt })).status).toBe(200);
     expect(((await t.route()) as any).asks).toEqual({});
   });
+  it("fix round 2 (N4): an answer whose items all fail validation still ends the wait, with no more found; the options stay", async () => {
+    const t = await withOptions();
+    await t.send("POST", `/api/route/${t.leg.id}/find`);
+    const res = (await t.ops.add_candidates({ row_id: t.leg.id, for_dates: "2026-10-28", items: [{ kind: "train", name: "No offer" }, { nonsense: true }] } as any, t.ctx)) as any;
+    expect(res).toMatchObject({ added: 0, dropped: 2 });
+    const r = await t.route();
+    expect(r.rows.find((x) => x.id === t.leg.id)!.status).toBe("options");
+    expect(r.options[t.leg.id]).toHaveLength(1);
+    expect(Object.keys((r as any).asks)).toEqual([`nomore:${t.leg.id}`]);
+  });
   it("fix round 1: a new Find more clears the old no-more-found", async () => {
     const t = await withOptions();
     await t.send("POST", `/api/route/${t.leg.id}/find`);

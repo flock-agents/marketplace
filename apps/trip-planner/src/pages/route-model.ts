@@ -220,13 +220,15 @@ export interface ShownOnCard {
   /** As the subtitle's "direct" / "2 stops". */ stops?: number;
 }
 
-/** "Amsterdam Centraal→Paris Nord" or "AMS→CDG" taken out, only when its two ends are the leg's cities (or the option's codes). */
+/** "Amsterdam Centraal→Paris Nord" or "AMS→CDG" taken out, only when its two ends are the leg's cities, or exactly the option's own codes from the agent. */
 function dropStations(s: string, shown: ShownOnCard): string {
   const m = /\s*(?:→|->)\s*/.exec(s);
   if (!m) return s;
   const left = s.slice(0, m.index), right = s.slice(m.index + m[0].length);
   const codeL = /(^|\s)([A-Z]{3})$/.exec(left), codeR = /^([A-Z]{3})(?=\s|$|·|,)/.exec(right);
-  const codesOk = codeL && codeR && (!shown.fromCode || shown.fromCode === codeL[2]) && (!shown.toCode || shown.toCode === codeR[1]);
+  // Codes go only when the agent gave the option's own codes and both match exactly: an unchecked pair may be another airport
+  // (PNQ on a Mumbai leg), a route that stops short (AMS→CDG on Amsterdam → Nice) or not stations at all (ICE→TGV).
+  const codesOk = codeL && codeR && !!shown.fromCode && !!shown.toCode && shown.fromCode === codeL[2] && shown.toCode === codeR[1];
   if (codesOk) return `${left.slice(0, codeL!.index + codeL![1].length)} ${right.slice(3)}`;
   if (!shown.from || !shown.to) return s;
   const a = left.toLowerCase().lastIndexOf(shown.from.toLowerCase());

@@ -374,7 +374,8 @@ describe("an option's long agent title is split (task 16 fix 3)", () => {
   it("drops the stations, times and price the card shows, and a known operator alias; a longer aside becomes the note", () => {
     expect(splitOptionName("Eurostar (Thalys) ER9310 Amsterdam Centraal→Paris Nord 06:10 (fare estimated, not yet on sale for this date) · 24,000", { ...ams, price: 24000 }))
       .toEqual({ title: "Eurostar ER9310", note: "Fare estimated, not yet on sale for this date." });
-    expect(splitOptionName("Air France AF1341 AMS→CDG nonstop 10:50 · 33,989", { ...ams, depart: "2026-06-11T10:50", price: 33989 })).toEqual({ title: "Air France AF1341", note: "" });
+    expect(splitOptionName("Air France AF1341 AMS→CDG nonstop 10:50 · 33,989", { ...ams, fromCode: "AMS", toCode: "CDG", depart: "2026-06-11T10:50", price: 33989 })).toEqual({ title: "Air France AF1341", note: "" });
+    expect(splitOptionName("Air France AF1341 AMS→CDG nonstop 10:50 · 33,989", { ...ams, depart: "2026-06-11T10:50", price: 33989 })).toEqual({ title: "Air France AF1341 AMS→CDG", note: "" });
     expect(splitOptionName("Eurostar (Thalys) ER9328/9428 Amsterdam Centraal→Paris Nord 13:10 · €95", { ...ams, depart: "2026-06-11T13:10", price: 95 })).toEqual({ title: "Eurostar ER9328/9428", note: "" });
     expect(splitOptionName("RegioJet 1041", ams)).toEqual({ title: "RegioJet 1041", note: "" });
     expect(splitOptionName("IndiGo 6E 6125")).toEqual({ title: "IndiGo 6E 6125", note: "" });
@@ -387,16 +388,23 @@ describe("an option's long agent title is split (task 16 fix 3)", () => {
     expect(splitOptionName("Intercity IC 9235 + TGV 9876 Amsterdam→Paris 08:00", { ...ams, depart: "2026-06-11T08:00" }))
       .toEqual({ title: "Intercity IC 9235 + TGV 9876", note: "" });
     expect(splitOptionName("Eurostar ER9310 (estimated) · 24,000", { price: 24000 })).toEqual({ title: "Eurostar ER9310", note: "Estimated." });
-    expect(splitOptionName("Air France 11 Jun AMS→CDG", { ...ams, depart: "2026-06-11T10:50" })).toEqual({ title: "Air France", note: "" });
-    expect(splitOptionName("Air France 12 Jun AMS→CDG", { ...ams, depart: "2026-06-11T10:50" })).toEqual({ title: "Air France 12 Jun", note: "" });
+    expect(splitOptionName("Air France 11 Jun AMS→CDG", { ...ams, fromCode: "AMS", toCode: "CDG", depart: "2026-06-11T10:50" })).toEqual({ title: "Air France", note: "" });
+    expect(splitOptionName("Air France 12 Jun AMS→CDG", { ...ams, fromCode: "AMS", toCode: "CDG", depart: "2026-06-11T10:50" })).toEqual({ title: "Air France 12 Jun", note: "" });
     expect(splitOptionName("Flight 2 stops via Dubai · ₹33,000", { stops: 2, price: 33000 })).toEqual({ title: "Flight via Dubai", note: "" });
     expect(splitOptionName("Flight 2 stops via Dubai · ₹33,000", { stops: 1, price: 33000 })).toEqual({ title: "Flight 2 stops via Dubai", note: "" });
     expect(splitOptionName("Nightjet NJ 40421 sleeper (couchette 6-berth)")).toEqual({ title: "Nightjet NJ 40421 sleeper", note: "Couchette 6-berth." });
   });
   it("a piece that is not exactly what the card shows stays", () => {
     // Price and time differ from the card's: kept. Stations of other cities: kept.
-    expect(splitOptionName("Air France AF1341 AMS→CDG 10:50 · 30,000", { ...ams, depart: "2026-06-11T11:05", price: 33989 })).toEqual({ title: "Air France AF1341 10:50 · 30,000", note: "" });
+    expect(splitOptionName("Air France AF1341 AMS→CDG 10:50 · 30,000", { ...ams, fromCode: "AMS", toCode: "CDG", depart: "2026-06-11T11:05", price: 33989 })).toEqual({ title: "Air France AF1341 10:50 · 30,000", note: "" });
     expect(splitOptionName("FlixBus Brussels Nord → Lille 22:15", { ...ams, depart: "2026-06-11T22:15" })).toEqual({ title: "FlixBus Brussels Nord → Lille", note: "" });
+  });
+  it("fix round 2 (N1): a code pair goes only when both codes came from the agent and match exactly", () => {
+    expect(splitOptionName("Air India AI 101 PNQ→DEL 06:10", { from: "Mumbai", to: "Delhi", depart: "2026-06-11T06:10" })).toEqual({ title: "Air India AI 101 PNQ→DEL", note: "" });
+    expect(splitOptionName("KLM KL1223 AMS→CDG", { from: "Amsterdam", to: "Nice", depart: "2026-06-11T06:10" })).toEqual({ title: "KLM KL1223 AMS→CDG", note: "" });
+    expect(splitOptionName("Train ICE→TGV 06:10", { ...ams })).toEqual({ title: "Train ICE→TGV", note: "" });
+    expect(splitOptionName("KLM KL1223 AMS→CDG", { fromCode: "AMS", toCode: "NCE" })).toEqual({ title: "KLM KL1223 AMS→CDG", note: "" });
+    expect(splitOptionName("KLM KL1223 AMS→CDG", { fromCode: "AMS", toCode: "CDG" })).toEqual({ title: "KLM KL1223", note: "" });
   });
   it("falls back to the raw title when nothing would be left", () => {
     expect(splitOptionName("Amsterdam→Paris 06:10", ams)).toEqual({ title: "Amsterdam→Paris 06:10", note: "" });

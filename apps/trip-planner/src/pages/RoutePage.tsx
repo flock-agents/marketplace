@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { TripCard } from "./TripCard";
 import { Timeline, modeIcon } from "./Timeline";
 import { RouteMap } from "./RouteMap";
@@ -23,7 +23,8 @@ function AskRow({ text, button, action, onAsk }: { text: string; button: string;
   return <div className="tp-ask"><span className="tp-detail">{text}</span><AskButton action={action} size="sm" variant="app" icon="sparkles" ask={onAsk}>{button}</AskButton></div>;
 }
 
-/** Find more is out: the options stay, and this line says the agent is looking (until the answer lands or the deadline). */
+/** Find more is out: the options stay, and this line says the agent is looking (until the answer lands or the deadline, when the
+ *  route is read again so the server's "No more found" shows at once). */
 function FindingMore({ askedAt, onDone }: { askedAt: string; onDone: () => void }) {
   const due = Date.parse(askedAt) + ANSWER_DEADLINE_MIN * 60_000;
   useEffect(() => { const t = setTimeout(onDone, Math.max(0, due - Date.now() + 50)); return () => clearTimeout(t); }, [due, onDone]);
@@ -50,8 +51,6 @@ export function RoutePage() {
   const [view, setView] = useState<"list" | "map">(readView);
   /** The way of travel shown for each open leg's options (its tab); the first group until one is picked. */
   const [modeTab, setModeTab] = useState<Record<string, string>>({});
-  const [, tick] = useState(0);
-  const rerender = useCallback(() => tick((n) => n + 1), []);
 
   // One open card at a time: the next decision, once, when the route first arrives.
   useEffect(() => {
@@ -141,7 +140,7 @@ export function RoutePage() {
         {row.status === "later" && !isLeg ? <p className="tp-detail">Stays are searched once the legs in and out are chosen: rooms depend on the dates.</p> : null}
         {opts.length ? optionList(row, opts) : null}
         {row.status === "options" && opts.length ? (waitingFor(data.asks, askKey.more(row.id), new Date())
-          ? <FindingMore askedAt={data.asks![askKey.more(row.id)]} onDone={rerender} />
+          ? <FindingMore askedAt={data.asks![askKey.more(row.id)]} onDone={refetch} />
           : <div className="tp-more-row">
               {data.asks?.[askKey.nomore(row.id)] ? <span className="tp-detail">No more found.</span> : null}
               <AskButton action="more" size="sm" variant="ghost" ask={find}>Find more</AskButton>
