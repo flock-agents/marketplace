@@ -2,8 +2,9 @@
 // dated scope, visitors at the table through stays, and several cooks. No model.
 import { describe, expect, it } from "bun:test";
 import { boot } from "./testkit";
-import { checkProfile, deriveRules, HOUSE, listCooks, listStays, rederive, saveCook, savePerson, saveProfile, saveStay, stayDates, syncAges, type DietProfile } from "./profiles";
-import { commit, listRules, upsertLibrary, type Rule, type LibraryDish, type Slot } from "./slotStore";
+import { checkProfile, deriveRules, getProfile, HOUSE, listCooks, listStays, personToRename, rederive, renamePerson, saveCook, savePerson, saveProfile, saveStay, stayDates, syncAges, type DietProfile } from "./profiles";
+import { getRoles, saveRoles } from "./roles";
+import { addRule, commit, getSlot, listRules, listSlotDays, listSlots, saveSlotDay, upsertLibrary, upsertSlot, type Rule, type LibraryDish, type Slot } from "./slotStore";
 import { isAllergyRule } from "./allergy";
 import { ruleHolds, type PlanDay } from "./planDays";
 import { notFor, type Week } from "./planChecks";
@@ -195,5 +196,99 @@ describe("age sets a default portion form", () => {
     const { kit } = await boot();
     commit(kit.db, kit.emitChange, (tx, ch) => { savePerson(tx, { name: "Mia" }, "app", ch); syncAges(tx, { "household.people": [{ name: "Mia", age: "1" }] }); rederive(tx, "app", ch); });
     expect(listRules(kit.db).filter((r) => r.what === "note").map((r) => r.quote)).toEqual(["Mia: mashed food"]);
+  });
+});
+
+// Lane C1 (staging run muse-glow, 29 Nov): "Son's name is Agastya (not Agasti)" changed nothing, and later reads made a second
+// person "Agastya" beside "Agasti", with "Agasti's lunch box" and "Agastya's lunch box" both on the plan. A name corrected is
+// the same person, renamed everywhere the family's data names them; never a second one.
+describe("a person renamed (C1)", () => {
+  /** Shiva, his son saved as "Agasti" (a misheard voice note) and dad: the son's boxes, his rules, his profile, his planned days. */
+  async function misheard(opts: { secondRow?: boolean } = {}) {
+    const k = await boot({ now: () => new Date(2026, 10, 29, 15, 0) });
+    commit(k.kit.db, k.kit.emitChange, (tx, ch) => {
+      for (const name of ["Shiva", "Agasti", "dad"]) savePerson(tx, { name, ...(name === "Agasti" ? { relationship: "son", group: "child" } : {}) }, "app", ch);
+      upsertSlot(tx, { name: "Lunch", kind: "main", order: 30 }, "app", ch);
+      upsertSlot(tx, { name: "Dinner", kind: "main", order: 50 }, "app", ch);
+      upsertSlot(tx, { name: "Agasti's lunch box", kind: "custom", order: 31, usual_people: ["Agasti"], templates: [{ parts: [{ from: "Lunch" }] }] }, "app", ch);
+      upsertSlot(tx, { name: "Agasti's dinner", kind: "addon", addon_of: "Dinner", order: 51, usual_people: ["Agasti"], templates: [{ parts: [{ items: ["Oats"] }], days: ["Sun"] }] }, "app", ch);
+      addRule(tx, { hard: false, what: "note", who: "Agasti", slots: ["Dinner"], quote: "Agastya takes two rotis" }, "app", ch);
+      addRule(tx, { hard: false, what: "swap", who: "Agasti", slots: ["Agasti's lunch box"], when_present: ["Agasti"], quote: "no rice in his box" }, "app", ch);
+      saveProfile(tx, { who: "Agasti", dislikes: ["upma"], said: said("he doesn't like upma") }, "app", ch);
+      upsertLibrary(tx, { name: "Paneer roll", slot: "Agasti's lunch box", origin: "setup_named" }, "app", ch);
+      saveSlotDay(tx, { date: "2026-11-30", slot: "Agasti's lunch box", people: ["Agasti"], dishes: [{ dish: "Paneer roll", for_people: ["Agasti"] }] }, "app", ch);
+      saveSlotDay(tx, { date: "2026-11-30", slot: "Dinner", people: ["Shiva", "Agasti", "dad"], dishes: [{ dish: "Roti", note: "two for Agasti" }, { dish: "Aloo gobi", not_for: ["Agasti"] }] }, "app", ch);
+      saveCook(tx, { name: null, visits: [], makes: [], words: null }, "app", ch);
+      saveRoles(tx, { decides: ["Agasti"], shops: [] }, "app", ch);
+      if (opts.secondRow) {
+        // What the later reads made: a second person of the right name, with a box of his own.
+        savePerson(tx, { name: "Agastya", relationship: "son" }, "app", ch);
+        upsertSlot(tx, { name: "Agastya's lunch box", kind: "custom", order: 32, usual_people: ["Agastya"], templates: [{ parts: [{ items: ["Plain paratha"] }, { from: "Lunch", kind: "Sabzi" }] }] }, "app", ch);
+        addRule(tx, { hard: false, what: "swap", who: "Agastya", slots: ["Breakfast"], quote: "pancakes when we make upma" }, "app", ch);
+        saveProfile(tx, { who: "Agastya", likes: ["pancakes"] }, "app", ch);
+        upsertSlot(tx, { name: "Agastya's dinner", kind: "addon", addon_of: "Dinner", order: 52, usual_people: ["Agastya"], templates: [{ parts: [{ items: ["Roti"] }, { items: ["Banana"] }] }] }, "app", ch);
+      }
+    });
+    return k;
+  }
+  /** Every place the old name could still be. */
+  const leftovers = (k: Awaited<ReturnType<typeof boot>>) => JSON.stringify([k.rows("people"), k.rows("slots").filter((s) => s.active), k.rows("rules"), k.rows("profiles"),
+    k.rows("slot_days"), k.rows("slot_dishes"), k.rows("library"), k.rows("house").map((h) => h.roles)]).match(/Agasti(?!ya)/g) ?? [];
+
+  it("the person keeps their place under the right name: their boxes, rules, profile and planned days all say Agastya", async () => {
+    const k = await misheard();
+    const r = commit(k.kit.db, k.kit.emitChange, (tx, ch) => renamePerson(tx, "Agasti", "Agastya", "app", ch));
+    expect(r).toEqual({ from: "Agasti", to: "Agastya", merged: false });
+    expect(k.rows("people").map((p) => p.name).sort()).toEqual(["Agastya", "Shiva", "dad"]);
+    expect(k.rows("people").find((p) => p.name === "Agastya")).toMatchObject({ relationship: "son", group: "child" });
+    expect(listSlots(k.kit.db).map((s) => s.name)).toEqual(["Lunch", "Agastya's lunch box", "Dinner", "Agastya's dinner"]);
+    expect(getSlot(k.kit.db, "Agastya's lunch box")!.usual_people).toEqual(["Agastya"]);
+    expect(listRules(k.kit.db).filter((x) => !x.source).map((x) => x.who)).toEqual(["Agastya", "Agastya"]);
+    expect(listRules(k.kit.db).find((x) => x.quote === "no rice in his box")).toMatchObject({ slots: ["Agastya's lunch box"], when_present: ["Agastya"] });
+    expect(getProfile(k.kit.db, "Agastya")!.dislikes).toEqual(["upma"]);
+    expect(listRules(k.kit.db).find((x) => x.source?.includes("dislikes"))!.who).toBe("Agastya");
+    const box = listSlotDays(k.kit.db, { slot: "Agastya's lunch box" });
+    expect(box.map((d) => [d.date, d.people, d.dishes.map((x) => x.for_people)])).toEqual([["2026-11-30", ["Agastya"], [["Agastya"]]]]);
+    expect(getRoles(k.kit.db)!.decides).toEqual(["Agastya"]);
+    expect(leftovers(k)).toEqual([]);
+  });
+
+  it("when the right name was already saved as a second person: one person, one lunch box (the one named right), what each had kept", async () => {
+    const k = await misheard({ secondRow: true });
+    const r = commit(k.kit.db, k.kit.emitChange, (tx, ch) => renamePerson(tx, "Agasti", "Agastya", "app", ch));
+    expect(r).toEqual({ from: "Agasti", to: "Agastya", merged: true });
+    expect(k.rows("people").map((p) => p.name).sort()).toEqual(["Agastya", "Shiva", "dad"]);
+    const boxes = listSlots(k.kit.db).filter((s) => /lunch box/.test(s.name));
+    expect(boxes.map((s) => [s.name, s.usual_people])).toEqual([["Agastya's lunch box", ["Agastya"]]]);
+    // The box named right keeps what they said of it last.
+    expect(boxes[0].templates).toEqual([{ parts: [{ items: ["Plain paratha"] }, { from: "Lunch", kind: "Sabzi" }] }]);
+    // His Sunday oats (said of the misheard name) join his everyday dinner; nothing is lost.
+    expect(listSlots(k.kit.db).filter((s) => /dinner/.test(s.name)).map((s) => [s.name, s.templates])).toEqual([["Agastya's dinner",
+      [{ parts: [{ items: ["Roti"] }, { items: ["Banana"] }] }, { parts: [{ items: ["Oats"] }], days: ["Sun"] }]]]);
+    expect(personToRename(k.kit.db, "son", "Agastya")).toBeNull();
+    expect(k.rows("profiles").filter((p) => p.who === "Agastya")).toHaveLength(1);
+    expect(getProfile(k.kit.db, "Agastya")).toMatchObject({ likes: ["pancakes"], dislikes: ["upma"] });
+    expect(listRules(k.kit.db).filter((x) => !x.source).map((x) => x.quote).sort()).toEqual(["Agastya takes two rotis", "no rice in his box", "pancakes when we make upma"]);
+    expect(leftovers(k)).toEqual([]);
+  });
+
+  it("with both saved, \"son\" means the one not yet named right", async () => {
+    const k = await misheard({ secondRow: true });
+    expect(personToRename(k.kit.db, "son", "Agastya")).toBe("Agasti");
+  });
+
+  it("a name that is no one's changes nothing", async () => {
+    const k = await misheard();
+    const before = JSON.stringify([k.rows("people"), k.rows("slots"), k.rows("rules")]);
+    expect(commit(k.kit.db, k.kit.emitChange, (tx, ch) => renamePerson(tx, "Ekam", "Agastya", "app", ch))).toBeNull();
+    expect(JSON.stringify([k.rows("people"), k.rows("slots"), k.rows("rules")])).toBe(before);
+  });
+
+  it("who is meant when the family names only the right name or a relation: the near spelling, else the one of that relation", async () => {
+    const k = await misheard();
+    expect(personToRename(k.kit.db, null, "Agastya")).toBe("Agasti");
+    expect(personToRename(k.kit.db, "son", "Agastya")).toBe("Agasti");
+    expect(personToRename(k.kit.db, "Agasti", "Agastya")).toBe("Agasti");
+    expect(personToRename(k.kit.db, null, "Meera")).toBeNull();
   });
 });
