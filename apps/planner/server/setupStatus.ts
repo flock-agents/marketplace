@@ -15,6 +15,13 @@
 //   Stage: asking until every blocking question is answered; first_task until today is planned; feedback until the
 //   SETUP_PLAN_DAYS from the first plan's start are planned, a round of feedback was saved and the grocery apps were asked;
 //   then done.
+//
+//   The order (spec 2026-11-29 "The flow"): the blocking questions are the four rounds (setupQuestions.ts ROUNDS), one topic
+//   each and one round at a time: cooking, who eats where, breakfast and lunch, dinner. Then the confirms (the open asks the
+//   update kept): one message of at most two, an allergy, a health need or a fast first,
+//   none at all when there are none; each handed out once (markAsked). Then the outline (outline.ts) with "anything special?";
+//   its yes (set_answered outline) is the first plan, in that turn. Setup is never done while an ask handed out has no reply or
+//   the outline is unanswered; once done it stays done (the update asks what comes after).
 import type { Hono } from "hono";
 import { _settings } from "@flock/app-kit";
 import { and, eq, gt, isNotNull, ne } from "drizzle-orm";
@@ -23,12 +30,13 @@ import { APP_NAMES, type GroceryApp } from "./db/constants";
 import { addDays, todayStr } from "./dates";
 import { cookVisits, daysSaid, getHouse, houseView, isObject, list, refuse, writeRoutes, type Db, type Emit } from "./family";
 import { cookLine, daysOf, ruleSaid, type SetupState } from "./setup";
-import { AFTER_PLAN, QUESTIONS, type Question } from "./setupQuestions";
+import { AFTER_PLAN, IN_OUTLINE, OUTLINE_ID, QUESTIONS, ROUNDS, type Question } from "./setupQuestions";
 import { commit, listLibrary, listRules, listSlotDays, listSlots, type Slot } from "./slotStore";
 import { describedPlates, isPlateGapId, plannedPlates, plateGap } from "./score/plates";
 import { getScoreProfile } from "./score/profileStore";
 import { listCooks, listProfiles } from "./profiles";
-import { updateState } from "./updateState";
+import { patchUpdateState, updateState, type UpdateState } from "./updateState";
+import { readOutline } from "./outline";
 import { undecidedPeople } from "./mealRead";
 import { getRoles, hasRoles, rolesSaid, type HouseRoles } from "./roles";
 import { setupFocus } from "./setupFocus";
@@ -48,14 +56,18 @@ export type Topic = "people" | "meals" | "cooking" | "other";
 export type Gap = { id: string; ask: string; why: string; topic: Topic };
 /** What the Butler does next, as data: the checklist words it as `next`, the focus (setupFocus.ts) as the Butler's instruction. */
 export type Step =
-  | { do: "ask"; ids: string[] }
+  /** One round's questions; `ask`: the round's one question, when its questions merge into one (breakfast and lunch). */
+  | { do: "ask"; ids: string[]; ask?: string }
+  /** The confirms after the rounds: at most CONFIRM_MAX, in one message. */
+  | { do: "confirm"; asks: OpenAsk[] }
+  /** The outline with its question; updated: it changed since it was last shown (a correction). */
+  | { do: "outline"; text: string; updated: boolean }
   | { do: "first_plan"; from: string; days: number }
   | { do: "ask_feedback" }
   | { do: "plan_rest"; from: string; days: number }
-  /** shoppers: who buys the groceries, as the planner saved it (roles.shops). */
-  | { do: "grocery_apps"; shoppers?: string[] }
+  | { do: "grocery_apps" }
   /** The apps are named, none connected and connecting was never offered: offer it once. */
-  | { do: "connect_apps"; apps: string[]; shoppers: string[] }
+  | { do: "connect_apps"; apps: string[] }
   | { do: "done" };
 export type SetupStatus = { ready: boolean; stage: Stage; known: string[]; missing: Missing[]; coverage: Coverage[]; gaps: Gap[]; first_task: string; step?: Step; next?: string };
 
@@ -66,6 +78,40 @@ export const SETUP_PLAN_DAYS = 7;
 export const SETUP_SETTLED_DAYS = 14;
 /** The blocking questions given as "now" at a time. */
 export const NOW_MAX = 3;
+/** The confirms asked in one message. */
+export const CONFIRM_MAX = 2;
+/** A confirm handed out this recently is handed out again (the same turn reading the status twice); after it, never. */
+export const ASKED_FRESH_MS = 10 * 60_000;
+/** The breakfast and lunch round as one question (spec "The flow" 3). */
+export const DAYTIME_ASK = "What did the family have for breakfast and lunch over the past week? Tell me the dishes.";
+export const DAYTIME_BOX_ASK = "What did the family have for breakfast and lunch over the past week, and what goes in each box? Tell me the dishes.";
+
+// ── The confirms (spec "Contract between lane A and lane B") ──
+// STUB until lane B: AskKind, OpenAsk and markAsked are lane B's, exported from server/updateState.ts; these are their exact
+// names and shapes. The merge replaces this block with `import { markAsked, type AskKind, type OpenAsk } from "./updateState"`.
+export type AskKind = "box" | "who" | "word" | "plate" | "allergy" | "fast" | "health" | "visit" | "feedback" | "fallback" | "held";
+export type OpenAsk = { key: string; text: string; kind: AskKind; asked_at?: string; closed_at?: string };
+/** STUB until lane B: sets asked_at on the setup state's asks with these keys (one already asked keeps its time). */
+export function markAsked(db: Db, keys: string[]): void {
+  if (!keys.length) return;
+  const h = getHouse(db);
+  let state: Record<string, unknown>;
+  try { const v = JSON.parse(h.setup_state ?? "null"); state = isObject(v) ? v : {}; } catch { state = {}; }
+  if (!Array.isArray(state.asks)) return;
+  const at = new Date().toISOString();
+  const asks = state.asks.map((a) => (isObject(a) && keys.includes(String(a.key)) && !a.asked_at ? { ...a, asked_at: at } : a));
+  db.update(house_t).set({ setup_state: JSON.stringify({ ...state, asks }) }).where(eq(house_t.id, h.id)).run();
+}
+// END STUB
+
+/** The order confirms are asked in: what is about someone's health first, then the rest as the spec's table has them. */
+const KIND_RANK: AskKind[] = ["allergy", "health", "fast", "box", "who", "word", "plate", "visit", "feedback", "fallback", "held"];
+const ASK_KINDS = new Set<string>(KIND_RANK);
+const rankAsks = (xs: OpenAsk[]): OpenAsk[] => xs.map((a, i) => ({ a, i })).sort((x, y) => KIND_RANK.indexOf(x.a.kind) - KIND_RANK.indexOf(y.a.kind) || x.i - y.i).map((x) => x.a);
+/** An ask still to hand out: open, and never handed out, or handed out only just now. */
+const toHand = (a: OpenAsk, now: string): boolean => !a.closed_at && (!a.asked_at || Date.parse(now) - Date.parse(a.asked_at) < ASKED_FRESH_MS);
+/** An ask handed out with no reply yet: setup is not done (A6). */
+const waiting = (a: OpenAsk): boolean => !!a.asked_at && !a.closed_at;
 const HEARD_MAX = 160;
 /** Whole days from `a` to `b` (YYYY-MM-DD). */
 const daysBetween = (a: string, b: string): number => Math.round((Date.parse(`${b}T12:00:00`) - Date.parse(`${a}T12:00:00`)) / 86_400_000);
@@ -88,7 +134,11 @@ export type Snapshot = {
   /** Lines of what is saved, for `known`. */ saved: string[];
   apps: { named: string[]; connected: string[]; historyRead: boolean };
   /** Boxes and own meals of children (childDiffers). */ childOwn: string[];
-  planned: string[]; feedback: boolean; asks: string[];
+  planned: string[]; feedback: boolean;
+  /** The open confirms the update kept (lane B's setup state `asks`); closed ones carry closed_at. */ asks: OpenAsk[];
+  /** The outline as it reads now (outline.ts), and whether it changed since it was last shown. */ outline?: { text: string; updated: boolean };
+  /** When setup was first done: it stays done. */ doneAt?: string | null;
+  /** Now, as an ISO time: when an ask handed out is still fresh (tests give it; else the clock). */ now?: string;
   /** The topics whose structured core is saved (the coverage map). */ structured?: string[];
   /** Musts said only in words (an allergy or a diet no closed value fits): the topic is not covered until they are structured. */ mustsOpen?: string[];
   /** Who decides the meals and who buys the groceries, as the planner saved them (roles.ts). */ roles?: HouseRoles;
@@ -158,8 +208,8 @@ function askOf(q: Question, s: Snapshot, heard?: string): string {
 /** What a question is about, for the checklist: its fills in plain words. */
 const WHAT: Record<string, string> = {
   pain: "The hardest part of meals", apps: "The grocery apps", mainApp: "The main grocery app", lunchWhere: "Weekday lunch: who has it at home, who carries it",
-  cook: "The cook's meals and times", cookTime: "The cook's time", otherDays: "Who cooks on other days, and meals eaten out or ordered in",
-  roles: "Who decides the meals, and who buys the groceries",
+  outline: "The meals read back, said right", cook: "The cook's meals and times", cookTime: "The cook's time", otherDays: "Who cooks on other days, and meals eaten out or ordered in",
+  roles: "Who takes care of the cooking",
   childSame: "Whether the children eat the family's food", familyBreakfast: "The family's breakfasts", familyLunch: "The family's lunches",
   familyDinner: "The family's dinners", childMeals: "The children's own meals and boxes", differently: "Anyone who eats differently",
   ownDish: "Whether someone with different needs has a dish of their own", subscriptions: "Anything on a subscription", connectLater: "Signing in to a grocery app", orderFindings: "What their orders say they buy",
@@ -195,6 +245,17 @@ const connectDue = (s: Snapshot): boolean => s.apps.named.length > 0 && !s.apps.
 const groceryDone = (s: Snapshot): boolean => groceryAsked(s) && !connectDue(s);
 const unplanned = (s: Snapshot, start: string, n: number): string[] => Array.from({ length: n }, (_, i) => addDays(start, i)).filter((d) => !s.planned.includes(d));
 
+/** The outline answered (their yes) or left for now. */
+const outlineDone = (s: Snapshot): boolean => s.answered.includes(OUTLINE_ID) || s.skipped.includes(OUTLINE_ID);
+/** The round a question is in (0 to 3); -1: none (asked after, or as the outline's "anything special"). */
+const roundOf = (id: string): number => ROUNDS.findIndex((r) => r.ids.includes(id));
+/** The confirms to hand out now: the update's open asks, ranked, at most CONFIRM_MAX. (The complete-plate question stays the
+ *  meals' gap once the first plan exists, as before.) */
+function confirmsNow(s: Snapshot): OpenAsk[] {
+  const now = s.now ?? new Date().toISOString();
+  return rankAsks(s.asks.filter((a) => toHand(a, now))).slice(0, CONFIRM_MAX);
+}
+
 /** The status from a snapshot: pure, for tests. */
 export function setupStatus(s: Snapshot, today: string, questions: Question[] = QUESTIONS): SetupStatus {
   const known = [...s.saved];
@@ -207,52 +268,80 @@ export function setupStatus(s: Snapshot, today: string, questions: Question[] = 
     const after = AFTER_PLAN.has(q.id);
     if (after && !planned) continue;
     if (q.id === "orderFindings" && !s.apps.historyRead) continue;
+    // The outline is a step of its own (stepOf), never a gap; what it asks is done with it.
+    if (q.id === OUTLINE_ID) continue;
+    if (IN_OUTLINE.has(q.id) && outlineDone(s)) continue;
     if (done(q.id, s)) continue;
     const heard = s.heard[q.id] || undefined;
     const item: Missing = { id: q.id, what: WHAT[q.id] ?? q.id, critical: "blocks_first_task", ask: askOf(q, s, heard), ...(heard ? { heard: cut(heard, HEARD_MAX) } : {}) };
     if (s.skipped.includes(q.id)) skipped.push({ ...item, critical: planned ? "improves" : "later" });
-    else if (!firstPlan(q)) other.push({ ...item, critical: "improves", ...(q.assume ? { default: q.assume } : {}) });
+    else if (!firstPlan(q) || roundOf(q.id) < 0) other.push({ ...item, critical: "improves", ...(q.assume ? { default: q.assume } : {}) });
     else blocking.push(item);
   }
-  const coverage: Coverage[] = [...seen].map((id) => questions.find((q) => q.id === id && holds(q.when, s))!).filter(Boolean)
+  const coverage: Coverage[] = [...seen].filter((id) => id !== OUTLINE_ID).map((id) => questions.find((q) => q.id === id && holds(q.when, s))!).filter(Boolean)
     .map((q) => ({ id: q.id, what: WHAT[q.id] ?? q.id, required: firstPlan(q) ? "first_plan" : "later", covered: coveredOf(q.id, s) }));
-  blocking.splice(0, blocking.length, ...byTopic(blocking));
-  const gaps: Gap[] = [...blocking.map((m) => ({ id: m.id, ask: m.ask ?? "", why: `${m.what}: needed for the first plan`, topic: topicOf(m.id) })),
+  // One round at a time, in the rounds' order: the first round with a question open is asked now, the others later.
+  blocking.sort((a, b) => roundOf(a.id) - roundOf(b.id) || ROUNDS[roundOf(a.id)].ids.indexOf(a.id) - ROUNDS[roundOf(b.id)].ids.indexOf(b.id));
+  const round = blocking.length ? roundOf(blocking[0].id) : -1;
+  const now = blocking.filter((m) => roundOf(m.id) === round).slice(0, NOW_MAX);
+  const confirms = confirmsNow(s);
+  // Before the first plan: the rounds, then the confirms, then the outline. A plan made already needs none of them first.
+  const ready = !blocking.length && (planned || (!confirms.length && outlineDone(s)));
+  const stage = stageOf(s, ready, today);
+  // The round's questions; the complete-plate question (only once a plan exists) after them, as before.
+  const gaps: Gap[] = [...now.map((m) => ({ id: m.id, ask: m.ask ?? "", why: `${m.what}: needed for the first plan`, topic: topicOf(m.id) })),
     ...(s.plate ? [s.plate] : [])].slice(0, NOW_MAX);
   if (planned && !groceryAsked(s)) other.sort((a, b) => Number(AFTER_PLAN.has(b.id)) - Number(AFTER_PLAN.has(a.id)));
-  const missing = [...blocking.map((m, i) => (i < NOW_MAX ? m : { ...m, critical: "later" as const })), ...(planned ? [...skipped, ...other] : [...other, ...skipped])];
-  const ready = blocking.length === 0;
-  const stage = stageOf(s, ready, today);
-  const step = stepOf(s, stage, blocking, today);
+  const missing = [...blocking.map((m) => (now.includes(m) ? m : { ...m, critical: "later" as const })), ...(planned ? [...skipped, ...other] : [...other, ...skipped])];
+  const step = stepOf(s, stage, now, confirms, today);
   const next = step && nextOf(step);
   return { ready, stage, known, missing, coverage, gaps, first_task: FIRST_TASK, ...(step ? { step } : {}), ...(next ? { next } : {}) };
 }
 
 function stageOf(s: Snapshot, ready: boolean, today: string): Stage {
   const start = s.planned[0];
+  if (s.doneAt) return "done";
   if (start && daysBetween(start, today) >= SETUP_SETTLED_DAYS) return "done";
   if (!ready) return "asking";
-  if (start && s.feedback && !unplanned(s, start, SETUP_PLAN_DAYS).length && groceryDone(s)) return "done";
+  // Never done while a confirm handed out has no reply, one is still to ask, or the outline is unanswered (A6).
+  const open = s.asks.some(waiting) || confirmsNow(s).length > 0 || !outlineDone(s);
+  if (start && s.feedback && !unplanned(s, start, SETUP_PLAN_DAYS).length && groceryDone(s) && !open) return "done";
   if (!s.planned.includes(addDays(today, 1))) return "first_task";
   return "feedback";
 }
 
-function stepOf(s: Snapshot, stage: Stage, blocking: Missing[], today: string): Step | undefined {
-  if (stage === "asking") return { do: "ask", ids: blocking.slice(0, NOW_MAX).map((m) => m.id) };
+/** The round's one question when it merges into one (breakfast and lunch, with each box); else none (each asked as worded). */
+function roundAsk(now: Missing[]): string | undefined {
+  const ids = now.map((m) => m.id);
+  if (!ids.includes("familyBreakfast") || !ids.includes("familyLunch") || now.some((m) => m.heard && m.id !== "childMeals")) return undefined;
+  return ids.includes("childMeals") ? DAYTIME_BOX_ASK : DAYTIME_ASK;
+}
+
+function stepOf(s: Snapshot, stage: Stage, now: Missing[], confirms: OpenAsk[], today: string): Step | undefined {
+  const outline = (): Step => ({ do: "outline", text: s.outline?.text ?? "", updated: s.outline?.updated ?? false });
+  if (stage === "asking") {
+    if (now.length) { const ask = roundAsk(now); return { do: "ask", ids: now.map((m) => m.id), ...(ask ? { ask } : {}) }; }
+    return confirms.length ? { do: "confirm", asks: confirms } : outline();
+  }
   if (stage === "first_task") return { do: "first_plan", from: addDays(today, 1), days: FIRST_PLAN_DAYS };
   if (stage === "done") return { do: "done" };
+  // During the setup's first week the update hands out no confirm: the status does.
+  if (confirms.length) return { do: "confirm", asks: confirms };
   if (!s.feedback) return { do: "ask_feedback" };
   const gap = unplanned(s, s.planned[0], SETUP_PLAN_DAYS);
   if (gap.length) return { do: "plan_rest", from: gap[0], days: daysBetween(gap[0], addDays(s.planned[0], SETUP_PLAN_DAYS - 1)) + 1 };
-  const shoppers = s.roles?.shops ?? [];
-  if (!groceryAsked(s)) return { do: "grocery_apps", shoppers };
-  return connectDue(s) ? { do: "connect_apps", apps: s.apps.named.map(appName), shoppers } : undefined;
+  if (!groceryAsked(s)) return { do: "grocery_apps" };
+  if (connectDue(s)) return { do: "connect_apps", apps: s.apps.named.map(appName) };
+  // A plan made before the outline was shown: it is shown now, before setup is done.
+  return outlineDone(s) ? undefined : outline();
 }
 
 /** The checklist's `next`: a step in the planner's own words (its UI and tests read it; the Butler reads the focus). */
 function nextOf(step: Step): string {
   switch (step.do) {
     case "ask": return `Ask ${step.ids.length > 1 ? "these" : "this"} now (the gaps): ${step.ids.join(", ")}${step.ids.length > 1 ? ", the ones of one topic as one question" : ""}. After each reply, send their words to update with the setup chat; answered with nothing to save: set_answered { ids }; they skip it: set_answered { ids, skipped: true }`;
+    case "confirm": return `Ask ${step.asks.length > 1 ? "these" : "this"} in one message: ${step.asks.map((a) => a.text).join(" / ")}`;
+    case "outline": return `Show the outline${step.updated ? " as it is now" : ""} and ask if anything is special or if it is right; on a yes, set_answered { ids: ["outline"] } and plan`;
     case "first_plan": return `Do the first task now, in this turn: plan (${step.days} days from tomorrow, ${step.from}); send its message as it is`;
     case "ask_feedback": return "Ask one question about the plan; send what they say to feedback, and send its message as it is";
     case "plan_rest": return `Plan the rest of the week: make_plan { from: "${step.from}", days: ${step.days} }`;
@@ -289,7 +378,7 @@ function savedSetting(db: Db, key: string): string | null {
   catch { return null; }
 }
 
-const stateOf = (db: Db): (Partial<SetupState> & { asked?: string[] }) => {
+const stateOf = (db: Db): (Partial<Omit<SetupState, "asks">> & { asked?: string[]; asks?: unknown }) => {
   try { const v = JSON.parse(getHouse(db).setup_state ?? "null"); return isObject(v) ? v : {}; } catch { return {}; }
 };
 
@@ -315,8 +404,26 @@ function openPlate(db: Db, slots: Slot[], closed: string[]): Gap | null {
   return plateGap([...describedPlates(slots), ...plannedPlates(days, slots, listLibrary(db))], getScoreProfile(db).plates, closed);
 }
 
-export function readSnapshot(db: Db, household: unknown): Snapshot {
-  const h = getHouse(db), view = houseView(h), state = stateOf(db);
+/** What the status keeps for itself between turns (house.update_state.setup_flow): the outline last shown and the one before it,
+ *  and when setup was first done. */
+export type SetupFlow = { outline_shown?: string; outline_before?: string; done_at?: string };
+const flowOf = (h: { update_state: string | null }): SetupFlow => { const f = (updateState(h) as UpdateState & { setup_flow?: unknown }).setup_flow; return isObject(f) ? f as SetupFlow : {}; };
+function saveFlow(db: Db, patch: (f: SetupFlow) => SetupFlow): void {
+  patchUpdateState(db, getHouse(db).id, (now) => ({ ...now, setup_flow: patch(flowOf({ update_state: JSON.stringify(now) })) }) as UpdateState, "app");
+}
+/** The confirms the setup state keeps, in the contract's shape (an older string ask is the old flow's: not read). */
+const asksOf = (v: unknown): OpenAsk[] => (Array.isArray(v) ? v : []).filter(isObject)
+  .filter((a) => typeof a.key === "string" && typeof a.text === "string" && ASK_KINDS.has(String(a.kind)))
+  .map((a) => ({ key: a.key as string, text: a.text as string, kind: a.kind as AskKind, ...(typeof a.asked_at === "string" ? { asked_at: a.asked_at } : {}),
+    ...(typeof a.closed_at === "string" ? { closed_at: a.closed_at } : {}) }));
+/** Is a cook's answer said: a visit with its meals or its time (the household's "a cook, every day" alone is not, nor a family
+ *  member who cooks on her days off). */
+const cookSaidInChat = (db: Db, arrival: string | null): boolean =>
+  cookVisits(arrival).length > 0 || listCooks(db).some((c) => c.visits.some((v) => !!v.at || v.meals?.length > 0));
+
+export function readSnapshot(db: Db, household: unknown, at?: Date): Snapshot {
+  const h = getHouse(db), view = houseView(h), state = stateOf(db), flow = flowOf(h);
+  const nowIso = (at ?? new Date()).toISOString();
   const hh = statusHousehold(household);
   if (!hh.hasCook && h.cook_name) hh.cookName = h.cook_name;
   const slots = listSlots(db), rules = listRules(db);
@@ -326,6 +433,7 @@ export function readSnapshot(db: Db, household: unknown): Snapshot {
   const kids = hh.people.filter((p) => p.group === "child").map((p) => p.name);
   const childOwn = slots.filter((s) => s.kind !== "main" && s.usual_people.length && s.usual_people.every((p) => kids.some((k) => same(k, p)))).map((s) => s.name);
   const cook = h.cook_name || h.cook_days ? cookLine({ name: h.cook_name, days: view.cook_days, visits: cookVisits(h.cook_arrival), limits_words: null }) : "";
+  const cookAnswered = cookSaidInChat(db, h.cook_arrival);
   const skips = slots.flatMap((s) => s.skip_days.map((d) => `${s.name} ${d.skip === "eaten_out" ? "eaten out" : "ordered in"} ${daysSaid([d.day])}`));
   const subs = db.select({ name: items_t.name, by: items_t.subscription }).from(items_t).where(isNotNull(items_t.subscription)).all();
   const roles = getRoles(db);
@@ -335,7 +443,7 @@ export function readSnapshot(db: Db, household: unknown): Snapshot {
   const mealSaved = (slot: string) => mealOf(slot) || dishesOf(slot).slice(0, 6).join(", ");
   const facts: Record<string, string> = {
     lunchWhere: [...new Set((state.weekday_lunch ?? []).map((w) => w.quote).filter(Boolean))].join("; "),
-    cook, cookTime: h.cook_time_limit ?? "", roles: rolesSaid(roles),
+    cook: cookAnswered ? cook || "the cook's visits" : "", cookTime: h.cook_time_limit ?? "", roles: rolesSaid({ decides: roles.decides, shops: [] }),
     otherDays: [...(state.family_cooks ?? []).map((f) => f.quote), ...skips].filter(Boolean).join("; "),
     childSame: childOwn.join(", "),
     familyBreakfast: mealSaved("Breakfast"), familyLunch: mealSaved("Lunch"), familyDinner: mealSaved("Dinner"),
@@ -364,25 +472,43 @@ export function readSnapshot(db: Db, household: unknown): Snapshot {
   const profiled = listProfiles(db).some((p) => p.diet || p.may?.length || p.never?.length || p.allergies?.length || p.health?.length || p.likes?.length || p.dislikes?.length);
   const structured = [
     ...["Breakfast", "Lunch", "Dinner"].filter((n) => slots.some((x) => same(x.name, n) && x.templates?.length)).map((n) => `family${n}`),
-    ...(listCooks(db).length || h.cook_name || h.cook_days ? ["cook"] : []),
+    ...(cookAnswered ? ["cook"] : []),
     ...((state.weekday_lunch ?? []).length ? ["lunchWhere"] : []),
     ...((state.family_cooks ?? []).length || skips.length ? ["otherDays"] : []),
     ...(childOwn.length ? ["childSame", "childMeals"] : []),
-    ...(hasRoles(roles) ? ["roles"] : []),
+    ...(roles.decides.length ? ["roles"] : []),
     ...(profiled || rules.some((r) => !r.source) ? ["differently"] : []),
   ];
   const answered = list<string>(h.setup_answered), skipped = list<string>(h.setup_skipped);
+  const text = readOutline(db);
+  const updated = flow.outline_shown !== undefined && (flow.outline_shown !== text || flow.outline_before !== undefined);
   return { household: hh, facts, structured, mustsOpen: updateState(h).musts_open ?? [], undecided: undecidedPeople(db), roles, answered, skipped, heard, saved, apps: { named, connected: view.connected_apps, historyRead: Object.keys(view.history_synced).length > 0 },
-    childOwn, planned, feedback: feedbackSince(db, firstAt), asks: (state.asks ?? []).map((a) => (typeof a === "string" ? a : a.text)) /* lane B shim: asks are OpenAsk[] now (updateState.ts); lane A rewrites this */, plate: openPlate(db, slots, [...answered, ...skipped]) };
+    childOwn, planned, feedback: feedbackSince(db, firstAt), asks: asksOf((state as { asks?: unknown }).asks), plate: openPlate(db, slots, [...answered, ...skipped]),
+    outline: { text, updated }, doneAt: flow.done_at ?? null, now: nowIso };
 }
 
 // ── The route ──
 
+/** Records what a focus hands out (only a focus does: the checklist and the update's own status never do). */
+function handOut(db: Db, s: SetupStatus): void {
+  const step = s.step;
+  if (step?.do === "confirm") markAsked(db, step.asks.map((a) => a.key));
+  if (step?.do === "outline") saveFlow(db, (f) => (f.outline_shown === step.text ? f : { ...f, outline_shown: step.text, ...(f.outline_shown !== undefined ? { outline_before: f.outline_shown } : {}) }));
+  if (s.stage === "done") saveFlow(db, (f) => (f.done_at ? f : { ...f, done_at: new Date().toISOString() }));
+}
+
 export function mountSetupStatusRoute(hono: Hono<any>, db: Db, emit: Emit, opts: { household?: () => Promise<unknown>; now?: () => Date } = {}) {
   const write = writeRoutes(hono);
-  const today = () => todayStr((opts.now ?? (() => new Date()))());
-  const checklist = async () => setupStatus(readSnapshot(db, opts.household ? await opts.household().catch(() => null) : null), today());
-  const focus = async () => setupFocus(await checklist());
+  const clock = () => (opts.now ?? (() => new Date()))();
+  const today = () => todayStr(clock());
+  const checklist = async () => setupStatus(readSnapshot(db, opts.household ? await opts.household().catch(() => null) : null, clock()), today());
+  // The focus hands out this turn's step: the confirms it gives are asked (each once), the outline it shows is the one shown,
+  // and setup once done stays done.
+  const focus = async () => {
+    const s = await checklist();
+    handOut(db, s);
+    return setupFocus(s);
+  };
   // status { person? }: what Flock's Butler reads every setup turn, { done, focus, act_now? } (setupFocus.ts). The household's
   // status is the same for everyone in it.
   write("/api/setup/status", async (b) => {
