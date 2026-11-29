@@ -11,7 +11,7 @@
 import type { Hono } from "hono";
 import type { Kit } from "@flock/app-kit";
 import { and, eq, ne } from "drizzle-orm";
-import { bookings, stops, route_rows } from "./db/schema";
+import { bookings, stops, route_rows, asks } from "./db/schema";
 import { routeView } from "./route/ops";
 import { tripSpan, stopDates, currentDates } from "./route/nights";
 import { nothingToBook } from "./route/held";
@@ -33,7 +33,8 @@ export type ImportItem = {
 
 /** Family Calendar groups a trip's travel within this many days of it (its offer window). */
 export const TRIP_SLACK_DAYS = 3;
-const BY = "app";
+/** Who these writes are: the family's email, through Flock (never the person, for changes_since). */
+const BY = "agent:email";
 const DATE = /^\d{4}-\d{2}-\d{2}$/, TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
 const addDays = (d: string, n: number) => new Date(Date.parse(`${d}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
 const minutesOf = (d: string, t: string) => Date.parse(`${d}T${t}:00Z`) / 60_000;
@@ -61,15 +62,31 @@ const TRAIN = /\b(train|rail|railway|express|irctc|superfast|sleeper)\b/i;
 const FLIGHT = /\b(flight|flights|fly|flying|airline|airways|indigo|air india|akasa|vistara|spicejet|air asia)\b/i;
 const STAY = /\b(stay|hotel|resort|homestay|villa|inn|airbnb|check-?in|lodge|guest ?house)\b/i;
 const CARRIERS = ["IndiGo", "Air India", "Akasa", "Vistara", "SpiceJet", "Air Asia"];
-/** A booking reference from the match values: a PNR (6 letters/digits, or IRCTC's 10 digits); never a Message-ID. */
-const pnrOf = (match: string[]) => match.map(up).find((m) => /^[A-Z0-9]{6}$/.test(m) && /\d/.test(m) || /^[A-Z]{6}$/.test(m) || /^\d{10}$/.test(m));
+/** A booking reference from the match values: IRCTC's 10-digit PNR first, else a 6-character code with a letter that is not a
+ *  flight or service number ("6E6012"); never a Message-ID. */
+const pnrOf = (match: string[]) => {
+  const m = match.map(up);
+  return m.find((x) => /^\d{10}$/.test(x)) ?? m.find((x) => /^[A-Z0-9]{6}$/.test(x) && /[A-Z]/.test(x) && !/^[A-Z0-9]{2}\d{3,4}$/.test(x));
+};
+const refDayOf = (ref: string) => /#(\d{4}-\d{2}-\d{2})$/.exec(ref)?.[1];
+const daysBetween = (a: string, b: string) => Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86_400_000);
+/** A stay name from its item's title: the stay words taken off ("PADDLE CULT stay" → "PADDLE CULT"). */
+const stayName = (title: string | undefined) => (title ?? "").replace(new RegExp(STAY.source, "gi"), " ").replace(/\s+/g, " ").trim() || title || "Stay";
+/** The asks key that marks a new stay's check-out as the plan's, until an item of the booking gives its own. */
+const PROVISIONAL = (bookingId: string) => `checkout:${bookingId}`;
 
 export function receiveRoutes(hono: Hono<any>, kit: Kit, deps: ReceiveDeps = {}) {
+  // Writes through the app's own routes are stamped as this call's (never the person's): changes_since reads them so.
   const post = async (path: string, body: unknown) => {
-    const r = await hono.request(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    const r = await hono.request(path, { method: "POST", headers: { "Content-Type": "application/json", "x-flock-agent": "email" }, body: JSON.stringify(body) });
     return { status: r.status, json: (await r.json().catch(() => null)) as any };
   };
   const liveStops = (bookingId: string) => kit.db.select().from(stops).where(and(eq(stops.booking_id, bookingId), ne(stops.status, "cancelled"))).all() as any[];
+  const asked = (key: string) => !!kit.db.select({ id: asks.id }).from(asks).where(eq(asks.key, key)).get();
+  const touchRow = (id: string, patch: Record<string, unknown>) => {
+    kit.db.update(route_rows).set({ ...patch, updated_at: new Date().toISOString(), updated_by: BY } as any).where(eq(route_rows.id, id)).run();
+    kit.emitChange("route_rows", id, "update", BY);
+  };
 
   /** This trip's booking the item is about: its ref, or any match value, is the booking's ref. */
   const ours = (it: ImportItem) => {
@@ -77,83 +94,168 @@ export function receiveRoutes(hono: Hono<any>, kit: Kit, deps: ReceiveDeps = {})
     return (kit.db.select().from(bookings).all() as any[]).find((b) => keys.has(up(b.ref)));
   };
 
+  /**
+   * A booked stay's dates follow its booking (fix I2): the plan's nights move with the check-in and check-out, so the stop's
+   * dates are the booking's and no clash is left. A later check-in takes the nights from the stop before (or moves the trip's
+   * start, for the first stop) when the leg before it holds no times; a later check-out adds nights; the trip's end follows.
+   */
+  const followStay = (bookingId: string) => {
+    const s = liveStops(bookingId).find((x) => x.kind === "stay");
+    if (!s?.end_day) return;
+    const rows = routeView(kit) as RouteRow[];
+    const i = rows.findIndex((r) => r.type === "stop" && r.booking_id === bookingId);
+    if (i < 0) return;
+    const { from, to } = tripSpan(rows);
+    if (!from || !to) return;
+    const span = stopDates(rows, from, to)[rows[i].id];
+    if (!span) return;
+    const dIn = daysBetween(span.from, s.day), dOut = daysBetween(span.to, s.end_day);
+    if (!dIn && !dOut) return;
+    const prev = rows[i - 1], before = rows[i - 2];
+    let movedIn = 0;
+    if (dIn && prev?.type === "leg" && !prev.depart_at && !prev.arrive_at) {
+      if (before?.type === "stop" && (before.nights ?? 0) + dIn >= 1) { touchRow(before.id, { nights: (before.nights ?? 0) + dIn }); movedIn = dIn; }
+      else if (before?.type === "start" && before.depart_at) { touchRow(before.id, { depart_at: addDays(before.depart_at.slice(0, 10), dIn) }); movedIn = dIn; }
+    }
+    const nights = (rows[i].nights ?? 0) + dOut - movedIn;
+    if (nights >= 1 && nights !== rows[i].nights) touchRow(rows[i].id, { nights });
+    // The trip's end follows a stay that now ends after it.
+    const after = routeView(kit) as RouteRow[];
+    const end = after.find((r) => r.type === "end");
+    const span2 = tripSpan(after);
+    if (end?.arrive_at && span2.from && span2.to) {
+      const last = Object.values(stopDates(after, span2.from, span2.to)).map((x) => x.to).sort().at(-1);
+      if (last && last > end.arrive_at.slice(0, 10)) touchRow(end.id, { arrive_at: last });
+    }
+  };
+
   /** A cancellation of one of ours: off its rows (open again), find again for them. Null when it was cancelled already. */
   const cancel = async (b: any): Promise<string | null> => {
     if (b.status === "cancelled") return null;
     const first = liveStops(b.id).sort((x, y) => String(x.day).localeCompare(String(y.day)))[0];
-    const held = (kit.db.select({ id: route_rows.id }).from(route_rows).where(eq(route_rows.booking_id, b.id)).all() as { id: string }[]).map((r) => r.id);
+    const rows = routeView(kit) as RouteRow[];
+    const held = rows.map((r, i) => ({ r, i })).filter(({ r }) => r.booking_id === b.id);
     let travellers: string[] = [];
     try { travellers = JSON.parse(b.travellers ?? "[]"); } catch { /* none */ }
     const r = await post("/api/bookings/import", { kind: b.kind, provider: b.provider, ref: b.ref, status: "cancelled", travellers: travellers.length ? travellers : ["The family"], source: b.source ?? "email" });
     if (r.status !== 200) return null;
     const finder = finderOf(kit);
-    for (const id of held) await finder?.find({ row_id: id }, BY);
-    return `${described(b, first)} is cancelled. Other ways to go are being found and will be on the trip.`;
+    let started: { r: RouteRow; i: number } | null = null;
+    for (const h of held) {
+      const res = await finder?.find({ row_id: h.r.id }, BY);
+      if (res && res.status === 200 && res.body.ok) started ??= h;
+    }
+    const what = `${described(b, first)} is cancelled.`;
+    // Options are promised only when a find started for its row (fix I4).
+    if (!started) return what;
+    if (started.r.type === "stop") return `${what} Other places to stay in ${started.r.place} are being found and will be on the trip.`;
+    return `${what} Other ways to get to ${rows[started.i + 1]?.place ?? "there"} are being found and will be on the trip.`;
   };
 
-  /** A change to one of ours: the stop it is about moves to the item's date and times. A line only when a date or time moved. */
-  const change = async (b: any, it: ImportItem): Promise<string | null> => {
-    if (b.status === "cancelled" || !it.date || !DATE.test(it.date)) return null;
-    // A later changed_at wins for one booking; an older one is not applied.
-    if (it.changed_at && b.changed_at && Date.parse(it.changed_at) <= Date.parse(b.changed_at)) return null;
+  /**
+   * A change to one of ours (fix C1, I3). The item is placed on the booking's own days: its ref's date or its date is a stop's
+   * start (a stay's check-in, a journey's departure) or end (check-out, arrival). An item on the start moves the start; one on
+   * the end under that end's own ref moves the end. Another item of the same booking on its other day (a hotel mail's check-out
+   * item, a night train's arrival item) only fills what the booking lacks, never moves it. A round trip's return under a new ref
+   * is the one leg no other item of the push is about. On no day of the booking: `applied` false (ignored, logged).
+   */
+  const change = async (b: any, it: ImportItem, others: ImportItem[], seenAt: string | null): Promise<{ applied: boolean; line: string | null }> => {
+    if (b.status === "cancelled") return { applied: true, line: null };
+    if (!it.date || !DATE.test(it.date)) return { applied: false, line: null };
     const all = liveStops(b.id);
-    const refDay = /#(\d{4}-\d{2}-\d{2})$/.exec(it.ref)?.[1];
-    const s = all.find((x) => x.day === refDay) ?? all.find((x) => x.day === it.date) ?? (all.length === 1 ? all[0] : undefined);
-    if (!s) return null;
-    const patch: Record<string, unknown> = {};
-    if (s.kind === "stay") {
-      const nights = s.end_day ? Math.round((Date.parse(s.end_day) - Date.parse(s.day)) / 86_400_000) : 1;
-      const end = it.end_date && DATE.test(it.end_date) ? it.end_date : addDays(it.date, nights);
-      if (it.date !== s.day) patch.day = it.date;
-      if (end !== s.end_day) patch.end_day = end;
-    } else {
-      const time = it.start_time && TIME.test(it.start_time) ? it.start_time : s.time;
-      if (!time) return null;
-      let endDay: string | null = s.end_day, endTime: string | null = s.end_time;
-      if ((it.end_date && DATE.test(it.end_date)) || (it.end_time && TIME.test(it.end_time))) {
-        endDay = it.end_date && DATE.test(it.end_date) ? it.end_date : it.date;
-        endTime = it.end_time && TIME.test(it.end_time) ? it.end_time : s.end_time;
-      } else if (s.time && s.end_time) {
-        // Only the departure given: the arrival moves with it.
-        const to = fromMinutes(minutesOf(s.end_day ?? s.day, s.end_time) + minutesOf(it.date, time) - minutesOf(s.day, s.time));
-        endDay = to.day; endTime = to.time;
-      }
-      if (it.date !== s.day) patch.day = it.date;
-      if (time !== s.time) patch.time = time;
-      if (endDay !== s.end_day) patch.end_day = endDay;
-      if (endTime !== s.end_time) patch.end_time = endTime;
+    const refDay = refDayOf(it.ref), date = it.date;
+    const time = it.start_time && TIME.test(it.start_time) ? it.start_time : null;
+    // An end counts for an arrival item only when the item's time is the arrival's (or none): a departure that moved to the
+    // old arrival day is not an arrival.
+    const endOn = (d: string | undefined) => d ? all.find((x) => x.end_day === d && (x.kind === "stay" || !time || !x.end_time || x.end_time === time)) : undefined;
+    const startOn = (d: string | undefined) => d ? all.find((x) => x.day === d) : undefined;
+    let s: any, role: "start" | "end" | "fill-end" | "inside" | null = null;
+    if ((s = startOn(refDay))) role = "start";
+    else if ((s = endOn(refDay))) role = date === refDay ? "fill-end" : "end";
+    else if ((s = startOn(date))) role = "start";
+    else if ((s = endOn(date))) role = "fill-end";
+    else if ((s = all.find((x) => x.kind === "stay" && asked(PROVISIONAL(b.id)) && date > x.day))) role = "fill-end";
+    else if ((s = all.find((x) => x.kind !== "stay" && !x.end_day && time && (date === addDays(x.day, 1))))) role = "fill-end";
+    else if ((s = all.find((x) => x.kind === "stay" && x.end_day && date > x.day && date < x.end_day))) role = "inside";
+    else {
+      // A round trip's return moved under a new ref: the one leg of the booking no other item of this push is about.
+      const legs = all.filter((x) => x.kind !== "stay");
+      const covered = new Set(others.filter((o) => o !== it && ours(o)?.id === b.id).flatMap((o) => [refDayOf(o.ref), o.date]).filter(Boolean));
+      const free = legs.filter((x) => !covered.has(x.day));
+      if (legs.length >= 2 && free.length === 1 && legs.some((x) => covered.has(x.day)) && time) { s = free[0]; role = "start"; }
     }
+    if (!s || !role) { console.warn(`[receive] ${b.provider} ${b.ref}: item ${it.ref} on ${date} is on no day of the booking; ignored`); return { applied: false, line: null }; }
+    if (role === "inside") return { applied: true, line: null };
     const at = new Date().toISOString();
     const changedAt = it.changed_at && !Number.isNaN(Date.parse(it.changed_at)) ? new Date(it.changed_at).toISOString() : b.changed_at ?? null;
+    const patch: Record<string, unknown> = {};
+    if (role === "fill-end") {
+      // Fills what the booking lacks: a provisional check-out, an arrival never given. Never moves it.
+      if (s.kind === "stay") {
+        if (asked(PROVISIONAL(b.id))) { if (date > s.day && date !== s.end_day) patch.end_day = date; kit.db.delete(asks).where(eq(asks.key, PROVISIONAL(b.id))).run(); }
+      } else if (!s.end_day || !s.end_time) {
+        if (!s.end_day) patch.end_day = date;
+        if (!s.end_time && time) patch.end_time = time;
+      }
+    } else {
+      // A move: a later changed_at wins for one booking; an older one is not applied.
+      // Against the booking as this push found it: two items of one push (a round trip's legs) are one change.
+      if (it.changed_at && seenAt && Date.parse(it.changed_at) <= Date.parse(seenAt)) return { applied: true, line: null };
+      if (s.kind === "stay") {
+        if (role === "start" && date !== s.day) {
+          const nights = s.end_day ? daysBetween(s.day, s.end_day) : 1;
+          patch.day = date; patch.end_day = addDays(date, nights);
+        }
+        if (role === "end" && date !== s.end_day && date > s.day) patch.end_day = date;
+      } else if (role === "start") {
+        const t = time ?? s.time;
+        if (!t) return { applied: true, line: null };
+        if (date !== s.day) patch.day = date;
+        if (t !== s.time) patch.time = t;
+        if (s.time && s.end_time && (patch.day || patch.time)) {
+          // Only the departure given: the arrival moves with it.
+          const to = fromMinutes(minutesOf(s.end_day ?? s.day, s.end_time) + minutesOf(date, t) - minutesOf(s.day, s.time));
+          patch.end_day = to.day; patch.end_time = to.time;
+        }
+      } else {
+        if (date !== s.end_day) patch.end_day = date;
+        if (time && time !== s.end_time) patch.end_time = time;
+      }
+    }
     if (!Object.keys(patch).length) {
-      if (changedAt !== b.changed_at) kit.db.update(bookings).set({ changed_at: changedAt, updated_at: at, updated_by: BY } as any).where(eq(bookings.id, b.id)).run();
-      return null;
+      if (role !== "fill-end" && changedAt !== b.changed_at) kit.db.update(bookings).set({ changed_at: changedAt, updated_at: at, updated_by: BY } as any).where(eq(bookings.id, b.id)).run();
+      return { applied: true, line: null };
     }
     const finder = finderOf(kit);
     const before = finder?.snapshot();
     const now = { ...s, ...patch } as any;
-    kit.db.update(stops).set({ ...patch, status: "changed", updated_at: at, updated_by: BY } as any).where(eq(stops.id, s.id)).run();
-    kit.db.update(bookings).set({ status: "changed", changed_at: changedAt, updated_at: at, updated_by: BY } as any).where(eq(bookings.id, b.id)).run();
+    const moved = role !== "fill-end";
+    kit.db.update(stops).set({ ...patch, ...(moved && { status: "changed" }), updated_at: at, updated_by: BY } as any).where(eq(stops.id, s.id)).run();
+    if (moved) kit.db.update(bookings).set({ status: "changed", changed_at: changedAt, updated_at: at, updated_by: BY } as any).where(eq(bookings.id, b.id)).run();
     kit.emitChange("stops", s.id, "update", BY);
     kit.emitChange("bookings", b.id, "update", BY);
-    // Dates follow the travel: the leg that holds this journey takes its new times (as a chosen option's would), then the
-    // booking is linked again, so the stops beside it move with it.
+    // Dates follow the travel: the leg that holds this journey takes its new times (as a chosen option's would); a stay's plan
+    // nights follow its booking. Then the booking is linked again.
     if (s.kind !== "stay") {
       const held = (kit.db.select().from(route_rows).where(eq(route_rows.booking_id, b.id)).all() as any[]).filter((r) => r.type === "leg");
       const row = held.find((r) => String(r.depart_at ?? "").slice(0, 10) === s.day) ?? (held.length === 1 ? held[0] : undefined);
-      if (row && now.time && now.end_day && now.end_time) {
-        kit.db.update(route_rows).set({ depart_at: `${now.day}T${now.time}`, arrive_at: `${now.end_day}T${now.end_time}`, held_dates: `${now.day}|${now.day}`, updated_at: at, updated_by: BY } as any).where(eq(route_rows.id, row.id)).run();
-        kit.emitChange("route_rows", row.id, "update", BY);
-      }
-    }
+      if (row && now.time && now.end_day && now.end_time) touchRow(row.id, { depart_at: `${now.day}T${now.time}`, arrive_at: `${now.end_day}T${now.end_time}` });
+    } else followStay(b.id);
     linkBooking(kit, b.id, BY);
     await pushAfterChange(kit, deps.push);
     if (finder && before) await finder.refindMoved(before, BY);
-    return s.kind === "stay" ? `${described(b, s)} is now ${dMon(now.day)}–${dMon(now.end_day)}.` : `${described(b, s)} now leaves ${dMon(now.day)} at ${now.time}.`;
+    if (!moved) return { applied: true, line: null };
+    // Never a line for a row the change left in clash: that is the route's to sort out, not news.
+    const row = (kit.db.select().from(route_rows).where(eq(route_rows.booking_id, b.id)).all() as any[])[0];
+    if (row?.status === "clash") { console.warn(`[receive] ${b.provider} ${b.ref}: the change leaves its row in clash`); return { applied: true, line: null }; }
+    if (s.kind === "stay") return { applied: true, line: `${described(b, s)} is now ${dMon(now.day)}–${dMon(now.end_day)}.` };
+    if (role === "end") return { applied: true, line: `${described(b, s)} now arrives ${dMon(now.end_day)}${now.end_time ? ` at ${now.end_time}` : ""}.` };
+    return { applied: true, line: `${described(b, s)} now leaves ${dMon(now.day)} at ${now.time}.` };
   };
 
-  /** A new item that fits the route: the one leg or stay it books, by its dates and the places its text names; else null. */
-  const fit = (it: ImportItem): Record<string, unknown> | null => {
+  /** A new item that fits the route: the one leg or stay it books, by its dates and the places its text names; else null.
+   *  Decided before anything is written (fix M1). */
+  const fit = (it: ImportItem): { booking: Record<string, unknown>; provisional: boolean } | null => {
     if (it.kind !== "event" || it.cancelled || !it.date || !DATE.test(it.date)) return null;
     const rows = routeView(kit) as RouteRow[];
     const { from, to } = tripSpan(rows);
@@ -161,29 +263,31 @@ export function receiveRoutes(hono: Hono<any>, kit: Kit, deps: ReceiveDeps = {})
     if (it.date < addDays(from.slice(0, 10), -TRIP_SLACK_DAYS) || it.date > addDays(to.slice(0, 10), TRIP_SLACK_DAYS)) return null;
     const text = [it.title, it.location, it.notes].filter(Boolean).join(" ");
     const spans = stopDates(rows, from, to);
-    const match = it.match ?? [];
-    const ref = pnrOf(match) ?? it.ref;
+    const ref = pnrOf(it.match ?? []) ?? it.ref;
     const who = (it.who ?? "").split(/,|\band\b/).map((x) => x.trim()).filter(Boolean);
     const travellers = who.length ? who : ["The family"];
+    const changed = it.changed_at ? { changed_at: it.changed_at } : {};
     const isStay = STAY.test(text), isTrain = TRAIN.test(text), isFlight = FLIGHT.test(text);
-    const legs = rows.map((r, i) => ({ r, i })).filter(({ r, i }) => r.type === "leg" && !nothingToBook(r) && currentDates(rows, r) === it.date
-      && names(text, rows[i + 1]?.place));
-    const stays = rows.filter((r) => r.type === "stop" && !nothingToBook(r) && spans[r.id] && names(text, r.place) && it.date! >= spans[r.id].from && it.date! < spans[r.id].to);
     if (isStay && !isTrain && !isFlight) {
-      if (stays.length !== 1 || !it.end_date || !DATE.test(it.end_date) || it.end_date <= it.date) return null;
-      const stop = stays[0];
-      return { kind: "stay", provider: it.title || "Stay", ref, travellers, source: "email", stay: { name: it.title || "Stay", address: `${it.location ?? it.title ?? ""}, ${stop.place}`, check_in: it.date, check_out: it.end_date }, ...(it.changed_at && { changed_at: it.changed_at }) };
+      // A new stay from its check-in day's item (fix I1): the stop whose place it names and whose nights hold its date. Its
+      // check-out is the plan's until an item of the booking gives its own.
+      const found = rows.filter((r) => r.type === "stop" && !nothingToBook(r) && spans[r.id] && names(text, r.place) && it.date! >= spans[r.id].from && it.date! < spans[r.id].to);
+      if (found.length !== 1) return null;
+      const stop = found[0];
+      const name = stayName(it.title);
+      return { provisional: true, booking: { kind: "stay", provider: name, ref, travellers, source: "email", stay: { name, address: `${it.location && !samePlace(it.location, stop.place) ? `${it.location}, ` : ""}${stop.place}`, check_in: it.date, check_out: spans[stop.id].to }, ...changed } };
     }
     if (isTrain === isFlight) return null; // neither, or both: not certain
-    // A leg names where it goes; when two legs that day both fit, where it leaves from must be named too.
-    let found = legs;
-    if (found.length > 1) found = found.filter(({ i }) => names(text, rows[i - 1]?.place));
-    if (found.length !== 1 || !it.start_time || !TIME.test(it.start_time)) return null;
+    if (!it.start_time || !TIME.test(it.start_time)) return null;
+    // A journey is the leg on its travel day whose origin AND destination it names (fix I5): never a guess at either end.
+    const found = rows.map((r, i) => ({ r, i })).filter(({ r, i }) => r.type === "leg" && !nothingToBook(r) && currentDates(rows, r) === it.date
+      && names(text, rows[i - 1]?.place) && names(text, rows[i + 1]?.place));
+    if (found.length !== 1) return null;
     const { i } = found[0];
     const arrive = it.end_time && TIME.test(it.end_time) ? `${it.end_date && DATE.test(it.end_date) ? it.end_date : it.date}T${it.end_time}` : undefined;
     const carrier = isFlight ? CARRIERS.find((c) => new RegExp(`\\b${c}\\b`, "i").test(text)) : undefined;
-    return { kind: isTrain ? "train" : "flight", provider: isTrain ? "IRCTC" : carrier ?? (it.title || "Flight"), ref, travellers, source: "email",
-      legs: [{ from: rows[i - 1].place, to: rows[i + 1].place, depart_at: `${it.date}T${it.start_time}`, ...(arrive && { arrive_at: arrive }) }], ...(it.changed_at && { changed_at: it.changed_at }) };
+    return { provisional: false, booking: { kind: isTrain ? "train" : "flight", provider: isTrain ? "IRCTC" : carrier ?? (it.title || "Flight"), ref, travellers, source: "email",
+      legs: [{ from: rows[i - 1].place, to: rows[i + 1].place, depart_at: `${it.date}T${it.start_time}`, ...(arrive && { arrive_at: arrive }) }], ...changed } };
   };
 
   hono.post("/api/booking-changed", async (c) => {
@@ -191,28 +295,31 @@ export function receiveRoutes(hono: Hono<any>, kit: Kit, deps: ReceiveDeps = {})
     try { body = await c.req.json(); } catch { /* refused below */ }
     const items: ImportItem[] = Array.isArray(body?.items) ? body.items.filter((x: unknown) => x && typeof x === "object" && typeof (x as any).ref === "string") : [];
     const taken: string[] = [], ignored: string[] = [], lines: string[] = [];
+    const seenAt = new Map<string, string | null>();
     for (const it of items) {
       try {
         const b = ours(it);
         if (b) {
-          taken.push(it.ref);
-          const line = it.cancelled ? await cancel(b) : await change(b, it);
-          if (line) lines.push(line);
+          if (it.cancelled) { taken.push(it.ref); const line = await cancel(b); if (line) lines.push(line); continue; }
+          if (!seenAt.has(b.id)) seenAt.set(b.id, b.changed_at ?? null);
+          const r = await change(b, it, items, seenAt.get(b.id) ?? null);
+          (r.applied ? taken : ignored).push(it.ref);
+          if (r.line) lines.push(r.line);
           continue;
         }
-        const booking = fit(it);
-        if (!booking) { ignored.push(it.ref); continue; }
-        const r = await post("/api/bookings/import", booking);
+        const f = fit(it);
+        if (!f) { ignored.push(it.ref); continue; }
+        const r = await post("/api/bookings/import", f.booking);
         if (r.status !== 200 || !r.json?.ok) { ignored.push(it.ref); continue; }
-        if (!r.json.linked?.length) {
-          // It did not book the row it was meant for: never kept on a guess.
-          await hono.request(`/api/bookings/${encodeURIComponent(r.json.booking_id)}`, { method: "DELETE" });
-          ignored.push(it.ref);
-          continue;
+        if (!r.json.linked?.length) console.error(`[receive] ${it.ref} fitted a row but did not book it; it stays on Bookings`);
+        if (f.provisional) {
+          kit.db.insert(asks).values({ key: PROVISIONAL(r.json.booking_id), asked_at: new Date().toISOString(), base: "[]", updated_by: BY } as any).run();
+          followStay(r.json.booking_id);
+          linkBooking(kit, r.json.booking_id, BY);
         }
         taken.push(it.ref);
         const s = liveStops(r.json.booking_id)[0];
-        lines.push(`${described(booking as { kind: string }, s)} is on the trip now.`);
+        lines.push(`${described(f.booking as { kind: string }, s)} is on the trip now.`);
       } catch (e) {
         console.error("[receive] an item failed:", e);
         ignored.push(it.ref);

@@ -12,6 +12,15 @@ Needs Flock's receive call (Task 10: `receives` in the installed package's manif
   - **New.** A new item is taken only when it fits the route: its date is within the trip (± 3 days), and its title, place and notes name the one leg (on its travel day) or stay it books. It must also say whether it is a train or a flight, and give a departure time (a stay: its check-out). It goes in through `add_booking` and books its row ("The train on 29 Dec (Varkala → Bengaluru) is on the trip now."). An item that does not book a row is not kept.
   - **Everything else** (a school play, a Mumbai flight, other dates, a deadline) is ignored, with no side effects.
   - At most one group line per push.
+- Review fixes (2026-11-30):
+  - **The booking's other day.** An item from the same mail on the booking's other day (a hotel mail's check-out item, a night train's arrival item) never moves the booking. It only fills a check-out or arrival the booking lacks. An item on no day of the booking is `ignored` and logged.
+  - **Round trips.** A round trip's moved return under a new ref is found by its PNR.
+  - **New stays** are taken from their check-in day's item; the next item of the booking sets the check-out.
+  - **Stay dates follow the booking.** A booked stay's later check-in or check-out moves the plan's nights (and the trip's start or end) with it, so no clash is left, and the rows that moved find again.
+  - **The cancel line.** It promises options only when a find started for the row ("Other ways to get to Varkala…", "Other places to stay in Varkala…"); otherwise it only says what was cancelled.
+  - **New journeys.** A new journey must name both ends of the leg.
+  - **No writes for an ignored item.** Take or ignore is decided before anything is written.
+  - **Who changed it.** These writes read as the email's (an agent), never the person's.
 
 ## 0.6.0
 
