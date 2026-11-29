@@ -14,15 +14,19 @@ import { routeRoutes } from "../route/routes";
 import { mountBriefRoutes } from "../search/routes";
 import { setupRoutes } from "./routes";
 import { QUESTIONS } from "./items";
+import { WAITING } from "./status";
 import { agentOps } from "../agentOps";
 
+/** The setup's clock: each Butler turn of a test is a minute after the last (status reads within one turn are seconds apart). */
+const clock = { now: new Date("2026-11-29T10:00:00Z") };
+const nextTurn = () => { clock.now = new Date(clock.now.getTime() + 60_000); };
 const boot = async () => {
   const hono = new Hono();
   const kit = await mountKit({ hono, env: { appId: "t", dataDir: mkdtempSync(join(tmpdir(), "trip-setup-")), apiUrl: null, token: null, agent: null } },
     { schema, seed, settings: SETTINGS, privateTables: PRIVATE_TABLES, serverColumns: SERVER_COLUMNS, dbFile: ":memory:", appName: "T" });
   routeRoutes(hono, kit);
   mountBriefRoutes(hono, kit);
-  setupRoutes(hono, kit);
+  setupRoutes(hono, kit, { now: () => clock.now });
   const ops = agentOps(() => hono);
   const ctx = { platform: {} as any, agentId: "butler", pressToken: null } as any;
   const status = async () => (await ops.status({ person: "Shiva" }, ctx)) as { done: boolean; focus: string; act_now?: boolean };
@@ -195,6 +199,29 @@ describe("the trip's setup status", () => {
     expect(s.done).toBe(true);
     expect((s as any).act_now).toBeUndefined();
     expect(s.focus).not.toContain("Fill the route");
+  });
+
+  it("(6b sims s4) two Butler turns with no family line between them give one ask, not two; a reply reopens them", async () => {
+    // Live, Varkala: Butler listed the four open setup questions in two messages in a row, nobody had answered between them.
+    const { ops, ctx, status } = await varkala();
+    const first = await status();
+    expect(askBacks(first.focus).length + asks(first.focus).length).toBe(4);
+    // Read again in the same turn (Flock's turn-start read, then Butler's own call): the same asks.
+    expect((await status()).focus).toBe(first.focus);
+    nextTurn();
+    const second = await status();
+    expect(second.done).toBe(false);
+    expect(askBacks(second.focus)).toEqual([]);
+    expect(asks(second.focus)).toEqual([]);
+    expect(second.focus).toContain(WAITING);
+    expect(second.focus).toContain("where, when, who, musts");
+    // A family member answers (Butler saves it): what is still open is asked again, once.
+    nextTurn();
+    expect((await ops.setup_confirm({ keys: ["where", "when", "who"] }, ctx) as any).ok).toBe(true);
+    const third = await status();
+    expect(asks(third.focus).map((l) => l.includes(Q.musts))).toEqual([true]);
+    nextTurn();
+    expect((await status()).focus).toContain(WAITING);
   });
 
   it("refuses an unknown key or known name, saying which ones there are", async () => {

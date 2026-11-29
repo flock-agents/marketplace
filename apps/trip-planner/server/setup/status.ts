@@ -2,18 +2,27 @@
 // instruction in plain text: the known items to ask back, then the questions still open, all in one short message. Done
 // only when every needed item is confirmed or skipped. The save that makes it done starts the app's own find for the whole
 // trip (route/find.ts): there is no turn for Butler to fill the route.
+import { eq, sql } from "drizzle-orm";
 import type { Kit } from "@flock/app-kit";
+import { asks } from "../db/schema";
 import { KEYS, NOTHING_IS_AN_ANSWER, QUESTIONS, filled, heardOf, needed, readItems, readView } from "./items";
 
 export type SetupStatus = { done: boolean; focus: string };
 
 const HEADER = "Trip Planner setup.";
 export const ASK_IN_ONE = "Ask all of these in one short message";
+/** The focus while what was asked waits for a reply (6b sims s4): nothing to ask again. */
+export const WAITING = "Already asked in this chat, and nobody has replied since";
 const AFTER_REPLY = "Their yes confirms what you asked back: setup_confirm { keys }. A correction, and every answer of theirs, is saved with set_brief (or set_route) without known. Something they want to leave: setup_skip { key }. Never confirm a known item yourself.";
 
 export function setupStatus(kit: Pick<Kit, "db">): SetupStatus {
+  return statusOf(kit).status;
+}
+
+/** The status, and the keys it asks (back and open) in order. */
+function statusOf(kit: Pick<Kit, "db">): { status: SetupStatus; keys: string[] } {
   const v = readView(kit), items = readItems(kit);
-  const back: string[] = [], open: string[] = [];
+  const back: string[] = [], open: string[] = [], keys: string[] = [];
   for (const key of KEYS) {
     if (!needed(key, v)) continue;
     const state = items[key]?.state;
@@ -21,11 +30,42 @@ export function setupStatus(kit: Pick<Kit, "db">): SetupStatus {
     const heard = heardOf(key, v);
     const q = QUESTIONS.find((x) => x.key === key)!.question;
     const answered = filled(key, v) || (state === "confirmed" && NOTHING_IS_AN_ANSWER.includes(key));
-    if (!answered) { open.push(`Still to ask: ${q}${heard ? ` (saved so far: ${heard}; ask only the part not saved)` : ""}`); continue; }
+    if (!answered) { open.push(`Still to ask: ${q}${heard ? ` (saved so far: ${heard}; ask only the part not saved)` : ""}`); keys.push(key); continue; }
     if (state === "confirmed") continue;
     // Known, or saved before this setup kept states: asked back, never closed on its own.
     back.push(`Ask back (known): ${key}: ${heard}`);
+    keys.push(key);
   }
-  if (back.length || open.length) return { done: false, focus: [HEADER, ...back, ...open, ASK_IN_ONE, AFTER_REPLY].join("\n") };
-  return { done: true, focus: [HEADER, "Everything the trip needs is confirmed. Nothing to ask."].join("\n") };
+  if (back.length || open.length) return { status: { done: false, focus: [HEADER, ...back, ...open, ASK_IN_ONE, AFTER_REPLY].join("\n") }, keys };
+  return { status: { done: true, focus: [HEADER, "Everything the trip needs is confirmed. Nothing to ask."].join("\n") }, keys: [] };
+}
+
+/** The asks row that holds what the setup last handed Butler to ask, and the setup's saved state then. */
+const ASKED = "setup-asked";
+/** What a family reply changes: every save of the setup (its items, the brief, a booking) writes one of these. */
+function savedState(kit: Pick<Kit, "db">): string {
+  const all = (t: string, cols: string) => kit.db.all(sql.raw(`SELECT ${cols} FROM ${t} ORDER BY id`));
+  return JSON.stringify([all("setup_items", "key, state, heard, updated_at"), all("brief", "*"), all("bookings", "id, status, updated_at")]);
+}
+
+/**
+ * The status as Butler is handed it each setup turn (6b sims s4). What it asks is remembered with the setup's saved state:
+ * a turn that finds the same asks and nothing saved since (no family member has replied: every reply Butler takes is a save)
+ * is told they wait, with nothing to ask again. Any save opens them again; other asks are a new ask.
+ */
+export const SAME_TURN_MS = 20_000;
+export function serveStatus(kit: Pick<Kit, "db">, now: Date = new Date()): SetupStatus {
+  const { status, keys } = statusOf(kit);
+  if (status.done) { kit.db.delete(asks).where(eq(asks.key, ASKED)).run(); return status; }
+  const state = { focus: status.focus, saved: savedState(kit) };
+  const last = kit.db.select().from(asks).where(eq(asks.key, ASKED)).get() as { base: string; asked_at: string } | undefined;
+  // A read again within the same turn (Flock's turn-start read, then Butler's own call) still gets the asks: it has not sent
+  // them yet. A later turn with nothing saved since gets them as waiting.
+  if (last && last.base === JSON.stringify(state) && now.getTime() - Date.parse(last.asked_at) < SAME_TURN_MS) return status;
+  if (last && last.base === JSON.stringify(state)) {
+    return { done: false, focus: [HEADER, `${WAITING}: ${keys.join(", ")}. Do not ask them again now. When someone's reply answers them, save it (setup_confirm for a yes, set_brief or set_route for an answer, setup_skip to leave one), then call status.`].join("\n") };
+  }
+  kit.db.delete(asks).where(eq(asks.key, ASKED)).run();
+  kit.db.insert(asks).values({ key: ASKED, asked_at: now.toISOString(), base: JSON.stringify(state), updated_by: "app" } as any).run();
+  return status;
 }

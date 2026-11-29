@@ -3,7 +3,7 @@
 import type { Hono } from "hono";
 import type { Kit } from "@flock/app-kit";
 import type { Route } from "../search/ops";
-import { setupStatus } from "./status";
+import { setupStatus, serveStatus } from "./status";
 import { confirmKeys, skipKey } from "./items";
 import { who } from "../route/routes";
 import { applySetup, type SetupModel } from "./apply";
@@ -24,7 +24,12 @@ export type SetupDeps = { model?: SetupModel; now?: () => Date };
 
 export function setupRoutes(hono: Hono<any>, kit: Kit, deps: SetupDeps = {}) {
   // status { person? }: the same for everyone on the trip.
-  hono.post("/api/setup/status", (c) => c.json(setupStatus(kit)));
+  // Served to Butler: what it asks is remembered, so a second turn with no reply between asks nothing again (6b sims s4).
+  hono.post("/api/setup/status", async (c) => {
+    // A save's own setup_now (agentOps) only looks: it is not a turn handing Butler what to ask.
+    if ((await readJson(c)).peek === true) return c.json(setupStatus(kit));
+    return c.json(serveStatus(kit, (deps.now ?? (() => new Date()))()));
+  });
   // The save that closes the setup (its last needed item confirmed or skipped) finds for the whole trip, once (spec rev 3 §4).
   const wasDone = () => setupStatus(kit).done;
   const closed = (was: boolean, by?: string) => finderOf(kit)?.afterSetupSave(was, by);
