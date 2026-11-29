@@ -1,7 +1,5 @@
 import type { RouteRow, RowEvent, RowStatus } from "./types";
 
-// A leg counts as chosen once it is to book, being booked, or booked.
-const CHOSEN: RowStatus[] = ["book", "booking", "done"];
 
 // Pure and total: an event that does not apply to the current status leaves it unchanged.
 export function nextStatus(row: RouteRow, event: RowEvent, ctx: { currentDates: string }): RowStatus {
@@ -32,12 +30,4 @@ export function nextStatus(row: RouteRow, event: RowEvent, ctx: { currentDates: 
     case "timeout":
       return s === "searching" || s === "booking" ? "no_answer" : s;
   }
-}
-
-// True until both legs around the stop are chosen. A missing neighbouring leg does not block.
-export function blockedStay(rows: RouteRow[], stopId: string): boolean {
-  const sorted = [...rows].sort((a, b) => a.seq - b.seq);
-  const i = sorted.findIndex((r) => r.id === stopId);
-  if (i < 0) return true;
-  return [sorted[i - 1], sorted[i + 1]].some((n) => n && n.type === "leg" && !CHOSEN.includes(n.status));
 }

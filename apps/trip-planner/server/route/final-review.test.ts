@@ -142,14 +142,11 @@ describe("finding 2: an intent the platform refuses is not treated as sent", () 
   });
 });
 
-describe("finding 3: a stay waiting on its legs reads later", () => {
-  it("a fresh route's stays read later; once both legs are chosen, todo (P5)", async () => {
+describe("task 18 (was finding 3): a stay never waits on its legs", () => {
+  it("a fresh route's stays read todo, before any leg is chosen", async () => {
     const t = await boot();
     const bud = t.stop("Budapest");
-    expect(await t.status(bud.id)).toBe("later");
-    t.set(t.legs[0].id, { status: "book" }); t.set(t.legs[1].id, { status: "done" });
     expect(await t.status(bud.id)).toBe("todo");
-    // Nothing is stored: the row itself is still todo.
     expect(t.raw(bud.id).status).toBe("todo");
   });
 });
@@ -171,15 +168,15 @@ describe("finding 4: options for dates the row no longer has are stale on read",
     expect(t.raw(bud.id).chosen_id).toBeNull();
   });
 
-  it("a stay cannot be chosen while a leg beside it is still to choose", async () => {
+  it("task 18: a stay can be chosen while a leg beside it is still to choose", async () => {
     const t = await boot();
     const bud = t.stop("Budapest");
-    t.set(t.legs[0].id, { status: "book" }); t.set(t.legs[1].id, { status: "book" });
     await t.ops.add_candidates({ row_id: bud.id, for_dates: "2026-10-28|3", items: [stay("Gellert")] }, t.ctx);
-    t.set(t.legs[1].id, { status: "options" });
     const o = (await t.route()).options[bud.id][0];
-    expect((await t.send("POST", `/api/route/${bud.id}/choose`, { candidate_id: o.id })).status).toBe(409);
+    expect((await t.send("POST", `/api/route/${bud.id}/choose`, { candidate_id: o.id })).status).toBe(200);
+    expect(await t.status(bud.id)).toBe("book");
   });
+
 });
 
 describe("finding 5: route ops that move a booked or mid-booking stay mark it clash, against what was booked", () => {
@@ -326,7 +323,7 @@ describe("finding 9: book and fix-clash carry the row's dates, and the agent can
     const o = (await t.route()).options[pra.id][0];
     await t.json("POST", `/api/route/${pra.id}/choose`, { candidate_id: o.id });
     await t.json("POST", `/api/route/${pra.id}/book`, { seller: "booking.com" });
-    expect(t.sent.at(-1)).toEqual({ name: "book", payload: { row_id: pra.id, candidate_id: o.id, seller: "booking.com", price: 30000, check_in: "2026-10-31", check_out: "2026-11-02", nights: 2, travellers: { adults: 2, children_ages: [6] } } });
+    expect(t.sent.at(-1)).toEqual({ name: "book", payload: { row_id: pra.id, candidate_id: o.id, seller: "booking.com", price: 30000, currency: "INR", check_in: "2026-10-31", check_out: "2026-11-02", nights: 2, travellers: { adults: 2, children_ages: [6] } } });
   });
 
   it("a leg's book sends its travel day and travellers", async () => {

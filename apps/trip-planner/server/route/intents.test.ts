@@ -55,7 +55,7 @@ describe("row buttons ask the agent", () => {
     const res = await t.send("POST", `/api/route/${t.legs[0].id}/find`);
     expect(res.status).toBe(200);
     expect(t.sent).toEqual([{ name: "find-options", payload: {
-      row_id: t.legs[0].id, from: "Home", to: "Budapest", date: "2026-10-28", travellers: { adults: 2, children_ages: [6] }, keep_nights: 3, for_dates: "2026-10-28",
+      row_id: t.legs[0].id, from: "Home", to: "Budapest", date: "2026-10-28", travellers: { adults: 2, children_ages: [6] }, keep_nights: 3, currency: "INR", for_dates: "2026-10-28",
     } }]);
     expect(await t.status(t.legs[0].id)).toBe("searching");
     const row = t.kit.db.select().from(schema.route_rows).where(eq(schema.route_rows.id, t.legs[0].id)).get() as any;
@@ -125,17 +125,25 @@ describe("row buttons ask the agent", () => {
     t.set(t.legs[0].id, { status: "book" }); t.set(t.legs[1].id, { status: "done" });
     const bud = t.stop("Budapest");
     expect((await t.send("POST", `/api/route/${bud.id}/find`)).status).toBe(200);
-    expect(t.sent[0]).toEqual({ name: "find-stays", payload: { row_id: bud.id, place: "Budapest", check_in: "2026-10-28", check_out: "2026-10-31", for_dates: "2026-10-28|3" } });
+    expect(t.sent[0]).toEqual({ name: "find-stays", payload: { row_id: bud.id, place: "Budapest", check_in: "2026-10-28", check_out: "2026-10-31", currency: "INR", for_dates: "2026-10-28|3" } });
     expect(await t.status(bud.id)).toBe("searching");
   });
 
-  it("find on a blocked stay is refused with the say line 'Stays are searched once the legs are chosen.'", async () => {
+  it("task 18: a stay can be searched before its legs are chosen (nothing is blocked), and reads todo, not later", async () => {
     const t = await boot();
-    const res = await t.send("POST", `/api/route/${t.stop("Budapest").id}/find`);
-    expect(res.status).toBe(409);
-    expect(((await res.json()) as any).say).toBe("Stays are searched once the legs are chosen.");
-    expect(t.sent).toEqual([]);
-    expect(await t.status(t.stop("Budapest").id)).toBe("later");
+    const bud = t.stop("Budapest");
+    expect(await t.status(bud.id)).toBe("todo");
+    const res = await t.send("POST", `/api/route/${bud.id}/find`);
+    expect(res.status).toBe(200);
+    expect(t.sent[0]).toMatchObject({ name: "find-stays", payload: { row_id: bud.id, place: "Budapest", check_in: "2026-10-28", check_out: "2026-10-31", currency: "INR" } });
+    expect(await t.status(bud.id)).toBe("searching");
+  });
+  it("task 18: Find works on any row in any order: the last leg first, then a middle stay", async () => {
+    const t = await boot();
+    const last = t.legs[t.legs.length - 1];
+    expect((await t.send("POST", `/api/route/${last.id}/find`)).status).toBe(200);
+    expect((await t.send("POST", `/api/route/${t.stop("Prague").id}/find`)).status).toBe(200);
+    expect(t.sent.map((x) => x.name)).toEqual(["find-options", "find-stays"]);
   });
 
   it("book sends the chosen candidate and seller; the row turns booking", async () => {
@@ -147,7 +155,7 @@ describe("row buttons ask the agent", () => {
     expect(await t.status(leg.id)).toBe("book");
     const res = await t.send("POST", `/api/route/${leg.id}/book`, { seller: "regiojet" });
     expect(res.status).toBe(200);
-    expect(t.sent).toEqual([{ name: "book", payload: { row_id: leg.id, candidate_id: cand.id, seller: "regiojet", price: 4200, date: "2026-10-31", travellers: { adults: 2, children_ages: [] } } }]);
+    expect(t.sent).toEqual([{ name: "book", payload: { row_id: leg.id, candidate_id: cand.id, seller: "regiojet", price: 4200, currency: "INR", date: "2026-10-31", travellers: { adults: 2, children_ages: [] } } }]);
     expect(await t.status(leg.id)).toBe("booking");
     // The agent records the booking on the row: it is done.
     expect(((await t.ops.row_booked({ row_id: leg.id, booking_id: t.booking("train") }, t.ctx)) as any).ok).toBe(true);
@@ -523,5 +531,45 @@ describe("Find more keeps the options (owner 2026-11-29: 'i asked for more optio
     t.kit.db.update(schema.candidates).set({ for_dates: "2026-10-01" } as any).where(eq(schema.candidates.row_id, leg.id)).run();
     expect((await t.send("POST", `/api/route/${leg.id}/find`)).status).toBe(200);
     expect(await t.status(leg.id)).toBe("searching");
+  });
+});
+
+describe("task 18: prices in the person's currency", () => {
+  it("find-options and find-stays tell the agent the currency setting (INR unless set)", async () => {
+    const t = await boot();
+    await t.send("POST", `/api/route/${t.legs[0].id}/find`);
+    expect(t.sent[0].payload.currency).toBe("INR");
+    // As the owner's PATCH /api/_app/settings would store it (the kit keeps each value as JSON).
+    t.kit.sqlite.run(`INSERT INTO _settings (id, key, value, scope, created_at, updated_at, updated_by) VALUES ('s-cur', 'currency', '"EUR"', 'owner', '2026-10-01T10:00:00Z', '2026-10-01T10:00:00Z', 'test')`);
+    await t.send("POST", `/api/route/${t.legs[1].id}/find`);
+    expect(t.sent[1].payload.currency).toBe("EUR");
+  });
+  it("an offer's own currency is kept and read back with the option", async () => {
+    const t = await boot();
+    const item = { ...train("2026-10-28T09:00", "2026-10-28T16:00", 58), offer: { url: "https://www.regiojet.com/x", price_total: 58, site: "regiojet", currency: "eur" } };
+    await t.ops.add_candidates({ row_id: t.legs[0].id, for_dates: "2026-10-28", items: [item] }, t.ctx);
+    expect(((await t.route()).options[t.legs[0].id][0] as any).offers[0]).toMatchObject({ price_total: 58, currency: "EUR" });
+  });
+  it("a bad currency code is left off; the option stays", async () => {
+    const t = await boot();
+    const item = { ...train("2026-10-28T09:00", "2026-10-28T16:00", 58), offer: { url: "https://www.regiojet.com/x", price_total: 58, site: "regiojet", currency: "euros!" } };
+    await t.ops.add_candidates({ row_id: t.legs[0].id, for_dates: "2026-10-28", items: [item] }, t.ctx);
+    const o = ((await t.route()).options[t.legs[0].id][0] as any).offers[0];
+    expect(o.currency).toBeUndefined();
+  });
+});
+
+describe("task 18: options carry their operator's logo", () => {
+  it("a flight's from its IATA code; a train's from the operator lookup; none when unknown", async () => {
+    const t = await boot();
+    const hono = new Hono();
+    const logos = { get: (n: string) => (n === "RegioJet" ? "https://upload.wikimedia.org/rj.png" : undefined), soon: async () => {} };
+    routeRoutes(hono, t.kit, { logos, now: () => t.clock.now });
+    const fly = { kind: "flight", name: "KLM KL 1401", offer: { url: "https://www.klm.com/x", price_total: 26251, site: "klm" },
+      trip: { number: "KL 1401", carrier: "KLM", from: "AMS", to: "CDG", depart_at: "2026-10-28T06:55", arrive_at: "2026-10-28T08:10", stops: 0, duration_min: 75 } };
+    await t.ops.add_candidates({ row_id: t.legs[0].id, for_dates: "2026-10-28", items: [fly, train("2026-10-28T09:00", "2026-10-28T16:00")] }, t.ctx);
+    const opts = ((await (await hono.request("/api/route")).json()) as any).options[t.legs[0].id] as { name: string; logo: string | null }[];
+    expect(opts.find((o) => o.name.startsWith("KLM"))!.logo).toBe("https://pics.avs.io/200/200/KL.png");
+    expect(opts.find((o) => o.name.startsWith("RJ"))!.logo).toBe("https://upload.wikimedia.org/rj.png");
   });
 });

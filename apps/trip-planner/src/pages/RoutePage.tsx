@@ -6,8 +6,9 @@ import { Button, ErrorCard, Page, Skeleton, kitFetch, useApp, useChat } from "..
 import { useApi } from "./shared";
 import { AskButton } from "./WaitButton";
 import { ANSWER_DEADLINE_MIN, askKey, waitingFor, type WaitAction } from "./wait";
-import { backBy, confirmLead, confirmLines, findAsk as findAskOf, firstOpenId, legDate, modeGroups, modeOfKind, noAnswerAsk, noneFoundAsk, noSellersAsk, splitOptions, timelineItems, tripSubtitle, tripTitle, type NeedsYes, type OptionCard, type StopSpans, type TimelineItem, type ViewOption, type ViewRow } from "./route-model";
+import { backBy, confirmLead, confirmLines, findAsk as findAskOf, firstOpenId, legDate, personCurrency, modeGroups, modeOfKind, noAnswerAsk, noneFoundAsk, noSellersAsk, splitOptions, timelineItems, tripSubtitle, tripTitle, type NeedsYes, type OptionCard, type StopSpans, type TimelineItem, type ViewOption, type ViewRow } from "./route-model";
 import { openCityDays } from "./nav";
+import { LegOptionCard } from "./LegOptionCard";
 
 interface RouteData { asks?: Record<string, string>; rows: ViewRow[]; stops: StopSpans; options: Record<string, ViewOption[]> }
 /** What one row button's call said: done, or the person's confirm is needed first. */
@@ -49,19 +50,21 @@ export function RoutePage() {
   const opened = useRef(false);
   const app = useApp();
   const [view, setView] = useState<"list" | "map">(readView);
+  /** The person's currency (setting, INR unless set): prices with no currency of their own are in it. */
+  const currency = personCurrency(app.settings);
   /** The way of travel shown for each open leg's options (its tab); the first group until one is picked. */
   const [modeTab, setModeTab] = useState<Record<string, string>>({});
 
   // One open card at a time: the next decision, once, when the route first arrives.
   useEffect(() => {
-    if (data && !opened.current) { opened.current = true; setOpenId(firstOpenId(timelineItems(data.rows, data.stops, data.options, people))); }
+    if (data && !opened.current) { opened.current = true; setOpenId(firstOpenId(timelineItems(data.rows, data.stops, data.options, people, currency))); }
   }, [data, people]);
 
   if (loading && !data) return <Page width="narrow" title="Route"><Skeleton /></Page>;
   if (error && !data) return <Page width="narrow" title="Route"><ErrorCard message={error} onRetry={refetch} /></Page>;
   if (!data) return null;
   const { rows, stops, options } = data;
-  const items = timelineItems(rows, stops, options, people);
+  const items = timelineItems(rows, stops, options, people, currency);
 
   /** One call to the app; a clash needing the person's yes comes back as `needsConfirm`. */
   const act = async (rowId: string, path: string, body: unknown, what?: Pending["what"], candidateId?: string) => {
@@ -92,6 +95,7 @@ export function RoutePage() {
     const btn = o.action === "Book"
       ? <AskButton action="book" size="sm" variant="app" ask={() => act(row.id, "book", { seller: o.seller })}>{o.action}</AskButton>
       : <Button size="sm" variant="soft" disabled={busy} onClick={() => choose(row.id, o.id)}>{o.action}</Button>;
+    if (o.leg) return <LegOptionCard key={o.id} o={o} icon={modeIcon(o.mode ?? row.mode)} tint={`tp-mode-${o.mode ?? row.mode ?? "other"}`} action={btn} />;
     return (
       <TripCard key={o.id} size="option" image={o.image} icon={row.type === "leg" ? modeIcon(o.mode ?? row.mode) : undefined} title={o.title} subtitle={o.subtitle}
         description={o.description} tone={o.clash ? "risk" : "default"} imageClass={row.type === "leg" ? `tp-mode-${o.mode ?? row.mode ?? "other"}` : undefined}
@@ -137,7 +141,6 @@ export function RoutePage() {
     else if (row.status === "book" && !opts.length && row.chosen_id) ask = noSellersAsk(findAsk);
     return (
       <div className="tp-body">
-        {row.status === "later" && !isLeg ? <p className="tp-detail">Stays are searched once the legs in and out are chosen: rooms depend on the dates.</p> : null}
         {opts.length ? optionList(row, opts) : null}
         {row.status === "options" && opts.length ? (waitingFor(data.asks, askKey.more(row.id), new Date())
           ? <FindingMore askedAt={data.asks![askKey.more(row.id)]} onDone={refetch} />

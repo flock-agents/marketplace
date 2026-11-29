@@ -4,5 +4,8 @@
   },
   "timezone": {
     "type": "string"
+  },
+  "currency": {
+    "type": "string"
   }
 }

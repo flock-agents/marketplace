@@ -184,3 +184,10 @@ describe("free time has its own look (task 16 fix 4)", () => {
     expect(c).toMatchObject({ kind: "free", icon: "moon" });
   });
 });
+
+describe("task 18: a thing to do's ticket price is in the person's currency", () => {
+  it("a bare number gets the rupee sign; a price with its own sign stays", () => {
+    const l = { type: "activity" as const, id: "a", time: "10:00", title: "Zoo", offers: [{ seller: "GetYourGuide", price: "2400" }, { seller: "Klook", price: "€36" }] };
+    expect(bookAside(l, "INR")).toEqual({ state: "book", picks: [{ seller: "GetYourGuide", price: "₹2,400" }, { seller: "Klook", price: "€36" }] });
+  });
+});

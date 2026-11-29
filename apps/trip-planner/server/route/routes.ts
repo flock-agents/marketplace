@@ -3,7 +3,9 @@ import type { Kit } from "@flock/app-kit";
 import { and, eq, isNotNull, ne, sql } from "drizzle-orm";
 import { stopDates, tripSpan, currentDates } from "./nights";
 import { setRoute, changeRoute, routeView, changesSince, logChange } from "./ops";
-import { nextStatus, blockedStay } from "./state";
+import { nextStatus } from "./state";
+import { operatorOf } from "./operator";
+import { logoFor, type OperatorLogos } from "../operator-logos";
 import { heldSpan, heldText, settleHeld } from "./held";
 import { consequences, optionChips, optionChipKinds, needsConfirm, type Booked, type Consequence } from "./deps";
 import type { RouteMode, RouteRow, RowEvent, RowStatus } from "./types";
@@ -23,6 +25,8 @@ import { ANSWER_DEADLINE_MIN } from "./deadline";
 export interface RouteDeps {
   /** Fills missing city photos before a read (bounded wait); none in tests. */
   photos?: () => Promise<void>;
+  /** Operator logos for the leg options (looked up once per operator, bounded wait); none in tests unless given. */
+  logos?: OperatorLogos;
   /** Wakes the paired agent with a declared intent (platform.agent.intent). */
   intent?: (name: string, payload: Record<string, unknown>) => Promise<unknown>;
   now?: () => Date;
@@ -160,6 +164,8 @@ export function routeRoutes(hono: Hono<any>, kit: Kit, deps: RouteDeps = {}) {
     }
     return refusal;
   };
+  /** The person's currency (setting, INR unless set): what the agent is asked to price options in. */
+  const currency = () => (kit.settings.get<string>("currency") || "INR").trim().toUpperCase();
   const travellers = () => { const b = readBrief(kit) as Record<string, any> | null; return { adults: b?.adults ?? null, children_ages: b?.children_ages ?? [] }; };
   const deadline = () => new Date(now().getTime() + ANSWER_DEADLINE_MIN * 60_000).toISOString();
   /** A Book that got no answer can be retried or changed: it still holds its choice. */
@@ -172,6 +178,11 @@ export function routeRoutes(hono: Hono<any>, kit: Kit, deps: RouteDeps = {}) {
     const rows = rowsNow();
     const { from, to } = tripSpan(rows);
     const options = rowOptions(kit, rows);
+    // Each leg option's operator logo: an airline's from its code, a train's or bus's looked up once per operator (bounded wait).
+    const legOpts = Object.entries(options).filter(([id]) => rows.find((r) => r.id === id)?.type === "leg").flatMap(([, list]) => list);
+    const ops = legOpts.map((o) => operatorOf(o.name, o.trip).operator);
+    if (deps.logos) await deps.logos.soon(ops.filter((n, i) => n && !(legOpts[i].kind === "flight" && logoFor(legOpts[i], "", undefined))));
+    legOpts.forEach((o, i) => { (o as Option & { logo?: string | null }).logo = logoFor(o, ops[i], deps.logos); });
     if (from && to) {
       const booked = bookedItems(kit, rows);
       for (const [rowId, list] of Object.entries(options)) {
@@ -200,7 +211,6 @@ export function routeRoutes(hono: Hono<any>, kit: Kit, deps: RouteDeps = {}) {
       out = rows.map((r) => (r.status === "clash" && says[r.id] ? { ...r, clash_say: says[r.id] } : r));
     }
     // A stay still to choose while a leg beside it is not chosen waits: it reads later (worked out on read, nothing stored).
-    out = out.map((r) => (r.type === "stop" && (r.status === "todo" || r.status === "options") && blockedStay(rows, r.id) ? { ...r, status: "later" as const } : r));
     // "Nothing found" holds only for the dates it was found for: once the row's dates move (a leg beside it chosen, nights
     // set, the route changed) the row reads as never searched. Worked out here, the one read, so no write has to clear it.
     out = out.map((r) => (r.none_found != null && r.none_found_for !== currentDates(rows, r) ? { ...r, none_found: null } : r));
@@ -218,13 +228,13 @@ export function routeRoutes(hono: Hono<any>, kit: Kit, deps: RouteDeps = {}) {
     return c.json({ rows: out, stops: from && to ? stopDates(rows, from, to) : {}, options, asks });
   });
 
-  // Find: a leg asks for ways to travel, a stay for places to stay (once both its legs are chosen).
+  // Find: a leg asks for ways to travel, a stay for places to stay. Any row, in any order: a stay is never held back by its legs
+  // (owner 2026-11-29); its options are for the dates it has now, and read stale if a chosen leg moves them.
   hono.post("/api/route/:id/find", async (c) => {
     const { rows, row } = rowOf(c.req.param("id"));
     if (!row || (row.type !== "leg" && row.type !== "stop")) return c.json(no("There is no such row on the route.", 404).body, 404);
     // The agent is not asked what the person has not said: with no adults in the brief nothing is sent and the row is left as it is.
     if (!(readBrief(kit) as Record<string, any> | null)?.adults) return c.json(no("Who's travelling? Tell me in the chat first.").body, 409);
-    if (row.type === "stop" && blockedStay(rows, row.id)) return c.json(no("Stays are searched once the legs are chosen.").body, 409);
     // A chosen option the agent found no seller for may be searched again: the row keeps its choice, and what is found lands beside it.
     const chosenNoSellers = row.status === "book" && !!row.chosen_id && (rowOptions(kit, rows)[row.id] ?? []).some((o) => o.id === row.chosen_id && o.offers.length === 0);
     // Find more: a row already showing options for its dates keeps them (listed and choosable) while the agent looks again;
@@ -246,12 +256,12 @@ export function routeRoutes(hono: Hono<any>, kit: Kit, deps: RouteDeps = {}) {
     if (row.type === "leg") {
       const i = rows.indexOf(row), prev = rows[i - 1], next = rows[i + 1];
       const keep = next?.type === "stop" ? next.nights : prev?.type === "stop" ? prev.nights : null;
-      refusal = await stampThenAsk("find-options", { row_id: row.id, from: prev?.place, to: next?.place, date: for_dates, travellers: travellers(), keep_nights: keep, for_dates }, row, stamp, by);
+      refusal = await stampThenAsk("find-options", { row_id: row.id, from: prev?.place, to: next?.place, date: for_dates, travellers: travellers(), keep_nights: keep, currency: currency(), for_dates }, row, stamp, by);
     } else {
       const d = stopDates(rows, from, to)[row.id];
       const near = (readBrief(kit) as Record<string, any> | null)?.near;
       const prefs = parse<Record<string, any>>((kit.db.select({ prefs: route_rows.prefs }).from(route_rows).where(eq(route_rows.id, row.id)).get() as any)?.prefs, {});
-      refusal = await stampThenAsk("find-stays", { row_id: row.id, place: row.place, check_in: d.from, check_out: d.to, ...(near && { near }), ...(prefs.parking != null && { parking: prefs.parking }), for_dates }, row, stamp, by);
+      refusal = await stampThenAsk("find-stays", { row_id: row.id, place: row.place, check_in: d.from, check_out: d.to, ...(near && { near }), ...(prefs.parking != null && { parking: prefs.parking }), currency: currency(), for_dates }, row, stamp, by);
     }
     if (refusal) return c.json(refusal.body, refusal.status as 502);
     // Find more (the row already shows options): kept so the button still waits after a reload; answered when the options differ.
@@ -309,7 +319,6 @@ export function routeRoutes(hono: Hono<any>, kit: Kit, deps: RouteDeps = {}) {
     const option = (rowOptions(kit, rows)[row.id] ?? []).find((o) => o.id === body?.candidate_id);
     if (!option) return c.json(no("That option isn't one of this row's.", 404).body, 404);
     if (option.stale) return c.json(no("That option is for other dates; find options again.").body, 409);
-    if (row.type === "stop" && blockedStay(rows, row.id)) return c.json(no("A stay is chosen once the legs around it are chosen.").body, 409);
     const w = who((n) => c.req.header(n));
     // A choice ends any Find more for the row (its wait, or its "No more found").
     const endMore = () => { dropAsk(kit, `more:${row.id}`); dropAsk(kit, `nomore:${row.id}`); };
@@ -362,7 +371,7 @@ export function routeRoutes(hono: Hono<any>, kit: Kit, deps: RouteDeps = {}) {
     const span = row.type === "stop" ? spansNow(rows)[row.id] : undefined;
     const dates = span ? { check_in: span.from, check_out: span.to, nights: span.nights } : { date: String(option.trip?.depart_at ?? "").slice(0, 10) || currentDates(rows, row) };
     const stamp = { status, deadline_at: deadline(), ...(span && { held_dates: heldText(span) }) };
-    const refusal = await stampThenAsk("book", { row_id: row.id, candidate_id: option.id, seller, price: offer?.price_total ?? null, ...dates, travellers: travellers() }, row, stamp, who((n) => c.req.header(n)).by);
+    const refusal = await stampThenAsk("book", { row_id: row.id, candidate_id: option.id, seller, price: offer?.price_total ?? null, currency: (offer as { currency?: string } | undefined)?.currency ?? currency(), ...dates, travellers: travellers() }, row, stamp, who((n) => c.req.header(n)).by);
     if (refusal) return c.json(refusal.body, refusal.status as 502);
     return c.json({ ok: true, status });
   });

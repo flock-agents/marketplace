@@ -1,0 +1,41 @@
+import type { ReactNode } from "react";
+import { CardImage } from "./TripCard";
+import type { OptionCard } from "./route-model";
+
+/** A leg option as a flight-list row (owner 2026-11-29, after MakeMyTrip): the operator's logo with its name and number at the
+ *  left; the departure time big over its code; the duration over a thin line over the stops; the arrival time big (+1 a day later)
+ *  over its code; the price big at the right with its button. On a phone the times row sits on top, operator and price under it. */
+export function LegOptionCard({ o, icon, tint, action }: { o: OptionCard; icon: ReactNode; tint: string; action: ReactNode }) {
+  const l = o.leg!;
+  return (
+    <article className={`tp-legopt${o.clash ? " tp-legopt-risk" : ""}`} aria-label={`${o.subtitle || "Option"}, ${o.title}${o.price ? `, ${o.price}` : ""}`}>
+      <div className="tp-legopt-who">
+        <CardImage image={o.image} icon={icon} className={`tp-legopt-logo ${tint}`} />
+        <span className="tp-legopt-name">
+          <b>{l.operator || "Option"}</b>
+          {l.number ? <span>{l.number}</span> : null}
+        </span>
+      </div>
+      <div className="tp-legopt-times">
+        <span className="tp-legopt-end">
+          <b>{l.depart.time || "—"}</b>
+          {l.depart.code ? <span>{l.depart.code}</span> : null}
+        </span>
+        <span className="tp-legopt-mid">
+          <span>{l.duration}</span>
+          <i aria-hidden="true" />
+          <span>{l.via}</span>
+        </span>
+        <span className="tp-legopt-end tp-legopt-arr">
+          <b>{l.arrive.time || "—"}{l.arrive.plusDays ? <sup>+{l.arrive.plusDays}</sup> : null}</b>
+          {l.arrive.code ? <span>{l.arrive.code}</span> : null}
+        </span>
+      </div>
+      <div className="tp-legopt-buy">
+        {o.price ? <span className="tp-price">{o.price}</span> : null}
+        {action}
+      </div>
+      {o.description ? <p className={`tp-legopt-note${o.clash ? " tp-risk" : ""}`}>{o.description}</p> : null}
+    </article>
+  );
+}

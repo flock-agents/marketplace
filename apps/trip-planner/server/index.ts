@@ -11,6 +11,7 @@ import { daysRoutes } from "./days/routes";
 import { mapRoutes } from "./map";
 import { tileRoutes } from "./tiles";
 import { photoRoutes } from "./photos";
+import { operatorLogos } from "./operator-logos";
 import { fillPhotos, photosSoon } from "./photo-find";
 import { migrateOldCopy } from "./route/migrate";
 import type { FamilyPush, PushDeps } from "./calendar-push";
@@ -45,7 +46,9 @@ searchRoutes(flock.hono, kit, searchDeps);
 // Cities and things to do with no photo link get one from Wikipedia (a page read waits for it a moment).
 const photos = () => photosSoon(kit);
 void fillPhotos(kit);
-routeRoutes(flock.hono, kit, { photos, intent: searchDeps.intent, now: searchDeps.now, model: searchDeps.model, push });
+// Operator logos for the route's options, looked up once per operator and kept beside the photo cache.
+const logos = operatorLogos(join(kit.ctx.dataDir, "cache", "operators.json"));
+routeRoutes(flock.hono, kit, { photos, logos, intent: searchDeps.intent, now: searchDeps.now, model: searchDeps.model, push });
 daysRoutes(flock.hono, kit, { photos, intent: searchDeps.intent, geocode: searchDeps.geocode, push });
 // The Map tab: the route's places from the geocoder, and OpenStreetMap tiles fetched and kept by the app (the page may load
 // images only from the app itself).

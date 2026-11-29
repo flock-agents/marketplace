@@ -3,11 +3,12 @@ import { ArrowRight, BedDouble, Building2, MapPin } from "lucide-react";
 
 import type { StatusWord } from "./route-model";
 export type { StatusWord };
-const STATUS_COLOR: Record<StatusWord, string> = { "to choose": "var(--risk)", "to book": "var(--info)", booked: "var(--ok)", later: "var(--ink-3)", searching: "var(--info)" };
+const STATUS_COLOR: Record<StatusWord, string> = { "to choose": "var(--risk)", "stay to choose": "var(--risk)", "to book": "var(--info)", booked: "var(--ok)", later: "var(--ink-3)", searching: "var(--info)" };
 export const statusColor = (w: StatusWord): string => STATUS_COLOR[w];
 
-export function Status({ word, tone }: { word: StatusWord; tone?: "risk" | "ok" | "default" }) {
-  return <span className="tp-status" style={{ color: tone === "risk" ? "var(--risk)" : statusColor(word) }}>{word}</span>;
+export function Status({ word, tone }: { word: StatusWord; tone?: "risk" | "ok" | "default" | "muted" }) {
+  // muted: an open row that is not the next decision reads its words in grey (task 18), never "later".
+  return <span className="tp-status" style={{ color: tone === "risk" ? "var(--risk)" : tone === "muted" ? "var(--ink-3)" : statusColor(word) }}>{word}</span>;
 }
 
 /** A card's picture: the photo, or the tint block (with an icon if given) when there is none or it fails. Never a broken image. */
@@ -23,7 +24,7 @@ export function CardImage({ image, icon, className }: { image?: string | null; i
 
 export interface TripCardProps {
   image?: string | null; icon?: ReactNode; title: string; subtitle?: string; description?: string;
-  status?: StatusWord; tone?: "risk" | "ok" | "default"; dashed?: boolean; actions?: ReactNode;
+  status?: StatusWord; tone?: "risk" | "ok" | "default" | "muted"; dashed?: boolean; actions?: ReactNode;
   onClick?: () => void; open?: boolean; children?: ReactNode; size?: "city" | "leg" | "option" | "day";
   /** In place of the status word: a booked thing's tag ("2 tickets · €24") in --ok. */ booked?: string;
   /** The actions sit under the description, in the card's text, instead of at its right. */ actionsInText?: boolean;

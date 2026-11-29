@@ -1,4 +1,4 @@
-import type { ViewRow } from "./route-model";
+import { priceText, type ViewRow } from "./route-model";
 import { photoSrc } from "./photo";
 
 /** One line of a stop's timeline as GET /api/days/:stopId sends it (the kit's DayPlanItem shape). */
@@ -44,11 +44,13 @@ export function slotWindow(lines: ApiLine[], slotId: string, from: string): { da
 
 /** What goes under an activity's card: the Book card with its sellers, "booking in progress", or nothing (no sellers, or booked). */
 export type Aside = { state: "book"; picks: { seller: string; price: string }[] } | { state: "no_answer"; picks: { seller: string; price: string }[] } | { state: "booking" };
-export function bookAside(l: ApiLine): Aside | null {
+export function bookAside(l: ApiLine, currency = "INR"): Aside | null {
   if (l.type !== "activity" || l.booked) return null;
   if (l.booking === "booking") return { state: "booking" };
   if (!l.offers?.length) return null;
-  return l.booking === "no_answer" ? { state: "no_answer", picks: l.offers } : { state: "book", picks: l.offers };
+  // Task 18: a ticket price written as a bare number is in the person's currency, never shown bare.
+  const picks = l.offers.map((o) => ({ ...o, price: priceText(o.price, currency) }));
+  return l.booking === "no_answer" ? { state: "no_answer", picks } : { state: "book", picks };
 }
 
 /** The clash words of a booked activity that no longer fits, else null. */

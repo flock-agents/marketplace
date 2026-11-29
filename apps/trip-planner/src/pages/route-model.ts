@@ -2,6 +2,7 @@ import type { RouteItem, RouteStatus } from "../flock/ui";
 import { dMon, hhmm, tripName } from "../../server/format";
 import type { RouteRow } from "../../server/route/types";
 import { photoSrc } from "./photo";
+import { operatorOf } from "../../server/route/operator";
 
 /** A row as GET /api/route returns it. */
 /** What a booked row holds, from its booking (the server reads it): shown instead of the option once chosen. */
@@ -13,13 +14,15 @@ export interface ViewOption {
   id: string; kind: string; name: string | null; offers: { site: string; price_total: number; currency?: string }[];
   /** The option's currency, for an offer that names none. */
   currency?: string;
-  trip: { depart_at?: string; arrive_at?: string; duration_min?: number; stops?: number; from?: string; to?: string } | null;
+  trip: { depart_at?: string; arrive_at?: string; duration_min?: number; stops?: number; from?: string; to?: string; number?: string; carrier?: string } | null;
+  /** The operator's logo link (the server's pick: an airline's by its code, a train's or bus's looked up), loaded through /api/photo. */
+  logo?: string | null;
   /** A stay's rating out of 10, its first photo link and its area, when the search has them. */
   rating?: number | null; photo?: string | null; area?: string | null; for_dates: string | null; stale: boolean; chips?: string[]; chip_kinds?: ("nights" | "clash" | "warning")[];
 }
 
 /** Where the page opens, and the one row that reads amber: the first leg still to choose, else the first stay still to choose
- *  (a stay is choosable once both its legs are chosen; until then the server sends it as later). A row waiting on the agent
+ *  (a stay never waits on its legs, task 18). A row waiting on the agent
  *  (searching, no answer) is not the person's next decision. */
 export function firstOpen(rows: ViewRow[]): string | null {
   const open = (r: ViewRow) => r.status === "todo" || r.status === "options";
@@ -27,8 +30,8 @@ export function firstOpen(rows: ViewRow[]): string | null {
 }
 
 /**
- * The one status a row shows, and its words (owner 2026-11-28): only the next decision reads amber "to choose" ("stay to
- * choose" for a stay); any other row still to choose reads grey ("later" for a leg, "stay to choose" for a stay); a stay
+ * The one status a row shows, and its words (owner 2026-11-28; task 18: nothing reads "later", nothing is blocked): only the next
+ * decision reads amber "to choose" ("stay to choose" for a stay); any other row still to choose reads the same words in grey; a stay
  * waiting on its legs shows no status; to book is blue, done a tick; a clash keeps its own amber; a row waiting on the agent
  * says so in grey.
  */
@@ -37,7 +40,7 @@ export function statusWord(row: ViewRow, next: string | null = null): { status: 
   switch (row.status) {
     case "todo": case "options":
       if (row.type === "stop") return { status: isNext ? "todo" : "later", text: "stay to choose" };
-      return isNext ? { status: "todo", text: "to choose" } : { status: "later", text: "later" };
+      return isNext ? { status: "todo", text: "to choose" } : { status: "later", text: "to choose" };
     case "searching": return { status: "later", text: "searching" };
     case "no_answer": return { status: "later", text: "no answer yet" };
     case "book": case "booking": return { status: "book", text: "to book" };
@@ -96,8 +99,8 @@ export function nightsBar(rows: ViewRow[], stops: StopSpans): { id: string; city
 }
 
 /** Where an option can be booked, cheapest first. */
-export function sellerPicks(o: Pick<ViewOption, "offers" | "currency">): { seller: string; price: string }[] {
-  return [...o.offers].sort((a, b) => a.price_total - b.price_total).map((x) => ({ seller: x.site, price: money(x, o.currency) }));
+export function sellerPicks(o: Pick<ViewOption, "offers" | "currency">, currency = "INR"): { seller: string; price: string }[] {
+  return [...o.offers].sort((a, b) => a.price_total - b.price_total).map((x) => ({ seller: x.site, price: money(x, o.currency, currency) }));
 }
 
 /** Options for the dates the row has now, and options the agent found for dates it no longer has. */
@@ -166,14 +169,22 @@ export const clashChipCount = (o: Pick<ViewOption, "chip_kinds">): number => (o.
 // ---- The route as the approved timeline of cards (Main.dc.html) ----
 
 /** The one plain coloured word at a card's right. */
-export type StatusWord = "to choose" | "to book" | "booked" | "later" | "searching";
+export type StatusWord = "to choose" | "stay to choose" | "to book" | "booked" | "later" | "searching";
 /** One option under an open card: same shape as a card, its price apart (at the right, over its button), and its one action. */
-export interface OptionCard { mode?: RouteRow["mode"]; id: string; title: string; subtitle: string; description: string; clash: boolean; action: "Choose" | "Book"; image?: string | null; seller?: string; price?: string }
+export interface OptionCard { mode?: RouteRow["mode"]; id: string; title: string; subtitle: string; description: string; clash: boolean; action: "Choose" | "Book"; image?: string | null; seller?: string; price?: string;
+  /** A leg option's flight-list row (task 18): operator at the left, times over codes, duration over the stops. */ leg?: LegLayout }
+/** A leg option laid out like a flight list (owner 2026-11-29, MakeMyTrip-style). */
+export interface LegLayout {
+  operator: string; number: string;
+  depart: { time: string; code: string }; arrive: { time: string; code: string; /** "+1" when it lands the next day. */ plusDays: number };
+  /** "2h 50m", or "" when the agent gave none (local times cross time zones, so none is worked out). */ duration: string;
+  /** "Direct", "1 stop", "1 stop via Belgrade", "2 stops", or "" when unknown. */ via: string;
+}
 export interface TimelineItem {
   id: string; kind: "start" | "home" | "leg" | "city";
   /** The mono column: the day, and the time for a booked leg. */
   left: { date: string; time?: string };
-  card: { title: string; subtitle: string; description: string; status?: StatusWord; image?: string | null; tone?: "risk" | "ok" | "default"; mode?: RouteRow["mode"]; n?: number;
+  card: { title: string; subtitle: string; description: string; status?: StatusWord; image?: string | null; tone?: "risk" | "ok" | "default" | "muted"; mode?: RouteRow["mode"]; n?: number;
     /** The agent is working on this row (a first search): the card shows a small loader. */ busy?: boolean };
   options?: OptionCard[];
 }
@@ -183,12 +194,26 @@ const FULL_MONTHS = ["January", "February", "March", "April", "May", "June", "Ju
 /** "Tue 2 Jun". */
 const dayLabel = (d?: string) => (d && /^\d{4}-\d{2}-\d{2}/.test(d) ? `${WD[new Date(`${d.slice(0, 10)}T00:00:00Z`).getUTCDay()]} ${dMon(d)}` : "");
 const CURRENCY: Record<string, string> = { EUR: "€", USD: "$", GBP: "£", INR: "₹" };
-/** "€58", "₹4,200", "900 CZK": the offer's currency, else the option's; with neither, the plain number ("4,200"), never a guessed symbol. */
-function money(o: { price_total: number; currency?: string }, fallback?: string): string {
-  const cur = (o.currency ?? fallback)?.toUpperCase();
-  const sym = cur ? CURRENCY[cur] : undefined;
-  const n = Math.round(o.price_total).toLocaleString(!cur || cur === "INR" ? "en-IN" : "en-GB");
-  return sym ? `${sym}${n}` : cur ? `${n} ${cur}` : n;
+/** An amount in a currency: "₹1,17,099" (Indian grouping), "€58", "900 CZK" (a code without a symbol here goes after). */
+export function formatMoney(amount: number, currency: string): string {
+  const cur = currency.trim().toUpperCase();
+  const n = Math.round(amount).toLocaleString(cur === "INR" ? "en-IN" : "en-GB");
+  return CURRENCY[cur] ? `${CURRENCY[cur]}${n}` : `${n} ${cur}`;
+}
+/** The person's currency from the app's settings (`currency`, an ISO code): INR unless set. */
+export const personCurrency = (settings?: Record<string, unknown> | null): string => {
+  const c = settings?.currency;
+  return typeof c === "string" && /^[A-Za-z]{3}$/.test(c.trim()) ? c.trim().toUpperCase() : "INR";
+};
+/** A price: the offer's currency, else the option's, else the person's (task 18: the agent is asked for prices in it), so never a
+ *  bare number; a price in another currency keeps its own symbol or code, never a wrong ₹. */
+function money(o: { price_total: number; currency?: string }, fallback?: string, currency = "INR"): string {
+  return formatMoney(o.price_total, o.currency ?? fallback ?? currency);
+}
+/** A price the agent wrote as text (a thing to do's ticket): a bare number is in the person's currency; anything else as written. */
+export function priceText(text: string, currency = "INR"): string {
+  const t = text.trim();
+  return /^\d[\d,]*(?:\.\d+)?$/.test(t) ? formatMoney(Number(t.replace(/,/g, "")), currency) : t;
 }
 const cheapest = (o: Pick<ViewOption, "offers">) => [...o.offers].sort((a, b) => a.price_total - b.price_total)[0];
 const times = (t: ViewOption["trip"]) => (t?.depart_at && t.arrive_at ? `${hhmm(t.depart_at)} → ${hhmm(t.arrive_at)}` : "");
@@ -267,23 +292,65 @@ export function splitOptionName(name: string | null | undefined, shown: ShownOnC
   return { title: s, note: notes.map((n) => sentence(capital(n))).join(" ") };
 }
 
-function legOptionCard(o: ViewOption, from?: string | null, to?: string | null): OptionCard {
-  const best = cheapest(o);
-  const via = o.trip?.stops === 0 ? "direct" : typeof o.trip?.stops === "number" ? `${o.trip.stops} stop${o.trip.stops === 1 ? "" : "s"}` : "";
-  const mins = o.trip?.duration_min;
-  const { title, note } = splitOptionName(o.name, { from, to, fromCode: o.trip?.from ?? null, toCode: o.trip?.to ?? null,
-    depart: o.trip?.depart_at, arrive: o.trip?.arrive_at, stops: o.trip?.stops, price: best?.price_total });
+const esc = (x: string) => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+/** A name's words with `part` taken out (its spaces optional: "KL 1401" matches "KL1401"). */
+const without = (text: string, part: string) => {
+  if (!part.trim()) return text;
+  const re = new RegExp(`(^|\\s)${part.trim().replace(/\s+/g, "").split("").map(esc).join("\\s?")}(?=\\s|$|,|·)`, "i");
+  return text.replace(re, "$1");
+};
+const stopsWord = (n?: number) => (n === 0 ? "Direct" : typeof n === "number" ? `${n} stop${n === 1 ? "" : "s"}` : "");
+const dayDiff = (a?: string, b?: string) => (a && b && /^\d{4}-\d{2}-\d{2}/.test(a) && /^\d{4}-\d{2}-\d{2}/.test(b)
+  ? Math.round((Date.parse(`${b.slice(0, 10)}T00:00:00Z`) - Date.parse(`${a.slice(0, 10)}T00:00:00Z`)) / 86_400_000) : 0);
+/** What of an option's name the left column (operator, number) and the stops line do not say: kept for the description. */
+function nameRest(o: ViewOption, shown: ShownOnCard): { rest: string; via: string; note: string } {
+  const { title, note } = splitOptionName(o.name, shown);
+  const { operator, number } = operatorOf(o.name, o.trip);
+  let rest = without(without(title, operator), number).replace(/\s+/g, " ").replace(/^[\s·,-]+|[\s·,-]+$/g, "").trim();
+  if (rest === title.trim() && !operator && !number) rest = ""; // nothing to strip: the name is the left column itself
+  let via = "";
+  const m = /^via\s+([^,·()+]+)$/i.exec(rest);
+  if (m && (o.trip?.stops ?? 0) >= 1) { via = m[1].trim(); rest = ""; }
+  return { rest, via, note };
+}
+
+/** A leg option as a flight-list row: who runs it (the agent's carrier and number, else read off the name), its times over their
+ *  codes ("+1" a day later), the duration and the stops ("1 stop via Belgrade" when the name says where). */
+export function legLayout(o: ViewOption, shown: ShownOnCard = {}): LegLayout {
+  const { operator, number } = operatorOf(o.name, o.trip);
+  const t = o.trip;
+  const mins = t?.duration_min;
+  const { via } = nameRest(o, shown);
+  const stops = stopsWord(t?.stops);
   return {
-    id: o.id, title, ...(best && { price: money(best, o.currency) }),
-    subtitle: [times(o.trip), typeof mins === "number" && mins > 0 ? duration(mins) : "", via].filter(Boolean).join(" · "),
-    description: [note, ...(o.chips ?? [])].filter(Boolean).map(sentence).join(" "),
-    clash: (o.chip_kinds ?? []).includes("clash"), action: "Choose", mode: modeOfKind(o.kind),
+    operator: operator || splitOptionName(o.name, shown).title, number,
+    depart: { time: t?.depart_at && t.depart_at.length >= 16 ? hhmm(t.depart_at) : "", code: t?.from?.trim() ?? "" },
+    arrive: { time: t?.arrive_at && t.arrive_at.length >= 16 ? hhmm(t.arrive_at) : "", code: t?.to?.trim() ?? "", plusDays: Math.max(0, dayDiff(t?.depart_at, t?.arrive_at)) },
+    duration: typeof mins === "number" && mins > 0 ? duration(mins) : "",
+    via: via && stops && stops !== "Direct" ? `${stops} via ${via}` : stops,
   };
 }
-function stayOptionCard(o: ViewOption): OptionCard {
+
+/** A leg option's card (task 18): title = its times; the operator, number and logo its left column; the price at the right; the
+ *  description only what is news: the rest of the agent's name, its notes, and clashes and warnings (never "keeps N nights"). */
+function legOptionCard(o: ViewOption, from: string | null | undefined, to: string | null | undefined, currency: string): OptionCard {
+  const best = cheapest(o);
+  const shown: ShownOnCard = { from, to, fromCode: o.trip?.from ?? null, toCode: o.trip?.to ?? null, depart: o.trip?.depart_at, arrive: o.trip?.arrive_at, stops: o.trip?.stops, price: best?.price_total };
+  const leg = legLayout(o, shown);
+  const { rest, note } = nameRest(o, shown);
+  const chips = (o.chips ?? []).filter((_, i) => (o.chip_kinds ?? [])[i] !== "nights");
+  return {
+    id: o.id, title: [leg.depart.time, leg.arrive.time].filter(Boolean).join(" → ") || splitOptionName(o.name, shown).title,
+    ...(best && { price: money(best, o.currency, currency) }),
+    subtitle: [leg.operator, leg.number].filter(Boolean).join(" "),
+    description: [rest, note, ...chips].filter(Boolean).map(sentence).join(" "),
+    clash: (o.chip_kinds ?? []).includes("clash"), action: "Choose", mode: modeOfKind(o.kind), image: photoSrc(o.logo), leg,
+  };
+}
+function stayOptionCard(o: ViewOption, currency = "INR"): OptionCard {
   const best = cheapest(o);
   return {
-    id: o.id, title: o.name ?? "Stay", ...(best && { price: money(best, o.currency) }),
+    id: o.id, title: o.name ?? "Stay", ...(best && { price: money(best, o.currency, currency) }),
     subtitle: [o.area, typeof o.rating === "number" ? o.rating.toFixed(1) : ""].filter(Boolean).join(" · "),
     description: sentence((o.chips ?? []).join(". ")), clash: (o.chip_kinds ?? []).includes("clash"), action: "Choose", image: photoSrc(o.photo),
   };
@@ -320,13 +387,17 @@ export function searchingLine(o: { isLeg: boolean; date?: string; people?: numbe
   return `Looking for ${what}${who}${by ? ` · back by ${by}` : ""}`;
 }
 /** A chosen option's sellers, cheapest first, each with Book. */
-const sellerCards = (o: ViewOption): OptionCard[] => [...o.offers].sort((a, b) => a.price_total - b.price_total)
-  .map((x) => ({ id: `${o.id}:${x.site}`, seller: x.site, title: `${x.site} · ${money(x, o.currency)}`, subtitle: o.name ?? "", description: "", clash: false, action: "Book" as const, image: o.kind === "stay" ? photoSrc(o.photo) : null }));
+const sellerCards = (o: ViewOption, currency = "INR"): OptionCard[] => [...o.offers].sort((a, b) => a.price_total - b.price_total)
+  .map((x) => ({ id: `${o.id}:${x.site}`, seller: x.site, title: `${x.site} · ${money(x, o.currency, currency)}`, subtitle: o.name ?? "", description: "", clash: false, action: "Book" as const, image: o.kind === "stay" ? photoSrc(o.photo) : null }));
 
-/** A row's status word on its card: only the next decision reads "to choose"; a clash reads "to choose" in its own tone. */
-function cardStatus(row: ViewRow, next: string | null): { status?: StatusWord; tone?: "risk" | "ok" } {
+/** A row's status word on its card: only the next decision reads "to choose" (amber; "stay to choose" for a stay); every other
+ *  open row the same words in grey (task 18: "later" read as blocked, and nothing is); a clash reads "to choose" in its own tone. */
+function cardStatus(row: ViewRow, next: string | null): { status?: StatusWord; tone?: "risk" | "ok" | "muted" } {
   switch (row.status) {
-    case "todo": case "options": return row.id === next ? { status: "to choose" } : { status: "later" };
+    case "todo": case "options": {
+      const word: StatusWord = row.type === "stop" ? "stay to choose" : "to choose";
+      return row.id === next ? { status: word } : { status: word, tone: "muted" };
+    }
     case "clash": return { status: "to choose", tone: "risk" };
     case "book": case "booking": return { status: "to book" };
     case "done": return { status: "booked", tone: "ok" };
@@ -348,7 +419,7 @@ function stateLine(row: ViewRow, stops: StopSpans, isLeg: boolean, list: ViewOpt
 }
 
 /** The Route list: one item per row, start and home plain, legs and cities as cards, the open row's options under it. */
-export function timelineItems(rows: ViewRow[], stops: StopSpans, options: Record<string, ViewOption[]> = {}, people?: number): TimelineItem[] {
+export function timelineItems(rows: ViewRow[], stops: StopSpans, options: Record<string, ViewOption[]> = {}, people?: number, currency = "INR"): TimelineItem[] {
   const spans = rows.filter((r) => r.type === "stop").map((r) => stops[r.id]).filter(Boolean);
   const next = firstOpen(rows);
   let n = 0;
@@ -365,7 +436,7 @@ export function timelineItems(rows: ViewRow[], stops: StopSpans, options: Record
     if (r.type === "stop") {
       const s = stops[r.id];
       const subtitle = s ? `${nightsWord(s.nights)} · ${range(s.from, s.to)}` : r.nights != null ? nightsWord(r.nights) : "";
-      const stayOpts = r.status === "options" ? fresh.map(stayOptionCard) : (r.status === "book" || r.status === "no_answer") && chosen ? sellerCards(chosen) : [];
+      const stayOpts = r.status === "options" ? fresh.map((o) => stayOptionCard(o, currency)) : (r.status === "book" || r.status === "no_answer") && chosen ? sellerCards(chosen, currency) : [];
       return {
         id: r.id, kind: "city", left: { date: dayLabel(s?.from) },
         card: { title: r.place ?? "", subtitle: r.booked?.name ? `${subtitle} · ${r.booked.name}` : chosen && (r.status === "book" || r.status === "booking" || r.status === "done") ? `${subtitle} · ${chosen.name ?? ""}` : subtitle,
@@ -375,10 +446,10 @@ export function timelineItems(rows: ViewRow[], stops: StopSpans, options: Record
     }
     const from = rows[i - 1]?.place ?? "", to = rows[i + 1]?.place ?? "";
     const picked = !!(r.mode && r.depart_at && r.arrive_at);
-    const legOpts = r.status === "options" ? fresh.map((o) => legOptionCard(o, from, to)) : (r.status === "book" || r.status === "no_answer") && chosen ? sellerCards(chosen) : [];
+    const legOpts = r.status === "options" ? fresh.map((o) => legOptionCard(o, from, to, currency)) : (r.status === "book" || r.status === "no_answer") && chosen ? sellerCards(chosen, currency) : [];
     const best = chosen && cheapest(chosen);
     const mins = chosen?.trip?.duration_min;
-    const chosenDesc = picked ? [typeof mins === "number" && mins > 0 ? duration(mins) : "", best ? money(best, chosen?.currency) : ""].filter(Boolean).join(" · ") : "";
+    const chosenDesc = picked ? [typeof mins === "number" && mins > 0 ? duration(mins) : "", best ? money(best, chosen?.currency, currency) : ""].filter(Boolean).join(" · ") : "";
     // A booked leg reads as its ticket: provider and number, the ticket's own times.
     const bk = r.booked, bkTimes = bk?.from?.includes("T") ? `${hhmm(bk.from)}${bk.to?.includes("T") ? ` → ${hhmm(bk.to)}` : ""}` : "";
     const bkDay = bk?.from?.slice(0, 10);
@@ -396,9 +467,12 @@ export function timelineItems(rows: ViewRow[], stops: StopSpans, options: Record
   });
 }
 
+/** The one amber row: a row to choose that is the next decision (not grey, not a clash). */
+export const isNextDecision = (i: TimelineItem) => (i.card.status === "to choose" || i.card.status === "stay to choose") && !i.card.tone;
+
 /** The card open on load: the next decision (a row to choose), else the first one to book; none when all is settled. */
 export function firstOpenId(items: TimelineItem[]): string | null {
-  return (items.find((i) => i.card.status === "to choose" && i.card.tone !== "risk") ?? items.find((i) => i.card.status === "to book" && i.options?.length))?.id ?? null;
+  return (items.find((i) => isNextDecision(i)) ?? items.find((i) => i.card.status === "to book" && i.options?.length))?.id ?? null;
 }
 
 /** The header line: "2 – 13 June · 2 adults · 11 nights". */

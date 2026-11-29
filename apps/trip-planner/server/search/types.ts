@@ -3,7 +3,7 @@
  * `api` marks a price the search tool found (one of Parallel's sellers), so it is never taken for a site job's answer;
  * `search` is the id of the run's search that answered it, so a resent answer replaces that search's prices.
  */
-export type Offer = { site: string; price_total: number; price_per_night?: number; points_price?: string; url: string; cancellation?: string; member_price?: boolean; api?: boolean; search?: string };
+export type Offer = { site: string; price_total: number; currency?: string; price_per_night?: number; points_price?: string; url: string; cancellation?: string; member_price?: boolean; api?: boolean; search?: string };
 
 /** Parallel's word for a stay's rating, in place of a number. */
 export type RatingTier = "fair" | "good" | "great" | "excellent";

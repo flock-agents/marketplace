@@ -13,6 +13,8 @@ export const SETTINGS = [
     label: "Main town of the trip, used when a place cannot be found" },
   { key: "timezone", type: "string" as const, default: "Asia/Kolkata", scope: "owner" as const,
     label: "Time zone used for \"now\"" },
+  { key: "currency", type: "string" as const, default: "INR", scope: "owner" as const,
+    label: "Currency prices are shown in (ISO code, e.g. INR); the agent is asked for prices in it" },
 ];
 
 /** What a private table's route hint says (mountKit privateTables). */

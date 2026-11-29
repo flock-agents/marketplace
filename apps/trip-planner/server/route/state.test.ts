@@ -1,6 +1,6 @@
 import { describe, it, expect } from "bun:test";
 import type { RouteRow, RowStatus } from "./types";
-import { nextStatus, blockedStay } from "./state";
+import { nextStatus } from "./state";
 
 const D = "2026-10-31|2";
 let seq = 0;
@@ -72,19 +72,5 @@ describe("row states", () => {
     expect(nextStatus(at("clash"), { kind: "booked", bookingId: "b2" }, ctx)).toBe("done");
     expect(nextStatus(at("clash"), { kind: "change" }, ctx)).toBe("options");
     expect(nextStatus(at("clash"), { kind: "find" }, ctx)).toBe("clash");
-  });
-
-  it("a stay is blocked until both legs around its stop are chosen", () => {
-    const rows = (a: RowStatus, b: RowStatus) => [
-      row({ id: "st", type: "start" }),
-      row({ id: "l1", type: "leg", status: a }),
-      row({ id: "s1", type: "stop" }),
-      row({ id: "l2", type: "leg", status: b }),
-      row({ id: "en", type: "end" }),
-    ];
-    expect(blockedStay(rows("done", "book"), "s1")).toBe(false);
-    expect(blockedStay(rows("booking", "done"), "s1")).toBe(false);
-    expect(blockedStay(rows("book", "options"), "s1")).toBe(true);
-    expect(blockedStay(rows("todo", "done"), "s1")).toBe(true);
   });
 });

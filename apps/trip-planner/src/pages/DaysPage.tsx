@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Button, Empty, ErrorCard, Page, Skeleton, kitFetch, useChat, useToast } from "../flock/ui";
+import { Button, Empty, ErrorCard, Page, Skeleton, kitFetch, useApp, useChat, useToast } from "../flock/ui";
 import { dMon } from "../../server/format";
 import { useApi } from "./shared";
 import { BookCard } from "./BookCard";
@@ -9,7 +9,7 @@ import { bookAside, choiceLabel, cityTabs, cityTitleCard, clashOf, dayCards, day
 import { CardImage, TripCard } from "./TripCard";
 import { photoSrc } from "./photo";
 import { DayMap } from "./DayMap";
-import type { ViewRow } from "./route-model";
+import { personCurrency, type ViewRow } from "./route-model";
 import { Building2, Coffee, Moon, Sun } from "lucide-react";
 import { clearHandedCity, handedCity } from "./nav";
 
@@ -74,6 +74,7 @@ function CityTimeline({ stopId, view, pickView }: { stopId: string; view: "list"
   const { data, error, loading, refetch } = useApi<CityDays>(`days/${encodeURIComponent(stopId)}`, ["activities", "route_rows", "bookings"]);
   const { openChat } = useChat();
   const toast = useToast();
+  const currency = personCurrency(useApp().settings);
   const [busy, setBusy] = useState(false);
   if (loading && !data) return <Skeleton />;
   if (error && !data) return <ErrorCard message={error} onRetry={refetch} />;
@@ -131,7 +132,7 @@ function CityTimeline({ stopId, view, pickView }: { stopId: string; view: "list"
         <Button size="sm" variant="app" icon="sparkles" onClick={() => call(`activities/${encodeURIComponent(c.id)}/fix`, {}, "Asked the agent to fix it")}>Ask the agent to fix</Button>
       </div>
     );
-    const a = bookAside(l);
+    const a = bookAside(l, currency);
     if (!a) return null;
     if (a.state === "booking") return <p className="tp-detail tp-asking">Booking in progress. The agent will ask you in the chat if it needs something.</p>;
     return (

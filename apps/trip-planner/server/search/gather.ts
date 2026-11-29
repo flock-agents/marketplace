@@ -243,6 +243,8 @@ export const SiteItem = z.object({
     price_total: finite.positive(),
     price_per_night: opt(finite.positive()),
     points_price: opt(z.string()), cancellation: opt(z.string()), member_price: opt(z.boolean()),
+    /** The price's ISO currency ("INR", "EUR"); a bad code is left off (the page then reads it as the trip's currency). */
+    currency: z.unknown().optional().transform((v) => (typeof v === "string" && /^[A-Za-z]{3}$/.test(v.trim()) ? v.trim().toUpperCase() : undefined)),
   }),
   photos: z.unknown().optional().transform(cleanPhotos),
   recent_reviews: z.unknown().optional().transform(cleanReviews),
