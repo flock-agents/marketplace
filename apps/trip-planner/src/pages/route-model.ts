@@ -538,17 +538,27 @@ export function firstOpenId(items: TimelineItem[]): string | null {
   return (items.find((i) => isNextDecision(i)) ?? items.find((i) => i.card.status === "to book" && i.options?.length))?.id ?? null;
 }
 
-/** The header line: "2 – 13 June · 2 adults · 11 nights". */
-export function tripSubtitle(rows: ViewRow[], stops: StopSpans, adults?: number | null): string {
+/** Who travels, as the header says it: "2 adults, 1 child (6)". A child is never counted as an adult. */
+export type Travellers = { adults?: number | null; children_ages?: number[] | null };
+export function travellersWord(t?: Travellers | number | null): string {
+  const { adults, children_ages: kids = [] } = typeof t === "number" ? { adults: t, children_ages: [] } : t ?? {};
+  const a = adults ? `${adults} adult${adults === 1 ? "" : "s"}` : "";
+  const k = kids?.length ? `${kids.length} ${kids.length === 1 ? "child" : "children"} (${kids.join(", ")})` : "";
+  return [a, k].filter(Boolean).join(", ");
+}
+
+/** The header line: "2 – 13 June · 2 adults · 11 nights", "25 – 30 December · 2 adults, 1 child (6) · 5 nights". */
+export function tripSubtitle(rows: ViewRow[], stops: StopSpans, travellers?: Travellers | number | null): string {
+  const who = travellersWord(travellers);
   const spans = rows.filter((r) => r.type === "stop").map((r) => stops[r.id]).filter(Boolean);
-  if (!spans.length) return adults ? `${adults} adult${adults === 1 ? "" : "s"}` : "";
+  if (!spans.length) return who;
   // The dates the family travels: the first leg's departure to the last leg's arrival, else the stays'.
   const { from, to } = travelSpan(rows, stops);
   const a = from ?? spans[0].from, b = to ?? spans[spans.length - 1].to;
   const m = (d: string) => FULL_MONTHS[Number(d.slice(5, 7)) - 1];
   const dates = a.slice(5, 7) === b.slice(5, 7) ? `${Number(a.slice(8, 10))} – ${Number(b.slice(8, 10))} ${m(b)}` : `${Number(a.slice(8, 10))} ${m(a)} – ${Number(b.slice(8, 10))} ${m(b)}`;
   const nights = spans.reduce((s, x) => s + x.nights, 0);
-  return [dates, adults ? `${adults} adult${adults === 1 ? "" : "s"}` : "", nightsWord(nights)].filter(Boolean).join(" · ");
+  return [dates, who, nightsWord(nights)].filter(Boolean).join(" · ");
 }
 
 /** The page's title when the server has not sent one: the trip's name by the same rule (server/format.ts tripName), without the

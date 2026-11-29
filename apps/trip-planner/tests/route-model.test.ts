@@ -312,6 +312,14 @@ describe("tripSubtitle", () => {
     expect(tripSubtitle(rs, { s1: { from: "2026-06-02", to: "2026-06-05", nights: 3 }, s2: { from: "2026-06-05", to: "2026-06-13", nights: 8 } }, 2)).toBe("2 – 13 June · 2 adults · 11 nights");
     expect(tripSubtitle(rs, { s1: { from: "2026-10-28", to: "2026-10-31", nights: 3 }, s2: { from: "2026-10-31", to: "2026-11-03", nights: 3 } })).toBe("28 October – 3 November · 6 nights");
   });
+  it('shows a child apart with their age: "2 adults, 1 child (6)", never "3 adults"', () => {
+    const rs: ViewRow[] = [r({ id: "s1", type: "stop", place: "Varkala" })];
+    const sp = { s1: { from: "2026-12-25", to: "2026-12-30", nights: 5 } };
+    expect(tripSubtitle(rs, sp, { adults: 2, children_ages: [6] })).toBe("25 – 30 December · 2 adults, 1 child (6) · 5 nights");
+    expect(tripSubtitle(rs, sp, { adults: 3, children_ages: [6, 9] })).toBe("25 – 30 December · 3 adults, 2 children (6, 9) · 5 nights");
+    expect(tripSubtitle(rs, sp, { adults: 1, children_ages: [] })).toBe("25 – 30 December · 1 adult · 5 nights");
+    expect(tripSubtitle([], {}, { adults: 2, children_ages: [6] })).toBe("2 adults, 1 child (6)");
+  });
 });
 
 describe("fix round 1", () => {

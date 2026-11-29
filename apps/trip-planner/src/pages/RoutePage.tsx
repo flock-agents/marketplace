@@ -40,7 +40,8 @@ const saveView = (v: "list" | "map") => { try { localStorage.setItem(VIEW_KEY, v
 
 export function RoutePage() {
   const { data, error, loading, refetch } = useApi<RouteData>("route", TABLES);
-  const people = useApi<{ trip?: { travellers?: number } }>("shortlist", ["brief"]).data?.trip?.travellers;
+  const trip = useApi<{ trip?: { travellers?: number; adults?: number | null; children_ages?: number[] } }>("shortlist", ["brief"]).data?.trip;
+  const people = trip?.travellers;
   const { openChat } = useChat();
   const [openId, setOpenId] = useState<string | null>(null);
   const [shown, setShown] = useState<Record<string, string>>({});
@@ -172,7 +173,7 @@ export function RoutePage() {
   const pickView = (v: "list" | "map") => { setView(v); saveView(v); };
 
   return (
-    <Page width={view === "map" ? "wide" : "narrow"} title={data.title || tripTitle(rows, typeof app.settings?.destination === "string" ? app.settings.destination : null, typeof app.settings?.trip_name === "string" ? app.settings.trip_name : null, Object.values(stops).map((s) => s.from).sort()[0]) || "Route"} subtitle={tripSubtitle(rows, stops, people)}
+    <Page width={view === "map" ? "wide" : "narrow"} title={data.title || tripTitle(rows, typeof app.settings?.destination === "string" ? app.settings.destination : null, typeof app.settings?.trip_name === "string" ? app.settings.trip_name : null, Object.values(stops).map((s) => s.from).sort()[0]) || "Route"} subtitle={tripSubtitle(rows, stops, trip?.adults != null ? trip : null)}
       actions={<div role="group" aria-label="View" className="tp-seg">
         <button type="button" aria-pressed={view === "list"} onClick={() => pickView("list")}>List</button>
         <button type="button" aria-pressed={view === "map"} onClick={() => pickView("map")}>Map</button>

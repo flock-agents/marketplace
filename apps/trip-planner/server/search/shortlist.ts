@@ -152,6 +152,9 @@ export function shortlistView(kit: K) {
       place: (b?.place as string | null) ?? null,
       nights: b ? nightsOf(b as any) : 0,
       travellers: Math.max(1, ((b?.adults as number | null) ?? 1) + (((b?.children_ages as number[] | null) ?? []).length)),
+      // As the page shows them: adults, and each child by age (the head count above is for prices and searches).
+      adults: (b?.adults as number | null) ?? null,
+      children_ages: ((b?.children_ages as number[] | null) ?? []),
       stay_budget_per_night: (b?.stay_budget_per_night as number | null) ?? null,
     },
   };
