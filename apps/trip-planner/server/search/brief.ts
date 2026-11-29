@@ -145,6 +145,9 @@ function summary(b: Record<string, any>): string {
  * - A copy that holds nothing yet takes a new place as a fresh brief: every field not sent in the same call is cleared,
  *   and so are the things to do (they were for the old place). `cleared` names what was dropped.
  */
+/** A start this many days gone or more is taken for the wrong year. */
+const STALE_START_DAYS = 300;
+
 export function setBrief(kit: Pick<Kit, "db" | "emitChange"> & Partial<Pick<Kit, "settings">>, input: unknown, by: string):
   { ok: true; said: string; missing: string[]; cleared?: string[] } | { ok: false; say: string; code?: "OTHER_TRIP" } {
   const parsed = BriefInput.safeParse(input ?? {});
@@ -196,6 +199,13 @@ export function setBrief(kit: Pick<Kit, "db" | "emitChange"> & Partial<Pick<Kit,
     merged[k] = v !== null && (JSON_FIELDS as readonly string[]).includes(k) ? JSON.stringify(v) : v;
   }
   if (merged.start_date && merged.end_date && merged.end_date < merged.start_date) return { ok: false, say: "The trip can't end before it starts." };
+  // A start most of a year gone is the wrong year ("15 to 18 January" said in November saved as this January): refused, naming
+  // the year it falls next. Recent past dates are left alone (a trip just back still reads its own dates).
+  if (typeof sent.start_date === "string" && Date.parse(sent.start_date) < Date.now() - STALE_START_DAYS * 86_400_000) {
+    const [y, m, d] = sent.start_date.split("-").map(Number);
+    const next = new Date(Date.UTC(y + 1, m - 1, d));
+    return { ok: false, say: `${shortDate(sent.start_date)} ${y} has passed. Did you mean ${shortDate(next.toISOString().slice(0, 10))} ${y + 1}? Save the dates in the year they fall next.` };
+  }
 
   const patch: Record<string, any> = {};
   for (const k of Object.keys(sent)) if (sent[k] !== undefined) patch[k] = merged[k];

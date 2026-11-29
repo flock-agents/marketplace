@@ -51,6 +51,19 @@ describe("trip brief", () => {
     expect(r.status).toBe(400);
     expect(await r.json()).toEqual({ ok: false, say: "The trip can't end before it starts." });
   });
+  it("6b: refuses a start a year gone (the wrong year), naming the year it falls next", async () => {
+    // Task 6b sim (s3 round 2): "15 to 18 January" said on 30 Nov 2026 was saved as 2026-01-15 – 2026-01-18.
+    const t = await boot();
+    const ago = new Date(Date.now() - 320 * 86_400_000), iso = (d: Date) => d.toISOString().slice(0, 10);
+    const later = new Date(ago.getTime() + 3 * 86_400_000);
+    const r = await (await t.post({ place: "Coorg", start_date: iso(ago), end_date: iso(later) })).json() as any;
+    expect(r.ok).toBe(false);
+    const next = String(ago.getUTCFullYear() + 1);
+    expect(r.say).toContain("has passed");
+    expect(r.say).toContain(next);
+    expect((await t.get()).brief?.start_date ?? null).toBeNull();
+  });
+
   it("refuses bad input", async () => {
     const { post } = await boot();
     const r = await (await post({ adults: 0 })).json() as any;
