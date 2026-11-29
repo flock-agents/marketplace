@@ -611,6 +611,34 @@ describe("tick: the booking lookback for a mailbox read before it", () => {
     expect(lookbacks).toEqual([A1]);
   });
 
+  // Review R4-1: initialize finds the already-read mailbox owed, and a tick during the new mailbox's first read finds it owed
+  // too: one booking search, not two.
+  test("one initialize (a new mailbox and an already-read one) plus a tick during the first read: one booking search", async () => {
+    const searches: string[] = [];
+    let p: any;
+    const box = hooks({
+      firstRead: async (_p, a) => {
+        events.push(`read ${a}`);
+        // The first read looks back itself.
+        searches.push(a);
+        markDone(a);
+        await box.h.tick!({ readRoutines: [], platform: p });
+        await settle();
+        return "read";
+      },
+      lookback: async (_p, a) => { lookbacks.push(a); searches.push(a); markDone(a); return "read"; },
+    }, platform([A1, A2]));
+    p = box.p;
+    done(A1);
+    await box.h.initialize!({ reason: "onboarding", platform: p });
+    await settle();
+    await settle();
+    expect(events).toContain(`read ${A2}`);
+    expect(lookbacks).toEqual([A1]);
+    expect(searches.filter((a) => a === A1)).toHaveLength(1);
+    expect(searches.filter((a) => a === A2)).toHaveLength(1);
+  });
+
   test("a mailbox not yet initialized gets the first read (which looks back itself), not a separate lookback", async () => {
     const { h, p } = hooks({ firstRead: async (_p, a) => { events.push(`read ${a}`); markDone(a); return "read"; } }, platform([A1]));
     await h.tick!({ readRoutines: [], platform: p });

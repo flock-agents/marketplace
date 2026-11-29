@@ -139,9 +139,15 @@ export function createEmailDeskHooks(deps: LifecycleDeps = {}): AppLifecycleHook
   /** Queues the mailbox's booking lookback behind any sequence, without waiting for it: a tick must not hold on a read. */
   function startLookback(platform: PlatformContext, mailbox: Mailbox): void {
     const { accountId } = mailbox;
+    // Initialize and a tick can both find it owed (a tick during initialize's first reads): one run only.
+    if (lookingBack.has(accountId)) return;
     lookingBack.add(accountId);
     const run = queue
-      .then(() => lookback(platform, accountId, mailbox.email).catch(() => "failed" as const))
+      .then(async () => {
+        // Asked again when its turn comes: a run queued ahead of it may have done it meanwhile.
+        if (!bookingLookbackOwed(accountId, now())) return "not owed any more";
+        return lookback(platform, accountId, mailbox.email).catch(() => "failed" as const);
+      })
       .then((r) => log(`[email-desk] tick: booking lookback for ${accountId.slice(0, 8)} = ${r}`))
       .finally(() => { lookingBack.delete(accountId); });
     queue = run.catch(() => undefined);
