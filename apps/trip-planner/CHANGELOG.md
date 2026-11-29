@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.3
+
+- A booking linked to a leg gives the leg its times (both known), as a chosen option does, so the stop after an overnight train starts the day it arrives and its stay books the stop without a clash; the train back then books the leg on. A leg it timed gives the times back when the booking goes. The guide says how a stop's nights count (from the day the way in leaves to the day the way on leaves). Live: Christmas in Varkala showed the PADDLE CULT stay as a clash and the 29 Dec train back unlinked.
+
 ## 0.4.2
 
 - `set_route` ends the sample trip first, as the first booking already did: a trip app made for a real trip (Butler filling it from the Family Calendar) never keeps the sample Budapest/Prague/Amsterdam stops beside the trip it was set to.

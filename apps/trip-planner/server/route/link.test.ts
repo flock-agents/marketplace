@@ -275,3 +275,22 @@ describe("a booking shared in chat links to its route row", () => {
     expect(leg.booked).toEqual({ provider: "Air India", ref: "RD0001", number: "AI 155", from: "2026-05-30T09:00", to: "2026-05-30T15:00" });
   });
 });
+
+describe("an overnight journey moves the stop to the day it arrives", () => {
+  // Live (Christmas in Varkala): the 25 Dec night train arrives on the 26th, the stay is 26–29, the train back leaves the 29th.
+  // A stop's nights run from the day the way in leaves to the day the way on leaves (the night on the train counts to it): 4.
+  const XMAS = { start: { place: "Bengaluru", date: "2026-12-25" }, stops: [{ place: "Varkala", nights: 4 }], end: { place: "Bengaluru", date: "2026-12-30" } };
+  const train = (ref: string, from: string, to: string, depart_at: string, arrive_at: string) =>
+    ({ kind: "train", provider: "Indian Railways", ref, legs: [{ from, to, depart_at, arrive_at }] });
+  it("the night train out, the stay and the train back each book their row; the stop holds the stay's nights, no clash", async () => {
+    const t = await boot(XMAS);
+    expect((await t.share(train("4560634299", "Bengaluru", "Varkala", "2026-12-25T22:00", "2026-12-26T12:26"))).linked).toEqual([t.legs()[0].id]);
+    expect(t.legs()[0]).toMatchObject({ depart_at: "2026-12-25T22:00", arrive_at: "2026-12-26T12:26" });
+    const stay = await t.share({ kind: "stay", provider: "PADDLE CULT Varkala", ref: "4490776892", stay: { name: "PADDLE CULT Varkala", address: "Varkala", check_in: "2026-12-26", check_out: "2026-12-29" } });
+    expect(stay.linked).toEqual([t.stop("Varkala").id]);
+    expect(t.stop("Varkala").status).toBe("done");
+    const back = await t.share(train("4702259554", "Varkala", "Bengaluru", "2026-12-29T15:49", "2026-12-30T08:30"));
+    expect(back.linked).toEqual([t.legs()[1].id]);
+    expect(t.rows().map((r) => r.status)).toEqual(["todo", "done", "done", "done", "todo"]);
+  });
+});

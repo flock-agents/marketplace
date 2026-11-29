@@ -20,7 +20,7 @@ export const cancelledSay = (rows: Pick<RouteRow, "type">[]) =>
   rows.length > 1 ? "Cancelled. Legs are open again." : `Cancelled. ${rows[0]?.type === "stop" ? "Stay" : "Leg"} is open again.`;
 
 type Entry = typeof timeline.$inferSelect;
-type Part = { kind: "journey"; from: string; to: string; day: string; arrive: string; n: number }
+type Part = { kind: "journey"; from: string; to: string; day: string; arrive: string; departAt: string | null; arriveAt: string | null; n: number }
   | { kind: "stay"; place: string[]; from: string; to: string; n: number };
 
 const minutes = (e: Entry, end = false) => Date.parse(`${end ? e.end_day ?? e.day : e.day}T${(end ? e.end_time ?? e.time : e.time) ?? "00:00"}:00Z`) / 60000;
@@ -62,7 +62,10 @@ function partsOf(entries: Entry[], same: (a: string, b: string) => boolean): Par
   const legs = live.filter((e) => ["flight", "train", "transit"].includes(e.kind) && e.place && e.to_place).sort((a, b) => minutes(a) - minutes(b));
   const trips: Part[] = journeys(legs, same).map((j, n) => {
     const last = j[j.length - 1];
-    return { kind: "journey", from: j[0].place!, to: last.to_place!, day: j[0].day, arrive: last.end_day ?? last.day, n };
+    // Its times, for the leg it books: the stop after it starts the day it arrives (an overnight train), as with a chosen option.
+    const at = (d: string, t: string | null | undefined) => (t ? `${d}T${t}` : null);
+    return { kind: "journey", from: j[0].place!, to: last.to_place!, day: j[0].day, arrive: last.end_day ?? last.day,
+      departAt: at(j[0].day, j[0].time), arriveAt: at(last.end_day ?? last.day, last.end_day ? last.end_time : last.end_time ?? null), n };
   });
   return [...stays, ...trips];
 }
@@ -107,7 +110,9 @@ export function linkBooking(kit: Kit, bookingId: string, by: string): { linked: 
   const writes: { row: RouteRow; patch: Record<string, unknown> }[] = [];
   const reopen = (r: RouteRow) => {
     const hasOptions = !!kit.db.select({ id: candidates.id }).from(candidates).where(eq(candidates.row_id, r.id)).get();
-    writes.push({ row: r, patch: { status: r.chosen_id ? "book" : hasOptions ? "options" : "todo", booking_id: null, held_dates: null, deadline_at: null } });
+    // A leg the booking timed (no option chosen) gives its times back too, so the stops around it follow the plan again.
+    const untime = r.type === "leg" && !r.chosen_id ? { depart_at: null, arrive_at: null } : {};
+    writes.push({ row: r, patch: { status: r.chosen_id ? "book" : hasOptions ? "options" : "todo", booking_id: null, held_dates: null, deadline_at: null, ...untime } });
   };
   const commit = () => {
     if (!writes.length) return;
@@ -162,13 +167,16 @@ export function linkBooking(kit: Kit, bookingId: string, by: string): { linked: 
   for (const [id, part] of placed) {
     const row = rows.find((r) => r.id === id)!;
     const held = heldOf(part);
+    // A booked leg takes the booking's times (both known), as a chosen option does: the stops' dates follow them.
+    const times = row.type === "leg" && part.kind === "journey" && part.departAt && part.arriveAt
+      && (row.depart_at !== part.departAt || row.arrive_at !== part.arriveAt) ? { depart_at: part.departAt, arrive_at: part.arriveAt } : {};
     if (row.booking_id === bookingId) {
-      if (row.held_dates !== held) writes.push({ row, patch: { held_dates: held, ...(row.status === "clash" && { status: "done" }) } });
+      if (row.held_dates !== held || Object.keys(times).length) writes.push({ row, patch: { held_dates: held, ...times, ...(row.status === "clash" && { status: "done" }) } });
       continue;
     }
     // Booked from whatever it was: the state machine's booked step, as if it had been sent to book.
     const status = nextStatus({ ...row, status: "booking" }, { kind: "booked", bookingId }, { currentDates: "" });
-    writes.push({ row, patch: { status, booking_id: bookingId, deadline_at: null, held_dates: held } });
+    writes.push({ row, patch: { status, booking_id: bookingId, deadline_at: null, held_dates: held, ...times } });
     linked.push(id);
   }
   commit();
