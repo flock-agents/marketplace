@@ -9,7 +9,7 @@ import {
   bookingLookbackQuery, pendingLookbackThreads, LOOKBACK_THREAD_LIFE_MS, type GatherResult,
 } from "../routines/gather";
 import { runMemoryExtraction, runFirstRead, runBookingLookback, bookingLookbackDone } from "../routines/memory-extraction";
-import { prepareBookingReread, bookingRereadDone, rereadThreads } from "../routines/booking-reread";
+import { prepareBookingReread, bookingRereadDone, rereadThreads, bookingRereadKey, REREAD_ROUND } from "../routines/booking-reread";
 import { THREAD_BODY_SEPARATOR } from "../lib/thread-format";
 import { markHandedOver, wasHandedOver } from "../routines/seen";
 import { getCursor, setCursor, GMAIL_SOURCE } from "../journal";
@@ -890,6 +890,18 @@ describe("the one-off booking re-read", () => {
     expect(prepareBookingReread(db, ACCOUNT)).toEqual(["t-train"]);
     expect(stateOf("t-inbox-booking")?.state).toBe("extracted");
     expect(bookingRereadDone(db, ACCOUNT)).toBe(true);
+    expect(prepareBookingReread(db, ACCOUNT)).toBeNull();
+  });
+
+  // Live 2026-11-29: round 1 ran with a Flock that dropped the audience on a facts-only read; round 2 reads them again.
+  test("a mark from round 1 is no mark: the re-read runs once more, then never again", async () => {
+    const memory = { memory: { extract: async () => ({ ok: true, data: { ok: true, processedItems: 1, failedItems: 0, deferredItems: 0 } }) } };
+    await runFirstRead(fake({ mailbox: "family.home@gmail.com", inbox: [chat], lookback: [train], platformExtra: memory }).ctx, ACCOUNT, "family.home@gmail.com");
+    db.run("INSERT INTO app_meta (key, value, updated_at) VALUES (?, ?, 1)", [bookingRereadKey(ACCOUNT), JSON.stringify({ at: 1, threads: 20 })]);
+    expect(REREAD_ROUND).toBe(2);
+    expect(bookingRereadDone(db, ACCOUNT)).toBe(false);
+    expect(prepareBookingReread(db, ACCOUNT)).toEqual(["t-train"]);
+    expect(JSON.parse((db.query("SELECT value FROM app_meta WHERE key = ?").get(bookingRereadKey(ACCOUNT)) as { value: string }).value).round).toBe(2);
     expect(prepareBookingReread(db, ACCOUNT)).toBeNull();
   });
 

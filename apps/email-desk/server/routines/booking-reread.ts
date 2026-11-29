@@ -45,8 +45,15 @@ export function clearRereadFlag(dataDir: string | undefined): void {
   try { rmSync(join(dataDir, BOOKING_REREAD_FLAG), { force: true }); } catch { /* asked again next start: each mailbox's mark keeps it once */ }
 }
 
+/** The re-read's round. Round 1 (3.1.2 at bbfc1d7) ran with a Flock whose facts-only prompt dropped the audience rules, so
+ *  nothing reached Family Calendar; round 2 reads the same threads again with that fixed. A mark of an earlier round is no
+ *  mark. */
+export const REREAD_ROUND = 2;
+
 export function bookingRereadDone(db: Database, accountId: string): boolean {
-  return db.query("SELECT 1 FROM app_meta WHERE key = ?").get(bookingRereadKey(accountId)) !== null;
+  const row = db.query("SELECT value FROM app_meta WHERE key = ?").get(bookingRereadKey(accountId)) as { value: string } | null;
+  if (!row) return false;
+  try { return (JSON.parse(row.value)?.round ?? 1) >= REREAD_ROUND; } catch { return false; }
 }
 
 const put = (db: Database, key: string, value: unknown) => db.run(
@@ -108,7 +115,7 @@ export function prepareBookingReread(db: Database, accountId: string, now = Date
     // The lookback's set, so the routine's run reads them under the lookback's horizon and cap (their found time is now).
     put(db, lookbackThreadsKey(accountId), { ...readKeys(db, lookbackThreadsKey(accountId)), ...Object.fromEntries(threads.map((t) => [t, now])) });
     put(db, rereadThreadsKey(accountId), Object.fromEntries(threads.map((t) => [t, now])));
-    put(db, bookingRereadKey(accountId), { at: now, threads: threads.length });
+    put(db, bookingRereadKey(accountId), { at: now, threads: threads.length, round: REREAD_ROUND });
   })();
   return threads;
 }
