@@ -3,7 +3,8 @@
 import { describe, expect, it } from "bun:test";
 import { boot } from "./testkit";
 import { plainPlates } from "./kinds";
-import { addTemplates, checkMeals, splitMeal, templateOf, undecidedPeople, type MealPart, type ReadMeal } from "./mealRead";
+import { addTemplates, checkMeals, correctedAway, splitMeal, templateOf, undecidedPeople, type MealPart, type ReadMeal } from "./mealRead";
+import type { MealTemplate } from "./kinds";
 import { commit, upsertSlot, addRule } from "./slotStore";
 import { savePerson, saveProfile } from "./profiles";
 
@@ -98,5 +99,37 @@ describe("one common menu: whose own needs are still undecided (owner 27 Nov)", 
       addRule(tx, { hard: true, what: "swap", who: "Meera", items: ["egg"], to: "paneer", quote: "paneer for Meera when we have eggs" } as any, "t", ch);
     });
     expect(undecidedPeople(db)).toEqual([]);
+  });
+});
+
+describe("a list of curries is one of them on a plate (spec 2026-11-29 B5)", () => {
+  const sub = (s: string, w: string) => part("Rice curry", [], w, s);
+  it("\"rice plus some sambar, rasam, kootu, vatakuzhambu, et cetera, and dal\" is one plate per curry, each with the rice", () => {
+    const m = meal("Lunch", [part("Rice", [], "rice"), sub("Sambar", "sambar"), sub("Rasam", "rasam"), sub("Kootu", "kootu"), sub("Kuzhambu/Pulusu", "vatakuzhambu"), part("Dal", [], "dal")],
+      null, "rice plus some South Indian, uh, sambar, rasam, kootu, vatakuzhambu, et cetera, and, uh, dal");
+    expect(splitMeal(m).map((x) => x.parts.map((p) => p.words))).toEqual([["rice", "sambar"], ["rice", "rasam"], ["rice", "kootu"], ["rice", "vatakuzhambu"], ["rice", "dal"]]);
+  });
+  it("the sides and a dry sabzi go on every plate of the list", () => {
+    const m = meal("Lunch", [part("Rice"), sub("Sambar", "sambar"), sub("Rasam", "rasam"), part("Sabzi", [], "dry sabji"), part("Curd")], null, "rice, sambar or rasam, a dry sabji and curd");
+    expect(splitMeal(m).map(kinds)).toEqual([["Rice", "Rice curry", "Sabzi", "Curd"], ["Rice", "Rice curry", "Sabzi", "Curd"]]);
+  });
+  it("a thali's two different curries (dal and kadhi), or sambar and rasam said as one plate, stay one plate", () => {
+    expect(splitMeal(meal("Lunch", [part("Rice"), part("Dal"), sub("Kadhi", "kadhi"), part("Roti")], null, "dal, kadhi, rotli and rice")).length).toBe(1);
+    expect(splitMeal(meal("Lunch", [part("Rice"), sub("Sambar", "sambar"), sub("Rasam", "rasam"), part("Curd")], null, "rice with sambar and rasam and curd")).length).toBe(1);
+  });
+});
+
+describe("a correction replaces the meal it corrects (spec 2026-11-29 B1)", () => {
+  const k = (kind: string, words: string, more: object = {}) => ({ kind, words, ...more });
+  const T = (...parts: object[]): MealTemplate => ({ parts: parts as MealTemplate["parts"], share: null, said: null });
+  const SAVED = [T(k("Rice", "rice"), k("Rice curry", "sambar", { sub: "Sambar" }), k("Dal", "dal")), T(k("Rice", "rice"), k("Rice curry", "rasam", { sub: "Rasam" }), k("Dal", "dal")),
+    T(k("Rice", "rice"), k("Dal", "dal")), T(k("Biryani", "biryani"))];
+  const FIX = [T(k("Rice", "rice"), k("Rice curry", "sambar", { sub: "Sambar" }), k("Sabzi", "dry sabji")), T(k("Rice", "rice"), k("Rice curry", "rasam", { sub: "Rasam" }), k("Sabzi", "dry sabji"))];
+  it("\"we dont make sambar rasam and kootu every day, either one of them\": the rice plates go, the biryani stays", () => {
+    expect(correctedAway(SAVED, FIX, ["we dont make sambar rasam and kootu every day", "we make either one of them"])).toEqual([SAVED[3]]);
+  });
+  it("words that only add (no change said, or no saved meal named) keep every saved meal", () => {
+    expect(correctedAway(SAVED, FIX, ["we also have sambar with a dry sabji"])).toEqual(SAVED);
+    expect(correctedAway(SAVED, FIX, ["we dont eat out much"])).toEqual(SAVED);
   });
 });
