@@ -1,5 +1,16 @@
 # Changelog
 
+## 4.4.2
+
+- No more "I couldn't read your dishes" after you told your meals, or before you told any.
+- Ivani, Evani or Evaani in a voice note is one daughter: no "who is Ivani?", and no box of hers twice.
+- Someone new in the chat gets one quick check, who they are and how their name is spelt, and is saved once.
+- A tiffin that carries the family's lunch is just the family's lunch, never a meal with "no dishes known".
+- Nobody is set as the one who decides or buys unless you said so.
+- Pav bhaji or idli with sambar is a whole dinner: no "no dal" for it.
+- "Leftovers for Sunday morning" plans Sunday breakfast as leftovers.
+- Setting up just after midnight? The first plan starts today.
+
 ## 4.4.1
 
 - "No eggs from next Friday while my parents are here" holds only while they stay, as one rule, and the week before keeps

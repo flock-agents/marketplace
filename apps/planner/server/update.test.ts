@@ -38,7 +38,7 @@ function fake(a: Answers) {
 const chat = (...lines: [string, string, string][]) => lines.map(([id, who, text]) => ({ id, who, text }));
 
 describe("update during setup", () => {
-  it("only a name said: saved holds nothing (no default people, cook or meals), the dishes question is kept for the confirm step (real run, 27 Nov)", async () => {
+  it("only a name said: saved holds nothing (no default people, cook or meals), and no dishes question before any meal is told", async () => {
     const f = fake({ reader: { dishes: { library: [] } } });
     const k = await boot({ model: f.model, now: NOW, household: async () => ({ "household.people": [{ name: "Shiva", relation: "self", group: "adult" }] }) });
     const r = await k.op("update", { chat: chat(["m1", "Butler", "Should I call you Shiva?"], ["m2", "Shiva", "Yeah Shiva is fine. Let's start with meals planning"]) });
@@ -47,7 +47,8 @@ describe("update during setup", () => {
     expect(r.saved).toEqual([]);
     // During setup the questions wait for its confirm step (spec 2026-11-29): kept, never in confirm.
     expect(r.confirm).toEqual([]);
-    expect(openAsks(k.kit.db).map((a) => [a.kind, a.text])).toEqual([["fallback", DISHES_ASK]]);
+    // No meal told yet: no "I couldn't read your dishes" (manual test, 30 Nov); the rounds ask the meals.
+    expect(openAsks(k.kit.db).map((a) => a.text)).not.toContain(DISHES_ASK);
   });
 
   it("a cook said is saved; questions stay out of saved", async () => {

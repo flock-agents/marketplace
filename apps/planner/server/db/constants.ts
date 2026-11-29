@@ -15,7 +15,10 @@ export const SLOT_ORDER = { Breakfast: 10, tiffin: 20, Lunch: 30, snack: 40, Din
 /** A person's own meal in place of a main meal (a custom slot) sits this far after it in the day's order: its meal is that one. */
 export const INSTEAD_STEP = 5;
 /** A slot-day not cooked at home. */
-export const SKIPS = ["eaten_out", "ordered_in"] as const;
+/** A meal not cooked that day: eaten out, ordered in, or the leftovers of the meal before ("leftovers for Sunday morning"). */
+export const SKIPS = ["eaten_out", "ordered_in", "leftovers"] as const;
+/** A meal not cooked, in the family's words. */
+export const SKIP_WORDS: Record<(typeof SKIPS)[number], string> = { eaten_out: "eating out", ordered_in: "ordering in", leftovers: "leftovers" };
 export type Skip = (typeof SKIPS)[number];
 /** planned: a suggestion the family was shown, never read as eaten; confirmed: the family said what was made (or a setup seed). */
 export const SLOT_DAY_STATUSES = ["planned", "confirmed"] as const;

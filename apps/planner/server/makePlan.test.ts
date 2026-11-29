@@ -495,6 +495,13 @@ describe("make_plan: an add-on and a box", () => {
     expect(lines.some((l) => l.includes("templates derived"))).toBe(false);
   });
 
+  it("a tiffin with nothing of its own told carries the family's lunch: never asked about (manual test: \"Kritika takes lunch in a tiffin\")", async () => {
+    const k = await home({ slots: [...MAIN, { name: "Kritika's tiffin", kind: "custom", order: 25, usual_people: [], days: ["Mon", "Tue", "Wed", "Thu", "Fri"] }] });
+    const r = await k.plan(fakeModel().model);
+    if (!r.ok) throw new Error(r.say);
+    expect(r.asked ?? []).toEqual([]);
+    expect(r.message).not.toMatch(/Kritika's tiffin/);
+  });
   it("a box with no dishes does not stop the plan: it is left out and named in the one question; nothing known at all is asked", async () => {
     const k = await home({ slots: [...MAIN, { name: "Snack box", kind: "custom", order: 20, usual_people: ["Kabir"], days: ["Mon", "Tue", "Wed", "Thu", "Fri"] }] });
     const lines: string[] = [];

@@ -353,8 +353,13 @@ async function planWeek(deps: MakePlanDeps & { log: (line: string) => void }, in
     const gone = unknown.filter((n) => !isMain(n));
     const out = (n: string) => gone.some((u) => same(u, n)) || (() => { const s = slots.find((x) => same(x.name, n)); return s?.kind === "addon" && !!s.addon_of && gone.some((u) => same(u, s.addon_of!)); })();
     for (const xs of [days, toPlan]) for (let i = xs.length - 1; i >= 0; i--) if (!xs[i].fixed && out(xs[i].slot)) xs.splice(i, 1);
-    for (const n of order.filter(out)) leftOut.push(n);
+    // A box of a main meal (a tiffin, a lunch or breakfast box) with nothing of its own told carries the family's meal (design
+    // 06; manual test 30 Nov: "Kritika's tiffin" asked as a meal with no dishes): never asked about, nothing of its own planned.
+    const carried = (n: string) => slots.find((x) => same(x.name, n))?.kind === "custom" && /\b(?:tiffin|lunch|breakfast|dinner)\b/i.test(n);
+    for (const n of order.filter(out)) if (!carried(n)) leftOut.push(n);
     if (leftOut.length) log(`no dishes known for ${leftOut.join(", ")}: left out of this week, asked`);
+    const boxes = order.filter((n) => out(n) && carried(n));
+    if (boxes.length) log(`${boxes.join(", ")}: no food of its own told, it carries the family's meal`);
   }
   // They said to suggest some (their answer to the no_dishes question), or a main meal of theirs has nothing known: a meal with
   // nothing of theirs is planned this once from a plain plate of that meal, its dishes new (never saved as their templates).

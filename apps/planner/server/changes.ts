@@ -268,8 +268,8 @@ export function mountChangeRoutes(hono: Hono<any>, deps: Omit<ChangeDeps, "now">
     if (k === "addon" && !(addon_of ?? had?.addon_of)) refuse("an addon slot needs addon_of: the main meal it adds to");
     const order = b.order === undefined ? undefined : typeof b.order === "number" && Number.isInteger(b.order) ? b.order : refuse("order must be a whole number");
     const skip_days = b.skip_days === undefined ? undefined : Array.isArray(b.skip_days) ? b.skip_days.map((x) => {
-      if (!isObject(x)) return refuse("skip_days must be a list of { day, skip: eaten_out | ordered_in }");
-      return { day: weekdays([x.day], "skip_days day")[0], skip: skipOf(x.skip, "skip_days skip") ?? refuse("skip_days skip must be eaten_out or ordered_in") };
+      if (!isObject(x)) return refuse("skip_days must be a list of { day, skip: eaten_out | ordered_in | leftovers }");
+      return { day: weekdays([x.day], "skip_days day")[0], skip: skipOf(x.skip, "skip_days skip") ?? refuse("skip_days skip must be eaten_out, ordered_in or leftovers") };
     }) : refuse("skip_days must be a list of { day, skip: eaten_out | ordered_in }");
     const input = { name: had?.name ?? n, kind, addon_of, usual_people: b.usual_people === undefined ? undefined : personNames(db, b.usual_people, "usual_people"),
       days: b.days === undefined ? undefined : weekdays(b.days, "days") as Weekday[], skip_days, active: true,

@@ -115,7 +115,7 @@ describe("B3: the waitlist's placeholders are the people named in the chat", () 
     const k = await start(fake(() => ({}), PROFILE_M2));
     await k.op("update", turn("Who eats at home on weekdays?", M2));
     expect(people(k)).not.toContain("Ekam");
-    expect(open(k).filter((a) => a.kind === "who").map((a) => a.text)).toEqual(["Who is Ekam? I don't have them among the people at home."]);
+    expect(open(k).filter((a) => a.kind === "who").map((a) => a.text)).toEqual(["Just to check: who is Ekam to you, and is that the right spelling?"]);
   });
 
   it("\"Shiva\" is Shiva Shankar, and Agastya said three times after one \"Agasti\" is the same child, renamed", async () => {

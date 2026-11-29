@@ -160,7 +160,7 @@ describe("apply_setup v2: the model reads, code checks and writes", () => {
     expect(fam.rules.find((x: any) => x.slots?.includes("Ishaan's tiffin")).items).toEqual(["nuts"]);
     expect(r.dropped.join("\n")).toContain("no onion garlic on Tuesdays");
     expect(r.dropped.join("\n")).toContain("a hard rule holds every time");
-    expect(r.asks).toEqual(["Who is Ravi? I don't have them among the people at home.", "What does Padma eat on the Monday fast?", "Does Kiran take lunch from home to the office?"]);
+    expect(r.asks).toEqual(["Just to check: who is Ravi to you, and is that the right spelling?", "What does Padma eat on the Monday fast?", "Does Kiran take lunch from home to the office?"]);
     // Library: days backed by a day word kept, unbacked dropped; the lint re-read the count; daily kept; contains read.
     const book = lib(k);
     // Lemon rice is a catalog item: its contents are the catalog's (peanuts, so nuts too), not asked of the model.
@@ -216,7 +216,7 @@ describe("apply_setup v2: the model reads, code checks and writes", () => {
       "Food rules:\n- Everyone: vegetarian; no nuts at Ishaan's tiffin\n- Padma: no sugar; fasts on Mondays at breakfast and lunch; millets in place of white rice, sometimes; no white rice at dinner",
       "Your usual meals:\n- Breakfast: sambar\n- Ishaan's tiffin: poriyal\n- Lunch: rice, sambar, beans poriyal and curd; or rice and rajma (twice a week); or lemon rice (on Fridays)\n- Padma's dinner: phulka",
       "Your kitchen: South Indian. Tell me if that's not right.",
-      "Who is Ravi? I don't have them among the people at home.",
+      "Just to check: who is Ravi to you, and is that the right spelling?",
       "What does Padma eat on the Monday fast?",
       "Does Kiran take lunch from home to the office?",
     ].join("\n"));
@@ -280,7 +280,7 @@ describe("apply_setup v2: the model reads, code checks and writes", () => {
     expect(fam.slots.find((s: any) => s.name === "Lunch").templates[0].parts).toContainEqual({ kind: "Rice curry", sub: "Sambar", words: "sambar" });
     expect(k.rows("library").some((d) => d.name === "Salad" || d.name === "Sambar")).toBe(false);
     expect(r.said).toBe(["Removed Evening snack.", "Changed: Rajma at lunch, on Sundays.",
-      "Lunch: rice, sambar, beans poriyal and curd; or rice and rajma (on Sundays); or lemon rice (on Fridays).", "Who is Ravi? I don't have them among the people at home.", "What does Padma eat on the Monday fast?", "Anything else to change?"].join("\n"));
+      "Lunch: rice, sambar, beans poriyal and curd; or rice and rajma (on Sundays); or lemon rice (on Fridays).", "Just to check: who is Ravi to you, and is that the right spelling?", "What does Padma eat on the Monday fast?", "Anything else to change?"].join("\n"));
     expect(JSON.parse(k.rows("house")[0].setup_state).weekday_lunch).toEqual([{ person: "Kiran", lunch: "carries", quote: "Kiran takes lunch from home" }]);
   });
 
@@ -417,7 +417,7 @@ describe("apply_setup v2: the model reads, code checks and writes", () => {
     expect(r.said).toContain(DISHES_ASK);
   });
 
-  it("only a name said: nothing read back as said, no default cook, meals or people; the dishes question is an ask (real run, 27 Nov)", async () => {
+  it("only a name said: nothing read back as said, no default cook, meals or people, no dishes question before any meal is told", async () => {
     const SHIVA = { "household.people": [{ name: "Shiva", relation: "self", group: "adult" }], "household.speaker": "Shiva" };
     const T = ["Q: Should I call you Shiva?", "A: Yeah Shiva is fine. Let's start with meals planning"];
     const f = fake({ home: { slots: [{ name: "Breakfast", kind: "main" }, { name: "Lunch", kind: "main" }, { name: "Dinner", kind: "main" }] },
@@ -426,7 +426,8 @@ describe("apply_setup v2: the model reads, code checks and writes", () => {
     const r = await k.op("apply_setup", { household: SHIVA, transcript: T });
     expect(r.ok).toBe(true);
     expect(r.facts).toEqual([]);
-    expect(r.asks).toContain(DISHES_ASK);
+    // No meal told yet: the rounds ask them, never "I couldn't read your dishes" (manual test, 30 Nov).
+    expect(r.asks).not.toContain(DISHES_ASK);
     for (const w of ["At home", "cooks every day", "Each day"]) expect(r.said).not.toContain(w);
   });
 

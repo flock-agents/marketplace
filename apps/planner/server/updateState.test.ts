@@ -6,7 +6,7 @@ import { getHouse } from "./family";
 import { asksIn, asksOf, closeAsked, markAsked, openAsks, recordAsks } from "./updateState";
 
 const BOX = { key: "box:agastya", text: "Does Agastya carry a box to school, and what goes in it?", kind: "box" as const };
-const WHO = { key: "who:ekam", text: "Who is Ekam? I don't have them among the people at home.", kind: "who" as const };
+const WHO = { key: "who:ekam", text: "Just to check: who is Ekam to you, and is that the right spelling?", kind: "who" as const };
 
 describe("asks kept once", () => {
   it("reads a question kept as a plain string before keys as a fallback keyed by its words", () => {

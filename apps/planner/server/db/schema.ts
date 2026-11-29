@@ -105,7 +105,7 @@ export const slots = sqliteTable("slots", {
   addon_of: text("addon_of"),                                  // an addon's main slot ("Dinner")
   usual_people: text("usual_people"),                          // JSON string[]: names; empty = everyone at home
   days: text("days"),                                          // JSON weekday[]; empty = every day
-  skip_days: text("skip_days"),                                // JSON [{ day: weekday, skip: eaten_out | ordered_in }]: every week
+  skip_days: text("skip_days"),                                // JSON [{ day: weekday, skip: eaten_out | ordered_in | leftovers }]: every week
   order: integer("order").notNull(),                           // planning order (constants.ts SLOT_ORDER)
   active: integer("active").default(1),
   extras: integer("extras").default(0),                        // 1: an add-on beside the main plate: its people stay counted and fed at the main meal
@@ -123,7 +123,7 @@ export const slot_days = sqliteTable("slot_days", {
   guests: text("guests"),                                      // JSON [{ count, rules?: string[] }]: unnamed guests for this meal only
   occasion: text("occasion"),                                  // "dinner party", in their words
   new_dishes_allowed: integer("new_dishes_allowed"),           // this slot-day's own count, in place of the setting
-  skip: text("skip"),                                          // eaten_out | ordered_in | null (constants.ts SKIPS)
+  skip: text("skip"),                                          // eaten_out | ordered_in | leftovers | null (constants.ts SKIPS)
   status: text("status").notNull().default("planned"),         // planned | confirmed (constants.ts SLOT_DAY_STATUSES)
   edited: integer("edited").default(0),                        // 1: the family changed it; a re-plan never overwrites it
   note: text("note"),

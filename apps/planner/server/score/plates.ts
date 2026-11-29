@@ -24,10 +24,15 @@ export function shapeFor(shapes: PlateShape[], meal: Meal, who: string, plate: P
 
 /** Is the plate another of the home's ways of having the meal: the house's plate names its rice or bread ("lunch comes with
  *  roti and sabzi") and the plate is on another one (rice and dal: a whole plate in a North Indian home, dal is its main).
- *  Then the house's plate says nothing of it; a person's own plate ("Appa has his phulkas") always holds for them. */
+ *  Then the house's plate says nothing of it, nor of a whole dish that is the meal by itself; a person's own plate ("Appa has
+ *  his phulkas") always holds for them. */
 function onOtherStaple(s: PlateShape, plate: PlateDish[]): boolean {
   const staples = s.needs.filter((n) => roleOfKind(n) === "staple");
-  return !s.who && staples.length > 0 && plate.some((d) => d.role === "staple") && !staples.some((n) => plate.some((d) => keeps(n, d)));
+  // A whole dish that is the meal by itself (pav bhaji, idli with sambar: manual test 30 Nov, "Yogesh: no dal") is another
+  // way of having it too: the roti-sabzi plate's dal is that plate's.
+  if (s.who) return false;
+  if (!s.kind && plate.some((d) => d.role === "complete") && !staples.some((n) => plate.some((d) => keeps(n, d)))) return true;
+  return staples.length > 0 && plate.some((d) => d.role === "staple") && !staples.some((n) => plate.some((d) => keeps(n, d)));
 }
 
 /** Does a dish keep a need: a main (a dish that is a meal by itself is one), rice or bread, a side, or a dish of that kind. */

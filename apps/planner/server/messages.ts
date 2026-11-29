@@ -1,7 +1,7 @@
 // The messages the app writes for its agent to send, word for word: the order going out, the two daily reminders, the
 // how-to-use intro and the line about an order nobody paid for; and what a recipe's link says about itself (where it is from, its thumbnail). Text in, text out: nothing
 // here reads the database, and nothing imported here is server-only, so the pages can use it too.
-import { APP_NAMES, type GroceryApp } from "./db/constants";
+import { APP_NAMES, type GroceryApp, SKIP_WORDS } from "./db/constants";
 import { addDays, clockText, dayLabel, weekdayLong, weekdayOf } from "./dates";
 import { dishKey, dishText, lastTimeText } from "./dishText";
 import type { MealView } from "./meals";
@@ -111,7 +111,7 @@ export const feedbackLine = (f: { dish: string; from: "suggestion" | "reel"; day
  *  far the cart is from free delivery. `app`: the app chat's text, without the item lines (its block asks them). Empty: "". */
 export function reminderText(r: ReminderText, opts: { app?: boolean } = {}): string {
   if (r.empty) return "";
-  const meal = (m: MealView) => (m.skip === "eaten_out" ? "eating out" : m.ordered_in ? "ordering in" : m.dishes.map(dishText).join(", "));
+  const meal = (m: MealView) => (m.skip ? SKIP_WORDS[m.skip] : m.ordered_in ? "ordering in" : m.dishes.map(dishText).join(", "));
   const top: string[] = [];
   if (r.meals.length) {
     const when = r.which === "afternoon" ? "Tonight" : "Tomorrow";
@@ -238,7 +238,7 @@ export function gapsText(unmet: string[]): string | null {
 /** The Sunday message once the week is planned: Monday's meals and the link to the rest. `monday` is Monday's meals, empty when it has
  *  none. `unmet`: what the plan could not keep (the stepped plan's last resort), said plainly. */
 export function weekMessage(i: { monday: MealView[]; link: string; unmet?: string[] }): string {
-  const meals = i.monday.map((m) => (m.skip === "eaten_out" ? "eating out" : m.ordered_in ? "ordering in" : m.dishes.map(dishText).join(", "))).filter(Boolean);
+  const meals = i.monday.map((m) => (m.skip ? SKIP_WORDS[m.skip] : m.ordered_in ? "ordering in" : m.dishes.map(dishText).join(", "))).filter(Boolean);
   return [
     "Next week is planned.",
     `Monday: ${meals.length ? meals.join(" · ") : "nothing planned"}`,
@@ -256,7 +256,7 @@ export type PlanMeal = { slot: string; skip: string | null; note: string | null;
   dishes: { name: string; note: string | null; not_for?: string[]; for_people?: string[] }[] };
 /** A meal's dishes as its line says them (or its skip), with its aside after them. */
 function mealText(m: Pick<PlanMeal, "skip" | "dishes" | "aside">): string {
-  if (m.skip) return m.skip === "eaten_out" ? "eating out" : "ordering in";
+  if (m.skip) return SKIP_WORDS[m.skip as keyof typeof SKIP_WORDS] ?? "ordering in";
   const dishes = m.dishes.map((x) => dishText({ name: x.name, portion_note: x.note, not_for: x.not_for, for_people: x.for_people })).join(", ") || "nothing planned";
   return m.aside ? `${dishes} (${m.aside})` : dishes;
 }

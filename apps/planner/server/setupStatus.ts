@@ -71,6 +71,14 @@ export type SetupStatus = { ready: boolean; stage: Stage; known: string[]; missi
 
 /** The first plan of the setup: this many days from today; then the rest of the first week. */
 export const FIRST_PLAN_DAYS = 3;
+/** Before this hour (local) the day has barely begun: the first plan starts today, its breakfast still ahead (manual test,
+ *  30 Nov: at 00:22 on Monday the plan began on Tuesday). */
+export const EARLY_DAY_HOUR = 6;
+/** The first plan's first day: today when the day has barely begun, else tomorrow. */
+export const firstPlanDay = (today: string, now?: string | Date | null): string => {
+  const at = now ? new Date(now) : null;
+  return at && !Number.isNaN(at.getTime()) && at.getHours() < EARLY_DAY_HOUR && todayStr(at) === today ? today : addDays(today, 1);
+};
 export const SETUP_PLAN_DAYS = 7;
 /** A setup whose first plan is this old is done, whatever is left. */
 export const SETUP_SETTLED_DAYS = 14;
@@ -299,7 +307,7 @@ function stageOf(s: Snapshot, ready: boolean, today: string): Stage {
   // Never done while a confirm handed out has no reply or one is still to ask (A6).
   const open = s.asks.some(waiting) || confirmsNow(s).length > 0;
   if (start && s.feedback && !unplanned(s, start, SETUP_PLAN_DAYS).length && groceryDone(s) && !open) return "done";
-  if (!s.planned.includes(addDays(today, 1))) return "first_task";
+  if (!s.planned.includes(firstPlanDay(today, s.now))) return "first_task";
   return "feedback";
 }
 
@@ -316,7 +324,7 @@ function stepOf(s: Snapshot, stage: Stage, now: Missing[], confirms: OpenAsk[], 
     // The confirms handed out wait for the family's reply: nothing more to ask meanwhile.
     return confirms.length ? { do: "confirm", asks: confirms } : undefined;
   }
-  if (stage === "first_task") return { do: "first_plan", from: addDays(today, 1), days: FIRST_PLAN_DAYS };
+  if (stage === "first_task") return { do: "first_plan", from: firstPlanDay(today, s.now), days: FIRST_PLAN_DAYS };
   if (stage === "done") return { do: "done" };
   // During the setup's first week the update hands out no confirm: the status does.
   if (confirms.length) return { do: "confirm", asks: confirms };
@@ -420,7 +428,7 @@ export function readSnapshot(db: Db, household: unknown, at?: Date): Snapshot {
   const childOwn = slots.filter((s) => s.kind !== "main" && s.usual_people.length && s.usual_people.every((p) => kids.some((k) => same(k, p)))).map((s) => s.name);
   const cook = h.cook_name || h.cook_days ? cookLine({ name: h.cook_name, days: view.cook_days, visits: cookVisits(h.cook_arrival), limits_words: null }) : "";
   const cookAnswered = cookSaidInChat(db, h.cook_arrival);
-  const skips = slots.flatMap((s) => s.skip_days.map((d) => `${s.name} ${d.skip === "eaten_out" ? "eaten out" : "ordered in"} ${daysSaid([d.day])}`));
+  const skips = slots.flatMap((s) => s.skip_days.map((d) => `${s.name} ${d.skip === "eaten_out" ? "eaten out" : d.skip === "leftovers" ? "from leftovers" : "ordered in"} ${daysSaid([d.day])}`));
   const subs = db.select({ name: items_t.name, by: items_t.subscription }).from(items_t).where(isNotNull(items_t.subscription)).all();
   const roles = getRoles(db);
   const named = [savedSetting(db, "grocery_app"), savedSetting(db, "fallback_app")].filter((x): x is string => !!x && x !== "none");

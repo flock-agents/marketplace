@@ -3,7 +3,7 @@
   "usage": "template",
   "icon": "icon.svg",
   "description": "The family's meals for every day of the week, a running-out guess for the things they buy from their order history, and a reminder each afternoon and evening with one cart per shopping app that is ordered only when they say yes; not for school runs, chores or appointments.",
-  "version": "4.4.1",
+  "version": "4.4.2",
   "minFlockVersion": "0.25.0-beta.10",
   "type": "fullstack",
   "access": "private",
@@ -1246,7 +1246,8 @@
                     "type": "string",
                     "enum": [
                       "eaten_out",
-                      "ordered_in"
+                      "ordered_in",
+                      "leftovers"
                     ]
                   }
                 },
@@ -1363,9 +1364,10 @@
               "enum": [
                 "eaten_out",
                 "ordered_in",
+                "leftovers",
                 null
               ],
-              "description": "eaten_out, ordered_in, or null for cooked at home again"
+              "description": "eaten_out, ordered_in, leftovers (the meal before's, nothing cooked), or null for cooked at home again"
             },
             "dishes": {
               "type": "array",

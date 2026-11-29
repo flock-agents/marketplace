@@ -33,7 +33,7 @@ import { replacedMeal } from "./planDays";
 import { exactCatalogItem } from "./planChecks";
 import { askedIn } from "./setupQuestions";
 import { aboutThePlan, saysNoFood, scopedToMeal, whileHere } from "./ruleScope";
-import { askKey, asksIn, recordAsks, type AskKind, type NewAsk, type OpenAsk } from "./updateState";
+import { askKey, asksIn, closeAsks, recordAsks, type AskKind, type NewAsk, type OpenAsk } from "./updateState";
 import { addTemplates, asSaid, asSide, checkMeals, correctedAway, partKind, planDayOnly, sideOn, templateOf, wholePlates, withCompanions, withOwnParts, type ReadMeal, type Said } from "./mealRead";
 
 /** The catalog as the kinds read sees it: one line per kind, its meals and its sub-kinds. */
@@ -119,7 +119,7 @@ const HOME_SCHEMA = {
 /** A re-read (§2 of task 15 round 3): the same user payload with what the last answer left out, in words. */
 const MISSING_LINE = "A list `missing` names what your last answer left out: write it.";
 const HOME_PART = `Write this part: the meals (slots), the cook, who of the family cooks, shopping.
-- slots: every meal planned at home. Always Breakfast, Lunch and Dinner (kind "main"), each with skip_days when the family said that meal is eaten out or ordered in on a weekday every week ({ day, skip: eaten_out | ordered_in }; "Sunday lunch we eat out" is Lunch skip_days [{ Sun, eaten_out }] only: Sunday's other meals are still cooked) and a quote for that. Said for some of the family ("I order in for myself on Saturdays"), it is that meal's skip all the same when the others at home have their own meal in its place that day (instead, below): their own meal is still cooked.
+- slots: every meal planned at home. Always Breakfast, Lunch and Dinner (kind "main"), each with skip_days when the family said that meal is eaten out, ordered in, or the leftovers of the meal before on a weekday every week ({ day, skip: eaten_out | ordered_in | leftovers }; "leftovers for Sunday morning" is Breakfast skip_days [{ Sun, leftovers }]; "Sunday lunch we eat out" is Lunch skip_days [{ Sun, eaten_out }] only: Sunday's other meals are still cooked) and a quote for that. Said for some of the family ("I order in for myself on Saturdays"), it is that meal's skip all the same when the others at home have their own meal in its place that day (instead, below): their own meal is still cooked.
   kind "custom": a meal the family names besides those: a child's school tiffin, lunch box or snack box ("<child>'s tiffin", or the family's word for a box two children share; usual_people [those children], days the school days), an evening snack ("Evening snack"). after: the main meal it comes after (an evening snack: Lunch). Each box the family names is its own slot: a breakfast box and a lunch box are two slots, also for one child. usual_people: the people the family names for it; a meal said without names is everyone's: usual_people empty. days: the weekdays it is eaten, empty for every day.
   A box or tiffin the family names its own food for, food that is not the home meal ("snack box: sandwiches or pasta", "lunch box: pulao, curd rice"), is always a custom slot, also when it is told in an answer about lunch: its people are the ones it is said of (a box told in answer to a question about the children is the children's). Someone who carries the home meal ("takes roti sabzi from home", "carries his lunch") has no slot: Lunch is cooked for them.
   kind "addon": one person's own plate at a main meal: the family names a dish made for that person at that meal, in place of or beside the shared dishes ("her own ragi porridge", "his own soup", a child's different dinner; also only on some days or an occasion: "when the little one is tired we give him curd rice" is "<their name>'s dinner"; "grandpa's thursday fast, at night something light like upma or khichdi" is "Grandpa's dinner", days [Thu]): name "<person>'s <meal>" ("Lalitha's breakfast"), addon_of the main meal, usual_people [that person]. It holds only the difference; the person still eats the main meal's shared dishes. Someone who has a dish the others have too ("Kavu has ragi dosa too", "same as us, less spicy") has no add-on; nor has bread or rice of their own alone ("father has two phulkas, no rice at night", "bajra roti for her"): that is their portion of the shared meal, the rules read writes it.
@@ -339,6 +339,12 @@ const KINDS_SCHEMA = { type: "object", required: ["dishes"], properties: { dishe
 export const SETUP_SYSTEM = [...SETUP_PARTS.map((p) => p.system), CONTAINS_SYSTEM, LINT_SYSTEM, KINDS_SYSTEM].join("\n\n");
 
 /** The question when no dish of theirs could be read: the plan needs their own dishes to start from. */
+/** Did no reader place a food of theirs, now or before: no dish, no meal with a part, no meal saved with a plate. */
+export const noDishesRead = (read: Pick<SetupRead, "library" | "meals">, saved: Pick<Saved, "library" | "state">): boolean =>
+  !read.library.length && !read.meals.some((m) => m.parts.length) && !saved.library.length && !Object.values(saved.state?.meals ?? {}).some(Boolean);
+/** Do the family's lines speak of their meals (a meal's name: "for lunch we generally have..."), so a dish read that placed
+ *  nothing missed them. A headache ("ordering groceries on time ... soaking dal") is no meals told: the rounds ask them. */
+export const talksOfMeals = (lines: readonly string[]): boolean => lines.some((l) => /\b(?:breakfast|lunch|dinner|tiffin|lunch box|snack)\b/.test(plainWords(l)));
 export const DISHES_ASK = "I couldn't read your dishes from that. What do you usually have for breakfast, lunch and dinner? A few dishes for each is enough.";
 
 /** The whole setup's wall clock: under Flock's wait for the op (3 min). A second try starts only with RETRY_FLOOR_MS left. */
@@ -682,14 +688,19 @@ function editDistance(a: string, b: string): number {
   for (let i = 1; i <= a.length; i++) for (let j = 1; j <= b.length; j++) d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
   return d[a.length][b.length];
 }
-/** Two spellings of one name, as a voice transcript writes it ("Agasti", "Agastya"): the same first three letters, five or more
- *  letters each, at most two letters apart. */
+/** Two spellings of one name, as a voice transcript writes it ("Agasti", "Agastya"; "Ivani", "Evaani"): alike at the start
+ *  (sameStart), five or more letters each, at most two letters apart. */
 export function sameNameSpelt(a: string, b: string): boolean {
   const x = plainWords(a), y = plainWords(b);
   if (x === y) return true;
-  if (x.length < 5 || y.length < 5 || x.slice(0, 3) !== y.slice(0, 3) || x.includes(" ") || y.includes(" ")) return false;
+  if (x.length < 5 || y.length < 5 || !sameStart(x, y) || x.includes(" ") || y.includes(" ")) return false;
   return editDistance(x, y) <= 2;
 }
+/** Two spellings start alike: the same first three letters, or a first vowel heard otherwise and the same sound after it
+ *  ("Ivani", "Evani", "Evaani": manual test 30 Nov, one daughter spelt three ways), ending alike. */
+const VOWELS = "aeiou";
+const sameStart = (x: string, y: string): boolean => x.slice(0, 3) === y.slice(0, 3)
+  || (VOWELS.includes(x[0]) && VOWELS.includes(y[0]) && x.replace(/(.)\1/g, "$1").slice(1, 3) === y.replace(/(.)\1/g, "$1").slice(1, 3) && x.at(-1) === y.at(-1));
 /** How many times a name is said in these lines, as a word. */
 const timesSaid = (name: string, lines: string[]): number => lines.reduce((n, l) => n + (` ${plainWords(l)} `.split(` ${plainWords(name)} `).length - 1), 0);
 
@@ -818,6 +829,18 @@ export function renameInRead(read: SetupRead, naming: Record<string, string>): S
     ...(read.cook ? { cook: read.cook } : {}) };
 }
 
+/** The names a read wrote that are another spelling of one person at home (personOf), by the spelling. */
+export function respelt(read: Pick<SetupRead, "slots" | "rules" | "weekday_lunch" | "family_cooks">, household: Household): Record<string, string> {
+  const owners = read.slots.flatMap((s) => { const m = /^(.+?)['’]s\s/.exec(s.name); return m ? [m[1]] : []; });
+  const used = [...owners, ...read.slots.flatMap((s) => s.usual_people), ...read.rules.flatMap((r) => (r.who ? [r.who] : [])), ...read.weekday_lunch.map((w) => w.person), ...read.family_cooks.map((f) => f.person)];
+  const out: Record<string, string> = {};
+  for (const n of uniq(used.map((u) => u.trim()).filter(Boolean))) {
+    if (household.people.some((p) => same(p.name, n)) || isHouseWord(n)) continue;
+    const p = personOf(n, household.people);
+    if (p && !same(p, n)) out[n] = p;
+  }
+  return out;
+}
 /** The names the planner gave Flock's placeholders (profiles.ts renamePerson), by the placeholder. */
 export function namedPeople(db: Db): Record<string, string> {
   try { const s = JSON.parse(getHouse(db).setup_state ?? "{}"); return s && typeof s.named === "object" && s.named ? s.named : {}; } catch { return {}; }
@@ -859,7 +882,7 @@ export function setupAsk(text: string): NewAsk {
   const m = (re: RegExp) => re.exec(text);
   let x: RegExpExecArray | null;
   const ask = (kind: AskKind, subject: string): NewAsk => ({ key: askKey(kind, subject), text, kind });
-  if ((x = m(/^Who is (.+)\? I don't have them among the people at home\.$/))) return ask("who", x[1]);
+  if ((x = m(WHO_ASK))) return ask("who", x[1]);
   // A box with no meal word ("a tiffin", "a box") is the school box a lunch box is: one question; a breakfast box is its own.
   if ((x = m(/^Does (.+?) carry an? (.+?) to .+?, and what goes in it\?$/))) return ask("box", `${x[1]} ${/^(breakfast|dinner|snack) box$/.exec(x[2])?.[1] ?? ""}`);
   if ((x = m(/^Who carries the (.+?), and what goes in it\?$/))) return ask("box", `who ${x[1]}`);
@@ -876,8 +899,11 @@ export function setupAsk(text: string): NewAsk {
 const REFOUND_KINDS: readonly AskKind[] = ["who", "box", "allergy", "fast"];
 
 /** The question the read-back asks about a name it does not know, and the names a list of asks asks about. */
-export const whoAsk = (name: string): string => `Who is ${name}? I don't have them among the people at home.`;
-export const whoAsked = (asks: string[]): string[] => asks.flatMap((a) => { const m = /^Who is (.+)\? I don't have them among the people at home\.$/.exec(a); return m ? [m[1]] : []; });
+/** The one confirm for a name the family used that matches no one known (owner, 30 Nov: to keep one person once): who they are
+ *  and how the name is spelt; never a relation guessed. Its answer saves the person, or merges them into one already known. */
+export const whoAsk = (name: string): string => `Just to check: who is ${name} to you, and is that the right spelling?`;
+export const WHO_ASK = /^Just to check: who is (.+) to you, and is that the right spelling\?$/;
+export const whoAsked = (asks: string[]): string[] => asks.flatMap((a) => { const m = WHO_ASK.exec(a); return m ? [m[1]] : []; });
 
 /** The person a name the model wrote is: the name itself, one of their nicknames, or their first name when only one person
  *  has it. Data only (the household's names and nicknames): no word is given a meaning here. */
@@ -1080,6 +1106,9 @@ export function checkRead(read: SetupRead, ctx: { household: Household; said: st
       slots.push({ ...s, name: main, kind: "main", addon_of: null, after: null, usual_people: usual }); continue;
     }
     if (!saidByFamily(s.quote, said)) { dropped.push(`the ${s.name} ("${s.quote}"): not something the family said`); continue; }
+    // A box of someone not known yet waits for who they are (the one confirm), never a box of no one (manual test, 30 Nov).
+    const owner = /^(.+?)['’]s\s/.exec(s.name)?.[1];
+    if (owner && !isHouseWord(owner) && !personOf(owner, people)) { ask(owner); dropped.push(`the ${s.name}: ${owner} is not someone known yet`); continue; }
     const usual = uniq(known(s.usual_people));
     let kind: SlotKind = s.kind === "addon" ? "addon" : "custom";
     const addon_of = kind === "addon" ? SLOTS.find((m) => same(m, s.addon_of ?? "")) ?? null : null;
@@ -2157,7 +2186,7 @@ export function readBackParts(db: Db, household: Household, extra: { noted: stri
   if (lunch) lines.push(lunch);
   // Meals eaten out or ordered in.
   const out: string[] = [];
-  for (const s of slots) for (const sk of s.skip_days) out.push(`${LONG_DAY[sk.day]} ${mealWord(s.name)} is ${sk.skip === "eaten_out" ? "eaten out" : "ordered in"}`);
+  for (const s of slots) for (const sk of s.skip_days) out.push(`${LONG_DAY[sk.day]} ${mealWord(s.name)} is ${sk.skip === "eaten_out" ? "eaten out" : sk.skip === "leftovers" ? "the leftovers" : "ordered in"}`);
   if (out.length) lines.push(`${out.join("; ")}.`);
   // Rules, per person; notes are "noted, not checked".
   const rules = saved.rules.filter((r) => r.what !== "note");
@@ -2833,6 +2862,10 @@ export async function applySetup(deps: { db: Db; emit: Emit; model: ModelCall; p
     if (savedOf(deps.db).state) commit(deps.db, deps.emit, (tx, changes) => { for (const [from, to] of Object.entries(naming)) renamePlaceholder(tx, from, to, by, changes); });
   }
 
+  // A name a voice note spelt otherwise ("Ivani" for Evaani) is that person in this read too: their meals, rules and boxes by
+  // their name, never a box of a second person (manual test, 30 Nov).
+  const spellings = respelt(read, household);
+  if (Object.keys(spellings).length) { log(`people: ${Object.entries(spellings).map(([a, b]) => `${a} is ${b}`).join(", ")}`); read = renameInRead(read, spellings); }
 
   // 2. The checks, and the lint's one re-read.
   const replies = repliesOf(deps.transcript);
@@ -2959,7 +2992,9 @@ export async function applySetup(deps: { db: Db; emit: Emit; model: ModelCall; p
   if (first && Object.keys(naming).length) ops.state.named = { ...ops.state.named, ...naming };
   // No dish read (the read failed, or found none in the replies): asked as a real question, never a quiet note (#29); make_plan
   // will not plan a meal it knows no dish for.
-  if (!checked.read.library.length && !saved.library.length) checked.asks.push(DISHES_ASK);
+  // Only when no reader placed any food of theirs: a meal the meals read wrote ("roti sabzi, dal with it") is dishes read (manual
+  // test, 30 Nov: a dishes read that failed made "I couldn't read your dishes" after the meals were all read).
+  if (noDishesRead(checked.read, saved) && talksOfMeals(fresh)) checked.asks.push(DISHES_ASK);
   ops.state.asked = asked;
   for (const d of ops.discarded) log(`not in the new replies, not changed: ${d}`);
   commit(deps.db, deps.emit, (tx, changes) => writeOps(tx, ops, { first, household, replies: replies.map(plainWords) }, by, changes));
@@ -3041,7 +3076,9 @@ export async function applySetup(deps: { db: Db; emit: Emit; model: ModelCall; p
   // longer finds and nobody asked yet is let go (who / box / allergy / fast are found afresh from the whole chat each time).
   const lunchAsk = lunchQuestion(first ? savedOf(deps.db).state?.lunch_unclear ?? [] : ops.state.lunch_unclear, household.weekly);
   const found = lunchAsk ? uniq([...checked.asks, lunchAsk]) : checked.asks;
-  const kept = recordAsks(deps.db, found.map(setupAsk), { drop: (a) => REFOUND_KINDS.includes(a.kind), by });
+  // "I couldn't read your dishes" is let go too once any food of theirs is read (never asked after the meals are known).
+  const kept = recordAsks(deps.db, found.map(setupAsk), { drop: (a) => REFOUND_KINDS.includes(a.kind) || a.key === setupAsk(DISHES_ASK).key, by });
+  if (!found.includes(DISHES_ASK)) closeAsks(deps.db, [setupAsk(DISHES_ASK).key]);
   const openTexts = new Set(kept.filter((a) => !a.closed_at && !a.asked_at).map((a) => a.text));
   const asks = found.filter((a) => openTexts.has(a));
 

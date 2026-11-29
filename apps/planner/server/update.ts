@@ -22,9 +22,9 @@ import { house as house_t, library as library_t, people as people_t, rules as ru
 import { addDays, mondayOf, todayStr, weekdayLong, weekdayOf } from "./dates";
 import { getHouse, isObject, list, refuse, writeRoutes, type Db, type Emit } from "./family";
 import { READ_MAX_TOKENS, type ModelCall, type ModelRequest, type ModelResult, type ModelTask } from "./model";
-import { namedIn, placePerson, plainWords, renamePlaceholder, ruleSaid, whoAsked, withNamed } from "./setup";
-import { done, readSnapshot, setupStatus, FIRST_PLAN_DAYS, type Missing } from "./setupStatus";
-import { addRule, commit, getSlot, removeRule, updateRule, listLibrary, listRules, listSlotDays, listSlots, upsertLibrary, upsertSlot, type Change, type LibraryDish, type Rule, type Slot, type SlotDay } from "./slotStore";
+import { namedIn, placePerson, plainWords, renamePlaceholder, ruleSaid, sameNameSpelt, WHO_ASK, whoAsked, withNamed } from "./setup";
+import { done, firstPlanDay, readSnapshot, setupStatus, FIRST_PLAN_DAYS, type Missing } from "./setupStatus";
+import { addRule, commit, getSlot, removeRule, removeSlot, renameSlot, updateRule, listLibrary, listRules, listSlotDays, listSlots, upsertLibrary, upsertSlot, type Change, type LibraryDish, type Rule, type Slot, type SlotDay } from "./slotStore";
 import { catalogKind, isItemsPart, isKindPart, matchDish, norm, suggestable, type MealTemplate, type TemplatePart } from "./kinds";
 import { dishKey } from "./dishText";
 import { houseCuisines } from "./makePlan";
@@ -38,7 +38,7 @@ import { replan, staleSlotDays, type ChangeDeps, type Replanned } from "./change
 import { applyMealChanges, isMealChange, recordFeedback, replanDays, swappedPlate } from "./feedback";
 import { noteFoods, noteNeeds, noteText } from "./notes";
 import { changeMessage, joinChanges, weekLink, type ChangeText } from "./messages";
-import { getRoles, rolesOfRead, rolesSaid, saveRoles } from "./roles";
+import { getRoles, rolesOfRead, rolesSaidIn, rolesSaid, saveRoles } from "./roles";
 import { askKey, closeAsked, closeAsks, markAsked, openAsks, patchUpdateState, recordAsks, updateState, type ChatLine, type Gap, type Held, type NewAsk, type UpdateState } from "./updateState";
 import { PLATE_HINTS, type SaidSource } from "./db/constants";
 import { STYLE_PROPS, STYLE_READ, styleChange, styleSaid } from "./score/feedback";
@@ -395,9 +395,46 @@ export function mealOnlyNevers(rules: Rule[], profiles: DietProfile[], slots: Sl
   })).map((item) => ({ who: p.who, item })));
 }
 
+/** Words that say a name was no one ("there is no Ekam", "that was a typo"). */
+const NO_ONE = /\b(?:no one|nobody|noone|not a person|no such|typo|mistake|ignore (?:it|that)|misheard|there is no|theres no)\b/;
+/** The relation words a family says of someone ("my wife", "her husband", "our daughter"). */
+const RELATIONS = ["wife", "husband", "daughter", "son", "mother", "father", "mom", "dad", "sister", "brother", "grandmother", "grandfather", "mother in law",
+  "father in law", "cook", "maid", "nanny", "niece", "nephew", "aunt", "uncle", "friend", "partner"];
+/** The answer to "who is X to you, and is that the right spelling?", from the reply's own words: the name as they spell it now
+ *  (a near spelling of it in the reply), the relation they say, then placed among the people known (setup placePerson: a
+ *  spelling, a placeholder of that relation) or saved once. Nothing when the reply says it was no one or does not name them. */
+export function answerWho(tx: Db, asked: string, lines: string[], by: string, changes: Change[]): string | null {
+  const text = lines.map(plainWords).join(" . ");
+  if (NO_ONE.test(text)) return null;
+  const words = lines.join(" ").split(/[^\p{L}]+/u).filter(Boolean);
+  const rel = RELATIONS.find((r) => new RegExp(`\\b(?:my|our|his|her|their) ${r}\\b`).test(text)) ?? null;
+  // Their spelling when the reply has one ("it's Krithika"), else the name as asked when they say who it is ("she's my wife").
+  const name = words.find((w) => same(w, asked)) ?? words.find((w) => w.length >= 4 && sameNameSpelt(w, asked)) ?? (rel ? asked : null);
+  if (!name) return null;
+  const spelt = name.charAt(0).toUpperCase() + name.slice(1);
+  const r = placePerson(tx, { name: spelt, relationship: rel }, lines);
+  if ("to" in r) { if (r.rename) renamePlaceholder(tx, r.rename.from, r.to, by, changes); if (!same(r.to, asked) && listPeopleBrief(tx).some((p) => same(p.name, asked))) renamePlaceholder(tx, asked, r.to, by, changes); return r.to; }
+  if ("none" in r) return null;
+  return savePerson(tx, { name: spelt, home: "usually", ...(rel ? { relationship: rel } : {}) }, by, changes);
+}
+
 /** The family's rules as one meaning each (round 10): an avoid of no food goes ("We are vegetarian but we eat eggs" read as
  *  four empty avoids: the diet is the profile's); a house rule said of a visit waits for the visitors, so it holds on their
  *  stay's dates only (ruleScope visitOf); two of one meaning are one, the first kept. Returns the rules let go. */
+/** A box named for someone who is no one at home (manual test 30 Nov: "Ivani's breakfast box" beside Evaani's, "Kritika's
+ *  tiffin" before Kritika was known): a near spelling of a person is theirs (renamed into theirs: one box); a name no one has
+ *  waits, at no meal, until the person is known (a later read writes the box again by their name). */
+export function tidyBoxes(tx: Db, by: string, changes: Change[]): void {
+  const people = listPeopleBrief(tx).map((p) => p.name);
+  for (const s of listSlots(tx).filter((x) => x.kind !== "main")) {
+    const m = /^(.+?)['’]s\s+(.+)$/.exec(s.name);
+    if (!m || people.some((p) => same(p, m[1])) || isHouseWord(m[1])) continue;
+    const near = people.filter((p) => sameNameSpelt(p, m[1]));
+    if (near.length === 1) renameSlot(tx, s.name, `${near[0]}'s ${m[2]}`, by, changes);
+    else removeSlot(tx, s.name, by, changes);
+  }
+}
+
 export function tidyRules(tx: Db, by: string, changes: Change[], today: string): number {
   let gone = 0;
   const stays = listStays(tx).filter((x) => x.to >= today);
@@ -539,7 +576,7 @@ const replanned = (a: UpdateAnswer, r: Replanned | null): UpdateAnswer => (r ? {
 export function updateAsk(text: string): NewAsk {
   let x: RegExpExecArray | null;
   const ask = (kind: NewAsk["kind"], subject: string): NewAsk => ({ key: askKey(kind, subject), text, kind });
-  if ((x = /^Who is (.+)\? I don't have them among the people at home\.$/.exec(text))) return ask("who", x[1]);
+  if ((x = WHO_ASK.exec(text))) return ask("who", x[1]);
   if ((x = /^(.+?), (.+): which foods does that keep off the plate\?$/.exec(text))) return ask("health", `${x[1]} ${x[2]}`);
   if ((x = /^When (?:is|are) (.+?) coming, and until when\?$/.exec(text))) return ask("visit", x[1]);
   if ((x = /^When is (.+?) this time\?/.exec(text))) return ask("visit", x[1]);
@@ -583,6 +620,8 @@ export async function runUpdate(deps: UpdateDeps, b: Record<string, unknown>, by
     return { ok: true, saved: [], gaps: await statusGaps(deps), confirm: confirmOut(db, { during, held: st.held ?? [] }), changed: [] };
   }
   // A family reply: every question asked before it is closed, answered or not ("I already told you"): never asked again.
+  // The names asked about ("Just to check: who is Kritika to you…?"): this reply is their answer (answerWho, below).
+  const whoAnswered = whoAsked(openAsks(db).filter((a) => a.kind === "who" && !!a.asked_at).map((a) => a.text));
   closeAsked(db, new Date().toISOString());
   const after = planned(db);
   const task: ModelTask = during ? "setup" : "update";
@@ -674,9 +713,13 @@ export async function runUpdate(deps: UpdateDeps, b: Record<string, unknown>, by
     }
     else log(`setup reader again: ${again.reason}`);
   }
+  // A name asked about and answered is one person: merged into one known (a spelling, a placeholder of their relation), else
+  // saved once, with the relation and spelling the answer gives (owner, 30 Nov). Whatever the reads made of it.
+  if (whoAnswered.length) commit(db, deps.emit, (tx, ch) => { for (const n of whoAnswered) answerWho(tx, n, release.filter((l) => !l.q).map((l) => l.text), by, ch); });
   // Once both reads stand: a food said of one meal is no person's never.
-  commit(db, deps.emit, (tx, ch) => { narrowNevers(tx, by, ch); tidyRules(tx, by, ch, today); });
-  const rolesRead = rolesOfRead(isObject(profile.json) ? profile.json.roles : null, listPeopleBrief(db).map((p) => p.name));
+  commit(db, deps.emit, (tx, ch) => { narrowNevers(tx, by, ch); tidyRules(tx, by, ch, today); tidyBoxes(tx, by, ch); });
+  const rolesGiven = rolesOfRead(isObject(profile.json) ? profile.json.roles : null, listPeopleBrief(db).map((p) => p.name));
+  const rolesRead = rolesGiven ? rolesSaidIn(rolesGiven, release.filter((l) => !l.q).map((l) => ({ who: l.who, text: l.text }))) : null;
   const rolesLine = rolesRead ? rolesSaid(commit(db, deps.emit, (tx, ch) => saveRoles(tx, rolesRead, by, ch))) : "";
   // How the plan should feel (design 07): the household's score profile, each change a checked step logged with their words.
   const styleLines = applyProfileChanges(db, deps.emit, readPlanStyle(isObject(profile.json) ? profile.json.plan_style : null, listSlots(db), known), by).map(styleSaid);
@@ -979,9 +1022,9 @@ export function mountUpdateRoutes(hono: Hono<any>, deps: Omit<UpdateDeps, "hono"
   const d: UpdateDeps = { ...deps, hono };
   write("/api/setup/update", async (b, by, c) => ({ body: sent(await runUpdate(d, b, by, forwarded(c))) }));
   write("/api/setup/feedback", async (b, by, c) => ({ body: sent(await runFeedback(d, b, by, forwarded(c))) }));
-  // plan { from?, days? }: the first plan of the setup, 3 days from tomorrow unless said (make_plan from a date).
+  // plan { from?, days? }: the first plan of the setup, 3 days from tomorrow (today when the day has barely begun) unless said.
   write("/api/setup/plan", async (b, _by, c) => {
-    const from = b.from === undefined ? addDays(todayStr(d.now()), 1) : str(b.from);
+    const from = b.from === undefined ? firstPlanDay(todayStr(d.now()), d.now()) : str(b.from);
     const days = b.days === undefined ? FIRST_PLAN_DAYS : b.days;
     const res = await hono.request("/api/plan", { method: "POST", headers: { "Content-Type": "application/json", ...forwarded(c) }, body: JSON.stringify({ from, days }) });
     const body = await res.json().catch(() => null) as any;
