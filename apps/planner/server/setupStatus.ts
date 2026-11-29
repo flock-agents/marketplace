@@ -29,7 +29,7 @@ import { house as house_t, items as items_t, library as library_t, people as peo
 import { APP_NAMES, type GroceryApp } from "./db/constants";
 import { addDays, todayStr } from "./dates";
 import { cookVisits, daysSaid, getHouse, houseView, isObject, list, refuse, writeRoutes, type Db, type Emit } from "./family";
-import { cookLine, daysOf, ruleSaid, type SetupState } from "./setup";
+import { cookLine, daysOf, ruleSaid, withoutPlaceholders, type SetupState } from "./setup";
 import { AFTER_PLAN, IN_OUTLINE, OUTLINE_ID, QUESTIONS, ROUNDS, type Question } from "./setupQuestions";
 import { commit, listLibrary, listRules, listSlotDays, listSlots, type Slot } from "./slotStore";
 import { describedPlates, isPlateGapId, plannedPlates, plateGap } from "./score/plates";
@@ -406,7 +406,8 @@ const cookSaidInChat = (db: Db, arrival: string | null): boolean =>
 export function readSnapshot(db: Db, household: unknown, at?: Date): Snapshot {
   const h = getHouse(db), view = houseView(h), state = stateOf(db), flow = flowOf(h);
   const nowIso = (at ?? new Date()).toISOString();
-  const hh = statusHousehold(household);
+  // A placeholder the family has not named ("siblings") is no one at home: never asked about.
+  const hh = statusHousehold(withoutPlaceholders(household));
   if (!hh.hasCook && h.cook_name) hh.cookName = h.cook_name;
   const slots = listSlots(db), rules = listRules(db);
   const people = db.select().from(people_t).where(eq(people_t.active, 1)).all();

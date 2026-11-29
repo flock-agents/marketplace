@@ -383,7 +383,7 @@ describe("one fact, one home: reader rows a profile says already", () => {
     // A rule only for lunch is the family's own, kept.
     expect(own.some((x) => x.quote === "no peanuts at lunch")).toBe(true);
     expect(rules.some((x) => x.source === "profile:house:never")).toBe(true);
-    expect(rules.find((x) => x.source === "profile:Kritika:notes")!.quote).toBe("Kritika: less oil, add paneer, dal or curd");
+    expect(rules.find((x) => x.source === "profile:Kritika:notes")!.quote).toBe("Kritika: less oil, extra protein");
   });
 
   it("a food said of one meal stays that meal's: the nut-free school tiffin is no never for the child (run y: \"no cashew nuts for Agastya\" on every meal)", async () => {

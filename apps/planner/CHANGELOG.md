@@ -1,5 +1,22 @@
 # Changelog
 
+## 4.3.1
+
+- What you had yesterday stays an example of that day: "yesterday we had mixed veg sabji" no longer puts mixed veg on
+  almost every plate.
+- "Mostly roti and sabzi" plans roti with a different sabzi each day, and the dal you have most nights comes with it.
+- Pasta stays pasta: no dal glued on, garlic bread comes with it and never beside chapati, and "once in two weeks" means
+  just that.
+- "Rice once a week" holds for the whole week, even when the week is planned in two goes.
+- "One sabji is good enough at lunch": lunch is roti and one sabji, nothing extra beside it.
+- Eating light with more protein? A dal, some curd or an egg dish now and then, never a rich paneer curry at most lunches.
+- Out for Sunday dinner but making a little at home for your little one? Her dinner is planned, never "eating out".
+- Only the people you name sit at your table, and a name you fix ("Evaani, not Ivani") is fixed everywhere.
+- "All week" reads short and clear: "Yogesh and Kritika: less oil, extra protein. Evaani: a little extra ghee on her
+  chapati. Medium spice."
+- Questions use your own words, never a guessed "4-5 times a week", and "nothing special to plan for her" is the answer.
+- Your feedback on the plan updates the days already planned too, and says which meals changed.
+
 ## 4.3.0
 
 - "My parents are coming next Friday for 10 days" is saved as their stay right away, so they are at the table for those

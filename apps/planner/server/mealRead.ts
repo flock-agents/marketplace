@@ -3,18 +3,21 @@
 // parts (a thali, "rice, sambar, rasam, poriyal, curd") or a list of options is the read's judgement; code only guards against
 // options glued onto one plate (two dishes that are each a meal by themselves) and a staple alone at a shared meal, and turns
 // each meal into a template. New words only add a meal or a dish: a saved meal changes only on a clear change request.
-import type { Frequency } from "./db/constants";
+import { ONE_DAY_WORDS, type Frequency } from "./db/constants";
 import type { Weekday } from "./dates";
-import { dishKey } from "./dishText";
+import { dishKey, plainWords } from "./dishText";
 import type { Db } from "./family";
 import { catalogKind, catalogSub, matchDish, norm, isKindPart, type CatalogKind, type MealTemplate, type TemplatePart } from "./kinds";
 import { HOUSE, listProfiles, type DietProfile } from "./profiles";
+import { noteText } from "./notes";
 import { listRules, listSlots } from "./slotStore";
 
 /** One category of a meal: a catalog kind (and sub-kind) or the family's own word, the dishes they named in it, their words. */
 export type MealPart = { kind: string; sub: string | null; dishes: string[]; words: string };
-/** One meal the family eats at a slot: its categories, and how often or on which days in their words (`often`). */
-export type ReadMeal = { slot: string; parts: MealPart[]; frequency: Frequency | null; days: Weekday[] | null; often: string; quote: string };
+/** One meal the family eats at a slot: its categories, and how often or on which days in their words (`often`). `oneDay`: told
+ *  only as what one day's meal was ("for dinner we had pasta"): a meal they have now and then, never one taking the week. */
+export type ReadMeal = { slot: string; parts: MealPart[]; frequency: Frequency | null; days: Weekday[] | null; often: string; quote: string; oneDay?: true;
+  /** A side said of one dish: that dish's category ("Pasta"); its parts go on that dish's plates (asSide, sideOn). */ sideOf?: string };
 
 /** The catalog's parts of a plate that go beside its mains: sides, drinks and sweets. */
 const SIDE_PARTS = ["side", "drink", "sweet"];
@@ -101,17 +104,106 @@ export type DishOf = (kind: string, name: string) => string | null;
 export function templateOf(m: ReadMeal, dishOf: DishOf): MealTemplate {
   const parts = m.parts.map((p): TemplatePart => {
     const k = partKind(p);
-    const words = p.words || p.dishes.join(" or ") || p.kind;
+    // Their words without a voice note's filler ("dosa, uh, uttapam" is "dosa, uttapam").
+    const words = noteText(p.words || p.dishes.join(" or ") || p.kind);
     if (!k) return { items: p.dishes.length ? p.dishes : [words] };
     const sub = k.subs.length > 1 ? catalogSub(k.name, p.sub) : null;
     const dish = k.staple ? null : p.dishes.map((d) => dishOf(k.name, d)).find(Boolean) ?? null;
     return { kind: k.name, ...(sub ? { sub } : {}), words: words.toLowerCase(), ...(dish ? { dish } : {}) };
   });
-  return { parts, share: m.frequency, said: m.frequency || m.days ? m.quote || null : null, ...(m.days?.length ? { days: m.days } : {}) };
+  // One day's meal comes now and then (owner, 29 Nov: a one-off is "sometimes" at most), its share no words of theirs: a later
+  // how often of it stands (addTemplates).
+  return { parts, share: m.frequency ?? (m.oneDay ? ONE_DAY_SHARE : null), said: m.frequency || m.days ? m.quote || null : null, ...(m.days?.length ? { days: m.days } : {}) };
+}
+/** How often a meal told only as one day's comes: now and then. */
+export const ONE_DAY_SHARE: Frequency = "rarely";
+
+// ── What the family's sentences say of a meal (owner, 29 Nov) ──
+// A meal read is checked against the family's own sentences: structure only (which words sit in which sentence), never a
+// dish's meaning. `sentences`: the family's, in plain words; `howOften`: does a sentence say how often (a day, a count, a
+// frequency word).
+
+/** The family's sentences, and whether one says how often. */
+export type Said = { sentences: readonly string[]; howOften: (sentence: string) => boolean };
+const has = (sentence: string, words: string) => { const w = plainWords(words); return !!w && ` ${sentence} `.includes(` ${w} `); };
+/** Is a sentence one day's meal: it says when (yesterday, today) or what was had ("we had", "we made"), and no how often. */
+export const oneDaySentence = (sentence: string, said: Said): boolean =>
+  !said.howOften(sentence) && sentence.split(" ").some((w) => (ONE_DAY_WORDS as readonly string[]).includes(w));
+/** The family's sentences that name a dish (its name as whole words). */
+const naming = (name: string, said: Said) => said.sentences.filter((x) => has(x, name));
+/** Is a dish told only as one day's meal: every sentence naming it is one day's. */
+export const oneDayDish = (name: string, said: Said): boolean => { const xs = naming(name, said); return xs.length > 0 && xs.every((x) => oneDaySentence(x, said)); };
+/** The sentences a meal's quote is in (a quote may run over two). */
+const quoted = (quote: string, said: Said) => { const q = plainWords(quote); return q ? said.sentences.filter((x) => q.includes(x) || ` ${q} `.includes(` ${x} `) || ` ${x} `.includes(` ${q} `)) : []; };
+
+/** A meal read as the family's sentences hold it: a dish told only as one day's is no part of a meal said with how often ("most
+ *  days roti and some sabzi" keeps its shape, never "yesterday's" mixed veg as every day's sabzi); a meal said with no how
+ *  often whose words are all one day's is `oneDay`. */
+export function asSaid(m: ReadMeal, said: Said): ReadMeal {
+  if (m.frequency || m.days?.length) {
+    const parts = m.parts.map((p) => {
+      const keep = p.dishes.filter((d) => !oneDayDish(d, said));
+      if (keep.length === p.dishes.length) return p;
+      // Its words named the dish: the category is what the plate keeps.
+      const named = p.dishes.some((d) => has(plainWords(p.words), d));
+      return { ...p, dishes: keep, words: named && !keep.length ? p.kind.toLowerCase() : p.words };
+    });
+    return { ...m, parts };
+  }
+  const xs = quoted(m.quote, said);
+  return xs.length && xs.every((x) => oneDaySentence(x, said)) ? { ...m, oneDay: true } : m;
+}
+
+/** The words a part is named by in a sentence: its kind, its words, its dishes. */
+const namesOf = (p: MealPart) => [p.kind, p.words, ...p.dishes].filter(Boolean);
+/** A meal by itself (pasta, dosa, poha) keeps only what the family said with it: a main of another sentence is no part of it
+ *  ("for dinner we had pasta" beside "dal almost every day" is never pasta with dal). A meal with no such dish, as read. */
+export function withOwnParts(m: ReadMeal, said: Said): ReadMeal {
+  const wholes = m.parts.filter(isWhole);
+  if (!wholes.length) return m;
+  const names = (p: MealPart, x: string) => namesOf(p).some((n) => has(x, n));
+  // A main the family's sentences never name is kept as read: only one said elsewhere and never with the dish leaves.
+  const elsewhere = (p: MealPart) => said.sentences.some((x) => names(p, x)) && !wholes.some((w) => said.sentences.some((x) => names(w, x) && names(p, x)));
+  const parts = m.parts.filter((p) => isWhole(p) || roleOf(p) !== "main" || !elsewhere(p));
+  return parts.length === m.parts.length ? m : { ...m, parts };
+}
+
+/** A side said of one dish ("bread, garlic bread mostly with pasta"), read as a meal of its own at a meal its kind is not had
+ *  at: that dish's side (`sideOf`, the dish's category), laid on its plates when saved (sideOn), never a meal of its own. Its
+ *  part is the family's own dish it names, the most particular one ("garlic bread", never "bread" beside it). `meal`: the slot's
+ *  meal as the catalog says meals; `dishes`: the family's dish names at the slot. Any other meal as read. */
+export function asSide(m: ReadMeal, meal: string, dishes: readonly string[], said: Said): ReadMeal {
+  const atMeal = (p: Pick<MealPart, "kind" | "dishes" | "words">) => { const k = partKind(p); return !!k && k.meals.includes(meal); };
+  if (m.sideOf || m.parts.some(atMeal)) return m;
+  const named = dishes.filter((d) => m.parts.some((p) => has(plainWords(p.words), d) || p.dishes.some((x) => plainWords(x) === plainWords(d))));
+  const side = named.filter((d) => !named.some((o) => o !== d && has(plainWords(o), d)));
+  // The dish it is said with: a meal by itself here, named after "with" in a sentence naming the side.
+  const after = said.sentences.filter((x) => named.some((d) => has(x, d))).flatMap((x) => { const at = ` ${x} `.indexOf(" with "); return at < 0 ? [] : [` ${x} `.slice(at + 6).trim()]; });
+  const dish = after.flatMap((x) => { const ws = x.split(" "); return ws.flatMap((w, i) => [w, ...(i + 1 < ws.length ? [`${w} ${ws[i + 1]}`] : [])]); })
+    .map((w) => partKind({ kind: w, dishes: [], words: w })).find((k) => !!k && k.part === "complete" && k.meals.includes(meal));
+  if (!dish || !side.length) return m;
+  return { ...m, parts: side.map((d) => ({ kind: d, sub: null, dishes: [d], words: d.toLowerCase() })), sideOf: dish.name };
+}
+
+/** A side's parts laid on the plates of the dish it is said with (`side.sideOf`): each plate with that category that lacks them,
+ *  its how often said now standing where theirs was never said; with no such plate, the dish with its side is one. */
+export function sideOn(templates: readonly MealTemplate[], side: MealTemplate, of: string): MealTemplate[] {
+  const holds = (t: MealTemplate) => t.parts.some((p) => isKindPart(p) && norm(p.kind) === norm(of));
+  const lacks = (t: MealTemplate) => side.parts.some((p) => !t.parts.some((q) => tplPartKey(q) === tplPartKey(p)));
+  if (!templates.some(holds)) return [...templates, { ...side, parts: [{ kind: of, words: of.toLowerCase() }, ...side.parts] }];
+  return templates.map((t) => (!holds(t) ? t : { ...t, parts: lacks(t) ? [...t.parts, ...side.parts.filter((p) => !t.parts.some((q) => tplPartKey(q) === tplPartKey(p)))] : t.parts,
+    ...(side.said && side.share && !t.said ? { share: side.share, said: side.said } : {}) }));
 }
 
 const tplPartKey = (p: TemplatePart): string => (isKindPart(p) ? `k:${norm(p.kind)}|${norm(p.sub ?? "")}|${p.dish ? dishKey(p.dish) : ""}` : "items" in p ? `i:${p.items.map(dishKey).sort().join("|")}` : `l:${norm(p.from)}|${norm(p.kind ?? "")}`);
 const tplKey = (t: MealTemplate): string => t.parts.map(tplPartKey).sort().join("+");
+
+/** Is every part of `a` on `b` (its category, and its sub-kind and dish when it names them; a family's word by its dishes): `b`
+ *  is a plate of `a`'s with more ("pasta" is on pasta with garlic bread; an egg roll is never on a plain paratha's plate). */
+const on = (p: TemplatePart, q: TemplatePart): boolean => (isKindPart(p) && isKindPart(q)
+  ? norm(p.kind) === norm(q.kind) && (!p.sub || norm(p.sub) === norm(q.sub ?? "")) && (!p.dish || (!!q.dish && dishKey(p.dish) === dishKey(q.dish)))
+  : tplPartKey(p) === tplPartKey(q));
+const within = (a: MealTemplate, b: MealTemplate): boolean => a.parts.length > 0 && a.parts.every((p) => b.parts.some((q) => on(p, q)));
 
 /** A part's words with a new reply's joined: each option once ("uttapam or dosa" said again stays "uttapam or dosa"). */
 const orWords = (had: string | undefined, more: string): string =>
@@ -123,6 +215,11 @@ export function addTemplates(saved: readonly MealTemplate[], added: readonly Mea
   const out = saved.map((t) => ({ ...t, parts: [...t.parts] }));
   for (const t of added) {
     const had = out.find((x) => tplKey(x) === tplKey(t));
+    // How often said of a dish now is every plate of it whose how often they never said (owner, 29 Nov: "pasta once in two
+    // weeks" is pasta with its garlic bread too, never a plate left to take the rest of the week); one of them it is.
+    const of = t.said && t.share ? out.filter((x) => x !== had && !x.said && within(t, x)) : [];
+    for (const x of of) Object.assign(x, { share: t.share, said: t.said, ...(t.days?.length ? { days: t.days } : {}) });
+    if (!had && of.length) continue;
     if (!had) { out.push(t); continue; }
     had.parts = had.parts.map((p) => {
       const q = t.parts.find((x) => tplPartKey(x) === tplPartKey(p));

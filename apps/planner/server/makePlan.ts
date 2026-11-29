@@ -137,7 +137,8 @@ export function shareOf<T extends Ingredient>(list: T[], of: number, at: number)
  *  none. */
 export function visitsOf(rules: Rule[], cook: { name: string | null; visits: { at?: string; meals?: string[] }[]; days?: Weekday[] } | null, slots: Slot[]): Visit[] {
   if (!cook) return [];
-  const caps = rules.filter((r) => r.hard && r.what === "cap" && !!r.per_meal && !!r.slots?.length);
+  // A cap of one food ("one sabji is good enough") is the plate's, never the cook's limit.
+  const caps = rules.filter((r) => r.hard && r.what === "cap" && !!r.per_meal && !!r.slots?.length && !r.items?.length && !r.targets?.length);
   const out: Visit[] = [];
   for (const v of cook.visits) {
     const made = (n: string) => !v.meals?.length || v.meals.some((m) => same(m, n));
@@ -646,7 +647,7 @@ async function planWeek(deps: MakePlanDeps & { log: (line: string) => void }, in
       ...(unmet.length ? { unmet: uniq(unmet) } : {}), ...(asked.length ? { asked } : {}), ...(noIngredients.length ? { no_ingredients: noIngredients } : {}), ...(gaps.length ? { gaps } : {}) });
   }
   const closed = closeWeek(db, weekStart, deps.basePath, unmet, { holdIntro: deps.holdIntro });
-  const standing = standingLines(rules.filter((r) => !countedItems(r).length));
+  const standing = standingLines(rules.filter((r) => !countedItems(r).length), named.map((p) => p.name));
   const text: PlanText = {
     days: weekDates(weekStart).filter((d) => d >= from && d <= lastDay).map((date) => ({ date, label: weekdayLong(date), meals: days.filter((d) => d.date === date && !d.fixed && !emptyAddon(d)).map((d) => ({
       slot: d.slot, skip: d.skip, note: d.fasting.join("; ") || null, aside: aside(d),

@@ -83,15 +83,16 @@ describe("recipients", () => {
     expect(sendTo(k.kit.db, null)).toEqual(["Shiva Shankar", "Ankita", "dad", "Agastya"]);
   });
 
-  it("a placeholder no one named yet is still sent to; once named, the name instead", async () => {
+  it("a placeholder no one named yet is no one at home, so never sent to; once named, the name", async () => {
     const k = await boot({ now });
     commit(k.kit.db, k.kit.emitChange, (tx, ch) => {
       savePerson(tx, { name: "Priya", relationship: "self", group: "adult" }, "t", ch);
-      savePerson(tx, { name: "spouse", relationship: "spouse", group: "adult" }, "t", ch);
-      savePerson(tx, { name: "kid", relationship: "kid", group: "child" }, "t", ch);
+      // Flock's labels with no name are no person (owner, 29 Nov: a staging Home kept "spouse" and "kid" at every meal).
+      expect(savePerson(tx, { name: "spouse", relationship: "spouse", group: "adult" }, "t", ch)).toBeNull();
+      expect(savePerson(tx, { name: "kid", relationship: "kid", group: "child" }, "t", ch)).toBeNull();
     });
-    expect(sendTo(k.kit.db, null)).toEqual(["Priya", "spouse", "kid"]);
+    expect(sendTo(k.kit.db, null)).toEqual(["Priya"]);
     commit(k.kit.db, k.kit.emitChange, (tx, ch) => { savePerson(tx, { name: "Rohan", relationship: "husband", said: { quote: "my husband Rohan", said_at: "2026-11-29T09:00:00.000Z", source: "chat", confirmed: true } }, "t", ch); });
-    expect(sendTo(k.kit.db, null)).toEqual(["Priya", "kid", "Rohan"]);
+    expect(sendTo(k.kit.db, null)).toEqual(["Priya", "Rohan"]);
   });
 });

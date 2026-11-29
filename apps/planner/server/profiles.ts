@@ -6,7 +6,7 @@
 import { asc, eq, like, sql } from "drizzle-orm";
 import { cooks as cooks_t, house as house_t, library as library_t, people as people_t, plan_feedback as plan_feedback_t, profiles as profiles_t, rules as rules_t,
   slot_days as slot_days_t, slot_dishes as slot_dishes_t, stays as stays_t } from "./db/schema";
-import { ALLERGY_SEVERITIES, DIETS, DIET_FORBIDS, HEALTH, HEALTH_SHOULD, PLATE_HINTS, PORTION_FORMS, SPICES, type AllergySeverity, type Diet, type SaidSource } from "./db/constants";
+import { ALLERGY_SEVERITIES, DIETS, FLOCK_LABELS, MANY_LABELS, DIET_FORBIDS, HEALTH, HEALTH_SHOULD, LIGHT_GOALS, NOTE_WORDS_MAX, PLATE_HINTS, PORTION_FORMS, SPICES, type AllergySeverity, type Diet, type SaidSource } from "./db/constants";
 import { CATALOG } from "./kinds";
 import { resolveTarget, resolveTargets, type RuleTarget } from "./targets";
 import { addRule, listRules, listSlots, renameSlot, updateRule, upsertSlot, wordRe, type Change, type RuleInput } from "./slotStore";
@@ -29,6 +29,13 @@ export const HOUSE = "house";
 const HOUSE_WORDS = new Set(["house", "household", "home", "family", "everyone", "everybody", "all", "all of us", "both of us", "we", "us", "whole family", "whole house"]);
 /** Does a name the model or a tool gave mean the whole household ("the family", "everyone", "we"): no person is made of it. */
 export const isHouseWord = (name: string): boolean => HOUSE_WORDS.has(name.trim().toLowerCase().replace(/[.!]+$/, "").replace(/^(?:the|our)\s+(?=\S)/, ""));
+/** Flock's own labels for someone it knows with no name yet ("spouse", "kid", "parents", "siblings", "friends"), never how a
+ *  family calls a person ("dad", "Appa", "my wife" are). Unnamed, such a placeholder is no one at the table (owner, 29 Nov: a
+ *  staging Home kept all five at every meal): never planned for, never asked about, kept only to take the name said for it. */
+export const isUnnamedPlaceholder = (name: string): boolean => FLOCK_LABELS.has(name.trim().toLowerCase().replace(/^(?:my|our|the)\s+/, ""));
+/** A label of one person ("kid", "spouse"): never a name. A label of many ("parents") may be a group the family names (a visit
+ *  of "Parents"). */
+export const isOnePersonLabel = (name: string): boolean => isUnnamedPlaceholder(name) && !MANY_LABELS.has(name.trim().toLowerCase().replace(/^(?:my|our|the)\s+/, ""));
 /** The profile a `who` is: the house's for a household word, else the name as given. */
 export const profileWho = (who: string): string => (!who.trim() || isHouseWord(who) ? HOUSE : who.trim());
 const PROFILE_LISTS = ["may", "never", "allergies", "health", "goals", "likes", "dislikes"] as const;
@@ -88,7 +95,9 @@ export function checkProfile(p: Record<string, unknown>): Checked {
   if (p.spice !== undefined) out.spice = (SPICES as readonly unknown[]).includes(p.spice) ? p.spice as DietProfile["spice"] : null;
   if (p.portion_form !== undefined) out.portion_form = (PORTION_FORMS as readonly unknown[]).includes(p.portion_form) ? p.portion_form as DietProfile["portion_form"] : null;
   if (p.separate_plate !== undefined) out.separate_plate = p.separate_plate === true;
-  const own = typeof p.words === "string" && p.words.trim() ? [p.words.trim()] : [];
+  // Their words in a few words each: a sentence of the chat copied whole is no profile's words (owner, 29 Nov: two replies about
+  // how often they have rice and pasta were kept as the house's words).
+  const own = typeof p.words === "string" ? p.words.split(/\s*;\s*/).filter((w) => w && w.split(/\s+/).length <= NOTE_WORDS_MAX) : [];
   if (p.words !== undefined || words.length || musts.length) out.words = [...own, ...words, ...musts].join("; ") || null;
   return { profile: out, words, musts };
 }
@@ -150,7 +159,8 @@ export function setNever(tx: Db, who: string, never: string[], by: string, chang
  *  word ("house", "the family", "we") is no person: nothing is saved and the answer is null. */
 export function savePerson(tx: Db, p: { name: string; label?: string | null; home?: "usually" | "visits"; relationship?: string | null; group?: string | null; age?: number | null; said?: Said | null },
   by: string, changes: Change[]): string | null {
-  if (!p.name.trim() || isHouseWord(p.name)) return null;
+  // Flock's label for someone not yet named ("kid", "spouse") is no one's name: the person it is has their own.
+  if (!p.name.trim() || isHouseWord(p.name) || isOnePersonLabel(p.name)) return null;
   const all = tx.select().from(people_t).all();
   const had = all.find((x) => same(x.name, p.name) || (!!x.label && same(x.label, p.name)) || (!!p.label && (same(x.name, p.label) || (!!x.label && same(x.label, p.label)))));
   const set = Object.fromEntries(Object.entries({ label: p.label, relationship: p.relationship, group: p.group, age: p.age,
@@ -444,7 +454,9 @@ export function deriveRules(profiles: DietProfile[], eaters: Eater[]): RuleInput
     const noDairy = DIET_FORBIDS[(p.diet ?? (who ? house.diet : null)) ?? "non_veg"].includes("dairy") || (p.health ?? []).some((h) => HEALTH[h]?.includes("dairy"))
       || (p.allergies ?? []).some((a) => a.tag === "dairy");
     const hint = (x: string) => { const h = PLATE_HINTS[x]; return h ? (noDairy && h.noDairy) || h.hint : x.replace(/_/g, " "); };
-    const note = uniq([...(p.health ?? []).filter((h) => !(HEALTH[h] ?? []).length).map(hint), ...(p.goals ?? []).map(hint),
+    // What to keep down before what to add ("less oil, extra protein").
+    const goals = [...(p.goals ?? [])].sort((a, b) => Number(!LIGHT_GOALS.includes(a)) - Number(!LIGHT_GOALS.includes(b)));
+    const note = uniq([...(p.health ?? []).filter((h) => !(HEALTH[h] ?? []).length).map(hint), ...goals.map(hint),
       p.spice ? `${p.spice} spice` : "", p.separate_plate ? "cooked for separately" : "", p.portion_form ? PORTION_WORDS[p.portion_form] : ""].filter(Boolean));
     if (note.length) out.push({ ...base(who, p, "notes"), hard: false, strength: "should", what: "note", quote: `${who ?? "Everyone"}: ${note.join(", ")}` } as RuleInput);
   }

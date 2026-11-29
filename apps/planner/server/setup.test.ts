@@ -213,7 +213,7 @@ describe("apply_setup v2: the model reads, code checks and writes", () => {
       "Each day: Breakfast, Lunch and Dinner, plus Ishaan's tiffin Mon–Fri for Ishaan, Evening snack and Padma's dinner for Padma at dinner.",
       "Weekday lunch is for Nisha and Padma; Kiran's at the office; Ishaan takes lunch to school.",
       "Sunday lunch is eaten out.",
-      "Food rules:\n- Everyone: vegetarian; no nuts at Ishaan's tiffin\n- Padma: no sugar; fasts on Mondays at breakfast and lunch; millets in place of white rice, 2–3 times a week; no white rice at dinner",
+      "Food rules:\n- Everyone: vegetarian; no nuts at Ishaan's tiffin\n- Padma: no sugar; fasts on Mondays at breakfast and lunch; millets in place of white rice, sometimes; no white rice at dinner",
       "Your usual meals:\n- Breakfast: sambar\n- Ishaan's tiffin: poriyal\n- Lunch: rice, sambar, beans poriyal and curd; or rice and rajma (twice a week); or lemon rice (on Fridays)\n- Padma's dinner: phulka",
       "Your kitchen: South Indian. Tell me if that's not right.",
       "Who is Ravi? I don't have them among the people at home.",
@@ -725,7 +725,7 @@ describe("apply_setup v2: the checks, pure", () => {
   });
   it("rules in words", () => {
     const r = { items: null, to: null, slots: null, days: null, frequency: null, per_meal: null, fasting_food: null, quote: "less oil" };
-    expect(ruleSaid({ ...r, what: "swap", items: ["white_rice"], to: "millets", frequency: "sometimes" })).toBe("millets in place of white rice, 2–3 times a week");
+    expect(ruleSaid({ ...r, what: "swap", items: ["white_rice"], to: "millets", frequency: "sometimes" })).toBe("millets in place of white rice, sometimes");
     expect(ruleSaid({ ...r, what: "fasting", days: ["Mon"], slots: ["Breakfast", "Lunch"], fasting_food: ["fruit"] })).toBe("fasts on Mondays at breakfast and lunch (fruit allowed)");
     expect(ruleSaid({ ...r, what: "fasting", days: ["Thu"], slots: ["Breakfast", "Lunch"], fast: "total" })).toBe("fasts on Thursdays at breakfast and lunch (nothing to eat)");
     expect(ruleSaid({ ...r, what: "cap", per_meal: 2 })).toBe("at most 2 dishes a meal");
@@ -2284,7 +2284,8 @@ describe("a rule read whole, a require that is an add-on dish, a cook from help 
     const r = await k.op("apply_setup", { household: R_HOUSEHOLD, transcript: RAGI_TRANSCRIPT });
     expect(r.ok).toBe(true);
     expect(f.of("rules")).toHaveLength(2);
-    expect(r.asks).toContain("Should I plan ragi dishes for Lalitha sometimes (2–3 times a week)?");
+    // In their words, how often asked open: never a count they did not say (owner, 29 Nov).
+    expect(r.asks).toContain("You said \"Ragi is good for her\": how often should I plan ragi for Lalitha?");
     expect(rulesOf(k)).toMatchObject([{ what: "note", who: "Lalitha", quote: "Ragi is good for her" }]);
   });
 
