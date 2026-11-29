@@ -547,7 +547,8 @@ export function tripSubtitle(rows: ViewRow[], stops: StopSpans, adults?: number 
   return [dates, adults ? `${adults} adult${adults === 1 ? "" : "s"}` : "", nightsWord(nights)].filter(Boolean).join(" · ");
 }
 
-/** The page's title: the trip's name, by the one rule the calendar push uses too (server/format.ts tripName). */
-export function tripTitle(rows: ViewRow[], destination?: string | null): string {
-  return tripName(destination, rows.filter((r) => r.type === "stop" && r.place).map((r) => r.place!));
+/** The page's title when the server has not sent one: the trip's name by the same rule (server/format.ts tripName), without the
+ *  stops' countries (only the server keeps those). The Route read's own `title` is used first. */
+export function tripTitle(rows: ViewRow[], destination?: string | null, name?: string | null): string {
+  return tripName({ name, destination, stops: rows.filter((r) => r.type === "stop" && r.place).map((r) => ({ place: r.place! })) });
 }

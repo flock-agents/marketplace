@@ -13,6 +13,8 @@ export const SETTINGS = [
     label: "Main town of the trip, used when a place cannot be found" },
   { key: "timezone", type: "string" as const, default: "Asia/Kolkata", scope: "owner" as const,
     label: "Time zone used for \"now\"" },
+  { key: "trip_name", type: "string" as const, default: "", scope: "owner" as const, learnable: true,
+    label: "The trip's name, short and warm (\"Eurotrip in summer\", \"Christmas in Varkala\"); never a list of places" },
   { key: "currency", type: "string" as const, default: "INR", scope: "owner" as const,
     label: "Currency prices are shown in (ISO code, e.g. INR); the agent is asked for prices in it" },
 ];

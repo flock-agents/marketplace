@@ -10,7 +10,7 @@ import { backBy, confirmLead, confirmLines, findAsk as findAskOf, firstOpenId, l
 import { openCityDays } from "./nav";
 import { LegOptionCard } from "./LegOptionCard";
 
-interface RouteData { asks?: Record<string, string>; rows: ViewRow[]; stops: StopSpans; options: Record<string, ViewOption[]> }
+interface RouteData { /** The trip's name (task 24), worked out by the server. */ title?: string; asks?: Record<string, string>; rows: ViewRow[]; stops: StopSpans; options: Record<string, ViewOption[]> }
 /** What one row button's call said: done, or the person's confirm is needed first. */
 type Reply = { ok: true } | { ok: false; needsConfirm: true; clashes: NeedsYes[] };
 /** A choice or change waiting for the person's yes, asked once in place. */
@@ -171,7 +171,7 @@ export function RoutePage() {
   const pickView = (v: "list" | "map") => { setView(v); saveView(v); };
 
   return (
-    <Page width={view === "map" ? "wide" : "narrow"} title={tripTitle(rows, typeof app.settings?.destination === "string" ? app.settings.destination : null) || "Route"} subtitle={tripSubtitle(rows, stops, people)}
+    <Page width={view === "map" ? "wide" : "narrow"} title={data.title || tripTitle(rows, typeof app.settings?.destination === "string" ? app.settings.destination : null, typeof app.settings?.trip_name === "string" ? app.settings.trip_name : null) || "Route"} subtitle={tripSubtitle(rows, stops, people)}
       actions={<div role="group" aria-label="View" className="tp-seg">
         <button type="button" aria-pressed={view === "list"} onClick={() => pickView("list")}>List</button>
         <button type="button" aria-pressed={view === "map"} onClick={() => pickView("map")}>Map</button>

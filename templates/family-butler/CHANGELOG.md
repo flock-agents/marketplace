@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.11.1
+
+- **Names a trip the way a person would.** When the family says yes to a trip dashboard, Butler names the trip short and warm ("Eurotrip in summer", "Christmas in Varkala"; never a list of places), asks the Flock Assistant for "a Trip Planner called <the trip's name> …", and sets the same name in the trip app with `set_trip_name` (Trip Planner 0.4.1).
+- Tasks, apps and schedules are unchanged.
+
 ## 1.11.0
 
 - Each `add_booking` from the calendar passes the booking reference (PNR) as `ref` and the event's own `changed_at`, so the trip's calendar push never reads newer than the mail.

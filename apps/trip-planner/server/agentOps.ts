@@ -11,6 +11,7 @@ import { DAYS_ROUTES } from "./days/ops";
 export const ROUTES: Record<string, Route> = {
   add_booking: (p) => ({ method: "POST", path: "/api/bookings/import", body: p }),
   record_status: (p) => ({ method: "POST", path: "/api/status", body: p }),
+  set_trip_name: (p) => ({ method: "POST", path: "/api/trip-name", body: { name: p.name } }),
   ...SEARCH_ROUTES,
   ...ROUTE_ROUTES,
   ...DAYS_ROUTES,

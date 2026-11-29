@@ -328,8 +328,10 @@ describe("fix round 1", () => {
     expect(l.card.description).toBe("No answer yet.");
   });
   it("the trip title is the destination, else the cities", () => {
-    expect(tripTitle(rs("book"), "Europe")).toBe("Europe");
-    expect(tripTitle([...rs("book"), r({ id: "p", type: "stop", place: "Prague" }), r({ id: "q", type: "stop", place: "Paris" })], "")).toBe("Budapest, Prague, Paris");
+    // Task 24 wording: the destination, else the natural fallback; never the list of places.
+    expect(tripTitle(rs("book"), "Europe")).toBe("Europe trip");
+    expect(tripTitle([...rs("book"), r({ id: "p", type: "stop", place: "Prague" }), r({ id: "q", type: "stop", place: "Paris" })], "")).toBe("Budapest & 2 more trip");
+    expect(tripTitle(rs("book"), "Europe", "Eurotrip in summer")).toBe("Eurotrip in summer");
   });
 });
 
@@ -453,13 +455,13 @@ describe("options grouped by way of travel (task 16 fix 3)", () => {
 describe("the Route header names the trip, not its first stop (task 16 fix 6)", () => {
   const four = ["Budapest", "Prague", "Amsterdam", "Paris"].map((p, i) => r({ id: `s${i}`, type: "stop", place: p }));
   it("a destination that is only one of several stops gives way to the stops joined", () => {
-    expect(tripTitle(four, "Budapest")).toBe("Budapest, Prague, Amsterdam, Paris");
-    expect(tripTitle(four, " paris ")).toBe("Budapest, Prague, Amsterdam, Paris");
+    expect(tripTitle(four, "Budapest")).toBe("Budapest & 3 more trip");
+    expect(tripTitle(four, " paris ")).toBe("Budapest & 3 more trip");
   });
   it("a trip name of its own is kept; one stop is its own name", () => {
-    expect(tripTitle(four, "Europe summer")).toBe("Europe summer");
-    expect(tripTitle([four[0]], "Budapest")).toBe("Budapest");
-    expect(tripTitle(four, null)).toBe("Budapest, Prague, Amsterdam, Paris");
+    expect(tripTitle(four, "Europe summer")).toBe("Europe summer trip");
+    expect(tripTitle([four[0]], "Budapest")).toBe("Budapest trip");
+    expect(tripTitle(four, null)).toBe("Budapest & 3 more trip");
   });
 });
 

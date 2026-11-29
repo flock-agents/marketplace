@@ -118,7 +118,7 @@ describe("coordinates", () => {
     const { fetch, calls } = fake({ a: [1, 1] });
     await createGeocoder({ fetch, minGapMs: 0, db: kit.db }).lookup(" A ");
     expect(calls[0].headers["User-Agent"]).toBe("FlockTripPlanner/0.1");
-    expect(calls[0].url).toBe("https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&q=a");
+    expect(calls[0].url).toBe("https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&addressdetails=1&q=a");
   });
   it("network error leaves none and does not cache", async () => {
     const { kit } = await boot();

@@ -79,7 +79,8 @@ describe("the trip app pushes booked rows to Family Calendar", () => {
     expect(t.fam.calls.length).toBe(1);
     const call = t.fam.calls[0];
     expect(call.source).toBe(`trip:${APP}`);
-    expect(call.label).toStartWith("Trip: ");
+    // Task 24: the label is the trip's name ("Budapest & 2 more in May" until the countries are known), never a list of places.
+    expect(call.label).not.toContain(",");
     expect(call.items.length).toBe(1);
     const item = call.items[0];
     expect(t.legs()[0].booking_id).toBe(r.booking_id);
@@ -87,7 +88,7 @@ describe("the trip app pushes booked rows to Family Calendar", () => {
       date: "2026-05-30", start_time: "09:00", end_time: "15:00", location: "DEL" });
     expect(item.end_date).toBeUndefined();
     expect(item.cancelled).toBeUndefined();
-    expect(item.notes).toBe(`Part of the ${call.label.slice("Trip: ".length)} trip`);
+    expect(item.notes).toBe(`Part of ${call.label}`);
     expect(item.changed_at).toMatch(ZONED);
     expect(t.outbox()[0].sent_hash).toBeString();
     expect(t.outbox()[0].last_error).toBeNull();
@@ -284,9 +285,10 @@ describe("the trip title", () => {
     await t.share(lh763());
     expect(t.kit.settings.get("destination")).toBe("Budapest");
     // The destination (Budapest) is only one of the trip's stops: the trip is named by its cities, as on the Route header (I3).
-    expect(t.fam.calls[0].label).toBe("Trip: Budapest, Prague, Vienna");
-    expect(t.fam.calls[0].items[0].notes).toBe("Part of the Budapest, Prague, Vienna trip");
-    expect(JSON.stringify(t.fam.calls[0])).not.toMatch(/Trip: BUD\b/);
+    // Task 24: the trip's name from its stops and month (the countries are not known in this test), never "BUD".
+    expect(t.fam.calls[0].label).toBe("Budapest & 2 more in May");
+    expect(t.fam.calls[0].items[0].notes).toBe("Part of Budapest & 2 more in May");
+    expect(JSON.stringify(t.fam.calls[0])).not.toMatch(/\bBUD\b/);
   });
 });
 
@@ -385,17 +387,28 @@ import { tripName } from "./format";
 import { tripTitle } from "./calendar-push";
 import { tripTitle as pageTripTitle } from "../src/pages/route-model";
 describe("fix round 1 (I3): one trip name for the Route header and the calendar push", () => {
-  it("a destination that is only one of several stops gives way to the stops joined; a name of its own is kept", () => {
-    expect(tripName("Budapest", ["Budapest", "Prague", "Paris"])).toBe("Budapest, Prague, Paris");
-    expect(tripName("Europe summer", ["Budapest", "Prague"])).toBe("Europe summer");
-    expect(tripName("Budapest", ["Budapest"])).toBe("Budapest");
-    expect(tripName("", ["Budapest", "Prague"])).toBe("Budapest, Prague");
-    expect(tripName(null, [])).toBe("");
+  it("a destination that is only one of several stops gives way to the fallback; a name of its own is kept (task 24 wording)", () => {
+    const st = (...p: string[]) => p.map((place) => ({ place }));
+    expect(tripName({ destination: "Budapest", stops: st("Budapest", "Prague", "Paris") })).toBe("Budapest & 2 more trip");
+    expect(tripName({ destination: "Europe", stops: st("Budapest", "Prague") })).toBe("Europe trip");
+    expect(tripName({ destination: "Budapest", stops: st("Budapest") })).toBe("Budapest trip");
+    expect(tripName({ name: "Eurotrip in summer", stops: st("Budapest", "Prague") })).toBe("Eurotrip in summer");
+    expect(tripName({ stops: [] })).toBe("");
   });
   it("the server's trip title and the page's are the same function's answer", () => {
     const rows = ["Budapest", "Prague", "Amsterdam"].map((place, i) => ({ id: `s${i}`, seq: i, type: "stop" as const, place, nights: 2, depart_at: null, arrive_at: null, mode: null, status: "later" as const, chosen_id: null, booking_id: null }));
-    const kit = { settings: { get: () => "Budapest" } } as any;
-    expect(tripTitle(kit, rows)).toBe("Budapest, Prague, Amsterdam");
+    const kit = { settings: { get: (k: string) => (k === "destination" ? "Budapest" : "") }, db: { select: () => ({ from: () => ({ where: () => ({ get: () => undefined }) }) }) } } as any;
+    expect(tripTitle(kit, rows)).toBe("Budapest & 2 more trip");
     expect(pageTripTitle(rows, "Budapest")).toBe(tripTitle(kit, rows));
+  });
+});
+
+describe("task 24: the calendar says the trip's name", () => {
+  it("label and note use the one trip name", async () => {
+    const t = await boot();
+    await t.share(lh763());
+    const call = t.fam.calls[0];
+    expect(call.items[0].notes).toBe(`Part of ${call.label}`);
+    expect(call.label).not.toContain(",");
   });
 });

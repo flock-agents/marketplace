@@ -33,12 +33,23 @@ describe("a direct chat (Butler-first, 1.10.0)", () => {
 });
 
 describe("version", () => {
-  it("is 1.11.0 in the manifest, the changelog's newest entry and the catalog", () => {
-    expect(manifest.version).toBe("1.11.0");
-    expect(read("CHANGELOG.md")).toMatch(/^# Changelog\n\n## 1\.11\.0\n/);
+  it("is 1.11.1 in the manifest, the changelog's newest entry and the catalog", () => {
+    expect(manifest.version).toBe("1.11.1");
+    expect(read("CHANGELOG.md")).toMatch(/^# Changelog\n\n## 1\.11\.1\n/);
     const entry = catalog.items.find((i: any) => i.slug === "family-butler");
-    expect(entry.latestVersion).toBe("1.11.0");
-    expect(entry.latestTag).toBe("family-butler-v1.11.0");
+    expect(entry.latestVersion).toBe("1.11.1");
+    expect(entry.latestTag).toBe("family-butler-v1.11.1");
+  });
+});
+
+describe("task 24: Butler names a trip the way a person would", () => {
+  const soul = read("SOUL.md");
+  const section = soul.slice(soul.indexOf("## Trips from the calendar"));
+  it("asks for the app by a short, warm name and sets the trip's name, never a list of places", () => {
+    expect(section).toContain("set_trip_name");
+    for (const example of ["Eurotrip in summer", "Christmas in Varkala"]) expect(section).toContain(example);
+    expect(section).toMatch(/never a list of places/i);
+    expect(section).toContain("called <the trip's name>");
   });
 });
 
@@ -56,7 +67,7 @@ describe("trips from the calendar", () => {
   });
   it("yes: answers yes, asks the Flock Assistant for the Trip Planner in the family group, then fills it", () => {
     expect(section).toContain("`trip_offer_answer` with yes");
-    expect(section).toContain('"a Trip Planner for <place>, <dates>, in this family group"');
+    expect(section).toContain('"a Trip Planner called <the trip\'s name> for <place>, <dates>, in this family group"');
     expect(section).toContain("source `email`");
     expect(section).toContain("unlinked");
   });

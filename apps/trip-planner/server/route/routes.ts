@@ -5,6 +5,7 @@ import { stopDates, tripSpan, currentDates } from "./nights";
 import { setRoute, changeRoute, routeView, changesSince, logChange } from "./ops";
 import { nextStatus } from "./state";
 import { operatorOf } from "./operator";
+import { countriesSoon, tripNameRoutes, tripTitleOf } from "../trip-name";
 import { logoFor, logoKeyFor, type OperatorLogos } from "../operator-logos";
 import { heldSpan, heldText, settleHeld } from "./held";
 import { consequences, optionChips, optionChipKinds, needsConfirm, type Booked, type Consequence } from "./deps";
@@ -25,6 +26,8 @@ import { ANSWER_DEADLINE_MIN } from "./deadline";
 export interface RouteDeps {
   /** Fills missing city photos before a read (bounded wait); none in tests. */
   photos?: () => Promise<void>;
+  /** Each stop's country from the geocoder (asked once), for the trip's fallback name (task 24); none in tests unless given. */
+  country?: (place: string) => Promise<string | null>;
   /** Operator logos for the leg options (looked up once per operator, bounded wait); none in tests unless given. */
   logos?: OperatorLogos;
   /** Wakes the paired agent with a declared intent (platform.agent.intent). */
@@ -173,13 +176,15 @@ export function routeRoutes(hono: Hono<any>, kit: Kit, deps: RouteDeps = {}) {
   const step = (row: RouteRow, rows: RouteRow[], event: RowEvent): RowStatus => nextStatus(row, event, { currentDates: currentDates(rows, row) });
   const spansNow = (rows: RouteRow[]) => { const { from, to } = tripSpan(rows); return from && to ? stopDates(rows, from, to) : {}; };
 
+  tripNameRoutes(hono, kit, () => rowsNow());
+
   hono.get("/api/route", async (c) => {
     // The city photos and the operator logos are waited for together (each bounded), not one after the other.
     {
       const pre = rowsNow();
       const legs = Object.entries(rowOptions(kit, pre)).filter(([id]) => pre.find((r) => r.id === id)?.type === "leg").flatMap(([, list]) => list);
       const keys = legs.map((o) => logoKeyFor(o, operatorOf(o.name, o.trip))).filter((k): k is string => !!k);
-      await Promise.all([deps.photos?.(), keys.length ? deps.logos?.soon(keys) : undefined]);
+      await Promise.all([deps.photos?.(), keys.length ? deps.logos?.soon(keys) : undefined, countriesSoon(pre, deps.country)]);
     }
     const rows = rowsNow();
     const { from, to } = tripSpan(rows);
@@ -229,7 +234,7 @@ export function routeRoutes(hono: Hono<any>, kit: Kit, deps: RouteDeps = {}) {
       for (const id of unanswered) recordAsk(kit, `nomore:${id}`, idsOf(`nomore:${id}`), now());
       asks = pendingAsks(kit, now(), idsOf, ["more:", "nomore:"]);
     }
-    return c.json({ rows: out, stops: from && to ? stopDates(rows, from, to) : {}, options, asks });
+    return c.json({ rows: out, stops: from && to ? stopDates(rows, from, to) : {}, options, asks, title: tripTitleOf(kit, rows) });
   });
 
   // Find: a leg asks for ways to travel, a stay for places to stay. Any row, in any order: a stay is never held back by its legs

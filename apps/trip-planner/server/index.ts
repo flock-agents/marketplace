@@ -50,7 +50,7 @@ void fillPhotos(kit);
 void revalidatePhotos(kit).then((n) => { if (n) console.log(`[trip-planner] re-checked ${n} looked-up photo(s)`); }).catch(() => {});
 // Operator logos for the route's options, looked up once per operator and kept beside the photo cache.
 const logos = operatorLogos(join(kit.ctx.dataDir, "cache", "operators.json"));
-routeRoutes(flock.hono, kit, { photos, logos, intent: searchDeps.intent, now: searchDeps.now, model: searchDeps.model, push });
+routeRoutes(flock.hono, kit, { photos, logos, country: (q) => geo.country!(q), intent: searchDeps.intent, now: searchDeps.now, model: searchDeps.model, push });
 daysRoutes(flock.hono, kit, { photos, intent: searchDeps.intent, geocode: searchDeps.geocode, push });
 // The Map tab: the route's places from the geocoder, and OpenStreetMap tiles fetched and kept by the app (the page may load
 // images only from the app itself).

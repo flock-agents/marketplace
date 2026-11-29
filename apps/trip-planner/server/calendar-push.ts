@@ -9,7 +9,7 @@ import type { Kit } from "@flock/app-kit";
 import { bookings, calendar_pushes, route_rows, stops as timeline } from "./db/schema";
 import { activities } from "./search/schema";
 import { bookingJourneys } from "./route/link";
-import { tripName } from "./format";
+import { tripTitleOf } from "./trip-name";
 
 /** One Family Calendar import_events item, as the trip app sends it (kind is always "event": plan-prep types it). */
 export type ImportItem = {
@@ -46,9 +46,9 @@ function zoned(s: string | null | undefined): string | undefined {
 /** A booking's time for the calendar: its source's own time when it came from a mail or a calendar event, else its last update. */
 const bookingTime = (b: { changed_at?: string | null; updated_at?: string | null }) => zoned(b.changed_at) ?? zoned(b.updated_at);
 
-/** The trip's name, the one rule the Route page's header uses too (format.ts tripName). */
+/** The trip's name, the one rule the Route page's header uses too (trip-name.ts). */
 export function tripTitle(kit: Kit, rows: { type: string; place: string | null }[]): string {
-  return tripName(kit.settings.get<string>("destination"), rows.filter((r) => r.type === "stop" && r.place).map((r) => r.place!));
+  return tripTitleOf(kit, rows);
 }
 
 /** Drops the fields with no value, so an item's hash and its JSON say only what it has. */
@@ -74,7 +74,7 @@ const matchable = (kind: string) => (n: string) => kind !== "flight" || /[A-Z]/.
  */
 export function itemsForTrip(kit: Kit, appId: string): ImportItem[] {
   const rows = kit.db.select().from(route_rows).orderBy(asc(route_rows.seq)).all() as any[];
-  const notes = `Part of the ${tripTitle(kit, rows)} trip`;
+  const notes = `Part of ${tripTitle(kit, rows)}`;
   const held = rows.filter((r) => r.booking_id && (r.type === "leg" || r.type === "stop"));
   const acts = kit.db.select().from(activities).where(isNotNull(activities.booking_id)).all() as any[];
   const ids = uniq([...held.map((r) => r.booking_id), ...acts.map((a) => a.booking_id)]);
@@ -190,7 +190,7 @@ export async function pushTrip(kit: Kit, family: FamilyPush | undefined, appId: 
       return { sent: 0, waiting: due.length };
     }
 
-    const head = { source: `trip:${appId}`, label: `Trip: ${tripTitle(kit, kit.db.select().from(route_rows).orderBy(asc(route_rows.seq)).all() as any[])}` };
+    const head = { source: `trip:${appId}`, label: tripTitle(kit, kit.db.select().from(route_rows).orderBy(asc(route_rows.seq)).all() as any[]) };
     let sent = 0;
     for (const batch of batches(head, due.map((d) => d.it))) {
       let r: Answer;

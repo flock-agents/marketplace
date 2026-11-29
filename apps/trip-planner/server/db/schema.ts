@@ -49,6 +49,7 @@ export const bookings = sqliteTable("bookings", {
 export const places = sqliteTable("places", {
   ...kitColumns(),
   query: text("query").unique(),
+  country: text("country"),                           // the place's country, ISO 3166-1 alpha-2 ("HU"); "" when the geocoder gave none; null: not asked yet
   lat: real("lat"),
   lng: real("lng"),
   found: integer("found", { mode: "boolean" }).default(false),
