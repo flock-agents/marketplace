@@ -260,3 +260,9 @@ Must pass in each scenario:
 - [ ] **Step 4:** Record the screens and a log excerpt for each.
 - [ ] **Step 5:** Butler template upgrade: an instance whose Butler SOUL was edited gets the 1.11.4 trips section through the normal upgrade, with no hand patch.
 - [ ] **Step 6:** Hand to the owner to test both paths. No merge to stage, push or PR until they say so.
+
+---
+
+## Rev 3 (owner 2026-11-29, spec 2026-11-29-trip-setup-and-options-design.md)
+
+Task 6 sims stopped mid-round. Task 8 (Flock: apps may search) and Task 9 (Trip Planner `find` in code, setup's end starts it, Butler 1.11.7) — briefs in the SDD workspace (task-8-brief.md, task-9-brief.md). Then Task 6 (sims, extended: fresh trip, booked Varkala + Hyderabad from email → Butler → Yes, prep/reminders around the trip, and updates) and Task 7 (live proof).
