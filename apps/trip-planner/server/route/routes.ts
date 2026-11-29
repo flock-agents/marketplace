@@ -361,16 +361,18 @@ export function routeRoutes(hono: Hono<any>, kit: Kit, deps: RouteDeps = {}) {
   };
 
   /** The app's own search for one row, then its one model call, then the options saved. Runs after the row is stamped. */
-  const searchThenSave = async (row: RouteRow, f: LegFind | StayFind, likes: Likes, ask: string | undefined, by: string) => {
+  const searchThenSave = async (row: RouteRow, f: LegFind | StayFind, likes: Likes, ask: string | undefined, by: string, jobToo = false, jobIfNothing = false) => {
     const s = await searchRow(deps.search, f);
     const nothing = !s.ok || !s.items.length;
     if (nothing) {
       const noSearch = !s.ok && NO_SEARCH_CODES.includes(s.code);
+      // The trains job is out beside this search: the row waits for it, whatever the flights search found.
+      if (jobToo) return;
       // No search on this Flock, or a leg of unknown mode the flights search found nothing for: the agent's job looks.
-      if (noSearch || (f.kind === "leg" && !row.mode)) {
+      if (noSearch || jobIfNothing) {
         const j = jobFor(row, f, likes, ask);
         const refusal = await ask_(j.name, j.payload);
-        if (!refusal) { touch(row.id, { deadline_at: deadline() }, by); return; }
+        if (!refusal) { recordAsk(kit, `find:${row.id}`, [], now(), by); touch(row.id, { deadline_at: deadline() }, by); return; }
         await answerRow(row.id, { for_dates: f.for_dates, items: [], sent: 0, note: noSearch ? NO_SEARCH : "The agent didn't answer; try again." }, by, undefined);
         return;
       }
@@ -391,6 +393,19 @@ export function routeRoutes(hono: Hono<any>, kit: Kit, deps: RouteDeps = {}) {
         kit.emitChange("candidates", c.id, "update", "app");
       }
     }
+  };
+
+  /**
+   * How a leg is found (Task 9 fix I1). Its own mode first: fly is the flights search, train, bus or ferry the job. With no
+   * mode, the brief's ways to travel: train only (no flight) is the job; flight only the flights search; flight and train both
+   * the search and the job; none said, the search, and the job when it finds nothing.
+   */
+  const legWays = (row: RouteRow): { flights: boolean; trains: boolean; trainsIfNoFlights: boolean } => {
+    if (row.mode) return row.mode === "fly" ? { flights: true, trains: false, trainsIfNoFlights: false } : { flights: false, trains: true, trainsIfNoFlights: false };
+    const modes = ((readBrief(kit) as Record<string, any> | null)?.travel_modes ?? []).filter((m: string) => m !== "drive") as string[];
+    const fly = modes.includes("flight"), rail = modes.includes("train");
+    if (!fly && !rail) return { flights: true, trains: false, trainsIfNoFlights: true };
+    return { flights: fly, trains: rail, trainsIfNoFlights: false };
   };
 
   /** One row's find: the button's checks, then the search (in the background) or the job. */
@@ -427,14 +442,23 @@ export function routeRoutes(hono: Hono<any>, kit: Kit, deps: RouteDeps = {}) {
     const l = await likes();
     // A train (or bus, or ferry) leg: no search exists for it, so the find-options job, its payload the row's and the family's
     // likes. With no search given at all (an older Flock), every row is the agent's job, as before.
-    const byJob = (f.kind === "leg" && !!row.mode && row.mode !== "fly") || !deps.search;
+    const w = f.kind === "leg" ? legWays(row) : { flights: true, trains: false, trainsIfNoFlights: false };
+    const byJob = !w.flights || !deps.search;
     if (byJob) {
       const j = jobFor(row, f, l, ask);
       const refusal = await stampThenAsk(j.name, j.payload, row, stamp, by);
       if (refusal) return refuse(refusal.body.say, refusal.status);
+      recordAsk(kit, `find:${row.id}`, [], now(), by);
     } else {
       if (Object.keys(stamp).length) touch(row.id, stamp, by);
-      track.push(later(searchThenSave(row, f, l, ask, by)));
+      // Flights and trains both (the brief's ways to travel): the trains job goes beside the flights search.
+      let jobToo = false;
+      if (w.trains) {
+        const j = jobFor(row, f, l, ask);
+        jobToo = !(await ask_(j.name, j.payload));
+        if (jobToo) recordAsk(kit, `find:${row.id}`, [], now(), by);
+      }
+      track.push(later(searchThenSave(row, f, l, ask, by, jobToo, w.trainsIfNoFlights)));
     }
     // Find more (the row already shows options): kept so the button still waits after a reload; answered when the options differ.
     if (more) { dropAsk(kit, `nomore:${row.id}`); recordAsk(kit, `more:${row.id}`, moreBase, now(), by); }
@@ -518,7 +542,9 @@ export function routeRoutes(hono: Hono<any>, kit: Kit, deps: RouteDeps = {}) {
     if (!row) return c.json(no("There is no such row on the route.", 404).body, 404);
     if (!body || typeof body.for_dates !== "string" || !Array.isArray(body.items)) return c.json(no("Send {row_id, for_dates, items} as JSON; for_dates exactly as the request gave it.", 400).body, 400);
     const by = who((n) => c.req.header(n)).by;
-    const findOut = row.status === "searching" || row.status === "no_answer" || !!kit.db.select({ id: asksTable.id }).from(asksTable).where(eq(asksTable.key, `more:${row.id}`)).get();
+    // A find is out: the row searching (or past its deadline), a Find more's wait, or a job sent beside the app's own search.
+    const asked = (k: string) => !!kit.db.select({ id: asksTable.id }).from(asksTable).where(eq(asksTable.key, k)).get();
+    const findOut = row.status === "searching" || row.status === "no_answer" || asked(`more:${row.id}`) || asked(`find:${row.id}`);
     if (!findOut) return c.json(no(`Options for a row come from its find: call find { row_id: "${row.id}" } (with ask, their words), never add_candidates yourself.`).body, 409);
     const good: CandidateInput[] = [];
     for (const raw of body.items as unknown[]) {
@@ -533,6 +559,7 @@ export function routeRoutes(hono: Hono<any>, kit: Kit, deps: RouteDeps = {}) {
       good.push(item);
     }
     const r = await answerRow(row.id, { for_dates: body.for_dates, items: good, sent: body.items.length, note: typeof body.note === "string" ? body.note : "" }, by, deps.model);
+    if (!r.stale) dropAsk(kit, `find:${row.id}`);
     if (!r.ok) return c.json(no("There is no such row on the route.", 404).body, 404);
     if (r.added && !r.stale) await tellSetupFind();
     return c.json({ ok: true, added: r.added, dropped: body.items.length - r.added, stale: r.stale, status: r.status });
