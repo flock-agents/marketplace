@@ -1,5 +1,9 @@
 # Changelog
 
+## 3.2.3
+
+- `import_events`: a booking matched only by its title and time never joins a cancelled event. A new booking after a cancellation (a new ref and PNR, same title and day) is a new active event with its own reminder and prep. Task 6b sim: a 21:15 train to Varkala booked after the 22:00 one was cancelled was merged into the cancelled event, so it showed nowhere.
+
 ## 3.2.2
 
 - `trip_offers {}`: the offers the family was asked about (asked or yes), each with its `offer_id`, line and dates, so an answer given in the family group (not in the wake that asked) finds its offer. Live: Butler sent the offers from the routine's own run, then could not answer them from the group.

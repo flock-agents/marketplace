@@ -311,7 +311,9 @@ function findMatch(db: Db, source: string, it: Item): { hit: EventRow; by: "ref"
     if (hits.length === 1) return { hit: hits[0], by: "id" };
     if (hits.length > 1) return null;
   }
-  const alike = sameDay.filter((e) => titlesAlike(e.title, it.title) && timesNear(e.start_time, it.start_time));
+  // Found by its title alone, a booking never joins a cancelled event: a new booking after a cancellation is a new event (a
+  // cancellation of it still finds it, by title, to say nothing changed).
+  const alike = sameDay.filter((e) => titlesAlike(e.title, it.title) && timesNear(e.start_time, it.start_time) && (it.cancelled || e.status !== "cancelled"));
   return alike.length === 1 ? { hit: alike[0], by: "title" } : null;
 }
 

@@ -315,6 +315,19 @@ describe("import_events: changed_at on a booking both sides know", () => {
     expect(k.rows("events")[0]).toMatchObject({ status: "cancelled", start_time: "08:00" });
   });
 
+  it("6b: a new booking after a cancelled one (same title and day, a new ref and PNR) is a new event, never merged into the cancelled one", async () => {
+    // Task 6b sim: the 22:00 train to Varkala was cancelled, then a 21:15 train was booked; the import answered "merged" into the
+    // cancelled event, so the new train had no active event, no reminder and no prep.
+    const k = await boot({ now: NOW });
+    const first = { ref: "t1#2026-12-25", match: ["4560634299"], title: "Train to Varkala", date: "2026-12-25", start_time: "22:00" };
+    await importOf(k, SHIVA, first);
+    await importOf(k, SHIVA, { ...first, cancelled: true });
+    const r = await importOf(k, SHIVA, { ref: "t2#2026-12-25", match: ["4561112223"], title: "Train to Varkala", date: "2026-12-25", start_time: "21:15" });
+    expect(r.results[0].result).toBe("added");
+    const rows = k.rows("events").map((e) => [e.start_time, e.status]).sort();
+    expect(rows).toEqual([["21:15", "active"], ["22:00", "cancelled"]]);
+  });
+
   it("mail, then the trip moves it, then the same mail again: the time stays moved", async () => {
     const k = await boot({ now: NOW });
     await importOf(k, SHIVA, mailNoTime);
