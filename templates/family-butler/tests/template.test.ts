@@ -33,12 +33,12 @@ describe("a direct chat (Butler-first, 1.10.0)", () => {
 });
 
 describe("version", () => {
-  it("is 1.11.2 in the manifest, the changelog's newest entry and the catalog", () => {
-    expect(manifest.version).toBe("1.11.2");
-    expect(read("CHANGELOG.md")).toMatch(/^# Changelog\n\n## 1\.11\.2\n/);
+  it("is 1.11.3 in the manifest, the changelog's newest entry and the catalog", () => {
+    expect(manifest.version).toBe("1.11.3");
+    expect(read("CHANGELOG.md")).toMatch(/^# Changelog\n\n## 1\.11\.3\n/);
     const entry = catalog.items.find((i: any) => i.slug === "family-butler");
-    expect(entry.latestVersion).toBe("1.11.2");
-    expect(entry.latestTag).toBe("family-butler-v1.11.2");
+    expect(entry.latestVersion).toBe("1.11.3");
+    expect(entry.latestTag).toBe("family-butler-v1.11.3");
   });
 });
 
@@ -67,9 +67,15 @@ describe("trips from the calendar", () => {
   });
   it("yes: answers yes, asks the Flock Assistant for the Trip Planner in the family group, then fills it", () => {
     expect(section).toContain("`trip_offer_answer` with yes");
-    expect(section).toContain('"a Trip Planner called <the trip\'s name> for <place>, <dates>, in this family group"');
+    expect(section).toContain('"a Trip Planner called <the trip\'s name> for <place>, <dates>, in this family group, with no sample trip; once it is live, its customise step: Butler fills it from the Family Calendar\'s trip offer <offer_id>"');
     expect(section).toContain("source `email`");
     expect(section).toContain("unlinked");
+  });
+  it("an answer in the family chat finds its offer with trip_offers; the app's customise step wakes Butler to fill it; no cancelled booking", () => {
+    expect(section).toContain("`trip_offers`");
+    expect(section).toContain("match the line they said yes to");
+    expect(section).toContain("its customise step wakes you with the `offer_id`");
+    expect(section).toContain("never one whose event is cancelled");
   });
   it("add_booking: ref is the booking reference (PNR) from the event's sources, changed_at the event's own", () => {
     expect(section).toContain("`ref`");

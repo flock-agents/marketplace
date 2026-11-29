@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.11.3
+
+- Trips from the calendar, from the live run: the family's yes comes in the family chat, not the wake that asked, so Butler finds the offer's `offer_id` with Family Calendar's `trip_offers` (3.2.2). Butler asks for the Trip Planner with no sample trip and a customise step that has Butler fill it from the offer once it is live (nothing else woke Butler when the app went live). A cancelled booking is never added to the trip.
+
 ## 1.11.2
 
 - **Gets its trip steps on an upgraded Butler.** No change to the SOUL text: this bump lets a Butler whose SOUL was edited, and that was upgraded to 1.11.1 before Flock's template upgrade added "Trips from the calendar" to the sections it brings in, receive that section on its next upgrade.
