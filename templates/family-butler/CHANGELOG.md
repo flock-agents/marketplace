@@ -2,7 +2,7 @@
 
 ## 1.11.3
 
-- Trips from the calendar, from the live run: the family's yes comes in the family chat, not the wake that asked, so Butler finds the offer's `offer_id` with Family Calendar's `trip_offers` (3.2.2). Butler asks for the Trip Planner with no sample trip and a customise step that has Butler fill it from the offer once it is live (nothing else woke Butler when the app went live). A cancelled booking is never added to the trip.
+- Trips from the calendar, from the live run: the family's yes comes in the family chat, not the wake that asked, so Butler finds the offer's `offer_id` with Family Calendar's `trip_offers` (3.2.2). Butler asks for the Trip Planner with no sample trip and a customise step that has Butler fill it from the offer once it is live (nothing else woke Butler when the app went live). A cancelled booking is never added to the trip. A stop's nights in `set_route` count from the day the journey to it leaves (a night train's night counts to the stop), Trip Planner 0.4.3.
 
 ## 1.11.2
 
