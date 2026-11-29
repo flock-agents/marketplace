@@ -38,7 +38,8 @@ export function patchUpdateState(db: Db, id: string, patch: (now: UpdateState) =
 export type AskKind = "box" | "who" | "word" | "plate" | "allergy" | "fast" | "health" | "visit" | "feedback" | "fallback" | "held";
 /** One question for the family. Open while it has no `closed_at`. `asked_at`: when it was handed out to be asked (markAsked);
  *  a family reply after that closes it, whatever the reply says ("I already told you" too): it is never asked again. */
-export type OpenAsk = { key: string; text: string; kind: AskKind; asked_at?: string; closed_at?: string };
+export type OpenAsk = { key: string; text: string; kind: AskKind; asked_at?: string; closed_at?: string;
+  /** The keys of the asks merged into this one's question (several new people in one turn): handed out with it. */ also?: string[] };
 /** A question as a reader makes it, before it is kept. */
 export type NewAsk = Pick<OpenAsk, "key" | "text" | "kind">;
 

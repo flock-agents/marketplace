@@ -30,7 +30,7 @@ import { house as house_t, items as items_t, library as library_t, people as peo
 import { APP_NAMES, type GroceryApp } from "./db/constants";
 import { addDays, todayStr } from "./dates";
 import { cookVisits, daysSaid, getHouse, houseView, isObject, list, refuse, writeRoutes, type Db, type Emit } from "./family";
-import { cookLine, daysOf, ruleSaid, withoutPlaceholders, type SetupState } from "./setup";
+import { cookLine, daysOf, ruleSaid, whoAsked, withoutPlaceholders, type SetupState } from "./setup";
 import { AFTER_PLAN, IN_SPECIAL, QUESTIONS, ROUNDS, SPECIAL_ID, type Question } from "./setupQuestions";
 import { commit, listLibrary, listRules, listSlotDays, listSlots, type Slot } from "./slotStore";
 import { describedPlates, isPlateGapId, plannedPlates, plateGap } from "./score/plates";
@@ -249,12 +249,23 @@ const roundOf = (id: string): number => ROUNDS.findIndex((r) => r.ids.includes(i
  *  meals' gap once the first plan exists, as before.) */
 function confirmsNow(s: Snapshot): OpenAsk[] {
   const now = s.now ?? new Date().toISOString();
-  const confirms = rankAsks(s.asks.filter((a) => a.key !== SPECIAL_KEY && toHand(a, now))).slice(0, CONFIRM_MAX);
+  const confirms = mergeWho(rankAsks(s.asks.filter((a) => a.key !== SPECIAL_KEY && toHand(a, now)))).slice(0, CONFIRM_MAX);
   // "Anything special?" last, once, before the first plan: never handed out yet, or only just now (the same turn reading the
   // status twice). Once a plan is out, the family's feedback on it says what is special.
   const special = specialAsk(s);
   if (SPECIAL_QUESTION && !s.planned.length && !specialDone(s) && (!special || toHand(special, now))) confirms.push(special ?? { key: SPECIAL_KEY, text: SPECIAL_QUESTION.ask, kind: "fallback" });
   return confirms;
+}
+
+/** The new people of one turn asked as one question (owner, 30 Nov): "Just to check: who are Kritika and Ivani to you, and
+ *  are those the right spellings?", one of the message's questions, its keys all marked asked with it. */
+export function mergeWho(asks: OpenAsk[]): OpenAsk[] {
+  const who = asks.filter((a) => a.kind === "who" && whoAsked([a.text]).length);
+  if (who.length < 2) return asks;
+  const names = who.flatMap((a) => whoAsked([a.text]));
+  const list = `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+  const merged: OpenAsk = { ...who[0], text: `Just to check: who are ${list} to you, and are those the right spellings?`, also: who.slice(1).map((a) => a.key) };
+  return asks.flatMap((a) => (a === who[0] ? [merged] : who.includes(a) ? [] : [a]));
 }
 
 /** The status from a snapshot: pure, for tests. */
@@ -488,7 +499,7 @@ function handOut(db: Db, s: SetupStatus): void {
     // "Anything special?" is kept as an ask of its own the first time it is handed out, so any reply closes it.
     const special = step.asks.find((a) => a.key === SPECIAL_KEY);
     if (special && !asksOf(db).some((a) => a.key === SPECIAL_KEY)) recordAsks(db, [special]);
-    markAsked(db, step.asks.map((a) => a.key));
+    markAsked(db, step.asks.flatMap((a) => [a.key, ...(a.also ?? [])]));
   }
   if (s.stage === "done") saveFlow(db, (f) => (f.done_at ? f : { ...f, done_at: new Date().toISOString() }));
 }

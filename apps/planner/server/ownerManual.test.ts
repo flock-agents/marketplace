@@ -88,3 +88,13 @@ describe("7: the first plan from today when the day has barely begun", () => {
     expect(firstPlanDay("2026-11-30", new Date(2026, 10, 30, 10, 0))).toBe("2026-12-01");
   });
 });
+
+describe("several new people in one turn are one question", async () => {
+  const { mergeWho } = await import("./setupStatus");
+  it("Kritika and Ivani found together: one confirm, both keys asked with it; a fast stays its own", () => {
+    const who = (n: string) => ({ key: `who:${n.toLowerCase()}`, text: whoAsk(n), kind: "who" as const });
+    const out = mergeWho([who("Kritika"), { key: "fast:dad", text: "What does dad eat on Tuesday?", kind: "fast" }, who("Ivani")]);
+    expect(out.map((a) => a.text)).toEqual(["Just to check: who are Kritika and Ivani to you, and are those the right spellings?", "What does dad eat on Tuesday?"]);
+    expect(out[0].also).toEqual(["who:ivani"]);
+  });
+});

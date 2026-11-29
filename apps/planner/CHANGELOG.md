@@ -1,5 +1,10 @@
 # Changelog
 
+## 4.4.3
+
+- New people found together are checked in one question: "who are Kritika and Ivani to you, and are those the right
+  spellings?"
+
 ## 4.4.2
 
 - No more "I couldn't read your dishes" after you told your meals, or before you told any.
