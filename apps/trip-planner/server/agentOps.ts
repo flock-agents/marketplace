@@ -19,6 +19,9 @@ export const ROUTES: Record<string, Route> = {
   ...SETUP_ROUTES,
 };
 
+/** The writes that change what the setup still needs. */
+const SETUP_SAVES = new Set(["set_route", "set_brief", "add_booking", "change_route", "setup_confirm", "setup_skip"]);
+
 type Multi = (p: Record<string, unknown>, call: (c: Call) => Promise<{ status: number; body: any }>) => Promise<unknown>;
 const MULTI: Record<string, Multi> = {
   guide: async () => ({ guide }),
@@ -45,6 +48,13 @@ export function agentOps(hono: () => Hono<any>): Record<string, OpHandler> {
       const res = await caller(ctx.agentId)(c);
       // The app's own refusal is its `say` line: passed on word for word.
       if (res.status >= 400) return { error: typeof res.body === "object" && res.body ? (res.body.say ?? res.body.reason ?? res.body.error ?? "refused") : String(res.body), code: "APP_REFUSED", status: res.status, detail: res.body };
+      // A save while the setup is open answers with the setup as it stands after it (Task 6 sim): the turn's setup-focus
+      // block was read before the save, and a booking just added changes what is still needed.
+      if (SETUP_SAVES.has(name) && res.body && typeof res.body === "object" && !Array.isArray(res.body)) {
+        const now = await caller(ctx.agentId)({ method: "POST", path: "/api/setup/status", body: {} }).catch(() => null);
+        const st = now?.status === 200 ? now.body as { done?: boolean; focus?: string } : null;
+        if (st && !st.done && st.focus) return { ...res.body, setup_now: `The setup as it stands after this save (ask from this, not from an earlier setup-focus block):\n${st.focus}` };
+      }
       return res.body;
     };
   }

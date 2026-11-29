@@ -112,6 +112,20 @@ describe("the trip's setup status", () => {
     expect((dates.rows ?? dates).map((r: any) => r.kind)).toEqual(["stay"]);
   });
 
+  it("(Task 6 sim) a save while the setup is open answers with the setup as it stands now, so a booked leg asks no from", async () => {
+    // Live, Hyderabad: the turn's setup-focus block was read when the copy became ready (empty), Butler saved the route
+    // and the bookings, then asked from it: "Where will you leave from…?" on a trip whose legs were booked.
+    const b = await boot();
+    const r = await b.ops.set_route({ start: { place: "Bengaluru", date: "2026-12-04" }, stops: [{ place: "Hyderabad", nights: 1 }], end: { place: "Bengaluru", date: "2026-12-06" },
+      travellers: { adults: 3, children_ages: [6] }, known: ["stops", "start", "end", "travellers"] }, b.ctx) as any;
+    expect(r.setup_now).toContain(Q.from);
+    b.book("leg", 0, "fly"); b.book("leg", 1, "train");
+    const s = await b.ops.set_brief({ place: "Hyderabad", known: ["place"] }, b.ctx) as any;
+    expect(s.setup_now).toContain("ask from this");
+    expect(s.setup_now).not.toContain(Q.from);
+    expect(s.setup_now).toContain(Q.stay);
+  });
+
   it("(b) the family's yes confirms the ask-backs and a must-do closes musts: done", async () => {
     const { ops, ctx, status } = await varkala();
     const c = await ops.setup_confirm({ keys: ["where", "when", "who"] }, ctx) as any;

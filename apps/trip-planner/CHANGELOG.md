@@ -2,6 +2,7 @@
 
 ## 0.5.1
 
+- A save while the setup is open (`set_route`, `set_brief`, `add_booking`, `change_route`, `setup_confirm`, `setup_skip`) answers with `setup_now`: the setup as it stands after it, to ask from (Task 6 sim: the focus read when the copy was ready still listed from after the bookings went in).
 - A half-answered question says to ask only the part not saved: "From Bengaluru" leaves only the way to travel (Task 6 sim: Coorg was asked the whole "Where will you leave from…?").
 - **A trip they drive.** `travel_modes` takes `drive`. When the family only drives, every leg with nothing chosen or booked becomes a drive (`mode: "drive"`), which has nothing to book: `from` is answered, no fare is asked, `row_dates` and the fill step leave those legs out (Task 6 sim: Coorg's "We'll drive from Bengaluru" could not be saved, so from was skipped and the legs stayed open with no options).
 - The setup skill reads `status` again after saving what is known, so the bookings just added count (Task 6 sim: Hyderabad, flight and train booked, was asked where they leave from).
