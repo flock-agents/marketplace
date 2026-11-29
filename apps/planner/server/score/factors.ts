@@ -3,6 +3,7 @@
 // count for; a household's profile picks which count and how much (profile.ts). Pure.
 import { catalogKind, norm } from "../kinds";
 import { FOOD_WEEK_DAYS } from "../mainFoods";
+import { LIGHT_GOALS } from "../db/constants";
 import { plateFullness } from "./plates";
 import type { ScoreProfile } from "./profile";
 import type { DishView, EaterView, MealView, Measure, ScoreName } from "./types";
@@ -39,6 +40,14 @@ export const GOAL_SIDES: Record<string, { kind: string; sub?: string }[]> = {
   high_protein: [{ kind: "Dal", sub: "Dal" }, { kind: "Gravy", sub: "Paneer" }, { kind: "Curd" }, { kind: "Dal", sub: "Rajma/Chole" }, { kind: "Raita" }, { kind: "Egg", sub: "Egg curry" }],
   high_calorie: [{ kind: "Gravy", sub: "Paneer" }],
 };
+
+/** A light eater (LIGHT_GOALS, owner 29 Nov) has only light sides for their other goals, a few times a week (dal, curd or raita,
+ *  an egg dish), never a rich one (a paneer gravy, rajma or chole) as a second main. */
+const RICH_SIDES = [{ kind: "Gravy", sub: "Paneer" }, { kind: "Dal", sub: "Rajma/Chole" }];
+/** The sides that keep a goal for a person with these goals (`goals`, all of theirs): GOAL_SIDES', only the light ones when they
+ *  eat light. */
+export const goalSidesOf = (goal: string, goals: readonly string[]): { kind: string; sub?: string }[] => (GOAL_SIDES[goal] ?? [])
+  .filter((o) => !goals.some((g) => LIGHT_GOALS.includes(g)) || !RICH_SIDES.some((r) => r.kind === o.kind && r.sub === o.sub));
 
 /** Does a word the family said ("paneer", "dosa") name this dish: a whole word of its name, or its kind. */
 export function says(word: string, d: Pick<DishView, "name" | "kind">): boolean {

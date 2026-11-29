@@ -18,7 +18,7 @@ import type { Context, Hono } from "hono";
 import { asc, eq, gte } from "drizzle-orm";
 import { people as people_t, slot_dishes, slot_days } from "./db/schema";
 import { ALLERGY_SEVERITIES, FAST_KINDS, STRENGTHS, type AllergySeverity, type Strength, NEW_DISHES_CHOICES, RULE_WHATS, SKIPS, SLOT_KINDS, SLOT_ORDER, SLOTS, UNTRIED_MAX_OFFERS, type FeedbackKind, type RuleWhat, type Skip, type SlotKind } from "./db/constants";
-import { addDays, mondayOf, todayStr, weekdayOf, type Weekday } from "./dates";
+import { addDays, mondayOf, todayStr, weekdayLong, weekdayOf, type Weekday } from "./dates";
 import { dishKey } from "./dishText";
 import { dateOf, flag } from "./meals";
 import { changeMessage, joinChanges, type ChangeText } from "./messages";
@@ -65,7 +65,9 @@ function plannedWeeks(db: Db, today: string): string[] {
 }
 
 /** Plan these slot-days again, week by week, with the plan's steps and checks (makePlan `only`). Nothing to do: nothing asked. */
-export async function replan(deps: ChangeDeps, targets: Target[]): Promise<Replanned> {
+/** `onlyChanged`: a meal planned again to the very dishes it had is left out of the message (a change the family's words made
+ *  elsewhere, owner 29 Nov: say plainly what changed); a change they asked of a meal is always said. */
+export async function replan(deps: ChangeDeps, targets: Target[], opts: { onlyChanged?: boolean } = {}): Promise<Replanned> {
   const list = targets.filter((t, i) => targets.findIndex((x) => x.date === t.date && same(x.slot, t.slot)) === i);
   if (!list.length) return { replanned: [] };
   const today = todayStr(deps.now());
@@ -74,11 +76,16 @@ export async function replan(deps: ChangeDeps, targets: Target[]): Promise<Repla
   let sendTo: string[] = [];
   for (const week of uniq(list.map((t) => mondayOf(t.date))).sort()) {
     const only = list.filter((t) => mondayOf(t.date) === week);
+    const plateOf = (date: string, slot: string) => JSON.stringify(listSlotDays(deps.db, { from: date, to: date }).find((d) => same(d.slot, slot))?.dishes.map((x) => x.dish) ?? []);
+    const was = new Map(only.map((t) => [`${weekdayLong(t.date)} ${t.slot}`.toLowerCase(), plateOf(t.date, t.slot)]));
     const r: MakePlanResult = await makePlan({ db: deps.db, emit: deps.emit, model: deps.model, weekStart: week, today, basePath: deps.basePath,
       budgetMs: OP_BUDGET_MS, only, peers: deps.platform ? platformPeers(deps.platform()) : undefined, sqlite: deps.sqlite, log: deps.log });
     if (!r.ok) return { ...out, planned: false, say: r.say };
     out.replanned.push(...only);
-    if (r.change) changes.push(r.change);
+    if (r.change) {
+      const meals = r.change.meals.filter((m) => !opts.onlyChanged || was.get(m.label.toLowerCase()) !== JSON.stringify(m.dishes.map((x) => x.name)));
+      if (meals.length || r.change.unmet.length || r.change.new_dishes.length || r.change.question) changes.push({ ...r.change, meals });
+    }
     sendTo = r.send_to;
     unmet.push(...(r.unmet ?? []));
     asked.push(...(r.asked ?? []));

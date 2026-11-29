@@ -446,7 +446,7 @@ function planDaysLines(t: PlanText): string[] {
     }
   }
   const standing = [...new Set([...t.standing, ...allWeek])];
-  if (standing.length) lines.push("", `All week: ${standing.join("; ")}`.replace(/\?+\s*$/, "."));
+  if (standing.length) lines.push("", `All week: ${standing.map((x) => x.replace(/[.?\s]+$/, "")).join(". ")}.`);
   const gaps = gapsText(t.unmet);
   if (gaps) lines.push("", gaps);
   return lines;

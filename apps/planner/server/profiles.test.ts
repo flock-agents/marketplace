@@ -45,13 +45,13 @@ describe("diet profiles: code derives the rules (C1)", () => {
   it("a health need with a tag is a must; goals, spice, a separate plate and a portion form are one note for the plan", () => {
     const rules = deriveRules([{ who: "Dadaji", health: ["diabetic", "low_salt"], goals: ["high_protein"], separate_plate: true, portion_form: "soft" }], ["Dadaji"]);
     expect(tags(rules.find((r) => r.source === "profile:Dadaji:health")!)).toEqual(["sugar"]);
-    expect(rules.find((r) => r.what === "note")!.quote).toBe("Dadaji: less salt, add paneer, dal or curd, cooked for separately, soft food");
+    expect(rules.find((r) => r.what === "note")!.quote).toBe("Dadaji: less salt, extra protein, cooked for separately, soft food");
   });
 
   it("a goal is a hint on that person's plate, said once; none with dairy for someone who has none (run x: Evani's high calorie was only a word)", () => {
     const note = (ps: DietProfile[], who: string) => deriveRules(ps, ["Yogesh", "Evani", "Asha"]).find((r) => r.what === "note" && r.who === who)?.quote;
     expect(note([{ who: "Evani", goals: ["high_calorie"] }], "Evani")).toBe("Evani: add ghee or paneer");
-    expect(note([{ who: "Yogesh", health: ["low_oil"], goals: ["high_protein", "low_oil"] }], "Yogesh")).toBe("Yogesh: less oil, add paneer, dal or curd");
+    expect(note([{ who: "Yogesh", health: ["low_oil"], goals: ["high_protein", "low_oil"] }], "Yogesh")).toBe("Yogesh: less oil, extra protein");
     expect(note([{ who: "Asha", diet: "vegan", goals: ["high_protein"] }], "Asha")).toBe("Asha: add dal or chana");
     expect(note([{ who: HOUSE, diet: "vegan" }, { who: "Evani", goals: ["high_calorie", "mystery_goal"] }], "Evani")).toBe("Evani: a bigger portion, mystery goal");
   });

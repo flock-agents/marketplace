@@ -541,16 +541,25 @@ export type Proposal = { days: Map<string, string[]> };
 /** Is a slot settled or still to come: does it count now. */
 const counts = (w: Week, d: PlanDay) => d.fixed || w.done.has(slotKey(d.slot));
 
+/** The family's rule that keeps a meal to one main ("for lunch one sabji is good enough": a cap of one food there, for
+ *  everyone; owner, 29 Nov): its plates are their own, one main beside the bread or rice. None: undefined. */
+export const oneMainAt = (rules: readonly Rule[], slot: string): Rule | undefined => rules.find((r) => r.hard && r.what === "cap" && r.per_meal === 1 && !r.who
+  && (!!r.items?.length || !!r.targets?.length) && !!r.slots?.some((x) => same(x, slot)));
+
 /** The hard-rule problems of a slot's days (a person left with nothing of their own, a require not kept, guests with
- *  nothing of theirs) and the soft rules with a count kept too often or too few times, by date ("" for the week's). */
+ *  nothing of theirs, a meal kept to one main with more) and the soft rules with a count kept too often or too few times, by
+ *  date ("" for the week's). */
 export function checkSlot(w: Week, slotName: string, p: Proposal): Map<string, Problem[]> {
   const out = new Map<string, Problem[]>();
   const add = (date: string, pr: Problem) => { const xs = out.get(date) ?? []; if (!xs.some((x) => x.text === pr.text)) out.set(date, [...xs, pr]); };
   const mine = w.days.filter((d) => same(d.slot, slotName) && !d.fixed && !d.skip);
+  const one = oneMainAt(w.rules, slotName);
   for (const d of mine) {
     const dishes = p.days.get(d.date) ?? [];
     if (!dishes.length) continue;
     for (const t of unfed(w, d, dishes)) add(d.date, { kind: "rule", text: t, soft: false });
+    const mains = dishes.filter((x) => mainAt(w, d.slot, x));
+    if (one && mains.length > 1) add(d.date, { kind: "rule", text: `${mains.join(", ")}: one main at ${slotName.toLowerCase()} ("${one.quote}")`, soft: false });
   }
   for (const r of w.rules.filter((x) => !x.hard && x.frequency && (x.what === "swap" || x.what === "require"))) {
     const range = frequencyRange(r.frequency);

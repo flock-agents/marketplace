@@ -7,6 +7,8 @@ import { mountFamilyRoutes } from "./family";
 import { mountMealRoutes } from "./meals";
 import { mountRegularRoutes, moveRegulars } from "./regulars";
 import { migrateMeaning } from "./migrateMeaning";
+import { foldRelations } from "./profiles";
+import { commit } from "./slotStore";
 import { mountProductRoutes } from "./products";
 import { mountRecipeRoutes } from "./recipes";
 import { mountDishBookRoutes } from "./dishBook";
@@ -39,6 +41,11 @@ if (kit.status.state === "ok") {
   try { moveRegulars(kit.sqlite, kit.db); } catch (e) { console.warn("[planner] the everyday items were not moved to item cycles", e); }
   // A saved setup moves to the one meaning model (category words onto its templates, typed rule targets), once.
   try { migrateMeaning(kit.sqlite, kit.db); } catch (e) { console.warn("[planner] the saved setup was not moved to the one meaning model", e); }
+  // People saved from a relation's word of the household facts ("spouse", "kid") leave, silently (relations.ts).
+  try {
+    const left = commit(kit.db, kit.emitChange, (tx, ch) => foldRelations(tx, "app", ch));
+    if (left.length) console.log(`[planner] ${left.join(", ")}: relations with no name, not people: left out`);
+  } catch (e) { console.warn("[planner] the relations with no name were not left out", e); }
 }
 
 mountFamilyRoutes(flock.hono, kit.db, kit.emitChange, { appToken: flock.env.token ?? process.env.FLOCK_APP_TOKEN ?? null });

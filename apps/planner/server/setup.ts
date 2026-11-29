@@ -17,22 +17,23 @@ import { house, people as peopleTable } from "./db/schema";
 import { APP_NAMES, appOf, BASE_TAGS, FAST_KINDS, FREQUENCY_WORDS, GROUPS, LINT_COUNT_WORDS, LINT_DAY_WORDS, LINT_FREQUENCY_WORDS, RULE_WHATS, SKIPS, SLOT_ORDER, SLOTS, INSTEAD_STEP,
   type Frequency, type GroceryApp, type RuleWhat, type Skip, type SlotKind } from "./db/constants";
 import { WEEKDAYS, clockText, type Weekday } from "./dates";
-import { dishKey } from "./dishText";
+import { dishKey, plainWords } from "./dishText";
 import { cookVisits, daysSaid, getHouse, houseView, isObject, LONG_DAY, refuse, writeRoutes, type Db, type Emit } from "./family";
 import { addRule, commit, getLibraryDish, listLibrary, listRules, listSlots, removeLibrary, removeRule, renameDish,
   upsertLibrary, upsertSlot, type Change, type LibraryDish, type Rule, type RuleInput, type Slot } from "./slotStore";
 import { bareDish, bareWord, CATALOG, catalogItem, catalogKind, catalogSub, matchDish, norm, plainPlates, plannerTags, regionalDish, regionalIn, regionalMeaning, regionalWordOf, suggestMeals, type CatalogKind, type RegionalMeaning, type RegionalWord, type MealTemplate,
   isKindPart, isLinkedPart, type LinkedPart, type TemplatePart } from "./kinds";
-import { timesOf, timesText } from "./rules";
-import type { FastKind, Often } from "./db/constants";
+import type { FastKind } from "./db/constants";
 import { foodWordsIn, resolveGives, resolveTargets, targetsOf, targetText, type RuleTarget } from "./targets";
 import { READ_MAX_TOKENS, type ModelCall, type ModelResult, type ModelTask } from "./model";
 import { isAllergyRule } from "./allergy";
 import { isHouseWord } from "./profiles";
+import { isRelationWord, withoutRelations } from "./relations";
+import { noteText, portionNote } from "./notes";
 import { replacedMeal } from "./planDays";
 import { exactCatalogItem } from "./planChecks";
 import { askedIn } from "./setupQuestions";
-import { addTemplates, checkMeals, partKind, templateOf, type ReadMeal } from "./mealRead";
+import { addTemplates, asSaid, asSide, checkMeals, partKind, sideOn, templateOf, withOwnParts, type ReadMeal, type Said } from "./mealRead";
 
 /** The catalog as the kinds read sees it: one line per kind, its meals and its sub-kinds. */
 export const catalogLines = (): string[] =>
@@ -46,7 +47,7 @@ const DAYS = { type: "array", items: { type: "string", enum: [...WEEKDAYS] } };
 const COMMON = `You read an Indian family's setup chat with their meal planner and write down ONE PART of their household for the planner, as JSON. Code saves what you write; you only read. Other readers write the other parts at the same time: write only the part asked for here.
 
 You get:
-- household: facts the family gave earlier. household.people is everyone who eats at home; a person may have nicknames (what someone in the family calls them; "by" is who). Always write a person by their name exactly as in household.people[].name, never a nickname or a family word: when the speaker says "Amma" and Lalitha has the nickname "Amma", write "Lalitha". household.speaker is the person writing the A lines: their "I", "me", "my" is that person. household.weekly: who is away from home on which weekdays (office, school, college), with their weekday lunch when known.
+- household: facts the family gave earlier. household.people is everyone who eats at home; a person may have nicknames (what someone in the family calls them; "by" is who). Always write a person by their name exactly as in household.people[].name, never a nickname or a family word: when the speaker says "Amma" and Lalitha has the nickname "Amma", write "Lalitha". A relation with no name ("spouse", "kid", "parents") is no person: write the person the replies name for it, never the word. household.speaker is the person writing the A lines: their "I", "me", "my" is that person. household.weekly: who is away from home on which weekdays (office, school, college), with their weekday lunch when known.
 - transcript: the planner's questions (Q:) and the family's replies (A1:, A2:, ... numbered), in order. Only A lines and household facts are the family's words. A Q: line is the app talking: never take a rule, a dish or a time from a question's examples or from the app's own read-back.
 
 Read it all first, then write. A later reply wins over an earlier one ("actually she comes at 8:30" changes the time); when a later reply changes something, quote the later reply. "Looks right" / "no changes" adds nothing; off-topic lines add nothing.
@@ -158,6 +159,7 @@ Rules are said in any reply, the meals' answers too ("same dinner, just less spi
 - A swap tied to another dish being made (the person has their own dish on the days that dish is made) is hard: items [that dish], to their dish, slots [that dish's meal]. A frequency word said with it tells how often that dish comes, never a soft swap. "Tara gets jeera rice whenever there is puliyogare" is { hard, swap, who "Tara", items ["puliyogare"], to "jeera rice", slots ["Lunch"] }.
 - An allergy is a hard avoid for that person, quoting the words that say allergy. When the family says the whole kitchen goes without it ("everything at home is without it", "we don't use it at all"), add a hard avoid with no who, quoting those words; "only his food" or "he has his own food" adds nothing.
 - when_present: a rule that holds only while someone is at home with them, often a visitor ("no eggs when my parents are here", "no onion when Paati stays"): the names of those people as the family calls them (["Amma", "Appa"]); left out for a rule that always holds.
+- How often they have a dish or meal ("rice maybe once a week", "pasta once in two weeks") is no rule: another reader writes it. A person's small extra on their own plate ("a little extra ghee on her chapati") is a soft note for them with no frequency, never a dish to plan. "No need to plan anything special" adds nothing. "One sabzi is enough at lunch" is { hard, cap, per_meal 1, items ["sabzi"], slots [Lunch] }: one of that food at that meal, never a cook's limit.
 - unplaced: a food wish that is no rule and no dish, cook or shopping matter: { text, quote }. Usually none.
 - stopped: a rule the family now says no longer holds ("we eat eggs again", "she can have nuts now", "no need to keep onion off"): { who?, items, quote }. A new rule beside an old one ("no eggs from next friday" beside "no eggs when my parents are here") stops nothing.
 ${MISSING_LINE}`;
@@ -194,7 +196,7 @@ const OFTEN_PART = `Write this part: how often the family has a dish, or the wee
   often: the family's exact words, copied from the same sentence, that say how often or on which weekdays they have THIS one dish ("twice", "on Sundays", "every Friday", "most nights", "every day"; "sometimes appam", "bread toast on busy days", "pasta if it's late", "khichdi when someone is unwell" are about that one dish: sometimes). A variant said with a frequency word (a filling, topping or side the dish has only "sometimes") is its own dish with those words, one row per variant; the plain dish has none. A dish told in any reply has its row, at the meal it is eaten. A count or weekdays said over two dishes, the one or the other ("chole or kadhi twice a week") or one eaten with the other ("puri with aloo on Sundays"), are both dishes': a row for each, with the same often and quote. Other words said over a list or a whole meal are about none of its dishes alone, so give no row for them: "usually idli or dosa", "sometimes pesarattu or upma", "most days rice, dal and a sabzi", "sambar or rasam with rice most days", "that's our usual", "mostly", "on weekdays it's poha or upma". The meal's own days (a tiffin's school days, the days the cook comes) are no dish's days. A count of the dish itself ("two phulkas") is not how often. A dish joined to a list with its own words, at any meal and for anyone ("upma or poha, and an apple every day", "his own dinner of roti or rice, and buttermilk every night"), has them: the apple and the buttermilk every day, the others none.
   frequency: from often: daily (every day), usually (most days, most nights), sometimes (sometimes, "when she's unwell", "on busy days", now and then), rarely (once in a while), fortnightly (once every two weeks), monthly (once a month), "<n>/week" for a count ("twice": "2/week", "once": "1/week"), else "". A count said over the one or the other of two dishes is shared between them, rounded up: "chole or kadhi twice a week" is "1/week" each, "once" over the two is "1/week" each, "four times a week" over the two is "2/week" each. Two dishes eaten together as one meal each keep the whole count ("chapati and a kurma twice a week": "2/week" each).
   A dish said with weekdays and a frequency word keeps both: its frequency and its days, often the words that say them.
-  days: from often: the weekdays the dish is tied to every week ("every Friday": "Fri"; "puri at the weekend": "Sat, Sun"; "on Sunday mornings": "Sun"), else "". Days said over two dishes are each one's days. A list of what was eaten on which day last week is no days.`;
+  days: from often: the weekdays the dish is tied to every week ("every Friday": "Fri"; "puri at the weekend": "Sat, Sun"; "on Sunday mornings": "Sun"), else "". Days said over two dishes are each one's days. A list of what was eaten on which day last week is no days. A dish told only as one day's meal ("yesterday we had omelet") has no row. How often said of a dish later ("we rarely have pasta, maybe once in two weeks") is that dish's row, with those words.`;
 const OFTEN_EXAMPLE = `gives often [["Pulao", "Lunch", "Pulao twice", "twice", "2/week", ""], ["Puri", "Lunch", "puri on Sundays", "on Sundays", "", "Sun"], ["Lemon rice", "Lunch", "Lemon rice every Friday", "every Friday", "", "Fri"], ["Salad", "Lunch", "Salad every day", "every day", "daily", ""], ["Upma", "Breakfast", "upma once", "once", "1/week", ""], ["Bread toast", "Breakfast", "bread toast on busy days", "on busy days", "sometimes", ""]]]. No row for rice, rasam, dal, poriyal or curd ("Most days" is said of the whole plate), none for idli or dosa ("usually" is said of the list, and is no count or day), none for the tiffin's dishes (Mon-Fri are the tiffin's days), none for the phulkas ("two" is how many).
 And "Dinner is roti, dal and a sabzi most nights, chole or kadhi twice a week. Puttu with kadala curry on Sunday mornings." gives often [["Chole", "Dinner", "chole or kadhi twice a week", "twice a week", "1/week", ""], ["Kadhi", "Dinner", "chole or kadhi twice a week", "twice a week", "1/week", ""], ["Puttu", "Breakfast", "Puttu with kadala curry on Sunday mornings", "on Sunday mornings", "", "Sun"], ["Kadala curry", "Breakfast", "Puttu with kadala curry on Sunday mornings", "on Sunday mornings", "", "Sun"]]: twice between chole and kadhi is once each; both Sunday dishes keep Sun. No row for roti, dal or sabzi ("most nights" is said of the whole plate).
 And "Uttapam, now and then with onion on top" gives often [["Onion uttapam", "Breakfast", "now and then with onion on top", "now and then", "sometimes", ""]]: the variant has the words, the plain uttapam none.
@@ -211,6 +213,7 @@ const MEALS_PART = `Write this part: the meals the family eats, each as the cate
 - "X and Y", "X with Y" or "X Y" inside one meal is one plate ("roti and sabzi", "chapati with dal"); a meal told as its parts ("rice, sambar, a poriyal, curd") is one plate of all of them. "Roti with dal or sabzi" is two plates, each with the roti. A curry or dal said alone in a list of options goes on the plate of the bread or rice it is eaten with, never on every plate.
 - A category word ("some sabzi", "egg dishes", "upma type things") is that category with no dishes, its words kept: never a dish, never a question.
 - One plate or options: judge it from their words. A plate they describe keeps all its parts, however many: "full thali: dal, kadhi or shaak, rotli, rice" is [Dal, Kadhi, Roti, Rice] and [Dal, Sabzi, Roti, Rice]; "rice, sambar, rasam, poriyal, curd" is one plate of all five. Words that list options split, one row each: "paratha, roti sabzi, dal, pasta or dosa" is [Paratha], [Roti, Sabzi, Dal], [Pasta], [Dosa]. Two dishes that are each a meal by themselves (dosa, poha, pasta, khichdi) are never one plate. A part had only on some days is a row of its own with those days ("farsan on weekends": the thali with the farsan, days Sat, Sun).
+- One day's meal ("yesterday lunch we had mixed veg sabji and roti", "for dinner we had pasta") is an example of that day, never how often: a row of its own with no often, and never its dish on a usual plate. "Usually / mostly / generally roti and sabzi" is the meal's shape: its categories, no dish of them. A part said to come every day or most days with a plate ("dal almost every day whenever we have roti and sabzi") is on that plate only, never on a dish that is a meal by itself (no dal with pasta). A side said of one dish ("garlic bread with pasta") is a part of that dish's plate only, never a meal of its own. "One sabzi is enough at lunch" is the plate's one sabzi, no other main beside it.
 - often: the family's words for how often they have THIS meal ("usually", "sometimes", "twice a week", "on Sundays"); frequency from them: daily, usually, sometimes, rarely, fortnightly ("once every two weeks"), monthly ("once a month"), "<n>/week" ("every week", "once a week": "1/week"; "twice a week": "2/week"), else "". "Usually A, sometimes B" is A usually, B sometimes; a word said over a list is each of its meals'. days: the weekdays it is tied to, else [].
 - Rice or roti alone is no meal of the family's: it goes on the plates it is eaten with. Said with how often of its own ("rice maybe once a week"), it is a meal of its own at one meal: the rice or roti with what it is eaten with ([Rice, Dal]), with that frequency.
 - One common menu: a person's own row only for what is made for them and not the others ("Paati has her own ragi porridge"); what someone has that the others have too is the family's.
@@ -465,8 +468,7 @@ export const saidOf = (often: string, quotes: string[]): string => quotes.find((
 
 // ── What the family said: the quote check ──
 
-/** Lower case, letters and digits only, one space between words ("Kabir's" is "kabirs"). */
-export const plainWords = (s: string): string => s.toLowerCase().replace(/[’']/g, "").replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+export { plainWords };
 
 /** The family's replies (A lines), as written. */
 export const repliesOf = (transcript: string[]): string[] => transcript.filter((l) => /^A\d*:/i.test(l)).map((l) => l.replace(/^A\d*:\s*/i, ""));
@@ -571,16 +573,18 @@ export function householdOf(h: unknown): Household {
 
 /** Flock's household facts with the planner's own people at home added (name, group, age, relationship), none twice by name:
  *  the reader then knows everyone the family named to the planner, not only the people Flock's facts list (a run dropped a
- *  child's needs as "Evani is not someone at home" and kept asking "Who is Kritika?"). Visitors stay with their stays. */
+ *  child's needs as "Evani is not someone at home" and kept asking "Who is Kritika?"). Visitors stay with their stays. A
+ *  relation the facts list with no name (relations.ts) is left out, its facts on the person it is. */
 export function withPlannerPeople(facts: unknown, db: Db): unknown {
   const listed = arr(fact(facts, "people")).filter(isObject);
   const has = (name: string) => listed.some((p) => same(str(p.name), name) || arr(p.nicknames).some((n) => same(isObject(n) ? str(n.name) : str(n), name)));
-  const own = db.select().from(peopleTable).all().filter((p) => p.active !== 0 && p.usually_home !== 0 && !isHouseWord(p.name) && !has(p.name))
+  const own = db.select().from(peopleTable).all().filter((p) => p.active !== 0 && p.usually_home !== 0 && !isHouseWord(p.name) && !isRelationWord(p.name) && !has(p.name))
     .map((p) => ({ name: p.name, ...(p.group ? { group: p.group } : {}), ...(typeof p.age === "number" ? { age: p.age } : {}), ...(p.relationship ? { relationship: p.relationship } : {}) }));
-  if (!own.length) return facts;
+  if (!own.length) return withoutRelations(facts);
   const base = isObject(facts) ? facts : {};
   const key = isObject(facts) && !("household.people" in facts) && "people" in facts ? "people" : "household.people";
-  return { ...base, [key]: [...listed, ...own] };
+  // A relation with no name (Flock's "kid") is the named person the planner knows it is (owner, 29 Nov): never a person itself.
+  return withoutRelations({ ...base, [key]: [...listed, ...own] });
 }
 
 /** The question the read-back asks about a name it does not know, and the names a list of asks asks about. */
@@ -722,7 +726,9 @@ export function saysNoEggs(line: string): boolean {
 }
 
 export type Checked = { read: SetupRead; dropped: string[]; asks: string[]; noted: string[]; lint: ReadDish[]; slotDays: Map<string, Weekday[]>;
-  /** The rules kept as notes for a field they lack (H6): re-read once. */ incomplete: Incomplete[] };
+  /** The rules kept as notes for a field they lack (H6): re-read once. */ incomplete: Incomplete[];
+  /** A relation's word the read named someone by ("kid") that is no one at home yet: never asked; read again once the person
+   *  it is, is known (update.ts). */ unknown: string[] };
 
 /** Whether a note's words are the cook's own limit or words about the cook (its words hold the cook's limit, or the other way round). */
 function aboutTheCook(quote: string, cook: SetupRead["cook"]): boolean {
@@ -734,10 +740,14 @@ function aboutTheCook(quote: string, cook: SetupRead["cook"]): boolean {
 
 /** The read made safe to store: what the family did not say is dropped, unknown names are asked, slots resolved. */
 export function checkRead(read: SetupRead, ctx: { household: Household; said: string[]; sentences?: string[]; oftenFailed?: boolean }): Checked {
-  const dropped: string[] = [], asks: string[] = [], noted: string[] = [], lint: ReadDish[] = [], incomplete: Incomplete[] = [];
+  const dropped: string[] = [], asks: string[] = [], noted: string[] = [], lint: ReadDish[] = [], incomplete: Incomplete[] = [], unknown: string[] = [];
   const people = ctx.household.people, said = ctx.said;
-  // A household word ("the family", "everyone") is the whole house: never a person to ask about.
-  const ask = (name: string) => { const a = whoAsk(name); if (!isHouseWord(name) && !asks.includes(a)) asks.push(a); };
+  // A household word ("the family", "everyone") is the whole house: never a person to ask about; a relation's word ("kid") is
+  // no name to ask about either (owner, 29 Nov).
+  const ask = (name: string) => {
+    if (isRelationWord(name)) { if (!unknown.includes(name)) unknown.push(name); return; }
+    const a = whoAsk(name); if (!isHouseWord(name) && !asks.includes(a)) asks.push(a);
+  };
   const known = (names: string[]): string[] => names.flatMap((n) => { const p = personOf(n, people); if (!p) ask(n); return p ? [p] : []; });
 
   // Slots: the three main ones always; a custom or add-on one only when the family named it.
@@ -855,6 +865,9 @@ export function checkRead(read: SetupRead, ctx: { household: Household; said: st
       const own = uniq(r.slots.flatMap((n) => slots.find((x) => x.name === n)?.days ?? []));
       if (r.days && own.length && r.slots.every((n) => slots.find((x) => x.name === n)?.days.length) && r.days.length === own.length && r.days.every((d) => own.includes(d))) r.days = null;
     }
+    // "One sabji is good enough" at a meal is how many of that food a plate has, never a cook's limit: a cap of that food
+    // (owner, 29 Nov). A cap that is the cook's says no food.
+    if (r.what === "cap" && !r.items?.length && !aboutTheCook(r.quote, cook0)) { const foods = foodWordsIn(r.quote); if (foods.length) r.items = foods.map(tagOf); }
     if (HARD_ONLY.includes(r.what)) r.hard = true;
     if (r.what === "note") r.hard = false;
     if (r.hard && r.frequency) { dropped.push(`how often for ${what}: a hard rule holds every time`); r.frequency = null; }
@@ -871,7 +884,8 @@ export function checkRead(read: SetupRead, ctx: { household: Household; said: st
     if (r.what === "note" && !r.who && aboutTheCook(r.quote, cook0)) { dropped.push(`${what}: the cook's limit, kept with the cook`); continue; }
     if (rules.some((x) => ruleKey(x) === ruleKey(r))) continue;
     // J4: a soft note with a how-often whose words name a food the catalog places is a rule the reader wrote down as a note: re-read.
-    if (r.what === "note" && !r.hard && r.frequency && !incomplete.some((x) => x.quote === r.quote)) {
+    // One person's portion on their plate ("a little extra ghee on her chapati") is no dish to plan: never asked (owner, 29 Nov).
+    if (r.what === "note" && !r.hard && r.frequency && !incomplete.some((x) => x.quote === r.quote) && !(r.who && portionNote(r.quote))) {
       const foods = foodWordsIn(r.quote);
       if (foods.length) incomplete.push({ quote: r.quote, what: "note", missing: [], foods, frequency: r.frequency });
     }
@@ -942,14 +956,33 @@ export function checkRead(read: SetupRead, ctx: { household: Household; said: st
   }
 
   // The meals (design 06): each at a meal that exists, said by the family; each dish named in one is in the library too.
-  const meals: ReadMeal[] = [];
+  // Each meal as the family's sentences hold it (owner, 29 Nov): one day's dish never a usual plate's, a meal by itself with only
+  // what was said with it, a side said of one dish on that dish's plates.
+  const asTold: Said = { sentences: ctx.sentences ?? said, howOften: quoteHasHowOften };
+  let meals: ReadMeal[] = [];
   for (const m of read.meals) {
     const slot = slotOf(m.slot);
     if (!slot) { dropped.push(`the ${m.slot} meal "${m.quote}": no such meal`); continue; }
     if (!saidByFamily(m.quote, said)) { dropped.push(`the ${slot} meal "${m.quote}": not the family's words`); continue; }
-    meals.push({ ...m, slot });
+    const kept = withOwnParts(asSaid({ ...m, slot }, asTold), asTold);
+    if (JSON.stringify(kept.parts) !== JSON.stringify(m.parts) || kept.oneDay) dropped.push(`the ${slot} meal "${m.quote}": as said, ${kept.parts.map((p) => p.dishes.join(" or ") || p.kind).join(" + ")}${kept.oneDay ? ", one day's" : ""}`);
+    meals.push(kept);
     for (const name of m.parts.flatMap((x) => x.dishes)) if (!library.some((x) => dishKey(x.name) === dishKey(name) && x.slot === slot))
       library.push({ name, slot, frequency: null, days: null, quote: m.quote, often: "" });
+  }
+  meals = meals.map((m) => { const s = slots.find((x) => x.name === m.slot)!;
+    return asSide(m, s.kind === "main" ? s.name.toLowerCase() : s.kind === "addon" ? (s.addon_of ?? s.name).toLowerCase() : "snack", library.filter((d) => d.slot === m.slot).map((d) => d.name), asTold); });
+
+  // A note of the whole house that only says how often they have a meal's food ("rice maybe once a week is good enough", "we
+  // rarely have pasta, maybe once in two weeks"): that meal's how often, said on it, no note of its own (owner, 29 Nov).
+  const mealFood = (f: string) => meals.some((m) => m.parts.some((p) => [p.kind, p.words, ...p.dishes].some((w) => namedIn(f, [plainWords(w)]))));
+  for (const r of [...rules]) {
+    if (r.what !== "note" || r.who || r.hard || !quoteHasHowOften(r.quote)) continue;
+    const foods = foodWordsIn(r.quote);
+    if (!foods.length || !foods.every(mealFood)) continue;
+    dropped.push(`note "${r.quote}": the how often of a meal, said on it`);
+    rules.splice(rules.indexOf(r), 1);
+    for (const x of incomplete.filter((y) => y.quote === r.quote)) incomplete.splice(incomplete.indexOf(x), 1);
   }
 
   // A person's add-on of bread or rice alone is their portion on the shared plate, no meal of their own (owner, 28 Nov).
@@ -1043,7 +1076,7 @@ export function checkRead(read: SetupRead, ctx: { household: Household; said: st
     dropped.push(...c.dropped);
     return c.meals;
   });
-  return { read: { ...read, slots, rules: rules.map(typed), library, meals: shaped, cook, family_cooks, weekday_lunch, lunch_unclear, unplaced, links, followed }, dropped, asks, noted, lint, slotDays, incomplete };
+  return { read: { ...read, slots, rules: rules.map(typed), library, meals: shaped, cook, family_cooks, weekday_lunch, lunch_unclear, unplaced, links, followed }, dropped, asks, noted, lint, slotDays, incomplete, unknown };
 }
 
 /** The catalog kinds of a meal's food as read: its meals' parts and its library dishes (null for a word the catalog lacks). */
@@ -1213,6 +1246,8 @@ export function uncited(read: Pick<SetupRead, "library" | "meals" | "links" | "r
 }
 /** The question for a meal sentence still not written down after the re-read (J6), in the family's own words. */
 export const unwrittenAsk = (sentence: string): string => `You said '${sentence}': which meal is that, and what's the dish?`;
+/** Is a question unwrittenAsk's: after the first plan the family's lines are about the plan, never a meal to ask about again. */
+export const isUnwrittenAsk = (ask: string): boolean => /^You said '.*': which meal is that, and what's the dish\?$/.test(ask);
 /** The re-read's rows that write down an uncited sentence (H15) or fill a box read empty (H3); mergeDishes lays them on the read. */
 function rowsFor(again: SetupRead, opts: { sentences: string[]; boxes: string[]; meals: string[] }): Pick<SetupRead, "library" | "links"> {
   const wanted = (x: { slot: string; quote: string }) => opts.boxes.includes(resolveSlot(x.slot, opts.meals) ?? "") || opts.sentences.some((s) => cites(x.quote, s));
@@ -1412,7 +1447,8 @@ export function diffSetup(saved: Saved, next: SetupRead, fresh: string[], all: b
     === JSON.stringify([b.slots ?? [], b.days ?? [], (b.when_present ?? []).map((w) => w.toLowerCase()).sort()]);
   const stopped = (next.stopped ?? []).filter((x) => inNew(x.quote));
   if (!all) for (const r of saved.rules) {
-    if (next.rules.some((x) => ruleKey(x) === ruleKey(r)) || ops.removeRules.includes(r.id)) continue;
+    // A rule a profile means is the profile's (profiles.ts rederive), never the reader's to end.
+    if (r.source || next.rules.some((x) => ruleKey(x) === ruleKey(r)) || ops.removeRules.includes(r.id)) continue;
     const replaced = applied.some((x) => (x.who ?? null) === (r.who ?? null) && x.what === r.what && sameHold(x, r));
     const ended = stopped.some((x) => (x.who ?? null) === (r.who ?? null) && x.items.some((i) => [...(r.items ?? []), ...(r.to ? [r.to] : [])].some((y) => same(y, i))));
     if (replaced || ended) { ops.removeRules.push(r.id); ops.changed.push(`Removed: ${ruleLine(r)}.`); }
@@ -1563,8 +1599,9 @@ export function frequencyText(f: Frequency | null | undefined): string {
   if (!f) return "";
   if (f === "daily") return "every day";
   if (f === "usually") return "most days";
-  if (f === "sometimes") return "2–3 times a week";
-  if (f === "rarely") return "at most once a week";
+  // Words of theirs, never a count they did not say (owner, 29 Nov).
+  if (f === "sometimes") return "sometimes";
+  if (f === "rarely") return "now and then";
   if (f === "fortnightly") return "once every two weeks";
   if (f === "monthly") return "once a month";
   const n = Number(f.split("/")[0]);
@@ -1602,8 +1639,10 @@ function ruleSaidAlways(r: Parameters<typeof ruleSaid>[0]): string {
     case "swap": return r.gives && targets ? `${targetText(r.gives)} when it's ${targets.map(said).join(" or ")}${at}${often}` : `${r.to} in place of ${items}${at}${often}`;
     case "require": return `${items}${at}${often}`;
     case "fasting": return `fasts${daysPart(r.days)}${r.slots?.length ? ` at ${andWords(r.slots.map(mealWord))}` : ""}${r.fast === "total" ? " (nothing to eat)" : r.fasting_food?.length ? ` (${andWords(r.fasting_food)} allowed)` : ""}`;
-    case "cap": { const v = r.slots?.length ? visitLabel(r.slots) : null; return v ? `at most ${r.per_meal} dishes in the ${v} visit` : `at most ${r.per_meal} dishes a meal${at}`; }
-    default: return `${r.quote}${often}`;
+    case "cap": {
+      if (r.items?.length) return `${r.per_meal === 1 ? "one" : `at most ${r.per_meal}`} ${andWords(r.items.map((i) => itemWord(i, r.quote)))}${at}`;
+      const v = r.slots?.length ? visitLabel(r.slots) : null; return v ? `at most ${r.per_meal} dishes in the ${v} visit` : `at most ${r.per_meal} dishes a meal${at}`; }
+    default: return `${noteText(r.quote)}${often}`;
   }
 }
 const ruleLine = (r: ReadRule) => `${r.who ?? "Everyone"}: ${ruleSaid({ ...r, items: r.items ?? null, to: r.to ?? null, slots: r.slots ?? null, days: r.days ?? null,
@@ -1638,6 +1677,11 @@ export function lunchLine(people: string[], weekly: WeeklyEntry[] | null, said: 
   });
   return `Weekday lunch is for ${home.length ? andWords(home) : "nobody at home"}${parts.length ? `; ${parts.join("; ")}` : ""}.`;
 }
+
+/** The read-back's question for a soft note naming a food and a how often (J4): their words, and how often to plan it, asked
+ *  open: "You said "sometimes rajma": how often should I plan rajma for the family?" */
+export const howOftenAsk = (quote: string, foods: readonly string[], who: string | null): string =>
+  `You said "${noteText(quote)}": how often should I plan ${andWords([...foods])} for ${who ?? "the family"}?`;
 
 /** The read-back's question for a fast with no food said: "What does Gowri Shankar eat on his Tuesday fast?" */
 export const fastingAsk = (who: string, days: readonly string[] | null): string =>
@@ -1976,7 +2020,9 @@ const unlinked = (templates: readonly MealTemplate[]): MealTemplate[] =>
 /** A part in the family's words, for the read-back. */
 const partWords = (p: TemplatePart): string => isKindPart(p) ? p.words ?? p.kind.toLowerCase() : "items" in p ? p.items.join(" or ").toLowerCase()
   : p.kind ? `the ${mealWord(p.from)} ${p.kind.toLowerCase()}` : `the ${mealWord(p.from)} as the family has it`;
-const howOftenText = (t: MealTemplate): string => (t.share && t.days ? ` (${keptOften(t.share, t.days)})` : t.share ? ` (${frequencyText(t.share)})` : t.days ? ` (${daysSaid(t.days)})` : "");
+/** How often a meal comes, in words, only as the family said it: a share of code's own (one day's meal: ONE_DAY_SHARE) is unsaid. */
+const howOftenText = (t: MealTemplate): string => { const share = t.said ? t.share : null;
+  return share && t.days ? ` (${keptOften(share, t.days)})` : share ? ` (${frequencyText(share)})` : t.days ? ` (${daysSaid(t.days)})` : ""; };
 /** A meal's line in the family's words: "dosa or uttapam; or poha; or roti and sabji (most days)". */
 export const mealLine = (templates: readonly MealTemplate[]): string => templates.map((t) => `${andWords(t.parts.map(partWords))}${howOftenText(t)}`).join("; or ");
 
@@ -2173,10 +2219,12 @@ export function writeKinds(tx: Db, plan: KindsPlan, placed: Map<string, Place>, 
     // catalog does not hold waits for the family's answer (H4: never a bare word saved as their dish).
     const swapMeal = (m: ReadMeal) => { const ds = m.parts.flatMap((p) => p.dishes); return ds.length > 0 && ds.every((n) => !!dishOf(n)?.swap); };
     const unplaced = (m: ReadMeal) => m.parts.some((p) => !partKind(p) && p.dishes.some((n) => !dishOf(n)));
-    const added = (plan.meals ?? []).filter((m) => same(m.slot, slot.name) && !swapMeal(m) && !unplaced(m)).map((m) => templateOf(m, (kind, name) => {
+    const toTemplate = (m: ReadMeal) => templateOf(m, (kind, name) => {
       const d = dishOf(name);
       return d?.place?.kind && !d.swap && norm(d.place.kind) === norm(kind) && !isCategory(d.place) ? d.name : null;
-    }));
+    });
+    const read = (plan.meals ?? []).filter((m) => same(m.slot, slot.name) && !swapMeal(m) && !unplaced(m));
+    const added = read.filter((m) => !m.sideOf).map(toTemplate);
     const links = (state0.links ?? []).filter((l) => same(l.slot, slot.name)).flatMap((l): MealLink[] => {
       const r = linkKind(tx, l);
       if (r === undefined) { opts.log(`kinds: ${slot.name}: the link to ${l.from} ("${l.words}") names no kind of it`); return []; }
@@ -2184,7 +2232,8 @@ export function writeKinds(tx: Db, plan: KindsPlan, placed: Map<string, Place>, 
     });
     // A category word is never a library row (§5.3): its words are on the meal's parts.
     for (const c of dishes.filter((x) => isCategory(x.place))) removeLibrary(tx, c.name, slot.name, by, changes);
-    const told = addTemplates(plan.first ? [] : unlinked(slot.templates ?? []), added);
+    // A side said of one dish goes on that dish's plates (owner, 29 Nov: garlic bread with pasta, never a dinner of its own).
+    const told = read.filter((m) => m.sideOf).reduce((ts, m) => sideOn(ts, toTemplate(m), m.sideOf!), addTemplates(plan.first ? [] : unlinked(slot.templates ?? []), added));
     const templates = withLinks([...told, ...strayTemplates(dishes, told, mealOf(slot))], links);
     if (!templates.length && slot.templates === null) continue;
     try {
@@ -2304,7 +2353,7 @@ type Post = (path: string, body: unknown) => Promise<{ ok: true; body: any } | {
 
 export type SetupResult =
   | { ok: true; said: string; /** The read-back's lines of what the family said: no defaults, no questions. */ facts?: string[]; changed: string[]; noted: string[]; dropped: string[]; asks: string[]; read: SetupRead; correction: boolean;
-      contains_read: number; contains_missing: number; model: string }
+      contains_read: number; contains_missing: number; model: string; /** Relation words the read named no one at home by (Checked.unknown). */ unknown?: string[] }
   | { ok: false; reason: string; say: string };
 
 /** Read the setup and save it (or, when a setup is saved already, the correction the new replies make). Never refuses the
@@ -2461,11 +2510,11 @@ export async function applySetup(deps: { db: Db; emit: Emit; model: ModelCall; p
     }
     for (const x of checked.incomplete) log(`rules${rulesAsked ? " re-read" : ""}: still incomplete, kept as a note: ${incompleteLine(x)}`);
     // J4: a note still naming a food and a how-often is a read-back question, never a saved guess.
+    // Asked in their own words, never a count they did not say (owner, 29 Nov: "about 4-5 times a week" was the app's), and once.
     for (const x of checked.incomplete) if (x.foods?.length) {
       const n = checked.read.rules.find((g) => g.what === "note" && g.quote === x.quote);
-      const often = x.frequency!, times = timesText(/^\d/.test(often) ? [parseInt(often), parseInt(often)] : timesOf({ often: often as Often }));
-      const ask = `Should I plan ${x.foods.join(" and ")} dishes for ${n?.who ?? "the family"} ${/^\d/.test(often) ? "" : `${often} `}(${times})?`;
-      if (!checked.asks.includes(ask)) checked.asks.push(ask);
+      const ask = howOftenAsk(x.quote, x.foods, n?.who ?? null);
+      if (!checked.asks.includes(ask) && !answeredIn(ask, deps.transcript)) checked.asks.push(ask);
     }
   }
   for (const a of gaps.flatMap((v) => (v.ask ? [v.ask] : []))) if (!checked.asks.includes(a)) checked.asks.push(a);
@@ -2576,7 +2625,7 @@ export async function applySetup(deps: { db: Db; emit: Emit; model: ModelCall; p
   }
   log(`${first ? "saved" : `correction: ${ops.changed.length} changes`} in ${Date.now() - t0} ms`);
   return { ok: true, said: text, facts, changed: ops.changed, noted, dropped: checked.dropped, asks: lunchAsk ? uniq([...checked.asks, lunchAsk]) : checked.asks, read: checked.read, correction: !first,
-    contains_read: after.length - missing, contains_missing: missing, model };
+    contains_read: after.length - missing, contains_missing: missing, model, ...(checked.unknown.length ? { unknown: checked.unknown } : {}) };
 }
 
 /** apply_setup { household, transcript }: answers { ok, said, changed, noted, dropped, asks, read } or { ok: false, reason, say }. */

@@ -22,15 +22,16 @@ import { house as house_t, library as library_t, people as people_t, rules as ru
 import { addDays, mondayOf, todayStr, weekdayLong, weekdayOf } from "./dates";
 import { getHouse, isObject, list, refuse, writeRoutes, type Db, type Emit } from "./family";
 import { READ_MAX_TOKENS, type ModelCall, type ModelRequest, type ModelResult, type ModelTask } from "./model";
-import { namedIn, plainWords, whoAsked } from "./setup";
+import { isUnwrittenAsk, namedIn, plainWords, ruleSaid, whoAsked } from "./setup";
 import { done, readSnapshot, setupStatus, FIRST_PLAN_DAYS, type Missing } from "./setupStatus";
 import { addRule, commit, getSlot, listLibrary, listRules, listSlotDays, listSlots, upsertLibrary, upsertSlot, type Change, type Rule, type Slot, type SlotDay } from "./slotStore";
 import { isItemsPart, isKindPart, matchDish, norm, suggestable, type MealTemplate, type TemplatePart } from "./kinds";
 import { dishKey } from "./dishText";
 import { houseCuisines } from "./makePlan";
 import { says } from "./score/factors";
-import { PORTION_WORDS, syncAges, changedFields, checkProfile, getProfile, HOUSE, isHouseWord, listCooks, listProfiles, listStays, MUST_FIELDS, rederive, saveCook, savePerson, saveProfile, saveStay, setNever,
-  stayDates, visitsIn, type DietProfile, type Said } from "./profiles";
+import { PORTION_WORDS, syncAges, changedFields, checkProfile, foldRelations, getProfile, HOUSE, isHouseWord, listCooks, listProfiles, listStays, MUST_FIELDS, namedPeople, rederive, renamePerson,
+  saveCook, savePerson, saveProfile, saveStay, setNever, stayDates, visitsIn, whoIs, type DietProfile, type Said } from "./profiles";
+import { isOneRelation, unnamedOf, withoutRelations } from "./relations";
 import { resolveTargets, type RuleTarget } from "./targets";
 import { replan, staleSlotDays, type ChangeDeps, type Replanned } from "./changes";
 import { swappedPlate } from "./feedback";
@@ -59,7 +60,7 @@ const BUTLERS = ["butler", "assistant", "flock", "q"];
 
 const PROFILE_SCHEMA = {
   type: "object", required: ["people", "profiles", "stays", "cooks", "plates", "dated"], properties: {
-    people: { type: "array", items: { type: "object", required: ["name", "quote"], properties: { name: { type: "string" }, label: { type: "string" },
+    people: { type: "array", items: { type: "object", required: ["name", "quote"], properties: { name: { type: "string" }, label: { type: "string" }, was: { type: "string" },
       home: { type: "string", enum: ["usually", "visits"] }, relationship: { type: "string" }, group: { type: "string", enum: ["child", "adult", "elder"] }, age: { type: "number" }, quote: { type: "string" } } } },
     profiles: { type: "array", items: { type: "object", required: ["who", "quote"], properties: { who: { type: "string" },
       diet: { type: "string", enum: ["veg", "veg_egg", "non_veg", "jain", "satvik", "vegan"] }, may: { type: "array", items: { type: "string" } },
@@ -83,7 +84,7 @@ const PROFILE_SCHEMA = {
   },
 };
 export const PROFILE_SYSTEM = `You read the new lines of an Indian family's chat with their meal planner and write down, as JSON, only what these lines say about:
-- people: who eats at home (home "usually") or visits (home "visits"), with their age in years when said (a baby of 9 months: 0.75); a group named before their names ("Parents", "my in-laws") is one person with that label as name and label.
+- people: who eats at home (home "usually") or visits (home "visits"), with their age in years when said (a baby of 9 months: 0.75); a group named before their names ("Parents", "my in-laws") is one person with that label as name and label. relationship: what they are to the speaker ("wife", "daughter") when the lines make it clear; household_unnamed lists relations with no name yet ("spouse", "kid, 5"): no person, never write one as a name; the person the lines name for it ("kids are eating family's food. Tara is eating family food": Tara is the kid) gets its relationship. was: a name the family corrects ("Tara is her name, not Tera"): the person once, by the right name, with was the wrong one, never a second person.
 - profiles: the household's own (who "house") and each person's differences: diet (veg: no meat, fish or eggs; veg_egg: eats eggs, no meat or fish; non_veg; jain; satvik; vegan), may (what a person eats despite the diet, like "egg"), never (foods never on their plate at any meal; the house's: never cooked; a food kept off one meal only, like a nut-free school tiffin, is no never), allergies (each a food with severity severe or mild), health (diabetic, lactose_free, gluten_free, low_salt, low_oil, renal, high_bp, pregnant, breastfeeding), goals (high_protein, low_carb, high_calorie, weight_loss...), spice, likes, dislikes, separate_plate (always cooked for apart), portion_form (puree, mashed, soft, cut_small, for a baby or an elder), words (what fits nothing else).
 - stays: visitors at home from a date to a date (YYYY-MM-DD), and the meals, if said.
 - cooks: each one who cooks (a name only when said), their visits (days, time HH:MM, meals) and the dishes they make.
@@ -197,11 +198,16 @@ function saveRead(tx: Db, json: unknown, lines: Line[], o: { after: boolean; by:
   for (const p of items("people")) {
     const name = str(p.name);
     if (!name) continue;
+    // A name corrected is the one person renamed everywhere, never a second person (owner, 29 Nov).
+    if (str(p.was) && renamePerson(tx, str(p.was), name, o.by, o.changes)) (o.after ? out.changed : out.saved).push(`${str(p.was)} is ${name}`);
     savePerson(tx, { name, label: str(p.label) || null, ...(typeof p.age === "number" ? { age: p.age } : {}), ...(p.home === "usually" || p.home === "visits" ? { home: p.home } : {}),
       ...(str(p.relationship) ? { relationship: str(p.relationship) } : {}), ...(str(p.group) ? { group: str(p.group) } : {}), said: saidFor(lines, str(p.quote)) }, o.by, o.changes);
   }
   for (const p of items("profiles")) {
-    const c = checkProfile(p);
+    // A profile written for a relation's word ("kid") is the person it is, or no one's when that is not clear.
+    const who = str(p.who) ? whoIs(tx, str(p.who)) : "";
+    if (who === null) continue;
+    const c = checkProfile({ ...p, who });
     const said = saidFor(lines, str(p.quote));
     for (const m of c.musts) { out.mustsOpen.push(`${c.profile.who}: ${m}`); out.confirm.push(`${same(c.profile.who, HOUSE) ? "At home" : c.profile.who}, ${m}: which foods does that keep off the plate?`); }
     if (!same(c.profile.who, HOUSE)) savePerson(tx, { name: c.profile.who }, o.by, o.changes);
@@ -389,7 +395,7 @@ function narrowNevers(tx: Db, by: string, changes: Change[]): void {
 /** The setup reader's diet rows give way to the profiles (one fact, one home): its veg, egg and no_eggs rows go once a profile
  *  says a diet, so do the rows a profile already says (coveredReaderRows), and every row it wrote gets its said: a rule by its
  *  own quote, a dish by its name (`saidOf`: who said those words, and where). */
-function tidyReaderRows(tx: Db, by: string, changes: Change[], saidOf: (quote: string) => Said): void {
+function tidyReaderRows(tx: Db, by: string, changes: Change[], saidOf: (quote: string) => Said): Rule[] {
   const drop = (r: Rule) => { tx.delete(rules_t).where(eq(rules_t.id, r.id)).run(); changes.push(["rules", r.id, "delete", by]); };
   if (listProfiles(tx).some((p) => p.diet))
     for (const r of listRules(tx).filter((x) => !x.source && ["veg", "egg", "no_eggs"].includes(x.what))) drop(r);
@@ -398,7 +404,9 @@ function tidyReaderRows(tx: Db, by: string, changes: Change[], saidOf: (quote: s
   for (const d of tx.select().from(library_t).where(isNull(library_t.provenance)).all())
     tx.update(library_t).set({ provenance: JSON.stringify(saidOf(d.name)) }).where(eq(library_t.id, d.id)).run();
   rederive(tx, by, changes);
-  for (const r of coveredReaderRows(listRules(tx), listProfiles(tx))) drop(r);
+  const covered = coveredReaderRows(listRules(tx), listProfiles(tx));
+  for (const r of covered) drop(r);
+  return covered;
 }
 
 // ── The update ──
@@ -416,6 +424,7 @@ export const FEEDBACK_NOT_READ_SAY = "Not read yet, nothing is lost. Tell them i
 
 const planned = (db: Db): boolean => !!db.select({ id: slot_days.id }).from(slot_days).where(isNotNull(slot_days.date)).limit(1).get();
 
+/** The household facts as Flock sends them (the status takes their relations with no name out itself: setupStatus readSnapshot). */
 const householdOf = async (deps: UpdateDeps): Promise<unknown> => (deps.household ? await deps.household().catch(() => null) : null);
 async function statusGaps(deps: UpdateDeps): Promise<Gap[]> {
   return setupStatus(readSnapshot(deps.db, await householdOf(deps)), todayStr(deps.now())).gaps;
@@ -475,7 +484,7 @@ async function replanChanged(deps: UpdateDeps, today: string, was: Before): Prom
   const slotMeals = open.filter((d) => changedSlots.some((s) => same(s, d.slot)));
   const meals = [...staleSlotDays(db, today).filter((x) => x.why !== "check").map(({ date, slot }) => ({ date, slot })), ...[...stayMeals, ...slotMeals].map((d) => ({ date: d.date!, slot: d.slot }))]
     .filter((t, i, all) => all.findIndex((x) => x.date === t.date && same(x.slot, t.slot)) === i);
-  return meals.length ? replan(deps.change, meals) : null;
+  return meals.length ? replan(deps.change, meals, { onlyChanged: true }) : null;
 }
 /** A re-plan's part of the answer: the meals planned again, the message and what it is made of, who it goes to, and why not. */
 const replanned = (a: UpdateAnswer, r: Replanned | null): UpdateAnswer => (r ? { ...a, meals: r.replanned, ...(r.message ? { message: r.message } : {}), ...(r.change ? { change: r.change } : {}),
@@ -501,7 +510,8 @@ export async function runUpdate(deps: UpdateDeps, b: Record<string, unknown>, by
     return { ok: true, saved: [], gaps: await statusGaps(deps), confirm: ask([]), changed: [] };
   }
   const after = planned(db);
-  const household = await householdOf(deps);
+  // The relations with no name ("kid") taken out, their facts on the person each is (relations.ts).
+  const facts = await householdOf(deps), household = withoutRelations(facts, namedPeople(db));
   const status0 = setupStatus(readSnapshot(db, household), today);
   const task: ModelTask = status0.stage === "done" ? "update" : "setup";
   const notRead = async (why: string): Promise<UpdateAnswer> => {
@@ -565,7 +575,7 @@ export async function runUpdate(deps: UpdateDeps, b: Record<string, unknown>, by
   let [setup, profile] = await Promise.all([
     setupRead(),
     readJson(deps.model, { tier: "balanced", task, purpose: "update: people, profiles, stays and cooks", system: PROFILE_SYSTEM, schema: PROFILE_SCHEMA,
-      user: JSON.stringify({ today, household_people: householdNames(household), saved: saved0, open: status0.missing.map((m) => ({ id: m.id, ask: m.ask })),
+      user: JSON.stringify({ today, household_people: householdNames(household), household_unnamed: unnamedOf(facts), saved: saved0, open: status0.missing.map((m) => ({ id: m.id, ask: m.ask })),
         lines: release.map((l) => (l.who ? `${l.who}: ${l.text}` : l.text)) }) }, deps.readMs ?? READ_MS),
   ]);
   if (!profile.ok) return notRead(`profile: ${profile.code}`);
@@ -574,17 +584,24 @@ export async function runUpdate(deps: UpdateDeps, b: Record<string, unknown>, by
   // 4. Saved, checked, and only the affected meals planned again.
   const saving = commit(db, deps.emit, (tx, ch) => {
     const out = saveRead(tx, profile.json, release, { after, by, changes: ch, today });
-    syncAges(tx, household);
-    tidyReaderRows(tx, by, ch, (quote) => saidFor(release, quote));
-    return out;
+    const folded = foldRelations(tx, by, ch);
+    if (folded.length) log(`people: ${folded.join(", ")} are relations with no name, not people: left out`);
+    syncAges(tx, withoutRelations(facts, namedPeople(tx)));
+    return { ...out, covered: tidyReaderRows(tx, by, ch, (quote) => saidFor(release, quote)) };
   });
   // The people these lines named were saved by the profile read only now: what the setup reader dropped for them ("Appa is not
   // someone at home") is read once more with them known, while the read's time lasts; else the first read stands.
   const known = listPeopleBrief(db).map((p) => p.name);
-  if (whoAsked(strs(setup.body.asks)).some((n) => known.some((k) => same(k, n))) && readUntil - Date.now() >= REREAD_FLOOR_MS) {
+  // A relation's word the read named someone by ("kid") is known once the person it is, is.
+  const nowKnown = (n: string) => known.some((k) => same(k, n)) || (isOneRelation(n) && whoIs(db, n) !== null);
+  if ([...whoAsked(strs(setup.body.asks)), ...strs(setup.body.unknown)].some(nowKnown) && readUntil - Date.now() >= REREAD_FLOOR_MS) {
     log("setup reader: read again with the people just saved");
     const again = await setupRead(release.map((l) => l.text));
-    if (again.ok) setup = again;
+    if (again.ok) {
+      setup = again;
+      // Its rows are tidied as the first read's were: a row a profile says already leaves.
+      saving.covered.push(...commit(db, deps.emit, (tx, ch) => tidyReaderRows(tx, by, ch, (quote) => saidFor(release, quote))));
+    }
     else log(`setup reader again: ${again.reason}`);
   }
   // Once both reads stand: a food said of one meal is no person's never.
@@ -596,11 +613,15 @@ export async function runUpdate(deps: UpdateDeps, b: Record<string, unknown>, by
   const answered = closeAnswered(db, deps.emit, profile.json, status0.missing, household, by);
   held = [...held, ...saving.held];
   // `saved` is only what the family said (the setup's facts, never its defaults); a question goes in `confirm`, never `saved`.
-  const confirm = uniq([...held.map((x) => x.ask), ...visits.confirm, ...saving.confirm, ...strs(setup.body.asks)]).slice(0, ASK_MAX);
+  // After the first plan the family's lines are about the plan: a sentence no row writes down is never asked as a meal again.
+  const setupAsks = strs(setup.body.asks).filter((a) => !(after && isUnwrittenAsk(a)));
+  const confirm = uniq([...held.map((x) => x.ask), ...visits.confirm, ...saving.confirm, ...setupAsks]).slice(0, ASK_MAX);
+  // A reader row a profile says already left (tidyReaderRows): its line is never said as saved.
+  const gone = saving.covered.map((r) => `${r.who ?? "Everyone"}: ${ruleSaid(r)}`);
   const setupSaid = (setup.body.correction ? (setup.body.changed ?? []) : (setup.body.facts ?? []).flatMap((l: unknown) => String(l).split("\n")))
-    .map(str).filter((l: string) => l && !setup.body.asks?.includes(l));
+    .map(str).filter((l: string) => l && !setup.body.asks?.includes(l) && !gone.some((g) => l.includes(g)));
   let answer: UpdateAnswer = { ok: true, saved: after ? [] : uniq([...saving.saved, ...setupSaid, ...(rolesLine ? [rolesLine] : []), ...styleLines]), gaps: [], confirm,
-    changed: after ? uniq([...visits.changed, ...saving.changed, ...strs(setup.body.changed), ...(rolesLine ? [rolesLine] : []), ...styleLines]) : [] };
+    changed: after ? uniq([...visits.changed, ...saving.changed, ...strs(setup.body.changed).filter((l) => !gone.some((g) => l.includes(g))), ...(rolesLine ? [rolesLine] : []), ...styleLines]) : [] };
   if (after) answer = replanned(answer, await replanChanged(deps, today, was));
   answer.gaps = await statusGaps(deps);
   savePass(db, h.id, { read: fresh, chat: toChat, consumed: fresh, held: heldNow(), gaps: answer.gaps, musts: { add: saving.mustsOpen, resolved: (m) => resolvedMust(db, m) },

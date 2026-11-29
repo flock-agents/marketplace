@@ -253,6 +253,15 @@ export function replacedMeal(s: Pick<Slot, "kind" | "order" | "usual_people">, s
   return slots.find((m) => m.kind === "main" && m.order + INSTEAD_STEP === s.order) ?? null;
 }
 
+/** The meal a person's own add-on is made at home in place of, on the days the family eats that meal out or orders it in
+ *  (owner, 29 Nov: "for Evaani we make a little bit at home on Sunday evening"): an add-on kept to days that are all its main
+ *  meal's skip days. Its main meal, else null. */
+export function madeWhenOut(s: Pick<Slot, "kind" | "addon_of" | "days" | "usual_people">, slots: Pick<Slot, "name" | "skip_days">[]): Pick<Slot, "name" | "skip_days"> | null {
+  if (s.kind !== "addon" || !s.addon_of || !s.days.length || !s.usual_people.length) return null;
+  const main = slots.find((m) => same(m.name, s.addon_of!));
+  return main && s.days.every((d) => (main.skip_days ?? []).some((x) => x.day === d)) ? main : null;
+}
+
 /** The key of a slot-day in a set of them: its date and its slot's name, any capitals. */
 export const slotDayKey = (date: string, slot: string): string => `${date}|${slot.trim().toLowerCase()}`;
 
@@ -320,7 +329,8 @@ export function buildDays(o: { weekStart: string; from: string; slots: Slot[]; p
         else { people = people.filter((p) => !who.includes(p)); for (const p of who) why.push(`${p} fasts (${r.quote})`); }
       }
       // An add-on is cooked beside its main slot: a main slot eaten out or ordered in that weekday takes its add-ons with it.
-      const skip = s.skip_days.find((x) => x.day === day)?.skip ?? (s.kind === "addon" && main && main !== s ? main.skip_days.find((x) => x.day === day)?.skip : null) ?? null;
+      // One made at home on the days the family eats out (madeWhenOut) is planned then.
+      const skip = s.skip_days.find((x) => x.day === day)?.skip ?? (s.kind === "addon" && main && main !== s && !madeWhenOut(s, o.slots) ? main.skip_days.find((x) => x.day === day)?.skip : null) ?? null;
       if (!people.length && !skip) continue;
       out.push({ date, slot: s.name, people, guests: [], occasion: null, new_dishes_allowed: null, skip, edited: false, fixed: false, why, fasting, dishes: [], note: null });
     }

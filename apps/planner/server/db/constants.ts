@@ -53,6 +53,9 @@ export const LINT_DAY_WORDS = ["monday", "tuesday", "wednesday", "thursday", "fr
  *  linted like a day or count word: words only to spot it, the model reads what they mean. */
 export const LINT_FREQUENCY_WORDS = [...FREQUENCY_WORDS, "mostly", "often", "generally", "normally", "typically", "regularly", "occasionally", "occasional",
   "seldom", "sometime", "everyday"] as const;
+/** Words of a sentence that tell one day's meal (owner, 29 Nov: "yesterday lunch we had mixed veg sabji and roti, and for dinner
+ *  we had pasta" is an example of one day, not what they have every day): when it was, or that it was had. */
+export const ONE_DAY_WORDS = ["yesterday", "today", "tonight", "had", "ate", "made", "cooked"] as const;
 export const LINT_COUNT_WORDS = ["once", "twice", "thrice", "one", "two", "three", "four", "five", "six", "seven"] as const;
 /** Staples are counted from confirmed slot-days only (the setup seed is stored confirmed, so it counts); a planned slot-day
  *  never feeds a staple (owner, 23 Nov: the plan's own output must not feed back into it). Flip to let planned ones count. */
@@ -219,10 +222,24 @@ export const HEALTH: Record<string, string[]> = { diabetic: ["sugar"], lactose_f
 /** What a goal or a health need with no tag means on that person's plate, said in the plan ("Evani: add ghee or paneer");
  *  `noDairy`: the same for someone who has no dairy. One not here is said in its own words. */
 export const PLATE_HINTS: Record<string, { hint: string; noDairy?: string }> = {
-  high_calorie: { hint: "add ghee or paneer", noDairy: "a bigger portion" }, high_protein: { hint: "add paneer, dal or curd", noDairy: "add dal or chana" },
-  low_oil: { hint: "less oil" }, low_salt: { hint: "less salt" }, high_bp: { hint: "less salt" }, low_carb: { hint: "less rice or roti, more sabzi" },
+  high_calorie: { hint: "add ghee or paneer", noDairy: "a bigger portion" }, high_protein: { hint: "extra protein", noDairy: "add dal or chana" },
+  low_oil: { hint: "less oil" }, low_calorie: { hint: "less oil" }, low_salt: { hint: "less salt" }, high_bp: { hint: "less salt" }, low_carb: { hint: "less rice or roti, more sabzi" },
   weight_loss: { hint: "smaller portions of rice or roti" },
 };
+/** Flock's labels for a relation it knows with no name yet ("spouse", "kid" aged 5: relations.ts), each with the relationships a
+ *  named person of it may have and the group a child relation is. A relation of many people (parents, siblings, friends) is
+ *  never one person's. */
+export const RELATION_WORDS: { words: string[]; kin: string[]; group?: string; many?: true }[] = [
+  { words: ["spouse", "partner"], kin: ["spouse", "partner", "wife", "husband"] },
+  { words: ["kid", "child"], kin: ["kid", "child", "son", "daughter"], group: "child" },
+  { words: ["kids", "children"], kin: [], many: true },
+  { words: ["parents", "parent"], kin: [], many: true },
+  { words: ["siblings", "sibling"], kin: [], many: true },
+  { words: ["friends", "friend"], kin: [], many: true },
+];
+/** The goals of eating light: what they keep down comes before what they add ("less oil, extra protein"), and their sides are
+ *  light ones (score/factors.ts goalSidesOf). */
+export const LIGHT_GOALS = ["low_calorie", "weight_loss", "low_carb"];
 /** The needs a standing note says, by the words it says them in ("less spicy": spice): a note of one whose profile holds that
  *  need already (its spice, a health or a goal) is the profile's, said once. */
 export const NOTE_NEEDS: { need: string; words: string[] }[] = [
@@ -230,10 +247,16 @@ export const NOTE_NEEDS: { need: string; words: string[] }[] = [
   { need: "low_salt", words: ["salt", "salty", "namak"] }, { need: "high_bp", words: ["salt", "salty", "namak"] },
   { need: "low_oil", words: ["oil", "oily"] }, { need: "high_protein", words: ["protein"] }, { need: "high_calorie", words: ["calorie", "calories"] },
 ];
-/** Words of the family's that say nothing in a note ("less spicy obviously" is "less spicy"). */
-export const NOTE_FILLER_WORDS = ["obviously", "basically", "actually", "really", "honestly", "literally"];
+/** Words of the family's that say nothing in a note ("less spicy obviously" is "less spicy"; a voice note's "uh"). */
+export const NOTE_FILLER_WORDS = ["obviously", "basically", "actually", "really", "honestly", "literally", "uh", "uhh", "um", "umm", "hmm", "er", "erm"];
 /** Endings of the family's that say nothing in a note ("more ghee and all that" is "more ghee"). */
-export const NOTE_FILLER_TAILS = ["and all that", "and all", "and stuff", "and so on", "etc"];
+export const NOTE_FILLER_TAILS = ["and all that", "and all", "and stuff", "and so on", "etc", "and things like those", "and things like that", "in general"];
+/** How a family's sentence about what they do begins, which a note says without (owner, 29 Nov: "we generally put a little bit
+ *  of extra ghee on her chapati" is "a little extra ghee on her chapati"): who does it, how often, what they do. */
+export const NOTE_LEAD = { who: ["we", "i", "she", "he", "they"], often: ["generally", "usually", "mostly", "always", "normally", "also", "just", "often"],
+  does: ["put", "add", "give", "make", "keep", "use", "do"] };
+/** A family's longer way of saying an amount, said shorter in a note. */
+export const NOTE_SHORTER: [string, string][] = [["a little bit of", "a little"], ["a little bit", "a little"], ["a bit of", "a little"]];
 /** A note of more words than this is a sentence of the chat, never said as it is in the plan's "All week". */
 export const NOTE_WORDS_MAX = 12;
 export const ALLERGY_SEVERITIES = ["severe", "mild"] as const;

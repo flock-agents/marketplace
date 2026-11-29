@@ -27,7 +27,8 @@ import { AFTER_PLAN, QUESTIONS, type Question } from "./setupQuestions";
 import { commit, listLibrary, listRules, listSlotDays, listSlots, type Slot } from "./slotStore";
 import { describedPlates, isPlateGapId, plannedPlates, plateGap } from "./score/plates";
 import { getScoreProfile } from "./score/profileStore";
-import { listCooks, listProfiles } from "./profiles";
+import { listCooks, listProfiles, namedPeople } from "./profiles";
+import { withoutRelations } from "./relations";
 import { updateState } from "./updateState";
 import { undecidedPeople } from "./mealRead";
 import { getRoles, hasRoles, rolesSaid, type HouseRoles } from "./roles";
@@ -317,7 +318,8 @@ function openPlate(db: Db, slots: Slot[], closed: string[]): Gap | null {
 
 export function readSnapshot(db: Db, household: unknown): Snapshot {
   const h = getHouse(db), view = houseView(h), state = stateOf(db);
-  const hh = statusHousehold(household);
+  // A relation the facts list with no name ("kid") is no one at home: its facts are the person it is (relations.ts).
+  const hh = statusHousehold(withoutRelations(household, namedPeople(db)));
   if (!hh.hasCook && h.cook_name) hh.cookName = h.cook_name;
   const slots = listSlots(db), rules = listRules(db);
   const people = db.select().from(people_t).where(eq(people_t.active, 1)).all();

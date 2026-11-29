@@ -1,16 +1,31 @@
 // A standing note in the plan ("Appa: less salt"): its words as the family's, without the words that say nothing, and the
 // needs it says, so one person's need is said once whether a profile or the family's own words hold it.
-import { NOTE_FILLER_TAILS, NOTE_FILLER_WORDS, NOTE_NEEDS, NOTE_WORDS_MAX, PLATE_HINTS } from "./db/constants";
+import { NOTE_FILLER_TAILS, NOTE_FILLER_WORDS, NOTE_LEAD, NOTE_NEEDS, NOTE_SHORTER, NOTE_WORDS_MAX, PLATE_HINTS } from "./db/constants";
 import { foodWordsIn, targetText } from "./targets";
 import type { Rule } from "./slotStore";
 
-/** A note's words with the family's filler left out ("less spicy obviously": "less spicy"; "more ghee and all that": "more ghee"). */
+/** A note's words with the family's filler left out ("less spicy obviously": "less spicy"; "more ghee and all that": "more ghee"),
+ *  and the way their sentence begins ("we generally put a little bit of extra ghee on her chapati": "a little extra ghee on her
+ *  chapati"). */
 export function noteText(words: string): string {
-  const kept = words.trim().split(/\s+/).filter((w) => !NOTE_FILLER_WORDS.includes(w.toLowerCase().replace(/[^a-z]/g, "")));
-  let text = kept.join(" ").replace(/[\s,;.]+$/, "");
+  const bare = (w: string) => w.toLowerCase().replace(/[^a-z]/g, "");
+  const kept = words.trim().split(/\s+/).filter((w) => !NOTE_FILLER_WORDS.includes(bare(w)));
+  let lead = 0;
+  if (NOTE_LEAD.who.includes(bare(kept[0] ?? ""))) {
+    let j = 1;
+    while (j < kept.length && NOTE_LEAD.often.includes(bare(kept[j]))) j++;
+    // Only when what is left names a food: "we make a little bit at home" says nothing without its start.
+    if (j < kept.length - 1 && NOTE_LEAD.does.includes(bare(kept[j])) && foodWordsIn(kept.slice(j + 1).join(" ")).length) lead = j + 1;
+  }
+  let text = kept.slice(lead).join(" ").replace(/^[\s,;.]+|[\s,;.]+$/g, "");
+  for (const [long, short] of NOTE_SHORTER) text = text.replace(new RegExp(`\\b${long}\\b`, "gi"), short);
   for (const tail of NOTE_FILLER_TAILS) if (text.toLowerCase().endsWith(` ${tail}`)) text = text.slice(0, -tail.length - 1).replace(/[\s,;.]+$/, "");
   return text;
 }
+
+/** Is a note one person's portion on their plate, an amount of a food said with it ("a little extra ghee on her chapati",
+ *  "two phulkas"): no dish to plan, never a question. */
+export const portionNote = (words: string): boolean => needsOf({ what: "note", hard: false, who: null, slots: null, items: null, targets: null, quote: words } as Rule).some((n) => n.foods.length > 0);
 
 const wordsOf = (text: string): string[] => text.toLowerCase().split(/[^a-z]+/).filter(Boolean);
 
@@ -41,9 +56,10 @@ const needOf = (text: string): string | null => noteNeeds(text)[0] ?? HINTS.find
 function partsOf(r: Rule): NotePart[] {
   let text = unnamed(r);
   if (!r.source) return text.split(/\s+/).length > NOTE_WORDS_MAX ? [] : text.split(/\s*[,;]\s*/).map(noteText).filter(Boolean).map((t) => ({ text: t, need: needOf(t), own: true }));
-  const out: NotePart[] = [];
-  for (const h of HINTS) if (` ${text.toLowerCase()} `.includes(` ${h.text.toLowerCase()}`)) { out.push({ text: h.text, need: h.need, own: false }); text = text.replace(h.text, ""); }
-  return [...out, ...text.split(/\s*,\s*/).map(noteText).filter(Boolean).map((t) => ({ text: t, need: noteNeeds(t)[0] ?? null, own: false }))];
+  // The longest hint first (one may hold another), said in the order the note has them.
+  const out: (NotePart & { at: number })[] = [];
+  for (const h of HINTS) { const at = ` ${text.toLowerCase()} `.indexOf(` ${h.text.toLowerCase()}`); if (at >= 0) { out.push({ text: h.text, need: h.need, own: false, at }); text = text.replace(h.text, " ".repeat(h.text.length)); } }
+  return [...out.sort((a, b) => a.at - b.at).map(({ at: _at, ...p }) => p), ...text.split(/\s*,\s*/).map(noteText).filter(Boolean).map((t) => ({ text: t, need: noteNeeds(t)[0] ?? null, own: false }))];
 }
 /** One part per need: the family's own words when they name a food (more to go on than the hint), else the profile's; a part
  *  without a need once by its words, and never one whose words another part says whole. */
@@ -127,7 +143,7 @@ function eachFoodOnce(needs: MealNeed[]): MealNeed[] {
  *  people who need the same, each need once in the family's words where they said more than the profile ("Yogesh and Kritika:
  *  extra protein like paneer or dal on the side"), a need the house holds never again for one person, filler and chat
  *  sentences left out, names as names ("appa" is Appa); a note kept to some meals is said on their lines (mealAside). */
-export function standingLines(rules: Rule[]): string[] {
+export function standingLines(rules: Rule[], people: readonly string[] = []): string[] {
   const notes = rules.filter((r) => r.what === "note" && !r.hard && !keptToMeals(r));
   const whos: string[] = [];
   const parts = new Map<string, NotePart[]>();
@@ -148,5 +164,10 @@ export function standingLines(rules: Rule[]): string[] {
     if (who) line.names.push(capital(who));
     lines.set(k, line);
   }
-  return [...lines.values()].map((l) => (l.names.length ? `${andNames(l.names)}: ${l.text}` : l.text));
+  // Each person's or group's line first, the house's last (owner, 29 Nov: "Yogesh and Kritika: less oil, extra protein. Evaani: a
+  // little extra ghee on her chapati. Medium spice.").
+  // The people's lines in the order the family's people are saved (`people`), else as said.
+  const rank = (l: { names: string[] }) => Math.min(...l.names.map((n) => { const i = people.findIndex((p) => p.toLowerCase() === n.toLowerCase()); return i < 0 ? people.length : i; }));
+  const all = [...lines.values()];
+  return [...all.filter((l) => l.names.length).sort((a, b) => rank(a) - rank(b)), ...all.filter((l) => !l.names.length)].map((l) => (l.names.length ? `${andNames(l.names)}: ${l.text}` : capital(l.text)));
 }

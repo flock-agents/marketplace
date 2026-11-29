@@ -369,7 +369,7 @@ describe("All week", () => {
   it("holds the standing notes and a fast said on many days, never a dish's own note (run y: \"All week: ...; no cashew nuts for Agastya\")", () => {
     const days = ["Tuesday", "Wednesday", "Thursday"].map((label) => ({ label, meals: [{ slot: "Breakfast", skip: null, note: "Appa fasts", dishes: [{ name: "Idli", note: "no cashews for Agastya" }] }] }));
     const msg = setupPlanMessage({ days, standing: ["Appa: less salt"], unmet: [], new_dishes: [], question: null, link: "/w" });
-    expect(msg).toContain("All week: Appa: less salt; Appa fasts");
+    expect(msg).toContain("All week: Appa: less salt. Appa fasts");
     expect(msg.split("Idli (no cashews for Agastya)").length - 1).toBe(3);
     expect(msg).not.toMatch(/All week:.*cashews/);
   });

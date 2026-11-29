@@ -3,9 +3,11 @@
 // point at their source (`source` "profile:<who>:<field>"), rebuilt whenever a profile changes. A model never writes a rule
 // row for a diet, an allergy or a taste. Every saved fact carries `said`: who said it, when, from where, and whether it is
 // confirmed (something the Butler knew from memory is not, until the family says it).
-import { asc, eq, like } from "drizzle-orm";
-import { cooks as cooks_t, people as people_t, profiles as profiles_t, rules as rules_t, stays as stays_t } from "./db/schema";
-import { ALLERGY_SEVERITIES, DIETS, DIET_FORBIDS, HEALTH, HEALTH_SHOULD, PLATE_HINTS, PORTION_FORMS, SPICES, type AllergySeverity, type Diet, type SaidSource } from "./db/constants";
+import { and, asc, eq, isNull, like } from "drizzle-orm";
+import { cooks as cooks_t, house as house_t, library as library_t, people as people_t, profiles as profiles_t, rules as rules_t, slot_days as slot_days_t, slot_dishes as slot_dishes_t, slots as slots_t,
+  stays as stays_t } from "./db/schema";
+import { ALLERGY_SEVERITIES, DIETS, DIET_FORBIDS, HEALTH, HEALTH_SHOULD, LIGHT_GOALS, NOTE_WORDS_MAX, PLATE_HINTS, PORTION_FORMS, SPICES, type AllergySeverity, type Diet, type SaidSource } from "./db/constants";
+import { isOneRelation, isRelationWord, relationPerson } from "./relations";
 import { CATALOG } from "./kinds";
 import { resolveTarget, resolveTargets, type RuleTarget } from "./targets";
 import { addRule, type Change, type RuleInput } from "./slotStore";
@@ -87,7 +89,9 @@ export function checkProfile(p: Record<string, unknown>): Checked {
   if (p.spice !== undefined) out.spice = (SPICES as readonly unknown[]).includes(p.spice) ? p.spice as DietProfile["spice"] : null;
   if (p.portion_form !== undefined) out.portion_form = (PORTION_FORMS as readonly unknown[]).includes(p.portion_form) ? p.portion_form as DietProfile["portion_form"] : null;
   if (p.separate_plate !== undefined) out.separate_plate = p.separate_plate === true;
-  const own = typeof p.words === "string" && p.words.trim() ? [p.words.trim()] : [];
+  // Their words in a few words each: a sentence of the chat copied whole is no profile's words (owner, 29 Nov: two replies about
+  // how often they have rice and pasta were kept as the house's words).
+  const own = typeof p.words === "string" ? p.words.split(/\s*;\s*/).filter((w) => w && w.split(/\s+/).length <= NOTE_WORDS_MAX) : [];
   if (p.words !== undefined || words.length || musts.length) out.words = [...own, ...words, ...musts].join("; ") || null;
   return { profile: out, words, musts };
 }
@@ -149,7 +153,8 @@ export function setNever(tx: Db, who: string, never: string[], by: string, chang
  *  word ("house", "the family", "we") is no person: nothing is saved and the answer is null. */
 export function savePerson(tx: Db, p: { name: string; label?: string | null; home?: "usually" | "visits"; relationship?: string | null; group?: string | null; age?: number | null; said?: Said | null },
   by: string, changes: Change[]): string | null {
-  if (!p.name.trim() || isHouseWord(p.name)) return null;
+  // A relation's word ("kid", "spouse") is no one's name: the person it is has their own (relations.ts).
+  if (!p.name.trim() || isHouseWord(p.name) || isOneRelation(p.name)) return null;
   const all = tx.select().from(people_t).all();
   const had = all.find((x) => same(x.name, p.name) || (!!x.label && same(x.label, p.name)) || (!!p.label && (same(x.name, p.label) || (!!x.label && same(x.label, p.label)))));
   const set = Object.fromEntries(Object.entries({ label: p.label, relationship: p.relationship, group: p.group, age: p.age,
@@ -168,6 +173,97 @@ export function savePerson(tx: Db, p: { name: string; label?: string | null; hom
   changes.push(["people", row.id, "insert", by]);
   rederive(tx, by, changes);
   return row.name;
+}
+
+/** The people saved, as relations.ts reads them (the relation rows left out). */
+export const namedPeople = (tx: Db) => tx.select().from(people_t).all().filter((p) => p.active !== 0 && !isRelationWord(p.name))
+  .map((p) => ({ name: p.name, relationship: p.relationship, group: p.group, age: p.age }));
+/** The person a name a read wrote is: a relation's word ("kid") is the one named person it is, else none (null); any other name
+ *  as given. */
+export function whoIs(tx: Db, name: string): string | null {
+  if (!isOneRelation(name)) return name;
+  return relationPerson(name, namedPeople(tx));
+}
+
+/** A person's name corrected ("Evaani is her name, not Ivani", owner 29 Nov): the one person renamed everywhere their name is
+ *  kept (people, profiles, rules, meals of theirs and who they are for, planned meals, stays, roles, the setup's state), never a
+ *  second person. A row saved under the new name already (a read that made her twice) is folded into the old one first. Null
+ *  when no one has the old name. */
+export function renamePerson(tx: Db, from: string, to: string, by: string, changes: Change[]): string | null {
+  const all = tx.select().from(people_t).all();
+  const had = all.find((x) => same(x.name, from) && x.active !== 0);
+  if (!had || same(from, to)) return null;
+  const twin = all.find((x) => x !== had && same(x.name, to));
+  if (twin) { tx.delete(people_t).where(eq(people_t.id, twin.id)).run(); changes.push(["people", twin.id, "delete", by]); }
+  const name = to.trim();
+  const swap = (xs: unknown) => (Array.isArray(xs) ? xs.map((x) => (typeof x === "string" && same(x, from) ? name : x)) : xs);
+  const swapJson = (json: string | null) => { const v = obj<unknown>(json); return Array.isArray(v) ? JSON.stringify(swap(v)) : json; };
+  /** "Ivani's dinner" is "Evaani's dinner". */
+  const owned = (slot: string) => (["'s ", "’s "].some((x) => slot.toLowerCase().startsWith(`${from.toLowerCase()}${x}`)) ? `${name}${slot.slice(from.length)}` : slot);
+  tx.update(people_t).set({ name, updated_at: now(), updated_by: by }).where(eq(people_t.id, had.id)).run();
+  changes.push(["people", had.id, "update", by]);
+  if (twin) tx.delete(profiles_t).where(eq(profiles_t.who, name)).run();
+  tx.update(profiles_t).set({ who: name }).where(eq(profiles_t.who, had.name)).run();
+  for (const r of tx.select().from(rules_t).all()) {
+    const set = { who: r.who && same(r.who, from) ? name : r.who, when_present: swapJson(r.when_present),
+      slots: (() => { const v = obj<string[]>(r.slots); return Array.isArray(v) ? JSON.stringify(v.map(owned)) : r.slots; })() };
+    if (set.who !== r.who || set.when_present !== r.when_present || set.slots !== r.slots) { tx.update(rules_t).set(set).where(eq(rules_t.id, r.id)).run(); changes.push(["rules", r.id, "update", by]); }
+  }
+  for (const s of tx.select().from(slots_t).all()) {
+    const set = { name: owned(s.name), usual_people: swapJson(s.usual_people) };
+    if (set.name === s.name && set.usual_people === s.usual_people) continue;
+    tx.update(slots_t).set(set).where(eq(slots_t.id, s.id)).run();
+    changes.push(["slots", s.id, "update", by]);
+    if (set.name !== s.name) {
+      tx.update(slot_days_t).set({ slot: set.name }).where(eq(slot_days_t.slot, s.name)).run();
+      tx.update(library_t).set({ slot: set.name }).where(eq(library_t.slot, s.name)).run();
+    }
+  }
+  for (const d of tx.select().from(slot_days_t).all()) {
+    const people = swapJson(d.people);
+    if (people !== d.people) tx.update(slot_days_t).set({ people }).where(eq(slot_days_t.id, d.id)).run();
+  }
+  for (const x of tx.select().from(slot_dishes_t).all()) {
+    const set = { not_for: swapJson(x.not_for), for_people: swapJson(x.for_people) };
+    if (set.not_for !== x.not_for || set.for_people !== x.for_people) tx.update(slot_dishes_t).set(set).where(eq(slot_dishes_t.id, x.id)).run();
+  }
+  for (const st of tx.select().from(stays_t).all()) {
+    const who = swapJson(st.who);
+    if (who && who !== st.who) tx.update(stays_t).set({ who }).where(eq(stays_t.id, st.id)).run();
+  }
+  for (const h of tx.select().from(house_t).all()) {
+    const roles = obj<Record<string, unknown>>(h.roles), state = obj<Record<string, unknown>>(h.setup_state);
+    const person = (xs: unknown) => (Array.isArray(xs) ? xs.map((x) => (x && typeof x === "object" && typeof (x as any).person === "string" && same((x as any).person, from) ? { ...x, person: name } : x)) : xs);
+    const set: Record<string, string> = {};
+    if (roles) set.roles = JSON.stringify(Object.fromEntries(Object.entries(roles).map(([k, v]) => [k, swap(v)])));
+    if (state) set.setup_state = JSON.stringify({ ...state, weekday_lunch: person(state.weekday_lunch), family_cooks: person(state.family_cooks), lunch_unclear: swap(state.lunch_unclear) });
+    if (Object.keys(set).length) tx.update(house_t).set(set).where(eq(house_t.id, h.id)).run();
+  }
+  rederive(tx, by, changes);
+  return name;
+}
+
+/** The planner's people saved from a relation's word of the household facts before such rows were known for what they are (a
+ *  staging Home kept "spouse", "kid", "parents", "siblings" and "friends" at every meal): each leaves, silently (owner, 29 Nov:
+ *  a cleanup tells the family nothing), its profile and rules going to the person it is when one is clear. The names left. */
+export function foldRelations(tx: Db, by: string, changes: Change[]): string[] {
+  // Flock's rows only: a relation's word as both name and relationship, no label (a visit of "Parents" the family named stays).
+  const rows = tx.select().from(people_t).all().filter((p) => p.active !== 0 && !p.label && isRelationWord(p.name) && !!p.relationship && same(p.relationship, p.name));
+  if (!rows.length) return [];
+  for (const r of rows) {
+    const to = relationPerson(r.name, namedPeople(tx));
+    if (to) {
+      if (!getProfile(tx, to)) tx.update(profiles_t).set({ who: to }).where(eq(profiles_t.who, r.name)).run();
+      if (typeof r.age === "number") tx.update(people_t).set({ age: r.age }).where(and(eq(people_t.name, to), isNull(people_t.age))).run();
+      for (const x of tx.select().from(rules_t).where(eq(rules_t.who, r.name)).all()) tx.update(rules_t).set({ who: to }).where(eq(rules_t.id, x.id)).run();
+    }
+    tx.delete(profiles_t).where(eq(profiles_t.who, r.name)).run();
+    for (const x of tx.delete(rules_t).where(and(eq(rules_t.who, r.name), isNull(rules_t.source))).returning().all()) changes.push(["rules", x.id, "delete", by]);
+    tx.update(people_t).set({ active: 0, updated_at: now(), updated_by: by }).where(eq(people_t.id, r.id)).run();
+    changes.push(["people", r.id, "update", by]);
+  }
+  rederive(tx, by, changes);
+  return rows.map((r) => r.name);
 }
 
 // ── Stays ──
@@ -278,7 +374,9 @@ export function deriveRules(profiles: DietProfile[], eaters: Eater[]): RuleInput
     const noDairy = DIET_FORBIDS[(p.diet ?? (who ? house.diet : null)) ?? "non_veg"].includes("dairy") || (p.health ?? []).some((h) => HEALTH[h]?.includes("dairy"))
       || (p.allergies ?? []).some((a) => a.tag === "dairy");
     const hint = (x: string) => { const h = PLATE_HINTS[x]; return h ? (noDairy && h.noDairy) || h.hint : x.replace(/_/g, " "); };
-    const note = uniq([...(p.health ?? []).filter((h) => !(HEALTH[h] ?? []).length).map(hint), ...(p.goals ?? []).map(hint),
+    // What to keep down before what to add ("less oil, extra protein").
+    const goals = [...(p.goals ?? [])].sort((a, b) => Number(!LIGHT_GOALS.includes(a)) - Number(!LIGHT_GOALS.includes(b)));
+    const note = uniq([...(p.health ?? []).filter((h) => !(HEALTH[h] ?? []).length).map(hint), ...goals.map(hint),
       p.spice ? `${p.spice} spice` : "", p.separate_plate ? "cooked for separately" : "", p.portion_form ? PORTION_WORDS[p.portion_form] : ""].filter(Boolean));
     if (note.length) out.push({ ...base(who, p, "notes"), hard: false, strength: "should", what: "note", quote: `${who ?? "Everyone"}: ${note.join(", ")}` } as RuleInput);
   }
