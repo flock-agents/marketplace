@@ -5,6 +5,7 @@ import { boot } from "./testkit";
 import { commit, listRules, upsertLibrary, upsertSlot } from "./slotStore";
 import { saveProfile } from "./profiles";
 import { DISHES_ASK } from "./setup";
+import { openAsks } from "./updateState";
 import type { ModelRequest, ModelResult } from "./model";
 
 const NOW = () => new Date(2026, 10, 27, 10, 0);
@@ -37,14 +38,16 @@ function fake(a: Answers) {
 const chat = (...lines: [string, string, string][]) => lines.map(([id, who, text]) => ({ id, who, text }));
 
 describe("update during setup", () => {
-  it("only a name said: saved holds nothing (no default people, cook or meals), the dishes question is in confirm (real run, 27 Nov)", async () => {
+  it("only a name said: saved holds nothing (no default people, cook or meals), the dishes question is kept for the confirm step (real run, 27 Nov)", async () => {
     const f = fake({ reader: { dishes: { library: [] } } });
     const k = await boot({ model: f.model, now: NOW, household: async () => ({ "household.people": [{ name: "Shiva", relation: "self", group: "adult" }] }) });
     const r = await k.op("update", { chat: chat(["m1", "Butler", "Should I call you Shiva?"], ["m2", "Shiva", "Yeah Shiva is fine. Let's start with meals planning"]) });
     expect(r.ok).toBe(true);
     expect(r.not_read_yet).toBeUndefined();
     expect(r.saved).toEqual([]);
-    expect(r.confirm).toEqual([DISHES_ASK]);
+    // During setup the questions wait for its confirm step (spec 2026-11-29): kept, never in confirm.
+    expect(r.confirm).toEqual([]);
+    expect(openAsks(k.kit.db).map((a) => [a.kind, a.text])).toEqual([["fallback", DISHES_ASK]]);
   });
 
   it("a cook said is saved; questions stay out of saved", async () => {
@@ -118,7 +121,8 @@ describe("update during setup", () => {
     const f = fake({ profile: () => ({ ...NONE, profiles: [{ who: "Yogesh", allergies: [{ tag: "dust", severity: "mild" }], quote: "I'm allergic to dust" }] }) });
     const k = await boot({ model: f.model, now: NOW, household: async () => HOUSEHOLD });
     const r = await k.op("update", { updates: [{ who: "Yogesh", words: "I'm allergic to dust", source: "memory" }] });
-    expect(r.confirm.some((q: string) => q.includes("allergy to dust"))).toBe(true);
+    expect(r.confirm).toEqual([]);
+    expect(openAsks(k.kit.db).some((a) => a.kind === "health" && a.text.includes("allergy to dust"))).toBe(true);
     expect(listRules(k.kit.db).filter((x) => x.allergy)).toEqual([]);
     const s = (await k.owner("GET", "/api/setup/checklist")).body;
     expect(s.coverage.find((c: any) => c.id === "differently").covered).toBeNull();

@@ -22,7 +22,7 @@ import { house as house_t, library as library_t, people as people_t, rules as ru
 import { addDays, mondayOf, todayStr, weekdayLong, weekdayOf } from "./dates";
 import { getHouse, isObject, list, refuse, writeRoutes, type Db, type Emit } from "./family";
 import { READ_MAX_TOKENS, type ModelCall, type ModelRequest, type ModelResult, type ModelTask } from "./model";
-import { namedIn, plainWords, whoAsked } from "./setup";
+import { namedIn, placePerson, plainWords, renamePerson, whoAsked, withNamed } from "./setup";
 import { done, readSnapshot, setupStatus, FIRST_PLAN_DAYS, type Missing } from "./setupStatus";
 import { addRule, commit, getSlot, listLibrary, listRules, listSlotDays, listSlots, upsertLibrary, upsertSlot, type Change, type Rule, type Slot, type SlotDay } from "./slotStore";
 import { isItemsPart, isKindPart, matchDish, norm, suggestable, type MealTemplate, type TemplatePart } from "./kinds";
@@ -37,7 +37,7 @@ import { swappedPlate } from "./feedback";
 import { noteFoods, noteNeeds, noteText } from "./notes";
 import { changeMessage, joinChanges, weekLink, type ChangeText } from "./messages";
 import { getRoles, rolesOfRead, rolesSaid, saveRoles } from "./roles";
-import { patchUpdateState, updateState, type ChatLine, type Gap, type Held, type UpdateState } from "./updateState";
+import { askKey, closeAsked, closeAsks, markAsked, openAsks, patchUpdateState, recordAsks, updateState, type ChatLine, type Gap, type Held, type NewAsk, type UpdateState } from "./updateState";
 import { PLATE_HINTS, type SaidSource } from "./db/constants";
 import { STYLE_PROPS, STYLE_READ, styleChange, styleSaid } from "./score/feedback";
 import { applyProfileChanges } from "./score/profileStore";
@@ -59,7 +59,7 @@ const BUTLERS = ["butler", "assistant", "flock", "q"];
 
 const PROFILE_SCHEMA = {
   type: "object", required: ["people", "profiles", "stays", "cooks", "plates", "dated"], properties: {
-    people: { type: "array", items: { type: "object", required: ["name", "quote"], properties: { name: { type: "string" }, label: { type: "string" },
+    people: { type: "array", items: { type: "object", required: ["name", "quote"], properties: { name: { type: "string" }, label: { type: "string" }, household_person: { type: "string" },
       home: { type: "string", enum: ["usually", "visits"] }, relationship: { type: "string" }, group: { type: "string", enum: ["child", "adult", "elder"] }, age: { type: "number" }, quote: { type: "string" } } } },
     profiles: { type: "array", items: { type: "object", required: ["who", "quote"], properties: { who: { type: "string" },
       diet: { type: "string", enum: ["veg", "veg_egg", "non_veg", "jain", "satvik", "vegan"] }, may: { type: "array", items: { type: "string" } },
@@ -83,7 +83,7 @@ const PROFILE_SCHEMA = {
   },
 };
 export const PROFILE_SYSTEM = `You read the new lines of an Indian family's chat with their meal planner and write down, as JSON, only what these lines say about:
-- people: who eats at home (home "usually") or visits (home "visits"), with their age in years when said (a baby of 9 months: 0.75); a group named before their names ("Parents", "my in-laws") is one person with that label as name and label.
+- people: who eats at home (home "usually") or visits (home "visits"), with their age in years when said (a baby of 9 months: 0.75); a group named before their names ("Parents", "my in-laws") is one person with that label as name and label. household_people may hold a role in place of a name ("spouse", "kid", "parents"): a name said for that person ("my wife Kavu", the one child named, "my dad" for "parents") gives household_person, the role's entry as listed. A name in a garbled or unclear line, said of no one (a voice note's stray word), is no person: leave it out.
 - profiles: the household's own (who "house") and each person's differences: diet (veg: no meat, fish or eggs; veg_egg: eats eggs, no meat or fish; non_veg; jain; satvik; vegan), may (what a person eats despite the diet, like "egg"), never (foods never on their plate at any meal; the house's: never cooked; a food kept off one meal only, like a nut-free school tiffin, is no never), allergies (each a food with severity severe or mild), health (diabetic, lactose_free, gluten_free, low_salt, low_oil, renal, high_bp, pregnant, breastfeeding), goals (high_protein, low_carb, high_calorie, weight_loss...), spice, likes, dislikes, separate_plate (always cooked for apart), portion_form (puree, mashed, soft, cut_small, for a baby or an elder), words (what fits nothing else).
 - stays: visitors at home from a date to a date (YYYY-MM-DD), and the meals, if said.
 - cooks: each one who cooks (a name only when said), their visits (days, time HH:MM, meals) and the dishes they make.
@@ -166,7 +166,7 @@ function linesOf(b: Record<string, unknown>): Line[] {
 
 // ── Saving the profile read ──
 
-type Saving = { saved: string[]; confirm: string[]; held: Held[]; mustsOpen: string[]; changed: string[] };
+type Saving = { saved: string[]; confirm: string[]; held: Held[]; mustsOpen: string[]; changed: string[]; renamed?: string[] };
 /** The line an item's quote is from (else the first family line). */
 const lineFor = (lines: Line[], quote: string): Line | undefined => {
   const q = plainWords(quote);
@@ -190,18 +190,33 @@ export function profileLine(p: DietProfile): string {
 const dateText = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
 
 /** Write what the profile read found. After setup a change to a must that the family has not confirmed is held with one question. */
-function saveRead(tx: Db, json: unknown, lines: Line[], o: { after: boolean; by: string; changes: Change[]; today: string }): Saving {
+function saveRead(tx: Db, json: unknown, lines: Line[], o: { after: boolean; by: string; changes: Change[]; today: string; chat?: string[] }): Saving {
   const out: Saving = { saved: [], confirm: [], held: [], mustsOpen: [], changed: [] };
   const j = isObject(json) ? json : {};
   const items = (k: string) => (Array.isArray(j[k]) ? (j[k] as unknown[]).filter(isObject) : []);
+  // Each name a read writes, placed among the saved people (spec 2026-11-29 B3): a waitlist placeholder takes the name said
+  // for it ("spouse" is Ankita), another spelling is the same person, and a name nothing places is asked about, never saved.
+  const chat = [...(o.chat ?? []), ...lines.filter((l) => !l.q).map((l) => l.text)];
+  const placed = (name: string, info: Record<string, unknown> = {}): { name: string; isNew: boolean } | null => {
+    if (isHouseWord(name)) return { name, isNew: false };
+    const r = placePerson(tx, { name, household_person: str(info.household_person) || null, relationship: str(info.relationship) || null, group: str(info.group) || null,
+      age: typeof info.age === "number" ? info.age : null, label: str(info.label) || null, home: str(info.home) || null }, chat);
+    if ("ask" in r) { out.confirm.push(r.ask); return null; }
+    if ("rename" in r && r.rename) { renamePerson(tx, r.rename.from, r.to, o.by, o.changes); out.renamed = [...(out.renamed ?? []), r.to]; }
+    return "new" in r ? { name, isNew: true } : { name: r.to, isNew: false };
+  };
   for (const p of items("people")) {
-    const name = str(p.name);
-    if (!name) continue;
+    const name0 = str(p.name);
+    if (!name0) continue;
+    const at = placed(name0, p);
+    if (!at) continue;
+    const name = at.name;
     savePerson(tx, { name, label: str(p.label) || null, ...(typeof p.age === "number" ? { age: p.age } : {}), ...(p.home === "usually" || p.home === "visits" ? { home: p.home } : {}),
       ...(str(p.relationship) ? { relationship: str(p.relationship) } : {}), ...(str(p.group) ? { group: str(p.group) } : {}), said: saidFor(lines, str(p.quote)) }, o.by, o.changes);
   }
   for (const p of items("profiles")) {
     const c = checkProfile(p);
+    if (!same(c.profile.who, HOUSE)) { const at = placed(c.profile.who); if (!at) continue; c.profile.who = at.name; }
     const said = saidFor(lines, str(p.quote));
     for (const m of c.musts) { out.mustsOpen.push(`${c.profile.who}: ${m}`); out.confirm.push(`${same(c.profile.who, HOUSE) ? "At home" : c.profile.who}, ${m}: which foods does that keep off the plate?`); }
     if (!same(c.profile.who, HOUSE)) savePerson(tx, { name: c.profile.who }, o.by, o.changes);
@@ -238,7 +253,9 @@ function saveRead(tx: Db, json: unknown, lines: Line[], o: { after: boolean; by:
   for (const d of items("dated")) {
     const avoid = strs(d.avoid), occasion = str(d.occasion) || null, from = DATE.test(str(d.from)) ? str(d.from) : null, to = DATE.test(str(d.to)) ? str(d.to) : from;
     if (!avoid.length) continue;
-    const who = (str(d.who) && savePerson(tx, { name: str(d.who) }, o.by, o.changes)) || null;
+    const at = str(d.who) ? placed(str(d.who)) : null;
+    if (str(d.who) && !at) continue;
+    const who = (at && savePerson(tx, { name: at.name }, o.by, o.changes)) || null;
     const targets: RuleTarget[] = uniq(avoid.flatMap(resolveTargets).map((t) => JSON.stringify(t))).map((t) => JSON.parse(t));
     const present = presentFor(tx, occasion, from, to);
     if (present.length) {
@@ -416,7 +433,8 @@ export const FEEDBACK_NOT_READ_SAY = "Not read yet, nothing is lost. Tell them i
 
 const planned = (db: Db): boolean => !!db.select({ id: slot_days.id }).from(slot_days).where(isNotNull(slot_days.date)).limit(1).get();
 
-const householdOf = async (deps: UpdateDeps): Promise<unknown> => (deps.household ? await deps.household().catch(() => null) : null);
+/** Flock's household facts, with each waitlist placeholder the planner has named read by its name (setup.ts withNamed). */
+const householdOf = async (deps: UpdateDeps): Promise<unknown> => withNamed(deps.household ? await deps.household().catch(() => null) : null, deps.db);
 async function statusGaps(deps: UpdateDeps): Promise<Gap[]> {
   return setupStatus(readSnapshot(deps.db, await householdOf(deps)), todayStr(deps.now())).gaps;
 }
@@ -481,6 +499,31 @@ async function replanChanged(deps: UpdateDeps, today: string, was: Before): Prom
 const replanned = (a: UpdateAnswer, r: Replanned | null): UpdateAnswer => (r ? { ...a, meals: r.replanned, ...(r.message ? { message: r.message } : {}), ...(r.change ? { change: r.change } : {}),
   ...(r.say ? { changed: [...a.changed, r.say] } : {}), ...(r.send_to ? { send_to: r.send_to } : {}) } : a);
 
+/** Update's own questions as kept (updateState.ts), each with its kind and a key naming what it is about. */
+export function updateAsk(text: string): NewAsk {
+  let x: RegExpExecArray | null;
+  const ask = (kind: NewAsk["kind"], subject: string): NewAsk => ({ key: askKey(kind, subject), text, kind });
+  if ((x = /^Who is (.+)\? I don't have them among the people at home\.$/.exec(text))) return ask("who", x[1]);
+  if ((x = /^(.+?), (.+): which foods does that keep off the plate\?$/.exec(text))) return ask("health", `${x[1]} ${x[2]}`);
+  if ((x = /^When (?:is|are) (.+?) coming, and until when\?$/.exec(text))) return ask("visit", x[1]);
+  if ((x = /^When is (.+?) this time\?/.exec(text))) return ask("visit", x[1]);
+  if (/^Which meal is that for: /.test(text)) return ask("fallback", text);
+  return ask("fallback", text);
+}
+const heldAsk = (x: Held): NewAsk => ({ key: `held:${x.id}`, text: x.ask, kind: "held" });
+/** The questions this pass hands out. Every question is kept once (updateState.ts): the held changes, while held; the others
+ *  never made again once kept. During setup none go out here: the setup's confirm step asks them (setupStatus.ts, spec
+ *  2026-11-29). After setup, the held changes first, then each open question not asked yet, marked asked as it goes. */
+function confirmOut(db: Db, o: { during: boolean; held: Held[]; dropped?: string[]; made?: string[] }): string[] {
+  recordAsks(db, [...o.held.map(heldAsk), ...(o.made ?? []).map(updateAsk)]);
+  if (o.dropped?.length) closeAsks(db, o.dropped.map((id) => `held:${id}`));
+  if (o.during) return [];
+  const open = openAsks(db);
+  const out = [...open.filter((a) => a.kind === "held"), ...open.filter((a) => a.kind !== "held" && !a.asked_at)].slice(0, ASK_MAX);
+  markAsked(db, out.filter((a) => a.kind !== "held").map((a) => a.key));
+  return uniq(out.map((a) => a.text));
+}
+
 export async function runUpdate(deps: UpdateDeps, b: Record<string, unknown>, by: string, headers: Record<string, string>): Promise<UpdateAnswer> {
   const { db } = deps;
   const today = todayStr(deps.now());
@@ -494,20 +537,23 @@ export async function runUpdate(deps: UpdateDeps, b: Record<string, unknown>, by
   const unread: Line[] = st.unread ?? [];
   const seen = (l: Line) => read.has(l.key) || (!l.q && read.has(wordsKey(l, !isUpdate(l))));
   const fresh = [...unread, ...given].filter((l, i, all) => !seen(l) && all.findIndex((x) => x.key === l.key || sentBothWays(x, l)) === i);
-  const ask = (more: string[]) => uniq([...(st.held ?? []).map((x) => x.ask), ...more]).slice(0, ASK_MAX);
+  const household = await householdOf(deps);
+  const status0 = setupStatus(readSnapshot(db, household), today);
+  // Setup's question rounds (before the first plan): its confirm step asks; once a plan is out, update asks as it always did.
+  const during = status0.stage !== "done" && !planned(db);
   if (!fresh.some((l) => !l.q)) {
     // Nothing new from the family: no read, the questions as they are.
     if (fresh.length) savePass(db, h.id, { read: fresh, chat: fresh }, by);
-    return { ok: true, saved: [], gaps: await statusGaps(deps), confirm: ask([]), changed: [] };
+    return { ok: true, saved: [], gaps: await statusGaps(deps), confirm: confirmOut(db, { during, held: st.held ?? [] }), changed: [] };
   }
+  // A family reply: every question asked before it is closed, answered or not ("I already told you"): never asked again.
+  closeAsked(db, new Date().toISOString());
   const after = planned(db);
-  const household = await householdOf(deps);
-  const status0 = setupStatus(readSnapshot(db, household), today);
-  const task: ModelTask = status0.stage === "done" ? "update" : "setup";
+  const task: ModelTask = during ? "setup" : "update";
   const notRead = async (why: string): Promise<UpdateAnswer> => {
     log(`not read yet (${why}): ${fresh.length} lines kept for the next turn`);
     savePass(db, h.id, { unread: fresh }, by);
-    return { ok: true, not_read_yet: true, say: NOT_READ_SAY, saved: [], gaps: st.gaps ?? await statusGaps(deps), confirm: ask([]), changed: [] };
+    return { ok: true, not_read_yet: true, say: NOT_READ_SAY, saved: [], gaps: st.gaps ?? await statusGaps(deps), confirm: confirmOut(db, { during, held: st.held ?? [] }), changed: [] };
   };
   const was = before(db);
 
@@ -552,7 +598,8 @@ export async function runUpdate(deps: UpdateDeps, b: Record<string, unknown>, by
   const toChat = [...fresh.filter((l) => l.q), ...release];
   if (!release.length) {
     savePass(db, h.id, { read: fresh, chat: fresh.filter((l) => l.q), consumed: fresh, held: heldNow() }, by);
-    const answer: UpdateAnswer = { ok: true, saved: [], gaps: await statusGaps(deps), confirm: uniq([...held.map((x) => x.ask), ...visits.confirm]).slice(0, ASK_MAX), changed: visits.changed };
+    const answer: UpdateAnswer = { ok: true, saved: [], gaps: await statusGaps(deps), changed: visits.changed,
+      confirm: confirmOut(db, { during, held, dropped: heldNow().drop, made: visits.confirm }) };
     return replanned(answer, visits.changed.length ? await replanChanged(deps, today, was) : null);
   }
 
@@ -573,7 +620,7 @@ export async function runUpdate(deps: UpdateDeps, b: Record<string, unknown>, by
 
   // 4. Saved, checked, and only the affected meals planned again.
   const saving = commit(db, deps.emit, (tx, ch) => {
-    const out = saveRead(tx, profile.json, release, { after, by, changes: ch, today });
+    const out = saveRead(tx, profile.json, release, { after, by, changes: ch, today, chat: (st.chat ?? []).filter((c) => c.who !== "Q").map((c) => c.text) });
     syncAges(tx, household);
     tidyReaderRows(tx, by, ch, (quote) => saidFor(release, quote));
     return out;
@@ -581,7 +628,8 @@ export async function runUpdate(deps: UpdateDeps, b: Record<string, unknown>, by
   // The people these lines named were saved by the profile read only now: what the setup reader dropped for them ("Appa is not
   // someone at home") is read once more with them known, while the read's time lasts; else the first read stands.
   const known = listPeopleBrief(db).map((p) => p.name);
-  if (whoAsked(strs(setup.body.asks)).some((n) => known.some((k) => same(k, n))) && readUntil - Date.now() >= REREAD_FLOOR_MS) {
+  // So too when a waitlist placeholder took a name just now ("kid" is Agastya): the setup read knew only the placeholder.
+  if ((whoAsked(strs(setup.body.asks)).some((n) => known.some((k) => same(k, n))) || saving.renamed?.length) && readUntil - Date.now() >= REREAD_FLOOR_MS) {
     log("setup reader: read again with the people just saved");
     const again = await setupRead(release.map((l) => l.text));
     if (again.ok) setup = again;
@@ -596,7 +644,8 @@ export async function runUpdate(deps: UpdateDeps, b: Record<string, unknown>, by
   const answered = closeAnswered(db, deps.emit, profile.json, status0.missing, household, by);
   held = [...held, ...saving.held];
   // `saved` is only what the family said (the setup's facts, never its defaults); a question goes in `confirm`, never `saved`.
-  const confirm = uniq([...held.map((x) => x.ask), ...visits.confirm, ...saving.confirm, ...strs(setup.body.asks)]).slice(0, ASK_MAX);
+  // The setup reader's questions are kept by apply_setup itself; update's own here.
+  const confirm = confirmOut(db, { during, held, dropped: (st.held ?? []).filter((x) => !held.includes(x)).map((x) => x.id), made: [...visits.confirm, ...saving.confirm] });
   const setupSaid = (setup.body.correction ? (setup.body.changed ?? []) : (setup.body.facts ?? []).flatMap((l: unknown) => String(l).split("\n")))
     .map(str).filter((l: string) => l && !setup.body.asks?.includes(l));
   let answer: UpdateAnswer = { ok: true, saved: after ? [] : uniq([...saving.saved, ...setupSaid, ...(rolesLine ? [rolesLine] : []), ...styleLines]), gaps: [], confirm,

@@ -31,3 +31,78 @@ export function patchUpdateState(db: Db, id: string, patch: (now: UpdateState) =
   const row = db.select({ update_state: house.update_state }).from(house).where(eq(house.id, id)).get();
   saveUpdateState(db, id, patch(updateState(row ?? { update_state: null })), by);
 }
+
+// ── The questions for the family (spec 2026-11-29 "Confirms"): each kept once, with a stable key, on house.setup_state.asks ──
+
+/** What a question is about: how the setup's confirm step ranks and words it. */
+export type AskKind = "box" | "who" | "word" | "plate" | "allergy" | "fast" | "health" | "visit" | "feedback" | "fallback" | "held";
+/** One question for the family. Open while it has no `closed_at`. `asked_at`: when it was handed out to be asked (markAsked);
+ *  a family reply after that closes it, whatever the reply says ("I already told you" too): it is never asked again. */
+export type OpenAsk = { key: string; text: string; kind: AskKind; asked_at?: string; closed_at?: string };
+/** A question as a reader makes it, before it is kept. */
+export type NewAsk = Pick<OpenAsk, "key" | "text" | "kind">;
+
+const ASK_KINDS: readonly AskKind[] = ["box", "who", "word", "plate", "allergy", "fast", "health", "visit", "feedback", "fallback", "held"];
+const plain = (s: string): string => s.toLowerCase().replace(/[’']/g, "").replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+/** The key of a question no reader gave one: its kind and its words. */
+export const askKey = (kind: AskKind, subject: string): string => `${kind}:${plain(subject)}`;
+
+/** The kept questions, read tolerantly: a question kept before keys (a plain string) is a fallback keyed by its words. */
+export function asksIn(v: unknown): OpenAsk[] {
+  if (!Array.isArray(v)) return [];
+  const out: OpenAsk[] = [];
+  for (const x of v) {
+    const a: OpenAsk | null = typeof x === "string" ? (x.trim() ? { key: askKey("fallback", x), text: x.trim(), kind: "fallback" } : null)
+      : x && typeof x === "object" && typeof (x as OpenAsk).key === "string" && typeof (x as OpenAsk).text === "string"
+        ? { key: (x as OpenAsk).key, text: (x as OpenAsk).text, kind: ASK_KINDS.includes((x as OpenAsk).kind) ? (x as OpenAsk).kind : "fallback",
+          ...(typeof (x as OpenAsk).asked_at === "string" ? { asked_at: (x as OpenAsk).asked_at } : {}),
+          ...(typeof (x as OpenAsk).closed_at === "string" ? { closed_at: (x as OpenAsk).closed_at } : {}) } : null;
+    if (a && !out.some((y) => y.key === a.key)) out.push(a);
+  }
+  return out;
+}
+const setupStateOf = (db: Db): { id: string; state: Record<string, unknown> } => {
+  const row = db.select({ id: house.id, setup_state: house.setup_state }).from(house).get();
+  if (!row) return { id: "", state: {} };
+  try { const v = JSON.parse(row.setup_state ?? "null"); return { id: row.id, state: v && typeof v === "object" && !Array.isArray(v) ? v : {} }; } catch { return { id: row.id, state: {} }; }
+};
+/** Every question kept, open and closed. */
+export const asksOf = (db: Db): OpenAsk[] => asksIn(setupStateOf(db).state.asks);
+/** The questions still open. */
+export const openAsks = (db: Db): OpenAsk[] => asksOf(db).filter((a) => !a.closed_at);
+/** The kept questions changed, read and written in one step on the state as it is now. */
+export function patchAsks(db: Db, patch: (now: OpenAsk[]) => OpenAsk[], by = "app"): OpenAsk[] {
+  const { id, state } = setupStateOf(db);
+  if (!id) return [];
+  const was = asksIn(state.asks), next = patch(was);
+  if (JSON.stringify(next) === JSON.stringify(state.asks ?? [])) return next;
+  db.update(house).set({ setup_state: JSON.stringify({ ...state, asks: next }), updated_at: new Date().toISOString(), updated_by: by }).where(eq(house.id, id)).run();
+  return next;
+}
+/** The new questions kept: a key kept before (open or closed) is never made again, so a closed question is never re-derived;
+ *  an open one not yet asked takes the newest words. `drop`: open questions not yet asked that this reader no longer finds
+ *  (their answer came some other way) are let go. */
+export function recordAsks(db: Db, asks: NewAsk[], opts: { drop?: (a: OpenAsk) => boolean; by?: string } = {}): OpenAsk[] {
+  return patchAsks(db, (now) => {
+    const given = new Map(asks.map((a) => [a.key, a]));
+    const kept = now.filter((a) => a.closed_at || a.asked_at || given.has(a.key) || !opts.drop?.(a))
+      .map((a) => (!a.closed_at && !a.asked_at && given.has(a.key) ? { ...a, text: given.get(a.key)!.text, kind: given.get(a.key)!.kind } : a));
+    for (const a of asks) if (!kept.some((x) => x.key === a.key)) kept.push({ key: a.key, text: a.text, kind: a.kind });
+    return kept;
+  }, opts.by);
+}
+/** The questions handed out to be asked now (the setup focus's confirm step; update's confirm after setup). */
+export function markAsked(db: Db, keys: string[], at: string = new Date().toISOString()): void {
+  const ks = new Set(keys);
+  patchAsks(db, (now) => now.map((a) => (ks.has(a.key) && !a.asked_at && !a.closed_at ? { ...a, asked_at: at } : a)));
+}
+/** A family reply came after these were asked: each asked question still open is closed (a held change closes only when its
+ *  answer releases it: update.ts). */
+export function closeAsked(db: Db, at: string = new Date().toISOString()): void {
+  patchAsks(db, (now) => now.map((a) => (a.asked_at && !a.closed_at && a.kind !== "held" && a.asked_at <= at ? { ...a, closed_at: at } : a)));
+}
+/** These questions closed now, asked or not (a held change released, a question answered some other way). */
+export function closeAsks(db: Db, keys: string[], at: string = new Date().toISOString()): void {
+  const ks = new Set(keys);
+  patchAsks(db, (now) => now.map((a) => (ks.has(a.key) && !a.closed_at ? { ...a, closed_at: at } : a)));
+}

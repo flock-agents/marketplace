@@ -373,7 +373,7 @@ export function readSnapshot(db: Db, household: unknown): Snapshot {
   ];
   const answered = list<string>(h.setup_answered), skipped = list<string>(h.setup_skipped);
   return { household: hh, facts, structured, mustsOpen: updateState(h).musts_open ?? [], undecided: undecidedPeople(db), roles, answered, skipped, heard, saved, apps: { named, connected: view.connected_apps, historyRead: Object.keys(view.history_synced).length > 0 },
-    childOwn, planned, feedback: feedbackSince(db, firstAt), asks: state.asks ?? [], plate: openPlate(db, slots, [...answered, ...skipped]) };
+    childOwn, planned, feedback: feedbackSince(db, firstAt), asks: (state.asks ?? []).map((a) => (typeof a === "string" ? a : a.text)) /* lane B shim: asks are OpenAsk[] now (updateState.ts); lane A rewrites this */, plate: openPlate(db, slots, [...answered, ...skipped]) };
 }
 
 // ── The route ──

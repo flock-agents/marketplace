@@ -4,7 +4,7 @@
 import { describe, it, expect } from "bun:test";
 import { boot } from "./testkit";
 import { saysNoEggs, bareOf, codePlace, cuisinesOf, regionalFor, kitchenLine, needsNamed, placeOf, wordOf, KINDS_SYSTEM, type Place } from "./setup";
-import { keptOften, swapItems } from "./setup";
+import { keptOften, swapItems, saysCookGone, saysDislike, sameNameSpelt, setupAsk, roleOf, whoAsk, allergyAsk, fastingAsk, kindsAsk, DISHES_ASK } from "./setup";
 import { dishKey } from "./dishText";
 import { checkRead, diffSetup, frequencyText, familyLines, familySentences, frequencyOf, householdOf, lunchLine, personOf, plainWords, quoteHasHowOften, readOf, resolveSlot,
   ruleSaid, saidByFamily, savedOf, transcriptLines, homeViolations, swapOnly, uncited, mergeDishes, kindsRead, kindsAsk, DISHES_ASK, SETUP_PARTS, SETUP_SYSTEM, CONTAINS_BATCH, daysOf, clockOf, itemWord, allergyAsk, answeredIn, mealOf, type Saved, type SetupRead, type ReadRule } from "./setup";
@@ -1853,22 +1853,22 @@ describe("setup checks what a read left out (H1-H3)", () => {
     expect(lines.some((l) => l.includes("still not written down") && l.includes(variant))).toBe(true);
     expect(Object.keys(lib(out.k)).filter((x) => /paneer|egg/i.test(x))).toEqual([]);
   });
-  it("applySetup asks for a sentence the re-read still leaves out (J6)", async () => {
+  it("a sentence the re-read still leaves out is never a question (spec 2026-11-29: no \"You said '…'\" asks)", async () => {
     const out = await run({ dishes: puriDishes(false), often: puriOften, kinds: ownKinds }, puriTranscript);
     expect(out.f.of("dishes")).toHaveLength(2);
-    expect(out.r.asks).toContain(`You said '${variant}': which meal is that, and what's the dish?`);
+    expect(out.r.asks.some((a: string) => a.startsWith("You said '"))).toBe(false);
+    expect(out.r.said).not.toContain("You said '");
     expect(Object.keys(lib(out.k)).filter((x) => /paneer|egg/i.test(x))).toEqual([]);
   });
-  it("a correction asks only for the unwritten sentences of its new replies (J6)", async () => {
+  it("a correction's unwritten sentences are re-read, never asked (J6, spec 2026-11-29)", async () => {
     const f = iFake({ dishes: puriDishes(false), often: puriOften, kinds: ownKinds });
     const k = await boot({ model: f.model });
     const first = await k.op("apply_setup", { household: I_HOUSEHOLD, transcript: puriTranscript });
-    expect(first.asks).toContain(`You said '${variant}': which meal is that, and what's the dish?`);
+    expect(first.asks.some((a: string) => a.startsWith("You said '"))).toBe(false);
     const fresh = "pasta for dinner on some days";
     const r = await k.op("apply_setup", { household: I_HOUSEHOLD, transcript: [...puriTranscript, "Q: Anything else?", `A: ${fresh}.`] });
     expect(r.ok).toBe(true);
-    expect(r.asks).toContain(`You said '${fresh}': which meal is that, and what's the dish?`);
-    expect(r.asks).not.toContain(`You said '${variant}': which meal is that, and what's the dish?`);
+    expect(r.asks.some((a: string) => a.startsWith("You said '"))).toBe(false);
   });
   it("one dishes re-read only: an uncited sentence joins the re-read for a box the home re-read adds (fix 3)", async () => {
     const first = { ...noBoxDishes, library: [...noBoxDishes.library, ["Puri", "Lunch", puriSaid]] };
@@ -2474,3 +2474,37 @@ describe("apply_setup as the Butler's read", () => {
   });
 });
 
+
+describe("spec 2026-11-29: the cook, people's names, dislikes and each question's key", () => {
+  it("B2: only words saying the cook is gone end her; her days off never do", () => {
+    for (const l of ["we don't have a cook any more", "the cook has left", "we let go of our cook", "no cook anymore, Ankita cooks"]) expect(saysCookGone(l)).toBe(true);
+    for (const l of ["When the cook is off, like, uh, typically Ankita cooks", "when the cook doesn't come we order", "no cook on Sundays", "the cook makes breakfast"]) expect(saysCookGone(l)).toBe(false);
+  });
+  it("B3: a placeholder's role, and two spellings of one name", () => {
+    expect(["spouse", "kid", "parents", "dad", "my dad"].map(roleOf)).toEqual(["spouse", "child", "parent", "parent", "parent"]);
+    expect(roleOf("Ankita")).toBeNull();
+    expect(sameNameSpelt("Agasti", "Agastya")).toBe(true);
+    expect(sameNameSpelt("Ankita", "Ankit")).toBe(true);
+    expect(sameNameSpelt("Ekam", "Ankita")).toBe(false);
+    expect(sameNameSpelt("Shiva", "Shreya")).toBe(false);
+    const ppl = [{ name: "Agastya", group: "child", nicknames: [] }, { name: "Ankita", group: "adult", nicknames: [] }];
+    expect(personOf("Agasti", ppl)).toBe("Agastya");
+    expect(personOf("Ekam", ppl)).toBeNull();
+  });
+  it("B6: words saying someone does not like a food", () => {
+    expect(saysDislike("On some days when he doesn't like what we have made for adults (like upma)")).toBe(true);
+    expect(saysDislike("she hates karela")).toBe(true);
+    expect(saysDislike("upma is good for him sometimes")).toBe(false);
+  });
+  it("B4: one key per thing asked about: the boxes of one child, a breakfast box apart; each kind its own", () => {
+    const k = (t: string) => [setupAsk(t).kind, setupAsk(t).key];
+    expect(k("Does kid carry a tiffin to school, and what goes in it?")).toEqual(k("Does kid carry a box to school, and what goes in it?"));
+    expect(k("Does kid carry a lunch box to school, and what goes in it?")).toEqual(k("Does kid carry a box to school, and what goes in it?"));
+    expect(k("Does kid carry a breakfast box to school, and what goes in it?")).not.toEqual(k("Does kid carry a box to school, and what goes in it?"));
+    expect(setupAsk(whoAsk("Ekam"))).toMatchObject({ kind: "who", key: "who:ekam" });
+    expect(setupAsk(allergyAsk({ who: "Ishaan", items: ["peanut"], quote: "allergic to peanuts" })).kind).toBe("allergy");
+    expect(setupAsk(fastingAsk("dad", ["Thu"])).kind).toBe("fast");
+    expect(setupAsk(kindsAsk("vatakuzhambu", { name: "Lunch", kind: "main" })).kind).toBe("word");
+    expect(setupAsk(DISHES_ASK)).toMatchObject({ kind: "fallback", key: "fallback:dishes" });
+  });
+});

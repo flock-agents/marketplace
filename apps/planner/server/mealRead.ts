@@ -42,12 +42,29 @@ const isWhole = (p: MealPart): boolean => partKind(p)?.part === "complete";
  *  one meal each with the sides, and what is left (its curries with their bread or rice) is one more meal when it has a main. */
 export function splitMeal(m: ReadMeal): ReadMeal[] {
   const wholes = m.parts.filter(isWhole);
-  if (wholes.length < 2) return [m];
+  if (wholes.length < 2) return listedCurries(m);
   const sides = m.parts.filter((p) => roleOf(p) === "side");
   const rest = m.parts.filter((p) => !isWhole(p));
   const restMeal = rest.some((p) => roleOf(p) === "main") ? [rest] : [];
   const firstOf = (ps: MealPart[]) => m.parts.indexOf(ps[0]);
   return [...wholes.map((w) => [w, ...sides]), ...restMeal].sort((a, b) => firstOf(a) - firstOf(b)).map((parts) => ({ ...m, parts }));
+}
+
+/** The catalog's wet mains, the curries eaten with rice or bread: on one plate the family has one of them (or two different
+ *  ones, a thali's dal and kadhi), never a list of the same kind. */
+const WET = ["Rice curry", "Dal", "Gravy"];
+/** A list cue in the family's words: "sambar, rasam, kootu et cetera", "like", "or", "some". */
+const LIST_CUE = /\b(?:et ?cetera|etc|or|like|such as|some|any|one of)\b|\//i;
+/** A plate holding a list of curries of one kind ("rice plus some sambar, rasam, kootu, vatakuzhambu, et cetera, and dal":
+ *  live run 29 Nov saved all six on one plate) is one meal per curry, each with the plate's rice or bread, sides and other
+ *  parts. A list is three or more wet mains with one kind said twice, or two of one kind said with a list cue; two different
+ *  curries (dal and kadhi) stay one plate. */
+export function listedCurries(m: ReadMeal): ReadMeal[] {
+  const wet = m.parts.filter((p) => { const k = partKind(p); return !!k && WET.includes(k.name); });
+  const kinds = wet.map((p) => partKind(p)!.name), repeated = kinds.some((k, i) => kinds.indexOf(k) !== i);
+  if (!repeated || !(wet.length >= 3 || LIST_CUE.test(`${m.quote} ${m.often}`))) return [m];
+  const rest = m.parts.filter((p) => !wet.includes(p));
+  return wet.map((w) => ({ ...m, parts: m.parts.filter((p) => p === w || rest.includes(p)) }));
 }
 
 /** A meal of staples alone (rice, roti, curd): no shared meal, the staple goes with the family's other plates. */
@@ -114,6 +131,32 @@ export function addTemplates(saved: readonly MealTemplate[], added: readonly Mea
     if (t.share || t.days?.length) Object.assign(had, { share: t.share ?? null, said: t.said ?? null, ...(t.days?.length ? { days: t.days } : {}) });
   }
   return out;
+}
+
+/** Words that make a reply a change to what was said ("we don't make sambar, rasam and kootu every day; either one of them"). */
+const CHANGE_CUE = /\b(?:dont|do not|doesnt|does not|not|never|only|just|either|one of them|instead|actually|no longer|rather|isnt|arent|wrong|no more)\b/;
+const plainOf = (s: string): string => s.toLowerCase().replace(/[’']/g, "").replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+/** A template's words for its parts, each option on its own ("sambar", "rasam"), and the dishes it names. */
+const partWordsOf = (t: MealTemplate): string[] => t.parts.flatMap((p) => (isKindPart(p) ? [...(p.words ?? "").split(/ or |,/), p.dish ?? ""] : "items" in p ? p.items : []))
+  .map(plainOf).filter((w) => w.length > 2);
+const stapleKinds = (t: MealTemplate): string[] => t.parts.filter((p) => isKindPart(p) && !!catalogKind(p.kind)?.staple).map((p) => norm((p as { kind: string }).kind)).sort();
+/** A template's mains by kind; the wet ones (WET: dal, a rice curry, a gravy) as one, the curry of the plate. */
+const mainKinds = (t: MealTemplate): string[] => t.parts.filter((p) => isKindPart(p) && !catalogKind(p.kind)?.staple)
+  .map((p) => { const k = (p as { kind: string }).kind; return WET.some((w) => norm(w) === norm(k)) ? "wet" : norm(k); });
+
+/** A correction's meals in place of the saved ones they correct (spec 2026-11-29 B1: "we make only one of them plus one dry
+ *  sabzi" left the six-curry lunch saved, as new words only added). The saved meals of a slot are corrected when a new reply
+ *  says a change ("don't", "only", "either one of them", "instead") and names a part of one of them; then each saved meal the
+ *  new ones are another version of (the same rice or bread, a main of the same kind) goes. Words that only add (no change
+ *  said, or nothing saved named) keep every saved meal. `fresh`: the new replies, in plain words. */
+export function correctedAway(saved: readonly MealTemplate[], added: readonly MealTemplate[], fresh: readonly string[]): MealTemplate[] {
+  if (!added.length || !saved.length) return [...saved];
+  const changes = fresh.map(plainOf).filter((l) => CHANGE_CUE.test(l));
+  const names = (t: MealTemplate) => partWordsOf(t).some((w) => changes.some((l) => ` ${l} `.includes(` ${w} `)));
+  if (!saved.some(names)) return [...saved];
+  const versionOf = (t: MealTemplate, n: MealTemplate) => tplKey(t) !== tplKey(n) && stapleKinds(t).join() === stapleKinds(n).join()
+    && mainKinds(t).some((k) => mainKinds(n).includes(k));
+  return saved.filter((t) => !added.some((n) => versionOf(t, n)));
 }
 
 // ── One common menu (owner 27 Nov): a person's own dishes only where their needs differ ──
