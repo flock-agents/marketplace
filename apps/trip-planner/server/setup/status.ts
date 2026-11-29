@@ -49,23 +49,26 @@ function savedState(kit: Pick<Kit, "db">): string {
 }
 
 /**
- * The status as Butler is handed it each setup turn (6b sims s4). What it asks is remembered with the setup's saved state:
- * a turn that finds the same asks and nothing saved since (no family member has replied: every reply Butler takes is a save)
- * is told they wait, with nothing to ask again. Any save opens them again; other asks are a new ask.
+ * The status as Butler is handed it each setup turn (6b sims s4). What it asks is remembered with the setup's saved state and
+ * the turn it was for (Flock's x-flock-turn-id, ctx.turnId, the same for its read feeding a turn and Butler's calls in it):
+ * another turn that finds the same asks and nothing saved since (no family member has replied: every reply Butler takes is a
+ * save) is told they wait, with nothing to ask again. Any save opens them again; other asks are a new ask.
  */
-export const SAME_TURN_MS = 20_000;
-export function serveStatus(kit: Pick<Kit, "db">, now: Date = new Date()): SetupStatus {
+export function serveStatus(kit: Pick<Kit, "db">, turnId?: string): SetupStatus {
   const { status, keys } = statusOf(kit);
   if (status.done) { kit.db.delete(asks).where(eq(asks.key, ASKED)).run(); return status; }
-  const state = { focus: status.focus, saved: savedState(kit) };
-  const last = kit.db.select().from(asks).where(eq(asks.key, ASKED)).get() as { base: string; asked_at: string } | undefined;
-  // A read again within the same turn (Flock's turn-start read, then Butler's own call) still gets the asks: it has not sent
-  // them yet. A later turn with nothing saved since gets them as waiting.
-  if (last && last.base === JSON.stringify(state) && now.getTime() - Date.parse(last.asked_at) < SAME_TURN_MS) return status;
-  if (last && last.base === JSON.stringify(state)) {
+  // No turn id (an older Flock, a card press): the questions, always; nothing is remembered, so nothing is withheld.
+  if (!turnId) return status;
+  const state = JSON.stringify({ focus: status.focus, saved: savedState(kit) });
+  const last = kit.db.select().from(asks).where(eq(asks.key, ASKED)).get() as { base: string } | undefined;
+  const was = last ? (() => { try { return JSON.parse(last.base) as { state: string; turn: string }; } catch { return null; } })() : null;
+  // The same turn (Flock's read for it, Butler's own call in it): the same asks. A later turn with nothing saved since: they
+  // wait. Anything saved since, or other asks: a new ask for this turn.
+  if (was && was.state === state && was.turn === turnId) return status;
+  if (was && was.state === state) {
     return { done: false, focus: [HEADER, `${WAITING}: ${keys.join(", ")}. Do not ask them again now. When someone's reply answers them, save it (setup_confirm for a yes, set_brief or set_route for an answer, setup_skip to leave one), then call status.`].join("\n") };
   }
   kit.db.delete(asks).where(eq(asks.key, ASKED)).run();
-  kit.db.insert(asks).values({ key: ASKED, asked_at: now.toISOString(), base: JSON.stringify(state), updated_by: "app" } as any).run();
+  kit.db.insert(asks).values({ key: ASKED, asked_at: new Date().toISOString(), base: JSON.stringify({ state, turn: turnId }), updated_by: "app" } as any).run();
   return status;
 }
