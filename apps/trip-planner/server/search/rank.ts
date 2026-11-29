@@ -152,7 +152,7 @@ async function judge(finalists: CandidateRow[], b: BriefLike, nights: number, mo
   let res: any;
   try {
     // ModelRequest has no `images` field in the SDK yet (lane F adds it): the narrow cast is on purpose.
-    res = await model.json({ tier: "balanced", purpose: "rank-stays", system: RANK_SYSTEM, user, images, schema: RANK_SCHEMA } as any);
+    res = await model.json({ tier: "balanced", task: "rank", purpose: "rank-stays", system: RANK_SYSTEM, user, images, schema: RANK_SCHEMA } as any);
   } catch (e) {
     console.error("[search] ranking model call threw:", e);
     return null;

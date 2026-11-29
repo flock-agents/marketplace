@@ -49,6 +49,8 @@ describe("rank stays", () => {
     expect(model.calls.length).toBe(1);
     const req = model.calls[0];
     expect(req.tier).toBe("balanced");
+    // Counted under its own task (manifest model.tasks.rank), so a burst of ranking never waits on the setup's limits.
+    expect(req.task).toBe("rank");
     const urls: string[] = req.images.map((i: any) => i.url);
     // Every image is a bare https {url}; any photo goes, not only rooms.
     expect(req.images.every((i: any) => Object.keys(i).join() === "url" && i.url.startsWith("https://"))).toBe(true);

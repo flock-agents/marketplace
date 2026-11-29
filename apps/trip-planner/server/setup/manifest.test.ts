@@ -30,6 +30,13 @@ describe("the trip's setup in the manifest", () => {
     expect(skill.description).toBeString();
     expect(existsSync(join(root, "skills", "trip-setup", "instructions.md"))).toBe(true);
   });
+  it("declares its model tasks: rank (one call per search run, many in a burst) and setup (apply_setup), within Flock's caps", () => {
+    expect(app.model).toEqual({ tasks: { rank: { perHour: 300, perDay: 1500 }, setup: { perHour: 60, perDay: 300 } } });
+    for (const t of Object.values(app.model.tasks) as { perHour: number; perDay: number }[]) {
+      expect(t.perHour).toBeLessThanOrEqual(1000);
+      expect(t.perDay).toBeLessThanOrEqual(10000);
+    }
+  });
   it("offers \"Planning a family holiday\", third", () => {
     expect(app.agentInterface.offer).toEqual({ label: "Planning a family holiday", order: 3 });
   });
