@@ -162,12 +162,19 @@ describe("row buttons ask the agent", () => {
     expect(await t.status(leg.id)).toBe("done");
   });
 
-  it("add_candidates for the row's dates turns it to options; for old dates keeps it todo and marks the candidates stale", async () => {
+  it("add_candidates for the row's dates turns it to options; for old dates with no Find out it is refused (task 4b)", async () => {
     const t = await boot();
     const leg = t.legs[1];
-    await t.ops.add_candidates({ row_id: leg.id, for_dates: "2026-10-30", items: [train("2026-10-30T09:00", "2026-10-30T16:00")] }, t.ctx);
+    const r = await t.ops.add_candidates({ row_id: leg.id, for_dates: "2026-10-30", items: [train("2026-10-30T09:00", "2026-10-30T16:00")] }, t.ctx) as any;
+    expect(r.code).toBe("APP_REFUSED");
+    expect(r.error).toContain("2026-10-31");
     expect(await t.status(leg.id)).toBe("todo");
+    expect((await t.route()).options[leg.id] ?? []).toEqual([]);
+    // A Find's answer for the dates it was sent with is kept, stale, once the row's dates are others.
+    t.kit.sqlite.prepare("UPDATE route_rows SET status = 'searching' WHERE id = ?").run(leg.id);
+    await t.ops.add_candidates({ row_id: leg.id, for_dates: "2026-10-30", items: [train("2026-10-30T09:00", "2026-10-30T16:00")] }, t.ctx);
     expect((await t.route()).options[leg.id].map((o) => o.stale)).toEqual([true]);
+    t.kit.sqlite.prepare("UPDATE route_rows SET status = 'todo' WHERE id = ?").run(leg.id);
     await t.ops.add_candidates({ row_id: leg.id, for_dates: "2026-10-31", items: [train("2026-10-31T09:00", "2026-10-31T16:00")] }, t.ctx);
     expect(await t.status(leg.id)).toBe("options");
     expect((await t.route()).options[leg.id].map((o) => o.stale)).toEqual([true, false]);

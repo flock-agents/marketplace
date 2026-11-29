@@ -3,6 +3,7 @@ import { dMon, hhmm, tripName } from "../../server/format";
 import type { RouteRow } from "../../server/route/types";
 import { photoSrc } from "./photo";
 import { operatorOf } from "../../server/route/operator";
+import { travelSpan } from "../../server/route/nights";
 
 /** A row as GET /api/route returns it. */
 /** What a booked row holds, from its booking (the server reads it): shown instead of the option once chosen. */
@@ -474,12 +475,13 @@ function stateLine(row: ViewRow, stops: StopSpans, isLeg: boolean, list: ViewOpt
 /** The Route list: one item per row, start and home plain, legs and cities as cards, the open row's options under it. */
 /** `currency` is the person's: a bare price in an option's name is taken as theirs when matching it to the shown price. */
 export function timelineItems(rows: ViewRow[], stops: StopSpans, options: Record<string, ViewOption[]> = {}, people?: number, currency = "INR"): TimelineItem[] {
-  const spans = rows.filter((r) => r.type === "stop").map((r) => stops[r.id]).filter(Boolean);
+  // The start and end rows read the travel's own days (the first leg's departure, the last leg's arrival), else the stays'.
+  const span = travelSpan(rows, stops);
   const next = firstOpen(rows);
   let n = 0;
   return rows.map((r, i): TimelineItem => {
     if (r.type === "start" || r.type === "end") {
-      const day = r.type === "start" ? spans[0]?.from : spans[spans.length - 1]?.to;
+      const day = (r.type === "start" ? span.from : span.to) ?? undefined;
       return { id: r.id, kind: r.type === "start" ? "start" : "home", left: { date: dayLabel(day) }, card: { title: r.place ?? "", subtitle: "", description: "" } };
     }
     const list = options[r.id] ?? [];
@@ -540,7 +542,9 @@ export function firstOpenId(items: TimelineItem[]): string | null {
 export function tripSubtitle(rows: ViewRow[], stops: StopSpans, adults?: number | null): string {
   const spans = rows.filter((r) => r.type === "stop").map((r) => stops[r.id]).filter(Boolean);
   if (!spans.length) return adults ? `${adults} adult${adults === 1 ? "" : "s"}` : "";
-  const a = spans[0].from, b = spans[spans.length - 1].to;
+  // The dates the family travels: the first leg's departure to the last leg's arrival, else the stays'.
+  const { from, to } = travelSpan(rows, stops);
+  const a = from ?? spans[0].from, b = to ?? spans[spans.length - 1].to;
   const m = (d: string) => FULL_MONTHS[Number(d.slice(5, 7)) - 1];
   const dates = a.slice(5, 7) === b.slice(5, 7) ? `${Number(a.slice(8, 10))} – ${Number(b.slice(8, 10))} ${m(b)}` : `${Number(a.slice(8, 10))} ${m(a)} – ${Number(b.slice(8, 10))} ${m(b)}`;
   const nights = spans.reduce((s, x) => s + x.nights, 0);

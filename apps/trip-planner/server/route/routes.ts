@@ -8,10 +8,10 @@ import { nextStatus } from "./state";
 import { operatorOf } from "./operator";
 import { countriesSoon, tripNameRoutes, tripTitleOf } from "../trip-name";
 import { logoFor, logoKeyFor, type OperatorLogos } from "../operator-logos";
-import { heldSpan, heldText, settleHeld } from "./held";
+import { heldSpan, heldText, settleHeld, holdsBooking } from "./held";
 import { consequences, optionChips, optionChipKinds, needsConfirm, type Booked, type Consequence } from "./deps";
 import type { RouteMode, RouteRow, RowEvent, RowStatus } from "./types";
-import { route_rows, stops as bookedStops, bookings } from "../db/schema";
+import { route_rows, stops as bookedStops, bookings, asks as asksTable } from "../db/schema";
 import { candidates, activities } from "../search/schema";
 import { SiteItem, addRowOptions } from "../search/gather";
 import type { CandidateInput } from "../search/types";
@@ -131,6 +131,35 @@ const legOption = (rows: RouteRow[], legId: string, o: Option) => {
   const mode: RouteMode = o.kind === "flight" ? "fly" : o.kind === "train" ? "train" : "bus";
   return { depart_at: String(o.trip?.depart_at ?? ""), arrive_at: String(o.trip?.arrive_at ?? ""), from_place: rows[i - 1]?.place ?? "", to_place: rows[i + 1]?.place ?? "", mode };
 };
+
+/** One route row still to book, with the dates its options must be for (row_dates): Butler sends these as they are. */
+export type RowDates =
+  | { row_id: string; kind: "leg"; from: string | null; to: string | null; date: string; for_dates: string }
+  | { row_id: string; kind: "stay"; place: string | null; check_in: string; check_out: string; for_dates: string };
+
+/** Each leg and stay that holds no booking, with its dates now; a row with no dates yet (no route dates) is left out. */
+export function rowDates(rows: RouteRow[]): RowDates[] {
+  const { from, to } = tripSpan(rows);
+  if (!from || !to) return [];
+  const spans = stopDates(rows, from, to);
+  const out: RowDates[] = [];
+  rows.forEach((r, i) => {
+    if ((r.type !== "leg" && r.type !== "stop") || holdsBooking(r)) return;
+    const for_dates = currentDates(rows, r);
+    if (!for_dates) return;
+    if (r.type === "leg") out.push({ row_id: r.id, kind: "leg", from: rows[i - 1]?.place ?? null, to: rows[i + 1]?.place ?? null, date: for_dates, for_dates });
+    else { const d = spans[r.id]; if (d) out.push({ row_id: r.id, kind: "stay", place: r.place, check_in: d.from, check_out: d.to, for_dates }); }
+  });
+  return out;
+}
+
+/** The refusal for options sent for other dates than the row's own: it names the row's dates and the for_dates to send. */
+function otherDatesSay(rows: RouteRow[], row: RouteRow): string {
+  const d = rowDates(rows.map((r) => (r.id === row.id ? { ...r, booking_id: null, status: "todo" as const } : r))).find((x) => x.row_id === row.id);
+  if (!d) return "This row has no dates yet: set the route's dates first.";
+  if (d.kind === "leg") return `This leg (${d.from ?? "?"} to ${d.to ?? "?"}) is on ${d.date}: send for_dates "${d.for_dates}" with options for that day (row_dates gives each row's dates).`;
+  return `This stay (${d.place ?? "?"}) is from ${d.check_in} to ${d.check_out}: send for_dates "${d.for_dates}" with options for those nights (row_dates gives each row's dates).`;
+}
 
 export function routeRoutes(hono: Hono<any>, kit: Kit, deps: RouteDeps = {}) {
   const now = () => (deps.now ?? (() => new Date()))();
@@ -288,6 +317,10 @@ export function routeRoutes(hono: Hono<any>, kit: Kit, deps: RouteDeps = {}) {
     if (!body || typeof body.for_dates !== "string" || !Array.isArray(body.items)) return c.json(no("Send {row_id, for_dates, items} as JSON; for_dates exactly as the request gave it.", 400).body, 400);
     const by = who((n) => c.req.header(n)).by;
     const stale = body.for_dates !== currentDates(rows, row);
+    // Options with no Find out for the row (Butler filling the route itself) must be for the row's own dates. A Find's late
+    // answer, after the route moved, is kept as before: stale.
+    const findOut = row.status === "searching" || row.status === "no_answer" || !!kit.db.select({ id: asksTable.id }).from(asksTable).where(eq(asksTable.key, `more:${row.id}`)).get();
+    if (stale && !findOut) return c.json(no(otherDatesSay(rows, row)).body, 409);
     const good: CandidateInput[] = [];
     for (const raw of body.items as unknown[]) {
       const p = SiteItem.safeParse(raw);
@@ -319,6 +352,13 @@ export function routeRoutes(hono: Hono<any>, kit: Kit, deps: RouteDeps = {}) {
       if (JSON.stringify(ids) === JSON.stringify(idsBefore)) recordAsk(kit, `nomore:${row.id}`, ids, now(), by);
     }
     return c.json({ ok: true, added, dropped: body.items.length - added, stale, status });
+  });
+
+  // row_dates { row_id? }: each row still to book with its dates, so Butler sends add_candidates for exactly those.
+  hono.get("/api/route/dates", (c) => {
+    const id = c.req.query("row_id");
+    const list = rowDates(rowsNow());
+    return c.json({ rows: id ? list.filter((r) => r.row_id === id) : list });
   });
 
   // Choose one option. Clashes with something booked need the person's confirm; warnings never do.

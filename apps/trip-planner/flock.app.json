@@ -60,7 +60,7 @@
       "status": "status",
       "skill": "trip-setup",
       "read": "apply_setup",
-      "tools": ["status", "set_brief", "set_route", "set_trip_name", "add_booking", "setup_confirm", "setup_skip", "get_route"]
+      "tools": ["status", "set_brief", "set_route", "set_trip_name", "add_booking", "setup_confirm", "setup_skip", "get_route", "row_dates", "add_candidates"]
     },
     "intents": [
       {
@@ -140,7 +140,7 @@
       },
       {
         "name": "add_candidates",
-        "description": "Send a batch of options for one run: {run_id, site, items[], done, note?}. From a search-site job, site is that job's site. Options from Flock's search tool go here too, with site \"search\" and each item's offer.site its seller (booking.com, airbnb, an airline). Any other seller site is taken as extra prices. Each item {kind, name, rating?, rating_scale? (5|10), reviews?, offer: {site, price_total, price_per_night?, url, cancellation?}, photos?[] (https links, up to 12; old {url, room?} objects accepted), recent_reviews?[{text, date?}], trip?{number, carrier, from, to, depart_at, arrive_at, stops, duration_min, baggage_kg?}}. price_total is the whole stay or ticket for everyone travelling. Items without offer.url or offer.price_total are dropped one by one, never the batch. done true on the last batch. Returns {added, merged, dropped}. For one route row (a find-options or find-stays request) send {row_id, for_dates, items, note?} instead of run_id: row_id and for_dates exactly as the request gave them; options for dates the row no longer has are kept but marked stale. When nothing was found, send items: [] with a one-line note saying why: the row then shows that it found nothing and offers to find again."
+        "description": "Send a batch of options for one run: {run_id, site, items[], done, note?}. From a search-site job, site is that job's site. Options from Flock's search tool go here too, with site \"search\" and each item's offer.site its seller (booking.com, airbnb, an airline). Any other seller site is taken as extra prices. Each item {kind, name, rating?, rating_scale? (5|10), reviews?, offer: {site, price_total, price_per_night?, url, cancellation?}, photos?[] (https links, up to 12; old {url, room?} objects accepted), recent_reviews?[{text, date?}], trip?{number, carrier, from, to, depart_at, arrive_at, stops, duration_min, baggage_kg?}}. price_total is the whole stay or ticket for everyone travelling. Items without offer.url or offer.price_total are dropped one by one, never the batch. done true on the last batch. Returns {added, merged, dropped}. For one route row (a find-options or find-stays request) send {row_id, for_dates, items, note?} instead of run_id: row_id and for_dates exactly as the request gave them; options for dates the row no longer has are kept but marked stale. Filling a row yourself, with no find request (the setup's fill step): take row_id and for_dates exactly as row_dates gives them; options for other dates are refused with a line naming the row's dates. When nothing was found, send items: [] with a one-line note saying why: the row then shows that it found nothing and offers to find again."
       },
       {
         "name": "add_details",
@@ -177,6 +177,10 @@
       {
         "name": "activity_booked",
         "description": "Record that a thing to do is booked: {activity_id, booking_id} (booking_id from add_booking). It turns booked and kept; a clash on it clears. Returns {ok}."
+      },
+      {
+        "name": "row_dates",
+        "description": "Each route row still to book, with its dates: {row_id?}. Returns {rows: [{row_id, kind: leg, from, to, date, for_dates} | {row_id, kind: stay, place, check_in, check_out, for_dates}]}. Booked rows are left out. Search each one for exactly these dates and send its options with add_candidates {row_id, for_dates, items}; never work the dates out yourself."
       },
       {
         "name": "status",

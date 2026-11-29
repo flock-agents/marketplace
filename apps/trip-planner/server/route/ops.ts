@@ -23,6 +23,7 @@ export const ROUTE_ROUTES: Record<string, Route> = {
   },
   changes_since: (p) => ({ method: "GET", path: `/api/route/changes?since=${encodeURIComponent(typeof p.at === "string" ? p.at : "")}` }),
   get_route: () => ({ method: "GET", path: "/api/route" }),
+  row_dates: (p) => ({ method: "GET", path: `/api/route/dates${typeof p.row_id === "string" && p.row_id ? `?row_id=${encodeURIComponent(p.row_id)}` : ""}` }),
 };
 
 const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Dates are YYYY-MM-DD.");

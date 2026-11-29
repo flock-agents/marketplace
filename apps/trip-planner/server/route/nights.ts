@@ -8,7 +8,7 @@ const ms = (d: string) => Date.parse(`${day(d)}T00:00:00Z`);
 const addDays = (d: string, n: number) => new Date(ms(d) + n * DAY).toISOString().slice(0, 10);
 const diffDays = (a: string, b: string) => Math.round((ms(b) - ms(a)) / DAY);
 
-const ordered = (rows: RouteRow[]) => [...rows].sort((a, b) => a.seq - b.seq);
+const ordered = <R extends RouteRow>(rows: R[]): R[] => [...rows].sort((a, b) => a.seq - b.seq);
 
 /**
  * Each stop's dates. Planned nights are pinned: the plan lays the stops end to end from the trip start.
@@ -101,6 +101,23 @@ export const tripSpan = (rows: RouteRow[]) => {
   const start = rows.find((r) => r.type === "start"), end = rows.find((r) => r.type === "end");
   return { from: start?.depart_at ?? start?.arrive_at ?? null, to: end?.arrive_at ?? end?.depart_at ?? null };
 };
+
+/**
+ * The trip's dates as the family travels them, for the header and the start and end rows: the first leg's departure and the
+ * last leg's arrival when those legs have them (a chosen or booked leg: its own times, else its booking's), else the first
+ * stay's check-in and the last stay's check-out. A night train out on 25 Dec and a train back arriving 30 Dec read 25-30 Dec,
+ * whatever the stays' dates.
+ */
+export function travelSpan(rows: (RouteRow & { booked?: { from?: string; to?: string } })[], stops: Record<string, { from: string; to: string }>): { from: string | null; to: string | null } {
+  const list = ordered(rows);
+  const legs = list.filter((r) => r.type === "leg");
+  const spans = list.filter((r) => r.type === "stop").map((r) => stops[r.id]).filter(Boolean);
+  const first = legs[0], last = legs[legs.length - 1];
+  const dated = (s?: string | null) => (s && /^\d{4}-\d{2}-\d{2}/.test(s) ? day(s) : null);
+  const from = dated(first?.depart_at) ?? dated(first?.booked?.from) ?? spans[0]?.from ?? null;
+  const to = dated(last?.arrive_at) ?? dated(last?.booked?.to) ?? spans[spans.length - 1]?.to ?? null;
+  return { from, to };
+}
 
 /** The dates a row's options must be for: a leg, its travel day; a stay, its check-in and nights ("2026-10-31|2"). */
 export function currentDates(rows: RouteRow[], row: RouteRow): string {

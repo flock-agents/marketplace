@@ -151,7 +151,7 @@ describe("the trip's setup status", () => {
     expect(s.done).toBe(false);
     expect(s.act_now).toBe(true);
     expect(asks(s.focus)).toEqual([]);
-    expect(s.focus).toContain("Run the first search now");
+    expect(s.focus).toContain("Fill the route now: for each row in row_dates, search it with Flock's search tool and send the options with add_candidates");
   });
 
   it("refuses an unknown key or known name, saying which ones there are", async () => {

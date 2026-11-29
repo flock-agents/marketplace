@@ -12,7 +12,7 @@ export type SetupStatus = { done: boolean; focus: string; act_now?: true };
 const HEADER = "Trip Planner setup.";
 export const ASK_IN_ONE = "Ask all of these in one short message";
 const AFTER_REPLY = "Their yes confirms what you asked back: setup_confirm { keys }. A correction, and every answer of theirs, is saved with set_brief (or set_route) without known. Something they want to leave: setup_skip { key }. Never confirm a known item yourself.";
-export const FILL_NOW = "Everything the trip needs is confirmed. Run the first search now.";
+export const FILL_NOW = "Everything the trip needs is confirmed. Fill the route now: for each row in row_dates, search it with Flock's search tool and send the options with add_candidates";
 
 /** Something on the trip is still to book (a leg or a stay, or no route yet). */
 const toBook = (v: TripView) => {

@@ -2,8 +2,8 @@
 
 The goal: this trip's app holds what the family wants, in their own words, and every booking already made. Ask only what
 this trip still needs. The Trip Planner keeps each question known, confirmed or skipped, and says what to ask each turn.
-Its tools during setup: `status`, `set_brief`, `set_route`, `set_trip_name`, `add_booking`, `setup_confirm`, `setup_skip`
-and `get_route` (your tool names may carry the app's name in front).
+Its tools during setup: `status`, `set_brief`, `set_route`, `set_trip_name`, `add_booking`, `setup_confirm`, `setup_skip`,
+`get_route`, `row_dates` and `add_candidates` (your tool names may carry the app's name in front).
 
 ### Every setup turn
 
@@ -44,6 +44,13 @@ ask-backs. Their answers to open questions: `set_brief` (or `set_route`) without
 `setup_confirm { keys: ["musts"] }`. Something they want to leave: `setup_skip { key }`.
 
 Never confirm a known item yourself. No reply, or a reply about something else, leaves it known: ask it back again later.
+
+### Filling the route
+
+When everything is confirmed, `status` says to fill the route (`act_now: true`). Call `row_dates`: each row still to book,
+with its dates. Search each one with Flock's search tool for exactly those dates, and send what you find with
+`add_candidates { row_id, for_dates, items }`, for_dates exactly as row_dates gives it. Never work out a row's dates
+yourself: options for other dates are refused. Nothing found for a row: `items: []` with a one-line note why.
 
 ### Never asked
 

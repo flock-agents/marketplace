@@ -14,7 +14,7 @@ describe("the trip's setup in the manifest", () => {
   it("declares status, the trip-setup skill, apply_setup as its read, and its tools", () => {
     expect(setup).toEqual({
       status: "status", skill: "trip-setup", read: "apply_setup",
-      tools: ["status", "set_brief", "set_route", "set_trip_name", "add_booking", "setup_confirm", "setup_skip", "get_route"],
+      tools: ["status", "set_brief", "set_route", "set_trip_name", "add_booking", "setup_confirm", "setup_skip", "get_route", "row_dates", "add_candidates"],
     });
   });
   it("every operation it names is declared, and answered by the app", () => {
@@ -58,5 +58,10 @@ describe("the trip-setup skill", () => {
     expect(skill).toContain("Never confirm a known item yourself");
     expect(skill).toContain("No passport or visa question unless the trip is abroad");
     expect(skill).toContain("Never ask the trip's name");
+  });
+  it("fills the route from row_dates with the row's own for_dates, never dates of its own", () => {
+    expect(skill).toContain("row_dates");
+    expect(skill).toContain("add_candidates");
+    expect(skill).toContain("for_dates exactly as row_dates gives it");
   });
 });
