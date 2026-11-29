@@ -1,5 +1,10 @@
 # Changelog
 
+## 4.5.0-exp.1
+
+- Experiment: what you tell the planner is read once, only the new messages, with what is saved beside them; a week-2
+  message is read as quickly as a week-1 one. Messages sent close together are read together.
+
 ## 4.4.4
 
 - Behind the scenes: the planner keeps a private log of when its own rules change what it read or planned, to check

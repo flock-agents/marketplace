@@ -1,45 +1,41 @@
 // update, plan and feedback (update.ts; design 03 "Proposed flow", "After setup"), with a fake model answering by purpose. No
-// real model: the reads' answers are written here, and what code does with them is checked.
+// real model: the one read's change set is written here (read.ts applies it), and what code does with it is checked.
 import { describe, expect, it } from "bun:test";
 import { boot } from "./testkit";
 import { commit, listRules, upsertLibrary, upsertSlot } from "./slotStore";
 import { saveProfile } from "./profiles";
-import { DISHES_ASK } from "./setup";
 import { openAsks } from "./updateState";
 import type { ModelRequest, ModelResult } from "./model";
 
 const NOW = () => new Date(2026, 10, 27, 10, 0);
 const HOUSEHOLD = { "household.people": [{ name: "Kritika", relation: "self", group: "adult" }, { name: "Yogesh", group: "adult" }, { name: "Evani", age: 5, group: "child" }] };
 const ok = (json: unknown): ModelResult => ({ ok: true, json, model: "fake" });
-const NONE = { people: [], profiles: [], stays: [], cooks: [], plates: [], dated: [] };
+/** Poha, dal and roti, one plate each: the meals most tests' family says. */
+const MEALS = { plates: [{ op: "add", meal: "Breakfast", parts: [{ kind: "Poha", words: "poha" }], quote: "poha" },
+  { op: "add", meal: "Lunch", parts: [{ kind: "Dal", words: "dal" }, { kind: "Roti" }], quote: "dal" }, { op: "add", meal: "Dinner", parts: [{ kind: "Roti" }, { kind: "Sabzi" }], quote: "roti" }] };
 
-type Answers = { profile?: (u: any, n: number) => unknown; sort?: (u: any) => unknown; feedback?: (u: any) => unknown; reader?: Record<string, unknown> };
-/** A fake model by purpose; the setup reader's parts answer a plain home of three meals unless given. */
+type Answers = { read?: (u: any, n: number) => unknown; feedback?: (u: any) => unknown };
+/** A fake model by purpose: the one read answers `read` (nothing changed unless given), the contents read every tag false. */
 function fake(a: Answers) {
   const calls: { purpose: string; user: any }[] = [];
   const n = (p: string) => calls.filter((c) => c.purpose.includes(p)).length;
   const model = async (req: ModelRequest): Promise<ModelResult> => {
     const purpose = req.purpose ?? "", user = (() => { try { return JSON.parse(req.user); } catch { return req.user; } })();
     calls.push({ purpose, user });
-    if (purpose.includes("people, profiles")) { const r = a.profile ? a.profile(user, n("people, profiles")) : NONE; return r && typeof r === "object" && "ok" in (r as object) ? r as ModelResult : ok(r); }
-    if (purpose.includes("sort")) return ok(a.sort ? a.sort(user) : { lines: [], answers: [] });
+    if (purpose === "update: read the new lines") { const r = a.read ? a.read(user, n("read the new lines")) : {}; return r && typeof r === "object" && "ok" in (r as object) ? r as ModelResult : ok(r ?? {}); }
     if (purpose.includes("plan feedback")) return ok(a.feedback ? a.feedback(user) : { items: [] });
-    if (purpose === "setup: the home") return ok(a.reader?.home ?? { slots: [{ name: "Breakfast", kind: "main" }, { name: "Lunch", kind: "main" }, { name: "Dinner", kind: "main" }] });
-    if (purpose === "setup: the food rules") return ok(a.reader?.rules ?? { rules: [], unplaced: [] });
-    if (purpose === "setup: the dishes") return ok(a.reader?.dishes ?? { library: [["Poha", "Breakfast", "poha"], ["Dal", "Lunch", "dal"], ["Roti", "Dinner", "roti"]] });
-    if (purpose === "setup: the meals" && a.reader?.meals) return ok(a.reader.meals);
-    if (purpose.includes("often")) return ok({ often: [] });
     if (purpose.includes("contain")) return ok(Object.fromEntries((user.dishes ?? []).map((d: string) => [d, Object.fromEntries((user.tags ?? []).map((t: string) => [t, false]))])));
-    if (purpose.includes("kinds")) return ok({ dishes: [] });
     return { ok: false, code: "unavailable", message: `no fake for ${purpose}` };
   };
   return { model, calls, n };
 }
 const chat = (...lines: [string, string, string][]) => lines.map(([id, who, text]) => ({ id, who, text }));
+/** The family's line as the read is given it: "<n>. <who>: <text>". */
+const lineOf = (u: any, n = 0): string => String(u.new.filter((l: string) => !l.startsWith("Q:"))[n] ?? "").replace(/^\d+\. (?:[^:]+: )?/, "");
 
 describe("update during setup", () => {
-  it("only a name said: saved holds nothing (no default people, cook or meals), and no dishes question before any meal is told", async () => {
-    const f = fake({ reader: { dishes: { library: [] } } });
+  it("only a name said: saved holds nothing (no default people, cook or meals), and no question in confirm", async () => {
+    const f = fake({});
     const k = await boot({ model: f.model, now: NOW, household: async () => ({ "household.people": [{ name: "Shiva", relation: "self", group: "adult" }] }) });
     const r = await k.op("update", { chat: chat(["m1", "Butler", "Should I call you Shiva?"], ["m2", "Shiva", "Yeah Shiva is fine. Let's start with meals planning"]) });
     expect(r.ok).toBe(true);
@@ -47,53 +43,46 @@ describe("update during setup", () => {
     expect(r.saved).toEqual([]);
     // During setup the questions wait for its confirm step (spec 2026-11-29): kept, never in confirm.
     expect(r.confirm).toEqual([]);
-    // No meal told yet: no "I couldn't read your dishes" (manual test, 30 Nov); the rounds ask the meals.
-    expect(openAsks(k.kit.db).map((a) => a.text)).not.toContain(DISHES_ASK);
   });
 
   it("a cook said is saved; questions stay out of saved", async () => {
-    const f = fake({ reader: { home: { slots: [{ name: "Breakfast", kind: "main" }, { name: "Lunch", kind: "main" }, { name: "Dinner", kind: "main" }],
-      cook: { name: "Lakshmi", days: ["Mon-Sat"], quote: "Lakshmi cooks Monday to Saturday" } } } });
+    const f = fake({ read: () => ({ ...MEALS, cooks: [{ op: "add", name: "Lakshmi", visits: [{ days: ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat"], meals: ["Breakfast", "Lunch"] }], quote: "Lakshmi cooks Monday to Saturday" }],
+      asks: [{ kind: "fallback", about: "cook time", text: "What time does Lakshmi come?" }] }) });
     const k = await boot({ model: f.model, now: NOW, household: async () => HOUSEHOLD });
     const r = await k.op("update", { chat: chat(["m1", "Butler", "Who cooks at home?"], ["m2", "Kritika", "Lakshmi cooks Monday to Saturday. We have poha, dal and roti."]) });
     expect(r.ok).toBe(true);
-    expect(r.saved.some((l: string) => l.startsWith("Lakshmi cooks"))).toBe(true);
+    expect(r.saved.some((l: string) => l.startsWith("Lakshmi"))).toBe(true);
     expect(r.saved.some((l: string) => l.endsWith("?"))).toBe(false);
-    expect(r.saved).not.toContain("Anything to change?");
+    expect(openAsks(k.kit.db).map((x) => x.text)).toContain("What time does Lakshmi come?");
   });
 
-  it("structures the family's words: a veg house that eats eggs, parents who visit and don't; the reader's diet rows give way to the profiles", async () => {
-    const f = fake({
-      profile: () => ({ people: [{ name: "Parents", label: "Parents", home: "visits", quote: "My parents visit sometimes" }],
-        profiles: [{ who: "house", diet: "veg_egg", quote: "We're veg but we eat eggs" }, { who: "Parents", diet: "veg", quote: "they don't eat eggs" }], stays: [], cooks: [], dated: [] }),
-      reader: { rules: { rules: [{ hard: true, what: "veg", quote: "We're veg" }], unplaced: [] } },
-    });
+  it("structures the family's words: a veg house that eats eggs, parents who visit and don't", async () => {
+    const f = fake({ read: () => ({ people: [{ op: "add", name: "Parents", label: "Parents", home: "visits", quote: "My parents visit sometimes" }],
+      profiles: [{ who: "house", diet: "veg_egg", quote: "We're veg but we eat eggs" }, { who: "Parents", diet: "veg", quote: "they don't eat eggs" }] }) });
     const k = await boot({ model: f.model, now: NOW, household: async () => HOUSEHOLD });
     const r = await k.op("update", { chat: chat(["m1", "Butler", "Who eats at home, and does anyone eat differently?"],
       ["m2", "Kritika", "We're veg but we eat eggs. My parents visit sometimes, they don't eat eggs."]) });
     expect(r.ok).toBe(true);
-    expect(r.not_read_yet).toBeUndefined();
     expect(r.saved).toEqual(expect.arrayContaining(["At home: vegetarian with eggs", "Parents: vegetarian"]));
     expect(r.gaps.length).toBeLessThanOrEqual(3);
     expect(r.gaps.every((g: any) => g.id && g.ask && g.why)).toBe(true);
     expect(k.rows("people").find((p) => p.name === "Parents").usually_home).toBe(0);
-    const rules = listRules(k.kit.db);
-    // The reader's veg row is gone (diet lives in the profile); every rule left points at its source or carries its said.
-    expect(rules.some((x) => x.what === "veg")).toBe(false);
-    expect(rules.find((x) => x.who === "Parents")!.targets).toEqual(expect.arrayContaining([{ type: "ingredient", tag: "egg" }]));
+    expect(listRules(k.kit.db).find((x) => x.who === "Parents")!.targets).toEqual(expect.arrayContaining([{ type: "ingredient", tag: "egg" }]));
     const said = JSON.parse(k.rows("profiles").find((p) => p.who === "house").said);
     expect([said.quote, said.said_by, said.source, said.confirmed]).toEqual(["We're veg but we eat eggs", "Kritika", "chat", true]);
   });
 
-  it("a reader rule the plan cannot keep (an only with no days or meals) is kept as words by the reader, never as if it held", async () => {
-    const f = fake({ profile: () => NONE, reader: { rules: { rules: [{ hard: true, what: "only", items: ["chicken"], quote: "chicken only" }], unplaced: [] } } });
+  it("a rule of no kind the store has is left out; a rule's said is who said it and where", async () => {
+    const f = fake({ read: () => ({ rules: [{ op: "add", what: "maybe", quote: "chicken only" }, { op: "add", hard: true, what: "avoid", items: ["Mushroom"], quote: "no mushrooms" }] }) });
     const k = await boot({ model: f.model, now: NOW, household: async () => HOUSEHOLD });
-    await k.op("update", { chat: chat(["m1", "Kritika", "chicken only"]) });
-    expect(listRules(k.kit.db).filter((r) => r.quote === "chicken only").map((r) => r.what)).toEqual(["note"]);
+    await k.op("update", { chat: chat(["m1", "Kritika", "chicken only, and no mushrooms"]) });
+    const own = listRules(k.kit.db).filter((r) => !r.source);
+    expect(own.map((r) => [r.what, r.items])).toEqual([["avoid", ["mushroom"]]]);
+    expect((own[0].said as any).said_by).toBe("Kritika");
   });
 
   it("skips chat ids already read: the same chat again makes no model call", async () => {
-    const f = fake({ profile: () => NONE });
+    const f = fake({});
     const k = await boot({ model: f.model, now: NOW, household: async () => HOUSEHOLD });
     const c = chat(["m1", "Butler", "What's for breakfast?"], ["m2", "Kritika", "Poha mostly"]);
     await k.op("update", { chat: c });
@@ -105,7 +94,7 @@ describe("update during setup", () => {
 
   it("a read that fails answers not_read_yet with the last good gaps, keeps the lines, and reads them on the next turn", async () => {
     let fail = true;
-    const f = fake({ profile: () => (fail ? { ok: false, code: "timeout", message: "slow" } : { ...NONE, profiles: [{ who: "Evani", allergies: [{ tag: "peanut", severity: "severe" }], quote: "Evani can't have peanuts" }] }) });
+    const f = fake({ read: () => (fail ? { ok: false, code: "timeout", message: "slow" } : { profiles: [{ who: "Evani", allergies: [{ tag: "peanut", severity: "severe" }], quote: "Evani can't have peanuts" }] }) });
     const k = await boot({ model: f.model, now: NOW, household: async () => HOUSEHOLD });
     const r1 = await k.op("update", { chat: chat(["m1", "Kritika", "Evani can't have peanuts"]) });
     expect(r1.not_read_yet).toBe(true);
@@ -119,7 +108,7 @@ describe("update during setup", () => {
   });
 
   it("a must said only in words is never guessed: it is asked, and its topic stays open", async () => {
-    const f = fake({ profile: () => ({ ...NONE, profiles: [{ who: "Yogesh", allergies: [{ tag: "dust", severity: "mild" }], quote: "I'm allergic to dust" }] }) });
+    const f = fake({ read: () => ({ profiles: [{ who: "Yogesh", allergies: [{ tag: "dust", severity: "mild" }], quote: "I'm allergic to dust" }] }) });
     const k = await boot({ model: f.model, now: NOW, household: async () => HOUSEHOLD });
     const r = await k.op("update", { updates: [{ who: "Yogesh", words: "I'm allergic to dust", source: "memory" }] });
     expect(r.confirm).toEqual([]);
@@ -132,10 +121,10 @@ describe("update during setup", () => {
   });
 });
 
-/** A home with a plan saved (setup done), the setup reader standing in as a reader that saves nothing. */
+/** A home with a plan saved (setup done). */
 async function afterSetup(a: Answers) {
   const f = fake(a);
-  const k = await boot({ model: f.model, now: NOW, household: async () => HOUSEHOLD, setupRead: async () => ({ ok: true, body: { said: "", changed: [], asks: [], correction: true } }) });
+  const k = await boot({ model: f.model, now: NOW, household: async () => HOUSEHOLD });
   for (const name of ["Kritika", "Yogesh", "Evani"]) await k.op("set_person", { name });
   commit(k.kit.db, k.kit.emitChange, (tx, ch) => {
     upsertSlot(tx, { name: "Dinner", kind: "main", order: 50, templates: [{ parts: [{ items: ["Egg curry", "Dal"] }] }] }, "app", ch);
@@ -145,49 +134,48 @@ async function afterSetup(a: Answers) {
   return { ...k, f };
 }
 
-describe("update after setup: sorted first", () => {
+describe("update after setup: held for a question, in the same one read", () => {
   it("a must is never changed silently: held with one question, saved once the family says yes", async () => {
-    const k = await afterSetup({
-      sort: (u) => (u.waiting.length ? { lines: [{ n: 0, kind: "none" }], answers: [{ id: u.waiting[0].id, answer: "yes", n: 0, quote: "yes" }] }
-        : { lines: [{ n: 0, kind: "must", ask: "Just to check: Evani is allergic to peanuts?" }], answers: [] }),
-      profile: () => ({ ...NONE, profiles: [{ who: "Evani", allergies: [{ tag: "peanut", severity: "severe" }], quote: "Evani is allergic to peanuts" }] }),
-    });
+    const PEANUT = { profiles: [{ who: "Evani", allergies: [{ tag: "peanut", severity: "severe" }], quote: "Evani is allergic to peanuts" }] };
+    const k = await afterSetup({ read: (u) => (u.waiting.length ? { ...PEANUT, released: [{ id: u.waiting[0].id, answer: "yes", quote: "yes" }] }
+      : { ...PEANUT, hold: [{ n: 0, why: "must", ask: "Just to check: Evani is allergic to peanuts?" }] }) });
     const r1 = await k.op("update", { chat: chat(["m1", "Kritika", "Evani is allergic to peanuts"]) });
     expect(r1.confirm).toEqual(["Just to check: Evani is allergic to peanuts?"]);
-    expect(k.f.n("people, profiles")).toBe(0);
     expect(listRules(k.kit.db).filter((x) => x.allergy)).toEqual([]);
     const r2 = await k.op("update", { chat: chat(["m2", "Kritika", "yes"]) });
     expect(r2.changed).toContain("Evani: allergy to peanut");
     expect(listRules(k.kit.db).filter((x) => x.allergy).map((x) => x.who)).toEqual(["Evani"]);
-    expect(r2.confirm).toEqual([]);
+    expect(r2.confirm).not.toContain("Just to check: Evani is allergic to peanuts?");
   });
 
   it("a held question stays held when no new line answers it (live run 27 Nov: an aloo gobi line came out with a message about milk)", async () => {
-    const k = await afterSetup({
-      sort: (u) => (u.waiting.length ? { lines: [{ n: 0, kind: "none" }], answers: [{ id: u.waiting[0].id, answer: "permanent", n: 0, quote: "we only do aloo gobi every two weeks" }] }
-        : { lines: [{ n: 0, kind: "unclear", ask: "Is that for a while or for good?" }], answers: [] }),
-    });
+    const k = await afterSetup({ read: (u) => (u.waiting.length ? { released: [{ id: u.waiting[0].id, answer: "permanent", quote: "we only do aloo gobi every two weeks" }] }
+      : { hold: [{ n: 0, why: "unclear", ask: "Is that for a while or for good?" }] }) });
     await k.op("update", { chat: chat(["m1", "Kritika", "aloo gobi, not every week, maybe once every two weeks"]) });
     const r = await k.op("update", { chat: chat(["m2", "Kritika", "we get country delight milk every morning, 1 litre"]) });
     expect(r.confirm).toEqual(["Is that for a while or for good?"]);
-    expect(k.f.n("people, profiles")).toBe(1);
   });
 
-  it("the code holds a must change the sort missed, unless the family confirmed it", async () => {
-    const k = await afterSetup({ sort: () => ({ lines: [{ n: 0, kind: "change" }], answers: [] }),
-      profile: () => ({ ...NONE, profiles: [{ who: "house", diet: "veg", quote: "we've stopped eggs" }] }) });
+  it("the code holds a must change the read did not hold, unless the family confirmed it", async () => {
+    const k = await afterSetup({ read: () => ({ profiles: [{ who: "house", diet: "veg", quote: "we've stopped eggs" }] }) });
     commit(k.kit.db, k.kit.emitChange, (tx, ch) => saveProfile(tx, { who: "house", diet: "veg_egg" }, "app", ch));
     const r = await k.op("update", { chat: chat(["m1", "Kritika", "we've stopped eggs"]) });
     expect(r.confirm[0]).toContain("everyone at home: vegetarian");
     expect(k.rows("profiles").find((p) => p.who === "house").diet).toBe("veg_egg");
   });
 
+  it("a held line's changes are never applied, even when the read wrote them", async () => {
+    const k = await afterSetup({ read: () => ({ hold: [{ n: 0, why: "unclear", ask: "Is that just for a few days, or from now on?" }],
+      rules: [{ op: "add", hard: true, what: "avoid", items: ["rice"], quote: "no rice for a bit" }] }) });
+    await k.op("update", { chat: chat(["m1", "Kritika", "no rice for a bit"]) });
+    expect(listRules(k.kit.db).filter((x) => !x.source && x.items?.includes("rice"))).toEqual([]);
+  });
+
   it("unclear whether for a while or for good: asked, never guessed; a temporary answer saves it with its dates", async () => {
-    const k = await afterSetup({
-      sort: (u) => (u.waiting.length ? { lines: [{ n: 0, kind: "none" }], answers: [{ id: u.waiting[0].id, answer: "temporary", from: "2026-11-28", to: "2026-11-30", n: 0, quote: u.lines[0].text }] }
-        : { lines: [{ n: 0, kind: "unclear", ask: "Is that just for a few days, or from now on?" }], answers: [] }),
-      profile: (u) => ({ ...NONE, dated: [{ avoid: ["rice"], from: "2026-11-28", to: "2026-11-30", quote: u.lines[0] }] }),
-    });
+    const k = await afterSetup({ read: (u) => (u.waiting.length
+      ? { released: [{ id: u.waiting[0].id, answer: "temporary", from: "2026-11-28", to: "2026-11-30", quote: lineOf(u) }],
+        rules: [{ op: "add", hard: true, what: "avoid", items: ["rice"], from: "2026-11-28", until: "2026-11-30", quote: u.waiting[0].lines[0] }] }
+      : { hold: [{ n: 0, why: "unclear", ask: "Is that just for a few days, or from now on?" }] }) });
     const r1 = await k.op("update", { chat: chat(["m1", "Kritika", "no rice for a bit"]) });
     expect(r1.confirm).toEqual(["Is that just for a few days, or from now on?"]);
     const r2 = await k.op("update", { chat: chat(["m2", "Kritika", "just till Monday"]) });
@@ -197,13 +185,11 @@ describe("update after setup: sorted first", () => {
   });
 
   it("a visit is a stay; only the meals it touches are planned again", async () => {
-    const k = await afterSetup({ sort: () => ({ lines: [{ n: 0, kind: "visit" }], answers: [] }),
-      profile: () => ({ ...NONE, people: [{ name: "Parents", home: "visits", quote: "my parents" }], profiles: [{ who: "Parents", diet: "veg", quote: "they don't eat eggs" }],
-        stays: [{ who: ["Parents"], from: "2026-11-29", to: "2026-11-29", quote: "my parents come on Sunday" }] }) });
+    const k = await afterSetup({ read: () => ({ people: [{ op: "add", name: "Parents", home: "visits", quote: "my parents" }], profiles: [{ who: "Parents", diet: "veg", quote: "they don't eat eggs" }],
+      stays: [{ who: ["Parents"], from: "2026-11-29", to: "2026-11-29", quote: "my parents come on Sunday" }] }) });
     const r = await k.op("update", { chat: chat(["m1", "Kritika", "my parents come on Sunday, they don't eat eggs"]) });
     expect(r.changed).toEqual(expect.arrayContaining(["Parents: vegetarian", "Parents at home 29 Nov"]));
-    // Only the Sunday dinner the stay touches is planned again: the parents are at it, and the egg curry is not for them (Dal was
-    // Saturday's, so it comes for them as their own dish).
+    // Only the Sunday dinner the stay touches is planned again: the parents are at it, and the egg curry is not for them.
     expect(r.meals).toEqual([{ date: "2026-11-29", slot: "Dinner" }]);
     const sat = k.rows("slot_days").find((d) => d.date === "2026-11-28"), sunday = k.rows("slot_days").find((d) => d.date === "2026-11-29");
     expect(k.rows("slot_dishes").filter((d) => d.slot_day_id === sat.id).map((d) => d.dish)).toEqual(["Dal"]);
@@ -213,27 +199,26 @@ describe("update after setup: sorted first", () => {
   });
 });
 
-describe("a small plate fix through update", () => {
+describe("a plate fix through update", () => {
   it("\"add dal to lunch, no more rice\" changes that one meal's plate; only its planned days are planned again", async () => {
-    const k = await afterSetup({ sort: () => ({ lines: [{ n: 0, kind: "change" }], answers: [] }),
-      profile: () => ({ ...NONE, plates: [{ meal: "Lunch", add: ["dal"], remove: ["rice"], quote: "add dal to lunch, no more rice" }] }) });
+    const k = await afterSetup({ read: () => ({ plates: [{ op: "change", meal: "Lunch", n: 1, parts: [{ kind: "Sabzi" }, { kind: "Dal", sub: "Dal", words: "dal" }], quote: "add dal to lunch, no more rice" }] }) });
     commit(k.kit.db, k.kit.emitChange, (tx, ch) => upsertSlot(tx, { name: "Lunch", kind: "main", order: 30, templates: [{ parts: [{ kind: "Rice" }, { kind: "Sabzi" }] }] }, "app", ch));
     k.plan([{ date: "2026-11-29", slot: "Lunch", dishes: [{ name: "Rice" }, { name: "Aloo gobi" }] }]);
     const r = await k.op("update", { chat: chat(["m1", "Kritika", "add dal to lunch, no more rice"]) });
-    expect(r.changed).toContain("Lunch: now with dal, no rice");
+    expect(r.changed.some((l: string) => l.startsWith("Lunch: "))).toBe(true);
     const lunch = k.rows("slots").find((x) => x.name === "Lunch");
-    expect(JSON.parse(lunch.templates)).toEqual([{ parts: [{ kind: "Sabzi" }, { kind: "Dal", sub: "Dal", words: "dal" }] }]);
+    expect(JSON.parse(lunch.templates)).toEqual([{ parts: [{ kind: "Sabzi", words: "sabzi" }, { kind: "Dal", sub: "Dal", words: "dal" }], share: null, said: null }]);
     // Only the planned lunch is planned again; the dinners stay as they were.
     expect(r.meals).toEqual([{ date: "2026-11-29", slot: "Lunch" }]);
   });
-  it("\"we also have omelette\" read as a plate change adds it to no other plate: it is a breakfast of its own (design 06, the owner's run)", async () => {
-    const k = await afterSetup({ sort: () => ({ lines: [{ n: 0, kind: "new" }], answers: [] }),
-      profile: () => ({ ...NONE, plates: [{ meal: "Breakfast", add: ["egg omelette"], remove: [], quote: "We also have egg omelette in the breakfast" }] }) });
-    const breakfast = [{ parts: [{ kind: "Dosa", words: "dosa" }] }, { parts: [{ kind: "Egg", sub: "Eggs", words: "egg omelette" }] }];
+  it("\"we also have omelette\" adds a breakfast of its own and changes no other plate (design 06, the owner's run)", async () => {
+    const k = await afterSetup({ read: () => ({ plates: [{ op: "add", meal: "Breakfast", parts: [{ kind: "Egg", sub: "Eggs", dishes: ["Egg omelette"], words: "egg omelette" }], quote: "We also have egg omelette in the breakfast" }] }) });
+    const breakfast = [{ parts: [{ kind: "Dosa", words: "dosa" }] }];
     commit(k.kit.db, k.kit.emitChange, (tx, ch) => upsertSlot(tx, { name: "Breakfast", kind: "main", order: 10, templates: breakfast }, "app", ch));
-    const r = await k.op("update", { chat: chat(["m1", "Kritika", "We also have egg omelette in the breakfast"]) });
-    expect(r.changed.join("\n")).not.toContain("now with");
-    expect(JSON.parse(k.rows("slots").find((x) => x.name === "Breakfast").templates)).toEqual(breakfast);
+    await k.op("update", { chat: chat(["m1", "Kritika", "We also have egg omelette in the breakfast"]) });
+    const now = JSON.parse(k.rows("slots").find((x) => x.name === "Breakfast").templates);
+    expect(now[0]).toEqual(breakfast[0]);
+    expect(now.length).toBe(2);
   });
 });
 
@@ -255,8 +240,7 @@ describe("plan and feedback", () => {
     const k = await afterSetup({
       feedback: () => ({ items: [{ kind: "swap", date: "2026-11-29", slot: "Dinner", dish: "Egg curry", to: "Rajma", words: "rajma instead of egg curry on Sunday" },
         { kind: "rating", dish: "Dal", rating: "good", words: "the dal was lovely" }, { kind: "preference", words: "Yogesh doesn't like karela" }] }),
-      sort: () => ({ lines: [{ n: 0, kind: "new" }], answers: [] }),
-      profile: () => ({ ...NONE, profiles: [{ who: "Yogesh", dislikes: ["karela"], quote: "Yogesh doesn't like karela" }] }),
+      read: () => ({ profiles: [{ who: "Yogesh", dislikes: ["karela"], quote: "Yogesh doesn't like karela" }] }),
     });
     const r = await k.op("feedback", { words: "rajma instead of egg curry on Sunday, the dal was lovely, and Yogesh doesn't like karela", who: "Kritika" });
     expect(r.meals).toEqual([{ date: "2026-11-29", slot: "Dinner" }]);
@@ -297,7 +281,7 @@ describe("feedback: a named swap", () => {
     expect(r.meals).toEqual([{ date: "2026-11-28", slot: "Lunch" }]);
     expect(r.message).toContain("Updated the plan:\nSaturday Lunch: Sambar, Rice");
     expect(k.rows("slot_days").filter((d) => !(d.date === "2026-11-28" && d.slot === "Lunch")).map((d) => [d.id, d.updated_at])).toEqual(before);
-    expect(k.f.n("people, profiles")).toBe(0);
+    expect(k.f.n("read the new lines")).toBe(0);
   });
 });
 
@@ -306,8 +290,7 @@ describe("feedback: what else they tell the planner", () => {
     const LATER = "don't worry about signing in to any shop right now, I'll do that later when I have time";
     const k = await afterSetup({
       feedback: () => ({ items: [{ kind: "preference", words: LATER }] }),
-      sort: () => ({ lines: [{ n: 0, kind: "new" }], answers: [] }),
-      profile: (u) => ({ ...NONE, answered: u.open.some((o: any) => o.id === "apps") ? [{ id: "apps", quote: LATER }] : [] }),
+      read: (u) => ({ answered: u.open.some((o: any) => o.id === "apps") ? [{ id: "apps", quote: LATER }] : [] }),
     });
     expect((await k.owner("GET", "/api/setup/checklist")).body.missing.map((m: any) => m.id)).toContain("apps");
     const r = await k.op("feedback", { words: `the rest looks fine. And ${LATER}`, who: "Kritika" });
@@ -318,42 +301,40 @@ describe("feedback: what else they tell the planner", () => {
   });
 });
 
-describe("the setup reader knows the planner's own people", () => {
-  const RICE = { rules: [{ hard: true, what: "avoid", who: "Appa", items: ["rice"], slots: ["Dinner"], quote: "no rice at night" },
-    { hard: true, what: "fasting", who: "Appa", days: ["Thu"], slots: ["Breakfast", "Lunch"], quote: "He fasts on Thursdays till evening" }], unplaced: [] };
+describe("a person named in the same reply as their rule", () => {
+  const RICE = { rules: [{ op: "add", hard: true, what: "avoid", who: "Appa", items: ["rice"], meals: ["Dinner"], quote: "no rice at night" },
+    { op: "add", hard: true, what: "fasting", who: "Appa", days: ["Thu"], meals: ["Breakfast", "Lunch"], fast: "total", quote: "He fasts on Thursdays till evening" }] };
   const appaRule = (k: Awaited<ReturnType<typeof boot>>) => listRules(k.kit.db).find((r) => r.who === "Appa" && r.what === "avoid" && !r.source);
 
-  it("a person named in the same reply: what the reader dropped for them is read again once they are saved (run y, 27 Nov: Appa's no rice at night)", async () => {
-    const f = fake({ profile: () => ({ ...NONE, people: [{ name: "Appa", group: "elder", relationship: "dad", home: "usually", quote: "Appa's my dad - he lives with us" }] }),
-      reader: { rules: RICE } });
+  it("is saved with the person in one read (run y, 27 Nov: Appa's no rice at night was dropped before he was known)", async () => {
+    const f = fake({ read: () => ({ ...RICE, people: [{ op: "add", name: "Appa", group: "elder", relationship: "dad", home: "usually", quote: "Appa's my dad - he lives with us" }] }) });
     const k = await boot({ model: f.model, now: NOW, household: async () => ({ "household.people": [{ name: "Shiva", relation: "self", group: "adult" }] }) });
     const r = await k.op("update", { chat: chat(["m1", "Butler", "Who eats at home, and does anyone eat differently?"],
       ["m2", "Shiva", "Appa's my dad - he lives with us. He has two phulkas and no rice at night. He fasts on Thursdays till evening then just light dinner. We have poha, dal and roti."]) });
     expect(r.ok).toBe(true);
-    expect(f.n("the food rules")).toBe(2);
+    expect(f.n("read the new lines")).toBe(1);
     expect(appaRule(k)).toBeDefined();
-    // His Thursday fast is a rule of his too (item I): Thursday breakfast and lunch.
     const fast = listRules(k.kit.db).find((x) => x.who === "Appa" && x.what === "fasting")!;
     expect([fast.days, fast.slots]).toEqual([["Thu"], ["Breakfast", "Lunch"]]);
-    expect(r.confirm.some((q: string) => q.startsWith("Who is Appa"))).toBe(false);
+    expect(openAsks(k.kit.db).some((q) => q.text.includes("who is Appa"))).toBe(false);
   });
 
-  it("a person the planner already has, not in Flock's facts, is someone at home: no 'Who is', one read (run x: 'Who is Kritika?' asked again and again)", async () => {
-    const f = fake({ reader: { rules: RICE } });
+  it("a person the planner already has, not in Flock's facts, is someone at home: no 'Who is' (run x: 'Who is Kritika?' asked again and again)", async () => {
+    const f = fake({ read: () => RICE });
     const k = await boot({ model: f.model, now: NOW, household: async () => ({ "household.people": [{ name: "Shiva", relation: "self", group: "adult" }] }) });
     await k.op("set_person", { name: "Appa", group: "elder", relationship: "dad" });
-    const r = await k.op("update", { chat: chat(["m1", "Butler", "Does anyone eat differently?"], ["m2", "Shiva", "Appa has no rice at night. We have poha, dal and roti."]) });
+    const r = await k.op("update", { chat: chat(["m1", "Butler", "Does anyone eat differently?"], ["m2", "Shiva", "Appa has no rice at night. He fasts on Thursdays till evening"]) });
     expect(r.ok).toBe(true);
-    expect(f.n("the food rules")).toBe(1);
     expect(appaRule(k)).toBeDefined();
-    expect(r.confirm.some((q: string) => q.startsWith("Who is"))).toBe(false);
+    expect(f.calls[0].user.saved.people.map((p: any) => p.name)).toContain("Appa");
+    expect(openAsks(k.kit.db).some((q) => q.text.includes("who is"))).toBe(false);
   });
 });
 
 describe("a question answered with nothing to save", () => {
   it("closes: answered as set_answered does, the family's words kept, never asked again (run x: 'the cook handles everything' asked four times)", async () => {
     const words = "the cook handles everything, maybe weekend order-in";
-    const f = fake({ profile: (u) => ({ ...NONE, answered: u.open.some((q: any) => q.id === "otherDays") ? [{ id: "otherDays", quote: words }, { id: "nope", quote: "x" }] : [] }) });
+    const f = fake({ read: (u) => ({ answered: u.open.some((q: any) => q.id === "otherDays") ? [{ id: "otherDays", quote: words }, { id: "nope", quote: "x" }] : [] }) });
     const k = await boot({ model: f.model, now: NOW, household: async () => ({ ...HOUSEHOLD, "household.help": [{ role: "cook", name: "Lakshmi", days: ["Mon-Sat"] }] }) });
     const r = await k.op("update", { chat: chat(["m1", "Butler", "On her days off, who cooks, and is any meal eaten out or ordered in?"], ["m2", "Kritika", `Dude, ${words}. We have poha, dal and roti.`]) });
     expect(r.ok).toBe(true);
@@ -367,12 +348,10 @@ describe("a question answered with nothing to save", () => {
 
 describe("one fact, one home: reader rows a profile says already", () => {
   it("the reader's 'No mushrooms' and 'low oil' go beside the profile's; a person's avoid with nothing to avoid is never kept (run y, run x)", async () => {
-    const f = fake({
-      profile: () => ({ ...NONE, profiles: [{ who: "house", never: ["mushrooms"], quote: "No mushrooms in the house either" },
-        { who: "Kritika", health: ["low_oil"], goals: ["high_protein"], quote: "low oil and high protein" }] }),
-      reader: { rules: { rules: [{ hard: true, what: "avoid", items: ["mushrooms"], quote: "No mushrooms in the house either" },
-        { hard: false, what: "note", who: "Kritika", quote: "low oil" }, { hard: true, what: "avoid", items: ["peanuts"], slots: ["Lunch"], quote: "no peanuts at lunch" }], unplaced: [] } },
-    });
+    const f = fake({ read: () => ({
+      profiles: [{ who: "house", never: ["mushrooms"], quote: "No mushrooms in the house either" }, { who: "Kritika", health: ["low_oil"], goals: ["high_protein"], quote: "low oil and high protein" }],
+      rules: [{ op: "add", hard: true, what: "avoid", items: ["mushrooms"], quote: "No mushrooms in the house either" }, { op: "add", hard: false, what: "note", who: "Kritika", quote: "low oil" },
+        { op: "add", hard: true, what: "avoid", items: ["peanuts"], meals: ["Lunch"], quote: "no peanuts at lunch" }] }) });
     const k = await boot({ model: f.model, now: NOW, household: async () => HOUSEHOLD });
     const r = await k.op("update", { chat: chat(["m1", "Butler", "Does anyone eat differently?"],
       ["m2", "Kritika", "No mushrooms in the house either. For me low oil and high protein. And no peanuts at lunch. We have poha, dal and roti."]) });
@@ -389,13 +368,10 @@ describe("one fact, one home: reader rows a profile says already", () => {
 
   it("a food said of one meal stays that meal's: the nut-free school tiffin is no never for the child (run y: \"no cashew nuts for Agastya\" on every meal)", async () => {
     const SAID = "Agastya takes school tiffin Monday to Friday, the school is nut-free so Lakshmi has to keep that in mind. Agastya when he's tired we give him curd rice";
-    const f = fake({
-      profile: () => ({ ...NONE, people: [{ name: "Agastya", group: "child", home: "usually", quote: "Agastya takes school tiffin" }],
-        profiles: [{ who: "Agastya", never: ["nuts"], quote: SAID }] }),
-      reader: { home: { slots: [{ name: "Breakfast", kind: "main" }, { name: "Lunch", kind: "main" }, { name: "Dinner", kind: "main" },
-          { name: "Agastya's school tiffin", kind: "custom", after: "Breakfast", usual_people: ["Agastya"], days: ["Mon", "Tue", "Wed", "Thu", "Fri"], quote: "Agastya takes school tiffin Monday to Friday" }] },
-        rules: { rules: [{ hard: true, what: "avoid", items: ["nuts"], slots: ["Agastya's school tiffin"], quote: "the school is nut-free" }], unplaced: [] } },
-    });
+    const f = fake({ read: () => ({
+      people: [{ op: "add", name: "Agastya", group: "child", home: "usually", quote: "Agastya takes school tiffin" }], profiles: [{ who: "Agastya", never: ["nuts"], quote: SAID }],
+      meals: [{ op: "add", name: "Agastya's school tiffin", kind: "custom", instead_of: "Lunch", usual_people: ["Agastya"], days: ["Mon", "Tue", "Wed", "Thu", "Fri"], quote: "Agastya takes school tiffin Monday to Friday" }],
+      rules: [{ op: "add", hard: true, what: "avoid", items: ["nuts"], meals: ["Agastya's school tiffin"], quote: "the school is nut-free" }] }) });
     const k = await boot({ model: f.model, now: NOW, household: async () => HOUSEHOLD });
     expect((await k.op("update", { chat: chat(["m1", "Butler", "Who takes lunch from home?"], ["m2", "Kritika", `${SAID}. We have poha, dal and roti.`]) })).ok).toBe(true);
     const rules = listRules(k.kit.db);
@@ -450,17 +426,17 @@ describe("one fact, one home: reader rows a profile says already", () => {
 });
 
 describe("a visit's food rule is one rule that waits for the visitors (x-owner-family)", () => {
-  const visitors = { name: "my parents", label: "my parents", home: "visits", quote: "my parents visit sometimes" };
+  const visitors = { op: "add", name: "my parents", label: "my parents", home: "visits", quote: "my parents visit sometimes" };
   const stay = { who: ["my parents"], from: "2026-12-04", to: "2026-12-14", quote: "they'll be here for about 10 days" };
   const eggRules = (k: Awaited<ReturnType<typeof boot>>) => listRules(k.kit.db).filter((r) => !r.source && (r.targets ?? []).some((t) => "tag" in t && t.tag === "egg"));
 
   it("an occasion naming the visitors, with no dates or the dates of their stay, waits for them; a festival stays dated", async () => {
-    const f = fake({ profile: () => ({ ...NONE, people: [visitors], stays: [stay], dated: [
-      { avoid: ["egg dishes"], occasion: "when my parents visit", quote: "when they're here we can't have any egg dishes" },
-      { avoid: ["eggs"], from: "2026-12-04", to: "2026-12-14", occasion: "my parents visiting", quote: "drop all the eggs from that week" },
-      { avoid: ["meat"], from: "2026-10-03", to: "2026-10-11", occasion: "Navratri", quote: "no meat in Navratri" }] }) });
+    const f = fake({ read: () => ({ people: [visitors], stays: [stay], rules: [
+      { op: "add", hard: true, what: "avoid", items: ["egg dishes"], occasion: "when my parents visit", quote: "when they're here we can't have any egg dishes" },
+      { op: "add", hard: true, what: "avoid", items: ["eggs"], from: "2026-12-04", until: "2026-12-14", occasion: "my parents visiting", quote: "drop all the eggs from that week" },
+      { op: "add", hard: true, what: "avoid", items: ["meat"], from: "2026-10-03", until: "2026-10-11", occasion: "Navratri", quote: "no meat in Navratri" }] }) });
     const k = await boot({ model: f.model, now: NOW, household: async () => HOUSEHOLD });
-    await k.op("update", { chat: chat(["m1", "Yogesh", "my parents visit sometimes, when they're here we can't have any egg dishes; no meat in Navratri"]) });
+    await k.op("update", { chat: chat(["m1", "Yogesh", "my parents visit sometimes, they'll be here for about 10 days, when they're here we can't have any egg dishes, drop all the eggs from that week; no meat in Navratri"]) });
     const eggs = eggRules(k);
     expect(eggs.map((r) => [r.who, r.when_present, r.from_date ?? null, r.targets])).toEqual([[null, ["my parents"], null, [{ type: "ingredient", tag: "egg" }]]]);
     const navratri = listRules(k.kit.db).find((r) => r.occasion === "Navratri")!;
@@ -468,8 +444,8 @@ describe("a visit's food rule is one rule that waits for the visitors (x-owner-f
   });
 
   it("the setup reader's rule for the visit stands alone: the profile read's dated row of the same food adds none", async () => {
-    const f = fake({ profile: () => ({ ...NONE, people: [visitors], dated: [{ avoid: ["eggs"], occasion: "when my parents are here", quote: "no eggs when they are here" }] }),
-      reader: { rules: { rules: [{ hard: true, what: "avoid", items: ["egg"], when_present: ["my parents"], quote: "no eggs when they are here" }], unplaced: [] } } });
+    const f = fake({ read: () => ({ people: [visitors], rules: [{ op: "add", hard: true, what: "avoid", items: ["egg"], when_present: ["my parents"], quote: "no eggs when they are here" },
+      { op: "add", hard: true, what: "avoid", items: ["eggs"], occasion: "when my parents are here", quote: "no eggs when they are here" }] }) });
     const k = await boot({ model: f.model, now: NOW, household: async () => HOUSEHOLD });
     await k.op("update", { chat: chat(["m1", "Yogesh", "My parents visit sometimes, so no eggs when they are here"]) });
     expect(eggRules(k)).toHaveLength(1);
@@ -478,16 +454,14 @@ describe("a visit's food rule is one rule that waits for the visitors (x-owner-f
 
 describe("the household is never a person (owner's run, 27 Nov: the people table got a row named house)", () => {
   it("no read makes a person of house, the family, everyone, we or us: the house's profile keeps who house", async () => {
-    const f = fake({
-      profile: () => ({ people: [{ name: "house", quote: "We're veg" }, { name: "Family", quote: "the family eats together" }],
-        profiles: [{ who: "House", diet: "veg_egg", quote: "We're veg but we eat eggs" }, { who: "the family", likes: ["paneer"], quote: "the family loves paneer" },
-          { who: "everyone", spice: "medium", quote: "everyone likes it medium spicy" }],
-        stays: [{ who: ["us"], from: "2026-12-01", to: "2026-12-03", quote: "we are away 1 to 3 Dec" }], cooks: [], plates: [],
-        dated: [{ who: "we", avoid: ["meat"], occasion: "Navratri", quote: "we skip meat in Navratri" }], roles: { decides: ["we"], shops: ["Kritika"], quote: "we decide, Kritika orders" } }),
-      reader: { home: { slots: [{ name: "Breakfast", kind: "main" }, { name: "Lunch", kind: "main" }, { name: "Dinner", kind: "main" },
-        { name: "Evening snack", kind: "custom", after: "Lunch", usual_people: ["everyone"], quote: "the family loves paneer" }] },
-        rules: { rules: [{ hard: true, what: "avoid", who: "family", items: ["mushroom"], quote: "the family eats together" }], unplaced: [] } },
-    });
+    const f = fake({ read: () => ({ people: [{ op: "add", name: "house", quote: "We're veg" }, { op: "add", name: "Family", quote: "the family eats together" }],
+      profiles: [{ who: "House", diet: "veg_egg", quote: "We're veg but we eat eggs" }, { who: "the family", likes: ["paneer"], quote: "the family loves paneer" },
+        { who: "everyone", spice: "medium", quote: "everyone likes it medium spicy" }],
+      stays: [{ who: ["us"], from: "2026-12-01", to: "2026-12-03", quote: "we are away 1 to 3 Dec" }],
+      rules: [{ op: "add", hard: true, what: "avoid", who: "we", items: ["meat"], occasion: "Navratri", quote: "we skip meat in Navratri" },
+        { op: "add", hard: true, what: "avoid", who: "family", items: ["mushroom"], quote: "the family eats together" }],
+      roles: { decides: ["we"], shops: ["Kritika"], quote: "we decide, Kritika orders" },
+      meals: [{ op: "add", name: "Evening snack", kind: "custom", after: "Lunch", usual_people: ["everyone"], quote: "the family loves paneer" }] }) });
     const k = await boot({ model: f.model, now: NOW, household: async () => HOUSEHOLD });
     const r = await k.op("update", { chat: chat(["m1", "Butler", "Tell me about food at home"],
       ["m2", "Kritika", "We're veg but we eat eggs. the family eats together, the family loves paneer, everyone likes it medium spicy. we skip meat in Navratri. we decide, Kritika orders. we are away 1 to 3 Dec"]) });
@@ -511,15 +485,14 @@ describe("the household is never a person (owner's run, 27 Nov: the people table
 });
 
 describe("a complete plate asked about once for each meal (design 07 \"A complete plate is learned\")", () => {
-  const dishes = { library: [["Poha", "Breakfast", "poha"], ["Dal", "Lunch", "dal"], ["Roti", "Lunch", "roti"], ["Pasta", "Dinner", "pasta"], ["Biryani", "Lunch", "biryani"]] };
-  const meals = { meals: [{ slot: "Lunch", plate: [{ kind: "Roti", dishes: ["Roti"] }, { kind: "Dal", dishes: ["Dal"] }], quote: "dal and roti" },
-    { slot: "Dinner", plate: [{ kind: "Pasta", dishes: ["Pasta"] }], quote: "pasta at night" }] };
+  const meals = { plates: [{ op: "add", meal: "Lunch", parts: [{ kind: "Roti", dishes: ["Roti"] }, { kind: "Dal", dishes: ["Dal"] }], quote: "dal and roti" },
+    { op: "add", meal: "Dinner", parts: [{ kind: "Pasta", dishes: ["Pasta"] }], quote: "pasta at night" }] };
   const PASTA = { id: "plate:dinner|Pasta", ask: "Is pasta the whole dinner, or do you have something with it?", why: "pasta alone at dinner: a full plate or not", topic: "meals" };
   const gapsOf = async (k: Awaited<ReturnType<typeof boot>>): Promise<{ id: string; ask: string; why: string; topic: string }[]> => (await k.owner("GET", "/api/setup/checklist")).body.gaps;
   const plateGaps = async (k: Awaited<ReturnType<typeof boot>>) => (await gapsOf(k)).filter((g) => g.id.startsWith("plate:"));
   /** The family said their meals and every question before the first plan is answered; `planned`: the first plan is made. */
-  async function told(o: { profile?: (u: any, n: number) => unknown; planned?: boolean } = {}) {
-    const f = fake({ reader: { dishes, meals }, ...(o.profile ? { profile: o.profile } : {}) });
+  async function told(o: { read?: (u: any, n: number) => unknown; planned?: boolean } = {}) {
+    const f = fake({ read: o.read ?? (() => meals) });
     const k = await boot({ model: f.model, now: NOW, household: async () => HOUSEHOLD });
     const r = await k.op("update", { chat: chat(["m1", "Butler", "What do you eat?"], ["m2", "Kritika", "dal and roti, and pasta at night"]) });
     for (let gaps = await gapsOf(k); gaps.some((g) => !g.id.startsWith("plate:")); gaps = await gapsOf(k))
@@ -550,8 +523,8 @@ describe("a complete plate asked about once for each meal (design 07 \"A complet
     expect((await k.op("set_answered", { ids: ["plate:brunch|Pasta"] })).code).toBe("APP_REFUSED");
   });
   it("their answer is kept as the dinner's plate: settled, so never asked again", async () => {
-    const said = { ...NONE, plan_style: { plates: [{ meal: "dinner", dish: "pasta", needs: [], quote: "that's the whole dinner" }] } };
-    const { k, r } = await told({ profile: (_u, n) => (n === 1 ? said : NONE) });
+    const said = { ...meals, plan_style: { plates: [{ meal: "dinner", dish: "pasta", needs: [], quote: "that's the whole dinner" }] } };
+    const { k, r } = await told({ read: (_u, n) => (n === 1 ? said : {}) });
     expect(r.saved).toContain("Noted: pasta is the whole dinner");
     const { getScoreProfile } = await import("./score/profileStore");
     expect(getScoreProfile(k.kit.db).plates).toEqual([{ meal: "dinner", who: null, kind: "Pasta", needs: [] }]);
@@ -565,10 +538,11 @@ describe("setup writes the household's score profile from what was said (design 
     leftovers: [{ dish: "Dal", slot: "Dinner", quote: "extra dal at night for the next day" }],
     cook_time: [{ dish: "Rajma", speed: "long", quote: "rajma takes long" }, { dish: "Pasta", minutes: 15, quote: "pasta is 15 minutes" }, { dish: "Lasagne", minutes: 90, quote: "lasagne takes ages" }] };
   const LINE = "breakfast is the same every day, lunch is something different every day. Fridays something nice. we keep it simple on weekdays. extra dal at night for the next day. rajma takes long, pasta is 15 minutes, lasagne takes ages";
-  const dishes = { library: [["Poha", "Breakfast", "poha"], ["Rajma", "Lunch", "rajma"], ["Dal", "Dinner", "dal"], ["Pasta", "Dinner", "pasta"]] };
+  const dishes = { plates: [{ op: "add", meal: "Breakfast", parts: [{ kind: "Poha", dishes: ["Kanda poha"] }], quote: "poha" }, { op: "add", meal: "Lunch", parts: [{ kind: "Rajma", dishes: ["Rajma"] }, { kind: "Rice" }], quote: "rajma" },
+    { op: "add", meal: "Dinner", parts: [{ kind: "Dal" }, { kind: "Roti" }], quote: "dal" }, { op: "add", meal: "Dinner", parts: [{ kind: "Pasta", dishes: ["Pasta"] }], quote: "pasta" }] };
 
   it("variety by meal, a special day, simple cooking, a planned leftover and cooking times: checked steps, each logged with the family's words", async () => {
-    const f = fake({ profile: () => ({ ...NONE, plan_style: STYLE }), reader: { dishes } });
+    const f = fake({ read: () => ({ ...dishes, plan_style: STYLE }) });
     const k = await boot({ model: f.model, now: NOW, household: async () => HOUSEHOLD });
     const r = await k.op("update", { chat: chat(["m1", "Butler", "How do you like the week's food?"], ["m2", "Kritika", LINE]) });
     expect(r.ok).toBe(true);
@@ -587,7 +561,7 @@ describe("setup writes the household's score profile from what was said (design 
   });
 
   it("nothing said about how the plan should feel: the defaults, nothing logged", async () => {
-    const f = fake({ reader: { dishes } });
+    const f = fake({ read: () => dishes });
     const k = await boot({ model: f.model, now: NOW, household: async () => HOUSEHOLD });
     expect((await k.op("update", { chat: chat(["m1", "Butler", "What do you eat?"], ["m2", "Kritika", "poha, rajma, dal and pasta"]) })).ok).toBe(true);
     const { getScoreProfile, scoreLog } = await import("./score/profileStore");

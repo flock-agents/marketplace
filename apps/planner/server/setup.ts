@@ -743,6 +743,17 @@ export function renamePlaceholder(tx: Db, from: string, to: string, by: string, 
   const src = tx.select().from(peopleTable).all().find((x) => same(x.name, from));
   const r = renamePerson(tx, from, to, by, changes);
   if (!r) return false;
+  // Flock's facts keep the placeholder's word: the name it took is kept beside them, so the facts read by it (withNamed).
+  if (roleOf(from)) {
+    const h = getHouse(tx);
+    let state: Record<string, unknown> = {};
+    try { state = h.setup_state ? JSON.parse(h.setup_state) : {}; } catch { state = {}; }
+    const named = isObject(state.named) ? state.named as Record<string, string> : {};
+    if (named[from] !== r.to) {
+      tx.update(house).set({ setup_state: JSON.stringify({ ...state, named: { ...named, [from]: r.to } }) }).where(eq(house.id, h.id)).run();
+      changes.push(["house", h.id, "update", by]);
+    }
+  }
   // An unnamed placeholder sat at no meal; named, they are someone at home (a read that says they visit says so itself).
   if (src && isUnnamedPlaceholder(from) && src.usually_home === 0) {
     const row = tx.select().from(peopleTable).all().find((x) => same(x.name, r.to));
@@ -1958,10 +1969,10 @@ export function houseAllergies(ops: Ops, saved: Saved, all: boolean): void {
 
 // ── Writing (§4.3): people → slots → rules → library → cook, in one transaction; then apps and subscriptions ──
 
-const orderOf = (s: ReadSlot, i: number): number => s.kind === "main" ? SLOT_ORDER[s.name as (typeof SLOTS)[number]]
+export const orderOf = (s: Pick<ReadSlot, "kind" | "name" | "instead_of" | "after">, i: number): number => s.kind === "main" ? SLOT_ORDER[s.name as (typeof SLOTS)[number]]
   : s.kind === "addon" ? SLOT_ORDER.addon + i : s.instead_of ? SLOT_ORDER[s.instead_of as (typeof SLOTS)[number]] + INSTEAD_STEP
   : s.after === "Breakfast" ? SLOT_ORDER.tiffin : s.after === "Dinner" ? SLOT_ORDER.Dinner + INSTEAD_STEP : SLOT_ORDER.snack;
-const groupOf = (p: HPerson): string => (GROUPS as readonly string[]).includes(p.group) ? p.group
+export const groupOf = (p: HPerson): string => (GROUPS as readonly string[]).includes(p.group) ? p.group
   : p.age !== undefined ? (p.age < 18 ? "child" : p.age >= 60 ? "elder" : "adult") : "adult";
 
 function writeOps(tx: Db, ops: Ops, opts: { first: boolean; household: Household; replies: string[] }, by: string, changes: Change[]): void {

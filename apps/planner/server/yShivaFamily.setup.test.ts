@@ -1,5 +1,5 @@
 // Live run y-shiva-family (2026-11-27, e2e setup-scenarios): Shiva, Ankita, Agastya (6) and Appa. His replies, word for word,
-// through update with the real setup reader and a fake model answering the way the run's saved state shows the reads did.
+// through update with a fake model answering the one read as a good read writes it (planner 4.5).
 // What went wrong: Agastya's tiffin options became one plate of seven dishes (the box's links laid on every plate), the
 // school's nut-free rule became everyone's lunch, the Butler's topic and name were read and quoted back as the family's
 // words, one message sent as an update and as a chat line was read twice, and Appa's two phulkas became a meal of his own.
@@ -10,6 +10,7 @@ import { listRules, listSlots } from "./slotStore";
 import { replacedMeal } from "./planDays";
 import type { MealTemplate } from "./kinds";
 import type { ModelRequest, ModelResult } from "./model";
+import { readSystem } from "./readPrompt";
 
 const NOW = () => new Date(2026, 10, 27, 10, 0);
 const HOUSEHOLD = { "household.people": [{ name: "Shiva", relation: "self", group: "adult" }, { name: "Ankita", relation: "wife", group: "adult" },
@@ -19,28 +20,20 @@ const PEOPLE_AND_MEALS = "ok so appa eats mostly the same stuff but we adjust it
 const COOK_AND_TIFFIN = "ok so the plan looks good mostly, but um, one thing - lakshmi actually comes at 7:30, not 7. i keep forgetting to tell people that. ok so about agastya's tiffin - we usually do like rice with some sabji, or sometimes upma, poha, that kind of thing.";
 
 const ok = (json: unknown): ModelResult => ({ ok: true, json, model: "fake" });
-const NONE = { people: [], profiles: [], stays: [], cooks: [], plates: [], dated: [] };
-const MAINS = ["Breakfast", "Lunch", "Dinner"].map((name) => ({ name, kind: "main" }));
-type Reads = { home?: unknown; rules?: unknown[]; dishes?: unknown[]; meals?: unknown[] };
-/** A fake model by purpose: the setup reader's parts as given, every other read empty. */
-function fake(r: Reads = {}) {
+/** A fake model by purpose: the one read answers `read` (nothing changed unless given). */
+function fake(read: (u: any) => unknown = () => ({})) {
   const calls: { purpose: string; user: any }[] = [];
   const model = async (req: ModelRequest): Promise<ModelResult> => {
     const p = req.purpose ?? "", user = (() => { try { return JSON.parse(req.user); } catch { return {}; } })();
     calls.push({ purpose: p, user });
-    if (p.includes("people, profiles")) return ok(NONE);
-    if (p === "setup: the home") return ok(r.home ?? { slots: MAINS });
-    if (p === "setup: the food rules") return ok({ rules: r.rules ?? [], unplaced: [] });
-    if (p === "setup: the dishes") return ok({ library: r.dishes ?? [["Chapati", "Dinner", "chapati with dal"]] });
-    if (p === "setup: the meals") return ok({ meals: r.meals ?? [] });
-    if (p.includes("often")) return ok({ often: [] });
+    if (p === "update: read the new lines") return ok(read(user) ?? {});
     if (p.includes("contains")) return ok(Object.fromEntries((user.dishes ?? []).map((d: string) => [d, Object.fromEntries((user.tags ?? []).map((t: string) => [t, false]))])));
-    if (p.includes("kinds")) return ok({ dishes: [] });
     return { ok: false, code: "unavailable", message: `no fake for ${p}` };
   };
   return { model, calls };
 }
 const say = (id: string, text: string) => ({ butler: "Butler", chat: [{ id, who: "Shiva", text }] });
+const SCHOOL = ["Mon", "Tue", "Wed", "Thu", "Fri"];
 
 describe("live run y-shiva-family: Agastya's tiffin options stay options", () => {
   it("links the box's own plates already hold are those plates': rice with sabji, upma, poha, idli with sambar stay four", () => {
@@ -59,33 +52,34 @@ describe("live run y-shiva-family: Agastya's tiffin options stay options", () =>
 });
 
 describe("live run y-shiva-family: what the family said of one person stays that person's", () => {
-  const TIFFIN = { name: "Agastya's tiffin", kind: "custom", instead_of: "Lunch", home_meal: "as_made", usual_people: ["Agastya"], days: ["Mon-Fri"], quote: "agastya takes a school tiffin" };
+  const TIFFIN = { op: "add", name: "Agastya's tiffin", kind: "custom", instead_of: "Lunch", usual_people: ["Agastya"], days: SCHOOL, quote: "agastya takes a school tiffin" };
 
-  it("the school's nut-free tiffin is Agastya's lunch on school days, never everyone's lunch", async () => {
-    const f = fake({ home: { slots: [...MAINS, TIFFIN] }, rules: [{ hard: true, what: "avoid", items: ["nuts"], slots: ["Agastya's tiffin"], quote: "the school is nut-free" }] });
+  it("the school's nut-free tiffin is Agastya's own: never everyone's lunch (the read says it of the box, or of him at lunch on school days)", async () => {
+    expect(readSystem()).toContain("\"the school is nut-free\": avoid nuts, who the child, meals [Lunch], days the school days");
+    const f = fake(() => ({ meals: [TIFFIN], rules: [{ op: "add", hard: true, what: "avoid", items: ["nuts"], meals: ["Agastya's tiffin"], quote: "the school is nut-free" }] }));
     const k = await boot({ model: f.model, now: NOW, household: async () => HOUSEHOLD });
     await k.op("update", say("m1", PEOPLE_AND_MEALS));
     const nuts = listRules(k.kit.db).filter((r) => (r.items ?? []).includes("nuts"));
-    expect(nuts.map((r) => [r.who, r.slots, r.days])).toEqual([["Agastya", ["Lunch"], ["Mon", "Tue", "Wed", "Thu", "Fri"]]]);
+    expect(nuts.map((r) => [r.who, r.slots])).toEqual([[null, ["Agastya's tiffin"]]]);
+    expect(listSlots(k.kit.db).find((s) => s.name === "Agastya's tiffin")!.usual_people).toEqual(["Agastya"]);
   });
 
   it("a tiffin first read as a snack and then in place of lunch takes lunch's place, so it is Agastya's lunch on school days", async () => {
-    const reads: Reads = { home: { slots: [...MAINS, { ...TIFFIN, instead_of: undefined, home_meal: undefined, after: "Lunch" }] } };
-    const k = await boot({ model: fake(reads).model, now: NOW, household: async () => HOUSEHOLD });
+    let read: unknown = { meals: [{ ...TIFFIN, instead_of: undefined, after: "Lunch" }] };
+    const k = await boot({ model: fake(() => read).model, now: NOW, household: async () => HOUSEHOLD });
     const tiffin = () => replacedMeal(listSlots(k.kit.db).find((s) => s.name === "Agastya's tiffin")!, listSlots(k.kit.db));
     await k.op("update", say("m1", PEOPLE_AND_MEALS));
     expect(tiffin()).toBeNull();
-    Object.assign(reads, { home: { slots: [...MAINS, { ...TIFFIN, home_meal: "none" }] }, dishes: [["Upma", "Agastya's tiffin", "sometimes upma, poha"]] });
+    read = { meals: [{ op: "change", name: "Agastya's tiffin", instead_of: "Lunch", quote: "about agastya's tiffin" }],
+      plates: [{ op: "add", meal: "Agastya's tiffin", parts: [{ kind: "Upma", dishes: ["Upma"] }], frequency: "sometimes", often: "sometimes", quote: "sometimes upma, poha" }] };
     await k.op("update", say("m2", COOK_AND_TIFFIN));
     expect(tiffin()?.name).toBe("Lunch");
   });
 
-  it("Appa's two phulkas at night are his portion of the shared dinner: a note for him at dinner, no meal of his own", async () => {
-    const f = fake({ home: { slots: [...MAINS, { name: "Gowri Shankar's dinner", kind: "addon", addon_of: "Dinner", usual_people: ["Appa"], quote: "at night he just has two phulkas" }] },
-      rules: [{ hard: true, what: "avoid", who: "Appa", items: ["rice"], slots: ["Dinner"], quote: "no rice" }],
-      dishes: [["Chapati", "Dinner", "chapati with dal"], ["Palak dal", "Dinner", "palak dal i think one night"], ["Phulka", "Gowri Shankar's dinner", "at night he just has two phulkas"]],
-      meals: [{ slot: "Dinner", plate: [{ kind: "Roti", dishes: ["Chapati"] }, { kind: "Dal", dishes: ["Palak dal"] }], frequency: "usually", quote: "dinner has been chapati with dal mostly" },
-        { slot: "Gowri Shankar's dinner", plate: [{ kind: "Roti", dishes: ["Phulka"] }], quote: "at night he just has two phulkas" }] });
+  it("Appa's two phulkas at night are his portion of the shared dinner: a note for him at dinner, no meal of his own; Appa is Gowri Shankar", async () => {
+    const f = fake(() => ({ rules: [{ op: "add", hard: true, what: "avoid", who: "Appa", items: ["rice"], meals: ["Dinner"], quote: "no rice" },
+      { op: "add", hard: false, what: "note", who: "Appa", meals: ["Dinner"], quote: "at night he just has two phulkas" }],
+      plates: [{ op: "add", meal: "Dinner", parts: [{ kind: "Roti", dishes: ["Chapati"] }, { kind: "Dal", dishes: ["Palak dal"] }], frequency: "usually", often: "mostly", quote: "dinner has been chapati with dal mostly" }] }));
     const k = await boot({ model: f.model, now: NOW, household: async () => HOUSEHOLD });
     await k.op("update", say("m1", PEOPLE_AND_MEALS));
     expect(listSlots(k.kit.db).map((s) => s.name)).toEqual(["Breakfast", "Lunch", "Dinner"]);
@@ -97,14 +91,13 @@ describe("live run y-shiva-family: what the family said of one person stays that
 
 describe("live run y-shiva-family: the family's words alone, read once", () => {
   it("the Butler's topic and name are never read or quoted back as the family's words", async () => {
-    const f = fake({ home: { slots: [...MAINS, { name: "Agastya's tiffin", kind: "custom", after: "Breakfast", usual_people: ["Agastya"], quote: "agastya's tiffin" }] }, dishes: [] });
+    const f = fake();
     const k = await boot({ model: f.model, now: NOW, household: async () => HOUSEHOLD });
     const r = await k.op("update", { updates: [{ topic: "cook and tiffin", who: "Shiva", words: COOK_AND_TIFFIN, source: "chat" }] });
-    const read = f.calls.find((c) => c.purpose === "setup: the dishes")!.user;
-    expect(JSON.stringify(read)).not.toContain("cook and tiffin");
+    const read = f.calls.find((c) => c.purpose === "update: read the new lines")!.user;
+    expect(JSON.stringify(read.new)).not.toContain("cook and tiffin");
+    expect(read.new).toEqual([`0. Shiva: ${COOK_AND_TIFFIN}`]);
     expect(r.confirm.join(" ")).not.toMatch(/cook and tiffin|shiva ok/i);
-    const profileLines = f.calls.find((c) => c.purpose.includes("people, profiles"))!.user.lines;
-    expect(profileLines).toEqual([`Shiva: ${COOK_AND_TIFFIN}`]);
   });
 
   it("one message sent as an update and then as a chat line is read once", async () => {
@@ -119,6 +112,6 @@ describe("live run y-shiva-family: the family's words alone, read once", () => {
     const g = fake();
     const k2 = await boot({ model: g.model, now: NOW, household: async () => HOUSEHOLD });
     await k2.op("update", { updates: [{ who: "Shiva", words: COOK_AND_TIFFIN }], ...say("m1", COOK_AND_TIFFIN) });
-    expect(g.calls.find((c) => c.purpose.includes("people, profiles"))!.user.lines).toHaveLength(1);
+    expect(g.calls.find((c) => c.purpose === "update: read the new lines")!.user.new).toHaveLength(1);
   });
 });

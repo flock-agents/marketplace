@@ -49,8 +49,7 @@ export function tempDir(prefix = "planner-test-"): string {
 export async function boot(opts: { dbFile?: string; dataDir?: string; token?: string;
   basePath?: string; askAgent?: (intent: string, payload: object) => Promise<unknown>; now?: () => Date; model?: ModelCall; setupBudgetMs?: number; setupOftenMs?: number; setupContainsReserveMs?: number;
   /** The household facts Flock would give fresh (status, and apply_setup without household). */ household?: () => Promise<unknown>;
-  /** How long update's reads may take (update.ts READ_MS), and a stand-in for its setup reader. */ readMs?: number;
-  setupRead?: Parameters<typeof mountUpdateRoutes>[1]["setupRead"] } = {}) {
+  /** How long update's read may take (update.ts READ_MS). */ readMs?: number } = {}) {
   const now = opts.now ?? (() => new Date());
   // Each model call counted, as the app's own (sdkModel) are: the answers' timing says how many an operation made.
   const model = counted(opts.model ?? NO_MODEL);
@@ -72,7 +71,7 @@ export async function boot(opts: { dbFile?: string; dataDir?: string; token?: st
   mountSetupStatusRoute(hono, kit.db, kit.emitChange, { household: opts.household, now });
   mountScoreRoute(hono, kit.db, { household: opts.household });
   mountChangeRoutes(hono, { db: kit.db, emit: kit.emitChange, basePath: opts.basePath ?? "/a/t", model, now, sqlite: kit.sqlite, appToken: opts.token ?? null, log: () => {} });
-  mountUpdateRoutes(hono, { db: kit.db, emit: kit.emitChange, model, now, household: opts.household, readMs: opts.readMs, setupRead: opts.setupRead,
+  mountUpdateRoutes(hono, { db: kit.db, emit: kit.emitChange, model, now, household: opts.household, readMs: opts.readMs,
     change: { db: kit.db, emit: kit.emitChange, model, basePath: opts.basePath ?? "/a/t", now, sqlite: kit.sqlite, log: () => {} } });
   /** A request as the owner. */
   const owner = async (method: string, path: string, body?: unknown) => {

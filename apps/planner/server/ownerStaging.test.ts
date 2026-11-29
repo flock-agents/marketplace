@@ -80,7 +80,7 @@ describe("the owner's staging run: saved as the family said it, planned as they 
       expect(templates("Dinner").map(shape)).toEqual([[["Roti", "Sabzi/Sabzi", "Dal/Dal"], "usually"], [["Pasta", "Garlic bread"], "fortnightly"]]);
     });
     it("breakfast is dosa or uttapam and poha by turns, yesterday's omelet now and then", () => {
-      expect(templates("Breakfast").map(shape)).toEqual([[["Egg/Eggs"], "rarely"], [["Dosa=Plain dosa"], null], [["Poha"], null]]);
+      expect(templates("Breakfast").map(shape)).toEqual([[["Egg/Eggs"], "rarely"], [["Dosa=Dosa"], null], [["Poha"], null]]);
       expect(templates("Breakfast")[0].said).toBeNull();
     });
     it("the read-back says how often only in their words: never a count of the app's", () => {

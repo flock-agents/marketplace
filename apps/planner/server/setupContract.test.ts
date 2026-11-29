@@ -10,15 +10,12 @@ const TODAY = "2026-11-27";
 const at = () => new Date(`${TODAY}T10:00:00`);
 const FACTS = { "household.people": [{ name: "Meera", relation: "self", group: "adult" }, { name: "Arjun", group: "adult" }] };
 const ok = (json: unknown): ModelResult => ({ ok: true, json, model: "fake" });
-const NONE = { people: [], profiles: [], stays: [], cooks: [], plates: [], dated: [] };
+const NONE = {};
 const down: ModelResult = { ok: false, code: "timeout", message: "slow" };
-/** A fake model: the profile read answers `profile`, the setup reader a plain home; anything else is unavailable. */
-const fake = (profile: () => ModelResult) => async (req: ModelRequest): Promise<ModelResult> => {
+/** A fake model: the one read answers `read`; anything else is unavailable. */
+const fake = (read: () => ModelResult) => async (req: ModelRequest): Promise<ModelResult> => {
   const purpose = req.purpose ?? "";
-  if (purpose.includes("people, profiles")) return profile();
-  if (purpose === "setup: the home") return ok({ slots: [{ name: "Breakfast", kind: "main" }, { name: "Lunch", kind: "main" }, { name: "Dinner", kind: "main" }] });
-  if (purpose === "setup: the food rules") return ok({ rules: [], unplaced: [] });
-  if (purpose === "setup: the dishes") return ok({ library: [] });
+  if (purpose === "update: read the new lines") return read();
   return { ok: false, code: "unavailable", message: `no fake for ${purpose}` };
 };
 

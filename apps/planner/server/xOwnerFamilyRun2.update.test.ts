@@ -6,13 +6,12 @@
 import { describe, expect, it } from "bun:test";
 import { boot } from "./testkit";
 import type { ModelRequest, ModelResult } from "./model";
-import { commit, getSlot, listSlotDays, upsertSlot } from "./slotStore";
+import { listSlotDays } from "./slotStore";
 import { updateState } from "./updateState";
 import { getHouse } from "./family";
 import { loadRun2, loadRun2Plan, R2_HOUSEHOLD, R2_TODAY } from "./score/xOwnerFamilyRun2.fixture";
 
 const ok = (json: unknown): ModelResult => ({ ok: true, json, model: "fake" });
-const NONE = { people: [], profiles: [], stays: [], cooks: [], plates: [], dated: [] };
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 const VISIT = "my parents are coming next friday for like 10 days, so from next friday onwards no eggs at all, any meal, you'll need to swap out all the egg breakfasts";
@@ -28,18 +27,20 @@ const FEEDBACK: Record<string, unknown[]> = {
     { kind: "preference", words: "wednesday to saturday all fine otherwise" }],
 };
 
-/** The fake model by purpose; `slow`: how long the sort of a line takes, by its words (a feedback's update runs beside the visit's). */
-function model(slow: (text: string) => number = () => 0) {
+type Read = (user: any) => Record<string, unknown>;
+/** The fake model by purpose; `slow`: how long the read of a line takes, by its words (a feedback's update runs beside the visit's);
+ *  `more`: what else the read writes (a meal's plates changed). The visit's line is held for its must, its stay saved at once. */
+function model(slow: (text: string) => number = () => 0, more: Read = () => ({})) {
   return async (req: ModelRequest): Promise<ModelResult> => {
     const p = req.purpose ?? "", user = (() => { try { return JSON.parse(req.user); } catch { return {}; } })();
     if (p.includes("plan feedback")) return ok({ items: FEEDBACK[user.said] ?? [] });
-    if (p.includes("sort")) {
-      await wait(Math.max(0, ...(user.lines ?? []).map((l: { text: string }) => slow(l.text))));
-      return ok({ answers: [], lines: (user.lines ?? []).map((l: { n: number; text: string }) => (l.text.includes("my parents are coming")
-        ? { n: l.n, kind: "must", ask: ASK, stay: { who: ["my parents"], from: "2026-12-04", to: "2026-12-13", quote: "my parents are coming next friday for like 10 days" } }
-        : { n: l.n, kind: "feedback" })) });
+    if (p === "update: read the new lines") {
+      const lines: string[] = (user.new ?? []).filter((l: string) => !l.startsWith("Q:"));
+      await wait(Math.max(0, ...lines.map(slow)));
+      const visit = lines.findIndex((l) => l.includes("my parents are coming"));
+      return ok({ ...more(user), ...(visit >= 0 ? { hold: [{ n: visit, why: "must", ask: ASK }],
+        stays: [{ who: ["my parents"], from: "2026-12-04", to: "2026-12-13", quote: "my parents are coming next friday for like 10 days" }] } : {}) });
     }
-    if (p.includes("people, profiles")) return ok(NONE);
     if (p.includes("contain")) return ok(Object.fromEntries((user.dishes ?? []).map((d: string) => [d, Object.fromEntries((user.tags ?? []).map((t: string) => [t, t === "egg" && /egg|omelet/i.test(d)]))])));
     if (p.includes("calendar")) return ok({ changes: [] });
     if (p.includes("ingredients")) return ok({ dishes: (user.dishes ?? []).map((d: { slot: string; name: string }) => ({ slot: d.slot, name: d.name, ingredients: [{ item: "salt", amount: 1, unit: "g" }] })) });
@@ -47,10 +48,8 @@ function model(slow: (text: string) => number = () => 0) {
   };
 }
 /** The run after its first plans: its setup, and the week its plan messages showed. */
-async function run(slow?: (text: string) => number, reader: (k: Awaited<ReturnType<typeof boot>>) => string[] = () => []) {
-  let k!: Awaited<ReturnType<typeof boot>>;
-  k = await boot({ model: model(slow), now: () => R2_TODAY, household: async () => R2_HOUSEHOLD,
-    setupRead: async () => ({ ok: true, body: { facts: [], asks: [], changed: reader(k) } }) });
+async function run(slow?: (text: string) => number, more?: Read) {
+  const k = await boot({ model: model(slow, more), now: () => R2_TODAY, household: async () => R2_HOUSEHOLD });
   loadRun2(k.kit.db, k.kit.emitChange, k.kit.sqlite);
   loadRun2Plan(k.kit.db, k.kit.emitChange);
   return k;
@@ -125,20 +124,16 @@ describe("feedback: every change in a message applied, an add keeps the meal, on
 });
 
 describe("a message with no change to the week plans nothing again", () => {
-  /** The setup reader's write of Dinner's ways of being plated, as the run's did: its line in `changed`. */
-  const dinner = (edit: (ts: NonNullable<ReturnType<typeof getSlot>>["templates"]) => NonNullable<ReturnType<typeof getSlot>>["templates"]) => (k: Awaited<ReturnType<typeof boot>>) => {
-    commit(k.kit.db, k.kit.emitChange, (tx, ch) => upsertSlot(tx, { name: "Dinner", templates: edit(getSlot(tx, "Dinner")!.templates) }, "t", ch));
-    return ["Dinner: roti and sabzi (most days); or chapati and aloo gobi."];
-  };
   const MILK = "we get country delight milk every morning, 1 litre";
+  const dinnerPlates = (u: any): number => u.saved.meals.find((m: any) => m.name === "Dinner").plates.length;
   it("a way of plating only added (\"or chapati and aloo gobi\") leaves every dinner as planned (Shiva's run: every dinner re-listed)", async () => {
-    const k = await run(undefined, dinner((ts) => [...ts!, { parts: [{ kind: "Roti", words: "chapati" }, { kind: "Sabzi", words: "aloo gobi", dish: "Aloo gobi" }], share: null, said: null }]));
-    const r = await k.op("update", { chat: [{ id: "m1", who: "Yogesh", text: MILK }] });
+    const k = await run(undefined, () => ({ plates: [{ op: "add", meal: "Dinner", parts: [{ kind: "Roti", words: "chapati" }, { kind: "Sabzi", words: "aloo gobi", dishes: ["Aloo gobi"] }], quote: "or chapati and aloo gobi" }] }));
+    const r = await k.op("update", { chat: [{ id: "m1", who: "Yogesh", text: `${MILK}, or chapati and aloo gobi at dinner` }] });
     expect(r.meals).toBeUndefined();
     expect(r.message).toBeUndefined();
   });
   it("a way of plating taken away plans that meal's open days again", async () => {
-    const k = await run(undefined, dinner((ts) => ts!.slice(0, 1)));
+    const k = await run(undefined, (u) => ({ plates: Array.from({ length: dinnerPlates(u) - 1 }, (_, i) => ({ op: "remove", meal: "Dinner", n: i + 2, quote: "just roti sabzi" })) }));
     const r = await k.op("update", { chat: [{ id: "m1", who: "Yogesh", text: "no paneer or dal with dinner, just roti sabzi" }] });
     expect(new Set(r.meals.map((m: { slot: string }) => m.slot))).toEqual(new Set(["Dinner"]));
   });
