@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.11.8
+
+- **Who's going comes from every booking:** a trip's `travellers` are everyone any of its bookings names, read from each event's notes, never one booking's list; each `add_booking` carries the names its own event lists (Task 6b sim: the Hyderabad flight named Gowri, the train back did not, and Butler asked back "2 adults, 1 child (6)").
+
 ## 1.11.7
 
 - **Trip options through the app:** for a leg or a stay on the trip, Butler calls the trip app's `find { row_id, ask }` with the family's words; the app finds the options itself when the setup is done and when dates move. Options never come straight from the search tool, which is for questions not about the trip's rows (Trip Planner 0.6.0).

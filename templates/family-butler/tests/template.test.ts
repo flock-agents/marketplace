@@ -33,12 +33,12 @@ describe("a direct chat (Butler-first, 1.10.0)", () => {
 });
 
 describe("version", () => {
-  it("is 1.11.7 in the manifest, the changelog's newest entry and the catalog", () => {
-    expect(manifest.version).toBe("1.11.7");
-    expect(read("CHANGELOG.md")).toMatch(/^# Changelog\n\n## 1\.11\.7\n/);
+  it("is 1.11.8 in the manifest, the changelog's newest entry and the catalog", () => {
+    expect(manifest.version).toBe("1.11.8");
+    expect(read("CHANGELOG.md")).toMatch(/^# Changelog\n\n## 1\.11\.8\n/);
     const entry = catalog.items.find((i: any) => i.slug === "family-butler");
-    expect(entry.latestVersion).toBe("1.11.7");
-    expect(entry.latestTag).toBe("family-butler-v1.11.7");
+    expect(entry.latestVersion).toBe("1.11.8");
+    expect(entry.latestTag).toBe("family-butler-v1.11.8");
   });
 });
 
@@ -74,6 +74,13 @@ describe("trips from the calendar", () => {
     expect(section).toContain("`ask` their own words");
     expect(section).toContain("Never show options straight from the search tool");
     expect(section).not.toContain("add_candidates");
+  });
+  it("1.11.8: travellers are everyone any booking names, each booking its own names (Task 6b sim: Gowri on the flight was dropped)", () => {
+    // Live: the Hyderabad flight mail named Gowri, the train back did not; Butler passed the train's three to the route and the
+    // flight, asked back "2 adults, 1 child (6)", and a family "yes" hid the miss.
+    expect(section).toContain("`travellers`: everyone any of the trip's bookings names");
+    expect(section).toContain("never one booking's list");
+    expect(section).toContain("each `add_booking`'s `travellers` are the names its own event lists");
   });
   it("1.11.5: the way home ends the route at home, never a stop (Task 6 sim: a train back to Yelahanka became a stop)", () => {
     expect(section).toContain("end = home, where the way home arrives");
