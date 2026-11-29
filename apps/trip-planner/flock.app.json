@@ -4,7 +4,7 @@
   "usage": "template",
   "icon": "icon.svg",
   "description": "One trip, planned as a route: places and the ways between them, stays and things to do day by day, with the bookings behind them. Opens with a Europe route as a sample: give samples for any other trip.",
-  "version": "0.4.3",
+  "version": "0.5.0",
   "minFlockVersion": "0.25.0-beta.1",
   "type": "fullstack",
   "access": "private",
@@ -46,7 +46,22 @@
     { "key": "trip_name", "type": "string", "scope": "owner", "learnable": true, "default": "", "label": "The trip's name, short and warm (\"Eurotrip in summer\", \"Christmas in Varkala\"); never a list of places" },
     { "key": "currency", "type": "string", "scope": "owner", "default": "INR", "label": "Currency prices are shown in (ISO code, e.g. INR); the agent is asked for prices in it" }
   ],
+  "publishedSkills": [
+    {
+      "id": "trip-setup",
+      "name": "Setting up a trip",
+      "description": "How to set up a trip with the family in chat: save what the calendar offer and your memory say as known and ask it back, ask only what the trip still needs in one short message, and never confirm a known item yourself.",
+      "setup": true
+    }
+  ],
   "agentInterface": {
+    "offer": { "label": "Planning a family holiday", "order": 3 },
+    "setup": {
+      "status": "status",
+      "skill": "trip-setup",
+      "read": "apply_setup",
+      "tools": ["status", "set_brief", "set_route", "set_trip_name", "add_booking", "setup_confirm", "setup_skip", "get_route"]
+    },
     "intents": [
       {
         "name": "search-site",
@@ -174,6 +189,10 @@
       {
         "name": "setup_skip",
         "description": "The person wants to leave a setup question: {key: where|when|who|from|stay|fare|musts|sites}. Returns {ok}."
+      },
+      {
+        "name": "apply_setup",
+        "description": "Read the setup chat for answers not saved yet: {transcript} (setup_transcript's text). Saves what the family said in their own lines, each as confirmed; never what you said. Returns {ok, saved: [keys], say?}."
       }
     ]
   },

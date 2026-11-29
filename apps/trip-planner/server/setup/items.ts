@@ -149,7 +149,7 @@ export const NOTHING_IS_AN_ANSWER: readonly Key[] = ["musts"];
 
 export function readItems(kit: Pick<Kit, "db">): Partial<Record<Key, { state: ItemState; heard: string | null }>> {
   const out: Partial<Record<Key, { state: ItemState; heard: string | null }>> = {};
-  for (const r of kit.db.select().from(setup_items).all() as any[]) if (isKey(r.key)) out[r.key] = { state: r.state, heard: r.heard };
+  for (const r of kit.db.select().from(setup_items).all() as any[]) if (isKey(r.key)) out[r.key as Key] = { state: r.state, heard: r.heard };
   return out;
 }
 

@@ -6,18 +6,22 @@ import type { Route } from "../search/ops";
 import { setupStatus } from "./status";
 import { confirmKeys, skipKey } from "./items";
 import { who } from "../route/routes";
+import { applySetup, type SetupModel } from "./apply";
 
 export const SETUP_ROUTES: Record<string, Route> = {
   status: (p) => ({ method: "POST", path: "/api/setup/status", body: p }),
   setup_confirm: (p) => ({ method: "POST", path: "/api/setup/confirm", body: { keys: p.keys } }),
   setup_skip: (p) => ({ method: "POST", path: "/api/setup/skip", body: { key: p.key } }),
+  apply_setup: (p) => ({ method: "POST", path: "/api/setup/apply", body: { transcript: p.transcript } }),
 };
 
 const readJson = async (c: { req: { json: () => Promise<unknown> } }): Promise<Record<string, any>> => {
   try { const b = await c.req.json(); return b && typeof b === "object" ? b as Record<string, any> : {}; } catch { return {}; }
 };
 
-export function setupRoutes(hono: Hono<any>, kit: Kit) {
+export type SetupDeps = { model?: SetupModel; now?: () => Date };
+
+export function setupRoutes(hono: Hono<any>, kit: Kit, deps: SetupDeps = {}) {
   // status { person? }: the same for everyone on the trip.
   hono.post("/api/setup/status", (c) => c.json(setupStatus(kit)));
   hono.post("/api/setup/confirm", async (c) => {
@@ -26,6 +30,14 @@ export function setupRoutes(hono: Hono<any>, kit: Kit) {
   });
   hono.post("/api/setup/skip", async (c) => {
     const res = skipKey(kit, (await readJson(c)).key, who((n) => c.req.header(n)).by);
+    return c.json(res, res.ok ? 200 : 400);
+  });
+  // apply_setup { transcript }: the setup chat read for answers not saved yet; the person's own words, so confirmed.
+  hono.post("/api/setup/apply", async (c) => {
+    const headers: Record<string, string> = {};
+    for (const h of ["x-flock-agent", "x-flock-user"]) { const v = c.req.header(h); if (v) headers[h] = v; }
+    const today = (deps.now ?? (() => new Date()))().toISOString().slice(0, 10);
+    const res = await applySetup(hono, kit, deps.model, await readJson(c), headers, today);
     return c.json(res, res.ok ? 200 : 400);
   });
 }

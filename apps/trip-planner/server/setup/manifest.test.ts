@@ -1,0 +1,62 @@
+// The setup as Flock's app contract reads it (stage app-contract.ts parseAppSetup / appSetupProblems / parseAppOffer): status
+// and skill named, every named operation declared, the skill published with setup: true, and the offer line.
+import { describe, it, expect } from "bun:test";
+import { existsSync, readFileSync } from "fs";
+import { join } from "path";
+import { OPERATION_NAMES } from "../agentOps";
+
+const root = join(import.meta.dir, "..", "..");
+const app = JSON.parse(readFileSync(join(root, "flock.app.json"), "utf8"));
+const ops: string[] = app.agentInterface.operations.map((o: { name: string }) => o.name);
+
+describe("the trip's setup in the manifest", () => {
+  const setup = app.agentInterface.setup;
+  it("declares status, the trip-setup skill, apply_setup as its read, and its tools", () => {
+    expect(setup).toEqual({
+      status: "status", skill: "trip-setup", read: "apply_setup",
+      tools: ["status", "set_brief", "set_route", "set_trip_name", "add_booking", "setup_confirm", "setup_skip", "get_route"],
+    });
+  });
+  it("every operation it names is declared, and answered by the app", () => {
+    for (const op of [setup.status, setup.read, ...setup.tools]) {
+      expect(ops).toContain(op);
+      expect(OPERATION_NAMES).toContain(op);
+    }
+  });
+  it("publishes the skill with setup: true, and ships its instructions", () => {
+    const skill = (app.publishedSkills ?? []).find((s: { id: string }) => s.id === "trip-setup");
+    expect(skill).toMatchObject({ id: "trip-setup", setup: true });
+    expect(skill.name).toBeString();
+    expect(skill.description).toBeString();
+    expect(existsSync(join(root, "skills", "trip-setup", "instructions.md"))).toBe(true);
+  });
+  it("offers \"Planning a family holiday\", third", () => {
+    expect(app.agentInterface.offer).toEqual({ label: "Planning a family holiday", order: 3 });
+  });
+});
+
+describe("the trip-setup skill", () => {
+  const skill = readFileSync(join(root, "skills", "trip-setup", "instructions.md"), "utf8");
+  it("asks the spec's questions word for word, and their ask-back forms", () => {
+    for (const q of [
+      "Where would you like to go?",
+      "When would you like to go, and for how many nights?",
+      "Who's going? If children are coming, how old are they?",
+      "Where will you leave from, and do you prefer flights or trains?",
+      "What kind of place do you like (hotel, homestay, Airbnb, resort), and about how much a night?",
+      "About how much per person for the flights?",
+      "Anything you must have, like kid-friendly, a pool, breakfast or free cancellation? Anything you want to do there?",
+      "Which sites do you usually book on? I'll look there first.",
+      "Going to {{heard}}. Right?", "Going: {{heard}}. Anyone else?", "From {{heard}}. Right?", "{{heard}}, like last time?",
+      "Up to {{heard}} each. Right?", "{{heard}}. Anything else?", "{{heard}}, as usual?",
+    ]) expect(skill).toContain(q);
+  });
+  it("says how known and confirmed work, and what is never asked", () => {
+    expect(skill).toContain("Save what the Family Calendar offer and your memory say with `known` naming those fields; what the person typed, save without `known`");
+    expect(skill).toContain("One short message: ask-backs first, then open questions");
+    expect(skill).toContain("A yes to the message confirms every ask-back in it (`setup_confirm`); a correction is saved again without `known`");
+    expect(skill).toContain("Never confirm a known item yourself");
+    expect(skill).toContain("No passport or visa question unless the trip is abroad");
+    expect(skill).toContain("Never ask the trip's name");
+  });
+});

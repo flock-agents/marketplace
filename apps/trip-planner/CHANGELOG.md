@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.0
+
+- **Its own setup** (Flock's app setup: `agentInterface.setup` and `offer`). Butler offers it as "Planning a family holiday" (third) and runs it with the published `trip-setup` skill. Each question (where, when, who, from, stay, fare, musts, sites) is known, confirmed or skipped (private `setup_items`). `set_brief` and `set_route` take `known: [fields]` for what came from the Family Calendar offer or Butler's memory. Those are asked back, and only the family's yes (`setup_confirm`) or their correction (saved again without `known`) confirms them. `setup_skip` leaves one. `status` answers `{ done, focus, act_now? }`: the ask-backs, then only the questions this trip still needs, in one short message. A booked journey or stay asks no from, stay, fare or sites. It is done only when every needed item is confirmed or skipped. With something still to book and nothing looked for yet, it stays open one more turn with `act_now` to fill the route.
+- `apply_setup { transcript }` (the setup's `read`): one model call reads the setup chat for answers Butler did not save. Only a value quoted from the family's own lines is saved, as confirmed, each on its own.
+
 ## 0.4.3
 
 - A booking linked to a leg gives the leg its times (both known), as a chosen option does, so the stop after an overnight train starts the day it arrives and its stay books the stop without a clash; the train back then books the leg on. A leg it timed gives the times back when the booking goes. The guide says how a stop's nights count (from the day the way in leaves to the day the way on leaves). Live: Christmas in Varkala showed the PADDLE CULT stay as a clash and the 29 Dec train back unlinked.
