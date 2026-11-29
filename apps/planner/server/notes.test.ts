@@ -69,8 +69,18 @@ describe("Shiva's run planned again (yShivaFamily.fixture.ts): the meal lines' n
     const week = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
     // Sunday's lunch is eaten out, Saturday's dinner ordered in; on Thursday appa fasts till evening.
     expect(week.map((d) => notes[`${d} Lunch`])).toEqual([null, "Appa: less rice", "Appa: less rice", "Appa: less rice", null, "Appa: less rice", "Appa: less rice"]);
-    expect(week.map((d) => notes[`${d} Dinner`])).toEqual(["Appa: two phulkas, no rice", "Appa: two phulkas, no rice", "Appa: two phulkas, no rice",
-      "Appa: two phulkas, no rice", "Appa: two phulkas, light dinner, no rice", "Appa: two phulkas, no rice", null]);
+    // "two phulkas" counts an item: said only on a dinner with phulka (or another roti like it) on the plate (setup-order spec
+    // D1), never on Monday's curd rice or Thursday's upma.
+    const dinners = week.map((d) => notes[`${d} Dinner`]);
+    expect(dinners.filter((x) => x?.includes("two phulkas")).length).toBeGreaterThan(0);
+    for (const d of week.filter((x) => x !== "Saturday")) {
+      const line = r.message.split(`*${d}*`)[1].split("\n").find((l: string) => l.startsWith("Dinner: "))!;
+      expect(line, d).toContain("no rice)");
+      if (/Chapati|Phulka|Roti/.test(line)) expect(line, d).toContain("(Appa: two phulkas, ");
+      else expect(line, d).not.toContain("phulkas");
+    }
+    expect(notes["Thursday Dinner"]).toContain("light dinner");
+    expect(dinners[6]).toBeNull();
     expect(r.message).not.toMatch(/he needs|at night|nut-free/);
   });
 });

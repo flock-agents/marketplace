@@ -14,7 +14,7 @@ import { migrateMeaning } from "./migrateMeaning";
 import { coveredByWeek, EVENTS_SYSTEM, lunchSaid, platformPeers, readHousehold, withLunchSaid, type CalendarEvent } from "./planDays";
 import type { MealKind, MealTemplate } from "./kinds";
 import type { ModelRequest, ModelResult } from "./model";
-import { addRule, commit, getLibraryDish, listSlotDays, saveSlotDay, upsertLibrary, upsertSlot, type LibraryInput, type Rule, type RuleInput, type SlotInput } from "./slotStore";
+import { addRule, commit, getLibraryDish, listRules, listSlotDays, saveSlotDay, upsertLibrary, upsertSlot, type LibraryInput, type Rule, type RuleInput, type SlotInput } from "./slotStore";
 import { DELIVER_PROMPT, FESTIVAL_PROMPT } from "./routines/weekly-plan";
 import { CATALOG_READ } from "./fillWeek";
 import { factsOf, type Week } from "./planChecks";
@@ -1080,5 +1080,77 @@ describe("a person's difference kept to one meal (Shiva's run: \"appa's dinner: 
 
   it("All week keeps the notes of every meal and leaves out the ones kept to some meals", () => {
     expect(standingNotes([rule({ who: "Appa", quote: "less salt" }), rule({ who: "Appa", slots: ["Dinner"], quote: "at night he just has two phulkas" })])).toEqual(["Appa: less salt"]);
+  });
+});
+
+// The staging run on muse-glow (29 Nov): "(Ankita: two rotis; Shiva Shankar: three rotis; Agasti: two rotis)" on Friday's paneer
+// roll, Saturday's corn sandwich and Thursday's gobi paratha; Sunday's breakfast had pancakes in place of upma for Agastya but
+// his box said Rava upma; Sunday's own oats for dad and Agastya said "ordering in" with the family's dinner.
+describe("the plan's output for a family like muse-glow's (lane D)", () => {
+  const FAMILY: [string, string][] = [["Shiva Shankar", "adult"], ["Ankita", "adult"], ["Agastya", "child"], ["dad", "elder"]];
+  const lineOf = (message: string, day: string, slot: string) => {
+    const block = message.split(`*${day}*`)[1]?.split("\n\n")[0] ?? "";
+    return block.split("\n").find((l) => l.startsWith(`${slot}: `)) ?? "";
+  };
+  const DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+  const PORTIONS: RuleInput[] = [
+    { hard: false, what: "note", who: "Ankita", slots: ["Dinner"], quote: "Ankita takes, uh, two rotis" },
+    { hard: false, what: "note", who: "Shiva Shankar", slots: ["Dinner"], quote: "I take three rotis" },
+    { hard: false, what: "note", who: "Agastya", slots: ["Dinner"], quote: "Agastya takes two rotis" },
+    // No meal saved with these: they count an item, so they go with that item wherever it is.
+    { hard: false, what: "note", who: "Agastya", quote: "Agastya: three idlis" },
+    { hard: false, what: "note", who: "dad", quote: "dad: one burger" },
+  ];
+  const ROTI_DAYS = ["Mon", "Tue", "Wed", "Sun"] as MealTemplate["days"];
+  const slots: SlotInput[] = [
+    { name: "Breakfast", kind: "main", order: 10, templates: [T({ kind: "Idli" }), T({ kind: "Poha" })] },
+    MAIN[1],
+    { name: "Dinner", kind: "main", order: 50, templates: [{ parts: [{ kind: "Roti" }, { kind: "Gravy" }], days: ROTI_DAYS },
+      { parts: [{ kind: "Paratha", dish: "Gobi paratha" }, { kind: "Sabzi" }], days: ["Thu"] }, { parts: [{ kind: "Roll" }], days: ["Fri"] },
+      { parts: [{ kind: "Sandwich", dish: "Veg burger" }], days: ["Sat"] }] },
+  ];
+  const lib = { ...LIB, Breakfast: [["Idli", "Idli"], ["Rava idli", "Idli"], ["Kanda poha", "Poha"], ["Batata poha", "Poha"]] as [string, string][],
+    Dinner: [["Roti", "Roti"], ["Paneer butter masala", "Gravy"], ["Aloo matar", "Gravy"], ["Gobi paratha", "Paratha"], ["Aloo gobi", "Sabzi"], ["Paneer roll", "Roll"],
+      ["Veg burger", "Sandwich"]] as [string, string][] };
+
+  it("a portion note counts an item: it is said on a meal only when that item is on the plate, any meal, never under All week", async () => {
+    const k = await home({ people: FAMILY, slots, lib, rules: PORTIONS });
+    const r = await k.plan(fakeModel().model);
+    if (!r.ok) throw new Error(r.say);
+    for (const [i, day] of DAYS.entries()) {
+      const dinner = lineOf(r.message, day, "Dinner"), plate = k.dishesAt(WEEK[i], "Dinner");
+      if (plate.includes("Roti")) expect(dinner, day).toContain("Ankita: two rotis; Shiva Shankar: three rotis; Agastya: two rotis");
+      else expect(dinner, day).not.toContain("rotis");
+      if (plate.includes("Veg burger")) expect(dinner, day).toContain("Dad: one burger");
+      else expect(dinner, day).not.toContain("burger)");
+      const breakfast = lineOf(r.message, day, "Breakfast"), idli = k.dishesAt(WEEK[i], "Breakfast").some((x) => /idli/i.test(x));
+      if (idli) expect(breakfast, day).toContain("Agastya: three idlis");
+      else expect(breakfast, day).not.toContain("idlis");
+    }
+    // The week has dinners without roti (Thu gobi paratha, Fri roll, Sat burger) and breakfasts without idli.
+    expect(["Thursday", "Friday", "Saturday"].map((d) => lineOf(r.message, d, "Dinner")).join("\n")).not.toContain("rotis");
+    expect(lineOf(r.message, "Saturday", "Dinner")).toContain("Dad: one burger");
+    expect(r.message).not.toMatch(/All week:.*(rotis|idlis|burger)/);
+    expect(r.message).toMatch(/Breakfast: [^\n]*idli[^\n]*Agastya: three idlis/i);
+    // Notes stay notes: nothing about them became a rule of the plate.
+    expect(listRules(k.kit.db).filter((x) => x.what !== "note")).toEqual([]);
+  });
+
+  it("a person's swap at a meal carries into their box of that meal: pancakes in place of upma for Agastya, so his box is pancakes", async () => {
+    const k = await home({ people: FAMILY, lib: { ...LIB, Breakfast: [["Rava upma", "Upma"], ["Idli", "Idli"]] },
+      slots: [{ name: "Breakfast", kind: "main", order: 10, templates: [T({ kind: "Upma" }), T({ kind: "Idli" })] }, MAIN[1], MAIN[2],
+        { name: "Agastya's breakfast box", kind: "custom", order: 15, usual_people: ["Agastya"], templates: [{ parts: [{ from: "Breakfast" }] }] }],
+      rules: [{ hard: true, what: "swap", who: "Agastya", slots: ["Breakfast"], items: ["upma"], targets: [{ type: "kind", kind: "Upma" }],
+        gives: { type: "item", item: "Pancakes", kind: null }, to: "pancakes", quote: "when we make upma or something, he takes, uh, pancakes as well" }] });
+    const r = await k.plan(fakeModel().model);
+    if (!r.ok) throw new Error(r.say);
+    const upmaDays = WEEK.filter((d) => k.dishesAt(d, "Breakfast").some((x) => /upma/i.test(x)));
+    expect(upmaDays.length).toBeGreaterThan(0);
+    for (const d of upmaDays) {
+      expect(k.dishesAt(d, "Agastya's breakfast box"), d).toContain("Pancakes");
+      expect(k.dishesAt(d, "Agastya's breakfast box").filter((x) => /upma/i.test(x)), d).toEqual([]);
+    }
+    for (const d of WEEK.filter((x) => !upmaDays.includes(x))) expect(k.dishesAt(d, "Agastya's breakfast box"), d).toEqual(k.dishesAt(d, "Breakfast"));
+    for (const [i, day] of DAYS.entries()) if (upmaDays.includes(WEEK[i])) expect(lineOf(r.message, day, "Agastya's breakfast box")).toBe("Agastya's breakfast box: Pancakes");
   });
 });
