@@ -1,11 +1,11 @@
-// Eval 2: constraints → plan (spec §8). For each household: TRUTH loaded into a fresh planner as rows (slots, library with
-// contains, rules, seed history; no model), make_plan for one week with the week's dated facts and guests, the week
+// Eval 2: constraints → plan (spec §8). For each household: TRUTH loaded into a fresh planner as the setup saves it (slots
+// with their meals, library with contains and kinds, rules; no past-week rows, no model), make_plan for one week with the week's dated facts and guests, the week
 // scored in code against TRUTH (lib/score-plan.ts), then blind judges from two vendors (lib/judge.ts). The app is
 // touched only through lib/adapter.ts.
 //
 //   bun evals/eval-plan.ts [--only h1,h3] [--week 2026-11-30] [--concurrency 4] [--out <dir>] [--model <id>] [--no-think]
 //                          [--no-judge] [--judge-models anthropic/claude-sonnet-5.5,openai/gpt-5]
-//   bun evals/eval-plan.ts --baseline                     a code-only rotation of the seed (no model, no app): the floor
+//   bun evals/eval-plan.ts --baseline                     a code-only rotation of TRUTH's meals (no model, no app): the floor
 //   bun evals/eval-plan.ts --perturb [kind,kind]          robustness: TRUTH with one defect at a time (truth-setup.ts PERTURBATIONS)
 //   bun evals/eval-plan.ts --from-eval1 <results.json>    plan from what Eval 1's apply_setup saved (still scored vs TRUTH)
 //   bun evals/eval-plan.ts --compare a/results.json b/results.json   pairwise judge of two runs' weeks
@@ -130,7 +130,7 @@ const results: any[] = past
 // ── The scorecard ──
 const minutes = ((Date.now() - t0) / 60000).toFixed(1);
 const lines = [`# Eval 2 (plan, ${mode}${HELD ? ", held-out" : ""}) — ${new Date().toISOString().slice(0, 16)}`, "",
-  `week ${WEEK0}; model ${mode === "baseline" ? "none (code-only rotation of the seed)" : MODEL}${flag("no-think") ? " (no think)" : ""}; judges ${judging ? JUDGES.join(" + ") : past ? "kept from the run" : "off"}; ${past ? "re-scored from the saved weeks" : `${minutes} min; spend $${spend.cost.toFixed(3)} (${spend.calls} calls)`}`, ""];
+  `week ${WEEK0}; model ${mode === "baseline" ? "none (code-only rotation of TRUTH's meals)" : MODEL}${flag("no-think") ? " (no think)" : ""}; judges ${judging ? JUDGES.join(" + ") : past ? "kept from the run" : "off"}; ${past ? "re-scored from the saved weeks" : `${minutes} min; spend $${spend.cost.toFixed(3)} (${spend.calls} calls)`}`, ""];
 const groups = mode === "perturb" ? (Object.keys(PERTURBATIONS) as Perturbation[]).filter((p) => results.some((r) => r.perturb === p)) : [""];
 const factCols = ["hard_breaks", "new_dishes", "family_dish_share", "unmet", "flagged"];
 const judged = results.some((r) => r.judge);

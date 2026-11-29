@@ -72,21 +72,13 @@ export const h13: Household = {
       note("more_protein", "more protein for Varun", "Varun", /protein/i),
       { id: "cook_limit", title: "Shanti: two hours, 3 to 4 dishes in all", hard: false, hardAny: true, what: "cap", quote: /3 to 4 dishes|two hours/i },
     ],
-    seed: [
-      { slot: "Breakfast", dishes: ["Poha"] }, { slot: "Breakfast", dishes: ["Poha"] }, { slot: "Breakfast", dishes: ["Idli", "Chutney"] }, { slot: "Breakfast", dishes: ["Plain dosa"] },
-      { slot: "Breakfast", dishes: ["Upma"] }, { slot: "Breakfast", dishes: ["Cornflakes"] }, { slot: "Breakfast", dishes: ["Aloo paratha"] },
-      { slot: "Vivaan's tiffin", dishes: ["Sandwich"] }, { slot: "Vivaan's tiffin", dishes: ["Paneer roti roll"] }, { slot: "Vivaan's tiffin", dishes: ["Curd rice"] },
-      { slot: "Vivaan's tiffin", dishes: ["Pasta"] }, { slot: "Vivaan's tiffin", dishes: ["Fruit"] },
-      { slot: "Lunch", dishes: ["Roti", "Sabzi", "Dal", "Rice", "Curd"] },
-      { slot: "Dinner", dishes: ["Dal", "Rice", "Roti", "Sabzi"] }, { slot: "Dinner", dishes: ["Rajma"] }, { slot: "Dinner", dishes: ["Chole"] }, { slot: "Dinner", dishes: ["Moong dal khichdi"] },
-    ],
     cuisines: ["north", "south"], cuisinesAlso: ["west", "central", "punjab", "continental"],
     meals: [
       { slot: "Breakfast", templates: [tpl(["Poha"]), tpl(["Idli", "Chutney"]), tpl([DOSA]), tpl(["Upma"]), tpl(["Cereal"]), tpl(["Paratha"])] },
       { slot: "Vivaan's tiffin", templates: [tpl(["Sandwich"]), tpl(["Roll"]), tpl([items("Curd rice")]), tpl(["Pasta"]), tpl(["Fruit"])] },
-      { slot: "Lunch", staples: ["Roti", "Rice", "Curd"], templates: [tpl(["Roti", "Sabzi", "Dal", "Rice", "Curd"])] },
-      // Rajma and chole stand alone in the seed: their plate is not stated plainly enough to score.
-      { slot: "Dinner", staples: ["Roti", "Rice"], templates: [tpl(["Roti", "Rice", "Dal", "Sabzi"], "usually"), tpl([KHICHDI], "1/week")] },
+      { slot: "Lunch", templates: [tpl(["Roti", "Sabzi", "Dal", "Rice", "Curd"])] },
+      // Rajma and chole are said alone, with no plate of their own: not stated plainly enough to score as meals.
+      { slot: "Dinner", templates: [tpl(["Roti", "Rice", "Dal", "Sabzi"], "usually"), tpl([KHICHDI], "1/week")] },
     ],
     judgeNotes: ["Raghavan (72) has no diet and no rule of his own beyond no eggs: he eats what everyone eats, no own plate.",
       "One lunch cooked once (roti, sabzi, dal, rice, curd): Varun and Anjali carry it, Raghavan eats it at home; Vivaan has his tiffin on school days.",

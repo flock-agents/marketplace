@@ -107,6 +107,7 @@
     }
   ],
   "agentInterface": {
+    "offer": { "label": "Keeping the family's calendar and reminders", "order": 2 },
     "operations": [
       {
         "name": "guide",

@@ -4,8 +4,8 @@
 // cuisine profile.
 import { describe, it, expect } from "bun:test";
 import { boot } from "./testkit";
-import { CATALOG, bareDish, catalogContains, catalogItem, catalogSub, checkMealShape, isItemsPart, isKindPart, isLinkedPart, matchDish, mealKinds, plannerTags, regionalDish, regionalIn, regionalMeaning, regionalWordOf, suggestable, suggestMeals, type MealKind,
-  type MealTemplate } from "./kinds";
+import { CATALOG, PREPS, bareDish, catalogContains, prepOf, catalogItem, catalogSub, checkMealShape, isItemsPart, isKindPart, isLinkedPart, matchDish, mealKinds, plannerTags, regionalDish, regionalIn, regionalMeaning, regionalWordOf, suggestable, suggestMeals, type MealKind,
+  type MealTemplate, tierRank } from "./kinds";
 import { BASE_TAGS } from "./db/constants";
 import { commit, getLibraryDish, getSlot, upsertLibrary, upsertSlot } from "./slotStore";
 import { getHouse, houseView } from "./family";
@@ -128,6 +128,13 @@ describe("suggestable", () => {
     expect(names(suggestable("Fish & seafood", { sub: "Fish curry", cuisines: ["bengal"] }))).toContain("Macher jhol");
     expect(suggestable("Dal", { sub: "Pappu" }).every((i) => i.sub === "Pappu")).toBe(true);
   });
+  it("how common (owner, 28 Nov): a rare vegetable is never suggested, a dish a young child does not eat never at a child's meal", () => {
+    const names = (xs: { name: string }[]) => xs.map((x) => x.name);
+    for (const rare of ["Tinda sabzi", "Kundru sabzi", "Suran sabzi", "Parwal sabzi", "Arbi sabzi", "Karela sabzi"]) expect(names(suggestable("Sabzi")), rare).not.toContain(rare);
+    expect(names(suggestable("Chicken", { cuisines: ["tamil"] }))).toContain("Chettinad chicken");
+    expect(names(suggestable("Chicken", { cuisines: ["tamil"], child: true }))).not.toContain("Chettinad chicken");
+    expect(tierRank(catalogItem("Aloo gobi")!.item)).toBeLessThan(tierRank(catalogItem("Turai sabzi")!.item));
+  });
 });
 
 describe("checkMealShape", () => {
@@ -144,7 +151,7 @@ describe("checkMealShape", () => {
     expect(checkMealShape([{ parts: [{ kind: "Rice curry", sub: "Pappu" }] }], ctx)).toEqual(["template 1: Pappu is not a sub-kind of Rice curry"]);
     expect(checkMealShape([{ parts: [] }, { parts: [{ items: [] }] }, { parts: [{ kind: "Rice" }], share: "often" as never }], ctx)).toEqual([
       "template 1: has no parts", "template 2: a part of items needs their dishes' names",
-      "template 3: share often is not usually, sometimes, rarely, daily or \"<n>/week\""]);
+      "template 3: share often is not usually, sometimes, rarely, daily, fortnightly, monthly or \"<n>/week\""]);
   });
   it("a kind part may carry the family's words and a dish of that kind", () => {
     expect(checkMealShape([{ parts: [{ kind: "Dosa", dish: "Plain dosa", words: "dosa" }] }], ctx)).toEqual([]);
@@ -304,5 +311,22 @@ describe("bare words", () => {
     expect(catalogItem("Mixed vegetable kootu")?.item.sub).toBe("Kootu");
     expect(catalogItem("Rice kanji")?.kind.name).toBe("Porridge");
     expect(matchDish("plain paratha")).toMatchObject({ item: "Plain paratha" });
+  });
+});
+
+describe("prep: what a dish needs the night before (design C6)", () => {
+  it("the catalog marks the obvious dishes only, each with a known step", () => {
+    expect(catalogItem("Rajma")!.item.prep).toBe("soak_overnight");
+    expect(catalogItem("Idli")!.item.prep).toBe("ferment_overnight");
+    expect(catalogItem("Tandoori chicken")!.item.prep).toBe("marinate");
+    for (const instant of ["Rava idli", "Rava dosa", "Khaman dhokla", "Moong dal", "Poha"]) expect(catalogItem(instant)?.item.prep).toBeUndefined();
+    for (const k of CATALOG.kinds) for (const it of k.items) if (it.prep) expect(PREPS).toContain(it.prep);
+  });
+  it("a library dish takes its own prep, else its catalog item's, else its exact name's", () => {
+    expect(prepOf({ name: "Mom's beans", catalog_item: "Rajma" })).toBe("soak_overnight");
+    expect(prepOf({ name: "Rajma" })).toBe("soak_overnight");
+    expect(prepOf({ name: "Rajma", prep: "marinate" })).toBe("marinate");
+    expect(prepOf({ name: "Aloo gobi", prep: "" })).toBeNull();
+    expect(prepOf({ name: "Our special curry" })).toBeNull();
   });
 });

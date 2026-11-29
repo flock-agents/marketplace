@@ -98,6 +98,14 @@ describe("trips from the calendar", () => {
   });
 });
 
+describe("what I do", () => {
+  it("answers what-can-you-do from a short family-focused section", () => {
+    const soul = read("SOUL.md");
+    expect(soul).toContain("## What I do");
+    expect(soul).toContain("goes to your Personal Assistant");
+  });
+});
+
 describe("apps", () => {
   it("sets up the Family Calendar, paired with Family Butler, and keeps the Meal Planner", () => {
     expect(manifest.apps).toContainEqual({ slug: "family-calendar", name: "Family Calendar", required: true });

@@ -4,7 +4,7 @@
 // this is the one file to adjust if a name differs.
 //
 // What it needs from the app:
-//   tables  slots, library, rules, slot_days (+ seed rows: date null, status confirmed), slot_dishes, house (cook_*),
+//   tables  slots, library, rules, slot_days, slot_dishes, house (cook_*),
 //           settings.new_dishes_per_week — column names as spec §2.1; one meaning model: slots.templates / slots.extras,
 //           rules.targets / rules.gives, slot_dishes.for_people,
 //           library.kind / sub / catalog_item, house.cuisines (null = not read yet)
@@ -13,7 +13,8 @@
 //           set_slot_day { date, slot, guests, occasion }   (Eval 2 guests)
 //           add_dish { name, slot }                          (Eval 1 contains accuracy: the contains read of one dish)
 import type { ModelCall } from "../../server/model";
-import { checkMealShape, mealKinds, type MealTemplate } from "../../server/kinds";
+import { checkMealShape, mealKinds, plainPlates, type MealTemplate } from "../../server/kinds";
+import { checkMeals, templateOf, type MealPart, type ReadMeal } from "../../server/mealRead";
 import type { PlanOut, SavedDish, SavedRule, SavedSlot, SetupOut } from "./result";
 import { WEEK, dateOf, type Household, type WeekEvent } from "./truth";
 
@@ -57,14 +58,11 @@ export function readSetup(k: Kit, res: any = {}): SetupOut {
     frequency: r.frequency ?? null, per_meal: r.per_meal ?? null, fasting_food: json(r.fasting_food, null), quote: r.quote ?? "",
     targets: json(r.targets, null), gives: json(r.gives, null),
   })) : [];
-  const days = has(k, "slot_days") ? k.rows("slot_days") : [];
-  const dishes = has(k, "slot_dishes") ? k.rows("slot_dishes") : [];
-  const seed = days.filter((d) => !d.date).map((d) => ({ slot: d.slot, dishes: dishesOf(dishes, d.id) }));
   const house = has(k, "house") ? k.rows("house")[0] ?? {} : {};
   const state = json<any>(house.setup_state, {}) ?? {};
   return {
     ok: res?.ok !== false,
-    slots, library, rules, seed,
+    slots, library, rules,
     cook: cookOf(house),
     family_cooks: json(res?.family_cooks ?? res?.read?.family_cooks ?? state.family_cooks ?? house.family_cooks, []),
     unplaced: [...json<any[]>(res?.unplaced ?? res?.read?.unplaced, []), ...json<any[]>(res?.noted, []).map((n) => (typeof n === "string" ? { text: n } : n))],
@@ -84,7 +82,6 @@ export function cookOf(house: Record<string, any>): SetupOut["cook"] {
   return { name: house.cook_name || null, days, visits: Array.isArray(visits) ? visits : visits ? [{ at: String(visits) }] : typeof house.cook_arrival === "string" ? [{ at: house.cook_arrival }] : [] };
 }
 
-const dishesOf = (rows: any[], id: string) => rows.filter((x) => x.slot_day_id === id).sort((a, b) => (a.position ?? 0) - (b.position ?? 0)).map((x) => x.dish as string);
 function settingOf(k: Kit, key: string): number | undefined {
   for (const t of ["settings", "kit_settings"]) if (has(k, t)) { const r = k.rows(t).find((x) => x.key === key); if (r) return Number(json(r.value, r.value)); }
   return undefined;
@@ -123,7 +120,8 @@ export function loadPeople(k: Kit, h: Household): string[] {
   return refused;
 }
 
-/** Load a setup into a fresh planner as rows (no model, no route): slots, library, rules, seed history, cook, setting.
+/** Load a setup into a fresh planner as rows (no model, no route), as the setup saves it today: slots with their meals,
+ *  library, rules, cook, cuisines. No history rows: the setup writes none (design 06), so the week is planned from the meals.
  *  Returns what could not be written (a missing table or column), so a run says what it planned from. */
 export function loadSetup(k: Kit, s: SetupOut): string[] {
   const refused: string[] = [];
@@ -132,12 +130,12 @@ export function loadSetup(k: Kit, s: SetupOut): string[] {
   const insert = (table: string, row: Record<string, unknown>) => {
     const r: Record<string, unknown> = { id: crypto.randomUUID(), created_at: now, updated_at: now, updated_by: "eval", ...row };
     const cols = Object.keys(r), vals = cols.map((c) => { const v = r[c]; return v === undefined ? null : typeof v === "boolean" ? (v ? 1 : 0) : Array.isArray(v) || (v && typeof v === "object") ? JSON.stringify(v) : v; });
-    try { db.query(`INSERT INTO "${table}" (${cols.map((c) => `"${c}"`).join(", ")}) VALUES (${cols.map(() => "?").join(", ")})`).run(...(vals as any[])); return r.id as string; }
-    catch (e) { refused.push(`${table}: ${String(e).slice(0, 160)}`); return null; }
+    try { db.query(`INSERT INTO "${table}" (${cols.map((c) => `"${c}"`).join(", ")}) VALUES (${cols.map(() => "?").join(", ")})`).run(...(vals as any[])); }
+    catch (e) { refused.push(`${table}: ${String(e).slice(0, 160)}`); }
   };
   const order = (sl: SetupOut["slots"][number]) => sl.kind === "addon" ? 60 : sl.name === "Breakfast" ? 10 : sl.name === "Lunch" ? 30 : sl.name === "Dinner" ? 50 : /breakfast/i.test(sl.addon_of ?? "") ? 20 : 20;
-  // One meaning model: a slot's templates (its kinds are derived from them, never stored), a dish's kind, sub-kind and catalog
-  // item, when the setup has them (TRUTH with templates); left out (null) otherwise, and the planner derives them from the seed. A shape the app would refuse is reported.
+  // A slot's templates (its kinds are derived from them, never stored), a dish's kind, sub-kind and catalog item; a slot with no
+  // templates is left null (the planner plans plain plates there). A shape the app would refuse is reported.
   for (const sl of s.slots) {
     if (sl.templates) for (const e of checkMealShape(sl.templates as MealTemplate[], { slot: sl.name, slots: s.slots.map((x) => x.name) })) refused.push(`slots ${sl.name} shape: ${e}`);
     insert("slots", { name: sl.name, kind: sl.kind, addon_of: sl.addon_of, usual_people: sl.usual_people, days: sl.days, skip_days: sl.skip_days, order: sl.order ?? order(sl), active: 1,
@@ -148,10 +146,6 @@ export function loadSetup(k: Kit, s: SetupOut): string[] {
     ...(d.kind ? { kind: d.kind, sub: d.sub ?? null, catalog_item: d.catalog_item ?? null } : {}) });
   for (const r of s.rules) insert("rules", { hard: r.hard ? 1 : 0, what: r.what, who: r.who, slots: r.slots, days: r.days, items: r.items, to: r.to, frequency: r.frequency, per_meal: r.per_meal, fasting_food: r.fasting_food, quote: r.quote,
     ...(r.targets ? { targets: r.targets } : {}), ...(r.gives ? { gives: r.gives } : {}) });
-  for (const row of s.seed) {
-    const id = insert("slot_days", { date: null, slot: row.slot, people: [], guests: [], status: "confirmed", edited: 0 });
-    if (id) row.dishes.forEach((dish, position) => insert("slot_dishes", { slot_day_id: id, position, dish, new: 0, feedback_asked: 0 }));
-  }
   // The house row is made the first time the app asks for it (family.ts getHouse): make it here, or the updates below match
   // no row and the cook and cuisines are silently not loaded.
   if (s.cook || s.cuisines?.length) { try { if (!db.query(`SELECT 1 FROM "house" LIMIT 1`).get()) insert("house", {}); } catch (e) { refused.push(`house: ${String(e).slice(0, 120)}`); } }
@@ -202,4 +196,22 @@ export function readPlan(k: Kit, weekStart: string, res: any = {}): PlanOut {
  *  must be a shape the app accepts, or Eval 2 plans from something the app would refuse. */
 export function shapeErrors(s: SetupOut): string[] {
   return s.slots.flatMap((sl) => (sl.templates ? checkMealShape(sl.templates as MealTemplate[], { slot: sl.name, slots: s.slots.map((x) => x.name) }).map((e) => `${sl.name}: ${e}`) : []));
+}
+
+/** What the app's meals check would change in each slot's templates of a setup (server/mealRead.ts checkMeals and templateOf):
+ *  read back as the meals read gives them, a template TRUTH holds must come out as itself, not split (more than two mains), not
+ *  dropped (a staple alone at a shared meal), its parts the same kinds, sub-kinds, dishes and fixed dishes. Linked parts are
+ *  laid on from a box's links, never read: those templates are left to checkMealShape. */
+export function mealReadErrors(s: SetupOut): string[] {
+  const errs: string[] = [];
+  const text = (ps: readonly unknown[]) => JSON.stringify(ps.map((p: any) => ("items" in p ? { items: p.items } : { kind: p.kind, sub: p.sub ?? null, dish: p.dish ?? null })));
+  for (const sl of s.slots) for (const t of sl.templates ?? []) {
+    if (t.parts.some((p) => "from" in p)) continue;
+    const parts = t.parts.map((p): MealPart => ("items" in p ? { kind: "", sub: null, dishes: p.items, words: "" }
+      : { kind: (p as { kind: string }).kind, sub: (p as { sub?: string }).sub ?? null, dishes: (p as { dish?: string }).dish ? [(p as { dish: string }).dish] : [], words: (p as { words?: string }).words ?? "" }));
+    const c = checkMeals([{ slot: sl.name, parts, frequency: (t.share ?? null) as ReadMeal["frequency"], days: (t.days ?? null) as ReadMeal["days"], often: "", quote: "" }], sl.kind === "main" ? plainPlates(sl.name.toLowerCase()) : null);
+    const got = c.meals.map((m) => templateOf(m, (_kind, name) => name));
+    if (got.length !== 1 || text(got[0].parts) !== text(t.parts)) errs.push(`${sl.name}: ${text(t.parts)} is saved as ${got.map((g) => text(g.parts)).join(" + ") || `nothing (${c.dropped.join("; ")})`}`);
+  }
+  return errs;
 }

@@ -4,6 +4,7 @@ import { describe, it, expect } from "bun:test";
 import { boot } from "./testkit";
 import { commit, upsertSlot } from "./slotStore";
 import { house } from "./db/schema";
+import { NAMED_ONLY } from "./family";
 
 describe("set_person", () => {
   it("set_person upserts by name and keeps the family's words", async () => {
@@ -24,13 +25,14 @@ describe("set_person", () => {
     expect((await (await boot()).op("set_person", { name: "X", group: "teen" })).code).toBe("APP_REFUSED");
   });
 
-  it("refuses a new person with no name or no group, and a field that is not text", async () => {
+  it("refuses a new person with no name, and a field that is not text; a new person with no group is an adult", async () => {
     const { op, rows } = await boot();
     expect((await op("set_person", { group: "adult" })).code).toBe("APP_REFUSED");
     expect((await op("set_person", { name: "  ", group: "adult" })).code).toBe("APP_REFUSED");
-    expect((await op("set_person", { name: "Dad" })).code).toBe("APP_REFUSED");
     expect((await op("set_person", { name: "Dad", group: "elder", portions: 2 })).code).toBe("APP_REFUSED");
     expect(rows("people")).toHaveLength(0);
+    // Typed tools work before any setup read (owner, "Setup progress and early saves"): a label is a person too.
+    expect((await op("set_person", { name: "Parents", usually_home: false })).person).toMatchObject({ name: "Parents", group: "adult" });
   });
 
   it("changes one field of a person already there without a group, and clears a field given as null", async () => {
@@ -143,6 +145,10 @@ describe("the house", () => {
     // The live case: a main app and a fallback, neither signed in to yet.
     const none = await k.op("set_shopping_apps", { main: "zepto", fallback: "swiggy-instamart", connected: [] });
     expect(none).toMatchObject({ main: "zepto", fallback: "swiggy-instamart", connected: [], house: { connected_apps: [] } });
+    // Naming an app only saves it: the answer says so, and that a sign-in waits for the one offer's yes.
+    expect(none.next).toBe(NAMED_ONLY);
+    expect(none.next).toContain("start a sign-in only on that yes");
+    expect((await k.op("set_shopping_apps", { main: "zepto", fallback: null, connected: ["zepto"] })).next).toBeUndefined();
     expect((await k.op("set_shopping_apps", { main: "zepto", fallback: null, connected: [] })).fallback).toBeNull();
     expect((await k.owner("GET", "/api/_app")).body.settings.fallback_app).toBe("none");
     expect((await k.op("set_shopping_apps", { main: "dmart", fallback: null, connected: [] })).error).toContain("zepto");
@@ -178,11 +184,11 @@ describe("the house", () => {
 
   it("an operation the app does not have is answered with the closest one and its fields", async () => {
     const { unknownOperation } = await import("./agentOps");
-    expect(unknownOperation("save_person").error).toBe(`save_person is not an operation of this app. Did you mean set_person? Its fields: name, relationship, group, portions, diet, allergies, dislikes, targets, note, remove. The operations: ${Object.keys((await import("./agentOps")).FIELDS).join(", ")}.`);
+    expect(unknownOperation("save_person").error).toBe(`save_person is not an operation of this app. Did you mean set_person? Its fields: name, relationship, group, portions, diet, allergies, dislikes, targets, usually_home, home, label, note, remove. The operations: ${Object.keys((await import("./agentOps")).FIELDS).join(", ")}.`);
     expect(unknownOperation("add_cook").error).toContain("Did you mean set_cook?");
     // The old plan operations are gone (the slot model): an agent that still calls one is pointed at make_plan.
-    expect(unknownOperation("plan").error).toContain("Did you mean make_plan?");
-    expect(unknownOperation("plan_week").error).toContain("Did you mean make_plan?");
+    // "plan" is the setup's first plan now (update.ts), an operation of its own.
+    expect(unknownOperation("plan_week").error).toMatch(/Did you mean (make_)?plan\?/);
     expect(unknownOperation("zzzz").error).not.toContain("Did you mean");
   });
 

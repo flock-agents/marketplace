@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.1.3
+
+- The Butler offers it as "Planning a family holiday", third in its list of what it can help with
+  (`agentInterface.offer`).
+
 ## 1.1.2
 
 - The icon is the app's own illustration (`icon.svg`, the plane drawn in its header), in place of the ✈️ emoji.

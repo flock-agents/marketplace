@@ -8,11 +8,11 @@
 import { and, asc, eq, gte, inArray, isNull, lte, sql } from "drizzle-orm";
 import { _settings } from "@flock/app-kit";
 import { ingredients, library, rules, slot_days, slot_dishes, slots } from "./db/schema";
-import { LOOKS_LIKE_MAX, SETTINGS, SLOT_ORDER, STAPLE_MIN_ROWS, STAPLE_SHARE, STAPLE_WINDOW,
+import { LOOKS_LIKE_MAX, SETTINGS, type AllergySeverity, type FastKind, type Strength, SLOT_ORDER, STAPLE_MIN_ROWS, STAPLE_SHARE, STAPLE_WINDOW,
   type Frequency, type LibraryOrigin, type RuleWhat, type Skip, type SlotDayStatus, type SlotKind } from "./db/constants";
 import { addDays, type Weekday } from "./dates";
 import { dishKey } from "./dishText";
-import { checkMealShape, type MealTemplate } from "./kinds";
+import { checkMealShape, prepOf, type MealTemplate } from "./kinds";
 import type { RuleTarget } from "./targets";
 import type { Db, Emit } from "./family";
 
@@ -36,7 +36,8 @@ export type Slot = { id: string; name: string; kind: SlotKind; addon_of: string 
   extras: boolean;
   /** The ways the meal is plated (kinds.ts); null = not read yet. The kinds it has come from these (mealKinds). */
   templates: MealTemplate[] | null };
-export type Guest = { count: number; rules?: string[] };
+/** Unnamed guests at one meal; `as`: the people of the family they count as for a rule's when_present (the parents, visiting). */
+export type Guest = { count: number; rules?: string[]; as?: string[] };
 export type Ingredient = { item: string; amount: number | null; unit: string | null };
 export type SlotDish = { id: string; position: number; dish: string; new: boolean; feedback_asked: boolean; note: string | null; not_for: string[];
   /** A dish only for these people (a swap's item); empty = the slot-day's people. */
@@ -57,7 +58,16 @@ export type LibraryDish = { id: string; key: string; slot: string; name: string;
 export type Rule = { id: string; hard: boolean; what: RuleWhat; who: string | null; slots: string[] | null; days: Weekday[] | null;
   items: string[] | null; to: string | null; frequency: Frequency | null; per_meal: number | null; fasting_food: string[] | null; quote: string;
   /** What the rule is about, and what a swap gives instead (targets.ts); null = not typed (the older `items` / `to`). */
-  targets: RuleTarget[] | null; gives: RuleTarget | null };
+  targets: RuleTarget[] | null; gives: RuleTarget | null;
+  /** The rule holds only at slot-days where one of these people is (or a guest counted as them); null: always. */
+  when_present?: string[] | null;
+  /** must | should | prefer (design C3); unset: must when hard, else should. */ strength?: Strength | null;
+  /** A fasting rule's kind (planDays fastKind); unset: food when fasting_food is given, else total. */ fast?: FastKind | null;
+  /** The dates it holds on, inclusive, and the occasion in the family's words (held only on the dates given: design C4). */
+  from_date?: string | null; to_date?: string | null; occasion?: string | null;
+  /** severe | mild: an allergy (the field decides, design C2). */ allergy?: AllergySeverity | null;
+  /** What it was derived from ("profile:house:diet"); null: the family's own rule. */ source?: string | null;
+  said?: unknown };
 
 // ── What a write takes: only the fields given change (an update), the rest take their defaults (an insert) ──
 
@@ -71,8 +81,9 @@ export type LibraryInput = { name: string; slot: string; origin?: LibraryOrigin;
   contains?: string[]; contains_read?: string[]; suggested?: boolean; untried?: boolean; offers?: number; disliked?: boolean;
   prep?: string | null; video_url?: string | null; video_title?: string | null; video_thumbnail?: string | null;
   kind?: string | null; sub?: string | null; catalog_item?: string | null };
-export type RuleInput = Omit<Rule, "id" | "who" | "slots" | "days" | "items" | "to" | "frequency" | "per_meal" | "fasting_food" | "targets" | "gives"> &
-  Partial<Pick<Rule, "who" | "slots" | "days" | "items" | "to" | "frequency" | "per_meal" | "fasting_food" | "targets" | "gives">>;
+export type RuleInput = Omit<Rule, "id" | "who" | "slots" | "days" | "items" | "to" | "frequency" | "per_meal" | "fasting_food" | "targets" | "gives" | "when_present"> &
+  Partial<Pick<Rule, "who" | "slots" | "days" | "items" | "to" | "frequency" | "per_meal" | "fasting_food" | "targets" | "gives" | "when_present">>;
+const EXTRA_RULE_COLS = ["strength", "from_date", "to_date", "occasion", "allergy", "source", "fast"] as const;
 
 // ── JSON lists and flags ──
 
@@ -95,7 +106,9 @@ export const libraryOf = (r: LibraryRow): LibraryDish => ({ id: r.id, key: r.key
   kind: r.kind ?? null, sub: r.sub ?? null, catalog_item: r.catalog_item ?? null });
 export const ruleOf = (r: RuleRow): Rule => ({ id: r.id, hard: !!r.hard, what: r.what as RuleWhat, who: r.who, slots: arrOrNull(r.slots), days: arrOrNull(r.days),
   items: arrOrNull(r.items), to: r.to, frequency: (r.frequency as Frequency | null) ?? null, per_meal: r.per_meal, fasting_food: arrOrNull(r.fasting_food), quote: r.quote,
-  targets: arrOrNull(r.targets), gives: objOrNull<RuleTarget>(r.gives) });
+  targets: arrOrNull(r.targets), gives: objOrNull<RuleTarget>(r.gives),
+  ...(r.when_present ? { when_present: arrOrNull<string>(r.when_present) } : {}),
+  ...Object.fromEntries(EXTRA_RULE_COLS.filter((k) => r[k] != null).map((k) => [k, r[k]])), ...(r.said ? { said: objOrNull(r.said) } : {}) });
 
 /** Run a write in one transaction; the pages hear of its changes only once it is committed. */
 export function commit<T>(db: Db, emit: Emit, run: (tx: Db, changes: Change[]) => T): T {
@@ -285,12 +298,20 @@ export function upsertLibrary(tx: Db, d: LibraryInput, by: string, changes: Chan
   if (had) {
     const row = tx.update(library).set({ ...set, updated_at: now(), updated_by: by }).where(eq(library.id, had.id)).returning().get();
     changes.push(["library", row.id, "update", by]);
-    return libraryOf(row);
+    return withPrep(tx, libraryOf(row));
   }
   const row = tx.insert(library).values({ contains: "[]", contains_read: "[]", ...set, origin: d.origin ?? "family_added", key: dishKey(d.name), slot: d.slot.trim(),
     name: d.name.trim(), updated_by: by }).returning().get();
   changes.push(["library", row.id, "insert", by]);
-  return libraryOf(row);
+  return withPrep(tx, libraryOf(row));
+}
+/** A dish's prep from the catalog item (or sub-kind) it is mapped to, written on its row once known, so every check reads it there. */
+function withPrep(tx: Db, d: LibraryDish): LibraryDish {
+  if (d.prep) return d;
+  const prep = prepOf(d);
+  if (!prep) return d;
+  tx.update(library).set({ prep }).where(eq(library.id, d.id)).run();
+  return { ...d, prep };
 }
 /** Change every row of a dish (all its slots) at once: its video and how it went belong to the dish, not to one slot. */
 export function updateLibraryByName(tx: Db, name: string, set: Partial<Pick<LibraryRow, "video_url" | "video_title" | "video_thumbnail" | "rating" | "rating_note"
@@ -332,7 +353,9 @@ export function listRules(db: Db): Rule[] {
 const ruleCols = (r: Partial<RuleInput>) => given({ hard: bit(r.hard), what: r.what, who: r.who, slots: r.slots === undefined ? undefined : js(r.slots),
   days: r.days === undefined ? undefined : js(r.days), items: r.items === undefined ? undefined : js(r.items), to: r.to, frequency: r.frequency,
   per_meal: r.per_meal, fasting_food: r.fasting_food === undefined ? undefined : js(r.fasting_food), quote: r.quote,
-  targets: r.targets === undefined ? undefined : js(r.targets), gives: r.gives === undefined ? undefined : r.gives === null ? null : JSON.stringify(r.gives) });
+  targets: r.targets === undefined ? undefined : js(r.targets), gives: r.gives === undefined ? undefined : r.gives === null ? null : JSON.stringify(r.gives),
+  when_present: r.when_present === undefined ? undefined : r.when_present?.length ? js(r.when_present) : null,
+  ...Object.fromEntries(EXTRA_RULE_COLS.map((k) => [k, r[k]])), said: r.said === undefined ? undefined : r.said === null ? null : JSON.stringify(r.said) });
 export function addRule(tx: Db, r: RuleInput, by: string, changes: Change[]): Rule {
   const row = tx.insert(rules).values({ ...ruleCols(r), hard: r.hard ? 1 : 0, what: r.what, quote: r.quote, updated_by: by }).returning().get();
   changes.push(["rules", row.id, "insert", by]);

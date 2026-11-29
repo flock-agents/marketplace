@@ -4,7 +4,7 @@
 // eat; a slot the family eats out or orders in that weekday is skipped. A slot-day the family changed (`edited`) is kept as
 // it is. Nothing here reads the meaning of a word: a calendar event whose effect on meals code cannot see from its fields
 // goes to one small model call (eventsRead), and what that call is unsure of is asked of the family.
-import { CALENDAR_APP, INSTEAD_STEP, MAIN_SLOT_HOURS, SLOT_ORDER, type Skip } from "./db/constants";
+import { CALENDAR_APP, INSTEAD_STEP, MAIN_SLOT_HOURS, SLOT_ORDER, VRAT_FOODS, type FastKind, type Skip } from "./db/constants";
 import { addDays, weekDates, weekdayOf, type Weekday } from "./dates";
 import { isObject } from "./family";
 import type { EventAsk } from "./messages";
@@ -19,6 +19,11 @@ const isClock = (v: unknown): v is string => typeof v === "string" && /^([01]\d|
 // ── The household, as Flock sends it ──
 
 /** One weekday pattern (spec §2.3 household.weekly). */
+
+/** A fast's kind: as the read saved it, else food when its foods were named, else total (nothing to eat). */
+export const fastKind = (r: Pick<Rule, "fasting_food" | "fast">): FastKind => r.fast ?? (r.fasting_food?.length ? "food" : "total");
+/** A food fast's own foods: those the family named, else the usual vrat foods (VRAT_FOODS). */
+export const fastFoods = (r: Pick<Rule, "fasting_food">): string[] => (r.fasting_food?.length ? r.fasting_food : [...VRAT_FOODS]);
 export type Weekly = { person: string; where: string; weekdays: Weekday[]; from?: string; to?: string; lunch?: string | null };
 /** One dated stay or trip (household.dated), the fallback for a family with no Family Calendar. */
 export type Dated = { person?: string; what: string; from: string; to?: string; slots?: string[] };
@@ -170,7 +175,7 @@ export async function readEvents(o: { events: CalendarEvent[] | null; dated: Dat
   if (!inWeek.length) return { changes: [], asked: [] };
   const asked = (h: Happening): EventAsk => ({ title: h.title, who: h.who,
     when: h.from === h.to ? weekdayOf(h.from) : `${weekdayOf(h.from < o.from ? o.from : h.from)} to ${weekdayOf(h.to > o.to ? o.to : h.to)}` });
-  const r = await o.model({ tier: "balanced", purpose: "meal plan: calendar entries", system: EVENTS_SYSTEM, schema: EVENTS_SCHEMA, maxTokens: 1500,
+  const r = await o.model({ tier: "balanced", task: "plan", purpose: "meal plan: calendar entries", system: EVENTS_SYSTEM, schema: EVENTS_SCHEMA, maxTokens: 1500,
     user: JSON.stringify({ week: { from: o.from, to: o.to }, people: o.people, slots: o.slots, entries: inWeek }) });
   if (!r.ok) {
     o.log(`calendar read failed (${r.code}): ${inWeek.length} entr${inWeek.length === 1 ? "y" : "ies"} asked`);
@@ -203,9 +208,20 @@ export async function readEvents(o: { events: CalendarEvent[] | null; dated: Dat
 export type PlanDay = { date: string; slot: string; people: string[]; guests: Guest[]; occasion: string | null; new_dishes_allowed: number | null;
   skip: Skip | null; edited: boolean; fixed: boolean; why: string[]; fasting: string[]; dishes: string[]; note: string | null };
 
-/** Does a rule hold on this slot-day: its days, and its slots (an add-on slot is held by its main slot's rules too; so is a box
- *  that replaces the meal, the week's `slots`: a meal's rules hold at the box eaten in its place, §5.4). */
-export function ruleHolds(r: Pick<Rule, "days" | "slots">, date: string, slot: Slot | undefined, slotName: string, slots: Slot[]): boolean {
+/** Who is at a slot-day for a rule's when_present: its people, and the people its guests count as. */
+export const presentAt = (d: { people: string[]; guests?: Guest[] }): string[] => [...d.people, ...(d.guests ?? []).flatMap((g) => g.as ?? [])];
+/** Is one of a rule's when_present people at the slot-day (always, for a rule with none). */
+export const presentFor = (r: Pick<Rule, "when_present">, present: readonly string[]): boolean =>
+  !r.when_present?.length || r.when_present.some((w) => present.some((p) => same(p, w)));
+
+/** Does a rule hold on this slot-day: its days, its slots (an add-on slot is held by its main slot's rules too; so is a box
+ *  that replaces the meal, the week's `slots`: a meal's rules hold at the box eaten in its place, §5.4), and the people it
+ *  waits for (when_present; `present`: who is there, presentAt). */
+export function ruleHolds(r: Pick<Rule, "days" | "slots" | "when_present"> & Partial<Pick<Rule, "from_date" | "to_date" | "occasion">>, date: string, slot: Slot | undefined,
+  slotName: string, slots: Slot[], present: readonly string[] = []): boolean {
+  if (!presentFor(r, present)) return false;
+  // Dates (design C4): from and to as given; an occasion holds only on the dates the family gave for it (no calendar).
+  if ((r.from_date && date < r.from_date) || (r.to_date && date > r.to_date) || (r.occasion && !r.from_date && !r.to_date)) return false;
   if (r.days?.length && !r.days.includes(weekdayOf(date))) return false;
   const meal = slot ? replacedMeal(slot, slots) : null;
   if (r.slots?.length && !r.slots.some((s) => same(s, slotName) || (!!slot?.addon_of && same(s, slot.addon_of)) || (!!meal && same(s, meal.name)))) return false;
@@ -246,7 +262,11 @@ export const slotDayKey = (date: string, slot: string): string => `${date}|${slo
  *  saved is left out. A slot-day in `only` that the family edited is planned with the people, guests and occasion they set,
  *  its dishes planned again (set_slot_day asks for exactly that). */
 export function buildDays(o: { weekStart: string; from: string; slots: Slot[]; people: string[]; rules: Rule[]; household: Household;
-  changes: Attendance[]; saved: SlotDay[]; only?: Set<string> }): PlanDay[] {
+  changes: Attendance[]; saved: SlotDay[]; only?: Set<string>;
+  /** The last date planned (make_plan from a date): a later day is kept as saved, like one before `from`. None: the week's end. */
+  to?: string;
+  /** Plan the dishes of slot-days the family set them for too (make_plan keep_edited: false): their people and meals out kept. */
+  replanEdited?: boolean }): PlanDay[] {
   const out: PlanDay[] = [];
   const bySlot = new Map(o.slots.map((s) => [s.name.toLowerCase(), s]));
   for (const date of weekDates(o.weekStart)) {
@@ -256,7 +276,9 @@ export function buildDays(o: { weekStart: string; from: string; slots: Slot[]; p
       const had = o.saved.find((d) => d.date === date && same(d.slot, s.name));
       const asked = o.only?.has(slotDayKey(date, s.name));
       if (o.only && !asked && !had) continue;
-      if (date < o.from || (o.only && !asked) || (!asked && had?.edited && had.dishes.length) || (had?.edited && had.skip) || had?.status === "confirmed") {
+      const kept = date < o.from || (!!o.to && date > o.to) || (o.only && !asked) || (!asked && had?.edited && had.dishes.length && !o.replanEdited)
+        || (had?.edited && had.skip) || had?.status === "confirmed";
+      if (kept) {
         if (had) out.push({ date, slot: s.name, people: had.people, guests: had.guests, occasion: had.occasion, new_dishes_allowed: had.new_dishes_allowed, skip: had.skip,
           edited: had.edited, fixed: true, why: [], fasting: [], dishes: had.dishes.map((x) => x.dish), note: had.note });
         continue;
@@ -291,11 +313,10 @@ export function buildDays(o: { weekStart: string; from: string; slots: Slot[]; p
         // A visitor joins the shared slots, never a person's own (a tiffin, an add-on).
         else if (!s.usual_people.length || s.kind === "main") for (const p of c.people) if (!people.some((x) => same(x, p))) { people.push(p); why.push(`${p} joins: ${c.why}`); }
       }
-      // Fasting: with nothing to eat, the person is not at this slot-day; with fasting food, they stay, with a note.
-      for (const r of o.rules.filter((x) => x.what === "fasting" && ruleHolds(x, date, s, s.name, o.slots))) {
+      // Fasting: a total fast takes the person off this slot-day; on a food fast they stay, with a note of its foods.
+      for (const r of o.rules.filter((x) => x.what === "fasting" && ruleHolds(x, date, s, s.name, o.slots, people))) {
         const who = r.who ? people.filter((p) => same(p, r.who!)) : [...people];
-        if (!who.length) continue;
-        if (r.fasting_food?.length) for (const p of who) fasting.push(`${p} fasts: only ${r.fasting_food.join(", ")} (${r.quote})`);
+        if (fastKind(r) === "food") for (const p of who) fasting.push(`${p} fasts: only ${fastFoods(r).join(", ")} (${r.quote})`);
         else { people = people.filter((p) => !who.includes(p)); for (const p of who) why.push(`${p} fasts (${r.quote})`); }
       }
       // An add-on is cooked beside its main slot: a main slot eaten out or ordered in that weekday takes its add-ons with it.

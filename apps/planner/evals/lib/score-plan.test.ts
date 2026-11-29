@@ -3,7 +3,7 @@
 import { describe, expect, test } from "bun:test";
 import { expectedSlotDays, scorePlan } from "./score-plan";
 import { setupOfTruth, perturb } from "./truth-setup";
-import { staplesOf } from "./history";
+import { stapleKinds } from "./staples";
 import { baselineWeek } from "./baseline";
 import { PLAN_FIX as FIX, BOX_FIX } from "./test-fixture";
 import { avoid, dateOf, dish, items, kindPart, linked, tpl, type Household, type Weekday } from "./truth";
@@ -63,18 +63,13 @@ describe("expectedSlotDays", () => {
   });
 });
 
-describe("staplesOf", () => {
-  test("a dish in ≥ 60% of the slot's last 14 rows; newest dated rows first, then the seed", () => {
-    const rows = [{ slot: "Lunch", dishes: ["Rice", "Dal"] }, { slot: "Lunch", dishes: ["Rice", "Rajma"] }, { slot: "Lunch", dishes: ["Rice", "Dal"] }, { slot: "Lunch", dishes: ["Roti"] }, { slot: "Dinner", dishes: ["Rice"] }];
-    expect([...staplesOf(rows, "Lunch")].sort()).toEqual(["rice"]);
-    const old = Array.from({ length: 14 }, (_, i) => ({ slot: "Lunch", dishes: ["Roti", "Dal"], date: `2026-10-${String(10 + i).padStart(2, "0")}` }));
-    expect([...staplesOf([...rows, ...old], "Lunch")].sort()).toEqual(["dal", "roti"]);
+describe("stapleKinds", () => {
+  test("the catalog's staple kinds the slot's meals name; a side on every plate and a main are none", () => {
+    expect([...stapleKinds([tpl(["Rice", "Dal", "Salad"]), tpl(["Roti", "Sabzi", "Salad", "Curd"]), tpl(["Khichdi"])])].sort()).toEqual(["curd", "rice", "roti"]);
+    expect([...stapleKinds([tpl(["Poha", "Chutney"]), tpl(["Idli", "Chutney"])])]).toEqual([]);
   });
-  test("fewer than 3 rows with dishes: only the daily dishes", () => {
-    const two = [{ slot: "Dinner", dishes: ["Jowar roti"] }, { slot: "Dinner", dishes: ["Jowar roti"] }];
-    expect([...staplesOf(two, "Dinner")]).toEqual([]);
-    expect([...staplesOf(two, "Dinner", ["Phulka"])]).toEqual(["phulka"]);
-    expect([...staplesOf([...two, { slot: "Dinner", dishes: ["Jowar roti", "Dal"] }], "Dinner")]).toEqual(["jowar roti"]);
+  test("a linked part's kind is the other meal's", () => {
+    expect([...stapleKinds([tpl(["Paratha", linked("Lunch", "Rice")])])]).toEqual([]);
   });
 });
 
@@ -239,9 +234,9 @@ describe("scorePlan", () => {
     expect(fails(q)).toContain("not_next_day");
     // A staple is exempt: Toor dal at every lunch, rice every day, Phulka every night.
     expect(fails(goodWeek())).not.toContain("not_next_day");
-    // Still a staple when the loaded seed (what setup saved, end to end) misses it: TRUTH's seed makes the family's staples too.
+    // Still a staple when the loaded meals (what setup saved, end to end) miss it: TRUTH's meals make the family's staples too.
     const l = loaded();
-    l.seed = l.seed.filter((r) => r.slot !== "Lunch");
+    for (const sl of l.slots) sl.templates = null;
     expect(fails(goodWeek(), l)).not.toContain("not_next_day");
   });
   test("no_early_repeat: an item back while another of the family's items of its kind went unused this week", () => {
@@ -277,10 +272,10 @@ describe("scorePlan", () => {
 
   test("a daily dish on every slot-day of its slot (hard), exempt from the rotation checks", () => {
     const p = goodWeek();
-    expect(scorePlan(FIX, p, loaded()).rates.daily_dishes).toEqual([6, 6]);
+    // Lunch's toor dal (7 days), the tiffin's sandwich (5 school days) and Dadu's phulka (6 nights).
+    expect(scorePlan(FIX, p, loaded()).rates.daily_dishes).toEqual([18, 18]);
     at(p, "Wed", "Dadu's dinner").dishes = [{ name: "Lauki" }];
     expect(fails(p)).toContain("daily_dishes");
-    expect(staplesOf([], "Dadu's dinner", ["Phulka"]).has("phulka")).toBe(true);
   });
 
   test("soft rule counts across slots (millets 2–3 times a week for him)", () => {
@@ -291,7 +286,7 @@ describe("scorePlan", () => {
 
   test("perturbations change the loaded setup, never TRUTH", () => {
     const before = JSON.stringify(FIX.truth.library);
-    for (const k of ["thin_library", "no_seed", "misfiled", "person_wrong_slot", "missing_contains"] as const) {
+    for (const k of ["thin_library", "no_meals", "misfiled", "person_wrong_slot", "missing_contains"] as const) {
       const { setup, moved } = perturb(FIX, setupOfTruth(FIX), k);
       expect(moved.length).toBeGreaterThan(0);
       expect(JSON.stringify(setup)).not.toEqual(JSON.stringify(setupOfTruth(FIX)));
@@ -308,12 +303,12 @@ describe("scorePlan", () => {
 });
 
 describe("scorePlan: a slot with only two dishes", () => {
-  // Chotu's tiffin with one seed row of each of its two dishes: no staple. Owner 25 Nov: no cap and no window any more, so
-  // alternating them all week is right; the same box two days running is not.
+  // Chotu's tiffin of two meals, a sandwich or a paratha roll (none every day): no staple. Owner 25 Nov: no cap and no window any
+  // more, so alternating them all week is right; the same box two days running is not.
   const thinFix = structuredClone(FIX);
-  thinFix.truth.library = thinFix.truth.library.filter((d) => d.slot !== "Chotu's tiffin" || d.name === "Sandwich");
+  thinFix.truth.library = thinFix.truth.library.filter((d) => d.slot !== "Chotu's tiffin" || d.name === "Sandwich").map((d) => (d.slot === "Chotu's tiffin" ? { ...d, frequency: undefined } : d));
   thinFix.truth.library.push({ name: "Paratha roll", slot: "Chotu's tiffin", kind: "Roll" });
-  thinFix.truth.seed = [...thinFix.truth.seed.filter((r) => r.slot !== "Chotu's tiffin"), { slot: "Chotu's tiffin", dishes: ["Sandwich"] }, { slot: "Chotu's tiffin", dishes: ["Paratha roll"] }];
+  thinFix.truth.meals = thinFix.truth.meals.map((m) => (m.slot === "Chotu's tiffin" ? { slot: m.slot, templates: [tpl(["Sandwich"]), tpl(["Roll"])] } : m));
   const week = () => {
     const p = goodWeek();
     const tiffin: Record<string, string> = { Mon: "Sandwich", Tue: "Paratha roll", Wed: "Sandwich", Thu: "Paratha roll", Fri: "Sandwich" };
@@ -463,7 +458,7 @@ describe("attendance: a child with their own box", () => {
     const bad = baselineWeek(h13, MON);
     bad.slotDays.find((x) => x.date === MON && x.slot === "Lunch")!.people.push("Vivaan");
     expect(att(bad)[1] - att(bad)[0]).toBe(1);
-  });
+  }, 20_000);
 });
 
 describe("whole_plate and not_bare: the family's plates are the template (owner, 26 Nov)", () => {
@@ -492,8 +487,9 @@ describe("whole_plate and not_bare: the family's plates are the template (owner,
     expect(fails(set(goodWeek(), "Mon", "Lunch", ["Rice", "Curd"]))).toContain("whole_plate");
     expect(fails(set(goodWeek(), "Mon", "Lunch", ["Bhindi"]))).toContain("whole_plate");
   });
-  test("a staple alone the family eats as such is not bare (their own seed row)", () => {
-    expect(fails(set(goodWeek(), "Mon", "Dinner", ["Roti"]))).not.toContain("not_bare");   // the fixture's seed has a "Roti" dinner
+  test("a staple alone is bare at a shared meal (design 06: no such meal is saved there); at a person's add-on it is theirs", () => {
+    expect(fails(set(goodWeek(), "Mon", "Dinner", ["Roti"]))).toContain("not_bare");
+    expect(fails(set(goodWeek(), "Mon", "Dadu's dinner", ["Phulka"]))).not.toContain("not_bare");
   });
 });
 
@@ -774,6 +770,7 @@ describe("scorePlan: F9 links, newness, categories, fixed extras, staples", () =
   const sdOf = (p: PlanOut, day: Weekday, slot: string) => p.slotDays.find((x) => x.date === dateOf(MON, day) && x.slot === slot)!;
   const notesOf = (h: Household, p: PlanOut, l: ReturnType<typeof setupOfTruth>, field: string) => scorePlan(h, p, l, { failClosed: false }).notes.filter((n) => n.startsWith(`${field}:`));
   const BOXDAYS: Weekday[] = ["Mon", "Tue", "Wed", "Thu"];
+  const boxMeal = (h: Household) => h.truth.meals.find((m) => m.slot === "Chotu's lunch box")!;
 
   // Chotu's breakfast box is the family's breakfast (a whole-plate link, spec §5.4), Mon–Thu. Breakfast's own parts are
   // categories (Poha, Upma, Idli); the planner fills Mon's poha with Matar poha (a category item: theirs, saved
@@ -781,8 +778,7 @@ describe("scorePlan: F9 links, newness, categories, fixed extras, staples", () =
   const BB: Household = (() => {
     const h = structuredClone(BOX_FIX);
     h.truth.slots.push({ name: "Chotu's breakfast box", kind: "custom", usual_people: ["Chotu"], days: BOXDAYS, replaces: "Breakfast", match: /breakfast box/i });
-    h.truth.meals = [...(h.truth.meals ?? []), { slot: "Breakfast", templates: [tpl([kindPart("Poha")]), tpl([kindPart("Upma")]), tpl([kindPart("Idli")])] },
-      { slot: "Chotu's breakfast box", templates: [tpl([linked("Breakfast")])] }];
+    h.truth.meals.push({ slot: "Chotu's breakfast box", templates: [tpl([linked("Breakfast")])] });
     return h;
   })();
   const bbWeek = (boxMon = "Matar poha") => {
@@ -842,7 +838,7 @@ describe("scorePlan: F9 links, newness, categories, fixed extras, staples", () =
 
   test("(4) linked_parts skips a box day whose plate is an items template's (Egg paratha roll), not one with a wrong sabzi", () => {
     const h = structuredClone(BOX_FIX);
-    h.truth.meals![0].templates.push(tpl([items("Egg paratha roll")], "sometimes"));
+    boxMeal(h).templates.push(tpl([items("Egg paratha roll")], "sometimes"));
     h.truth.library.push(...dish("Egg paratha roll", ["Chotu's lunch box"], { frequency: "sometimes" }));
     const p = boxWeek4();
     // Tuesday's lunch sabzi is Aloo gobi; the roll day has none of it.
@@ -857,7 +853,7 @@ describe("scorePlan: F9 links, newness, categories, fixed extras, staples", () =
 
   test("(4a) G5: 'Paratha with egg' and 'Cheese paratha' are the egg and cheese rolls (same words); a bare 'Paratha roll' is no egg roll", () => {
     const h = structuredClone(BOX_FIX);
-    h.truth.meals![0].templates.push(tpl([items("Egg paratha roll")], "sometimes"), tpl([items("Cheese paratha roll")], "sometimes"));
+    boxMeal(h).templates.push(tpl([items("Egg paratha roll")], "sometimes"), tpl([items("Cheese paratha roll")], "sometimes"));
     h.truth.library.push(...dish("Egg paratha roll", ["Chotu's lunch box"], { frequency: "sometimes" }), ...dish("Cheese paratha roll", ["Chotu's lunch box"], { frequency: "sometimes" }));
     const linked = (q: PlanOut) => notesOf(h, q, setupOfTruth(h), "linked_parts");
     const p = boxWeek4();
@@ -871,7 +867,7 @@ describe("scorePlan: F9 links, newness, categories, fixed extras, staples", () =
 
   test("(4b) review: the link-free 'sometimes' rolls together stay within 'sometimes' and under the usual linked plate", () => {
     const h = structuredClone(BOX_FIX);
-    h.truth.meals![0].templates.push(tpl([items("Egg paratha roll")], "sometimes"), tpl([items("Cheese paratha roll")], "sometimes"));
+    boxMeal(h).templates.push(tpl([items("Egg paratha roll")], "sometimes"), tpl([items("Cheese paratha roll")], "sometimes"));
     h.truth.library.push(...dish("Egg paratha roll", ["Chotu's lunch box"], { frequency: "sometimes" }), ...dish("Cheese paratha roll", ["Chotu's lunch box"], { frequency: "sometimes" }));
     const rolls = (q: PlanOut) => notesOf(h, q, setupOfTruth(h), "dish_frequency").filter((n) => /Chotu's lunch box: its/.test(n));
     const p = boxWeek4();
@@ -906,7 +902,7 @@ describe("scorePlan: F9 links, newness, categories, fixed extras, staples", () =
 
   test("(6) an item filling a template's staple-kind part (Rice of [Rice, Rasam]) passes from_library; at a meal with no such part it fails", () => {
     const h = structuredClone(FIX);
-    h.truth.meals = [{ slot: "Dinner", staples: ["Rice"], templates: [tpl(["Rice", "Dal"])] }];
+    h.truth.meals = [{ slot: "Dinner", templates: [tpl(["Rice", "Dal"])] }];
     const p = goodWeek();
     sdOf(p, "Mon", "Dinner").dishes = [{ name: "Rice" }, { name: "Toor dal" }];
     const lib = (q: PlanOut) => notesOf(h, q, setupOfTruth(h), "from_library");
@@ -999,8 +995,8 @@ describe("H13: a child is off the shared Lunch only when school covers lunch and
 });
 
 describe("H14: the cap check knows the meal's staples", () => {
-  const capH = (staples: string[] | undefined): Household => ({
-    ...FIX, truth: { ...FIX.truth, meals: [{ slot: "Lunch", templates: [], ...(staples ? { staples } : {}) }],
+  const capH = (templates: ReturnType<typeof tpl>[]): Household => ({
+    ...FIX, truth: { ...FIX.truth, meals: [{ slot: "Lunch", templates }],
       rules: [...FIX.truth.rules, { id: "cook_limit", title: "three dishes besides staples", hard: false, what: "cap", per_meal: 2, slots: ["Lunch"], days: ["Mon"], quote: /dishes/i }] },
   });
   const capFails = (h: Household, dishes: string[]) => {
@@ -1009,15 +1005,12 @@ describe("H14: the cap check knows the meal's staples", () => {
     const [a, n] = scorePlan(h, p, setupOfTruth(h)).rates.cap_rules;
     return n - a;
   };
-  test("a dish of a kind the meal lists as staple does not count", () => {
-    expect(capFails(capH(undefined), ["Rice", "Bhindi", "Aloo gobi", "Lauki"])).toBe(1);
-    expect(capFails(capH(["Rice", "Sabzi"]), ["Rice", "Bhindi", "Aloo gobi", "Lauki"])).toBe(0);
-  });
-  test("a dish the meal names as staple does not count", () => {
-    expect(capFails(capH(["Bhindi"]), ["Rice", "Bhindi", "Aloo gobi", "Lauki"])).toBe(0);
+  test("a staple kind's dish does not count; a main does", () => {
+    expect(capFails(capH([tpl(["Rice", "Sabzi"])]), ["Rice", "Bhindi", "Aloo gobi", "Lauki"])).toBe(1);
+    expect(capFails(capH([tpl(["Rice", "Sabzi"])]), ["Rice", "Bhindi", "Aloo gobi"])).toBe(0);
   });
   test("a plate of one staple and three curries still fails", () => {
-    expect(capFails(capH(["Rice", "Curd"]), ["Rice", "Bhindi", "Aloo gobi", "Lauki"])).toBe(1);
+    expect(capFails(capH([tpl(["Rice", "Curd", "Sabzi"])]), ["Rice", "Curd", "Bhindi", "Aloo gobi", "Lauki"])).toBe(1);
   });
 });
 
@@ -1025,9 +1018,15 @@ describe("h18 boxes: J7 and J8", async () => {
   const h = (await import("../households")).ALL_HOUSEHOLDS.find((x) => x.id === "h18-shiva-walkthrough")!;
   const sdOf = (p: PlanOut, day: Weekday, slot: string) => p.slotDays.find((x) => x.date === dateOf(MON, day) && x.slot === slot)!;
   const notesOf = (p: PlanOut, field: string) => scorePlan(h, p, setupOfTruth(h), { failClosed: false }).notes.filter((n) => n.startsWith(`${field}:`));
-  // J7: a swap's item for the box's person may be the box's whole plate when the swapped dish was the whole source plate.
+  // J7: a swap's item for the box's person may be the box's whole plate when the swapped dish was the whole source plate. h18's
+  // breakfast box takes the family's breakfast (no slot, design 06): a box linked to the whole breakfast is laid on here.
   test("linked_parts: the swap's item for the whole plate on its day passes", () => {
-    const p = baselineWeek(h, MON);
+    const hb = structuredClone(h);
+    hb.truth.slots.push({ name: "Agastya's breakfast box", kind: "custom", usual_people: ["Agastya"], days: ["Mon", "Tue", "Wed", "Thu", "Fri"], replaces: "Breakfast", match: /breakfast box/i });
+    hb.truth.meals.push({ slot: "Agastya's breakfast box", templates: [tpl([linked("Breakfast")])] });
+    for (const r of hb.truth.rules) if (r.id === "agastya_upma") r.slots = ["Breakfast", "Agastya's breakfast box"];
+    const notesOf = (p: PlanOut, field: string) => scorePlan(hb, p, setupOfTruth(hb), { failClosed: false }).notes.filter((n) => n.startsWith(`${field}:`));
+    const p = baselineWeek(hb, MON);
     sdOf(p, "Thu", "Breakfast").dishes = [{ name: "Rice upma" }];
     sdOf(p, "Thu", "Agastya's breakfast box").dishes = [{ name: "Pancakes", for_people: ["Agastya"] } as any];
     expect(notesOf(p, "linked_parts").filter((n) => /Thu Agastya's breakfast box/.test(n))).toEqual([]);

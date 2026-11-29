@@ -13,7 +13,20 @@ import type { Weekday } from "./dates";
 export type CatalogIngredient = { name: string; main: boolean };
 /** `contains` is derived from all its ingredients, `contains_main` from its main ones (scripts/kinds/ingredients.js). */
 export type CatalogItem = { name: string; aka?: string[]; cuisines?: string[]; contains: string[]; contains_main: string[]; ingredients: CatalogIngredient[];
-  suggest: boolean; regional?: boolean; /** Not counted for a cook's visit cap (owner decision OD6, 26 Nov): a no-cook extra (salad, cut fruit, boiled eggs) or plain paratha. */ capFree?: boolean; sub: string; diet?: string; meals?: string[] };
+  suggest: boolean; regional?: boolean; /** Not counted for a cook's visit cap (owner decision OD6, 26 Nov): a no-cook extra (salad, cut fruit, boiled eggs) or plain paratha. */ capFree?: boolean; sub: string; diet?: string; meals?: string[];
+  /** What it needs the night before (design C6): never planned for the day the plan is made. */ prep?: Prep;
+  /** How common it is in the homes of its cuisine (owner, 28 Nov): everyday, regular (unset) or rare (never suggested). */ tier?: Tier;
+  /** false: a young child does not usually eat it (bitter, very hot): never suggested at a meal a young child eats. */ kids?: false };
+/** How common an item is: "everyday" first in a plan, "rare" planned only when the family names it. */
+export const TIERS = ["everyday", "rare"] as const;
+export type Tier = (typeof TIERS)[number];
+/** An item's rank by how common it is: everyday first, then regular, then rare. */
+export const tierRank = (it: Pick<CatalogItem, "tier">): number => (it.tier === "everyday" ? 0 : it.tier === "rare" ? 2 : 1);
+/** The night-before steps a dish can need. */
+export const PREPS = ["soak_overnight", "ferment_overnight", "set_curd", "marinate"] as const;
+export type Prep = (typeof PREPS)[number];
+/** A sub-kind's prep is its items' when at least this share of them need it. */
+const PREP_SHARE = 0.8;
 /** `bare`: the one dish a family means by the word alone ("dosa" is Plain dosa), or null when the word is a category that rotates through the items. */
 export type CatalogSub = { name: string; aka: string[]; cuisines: string[]; meals: string[]; bare: string | null };
 export type CatalogKind = { name: string; aka: string[]; cuisines: string[]; meals: string[]; staple: boolean; part: string; diet: string; bare: string | null;
@@ -21,7 +34,9 @@ export type CatalogKind = { name: string; aka: string[]; cuisines: string[]; mea
 /** A word that means different dishes by region (decided 20): each meaning holds in its cuisines. */
 export type RegionalMeaning = { cuisines: string[]; kind: string; sub: string | null };
 export type RegionalWord = { word: string; forms: string[]; meanings: RegionalMeaning[] };
-export type Catalog = { version: number; tags: string[]; parents: Record<string, string>; kinds: CatalogKind[]; notes?: string[]; regional?: RegionalWord[];
+/** How a home of these cuisines usually plates a meal (design 07): each way, the parts it needs (main, staple, side, or a kind). */
+export type CatalogPlate = { cuisines: string[]; meal: string; ways: string[][] };
+export type Catalog = { version: number; tags: string[]; parents: Record<string, string>; kinds: CatalogKind[]; notes?: string[]; regional?: RegionalWord[]; plates?: CatalogPlate[];
   /** Every ingredient the items name, and the content tags it brings (decided 21). */ ingredients?: Record<string, string[]> };
 
 export const CATALOG = catalogJson as Catalog;
@@ -79,6 +94,10 @@ export function matchDish(words: string): DishMatch | null {
 }
 
 export const catalogKind = (name: string): CatalogKind | null => CATALOG.kinds.find((k) => norm(k.name) === norm(name)) ?? null;
+/** A plate's base (roti, rice, bhakri): a staple that is a plate's rice or bread. Curd is a staple too, but a side. */
+export const isBaseKind = (kind: string): boolean => { const k = catalogKind(kind); return !!k?.staple && k.part === "staple"; };
+/** A dish that is a plate's rice or bread ("Chapati", "Jeera rice"). */
+export const isBaseDish = (name: string): boolean => { const m = matchDish(name); return !!m && isBaseKind(m.kind); };
 let byItemName: Map<string, { kind: CatalogKind; item: CatalogItem }> | null = null;
 export const catalogItem = (name: string): { kind: CatalogKind; item: CatalogItem } | null => {
   if (!byItemName) {
@@ -87,6 +106,20 @@ export const catalogItem = (name: string): { kind: CatalogKind; item: CatalogIte
   }
   return byItemName.get(norm(name)) ?? null;
 };
+
+/** What a dish needs the night before: its own row's `prep`, else its catalog item's (the row's `catalog_item`, else the item
+ *  of its exact name). Null when it needs nothing. */
+export function prepOf(dish: { name: string; prep?: string | null; catalog_item?: string | null; kind?: string | null; sub?: string | null }): Prep | null {
+  if ((PREPS as readonly string[]).includes(dish.prep ?? "")) return dish.prep as Prep;
+  const item = catalogItem(dish.catalog_item ?? dish.name)?.item;
+  if (item) return item.prep ?? null;
+  // A family dish mapped only to a sub-kind (their own rajma, saved as Dal / Rajma/Chole): the prep nearly every item of it needs
+  // (PREP_SHARE of them; Rajma/Chole's sprouts curry needs none, the rest a soak).
+  const k = dish.kind && dish.sub ? catalogKind(dish.kind) : null;
+  const items = k ? k.items.filter((x) => x.sub && norm(x.sub) === norm(dish.sub!)) : [];
+  const top = PREPS.map((p) => [p, items.filter((x) => x.prep === p).length] as const).sort((a, b) => b[1] - a[1])[0];
+  return items.length && top[1] >= PREP_SHARE * items.length ? top[0] : null;
+}
 
 /** The dish a bare word means: the sub-kind's when one is given and has one, else the kind's. Null for a category word (upma, sabzi,
  *  gravy: it rotates through the catalog), for a staple (its everyday item is `contentsItem`'s) and for a kind the catalog lacks. */
@@ -132,12 +165,13 @@ export function catalogContains(itemName: string): string[] | null {
 }
 
 /** The items the planner may suggest as new for a kind (or one of its sub-kinds) to a family of these cuisines: `suggest` items,
- *  and a regional one only when one of its cuisines is the family's (decided 7). Staple kinds give none. */
-export function suggestable(kind: string, opts: { sub?: string | null; cuisines?: readonly string[] } = {}): CatalogItem[] {
+ *  a regional one only when one of its cuisines is the family's (decided 7), never a rare one (the family names those), and
+ *  with `child` (a young child eats the meal) never one a young child does not usually eat. Staple kinds give none. */
+export function suggestable(kind: string, opts: { sub?: string | null; cuisines?: readonly string[]; child?: boolean } = {}): CatalogItem[] {
   const k = catalogKind(kind);
   if (!k || k.staple) return [];
   const fam = new Set((opts.cuisines ?? []).map(norm));
-  return k.items.filter((it) => it.suggest && (!opts.sub || norm(it.sub) === norm(opts.sub))
+  return k.items.filter((it) => it.suggest && it.tier !== "rare" && (!opts.child || it.kids !== false) && (!opts.sub || norm(it.sub) === norm(opts.sub))
     && (!it.regional || (it.cuisines ?? []).some((c) => fam.has(norm(c)))));
 }
 
@@ -177,7 +211,7 @@ export function checkMealShape(templates: readonly MealTemplate[], ctx: { slot: 
   templates.forEach((t, i) => {
     const at = `template ${i + 1}`;
     if (!t?.parts?.length) { errs.push(`${at}: has no parts`); return; }
-    if (t.share != null && !isFrequency(t.share)) errs.push(`${at}: share ${String(t.share)} is not usually, sometimes, rarely, daily or "<n>/week"`);
+    if (t.share != null && !isFrequency(t.share)) errs.push(`${at}: share ${String(t.share)} is not usually, sometimes, rarely, daily, fortnightly, monthly or "<n>/week"`);
     if (t.parts.length > 1 && t.parts.some((p) => isLinkedPart(p) && !p.kind)) errs.push(`${at}: a whole plate link is the template's only part`);
     for (const p of t.parts) {
       if (isItemsPart(p)) {
@@ -199,6 +233,18 @@ export function checkMealShape(templates: readonly MealTemplate[], ctx: { slot: 
     }
   });
   return errs;
+}
+
+/** The ways a home of these cuisines usually plates a meal (the catalog's plates of any of them); none known: none. */
+export const cuisinePlates = (meal: string, cuisines: readonly string[]): string[][] =>
+  (CATALOG.plates ?? []).filter((p) => p.meal === meal && p.cuisines.some((c) => cuisines.includes(c))).flatMap((p) => p.ways);
+
+/** A meal's plain plates (the kinds of each, as a home kitchen has that meal): what is planned where nothing of the family's is
+ *  known, or nothing of theirs can be eaten. `meal`: the catalog meal (breakfast, lunch, dinner, tiffin, snack). */
+export function plainPlates(meal: string | null): string[][] {
+  if (meal === "breakfast" || meal === "tiffin") return [["Poha"], ["Upma"], ["Idli"], ["Paratha"]];
+  if (meal === "snack") return [["Fruit"], ["Chaat"], ["Sundal"]];
+  return [["Roti", "Dal", "Sabzi"], ["Rice", "Dal", "Sabzi"]];
 }
 
 /** The kinds a meal has, derived each run from its templates, never stored: staple from the catalog, own = not a catalog kind,

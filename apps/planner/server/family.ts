@@ -9,7 +9,8 @@ import { _settings } from "@flock/app-kit";
 import { house, people } from "./db/schema";
 import { appOf, COOK_NEW_RECIPES, GROUPS, SETTINGS, SHOP_APPS, SLOTS, type GroceryApp } from "./db/constants";
 import { WEEKDAYS, type Weekday } from "./dates";
-import { listRules, listSlots } from "./slotStore";
+import { commit, listRules, listSlots } from "./slotStore";
+import { isHouseWord, listCooks, saveCook } from "./profiles";
 
 export type Db = BunSQLiteDatabase<any>;
 /** Tell live pages a row changed, and who changed it (the kit's emitChange). */
@@ -33,6 +34,12 @@ export type HouseView = Omit<HouseRow, "cook_days" | "connected_apps" | "history
  *  that person's account). `*` is a date kept before readers were told apart. */
 export type HistorySynced = Record<string, Record<string, string>>;
 export const ANY_READER = "*";
+
+/** The names of the people at every meal unless a day says otherwise: in the family and usually home, oldest first. Someone
+ *  not usually home (parents who visit) is at a meal only when a day adds them (set_slot_day, a calendar entry, a dated stay). */
+export function homePeople(db: Db): string[] {
+  return db.select().from(people).orderBy(asc(people.created_at)).all().filter((p) => p.active !== 0 && p.usually_home !== 0).map((p) => p.name);
+}
 
 /** The household's one row, made the first time anything asks for it. */
 export function getHouse(db: Db): HouseRow {
@@ -62,6 +69,8 @@ export function readUntil(synced: HistorySynced, app: string, reader: string, le
 }
 
 const CLOCK = /^([01]\d|2[0-3]):[0-5]\d$/;
+/** set_shopping_apps' answer when an app it names is not connected: saving an app is not signing in to it. */
+export const NAMED_ONLY = "Saved only: nothing is signed in. Offer once to connect it, and start a sign-in only on that yes; when someone else orders, connect it with that person in their own chat, never with this person's account.";
 /** The cook's visits from `cook_arrival`: one plain "HH:MM" (every row before a cook could come twice) is one visit; a cook who
  *  comes more than once, or whose visit names its meals, is kept as a JSON list. Earliest first. A visit with its meals and
  *  no time (setup, D10) is kept too. */
@@ -218,17 +227,24 @@ export function mountFamilyRoutes(hono: Hono<any>, db: Db, emit: Emit, opts: { a
     shopping: shoppingApps(db),
   }));
 
-  // set_person { name, relationship?, group, portions?, diet?, allergies?, dislikes?, targets?, note?, remove?: true }: one person by
-  // name, whatever its capitals. Only the fields given change. `remove` takes them out of the family; their row stays.
+  // set_person { name, relationship?, group, portions?, diet?, allergies?, dislikes?, targets?, usually_home?, note?, remove?: true }:
+  // one person by name, whatever its capitals. Only the fields given change. `remove` takes them out of the family; their row
+  // stays. `usually_home: false`: in the family but at a meal only when a day adds them (parents who visit).
   write("/api/family/people", (b, by) => {
     const given = name(b.name, "name");
+    if (isHouseWord(given)) refuse(`${given} means the whole household, not one person: send a person's name`);
     const same = db.select().from(people).all().filter((p) => p.name.trim().toLowerCase() === given.toLowerCase());
     const existing = same.find((p) => p.active) ?? same[0];
     if (b.remove === true && !existing) return { status: 404, body: { reason: `nobody named ${given} is in the family` } };
     const set: Partial<typeof people.$inferInsert> = { active: b.remove === true ? 0 : 1 };
     if (b.group != null) set.group = (GROUPS as readonly unknown[]).includes(b.group) ? (b.group as string) : refuse(`group must be one of: ${GROUPS.join(", ")}`);
-    else if (!existing) refuse(`group is required: one of ${GROUPS.join(", ")}`);
+    // A new person with no group said is an adult (a label too: "Parents"); set_person { group } changes it.
+    else if (!existing) set.group = "adult";
     for (const k of PERSON_WORDS) if (b[k] !== undefined) set[k] = words(b[k], k);
+    if (b.usually_home !== undefined) set.usually_home = typeof b.usually_home === "boolean" ? (b.usually_home ? 1 : 0) : refuse("usually_home must be true or false");
+    // home (design, people): usually or visits, the same as usually_home; label: how the family names them before a name ("Parents").
+    if (b.home !== undefined) set.usually_home = b.home === "usually" ? 1 : b.home === "visits" ? 0 : refuse("home must be usually or visits");
+    if (b.label !== undefined) set.label = words(b.label, "label");
     const person = existing
       ? db.update(people).set({ ...set, updated_at: new Date().toISOString(), updated_by: by }).where(eq(people.id, existing.id)).returning().get()
       : db.insert(people).values({ ...set, name: given, updated_by: by }).returning().get();
@@ -250,7 +266,8 @@ export function mountFamilyRoutes(hono: Hono<any>, db: Db, emit: Emit, opts: { a
     // Checked before anything is saved: a call with an app we do not know changes nothing.
     await patchSettings({ grocery_app: main, fallback_app: fallback ?? "none" }, c);
     saveHouse({ connected_apps: JSON.stringify(SHOP_APPS.filter((a) => connected.has(a))) }, by);
-    return { body: { ...shoppingApps(db), house: houseView(getHouse(db)) } };
+    const unconnected = [main, ...(fallback ? [fallback] : [])].filter((a) => !connected.has(a));
+    return { body: { ...shoppingApps(db), house: houseView(getHouse(db)), ...(unconnected.length ? { next: NAMED_ONLY } : {}) } };
   });
 
   // set_cook { name, days?, arrival?, makes_well?, wont_make?, time_limit?, new_recipes?, note? }: the cook. A name is needed
@@ -279,6 +296,14 @@ export function mountFamilyRoutes(hono: Hono<any>, db: Db, emit: Emit, opts: { a
       if (b[field] !== undefined) set[column] = words(b[field], field);
     if (b.new_recipes !== undefined) set.cook_new_recipes = b.new_recipes === null ? null : (COOK_NEW_RECIPES as readonly unknown[]).includes(b.new_recipes)
       ? (b.new_recipes as string) : refuse(`new_recipes must be one of: ${COOK_NEW_RECIPES.join(", ")} (open: tries new recipes from reels and the internet; set_menu: better with familiar dishes), or null`);
-    return saveHouse(set, by);
+    const answer = saveHouse(set, by);
+    // The cooks list is what the plan reads (design: several cooks): this cook is written there too, as one row; the house's
+    // columns stay for the Family page and an install from before the list.
+    const h = getHouse(db), days = list<Weekday>(h.cook_days), visits = cookVisits(h.cook_arrival);
+    const known = listCooks(db), mine = known.find((x) => !!x.name && [h.cook_name, had.cook_name].some((n) => !!n && n.trim().toLowerCase() === x.name!.trim().toLowerCase())) ?? (known.length === 1 ? known[0] : undefined);
+    const said = [h.cook_makes_well && `makes well: ${h.cook_makes_well}`, h.cook_wont_make && `won't make: ${h.cook_wont_make}`, h.cook_time_limit, h.cook_note].filter(Boolean).join("; ") || null;
+    commit(db, emit, (tx, ch) => saveCook(tx, { ...(mine?.id ? { id: mine.id } : {}), name: h.cook_name ?? null,
+      visits: (visits.length ? visits : [{}]).map((v) => ({ days, ...(v.at ? { at: v.at } : {}), meals: v.meals ?? [] })), makes: [], words: said }, by, ch));
+    return answer;
   });
 }

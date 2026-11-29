@@ -101,7 +101,7 @@ counts), the feasibility pre-check; `dishText.ts` a dish in one line; `regulars.
 `items.ts` items, their events, order history and the answers; `estimate.ts` the estimate and an item's cycle as pure functions; `cart.ts` carts
 and their life; `cartRoutes.ts` the cart operations and keeping each app's own cart in step; `reminder.ts` what a reminder
 says and does; `products.ts` remembered products and pack arithmetic (g, ml, pc); `recipes.ts` saved recipes;
-`dishBook.ts` each dish's video and how it went, by its name across weeks, on its library rows; `messages.ts` the texts the agent sends word for word; `dates.ts` local dates; `gate.ts` the family gate and the 2.0 profile;
+`dishBook.ts` each dish's video and how it went, by its name across weeks, on its library rows; `messages.ts` the texts the agent sends word for word; `dates.ts` local dates; `gate.ts` the family gate and the 2.0 profile; `score/` the meal plan score (design 07: the factor catalog, the gates, the four scores, each meal's prep window, the household's score profile and its change log in the private `score_profile` and `score_log` tables; make_plan scores the variety's first few templates of each meal and keeps the best valid one, and flags a meal none makes work; `GET /api/plan/score?from&to` for tests and the harness, never shown to the family; `score/plates.ts` each meal's complete plate, learned per meal and per person who differs, kept in the score profile's `plates` and checked by the full-plate gate); `mainFoods.ts` a dish's main foods (no potato twice in a day); `notes.ts` the plan's standing notes, one "All week" line per person or group;
 `routines/` the four routines; `testkit.ts` boots the app for tests. Pages (`src/pages/`): `WeekPage` + `DishPanel`;
 `ShoppingPage` with `CartPanel` (one cart per app) and `OrdersList`; `PantryPage` and `ItemPage` (Snooze, "Don't ask about
 this" and "Comes on subscription" with an optional who-delivers-it: a subscription is a pantry item's setting, shown as
@@ -187,6 +187,18 @@ is the woken agent's own reading. Until the purchases show a cycle, the one the 
 the day it is due (`dailyDue`: never a subscribed, `dont_ask` or snoozed one, nor one whose learned cycle stopped
 `dailyStaleDays` ago); `few_days` and `monthly` items are asked about. There is no list of everyday items: at boot
 `moveRegulars` turns an installed copy's `regulars` rows into item cycles, once.
+
+**A sparse meal and the catalog's data.** Each catalog item says how common it is (`tier`: everyday, regular, rare) and
+whether a young child eats it (`kids: false` when not); a plan leads with everyday items, never suggests a rare one (the family
+names those) or one a young child does not eat at a child's meal. A protein food (egg, paneer, meat: `mainFoods.ts`
+cappedFoods) comes on at most 3 days of any 7 unless the family's words have it more often ("usually", "daily"): a plate of it
+with no count ("omelets or boiled eggs") asks only those days, its templates' other days go to their other plates, and an item
+of it whose week is full comes after one that is not; the score's Variety says so (ingredient_repeat). A meal whose
+plates all say how often and leave days free ("dosa every week") gets those days from the meal's everyday dishes of the
+family's cuisine (`fillWeek.ts` sparseFillers); a person's goal (more protein, more calories) kept by no meal that day or the
+day before gets a side (dal, paneer, curd, chana, raita, egg curry: the one that came least this week, never a food had that
+day or the day before nor one whose week is full), every other day at most; a person's difference kept to one meal is said
+on that meal's line.
 
 **A dish is known by its name.** A dish's library rows keep its one video (a link the agent found with its own search, or a
 reel the family saved: never a file) and how it went, the same on each row of the dish; a dish never planned and not in the

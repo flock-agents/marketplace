@@ -17,6 +17,19 @@ Needs Flock 0.19.0 or later.
 - **The latest change wins on a booking both sides know.** An `import_events` item may say when its change happened (`changed_at`, an ISO date and time with its time zone: an email's own sent time, the trip app's own update time for a booking it changed); one that is not a real date and time with a zone is refused, saying so. For an event matched by a shared identifier (the same PNR or booking number from the mail and from the trip app), the item whose `changed_at` is later than the event's changes its fields, from either side, judged by when the change happened, not when it was read: an older mail read again does not move a flight the trip app moved since. An event with no `changed_at` yet counts as oldest; once it has one, an item without `changed_at` counts as oldest and only fills what is empty (the same mail read again does not undo a move the trip app made). Without `changed_at`, or for an event matched only by its title, the rule is as before: its own source changes it, another only fills what is empty. A cancel still lands from either side, and a cancelled event never comes back. A moved event is offered to plan-prep again. Sources named `trip:<app id>` are taken like any other.
 - **A trip dashboard is offered once for travel no trip covers.** After plan-prep types an event `journey` or `stay`, one that has no `trip:` source and none of whose days fall within one trip's pushed events' dates, a day either side, is marked as an offer (the internal `trip_offers` table). Travel within 3 days of each other (out, stay, back) is one offer; a lone flight or train is offered too; an occasion never. A new hourly routine, `trip-offer` (at :35, after plan-prep), wakes the agent with each offer's line ("Your flight to Goa on 14 Jan is on the calendar. Want a trip dashboard for it?") to send as plain text with Yes / Not now. An offer is asked once: answered or not, it is never asked again, and travel already in an offer is never offered again. Two new operations: `trip_offer_answer { offer_id, answer: yes | no }` stores the answer once, and `trip_offer_events { offer_id }` reads the offer's events (times, places, sources with their booking and flight numbers) to build the trip from. Travel within 3 days of an existing offer is that trip: it joins the offer while it is not yet sent, and makes no second offer once the family was asked. Before a wake each offer is checked again: travel a trip push now covers, or that was cancelled or removed, is dropped from it, and an offer left with none is withdrawn (`void`) and never sent. Plan-prep itself still never asks.
 
+## 3.1.3
+
+- **Butler's menu line.** The Butler offers the calendar as "Keeping the family's calendar and reminders", second in its
+  list of what it can help with (`agentInterface.offer`).
+
+## 3.1.2
+
+Needs Flock 0.19.0 or later.
+
+- **The sample family stays on the page.** The example events the calendar opens with (a school run, a dentist visit, a
+  birthday) are no longer read by other apps or agents, nor sent as reminders or in the morning and evening brief. Meal
+  Planner no longer asks about events that are not yours. They stay on the page, marked as samples, until you clear them.
+
 ## 3.1.1
 
 Needs Flock 0.19.0 or later.

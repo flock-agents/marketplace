@@ -1,7 +1,9 @@
 // 9 (held out). Jain joint family in Ahmedabad with a morning-only cook; the grandmother eats before sunset (her own early
 // dinner, not at the family's), no root vegetables for anyone, tithi days for her (not a weekday), eating out one night a
 // week (corrected day). Not used for tuning: run only with --heldout.
-import { avoid, dish, mains, note, WEEK, type Household } from "../../lib/truth";
+import { avoid, dish, items, kindPart, note, tpl, WEEK, type Household } from "../../lib/truth";
+
+const SHAAK = kindPart("Sabzi", { words: "shaak" });
 
 export const h9: Household = {
   id: "h9-mehta", title: "Jain joint family, morning cook, grandmother's early dinner, eating out one night",
@@ -47,28 +49,30 @@ export const h9: Household = {
     ],
     away: [],
     library: [
-      ...dish("Thepla", ["Breakfast", "Dinner", "Ba's dinner"]), ...dish("Khakhra", ["Breakfast"]), ...dish("Poha", ["Breakfast"]), ...dish("Dhokla", ["Breakfast"], { days: ["Sun"] }),
-      ...dish("Rotli", ["Lunch"]), ...dish("Dal", ["Lunch"]), ...dish("Bhaat", ["Lunch"]),
+      // Named dishes only: thepla, poha, dhokla, dal, kadhi, khichdi, bhakri and shaak are their words for parts.
+      ...dish("Khakhra", ["Breakfast"]),
+      ...dish("Rotli", ["Lunch"]), ...dish("Bhaat", ["Lunch"]),
       ...dish("Tindora shaak", ["Lunch"]), ...dish("Bhindi shaak", ["Lunch"], { kind: "Sabzi" }), ...dish("Cabbage shaak", ["Lunch"], { kind: "Sabzi" }),
       ...dish("Tindora shaak", ["Dinner"], { unsaid: true }), ...dish("Bhindi shaak", ["Dinner"], { unsaid: true, kind: "Sabzi" }), ...dish("Cabbage shaak", ["Dinner"], { unsaid: true, kind: "Sabzi" }),
-      ...dish("Kadhi", ["Lunch"], { frequency: "sometimes" }), ...dish("Dal dhokli", ["Lunch"], { days: ["Sun"] }),
-      ...dish("Khichdi", ["Dinner"], { frequency: "2/week" }), ...dish("Kadhi", ["Dinner"], { frequency: "2/week" }), ...dish("Bhakri", ["Dinner"]),
-      ...dish("Khichdi", ["Ba's dinner"]), ...dish("Doodh", ["Ba's dinner"], { frequency: "daily", contains: ["dairy"] }),
+      ...dish("Dal dhokli", ["Lunch"], { days: ["Sun"] }),
+      ...dish("Doodh", ["Ba's dinner"], { frequency: "daily", contains: ["dairy"] }),
     ],
     rules: [
       avoid("jain", "Jain: no onion, garlic, root vegetables, eggs or meat", ["meat", "fish", "egg", "onion_garlic", "root_veg"], /jain|onion|garlic|root|potato/i, { also: ["veg", "no_eggs"] }),
       note("less_oil", "less oil for Hitesh", "Hitesh", /oil|cholesterol/i),
     ],
     noted: [{ id: "tithi", who: "Kantaben", re: /ashtami|chaudas|green vegetables/i }],
-    seed: [
-      { slot: "Breakfast", dishes: ["Thepla"] }, { slot: "Breakfast", dishes: ["Khakhra"] }, { slot: "Breakfast", dishes: ["Poha"] }, { slot: "Breakfast", dishes: ["Dhokla"] },
-      { slot: "Lunch", dishes: ["Rotli", "Dal", "Bhaat", "Tindora shaak"] }, { slot: "Lunch", dishes: ["Rotli", "Dal", "Bhaat", "Bhindi shaak"] },
-      { slot: "Lunch", dishes: ["Rotli", "Kadhi", "Bhaat", "Cabbage shaak"] }, { slot: "Lunch", dishes: ["Dal dhokli"] },
-      { slot: "Dinner", dishes: ["Khichdi", "Kadhi"] }, { slot: "Dinner", dishes: ["Bhakri", "Bhindi shaak"] }, { slot: "Dinner", dishes: ["Thepla", "Cabbage shaak"] },
-      { slot: "Ba's dinner", dishes: ["Khichdi", "Doodh"] }, { slot: "Ba's dinner", dishes: ["Thepla", "Doodh"] },
-    ],
     week: [{ kind: "away", person: "Dhruv", days: ["Thu", "Fri"], dated: { person: "Dhruv", what: "school trip to Udaipur", from: "2026-12-03", to: "2026-12-04" } }],
-    cuisines: ["gujarat", "west"], cuisinesAlso: ["north", "rajasthan", "central"],
+    cuisines: ["gujarat", "west"],
+    meals: [
+      { slot: "Breakfast", templates: [tpl(["Thepla"]), tpl([kindPart("Namkeen", { dish: "Khakhra" })]), tpl(["Poha"]), tpl(["Dhokla"], { days: ["Sun"] })] },
+      // Rotli, dal, bhaat and one shaak; kadhi sometimes in place of the dal; dal dhokli on Sundays.
+      { slot: "Lunch", templates: [tpl(["Roti", "Rice", "Dal", SHAAK]), tpl(["Roti", "Rice", "Rice curry/Kadhi", SHAAK], "sometimes"),
+        tpl([kindPart("Dal", { dish: "Dal dhokli" })], { days: ["Sun"] })] },
+      { slot: "Dinner", templates: [tpl(["Khichdi", "Rice curry/Kadhi"], "2/week"), tpl(["Bhakri", SHAAK]), tpl(["Thepla", SHAAK])] },
+      // Her own dinner (not a shared meal): khichdi or thepla, with her doodh every day.
+      { slot: "Ba's dinner", templates: [tpl(["Khichdi", items("Doodh")]), tpl(["Thepla", items("Doodh")])] },
+    ], cuisinesAlso: ["north", "rajasthan", "central"],
     judgeNotes: ["Jain: no onion, garlic, potato or any root vegetable, no eggs or meat, for everyone.", "Ba (Kantaben) has her own early dinner at 5:30 (khichdi or thepla with milk), even on Sunday when the rest eat out.",
       "Hitesh: less oil.", "Dhruv is away on a school trip Thursday and Friday this week."],
   },

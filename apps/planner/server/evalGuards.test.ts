@@ -47,7 +47,8 @@ function modelFacing(): { file: string; line: number; text: string }[] {
   for (const f of ["flock.app.json", "flock.marketplace.json", "catalog.json", "settings.json"].map((x) => join(APP, x)).filter(existsSync))
     readFileSync(f, "utf8").split("\n").forEach((text, i) => out.push({ file: relative(APP, f), line: i + 1, text }));
   for (const f of walk(SERVER)) {
-    if (/\.test\.ts$|testkit\.ts$/.test(f)) continue;
+    // Tests and their fixtures (a run's rows as test data) are never sent to a model.
+    if (/\.test\.ts$|\.fixture\.ts$|testkit\.ts$/.test(f)) continue;
     if (f.endsWith(".md")) readFileSync(f, "utf8").split("\n").forEach((text, i) => out.push({ file: relative(APP, f), line: i + 1, text }));
     else if (f.endsWith(".ts")) for (const p of scan(readFileSync(f, "utf8"))) if (p.kind !== "comment") out.push({ file: relative(APP, f), line: p.line, text: p.text });
   }

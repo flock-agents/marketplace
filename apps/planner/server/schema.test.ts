@@ -11,8 +11,9 @@ describe("planner data", () => {
   it("shows the new tables to agents and hides the old ones", async () => {
     const { owner } = await boot();
     const s = (await owner("GET", "/api/_data/_schema")).body;
-    expect(Object.keys(s.tables).sort()).toEqual(["dish_ingredients", "house", "item_events", "items", "library", "order_lines", "orders", "people", "products", "regulars",
-      "rules", "saved_recipes", "slot_days", "slot_dishes", "slots"]);
+    // cooks, profiles and stays: design 03 option B (diet profiles, visitors' stays, several cooks).
+    expect(Object.keys(s.tables).sort()).toEqual(["cooks", "dish_ingredients", "house", "item_events", "items", "library", "order_lines", "orders", "people", "plan_feedback", "products",
+      "profiles", "regulars", "rules", "saved_recipes", "slot_days", "slot_dishes", "slots", "stays"]);
   });
 
   // The slot model (docs/slot-model-spec.md §2.1, §3): its tables on a fresh install, the old ones and the house's old lists gone.

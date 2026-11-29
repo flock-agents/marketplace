@@ -8,11 +8,13 @@ import { readFileSync } from "fs";
 import { join } from "path";
 import { boot } from "./testkit";
 import { CONTAINS_SYSTEM, GUESTS_SYSTEM, INGREDIENT_SYSTEM, makePlan } from "./makePlan";
+import { mealAside, standingLines as standingNotes } from "./notes";
+import { scorePlan } from "./score/scorePlan";
 import { migrateMeaning } from "./migrateMeaning";
 import { coveredByWeek, EVENTS_SYSTEM, lunchSaid, platformPeers, readHousehold, withLunchSaid, type CalendarEvent } from "./planDays";
 import type { MealKind, MealTemplate } from "./kinds";
 import type { ModelRequest, ModelResult } from "./model";
-import { addRule, commit, getLibraryDish, listSlotDays, saveSlotDay, upsertLibrary, upsertSlot, type LibraryInput, type RuleInput, type SlotInput } from "./slotStore";
+import { addRule, commit, getLibraryDish, listSlotDays, saveSlotDay, upsertLibrary, upsertSlot, type LibraryInput, type Rule, type RuleInput, type SlotInput } from "./slotStore";
 import { DELIVER_PROMPT, FESTIVAL_PROMPT } from "./routines/weekly-plan";
 import { CATALOG_READ } from "./fillWeek";
 import { factsOf, type Week } from "./planChecks";
@@ -91,13 +93,13 @@ async function home(o: { people?: [string, string][]; slots?: SlotInput[]; lib?:
 const STAPLES = ["Rice", "Phulka"];
 
 describe("make_plan: the week filled by code from the templates", () => {
-  it("no model call plans a meal: only each day's ingredients are asked; every slot-day saved planned, with ingredients; the week by day in the message", async () => {
+  it("no model call plans a meal: only the dishes' ingredients are asked, once for the week; every slot-day saved planned, with ingredients; the week by day in the message", async () => {
     const k = await home();
     const f = fakeModel();
     const lines: string[] = [];
     const r = await k.plan(f.model, { log: (l) => lines.push(l) });
     if (!r.ok) throw new Error(r.say);
-    expect(f.calls.map((c) => c.req.purpose)).toEqual(Array(7).fill("meal plan: a day's ingredients"));
+    expect(f.calls.map((c) => c.req.purpose)).toEqual(["meal plan: the dishes' ingredients"]);
     expect(f.days().every((c) => c.req.tier === "balanced" && c.req.system === INGREDIENT_SYSTEM)).toBe(true);
     expect(k.week()).toHaveLength(21);
     for (const d of k.week()) {
@@ -361,6 +363,17 @@ describe("make_plan: hard rules per person, fail closed", () => {
     expect(notes).toEqual([`${MON} Rice: millet in place of white rice for Ravi`, `${WEEK[1]} Rice: millet in place of white rice for Ravi`]);
   });
 
+  it("a soft swap to one of a few ('ragi dosa or oats') is kept by any of them, his own add-on's too: no note on the family's dosa", async () => {
+    const k = await home({ slots: [{ name: "Breakfast", kind: "main", order: 10, templates: [T({ kind: "Dosa" })] }, MAIN[1], MAIN[2],
+      { name: "Ravi's breakfast", kind: "addon", addon_of: "Breakfast", order: 60, usual_people: ["Ravi"], templates: [T({ kind: "Dosa", dish: "Ragi dosa" }), T({ kind: "Porridge", dish: "Oats" })] }],
+      library: [{ name: "Ragi dosa", slot: "Ravi's breakfast", kind: "Dosa" }, { name: "Oats", slot: "Ravi's breakfast", kind: "Porridge" }],
+      rules: [{ hard: false, what: "swap", who: "Ravi", slots: ["Breakfast"], items: ["dosa"], targets: [{ type: "kind", kind: "Dosa" }], to: "ragi dosa or oats", frequency: "sometimes",
+        quote: "maybe a ragi dosa or oats instead of the regular dosa" }] });
+    await k.plan(fakeModel().model);
+    expect(WEEK.map((d) => k.dishesAt(d, "Ravi's breakfast").length > 0)).toEqual(WEEK.map(() => true));
+    expect(WEEK.flatMap((d) => k.at(d, "Breakfast")!.dishes.filter((x) => x.note).map((x) => `${d} ${x.dish}: ${x.note}`))).toEqual([]);
+  });
+
   it("onion and garlic: a dish is planned for the person with a note, and stays bought (kinds model rule 7)", async () => {
     const k = await home({ rules: [{ hard: true, what: "avoid", who: "Ravi", items: ["onion_garlic"], quote: "Ravi eats no onion or garlic" }],
       library: LIB.Lunch.filter(([, kind]) => kind === "Sabzi").map(([name]) => ({ name, slot: "Lunch", kind: "Sabzi", contains: ["onion_garlic"] })) });
@@ -372,8 +385,11 @@ describe("make_plan: hard rules per person, fail closed", () => {
     expect(sabzi.ingredients.map((i) => i.item)).toContain("onion");
   });
 
-  it("an ingredient tagged with what a person at the slot-day avoids is taken out, and a shared dish says so", async () => {
-    const k = await home({ rules: [{ hard: true, what: "avoid", who: "Asha", items: ["sugar"], quote: "no sugar for me" }] });
+  it("an ingredient tagged with what a person at the slot-day avoids is taken out, and a shared dish not read for it says so", async () => {
+    // The family's own dishes, read for everything but sugar (a catalog item is read for every tag by its ingredients).
+    const own = { ...LIB, Breakfast: [["Amma's poha", "Poha"], ["Amma's upma", "Upma"]] as [string, string][] };
+    const unread = own.Breakfast.map(([name, kind]) => ({ name, slot: "Breakfast", kind, contains: [], contains_read: READ.filter((t) => t !== "sugar") }));
+    const k = await home({ rules: [{ hard: true, what: "avoid", who: "Asha", items: ["sugar"], quote: "no sugar for me" }], lib: own, library: unread });
     const f = fakeModel({ day: (u) => ({ dishes: u.dishes.map((d: any) => ({ slot: d.slot, name: d.name, ingredients: [{ item: "rice", amount: 100, unit: "g", tags: [] },
       ...(d.slot === "Breakfast" ? [{ item: "jaggery", amount: 10, unit: "g", tags: ["sugar"] }] : [])] })) }) });
     await k.plan(f.model);
@@ -381,6 +397,28 @@ describe("make_plan: hard rules per person, fail closed", () => {
     const first = k.at(MON, "Breakfast")!.dishes[0];
     expect(first.ingredients.map((i) => i.item)).toEqual(["rice"]);
     expect(first.note).toBe("no jaggery for Asha");
+  });
+
+  it("a dish read without what someone avoids says nothing of it, whatever the ingredients read tags (run y: \"Idli (no sugar for Appa)\")", async () => {
+    const k = await home({ rules: [{ hard: true, what: "avoid", who: "Asha", items: ["sugar"], quote: "no sugar for me" }] });
+    const f = fakeModel({ day: (u) => ({ dishes: u.dishes.map((d: any) => ({ slot: d.slot, name: d.name, ingredients: [{ item: "rice", amount: 100, unit: "g", tags: [] },
+      { item: "sugar", amount: 5, unit: "g", tags: ["sugar"] }] })) }) });
+    await k.plan(f.model);
+    const notes = WEEK.flatMap((d) => ["Breakfast", "Lunch", "Dinner"].flatMap((s) => k.at(d, s)?.dishes.map((x) => x.note) ?? [])).filter(Boolean);
+    expect(notes.filter((n) => n!.includes("sugar"))).toEqual([]);
+    expect(k.at(MON, "Breakfast")!.dishes[0].ingredients.map((i) => i.item)).toEqual(["rice"]);
+  });
+
+  it("an ingredient the catalog knows brings the catalog's tags: coconut is no nut (run y: \"no coconut for Agastya\")", async () => {
+    const own = { ...LIB, Breakfast: [["Amma's poha", "Poha"], ["Amma's upma", "Upma"]] as [string, string][] };
+    const unread = own.Breakfast.map(([name, kind]) => ({ name, slot: "Breakfast", kind, contains: [], contains_read: READ.filter((t) => t !== "nuts" && t !== "peanut") }));
+    const k = await home({ rules: [{ hard: true, what: "avoid", who: "Kabir", items: ["nuts"], quote: "no nuts for Kabir" }], lib: own, library: unread });
+    const f = fakeModel({ day: (u) => ({ dishes: u.dishes.map((d: any) => ({ slot: d.slot, name: d.name, ingredients: [{ item: "coconut", amount: 50, unit: "g", tags: ["nuts"] },
+      { item: "cashews", amount: 10, unit: "g", tags: [] }] })) }) });
+    await k.plan(f.model);
+    const poha = k.at(MON, "Breakfast")!.dishes[0];
+    expect(poha.ingredients.map((i) => i.item)).toEqual(["coconut"]);
+    expect(poha.note).toBe("no cashews for Kabir");
   });
 });
 
@@ -522,14 +560,14 @@ describe("make_plan: plan and ask (one meaning model, Task 10)", () => {
   const FAM: [string, string][] = [["Asha", "adult"], [GS, "elder"], ["Agastya", "child"]];
   const NO_EGG: RuleInput = { hard: true, what: "no_eggs", who: GS, quote: "Dad doesn't eat egg" };
 
-  it("no careful read: one fast ingredients call a day, and unknowns asked in the one question", async () => {
+  it("no careful read: one ingredients call for the week, and unknowns asked in the one question", async () => {
     const k = await home({ people: FAM, rules: [NO_EGG], slots: [MAIN[0], { name: "Lunch", kind: "main", order: 30, templates: [T({ kind: "Rice" }, { items: ["Kadhi"] })] }, MAIN[2]],
       library: [{ name: "Kadhi", slot: "Lunch", kind: "Rice curry", contains: [], contains_read: [] }] });
     const f = fakeModel();
     const r = await k.plan(f.model);
     if (!r.ok) throw new Error(r.say);
     expect(f.calls.map((c) => c.req.purpose)).not.toContain("meal plan: what dishes contain, carefully (allergies)");
-    expect(f.days()).toHaveLength(7);
+    expect(f.days()).toHaveLength(1);
     expect(f.calls.every((c) => c.req.tier === "balanced")).toBe(true);
     expect(k.at(MON, "Lunch")!.dishes.find((x) => x.dish === "Kadhi")!.not_for).toEqual([]);
     expect(r.asked).toHaveLength(1);
@@ -735,14 +773,27 @@ describe("make_plan: failures", () => {
     expect(k.week()).toHaveLength(0);
   });
 
-  it("a day's ingredients are asked once more for what was left out, then saved without them and named", async () => {
+  it("the ingredients are asked once more for what was left out, then saved without them and named on each of its days", async () => {
     const k = await home();
-    const f = fakeModel({ day: (u) => (u.date === MON ? { dishes: [] } : ingredients(u)) });
+    const f = fakeModel({ day: (u) => ({ dishes: (ingredients(u) as any).dishes.filter((d: any) => d.slot !== "Breakfast") }) });
     const r = await k.plan(f.model);
-    expect(f.days().filter((c) => c.user.date === MON)).toHaveLength(2);
+    expect(f.days()).toHaveLength(2);
+    expect(f.days()[1].user.dishes.every((d: any) => d.slot === "Breakfast")).toBe(true);
     if (!r.ok) throw new Error(r.say);
-    expect(r.no_ingredients).toEqual([...k.dishesAt(MON, "Breakfast").map((x) => `Mon Breakfast: ${x}`), ...k.dishesAt(MON, "Lunch").map((x) => `Mon Lunch: ${x}`),
-      ...k.dishesAt(MON, "Dinner").map((x) => `Mon Dinner: ${x}`)]);
+    const breakfasts = WEEK.flatMap((date) => k.dishesAt(date, "Breakfast").map((x) => ({ date, x })));
+    expect([...r.no_ingredients!].sort()).toEqual(breakfasts.map(({ date, x }) => `${["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"][WEEK.indexOf(date)]} Breakfast: ${x}`).sort());
+    expect(k.at(MON, "Lunch")!.dishes.every((d: any) => d.ingredients.length > 0)).toBe(true);
+  });
+
+  it("a dish on days with fewer people takes its share of the amounts", async () => {
+    const k = await home();
+    const f = fakeModel({ day: (u) => ({ dishes: u.dishes.map((d: any) => ({ slot: d.slot, name: d.name, ingredients: [{ item: "atta", amount: 300, unit: "g", tags: [] }] })) }) });
+    const r = await k.plan(f.model);
+    if (!r.ok) throw new Error(r.say);
+    for (const d of k.week()) for (const x of d.dishes) {
+      const asked = f.days()[0].user.dishes.find((y: any) => y.slot === d.slot && y.name === x.dish);
+      expect(x.ingredients[0].amount).toBeCloseTo(300 * d.people.length / asked.people, 1);
+    }
   });
 
   it("make_plan needs a Monday, a family and the slots; two runs for one week at once are one run; with no model the week is still planned", async () => {
@@ -755,7 +806,7 @@ describe("make_plan: failures", () => {
     const f = fakeModel({ wait: 5 });
     const [a, b] = await Promise.all([k.plan(f.model), k.plan(f.model)]);
     expect(a).toEqual(b);
-    expect(f.days()).toHaveLength(7);
+    expect(f.days()).toHaveLength(1);
     // Flock's op, no model to ask: planned by code, the ingredients named as missing.
     const r = await k.op("make_plan", { week_start: MON, household: { "household.weekly": [] } });
     expect(r.ok).toBe(true);
@@ -884,7 +935,20 @@ describe("make_plan: who eats (spec §5.1)", () => {
     expect(k.at("2026-12-02", "Dinner")!.people).toEqual(["Ravi", "Kabir"]);
   });
 
-  it("a fast with nothing to eat takes the person off that slot-day; one with fasting food keeps them, with a note; a skip day is skipped, not asked", async () => {
+  it("Shiva's Appa fasts on Thursdays till evening, then a light dinner: off Thursday breakfast and lunch, at dinner", async () => {
+    const k = await home({ people: [["Shiva", "adult"], ["Appa", "adult"]],
+      rules: [{ hard: true, what: "fasting", who: "Appa", days: ["Thu"], slots: ["Breakfast", "Lunch"], fast: "total", quote: "Appa fasts on Thursdays till evening, then a light dinner" },
+        { hard: false, what: "note", who: "Appa", days: ["Thu"], slots: ["Dinner"], quote: "then a light dinner" }] });
+    await k.plan(fakeModel().model);
+    const THU = "2026-12-03";
+    expect(k.at(THU, "Breakfast")!.people).toEqual(["Shiva"]);
+    expect(k.at(THU, "Lunch")!.people).toEqual(["Shiva"]);
+    expect(k.at(THU, "Lunch")!.note ?? "").not.toContain("fasts: only");
+    expect(k.at(THU, "Dinner")!.people).toEqual(["Shiva", "Appa"]);
+    expect(k.at("2026-12-02", "Lunch")!.people).toEqual(["Shiva", "Appa"]);
+  });
+
+  it("a total fast takes the person off those meals; a food fast keeps them, with a note; a skip day is skipped, not asked", async () => {
     const k = await home({
       slots: [MAIN[0], MAIN[1], { ...MAIN[2], skip_days: [{ day: "Sun", skip: "eaten_out" }] }, { name: "Ravi's dinner", kind: "addon", addon_of: "Dinner", order: 60, usual_people: ["Ravi"],
         templates: [T({ items: ["Phulka", "Jowar roti"] })] }],
@@ -946,5 +1010,75 @@ describe("make_plan: guards", () => {
       for (const r of src.match(/\/\^?\(?[^/\n*][^/\n]*\/[gimsuy]*\.test|new RegExp\([^)]*\)|\/[^/\n]+\/[gimsuy]*(?=\.test|,\s*"|\))/g) ?? [])
         expect(r, `${file}: ${r}`).not.toMatch(/monday|tuesday|\bmon\b|\bsun\b|weekend|amma|papa|nani|mother|father|\bless\b|\bmore\b/i);
     }
+  });
+});
+
+describe("the plan's standing notes", () => {
+  it("each said once: a note another note of the same person says whole goes (run x: \"Yogesh: low oil; Yogesh: low oil, high protein\")", () => {
+    const note = (who: string | null, quote: string) => ({ id: quote, hard: false, what: "note", who, slots: null, days: null, items: null, to: null, frequency: null,
+      per_meal: null, fasting_food: null, quote, targets: null, gives: null }) as Rule;
+    expect(standingNotes([note("Yogesh", "low oil"), note("Yogesh", "high protein"), note("Yogesh", "Yogesh: low oil, high protein"),
+      note("Kritika", "Kritika: low oil, high protein"), note("Kritika", "Kritika: low oil, high protein"), note("Evani", "Evani: add ghee or paneer")]))
+      .toEqual(["Yogesh and Kritika: low oil, high protein", "Evani: add ghee or paneer"]);
+  });
+  const note = (who: string | null, quote: string, source: string | null = null) => ({ id: quote, hard: false, what: "note", who, slots: null, days: null, items: null,
+    to: null, frequency: null, per_meal: null, fasting_food: null, quote, targets: null, gives: null, source }) as Rule;
+  it("the owner's run's eight notes: one line for the house, one per person or group, each need once in the family's own words", () => {
+    expect(standingNotes([note(null, "Everyone: less oil", "profile:house:notes"), note("Yogesh", "Yogesh: less oil, add paneer, dal or curd", "profile:Yogesh:notes"),
+      note("Kritika", "Kritika: less oil, add paneer, dal or curd", "profile:Kritika:notes"), note("Evani", "Evani: add ghee or paneer", "profile:Evani:notes"),
+      note("Evani", "Evani needs more fat and calories"), note("Yogesh", "extra protein like paneer or dal on the side"),
+      note("Kritika", "extra protein like paneer or dal on the side"), note("Evani", "more ghee and all that")]))
+      .toEqual(["less oil", "Yogesh and Kritika: extra protein like paneer or dal on the side", "Evani: more ghee"]);
+  });
+  it("Shiva's run: a chat sentence is no note, and a name is a name (\"appa: less rice\" is Appa's)", () => {
+    expect(standingNotes([note(null, "my appa is diabetic so we need to be careful with what he eats, less rice and all that"), note("appa", "less rice"),
+      note("Agastya", "Agastya: mild spice", "profile:Agastya:notes")])).toEqual(["Appa: less rice", "Agastya: mild spice"]);
+  });
+  it("one line per person, one per need, without filler words (run y: \"Agastya: less spicy obviously; Agastya: mild spice\")", () => {
+    const note = (who: string | null, quote: string, source: string | null = null) => ({ id: quote, hard: false, what: "note", who, slots: null, days: null, items: null,
+      to: null, frequency: null, per_meal: null, fasting_food: null, quote, targets: null, gives: null, source }) as Rule;
+    expect(standingNotes([note("Appa", "less rice"), note("Agastya", "less spicy obviously"), note("Appa", "Appa: less salt", "profile:Appa:notes"),
+      note("Agastya", "Agastya: mild spice", "profile:Agastya:notes"), note("Ankita", "basically no chilli")]))
+      .toEqual(["Appa: less rice, less salt", "Agastya: mild spice", "Ankita: no chilli"]);
+  });
+});
+
+describe("a person's difference kept to one meal (Shiva's run: \"appa's dinner: Phulka\" on a line of its own)", () => {
+  const SHIVA: [string, string][] = [["Shiva", "adult"], ["Ankita", "adult"], ["Gowri Shankar", "elder"]];
+  const HIS: RuleInput[] = [{ hard: false, strength: "should", what: "note", who: "Gowri Shankar", slots: ["Dinner"], quote: "at night he just has two phulkas" },
+    { hard: true, what: "avoid", who: "Gowri Shankar", items: ["rice"], slots: ["Dinner"], quote: "no rice" }];
+  const rule = (o: Partial<Rule>) => ({ id: o.quote, hard: false, what: "note", who: null, slots: null, days: null, items: null, to: null, frequency: null, per_meal: null,
+    fasting_food: null, quote: "", targets: null, gives: null, ...o }) as Rule;
+
+  it("is said on the shared meal's line as his needs in a few words, never under All week; his plate is the family's roti and gravy, a full plate", async () => {
+    const k = await home({ people: SHIVA, rules: HIS });
+    const r = await k.plan(fakeModel().model);
+    if (!r.ok) throw new Error(r.say);
+    const dinners = r.message.split("\n").filter((l: string) => l.startsWith("Dinner: "));
+    expect(dinners).toHaveLength(7);
+    for (const l of dinners) expect(l).toEndWith(" (Gowri Shankar: two phulkas, no rice)");
+    expect(r.message).not.toMatch(/^(Breakfast|Lunch): .*phulkas/m);
+    expect(r.message).not.toMatch(/All week:.*phulkas/);
+    const dinnerScores = scorePlan(k.kit.db, { from: MON, to: WEEK[6] }).meals.filter((m) => m.slot === "Dinner");
+    expect(dinnerScores.every((m) => m.gates.find((g) => g.gate === "full_plate")!.ok)).toBe(true);
+  });
+
+  it("a person's label names them when the family gave one", async () => {
+    const k = await home({ people: SHIVA, rules: HIS });
+    await k.op("set_person", { name: "Gowri Shankar", label: "appa" });
+    const r = await k.plan(fakeModel().model);
+    if (!r.ok) throw new Error(r.say);
+    expect(r.message).toContain(" (Appa: two phulkas, no rice)");
+  });
+
+  it("each of his needs once (a quote another says whole), and a chat sentence with no need in it left out", () => {
+    const name = (w: string) => w;
+    expect(mealAside([rule({ who: "appa", slots: ["Dinner"], quote: "at night he just has two phulkas" }),
+      rule({ hard: true, what: "avoid", who: "appa", slots: ["Dinner"], quote: "at night he just has two phulkas, no rice" })], name)).toBe("appa: two phulkas, no rice");
+    expect(mealAside([rule({ hard: true, what: "avoid", who: "Agastya", slots: ["Tiffin"], quote: "the school is nut-free so we really cannot send anything with nuts in it" })], name)).toBeNull();
+  });
+
+  it("All week keeps the notes of every meal and leaves out the ones kept to some meals", () => {
+    expect(standingNotes([rule({ who: "Appa", quote: "less salt" }), rule({ who: "Appa", slots: ["Dinner"], quote: "at night he just has two phulkas" })])).toEqual(["Appa: less salt"]);
   });
 });

@@ -19,7 +19,6 @@ describe("scoreSetup", () => {
     const s = base();
     s.slots.find((x) => x.name === "Chotu's tiffin")!.name = "Tiffin";
     s.library.filter((d) => d.slot === "Chotu's tiffin").forEach((d) => (d.slot = "Tiffin"));
-    s.seed.filter((d) => d.slot === "Chotu's tiffin").forEach((d) => (d.slot = "Tiffin"));
     expect(fails(s)).toEqual([]);
     expect(slotMap(FIX.truth.slots, s.slots).get("Chotu's tiffin")).toBe("Tiffin");
 
@@ -149,13 +148,18 @@ describe("scoreSetup", () => {
     expect(scoreSetup(FIX, s).notes.join()).toContain("weekday fast");
   });
 
-  test("seed: a slot without seed, and a seed row of another slot's dishes", () => {
+  test("meals: one not saved fails; one saved that TRUTH lacks, a sub-kind or a how-often missed are reported only", () => {
     const s = base();
-    s.seed = s.seed.filter((r) => r.slot !== "Lunch");
-    expect(fails(s)).toEqual(["seed_present"]);
+    const dinner = s.slots.find((x) => x.name === "Dinner")!;
+    dinner.templates = dinner.templates!.filter((tp) => !tp.parts.some((p) => "dish" in p && p.dish === "Rajma"));
+    expect(fails(s)).toEqual(["templates"]);
     const w = base();
-    w.seed.push({ slot: "Breakfast", dishes: ["Rajma", "Roti"] });
-    expect(fails(w)).toEqual(["seed_on_slot"]);
+    const lunch = w.slots.find((x) => x.name === "Lunch")!;
+    lunch.templates!.push({ parts: [{ kind: "Pasta" }], share: null });
+    w.slots.find((x) => x.name === "Dinner")!.templates!.find((tp) => tp.share === "2/week")!.share = null;
+    expect(fails(w)).toEqual([]);
+    const info = scoreSetup(FIX, w).info;
+    expect([info.templates_said, info.template_share]).toEqual([[11, 12], [0, 1]]);
   });
 
   test("cook: days, the corrected visit time, family cooks", () => {
@@ -178,11 +182,11 @@ describe("scoreSetup: cuisines and templates", () => {
     expect(failing(h, setupOfTruth(h))).toEqual([]);
     const r = scoreSetup(h, setupOfTruth(h)).rates;
     expect(r.cuisines).toEqual([2, 2]);
-    expect(r.templates![1]).toBe(8);
+    expect(r.templates![1]).toBe(10);
     const none = setupOfTruth(h);
     none.cuisines = null;
     for (const sl of none.slots) { sl.kinds = null; sl.templates = null; }
-    expect(failing(h, none)).toEqual(["cuisines", "template_staples", "templates"]);
+    expect(failing(h, none)).toEqual(["cuisines", "templates"]);
     const unread = setupOfTruth(h);
     delete unread.cuisines;
     for (const sl of unread.slots) { delete sl.kinds; delete sl.templates; }
@@ -206,28 +210,27 @@ describe("scoreSetup: cuisines and templates", () => {
     const h = await h2();
     const s = setupOfTruth(h);
     const lunch = s.slots.find((x) => x.name === "Lunch")!;
-    // [Rice, Sambar, Rasam, Poriyal, Curd] saved as kinds without sub-kinds: the same plate (template_subs notes it). Their bare
-    // "rasam" keeps its one dish and words (Tomato rasam): those are compared, sub-kinds are not.
-    lunch.templates![0].parts = [{ kind: "Rice" }, { kind: "Rice curry" }, { kind: "Rice curry", dish: "Tomato rasam", words: "rasam" }, { kind: "Sabzi" }, { kind: "Curd" }];
+    // [Rice, Rasam, Curd] saved without its sub-kind: the same plate (template_subs notes it). Their bare "rasam" keeps its one
+    // dish and words (Tomato rasam): those are compared, sub-kinds are not.
+    lunch.templates![1].parts = [{ kind: "Rice" }, { kind: "Rice curry", dish: "Tomato rasam", words: "rasam" }, { kind: "Curd" }];
     expect(failing(h, s)).toEqual([]);
-    expect(scoreSetup(h, s).info.template_subs).toEqual([6, 7]);   // of the 7 templates that name sub-kinds, this one no longer does
-    // One rice curry only: not the plate.
-    lunch.templates![0].parts = [{ kind: "Rice" }, { kind: "Rice curry", sub: "Sambar" }, { kind: "Sabzi" }, { kind: "Curd" }];
+    expect(scoreSetup(h, s).info.template_subs).toEqual([8, 9]);   // of the 9 meals that name sub-kinds, this one no longer does
+    // Rasam without its dish is another plate; a part added (a poriyal beside the sambar) is another plate too.
+    lunch.templates![1].parts = [{ kind: "Rice" }, { kind: "Rice curry", sub: "Rasam" }, { kind: "Curd" }];
     expect(failing(h, s)).toEqual(["templates"]);
-    // Rice no longer a staple.
     const t = setupOfTruth(h);
-    t.slots.find((x) => x.name === "Lunch")!.kinds!.find((k) => k.name === "Rice")!.staple = false;
-    expect(failing(h, t)).toEqual(["template_staples"]);
+    t.slots.find((x) => x.name === "Lunch")!.templates![0].parts.push({ kind: "Sabzi", sub: "Poriyal/Thoran" });
+    expect(failing(h, t)).toEqual(["templates"]);
   });
 
-  test("templates: their fixed dish (rajma chawal twice a week) is a fixed-dishes part, not the kind Dal", async () => {
+  test("templates: their named catalog dish (rajma chawal twice a week) is its kind with that dish, as the setup saves it", async () => {
     const h = await h1();
     const s = setupOfTruth(h);
     expect(failing(h, s)).toEqual([]);
     const lunch = s.slots.find((x) => x.name === "Lunch")!;
     lunch.templates![1].parts = [{ kind: "Dal", sub: "Rajma/Chole" }, { kind: "Raita" }];
     expect(failing(h, s)).toEqual(["templates"]);
-    lunch.templates![1].parts = [{ items: ["Rajma chawal"] }, { kind: "Raita" }];
+    lunch.templates![1].parts = [{ kind: "Dal", dish: "Rajma chawal" }, { kind: "Raita" }];
     expect(failing(h, s)).toEqual([]);
   });
 });
@@ -310,20 +313,6 @@ describe("scoreSetup: the one meaning model", () => {
     expect(Object.entries(scoreSetup(h, s).rates).filter(([, [p, n]]) => p < n).map(([k]) => k)).toEqual([]);
     const timed = structuredClone(FIX);
     expect(Object.entries(scoreSetup(timed, { ...setupOfTruth(timed), cook: { ...setupOfTruth(timed).cook!, visits: [{ at: "09:00", meals: ["Breakfast", "Lunch", "Dinner"] }] } }).rates).filter(([, [p, n]]) => p < n).map(([k]) => k)).toEqual(["cook_times"]);
-  });
-});
-
-// History keeps the family's words (spec §5.3): a seed plate of their part words ("Rice, Sambar") is that slot's plate, though no
-// category word is a library row; a plate of dishes of no part or row of theirs is not.
-describe("scoreSetup: seed plates in their words", () => {
-  test("a seed row of their part words is on its slot; one of foreign dishes is not", async () => {
-    const h = (await import("../households")).HOUSEHOLDS.find((x) => x.id === "h14-familyb2")!;
-    const s = setupOfTruth(h);
-    expect(h.truth.library.some((d) => d.name === "Sambar" || d.name === "Rice")).toBe(false);
-    s.seed = [{ slot: "Lunch", dishes: ["Rice", "Sambar", "Poriyal", "Curd"] }];
-    expect(scoreSetup(h, s).rates.seed_on_slot).toEqual([1, 1]);
-    s.seed = [{ slot: "Lunch", dishes: ["Pizza", "Burger", "Curd"] }];
-    expect(scoreSetup(h, s).rates.seed_on_slot).toEqual([0, 1]);
   });
 });
 

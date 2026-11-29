@@ -7,13 +7,14 @@
 // is a note, never a block (rule 7, decided 21: onion and garlic, cashews in upma), one broken by a main ingredient the dish
 // not theirs. A swap never breaks: its person gets the swap item (swapsAt). Who is left with nothing; the checks a saved
 // week is read against (changes.ts). The week itself is filled by fillWeek.ts. Pure: no database, no model.
-import { BASE_TAGS, FREQUENCY_DAYS, STAPLES_FROM_PLANNED, TAG_PARENT, UNTRIED_MAX_OFFERS, type Frequency } from "./db/constants";
+import { BASE_TAGS, FREQUENCY_DAYS, STAPLES_FROM_PLANNED, TAG_PARENT, UNTRIED_MAX_OFFERS, VRAT_ACCOMPANIMENTS, type Frequency } from "./db/constants";
 import { isAllergyRule } from "./allergy";
 import { dishKey } from "./dishText";
 import { looksLike, looksLikeRows, staples, type HistoryRow, type LibraryDish, type Rule, type Slot } from "./slotStore";
-import { catalogIngredients, catalogItem, catalogKind, CATALOG, mealKinds, plannerTags } from "./kinds";
-import { hitsTarget, targetsOf, targetText, type DishPlace, type RuleTarget } from "./targets";
-import { ruleHolds, type PlanDay } from "./planDays";
+import { catalogIngredients, catalogItem, catalogKind, CATALOG, mealKinds, norm, plannerTags } from "./kinds";
+import { hitsTarget, resolveTargets, targetsOf, targetText, type DishPlace, type RuleTarget } from "./targets";
+import { fastFoods, fastKind, presentAt, presentFor, ruleHolds, type PlanDay } from "./planDays";
+import { alternatives, matches } from "./rules";
 
 const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
 const uniq = <T>(xs: T[]) => [...new Set(xs)];
@@ -57,6 +58,9 @@ const ingredientIs = (x: DishIngredient, tag: string): boolean => {
 };
 /** Does a dish have an ingredient target's tag: its contents say so, or one of its ingredients is named so ("curd", "maida":
  *  a catalog item's contents carry only the planner's tags, dairy and wheat). */
+/** Was the dish read as without the tag (read for it, or a family of it, and not holding it): an ingredient read that says
+ *  otherwise is wrong about it (cashews in an onion dosa read without nuts). */
+export const readWithout = (f: DishFacts, tag: string): boolean => readFor(f.read, tag) && !hasTag(f, tag);
 export const hasTag = (f: DishFacts, tag: string): boolean => {
   const t = canonTag(tag);
   return f.tags.has(t) || !!f.ingredients?.some((x) => { const n = canonTag(x.name); return n === t || singular(n) === t; });
@@ -64,7 +68,7 @@ export const hasTag = (f: DishFacts, tag: string): boolean => {
 /** The planner tags a catalog ingredient word brings ("curd": dairy; "maida": wheat), with their families; [] for a word the
  *  catalog's ingredients do not name. An exact lookup of the ingredient's own name. */
 let ingredientTagsMemo: Map<string, string[]> | null = null;
-function ingredientTags(tag: string): string[] {
+export function ingredientTags(tag: string): string[] {
   if (!ingredientTagsMemo) {
     ingredientTagsMemo = new Map();
     for (const [name, tags] of Object.entries(CATALOG.ingredients ?? {})) ingredientTagsMemo.set(canonTag(name), [...withParents(tags as string[])]);
@@ -112,14 +116,18 @@ export function forbidden(r: Rule): string[] {
 }
 /** Does a hard rule bind at a slot-day: an "only" rule kept to days or meals ("chicken only at Sunday lunch") binds everywhere
  *  outside them, in every kind of meal (a tiffin, someone's own meal), and never inside; every other rule where its days and
- *  meals hold. */
-export function ruleBinds(r: Rule, date: string, slot: Slot | undefined, slotName: string, slots: Slot[]): boolean {
-  if (r.what === "only") return !!(r.days?.length || r.slots?.length) && !ruleHolds(r, date, slot, slotName, slots);
-  return ruleHolds(r, date, slot, slotName, slots);
+ *  meals hold. A rule kept to when someone is there (when_present) binds only where they are (`present`: presentAt). */
+export function ruleBinds(r: Rule, date: string, slot: Slot | undefined, slotName: string, slots: Slot[], present: readonly string[] = []): boolean {
+  if (!presentFor(r, present)) return false;
+  if (r.what === "only") return !!(r.days?.length || r.slots?.length) && !ruleHolds({ days: r.days, slots: r.slots }, date, slot, slotName, slots);
+  return ruleHolds(r, date, slot, slotName, slots, present);
 }
+/** Who is at the week's own slot-day for `d` (a check may pass a copy of it with one person): its people and its guests' as. */
+export const presentIn = (w: Pick<Week, "days">, d: PlanDay): string[] => presentAt(w.days.find((x) => x.date === d.date && same(x.slot, d.slot)) ?? d);
 /** Every tag the family's rules name, and the base ones: what a new dish is read for. */
 export function ruleTags(rules: Rule[]): string[] {
-  return uniq([...BASE_TAGS, ...rules.flatMap((r) => [...forbidden(r), ...(r.items ?? []).map(canonTag), ...(r.to ? [canonTag(r.to)] : [])])]).filter(Boolean);
+  return uniq([...BASE_TAGS, ...rules.flatMap((r) => [...forbidden(r), ...(r.items ?? []).map(canonTag), ...(r.to ? [canonTag(r.to)] : []),
+    ...(r.what === "fasting" && fastKind(r) === "food" ? fastFoods(r).map(canonTag) : [])])]).filter(Boolean);
 }
 
 // ── A slot's own facts for the week ──
@@ -277,7 +285,7 @@ export function ownSlotDish(w: Week, person: string, dish: string): boolean {
 /** The hard rules that hold for one person at a slot-day. */
 function rulesFor(w: Week, d: PlanDay, person: string): Rule[] {
   const slot = w.slots.get(slotKey(d.slot))?.slot;
-  return w.rules.filter((r) => r.hard && (!r.who || same(r.who, person)) && ruleBinds(r, d.date, slot, d.slot, weekSlots(w)));
+  return w.rules.filter((r) => r.hard && (!r.who || same(r.who, person)) && ruleBinds(r, d.date, slot, d.slot, weekSlots(w), presentIn(w, d)));
 }
 /** Does a rule speak about this person and dish at all: not a swap (it never breaks: swapsAt), not their own slot's family dish
  *  (made for them, by the family's word), not an allergy the family vouches for the dish under. */
@@ -288,13 +296,64 @@ const checked = (w: Week, r: Rule, person: string, dish: string): boolean =>
 const onionSoft = (r: Rule, f: DishFacts, dish: string, tag: string): boolean =>
   tag === ONION_GARLIC && !isAllergyRule(r) && !f.ingredients?.length && !mostlyOnion(dish);
 
+/** A hard food fast (Navratri: sabudana and fruit; a vrat with no foods named: the usual vrat foods, fastFoods): where it
+ *  binds, only its foods and the vrat accompaniments may be on the faster's plate. A total fast takes the person off the
+ *  slot-day instead (planDays). */
+export const isPartialFast = (r: Rule): boolean => r.hard && r.what === "fasting" && fastKind(r) === "food";
+type FastRule = Pick<Rule, "fasting_food"> & Partial<Pick<Rule, "items" | "targets">>;
+/** The vrat accompaniments a fast allows (VRAT_ACCOMPANIMENTS): all but one its own rule forbids. The faster's other rules
+ *  still hold for every dish (ruleBreaks). */
+const accompaniments = (r: FastRule): string[] => {
+  const no = new Set((r.items ?? []).map(canonTag));
+  return VRAT_ACCOMPANIMENTS.filter((x) => !no.has(canonTag(x)));
+};
+/** Food words and their targets (resolveTargets: "fruit" is the Fruit kind and the fruit ingredient). */
+type FoodSet = { words: string[]; targets: RuleTarget[] };
+const foodSet = (words: string[]): FoodSet => ({ words, targets: words.flatMap(resolveTargets) });
+/** A fast's own foods, and those with the accompaniments it allows, once per rule object. */
+const fastSetsMemo = new WeakMap<object, { own: FoodSet; allowed: FoodSet }>();
+function fastSets(r: FastRule): { own: FoodSet; allowed: FoodSet } {
+  const had = fastSetsMemo.get(r);
+  if (had) return had;
+  const out = { own: foodSet(fastFoods(r)), allowed: foodSet([...fastFoods(r), ...accompaniments(r)]) };
+  fastSetsMemo.set(r, out);
+  return out;
+}
+/** Is a food word whole in a text, each word as said or as its singular ("seasonal fruit" and "dry fruits" have fruit). */
+const wordsOf = (s: string): string => ` ${norm(s).split(" ").map(singular).join(" ")} `;
+const hasWord = (text: string, words: readonly string[]): boolean => words.some((word) => wordsOf(text).includes(wordsOf(word)));
+/** Is one ingredient of a food set: one it names, or one's word whole in its name. */
+const isFood = (x: DishIngredient, set: FoodSet): boolean =>
+  set.targets.some((t) => t.type === "ingredient" && ingredientIs(x, t.tag)) || hasWord(x.name, set.words);
+/** Does a dish match a fast's food set: an item it names; else, its ingredients known, every main one (`every`) or one of them
+ *  is of the set; else a kind or sub-kind it names (fruit: the Fruit kind), one in what it was read to contain, or one of the
+ *  fast's own foods whole in its name (the family's own "Sabudana vada"; never an accompaniment's: "Peanut rice"). */
+function fastMatch(w: Week, slot: string, dish: string, r: FastRule, set: FoodSet, every: boolean): boolean {
+  if (set.targets.some((t) => t.type === "item" && dishHits(w, slot, dish, t))) return true;
+  const f = factsOf(w, slot, dish), mains = f.ingredients?.filter((x) => x.main) ?? [];
+  if (mains.length) return every ? mains.every((x) => isFood(x, set)) : mains.some((x) => isFood(x, set));
+  return hasWord(dish, fastFoods(r)) || set.targets.some((t) => (t.type === "ingredient" ? hasTag(f, t.tag) : dishHits(w, slot, dish, t)));
+}
+/** Is a dish fasting food for a fast: every main ingredient is a fast's food or accompaniment (Sabudana khichdi's sabudana and
+ *  potato; Rice kheer's rice is no food of a no-grains fast, though its milk and sugar are). */
+export const isFastingFood = (w: Week, slot: string, dish: string, r: FastRule): boolean => fastMatch(w, slot, dish, r, fastSets(r).allowed, true);
+/** Is a dish a fast's meal: fasting food made of one of the fast's own foods, not of accompaniments alone (an aloo bhaja is
+ *  fasting food, never a faster's whole plate). */
+export const isFastMeal = (w: Week, slot: string, dish: string, r: FastRule): boolean =>
+  isFastingFood(w, slot, dish, r) && fastMatch(w, slot, dish, r, fastSets(r).own, false);
+
 /** Why a dish cannot go to the people of a slot-day (empty: it can): a kind, sub-kind or item target its saved place hits, or
- *  an ingredient target it has as a main ingredient (one it can be made without is a note: leaveOutNotes). A dish never read
- *  for an ingredient target is no break (one meaning model: unknown = ask, ruleUnknowns). Pass a slot-day with one person to
- *  ask for that person. */
+ *  an ingredient target it has as a main ingredient (one it can be made without is a note: leaveOutNotes), or not fasting food
+ *  where a fast with its foods binds (isFastingFood). A dish never read for an ingredient target is no break (one meaning
+ *  model: unknown = ask, ruleUnknowns). Pass a slot-day with one person to ask for that person. */
 export function ruleBreaks(w: Week, d: PlanDay, dish: string): string[] {
   const f = factsOf(w, d.slot, dish), out: string[] = [];
   for (const p of d.people) for (const r of rulesFor(w, d, p)) {
+    // A fast holds for their own slot's dish too: what they usually eat is not their fast-day food.
+    if (isPartialFast(r)) {
+      if (!isFastingFood(w, d.slot, dish, r)) out.push(`${dish} is not fasting food: against ${p}'s fast "${r.quote}"`);
+      continue;
+    }
     if (!checked(w, r, p, dish)) continue;
     for (const t of ruleTargets(r)) {
       if (t.type !== "ingredient") {
@@ -421,10 +480,12 @@ export function softSwapNotes(w: Week): Map<string, string> {
   for (const r of w.rules.filter((x) => !x.hard && x.what === "swap" && x.frequency && x.to && x.who && targetsOfRule(x).length)) {
     const range = frequencyRange(r.frequency);
     if (!range) continue;
-    // The swap item by its typed `gives` or the tag its word is; the swapped dishes by the rule's targets.
-    const to = canonTag(r.to!), gives = r.gives, targets = targetsOfRule(r);
-    const isTo = (slot: string, x: string) => (!!gives && dishHits(w, slot, x, gives)) || factsOf(w, slot, x).tags.has(to);
-    const theirs = w.days.filter((d) => !d.skip && d.dishes.length && d.people.some((p) => same(p, r.who!)) && ruleHolds(r, d.date, w.slots.get(slotKey(d.slot))?.slot, d.slot, weekSlots(w)));
+    // The swap item by its typed `gives`, else any of its alternatives ("ragi dosa or oats") by name or the tag its word is;
+    // the swapped dishes by the rule's targets.
+    const tos = alternatives(r.to!), gives = r.gives, targets = targetsOfRule(r);
+    const isTo = (slot: string, x: string) => (!!gives && dishHits(w, slot, x, gives))
+      || tos.some((a) => matches(x, a, { name: true }) || factsOf(w, slot, x).tags.has(canonTag(a)));
+    const theirs = w.days.filter((d) => !d.skip && d.dishes.length && d.people.some((p) => same(p, r.who!)) && ruleHolds(r, d.date, w.slots.get(slotKey(d.slot))?.slot, d.slot, weekSlots(w), presentIn(w, d)));
     const has = (d: PlanDay, hit: (slot: string, x: string) => boolean) => d.dishes.filter((x) => !notFor(w, d, x).some((p) => same(p, r.who!)) && hit(d.slot, x));
     let kept = theirs.filter((d) => has(d, isTo).length).length;
     const done = new Set(theirs.filter((d) => has(d, isTo).length).map((d) => d.date));
@@ -495,7 +556,7 @@ export function checkSlot(w: Week, slotName: string, p: Proposal): Map<string, P
     const range = frequencyRange(r.frequency);
     if (!range) continue;
     const want = (r.what === "swap" ? [r.to ?? ""] : r.items ?? []).map(canonTag).filter(Boolean);
-    const applies = (d: PlanDay) => !d.skip && (!r.who || d.people.some((x) => same(x, r.who!))) && ruleHolds(r, d.date, w.slots.get(slotKey(d.slot))?.slot, d.slot, weekSlots(w));
+    const applies = (d: PlanDay) => !d.skip && (!r.who || d.people.some((x) => same(x, r.who!))) && ruleHolds(r, d.date, w.slots.get(slotKey(d.slot))?.slot, d.slot, weekSlots(w), presentIn(w, d));
     const hit = (d: PlanDay, ds: string[]) => ds.some((x) => want.some((t) => factsOf(w, d.slot, x).tags.has(t)));
     const elsewhere = w.days.filter((d) => !same(d.slot, slotName) && counts(w, d) && applies(d) && hit(d, d.dishes)).length;
     const here = mine.filter((d) => applies(d) && hit(d, p.days.get(d.date) ?? [])).map((d) => d.date);

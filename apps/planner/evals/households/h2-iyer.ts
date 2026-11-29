@@ -62,22 +62,16 @@ export const h2: Household = {
       avoid("no_brinjal_karthik", "Karthik eats no brinjal", ["brinjal"], /brinjal/i, { who: "Karthik" }),
       note("less_spicy_kid", "less spicy for Ananya", "Ananya", /spic/i),
     ],
-    seed: [
-      { slot: "Breakfast", dishes: ["Idli", "Coconut chutney", "Sambar"] }, { slot: "Breakfast", dishes: ["Plain dosa", "Coconut chutney", "Sambar"] },
-      { slot: "Breakfast", dishes: ["Upma", "Coconut chutney"] }, { slot: "Breakfast", dishes: ["Ven pongal", "Coconut chutney", "Sambar"] },
-      { slot: "Lunch", dishes: ["Rice", "Sambar", "Tomato rasam", "Beans poriyal", "Curd"] }, { slot: "Lunch", dishes: ["Rice", "Sambar", "Tomato rasam", "Cabbage poriyal", "Curd"] },
-      { slot: "Lunch", dishes: ["Rice", "Tomato rasam", "Mixed vegetable kootu", "Curd"] },
-      { slot: "Dinner", dishes: ["Plain dosa", "Kurma"] }, { slot: "Dinner", dishes: ["Chapati", "Kurma"] }, { slot: "Dinner", dishes: ["Uthappam", "Kurma"] }, { slot: "Dinner", dishes: ["Rasam rice"] },
-    ],
     week: [{ kind: "guests", day: "Sun", slot: "Lunch", count: 2, occasion: "relatives for lunch" }],
     cuisines: ["south", "tamil"], cuisinesAlso: ["kerala"],
     meals: [
-      { slot: "Breakfast", staples: ["Chutney"], templates: [tpl(["Idli", "Chutney", "Rice curry/Sambar"]), tpl([DOSA, "Chutney", "Rice curry/Sambar"]), tpl(["Upma", "Chutney"]),
+      { slot: "Breakfast", templates: [tpl(["Idli", "Chutney", "Rice curry/Sambar"]), tpl([DOSA, "Chutney", "Rice curry/Sambar"]), tpl(["Upma", "Chutney"]),
         tpl([PONGAL, "Chutney", "Rice curry/Sambar"])] },
-      { slot: "Lunch", staples: ["Rice", "Curd"], templates: [tpl(["Rice", "Rice curry/Sambar", RASAM, "Sabzi/Poriyal/Thoran", "Curd"]),
+      // "Rice, sambar, rasam, a poriyal and curd" has three mains: one meal per main, each with the rice and curd (design 06).
+      { slot: "Lunch", templates: [tpl(["Rice", "Rice curry/Sambar", "Curd"]), tpl(["Rice", RASAM, "Curd"]), tpl(["Rice", "Sabzi/Poriyal/Thoran", "Curd"]),
         tpl(["Rice", RASAM, KOOTU, "Curd"])] },
       // Rasam rice when it's late: not stated plainly enough as a plate to score.
-      { slot: "Dinner", staples: ["Roti"], templates: [tpl([DOSA, "Gravy/Kurma"]), tpl(["Roti", "Gravy/Kurma"])] },
+      { slot: "Dinner", templates: [tpl([DOSA, "Gravy/Kurma"]), tpl(["Roti", "Gravy/Kurma"])] },
     ],
     judgeNotes: ["Pure vegetarian, no eggs; Karthik eats no brinjal.", "Saturday dinner ordered in.", "Meenakshi cooks every meal herself.", "Two guests at Sunday lunch this week."],
   },

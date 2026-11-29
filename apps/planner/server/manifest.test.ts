@@ -82,7 +82,8 @@ describe("the agent's interface", () => {
   it("the interview uses the weekly pattern the lunch question is built from", () => {
     const uses: string[] = manifest.setupOptions.uses;
     expect(uses).toContain("household.weekly");
-    for (const f of ["household.people", "household.children", "household.elders", "household.help", "household.mealsBy", "household.groceriesBy"]) expect(uses, f).toContain(f);
+    for (const f of ["household.people", "household.children", "household.elders", "household.help"]) expect(uses, f).toContain(f);
+    for (const f of ["household.mealsBy", "household.groceriesBy"]) expect(uses, f).not.toContain(f);
     expect(uses.filter((f) => f.startsWith("household.school"))).toEqual([]);
   });
 
@@ -151,7 +152,7 @@ describe("the agent's interface", () => {
   // 3.4.0: Flock's interview runner sends every setup line as written and a model reads each reply into the facts and each
   // target's payload, reading `help`. So an ask is the line a person reads, and a help speaks to that reader, not the Butler.
   it("every setup line is the exact line a person reads, and every help is how to read the reply", () => {
-    const FLOCK_VALUES = ["firstName", "inviter", "sharedApps", "appLink", "appId", "appName", "plannerId", "offerLink", "sharedAppLink", "shareQuestion", "said", "menu", "householdPeople", "householdCook", "householdMeals", "you", "cookName", "children", "lunchKnown"];
+    const FLOCK_VALUES = ["firstName", "inviter", "sharedApps", "appLink", "appId", "appName", "plannerId", "offerLink", "sharedAppLink", "shareQuestion", "said", "menu", "householdPeople", "householdCook", "householdMeals", "you", "cookName", "children", "lunchKnown", "undecided"];
     for (const q of [...setup, ...joiner]) {
       if (q.action) continue;
       expect(q.fixed, q.id).toBe(true);
@@ -214,8 +215,8 @@ describe("the agent's interface", () => {
   const askedIds = (): string[] => [...new Set(setup.map((q) => q.id))];
   const first = (id: string) => setup.find((q) => q.id === id)!;
   it("the meal questions are the contract's, in its order", () => {
-    expect(askedIds()).toEqual(["pain", "apps", "mainApp", "lunchWhere", "cook", "cookTime", "otherDays", "childSame", "familyBreakfast", "familyLunch", "familyDinner",
-      "childMeals", "differently", "subscriptions", "connectLater", "orderFindings", "final"]);
+    expect(askedIds()).toEqual(["pain", "apps", "mainApp", "lunchWhere", "cook", "cookTime", "otherDays", "roles", "childSame", "familyBreakfast", "familyLunch", "familyDinner",
+      "childMeals", "differently", "ownDish", "subscriptions", "connectLater", "orderFindings", "final"]);
     for (const gone of ["people", "cookingDays", "kidsBreakfast", "kidsLunch", "kidsDinner", "adultsBreakfast", "adultsLunch", "adultsDinner", "diet", "elders", "rules", "orderIn"])
       expect(askedIds(), gone).not.toContain(gone);
     expect(first("pain").ask).toBe("What's the hardest part of meals for you? Or something else.");
@@ -358,6 +359,22 @@ describe("the agent's interface", () => {
     expect(Buffer.byteLength(JSON.stringify(history), "utf8")).toBeLessThan(16_384);
   });
 
+  it("naming a grocery app only saves it: the skill, the guide and set_shopping_apps say connecting waits for the one offer", () => {
+    const skill = readFileSync(join(import.meta.dir, "..", "skills", "planner-setup", "instructions.md"), "utf8").replace(/\s+/g, " ");
+    expect(skill).toContain("Naming the apps only saves them: never start a sign-in because someone named an app.");
+    expect(skill).toContain("offer once to connect them");
+    expect(skill).toContain(`planner_set_answered { ids: ["connectLater"] }`);
+    expect(skill).toContain("On a yes, connect it at once, in that same turn: no second yes.");
+    expect(skill).toContain("If someone else orders");
+    expect(skill).toContain("offer to connect it with that person, in their own chat. Never sign in the account of the person you are talking to for someone else's ordering.");
+    const shopping = operations.find((o) => o.name === "set_shopping_apps")!.description;
+    expect(shopping).toContain("Naming an app only saves it: start no sign-in from this call; connecting is offered once, starts at once on that yes");
+    expect(shopping).toContain("never with this person's account");
+    expect(guide).toContain("Naming an app only saves it: connecting is offered once, and starts at once on that yes");
+    // The offer itself stays one question, answered once: a no is final.
+    expect(setup.find((q) => q.id === "connectLater")!.help).toContain("Asked once; a no is final.");
+  });
+
   it("the instructions and the guide name only operations the app has", () => {
     const known = new Set<string>(OPERATION_NAMES);
     // Written like an operation (a verb, then "_"), and not one: the app's tables, and a tool of Zepto's own connection.
@@ -401,7 +418,7 @@ describe("the agent's interface", () => {
     const served = (await agentOps(() => null as any).guide({}, { agentId: null } as any)) as { guide: string };
     expect(served.guide).toContain(FIELDS_SECTION);
     expect(FIELDS_SECTION).toContain("- set_cook { name, days?, arrival?, makes_well?, wont_make?, time_limit?, new_recipes?, note? }");
-    expect(FIELDS_SECTION).toContain("- make_plan { week_start, household?, suggest_new? }");
+    expect(FIELDS_SECTION).toContain("- make_plan { week_start?, from?, days?, keep_edited?, meals?, household?, suggest_new? }");
   });
 
   // Owner, 23 Nov: the test family's names and lines (the simulated runs' family) are in no text a model reads, so a model
