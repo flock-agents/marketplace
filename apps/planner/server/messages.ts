@@ -114,8 +114,11 @@ export function reminderText(r: ReminderText, opts: { app?: boolean } = {}): str
   const meal = (m: MealView) => (m.skip === "eaten_out" ? "eating out" : m.ordered_in ? "ordering in" : m.dishes.map(dishText).join(", "));
   const top: string[] = [];
   if (r.meals.length) {
-    const meals = r.meals.map(meal).join(" · ");
-    top.push(r.which === "afternoon" ? `Tonight: ${meals}. ${ANYTHING}` : `Tomorrow: ${meals}`);
+    const when = r.which === "afternoon" ? "Tonight" : "Tomorrow";
+    // Each meal on its own line by its name ("Lunch: rajma chawal, bhindi", "Agastya's tiffin: idli"): one line of dishes
+    // with no meal names read jumbled (F2, staging). One meal alone stays one line.
+    const meals = r.meals.length === 1 ? `${when}: ${meal(r.meals[0])}` : [`${when}:`, ...r.meals.map((m) => `${capital(m.slot)}: ${meal(m)}`)].join("\n");
+    top.push(r.which === "afternoon" ? (r.meals.length === 1 ? `${meals}. ${ANYTHING}` : `${meals}\n${ANYTHING}`) : meals);
     top.push(...dishExtras(r.meals));
     const news = r.which === "evening" ? tomorrowNewLine(r.new_dishes ?? []) : null;
     if (news) top.push(news);
