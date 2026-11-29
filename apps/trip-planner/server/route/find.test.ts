@@ -35,18 +35,18 @@ const hotels = (b: any) => ({ options: [
   { name: `Palm Homestay ${b.location}`, rating_tier: "excellent", property_type: "vacation_rental", offers: [{ seller: "Airbnb", total_price: 18000, url: "https://airbnb.example/palm" }] },
 ] });
 
-type Opts = { search?: RouteDeps["search"] | null; household?: RouteDeps["household"]; memory?: RouteDeps["memory"]; pick?: "second-first" | "none" | "fail" };
+type Opts = { search?: RouteDeps["search"] | null; household?: RouteDeps["household"]; memory?: RouteDeps["memory"]; pick?: "second-first" | "none" | "fail"; why?: (name: string) => string; dataDir?: string; dbFile?: string; hotels?: (b: any) => unknown };
 
 const boot = async (o: Opts = {}) => {
   const hono = new Hono();
-  const kit = await mountKit({ hono, env: { appId: "t", dataDir: mkdtempSync(join(tmpdir(), "trip-find-")), apiUrl: null, token: null, agent: null } },
-    { schema, seed, settings: SETTINGS, privateTables: PRIVATE_TABLES, serverColumns: SERVER_COLUMNS, dbFile: ":memory:", appName: "T" });
+  const kit = await mountKit({ hono, env: { appId: "t", dataDir: o.dataDir ?? mkdtempSync(join(tmpdir(), "trip-find-")), apiUrl: null, token: null, agent: null } },
+    { schema, seed, settings: SETTINGS, privateTables: PRIVATE_TABLES, serverColumns: SERVER_COLUMNS, dbFile: o.dbFile ?? ":memory:", appName: "T" });
   const sent: { name: string; payload: Record<string, any> }[] = [];
   const searches: { kind: string; body: any }[] = [];
   const modelCalls: any[] = [];
   const search: RouteDeps["search"] = o.search === null ? undefined : o.search ?? (async (kind, body) => {
     searches.push({ kind, body });
-    return { ok: true, data: kind === "flights" ? flights(body) : hotels(body) };
+    return { ok: true, data: kind === "flights" ? flights(body) : (o.hotels ?? hotels)(body) };
   });
   const model = {
     json: async (req: any) => {
@@ -54,7 +54,7 @@ const boot = async (o: Opts = {}) => {
       if (o.pick === "fail") return { ok: false, code: "unavailable", message: "down" };
       const opts = JSON.parse(req.user).options as { id: string; name: string }[];
       // The second option first, each with a why (and a price the model must never set).
-      const picks = o.pick === "none" ? [] : [...opts].reverse().map((x) => ({ id: x.id, why: `Fits: ${x.name}. Only ₹1!` }));
+      const picks = o.pick === "none" ? [] : [...opts].reverse().map((x) => ({ id: x.id, why: o.why ? o.why(x.name) : `Fits: ${x.name}.` }));
       return { ok: true, json: { picks }, model: "fake" };
     },
   };
@@ -72,7 +72,7 @@ const boot = async (o: Opts = {}) => {
   const route = async () => (await (await hono.request("/api/route")).json()) as { rows: RouteRow[]; options: Record<string, { id: string; name: string; offers: { site: string; price_total: number }[]; stale: boolean }[]> };
   const settled = () => finderOf(kit)!.settled();
   const set = (id: string, patch: Record<string, unknown>) => kit.db.update(schema.route_rows).set(patch as any).where(eq(schema.route_rows.id, id)).run();
-  return { hono, kit, ops, ctx, route, settled, sent, searches, modelCalls, set };
+  return { hono, kit, ops, ctx, route, settled, sent, searches, modelCalls, set, deps };
 };
 /** A trip with its route and travellers, outside the setup. */
 const trip = async (o: Opts = {}) => {
@@ -103,7 +103,7 @@ describe("find for one row", () => {
     // The model was shown them cheapest first (Air India, then IndiGo) and picked IndiGo first.
     expect(cs.map((c) => c.name)).toEqual(["IndiGo 6E 101", "Air India AI 505"]);
     expect(cs.map((c) => c.offers.map((x: any) => x.price_total))).toEqual([[9000], [7000]]);
-    expect(cs[0].why).toBe("Fits: IndiGo 6E 101. Only ₹1!");
+    expect(cs[0].why).toBe("Fits: IndiGo 6E 101.");
     expect(cs.map((c) => c.rank)).toEqual([1, 2]);
     expect((await t.route()).rows.find((x) => x.id === leg.id)!.status).toBe("options");
     expect(t.sent).toEqual([]);
@@ -122,6 +122,16 @@ describe("find for one row", () => {
     expect(cs[1].offers[0]).toMatchObject({ currency: "INR", api: true });
     const opts = (await t.route()).options[goa.id];
     expect(opts.map((x) => x.stale)).toEqual([false, false]);
+  });
+
+  it("I2: the model's why never carries a price or a number the search did not give; the prompt says so", async () => {
+    const t = await trip({ why: (name) => name.startsWith("IndiGo") ? `Fits: ${name}. Only ₹1! Cheap at Rs 4,500 for all.` : `Morning flight. Saves 3000 rupees. Lands in 80 minutes.` });
+    t.set(t.legs[0].id, { mode: "fly" });
+    await t.ops.find({ row_id: t.legs[0].id }, t.ctx);
+    await t.settled();
+    const cs = cands(t, t.legs[0].id);
+    expect(cs.map((c) => c.why)).toEqual(["Fits: IndiGo 6E 101.", "Morning flight. Lands in 80 minutes."]);
+    expect(t.modelCalls[0].system).toContain("Never state a price, an amount or a number the options do not give");
   });
 
   it("likes (brief, household names and ages, a memory search) and the ask reach the one model call", async () => {
@@ -159,6 +169,29 @@ describe("find for one row", () => {
     expect(cs.every((c) => !String(c.why ?? "").startsWith("Fits"))).toBe(true);
   });
 
+  it("C1: a must-have the search cannot show never drops a stay; its card says it is not listed, and the model weighs it", async () => {
+    const t = await trip();
+    await t.ops.set_brief({ must_haves: ["pool", "kid_friendly"] }, t.ctx);
+    await t.ops.find({ row_id: t.stays[0].id }, t.ctx);
+    await t.settled();
+    expect(cands(t, t.stays[0].id).map((c) => c.name)).toEqual(["Sea View Goa", "Palm Homestay Goa"]);
+    const opts = (await t.route()).options[t.stays[0].id] as any[];
+    expect(opts.map((x) => x.chips)).toEqual([["Pool not listed", "Kid-friendly not listed"], ["Pool not listed", "Kid-friendly not listed"]]);
+    expect(JSON.parse(t.modelCalls[0].user).likes.brief.must_haves).toEqual(["pool", "kid_friendly"]);
+    expect((await t.route()).rows.find((x) => x.id === t.stays[0].id)!.status).toBe("options");
+  });
+
+  it("C1: a row whose every option the filters drop is not options: it says nothing fits", async () => {
+    const fair = (b: any) => ({ options: [{ name: `Dull Inn ${b.location}`, rating_tier: "fair", offers: [{ seller: "Booking.com", total_price: 9000, url: "https://booking.example/dull" }] }] });
+    const t = await trip({ hotels: fair });
+    await t.ops.find({ row_id: t.stays[0].id }, t.ctx);
+    await t.settled();
+    expect(cands(t, t.stays[0].id)).toEqual([]);
+    const row = (await t.route()).rows.find((x) => x.id === t.stays[0].id) as any;
+    expect(row.status).toBe("todo");
+    expect(row.none_found).toBe("Nothing found fits the family's budget and rating bar.");
+  });
+
   it("a train leg: no search; the find-options job, its payload gaining likes and ask", async () => {
     const t = await trip();
     const leg = t.legs[1];
@@ -171,6 +204,36 @@ describe("find for one row", () => {
     expect(t.sent[0].name).toBe("find-options");
     expect(t.sent[0].payload).toMatchObject({ row_id: leg.id, from: "Goa", to: "Kochi", date: "2026-10-31", travellers: { adults: 2, children_ages: [6] }, keep_nights: 2, currency: "INR", for_dates: "2026-10-31", ask: "a morning train" });
     expect(t.sent[0].payload.likes.memory).toEqual(["The family loves beach stays with a pool"]);
+  });
+
+  it("I1: a leg with no mode follows the brief's ways to travel: train only is the job, no flight search", async () => {
+    const t = await trip();
+    await t.ops.set_brief({ travel_modes: ["train"] }, t.ctx);
+    await t.ops.find({ row_id: t.legs[1].id }, t.ctx);
+    await t.settled();
+    expect(t.searches).toEqual([]);
+    expect(t.sent.map((s) => s.name)).toEqual(["find-options"]);
+  });
+  it("I1: flight only is the flights search, no job", async () => {
+    const t = await trip();
+    await t.ops.set_brief({ travel_modes: ["flight"] }, t.ctx);
+    await t.ops.find({ row_id: t.legs[1].id }, t.ctx);
+    await t.settled();
+    expect(t.searches.map((s) => s.kind)).toEqual(["flights"]);
+    expect(t.sent).toEqual([]);
+  });
+  it("I1: flight and train both: the flights search and the find-options job for trains, whose answer still lands", async () => {
+    const t = await trip();
+    await t.ops.set_brief({ travel_modes: ["flight", "train"] }, t.ctx);
+    await t.ops.find({ row_id: t.legs[1].id }, t.ctx);
+    await t.settled();
+    expect(t.searches.map((s) => s.kind)).toEqual(["flights"]);
+    expect(t.sent.map((s) => s.name)).toEqual(["find-options"]);
+    const train = { kind: "train", name: "Netravati Express", offer: { url: "https://irctc.example/1", price_total: 2400, site: "irctc" },
+      trip: { number: "16345", carrier: "IR", from: "MAO", to: "ERS", depart_at: "2026-10-31T06:00", arrive_at: "2026-10-31T17:00", stops: 5, duration_min: 660 } };
+    const r = await t.ops.add_candidates({ row_id: t.legs[1].id, for_dates: "2026-10-31", items: [train] }, t.ctx) as any;
+    expect(r.ok).toBe(true);
+    expect(cands(t, t.legs[1].id).map((c) => c.name)).toContain("Netravati Express");
   });
 
   it("a leg of unknown mode the flights search finds nothing for goes to the find-options job", async () => {
@@ -270,7 +333,46 @@ describe("the setup's end", () => {
     expect(t.searches).toHaveLength(5);
     const told = t.sent.filter((x) => x.name === "tell-person");
     expect(told).toEqual([{ name: "tell-person", payload: { text: "Options for 3 journeys and 2 stays are on the trip now." } }]);
+    // C1: the stays it counts show cards (pool not listed, never dropped for it).
+    const { rows, options } = await t.route();
+    for (const st of rows.filter((r) => r.type === "stop")) expect((options[st.id] ?? []).length).toBeGreaterThan(0);
     expect(told[0].payload.text).not.toMatch(/https?:|open the app/i);
+  });
+
+  it("C1: the group's count is the rows with cards: a stay whose every option was dropped is not counted", async () => {
+    const t = await boot({ hotels: (b: any) => ({ options: [{ name: `Dull Inn ${b.location}`, rating_tier: b.location === "Goa" ? "fair" : "great", offers: [{ seller: "Booking.com", total_price: 9000, url: `https://booking.example/${b.location}` }] }] }) });
+    await t.ops.set_route({ ...EUROPE, travellers: { adults: 2, children_ages: [6] } } as any, t.ctx);
+    await t.ops.set_brief({ place: "Goa", from_place: "Bengaluru", travel_modes: ["flight"], stay_kinds: ["hotel"], stay_budget_per_night: 8000, flight_budget_per_person: 6000,
+      must_haves: ["pool"], stay_sites: ["Booking.com"], travel_sites: ["MakeMyTrip"], known: ["stay_sites", "travel_sites"] }, t.ctx);
+    await t.ops.setup_confirm({ keys: ["sites"] }, t.ctx);
+    await t.settled();
+    expect(t.sent.filter((x) => x.name === "tell-person").map((x) => x.payload.text)).toEqual(["Options for 3 journeys and 1 stay are on the trip now."]);
+  });
+
+  it("I3: a restart between the setup's find and its answer still ends with options and exactly one group line", async () => {
+    const dataDir = mkdtempSync(join(tmpdir(), "trip-find-restart-"));
+    // Before the restart: the search never answers.
+    const a = await boot({ dataDir, dbFile: "app.db", search: () => new Promise(() => {}) });
+    await a.ops.set_route({ ...EUROPE, travellers: { adults: 2, children_ages: [6] } } as any, a.ctx);
+    await a.ops.set_brief({ place: "Goa", from_place: "Bengaluru", travel_modes: ["flight"], stay_kinds: ["hotel"], stay_budget_per_night: 12000, flight_budget_per_person: 6000,
+      must_haves: ["pool"], stay_sites: ["Booking.com"], travel_sites: ["MakeMyTrip"], known: ["stay_sites", "travel_sites"] }, a.ctx);
+    await a.ops.setup_confirm({ keys: ["sites"] }, a.ctx);
+    await new Promise((r) => setTimeout(r, 30));
+    expect((await a.route()).rows.filter((r) => r.type === "leg" || r.type === "stop").map((r) => r.status)).toEqual(["searching", "searching", "searching", "searching", "searching"]);
+    // The app restarts on the same data: the setup's find resumes.
+    const b = await boot({ dataDir, dbFile: "app.db" });
+    await b.settled();
+    const { rows, options } = await b.route();
+    for (const r of rows.filter((x) => x.type === "leg" || x.type === "stop")) {
+      expect(r.status).toBe("options");
+      expect((options[r.id] ?? []).length).toBeGreaterThan(0);
+    }
+    expect(b.sent.filter((x) => x.name === "tell-person")).toHaveLength(1);
+    // A third boot sends nothing again.
+    const c = await boot({ dataDir, dbFile: "app.db" });
+    await c.settled();
+    expect(c.sent.filter((x) => x.name === "tell-person")).toHaveLength(0);
+    expect(c.searches).toEqual([]);
   });
 
   it("a date change after it finds again only for the rows whose dates moved; booked rows kept", async () => {

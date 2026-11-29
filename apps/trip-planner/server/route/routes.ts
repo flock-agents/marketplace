@@ -523,6 +523,25 @@ export function routeRoutes(hono: Hono<any>, kit: Kit, deps: RouteDeps = {}) {
   const finder: Finder = { find: (input, by) => find(input, by), snapshot, refindMoved, afterSetupSave, settled };
   setFinder(kit, finder);
 
+  // The setup's find survives a restart (Task 9 fix I3): its `setup-find` row is in the db. On boot, one not done yet finds again
+  // for the rows still waiting on the app's own search (no job of the agent's out, no cards), then tells the group once.
+  {
+    const f = setupFind();
+    if (f && !f.code_done) later((async () => {
+      const rows = rowsNow();
+      const shown = rowOptions(kit, rows);
+      const hasJob = (id: string) => !!kit.db.select({ id: asksTable.id }).from(asksTable).where(eq(asksTable.key, `find:${id}`)).get();
+      const again = rows.filter((r) => isRow(r) && !nothingToBook(r) && ["todo", "searching", "no_answer"].includes(r.status) && !hasJob(r.id) && !(shown[r.id] ?? []).some((o) => !o.stale));
+      for (const r of again) if (r.status !== "todo") touch(r.id, { status: "todo", deadline_at: null }, "app");
+      const track: Promise<unknown>[] = [];
+      if (again.length) await findRows(again.map((r) => r.id), undefined, "app", track);
+      await Promise.all(track);
+      const now_ = setupFind();
+      if (now_) recordAsk(kit, SETUP_FIND, { ...now_, code_done: true }, now(), "app");
+      await tellSetupFind();
+    })());
+  }
+
   hono.post("/api/route/find", async (c) => {
     const body = ((await readJson(c)) ?? {}) as Record<string, unknown>;
     const r = await find({ row_id: body.row_id as string | undefined, ask: body.ask as string | undefined }, who((n) => c.req.header(n)).by);
