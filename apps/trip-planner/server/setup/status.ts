@@ -35,7 +35,7 @@ export function setupStatus(kit: Pick<Kit, "db">): SetupStatus {
     const heard = heardOf(key, v);
     const q = QUESTIONS.find((x) => x.key === key)!.question;
     const answered = filled(key, v) || (state === "confirmed" && NOTHING_IS_AN_ANSWER.includes(key));
-    if (!answered) { open.push(`Still to ask: ${q}${heard ? ` (saved so far: ${heard})` : ""}`); continue; }
+    if (!answered) { open.push(`Still to ask: ${q}${heard ? ` (saved so far: ${heard}; ask only the part not saved)` : ""}`); continue; }
     if (state === "confirmed") continue;
     // Known, or saved before this setup kept states: asked back, never closed on its own.
     back.push(`Ask back (known): ${key}: ${heard}`);

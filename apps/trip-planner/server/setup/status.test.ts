@@ -134,6 +134,8 @@ describe("the trip's setup status", () => {
     for (const k of ["where", "who", "fare"]) expect(open).not.toContain(Q[k]);
     // What is already saved for a half-answered item is named, so it is not asked again.
     expect(asks(s.focus).find((l) => l.includes(Q.from))).toContain("Bengaluru");
+    // Task 6 sim: Butler asked the whole "Where will you leave from…?" after they had said Bengaluru.
+    expect(asks(s.focus).find((l) => l.includes(Q.from))).toContain("ask only the part not saved");
   });
 
   it("(d, Review Focus 4) a known item the family never answers keeps the setup open, however often status is read", async () => {
