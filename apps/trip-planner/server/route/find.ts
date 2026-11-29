@@ -193,7 +193,8 @@ export type Finder = {
   /** After such a save: find again for the rows whose dates moved (booked rows kept). Runs in the background. */
   refindMoved(before: Map<string, string>, by: string): Promise<void>;
   /** After a setup save: when it closed the setup (`wasDone` false, done now), find for the whole trip, once. */
-  afterSetupSave(wasDone: boolean): void;
+  /** `by`: who made the save (`agent:<id>` / `user:<id>`), for what the app does in their name (the sample trip cleared). */
+  afterSetupSave(wasDone: boolean, by?: string): void;
   /** Resolves once every find started so far has landed (tests). */
   settled(): Promise<void>;
 };

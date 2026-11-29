@@ -479,7 +479,8 @@ export function routeRoutes(hono: Hono<any>, kit: Kit, deps: RouteDeps = {}) {
     const rows = rowsNow();
     let likes: Promise<Likes> | null = null;
     const once = () => (likes ??= likesNow());
-    const list = ids ? rows.filter((r) => ids.includes(r.id)) : rows.filter((r) => isRow(r) && !nothingToBook(r));
+    const samples = sampleRows();
+    const list = (ids ? rows.filter((r) => ids.includes(r.id)) : rows.filter((r) => isRow(r) && !nothingToBook(r))).filter((r) => !samples.has(r.id));
     const out: RowFound[] = [];
     for (const r of list) out.push(await findOne(r, rows, ask, once, by, track));
     return out;
@@ -515,10 +516,31 @@ export function routeRoutes(hono: Hono<any>, kit: Kit, deps: RouteDeps = {}) {
       .filter((r) => r.status === "todo" || r.status === "options" || r.status === "no_answer");
     if (moved.length) await findRows(moved.map((r) => r.id), undefined, by);
   })()).then(() => undefined);
-  const afterSetupSave: Finder["afterSetupSave"] = (wasDone) => {
+  /** The sample trip's route rows (shown until the first real route): never a row of this trip. */
+  const sampleRows = () => new Set((kit.db.all(sql`SELECT row_id FROM _samples WHERE table_name = 'route_rows'`) as { row_id: string }[]).map((r) => r.row_id));
+  /** A setup closed with no route of its own (the agent saved the brief but never the route, Task 6b sim): the route the brief
+   *  says, home to the place and back, so the setup's find is for this trip and never the sample one. */
+  const routeFromBrief = async (by?: string) => {
+    const samples = sampleRows();
+    if (rowsNow().some((r) => r.type === "stop" && !samples.has(r.id))) return;
+    const b = readBrief(kit) as Record<string, any> | null;
+    if (!b?.place || !b.start_date || !b.end_date || !b.from_place) return;
+    const nights = Math.round((Date.parse(`${b.end_date}T00:00:00Z`) - Date.parse(`${b.start_date}T00:00:00Z`)) / 86_400_000);
+    if (nights < 1) return;
+    if (samples.size) {
+      await clearSamples(hono, kit, by?.startsWith("agent:") ? by.slice(6) : undefined, by?.startsWith("user:") ? by.slice(5) : undefined);
+      if (sampleRows().size) return;   // the samples could not go (no identity): leave the route as it is
+    }
+    const kids = Array.isArray(b.children_ages) ? b.children_ages : [];
+    const r = setRoute(kit, { start: { place: b.from_place, date: b.start_date }, stops: [{ place: b.place, nights }], end: { place: b.from_place, date: b.end_date },
+      ...(b.adults ? { travellers: { adults: b.adults, children_ages: kids } } : {}) }, "agent", by ?? "app");
+    if (r.ok) { driveLegs(kit); await pushAfterChange(kit, deps.push); }
+  };
+  const afterSetupSave: Finder["afterSetupSave"] = (wasDone, by) => {
     if (wasDone || !setupStatus(kit).done || setupFind()) return;
     recordAsk(kit, SETUP_FIND, { said: false, code_done: false }, now(), "app");
     later((async () => {
+      await routeFromBrief(by);
       const track: Promise<unknown>[] = [];
       const r = await find({}, "app", track);
       await Promise.all(track);
@@ -531,7 +553,7 @@ export function routeRoutes(hono: Hono<any>, kit: Kit, deps: RouteDeps = {}) {
     })());
   };
   /** After a save that may close the setup or move rows: the setup's find when it closed it, else a find for the moved rows. */
-  const afterSave = (wasDone: boolean, before: Map<string, string>, by: string) => { if (wasDone) void refindMoved(before, by); else afterSetupSave(false); };
+  const afterSave = (wasDone: boolean, before: Map<string, string>, by: string) => { if (wasDone) void refindMoved(before, by); else afterSetupSave(false, by); };
   const finder: Finder = { find: (input, by) => find(input, by), snapshot, refindMoved, afterSetupSave, settled };
   setFinder(kit, finder);
 

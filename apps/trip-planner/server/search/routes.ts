@@ -57,7 +57,7 @@ export function mountBriefRoutes(hono: Hono<any>, kit: Kit, deps: SearchDeps = {
       // Points for the app's own distances (the place, what to stay near, the things to do); never holds up the save.
       pinTrip(kit, deps.geocode, after).catch((e) => console.error("[search] pinning the trip failed:", e));
       // The save that closes the setup finds for the whole trip, once; after the setup, a save that moved rows finds them again.
-      if (finder && rowsBefore) { if (wasDone) void finder.refindMoved(rowsBefore, by((n) => c.req.header(n))); else finder.afterSetupSave(false); }
+      if (finder && rowsBefore) { if (wasDone) void finder.refindMoved(rowsBefore, by((n) => c.req.header(n))); else finder.afterSetupSave(false, by((n) => c.req.header(n))); }
     }
     return c.json(res, res.ok ? 200 : !res.ok && res.code === "OTHER_TRIP" ? 409 : 400);
   });

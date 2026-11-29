@@ -384,6 +384,27 @@ describe("the setup's end", () => {
     expect(t.sent.filter((x) => x.name === "tell-person")).toEqual([]);
   });
 
+  it("6b: a setup that closes with no route set builds it from the brief, and never finds for the sample trip", async () => {
+    // Task 6b sim (s3, round 3): Coorg asked in chat; Butler saved the brief and confirmed every item but never sent set_route, so
+    // the setup's find ran over the sample route (Budapest, Prague…): "No trains connect Bengaluru and Budapest".
+    const t = await boot();
+    const samples = (await t.route()).rows.map((r) => r.place).filter(Boolean);
+    expect(samples).toContain("Budapest");
+    await t.ops.status({}, t.ctx);
+    const sb = await t.ops.set_brief({ place: "Coorg", start_date: "2027-01-15", end_date: "2027-01-18", from_place: "Bengaluru", travel_modes: ["train"], adults: 2, children_ages: [6],
+      stay_kinds: ["homestay"], stay_budget_per_night: 4000, must_haves: ["kid_friendly"], stay_sites: ["Airbnb"] }, t.ctx);
+    expect(sb).toMatchObject({ ok: true });
+    await t.ops.setup_confirm({ keys: ["where", "when", "who", "from", "stay", "fare", "musts", "sites"] }, t.ctx);
+    await t.settled();
+    const st = (await t.ops.status({}, t.ctx)) as any;
+    expect({ done: st.done, focus: st.done ? "" : st.focus }).toMatchObject({ done: true });
+    const rows = (await t.route()).rows;
+    expect(rows.map((r) => [r.type, r.place ?? null])).toEqual([["start", "Bengaluru"], ["leg", null], ["stop", "Coorg"], ["leg", null], ["end", "Bengaluru"]]);
+    expect(t.searches.map((x) => x.body.location ?? x.body.destinations)).toEqual(["Coorg"]);
+    expect(JSON.stringify(t.sent)).not.toContain("Budapest");
+    expect(t.sent.filter((x) => x.name === "find-options")).toHaveLength(2);
+  });
+
   it("C1: the group's count is the rows with cards: a stay whose every option was dropped is not counted", async () => {
     const t = await boot({ hotels: (b: any) => ({ options: [{ name: `Dull Inn ${b.location}`, rating_tier: b.location === "Goa" ? "fair" : "great", offers: [{ seller: "Booking.com", total_price: 9000, url: `https://booking.example/${b.location}` }] }] }) });
     await t.ops.set_route({ ...EUROPE, travellers: { adults: 2, children_ages: [6] } } as any, t.ctx);
