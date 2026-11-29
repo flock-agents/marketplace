@@ -33,12 +33,12 @@ describe("a direct chat (Butler-first, 1.10.0)", () => {
 });
 
 describe("version", () => {
-  it("is 1.11.4 in the manifest, the changelog's newest entry and the catalog", () => {
-    expect(manifest.version).toBe("1.11.4");
-    expect(read("CHANGELOG.md")).toMatch(/^# Changelog\n\n## 1\.11\.4\n/);
+  it("is 1.11.5 in the manifest, the changelog's newest entry and the catalog", () => {
+    expect(manifest.version).toBe("1.11.5");
+    expect(read("CHANGELOG.md")).toMatch(/^# Changelog\n\n## 1\.11\.5\n/);
     const entry = catalog.items.find((i: any) => i.slug === "family-butler");
-    expect(entry.latestVersion).toBe("1.11.4");
-    expect(entry.latestTag).toBe("family-butler-v1.11.4");
+    expect(entry.latestVersion).toBe("1.11.5");
+    expect(entry.latestTag).toBe("family-butler-v1.11.5");
   });
 });
 
@@ -59,6 +59,10 @@ describe("trips from the calendar", () => {
   it("the SOUL has the section, naming the offer ops and the trip app's ops", () => {
     expect(section).not.toBe("");
     for (const op of ["trip_offer_answer", "trip_offer_events", "set_route", "add_booking"]) expect(section).toContain(op);
+  });
+  it("1.11.5: the way home ends the route at home, never a stop (Task 6 sim: a train back to Yelahanka became a stop)", () => {
+    expect(section).toContain("end = home, where the way home arrives");
+    expect(section).toContain("never a stop of its own");
   });
   it("sends each offer line as it is, plain text, asked once", () => {
     expect(section).toContain("exactly as it is");

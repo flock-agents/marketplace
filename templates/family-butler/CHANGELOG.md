@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.11.5
+
+- **Trips from the calendar:** the route ends at home, where the way home arrives: a train back to a station in the home city (Yelahanka for Bengaluru) ends the route there, never as a stop of its own (Task 6 sim: the Hyderabad trip got a "Yelahanka" stop and an open leg after the train home).
+
 ## 1.11.4
 
 - **A trip's Yes makes its own Trip Planner, set up in the chat where they said it** (Trip Planner 0.5.0). In "Trips from the calendar", Butler no longer asks the Flock Assistant for the app. It calls `member_choose_help { app: "trip-planner", new_copy: true, name }` with the trip's name, in this chat. A name already being made is refused, so no second copy is made. Once the app is ready, it reads `trip_offer_events` and calls `set_trip_name`, `set_route` and `set_brief`, with `known` naming every field taken from the offer or its memory, so the trip's setup asks those back. Then one `add_booking` per booking (rules unchanged), then the setup-focus block.
