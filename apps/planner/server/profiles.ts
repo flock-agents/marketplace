@@ -3,12 +3,13 @@
 // point at their source (`source` "profile:<who>:<field>"), rebuilt whenever a profile changes. A model never writes a rule
 // row for a diet, an allergy or a taste. Every saved fact carries `said`: who said it, when, from where, and whether it is
 // confirmed (something the Butler knew from memory is not, until the family says it).
-import { asc, eq, like } from "drizzle-orm";
-import { cooks as cooks_t, people as people_t, profiles as profiles_t, rules as rules_t, stays as stays_t } from "./db/schema";
+import { asc, eq, like, sql } from "drizzle-orm";
+import { cooks as cooks_t, house as house_t, library as library_t, people as people_t, plan_feedback as plan_feedback_t, profiles as profiles_t, rules as rules_t,
+  slot_days as slot_days_t, slot_dishes as slot_dishes_t, stays as stays_t } from "./db/schema";
 import { ALLERGY_SEVERITIES, DIETS, DIET_FORBIDS, HEALTH, HEALTH_SHOULD, PLATE_HINTS, PORTION_FORMS, SPICES, type AllergySeverity, type Diet, type SaidSource } from "./db/constants";
 import { CATALOG } from "./kinds";
 import { resolveTarget, resolveTargets, type RuleTarget } from "./targets";
-import { addRule, type Change, type RuleInput } from "./slotStore";
+import { addRule, listRules, listSlots, renameSlot, updateRule, upsertSlot, wordRe, type Change, type RuleInput } from "./slotStore";
 import { WEEKDAYS, type Weekday } from "./dates";
 import type { Db } from "./family";
 
@@ -168,6 +169,145 @@ export function savePerson(tx: Db, p: { name: string; label?: string | null; hom
   changes.push(["people", row.id, "insert", by]);
   rederive(tx, by, changes);
   return row.name;
+}
+
+// ── A person renamed ──
+
+/** Edits apart: "Agasti" and "Agastya" are 2. */
+function editDistance(a: string, b: string): number {
+  const x = a.toLowerCase(), y = b.toLowerCase();
+  let row = Array.from({ length: y.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= x.length; i++) {
+    const next = [i];
+    for (let j = 1; j <= y.length; j++) next[j] = Math.min(row[j] + 1, next[j - 1] + 1, row[j - 1] + (x[i - 1] === y[j - 1] ? 0 : 1));
+    row = next;
+  }
+  return row[y.length];
+}
+/** Two spellings of one name, as a voice note mishears it ("Agasti", "Agastya"): a few letters apart, the start the same. */
+export const nearName = (a: string, b: string): boolean => {
+  const x = a.trim().toLowerCase(), y = b.trim().toLowerCase();
+  if (!x || !y || x === y || x[0] !== y[0]) return false;
+  return editDistance(x, y) <= (Math.min(x.length, y.length) >= 5 ? 2 : 1);
+};
+const CHILD_WORDS = new Set(["son", "daughter", "kid", "child", "boy", "girl"]);
+
+/** The person the family means to rename, as saved: by the old name or label they said; else by the relation they said
+ *  ("son's name is…": the one son, or the one child); else the one person whose name is a near spelling of the new name (or
+ *  of the old name said). Null when no one, or more than one, fits. */
+export function personToRename(db: Db, from: string | null, to: string): string | null {
+  const ps = db.select().from(people_t).orderBy(asc(people_t.created_at)).all().filter((p) => p.active !== 0);
+  const said = from?.trim() ?? "";
+  const one = (xs: typeof ps) => (xs.length === 1 ? xs[0].name : null);
+  if (said) {
+    const named = ps.find((p) => same(p.name, said) || (!!p.label && same(p.label, said)));
+    if (named) return named.name;
+    const word = said.toLowerCase().replace(/^(?:my|our|the)\s+/, "");
+    const byRelation = one(ps.filter((p) => !!p.relationship && same(p.relationship, word)))
+      ?? (CHILD_WORDS.has(word) ? one(ps.filter((p) => (!!p.relationship && CHILD_WORDS.has(p.relationship.toLowerCase())) || p.group === "child")) : null);
+    if (byRelation) return byRelation;
+  }
+  const others = ps.filter((p) => !same(p.name, to));
+  for (const name of [to, said].filter(Boolean)) {
+    const near = one(others.filter((p) => nearName(p.name, name)));
+    if (near) return near;
+  }
+  return null;
+}
+
+/** A person renamed everywhere the planner names them ("Son's name is Agastya (not Agasti)"): their row, their profile, the
+ *  rules that are theirs or hold when they are there, the meals that are theirs (their people, and the meal's name:
+ *  "Agasti's lunch box" → "Agastya's lunch box"), the planned days and dishes, their stays, a cook of that name, the house's
+ *  roles and setup state. When the new name is someone saved already (a later read made a second person), the two are one:
+ *  what each had stays, under the new name, and the old row goes. The derived rules are rebuilt. Null when `from` is no one,
+ *  or `to` is no name. */
+export function renamePerson(tx: Db, from: string, to: string, by: string, changes: Change[]): { from: string; to: string; merged: boolean } | null {
+  const name = to.trim();
+  if (!name || isHouseWord(name)) return null;
+  const all = tx.select().from(people_t).all();
+  const src = all.find((p) => same(p.name, from)) ?? all.find((p) => !!p.label && same(p.label, from));
+  if (!src || src.name === name) return null;
+  const old = src.name;
+  const dst = all.find((p) => p.id !== src.id && same(p.name, name));
+  const to_ = dst?.name ?? name;
+  if (dst) {
+    // One person: what the new row lacks comes from the old one.
+    const fill = Object.fromEntries((["relationship", "group", "portions", "diet", "allergies", "dislikes", "targets", "note", "age"] as const)
+      .filter((f) => dst[f] == null && src[f] != null).map((f) => [f, src[f]]));
+    tx.update(people_t).set({ ...fill, ...(src.usually_home !== 0 ? { usually_home: 1 } : {}), active: 1, updated_at: now(), updated_by: by }).where(eq(people_t.id, dst.id)).run();
+    changes.push(["people", dst.id, "update", by]);
+    tx.delete(people_t).where(eq(people_t.id, src.id)).run();
+    changes.push(["people", src.id, "delete", by]);
+  } else {
+    tx.update(people_t).set({ name, ...(src.label && same(src.label, from) ? { label: null } : {}), updated_at: now(), updated_by: by }).where(eq(people_t.id, src.id)).run();
+    changes.push(["people", src.id, "update", by]);
+  }
+  // The profile: one, the new name's; lists joined, the new name's own values first.
+  const sp = tx.select().from(profiles_t).where(eq(profiles_t.who, old)).get();
+  const dp = sp && dst ? tx.select().from(profiles_t).where(eq(profiles_t.who, to_)).get() : undefined;
+  if (sp && dp) {
+    const set: Record<string, unknown> = {};
+    for (const f of PROFILE_FIELDS) {
+      if ((PROFILE_LISTS as readonly string[]).includes(f)) {
+        const both = [...arr<unknown>(dp[f] as string | null), ...arr<unknown>(sp[f] as string | null)];
+        set[f] = JSON.stringify(both.filter((v, i) => both.findIndex((w) => JSON.stringify(w) === JSON.stringify(v)) === i));
+      } else if (dp[f] == null || (f === "separate_plate" && !dp[f])) set[f] = sp[f];
+    }
+    tx.update(profiles_t).set({ ...set, updated_at: now(), updated_by: by }).where(eq(profiles_t.id, dp.id)).run();
+    changes.push(["profiles", dp.id, "update", by]);
+    tx.delete(profiles_t).where(eq(profiles_t.id, sp.id)).run();
+    changes.push(["profiles", sp.id, "delete", by]);
+  } else if (sp) {
+    tx.update(profiles_t).set({ who: to_, updated_at: now(), updated_by: by }).where(eq(profiles_t.id, sp.id)).run();
+    changes.push(["profiles", sp.id, "update", by]);
+  }
+  const swap = (xs: string[]) => xs.map((x) => (same(x, old) ? to_ : x)).filter((x, i, ys) => ys.findIndex((y) => same(y, x)) === i);
+  const has = (xs: string[] | null | undefined) => !!xs?.some((x) => same(x, old));
+  const inWords = (text: string) => text.replace(wordRe(old, "giu"), to_);
+  // The meals: a meal named for them takes the new name (or is one with the meal already of that name), then their people.
+  for (const s of listSlots(tx, { all: true })) if (wordRe(old).test(s.name)) renameSlot(tx, s.name, inWords(s.name), by, changes);
+  for (const s of listSlots(tx, { all: true })) if (has(s.usual_people)) upsertSlot(tx, { name: s.name, usual_people: swap(s.usual_people) }, by, changes);
+  // The family's own rules (the derived ones are rebuilt below).
+  for (const r of listRules(tx)) {
+    if (r.source?.startsWith("profile:")) continue;
+    const who = !!r.who && same(r.who, old), present = has(r.when_present);
+    if (who || present) updateRule(tx, r.id, { ...(who ? { who: to_ } : {}), ...(present ? { when_present: swap(r.when_present!) } : {}) }, by, changes);
+  }
+  // The planned days and their dishes.
+  for (const d of tx.select().from(slot_days_t).all()) if (has(arr<string>(d.people))) {
+    tx.update(slot_days_t).set({ people: JSON.stringify(swap(arr<string>(d.people))), updated_at: now(), updated_by: by }).where(eq(slot_days_t.id, d.id)).run();
+    changes.push(["slot_days", d.id, "update", by]);
+  }
+  for (const x of tx.select().from(slot_dishes_t).all()) {
+    const notFor = arr<string>(x.not_for), forPeople = arr<string>(x.for_people), note = x.note && wordRe(old).test(x.note) ? inWords(x.note) : null;
+    if (!has(notFor) && !has(forPeople) && !note) continue;
+    tx.update(slot_dishes_t).set({ ...(has(notFor) ? { not_for: JSON.stringify(swap(notFor)) } : {}), ...(has(forPeople) ? { for_people: JSON.stringify(swap(forPeople)) } : {}),
+      ...(note ? { note } : {}), updated_at: now(), updated_by: by }).where(eq(slot_dishes_t.id, x.id)).run();
+    changes.push(["slot_dishes", x.id, "update", by]);
+  }
+  // Their stays, a cook of that name, what they said of dishes, the house's roles and setup state.
+  for (const s of tx.select().from(stays_t).all()) if (has(arr<string>(s.who))) {
+    tx.update(stays_t).set({ who: JSON.stringify(swap(arr<string>(s.who))), updated_at: now(), updated_by: by }).where(eq(stays_t.id, s.id)).run();
+    changes.push(["stays", s.id, "update", by]);
+  }
+  for (const c of tx.select().from(cooks_t).all()) if (c.name && same(c.name, old)) {
+    tx.update(cooks_t).set({ name: to_, updated_at: now(), updated_by: by }).where(eq(cooks_t.id, c.id)).run();
+    changes.push(["cooks", c.id, "update", by]);
+  }
+  tx.update(plan_feedback_t).set({ who: to_ }).where(sql`lower(trim(${plan_feedback_t.who})) = ${old.toLowerCase()}`).run();
+  tx.update(library_t).set({ rated_by: to_ }).where(sql`lower(trim(${library_t.rated_by})) = ${old.toLowerCase()}`).run();
+  for (const h of tx.select().from(house_t).all()) {
+    const deep = (v: unknown): unknown => (typeof v === "string" ? (same(v, old) ? to_ : v) : Array.isArray(v) ? swapList(v.map(deep))
+      : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([k, w]) => [k, deep(w)])) : v);
+    const swapList = (xs: unknown[]) => xs.filter((x, i) => typeof x !== "string" || xs.findIndex((y) => typeof y === "string" && same(y, x)) === i);
+    const json = (s: string | null) => { if (!s) return s; try { return JSON.stringify(deep(JSON.parse(s))); } catch { return s; } };
+    const set = { roles: json(h.roles), setup_state: json(h.setup_state), cook_name: h.cook_name && same(h.cook_name, old) ? to_ : h.cook_name };
+    if (set.roles === h.roles && set.setup_state === h.setup_state && set.cook_name === h.cook_name) continue;
+    tx.update(house_t).set({ ...set, updated_at: now(), updated_by: by }).where(eq(house_t.id, h.id)).run();
+    changes.push(["house", h.id, "update", by]);
+  }
+  rederive(tx, by, changes);
+  return { from: old, to: to_, merged: !!dst };
 }
 
 // ── Stays ──

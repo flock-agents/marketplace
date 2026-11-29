@@ -7,7 +7,7 @@
 // pages once the transaction commits (`changes`, emitted by `commit`). Lists are JSON text in the rows and plain arrays here.
 import { and, asc, eq, gte, inArray, isNull, lte, sql } from "drizzle-orm";
 import { _settings } from "@flock/app-kit";
-import { ingredients, library, rules, slot_days, slot_dishes, slots } from "./db/schema";
+import { ingredients, library, plan_feedback, rules, slot_days, slot_dishes, slots } from "./db/schema";
 import { LOOKS_LIKE_MAX, SETTINGS, type AllergySeverity, type FastKind, type Strength, SLOT_ORDER, STAPLE_MIN_ROWS, STAPLE_SHARE, STAPLE_WINDOW,
   type Frequency, type LibraryOrigin, type RuleWhat, type Skip, type SlotDayStatus, type SlotKind } from "./db/constants";
 import { addDays, type Weekday } from "./dates";
@@ -155,6 +155,92 @@ export function removeSlot(tx: Db, name: string, by: string, changes: Change[]):
   if (!had) return false;
   upsertSlot(tx, { name: had.name, active: false }, by, changes);
   return true;
+}
+/** A meal the family stopped (a box they no longer pack): taken away, and its planned days from `today` on go with it (the
+ *  ones before stay, as what was eaten). False when there is no such meal. */
+export function dropSlot(tx: Db, name: string, today: string, by: string, changes: Change[]): boolean {
+  const had = getSlot(tx, name);
+  if (!had || !removeSlot(tx, had.name, by, changes)) return false;
+  deleteSlotDays(tx, { from: today, to: "9999-12-31", slot: had.name }, by, changes);
+  return true;
+}
+/** Two or more meals that are one ("you are repeating two lunch boxes… make one box for Agastya"): one is kept, the others
+ *  dropped (dropSlot). Kept: the one named `keep`, else the first that is the given people's (by its name, then by its
+ *  people), else the first. Its people become `people` when given (the box is for them), else everyone the meals were for.
+ *  Null when fewer than two of the names are meals. */
+export function mergeSlots(tx: Db, names: string[], opts: { keep?: string; people?: string[] }, today: string, by: string, changes: Change[]): { kept: string; dropped: string[] } | null {
+  const found = names.map((n) => getSlot(tx, n)).filter((s): s is Slot => !!s && s.active);
+  const list = found.filter((s, i) => found.findIndex((x) => x.id === s.id) === i);
+  if (list.length < 2) return null;
+  const people = opts.people?.filter((p) => p.trim()) ?? [];
+  const kept = (opts.keep ? list.find((s) => sameName(s.name, opts.keep!)) : undefined)
+    ?? list.find((s) => people.some((p) => nameSays(s.name, p)))
+    ?? list.find((s) => people.some((p) => s.usual_people.some((u) => sameName(u, p)))) ?? list[0];
+  const dropped = list.filter((s) => s.id !== kept.id);
+  const everyone = [...kept.usual_people, ...dropped.flatMap((s) => s.usual_people)];
+  const usual = people.length ? people : everyone.filter((p, i) => everyone.findIndex((x) => sameName(x, p)) === i);
+  upsertSlot(tx, { name: kept.name, usual_people: usual }, by, changes);
+  for (const s of dropped) dropSlot(tx, s.name, today, by, changes);
+  return { kept: kept.name, dropped: dropped.map((s) => s.name) };
+}
+/** A word as a whole word, any capitals (letters and digits of any script count as the word's own). */
+export const wordRe = (word: string, flags = "iu"): RegExp =>
+  new RegExp(`(?<![\\p{L}\\p{N}])${word.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\p{L}\\p{N}])`, flags);
+/** Does a meal's name say this person ("Agastya's lunch box" says Agastya)? */
+const nameSays = (slotName: string, person: string): boolean => !!person.trim() && wordRe(person).test(slotName);
+
+/** A meal saved under another name ("Agasti's lunch box" → "Agastya's lunch box", a person renamed): the slot, its days, its
+ *  library dishes, the rules and other meals that name it, and what the family said of its dishes. When a meal of the new name
+ *  is there already, that one stays (it is what they said last) with both meals' people, and this one goes: its days on a date
+ *  the other has are dropped, and its dishes the other has too. Null when there is no such meal. */
+export function renameSlot(tx: Db, from: string, to: string, by: string, changes: Change[]): Slot | null {
+  const had = getSlot(tx, from), name = to.trim();
+  if (!had || !name) return null;
+  if (had.name === name) return had;
+  const target = sameName(had.name, name) ? null : getSlot(tx, name);
+  if (target) {
+    const people = [...target.usual_people, ...had.usual_people].filter((p, i, xs) => xs.findIndex((x) => sameName(x, p)) === i);
+    // A target taken away earlier comes back as this meal was.
+    const back = !target.active && had.active ? { kind: had.kind, addon_of: had.addon_of, days: js(had.days), skip_days: js(had.skip_days), order: had.order,
+      extras: had.extras ? 1 : 0, templates: js(had.templates), active: 1 } : {};
+    tx.update(slots).set({ ...back, usual_people: js(people), updated_at: now(), updated_by: by }).where(eq(slots.id, target.id)).run();
+    changes.push(["slots", target.id, "update", by]);
+    tx.update(slots).set({ active: 0, updated_at: now(), updated_by: by }).where(eq(slots.id, had.id)).run();
+    changes.push(["slots", had.id, "update", by]);
+  } else {
+    tx.update(slots).set({ name, updated_at: now(), updated_by: by }).where(eq(slots.id, had.id)).run();
+    changes.push(["slots", had.id, "update", by]);
+  }
+  for (const d of tx.select().from(slot_days).where(sql`lower(${slot_days.slot}) = ${had.name.toLowerCase()}`).all()) {
+    const clash = !!target && d.date !== null && !!tx.select({ id: slot_days.id }).from(slot_days)
+      .where(and(eq(slot_days.date, d.date), sql`lower(${slot_days.slot}) = ${name.toLowerCase()}`)).get();
+    if (clash) {
+      replaceDishes(tx, d.id, [], by, changes);
+      tx.delete(slot_days).where(eq(slot_days.id, d.id)).run();
+      changes.push(["slot_days", d.id, "delete", by]);
+    } else {
+      tx.update(slot_days).set({ slot: name, updated_at: now(), updated_by: by }).where(eq(slot_days.id, d.id)).run();
+      changes.push(["slot_days", d.id, "update", by]);
+    }
+  }
+  for (const d of listLibrary(tx, { slot: had.name })) {
+    if (target && getLibraryDish(tx, d.name, name)) { tx.delete(library).where(eq(library.id, d.id)).run(); changes.push(["library", d.id, "delete", by]); }
+    else { tx.update(library).set({ slot: name, updated_at: now(), updated_by: by }).where(eq(library.id, d.id)).run(); changes.push(["library", d.id, "update", by]); }
+  }
+  const swap = (xs: string[]) => xs.map((x) => (sameName(x, had.name) ? name : x)).filter((x, i, all) => all.findIndex((y) => sameName(y, x)) === i);
+  for (const r of listRules(tx)) if (r.slots?.some((x) => sameName(x, had.name))) updateRule(tx, r.id, { slots: swap(r.slots) }, by, changes);
+  const linksHere = (p: unknown) => !!p && typeof p === "object" && typeof (p as { from?: unknown }).from === "string" && sameName((p as { from: string }).from, had.name);
+  for (const s of listSlots(tx, { all: true })) {
+    const addon = !!s.addon_of && sameName(s.addon_of, had.name);
+    const links = (s.templates ?? []).some((t) => t.parts.some(linksHere));
+    if (!addon && !links) continue;
+    const templates = links ? (s.templates ?? []).map((t) => ({ ...t, parts: t.parts.map((p) => (linksHere(p) ? { ...p, from: name } : p)) })) : undefined;
+    tx.update(slots).set({ ...(addon ? { addon_of: name } : {}), ...(templates ? { templates: JSON.stringify(templates) } : {}), updated_at: now(), updated_by: by })
+      .where(eq(slots.id, s.id)).run();
+    changes.push(["slots", s.id, "update", by]);
+  }
+  tx.update(plan_feedback).set({ slot: name }).where(sql`lower(${plan_feedback.slot}) = ${had.name.toLowerCase()}`).run();
+  return getSlot(tx, name);
 }
 
 // ── Slot-days ──
