@@ -134,6 +134,22 @@ describe("B3: the waitlist's placeholders are the people named in the chat", () 
   });
 });
 
+describe("B3 in the setup read itself (apply_setup, as the eval runs it): the home read names the placeholders", () => {
+  it("names from the home read: Ankita, Agastya and dad saved, the kid's box named for Agastya, no placeholder left", async () => {
+    const home = { slots: [...MAINS, { name: "kid's tiffin", kind: "custom", instead_of: "Lunch", home_meal: "a_part", home_part: "sabzi", usual_people: ["kid"], quote: "Agasti also carries his own, uh, tiffin box" }],
+      weekday_lunch: [{ person: "Ankita", lunch: "away", quote: "Ankita goes to office, she does not carry her lunch" }, { person: "dad", lunch: "home", quote: "my dad eats in the house" }],
+      names: [{ name: "Ankita", household_person: "spouse", quote: "Ankita goes to office" }, { name: "Agasti", household_person: "kid", quote: "Agasti also carries" },
+        { name: "Agastya", household_person: "kid", quote: "So for Agastya" }, { name: "Ekam", household_person: "parents", quote: "And Ekam also lunch" }] };
+    const k = await start(fake(() => ({ home, dishes: [["Paratha", "kid's tiffin", "He has a paratha and whatever the sabzi"]], links: [["kid's tiffin", "Lunch", "sabzi", "whatever the sabzi that we make for the lunch"]] })));
+    const r = await k.op("apply_setup", { household: HOUSEHOLD, transcript: [`Q: Who eats at home on weekdays?`, `A: ${M2}`, "Q: And the boxes?", `A: ${BREAKFAST_BOX} Agastya takes two rotis.`] });
+    expect(r.ok).toBe(true);
+    // "Ekam" is said in no reply as "parents"' name the words make clear: the read's "dad" names them.
+    expect(people(k)).toEqual(["Agastya", "Ankita", "Shiva Shankar", "dad"]);
+    expect(listSlots(k.kit.db).map((s) => s.name)).toContain("Agastya's tiffin");
+    expect(listSlots(k.kit.db).flatMap((s) => s.usual_people)).not.toContain("kid");
+  });
+});
+
 describe("B4: each question asked once, and during setup only at the confirm step", () => {
   const BOXES = "Agastya carries a box for breakfast and for lunch.";
   it("during setup update's confirm is empty: the questions are kept as asks, each with its kind and key", async () => {
