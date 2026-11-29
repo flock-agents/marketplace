@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.11.2
+
+- **Gets its trip steps on an upgraded Butler.** No change to the SOUL text: this bump lets a Butler whose SOUL was edited, and that was upgraded to 1.11.1 before Flock's template upgrade added "Trips from the calendar" to the sections it brings in, receive that section on its next upgrade.
+
 ## 1.11.1
 
 - **Names a trip the way a person would.** When the family says yes to a trip dashboard, Butler names the trip short and warm ("Eurotrip in summer", "Christmas in Varkala"; never a list of places), asks the Flock Assistant for "a Trip Planner called <the trip's name> …", and sets the same name in the trip app with `set_trip_name` (Trip Planner 0.4.1).
