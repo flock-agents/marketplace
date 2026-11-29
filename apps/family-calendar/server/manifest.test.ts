@@ -5,9 +5,9 @@ import { readFileSync } from "fs";
 import { join } from "path";
 import { FIELDS, FIELDS_SECTION, OPERATION_NAMES, agentOps } from "./agentOps";
 import { EVENT_FIELDS, MEMBER_FIELDS } from "./events";
-import { ITEM_FIELDS, STEP_FIELDS } from "./calendar";
+import { ITEM_FIELDS, PLAN_MESSAGE, STEP_FIELDS } from "./calendar";
 import { EVENT_TYPES, kindTable } from "./kinds";
-import { routines } from "./routines";
+import { routines, TRIP_OFFER_PROMPT } from "./routines";
 import { boot } from "./testkit";
 
 const manifest = JSON.parse(readFileSync(join(import.meta.dir, "..", "flock.app.json"), "utf8"));
@@ -86,6 +86,14 @@ describe("the agent's interface", () => {
     expect(Object.keys(routines).sort()).toEqual(["due-reminders", "plan-prep", "trip-offer"]);
     expect(manifest.routines[2]).toMatchObject({ id: "trip-offer", handler: "trip-offer", executionMode: "app-relay", trigger: { type: "schedule", cron: "35 * * * *" } });
     for (const r of manifest.routines) expect(r.description).not.toContain("evening before");
+  });
+
+  it("plan-prep never posts: its final reply is exactly NOTHING_NEW, never a bookkeeping line (owner 2026-11-29)", () => {
+    expect(prompt).toContain("end your turn with exactly `NOTHING_NEW`");
+    expect(prompt).not.toContain("Planned 3 events");
+    expect(PLAN_MESSAGE).toContain("reply exactly NOTHING_NEW");
+    // Only lines meant for the family post: trip-offer's reply is its offer lines only.
+    expect(TRIP_OFFER_PROMPT).toContain("never a word about this run");
   });
 
   it("the planning prompt is Calendar Desk's rules for a family: the kinds table as plan_done checks it, ties first, never ask", () => {

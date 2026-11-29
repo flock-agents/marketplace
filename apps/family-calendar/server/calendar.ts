@@ -484,7 +484,7 @@ const stepsOf = (db: Db, eventId: string) => db.select().from(todos).where(eq(to
   .filter((t) => t.status !== "withdrawn").map((t) => ({ key: t.key, ...(t.kind ? { kind: t.kind } : {}), title: t.title, due: t.due, ...(t.due_time ? { due_time: t.due_time } : {}),
     show_from: t.show_from, closed: t.status !== "open" }));
 
-export const PLAN_MESSAGE = "These Family Calendar events are new or have moved. Decide for each what the family must physically do before it, then report with plan_done.";
+export const PLAN_MESSAGE = "These Family Calendar events are new or have moved. Decide for each what the family must physically do before it, then report with plan_done, and reply exactly NOTHING_NEW: this run never posts to the family.";
 export type Wake = (message: string, data?: unknown) => Promise<{ ok: boolean; reason?: string }>;
 
 /** What the family did with past steps (Calendar Desk's habits): Flock's rows of the app's tasks, with each step's kind and place

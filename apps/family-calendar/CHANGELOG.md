@@ -1,5 +1,9 @@
 # Changelog
 
+## 3.2.1
+
+- **Plan-prep never posts.** Its run ends with exactly `NOTHING_NEW` (Flock's quiet reply), so no "Planned 1 event: ..." line reaches the family's chat; the steps reach the to-do list on their own. Trip-offer's reply is only its offer lines and their answers, never a word about the run.
+
 ## 3.2.0
 
 Needs Flock 0.19.0 or later.
