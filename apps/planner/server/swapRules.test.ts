@@ -10,7 +10,7 @@
 // merges it into the rules read and checks structure only.
 import { describe, expect, it } from "bun:test";
 import { boot } from "./testkit";
-import { checkRead, plainWords, familyLines, familySentences, householdOf, readOf, sameFoodSwap, swapChunks, withSwaps, SWAPS_READ, SETUP_PARTS } from "./setup";
+import { checkRead, plainWords, familyLines, familySentences, householdOf, readOf, sameFoodSwap, saysMonthlyFast, swapChunks, withSwaps, SWAPS_READ, SETUP_PARTS } from "./setup";
 import { listRules } from "./slotStore";
 import { h19 } from "../evals/households/h19-muse-glow";
 import type { ModelRequest, ModelResult } from "./model";
@@ -120,6 +120,22 @@ describe("checkRead: the family's swaps saved as they said them", () => {
       .toMatchObject([{ what: "note", who: "Ankita", hard: false }]);
     expect(sameFoodSwap(["roti"], "two rotis")).toBe(true);
     expect(sameFoodSwap(["roti"], "plain paratha")).toBe(false);
+  });
+});
+
+describe("a fast by the moon or the month is never a weekly fast", () => {
+  const H = { "household.people": [{ name: "Kiran", group: "adult" }, { name: "Padma", group: "elder", nicknames: [{ name: "Amma", by: "Kiran" }] }], "household.speaker": "Kiran" };
+  const T = ["Q: Any fasts?", "A: Amma fasts on Ekadashi, twice a month, only fruit. She also fasts on Saturdays till sunset."];
+  const run = (rules: unknown[]) => checkRead(readOf({ slots: MAINS }, { rules }, {}), { household: householdOf(H), said: familyLines(T, H), sentences: familySentences(T, H) });
+  const ALL = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+  it("Ekadashi read with every weekday is a note in their words, no days", () => {
+    const [r] = run([{ hard: true, what: "fasting", who: "Padma", days: ALL, fast: "food", fasting_food: ["fruit"], quote: "Amma fasts on Ekadashi, twice a month, only fruit" }]).read.rules;
+    expect(r).toMatchObject({ what: "note", who: "Padma", hard: false, days: null, quote: "Amma fasts on Ekadashi, twice a month, only fruit" });
+    expect(saysMonthlyFast("twice a month")).toBe(true);
+  });
+  it("a fast on a weekday keeps its day", () => {
+    const [r] = run([{ hard: true, what: "fasting", who: "Padma", days: ["Sat"], slots: ["Breakfast", "Lunch"], fast: "total", quote: "She also fasts on Saturdays till sunset" }]).read.rules;
+    expect(r).toMatchObject({ what: "fasting", who: "Padma", days: ["Sat"] });
   });
 });
 

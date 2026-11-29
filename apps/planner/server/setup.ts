@@ -1015,6 +1015,12 @@ const FIELD_WORDS: Record<RuleField, string> = { items: "the foods it is about",
 /** Words saying someone does not like or eat a food ("he doesn't like upma", "she hates karela", "won't eat cabbage"). */
 export const saysDislike = (quote: string): boolean =>
   /\b(?:doesnt|does not|dont|do not|didnt|wont|will not|never|not) (?:like|eat|want|enjoy|touch)\b|\bdislikes?\b|\bhates?\b|\bnot fond of\b|\bfussy\b|\bpicky\b/.test(plainWords(quote));
+/** Words naming a fast by the moon or the month, which falls on no fixed weekday. */
+export const saysMonthlyFast = (quote: string): boolean =>
+  /\b(?:ekadashi|ekadasi|ekadeshi|amavasya|amavasai|purnima|poornima|pournami|pournima|sankashti|sankatahara|pradosh(?:am)?|chaturthi|shivratri|full moon|new moon|twice a month|once a month|every month|a month|monthly|fortnight(?:ly)?|every two weeks)\b/.test(plainWords(quote));
+/** The family's weekday words (the lint's day words up to "daily": the days by name, weekend, weekday). */
+const WEEKDAY_TOKENS = new Set<string>(LINT_DAY_WORDS.slice(0, LINT_DAY_WORDS.indexOf("daily")));
+const namesWeekday = (quote: string): boolean => plainWords(quote).split(" ").some((w) => WEEKDAY_TOKENS.has(w));
 /** The people at home a quote names: by name, first name or nickname, or another spelling of one (a voice note's "Agasti"). */
 export function peopleIn(quote: string, people: HPerson[]): string[] {
   const words = plainWords(quote).split(" ").filter((w) => w.length >= 4);
@@ -1204,6 +1210,12 @@ export function checkRead(read: SetupRead, ctx: { household: Household; said: st
       // Days that are just its meals' own days (a tiffin's school days) say nothing more: every day of those meals.
       const own = uniq(r.slots.flatMap((n) => slots.find((x) => x.name === n)?.days ?? []));
       if (r.days && own.length && r.slots.every((n) => slots.find((x) => x.name === n)?.days.length) && r.days.length === own.length && r.days.every((d) => own.includes(d))) r.days = null;
+    }
+    // A fast by the moon or the month ("Ekadashi", "twice a month") falls on no weekday: never a weekly fast on its days (the
+    // eval's noted Ekadashi saved Mon–Sun); kept as a note in their words, no days. One that names its weekdays keeps them.
+    if (r.what === "fasting" && r.days?.length && saysMonthlyFast(r.quote) && !namesWeekday(r.quote)) {
+      dropped.push(`${what}: a fast by the moon or the month is on no weekday, kept as a note`);
+      r = { ...r, what: "note", days: null, fast: null, fasting_food: null };
     }
     // A swap said in words that name other people at home and not its person ("my dad takes two parathas. Ankita takes two
     // rotis" read for the child too): theirs, not this person's.
