@@ -43,6 +43,16 @@ describe("set_route with the same places keeps the rows", () => {
     await t.ops.set_route({ ...ROUTE, start: { place: "Bangalore", date: "2026-12-25" }, end: { place: "Yelahanka", date: "2026-12-30" } } as any, t.ctx);
     expect(t.rows().map((r) => r.id)).toEqual(before.map((r) => r.id));
   });
+  it("a place that only shares a word is another place: Goa and North Goa get their own rows", async () => {
+    const t = await boot();
+    await t.ops.set_route({ ...ROUTE, stops: [{ place: "Goa", nights: 4 }] } as any, t.ctx);
+    const before = t.rows();
+    await t.ops.set_route({ ...ROUTE, stops: [{ place: "North Goa", nights: 4 }] } as any, t.ctx);
+    const after = t.rows();
+    expect(after[0].id).toBe(before[0].id);
+    expect(after[2].id).not.toBe(before[2].id);
+    expect(after[2].place).toBe("North Goa");
+  });
   it("another stop is a change: only the rows that changed are new", async () => {
     const t = await boot();
     await t.ops.set_route(ROUTE as any, t.ctx);

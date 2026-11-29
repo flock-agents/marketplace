@@ -10,7 +10,7 @@ import type { Route } from "../search/ops";
 import type { RouteRow } from "./types";
 import { holdsBooking, settleHeld } from "./held";
 import { isWebUrl } from "../search/intake";
-import { samePlace } from "./place-names";
+import { sameNamedPlace } from "./place-names";
 
 type Db = Pick<Kit, "db" | "emitChange">;
 type Refused = { ok: false; say: string };
@@ -124,14 +124,15 @@ export function setRouteIn(kit: Db & Pick<Kit, "sqlite">, input: unknown, actor:
   const norm = (x: string | null | undefined) => (x ?? "").trim().toLowerCase();
   const oldKeys = old.map((o, oi) => o.type === "stop" ? `stop:${norm(o.place)}` : o.type === "leg" ? `leg:${norm(placeOf(old, oi, -1))}|${norm(placeOf(old, oi, 1))}` : o.type as string);
   const newKeys = want.map((w) => w.type === "stop" ? `stop:${norm(w.place)}` : w.type === "leg" ? `leg:${norm(w.from)}|${norm(w.to)}` : w.type as string);
-  // Two keys are the same row when their places are the same place, as add_booking matches them (sims, waste C: "Bangalore"
-  // for "Bengaluru", a way home ending at Yelahanka): a set_route with the same places keeps every row, its options and find.
+  // Two keys are the same row when their places are one place by name: the same name, or one known city or station group
+  // (sims, waste C: "Bangalore" for "Bengaluru", a way home ending at Yelahanka), never a shared word ("Goa", "North Goa").
+  // A set_route with the same places keeps every row, its options and its find.
   const sameKey = (x: string, y: string) => {
     if (x === y) return true;
     const [tx, px] = [x.slice(0, x.indexOf(":") + 1 || x.length), x.slice(x.indexOf(":") + 1)], [ty, py] = [y.slice(0, y.indexOf(":") + 1 || y.length), y.slice(y.indexOf(":") + 1)];
     if (tx !== ty || !tx) return false;
     const a = px.split("|"), b = py.split("|");
-    return a.length === b.length && a.every((p, k) => samePlace(p, b[k]));
+    return a.length === b.length && a.every((p, k) => sameNamedPlace(p, b[k]));
   };
   const lcs: number[][] = Array.from({ length: old.length + 1 }, () => new Array(want.length + 1).fill(0));
   for (let a = old.length - 1; a >= 0; a--) for (let b = want.length - 1; b >= 0; b--)

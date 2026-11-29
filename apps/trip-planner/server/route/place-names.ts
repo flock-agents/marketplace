@@ -61,6 +61,16 @@ function pointOf(name: string, lookup: (name: string) => Point | null): Point | 
   return null;
 }
 
+/** The same name for one place, strictly: the same name, or two names of one known city, airport or station group. Never two
+ *  names that only share a word ("Goa" and "North Goa", "York" and "New York"): what set_route keeps a row on. */
+export function sameNamedPlace(a: string | null | undefined, b: string | null | undefined): boolean {
+  const x = norm(a), y = norm(b);
+  if (!x || !y) return false;
+  if (x === y) return true;
+  const ga = groupOf(a!), gb = groupOf(b!);
+  return ga >= 0 && ga === gb;
+}
+
 export function samePlace(a: string | null | undefined, b: string | null | undefined, lookup?: (name: string) => Point | null): boolean {
   if (!norm(a) || !norm(b)) return false;
   const ga = groupOf(a!), gb = groupOf(b!);
