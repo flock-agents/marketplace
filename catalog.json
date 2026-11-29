@@ -420,8 +420,8 @@
       "icon": "icon.svg",
       "repo": "flock-agents/marketplace",
       "path": "apps/email-desk",
-      "latestVersion": "3.1.11",
-      "latestTag": "email-desk-v3.1.11",
+      "latestVersion": "3.1.12",
+      "latestTag": "email-desk-v3.1.12",
       "minFlockVersion": "0.25.0-beta.1",
       "personalAssistant": {
         "always": true,

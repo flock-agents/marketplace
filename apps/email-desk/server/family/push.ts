@@ -412,7 +412,8 @@ const isSeatCode = (id: string) => /^[A-Z]{1,2}\d{1,2}[-/]\d{1,3}$/i.test(id.tri
 /** The ids a booking or a cancellation can be matched on: PNR and booking-reference-shaped ones only. */
 const bookingIdsOf = (ids: readonly string[]) => ids.filter((id) => !isServiceCode(id) && !isSeatCode(id)).map(normId);
 // An id written after a booking label: "PNR Number: 2222222222", "booking ZZZ999", "Booking reference: CY7L7M", "Confirmation # H8812".
-const BOOKING_LABEL_RE = /\b(?:(?:pnr|booking|reservation|reference|ref|confirmation)\b\s*(?:no\.?|number|id|code|#)?\s*[:#.-]?\s*)+([A-Za-z0-9][A-Za-z0-9/-]{3,40})/gi;
+// Labels may be joined by "/" and followed by up to two separators: IndiGo's "PNR/Booking Ref.: CY7L7M".
+const BOOKING_LABEL_RE = /\b(?:(?:pnr|booking|reservation|reference|ref|confirmation)\b\s*(?:no\.?|number|id|code|#)?\s*[:#./-]{0,2}\s*)+([A-Za-z0-9][A-Za-z0-9/-]{3,40})/gi;
 /** The booking ids a cancellation names: only those after a PNR, booking, reference or confirmation label, or an airline PNR
  *  (six capitals after such a label). Not every code in the text: a seat, a coach or a flight number is no booking. */
 export function bookingIdsIn(text: string): string[] {
@@ -420,7 +421,7 @@ export function bookingIdsIn(text: string): string[] {
   const add = (v: string) => { if (!out.includes(v)) out.push(v); };
   for (const m of text.matchAll(BOOKING_LABEL_RE)) {
     const v = m[1]!.replace(/[-/.]+$/, "");
-    if (/\d/.test(v) && !/^\d{4}-\d{2}-\d{2}$/.test(v)) add(v);
+    if ((/\d/.test(v) && !/^\d{4}-\d{2}-\d{2}$/.test(v)) || (/^[A-Z]{6}$/.test(v) && !NOT_A_PNR.has(v))) add(v);
   }
   for (const m of text.matchAll(PNR_RE)) if (/^[A-Z]{6}$/.test(m[1]!) && !NOT_A_PNR.has(m[1]!)) add(m[1]!);
   return out.filter((id) => !isServiceCode(id) && !isSeatCode(id));

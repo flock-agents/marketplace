@@ -13,7 +13,7 @@
 import { describe, test, expect } from "bun:test";
 import {
   slugOf, referenceNumbersIn, refAnchor, factItem, planImport, emailLabel, FamilyPushBatch, titleFromContent, namingPrompt, parseNamings,
-  MAX_IMPORT_ITEMS, type HeldTask, type FlushDeps, type ImportPayload, bookingWords, planCancellations, cancellationsInMail, knownByRef, type KnownBooking, type Cancellation,
+  MAX_IMPORT_ITEMS, type HeldTask, type FlushDeps, type ImportPayload, bookingWords, bookingIdsIn, planCancellations, cancellationsInMail, knownByRef, type KnownBooking, type Cancellation,
 } from "../family/push";
 import type { FamilyBlockWire } from "@flock/app-sdk";
 
@@ -716,6 +716,12 @@ describe("cancellations: a flight number is no booking id; partial or changed is
     expect(planCancellations(cancellationsInMail("Your IndiGo booking CY7L7M (6E-6404, 4 Dec) was cancelled successfully", "2026-11-30T10:00:00Z"), withSeat).items.map((i) => i.ref)).toEqual([flight.ref]);
     expect(planCancellations(cancellationsInMail("Your booking reference: CYLLMM was cancelled.", "2026-11-30T10:00:00Z"), [{ ...flight, match: ["CYLLMM"] }]).items.map((i) => i.ref)).toEqual([flight.ref]);
     expect(planCancellations(cancellationsInMail("We wish to inform you that your ticket against PNR Number: 2222222222 has been cancelled successfully as per your request.", "2026-11-30T10:00:00Z"), withSeat).items.map((i) => i.ref)).toEqual([kollam.ref]);
+  });
+
+  test("labels joined by / with two separators: IndiGo's \"PNR/Booking Ref.: CY7L7M\" names the PNR", () => {
+    expect(bookingIdsIn("PNR/Booking Ref.: CY7L7M")).toEqual(["CY7L7M"]);
+    expect(bookingIdsIn("PNR/Booking Ref.: CYLLMM")).toEqual(["CYLLMM"]);
+    expect(planCancellations(cancellationsInMail("Your IndiGo booking (PNR/Booking Ref.: CY7L7M) has been cancelled.", "2026-11-30T10:00:00Z"), known).items.map((i) => i.ref)).toEqual([flight.ref]);
   });
 
   test("I1: a partial cancellation or a modified booking cancels nothing", () => {
