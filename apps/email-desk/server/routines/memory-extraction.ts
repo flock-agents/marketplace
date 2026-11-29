@@ -48,7 +48,7 @@ import {
 import { markHandedOver } from "./seen";
 import { recordHarvestRun } from "../platform-ops";
 import { harvestHourOf, isMemoryRunDue, routineSettings } from "./harvest-schedule";
-import { FamilyPushBatch, NAMING_SCHEMA, emailLabel, slugOf, type FamilyBlock, type HeldTask, type ImportCallResult, type KnownBooking, type Cancellation } from "../family/push";
+import { FamilyPushBatch, NAMING_SCHEMA, cancellationsInMail, emailLabel, slugOf, type FamilyBlock, type HeldTask, type ImportCallResult, type KnownBooking, type Cancellation, knownByRef } from "../family/push";
 import { householdNames, personFirstName } from "../family/context";
 import { blockTaskGate, senderKindOf } from "../lib/task-gates";
 import { voiceBlockOrNull } from "../voice/block";
@@ -325,6 +325,9 @@ async function runAccount(
       say(accountId, `extract failed for ${failed} mail(s): ${why}`);
       failures.push(`${failed} of ${g.kept.length} mails could not be read into memory (${why})`);
     }
+
+    // A cancellation the mail itself states (read in code, not by the model: its wording does not change between reads).
+    if (family) for (const k of extracted) family.batch.addMailCancellations(k.threadId, cancellationsInMail(k.body, k.date));
 
     // 3. FAMILY: the run's one import.
     if (family && !family.batch.isEmpty) await flushFamily(ctx, accountId, email, family, held);
@@ -692,9 +695,9 @@ export function readKnownBookings(accountId: string, today: string): KnownBookin
 }
 
 function rememberBookings(accountId: string, pushed: readonly KnownBooking[], today: string): void {
-  const all = new Map(readKnownBookings(accountId, today).map((k) => [k.ref, k]));
-  for (const k of pushed) all.set(k.ref, k);
-  const kept = [...all.values()].sort((a, b) => (a.date < b.date ? 1 : -1)).slice(0, KNOWN_BOOKINGS_MAX);
+  // Merged per ref, never replaced: a later push of the same ref may carry fewer ids (live 35871: the 3 Dec booking was
+  // re-recorded with no ids, and its cancellation then matched nothing).
+  const kept = knownByRef([...readKnownBookings(accountId, today), ...pushed]).sort((a, b) => (a.date < b.date ? 1 : -1)).slice(0, KNOWN_BOOKINGS_MAX);
   getStore().run(
     "INSERT INTO app_meta (key, value, updated_at) VALUES (?,?,?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
     [knownBookingsKey(accountId), JSON.stringify(Object.fromEntries(kept.map((k) => [k.ref, k]))), Date.now()],

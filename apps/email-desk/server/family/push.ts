@@ -405,6 +405,38 @@ export function knownBookingOf(item: ImportItem): KnownBooking {
 const normId = (s: string) => s.replace(/[^A-Za-z0-9]/g, "").toUpperCase();
 const codesOf = (words: readonly string[]) => words.filter((w) => !w.startsWith("#"));
 
+/** The known bookings, one entry per ref: a ref met twice (the ledger's and this run's item) is one booking, its ids and
+ *  words merged (live 35871: the same ref counted as two bookings, so the cancellation cancelled none). */
+export function knownByRef(known: readonly KnownBooking[]): KnownBooking[] {
+  const by = new Map<string, KnownBooking>();
+  for (const k of known) {
+    const had = by.get(k.ref);
+    if (!had) { by.set(k.ref, { ...k, match: [...k.match], words: [...k.words] }); continue; }
+    for (const m of k.match) if (!had.match.some((x) => normId(x) === normId(m))) had.match.push(m);
+    for (const w of k.words) if (!had.words.includes(w)) had.words.push(w);
+    if (k.at && (!had.at || k.at > had.at)) had.at = k.at;
+  }
+  return [...by.values()];
+}
+
+/** The words of a mail that cancel a booking, read in code (no model): each line or sentence of its text that says a
+ *  travel booking was cancelled (isTravelCancellation) and names its PNR or reference, e.g. IRCTC's "your ticket against
+ *  PNR Number: 4448438938 has been cancelled successfully as per your request". Matched by that id only (they carry no
+ *  family audience, so never by the route). Extraction words the same cancellation differently every read; the mail
+ *  does not. */
+export function cancellationsInMail(text: string, at?: string): Cancellation[] {
+  const out: Cancellation[] = [];
+  const seen = new Set<string>();
+  for (const raw of text.split(/\n+|(?<=[.!?])\s+(?=[A-Z])/)) {
+    const line = raw.replace(/\s+/g, " ").trim();
+    if (!line || line.length > 400 || seen.has(line) || !isTravelCancellation(line)) continue;
+    if (referenceNumbersIn(cancellationText(line) || line).length === 0) continue;
+    seen.add(line);
+    out.push({ fact: { content: line, audience: "personal", when: null } as unknown as ExtractedFactWire, factIds: [], ...(at ? { at } : {}) });
+  }
+  return out;
+}
+
 /** Known bookings that are one booking: a single ref, or refs that all share an id with the first. */
 function oneBooking(hits: readonly KnownBooking[]): boolean {
   if (hits.length <= 1) return true;
@@ -415,7 +447,8 @@ function oneBooking(hits: readonly KnownBooking[]): boolean {
 export interface CancelPlan { items: ImportItem[]; unmatched: Cancellation[]; ambiguous: Array<{ cancel: Cancellation; refs: string[] }> }
 
 /** The cancelled items for a run's cancellations (see above). Pure. */
-export function planCancellations(cancels: readonly Cancellation[], known: readonly KnownBooking[]): CancelPlan {
+export function planCancellations(cancels: readonly Cancellation[], knownIn: readonly KnownBooking[]): CancelPlan {
+  const known = knownByRef(knownIn);
   const items = new Map<string, ImportItem>();
   const plan: CancelPlan = { items: [], unmatched: [], ambiguous: [] };
   for (const c of cancels) {
@@ -549,6 +582,15 @@ export class FamilyPushBatch {
         b.tasks.push({ task: t, threadKey: key });
       }
     }
+  }
+
+  /** Cancellations read from a mail's own text (cancellationsInMail), kept with that mail's block. */
+  addMailCancellations(threadKey: string, cancels: readonly Cancellation[]): void {
+    if (!threadKey || cancels.length === 0) return;
+    let b = this.blocks.get(threadKey);
+    if (!b) { b = { threadKey, messageId: null, facts: [], factIds: [], prevRef: null, tasks: [] }; this.blocks.set(threadKey, b); }
+    const list = (b.cancels ??= []);
+    for (const c of cancels) if (!list.some((x) => x.fact.content === c.fact.content)) list.push(c);
   }
 
   /** The batch's blocks, as plain data (what a failed import keeps for a later run). */

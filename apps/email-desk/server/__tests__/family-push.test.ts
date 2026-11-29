@@ -13,7 +13,7 @@
 import { describe, test, expect } from "bun:test";
 import {
   slugOf, referenceNumbersIn, refAnchor, factItem, planImport, emailLabel, FamilyPushBatch, titleFromContent, namingPrompt, parseNamings,
-  MAX_IMPORT_ITEMS, type HeldTask, type FlushDeps, type ImportPayload, bookingWords, planCancellations, type KnownBooking, type Cancellation,
+  MAX_IMPORT_ITEMS, type HeldTask, type FlushDeps, type ImportPayload, bookingWords, planCancellations, cancellationsInMail, knownByRef, type KnownBooking, type Cancellation,
 } from "../family/push";
 import type { FamilyBlockWire } from "@flock/app-sdk";
 
@@ -626,5 +626,44 @@ describe("cancelled bookings: the rebooked trip stays", () => {
     const later = await send([wire("t-kollam", [kollam])], { pendingCancels: kept, keepCancels: (_u, m) => { matched = m; } });
     expect(later.cancelled).toEqual([`gmail-thread:t-kollam#${DAY}`]);
     expect(matched).toHaveLength(1);
+  });
+});
+
+// Live 35871 round 4: the same ref counted twice as two bookings; the model worded the Kollam cancellation so the fact-path
+// missed it, while the mail itself says it plainly.
+describe("cancellations: one ref is one booking, and the mail's own words cancel", () => {
+  const IRCTC = [
+    "From: ticketadmin@irctc.co.in <ticketadmin@irctc.co.in>",
+    "This is a system generated mail. Please do not reply to this email ID.",
+    "From 01st July 2025, Aadhaar authentication of IRCTC user profile is mandatory to book Tatkal and Premium Tatkal tickets.",
+    "Dear Customer,",
+    "We wish to inform you that your ticket against PNR Number: 2222222222 has been cancelled successfully as per your request. Please collect Rs. 3841.08 from agent",
+    "IRCTC SBI Platinum credit card:\tBook Free Train tickets using Reward Points on www.irctc.co.in\tApply Now",
+    "Warm Regards,",
+  ].join("\n");
+
+  test("cancellationsInMail: the cancelling sentence with its PNR, nothing else", () => {
+    const c = cancellationsInMail(IRCTC, "2026-11-26T15:49:00Z");
+    expect(c.map((x) => x.fact.content)).toEqual(["We wish to inform you that your ticket against PNR Number: 2222222222 has been cancelled successfully as per your request."]);
+    expect(c[0]!.at).toBe("2026-11-26T15:49:00Z");
+    expect(cancellationsInMail("Free cancellation is available if your booking PNR 2222222222 is cancelled before 23 Dec.")).toEqual([]);
+    expect(cancellationsInMail("Your train ticket was cancelled.")).toEqual([]);
+  });
+
+  test("the mail's cancellation, matched by its PNR, cancels Kollam only; Varkala stays", () => {
+    const known: KnownBooking[] = [
+      { ref: "gmail-thread:t-kollam#2026-12-25", date: "2026-12-25", title: "Train to Kollam", match: ["2222222222"], words: ["SMVB", "QLN", "#06555"], at: "2026-11-26T15:31:00Z" },
+      { ref: "gmail-thread:t-varkala#2026-12-25", date: "2026-12-25", title: "Train to Varkala", match: ["1111111111"], words: ["SMVB", "TVCN", "#06555"], at: "2026-11-26T15:48:00Z" },
+    ];
+    expect(planCancellations(cancellationsInMail(IRCTC, "2026-11-26T15:49:00Z"), known).items.map((i) => i.ref)).toEqual(["gmail-thread:t-kollam#2026-12-25"]);
+  });
+
+  test("a ref met twice (the ledger's and this run's item, different ids) is one booking: cancelled, not ambiguous", () => {
+    const ledger: KnownBooking = { ref: "gmail-thread:t-hyd#2026-12-03", date: "2026-12-03", title: "Train to Hyderabad", match: ["3333333333", "TK1077875571D47"], words: ["YPR", "KCG"] };
+    const thisRun: KnownBooking = { ...ledger, match: ["3333333333"], words: ["YPR", "KCG", "#05542"] };
+    const plan = planCancellations([{ fact: { content: "Asha's train ticket from City A (YPR) to City B (KCG) on 03 Dec 2026 has been cancelled.", audience: "family", when: { date: "2026-12-03" } } as any, factIds: [] }], [ledger, thisRun]);
+    expect(plan.ambiguous).toEqual([]);
+    expect(plan.items.map((i) => i.ref)).toEqual(["gmail-thread:t-hyd#2026-12-03"]);
+    expect(knownByRef([ledger, thisRun])).toHaveLength(1);
   });
 });

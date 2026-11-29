@@ -36,7 +36,7 @@ describe("booked travel has a 0.3 floor", () => {
       "Travel insurance covers the family from 25-29 Dec.",
     ]) {
       expect(isBookedTravel(content)).toBe(false);
-      expect(qualifiesAsEvent(f({ content, salience: 0.4 }), TODAY, IST)).toEqual({ ok: false, reason: "low-salience" });
+      expect(qualifiesAsEvent(f({ content, salience: 0.4 }), TODAY, IST).ok).toBe(false);
     }
   });
   test("real shapes: a booking that itemises insurance, and a flight named with its airline, are bookings", () => {
@@ -75,5 +75,21 @@ describe("isTravelCancellation (identical to Flock's)", () => {
   test("cancellationText stops where a rebooking starts", () => {
     expect(cancellationText("Asha's ticket PNR 2222222222 was cancelled and rebooked as PNR 1111111111 to Varkala.")).not.toContain("1111111111");
     expect(cancellationText("Asha's ticket PNR 2222222222 was cancelled and rebooked as PNR 1111111111 to Varkala.")).toContain("2222222222");
+  });
+});
+
+describe("live round 4 shapes (identical in both gates)", () => {
+  const f = (o: Record<string, unknown>) => ({ when: { date: "2026-12-25" }, dateRole: "travel", salience: 0.8, kind: "event", ...o }) as any;
+  test("'had a train ticket cancelled with PNR Number …' is a cancellation", () => {
+    expect(isTravelCancellation("Asha had a train ticket cancelled with PNR Number 2222222222, with a refund of Rs. 3841.08 to be collected from an agent.")).toBe(true);
+    expect(isTravelCancellation("Asha had a train ticket, which she cancelled? No: the policy allows it if cancelled before 23 Dec.")).toBe(false);
+  });
+  test("an insurance line about the journey is never an event, at any salience", () => {
+    const c = "Rail travel insurance for the family covers them from boarding the train to arrival at the destination station on 2026-12-25.";
+    expect(qualifiesAsEvent(f({ content: c, salience: 0.8 }), "2026-11-29", "Asia/Kolkata")).toEqual({ ok: false, reason: "travel-advice" });
+    expect(isBookedTravel("Asha has travel insurance for the train PNR 2222222222 departing 25 Dec 2026 at 22:00.")).toBe(false);
+    // A booking whose fare line itemises the insurance is still the booking.
+    expect(isBookedTravel("Asha has a confirmed train booking (PNR 2222222222, train 06524) on 29 Dec 2026, departing 15:49. Total fare includes travel insurance for 3 passengers.")).toBe(true);
+    expect(qualifiesAsEvent(f({ content: "Asha's flight to Pune is on 25 Dec 2026", salience: 0.8 }), "2026-11-29", "Asia/Kolkata")).toEqual({ ok: true, date: "2026-12-25", time: null });
   });
 });

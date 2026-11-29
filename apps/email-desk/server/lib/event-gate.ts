@@ -38,7 +38,7 @@ const NEVER_A_BOOKING = /\b(?:cancel(?:l?ed|s)?|cancellation\s+of|refund(?:ed|s)
 //     order or an appointment cancelled is not the trip's).
 // cancellationText gives the words the cancellation is about: its clauses, each cut where a rebooking starts ("… and rebooked
 // as PNR B", "new PNR"), so the caller matches only the booking the cancel verb attaches to.
-const CANCELLED = /\b(?:was|were|has\s+been|have\s+been|had\s+been|is|got|been)\s+(?:\w+\s+){0,2}cancel(?:l)?ed\b|\bcancel(?:l)?ed\s+(?:successfully|as\s+(?:per|of))\b/i;
+const CANCELLED = /\b(?:was|were|has\s+been|have\s+been|had\s+been|is|got|been)\s+(?:\w+\s+){0,2}cancel(?:l)?ed\b|\bhad\s+(?:(?:a|an|the|their|his|her|my|our)\s+)?(?:\w+\s+){0,3}cancel(?:l)?ed\b|\bcancel(?:l)?ed\s+(?:successfully|as\s+(?:per|of))\b/i;
 const NOT_CANCELLED = /\b(?:not|never|no\s+longer)\b(?:\s+\w+){0,3}?\s+cancel(?:l)?ed\b|n['’]t(?:\s+\w+){0,2}?\s+cancel(?:l)?ed\b/i;
 const CANCELLATION_TERMS = /\b(?:if|can|could|may|unless|policy|fee|fees|charge|charges|free\s+cancellation|cancellation\s+(?:fee|charge|policy))\b/i;
 const TRAVEL_WORDS = /\b(?:train|trains|flight|flights|bus|pnr|ticket|tickets|e-ticket|hotel|stay|booking|reservation|journey|trip|itinerary|berth|seat)\b/i;
@@ -68,9 +68,21 @@ export function isBookedTravel(content: string | null | undefined): boolean {
   const named = BOOKING_NUMBER.test(content) || SERVICE_NUMBER.test(content);
   const leaves = LEAVES_AT.test(content) || LEAVES_FROM.test(content);
   if (!named && !leaves) return false;
-  return !ADVICE_OR_COVER.test(content) || (named && leaves);
+  const advice = content.search(ADVICE_OR_COVER);
+  if (advice < 0) return true;
+  // An insurance or advice line that names the booking it is about ("X has travel insurance for the train PNR … departing
+  // 22:00") is not the booking: the booking's own evidence comes first in a booking fact ("… PNR …, departing 15:49. Total
+  // fare includes … travel insurance").
+  const evidence = [BOOKING_NUMBER, SERVICE_NUMBER, LEAVES_AT, LEAVES_FROM].map((re) => content.search(re)).filter((i) => i >= 0);
+  return named && leaves && Math.min(...evidence) < advice;
 }
-export type GateReason = "no-date" | "no-role" | "past" | "beyond-horizon" | "unrated" | "low-salience" | "deadline" | "milestone" | "state" | "family-calendar";
+
+/** A travel line about cover or advice, not a journey ("Rail travel insurance … covers them …", "must carry an ID for the
+ *  journey"): never an event, whatever its salience (live 2026-11-29: the insurance line reached the family's calendar). */
+export function isTravelAdvice(content: string | null | undefined): boolean {
+  return !!content && ADVICE_OR_COVER.test(content) && !isBookedTravel(content);
+}
+export type GateReason = "no-date" | "no-role" | "past" | "beyond-horizon" | "unrated" | "low-salience" | "deadline" | "milestone" | "state" | "family-calendar" | "travel-advice";
 
 const DATE_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
 
@@ -163,6 +175,8 @@ export function qualifiesAsEvent(
   // A standing state (a routine, a goal) is not an event on its date.
   if (f.kind === "state") return { ok: false, reason: "state" };
   if (!f.dateRole) return { ok: false, reason: "no-role" };
+  // Cover or advice about a journey is not the journey (isTravelAdvice).
+  if (f.dateRole === "travel" && isTravelAdvice(f.content)) return { ok: false, reason: "travel-advice" };
   if (date < today) return { ok: false, reason: "past" };
   if (dayNumber(date) > dayNumber(today) + EVENT_HORIZON_DAYS) return { ok: false, reason: "beyond-horizon" };
   if (f.salience === null || f.salience === undefined) return { ok: false, reason: "unrated" };

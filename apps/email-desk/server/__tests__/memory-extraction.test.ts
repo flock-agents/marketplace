@@ -898,3 +898,41 @@ describe("memory-extraction: a later run's cancellation takes an earlier run's b
     expect(f.imports[1]!.items).toEqual([expect.objectContaining({ ref: `gmail-thread:t-1#${TRIP}`, date: TRIP, cancelled: true })]);
   });
 });
+
+// Live 35871 round 4: the mail says the booking was cancelled; the model's fact did not. The mail's own words cancel it.
+describe("memory-extraction: a cancellation the mail states, read in code", () => {
+  const today = new Date().toLocaleDateString("en-CA");
+  const inDays = (n: number) => { const d = new Date(`${today}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+  const TRIP = inDays(26);
+  test("a booking pushed again with fewer ids keeps the ids it was recorded with", async () => {
+    const block = (key: string, content: string): FamilyBlockWire => ({ blockId: key, facts: [{ content, kind: "event", salience: 0.95, dateRole: "travel", audience: "family", category: "event",
+      domain: "travel", relationships: [], scope: "wiki", validFrom: null, validUntil: null, entities: [], when: { date: TRIP, time: "22:00" } } as any],
+      factIds: [`${key}-f0`], prevRef: null, heldTasks: [], ctx: { threadKey: key, messageId: null, mailDate: "2026-11-20T10:00:00Z", sender: "rail@example.com" } });
+    let round = 0;
+    const f = fake({ kept: [kept(1, { mailboxKind: "personal" })], family: {},
+      extract: () => ({ ok: true, data: { family: { blocks: [block("t-1", round++ === 0
+        ? `Asha has a confirmed train booking (PNR 2222222222, train 06555) from City A to City B on ${TRIP}, departing 22:00.`
+        : `Asha's train from City A to City B on ${TRIP} departs at 22:00 from platform 4.`)] } } }) });
+    await f.run();
+    await f.run();
+    const rows = Object.values(JSON.parse((db.query("SELECT value FROM app_meta WHERE key = ?").get(`family-pushed:${ACCOUNT}`) as { value: string }).value)) as any[];
+    expect(rows.find((r) => r.ref === `gmail-thread:t-1#${TRIP}`).match).toContain("2222222222");
+  });
+
+  test("an IRCTC cancellation mail cancels the pushed booking even when extraction gave no family fact for it", async () => {
+    const bookingBlock: FamilyBlockWire = { blockId: "t-1", facts: [{ content: `Asha has a confirmed train booking (PNR 2222222222, train 06555) from City A to City B on ${TRIP}, departing 22:00.`,
+      kind: "event", salience: 0.95, dateRole: "travel", audience: "family", category: "event", domain: "travel", relationships: [], scope: "wiki", validFrom: null, validUntil: null, entities: [], when: { date: TRIP, time: "22:00" } } as any],
+      factIds: ["t-1-f0"], prevRef: null, heldTasks: [], ctx: { threadKey: "t-1", messageId: null, mailDate: "2026-11-20T10:00:00Z", sender: "rail@example.com" } };
+    const cancelMail = kept(2, { mailboxKind: "personal", date: "2026-11-26T15:49:00.000Z",
+      body: "From: ticketadmin@irctc.co.in\nDear Customer,\nWe wish to inform you that your ticket against PNR Number: 2222222222 has been cancelled successfully as per your request. Please collect Rs. 3841.08 from agent" });
+    const f = fake({
+      kept: [kept(1, { mailboxKind: "personal" })], family: {},
+      extract: (items) => ({ ok: true, data: items[0].id === "t-1" ? { family: { blocks: [bookingBlock] } } : { family: { blocks: [] } } }),
+    });
+    await f.run();
+    f.next.kept = [cancelMail];
+    await f.run();
+    expect(f.imports).toHaveLength(2);
+    expect(f.imports[1]!.items).toEqual([expect.objectContaining({ ref: `gmail-thread:t-1#${TRIP}`, cancelled: true })]);
+  });
+});
