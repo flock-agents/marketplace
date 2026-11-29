@@ -36,7 +36,8 @@ import { canonTag, factsOf, ingredientTags, readWithout, rowFacts, tagKnown, all
   ruleBinds, vouched, weekSlots, withParents, type Week } from "./planChecks";
 import { fillWeek, withinPlate, type FillResult, type Visit } from "./fillWeek";
 import { keptToMeals, mealAside, servedOn, standingLines } from "./notes";
-import { wholePlates, withCompanions } from "./mealRead";
+import { shapedPlates } from "./setup";
+import { ruleImpact } from "./ruleImpact";
 import { askKey as openAskKey, asksOf, closeAsks, markAsked, recordAsks } from "./updateState";
 import { checkMealShape, countedWords, isLinkedPart, matchDish, saysCount, singleWord } from "./kinds";
 import { isAllergyRule } from "./allergy";
@@ -290,7 +291,7 @@ async function planWeek(deps: MakePlanDeps & { log: (line: string) => void }, in
   if (!people.length) return done({ ok: false, reason: "no_family", say: "Tell me who eats at home first, then I'll plan the week." });
   // The meals' plates as the planner holds them: several whole dishes on one saved plate are its choices, and a whole dish
   // alone takes what the family said goes with it at that meal (mealRead.ts), also for a plate saved before that was known.
-  const slots = listSlots(db).map((s) => (s.templates ? { ...s, templates: withCompanions(wholePlates(s.templates)) } : s));
+  const slots = listSlots(db).map((s) => (s.templates ? { ...s, templates: shapedPlates(s.templates, s.name, "plan") } : s));
   if (!slots.length) return done({ ok: false, reason: "no_slots", say: "I don't know which meals you have at home yet. Tell me what a usual day's meals are, then I'll plan the week." });
   const weekEnd = addDays(weekStart, 6), lastDay = deps.range && deps.range.to < weekEnd ? deps.range.to : weekEnd;
   const from = [weekStart, today, deps.range?.from ?? weekStart].sort().at(-1)!;
@@ -359,6 +360,7 @@ async function planWeek(deps: MakePlanDeps & { log: (line: string) => void }, in
     for (const n of order.filter(out)) if (!carried(n)) leftOut.push(n);
     if (leftOut.length) log(`no dishes known for ${leftOut.join(", ")}: left out of this week, asked`);
     const boxes = order.filter((n) => out(n) && carried(n));
+    for (const b of boxes) ruleImpact({ stage: "plan", rule: "makePlan.carriedBox", quote: b, before: `asked: no dishes known for ${b}`, after: null, effect: "dropped" });
     if (boxes.length) log(`${boxes.join(", ")}: no food of its own told, it carries the family's meal`);
   }
   // They said to suggest some (their answer to the no_dishes question), or a main meal of theirs has nothing known: a meal with
@@ -455,7 +457,7 @@ async function planWeek(deps: MakePlanDeps & { log: (line: string) => void }, in
   for (const d of toPlan) {
     const k = slotDayKey(d.date, d.slot), all = filled.plates.get(k) ?? [], slot = slots.find((x) => same(x.name, d.slot));
     // Never more on a plate than the meal's plates hold (fillWeek withinPlate): one dal means one dal, a small box.
-    const plate = slot ? withinPlate(all, slot, (name) => filled.places.get(dishKey(name))) : all;
+    const plate = slot ? withinPlate(all, slot, (name) => filled.places.get(dishKey(name)), `${d.date} ${d.slot}`) : all;
     if (plate.length < all.length) { filled.plates.set(k, plate); log(`${d.date} ${d.slot}: kept to its plate, ${all.filter((x) => !plate.includes(x)).map((x) => x.name).join(", ")} left out`); }
     d.dishes = plate.map((x) => x.name);
     for (const x of plate) placedAs.set(`${d.date}|${d.slot}|${dishKey(x.name)}`, x);
@@ -637,6 +639,7 @@ async function planWeek(deps: MakePlanDeps & { log: (line: string) => void }, in
   // "Shall I keep Thursday's tiffin simpler?" again after they said keep it simple).
   const askedBefore = new Set(asksOf(db).filter((a) => a.asked_at).map((a) => a.text));
   const flagged = gaps.filter((g) => !askedBefore.has(g.ask)).slice(0, 1).map((g) => g.ask);
+  for (const g of gaps.slice(0, 1).filter((x) => askedBefore.has(x.ask))) ruleImpact({ stage: "plan", rule: "makePlan.askedOnce", quote: g.ask, before: g.ask, after: null, effect: "dropped" });
   const question = only ? planQuestion({ short: [], checks, events: [], flagged }) : planQuestion({ short: [...leftOut.filter((n) => slots.find((s) => same(s.name, n))?.kind !== "addon")
     .map((n) => ({ meal: slots.find((s) => same(s.name, n))?.kind === "main" ? n.toLowerCase() : n, added: false })), ...added.map((n) => ({ meal: n.toLowerCase(), added: true }))],
     checks, events: read.asked, flagged });
@@ -665,6 +668,8 @@ async function planWeek(deps: MakePlanDeps & { log: (line: string) => void }, in
   const closed = closeWeek(db, weekStart, deps.basePath, unmet, { holdIntro: deps.holdIntro });
   // A note said on the plates its item is on is never said again under All week, nor the profile's word for the need it keeps.
   const onItems = rules.filter((r) => countedItems(r).length > 0);
+  for (const r of onItems.filter((x) => !countedWords(x.quote).length && !(saysCount(x.quote) && x.items?.length)))
+    ruleImpact({ stage: "plan", rule: "notes.servedOn", quote: r.quote, before: "All week", after: `on the plates with ${servedOn(r.quote).join(", ")}`, effect: "rescoped" });
   const standing = standingLines(rules.filter((r) => !onItems.includes(r)), named.map((p) => p.name), onItems);
   const text: PlanText = {
     days: weekDates(weekStart).filter((d) => d >= from && d <= lastDay).map((date) => ({ date, label: weekdayLong(date), meals: days.filter((d) => d.date === date && !d.fixed && !emptyAddon(d)).map((d) => ({

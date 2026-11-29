@@ -40,6 +40,7 @@ import { askKey, asksOf, markAsked, patchUpdateState, recordAsks, updateState, t
 import { undecidedPeople } from "./mealRead";
 import { getRoles, hasRoles, rolesSaid, type HouseRoles } from "./roles";
 import { setupFocus } from "./setupFocus";
+import { ruleImpact } from "./ruleImpact";
 
 // ── The answer ──
 
@@ -78,6 +79,12 @@ export const EARLY_DAY_HOUR = 6;
 export const firstPlanDay = (today: string, now?: string | Date | null): string => {
   const at = now ? new Date(now) : null;
   return at && !Number.isNaN(at.getTime()) && at.getHours() < EARLY_DAY_HOUR && todayStr(at) === today ? today : addDays(today, 1);
+};
+/** The first plan's first day, recorded when the early hour moves it to today (ruleImpact). */
+export const firstPlanFrom = (today: string, now?: string | Date | null): string => {
+  const from = firstPlanDay(today, now);
+  if (from === today) ruleImpact({ stage: "status", rule: "setupStatus.firstPlanDay", quote: String(now ?? ""), before: addDays(today, 1), after: today, effect: "changed" });
+  return from;
 };
 export const SETUP_PLAN_DAYS = 7;
 /** A setup whose first plan is this old is done, whatever is left. */
@@ -264,6 +271,7 @@ export function mergeWho(asks: OpenAsk[]): OpenAsk[] {
   if (who.length < 2) return asks;
   const names = who.flatMap((a) => whoAsked([a.text]));
   const list = `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+  ruleImpact({ stage: "status", rule: "setupStatus.mergeWho", quote: names.join(", "), before: who.map((a) => a.text), after: `one question for ${list}`, effect: "merged" });
   const merged: OpenAsk = { ...who[0], text: `Just to check: who are ${list} to you, and are those the right spellings?`, also: who.slice(1).map((a) => a.key) };
   return asks.flatMap((a) => (a === who[0] ? [merged] : who.includes(a) ? [] : [a]));
 }
@@ -335,7 +343,7 @@ function stepOf(s: Snapshot, stage: Stage, now: Missing[], confirms: OpenAsk[], 
     // The confirms handed out wait for the family's reply: nothing more to ask meanwhile.
     return confirms.length ? { do: "confirm", asks: confirms } : undefined;
   }
-  if (stage === "first_task") return { do: "first_plan", from: firstPlanDay(today, s.now), days: FIRST_PLAN_DAYS };
+  if (stage === "first_task") return { do: "first_plan", from: firstPlanFrom(today, s.now), days: FIRST_PLAN_DAYS };
   if (stage === "done") return { do: "done" };
   // During the setup's first week the update hands out no confirm: the status does.
   if (confirms.length) return { do: "confirm", asks: confirms };

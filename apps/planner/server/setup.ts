@@ -33,6 +33,7 @@ import { replacedMeal } from "./planDays";
 import { exactCatalogItem } from "./planChecks";
 import { askedIn } from "./setupQuestions";
 import { aboutThePlan, saysNoFood, scopedToMeal, whileHere } from "./ruleScope";
+import { ruleImpact } from "./ruleImpact";
 import { askKey, asksIn, closeAsks, recordAsks, type AskKind, type NewAsk, type OpenAsk } from "./updateState";
 import { addTemplates, asSaid, asSide, checkMeals, correctedAway, partKind, planDayOnly, sideOn, templateOf, wholePlates, withCompanions, withOwnParts, type ReadMeal, type Said } from "./mealRead";
 
@@ -716,18 +717,21 @@ export function placePerson(db: Db, p: { name: string; household_person?: string
   if (exact) return { to: exact.name };
   // The name a household person is said by first ("Shiva" is Shiva Shankar).
   const first = rows.filter((x) => !isPlaceholder(x) && (same(x.name.split(/\s+/)[0], name) || same(name.split(/\s+/)[0], x.name)));
-  if (first.length === 1) return { to: first[0].name };
+  if (first.length === 1) { if (!same(first[0].name, name)) ruleImpact({ stage: "people", rule: "setup.placePerson.firstName", quote: name, before: name, after: first[0].name, effect: "merged" }); return { to: first[0].name }; }
   const holders = rows.filter(isPlaceholder);
   // The placeholder the read says this name is ("Ankita" is the spouse), else the one of the role the read or the word gives.
   const said = p.household_person ? holders.find((x) => same(x.name, p.household_person!)) : undefined;
   const role = (said && roleOf(said.name)) || roleOf(p.relationship) || roleOf(name) || roleOf(p.label) || (p.group === "child" || (typeof p.age === "number" && p.age < 18) ? "child" : null);
   const ofRole = role ? holders.filter((x) => roleOf(x.name) === role || roleOf(x.relationship) === role) : [];
   const holder = said ?? (ofRole.length === 1 ? ofRole[0] : null);
+  if (holder && !same(name, holder.name)) ruleImpact({ stage: "people", rule: "setup.placePerson.placeholder", quote: name, before: holder.name, after: name, effect: "renamed" });
   if (holder) return same(name, holder.name) ? { to: holder.name } : { to: name, rename: { from: holder.name } };
   // Flock's label with no placeholder saved for it ("kid"): the one named person of that role, else no one (never a person "kid").
-  if (isOnePersonLabel(name)) { const one = role ? namedOfRole(rows, role) : null; return one ? { to: one } : { none: true }; }
+  if (isOnePersonLabel(name)) { const one = role ? namedOfRole(rows, role) : null;
+    ruleImpact({ stage: "people", rule: "setup.placePerson.label", quote: name, before: name, after: one, effect: one ? "merged" : "dropped" }); return one ? { to: one } : { none: true }; }
   // Another spelling of a saved name: the same person, under the spelling the chat says more often.
   const spelt = rows.filter((x) => !isPlaceholder(x) && sameNameSpelt(x.name, name));
+  if (spelt.length === 1) ruleImpact({ stage: "people", rule: "setup.sameNameSpelt", quote: name, before: name, after: spelt[0].name, effect: "merged" });
   if (spelt.length === 1) return timesSaid(name, lines) > timesSaid(spelt[0].name, lines) ? { to: name, rename: { from: spelt[0].name } } : { to: spelt[0].name };
   if (role || p.relationship || p.label || p.home === "visits" || typeof p.age === "number") return { new: true };
   return { ask: whoAsk(name) };
@@ -1069,7 +1073,8 @@ export function saysNoEggs(line: string): boolean {
 }
 
 export type Checked = { read: SetupRead; dropped: string[]; asks: string[]; noted: string[]; lint: ReadDish[]; slotDays: Map<string, Weekday[]>;
-  /** The rules kept as notes for a field they lack (H6): re-read once. */ incomplete: Incomplete[] };
+  /** The rules kept as notes for a field they lack (H6): re-read once. */ incomplete: Incomplete[];
+  /** The drops a measured rule recorded itself (ruleImpact). */ ruled: string[] };
 
 /** Whether a note's words are the cook's own limit or words about the cook (its words hold the cook's limit, or the other way round). */
 function aboutTheCook(quote: string, cook: SetupRead["cook"]): boolean {
@@ -1081,7 +1086,9 @@ function aboutTheCook(quote: string, cook: SetupRead["cook"]): boolean {
 
 /** The read made safe to store: what the family did not say is dropped, unknown names are asked, slots resolved. */
 export function checkRead(read: SetupRead, ctx: { household: Household; said: string[]; sentences?: string[]; oftenFailed?: boolean }): Checked {
-  const dropped: string[] = [], asks: string[] = [], noted: string[] = [], lint: ReadDish[] = [], incomplete: Incomplete[] = [];
+  const dropped: string[] = [], asks: string[] = [], noted: string[] = [], lint: ReadDish[] = [], incomplete: Incomplete[] = [], ruledOut: string[] = [];
+  /** A drop by one of the rules measured on its own (ruleImpact): said once by its id, never again as a generic drop. */
+  const ruled = (rule: string, quote: string, before: unknown, line: string) => { dropped.push(line); ruledOut.push(line); ruleImpact({ stage: "setup", rule, quote, before, after: null, effect: "dropped" }); };
   const people = ctx.household.people, said = ctx.said;
   // A household word ("the family", "everyone") is the whole house: never a person to ask about; a relation's word ("kid") is
   // no name to ask about either (owner, 29 Nov).
@@ -1108,7 +1115,7 @@ export function checkRead(read: SetupRead, ctx: { household: Household; said: st
     if (!saidByFamily(s.quote, said)) { dropped.push(`the ${s.name} ("${s.quote}"): not something the family said`); continue; }
     // A box of someone not known yet waits for who they are (the one confirm), never a box of no one (manual test, 30 Nov).
     const owner = /^(.+?)['’]s\s/.exec(s.name)?.[1];
-    if (owner && !isHouseWord(owner) && !personOf(owner, people)) { ask(owner); dropped.push(`the ${s.name}: ${owner} is not someone known yet`); continue; }
+    if (owner && !isHouseWord(owner) && !personOf(owner, people)) { ask(owner); ruled("setup.boxOfUnknown", s.quote, s.name, `the ${s.name}: ${owner} is not someone known yet`); continue; }
     const usual = uniq(known(s.usual_people));
     let kind: SlotKind = s.kind === "addon" ? "addon" : "custom";
     const addon_of = kind === "addon" ? SLOTS.find((m) => same(m, s.addon_of ?? "")) ?? null : null;
@@ -1203,8 +1210,8 @@ export function checkRead(read: SetupRead, ctx: { household: Household; said: st
     const what = `${r.what}${r.who ? ` for ${r.who}` : ""}${r.items?.length ? ` ${r.items.join(", ")}` : ""} ("${r.quote}")`;
     if (!saidByFamily(r.quote, said)) { dropped.push(`${what}: not something the family said`); continue; }
     // A complaint about the plan is the feedback's to act on, never a standing rule; an avoid of no food says nothing (round 10).
-    if (aboutThePlan(r.quote)) { dropped.push(`${what}: about the plan, not a standing rule`); continue; }
-    if (saysNoFood(r)) { dropped.push(`${what}: no food said`); continue; }
+    if (aboutThePlan(r.quote)) { ruled("ruleScope.aboutThePlan", r.quote, what, `${what}: about the plan, not a standing rule`); continue; }
+    if (saysNoFood(r)) { ruled("ruleScope.saysNoFood", r.quote, what, `${what}: no food said`); continue; }
     if (r.who && isHouseWord(r.who)) r = { ...r, who: null };
     if (r.who) {
       const p = personOf(r.who, people);
@@ -1218,10 +1225,16 @@ export function checkRead(read: SetupRead, ctx: { household: Household; said: st
     const q = plainWords(r.quote);
     const sentence = (ctx.sentences ?? said).find((x) => !!q && plainWords(x).includes(q)) ?? null;
     const scoped = scopedToMeal(r, sentence);
-    if (scoped !== r && scoped.slots?.every((w) => !!slotOf(w))) r = scoped;
+    if (scoped !== r && scoped.slots?.every((w) => !!slotOf(w))) {
+      ruleImpact({ stage: "setup", rule: "ruleScope.scopedToMeal", quote: r.quote, before: { items: r.items, slots: r.slots ?? null }, after: { items: scoped.items, slots: scoped.slots }, effect: "rescoped" });
+      r = scoped;
+    }
     // Kept off the whole table while they are there, when their words say so (ruleScope whileHere), beside their own rule.
     const house = whileHere(r, sentence);
-    if (house && !rules.some((x) => ruleKey(x) === ruleKey(house))) rules.push(house);
+    if (house && !rules.some((x) => ruleKey(x) === ruleKey(house))) {
+      rules.push(house);
+      ruleImpact({ stage: "setup", rule: "ruleScope.whileHere", quote: r.quote, before: { who: r.who }, after: { who: null, when_present: house.when_present }, effect: "added" });
+    }
     if (r.slots) {
       // A rule said of a box that takes the family's meal holds at that meal.
       const found = r.slots.map((w) => slotOf(w) ?? following.find((x) => same(x.name, w))?.instead_of ?? null);
@@ -1479,7 +1492,7 @@ export function checkRead(read: SetupRead, ctx: { household: Household; said: st
     dropped.push(...c.dropped);
     return c.meals;
   });
-  return { read: { ...read, slots, rules: rules.map(typed), library, meals: shaped, cook, family_cooks, weekday_lunch, lunch_unclear, unplaced, links, followed }, dropped, asks, noted, lint, slotDays, incomplete };
+  return { read: { ...read, slots, rules: rules.map(typed), library, meals: shaped, cook, family_cooks, weekday_lunch, lunch_unclear, unplaced, links, followed }, dropped, asks, noted, lint, slotDays, incomplete, ruled: ruledOut };
 }
 
 /** The catalog kinds of a meal's food as read: its meals' parts and its library dishes (null for a word the catalog lacks). */
@@ -2657,7 +2670,11 @@ export function writeKinds(tx: Db, plan: KindsPlan, placed: Map<string, Place>, 
       return d?.place?.kind && !d.swap && norm(d.place.kind) === norm(kind) && !isCategory(d.place) ? d.name : null;
     });
     const read = (plan.meals ?? []).filter((m) => same(m.slot, slot.name) && !swapMeal(m) && !unplaced(m));
-    const added = read.filter((m) => !m.sideOf).map(toTemplate).map((t) => (planOut ? planDayOnly(t) : t));
+    const added = read.filter((m) => !m.sideOf).map(toTemplate).map((t) => {
+      const u = planOut ? planDayOnly(t) : t;
+      if (u !== t) ruleImpact({ stage: "setup", rule: "mealRead.planDayOnly", quote: t.said ?? "", before: { slot: slot.name, days: t.days }, after: { slot: slot.name, days: null }, effect: "rescoped" });
+      return u;
+    });
     const links = (state0.links ?? []).filter((l) => same(l.slot, slot.name)).flatMap((l): MealLink[] => {
       const r = linkKind(tx, l);
       if (r === undefined) { opts.log(`kinds: ${slot.name}: the link to ${l.from} ("${l.words}") names no kind of it`); return []; }
@@ -2667,9 +2684,10 @@ export function writeKinds(tx: Db, plan: KindsPlan, placed: Map<string, Place>, 
     for (const c of dishes.filter((x) => isCategory(x.place))) removeLibrary(tx, c.name, slot.name, by, changes);
     // A correction's meals take the place of the saved ones they correct (B1); words that only add keep them all. A side said
     // of one dish goes on that dish's plates (owner, 29 Nov: garlic bread with pasta, never a dinner of its own).
-    const told = read.filter((m) => m.sideOf).reduce((ts, m) => sideOn(ts, toTemplate(m), m.sideOf!),
-      addTemplates(plan.first ? [] : correctedAway(unlinked(slot.templates ?? []), added, plan.fresh ?? []), added));
-    const templates = withLinks(withCompanions(wholePlates([...told, ...strayTemplates(dishes, told, mealOf(slot))])), links);
+    const kept = plan.first ? [] : unlinked(slot.templates ?? []), notCorrected = plan.first ? [] : correctedAway(kept, added, plan.fresh ?? []);
+    for (const t of kept.filter((x) => !notCorrected.includes(x))) ruleImpact({ stage: "setup", rule: "mealRead.correctedAway", quote: (plan.fresh ?? []).join(" / "), before: { slot: slot.name, plate: mealLine([t]) }, after: null, effect: "dropped" });
+    const told = read.filter((m) => m.sideOf).reduce((ts, m) => sideOn(ts, toTemplate(m), m.sideOf!), addTemplates(notCorrected, added));
+    const templates = withLinks(shapedPlates([...told, ...strayTemplates(dishes, told, mealOf(slot))], slot.name, "setup"), links);
     if (!templates.length && slot.templates === null) continue;
     try {
       upsertSlot(tx, { name: slot.name, templates }, by, changes);
@@ -2686,6 +2704,17 @@ export function writeKinds(tx: Db, plan: KindsPlan, placed: Map<string, Place>, 
     updated_at: new Date().toISOString(), updated_by: by }).where(eq(house.id, h.id)).run();
   changes.push(["house", h.id, "update", by]);
   return { meals, changed, cuisines, asks };
+}
+
+/** A meal's plates made whole (mealRead wholePlates, withCompanions), each change they make recorded (ruleImpact). */
+export function shapedPlates(templates: MealTemplate[], slot: string, stage: string): MealTemplate[] {
+  const split = wholePlates(templates);
+  if (split.length !== templates.length || split.some((t, i) => t !== templates[i]))
+    for (const t of templates.filter((x) => !split.includes(x))) ruleImpact({ stage, rule: "mealRead.wholePlates", quote: t.said ?? "", before: { slot, plate: mealLine([t]) },
+      after: { slot, plates: split.filter((x) => !templates.includes(x)).map((x) => mealLine([x])) }, effect: "split" });
+  const full = withCompanions(split);
+  full.forEach((t, i) => { if (t !== split[i]) ruleImpact({ stage, rule: "mealRead.withCompanions", quote: t.said ?? "", before: { slot, plate: mealLine([split[i]]) }, after: { slot, plate: mealLine([t]) }, effect: "added" }); });
+  return full;
 }
 
 /** The meals a meal's whole dish is in by itself. */
@@ -2865,6 +2894,7 @@ export async function applySetup(deps: { db: Db; emit: Emit; model: ModelCall; p
   // A name a voice note spelt otherwise ("Ivani" for Evaani) is that person in this read too: their meals, rules and boxes by
   // their name, never a box of a second person (manual test, 30 Nov).
   const spellings = respelt(read, household);
+  for (const [a, b] of Object.entries(spellings)) ruleImpact({ stage: "setup", rule: "setup.respelt", quote: a, before: a, after: b, effect: "renamed" });
   if (Object.keys(spellings).length) { log(`people: ${Object.entries(spellings).map(([a, b]) => `${a} is ${b}`).join(", ")}`); read = renameInRead(read, spellings); }
 
   // 2. The checks, and the lint's one re-read.
@@ -2972,14 +3002,15 @@ export async function applySetup(deps: { db: Db; emit: Emit; model: ModelCall; p
       const n = checked.read.rules.find((g) => g.what === "note" && g.quote === x.quote);
       // How often they said already in another sentence ("millets, hmm, maybe like twice a week?"): theirs, never asked (C4).
       const said = weeklyCountIn(sentences, x.foods);
-      if (said) { if (n && !n.frequency) n.frequency = said; log(`rules: ${x.foods.join(", ")}: ${said}, as they said`); continue; }
+      if (said) { ruleImpact({ stage: "setup", rule: "setup.weeklyCountIn", quote: x.quote, before: howOftenAsk(x.quote, x.foods, n?.who ?? null), after: said, effect: "changed" });
+        if (n && !n.frequency) n.frequency = said; log(`rules: ${x.foods.join(", ")}: ${said}, as they said`); continue; }
       const ask = howOftenAsk(x.quote, x.foods, n?.who ?? null);
       if (!checked.asks.includes(ask) && !answeredIn(ask, deps.transcript)) checked.asks.push(ask);
     }
   }
   for (const a of gaps.flatMap((v) => (v.ask ? [v.ask] : []))) if (!checked.asks.includes(a)) checked.asks.push(a);
   noted.push(...checked.noted);
-  for (const d of checked.dropped) log(`dropped: ${d}`);
+  for (const d of checked.dropped) { log(`dropped: ${d}`); if (!checked.ruled.includes(d)) ruleImpact({ stage: "setup", rule: "setup.checkRead", quote: d, before: d, after: null, effect: "dropped" }); }
   await lintReread(deps.model, checked.lint, replies, until - (deps.containsReserveMs ?? CONTAINS_RESERVE_MS), log, { said: sentences, slotDays: checked.slotDays, dropped: checked.dropped, library: checked.read.library });
 
   // 3. The diff: a first setup takes all of it; a correction only what its new replies said.
@@ -2994,7 +3025,10 @@ export async function applySetup(deps: { db: Db; emit: Emit; model: ModelCall; p
   // will not plan a meal it knows no dish for.
   // Only when no reader placed any food of theirs: a meal the meals read wrote ("roti sabzi, dal with it") is dishes read (manual
   // test, 30 Nov: a dishes read that failed made "I couldn't read your dishes" after the meals were all read).
-  if (noDishesRead(checked.read, saved) && talksOfMeals(fresh)) checked.asks.push(DISHES_ASK);
+  if (noDishesRead(checked.read, saved)) {
+    if (talksOfMeals(fresh)) checked.asks.push(DISHES_ASK);
+    else ruleImpact({ stage: "setup", rule: "setup.talksOfMeals", quote: fresh.join(" / "), before: DISHES_ASK, after: null, effect: "dropped" });
+  } else if (!checked.read.library.length && !saved.library.length) ruleImpact({ stage: "setup", rule: "setup.noDishesRead", quote: fresh.join(" / "), before: DISHES_ASK, after: null, effect: "dropped" });
   ops.state.asked = asked;
   for (const d of ops.discarded) log(`not in the new replies, not changed: ${d}`);
   commit(deps.db, deps.emit, (tx, changes) => writeOps(tx, ops, { first, household, replies: replies.map(plainWords) }, by, changes));

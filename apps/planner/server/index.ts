@@ -1,5 +1,6 @@
 import { createFlockApp } from "@flock/app-sdk";
 import { mountKit } from "@flock/app-kit";
+import { configureRuleImpact } from "./ruleImpact";
 import { agentOps } from "./agentOps";
 import * as schema from "./db/schema";
 import { OLD_TABLES, PRIVATE_TABLES, SETTINGS } from "./db/constants";
@@ -31,6 +32,8 @@ import { mountScoreRoute } from "./score/scorePlan";
 // The app's operations for its agent (agentOps.ts): Flock relays the agent's calls to them.
 const flock = createFlockApp({ ops: agentOps(() => flock.hono) });
 // Meal Planner 2.0's tables are kept as they are beside the new ones, so an upgrade is never a destructive change.
+// The code rules' changes, measured (ruleImpact.ts): kept in the app's own data dir, never sent anywhere.
+configureRuleImpact({ dataDir: flock.env.dataDir ?? null });
 const kit = await mountKit(flock, { schema, settings: SETTINGS, keepTables: OLD_TABLES, privateTables: PRIVATE_TABLES, routines });
 
 // An install upgraded from 2.0 has its family as profile text only: it is carried over for the agent to structure (gate.ts).

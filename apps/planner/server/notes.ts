@@ -4,6 +4,7 @@ import { NOTE_FILLER_TAILS, NOTE_FILLER_WORDS, NOTE_LEAD, NOTE_NEEDS, NOTE_SHORT
 import { foodWordsIn, targetText } from "./targets";
 import { CATALOG, matchDish } from "./kinds";
 import type { Rule } from "./slotStore";
+import { ruleImpact } from "./ruleImpact";
 
 /** A note's words with the family's filler left out ("less spicy obviously": "less spicy"; "more ghee and all that": "more ghee"),
  *  and the way their sentence begins ("we generally put a little bit of extra ghee on her chapati": "a little extra ghee on her
@@ -89,6 +90,15 @@ export function servedOn(quote: string): string[] {
   return word && matchDish(word)?.item ? [word] : [];
 }
 
+/** A family's note part made short and spelt right, each change recorded (ruleImpact). */
+function measured(text: string): string {
+  const short = compactNote(text);
+  if (short !== text) ruleImpact({ stage: "notes", rule: "notes.compactNote", quote: text, before: text, after: short, effect: "changed" });
+  const right = speltRight(short);
+  if (right !== short) ruleImpact({ stage: "notes", rule: "notes.speltRight", quote: short, before: short, after: right, effect: "changed" });
+  return right;
+}
+
 /** Is a note one person's portion on their plate, an amount of a food said with it ("a little extra ghee on her chapati",
  *  "two phulkas"): no dish to plan, never a question. */
 export const portionNote = (words: string): boolean => needsOf({ what: "note", hard: false, who: null, slots: null, items: null, targets: null, quote: words } as Rule).some((n) => n.foods.length > 0);
@@ -121,7 +131,7 @@ const needOf = (text: string): string | null => noteNeeds(text)[0] ?? HINTS.find
 /** A note's parts: a profile's note by its plate hints, the family's by its commas; a family sentence too long for a note is none. */
 function partsOf(r: Rule): NotePart[] {
   let text = unnamed(r);
-  if (!r.source) return text.split(/\s+/).length > NOTE_WORDS_MAX ? [] : text.split(/\s*[,;]\s*/).map((t) => speltRight(compactNote(noteText(t)))).filter(Boolean)
+  if (!r.source) return text.split(/\s+/).length > NOTE_WORDS_MAX ? [] : text.split(/\s*[,;]\s*/).map((t) => measured(noteText(t))).filter(Boolean)
     .map((t) => ({ text: t, need: needOf(t), own: true }));
   // The longest hint first (one may hold another), said in the order the note has them.
   const out: (NotePart & { at: number })[] = [];
@@ -184,7 +194,8 @@ const single = (w: string) => (w.endsWith("s") && w.length > 3 ? w.slice(0, -1) 
 function needsOf(r: Rule): MealNeed[] {
   const items = r.items?.length ? r.items : (r.targets ?? []).map(targetText);
   if (r.what === "avoid" && items.length) return [{ text: `no ${items.join(", ")}`, foods: items.flatMap(wordsOf).map(single), hard: true }];
-  const words = speltRight(noteText(unnamed(r)));
+  const plainNote = noteText(unnamed(r)), words = speltRight(plainNote);
+  if (words !== plainNote) ruleImpact({ stage: "notes", rule: "notes.speltRight", quote: plainNote, before: plainNote, after: words, effect: "changed" });
   // A serving tweak on one dish is said whole, in a few words ("a little extra ghee on her chapati").
   if (servedOn(words).length && words.split(/\s+/).length <= SERVED_WORDS_MAX) return [{ text: words, foods: foodWordsIn(words).map(single), hard: false }];
   const about = new Set([...foodWordsIn(words), ...NOTE_NEEDS.flatMap((n) => n.words), ...(r.slots ?? []).flatMap(wordsOf)]);

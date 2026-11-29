@@ -23,7 +23,7 @@ import { addDays, mondayOf, todayStr, weekdayLong, weekdayOf } from "./dates";
 import { getHouse, isObject, list, refuse, writeRoutes, type Db, type Emit } from "./family";
 import { READ_MAX_TOKENS, type ModelCall, type ModelRequest, type ModelResult, type ModelTask } from "./model";
 import { namedIn, placePerson, plainWords, renamePlaceholder, ruleSaid, sameNameSpelt, WHO_ASK, whoAsked, withNamed } from "./setup";
-import { done, firstPlanDay, readSnapshot, setupStatus, FIRST_PLAN_DAYS, type Missing } from "./setupStatus";
+import { done, firstPlanFrom, readSnapshot, setupStatus, FIRST_PLAN_DAYS, type Missing } from "./setupStatus";
 import { addRule, commit, getSlot, removeRule, removeSlot, renameSlot, updateRule, listLibrary, listRules, listSlotDays, listSlots, upsertLibrary, upsertSlot, type Change, type LibraryDish, type Rule, type Slot, type SlotDay } from "./slotStore";
 import { catalogKind, isItemsPart, isKindPart, matchDish, norm, suggestable, type MealTemplate, type TemplatePart } from "./kinds";
 import { dishKey } from "./dishText";
@@ -33,6 +33,7 @@ import { PORTION_WORDS, syncAges, changedFields, checkProfile, getProfile, HOUSE
   stayDates, visitsIn, type DietProfile, type Said } from "./profiles";
 import { resolveTargets, type RuleTarget } from "./targets";
 import { meaningOf, saysNoFood, visitOf } from "./ruleScope";
+import { ruleImpact } from "./ruleImpact";
 import { MEAL_WAY } from "./mealRead";
 import { replan, staleSlotDays, type ChangeDeps, type Replanned } from "./changes";
 import { applyMealChanges, isMealChange, recordFeedback, replanDays, swappedPlate } from "./feedback";
@@ -405,7 +406,7 @@ const RELATIONS = ["wife", "husband", "daughter", "son", "mother", "father", "mo
  *  spelling, a placeholder of that relation) or saved once. Nothing when the reply says it was no one or does not name them. */
 export function answerWho(tx: Db, asked: string, lines: string[], by: string, changes: Change[]): string | null {
   const text = lines.map(plainWords).join(" . ");
-  if (NO_ONE.test(text)) return null;
+  if (NO_ONE.test(text)) { ruleImpact({ stage: "update", rule: "update.answerWho", quote: lines.join(" / "), before: asked, after: null, effect: "dropped" }); return null; }
   const words = lines.join(" ").split(/[^\p{L}]+/u).filter(Boolean);
   const rel = RELATIONS.find((r) => new RegExp(`\\b(?:my|our|his|her|their) ${r}\\b`).test(text)) ?? null;
   // Their spelling when the reply has one ("it's Krithika"), else the name as asked when they say who it is ("she's my wife").
@@ -413,9 +414,17 @@ export function answerWho(tx: Db, asked: string, lines: string[], by: string, ch
   if (!name) return null;
   const spelt = name.charAt(0).toUpperCase() + name.slice(1);
   const r = placePerson(tx, { name: spelt, relationship: rel }, lines);
-  if ("to" in r) { if (r.rename) renamePlaceholder(tx, r.rename.from, r.to, by, changes); if (!same(r.to, asked) && listPeopleBrief(tx).some((p) => same(p.name, asked))) renamePlaceholder(tx, asked, r.to, by, changes); return r.to; }
+  const quote = lines.join(" / ");
+  if ("to" in r) {
+    if (r.rename) renamePlaceholder(tx, r.rename.from, r.to, by, changes);
+    if (!same(r.to, asked) && listPeopleBrief(tx).some((p) => same(p.name, asked))) renamePlaceholder(tx, asked, r.to, by, changes);
+    ruleImpact({ stage: "update", rule: "update.answerWho", quote, before: asked, after: r.rename ? `${r.rename.from} is ${r.to}` : r.to, effect: "merged" });
+    return r.to;
+  }
   if ("none" in r) return null;
-  return savePerson(tx, { name: spelt, home: "usually", ...(rel ? { relationship: rel } : {}) }, by, changes);
+  const saved = savePerson(tx, { name: spelt, home: "usually", ...(rel ? { relationship: rel } : {}) }, by, changes);
+  ruleImpact({ stage: "update", rule: "update.answerWho", quote, before: asked, after: { name: saved, relationship: rel }, effect: "added" });
+  return saved;
 }
 
 /** The family's rules as one meaning each (round 10): an avoid of no food goes ("We are vegetarian but we eat eggs" read as
@@ -430,8 +439,8 @@ export function tidyBoxes(tx: Db, by: string, changes: Change[]): void {
     const m = /^(.+?)['’]s\s+(.+)$/.exec(s.name);
     if (!m || people.some((p) => same(p, m[1])) || isHouseWord(m[1])) continue;
     const near = people.filter((p) => sameNameSpelt(p, m[1]));
-    if (near.length === 1) renameSlot(tx, s.name, `${near[0]}'s ${m[2]}`, by, changes);
-    else removeSlot(tx, s.name, by, changes);
+    if (near.length === 1) { renameSlot(tx, s.name, `${near[0]}'s ${m[2]}`, by, changes); ruleImpact({ stage: "update", rule: "update.tidyBoxes", quote: s.name, before: s.name, after: `${near[0]}'s ${m[2]}`, effect: "renamed" }); }
+    else { removeSlot(tx, s.name, by, changes); ruleImpact({ stage: "update", rule: "update.tidyBoxes", quote: s.name, before: s.name, after: null, effect: "dropped" }); }
   }
 }
 
@@ -439,14 +448,14 @@ export function tidyRules(tx: Db, by: string, changes: Change[], today: string):
   let gone = 0;
   const stays = listStays(tx).filter((x) => x.to >= today);
   for (const r of listRules(tx).filter((x) => !x.source)) {
-    if (saysNoFood(r)) { removeRule(tx, r.id, by, changes); gone++; continue; }
+    if (saysNoFood(r)) { removeRule(tx, r.id, by, changes); gone++; ruleImpact({ stage: "update", rule: "ruleScope.saysNoFood", quote: r.quote, before: ruleSaid(r), after: null, effect: "dropped" }); continue; }
     const visit = visitOf(r, stays);
-    if (visit) updateRule(tx, r.id, { when_present: visit }, by, changes);
+    if (visit) { updateRule(tx, r.id, { when_present: visit }, by, changes); ruleImpact({ stage: "update", rule: "ruleScope.visitOf", quote: r.quote, before: { when_present: null }, after: { when_present: visit }, effect: "rescoped" }); }
   }
   const seen = new Set<string>();
   for (const r of listRules(tx).filter((x) => !x.source)) {
     const k = meaningOf(r);
-    if (seen.has(k)) { removeRule(tx, r.id, by, changes); gone++; } else seen.add(k);
+    if (seen.has(k)) { removeRule(tx, r.id, by, changes); gone++; ruleImpact({ stage: "update", rule: "ruleScope.meaningOf", quote: r.quote, before: ruleSaid(r), after: "one rule of that meaning", effect: "merged" }); } else seen.add(k);
   }
   return gone;
 }
@@ -558,6 +567,8 @@ async function replanChanged(deps: UpdateDeps, today: string, was: Before): Prom
   const kindOf = kindOfIn(listLibrary(db)), slotsNow = listSlots(db);
   const fitsNow = (d: SlotDay) => (slotsNow.find((s) => same(s.name, d.slot))?.templates ?? []).some((t) => plateHolds(d.dishes.map((x) => x.dish), t, kindOf));
   const slotMeals = open.filter((d) => changedSlots.some((s) => same(s, d.slot)) && !(d.dishes.length && fitsNow(d)));
+  for (const d of open.filter((x) => changedSlots.some((s) => same(s, x.slot)) && !slotMeals.includes(x)))
+    ruleImpact({ stage: "update", rule: "update.plateHolds", quote: `${d.date} ${d.slot}`, before: "planned again", after: "kept as it was", effect: "dropped" });
   // A meal that has plates only now (a school box first known after the plan, B2) is planned on the days already planned that it
   // is on, never only from the next plan.
   const plannedDates = uniq(listSlotDays(db, { from: today }).map((d) => d.date!));
@@ -720,6 +731,8 @@ export async function runUpdate(deps: UpdateDeps, b: Record<string, unknown>, by
   commit(db, deps.emit, (tx, ch) => { narrowNevers(tx, by, ch); tidyRules(tx, by, ch, today); tidyBoxes(tx, by, ch); });
   const rolesGiven = rolesOfRead(isObject(profile.json) ? profile.json.roles : null, listPeopleBrief(db).map((p) => p.name));
   const rolesRead = rolesGiven ? rolesSaidIn(rolesGiven, release.filter((l) => !l.q).map((l) => ({ who: l.who, text: l.text }))) : null;
+  if (rolesGiven && JSON.stringify(rolesGiven) !== JSON.stringify(rolesRead ?? {}))
+    ruleImpact({ stage: "update", rule: "roles.rolesSaidIn", quote: release.filter((l) => !l.q).map((l) => l.text).join(" / "), before: rolesGiven, after: rolesRead, effect: "dropped" });
   const rolesLine = rolesRead ? rolesSaid(commit(db, deps.emit, (tx, ch) => saveRoles(tx, rolesRead, by, ch))) : "";
   // How the plan should feel (design 07): the household's score profile, each change a checked step logged with their words.
   const styleLines = applyProfileChanges(db, deps.emit, readPlanStyle(isObject(profile.json) ? profile.json.plan_style : null, listSlots(db), known), by).map(styleSaid);
@@ -845,7 +858,14 @@ export function sideFor(db: Db, day: SlotDay, choices: string[], cuisines: strin
  *  plate said (two foods or more): that plate, one dish for each food said, the plate's own dish of that kind kept where it has
  *  one (its Toor dal is the "dal"; one dal means one dal), and its dishes of kinds not said kept as they are. A category word is
  *  always a named dish. */
-export function swapPlate(db: Db, day: SlotDay, out: string, into: string[], cuisines: string[]): string[] {
+export function swapPlate(db: Db, day: SlotDay, out: string, into: string[], cuisines: string[], said = ""): string[] {
+  const made = swapPlateOf(db, day, out, into, cuisines);
+  // What the plain swap would have made (the words as dishes in place of the one swapped): recorded when the rules changed it.
+  const plain = swappedPlate(day.dishes.map((x) => x.dish), out, into.map((w) => foodWord(w)).filter(Boolean).map((w) => w.charAt(0).toUpperCase() + w.slice(1)));
+  if (JSON.stringify(plain) !== JSON.stringify(made)) ruleImpact({ stage: "feedback", rule: "update.swapPlate", quote: said || into.join(", "), before: plain, after: made, effect: "changed" });
+  return made;
+}
+function swapPlateOf(db: Db, day: SlotDay, out: string, into: string[], cuisines: string[]): string[] {
   const plate = day.dishes.map((x) => x.dish), rest = plate.filter((d) => dishKey(d) !== dishKey(out));
   const words = into.map(foodWord).filter(Boolean), kindOf = kindOfIn(listLibrary(db));
   const ofKind = (dish: string, kind: string) => same(kindOf(dish).kind ?? "", kind);
@@ -942,9 +962,9 @@ export async function runFeedback(deps: UpdateDeps, b: Record<string, unknown>, 
     const into = swapDishes(x.to);
     // A whole plate said as the meal's way ("just do chapati with dal and a sabji, keep it consistent with the rest of the week")
     // is also how that meal is plated: read as the meal's plate (A1). A swap of one day ("sambar and rice on Saturday") is not.
-    if (into.length > 1 && MEAL_WAY.test(plainWords(said))) prefs.push(said);
+    if (into.length > 1 && MEAL_WAY.test(plainWords(said))) { prefs.push(said); ruleImpact({ stage: "feedback", rule: "mealRead.MEAL_WAY", quote: said, before: "this day's swap", after: "also the meal's plate", effect: "added" }); }
     const res = into.length
-      ? await post("/api/slot-days", { date, slot: day.slot, dishes: swapPlate(deps.db, day, dish, into, houseCuisines(deps.db)) })
+      ? await post("/api/slot-days", { date, slot: day.slot, dishes: swapPlate(deps.db, day, dish, into, houseCuisines(deps.db), said) })
       : await post("/api/slot-days/feedback", { date, slot: day.slot, dish, answer: "swap", ...(who ? { who } : {}), quote: said });
     if (!res.ok) { unplaced(said); continue; }
     replanned.push({ date, slot: day.slot });
@@ -978,6 +998,7 @@ export async function runFeedback(deps: UpdateDeps, b: Record<string, unknown>, 
   const planSaid: string | null = redo && plan?.ok ? str(plan.body?.message) || null : null;
   for (const t of asked) {
     const now = dayOf(t.date, t.slot, "");
+    if (now && plateKey(now) === t.was) ruleImpact({ stage: "feedback", rule: "update.couldNotChange", quote: `${t.date} ${t.slot}`, before: "said as changed", after: "said as not changed", effect: "added" });
     if (now && plateKey(now) === t.was) confirm.push(`I couldn't change ${weekdayLong(t.date)} ${/^(Breakfast|Lunch|Dinner)$/.test(t.slot) ? t.slot.toLowerCase() : t.slot} yet. What would you like there instead?`);
   }
   patchUpdateState(deps.db, getHouse(deps.db).id, (now) => ({ ...now, feedback_rounds: (now.feedback_rounds ?? 0) + 1 }), by);
@@ -1024,7 +1045,7 @@ export function mountUpdateRoutes(hono: Hono<any>, deps: Omit<UpdateDeps, "hono"
   write("/api/setup/feedback", async (b, by, c) => ({ body: sent(await runFeedback(d, b, by, forwarded(c))) }));
   // plan { from?, days? }: the first plan of the setup, 3 days from tomorrow (today when the day has barely begun) unless said.
   write("/api/setup/plan", async (b, _by, c) => {
-    const from = b.from === undefined ? firstPlanDay(todayStr(d.now()), d.now()) : str(b.from);
+    const from = b.from === undefined ? firstPlanFrom(todayStr(d.now()), d.now()) : str(b.from);
     const days = b.days === undefined ? FIRST_PLAN_DAYS : b.days;
     const res = await hono.request("/api/plan", { method: "POST", headers: { "Content-Type": "application/json", ...forwarded(c) }, body: JSON.stringify({ from, days }) });
     const body = await res.json().catch(() => null) as any;

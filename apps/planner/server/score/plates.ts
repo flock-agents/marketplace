@@ -10,6 +10,7 @@ import type { PlateShape } from "./profile";
 import type { DishView, EaterView, Meal, MealView, Measure } from "./types";
 import { roleOfKind } from "./views";
 import { mealCategory } from "./window";
+import { ruleImpact } from "../ruleImpact";
 
 type PlateDish = Pick<DishView, "kind" | "role">;
 const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
@@ -31,7 +32,10 @@ function onOtherStaple(s: PlateShape, plate: PlateDish[]): boolean {
   // A whole dish that is the meal by itself (pav bhaji, idli with sambar: manual test 30 Nov, "Yogesh: no dal") is another
   // way of having it too: the roti-sabzi plate's dal is that plate's.
   if (s.who) return false;
-  if (!s.kind && plate.some((d) => d.role === "complete") && !staples.some((n) => plate.some((d) => keeps(n, d)))) return true;
+  if (!s.kind && plate.some((d) => d.role === "complete") && !staples.some((n) => plate.some((d) => keeps(n, d)))) {
+    if (shapeLacks(s, plate)) ruleImpact({ stage: "score", rule: "plates.wholeDishPlate", quote: plate.map((d) => d.kind).join(", "), before: shapeLacks(s, plate), after: null, effect: "dropped" });
+    return true;
+  }
   return staples.length > 0 && plate.some((d) => d.role === "staple") && !staples.some((n) => plate.some((d) => keeps(n, d)));
 }
 

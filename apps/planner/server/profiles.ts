@@ -12,6 +12,7 @@ import { resolveTarget, resolveTargets, type RuleTarget } from "./targets";
 import { addRule, listRules, listSlots, renameSlot, updateRule, upsertSlot, wordRe, type Change, type RuleInput } from "./slotStore";
 import { WEEKDAYS, type Weekday } from "./dates";
 import type { Db } from "./family";
+import { ruleImpact } from "./ruleImpact";
 
 export type Said = { quote: string; said_by?: string | null; said_at: string; source: SaidSource; confirmed: boolean; history?: Omit<Said, "history">[] };
 export type Allergy = { tag: string; severity: AllergySeverity };
@@ -160,7 +161,8 @@ export function setNever(tx: Db, who: string, never: string[], by: string, chang
 export function savePerson(tx: Db, p: { name: string; label?: string | null; home?: "usually" | "visits"; relationship?: string | null; group?: string | null; age?: number | null; said?: Said | null },
   by: string, changes: Change[]): string | null {
   // Flock's label for someone not yet named ("kid", "spouse") is no one's name: the person it is has their own.
-  if (!p.name.trim() || isHouseWord(p.name) || isOnePersonLabel(p.name)) return null;
+  if (!p.name.trim() || isHouseWord(p.name)) return null;
+  if (isOnePersonLabel(p.name)) { ruleImpact({ stage: "people", rule: "profiles.isOnePersonLabel", quote: p.name, before: p.name, after: null, effect: "dropped" }); return null; }
   const all = tx.select().from(people_t).all();
   const had = all.find((x) => same(x.name, p.name) || (!!x.label && same(x.label, p.name)) || (!!p.label && (same(x.name, p.label) || (!!x.label && same(x.label, p.label)))));
   const set = Object.fromEntries(Object.entries({ label: p.label, relationship: p.relationship, group: p.group, age: p.age,

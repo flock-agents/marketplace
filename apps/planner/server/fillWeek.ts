@@ -39,6 +39,7 @@ import { canonTag, factsOf, frequencyRange, guestForbids, guestsCan, isDropped, 
   readFor, ruleUnknowns, slotFacts, swapsAt, weekSlots, withParents, OWN_SHARE, type DishFacts, type Unknown, type Week } from "./planChecks";
 import type { DishPlace } from "./targets";
 import { madeWhenOut, presentAt, ruleHolds, slotDayKey, type PlanDay } from "./planDays";
+import { ruleImpact } from "./ruleImpact";
 import type { HistoryRow, LibraryDish, Rule, Slot } from "./slotStore";
 
 /** One dish on a filled plate. `new`: a brand-new variant (the family never had it). `for_people`: only for these people (a swap's
@@ -940,7 +941,7 @@ export function fillWeek(input: FillInput): FillResult {
     for (const d of mine) {
       const k = slotDayKey(d.date, s.name);
       if (tplOf.has(k)) continue;
-      if (!addonOn.has(d.date)) { spareAddon.add(k); continue; }
+      if (!addonOn.has(d.date)) { spareAddon.add(k); ruleImpact({ stage: "plan", rule: "fillWeek.addonShare", quote: `${d.date} ${s.name}`, before: "its own dish", after: null, effect: "dropped" }); continue; }
       let cand = ts.map((_, i) => i).filter((i) => left[i] > 0 && allowed(i, d.date));
       if (!cand.length) cand = ts.map((_, i) => i).filter((i) => allowed(i, d.date) && !pinnedOnly[i]);
       if (!cand.length) cand = ts.map((_, i) => i).filter((i) => left[i] > 0 && onDay(ts[i], d.date));
@@ -1219,7 +1220,8 @@ export function fillWeek(input: FillInput): FillResult {
     const k = slotDayKey(d.date, s.name);
     let ti = tplOf.get(k);
     // A spare day of a now-and-then add-on: its own dish only when the family's meal cannot feed its person.
-    if (ti === undefined && spareAddon.has(k) && !mainFedHere(s, d)) { ti = (s.templates ?? []).findIndex((t) => onDay(t, d.date)); if (ti < 0) ti = undefined; else tplOf.set(k, ti); }
+    if (ti === undefined && spareAddon.has(k) && !mainFedHere(s, d)) {
+      ruleImpact({ stage: "plan", rule: "fillWeek.mainFedHere", quote: `${d.date} ${s.name}`, before: null, after: "its own dish (the family's meal cannot feed them)", effect: "added" }); ti = (s.templates ?? []).findIndex((t) => onDay(t, d.date)); if (ti < 0) ti = undefined; else tplOf.set(k, ti); }
     const plate: Plate = [];
     const people = d.people;
     // The people fed at their own add-on that day are not fed here.
@@ -1504,7 +1506,10 @@ export function fillWeek(input: FillInput): FillResult {
     /** A person's goals a side keeps, and the sides that keep one for them (light ones for a light eater: goalSidesOf). */
     // A goal their own serving note keeps ("a little extra ghee on her chapati" is more calories) takes no dish to plan.
     const noted = (p: string, g: string) => input.rules.some((r) => r.what === "note" && !r.hard && !!r.who && same(r.who, p) && noteKeepsGoal(g, r.quote, new Set()));
-    const goalsOf = (p: string) => allGoals(p).filter((g) => goalSidesOf(g, allGoals(p)).length && !noted(p, g));
+    const goalsOf = (p: string) => allGoals(p).filter((g) => goalSidesOf(g, allGoals(p)).length && !notedOnce(p, g));
+    const told = new Set<string>();
+    /** A goal kept by the person's note, recorded once a run. */
+    const notedOnce = (p: string, g: string) => { const n = noted(p, g); if (n && !told.has(`${p}|${g}`)) { told.add(`${p}|${g}`); ruleImpact({ stage: "plan", rule: "fillWeek.noteKeepsGoal", quote: p, before: `${g} side dishes`, after: null, effect: "dropped" }); } return n; };
     const sidesOf = (x: { p: string; g: string }) => goalSidesOf(x.g, allGoals(x.p));
     const plateAt = (d: PlanDay) => filled.get(slotDayKey(d.date, d.slot)) ?? [];
     const kept = (g: string, p: string, d: PlanDay) => plateAt(d).some((x) => (!x.for.length || x.for.some((y) => same(y, p))) && keepsGoal(g, x) && !excluded(d, [p], x.name).length);
@@ -1536,7 +1541,9 @@ export function fillWeek(input: FillInput): FillResult {
         .filter((o) => { const fs = kindFoods(o.kind, o.sub); return !fullFoods(fs, d.date) && !foodRepeats(d.date, fs) && (!oneMain(d.slot) || catalogKind(o.kind)?.part !== "main"); })
         // A rich side never comes to a table where someone eats light (C3: four paneer gravies for "high protein, low calorie"):
         // the one who wants more has it in their portion.
-        .filter((o) => !isRichSide(o) || !d.people.some((p) => eatsLight(allGoals(p))))
+        .filter((o) => { const keep = !isRichSide(o) || !d.people.some((p) => eatsLight(allGoals(p)));
+          if (!keep) ruleImpact({ stage: "plan", rule: "factors.isRichSide", quote: `${d.date} ${d.slot}`, before: `${o.kind}${o.sub ? `/${o.sub}` : ""} on the side`, after: null, effect: "dropped" });
+          return keep; })
         .map((o) => ({ ...o, came: came(o) }))
         .sort((a, b) => (b.covers.length - b.came) - (a.covers.length - a.came) || a.came - b.came);
       const plate = plateAt(d);
@@ -1580,7 +1587,12 @@ export const BOX_PLATE_MAX = 2;
  *  has (one when none has it); a box no more dishes than its fullest plate, BOX_PLATE_MAX when that is fewer. The staples
  *  (roti, rice, curd) and a dish for some people only (a swap's, a person's own) are never cut, nor the own dish of those a
  *  dish is not for. The first ones stay. */
-export function withinPlate(plate: readonly FilledDish[], s: Pick<Slot, "kind" | "templates">, placeOf: (name: string) => DishPlace | null | undefined): FilledDish[] {
+export function withinPlate(plate: readonly FilledDish[], s: Pick<Slot, "kind" | "templates">, placeOf: (name: string) => DishPlace | null | undefined, where = ""): FilledDish[] {
+  const kept = platesKept(plate, s, placeOf);
+  if (kept.length < plate.length) ruleImpact({ stage: "plan", rule: "fillWeek.withinPlate", quote: where, before: plate.map((x) => x.name), after: kept.map((x) => x.name), effect: "dropped" });
+  return kept;
+}
+function platesKept(plate: readonly FilledDish[], s: Pick<Slot, "kind" | "templates">, placeOf: (name: string) => DishPlace | null | undefined): FilledDish[] {
   const templates = s.templates ?? [];
   const most = (kind: string) => Math.max(1, ...templates.map((t) => t.parts.filter((p) => isKindPart(p) && norm(p.kind) === kind).length));
   const cooked = (t: MealTemplate) => t.parts.filter((p) => !(isKindPart(p) && catalogKind(p.kind)?.staple)).length;

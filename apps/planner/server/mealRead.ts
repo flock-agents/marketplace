@@ -11,6 +11,7 @@ import { catalogKind, catalogSub, matchDish, norm, isKindPart, type CatalogKind,
 import { HOUSE, listProfiles, type DietProfile } from "./profiles";
 import { noteText } from "./notes";
 import { listRules, listSlots } from "./slotStore";
+import { ruleImpact } from "./ruleImpact";
 
 /** One category of a meal: a catalog kind (and sub-kind) or the family's own word, the dishes they named in it, their words. */
 export type MealPart = { kind: string; sub: string | null; dishes: string[]; words: string };
@@ -118,8 +119,11 @@ export function templateOf(m: ReadMeal, dishOf: DishOf): MealTemplate {
 /** Words that make a meal now and then, whatever else they say ("we usually give him curd rice when he's tired": some days). */
 const OCCASIONAL = /\b(?:sometimes|some days|at times|now and then|once in a while|occasionally|a couple of times|when (?:he|she|they|we|i)(?: is| are|s|re| am|m)? (?:tired|sick|unwell|ill|late|busy|hungry|in a hurry|not well)|if (?:he|she|they|we) (?:is|are|s|re)? ?(?:tired|sick|unwell|late|busy))\b/i;
 /** A "usually" or "daily" said with words of now and then is "sometimes" (C1: Agastya's curd rice came every dinner). */
-export const occasional = (share: MealTemplate["share"], quote: string | null | undefined): MealTemplate["share"] =>
-  (share === "usually" || share === "daily") && OCCASIONAL.test((quote ?? "").replace(/[’']/g, "")) ? "sometimes" : share ?? null;
+export const occasional = (share: MealTemplate["share"], quote: string | null | undefined): MealTemplate["share"] => {
+  if (!((share === "usually" || share === "daily") && OCCASIONAL.test((quote ?? "").replace(/[’']/g, "")))) return share ?? null;
+  ruleImpact({ stage: "setup", rule: "mealRead.occasional", quote: quote ?? "", before: share, after: "sometimes", effect: "changed" });
+  return "sometimes";
+};
 /** How often a meal told only as one day's comes: now and then. */
 export const ONE_DAY_SHARE: Frequency = "rarely";
 

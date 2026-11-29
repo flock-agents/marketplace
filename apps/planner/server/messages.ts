@@ -6,6 +6,7 @@ import { addDays, clockText, dayLabel, weekdayLong, weekdayOf } from "./dates";
 import { dishKey, dishText, lastTimeText } from "./dishText";
 import type { MealView } from "./meals";
 import type { Prep } from "./kinds";
+import { ruleImpact } from "./ruleImpact";
 
 export { dishText } from "./dishText";
 export { clockText } from "./dates";
@@ -229,6 +230,7 @@ const forTheFamily = (u: string): boolean => {
 /** What a plan could not keep, as the family reads it: a few plain sentences (a gap of several days of one meal said once),
  *  the rest counted. Null with none. */
 export function gapsText(unmet: string[]): string | null {
+  for (const u of unmet.filter((x) => !forTheFamily(x))) ruleImpact({ stage: "plan", rule: "messages.forTheFamily", quote: u, before: gapSentence(u), after: null, effect: "dropped" });
   const said = gapsByMeal(unmet.filter(forTheFamily)).map(gapSentence);
   if (!said.length) return null;
   const more = said.length - GAPS_SAID;

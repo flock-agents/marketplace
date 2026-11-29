@@ -1,5 +1,10 @@
 # Changelog
 
+## 4.4.4
+
+- Behind the scenes: the planner keeps a private log of when its own rules change what it read or planned, to check
+  they help. Nothing you see changes.
+
 ## 4.4.3
 
 - New people found together are checked in one question: "who are Kritika and Ivani to you, and are those the right
