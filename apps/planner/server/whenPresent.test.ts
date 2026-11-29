@@ -6,7 +6,8 @@ import { boot } from "./testkit";
 import type { ModelRequest, ModelResult } from "./model";
 import { presentAt, presentFor, ruleHolds } from "./planDays";
 import { ruleBinds } from "./planChecks";
-import { ruleKey, ruleSaid } from "./setup";
+import { ruleSaid } from "./setup";
+import { meaningOf } from "./ruleScope";
 import { commit, listSlotDays, upsertLibrary, upsertSlot, type Rule } from "./slotStore";
 
 const MON = "2026-11-30";
@@ -122,6 +123,6 @@ describe("setup's words for it", () => {
     expect(ruleSaid(r)).toBe("no eggs while Amma and Appa are here");
     expect(ruleSaid({ ...r, when_present: ["Paati"], what: "avoid", items: ["onion_garlic"] })).toBe("no onion garlic while Paati is here");
     expect(ruleSaid(rule({}))).toBe("no eggs");
-    expect(ruleKey(r)).not.toBe(ruleKey(rule({})));
+    expect(meaningOf(r)).not.toBe(meaningOf(rule({})));
   });
 });

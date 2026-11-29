@@ -123,15 +123,15 @@ describe("a person's standing portion practice keeps their goal at every meal it
     return { noted: e.goalsNoted, measure: isPersonFactor(f) ? f.person(view, e, DEFAULT_PROFILE) : null };
   }
   it("her note naming ghee keeps her calories at a poha breakfast, in plain words", () => {
-    expect(goalAt([note("Lalitha: add ghee or paneer", { who: "Lalitha", source: "profile:Lalitha:notes" })], "Breakfast", ["Poha"]))
+    expect(goalAt([note("Lalitha: add ghee or paneer", { who: "Lalitha", source: "profile:Lalitha:notes", keeps: ["high_calorie"] })], "Breakfast", ["Poha"]))
       .toEqual({ noted: ["high_calorie"], measure: { value: 10, reason: "Lalitha: 0 of 1 goals on the plate, 1 by their note" } });
   });
   it("the house's note holds for her too; with no note her plate alone decides", () => {
-    expect(goalAt([note("more butter on the rotis")], "Lunch", ["Chapati", "Aloo sabzi"]).noted).toEqual(["high_calorie"]);
+    expect(goalAt([note("more butter on the rotis", { keeps: ["high_calorie"] })], "Lunch", ["Chapati", "Aloo sabzi"]).noted).toEqual(["high_calorie"]);
     expect(goalAt([], "Breakfast", ["Poha"])).toEqual({ noted: [], measure: { value: 4, reason: "Lalitha: 0 of 1 goals on the plate" } });
   });
   it("only at the meals the note is kept to, and never someone else's note", () => {
-    const lunch = note("Lalitha: ghee with lunch", { who: "Lalitha", slots: ["Lunch"] });
+    const lunch = note("Lalitha: ghee with lunch", { who: "Lalitha", slots: ["Lunch"], keeps: ["high_calorie"] });
     expect(goalAt([lunch], "Lunch", ["Chapati", "Aloo sabzi"]).noted).toEqual(["high_calorie"]);
     expect(goalAt([lunch], "Breakfast", ["Poha"]).noted).toEqual([]);
     expect(goalAt([note("Ravi: add ghee", { who: "Ravi" })], "Breakfast", ["Poha"]).noted).toEqual([]);

@@ -5,19 +5,15 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { clearRuleImpacts, configureRuleImpact, ruleImpact, ruleImpacts } from "./ruleImpact";
 import { boot } from "./testkit";
-import { commit, addRule, upsertSlot, listSlots } from "./slotStore";
-import { savePerson, saveStay } from "./profiles";
-import { tidyBoxes, tidyRules, swapPlate } from "./update";
-import { shapedPlates } from "./setup";
-import { occasional } from "./mealRead";
+import { commit, addRule, upsertSlot } from "./slotStore";
+import { savePerson } from "./profiles";
+import { tidyRules, swapPlate } from "./update";
 import { withinPlate } from "./fillWeek";
-import { standingLines, mealAside } from "./notes";
 import { gapsText } from "./messages";
 import { shapeFor } from "./score/plates";
 import { mergeWho, firstPlanFrom } from "./setupStatus";
 import { whoAsk } from "./setup";
 import { matchDish } from "./kinds";
-import type { Rule } from "./slotStore";
 
 const quiet = () => configureRuleImpact({ dataDir: null, log: () => {} });
 beforeEach(() => { quiet(); clearRuleImpacts(); });
@@ -37,30 +33,17 @@ describe("the helper", () => {
 });
 
 describe("each stage records its overrides with before and after", () => {
-  it("setup: a plate glued of whole dishes split, a lone dish given its companions, \"when he's tired\" made sometimes", () => {
-    shapedPlates([{ parts: [{ kind: "Poha", words: "poha" }, { kind: "Idli", words: "idli" }] }, { parts: [{ kind: "Flavoured rice", words: "lemon rice" }] },
-      { parts: [{ kind: "Flavoured rice", words: "lemon rice" }, { kind: "Sabzi", words: "a sabji" }] }], "Lunch", "setup");
-    expect(ruleImpacts("mealRead.wholePlates")[0]).toMatchObject({ effect: "split", stage: "setup" });
-    expect(ruleImpacts("mealRead.withCompanions")[0]).toMatchObject({ effect: "added" });
-    occasional("usually", "we usually give him curd rice when he's tired");
-    expect(ruleImpacts("mealRead.occasional")[0]).toMatchObject({ before: "usually", after: "sometimes", effect: "changed" });
-  });
-  it("update: three egg rules of one visit, one bound to the stay and the others merged; a box of a near spelling renamed", async () => {
+  it("update: two rules of one meaning merged; an avoid of no food dropped", async () => {
     const k = await boot();
     commit(k.kit.db, k.kit.emitChange, (tx, ch) => {
       savePerson(tx, { name: "Parents", label: "my parents", home: "visits" }, "t", ch);
-      savePerson(tx, { name: "Evaani" }, "t", ch);
-      saveStay(tx, { who: ["Parents"], from: "2026-12-04", to: "2026-12-13", meals: null }, "t", ch);
-      addRule(tx, { hard: true, what: "avoid", items: ["eggs"], quote: "no eggs from next Friday for 10 days while my parents are here" }, "t", ch);
+      addRule(tx, { hard: true, what: "avoid", items: ["eggs"], when_present: ["Parents"], quote: "no eggs while my parents are here" }, "t", ch);
       addRule(tx, { hard: true, what: "avoid", items: ["eggs"], when_present: ["Parents"], quote: "so no eggs when they are here" }, "t", ch);
-      upsertSlot(tx, { name: "Ivani's breakfast box", kind: "custom", order: 15 }, "t", ch);
-      tidyRules(tx, "t", ch, "2026-11-29");
-      tidyBoxes(tx, "t", ch);
+      addRule(tx, { hard: true, what: "avoid", who: "Parents", quote: "they are vegetarian" }, "t", ch);
+      tidyRules(tx, "t", ch);
     });
-    expect(ruleImpacts("ruleScope.visitOf")[0]).toMatchObject({ before: { when_present: null }, after: { when_present: ["Parents"] }, effect: "rescoped" });
     expect(ruleImpacts("ruleScope.meaningOf")[0]).toMatchObject({ effect: "merged" });
-    expect(ruleImpacts("update.tidyBoxes")[0]).toMatchObject({ before: "Ivani's breakfast box", after: "Evaani's breakfast box", effect: "renamed" });
-    expect(listSlots(k.kit.db).some((s) => s.name === "Evaani's breakfast box")).toBe(true);
+    expect(ruleImpacts("ruleScope.saysNoFood")[0]).toMatchObject({ effect: "dropped" });
   });
   it("feedback: \"just do chapati with dal and a sabzi\" made one dal and a named sabzi, against the plain swap", async () => {
     const k = await boot();
@@ -80,13 +63,7 @@ describe("each stage records its overrides with before and after", () => {
     expect(after.map((x) => x.name)).toEqual(["Chapati", "Mixed dal"]);
     expect(ruleImpacts("fillWeek.withinPlate")[0]).toMatchObject({ before: ["Chapati", "Mixed dal", "Palak dal"], after: ["Chapati", "Mixed dal"], effect: "dropped" });
   });
-  it("notes and messages: a sentence made short, a misspelt food word, a planner note kept from the family", () => {
-    const note = (who: string, quote: string, more: Partial<Rule> = {}) => ({ id: quote, hard: false, what: "note", who, quote, slots: null, days: null, items: null, to: null, frequency: null,
-      per_meal: null, fasting_food: null, targets: null, gives: null, when_present: null, ...more }) as Rule;
-    standingLines([note("Yogesh", "take less of the sabzi and more dal or paneer")]);
-    expect(ruleImpacts("notes.compactNote")[0]).toMatchObject({ before: "take less of the sabzi and more dal or paneer", after: "less sabzi, more dal or paneer" });
-    mealAside([note("Appa", "two phukkas", { slots: ["Dinner"] })], (w) => w);
-    expect(ruleImpacts("notes.speltRight")[0]).toMatchObject({ before: "two phukkas", after: "two phulkas" });
+  it("messages: a planner note kept from the family", () => {
     gapsText(["Fri Agastya's school tiffin: nothing for its Poha"]);
     expect(ruleImpacts("messages.forTheFamily")[0]).toMatchObject({ effect: "dropped", after: null });
   });

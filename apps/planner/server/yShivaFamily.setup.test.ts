@@ -5,10 +5,8 @@
 // words, one message sent as an update and as a chat line was read twice, and Appa's two phulkas became a meal of his own.
 import { describe, expect, it } from "bun:test";
 import { boot } from "./testkit";
-import { withLinks } from "./setup";
 import { listRules, listSlots } from "./slotStore";
 import { replacedMeal } from "./planDays";
-import type { MealTemplate } from "./kinds";
 import type { ModelRequest, ModelResult } from "./model";
 import { readSystem } from "./readPrompt";
 
@@ -35,27 +33,11 @@ function fake(read: (u: any) => unknown = () => ({})) {
 const say = (id: string, text: string) => ({ butler: "Butler", chat: [{ id, who: "Shiva", text }] });
 const SCHOOL = ["Mon", "Tue", "Wed", "Thu", "Fri"];
 
-describe("live run y-shiva-family: Agastya's tiffin options stay options", () => {
-  it("links the box's own plates already hold are those plates': rice with sabji, upma, poha, idli with sambar stay four", () => {
-    const k = (kind: string, sub?: string) => ({ kind, ...(sub ? { sub } : {}), words: kind.toLowerCase() });
-    const own: MealTemplate[] = [{ parts: [k("Rice"), k("Sabzi", "Sabzi")] }, { parts: [k("Upma")] }, { parts: [k("Poha")] }, { parts: [k("Idli"), k("Rice curry", "Sambar")] }];
-    const links = [{ from: "Lunch", kind: "Rice", sub: null }, { from: "Lunch", kind: "Sabzi", sub: "Sabzi" }, { from: "Breakfast", kind: "Upma", sub: null },
-      { from: "Breakfast", kind: "Poha", sub: null }, { from: "Breakfast", kind: "Idli", sub: null }, { from: "Lunch", kind: "Rice curry", sub: "Sambar" }];
-    expect(withLinks(own, links)).toEqual(own);
-  });
-
-  it("a whole dish of another meal the box lacks is an option of its own, never a part of every plate", () => {
-    const own: MealTemplate[] = [{ parts: [{ kind: "Rice", words: "rice" }, { kind: "Sabzi", words: "sabji" }] }];
-    expect(withLinks(own, [{ from: "Breakfast", kind: "Upma", sub: null }, { from: "Lunch", kind: "Dal", sub: "Dal" }]).map((t) => t.parts)).toEqual([
-      [{ kind: "Rice", words: "rice" }, { kind: "Sabzi", words: "sabji" }, { from: "Lunch", kind: "Dal", sub: "Dal" }], [{ from: "Breakfast", kind: "Upma" }]]);
-  });
-});
-
 describe("live run y-shiva-family: what the family said of one person stays that person's", () => {
   const TIFFIN = { op: "add", name: "Agastya's tiffin", kind: "custom", instead_of: "Lunch", usual_people: ["Agastya"], days: SCHOOL, quote: "agastya takes a school tiffin" };
 
   it("the school's nut-free tiffin is Agastya's own: never everyone's lunch (the read says it of the box, or of him at lunch on school days)", async () => {
-    expect(readSystem()).toContain("\"the school is nut-free\": avoid nuts, who the child, meals [Lunch], days the school days");
+    expect(readSystem()).toContain("\"the school says no peanuts\": avoid peanut, who the child, meals [Lunch], days the school days");
     const f = fake(() => ({ meals: [TIFFIN], rules: [{ op: "add", hard: true, what: "avoid", items: ["nuts"], meals: ["Agastya's tiffin"], quote: "the school is nut-free" }] }));
     const k = await boot({ model: f.model, now: NOW, household: async () => HOUSEHOLD });
     await k.op("update", say("m1", PEOPLE_AND_MEALS));

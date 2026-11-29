@@ -38,26 +38,14 @@ const LUNCH_FIX = "we dont make sambar rasam and kootu every day. we make either
 const DISLIKE = "breakfast & dinner - Agastya typically eats what we have in our house. On some days when he doesn't like what we have made for adults (like upma or cabbage sabji for dinner, etc) we make something else for him. Like Pancakes for dinner, roti + milk + banana for dinner.";
 
 const ok = (json: unknown): ModelResult => ({ ok: true, json, model: "fake" });
-const NONE = { people: [], profiles: [], stays: [], cooks: [], plates: [], dated: [] };
-const MAINS = ["Breakfast", "Lunch", "Dinner"].map((name) => ({ name, kind: "main" }));
-type Reads = { home?: Record<string, unknown>; rules?: unknown[]; dishes?: unknown[]; links?: unknown[]; meals?: unknown[] };
-/** A fake model by purpose: the one read answers `read(new lines, user)`; apply_setup's old parts answer `reads` (its own route,
- *  kept for the eval's path); every other read is empty. */
-function fake(read: (lines: string[], u: any) => Record<string, unknown> = () => ({}), reads: (transcript: string) => Reads = () => ({})) {
+/** A fake model by purpose: the one read answers `read(new lines, user)`; every other read is empty. */
+function fake(read: (lines: string[], u: any) => Record<string, unknown> = () => ({})) {
   const calls: { purpose: string; user: any }[] = [];
   const model = async (req: ModelRequest): Promise<ModelResult> => {
     const p = req.purpose ?? "", user = (() => { try { return JSON.parse(req.user); } catch { return {}; } })();
     calls.push({ purpose: p, user });
     if (p === "update: read the new lines") return ok(read((user.new ?? []).filter((l: string) => !l.startsWith("Q:")), user));
-    if (p.includes("people, profiles")) return ok(NONE);
-    const r = reads(String(user.transcript ?? ""));
-    if (p.startsWith("setup: the home")) return ok({ slots: MAINS, ...r.home });
-    if (p.startsWith("setup: the food rules")) return ok({ rules: r.rules ?? [], unplaced: [] });
-    if (p.startsWith("setup: the dishes")) return ok({ library: r.dishes ?? [], links: r.links ?? [] });
-    if (p.startsWith("setup: the meals")) return ok({ meals: r.meals ?? [] });
-    if (p.includes("often")) return ok({ often: [] });
     if (p.includes("contains")) return ok(Object.fromEntries((user.dishes ?? []).map((d: string) => [d, Object.fromEntries((user.tags ?? []).map((t: string) => [t, false]))])));
-    if (p.includes("kinds")) return ok({ dishes: (user.dishes ?? []).map((d: { name: string; meal: string }) => ({ name: d.name, meal: d.meal, kind: d.name, own: true, named: "dish" })) });
     return { ok: false, code: "unavailable", message: `no fake for ${p}` };
   };
   return { model, calls };
@@ -144,39 +132,19 @@ describe("B3: the waitlist's placeholders are the people named in the chat", () 
   });
 });
 
-describe("B3 in the setup read itself (apply_setup, as the eval runs it): the home read names the placeholders", () => {
-  it("names from the home read: Ankita, Agastya and dad saved, the kid's box named for Agastya, no placeholder left", async () => {
-    const home = { slots: [...MAINS, { name: "kid's tiffin", kind: "custom", instead_of: "Lunch", home_meal: "a_part", home_part: "sabzi", usual_people: ["kid"], quote: "Agasti also carries his own, uh, tiffin box" }],
-      weekday_lunch: [{ person: "Ankita", lunch: "away", quote: "Ankita goes to office, she does not carry her lunch" }, { person: "dad", lunch: "home", quote: "my dad eats in the house" }],
-      names: [{ name: "Ankita", household_person: "spouse", quote: "Ankita goes to office" }, { name: "Agasti", household_person: "kid", quote: "Agasti also carries" },
-        { name: "Agastya", household_person: "kid", quote: "So for Agastya" }, { name: "Ekam", household_person: "parents", quote: "And Ekam also lunch" }] };
-    const k = await start(fake(undefined, () => ({ home, dishes: [["Paratha", "kid's tiffin", "He has a paratha and whatever the sabzi"]], links: [["kid's tiffin", "Lunch", "sabzi", "whatever the sabzi that we make for the lunch"]] })));
+describe("B3 through apply_setup (as the eval runs it): the one read names the placeholders", () => {
+  it("names from the read: Ankita, Agastya and dad saved in the placeholders' place, the kid's box named for Agastya", async () => {
+    const k = await start(fake((l) => (has(l, "Ankita goes to office") ? {
+      people: [{ op: "add", name: "Ankita", household_person: "spouse", quote: "Ankita goes to office" }, { op: "add", name: "Agastya", household_person: "kid", group: "child", quote: "So for Agastya" },
+        { op: "add", name: "dad", household_person: "parents", relationship: "father", quote: "my dad eats in the house" }],
+      meals: [{ op: "add", name: "Agastya's tiffin", kind: "custom", instead_of: "Lunch", usual_people: ["Agastya"], quote: "Agasti also carries his own, uh, tiffin box" }],
+      rules: [{ op: "add", hard: false, what: "note", who: "Ankita", meals: ["Dinner"], items: ["roti"], words: "two rotis", quote: "Agastya takes two rotis" }] } : {})));
     const r = await k.op("apply_setup", { household: HOUSEHOLD, transcript: [`Q: Who eats at home on weekdays?`, `A: ${M2}`, "Q: And the boxes?", `A: ${BREAKFAST_BOX} Agastya takes two rotis.`] });
     expect(r.ok).toBe(true);
-    // "Ekam" is said in no reply as "parents"' name the words make clear: the read's "dad" names them.
     expect(people(k)).toEqual(["Agastya", "Ankita", "Shiva Shankar", "dad"]);
     expect(listSlots(k.kit.db).map((s) => s.name)).toContain("Agastya's tiffin");
     expect(listSlots(k.kit.db).flatMap((s) => s.usual_people)).not.toContain("kid");
-  });
-});
-
-describe("D1's save side: a portion note keeps the item it counts", () => {
-  it("\"Ankita takes, uh, two rotis\" is a note on roti for Ankita (the spouse); a note with no count, or a food the catalog lacks, keeps none", async () => {
-    const DINNER = "At dinner Ankita takes, uh, two rotis. Dad has one burger on Fridays. Less spice for dad.";
-    const home = { names: [{ name: "Ankita", household_person: "spouse", quote: "Ankita takes" }] };
-    const rules = [{ hard: false, what: "note", who: "Ankita", slots: ["Dinner"], quote: "Ankita takes, uh, two rotis" },
-      { hard: false, what: "note", who: "dad", slots: ["Dinner"], quote: "Dad has one burger on Fridays" },
-      { hard: false, what: "note", who: "dad", quote: "Less spice for dad" }];
-    const k = await start(fake(undefined, () => ({ home, rules })));
-    const r = await k.op("apply_setup", { household: HOUSEHOLD, transcript: ["Q: What did the family have for dinner?", `A: ${DINNER}`] });
-    expect(r.ok).toBe(true);
-    const notes = listRules(k.kit.db).filter((x) => x.what === "note" && !x.source);
-    expect(notes.find((x) => x.quote === "Ankita takes, uh, two rotis")).toMatchObject({ who: "Ankita", items: ["roti"] });
-    for (const quote of ["Dad has one burger on Fridays", "Less spice for dad"]) {
-      const n = notes.find((x) => x.quote === quote);
-      expect(n, quote).toBeDefined();
-      expect(n!.items ?? [], quote).toEqual([]);
-    }
+    expect(listRules(k.kit.db).find((x) => x.what === "note" && !x.source)).toMatchObject({ who: "Ankita", items: ["roti"], words: "two rotis" });
   });
 });
 

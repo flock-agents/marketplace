@@ -68,15 +68,15 @@ const DISHES: LibraryInput[] = [
 
 /** The family's own rules the run saved (the profiles' rules are made by saveProfile). */
 export const Y_RULES: RuleInput[] = [
-  { hard: false, what: "note", who: "appa", slots: ["Lunch", "Dinner"], quote: "lunch and dinner he needs less rice" },
+  { hard: false, what: "note", who: "appa", slots: ["Lunch", "Dinner"], items: ["rice"], quote: "lunch and dinner he needs less rice", words: "less rice" },
   { hard: false, what: "swap", who: "appa", slots: ["Breakfast"], items: ["dosa"], targets: [{ type: "kind", kind: "Dosa" }], to: "ragi dosa or oats", frequency: "sometimes",
     quote: "maybe a ragi dosa or oats instead of the regular dosa" },
   { hard: true, what: "avoid", who: "appa", slots: ["Dinner"], items: ["rice"], targets: [{ type: "kind", kind: "Rice" }, { type: "ingredient", tag: "white_rice" }], quote: "no rice" },
-  { hard: false, what: "note", who: "appa", slots: ["Dinner"], quote: "appa at night just two phulkas" },
+  { hard: false, what: "note", who: "appa", slots: ["Dinner"], items: ["phulka"], quote: "appa at night just two phulkas", words: "two phulkas" },
   { hard: true, what: "fasting", who: "appa", slots: ["Breakfast", "Lunch"], days: ["Thu"], fast: "total", quote: "appa fasts on thursdays till evening" },
-  { hard: false, what: "note", who: "appa", slots: ["Dinner"], days: ["Thu"], quote: "then just a light dinner" },
+  { hard: false, what: "note", who: "appa", slots: ["Dinner"], days: ["Thu"], quote: "then just a light dinner", words: "light dinner" },
   { hard: true, what: "cap", slots: ["Lunch"], per_meal: 2, quote: "does breakfast and maybe two lunch dishes" },
-  { hard: false, what: "note", who: "appa", frequency: "2/week", quote: "millets couple times a week would be good for him" },
+  { hard: false, what: "note", who: "appa", frequency: "2/week", quote: "millets couple times a week would be good for him", words: "some millets" },
   { hard: false, what: "note", who: "Agastya", slots: ["Agastya's tiffin"], quote: "not too spicy" },
 ];
 const APPA = "for his lunch and dinner, ankita usually makes a separate portion for him - less rice, less salt, the whole thing. and yeah millets couple times a week would be good for him, like ragi or something";

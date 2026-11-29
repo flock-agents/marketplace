@@ -35,9 +35,8 @@ import { AFTER_PLAN, IN_SPECIAL, QUESTIONS, ROUNDS, SPECIAL_ID, type Question } 
 import { commit, listLibrary, listRules, listSlotDays, listSlots, type Slot } from "./slotStore";
 import { describedPlates, isPlateGapId, plannedPlates, plateGap } from "./score/plates";
 import { getScoreProfile } from "./score/profileStore";
-import { listCooks, listProfiles } from "./profiles";
+import { HOUSE, listCooks, listProfiles, type DietProfile } from "./profiles";
 import { askKey, asksOf, markAsked, patchUpdateState, recordAsks, updateState, type AskKind, type OpenAsk, type UpdateState } from "./updateState";
-import { undecidedPeople } from "./mealRead";
 import { getRoles, hasRoles, rolesSaid, type HouseRoles } from "./roles";
 import { setupFocus } from "./setupFocus";
 import { ruleImpact } from "./ruleImpact";
@@ -139,7 +138,7 @@ export type Snapshot = {
   /** The topics whose structured core is saved (the coverage map). */ structured?: string[];
   /** Musts said only in words (an allergy or a diet no closed value fits): the topic is not covered until they are structured. */ mustsOpen?: string[];
   /** Who decides the meals and who buys the groceries, as the planner saved them (roles.ts). */ roles?: HouseRoles;
-  /** People whose needs differ from the house's with no own dish, swap or answer yet (mealRead.ts undecidedPeople). */ undecided?: string[];
+  /** People whose needs differ from the house's with no own dish, swap or answer yet (undecidedPeople). */ undecided?: string[];
   /** The question about a complete plate, while open (score/plates.ts plateGap). */ plate?: Gap | null;
 };
 
@@ -559,4 +558,17 @@ export function mountSetupStatusRoute(hono: Hono<any>, db: Db, emit: Emit, opts:
     });
     return { body: { ok: true, answered, skipped, status: await focus() } };
   });
+}
+
+/** Does a person's food differ from the house's: their own diet, a health need or an allergy. */
+const differs = (p: DietProfile, house: DietProfile | null): boolean =>
+  (!!p.diet && p.diet !== house?.diet) || !!p.health?.length || !!p.allergies?.length;
+/** The people whose needs differ from the house's and for whom the family has not said how it is handled: no own meal or
+ *  add-on of theirs, no swap for them, not cooked for apart. Each is one question: a different dish for them, or the common
+ *  food adjusted. Everyone else eats the one common menu. */
+export function undecidedPeople(db: Db): string[] {
+  const profiles = listProfiles(db), house = profiles.find((p) => same(p.who, HOUSE)) ?? null;
+  const ownMeal = (who: string) => listSlots(db).some((s) => s.kind !== "main" && s.usual_people.some((x) => same(x, who)));
+  const swapFor = (who: string) => listRules(db).some((r) => r.what === "swap" && !!r.who && same(r.who, who));
+  return profiles.filter((p) => !same(p.who, HOUSE) && differs(p, house) && !p.separate_plate && !ownMeal(p.who) && !swapFor(p.who)).map((p) => p.who);
 }

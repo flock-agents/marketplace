@@ -1505,7 +1505,7 @@ export function fillWeek(input: FillInput): FillResult {
     const allGoals = (p: string) => [...goals].find(([n]) => same(n, p))?.[1] ?? [];
     /** A person's goals a side keeps, and the sides that keep one for them (light ones for a light eater: goalSidesOf). */
     // A goal their own serving note keeps ("a little extra ghee on her chapati" is more calories) takes no dish to plan.
-    const noted = (p: string, g: string) => input.rules.some((r) => r.what === "note" && !r.hard && !!r.who && same(r.who, p) && noteKeepsGoal(g, r.quote, new Set()));
+    const noted = (p: string, g: string) => input.rules.some((r) => r.what === "note" && !r.hard && !!r.who && same(r.who, p) && noteKeepsGoal(g, r));
     const goalsOf = (p: string) => allGoals(p).filter((g) => goalSidesOf(g, allGoals(p)).length && !notedOnce(p, g));
     const told = new Set<string>();
     /** A goal kept by the person's note, recorded once a run. */
@@ -1580,11 +1580,9 @@ export function fillWeek(input: FillInput): FillResult {
   return res;
 }
 
-/** A box's plate when the family said no more (B1: a six-year-old's tiffin of six dishes): one dish and at most one beside it. */
-export const BOX_PLATE_MAX = 2;
 /** A filled plate kept to the meal's plates (A5, B1; Shiva, 29 Nov: "three dals ... just do one dal"): of the dishes for everyone,
  *  one whole dish at most, and of each other kind (dal, sabzi, a rice curry) no more than the meal's fullest plate of that kind
- *  has (one when none has it); a box no more dishes than its fullest plate, BOX_PLATE_MAX when that is fewer. The staples
+ *  has (one when none has it); a box no more dishes than its fullest plate. The staples
  *  (roti, rice, curd) and a dish for some people only (a swap's, a person's own) are never cut, nor the own dish of those a
  *  dish is not for. The first ones stay. */
 export function withinPlate(plate: readonly FilledDish[], s: Pick<Slot, "kind" | "templates">, placeOf: (name: string) => DishPlace | null | undefined, where = ""): FilledDish[] {
@@ -1596,7 +1594,7 @@ function platesKept(plate: readonly FilledDish[], s: Pick<Slot, "kind" | "templa
   const templates = s.templates ?? [];
   const most = (kind: string) => Math.max(1, ...templates.map((t) => t.parts.filter((p) => isKindPart(p) && norm(p.kind) === kind).length));
   const cooked = (t: MealTemplate) => t.parts.filter((p) => !(isKindPart(p) && catalogKind(p.kind)?.staple)).length;
-  const boxMax = s.kind === "main" ? Infinity : Math.max(BOX_PLATE_MAX, ...templates.map(cooked));
+  const boxMax = s.kind === "main" || !templates.length ? Infinity : Math.max(1, ...templates.map(cooked));
   const seen = new Map<string, number>();
   // A dish some cannot eat has their own beside it, of any kind: one more for each such dish.
   let spare = plate.filter((x) => x.not_for.length).length, wholes = 0, total = 0;

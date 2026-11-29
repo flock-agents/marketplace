@@ -39,7 +39,7 @@ function model(slow: (text: string) => number = () => 0, more: Read = () => ({})
       await wait(Math.max(0, ...lines.map(slow)));
       const visit = lines.findIndex((l) => l.includes("my parents are coming"));
       return ok({ ...more(user), ...(visit >= 0 ? { hold: [{ n: visit, why: "must", ask: ASK }],
-        stays: [{ who: ["my parents"], from: "2026-12-04", to: "2026-12-13", quote: "my parents are coming next friday for like 10 days" }] } : {}) });
+        stays: [{ who: ["Parents"], from: "2026-12-04", to: "2026-12-13", quote: "my parents are coming next friday for like 10 days" }] } : {}) });
     }
     if (p.includes("contain")) return ok(Object.fromEntries((user.dishes ?? []).map((d: string) => [d, Object.fromEntries((user.tags ?? []).map((t: string) => [t, t === "egg" && /egg|omelet/i.test(d)]))])));
     if (p.includes("calendar")) return ok({ changes: [] });

@@ -3,7 +3,7 @@
 import { describe, it, expect } from "bun:test";
 import { boot } from "./testkit";
 import { byTopic, holds, lunchKnown, setupStatus, statusHousehold, FIRST_PLAN_DAYS, NOW_MAX, SPECIAL_KEY, type OpenAsk, type Snapshot } from "./setupStatus";
-import { askedIn, QUESTIONS } from "./setupQuestions";
+import { QUESTIONS } from "./setupQuestions";
 import { addDays } from "./dates";
 import { closeAsked } from "./updateState";
 import type { ModelRequest, ModelResult } from "./model";
@@ -278,24 +278,6 @@ describe("a dish of their own, for someone whose needs differ (one common menu b
     expect(ids(setupStatus(snap({ undecided: ["Arjun"], answered: [...ROUNDS_DONE, "ownDish"] }), TODAY))).not.toContain("ownDish");
     expect(ids(setupStatus(snap({ undecided: ["Arjun"], answered: READY }), TODAY))).not.toContain("ownDish");
     expect(setupStatus(snap({ undecided: ["Arjun"], answered: ROUNDS_DONE }), TODAY).coverage.find((c) => c.id === "ownDish")!.covered).toBeNull();
-  });
-});
-
-describe("which questions a setup chat asked", () => {
-  it("by the planner's wording, by its recall form, or by its topic, only with a reply after it", () => {
-    expect(askedIn(["Q: Which meals does Lakshmi make, and when does she come?", "A: breakfast and lunch, 8 am"])).toEqual(["cook"]);
-    expect(askedIn(["Q: You mentioned idli for breakfast. Anything else?", "A: poha"])).toEqual(["familyBreakfast"]);
-    expect(askedIn(["Q: And what do you all usually have for dinner?", "A: roti sabzi"])).toEqual(["familyDinner"]);
-    expect(askedIn(["Q: What did the family have for lunch over the past week? Tell me the dishes."])).toEqual([]);
-    expect(askedIn(["Q: Does anyone have an allergy?", "A: no"])).toEqual(["differently"]);
-    expect(askedIn(["Q: For Tara: the family's food, or something else at some meals? And a box for school?", "A: same food"])).toEqual(["childSame"]);
-  });
-
-  it("every question of the manifest is found by its own ask", () => {
-    for (const q of QUESTIONS) {
-      const ask = q.ask.replace(/\{\{\w+\}\}/g, "Tara");
-      expect(askedIn([`Q: ${ask}`, "A: yes"]), q.id).toContain(q.id);
-    }
   });
 });
 

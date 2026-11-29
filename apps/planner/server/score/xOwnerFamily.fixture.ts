@@ -26,8 +26,10 @@ export const X_MEALS: Record<string, MealTemplate[]> = {
   Dinner: [T([{ kind: "Roti", words: "roti" }, { kind: "Sabzi", sub: "Sabzi", words: "sabzi" }], "usually", "we eat a lot of roti and sabzi")],
 };
 
-/** The run's own notes that say more than the profiles do (the 8 it saved are tested apart, in standingNotes). */
-const NOTES: [string, string][] = [["Yogesh", "extra protein like paneer or dal on the side"], ["Kritika", "extra protein like paneer or dal on the side"], ["Evani", "more ghee and all that"]];
+/** The run's own notes that say more than the profiles do, as the read gives them now (planner 4.5): its words, a few, and the
+ *  goal each keeps (the 8 the run saved are tested apart, in standingNotes). */
+const NOTES: [string, string, string, string][] = [["Yogesh", "extra protein like paneer or dal on the side", "extra protein like paneer or dal on the side", "high_protein"],
+  ["Kritika", "extra protein like paneer or dal on the side", "extra protein like paneer or dal on the side", "high_protein"], ["Evani", "more ghee and all that", "more ghee", "high_calorie"]];
 
 /** The run's setup as rows in a fresh planner. */
 export function loadXOwnerFamily(db: Db, emit: Emit, sqlite: { query: (q: string) => { run: (...a: any[]) => unknown } }): void {
@@ -47,7 +49,7 @@ export function loadXOwnerFamily(db: Db, emit: Emit, sqlite: { query: (q: string
     upsertLibrary(tx, { name: "Plain dosa", slot: "Breakfast", origin: "setup_named", kind: "Dosa", sub: "Dosa", catalog_item: "Plain dosa" }, "t", ch);
     addRule(tx, { hard: true, strength: "must", what: "avoid", who: null, items: ["eggs"], targets: [{ type: "ingredient", tag: "egg" }], when_present: ["my parents"],
       quote: "they don't know we eat eggs so when they're here we can't have any egg dishes" }, "t", ch);
-    for (const [who, quote] of NOTES) addRule(tx, { hard: false, strength: "should", what: "note", who, quote }, "t", ch);
+    for (const [who, quote, words, goal] of NOTES) addRule(tx, { hard: false, strength: "should", what: "note", who, quote, words, ...(goal === "high_calorie" ? { keeps: [goal] } : {}) }, "t", ch);
   });
   getHouse(db);
   sqlite.query("UPDATE house SET cuisines = ?, setup_state = ?").run(JSON.stringify(["south", "north"]),

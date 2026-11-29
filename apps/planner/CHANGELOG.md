@@ -1,5 +1,10 @@
 # Changelog
 
+## 4.5.0-exp.2
+
+- Experiment: no more fixed word lists deciding what you meant; the one read judges it from your words, with short notes
+  in plain words. Questions are asked once, and something you said plainly is saved without asking it back.
+
 ## 4.5.0-exp.1
 
 - Experiment: what you tell the planner is read once, only the new messages, with what is saved beside them; a week-2

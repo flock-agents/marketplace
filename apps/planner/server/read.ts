@@ -161,6 +161,8 @@ function plateDishes(x: Record<string, unknown>): { name: string; kind: string |
 export function ruleIn(x: Record<string, unknown>, slots: string[]): RuleInput | null {
   const what = str(x.what) as RuleWhat;
   if (!(RULE_WHATS as readonly string[]).includes(what)) return null;
+  // An avoid or a require of no food says nothing (a diet line is the profile's, never empty avoids per person).
+  if ((what === "avoid" || what === "require" || what === "only") && !strs(x.items).length) return null;
   const list = (v: unknown) => (strs(v).length ? strs(v) : null);
   const meals = list(x.meals)?.map((m) => slots.find((s) => same(s, m)) ?? m) ?? null;
   const n = typeof x.per_meal === "number" ? Math.round(x.per_meal) : Number(str(x.per_meal)) || null;
@@ -171,10 +173,14 @@ export function ruleIn(x: Record<string, unknown>, slots: string[]): RuleInput |
     fasting_food: Array.isArray(x.fasting_food) ? strs(x.fasting_food) : null, ...((FAST_KINDS as readonly unknown[]).includes(x.fast) ? { fast: x.fast as RuleInput["fast"] } : {}),
     ...(list(x.when_present) ? { when_present: list(x.when_present) } : {}),
     ...(DATE.test(str(x.from)) ? { from_date: str(x.from), to_date: DATE.test(str(x.until)) ? str(x.until) : str(x.from) } : {}),
-    ...(str(x.occasion) ? { occasion: str(x.occasion) } : {}) } as RuleInput;
+    ...(str(x.occasion) ? { occasion: str(x.occasion) } : {}), ...(str(x.words) ? { words: str(x.words) } : {}),
+    ...(strs(x.keeps).length ? { keeps: strs(x.keeps) } : {}) } as RuleInput;
 }
 
 // ── Applying it ──
+
+/** A new dish's contents as the read gave them: its tags, and the goals it keeps. */
+type Contents = { tags: string[]; keeps: string[] };
 
 export type Applied = { saved: string[]; changed: string[]; asks: NewAsk[];
   /** Dishes new at a meal that no catalog item answers and the read gave no contents for: read for them next. */ unread: { name: string; slot: string }[];
@@ -222,7 +228,7 @@ function applyMeals(tx: Db, v: unknown, ctx: ApplyCtx, out: Applied): void {
 }
 
 /** The plates the read adds, changes (by number) or removes, with each named dish a library row of its meal, placed. */
-function applyPlates(tx: Db, v: unknown, contents: Map<string, string[]>, ctx: ApplyCtx, out: Applied): void {
+function applyPlates(tx: Db, v: unknown, contents: Map<string, Contents>, ctx: ApplyCtx, out: Applied): void {
   const byMeal = new Map<string, Record<string, unknown>[]>();
   for (const x of quotedItems(v, ctx.lines, "plate")) {
     const slot = getSlot(tx, str(x.meal));
@@ -253,21 +259,22 @@ function applyPlates(tx: Db, v: unknown, contents: Map<string, string[]>, ctx: A
 
 /** A dish named on a plate, as a library row of its meal: its kind and sub-kind, the catalog item its name is, and its contents
  *  (the catalog's, else the read's; neither: read next). */
-function placeDish(tx: Db, d: { name: string; kind: string | null; sub: string | null }, slot: string, contents: Map<string, string[]>, ctx: ApplyCtx, out: Applied): void {
+function placeDish(tx: Db, d: { name: string; kind: string | null; sub: string | null }, slot: string, contents: Map<string, Contents>, ctx: ApplyCtx, out: Applied): void {
   const had = getLibraryDish(tx, d.name, slot);
   const item = itemOf(d.name, d.kind), hit = item ? catalogItem(item) : null;
   const row = upsertLibrary(tx, { name: d.name, slot, kind: d.kind ?? had?.kind ?? hit?.kind.name ?? null, sub: d.sub ?? had?.sub ?? hit?.item.sub ?? null,
     catalog_item: item, ...(had ? {} : { origin: ctx.first ? "setup_named" as const : "family_added" as const, untried: false }) }, ctx.by, ctx.changes);
   const fromCatalog = catalogContents(row, item);
   const read = contents.get(dishKey(d.name));
+  if (read?.keeps.length && !item) upsertLibrary(tx, { name: row.name, slot, keeps: read.keeps }, ctx.by, ctx.changes);
   if (fromCatalog) upsertLibrary(tx, { name: row.name, slot, ...fromCatalog }, ctx.by, ctx.changes);
-  else if (read) upsertLibrary(tx, { name: row.name, slot, contains: uniq([...row.contains, ...read]), contains_read: uniq([...row.contains_read, ...PLANNER_READ_TAGS]) }, ctx.by, ctx.changes);
+  else if (read) upsertLibrary(tx, { name: row.name, slot, contains: uniq([...row.contains, ...read.tags]), contains_read: uniq([...row.contains_read, ...PLANNER_READ_TAGS]) }, ctx.by, ctx.changes);
   else if (!row.contains_read.length) out.unread.push({ name: row.name, slot });
 }
 
 /** A dish of theirs at a meal in its category, on no plate as its own (one day's example: never pinned); how often one dish comes;
  *  a dish gone from a meal. */
-function applyDishes(tx: Db, v: unknown, contents: Map<string, string[]>, ctx: ApplyCtx, out: Applied): void {
+function applyDishes(tx: Db, v: unknown, contents: Map<string, Contents>, ctx: ApplyCtx, out: Applied): void {
   for (const x of quotedItems(v, ctx.lines, "dish")) {
     const slot = getSlot(tx, str(x.meal)), name = cap(str(x.name));
     if (!slot || !name) continue;
@@ -350,9 +357,10 @@ function applyState(tx: Db, json: Record<string, unknown>, ctx: ApplyCtx, out: A
     ? [{ person: personIn(tx, str(x.person), ctx.household), lunch: str(x.lunch) as WeekdayLunch["lunch"], quote: str(x.quote) }] : []);
   for (const f of fc) (ctx.after ? out.changed : out.saved).push(`${f.person} cooks ${f.days.join(", ") || "some days"}.`);
   const meals = Object.fromEntries(listSlots(tx).filter((s) => s.templates?.length).map((s) => [s.name, mealLine(s.templates!)]));
-  const next = { ...state, family_cooks: [...(state.family_cooks ?? []).filter((x) => !fc.some((y) => same(y.person, x.person))), ...fc],
+  const kitchen = uniq([...(state.kitchen ?? []), ...strs(json.kitchen).map((c) => c.toLowerCase())]);
+  const next = { ...state, kitchen, family_cooks: [...(state.family_cooks ?? []).filter((x) => !fc.some((y) => same(y.person, x.person))), ...fc],
     weekday_lunch: [...(state.weekday_lunch ?? []).filter((x) => !wl.some((y) => same(y.person, x.person))), ...wl], meals, asks: state.asks ?? [] };
-  tx.update(house_t).set({ setup_state: JSON.stringify(next), cuisines: JSON.stringify(cuisinesOf(kitchenDishes(tx), [])), updated_at: new Date().toISOString(), updated_by: ctx.by })
+  tx.update(house_t).set({ setup_state: JSON.stringify(next), cuisines: JSON.stringify(cuisinesOf(kitchenDishes(tx), kitchen)), updated_at: new Date().toISOString(), updated_by: ctx.by })
     .where(eq(house_t.id, h.id)).run();
   ctx.changes.push(["house", h.id, "update", ctx.by]);
 }
@@ -375,6 +383,8 @@ export function storeAsks(db: Db): NewAsk[] {
     const when = r.days?.length && r.days.length < 7 ? `the ${r.days.join(", ")} fast` : "a fasting day";
     out.push({ key: askKey("fast", `${r.who} ${r.days?.join(" ") ?? ""}`), text: `What does ${r.who} eat on ${when}?`, kind: "fast" });
   }
+  for (const r of listRules(db)) if (r.occasion && !r.from_date && !r.when_present?.length)
+    out.push({ key: askKey("visit", r.occasion), text: `When is ${r.occasion} this time? I'll plan for it on those dates.`, kind: "visit" });
   for (const p of listProfiles(db)) if (!same(p.who, "house")) for (const a of p.allergies ?? []) {
     if (house?.allergies?.some((x) => x.tag === a.tag)) continue;
     const food = a.tag.replace(/_/g, " ");
@@ -388,7 +398,7 @@ export function storeAsks(db: Db): NewAsk[] {
  *  do outside the transaction (contents to read, apps and subscriptions to save through their routes). */
 export function applyHousehold(tx: Db, json: Record<string, unknown>, ctx: ApplyCtx): Applied {
   const out: Applied = { saved: [], changed: [], asks: [], unread: [], subscriptions: [] };
-  const contents = new Map<string, string[]>(items(json.contains).map((c) => [dishKey(str(c.dish)), strs(c.tags).map(tagOf)]));
+  const contents = new Map<string, Contents>(items(json.contains).map((c) => [dishKey(str(c.dish)), { tags: strs(c.tags).map(tagOf), keeps: strs(c.keeps) }]));
   applyMeals(tx, json.meals, ctx, out);
   applyPlates(tx, json.plates, contents, ctx, out);
   applyDishes(tx, json.dishes, contents, ctx, out);

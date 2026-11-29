@@ -1,7 +1,7 @@
 // The factor catalog (design 07): the measurable inputs code computes for a meal, each 0 to 10 with its reason, or null when
 // it says nothing about that meal. Fixed in code: a new factor is added here, never at run time. Each names the scores it may
 // count for; a household's profile picks which count and how much (profile.ts). Pure.
-import { catalogKind, norm } from "../kinds";
+import { catalogIngredients, catalogItem, catalogKind, norm } from "../kinds";
 import { FOOD_WEEK_DAYS } from "../mainFoods";
 import { LIGHT_GOALS } from "../db/constants";
 import { plateFullness } from "./plates";
@@ -27,11 +27,14 @@ const dishCount = (ds: DishView[]) => Math.floor(ds.filter((d) => !d.made).reduc
 export const PLACE_GAP = { low: 1, medium: 2, high: 3 } as const;
 /** Kinds that make a day feel special (beside sweets and new dishes). */
 const SPECIAL_KINDS = ["Paratha", "Puri", "Biryani", "Pulao", "Pav meal", "Chaat", "Pasta", "Noodles", "Fried rice", "Manchurian", "Kachori"].map(norm);
-/** The kinds and words that keep each goal. */
-const GOALS: Record<string, { kinds: string[]; words: string[] }> = {
-  high_protein: { kinds: ["Dal", "Egg", "Curd", "Raita", "Chicken", "Mutton", "Fish & seafood", "Sundal", "Chilla"], words: ["paneer", "tofu", "soya", "chana", "rajma", "moong"] },
-  high_calorie: { kinds: ["Paratha", "Puri", "Kheer", "Halwa", "Ladoo"], words: ["paneer", "ghee", "butter"] },
-  high_fibre: { kinds: ["Sabzi", "Salad", "Dal", "Porridge", "Sundal"], words: ["millet", "ragi", "oats"] },
+/** What keeps each goal, as catalog data (planner 4.5.0-exp.2: no dish name is read for a word): its kinds, its sub-kinds
+ *  ("Gravy/Paneer"), and the main ingredients of a catalog item ("paneer" in palak paneer). A family's own dish keeps a goal
+ *  when the read said so of it (the library's `keeps`). */
+const GOALS: Record<string, { kinds: string[]; subs: string[]; foods: string[] }> = {
+  high_protein: { kinds: ["Dal", "Egg", "Curd", "Raita", "Chicken", "Mutton", "Fish & seafood", "Sundal", "Chilla"], subs: ["Gravy/Paneer"],
+    foods: ["paneer", "soya chunks", "chana dal", "kala chana", "rajma", "whole moong", "moong dal"] },
+  high_calorie: { kinds: ["Paratha", "Puri", "Kheer", "Halwa", "Ladoo"], subs: ["Gravy/Paneer"], foods: ["paneer", "ghee", "butter"] },
+  high_fibre: { kinds: ["Sabzi", "Salad", "Dal", "Porridge", "Sundal"], subs: [], foods: ["millet", "ragi flour", "oats"] },
 };
 
 /** The sides that keep a goal on a lunch or dinner plate, in the order they take turns (owner, 28 Nov: "extra protein like
@@ -58,13 +61,20 @@ export function says(word: string, d: Pick<DishView, "name" | "kind">): boolean 
   const w = norm(word);
   return !!w && (` ${norm(d.name)} `.includes(` ${w} `) || (!!d.kind && norm(d.kind) === w));
 }
-/** Does a dish keep a goal: a kind or a word of the goal's (GOALS). */
-export const keepsGoal = (goal: string, d: Pick<DishView, "name" | "kind">) => !!GOALS[goal] && (GOALS[goal].kinds.some((k) => !!d.kind && norm(k) === norm(d.kind)) || GOALS[goal].words.some((w) => says(w, d)));
-/** Does a person's standing note keep a goal at every meal it holds, their plate's dishes aside: it names a word of the goal's
- *  (GOALS: "add ghee" is more calories in their portion), never a food the week keeps to a few days (`capped`: paneer comes on
- *  its days only, so there its dish keeps the goal). */
-export const noteKeepsGoal = (goal: string, words: string, capped: ReadonlySet<string>) =>
-  !!GOALS[goal] && GOALS[goal].words.some((w) => !capped.has(w) && says(w, { name: words, kind: null }));
+/** Does a dish keep a goal (GOALS): its kind, its sub-kind (`name` may be a sub-kind's: "Paneer" of Gravy), a main ingredient
+ *  of the catalog item it is, or the read's word for it (`keeps`). */
+export function keepsGoal(goal: string, d: Pick<DishView, "name" | "kind"> & { keeps?: readonly string[] | null }): boolean {
+  const g = GOALS[goal];
+  if (!g) return false;
+  if (d.keeps?.includes(goal)) return true;
+  if (d.kind && (g.kinds.some((k) => norm(k) === norm(d.kind!)) || g.subs.some((x) => norm(x) === norm(`${d.kind}/${d.name}`)))) return true;
+  const item = catalogItem(d.name);
+  if (item && g.subs.some((x) => norm(x) === norm(`${item.kind.name}/${item.item.sub}`))) return true;
+  return (catalogIngredients(d.name) ?? []).some((i) => i.main && g.foods.includes(i.name));
+}
+/** Does a person's standing note keep a goal at every meal it holds, their plate's dishes aside: the read said so of the note
+ *  (its `keeps`: "a little extra ghee on her chapati" keeps high_calorie). */
+export const noteKeepsGoal = (goal: string, r: { keeps?: readonly string[] | null }): boolean => !!GOALS[goal] && !!r.keeps?.includes(goal);
 const isSpecial = (d: DishView) => d.isNew || (!!d.kind && (SPECIAL_KINDS.includes(norm(d.kind)) || catalogKind(d.kind)?.part === "sweet"));
 const since = (days: number | null, gap: number, what: string): Measure =>
   days === null || days > gap ? m(10, `${what} not within ${gap} day${gap === 1 ? "" : "s"}`) : m((10 * (days - 1)) / gap, `${what} ${days} day${days === 1 ? "" : "s"} ago`);

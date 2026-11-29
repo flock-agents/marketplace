@@ -50,7 +50,7 @@ export function dishView(w: Week, slot: string, d: PlannedDish): DishView {
   const theirs = !!row && !row.suggested && row.origin !== "planner_suggested";
   return { name: d.name, key, kind: place.kind, role: roleOfKind(place.kind), isNew: d.new, forPeople: d.for_people, notFor: d.not_for,
     prep: prepOf({ name: d.name, prep: row?.prep ?? null, catalog_item: row?.catalog_item ?? place.item, kind: place.kind, sub: place.sub }),
-    cuisines: theirs || !place.item ? [] : catalogItem(place.item)?.item.cuisines ?? [], made: false, note: d.note ?? null };
+    cuisines: theirs || !place.item ? [] : catalogItem(place.item)?.item.cuisines ?? [], made: false, note: d.note ?? null, ...(row?.keeps?.length ? { keeps: row.keeps } : {}) };
 }
 
 /** A meal before the day is checked: its main slot-day, its add-ons, its dishes with the day each came from. */
@@ -121,16 +121,15 @@ function fastingPlate(w: Week, u: Unit, e: string, plate: Unit["dishes"]): DishV
   const words = uniq(fasts.flatMap(fastFoods)).join(", "), name = words.charAt(0).toUpperCase() + words.slice(1);
   return [{ name, key: dishKey(name), kind: null, role: "complete", isNew: false, forPeople: [e], notFor: [], prep: null, cuisines: [], made: true, note: null }];
 }
-/** A person's goals their standing notes that hold at the meal keep (noteKeepsGoal: "Evani: add ghee or paneer" is more calories
- *  in her portion at every meal; `capped`: the foods the week keeps to a few days). */
-function goalsNotedOf(w: Week, u: Unit, e: string, goals: string[], capped: ReadonlySet<string>): string[] {
+/** A person's goals their standing notes that hold at the meal keep (noteKeepsGoal: the read said the note keeps it). */
+function goalsNotedOf(w: Week, u: Unit, e: string, goals: string[]): string[] {
   const notes = w.rules.filter((r) => r.what === "note" && !r.hard && (!r.who || same(r.who, e)) && ruleBinds(r, u.main.date, u.slot, u.slot.name, weekSlots(w), u.eaters));
-  return goals.filter((g) => notes.some((r) => noteKeepsGoal(g, r.quote, capped)));
+  return goals.filter((g) => notes.some((r) => noteKeepsGoal(g, r)));
 }
 function eaterOf(i: ViewInput, u: Unit, e: string, capped: ReadonlySet<string>): EaterView {
   const plate = plateOf(u, e), food = foodOf(i, e);
   return { name: e, plate: [...plate.map((x) => x.view), ...fastingPlate(i.w, u, e, plate)], breaks: breaksOf(i.w, u, e, plate), shoulds: shouldsOf(i.w, u, e, plate), relaxedBefore: false,
-    ...food, goalsNoted: goalsNotedOf(i.w, u, e, food.goals, capped) };
+    ...food, goalsNoted: goalsNotedOf(i.w, u, e, food.goals) };
 }
 
 /** The non-staple dishes of a plate (what makes it this meal) and their kinds. */

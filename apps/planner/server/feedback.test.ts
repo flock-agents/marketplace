@@ -192,8 +192,8 @@ describe("feedback that changes the meals themselves (C1, C2)", () => {
     expect(r.changed).toContain("Agasti is Agastya now");
   });
 
-  it("a rename the read gives without the old name finds him by the near spelling; one of no one is asked about", async () => {
-    const k = await twoBoxes(() => ({ items: [{ kind: "rename", name: "Agastya", words: "Son's name is Agastya" }] }), { son: "Agasti", boxes: [] });
+  it("a rename names the person as saved (the feedback read's person); one of no one is asked about", async () => {
+    const k = await twoBoxes(() => ({ items: [{ kind: "rename", person: "Agasti", name: "Agastya", words: "Son's name is Agastya" }] }), { son: "Agasti", boxes: [] });
     await k.op("feedback", { words: "Son's name is Agastya", who: "Shiva" });
     expect(k.rows("people").map((p) => p.name).sort()).toEqual(["Agastya", "Ankita", "Shiva"]);
     const k2 = await twoBoxes(() => ({ items: [{ kind: "rename", name: "Meera", words: "her name is Meera" }] }), { boxes: [] });

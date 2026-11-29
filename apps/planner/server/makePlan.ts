@@ -35,11 +35,10 @@ import { buildDays, presentAt, replacedMeal, slotDayKey, lunchSaid, platformPeer
 import { canonTag, factsOf, ingredientTags, readWithout, rowFacts, tagKnown, allergyNotes, forbidden, isDropped, mostlyOnion, notFor, plannable, ruleTags, slotFacts, softSwapNotes, swapNotes,
   ruleBinds, vouched, weekSlots, withParents, type Week } from "./planChecks";
 import { fillWeek, withinPlate, type FillResult, type Visit } from "./fillWeek";
-import { keptToMeals, mealAside, servedOn, standingLines } from "./notes";
-import { shapedPlates } from "./setup";
+import { keptToMeals, mealAside, standingLines } from "./notes";
 import { ruleImpact } from "./ruleImpact";
 import { askKey as openAskKey, asksOf, closeAsks, markAsked, recordAsks } from "./updateState";
-import { checkMealShape, countedWords, isLinkedPart, matchDish, saysCount, singleWord } from "./kinds";
+import { checkMealShape, isLinkedPart, matchDish, singleWord } from "./kinds";
 import { isAllergyRule } from "./allergy";
 import { plainPlate, templatesFromDishes } from "./migrateMeaning";
 import { CONTAINS_SCHEMA, CONTAINS_SYSTEM } from "./setup";
@@ -289,9 +288,8 @@ async function planWeek(deps: MakePlanDeps & { log: (line: string) => void }, in
   // 1. The slot-days.
   const people = homePeople(db);
   if (!people.length) return done({ ok: false, reason: "no_family", say: "Tell me who eats at home first, then I'll plan the week." });
-  // The meals' plates as the planner holds them: several whole dishes on one saved plate are its choices, and a whole dish
-  // alone takes what the family said goes with it at that meal (mealRead.ts), also for a plate saved before that was known.
-  const slots = listSlots(db).map((s) => (s.templates ? { ...s, templates: shapedPlates(s.templates, s.name, "plan") } : s));
+  // The meals' plates as the read saved them (planner 4.5: the read decides a plate's shape; code never re-cuts it).
+  const slots = listSlots(db);
   if (!slots.length) return done({ ok: false, reason: "no_slots", say: "I don't know which meals you have at home yet. Tell me what a usual day's meals are, then I'll plan the week." });
   const weekEnd = addDays(weekStart, 6), lastDay = deps.range && deps.range.to < weekEnd ? deps.range.to : weekEnd;
   const from = [weekStart, today, deps.range?.from ?? weekStart].sort().at(-1)!;
@@ -668,8 +666,6 @@ async function planWeek(deps: MakePlanDeps & { log: (line: string) => void }, in
   const closed = closeWeek(db, weekStart, deps.basePath, unmet, { holdIntro: deps.holdIntro });
   // A note said on the plates its item is on is never said again under All week, nor the profile's word for the need it keeps.
   const onItems = rules.filter((r) => countedItems(r).length > 0);
-  for (const r of onItems.filter((x) => !countedWords(x.quote).length && !(saysCount(x.quote) && x.items?.length)))
-    ruleImpact({ stage: "plan", rule: "notes.servedOn", quote: r.quote, before: "All week", after: `on the plates with ${servedOn(r.quote).join(", ")}`, effect: "rescoped" });
   const standing = standingLines(rules.filter((r) => !onItems.includes(r)), named.map((p) => p.name), onItems);
   const text: PlanText = {
     days: weekDates(weekStart).filter((d) => d >= from && d <= lastDay).map((date) => ({ date, label: weekdayLong(date), meals: days.filter((d) => d.date === date && !d.fixed && !emptyAddon(d)).map((d) => ({
@@ -699,14 +695,11 @@ export function asideOf(d: PlanDay, rules: Rule[], slots: Slot[], named: { name:
   return mealAside(held, nameOf);
 }
 
-/** The items a soft note counts, in the family's words (a portion: "Ankita takes, uh, two rotis": roti; "dad: one burger": burger):
- *  the items saved on it when setup tied it to them, else the word after each count. Any countable item, never a list of them;
- *  a note with no count counts none. */
+/** The dishes a soft note is said on (a portion or a serving tweak: "two phulkas", "a little extra ghee on her chapati"): the
+ *  items the read tied it to. None: the note is no one dish's. */
 export function countedItems(r: Rule): string[] {
   if (r.what !== "note" || r.hard) return [];
-  if (saysCount(r.quote) && r.items?.length) return [...new Set(r.items.map((x) => singleWord(x.trim().toLowerCase())).filter(Boolean))];
-  const counted = countedWords(r.quote);
-  return counted.length ? counted : servedOn(r.quote);
+  return [...new Set((r.items ?? []).map((x) => singleWord(x.trim().toLowerCase())).filter(Boolean))];
 }
 /** Is a counted item on a dish: the dish's name says it ("Veg burger": burger), or the catalog places both in one kind (and one
  *  sub-kind when it says both): "phulkas" and Chapati are both roti; "rotis" and Gobi paratha are not. */

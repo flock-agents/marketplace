@@ -20,7 +20,8 @@ export type Role = "staple" | "complete" | "main" | "side";
 /** One dish of a meal as the score reads it. `forPeople`: only theirs (a swap's or an add-on's); empty = everyone's.
  *  `made`: already made (a planned leftover), so it costs nothing to make. */
 export type DishView = { name: string; key: string; kind: string | null; role: Role; isNew: boolean; forPeople: string[]; notFor: string[];
-  prep: Prep | null; cuisines: string[]; made: boolean; /** The plan's note on it ("millet in place of white rice for Appa"). */ note: string | null };
+  prep: Prep | null; cuisines: string[]; made: boolean; /** The plan's note on it ("millet in place of white rice for Appa"). */ note: string | null;
+  /** The goals the read said this family dish keeps (a dish no catalog data places). */ keeps?: string[] };
 
 /** One person at a meal: what is on their plate, what of it breaks their critical needs, what they said about food. */
 export type EaterView = { name: string; plate: DishView[];

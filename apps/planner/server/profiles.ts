@@ -185,47 +185,13 @@ export function savePerson(tx: Db, p: { name: string; label?: string | null; hom
 
 // ── A person renamed ──
 
-/** Edits apart: "Agasti" and "Agastya" are 2. */
-function editDistance(a: string, b: string): number {
-  const x = a.toLowerCase(), y = b.toLowerCase();
-  let row = Array.from({ length: y.length + 1 }, (_, j) => j);
-  for (let i = 1; i <= x.length; i++) {
-    const next = [i];
-    for (let j = 1; j <= y.length; j++) next[j] = Math.min(row[j] + 1, next[j - 1] + 1, row[j - 1] + (x[i - 1] === y[j - 1] ? 0 : 1));
-    row = next;
-  }
-  return row[y.length];
-}
-/** Two spellings of one name, as a voice note mishears it ("Agasti", "Agastya"): a few letters apart, the start the same. */
-export const nearName = (a: string, b: string): boolean => {
-  const x = a.trim().toLowerCase(), y = b.trim().toLowerCase();
-  if (!x || !y || x === y || x[0] !== y[0]) return false;
-  return editDistance(x, y) <= (Math.min(x.length, y.length) >= 5 ? 2 : 1);
-};
-const CHILD_WORDS = new Set(["son", "daughter", "kid", "child", "boy", "girl"]);
-
-/** The person the family means to rename, as saved: by the old name or label they said; else by the relation they said
- *  ("son's name is…": the one son, or the one child); else the one person whose name is a near spelling of the new name (or
- *  of the old name said). Null when no one, or more than one, fits. */
-export function personToRename(db: Db, from: string | null, to: string): string | null {
-  const ps = db.select().from(people_t).orderBy(asc(people_t.created_at)).all().filter((p) => p.active !== 0);
+/** The person the family means to rename, as saved: by the name or label the read gave (the feedback read names them as the
+ *  planner's people are). Null when no one fits. Names only: no spelling or relation word is matched. */
+export function personToRename(db: Db, from: string | null, _to: string): string | null {
   const said = from?.trim() ?? "";
-  const one = (xs: typeof ps) => (xs.length === 1 ? xs[0].name : null);
-  if (said) {
-    const named = ps.find((p) => same(p.name, said) || (!!p.label && same(p.label, said)));
-    if (named) return named.name;
-    const word = said.toLowerCase().replace(/^(?:my|our|the)\s+/, "");
-    const others = ps.filter((p) => !same(p.name, to));
-    const byRelation = one(others.filter((p) => !!p.relationship && same(p.relationship, word)))
-      ?? (CHILD_WORDS.has(word) ? one(others.filter((p) => (!!p.relationship && CHILD_WORDS.has(p.relationship.toLowerCase())) || p.group === "child")) : null);
-    if (byRelation) return byRelation;
-  }
-  const others = ps.filter((p) => !same(p.name, to));
-  for (const name of [to, said].filter(Boolean)) {
-    const near = one(others.filter((p) => nearName(p.name, name)));
-    if (near) return near;
-  }
-  return null;
+  if (!said) return null;
+  return db.select().from(people_t).orderBy(asc(people_t.created_at)).all().filter((p) => p.active !== 0)
+    .find((p) => same(p.name, said) || (!!p.label && same(p.label, said)))?.name ?? null;
 }
 
 /** The setup's own memory after a rename (its people already swapped): the name kept so Flock's household facts read the new
@@ -460,7 +426,9 @@ export function deriveRules(profiles: DietProfile[], eaters: Eater[]): RuleInput
     const goals = [...(p.goals ?? [])].sort((a, b) => Number(!LIGHT_GOALS.includes(a)) - Number(!LIGHT_GOALS.includes(b)));
     const note = uniq([...(p.health ?? []).filter((h) => !(HEALTH[h] ?? []).length).map(hint), ...goals.map(hint),
       p.spice ? `${p.spice} spice` : "", p.separate_plate ? "cooked for separately" : "", p.portion_form ? PORTION_WORDS[p.portion_form] : ""].filter(Boolean));
-    if (note.length) out.push({ ...base(who, p, "notes"), hard: false, strength: "should", what: "note", quote: `${who ?? "Everyone"}: ${note.join(", ")}` } as RuleInput);
+    // A goal its hint keeps in the person's own portion ("add ghee or paneer": more calories) is kept by the note itself.
+    const keeps = goals.filter((g) => PLATE_HINTS[g]?.inPortion && !(noDairy && PLATE_HINTS[g].noDairy));
+    if (note.length) out.push({ ...base(who, p, "notes"), hard: false, strength: "should", what: "note", quote: `${who ?? "Everyone"}: ${note.join(", ")}`, ...(keeps.length ? { keeps } : {}) } as RuleInput);
   }
   return out;
 }
