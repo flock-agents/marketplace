@@ -324,6 +324,51 @@ describe("fix round 2: every item of a push is placed against the booking as the
   });
 });
 
+describe("fix round 3 (sims): a new train's times land on its leg; a cancelled leg never pulls a booked stay's dates", () => {
+  it("A: a new train taken with its departure and arrival: the leg takes both times and the stop after follows", async () => {
+    const t = await varkala();
+    const item = { ref: "<s7@irctc>#2026-12-29", match: ["<s7@irctc>", "8123456789"], kind: "event", title: "Train to Bengaluru", location: "Varkala",
+      notes: "Train 16348 from Varkala to Bengaluru", date: "2026-12-29", start_time: "15:49", end_date: "2026-12-30", end_time: "05:00" };
+    expect((await t.push([item])).taken).toEqual([item.ref]);
+    const leg = (await t.route()).rows.find((x) => x.id === t.legBack.id)!;
+    expect(leg).toMatchObject({ status: "done", depart_at: "2026-12-29T15:49", arrive_at: "2026-12-30T05:00" });
+  });
+  it("A: a new train taken with its departure only (Email Desk sends no arrival): the leg takes the departure", async () => {
+    const t = await varkala();
+    const item = { ref: "<s8@irctc>#2026-12-29", match: ["<s8@irctc>", "8123456789"], kind: "event", title: "Train to Bengaluru", location: "Varkala",
+      notes: "Train 16348 from Varkala to Bengaluru", date: "2026-12-29", start_time: "15:49" };
+    expect((await t.push([item])).taken).toEqual([item.ref]);
+    const leg = (await t.route()).rows.find((x) => x.id === t.legBack.id)!;
+    expect(leg).toMatchObject({ status: "done", depart_at: "2026-12-29T15:49" });
+    // Its arrival-day item fills the arrival, and the leg takes it.
+    await t.push([{ ...item, ref: "<s8@irctc>#2026-12-30", date: "2026-12-30", start_time: "05:00" }]);
+    await t.settled();
+    expect((await t.route()).rows.find((x) => x.id === t.legBack.id)!).toMatchObject({ depart_at: "2026-12-29T15:49", arrive_at: "2026-12-30T05:00" });
+  });
+  it("B: the train out cancelled: the booked stay keeps its dates, no clash; the opened leg keeps its day; a new train then fills it, still clean", async () => {
+    const t = await varkala();
+    await t.ops.add_booking(stayBooking(), t.butler);
+    await t.settled();
+    expect((await t.route()).rows.find((x) => x.id === t.stay.id)!.status).toBe("done");
+    await t.push([cancelOut]);
+    await t.settled();
+    let r = await t.route();
+    expect(r.rows.find((x) => x.id === t.stay.id)!.status).toBe("done");
+    expect((r as any).stops[t.stay.id]).toMatchObject({ from: "2026-12-26", to: "2026-12-29" });
+    const opened = t.sent.find((s) => s.name === "find-options")!;
+    expect(opened.payload).toMatchObject({ row_id: t.legOut.id, date: "2026-12-25" });
+    // A new train fills the leg (its answer to the find, or a new booking from mail): still clean.
+    const item = { ref: "<s9@irctc>#2026-12-25", match: ["<s9@irctc>", "5555555555"], kind: "event", title: "Train to Varkala", location: "Bengaluru",
+      notes: "Train 16315 from Bengaluru to Varkala", date: "2026-12-25", start_time: "21:30", end_date: "2026-12-26", end_time: "07:00" };
+    t.kit.sqlite.prepare("UPDATE route_rows SET status = 'todo' WHERE id = ?").run(t.legOut.id);
+    expect((await t.push([item])).taken).toEqual([item.ref]);
+    await t.settled();
+    r = await t.route();
+    expect(r.rows.find((x) => x.id === t.legOut.id)!).toMatchObject({ status: "done", depart_at: "2026-12-25T21:30", arrive_at: "2026-12-26T07:00" });
+    expect(r.rows.find((x) => x.id === t.stay.id)!.status).toBe("done");
+  });
+});
+
 describe("booking_changed: two trips in one group", () => {
   it("a Hyderabad cancellation is taken by Hyderabad only", async () => {
     const v = await varkala();

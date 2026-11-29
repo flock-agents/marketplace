@@ -321,6 +321,13 @@ export function receiveRoutes(hono: Hono<any>, kit: Kit, deps: ReceiveDeps = {})
         if (r.status !== 200 || !r.json?.ok) { ignored.push(it.ref); continue; }
         // It books no row: not on the trip, so ignored (N2); the booking stays on Bookings.
         if (!r.json.linked?.length) { console.error(`[receive] ${it.ref} fitted a row but did not book it; it stays on Bookings`); ignored.push(it.ref); continue; }
+        // A journey's departure lands on its leg as a booked leg's times do (sims s7c): its arrival when known (linkBooking
+        // gives both), else the departure alone, so the stop before ends that day; an arrival-day item fills the rest.
+        const legs = f.booking.legs as { depart_at: string; arrive_at?: string }[] | undefined;
+        if (legs?.length === 1 && !legs[0].arrive_at) {
+          const row = kit.db.select().from(route_rows).where(eq(route_rows.booking_id, r.json.booking_id)).get() as any;
+          if (row?.type === "leg" && !row.depart_at) touchRow(row.id, { depart_at: legs[0].depart_at });
+        }
         if (f.provisional) {
           kit.db.insert(asks).values({ key: PROVISIONAL(r.json.booking_id), asked_at: new Date().toISOString(), base: "[]", updated_by: BY } as any).run();
           followStay(r.json.booking_id);

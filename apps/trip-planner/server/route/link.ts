@@ -110,8 +110,11 @@ export function linkBooking(kit: Kit, bookingId: string, by: string): { linked: 
   const writes: { row: RouteRow; patch: Record<string, unknown> }[] = [];
   const reopen = (r: RouteRow) => {
     const hasOptions = !!kit.db.select({ id: candidates.id }).from(candidates).where(eq(candidates.row_id, r.id)).get();
-    // A leg the booking timed (no option chosen) gives its times back too, so the stops around it follow the plan again.
-    const untime = r.type === "leg" && !r.chosen_id ? { depart_at: null, arrive_at: null } : {};
+    // A leg the booking timed (no option chosen) gives its times back too, so the stops around it follow the plan again; but
+    // never off a booked stay beside it: the stay's booked dates win, and the opened leg keeps its day (sims s7a).
+    const k = rows.indexOf(r);
+    const bookedBeside = [rows[k - 1], rows[k + 1]].some((x) => x?.type === "stop" && !!x.booking_id && x.booking_id !== bookingId);
+    const untime = r.type === "leg" && !r.chosen_id && !bookedBeside ? { depart_at: null, arrive_at: null } : {};
     writes.push({ row: r, patch: { status: r.chosen_id ? "book" : hasOptions ? "options" : "todo", booking_id: null, held_dates: null, deadline_at: null, ...untime } });
   };
   const commit = () => {
