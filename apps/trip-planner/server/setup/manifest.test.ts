@@ -62,6 +62,11 @@ describe("a new trip is its own copy, made by Butler (spec §7.1)", () => {
 
 describe("the trip-setup skill", () => {
   const skill = readFileSync(join(root, "skills", "trip-setup", "instructions.md"), "utf8");
+  it("reads status again after saving what it knows, so a booked journey asks no from (Task 6 sim)", () => {
+    // Live: Hyderabad (flight and train booked) was asked "Where will you leave from…?": the turn's focus was read
+    // before the bookings went in.
+    expect(skill).toContain("After saving what you know, call `status` again");
+  });
   it("asks nothing while the app is being made: the setup focus asks each question once (Task 6 sim)", () => {
     // Live: before the copy was ready Butler asked "who's going, and where will you be leaving from?", then the setup
     // asked who back, and from was not needed on a booked trip.

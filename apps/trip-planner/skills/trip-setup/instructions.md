@@ -20,7 +20,8 @@ do what it says now, without waiting for a message. `done: true`: the setup is f
 
 Save what the Family Calendar offer and your memory say with `known` naming those fields; what the person typed, save without `known`.
 Bookings from the offer go in with `add_booking`, one each. A known item is never closed by saving it: the family's word
-closes it.
+closes it. After saving what you know, call `status` again and ask only what it lists now: the setup-focus block was read
+before your saves, and a booked journey or stay no longer needs its from, stay, fare or sites question.
 
 ### Asking
 
