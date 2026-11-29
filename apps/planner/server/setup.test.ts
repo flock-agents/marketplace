@@ -4,7 +4,7 @@
 import { describe, it, expect } from "bun:test";
 import { boot } from "./testkit";
 import { saysNoEggs, bareOf, codePlace, cuisinesOf, regionalFor, kitchenLine, needsNamed, placeOf, wordOf, KINDS_SYSTEM, type Place } from "./setup";
-import { keptOften, swapItems } from "./setup";
+import { keptOften, swapItems, saysCookGone, saysDislike, sameNameSpelt, setupAsk, roleOf, whoAsk, allergyAsk, fastingAsk, kindsAsk, DISHES_ASK } from "./setup";
 import { dishKey } from "./dishText";
 import { checkRead, diffSetup, frequencyText, familyLines, familySentences, frequencyOf, householdOf, lunchLine, personOf, plainWords, quoteHasHowOften, readOf, resolveSlot,
   ruleSaid, saidByFamily, savedOf, transcriptLines, homeViolations, swapOnly, uncited, mergeDishes, kindsRead, kindsAsk, DISHES_ASK, SETUP_PARTS, SETUP_SYSTEM, CONTAINS_BATCH, daysOf, clockOf, itemWord, allergyAsk, answeredIn, mealOf, type Saved, type SetupRead, type ReadRule } from "./setup";
@@ -2474,3 +2474,34 @@ describe("apply_setup as the Butler's read", () => {
   });
 });
 
+
+describe("spec 2026-11-29: the cook, people's names, dislikes and each question's key", () => {
+  it("B2: only words saying the cook is gone end her; her days off never do", () => {
+    for (const l of ["we don't have a cook any more", "the cook has left", "we let go of our cook", "no cook anymore, Ankita cooks"]) expect(saysCookGone(l)).toBe(true);
+    for (const l of ["When the cook is off, like, uh, typically Ankita cooks", "when the cook doesn't come we order", "no cook on Sundays", "the cook makes breakfast"]) expect(saysCookGone(l)).toBe(false);
+  });
+  it("B3: a placeholder's role, and two spellings of one name", () => {
+    expect(["spouse", "kid", "parents", "dad", "my dad"].map(roleOf)).toEqual(["spouse", "child", "parent", "parent", "parent"]);
+    expect(roleOf("Ankita")).toBeNull();
+    expect(sameNameSpelt("Agasti", "Agastya")).toBe(true);
+    expect(sameNameSpelt("Ankita", "Ankit")).toBe(true);
+    expect(sameNameSpelt("Ekam", "Ankita")).toBe(false);
+    expect(sameNameSpelt("Shiva", "Shreya")).toBe(false);
+  });
+  it("B6: words saying someone does not like a food", () => {
+    expect(saysDislike("On some days when he doesn't like what we have made for adults (like upma)")).toBe(true);
+    expect(saysDislike("she hates karela")).toBe(true);
+    expect(saysDislike("upma is good for him sometimes")).toBe(false);
+  });
+  it("B4: one key per thing asked about: the boxes of one child, a breakfast box apart; each kind its own", () => {
+    const k = (t: string) => [setupAsk(t).kind, setupAsk(t).key];
+    expect(k("Does kid carry a tiffin to school, and what goes in it?")).toEqual(k("Does kid carry a box to school, and what goes in it?"));
+    expect(k("Does kid carry a lunch box to school, and what goes in it?")).toEqual(k("Does kid carry a box to school, and what goes in it?"));
+    expect(k("Does kid carry a breakfast box to school, and what goes in it?")).not.toEqual(k("Does kid carry a box to school, and what goes in it?"));
+    expect(setupAsk(whoAsk("Ekam"))).toMatchObject({ kind: "who", key: "who:ekam" });
+    expect(setupAsk(allergyAsk({ who: "Ishaan", items: ["peanut"], quote: "allergic to peanuts" })).kind).toBe("allergy");
+    expect(setupAsk(fastingAsk("dad", ["Thu"])).kind).toBe("fast");
+    expect(setupAsk(kindsAsk("vatakuzhambu", { name: "Lunch", kind: "main" })).kind).toBe("word");
+    expect(setupAsk(DISHES_ASK)).toMatchObject({ kind: "fallback", key: "fallback:dishes" });
+  });
+});

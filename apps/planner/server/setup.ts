@@ -124,7 +124,8 @@ const HOME_PART = `Write this part: the meals (slots), the cook, who of the fami
   instead_of: the main meal such a meal is eaten in place of, when the person does not eat that meal at all, only their own, at its time or another ("she eats at six, on her own", "he doesn't eat our dinner", "she doesn't sit with us at night", "the baby has his own food every night"): that meal is theirs alone and the main meal is cooked for the others. Left out when they also eat the shared dishes. A custom meal named for a main meal's box ("breakfast box", "lunch box", "dinner box") always says it: instead_of that meal, or "none" when the family says they also eat that meal.
   A box a child eats in place of a meal is kind "custom", instead_of that meal, its days the school days: a school tiffin or lunch box is instead_of Lunch, unless the family calls it a breakfast box (instead_of Breakfast); a box packed with the home meal's own dish is such a box too. A snack box the child has besides a lunch at home has no instead_of.
   home_meal: on a custom meal with instead_of, always: what it has of the main meal it is in place of, from the family's words. "as_made": that meal as it is cooked at home, the whole plate ("the same as ours", "whatever is cooked that morning"). "a_part": one part of that meal with food of its own; home_part: the family's words for that part ("dal", "the curry"). "none": only food of its own, nothing of that meal.
-  extras: true on an add-on that is food the person has beside the home meal, the home meal still theirs ("I take 4 eggs and some salad with my lunch": "<person>'s lunch box", addon_of Lunch, extras true, days the days they carry it). Left out otherwise. An extras add-on's carrying days are its own days, never weekday_lunch: the days the family says they carry it, else their weekdays away (household.weekly).
+  extras: true on an add-on that is food the person has beside the home meal, the home meal still theirs ("I take 4 eggs and some salad with my lunch": "<person>'s lunch box", addon_of Lunch, extras true, days the days they carry it). Left out otherwise. An extras add-on's carrying days are its own days, never weekday_lunch: the days the family says they carry it, else their weekdays away (household.weekly). A box that is the home meal as made with something more of its own ("for breakfast he takes whatever we make, with a fruit and soaked almonds") is such an extras add-on of that meal ("<person>'s breakfast box", addon_of Breakfast, extras true), never a meal in place of it; with nothing more ("he just takes what we make") it is no slot at all.
+  A dish made for someone only on the days they don't like the family's dish ("when he doesn't like what we made, like upma, we make him pancakes") is no add-on: the rules read writes it as a swap.
   quote: the family's words that name a custom or add-on meal (one the family never named is no slot).
 - cook: the paid cook, or null. name: only the name the family gives her (never "cook" or another role word); left out when none is said. days. visits: each time they come, with the meals that visit makes; at: "HH:MM" 24-hour only when a clock time is said, left out for "morning" or "twice a day". limits_words: the cook's time or skill limits in the family's words. quote: the family's latest words about the cook's days or times.
 - family_cooks: on days the cook does not come, who of the family cooks ({ person, days, quote }), only when said.
@@ -156,7 +157,7 @@ Rules are said in any reply, the meals' answers too ("same dinner, just less spi
 - who: one person's name (household.people), left out for the whole house. days left out for every day; slots are meal names (Breakfast, Lunch, Dinner, "<child>'s tiffin", "Evening snack", "<person>'s <meal>"), left out for every meal.
 - A "he" or "she" is the person the replies name for that same food. Words saying the others eat it give nobody else the rule, and there is never a rule against a food the replies say that person eats.
 - One person's own portion of a bread or rice the others have too ("two phulkas at night") is a soft note for them at that meal. A staple named for one person at a meal that differs from the others' (their bread or rice where the rest have another) is a hard swap for that person at that meal, from the others' staple to theirs; the others' staple is the meal's own, no rule for them. "Lalitha has ragi mudde, not the rice, at lunch" is { hard, swap, who "Lalitha", items ["rice"], to "ragi mudde", slots ["Lunch"] }.
-- A swap tied to another dish being made (the person has their own dish on the days that dish is made) is hard: items [that dish], to their dish, slots [that dish's meal]. A frequency word said with it tells how often that dish comes, never a soft swap. "Tara gets jeera rice whenever there is puliyogare" is { hard, swap, who "Tara", items ["puliyogare"], to "jeera rice", slots ["Lunch"] }.
+- A swap tied to another dish being made (the person has their own dish on the days that dish is made) is hard: items [that dish], to their dish, slots [that dish's meal]. A frequency word said with it tells how often that dish comes, never a soft swap. "Tara gets jeera rice whenever there is puliyogare" is { hard, swap, who "Tara", items ["puliyogare"], to "jeera rice", slots ["Lunch"] }. So is a dish someone does not like that the family makes something else for them on: "when he doesn't like what we made (upma, karela) we make him a dosa or curd rice" is { hard, swap, who, items ["upma", "karela"], to "dosa or curd rice" }, never a note nor a how-often to plan the dish.
 - An allergy is a hard avoid for that person, quoting the words that say allergy. When the family says the whole kitchen goes without it ("everything at home is without it", "we don't use it at all"), add a hard avoid with no who, quoting those words; "only his food" or "he has his own food" adds nothing.
 - when_present: a rule that holds only while someone is at home with them, often a visitor ("no eggs when my parents are here", "no onion when Paati stays"): the names of those people as the family calls them (["Amma", "Appa"]); left out for a rule that always holds.
 - unplaced: a food wish that is no rule and no dish, cook or shopping matter: { text, quote }. Usually none.
@@ -877,6 +878,9 @@ const NEEDS: Partial<Record<RuleWhat, RuleField[]>> = {
 const FIELD_WORDS: Record<RuleField, string> = { items: "the foods it is about", who: "whom it is for", to: "what they have instead",
   per_meal: "how many dishes", days: "which days" };
 /** The fields a rule of its what needs and does not have. */
+/** Words saying someone does not like or eat a food ("he doesn't like upma", "she hates karela", "won't eat cabbage"). */
+export const saysDislike = (quote: string): boolean =>
+  /\b(?:doesnt|does not|dont|do not|didnt|wont|will not|never|not) (?:like|eat|want|enjoy|touch)\b|\bdislikes?\b|\bhates?\b|\bnot fond of\b|\bfussy\b|\bpicky\b/.test(plainWords(quote));
 export const missingOf = (r: ReadRule): RuleField[] => (NEEDS[r.what] ?? []).filter((f) => {
   const v = r[f];
   return Array.isArray(v) ? !v.length : !v;
@@ -963,6 +967,19 @@ export function checkRead(read: SetupRead, ctx: { household: Household; said: st
   for (const x of following) {
     dropped.push(`the ${x.name}: no food of its own told, it takes the family's ${x.instead_of!.toLowerCase()}`);
     slots.splice(slots.indexOf(x), 1);
+  }
+  // B7 (spec 2026-11-29): a box that is the family's meal as made with extras of its own ("whatever breakfast we make, and one
+  // fruit and soaked almonds with it") is no meal in place of that one: its people eat the family's meal, and the extras are an
+  // add-on beside it, theirs. A swap's dish saved at the box is no extra (it is the person's rule).
+  const names0 = slots.map((y) => y.name), swapKeys = swapItems(read.rules.filter((r) => r.hard) as Rule[]).flatMap((w) => w.keys);
+  const extrasOf = (name: string) => read.library.filter((d) => same(resolveSlot(d.slot, names0) ?? "", name) && !swapKeys.includes(dishKey(d.name)));
+  // The family's own words for the whole plate (a link of the dishes read, quoted), not the home read's field alone.
+  const wholeMeal = (x: ReadSlot) => read.links.some((l) => same(resolveSlot(l.slot, names0) ?? "", x.name) && same(l.from, x.instead_of ?? "") && !l.words.trim());
+  const extrasBoxes = slots.filter((x) => x.kind === "custom" && x.instead_of && isBoxName(x.name) && wholeMeal(x) && extrasOf(x.name).length);
+  for (const x of extrasBoxes) {
+    dropped.push(`the ${x.name}: the family's ${x.instead_of!.toLowerCase()} with ${extrasOf(x.name).map((d) => d.name.toLowerCase()).join(" and ")} beside it, an add-on`);
+    const { home_meal: _h, home_part: _p, ...rest } = x;
+    slots.splice(slots.indexOf(x), 1, { ...rest, kind: "addon", addon_of: x.instead_of!, after: null, instead_of: null, extras: true });
   }
   const carried = following.filter((x) => x.instead_of === "Lunch").flatMap((x) => x.usual_people.map((person) => ({ person, lunch: "carries" as const, quote: x.quote })));
   // The main meal of a person who has their own in its place is cooked for the others (its people said plainly in the read-back,
@@ -1053,6 +1070,13 @@ export function checkRead(read: SetupRead, ctx: { household: Household; said: st
     // the family's notes (onboarding run 24 showed it under "All week" in the plan).
     if (r.what === "note" && !r.who && aboutTheCook(r.quote, cook0)) { dropped.push(`${what}: the cook's limit, kept with the cook`); continue; }
     if (rules.some((x) => ruleKey(x) === ruleKey(r))) continue;
+    // B6 (spec 2026-11-29): a note about a dish someone does not like ("on some days when he doesn't like what we made, like
+    // upma, we make something else for him") is their own dish on those days: a swap, re-read once as one; never a how-often
+    // to plan the dish they dislike ("Should I plan upma for Agastya 2–3 times a week?").
+    if (r.what === "note" && saysDislike(r.quote)) {
+      if (r.frequency) { dropped.push(`how often for ${what}: a dislike's "${r.frequency}" is how often they swap, not how often to plan the dish`); r = { ...r, frequency: null }; }
+      if (r.who && !incomplete.some((x) => x.quote === r.quote)) incomplete.push({ quote: r.quote, what: "swap", missing: ["items", "to"] });
+    }
     // J4: a soft note with a how-often whose words name a food the catalog places is a rule the reader wrote down as a note: re-read.
     if (r.what === "note" && !r.hard && r.frequency && !incomplete.some((x) => x.quote === r.quote)) {
       const foods = foodWordsIn(r.quote);
@@ -1212,6 +1236,8 @@ export function checkRead(read: SetupRead, ctx: { household: Household; said: st
     if (!slot || !from || slot === from) { dropped.push(`the link of ${l.slot} to ${l.from}: no such meal`); continue; }
     if (!saidByFamily(l.quote, said)) { dropped.push(`the link of ${slot} to ${from} ("${l.quote}"): not something the family said`); continue; }
     if (links.some((x) => x.slot === slot && x.from === from && same(x.words, l.words))) continue;
+    // An extras add-on is beside its meal: the meal's whole plate is no part of it (B7).
+    if (!l.words.trim() && slots.some((x) => x.name === slot && x.kind === "addon" && x.addon_of === from)) continue;
     links.push({ ...l, slot, from });
   }
   // A box's link from its own field (H3): the meal it is in place of, as made or one part of it, when the dishes read gave none.
@@ -1576,7 +1602,9 @@ export function diffSetup(saved: Saved, next: SetupRead, fresh: string[], all: b
     else ops.discarded.push(`slot ${s.name}`);
   }
   for (const s of saved.slots) if (s.kind !== "main" && !next.slots.some((x) => same(x.name, s.name))) {
-    if (!all && named(s.name)) { ops.removeSlots.push(s.name); ops.changed.push(`Removed ${s.name}.`); }
+    // A box now read as the family's meal (no food of its own: design 06, B7) is no meal of its own any more.
+    const follows = (next.followed ?? []).some((f) => same(f.slot, s.name));
+    if (!all && (named(s.name) || follows)) { ops.removeSlots.push(s.name); ops.changed.push(`Removed ${s.name}.`); }
     else if (!all) ops.discarded.push(`slot ${s.name} not read`);
   }
 
@@ -1624,6 +1652,14 @@ export function diffSetup(saved: Saved, next: SetupRead, fresh: string[], all: b
     ops.state.links = [...was.filter((l) => !links.some((x) => x.slot === l.slot)), ...links];
     const key = (ls: ReadLink[], slot: string) => JSON.stringify(ls.filter((l) => l.slot === slot).map((l) => [l.from, plainWords(l.words)]).sort());
     for (const slot of uniq(links.map((l) => l.slot))) if (key(was, slot) !== key(ops.state.links, slot)) ops.rebuild = uniq([...(ops.rebuild ?? []), slot]);
+  }
+
+  // An extras add-on (B7) is beside its meal: a whole-plate link of that meal kept from before it was read so goes.
+  const addonOf = (slot: string) => next.slots.find((x) => same(x.name, slot) && x.kind === "addon")?.addon_of ?? null;
+  const beside = (l: ReadLink) => !l.words.trim() && same(addonOf(l.slot) ?? "", l.from);
+  if (ops.state.links?.some(beside)) {
+    ops.rebuild = uniq([...(ops.rebuild ?? []), ...ops.state.links.filter(beside).map((l) => l.slot)]);
+    ops.state.links = ops.state.links.filter((l) => !beside(l));
   }
 
   ops.meals = all ? next.meals : next.meals.filter((m) => inNew(m.quote));

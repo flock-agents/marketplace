@@ -54,7 +54,8 @@ function fake(reads: (transcript: string) => Reads, profile: (lines: string[]) =
     if (p.startsWith("setup: the meals")) return ok({ meals: r.meals ?? [] });
     if (p.includes("often")) return ok({ often: [] });
     if (p.includes("contains")) return ok(Object.fromEntries((user.dishes ?? []).map((d: string) => [d, Object.fromEntries((user.tags ?? []).map((t: string) => [t, false]))])));
-    if (p.includes("kinds")) return ok({ dishes: [] });
+    // The kinds read places what the catalog cannot as the family's own dish ("soaked almonds").
+    if (p.includes("kinds")) return ok({ dishes: (user.dishes ?? []).map((d: { name: string; meal: string }) => ({ name: d.name, meal: d.meal, kind: d.name, own: true, named: "dish" })) });
     return { ok: false, code: "unavailable", message: `no fake for ${p}` };
   };
   return { model, calls };
@@ -264,7 +265,9 @@ describe("B7: a box that is the family's meal is no box; its extras are saved", 
 
   it("the family's breakfast with a fruit and soaked almonds: Agastya keeps the family's breakfast, the fruit and almonds are saved beside it for him", async () => {
     const k = await start(fake(() => ({ home: BOX_HOME, links: LINK, dishes: [["Idli", "Breakfast", "idli"], ["Fruit", "Agastya's breakfast box", "one fruit"],
-      ["Soaked almonds", "Agastya's breakfast box", "almonds which were soaked"]] }), profile));
+      ["Soaked almonds", "Agastya's breakfast box", "almonds which were soaked"]],
+      meals: [{ slot: "Agastya's breakfast box", plate: [{ kind: "Fruit", words: "one fruit" }, { kind: "Soaked almonds", dishes: ["Soaked almonds"], words: "almonds which were soaked" }],
+        quote: "He just has, uh, one fruit and, uh, dry fruits which are soaked, like almonds which were soaked" }] }), profile));
     await k.op("update", turn("What goes in the boxes?", BREAKFAST_BOX));
     const slots = listSlots(k.kit.db);
     // No meal in place of breakfast: he eats (carries) what the family has.
@@ -273,8 +276,11 @@ describe("B7: a box that is the family's meal is no box; its extras are saved", 
     // The extras are on a meal beside breakfast that is his.
     const box = slots.find((s) => s.kind === "addon" && s.addon_of === "Breakfast" && s.usual_people.includes("Agastya"));
     expect(box).toBeTruthy();
-    const dishes = k.rows("library").filter((d) => d.slot === box!.name).map((d) => d.name.toLowerCase());
-    expect(dishes.some((d) => d.includes("fruit"))).toBe(true);
-    expect(dishes.some((d) => d.includes("almond"))).toBe(true);
+    // Saved on the box: its own plate (a fruit is a kind of food, its words on the plate; the almonds their dish), and never
+    // the whole breakfast again as a part of it.
+    const saved = JSON.stringify([box!.templates, k.rows("library").filter((d) => d.slot === box!.name).map((d) => d.name)]).toLowerCase();
+    expect(saved).toContain("fruit");
+    expect(saved).toContain("almond");
+    expect(box!.templates?.some((t) => t.parts.some((p: any) => p.from))).toBe(false);
   });
 });
