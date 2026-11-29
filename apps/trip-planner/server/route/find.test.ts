@@ -214,6 +214,31 @@ describe("find for one row", () => {
     expect(t.searches).toEqual([]);
     expect(t.sent.map((s) => s.name)).toEqual(["find-options"]);
   });
+  it("6b: train only: the job is told the ways (train), and a flight it sends back is dropped (Task 6b sim: Coorg by train got flight cards)", async () => {
+    const t = await trip();
+    await t.ops.set_brief({ travel_modes: ["train"] }, t.ctx);
+    await t.ops.find({ row_id: t.legs[1].id }, t.ctx);
+    await t.settled();
+    expect(t.sent[0].payload.ways).toEqual(["train"]);
+    const train = { kind: "train", name: "Netravati Express", offer: { url: "https://irctc.example/1", price_total: 2400, site: "irctc" },
+      trip: { number: "16345", carrier: "IR", from: "MAO", to: "ERS", depart_at: "2026-10-31T06:00", arrive_at: "2026-10-31T17:00", stops: 5, duration_min: 660 } };
+    const flight = { kind: "flight", name: "IndiGo 6E 101", offer: { url: "https://www.goindigo.in", price_total: 9000, site: "goindigo" },
+      trip: { number: "6E 101", carrier: "6E", from: "GOI", to: "COK", depart_at: "2026-10-31T09:00", arrive_at: "2026-10-31T10:10", stops: 0, duration_min: 70 } };
+    const r = await t.ops.add_candidates({ row_id: t.legs[1].id, for_dates: "2026-10-31", items: [flight, train] }, t.ctx) as any;
+    expect(r.ok).toBe(true);
+    expect(cands(t, t.legs[1].id).map((c) => c.name)).toEqual(["Netravati Express"]);
+  });
+  it("6b: a leg the family takes by train (its own mode) drops a flight from the job too; no ways said lets every kind through", async () => {
+    const t = await trip();
+    t.set(t.legs[1].id, { mode: "train" });
+    await t.ops.find({ row_id: t.legs[1].id }, t.ctx);
+    await t.settled();
+    expect(t.sent[0].payload.ways).toEqual(["train"]);
+    const u = await trip({ search: async () => ({ ok: true, data: { options: [] } }) });
+    await u.ops.find({ row_id: u.legs[1].id }, u.ctx);
+    await u.settled();
+    expect(u.sent[0].payload.ways).toBeUndefined();
+  });
   it("I1: flight only is the flights search, no job", async () => {
     const t = await trip();
     await t.ops.set_brief({ travel_modes: ["flight"] }, t.ctx);

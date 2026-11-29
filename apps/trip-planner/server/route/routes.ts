@@ -355,7 +355,10 @@ export function routeRoutes(hono: Hono<any>, kit: Kit, deps: RouteDeps = {}) {
 
   /** The job for a row the app cannot search itself: find-options for a leg, find-stays for a stay (no search on this Flock). */
   const jobFor = (row: RouteRow, f: LegFind | StayFind, likes: Likes, ask: string | undefined) => {
-    if (f.kind === "leg") return { name: FIND_OPTIONS_INTENT, payload: { row_id: f.row_id, from: f.from, to: f.to, date: f.date, travellers: f.travellers, keep_nights: f.keep_nights, currency: f.currency, for_dates: f.for_dates, likes, ...(ask && { ask }) } };
+    if (f.kind === "leg") {
+      const ways = jobWays(row);
+      return { name: FIND_OPTIONS_INTENT, payload: { row_id: f.row_id, from: f.from, to: f.to, date: f.date, travellers: f.travellers, keep_nights: f.keep_nights, currency: f.currency, for_dates: f.for_dates, ...(ways && { ways }), likes, ...(ask && { ask }) } };
+    }
     const prefs = parse<Record<string, any>>((kit.db.select({ prefs: route_rows.prefs }).from(route_rows).where(eq(route_rows.id, row.id)).get() as any)?.prefs, {});
     return { name: FIND_STAYS_INTENT, payload: { row_id: f.row_id, place: f.place, check_in: f.check_in, check_out: f.check_out, ...(f.near && { near: f.near }), ...(prefs.parking != null && { parking: prefs.parking }), currency: f.currency, for_dates: f.for_dates, likes, ...(ask && { ask }) } };
   };
@@ -406,6 +409,13 @@ export function routeRoutes(hono: Hono<any>, kit: Kit, deps: RouteDeps = {}) {
     const fly = modes.includes("flight"), rail = modes.includes("train");
     if (!fly && !rail) return { flights: true, trains: false, trainsIfNoFlights: true };
     return { flights: fly, trains: rail, trainsIfNoFlights: false };
+  };
+
+  /** The ways a leg's job may bring back (Task 6b): a leg taken by train, bus or ferry, or a family that travels by train and
+   *  not by air, gets only those; null when a flight is wanted too or nothing was said (every kind). */
+  const jobWays = (row: RouteRow): string[] | null => {
+    if (row.mode && row.mode !== "fly" && row.mode !== "drive") return [row.mode];
+    return legWays(row).flights ? null : ["train"];
   };
 
   /** One row's find: the button's checks, then the search (in the background) or the job. */
@@ -572,6 +582,8 @@ export function routeRoutes(hono: Hono<any>, kit: Kit, deps: RouteDeps = {}) {
       const x = p.data;
       const kind = x.kind ?? (row.type === "stop" ? "stay" : "flight");
       if ((row.type === "stop") !== (kind === "stay")) continue;
+      // A leg the family takes by train (or bus, ferry) never shows a flight a job sent back.
+      if (row.type === "leg" && kind === "flight" && jobWays(row)) continue;
       const named = (raw as any)?.offer?.site;
       const item = { ...x, kind, offer: { ...x.offer, site: typeof named === "string" && named.trim() ? sellerSite(named) : siteOfUrl(x.offer.url) } } as CandidateInput;
       for (const k of Object.keys(item) as (keyof CandidateInput)[]) if (item[k] === undefined) delete item[k];
