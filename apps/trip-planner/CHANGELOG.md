@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.7.0
+
+Needs Flock's receive call (Task 10: `receives` in the installed package's manifest); an older Flock never calls it.
+
+- **A booking's cancellation, change or new booking reaches the trip, in code** (owner 2026-11-29: "any event should sort of propagate to the appropriate action to the live apps"). The manifest declares `"receives": { "op": "booking_changed", "kinds": ["event"] }`, so Flock posts an Email Desk push's items to the new op `booking_changed`, which answers `{ taken, ignored }`. No model call is made, and nothing wakes the agent for an item it ignores.
+  - **Ours.** An item is this trip's when its ref or any `match` value (PNR, confirmation number) is one of its bookings' refs.
+    - A cancellation takes the booking off its row: the row opens again, `find` runs for it, and the group hears one plain line ("The train on 25 Dec (16526 Bengaluru → Varkala) is cancelled. Other ways to go are being found and will be on the trip.").
+    - A change under the same ref (a later `changed_at`, or none) moves the booking's dates and times. The leg holding it takes the new times, the stops beside it follow, and the rows whose dates moved find again; booked rows are kept. There is one line only when a date or time moved.
+    - A repeat with nothing new, or an older `changed_at`, does nothing.
+  - **New.** A new item is taken only when it fits the route: its date is within the trip (± 3 days), and its title, place and notes name the one leg (on its travel day) or stay it books. It must also say whether it is a train or a flight, and give a departure time (a stay: its check-out). It goes in through `add_booking` and books its row ("The train on 29 Dec (Varkala → Bengaluru) is on the trip now."). An item that does not book a row is not kept.
+  - **Everything else** (a school play, a Mumbai flight, other dates, a deadline) is ignored, with no side effects.
+  - At most one group line per push.
+
 ## 0.6.0
 
 - **`find { row_id?, ask? }`: the app finds a trip's options itself** (spec rev 3, owner 2026-11-29: "App gets options in JSON from LLM call or search API call … We use it to build cards."). The Find button and the new op are one handler. A flight leg or a stay is one `platform.search` (`flights` / `hotels`; the manifest declares `"search": true`) and one model call (task `rank`) that picks and orders the options with the family's likes (the brief, the household's names and ages, a short memory search) and `ask`, their words ("cheaper", "near the beach"). Prices come only from the search. Without `row_id`, every leg and stay still to book; booked rows never. A train leg goes to the `find-options` job as before, its payload gaining `likes` and `ask` and its instructions one line (fit this family from what you know of them); so does a leg of unknown mode the flights search finds nothing for, and every row on a Flock with no app search ("Search is not available on this Flock."). A failed search leaves the row saying why.

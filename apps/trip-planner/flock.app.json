@@ -4,13 +4,14 @@
   "usage": "template",
   "icon": "icon.svg",
   "description": "One trip, planned as a route: places and the ways between them, stays and things to do day by day, with the bookings behind them. Opens with a Europe route as a sample: give samples for any other trip.",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "minFlockVersion": "0.25.0-beta.10",
   "type": "fullstack",
   "access": "private",
   "model": { "tasks": { "rank": { "perHour": 300, "perDay": 1500 }, "setup": { "perHour": 60, "perDay": 300 } } },
   "family_push": true,
   "search": true,
+  "receives": { "op": "booking_changed", "kinds": ["event"] },
   "spa": true,
   "apiPrefix": "/api",
   "buildCommand": "bun run app:build",
@@ -178,6 +179,10 @@
       {
         "name": "activity_booked",
         "description": "Record that a thing to do is booked: {activity_id, booking_id} (booking_id from add_booking). It turns booked and kept; a clash on it clears. Returns {ok}."
+      },
+      {
+        "name": "booking_changed",
+        "description": "Flock's own call, not yours: an Email Desk push's items ({source, label, person, items: [{ref, match[], kind, title, date, end_date?, start_time?, end_time?, location?, notes?, cancelled?, changed_at?}]}). The app works each out in code: a cancellation or change of one of this trip's bookings (by ref, PNR or confirmation number), or a new booking that fits the route's dates and places. Returns {taken: [ref], ignored: [ref]}."
       },
       {
         "name": "find",

@@ -7,6 +7,7 @@ import { mountRoutes, resolveInBackground } from "./routes";
 import { SOON_ROUTINE, WATCH_ROUTINE, soonRoutine, watchRoutine } from "./watch";
 import { searchRoutes, type SearchDeps } from "./search/routes";
 import { routeRoutes } from "./route/routes";
+import { receiveRoutes } from "./receive";
 import { daysRoutes } from "./days/routes";
 import { setupRoutes } from "./setup/routes";
 import { mapRoutes } from "./map";
@@ -60,6 +61,8 @@ routeRoutes(flock.hono, kit, {
   household: async () => (platform.household ? platform.household.get() : { ok: false, reason: "no household" }),
   memory: (q, o) => platform.memory.search(q, o),
 });
+// Booking changes from the family's email (Flock's receive call, booking_changed): cancellations, moves and new bookings, in code.
+receiveRoutes(flock.hono, kit, { intent: searchDeps.intent, push });
 daysRoutes(flock.hono, kit, { photos, intent: searchDeps.intent, geocode: searchDeps.geocode, push });
 // The trip's own setup (agentInterface.setup): status, and the person's yes or skip.
 setupRoutes(flock.hono, kit, { model: searchDeps.model, now: searchDeps.now });
