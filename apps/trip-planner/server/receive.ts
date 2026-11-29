@@ -326,7 +326,9 @@ export function receiveRoutes(hono: Hono<any>, kit: Kit, deps: ReceiveDeps = {})
         const legs = f.booking.legs as { depart_at: string; arrive_at?: string }[] | undefined;
         if (legs?.length === 1 && !legs[0].arrive_at) {
           const row = kit.db.select().from(route_rows).where(eq(route_rows.booking_id, r.json.booking_id)).get() as any;
-          if (row?.type === "leg" && !row.depart_at) touchRow(row.id, { depart_at: legs[0].depart_at });
+          // Times the leg held belong to no live booking (a cancelled train's, kept beside a booked stay; a chosen option's):
+          // the new booking's departure replaces them, and its arrival waits for the arrival-day item (fix round 4).
+          if (row?.type === "leg" && row.depart_at !== legs[0].depart_at) touchRow(row.id, { depart_at: legs[0].depart_at, arrive_at: null });
         }
         if (f.provisional) {
           kit.db.insert(asks).values({ key: PROVISIONAL(r.json.booking_id), asked_at: new Date().toISOString(), base: "[]", updated_by: BY } as any).run();

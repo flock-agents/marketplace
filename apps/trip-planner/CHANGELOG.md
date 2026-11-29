@@ -7,6 +7,7 @@
 - A new train taken from the family's mail lands its departure on its leg (and its arrival when known, or from its arrival-day item), so the trip's dates follow it (sims s7c).
 - A cancelled leg never pulls a booked stay's dates: the leg it opens keeps its day, and the stay beside it stays booked, with no clash (sims s7a).
 - `set_route` with the same places keeps the existing rows (ids, options, a find under way), matching places as `add_booking` does ("Bangalore" for Bengaluru, a way home to Yelahanka). Only rows that changed are new (sims: Butler's repeat set_route after the setup rebuilt the rows, and the setup's find jobs answered "no such row").
+- A new train taken onto a leg replaces times the leg kept from a cancelled train (its departure now, its arrival from its arrival-day item). Rows are kept only for the same name or one known city or station group, never for names that share a word ("Goa", "North Goa").
 
 ## 0.7.0
 

@@ -369,6 +369,27 @@ describe("fix round 3 (sims): a new train's times land on its leg; a cancelled l
   });
 });
 
+describe("fix round 4 (sims): a new train replaces the cancelled one's times on its leg", () => {
+  it("cancel the train out (stay beside booked) → a new departure-only train → its arrival-day item: the leg shows the new times; the stay is clean", async () => {
+    const t = await varkala();
+    await t.ops.add_booking(stayBooking(), t.butler);
+    await t.settled();
+    await t.push([cancelOut]);
+    await t.settled();
+    t.kit.sqlite.prepare("UPDATE route_rows SET status = 'todo', deadline_at = NULL WHERE id = ?").run(t.legOut.id);
+    const dep = { ref: "<r4@irctc>#2026-12-25", match: ["<r4@irctc>", "6666666666"], kind: "event", title: "Train to Varkala", location: "Bengaluru",
+      notes: "Train 16315 from Bengaluru to Varkala", date: "2026-12-25", start_time: "21:30" };
+    expect((await t.push([dep])).taken).toEqual([dep.ref]);
+    await t.settled();
+    expect((await t.route()).rows.find((x) => x.id === t.legOut.id)!).toMatchObject({ status: "done", depart_at: "2026-12-25T21:30" });
+    await t.push([{ ...dep, ref: "<r4@irctc>#2026-12-26", date: "2026-12-26", start_time: "07:00" }]);
+    await t.settled();
+    const r = await t.route();
+    expect(r.rows.find((x) => x.id === t.legOut.id)!).toMatchObject({ status: "done", depart_at: "2026-12-25T21:30", arrive_at: "2026-12-26T07:00" });
+    expect(r.rows.find((x) => x.id === t.stay.id)!.status).toBe("done");
+  });
+});
+
 describe("booking_changed: two trips in one group", () => {
   it("a Hyderabad cancellation is taken by Hyderabad only", async () => {
     const v = await varkala();
