@@ -44,6 +44,10 @@ export const GOAL_SIDES: Record<string, { kind: string; sub?: string }[]> = {
 /** A light eater (LIGHT_GOALS, owner 29 Nov) has only light sides for their other goals, a few times a week (dal, curd or raita,
  *  an egg dish), never a rich one (a paneer gravy, rajma or chole) as a second main. */
 const RICH_SIDES = [{ kind: "Gravy", sub: "Paneer" }, { kind: "Dal", sub: "Rajma/Chole" }];
+/** A rich side (a paneer gravy, rajma or chole). */
+export const isRichSide = (o: { kind: string; sub?: string | null }): boolean => RICH_SIDES.some((r) => r.kind === o.kind && r.sub === (o.sub ?? undefined));
+/** Does a person eat light (LIGHT_GOALS). */
+export const eatsLight = (goals: readonly string[]): boolean => goals.some((g) => LIGHT_GOALS.includes(g));
 /** The sides that keep a goal for a person with these goals (`goals`, all of theirs): GOAL_SIDES', only the light ones when they
  *  eat light. */
 export const goalSidesOf = (goal: string, goals: readonly string[]): { kind: string; sub?: string }[] => (GOAL_SIDES[goal] ?? [])

@@ -20,7 +20,7 @@ import { WEEKDAYS, clockText, type Weekday } from "./dates";
 import { dishKey, plainWords } from "./dishText";
 import { cookVisits, daysSaid, getHouse, houseView, isObject, LONG_DAY, refuse, writeRoutes, type Db, type Emit } from "./family";
 import { addRule, commit, getLibraryDish, listLibrary, listRules, listSlots, removeLibrary, removeRule, renameDish,
-  upsertLibrary, upsertSlot, type Change, type LibraryDish, type Rule, type RuleInput, type Slot } from "./slotStore";
+  listSlotDays, upsertLibrary, upsertSlot, type Change, type LibraryDish, type Rule, type RuleInput, type Slot } from "./slotStore";
 import { bareDish, bareWord, CATALOG, catalogItem, catalogKind, catalogSub, countedWords, matchDish, norm, plainPlates, plannerTags, regionalDish, regionalIn, regionalMeaning, regionalWordOf, suggestMeals, type CatalogKind, type RegionalMeaning, type RegionalWord, type MealTemplate,
   isKindPart, isLinkedPart, type LinkedPart, type TemplatePart } from "./kinds";
 import type { FastKind } from "./db/constants";
@@ -32,8 +32,9 @@ import { noteText, portionNote } from "./notes";
 import { replacedMeal } from "./planDays";
 import { exactCatalogItem } from "./planChecks";
 import { askedIn } from "./setupQuestions";
+import { scopedToMeal, whileHere } from "./ruleScope";
 import { askKey, asksIn, recordAsks, type AskKind, type NewAsk, type OpenAsk } from "./updateState";
-import { addTemplates, asSaid, asSide, checkMeals, correctedAway, partKind, sideOn, templateOf, withOwnParts, type ReadMeal, type Said } from "./mealRead";
+import { addTemplates, asSaid, asSide, checkMeals, correctedAway, partKind, planDayOnly, sideOn, templateOf, wholePlates, withCompanions, withOwnParts, type ReadMeal, type Said } from "./mealRead";
 
 /** The catalog as the kinds read sees it: one line per kind, its meals and its sub-kinds. */
 export const catalogLines = (): string[] =>
@@ -1180,6 +1181,15 @@ export function checkRead(read: SetupRead, ctx: { household: Household; said: st
     }
     // The people it waits for: a person at home by their saved name, a visitor by the family's word.
     if (r.when_present?.length) r.when_present = uniq(r.when_present.map((w) => personOf(w, people) ?? w));
+    // The meal it is about, as their sentence says (ruleScope.ts): "lemon rice is lunch, not dinner" is flavoured rice off dinner,
+    // never lemon rice off every meal; "at dinner ... no rice" is his dinner's.
+    const q = plainWords(r.quote);
+    const sentence = (ctx.sentences ?? said).find((x) => !!q && plainWords(x).includes(q)) ?? null;
+    const scoped = scopedToMeal(r, sentence);
+    if (scoped !== r && scoped.slots?.every((w) => !!slotOf(w))) r = scoped;
+    // Kept off the whole table while they are there, when their words say so (ruleScope whileHere), beside their own rule.
+    const house = whileHere(r, sentence);
+    if (house && !rules.some((x) => ruleKey(x) === ruleKey(house))) rules.push(house);
     if (r.slots) {
       // A rule said of a box that takes the family's meal holds at that meal.
       const found = r.slots.map((w) => slotOf(w) ?? following.find((x) => same(x.name, w))?.instead_of ?? null);
@@ -2591,6 +2601,8 @@ export function writeKinds(tx: Db, plan: KindsPlan, placed: Map<string, Place>, 
   let state0: Partial<SetupState> = {};
   try { state0 = h0.setup_state ? JSON.parse(h0.setup_state) : {}; } catch { state0 = {}; }
   const allSlots = listSlots(tx), swaps = swapItems(listRules(tx));
+  // Once a plan is out, a weekday in a reply names a day of that plan: a plate said of it is the meal's (mealRead planDayOnly).
+  const planOut = !plan.first && listSlotDays(tx).some((d) => d.dishes.length > 0);
   for (const slot of plan.slots) {
     const dishes = placeDishes(tx, plan, slot, placed, { ...opts, cache, asks, swaps, allSlots }, by, changes);
     const dishOf = (name: string) => dishes.find((x) => dishKey(x.said) === dishKey(name) || dishKey(x.name) === dishKey(name));
@@ -2603,7 +2615,7 @@ export function writeKinds(tx: Db, plan: KindsPlan, placed: Map<string, Place>, 
       return d?.place?.kind && !d.swap && norm(d.place.kind) === norm(kind) && !isCategory(d.place) ? d.name : null;
     });
     const read = (plan.meals ?? []).filter((m) => same(m.slot, slot.name) && !swapMeal(m) && !unplaced(m));
-    const added = read.filter((m) => !m.sideOf).map(toTemplate);
+    const added = read.filter((m) => !m.sideOf).map(toTemplate).map((t) => (planOut ? planDayOnly(t) : t));
     const links = (state0.links ?? []).filter((l) => same(l.slot, slot.name)).flatMap((l): MealLink[] => {
       const r = linkKind(tx, l);
       if (r === undefined) { opts.log(`kinds: ${slot.name}: the link to ${l.from} ("${l.words}") names no kind of it`); return []; }
@@ -2615,7 +2627,7 @@ export function writeKinds(tx: Db, plan: KindsPlan, placed: Map<string, Place>, 
     // of one dish goes on that dish's plates (owner, 29 Nov: garlic bread with pasta, never a dinner of its own).
     const told = read.filter((m) => m.sideOf).reduce((ts, m) => sideOn(ts, toTemplate(m), m.sideOf!),
       addTemplates(plan.first ? [] : correctedAway(unlinked(slot.templates ?? []), added, plan.fresh ?? []), added));
-    const templates = withLinks([...told, ...strayTemplates(dishes, told, mealOf(slot))], links);
+    const templates = withLinks(withCompanions(wholePlates([...told, ...strayTemplates(dishes, told, mealOf(slot))])), links);
     if (!templates.length && slot.templates === null) continue;
     try {
       upsertSlot(tx, { name: slot.name, templates }, by, changes);

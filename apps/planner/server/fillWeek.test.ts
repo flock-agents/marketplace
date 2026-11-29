@@ -726,7 +726,10 @@ describe("an add-on's own dishes kept to their words still feed its person when 
       dish("Ragi dosa", "Nani's breakfast", "Dosa", { frequency: "sometimes" }), dish("Ragi java", "Nani's breakfast", "Porridge", { frequency: "sometimes" })];
     const days = WEEK.flatMap((d) => [day(d, "Breakfast", ["Asha", "Nani"]), day(d, "Nani's breakfast", ["Nani"])]);
     const r = run({ slots: [bf, own], library: lib, days, newCap: 0, rules: [rule({ who: "Nani", items: ["sugar", "nuts"], quote: "no sugar or nuts for her" })] });
-    for (const d of WEEK) expect(r.at(d, "Nani's breakfast").length + r.at(d, "Breakfast").filter((x) => !/toast/i.test(x)).length).toBeGreaterThan(0);
+    // "Sometimes" is a few days, never every day (C1): on the others she eats the family's breakfast when she may, else one of hers.
+    const sweet = ["Peanut butter toast", "Jam toast", "Bread jam"];
+    for (const d of WEEK) expect(r.at(d, "Nani's breakfast").length + r.at(d, "Breakfast").filter((x) => !sweet.includes(x)).length).toBeGreaterThan(0);
+    expect(WEEK.filter((d) => r.at(d, "Nani's breakfast").length).length).toBeLessThan(WEEK.length);
   });
 });
 
@@ -1457,6 +1460,11 @@ describe("a person's goals on the plate (owner, 28 Nov: \"extra protein like pan
     expect(sides.length).toBeLessThanOrEqual(4);
     for (const [i, d] of sides.entries()) if (i) expect(addDays(sides[i - 1], 1)).not.toBe(d);
     for (const d of sides) expect(["Dal", "Gravy", "Curd", "Raita", "Egg"]).toContain(catalogItem(r.at(d, "Dinner")[2])?.kind.name ?? "");
+  });
+  it("the owner's home (C3): two light eaters with high protein and a child who needs more calories get no paneer gravy on the side", () => {
+    const r = run({ slots: [slot("Dinner", { templates: [T({ kind: "Roti" }, { kind: "Sabzi" })] })], library: lib, people: ["Yogesh", "Kritika", "Evaani"],
+      goals: { Yogesh: ["high_protein", "low_calorie"], Kritika: ["high_protein", "low_calorie"], Evaani: ["high_calorie"] }, cuisines: ["north"] });
+    for (const d of WEEK) expect(r.at(d, "Dinner").map((x) => catalogItem(x)?.kind.name)).not.toContain("Gravy");
   });
   it("no side where the day already keeps the goal", () => {
     const r = run({ slots: [slot("Dinner", { templates: [T({ kind: "Roti" }, { kind: "Dal" })] })], library: [dish("Phulka", "Dinner", "Roti")], goals: { Asha: ["high_protein"] } });

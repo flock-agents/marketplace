@@ -33,7 +33,7 @@ import { CATALOG, catalogContains, catalogItem, catalogKind, norm, prepOf, sugge
 import { FREQUENCY_GAP, INSTEAD_STEP, TEMPLATE_DAYS } from "./db/constants";
 import { addDays, mondayOf, weekdayOf, type Weekday } from "./dates";
 import { dishKey } from "./dishText";
-import { goalSidesOf, keepsGoal } from "./score/factors";
+import { eatsLight, goalSidesOf, isRichSide, keepsGoal, noteKeepsGoal } from "./score/factors";
 import { cappedFoods, FOOD_WEEK_DAYS, kindFoods, mainFoods, templateFoods, weekFull } from "./mainFoods";
 import { canonTag, factsOf, frequencyRange, guestForbids, guestsCan, isDropped, isStapleAt, leaveOutNotes, mainFeeds, notFor, oneMainAt, ownAddon, placeOfDish,
   readFor, ruleUnknowns, slotFacts, swapsAt, weekSlots, withParents, OWN_SHARE, type DishFacts, type Unknown, type Week } from "./planChecks";
@@ -260,6 +260,15 @@ function countEach(templates: MealTemplate[], n: number, lastHad: readonly strin
   const spread = free.length ? free : worded.length ? worded : templates.map((_, i) => i);
   for (let j = 0; room > 0; j++, room--) out[spread[j % spread.length]]++;
   return out;
+}
+
+/** An add-on's days of `n` when every plate of it is said only now and then ("sometimes", "rarely", a count): the sum of their
+ *  shares, at least one; null when one is had usually, daily or with no share (its every day). */
+export function addonShare(s: Pick<Slot, "kind">, templates: readonly MealTemplate[], n: number): number | null {
+  if (s.kind !== "addon" || !templates.length) return null;
+  const days = templates.map((t) => (t.share === "usually" || t.share === "daily" ? null : shareDays(t.share ?? null, n)));
+  if (days.some((x) => x === null)) return null;
+  return Math.max(1, Math.min(n, (days as number[]).reduce((a, b) => a + b, 0)));
 }
 
 /** Fewer days than templates: one day each to the ones had least recently. */
@@ -758,6 +767,8 @@ export function fillWeek(input: FillInput): FillResult {
 
   // ── Templates for each slot's days ──
   const tplOf = new Map<string, number>();   // slotDayKey → template index
+  /** An add-on's days left without its dish (said only now and then): its person eats the family's meal, unless that cannot feed them. */
+  const spareAddon = new Set<string>();
   /** Each slot's templates' capped foods, by template. */
   const tplFoods = new Map(shaped.map((s) => [s.name.toLowerCase(), (s.templates ?? []).map((t) => templateFoods(t).filter((f) => capped.has(f)))]));
   /** The days a capped food comes: had or placed at any meal, or brought by a template given to a slot-day. */
@@ -919,9 +930,17 @@ export function fillWeek(input: FillInput): FillResult {
       return here + [addDays(date, -1), date, addDays(date, 1)].reduce((n, x) => n + others.filter((o) => shares(kindsGiven(x, o))).length, 0);
     };
     const cur = ts.map(() => 0);
+    // A person's own dish beside the family's meal said only now and then ("curd rice when he's tired", C1): on its share of the
+    // days, the others none (they eat the family's meal). Never its every day.
+    const addonDays = addonShare(s, ts, mine.length);
+    const open0 = mine.filter((d) => !tplOf.has(slotDayKey(d.date, s.name)));
+    const addonWant = addonDays === null ? open0.length : Math.max(0, addonDays - (mine.length - open0.length));
+    // Spread over the week, never the first days in a row.
+    const addonOn = new Set(Array.from({ length: Math.min(addonWant, open0.length) }, (_, j) => open0[Math.floor(((j + 0.5) * open0.length) / addonWant)].date));
     for (const d of mine) {
       const k = slotDayKey(d.date, s.name);
       if (tplOf.has(k)) continue;
+      if (!addonOn.has(d.date)) { spareAddon.add(k); continue; }
       let cand = ts.map((_, i) => i).filter((i) => left[i] > 0 && allowed(i, d.date));
       if (!cand.length) cand = ts.map((_, i) => i).filter((i) => allowed(i, d.date) && !pinnedOnly[i]);
       if (!cand.length) cand = ts.map((_, i) => i).filter((i) => left[i] > 0 && onDay(ts[i], d.date));
@@ -1163,6 +1182,13 @@ export function fillWeek(input: FillInput): FillResult {
   };
   /** A slot-day's plate as planned: each dish with whom it is not for and its notes; the plate kept for the meals linked to it.
    *  Dishes from `from` on are checked for what is not known of them (once each). */
+  /** Does the family's meal an add-on goes with feed each of its people that day: a dish beside the staples each may eat (its
+   *  plate as just filled; a meal kept as it was, as saved). */
+  const mainFedHere = (s: Slot, d: PlanDay): boolean => {
+    const k = s.addon_of ? slotDayKey(d.date, s.addon_of) : null, plate = k ? filled.get(k) : undefined;
+    if (!plate) return mainFeeds(w, dayOf(d));
+    return d.people.every((p) => plate.some((x) => !x.staple && (!x.for.length || x.for.some((q) => same(q, p))) && !excluded(d, [p], x.name).length));
+  };
   const keepPlate = (d: PlanDay, k: string, plate: Plate, from = 0) => {
     const row = dayOf(d);
     // A dish for some people only is checked for them.
@@ -1192,6 +1218,8 @@ export function fillWeek(input: FillInput): FillResult {
     const s = shapeOf(d.slot);
     const k = slotDayKey(d.date, s.name);
     let ti = tplOf.get(k);
+    // A spare day of a now-and-then add-on: its own dish only when the family's meal cannot feed its person.
+    if (ti === undefined && spareAddon.has(k) && !mainFedHere(s, d)) { ti = (s.templates ?? []).findIndex((t) => onDay(t, d.date)); if (ti < 0) ti = undefined; else tplOf.set(k, ti); }
     const plate: Plate = [];
     const people = d.people;
     // The people fed at their own add-on that day are not fed here.
@@ -1474,7 +1502,9 @@ export function fillWeek(input: FillInput): FillResult {
     const goals = input.goals ?? new Map<string, string[]>();
     const allGoals = (p: string) => [...goals].find(([n]) => same(n, p))?.[1] ?? [];
     /** A person's goals a side keeps, and the sides that keep one for them (light ones for a light eater: goalSidesOf). */
-    const goalsOf = (p: string) => allGoals(p).filter((g) => goalSidesOf(g, allGoals(p)).length);
+    // A goal their own serving note keeps ("a little extra ghee on her chapati" is more calories) takes no dish to plan.
+    const noted = (p: string, g: string) => input.rules.some((r) => r.what === "note" && !r.hard && !!r.who && same(r.who, p) && noteKeepsGoal(g, r.quote, new Set()));
+    const goalsOf = (p: string) => allGoals(p).filter((g) => goalSidesOf(g, allGoals(p)).length && !noted(p, g));
     const sidesOf = (x: { p: string; g: string }) => goalSidesOf(x.g, allGoals(x.p));
     const plateAt = (d: PlanDay) => filled.get(slotDayKey(d.date, d.slot)) ?? [];
     const kept = (g: string, p: string, d: PlanDay) => plateAt(d).some((x) => (!x.for.length || x.for.some((y) => same(y, p))) && keepsGoal(g, x) && !excluded(d, [p], x.name).length);
@@ -1504,6 +1534,9 @@ export function fillWeek(input: FillInput): FillResult {
       const options = uniq(want.flatMap(sidesOf).map(optionKey)).map((k) => { const [kind, sub] = k.split("|"); return { kind, sub: sub || null,
         covers: want.filter((x) => sidesOf(x).some((o) => optionKey(o) === k)) }; })
         .filter((o) => { const fs = kindFoods(o.kind, o.sub); return !fullFoods(fs, d.date) && !foodRepeats(d.date, fs) && (!oneMain(d.slot) || catalogKind(o.kind)?.part !== "main"); })
+        // A rich side never comes to a table where someone eats light (C3: four paneer gravies for "high protein, low calorie"):
+        // the one who wants more has it in their portion.
+        .filter((o) => !isRichSide(o) || !d.people.some((p) => eatsLight(allGoals(p))))
         .map((o) => ({ ...o, came: came(o) }))
         .sort((a, b) => (b.covers.length - b.came) - (a.covers.length - a.came) || a.came - b.came);
       const plate = plateAt(d);
@@ -1538,4 +1571,33 @@ export function fillWeek(input: FillInput): FillResult {
   res.facts = w.facts;
   res.ownItems = w.ownItems;
   return res;
+}
+
+/** A box's plate when the family said no more (B1: a six-year-old's tiffin of six dishes): one dish and at most one beside it. */
+export const BOX_PLATE_MAX = 2;
+/** A filled plate kept to the meal's plates (A5, B1; Shiva, 29 Nov: "three dals ... just do one dal"): of the dishes for everyone,
+ *  one whole dish at most, and of each other kind (dal, sabzi, a rice curry) no more than the meal's fullest plate of that kind
+ *  has (one when none has it); a box no more dishes than its fullest plate, BOX_PLATE_MAX when that is fewer. The staples
+ *  (roti, rice, curd) and a dish for some people only (a swap's, a person's own) are never cut, nor the own dish of those a
+ *  dish is not for. The first ones stay. */
+export function withinPlate(plate: readonly FilledDish[], s: Pick<Slot, "kind" | "templates">, placeOf: (name: string) => DishPlace | null | undefined): FilledDish[] {
+  const templates = s.templates ?? [];
+  const most = (kind: string) => Math.max(1, ...templates.map((t) => t.parts.filter((p) => isKindPart(p) && norm(p.kind) === kind).length));
+  const cooked = (t: MealTemplate) => t.parts.filter((p) => !(isKindPart(p) && catalogKind(p.kind)?.staple)).length;
+  const boxMax = s.kind === "main" ? Infinity : Math.max(BOX_PLATE_MAX, ...templates.map(cooked));
+  const seen = new Map<string, number>();
+  // A dish some cannot eat has their own beside it, of any kind: one more for each such dish.
+  let spare = plate.filter((x) => x.not_for.length).length, wholes = 0, total = 0;
+  return plate.filter((x) => {
+    const kind = placeOf(x.name)?.kind ?? null, k = kind ? catalogKind(kind) : null;
+    if (x.for_people.length || x.linked || !kind || k?.staple) return true;
+    const key = norm(kind), n = (seen.get(key) ?? 0) + 1;
+    const whole = k?.part === "complete";
+    const over = n > most(key) || (whole && wholes >= 1) || total >= boxMax;
+    if (over && !(spare > 0 && !x.not_for.length && spare--)) return false;
+    seen.set(key, n);
+    if (whole) wholes++;
+    total++;
+    return true;
+  });
 }

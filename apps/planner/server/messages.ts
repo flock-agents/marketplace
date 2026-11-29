@@ -219,10 +219,17 @@ export function gapsByMeal(unmet: string[]): string[] {
   return [...by.values()].map((g) => !g.days.length ? g.what : g.days.length === 1 ? `${g.days[0]} ${g.slot}: ${g.what}`
     : `${g.slot} ${g.days.length === 7 ? "every day" : `on ${andList(g.days)}`}: ${g.what}`);
 }
+/** The planner's own notes on its week (a part with no dish of the family's yet, a dish back sooner than usual, a plate a dish
+ *  short) are its own to sort out, never said to the family (B3: "Heads up: Fri tiffin has no poha yet" read as system text).
+ *  Said: someone left with nothing they can eat, the guests, a meal with nothing planned, a cook's visit past her limit. */
+const forTheFamily = (u: string): boolean => {
+  const what = DAY_GAP.exec(u)?.[3] ?? u;
+  return !/comes back sooner than usual|^nothing for its /.test(what);
+};
 /** What a plan could not keep, as the family reads it: a few plain sentences (a gap of several days of one meal said once),
  *  the rest counted. Null with none. */
 export function gapsText(unmet: string[]): string | null {
-  const said = gapsByMeal(unmet).map(gapSentence);
+  const said = gapsByMeal(unmet.filter(forTheFamily)).map(gapSentence);
   if (!said.length) return null;
   const more = said.length - GAPS_SAID;
   return `Heads up: ${said.slice(0, GAPS_SAID).join(" ")}${more > 0 ? ` And ${more} more on the Week page.` : ""}`;

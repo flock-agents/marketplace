@@ -102,10 +102,24 @@ describe("the owner's staging run: saved as the family said it, planned as they 
       expect(asked).not.toMatch(/times a week|ghee|Who is|kid|spouse|which meal is that, and what's the dish\?.*(sabji|pasta|rice)/i);
     });
     it("All week: each person's needs in a few words, the house's last", () => {
-      const line = "All week: Yogesh and Kritika: less oil, extra protein. Evaani: a little extra ghee on her chapati. Medium spice.";
+      const line = "All week: Yogesh and Kritika: less oil, extra protein. Medium spice.";
       expect(first).toContain(line);
       expect(rest).toContain(line);
       expect(`${first}\n${rest}`).not.toMatch(/\buh\b|\bum\b|Spouse|Kid:|Ivani|maybe once a week|once in two weeks/);
+    });
+    it("\"we generally put a little bit of extra ghee on her chapati\" is a serving note on her plate where her roti is, never All week nor every meal", () => {
+      const lines = `${first}\n${rest}`.split("\n");
+      const noted = lines.filter((l) => l.includes("Evaani: a little extra ghee on her chapati"));
+      expect(noted.length).toBeGreaterThan(0);
+      for (const l of noted) expect(l).toMatch(/chapati|roti|phulka|paratha/i);
+      expect(lines.filter((l) => /^Breakfast:/.test(l) && l.includes("ghee"))).toEqual([]);
+      expect(lines.find((l) => l.startsWith("All week:"))).not.toMatch(/Evaani|ghee/);
+    });
+    it("\"nothing special to plan for Evaani\": nothing extra planned for her, no dish of her own, no rich side for her calories", () => {
+      for (const d of week()) for (const x of d.dishes) {
+        expect(x.for_people ?? [], `${d.date} ${d.slot} ${x.dish}`).not.toContain("Evaani");
+        expect(x.dish).not.toMatch(/paneer (?:butter|makhani)|shahi paneer|ghee/i);
+      }
     });
   });
 

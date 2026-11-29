@@ -113,8 +113,13 @@ export function templateOf(m: ReadMeal, dishOf: DishOf): MealTemplate {
   });
   // One day's meal comes now and then (owner, 29 Nov: a one-off is "sometimes" at most), its share no words of theirs: a later
   // how often of it stands (addTemplates).
-  return { parts, share: m.frequency ?? (m.oneDay ? ONE_DAY_SHARE : null), said: m.frequency || m.days ? m.quote || null : null, ...(m.days?.length ? { days: m.days } : {}) };
+  return { parts, share: occasional(m.frequency ?? (m.oneDay ? ONE_DAY_SHARE : null), m.quote), said: m.frequency || m.days ? m.quote || null : null, ...(m.days?.length ? { days: m.days } : {}) };
 }
+/** Words that make a meal now and then, whatever else they say ("we usually give him curd rice when he's tired": some days). */
+const OCCASIONAL = /\b(?:sometimes|some days|at times|now and then|once in a while|occasionally|a couple of times|when (?:he|she|they|we|i)(?: is| are|s|re| am|m)? (?:tired|sick|unwell|ill|late|busy|hungry|in a hurry|not well)|if (?:he|she|they|we) (?:is|are|s|re)? ?(?:tired|sick|unwell|late|busy))\b/i;
+/** A "usually" or "daily" said with words of now and then is "sometimes" (C1: Agastya's curd rice came every dinner). */
+export const occasional = (share: MealTemplate["share"], quote: string | null | undefined): MealTemplate["share"] =>
+  (share === "usually" || share === "daily") && OCCASIONAL.test((quote ?? "").replace(/[’']/g, "")) ? "sometimes" : share ?? null;
 /** How often a meal told only as one day's comes: now and then. */
 export const ONE_DAY_SHARE: Frequency = "rarely";
 
@@ -272,4 +277,53 @@ export function undecidedPeople(db: Db): string[] {
   const ownMeal = (who: string) => listSlots(db).some((s) => s.kind !== "main" && s.usual_people.some((x) => same(x, who)));
   const swapFor = (who: string) => listRules(db).some((r) => r.what === "swap" && !!r.who && same(r.who, who));
   return profiles.filter((p) => !same(p.who, HOUSE) && differs(p, house) && !p.separate_plate && !ownMeal(p.who) && !swapFor(p.who)).map((p) => p.who);
+}
+
+// ── A meal's shape from the plan's feedback (Shiva's family, 29 Nov: A1, A6) ──
+
+const WEEKDAYS = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"];
+/** Words that keep a plate to its weekdays for good: "on Fridays", "every Friday", "each Sunday", "weekends". */
+const RECURRING = new RegExp(`\\b(?:(?:every|each)\\s+(?:${WEEKDAYS.join("|")})|(?:${WEEKDAYS.join("|")})s|weekends?)\\b`, "i");
+/** A plate said of one planned day ("Friday dinner still looks off ... just do one dal with chapati and a sabji, keep it simple
+ *  like the rest of the week") is the meal's plate, never Friday's alone: its days go unless the words keep it to those days for
+ *  good ("every Friday", "on Sundays"). For the replies after a plan is out, where a weekday names a day of that plan. */
+export function planDayOnly(t: MealTemplate): MealTemplate {
+  if (!t.days?.length || RECURRING.test(t.said ?? "")) return t;
+  const { days: _d, ...rest } = t;
+  return rest;
+}
+
+/** A whole dish's kind on a plate by itself ("Lemon rice"), the template's one part. */
+const loneWhole = (t: MealTemplate): string | null => {
+  const ks = t.parts.filter(isKindPart);
+  return ks.length === 1 && t.parts.length === 1 && catalogKind(ks[0].kind)?.part === "complete" ? norm(ks[0].kind) : null;
+};
+/** A whole dish said once with what goes with it ("lemon rice ... there's always a sabji and some curd with it") has it each
+ *  time at that meal (A6: capsicum rice and mango rice came alone): a template of that dish's kind alone takes the parts the
+ *  meal's other plates of that kind are said with (the fullest, of no days). A dish never said with anything stays by itself
+ *  (pasta alone is pasta). */
+export function withCompanions(templates: readonly MealTemplate[]): MealTemplate[] {
+  return templates.map((t) => {
+    const kind = loneWhole(t);
+    if (!kind) return t;
+    const fuller = templates.filter((o) => o !== t && !o.days?.length && o.parts.length > 1 && o.parts.some((p) => isKindPart(p) && norm(p.kind) === kind))
+      .sort((a, b) => b.parts.length - a.parts.length)[0];
+    if (!fuller) return t;
+    const others = fuller.parts.filter((p) => !(isKindPart(p) && norm(p.kind) === kind));
+    return { ...t, parts: [...t.parts, ...others] };
+  });
+}
+
+/** Several whole dishes on one plate are the meal's choices, never one plate (Shiva's family, 29 Nov: "idli with sambar, or dosa
+ *  with a sabji, sometimes upma, poha also works" saved as one tiffin of poha, idli, sambar, dosa, upma and sabzi, planned as six
+ *  dishes a day): one plate for each whole dish, with the plate's sides; its curries go with no whole dish (a whole dish is a meal
+ *  by itself). A plate with one whole dish, or none, is kept as said; one whole dish named twice is one. */
+export function wholePlates(templates: readonly MealTemplate[]): MealTemplate[] {
+  return templates.flatMap((t) => {
+    const wholes = t.parts.filter((p) => isKindPart(p) && catalogKind(p.kind)?.part === "complete")
+      .filter((p, i, all) => all.findIndex((q) => isKindPart(q) && isKindPart(p) && norm(q.kind) === norm(p.kind)) === i);
+    if (wholes.length < 2) return [t];
+    const sides = t.parts.filter((p) => isKindPart(p) && catalogKind(p.kind)?.part === "side");
+    return wholes.map((w) => ({ ...t, parts: [w, ...sides] }));
+  }).filter((t, i, all) => all.findIndex((o) => tplKey(o) === tplKey(t) && (o.days ?? []).join() === (t.days ?? []).join()) === i);
 }

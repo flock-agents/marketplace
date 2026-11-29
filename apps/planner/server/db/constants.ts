@@ -158,7 +158,8 @@ export const RATINGS_KEPT = 5;
 
 /** What the family said of a planned dish (plan_feedback): made it (said neither way), liked it, did not like it, swapped it
  *  for another, or never again. */
-export const FEEDBACK_KINDS = ["made", "liked", "disliked", "swapped", "again_no"] as const;
+/** said: the family's words about the plan kept as they said them (a change asked, a wish, "not too oily"), A9. */
+export const FEEDBACK_KINDS = ["made", "liked", "disliked", "swapped", "again_no", "said"] as const;
 export type FeedbackKind = (typeof FEEDBACK_KINDS)[number];
 /** The kinds that turn a dish down, and how many of them make it worth asking once whether to stop planning it. */
 export const AGAINST_KINDS: readonly FeedbackKind[] = ["disliked", "swapped", "again_no"];
