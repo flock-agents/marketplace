@@ -21,7 +21,7 @@ import { dishKey } from "./dishText";
 import { cookVisits, daysSaid, getHouse, houseView, isObject, LONG_DAY, refuse, writeRoutes, type Db, type Emit } from "./family";
 import { addRule, commit, getLibraryDish, listLibrary, listRules, listSlots, removeLibrary, removeRule, renameDish,
   upsertLibrary, upsertSlot, type Change, type LibraryDish, type Rule, type RuleInput, type Slot } from "./slotStore";
-import { bareDish, bareWord, CATALOG, catalogItem, catalogKind, catalogSub, matchDish, norm, plainPlates, plannerTags, regionalDish, regionalIn, regionalMeaning, regionalWordOf, suggestMeals, type CatalogKind, type RegionalMeaning, type RegionalWord, type MealTemplate,
+import { bareDish, bareWord, CATALOG, catalogItem, catalogKind, catalogSub, countedWords, matchDish, norm, plainPlates, plannerTags, regionalDish, regionalIn, regionalMeaning, regionalWordOf, suggestMeals, type CatalogKind, type RegionalMeaning, type RegionalWord, type MealTemplate,
   isKindPart, isLinkedPart, type LinkedPart, type TemplatePart } from "./kinds";
 import { timesOf, timesText } from "./rules";
 import type { FastKind, Often } from "./db/constants";
@@ -1085,6 +1085,12 @@ export function checkRead(read: SetupRead, ctx: { household: Household; said: st
     if (r.what === "note" && !r.hard && r.frequency && !incomplete.some((x) => x.quote === r.quote)) {
       const foods = foodWordsIn(r.quote);
       if (foods.length) incomplete.push({ quote: r.quote, what: "note", missing: [], foods, frequency: r.frequency });
+    }
+    // A portion note that counts an item ("Ankita takes, uh, two rotis") keeps the item it counts, as one (roti), with its
+    // person: the plan says it only where that item is on their plate (makePlan countedItems). Only a food the catalog knows.
+    if (r.what === "note" && !r.hard && !r.frequency && !r.items?.length) {
+      const counted = countedWords(r.quote).filter((w) => !!matchDish(w));
+      if (counted.length) r = { ...r, items: counted };
     }
     rules.push(r);
   }

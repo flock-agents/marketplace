@@ -154,6 +154,26 @@ describe("B3 in the setup read itself (apply_setup, as the eval runs it): the ho
   });
 });
 
+describe("D1's save side: a portion note keeps the item it counts", () => {
+  it("\"Ankita takes, uh, two rotis\" is a note on roti for Ankita (the spouse); a note with no count, or a food the catalog lacks, keeps none", async () => {
+    const DINNER = "At dinner Ankita takes, uh, two rotis. Dad has one burger on Fridays. Less spice for dad.";
+    const home = { names: [{ name: "Ankita", household_person: "spouse", quote: "Ankita takes" }] };
+    const rules = [{ hard: false, what: "note", who: "Ankita", slots: ["Dinner"], quote: "Ankita takes, uh, two rotis" },
+      { hard: false, what: "note", who: "dad", slots: ["Dinner"], quote: "Dad has one burger on Fridays" },
+      { hard: false, what: "note", who: "dad", quote: "Less spice for dad" }];
+    const k = await start(fake(() => ({ home, rules })));
+    const r = await k.op("apply_setup", { household: HOUSEHOLD, transcript: ["Q: What did the family have for dinner?", `A: ${DINNER}`] });
+    expect(r.ok).toBe(true);
+    const notes = listRules(k.kit.db).filter((x) => x.what === "note" && !x.source);
+    expect(notes.find((x) => x.quote === "Ankita takes, uh, two rotis")).toMatchObject({ who: "Ankita", items: ["roti"] });
+    for (const quote of ["Dad has one burger on Fridays", "Less spice for dad"]) {
+      const n = notes.find((x) => x.quote === quote);
+      expect(n, quote).toBeDefined();
+      expect(n!.items ?? [], quote).toEqual([]);
+    }
+  });
+});
+
 describe("B4: each question asked once, and during setup only at the confirm step", () => {
   const BOXES = "Agastya carries a box for breakfast and for lunch.";
   it("during setup update's confirm is empty: the questions are kept as asks, each with its kind and key", async () => {

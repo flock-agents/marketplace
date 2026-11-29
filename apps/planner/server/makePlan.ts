@@ -36,7 +36,7 @@ import { canonTag, factsOf, ingredientTags, readWithout, rowFacts, tagKnown, all
   ruleBinds, vouched, weekSlots, withParents, type Week } from "./planChecks";
 import { fillWeek, type FillResult, type Visit } from "./fillWeek";
 import { keptToMeals, mealAside, standingLines } from "./notes";
-import { checkMealShape, isLinkedPart, matchDish } from "./kinds";
+import { checkMealShape, countedWords, isLinkedPart, matchDish, saysCount, singleWord } from "./kinds";
 import { isAllergyRule } from "./allergy";
 import { plainPlate, templatesFromDishes } from "./migrateMeaning";
 import { CONTAINS_SCHEMA, CONTAINS_SYSTEM } from "./setup";
@@ -675,24 +675,18 @@ export function asideOf(d: PlanDay, rules: Rule[], slots: Slot[], named: { name:
   return mealAside(held, nameOf);
 }
 
-/** Words that count what follows them ("two rotis", "3 idlis", "one burger"). */
-const COUNT_WORDS = ["one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "half"];
-const isCount = (w: string) => COUNT_WORDS.includes(w) || /^\d+$/.test(w);
-const single = (w: string) => (w.endsWith("es") && w.length > 4 && !matchDish(w.slice(0, -1)) && matchDish(w.slice(0, -2)) ? w.slice(0, -2) : w.endsWith("s") && w.length > 3 ? w.slice(0, -1) : w);
 /** The items a soft note counts, in the family's words (a portion: "Ankita takes, uh, two rotis": roti; "dad: one burger": burger):
  *  the items saved on it when setup tied it to them, else the word after each count. Any countable item, never a list of them;
  *  a note with no count counts none. */
 export function countedItems(r: Rule): string[] {
   if (r.what !== "note" || r.hard) return [];
-  const ws = r.quote.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean), out: string[] = [];
-  for (let i = 0; i < ws.length - 1; i++) if (isCount(ws[i]) && !isCount(ws[i + 1]) && ws[i + 1].length > 2) out.push(single(ws[i + 1]));
-  if (ws.some(isCount) && r.items?.length) return [...new Set(r.items.map((x) => single(x.trim().toLowerCase())).filter(Boolean))];
-  return [...new Set(out)];
+  if (saysCount(r.quote) && r.items?.length) return [...new Set(r.items.map((x) => singleWord(x.trim().toLowerCase())).filter(Boolean))];
+  return countedWords(r.quote);
 }
 /** Is a counted item on a dish: the dish's name says it ("Veg burger": burger), or the catalog places both in one kind (and one
  *  sub-kind when it says both): "phulkas" and Chapati are both roti; "rotis" and Gobi paratha are not. */
 export function itemIn(item: string, dish: string): boolean {
-  if (` ${dish.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean).map(single).join(" ")} `.includes(` ${item} `)) return true;
+  if (` ${dish.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean).map(singleWord).join(" ")} `.includes(` ${item} `)) return true;
   const m = matchDish(item), dm = matchDish(dish);
   return !!m && !!dm && m.kind === dm.kind && (!m.sub || !dm.sub || m.sub === dm.sub);
 }
