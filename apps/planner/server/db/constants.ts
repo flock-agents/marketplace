@@ -264,3 +264,15 @@ export const VRAT_ACCOMPANIMENTS = ["potato", "sweet potato", "milk", "curd", "p
   "sendha namak", "cumin", "green chilli", "coconut", "fruit"] as const;
 /** A fast's foods when the family named none ("Navratri vrat"): the usual vrat flours and grains-in-name. */
 export const VRAT_FOODS = ["sabudana", "kuttu", "singhara", "rajgira", "sama rice"] as const;
+
+/** Lines (plain words) that say the house has no cook any more (B2: never one about her days off, "when the cook is off").
+ *  Words only to tell a passing mention of the cook from the end of one. */
+const HELP_WORDS = ["cook", "maid", "bai"];
+const each = (...parts: string[][]): string[] => parts.reduce<string[]>((acc, xs) => acc.flatMap((a) => xs.map((x) => `${a}${x}`)), [""]).map((x) => x.replace(/\s+/g, " ").trim());
+export const COOK_GONE_PHRASES: readonly string[] = [
+  ...each(["do not ", "dont ", "no longer ", "not ", "never "], ["have ", "keep ", "employ ", "get "], ["", "a ", "any ", "the ", "our "], HELP_WORDS),
+  ...each(HELP_WORDS.map((h) => `${h} `), ["", "has ", "have "], ["left", "quit", "stopped coming", "is gone", "no longer comes", "doesnt come any more", "doesnt come anymore", "does not come any more", "does not come anymore"]),
+  ...each(["let go ", "stopped ", "fired "], ["", "of "], ["", "the ", "our ", "a "], HELP_WORDS),
+  ...each(["no "], HELP_WORDS.map((h) => `${h} `), ["any more", "anymore"]),
+  ...each(["dont ", "do not ", "no longer "], ["need "], ["", "a ", "the "], ["cook", "maid"]),
+];

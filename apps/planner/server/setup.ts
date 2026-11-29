@@ -14,7 +14,7 @@
 import type { Hono } from "hono";
 import { eq } from "drizzle-orm";
 import { house, people as peopleTable } from "./db/schema";
-import { APP_NAMES, appOf, BASE_TAGS, FAST_KINDS, FREQUENCY_WORDS, GROUPS, LINT_COUNT_WORDS, LINT_DAY_WORDS, LINT_FREQUENCY_WORDS, RULE_WHATS, SKIPS, SLOT_ORDER, SLOTS, INSTEAD_STEP,
+import { APP_NAMES, appOf, BASE_TAGS, COOK_GONE_PHRASES, FAST_KINDS, FREQUENCY_WORDS, GROUPS, LINT_COUNT_WORDS, LINT_DAY_WORDS, LINT_FREQUENCY_WORDS, RULE_WHATS, SKIPS, SLOT_ORDER, SLOTS, INSTEAD_STEP,
   type Frequency, type GroceryApp, type RuleWhat, type Skip, type SlotKind } from "./db/constants";
 import { WEEKDAYS, clockText, type Weekday } from "./dates";
 import { dishKey } from "./dishText";
@@ -1700,8 +1700,10 @@ export function diffSetup(saved: Saved, next: SetupRead, fresh: string[], all: b
 }
 
 /** A line (plain words) saying the house has no cook any more: never one about her days off ("when the cook is off"). */
-export const saysCookGone = (line: string): boolean =>
-  /\b(?:(?:do not|dont|no longer|not|never) (?:have|keep|employ|get) (?:a |any |the |our )?(?:cook|maid|bai)|(?:cook|maid|bai) (?:has |have )?(?:left|quit|stopped coming|is gone|no longer comes|doesnt come any ?more|does not come any ?more)|(?:let go|stopped|fired) (?:of )?(?:the |our |a )?(?:cook|maid|bai)|no (?:cook|maid|bai) any ?more|(?:dont|do not|no longer) need (?:a |the )?(?:cook|maid))\b/.test(plainWords(line));
+export const saysCookGone = (line: string): boolean => {
+  const words = ` ${plainWords(line)} `;
+  return COOK_GONE_PHRASES.some((p) => words.includes(` ${p} `));
+};
 
 /** A house-wide hard avoid, on every meal and day: what "everything at home is without peanuts" reads as. */
 const houseWide = (r: ReadRule): boolean => !r.who && r.hard && r.what === "avoid" && !!r.items?.length && !r.slots?.length && !r.days?.length;
