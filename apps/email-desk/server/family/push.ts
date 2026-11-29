@@ -144,7 +144,7 @@ export function factItem(fact: ExtractedFactWire, ctx: ItemContext): Omit<Import
   if (!fact.when) return null;
   const deadline = fact.dateRole === "deadline";
   // A deadline is gated as an event on its date: the same past, horizon and salience rules, so nothing gone or trivial is sent.
-  const gate = qualifiesAsEvent({ when: fact.when, dateRole: deadline ? "occasion" : fact.dateRole, salience: fact.salience, kind: fact.kind }, ctx.today, ctx.tz);
+  const gate = qualifiesAsEvent({ when: fact.when, dateRole: deadline ? "occasion" : fact.dateRole, salience: fact.salience, kind: fact.kind, content: fact.content }, ctx.today, ctx.tz);
   if (!gate.ok) return null;
   const entities = fact.entities ?? [];
   const event = entities.find((e) => e.type === "event" && e.name.trim());

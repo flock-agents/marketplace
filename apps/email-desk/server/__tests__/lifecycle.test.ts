@@ -651,21 +651,62 @@ describe("tick: the booking lookback for a mailbox read before it", () => {
 });
 
 // Task 20 (3a): the controller asks for the one-off booking re-read with a flag file in the app's data dir; Flock asks the app
-// to initialize on every start, and initialize takes the flag.
+// to initialize on every start. Personal mailboxes only; the flag goes once every personal mailbox has its re-read.
 describe("initialize: the one-off booking re-read", () => {
-  test("the flag file starts the re-read once per already-read mailbox and is taken; without it nothing happens", async () => {
+  const HOME = "acct-home", WORK = "acct-work";
+  const box = (accounts: Array<[string, string]>, dataDir: string): any => ({
+    ...platform([]), dataDir,
+    connectors: { accounts: async () => ({ ok: true, data: { accounts: accounts.map(([accountId, email]) => ({ accountId, email, label: null })) } }) },
+  });
+  const read = (a: string) =>
+    db.run("INSERT INTO lifecycle_state (account_id, stage, started_at, finished_at, outcome, last_progress_at, updated_at) VALUES (?, 'sequence', 1, 1, 'done', 1, 1)", [a]);
+  const lookbackFound = (a: string) =>
+    db.run("INSERT INTO app_meta (key, value, updated_at) VALUES (?, ?, 1)", [`booking-lookback-threads:${a}`, JSON.stringify({ "t-1": 1 })]);
+  const prepared = (a: string) => db.query("SELECT 1 FROM app_meta WHERE key = ?").get(bookingRereadKey(a)) !== null;
+
+  test("the flag prepares each personal mailbox once and then goes; a work mailbox is left alone; no flag, nothing", async () => {
     const dir = mkdtempSync(join(tmpdir(), "email-desk-reread-"));
-    const p = { ...platform([A1]), dataDir: dir };
+    const p = box([[HOME, "family.home@gmail.com"], [WORK, "me@acme.com"]], dir);
     const { h } = hooks({}, p);
-    db.run("INSERT INTO lifecycle_state (account_id, stage, started_at, finished_at, outcome, last_progress_at, updated_at) VALUES (?, 'sequence', 1, 1, 'done', 1, 1)", [A1]);
+    read(HOME); read(WORK); lookbackFound(HOME); lookbackFound(WORK);
     await h.initialize!({ reason: "onboarding", platform: p });
-    expect(db.query("SELECT 1 FROM app_meta WHERE key = ?").get(bookingRereadKey(A1))).toBeNull();
+    expect(prepared(HOME)).toBe(false);
 
     writeFileSync(join(dir, BOOKING_REREAD_FLAG), "");
     await h.initialize!({ reason: "onboarding", platform: p });
+    expect(prepared(HOME)).toBe(true);
+    expect(prepared(WORK)).toBe(false);
     expect(existsSync(join(dir, BOOKING_REREAD_FLAG))).toBe(false);
-    expect(db.query("SELECT 1 FROM app_meta WHERE key = ?").get(bookingRereadKey(A1))).not.toBeNull();
-    // No first read again.
     expect(events).toEqual([]);
+  });
+
+  test("a personal mailbox not yet read (or busy) keeps the flag; the next start prepares it and takes the flag", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "email-desk-reread-"));
+    const p = box([[HOME, "family.home@gmail.com"], ["acct-new", "other.home@gmail.com"]], dir);
+    read(HOME);
+    writeFileSync(join(dir, BOOKING_REREAD_FLAG), "");
+    // acct-new is not read yet: initialize gives it its first read now, and the flag stays.
+    const { h } = hooks({}, p);
+    await h.initialize!({ reason: "onboarding", platform: p, accountIds: [HOME] } as any);
+    expect(prepared(HOME)).toBe(true);
+    expect(existsSync(join(dir, BOOKING_REREAD_FLAG))).toBe(true);
+    read("acct-new");
+    await h.initialize!({ reason: "onboarding", platform: p });
+    expect(prepared("acct-new")).toBe(true);
+    expect(existsSync(join(dir, BOOKING_REREAD_FLAG))).toBe(false);
+  });
+
+  test("a db error preparing it is logged, never thrown out of initialize, and the flag stays", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "email-desk-reread-"));
+    const p = box([[HOME, "family.home@gmail.com"]], dir);
+    const lines: string[] = [];
+    const { h } = hooks({ log: (l) => lines.push(l) }, p);
+    read(HOME); lookbackFound(HOME);
+    db.run("DROP TABLE extracted_messages");
+    writeFileSync(join(dir, BOOKING_REREAD_FLAG), "");
+    await h.initialize!({ reason: "onboarding", platform: p });
+    expect(lines.some((l) => l.includes("booking re-read for acct-hom not prepared"))).toBe(true);
+    expect(prepared(HOME)).toBe(false);
+    expect(existsSync(join(dir, BOOKING_REREAD_FLAG))).toBe(true);
   });
 });

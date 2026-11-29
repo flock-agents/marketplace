@@ -2,11 +2,31 @@
 // owner-local date, YYYY-MM-DD, supplied by the caller). The family push (family/push.ts factItem) gates a family fact the
 // way Calendar Desk gates an event, and reads the owner-local date and time the gate gives. Flock gates the facts it hands
 // back too (memory.extract `family.blocks`); the app gates again because it needs the gate's date and time, not only its yes.
-// Unrated facts (salience null) never qualify, except a booked journey or stay (dateRole travel), which has no salience floor.
+// Unrated facts (salience null) never qualify; a booked journey or stay (isBookedTravel) has a lower salience floor.
 import type { ExtractedFactWire } from "@flock/app-sdk";
 
 export const EVENT_SALIENCE_FLOOR = 0.6; // owner-approved 2026-10-05 (eval 34/37 both runs; junk <= 0.5)
 export const EVENT_HORIZON_DAYS = 90;
+
+// A BOOKED JOURNEY OR STAY (owner, 2026-11-29). Booking mail is full of dated travel lines that are not the trip: "must carry an
+// ID proof for the 25 Dec journey", "web check-in opens 24 Dec", "travel insurance covers 25-29 Dec". Only content that shows the
+// booking itself counts: a PNR, booking, reference or confirmation number; a flight, train or bus number; or a departure,
+// arrival, check-in or check-out with a time or a place. Obligation, advice and cover wording never counts. Such a fact is an
+// event on its date (extraction), and a travel one has the lower BOOKED_TRAVEL_SALIENCE_FLOOR (the gate below; unrated stays out).
+export const BOOKED_TRAVEL_SALIENCE_FLOOR = 0.3;
+const BOOKING_EVIDENCE: readonly RegExp[] = [
+  /\b(?:pnr|booking\s*(?:id|ref(?:erence)?|no\.?|number|code)|reference\s*(?:no\.?|number|code)?|confirmation\s*(?:no\.?|number|code)|ref\s*(?:no\.?)?)\s*[:#.-]?\s*[A-Z0-9][A-Z0-9-]{4,}/i,
+  /\b(?:flight|train|bus)\s*(?:no\.?|number|#)?\s*[:#]?\s*(?:[A-Z0-9]{1,3}[ -]?)?\d{2,5}\b/i,
+  /\b(?:depart(?:s|ed|ing|ure)?|arriv(?:es|ed|ing|al)|check(?:s|ed|ing)?[- ]?(?:in|out))\b[^.;]{0,40}?(?:\b\d{1,2}[:.]\d{2}\b|\b\d{1,2}\s*(?:am|pm)\b|\b(?:from|to|at)\s+[A-Z])/i,
+];
+const NOT_A_BOOKING = /\b(?:must|carry|carrying|remember|advis(?:e|es|ed|ory)|opens?|covers?|coverage|insurance|insured|policy)\b/i;
+
+/** Does this fact's content show a booking (see above)? */
+export function isBookedTravel(content: string | null | undefined): boolean {
+  if (!content) return false;
+  if (NOT_A_BOOKING.test(content)) return false;
+  return BOOKING_EVIDENCE.some((re) => re.test(content));
+}
 export type GateReason = "no-date" | "no-role" | "past" | "beyond-horizon" | "unrated" | "low-salience" | "deadline" | "milestone" | "state" | "family-calendar";
 
 const DATE_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
@@ -63,7 +83,7 @@ function convertWall(date: string, time: string, fromTz: string, toTz: string): 
  *  to it, and the converted date drives the past/horizon checks. An invalid `when.tz` is treated
  *  as the owner tz (the time is taken as owner-local rather than dropping the fact). */
 export function qualifiesAsEvent(
-  f: { when: ExtractedFactWire["when"] | undefined; dateRole: string | null | undefined; salience: number | null | undefined; kind?: string | null; familyPush?: string | null },
+  f: { when: ExtractedFactWire["when"] | undefined; dateRole: string | null | undefined; salience: number | null | undefined; kind?: string | null; familyPush?: string | null; content?: string | null },
   today: string,
   ownerTz: string,
 ): { ok: true; date: string; time: string | null } | { ok: false; reason: GateReason } {
@@ -102,11 +122,10 @@ export function qualifiesAsEvent(
   if (!f.dateRole) return { ok: false, reason: "no-role" };
   if (date < today) return { ok: false, reason: "past" };
   if (dayNumber(date) > dayNumber(today) + EVENT_HORIZON_DAYS) return { ok: false, reason: "beyond-horizon" };
-  // A BOOKED JOURNEY OR STAY HAS NO SALIENCE FLOOR (owner, 2026-11-29): a family's hotel stay was rated 0.4 in one run and 0.95
-  // in another, and a trip that is booked is on the family's calendar either way. Every other rule above still applies.
-  if (f.dateRole !== "travel") {
-    if (f.salience === null || f.salience === undefined) return { ok: false, reason: "unrated" };
-    if (f.salience < EVENT_SALIENCE_FLOOR) return { ok: false, reason: "low-salience" };
-  }
+  if (f.salience === null || f.salience === undefined) return { ok: false, reason: "unrated" };
+  // A booked journey or stay has the lower floor (owner, 2026-11-29): a family's hotel stay was rated 0.4 in one run and 0.95 in
+  // another. Only travel whose content shows the booking (isBookedTravel); every other rule above still applies.
+  const floor = f.dateRole === "travel" && isBookedTravel(f.content) ? BOOKED_TRAVEL_SALIENCE_FLOOR : EVENT_SALIENCE_FLOOR;
+  if (f.salience < floor) return { ok: false, reason: "low-salience" };
   return { ok: true, date, time };
 }

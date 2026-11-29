@@ -6,13 +6,12 @@
 //
 // HOW IT IS ASKED FOR. The controller creates an empty file `booking-reread` in the app's data dir ($APP_DATA_DIR, next to
 // email-desk.db) and restarts the app (an update restarts it too). Flock asks the app to initialize on every start; initialize
-// takes the flag (deletes the file) and prepares the re-read for each mailbox already read, once per mailbox (app_meta
-// `booking-reread:<account>`). The next run of Build memory (its hourly run, or Run now) reads the threads. Nothing reads
+// prepares the re-read for each personal mailbox already read, once per mailbox (app_meta `booking-reread:<account>`), and
+// deletes the file only once every personal mailbox has it (one busy, not yet read, or failing keeps it for the next start). The next run of Build memory (its hourly run, or Run now) reads the threads. Nothing reads
 // Gmail here, and nothing sends.
 //
-// WHICH THREADS. The booking lookback's own threads (app_meta booking-lookback-threads:<account>, as written, unpruned), and
-// any journaled thread of the last BOOKING_LOOKBACK.days whose subject has a booking word (the lookback's search, run on the
-// journal), newest first, at most REREAD_MAX_THREADS. Each goes back to pending (its read count reset), its recorded
+// WHICH THREADS, WHICH MAILBOXES. Only a personal mailbox (the family's bookings live there), and only the booking lookback's
+// own threads (app_meta booking-lookback-threads:<account>, as written, unpruned), newest first, at most REREAD_MAX_THREADS. Each goes back to pending (its read count reset), its recorded
 // fingerprints are dropped (else the re-read would mark every message "already read"), and it joins the lookback's set, so
 // the routine's run reads it under the lookback's horizon and cap.
 //
@@ -25,21 +24,22 @@ import type { Database } from "bun:sqlite";
 import { existsSync, rmSync } from "fs";
 import { join } from "path";
 import { GMAIL_SOURCE, MEMORY_CONSUMER } from "../journal";
-import { BOOKING_LOOKBACK, BOOKING_SUBJECT_WORDS, lookbackThreadsKey } from "./gather";
+import { lookbackThreadsKey } from "./gather";
 
 export const BOOKING_REREAD_FLAG = "booking-reread";
 export const REREAD_MAX_THREADS = 40;
 export const bookingRereadKey = (accountId: string) => `booking-reread:${accountId}`;
 export const rereadThreadsKey = (accountId: string) => `booking-reread-threads:${accountId}`;
-const DAY_MS = 24 * 60 * 60 * 1000;
 
-/** The flag file was there: it is removed (so it is taken once) and true is returned. */
-export function takeRereadFlag(dataDir: string | undefined): boolean {
-  if (!dataDir) return false;
-  const path = join(dataDir, BOOKING_REREAD_FLAG);
-  if (!existsSync(path)) return false;
-  try { rmSync(path, { force: true }); } catch { /* taken anyway: the per-mailbox mark keeps it once */ }
-  return true;
+/** Did the controller ask for the re-read (the flag file is there)? */
+export function rereadFlagSet(dataDir: string | undefined): boolean {
+  return !!dataDir && existsSync(join(dataDir, BOOKING_REREAD_FLAG));
+}
+
+/** The re-read was prepared for every personal mailbox: the flag is taken. */
+export function clearRereadFlag(dataDir: string | undefined): void {
+  if (!dataDir) return;
+  try { rmSync(join(dataDir, BOOKING_REREAD_FLAG), { force: true }); } catch { /* asked again next start: each mailbox's mark keeps it once */ }
 }
 
 export function bookingRereadDone(db: Database, accountId: string): boolean {
@@ -62,23 +62,13 @@ function readKeys(db: Database, key: string): Record<string, number> {
   return {};
 }
 
-// Built on first use: gather.ts and this module import each other.
-let bookingSubject: RegExp | null = null;
-const BOOKING_SUBJECT = () => (bookingSubject ??= new RegExp(
-  `(?:^|[^a-z0-9])(?:${BOOKING_SUBJECT_WORDS.map((w) => w.replace(/[.*+?^${}()|[\]\\-]/g, "\\$&")).join("|")})(?:[^a-z0-9]|$)`, "i"));
-
-/** The booking threads to read again (see WHICH THREADS), newest first. */
-export function bookingThreadsToReread(db: Database, accountId: string, now: number): string[] {
+/** The booking threads to read again: the lookback's own list, as written (see WHICH THREADS), newest first. */
+export function bookingThreadsToReread(db: Database, accountId: string): string[] {
   const found = Object.keys(readKeys(db, lookbackThreadsKey(accountId)));
-  const rows = db.query(
-    `SELECT thread_key, MAX(ts) AS ts, COALESCE(json_extract(raw, '$.subject'), preview, '') AS subject
-       FROM ingest_events WHERE source_id = ? AND account_id = ? AND thread_key IS NOT NULL AND ts >= ?
-      GROUP BY thread_key ORDER BY ts DESC`,
-  ).all(GMAIL_SOURCE, accountId, now - BOOKING_LOOKBACK.days * DAY_MS) as { thread_key: string; ts: number; subject: string }[];
-  const newest = new Map(rows.map((r) => [r.thread_key, r.ts]));
-  const bySubject = rows.filter((r) => BOOKING_SUBJECT().test(String(r.subject))).map((r) => r.thread_key);
-  const all = [...new Set([...found, ...bySubject])];
-  return all.sort((a, b) => (newest.get(b) ?? 0) - (newest.get(a) ?? 0)).slice(0, REREAD_MAX_THREADS);
+  if (found.length === 0) return [];
+  const newestOf = db.query("SELECT MAX(ts) AS ts FROM ingest_events WHERE source_id = ? AND account_id = ? AND thread_key = ?");
+  const newest = new Map(found.map((k) => [k, (newestOf.get(GMAIL_SOURCE, accountId, k) as { ts: number | null } | null)?.ts ?? 0]));
+  return found.sort((a, b) => newest.get(b)! - newest.get(a)!).slice(0, REREAD_MAX_THREADS);
 }
 
 /**
@@ -87,7 +77,7 @@ export function bookingThreadsToReread(db: Database, accountId: string, now: num
  */
 export function prepareBookingReread(db: Database, accountId: string, now = Date.now()): string[] | null {
   if (bookingRereadDone(db, accountId)) return null;
-  const threads = bookingThreadsToReread(db, accountId, now);
+  const threads = bookingThreadsToReread(db, accountId);
   db.transaction(() => {
     const reopen = db.query(
       `UPDATE ingest_comprehension SET state = 'pending', reason = 'booking_reread', attempts = 0, updated_at = ?

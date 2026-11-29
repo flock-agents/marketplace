@@ -882,12 +882,13 @@ describe("the one-off booking re-read", () => {
     expect([...rereadThreads(db, ACCOUNT)]).toEqual([]);
   });
 
-  test("once per mailbox; threads found by the lookback or a booking subject in the journal, nothing else", async () => {
+  test("once per mailbox, and only the lookback's own threads", async () => {
     const memory = { memory: { extract: async () => ({ ok: true, data: { ok: true, processedItems: 1, failedItems: 0, deferredItems: 0 } }) } };
-    const old: Mail = { ...train, threadId: "t-old", minutesAgo: 200 * DAY };
-    await runFirstRead(fake({ mailbox: "family.home@gmail.com", inbox: [chat, { ...train, threadId: "t-inbox-booking", minutesAgo: 3 * DAY }, old], platformExtra: memory }).ctx, ACCOUNT, "family.home@gmail.com");
-    // No lookback ran: the booking in the inbox is found by its subject; the chat and the 200-day-old booking are not.
-    expect(prepareBookingReread(db, ACCOUNT)).toEqual(["t-inbox-booking"]);
+    const inboxBooking: Mail = { ...train, threadId: "t-inbox-booking", minutesAgo: 3 * DAY };
+    await runFirstRead(fake({ mailbox: "family.home@gmail.com", inbox: [chat, inboxBooking], lookback: [train], platformExtra: memory }).ctx, ACCOUNT, "family.home@gmail.com");
+    // A booking-subject thread the inbox listed (not the lookback's) and the chat are not read again.
+    expect(prepareBookingReread(db, ACCOUNT)).toEqual(["t-train"]);
+    expect(stateOf("t-inbox-booking")?.state).toBe("extracted");
     expect(bookingRereadDone(db, ACCOUNT)).toBe(true);
     expect(prepareBookingReread(db, ACCOUNT)).toBeNull();
   });
