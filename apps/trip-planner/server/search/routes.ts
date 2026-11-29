@@ -1,3 +1,4 @@
+import { driveLegs } from "../route/routes";
 import type { Hono } from "hono";
 import type { Kit } from "@flock/app-kit";
 import { readBrief, setBrief, missingForStay, missingForTravel } from "./brief";
@@ -42,6 +43,7 @@ export function mountBriefRoutes(hono: Hono<any>, kit: Kit, deps: SearchDeps = {
     const before = readBrief(kit);
     const res = setBrief(kit, body, by((n) => c.req.header(n)));
     if (res.ok) {
+      driveLegs(kit);
       markSaved(kit, keysOf(body as Record<string, unknown>), known.keys, by((n) => c.req.header(n)));
       const after = readBrief(kit);
       const ready = (b: typeof after) => !!(b?.place && b.start_date && b.end_date);

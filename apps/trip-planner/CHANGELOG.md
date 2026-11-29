@@ -2,6 +2,7 @@
 
 ## 0.5.1
 
+- **A trip they drive.** `travel_modes` takes `drive`. When the family only drives, every leg with nothing chosen or booked becomes a drive (`mode: "drive"`), which has nothing to book: `from` is answered, no fare is asked, `row_dates` and the fill step leave those legs out (Task 6 sim: Coorg's "We'll drive from Bengaluru" could not be saved, so from was skipped and the legs stayed open with no options).
 - The setup skill reads `status` again after saving what is known, so the bookings just added count (Task 6 sim: Hyderabad, flight and train booked, was asked where they leave from).
 - The setup skill asks nothing while the copy is being made: what the offer and memory hold is saved first, then `status` asks only what is still needed (Task 6 sim: "who's going, and where will you be leaving from?" before the app, then who asked back, and from not needed on a booked trip).
 - The Route header shows children apart, with their ages: "2 adults, 1 child (6)", never "3 adults" (the shortlist's trip gives `adults` and `children_ages` beside the head count).

@@ -95,6 +95,23 @@ describe("the trip's setup status", () => {
     expect(when).toContain("25 Dec–30 Dec, 5 nights");
   });
 
+  it("(Task 6 sim) a trip they drive: \"drive\" is a way to travel, its legs need nothing booked, and only the stay is filled", async () => {
+    // Live, Coorg: "We'll drive from Bengaluru" could not be saved (travel_modes was flight or train only), so from was
+    // skipped and the drive legs stayed open rows with no options.
+    const b = await boot();
+    await b.ops.set_route({ start: { place: "Bengaluru", date: "2027-01-15" }, stops: [{ place: "Coorg", nights: 3 }], end: { place: "Bengaluru", date: "2027-01-18" },
+      travellers: { adults: 2, children_ages: [6] } }, b.ctx);
+    const saved = await b.ops.set_brief({ place: "Coorg", from_place: "Bengaluru", travel_modes: ["drive"] }, b.ctx) as any;
+    expect(saved.ok).toBe(true);
+    const legs = b.kit.sqlite.query("SELECT mode FROM route_rows WHERE type = 'leg'").all() as { mode: string | null }[];
+    expect(legs.map((l) => l.mode)).toEqual(["drive", "drive"]);
+    const s = await b.status();
+    expect(s.focus).not.toContain(Q.from);
+    expect(s.focus).not.toContain(Q.fare);
+    const dates = await b.ops.row_dates({}, b.ctx) as any;
+    expect((dates.rows ?? dates).map((r: any) => r.kind)).toEqual(["stay"]);
+  });
+
   it("(b) the family's yes confirms the ask-backs and a must-do closes musts: done", async () => {
     const { ops, ctx, status } = await varkala();
     const c = await ops.setup_confirm({ keys: ["where", "when", "who"] }, ctx) as any;

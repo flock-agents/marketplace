@@ -8,7 +8,7 @@ import type { Kit } from "@flock/app-kit";
 import { route_rows } from "../db/schema";
 import { setup_items } from "./schema";
 import { readBrief, shortDate, type BriefView } from "../search/brief";
-import { holdsBooking } from "../route/held";
+import { holdsBooking, nothingToBook } from "../route/held";
 import type { RouteRow } from "../route/types";
 
 export const KEYS = ["where", "when", "who", "from", "stay", "fare", "musts", "sites"] as const;
@@ -132,7 +132,7 @@ export function heardOf(key: Key, v: TripView): string {
 /** Whether this trip needs the key asked at all: what is booked needs no journey, stay, fare or site question. */
 export function needed(key: Key, v: TripView): boolean {
   const legs = v.rows.filter((r) => r.type === "leg"), stays = v.rows.filter((r) => r.type === "stop");
-  const openLegs = legs.filter((r) => !holdsBooking(r)), openStays = stays.filter((r) => !holdsBooking(r));
+  const openLegs = legs.filter((r) => !nothingToBook(r)), openStays = stays.filter((r) => !holdsBooking(r));
   const journeyOpen = legs.length === 0 || openLegs.length > 0;
   switch (key) {
     case "where": case "when": case "who": case "musts": return true;

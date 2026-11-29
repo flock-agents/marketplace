@@ -8,7 +8,7 @@ import { nextStatus } from "./state";
 import { operatorOf } from "./operator";
 import { countriesSoon, tripNameRoutes, tripTitleOf } from "../trip-name";
 import { logoFor, logoKeyFor, type OperatorLogos } from "../operator-logos";
-import { heldSpan, heldText, settleHeld, holdsBooking } from "./held";
+import { heldSpan, heldText, settleHeld, holdsBooking, nothingToBook } from "./held";
 import { consequences, optionChips, optionChipKinds, needsConfirm, type Booked, type Consequence } from "./deps";
 import type { RouteMode, RouteRow, RowEvent, RowStatus } from "./types";
 import { route_rows, stops as bookedStops, bookings, asks as asksTable } from "../db/schema";
@@ -132,6 +132,14 @@ const legOption = (rows: RouteRow[], legId: string, o: Option) => {
   return { depart_at: String(o.trip?.depart_at ?? ""), arrive_at: String(o.trip?.arrive_at ?? ""), from_place: rows[i - 1]?.place ?? "", to_place: rows[i + 1]?.place ?? "", mode };
 };
 
+/** The family drives (the brief's ways to travel are drive only): every leg with nothing chosen or booked is a drive, with
+ *  nothing to book. Run after the brief or the route is saved; never touches a leg that holds a booking or a choice. */
+export function driveLegs(kit: Pick<Kit, "db" | "sqlite">): void {
+  const modes = (readBrief(kit as Kit) as { travel_modes?: string[] | null } | null)?.travel_modes ?? [];
+  if (!modes.length || modes.some((m) => m !== "drive")) return;
+  kit.sqlite.run("UPDATE route_rows SET mode = 'drive' WHERE type = 'leg' AND booking_id IS NULL AND chosen_id IS NULL AND status IN ('todo', 'later') AND (mode IS NULL OR mode != 'drive')");
+}
+
 /** One route row still to book, with the dates its options must be for (row_dates): Butler sends these as they are. */
 export type RowDates =
   | { row_id: string; kind: "leg"; from: string | null; to: string | null; date: string; for_dates: string }
@@ -144,7 +152,7 @@ export function rowDates(rows: RouteRow[]): RowDates[] {
   const spans = stopDates(rows, from, to);
   const out: RowDates[] = [];
   rows.forEach((r, i) => {
-    if ((r.type !== "leg" && r.type !== "stop") || holdsBooking(r)) return;
+    if ((r.type !== "leg" && r.type !== "stop") || nothingToBook(r)) return;
     const for_dates = currentDates(rows, r);
     if (!for_dates) return;
     if (r.type === "leg") out.push({ row_id: r.id, kind: "leg", from: rows[i - 1]?.place ?? null, to: rows[i + 1]?.place ?? null, date: for_dates, for_dates });
@@ -522,6 +530,7 @@ export function routeRoutes(hono: Hono<any>, kit: Kit, deps: RouteDeps = {}) {
     if (!routeInputRefusal(body)) await clearSamples(hono, kit, c.req.header("x-flock-agent"), c.req.header("x-flock-user"));
     const res = setRoute(kit, body, w.actor, w.by);
     if (res.ok) {
+      driveLegs(kit);
       // The setup items this route fills: where (its stops), when (its dates), who (travellers, when sent).
       markSaved(kit, keysOf({ stops: route.stops, start: route.start, travellers: route.travellers }), known.keys, w.by);
       await pushAfterChange(kit, deps.push);

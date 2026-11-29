@@ -25,7 +25,7 @@ export const BriefInput = z.object({
   must_haves: list(z.enum(["free_cancellation", "kid_friendly", "pool", "breakfast", "elder_friendly"])),
   must_dos: list(z.string().trim().min(1)),
   from_place: z.string().trim().min(1).nullable().optional(),
-  travel_modes: list(z.enum(["flight", "train"])),
+  travel_modes: list(z.enum(["flight", "train", "drive"])),
   near: z.string().trim().min(1).nullable().optional(),
 });
 export type BriefInput = z.infer<typeof BriefInput>;
@@ -40,7 +40,7 @@ const FIELD_WORDS: Record<string, string> = {
   start_date: "start date", end_date: "end date", adults: "adults", children_ages: "children's ages",
   stay_budget_per_night: "stay budget", flight_budget_per_person: "flight budget", stay_kinds: "kinds of stay",
   stay_sites: "stay booking sites", travel_sites: "travel booking sites", must_haves: "must-haves", must_dos: "must-dos",
-  from_place: "where they leave from", travel_modes: "flight or train", near: "what to stay near",
+  from_place: "where they leave from", travel_modes: "flight, train or drive", near: "what to stay near",
 };
 const BRIEF_FIELDS = Object.keys(BriefInput.shape) as (keyof BriefInput)[];
 

@@ -20,7 +20,7 @@ const SYSTEM = [
   "Lines are \"<name>: <text>\". Lines from \"Butler\" are the assistant's: never take a value from them, only from the family's lines.",
   "For each thing the family answered, give one item with its key, the exact words from their line it comes from (quote), and the value in the fields for that key:",
   "where: place. when: start_date, end_date (YYYY-MM-DD; today's date is given for the year). who: adults (a number), children_ages (numbers).",
-  "from: from_place, travel_modes (flight, train). stay: stay_kinds (hotel, homestay, airbnb, resort, other), stay_budget_per_night (a whole number).",
+  "from: from_place, travel_modes (flight, train, drive). stay: stay_kinds (hotel, homestay, airbnb, resort, other), stay_budget_per_night (a whole number).",
   "fare: flight_budget_per_person (a whole number). musts: must_haves (free_cancellation, kid_friendly, pool, breakfast, elder_friendly), must_dos (things to do, in their words). sites: stay_sites, travel_sites (site names).",
   "A correction gives the whole new value: the trip as saved is given, so \"yes, but Mum isn't coming\" gives who with one adult fewer than saved.",
   "A plain yes, or anything that changes nothing, gives no item. Never guess a value they did not say.",

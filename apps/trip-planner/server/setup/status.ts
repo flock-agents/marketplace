@@ -5,7 +5,7 @@
 import { sql } from "drizzle-orm";
 import type { Kit } from "@flock/app-kit";
 import { KEYS, NOTHING_IS_AN_ANSWER, QUESTIONS, filled, heardOf, needed, readItems, readView, type TripView } from "./items";
-import { holdsBooking } from "../route/held";
+import { holdsBooking, nothingToBook } from "../route/held";
 
 export type SetupStatus = { done: boolean; focus: string; act_now?: true };
 
@@ -17,7 +17,7 @@ export const FILL_NOW = "Everything the trip needs is confirmed. Fill the route 
 /** Something on the trip is still to book (a leg or a stay, or no route yet). */
 const toBook = (v: TripView) => {
   const legs = v.rows.filter((r) => r.type === "leg"), stays = v.rows.filter((r) => r.type === "stop");
-  return !legs.length || !stays.length || [...legs, ...stays].some((r) => !holdsBooking(r));
+  return !legs.length || !stays.length || [...legs, ...stays].some((r) => !nothingToBook(r));
 };
 /** Options were looked for already: a search ran, an option came in, or a row's find answered or is under way. */
 const lookedFor = (kit: Pick<Kit, "db">, v: TripView) => {
