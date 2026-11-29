@@ -12,7 +12,7 @@
 
 ## Global Constraints
 
-- Build on **origin/stage** for Flock, and on the **marketplace base PRs go to: origin/stage**. v2 is production and is already inside feat/trip-route.
+- **Build on the trip work.** Flock: `feat/trip-yes-to-app`, started from `test/trip-planner-live` with origin/stage merged in. Marketplace: `feat/trip-route` with origin/stage merged in. Nothing is merged into stage, and no PR is opened, until the owner has tested both paths (a new booking becomes a trip; the existing Hyderabad and Varkala bookings carry over) and says so.
 - **Never run Flock's full server or client suites.** Run named test files only, each with a private tmux dir: `TMUX_TMPDIR=$(mktemp -d) bun test <file>`.
 - Marketplace app tests: run named files in the app dir (`cd apps/<app> && bun test <file>`); the full suite of one app is OK.
 - **No push and no PR until the owner has tested.** Commits are local only.
@@ -21,7 +21,7 @@
 - Core names no app and no domain word: `tests/core-names-no-app.test.ts` must stay green on any Flock change in `app-setup/` or `flock-tools/`.
 - Keep rules as stated by the owner: no extra behaviour rules.
 - WhatsApp group messages stay plain: no links and no "open the app".
-- Trip Planner 0.5.0. Butler template 1.11.4. Family Calendar unchanged (3.2.2).
+- Trip Planner 0.5.0 (with Task 4b). Butler template 1.11.4. Family Calendar unchanged (3.2.2).
 - Commit trailer:
   `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`
   `Claude-Session: https://claude.ai/code/session_01NCTPzEnawsDCbhu5dncgLB`
@@ -36,38 +36,19 @@
 
 ---
 
-### Task 0: Move the trip work onto current origin/stage
+### Task 0: Bring stage's setup structure into the trip work
 
-**Files:** Flock: new worktree `~/Developer/flock-trip-stage` (branch `feat/trip-yes-to-app` off origin/stage). Marketplace: `~/Developer/mp-trip-search` branch `feat/trip-route`.
+The trip work is the base. Stage comes INTO it; nothing goes to stage. No merge to stage and no PR until the owner has tested both paths (Task 7) and says so.
 
-**Flock commits:** these are on `test/trip-planner-live` and not on origin/stage (`git log origin/stage..test/trip-planner-live`). None of them touches the removed interview code (checked: no file under `onboarding-interview/`, `household-facts.ts`, `first-task.ts`, `family-apps.ts` or `entry.ts`). Cherry-pick them in this order; for each, record "picked / already on stage (git cherry) / dropped" in the task report.
+**Files:** Flock: new worktree `~/Developer/flock-trip-stage`, branch `feat/trip-yes-to-app` **started from `test/trip-planner-live`** (today's tree as tested on 35871). Marketplace: `~/Developer/mp-trip-search` branch `feat/trip-route`.
 
-| Group | Commits (test branch → source branch) | Action |
-|---|---|---|
-| Route/DayPlan UI blocks | e5cf994f0, 21414665f, 57b6c46f7, 51153df9c, fbc1af58a, 10e91cc8d, 037092b5b, 534045fd1, 0926e29ff, 11715f0bc, 37bf65e43, 15be9ec89 | pick (Trip Planner client needs them). Squash the 4 `spike(ui)` commits only if they conflict |
-| family_push | 79b38f232, a3c9a9dd7 | pick |
-| Booked travel events (feat/booked-travel-events) | 061349dc5, b50f78196, ff3e18fb0, d99614a19, 7aa522fc0, b307a6b3b, 6909543a2, d158bf52e, 31acd71b3 (= test 670907a4c…5b00a7153 incl. fbccaf2cb, 0d4938771, dabb17334, 77c9a7c0f, 4895faf79, 1bf89b646, 352de9d22) | pick from feat/booked-travel-events, not the test-branch copies |
-| Routines catch-up + chat (fix/app-routines-catchup-and-chat) | 5f01e1f94, 85ba07d05, 7ae980f40, f92168a26, ba7c89543, e24737ac7, bd1c79894, ed585a20f, 54a42b233, 8b9c87c2a, 96969947d | pick from the fix branch |
-| Delegation live line | 9bbaa6595 (= f49f6d270) | pick. This path is no longer used for trips, but stays correct for other plan apps |
-| Plans never wait | 5d66349df | pick |
-| Second copy name doc | 6e0755d7b | pick (F1 relies on it) |
-| Prompt-variant hashes | e329ea2db | **re-derive, do not pick**: run `tests/prompt-variant*.test.ts` on the new base and update the hashes only if they fail |
-| Live stack scripts | 75a04898a, 00b7e8fd0 | pick. Point `FLOCK_APP_SOURCES_DIR` at the merged marketplace |
-
-**Marketplace:** `feat/trip-route` already contains origin/v2 (0 behind) but is 109 commits behind origin/stage. Merge origin/stage into it. `git merge-tree` shows conflicts only in: `apps/family-calendar/{CHANGELOG.md,catalog.json,flock.app.json,flock.marketplace.json}`, `catalog.json`, `templates/family-butler/{CHANGELOG.md,flock.template.json,tests/template.test.ts}`. Resolve each as follows:
-- Keep both CHANGELOG entries.
-- Keep the higher versions (family-calendar 3.2.2, Butler 1.11.3).
-- Keep stage's new manifest keys (`agentInterface.setup`/`offer` where present) alongside ours.
-
-Today's task-31 commits must survive the merge: a4c59d8 (trip-planner 0.4.2), 713d3fb (family-calendar 3.2.2), 50a277b (Butler 1.11.3), 7187021 (trip-planner 0.4.3), 5d145c5 (SOUL nights).
-
-- [ ] **Step 1:** `git -C ~/Developer/flock fetch origin stage` and `git -C ~/Developer/flock worktree add ~/Developer/flock-trip-stage -b feat/trip-yes-to-app origin/stage`. Mirror `.env` from flock-app/.env.
-- [ ] **Step 2:** Run `git cherry -v origin/stage <src-branch>` for each source branch. Mark commits already on stage as "already on stage".
-- [ ] **Step 3:** Cherry-pick the groups in table order with `git -C ~/Developer/flock-trip-stage cherry-pick -x <sha>`. On a conflict in a file stage rewrote, port the change by hand into stage's file and note it.
-- [ ] **Step 4:** Run the named tests the picked commits added or changed (`git show --name-only` per commit, files under `flock-app/server/tests/` and client tests), each with `TMUX_TMPDIR=$(mktemp -d)`. Also run `tests/core-names-no-app.test.ts` and `tests/app-install.test.ts`. Expected: pass, or failures identical on origin/stage alone (verify by running the same file on a clean origin/stage worktree).
+- [ ] **Step 1:** `git -C ~/Developer/flock fetch origin stage`, then `git -C ~/Developer/flock worktree add ~/Developer/flock-trip-stage -b feat/trip-yes-to-app test/trip-planner-live`. Mirror `.env` from flock-app/.env.
+- [ ] **Step 2:** `git -C ~/Developer/flock-trip-stage merge origin/stage`. Where stage removed or rewrote a file our commits touch, keep stage's structure and port our change into it by hand; list each such file in the report. The old interview runner and engine stay removed (stage removed them). Prompt-variant hashes (e329ea2db): re-run `tests/prompt-variant*.test.ts` after the merge and update the hashes only if they fail.
+- [ ] **Step 3:** Check the trip work survived: every commit in `git log origin/stage..test/trip-planner-live` is reachable from the new branch, and its change is still in the tree (spot-check: Route/DayPlan blocks, booked travel events + cancellations, routine catch-up and app chat, chat names, waiting-on-you heads-up, Butler SOUL sections, Try again reinstalls, the asking agent hears the app is live).
+- [ ] **Step 4:** Run the named tests those commits added or changed (`git show --name-only`, files under `flock-app/server/tests/` and client tests), each with `TMUX_TMPDIR=$(mktemp -d)`. Also `tests/core-names-no-app.test.ts` and `tests/app-install.test.ts`. Expected: pass, or failures identical on a clean origin/stage worktree.
 - [ ] **Step 5:** Typecheck: `cd flock-app/server && bunx tsc --noEmit`. Expected: no new errors versus origin/stage.
-- [ ] **Step 6:** Marketplace: run `git -C ~/Developer/mp-trip-search fetch origin`, then `git -C ~/Developer/mp-trip-search merge origin/stage` on feat/trip-route, and resolve as above. Then run `bun test` in `apps/trip-planner`, `apps/family-calendar` and `templates/family-butler`. Expected: trip-planner 620/0, family-calendar 191/0, family-butler 44/0 (or stage's new counts, all passing).
-- [ ] **Step 7:** Commit the merge. Write the per-commit table with outcomes into `.superpowers/sdd/2026-11-29-trip-yes-to-app/task-0-report.md`.
+- [ ] **Step 6:** Marketplace: `git -C ~/Developer/mp-trip-search fetch origin`, then `git -C ~/Developer/mp-trip-search merge origin/stage` on feat/trip-route. Conflicts are expected only in `apps/family-calendar/{CHANGELOG.md,catalog.json,flock.app.json,flock.marketplace.json}`, `catalog.json`, `templates/family-butler/{CHANGELOG.md,flock.template.json,tests/template.test.ts}`: keep both CHANGELOG entries, keep the higher versions (family-calendar 3.2.2, Butler 1.11.3, trip-planner 0.4.3), keep stage's new manifest keys alongside ours. Task-31 commits must survive: a4c59d8, 713d3fb, 50a277b, 7187021, 5d145c5. Then `bun test` in `apps/trip-planner`, `apps/family-calendar`, `templates/family-butler`. Expected: all pass (620/0, 191/0, 44/0 or stage's new counts).
+- [ ] **Step 7:** Commit both merges. Write the outcome into `.superpowers/sdd/2026-11-29-trip-yes-to-app/task-0-report.md`.
 
 ---
 
@@ -105,6 +86,19 @@ Today's task-31 commits must survive the merge: a4c59d8 (trip-planner 0.4.2), 71
 - [ ] **Step 3:** Run both. Expected: FAIL.
 - [ ] **Step 4:** Implement, then re-run them plus `tests/core-names-no-app.test.ts`. Expected: PASS.
 - [ ] **Step 5:** Commit: "feat(app-setup): a new copy's setup runs in the chat that asked for it".
+
+### Task 2b (Flock): a changed Butler template section reaches an edited Butler
+
+Today the upgrade (`flock-app/server/src/family/butler-template-upgrade.ts`, `NEW_SOUL_SECTIONS`) only adds a section a Butler's SOUL is missing, so a changed "Trips from the calendar" never reaches a Butler whose SOUL was edited (35871 needed a hand patch).
+
+**Files:** `butler-template-upgrade.ts`; tests `tests/family-butler-template-upgrade.test.ts`, `tests/family-butler-template-upgrade-apps.test.ts`.
+
+**Rule:** for each listed section, when the installed SOUL has the section and its text differs from the template's, replace that section's text (heading to the next `## ` heading) with the template's. Text outside the listed sections is never touched, so the person's own edits elsewhere are kept. Back up the old SOUL beside it (`SOUL.md.bak-<version>`) before writing.
+
+- [ ] **Step 1:** Failing tests: (a) an edited SOUL (a custom paragraph under another heading) with an old "Trips from the calendar" → after upgrade the trips section equals the template's and the custom paragraph is unchanged; (b) a SOUL with the current section → untouched, no backup written; (c) a missing section is still added (today's behaviour).
+- [ ] **Step 2:** Run with `TMUX_TMPDIR=$(mktemp -d) bun test tests/family-butler-template-upgrade.test.ts`. Expected: FAIL on (a).
+- [ ] **Step 3:** Implement. **Step 4:** Re-run both test files. Expected: PASS.
+- [ ] **Step 5:** Commit: "fix(butler upgrade): a changed template section replaces the old one, edits elsewhere kept".
 
 ### Task 3 (marketplace): Trip Planner setup state + `status`
 
@@ -183,6 +177,20 @@ Today's task-31 commits must survive the merge: a4c59d8 (trip-planner 0.4.2), 71
 - [ ] **Step 4:** `bun test` (app suite) and `bun run build`. Expected: pass, build clean.
 - [ ] **Step 5:** Commit: "feat(trip-planner 0.5.0): its own setup: offer line, setup skill, status, apply_setup".
 
+### Task 4b (marketplace): trip dates follow the travel, and Butler fills the route's options itself
+
+Two fixes from the 35871 run, both in trip-planner, released in 0.5.0 with Task 4.
+
+**1. Trip dates follow the travel.** The trip's header, start row and end row read from the first leg's departure and the last leg's arrival when legs exist, else from the stays. Varkala (train out 25 Dec 22:00, PADDLE CULT 26–29 Dec, train back 29 Dec 15:49 arriving 30 Dec) reads **25–30 Dec**, not 26–29 Dec.
+
+**2. Butler passes the dates (owner decision 2026-11-29).** `add_candidates {row_id, for_dates, items}` is accepted from Butler without a Find job: the app checks `for_dates` against the row (a leg's date; a stay's check-in/check-out) and refuses with `{ok:false, say}` naming the row's dates when they differ. A new read `row_dates {row_id?}` returns each unbooked row's `{row_id, kind, from?, to?, place?, date?|check_in?, check_out?}` so Butler never derives dates itself. `status.act_now` (Task 3) becomes "Fill the route now: for each row in row_dates, search it with Flock's search tool and send the options with add_candidates", replacing "Run the first search now". The Find buttons keep working as today.
+
+**Files:** route date code (`apps/trip-planner/server/` header/start/end rows), the `add_candidates` handler, `flock.app.json` (`row_dates` op, updated `add_candidates` description, setup `tools` gains `row_dates` and `add_candidates`), the trip-setup skill text, tests `server/route-dates.test.ts`, `server/candidates-dates.test.ts`.
+
+- [ ] **Step 1:** Failing tests: (a) the Varkala fixture → header and rows read 25 Dec and 30 Dec; Hyderabad (flight 4 Dec, train 5 Dec 21:05 overnight) → 4–6 Dec; a stays-only trip → the stay dates. (b) `add_candidates` with no Find job and the row's own dates → options saved on the row; with other dates → refused, `say` names the row's dates. (c) `row_dates` on the Coorg fixture lists the leg out, the stay and the leg back with their dates, and omits booked rows.
+- [ ] **Step 2:** Run them. Expected: FAIL. **Step 3:** Implement. **Step 4:** App suite + `bun run build`. Expected: pass.
+- [ ] **Step 5:** Commit: "feat(trip-planner): trip dates follow the travel; Butler fills a route row with its own dates".
+
 ### Task 5 (marketplace): Butler SOUL 1.11.4
 
 **Files:**
@@ -230,7 +238,9 @@ Must pass in each scenario:
 - no question asked twice;
 - no passport question;
 - no link in any group line;
-- `children_ages` set when a child goes.
+- `children_ages` set when a child goes, and the trip shows "2 adults, 1 child (6)", never "3 adults";
+- trip dates follow the travel (Varkala 25–30 Dec);
+- every unbooked route row has options after setup, with no Find pressed.
 
 - [ ] **Step 1:** Build the sim with a real Butler turn on a scratch instance (stage-based, its own FLOCK_HOME, private TMUX_TMPDIR) and a simulated family.
 - [ ] **Step 2:** Run the 5 scenarios. Expected: 5/5 pass. On a failure, fix it in the owning task (app or Flock) with a RED→GREEN test, then re-run all 5.
@@ -244,8 +254,9 @@ Must pass in each scenario:
 - [ ] **Step 2:** Booked trips. Seed the Family Calendar with the Varkala and Hyderabad booking events, as on 35871 (Email Desk push or the copied app db). Let `tripOfferRoutine` ask, then answer Yes in the Family group. Expected for each:
   - a new copy, with no sample trip;
   - one ask-back message;
-  - after a yes: route, bookings, `children_ages` [6], and the travellers count correct;
+  - after a yes: route, bookings, `children_ages` [6], and the travellers shown as "2 adults, 1 child (6)"; Varkala dated 25–30 Dec; every unbooked row has options;
   - Family Calendar events merged, with no duplicates.
-- [ ] **Step 3:** Fresh trip. In the Family group: "Plan a family trip to Coorg for 3 nights in January, 2 adults and a 6-year-old. From Bengaluru." Expected: a new copy; only dates/mode/stay/musts/sites asked; the first search runs after the last answer.
+- [ ] **Step 3:** Fresh trip. In the Family group: "Plan a family trip to Coorg for 3 nights in January, 2 adults and a 6-year-old. From Bengaluru." Expected: a new copy; only dates/mode/stay/musts/sites asked; after the last answer every route row has options with no Find pressed.
 - [ ] **Step 4:** Record the screens and a log excerpt for each.
-- [ ] **Step 5:** Hand to the owner to test. No push or PR until they say so.
+- [ ] **Step 5:** Butler template upgrade: an instance whose Butler SOUL was edited gets the 1.11.4 trips section through the normal upgrade, with no hand patch.
+- [ ] **Step 6:** Hand to the owner to test both paths. No merge to stage, push or PR until they say so.
