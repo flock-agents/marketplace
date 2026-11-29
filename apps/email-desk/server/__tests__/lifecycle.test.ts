@@ -17,7 +17,8 @@ import {
   createEmailDeskHooks, isInitialized, historyOf, STALL_MS, RETRY_AFTER_MS, DONE_VISIBLE_MS,
   READING_LABEL, VOICE_LABEL, STILL_LABEL, SETUP_DONE_LABEL,
 } from "../lifecycle";
-import { runFirstRead, FIRST_READ_WINDOW, _setLogForTesting } from "../routines/memory-extraction";
+import { runFirstRead, FIRST_READ_WINDOW, bookingLookbackKey, _setLogForTesting } from "../routines/memory-extraction";
+import { BOOKING_LOOKBACK } from "../routines/gather";
 import { removalRoutes, BUSY_REFUSAL } from "../removal";
 import { MAIL_DELETED_AT_KEY, SEQUENCE_STALL_MS, mailDeletedAt } from "../mail-data";
 import { beginWork, workInProgress, trackedRoutine, _resetWorkForTesting } from "../activity";
@@ -36,6 +37,7 @@ let clock: number;
 let events: string[];
 let reports: Array<{ accountId: string; report: any }>;
 let mid: Record<string, unknown>;
+let lookbacks: string[];
 
 function platform(accounts: string[] = [A1, A2]): any {
   return {
@@ -51,6 +53,7 @@ function hooks(over: Parameters<typeof createEmailDeskHooks>[0] = {}, p = platfo
     firstRead: async (_p, a) => { events.push(`read ${a}`); return "read"; },
     voice: async (_p, a) => { events.push(`voice ${a}`); return { started: true }; },
     settle: async () => 0,
+    lookback: async (_p, a) => { lookbacks.push(a); return "read"; },
     ...over,
   });
   return { h, p };
@@ -68,6 +71,7 @@ beforeEach(() => {
   events = [];
   reports = [];
   mid = {};
+  lookbacks = [];
 });
 afterEach(() => {
   _setStoreForTesting(null);
@@ -363,7 +367,8 @@ describe("the first read reuses the routine's run", () => {
   });
 
   test("the window is the built-in desk's landing window", () => {
-    expect(FIRST_READ_WINDOW).toEqual({ openDays: 14, horizonDays: 30, maxThreads: 10 });
+    expect(FIRST_READ_WINDOW).toEqual({ openDays: 14, horizonDays: 30, maxThreads: 10, lookback: { days: 180, maxThreads: 20 } });
+    expect(FIRST_READ_WINDOW.lookback).toBe(BOOKING_LOOKBACK);
   });
 });
 
@@ -504,5 +509,73 @@ describe("tick: the platform's harvest cadence (R25)", () => {
     await h.tick!({ readRoutines: [], platform: p, harvest });
     await h.tick!({ readRoutines: [], platform: p });
     expect(memoryCadence(5).tz).toBe("Asia/Kolkata");
+  });
+});
+
+// A mailbox whose first read finished before the booking lookback existed (the owner's live Gmail, 2026-11-29) gets it once,
+// on a tick, without reconnecting: done is app_meta `booking-lookback:<account>`, which the lookback run writes.
+describe("tick: the booking lookback for a mailbox read before it", () => {
+  const settle = () => new Promise<void>((r) => setTimeout(r, 0));
+  const markDone = (a: string) => db.run("INSERT INTO app_meta (key, value, updated_at) VALUES (?, '1', 1)", [bookingLookbackKey(a)]);
+  const done = (a: string) =>
+    db.run("INSERT INTO lifecycle_state (account_id, stage, started_at, finished_at, outcome, last_progress_at, updated_at) VALUES (?, 'sequence', ?, ?, 'done', ?, ?)",
+      [a, clock - 1e7, clock - 1e7, clock - 1e7, clock]);
+
+  test("an initialized mailbox gets it once on the next tick, then never again", async () => {
+    const { h, p } = hooks({ lookback: async (_p, a) => { lookbacks.push(a); markDone(a); return "read"; } }, platform([A1]));
+    done(A1);
+    await h.tick!({ readRoutines: [], platform: p });
+    await settle();
+    expect(lookbacks).toEqual([A1]);
+    // No first read again.
+    expect(events).toEqual([]);
+    clock += RETRY_AFTER_MS * 10;
+    await h.tick!({ readRoutines: [], platform: p });
+    await settle();
+    expect(lookbacks).toEqual([A1]);
+  });
+
+  test("a mailbox known only from its history (a moved db) gets it too", async () => {
+    const { h, p } = hooks({}, platform([A1]));
+    seedCursor(A1);
+    await h.tick!({ readRoutines: [], platform: p });
+    await settle();
+    expect(lookbacks).toEqual([A1]);
+  });
+
+  test("a lookback that did not mark itself done (a failed search) is tried again on a later tick, after the backoff", async () => {
+    const { h, p } = hooks({ lookback: async (_p, a) => { lookbacks.push(a); return "failed"; } }, platform([A1]));
+    done(A1);
+    await h.tick!({ readRoutines: [], platform: p });
+    await settle();
+    await h.tick!({ readRoutines: [], platform: p });
+    await settle();
+    expect(lookbacks).toEqual([A1]);
+    clock += RETRY_AFTER_MS;
+    await h.tick!({ readRoutines: [], platform: p });
+    await settle();
+    expect(lookbacks).toEqual([A1, A1]);
+  });
+
+  test("the tick does not wait for the lookback", async () => {
+    let release!: () => void;
+    const { h, p } = hooks({ lookback: (_p, a) => { lookbacks.push(a); return new Promise((r) => { release = () => r("read"); }); } }, platform([A1]));
+    done(A1);
+    await h.tick!({ readRoutines: [], platform: p });
+    await settle();
+    expect(lookbacks).toEqual([A1]);
+    // A second tick while it runs starts no second one.
+    await h.tick!({ readRoutines: [], platform: p });
+    await settle();
+    expect(lookbacks).toEqual([A1]);
+    release();
+  });
+
+  test("a mailbox not yet initialized gets the first read (which looks back itself), not a separate lookback", async () => {
+    const { h, p } = hooks({ firstRead: async (_p, a) => { events.push(`read ${a}`); markDone(a); return "read"; } }, platform([A1]));
+    await h.tick!({ readRoutines: [], platform: p });
+    await settle();
+    expect(events).toContain(`read ${A1}`);
+    expect(lookbacks).toEqual([]);
   });
 });

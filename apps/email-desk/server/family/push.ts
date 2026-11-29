@@ -373,6 +373,9 @@ export interface FlushDeps {
   /** Home, for to-dos the push could not take. Returns how many it put there. */
   publishTasks(held: HeldTask[]): Promise<number>;
   log(outcome: string, detail: string): void;
+  /** Keeps the run's family facts for a later run when the import call itself failed (no answer, or one without results).
+   *  The blocks it is handed carry no to-dos: those went on Home as always. Left out, nothing is kept. */
+  hold?(blocks: FamilyBlock[]): void;
 }
 export interface FlushOutcome {
   /** true: the app answered; false: the push failed and everything fell back; null: nothing to push. */
@@ -384,6 +387,8 @@ export interface FlushOutcome {
   /** The refs the Family Calendar took, and those that fell back (Flock marks the facts of the taken ones by their factIds). */
   pushedRefs: string[];
   fellBackRefs: string[];
+  /** Blocks handed to `hold` (a failed import call), else 0. */
+  held: number;
 }
 
 export interface FamilyPushBatchOptions extends ItemContext {
@@ -393,8 +398,9 @@ export interface FamilyPushBatchOptions extends ItemContext {
 }
 
 /**
- * One run's family items for one mailbox: the blocks memory.extract handed back, then one push. Holds nothing across runs.
- * Every to-do Flock held is placed: on an item that went, or on Home.
+ * One run's family items for one mailbox: the blocks memory.extract handed back (and any an earlier run kept), then one
+ * push. Every to-do Flock held is placed: on an item that went, or on Home. A push whose call failed hands its facts to the
+ * caller's `hold`, which keeps them across runs (memory-extraction.ts).
  */
 export class FamilyPushBatch {
   private readonly blocks = new Map<string, FamilyBlock>();
@@ -435,9 +441,36 @@ export class FamilyPushBatch {
     }
   }
 
+  /** The batch's blocks, as plain data (what a failed import keeps for a later run). */
+  heldBlocks(): FamilyBlock[] {
+    return [...this.blocks.values()].map((b) => JSON.parse(JSON.stringify(b)) as FamilyBlock);
+  }
+
+  /** Takes back blocks an earlier run kept (`hold`). A mail also met in this run is one block; its facts once each. */
+  addHeld(held: readonly FamilyBlock[]): void {
+    for (const h of held) {
+      if (!h?.threadKey) continue;
+      const b = this.blocks.get(h.threadKey);
+      if (!b) { this.blocks.set(h.threadKey, JSON.parse(JSON.stringify({ ...h, factIds: h.factIds ?? h.facts.map(() => []), tasks: h.tasks ?? [] }))); continue; }
+      if (!b.prevRef && h.prevRef) b.prevRef = h.prevRef;
+      if (!b.messageId && h.messageId) b.messageId = h.messageId;
+      if (h.sentAt && (!b.sentAt || Date.parse(h.sentAt) > Date.parse(b.sentAt))) b.sentAt = h.sentAt;
+      (h.facts ?? []).forEach((f, i) => {
+        const ids = h.factIds?.[i] ?? [];
+        const at = b.facts.findIndex((x) => x.content === f.content);
+        if (at >= 0) { for (const id of ids) if (!b.factIds![at]!.includes(id)) b.factIds![at]!.push(id); return; }
+        b.facts.push(f);
+        b.factIds!.push([...ids]);
+      });
+      for (const t of h.tasks ?? []) {
+        if (!b.tasks.some((x) => x.task.title === t.task.title && x.task.due === t.task.due)) b.tasks.push(t);
+      }
+    }
+  }
+
   /** The run's one import_events call, and what its answer means for every item. Never throws. */
   async flush(deps: FlushDeps): Promise<FlushOutcome> {
-    const out: FlushOutcome = { ok: null, sent: 0, fellBack: 0, tasksPublished: 0, pushedRefs: [], fellBackRefs: [] };
+    const out: FlushOutcome = { ok: null, sent: 0, fellBack: 0, tasksPublished: 0, pushedRefs: [], fellBackRefs: [], held: 0 };
     const { planned, leftover } = planImport([...this.blocks.values()], this.opts);
     const back: PlannedItem[] = [];
     const backTasks: HeldTask[] = [...leftover];
@@ -480,6 +513,11 @@ export class FamilyPushBatch {
         deps.log("family_push_failed", `${send.length} item(s) fall back: ${why}`);
         out.ok = false;
         back.push(...send);
+        // The call never reached the calendar: its facts are kept for a later run (their to-dos go on Home now, below).
+        if (deps.hold) {
+          const facts = this.heldBlocks().map((b) => ({ ...b, tasks: [] })).filter((b) => b.facts.length > 0);
+          if (facts.length > 0) { deps.hold(facts); out.held = facts.length; }
+        }
       } else {
         out.ok = true;
         out.sent = send.length;

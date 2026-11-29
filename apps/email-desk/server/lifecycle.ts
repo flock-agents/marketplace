@@ -24,7 +24,7 @@ import type { Database } from "bun:sqlite";
 import { getStore } from "./store";
 import { GMAIL_SOURCE, MEMORY_CONSUMER } from "./journal";
 import { lastHarvestKey } from "./platform-ops";
-import { runFirstRead } from "./routines/memory-extraction";
+import { bookingLookbackDone, runBookingLookback, runFirstRead } from "./routines/memory-extraction";
 import { runVoiceCrawl, whenVoiceSettles } from "./voice/crawl";
 import { routineCtxFor } from "./routine-ctx";
 import { noteTickCadence } from "./routines/harvest-schedule";
@@ -94,6 +94,8 @@ export interface LifecycleDeps {
   /** The platform context, for the hooks that are not handed one (progress, status). */
   platform?: () => PlatformContext;
   firstRead?: (platform: PlatformContext, accountId: string, email: string | null) => Promise<"read" | "busy" | "failed">;
+  /** The booking lookback for a mailbox initialized before it existed (memory-extraction.ts runBookingLookback). */
+  lookback?: (platform: PlatformContext, accountId: string, email: string | null) => Promise<"read" | "busy" | "failed">;
   voice?: (platform: PlatformContext, accountId: string) => Promise<{ started: boolean; reason?: string }>;
   settle?: (platform: PlatformContext, accountId: string, owner: string) => Promise<unknown>;
   now?: () => number;
@@ -119,6 +121,7 @@ export function createEmailDeskHooks(deps: LifecycleDeps = {}): AppLifecycleHook
   const log = deps.log ?? ((l: string) => console.log(l));
   const heartbeatMs = deps.heartbeatMs ?? HEARTBEAT_MS;
   const firstRead = deps.firstRead ?? ((platform, accountId, email) => runFirstRead(routineCtxFor(platform, accountId), accountId, email));
+  const lookback = deps.lookback ?? ((platform, accountId, email) => runBookingLookback(routineCtxFor(platform, accountId), accountId, email));
   const voice = deps.voice ?? ((platform, accountId) => runVoiceCrawl(platform, accountId, { interactive: true }));
   const settle = deps.settle ?? ((platform, accountId, owner) => settleRepliedFollowUps(routineCtxFor(platform, accountId), accountId, owner));
 
@@ -130,6 +133,21 @@ export function createEmailDeskHooks(deps: LifecycleDeps = {}): AppLifecycleHook
   const busy = (accountId: string) => running.has(accountId) || queued.has(accountId);
   /** One sequence at a time, across calls. */
   let queue: Promise<void> = Promise.resolve();
+  /** Mailboxes whose booking lookback is queued or running, and when each was last tried (a failed one waits RETRY_AFTER_MS). */
+  const lookingBack = new Set<string>();
+  const lookbackTried = new Map<string, number>();
+
+  /** Queues the mailbox's booking lookback behind any sequence, without waiting for it: a tick must not hold on a read. */
+  function startLookback(platform: PlatformContext, mailbox: Mailbox): void {
+    const { accountId } = mailbox;
+    lookingBack.add(accountId);
+    lookbackTried.set(accountId, now());
+    const run = queue
+      .then(() => lookback(platform, accountId, mailbox.email).catch(() => "failed" as const))
+      .then((r) => log(`[email-desk] tick: booking lookback for ${accountId.slice(0, 8)} = ${r}`))
+      .finally(() => { lookingBack.delete(accountId); });
+    queue = run.catch(() => undefined);
+  }
 
   const report = (platform: PlatformContext, accountId: string, r: Parameters<PlatformContext["progress"]["report"]>[1]) =>
     Promise.resolve(platform.progress.report(accountId, r)).catch(() => undefined);
@@ -285,6 +303,7 @@ export function createEmailDeskHooks(deps: LifecycleDeps = {}): AppLifecycleHook
     // Owed work, once per platform tick:
     //   - a mailbox with no first read and no history (its initialize call was lost), a sequence its process died in, and a first
     //     read that did not land (after RETRY_AFTER_MS) are run again;
+    //   - a mailbox read before the booking lookback existed gets it once (queued, not awaited);
     //   - a follow-up TODO whose thread has a reply since comes down (journal only), so a stale "follow up?" card never outlives
     //     the reply by more than a tick.
     // Not here, because they need Flock's board rows: closing reply cards whose draft was sent or discarded outside Flock
@@ -306,6 +325,19 @@ export function createEmailDeskHooks(deps: LifecycleDeps = {}): AppLifecycleHook
           if (owes) await enqueue(platform, m);
         } catch (e: any) {
           log(`[email-desk] tick: first read check for ${m.accountId.slice(0, 8)} failed (${e?.message ?? e})`);
+        }
+      }
+      // A mailbox whose first read finished before the booking lookback existed (or whose lookback failed) gets it once: done
+      // is the app_meta mark the lookback run writes (memory-extraction.ts). Not awaited.
+      for (const m of mailboxes) {
+        if (busy(m.accountId) || lookingBack.has(m.accountId)) continue;
+        try {
+          const t = now();
+          const tried = lookbackTried.get(m.accountId);
+          if (tried !== undefined && t - tried < RETRY_AFTER_MS) continue;
+          if (isInitialized(db, m.accountId, t) && !bookingLookbackDone(m.accountId)) startLookback(platform, m);
+        } catch (e: any) {
+          log(`[email-desk] tick: booking lookback check for ${m.accountId.slice(0, 8)} failed (${e?.message ?? e})`);
         }
       }
       for (const m of mailboxes) {

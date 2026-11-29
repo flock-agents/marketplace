@@ -14,7 +14,8 @@ import { join } from "path";
 import { openStore, _setStoreForTesting } from "../store";
 import { THREAD_BODY_SEPARATOR } from "../lib/thread-format";
 import {
-  memoryExtraction, runMemoryExtraction, runFirstRead, wakeLine, EXTRACT_SERVABLE_ITEMS, _setLogForTesting,
+  memoryExtraction, runMemoryExtraction, runFirstRead, runBookingLookback, bookingLookbackDone, bookingLookbackKey,
+  readHeldFamily, wakeLine, EXTRACT_SERVABLE_ITEMS, FAMILY_HELD_MAX_MS, _setLogForTesting,
 } from "../routines/memory-extraction";
 import { noteTickCadence, _resetTickCadenceForTesting } from "../routines/harvest-schedule";
 import { recordHarvestRun } from "../platform-ops";
@@ -56,7 +57,7 @@ function fake(opts: {
   agentId?: string;
   pairedAgent?: { id: string; name: string } | null;
   accounts?: Record<string, string>;
-  family?: { targets?: string[]; importAnswer?: (p: ImportPayload) => any } | null;
+  family?: { targets?: string[] | (() => string[]); importAnswer?: (p: ImportPayload) => any } | null;
   household?: string[];
   openTasks?: any[];
   wakeFails?: boolean;
@@ -96,7 +97,11 @@ function fake(opts: {
   };
   if (opts.family !== null && opts.family !== undefined) {
     platform.family = {
-      targets: async () => { f.targetsCalls++; return { ok: true, data: { appIds: opts.family!.targets ?? ["family-calendar"] } }; },
+      targets: async () => {
+        f.targetsCalls++;
+        const t = opts.family!.targets;
+        return { ok: true, data: { appIds: typeof t === "function" ? t() : t ?? ["family-calendar"] } };
+      },
       importEvents: async (p: ImportPayload) => {
         f.imports.push(p);
         // F's route answers { answer, marked } (family/import-route.ts; the SDK passes both through).
@@ -633,5 +638,169 @@ describe("memory-extraction: the first read leaves the morning run owed (R27)", 
     const f = fake({ kept: [kept(2)], trigger: "event", now: () => at("05:40") });
     await f.run();
     expect(f.extracts).toHaveLength(1);
+  });
+});
+
+// The missed IndiGo push (live 2026-11-29): an import that did not reach the calendar must not lose the mail's family items,
+// because the mail is handed over and never read again. Expectations from the brief: the facts are kept in app_meta, like
+// the draft offers, and sent again on the next run; their to-dos go on Home at once, as before, so nothing is minted twice.
+describe("memory-extraction: family facts a failed import kept", () => {
+  const today = new Date().toLocaleDateString("en-CA");
+  const inDays = (n: number) => { const d = new Date(`${today}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+  const FLIGHT_DAY = inDays(5);
+  const flight = (threadKey: string, day = FLIGHT_DAY, withTask = true): FamilyBlockWire => ({
+    blockId: threadKey,
+    facts: [{ content: `IndiGo flight 6E 6404 Bengaluru to Hyderabad on ${day} at 13:35, PNR CY7L7M, for the family.`, kind: "event", salience: 0.9,
+      dateRole: "occasion", audience: "family", category: "event", domain: "family", relationships: [], scope: "wiki", validFrom: null, validUntil: null,
+      entities: [{ name: "Flight to Hyderabad", type: "event" }], when: { date: day, time: "13:35" } }],
+    factIds: [`${threadKey}-f0`], prevRef: null,
+    heldTasks: withTask ? [{ title: "Web check-in for the Hyderabad flight", detail: null, due: day, audience: "family" }] : [],
+    ctx: { threadKey, messageId: null, mailDate: new Date().toISOString(), sender: "noreply@goindigo.in" },
+  });
+  const heldRow = () => db.query("SELECT value FROM app_meta WHERE key = ?").get(`family-held:${ACCOUNT}`) as { value: string } | null;
+
+  test("a failed import keeps the facts; the next run sends them again, once, and clears them", async () => {
+    let down = true;
+    const f = fake({
+      kept: [kept(1, { mailboxKind: "personal" })],
+      family: { importAnswer: (p) => (down ? { nope: true } : { results: p.items.map((i) => ({ ref: i.ref, id: "e", result: "added" })) }) },
+      extract: () => ({ ok: true, data: { family: { blocks: [flight("t-1")] } } }),
+    });
+    await f.run();
+    expect(f.imports).toHaveLength(1);
+    // The to-do went on Home as before; the mail was handed over.
+    expect(f.published.map((t) => t.title)).toEqual(["Web check-in for the Hyderabad flight"]);
+    expect(f.handed.flat()).toEqual(["m-1"]);
+    const held = readHeldFamily(ACCOUNT)!;
+    expect(held.blocks).toHaveLength(1);
+    expect(held.blocks[0]!.tasks).toEqual([]);
+    expect(held.blocks[0]!.facts[0]!.content).toContain("CY7L7M");
+
+    // The next run reads no new mail: the kept facts go alone.
+    down = false;
+    f.next.kept = [];
+    await f.run();
+    expect(f.imports).toHaveLength(2);
+    expect(f.imports[1]!.items).toHaveLength(1);
+    expect(f.imports[1]!.items[0]).toMatchObject({ ref: `gmail-thread:t-1#${FLIGHT_DAY}`, date: FLIGHT_DAY, factIds: ["t-1-f0"] });
+    expect(f.imports[1]!.items[0]!.todos).toBeUndefined();
+    expect(f.published).toHaveLength(1);
+    expect(heldRow()).toBeNull();
+
+    // Nothing kept: the run after imports nothing.
+    await f.run();
+    expect(f.imports).toHaveLength(2);
+  });
+
+  test("kept facts ride in the next run's own import, with that run's items", async () => {
+    let down = true;
+    const f = fake({
+      kept: [kept(1, { mailboxKind: "personal" })],
+      family: { importAnswer: (p) => (down ? { nope: true } : { results: p.items.map((i) => ({ ref: i.ref, id: "e", result: "added" })) }) },
+      extract: (items) => ({ ok: true, data: { family: { blocks: [flight(items[0].id, items[0].id === "t-1" ? FLIGHT_DAY : inDays(9), false)] } } }),
+    });
+    await f.run();
+    down = false;
+    f.next.kept = [kept(2, { mailboxKind: "personal" })];
+    await f.run();
+    expect(f.imports).toHaveLength(2);
+    expect(f.imports[1]!.items.map((i) => i.ref).sort()).toEqual([`gmail-thread:t-1#${FLIGHT_DAY}`, `gmail-thread:t-2#${inDays(9)}`]);
+    expect(heldRow()).toBeNull();
+  });
+
+  test("with no Family Calendar yet the kept facts wait, then go once it is there", async () => {
+    let targets: string[] = ["family-calendar"];
+    let down = true;
+    const f = fake({
+      kept: [kept(1, { mailboxKind: "personal" })],
+      family: { targets: () => targets, importAnswer: (p) => (down ? { nope: true } : { results: p.items.map((i) => ({ ref: i.ref, id: "e", result: "added" })) }) },
+      extract: () => ({ ok: true, data: { family: { blocks: [flight("t-1")] } } }),
+    });
+    await f.run();
+    targets = [];
+    down = false;
+    f.next.kept = [];
+    await f.run();
+    expect(f.imports).toHaveLength(1);
+    expect(readHeldFamily(ACCOUNT)).not.toBeNull();
+    targets = ["family-calendar"];
+    await f.run();
+    expect(f.imports).toHaveLength(2);
+    expect(readHeldFamily(ACCOUNT)).toBeNull();
+  });
+
+  test("a run with no read owed (the hour's run already done) still sends the kept facts", async () => {
+    let down = true;
+    const f = fake({
+      kept: [kept(1, { mailboxKind: "personal" })],
+      family: { importAnswer: (p) => (down ? { nope: true } : { results: p.items.map((i) => ({ ref: i.ref, id: "e", result: "added" })) }) },
+      extract: () => ({ ok: true, data: { family: { blocks: [flight("t-1")] } } }),
+    });
+    await f.run();
+    recordHarvestRun(ACCOUNT, Date.now());
+    down = false;
+    f.ctx.trigger = "event";
+    await f.run();
+    // No mail read (gated), but the import went.
+    expect(f.extracts).toHaveLength(1);
+    expect(f.imports).toHaveLength(2);
+    expect(readHeldFamily(ACCOUNT)).toBeNull();
+  });
+
+  test("kept facts are dropped after FAMILY_HELD_MAX_MS", async () => {
+    const f = fake({
+      kept: [kept(1, { mailboxKind: "personal" })],
+      family: { importAnswer: () => ({ nope: true }) },
+      extract: () => ({ ok: true, data: { family: { blocks: [flight("t-1")] } } }),
+    });
+    await f.run();
+    const held = readHeldFamily(ACCOUNT)!;
+    db.run("UPDATE app_meta SET value = ? WHERE key = ?", [JSON.stringify({ ...held, since: Date.now() - FAMILY_HELD_MAX_MS }), `family-held:${ACCOUNT}`]);
+    f.next.kept = [];
+    await f.run();
+    expect(f.imports).toHaveLength(1);
+    expect(heldRow()).toBeNull();
+    expect(logs.some((l) => l.includes("family_push_held_dropped"))).toBe(true);
+  });
+
+  test("a refused item is the calendar's answer: nothing is kept", async () => {
+    const f = fake({
+      kept: [kept(1, { mailboxKind: "personal" })],
+      family: { importAnswer: (p) => ({ results: p.items.map((i) => ({ ref: i.ref, id: "x", result: "refused", reason: "bad date" })) }) },
+      extract: () => ({ ok: true, data: { family: { blocks: [flight("t-1")] } } }),
+    });
+    await f.run();
+    expect(heldRow()).toBeNull();
+  });
+});
+
+describe("memory-extraction: the booking lookback is marked done once it ran", () => {
+  const read = (over: Partial<GatherResult>) => async () => ({ kept: [kept(1)], skipped: 0, cursor: "1", deferred: 0, ...over } as GatherResult);
+
+  test("a first read whose lookback searched marks it done", async () => {
+    const f = fake();
+    expect(await runFirstRead(f.ctx, ACCOUNT, "me@acme.com", { gather: read({ lookback: "searched" }), handOver: () => {} })).toBe("read");
+    expect(bookingLookbackDone(ACCOUNT)).toBe(true);
+    expect(bookingLookbackKey(ACCOUNT)).toBe(`booking-lookback:${ACCOUNT}`);
+  });
+
+  test("a failed search, a stopped read or a mail not put into memory leaves it owed", async () => {
+    const f = fake();
+    await runFirstRead(f.ctx, ACCOUNT, "me@acme.com", { gather: read({ lookback: "failed" }), handOver: () => {} });
+    expect(bookingLookbackDone(ACCOUNT)).toBe(false);
+    await runFirstRead(f.ctx, ACCOUNT, "me@acme.com", { gather: read({ lookback: "searched", stopped: "quarantined", kept: [] }), handOver: () => {} });
+    expect(bookingLookbackDone(ACCOUNT)).toBe(false);
+    const failing = fake({ extract: () => ({ ok: false, reason: "timed out" }) });
+    expect(await runBookingLookback(failing.ctx, ACCOUNT, "me@acme.com", { gather: read({ lookback: "searched" }), handOver: () => {} })).toBe("failed");
+    expect(bookingLookbackDone(ACCOUNT)).toBe(false);
+  });
+
+  test("the catch-up lookback reads like the first read (no wake, no day stamp) and marks it done", async () => {
+    const f = fake({ kept: [kept(1, { draftEligible: true })] });
+    expect(await runBookingLookback(f.ctx, ACCOUNT, "me@acme.com", { gather: read({ lookback: "searched", kept: [kept(1, { draftEligible: true })] }), handOver: () => {} })).toBe("read");
+    expect(f.extracts).toHaveLength(1);
+    expect(f.wakes).toEqual([]);
+    expect(db.query("SELECT 1 FROM app_meta WHERE key = ?").get(`last_harvest:${ACCOUNT}`)).toBeNull();
+    expect(bookingLookbackDone(ACCOUNT)).toBe(true);
   });
 });
