@@ -4,7 +4,7 @@
 // booking lookback read never reached Family Calendar. Flock now writes them as events; mail read before that fix is handed
 // over and never read again. This puts those threads back, once, so the next memory run extracts them with the fixed Flock.
 //
-// HOW IT IS ASKED FOR. The controller creates an empty file `booking-reread` in the app's data dir ($APP_DATA_DIR, next to
+// HOW IT IS ASKED FOR. The controller creates an empty file `booking-reread-<round>` (BOOKING_REREAD_FLAG) in the app's data dir ($APP_DATA_DIR, next to
 // email-desk.db) and restarts the app (an update restarts it too). Flock asks the app to initialize on every start; initialize
 // prepares the re-read for each personal mailbox already read, once per mailbox (app_meta `booking-reread:<account>`), and
 // deletes the file only once every personal mailbox has it (one busy, not yet read, or failing keeps it for the next start). The next run of Build memory (its hourly run, or Run now) reads the threads. Nothing reads
@@ -28,7 +28,13 @@ import { join } from "path";
 import { GMAIL_SOURCE, MEMORY_CONSUMER } from "../journal";
 import { BOOKING_LOOKBACK, BOOKING_SUBJECT_WORDS, lookbackThreadsKey } from "./gather";
 
-export const BOOKING_REREAD_FLAG = "booking-reread";
+/** The re-read's round. Round 1 (3.1.2) ran with a Flock whose facts-only prompt dropped the audience rules, so nothing
+ *  reached Family Calendar; round 2 reads the same threads again with that fixed. A mark of an earlier round is no mark. */
+export const REREAD_ROUND = 2;
+/** The flag file names its round (`booking-reread-2`): live 2026-11-29, a plain `booking-reread` file was taken by the
+ *  older copy still running when Flock restarted (its round was done, so it removed the flag) before the update to the
+ *  round-2 code started. A copy only ever takes the flag of its own round. */
+export const BOOKING_REREAD_FLAG = `booking-reread-${REREAD_ROUND}`;
 export const REREAD_MAX_THREADS = 40;
 export const bookingRereadKey = (accountId: string) => `booking-reread:${accountId}`;
 export const rereadThreadsKey = (accountId: string) => `booking-reread-threads:${accountId}`;
@@ -44,11 +50,6 @@ export function clearRereadFlag(dataDir: string | undefined): void {
   if (!dataDir) return;
   try { rmSync(join(dataDir, BOOKING_REREAD_FLAG), { force: true }); } catch { /* asked again next start: each mailbox's mark keeps it once */ }
 }
-
-/** The re-read's round. Round 1 (3.1.2 at bbfc1d7) ran with a Flock whose facts-only prompt dropped the audience rules, so
- *  nothing reached Family Calendar; round 2 reads the same threads again with that fixed. A mark of an earlier round is no
- *  mark. */
-export const REREAD_ROUND = 2;
 
 export function bookingRereadDone(db: Database, accountId: string): boolean {
   const row = db.query("SELECT value FROM app_meta WHERE key = ?").get(bookingRereadKey(accountId)) as { value: string } | null;
