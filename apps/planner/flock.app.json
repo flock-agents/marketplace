@@ -311,14 +311,14 @@
       "id": "roles",
       "fixed": true,
       "when": "household.several",
-      "ask": "Who decides what's cooked each day, and who orders the groceries?",
-      "reask": "Who plans the meals at home, and who buys the groceries?",
+      "ask": "Who takes care of the cooking, deciding what's made each day?",
+      "reask": "Who decides what's cooked each day?",
       "fills": [
         "roles:text"
       ],
-      "help": "roles: who decides the meals and who orders or buys the groceries, in their words, with names; the plan and the shopping list go to them too.",
+      "help": "roles: who takes care of the cooking and decides what is made each day, in their words, with names; the plan goes to them too.",
       "required": "first_plan",
-      "core": "who decides the meals; who buys the groceries"
+      "core": "who decides the meals"
     },
     {
       "id": "childSame",
@@ -367,14 +367,14 @@
     {
       "id": "familyDinner",
       "fixed": true,
-      "ask": "What did the family have for dinner over the past week? Tell me the dishes.",
+      "ask": "What did the family have for dinner over the past week? Tell me the dishes, and any day you order in or have something special.",
       "recall": "You mentioned {{heard}} for dinner. Anything else?",
       "reask": "What do you usually have for dinner? A few dishes are enough.",
       "multi": true,
       "fills": [
         "pastWeek.dinner:text"
       ],
-      "help": "pastWeek.dinner: what they said the family had for dinner, in their words: each dish, who had it when not everyone, and any extra meal (a school tiffin, an evening snack) with whose it is when they say.",
+      "help": "pastWeek.dinner: what they said the family had for dinner, in their words: each dish, who had it when not everyone, the days they order in or eat out and any special day, and any extra meal (a school tiffin, an evening snack) with whose it is when they say.",
       "required": "first_plan",
       "core": "dinner's usual plates"
     },
@@ -403,7 +403,7 @@
       "fills": [
         "differently:text"
       ],
-      "required": "first_plan",
+      "required": "later",
       "help": "differently: what anyone eats differently (something they don't eat, an allergy, less spice or salt, a fasting day, something extra), in their words, with who; \"\" for nobody.",
       "core": "each person's and the home's diet, allergies and health (musts structured)"
     },
@@ -418,8 +418,20 @@
         "ownDish:text"
       ],
       "help": "ownDish: for each person named, whether a different dish is made for them (which meal, what) or they eat the family's food adjusted, in their words. One common menu is the default; a dish of their own only when their needs differ.",
-      "required": "first_plan",
+      "required": "later",
       "core": "for each person whose needs differ: a dish of their own, or the family's food adjusted"
+    },
+    {
+      "id": "outline",
+      "fixed": true,
+      "ask": "Anything special, like something someone doesn't eat, an allergy or a fasting day? Or is this right?",
+      "reask": "Is anything different for someone at home, or is this right?",
+      "fills": [
+        "outline:text"
+      ],
+      "help": "outline: what they add to or correct in the meals read back to them (something someone doesn't eat, an allergy, a fasting day, a meal that is different), in their words, with who; \"\" when it is right.",
+      "required": "first_plan",
+      "core": "the family says the meals read back are right"
     },
     {
       "id": "subscriptions",

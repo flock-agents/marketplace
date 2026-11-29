@@ -216,7 +216,7 @@ describe("the agent's interface", () => {
   const first = (id: string) => setup.find((q) => q.id === id)!;
   it("the meal questions are the contract's, in its order", () => {
     expect(askedIds()).toEqual(["pain", "apps", "mainApp", "lunchWhere", "cook", "cookTime", "otherDays", "roles", "childSame", "familyBreakfast", "familyLunch", "familyDinner",
-      "childMeals", "differently", "ownDish", "subscriptions", "connectLater", "orderFindings", "final"]);
+      "childMeals", "differently", "ownDish", "outline", "subscriptions", "connectLater", "orderFindings", "final"]);
     for (const gone of ["people", "cookingDays", "kidsBreakfast", "kidsLunch", "kidsDinner", "adultsBreakfast", "adultsLunch", "adultsDinner", "diet", "elders", "rules", "orderIn"])
       expect(askedIds(), gone).not.toContain(gone);
     expect(first("pain").ask).toBe("What's the hardest part of meals for you? Or something else.");
@@ -251,8 +251,16 @@ describe("the agent's interface", () => {
     expect(ask("otherDays", "household.help has cook").ask).toBe("On her days off, who cooks, and is any meal eaten out or ordered in?");
     expect(setup.filter((q) => q.id === "otherDays").at(-1)!.ask).toBe("Who cooks at home, and is any meal eaten out or ordered in, on which days?");
     expect(first("childSame").ask).toBe("For {{children}}: the family's food, or something else at some meals? And a box for school?");
-    for (const [id, meal] of [["familyBreakfast", "breakfast"], ["familyLunch", "lunch"], ["familyDinner", "dinner"]])
+    for (const [id, meal] of [["familyBreakfast", "breakfast"], ["familyLunch", "lunch"]])
       expect(first(id).ask).toBe(`What did the family have for ${meal} over the past week? Tell me the dishes.`);
+    // Spec 2026-11-29 "The flow" 4: dinner's one question carries ordering in and special days.
+    expect(first("familyDinner").ask).toBe("What did the family have for dinner over the past week? Tell me the dishes, and any day you order in or have something special.");
+    // Round one's "who takes care of the cooking": never who orders the groceries (A1).
+    expect(first("roles").ask).toBe("Who takes care of the cooking, deciding what's made each day?");
+    for (const q of setup) expect(`${q.ask} ${q.reask ?? ""}`, q.id).not.toMatch(/orders the groceries|buys the groceries/);
+    // Allergies, fasts and the rest are the outline's "anything special", after the four rounds (A1).
+    expect(first("outline").ask).toBe("Anything special, like something someone doesn't eat, an allergy or a fasting day? Or is this right?");
+    for (const id of ["differently", "ownDish"]) expect(first(id).required, id).toBe("later");
     expect(first("childMeals").ask).toBe("What's on the plate for {{children}} at those meals, and what goes in the box?");
     expect(first("differently").ask).toBe("Does anyone eat differently: something they don't eat, an allergy, less spice or salt, a fasting day, or something extra on their plate?");
   });

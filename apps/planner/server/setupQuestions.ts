@@ -15,18 +15,33 @@ export const QUESTIONS: Question[] = ((manifest as { setup?: unknown[] }).setup 
 
 /** Asked after the first plan, never before (grocery apps, then what their orders say). */
 export const AFTER_PLAN = new Set(["apps", "mainApp", "connectLater", "orderFindings"]);
+/** The setup's rounds before the first plan (spec 2026-11-29 "The flow"), in order, one topic each: cooking (who cooks, the cook's
+ *  meals and time, her days off, who takes care of the cooking), who eats where (weekday lunch, the children's food and box),
+ *  breakfast and lunch with each box, then dinner. Then the confirms, then the outline (its "anything special" is where
+ *  differently and ownDish are asked now). */
+export const ROUNDS: { name: string; ids: string[] }[] = [
+  { name: "cooking", ids: ["cook", "otherDays", "roles"] },
+  { name: "where", ids: ["lunchWhere", "childSame"] },
+  { name: "breakfast and lunch", ids: ["familyBreakfast", "familyLunch", "childMeals"] },
+  { name: "dinner", ids: ["familyDinner"] },
+];
+/** The outline's question id: its yes is set_answered { ids: ["outline"] }. */
+export const OUTLINE_ID = "outline";
+/** Asked by the outline's "anything special": done once the outline is answered. */
+export const IN_OUTLINE = new Set(["differently", "ownDish"]);
 /** Each question's topic phrases, in plain words: a Butler line with one of them, and a reply after it, asked the question in its
  *  own words. A line asking several at once ("breakfast, lunch and dinner?") asks each. */
 const TOPICS: Record<string, string[]> = {
   pain: ["hardest part", "most annoying"], apps: ["grocery app", "grocery apps", "groceries on"], mainApp: ["main app"],
   lunchWhere: ["carries lunch", "carry lunch", "weekday lunch", "weekdays who"], cook: ["meals does", "cook make", "cook makes", "does she come", "does he come"],
   cookTime: ["short of time", "time for the whole meal", "only a few dishes"], otherDays: ["days off", "who cooks", "ordered in", "order in", "eat out on"],
-  roles: ["who decides", "orders the groceries", "buys the groceries", "plans the meals"],
+  roles: ["who decides", "takes care of the cooking", "plans the meals"],
   childSame: ["familys food", "what the family eats", "box for school", "box to school"],
   familyBreakfast: ["breakfast"], familyLunch: ["for lunch", "have lunch"], familyDinner: ["dinner"],
   childMeals: ["in the box", "school box", "on the plate"],
   ownDish: ["different dish", "food adjusted", "dish of their own"],
   differently: ["eat differently", "eats differently", "allergy", "allergies", "doesnt eat", "dont eat"],
+  outline: ["anything special", "is this right"],
   subscriptions: ["subscription", "delivered regularly", "milkman"], connectLater: ["sign in"], orderFindings: ["your orders", "anything off"],
 };
 const hasPhrase = (line: string, phrase: string) => ` ${line} `.includes(` ${phrase} `);
