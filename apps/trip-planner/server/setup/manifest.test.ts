@@ -62,6 +62,12 @@ describe("a new trip is its own copy, made by Butler (spec §7.1)", () => {
 
 describe("the trip-setup skill", () => {
   const skill = readFileSync(join(root, "skills", "trip-setup", "instructions.md"), "utf8");
+  it("asks nothing while the app is being made: the setup focus asks each question once (Task 6 sim)", () => {
+    // Live: before the copy was ready Butler asked "who's going, and where will you be leaving from?", then the setup
+    // asked who back, and from was not needed on a booked trip.
+    expect(skill).toContain("### While the app is being made");
+    expect(skill).toContain("Ask none of its questions yet");
+  });
   it("asks the spec's questions word for word, and their ask-back forms", () => {
     for (const q of [
       "Where would you like to go?",

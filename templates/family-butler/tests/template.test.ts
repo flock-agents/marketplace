@@ -60,6 +60,10 @@ describe("trips from the calendar", () => {
     expect(section).not.toBe("");
     for (const op of ["trip_offer_answer", "trip_offer_events", "set_route", "add_booking"]) expect(section).toContain(op);
   });
+  it("1.11.5: on yes, until the app is ready it only says the dashboard is coming, asking none of its questions", () => {
+    expect(section).toContain("Until the app is ready, say in one line that the trip's dashboard is coming");
+    expect(section).toContain("ask none of its questions");
+  });
   it("1.11.5: the way home ends the route at home, never a stop (Task 6 sim: a train back to Yelahanka became a stop)", () => {
     expect(section).toContain("end = home, where the way home arrives");
     expect(section).toContain("never a stop of its own");

@@ -5,6 +5,12 @@ this trip still needs. The Trip Planner keeps each question known, confirmed or 
 Its tools during setup: `status`, `set_brief`, `set_route`, `set_trip_name`, `add_booking`, `setup_confirm`, `setup_skip`,
 `get_route`, `row_dates` and `add_candidates` (your tool names may carry the app's name in front).
 
+### While the app is being made
+
+Ask none of its questions yet, whatever the install says: what the offer and your memory hold is saved first (below), and
+only then does `status` know what is still needed. A question now would be asked again, or not be needed at all (a booked
+trip needs no from). Say in one line that the trip's dashboard is coming; Flock wakes you when it is ready.
+
 ### Every setup turn
 
 `status` gives this turn's `focus`: the known items to ask back, then the questions still open. Follow it. `act_now: true`:

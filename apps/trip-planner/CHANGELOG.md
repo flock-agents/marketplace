@@ -2,6 +2,7 @@
 
 ## 0.5.1
 
+- The setup skill asks nothing while the copy is being made: what the offer and memory hold is saved first, then `status` asks only what is still needed (Task 6 sim: "who's going, and where will you be leaving from?" before the app, then who asked back, and from not needed on a booked trip).
 - The Route header shows children apart, with their ages: "2 adults, 1 child (6)", never "3 adults" (the shortlist's trip gives `adults` and `children_ages` beside the head count).
 - The setup asks the trip's dates back as the travel runs (the route's dated start and end first, then the brief's): Christmas in Varkala is "25 Dec–30 Dec, 5 nights", even when the brief was given 29 Dec.
 
