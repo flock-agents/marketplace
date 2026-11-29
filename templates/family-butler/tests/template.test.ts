@@ -64,6 +64,11 @@ describe("trips from the calendar", () => {
     expect(section).toContain("Until the app is ready, say in one line that the trip's dashboard is coming");
     expect(section).toContain("ask none of its questions");
   });
+  it("1.11.5: a trip asked for in chat is a new Trip Planner at once, never a plan or mini app in the chat (Task 6 sim)", () => {
+    // Live: "Plan a family trip to Coorg …" in the Family group got a chat MiniApp block and no Trip Planner.
+    expect(section).toContain("someone asks you to plan a trip");
+    expect(section).toContain("never a plan, a card or a mini app in the chat instead");
+  });
   it("1.11.5: the way home ends the route at home, never a stop (Task 6 sim: a train back to Yelahanka became a stop)", () => {
     expect(section).toContain("end = home, where the way home arrives");
     expect(section).toContain("never a stop of its own");
