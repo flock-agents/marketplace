@@ -1,11 +1,14 @@
 // Who a plan or a shopping list goes to (recipients.ts): the people usually home and whoever decides, cooks or shops; never a
 // visitor or a guest. No model: make_plan runs with the testkit's NO_MODEL.
 import { describe, it, expect } from "bun:test";
+import { eq } from "drizzle-orm";
 import { boot } from "./testkit";
 import { recipients, sendTo, SEND_TO_LINE } from "./recipients";
 import { saveCook } from "./profiles";
 import { commit } from "./slotStore";
 import { saveRoles } from "./roles";
+import { savePerson } from "./profiles";
+import { people } from "./db/schema";
 
 const person = (name: string, o: { visitor?: boolean; gone?: boolean } = {}) => ({ name, active: o.gone ? 0 : 1, usually_home: o.visitor ? 0 : 1 });
 const now = () => new Date(2026, 10, 28, 11, 0);
@@ -55,5 +58,40 @@ describe("recipients", () => {
     const week = await k.op("make_plan", { week_start: "2026-11-30" });
     expect([week.ok, week.send_to]).toEqual([true, ["Asha", "Ravi"]]);
     expect(week.instructions).toContain(SEND_TO_LINE);
+  });
+
+  // muse-glow's people after the staging run (29 Nov): the waitlist's placeholders (spouse, kid, parents) beside the names the
+  // chat said, the owner twice (Shiva Shankar, and Shiva as he signs his messages), the son misheard (Agasti) and then corrected.
+  it("each real person once: no placeholder with a named counterpart, no duplicate, nobody gone", async () => {
+    const k = await boot({ now });
+    const said = (quote: string, history: string[] = []) => ({ quote, said_by: "Shiva", said_at: "2026-11-29T09:44:32.000Z", source: "chat" as const, confirmed: true,
+      ...(history.length ? { history: history.map((h) => ({ quote: h, said_by: "Shiva", said_at: "2026-11-29T09:40:00.000Z", source: "chat" as const, confirmed: true })) } : {}) });
+    commit(k.kit.db, k.kit.emitChange, (tx, ch) => {
+      savePerson(tx, { name: "Shiva Shankar", relationship: "self", group: "adult" }, "t", ch);
+      savePerson(tx, { name: "spouse", relationship: "spouse", group: "adult" }, "t", ch);
+      savePerson(tx, { name: "kid", relationship: "kid", group: "child", age: 6 }, "t", ch);
+      savePerson(tx, { name: "parents", relationship: "parents", group: "elder" }, "t", ch);
+      savePerson(tx, { name: "Shiva", said: said("I take whatever is prepared in the home as my own lunch") }, "t", ch);
+      savePerson(tx, { name: "Ankita", said: said("Ankita goes to office, she does not carry her lunch.") }, "t", ch);
+      savePerson(tx, { name: "Agasti", said: said("Agasti also carries his own, uh, tiffin box") }, "t", ch);
+      savePerson(tx, { name: "dad", relationship: "father", said: said("my dad eats in the house") }, "t", ch);
+      savePerson(tx, { name: "Agastya", relationship: "son", said: said("Son's name is Agastya", ["Son's name is Agastya (not Agasti)."]) }, "t", ch);
+      savePerson(tx, { name: "Old cook", said: said("she cooked for us last year") }, "t", ch);
+      saveRoles(tx, { decides: ["Shiva"] }, "app", ch);
+    });
+    k.kit.db.update(people).set({ active: 0 }).where(eq(people.name, "Old cook")).run();
+    expect(sendTo(k.kit.db, null)).toEqual(["Shiva Shankar", "Ankita", "dad", "Agastya"]);
+  });
+
+  it("a placeholder no one named yet is still sent to; once named, the name instead", async () => {
+    const k = await boot({ now });
+    commit(k.kit.db, k.kit.emitChange, (tx, ch) => {
+      savePerson(tx, { name: "Priya", relationship: "self", group: "adult" }, "t", ch);
+      savePerson(tx, { name: "spouse", relationship: "spouse", group: "adult" }, "t", ch);
+      savePerson(tx, { name: "kid", relationship: "kid", group: "child" }, "t", ch);
+    });
+    expect(sendTo(k.kit.db, null)).toEqual(["Priya", "spouse", "kid"]);
+    commit(k.kit.db, k.kit.emitChange, (tx, ch) => { savePerson(tx, { name: "Rohan", relationship: "husband", said: { quote: "my husband Rohan", said_at: "2026-11-29T09:00:00.000Z", source: "chat", confirmed: true } }, "t", ch); });
+    expect(sendTo(k.kit.db, null)).toEqual(["Priya", "kid", "Rohan"]);
   });
 });

@@ -36,7 +36,7 @@ import { canonTag, factsOf, ingredientTags, readWithout, rowFacts, tagKnown, all
   ruleBinds, vouched, weekSlots, withParents, type Week } from "./planChecks";
 import { fillWeek, type FillResult, type Visit } from "./fillWeek";
 import { keptToMeals, mealAside, standingLines } from "./notes";
-import { checkMealShape, isLinkedPart } from "./kinds";
+import { checkMealShape, isLinkedPart, matchDish } from "./kinds";
 import { isAllergyRule } from "./allergy";
 import { plainPlate, templatesFromDishes } from "./migrateMeaning";
 import { CONTAINS_SCHEMA, CONTAINS_SYSTEM } from "./setup";
@@ -630,26 +630,28 @@ async function planWeek(deps: MakePlanDeps & { log: (line: string) => void }, in
   const newNamed = filled.placed.filter((p) => toPlan.some((d) => d.date === p.date && same(d.slot, p.slot) && d.dishes.some((x) => dishKey(x) === dishKey(p.dish))))
     .map((p) => ({ name: p.dish, dish: p.dish, date: p.date, slot: p.slot, like: p.like }));
   const named = db.select({ name: people_t.name, label: people_t.label }).from(people_t).all();
-  const aside = (d: PlanDay) => asideOf(d, rules, slots, named);
+  const aside = (d: PlanDay) => asideOf(d, rules, slots, named, (name, who) => { const f = forOf(d, name); return (!f.length || f.some((p) => same(p, who))) && !notForOf(d, name).some((p) => same(p, who)); });
+  /** Who a dish is said to be for: none when it is for everyone at that meal (a swap's item in the person's own box). */
+  const saidFor = (d: PlanDay, name: string): string[] => { const f = forOf(d, name); return d.people.length && d.people.every((p) => f.some((x) => same(x, p))) ? [] : f; };
   if (only) {
     // A new dish that is a close variant of one of theirs at that meal (Rava uttapam beside their Uttapam) is not news.
     const theirs = (slot: string) => library.filter((r) => same(r.slot, slot) && !r.suggested && r.origin !== "planner_suggested").map((r) => r.name);
     const change: ChangeText = {
       meals: days.filter((d) => !d.fixed && !emptyAddon(d)).map((d) => ({ label: `${weekdayLong(d.date)} ${d.slot}`, skip: d.skip, aside: aside(d),
         dishes: d.dishes.map((name) => ({ name, not_for: notForOf(d, name), note: (dishNotes.get(`${d.date}|${d.slot}|${dishKey(name)}`) ?? []).join("; ") || null,
-          for_people: forOf(d, name) })) })),
+          for_people: saidFor(d, name) })) })),
       unmet: uniq(unmet), new_dishes: newNamed.filter((n) => !variantOf(n.dish, theirs(n.slot))), question, link: weekLink(deps.basePath, weekStart) };
     return done({ ok: true, week_start: weekStart, message: changeMessage(change), change, send_to: sendTo(db, fresh ?? deps.household),
       instructions: `Send message to the family word for word, as one message, then end your turn. ${SEND_TO_LINE}`,
       ...(unmet.length ? { unmet: uniq(unmet) } : {}), ...(asked.length ? { asked } : {}), ...(noIngredients.length ? { no_ingredients: noIngredients } : {}), ...(gaps.length ? { gaps } : {}) });
   }
   const closed = closeWeek(db, weekStart, deps.basePath, unmet, { holdIntro: deps.holdIntro });
-  const standing = standingLines(rules);
+  const standing = standingLines(rules.filter((r) => !countedItems(r).length));
   const text: PlanText = {
     days: weekDates(weekStart).filter((d) => d >= from && d <= lastDay).map((date) => ({ date, label: weekdayLong(date), meals: days.filter((d) => d.date === date && !d.fixed && !emptyAddon(d)).map((d) => ({
       slot: d.slot, skip: d.skip, note: d.fasting.join("; ") || null, aside: aside(d),
       dishes: d.dishes.map((name) => ({ name, not_for: notForOf(d, name), note: (dishNotes.get(`${d.date}|${d.slot}|${dishKey(name)}`) ?? []).join("; ") || null,
-        for_people: forOf(d, name) })) })) })),
+        for_people: saidFor(d, name) })) })) })),
     // A meal planned all new because none of theirs is known is said once, in the question ("I've added some new ones"),
     // never dish by dish as well.
     standing, unmet: uniq(unmet), new_dishes: newNamed.filter((n) => !added.some((a) => same(a, n.slot))), question, link: weekLink(deps.basePath, weekStart),
@@ -661,12 +663,38 @@ async function planWeek(deps: MakePlanDeps & { log: (line: string) => void }, in
 
 /** What a meal's line says of the people whose food differs there (notes.ts mealAside): their rules kept to that meal that
  *  hold that day, for someone eating it with others, named by the family's label for them, else their name. */
-export function asideOf(d: PlanDay, rules: Rule[], slots: Slot[], named: { name: string; label: string | null }[]): string | null {
+export function asideOf(d: PlanDay, rules: Rule[], slots: Slot[], named: { name: string; label: string | null }[],
+  eats: (dish: string, who: string) => boolean = () => true): string | null {
   const slot = slots.find((s) => same(s.name, d.slot));
   const withOthers = (who: string | null) => !who || (d.people.length > 1 && d.people.some((p) => same(p, who)));
-  const held = rules.filter((r) => keptToMeals(r) && withOthers(r.who) && ruleBinds(r, d.date, slot, d.slot, slots, presentAt(d)));
+  // A portion note that counts an item ("Ankita: two rotis", "dad: one burger") is said where that item is on the plate for its
+  // person, at any meal, and nowhere else.
+  const onPlate = (r: Rule) => { const items = countedItems(r); return !items.length || d.dishes.some((n) => (!r.who || eats(n, r.who)) && items.some((w) => itemIn(w, n))); };
+  const held = rules.filter((r) => (keptToMeals(r) || countedItems(r).length > 0) && withOthers(r.who) && ruleBinds(r, d.date, slot, d.slot, slots, presentAt(d)) && onPlate(r));
   const nameOf = (who: string) => { const p = named.find((x) => same(x.name, who)); const n = p?.label?.trim() || p?.name || who; return n.charAt(0).toUpperCase() + n.slice(1); };
   return mealAside(held, nameOf);
+}
+
+/** Words that count what follows them ("two rotis", "3 idlis", "one burger"). */
+const COUNT_WORDS = ["one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "half"];
+const isCount = (w: string) => COUNT_WORDS.includes(w) || /^\d+$/.test(w);
+const single = (w: string) => (w.endsWith("es") && w.length > 4 && !matchDish(w.slice(0, -1)) && matchDish(w.slice(0, -2)) ? w.slice(0, -2) : w.endsWith("s") && w.length > 3 ? w.slice(0, -1) : w);
+/** The items a soft note counts, in the family's words (a portion: "Ankita takes, uh, two rotis": roti; "dad: one burger": burger):
+ *  the items saved on it when setup tied it to them, else the word after each count. Any countable item, never a list of them;
+ *  a note with no count counts none. */
+export function countedItems(r: Rule): string[] {
+  if (r.what !== "note" || r.hard) return [];
+  const ws = r.quote.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean), out: string[] = [];
+  for (let i = 0; i < ws.length - 1; i++) if (isCount(ws[i]) && !isCount(ws[i + 1]) && ws[i + 1].length > 2) out.push(single(ws[i + 1]));
+  if (ws.some(isCount) && r.items?.length) return [...new Set(r.items.map((x) => single(x.trim().toLowerCase())).filter(Boolean))];
+  return [...new Set(out)];
+}
+/** Is a counted item on a dish: the dish's name says it ("Veg burger": burger), or the catalog places both in one kind (and one
+ *  sub-kind when it says both): "phulkas" and Chapati are both roti; "rotis" and Gobi paratha are not. */
+export function itemIn(item: string, dish: string): boolean {
+  if (` ${dish.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean).map(single).join(" ")} `.includes(` ${item} `)) return true;
+  const m = matchDish(item), dm = matchDish(dish);
+  return !!m && !!dm && m.kind === dm.kind && (!m.sub || !dm.sub || m.sub === dm.sub);
 }
 
 /** The house's cuisine profile (kinds model: regional items only within it); none read yet: none. */

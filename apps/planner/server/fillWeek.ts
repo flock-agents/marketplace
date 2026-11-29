@@ -772,7 +772,14 @@ export function fillWeek(input: FillInput): FillResult {
   /** The templates given to a date's other meals so far. */
   const dayTemplates = (date: string, s: Slot) => shaped.flatMap((o) => { const i = o === s ? undefined : tplOf.get(slotDayKey(date, o.name)); return i === undefined ? [] : [{ slot: o, template: o.templates![i] }]; });
   /** A template kept to days ("bread omelette on Sundays") comes only on them. */
-  const onDay = (t: MealTemplate, date: string) => !t.days?.length || (t.days as string[]).includes(weekdayOf(date));
+  const onDay = (t: MealTemplate, date: string) => (t.days?.length ? (t.days as string[]).includes(weekdayOf(date)) : !ownDayOnly(t, date));
+  /** An add-on on a day its main meal is not cooked (eaten out, ordered in) has only its own dish of that weekday, when it has
+   *  one ("oats for dad on Sunday", the day they order in): never its everyday plate cooked for one person. */
+  const ownDayOnly = (t: MealTemplate, date: string): boolean => {
+    const s = shaped.find((x) => x.templates?.includes(t));
+    if (s?.kind !== "addon" || !s.addon_of || !(s.templates ?? []).some((x) => (x.days as string[] | undefined)?.includes(weekdayOf(date)))) return false;
+    return !!days.find((x) => x.date === date && same(x.slot, s.addon_of!))?.skip;
+  };
   // The meals in their order of the day, so a visit's later meal sees what its earlier ones were given.
   for (const s of [...shaped].sort((a, b) => a.order - b.order)) {
     const ts = s.templates ?? [];
