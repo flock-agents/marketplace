@@ -284,6 +284,46 @@ describe("fix round 1: changes that apply to nothing, round trips, the cancel li
   });
 });
 
+describe("fix round 2: every item of a push is placed against the booking as the push found it (N1, N3, ~N refs)", () => {
+  it("a night train postponed a day: its departure and arrival items move it exactly once, with one line", async () => {
+    const t = await varkala();
+    const later = "2026-11-28T10:00:00+05:30";
+    const dep = { ref: "<m1@irctc>#2026-12-25", match: ["<m1@irctc>", "4523011111"], kind: "event", title: "Train to Varkala", date: "2026-12-26", start_time: "22:00", changed_at: later };
+    const arr = { ref: "<m1@irctc>#2026-12-26", match: ["<m1@irctc>", "4523011111"], kind: "event", title: "Train arrives", date: "2026-12-27", start_time: "06:00", changed_at: later };
+    expect((await t.push([dep, arr])).taken).toEqual([dep.ref, arr.ref]);
+    await t.settled();
+    expect(t.kit.sqlite.query("SELECT day, time, end_day, end_time FROM stops WHERE kind = 'train'").get()).toEqual({ day: "2026-12-26", time: "22:00", end_day: "2026-12-27", end_time: "06:00" });
+    expect(t.told()).toEqual(["The train on 25 Dec (16526 Bengaluru → Varkala) now leaves 26 Dec at 22:00."]);
+  });
+  it("a one-night stay moved a day: its check-in and check-out items move it exactly once, with one line", async () => {
+    const t = await boot();
+    await t.ops.set_route({ start: { place: "Bengaluru", date: "2026-12-26" }, stops: [{ place: "Varkala", nights: 1 }], end: { place: "Bengaluru", date: "2026-12-27" }, travellers: { adults: 2 } } as any, t.butler);
+    await t.ops.add_booking(stayBooking({ stay: { name: "PADDLE CULT", address: "Beach Road, Varkala", check_in: "2026-12-26", check_out: "2026-12-27" } }), t.butler);
+    await t.settled();
+    const later = "2026-11-28T10:00:00+05:30";
+    const inn = { ref: "<p@paddle>#2026-12-26", match: ["<p@paddle>", "PCV9K2"], kind: "event", title: "PADDLE CULT check-in", date: "2026-12-27", start_time: "14:00", changed_at: later };
+    const out = { ref: "<p@paddle>#2026-12-27", match: ["<p@paddle>", "PCV9K2"], kind: "event", title: "PADDLE CULT check-out", date: "2026-12-28", start_time: "11:00", changed_at: later };
+    await t.push([inn, out]);
+    await t.settled();
+    expect(t.kit.sqlite.query("SELECT day, end_day FROM stops WHERE kind = 'stay'").get()).toEqual({ day: "2026-12-27", end_day: "2026-12-28" });
+    expect((await t.route()).rows.find((r) => r.type === "stop")!.status).toBe("done");
+    expect(t.told()).toEqual(["The stay at PADDLE CULT (26 Dec–27 Dec) is now 27 Dec–28 Dec."]);
+  });
+  it("a correction under Email Desk's suffixed ref (#date~2) moves the booking", async () => {
+    const t = await varkala();
+    const item = { ref: "<m1@irctc>#2026-12-25~2", match: ["<m1@irctc>", "4523011111"], kind: "event", title: "Train to Varkala", date: "2026-12-26", start_time: "22:00", changed_at: "2026-11-28T10:00:00+05:30" };
+    expect((await t.push([item])).taken).toEqual([item.ref]);
+    expect(t.kit.sqlite.query("SELECT day FROM stops WHERE kind = 'train'").get()).toEqual({ day: "2026-12-26" });
+  });
+  it("N3: a change for a booking already cancelled is ignored", async () => {
+    const t = await varkala();
+    await t.push([cancelOut]);
+    await t.settled();
+    const item = { ref: "<m1@irctc>#2026-12-25", match: ["4523011111"], kind: "event", title: "Train to Varkala", date: "2026-12-26", start_time: "22:00", changed_at: "2026-11-29T10:00:00+05:30" };
+    expect(await t.push([item])).toEqual({ taken: [], ignored: [item.ref] });
+  });
+});
+
 describe("booking_changed: two trips in one group", () => {
   it("a Hyderabad cancellation is taken by Hyderabad only", async () => {
     const v = await varkala();

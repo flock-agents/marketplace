@@ -68,7 +68,8 @@ const pnrOf = (match: string[]) => {
   const m = match.map(up);
   return m.find((x) => /^\d{10}$/.test(x)) ?? m.find((x) => /^[A-Z0-9]{6}$/.test(x) && /[A-Z]/.test(x) && !/^[A-Z0-9]{2}\d{3,4}$/.test(x));
 };
-const refDayOf = (ref: string) => /#(\d{4}-\d{2}-\d{2})$/.exec(ref)?.[1];
+/** The date a ref was sent under: "<anchor>#YYYY-MM-DD", with Email Desk's "~N" for a second item of one mail and date. */
+const refDayOf = (ref: string) => /#(\d{4}-\d{2}-\d{2})(?:~\d+)?$/.exec(ref)?.[1];
 const daysBetween = (a: string, b: string) => Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86_400_000);
 /** A stay name from its item's title: the stay words taken off ("PADDLE CULT stay" → "PADDLE CULT"). */
 const stayName = (title: string | undefined) => (title ?? "").replace(new RegExp(STAY.source, "gi"), " ").replace(/\s+/g, " ").trim() || title || "Stay";
@@ -159,10 +160,13 @@ export function receiveRoutes(hono: Hono<any>, kit: Kit, deps: ReceiveDeps = {})
    * item, a night train's arrival item) only fills what the booking lacks, never moves it. A round trip's return under a new ref
    * is the one leg no other item of the push is about. On no day of the booking: `applied` false (ignored, logged).
    */
-  const change = async (b: any, it: ImportItem, others: ImportItem[], seenAt: string | null): Promise<{ applied: boolean; line: string | null }> => {
-    if (b.status === "cancelled") return { applied: true, line: null };
+  const change = async (b: any, it: ImportItem, others: ImportItem[], seenAt: string | null, found: any[]): Promise<{ applied: boolean; line: string | null }> => {
+    // A cancelled booking takes no change (fix round 2, N3).
+    if (b.status === "cancelled") return { applied: false, line: null };
     if (!it.date || !DATE.test(it.date)) return { applied: false, line: null };
-    const all = liveStops(b.id);
+    // Placed against the booking's stops as the push first found them (N1): an earlier item of the push that moved it never
+    // makes a later item's old date land on the new day. What is written is worked out against the stop as it is now.
+    const all = found;
     const refDay = refDayOf(it.ref), date = it.date;
     const time = it.start_time && TIME.test(it.start_time) ? it.start_time : null;
     // An end counts for an arrival item only when the item's time is the arrival's (or none): a departure that moved to the
@@ -186,6 +190,9 @@ export function receiveRoutes(hono: Hono<any>, kit: Kit, deps: ReceiveDeps = {})
     }
     if (!s || !role) { console.warn(`[receive] ${b.provider} ${b.ref}: item ${it.ref} on ${date} is on no day of the booking; ignored`); return { applied: false, line: null }; }
     if (role === "inside") return { applied: true, line: null };
+    const placed = s;
+    s = liveStops(b.id).find((x) => x.id === placed.id);
+    if (!s) return { applied: false, line: null };
     const at = new Date().toISOString();
     const changedAt = it.changed_at && !Number.isNaN(Date.parse(it.changed_at)) ? new Date(it.changed_at).toISOString() : b.changed_at ?? null;
     const patch: Record<string, unknown> = {};
@@ -296,13 +303,14 @@ export function receiveRoutes(hono: Hono<any>, kit: Kit, deps: ReceiveDeps = {})
     const items: ImportItem[] = Array.isArray(body?.items) ? body.items.filter((x: unknown) => x && typeof x === "object" && typeof (x as any).ref === "string") : [];
     const taken: string[] = [], ignored: string[] = [], lines: string[] = [];
     const seenAt = new Map<string, string | null>();
+    const foundStops = new Map<string, any[]>();
     for (const it of items) {
       try {
         const b = ours(it);
         if (b) {
           if (it.cancelled) { taken.push(it.ref); const line = await cancel(b); if (line) lines.push(line); continue; }
-          if (!seenAt.has(b.id)) seenAt.set(b.id, b.changed_at ?? null);
-          const r = await change(b, it, items, seenAt.get(b.id) ?? null);
+          if (!seenAt.has(b.id)) { seenAt.set(b.id, b.changed_at ?? null); foundStops.set(b.id, liveStops(b.id)); }
+          const r = await change(b, it, items, seenAt.get(b.id) ?? null, foundStops.get(b.id)!);
           (r.applied ? taken : ignored).push(it.ref);
           if (r.line) lines.push(r.line);
           continue;
@@ -311,7 +319,8 @@ export function receiveRoutes(hono: Hono<any>, kit: Kit, deps: ReceiveDeps = {})
         if (!f) { ignored.push(it.ref); continue; }
         const r = await post("/api/bookings/import", f.booking);
         if (r.status !== 200 || !r.json?.ok) { ignored.push(it.ref); continue; }
-        if (!r.json.linked?.length) console.error(`[receive] ${it.ref} fitted a row but did not book it; it stays on Bookings`);
+        // It books no row: not on the trip, so ignored (N2); the booking stays on Bookings.
+        if (!r.json.linked?.length) { console.error(`[receive] ${it.ref} fitted a row but did not book it; it stays on Bookings`); ignored.push(it.ref); continue; }
         if (f.provisional) {
           kit.db.insert(asks).values({ key: PROVISIONAL(r.json.booking_id), asked_at: new Date().toISOString(), base: "[]", updated_by: BY } as any).run();
           followStay(r.json.booking_id);
