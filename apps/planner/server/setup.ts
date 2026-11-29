@@ -2066,6 +2066,16 @@ export function lunchLine(people: string[], weekly: WeeklyEntry[] | null, said: 
   return `Weekday lunch is for ${home.length ? andWords(home) : "nobody at home"}${parts.length ? `; ${parts.join("; ")}` : ""}.`;
 }
 
+/** A count a week the family said of one of these foods in one sentence ("millets, maybe like twice a week": "2/week"), else null. */
+export function weeklyCountIn(sentences: readonly string[], foods: readonly string[]): Frequency | null {
+  const fs = foods.map(plainWords).filter(Boolean);
+  for (const s of sentences.map(plainWords)) {
+    if (!fs.some((f) => ` ${s} `.includes(` ${f} `) || ` ${s} `.includes(` ${f.replace(/s$/, "")} `))) continue;
+    const m = /\b(\d+|once|twice|thrice)\s*(?:times?\s*)?(?:a|per|every|each)\s+week\b/.exec(s);
+    if (m) return frequencyOf(`${m[1]} a week`);
+  }
+  return null;
+}
 /** The read-back's question for a soft note naming a food and a how often (J4): their words, and how often to plan it, asked
  *  open: "You said "sometimes rajma": how often should I plan rajma for the family?" */
 export const howOftenAsk = (quote: string, foods: readonly string[], who: string | null): string =>
@@ -2924,6 +2934,9 @@ export async function applySetup(deps: { db: Db; emit: Emit; model: ModelCall; p
     // Asked in their own words, never a count they did not say (owner, 29 Nov: "about 4-5 times a week" was the app's), and once.
     for (const x of checked.incomplete) if (x.foods?.length) {
       const n = checked.read.rules.find((g) => g.what === "note" && g.quote === x.quote);
+      // How often they said already in another sentence ("millets, hmm, maybe like twice a week?"): theirs, never asked (C4).
+      const said = weeklyCountIn(sentences, x.foods);
+      if (said) { if (n && !n.frequency) n.frequency = said; log(`rules: ${x.foods.join(", ")}: ${said}, as they said`); continue; }
       const ask = howOftenAsk(x.quote, x.foods, n?.who ?? null);
       if (!checked.asks.includes(ask) && !answeredIn(ask, deps.transcript)) checked.asks.push(ask);
     }

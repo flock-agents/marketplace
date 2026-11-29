@@ -40,3 +40,12 @@ describe("a visitor's food kept off the whole table while they are there (C2)", 
     expect(whileHere({ what: "avoid", who: "Appa", items: ["sugar"], quote: "no sugar", hard: true }, "and no sugar anywhere obviously, less salt too")).toBeNull();
   });
 });
+
+describe("a how often said once is never asked again (C4)", async () => {
+  const { weeklyCountIn } = await import("./setup");
+  it("\"millets, hmm, maybe like twice a week?\" is twice a week for the millets note; no count said: none", () => {
+    const S = ["at lunch he has less rice", "millets, hmm, maybe like twice a week?", "ragi dosa for breakfast sometimes, or oats, he likes that"];
+    expect(weeklyCountIn(S, ["millets"])).toBe("2/week");
+    expect(weeklyCountIn(S, ["oats"])).toBeNull();
+  });
+});
