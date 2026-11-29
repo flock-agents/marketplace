@@ -33,7 +33,22 @@ const KEYWORDS: Record<string, string[]> = {
   elder_friendly: ["elder", "elderly", "senior", "accessible", "lift", "elevator"],
 };
 
-function hasMustHave(c: CandidateRow, m: string): boolean {
+/** The must-haves in the words a card shows ("Pool not listed"). */
+export const MUST_HAVE_WORDS: Record<string, string> = { free_cancellation: "Free cancellation", kid_friendly: "Kid-friendly", pool: "Pool", breakfast: "Breakfast", elder_friendly: "Elder-friendly" };
+/** The label a kept stay carries for a must-have its data does not show (owner ruling 2026-11-30, Task 9 fix C1). */
+export const NOT_LISTED = "not_listed:";
+
+/**
+ * The option's data says it lacks the must-have: only cancellation terms can say so (every offer gives its terms and none is
+ * free). Anything else the data cannot show (hotel search results carry no amenities) is never a lack: the option is kept,
+ * labelled not listed, and the ranking weighs it.
+ */
+export function lacksMustHave(c: CandidateRow, m: string): boolean {
+  if (m !== "free_cancellation") return false;
+  return c.offers.length > 0 && c.offers.every((o) => !!o.cancellation?.trim()) && !c.offers.some((o) => /\bfree\b/i.test(o.cancellation ?? ""));
+}
+
+export function hasMustHave(c: CandidateRow, m: string): boolean {
   if (m === "free_cancellation") return c.offers.some((o) => /\bfree\b/i.test(o.cancellation ?? ""));
   const hay = [c.name ?? "", ...c.recent_reviews.map((r) => r.text), ...(Array.isArray(c.labels) ? (c.labels as unknown[]).map(String) : [])].join(" ").toLowerCase();
   return (KEYWORDS[m] ?? [m.replace(/_/g, " ")]).some((k) => new RegExp(`\\b${k}(?:s|ren)?\\b`, "i").test(hay));
@@ -81,10 +96,17 @@ export function applyFilters(cands: CandidateRow[], brief: BriefLike, rejected: 
     if (c.rating == null && c.rating_tier && !GOOD_TIERS.has(c.rating_tier)) return { reason: "rating", untrusted: false };
     const untrusted = c.rating == null ? !c.rating_tier : c.reviews == null || c.reviews < MIN_REVIEWS;
     if (untrusted) return { reason: "few_reviews", untrusted: true };
-    if (!musts.every((m) => hasMustHave(c, m))) return { reason: "must_have", untrusted: false };
+    if (musts.some((m) => lacksMustHave(c, m))) return { reason: "must_have", untrusted: false };
     return { reason: null, untrusted: false };
   };
-  const mustOk = (c: CandidateRow) => c.kind !== "stay" || musts.every((m) => hasMustHave(c, m));
+  const mustOk = (c: CandidateRow) => c.kind !== "stay" || !musts.some((m) => lacksMustHave(c, m));
+  /** A kept stay names each must-have its data does not show. */
+  const listed = (c: CandidateRow): CandidateRow => {
+    if (c.kind !== "stay") return c;
+    const missing = musts.filter((m) => !hasMustHave(c, m));
+    const labels = (Array.isArray(c.labels) ? (c.labels as unknown[]).map(String) : []).filter((l) => !l.startsWith(NOT_LISTED));
+    return { ...c, labels: [...labels, ...missing.map((m) => `${NOT_LISTED}${m}`)] };
+  };
   const run = (pool: CandidateRow[]) => {
     const ok: CandidateRow[] = [];
     const fail: { c: CandidateRow; reason: Dropped["reason"]; untrusted: boolean }[] = [];
@@ -135,6 +157,6 @@ export function applyFilters(cands: CandidateRow[], brief: BriefLike, rejected: 
     return [];
   };
 
-  const passed = [...group(live.filter((c) => c.kind === "stay")), ...group(live.filter((c) => c.kind !== "stay"))];
+  const passed = [...group(live.filter((c) => c.kind === "stay")), ...group(live.filter((c) => c.kind !== "stay"))].map(listed);
   return { passed, dropped: cands.filter((c) => dropped.has(idOf(c))).map((c) => dropped.get(idOf(c))!) };
 }

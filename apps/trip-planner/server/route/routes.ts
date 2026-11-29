@@ -17,6 +17,7 @@ import type { RouteMode, RouteRow, RowEvent, RowStatus } from "./types";
 import { route_rows, stops as bookedStops, bookings, asks as asksTable } from "../db/schema";
 import { candidates, activities } from "../search/schema";
 import { SiteItem, addRowOptions } from "../search/gather";
+import { MUST_HAVE_WORDS, NOT_LISTED } from "../search/filters";
 import type { CandidateInput } from "../search/types";
 import { readBrief } from "../search/brief";
 import { dropAsk, pendingAsks, recordAsk } from "../asks";
@@ -53,11 +54,17 @@ export interface RouteDeps {
 export const FIND_OPTIONS_INTENT = "find-options";
 export const FIND_STAYS_INTENT = "find-stays";
 
+/** A row whose every option the filters dropped says so (owner ruling 2026-11-30). */
+export const NOTHING_FITS = "Nothing found fits the family's budget and rating bar.";
+
 /** How long the agent has to answer a Find or a Book (one constant, shared with the page). */
 export { ANSWER_DEADLINE_MIN };
 
 /** A candidate's first photo link (photos is JSON: https strings, older rows {url}). */
 const firstPhoto = (raw: string | null): string | null => { const p = parse<unknown[]>(raw, [])[0]; const u = typeof p === "string" ? p : (p as { url?: string } | undefined)?.url; return typeof u === "string" && /^https?:\/\//.test(u) ? u : null; };
+/** A stay's chips: each must-have its data does not show ("Pool not listed"), from its labels. */
+const notListedChips = (labels: unknown): string[] => parse<unknown[]>(labels, []).map(String).filter((l) => l.startsWith(NOT_LISTED))
+  .map((l) => `${MUST_HAVE_WORDS[l.slice(NOT_LISTED.length)] ?? l.slice(NOT_LISTED.length).replace(/_/g, " ")} not listed`);
 type Option = { rating?: number | null; photo?: string | null; chips?: string[]; chip_kinds?: ("nights" | "clash" | "warning")[]; id: string; kind: string; name: string | null; offers: { site: string; price_total: number; url: string }[]; trip: any; for_dates: string | null; stale: boolean };
 
 /** Who wrote: an agent op carries x-flock-agent (agentOps.ts); anything else is the person. */
@@ -134,7 +141,10 @@ function rowOptions(kit: Kit, rows: RouteRow[]): Record<string, Option[]> {
   const out: Record<string, Option[]> = {};
   const dates = new Map(rows.map((r) => [r.id, currentDates(rows, r)]));
   const all = kit.db.select().from(candidates).where(and(isNotNull(candidates.row_id), ne(candidates.state, "dropped"))).orderBy(sql`rowid`).all() as any[];
-  for (const c of all) (out[c.row_id] ??= []).push({ id: c.id, kind: c.kind, name: c.name, offers: parse(c.offers, []), trip: parse(c.trip, null), rating: c.rating ?? null, photo: firstPhoto(c.photos), for_dates: c.for_dates, stale: !!c.stale || (dates.has(c.row_id) && c.for_dates !== dates.get(c.row_id)) });
+  for (const c of all) {
+    const chips = c.kind === "stay" ? notListedChips(c.labels) : [];
+    (out[c.row_id] ??= []).push({ id: c.id, kind: c.kind, name: c.name, offers: parse(c.offers, []), trip: parse(c.trip, null), rating: c.rating ?? null, photo: firstPhoto(c.photos), for_dates: c.for_dates, stale: !!c.stale || (dates.has(c.row_id) && c.for_dates !== dates.get(c.row_id)), ...(chips.length && { chips }) });
+  }
   return out;
 }
 
@@ -299,16 +309,19 @@ export function routeRoutes(hono: Hono<any>, kit: Kit, deps: RouteDeps = {}) {
     const { rows, row } = rowOf(id);
     if (!row) return { ok: false as const };
     const stale = input.for_dates !== currentDates(rows, row);
-    const added = input.items.length;
     const idsNow = () => (rowOptions(kit, rowsNow())[row.id] ?? []).map((o) => o.id).sort();
     const idsBefore = idsNow();
-    if (added) await addRowOptions(kit, { model }, { row_id: row.id, for_dates: input.for_dates, stale, items: input.items }, by);
+    if (input.items.length) await addRowOptions(kit, { model }, { row_id: row.id, for_dates: input.for_dates, stale, items: input.items }, by);
+    // What the row shows is counted after the filters: options all dropped (over budget, under the rating bar) are none found.
+    const shown = stale ? input.items.length : (rowOptions(kit, rowsNow())[row.id] ?? []).filter((o) => !o.stale).length;
+    const added = shown > 0 ? input.items.length : 0;
+    const allDropped = !stale && input.items.length > 0 && shown === 0;
     // An empty answer is the finder reporting that it found nothing: the row leaves searching with the note, and offers Find
-    // again. Items that were all dropped are not that (something was found), so they change nothing.
-    const noneFound = !added && input.sent === 0;
+    // again. Items that were all refused as malformed are not that (something was found), so they change nothing.
+    const noneFound = (!input.items.length && input.sent === 0) || allDropped;
     const status = added ? step(row, rows, { kind: "options_added", forDates: input.for_dates })
       : noneFound ? step(row, rows, { kind: "none_found", forDates: input.for_dates }) : row.status;
-    const note = input.note.trim().slice(0, 300);
+    const note = (allDropped ? NOTHING_FITS : input.note).trim().slice(0, 300);
     if (status !== row.status) touch(row.id, { status, deadline_at: null, none_found: noneFound ? note : null, none_found_for: noneFound ? input.for_dates : null }, by);
     else if (added && row.none_found != null) touch(row.id, { none_found: null, none_found_for: null }, by);
     // Any answer for the row's dates ends a Find more's wait. One that brought nothing new says so: "No more found".
@@ -326,7 +339,9 @@ export function routeRoutes(hono: Hono<any>, kit: Kit, deps: RouteDeps = {}) {
     const f = setupFind();
     if (!f || f.said || !f.code_done) return;
     const rows = rowsNow();
-    const withOptions = rows.filter((r) => (r.type === "leg" || r.type === "stop") && r.status === "options");
+    // Counted by the cards a row shows (options for its dates that the filters kept), never by its status alone.
+    const shown = rowOptions(kit, rows);
+    const withOptions = rows.filter((r) => (r.type === "leg" || r.type === "stop") && (shown[r.id] ?? []).some((o) => !o.stale));
     if (!withOptions.length) return;
     recordAsk(kit, SETUP_FIND, { ...f, said: true }, now());
     const legs = withOptions.filter((r) => r.type === "leg").length, stays = withOptions.length - legs;

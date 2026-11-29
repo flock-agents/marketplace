@@ -103,10 +103,20 @@ describe("filters", () => {
     expect(ids(r.passed)).toEqual(["o1"]);
     expect(r.dropped).toEqual([{ id: "np", reason: "over_budget" }]);
   });
-  test("must-have words match on word boundaries", () => {
+  test("must-have words match on word boundaries; one the data does not show is kept, labelled not listed (Task 9 fix C1)", () => {
     const b = { ...brief, must_haves: ["elder_friendly"] };
     const r = applyFilters([stay({ id: "bad", name: "Splifted Elderberry Inn" }), stay({ id: "good", name: "Hill Lift Lodge" })], b, new Set(), 2);
-    expect(ids(r.passed)).toEqual(["good"]);
+    expect(ids(r.passed)).toEqual(["bad", "good"]);
+    const labels = (id: string) => (r.passed.find((c) => c.id === id)!.labels as string[]);
+    expect(labels("bad")).toContain("not_listed:elder_friendly");
+    expect(labels("good")).not.toContain("not_listed:elder_friendly");
+  });
+  test("a must-have the search data cannot show (no amenities) never drops a stay; free cancellation only when terms say otherwise", () => {
+    const b = { ...brief, must_haves: ["pool", "free_cancellation"] };
+    const noTerms = stay({ id: "nt", offers: [{ site: "booking.com", price_total: 8000, url: "u" }] });
+    const r = applyFilters([noTerms], b, new Set(), 2);
+    expect(ids(r.passed)).toEqual(["nt"]);
+    expect(r.passed[0].labels).toEqual(expect.arrayContaining(["not_listed:pool", "not_listed:free_cancellation"]));
   });
   test("a tier-only rating must be great or excellent", () => {
     const tier = (id: string, rating_tier: string | null) => stay({ id, rating: null, reviews: null, rating_site: null, rating_tier });
