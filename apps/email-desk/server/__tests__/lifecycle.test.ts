@@ -543,11 +543,11 @@ describe("tick: the booking lookback for a mailbox read before it", () => {
     expect(lookbacks).toEqual([A1]);
   });
 
-  // Review I2: a failed search is tried again after a growing backoff kept in the db, so a restart does not retry early, and
+  // Review I2/N1: a search error is tried again after a growing backoff kept in the db, so a restart does not retry early, and
   // after the cap it stops.
-  test("a failed search is tried again after the backoff, also across a restart, and stops after the cap", async () => {
-    const failedTry = async (_p: unknown, a: string) => { lookbacks.push(a); recordLookbackTry(a, false, clock); return "failed" as const; };
-    let { h, p } = hooks({ lookback: failedTry }, platform([A1]));
+  test("a search error is tried again after the backoff, also across a restart, and stops after the cap", async () => {
+    const errorTry = async (_p: unknown, a: string) => { lookbacks.push(a); recordLookbackTry(a, "error", clock); return "failed" as const; };
+    let { h, p } = hooks({ lookback: errorTry }, platform([A1]));
     done(A1);
     await h.tick!({ readRoutines: [], platform: p });
     await settle();
@@ -555,24 +555,23 @@ describe("tick: the booking lookback for a mailbox read before it", () => {
     await settle();
     expect(lookbacks).toEqual([A1]);
     // A restart (new hooks, same db) inside the backoff: no try.
-    ({ h, p } = hooks({ lookback: failedTry }, platform([A1])));
+    ({ h, p } = hooks({ lookback: errorTry }, platform([A1])));
     clock += 15 * 60_000 - 1;
     await h.tick!({ readRoutines: [], platform: p });
     await settle();
-    expect(lookbacks).toEqual([A1]);
+    expect(lookbacks).toHaveLength(1);
     clock += 1;
-    await h.tick!({ readRoutines: [], platform: p });
-    await settle();
-    expect(lookbacks).toEqual([A1, A1]);
-    clock += 60 * 60_000;
-    await h.tick!({ readRoutines: [], platform: p });
-    await settle();
-    expect(lookbacks).toEqual([A1, A1, A1]);
-    // Given up after three tries: never again.
+    for (const wait of [60 * 60_000, 6 * 60 * 60_000, 24 * 60 * 60_000, 0]) {
+      await h.tick!({ readRoutines: [], platform: p });
+      await settle();
+      clock += wait;
+    }
+    expect(lookbacks).toHaveLength(5);
+    // Given up after five errors: never again.
     clock += 30 * 24 * 60 * 60_000;
     await h.tick!({ readRoutines: [], platform: p });
     await settle();
-    expect(lookbacks).toHaveLength(3);
+    expect(lookbacks).toHaveLength(5);
   });
 
   test("the tick does not wait for the lookback", async () => {

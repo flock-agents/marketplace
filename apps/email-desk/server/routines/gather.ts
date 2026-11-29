@@ -86,31 +86,51 @@ export function bookingLookbackQuery(days: number): string {
 }
 /** THE LOOKBACK'S THREADS STAY ITS OWN UNTIL READ (review I1). A thread the lookback found is 5 to 180 days old, so the
  *  routine's 5-day horizon would drop it for good if this run left it unread (a deferred chunk, a failed thread read, over
- *  the cap). Its key is kept in app_meta `booking-lookback-threads:<account>` while any of its rows is still claimable, and
- *  every gather (the routine's too) reads such a thread under the lookback's horizon and cap. */
+ *  the cap). Its key is kept in app_meta `booking-lookback-threads:<account>` (key -> when the lookback found it) while any
+ *  of its rows is still claimable, and every gather (the routine's too) reads such a thread under the lookback's horizon and
+ *  cap. Bounded (review N2): a key leaves LOOKBACK_THREAD_LIFE_MS after it was found, and a failed extraction of a lookback
+ *  thread counts against its rows' attempts (markLookbackExtractFailed), so MAX_COMPREHENSION_ATTEMPTS ends it. */
 export const lookbackThreadsKey = (accountId: string) => `booking-lookback-threads:${accountId}`;
+export const LOOKBACK_THREAD_LIFE_MS = 7 * 24 * 60 * 60 * 1000;
 
-/** The lookback threads that still have a claimable row (pending, or failed under the attempt cap); the rest are forgotten. */
-export function pendingLookbackThreads(db: Database, accountId: string): Set<string> {
+/** The lookback threads still its own (found under LOOKBACK_THREAD_LIFE_MS ago, a row still claimable), with when each was
+ *  found; the rest are forgotten. */
+export function pendingLookbackThreads(db: Database, accountId: string, now = Date.now()): Map<string, number> {
   const row = db.query("SELECT value FROM app_meta WHERE key = ?").get(lookbackThreadsKey(accountId)) as { value: string } | null;
-  if (!row) return new Set();
-  let keys: string[] = [];
-  try { const v = JSON.parse(row.value); if (Array.isArray(v)) keys = v.filter((k): k is string => typeof k === "string"); } catch { /* none */ }
+  if (!row) return new Map();
+  const found = new Map<string, number>();
+  try {
+    const v = JSON.parse(row.value);
+    if (Array.isArray(v)) for (const k of v) { if (typeof k === "string") found.set(k, now); }
+    else if (v && typeof v === "object") for (const [k, at] of Object.entries(v)) if (typeof at === "number") found.set(k, at);
+  } catch { /* none */ }
   const open = db.query(
     `SELECT 1 FROM ingest_comprehension c JOIN ingest_events e USING (source_id, account_id, event_id)
       WHERE c.source_id = ? AND c.account_id = ? AND c.consumer = ? AND e.thread_key = ?
         AND c.state IN ('pending','failed') AND c.attempts < ? LIMIT 1`,
   );
-  const still = new Set(keys.filter((k) => open.get(GMAIL_SOURCE, accountId, MEMORY_CONSUMER, k, MAX_COMPREHENSION_ATTEMPTS)));
+  const still = new Map([...found].filter(([k, at]) =>
+    now - at < LOOKBACK_THREAD_LIFE_MS && open.get(GMAIL_SOURCE, accountId, MEMORY_CONSUMER, k, MAX_COMPREHENSION_ATTEMPTS)));
   saveLookbackThreads(db, accountId, still);
   return still;
 }
 
-function saveLookbackThreads(db: Database, accountId: string, keys: Set<string>): void {
+function saveLookbackThreads(db: Database, accountId: string, keys: Map<string, number>): void {
   if (keys.size === 0) { db.run("DELETE FROM app_meta WHERE key = ?", [lookbackThreadsKey(accountId)]); return; }
   db.run(
     "INSERT INTO app_meta (key, value, updated_at) VALUES (?,?,?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
-    [lookbackThreadsKey(accountId), JSON.stringify([...keys]), Date.now()],
+    [lookbackThreadsKey(accountId), JSON.stringify(Object.fromEntries(keys)), Date.now()],
+  );
+}
+
+/** A lookback thread whose extraction failed: each of its claimable rows counts one failed attempt, so a mail Flock always
+ *  refuses stops being offered after MAX_COMPREHENSION_ATTEMPTS runs (and leaves the lookback's set). */
+export function markLookbackExtractFailed(db: Database, accountId: string, threadKey: string, reason: string): void {
+  db.run(
+    `UPDATE ingest_comprehension SET state = 'failed', reason = ?, attempts = attempts + 1, updated_at = ?
+      WHERE source_id = ? AND account_id = ? AND consumer = ? AND state IN ('pending','failed')
+        AND event_id IN (SELECT event_id FROM ingest_events WHERE source_id = ? AND account_id = ? AND thread_key = ?)`,
+    [reason, Date.now(), GMAIL_SOURCE, accountId, MEMORY_CONSUMER, GMAIL_SOURCE, accountId, threadKey],
   );
 }
 
@@ -131,6 +151,8 @@ export interface KeptMail {
   messageId: string;
   /** The newest message's sender, as Gmail shows it ("Name <addr>"). */
   from: string;
+  /** A thread the booking lookback found (its failed extraction counts against its rows: markLookbackExtractFailed). */
+  lookback?: true;
   /** The newest message's To addresses, comma-separated; "" when the read did not say. */
   to: string;
   /** The newest kept message's time, ISO. */
@@ -167,8 +189,9 @@ export interface GatherResult {
   stopped?: string;
   /** Messages over this run's thread cap, left pending for the next run (counted in `deferred` too). */
   overCap?: number;
-  /** The booking lookback, when this run was asked for one: "searched" (Gmail answered the search) or "failed". */
-  lookback?: "searched" | "failed";
+  /** The booking lookback, when this run was asked for one: "searched" (Gmail answered the search), "failed" (the search
+   *  answered an error) or "stopped" (the mailbox refused it: a sign-in wall, a paused account, the account guard). */
+  lookback?: "searched" | "failed" | "stopped";
 }
 
 export interface GatherOptions {
@@ -680,11 +703,11 @@ async function gatherUnderTurn(
   // journaled is not added twice). A row an earlier read dropped only for its age is opened again: it was never read. Best
   // effort like the sent read: a failed search is logged and the run goes on; a refusal of the mailbox stops the run.
   // Threads an earlier lookback found and no run has read yet stay the lookback's (pendingLookbackThreads).
-  const lookbackThreads = pendingLookbackThreads(db, accountId);
+  const lookbackThreads = pendingLookbackThreads(db, accountId, now);
   if (opts.lookback) {
     const found = await gmail("searchEmails", { query: bookingLookbackQuery(opts.lookback.days), maxResults: opts.lookback.maxThreads }, LIST_TIMEOUT_MS);
     const foundStop = stopReason(found);
-    if (foundStop) return { ...out, note: `mailbox not read (${foundStop})`, stopped: foundStop, lookback: "failed" };
+    if (foundStop) return { ...out, note: `mailbox not read (${foundStop})`, stopped: foundStop, lookback: "stopped" };
     if (found.ok) {
       const rows = parsed(found.data);
       const hits = (Array.isArray(rows) ? rows : [])
@@ -695,7 +718,7 @@ async function gatherUnderTurn(
         .filter(afterDelete);
       appendEvents(db, accountId, hits);
       reopenTooOld(db, accountId, hits.map((e) => e.eventId));
-      for (const e of hits) if (e.threadKey) lookbackThreads.add(e.threadKey);
+      for (const e of hits) if (e.threadKey && !lookbackThreads.has(e.threadKey)) lookbackThreads.set(e.threadKey, now);
       saveLookbackThreads(db, accountId, lookbackThreads);
       out.lookback = "searched";
     } else {
@@ -850,6 +873,7 @@ async function gatherUnderTurn(
       body,
       ...(recipients.some((r) => r.to || r.cc) ? { recipients } : {}),
       mailboxKind,
+      ...(lookbackThreads.has(block.key) ? { lookback: true as const } : {}),
       // An old booking the lookback found is read for memory and the calendar, never offered for a reply.
       draftEligible: !isSentRow(newestRow) && !(lookbackThreads.has(block.key) && newestRow.ts < openCutoff)
         && draftEligible(thread, mailbox, Boolean(unsubscribeLink), !!ownDraft.get(accountId, block.key)),

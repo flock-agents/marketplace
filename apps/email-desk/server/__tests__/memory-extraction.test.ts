@@ -802,26 +802,43 @@ describe("memory-extraction: the booking lookback is marked done once it ran", (
     expect(bookingLookbackDone(ACCOUNT)).toBe(true);
   });
 
-  test("tries back off (15 min, 1 h) and give up after the cap, with a log line; the state survives a restart", async () => {
-    expect(LOOKBACK_BACKOFF_MS).toEqual([15 * 60_000, 60 * 60_000, 6 * 60 * 60_000]);
-    expect(LOOKBACK_MAX_TRIES).toBe(3);
+  test("search errors back off (15 min, 1 h, 6 h, 24 h) and give up after 5, with a log line; the state is the db's", async () => {
+    expect(LOOKBACK_BACKOFF_MS).toEqual([15 * 60_000, 60 * 60_000, 6 * 60 * 60_000, 24 * 60 * 60_000]);
+    expect(LOOKBACK_MAX_TRIES).toBe(5);
     let t = Date.UTC(2026, 10, 29, 9, 0);
     const f = fake();
     const attempt = () => runBookingLookback(f.ctx, ACCOUNT, "me@acme.com", { gather: read({ lookback: "failed" }), handOver: () => {}, now: () => t });
+    for (const [i, wait] of LOOKBACK_BACKOFF_MS.entries()) {
+      await attempt();
+      expect(bookingLookbackState(ACCOUNT)).toEqual({ tries: i + 1, nextAt: t + wait });
+      expect(bookingLookbackOwed(ACCOUNT, t + wait - 1)).toBe(false);
+      expect(bookingLookbackOwed(ACCOUNT, t + wait)).toBe(true);
+      t += wait;
+    }
     await attempt();
-    expect(bookingLookbackOwed(ACCOUNT, t + 15 * 60_000 - 1)).toBe(false);
-    expect(bookingLookbackOwed(ACCOUNT, t + 15 * 60_000)).toBe(true);
-    t += 15 * 60_000;
-    await attempt();
-    expect(bookingLookbackOwed(ACCOUNT, t + 60 * 60_000 - 1)).toBe(false);
-    // A restart reads the same state from the db: a fresh store handle on the same file answers the same.
-    expect(bookingLookbackState(ACCOUNT)).toEqual({ tries: 2, nextAt: t + 60 * 60_000 });
-    t += 60 * 60_000;
-    await attempt();
-    expect(bookingLookbackDone(ACCOUNT)).toBe(true);
-    expect(bookingLookbackState(ACCOUNT)).toMatchObject({ givenUp: true, tries: 3 });
-    expect(logs.some((l) => l.includes("booking lookback given up after 3 tries"))).toBe(true);
+    expect(bookingLookbackState(ACCOUNT)).toMatchObject({ givenUp: true, tries: 5 });
+    expect(logs.some((l) => l.includes("booking lookback given up after 5 tries"))).toBe(true);
     expect(bookingLookbackOwed(ACCOUNT, t + 1e9)).toBe(false);
+  });
+
+  // Review N1: a stop is not a search error. A sign-in wall the person clears the next morning must not lose the lookback.
+  test("a sign-in wall for a day, a paused account, the guard: no try; the lookback stays owed and runs once the mailbox is back", async () => {
+    let t = Date.UTC(2026, 10, 29, 22, 0);
+    const f = fake();
+    const stopped = (stop: string) => read({ stopped: stop, note: `mailbox not read (${stop})`, kept: [], lookback: "stopped" });
+    for (let tick = 0; tick < 24 * 4; tick++) {
+      const stop = tick % 3 === 0 ? "session_not_ready" : tick % 3 === 1 ? "quarantined" : "too_soon";
+      await runBookingLookback(f.ctx, ACCOUNT, "me@acme.com", { gather: stopped(stop), handOver: () => {}, now: () => t });
+      expect(bookingLookbackOwed(ACCOUNT, t + 15 * 60_000)).toBe(true);
+      t += 15 * 60_000;
+    }
+    // A run that threw before searching is no try either.
+    await runBookingLookback(f.ctx, ACCOUNT, "me@acme.com", { gather: async () => { throw new Error("could not list the inbox"); }, handOver: () => {}, now: () => t });
+    expect(bookingLookbackState(ACCOUNT)).toMatchObject({ tries: 0 });
+    expect(bookingLookbackDone(ACCOUNT)).toBe(false);
+    t += 15 * 60_000;
+    await runBookingLookback(f.ctx, ACCOUNT, "me@acme.com", { gather: read({ lookback: "searched" }), handOver: () => {}, now: () => t });
+    expect(bookingLookbackState(ACCOUNT)).toEqual({ done: t, tries: 0 });
   });
 
   test("the catch-up lookback reads like the first read (no wake, no day stamp) and marks it done", async () => {
