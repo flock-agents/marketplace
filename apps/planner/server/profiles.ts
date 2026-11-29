@@ -203,8 +203,9 @@ export function personToRename(db: Db, from: string | null, to: string): string 
     const named = ps.find((p) => same(p.name, said) || (!!p.label && same(p.label, said)));
     if (named) return named.name;
     const word = said.toLowerCase().replace(/^(?:my|our|the)\s+/, "");
-    const byRelation = one(ps.filter((p) => !!p.relationship && same(p.relationship, word)))
-      ?? (CHILD_WORDS.has(word) ? one(ps.filter((p) => (!!p.relationship && CHILD_WORDS.has(p.relationship.toLowerCase())) || p.group === "child")) : null);
+    const others = ps.filter((p) => !same(p.name, to));
+    const byRelation = one(others.filter((p) => !!p.relationship && same(p.relationship, word)))
+      ?? (CHILD_WORDS.has(word) ? one(others.filter((p) => (!!p.relationship && CHILD_WORDS.has(p.relationship.toLowerCase())) || p.group === "child")) : null);
     if (byRelation) return byRelation;
   }
   const others = ps.filter((p) => !same(p.name, to));

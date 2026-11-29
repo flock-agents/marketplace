@@ -226,6 +226,7 @@ describe("a person renamed (C1)", () => {
         upsertSlot(tx, { name: "Agastya's lunch box", kind: "custom", order: 32, usual_people: ["Agastya"], templates: [{ parts: [{ items: ["Plain paratha"] }, { from: "Lunch", kind: "Sabzi" }] }] }, "app", ch);
         addRule(tx, { hard: false, what: "swap", who: "Agastya", slots: ["Breakfast"], quote: "pancakes when we make upma" }, "app", ch);
         saveProfile(tx, { who: "Agastya", likes: ["pancakes"] }, "app", ch);
+        upsertSlot(tx, { name: "Agastya's dinner", kind: "addon", addon_of: "Dinner", order: 52, usual_people: ["Agastya"], templates: [{ parts: [{ items: ["Roti"] }, { items: ["Banana"] }] }] }, "app", ch);
       }
     });
     return k;
@@ -261,10 +262,19 @@ describe("a person renamed (C1)", () => {
     expect(boxes.map((s) => [s.name, s.usual_people])).toEqual([["Agastya's lunch box", ["Agastya"]]]);
     // The box named right keeps what they said of it last.
     expect(boxes[0].templates).toEqual([{ parts: [{ items: ["Plain paratha"] }, { from: "Lunch", kind: "Sabzi" }] }]);
+    // His Sunday oats (said of the misheard name) join his everyday dinner; nothing is lost.
+    expect(listSlots(k.kit.db).filter((s) => /dinner/.test(s.name)).map((s) => [s.name, s.templates])).toEqual([["Agastya's dinner",
+      [{ parts: [{ items: ["Roti"] }, { items: ["Banana"] }] }, { parts: [{ items: ["Oats"] }], days: ["Sun"] }]]]);
+    expect(personToRename(k.kit.db, "son", "Agastya")).toBeNull();
     expect(k.rows("profiles").filter((p) => p.who === "Agastya")).toHaveLength(1);
     expect(getProfile(k.kit.db, "Agastya")).toMatchObject({ likes: ["pancakes"], dislikes: ["upma"] });
     expect(listRules(k.kit.db).filter((x) => !x.source).map((x) => x.quote).sort()).toEqual(["Agastya takes two rotis", "no rice in his box", "pancakes when we make upma"]);
     expect(leftovers(k)).toEqual([]);
+  });
+
+  it("with both saved, \"son\" means the one not yet named right", async () => {
+    const k = await misheard({ secondRow: true });
+    expect(personToRename(k.kit.db, "son", "Agastya")).toBe("Agasti");
   });
 
   it("a name that is no one's changes nothing", async () => {

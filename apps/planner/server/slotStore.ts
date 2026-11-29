@@ -169,13 +169,15 @@ export function dropSlot(tx: Db, name: string, today: string, by: string, change
  *  people), else the first. Its people become `people` when given (the box is for them), else everyone the meals were for.
  *  Null when fewer than two of the names are meals. */
 export function mergeSlots(tx: Db, names: string[], opts: { keep?: string; people?: string[] }, today: string, by: string, changes: Change[]): { kept: string; dropped: string[] } | null {
-  const found = names.map((n) => getSlot(tx, n)).filter((s): s is Slot => !!s && s.active);
-  const list = found.filter((s, i) => found.findIndex((x) => x.id === s.id) === i);
+  const found = names.map((n) => getSlot(tx, n)).filter((s): s is Slot => !!s);
+  const named = found.filter((s, i) => found.findIndex((x) => x.id === s.id) === i);
+  // One of them taken away already (an earlier change): the other is kept, and the planned days of the one gone go too.
+  const list = named.filter((s) => s.active).length ? [...named.filter((s) => s.active), ...named.filter((s) => !s.active)] : [];
   if (list.length < 2) return null;
   const people = opts.people?.filter((p) => p.trim()) ?? [];
   const kept = (opts.keep ? list.find((s) => sameName(s.name, opts.keep!)) : undefined)
-    ?? list.find((s) => people.some((p) => nameSays(s.name, p)))
-    ?? list.find((s) => people.some((p) => s.usual_people.some((u) => sameName(u, p)))) ?? list[0];
+    ?? list.find((s) => s.active && people.some((p) => nameSays(s.name, p)))
+    ?? list.find((s) => s.active && people.some((p) => s.usual_people.some((u) => sameName(u, p)))) ?? list[0];
   const dropped = list.filter((s) => s.id !== kept.id);
   const everyone = [...kept.usual_people, ...dropped.flatMap((s) => s.usual_people)];
   const usual = people.length ? people : everyone.filter((p, i) => everyone.findIndex((x) => sameName(x, p)) === i);
@@ -203,7 +205,11 @@ export function renameSlot(tx: Db, from: string, to: string, by: string, changes
     // A target taken away earlier comes back as this meal was.
     const back = !target.active && had.active ? { kind: had.kind, addon_of: had.addon_of, days: js(had.days), skip_days: js(had.skip_days), order: had.order,
       extras: had.extras ? 1 : 0, templates: js(had.templates), active: 1 } : {};
-    tx.update(slots).set({ ...back, usual_people: js(people), updated_at: now(), updated_by: by }).where(eq(slots.id, target.id)).run();
+    // Both said: the target's ways stay (the newer word on that meal), and this one's ways of some days only join them ("oats
+    // on Sundays" does not contradict an everyday plate; an everyday way of this one does, and gives way).
+    const theirDays = (had.templates ?? []).filter((t) => t.days?.length && !(target.templates ?? []).some((x) => JSON.stringify(x) === JSON.stringify(t)));
+    const ways = !("templates" in back) && target.templates && theirDays.length ? { templates: JSON.stringify([...target.templates, ...theirDays]) } : {};
+    tx.update(slots).set({ ...back, ...ways, usual_people: js(people), updated_at: now(), updated_by: by }).where(eq(slots.id, target.id)).run();
     changes.push(["slots", target.id, "update", by]);
     tx.update(slots).set({ active: 0, updated_at: now(), updated_by: by }).where(eq(slots.id, had.id)).run();
     changes.push(["slots", had.id, "update", by]);
