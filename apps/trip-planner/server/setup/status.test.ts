@@ -186,16 +186,15 @@ describe("the trip's setup status", () => {
     expect(asks((await status()).focus).join("\n")).toContain(Q.fare);
   });
 
-  it("everything confirmed and still to book, nothing looked for yet: not done, act_now to fill the route", async () => {
+  it("rev 3: everything confirmed and still to book: done, with no turn to fill the route (the app finds itself)", async () => {
     const { ops, ctx, status } = await boot();
     await ops.set_route({ start: { place: "Bengaluru", date: "2027-01-15" }, stops: [{ place: "Coorg", nights: 3 }], end: { place: "Bengaluru", date: "2027-01-18" } }, ctx);
     await ops.set_brief({ place: "Coorg", start_date: "2027-01-15", end_date: "2027-01-18", adults: 2, children_ages: [6], from_place: "Bengaluru", travel_modes: ["train"],
       stay_kinds: ["homestay"], stay_budget_per_night: 6000, must_haves: ["kid_friendly"], stay_sites: ["Airbnb"], travel_sites: ["IRCTC"] }, ctx);
     const s = await status();
-    expect(s.done).toBe(false);
-    expect(s.act_now).toBe(true);
-    expect(asks(s.focus)).toEqual([]);
-    expect(s.focus).toContain("Fill the route now: for each row in row_dates, search it with Flock's search tool and send the options with add_candidates");
+    expect(s.done).toBe(true);
+    expect((s as any).act_now).toBeUndefined();
+    expect(s.focus).not.toContain("Fill the route");
   });
 
   it("refuses an unknown key or known name, saying which ones there are", async () => {

@@ -13,6 +13,7 @@ import { routeRoutes } from "./routes";
 import { daysRoutes } from "../days/routes";
 import { searchRoutes } from "../search/routes";
 import { agentOps } from "../agentOps";
+import { answeringFinds } from "./test-find";
 import { setBrief } from "../search/brief";
 import { activities } from "../search/schema";
 import * as daysData from "../days/data";
@@ -43,7 +44,8 @@ const boot = async () => {
   routeRoutes(hono, kit, { intent, now: () => clock.now });
   daysRoutes(hono, kit, { intent, now: () => clock.now });
   setBrief(kit, { adults: 2 }, "app");
-  const ops = agentOps(() => hono);
+  // A job's answer comes for a find: each add_candidates for a row opens one first (spec rev 3 §5).
+  const ops = answeringFinds(kit, agentOps(() => hono));
   const ctx = { platform: {} as any, agentId: "trip-agent", pressToken: null } as any;
   const send = (method: string, path: string, body?: unknown) =>
     hono.request(path, { method, headers: { "Content-Type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });

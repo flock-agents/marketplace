@@ -9,6 +9,9 @@ import { operatorOf } from "./operator";
 import { countriesSoon, tripNameRoutes, tripTitleOf } from "../trip-name";
 import { logoFor, logoKeyFor, type OperatorLogos } from "../operator-logos";
 import { heldSpan, heldText, settleHeld, holdsBooking, nothingToBook } from "./held";
+import { gatherLikes, searchRow, pickOptions, findKeyOf, setFinder, NO_SEARCH, NO_SEARCH_CODES, type Finder, type LegFind, type Likes, type LikesDeps, type RowFound, type SearchCall, type StayFind } from "./find";
+import { TELL_PERSON_INTENT } from "../search/shortlist";
+import { setupStatus } from "../setup/status";
 import { consequences, optionChips, optionChipKinds, needsConfirm, type Booked, type Consequence } from "./deps";
 import type { RouteMode, RouteRow, RowEvent, RowStatus } from "./types";
 import { route_rows, stops as bookedStops, bookings, asks as asksTable } from "../db/schema";
@@ -39,7 +42,16 @@ export interface RouteDeps {
   model?: SearchDeps["model"];
   /** The family calendar push, run after a change to a booked row. */
   push?: PushDeps;
+  /** platform.search (Flock Task 8), for find's flights and stays; none on an older Flock (the agent's job looks instead). */
+  search?: SearchCall;
+  /** platform.household.get and platform.memory.search: what find gathers of the family's likes. */
+  household?: LikesDeps["household"];
+  memory?: LikesDeps["memory"];
 }
+
+/** The jobs a find wakes when the app cannot search a row itself: a train leg (find-options), a stay on a Flock with no search. */
+export const FIND_OPTIONS_INTENT = "find-options";
+export const FIND_STAYS_INTENT = "find-stays";
 
 /** How long the agent has to answer a Find or a Book (one constant, shared with the page). */
 export { ANSWER_DEADLINE_MIN };
@@ -161,14 +173,6 @@ export function rowDates(rows: RouteRow[]): RowDates[] {
   return out;
 }
 
-/** The refusal for options sent for other dates than the row's own: it names the row's dates and the for_dates to send. */
-function otherDatesSay(rows: RouteRow[], row: RouteRow): string {
-  const d = rowDates(rows.map((r) => (r.id === row.id ? { ...r, booking_id: null, status: "todo" as const } : r))).find((x) => x.row_id === row.id);
-  if (!d) return "This row has no dates yet: set the route's dates first.";
-  if (d.kind === "leg") return `This leg (${d.from ?? "?"} to ${d.to ?? "?"}) is on ${d.date}: send for_dates "${d.for_dates}" with options for that day (row_dates gives each row's dates).`;
-  return `This stay (${d.place ?? "?"}) is from ${d.check_in} to ${d.check_out}: send for_dates "${d.for_dates}" with options for those nights (row_dates gives each row's dates).`;
-}
-
 export function routeRoutes(hono: Hono<any>, kit: Kit, deps: RouteDeps = {}) {
   const now = () => (deps.now ?? (() => new Date()))();
   const rowsNow = () => routeView(kit).map((r) => effective(r, now()));
@@ -184,7 +188,7 @@ export function routeRoutes(hono: Hono<any>, kit: Kit, deps: RouteDeps = {}) {
     return { rows, row };
   };
   /** Sends an intent. platform.agent.intent never throws: a refusal is {ok:false, reason}, and is no more sent than a throw. */
-  const ask = async (name: string, payload: Record<string, unknown>) => {
+  const ask_ = async (name: string, payload: Record<string, unknown>) => {
     if (!deps.intent) return no("The agent can't be reached from here.", 503);
     try {
       const r = (await deps.intent(name, payload)) as { ok?: unknown } | null | undefined;
@@ -199,7 +203,7 @@ export function routeRoutes(hono: Hono<any>, kit: Kit, deps: RouteDeps = {}) {
     const was = kit.db.select().from(route_rows).where(eq(route_rows.id, row.id)).get() as any;
     const undo = Object.fromEntries(Object.keys(patch).map((k) => [k, was?.[k] ?? null]));
     if (Object.keys(patch).length) touch(row.id, patch, by);
-    const refusal = await ask(name, payload);
+    const refusal = await ask_(name, payload);
     if (refusal && Object.keys(patch).length) {
       const nowRow = kit.db.select().from(route_rows).where(eq(route_rows.id, row.id)).get() as any;
       if (nowRow && Object.keys(patch).every((k) => (nowRow[k] ?? null) === (patch[k] ?? null))) touch(row.id, undo, by);
@@ -276,59 +280,231 @@ export function routeRoutes(hono: Hono<any>, kit: Kit, deps: RouteDeps = {}) {
     return c.json({ rows: out, stops: from && to ? stopDates(rows, from, to) : {}, options, asks, title: tripTitleOf(kit, rows) });
   });
 
-  // Find: a leg asks for ways to travel, a stay for places to stay. Any row, in any order: a stay is never held back by its legs
-  // (owner 2026-11-29); its options are for the dates it has now, and read stale if a chosen leg moves them.
-  hono.post("/api/route/:id/find", async (c) => {
-    const { rows, row } = rowOf(c.req.param("id"));
-    if (!row || (row.type !== "leg" && row.type !== "stop")) return c.json(no("There is no such row on the route.", 404).body, 404);
-    // The agent is not asked what the person has not said: with no adults in the brief nothing is sent and the row is left as it is.
-    if (!(readBrief(kit) as Record<string, any> | null)?.adults) return c.json(no("Who's travelling? Tell me in the chat first.").body, 409);
+  // find { row_id?, ask? } (spec rev 3 §3): the Find button and the agent's `find` op are this one handler. With a row: that leg
+  // or stay; without: every leg and stay still to book. Booked rows are never searched. A flight leg or a stay is found in the
+  // app's own code (platform search, then one model call ranking with the family's likes and the ask); a train leg (or one
+  // whose flights search gives nothing) goes to the find-options job, as before. Any row, in any order: a stay is never held
+  // back by its legs (owner 2026-11-29); its options are for the dates it has now, and read stale if a chosen leg moves them.
+  const pending = new Set<Promise<unknown>>();
+  const later = (p: Promise<unknown>) => {
+    const q: Promise<unknown> = p.catch((e) => console.error("[route] a find failed:", e)).finally(() => pending.delete(q));
+    pending.add(q);
+    return q;
+  };
+  const settled = async () => { while (pending.size) await Promise.all([...pending]); };
+  const likesNow = () => gatherLikes(kit, { household: deps.household, memory: deps.memory });
+
+  /** The options for one row, as add_candidates saves them: folded, filtered and ranked, the row's status and Find more's wait. */
+  const answerRow = async (id: string, input: { for_dates: string; items: CandidateInput[]; sent: number; note: string }, by: string, model: SearchDeps["model"]) => {
+    const { rows, row } = rowOf(id);
+    if (!row) return { ok: false as const };
+    const stale = input.for_dates !== currentDates(rows, row);
+    const added = input.items.length;
+    const idsNow = () => (rowOptions(kit, rowsNow())[row.id] ?? []).map((o) => o.id).sort();
+    const idsBefore = idsNow();
+    if (added) await addRowOptions(kit, { model }, { row_id: row.id, for_dates: input.for_dates, stale, items: input.items }, by);
+    // An empty answer is the finder reporting that it found nothing: the row leaves searching with the note, and offers Find
+    // again. Items that were all dropped are not that (something was found), so they change nothing.
+    const noneFound = !added && input.sent === 0;
+    const status = added ? step(row, rows, { kind: "options_added", forDates: input.for_dates })
+      : noneFound ? step(row, rows, { kind: "none_found", forDates: input.for_dates }) : row.status;
+    const note = input.note.trim().slice(0, 300);
+    if (status !== row.status) touch(row.id, { status, deadline_at: null, none_found: noneFound ? note : null, none_found_for: noneFound ? input.for_dates : null }, by);
+    else if (added && row.none_found != null) touch(row.id, { none_found: null, none_found_for: null }, by);
+    // Any answer for the row's dates ends a Find more's wait. One that brought nothing new says so: "No more found".
+    if (!stale && dropAsk(kit, `more:${row.id}`)) {
+      const ids = idsNow();
+      if (JSON.stringify(ids) === JSON.stringify(idsBefore)) recordAsk(kit, `nomore:${row.id}`, ids, now(), by);
+    }
+    return { ok: true as const, added, stale, status };
+  };
+
+  /** The setup's own find (started when the setup closed): its one plain line to the group, once options are on the trip. */
+  const SETUP_FIND = "setup-find";
+  const setupFind = () => { const a = kit.db.select().from(asksTable).where(eq(asksTable.key, SETUP_FIND)).get() as any; return a ? { ...parse<Record<string, any>>(a.base, {}) } : null; };
+  const tellSetupFind = async () => {
+    const f = setupFind();
+    if (!f || f.said || !f.code_done) return;
+    const rows = rowsNow();
+    const withOptions = rows.filter((r) => (r.type === "leg" || r.type === "stop") && r.status === "options");
+    if (!withOptions.length) return;
+    recordAsk(kit, SETUP_FIND, { ...f, said: true }, now());
+    const legs = withOptions.filter((r) => r.type === "leg").length, stays = withOptions.length - legs;
+    const parts = [legs ? `${legs} ${legs === 1 ? "journey" : "journeys"}` : "", stays ? `${stays} ${stays === 1 ? "stay" : "stays"}` : ""].filter(Boolean).join(" and ");
+    const text = `Options for ${parts} are on the trip now.`;
+    try {
+      const r = (await deps.intent?.(TELL_PERSON_INTENT, { text })) as any;
+      if (r && r.ok === false) console.error("[route] telling the group failed:", r.reason ?? r);
+    } catch (e) { console.error("[route] telling the group failed:", e); }
+  };
+
+  /** The job for a row the app cannot search itself: find-options for a leg, find-stays for a stay (no search on this Flock). */
+  const jobFor = (row: RouteRow, f: LegFind | StayFind, likes: Likes, ask: string | undefined) => {
+    if (f.kind === "leg") return { name: FIND_OPTIONS_INTENT, payload: { row_id: f.row_id, from: f.from, to: f.to, date: f.date, travellers: f.travellers, keep_nights: f.keep_nights, currency: f.currency, for_dates: f.for_dates, likes, ...(ask && { ask }) } };
+    const prefs = parse<Record<string, any>>((kit.db.select({ prefs: route_rows.prefs }).from(route_rows).where(eq(route_rows.id, row.id)).get() as any)?.prefs, {});
+    return { name: FIND_STAYS_INTENT, payload: { row_id: f.row_id, place: f.place, check_in: f.check_in, check_out: f.check_out, ...(f.near && { near: f.near }), ...(prefs.parking != null && { parking: prefs.parking }), currency: f.currency, for_dates: f.for_dates, likes, ...(ask && { ask }) } };
+  };
+
+  /** The app's own search for one row, then its one model call, then the options saved. Runs after the row is stamped. */
+  const searchThenSave = async (row: RouteRow, f: LegFind | StayFind, likes: Likes, ask: string | undefined, by: string) => {
+    const s = await searchRow(deps.search, f);
+    const nothing = !s.ok || !s.items.length;
+    if (nothing) {
+      const noSearch = !s.ok && NO_SEARCH_CODES.includes(s.code);
+      // No search on this Flock, or a leg of unknown mode the flights search found nothing for: the agent's job looks.
+      if (noSearch || (f.kind === "leg" && !row.mode)) {
+        const j = jobFor(row, f, likes, ask);
+        const refusal = await ask_(j.name, j.payload);
+        if (!refusal) { touch(row.id, { deadline_at: deadline() }, by); return; }
+        await answerRow(row.id, { for_dates: f.for_dates, items: [], sent: 0, note: noSearch ? NO_SEARCH : "The agent didn't answer; try again." }, by, undefined);
+        return;
+      }
+      await answerRow(row.id, { for_dates: f.for_dates, items: [], sent: 0, note: s.ok ? "The search found nothing for these dates." : s.why }, by, undefined);
+      return;
+    }
+    const picked = await pickOptions(deps.model, f, ask, likes, s.items);
+    await answerRow(row.id, { for_dates: f.for_dates, items: picked.items, sent: picked.items.length, note: "" }, by, undefined);
+    // The model's why for each pick, and its order (prices stay the search's).
+    if (picked.why.size || picked.ranked) {
+      const order = [...new Set(picked.items.map(findKeyOf))];
+      const saved = kit.db.select().from(candidates).where(and(eq(candidates.row_id, row.id), eq(candidates.for_dates, f.for_dates))).all() as any[];
+      for (const c of saved) {
+        const k = findKeyOf({ kind: c.kind, name: c.name, trip: parse(c.trip, undefined), offer: { site: "", price_total: 0, url: "" } } as CandidateInput);
+        const i = order.indexOf(k);
+        if (i < 0 || c.state === "dropped") continue;
+        kit.db.update(candidates).set({ rank: i + 1, ...(picked.why.get(k) && { why: picked.why.get(k) }) } as any).where(eq(candidates.id, c.id)).run();
+        kit.emitChange("candidates", c.id, "update", "app");
+      }
+    }
+  };
+
+  /** One row's find: the button's checks, then the search (in the background) or the job. */
+  const findOne = async (row: RouteRow, rows: RouteRow[], ask: string | undefined, likes: () => Promise<Likes>, by: string, track: Promise<unknown>[]): Promise<RowFound> => {
+    const refuse = (say: string, code = 409): RowFound => ({ row_id: row.id, ok: false, say, code });
+    if (nothingToBook(row)) return refuse(holdsBooking(row) ? "This row is booked: nothing to find." : "The family drives this leg: nothing to book.");
     // A chosen option the agent found no seller for may be searched again: the row keeps its choice, and what is found lands beside it.
-    const chosenNoSellers = row.status === "book" && !!row.chosen_id && (rowOptions(kit, rows)[row.id] ?? []).some((o) => o.id === row.chosen_id && o.offers.length === 0);
-    // Find more: a row already showing options for its dates keeps them (listed and choosable) while the agent looks again;
-    // the pending `more:` ask is what shows the wait. A row whose options are all for old dates searches afresh.
     const before = rowOptions(kit, rows)[row.id] ?? [];
+    const chosenNoSellers = row.status === "book" && !!row.chosen_id && before.some((o) => o.id === row.chosen_id && o.offers.length === 0);
+    // Find more: a row already showing options for its dates keeps them (listed and choosable) while the app looks again;
+    // the pending `more:` ask is what shows the wait. A row whose options are all for old dates searches afresh.
     const more = row.status === "options" && before.some((o) => !o.stale);
     const status = chosenNoSellers || more ? row.status : step(row, rows, { kind: "find" });
-    // A find already running says so; only a row that has a choice is told to change it first.
-    if (row.status === "searching") return c.json(no(row.type === "leg" ? "Still searching. Options will show here." : "Still searching. Stays will show here.").body, 409);
+    if (row.status === "searching") return refuse(row.type === "leg" ? "Still searching. Options will show here." : "Still searching. Stays will show here.");
     if (more && pendingAsks(kit, now(), () => before.map((o) => o.id).sort(), [`more:${row.id}`])[`more:${row.id}`])
-      return c.json(no(row.type === "leg" ? "Still finding more. New options will show here." : "Still finding more. New stays will show here.").body, 409);
-    if (status === row.status && !chosenNoSellers && !more) return c.json(no("This row already has a choice; change it first.").body, 409);
+      return refuse(row.type === "leg" ? "Still finding more. New options will show here." : "Still finding more. New stays will show here.");
+    if (status === row.status && !chosenNoSellers && !more) return refuse("This row already has a choice; change it first.");
     const { from, to } = tripSpan(rows);
-    if (!from || !to) return c.json(no("The route has no dates yet.").body, 409);
+    if (!from || !to) return refuse("The route has no dates yet.");
     const for_dates = currentDates(rows, row);
-    const stamp = more ? {} : { status, deadline_at: chosenNoSellers ? null : deadline(), none_found: null, none_found_for: null }, by = who((n) => c.req.header(n)).by;
-    const moreBase = before.map((o) => o.id).sort(); // taken before the ask goes
-    let refusal;
+    const stamp = more ? {} : { status, deadline_at: chosenNoSellers ? null : deadline(), none_found: null, none_found_for: null };
+    const moreBase = before.map((o) => o.id).sort(); // taken before the find goes
+    const t = travellers() as { adults: number; children_ages: number[] };
+    let f: LegFind | StayFind;
     if (row.type === "leg") {
       const i = rows.indexOf(row), prev = rows[i - 1], next = rows[i + 1];
       const keep = next?.type === "stop" ? next.nights : prev?.type === "stop" ? prev.nights : null;
-      refusal = await stampThenAsk("find-options", { row_id: row.id, from: prev?.place, to: next?.place, date: for_dates, travellers: travellers(), keep_nights: keep, currency: currency(), for_dates }, row, stamp, by);
+      f = { kind: "leg", row_id: row.id, from: prev?.place ?? "", to: next?.place ?? "", date: for_dates, travellers: t, keep_nights: keep, currency: currency(), for_dates };
     } else {
       const d = stopDates(rows, from, to)[row.id];
       const near = (readBrief(kit) as Record<string, any> | null)?.near;
-      const prefs = parse<Record<string, any>>((kit.db.select({ prefs: route_rows.prefs }).from(route_rows).where(eq(route_rows.id, row.id)).get() as any)?.prefs, {});
-      refusal = await stampThenAsk("find-stays", { row_id: row.id, place: row.place, check_in: d.from, check_out: d.to, ...(near && { near }), ...(prefs.parking != null && { parking: prefs.parking }), currency: currency(), for_dates }, row, stamp, by);
+      f = { kind: "stay", row_id: row.id, place: row.place ?? "", check_in: d.from, check_out: d.to, travellers: t, ...(near && { near }), currency: currency(), for_dates };
     }
-    if (refusal) return c.json(refusal.body, refusal.status as 502);
+    const l = await likes();
+    // A train (or bus, or ferry) leg: no search exists for it, so the find-options job, its payload the row's and the family's
+    // likes. With no search given at all (an older Flock), every row is the agent's job, as before.
+    const byJob = (f.kind === "leg" && !!row.mode && row.mode !== "fly") || !deps.search;
+    if (byJob) {
+      const j = jobFor(row, f, l, ask);
+      const refusal = await stampThenAsk(j.name, j.payload, row, stamp, by);
+      if (refusal) return refuse(refusal.body.say, refusal.status);
+    } else {
+      if (Object.keys(stamp).length) touch(row.id, stamp, by);
+      track.push(later(searchThenSave(row, f, l, ask, by)));
+    }
     // Find more (the row already shows options): kept so the button still waits after a reload; answered when the options differ.
     if (more) { dropAsk(kit, `nomore:${row.id}`); recordAsk(kit, `more:${row.id}`, moreBase, now(), by); }
-    return c.json({ ok: true, status });
+    return { row_id: row.id, ok: true, status, how: byJob ? "job" : "search", ...(!deps.search && { say: `${NO_SEARCH} Asked the agent to look instead.` }) };
+  };
+
+  const isRow = (r: RouteRow) => r.type === "leg" || r.type === "stop";
+  const findRows = async (ids: string[] | null, ask: string | undefined, by: string, track: Promise<unknown>[] = []) => {
+    const rows = rowsNow();
+    let likes: Promise<Likes> | null = null;
+    const once = () => (likes ??= likesNow());
+    const list = ids ? rows.filter((r) => ids.includes(r.id)) : rows.filter((r) => isRow(r) && !nothingToBook(r));
+    const out: RowFound[] = [];
+    for (const r of list) out.push(await findOne(r, rows, ask, once, by, track));
+    return out;
+  };
+
+  const find = async (input: { row_id?: string; ask?: string }, by: string, track: Promise<unknown>[] = []) => {
+    const ask = typeof input.ask === "string" && input.ask.trim() ? input.ask.trim().slice(0, 300) : undefined;
+    const id = typeof input.row_id === "string" && input.row_id ? input.row_id : null;
+    if (id) {
+      const row = rowsNow().find((r) => r.id === id);
+      if (!row || !isRow(row)) return no("There is no such row on the route.", 404);
+    }
+    // The agent is not asked what the person has not said: with no adults in the brief nothing is sent and the rows are left as they are.
+    if (!(readBrief(kit) as Record<string, any> | null)?.adults) return no("Who's travelling? Tell me in the chat first.");
+    const found = await findRows(id ? [id] : null, ask, by, track);
+    if (id) {
+      const r = found[0];
+      return r.ok ? { body: { ok: true, status: r.status, how: r.how, ...(r.say && { say: r.say }) }, status: 200 } : no(r.say, r.code as 404);
+    }
+    if (!found.length) return { body: { ok: true, rows: [], said: "Nothing on the trip is still to book." }, status: 200 };
+    return { body: { ok: true, rows: found, said: "Looking now: the options show on the trip as they come in." }, status: 200 };
+  };
+
+  const snapshot = () => { const rows = rowsNow(); return new Map(rows.filter(isRow).map((r) => [r.id, currentDates(rows, r)])); };
+  const refindMoved: Finder["refindMoved"] = (before, by) => later((async () => {
+    if (!(readBrief(kit) as Record<string, any> | null)?.adults) return;
+    const rows = rowsNow();
+    const looked = !!setupFind();
+    const moved = rows.filter((r) => isRow(r) && !nothingToBook(r) && currentDates(rows, r) && before.get(r.id) !== currentDates(rows, r))
+      // Found for before (the setup's find ran, or the row had options): found again for its new dates.
+      .filter((r) => looked || kit.db.select({ id: candidates.id }).from(candidates).where(eq(candidates.row_id, r.id)).get())
+      // A row being searched, or with a choice, is left as it is.
+      .filter((r) => r.status === "todo" || r.status === "options" || r.status === "no_answer");
+    if (moved.length) await findRows(moved.map((r) => r.id), undefined, by);
+  })()).then(() => undefined);
+  const afterSetupSave: Finder["afterSetupSave"] = (wasDone) => {
+    if (wasDone || !setupStatus(kit).done || setupFind()) return;
+    recordAsk(kit, SETUP_FIND, { said: false, code_done: false }, now(), "app");
+    later((async () => {
+      const track: Promise<unknown>[] = [];
+      await find({}, "app", track);
+      await Promise.all(track);
+      const f = setupFind();
+      if (f) recordAsk(kit, SETUP_FIND, { ...f, code_done: true }, now(), "app");
+      await tellSetupFind();
+    })());
+  };
+  /** After a save that may close the setup or move rows: the setup's find when it closed it, else a find for the moved rows. */
+  const afterSave = (wasDone: boolean, before: Map<string, string>, by: string) => { if (wasDone) void refindMoved(before, by); else afterSetupSave(false); };
+  const finder: Finder = { find: (input, by) => find(input, by), snapshot, refindMoved, afterSetupSave, settled };
+  setFinder(kit, finder);
+
+  hono.post("/api/route/find", async (c) => {
+    const body = ((await readJson(c)) ?? {}) as Record<string, unknown>;
+    const r = await find({ row_id: body.row_id as string | undefined, ask: body.ask as string | undefined }, who((n) => c.req.header(n)).by);
+    return c.json(r.body, r.status as 200);
+  });
+  hono.post("/api/route/:id/find", async (c) => {
+    const body = ((await readJson(c)) ?? {}) as Record<string, unknown>;
+    const r = await find({ row_id: c.req.param("id"), ask: body.ask as string | undefined }, who((n) => c.req.header(n)).by);
+    return c.json(r.body, r.status as 200);
   });
 
-  // The agent's options for one row (add_candidates with row_id). Options for dates the row no longer has are kept, stale.
+  // A find-options (or find-stays) job's options for one row (add_candidates with row_id). Options come only from a find: a row
+  // with no find out is refused. A find's late answer, for dates the row no longer has, is kept, stale.
   hono.post("/api/route/:id/candidates", async (c) => {
     const body = (await readJson(c)) as Record<string, any> | null;
     const { rows, row } = rowOf(c.req.param("id"));
     if (!row) return c.json(no("There is no such row on the route.", 404).body, 404);
     if (!body || typeof body.for_dates !== "string" || !Array.isArray(body.items)) return c.json(no("Send {row_id, for_dates, items} as JSON; for_dates exactly as the request gave it.", 400).body, 400);
     const by = who((n) => c.req.header(n)).by;
-    const stale = body.for_dates !== currentDates(rows, row);
-    // Options with no Find out for the row (Butler filling the route itself) must be for the row's own dates. A Find's late
-    // answer, after the route moved, is kept as before: stale.
     const findOut = row.status === "searching" || row.status === "no_answer" || !!kit.db.select({ id: asksTable.id }).from(asksTable).where(eq(asksTable.key, `more:${row.id}`)).get();
-    if (stale && !findOut) return c.json(no(otherDatesSay(rows, row)).body, 409);
+    if (!findOut) return c.json(no(`Options for a row come from its find: call find { row_id: "${row.id}" } (with ask, their words), never add_candidates yourself.`).body, 409);
     const good: CandidateInput[] = [];
     for (const raw of body.items as unknown[]) {
       const p = SiteItem.safeParse(raw);
@@ -341,25 +517,10 @@ export function routeRoutes(hono: Hono<any>, kit: Kit, deps: RouteDeps = {}) {
       for (const k of Object.keys(item) as (keyof CandidateInput)[]) if (item[k] === undefined) delete item[k];
       good.push(item);
     }
-    const added = good.length;
-    const idsNow = () => (rowOptions(kit, rowsNow())[row.id] ?? []).map((o) => o.id).sort();
-    const idsBefore = idsNow();
-    if (added) await addRowOptions(kit, { model: deps.model }, { row_id: row.id, for_dates: body.for_dates, stale, items: good }, by);
-    // An empty answer is the agent reporting that it found nothing: the row leaves searching with the agent's note, and offers
-    // Find again. Items that were all dropped are not that (the agent did find something), so they change nothing.
-    const noneFound = !added && body.items.length === 0;
-    const status = added ? step(row, rows, { kind: "options_added", forDates: body.for_dates })
-      : noneFound ? step(row, rows, { kind: "none_found", forDates: body.for_dates }) : row.status;
-    const note = typeof body.note === "string" ? body.note.trim().slice(0, 300) : "";
-    if (status !== row.status) touch(row.id, { status, deadline_at: null, none_found: noneFound ? note : null, none_found_for: noneFound ? body.for_dates : null }, by);
-    else if (added && row.none_found != null) touch(row.id, { none_found: null, none_found_for: null }, by);
-    // Any answer for the row's dates ends a Find more's wait, now rather than at the deadline. An answer that brought nothing new
-    // (empty, or only the options already shown, merged into them) says so: "No more found".
-    if (!stale && dropAsk(kit, `more:${row.id}`)) {
-      const ids = idsNow();
-      if (JSON.stringify(ids) === JSON.stringify(idsBefore)) recordAsk(kit, `nomore:${row.id}`, ids, now(), by);
-    }
-    return c.json({ ok: true, added, dropped: body.items.length - added, stale, status });
+    const r = await answerRow(row.id, { for_dates: body.for_dates, items: good, sent: body.items.length, note: typeof body.note === "string" ? body.note : "" }, by, deps.model);
+    if (!r.ok) return c.json(no("There is no such row on the route.", 404).body, 404);
+    if (r.added && !r.stale) await tellSetupFind();
+    return c.json({ ok: true, added: r.added, dropped: body.items.length - r.added, stale: r.stale, status: r.status });
   });
 
   // row_dates { row_id? }: each row still to book with its dates, so Butler sends add_candidates for exactly those.
@@ -479,7 +640,7 @@ export function routeRoutes(hono: Hono<any>, kit: Kit, deps: RouteDeps = {}) {
       const i = rows.indexOf(row);
       dates = { from: rows[i - 1]?.place ?? null, to: rows[i + 1]?.place ?? null, booked: { depart_at: row.depart_at, arrive_at: row.arrive_at }, date: currentDates(rows, row) };
     }
-    const refusal = await ask("fix-clash", { row_id: row.id, ...dates });
+    const refusal = await ask_("fix-clash", { row_id: row.id, ...dates });
     if (refusal) return c.json(refusal.body, refusal.status as 502);
     return c.json({ ok: true, status: row.status });
   });
@@ -528,12 +689,14 @@ export function routeRoutes(hono: Hono<any>, kit: Kit, deps: RouteDeps = {}) {
     // A route set for a real trip ends the sample trip first: a sample stop must never be kept as one of its rows. A route
     // refused for its input alone leaves the samples as they are.
     if (!routeInputRefusal(body)) await clearSamples(hono, kit, c.req.header("x-flock-agent"), c.req.header("x-flock-user"));
+    const wasDone = setupStatus(kit).done, before = snapshot();
     const res = setRoute(kit, body, w.actor, w.by);
     if (res.ok) {
       driveLegs(kit);
       // The setup items this route fills: where (its stops), when (its dates), who (travellers, when sent).
       markSaved(kit, keysOf({ stops: route.stops, start: route.start, travellers: route.travellers }), known.keys, w.by);
       await pushAfterChange(kit, deps.push);
+      afterSave(wasDone, before, w.by);
     }
     return c.json(res, res.ok ? 200 : 400);
   });
@@ -541,8 +704,9 @@ export function routeRoutes(hono: Hono<any>, kit: Kit, deps: RouteDeps = {}) {
     const body = await readJson(c);
     if (!body || typeof body !== "object") return c.json({ ok: false, say: "Send the change as JSON." }, 400);
     const w = who((n) => c.req.header(n));
+    const wasDone = setupStatus(kit).done, before = snapshot();
     const res = changeRoute(kit, body, w.actor, w.by);
-    if (res.ok) await pushAfterChange(kit, deps.push);
+    if (res.ok) { await pushAfterChange(kit, deps.push); afterSave(wasDone, before, w.by); }
     return c.json(res, res.ok ? 200 : 400);
   });
   hono.get("/api/route/changes", (c) => c.json({ changes: changesSince(kit, c.req.query("since") ?? "") }));

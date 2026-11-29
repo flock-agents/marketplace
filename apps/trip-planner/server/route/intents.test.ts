@@ -10,6 +10,7 @@ import { seed } from "../db/seed";
 import { SETTINGS, PRIVATE_TABLES, SERVER_COLUMNS } from "../db/constants";
 import { routeRoutes } from "./routes";
 import { agentOps } from "../agentOps";
+import { answeringFinds } from "./test-find";
 import { setBrief } from "../search/brief";
 import type { RouteRow } from "./types";
 
@@ -25,7 +26,8 @@ const boot = async (clock = { now: new Date("2026-10-01T10:00:00Z") }) => {
     { schema, seed, settings: SETTINGS, privateTables: PRIVATE_TABLES, serverColumns: SERVER_COLUMNS, dbFile: ":memory:", appName: "T" });
   const sent: { name: string; payload: Record<string, unknown> }[] = [];
   routeRoutes(hono, kit, { intent: async (name, payload) => { sent.push({ name, payload }); return { ok: true }; }, now: () => clock.now });
-  const ops = agentOps(() => hono);
+  // A job's answer comes for a find: each add_candidates for a row opens one first (spec rev 3 §5).
+  const ops = answeringFinds(kit, agentOps(() => hono));
   const ctx = { platform: {} as any, agentId: "trip-agent", pressToken: null } as any;
   const send = (method: string, path: string, body?: unknown) =>
     hono.request(path, { method, headers: { "Content-Type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
@@ -39,7 +41,7 @@ const boot = async (clock = { now: new Date("2026-10-01T10:00:00Z") }) => {
   const status = async (id: string) => (await route()).rows.find((r) => r.id === id)!.status;
   let n = 0;
   const booking = (kind = "stay") => (kit.db.insert(schema.bookings).values({ kind, provider: "P", ref: `R${++n}`, key: `p:r${n}`, updated_by: "app" } as any).returning().get() as { id: string }).id;
-  return { kit, ops, ctx, send, route, sent, legs, stop, set, status, clock, booking };
+  return { kit, hono, ops, ctx, send, route, sent, legs, stop, set, status, clock, booking };
 };
 
 const train = (depart: string, arrive: string, price = 5000) => ({
@@ -55,7 +57,7 @@ describe("row buttons ask the agent", () => {
     const res = await t.send("POST", `/api/route/${t.legs[0].id}/find`);
     expect(res.status).toBe(200);
     expect(t.sent).toEqual([{ name: "find-options", payload: {
-      row_id: t.legs[0].id, from: "Home", to: "Budapest", date: "2026-10-28", travellers: { adults: 2, children_ages: [6] }, keep_nights: 3, currency: "INR", for_dates: "2026-10-28",
+      row_id: t.legs[0].id, from: "Home", to: "Budapest", date: "2026-10-28", travellers: { adults: 2, children_ages: [6] }, keep_nights: 3, currency: "INR", for_dates: "2026-10-28", likes: { brief: {} },
     } }]);
     expect(await t.status(t.legs[0].id)).toBe("searching");
     const row = t.kit.db.select().from(schema.route_rows).where(eq(schema.route_rows.id, t.legs[0].id)).get() as any;
@@ -125,7 +127,7 @@ describe("row buttons ask the agent", () => {
     t.set(t.legs[0].id, { status: "book" }); t.set(t.legs[1].id, { status: "done" });
     const bud = t.stop("Budapest");
     expect((await t.send("POST", `/api/route/${bud.id}/find`)).status).toBe(200);
-    expect(t.sent[0]).toEqual({ name: "find-stays", payload: { row_id: bud.id, place: "Budapest", check_in: "2026-10-28", check_out: "2026-10-31", currency: "INR", for_dates: "2026-10-28|3" } });
+    expect(t.sent[0]).toEqual({ name: "find-stays", payload: { row_id: bud.id, place: "Budapest", check_in: "2026-10-28", check_out: "2026-10-31", currency: "INR", for_dates: "2026-10-28|3", likes: { brief: {} } } });
     expect(await t.status(bud.id)).toBe("searching");
   });
 
@@ -162,20 +164,22 @@ describe("row buttons ask the agent", () => {
     expect(await t.status(leg.id)).toBe("done");
   });
 
-  it("add_candidates for the row's dates turns it to options; for old dates with no Find out it is refused (task 4b)", async () => {
+  it("rev 3: add_candidates for a row with no find out is refused, whatever its dates; a find's answer is taken, a late one stale", async () => {
     const t = await boot();
     const leg = t.legs[1];
-    const r = await t.ops.add_candidates({ row_id: leg.id, for_dates: "2026-10-30", items: [train("2026-10-30T09:00", "2026-10-30T16:00")] }, t.ctx) as any;
-    expect(r.code).toBe("APP_REFUSED");
-    expect(r.error).toContain("2026-10-31");
+    const raw = agentOps(() => t.hono);
+    for (const for_dates of ["2026-10-31", "2026-10-30"]) {
+      const r = await raw.add_candidates({ row_id: leg.id, for_dates, items: [train(`${for_dates}T09:00`, `${for_dates}T16:00`)] }, t.ctx) as any;
+      expect(r.code).toBe("APP_REFUSED");
+      expect(r.error).toContain("call find");
+    }
     expect(await t.status(leg.id)).toBe("todo");
     expect((await t.route()).options[leg.id] ?? []).toEqual([]);
     // A Find's answer for the dates it was sent with is kept, stale, once the row's dates are others.
     t.kit.sqlite.prepare("UPDATE route_rows SET status = 'searching' WHERE id = ?").run(leg.id);
-    await t.ops.add_candidates({ row_id: leg.id, for_dates: "2026-10-30", items: [train("2026-10-30T09:00", "2026-10-30T16:00")] }, t.ctx);
+    await raw.add_candidates({ row_id: leg.id, for_dates: "2026-10-30", items: [train("2026-10-30T09:00", "2026-10-30T16:00")] }, t.ctx);
     expect((await t.route()).options[leg.id].map((o) => o.stale)).toEqual([true]);
-    t.kit.sqlite.prepare("UPDATE route_rows SET status = 'todo' WHERE id = ?").run(leg.id);
-    await t.ops.add_candidates({ row_id: leg.id, for_dates: "2026-10-31", items: [train("2026-10-31T09:00", "2026-10-31T16:00")] }, t.ctx);
+    await raw.add_candidates({ row_id: leg.id, for_dates: "2026-10-31", items: [train("2026-10-31T09:00", "2026-10-31T16:00")] }, t.ctx);
     expect(await t.status(leg.id)).toBe("options");
     expect((await t.route()).options[leg.id].map((o) => o.stale)).toEqual([true, false]);
   });

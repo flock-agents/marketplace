@@ -9,6 +9,8 @@ import { suggestActivities, addActivitySuggestions, SuggestionsInput, type Activ
 import { swapStaysUnplaced } from "../days/ideas";
 import { dropAsk } from "../asks";
 import { keysOf, markSaved, parseKnown } from "../setup/items";
+import { setupStatus } from "../setup/status";
+import { finderOf } from "../route/find";
 
 /** What the search lane is given: each optional so a test (or an older Flock) can leave it out. */
 export interface SearchDeps {
@@ -41,6 +43,7 @@ export function mountBriefRoutes(hono: Hono<any>, kit: Kit, deps: SearchDeps = {
     const known = parseKnown((body as Record<string, unknown>).known);
     if (!known.ok) return c.json(known, 400);
     const before = readBrief(kit);
+    const finder = finderOf(kit), wasDone = setupStatus(kit).done, rowsBefore = finder?.snapshot();
     const res = setBrief(kit, body, by((n) => c.req.header(n)));
     if (res.ok) {
       driveLegs(kit);
@@ -53,6 +56,8 @@ export function mountBriefRoutes(hono: Hono<any>, kit: Kit, deps: SearchDeps = {
       }
       // Points for the app's own distances (the place, what to stay near, the things to do); never holds up the save.
       pinTrip(kit, deps.geocode, after).catch((e) => console.error("[search] pinning the trip failed:", e));
+      // The save that closes the setup finds for the whole trip, once; after the setup, a save that moved rows finds them again.
+      if (finder && rowsBefore) { if (wasDone) void finder.refindMoved(rowsBefore, by((n) => c.req.header(n))); else finder.afterSetupSave(false); }
     }
     return c.json(res, res.ok ? 200 : !res.ok && res.code === "OTHER_TRIP" ? 409 : 400);
   });

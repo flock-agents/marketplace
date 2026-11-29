@@ -14,7 +14,7 @@ describe("the trip's setup in the manifest", () => {
   it("declares status, the trip-setup skill, apply_setup as its read, and its tools", () => {
     expect(setup).toEqual({
       status: "status", skill: "trip-setup", read: "apply_setup",
-      tools: ["status", "set_brief", "set_route", "set_trip_name", "add_booking", "setup_confirm", "setup_skip", "get_route", "row_dates", "add_candidates"],
+      tools: ["status", "set_brief", "set_route", "set_trip_name", "add_booking", "setup_confirm", "setup_skip", "get_route", "row_dates", "find"],
     });
   });
   it("every operation it names is declared, and answered by the app", () => {
@@ -95,9 +95,11 @@ describe("the trip-setup skill", () => {
     expect(skill).toContain("No passport or visa question unless the trip is abroad");
     expect(skill).toContain("Never ask the trip's name");
   });
-  it("fills the route from row_dates with the row's own for_dates, never dates of its own", () => {
-    expect(skill).toContain("row_dates");
-    expect(skill).toContain("add_candidates");
-    expect(skill).toContain("for_dates exactly as row_dates gives it");
+  it("rev 3: the app finds the trip's options itself; Butler calls find with ask for a row, never shows the search tool's options", () => {
+    expect(skill).toContain("the app finds options for every leg and stay still to book by itself");
+    expect(skill).toContain("call `find { row_id, ask }` with `ask` their\nown words");
+    expect(skill).toContain("Never show options straight from\nFlock's search tool: that tool is for questions not about the trip's rows");
+    expect(skill).not.toContain("add_candidates");
+    expect(skill).not.toContain("act_now");
   });
 });

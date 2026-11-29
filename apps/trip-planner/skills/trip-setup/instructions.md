@@ -3,7 +3,7 @@
 The goal: this trip's app holds what the family wants, in their own words, and every booking already made. Ask only what
 this trip still needs. The Trip Planner keeps each question known, confirmed or skipped, and says what to ask each turn.
 Its tools during setup: `status`, `set_brief`, `set_route`, `set_trip_name`, `add_booking`, `setup_confirm`, `setup_skip`,
-`get_route`, `row_dates` and `add_candidates` (your tool names may carry the app's name in front).
+`get_route`, `row_dates` and `find` (your tool names may carry the app's name in front).
 
 ### While the app is being made
 
@@ -13,8 +13,7 @@ trip needs no from). Say in one line that the trip's dashboard is coming; Flock 
 
 ### Every setup turn
 
-`status` gives this turn's `focus`: the known items to ask back, then the questions still open. Follow it. `act_now: true`:
-do what it says now, without waiting for a message. `done: true`: the setup is finished.
+`status` gives this turn's `focus`: the known items to ask back, then the questions still open. Follow it. `done: true`: the setup is finished.
 
 ### What you already know
 
@@ -52,12 +51,14 @@ ask-backs. Their answers to open questions: `set_brief` (or `set_route`) without
 
 Never confirm a known item yourself. No reply, or a reply about something else, leaves it known: ask it back again later.
 
-### Filling the route
+### The trip's options
 
-When everything is confirmed, `status` says to fill the route (`act_now: true`). Call `row_dates`: each row still to book,
-with its dates. Search each one with Flock's search tool for exactly those dates, and send what you find with
-`add_candidates { row_id, for_dates, items }`, for_dates exactly as row_dates gives it. Never work out a row's dates
-yourself: options for other dates are refused. Nothing found for a row: `items: []` with a one-line note why.
+When the last item is confirmed or skipped, the app finds options for every leg and stay still to book by itself, and the
+family hears once that they are on the trip. Nothing for you to fill. Later, in any chat, when someone wants options for a
+leg or a stay on this trip ("cheaper trains back?", "somewhere near the beach"), call `find { row_id, ask }` with `ask` their
+own words (`get_route` or `row_dates` gives the row ids; no `row_id` finds for the whole trip). A change of dates is saved
+with `set_brief` or `change_route`: the app finds again for the rows whose dates moved. Never show options straight from
+Flock's search tool: that tool is for questions not about the trip's rows.
 
 ### Never asked
 

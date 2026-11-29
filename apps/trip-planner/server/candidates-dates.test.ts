@@ -1,6 +1,5 @@
-// Butler fills a route row itself (task 4b, owner 2026-11-29): add_candidates with no Find job is taken when its for_dates
-// are the row's own, and refused naming the row's dates when not. row_dates gives each unbooked row's dates, so Butler never
-// works them out.
+// Task 4b let Butler fill a route row itself with add_candidates; rev 3 (2026-11-29) removed that: a row's options come only
+// from its find (route/find.ts). row_dates stays a read: each unbooked row's dates.
 import { describe, it, expect } from "bun:test";
 import { mkdtempSync } from "fs";
 import { join } from "path";
@@ -32,30 +31,18 @@ const train = (dep: string, arr: string) => ({ kind: "train", name: "Mysuru Expr
   trip: { number: "16021", carrier: "IR", from: "SBC", to: "MYS", depart_at: dep, arrive_at: arr, stops: 0, duration_min: 270 } });
 const stay = { kind: "stay", name: "Coffee Estate Homestay", offer: { url: "https://www.airbnb.com/rooms/1", price_total: 15600, site: "airbnb" } };
 
-describe("add_candidates from Butler, with no Find job", () => {
-  it("the row's own dates: the options are saved on the row", async () => {
+describe("add_candidates from Butler, with no Find job (rev 3: removed)", () => {
+  it("refused for the row's own dates and for others alike: a row's options come from its find; nothing saved", async () => {
     const t = await boot();
-    const r = await t.ops.add_candidates({ row_id: t.legOut.id, for_dates: "2027-01-15", items: [train("2027-01-15T06:00", "2027-01-15T10:30")] }, t.ctx) as any;
-    expect(r.ok).toBe(true);
-    expect(r.added).toBe(1);
-    const s = await t.ops.add_candidates({ row_id: t.stay.id, for_dates: "2027-01-15|3", items: [stay] }, t.ctx) as any;
-    expect(s.added).toBe(1);
+    for (const [row, for_dates, item] of [[t.legOut.id, "2027-01-15", train("2027-01-15T06:00", "2027-01-15T10:30")], [t.stay.id, "2027-01-15|3", stay], [t.stay.id, "2027-01-14|2", stay]] as const) {
+      const r = await t.ops.add_candidates({ row_id: row, for_dates, items: [item] }, t.ctx) as any;
+      expect(r.code).toBe("APP_REFUSED");
+      expect(r.error).toContain("call find");
+    }
     const { rows, options } = await t.route();
-    expect(rows.find((x) => x.id === t.legOut.id)!.status).toBe("options");
-    expect(options[t.legOut.id].map((o) => o.stale)).toEqual([false]);
-    expect(options[t.stay.id].map((o) => o.stale)).toEqual([false]);
-  });
-
-  it("other dates: refused, the line naming the row's dates, and nothing saved", async () => {
-    const t = await boot();
-    const leg = await t.ops.add_candidates({ row_id: t.legOut.id, for_dates: "2027-01-14", items: [train("2027-01-14T06:00", "2027-01-14T10:30")] }, t.ctx) as any;
-    expect(leg.code).toBe("APP_REFUSED");
-    expect(leg.error).toContain("2027-01-15");
-    const st = await t.ops.add_candidates({ row_id: t.stay.id, for_dates: "2027-01-14|2", items: [stay] }, t.ctx) as any;
-    expect(st.code).toBe("APP_REFUSED");
-    expect(st.error).toContain("2027-01-15");
-    expect(st.error).toContain("2027-01-18");
-    expect((await t.route()).options[t.legOut.id] ?? []).toEqual([]);
+    expect(rows.find((x) => x.id === t.legOut.id)!.status).toBe("todo");
+    expect(options[t.legOut.id] ?? []).toEqual([]);
+    expect(options[t.stay.id] ?? []).toEqual([]);
   });
 });
 

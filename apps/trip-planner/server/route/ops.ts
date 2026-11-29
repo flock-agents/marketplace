@@ -23,6 +23,7 @@ export const ROUTE_ROUTES: Record<string, Route> = {
   },
   changes_since: (p) => ({ method: "GET", path: `/api/route/changes?since=${encodeURIComponent(typeof p.at === "string" ? p.at : "")}` }),
   get_route: () => ({ method: "GET", path: "/api/route" }),
+  find: (p) => ({ method: "POST", path: "/api/route/find", body: { ...(typeof p.row_id === "string" && p.row_id && { row_id: p.row_id }), ...(typeof p.ask === "string" && { ask: p.ask }) } }),
   row_dates: (p) => ({ method: "GET", path: `/api/route/dates${typeof p.row_id === "string" && p.row_id ? `?row_id=${encodeURIComponent(p.row_id)}` : ""}` }),
 };
 

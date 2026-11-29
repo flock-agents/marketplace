@@ -51,7 +51,15 @@ void fillPhotos(kit);
 void revalidatePhotos(kit).then((n) => { if (n) console.log(`[trip-planner] re-checked ${n} looked-up photo(s)`); }).catch(() => {});
 // Operator logos for the route's options, looked up once per operator and kept beside the photo cache.
 const logos = operatorLogos(join(kit.ctx.dataDir, "cache", "operators.json"));
-routeRoutes(flock.hono, kit, { photos, logos, country: (q) => geo.country!(q), intent: searchDeps.intent, now: searchDeps.now, model: searchDeps.model, push });
+// find's own search (platform.search, Flock Task 8): read at each call, so an older Flock without it answers "no search" and the
+// row goes to the agent's job; and what it gathers of the family's likes (household facts, a short memory search).
+const platform = flock.platform as unknown as { search?: (kind: string, body: unknown) => Promise<unknown>; household?: { get(): Promise<unknown> }; memory: { search(q: string, o: unknown): Promise<unknown> } };
+routeRoutes(flock.hono, kit, {
+  photos, logos, country: (q) => geo.country!(q), intent: searchDeps.intent, now: searchDeps.now, model: searchDeps.model, push,
+  search: async (kind, body) => (typeof platform.search === "function" ? platform.search(kind, body) : { ok: false, code: "no_search", message: "this Flock has no search for apps" }),
+  household: async () => (platform.household ? platform.household.get() : { ok: false, reason: "no household" }),
+  memory: (q, o) => platform.memory.search(q, o),
+});
 daysRoutes(flock.hono, kit, { photos, intent: searchDeps.intent, geocode: searchDeps.geocode, push });
 // The trip's own setup (agentInterface.setup): status, and the person's yes or skip.
 setupRoutes(flock.hono, kit, { model: searchDeps.model, now: searchDeps.now });

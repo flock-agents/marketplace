@@ -7,6 +7,7 @@ import { setupStatus } from "./status";
 import { confirmKeys, skipKey } from "./items";
 import { who } from "../route/routes";
 import { applySetup, type SetupModel } from "./apply";
+import { finderOf } from "../route/find";
 
 export const SETUP_ROUTES: Record<string, Route> = {
   status: (p) => ({ method: "POST", path: "/api/setup/status", body: p }),
@@ -24,12 +25,19 @@ export type SetupDeps = { model?: SetupModel; now?: () => Date };
 export function setupRoutes(hono: Hono<any>, kit: Kit, deps: SetupDeps = {}) {
   // status { person? }: the same for everyone on the trip.
   hono.post("/api/setup/status", (c) => c.json(setupStatus(kit)));
+  // The save that closes the setup (its last needed item confirmed or skipped) finds for the whole trip, once (spec rev 3 §4).
+  const wasDone = () => setupStatus(kit).done;
+  const closed = (was: boolean) => finderOf(kit)?.afterSetupSave(was);
   hono.post("/api/setup/confirm", async (c) => {
+    const was = wasDone();
     const res = confirmKeys(kit, (await readJson(c)).keys, who((n) => c.req.header(n)).by);
+    if (res.ok) closed(was);
     return c.json(res, res.ok ? 200 : 400);
   });
   hono.post("/api/setup/skip", async (c) => {
+    const was = wasDone();
     const res = skipKey(kit, (await readJson(c)).key, who((n) => c.req.header(n)).by);
+    if (res.ok) closed(was);
     return c.json(res, res.ok ? 200 : 400);
   });
   // apply_setup { transcript }: the setup chat read for answers not saved yet; the person's own words, so confirmed.
@@ -37,7 +45,9 @@ export function setupRoutes(hono: Hono<any>, kit: Kit, deps: SetupDeps = {}) {
     const headers: Record<string, string> = {};
     for (const h of ["x-flock-agent", "x-flock-user"]) { const v = c.req.header(h); if (v) headers[h] = v; }
     const today = (deps.now ?? (() => new Date()))().toISOString().slice(0, 10);
+    const was = wasDone();
     const res = await applySetup(hono, kit, deps.model, await readJson(c), headers, today);
+    if (res.ok) closed(was);
     return c.json(res, res.ok ? 200 : 400);
   });
 }

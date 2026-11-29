@@ -1,0 +1,184 @@
+// find { row_id?, ask? } (spec rev 3 §3): the app finds a leg's or a stay's options in its own code. A flight leg or a stay is
+// one platform search (flights / hotels) and ONE model call (task "rank") that picks the options fitting this family from what
+// the app gathers of them (the brief, the household facts, a short memory search) and the person's words (`ask`). Prices only
+// ever come from the search; the model gives each pick's id and why. A train leg has no search: the find-options job, as before.
+// Pure over its inputs (the kit and the platform are the caller's): routes.ts runs the rows.
+import type { Kit } from "@flock/app-kit";
+import { readBrief } from "../search/brief";
+import { candidatesFrom, flightsQuery, hotelsQuery, type FlightsQuery, type HotelsQuery } from "../search/sdk-adapter";
+import { toIata } from "../search/iata";
+import type { CandidateInput } from "../search/types";
+
+/** platform.search(kind, body) as the app is given it (Flock Task 8): `{ ok, data } | { ok: false, code, message }`. */
+export type SearchCall = (kind: "flights" | "hotels", body: Record<string, unknown>) => Promise<unknown>;
+/** platform.household.get and platform.memory.search, as far as `find` reads them. Each optional; a failure is skipped. */
+export type LikesDeps = {
+  household?: () => Promise<unknown>;
+  memory?: (query: string, opts: { any: boolean; limit: number }) => Promise<unknown>;
+};
+type ModelLike = { json?: (req: any) => Promise<any> };
+
+/** What the app knows the family likes: sent to the model call (and to a find-options job). */
+export type Likes = { brief: Record<string, unknown>; people?: Record<string, unknown>[]; memory?: string[] };
+
+export const LIKES_QUERY = "trip travel holiday likes";
+const MEMORY_LIMIT = 5;
+/** How many options the model is shown, and how many it may pick. */
+const SHOWN_TO_MODEL = 25;
+export const PICKS = 5;
+const WHY_MAX = 160;
+
+const unwrap = (r: unknown): { ok: boolean; data?: any; code?: string; message?: string } => {
+  if (!r || typeof r !== "object") return { ok: false, message: "no answer" };
+  const x = r as Record<string, any>;
+  if (x.ok === true) return { ok: true, data: x.data };
+  return { ok: false, code: x.code ?? x.reason, message: x.message ?? x.reason };
+};
+
+const PERSON_FIELDS = ["name", "nicknames", "age", "birthday", "born", "relation", "role"];
+
+/** The brief's likes, the household's people (names, ages) and up to five memory facts about the family's travel. A read that
+ *  fails is left out, never the find. */
+export async function gatherLikes(kit: Pick<Kit, "db">, deps: LikesDeps): Promise<Likes> {
+  const b = (readBrief(kit) ?? {}) as Record<string, any>;
+  const brief: Record<string, unknown> = {};
+  for (const k of ["must_haves", "must_dos", "stay_kinds", "stay_budget_per_night", "flight_budget_per_person", "near"]) {
+    const v = b[k];
+    if (v != null && !(Array.isArray(v) && !v.length)) brief[k] = v;
+  }
+  const out: Likes = { brief };
+  try {
+    const r = unwrap(await deps.household?.());
+    const h = r.ok ? (r.data?.household ?? r.data) : null;
+    const people = Array.isArray(h?.["household.people"]) ? h["household.people"] : Array.isArray(h?.people) ? h.people : null;
+    if (people) {
+      out.people = people.filter((p: unknown) => p && typeof p === "object").map((p: Record<string, unknown>) =>
+        Object.fromEntries(PERSON_FIELDS.filter((f) => p[f] != null).map((f) => [f, p[f]]))).filter((p: Record<string, unknown>) => Object.keys(p).length);
+    }
+  } catch { /* skipped */ }
+  try {
+    const r = unwrap(await deps.memory?.(LIKES_QUERY, { any: true, limit: MEMORY_LIMIT }));
+    const facts = r.ok && Array.isArray(r.data?.facts) ? (r.data.facts as unknown[]).filter((f): f is string => typeof f === "string") : [];
+    if (facts.length) out.memory = facts.slice(0, MEMORY_LIMIT);
+  } catch { /* skipped */ }
+  return out;
+}
+
+/** The row a find is for, as the code works it out (the same values the find-options job is sent). */
+export type LegFind = { kind: "leg"; row_id: string; from: string; to: string; date: string; travellers: { adults: number; children_ages: number[] }; keep_nights: number | null; currency: string; for_dates: string };
+export type StayFind = { kind: "stay"; row_id: string; place: string; check_in: string; check_out: string; travellers: { adults: number; children_ages: number[] }; near?: string; currency: string; for_dates: string };
+
+/** The search body for the row: flights between the two places' airports on the leg's day, or hotels for the stay's nights. */
+export function queryFor(r: LegFind | StayFind): { kind: "flights"; query: FlightsQuery } | { kind: "hotels"; query: HotelsQuery } {
+  const currency = r.currency as "INR";
+  if (r.kind === "stay") return { kind: "hotels", query: hotelsQuery({ place: r.place, check_in: r.check_in, check_out: r.check_out, adults: r.travellers.adults, children_ages: r.travellers.children_ages, currency }) };
+  return { kind: "flights", query: flightsQuery({ from: toIata(r.from), to: toIata(r.to), date: r.date, adults: r.travellers.adults, children: r.travellers.children_ages.length, currency }) };
+}
+
+/** Said when this Flock gives the app no search (an older Flock, or one that refuses it). */
+export const NO_SEARCH = "Search is not available on this Flock.";
+/** The search answers that mean there is no search here: the row goes to the agent's job instead. */
+export const NO_SEARCH_CODES = ["no_search", "unavailable", "not_declared"];
+
+/** One search for the row: its options as candidates (each priced by the search, in the search's currency), or why none. */
+export async function searchRow(search: SearchCall | undefined, r: LegFind | StayFind): Promise<{ ok: true; items: CandidateInput[] } | { ok: false; why: string; code: string }> {
+  const q = queryFor(r);
+  if (!search) return { ok: false, why: NO_SEARCH, code: "no_search" };
+  let res;
+  try { res = unwrap(await search(q.kind, q.query as unknown as Record<string, unknown>)); } catch (e) { res = { ok: false, message: e instanceof Error ? e.message : String(e) }; }
+  if (!res.ok) return { ok: false, code: String(res.code ?? "error"), why: res.code === "unavailable" || res.code === "not_declared" ? NO_SEARCH : `The ${q.kind === "hotels" ? "stay" : "flight"} search failed${res.code ? ` (${res.code})` : ""}.` };
+  const items = candidatesFrom(q.kind, res.data, q.query).map((c) => ({ ...c, offer: { ...c.offer, currency: r.currency } }));
+  return { ok: true, items };
+}
+
+/** The options as the model is shown them: one per option (a stay's sellers folded), never a link. */
+type Shown = { id: string; key: string; summary: Record<string, unknown> };
+const keyOf = (c: CandidateInput) => (c.kind === "stay" ? `stay:${c.name.toLowerCase()}` : `${c.kind}:${c.name.toLowerCase()}:${c.trip?.depart_at ?? ""}`);
+function shownOf(items: CandidateInput[]): Shown[] {
+  const by = new Map<string, CandidateInput[]>();
+  for (const c of items) { const k = keyOf(c); by.set(k, [...(by.get(k) ?? []), c]); }
+  const groups = [...by.entries()].sort(([, a], [, b]) => Math.min(...a.map((x) => x.offer.price_total)) - Math.min(...b.map((x) => x.offer.price_total))).slice(0, SHOWN_TO_MODEL);
+  return groups.map(([key, cs], i) => {
+    const c = cs[0];
+    const price = Math.min(...cs.map((x) => x.offer.price_total));
+    const summary: Record<string, unknown> = { name: c.name, price_total: price, currency: c.offer.currency };
+    if (c.kind === "stay") {
+      if (c.rating_tier) summary.rating = c.rating_tier;
+      if (c.property_type) summary.type = c.property_type;
+      if (cs.some((x) => x.offer.cancellation)) summary.free_cancellation = true;
+      summary.sellers = [...new Set(cs.map((x) => x.offer.site))];
+    } else if (c.trip) {
+      Object.assign(summary, { carrier: c.trip.carrier, depart_at: c.trip.depart_at, arrive_at: c.trip.arrive_at, stops: c.trip.stops, duration_min: c.trip.duration_min });
+    }
+    return { id: `o${i + 1}`, key, summary };
+  });
+}
+
+export const FIND_RANK_SYSTEM = [
+  "You pick the options that fit one family best, for one leg or one stay of their trip.",
+  "You are given the row (where and when), the options a search found, what the family likes (their brief, the people going with their ages, and what is remembered about how they travel), and what they asked for now (ask, their own words; it outranks the rest).",
+  `Pick up to ${PICKS} options, best first. For each: its id, and why: one plain line a parent would read, naming what fits them.`,
+  "Use only what is given: never state a price, a time or a fact the options do not give, and never invent an option.",
+].join("\n");
+
+const RANK_SCHEMA = {
+  type: "object", required: ["picks"], additionalProperties: false,
+  properties: { picks: { type: "array", maxItems: PICKS, items: { type: "object", required: ["id", "why"], additionalProperties: false, properties: { id: { type: "string" }, why: { type: "string", maxLength: WHY_MAX } } } } },
+};
+
+/** The user content of the rank call: the row, the ask, the likes and the options. */
+export function rankInput(r: LegFind | StayFind, ask: string | undefined, likes: Likes, shown: Shown[]): string {
+  const row = r.kind === "stay"
+    ? { kind: "stay", place: r.place, check_in: r.check_in, check_out: r.check_out, travellers: r.travellers, ...(r.near && { near: r.near }) }
+    : { kind: "leg", from: r.from, to: r.to, date: r.date, travellers: r.travellers };
+  return JSON.stringify({ row, ...(ask && { ask }), likes, options: shown.map((s) => ({ id: s.id, ...s.summary })) });
+}
+
+/**
+ * The one model call: the search's options picked and ordered for this family, each with its why. Answers the items to save, in
+ * the pick order, and each item's why by its key. With no model, a failed call or no valid pick: every item, cheapest first, no why.
+ */
+export async function pickOptions(model: ModelLike | undefined, r: LegFind | StayFind, ask: string | undefined, likes: Likes, items: CandidateInput[]):
+  Promise<{ items: CandidateInput[]; why: Map<string, string>; ranked: boolean }> {
+  const shown = shownOf(items);
+  const all = () => ({ items: shown.flatMap((s) => items.filter((c) => keyOf(c) === s.key)).slice(0, 10 * 3), why: new Map<string, string>(), ranked: false });
+  if (!shown.length || typeof model?.json !== "function") return all();
+  let res: any;
+  try {
+    res = await model.json({ tier: "fast", task: "rank", purpose: "trip find: pick options", system: FIND_RANK_SYSTEM, user: rankInput(r, ask, likes, shown), schema: RANK_SCHEMA, maxTokens: 1200 });
+  } catch { res = null; }
+  const picks: { id: string; why: string }[] = res?.ok && Array.isArray(res.json?.picks) ? res.json.picks : [];
+  const why = new Map<string, string>();
+  const order: string[] = [];
+  for (const p of picks) {
+    const s = shown.find((x) => x.id === p?.id);
+    if (!s || order.includes(s.key)) continue;
+    order.push(s.key);
+    if (typeof p.why === "string" && p.why.trim()) why.set(s.key, p.why.trim().slice(0, WHY_MAX));
+    if (order.length >= PICKS) break;
+  }
+  if (!order.length) return all();
+  return { items: order.flatMap((k) => items.filter((c) => keyOf(c) === k)), why, ranked: true };
+}
+
+export { keyOf as findKeyOf };
+
+/** One row's find, as `find` answers it: started (by the app's search or the agent's job), or why not. */
+export type RowFound = { row_id: string; ok: true; status: string; how: "search" | "job"; say?: string } | { row_id: string; ok: false; say: string; code: number };
+
+/** The trip's finder (routes.ts makes it): the setup's routes and the brief's save reach it through `finderOf(kit)`. */
+export type Finder = {
+  /** find { row_id?, ask? }: the Find button and the op both. */
+  find(input: { row_id?: string; ask?: string }, by: string): Promise<{ status: number; body: Record<string, unknown> }>;
+  /** Each row's dates now, before a save that may move them. */
+  snapshot(): Map<string, string>;
+  /** After such a save: find again for the rows whose dates moved (booked rows kept). Runs in the background. */
+  refindMoved(before: Map<string, string>, by: string): Promise<void>;
+  /** After a setup save: when it closed the setup (`wasDone` false, done now), find for the whole trip, once. */
+  afterSetupSave(wasDone: boolean): void;
+  /** Resolves once every find started so far has landed (tests). */
+  settled(): Promise<void>;
+};
+const finders = new WeakMap<object, Finder>();
+export const setFinder = (kit: object, f: Finder) => { finders.set(kit, f); };
+export const finderOf = (kit: object): Finder | undefined => finders.get(kit);
