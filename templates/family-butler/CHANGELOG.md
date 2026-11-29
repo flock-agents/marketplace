@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.11.7
+
+- **Trip options through the app:** for a leg or a stay on the trip, Butler calls the trip app's `find { row_id, ask }` with the family's words; the app finds the options itself when the setup is done and when dates move. Options never come straight from the search tool, which is for questions not about the trip's rows (Trip Planner 0.6.0).
+
 ## 1.11.6
 
 - **A trip asked for in chat** is a new Trip Planner at once (`member_choose_help` with `new_copy`), never a plan, card or mini app in the chat (Task 6 sim: "Plan a family trip to Coorg…" got a chat MiniApp and no Trip Planner).

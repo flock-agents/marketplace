@@ -33,12 +33,12 @@ describe("a direct chat (Butler-first, 1.10.0)", () => {
 });
 
 describe("version", () => {
-  it("is 1.11.6 in the manifest, the changelog's newest entry and the catalog", () => {
-    expect(manifest.version).toBe("1.11.6");
-    expect(read("CHANGELOG.md")).toMatch(/^# Changelog\n\n## 1\.11\.6\n/);
+  it("is 1.11.7 in the manifest, the changelog's newest entry and the catalog", () => {
+    expect(manifest.version).toBe("1.11.7");
+    expect(read("CHANGELOG.md")).toMatch(/^# Changelog\n\n## 1\.11\.7\n/);
     const entry = catalog.items.find((i: any) => i.slug === "family-butler");
-    expect(entry.latestVersion).toBe("1.11.6");
-    expect(entry.latestTag).toBe("family-butler-v1.11.6");
+    expect(entry.latestVersion).toBe("1.11.7");
+    expect(entry.latestTag).toBe("family-butler-v1.11.7");
   });
 });
 
@@ -68,6 +68,12 @@ describe("trips from the calendar", () => {
     // Live: "Plan a family trip to Coorg …" in the Family group got a chat MiniApp block and no Trip Planner.
     expect(section).toContain("someone asks you to plan a trip");
     expect(section).toContain("never a plan, a card or a mini app in the chat instead");
+  });
+  it("1.11.7: a leg or stay's options come from the trip app's find with their words, never straight from the search tool", () => {
+    expect(section).toContain("`find { row_id, ask }`");
+    expect(section).toContain("`ask` their own words");
+    expect(section).toContain("Never show options straight from the search tool");
+    expect(section).not.toContain("add_candidates");
   });
   it("1.11.5: the way home ends the route at home, never a stop (Task 6 sim: a train back to Yelahanka became a stop)", () => {
     expect(section).toContain("end = home, where the way home arrives");
