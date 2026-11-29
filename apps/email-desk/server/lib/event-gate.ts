@@ -27,6 +27,18 @@ const LEAVES_FROM = /\b(?:[Dd]epart(?:s|ed|ing|ure)?|[Cc]heck(?:s|ed|ing)?[- ]?(
 const ADVICE_OR_COVER = /\b(?:must|carry|carrying|remember|advis(?:e|es|ed|ory)|opens?|covers?|coverage|insurance|insured|policy)\b/i;
 const NEVER_A_BOOKING = /\b(?:cancel(?:l?ed|s)?|cancellation\s+of|refund(?:ed|s)?)\b|\b(?:check[- ]?in|boarding|bag\s+drop)\b[^.;]{0,30}\bclos(?:es|ed|ing)\b/i;
 
+// A CANCELLED BOOKING (owner, 2026-11-29). A cancellation is never a booking (above), but it is news for the calendar: the
+// booked journey it names comes off. Only a cancellation that happened counts ("was cancelled", "has been cancelled",
+// "cancelled successfully"), never a policy ("free cancellation until", "if cancelled before", "cancellation fee", "can be
+// cancelled"). Which booking it cancels is the caller's to find (a PNR or reference it names, else the same day and route).
+const CANCELLED = /\b(?:was|were|has\s+been|have\s+been|had\s+been|is|got|been)\s+(?:\w+\s+){0,2}cancel(?:l)?ed\b|\bcancel(?:l)?ed\s+(?:successfully|as\s+(?:per|of))\b/i;
+const CANCELLATION_TERMS = /\b(?:if|can|could|may|unless|policy|fee|fees|charge|charges|free\s+cancellation|cancellation\s+(?:fee|charge|policy))\b/i;
+
+/** Does this fact's content say a booking was cancelled (see above)? */
+export function isTravelCancellation(content: string | null | undefined): boolean {
+  return !!content && CANCELLED.test(content) && !CANCELLATION_TERMS.test(content);
+}
+
 /** Does this fact's content show a booking (see above)? */
 export function isBookedTravel(content: string | null | undefined): boolean {
   if (!content) return false;

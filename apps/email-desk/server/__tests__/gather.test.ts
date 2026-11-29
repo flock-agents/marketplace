@@ -898,10 +898,10 @@ describe("the one-off booking re-read", () => {
     const memory = { memory: { extract: async () => ({ ok: true, data: { ok: true, processedItems: 1, failedItems: 0, deferredItems: 0 } }) } };
     await runFirstRead(fake({ mailbox: "family.home@gmail.com", inbox: [chat], lookback: [train], platformExtra: memory }).ctx, ACCOUNT, "family.home@gmail.com");
     db.run("INSERT INTO app_meta (key, value, updated_at) VALUES (?, ?, 1)", [bookingRereadKey(ACCOUNT), JSON.stringify({ at: 1, threads: 20 })]);
-    expect(REREAD_ROUND).toBe(2);
+    expect(REREAD_ROUND).toBe(3);
     expect(bookingRereadDone(db, ACCOUNT)).toBe(false);
     expect(prepareBookingReread(db, ACCOUNT)).toEqual(["t-train"]);
-    expect(JSON.parse((db.query("SELECT value FROM app_meta WHERE key = ?").get(bookingRereadKey(ACCOUNT)) as { value: string }).value).round).toBe(2);
+    expect(JSON.parse((db.query("SELECT value FROM app_meta WHERE key = ?").get(bookingRereadKey(ACCOUNT)) as { value: string }).value).round).toBe(3);
     expect(prepareBookingReread(db, ACCOUNT)).toBeNull();
   });
 

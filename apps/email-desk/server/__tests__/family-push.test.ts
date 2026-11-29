@@ -13,7 +13,7 @@
 import { describe, test, expect } from "bun:test";
 import {
   slugOf, referenceNumbersIn, refAnchor, factItem, planImport, emailLabel, FamilyPushBatch, titleFromContent, namingPrompt, parseNamings,
-  MAX_IMPORT_ITEMS, type HeldTask, type FlushDeps, type ImportPayload,
+  MAX_IMPORT_ITEMS, type HeldTask, type FlushDeps, type ImportPayload, bookingWords, type KnownBooking,
 } from "../family/push";
 import type { FamilyBlockWire } from "@flock/app-sdk";
 
@@ -478,5 +478,69 @@ describe("naming the run's items", () => {
     await b2.flush(f2.deps);
     expect(f2.calls[0]!.items[0]!.title).toBe("Meera has a dental appointment with Dr. Mehta on 27 November 2026 at 11:00");
     expect(f2.logs.join("\n")).toContain("family_push_naming_failed model down");
+  });
+});
+
+// Owner, 2026-11-29 (live 35871): a train cancelled and rebooked under another PNR, and a cancelled 3 Dec train, stayed on the
+// family's calendar. A cancellation fact is matched to a booking this app pushed and sent as that booking's item, cancelled.
+describe("cancelled bookings", () => {
+  const train = (pnr: string, date: string, route = "City A (CTA) to City B (CTB)") => fact({
+    content: `Asha has a confirmed train booking (PNR ${pnr}, train 06555) from ${route} on ${date}, departing 22:00.`,
+    entities: [{ name: "Asha", type: "person" }], dateRole: "travel", salience: 0.95,
+    when: { date, time: "22:00", tz: null, end: null, recurrence: null },
+  });
+  const cancel = (content: string, when: string | null, dateRole = "milestone") => fact({
+    content, entities: [], dateRole, salience: 0.6, when: when ? { date: when, time: null, tz: null, end: null, recurrence: null } : null,
+  });
+  const ok = (p: ImportPayload) => ({ ok: true as const, answer: { results: p.items.map((i) => ({ ref: i.ref, id: "e", result: (i as any).cancelled ? "cancelled" : "added" })) } });
+  const run = async (blocks: FamilyBlockWire[], known: KnownBooking[] = []) => {
+    const batch = new FamilyPushBatch({ ...CTX, sourceId: "ed-1", label: "Email" });
+    batch.addBlocks(blocks);
+    const sent: ImportPayload[] = [];
+    const remembered: KnownBooking[] = [];
+    const out = await batch.flush({
+      send: async (p) => { sent.push(p); return ok(p); }, publishTasks: async () => 0, log: () => {},
+      known, remember: (k) => { remembered.push(...k); },
+    });
+    return { sent, out, remembered };
+  };
+
+  test("a cancellation that names the PNR cancels that booking, under its ref and date, even when dated the day it was cancelled", async () => {
+    const booked = await run([wire("t-book", [train("1234567890", "2026-12-25")])]);
+    expect(booked.remembered.map((k) => [k.ref, k.date])).toEqual([["gmail-thread:t-book#2026-12-25", "2026-12-25"]]);
+    const { sent } = await run([wire("t-cancel", [cancel("Asha's train ticket against PNR Number 1234567890 was cancelled on 2026-11-26.", "2026-11-26")])], booked.remembered);
+    expect(sent).toHaveLength(1);
+    expect(sent[0]!.items).toEqual([expect.objectContaining({ ref: "gmail-thread:t-book#2026-12-25", date: "2026-12-25", cancelled: true, match: ["1234567890"], factIds: ["t-cancel-f0"] })]);
+  });
+
+  test("with no PNR, the journey's date and route match it (two shared station codes)", async () => {
+    const booked = await run([wire("t-book", [train("1234567890", "2026-12-03")])]);
+    const { sent } = await run([wire("t-cancel", [cancel("Asha's train ticket from City A (CTA) to City B (CTB) on 03 Dec 2026 has been cancelled.", "2026-12-03", "travel")])], booked.remembered);
+    expect(sent[0]!.items.map((i: any) => [i.ref, i.cancelled])).toEqual([["gmail-thread:t-book#2026-12-03", true]]);
+  });
+
+  test("a cancellation of something never booked here sends nothing; another day's or route's booking is not touched", async () => {
+    const booked = await run([wire("t-book", [train("1234567890", "2026-12-03")])]);
+    const none = await run([wire("t-cancel", [
+      cancel("Asha's train ticket (PNR 5555555555) was cancelled as per request.", null),
+      cancel("Asha's train ticket from City C (CTC) to City D (CTD) on 03 Dec 2026 has been cancelled.", "2026-12-03", "travel"),
+      cancel("Asha's train ticket from City A (CTA) to City B (CTB) on 04 Dec 2026 has been cancelled.", "2026-12-04", "travel"),
+    ])], booked.remembered);
+    expect(none.sent).toEqual([]);
+    expect(none.out.ok).toBeNull();
+  });
+
+  test("a booking and its cancellation in one run: the booking goes first, then its cancellation; a policy is no cancellation", async () => {
+    const { sent, remembered } = await run([
+      wire("t-book", [train("1234567890", "2026-12-25")]),
+      wire("t-cancel", [cancel("Asha's train ticket (PNR 1234567890) was cancelled successfully on 26 Nov 2026.", "2026-11-26"),
+        fact({ content: "Free cancellation is available if cancelled before 23 Dec 2026.", dateRole: "deadline", salience: 0.4, when: { date: "2026-12-23", time: null, tz: null, end: null, recurrence: null } })]),
+    ]);
+    expect(sent[0]!.items.map((i: any) => [i.ref, !!i.cancelled])).toEqual([["gmail-thread:t-book#2026-12-25", false], ["gmail-thread:t-book#2026-12-25", true]]);
+    expect(remembered.map((k) => k.ref)).toEqual(["gmail-thread:t-book#2026-12-25"]);
+  });
+
+  test("bookingWords: codes and numbers, not stop words", () => {
+    expect(bookingWords("PNR 1234567890, train 06555 SMVB TVCN SPL from (YPR) to (KCG), flight 6E-6404").sort()).toEqual(["#06555", "#6E6404", "KCG", "SMVB", "TVCN", "YPR"].sort());
   });
 });

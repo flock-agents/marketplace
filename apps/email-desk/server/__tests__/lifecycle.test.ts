@@ -710,20 +710,21 @@ describe("initialize: the one-off booking re-read", () => {
   });
 
   // Live 2026-11-29: a plain `booking-reread` flag was taken by the older copy during Flock's restart, before the update.
-  test("the flag names its round: booking-reread-2 runs round 2 over a round-1 mark; a plain booking-reread file does nothing", async () => {
-    expect(BOOKING_REREAD_FLAG).toBe("booking-reread-2");
+  test("the flag names its round: booking-reread-3 runs round 3 over a round-2 mark; an older round's flag does nothing", async () => {
+    expect(BOOKING_REREAD_FLAG).toBe("booking-reread-3");
     const dir = mkdtempSync(join(tmpdir(), "email-desk-reread-"));
     const p = box([[HOME, "family.home@gmail.com"]], dir);
     const { h } = hooks({}, p);
     read(HOME); lookbackFound(HOME);
-    db.run("INSERT INTO app_meta (key, value, updated_at) VALUES (?, ?, 1)", [bookingRereadKey(HOME), JSON.stringify({ at: 1, threads: 20 })]);
+    db.run("INSERT INTO app_meta (key, value, updated_at) VALUES (?, ?, 1)", [bookingRereadKey(HOME), JSON.stringify({ at: 1, threads: 20, round: 2 })]);
     writeFileSync(join(dir, "booking-reread"), "");
-    await h.initialize!({ reason: "onboarding", platform: p });
-    expect(JSON.parse((db.query("SELECT value FROM app_meta WHERE key = ?").get(bookingRereadKey(HOME)) as { value: string }).value).round).toBeUndefined();
     writeFileSync(join(dir, "booking-reread-2"), "");
     await h.initialize!({ reason: "onboarding", platform: p });
     expect(JSON.parse((db.query("SELECT value FROM app_meta WHERE key = ?").get(bookingRereadKey(HOME)) as { value: string }).value).round).toBe(2);
-    expect(existsSync(join(dir, "booking-reread-2"))).toBe(false);
+    writeFileSync(join(dir, "booking-reread-3"), "");
+    await h.initialize!({ reason: "onboarding", platform: p });
+    expect(JSON.parse((db.query("SELECT value FROM app_meta WHERE key = ?").get(bookingRereadKey(HOME)) as { value: string }).value).round).toBe(3);
+    expect(existsSync(join(dir, "booking-reread-3"))).toBe(false);
   });
 
   test("a db error preparing it is logged, never thrown out of initialize, and the flag stays", async () => {

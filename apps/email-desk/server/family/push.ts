@@ -25,7 +25,7 @@
 // THE MESSAGE-ID GAP. The contract's anchor is the mail's RFC Message-ID header. Gmail's print view carries none, so until a
 // read supplies it (FamilyBlockWire.ctx.messageId) the anchor is the Gmail thread id, `gmail-thread:<id>`: stable for the
 // same item from the same mailbox, not shared with another person's copy.
-import { qualifiesAsEvent } from "../lib/event-gate";
+import { isTravelCancellation, qualifiesAsEvent } from "../lib/event-gate";
 import { localDateAndTime } from "../lib/local-day";
 import type { ExtractedFactWire, ExtractedTaskWire, FamilyBlockWire, ImportItem, ImportPayload, ImportTodo } from "@flock/app-sdk";
 
@@ -64,6 +64,8 @@ export interface FamilyBlock {
   tasks: HeldTask[];
   /** When the mail was sent (ISO, with its zone): the latest of the mails folded into this block. Absent when no mail gave a date. */
   sentAt?: string;
+  /** The mail's cancelled bookings (event-gate isTravelCancellation), with their wiki ids: matched to the booking they cancel. */
+  cancels?: Array<{ fact: ExtractedFactWire; factIds: string[] }>;
 }
 /** One import item and what it came from: its facts' words and the start times they give (what the run names it from). */
 export interface PlannedItem {
@@ -361,6 +363,60 @@ export function emailLabel(firstName: string | null | undefined): string {
   return firstName?.trim() ? `${firstName.trim()}'s email` : "Email";
 }
 
+// --- Cancelled bookings ------------------------------------------------------------------------------------------------------
+// Owner, 2026-11-29: a train cancelled and rebooked under another PNR stayed on the family's calendar. A family fact that
+// says a booking was cancelled (isTravelCancellation) is matched to a booking this app pushed (the KnownBooking ledger, kept
+// by memory-extraction.ts, plus this run's items): by a PNR or reference it names; else, when it gives the journey's date, by
+// that date and the route (a shared train or flight number, or two shared station/airport codes). Each match goes to the
+// calendar as that booking's item with `cancelled: true`, under its ref, so Family Calendar takes the event off. A
+// cancellation that matches nothing this app pushed sends nothing.
+
+/** A booking this app pushed: what a cancellation is matched against. */
+export interface KnownBooking { ref: string; date: string; title: string; match: string[]; words: string[] }
+
+const CODE_STOP = new Set(["PNR", "SPL", "IRCTC", "GST", "INR", "THIRD", "SMS", "VRM", "AC", "UTC", "IST", "PM", "AM", "ID", "NO"]);
+/** A text's station/airport codes ("YPR", "KCG", "BLR") and train/flight numbers ("#06555", "#6E6404"). */
+export function bookingWords(text: string): string[] {
+  const out = new Set<string>();
+  for (const m of text.matchAll(/\b[A-Z]{3,4}\b/g)) if (!CODE_STOP.has(m[0])) out.add(m[0]);
+  for (const m of text.matchAll(/\b\d{5}\b/g)) out.add(`#${m[0]}`);
+  for (const m of text.matchAll(/\b(?:[A-Z][A-Z0-9]|[0-9][A-Z])[ -]?\d{3,4}\b/g)) out.add(`#${m[0].replace(/[ -]/g, "")}`);
+  return [...out];
+}
+
+export function knownBookingOf(item: ImportItem): KnownBooking {
+  return { ref: item.ref, date: item.date, title: item.title, match: [...item.match], words: bookingWords(`${item.title} ${item.notes ?? ""} ${item.match.join(" ")}`) };
+}
+
+const normId = (s: string) => s.replace(/[^A-Za-z0-9]/g, "").toUpperCase();
+
+/** The cancelled items for a run's cancellations: one per booking each one matches, under the booking's ref. Pure. */
+export function planCancellations(cancels: ReadonlyArray<{ fact: ExtractedFactWire; factIds: string[] }>, known: readonly KnownBooking[]): ImportItem[] {
+  const out = new Map<string, ImportItem>();
+  for (const c of cancels) {
+    const content = c.fact.content ?? "";
+    const ids = new Set(referenceNumbersIn(content).map(normId));
+    let hits = known.filter((k) => k.match.some((m) => ids.has(normId(m))));
+    const date = c.fact.when?.date;
+    if (hits.length === 0 && date) {
+      const words = new Set(bookingWords(content));
+      hits = known.filter((k) => {
+        if (k.date !== date) return false;
+        const shared = k.words.filter((w) => words.has(w));
+        return shared.some((w) => w.startsWith("#")) || shared.filter((w) => !w.startsWith("#")).length >= 2;
+      });
+    }
+    for (const k of hits) {
+      const had = out.get(k.ref);
+      if (had) { addFactIds(had, c.factIds); continue; }
+      const item = { ref: k.ref, kind: "event", title: k.title, date: k.date, match: k.match.slice(0, MAX_MATCH), notes: clip(content, MAX_NOTES), cancelled: true } as ImportItem & { cancelled: true };
+      addFactIds(item, c.factIds);
+      out.set(k.ref, item);
+    }
+  }
+  return [...out.values()];
+}
+
 // --- The run's batch ---------------------------------------------------------------------------------------------------------
 
 export type ImportCallResult = { ok: true; answer: unknown } | { ok: false; error: string };
@@ -376,6 +432,10 @@ export interface FlushDeps {
   /** Keeps the run's family facts for a later run when the import call itself failed (no answer, or one without results).
    *  The blocks it is handed carry no to-dos: those went on Home as always. Left out, nothing is kept. */
   hold?(blocks: FamilyBlock[]): void;
+  /** The bookings this app pushed before (the ledger cancellations are matched against). Left out: none. */
+  known?: readonly KnownBooking[];
+  /** The bookings the calendar took this run, for the ledger. */
+  remember?(pushed: KnownBooking[]): void;
 }
 export interface FlushOutcome {
   /** true: the app answered; false: the push failed and everything fell back; null: nothing to push. */
@@ -406,11 +466,11 @@ export class FamilyPushBatch {
   private readonly blocks = new Map<string, FamilyBlock>();
   constructor(private readonly opts: FamilyPushBatchOptions) {}
 
-  get isEmpty(): boolean { return [...this.blocks.values()].every((b) => b.facts.length === 0 && b.tasks.length === 0); }
+  get isEmpty(): boolean { return [...this.blocks.values()].every((b) => b.facts.length === 0 && b.tasks.length === 0 && !(b.cancels?.length)); }
 
-  /** A fact the push may carry: marked family, and an item by the Calendar Desk gate. */
+  /** A fact the push may carry as an item: marked family, and an item by the Calendar Desk gate. A cancellation never is. */
   takesFact(fact: ExtractedFactWire): boolean {
-    return fact.audience === "family" && factItem(fact, this.opts) !== null;
+    return fact.audience === "family" && !isTravelCancellation(fact.content) && factItem(fact, this.opts) !== null;
   }
 
   /** Takes memory.extract's family blocks. A mail met twice in a run is one block; its facts and to-dos once each. */
@@ -428,6 +488,12 @@ export class FamilyPushBatch {
       if (Number.isFinite(sent) && (!b.sentAt || sent > Date.parse(b.sentAt))) b.sentAt = new Date(sent).toISOString();
       (w.facts ?? []).forEach((f, i) => {
         const id = typeof w.factIds?.[i] === "string" ? w.factIds[i]! : null;
+        if (f.audience === "family" && isTravelCancellation(f.content)) {
+          const list = (b!.cancels ??= []);
+          const had = list.find((x) => x.fact.content === f.content);
+          if (had) { if (id && !had.factIds.includes(id)) had.factIds.push(id); } else list.push({ fact: f, factIds: id ? [id] : [] });
+          return;
+        }
         if (!this.takesFact(f)) return;
         const at = b!.facts.findIndex((x) => x.content === f.content);
         if (at >= 0) { if (id && !b!.factIds![at]!.includes(id)) b!.factIds![at]!.push(id); return; }
@@ -462,6 +528,11 @@ export class FamilyPushBatch {
         b.facts.push(f);
         b.factIds!.push([...ids]);
       });
+      for (const c of h.cancels ?? []) {
+        const list = (b.cancels ??= []);
+        const had = list.find((x) => x.fact.content === c.fact.content);
+        if (had) { for (const id of c.factIds) if (!had.factIds.includes(id)) had.factIds.push(id); } else list.push({ fact: c.fact, factIds: [...c.factIds] });
+      }
       for (const t of h.tasks ?? []) {
         if (!b.tasks.some((x) => x.task.title === t.task.title && x.task.due === t.task.due)) b.tasks.push(t);
       }
@@ -489,6 +560,12 @@ export class FamilyPushBatch {
       } catch (e: any) { deps.log("family_push_naming_failed", e?.message ?? String(e)); }
     }
 
+    // The run's cancellations, after its bookings (the calendar takes a booking first, then its cancellation).
+    const known = [...(deps.known ?? []), ...planned.map((p) => knownBookingOf(p.item))];
+    const cancelled = planCancellations([...this.blocks.values()].flatMap((b) => b.cancels ?? []), known);
+    if (cancelled.length) deps.log("family_push_cancels", `${cancelled.length} booking(s) cancelled: ${cancelled.map((c) => c.ref).join(", ")}`);
+    planned.push(...cancelled.map((item): PlannedItem => ({ item, tasks: [], facts: [], times: [] })));
+
     // Within the op's limits: the soonest first; what does not fit falls back.
     const bySoonest = [...planned].sort((a, b) => (a.item.date < b.item.date ? -1 : a.item.date > b.item.date ? 1 : 0));
     const chosen = new Set<PlannedItem>();
@@ -515,7 +592,7 @@ export class FamilyPushBatch {
         back.push(...send);
         // The call never reached the calendar: its facts are kept for a later run (their to-dos go on Home now, below).
         if (deps.hold) {
-          const facts = this.heldBlocks().map((b) => ({ ...b, tasks: [] })).filter((b) => b.facts.length > 0);
+          const facts = this.heldBlocks().map((b) => ({ ...b, tasks: [] })).filter((b) => b.facts.length > 0 || (b.cancels?.length ?? 0) > 0);
           if (facts.length > 0) { deps.hold(facts); out.held = facts.length; }
         }
       } else {
@@ -547,6 +624,8 @@ export class FamilyPushBatch {
           else out.pushedRefs.push(p.item.ref);
         }
         deps.log("family_pushed", `sent=${send.length} refused=${refused.size}`);
+        const took = send.filter((p) => !refused.has(p.item.ref) && !(p.item as { cancelled?: boolean }).cancelled).map((p) => knownBookingOf(p.item));
+        if (took.length && deps.remember) { try { deps.remember(took); } catch (e: any) { deps.log("family_push_ledger_failed", e?.message ?? String(e)); } }
       }
     }
 

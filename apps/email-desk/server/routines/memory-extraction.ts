@@ -48,7 +48,7 @@ import {
 import { markHandedOver } from "./seen";
 import { recordHarvestRun } from "../platform-ops";
 import { harvestHourOf, isMemoryRunDue, routineSettings } from "./harvest-schedule";
-import { FamilyPushBatch, NAMING_SCHEMA, emailLabel, slugOf, type FamilyBlock, type HeldTask, type ImportCallResult } from "../family/push";
+import { FamilyPushBatch, NAMING_SCHEMA, emailLabel, slugOf, type FamilyBlock, type HeldTask, type ImportCallResult, type KnownBooking } from "../family/push";
 import { householdNames, personFirstName } from "../family/context";
 import { blockTaskGate, senderKindOf } from "../lib/task-gates";
 import { voiceBlockOrNull } from "../voice/block";
@@ -666,9 +666,37 @@ async function flushFamily(ctx: RoutineCtx, accountId: string, email: string | n
     publishTasks: (tasks) => publishHome(ctx, email, tasks, run.tz),
     log: (outcome, detail) => say(accountId, `${outcome} ${detail}`),
     hold: (blocks) => { writeHeldFamily(accountId, { since: held?.since ?? Date.now(), blocks }); kept = true; },
+    known: readKnownBookings(accountId, todayIn(run.tz)),
+    remember: (pushed) => rememberBookings(accountId, pushed, todayIn(run.tz)),
   });
   if (!kept && held) writeHeldFamily(accountId, null);
   say(accountId, `family push to ${run.target} ok=${out.ok} sent=${out.sent} fellBack=${out.fellBack} home=${out.tasksPublished} held=${out.held}`);
+}
+
+// ---- the bookings this app pushed ------------------------------------------------------------------------------------------
+// What a later cancellation is matched against (family/push.ts planCancellations): app_meta `family-pushed:<account>`, one
+// entry per ref the calendar took, kept until its day has passed, at most KNOWN_BOOKINGS_MAX (the newest dates kept).
+
+const KNOWN_BOOKINGS_MAX = 300;
+const knownBookingsKey = (accountId: string) => `family-pushed:${accountId}`;
+
+export function readKnownBookings(accountId: string, today: string): KnownBooking[] {
+  const row = getStore().query("SELECT value FROM app_meta WHERE key = ?").get(knownBookingsKey(accountId)) as { value: string } | null;
+  if (!row) return [];
+  try {
+    const v = JSON.parse(row.value) as Record<string, KnownBooking>;
+    return Object.values(v ?? {}).filter((k) => k && typeof k.ref === "string" && typeof k.date === "string" && k.date >= today);
+  } catch { return []; }
+}
+
+function rememberBookings(accountId: string, pushed: readonly KnownBooking[], today: string): void {
+  const all = new Map(readKnownBookings(accountId, today).map((k) => [k.ref, k]));
+  for (const k of pushed) all.set(k.ref, k);
+  const kept = [...all.values()].sort((a, b) => (a.date < b.date ? 1 : -1)).slice(0, KNOWN_BOOKINGS_MAX);
+  getStore().run(
+    "INSERT INTO app_meta (key, value, updated_at) VALUES (?,?,?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
+    [knownBookingsKey(accountId), JSON.stringify(Object.fromEntries(kept.map((k) => [k.ref, k]))), Date.now()],
+  );
 }
 
 // ---- family facts kept across runs ----------------------------------------------------------------------------------------
