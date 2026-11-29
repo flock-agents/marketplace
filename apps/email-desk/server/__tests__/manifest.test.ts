@@ -89,7 +89,7 @@ describe("Email Desk manifest", () => {
   });
 
   test("marketplace file and catalog item agree", () => {
-    expect(marketplace.version).toBe("3.1.6");
+    expect(marketplace.version).toBe("3.1.7");
     // R28: the SDK's READ_TURN_MIN_FLOCK, in all three places: 0.25.0-beta.1, the first Flock build readTurn ships in (0.24.0 lacks it; a beta sorts before its release, so 0.25.0 would refuse 0.25.0-beta.1).
     expect(marketplace.minFlockVersion).toBe("0.25.0-beta.1");
     expect(manifest.minFlockVersion).toBe("0.25.0-beta.1");
@@ -97,7 +97,7 @@ describe("Email Desk manifest", () => {
     expect(item.minFlockVersion).toBe("0.25.0-beta.1");
     expect(item.type).toBe("app");
     expect(item.usage).toBe("app");
-    expect(item.latestVersion).toBe("3.1.6");
+    expect(item.latestVersion).toBe("3.1.7");
     expect(item.path).toBe("apps/email-desk");
     expect(item.personalAssistant).toEqual({ always: true, useCase: "email", skills: ["gmail"] });
   });

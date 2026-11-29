@@ -370,7 +370,7 @@ export function emailLabel(firstName: string | null | undefined): string {
 // Family Calendar takes the event off. Matching is careful, because the rebooked trip must stay (review, task 25):
 //   - by a PNR or reference the cancellation names in its cancelling words (cancellationText: "PNR A was cancelled and
 //     rebooked as PNR B" names A only);
-//   - else, when it gives the journey's date, by that date and the route: a shared train or flight number, or two shared
+//   - else, for a family cancellation that gives the journey's date, by that date and the route: a shared train or flight number, or two shared
 //     station/airport codes, and no station code it names that the booking lacks (QLN rules out a train to VAK);
 //   - a match is one booking (its refs share an id, or it is one ref); one that finds two or more cancels none (logged);
 //   - never a booking a newer booking fact affirms (a ledger or this run's item sharing its id, from a mail after the
@@ -424,7 +424,9 @@ export function planCancellations(cancels: readonly Cancellation[], known: reado
     const ids = new Set(referenceNumbersIn(about).map(normId));
     let hits = ids.size ? known.filter((k) => k.match.some((m) => ids.has(normId(m)))) : [];
     const date = c.fact.when?.date;
-    if (hits.length === 0 && date) {
+    // Only a family cancellation falls back to the route: a "personal" one (the model's word for the person's own ticket, or
+    // for something that is not the family's at all) cancels a family booking only by an id it names (review Q1).
+    if (hits.length === 0 && date && c.fact.audience === "family") {
       const words = bookingWords(about);
       const codes = codesOf(words);
       hits = known.filter((k) => {

@@ -584,6 +584,19 @@ describe("cancelled bookings: the rebooked trip stays", () => {
     expect(r.cancelled).toEqual([`gmail-thread:t-kollam#${DAY}`]);
   });
 
+  // Review Q1: a non-family cancellation matches only by an id it names, never by the route.
+  test("a personal BLR-HYD cancellation on 4 Dec with no PNR leaves the family flight; a personal one with the PNR cancels", async () => {
+    const flight = fact({ content: "Asha has a confirmed flight booking (PNR CY7L7M) from Bengaluru (BLR) to Hyderabad (HYD) on 04 Dec 2026 at 13:35, flight IndiGo 6E-6404.",
+      entities: [], dateRole: "travel", salience: 0.9, when: { date: "2026-12-04", time: "13:35", tz: null, end: null, recurrence: null } });
+    const personalRoute = fact({ content: "Asha's flight from Bengaluru (BLR) to Hyderabad (HYD) on 04 Dec 2026 has been cancelled.", entities: [],
+      dateRole: "travel", salience: 0.6, audience: "personal", when: { date: "2026-12-04", time: null, tz: null, end: null, recurrence: null } });
+    const familyRoute = fact({ ...personalRoute, audience: "family" });
+    const personalPnr = fact({ ...personalRoute, content: "Asha's flight booking PNR CY7L7M was cancelled successfully." });
+    expect((await send([wire("t-flight", [flight]), wire("t-c", [personalRoute])])).cancelled).toEqual([]);
+    expect((await send([wire("t-flight", [flight]), wire("t-c", [familyRoute])])).cancelled).toEqual(["gmail-thread:t-flight#2026-12-04"]);
+    expect((await send([wire("t-flight", [flight]), wire("t-c", [personalPnr])])).cancelled).toEqual(["gmail-thread:t-flight#2026-12-04"]);
+  });
+
   test("a cancellation that matches two bookings cancels none, and says so", async () => {
     const r = await send([...both, wire("t-cancel", [cancelFact("The 25 Dec train 06555 has been cancelled.", DAY)])]);
     expect(r.cancelled).toEqual([]);
