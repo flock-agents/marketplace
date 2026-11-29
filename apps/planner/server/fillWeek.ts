@@ -1,43 +1,53 @@
 // The week filled by code from the meals' templates (docs/2026-11-26-one-meaning-model-design.md §5.1–5.3, owner rules 1–8):
 // the templates are the only place a family word's meaning lives, the library is history. For each slot-day a template is
-// chosen (shares first, a template kept to days only on them, a pinned dish's day the template that holds it, the rest
-// spread evenly, never the same one two days running when there is another), and each of its parts is filled with an item:
+// chosen (shares first, every template its turn, a template kept to days only on them, a pinned dish's day the template that
+// holds it; the same template or kind of dish not back within a few days unless had that often), and each of its parts is
+// filled with an item:
 //   - a staple part: the family's usual item of that kind (their row had most at the meal), every time;
 //   - a kind part ({kind, sub?, words?, dish?}): the family's items of it (their library rows of that kind at the meal; with no
-//     `dish`, the catalog's items of the kind or sub-kind too, those called by their `words` first; with a `dish`, that dish
-//     first), least recently had first, shared across the meals, no item again until every one of theirs has come, never the
+//     `dish`, the catalog's items of the kind or sub-kind too, those called by their `words` first; with a `dish`, or words that
+//     are one dish's whole name ("curd rice"), that dish first), least recently had first, shared across the meals, no item again until every one of theirs has come, never the
 //     next day nor at two meals of a day, never twice on a plate, kept to their named dishes' words (how often, which days);
-//     only when none of theirs fits, a brand-new item of the kind (sub-kind when given) from the catalog, while at least
+//     only when none of theirs fits and their words name no one dish, a brand-new item of the kind (sub-kind when given) from the catalog, while at least
 //     OWN_SHARE of the week's non-staple items stay their own; else one of theirs comes back (the one had longest ago);
 //   - a part of the family's own dishes ({items}) or a kind only they have: their dishes only, rotated;
 //   - a linked part ({from, kind?, sub?}): the item the meal it links to has of that kind that day (its whole plate with no
 //     kind), filled after that meal; never a repeat, never new, counted once for the cook. When that meal is not cooked that
 //     day, the part picks its own item (a kind part of its kind; a whole plate: one of that meal's templates).
 // A hard swap's item is a planned dish for its person (`for_people`), placed beside what it swaps (a linked box dish leaves
-// that person's box). An extras add-on's people stay at the main meal. A cook's visit (her morning's meals) prefers the
-// templates that keep her dish count, and a day over it is said (unmet); no part is ever dropped for it.
+// that person's box). An extras add-on's people stay at the main meal. A cook's visit (her morning's meals) takes the templates
+// that keep her dish count, the meals she makes then beyond her limit (her breakfast) costing nothing, and a box or add-on at
+// her limit takes the dish of its kind her visit already has; a day still over it is said (unmet); no part is ever dropped for it.
 // Nothing is ever matched by its words to the catalog: a dish's kind is its part's, its row's, or an exact catalog item's.
 // Food rules: an item someone at the table may not eat (a known break) is passed over while another fits; when none does, it
 // stays with `not_for` them and they get their own item for that part. A dish whose fit for a rule is not known is planned
 // and asked (res.unknowns), never kept from anyone. A rule broken only by an ingredient the dish can be made without is a
-// note, never a block (planChecks.leaveOutNotes). Pure and deterministic: no database, no model, ties broken by date and slot.
-import { CATALOG, catalogContains, catalogItem, catalogKind, norm, suggestable, suggestMeals, type CatalogItem, type MealKind, type MealTemplate, isItemsPart, isKindPart, isLinkedPart, mealKinds,
-  type KindPart, type LinkedPart, type TemplatePart } from "./kinds";
-import { INSTEAD_STEP, TEMPLATE_DAYS } from "./db/constants";
+// note, never a block (planChecks.leaveOutNotes). A protein food (egg, paneer: mainFoods cappedFoods) comes on a few days of
+// the week at most, a plate of it with no count asking only those days. A meal whose plates all say how often and leave days
+// free ("dosa every week") fills them with the meal's everyday dishes (sparseFillers); a catalog item comes by how common it
+// is, never a rare one, and never one a young child does not eat at a child's meal; a person's goal kept nowhere that day gets
+// a side (addGoalSides).
+// Pure and deterministic: no database, no model, ties broken by date and slot.
+import { CATALOG, catalogContains, catalogItem, catalogKind, norm, prepOf, suggestable, tierRank, suggestMeals, type CatalogItem, type MealKind, type MealTemplate, isItemsPart, isKindPart, isLinkedPart, mealKinds,
+  type KindPart, type LinkedPart, type TemplatePart, plainPlates } from "./kinds";
+import { FREQUENCY_GAP, INSTEAD_STEP, TEMPLATE_DAYS } from "./db/constants";
 import { addDays, weekdayOf, type Weekday } from "./dates";
 import { dishKey } from "./dishText";
+import { GOAL_SIDES, keepsGoal } from "./score/factors";
+import { cappedFoods, FOOD_WEEK_DAYS, kindFoods, mainFoods, templateFoods, weekFull } from "./mainFoods";
 import { canonTag, factsOf, frequencyRange, guestForbids, guestsCan, isDropped, isStapleAt, leaveOutNotes, mainFeeds, notFor, ownAddon, placeOfDish,
   readFor, ruleUnknowns, slotFacts, swapsAt, weekSlots, withParents, OWN_SHARE, type DishFacts, type Unknown, type Week } from "./planChecks";
 import type { DishPlace } from "./targets";
-import { ruleHolds, slotDayKey, type PlanDay } from "./planDays";
+import { presentAt, ruleHolds, slotDayKey, type PlanDay } from "./planDays";
 import type { HistoryRow, LibraryDish, Rule, Slot } from "./slotStore";
 
 /** One dish on a filled plate. `new`: a brand-new variant (the family never had it). `for_people`: only for these people (a swap's
  *  item); empty = the slot-day's people. `linked`: the item of the meal a linked part links to. */
 export type FilledDish = { name: string; new: boolean; not_for: string[]; note: string | null; for_people: string[]; linked: boolean };
 /** A cook's visit (§9.3): the meals she cooks in one go (her morning: Breakfast, Lunch and the boxes), on its days, at most `cap`
- *  distinct dishes. `label`: the meals in words ("breakfast and lunch"); `cook` null: "the cook". */
-export type Visit = { cook: string | null; meals: string[]; days: Weekday[]; cap: number; label: string };
+ *  distinct dishes. `free`: the meals she makes then beyond the limit (her breakfast where the limit is lunch's): a dish of
+ *  theirs costs nothing again. `label`: the meals in words ("breakfast and lunch"); `cook` null: "the cook". */
+export type Visit = { cook: string | null; meals: string[]; free?: string[]; days: Weekday[]; cap: number; label: string };
 /** A brand-new variant placed: on which slot-day, its kind and catalog item, and the family's item of that kind it stands in for. */
 export type PlacedNew = { dish: string; date: string; slot: string; kind: string; sub: string | null; like: string | null };
 export type FillInput = {
@@ -60,7 +70,22 @@ export type FillInput = {
   /** The meals the family said to suggest dishes for, knowing none of theirs (make_plan suggest_new): a kind part's catalog
    *  items there are new, never counted as theirs. */
   suggested?: string[];
+  /** The day the plan is made: a dish that needs the night before (kinds.ts prepOf) goes only on later days. */
+  today?: string;
+  /** Picks a slot-day's template among the ones the week's variety allows (makePlan: the meal score, score/choose.ts); none:
+   *  the variety's first. */
+  chooseTemplate?: (c: TemplateChoice) => number;
+  /** The young children at home: a meal one of them eats gets no new dish a young child does not usually eat. */
+  children?: string[];
+  /** The foods the house's diet eats beside what its own dishes have (vegetarian with eggs: egg): new dishes may bring them. */
+  eats?: string[];
+  /** Each person's goals (high_protein, high_calorie), by name: a lunch or dinner that keeps none of them gets a side that does
+   *  (GOAL_SIDES), on days none of that day's meals keeps it. */
+  goals?: Map<string, string[]>;
 };
+/** A slot-day's template choice: the templates allowed, the variety's best first, and the templates given to the day's other
+ *  meals so far. */
+export type TemplateChoice = { slot: Slot; date: string; candidates: number[]; day: { slot: Slot; template: MealTemplate }[] };
 export type FillResult = {
   /** Each planned slot-day's plate, by slotDayKey. */ plates: Map<string, FilledDish[]>;
   placed: PlacedNew[];
@@ -128,6 +153,17 @@ function catalogFacts(item: string): DishFacts | null {
 
 // ── A meal's shape ──
 
+/** The meals a plate of one category is eaten with bread or rice at. */
+const LUNCH_DINNER = ["lunch", "dinner"];
+/** Is a kind bread or rice (roti, bhakri, rice, mudde, puri: the catalog's staple part). */
+const isBaseKind = (kind: string | null | undefined): boolean => !!kind && catalogKind(kind)?.part === "staple";
+/** Is a main kind bread or rice of its own (appam, idiyappam, pulao): at least half its items have rice or wheat as a main
+ *  ingredient. */
+const carriesBase = (kind: string): boolean => {
+  const items = catalogKind(kind)?.items ?? [];
+  return items.filter((it) => it.contains_main.some((t) => t === "white_rice" || t === "wheat")).length * 2 >= items.length;
+};
+
 const MEAL_NAMES = ["breakfast", "lunch", "dinner", "tiffin", "snack"];
 /** The catalog meal a slot is (where a new item may be suggested): its name, else by its place in the day. */
 function mealOf(s: Slot, slots: Slot[]): string | null {
@@ -145,15 +181,30 @@ const kindsOf = (s: Slot): MealKind[] => mealKinds(s.templates ?? []);
 // deriveTemplates (a meal's templates read off its plates) moved to migrateMeaning.ts: it runs there once per install.
 
 /** How many of `n` days each template has: a share in the family's words exactly ("2/week") or as its words' days (a part
- *  week its share of them); the days left spread evenly over the templates with none. The templates read from one phrase (the
- *  same `said` and worded share: "Or sometimes gobi paratha, aloo paratha, etc.") have that phrase's days once, spread over them: to
- *  the one had least recently first (`lastHad`, by template: its latest date, "" for never; ties in their order), so a variant
- *  comes again only when all have come. */
+ *  week its share of them), scaled down together when they ask for more days than there are; the days left spread evenly
+ *  over the templates with none. Every template has its turn: with as many days as templates, each has at least one; with
+ *  fewer, the ones had least recently (`lastHad`, by template: its latest date, "" for never; ties in their order) have one
+ *  each. The templates read from one phrase (the same `said` and worded share: "Or sometimes gobi paratha, aloo paratha,
+ *  etc.") have that phrase's days once, spread over them the same way, so a variant comes again only when all have come. */
 /** A worded share kept to fewer than this many of the week's days comes by recency (F7 review ruling), and how many of its
  *  last days it may have been had on before it skips one. */
 const RECENCY_DAYS = 3;
 const RECENCY_BACK = { sometimes: 1, rarely: 1, usually: 2 } as const;
-export function templateCounts(templates: MealTemplate[], n: number, lastHad?: readonly string[]): number[] {
+/** How many days before and after a meal's day the same meal, or a meal of the same kind of dish, is kept away (design 06
+ *  point 7), unless the family has it more often than that. */
+const REPEAT_GAP = 3;
+/** Does a share come more often than REPEAT_GAP keeps (daily, usually, "3/week"): then only the next and previous day. */
+function comesOften(share: MealTemplate["share"]): boolean {
+  const days = shareDays(share, 7);
+  return days !== null && days > Math.ceil(7 / (REPEAT_GAP + 1));
+}
+/** Was a share said once every so many weeks ("once every two weeks": FREQUENCY_GAP) last had within its gap before `from`. */
+export const withinGap = (share: MealTemplate["share"] | null | undefined, last: string | undefined, from: string | undefined): boolean => {
+  const gap = share ? FREQUENCY_GAP[share as keyof typeof FREQUENCY_GAP] : undefined;
+  return !!gap && !!last && !!from && last < from && last > addDays(from, -gap);
+};
+/** `from`: the first day being planned: a share said once every so many weeks had within its gap before it has none. */
+export function templateCounts(templates: MealTemplate[], n: number, lastHad?: readonly string[], from?: string): number[] {
   const groups: number[][] = [];
   const byPhrase = new Map<string, number[]>();
   templates.forEach((t, i) => {
@@ -165,34 +216,143 @@ export function templateCounts(templates: MealTemplate[], n: number, lastHad?: r
     const g = byPhrase.get(k);
     if (g) g.push(i); else { const ng = [i]; byPhrase.set(k, ng); groups.push(ng); }
   });
-  const counts = countEach(groups.map((g) => templates[g[0]]), n);
+  const had = templates.map((_, i) => lastHad?.[i] ?? "");
+  const groupHad = groups.map((g) => g.reduce((a, i) => (had[i] > a ? had[i] : a), ""));
+  const counts = countEach(groups.map((g) => templates[g[0]]), n, groupHad, from);
   const out = templates.map(() => 0);
   groups.forEach((g, j) => {
-    const order = lastHad ? [...g].sort((a, b) => (lastHad[a] ?? "").localeCompare(lastHad[b] ?? "") || a - b) : g;
+    const order = leastRecentFirst(g, had);
     for (let x = 0; x < counts[j]; x++) out[order[x % order.length]]++;
   });
   return out;
 }
 
-/** templateCounts for templates each its own share. */
-function countEach(templates: MealTemplate[], n: number): number[] {
-  const want = templates.map((t) => {
-    const s = t.share;
-    if (!s) return null;
-    if (s in TEMPLATE_DAYS) { const v = TEMPLATE_DAYS[s as keyof typeof TEMPLATE_DAYS]; return s === "daily" ? n : Math.min(n, Math.round((v * n) / 7)); }
-    const x = Number.parseInt(s, 10);
-    return Number.isFinite(x) ? Math.min(n, x) : null;
-  });
-  const out = want.map((x) => x ?? 0);
-  let sum = out.reduce((a, b) => a + b, 0);
-  while (sum > n) { const i = out.indexOf(Math.max(...out)); out[i]--; sum--; }
+/** The days a share asks for of `n`: all for "daily", its words' part of the week, an exact count; null with no share. */
+function shareDays(share: MealTemplate["share"], n: number): number | null {
+  if (!share) return null;
+  if (share in TEMPLATE_DAYS) return share === "daily" ? n : Math.min(n, Math.round((TEMPLATE_DAYS[share as keyof typeof TEMPLATE_DAYS] * n) / 7));
+  const x = Number.parseInt(share, 10);
+  return Number.isFinite(x) ? Math.min(n, x) : null;
+}
+
+/** templateCounts for templates each its own share (`lastHad` by template). */
+function countEach(templates: MealTemplate[], n: number, lastHad: readonly string[], from?: string): number[] {
+  const want = templates.map((t, i) => (withinGap(t.share, lastHad[i], from) ? 0 : shareDays(t.share, n)));
+  const turns = templates.map((_, i) => i).filter((i) => want[i] !== 0);
+  if (n < turns.length) return fewerDays(turns, templates.length, n, lastHad);
+  const out = want.map((x) => (x === 0 ? 0 : 1));
+  let room = n - turns.length;
+  // The shared days one at a time to the share furthest below its days (each in proportion when they ask for too many).
+  for (; room > 0; room--) {
+    const i = furthestBelow(want, out);
+    if (i < 0) break;
+    out[i]++;
+  }
+  // Days left go to the templates with no share, else those said in words ("sometimes"), never past an exact "2/week", nor to
+  // one said once every so many weeks (once is its most).
   const free = want.map((x, i) => (x === null ? i : -1)).filter((i) => i >= 0);
-  // Days left with every template given a share go to those said in words ("sometimes"), never past an exact "2/week".
-  const worded = templates.map((t, i) => (t.share && t.share in TEMPLATE_DAYS ? i : -1)).filter((i) => i >= 0);
+  const worded = templates.map((t, i) => (t.share && t.share in TEMPLATE_DAYS && !(t.share in FREQUENCY_GAP) && want[i] !== 0 ? i : -1)).filter((i) => i >= 0);
   const spread = free.length ? free : worded.length ? worded : templates.map((_, i) => i);
-  for (let j = 0; sum < n; j++, sum++) out[spread[j % spread.length]]++;
+  for (let j = 0; room > 0; j++, room--) out[spread[j % spread.length]]++;
   return out;
 }
+
+/** Fewer days than templates: one day each to the ones had least recently. */
+function fewerDays(turns: number[], size: number, n: number, lastHad: readonly string[]): number[] {
+  const out = Array.from({ length: size }, () => 0);
+  for (const i of leastRecentFirst(turns, lastHad).slice(0, n)) out[i] = 1;
+  return out;
+}
+
+/** Templates by index, the ones had least recently first (`had`: latest date, "" for never; ties in their order). */
+const leastRecentFirst = (ix: number[], had: readonly string[]) => [...ix].sort((a, b) => had[a].localeCompare(had[b]) || a - b);
+
+/** The template with a share whose days are furthest below what it asks for (by its share of them), -1 when all have them. */
+function furthestBelow(want: (number | null)[], out: number[]): number {
+  let best = -1, bestGap = 0;
+  want.forEach((x, i) => {
+    if (x === null || out[i] >= x) return;
+    const gap = x / (out[i] + 0.5);
+    if (gap > bestGap) { best = i; bestGap = gap; }
+  });
+  return best;
+}
+
+/** A main meal's plates read off its own dishes (it has no templates: a dish added after setup said it had none): each dish of
+ *  theirs on a plate of its own, their staples there beside it. */
+function ownPlates(rows: LibraryDish[]): MealTemplate[] {
+  const staple = (r: LibraryDish) => !!r.kind && !!catalogKind(r.kind)?.staple;
+  const staples = uniq(rows.filter(staple).map((r) => catalogKind(r.kind!)!.name)).map((kind) => ({ kind }));
+  const own = rows.filter((r) => !staple(r)).map((r): MealTemplate => ({ parts: [...staples, r.kind ? { kind: r.kind, ...(r.sub ? { sub: r.sub } : {}), dish: r.name } : { items: [r.name] }] }));
+  return own.length ? own : staples.length ? [{ parts: staples }] : [];
+}
+// ── A sparse meal's other days (owner, 28 Nov) ──
+// "Uttapam or dosa every week" is one breakfast a week: the days the family's own plates leave free get the common everyday
+// dishes of the meal in their cuisine (a breakfast: the meal's kinds with an everyday item of theirs; a lunch or dinner: the
+// plain plate of their bread or rice, so a roti-sabzi home has a dal some days). Only when every plate of theirs says how
+// often: a plate with no count takes the rest of the week, as before.
+
+/** The days of a week a template asks for: its share's, else its days'; null when it says neither (it takes the rest). */
+function daysAsked(t: MealTemplate): number | null {
+  return t.share ? shareDays(t.share, 7) : t.days?.length ? t.days.length : null;
+}
+/** The days of a week the family's own plates of a meal leave free; 0 when one says no count. A plate of a capped food with no
+ *  count ("omelets or boiled eggs") asks what that food's week has left beside its plates with one (FOOD_WEEK_DAYS in all). */
+export function freeDays(templates: readonly MealTemplate[], capped: ReadonlySet<string> = new Set()): number {
+  const asked = templates.map(daysAsked);
+  const food = templates.map((t) => templateFoods(t).find((f) => capped.has(f)) ?? null);
+  if (asked.some((x, i) => x === null && !food[i])) return 0;
+  const counted = (f: string) => asked.reduce((n: number, x, i) => n + (food[i] === f ? x ?? 0 : 0), 0);
+  const open = uniq(food.filter((f, i): f is string => !!f && asked[i] === null));
+  return Math.max(0, 7 - asked.reduce((n: number, x) => n + (x ?? 0), 0) - open.reduce((n, f) => n + Math.max(0, FOOD_WEEK_DAYS - counted(f)), 0));
+}
+/** Template days kept to each capped food's days (`budget`): while a food's templates (`foods`, by template) have more, a day of
+ *  the one of them with most goes to the one of `open` (templates of no capped food) with fewest. */
+export function keepFoodShare(counts: readonly number[], foods: readonly (readonly string[])[], budget: ReadonlyMap<string, number>, open: readonly number[]): number[] {
+  const out = [...counts];
+  if (!open.length) return out;
+  for (const [f, most] of budget) {
+    const ix = out.map((_, i) => i).filter((i) => foods[i].includes(f));
+    for (let over = ix.reduce((n, i) => n + out[i], 0) - most; over > 0; over--) {
+      const from = ix.reduce((a, i) => (out[i] > out[a] ? i : a), ix[0]), to = open.reduce((a, i) => (out[i] < out[a] ? i : a), open[0]);
+      out[from]--; out[to]++;
+    }
+  }
+  return out;
+}
+/** Is a catalog item of the family's cuisines: its own cuisines, else its kind's (an item of none is everyone's). */
+const ofCuisines = (it: CatalogItem, kind: { cuisines: string[] }, cuisines: ReadonlySet<string>) =>
+  (it.cuisines?.length ? it.cuisines : kind.cuisines).some((c) => cuisines.has(norm(c)));
+/** One of a few filler days for a goal of the family's (`goals`) the meal's own plates keep none of (Evani's calories at an egg
+ *  and dosa breakfast: a paratha some mornings), never all of them: with none of the first `free` keeping one, the first plate
+ *  after them that does takes the last day. */
+function withGoalDay(plates: string[][], free: number, templates: readonly MealTemplate[], goals: readonly string[]): string[][] {
+  const first = plates.slice(0, free);
+  const own = templates.flatMap((t) => t.parts).flatMap((p) => (isKindPart(p) ? [{ name: p.dish ?? p.kind, kind: p.kind }] : []));
+  const open = goals.filter((g) => !own.some((d) => keepsGoal(g, d)));
+  const keeps = (ks: string[]) => ks.some((k) => open.some((g) => keepsGoal(g, { name: k, kind: k })));
+  const goal = free > 1 && !first.some(keeps) ? plates.slice(free).find(keeps) : undefined;
+  return goal ? [...first.slice(0, -1), goal] : first;
+}
+/** The plates that fill a sparse meal's free days, at most `free` of them: for a breakfast, tiffin or snack each kind of the
+ *  meal with an everyday item the family may be suggested (their cuisines, a diet they eat: `eats`), not one they have, one of
+ *  them for a goal of theirs (`goals`, withGoalDay); for a lunch or dinner the meal's plain plates on their own bread or rice
+ *  that they do not have already (a goal there gets its side: addGoalSides). */
+export function sparseFillers(templates: readonly MealTemplate[], meal: string | null, cuisines: ReadonlySet<string>, eats: (it: CatalogItem) => boolean, free: number,
+  goals: readonly string[] = []): MealTemplate[] {
+  if (!free || !meal) return [];
+  const kinds = new Set(templates.flatMap((t) => t.parts).flatMap((p) => (isKindPart(p) ? [norm(p.kind)] : [])));
+  const has = (ks: string[]) => templates.some((t) => { const own = t.parts.flatMap((p) => (isKindPart(p) ? [norm(p.kind)] : [])); return own.length === ks.length && ks.every((k) => own.includes(norm(k))); });
+  const plates = LUNCH_DINNER.includes(meal)
+    ? (() => { const all = plainPlates(meal), theirs = all.filter((ks) => ks.some((k) => isBaseKind(k) && kinds.has(norm(k)))); return theirs.length ? theirs : all.slice(0, 1); })().filter((ks) => !has(ks)).slice(0, free)
+    : withGoalDay(CATALOG.kinds.filter((k) => !k.staple && !kinds.has(norm(k.name)) && suggestMeals({ kind: k.name }).includes(meal)
+      && suggestable(k.name, { cuisines: [...cuisines] }).some((it) => it.tier === "everyday" && ofCuisines(it, k, cuisines) && eats(it) && suggestMeals({ kind: k.name, item: it.name }).includes(meal)))
+      .map((k) => [k.name]), free, templates, goals);
+  return plates.map((ks) => ({ parts: ks.map((kind) => ({ kind })), share: null, said: null }));
+}
+
+/** The kinds of a meal's plain plates that are no staple (a poha at breakfast, a dal or sabzi at lunch). */
+const plainKinds = (meal: string | null): string[] => uniq(plainPlates(meal).flat()).filter((k) => !catalogKind(k)?.staple);
 
 /** The sub-kinds that are wet (the catalog's Gravy sub-kinds): a sabzi of one does not roll (§5.4, egg/cheese days). */
 export const WET_SUBS = ["Curry", "Kofta", "Kurma", "Dalna", "Kerala curry", "Paneer"];
@@ -205,10 +365,37 @@ export function fillWeek(input: FillInput): FillResult {
   const res: FillResult = { plates: new Map(), placed: [], named: [], unmet: [], log: [], unknowns: [], places: new Map(), templates: new Map(), kinds: new Map(), facts: new Map() };
   const slotByKey = new Map(input.slots.map((s) => [s.name.toLowerCase(), s]));
 
-  // Each slot's shape: its own templates. A meal with none plans nothing (makePlan asks about it).
+  // Each slot's shape: its own templates. A meal with none plans nothing (makePlan asks about it), but a main meal eaten at
+  // home (owner, 27 Nov: never an empty breakfast): its dishes' own plates, else the meal's plain plate, its dishes new.
+  /** The main meals planned from their meal's plain plate (nothing of theirs there): their catalog items are new. */
+  const plainAt = new Set<string>();
+  /** The parts of a sparse meal's filler plates of a kind the family does not have there: all their items are new. */
+  const fillerParts = new WeakSet<TemplatePart>();
+  /** What some dishes contain, with each tag's parents, and what the house's diet eats (`eats`). */
+  const tagsWithDiet = (rows: LibraryDish[]) => new Set([...rows.flatMap((r) => [...withParents([...r.contains, ...(catalogContains(catalogNameOf(r) ?? "") ?? []).map(asPlanner)])]),
+    ...(input.eats ?? []).map(asPlanner)]);
+  /** The meat, fish and egg a home eats: its own dishes', and what its diet eats. */
+  const homeTags = tagsWithDiet(library.filter(familyRow));
+  const homeEats = (it: CatalogItem) => (catalogContains(it.name) ?? []).map(asPlanner).every((t) => !DIET_TAGS.includes(t) || homeTags.has(t));
+  /** The protein foods the week keeps to FOOD_WEEK_DAYS (the family's words have none of them more often). */
+  const capped = cappedFoods(input.slots.flatMap((s) => s.templates ?? []));
+  /** Everyone's goals, for a sparse meal's filler day (sparseFillers). */
+  const homeGoals = uniq([...(input.goals?.values() ?? [])].flat());
   const shaped = input.slots.map((s): Slot => {
-    const templates = s.templates ?? [];
-    if (!templates.length) res.log.push(`${s.name}: no templates`);
+    let templates = s.templates ?? [];
+    if (!templates.length && s.kind === "main") {
+      const swapItem = (r: LibraryDish) => rules.some((x) => x.hard && x.what === "swap" && x.gives?.type === "item" && dishKey(x.gives.item) === r.key);
+      templates = ownPlates(library.filter((r) => familyRow(r) && !swapItem(r) && same(r.slot, s.name)));
+      if (!templates.length) { templates = plainPlates(mealOf(s, input.slots)).map((ks) => ({ parts: ks.map((kind) => ({ kind })) })); plainAt.add(s.name.toLowerCase()); }
+      res.log.push(`${s.name}: no templates; ${plainAt.has(s.name.toLowerCase()) ? "a plain plate of the meal" : "a plate of each of its dishes"}`);
+    } else if (!templates.length) res.log.push(`${s.name}: no templates`);
+    else if (s.kind === "main" && input.newCap !== 0) {
+      const fill = sparseFillers(templates, mealOf(s, input.slots), cuisines, homeEats, freeDays(templates, capped), homeGoals);
+      const theirs = new Set(templates.flatMap((t) => t.parts).flatMap((p) => (isKindPart(p) ? [norm(p.kind)] : [])));
+      for (const p of fill.flatMap((t) => t.parts)) if (isKindPart(p) && !theirs.has(norm(p.kind))) fillerParts.add(p);
+      if (fill.length) res.log.push(`${s.name}: its free days get ${fill.map((t) => t.parts.map((p) => (isKindPart(p) ? p.kind : "")).join(" + ")).join(", ")}`);
+      templates = [...templates, ...fill];
+    }
     res.templates.set(s.name.toLowerCase(), templates);
     res.kinds.set(s.name.toLowerCase(), mealKinds(templates));
     return { ...s, templates };
@@ -239,13 +426,31 @@ export function fillWeek(input: FillInput): FillResult {
   };
   const dayOf = (d: PlanDay) => days.find((x) => x.date === d.date && same(x.slot, d.slot))!;
   const excluded = (d: PlanDay, who: string[], name: string) => { prep(name); return notFor(w, { ...dayOf(d), people: who }, name); };
+  // Soft rules (design C3): never a block, a ranking weight. Someone at the table a should-avoid hits counts 2, a prefer-avoid 1;
+  // someone who likes it (a prefer require) takes 1 off. Read as hard rules of their own week, so the same checks decide a hit.
+  const softWeek = (keep: (r: Rule) => boolean, as?: Rule["what"]) => {
+    const rs = rules.filter((r) => !r.hard && !r.frequency && keep(r)).map((r) => ({ ...r, hard: true, ...(as ? { what: as } : {}) }));
+    return rs.length ? { ...w, rules: rs } : null;
+  };
+  const softWeeks: [Week | null, number][] = [[softWeek((r) => r.what === "avoid" && r.strength !== "prefer"), 2],
+    [softWeek((r) => r.what === "avoid" && r.strength === "prefer"), 1], [softWeek((r) => r.what === "require" && r.strength === "prefer", "avoid"), -1]];
+  const softScore = (d: PlanDay, who: string[], name: string): number =>
+    softWeeks.reduce((n, [sw, weight]) => (sw ? n + weight * notFor(sw, { ...dayOf(d), people: who }, name).length : n), 0);
 
   // ── What was had: this week's fixed days and the history, for the rotation ──
   const usedDates = new Map<string, Set<string>>();          // key → dates this week
   const atSlotDay = new Map<string, Set<string>>();          // date|slot → keys
   const lastUsed = new Map<string, string>();                // key → latest date, then the order placed ("2026-12-01#0007")
   let seq = 0;
+  /** The main foods had on each date (mainFoods), at any meal. */
+  const foodsOn = new Map<string, Set<string>>();
+  /** A dish's main foods by where it sits at a meal (the family's "Omelet" of Egg is egg). */
+  const foodsAt = (slot: string, name: string) => { const pl = placeOfDish(w, slot, name); return mainFoods(name, pl.item, pl); };
+  const eatFoods = (date: string, foods: string[]) => { const fs = foodsOn.get(date) ?? new Set<string>(); for (const f of foods) fs.add(f); foodsOn.set(date, fs); };
+  /** How many of a dish's main foods were had that day or the day before (potato at breakfast keeps it from lunch's sabzi). */
+  const foodRepeats = (date: string, foods: string[]) => foods.filter((f) => foodsOn.get(date)?.has(f) || foodsOn.get(addDays(date, -1))?.has(f)).length;
   const use = (date: string, slot: string, name: string) => {
+    eatFoods(date, foodsAt(slot, name));
     const k = dishKey(name);
     usedDates.set(k, (usedDates.get(k) ?? new Set()).add(date));
     const sk = slotDayKey(date, slot);
@@ -255,8 +460,12 @@ export function fillWeek(input: FillInput): FillResult {
   };
   const planned = days.filter((d) => !d.fixed && !d.skip);
   const firstDate = planned.map((d) => d.date).sort()[0] ?? days[0]?.date ?? "";
-  for (const [, rows] of input.history) for (const r of rows) if (r.date && r.date < firstDate && !r.skip) for (const x of r.dishes) {
+  /** The dates each dish was had before the week (the history), by key. */
+  const pastDates = new Map<string, string[]>();
+  for (const [slot, rows] of input.history) for (const r of rows) if (r.date && r.date < firstDate && !r.skip) for (const x of r.dishes) {
     const k = dishKey(x.dish);
+    pastDates.set(k, [...(pastDates.get(k) ?? []), r.date]);
+    eatFoods(r.date, foodsAt(slot, x.dish));
     if ((lastUsed.get(k) ?? "") < r.date) lastUsed.set(k, r.date);
     const sk = slotDayKey(r.date, "?");
     atSlotDay.set(sk, (atSlotDay.get(sk) ?? new Set()).add(k));
@@ -282,7 +491,10 @@ export function fillWeek(input: FillInput): FillResult {
   /** The catalog items the family's own dishes are (never offered to them as new). */
   const familyCatalog = new Set(library.flatMap((r) => { const m = catalogNameOf(r); return m ? [norm(m)] : []; }));
   /** The diet tags the family's own dishes have (their meat, fish and eggs). */
-  const familyTags = new Set(famRows.flatMap((r) => [...withParents([...r.contains, ...(catalogContains(catalogNameOf(r) ?? "") ?? []).map(asPlanner)])]));
+  const familyTags = tagsWithDiet(famRows);
+  /** Does a young child eat this meal on any of the week's days. */
+  const children = new Set((input.children ?? []).map((p) => p.toLowerCase()));
+  const childAt = (s: Pick<Slot, "name">) => days.some((d) => same(d.slot, s.name) && d.people.some((p) => children.has(p.toLowerCase())));
   const noAgain = new Set(library.filter((r) => r.disliked || isDropped(r)).map((r) => r.key));
   /** The catalog's items of a kind (one sub-kind when given) for this family at this meal: regional only within their
    *  cuisines; the items called by the family's own words for the part (`said`: their "upma" is an upma, before a sabudana
@@ -293,7 +505,7 @@ export function fillWeek(input: FillInput): FillResult {
     const ck = catalogKind(kind);
     if (!ck || ck.staple) return [];
     const meal = mealOf(s, input.slots);
-    let items: CatalogItem[] = suggestable(ck.name, { sub, cuisines: [...cuisines] });
+    let items: CatalogItem[] = suggestable(ck.name, { sub, cuisines: [...cuisines], child: childAt(s) });
     // The catalog's meals decide only what the family left general (decided 18, 19).
     if (meal && !family && suggestMeals({ kind: ck.name, sub }).includes(meal)) items = items.filter((it) => suggestMeals({ kind: ck.name, item: it.name }).includes(meal));
     // An item brings no meat, fish or egg the family's own dishes never have (a pulao of a house whose only meat is a Sunday
@@ -305,12 +517,15 @@ export function fillWeek(input: FillInput): FillResult {
     items = items.filter((it) => !noAgain.has(dishKey(it.name)) && (family || (!familyCatalog.has(norm(it.name)) && !famRows.some((r) => r.key === dishKey(it.name)))));
     const off = items.length ? hash(`${firstDate}|${ck.name}|${sub ?? ""}`) % items.length : 0;
     const says = (name: string) => { const ws = wordsOf(name); return said.length > 0 && said.every((w) => ws.includes(w)); };
+    const theirCuisine = (cs: readonly string[]) => cs.some((c) => cuisines.has(norm(c)));
+    /** An item of no cuisine of its own is of its sub-kind's: a north family's sabzi comes before a bhaja of Bengal's. */
+    const ofTheirs = (it: CatalogItem) => theirCuisine(it.cuisines?.length ? it.cuisines : ck.subs.find((sb) => sameKind(sb.name, it.sub))?.cuisines ?? []);
     return items.map((it, i) => ({ name: it.name, key: dishKey(it.name), kind: ck.name, sub: it.sub, family, catalog: true, idx: (i - off + items.length) % items.length,
       // The family's cuisines first, then an everyday item of no one cuisine, then another cuisine's.
-      cuisine: (it.cuisines ?? []).some((c) => cuisines.has(norm(c))) ? 2 : (it.cuisines ?? []).length ? 0 : 1, says: says(it.name) }))
+      cuisine: ofTheirs(it) ? 2 : (it.cuisines ?? []).length ? 0 : 1, says: says(it.name), tier: tierRank(it) }))
       .sort((a, b) => Number(b.says) - Number(a.says) || Number(prefer.some((p) => sameKind(p, b.sub))) - Number(prefer.some((p) => sameKind(p, a.sub)))
-        || (b.cuisine ?? 0) - (a.cuisine ?? 0) || a.idx - b.idx)
-      .map(({ says: _, ...x }, i) => ({ ...x, idx: i }));
+        || (b.cuisine ?? 0) - (a.cuisine ?? 0) || a.tier - b.tier || a.idx - b.idx)
+      .map(({ says: _, tier: __, ...x }, i) => ({ ...x, idx: i }));
   };
   /** The family's dishes of a kind (one sub-kind when given) at this meal: their library rows of it there (history and the
    *  dishes they named), their own sub-kinds first. Class 1: a family dish fills places only at the meal it was named for
@@ -327,16 +542,27 @@ export function fillWeek(input: FillInput): FillResult {
     const theirs = prefer.length ? [...out.filter((x) => prefer.some((p) => sameKind(p, x.sub))), ...out.filter((x) => !prefer.some((p) => sameKind(p, x.sub)))] : out;
     return theirs.map((x, i) => ({ ...x, idx: i }));
   };
-  const suggestedAt = (s: Slot) => (input.suggested ?? []).some((n) => same(n, s.name));
-  /** A kind part's family pool (§5.1): their rows of it at the meal; then with a `dish`, that dish (theirs, even with no row)
-   *  first; with none, the catalog's items of the kind or sub-kind, counted as theirs, those called by their `words` first. */
+  const suggestedAt = (s: Pick<Slot, "name">) => (input.suggested ?? []).some((n) => same(n, s.name)) || plainAt.has(s.name.toLowerCase());
+  /** The dish a kind part's words name: their whole name of one dish (the family's at the meal, else the catalog's), also when
+   *  the part was read under another kind ("curd rice" read as a flavoured rice). A kind's own word ("idli", "upma") names none. */
+  const wordsDish = (s: Slot, p: KindPart): string | null => {
+    const w = p.words?.trim() ?? "";
+    if (!w || sameKind(w, p.kind) || sameKind(w, p.sub)) return null;
+    return famRows.find((r) => same(r.slot, s.name) && r.key === dishKey(w))?.name ?? catalogItem(w)?.item.name ?? null;
+  };
+  /** The one dish a kind part names: its `dish`, else the dish its words name. */
+  const partDish = (s: Slot, p: KindPart): string | null => p.dish ?? wordsDish(s, p);
+  /** A kind part's family pool (§5.1): their rows of it at the meal; then with a dish it names (partDish), that dish (theirs,
+   *  even with no row) first; with none, the catalog's items of the kind or sub-kind, counted as theirs, those called by their
+   *  `words` first. */
   const familyPool = (s: Slot, p: KindPart, prefer: string[] = []): Item[] => {
     const sub = p.sub ?? null;
     const rows = rowsPool(s, p.kind, sub, prefer);
-    if (p.dish) {
-      const key = dishKey(p.dish), hit = catalogItem(p.dish);
-      const own: Item = rows.find((x) => x.key === key) ?? { name: hit?.item.name ?? p.dish.trim(), key, kind: p.kind, sub: sub ?? hit?.item.sub ?? null, family: true, idx: 0,
-        ...(hit ? { catalog: true } : {}) };
+    const dish = partDish(s, p);
+    if (dish) {
+      const key = dishKey(dish), hit = catalogItem(dish), row = famRows.find((r) => same(r.slot, s.name) && r.key === key), pl = row ? placeOf(row) : null;
+      const own: Item = rows.find((x) => x.key === key) ?? (row ? { name: row.name, key, kind: pl?.kind ?? p.kind, sub: pl?.sub ?? sub, family: true, idx: 0, row }
+        : { name: hit?.item.name ?? dish.trim(), key, kind: p.kind, sub: sub ?? hit?.item.sub ?? null, family: true, idx: 0, ...(hit ? { catalog: true } : {}) });
       return noAgain.has(key) ? rows : [own, ...rows.filter((x) => x.key !== key)].map((x, i) => ({ ...x, idx: i }));
     }
     // A meal they said to suggest for: nothing of the catalog is theirs there, it is all new.
@@ -367,7 +593,25 @@ export function fillWeek(input: FillInput): FillResult {
     if (rows.length) return rows[0].name;
     return catalogKind(kind)?.items[0]?.name ?? kind;
   };
+  const stapleItem = (s: Slot, kind: string): Item => { const n = stapleOf(s, kind); return { name: n, key: dishKey(n), kind, sub: null, family: true, idx: 0 }; };
 
+  /** The family's bread or rice at a meal, the one had most first, else its plain plate's (roti): what a one-category lunch or
+   *  dinner is eaten with. */
+  const basesOf = (s: Slot): string[] => {
+    const hist = input.history.get(s.name.toLowerCase()) ?? [];
+    const count = (k: string) => hist.filter((h) => h.dishes.some((x) => dishKey(x.dish) === k)).length;
+    const own = famRows.filter((r) => same(r.slot, s.name) && isBaseKind(placeOf(r)?.kind)).sort((a, b) => count(b.key) - count(a.key));
+    return own.length ? uniq(own.map((r) => r.name)) : plainPlates(mealOf(s, input.slots)).flat().filter(isBaseKind).slice(0, 1).map((k) => stapleOf(s, k));
+  };
+  /** Does a shared lunch or dinner plate hold one category alone ("just sabzi", a dal by itself): every dish but a side is of
+   *  one main kind that is no bread or rice of its own, and none holds a staple in its name ("rajma chawal"). Never breakfast. */
+  const needsBase = (s: Slot, plate: Plate): boolean => {
+    if (s.kind !== "main" || !LUNCH_DINNER.includes(mealOf(s, input.slots) ?? "")) return false;
+    const mains = plate.filter((x) => catalogKind(x.kind ?? "")?.part !== "side");
+    const kind = mains[0]?.kind;
+    return !!kind && catalogKind(kind)?.part === "main" && !carriesBase(kind) && mains.every((x) => sameKind(x.kind, kind))
+      && !mains.some((x) => Object.keys(STAPLE_WORDS).some((b) => holdsStaple(x.name, b)));
+  };
   const isStaplePart = (s: Slot, p: TemplatePart) => isKindPart(p) && (!!kindsOf(s).find((k) => sameKind(k.name, p.kind))?.staple || !!catalogKind(p.kind)?.staple);
   /** A non-staple part's candidates: the family's items of it, and the brand-new variants (of the family's own sub-kinds first:
    *  the meal's, else those of their items). A linked part has none here (not filled yet). */
@@ -378,13 +622,14 @@ export function fillWeek(input: FillInput): FillResult {
     const mk = kind ? kindsOf(s).find((x) => sameKind(x.name, kind)) : undefined;
     const fam: Item[] = !kp
       ? !isItemsPart(p) ? [] : p.items.map((n, i) => { const r = rowAt(s.name, dishKey(n)); const pl = r ? placeOf(r) : null; return { name: n.trim(), key: dishKey(n), kind: pl?.kind ?? n, sub: pl?.sub ?? null, family: true, idx: i, row: r }; })
-      : familyPool(s, kp, sub ? [] : mk?.subs ?? []);
-    const neu: Item[] = !kp || mk?.own ? [] : newPool(s, kind!, sub, sub ? [] : mk?.subs?.length ? mk.subs : uniq(fam.map((x) => x.sub).filter((x): x is string => !!x)), fam);
-    return { kind, sub, fam, neu };
+      : fillerParts.has(kp) ? [] : familyPool(s, kp, sub ? [] : mk?.subs ?? []);
+    // A part whose words name one dish ("curd rice", "ragi dosa") has no new one of its kind: they named the dish.
+    const neu: Item[] = !kp || mk?.own || !!wordsDish(s, kp) ? [] : newPool(s, kind!, sub, sub ? [] : mk?.subs?.length ? mk.subs : uniq(fam.map((x) => x.sub).filter((x): x is string => !!x)), fam);
+    return { kind, sub, fam, neu, free: fillerParts.has(p) };
   };
   /** The catalog items the family's category parts make theirs (lead's rule, 25 Nov), by dish key. */
   w.ownItems = new Set(shaped.filter((s) => !suggestedAt(s)).flatMap((s) => (s.templates ?? []).flatMap((t) => t.parts)
-    .flatMap((p) => (isKindPart(p) && !p.dish && !isStaplePart(s, p) ? suggestable(p.kind, { sub: p.sub ?? null, cuisines: [...cuisines] }).map((it) => dishKey(it.name)) : []))));
+    .flatMap((p) => (isKindPart(p) && !partDish(s, p) && !isStaplePart(s, p) && !fillerParts.has(p) ? suggestable(p.kind, { sub: p.sub ?? null, cuisines: [...cuisines], child: childAt(s) }).map((it) => dishKey(it.name)) : []))));
 
   // ── The family's own words on a dish (its days, how often) at a meal ──
   // Owner rule 3: "the family's own words still limit". A day or count said of a dish they named (its library row) limits
@@ -398,6 +643,8 @@ export function fillWeek(input: FillInput): FillResult {
     const range = r.frequency && r.frequency !== "daily" && r.frequency !== "usually" ? frequencyRange(r.frequency) : null;
     return days || range ? { row: r, days, max: range ? range[1] : null } : null;
   };
+  /** A dish said once every so many weeks ("aloo gobi once every two weeks") had within that gap before a date, this week or before. */
+  const tooSoon = (r: LibraryDish, date: string) => [...(pastDates.get(r.key) ?? []), ...(usedDates.get(r.key) ?? [])].some((d) => withinGap(r.frequency, d, date));
   /** The rows of the family's words at this meal that hold an item: its own named row there. A catalog item of a category
    *  part is free of any dish's words. */
   const wordsFor = (slot: string, it: Item): Limit[] =>
@@ -407,7 +654,7 @@ export function fillWeek(input: FillInput): FillResult {
   const partLimits = (s: Slot, p: TemplatePart): Limit[] => {
     if (isLinkedPart(p)) return [];
     const items: Item[] = isStaplePart(s, p)
-      ? (() => { const kind = (p as { kind: string }).kind, n = stapleOf(s, kind); return [{ name: n, key: dishKey(n), kind, sub: null, family: true, idx: 0 }]; })()
+      ? [stapleItem(s, (p as { kind: string }).kind)]
       : poolsOf(s, p).fam;
     if (!items.length) return [];
     const out = new Map<string, Limit>();
@@ -425,7 +672,7 @@ export function fillWeek(input: FillInput): FillResult {
   };
   const usesOf = (uses: Map<string, Set<string>>, k: string, date: string) => [...(uses.get(k) ?? [])].filter((x) => x !== date).length;
   /** Do a row's words still allow it at this meal on a date: its days, its count at this meal, and the count across the meals. */
-  const wordsAllow = (slot: string, l: Limit, date: string, uses: Map<string, Set<string>>) => (!l.days || l.days.includes(weekdayOf(date)))
+  const wordsAllow = (slot: string, l: Limit, date: string, uses: Map<string, Set<string>>) => (!l.days || l.days.includes(weekdayOf(date))) && !tooSoon(l.row, date)
     && (l.max == null || (usesOf(uses, `${slot.toLowerCase()}|${l.row.key}`, date) < l.max && usesOf(uses, `*|${l.row.key}`, date) < mostOf(l.row.key)));
   /** The words of a part that still allow it on a date; null when none does. `uses`: the dates each row's words were used, by
    *  slot|row key at its meal and *|row key across the meals. */
@@ -463,6 +710,7 @@ export function fillWeek(input: FillInput): FillResult {
     return of(x.name) || (!!x.addon_of && of(x.addon_of)) || linkSources(x).some(of);
   };
   const visitsAt = (slot: string, date: string) => visits.filter((v) => v.days.includes(weekdayOf(date)) && inVisit(v, slot));
+  const inFree = (v: Visit, slot: string) => (v.free ?? []).some((m) => same(m, slot));
   // Owner decision OD6 (26 Nov): a cook's visit cap counts the dishes she COOKS. Not counted: a staple (rice, roti, plain paratha,
   // curd: a staple kind), a simple extra that needs no cooking (boiled eggs, salad, fruit: the catalog's `capFree` items and kinds),
   // and, in an `extras` add-on only, a family's own dish the catalog does not know ("4 eggs": a simple extra); a catalogued cooked
@@ -475,9 +723,9 @@ export function fillWeek(input: FillInput): FillResult {
   };
   // A kind part is free only when EVERY item of the kind is (Salad; not Fruit: its custard is cooked).
   const capFreeKind = (kind: string | null | undefined): boolean => { const k = kind ? catalogKind(kind) : null; return !!k && k.items.length > 0 && k.items.every((i) => i.capFree); };
-  /** The dishes a template has the cook make: every part but a linked one, a staple one, or a no-cook one. */
-  const cooked = (t: MealTemplate, s: Slot) => t.parts.filter((p) => !isLinkedPart(p) && !(isKindPart(p) && (!!catalogKind(p.kind)?.staple || !!kindsOf(s).find((k) => sameKind(k.name, p.kind))?.staple || capFreeKind(p.kind)))
-    && !(isItemsPart(p) && p.items.length > 0 && p.items.every((n) => capFreeItem(n, s.extras)))).length;
+  /** The parts a template has the cook make: every part but a linked one, a staple one, or a no-cook one. */
+  const cookedParts = (t: MealTemplate, s: Slot) => t.parts.filter((p) => !isLinkedPart(p) && !(isKindPart(p) && (!!catalogKind(p.kind)?.staple || !!kindsOf(s).find((k) => sameKind(k.name, p.kind))?.staple || capFreeKind(p.kind)))
+    && !(isItemsPart(p) && p.items.length > 0 && p.items.every((n) => capFreeItem(n, s.extras))));
   /** Does a dish of a slot need cooking by the cook: not a staple or a no-cook item or kind (by its place), nor an extras add-on's dish the catalog does not know. */
   const needsCook = (slotName: string, dish: string): boolean => {
     const extras = !!slotByKey.get(slotName.toLowerCase())?.extras;
@@ -489,12 +737,40 @@ export function fillWeek(input: FillInput): FillResult {
   };
   const visitLoad = new Map<string, number>();   // visit index|date → dishes of the templates given so far
   const loadOf = (v: Visit, date: string) => visitLoad.get(`${visits.indexOf(v)}|${date}`) ?? 0;
+  /** The distinct dishes a visit has the cook make on a date as planned so far: none of a free meal's (made then anyway). */
+  const visitDishes = (v: Visit, date: string): Set<string> => {
+    const on = days.filter((x) => x.date === date && !x.skip);
+    const free = new Set(on.filter((x) => inFree(v, x.slot)).flatMap((x) => x.dishes.map(dishKey)));
+    return new Set(on.filter((x) => inVisit(v, x.slot)).flatMap((x) => x.dishes.filter((n) => needsCook(x.slot, n)).map(dishKey)).filter((k) => !free.has(k)));
+  };
 
   // ── Templates for each slot's days ──
   const tplOf = new Map<string, number>();   // slotDayKey → template index
+  /** Each slot's templates' capped foods, by template. */
+  const tplFoods = new Map(shaped.map((s) => [s.name.toLowerCase(), (s.templates ?? []).map((t) => templateFoods(t).filter((f) => capped.has(f)))]));
+  /** The days a capped food comes: had or placed at any meal, or brought by a template given to a slot-day. */
+  const foodDates = (f: string) => new Set([...[...foodsOn].flatMap(([date, fs]) => (fs.has(f) ? [date] : [])),
+    ...planned.flatMap((d) => { const i = tplOf.get(slotDayKey(d.date, d.slot)); return i !== undefined && tplFoods.get(d.slot.toLowerCase())![i].includes(f) ? [d.date] : []; })]);
+  /** How many of some foods are capped with their week full on a date: another day of them is too many (FOOD_WEEK_DAYS). */
+  const fullFoods = (foods: readonly string[], date: string) => foods.filter((f) => capped.has(f) && weekFull(foodDates(f), date)).length;
+  /** How many of some capped foods come the day before, that day or the day after. */
+  const nearFoods = (foods: readonly string[], date: string) => foods.filter((f) => { const ds = foodDates(f); return [-1, 0, 1].some((k) => ds.has(addDays(date, k))); }).length;
+  const fillDates = new Set(days.map((d) => d.date));
+  /** The kinds of dish a template brings, its staples left out. */
+  const dishKinds = (s: Slot, t: MealTemplate) => t.parts.flatMap((p) => (isKindPart(p) && !isStaplePart(s, p) ? [norm(p.kind)] : []));
+  /** The kinds of dish given to a slot-day so far. */
+  const kindsGiven = (date: string, s: Slot) => { const i = tplOf.get(slotDayKey(date, s.name)); return i === undefined ? [] : dishKinds(s, s.templates![i]); };
+  /** The dishes a template adds to a visit's load on a date: its cooked parts, but for a box or add-on none of a kind the
+   *  visit's other meals or its free ones have that day (it can take their dish: idli at breakfast and in the tiffin is one). */
+  const cookedIn = (v: Visit, t: MealTemplate, s: Slot, date: string) => {
+    const shared = s.kind === "main" ? [] : shaped.filter((o) => o !== s && (inVisit(v, o.name) || inFree(v, o.name))).flatMap((o) => kindsGiven(date, o));
+    return cookedParts(t, s).filter((p) => !(isKindPart(p) && shared.includes(norm(p.kind)))).length;
+  };
   const pinsOf = new Map<string, LibraryDish[]>();
   const holds = (t: MealTemplate, r: LibraryDish) => t.parts.some((p) => (isItemsPart(p) ? p.items.some((x) => dishKey(x) === r.key)
     : isLinkedPart(p) ? false : sameKind(p.kind, placeOf(r)?.kind) && (!p.sub || sameKind(p.sub, placeOf(r)?.sub))));
+  /** The templates given to a date's other meals so far. */
+  const dayTemplates = (date: string, s: Slot) => shaped.flatMap((o) => { const i = o === s ? undefined : tplOf.get(slotDayKey(date, o.name)); return i === undefined ? [] : [{ slot: o, template: o.templates![i] }]; });
   /** A template kept to days ("bread omelette on Sundays") comes only on them. */
   const onDay = (t: MealTemplate, date: string) => !t.days?.length || (t.days as string[]).includes(weekdayOf(date));
   // The meals in their order of the day, so a visit's later meal sees what its earlier ones were given.
@@ -504,7 +780,19 @@ export function fillWeek(input: FillInput): FillResult {
     if (!ts.length || !mine.length) continue;
     // Each template's limited parts (the family's words above), and the week's uses of those words as templates are given.
     const tplLimits = ts.map((t) => t.parts.map((p) => partLimits(s, p)).filter((ls) => ls.length));
-    const allowed = (i: number, date: string) => onDay(ts[i], date) && tplLimits[i].every((ls) => !!openLimit(s.name, ls, date, planUse));
+    // A template no one at the table could eat that day (an egg breakfast while the visitors who keep eggs off the table stay)
+    // gives its turn to a day it can have.
+    const eatable = new Map<string, boolean>();
+    const someoneEats = (i: number, date: string) => {
+      const key = `${i}|${date}`, d = mine.find((x) => x.date === date);
+      if (!d?.people.length) return true;
+      if (!eatable.has(key)) eatable.set(key, ts[i].parts.every((p) => isLinkedPart(p) || isStaplePart(s, p) || (() => {
+        const { fam, neu } = poolsOf(s, p);
+        return [...fam, ...neu].some((it) => excluded(d, d.people, it.name).length < d.people.length);
+      })()));
+      return eatable.get(key)!;
+    };
+    const allowed = (i: number, date: string) => onDay(ts[i], date) && tplLimits[i].every((ls) => !!openLimit(s.name, ls, date, planUse)) && someoneEats(i, date);
     const mark = (i: number, date: string) => { for (const ls of tplLimits[i]) { const l = openLimit(s.name, ls, date, planUse); if (l) markLimit(s.name, l, date, planUse); } };
     // A template kept to days, or made for a dish kept to days ("pongal on Sundays": a part whose every item is held to days),
     // comes only on those days; the week's other days are spread over the rest.
@@ -514,17 +802,20 @@ export function fillWeek(input: FillInput): FillResult {
       return fam.length > 0 && fam.every((x) => !!x.row?.days?.length);
     }));
     const free = ts.map((_, i) => i).filter((i) => !pinnedOnly[i]);
-    // When each template was last had: the latest of the dishes it names that its phrase's other templates do not name.
+    // When each template was last had: the latest of the dishes it names that its phrase's other templates do not name, or of its
+    // capped food (paneer in a sabzi was the paneer plate's turn too).
+    const foods = tplFoods.get(s.name.toLowerCase())!;
     const named = ts.map((t) => new Set(t.parts.flatMap((p) => (isItemsPart(p) ? p.items : isKindPart(p) && p.dish ? [p.dish] : []).map(dishKey))));
     const phrase = (t: MealTemplate) => (t.share && t.said ? `${t.share}|${norm(t.said)}` : null);
     const lastHad = ts.map((t, i) => {
       const mates = ts.flatMap((u, j) => (j !== i && phrase(t) && phrase(u) === phrase(t) ? [named[j]] : []));
       const own = [...named[i]].filter((k) => !mates.length || !mates.every((m) => m.has(k)));
-      return own.reduce((a, k) => { const l = (lastUsed.get(k) ?? "").slice(0, 10); return l > a ? l : a; }, "");
+      const latest = (a: string, l: string) => (l > a ? l : a);
+      return foods[i].reduce((a, f) => [...foodDates(f)].reduce(latest, a), own.reduce((a, k) => latest(a, (lastUsed.get(k) ?? "").slice(0, 10)), ""));
     });
-    const left = free.length && free.length < ts.length
-      ? (() => { const c = templateCounts(free.map((i) => ts[i]), mine.length, free.map((i) => lastHad[i])), out = ts.map(() => 0); free.forEach((i, j) => { out[i] = c[j]; }); return out; })()
-      : templateCounts(ts, mine.length, lastHad);
+    let left = free.length && free.length < ts.length
+      ? (() => { const c = templateCounts(free.map((i) => ts[i]), mine.length, free.map((i) => lastHad[i]), mine[0]?.date), out = ts.map(() => 0); free.forEach((i, j) => { out[i] = c[j]; }); return out; })()
+      : templateCounts(ts, mine.length, lastHad, mine[0]?.date);
     // A template whose part is held to a count ("chapati and a kurma twice a week") comes at most that often; its other days go
     // to the templates free of such words.
     const most = tplLimits.map((parts) => Math.min(Infinity, ...parts.map((ls) => (ls.every((l) => l.max != null) ? ls.reduce((n, l) => n + l.max!, 0) : Infinity))));
@@ -533,6 +824,11 @@ export function fillWeek(input: FillInput): FillResult {
       if (left[i] <= most[i] || !open.length || open.includes(i)) continue;
       for (let x = left[i] - most[i], j = 0; x > 0; x--, j++) { left[open[j % open.length]]++; left[i]--; }
     }
+    // A capped food's templates have no more days than its share of the week (FOOD_WEEK_DAYS of 7), less the days the meals given
+    // before this one bring it; their other days go to the templates of no capped food.
+    const share = Math.min(mine.length, Math.ceil((FOOD_WEEK_DAYS * mine.length) / 7));
+    const budget = new Map(uniq(foods.flat()).map((f) => [f, Math.max(0, share - [...foodDates(f)].filter((x) => fillDates.has(x)).length)]));
+    left = keepFoodShare(left, foods, budget, free.filter((i) => !foods[i].length && most[i] === Infinity));
     // A worded share kept to fewer than RECENCY_DAYS of the week's days ("on saturdays we make egg curry sometimes") comes by
     // recency, never by count: a count of one day rounds to every week. "sometimes"/"rarely": not when it was had on its last
     // day before; "usually": not when it was had on each of its last 2 days. Its skipped days go to the other templates.
@@ -548,11 +844,17 @@ export function fillWeek(input: FillInput): FillResult {
     // A pinned dish's day takes the template that holds it; a template kept to days takes its days (its share of them).
     const keptTpl = ts.map((t, i) => (t.days?.length ? i : -1)).filter((i) => i >= 0);
     const keptLeft = new Map(keptTpl.map((i) => [i, ts[i].share && !byRecency[i] ? templateCounts([ts[i]], mine.filter((d) => onDay(ts[i], d.date)).length)[0] : Infinity]));
+    /** Does a template take a cook's visit that day past her limit (§9.3): 1 when it does. */
+    const over = (i: number, date: string) => Number(visitsAt(s.name, date).some((v) => loadOf(v, date) + cookedIn(v, ts[i], s, date) > v.cap));
     for (const d of mine) {
       const pins = famRows.filter((r) => same(r.slot, s.name) && r.days?.includes(weekdayOf(d.date)));
       if (pins.length) pinsOf.set(slotDayKey(d.date, s.name), pins);
       let i = pins.length ? ts.findIndex((t) => onDay(t, d.date) && holds(t, pins[0])) : -1;
-      if (i < 0) i = keptTpl.find((j) => onDay(ts[j], d.date) && (keptLeft.get(j) ?? 0) > 0 && allowed(j, d.date) && (!byRecency[j] || due(j, d.date))) ?? -1;
+      if (i < 0) {
+        // Of the templates kept to the day, one that keeps the cook's limit first.
+        const fits = keptTpl.filter((j) => onDay(ts[j], d.date) && (keptLeft.get(j) ?? 0) > 0 && allowed(j, d.date) && (!byRecency[j] || due(j, d.date)));
+        i = fits.find((j) => !over(j, d.date)) ?? fits[0] ?? -1;
+      }
       if (i < 0) continue;
       if (keptLeft.has(i)) keptLeft.set(i, keptLeft.get(i)! - 1);
       tplOf.set(slotDayKey(d.date, s.name), i);
@@ -560,10 +862,28 @@ export function fillWeek(input: FillInput): FillResult {
       if (left[i] > 0) left[i]--;
       else { const j = left.indexOf(Math.max(...left)); if (left[j] > 0) left[j]--; }
     }
-    // The rest spread evenly (a smooth weighted round), never the same template two days running when another is left; never
-    // one the family's words keep from that day.
+    // The rest by their counts (a smooth weighted round), never one the family's words keep from that day. Variety first: a
+    // template had within REPEAT_GAP days of the day (the nearer, the later it comes), then one sharing a kind of dish with a
+    // plate there or at another meal that day or the next or previous, come last. One the family has more often than that
+    // keeps off only the next and previous day.
+    const gapOf = ts.map((t) => (comesOften(t.share) ? 1 : REPEAT_GAP));
+    const around = (date: string, gap: number) => Array.from({ length: gap }, (_, k) => [addDays(date, -k - 1), addDays(date, k + 1)]);
+    /** How near the template was had to the day: 0 when not within its gap, its gap for the next or previous day. */
+    const repeatNear = (i: number, date: string) => {
+      const k = around(date, gapOf[i]).findIndex((xs) => xs.some((x) => hadTpl(i, x)));
+      return k < 0 ? 0 : gapOf[i] - k;
+    };
+    /** The plates within the template's gap at this meal, and at the other meals that day and the next and previous, that share
+     *  a kind of dish with it. */
+    const kindsNear = (i: number, date: string) => {
+      if (gapOf[i] === 1) return 0;
+      const mine = dishKinds(s, ts[i]);
+      const shares = (ks: string[]) => ks.some((k) => mine.includes(k));
+      const here = around(date, gapOf[i]).flat().filter((x) => shares(kindsGiven(x, s))).length;
+      const others = shaped.filter((o) => o !== s && o.templates?.length);
+      return here + [addDays(date, -1), date, addDays(date, 1)].reduce((n, x) => n + others.filter((o) => shares(kindsGiven(x, o))).length, 0);
+    };
     const cur = ts.map(() => 0);
-    const tplAt = (date: string) => tplOf.get(slotDayKey(date, s.name));
     for (const d of mine) {
       const k = slotDayKey(d.date, s.name);
       if (tplOf.has(k)) continue;
@@ -573,12 +893,21 @@ export function fillWeek(input: FillInput): FillResult {
       if (!cand.length) { const any = [ts.findIndex((t, i) => onDay(t, d.date) && !byRecency[i]), ts.findIndex((t) => onDay(t, d.date))].find((x) => x >= 0) ?? -1; if (any >= 0) tplOf.set(k, any); else res.log.push(`${weekdayOf(d.date)} ${s.name}: no template for that day`); continue; }
       for (const i of cand) cur[i] += weight[i];
       const total = cand.reduce((n, i) => n + weight[i], 0);
+      // A template that can have fewer of the days left (an egg breakfast before the visitors come) takes its turn first.
+      const daysLeft = (i: number) => mine.filter((x) => x.date >= d.date && !tplOf.has(slotDayKey(x.date, s.name)) && allowed(i, x.date)).length;
+      // One whose capped food's week is full, then one whose capped food comes the day before, that day or the day after, come
+      // after one that is neither.
       // A template that keeps the cook's visit within her limit that day comes before one that does not (§9.3).
-      const vs = visitsAt(s.name, d.date);
-      const over = (i: number) => Number(vs.some((v) => loadOf(v, d.date) + cooked(ts[i], s) > v.cap));
-      const ranked = [...cand].sort((a, b) => over(a) - over(b) || cur[b] - cur[a] || a - b);
-      const near = new Set([tplAt(addDays(d.date, -1)), tplAt(addDays(d.date, 1))]);
-      const pick = ranked.find((i) => !near.has(i) && over(i) === over(ranked[0])) ?? ranked[0];
+      const byTurn = (a: number, b: number) => over(a, d.date) - over(b, d.date) || fullFoods(foods[a], d.date) - fullFoods(foods[b], d.date)
+        || nearFoods(foods[a], d.date) - nearFoods(foods[b], d.date) || repeatNear(a, d.date) - repeatNear(b, d.date)
+        || kindsNear(a, d.date) - kindsNear(b, d.date) || Number(left[b] > 0 && daysLeft(b) <= left[b]) - Number(left[a] > 0 && daysLeft(a) <= left[a]) || cur[b] - cur[a] || a - b;
+      // The cook's limit is the family's word: when no template whose turn it is keeps it, another of the meal's that does
+      // comes before its turn. The meal score picks among those that keep it, when any does.
+      const keeps = (is: number[]) => is.filter((i) => !over(i, d.date));
+      const within = keeps(cand).length ? keeps(cand) : keeps(ts.map((_, i) => i).filter((i) => allowed(i, d.date) && !pinnedOnly[i]));
+      const ordered = (within.length ? within : cand).sort(byTurn);
+      const chosen = input.chooseTemplate?.({ slot: s, date: d.date, candidates: ordered, day: dayTemplates(d.date, s) });
+      const pick = chosen !== undefined && ordered.includes(chosen) ? chosen : ordered[0];
       cur[pick] -= total;
       if (left[pick] > 0) left[pick]--;
       tplOf.set(k, pick);
@@ -586,7 +915,7 @@ export function fillWeek(input: FillInput): FillResult {
     }
     for (const d of mine) {
       const i = tplOf.get(slotDayKey(d.date, s.name));
-      if (i !== undefined) for (const v of visitsAt(s.name, d.date)) visitLoad.set(`${visits.indexOf(v)}|${d.date}`, loadOf(v, d.date) + cooked(ts[i], s));
+      if (i !== undefined) for (const v of visitsAt(s.name, d.date)) visitLoad.set(`${visits.indexOf(v)}|${d.date}`, loadOf(v, d.date) + cookedIn(v, ts[i], s, d.date));
     }
   }
   /** Each slot-day's template as first given (before a day's own change: a wet sabzi's roll day, a template that cannot fill). */
@@ -605,20 +934,28 @@ export function fillWeek(input: FillInput): FillResult {
 
   // ── Choosing an item ──
   type Opts = { repeat: boolean; next: boolean; zero: boolean };
-  type Step = { items: Item[]; isNew: boolean; share: boolean } & Opts;
+  /** `free`: new items of a sparse meal's filler part, which the family's week needs (no new-dish budget). */
+  type Step = { items: Item[]; isNew: boolean; share: boolean; free?: boolean } & Opts;
   // Another item before a `not_for` (contract rule 6): every step where everyone can eat it first, then those where someone
   // cannot (they get their own item for that part); a brand-new variant past OWN_SHARE, and one of theirs again on the next
   // day, last.
-  const stepsFor = (fam: Item[], neu: Item[]): Step[] => [
+  const stepsFor = (fam: Item[], neu: Item[], free = false): Step[] => [
     { items: fam, isNew: false, share: false, repeat: false, next: false, zero: true },
-    { items: neu, isNew: true, share: true, repeat: false, next: false, zero: true },
+    { items: neu, isNew: true, share: true, free, repeat: false, next: false, zero: true },
     { items: fam, isNew: false, share: false, repeat: true, next: false, zero: true },
     { items: fam, isNew: false, share: false, repeat: false, next: false, zero: false },
-    { items: neu, isNew: true, share: true, repeat: false, next: false, zero: false },
+    { items: neu, isNew: true, share: true, free, repeat: false, next: false, zero: false },
     { items: fam, isNew: false, share: false, repeat: true, next: false, zero: false },
-    { items: neu, isNew: true, share: false, repeat: false, next: false, zero: false },
+    { items: neu, isNew: true, share: false, free, repeat: false, next: false, zero: false },
     { items: fam, isNew: false, share: false, repeat: true, next: true, zero: false },
   ];
+  /** One person's own meal (Appa's ragi dosa or oats) has their own dishes again before anything new: its steps with the
+   *  family's repeat ahead of the first new one. */
+  const ownFirst = (s: Slot, steps: Step[]): Step[] => {
+    if (s.kind === "main" || !s.usual_people.length) return steps;
+    const again = steps.findIndex((st) => !st.isNew && st.repeat && !st.next), first = steps.findIndex((st) => st.isNew);
+    return again > first && first >= 0 ? [...steps.slice(0, first), steps[again], ...steps.slice(first).filter((_, i) => i + first !== again)] : steps;
+  };
   /** `for`: only for these people (a swap's item); `linked`: the linked meal's item. */
   type Plate = { name: string; key: string; part: number; staple: boolean; isNew: boolean; kind: string | null; sub: string | null; for: string[]; linked: boolean }[];
   const newAllowed = (d: PlanDay, share: boolean, feeding: boolean) => {
@@ -626,15 +963,16 @@ export function fillWeek(input: FillInput): FillResult {
     if (d.new_dishes_allowed != null && (newOnDay.get(slotDayKey(d.date, d.slot)) ?? 0) >= d.new_dishes_allowed) return false;
     if (feeding) return true;
     // A meal they said to suggest for is all new by their word: the weekly cap (its default included) does not hold there.
-    if (input.newCap != null && distinctNew.size >= input.newCap && !(input.suggested ?? []).some((n) => same(n, d.slot))) return false;
+    if (input.newCap != null && distinctNew.size >= input.newCap && !suggestedAt({ name: d.slot })) return false;
     return !share || newCount < newMax;
   };
-  /** May an item go on this plate today: not on it already, within the family's own words for it (its days, how often), not
+  /** May an item go on this plate today: not on it already, not on the day the plan is made when it needs the night before, within the family's own words for it (its days, how often), not
    *  at another meal today, not yesterday (unless `next`), not had this week (unless `repeat`). */
   const fits = (s: Slot, d: PlanDay, plate: Plate, it: Item, o: Opts, loose = false): boolean => {
     if (plate.some((x) => x.key === it.key)) return false;
     if (noAgain.has(it.key)) return false;
     const row = it.family ? rowAt(s.name, it.key) : undefined;
+    if (input.today && d.date <= input.today && prepOf({ name: it.name, ...(row ?? it.row) })) return false;
     if (row?.days?.length && !row.days.includes(weekdayOf(d.date))) return false;
     // The family's words on it (its own row's): their count at this meal and across the meals (class 2).
     if (!loose && saidRowsAt(s.name, it).some((l) => l.max != null && !wordsAllow(s.name, { ...l, days: null }, d.date, limitUse))) return false;
@@ -647,7 +985,10 @@ export function fillWeek(input: FillInput): FillResult {
     if (o.next && s.kind === "addon" && ((row?.frequency && row.frequency !== "daily" && row.frequency !== "usually") || row?.days?.length) && hadOn(addDays(d.date, -1)).has(it.key)) return false;
     return true;
   };
-  /** The best item of the steps for `who` (the slot-day's people, or one person being fed). */
+  /** An item's main foods by where it would sit. */
+  const foodsOf = (s: Slot, it: Item) => { const pl = placeOfItem(s, it); return mainFoods(it.name, pl?.item, pl ?? it); };
+  /** The best item of the steps for `who` (the slot-day's people, or one person being fed); one whose main food was had that day
+   *  or the day before comes after one whose was not, and then one whose capped food's week is full. */
   const choose = (s: Slot, d: PlanDay, plate: Plate, steps: Step[], who: string[], feeding: boolean, must?: (name: string) => boolean): { it: Item; ex: string[] } | null => {
     const samePart = (it: Item) => plate.filter((x) => sameKind(x.kind, it.kind) && !x.staple);
     // Everyone at the meal counts for the plate (contract rule 6: an item someone there may not eat is passed over while another
@@ -655,12 +996,13 @@ export function fillWeek(input: FillInput): FillResult {
     // shared plate an item they cannot eat (h4: French toast for the whole breakfast while egg-free toasts fitted).
     const beside = feeding ? [] : dayOf(d).people.filter((p) => !who.includes(p));
     for (const st of steps) {
-      if (!st.items.length || (st.isNew && !newAllowed(d, st.share, feeding))) continue;
+      if (!st.items.length || (st.isNew && !newAllowed(d, st.share, feeding || !!st.free))) continue;
       const ok = st.items.filter((it) => fits(s, d, plate, it, st) && (!must || must(it.name)))
-        .map((it) => ({ it, ex: excluded(d, who, it.name), also: beside.length ? excluded(d, beside, it.name).length : 0 }))
+        .map((it) => { const fs = foodsOf(s, it); return { it, ex: excluded(d, who, it.name), also: beside.length ? excluded(d, beside, it.name).length : 0,
+          soft: softScore(d, [...who, ...beside], it.name), food: foodRepeats(d.date, fs), week: fullFoods(fs, d.date) }; })
         .filter((x) => (st.zero ? !x.ex.length : !who.length || x.ex.length < who.length));
       if (!ok.length) continue;
-      ok.sort((a, b) => a.ex.length - b.ex.length || a.also - b.also
+      ok.sort((a, b) => a.ex.length - b.ex.length || a.also - b.also || a.soft - b.soft || a.food - b.food || a.week - b.week
         || Number(samePart(a.it).some((x) => sameKind(x.sub, a.it.sub))) - Number(samePart(b.it).some((x) => sameKind(x.sub, b.it.sub)))
         || (usedDates.get(a.it.key)?.size ?? 0) - (usedDates.get(b.it.key)?.size ?? 0)
         || (lastUsed.get(a.it.key) ?? "").localeCompare(lastUsed.get(b.it.key) ?? "") || a.it.idx - b.it.idx);
@@ -720,8 +1062,11 @@ export function fillWeek(input: FillInput): FillResult {
       .map((r, i) => ({ name: r.name, key: r.key, kind: placeOf(r)?.kind ?? r.name, sub: placeOf(r)?.sub ?? null, family: true, idx: i, row: r }));
     tries.push(stepsFor(here, []));
     for (const k of otherKinds(s, kind)) tries.push(stepsFor([], newPool(s, k.name, null)));
-    // A plain dal or sabzi only at lunch or dinner (never a new kind at breakfast or in a tiffin).
-    if (["lunch", "dinner"].includes(mealOf(s, input.slots) ?? "")) for (const k of ["Dal", "Sabzi"]) tries.push(stepsFor([], newPool({ ...s, templates: [] }, k, null)));
+    // The meal's plain kinds last: a plain dal or sabzi at lunch or dinner; at a main breakfast a poha, upma, idli or paratha
+    // (owner, 27 Nov: a main meal at home is never empty); never a new kind in a tiffin. One pool, so the days take turns
+    // (a dal one day, a sabzi the next), never the first kind every day.
+    const meal = mealOf(s, input.slots);
+    if (s.kind === "main" || LUNCH_DINNER.includes(meal ?? "")) tries.push(stepsFor([], plainKinds(meal).flatMap((k) => newPool({ ...s, templates: [] }, k, null))));
     for (const steps of tries) {
       const got = choose(s, d, plate, steps, who, true, must);
       if (got) { put(s, d, plate, got.it, part, false); return true; }
@@ -756,6 +1101,22 @@ export function fillWeek(input: FillInput): FillResult {
     const pl = filled.get(slotDayKey(date, from))?.filter((x) => !x.for.length)
       ?? (sd.fixed ? sd.dishes.map((n) => { const pc = placeOfDish(w, from, n); return { name: n, key: dishKey(n), part: 0, staple: isStapleAt(w, from, n), isNew: false, kind: pc.kind, sub: pc.sub, for: [], linked: false }; }) : null);
     return pl?.length ? pl : null;
+  };
+  /** Another meal's dish on a plate as it is there: not used again (no repeat), never new, the cook makes it once. */
+  const putLinked = (d: PlanDay, plate: Plate, x: Plate[number], part: number) => {
+    if (plate.some((y) => y.key === x.key)) return;
+    plate.push({ ...x, part, isNew: false, for: [], linked: true });
+    dayOf(d).dishes.push(x.name);
+  };
+  /** For a box or add-on part at its cook's limit that day: the dish of its kind another meal of her visit (or one she makes
+   *  then anyway) has, that someone at its table eats; none: null. */
+  const visitShared = (d: PlanDay, s: Slot, p: KindPart, eaters: string[]): Plate[number] | null => {
+    for (const v of visitsAt(s.name, d.date).filter((x) => visitDishes(x, d.date).size >= x.cap)) {
+      const x = shaped.filter((o) => o !== s && (inVisit(v, o.name) || inFree(v, o.name))).flatMap((o) => sourceOf(d.date, o.name) ?? [])
+        .find((y) => sameKind(y.kind, p.kind) && (!p.sub || sameKind(y.sub, p.sub)) && (!eaters.length || excluded(d, eaters, y.name).length < eaters.length));
+      if (x) return x;
+    }
+    return null;
   };
   /** The item a linked part to kind K reads is wet (§5.4): its saved place's sub-kind is a Gravy sub-kind, or its catalog item is
    *  a gravy. */
@@ -802,7 +1163,12 @@ export function fillWeek(input: FillInput): FillResult {
     // (Only an add-on that has something to give: one with no dish of theirs and no template feeds nobody.)
     // An extras add-on (Shiva's eggs and salad beside the home lunch) keeps its people at the main meal.
     const atTable = s.kind === "addon" ? people : people.filter((p) => { const a = ownAddon(w, dayOf(d), p); return !a || !canFeed(a.slot) || !!slotByKey.get(a.slot.toLowerCase())?.extras; });
-    if (ti === undefined) { res.plates.set(k, []); continue; }
+    if (ti === undefined) {
+      // A main meal at home with no template for that day still has a plate: a dish of theirs here, else a plain one, new.
+      if (s.kind === "main" && atTable.length && feed(s, d, plate, atTable, 0, [], [], null)) { res.log.push(`${label(d)}: no template that day; another dish instead`); keepPlate(d, k, plate); }
+      else res.plates.set(k, []);
+      continue;
+    }
     // Egg/cheese days (§5.4): in a meal with a part linked to another's kind, a template of its own with a share (the "sometimes"
     // roll) comes on the days that kind's item there is wet, its days taken from the other days it was given.
     {
@@ -837,10 +1203,10 @@ export function fillWeek(input: FillInput): FillResult {
     const everyday = (i: number, p: TemplatePart) => isItemsPart(p) && (p.items.every((n) => rowAt(s.name, dishKey(n))?.frequency === "daily")
       || (!s.templates![i].share && !s.templates![i].days?.length && s.templates!.length > 1 && s.templates!.every((o, j) => j === i || !!o.share)));
     const can = (i: number, fresh: boolean) => onDay(s.templates![i], d.date) && s.templates![i].parts.every((p) => isLinkedPart(p) || (wordsAllow(p) && (isStaplePart(s, p) || (() => {
-      const { fam, neu, kind, sub } = poolsOf(s, p);
+      const { fam, neu, kind, sub, free } = poolsOf(s, p);
       if ((pinsOf.get(k) ?? []).some((r) => fam.some((x) => x.key === r.key) || (!!kind && sameKind(placeOf(r)?.kind, kind) && (!sub || sameKind(placeOf(r)?.sub, sub))))) return true;
       // The meal's everyday fixed dish ("paratha" in the box every day) never moves the template for a repeat of it.
-      return !!choose(s, d, [], stepsFor(fam, neu).filter((st) => !fresh || !st.next || everyday(i, p)), atTable, false);
+      return !!choose(s, d, [], stepsFor(fam, neu, free).filter((st) => !fresh || !st.next || everyday(i, p)), atTable, false);
     })())));
     if (!can(ti, true)) {
       const had = (i: number) => planned.filter((x) => same(x.slot, s.name) && x.date < d.date && tplOf.get(slotDayKey(x.date, s.name)) === i).length;
@@ -851,7 +1217,11 @@ export function fillWeek(input: FillInput): FillResult {
       if (other !== undefined) { res.log.push(`${label(d)}: template ${ti + 1} cannot be filled that day without a repeat; template ${other + 1} instead`); ti = other; tplOf.set(k, ti); }
     }
     const t = s.templates![ti];
+    /** A base part (roti, rice: a staple the catalog plates a meal on) the family's words allow that day. */
+    const isBaseFree = (q: TemplatePart) => isStaplePart(s, q) && catalogKind((q as KindPart).kind)?.part === "staple" && wordsAllow(q);
     const pins = [...(pinsOf.get(k) ?? [])];
+    /** The parts left with nothing: said unless another dish fills the plate below. */
+    const missing: string[] = [];
     /** Fill one part on this plate. `ps`: the meal whose items fill it (a linked part's own meal when that meal is not cooked
      *  that day); the dish is still this slot-day's. */
     const fillPart = (p: KindPart | TemplatePart, part: number, ps: Slot = s) => {
@@ -861,6 +1231,12 @@ export function fillWeek(input: FillInput): FillResult {
         const kind = (p as { kind: string }).kind;
         // Their staple kept to its words ("chapati twice a week"): past them, another of theirs of its kind free of such words.
         const other = lims.length && !lim ? famRows.find((r) => same(r.slot, ps.name) && sameKind(placeOf(r)?.kind, kind) && !limitOf(r)) : undefined;
+        // Past them with another base on the plate ("roti every day, rice once a week" on one plate): left off, the other base
+        // that day's, never their rice every day.
+        if (lims.length && !lim && !other && ps === s && t.parts.some((q, j) => j !== part && isBaseFree(q))) {
+          res.log.push(`${label(d)}: its ${kind} kept to the family's words; left off`);
+          return;
+        }
         const name = other?.name ?? stapleOf(ps, kind);
         const it: Item = { name, key: dishKey(name), kind, sub: null, family: true, idx: 0 };
         if (plate.some((x) => x.key === it.key)) return;
@@ -876,7 +1252,7 @@ export function fillWeek(input: FillInput): FillResult {
         }
         return;
       }
-      const { kind, sub, fam, neu } = poolsOf(ps, p);
+      const { kind, sub, fam, neu, free } = poolsOf(ps, p);
       // A pinned dish of this part, on its day.
       const pin = ps !== s ? undefined : pins.find((r) => fam.some((x) => x.key === r.key) || (!isKindPart(p) ? false : sameKind(placeOf(r)?.kind, kind) && (!sub || sameKind(placeOf(r)?.sub, sub))));
       let got: { it: Item; ex: string[] } | null = null;
@@ -888,9 +1264,12 @@ export function fillWeek(input: FillInput): FillResult {
       // A part the family's words keep from this day (its days, or its count reached): left off, never filled by something
       // standing in for their dish.
       if (!pin && lims.length && !lim) { res.log.push(`${label(d)}: its ${sub ?? kind ?? "own dish"} kept to the family's words; left off`); return; }
-      got ??= choose(s, d, plate, stepsFor(fam, neu), atTable, false);
+      // A box or add-on at its cook's limit takes that dish of her visit's other meals (idli at breakfast and in the tiffin).
+      const shared = !got && ps === s && s.kind !== "main" && isKindPart(p) ? visitShared(d, s, p, atTable) : null;
+      if (shared) { putLinked(d, plate, shared, part); return; }
+      got ??= choose(s, d, plate, ownFirst(ps, stepsFor(fam, neu, free)), atTable, false);
       if (!got) {
-        if (s.kind !== "addon") res.unmet.push(`${label(d)}: nothing for its ${sub ?? kind ?? "own dish"}`);
+        if (s.kind !== "addon") missing.push(`${label(d)}: nothing for its ${sub ?? kind ?? "own dish"}`);
         return;
       }
       // Said only where the part had another item to give: a part whose one dish it is (a box's Paratha every day it runs)
@@ -915,10 +1294,7 @@ export function fillWeek(input: FillInput): FillResult {
       const theirs = (x: Plate[number]) => !atTable.length || excluded(d, atTable, x.name).length < atTable.length;
       const hits = (sourceOf(d.date, p.from) ?? []).filter((x) => !p.kind || (sameKind(x.kind, p.kind) && (!p.sub || sameKind(x.sub, p.sub))));
       const take = (p.kind ? hits.slice(0, 1) : hits).filter(theirs);
-      if (take.length) {
-        for (const x of take) if (!plate.some((y) => y.key === x.key)) { plate.push({ ...x, part, isNew: false, for: [], linked: true }); dayOf(d).dishes.push(x.name); }
-        return;
-      }
+      if (take.length) { for (const x of take) putLinked(d, plate, x, part); return; }
       // That meal is not cooked that day (eaten out, ordered in, or no item of the kind): the part picks its own item, of that
       // meal's items (Review Focus 1): a kind part of its kind; a whole plate, one of that meal's templates.
       const ps = slotByKey.get(p.from.toLowerCase()) ? shapeOf(p.from) : s;
@@ -982,9 +1358,14 @@ export function fillWeek(input: FillInput): FillResult {
     }
     // Still nothing beside the staples where the template had more (no template could be filled that day): the family's own
     // dish of this meal had longest ago, or one of another part's kind. Nobody's meal is ever empty.
-    if (s.kind !== "addon" && atTable.length && !plate.some((x) => !x.staple) && t.parts.some((p) => !isStaplePart(s, p) && !isLinkedPart(p))) {
-      if (feed(s, d, plate, atTable, t.parts.length, [], [], null)) res.log.push(`${label(d)}: nothing of its template that day; another dish of theirs instead`);
+    // A main meal's plate is never empty, whatever its template (every dish of it kept from the people there), nor bread or
+    // rice alone (a family that named only "roti" for lunch gets a dal or sabzi with it, new: a full plate, said as new).
+    if (s.kind !== "addon" && atTable.length && !plate.some((x) => !x.staple) && (t.parts.some((p) => !isStaplePart(s, p) && !isLinkedPart(p)) || s.kind === "main")) {
+      const had = plate.length ? "only its bread or rice" : "nothing of its template";
+      if (feed(s, d, plate, atTable, t.parts.length, [], [], null)) { res.log.push(`${label(d)}: ${had} that day; another dish beside`); missing.length = 0; }
+      else if (s.kind === "main") res.unmet.push(`${label(d)}: nothing to plan`);
     }
+    res.unmet.push(...missing);
     // An add-on day with nothing: fine where its people eat the main meal's dishes; else one of its dishes comes back (its fixed
     // dishes, or its own items of a part's kind), one its people may eat first.
     if (s.kind === "addon" && !plate.length && !mainFeeds(w, dayOf(d))) {
@@ -1004,7 +1385,7 @@ export function fillWeek(input: FillInput): FillResult {
         if (!feed(s, d, plate, [who], t.parts.length, [], [], null)) res.unmet.push(`${label(d)}: ${who} has nothing to eat there`);
       }
       // A require kept: one dish with its item for its person.
-      for (const r of rules.filter((x) => x.hard && x.what === "require" && x.items?.length && x.who && atTable.some((p) => same(p, x.who!)) && ruleHolds(x, d.date, s, s.name, weekSlotList))) {
+      for (const r of rules.filter((x) => x.hard && x.what === "require" && x.items?.length && x.who && atTable.some((p) => same(p, x.who!)) && ruleHolds(x, d.date, s, s.name, weekSlotList, presentAt(dayOf(d))))) {
         const who = atTable.find((p) => same(p, r.who!))!;
         const has = (name: string) => holdsItem(r, s.name, name);
         if (plate.some((x) => has(x.name) && !excluded(d, [who], x.name).length)) continue;
@@ -1025,6 +1406,14 @@ export function fillWeek(input: FillInput): FillResult {
         if (!plate.some((x) => !x.staple && theirs(x.name)) && !feed(s, d, plate, [], t.parts.length, [], [], null, theirs)) res.unmet.push(`${label(d)}: the guests have nothing of their own`);
       }
     }
+    // A one-category lunch or dinner gets the family's bread or rice beside it, one everyone there may eat: a full plate.
+    if (atTable.length && needsBase(s, plate)) {
+      const base = basesOf(s).find((n) => !excluded(d, atTable, n).length);
+      if (base) {
+        put(s, d, plate, { name: base, key: dishKey(base), kind: placeOfDish(w, s.name, base).kind ?? base, sub: null, family: true, idx: 0 }, t.parts.length, true);
+        res.log.push(`${label(d)}: one category alone; ${base} beside it`);
+      }
+    }
     // A dish that already holds a staple of the plate ("rasam rice", "curd rice", "rajma chawal") takes that plain staple's
     // place: never "Rice" beside "Rasam rice".
     for (const x of [...plate]) {
@@ -1039,12 +1428,70 @@ export function fillWeek(input: FillInput): FillResult {
   }
   // A require still waiting on an add-on that was never filled (no template that day): its add-on gave nothing.
   for (const x of [...waiting]) settle(x);
+  addGoalSides();
+  // ── A person's goals on the plate (owner, 28 Nov: "extra protein like paneer or dal on the side") ──
+  /** A side for the people at a lunch or dinner whose goals neither that day's meals nor the day before's keep (GOAL_SIDES):
+   *  every other day at most, on a plate of one dish beside its bread or rice (the day's later meal first), the side that
+   *  keeps the most of their goals and came least this week (as a side or not: paneer in a sabzi is paneer), theirs or new;
+   *  never one whose food was had that day or the day before, nor one whose capped food's week is full. It is everyone's
+   *  when everyone there may eat it, else for those it keeps a goal of; a cook's visit at her limit takes none. */
+  function addGoalSides(): void {
+    const goals = input.goals ?? new Map<string, string[]>();
+    const goalsOf = (p: string) => ([...goals].find(([n]) => same(n, p))?.[1] ?? []).filter((g) => GOAL_SIDES[g]);
+    const plateAt = (d: PlanDay) => filled.get(slotDayKey(d.date, d.slot)) ?? [];
+    const kept = (g: string, p: string, d: PlanDay) => plateAt(d).some((x) => (!x.for.length || x.for.some((y) => same(y, p))) && keepsGoal(g, x) && !excluded(d, [p], x.name).length);
+    const optionKey = (o: { kind: string; sub?: string }) => `${o.kind}|${o.sub ?? ""}`;
+    /** The days of the week a side's kind (its sub-kind when given) or its food came, at any meal. */
+    const came = (o: { kind: string; sub: string | null }) => {
+      const fs = kindFoods(o.kind, o.sub), its = (slot: string, n: string) => { const pl = placeOfDish(w, slot, n);
+        return (sameKind(pl.kind, o.kind) && (!o.sub || sameKind(pl.sub, o.sub))) || foodsAt(slot, n).some((f) => fs.includes(f)); };
+      return uniq(days.filter((d) => !d.skip && d.dishes.some((n) => its(d.slot, n))).map((d) => d.date)).length;
+    };
+    const mainMeal = (slot: string) => { const x = shaped.find((y) => same(y.name, slot)); return x?.kind === "main" && LUNCH_DINNER.includes(mealOf(x, input.slots) ?? ""); };
+    /** Was a goal kept for a person on a date: a dish of theirs that keeps it at a lunch or dinner, planned now, fixed, or had
+     *  before the week (its dishes for everyone there). */
+    const keptOn = (g: string, p: string, date: string) => days.some((d) => d.date === date && !d.skip && mainMeal(d.slot) && d.people.some((x) => same(x, p))
+      && (filled.has(slotDayKey(d.date, d.slot)) ? kept(g, p, d) : d.dishes.some((n) => keepsGoal(g, { name: n, kind: placeOfDish(w, d.slot, n).kind }))))
+      || [...input.history].some(([slot, rows]) => mainMeal(slot) && rows.some((r) => r.date === date && !r.skip && r.dishes.some((x) => keepsGoal(g, { name: x.dish, kind: placeOfDish(w, slot, x.dish).kind }))));
+    for (const date of uniq(planned.map((d) => d.date)).sort()) {
+      // A plate of one dish beside its bread or rice takes a side; a fuller one is enough cooking already.
+      const meals = planned.filter((d) => d.date === date && mainMeal(d.slot) && plateAt(d).filter((x) => !x.staple).length === 1).sort((a, b) => order(b) - order(a));
+      /** The goals of a person at a meal kept neither by the day's meals nor the day before (a side every other day at most). */
+      const unkept = (d: PlanDay) => d.people.flatMap((p) => goalsOf(p).filter((g) => !keptOn(g, p, date) && !keptOn(g, p, addDays(date, -1))).map((g) => ({ p, g })));
+      meals.some((d) => giveSide(d, unkept(d)));
+    }
+    function giveSide(d: PlanDay, want: { p: string; g: string }[]): boolean {
+      const s = shapeOf(d.slot);
+      if (!want.length || visitsAt(s.name, d.date).some((v) => visitDishes(v, d.date).size + 1 > v.cap)) return false;
+      const options = uniq(want.flatMap((x) => GOAL_SIDES[x.g]).map(optionKey)).map((k) => { const [kind, sub] = k.split("|"); return { kind, sub: sub || null,
+        covers: want.filter((x) => GOAL_SIDES[x.g].some((o) => optionKey(o) === k)) }; })
+        .filter((o) => { const fs = kindFoods(o.kind, o.sub); return !fullFoods(fs, d.date) && !foodRepeats(d.date, fs); }).map((o) => ({ ...o, came: came(o) }))
+        .sort((a, b) => (b.covers.length - b.came) - (a.covers.length - a.came) || a.came - b.came);
+      const plate = plateAt(d);
+      for (const o of options) {
+        // Curd is a staple: their usual one.
+        const fam = catalogKind(o.kind)?.staple ? [stapleItem(s, o.kind)] : rowsPool(s, o.kind, o.sub), neu = catalogPool(s, o.kind, o.sub, [], false).filter((x) => !fam.some((y) => y.key === x.key));
+        const got = choose(s, d, plate, stepsFor(fam, neu, true), uniq(o.covers.map((x) => x.p)), true);
+        if (!got) continue;
+        // Everyone's when everyone there may eat it; else theirs whose goal it keeps.
+        const it = got.it, all = !excluded(d, d.people, it.name).length;
+        const forWhom = all ? [] : d.people.filter((p) => goalsOf(p).some((g) => keepsGoal(g, it)) && !excluded(d, [p], it.name).length);
+        put(s, d, plate, it, Math.max(-1, ...plate.map((x) => x.part)) + 1, false, forWhom);
+        keepPlate(d, slotDayKey(d.date, d.slot), plate, plate.length - 1);
+        res.log.push(`${label(d)}: ${it.name} on the side${forWhom.length ? ` for ${forWhom.join(", ")}` : ""}`);
+        return true;
+      }
+      return false;
+    }
+  }
+
   // A cook's visit over her limit on a day no template kept it (§9.3, OD6): said, never a part dropped. Every distinct dish she
-  // COOKS in the visit's meals that day counts (a box's own item, a swap item; not a staple or no-cook item); a linked dish is the other meal's, once.
+  // COOKS in the visit's meals that day counts (a box's own item, a swap item; not a staple or no-cook item, nor a dish of a meal
+  // she makes then anyway); a linked or shared dish is the other meal's, once.
   for (const v of visits) {
     const dates = uniq(planned.filter((x) => inVisit(v, x.slot)).map((x) => x.date)).filter((x) => v.days.includes(weekdayOf(x))).sort();
     for (const date of dates) {
-      const n = new Set(days.filter((x) => x.date === date && !x.skip && inVisit(v, x.slot)).flatMap((x) => x.dishes.filter((n) => needsCook(x.slot, n)).map(dishKey))).size;
+      const n = visitDishes(v, date).size;
       if (n > v.cap) res.unmet.push(`${weekdayOf(date)} ${v.label}: ${n} dishes to cook, more than ${v.cook ? `${v.cook}'s` : "the cook's"} ${v.cap}`);
     }
   }

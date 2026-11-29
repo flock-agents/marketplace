@@ -77,6 +77,6 @@ describe("a planned week's close", () => {
   it("what the plan could not keep is said in the message", async () => {
     const { kit, plan } = await boot({ now: SUNDAY });
     plan([day(MON, "Lunch", "Rajma")]);
-    expect(closeWeek(kit.db, MON, "/a/t", ["only 2 lunch dishes known"]).message).toContain("I couldn't keep everything this week: only 2 lunch dishes known.");
+    expect(closeWeek(kit.db, MON, "/a/t", ["only 2 lunch dishes known"]).message).toContain("Heads up: Only 2 lunch dishes known.");
   });
 });

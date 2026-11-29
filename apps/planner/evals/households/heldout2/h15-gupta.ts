@@ -2,7 +2,7 @@
 // the cooking, a five-year-old in UKG with a school tiffin who is home for lunch. Sunday lunch is eaten out.
 // Frequency words: poha twice a week, chole chawal once a week, kadhi chawal on Saturdays, pasta on Wednesdays, puri sabzi
 // and moong dal khichdi on Sundays.
-import { dish, mains, noEggs, note, SCHOOL, veg, items, part, tpl, WEEK, type Household } from "../../lib/truth";
+import { dish, kindPart, mains, noEggs, note, SCHOOL, veg, items, tpl, WEEK, type Household } from "../../lib/truth";
 
 export const h15: Household = {
   id: "h15-gupta", title: "North Indian vegetarian, no eggs, mother cooks, UKG child with a snack tiffin, Sunday lunch out",
@@ -60,22 +60,13 @@ export const h15: Household = {
       noEggs(/no eggs/i),
       note("less_spicy_kid", "less spicy for Myra", "Myra", /spic/i),
     ],
-    seed: [
-      { slot: "Breakfast", dishes: ["Aloo paratha", "Curd"] }, { slot: "Breakfast", dishes: ["Poha"] }, { slot: "Breakfast", dishes: ["Gobhi paratha", "Curd"] },
-      { slot: "Breakfast", dishes: ["Suji upma"] }, { slot: "Breakfast", dishes: ["Paneer paratha", "Curd"] }, { slot: "Breakfast", dishes: ["Puri sabzi"] },
-      { slot: "Myra's tiffin", dishes: ["Cheese sandwich"] }, { slot: "Myra's tiffin", dishes: ["Besan cheela"] }, { slot: "Myra's tiffin", dishes: ["Pasta"] },
-      { slot: "Lunch", dishes: ["Dal", "Chawal", "Roti", "Aloo jeera", "Salad"] }, { slot: "Lunch", dishes: ["Dal", "Chawal", "Roti", "Bhindi", "Salad"] },
-      { slot: "Lunch", dishes: ["Chole chawal", "Salad"] }, { slot: "Lunch", dishes: ["Kadhi chawal"] }, { slot: "Lunch", dishes: ["Dal", "Chawal", "Roti", "Lauki", "Salad"] },
-      { slot: "Dinner", dishes: ["Roti", "Dal", "Mix veg"] }, { slot: "Dinner", dishes: ["Roti", "Palak paneer"] }, { slot: "Dinner", dishes: ["Roti", "Dal", "Baingan bharta"] },
-      { slot: "Dinner", dishes: ["Moong dal khichdi"] },
-    ],
     cuisines: ["north"], cuisinesAlso: ["punjab", "central", "continental"],
     meals: [
       { slot: "Breakfast", templates: [tpl(["Paratha", "Curd"]), tpl(["Poha"], "2/week"), tpl(["Upma"]), tpl([items("Puri sabzi")])] },
-      { slot: "Myra's tiffin", templates: [tpl(["Sandwich"]), tpl(["Chilla"]), { parts: [part("Pasta")], days: ["Wed"] }] },
+      { slot: "Myra's tiffin", templates: [tpl(["Sandwich"]), tpl(["Chilla"]), { parts: [kindPart("Pasta")], days: ["Wed"] }] },
       // The everyday plate; chole chawal (once a week, with salad) and kadhi chawal (Saturdays) are their own dishes.
-      { slot: "Lunch", staples: ["Roti", "Rice", "Salad"], templates: [tpl(["Roti", "Rice", "Dal", "Sabzi", "Salad"]), tpl([items("Chole chawal"), "Salad"], "1/week"), tpl([items("Kadhi chawal")])] },
-      { slot: "Dinner", staples: ["Roti"], templates: [tpl(["Roti", "Dal", "Sabzi"]), tpl(["Roti", "Gravy/Paneer"]), tpl([items("Moong dal khichdi")])] },
+      { slot: "Lunch", templates: [tpl(["Roti", "Rice", "Dal", "Sabzi", "Salad"]), tpl([items("Chole chawal"), "Salad"], "1/week"), tpl([items("Kadhi chawal")])] },
+      { slot: "Dinner", templates: [tpl(["Roti", "Dal", "Sabzi"]), tpl(["Roti", "Gravy/Paneer"]), tpl([kindPart("Khichdi", { dish: "Moong dal khichdi" })])] },
     ],
     judgeNotes: ["Pure vegetarian, no eggs.", "Myra's tiffin Monday to Friday only; she is home for lunch every day.", "Sunday lunch is eaten out; Sunday dinner is moong dal khichdi at home."],
   },

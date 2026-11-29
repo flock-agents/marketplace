@@ -1,6 +1,6 @@
 // Eval 1: user input → constraints (spec §8). For each household: a simulated interview (a persona model answering the
 // manifest's questions, one correction), apply_setup on a fresh planner with Flock's household facts (incl.
-// household.weekly) and that transcript, then the saved rows (slots, library, rules, seed) scored against TRUTH in code
+// household.weekly) and that transcript, then the saved rows (slots with their meals, library, rules) scored against TRUTH in code
 // (lib/score-setup.ts). The app is touched only through lib/adapter.ts.
 //
 //   bun evals/eval-setup.ts [--only h1,h3] [--repeat 1] [--concurrency 4] [--out <dir>] [--model <id>] [--persona-model <id>] [--no-think]

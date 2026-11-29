@@ -16,6 +16,7 @@ import { item_events, items, order_lines, orders, slot_dishes } from "./db/schem
 import { APP_NAMES, CART_SYNC, ESTIMATE, type GroceryApp } from "./db/constants";
 import { listLibrary, listSlotDays, listSlots, updateSlotDish, type LibraryDish } from "./slotStore";
 import { dishKey } from "./dishText";
+import { prepOf, type Prep } from "./kinds";
 import { addDays, mondayOf, todayStr, weekdayLong } from "./dates";
 import { refuse, shoppingApps, writeRoutes, type Db, type Emit } from "./family";
 import { dateOf, weekView, type MealView } from "./meals";
@@ -39,6 +40,8 @@ export type Reminder = { which: Which; date: string /* the meals' date: today (a
    *  { date, slot, dish, answer: ok | swap | dont_like }. `meal`: the slot as the text says it; `like`: the family's own dish
    *  of the same kind at that meal, null when they have none. */
   new_dishes: { date: string; slot: string; dish: string; meal: string; like: string | null }[];
+  /** Evening only: what tomorrow's dishes need tonight (design C6), each dish once, at its first meal as said. */
+  prep: { dish: string; meal: string; prep: Prep }[];
   text: string /* WhatsApp: numbered */; app_text: string; block: object | null /* flock-ui JSON */;
   carts: { order_id: string; app: GroceryApp; status: "open" | "ordering"; lines: LineRow[]; sync: boolean }[] };
 
@@ -161,9 +164,29 @@ export function tomorrowNewDishes(tx: Db, date: string): Reminder["new_dishes"] 
       const rows = lib.filter((r) => r.key === dishKey(x.dish));
       const row = rows.find((r) => r.slot.trim().toLowerCase() === d.slot.trim().toLowerCase()) ?? rows[0];
       if (answered || !row || row.origin !== "planner_suggested" || !row.untried || row.disliked) continue;
-      const slot = slots.find((s) => s.name.trim().toLowerCase() === d.slot.trim().toLowerCase());
-      out.push({ date, slot: d.slot, dish: x.dish, meal: slot?.kind === "main" ? d.slot.toLowerCase() : d.slot, like: likeOf(lib, row) });
+      out.push({ date, slot: d.slot, dish: x.dish, meal: mealWord(slots, d.slot), like: likeOf(lib, row) });
     }
+  }
+  return out;
+}
+
+/** A meal as the text says it: a main meal in lower case ("breakfast"), another as named ("Kabir's tiffin"). */
+function mealWord(slots: { name: string; kind: string }[], slot: string): string {
+  const s = slots.find((x) => x.name.trim().toLowerCase() === slot.trim().toLowerCase());
+  return s?.kind === "main" ? slot.toLowerCase() : slot;
+}
+
+/** What tomorrow's cooked dishes need tonight (soaking, a batter, a marinade): the dish's row at its meal, else its catalog
+ *  item (kinds.ts prepOf). Each dish once, at its first meal. */
+export function tomorrowPrep(tx: Db, meals: MealView[]): Reminder["prep"] {
+  const slots = listSlots(tx, { all: true }), lib = listLibrary(tx);
+  const out: Reminder["prep"] = [];
+  for (const m of meals) for (const x of m.ordered_in ? [] : m.dishes) {
+    if (out.some((p) => dishKey(p.dish) === dishKey(x.name))) continue;
+    const rows = lib.filter((r) => r.key === dishKey(x.name));
+    const row = rows.find((r) => r.slot.trim().toLowerCase() === m.slot.trim().toLowerCase()) ?? rows[0];
+    const prep = prepOf({ name: x.name, prep: row?.prep, catalog_item: row?.catalog_item });
+    if (prep) out.push({ dish: x.name, meal: mealWord(slots, m.slot), prep });
   }
   return out;
 }
@@ -283,7 +306,8 @@ function build(tx: Db, which: Which, now: Date, by: string, changes: Change[], s
     sync: c.status === "open" && CART_SYNC[c.app as GroceryApp] && shop.connected.includes(c.app as GroceryApp) && touched.has(c.order_id) }));
   const feedback = which === "afternoon" ? feedbackAsks(tx, addDays(today, -1), by, changes) : [];
   const new_dishes = which === "evening" && meals.length ? tomorrowNewDishes(tx, date) : [];
-  const r: Reminder = { which, date, meals, ask_ingredients, added, cart_items, asks, new_dishes,
+  const prep = which === "evening" ? tomorrowPrep(tx, meals) : [];
+  const r: Reminder = { which, date, meals, ask_ingredients, added, cart_items, asks, new_dishes, prep,
     delivery_gap: short ? { app: APP_NAMES[short.app as GroceryApp] ?? short.app, rupees: short.delivery_gap! } : null, ordered,
     empty: !meals.length && !cart_items.length && !asks.length && !ordered.length && !feedback.length, feedback, text: "", app_text: "", block: null, carts };
   r.text = reminderText(r);

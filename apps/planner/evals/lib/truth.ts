@@ -1,7 +1,7 @@
 // A household of the eval set, in slot-model terms (docs/slot-model-spec.md §2.1). What Flock knows before the planner's
 // interview (household.* facts, incl. the structured `household.weekly`), what the owner would say (persona facts, one
 // mid-interview correction), and the TRUTH: the setup the planner should end up with, as slots, a library per slot, rules
-// with quotes and the seed history, plus who is away from which slot by the weekly pattern.
+// with quotes and each slot's meals as category combinations (design 06), plus who is away from which slot by the weekly pattern.
 //
 // This file and everything under evals/lib is written from the spec alone: it imports nothing from server/, so the scorers
 // run (and their tests pass) before the slot-model code exists, and they never share a word list with the code they score.
@@ -62,34 +62,34 @@ export type TruthDish = {
   kind?: string; sub?: string;
 };
 
-/** One part of a meal template (server/kinds.ts TemplatePart, written here from the contract; spec §5.1): a kind or one sub-kind
- *  of it filled from catalog items (`words`: the family's own words for it, "dry sabji"; `dish`: the one dish their bare word
- *  names), a fixed list of the family's own dishes, or a link to the item another meal has for a kind that day (no kind: its
- *  whole plate). */
+/** One part of a meal (server/kinds.ts TemplatePart, written here from the contract; design 06): a catalog kind, or one sub-kind
+ *  of it where the catalog kind has more than one (`words`: the family's words for it, lowercased as saved, "dry sabji";
+ *  `dish`: the dish of that kind they named, filled first; never on a staple kind), the family's own dishes no catalog kind
+ *  holds, or a box's link to the item another meal has for a kind that day (no kind: its whole plate). `words` and `dish` are
+ *  scored only where TRUTH gives them. */
 export type TruthPart =
   | { kind: string; sub?: string; words?: string; dish?: string }
   | { items: string[] }
   | { from: string; kind?: string; sub?: string };
-/** One way a meal is plated. `share`: how often, when the family said so ("2/week"). `days`: only on these days. */
-export type TruthTemplate = { parts: TruthPart[]; share?: Frequency; said?: string; days?: Weekday[] };
-/** The expected shape of one slot's meals (kinds model): its templates, which of its kinds are staples (the family's usual
- *  item every time: roti, rice, curd) and which are kinds of the family's own (no catalog kind; nothing new suggested). Only
- *  what the household's own seed and facts state plainly; a slot or template not listed is not scored. */
-export type TruthMeal = { slot: string; templates: TruthTemplate[]; staples?: string[]; own?: string[] };
-/** A part: a kind, or a kind and one of its sub-kinds. */
-export const part = (kind: string, sub?: string): TruthPart => (sub ? { kind, sub } : { kind });
-/** A kind part with the family's words and/or the one dish their bare word names. */
-export const kindPart = (kind: string, o: { sub?: string; words?: string; dish?: string } = {}): TruthPart =>
-  ({ kind, ...(o.sub ? { sub: o.sub } : {}), ...(o.words ? { words: o.words } : {}), ...(o.dish ? { dish: o.dish } : {}) });
+/** One meal of a slot as the setup saves it (server MealTemplate): at most two main categories with their bread or rice and
+ *  sides (a longer plate is one meal per main), never a staple alone at a shared meal. `share`: how often, when the family said
+ *  so ("2/week"); `days`: only on these days. */
+export type TruthTemplate = { parts: TruthPart[]; share?: Frequency; days?: Weekday[] };
+/** A slot's meals: what the meals read and its shape check save there (a slot not listed has no meals of its own). */
+export type TruthMeal = { slot: string; templates: TruthTemplate[] };
+/** A kind part with the family's words and/or the one dish their bare word names; a "Kind/Sub" name splits at its first "/". */
+export const kindPart = (kind: string, o: { sub?: string; words?: string; dish?: string } = {}): TruthPart => {
+  const [k, sub] = kind.includes("/") ? [kind.slice(0, kind.indexOf("/")), kind.slice(kind.indexOf("/") + 1)] : [kind, o.sub];
+  return { kind: k, ...(sub ? { sub } : {}), ...(o.words ? { words: o.words } : {}), ...(o.dish ? { dish: o.dish } : {}) };
+};
 /** A linked part: the item the meal `from` has for `kind` (and `sub`) that day; no kind = its whole plate. */
 export const linked = (from: string, kind?: string, sub?: string): TruthPart => ({ from, ...(kind ? { kind } : {}), ...(sub ? { sub } : {}) });
-/** A part of the family's fixed dishes. */
+/** A part of the family's own dishes (no catalog kind holds them). */
 export const items = (...names: string[]): TruthPart => ({ items: names });
-/** A template from its parts, kind names as plain strings ("Rice", "Sabzi/Poriyal/Thoran" = kind Sabzi, sub-kind
- *  Poriyal/Thoran: the first "/" splits kind from sub-kind). */
-export const tpl = (parts: (string | TruthPart)[], share?: Frequency): TruthTemplate => ({
-  parts: parts.map((x) => (typeof x !== "string" ? x : x.includes("/") ? part(x.slice(0, x.indexOf("/")), x.slice(x.indexOf("/") + 1)) : part(x))),
-  ...(share ? { share } : {}),
+/** A meal from its parts, kind names as plain strings ("Rice", "Sabzi/Poriyal/Thoran" = kind Sabzi, sub-kind Poriyal/Thoran). */
+export const tpl = (parts: (string | TruthPart)[], o: Frequency | { share?: Frequency; days?: Weekday[] } = {}): TruthTemplate => ({
+  parts: parts.map((x) => (typeof x === "string" ? kindPart(x) : x)),
+  ...(typeof o === "string" ? { share: o } : o),
 });
 
 /** What a rule is about, in the eval's own words (spec §5.2): a kind, one sub-kind of it, an item (with its kind when the
@@ -113,9 +113,6 @@ export type TruthRule = {
 /** Something the family said that no weekday rule can hold (Ekadashi): kept in `unplaced` / "noted, not checked". */
 export type TruthNoted = { id: string; who?: string; re: RegExp };
 
-/** One seed row (spec §4.1 dishes.seed): a past meal of a slot, as the family described it. */
-export type TruthSeed = { slot: string; dishes: string[] };
-
 /** A change for the planned week (Eval 2): a stay or a trip from `household.dated`, or unnamed guests at one slot-day. */
 export type WeekEvent =
   | { kind: "stay"; person: string; days: Weekday[]; slots?: string[]; dated: Record<string, unknown> }
@@ -134,14 +131,13 @@ export type Truth = {
   library: TruthDish[];
   rules: TruthRule[];
   noted?: TruthNoted[];
-  seed: TruthSeed[];
   /** Eval 2 only: the week's one-off changes. */
   week?: WeekEvent[];
   /** The family's cuisine profile in the catalog's cuisine words (lib/catalog.ts CUISINES), judged from what they eat:
    *  `cuisines` must be read; `cuisinesAlso` may be (a neighbouring region their dishes also point to). */
   cuisines?: string[]; cuisinesAlso?: string[];
-  /** The expected meal templates per slot, in kinds terms (kinds model, 25 Nov). */
-  meals?: TruthMeal[];
+  /** Each slot's meals as the setup saves them (design 06): the answer key of Eval 1's templates, and what Eval 2 plans from. */
+  meals: TruthMeal[];
   /** Notes for the judge, in words. */
   judgeNotes: string[];
 };

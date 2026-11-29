@@ -1,0 +1,61 @@
+// How many model calls an operation makes (perf, 27 Nov: a Butler turn of 231 s after "breakfast too carb heavy", set_rule
+// 19 s and make_plan 6 to 12 s a call, each with several model calls). Each answer says it in `timing`. A typical house: three
+// people, veg, a child's peanut allergy, breakfast, lunch and dinner, a few dishes of theirs at each.
+import { describe, it, expect } from "bun:test";
+import { boot } from "./testkit";
+import type { ModelRequest, ModelResult } from "./model";
+
+const calls: string[] = [];
+const model = async (req: ModelRequest): Promise<ModelResult> => {
+  calls.push(req.purpose ?? "");
+  const u = JSON.parse(req.user);
+  if ((req.purpose ?? "").includes("ingredients"))
+    return { ok: true, model: "f", json: { dishes: u.dishes.map((d: any) => ({ slot: d.slot, name: d.name, ingredients: [{ item: "atta", amount: 50 * d.people, unit: "g", tags: [] }] })) } };
+  return { ok: true, model: "f", json: {} };
+};
+
+async function house() {
+  const k = await boot({ now: () => new Date(2026, 10, 27, 11, 0), model });
+  for (const [name, group] of [["Meera", "adult"], ["Rohan", "adult"], ["Kabir", "child"]]) await k.op("set_person", { name, group });
+  await k.op("set_rule", { hard: true, what: "veg", quote: "All vegetarian" });
+  await k.op("set_rule", { hard: true, what: "avoid", who: "Kabir", items: ["peanut"], quote: "Kabir is allergic to peanuts" });
+  for (const [name, order] of [["Breakfast", 10], ["Lunch", 30], ["Dinner", 50]] as const) await k.op("set_slot", { name, kind: "main", order });
+  const dishes = { Breakfast: ["Kanda poha", "Rava upma", "Idli"], Lunch: ["Dal tadka", "Aloo gobi", "Bhindi sabzi"], Dinner: ["Palak paneer", "Aloo matar"] };
+  for (const [slot, names] of Object.entries(dishes)) for (const name of names) {
+    const r = await k.op("add_dish", { name, slot });
+    expect(r.timing.model_calls).toBe(0);
+  }
+  expect(calls).toEqual([]);
+  return k;
+}
+
+describe("model calls per operation", () => {
+  it("a plan asks the ingredients in one batch however many days; a rule change makes none and names the meals to plan again", async () => {
+    const k = await house();
+    for (const [plan, most] of [[{ from: "2026-11-27", days: 3 }, 1], [{ from: "2026-11-30", days: 4 }, 1], [{ week_start: "2026-11-30" }, 1]] as const) {
+      calls.length = 0;
+      const r = await k.op("make_plan", plan);
+      expect(r.ok, JSON.stringify(plan)).toBe(true);
+      expect(r.timing.model_calls).toBe(calls.length);
+      expect(calls.length, JSON.stringify(plan)).toBeLessThanOrEqual(most);
+    }
+    // Every dish has its ingredients, each day its share for the people there.
+    for (const d of k.rows("slot_dishes") as any[]) expect((k.rows("dish_ingredients") as any[]).some((i) => i.slot_dish_id === d.id), d.dish).toBe(true);
+
+    calls.length = 0;
+    const note = await k.op("set_rule", { hard: false, what: "note", quote: "breakfast too carb heavy" });
+    const dairy = await k.op("set_rule", { hard: true, what: "avoid", items: ["dairy"], quote: "no dairy at home now" });
+    expect(calls).toEqual([]);
+    expect([note.timing.model_calls, dairy.timing.model_calls]).toEqual([0, 0]);
+    expect(dairy.stale.length).toBeGreaterThan(0);
+
+    // The stale meals run past a Monday: one ingredients call a week, and a contents read only for dishes never read.
+    calls.length = 0;
+    const again = await k.op("make_plan", { meals: dairy.stale });
+    expect(again.ok).toBe(true);
+    expect(again.replanned.length).toBeGreaterThan(0);
+    expect(calls.filter((c) => c.includes("ingredients")).length).toBeLessThanOrEqual(2);
+    expect(calls.length).toBeLessThanOrEqual(3);
+    expect(again.timing.model_calls).toBe(calls.length);
+  });
+});

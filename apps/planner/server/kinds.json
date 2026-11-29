@@ -87,6 +87,8 @@
             }
           ],
           "suggest": true,
+          "prep": "ferment_overnight",
+          "tier": "everyday",
           "sub": "Idli"
         },
         {
@@ -164,6 +166,7 @@
             }
           ],
           "suggest": false,
+          "prep": "ferment_overnight",
           "sub": "Idli"
         },
         {
@@ -194,6 +197,7 @@
             }
           ],
           "suggest": false,
+          "prep": "ferment_overnight",
           "sub": "Idli"
         },
         {
@@ -228,6 +232,7 @@
             }
           ],
           "suggest": true,
+          "prep": "ferment_overnight",
           "sub": "Idli"
         },
         {
@@ -253,6 +258,7 @@
             }
           ],
           "suggest": true,
+          "prep": "ferment_overnight",
           "sub": "Idli"
         },
         {
@@ -319,6 +325,7 @@
             }
           ],
           "suggest": false,
+          "prep": "ferment_overnight",
           "sub": "Idli"
         },
         {
@@ -362,6 +369,7 @@
             }
           ],
           "suggest": false,
+          "prep": "ferment_overnight",
           "sub": "Idli"
         }
       ],
@@ -430,6 +438,8 @@
           ],
           "diet": "veg",
           "suggest": true,
+          "prep": "ferment_overnight",
+          "tier": "everyday",
           "sub": "Dosa"
         },
         {
@@ -468,6 +478,8 @@
           ],
           "diet": "veg",
           "suggest": true,
+          "prep": "ferment_overnight",
+          "tier": "everyday",
           "sub": "Dosa"
         },
         {
@@ -521,6 +533,7 @@
           ],
           "diet": "veg",
           "suggest": true,
+          "prep": "ferment_overnight",
           "sub": "Dosa"
         },
         {
@@ -553,6 +566,7 @@
           ],
           "diet": "veg",
           "suggest": true,
+          "prep": "ferment_overnight",
           "sub": "Dosa"
         },
         {
@@ -593,6 +607,7 @@
           ],
           "diet": "veg",
           "suggest": true,
+          "prep": "ferment_overnight",
           "sub": "Dosa"
         },
         {
@@ -631,6 +646,7 @@
           ],
           "diet": "veg",
           "suggest": true,
+          "prep": "ferment_overnight",
           "sub": "Dosa"
         },
         {
@@ -711,6 +727,7 @@
           ],
           "diet": "veg",
           "suggest": false,
+          "prep": "ferment_overnight",
           "sub": "Dosa"
         },
         {
@@ -831,6 +848,7 @@
           ],
           "diet": "veg",
           "suggest": false,
+          "prep": "ferment_overnight",
           "sub": "Dosa"
         },
         {
@@ -868,6 +886,7 @@
           ],
           "diet": "egg",
           "suggest": true,
+          "prep": "ferment_overnight",
           "sub": "Dosa"
         },
         {
@@ -1134,6 +1153,8 @@
           ],
           "diet": "veg",
           "suggest": true,
+          "prep": "ferment_overnight",
+          "tier": "everyday",
           "sub": "Dosa"
         },
         {
@@ -1166,6 +1187,7 @@
           ],
           "diet": "veg",
           "suggest": true,
+          "prep": "ferment_overnight",
           "sub": "Dosa"
         },
         {
@@ -1209,6 +1231,7 @@
           ],
           "diet": "veg",
           "suggest": true,
+          "prep": "ferment_overnight",
           "sub": "Dosa"
         },
         {
@@ -1242,6 +1265,7 @@
           ],
           "diet": "veg",
           "suggest": false,
+          "prep": "ferment_overnight",
           "sub": "Dosa"
         },
         {
@@ -1310,6 +1334,7 @@
           ],
           "diet": "veg",
           "suggest": true,
+          "prep": "ferment_overnight",
           "sub": "Dosa"
         }
       ],
@@ -1402,6 +1427,7 @@
             }
           ],
           "suggest": true,
+          "tier": "everyday",
           "sub": "Upma"
         },
         {
@@ -1450,6 +1476,7 @@
             }
           ],
           "suggest": true,
+          "tier": "everyday",
           "sub": "Upma"
         },
         {
@@ -1792,6 +1819,7 @@
             }
           ],
           "suggest": true,
+          "tier": "everyday",
           "sub": "Poha"
         },
         {
@@ -1832,6 +1860,7 @@
             }
           ],
           "suggest": true,
+          "tier": "everyday",
           "sub": "Poha"
         },
         {
@@ -1941,6 +1970,7 @@
             }
           ],
           "suggest": true,
+          "tier": "everyday",
           "sub": "Poha"
         },
         {
@@ -1981,6 +2011,7 @@
             }
           ],
           "suggest": true,
+          "tier": "everyday",
           "sub": "Poha"
         },
         {
@@ -2250,6 +2281,7 @@
           ],
           "diet": "veg",
           "suggest": true,
+          "tier": "everyday",
           "sub": "Paratha"
         },
         {
@@ -2281,6 +2313,7 @@
           ],
           "diet": "veg",
           "suggest": true,
+          "tier": "everyday",
           "sub": "Paratha"
         },
         {
@@ -2312,6 +2345,7 @@
           ],
           "diet": "veg",
           "suggest": true,
+          "tier": "everyday",
           "sub": "Paratha"
         },
         {
@@ -2344,6 +2378,7 @@
           ],
           "diet": "veg",
           "suggest": true,
+          "tier": "everyday",
           "sub": "Paratha"
         },
         {
@@ -2535,6 +2570,7 @@
           "diet": "veg",
           "suggest": true,
           "capFree": true,
+          "tier": "everyday",
           "sub": "Paratha"
         },
         {
@@ -2811,6 +2847,7 @@
             }
           ],
           "suggest": true,
+          "tier": "everyday",
           "sub": "Thepla"
         },
         {
@@ -3236,6 +3273,7 @@
             }
           ],
           "suggest": true,
+          "tier": "everyday",
           "sub": "Chilla"
         },
         {
@@ -3263,6 +3301,7 @@
             }
           ],
           "suggest": true,
+          "tier": "everyday",
           "sub": "Chilla"
         },
         {
@@ -3447,6 +3486,7 @@
             }
           ],
           "suggest": true,
+          "prep": "ferment_overnight",
           "sub": "Appam"
         },
         {
@@ -3475,6 +3515,7 @@
             }
           ],
           "suggest": true,
+          "prep": "ferment_overnight",
           "sub": "Appam"
         },
         {
@@ -5181,6 +5222,7 @@
           ],
           "diet": "veg",
           "suggest": true,
+          "tier": "everyday",
           "sub": "Toast"
         },
         {
@@ -5431,6 +5473,7 @@
           ],
           "diet": "veg",
           "suggest": true,
+          "tier": "everyday",
           "sub": "Sandwich"
         },
         {
@@ -5817,6 +5860,7 @@
             }
           ],
           "suggest": true,
+          "tier": "everyday",
           "sub": "Eggs"
         },
         {
@@ -5834,6 +5878,7 @@
             }
           ],
           "suggest": true,
+          "tier": "everyday",
           "sub": "Eggs"
         },
         {
@@ -5864,6 +5909,7 @@
             }
           ],
           "suggest": true,
+          "tier": "everyday",
           "sub": "Eggs"
         },
         {
@@ -5882,6 +5928,7 @@
           ],
           "suggest": true,
           "capFree": true,
+          "tier": "everyday",
           "sub": "Eggs"
         },
         {
@@ -5932,6 +5979,7 @@
             }
           ],
           "suggest": true,
+          "tier": "everyday",
           "sub": "Eggs"
         },
         {
@@ -6066,6 +6114,7 @@
             }
           ],
           "suggest": true,
+          "tier": "everyday",
           "sub": "Egg curry"
         },
         {
@@ -6338,6 +6387,7 @@
             }
           ],
           "suggest": true,
+          "prep": "ferment_overnight",
           "sub": "Dhokla"
         },
         {
@@ -6546,6 +6596,7 @@
             }
           ],
           "suggest": true,
+          "prep": "ferment_overnight",
           "sub": "Dhokla"
         },
         {
@@ -6617,6 +6668,7 @@
             }
           ],
           "suggest": true,
+          "prep": "ferment_overnight",
           "sub": "Dhokla"
         }
       ],
@@ -6806,6 +6858,7 @@
             }
           ],
           "suggest": true,
+          "kids": false,
           "sub": "Misal"
         },
         {
@@ -8167,6 +8220,7 @@
             }
           ],
           "suggest": true,
+          "tier": "everyday",
           "sub": "Dal"
         },
         {
@@ -8198,6 +8252,7 @@
             }
           ],
           "suggest": true,
+          "tier": "everyday",
           "sub": "Dal"
         },
         {
@@ -8235,6 +8290,7 @@
             }
           ],
           "suggest": true,
+          "tier": "everyday",
           "sub": "Dal"
         },
         {
@@ -8267,6 +8323,7 @@
             }
           ],
           "suggest": true,
+          "tier": "everyday",
           "sub": "Dal"
         },
         {
@@ -8311,6 +8368,7 @@
             }
           ],
           "suggest": true,
+          "tier": "everyday",
           "sub": "Dal"
         },
         {
@@ -8396,6 +8454,7 @@
             }
           ],
           "suggest": true,
+          "tier": "everyday",
           "sub": "Dal"
         },
         {
@@ -8424,6 +8483,7 @@
             }
           ],
           "suggest": true,
+          "tier": "everyday",
           "sub": "Dal"
         },
         {
@@ -8467,6 +8527,7 @@
           ],
           "suggest": true,
           "regional": true,
+          "prep": "soak_overnight",
           "sub": "Dal"
         },
         {
@@ -8588,6 +8649,7 @@
           ],
           "suggest": true,
           "regional": true,
+          "tier": "everyday",
           "sub": "Gujarati dal"
         },
         {
@@ -8614,6 +8676,7 @@
           ],
           "suggest": true,
           "regional": true,
+          "tier": "everyday",
           "sub": "Amti/Varan"
         },
         {
@@ -8652,6 +8715,7 @@
           ],
           "suggest": true,
           "regional": true,
+          "tier": "everyday",
           "sub": "Amti/Varan"
         },
         {
@@ -8709,6 +8773,7 @@
             }
           ],
           "suggest": true,
+          "tier": "everyday",
           "sub": "Pappu"
         },
         {
@@ -8835,6 +8900,7 @@
           ],
           "suggest": true,
           "regional": true,
+          "tier": "everyday",
           "sub": "Paruppu"
         },
         {
@@ -9124,6 +9190,8 @@
             }
           ],
           "suggest": true,
+          "prep": "soak_overnight",
+          "tier": "everyday",
           "sub": "Rajma/Chole"
         },
         {
@@ -9159,6 +9227,7 @@
           ],
           "suggest": true,
           "regional": true,
+          "prep": "soak_overnight",
           "sub": "Rajma/Chole"
         },
         {
@@ -9196,6 +9265,8 @@
             }
           ],
           "suggest": true,
+          "prep": "soak_overnight",
+          "tier": "everyday",
           "sub": "Rajma/Chole"
         },
         {
@@ -9228,6 +9299,7 @@
           ],
           "suggest": true,
           "regional": true,
+          "prep": "soak_overnight",
           "sub": "Rajma/Chole"
         },
         {
@@ -9259,6 +9331,7 @@
             }
           ],
           "suggest": true,
+          "prep": "soak_overnight",
           "sub": "Rajma/Chole"
         },
         {
@@ -9291,6 +9364,7 @@
             }
           ],
           "suggest": true,
+          "prep": "soak_overnight",
           "sub": "Rajma/Chole"
         },
         {
@@ -9319,6 +9393,7 @@
             }
           ],
           "suggest": true,
+          "prep": "soak_overnight",
           "sub": "Rajma/Chole"
         },
         {
@@ -9356,6 +9431,7 @@
           ],
           "suggest": true,
           "regional": true,
+          "prep": "soak_overnight",
           "sub": "Rajma/Chole"
         },
         {
@@ -9388,6 +9464,7 @@
             }
           ],
           "suggest": true,
+          "prep": "soak_overnight",
           "sub": "Rajma/Chole"
         },
         {
@@ -9420,6 +9497,7 @@
             }
           ],
           "suggest": true,
+          "prep": "soak_overnight",
           "sub": "Rajma/Chole"
         },
         {
@@ -9453,6 +9531,7 @@
           ],
           "suggest": true,
           "regional": true,
+          "prep": "soak_overnight",
           "sub": "Rajma/Chole"
         },
         {
@@ -9488,6 +9567,7 @@
           ],
           "suggest": true,
           "regional": true,
+          "prep": "soak_overnight",
           "sub": "Rajma/Chole"
         },
         {
@@ -9513,6 +9593,7 @@
           ],
           "suggest": true,
           "regional": true,
+          "prep": "soak_overnight",
           "sub": "Rajma/Chole"
         },
         {
@@ -9783,6 +9864,7 @@
             }
           ],
           "suggest": true,
+          "tier": "everyday",
           "sub": "Sambar"
         },
         {
@@ -9822,6 +9904,7 @@
             }
           ],
           "suggest": true,
+          "tier": "everyday",
           "sub": "Sambar"
         },
         {
@@ -10170,6 +10253,7 @@
             }
           ],
           "suggest": true,
+          "tier": "everyday",
           "sub": "Rasam"
         },
         {
@@ -10200,6 +10284,7 @@
             }
           ],
           "suggest": true,
+          "tier": "everyday",
           "sub": "Rasam"
         },
         {
@@ -10775,6 +10860,8 @@
             }
           ],
           "suggest": true,
+          "tier": "rare",
+          "kids": false,
           "sub": "Kuzhambu/Pulusu"
         },
         {
@@ -11030,6 +11117,7 @@
             }
           ],
           "suggest": true,
+          "tier": "everyday",
           "sub": "Kadhi"
         },
         {
@@ -11059,6 +11147,7 @@
             }
           ],
           "suggest": true,
+          "tier": "everyday",
           "sub": "Kadhi"
         },
         {
@@ -11172,6 +11261,7 @@
             }
           ],
           "suggest": true,
+          "tier": "everyday",
           "sub": "Mor kuzhambu/Pulissery"
         },
         {
@@ -11439,6 +11529,7 @@
           ],
           "diet": "veg",
           "suggest": true,
+          "tier": "everyday",
           "sub": "Sabzi"
         },
         {
@@ -11470,6 +11561,7 @@
           ],
           "diet": "veg",
           "suggest": true,
+          "tier": "everyday",
           "sub": "Sabzi"
         },
         {
@@ -11491,6 +11583,7 @@
           ],
           "diet": "veg",
           "suggest": true,
+          "tier": "everyday",
           "sub": "Sabzi"
         },
         {
@@ -11518,6 +11611,7 @@
           ],
           "diet": "veg",
           "suggest": true,
+          "tier": "everyday",
           "sub": "Sabzi"
         },
         {
@@ -11546,6 +11640,7 @@
           ],
           "diet": "veg",
           "suggest": true,
+          "tier": "everyday",
           "sub": "Sabzi"
         },
         {
@@ -11568,6 +11663,7 @@
           ],
           "diet": "veg",
           "suggest": true,
+          "tier": "everyday",
           "sub": "Sabzi"
         },
         {
@@ -11589,6 +11685,7 @@
           ],
           "diet": "veg",
           "suggest": true,
+          "tier": "rare",
           "sub": "Sabzi"
         },
         {
@@ -11638,6 +11735,7 @@
           ],
           "diet": "veg",
           "suggest": true,
+          "tier": "rare",
           "sub": "Sabzi"
         },
         {
@@ -11665,6 +11763,8 @@
           ],
           "diet": "veg",
           "suggest": true,
+          "tier": "rare",
+          "kids": false,
           "sub": "Sabzi"
         },
         {
@@ -11693,6 +11793,7 @@
           ],
           "diet": "veg",
           "suggest": true,
+          "tier": "everyday",
           "sub": "Sabzi"
         },
         {
@@ -11710,6 +11811,7 @@
           ],
           "diet": "veg",
           "suggest": true,
+          "tier": "everyday",
           "sub": "Sabzi"
         },
         {
@@ -11732,6 +11834,7 @@
           ],
           "diet": "veg",
           "suggest": true,
+          "tier": "everyday",
           "sub": "Sabzi"
         },
         {
@@ -11778,6 +11881,7 @@
           ],
           "diet": "veg",
           "suggest": true,
+          "tier": "rare",
           "sub": "Sabzi"
         },
         {
@@ -11835,6 +11939,7 @@
           ],
           "diet": "veg",
           "suggest": true,
+          "tier": "everyday",
           "sub": "Sabzi"
         },
         {
@@ -11861,6 +11966,7 @@
           ],
           "diet": "veg",
           "suggest": true,
+          "tier": "rare",
           "sub": "Sabzi"
         },
         {
@@ -11893,6 +11999,7 @@
           ],
           "diet": "veg",
           "suggest": true,
+          "tier": "everyday",
           "sub": "Sabzi"
         },
         {
@@ -11914,6 +12021,7 @@
           ],
           "diet": "veg",
           "suggest": true,
+          "tier": "rare",
           "sub": "Sabzi"
         },
         {
@@ -11984,6 +12092,7 @@
           "diet": "veg",
           "suggest": true,
           "regional": true,
+          "tier": "everyday",
           "sub": "Sabzi"
         },
         {
@@ -12043,6 +12152,7 @@
           "diet": "veg",
           "suggest": true,
           "regional": true,
+          "tier": "everyday",
           "sub": "Poriyal/Thoran"
         },
         {
@@ -12072,6 +12182,7 @@
           "diet": "veg",
           "suggest": true,
           "regional": true,
+          "tier": "everyday",
           "sub": "Poriyal/Thoran"
         },
         {
@@ -12098,6 +12209,7 @@
           ],
           "diet": "veg",
           "suggest": true,
+          "tier": "everyday",
           "sub": "Poriyal/Thoran"
         },
         {
@@ -12357,6 +12469,7 @@
           "diet": "veg",
           "suggest": true,
           "regional": true,
+          "kids": false,
           "sub": "Torkari/Ghonto"
         },
         {
@@ -12438,6 +12551,7 @@
           ],
           "diet": "veg",
           "suggest": true,
+          "tier": "rare",
           "sub": "Torkari/Ghonto"
         },
         {
@@ -12594,6 +12708,8 @@
           ],
           "diet": "veg",
           "suggest": true,
+          "tier": "rare",
+          "kids": false,
           "sub": "Bhaja"
         },
         {
@@ -12955,6 +13071,8 @@
           ],
           "diet": "veg",
           "suggest": true,
+          "tier": "rare",
+          "kids": false,
           "sub": "Bharwa"
         },
         {
@@ -12976,6 +13094,7 @@
           ],
           "diet": "veg",
           "suggest": true,
+          "tier": "rare",
           "sub": "Bharwa"
         },
         {
@@ -12997,6 +13116,7 @@
           ],
           "diet": "veg",
           "suggest": true,
+          "tier": "rare",
           "sub": "Bharwa"
         },
         {
@@ -13319,6 +13439,7 @@
             }
           ],
           "suggest": true,
+          "tier": "everyday",
           "sub": "Curry"
         },
         {
@@ -13343,6 +13464,7 @@
             }
           ],
           "suggest": true,
+          "tier": "everyday",
           "sub": "Curry"
         },
         {
@@ -13536,6 +13658,7 @@
             }
           ],
           "suggest": true,
+          "tier": "everyday",
           "sub": "Curry"
         },
         {
@@ -13687,6 +13810,7 @@
             }
           ],
           "suggest": true,
+          "tier": "rare",
           "sub": "Curry"
         },
         {
@@ -13818,6 +13942,7 @@
             }
           ],
           "suggest": true,
+          "tier": "rare",
           "sub": "Curry"
         },
         {
@@ -14141,6 +14266,7 @@
             }
           ],
           "suggest": true,
+          "tier": "everyday",
           "sub": "Paneer"
         },
         {
@@ -14176,6 +14302,7 @@
             }
           ],
           "suggest": true,
+          "tier": "everyday",
           "sub": "Paneer"
         },
         {
@@ -14260,6 +14387,7 @@
             }
           ],
           "suggest": true,
+          "tier": "everyday",
           "sub": "Paneer"
         },
         {
@@ -14868,6 +14996,8 @@
             }
           ],
           "suggest": true,
+          "tier": "rare",
+          "kids": false,
           "sub": "Kerala curry"
         },
         {
@@ -15992,6 +16122,7 @@
             }
           ],
           "suggest": true,
+          "tier": "everyday",
           "sub": "Khichdi"
         },
         {
@@ -16887,6 +17018,7 @@
           ],
           "diet": "veg",
           "suggest": true,
+          "kids": false,
           "sub": "Fried rice"
         },
         {
@@ -17130,6 +17262,7 @@
           ],
           "diet": "veg",
           "suggest": true,
+          "kids": false,
           "sub": "Noodles"
         },
         {
@@ -17165,6 +17298,7 @@
           ],
           "diet": "veg",
           "suggest": true,
+          "kids": false,
           "sub": "Noodles"
         },
         {
@@ -18335,6 +18469,7 @@
             }
           ],
           "suggest": true,
+          "tier": "everyday",
           "sub": "Curry"
         },
         {
@@ -18564,6 +18699,7 @@
           ],
           "suggest": true,
           "regional": true,
+          "kids": false,
           "sub": "Curry"
         },
         {
@@ -18679,6 +18815,7 @@
           ],
           "suggest": true,
           "regional": true,
+          "kids": false,
           "sub": "Curry"
         },
         {
@@ -18716,6 +18853,7 @@
           ],
           "suggest": true,
           "regional": true,
+          "kids": false,
           "sub": "Curry"
         },
         {
@@ -19092,6 +19230,7 @@
             }
           ],
           "suggest": false,
+          "prep": "marinate",
           "sub": "Fry/Dry"
         },
         {
@@ -19129,6 +19268,7 @@
             }
           ],
           "suggest": false,
+          "prep": "marinate",
           "sub": "Fry/Dry"
         }
       ],
@@ -19396,6 +19536,7 @@
           ],
           "suggest": true,
           "regional": true,
+          "kids": false,
           "sub": "Curry"
         },
         {
@@ -19973,6 +20114,7 @@
           ],
           "suggest": true,
           "regional": true,
+          "kids": false,
           "sub": "Pork"
         },
         {
@@ -20250,6 +20392,7 @@
             }
           ],
           "suggest": true,
+          "tier": "everyday",
           "sub": "Fish curry"
         },
         {
@@ -21118,6 +21261,7 @@
           ],
           "suggest": true,
           "regional": true,
+          "kids": false,
           "sub": "Prawn"
         },
         {
@@ -21243,6 +21387,7 @@
             }
           ],
           "suggest": true,
+          "tier": "everyday",
           "sub": "Raita"
         },
         {
@@ -21267,6 +21412,7 @@
             }
           ],
           "suggest": true,
+          "tier": "everyday",
           "sub": "Raita"
         },
         {
@@ -21555,6 +21701,7 @@
           ],
           "suggest": true,
           "capFree": true,
+          "tier": "everyday",
           "sub": "Salad"
         },
         {
@@ -22215,6 +22362,7 @@
           ],
           "suggest": true,
           "regional": true,
+          "kids": false,
           "sub": "Chutney"
         },
         {
@@ -24116,6 +24264,7 @@
             }
           ],
           "suggest": true,
+          "kids": false,
           "sub": "Pakora"
         },
         {
@@ -25053,6 +25202,7 @@
             }
           ],
           "suggest": true,
+          "prep": "soak_overnight",
           "sub": "Chaat"
         },
         {
@@ -25222,6 +25372,7 @@
             }
           ],
           "suggest": true,
+          "prep": "soak_overnight",
           "sub": "Sundal"
         },
         {
@@ -25269,6 +25420,7 @@
             }
           ],
           "suggest": true,
+          "prep": "soak_overnight",
           "sub": "Sundal"
         },
         {
@@ -25291,6 +25443,7 @@
             }
           ],
           "suggest": true,
+          "prep": "soak_overnight",
           "sub": "Sundal"
         },
         {
@@ -25313,6 +25466,7 @@
             }
           ],
           "suggest": true,
+          "prep": "soak_overnight",
           "sub": "Sundal"
         }
       ],
@@ -26899,6 +27053,173 @@
           "kind": "Raita",
           "sub": null
         }
+      ]
+    }
+  ],
+  "plates": [
+    {
+      "cuisines": [
+        "north",
+        "south",
+        "tamil",
+        "kerala",
+        "karnataka",
+        "andhra",
+        "west",
+        "maharashtra",
+        "gujarat",
+        "goa",
+        "rajasthan",
+        "east",
+        "bengal",
+        "odisha",
+        "assam",
+        "northeast",
+        "central",
+        "kashmir",
+        "punjab",
+        "sindhi",
+        "parsi",
+        "indo_chinese",
+        "continental"
+      ],
+      "meal": "breakfast",
+      "ways": [
+        [
+          "main"
+        ]
+      ]
+    },
+    {
+      "cuisines": [
+        "north",
+        "punjab",
+        "rajasthan",
+        "kashmir",
+        "central",
+        "sindhi",
+        "west",
+        "gujarat",
+        "maharashtra",
+        "goa",
+        "parsi"
+      ],
+      "meal": "lunch",
+      "ways": [
+        [
+          "Roti",
+          "main"
+        ],
+        [
+          "Rice",
+          "main"
+        ]
+      ]
+    },
+    {
+      "cuisines": [
+        "north",
+        "punjab",
+        "rajasthan",
+        "kashmir",
+        "central",
+        "sindhi",
+        "west",
+        "gujarat",
+        "maharashtra",
+        "goa",
+        "parsi"
+      ],
+      "meal": "dinner",
+      "ways": [
+        [
+          "Roti",
+          "main"
+        ],
+        [
+          "Rice",
+          "main"
+        ]
+      ]
+    },
+    {
+      "cuisines": [
+        "south",
+        "tamil",
+        "kerala",
+        "karnataka",
+        "andhra"
+      ],
+      "meal": "lunch",
+      "ways": [
+        [
+          "Rice",
+          "Rice curry",
+          "Sabzi",
+          "Curd"
+        ]
+      ]
+    },
+    {
+      "cuisines": [
+        "south",
+        "tamil",
+        "kerala",
+        "karnataka",
+        "andhra"
+      ],
+      "meal": "dinner",
+      "ways": [
+        [
+          "Rice",
+          "Rice curry",
+          "Sabzi"
+        ],
+        [
+          "Idli",
+          "Rice curry"
+        ],
+        [
+          "Dosa",
+          "Chutney"
+        ]
+      ]
+    },
+    {
+      "cuisines": [
+        "east",
+        "bengal",
+        "odisha",
+        "assam",
+        "northeast"
+      ],
+      "meal": "lunch",
+      "ways": [
+        [
+          "Rice",
+          "Dal",
+          "Sabzi"
+        ]
+      ]
+    },
+    {
+      "cuisines": [
+        "east",
+        "bengal",
+        "odisha",
+        "assam",
+        "northeast"
+      ],
+      "meal": "dinner",
+      "ways": [
+        [
+          "Roti",
+          "main"
+        ],
+        [
+          "Rice",
+          "main"
+        ]
       ]
     }
   ],

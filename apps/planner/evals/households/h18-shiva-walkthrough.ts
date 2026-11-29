@@ -3,8 +3,8 @@
 // the walk-through's answers word for word as a fixed transcript, the questions the manifest's asks as Flock fills them. No
 // persona: the lines are the chat. Covers a rule naming a kind (salad, upma), a swap on a kind (Roti → Plain paratha), a
 // category word not in the catalog's aliases ("dry sabji"), a box linked to the home meal, a carried home lunch, a person's
-// extras, and a breakfast box beside a home lunch.
-import { avoid, dish, items, kindPart, linked, mains, MON_SAT, note, part, SCHOOL, tpl, type Household } from "../lib/truth";
+// extras, and a breakfast box with no food of its own (the family's breakfast: no slot, design 06).
+import { avoid, dish, items, kindPart, linked, mains, MON_SAT, note, SCHOOL, tpl, type Household } from "../lib/truth";
 
 const GS = "Gowri Shankar";
 // Their bare words that name one dish (scripts/kinds/bare-decided.md).
@@ -77,16 +77,15 @@ export const h18: Household = {
     familyCooks: [{ person: "Ankita", days: ["Sun"] }],
     slots: [
       ...mains({ Dinner: [{ day: "Sun", skip: "ordered_in" }] }),
-      // His breakfast box is the family's breakfast (linked), in place of breakfast at home on school days.
-      { name: "Agastya's breakfast box", kind: "custom", usual_people: ["Agastya"], days: SCHOOL, replaces: "Breakfast", match: /breakfast/i },
+      // His breakfast box has no food of its own (design 06): it is the family's breakfast, so no slot; he keeps Breakfast.
       { name: "Agastya's lunch box", kind: "custom", usual_people: ["Agastya"], days: SCHOOL, replaces: "Lunch", match: /lunch ?box|tiffin/i },
       // Shiva carries the home lunch and his 4 eggs and salad beside it: counted at Lunch.
       { name: "Shiva's lunch box", kind: "addon", addon_of: "Lunch", usual_people: ["Shiva"], days: SCHOOL, extras: true, match: /shiva/i },
     ],
-    away: [{ person: "Ankita", slots: ["Lunch"], days: SCHOOL }, { person: "Agastya", slots: ["Breakfast", "Lunch"], days: SCHOOL }],
+    away: [{ person: "Ankita", slots: ["Lunch"], days: SCHOOL }, { person: "Agastya", slots: ["Lunch"], days: SCHOOL }],
     // Named dishes only: upma, poha, dry sabji, sambar, kadhi, dal, gravy, roti, rice and salad are their words for parts.
     library: [
-      ...dish("Idli", ["Breakfast"]), ...dish("Plain dosa", ["Breakfast"]), ...dish("Pancakes", ["Breakfast"], { alsoSlots: ["Agastya's breakfast box"], contains: ["egg"] }),
+      ...dish("Idli", ["Breakfast"]), ...dish("Plain dosa", ["Breakfast"]), ...dish("Pancakes", ["Breakfast"], { contains: ["egg"] }),
       ...dish("Bread omelette", ["Breakfast"], { days: ["Sun"] }),
       ...dish("Tomato rasam", ["Lunch"]), ...dish("Mixed vegetable kootu", ["Lunch"]),
       // The family's words: "4 eggs" (spec §5.1, lead's ruling F8).
@@ -102,25 +101,23 @@ export const h18: Household = {
       avoid("gs_no_salad", "Gowri Shankar: no salad", ["salad"], /salad/i, { who: GS, targets: [{ kind: "Salad" }] }),
       note("gs_not_spicy", "nothing too spicy for Gowri Shankar", GS, /spicy/i),
       { id: "agastya_upma", title: "Agastya: pancakes when it's upma", hard: true, what: "swap", who: "Agastya", items: ["upma"], to: "Pancakes",
-        slots: ["Breakfast", "Agastya's breakfast box"], quote: /upma/i, targets: [{ kind: "Upma" }], gives: { item: "Pancakes" } },
+        slots: ["Breakfast"], quote: /upma/i, targets: [{ kind: "Upma" }], gives: { item: "Pancakes" } },
       { id: "gs_paratha", title: "Gowri Shankar: parathas, not rotis", hard: true, what: "swap", who: GS, items: ["roti"], to: "paratha",
         slots: ["Dinner"], quote: /paratha/i, targets: [{ kind: "Roti" }], gives: { item: "Plain paratha", kind: "Paratha" } },
       { id: "cook_limit", title: "the cook: 3-4 dishes in the morning", hard: false, hardAny: true, what: "cap", per_meal: 4, slots: ["Breakfast", "Lunch"], days: MON_SAT, quote: /3-4 dishes/i },
     ],
-    seed: [],
     cuisines: ["south", "north"], cuisinesAlso: ["tamil", "karnataka", "punjab", "west", "central", "continental"],
     meals: [
       { slot: "Breakfast", templates: [tpl([kindPart("Idli")]), tpl([DOSA]), tpl([kindPart("Poha")]), tpl([kindPart("Upma", { words: "upma" })]),
-        { parts: [items("Bread omelette")], days: ["Sun"] }] },
-      { slot: "Agastya's breakfast box", templates: [tpl([linked("Breakfast")])] },
-      { slot: "Lunch", staples: ["Rice"], templates: [tpl(["Rice", DRY_SABJI, "Rice curry/Sambar"]), tpl(["Rice", DRY_SABJI, RASAM]), tpl(["Rice", DRY_SABJI, KOOTU]),
+        tpl([kindPart("Egg/Eggs", { dish: "Bread omelette" })], { days: ["Sun"] })] },
+      { slot: "Lunch", templates: [tpl(["Rice", DRY_SABJI, "Rice curry/Sambar"]), tpl(["Rice", DRY_SABJI, RASAM]), tpl(["Rice", DRY_SABJI, KOOTU]),
         tpl(["Rice", DRY_SABJI, "Rice curry/Kadhi"]), tpl(["Rice", DRY_SABJI, "Dal"])] },
       { slot: "Shiva's lunch box", templates: [tpl([items("4 eggs"), kindPart("Salad", { words: "salad" })])] },
       { slot: "Agastya's lunch box", templates: [tpl([kindPart("Paratha", { dish: "Plain paratha", words: "paratha" }), linked("Lunch", "Sabzi")]),
         tpl([items("Egg paratha roll")], "sometimes"), tpl([items("Cheese paratha roll")], "sometimes")] },
-      { slot: "Dinner", staples: ["Roti"], templates: [tpl(["Roti", kindPart("Gravy", { words: "north indian gravy" })]), tpl(["Roti", DRY_SABJI]),
-        tpl([kindPart("Paratha", { words: "gobi paratha, aloo paratha" })], "sometimes"), { parts: [part("Roti"), items("Egg curry")], share: "sometimes", days: ["Sat"] }] },
+      { slot: "Dinner", templates: [tpl(["Roti", kindPart("Gravy", { words: "north indian gravy" })]), tpl(["Roti", DRY_SABJI]),
+        tpl([kindPart("Paratha", { words: "gobi paratha, aloo paratha" })], "sometimes"), tpl(["Roti", kindPart("Egg/Egg curry", { dish: "Egg curry" })], { share: "sometimes", days: ["Sat"] })] },
     ],
-    judgeNotes: ["Gowri Shankar gets a non-egg dish when the plate has egg curry or bread omelette.", "Agastya's boxes follow the home meal; pancakes on upma days.", "Sunday dinner ordered in."],
+    judgeNotes: ["Gowri Shankar gets a non-egg dish when the plate has egg curry or bread omelette.", "Agastya's breakfast box is the family's breakfast; his lunch box rolls the home lunch's sabzi; pancakes on upma days.", "Sunday dinner ordered in."],
   },
 };

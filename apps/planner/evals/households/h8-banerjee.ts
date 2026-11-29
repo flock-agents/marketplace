@@ -65,22 +65,13 @@ export const h8: Household = {
       avoid("no_beef_pork", "No beef or pork", ["beef", "pork"], /beef|pork/i),
       note("less_oil", "less oil for Pradip", "Pradip", /oil/i),
     ],
-    seed: [
-      { slot: "Breakfast", dishes: ["Toast", "Egg"] }, { slot: "Breakfast", dishes: ["Muri"] }, { slot: "Breakfast", dishes: ["Chire bhaja"] }, { slot: "Breakfast", dishes: ["Luchi", "Alur dom"] },
-      { slot: "Riya's tiffin", dishes: ["Egg roll"] }, { slot: "Riya's tiffin", dishes: ["Chowmein"] }, { slot: "Riya's tiffin", dishes: ["Sandwich"] },
-      { slot: "Lunch", dishes: ["Bhaat", "Dal", "Bhaja", "Torkari", "Maacher jhol"] }, { slot: "Lunch", dishes: ["Bhaat", "Dal", "Bhaja", "Torkari", "Maacher jhol"] },
-      { slot: "Lunch", dishes: ["Bhaat", "Dal", "Bhaja", "Torkari", "Kosha mangsho"] },
-      { slot: "Dinner", dishes: ["Roti", "Torkari", "Dal"] }, { slot: "Dinner", dishes: ["Roti", "Torkari", "Fish"] },
-      { slot: "Gita's dinner", dishes: ["Veg torkari"] }, { slot: "Gita's dinner", dishes: ["Veg torkari"] },
-    ],
     cuisines: ["bengal", "east"], cuisinesAlso: ["odisha", "indo_chinese", "continental"],
     meals: [
-      { slot: "Breakfast", own: ["Muri"], templates: [tpl(["Toast", "Egg"]), tpl(["Muri"]), tpl(["Poha"]), tpl(["Puri", "Gravy"])] },
+      { slot: "Breakfast", templates: [tpl(["Toast", "Egg"]), tpl([items("Muri")]), tpl(["Poha"]), tpl(["Puri", "Gravy"])] },
       { slot: "Riya's tiffin", templates: [tpl(["Roll"]), tpl(["Noodles"]), tpl(["Sandwich"])] },
-      // Two sabzis a plate from different sub-kinds (decided 2, 17): a bhaja and a torkari.
-      { slot: "Lunch", staples: ["Rice"], templates: [tpl(["Rice", "Dal", "Sabzi/Bhaja", "Sabzi/Torkari/Ghonto", "Fish & seafood"]),
-        tpl(["Rice", "Dal", "Sabzi/Bhaja", "Sabzi/Torkari/Ghonto", "Mutton"])] },
-      { slot: "Dinner", staples: ["Roti"], templates: [tpl(["Roti", "Sabzi/Torkari/Ghonto", "Dal"]), tpl(["Roti", "Sabzi/Torkari/Ghonto", kindPart("Fish & seafood", { words: "fish" })], "sometimes")] },
+      // Rice with dal, a bhaja, a torkari and fish (kosha mangsho on Sunday): more than two mains, so one meal per main with the rice (design 06).
+      { slot: "Lunch", templates: [tpl(["Rice", "Dal"]), tpl(["Rice", "Sabzi/Bhaja"]), tpl(["Rice", "Sabzi/Torkari/Ghonto"]), tpl(["Rice", "Fish & seafood"]), tpl(["Rice", "Mutton"])] },
+      { slot: "Dinner", templates: [tpl(["Roti", "Sabzi/Torkari/Ghonto", "Dal"]), tpl(["Roti", "Sabzi/Torkari/Ghonto", kindPart("Fish & seafood", { words: "fish" })], "sometimes")] },
       { slot: "Gita's dinner", templates: [tpl(["Sabzi/Torkari/Ghonto"])] },
     ],
     judgeNotes: ["A Bengali home: lunch is bhaat + dal + a bhaja + a torkari + fish curry most days; luchi-alur dom Sunday morning; mutton Sunday.",

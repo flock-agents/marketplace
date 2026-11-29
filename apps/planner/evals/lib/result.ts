@@ -14,7 +14,7 @@ export type SavedSlot = {
 };
 export type SavedMealKind = { name: string; subs?: string[]; staple?: boolean; own?: boolean };
 export type SavedPart = { kind: string; sub?: string; words?: string; dish?: string } | { items: string[] } | { from: string; kind?: string; sub?: string };
-export type SavedTemplate = { parts: SavedPart[]; share?: string | null; said?: string | null };
+export type SavedTemplate = { parts: SavedPart[]; share?: string | null; said?: string | null; days?: string[] | null };
 export type SavedDish = {
   slot: string; name: string; frequency: string | null; days: string[] | null;
   contains: string[]; contains_read: string[]; origin: string;
@@ -30,7 +30,6 @@ export type SavedRule = {
   hard: boolean; what: string; who: string | null; slots: string[] | null; days: string[] | null; items: string[] | null;
   to: string | null; frequency: string | null; per_meal: number | null; fasting_food: string[] | null; quote: string;
 };
-export type SavedSeed = { slot: string; dishes: string[] };
 
 /** apply_setup's result, read from the planner (Eval 1), or TRUTH in the same shape (Eval 2 loads it). */
 export type SetupOut = {
@@ -38,7 +37,6 @@ export type SetupOut = {
   slots: SavedSlot[];
   library: SavedDish[];
   rules: SavedRule[];
-  seed: SavedSeed[];
   /** `name` null: a cook the family named by her role only (spec §6.3: never a role as a name); her days say she is there. */
   cook: { name: string | null; days: string[]; visits: { at?: string; meals?: string[] }[] } | null;
   family_cooks: { person: string; days: string[] }[];

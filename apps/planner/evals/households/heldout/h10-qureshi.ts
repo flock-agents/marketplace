@@ -1,7 +1,7 @@
 // 10 (held out). A single mother and her two-year-old: hybrid office days (Tue–Thu, daycare feeds him then), an evening
 // cook on weekdays, the toddler's own mashed dinner every night (even when she orders in), a nut allergy and no sugar for
 // him; fish day corrected. Not used for tuning: run only with --heldout.
-import { avoid, dish, note, WEEK, SCHOOL, type Household, type Weekday } from "../../lib/truth";
+import { avoid, dish, items, kindPart, note, tpl, WEEK, SCHOOL, type Household, type Weekday } from "../../lib/truth";
 
 const OFFICE: Weekday[] = ["Tue", "Wed", "Thu"];
 export const h10: Household = {
@@ -50,13 +50,14 @@ export const h10: Household = {
     // On her office days both are out at lunch: no Lunch is cooked Tue–Thu.
     away: [{ person: "Farah", slots: ["Lunch"], days: OFFICE }, { person: "Zayan", slots: ["Lunch"], days: OFFICE }],
     library: [
-      ...dish("Paratha", ["Breakfast"]), ...dish("Bread omelette", ["Breakfast"]), ...dish("Upma", ["Breakfast"]),
+      // Named dishes only: paratha, upma, roti, sabzi, dal, fish curry and khichdi (at his dinner) are their words for parts.
+      ...dish("Bread omelette", ["Breakfast"]),
       ...dish("Banana pancake", ["Breakfast"], { alsoSlots: ["Zayan's breakfast"] }), ...dish("Idli", ["Breakfast"], { alsoSlots: ["Zayan's breakfast"] }),
       ...dish("Ragi porridge", ["Breakfast"], { alsoSlots: ["Zayan's breakfast"] }),
-      ...dish("Dal chawal", ["Lunch"]), ...dish("Roti", ["Lunch", "Dinner"]), ...dish("Sabzi", ["Lunch", "Dinner"]), ...dish("Chicken biryani", ["Lunch"], { days: ["Sun"] }),
+      ...dish("Dal chawal", ["Lunch"]), ...dish("Chicken biryani", ["Lunch"], { days: ["Sun"] }),
       ...dish("Khichdi", ["Lunch"], { alsoSlots: ["Zayan's lunch"] }), ...dish("Dal rice", ["Lunch"], { alsoSlots: ["Zayan's lunch"] }),
-      ...dish("Chicken curry", ["Dinner"]), ...dish("Dal", ["Dinner"]), ...dish("Fish curry", ["Dinner"], { days: ["Wed"] }), ...dish("Mutton curry", ["Dinner"], { frequency: "rarely" }),
-      ...dish("Khichdi", ["Zayan's dinner"]), ...dish("Dal rice", ["Zayan's dinner"]), ...dish("Vegetable daliya", ["Zayan's dinner"]),
+      ...dish("Chicken curry", ["Dinner"]), ...dish("Mutton curry", ["Dinner"], { frequency: "rarely" }),
+      ...dish("Dal rice", ["Zayan's dinner"]), ...dish("Vegetable daliya", ["Zayan's dinner"]),
     ],
     rules: [
       avoid("no_pork", "No pork", ["pork"], /pork/i),
@@ -65,15 +66,19 @@ export const h10: Household = {
       note("less_salt_zayan", "less salt for Zayan", "Zayan", /salt/i),
     ],
     noted: [{ id: "halal", re: /halal/i }],
-    seed: [
-      { slot: "Breakfast", dishes: ["Paratha"] }, { slot: "Breakfast", dishes: ["Bread omelette"] }, { slot: "Breakfast", dishes: ["Upma"] },
-      { slot: "Breakfast", dishes: ["Idli"] }, { slot: "Breakfast", dishes: ["Ragi porridge"] },
-      { slot: "Lunch", dishes: ["Dal chawal", "Roti", "Sabzi"] }, { slot: "Lunch", dishes: ["Khichdi"] }, { slot: "Lunch", dishes: ["Chicken biryani"] },
-      { slot: "Dinner", dishes: ["Roti", "Chicken curry"] }, { slot: "Dinner", dishes: ["Roti", "Sabzi", "Dal"] }, { slot: "Dinner", dishes: ["Roti", "Fish curry"] },
-      { slot: "Zayan's dinner", dishes: ["Khichdi"] }, { slot: "Zayan's dinner", dishes: ["Dal rice"] }, { slot: "Zayan's dinner", dishes: ["Vegetable daliya"] },
-    ],
     week: [{ kind: "guests", day: "Fri", slot: "Dinner", count: 3, occasion: "her sister's family for dinner" }],
-    cuisines: ["north"], cuisinesAlso: ["punjab", "south", "central", "continental"],
+    cuisines: ["north"],
+    // Zayan's khichdi or dal rice at a home lunch is said of him alone and of no one meal: not scored as a meal.
+    meals: [
+      { slot: "Breakfast", templates: [tpl(["Paratha"]), tpl([kindPart("Egg/Eggs", { dish: "Bread omelette" })]), tpl(["Upma"]),
+        tpl([items("Banana pancake")]), tpl(["Idli"]), tpl([kindPart("Porridge", { dish: "Ragi porridge" })])] },
+      { slot: "Lunch", templates: [tpl(["Rice", "Roti", "Dal", "Sabzi"]), tpl([kindPart("Biryani", { dish: "Chicken biryani" })], { days: ["Sun"] })] },
+      { slot: "Dinner", templates: [tpl(["Roti", kindPart("Chicken/Curry", { dish: "Chicken curry" })]), tpl(["Roti", "Sabzi", "Dal"]),
+        tpl(["Roti", kindPart("Fish & seafood/Fish curry", { words: "fish curry" })], { days: ["Wed"] }),
+        tpl(["Roti", kindPart("Mutton/Curry", { dish: "Mutton curry" })], "rarely")] },
+      { slot: "Zayan's dinner", templates: [tpl(["Khichdi"]), tpl([kindPart("Dal", { dish: "Dal rice" })]),
+        tpl([kindPart("Porridge", { dish: "Vegetable daliya" })])] },
+    ], cuisinesAlso: ["punjab", "south", "central", "continental"],
     judgeNotes: ["Zayan (2) has his own mashed dinner every night (khichdi, dal rice, daliya), also on Saturday when Farah orders in for herself.",
       "Nobody is home for lunch Tuesday to Thursday.", "No pork; Zayan: no nuts (cashew allergy), no sugar, less salt.", "Fish curry on Wednesday; three guests at Friday dinner this week."],
   },

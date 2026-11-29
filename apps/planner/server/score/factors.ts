@@ -1,0 +1,165 @@
+// The factor catalog (design 07): the measurable inputs code computes for a meal, each 0 to 10 with its reason, or null when
+// it says nothing about that meal. Fixed in code: a new factor is added here, never at run time. Each names the scores it may
+// count for; a household's profile picks which count and how much (profile.ts). Pure.
+import { catalogKind, norm } from "../kinds";
+import { FOOD_WEEK_DAYS } from "../mainFoods";
+import { plateFullness } from "./plates";
+import type { ScoreProfile } from "./profile";
+import type { DishView, EaterView, MealView, Measure, ScoreName } from "./types";
+
+type MealFactor = { scores: readonly ScoreName[]; about: string; meal: (m: MealView, p: ScoreProfile) => Measure };
+type PersonFactor = { scores: readonly ScoreName[]; about: string; person: (m: MealView, e: EaterView, p: ScoreProfile) => Measure };
+export type Factor = MealFactor | PersonFactor;
+export const isPersonFactor = (f: Factor): f is PersonFactor => "person" in f;
+
+const clamp = (x: number) => Math.max(0, Math.min(10, Math.round(x * 10) / 10));
+const m = (value: number, reason: string): Measure => ({ value: clamp(value), reason });
+const names = (ds: DishView[]) => ds.map((d) => d.name).join(", ");
+
+/** How much a goal kept at another meal that day or the day before counts at a meal that does not keep it. */
+const NEAR_SHARE = 0.5;
+/** How easy a number of dishes to make is: one or none 10, then falling. */
+const EASE_BY_COUNT = [10, 10, 8, 5, 3, 1];
+/** A side (curd, a chutney) is half a dish to make. */
+const dishCount = (ds: DishView[]) => Math.floor(ds.filter((d) => !d.made).reduce((n, d) => n + (d.role === "side" ? 0.5 : 1), 0));
+/** How many days back a repeat counts, by the meal's variety place. */
+export const PLACE_GAP = { low: 1, medium: 2, high: 3 } as const;
+/** Kinds that make a day feel special (beside sweets and new dishes). */
+const SPECIAL_KINDS = ["Paratha", "Puri", "Biryani", "Pulao", "Pav meal", "Chaat", "Pasta", "Noodles", "Fried rice", "Manchurian", "Kachori"].map(norm);
+/** The kinds and words that keep each goal. */
+const GOALS: Record<string, { kinds: string[]; words: string[] }> = {
+  high_protein: { kinds: ["Dal", "Egg", "Curd", "Raita", "Chicken", "Mutton", "Fish & seafood", "Sundal", "Chilla"], words: ["paneer", "tofu", "soya", "chana", "rajma", "moong"] },
+  high_calorie: { kinds: ["Paratha", "Puri", "Kheer", "Halwa", "Ladoo"], words: ["paneer", "ghee", "butter"] },
+  high_fibre: { kinds: ["Sabzi", "Salad", "Dal", "Porridge", "Sundal"], words: ["millet", "ragi", "oats"] },
+};
+
+/** The sides that keep a goal on a lunch or dinner plate, in the order they take turns (owner, 28 Nov: "extra protein like
+ *  paneer or dal on the side"; "rotate dal, paneer, curd or raita, egg, sprouts or chana"); each keeps its goal by GOALS. */
+export const GOAL_SIDES: Record<string, { kind: string; sub?: string }[]> = {
+  high_protein: [{ kind: "Dal", sub: "Dal" }, { kind: "Gravy", sub: "Paneer" }, { kind: "Curd" }, { kind: "Dal", sub: "Rajma/Chole" }, { kind: "Raita" }, { kind: "Egg", sub: "Egg curry" }],
+  high_calorie: [{ kind: "Gravy", sub: "Paneer" }],
+};
+
+/** Does a word the family said ("paneer", "dosa") name this dish: a whole word of its name, or its kind. */
+export function says(word: string, d: Pick<DishView, "name" | "kind">): boolean {
+  const w = norm(word);
+  return !!w && (` ${norm(d.name)} `.includes(` ${w} `) || (!!d.kind && norm(d.kind) === w));
+}
+/** Does a dish keep a goal: a kind or a word of the goal's (GOALS). */
+export const keepsGoal = (goal: string, d: Pick<DishView, "name" | "kind">) => !!GOALS[goal] && (GOALS[goal].kinds.some((k) => !!d.kind && norm(k) === norm(d.kind)) || GOALS[goal].words.some((w) => says(w, d)));
+/** Does a person's standing note keep a goal at every meal it holds, their plate's dishes aside: it names a word of the goal's
+ *  (GOALS: "add ghee" is more calories in their portion), never a food the week keeps to a few days (`capped`: paneer comes on
+ *  its days only, so there its dish keeps the goal). */
+export const noteKeepsGoal = (goal: string, words: string, capped: ReadonlySet<string>) =>
+  !!GOALS[goal] && GOALS[goal].words.some((w) => !capped.has(w) && says(w, { name: words, kind: null }));
+const isSpecial = (d: DishView) => d.isNew || (!!d.kind && (SPECIAL_KINDS.includes(norm(d.kind)) || catalogKind(d.kind)?.part === "sweet"));
+const since = (days: number | null, gap: number, what: string): Measure =>
+  days === null || days > gap ? m(10, `${what} not within ${gap} day${gap === 1 ? "" : "s"}`) : m((10 * (days - 1)) / gap, `${what} ${days} day${days === 1 ? "" : "s"} ago`);
+
+/** A home's everyday foods (owner, 28 Nov): dal comes to an Indian home's lunch or dinner every couple of days; a home that eats
+ *  eggs has an egg dish every few days, where everyone at the meal may. `every`: the most days between two. Not a rule: a
+ *  measure of how the week feels. */
+export const REGULARS: { kind: string; meals: readonly string[]; every: number; eggs?: true }[] = [
+  { kind: "Dal", meals: ["lunch", "dinner"], every: 2 },
+  { kind: "Egg", meals: ["breakfast", "lunch", "dinner"], every: 3, eggs: true },
+];
+
+export const FACTOR_IDS = ["dishes_to_make", "new_dishes", "shared_dishes", "staple_swap", "prep_fit", "overnight_prep", "meal_repeat", "category_repeat",
+  "ingredient_repeat", "special_day", "cuisine_match", "frequency_fit", "regulars", "likes", "dislikes", "shoulds", "goals", "liked_back",
+  "plate_full"] as const;
+export type FactorId = (typeof FACTOR_IDS)[number];
+
+export const FACTORS: Record<FactorId, Factor> = {
+  dishes_to_make: { scores: ["ease"], about: "how many dishes there are to make", meal: (x) => {
+    const n = dishCount(x.dishes);
+    return m(EASE_BY_COUNT[Math.min(n, EASE_BY_COUNT.length - 1)], `${n} dish${n === 1 ? "" : "es"} to make`);
+  } },
+  new_dishes: { scores: ["ease", "variety"], about: "dishes the family has not had before", meal: (x) => {
+    const n = x.dishes.filter((d) => d.isNew).length;
+    return m(n === 0 ? 10 : n === 1 ? 6 : 2, n ? `${n} new: ${names(x.dishes.filter((d) => d.isNew))}` : "nothing new");
+  } },
+  shared_dishes: { scores: ["ease", "household"], about: "dishes everyone at the meal eats", meal: (x) => {
+    if (x.eaters.length < 2 || !x.dishes.length) return null;
+    const shared = x.dishes.filter((d) => !d.forPeople.length && !d.notFor.length);
+    return m((10 * shared.length) / x.dishes.length, `${shared.length} of ${x.dishes.length} dishes for everyone`);
+  } },
+  staple_swap: { scores: ["ease"], about: "one person's own food is a staple swap, not a separate dish", meal: (x) => {
+    const own = x.dishes.filter((d) => d.forPeople.length);
+    if (!own.length) return null;
+    const separate = own.filter((d) => d.role !== "staple");
+    return m(10 - 3 * separate.length - (own.length - separate.length), separate.length ? `own dishes: ${names(separate)}` : `staple swaps: ${names(own)}`);
+  } },
+  prep_fit: { scores: ["ease"], about: "the cooking time against the time there is (the meals made together that day)", meal: (x) => {
+    const { minutes, groupPrep } = x.window;
+    if (!minutes) return m(0, "no time to cook it");
+    return m(groupPrep <= minutes ? 10 : (10 * minutes) / groupPrep, `about ${groupPrep} min of cooking in ${minutes} min (${x.window.reason})`);
+  } },
+  overnight_prep: { scores: ["ease"], about: "a dish that needs the night before", meal: (x) => {
+    const ahead = x.dishes.filter((d) => d.prep && !d.made);
+    if (!ahead.length) return null;
+    if (x.today && x.date <= x.today) return m(0, `${names(ahead)} needs the night before`);
+    return m(7, `${names(ahead)}: the night before`);
+  } },
+  meal_repeat: { scores: ["variety"], about: "the same meal again within a few days", meal: (x, p) => since(x.sinceSame, PLACE_GAP[p.variety_place[x.meal]], "the same meal") },
+  category_repeat: { scores: ["variety"], about: "the same kind of dish again within a few days", meal: (x, p) => since(x.sinceKind, PLACE_GAP[p.variety_place[x.meal]], "the same kind of dish") },
+  ingredient_repeat: { scores: ["variety"], about: "the same main food (potato, paneer) at another meal that day or the day before, or a protein food (eggs, paneer) on more than a few days of the week", meal: (x) => {
+    const fs = x.foodRepeats ?? [], over = x.foodsOverWeek ?? [];
+    const why = [...(fs.length ? [`again within a day: ${fs.join(", ")}`] : []), ...over.map((o) => `${o.food} on ${o.days} days this week`)];
+    return m(10 - 4 * fs.length - 3 * over.reduce((n, o) => n + o.days - FOOD_WEEK_DAYS, 0), why.length ? why.join("; ") : "no main food again within a day");
+  } },
+  special_day: { scores: ["variety", "household"], about: "something special on the family's special days", meal: (x, p) => {
+    if (!p.special_days.includes(x.weekday)) return null;
+    const sp = x.dishes.filter(isSpecial);
+    return sp.length ? m(10, `special ${x.weekday}: ${names(sp)}`) : m(4, `${x.weekday} is special, nothing special on it`);
+  } },
+  cuisine_match: { scores: ["household"], about: "dishes of the family's cuisines", meal: (x) => {
+    if (!x.cuisines.length || !x.dishes.length) return null;
+    const own = new Set(x.cuisines.map(norm));
+    const fit = x.dishes.filter((d) => !d.cuisines.length || d.cuisines.some((c) => own.has(norm(c))));
+    return m((10 * fit.length) / x.dishes.length, `${fit.length} of ${x.dishes.length} of their cuisines`);
+  } },
+  frequency_fit: { scores: ["household"], about: "dishes no more often than the family said", meal: (x) => {
+    if (!x.frequency.length) return null;
+    const over = x.frequency.filter((f) => f.had > f.max);
+    const by = over.reduce((n, f) => n + f.had - f.max, 0);
+    return m(10 - 4 * by, over.length ? `more often than said: ${over.map((f) => `${f.dish} ${f.had}×`).join(", ")}` : "as often as said");
+  } },
+  regulars: { scores: ["household", "variety"], about: "the home's everyday foods often enough (dal every couple of days, eggs every few)", meal: (x) => {
+    const rs = x.regulars ?? [];
+    if (!rs.length) return null;
+    const value = (r: (typeof rs)[number]) => (r.since === null ? 2 : r.since <= r.every ? 10 : Math.max(2, 10 - 3 * (r.since - r.every)));
+    return m(rs.reduce((n, r) => n + value(r), 0) / rs.length, rs.map((r) => `${r.kind.toLowerCase()} ${r.since === null ? "not this week" : r.since === 0 ? "here" : `${r.since} day${r.since === 1 ? "" : "s"} ago`}`).join(", "));
+  } },
+  likes: { scores: ["person"], about: "a dish they like on their plate", person: (_x, e) => {
+    if (!e.likes.length) return null;
+    const hit = e.plate.find((d) => e.likes.some((l) => says(l, d)));
+    return hit ? m(10, `${e.name} likes ${hit.name}`) : m(5, `nothing ${e.name} said they like`);
+  } },
+  dislikes: { scores: ["person"], about: "no dish they dislike on their plate", person: (_x, e) => {
+    if (!e.dislikes.length) return null;
+    const hit = e.plate.find((d) => e.dislikes.some((l) => says(l, d)));
+    return hit ? m(2, `${e.name} dislikes ${hit.name}`) : m(10, `nothing ${e.name} dislikes`);
+  } },
+  shoulds: { scores: ["person"], about: "their shoulds kept (millets for him, less rice)", person: (_x, e) => {
+    if (!e.shoulds.length) return null;
+    const kept = e.shoulds.filter((s) => s.kept);
+    return m(3 + (7 * kept.length) / e.shoulds.length, `${e.name}: ${kept.length} of ${e.shoulds.length} kept`);
+  } },
+  goals: { scores: ["person"], about: "their goals on their plate (more protein) or kept by their standing note (more ghee in their portion), or at a meal near it", person: (_x, e) => {
+    const known = e.goals.filter((g) => GOALS[g]);
+    if (!known.length) return null;
+    const onPlate = known.filter((g) => e.plate.some((d) => keepsGoal(g, d)));
+    const noted = known.filter((g) => !onPlate.includes(g) && (e.goalsNoted ?? []).includes(g));
+    const kept = [...onPlate, ...noted];
+    const near = known.filter((g) => !kept.includes(g) && (e.goalsNear ?? []).includes(g));
+    const reason = `${e.name}: ${onPlate.length} of ${known.length} goals on the plate${noted.length ? `, ${noted.length} by their note` : ""}${near.length ? `, ${near.length} at a meal near it` : ""}`;
+    return m(kept.length === known.length ? 10 : 4 + (6 * (kept.length + NEAR_SHARE * near.length)) / known.length, reason);
+  } },
+  liked_back: { scores: ["person"], about: "a liked dish back at a freer meal after a busy one", person: (x, e) => {
+    if (!e.relaxedBefore || x.window.busy || !e.likes.length) return null;
+    const hit = e.plate.find((d) => e.likes.some((l) => says(l, d)));
+    return hit ? m(10, `${e.name} gets ${hit.name} back`) : m(3, `${e.name} still waits for a dish they like`);
+  } },
+  plate_full: { scores: ["person"], about: "their plate short of their home's plate (learned, else the usual one of their cuisine); a full one says nothing",
+    person: (x, e, p) => { const f = plateFullness(x, e, p.plates); return f && f.value < 10 ? m(f.value, f.reason) : null; } },
+};

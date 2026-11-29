@@ -35,6 +35,12 @@ describe("rule targets", () => {
     expect(resolveTarget("maida")).toEqual({ type: "ingredient", tag: "maida" });
   });
 
+  it("a phrase holding one food the catalog places is that food, never a tag of its own words (\"egg dishes\": egg)", () => {
+    expect(resolveTargets("egg dishes")).toEqual([{ type: "ingredient", tag: "egg" }]);
+    expect(resolveTarget("paneer items")).toEqual(resolveTarget("paneer"));
+    expect(resolveTarget("kohlrabi")).toEqual({ type: "ingredient", tag: "kohlrabi" });
+  });
+
   it("an ingredient word stays an ingredient even where a dish carries it", () => {
     for (const w of ["curd", "paneer", "peanuts"]) expect(resolveTarget(w).type).toBe("ingredient");
     expect(resolveTarget("curd")).toEqual({ type: "ingredient", tag: "curd" });

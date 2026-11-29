@@ -101,11 +101,11 @@
       "icon": "icon.svg",
       "repo": "flock-agents/marketplace",
       "path": "apps/family-calendar",
-      "latestVersion": "3.1.1",
-      "latestTag": "family-calendar-v3.1.1",
+      "latestVersion": "3.1.3",
+      "latestTag": "family-calendar-v3.1.3",
       "minFlockVersion": "0.19.0",
       "publishedAt": "2026-08-13T15:30:00Z",
-      "updatedAt": "2026-11-24T00:00:00Z"
+      "updatedAt": "2026-11-27T00:00:00Z"
     },
     {
       "slug": "family-butler",
@@ -272,11 +272,11 @@
       "icon": "icon.svg",
       "repo": "flock-agents/marketplace",
       "path": "skills/zomato-blinkit",
-      "latestVersion": "1.4.3",
-      "latestTag": "zomato-blinkit-v1.4.3",
+      "latestVersion": "1.4.4",
+      "latestTag": "zomato-blinkit-v1.4.4",
       "minFlockVersion": "0.24.0",
       "publishedAt": "2026-08-14T10:00:00Z",
-      "updatedAt": "2026-11-23T00:00:00Z"
+      "updatedAt": "2026-11-27T00:00:00Z"
     },
     {
       "slug": "bigbasket",
@@ -294,11 +294,11 @@
       "icon": "icon.svg",
       "repo": "flock-agents/marketplace",
       "path": "skills/bigbasket",
-      "latestVersion": "1.4.3",
-      "latestTag": "bigbasket-v1.4.3",
+      "latestVersion": "1.4.4",
+      "latestTag": "bigbasket-v1.4.4",
       "minFlockVersion": "0.24.0",
       "publishedAt": "2026-08-14T10:00:00Z",
-      "updatedAt": "2026-11-23T00:00:00Z"
+      "updatedAt": "2026-11-27T00:00:00Z"
     },
     {
       "slug": "amazon",
@@ -704,11 +704,11 @@
       "icon": "icon.svg",
       "repo": "flock-agents/marketplace",
       "path": "apps/itinerary",
-      "latestVersion": "1.1.2",
-      "latestTag": "itinerary-v1.1.2",
+      "latestVersion": "1.1.3",
+      "latestTag": "itinerary-v1.1.3",
       "minFlockVersion": "0.15.0",
       "publishedAt": "2026-10-11T00:00:00Z",
-      "updatedAt": "2026-10-16T00:00:00Z"
+      "updatedAt": "2026-11-27T00:00:00Z"
     },
     {
       "slug": "money",
@@ -779,11 +779,11 @@
       "icon": "icon.svg",
       "repo": "flock-agents/marketplace",
       "path": "apps/planner",
-      "latestVersion": "4.2.0",
-      "latestTag": "planner-v4.2.0-rc4",
-      "minFlockVersion": "0.25.0-beta.9",
+      "latestVersion": "4.3.0",
+      "latestTag": "planner-v4.3.0",
+      "minFlockVersion": "0.25.0-beta.10",
       "publishedAt": "2026-10-11T00:00:00Z",
-      "updatedAt": "2026-11-26T00:00:00Z"
+      "updatedAt": "2026-11-27T00:00:00Z"
     },
     {
       "slug": "tracker",

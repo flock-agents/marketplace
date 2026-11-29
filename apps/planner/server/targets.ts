@@ -64,7 +64,8 @@ export function foodWordsIn(text: string): string[] {
 }
 
 /** A rule word to its one target: a known tag (BASE_TAGS, TAG_PARENT keys/values, catalog tags, singular of a plural) → ingredient;
- *  else matchDish: item → item, sub → sub, kind → kind; else an ingredient of that word (canonTag). */
+ *  else matchDish: item → item, sub → sub, kind → kind; else the one food the catalog places in its words ("egg dishes": egg);
+ *  else an ingredient of that word (canonTag). */
 export function resolveTarget(word: string): RuleTarget {
   const tag = tagOf(word);
   if (tag) return { type: "ingredient", tag };
@@ -74,6 +75,8 @@ export function resolveTarget(word: string): RuleTarget {
   if (m?.by === "item" && m.item) return { type: "item", item: m.item, kind: m.kind };
   if (m?.by === "sub" && m.sub) return { type: "sub", kind: m.kind, sub: m.sub };
   if (m) return { type: "kind", kind: m.kind };
+  const foods = foodWordsIn(word);
+  if (foods.length === 1 && norm(foods[0]) !== norm(word)) return resolveTarget(foods[0]);
   return { type: "ingredient", tag: canon(word) };
 }
 

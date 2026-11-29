@@ -7,6 +7,8 @@ import { targetsOf } from "./targets";
 
 const ALLERGY_WORDS = /\b(allerg\w*|anaphyla\w*|epipen|reacts? to|intoleran\w*|coeliac|celiac)\b/i;
 
-/** A hard avoid rule against something whose own words say allergy ("Ishaan is allergic to peanuts, not even groundnut oil"). */
-export const isAllergyRule = (r: Pick<Rule, "hard" | "what" | "items" | "quote"> & Partial<Pick<Rule, "targets">>): boolean =>
-  r.hard && r.what === "avoid" && ALLERGY_WORDS.test(r.quote) && targetsOf({ what: r.what, items: r.items, targets: r.targets ?? null }).length > 0;
+/** An allergy rule: its `allergy` field says so (a profile's allergy, design C2). A rule of the family's own with no field, saved
+ *  by the setup reader or a typed tool before the field, is read from its words once: a hard avoid against something whose words
+ *  say allergy ("Ishaan is allergic to peanuts, not even groundnut oil"). A derived rule (`source`) is never read from words. */
+export const isAllergyRule = (r: Pick<Rule, "hard" | "what" | "items" | "quote"> & Partial<Pick<Rule, "targets" | "allergy" | "source">>): boolean =>
+  r.allergy ? true : !r.source && r.hard && r.what === "avoid" && ALLERGY_WORDS.test(r.quote) && targetsOf({ what: r.what, items: r.items, targets: r.targets ?? null }).length > 0;

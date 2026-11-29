@@ -7,7 +7,7 @@ import { tmpdir } from "os";
 import { Hono } from "hono";
 import { mountKit } from "@flock/app-kit";
 import * as schema from "./db/schema";
-import { OLD_TABLES, SETTINGS } from "./db/constants";
+import { OLD_TABLES, PRIVATE_TABLES, SETTINGS } from "./db/constants";
 import { agentOps } from "./agentOps";
 import { mountFamilyRoutes } from "./family";
 import { mountMealRoutes } from "./meals";
@@ -19,9 +19,13 @@ import { mountItemRoutes } from "./items";
 import { mountCartRoutes } from "./cartRoutes";
 import { mountReminderRoutes } from "./reminder";
 import { mountMakePlanRoute } from "./makePlan";
-import { NO_MODEL, type ModelCall } from "./model";
+import { mountPlanRangeRoute } from "./planRange";
+import { counted, NO_MODEL, type ModelCall } from "./model";
 import { mountSetupRoute } from "./setup";
+import { mountSetupStatusRoute } from "./setupStatus";
 import { mountChangeRoutes } from "./changes";
+import { mountUpdateRoutes } from "./update";
+import { mountScoreRoute } from "./score/scorePlan";
 import { commit, saveSlotDay, type SlotDay } from "./slotStore";
 
 /** A slot-day as a test writes it: `ordered_in` is skip "ordered_in"; a dish's `portion_note` is its note. */
@@ -43,23 +47,33 @@ export function tempDir(prefix = "planner-test-"): string {
  *  `k.settle(key?)`; the routes that need it (carts, the week) take `basePath`, `askAgent` and `schedule` from `k.deps`.
  *  `now` is the app's clock (the real one unless a test pins it): the routes that need today take it from `k.deps.now`. */
 export async function boot(opts: { dbFile?: string; dataDir?: string; token?: string;
-  basePath?: string; askAgent?: (intent: string, payload: object) => Promise<unknown>; now?: () => Date; model?: ModelCall; setupBudgetMs?: number; setupOftenMs?: number; setupContainsReserveMs?: number } = {}) {
+  basePath?: string; askAgent?: (intent: string, payload: object) => Promise<unknown>; now?: () => Date; model?: ModelCall; setupBudgetMs?: number; setupOftenMs?: number; setupContainsReserveMs?: number;
+  /** The household facts Flock would give fresh (status, and apply_setup without household). */ household?: () => Promise<unknown>;
+  /** How long update's reads may take (update.ts READ_MS), and a stand-in for its setup reader. */ readMs?: number;
+  setupRead?: Parameters<typeof mountUpdateRoutes>[1]["setupRead"] } = {}) {
   const now = opts.now ?? (() => new Date());
+  // Each model call counted, as the app's own (sdkModel) are: the answers' timing says how many an operation made.
+  const model = counted(opts.model ?? NO_MODEL);
   const hono = new Hono();
   const dataDir = opts.dataDir ?? tempDir();
   // The kit opens its database inside dataDir, so a file given by its full path is named from there.
   const dbFile = opts.dbFile && opts.dbFile !== ":memory:" ? relative(dataDir, opts.dbFile) : ":memory:";
   const kit = await mountKit({ hono, env: { appId: "t", dataDir, apiUrl: null, token: opts.token ?? null, agent: null } },
-    { schema, settings: SETTINGS, keepTables: OLD_TABLES, dbFile, appName: "T" });
+    { schema, settings: SETTINGS, keepTables: OLD_TABLES, privateTables: PRIVATE_TABLES, dbFile, appName: "T" });
   mountFamilyRoutes(hono, kit.db, kit.emitChange, { appToken: opts.token ?? null });
   mountMealRoutes(hono, kit.db, kit.emitChange, { basePath: opts.basePath ?? "/a/t", now });
   mountRegularRoutes(hono, kit.db, kit.emitChange, { now });
   mountProductRoutes(hono, kit.db, kit.emitChange);
   mountRecipeRoutes(hono, kit.db, kit.emitChange);
   mountDishBookRoutes(hono, kit.db, kit.emitChange, { now });
-  mountMakePlanRoute(hono, kit.db, kit.emitChange, { basePath: opts.basePath ?? "/a/t", model: opts.model ?? NO_MODEL, now, sqlite: kit.sqlite });
-  mountSetupRoute(hono, kit.db, kit.emitChange, { model: opts.model ?? NO_MODEL, budgetMs: opts.setupBudgetMs, oftenMs: opts.setupOftenMs, containsReserveMs: opts.setupContainsReserveMs });
-  mountChangeRoutes(hono, { db: kit.db, emit: kit.emitChange, basePath: opts.basePath ?? "/a/t", model: opts.model ?? NO_MODEL, now, sqlite: kit.sqlite, appToken: opts.token ?? null, log: () => {} });
+  mountMakePlanRoute(hono, kit.db, kit.emitChange, { basePath: opts.basePath ?? "/a/t", model, now, sqlite: kit.sqlite });
+  mountPlanRangeRoute(hono, kit.db, kit.emitChange, { basePath: opts.basePath ?? "/a/t", model, now, sqlite: kit.sqlite });
+  mountSetupRoute(hono, kit.db, kit.emitChange, { model, budgetMs: opts.setupBudgetMs, oftenMs: opts.setupOftenMs, containsReserveMs: opts.setupContainsReserveMs, household: opts.household });
+  mountSetupStatusRoute(hono, kit.db, kit.emitChange, { household: opts.household, now });
+  mountScoreRoute(hono, kit.db, { household: opts.household });
+  mountChangeRoutes(hono, { db: kit.db, emit: kit.emitChange, basePath: opts.basePath ?? "/a/t", model, now, sqlite: kit.sqlite, appToken: opts.token ?? null, log: () => {} });
+  mountUpdateRoutes(hono, { db: kit.db, emit: kit.emitChange, model, now, household: opts.household, readMs: opts.readMs, setupRead: opts.setupRead,
+    change: { db: kit.db, emit: kit.emitChange, model, basePath: opts.basePath ?? "/a/t", now, sqlite: kit.sqlite, log: () => {} } });
   /** A request as the owner. */
   const owner = async (method: string, path: string, body?: unknown) => {
     const r = await hono.request(path, { method, headers: { "Content-Type": "application/json", "X-Flock-User": "tester" }, body: body === undefined ? undefined : JSON.stringify(body) });

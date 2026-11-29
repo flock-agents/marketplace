@@ -1,6 +1,6 @@
 // 1. North Indian, both parents in office, one child with a school tiffin, a paid cook Mon–Sat twice a day; Sunday the mother
 // cooks. Eggs fine, chicken only on weekends. Frequency words: parathas on weekends, rajma twice a week, Maggi on Fridays.
-import { avoid, dish, mains, MON_SAT, note, SCHOOL, veg, items, tpl, type Household } from "../lib/truth";
+import { avoid, dish, mains, MON_SAT, note, SCHOOL, veg, kindPart, tpl, type Household } from "../lib/truth";
 
 export const h1: Household = {
   id: "h1-sharma", title: "North Indian, office parents, cook Mon–Sat, eggs OK, chicken on weekends",
@@ -58,20 +58,13 @@ export const h1: Household = {
       avoid("nonveg_weekends", "Chicken (non-veg) only on Saturday and Sunday", ["meat"], /weekend|weekday|saturday and sunday/i, { days: SCHOOL, also: ["only"] }),
       note("less_spicy_kid", "less spicy for Vihaan", "Vihaan", /spic/i),
     ],
-    seed: [
-      { slot: "Breakfast", dishes: ["Poha"] }, { slot: "Breakfast", dishes: ["Bread omelette"] }, { slot: "Breakfast", dishes: ["Aloo paratha"] },
-      { slot: "Breakfast", dishes: ["Besan chilla"] }, { slot: "Breakfast", dishes: ["Cornflakes"] },
-      { slot: "Vihaan's tiffin", dishes: ["Sandwich"] }, { slot: "Vihaan's tiffin", dishes: ["Paratha roll"] }, { slot: "Vihaan's tiffin", dishes: ["Poha"] }, { slot: "Vihaan's tiffin", dishes: ["Maggi"] },
-      { slot: "Lunch", dishes: ["Dal", "Chawal", "Roti", "Aloo gobi", "Raita"] }, { slot: "Lunch", dishes: ["Rajma chawal", "Raita"] }, { slot: "Lunch", dishes: ["Dal", "Chawal", "Roti", "Bhindi", "Raita"] },
-      { slot: "Dinner", dishes: ["Roti", "Dal", "Lauki"] }, { slot: "Dinner", dishes: ["Roti", "Matar paneer"] }, { slot: "Dinner", dishes: ["Roti", "Dal", "Paneer bhurji"] },
-    ],
     cuisines: ["north"], cuisinesAlso: ["punjab", "central", "west", "continental", "indo_chinese"],
     meals: [
       { slot: "Breakfast", templates: [tpl(["Poha"]), tpl(["Egg/Eggs"]), tpl(["Paratha"]), tpl(["Chilla"]), tpl(["Cereal"])] },
       { slot: "Vihaan's tiffin", templates: [tpl(["Poha"]), tpl(["Sandwich"]), tpl(["Roll"]), tpl(["Noodles"])] },
-      // Rajma chawal is their one dish (twice a week), with its raita; every other lunch is the full plate.
-      { slot: "Lunch", staples: ["Roti", "Rice", "Raita"], templates: [tpl(["Roti", "Rice", "Dal", "Sabzi", "Raita"]), tpl([items("Rajma chawal"), "Raita"], "2/week")] },
-      { slot: "Dinner", staples: ["Roti"], templates: [tpl(["Roti", "Dal", "Sabzi"]), tpl(["Roti", "Gravy/Paneer"])] },
+      // Rajma chawal (twice a week) with its raita; every other lunch is the full plate.
+      { slot: "Lunch", templates: [tpl(["Roti", "Rice", "Dal", "Sabzi", "Raita"]), tpl([kindPart("Dal/Rajma/Chole", { dish: "Rajma chawal" }), "Raita"], "2/week")] },
+      { slot: "Dinner", templates: [tpl(["Roti", "Dal", "Sabzi"]), tpl(["Roti", "Gravy/Paneer"])] },
     ],
     judgeNotes: ["Chicken only on Saturday and Sunday; eggs any day.", "Vihaan's tiffin Monday to Friday only; he is not home for weekday lunch.", "Sunday dinner is ordered in."],
   },
