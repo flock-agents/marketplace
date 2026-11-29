@@ -680,17 +680,19 @@ const COUNT_WORDS = ["one", "two", "three", "four", "five", "six", "seven", "eig
 const isCount = (w: string) => COUNT_WORDS.includes(w) || /^\d+$/.test(w);
 const single = (w: string) => (w.endsWith("es") && w.length > 4 && !matchDish(w.slice(0, -1)) && matchDish(w.slice(0, -2)) ? w.slice(0, -2) : w.endsWith("s") && w.length > 3 ? w.slice(0, -1) : w);
 /** The items a soft note counts, in the family's words (a portion: "Ankita takes, uh, two rotis": roti; "dad: one burger": burger):
- *  the word after each count. Any countable item, never a list of them; a note with no count counts none. */
+ *  the items saved on it when setup tied it to them, else the word after each count. Any countable item, never a list of them;
+ *  a note with no count counts none. */
 export function countedItems(r: Rule): string[] {
   if (r.what !== "note" || r.hard) return [];
   const ws = r.quote.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean), out: string[] = [];
   for (let i = 0; i < ws.length - 1; i++) if (isCount(ws[i]) && !isCount(ws[i + 1]) && ws[i + 1].length > 2) out.push(single(ws[i + 1]));
+  if (ws.some(isCount) && r.items?.length) return [...new Set(r.items.map((x) => single(x.trim().toLowerCase())).filter(Boolean))];
   return [...new Set(out)];
 }
 /** Is a counted item on a dish: the dish's name says it ("Veg burger": burger), or the catalog places both in one kind (and one
  *  sub-kind when it says both): "phulkas" and Chapati are both roti; "rotis" and Gobi paratha are not. */
 export function itemIn(item: string, dish: string): boolean {
-  if (dish.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean).map(single).includes(item)) return true;
+  if (` ${dish.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean).map(single).join(" ")} `.includes(` ${item} `)) return true;
   const m = matchDish(item), dm = matchDish(dish);
   return !!m && !!dm && m.kind === dm.kind && (!m.sub || !dm.sub || m.sub === dm.sub);
 }

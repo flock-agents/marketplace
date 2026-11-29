@@ -7,7 +7,7 @@ import { describe, it, expect } from "bun:test";
 import { readFileSync } from "fs";
 import { join } from "path";
 import { boot } from "./testkit";
-import { CONTAINS_SYSTEM, GUESTS_SYSTEM, INGREDIENT_SYSTEM, makePlan } from "./makePlan";
+import { CONTAINS_SYSTEM, GUESTS_SYSTEM, INGREDIENT_SYSTEM, countedItems, itemIn, makePlan } from "./makePlan";
 import { mealAside, standingLines as standingNotes } from "./notes";
 import { scorePlan } from "./score/scorePlan";
 import { migrateMeaning } from "./migrateMeaning";
@@ -1134,6 +1134,19 @@ describe("the plan's output for a family like muse-glow's (lane D)", () => {
     expect(r.message).toMatch(/Breakfast: [^\n]*idli[^\n]*Agastya: three idlis/i);
     // Notes stay notes: nothing about them became a rule of the plate.
     expect(listRules(k.kit.db).filter((x) => x.what !== "note")).toEqual([]);
+  });
+
+  it("what a note counts: the word after a count, or the item setup saved on it; a note with no count counts nothing", () => {
+    const note = (quote: string, items: string[] | null = null, hard = false) => ({ id: quote, hard, what: "note", who: "Ankita", slots: null, days: null, items, to: null,
+      frequency: null, per_meal: null, fasting_food: null, quote, targets: null, gives: null }) as Rule;
+    expect(countedItems(note("Ankita takes, uh, two rotis"))).toEqual(["roti"]);
+    expect(countedItems(note("Agastya: 3 idlis and two dosas"))).toEqual(["idli", "dosa"]);
+    expect(countedItems(note("dad: one burger"))).toEqual(["burger"]);
+    expect(countedItems(note("dad takes two of them", ["Plain parathas"]))).toEqual(["plain paratha"]);
+    expect(countedItems(note("less spicy"))).toEqual([]);
+    expect(countedItems(note("millets couple times a week would be good for him", ["millet"]))).toEqual([]);
+    expect([itemIn("roti", "Phulka"), itemIn("phulka", "Chapati"), itemIn("roti", "Gobi paratha"), itemIn("burger", "Veg burger"), itemIn("roti", "Paneer roll"),
+      itemIn("idli", "Rava idli"), itemIn("plain paratha", "Plain paratha")]).toEqual([true, true, false, true, false, true, true]);
   });
 
   it("a person's swap at a meal carries into their box of that meal: pancakes in place of upma for Agastya, so his box is pancakes", async () => {
