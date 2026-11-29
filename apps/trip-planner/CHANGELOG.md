@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.1
+
+- The Route header shows children apart, with their ages: "2 adults, 1 child (6)", never "3 adults" (the shortlist's trip gives `adults` and `children_ages` beside the head count).
+- The setup asks the trip's dates back as the travel runs (the route's dated start and end first, then the brief's): Christmas in Varkala is "25 Dec–30 Dec, 5 nights", even when the brief was given 29 Dec.
+
 ## 0.5.0
 
 Needs Flock 0.25.0-beta.10 or later (a new copy per trip, and its setup in the group the yes came from). The floor moves to the next stage release when this lands.
