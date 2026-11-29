@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.2
+
+- `set_route` ends the sample trip first, as the first booking already did: a trip app made for a real trip (Butler filling it from the Family Calendar) never keeps the sample Budapest/Prague/Amsterdam stops beside the trip it was set to.
+
 ## 0.4.1
 
 - **A sensible trip name** (owner 2026-11-29: "a nice name, not a formula"). A `trip_name` setting the agent sets with the new `set_trip_name` op ("Eurotrip in summer", "Christmas in Varkala"; a list of places is refused) and the person can change in Settings (theirs is kept). The Route header, the calendar label and its notes ("Part of <name>") use it first. Without one the app names the trip itself, read naturally: one stop's place, one country, one continent, else "<first stop> & N more", with the trip's month ("Europe in June", "Varkala in December") or "trip" when it has no dates. The geocoder now keeps each place's country (once, also for a place found before). The agent's instructions say to name the trip like a person would and give the app the same name.

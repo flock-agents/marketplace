@@ -2,7 +2,8 @@ import type { Hono } from "hono";
 import type { Kit } from "@flock/app-kit";
 import { and, eq, isNotNull, ne, sql } from "drizzle-orm";
 import { stopDates, tripSpan, currentDates } from "./nights";
-import { setRoute, changeRoute, routeView, changesSince, logChange } from "./ops";
+import { setRoute, changeRoute, routeView, changesSince, logChange, routeInputRefusal } from "./ops";
+import { clearSamples } from "../samples";
 import { nextStatus } from "./state";
 import { operatorOf } from "./operator";
 import { countriesSoon, tripNameRoutes, tripTitleOf } from "../trip-name";
@@ -472,6 +473,9 @@ export function routeRoutes(hono: Hono<any>, kit: Kit, deps: RouteDeps = {}) {
     const body = await readJson(c);
     if (!body || typeof body !== "object") return c.json({ ok: false, say: "Send the route as JSON." }, 400);
     const w = who((n) => c.req.header(n));
+    // A route set for a real trip ends the sample trip first: a sample stop must never be kept as one of its rows. A route
+    // refused for its input alone leaves the samples as they are.
+    if (!routeInputRefusal(body)) await clearSamples(hono, kit, c.req.header("x-flock-agent"), c.req.header("x-flock-user"));
     const res = setRoute(kit, body, w.actor, w.by);
     if (res.ok) await pushAfterChange(kit, deps.push);
     return c.json(res, res.ok ? 200 : 400);

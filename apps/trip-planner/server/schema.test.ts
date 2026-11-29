@@ -86,12 +86,12 @@ describe("the manifest", () => {
     expect(app.labels).toMatchObject({ "nav.route": "Route", "nav.days": "Places & days", "nav.bookings": "Bookings" });
     expect(Object.keys(app.labels).filter((k) => /itinerary|map|shortlist/.test(k))).toEqual([]);
   });
-  it("is one version everywhere: 0.4.1, needing Flock 0.25.0-beta.1", () => {
+  it("is one version everywhere: 0.4.2, needing Flock 0.25.0-beta.1", () => {
     // The assembled copy the server tests run in holds only flock.app.json; in the package the other three are checked too.
     for (const f of ["flock.app.json", "flock.marketplace.json", "catalog.json", "CHANGELOG.md"]) {
       if (!existsSync(join(root, f))) { expect(f).not.toBe("flock.app.json"); continue; }
       if (f === "CHANGELOG.md") { expect(readFileSync(join(root, f), "utf8")).toMatch(/^## 0\.4\.1$/m); continue; }
-      expect([f, json(f).version, json(f).minFlockVersion ?? "0.25.0"]).toEqual([f, "0.4.1", "0.25.0-beta.1"]);
+      expect([f, json(f).version, json(f).minFlockVersion ?? "0.25.0"]).toEqual([f, "0.4.2", "0.25.0-beta.1"]);
     }
   });
 });

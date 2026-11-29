@@ -8,6 +8,7 @@ import { findGaps, type StopRow } from "./gaps";
 import { recordStatus } from "./watch";
 import { linkBooking } from "./route/link";
 import { who } from "./route/routes";
+import { clearSamples } from "./samples";
 import { pushAfterChange, type PushDeps } from "./calendar-push";
 
 const KIND_ORDER = ["flight", "train", "transit", "stay", "activity", "food"];
@@ -19,15 +20,6 @@ export function resolveInBackground(kit: Kit, geo: ReturnType<typeof createGeoco
   void (async () => { await resolvePins(kit, geo, kit.settings.get<string>("destination") ?? ""); })().catch(() => {});
 }
 
-/** The first real booking ends the sample trip: the samples go the way the kit's Clear does (one undoable change group),
- *  as the person or agent who added it. With no identity (the app itself) the kit refuses, and the samples stay. */
-async function clearSamplesOnFirstBooking(hono: Hono<any>, kit: Kit, agent?: string, user?: string) {
-  const left = kit.sqlite.query("SELECT count(*) AS n FROM _samples").get() as { n: number } | null;
-  if (!left?.n) return;
-  const headers: Record<string, string> = agent ? { "x-flock-agent": agent } : user ? { "x-flock-user": user } : {};
-  if (!Object.keys(headers).length) return;
-  await hono.request("/api/_data/_samples/clear", { method: "POST", headers });
-}
 
 /** `push`: the family calendar push run after each booking change (none in a test that leaves it out). */
 export function mountRoutes(hono: Hono<any>, kit: Kit, geo: ReturnType<typeof createGeocoder> | null = null, push?: PushDeps) {
@@ -35,7 +27,7 @@ export function mountRoutes(hono: Hono<any>, kit: Kit, geo: ReturnType<typeof cr
     const input = await c.req.json().catch(() => null);
     const by = c.req.header("x-flock-agent") ?? c.req.header("x-flock-user") ?? "app";
     const res = importBooking(kit, input, by);
-    if (res.ok) await clearSamplesOnFirstBooking(hono, kit, c.req.header("x-flock-agent"), c.req.header("x-flock-user"));
+    if (res.ok) await clearSamples(hono, kit, c.req.header("x-flock-agent"), c.req.header("x-flock-user"));
     // The booking books its route row when it matches one (after the samples go); else the reply says it is on Bookings only.
     if (res.ok) {
       const link = linkBooking(kit, res.booking_id, who((n) => c.req.header(n)).by);

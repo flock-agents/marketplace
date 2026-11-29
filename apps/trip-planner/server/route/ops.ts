@@ -88,6 +88,15 @@ const same = (a: string | null | undefined, b: string | null | undefined) => (a 
  * option, booking and times. An old row that is booked and has no match is never dropped: the whole call is refused and
  * nothing is written. Writes no transaction of its own (setRoute wraps it; the migration puts it in its own).
  */
+/** The refusals set_route gives from its input alone (shape, dates, nights), before it reads the route: null when it passes. */
+export function routeInputRefusal(input: unknown): Refused | null {
+  const parsed = SetRouteInput.safeParse(input ?? {});
+  if (!parsed.success) return { ok: false, say: firstSay(parsed.error) };
+  const { start, stops, end } = parsed.data;
+  if (tripNights(start.date, end.date) < 1) return { ok: false, say: "The trip end has to be after the trip start." };
+  return overrun(stops, start.date, end.date) ?? null;
+}
+
 export function setRouteIn(kit: Db & Pick<Kit, "sqlite">, input: unknown, actor: "person" | "agent", by: string, opts: { log?: boolean } = {}): { ok: true; said: string } | Refused {
   const parsed = SetRouteInput.safeParse(input ?? {});
   if (!parsed.success) return { ok: false, say: firstSay(parsed.error) };
