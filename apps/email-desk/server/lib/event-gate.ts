@@ -42,13 +42,21 @@ const CANCELLED = /\b(?:was|were|has\s+been|have\s+been|had\s+been|is|got|been)\
 const NOT_CANCELLED = /\b(?:not|never|no\s+longer)\b(?:\s+\w+){0,3}?\s+cancel(?:l)?ed\b|n['’]t(?:\s+\w+){0,2}?\s+cancel(?:l)?ed\b/i;
 const CANCELLATION_TERMS = /\b(?:if|can|could|may|unless|policy|fee|fees|charge|charges|free\s+cancellation|cancellation\s+(?:fee|charge|policy))\b/i;
 const TRAVEL_WORDS = /\b(?:train|trains|flight|flights|bus|pnr|ticket|tickets|e-ticket|hotel|stay|booking|reservation|journey|trip|itinerary|berth|seat)\b/i;
+// A partial cancellation or a change is not the booking gone (review, task 26): "has been partially cancelled", "cancelled for
+// passenger 2", "one of the tickets", "was modified: the earlier dates were cancelled", "rescheduled".
+const PARTIAL_OR_CHANGE = /\b(?:partial(?:ly)?|for\s+(?:passenger|one|some|two|three)|one\s+of|some\s+of|modif(?:ied|y|ication)|changed|amended|reschedul(?:ed|ing|e)|earlier\s+dates?|old\s+(?:booking|dates?))\b/i;
 const REBOOKING = /\b(?:re-?booked|rebooking|new\s+(?:pnr|booking|ticket|reservation)|replaced\s+(?:by|with)|instead)\b/i;
 
 // Clauses end at ";", a line break, or a full stop that ends a sentence (not "PNR No. 47…", "Rs. 3841", "Dr. Rao").
 const clausesOf = (content: string) => content
   .split(/;\s*|\n|(?<!\b(?:No|Nos|Rs|Dr|Mr|Mrs|Ms|St|Ref|vs|approx))\.\s+(?=[A-Z])/)
   .map((c) => c.trim()).filter(Boolean);
-const cancelClause = (c: string) => CANCELLED.test(c) && !NOT_CANCELLED.test(c) && !CANCELLATION_TERMS.test(c);
+const cancelClause = (c: string) => CANCELLED.test(c) && !NOT_CANCELLED.test(c) && !CANCELLATION_TERMS.test(c) && !PARTIAL_OR_CHANGE.test(c);
+
+/** Does this text say a booking was modified or rescheduled (then no line of it cancels the booking)? */
+export function saysBookingChanged(text: string | null | undefined): boolean {
+  return !!text && /\b(?:modif(?:ied|ication)|reschedul(?:ed|ing)|amended|date\s+change[ds]?)\b/i.test(text);
+}
 
 /** Does this fact's content say a travel booking was cancelled (see above)? */
 export function isTravelCancellation(content: string | null | undefined): boolean {
@@ -80,7 +88,14 @@ export function isBookedTravel(content: string | null | undefined): boolean {
 /** A travel line about cover or advice, not a journey ("Rail travel insurance … covers them …", "must carry an ID for the
  *  journey"): never an event, whatever its salience (live 2026-11-29: the insurance line reached the family's calendar). */
 export function isTravelAdvice(content: string | null | undefined): boolean {
-  return !!content && ADVICE_OR_COVER.test(content) && !isBookedTravel(content);
+  if (!content || !ADVICE_OR_COVER.test(content) || isBookedTravel(content)) return false;
+  // A booking that names its id or service and mentions the insurance only in its fare ("… for a total fare of Rs. 3,096.75
+  // including travel insurance for 3 passengers") is not an insurance line: the cover is not its subject.
+  const named = BOOKING_NUMBER.test(content) || SERVICE_NUMBER.test(content);
+  const rest = content
+    .replace(/\b(?:includ(?:es|ing|ed)|with|plus)\s+(?:\w+\s+){0,3}?(?:travel\s+)?insurance(?:\s+(?:cover\s+)?for\s+(?:all\s+)?\w+\s+passengers?)?/gi, "")
+    .replace(/\b(?:travel\s+)?insurance\s+(?:is\s+)?included(?:\s+for\s+(?:all\s+)?\w+\s+passengers?)?/gi, "");
+  return !(named && !ADVICE_OR_COVER.test(rest));
 }
 export type GateReason = "no-date" | "no-role" | "past" | "beyond-horizon" | "unrated" | "low-salience" | "deadline" | "milestone" | "state" | "family-calendar" | "travel-advice";
 

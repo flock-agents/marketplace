@@ -97,6 +97,11 @@ export function messagesOf(body: string): ItemMessage[] {
   });
 }
 
+/** The thread's text without the messages an earlier read already carried. */
+export function newMessagesOf(body: string): string {
+  return body.split(THREAD_BODY_SEPARATOR).filter((m) => !m.trim().startsWith(EARLIER_MESSAGE_MARK)).join(THREAD_BODY_SEPARATOR);
+}
+
 /** A link the person can click, on the right account (Flock's mailbox.ts gmailThreadLink); the journal's own otherwise. */
 export function threadLink(email: string | null | undefined, threadId: string): string {
   return email
@@ -327,7 +332,8 @@ async function runAccount(
     }
 
     // A cancellation the mail itself states (read in code, not by the model: its wording does not change between reads).
-    if (family) for (const k of extracted) family.batch.addMailCancellations(k.threadId, cancellationsInMail(k.body, k.date));
+    // Only the messages this read brought: an earlier one (EARLIER_MESSAGE_MARK) was scanned when it was new.
+    if (family) for (const k of extracted) family.batch.addMailCancellations(k.threadId, cancellationsInMail(newMessagesOf(k.body), k.date));
 
     // 3. FAMILY: the run's one import.
     if (family && !family.batch.isEmpty) await flushFamily(ctx, accountId, email, family, held);

@@ -667,3 +667,37 @@ describe("cancellations: one ref is one booking, and the mail's own words cancel
     expect(knownByRef([ledger, thisRun])).toHaveLength(1);
   });
 });
+
+// Review (task 26).
+describe("cancellations: a flight number is no booking id; partial or changed is not gone", () => {
+  const flight: KnownBooking = { ref: "gmail-thread:t-flight#2026-12-04", date: "2026-12-04", title: "Flight to Hyderabad", match: ["6E-6404", "CY7L7M"], words: ["#6E6404"], at: "2026-11-28T11:35:00Z" };
+  const kollam: KnownBooking = { ref: "gmail-thread:t-kollam#2026-12-25", date: "2026-12-25", title: "Train to Kollam", match: ["2222222222"], words: ["SMVB", "QLN", "#06555"], at: "2026-11-26T15:31:00Z" };
+  const known = [flight, kollam];
+  const cancelsOf = (lines: string) => planCancellations(cancellationsInMail(lines, "2026-11-30T10:00:00Z"), known).items.map((i) => i.ref);
+  const fromFact = (content: string, when: string | null, audience = "family") =>
+    planCancellations([{ fact: { content, audience, when: when ? { date: when } : null } as any, factIds: [], at: "2026-11-30T10:00:00Z" }], known).items.map((i) => i.ref);
+
+  test("C1: another day's or another booking's cancellation of the same flight leaves the family's 4 Dec flight (mail and fact paths)", () => {
+    const other = "IndiGo flight 6E-6404 on 10 Dec 2026 has been cancelled due to operational reasons. Booking PNR ABC123.";
+    const colleague = "Your booking with PNR ZZZ999 for flight 6E-6404 was cancelled successfully.";
+    expect(cancelsOf(other)).toEqual([]);
+    expect(cancelsOf(colleague)).toEqual([]);
+    expect(fromFact(other, "2026-12-10")).toEqual([]);
+    expect(fromFact(colleague, null)).toEqual([]);
+    // The flight's own PNR, or the flight on its own day (a family fact), still cancels it.
+    expect(cancelsOf("Your booking with PNR CY7L7M for flight 6E-6404 was cancelled successfully.")).toEqual([flight.ref]);
+    expect(fromFact("IndiGo flight 6E-6404 on 04 Dec 2026 has been cancelled.", "2026-12-04")).toEqual([flight.ref]);
+  });
+
+  test("I1: a partial cancellation or a modified booking cancels nothing", () => {
+    expect(cancelsOf("We wish to inform you that your ticket against PNR No. 2222222222 has been partially cancelled as per your request.")).toEqual([]);
+    expect(cancelsOf("Your ticket against PNR 2222222222 has been cancelled for passenger 2 as per your request.")).toEqual([]);
+    expect(cancelsOf("Your hotel reservation (Booking ID 44907768926723363433) was modified: the earlier dates were cancelled and the stay is now 27-30 Dec.")).toEqual([]);
+    expect(cancelsOf("Your booking PNR 2222222222 has been rescheduled. The old ticket was cancelled.")).toEqual([]);
+    expect(cancelsOf("We wish to inform you that your ticket against PNR Number: 2222222222 has been cancelled successfully as per your request.")).toEqual([kollam.ref]);
+  });
+
+  test("the scanner reads only the mail's own words, not quoted lines", () => {
+    expect(cancellationsInMail("Thanks, noted.\n> On 26 Nov, IRCTC wrote: your ticket against PNR Number: 2222222222 has been cancelled successfully.")).toEqual([]);
+  });
+});

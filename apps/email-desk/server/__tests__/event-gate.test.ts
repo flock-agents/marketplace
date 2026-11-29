@@ -1,7 +1,7 @@
 // Email Desk's copy of Flock's event gate (lib/event-gate.ts, kept identical to flock wiki/event-gate.ts). Owner, 2026-11-29:
 // booked travel (content that shows the booking: isBookedTravel) has a 0.3 salience floor; every other fact keeps 0.6.
 import { describe, test, expect } from "bun:test";
-import { qualifiesAsEvent, isBookedTravel, isTravelCancellation, cancellationText } from "../lib/event-gate";
+import { qualifiesAsEvent, isBookedTravel, isTravelCancellation, cancellationText, isTravelAdvice, saysBookingChanged } from "../lib/event-gate";
 
 const TODAY = "2026-10-05";
 const IST = "Asia/Kolkata";
@@ -91,5 +91,23 @@ describe("live round 4 shapes (identical in both gates)", () => {
     // A booking whose fare line itemises the insurance is still the booking.
     expect(isBookedTravel("Asha has a confirmed train booking (PNR 2222222222, train 06524) on 29 Dec 2026, departing 15:49. Total fare includes travel insurance for 3 passengers.")).toBe(true);
     expect(qualifiesAsEvent(f({ content: "Asha's flight to Pune is on 25 Dec 2026", salience: 0.8 }), "2026-11-29", "Asia/Kolkata")).toEqual({ ok: true, date: "2026-12-25", time: null });
+  });
+});
+
+describe("review task 26 shapes (identical in both gates)", () => {
+  test("a partial cancellation or a modification is not a cancellation", () => {
+    for (const c of ["Your ticket against PNR No. 2222222222 has been partially cancelled as per your request.",
+      "Your hotel reservation (Booking ID 44907768926723363433) was modified: the earlier dates were cancelled and the stay is now 27-30 Dec.",
+      "One of the tickets on PNR 2222222222 was cancelled."])
+      expect(isTravelCancellation(c)).toBe(false);
+    expect(saysBookingChanged("Your booking was modified.")).toBe(true);
+    expect(saysBookingChanged("Your ticket against PNR 2222222222 has been cancelled.")).toBe(false);
+  });
+  test("an id-bearing booking whose fare includes travel insurance is not travel advice", () => {
+    const c = "Asha has booked a train ticket (PNR 7777777777, Transaction ID 100006981826598) from City A to City B on train 17603 on 05-Dec-2026 for a total fare of Rs. 3,096.75 including travel insurance for 3 passengers.";
+    expect(isTravelAdvice(c)).toBe(false);
+    expect(isTravelAdvice("Train ticket confirmation: Coach B2; Train 17603 KCG YNK EXP; travel insurance included for all 3 passengers.")).toBe(false);
+    expect(isTravelAdvice("Rail travel insurance for the family covers them from boarding the train to arrival on 2026-12-25.")).toBe(true);
+    expect(isTravelAdvice("Asha has travel insurance under policy 44484389380226112026 for train journey PNR 7777777777 on 2026-11-27.")).toBe(true);
   });
 });

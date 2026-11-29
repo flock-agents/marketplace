@@ -16,11 +16,11 @@ import { THREAD_BODY_SEPARATOR } from "../lib/thread-format";
 import {
   memoryExtraction, runMemoryExtraction, runFirstRead, runBookingLookback, bookingLookbackDone, bookingLookbackKey,
   bookingLookbackOwed, bookingLookbackState, LOOKBACK_BACKOFF_MS, LOOKBACK_MAX_TRIES, LOOKBACK_WAIT_MS,
-  readHeldFamily, wakeLine, EXTRACT_SERVABLE_ITEMS, FAMILY_HELD_MAX_MS, _setLogForTesting,
+  readHeldFamily, wakeLine, EXTRACT_SERVABLE_ITEMS, FAMILY_HELD_MAX_MS, _setLogForTesting, newMessagesOf,
 } from "../routines/memory-extraction";
 import { noteTickCadence, _resetTickCadenceForTesting } from "../routines/harvest-schedule";
 import { recordHarvestRun } from "../platform-ops";
-import type { GatherResult, KeptMail } from "../routines/gather";
+import { EARLIER_MESSAGE_MARK, type GatherResult, type KeptMail } from "../routines/gather";
 import type { FamilyBlockWire, ImportPayload, MemoryExtractAnswer } from "@flock/app-sdk";
 
 type ExtractAnswer = Partial<MemoryExtractAnswer>;
@@ -934,5 +934,12 @@ describe("memory-extraction: a cancellation the mail states, read in code", () =
     await f.run();
     expect(f.imports).toHaveLength(2);
     expect(f.imports[1]!.items).toEqual([expect.objectContaining({ ref: `gmail-thread:t-1#${TRIP}`, cancelled: true })]);
+  });
+});
+
+describe("memory-extraction: newMessagesOf", () => {
+  test("drops the messages an earlier read carried", () => {
+    const body = [`${EARLIER_MESSAGE_MARK}\nFrom: a\nold: your ticket against PNR 2222222222 has been cancelled.`, "From: b\nnew words"].join(THREAD_BODY_SEPARATOR);
+    expect(newMessagesOf(body)).toBe("From: b\nnew words");
   });
 });

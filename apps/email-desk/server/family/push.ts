@@ -25,7 +25,7 @@
 // THE MESSAGE-ID GAP. The contract's anchor is the mail's RFC Message-ID header. Gmail's print view carries none, so until a
 // read supplies it (FamilyBlockWire.ctx.messageId) the anchor is the Gmail thread id, `gmail-thread:<id>`: stable for the
 // same item from the same mailbox, not shared with another person's copy.
-import { cancellationText, isTravelCancellation, qualifiesAsEvent } from "../lib/event-gate";
+import { cancellationText, isTravelCancellation, qualifiesAsEvent, saysBookingChanged } from "../lib/event-gate";
 import { localDateAndTime } from "../lib/local-day";
 import type { ExtractedFactWire, ExtractedTaskWire, FamilyBlockWire, ImportItem, ImportPayload, ImportTodo } from "@flock/app-sdk";
 
@@ -426,8 +426,12 @@ export function knownByRef(known: readonly KnownBooking[]): KnownBooking[] {
  *  does not. */
 export function cancellationsInMail(text: string, at?: string): Cancellation[] {
   const out: Cancellation[] = [];
+  // A mail that says the booking was modified or rescheduled cancels nothing: its "cancelled" is about the old dates.
+  if (saysBookingChanged(text)) return out;
   const seen = new Set<string>();
-  for (const raw of text.split(/\n+|(?<=[.!?])\s+(?=[A-Z])/)) {
+  // Only the mail's own words: a quoted earlier message ("> …") is not read again.
+  const own = text.split("\n").filter((l) => !/^\s*>/.test(l)).join("\n");
+  for (const raw of own.split(/\n+|(?<=[.!?])\s+(?=[A-Z])/)) {
     const line = raw.replace(/\s+/g, " ").trim();
     if (!line || line.length > 400 || seen.has(line) || !isTravelCancellation(line)) continue;
     if (referenceNumbersIn(cancellationText(line) || line).length === 0) continue;
@@ -454,7 +458,11 @@ export function planCancellations(cancels: readonly Cancellation[], knownIn: rea
   for (const c of cancels) {
     const content = c.fact.content ?? "";
     const about = cancellationText(content) || content;
-    const ids = new Set(referenceNumbersIn(about).map(normId));
+    // Booking ids only: a PNR, booking, reference or confirmation number. A flight or train number repeats every day (review,
+    // task 26: "IndiGo flight 6E-6404 on 10 Dec has been cancelled" took the family's 4 Dec 6E-6404 off), so it counts only
+    // with the same date, on the route path below.
+    const services = new Set(bookingWords(about).filter((w) => w.startsWith("#")).map((w) => normId(w.slice(1))));
+    const ids = new Set(referenceNumbersIn(about).map(normId).filter((id) => !services.has(id)));
     let hits = ids.size ? known.filter((k) => k.match.some((m) => ids.has(normId(m)))) : [];
     const date = c.fact.when?.date;
     // Only a family cancellation falls back to the route: a "personal" one (the model's word for the person's own ticket, or
