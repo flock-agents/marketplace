@@ -8,6 +8,7 @@ import { SOON_ROUTINE, WATCH_ROUTINE, soonRoutine, watchRoutine } from "./watch"
 import { searchRoutes, type SearchDeps } from "./search/routes";
 import { routeRoutes } from "./route/routes";
 import { daysRoutes } from "./days/routes";
+import { setupRoutes } from "./setup/routes";
 import { mapRoutes } from "./map";
 import { tileRoutes } from "./tiles";
 import { photoRoutes } from "./photos";
@@ -52,6 +53,8 @@ void revalidatePhotos(kit).then((n) => { if (n) console.log(`[trip-planner] re-c
 const logos = operatorLogos(join(kit.ctx.dataDir, "cache", "operators.json"));
 routeRoutes(flock.hono, kit, { photos, logos, country: (q) => geo.country!(q), intent: searchDeps.intent, now: searchDeps.now, model: searchDeps.model, push });
 daysRoutes(flock.hono, kit, { photos, intent: searchDeps.intent, geocode: searchDeps.geocode, push });
+// The trip's own setup (agentInterface.setup): status, and the person's yes or skip.
+setupRoutes(flock.hono, kit);
 // Once on boot: the trip's calendar items as they are now (a new name since the last push, or this version's wording). Unchanged
 // items are skipped by the push's own comparison, so a restart sends nothing new (task 24 review I2).
 void pushAfterChange(kit, push);

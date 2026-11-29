@@ -7,6 +7,7 @@ import { pinTrip } from "./distance";
 import { suggestActivities, addActivitySuggestions, SuggestionsInput, type ActivityDeps } from "./activities";
 import { swapStaysUnplaced } from "../days/ideas";
 import { dropAsk } from "../asks";
+import { keysOf, markSaved, parseKnown } from "../setup/items";
 
 /** What the search lane is given: each optional so a test (or an older Flock) can leave it out. */
 export interface SearchDeps {
@@ -35,9 +36,13 @@ export function mountBriefRoutes(hono: Hono<any>, kit: Kit, deps: SearchDeps = {
     let body: unknown = null;
     try { body = await c.req.json(); } catch { /* an empty or broken body is refused below */ }
     if (!body || typeof body !== "object") return c.json({ ok: false, say: "Send the brief as JSON." }, 400);
+    // `known`: the fields of this save that came from the calendar offer or memory, asked back in the setup.
+    const known = parseKnown((body as Record<string, unknown>).known);
+    if (!known.ok) return c.json(known, 400);
     const before = readBrief(kit);
     const res = setBrief(kit, body, by((n) => c.req.header(n)));
     if (res.ok) {
+      markSaved(kit, keysOf(body as Record<string, unknown>), known.keys, by((n) => c.req.header(n)));
       const after = readBrief(kit);
       const ready = (b: typeof after) => !!(b?.place && b.start_date && b.end_date);
       // The save that first gives place and both dates (or changes the place) asks for activity ideas; it never fails the save.

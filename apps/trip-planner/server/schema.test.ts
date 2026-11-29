@@ -22,7 +22,7 @@ describe("trip planner data", () => {
     // The kit lists a private table by name with its route hint only (no columns, no /api/_data route).
     const s = await (await (await boot()).request("/api/_data/_schema")).json() as any;
     expect(Object.entries(s.tables).filter(([, t]: [string, any]) => t.columns).map(([n]) => n)).toEqual(["activities", "stops"]);
-    expect(Object.keys(s.tables).sort()).toEqual(["activities", "asks", "bookings", "brief", "calendar_pushes", "candidates", "change_log", "places", "rejections", "route_rows", "search_runs", "status_checks", "stops"]);
+    expect(Object.keys(s.tables).sort()).toEqual(["activities", "asks", "bookings", "brief", "calendar_pushes", "candidates", "change_log", "places", "rejections", "route_rows", "search_runs", "setup_items", "status_checks", "stops"]);
     for (const n of ["bookings", "places", "status_checks", "brief", "search_runs", "candidates", "rejections", "route_rows", "change_log"]) expect(s.tables[n].routes).toBeString();
     expect((await (await boot()).request("/api/_data/bookings")).status).toBe(404);
   });

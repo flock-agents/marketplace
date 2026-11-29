@@ -22,6 +22,7 @@ import { sellerSite, siteOfUrl } from "../search/sdk-adapter";
 import { bookingJourneys } from "./link";
 import { pushAfterChange, type PushDeps } from "../calendar-push";
 import { ANSWER_DEADLINE_MIN } from "./deadline";
+import { keysOf, markSaved, parseKnown } from "../setup/items";
 
 /** What the route's row buttons are given: each optional so a test (or an older Flock) can leave it out. */
 export interface RouteDeps {
@@ -473,11 +474,18 @@ export function routeRoutes(hono: Hono<any>, kit: Kit, deps: RouteDeps = {}) {
     const body = await readJson(c);
     if (!body || typeof body !== "object") return c.json({ ok: false, say: "Send the route as JSON." }, 400);
     const w = who((n) => c.req.header(n));
+    const route = body as Record<string, unknown>;
+    const known = parseKnown(route.known);
+    if (!known.ok) return c.json(known, 400);
     // A route set for a real trip ends the sample trip first: a sample stop must never be kept as one of its rows. A route
     // refused for its input alone leaves the samples as they are.
     if (!routeInputRefusal(body)) await clearSamples(hono, kit, c.req.header("x-flock-agent"), c.req.header("x-flock-user"));
     const res = setRoute(kit, body, w.actor, w.by);
-    if (res.ok) await pushAfterChange(kit, deps.push);
+    if (res.ok) {
+      // The setup items this route fills: where (its stops), when (its dates), who (travellers, when sent).
+      markSaved(kit, keysOf({ stops: route.stops, start: route.start, travellers: route.travellers }), known.keys, w.by);
+      await pushAfterChange(kit, deps.push);
+    }
     return c.json(res, res.ok ? 200 : 400);
   });
   hono.post("/api/route/change", async (c) => {

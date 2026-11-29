@@ -1,0 +1,197 @@
+// The trip's setup questions (spec 2026-11-29 §3), one item per key. Each item is needed or not for this trip (from the
+// route: what is booked), filled or not (from the brief and the route), and known, confirmed or skipped (setup_items).
+// A save marks the keys it fills: confirmed when it is the person's own words, known when the call names the field in
+// `known` (from the calendar offer or Butler's memory). Only the person's yes (setup_confirm) or their correction (a save
+// without `known`) confirms a known item; the app never does on its own.
+import { asc, eq, sql } from "drizzle-orm";
+import type { Kit } from "@flock/app-kit";
+import { route_rows } from "../db/schema";
+import { setup_items } from "./schema";
+import { readBrief, shortDate, type BriefView } from "../search/brief";
+import { holdsBooking } from "../route/held";
+import type { RouteRow } from "../route/types";
+
+export const KEYS = ["where", "when", "who", "from", "stay", "fare", "musts", "sites"] as const;
+export type Key = typeof KEYS[number];
+export type ItemState = "known" | "confirmed" | "skipped";
+
+/** Each key's question and how a known answer is asked back ({{heard}} is what was saved), word for word from the spec. */
+export const QUESTIONS: { key: Key; question: string; askBack: string }[] = [
+  { key: "where", question: "Where would you like to go?", askBack: "Going to {{heard}}. Right?" },
+  { key: "when", question: "When would you like to go, and for how many nights?", askBack: "{{heard}}. Right?" },
+  { key: "who", question: "Who's going? If children are coming, how old are they?", askBack: "Going: {{heard}}. Anyone else?" },
+  { key: "from", question: "Where will you leave from, and do you prefer flights or trains?", askBack: "From {{heard}}. Right?" },
+  { key: "stay", question: "What kind of place do you like (hotel, homestay, Airbnb, resort), and about how much a night?", askBack: "{{heard}}, like last time?" },
+  { key: "fare", question: "About how much per person for the flights?", askBack: "Up to {{heard}} each. Right?" },
+  { key: "musts", question: "Anything you must have, like kid-friendly, a pool, breakfast or free cancellation? Anything you want to do there?", askBack: "{{heard}}. Anything else?" },
+  { key: "sites", question: "Which sites do you usually book on? I'll look there first.", askBack: "{{heard}}, as usual?" },
+];
+
+/** The field (of set_brief or set_route) each key is filled by. A key's own name counts too. */
+export const FIELD_KEY: Record<string, Key> = {
+  place: "where", stops: "where",
+  start_date: "when", end_date: "when", start: "when", end: "when",
+  adults: "who", children_ages: "who", travellers: "who",
+  from_place: "from", travel_modes: "from",
+  stay_kinds: "stay", stay_budget_per_night: "stay",
+  flight_budget_per_person: "fare",
+  must_haves: "musts", must_dos: "musts",
+  stay_sites: "sites", travel_sites: "sites",
+};
+const isKey = (x: unknown): x is Key => typeof x === "string" && (KEYS as readonly string[]).includes(x);
+const keyOf = (name: string): Key | null => isKey(name) ? name : FIELD_KEY[name] ?? null;
+
+type Refused = { ok: false; say: string };
+
+/** A save's `known`: the fields (or keys) in it that came from the calendar offer or memory. Absent: none. */
+export function parseKnown(raw: unknown): { ok: true; keys: Set<Key> } | Refused {
+  if (raw === undefined || raw === null) return { ok: true, keys: new Set() };
+  if (!Array.isArray(raw) || raw.some((x) => typeof x !== "string")) return { ok: false, say: "known is a list of the field names in this call that came from the calendar or your memory." };
+  const bad = (raw as string[]).filter((n) => !keyOf(n));
+  if (bad.length) return { ok: false, say: `known names ${bad.join(", ")}, which this call has no field for. Name its fields (${Object.keys(FIELD_KEY).join(", ")}).` };
+  return { ok: true, keys: new Set((raw as string[]).map((n) => keyOf(n)!)) };
+}
+
+/** The keys a save fills: each field it sends with a value. */
+export const keysOf = (body: Record<string, unknown>): Key[] =>
+  [...new Set(Object.entries(body).filter(([k, v]) => k !== "known" && v !== undefined && v !== null && FIELD_KEY[k]).map(([k]) => FIELD_KEY[k]))];
+
+// ── What the trip holds now ──
+
+export type TripView = { brief: BriefView | null; rows: RouteRow[] };
+
+/** The brief and the real route (the sample trip's rows never count). */
+export function readView(kit: Pick<Kit, "db">): TripView {
+  const samples = new Set((kit.db.all(sql`SELECT row_id FROM _samples WHERE table_name = 'route_rows'`) as { row_id: string }[]).map((r) => r.row_id));
+  const rows = (kit.db.select().from(route_rows).orderBy(asc(route_rows.seq)).all() as any[])
+    .filter((r) => !samples.has(r.id)).map(({ prefs: _p, ...r }) => r as RouteRow);
+  return { brief: readBrief(kit), rows };
+}
+
+const list = (v: unknown): any[] => Array.isArray(v) ? v : [];
+const day = (s: string | null | undefined) => (s ?? "").slice(0, 10) || null;
+const nightsBetween = (a: string, b: string) => Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86_400_000);
+const MUST_WORDS: Record<string, string> = { free_cancellation: "free cancellation", kid_friendly: "kid-friendly", pool: "a pool", breakfast: "breakfast", elder_friendly: "elder-friendly" };
+
+/** The trip's dates: the brief's, else the route's start and end. */
+function datesOf(v: TripView): { from: string; to: string } | null {
+  const b = v.brief;
+  if (b?.start_date && b.end_date) return { from: b.start_date, to: b.end_date };
+  const start = v.rows.find((r) => r.type === "start"), end = v.rows.find((r) => r.type === "end");
+  const from = day(start?.depart_at ?? start?.arrive_at), to = day(end?.arrive_at ?? end?.depart_at);
+  return from && to ? { from, to } : null;
+}
+
+/** Whether the trip holds an answer for the key. (Musts may also be answered with nothing: NOTHING_IS_AN_ANSWER.) */
+export function filled(key: Key, v: TripView): boolean {
+  const b = v.brief;
+  switch (key) {
+    case "where": return !!b?.place || v.rows.some((r) => r.type === "stop" && !!r.place);
+    case "when": return !!datesOf(v);
+    case "who": return b?.adults != null;
+    case "from": return !!b?.from_place && list(b.travel_modes).length > 0;
+    case "stay": return list(b?.stay_kinds).length > 0 || b?.stay_budget_per_night != null;
+    case "fare": return b?.flight_budget_per_person != null;
+    case "musts": return list(b?.must_haves).length > 0 || list(b?.must_dos).length > 0;
+    case "sites": return list(b?.stay_sites).length > 0 || list(b?.travel_sites).length > 0;
+  }
+}
+
+/** What is saved for the key, in words ("" when nothing). */
+export function heardOf(key: Key, v: TripView): string {
+  const b = v.brief;
+  switch (key) {
+    case "where": return b?.place ?? v.rows.filter((r) => r.type === "stop" && r.place).map((r) => r.place).join(" → ");
+    case "when": {
+      const d = datesOf(v);
+      if (!d) return "";
+      const n = nightsBetween(d.from, d.to);
+      return `${shortDate(d.from)}–${shortDate(d.to)}, ${n} night${n === 1 ? "" : "s"}`;
+    }
+    case "who": {
+      if (b?.adults == null) return "";
+      const kids = list(b.children_ages);
+      const adults = `${b.adults} adult${b.adults === 1 ? "" : "s"}`;
+      return kids.length ? `${adults}, ${kids.length === 1 ? "1 child" : `${kids.length} children`} (${kids.join(", ")})` : adults;
+    }
+    case "from": {
+      const modes = list(b?.travel_modes);
+      return [b?.from_place, modes.length ? `by ${modes.join(" or ")}` : ""].filter(Boolean).join(", ");
+    }
+    case "stay": {
+      const kinds = list(b?.stay_kinds);
+      return [kinds.join(" or "), b?.stay_budget_per_night != null ? `up to ${b.stay_budget_per_night} a night` : ""].filter(Boolean).join(", ");
+    }
+    case "fare": return b?.flight_budget_per_person != null ? `${b.flight_budget_per_person}` : "";
+    case "musts": return [...list(b?.must_haves).map((m) => MUST_WORDS[m] ?? m), ...list(b?.must_dos)].join(", ");
+    case "sites": return [...new Set([...list(b?.stay_sites), ...list(b?.travel_sites)])].join(", ");
+  }
+}
+
+/** Whether this trip needs the key asked at all: what is booked needs no journey, stay, fare or site question. */
+export function needed(key: Key, v: TripView): boolean {
+  const legs = v.rows.filter((r) => r.type === "leg"), stays = v.rows.filter((r) => r.type === "stop");
+  const openLegs = legs.filter((r) => !holdsBooking(r)), openStays = stays.filter((r) => !holdsBooking(r));
+  const journeyOpen = legs.length === 0 || openLegs.length > 0;
+  switch (key) {
+    case "where": case "when": case "who": case "musts": return true;
+    case "from": return journeyOpen;
+    case "stay": return stays.length === 0 || openStays.length > 0;
+    case "fare": return openLegs.some((r) => r.mode === "fly") || (list(v.brief?.travel_modes).includes("flight") && journeyOpen);
+    case "sites": return journeyOpen || stays.length === 0 || openStays.length > 0;
+  }
+}
+
+/** Keys a confirmed "nothing" answers (no must-haves): confirmed, they are done with no field filled. */
+export const NOTHING_IS_AN_ANSWER: readonly Key[] = ["musts"];
+
+// ── The states ──
+
+export function readItems(kit: Pick<Kit, "db">): Partial<Record<Key, { state: ItemState; heard: string | null }>> {
+  const out: Partial<Record<Key, { state: ItemState; heard: string | null }>> = {};
+  for (const r of kit.db.select().from(setup_items).all() as any[]) if (isKey(r.key)) out[r.key] = { state: r.state, heard: r.heard };
+  return out;
+}
+
+function put(kit: Pick<Kit, "db" | "emitChange">, key: Key, state: ItemState, heard: string, by: string) {
+  const was = kit.db.select().from(setup_items).where(eq(setup_items.key, key)).get() as { id: string } | undefined;
+  if (was) {
+    kit.db.update(setup_items).set({ state, heard, updated_at: new Date().toISOString(), updated_by: by }).where(eq(setup_items.id, was.id)).run();
+    kit.emitChange("setup_items", was.id, "update", by);
+  } else {
+    const row = kit.db.insert(setup_items).values({ key, state, heard, updated_by: by }).returning().get() as { id: string };
+    kit.emitChange("setup_items", row.id, "insert", by);
+  }
+}
+
+/**
+ * After a save: each key it filled is confirmed, or known when `known` names it. A known save that only repeats what the
+ * person already confirmed (the same words) leaves it confirmed.
+ */
+export function markSaved(kit: Pick<Kit, "db" | "emitChange">, keys: Key[], known: Set<Key>, by: string) {
+  if (!keys.length) return;
+  const v = readView(kit), items = readItems(kit);
+  for (const key of keys) {
+    const heard = heardOf(key, v), was = items[key];
+    const state: ItemState = !known.has(key) ? "confirmed" : was?.state === "confirmed" && was.heard === heard ? "confirmed" : "known";
+    put(kit, key, state, heard, by);
+  }
+}
+
+const KEY_LIST = KEYS.join(", ");
+
+/** setup_confirm { keys }: the person said yes to what was asked back. */
+export function confirmKeys(kit: Pick<Kit, "db" | "emitChange">, raw: unknown, by: string): { ok: true; confirmed: Key[] } | Refused {
+  const keys = Array.isArray(raw) ? raw : null;
+  if (!keys?.length || !keys.every(isKey)) return { ok: false, say: `keys is a list of the setup's keys: ${KEY_LIST}.` };
+  const v = readView(kit);
+  for (const key of new Set(keys as Key[])) put(kit, key, "confirmed", heardOf(key, v), by);
+  return { ok: true, confirmed: [...new Set(keys as Key[])] };
+}
+
+/** setup_skip { key }: the person wants to leave this one. */
+export function skipKey(kit: Pick<Kit, "db" | "emitChange">, raw: unknown, by: string): { ok: true } | Refused {
+  if (!isKey(raw)) return { ok: false, say: `key is one of the setup's keys: ${KEY_LIST}.` };
+  put(kit, raw, "skipped", heardOf(raw, readView(kit)), by);
+  return { ok: true };
+}

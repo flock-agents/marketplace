@@ -6,6 +6,7 @@ import guide from "./agent-guide.md" with { type: "text" };
 import { SEARCH_ROUTES, type Call, type Route } from "./search/ops";
 import { ROUTE_ROUTES } from "./route/ops";
 import { DAYS_ROUTES } from "./days/ops";
+import { SETUP_ROUTES } from "./setup/routes";
 
 /** Each operation: where it goes in the app's own API. */
 export const ROUTES: Record<string, Route> = {
@@ -15,6 +16,7 @@ export const ROUTES: Record<string, Route> = {
   ...SEARCH_ROUTES,
   ...ROUTE_ROUTES,
   ...DAYS_ROUTES,
+  ...SETUP_ROUTES,
 };
 
 type Multi = (p: Record<string, unknown>, call: (c: Call) => Promise<{ status: number; body: any }>) => Promise<unknown>;
