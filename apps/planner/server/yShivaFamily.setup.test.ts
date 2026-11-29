@@ -55,7 +55,7 @@ describe("live run y-shiva-family: what the family said of one person stays that
   const TIFFIN = { op: "add", name: "Agastya's tiffin", kind: "custom", instead_of: "Lunch", usual_people: ["Agastya"], days: SCHOOL, quote: "agastya takes a school tiffin" };
 
   it("the school's nut-free tiffin is Agastya's own: never everyone's lunch (the read says it of the box, or of him at lunch on school days)", async () => {
-    expect(readSystem()).toContain("\"the school is nut-free\": avoid nuts, who the child, meals [Lunch], days the school days");
+    expect(readSystem()).toContain("\"the school says no peanuts\": avoid peanut, who the child, meals [Lunch], days the school days");
     const f = fake(() => ({ meals: [TIFFIN], rules: [{ op: "add", hard: true, what: "avoid", items: ["nuts"], meals: ["Agastya's tiffin"], quote: "the school is nut-free" }] }));
     const k = await boot({ model: f.model, now: NOW, household: async () => HOUSEHOLD });
     await k.op("update", say("m1", PEOPLE_AND_MEALS));
