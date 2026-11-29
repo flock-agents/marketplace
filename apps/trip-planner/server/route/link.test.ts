@@ -66,6 +66,11 @@ describe("a booking shared in chat links to its route row", () => {
   it('"Bengaluru" and "BLR" match a leg from "Bangalore"', async () => {
     expect(samePlace("Bengaluru", "Bangalore")).toBe(true);
     expect(samePlace("BLR", "Bangalore")).toBe(true);
+    // Task 6 sim: the Hyderabad train home runs Kacheguda → Yelahanka, a Bengaluru station; it never matched the leg home.
+    expect(samePlace("Yelahanka", "Bengaluru")).toBe(true);
+    expect(samePlace("Yelahanka Junction", "Bangalore")).toBe(true);
+    expect(samePlace("Kacheguda", "Hyderabad")).toBe(true);
+    expect(samePlace("Secunderabad", "Hyderabad")).toBe(true);
     expect(samePlace("Kempegowda International Airport", "Bangalore")).toBe(true);
     expect(samePlace("Praha hl.n.", "Prague")).toBe(true);
     expect(samePlace("BOM", "Mumbai")).toBe(true);

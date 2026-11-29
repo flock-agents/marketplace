@@ -4,7 +4,8 @@
 import { samePlace as sameWords } from "../search/brief";
 
 const ALIASES = [
-  "bangalore|bengaluru|blr|kempegowda",
+  "bangalore|bengaluru|blr|kempegowda|yelahanka|ynk|yesvantpur|yeshwantpur|ypr|ksr bengaluru|sbc|krishnarajapuram|smvt bengaluru",
+  "hyderabad|hyd|rajiv gandhi|kacheguda|kcg|secunderabad|sc|nampally|hyb|lingampally",
   "prague|praha|prg|praha hl.n.|praha hlavni nadrazi|vaclav havel",
   "budapest|bud|keleti|nyugati|liszt ferenc|budapest keleti|budapest nyugati",
   "mumbai|bombay|bom|csmt|chhatrapati shivaji",
