@@ -7,7 +7,8 @@ const MODE_ICON = { fly: Plane, train: TrainFront, bus: Bus, drive: Car, ferry: 
 export const modeIcon = (mode?: TimelineItem["card"]["mode"]) => { const I = (mode && MODE_ICON[mode]) || ArrowRight; return <I size={22} strokeWidth={1.6} />; };
 
 /** The Route list: a mono date column on the left, a rail, then one card per row (start and home a plain line). */
-export function Timeline({ items, openId, onToggle, body }: { items: TimelineItem[]; openId: string | null; onToggle: (id: string) => void; body: (it: TimelineItem) => ReactNode }) {
+export function Timeline({ items, openId, onToggle, body, cityActions }: { items: TimelineItem[]; openId: string | null; onToggle: (id: string) => void; body: (it: TimelineItem) => ReactNode;
+  /** A city card's own buttons (View places), in its text. */ cityActions?: (id: string) => ReactNode }) {
   return (
     <section className="tp-timeline" aria-label="Route list">
       {items.map((it) => {
@@ -21,8 +22,8 @@ export function Timeline({ items, openId, onToggle, body }: { items: TimelineIte
             <div className="tp-tl-body">
               {end ? <div className="tp-tl-end">{it.card.title}</div> : (
                 <TripCard size={it.kind === "city" ? "city" : "leg"} image={it.card.image} icon={it.kind === "leg" ? modeIcon(it.card.mode) : undefined}
-                  title={it.card.title} subtitle={it.card.subtitle} description={it.card.description} status={it.card.status} tone={it.card.tone}
-                  open={open} onClick={() => onToggle(it.id)} />
+                  title={it.card.title} subtitle={it.card.subtitle} description={it.card.description} status={it.card.status} tone={it.card.tone} busy={it.card.busy}
+                  open={open} onClick={() => onToggle(it.id)} {...(it.kind === "city" && cityActions && { actions: cityActions(it.id), actionsInText: true })} />
               )}
               {open && !end ? <div className="tp-tl-open">{body(it)}</div> : null}
             </div>

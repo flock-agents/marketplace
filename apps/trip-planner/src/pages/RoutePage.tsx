@@ -5,8 +5,9 @@ import { RouteMap } from "./RouteMap";
 import { Button, ErrorCard, Page, Skeleton, kitFetch, useApp, useChat } from "../flock/ui";
 import { useApi } from "./shared";
 import { AskButton } from "./WaitButton";
-import { askKey, type WaitAction } from "./wait";
-import { confirmLead, confirmLines, findAsk as findAskOf, firstOpenId, legDate, noAnswerAsk, noneFoundAsk, noSellersAsk, splitOptions, timelineItems, tripSubtitle, tripTitle, type NeedsYes, type OptionCard, type StopSpans, type TimelineItem, type ViewOption, type ViewRow } from "./route-model";
+import { ANSWER_DEADLINE_MIN, askKey, waitingFor, type WaitAction } from "./wait";
+import { backBy, confirmLead, confirmLines, findAsk as findAskOf, firstOpenId, legDate, modeGroups, noAnswerAsk, noneFoundAsk, noSellersAsk, splitOptions, timelineItems, tripSubtitle, tripTitle, type NeedsYes, type OptionCard, type StopSpans, type TimelineItem, type ViewOption, type ViewRow } from "./route-model";
+import { openCityDays } from "./nav";
 
 interface RouteData { asks?: Record<string, string>; rows: ViewRow[]; stops: StopSpans; options: Record<string, ViewOption[]> }
 /** What one row button's call said: done, or the person's confirm is needed first. */
@@ -20,6 +21,14 @@ const post = (path: string, body?: unknown) => kitFetch<Reply>(path, { method: "
 
 function AskRow({ text, button, action, onAsk }: { text: string; button: string; action: WaitAction; onAsk: () => Promise<unknown> | void }) {
   return <div className="tp-ask"><span className="tp-detail">{text}</span><AskButton action={action} size="sm" variant="app" icon="sparkles" ask={onAsk}>{button}</AskButton></div>;
+}
+
+/** Find more is out: the options stay, and this line says the agent is looking (until the answer lands or the deadline). */
+function FindingMore({ askedAt, onDone }: { askedAt: string; onDone: () => void }) {
+  const due = Date.parse(askedAt) + ANSWER_DEADLINE_MIN * 60_000;
+  useEffect(() => { const t = setTimeout(onDone, Math.max(0, due - Date.now() + 50)); return () => clearTimeout(t); }, [due, onDone]);
+  const by = backBy(new Date(due).toISOString());
+  return <p className="tp-finding" role="status"><span className="fl-spin" aria-hidden="true" />Finding more…{by ? <span className="tp-finding-by"> back by {by}</span> : null}</p>;
 }
 
 const VIEW_KEY = "tp-route-view";
@@ -39,17 +48,20 @@ export function RoutePage() {
   const opened = useRef(false);
   const app = useApp();
   const [view, setView] = useState<"list" | "map">(readView);
+  /** The way of travel shown for each open leg's options (its tab); the first group until one is picked. */
+  const [modeTab, setModeTab] = useState<Record<string, string>>({});
+  const [, tick] = useState(0);
 
   // One open card at a time: the next decision, once, when the route first arrives.
   useEffect(() => {
-    if (data && !opened.current) { opened.current = true; setOpenId(firstOpenId(timelineItems(data.rows, data.stops, data.options))); }
-  }, [data]);
+    if (data && !opened.current) { opened.current = true; setOpenId(firstOpenId(timelineItems(data.rows, data.stops, data.options, people))); }
+  }, [data, people]);
 
   if (loading && !data) return <Page width="narrow" title="Route"><Skeleton /></Page>;
   if (error && !data) return <Page width="narrow" title="Route"><ErrorCard message={error} onRetry={refetch} /></Page>;
   if (!data) return null;
   const { rows, stops, options } = data;
-  const items = timelineItems(rows, stops, options);
+  const items = timelineItems(rows, stops, options, people);
 
   /** One call to the app; a clash needing the person's yes comes back as `needsConfirm`. */
   const act = async (rowId: string, path: string, body: unknown, what?: Pending["what"], candidateId?: string) => {
@@ -76,17 +88,34 @@ export function RoutePage() {
     </div>
   ) : null;
 
-  const optionCard = (row: ViewRow, o: OptionCard) => (
-    <TripCard key={o.id} size="option" image={o.image} icon={row.type === "leg" ? modeIcon(o.mode ?? row.mode) : undefined} title={o.title} subtitle={o.subtitle}
-      description={o.description} tone={o.clash ? "risk" : "default"}
-      actions={o.action === "Book"
-        ? <AskButton action="book" size="sm" variant="app" ask={() => act(row.id, "book", { seller: o.seller })}>{o.action}</AskButton>
-        : <Button size="sm" variant="soft" disabled={busy} onClick={() => choose(row.id, o.id)}>{o.action}</Button>} />
-  );
+  const optionCard = (row: ViewRow, o: OptionCard) => {
+    const btn = o.action === "Book"
+      ? <AskButton action="book" size="sm" variant="app" ask={() => act(row.id, "book", { seller: o.seller })}>{o.action}</AskButton>
+      : <Button size="sm" variant="soft" disabled={busy} onClick={() => choose(row.id, o.id)}>{o.action}</Button>;
+    return (
+      <TripCard key={o.id} size="option" image={o.image} icon={row.type === "leg" ? modeIcon(o.mode ?? row.mode) : undefined} title={o.title} subtitle={o.subtitle}
+        description={o.description} tone={o.clash ? "risk" : "default"} imageClass={row.type === "leg" ? `tp-mode-${o.mode ?? row.mode ?? "other"}` : undefined}
+        actions={o.price ? <span className="tp-price-col"><span className="tp-price">{o.price}</span>{btn}</span> : btn} />
+    );
+  };
+  /** A leg's options under tabs by way of travel ("Trains 4 · Flights 2"); one way of travel needs no tabs. */
+  const optionList = (row: ViewRow, opts: OptionCard[]) => {
+    const groups = row.type === "leg" && opts.every((o) => o.action === "Choose") ? modeGroups(opts) : [];
+    if (groups.length < 2) return <div className="tp-options">{opts.map((o) => optionCard(row, o))}</div>;
+    const cur = groups.find((g) => g.mode === modeTab[row.id]) ?? groups[0];
+    return (
+      <>
+        <div role="group" aria-label="Way of travel" className="tp-seg tp-mode-tabs">
+          {groups.map((g) => <button key={g.mode} type="button" aria-pressed={g === cur} onClick={() => setModeTab({ ...modeTab, [row.id]: g.mode })}>{g.label}</button>)}
+        </div>
+        <div className="tp-options">{cur.items.map((o) => optionCard(row, o))}</div>
+      </>
+    );
+  };
   /** Options found for dates the row no longer has: shown faded, to look at, never to choose. */
   const oldCards = (list: ViewOption[]) => {
     const { stale } = splitOptions(list);
-    return stale.length ? <div className="tp-old"><p className="tp-detail">Found for the old dates</p>{stale.map((o) => <TripCard key={o.id} size="option" title={o.name ?? "Option"} />)}</div> : null;
+    return stale.length ? <div className="tp-old"><p className="tp-detail">Found for the old dates</p>{stale.map((o) => <TripCard key={o.id} size="option" icon={o.kind === "stay" ? undefined : modeIcon(o.kind === "flight" ? "fly" : o.kind === "train" ? "train" : o.kind === "bus" ? "bus" : undefined)} title={o.name ?? "Option"} />)}</div> : null;
   };
 
   /** What an open card shows under it: its options (indented), its one ask, Change, the confirm. */
@@ -109,8 +138,10 @@ export function RoutePage() {
     return (
       <div className="tp-body">
         {row.status === "later" && !isLeg ? <p className="tp-detail">Stays are searched once the legs in and out are chosen: rooms depend on the dates.</p> : null}
-        {opts.length ? <div className="tp-options">{opts.map((o) => optionCard(row, o))}</div> : null}
-        {row.status === "options" && opts.length ? <div><AskButton action="more" size="sm" variant="ghost" askedAt={data.asks?.[askKey.more(row.id)]} ask={find}>Find more</AskButton></div> : null}
+        {opts.length ? optionList(row, opts) : null}
+        {row.status === "options" && opts.length ? (waitingFor(data.asks, askKey.more(row.id), new Date())
+          ? <FindingMore askedAt={data.asks![askKey.more(row.id)]} onDone={() => tick((n) => n + 1)} />
+          : <div><AskButton action="more" size="sm" variant="ghost" ask={find}>Find more</AskButton></div>) : null}
         {ask ? <AskRow text={ask.text} button={ask.button} action={isLeg ? "find" : "stays"} onAsk={find} /> : null}
         {row.status === "clash" ? <div className="tp-ask"><Button size="sm" variant="app" icon="sparkles" onClick={() => act(row.id, "fix", {})}>Ask the agent to fix</Button>{changeBtn}</div> : null}
         {row.status === "book" || row.status === "done" || (row.status === "no_answer" && row.chosen_id) ? <div>{changeBtn}</div> : null}
@@ -126,7 +157,7 @@ export function RoutePage() {
     setPending(null);
     setOpenId(id);
     setView("list");
-    requestAnimationFrame(() => document.querySelector(`[data-row="${CSS.escape(id)}"]`)?.scrollIntoView({ block: "nearest", behavior: "smooth" }));
+    setTimeout(() => document.querySelector(`[data-row="${CSS.escape(id)}"]`)?.scrollIntoView({ block: "center", behavior: "smooth" }), 60);
   };
   const pickView = (v: "list" | "map") => { setView(v); saveView(v); };
 
@@ -136,9 +167,10 @@ export function RoutePage() {
         <button type="button" aria-pressed={view === "list"} onClick={() => pickView("list")}>List</button>
         <button type="button" aria-pressed={view === "map"} onClick={() => pickView("map")}>Map</button>
       </div>}>
-      {view === "map" ? <RouteMap rows={rows} spans={stops} openId={openId} onPick={openFromMap} /> : (
+      {view === "map" ? <RouteMap rows={rows} spans={stops} items={items} openId={openId} onPick={openFromMap} /> : (
         <>
-          <Timeline items={items} openId={openId} onToggle={(id) => { setPending(null); setOpenId(openId === id ? null : id); }} body={body} />
+          <Timeline items={items} openId={openId} onToggle={(id) => { setPending(null); setOpenId(openId === id ? null : id); }} body={body}
+            cityActions={(id) => <Button size="sm" variant="soft" icon="map-pin" onClick={() => openCityDays(id)}>View places</Button>} />
           <div className="tp-add"><Button size="sm" variant="soft" icon="plus" onClick={() => openChat({ message: "Add a stop to the trip" })}>Add a stop</Button></div>
         </>
       )}

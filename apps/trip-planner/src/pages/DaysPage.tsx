@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Button, Empty, ErrorCard, Page, Skeleton, kitFetch, useChat, useToast } from "../flock/ui";
 import { dMon } from "../../server/format";
 import { useApi } from "./shared";
@@ -10,6 +10,10 @@ import { CardImage, TripCard } from "./TripCard";
 import { photoSrc } from "./photo";
 import { DayMap } from "./DayMap";
 import type { ViewRow } from "./route-model";
+import { Building2, Coffee, Moon, Sun } from "lucide-react";
+import { clearHandedCity, handedCity } from "./nav";
+
+const FREE_ICON = { coffee: Coffee, sun: Sun, moon: Moon } as const;
 
 interface CityDays { asks?: Record<string, string>; stop: { id: string; place: string | null; from: string; to: string; photo?: string | null; stay?: { name: string; lat: number; lng: number } | null }; lines: ApiLine[]; ideas?: Idea[] }
 type Choice = { day?: string; start: string; end: string; replaces?: string };
@@ -90,6 +94,11 @@ function CityTimeline({ stopId, view, pickView }: { stopId: string; view: "list"
   const lineOf = (id: string) => lines.find((l) => l.id === id);
 
   const title = cityTitleCard(stop);
+  /** A map pin clicked: the list, scrolled to that place's card. */
+  const showInList = (id: string) => {
+    pickView("list");
+    setTimeout(() => document.querySelector(`[data-card="${CSS.escape(id)}"]`)?.scrollIntoView({ block: "center", behavior: "smooth" }), 60);
+  };
   // One card's buttons, and what goes under it (the Book card, booking in progress, a clash): the same endpoints as before.
   const buttons = (c: DayCard) => {
     const id = encodeURIComponent(c.id);
@@ -137,7 +146,7 @@ function CityTimeline({ stopId, view, pickView }: { stopId: string; view: "list"
   return (
     <>
       <article className="tp-city-title">
-        <CardImage image={title.image} className="tp-city-cover" />
+        <CardImage image={title.image} className="tp-city-cover" icon={<Building2 size={40} strokeWidth={1.4} />} />
         <div className="tp-city-text">
           <h2>{title.title}</h2>
           <p className="tp-city-sub">{title.subtitle}</p>
@@ -150,16 +159,17 @@ function CityTimeline({ stopId, view, pickView }: { stopId: string; view: "list"
           <button type="button" aria-pressed={view === "map"} onClick={() => pickView("map")}>Map</button>
         </div>
       </div>
-      {view === "map" ? <DayMap where={where} stay={stop.stay ?? null} lines={lines} /> : (
+      {view === "map" ? <DayMap where={where} stay={stop.stay ?? null} lines={lines} onPick={showInList} /> : (
         <section className="tp-days" aria-label={`${where} days`}>
           {dayGroups(lines).map((d) => (
             <div key={d.id} className="tp-day">
               {d.title ? <h3 className="tp-day-title">{d.title}{d.caption ? <span className="tp-day-cap">, {d.caption}</span> : null}</h3> : null}
               {dayCards(d.lines).map((c) => (
-                <div key={c.id} className={`tp-day-row tp-day-${c.kind}`}>
+                <div key={c.id} className={`tp-day-row tp-day-${c.kind}`} data-card={c.id}>
                   <span className="tp-day-time">{c.time.split(" → ")[0]}</span>
                   {c.kind === "travel" ? <div className="tp-day-line">{c.title}</div> : (
-                    <TripCard size="day" dashed={c.kind !== "activity"} image={c.image} title={c.title} subtitle={c.subtitle} description={c.description}
+                    <TripCard size="day" dashed={c.kind !== "activity"} image={c.image} title={c.title}
+                      icon={c.icon ? (() => { const I = FREE_ICON[c.icon]; return <I size={24} strokeWidth={1.6} />; })() : undefined} subtitle={c.subtitle} description={c.description}
                       booked={c.booked} actions={buttons(c)} actionsInText>
                       {under(c)}
                     </TripCard>
@@ -186,7 +196,9 @@ const saveView = (v: "list" | "map") => { try { localStorage.setItem(VIEW_KEY, v
 
 export function DaysPage() {
   const { data, error, loading, refetch } = useApi<{ rows: ViewRow[] }>("route", ["route_rows"]);
-  const [picked, setPicked] = useState<string | null>(null);
+  // A city handed over by the Route card's View places opens first.
+  const [picked, setPicked] = useState<string | null>(handedCity);
+  useEffect(() => clearHandedCity(), []);
   const [view, setView] = useState<"list" | "map">(readView);
   const pickView = (v: "list" | "map") => { setView(v); saveView(v); };
   if (loading && !data) return <Page width="narrow" title="Places & days"><Skeleton /></Page>;

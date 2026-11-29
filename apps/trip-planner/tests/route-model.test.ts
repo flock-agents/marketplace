@@ -268,16 +268,16 @@ describe("timelineItems (Main.dc.html: Route · desktop List)", () => {
     expect(at("l1").card.status).toBe("booked");
     expect(at("l1").card.subtitle).toBe("Lufthansa LH 763 · 02:10 → 12:35");
   });
-  it('leg option line: "RegioJet 1041 · €58" / "Train · 07:40 → 14:20" / "Direct, 6h 40m. Prague keeps 3 nights."', () => {
-    expect(at("l2").options![0]).toEqual({ id: "c1", title: "RegioJet 1041 · €58", subtitle: "Train · 07:40 → 14:20", description: "Direct, 6h 40m. Prague keeps 3 nights.", clash: false, action: "Choose", mode: "train" });
+  it('leg option: title "RegioJet 1041", price "€58" at the right, "07:40 → 14:20 · 6h 40m · direct", notes as the description', () => {
+    expect(at("l2").options![0]).toEqual({ id: "c1", title: "RegioJet 1041", price: "€58", subtitle: "07:40 → 14:20 · 6h 40m · direct", description: "Prague keeps 3 nights.", clash: false, action: "Choose", mode: "train" });
   });
   it("an option that clashes has clash true and its line says the clash", () => {
     const n = at("l2").options![1];
     expect(n.clash).toBe(true);
     expect(n.description).toContain("Clashes with the Danube cruise on Friday at 20:05");
   });
-  it('stay option: "Hotel Moments · €420" / "Andrássy út · 8.9"', () => {
-    expect(at("bud").options![0]).toMatchObject({ title: "Hotel Moments · €420", subtitle: "Andrássy út · 8.9", action: "Choose", image: "./api/photo?u=https%3A%2F%2Fx.test%2Fh.jpg" });
+  it('stay option: "Hotel Moments" / "Andrássy út · 8.9", price "€420" at the right', () => {
+    expect(at("bud").options![0]).toMatchObject({ title: "Hotel Moments", price: "€420", subtitle: "Andrássy út · 8.9", action: "Choose", image: "./api/photo?u=https%3A%2F%2Fx.test%2Fh.jpg" });
   });
   it('a chosen leg\'s options are its sellers with action "Book"', () => {
     const t = timelineItems(base.map((x) => (x.id === "l2" ? { ...x, status: "book" as const, chosen_id: "c1", mode: "train" as const, depart_at: "2026-06-05T07:40", arrive_at: "2026-06-05T14:20" } : x)), sp, opts);
@@ -321,6 +321,108 @@ describe("fix round 1", () => {
   });
   it("the trip title is the destination, else the cities", () => {
     expect(tripTitle(rs("book"), "Europe")).toBe("Europe");
-    expect(tripTitle([...rs("book"), r({ id: "p", type: "stop", place: "Prague" }), r({ id: "q", type: "stop", place: "Paris" })], "")).toBe("Budapest, Prague and Paris");
+    expect(tripTitle([...rs("book"), r({ id: "p", type: "stop", place: "Prague" }), r({ id: "q", type: "stop", place: "Paris" })], "")).toBe("Budapest, Prague, Paris");
+  });
+});
+
+import { searchingLine, backBy, splitOptionName, modeGroups, type OptionCard } from "../src/pages/route-model";
+
+describe("a row being searched reads as working (task 16 fix 1)", () => {
+  const sp = { ams: { from: "2026-06-08", to: "2026-06-11", nights: 3 }, par: { from: "2026-06-11", to: "2026-06-13", nights: 2 } };
+  const due = "2026-06-01T09:02:00.000Z";
+  const rows: ViewRow[] = [
+    r({ id: "a", type: "start", place: "Home" }),
+    r({ id: "l0", type: "leg", status: "done", mode: "fly", depart_at: "2026-06-08T08:00", arrive_at: "2026-06-08T10:00" }),
+    r({ id: "ams", type: "stop", place: "Amsterdam", nights: 3, status: "later" }),
+    r({ id: "l1", type: "leg", status: "searching", deadline_at: due }),
+    r({ id: "par", type: "stop", place: "Paris", nights: 2, status: "searching", deadline_at: due }),
+    r({ id: "z", type: "end", place: "Home" }),
+  ];
+  const items = timelineItems(rows, sp, {}, 2);
+  const leg = items.find((i) => i.id === "l1")!, stay = items.find((i) => i.id === "par")!;
+  it("back by is the deadline in the viewer's clock, HH:MM", () => {
+    const d = new Date(due);
+    expect(backBy(due)).toBe(`${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`);
+    expect(backBy(null)).toBe("");
+    expect(backBy("not a date")).toBe("");
+  });
+  it('a leg: status "searching", busy, and says what is looked for and when it is due', () => {
+    expect(leg.card.status).toBe("searching");
+    expect(leg.card.busy).toBe(true);
+    expect(leg.card.description).toBe(`Looking for trains and flights for 11 Jun, 2 people · back by ${backBy(due)}`);
+    expect(leg.card.description).not.toMatch(/Searching in progress/);
+  });
+  it('a stay: the same, with its nights', () => {
+    expect(stay.card.status).toBe("searching");
+    expect(stay.card.busy).toBe(true);
+    expect(stay.card.description).toBe(`Looking for stays for 11 – 13 Jun, 2 people · back by ${backBy(due)}`);
+  });
+  it("without people or a deadline the line still reads", () => {
+    expect(searchingLine({ isLeg: true, date: "2026-06-11" })).toBe("Looking for trains and flights for 11 Jun");
+    expect(searchingLine({ isLeg: false, people: 1, deadline: null })).toBe("Looking for stays for these nights, 1 person");
+  });
+  it("a row not searching is not busy", () => {
+    expect(items.find((i) => i.id === "l0")!.card.busy).toBeUndefined();
+  });
+});
+
+describe("an option's long agent title is split (task 16 fix 3)", () => {
+  it("drops the stations, times, the trailing price and a one-word aside; a longer aside becomes the note", () => {
+    expect(splitOptionName("Eurostar (Thalys) ER9310 Amsterdam Centraal→Paris Nord 06:10 (fare estimated, not yet on sale for this date) · 24,000"))
+      .toEqual({ title: "Eurostar ER9310", note: "Fare estimated, not yet on sale for this date." });
+    expect(splitOptionName("Air France AF1341 AMS→CDG nonstop 10:50 · 33,989")).toEqual({ title: "Air France AF1341", note: "" });
+    expect(splitOptionName("Eurostar (Thalys) ER9328/9428 Amsterdam Centraal→Paris Nord 13:10 · €95")).toEqual({ title: "Eurostar ER9328/9428", note: "" });
+    expect(splitOptionName("RegioJet 1041")).toEqual({ title: "RegioJet 1041", note: "" });
+    expect(splitOptionName("IndiGo 6E 6125")).toEqual({ title: "IndiGo 6E 6125", note: "" });
+  });
+  it("with no service number: the text before the stations, with times and price gone", () => {
+    expect(splitOptionName("FlixBus Amsterdam Sloterdijk → Paris Bercy 22:15 · 39", "Amsterdam")).toEqual({ title: "FlixBus", note: "" });
+    expect(splitOptionName("Night bus via Brussels 22:15 · €39")).toEqual({ title: "Night bus via Brussels", note: "" });
+  });
+  it("falls back to the raw title when nothing would be left", () => {
+    expect(splitOptionName("Amsterdam→Paris 06:10", "Amsterdam")).toEqual({ title: "Amsterdam→Paris 06:10", note: "" });
+    expect(splitOptionName(null)).toEqual({ title: "Option", note: "" });
+    expect(splitOptionName("  ")).toEqual({ title: "Option", note: "" });
+  });
+  it("the option card uses it: short title, price apart, the note first in the description", () => {
+    const opt: VO = { id: "e", kind: "train", name: "Eurostar (Thalys) ER9310 Amsterdam Centraal→Paris Nord 06:10 (fare estimated, not yet on sale for this date) · 24,000",
+      offers: [{ site: "eurostar", price_total: 24000 }], trip: { depart_at: "2026-06-11T06:10", arrive_at: "2026-06-11T09:35", duration_min: 205, stops: 0 }, for_dates: "2026-06-11", stale: false, chips: ["Paris keeps 2 nights"], chip_kinds: ["nights"] };
+    const rows: ViewRow[] = [r({ id: "a", type: "start", place: "Amsterdam" }), r({ id: "l", type: "leg", status: "options" }), r({ id: "p", type: "stop", place: "Paris", nights: 2, status: "later" })];
+    const c = timelineItems(rows, { p: { from: "2026-06-11", to: "2026-06-13", nights: 2 } }, { l: [opt] }).find((i) => i.id === "l")!.options![0];
+    expect(c).toMatchObject({ title: "Eurostar ER9310", price: "24,000", subtitle: "06:10 → 09:35 · 3h 25m · direct", description: "Fare estimated, not yet on sale for this date. Paris keeps 2 nights." });
+  });
+  it("stops read as 1 stop / 2 stops", () => {
+    const rows: ViewRow[] = [r({ id: "a", type: "start", place: "A" }), r({ id: "l", type: "leg", status: "options" }), r({ id: "p", type: "stop", place: "P", nights: 1, status: "later" })];
+    const mk = (stops: number): VO => ({ id: `x${stops}`, kind: "flight", name: "KL 1", offers: [], trip: { depart_at: "2026-06-11T06:10", arrive_at: "2026-06-11T09:10", stops }, for_dates: null, stale: false });
+    const cs = timelineItems(rows, {}, { l: [mk(1), mk(2)] }).find((i) => i.id === "l")!.options!;
+    expect(cs.map((c) => c.subtitle)).toEqual(["06:10 → 09:10 · 1 stop", "06:10 → 09:10 · 2 stops"]);
+  });
+});
+
+describe("options grouped by way of travel (task 16 fix 3)", () => {
+  const card = (id: string, mode?: OptionCard["mode"]): OptionCard => ({ id, title: id, subtitle: "", description: "", clash: false, action: "Choose", ...(mode && { mode }) });
+  it("one group per mode present, in the order the options came (best first), each with its count", () => {
+    const g = modeGroups([card("t1", "train"), card("f1", "fly"), card("t2", "train"), card("b1", "bus"), card("t3", "train"), card("f2", "fly"), card("t4", "train")]);
+    expect(g.map((x) => [x.mode, x.label, x.items.map((i) => i.id)])).toEqual([
+      ["train", "Trains 4", ["t1", "t2", "t3", "t4"]], ["fly", "Flights 2", ["f1", "f2"]], ["bus", "Buses 1", ["b1"]],
+    ]);
+  });
+  it("one mode is one group (the page shows no tabs); an option with no mode is Other", () => {
+    expect(modeGroups([card("t1", "train"), card("t2", "train")])).toHaveLength(1);
+    expect(modeGroups([card("x")]).map((x) => x.label)).toEqual(["Other 1"]);
+    expect(modeGroups([])).toEqual([]);
+  });
+});
+
+describe("the Route header names the trip, not its first stop (task 16 fix 6)", () => {
+  const four = ["Budapest", "Prague", "Amsterdam", "Paris"].map((p, i) => r({ id: `s${i}`, type: "stop", place: p }));
+  it("a destination that is only one of several stops gives way to the stops joined", () => {
+    expect(tripTitle(four, "Budapest")).toBe("Budapest, Prague, Amsterdam, Paris");
+    expect(tripTitle(four, " paris ")).toBe("Budapest, Prague, Amsterdam, Paris");
+  });
+  it("a trip name of its own is kept; one stop is its own name", () => {
+    expect(tripTitle(four, "Europe summer")).toBe("Europe summer");
+    expect(tripTitle([four[0]], "Budapest")).toBe("Budapest");
+    expect(tripTitle(four, null)).toBe("Budapest, Prague, Amsterdam, Paris");
   });
 });

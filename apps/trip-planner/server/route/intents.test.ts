@@ -423,3 +423,57 @@ describe("find needs to know who is travelling", () => {
     expect(await t.status(t.legs[0].id)).toBe("todo");
   });
 });
+
+describe("Find more keeps the options (owner 2026-11-29: 'i asked for more options and it went back to this')", () => {
+  const withOptions = async () => {
+    const t = await boot();
+    const leg = t.legs[0];
+    await t.ops.add_candidates({ row_id: leg.id, for_dates: "2026-10-28", items: [train("2026-10-28T09:00", "2026-10-28T16:00")] }, t.ctx);
+    return { ...t, leg };
+  };
+  it("a find on a row with options asks the agent, and the row stays options with its options listed and choosable", async () => {
+    const t = await withOptions();
+    expect((await t.send("POST", `/api/route/${t.leg.id}/find`)).status).toBe(200);
+    expect(t.sent.map((s) => s.name)).toEqual(["find-options"]);
+    const r = await t.route();
+    expect(r.rows.find((x) => x.id === t.leg.id)!.status).toBe("options");
+    expect(r.options[t.leg.id]).toHaveLength(1);
+    expect(Object.keys((r as any).asks)).toEqual([`more:${t.leg.id}`]);
+    // Still choosable while more are being found.
+    expect((await t.send("POST", `/api/route/${t.leg.id}/choose`, { candidate_id: r.options[t.leg.id][0].id })).status).toBe(200);
+  });
+  it("a second Find more while the first is pending says so and sends nothing again", async () => {
+    const t = await withOptions();
+    expect((await t.send("POST", `/api/route/${t.leg.id}/find`)).status).toBe(200);
+    const res = await t.send("POST", `/api/route/${t.leg.id}/find`);
+    expect(res.status).toBe(409);
+    expect(((await res.json()) as any).say).toBe("Still finding more. New options will show here.");
+    expect(t.sent).toHaveLength(1);
+  });
+  it("more options land beside the first; the ask is answered", async () => {
+    const t = await withOptions();
+    await t.send("POST", `/api/route/${t.leg.id}/find`);
+    await t.ops.add_candidates({ row_id: t.leg.id, for_dates: "2026-10-28", items: [train("2026-10-28T11:00", "2026-10-28T18:00")] }, t.ctx);
+    const r = await t.route();
+    expect(r.rows.find((x) => x.id === t.leg.id)!.status).toBe("options");
+    expect(r.options[t.leg.id]).toHaveLength(2);
+    expect((r as any).asks).toEqual({});
+  });
+  it("nothing more found keeps the options and ends the wait", async () => {
+    const t = await withOptions();
+    await t.send("POST", `/api/route/${t.leg.id}/find`);
+    await t.ops.add_candidates({ row_id: t.leg.id, for_dates: "2026-10-28", items: [], note: "Nothing else that day" }, t.ctx);
+    const r = await t.route();
+    expect(r.rows.find((x) => x.id === t.leg.id)!.status).toBe("options");
+    expect(r.options[t.leg.id]).toHaveLength(1);
+    expect((r as any).asks).toEqual({});
+  });
+  it("a row whose options are all for old dates searches afresh (the first-search state)", async () => {
+    const t = await boot();
+    const leg = t.legs[0];
+    await t.ops.add_candidates({ row_id: leg.id, for_dates: "2026-10-28", items: [train("2026-10-28T09:00", "2026-10-28T16:00")] }, t.ctx);
+    t.kit.db.update(schema.candidates).set({ for_dates: "2026-10-01" } as any).where(eq(schema.candidates.row_id, leg.id)).run();
+    expect((await t.send("POST", `/api/route/${leg.id}/find`)).status).toBe(200);
+    expect(await t.status(leg.id)).toBe("searching");
+  });
+});

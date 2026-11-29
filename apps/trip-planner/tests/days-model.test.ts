@@ -168,3 +168,19 @@ describe("Places & days cards (the approved look)", () => {
     expect(g.map((d) => [d.id, d.title, d.lines.map((l) => l.id)])).toEqual([["d0", "Wed 2 Jun", ["p"]], ["d1", "Thu 3 Jun", ["a"]]]);
   });
 });
+
+import { freeIcon } from "../src/pages/days-model";
+describe("free time has its own look (task 16 fix 4)", () => {
+  it("an icon by time of day: morning coffee, afternoon sun, evening moon", () => {
+    expect(freeIcon("08:10")).toBe("coffee");
+    expect(freeIcon("11:59")).toBe("coffee");
+    expect(freeIcon("12:00")).toBe("sun");
+    expect(freeIcon("13:25 → 22:00")).toBe("sun");
+    expect(freeIcon("18:00")).toBe("moon");
+    expect(freeIcon("")).toBe("sun");
+  });
+  it("a free card carries it", () => {
+    const c = dayCards([{ type: "slot", id: "s", time: "19:30", text: "Free evening" }])[0];
+    expect(c).toMatchObject({ kind: "free", icon: "moon" });
+  });
+});

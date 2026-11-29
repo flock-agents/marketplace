@@ -94,7 +94,15 @@ export interface DayCard {
   /** "09:00 → 10:00" (a plain line: its own time, or none). */ time: string;
   title: string; subtitle?: string; description?: string; image?: string | null;
   /** A booked activity's tag, where the status sits: "2 tickets · €24". */ booked?: string;
+  /** Free time's own icon in its tinted block (never the grey of a missing photo). */ icon?: FreeIcon;
   actions: DayCardAction[];
+}
+
+export type FreeIcon = "coffee" | "sun" | "moon";
+/** Free time's icon by when it starts: morning coffee (before 12), afternoon sun (before 18), evening moon. */
+export function freeIcon(time: string): FreeIcon {
+  const h = Number(/^(\d{1,2}):\d{2}/.exec(time.trim())?.[1] ?? 12);
+  return h < 12 ? "coffee" : h < 18 ? "sun" : "moon";
 }
 
 const span = (a: string, b?: string) => (b ? `${a} → ${b}` : a);
@@ -109,7 +117,7 @@ export function dayCards(lines: ApiLine[]): DayCard[] {
     if (l.type === "point") { out.push({ kind: "travel", id: l.id, time: l.time, title: l.text, actions: [] }); continue; }
     if (l.type === "slot") {
       const t = span(l.time, l.until ?? /^Free until (\d{2}:\d{2})$/.exec(l.text)?.[1] ?? DAY_END);
-      out.push({ kind: "free", id: l.id, time: t, title: l.text, subtitle: t, actions: ["Add something", "Ideas"] });
+      out.push({ kind: "free", id: l.id, time: t, title: l.text, subtitle: t, icon: freeIcon(l.time), actions: ["Add something", "Ideas"] });
       continue;
     }
     const t = span(l.time, l.end);

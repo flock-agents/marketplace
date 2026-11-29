@@ -155,3 +155,36 @@ describe("dayMapModel", () => {
     expect(m.lines).toEqual([{ from: P(1), to: P(2), color: DAY_COLORS[0] }]);
   });
 });
+
+import { pinCardAt, routePinCard, dayPinCard } from "../src/pages/map-model";
+import { timelineItems } from "../src/pages/route-model";
+
+describe("a pin's card over the map (task 16 fix 5)", () => {
+  const map = { w: 800, h: 500 }, card = { w: 300, h: 100 };
+  it("sits to the right of the pin, its top just above the pin's (covering the pin's name label)", () => {
+    expect(pinCardAt({ x: 100, y: 200 }, map, card)).toEqual({ left: 122, top: 176 });
+  });
+  it("flips to the left near the right edge, and is kept inside the map top and bottom", () => {
+    expect(pinCardAt({ x: 700, y: 200 }, map, card)).toEqual({ left: 378, top: 176 });
+    expect(pinCardAt({ x: 100, y: 10 }, map, card)).toEqual({ left: 122, top: 8 });
+    expect(pinCardAt({ x: 100, y: 495 }, map, card)).toEqual({ left: 122, top: 392 });
+  });
+  it("a map narrower than the card: the card starts at the left edge", () => {
+    expect(pinCardAt({ x: 150, y: 200 }, { w: 280, h: 500 }, card).left).toBe(8);
+  });
+  it("a city pin's card is that city's list card (photo, title, nights and dates); other rows have none", () => {
+    const rows: ViewRow[] = [
+      { id: "a", seq: 0, type: "start", place: "Home", nights: null, depart_at: null, arrive_at: null, mode: null, status: "todo", chosen_id: null, booking_id: null },
+      { id: "bud", seq: 1, type: "stop", place: "Budapest", nights: 3, depart_at: null, arrive_at: null, mode: null, status: "later", chosen_id: null, booking_id: null, photo: "https://x.test/b.jpg" },
+    ];
+    const items = timelineItems(rows, { bud: { from: "2026-06-02", to: "2026-06-05", nights: 3 } });
+    expect(routePinCard(items, "bud")).toEqual({ id: "bud", title: "Budapest", subtitle: "3 nights · 2 – 5 Jun", image: "./api/photo?u=https%3A%2F%2Fx.test%2Fb.jpg" });
+    expect(routePinCard(items, "a")).toBeNull();
+    expect(routePinCard(items, "nope")).toBeNull();
+  });
+  it("a place pin's card on the day map: its photo, title and time", () => {
+    const lines: ApiLine[] = [{ type: "day", id: "d", title: "Tue 2 Jun" }, { type: "activity", id: "x", time: "09:00", end: "10:00", title: "Basilica", image: "https://x.test/s.jpg" }, { type: "slot", id: "s", time: "10:00", text: "Free" }];
+    expect(dayPinCard(lines, "x")).toEqual({ id: "x", title: "Basilica", subtitle: "09:00 → 10:00", image: "./api/photo?u=https%3A%2F%2Fx.test%2Fs.jpg" });
+    expect(dayPinCard(lines, "s")).toBeNull();
+  });
+});

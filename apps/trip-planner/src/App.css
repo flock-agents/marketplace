@@ -115,13 +115,13 @@
 .tp-seg { display: inline-flex; padding: 3px; gap: 2px; border-radius: 999px; background: var(--surface); border: 1px solid var(--line-2); }
 .tp-seg button { font: 500 14px var(--body, inherit); border: 0; border-radius: 999px; padding: 7px 16px; cursor: pointer; background: transparent; color: var(--ink); }
 .tp-seg button[aria-pressed="true"] { background: var(--ink); color: var(--bg); }
-.tp-timeline { display: flex; flex-direction: column; gap: 12px; }
+.tp-timeline { display: flex; flex-direction: column; gap: 24px; }
 .tp-tl-row { display: grid; grid-template-columns: 84px 24px minmax(0, 1fr); gap: 0 14px; }
 .tp-tl-date { font-family: var(--mono); font-size: 13px; color: var(--ink-2); text-align: right; padding-top: 18px; text-transform: uppercase; line-height: 1.4; white-space: nowrap; }
 .tp-tl-start .tp-tl-date, .tp-tl-home .tp-tl-date { padding-top: 4px; }
 .tp-tl-city .tp-tl-date { padding-top: 16px; }
 .tp-tl-rail { position: relative; display: flex; justify-content: center; }
-.tp-tl-rail::before { content: ""; position: absolute; top: -12px; bottom: -12px; width: 2px; background: var(--line-2); }
+.tp-tl-rail::before { content: ""; position: absolute; top: -24px; bottom: -24px; width: 2px; background: var(--line-2); }
 .tp-tl-start .tp-tl-rail::before { top: 8px; }
 .tp-tl-home .tp-tl-rail::before { bottom: auto; height: 20px; }
 .tp-tl-rail-next::before { background: var(--ua-soft); }
@@ -231,3 +231,36 @@ button.tp-card:hover { border-color: var(--line-2); }
   .tp-card-day .tp-card-title { overflow-wrap: break-word; word-break: normal; }
   .tp-day-free .tp-card-img { display: none; }
 }
+
+/* Task 16 (owner 2026-11-29). A row the agent is searching: its status word with the buttons' loader beside it. */
+.tp-busy { display: inline-flex; align-items: center; gap: 6px; color: var(--info); }
+.tp-busy .fl-spin { width: 12px; height: 12px; }
+/* Find more out: the options stay, with this line under them. */
+.tp-finding { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 14px; color: var(--ink-2); }
+.tp-finding-by { color: var(--ink-3); }
+/* An option's price at its right, prominent, its button under it. */
+.tp-price-col { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
+.tp-price { font: 600 17px var(--body); font-variant-numeric: tabular-nums; color: var(--ink); white-space: nowrap; }
+/* Options by way of travel: the List/Map control as tabs, and each way its own tint in the picture block. */
+.tp-mode-tabs { align-self: flex-start; max-width: 100%; overflow-x: auto; }
+.tp-mode-tabs button { white-space: nowrap; }
+.tp-card-option .tp-card-img.tp-mode-train { background: color-mix(in srgb, var(--ua-teal) 14%, transparent); color: var(--ua-teal); }
+.tp-card-option .tp-card-img.tp-mode-fly { background: color-mix(in srgb, var(--ua-blue) 14%, transparent); color: var(--ua-blue); }
+.tp-card-option .tp-card-img.tp-mode-bus { background: color-mix(in srgb, var(--ua-amber) 14%, transparent); color: var(--ua-amber); }
+.tp-card-option .tp-card-img.tp-mode-ferry { background: color-mix(in srgb, var(--ua-violet) 14%, transparent); color: var(--ua-violet); }
+/* Free time is its own thing, not a photo that failed: the soft accent with a time-of-day icon. */
+.tp-day-free .tp-card-img { background: var(--ua-soft); color: var(--ua); }
+/* A card that opens and has its own button (a city's View places): the title is the open button, stretched over the card. */
+.tp-card-stretched { position: relative; }
+.tp-card-stretched:hover { border-color: var(--line-2); }
+.tp-card-hit { appearance: none; background: none; border: 0; padding: 0; margin: 0; color: inherit; font-family: inherit; text-align: left; cursor: pointer; }
+.tp-card-hit::after { content: ""; position: absolute; inset: 0; }
+.tp-card-hit:focus-visible { outline: none; }
+.tp-card-stretched:has(.tp-card-hit:focus-visible) { outline: 2px solid var(--ua); outline-offset: 2px; }
+.tp-card-stretched .tp-card-acts, .tp-card-stretched .tp-status { position: relative; z-index: 1; }
+/* A pin's card over the map. */
+.tp-map-box { position: relative; }
+.tp-map-card { position: absolute; z-index: 1000; width: min(320px, calc(100% - 16px)); border-radius: var(--radius-lg); box-shadow: var(--panel-shadow); }
+.tp-map-card .tp-card-img { display: flex !important; width: 84px; }
+.tp-map-card .tp-card-option { flex-wrap: nowrap; }
+.tp-city-title .tp-city-cover { display: flex; }

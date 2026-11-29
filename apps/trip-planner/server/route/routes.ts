@@ -12,7 +12,7 @@ import { candidates, activities } from "../search/schema";
 import { SiteItem, addRowOptions } from "../search/gather";
 import type { CandidateInput } from "../search/types";
 import { readBrief } from "../search/brief";
-import { pendingAsks, recordAsk } from "../asks";
+import { dropAsk, pendingAsks, recordAsk } from "../asks";
 import type { SearchDeps } from "../search/routes";
 import { sellerSite, siteOfUrl } from "../search/sdk-adapter";
 import { bookingJourneys } from "./link";
@@ -152,9 +152,9 @@ export function routeRoutes(hono: Hono<any>, kit: Kit, deps: RouteDeps = {}) {
   const stampThenAsk = async (name: string, payload: Record<string, unknown>, row: RouteRow, patch: Record<string, unknown>, by: string) => {
     const was = kit.db.select().from(route_rows).where(eq(route_rows.id, row.id)).get() as any;
     const undo = Object.fromEntries(Object.keys(patch).map((k) => [k, was?.[k] ?? null]));
-    touch(row.id, patch, by);
+    if (Object.keys(patch).length) touch(row.id, patch, by);
     const refusal = await ask(name, payload);
-    if (refusal) {
+    if (refusal && Object.keys(patch).length) {
       const nowRow = kit.db.select().from(route_rows).where(eq(route_rows.id, row.id)).get() as any;
       if (nowRow && Object.keys(patch).every((k) => (nowRow[k] ?? null) === (patch[k] ?? null))) touch(row.id, undo, by);
     }
@@ -219,15 +219,21 @@ export function routeRoutes(hono: Hono<any>, kit: Kit, deps: RouteDeps = {}) {
     if (row.type === "stop" && blockedStay(rows, row.id)) return c.json(no("Stays are searched once the legs are chosen.").body, 409);
     // A chosen option the agent found no seller for may be searched again: the row keeps its choice, and what is found lands beside it.
     const chosenNoSellers = row.status === "book" && !!row.chosen_id && (rowOptions(kit, rows)[row.id] ?? []).some((o) => o.id === row.chosen_id && o.offers.length === 0);
-    const status = chosenNoSellers ? row.status : step(row, rows, { kind: "find" });
+    // Find more: a row already showing options for its dates keeps them (listed and choosable) while the agent looks again;
+    // the pending `more:` ask is what shows the wait. A row whose options are all for old dates searches afresh.
+    const before = rowOptions(kit, rows)[row.id] ?? [];
+    const more = row.status === "options" && before.some((o) => !o.stale);
+    const status = chosenNoSellers || more ? row.status : step(row, rows, { kind: "find" });
     // A find already running says so; only a row that has a choice is told to change it first.
     if (row.status === "searching") return c.json(no(row.type === "leg" ? "Still searching. Options will show here." : "Still searching. Stays will show here.").body, 409);
-    if (status === row.status && !chosenNoSellers) return c.json(no("This row already has a choice; change it first.").body, 409);
+    if (more && pendingAsks(kit, now(), () => before.map((o) => o.id).sort(), [`more:${row.id}`])[`more:${row.id}`])
+      return c.json(no(row.type === "leg" ? "Still finding more. New options will show here." : "Still finding more. New stays will show here.").body, 409);
+    if (status === row.status && !chosenNoSellers && !more) return c.json(no("This row already has a choice; change it first.").body, 409);
     const { from, to } = tripSpan(rows);
     if (!from || !to) return c.json(no("The route has no dates yet.").body, 409);
     const for_dates = currentDates(rows, row);
-    const stamp = { status, deadline_at: chosenNoSellers ? null : deadline(), none_found: null, none_found_for: null }, by = who((n) => c.req.header(n)).by;
-    const moreBase = (rowOptions(kit, rows)[row.id] ?? []).map((o) => o.id).sort(); // taken before the ask goes
+    const stamp = more ? {} : { status, deadline_at: chosenNoSellers ? null : deadline(), none_found: null, none_found_for: null }, by = who((n) => c.req.header(n)).by;
+    const moreBase = before.map((o) => o.id).sort(); // taken before the ask goes
     let refusal;
     if (row.type === "leg") {
       const i = rows.indexOf(row), prev = rows[i - 1], next = rows[i + 1];
@@ -241,7 +247,7 @@ export function routeRoutes(hono: Hono<any>, kit: Kit, deps: RouteDeps = {}) {
     }
     if (refusal) return c.json(refusal.body, refusal.status as 502);
     // Find more (the row already shows options): kept so the button still waits after a reload; answered when the options differ.
-    if (row.status === "options") recordAsk(kit, `more:${row.id}`, moreBase, now(), by);
+    if (more) recordAsk(kit, `more:${row.id}`, moreBase, now(), by);
     return c.json({ ok: true, status });
   });
 
@@ -275,6 +281,8 @@ export function routeRoutes(hono: Hono<any>, kit: Kit, deps: RouteDeps = {}) {
     const note = typeof body.note === "string" ? body.note.trim().slice(0, 300) : "";
     if (status !== row.status) touch(row.id, { status, deadline_at: null, none_found: noneFound ? note : null, none_found_for: noneFound ? body.for_dates : null }, by);
     else if (added && row.none_found != null) touch(row.id, { none_found: null, none_found_for: null }, by);
+    // Find more answered with nothing new: the options stay, and the wait ends now rather than at the deadline.
+    if (noneFound && !stale) dropAsk(kit, `more:${row.id}`);
     return c.json({ ok: true, added, dropped: body.items.length - added, stale, status });
   });
 

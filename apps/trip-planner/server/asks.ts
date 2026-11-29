@@ -9,6 +9,11 @@ export function recordAsk(kit: Kit, key: string, base: unknown, now: Date, by = 
   kit.db.insert(asks).values({ key, asked_at: now.toISOString(), base: JSON.stringify(base), updated_by: by } as any).run();
 }
 
+/** Ends the wait for `key` (the agent answered without changing the item, e.g. Find more found nothing new). */
+export function dropAsk(kit: Kit, key: string) {
+  kit.db.delete(asks).where(eq(asks.key, key)).run();
+}
+
 /** The asks still waiting: sent less than the answer deadline ago, and the item still looks as it did at the ask (`current` gives
  *  the item's look now for a key). An answered or expired ask is dropped. Only keys starting with one of `prefixes` are looked at or dropped. Returns key to asked_at. */
 export function pendingAsks(kit: Kit, now: Date, current: (key: string) => unknown, prefixes: string[]): Record<string, string> {

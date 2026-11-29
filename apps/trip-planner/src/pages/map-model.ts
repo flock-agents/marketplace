@@ -1,5 +1,7 @@
 import type { RouteMode } from "../../server/route/types";
 import type { ApiLine } from "./days-model";
+import type { TimelineItem } from "./route-model";
+import { photoSrc } from "./photo";
 import { nightsWord, range, type StopSpans, type ViewRow } from "./route-model";
 
 export type Point = { lat: number; lng: number };
@@ -137,4 +139,34 @@ export function dayMapModel(stop: { stay: Point | null }, days: { lines: ApiLine
     }
   });
   return { stay: stop.stay, points, lines };
+}
+
+// ---- A pin's card over the map (owner 2026-11-29): hover shows it, click goes to the list ----
+
+/** The card a pin shows over the map: the same image, title and subtitle as its card in the list. */
+export interface PinCard { id: string; title: string; subtitle: string; image: string | null }
+
+/** A city pin's card on the Route map: that city's list card; none for anything but a city. */
+export function routePinCard(items: TimelineItem[], rowId: string): PinCard | null {
+  const it = items.find((i) => i.id === rowId && i.kind === "city");
+  return it ? { id: it.id, title: it.card.title, subtitle: it.card.subtitle, image: it.card.image ?? null } : null;
+}
+
+/** A place pin's card on a city's day map: its photo, title and time; none for anything but a place. */
+export function dayPinCard(lines: ApiLine[], id: string): PinCard | null {
+  const l = lines.find((x) => x.id === id);
+  if (!l || l.type !== "activity") return null;
+  return { id: l.id, title: l.title, subtitle: l.end ? `${l.time} → ${l.end}` : l.time, image: photoSrc(l.image) };
+}
+
+const EDGE = 8, GAP = 22, LIFT = 24;
+/** Where a pin's card sits in the map's box (px from its top left): right of the pin, its top a little above the pin's (so it
+ *  covers the pin's own name label), flipped to the left when it would pass the right edge, and kept inside the map. */
+export function pinCardAt(pin: { x: number; y: number }, map: { w: number; h: number }, card: { w: number; h: number }): { left: number; top: number } {
+  let left = pin.x + GAP;
+  if (left + card.w > map.w - EDGE) left = pin.x - GAP - card.w;
+  left = Math.max(EDGE, Math.min(left, map.w - EDGE - card.w));
+  if (card.w > map.w - 2 * EDGE) left = EDGE;
+  const top = Math.max(EDGE, Math.min(pin.y - LIFT, map.h - EDGE - card.h));
+  return { left, top };
 }
