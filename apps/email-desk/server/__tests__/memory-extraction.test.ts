@@ -15,7 +15,7 @@ import { openStore, _setStoreForTesting } from "../store";
 import { THREAD_BODY_SEPARATOR } from "../lib/thread-format";
 import {
   memoryExtraction, runMemoryExtraction, runFirstRead, runBookingLookback, bookingLookbackDone, bookingLookbackKey,
-  bookingLookbackOwed, bookingLookbackState, LOOKBACK_BACKOFF_MS, LOOKBACK_MAX_TRIES,
+  bookingLookbackOwed, bookingLookbackState, LOOKBACK_BACKOFF_MS, LOOKBACK_MAX_TRIES, LOOKBACK_WAIT_MS,
   readHeldFamily, wakeLine, EXTRACT_SERVABLE_ITEMS, FAMILY_HELD_MAX_MS, _setLogForTesting,
 } from "../routines/memory-extraction";
 import { noteTickCadence, _resetTickCadenceForTesting } from "../routines/harvest-schedule";
@@ -826,12 +826,21 @@ describe("memory-extraction: the booking lookback is marked done once it ran", (
     let t = Date.UTC(2026, 10, 29, 22, 0);
     const f = fake();
     const stopped = (stop: string) => read({ stopped: stop, note: `mailbox not read (${stop})`, kept: [], lookback: "stopped" });
-    for (let tick = 0; tick < 24 * 4; tick++) {
-      const stop = tick % 3 === 0 ? "session_not_ready" : tick % 3 === 1 ? "quarantined" : "too_soon";
+    // The wait grows (15 min, 1 h, then 6 h each time), with no cap and no try counted.
+    expect(LOOKBACK_WAIT_MS).toEqual([15 * 60_000, 60 * 60_000, 6 * 60 * 60_000]);
+    const waits: number[] = [];
+    const end = t + 24 * 60 * 60_000;
+    for (let run = 0; t < end; run++) {
+      const stop = run % 3 === 0 ? "session_not_ready" : run % 3 === 1 ? "quarantined" : "too_soon";
       await runBookingLookback(f.ctx, ACCOUNT, "me@acme.com", { gather: stopped(stop), handOver: () => {}, now: () => t });
-      expect(bookingLookbackOwed(ACCOUNT, t + 15 * 60_000)).toBe(true);
-      t += 15 * 60_000;
+      const st = bookingLookbackState(ACCOUNT)!;
+      expect(st.tries).toBe(0);
+      expect(bookingLookbackOwed(ACCOUNT, st.nextAt! - 1)).toBe(false);
+      expect(bookingLookbackOwed(ACCOUNT, st.nextAt!)).toBe(true);
+      waits.push(st.nextAt! - t);
+      t = st.nextAt!;
     }
+    expect(waits.slice(0, 5)).toEqual([15 * 60_000, 60 * 60_000, 6 * 60 * 60_000, 6 * 60 * 60_000, 6 * 60 * 60_000]);
     // A run that threw before searching is no try either.
     await runBookingLookback(f.ctx, ACCOUNT, "me@acme.com", { gather: async () => { throw new Error("could not list the inbox"); }, handOver: () => {}, now: () => t });
     expect(bookingLookbackState(ACCOUNT)).toMatchObject({ tries: 0 });

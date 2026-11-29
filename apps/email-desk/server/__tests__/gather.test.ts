@@ -748,7 +748,8 @@ describe("the lookback's hold on a thread ends", () => {
 
   test("a lookback mail whose extraction always fails is offered three times, then never again", async () => {
     const offered: string[] = [];
-    const memory = answer((id) => { offered.push(id); return id === "t-varkala" ? { ok: false, reason: "too large" } : OK; });
+    // Flock answered the call and failed the item (failedItems): the mail itself is the problem.
+    const memory = answer((id) => { offered.push(id); return id === "t-varkala" ? { ok: true, data: { ok: true, processedItems: 0, failedItems: 1, deferredItems: 0 } } : OK; });
     const first = fake({ mailbox: "family.home@gmail.com", inbox: [], lookback: [old], platformExtra: memory });
     expect(await runFirstRead(first.ctx, ACCOUNT, "family.home@gmail.com")).toBe("failed");
     for (let run = 0; run < 4; run++) {
@@ -758,6 +759,23 @@ describe("the lookback's hold on a thread ends", () => {
     }
     expect(offered.filter((id) => id === "t-varkala")).toHaveLength(3);
     expect([...pendingLookbackThreads(db, ACCOUNT).keys()]).toEqual([]);
+  });
+
+  // Review N3: a failed CALL (timeout, rate limit, outage) says nothing about the mail and is not counted.
+  test("three runs whose extract call fails, then a success: the booking is read", async () => {
+    const offered: string[] = [];
+    let down = true;
+    const memory = answer((id) => { offered.push(id); return down ? { ok: false, reason: "timed out" } : OK; });
+    const first = fake({ mailbox: "family.home@gmail.com", inbox: [], lookback: [old], platformExtra: memory });
+    await runFirstRead(first.ctx, ACCOUNT, "family.home@gmail.com");
+    for (let run = 0; run < 3; run++) {
+      if (run === 2) down = false;
+      const routine = fake({ mailbox: "family.home@gmail.com", inbox: [], lookback: [old], platformExtra: memory });
+      await runMemoryExtraction(routine.ctx, { ensureVoice: async () => {} }).catch(() => undefined);
+    }
+    // Two failed runs after the first read's, then the one that answered: four offers, the last read in.
+    expect(offered.filter((id) => id === "t-varkala")).toHaveLength(4);
+    expect(stateOf("t-varkala")?.state).toBe("extracted");
   });
 
   test("a thread leaves the lookback 7 days after it was found; then the routine's horizon applies", async () => {

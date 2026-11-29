@@ -293,7 +293,8 @@ async function runAccount(
       if (!r.ok) {
         failed += chunk.length;
         reasons.add(r.skipped ? "not paired" : r.reason);
-        lookbackFailed(accountId, chunk, r.skipped ? "not paired" : r.reason);
+        // A failed CALL (timed out, rate limited, Flock down, not paired) says nothing about the mail: not counted against a
+        // lookback row (review N3); the lookback's 7-day hold bounds it.
         continue;
       }
       const answer = (r.data ?? {}) as Partial<MemoryExtractAnswer>;
@@ -352,9 +353,10 @@ async function runAccount(
   return { outcome: g.stopped ? "stopped" : "read", ...(g.lookback ? { lookback: g.lookback } : {}) };
 }
 
-/** A failed extraction of a lookback thread counts against its rows' attempts (gather.ts markLookbackExtractFailed): the
- *  lookback keeps a thread past the routine's horizon, so without this a mail Flock always refuses would be offered on every
- *  run for months (review N2). Other mail ages out by the horizon, as before. */
+/** A lookback thread whose ITEM failed (the call answered, failedItems > 0) counts against its rows' attempts (gather.ts
+ *  markLookbackExtractFailed): the lookback keeps a thread past the routine's horizon, so without this a mail Flock always
+ *  refuses would be offered on every run for a week (review N2). A failed call does not count (review N3). Other mail ages
+ *  out by the horizon, as before. */
 function lookbackFailed(accountId: string, chunk: readonly KeptMail[], reason: string): void {
   for (const k of chunk) if (k.lookback) markLookbackExtractFailed(getStore(), accountId, k.threadId, `extract: ${reason}`);
 }
@@ -371,14 +373,15 @@ export const FIRST_READ_WINDOW = { openDays: 14, horizonDays: 30, maxThreads: 10
 // nothing else about the run decides it). Only a search that answered an error is a try (review N1): it waits
 // LOOKBACK_BACKOFF_MS[tries - 1], and LOOKBACK_MAX_TRIES of them give it up (logged, marked done). Anything else that kept the
 // search from running (a busy mailbox, a sign-in wall, a paused account, the account guard, a read that threw) is no try:
-// the lookback stays owed and is asked again after LOOKBACK_WAIT_MS. Kept in the db, so a restart does not retry early.
+// the lookback stays owed and is asked again after LOOKBACK_WAIT_MS (growing, no cap). Kept in the db, so a restart does not retry early.
 
 export const bookingLookbackKey = (accountId: string) => `booking-lookback:${accountId}`;
 export const LOOKBACK_BACKOFF_MS = [15 * 60_000, 60 * 60_000, 6 * 60 * 60_000, 24 * 60 * 60_000] as const;
 export const LOOKBACK_MAX_TRIES = 5;
-/** The wait after a run that could not search (not a try): the first read's own retry wait (lifecycle RETRY_AFTER_MS). */
-export const LOOKBACK_WAIT_MS = 15 * 60_000;
-export interface BookingLookbackState { done?: number; givenUp?: boolean; tries: number; nextAt?: number }
+/** The waits after runs in a row that could not search (no try, no cap): 15 min, 1 h, then 6 h each time. */
+export const LOOKBACK_WAIT_MS = [15 * 60_000, 60 * 60_000, 6 * 60 * 60_000] as const;
+/** `waits`: runs in a row that could not search (reset by a search). */
+export interface BookingLookbackState { done?: number; givenUp?: boolean; tries: number; nextAt?: number; waits?: number }
 
 export function bookingLookbackState(accountId: string): BookingLookbackState | null {
   const row = getStore().query("SELECT value FROM app_meta WHERE key = ?").get(bookingLookbackKey(accountId)) as { value: string } | null;
@@ -408,7 +411,10 @@ export function recordLookbackTry(accountId: string, outcome: "searched" | "erro
   if (prev.done !== undefined) return;
   let next: BookingLookbackState;
   if (outcome === "searched") next = { done: now, tries: prev.tries };
-  else if (outcome === "not_run") next = { tries: prev.tries, nextAt: now + LOOKBACK_WAIT_MS };
+  else if (outcome === "not_run") {
+    const waits = (prev.waits ?? 0) + 1;
+    next = { tries: prev.tries, waits, nextAt: now + LOOKBACK_WAIT_MS[Math.min(waits, LOOKBACK_WAIT_MS.length) - 1]! };
+  }
   else {
     const tries = prev.tries + 1;
     if (tries >= LOOKBACK_MAX_TRIES) {
