@@ -11,6 +11,7 @@ import { daysRoutes } from "./days/routes";
 import { mapRoutes } from "./map";
 import { tileRoutes } from "./tiles";
 import { photoRoutes } from "./photos";
+import { fillPhotos, photosSoon } from "./photo-find";
 import { migrateOldCopy } from "./route/migrate";
 import type { FamilyPush, PushDeps } from "./calendar-push";
 import { backfillActivityStops } from "./days/data";
@@ -41,8 +42,11 @@ const searchDeps: SearchDeps = {
   geocode: (q) => geo.lookup(q),
 };
 searchRoutes(flock.hono, kit, searchDeps);
-routeRoutes(flock.hono, kit, { intent: searchDeps.intent, now: searchDeps.now, model: searchDeps.model, push });
-daysRoutes(flock.hono, kit, { intent: searchDeps.intent, geocode: searchDeps.geocode, push });
+// Cities and things to do with no photo link get one from Wikipedia (a page read waits for it a moment).
+const photos = () => photosSoon(kit);
+void fillPhotos(kit);
+routeRoutes(flock.hono, kit, { photos, intent: searchDeps.intent, now: searchDeps.now, model: searchDeps.model, push });
+daysRoutes(flock.hono, kit, { photos, intent: searchDeps.intent, geocode: searchDeps.geocode, push });
 // The Map tab: the route's places from the geocoder, and OpenStreetMap tiles fetched and kept by the app (the page may load
 // images only from the app itself).
 mapRoutes(flock.hono, kit, geo);

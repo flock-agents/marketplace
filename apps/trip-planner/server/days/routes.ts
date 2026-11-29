@@ -18,7 +18,7 @@ import { activityRows, itemsOn, otherDaysOf, stopData, stopOfDay, stopForActivit
 import { pushAfterChange, type PushDeps } from "../calendar-push";
 
 /** push: the family calendar push, run after a thing to do is booked. */
-export interface DaysDeps { now?: () => Date; intent?: (name: string, payload: Record<string, unknown>) => Promise<unknown>; geocode?: Geocode; push?: PushDeps }
+export interface DaysDeps { /** Fills missing photos before a read (bounded wait); none in tests. */ photos?: () => Promise<void>; now?: () => Date; intent?: (name: string, payload: Record<string, unknown>) => Promise<unknown>; geocode?: Geocode; push?: PushDeps }
 
 const PARTS = new Set(["morning", "afternoon", "evening"]);
 const DATE = /^\d{4}-\d{2}-\d{2}$/, TIME = /^\d{2}:\d{2}$/;
@@ -68,6 +68,7 @@ export function daysRoutes(hono: Hono<any>, kit: Kit, deps: DaysDeps = {}) {
     return stopIds(rest[0]);
   };
   hono.get("/api/days/:stopId", async (c) => {
+    if (deps.photos) await deps.photos();
     const d = stopData(kit, c.req.param("stopId"));
     if (!d) return c.json(no("There is no such stop on the route.", 404).body, 404);
     // Ideas sent before they were given a stop get one, and a place in its days, once.

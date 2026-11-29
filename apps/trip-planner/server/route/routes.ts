@@ -21,6 +21,8 @@ import { ANSWER_DEADLINE_MIN } from "./deadline";
 
 /** What the route's row buttons are given: each optional so a test (or an older Flock) can leave it out. */
 export interface RouteDeps {
+  /** Fills missing city photos before a read (bounded wait); none in tests. */
+  photos?: () => Promise<void>;
   /** Wakes the paired agent with a declared intent (platform.agent.intent). */
   intent?: (name: string, payload: Record<string, unknown>) => Promise<unknown>;
   now?: () => Date;
@@ -165,7 +167,8 @@ export function routeRoutes(hono: Hono<any>, kit: Kit, deps: RouteDeps = {}) {
   const step = (row: RouteRow, rows: RouteRow[], event: RowEvent): RowStatus => nextStatus(row, event, { currentDates: currentDates(rows, row) });
   const spansNow = (rows: RouteRow[]) => { const { from, to } = tripSpan(rows); return from && to ? stopDates(rows, from, to) : {}; };
 
-  hono.get("/api/route", (c) => {
+  hono.get("/api/route", async (c) => {
+    if (deps.photos) await deps.photos();
     const rows = rowsNow();
     const { from, to } = tripSpan(rows);
     const options = rowOptions(kit, rows);

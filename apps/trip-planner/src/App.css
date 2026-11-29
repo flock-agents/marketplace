@@ -127,7 +127,7 @@
 .tp-tl-rail-next::before { background: var(--ua-soft); }
 .tp-mark { position: relative; box-sizing: border-box; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 600; color: var(--bg); }
 .tp-mark-end { margin-top: 6px; width: 12px; height: 12px; background: var(--ink); }
-.tp-mark-leg { margin-top: 20px; width: 10px; height: 10px; background: var(--surface); border: 2px solid var(--ink-4); }
+.tp-mark-leg { margin-top: 15px; width: 10px; height: 10px; background: var(--surface); border: 2px solid var(--ink-4); }
 .tp-mark-next { border-color: var(--ua); }
 .tp-mark-city { margin-top: 14px; width: 24px; height: 24px; background: var(--ink); }
 .tp-tl-body { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
@@ -142,6 +142,13 @@ button.tp-card:hover { border-color: var(--line-2); }
 .tp-card-img { position: relative; flex: none; width: 72px; min-height: 76px; background: var(--tint-2); color: var(--ink-3); display: flex; align-items: center; justify-content: center; overflow: hidden; }
 .tp-card-img img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; }
 .tp-card-city .tp-card-img { width: 150px; min-height: 112px; }
+/* A transit card is the small one: a thin icon strip and two short lines, so the cities carry the page. */
+.tp-card-leg .tp-card-img { width: 52px; min-height: 0; }
+.tp-card-leg .tp-card-text { padding: 10px 14px; gap: 1px; }
+.tp-card-leg .tp-card-title { font-size: 15px; letter-spacing: 0; }
+.tp-card-leg .tp-card-sub { font-size: 14px; }
+.tp-card-leg .tp-card-desc { font-size: 13px; }
+.tp-tl-leg .tp-tl-date { padding-top: 11px; font-size: 12px; }
 .tp-card-option { align-items: center; }
 .tp-card-option .tp-card-img { width: 96px; min-height: 84px; align-self: stretch; background: var(--tint); }
 .tp-card-text { flex: 1; min-width: 0; padding: 14px 16px; display: flex; flex-direction: column; gap: 3px; }
