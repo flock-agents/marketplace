@@ -588,6 +588,29 @@ describe("tick: the booking lookback for a mailbox read before it", () => {
     release();
   });
 
+  // Live 2026-11-29: Flock's boot tick ran before the updated app registered, and Run now never ticks, so the lookback waited
+  // for the next hourly tick. Flock asks the app to initialize its accounts every time it starts (an update included).
+  test("initialize of an already-read mailbox starts its owed lookback, without waiting for it; once done, not again", async () => {
+    let release!: () => void;
+    const { h, p } = hooks({ lookback: (_p, a) => { lookbacks.push(a); return new Promise((r) => { release = () => { markDone(a); r("read"); }; }); } }, platform([A1]));
+    done(A1);
+    await h.initialize!({ reason: "onboarding", platform: p });
+    await settle();
+    expect(lookbacks).toEqual([A1]);
+    // No first read again, and setup still says done.
+    expect(events).toEqual([]);
+    expect(reports.at(-1)).toMatchObject({ accountId: A1, report: { status: "done" } });
+    // A tick while it runs starts no second one.
+    await h.tick!({ readRoutines: [], platform: p });
+    await settle();
+    expect(lookbacks).toEqual([A1]);
+    release();
+    await settle();
+    await h.initialize!({ reason: "onboarding", platform: p });
+    await settle();
+    expect(lookbacks).toEqual([A1]);
+  });
+
   test("a mailbox not yet initialized gets the first read (which looks back itself), not a separate lookback", async () => {
     const { h, p } = hooks({ firstRead: async (_p, a) => { events.push(`read ${a}`); markDone(a); return "read"; } }, platform([A1]));
     await h.tick!({ readRoutines: [], platform: p });

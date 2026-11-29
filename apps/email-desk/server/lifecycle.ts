@@ -228,11 +228,13 @@ export function createEmailDeskHooks(deps: LifecycleDeps = {}): AppLifecycleHook
         ? ctx.accountIds.map((id) => all.find((m) => m.accountId === id) ?? { accountId: id, email: null })
         : all;
       const owed: Mailbox[] = [];
+      const lookbackOwed: Mailbox[] = [];
       for (const m of wanted) {
         if (busy(m.accountId)) continue;
         if (isInitialized(db, m.accountId, now())) {
           // Already read (a moved db, or a finished sequence): not read again from scratch. The row says done.
           await report(ctx.platform, m.accountId, { status: "done", phase: "drafting", doneLabel: SETUP_DONE_LABEL });
+          if (!lookingBack.has(m.accountId) && bookingLookbackOwed(m.accountId, now())) lookbackOwed.push(m);
           continue;
         }
         owed.push(m);
@@ -245,6 +247,10 @@ export function createEmailDeskHooks(deps: LifecycleDeps = {}): AppLifecycleHook
         await report(ctx.platform, m.accountId, { status: "in_progress", phase: "reading", activeLabel: READING_LABEL });
       }
       await Promise.all(owed.map((m) => enqueue(ctx.platform, m)));
+      // LIVE 2026-11-29 (35871): Flock asks every app to initialize its bound accounts each time the app starts, an update
+      // included, but ticks only hourly, and its boot tick ran before the updated app had registered. So a mailbox read
+      // before the booking lookback existed starts the lookback here too (queued, not awaited), not up to an hour later.
+      for (const m of lookbackOwed) startLookback(ctx.platform, m);
     },
 
     // Initialized when its sequence ended, or when nothing is working it. A mailbox with NO row is initialized only when the
