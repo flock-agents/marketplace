@@ -705,6 +705,19 @@ describe("cancellations: a flight number is no booking id; partial or changed is
     expect(cancelsOf("We wish to inform you that your ticket against PNR Number: 2222222222 has been cancelled successfully as per your request.")).toEqual([kollam.ref]);
   });
 
+  test("C1 re-review 2: a seat or berth code is never a booking id; only labelled booking ids match", () => {
+    const kollamSeat: KnownBooking = { ...kollam, match: ["2222222222", "B1-53", "B5-11"] };
+    const withSeat = [flight, kollamSeat];
+    const seatLine = "Ankita's ticket, seat B1-53, was cancelled. PNR 9999999999.";
+    expect(planCancellations(cancellationsInMail(seatLine, "2026-11-30T10:00:00Z"), withSeat).items).toEqual([]);
+    expect(planCancellations([{ fact: { content: seatLine, audience: "personal", when: { date: "2026-12-25" } } as any, factIds: [] }], withSeat).items).toEqual([]);
+    expect(planCancellations([{ fact: { content: "Ankita's ticket, seat B1-53, was cancelled.", audience: "personal", when: null } as any, factIds: [] }], withSeat).items).toEqual([]);
+    // CY7L7M, an IRCTC 10-digit PNR, and Kollam's mail still cancel.
+    expect(planCancellations(cancellationsInMail("Your IndiGo booking CY7L7M (6E-6404, 4 Dec) was cancelled successfully", "2026-11-30T10:00:00Z"), withSeat).items.map((i) => i.ref)).toEqual([flight.ref]);
+    expect(planCancellations(cancellationsInMail("Your booking reference: CYLLMM was cancelled.", "2026-11-30T10:00:00Z"), [{ ...flight, match: ["CYLLMM"] }]).items.map((i) => i.ref)).toEqual([flight.ref]);
+    expect(planCancellations(cancellationsInMail("We wish to inform you that your ticket against PNR Number: 2222222222 has been cancelled successfully as per your request.", "2026-11-30T10:00:00Z"), withSeat).items.map((i) => i.ref)).toEqual([kollam.ref]);
+  });
+
   test("I1: a partial cancellation or a modified booking cancels nothing", () => {
     expect(cancelsOf("We wish to inform you that your ticket against PNR No. 2222222222 has been partially cancelled as per your request.")).toEqual([]);
     expect(cancelsOf("Your ticket against PNR 2222222222 has been cancelled for passenger 2 as per your request.")).toEqual([]);

@@ -407,8 +407,24 @@ const codesOf = (words: readonly string[]) => words.filter((w) => !w.startsWith(
 /** A flight or train code (6E-6404, AI 202, 06555): it repeats every day, so it is never a booking id, on either side of a
  *  cancellation match (review, task 26 C1). The airline prefix has a letter, so a six-digit booking number stays an id. */
 const isServiceCode = (id: string) => /^(?:[A-Z]{2}|[A-Z]\d|\d[A-Z])[ -]?\d{3,4}$/i.test(id.trim()) || /^\d{4,5}$/.test(normId(id));
+/** A seat or berth (B1-53, S4/21, A12-7): a ticket's place, never its booking (review, task 26: berths sat in the ledger). */
+const isSeatCode = (id: string) => /^[A-Z]{1,2}\d{1,2}[-/]\d{1,3}$/i.test(id.trim());
 /** The ids a booking or a cancellation can be matched on: PNR and booking-reference-shaped ones only. */
-const bookingIdsOf = (ids: readonly string[]) => ids.filter((id) => !isServiceCode(id)).map(normId);
+const bookingIdsOf = (ids: readonly string[]) => ids.filter((id) => !isServiceCode(id) && !isSeatCode(id)).map(normId);
+// An id written after a booking label: "PNR Number: 2222222222", "booking ZZZ999", "Booking reference: CY7L7M", "Confirmation # H8812".
+const BOOKING_LABEL_RE = /\b(?:(?:pnr|booking|reservation|reference|ref|confirmation)\b\s*(?:no\.?|number|id|code|#)?\s*[:#.-]?\s*)+([A-Za-z0-9][A-Za-z0-9/-]{3,40})/gi;
+/** The booking ids a cancellation names: only those after a PNR, booking, reference or confirmation label, or an airline PNR
+ *  (six capitals after such a label). Not every code in the text: a seat, a coach or a flight number is no booking. */
+export function bookingIdsIn(text: string): string[] {
+  const out: string[] = [];
+  const add = (v: string) => { if (!out.includes(v)) out.push(v); };
+  for (const m of text.matchAll(BOOKING_LABEL_RE)) {
+    const v = m[1]!.replace(/[-/.]+$/, "");
+    if (/\d/.test(v) && !/^\d{4}-\d{2}-\d{2}$/.test(v)) add(v);
+  }
+  for (const m of text.matchAll(PNR_RE)) if (/^[A-Z]{6}$/.test(m[1]!) && !NOT_A_PNR.has(m[1]!)) add(m[1]!);
+  return out.filter((id) => !isServiceCode(id) && !isSeatCode(id));
+}
 
 /** The known bookings, one entry per ref: a ref met twice (the ledger's and this run's item) is one booking, its ids and
  *  words merged (live 35871: the same ref counted as two bookings, so the cancellation cancelled none). */
@@ -439,7 +455,7 @@ export function cancellationsInMail(text: string, at?: string): Cancellation[] {
   for (const raw of own.split(/\n+|(?<=[.!?])\s+(?=[A-Z])/)) {
     const line = raw.replace(/\s+/g, " ").trim();
     if (!line || line.length > 400 || seen.has(line) || !isTravelCancellation(line)) continue;
-    if (referenceNumbersIn(cancellationText(line) || line).length === 0) continue;
+    if (bookingIdsIn(cancellationText(line) || line).length === 0) continue;
     seen.add(line);
     out.push({ fact: { content: line, audience: "personal", when: null } as unknown as ExtractedFactWire, factIds: [], ...(at ? { at } : {}) });
   }
@@ -467,7 +483,7 @@ export function planCancellations(cancels: readonly Cancellation[], knownIn: rea
     // task 26: "IndiGo flight 6E-6404 on 10 Dec has been cancelled" took the family's 4 Dec 6E-6404 off), so it counts only
     // with the same date, on the route path below.
     const services = new Set(bookingWords(about).filter((w) => w.startsWith("#")).map((w) => normId(w.slice(1))));
-    const ids = new Set(bookingIdsOf(referenceNumbersIn(about)).filter((id) => !services.has(id)));
+    const ids = new Set(bookingIdsIn(about).map(normId).filter((id) => !services.has(id)));
     let hits = ids.size ? known.filter((k) => bookingIdsOf(k.match).some((m) => ids.has(m))) : [];
     const date = c.fact.when?.date;
     // Only a family cancellation falls back to the route: a "personal" one (the model's word for the person's own ticket, or
