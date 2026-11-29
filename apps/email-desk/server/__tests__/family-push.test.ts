@@ -576,6 +576,14 @@ describe("cancelled bookings: the rebooked trip stays", () => {
     expect(r.cancelled).toEqual([`gmail-thread:t-kollam#${DAY}`]);
   });
 
+  // Live 35871 round 3: the Kollam cancellation came back with audience "personal".
+  test("a cancellation worded 'personal' still cancels the family booking it names", async () => {
+    const personal = fact({ content: "Asha's train ticket against PNR Number 2222222222 was cancelled on 26 November 2026, with a refund of Rs. 3,841.08 to be collected from an agent.",
+      entities: [], dateRole: "milestone", salience: 0.9, audience: "personal", when: { date: "2026-11-26", time: null, tz: null, end: null, recurrence: null } });
+    const r = await send([...both, wire("t-cancel", [personal])]);
+    expect(r.cancelled).toEqual([`gmail-thread:t-kollam#${DAY}`]);
+  });
+
   test("a cancellation that matches two bookings cancels none, and says so", async () => {
     const r = await send([...both, wire("t-cancel", [cancelFact("The 25 Dec train 06555 has been cancelled.", DAY)])]);
     expect(r.cancelled).toEqual([]);

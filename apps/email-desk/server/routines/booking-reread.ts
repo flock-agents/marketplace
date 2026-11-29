@@ -30,8 +30,9 @@ import { BOOKING_LOOKBACK, BOOKING_SUBJECT_WORDS, lookbackThreadsKey } from "./g
 
 /** The re-read's round. Round 1 (3.1.2) ran with a Flock whose facts-only prompt dropped the audience rules, so nothing
  *  reached Family Calendar; round 2 (3.1.4) pushed the bookings; round 3 (3.1.5) reads them again so the cancellations among
- *  them take the cancelled bookings off (and the ledger of pushed bookings is filled). A mark of an earlier round is no mark. */
-export const REREAD_ROUND = 3;
+ *  them take the cancelled bookings off (and the ledger of pushed bookings is filled); round 4 (3.1.6) again, for a
+ *  cancellation the model worded "personal". A mark of an earlier round is no mark. */
+export const REREAD_ROUND = 4;
 /** The flag file names its round (`booking-reread-2`): live 2026-11-29, a plain `booking-reread` file was taken by the
  *  older copy still running when Flock restarted (its round was done, so it removed the flag) before the update to the
  *  round-2 code started. A copy only ever takes the flag of its own round. */

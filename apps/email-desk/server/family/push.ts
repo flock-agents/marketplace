@@ -529,7 +529,8 @@ export class FamilyPushBatch {
       if (Number.isFinite(sent) && (!b.sentAt || sent > Date.parse(b.sentAt))) b.sentAt = new Date(sent).toISOString();
       (w.facts ?? []).forEach((f, i) => {
         const id = typeof w.factIds?.[i] === "string" ? w.factIds[i]! : null;
-        if (f.audience === "family" && isTravelCancellation(f.content)) {
+        // A cancellation of any audience (Flock hands back "personal" ones too): it only ever cancels a family booking pushed here.
+        if (isTravelCancellation(f.content)) {
           const list = (b!.cancels ??= []);
           const had = list.find((x) => x.fact.content === f.content);
           if (had) { if (id && !had.factIds.includes(id)) had.factIds.push(id); } else list.push({ fact: f, factIds: id ? [id] : [], ...(w.ctx?.mailDate ? { at: w.ctx.mailDate } : {}) });
