@@ -33,12 +33,12 @@ describe("a direct chat (Butler-first, 1.10.0)", () => {
 });
 
 describe("version", () => {
-  it("is 1.11.5 in the manifest, the changelog's newest entry and the catalog", () => {
-    expect(manifest.version).toBe("1.11.5");
-    expect(read("CHANGELOG.md")).toMatch(/^# Changelog\n\n## 1\.11\.5\n/);
+  it("is 1.11.6 in the manifest, the changelog's newest entry and the catalog", () => {
+    expect(manifest.version).toBe("1.11.6");
+    expect(read("CHANGELOG.md")).toMatch(/^# Changelog\n\n## 1\.11\.6\n/);
     const entry = catalog.items.find((i: any) => i.slug === "family-butler");
-    expect(entry.latestVersion).toBe("1.11.5");
-    expect(entry.latestTag).toBe("family-butler-v1.11.5");
+    expect(entry.latestVersion).toBe("1.11.6");
+    expect(entry.latestTag).toBe("family-butler-v1.11.6");
   });
 });
 
@@ -64,7 +64,7 @@ describe("trips from the calendar", () => {
     expect(section).toContain("Until the app is ready, say in one line that the trip's dashboard is coming");
     expect(section).toContain("ask none of its questions");
   });
-  it("1.11.5: a trip asked for in chat is a new Trip Planner at once, never a plan or mini app in the chat (Task 6 sim)", () => {
+  it("1.11.6: a trip asked for in chat is a new Trip Planner at once, never a plan or mini app in the chat (Task 6 sim)", () => {
     // Live: "Plan a family trip to Coorg …" in the Family group got a chat MiniApp block and no Trip Planner.
     expect(section).toContain("someone asks you to plan a trip");
     expect(section).toContain("never a plan, a card or a mini app in the chat instead");

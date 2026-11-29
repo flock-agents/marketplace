@@ -1,8 +1,11 @@
 # Changelog
 
-## 1.11.5
+## 1.11.6
 
 - **A trip asked for in chat** is a new Trip Planner at once (`member_choose_help` with `new_copy`), never a plan, card or mini app in the chat (Task 6 sim: "Plan a family trip to Coorg…" got a chat MiniApp and no Trip Planner).
+
+## 1.11.5
+
 - **Trips from the calendar:** on yes, until the trip's app is ready Butler only says its dashboard is coming and asks none of its questions (Task 6 sim: it asked who and from before the app, then the setup asked who again).
 - **Trips from the calendar:** the route ends at home, where the way home arrives: a train back to a station in the home city (Yelahanka for Bengaluru) ends the route there, never as a stop of its own (Task 6 sim: the Hyderabad trip got a "Yelahanka" stop and an open leg after the train home).
 
