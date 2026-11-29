@@ -141,7 +141,7 @@ function summary(b: Record<string, any>): string {
  * One copy is one trip:
  * - A copy that already holds bookings, real stops or search options refuses another place (samePlace) or dates that
  *   neither overlap the saved ones nor move by at most SAME_TRIP_DAYS: the refusal (`code: "OTHER_TRIP"`) names the trip
- *   this copy is for and says to ask the Flock Assistant for a new Trip Planner.
+ *   this copy is for and says to make the new trip its own copy (member_choose_help with new_copy) and save the brief there.
  * - A copy that holds nothing yet takes a new place as a fresh brief: every field not sent in the same call is cleared,
  *   and so are the things to do (they were for the old place). `cleared` names what was dropped.
  */
@@ -173,7 +173,7 @@ export function setBrief(kit: Pick<Kit, "db" | "emitChange"> & Partial<Pick<Kit,
       const other = placeChanges ? newPlace : dates.start_date && dates.end_date ? `${shortDate(dates.start_date)}–${shortDate(dates.end_date)}` : "That";
       return {
         ok: false, code: "OTHER_TRIP",
-        say: `This Trip Planner is for ${oldPlace ?? "another trip"}${when} and already has ${holds}. ${other} is another trip: ask the Flock Assistant to install a new Trip Planner named for that trip ("${other} trip", never "Trip Planner"), and save the brief there.`,
+        say: `This Trip Planner is for ${oldPlace ?? "another trip"}${when} and already has ${holds}. ${other} is another trip: make it its own Trip Planner with member_choose_help { app: "trip-planner", new_copy: true, name }, named for that trip the way a person would (such as "${other} trip", never "Trip Planner"), and save the brief there.`,
       };
     }
   }

@@ -42,6 +42,24 @@ describe("the trip's setup in the manifest", () => {
   });
 });
 
+describe("a new trip is its own copy, made by Butler (spec §7.1)", () => {
+  const texts: [string, string][] = [
+    ["instructions", app.agentInterface.instructions],
+    ...app.agentInterface.operations.map((o: { name: string; description: string }) => [`op ${o.name}`, o.description] as [string, string]),
+    ...(app.agentInterface.intents ?? []).map((i: { name: string; instructions?: string; description?: string }) => [`intent ${i.name}`, `${i.description ?? ""} ${i.instructions ?? ""}`] as [string, string]),
+    ["agent-guide.md", readFileSync(join(root, "server", "agent-guide.md"), "utf8")],
+    ["ARCHITECTURE.md", readFileSync(join(root, "ARCHITECTURE.md"), "utf8")],
+  ];
+  it("no text sends the agent to the Flock Assistant", () => {
+    for (const [where, text] of texts) expect([where, text.includes("Flock Assistant")]).toEqual([where, false]);
+  });
+  it("the instructions, set_brief and the guide name member_choose_help with new_copy", () => {
+    const setBrief = app.agentInterface.operations.find((o: { name: string }) => o.name === "set_brief").description as string;
+    const guide = readFileSync(join(root, "server", "agent-guide.md"), "utf8");
+    for (const t of [app.agentInterface.instructions, setBrief, guide]) expect(t).toContain('member_choose_help { app: "trip-planner", new_copy: true, name }');
+  });
+});
+
 describe("the trip-setup skill", () => {
   const skill = readFileSync(join(root, "skills", "trip-setup", "instructions.md"), "utf8");
   it("asks the spec's questions word for word, and their ask-back forms", () => {

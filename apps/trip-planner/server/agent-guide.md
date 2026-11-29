@@ -3,12 +3,12 @@
 This app holds one trip: stops on an itinerary and a map, and the bookings behind them.
 
 ## One copy per trip
-This copy is for one trip: one place, one set of dates. Another trip (somewhere else, or other dates) needs its own copy: ask the Flock Assistant to install a new Trip Planner named for that trip the way a person would ("Christmas in Varkala"; never just "Trip Planner", which is taken), and plan it there. Never write a second trip into this one.
+This copy is for one trip: one place, one set of dates. Another trip (somewhere else, or other dates) needs its own copy: make it with `member_choose_help { app: "trip-planner", new_copy: true, name }`, with `name` that trip's name the way a person would ("Christmas in Varkala"; never just "Trip Planner", which is taken), and plan it there. Never write a second trip into this one.
 
 ## The trip's name
 Name the trip the way a person would: short and warm, 2–5 words, from the destination or region plus the season, occasion or feel: "Eurotrip in summer", "Christmas in Varkala", "Kerala beach break", "Hyderabad for the weekend". Never a list of places ("Budapest, Prague, Amsterdam, Paris"), and no dates unless they help ("June in Europe"). Set it with `set_trip_name` `{ name }` when the trip is first planned, and give the app the same name when you build it. The person can change it in Settings; their name is kept (the op then says so). Without one, the app names the trip itself ("Europe in June", "Varkala in December").
 
-- When `set_brief` refuses with code `OTHER_TRIP`, its line says which trip this copy is for. Do not send that line to the person: ask the Flock Assistant to install a new Trip Planner for the new trip, then save the brief in the new copy.
+- When `set_brief` refuses with code `OTHER_TRIP`, its line says which trip this copy is for. Do not send that line to the person: make the new trip its own copy with `member_choose_help { app: "trip-planner", new_copy: true, name }`, named for that trip, then save the brief in the new copy.
 - A new place on a copy with nothing in it yet starts a fresh brief: fields not sent in the same call are cleared, and `cleared` names them. Send again only what the person said still holds for this trip (children, sites, budgets); ask for the rest.
 
 ## Importing a booking
