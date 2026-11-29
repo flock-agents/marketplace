@@ -33,12 +33,9 @@ const MULTI: Record<string, Multi> = {
 export const OPERATION_NAMES = [...Object.keys(ROUTES), ...Object.keys(MULTI)];
 
 export function agentOps(hono: () => Hono<any>): Record<string, OpHandler> {
-  // The agent turn the call is made in (SDK 0.8.1 ctx.turnId, Flock's x-flock-turn-id) goes on to the route: the setup's
-  // status keys "already asked" on it.
-  const caller = (agentId: string | null, turnId?: string) => async (c: Call) => {
+  const caller = (agentId: string | null) => async (c: Call) => {
     const headers: Record<string, string> = { "Content-Type": "application/json" };
     if (agentId) headers["x-flock-agent"] = agentId;
-    if (turnId) headers["x-flock-turn-id"] = turnId;
     const res = await hono().request(c.path, { method: c.method, headers, body: c.body === undefined ? undefined : JSON.stringify(c.body) });
     const text = await res.text();
     let body: unknown = text;
@@ -50,7 +47,7 @@ export function agentOps(hono: () => Hono<any>): Record<string, OpHandler> {
     ops[name] = async (payload, ctx) => {
       const c = route(payload ?? {});
       if ("error" in c) return c;
-      const res = await caller(ctx.agentId, ctx.turnId)(c);
+      const res = await caller(ctx.agentId)(c);
       // The app's own refusal is its `say` line: passed on word for word.
       if (res.status >= 400) return { error: typeof res.body === "object" && res.body ? (res.body.say ?? res.body.reason ?? res.body.error ?? "refused") : String(res.body), code: "APP_REFUSED", status: res.status, detail: res.body };
       // A save while the setup is open answers with the setup as it stands after it (Task 6 sim): the turn's setup-focus

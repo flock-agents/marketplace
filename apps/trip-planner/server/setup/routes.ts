@@ -28,7 +28,7 @@ export function setupRoutes(hono: Hono<any>, kit: Kit, deps: SetupDeps = {}) {
   hono.post("/api/setup/status", async (c) => {
     // A save's own setup_now (agentOps) only looks: it is not a turn handing Butler what to ask.
     if ((await readJson(c)).peek === true) return c.json(setupStatus(kit));
-    return c.json(serveStatus(kit, c.req.header("x-flock-turn-id")?.trim() || undefined));
+    return c.json(serveStatus(kit, (deps.now ?? (() => new Date()))()));
   });
   // The save that closes the setup (its last needed item confirmed or skipped) finds for the whole trip, once (spec rev 3 §4).
   const wasDone = () => setupStatus(kit).done;
