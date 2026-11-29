@@ -7,6 +7,11 @@
 - **A date change finds again** for the rows whose dates moved (`set_brief`, `change_route`, `set_route` after the setup), booked rows kept.
 - **Removed: Butler filling a row itself.** `add_candidates` for a row answers a find only: with no find out it is refused ("call find"). A find's late answer for old dates is still kept, stale. `row_dates` stays a read. The setup tools trade `add_candidates` for `find`; the op descriptions, the setup skill and the app's instructions say to call `find` for a leg or stay on the trip and never to show options straight from the search tool.
 
+- **Must-haves the data cannot show never drop a stay** (owner ruling 2026-11-30). Hotel search results carry no amenities: a stay is dropped only when its data says it lacks one (cancellation terms), else kept and its card says so ("Pool not listed"); the model's ranking weighs them. A row whose options the filters all drop says "Nothing found fits the family's budget and rating bar." and is not options; the setup's group line counts rows with cards.
+- A leg with no mode follows the brief's ways to travel: train only is the find-options job, flight only the flights search, both run the search and the job.
+- The model's `why` never carries a price, an amount or a number the search did not give.
+- The setup's find survives a restart: on boot it finds again for the rows still waiting, then tells the group once.
+
 ## 0.5.1
 
 - A booking matches its leg by the city's stations too: Yelahanka, Yesvantpur and KSR are Bengaluru; Kacheguda and Secunderabad are Hyderabad (Task 6 sim: the Hyderabad train home to Yelahanka never linked, so the leg home stayed open and from was asked).
