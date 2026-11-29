@@ -102,3 +102,33 @@ describe("POST /api/activities/:id/at", () => {
     expect((await t.send(`/api/activities/${id}/at`, { day: "2026-10-29", start: "10:00" })).status).toBe(409);
   });
 });
+
+describe("task 21: drops resolved by the server, and the app's own suggestions give way", () => {
+  it("after a card: starts when it ends plus the way from it to the moved thing (to 5 min)", async () => {
+    const t = await boot();
+    const nemo = t.add({ name: "NEMO", day: "2026-10-29", start: "12:00", end: "14:00", lat: 47.5, lng: 19.05 });
+    const id = t.add({ name: "Basilica", day: "2026-10-30", start: "09:00", end: "10:00", lat: 47.6, lng: 19.3 });
+    const r = (await (await t.send(`/api/activities/${id}/at`, { day: "2026-10-29", after: nemo })).json()) as any;
+    expect(r.ok).toBe(true);
+    const s = t.row(id).start as string;
+    expect(s > "14:00").toBe(true);
+    expect(Number(s.slice(3)) % 5).toBe(0);
+    expect(t.row(id)).toMatchObject({ day: "2026-10-29", end: `${String(Number(s.slice(0, 2)) + 1).padStart(2, "0")}:${s.slice(3)}` });
+  });
+  it("before a day's first card: ends the way before it starts", async () => {
+    const t = await boot();
+    const nemo = t.add({ name: "NEMO", day: "2026-10-29", start: "12:00", end: "14:00" });
+    const id = t.add({ name: "Basilica", day: "2026-10-30", start: "09:00", end: "10:00" });
+    expect(((await (await t.send(`/api/activities/${id}/at`, { day: "2026-10-29", before: nemo })).json()) as any).ok).toBe(true);
+    expect(t.row(id)).toMatchObject({ day: "2026-10-29", start: "11:00", end: "12:00" });
+  });
+  it("the app's own suggestion (not kept, not booked) is no clash for the person's move; a kept thing still is", async () => {
+    const t = await boot();
+    t.add({ name: "Zoo", status: "suggested", day: "2026-10-29", start: "10:00", end: "11:30" });
+    const id = t.add({ name: "Basilica", day: "2026-10-30", start: "09:00", end: "10:00" });
+    expect(((await (await t.send(`/api/activities/${id}/at`, { day: "2026-10-29", start: "10:30" })).json()) as any).ok).toBe(true);
+    t.add({ name: "Bath", status: "kept", day: "2026-10-31", start: "09:00", end: "11:00" });
+    const res = await t.send(`/api/activities/${id}/at`, { day: "2026-10-31", start: "10:00" });
+    expect(((await res.json()) as any).say).toBe("Clashes with Bath 09:00–11:00.");
+  });
+});

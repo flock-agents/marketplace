@@ -13,7 +13,9 @@ import { logChange } from "../route/ops";
 import { who } from "../route/routes";
 import { dayLines } from "./lines";
 import { placements, type Part, type Placement } from "./place";
-import { checkAt, ticketNote } from "./move";
+import { checkAt, ticketNote, travelMinutes } from "./move";
+/** The app's own suggestion (not kept, not booked) gives way to the person's move (coordinator's ruling); the next read respaces it. */
+const givesWay = (x: { status?: string | null; booked?: string | null; booking_at?: string | null }) => x.status === "suggested" && !x.booked && !(x as { booking_at?: string | null }).booking_at;
 import { toMin, fromMin } from "./time";
 import { fitBestTimes, ideasFor, placeWaiting, respaceDays, type Geocode } from "./ideas";
 import { activityRows, itemsOn, otherDaysOf, stopData, stopOfDay, stopForActivity, type ActivityRow } from "./data";
@@ -174,10 +176,22 @@ export function daysRoutes(hono: Hono<any>, kit: Kit, deps: DaysDeps = {}) {
     const a = find(c.req.param("id")) as (ActivityRow & { booked?: string | null; booked_for?: string | null }) | undefined;
     if (!a) return c.json(no("There is no such activity.", 404).body, 404);
     const body = await readJson(c);
-    if (typeof body.day !== "string" || !DATE.test(body.day) || !TIME.test(String(body.start)) || (body.end != null && !TIME.test(String(body.end)))) return c.json(no("Send {day: YYYY-MM-DD, start: HH:MM, end?: HH:MM}.", 400).body, 400);
+    const byCard = typeof body.after === "string" || typeof body.before === "string";
+    if (typeof body.day !== "string" || !DATE.test(body.day) || (!byCard && !TIME.test(String(body.start))) || (body.end != null && !TIME.test(String(body.end)))) return c.json(no("Send {day: YYYY-MM-DD, start: HH:MM | after | before: card id, end?: HH:MM}.", 400).body, 400);
     if (!a.day || !a.start) return c.json(no("Add it to a day first.", 409).body, 409);
-    const len = a.end ? toMin(a.end) - toMin(a.start) : a.duration_min ?? 90;
-    const end = body.end ?? fromMin(toMin(body.start) + Math.max(15, len));
+    const len = Math.max(15, a.end ? toMin(a.end) - toMin(a.start) : a.duration_min ?? 90);
+    // A drop between cards (task 21): after one, it starts when that ends plus the way from it; before one, it ends the way before
+    // that starts. Worked out here, where the places' points are, on 5-minute marks.
+    if (byCard) {
+      const ref = find(String(body.after ?? body.before));
+      if (!ref?.start || ref.day !== body.day) return c.json(no("That card is not on that day.", 409).body, 409);
+      const refEnd = ref.end ? toMin(ref.end) : toMin(ref.start) + (ref.duration_min ?? 90);
+      body.start = body.after
+        ? fromMin(Math.ceil((refEnd + travelMinutes(ref, a)) / 5) * 5)
+        : fromMin(Math.max(0, Math.floor((toMin(ref.start) - travelMinutes(a, ref) - len) / 5) * 5));
+      delete body.end;
+    }
+    const end = body.end ?? fromMin(toMin(body.start) + len);
     const own = a.stop_id ? stopData(kit, a.stop_id) : null;
     const d = own?.days.includes(body.day) ? own : own ?? stopOfDay(kit, body.day);
     if (!d) return c.json(no("That day is not in this stop.", 409).body, 409);
@@ -185,7 +199,7 @@ export function daysRoutes(hono: Hono<any>, kit: Kit, deps: DaysDeps = {}) {
     const i = list.findIndex((r) => r.id === d.stop.id);
     const hhmm = (v?: string | null) => (v && v.length >= 16 ? v.slice(11, 16) : null);
     const legIn = list[i - 1]?.type === "leg" ? list[i - 1] : null, legOut = list[i + 1]?.type === "leg" ? list[i + 1] : null;
-    const verdict = checkAt({ a, day: body.day, start: body.start, end, items: itemsOn(activityRows(kit), body.day).filter((x) => x.id !== a.id && (!x.stop_id || x.stop_id === d.stop.id)),
+    const verdict = checkAt({ a, day: body.day, start: body.start, end, items: itemsOn(activityRows(kit), body.day).filter((x) => x.id !== a.id && (!x.stop_id || x.stop_id === d.stop.id) && !givesWay(x)),
       days: d.days, firstDay: d.from, lastDay: d.to, arriveAt: hhmm(legIn?.arrive_at), departAt: hhmm(legOut?.depart_at) });
     if (!verdict.ok) return c.json(no(verdict.say, 409).body, 409);
     const w = who((n) => c.req.header(n));

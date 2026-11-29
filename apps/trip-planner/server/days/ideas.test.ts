@@ -367,3 +367,16 @@ describe("task 19: Ideas on an idea not placed yet keeps its alternatives off th
     expect(swap).toContain("swap_for");
   });
 });
+
+describe("task 21 (M1): a reply naming the idea ends its Ideas ask", () => {
+  it("after the swap reply, a later suggestion for that city is placed again", async () => {
+    const t = await boot();
+    const s = t.stop("Budapest").id;
+    t.kit.db.insert(activities).values({ name: "Danube canal cruise", source: "agent", status: "suggested", stop_id: s, updated_by: "agent:a" } as any).run();
+    const idea = t.act("Danube canal cruise");
+    await t.send("POST", `/api/activities/${idea.id}/swap`);
+    await t.ops.suggest_activities({ stop_id: s, swap_for: idea.id, items: [item("Parliament tour")] }, t.ctx);
+    const r = (await t.ops.suggest_activities({ stop_id: s, items: [item("Thermal bath")] }, t.ctx)) as any;
+    expect(r).toMatchObject({ placed: 1 });
+  });
+});

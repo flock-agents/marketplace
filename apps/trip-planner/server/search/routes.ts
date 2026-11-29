@@ -6,6 +6,7 @@ import { shortlistView, setCandidateState, agentOptions } from "./shortlist";
 import { pinTrip } from "./distance";
 import { suggestActivities, addActivitySuggestions, SuggestionsInput, type ActivityDeps } from "./activities";
 import { swapStaysUnplaced } from "../days/ideas";
+import { dropAsk } from "../asks";
 
 /** What the search lane is given: each optional so a test (or an older Flock) can leave it out. */
 export interface SearchDeps {
@@ -97,6 +98,8 @@ export function mountActivityRoutes(hono: Hono<any>, kit: Kit, deps: SearchDeps)
     // or not (an Ideas ask still pending on an unplaced idea of that stop).
     const unplaced = swapStaysUnplaced(kit, { stopId: parsed.data.stop_id, swapFor: parsed.data.swap_for });
     const res = await addActivitySuggestions(kit, deps, parsed.data.items, by((n) => c.req.header(n)), parsed.data.stop_id, { unplaced });
+    // The reply to an Ideas ask that names its idea answers it: the fallback above is then only for an agent that forgot swap_for.
+    if (parsed.data.swap_for) dropAsk(kit, `swap:${parsed.data.swap_for}`);
     return c.json({ ok: true, ...res });
   });
 }

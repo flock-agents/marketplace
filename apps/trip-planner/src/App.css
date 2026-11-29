@@ -290,8 +290,9 @@ button.tp-card:hover { border-color: var(--line-2); }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .tp-card-img.tp-legopt-logo[data-photo] { background: var(--ink); } }
 :root[data-theme="dark"] .tp-card-img.tp-legopt-logo[data-photo] { background: var(--ink); }
 .tp-legopt-name { display: flex; flex-direction: column; min-width: 0; line-height: 1.25; }
-.tp-legopt-name b { font-weight: 600; font-size: 15px; color: var(--ink); overflow-wrap: break-word; }
-.tp-legopt-name span { font-size: 13px; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+/* Never broken inside a word (task 21): one line each, an ellipsis when too long (the full name is the title). */
+.tp-legopt-name b { font-weight: 600; font-size: 15px; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tp-legopt-name span { font-size: 13px; color: var(--ink-3); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tp-legopt-times { grid-area: times; display: grid; grid-template-columns: auto minmax(48px, 1fr) auto; align-items: center; gap: 10px; min-width: 0; }
 .tp-legopt-end { display: flex; flex-direction: column; min-width: 0; line-height: 1.25; }
 .tp-legopt-end b { font: 650 18px var(--body); letter-spacing: -0.01em; color: var(--ink); font-variant-numeric: tabular-nums; white-space: nowrap; }
@@ -306,17 +307,24 @@ button.tp-card:hover { border-color: var(--line-2); }
 .tp-legopt-buy .fl-btn-soft:hover:not(:disabled) { background: var(--tint); }
 .tp-legopt-note { grid-area: note; margin: 0; font-size: 13px; line-height: 1.45; color: var(--ink-3); }
 .tp-legopt-note.tp-risk { color: var(--risk); }
+/* A seller card (task 21): price and "on easyjet" at the right; Change and Book on their own row under the times. */
+.tp-legopt-sell { grid-template-areas: "times times" "who buy" "note note" "acts acts"; }
+.tp-legopt-acts { grid-area: acts; display: flex; justify-content: flex-end; }
+.tp-legopt-sell .tp-legopt-buy { flex-direction: column; align-items: flex-end; gap: 2px; }
+.tp-legopt-sell .tp-legopt-buy > :last-child { margin-left: 0; }
 @supports (container-type: inline-size) {
   .tp-options { container-type: inline-size; }
   /* Wide enough (the Route column at 1024 and 1280): the one-line row. */
   @container (min-width: 440px) {
-    .tp-legopt { grid-template-columns: minmax(92px, 1fr) minmax(170px, 2.2fr) auto; grid-template-areas: "who times buy" "note note note"; gap: 8px 14px; padding: 14px; }
+    .tp-legopt { grid-template-columns: minmax(112px, 1fr) minmax(170px, 2.2fr) auto; grid-template-areas: "who times buy" "note note note"; gap: 8px 14px; padding: 14px; }
+    .tp-legopt-sell { grid-template-areas: "who times buy" "note note note" "acts acts acts"; }
     .tp-legopt-buy { flex-direction: column; align-items: flex-end; gap: 6px; }
     .tp-legopt-buy .tp-price { font-size: 17px; }
   }
   /* Very narrow: operator on its own row, then the price and its button across the card. */
   @container (max-width: 359px) {
     .tp-legopt { grid-template-columns: minmax(0, 1fr); grid-template-areas: "times" "who" "buy" "note"; }
+    .tp-legopt-sell { grid-template-areas: "times" "who" "buy" "note" "acts"; }
     .tp-legopt-buy { justify-content: space-between; }
   }
 }
@@ -338,14 +346,19 @@ button.tp-card:hover { border-color: var(--line-2); }
 .tp-time-btn:hover { color: var(--ink); }
 .tp-time-edit { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--line-2); background: var(--surface); }
 .tp-time-input { width: auto; min-width: 104px; }
-.tp-day-slot { display: flex; flex-direction: column; }
+.tp-day-slot { display: flex; flex-direction: column; position: relative; }
+/* Drop places sit over the gap between rows (task 21: always there, so nothing shifts when a drag starts); live while dragging. */
+.tp-drop { position: absolute; left: 90px; right: 0; height: 16px; z-index: 3; pointer-events: none; }
+.tp-drop-after { bottom: -13px; }
+.tp-drop-before { top: -13px; }
+.tp-days-dragging .tp-drop { pointer-events: auto; }
+.tp-drop::after { content: ""; position: absolute; left: 0; right: 0; top: 7px; height: 2px; border-radius: 2px; background: transparent; }
+.tp-days-dragging .tp-drop::after { background: var(--line-2); }
+.tp-drop.tp-drop-on::after { background: var(--ua); height: 3px; }
 .tp-day-row[draggable="true"] { cursor: grab; }
 .tp-dragging { opacity: .45; }
-.tp-drop { height: 14px; margin: -2px 0 -2px 90px; border-radius: 4px; position: relative; }
-.tp-drop::after { content: ""; position: absolute; left: 0; right: 0; top: 6px; height: 2px; border-radius: 2px; background: var(--line-2); }
-.tp-drop.tp-drop-on::after { background: var(--ua); height: 3px; }
 .tp-day-free.tp-drop-on .tp-card { border-color: var(--ua); box-shadow: 0 0 0 1px var(--ua); }
-@media (max-width: 600px) { .tp-drop { margin-left: 54px; } }
+@media (max-width: 600px) { .tp-drop { left: 54px; } }
 /* A seller card on a phone: the price and seller, then Change and Book, wrapping instead of running off the card. */
 .tp-legopt-buy { flex-wrap: wrap; }
 .tp-legopt-buy > :last-child { margin-left: auto; }

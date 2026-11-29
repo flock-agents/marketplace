@@ -56,21 +56,44 @@ export function dayOfLine(lines: ApiLine[], id: string, from: string): string | 
 const toM = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
 const fromM = (m: number) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
 
-/** Where a dragged card lands (task 19): onto a free time, at that free time's start; after a card, when it ends plus the way
- *  after it (the travel line under it, to 5 min). Anything else is not a place to drop. The server checks the fit. */
-export function dropTarget(lines: ApiLine[], from: string, at: { onto: string } | { after: string }): { day: string; start: string } | null {
+export type DropAt = { onto: string } | { after: string } | { before: string };
+/** Where a dragged card lands (task 19, 21): onto a free time, at that free time's start; after a card or before one (a day's first),
+ *  named by that card: the server works out the time from it and the way between (it has the places' points). Anything else is
+ *  not a place to drop. The server checks the fit. */
+export function dropTarget(lines: ApiLine[], from: string, at: DropAt): { day: string; start: string } | { day: string; after: string } | { day: string; before: string } | null {
   if ("onto" in at) {
     const w = slotWindow(lines, at.onto, from);
     return w ? { day: w.day, start: w.start } : null;
   }
-  const i = lines.findIndex((l) => l.id === at.after);
-  const l = lines[i];
+  const id = "after" in at ? at.after : at.before;
+  const l = lines.find((x) => x.id === id);
   if (!l || l.type !== "activity") return null;
   const day = dayOfLine(lines, l.id, from);
   if (!day) return null;
-  const end = toM(l.end ?? l.time) ;
-  const way = lines[i + 1]?.type === "move" ? Number(/(\d+)\s*min/.exec((lines[i + 1] as { text: string }).text)?.[1] ?? 0) : 0;
-  return { day, start: fromM(Math.min(23 * 60 + 50, Math.ceil((end + way) / 5) * 5)) };
+  return "after" in at ? { day, after: id } : { day, before: id };
+}
+
+/** A drop (task 21): the target, the one move op, then the days read again. A refusal comes back with the card's sentence and
+ *  nothing is read; a drop on the card itself or on no target does nothing (null). */
+export async function moveByDrop(o: { lines: ApiLine[]; from: string; dragged: string; at: DropAt;
+  post: (path: string, body: unknown) => Promise<{ warning?: string } | unknown>; refetch: () => Promise<unknown> }): Promise<{ ok: true; warning?: string } | { ok: false; say: string } | null> {
+  const ref = "onto" in o.at ? o.at.onto : "after" in o.at ? o.at.after : o.at.before;
+  if (ref === o.dragged) return null;
+  const t = dropTarget(o.lines, o.from, o.at);
+  if (!t) return null;
+  try {
+    const r = (await o.post(`activities/${encodeURIComponent(o.dragged)}/at`, t)) as { warning?: string } | undefined;
+    await o.refetch();
+    return r?.warning ? { ok: true, warning: r.warning } : { ok: true };
+  } catch (e) {
+    return { ok: false, say: (e as { body?: { say?: string } })?.body?.say || (e as Error)?.message || "That move did not work." };
+  }
+}
+
+/** The editor's end while its start changes (task 21): it keeps the length until the person touches the end. */
+export function followEnd(was: { start: string; end: string }, start: string, endTouched: boolean): string {
+  if (endTouched) return was.end;
+  return fromM(Math.min(23 * 60 + 50, toM(start) + (toM(was.end) - toM(was.start))));
 }
 
 /** The card's time editor (task 19): its own day and times, and the stop's days to pick from; none for a line that is not a placed thing. */

@@ -200,6 +200,13 @@ export function formatMoney(amount: number, currency: string): string {
   const n = Math.round(amount).toLocaleString(cur === "INR" ? "en-IN" : "en-GB");
   return CURRENCY[cur] ? `${CURRENCY[cur]}${n}` : `${n} ${cur}`;
 }
+/** A long multi-operator name on the option's left column (task 21): the first operator and how many more ("MÁV +2"), never
+ *  broken inside a word; the full name goes in the title attribute. */
+export function operatorShort(name: string): { text: string; full: string } {
+  const parts = name.split(/\s*(?:\/|\+|,|&)\s*/).map((x) => x.trim()).filter(Boolean);
+  return { text: parts.length > 1 ? `${parts[0]} +${parts.length - 1}` : name.trim(), full: name.trim() };
+}
+
 /** The person's currency from the app's settings (`currency`, an ISO code): INR unless set. */
 export const personCurrency = (settings?: Record<string, unknown> | null): string => {
   const c = settings?.currency;
@@ -210,24 +217,33 @@ const SYMBOL_CODE: Record<string, string> = { "€": "EUR", "$": "USD", "£": "G
 export function namePrice(name: string | null | undefined): { currency: string | null; amount: number } | null {
   const m = /·\s*(?:([€$£₹])\s?|([A-Z]{3})\s)?(\d[\d,.]*)(?:\s?([A-Z]{3}))?\s*$/.exec(name ?? "");
   if (!m) return null;
+  // Only a real currency's code: "KLM 1401", "ICE 123" or "39 AMS" is a service or a station, never a price (task 21).
+  const code = [m[2], m[4]].find((c) => c && CODES.has(c));
+  if ((m[2] && !CODES.has(m[2])) || (m[4] && !CODES.has(m[4]))) return null;
   const amount = Number(m[3].replace(/,/g, ""));
   if (!Number.isFinite(amount)) return null;
-  return { currency: m[1] ? SYMBOL_CODE[m[1]] : m[2] ?? m[4] ?? null, amount };
+  return { currency: m[1] ? SYMBOL_CODE[m[1]] : code ?? null, amount };
 }
 const CODES = new Set(["EUR", "USD", "GBP", "INR", "CZK", "HUF", "CHF", "PLN", "SEK", "NOK", "DKK", "AED", "THB", "JPY", "SGD", "AUD", "CAD"]);
 const WORD_CODE: Record<string, string> = { euro: "EUR", euros: "EUR", dollar: "USD", dollars: "USD", pound: "GBP", pounds: "GBP", rupee: "INR", rupees: "INR", rs: "INR" };
-/** A currency an option's text names anywhere: a sign ("€"), an ISO code ("EUR"), or a word ("euros", "Rs"); null when none. */
+/** The one currency an option's text names outside its bracketed notes: a sign ("€"), a real ISO code ("EUR"), or a word
+ *  ("euros", "Rs"); null when it names none or several (a "$30" bag fee in a note is not the fare's currency). */
 export function textCurrency(text: string | null | undefined): string | null {
-  const t = text ?? "";
-  const sign = /[€$£₹]/.exec(t)?.[0];
-  if (sign) return SYMBOL_CODE[sign];
-  for (const w of t.split(/[^A-Za-z]+/)) { if (CODES.has(w)) return w; const c = WORD_CODE[w.toLowerCase()]; if (c) return c; }
-  return null;
+  const t = (text ?? "").replace(/\([^()]*\)/g, " ");
+  const found = new Set<string>();
+  for (const sgn of t.match(/[€$£₹]/g) ?? []) found.add(SYMBOL_CODE[sgn]);
+  for (const w of t.split(/[^A-Za-z]+/)) { if (CODES.has(w)) found.add(w); const c = WORD_CODE[w.toLowerCase()]; if (c) found.add(c); }
+  return found.size === 1 ? [...found][0] : null;
 }
 /** The currency a price shows in: the offer's, else the option's, else the one its name's trailing price shows ("· €95"), else any
  *  its text names; with none of those, the person's (the agent prices in it; coordinator's ruling: never a bare number). */
-const currencyOf = (x: { currency?: string }, o?: { currency?: string; name?: string | null }, person = "INR"): string =>
-  x.currency ?? o?.currency ?? namePrice(o?.name)?.currency ?? textCurrency(o?.name) ?? person;
+const currencyOf = (x: { currency?: string; price_total?: number }, o?: { currency?: string; name?: string | null }, person = "INR"): string => {
+  if (x.currency ?? o?.currency) return (x.currency ?? o?.currency)!;
+  // The name's trailing price says the currency only when it is this amount (task 21).
+  const np = namePrice(o?.name);
+  if (np?.currency && x.price_total != null && Math.round(np.amount) === Math.round(x.price_total)) return np.currency;
+  return textCurrency(o?.name?.replace(/\s*·[^·]*$/, np ? "" : "$&")) ?? person;
+};
 function money(x: { price_total: number; currency?: string }, o?: { currency?: string; name?: string | null }, person = "INR"): string {
   return formatMoney(x.price_total, currencyOf(x, o, person));
 }

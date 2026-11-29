@@ -1,11 +1,11 @@
-import { useEffect, useState, type DragEvent } from "react";
+import { useEffect, useRef, useState, type DragEvent } from "react";
 import { Button, Empty, ErrorCard, Page, Skeleton, kitFetch, useApp, useChat, useToast } from "../flock/ui";
 import { dMon } from "../../server/format";
 import { useApi } from "./shared";
 import { BookCard } from "./BookCard";
 import { AskButton } from "./WaitButton";
 import { askKey } from "./wait";
-import { bookAside, choiceLabel, cityTabs, cityTitleCard, clashOf, dayCards, dayGroups, dropTarget, ideaActions, slotWindow, stopDays, timeEditor, type ApiLine, type DayCard, type Idea } from "./days-model";
+import { bookAside, choiceLabel, cityTabs, cityTitleCard, clashOf, dayCards, dayGroups, followEnd, moveByDrop, ideaActions, type DropAt, slotWindow, stopDays, timeEditor, type ApiLine, type DayCard, type Idea } from "./days-model";
 import { CardImage, TripCard } from "./TripCard";
 import { photoSrc } from "./photo";
 import { DayMap } from "./DayMap";
@@ -78,7 +78,7 @@ function TimeEditor({ init, onSave, onCancel, refusal }: { init: NonNullable<Ret
         <select className="tp-select" aria-label="Day" value={day} onChange={(e) => setDay(e.target.value)}>
           {init.days.map((d) => <option key={d.day} value={d.day}>{d.label}</option>)}
         </select>
-        <input className="tp-select tp-time-input" type="time" aria-label="Start" value={start} step={300} onChange={(e) => setStart(e.target.value)} />
+        <input className="tp-select tp-time-input" type="time" aria-label="Start" value={start} step={300} onChange={(e) => { const v = e.target.value; setEnd(followEnd({ start, end }, v, endTouched)); setStart(v); }} />
         <span className="tp-detail">to</span>
         <input className="tp-select tp-time-input" type="time" aria-label="End" value={end} step={300} onChange={(e) => { setEnd(e.target.value); setEndTouched(true); }} />
       </div>
@@ -91,7 +91,6 @@ function TimeEditor({ init, onSave, onCancel, refusal }: { init: NonNullable<Ret
   );
 }
 
-const dragZoneOk = (dragging: string | null) => !!dragging;
 /** Drag a card to another time on a desktop only (a mouse or trackpad); a phone edits the time instead. */
 const canDrag = () => typeof matchMedia === "function" && matchMedia("(pointer: fine)").matches;
 
@@ -111,6 +110,9 @@ function CityTimeline({ stopId, view, pickView }: { stopId: string; view: "list"
   /** The card being dragged, and the drop place under the pointer. */
   const [dragging, setDragging] = useState<string | null>(null);
   const [over, setOver] = useState<string | null>(null);
+  // Task 21: the dragged card is read from a ref (the drop handlers are attached all the time, never inserted mid-drag), and its
+  // state is set after dragstart returns: changing the page inside dragstart makes Chrome end the drag at once, so nothing moved.
+  const dragRef = useRef<string | null>(null);
   if (loading && !data) return <Skeleton />;
   if (error && !data) return <ErrorCard message={error} onRetry={refetch} />;
   if (!data) return null;
@@ -139,17 +141,30 @@ function CityTimeline({ stopId, view, pickView }: { stopId: string; view: "list"
       await refetch();
     } catch (e) { setRefused({ id, say: sayOf(e) }); }
   };
-  const dropOn = (at: { onto: string } | { after: string }) => {
-    const id = dragging;
+  const dropOn = async (at: DropAt) => {
+    const id = dragRef.current;
+    dragRef.current = null;
     setDragging(null); setOver(null);
-    const t = id ? dropTarget(lines, stop.from, at) : null;
-    if (id && t) void moveTo(id, t);
+    if (!id) return;
+    const r = await moveByDrop({ lines, from: stop.from, dragged: id, at, refetch,
+      post: (path, body) => kitFetch(path, { method: "POST", body: JSON.stringify(body) }) });
+    if (!r) return;
+    if (!r.ok) { setRefused({ id, say: r.say }); return; }
+    setRefused(null);
+    if (r.warning) toast.show({ message: r.warning, tone: "warning" });
   };
-  const dropZone = (key: string, at: { onto: string } | { after: string }) => ({
-    onDragOver: (e: DragEvent) => { if (!dragging) return; e.preventDefault(); if (over !== key) setOver(key); },
+  const dropZone = (key: string, at: DropAt) => ({
+    onDragOver: (e: DragEvent) => { if (!dragRef.current) return; e.preventDefault(); e.dataTransfer.dropEffect = "move"; if (over !== key) setOver(key); },
     onDragLeave: () => { if (over === key) setOver(null); },
-    onDrop: (e: DragEvent) => { e.preventDefault(); dropOn(at); },
+    onDrop: (e: DragEvent) => { e.preventDefault(); void dropOn(at); },
   });
+  const startDrag = (e: DragEvent, id: string) => {
+    e.dataTransfer.setData("text/plain", id);
+    e.dataTransfer.effectAllowed = "move";
+    dragRef.current = id;
+    setTimeout(() => { setDragging(id); setRefused(null); }, 0);
+  };
+  const endDrag = () => { dragRef.current = null; setDragging(null); setOver(null); };
   /** A map pin clicked: the list, scrolled to that place's card. */
   const showInList = (id: string) => {
     pickView("list");
@@ -216,19 +231,20 @@ function CityTimeline({ stopId, view, pickView }: { stopId: string; view: "list"
         </div>
       </div>
       {view === "map" ? <DayMap where={where} stay={stop.stay ?? null} lines={lines} onPick={showInList} /> : (
-        <section className="tp-days" aria-label={`${where} days`}>
+        <section className={`tp-days${dragging ? " tp-days-dragging" : ""}`} aria-label={`${where} days`}>
           {dayGroups(lines).map((d) => (
             <div key={d.id} className="tp-day">
               {d.title ? <h3 className="tp-day-title">{d.title}{d.caption ? <span className="tp-day-cap">, {d.caption}</span> : null}</h3> : null}
-              {dayCards(d.lines).map((c) => {
+              {dayCards(d.lines).map((c, k, all) => {
                 const placed = c.kind === "activity" || c.kind === "suggestion";
+                const firstPlaced = placed && all.findIndex((x) => x.kind === "activity" || x.kind === "suggestion") === k;
                 const drag = placed && canDrag();
                 const ed = editing === c.id ? timeEditor(lines, c.id, stop.from, stop.to) : null;
                 return (
                   <div key={c.id} className="tp-day-slot">
                     <div className={`tp-day-row tp-day-${c.kind}${dragging === c.id ? " tp-dragging" : ""}${over === `onto:${c.id}` ? " tp-drop-on" : ""}`} data-card={c.id}
-                      {...(drag && { draggable: true, onDragStart: (e: DragEvent) => { e.dataTransfer.setData("text/plain", c.id); e.dataTransfer.effectAllowed = "move"; setDragging(c.id); setRefused(null); }, onDragEnd: () => { setDragging(null); setOver(null); } })}
-                      {...(c.kind === "free" && dragZoneOk(dragging) && dropZone(`onto:${c.id}`, { onto: c.id }))}>
+                      {...(drag && { draggable: true, onDragStart: (e: DragEvent) => startDrag(e, c.id), onDragEnd: endDrag })}
+                      {...(c.kind === "free" && dropZone(`onto:${c.id}`, { onto: c.id }))}>
                       <span className="tp-day-time">{c.time.split(" → ")[0]}</span>
                       {c.kind === "travel" ? <div className="tp-day-line">{c.title}</div> : (
                         <TripCard size="day" dashed={c.kind !== "activity"} image={c.image} title={c.title}
@@ -241,8 +257,10 @@ function CityTimeline({ stopId, view, pickView }: { stopId: string; view: "list"
                         </TripCard>
                       )}
                     </div>
-                    {/* While a card is dragged: a drop line after every other placed card (starts when it ends plus the way). */}
-                    {dragging && placed && dragging !== c.id ? <div className={`tp-drop${over === `after:${c.id}` ? " tp-drop-on" : ""}`} aria-hidden="true" {...dropZone(`after:${c.id}`, { after: c.id })} /> : null}
+                    {/* Drop places before a day's first card and after every placed card: always there (no layout shift when a drag
+                        starts), overlaid between the rows, live only while a card is dragged. */}
+                    {placed && firstPlaced ? <div className={`tp-drop tp-drop-before${over === `before:${c.id}` ? " tp-drop-on" : ""}`} aria-hidden="true" {...dropZone(`before:${c.id}`, { before: c.id })} /> : null}
+                    {placed ? <div className={`tp-drop tp-drop-after${over === `after:${c.id}` ? " tp-drop-on" : ""}`} aria-hidden="true" {...dropZone(`after:${c.id}`, { after: c.id })} /> : null}
                   </div>
                 );
               })}

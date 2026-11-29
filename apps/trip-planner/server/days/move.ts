@@ -18,8 +18,10 @@ export interface AtInput {
   /** The leg in's arrival and the leg out's departure, HH:MM, when known. */ arriveAt?: string | null; departAt?: string | null;
 }
 
-const way = (x: { lat?: number | null; lng?: number | null }, y: { lat?: number | null; lng?: number | null }) =>
+/** The way between two things in minutes (the days' travel lines' estimate); 0 when either has no point. */
+export const travelMinutes = (x: { lat?: number | null; lng?: number | null }, y: { lat?: number | null; lng?: number | null }) =>
   x.lat != null && x.lng != null && y.lat != null && y.lng != null ? travelLine({ lat: x.lat, lng: x.lng }, { lat: y.lat, lng: y.lng }).minutes : 0;
+const way = travelMinutes;
 
 /** Whether the thing fits at {day, start, end}; when not, the plain sentence its card shows. */
 export function checkAt(o: AtInput): { ok: true } | { ok: false; say: string } {

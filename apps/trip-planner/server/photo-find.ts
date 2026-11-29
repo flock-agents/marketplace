@@ -13,25 +13,27 @@ const TIMEOUT_MS = 6000;
 const PARALLEL = 3;
 
 /** What a looked-up photo must be of: the thing's name, and its city (its words may appear in the article's title too). */
-export interface PhotoSubject { name: string; city?: string }
+export interface PhotoSubject { name: string; city?: string; /** A city's own photo: its search's top hit is the place however it is titled or spelled ("Kochi, Kerala", "Alappuzha"). */ kind?: "city" }
 
 const STOP_WORDS = new Set(["the", "a", "an", "of", "and", "in", "at", "on", "with", "for", "to", "de", "la", "le", "du", "des", "het", "van", "von", "der", "die", "das"]);
 /** A text's significant words: lower case, accents and possessives gone, a plural "s" dropped. */
 const sigWords = (t: string) => t.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/['’]s\b/g, "")
   .split(/[^\p{L}\p{N}]+/u).filter((w) => w && !STOP_WORDS.has(w)).map((w) => (w.length > 3 && w.endsWith("s") ? w.slice(0, -1) : w));
 /** An image file whose name says disaster, never a thing to do's picture. */
-const GRIM = new Set(["crash", "wreck", "wreckage", "disaster", "accident", "war", "protest", "riot", "explosion", "bomb", "bombing", "attack", "massacre", "fire", "flood", "debri", "ruin", "funeral", "battle", "earthquake"]);
-/** A page about a person (a portrait is never a place's picture): its short description says born, a lifespan or a person's line. */
-const PERSON = /\bborn\b|\(\s*\d{3,4}\s*[–-]\s*\d{3,4}\s*\)|\b(actor|actress|cyclist|footballer|singer|politician|player|musician|writer|painter|athlete|rapper|businessman|businesswoman|journalist|poet|composer|diarist|presenter|model)\b/i;
+// Only words that say a disaster on their own (task 21: "war memorial" or a "fire show" is a fine picture of a place).
+const GRIM = new Set(["crash", "wreck", "wreckage", "disaster", "accident", "explosion", "riot", "protest", "bombing", "massacre", "debri", "earthquake", "funeral"]);
+/** A page about a person (a portrait is never a place's picture): its short description says born, or gives a lifespan. */
+const PERSON = /\bborn\b|\(\s*(?:c\.\s*)?\d{3,4}\s*[–-]\s*\d{3,4}\s*\)/i;
 
 /** True when the article found is of the thing: most of its title's significant words are in the name (or its city), its lead
  *  image's file is not a disaster's, and the page is not a person's (task 19: a cyclist for a bike tour, a crash for a flight
  *  simulator). */
 export function photoFits(subject: PhotoSubject, hit: { title?: string; file?: string; description?: string }): boolean {
-  const title = sigWords((hit.title ?? "").replace(/\s*\([^()]*\)\s*/g, " "));
+  // A disambiguation in brackets and a region after a comma ("Kochi, Kerala") are not the name.
+  const title = sigWords((hit.title ?? "").replace(/\s*\([^()]*\)\s*/g, " ").replace(/,.*$/, ""));
   if (!title.length) return false;
   const have = new Set(sigWords(`${subject.name} ${subject.city ?? ""}`));
-  if (title.filter((w) => have.has(w)).length / title.length <= 0.5) return false;
+  if (subject.kind !== "city" && title.filter((w) => have.has(w)).length / title.length <= 0.5) return false;
   if (sigWords(hit.file ?? "").some((w) => GRIM.has(w))) return false;
   return !(hit.description && PERSON.test(hit.description));
 }
@@ -66,7 +68,7 @@ function rowsToLook(kit: Kit, pick: (r: { photo: string | null; photo_by?: strin
   const rows = kit.db.select().from(route_rows).all() as { id: string; type: string; place: string | null; photo: string | null; photo_by?: string | null }[];
   const city = new Map(rows.filter((r) => r.type === "stop").map((r) => [r.id, r.place ?? ""]));
   const out: Want[] = [];
-  for (const r of rows) if (r.type === "stop" && pick(r) && r.place?.trim()) out.push({ table: "route_rows", id: r.id, queries: [r.place], subject: { name: r.place } });
+  for (const r of rows) if (r.type === "stop" && pick(r) && r.place?.trim()) out.push({ table: "route_rows", id: r.id, queries: [r.place], subject: { name: r.place, kind: "city" } });
   const acts = kit.db.select().from(activities).all() as { id: string; name: string; status: string; photo: string | null; photo_by?: string | null; stop_id: string | null }[];
   for (const a of acts) {
     if (!pick(a) || a.status === "rejected" || !a.name?.trim()) continue;

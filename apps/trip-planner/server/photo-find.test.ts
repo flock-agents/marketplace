@@ -10,7 +10,7 @@ import { SETTINGS, PRIVATE_TABLES, SERVER_COLUMNS } from "./db/constants";
 import { agentOps } from "./agentOps";
 import { routeRoutes } from "./route/routes";
 import { activities } from "./search/schema";
-import { findPhoto, fillPhotos, revalidatePhotos } from "./photo-find";
+import { findPhoto, fillPhotos, revalidatePhotos, photoFits } from "./photo-find";
 
 // The article found is named as asked (a good match), unless a test says otherwise.
 const page = (src?: string, title = "x") => new Response(JSON.stringify({ query: { pages: [src ? { title, thumbnail: { source: src } } : { title }] } }), { status: 200 });
@@ -147,5 +147,25 @@ describe("task 19: a looked-up photo must be of the thing itself", () => {
     asked.length = 0;
     expect(await revalidatePhotos(kit, f)).toBe(0);
     expect(asked).toEqual([]);
+  });
+});
+
+describe("task 21 (review I1): the photo check keeps good photos", () => {
+  const fits = (subject: any, hit: any) => photoFits(subject, hit);
+  it("a city keeps its article however it is titled or spelled", () => {
+    expect(fits({ name: "Kochi", kind: "city" }, { title: "Kochi, Kerala", file: "Kochi_skyline.jpg", description: "City in Kerala, India" })).toBe(true);
+    expect(fits({ name: "Portland", kind: "city" }, { title: "Portland, Oregon", file: "Portland_skyline.jpg" })).toBe(true);
+    expect(fits({ name: "Alleppey", kind: "city" }, { title: "Alappuzha", file: "Alleppey_backwaters.jpg" })).toBe(true);
+    expect(fits({ name: "Bengaluru", kind: "city" }, { title: "Bangalore", file: "Bangalore_Vidhana_Soudha.jpg" })).toBe(true);
+  });
+  it("a thing's title with a region after a comma still matches; specific denylist words only", () => {
+    expect(fits({ name: "Old Town Square", city: "Prague" }, { title: "Old Town Square", file: "Prague_war_memorial.jpg" })).toBe(true);
+    expect(fits({ name: "Charles Bridge at sunset", city: "Prague" }, { title: "Charles Bridge", file: "Charles_Bridge_fire_show.jpg" })).toBe(true);
+    expect(fits({ name: "Fort Kochi beach", city: "Kochi" }, { title: "Fort Kochi, Kerala", file: "Fort_Kochi_beach.jpg" })).toBe(true);
+    expect(fits({ name: "Old Town Square", city: "Prague" }, { title: "Old Town Square", file: "Square_riot_2010.jpg" })).toBe(false);
+  });
+  it("a person only when the description says born or gives a lifespan", () => {
+    expect(fits({ name: "Kerala Blasters stadium", city: "Kochi" }, { title: "Kerala Blasters stadium", file: "Stadium.jpg", description: "Home of a football player's club" })).toBe(true);
+    expect(fits({ name: "Anne Frank House", city: "Amsterdam" }, { title: "Anne Frank", file: "Anne.jpg", description: "Diarist (1929–1945)" })).toBe(false);
   });
 });

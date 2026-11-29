@@ -603,7 +603,9 @@ describe("task 18 fix round 1 (I1): the currency an option's own name shows", ()
   });
   it("ruling: an old option with no currency anywhere shows the person's currency; a currency word anywhere in its text wins", () => {
     expect(card({ name: "Eurostar ER9328", offers: [{ site: "eurostar", price_total: 17099 }] }).price).toBe("₹17,099");
-    expect(card({ name: "Eurostar ER9328 (fare in euros)", offers: [{ site: "eurostar", price_total: 95 }] }).price).toBe("€95");
+    expect(card({ name: "Eurostar ER9328, fare in euros", offers: [{ site: "eurostar", price_total: 95 }] }).price).toBe("€95");
+    // Task 21 (N1): a currency inside a bracketed note is not the fare's.
+    expect(card({ name: "Eurostar ER9328 (fare in euros)", offers: [{ site: "eurostar", price_total: 95 }] }).price).toBe("₹95");
     expect(card({ name: "KLM KL1401 AMS→CDG", offers: [{ site: "klm", price_total: 17099 }] }).price).toBe("₹17,099");
   });
   it("a bare number in the name goes when the shown price is in the person's currency (the agent prices in it)", () => {
@@ -636,5 +638,32 @@ describe("task 19: a chosen leg's card names the option short", () => {
     const rows: ViewRow[] = [r({ id: "a", type: "start", place: "Amsterdam" }), r({ id: "l", type: "leg", status: "book", chosen_id: "k", mode: "fly", depart_at: "2026-06-11T06:55", arrive_at: "2026-06-11T08:10" }), r({ id: "p", type: "stop", place: "Paris", nights: 2 })];
     const k: VO = { id: "k", kind: "flight", name: "KLM KL1401 AMS→CDG 06:55", offers: [{ site: "klm.com", price_total: 26251, currency: "INR" }], trip: { depart_at: "2026-06-11T06:55", arrive_at: "2026-06-11T08:10", number: "KL1401", carrier: "KLM" }, for_dates: null, stale: false };
     expect(timelineItems(rows, {}, { l: [k] }).find((i) => i.id === "l")!.card.subtitle).toBe("KLM KL1401 · 06:55 → 08:10");
+  });
+});
+
+import { operatorShort } from "../src/pages/route-model";
+describe("task 21 (review N1): only real currencies are read off a name", () => {
+  const rows: ViewRow[] = [r({ id: "a", type: "start", place: "Amsterdam" }), r({ id: "l", type: "leg", status: "options" }), r({ id: "p", type: "stop", place: "Paris", nights: 2 })];
+  const price = (name: string, total = 17099) => timelineItems(rows, {}, { l: [{ id: "x", kind: "flight", name, offers: [{ site: "s", price_total: total }], trip: null, for_dates: null, stale: false } as VO] }, 2, "INR").find((i) => i.id === "l")!.options![0].price;
+  it("the reviewer's four: an operator or station code, or a $ inside a note, is not the price's currency", () => {
+    expect(price("AMS → CDG · KLM 1401")).toBe("₹17,099");
+    expect(price("Eurostar · ICE 123")).toBe("₹17,099");
+    expect(price("Flixbus 22:15 · 39 AMS")).toBe("₹17,099");
+    expect(price("Lufthansa via Munich (bag $30)")).toBe("₹17,099");
+  });
+  it("a trailing price counts only when it is the shown amount; a real code or sign outside a note still counts", () => {
+    expect(price("Eurostar ER9328 · €95", 95)).toBe("€95");
+    expect(price("Eurostar ER9328 · €95", 17099)).toBe("₹17,099");
+    expect(price("Eurostar ER9328 · 95 EUR", 95)).toBe("€95");
+    expect(price("Eurostar fare in CHF", 95)).toBe("CHF95".replace("CHF95", "95 CHF"));
+  });
+});
+
+describe("task 21: a long operator name never breaks inside a word", () => {
+  it("several operators show the first and how many more; one shows whole", () => {
+    expect(operatorShort("MÁV/ČD/ÖBB")).toEqual({ text: "MÁV +2", full: "MÁV/ČD/ÖBB" });
+    expect(operatorShort("KLM + Air France")).toEqual({ text: "KLM +1", full: "KLM + Air France" });
+    expect(operatorShort("RegioJet")).toEqual({ text: "RegioJet", full: "RegioJet" });
+    expect(operatorShort("Deutsche Bahn")).toEqual({ text: "Deutsche Bahn", full: "Deutsche Bahn" });
   });
 });

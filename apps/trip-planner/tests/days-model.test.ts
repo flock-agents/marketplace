@@ -211,11 +211,11 @@ describe("task 19: moving a card to another time", () => {
     expect(dayOfLine(lines, "rijks", "2026-10-28")).toBe("2026-10-30");
     expect(dayOfLine(lines, "nope", "2026-10-28")).toBeNull();
   });
-  it("drop targets: onto a free time starts at its start; after a card starts when it ends plus the way after it (to 5 min)", () => {
+  it("drop targets: onto a free time starts at its start; after or before a card names the card (task 21: the server times it)", () => {
     expect(dropTarget(lines, "2026-10-28", { onto: "s1" })).toEqual({ day: "2026-10-29", start: "18:00" });
     expect(dropTarget(lines, "2026-10-28", { onto: "s0" })).toEqual({ day: "2026-10-28", start: "15:20" });
-    expect(dropTarget(lines, "2026-10-28", { after: "nemo" })).toEqual({ day: "2026-10-29", start: "14:15" });
-    expect(dropTarget(lines, "2026-10-28", { after: "rijks" })).toEqual({ day: "2026-10-30", start: "12:00" });
+    expect(dropTarget(lines, "2026-10-28", { after: "nemo" })).toEqual({ day: "2026-10-29", after: "nemo" });
+    expect(dropTarget(lines, "2026-10-28", { before: "rijks" })).toEqual({ day: "2026-10-30", before: "rijks" });
     expect(dropTarget(lines, "2026-10-28", { onto: "nemo" })).toBeNull();
   });
   it("the editor opens on the card's own day and times, with the stop's days to pick from", () => {
@@ -227,5 +227,56 @@ describe("task 19: moving a card to another time", () => {
   it("a moved ticket's note shows on its card", () => {
     const c = dayCards([{ type: "activity", id: "t", time: "15:00", end: "16:00", title: "Parliament", state: "set", booked: "2 tickets", ticket_note: "Your ticket is for Thu 29 Oct 10:00." } as ApiLine])[0];
     expect(c).toMatchObject({ ticketNote: "Your ticket is for Thu 29 Oct 10:00." });
+  });
+});
+
+import { moveByDrop, followEnd } from "../src/pages/days-model";
+describe("task 21: a drop moves the card (drop → op → read again)", () => {
+  const lines: ApiLine[] = [
+    { type: "day", id: "d1", title: "Thu 29 Oct" },
+    { type: "activity", id: "nemo", time: "12:00", end: "14:00", title: "NEMO", state: "set" },
+    { type: "slot", id: "s1", time: "18:00", text: "Free evening" },
+  ];
+  const stub = (answer: "ok" | "refuse" | "warn") => {
+    const calls: { path: string; body: unknown }[] = [];
+    let reads = 0;
+    const post = async (path: string, body: unknown) => {
+      calls.push({ path, body });
+      if (answer === "refuse") throw Object.assign(new Error("409"), { body: { ok: false, say: "Clashes with NEMO 12:00–14:00." } });
+      return answer === "warn" ? { ok: true, warning: "Your ticket is for Thu 29 Oct 10:00." } : { ok: true };
+    };
+    return { calls, post, refetch: async () => { reads++; }, reads: () => reads };
+  };
+  it("onto a free time: posts its day and start, then reads the days again", async () => {
+    const s = stub("ok");
+    expect(await moveByDrop({ lines, from: "2026-10-29", dragged: "vp", at: { onto: "s1" }, post: s.post, refetch: s.refetch })).toEqual({ ok: true });
+    expect(s.calls).toEqual([{ path: "activities/vp/at", body: { day: "2026-10-29", start: "18:00" } }]);
+    expect(s.reads()).toBe(1);
+  });
+  it("after or before a card: the server works out the time from the card", async () => {
+    const s = stub("ok");
+    await moveByDrop({ lines, from: "2026-10-29", dragged: "vp", at: { after: "nemo" }, post: s.post, refetch: s.refetch });
+    await moveByDrop({ lines, from: "2026-10-29", dragged: "vp", at: { before: "nemo" }, post: s.post, refetch: s.refetch });
+    expect(s.calls.map((c) => c.body)).toEqual([{ day: "2026-10-29", after: "nemo" }, { day: "2026-10-29", before: "nemo" }]);
+  });
+  it("a refusal comes back with the sentence for the card, and nothing is read", async () => {
+    const s = stub("refuse");
+    expect(await moveByDrop({ lines, from: "2026-10-29", dragged: "vp", at: { onto: "s1" }, post: s.post, refetch: s.refetch })).toEqual({ ok: false, say: "Clashes with NEMO 12:00–14:00." });
+    expect(s.reads()).toBe(0);
+  });
+  it("a ticket warning is passed on; a drop on itself or nowhere does nothing", async () => {
+    const s = stub("warn");
+    expect(await moveByDrop({ lines, from: "2026-10-29", dragged: "vp", at: { onto: "s1" }, post: s.post, refetch: s.refetch })).toEqual({ ok: true, warning: "Your ticket is for Thu 29 Oct 10:00." });
+    expect(await moveByDrop({ lines, from: "2026-10-29", dragged: "nemo", at: { after: "nemo" }, post: s.post, refetch: s.refetch })).toBeNull();
+    expect(await moveByDrop({ lines, from: "2026-10-29", dragged: "vp", at: { onto: "nemo" }, post: s.post, refetch: s.refetch })).toBeNull();
+    expect(s.calls).toHaveLength(1);
+  });
+});
+
+describe("task 21 (M5): the editor's end follows its start", () => {
+  it("keeps the length while the end is untouched; a touched end stays", () => {
+    expect(followEnd({ start: "10:00", end: "11:30" }, "12:15", false)).toBe("13:45");
+    expect(followEnd({ start: "10:00", end: "11:30" }, "12:15", true)).toBe("11:30");
+    expect(followEnd({ start: "22:00", end: "23:30" }, "23:00", false)).toBe("23:50");
   });
 });
