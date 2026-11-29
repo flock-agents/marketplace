@@ -107,10 +107,11 @@ describe("nightsBar", () => {
 describe("sellerPicks", () => {
   it("cheapest first, with the price words", () => {
     const o = { offers: [{ site: "kiwi", price_total: 12400 }, { site: "ryanair", price_total: 11600 }] };
-    expect(sellerPicks(o)).toEqual([{ seller: "ryanair", price: "₹11,600" }, { seller: "kiwi", price: "₹12,400" }]);
+    // Fix round 1 (I1): no currency anywhere is the bare number, never a guessed ₹.
+    expect(sellerPicks(o)).toEqual([{ seller: "ryanair", price: "11,600" }, { seller: "kiwi", price: "12,400" }]);
   });
-  it("task 18: a price with no currency is in the person's currency (the agent is asked for it); an offer's or the option's own currency gives its own symbol", () => {
-    expect(sellerPicks({ offers: [{ site: "kiwi", price_total: 1200 }] }, "EUR")).toEqual([{ seller: "kiwi", price: "€1,200" }]);
+  it("task 18: an offer's, the option's or the option name's currency gives its own symbol", () => {
+    expect(sellerPicks({ name: "Eurostar ER9328 · €95", offers: [{ site: "eurostar", price_total: 95 }] })).toEqual([{ seller: "eurostar", price: "€95" }]);
     expect(sellerPicks({ offers: [{ site: "kiwi", price_total: 58, currency: "EUR" }] })).toEqual([{ seller: "kiwi", price: "€58" }]);
     expect(sellerPicks({ currency: "EUR", offers: [{ site: "kiwi", price_total: 1200 }] })).toEqual([{ seller: "kiwi", price: "€1,200" }]);
     expect(sellerPicks({ offers: [{ site: "irctc", price_total: 4200, currency: "INR" }] })).toEqual([{ seller: "irctc", price: "₹4,200" }]);
@@ -380,22 +381,22 @@ describe("an option's long agent title is split (task 16 fix 3)", () => {
       .toEqual({ title: "Eurostar ER9310", note: "Fare estimated, not yet on sale for this date." });
     expect(splitOptionName("Air France AF1341 AMS→CDG nonstop 10:50 · 33,989", { ...ams, fromCode: "AMS", toCode: "CDG", depart: "2026-06-11T10:50", price: 33989 })).toEqual({ title: "Air France AF1341", note: "" });
     expect(splitOptionName("Air France AF1341 AMS→CDG nonstop 10:50 · 33,989", { ...ams, depart: "2026-06-11T10:50", price: 33989 })).toEqual({ title: "Air France AF1341 AMS→CDG", note: "" });
-    expect(splitOptionName("Eurostar (Thalys) ER9328/9428 Amsterdam Centraal→Paris Nord 13:10 · €95", { ...ams, depart: "2026-06-11T13:10", price: 95 })).toEqual({ title: "Eurostar ER9328/9428", note: "" });
+    expect(splitOptionName("Eurostar (Thalys) ER9328/9428 Amsterdam Centraal→Paris Nord 13:10 · €95", { ...ams, depart: "2026-06-11T13:10", price: 95, currency: "EUR" })).toEqual({ title: "Eurostar ER9328/9428", note: "" });
     expect(splitOptionName("RegioJet 1041", ams)).toEqual({ title: "RegioJet 1041", note: "" });
     expect(splitOptionName("IndiGo 6E 6125")).toEqual({ title: "IndiGo 6E 6125", note: "" });
     expect(splitOptionName("FlixBus Amsterdam Sloterdijk → Paris Bercy 22:15 · 39", { ...ams, depart: "2026-06-11T22:15", price: 39 })).toEqual({ title: "FlixBus", note: "" });
-    expect(splitOptionName("Night bus via Brussels 22:15 · €39", { depart: "2026-06-11T22:15", price: 39 })).toEqual({ title: "Night bus via Brussels", note: "" });
+    expect(splitOptionName("Night bus via Brussels 22:15 · €39", { depart: "2026-06-11T22:15", price: 39, currency: "EUR" })).toEqual({ title: "Night bus via Brussels", note: "" });
   });
   it("never drops information (reviewer's cases): connections, every aside, numbers that are dates or stops, words after the number", () => {
-    expect(splitOptionName("KLM KL1223 + Air France AF1341 via CDG 06:00 · €210", { depart: "2026-06-11T06:00", price: 210 }))
+    expect(splitOptionName("KLM KL1223 + Air France AF1341 via CDG 06:00 · €210", { depart: "2026-06-11T06:00", price: 210, currency: "EUR" }))
       .toEqual({ title: "KLM KL1223 + Air France AF1341 via CDG", note: "" });
     expect(splitOptionName("Intercity IC 9235 + TGV 9876 Amsterdam→Paris 08:00", { ...ams, depart: "2026-06-11T08:00" }))
       .toEqual({ title: "Intercity IC 9235 + TGV 9876", note: "" });
     expect(splitOptionName("Eurostar ER9310 (estimated) · 24,000", { price: 24000 })).toEqual({ title: "Eurostar ER9310", note: "Estimated." });
     expect(splitOptionName("Air France 11 Jun AMS→CDG", { ...ams, fromCode: "AMS", toCode: "CDG", depart: "2026-06-11T10:50" })).toEqual({ title: "Air France", note: "" });
     expect(splitOptionName("Air France 12 Jun AMS→CDG", { ...ams, fromCode: "AMS", toCode: "CDG", depart: "2026-06-11T10:50" })).toEqual({ title: "Air France 12 Jun", note: "" });
-    expect(splitOptionName("Flight 2 stops via Dubai · ₹33,000", { stops: 2, price: 33000 })).toEqual({ title: "Flight via Dubai", note: "" });
-    expect(splitOptionName("Flight 2 stops via Dubai · ₹33,000", { stops: 1, price: 33000 })).toEqual({ title: "Flight 2 stops via Dubai", note: "" });
+    expect(splitOptionName("Flight 2 stops via Dubai · ₹33,000", { stops: 2, price: 33000, currency: "INR" })).toEqual({ title: "Flight via Dubai", note: "" });
+    expect(splitOptionName("Flight 2 stops via Dubai · ₹33,000", { stops: 1, price: 33000, currency: "INR" })).toEqual({ title: "Flight 2 stops via Dubai", note: "" });
     expect(splitOptionName("Nightjet NJ 40421 sleeper (couchette 6-berth)")).toEqual({ title: "Nightjet NJ 40421 sleeper", note: "Couchette 6-berth." });
   });
   it("a piece that is not exactly what the card shows stays", () => {
@@ -415,12 +416,12 @@ describe("an option's long agent title is split (task 16 fix 3)", () => {
     expect(splitOptionName(null)).toEqual({ title: "Option", note: "" });
     expect(splitOptionName("  ")).toEqual({ title: "Option", note: "" });
   });
-  it("the option card keeps its note (task 18: no nights line, price in rupees)", () => {
+  it("the option card keeps its note (task 18: no nights line; no currency anywhere, the bare price)", () => {
     const opt: VO = { id: "e", kind: "train", name: "Eurostar (Thalys) ER9310 Amsterdam Centraal→Paris Nord 06:10 (fare estimated, not yet on sale for this date) · 24,000",
       offers: [{ site: "eurostar", price_total: 24000 }], trip: { depart_at: "2026-06-11T06:10", arrive_at: "2026-06-11T09:35", duration_min: 205, stops: 0 }, for_dates: "2026-06-11", stale: false, chips: ["Paris keeps 2 nights"], chip_kinds: ["nights"] };
     const rows: ViewRow[] = [r({ id: "a", type: "start", place: "Amsterdam" }), r({ id: "l", type: "leg", status: "options" }), r({ id: "p", type: "stop", place: "Paris", nights: 2, status: "later" })];
     const c = timelineItems(rows, { p: { from: "2026-06-11", to: "2026-06-13", nights: 2 } }, { l: [opt] }).find((i) => i.id === "l")!.options![0];
-    expect(c).toMatchObject({ title: "06:10 → 09:35", price: "₹24,000", subtitle: "Eurostar ER9310", description: "Fare estimated, not yet on sale for this date.",
+    expect(c).toMatchObject({ title: "06:10 → 09:35", price: "24,000", subtitle: "Eurostar ER9310", description: "Fare estimated, not yet on sale for this date.",
       leg: { operator: "Eurostar", number: "ER9310", duration: "3h 25m", via: "Direct" } });
   });
   it("stops read as 1 stop / 2 stops", () => {
@@ -491,16 +492,16 @@ describe("task 18: prices in the person's currency", () => {
     expect(priceText("₹2,650", "INR")).toBe("₹2,650");
     expect(priceText("Free", "INR")).toBe("Free");
   });
-  it("a leg's chosen price on its card is in rupees (\"13h 55m · ₹76,834\"); an option in euros keeps its €", () => {
+  it("a leg's chosen price on its card is in its currency (\"13h 55m · ₹76,834\"); an option in euros keeps its €", () => {
     const rows: ViewRow[] = [r({ id: "a", type: "start", place: "Bangalore" }), r({ id: "l", type: "leg", status: "book", chosen_id: "f", mode: "fly", depart_at: "2026-06-02T02:10", arrive_at: "2026-06-02T12:35" }), r({ id: "s", type: "stop", place: "Budapest", nights: 3 })];
-    const f: VO = { id: "f", kind: "flight", name: "Lufthansa via Munich", offers: [{ site: "lufthansa.com", price_total: 76834 }], trip: { depart_at: "2026-06-02T02:10", arrive_at: "2026-06-02T12:35", duration_min: 835, stops: 1 }, for_dates: null, stale: false };
+    const f: VO = { id: "f", kind: "flight", name: "Lufthansa via Munich", offers: [{ site: "lufthansa.com", price_total: 76834, currency: "INR" }], trip: { depart_at: "2026-06-02T02:10", arrive_at: "2026-06-02T12:35", duration_min: 835, stops: 1 }, for_dates: null, stale: false };
     expect(timelineItems(rows, {}, { l: [f] }, 2, "INR").find((i) => i.id === "l")!.card.description).toBe("13h 55m · ₹76,834");
     const eur = { ...f, offers: [{ site: "lufthansa.com", price_total: 768, currency: "EUR" }] };
     expect(timelineItems(rows, {}, { l: [eur] }, 2, "INR").find((i) => i.id === "l")!.card.description).toBe("13h 55m · €768");
   });
-  it("a stay option's price is in rupees at the right", () => {
+  it("a stay option's price is at the right, in its currency", () => {
     const rows: ViewRow[] = [r({ id: "a", type: "start", place: "A" }), r({ id: "s", type: "stop", place: "Paris", nights: 2, status: "options" }), r({ id: "z", type: "end", place: "A" })];
-    const h: VO = { id: "h", kind: "stay", name: "Hotel Lutetia", offers: [{ site: "booking.com", price_total: 117099 }], trip: null, for_dates: null, stale: false };
+    const h: VO = { id: "h", kind: "stay", name: "Hotel Lutetia", offers: [{ site: "booking.com", price_total: 117099, currency: "INR" }], trip: null, for_dates: null, stale: false };
     expect(timelineItems(rows, {}, { s: [h] }).find((i) => i.id === "s")!.options![0]).toMatchObject({ title: "Hotel Lutetia", price: "₹1,17,099" });
   });
 });
@@ -531,10 +532,14 @@ describe("task 18: a leg option reads like a flight list", () => {
       .toMatchObject({ operator: "Eurostar", number: "ER9310", depart: { time: "06:10", code: "" }, arrive: { time: "09:35", code: "", plusDays: 0 } });
   });
   it("operatorOf: the agent's carrier and number first, else read off the name", () => {
-    expect(operatorOf("KLM KL 1409", null)).toEqual({ operator: "KLM", number: "KL 1409" });
-    expect(operatorOf("RegioJet 1041", null)).toEqual({ operator: "RegioJet", number: "1041" });
-    expect(operatorOf("Night bus", null)).toEqual({ operator: "", number: "" });
-    expect(operatorOf("x", { carrier: "Air India", number: "AI 101" })).toEqual({ operator: "Air India", number: "AI 101" });
+    expect(operatorOf("KLM KL 1409", null)).toEqual({ operator: "KLM", number: "KL 1409", sure: true });
+    expect(operatorOf("RegioJet 1041", null)).toEqual({ operator: "RegioJet", number: "1041", sure: true });
+    expect(operatorOf("Night bus", null)).toEqual({ operator: "", number: "", sure: false });
+    expect(operatorOf("x", { carrier: "Air India", number: "AI 101" })).toEqual({ operator: "Air India", number: "AI 101", sure: true });
+    // Fix round 1 (M1): a time or a date is never a service number.
+    expect(operatorOf("Night bus 22:15", null)).toEqual({ operator: "", number: "", sure: false });
+    expect(operatorOf("Night bus via Brussels 22:15", null)).toEqual({ operator: "", number: "", sure: false });
+    expect(operatorOf("FlixBus 11/06 N712", null)).toEqual({ operator: "FlixBus", number: "N712", sure: true });
   });
 });
 
@@ -573,5 +578,42 @@ describe("task 18: the person's currency setting", () => {
     expect(personCurrency({ currency: "" })).toBe("INR");
     expect(personCurrency({ currency: "eur" })).toBe("EUR");
     expect(personCurrency({ currency: "rupees" })).toBe("INR");
+  });
+});
+
+describe("task 18 fix round 1 (I1): the currency an option's own name shows", () => {
+  const rows: ViewRow[] = [r({ id: "a", type: "start", place: "Amsterdam" }), r({ id: "l", type: "leg", status: "options" }), r({ id: "p", type: "stop", place: "Paris", nights: 2 })];
+  const card = (o: Partial<VO>) => timelineItems(rows, {}, { l: [{ id: "e", kind: "train", name: null, offers: [], trip: { depart_at: "2026-06-11T13:10", arrive_at: "2026-06-11T16:35", duration_min: 205, stops: 0 }, for_dates: null, stale: false, ...o } as VO] }, 2, "INR").find((i) => i.id === "l")!.options![0];
+  it("the reviewer's Eurostar: no offer currency, the name ends \"· €95\": shows €95, the matching piece goes from the name", () => {
+    const c = card({ name: "Eurostar ER9328 Amsterdam Centraal→Paris Nord 13:10 · €95", offers: [{ site: "eurostar", price_total: 95 }] });
+    expect(c.price).toBe("€95");
+    expect(c.description).toBe("");
+  });
+  it("\"95 EUR\" and \"₹24,000\" are read the same way", () => {
+    expect(card({ name: "Eurostar ER9328 · 95 EUR", offers: [{ site: "eurostar", price_total: 95 }] }).price).toBe("€95");
+    expect(card({ name: "Vande Bharat 22439 · ₹24,000", offers: [{ site: "irctc", price_total: 24000 }] }).price).toBe("₹24,000");
+  });
+  it("a name's price in another currency than the one shown stays in the description", () => {
+    const c = card({ name: "Eurostar ER9328 · €95", offers: [{ site: "eurostar", price_total: 95, currency: "INR" }] });
+    expect(c.price).toBe("₹95");
+    expect(c.description).toContain("€95");
+  });
+  it("no currency anywhere: the bare number, never a guessed ₹", () => {
+    expect(card({ name: "Eurostar ER9328", offers: [{ site: "eurostar", price_total: 24000 }] }).price).toBe("24,000");
+  });
+  it("a bare number in the name goes when the shown price is in the person's currency (the agent prices in it)", () => {
+    const c = card({ name: "Eurostar ER9328 · 24,000", offers: [{ site: "eurostar", price_total: 24000, currency: "INR" }] });
+    expect(c.price).toBe("₹24,000");
+    expect(c.description).toBe("");
+  });
+});
+
+describe("task 18 fix round 1 (M3): a thing to do's ticket text", () => {
+  it("only a bare number gets the person's currency; a number with any currency word stays as written", () => {
+    expect(priceText("500", "INR")).toBe("₹500");
+    expect(priceText("36 euros", "INR")).toBe("36 euros");
+    expect(priceText("EUR 36", "INR")).toBe("EUR 36");
+    expect(priceText("Rs 500", "INR")).toBe("Rs 500");
+    expect(priceText("36 EUR", "INR")).toBe("36 EUR");
   });
 });

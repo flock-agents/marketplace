@@ -16,7 +16,7 @@ export function CardImage({ image, icon, className }: { image?: string | null; i
   const [failed, setFailed] = useState<string | null>(null);
   const show = image && failed !== image;
   return (
-    <span className={`tp-card-img${className ? ` ${className}` : ""}`} aria-hidden="true">
+    <span className={`tp-card-img${className ? ` ${className}` : ""}`} aria-hidden="true" data-photo={show ? "" : undefined}>
       {show ? <img src={image} alt="" loading="lazy" onError={() => setFailed(image)} /> : icon ?? null}
     </span>
   );

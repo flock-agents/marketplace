@@ -5,7 +5,7 @@ import { stopDates, tripSpan, currentDates } from "./nights";
 import { setRoute, changeRoute, routeView, changesSince, logChange } from "./ops";
 import { nextStatus } from "./state";
 import { operatorOf } from "./operator";
-import { logoFor, type OperatorLogos } from "../operator-logos";
+import { logoFor, logoKeyFor, type OperatorLogos } from "../operator-logos";
 import { heldSpan, heldText, settleHeld } from "./held";
 import { consequences, optionChips, optionChipKinds, needsConfirm, type Booked, type Consequence } from "./deps";
 import type { RouteMode, RouteRow, RowEvent, RowStatus } from "./types";
@@ -174,15 +174,19 @@ export function routeRoutes(hono: Hono<any>, kit: Kit, deps: RouteDeps = {}) {
   const spansNow = (rows: RouteRow[]) => { const { from, to } = tripSpan(rows); return from && to ? stopDates(rows, from, to) : {}; };
 
   hono.get("/api/route", async (c) => {
-    if (deps.photos) await deps.photos();
+    // The city photos and the operator logos are waited for together (each bounded), not one after the other.
+    {
+      const pre = rowsNow();
+      const legs = Object.entries(rowOptions(kit, pre)).filter(([id]) => pre.find((r) => r.id === id)?.type === "leg").flatMap(([, list]) => list);
+      const keys = legs.map((o) => logoKeyFor(o, operatorOf(o.name, o.trip))).filter((k): k is string => !!k);
+      await Promise.all([deps.photos?.(), keys.length ? deps.logos?.soon(keys) : undefined]);
+    }
     const rows = rowsNow();
     const { from, to } = tripSpan(rows);
     const options = rowOptions(kit, rows);
-    // Each leg option's operator logo: an airline's from its code, a train's or bus's looked up once per operator (bounded wait).
+    // Each leg option's operator logo, as checked above: an airline's from its code, a train's or bus's from its operator's name.
     const legOpts = Object.entries(options).filter(([id]) => rows.find((r) => r.id === id)?.type === "leg").flatMap(([, list]) => list);
-    const ops = legOpts.map((o) => operatorOf(o.name, o.trip).operator);
-    if (deps.logos) await deps.logos.soon(ops.filter((n, i) => n && !(legOpts[i].kind === "flight" && logoFor(legOpts[i], "", undefined))));
-    legOpts.forEach((o, i) => { (o as Option & { logo?: string | null }).logo = logoFor(o, ops[i], deps.logos); });
+    legOpts.forEach((o) => { (o as Option & { logo?: string | null }).logo = logoFor(o, operatorOf(o.name, o.trip), deps.logos); });
     if (from && to) {
       const booked = bookedItems(kit, rows);
       for (const [rowId, list] of Object.entries(options)) {

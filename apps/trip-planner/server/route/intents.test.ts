@@ -563,7 +563,9 @@ describe("task 18: options carry their operator's logo", () => {
   it("a flight's from its IATA code; a train's from the operator lookup; none when unknown", async () => {
     const t = await boot();
     const hono = new Hono();
-    const logos = { get: (n: string) => (n === "RegioJet" ? "https://upload.wikimedia.org/rj.png" : undefined), soon: async () => {} };
+    const asked: string[] = [];
+    const logos = { get: (k: string) => (k === "op:RegioJet" ? "https://upload.wikimedia.org/rj.png" : k === "iata:KL" ? "https://pics.avs.io/200/200/KL.png" : undefined),
+      soon: async (keys: string[]) => { asked.push(...keys); } };
     routeRoutes(hono, t.kit, { logos, now: () => t.clock.now });
     const fly = { kind: "flight", name: "KLM KL 1401", offer: { url: "https://www.klm.com/x", price_total: 26251, site: "klm" },
       trip: { number: "KL 1401", carrier: "KLM", from: "AMS", to: "CDG", depart_at: "2026-10-28T06:55", arrive_at: "2026-10-28T08:10", stops: 0, duration_min: 75 } };
@@ -571,5 +573,17 @@ describe("task 18: options carry their operator's logo", () => {
     const opts = ((await (await hono.request("/api/route")).json()) as any).options[t.legs[0].id] as { name: string; logo: string | null }[];
     expect(opts.find((o) => o.name.startsWith("KLM"))!.logo).toBe("https://pics.avs.io/200/200/KL.png");
     expect(opts.find((o) => o.name.startsWith("RJ"))!.logo).toBe("https://upload.wikimedia.org/rj.png");
+    expect(asked).toEqual(expect.arrayContaining(["iata:KL", "op:RegioJet"]));
+  });
+  it("fix round 1 (M4): a generic name with no carrier or service number is never looked up", async () => {
+    const t = await boot();
+    const hono = new Hono();
+    const asked: string[] = [];
+    routeRoutes(hono, t.kit, { logos: { get: () => undefined, soon: async (keys: string[]) => { asked.push(...keys); } }, now: () => t.clock.now });
+    const bus = { kind: "train", name: "Night bus via Brussels 22:15", offer: { url: "https://x.example/b", price_total: 40, site: "x" } };
+    await t.ops.add_candidates({ row_id: t.legs[0].id, for_dates: "2026-10-28", items: [bus] }, t.ctx);
+    const opts = ((await (await hono.request("/api/route")).json()) as any).options[t.legs[0].id];
+    expect(opts[0].logo).toBeNull();
+    expect(asked).toEqual([]);
   });
 });
