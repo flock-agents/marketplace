@@ -10,7 +10,7 @@ import { countriesSoon, tripNameRoutes, tripTitleOf } from "../trip-name";
 import { logoFor, logoKeyFor, type OperatorLogos } from "../operator-logos";
 import { heldSpan, heldText, settleHeld, holdsBooking, nothingToBook } from "./held";
 import { gatherLikes, searchRow, pickOptions, findKeyOf, setFinder, NO_SEARCH, NO_SEARCH_CODES, type Finder, type LegFind, type Likes, type LikesDeps, type RowFound, type SearchCall, type StayFind } from "./find";
-import { TELL_PERSON_INTENT } from "../search/shortlist";
+import { sayLine, type ChatSay } from "../chat-say";
 import { setupStatus } from "../setup/status";
 import { consequences, optionChips, optionChipKinds, needsConfirm, type Booked, type Consequence } from "./deps";
 import type { RouteMode, RouteRow, RowEvent, RowStatus } from "./types";
@@ -43,6 +43,8 @@ export interface RouteDeps {
   model?: SearchDeps["model"];
   /** The family calendar push, run after a change to a booked row. */
   push?: PushDeps;
+  /** platform.chat.say (Flock Task 12): the app's own line in its chat; the group's lines go there. */
+  say?: ChatSay;
   /** platform.search (Flock Task 8), for find's flights and stays; none on an older Flock (the agent's job looks instead). */
   search?: SearchCall;
   /** platform.household.get and platform.memory.search: what find gathers of the family's likes. */
@@ -346,11 +348,8 @@ export function routeRoutes(hono: Hono<any>, kit: Kit, deps: RouteDeps = {}) {
     recordAsk(kit, SETUP_FIND, { ...f, said: true }, now());
     const legs = withOptions.filter((r) => r.type === "leg").length, stays = withOptions.length - legs;
     const parts = [legs ? `${legs} ${legs === 1 ? "journey" : "journeys"}` : "", stays ? `${stays} ${stays === 1 ? "stay" : "stays"}` : ""].filter(Boolean).join(" and ");
-    const text = `Options for ${parts} are on the trip now.`;
-    try {
-      const r = (await deps.intent?.(TELL_PERSON_INTENT, { text })) as any;
-      if (r && r.ok === false) console.error("[route] telling the group failed:", r.reason ?? r);
-    } catch (e) { console.error("[route] telling the group failed:", e); }
+    // In the app's own chat (its group) with chat.say; the tell-person intent only when that is missing or refused (Task 13).
+    await sayLine({ say: deps.say, intent: deps.intent }, `Options for ${parts} are on the trip now.`);
   };
 
   /** The job for a row the app cannot search itself: find-options for a leg, find-stays for a stay (no search on this Flock). */

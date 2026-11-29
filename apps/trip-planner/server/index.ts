@@ -54,15 +54,17 @@ void revalidatePhotos(kit).then((n) => { if (n) console.log(`[trip-planner] re-c
 const logos = operatorLogos(join(kit.ctx.dataDir, "cache", "operators.json"));
 // find's own search (platform.search, Flock Task 8): read at each call, so an older Flock without it answers "no search" and the
 // row goes to the agent's job; and what it gathers of the family's likes (household facts, a short memory search).
-const platform = flock.platform as unknown as { search?: (kind: string, body: unknown) => Promise<unknown>; household?: { get(): Promise<unknown> }; memory: { search(q: string, o: unknown): Promise<unknown> } };
+const platform = flock.platform as unknown as { search?: (kind: string, body: unknown) => Promise<unknown>; household?: { get(): Promise<unknown> }; memory: { search(q: string, o: unknown): Promise<unknown> }; chat?: { say?: (text: string) => Promise<unknown> } };
+// The group's lines: the app's own line in its chat (platform.chat.say, SDK 0.8.0), read at each call; undefined on an older SDK.
+const say = typeof platform.chat?.say === "function" ? (text: string) => platform.chat!.say!(text) : undefined;
 routeRoutes(flock.hono, kit, {
-  photos, logos, country: (q) => geo.country!(q), intent: searchDeps.intent, now: searchDeps.now, model: searchDeps.model, push,
+  photos, logos, country: (q) => geo.country!(q), intent: searchDeps.intent, now: searchDeps.now, model: searchDeps.model, push, say,
   search: async (kind, body) => (typeof platform.search === "function" ? platform.search(kind, body) : { ok: false, code: "no_search", message: "this Flock has no search for apps" }),
   household: async () => (platform.household ? platform.household.get() : { ok: false, reason: "no household" }),
   memory: (q, o) => platform.memory.search(q, o),
 });
 // Booking changes from the family's email (Flock's receive call, booking_changed): cancellations, moves and new bookings, in code.
-receiveRoutes(flock.hono, kit, { intent: searchDeps.intent, push });
+receiveRoutes(flock.hono, kit, { intent: searchDeps.intent, push, say });
 daysRoutes(flock.hono, kit, { photos, intent: searchDeps.intent, geocode: searchDeps.geocode, push });
 // The trip's own setup (agentInterface.setup): status, and the person's yes or skip.
 setupRoutes(flock.hono, kit, { model: searchDeps.model, now: searchDeps.now });

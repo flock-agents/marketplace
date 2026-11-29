@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.7.1
+
+- **The group's lines reach the group** (Task 13; found live in the sims). The setup's "Options for … are on the trip now." and `booking_changed`'s cancel, "now leaves" and "on the trip now" lines are said in the app's own chat with `platform.chat.say` (Flock Task 12, SDK 0.8.0): the exact line, no model call, plain on WhatsApp. The tell-person intent had run in its own session and only became an owner notification. It is now the fallback when chat.say is missing (an older SDK) or answers not ok, logged.
+- The manifest declares `"chat": { "say": true, "placement": "side" }` (the chat panel's placement is kept beside it). The once and one-line-per-push guards are as before.
+
 ## 0.7.0
 
 Needs Flock's receive call (Task 10: `receives` in the installed package's manifest); an older Flock never calls it.

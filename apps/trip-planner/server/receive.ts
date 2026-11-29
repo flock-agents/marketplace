@@ -19,11 +19,11 @@ import { samePlace } from "./route/place-names";
 import { linkBooking } from "./route/link";
 import { finderOf } from "./route/find";
 import { pushAfterChange, type PushDeps } from "./calendar-push";
-import { TELL_PERSON_INTENT } from "./search/shortlist";
+import { sayLine, type ChatSay } from "./chat-say";
 import { dMon } from "./format";
 import type { RouteRow } from "./route/types";
 
-export type ReceiveDeps = { intent?: (name: string, payload: Record<string, unknown>) => Promise<unknown>; push?: PushDeps };
+export type ReceiveDeps = { intent?: (name: string, payload: Record<string, unknown>) => Promise<unknown>; push?: PushDeps; say?: ChatSay };
 
 /** An item as the Family Calendar's import_events gets it (the receive contract §3). */
 export type ImportItem = {
@@ -335,12 +335,8 @@ export function receiveRoutes(hono: Hono<any>, kit: Kit, deps: ReceiveDeps = {})
       }
     }
     // One plain line per push, only when something on the trip changed.
-    if (lines.length && deps.intent) {
-      try {
-        const r = (await deps.intent(TELL_PERSON_INTENT, { text: lines.join(" ") })) as any;
-        if (r && r.ok === false) console.error("[receive] telling the group failed:", r.reason ?? r);
-      } catch (e) { console.error("[receive] telling the group failed:", e); }
-    }
+    // In the app's own chat (its group) with chat.say; the tell-person intent only when that is missing or refused (Task 13).
+    if (lines.length) await sayLine({ say: deps.say, intent: deps.intent }, lines.join(" "));
     return c.json({ taken, ignored });
   });
 }
