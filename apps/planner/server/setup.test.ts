@@ -2487,6 +2487,9 @@ describe("spec 2026-11-29: the cook, people's names, dislikes and each question'
     expect(sameNameSpelt("Ankita", "Ankit")).toBe(true);
     expect(sameNameSpelt("Ekam", "Ankita")).toBe(false);
     expect(sameNameSpelt("Shiva", "Shreya")).toBe(false);
+    const ppl = [{ name: "Agastya", group: "child", nicknames: [] }, { name: "Ankita", group: "adult", nicknames: [] }];
+    expect(personOf("Agasti", ppl)).toBe("Agastya");
+    expect(personOf("Ekam", ppl)).toBeNull();
   });
   it("B6: words saying someone does not like a food", () => {
     expect(saysDislike("On some days when he doesn't like what we have made for adults (like upma)")).toBe(true);

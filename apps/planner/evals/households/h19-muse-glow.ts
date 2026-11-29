@@ -9,7 +9,8 @@
 // oats for two; the father's plain paratha in place of roti.
 import { dish, items, kindPart, linked, mains, SCHOOL, tpl, WEEK, type Household } from "../lib/truth";
 
-const DAD = "Dad";
+/** His father, "my dad" in every reply (the run's waitlist said "parents"; no name was said: one is given here). */
+const DAD = "Raghavan";
 const DOSA = kindPart("Dosa", { dish: "Plain dosa", words: "dosa" });
 const PONGAL = kindPart("Khichdi", { sub: "Pongal", dish: "Ven pongal", words: "pongal" });
 const RASAM = kindPart("Rice curry", { sub: "Rasam", dish: "Tomato rasam", words: "rasam" });
@@ -45,7 +46,7 @@ export const h19: Household = {
   household: {
     "household.speaker": "Shiva Shankar",
     "household.people": [{ name: "Shiva Shankar", relation: "self", group: "adult" }, { name: "Ankita", relation: "wife", group: "adult" },
-      { name: "Agastya", relation: "son", age: 6, group: "child" }, { name: DAD, relation: "father", group: "elder" }],
+      { name: "Agastya", relation: "son", age: 6, group: "child" }, { name: DAD, relation: "father", group: "elder", nicknames: [{ name: "Dad", by: "Shiva Shankar" }] }],
     "household.children": ["Agastya"], "household.elders": [DAD],
     // The waitlist's "Cook" ticked: no name, days or times sent.
     "household.help": [{ role: "cook", days: "daily" }],
@@ -68,7 +69,7 @@ export const h19: Household = {
       // School days only: a plain paratha rolled with the lunch's dry sabzi.
       { name: "Agastya's lunch box", kind: "custom", usual_people: ["Agastya"], days: SCHOOL, replaces: "Lunch", match: /lunch ?box|tiffin/i },
       { name: "Agastya's dinner", kind: "addon", addon_of: "Dinner", usual_people: ["Agastya"], days: ["Sun"], match: /agastya.*dinner|oats/i },
-      { name: "Dad's dinner", kind: "addon", addon_of: "Dinner", usual_people: [DAD], days: ["Sun"], match: /dad.*dinner/i },
+      { name: "Dad's dinner", kind: "addon", addon_of: "Dinner", usual_people: [DAD], days: ["Sun"], match: /dad|raghavan/i },
     ],
     // Ankita at the office does not eat lunch; Agastya has his school box. Shiva carries the home lunch, Dad eats at home.
     away: [{ person: "Ankita", slots: ["Lunch"], days: SCHOOL }, { person: "Agastya", slots: ["Lunch"], days: SCHOOL }],

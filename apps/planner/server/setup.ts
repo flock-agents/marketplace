@@ -844,7 +844,11 @@ export function personOf(word: string, people: HPerson[]): string | null {
   const nick = people.filter((p) => p.nicknames.some((n) => same(n, w)));
   if (nick.length === 1) return nick[0].name;
   const first = people.filter((p) => same(p.name.split(/\s+/)[0], w) || same(w.split(/\s+/)[0], p.name));
-  return first.length === 1 ? first[0].name : null;
+  if (first.length === 1) return first[0].name;
+  if (first.length > 1) return null;
+  // Another spelling of one name, as a voice transcript writes it ("Agasti" for Agastya): the one person it can be.
+  const spelt = people.filter((p) => [p.name, ...p.nicknames].some((n) => sameNameSpelt(n, w)));
+  return spelt.length === 1 ? spelt[0].name : null;
 }
 
 /** A slot name as written resolved to one of `slots`: the same name, else the one slot a word of it names alone ("tiffin" is
