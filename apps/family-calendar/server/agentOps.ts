@@ -74,8 +74,8 @@ export const FIELDS_SECTION = ["## Operations and their fields (exactly these; n
   "- trip_offer_events { offer_id } (read only)",
   "- trip_offers {} (read only: the offers the family was asked about, with their offer_id)",
   "- status { person? } (the setup: this turn's instruction, { done, focus })",
-  "- school_updates { channels?: [whatsapp | app | email], app?, app_url?, words?, check_time?: HH:MM } (the setup: how the school sends updates, and when a school app is read each day)",
-  "- setup_answered { item: updates | school_app | activities, skipped? } (the setup: a question answered with nothing more to save, or left)"].join("\n");
+  "- school_updates { channels?: [whatsapp | app | email], app?, app_url?, words?, check_time?: HH:MM, whatsapp_for?: school | activities | both } (the setup: how the school sends updates, and when a school app is read each day)",
+  "- setup_answered { item: updates | school_app | whatsapp | email | activities, skipped? } (the setup: a question answered with nothing more to save, or left)"].join("\n");
 
 /** The operation names, for the manifest test: every declared operation has a handler. */
 export const OPERATION_NAMES = Object.keys(FIELDS);

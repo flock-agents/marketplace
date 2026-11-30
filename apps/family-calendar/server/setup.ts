@@ -5,18 +5,22 @@
 //      own "Kids' school" job: its plan builds the skill that reads the site and one routine a day at that time on the calendar's
 //      agent, which also posts one short summary of what is new in the family group (NOTHING_NEW when nothing is), and sends
 //      the site's sign-in link as soon as it needs it. The routine writes through import_events under one source and the
-//      site's own refs, so a re-read updates. WhatsApp and email get one line from school_updates' answer on how each
-//      reaches the calendar, and no step of their own;
-//   3. classes and activities outside school, whose, the day and the time: add_events, weekly, nudged an hour before.
+//      site's own refs, so a re-read updates;
+//   3. WhatsApp named: "Shall I connect your WhatsApp now, so I can read the … groups?" (the groups as they said: school,
+//      activities or both); a yes is the existing connect (whatsapp_groups connect, through their Personal Assistant);
+//   4. email named: "Shall I connect your Gmail now?"; a yes is Flock's connect_email, the same private Gmail path;
+//   5. classes and activities outside school, whose, the day and the time: add_events, weekly, nudged an hour before.
 // The kids' names and ages come from the household facts (the sign-up page): never asked. Kept in fc_meta "setup".
 import { getMeta, setMeta, type Cal, type OpError } from "./calendar";
 
 export const CHANNELS = ["whatsapp", "app", "email"] as const;
 type Channel = (typeof CHANNELS)[number];
-export const ITEMS = ["updates", "school_app", "activities"] as const;
+export const ITEMS = ["updates", "school_app", "whatsapp", "email", "activities"] as const;
 type Item = (typeof ITEMS)[number];
 
-export const SCHOOL_UPDATES_FIELDS = ["channels", "app", "app_url", "words", "check_time"];
+export const SCHOOL_UPDATES_FIELDS = ["channels", "app", "app_url", "words", "check_time", "whatsapp_for"];
+export const WHATSAPP_FOR = ["school", "activities", "both"] as const;
+type WhatsAppFor = (typeof WHATSAPP_FOR)[number];
 export const SETUP_ANSWERED_FIELDS = ["item", "skipped"];
 
 export const HOW_QUESTION = "How does the school send updates: a WhatsApp group, a school app (which one?) or email?";
@@ -33,13 +37,12 @@ const cronAt = (t: string) => { const [h, m] = t.split(":").map(Number); return 
 
 export const ACTIVITIES_QUESTION = "Any classes or activities outside school, like swimming or music? Tell me whose, the day and the time.";
 
-/** What school_updates says to the family, in one line each, for the ways that need no step here. */
-const SAY: Partial<Record<Channel, string>> = {
-  whatsapp: "I can read the school's WhatsApp group too, once you link your WhatsApp with your Personal Assistant: just ask me any time.",
-  email: "School emails come onto the calendar from your own email through your Personal Assistant: if it isn't connected yet, send me \"Connect Gmail\".",
-};
+/** "Shall I connect your WhatsApp now, so I can read the … groups?", by what they said the groups are for; never assumed. */
+const GROUPS: Record<WhatsAppFor | "unsaid", string> = { school: "the school groups", activities: "the activity groups", both: "the school and activity groups", unsaid: "the groups you share with the family" };
+export const whatsappQuestion = (f?: WhatsAppFor) => `Shall I connect your WhatsApp now, so I can read ${GROUPS[f ?? "unsaid"]}?`;
+export const GMAIL_QUESTION = "Shall I connect your Gmail now?";
 
-type State = { channels?: Channel[]; app?: string; app_url?: string; words?: string; /** "HH:MM": when the school app is read each day. */ check_time?: string; answered: Partial<Record<Item, "answered" | "skipped">> };
+type State = { channels?: Channel[]; app?: string; app_url?: string; words?: string; /** "HH:MM": when the school app is read each day. */ check_time?: string; /** What they said the WhatsApp groups are for. */ whatsapp_for?: WhatsAppFor; answered: Partial<Record<Item, "answered" | "skipped">> };
 
 const refuse = (error: string): OpError => ({ error, code: "APP_REFUSED", status: 400 });
 const said = (v: unknown): v is string => typeof v === "string" && !!v.trim();
@@ -96,7 +99,7 @@ export async function setupStatus(cal: Cal): Promise<{ done: boolean; focus: str
   let step: string[];
   if (!s.answered.updates) {
     step = [`Ask now, word for word: "${HOW_QUESTION}" Several are fine.`,
-      "Save their reply with school_updates { channels: [whatsapp | app | email], app?: the school app's name, words: their reply }. They want to leave it: setup_answered { item: \"updates\", skipped: true }."];
+      "Save their reply with school_updates { channels: [whatsapp | app | email], app?: the school app's name, whatsapp_for?: school | activities | both (what they said the WhatsApp groups are for; leave it out when they didn't say), words: their reply }. They want to leave it: setup_answered { item: \"updates\", skipped: true }."];
   } else if (needsHandOff(s) && !s.check_time) {
     step = [`Ask now, word for word: "${CHECK_TIME_QUESTION}"`,
       `Save it with school_updates { check_time: "HH:MM" } (24-hour). A plain ok, or no time: check_time: "${DEFAULT_CHECK_TIME}". They'd rather not have the school app read: setup_answered { item: "school_app", skipped: true }.`];
@@ -104,6 +107,12 @@ export async function setupStatus(cal: Cal): Promise<{ done: boolean; focus: str
     step = [`They get school updates on ${s.app}. Hand it to the Flock Assistant now, which writes what reads it: delegate { agentId: "flock-helper", task } with this task, word for word:`,
       schoolAppBrief(s, kids),
       "Then setup_answered { item: \"school_app\" } then call status and ask its next question in the same message; the sign-in link comes from the Flock Assistant's plan. They'd rather not now: setup_answered { item: \"school_app\", skipped: true }."];
+  } else if (s.channels?.includes("whatsapp") && !s.answered.whatsapp) {
+    step = [`Ask now, word for word: "${whatsappQuestion(s.whatsapp_for)}"`,
+      "A yes: setup_answered { item: \"whatsapp\" }, then whatsapp_groups { action: \"connect\" }: their Personal Assistant sends them the link privately, and your turn ends with Flock's one line. No, or later: setup_answered { item: \"whatsapp\", skipped: true }, and say in one line that any time they can say \"connect WhatsApp\"; then call status and ask its next question in the same message."];
+  } else if (s.channels?.includes("email") && !s.answered.email) {
+    step = [`Ask now, word for word: "${GMAIL_QUESTION}"`,
+      "A yes: setup_answered { item: \"email\" }, then connect_email {}: their Personal Assistant sends them the sign-in privately, and your turn ends with Flock's one line. No, or later: setup_answered { item: \"email\", skipped: true }, and say in one line that any time they can say \"connect Gmail\"; then call status and ask its next question in the same message."];
   } else if (!s.answered.activities) {
     step = [`Ask now, word for word: "${ACTIVITIES_QUESTION}"`,
       "Put each on the calendar with add_events, all in one call: title, who (the kid's name), weekdays, start_time and end_time when said, and reminder: 60 (an hour before) unless they say otherwise. Then setup_answered { item: \"activities\" }; none, or they want to leave it: setup_answered { item: \"activities\" } (skipped: true when they leave it)."];
@@ -113,9 +122,9 @@ export async function setupStatus(cal: Cal): Promise<{ done: boolean; focus: str
   return { done: false, focus: [...head, ...step].join("\n") };
 }
 
-/** school_updates { channels?, app?, app_url?, words? }: how the school sends updates, as they said it. Answers { ok, saved, say? }:
- *  `say`, one line to send them now, word for word, for the ways that need no step of the setup. */
-export function schoolUpdates(cal: Cal, p: Record<string, unknown>): { ok: true; saved: string; say?: string } | OpError {
+/** school_updates { channels?, app?, app_url?, words?, check_time?, whatsapp_for? }: how the school sends updates, as they
+ *  said it. Answers { ok, saved }. WhatsApp and email are asked about as setup steps of their own, never told in passing. */
+export function schoolUpdates(cal: Cal, p: Record<string, unknown>): { ok: true; saved: string } | OpError {
   const s = readState(cal);
   let channels = s.channels;
   if (p.channels !== undefined) {
@@ -126,6 +135,7 @@ export function schoolUpdates(cal: Cal, p: Record<string, unknown>): { ok: true;
   if (!channels) return refuse("school_updates needs channels: the ways the school sends updates (whatsapp, app, email).");
   for (const f of ["app", "app_url", "words"] as const) if (p[f] !== undefined && p[f] !== null && !said(p[f])) return refuse(`${f} must be text.`);
   if (p.check_time !== undefined && (typeof p.check_time !== "string" || !HHMM.test(p.check_time.trim()))) return refuse("check_time must be the time of day as HH:MM, 24-hour (\"16:00\").");
+  if (p.whatsapp_for !== undefined && p.whatsapp_for !== null && !(WHATSAPP_FOR as readonly unknown[]).includes(p.whatsapp_for)) return refuse(`whatsapp_for must be one of ${WHATSAPP_FOR.join(", ")}: what they said the WhatsApp groups are for. Leave it out when they didn't say.`);
   const app = said(p.app) ? p.app.trim() : s.app;
   if (channels.includes("app") && !app) return refuse("A school app: say which one in app (its name, as they said it).");
   const next: State = {
@@ -133,13 +143,12 @@ export function schoolUpdates(cal: Cal, p: Record<string, unknown>): { ok: true;
     ...(said(p.app_url) ? { app_url: p.app_url.trim() } : {}),
     ...(said(p.words) ? { words: p.words.trim() } : {}),
     ...(typeof p.check_time === "string" ? { check_time: p.check_time.trim() } : {}),
+    ...(typeof p.whatsapp_for === "string" ? { whatsapp_for: p.whatsapp_for as WhatsAppFor } : {}),
     answered: { ...s.answered, updates: "answered" },
   };
   writeState(cal, next);
-  // A line only the first time a way is saved: a second call (the app's address) says nothing again.
-  const lines = channels.filter((c) => !s.channels?.includes(c)).map((c) => SAY[c]).filter(said);
   const saved = channels.map((c) => (c === "app" ? `the school app ${app}` : c === "whatsapp" ? "a WhatsApp group" : "email")).join(", ");
-  return { ok: true, saved: `School updates come by ${saved}.`, ...(lines.length ? { say: lines.join(" ") } : {}) };
+  return { ok: true, saved: `School updates come by ${saved}.` };
 }
 
 /** setup_answered { item, skipped? }: a setup question answered with nothing more to save, or left for now. */

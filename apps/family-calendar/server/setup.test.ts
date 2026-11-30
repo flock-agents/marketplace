@@ -150,16 +150,65 @@ describe("status: one question at a time", () => {
     expect((await k.op("status", {})).focus).toContain(ACTIVITIES);
   });
 
-  it("WhatsApp and email: no hand-off; the save says in one line how each reaches the calendar (the PA's WhatsApp, Connect Gmail)", async () => {
+  it("no passive line on save: school_updates says nothing about WhatsApp or Gmail (owner live run 6)", async () => {
     const k = await boot();
-    const r = await k.op("school_updates", { channels: ["whatsapp", "email"], words: "class group on WhatsApp, and emails" });
+    const r = await k.op("school_updates", { channels: ["whatsapp", "email"], whatsapp_for: "activities", words: "whatsapp is for activities, emails too" });
     expect(r.ok).toBe(true);
-    expect(r.say).toContain("WhatsApp");
-    expect(r.say).toContain("Personal Assistant");
-    expect(r.say).toContain("Connect Gmail");
+    expect(r.say).toBeUndefined();
+  });
+
+  it("the live run's order: the school app first (time, then hand-off), then it asks to connect WhatsApp for the activity groups", async () => {
+    const k = await boot();
+    await k.op("school_updates", { channels: ["whatsapp", "app"], app: "MyClassBoard", whatsapp_for: "activities", words: "whatsapp is for activities. app for school stuff" });
+    expect((await k.op("status", {})).focus).toContain(CHECK_TIME);
+    await k.op("school_updates", { check_time: "16:00" });
+    expect((await k.op("status", {})).focus).toContain("flock-helper");
+    await k.op("setup_answered", { item: "school_app" });
     const s = await k.op("status", {});
-    expect(s.focus).toContain(ACTIVITIES);
-    expect(s.focus).not.toContain("flock-helper");
+    expect(s.focus).toContain("\"Shall I connect your WhatsApp now, so I can read the activity groups?\"");
+    expect(s.focus).not.toContain("school groups");
+    // A yes: the setup records it first, then the existing connect (it ends the turn and goes to their Personal Assistant).
+    expect(s.focus).toContain("setup_answered { item: \"whatsapp\" }, then whatsapp_groups { action: \"connect\" }");
+    expect(s.focus).not.toContain(ACTIVITIES);
+    await k.op("setup_answered", { item: "whatsapp" });
+    expect((await k.op("status", {})).focus).toContain(ACTIVITIES);
+  });
+
+  it("the WhatsApp question follows what they said the groups are for: school, activities or both, never assumed", async () => {
+    const ask = async (whatsapp_for?: string) => {
+      const k = await boot();
+      await k.op("school_updates", { channels: ["whatsapp"], ...(whatsapp_for ? { whatsapp_for } : {}) });
+      return (await k.op("status", {})).focus as string;
+    };
+    expect(await ask("school")).toContain("so I can read the school groups?");
+    expect(await ask("both")).toContain("so I can read the school and activity groups?");
+    expect(await ask()).toContain("so I can read the groups you share with the family?");
+    const k = await boot();
+    expect(await k.op("school_updates", { channels: ["whatsapp"], whatsapp_for: "gym" })).toMatchObject({ code: "APP_REFUSED", status: 400 });
+  });
+
+  it("a no to WhatsApp is skipped, with one line on how to do it later; then email is asked the same way", async () => {
+    const k = await boot();
+    await k.op("school_updates", { channels: ["whatsapp", "email"], whatsapp_for: "school" });
+    const w = await k.op("status", {});
+    expect(w.focus).toContain("setup_answered { item: \"whatsapp\", skipped: true }");
+    expect(w.focus).toContain("\"connect WhatsApp\"");
+    await k.op("setup_answered", { item: "whatsapp", skipped: true });
+    const e = await k.op("status", {});
+    expect(e.focus).toContain("\"Shall I connect your Gmail now?\"");
+    expect(e.focus).toContain("setup_answered { item: \"email\" }, then connect_email {}");
+    expect(e.focus).toContain("\"connect Gmail\"");
+    expect(e.focus).not.toContain(ACTIVITIES);
+    await k.op("setup_answered", { item: "email" });
+    expect((await k.op("status", {})).focus).toContain(ACTIVITIES);
+  });
+
+  it("email alone: asked to connect Gmail, then activities", async () => {
+    const k = await boot();
+    await k.op("school_updates", { channels: ["email"] });
+    expect((await k.op("status", {})).focus).toContain("Shall I connect your Gmail now?");
+    await k.op("setup_answered", { item: "email", skipped: true });
+    expect((await k.op("status", {})).focus).toContain(ACTIVITIES);
   });
 
   it("refuses SMS and any other way, and a school app with no name", async () => {
@@ -177,6 +226,7 @@ describe("status: one question at a time", () => {
     const k = await boot({ now: () => new Date(2026, 10, 30, 10, 0) });
     k.tasks.setHousehold(KIDS);
     await k.op("school_updates", { channels: ["whatsapp"] });
+    await k.op("setup_answered", { item: "whatsapp", skipped: true });
     const s = await k.op("status", {});
     for (const w of ["add_events", "weekdays", "reminder: 60"]) expect(s.focus, w).toContain(w);
     const added = await k.op("add_events", { events: [{ title: "Swimming", who: "Agastya", weekdays: ["Tue"], start_time: "17:00", reminder: 60 }] });
@@ -200,7 +250,7 @@ describe("status: one question at a time", () => {
     const k = await boot();
     const r = await k.op("setup_answered", { item: "sign_in" });
     expect(r).toMatchObject({ code: "APP_REFUSED", status: 400 });
-    expect(r.error).toContain("updates, school_app, activities");
+    expect(r.error).toContain("updates, school_app, whatsapp, email, activities");
   });
 });
 
