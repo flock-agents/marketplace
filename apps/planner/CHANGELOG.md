@@ -1,5 +1,11 @@
 # Changelog
 
+## 4.5.0-exp.15
+
+- Experiment: changes to your usual week ("no tiffin tomorrow", "we eat out Saturday night", "guests for Sunday lunch", "Monday
+  mornings are a rush") are saved for just that meal, day and person, and the plan follows them there only. Someone's own
+  dish shows on the meal's line ("Dinner: Chapati, Palak dal. Kabir: curd rice") only on the days it comes.
+
 ## 4.5.0-exp.14
 
 - Experiment: visitors staying are always counted at the family's meals, and a child whose lunch is packed for school always

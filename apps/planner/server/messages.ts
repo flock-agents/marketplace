@@ -256,7 +256,10 @@ export function weekMessage(i: { monday: MealView[]; link: string; unmet?: strin
  *  mealAside: "Grandpa: two phulkas, no rice"), said after its dishes. */
 export type PlanMeal = { slot: string; skip: string | null; note: string | null; aside?: string | null;
   /** Who usually eats it but not that day, said before the dishes (V2: "Lunch (Grandpa fasting, not eating): ..."). */ off?: string | null;
+  /** A person's own dish at this meal, said after its dishes (owner, round 15: one meal, one line). */ specials?: { who: string[]; dishes: string[] }[];
   dishes: { name: string; note: string | null; not_for?: string[]; for_people?: string[] }[] };
+/** A person's own dish at a meal: ". Kabir: curd rice". */
+const specialsText = (m: Pick<PlanMeal, "specials">): string => (m.specials ?? []).filter((x) => x.dishes.length).map((x) => `. ${x.who.join(", ")}: ${x.dishes.map((d) => d.toLowerCase()).join(", ")}`).join("");
 /** Who is not at a meal, said before its dishes so no one reads them as theirs. */
 const offText = (m: Pick<PlanMeal, "off">): string => (m.off ? ` (${m.off})` : "");
 /** A meal's dishes as its line says them (or its skip), with its aside after them. */
@@ -457,7 +460,7 @@ function planDaysLines(t: PlanText): string[] {
     lines.push("", `*${d.label}*`);
     for (const m of d.meals) {
       // Only the plan's one question ends in "?": a note the model wrote as a question does not.
-      lines.push(`${capital(m.slot)}${offText(m)}: ${mealText(m)}${shown(m.note) ? `. ${m.note}` : ""}`.replace(/\?+\s*$/, "."));
+      lines.push(`${capital(m.slot)}${offText(m)}: ${mealText(m)}${specialsText(m)}${shown(m.note) ? `. ${m.note}` : ""}`.replace(/\?+\s*$/, "."));
     }
   }
   const standing = [...new Set([...t.standing, ...allWeek])];

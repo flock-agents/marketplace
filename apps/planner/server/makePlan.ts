@@ -39,6 +39,7 @@ import { attendanceOf, guestsOf, listExceptions, profileAt, skipOf } from "./exc
 import { needsAsking, pendingAsk, repairPlan, type Candidate } from "./repair";
 import { scoreMeals } from "./score/filled";
 import { waysOfSlot } from "./score/views";
+import { mealCategory } from "./score/window";
 import { DEFAULT_PROFILE, FLEX_MIN, PERSON_MIN } from "./score/profile";
 import { goalKinds, keepsGoal } from "./score/factors";
 import { foodOf } from "./score/views";
@@ -840,11 +841,21 @@ async function planWeek(deps: MakePlanDeps & { log: (line: string) => void }, in
   logScore(db, from, lastDay, log);
   const closed = closeWeek(db, weekStart, deps.basePath, unmet, { holdIntro: deps.holdIntro });
   // A note said on the plates its item is on is never said again under All week, nor the profile's word for the need it keeps.
+  // One home meal is one set of dishes (owner, round 15): a person's own dish at it (an add-on beside it, or their own meal at
+  // home in place of it, never a box eaten elsewhere) is said on its line, "Dinner: Chapati, Palak dal. Kabir: curd rice",
+  // only on the days it comes.
+  const isBox = (s: Slot) => mealCategory(s, slots) === "tiffin";
+  const homeOf = (d: PlanDay): Slot | null => { const s = slots.find((x) => same(x.name, d.slot)); if (!s || s.kind === "main" || isBox(s)) return null;
+    return s.kind === "addon" ? slots.find((x) => same(x.name, s.addon_of ?? "")) ?? null : replacedMeal(s, slots); };
+  // (When the family's meal is not cooked that day, eaten out or ordered in, their own dish made at home keeps its own line.)
+  const homeMealOf = (d: PlanDay, date: string) => { const m = homeOf(d); return !!m && days.some((x) => x.date === date && same(x.slot, m.name) && !x.fixed && !emptyAddon(x) && !x.skip); };
+  const specialsOf = (d: PlanDay) => d.skip ? [] : days.filter((x) => x.date === d.date && !x.fixed && !emptyAddon(x) && x.dishes.length && same(homeOf(x)?.name ?? "", d.slot))
+    .map((x) => ({ who: x.people, dishes: x.skip ? [] : x.dishes }));
   const onItems = rules.filter((r) => countedItems(r).length > 0);
   const standing = standingLines(rules.filter((r) => !onItems.includes(r)), named.map((p) => p.name), onItems);
   const text: PlanText = {
-    days: weekDates(weekStart).filter((d) => d >= from && d <= lastDay).map((date) => ({ date, label: weekdayLong(date), meals: days.filter((d) => d.date === date && !d.fixed && !emptyAddon(d)).map((d) => ({
-      slot: d.slot, skip: d.skip, note: d.fasting.join("; ") || null, aside: aside(d), off: offOf(d, named),
+    days: weekDates(weekStart).filter((d) => d >= from && d <= lastDay).map((date) => ({ date, label: weekdayLong(date), meals: days.filter((d) => d.date === date && !d.fixed && !emptyAddon(d) && !homeMealOf(d, date)).map((d) => ({
+      slot: d.slot, skip: d.skip, note: d.fasting.join("; ") || null, aside: aside(d), off: offOf(d, named), specials: specialsOf(d),
       dishes: d.dishes.map((name) => ({ name, not_for: notForOf(d, name), note: (dishNotes.get(`${d.date}|${d.slot}|${dishKey(name)}`) ?? []).join("; ") || null,
         for_people: saidFor(d, name) })) })) })),
     // A meal planned all new because none of theirs is known is said once, in the question ("I've added some new ones"),

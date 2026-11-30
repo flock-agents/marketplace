@@ -434,7 +434,8 @@ describe("make_plan: an add-on and a box", () => {
     const [a, b] = fish.map((d) => Date.parse(d.date!)).sort();
     expect((b - a) / 86_400_000).toBeGreaterThanOrEqual(2);
     expect((r.unmet ?? []).filter((u) => u.includes("Ravi's fish"))).toEqual([]);
-    expect(r.message.split("Ravi's fish:").length - 1).toBe(2);
+    // Round 15 (owner: one meal, one line): his own dish is said on the meal's line, on its days only.
+    expect(r.message.split("Ravi: rohu curry").length - 1).toBe(2);
     await k.plan(fakeModel().model);
     expect(k.week().filter((d) => d.slot === "Ravi's fish")).toHaveLength(2);
   });
