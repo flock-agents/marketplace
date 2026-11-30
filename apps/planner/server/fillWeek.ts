@@ -365,12 +365,15 @@ export function sparseFillers(templates: readonly MealTemplate[], meal: string |
   const has = (ks: string[]) => templates.some((t) => { const own = t.parts.flatMap((p) => (isKindPart(p) ? [norm(p.kind)] : [])); return own.length === ks.length && ks.every((k) => own.includes(norm(k))); });
   const plates = LUNCH_DINNER.includes(meal)
     ? (() => { const all = plainPlates(meal), theirs = all.filter((ks) => ks.some((k) => isBaseKind(k) && kinds.has(norm(k)))); return theirs.length ? theirs : all.slice(0, 1); })().filter((ks) => !has(ks)).slice(0, free)
-    : withGoalDay(CATALOG.kinds.filter((k) => !k.staple && !kinds.has(norm(k.name)) && suggestMeals({ kind: k.name }).includes(meal)
+    // A plate of one kind is a whole plate, never a side nor a curry of a base (U1/U2: "Onion sambar" alone for breakfast).
+    : withGoalDay(CATALOG.kinds.filter((k) => !k.staple && k.part !== "side" && !ofBase(k.name) && !kinds.has(norm(k.name)) && suggestMeals({ kind: k.name }).includes(meal)
       && suggestable(k.name, { cuisines: [...cuisines] }).some((it) => it.tier === "everyday" && ofCuisines(it, k, cuisines) && eats(it) && suggestMeals({ kind: k.name, item: it.name }).includes(meal)))
       .map((k) => [k.name]), free, templates, goals);
   return plates.map((ks) => ({ parts: ks.map((kind) => ({ kind })), share: null, said: null }));
 }
 
+/** A kind that is a curry of a staple by its catalog name ("Rice curry"): eaten on that base, never a plate alone. */
+const ofBase = (kind: string): boolean => { const ws = norm(kind).split(" "); return ws.length > 1 && CATALOG.kinds.some((s) => s.staple && ws.includes(norm(s.name))); };
 /** The kinds of a meal's plain plates that are no staple (a poha at breakfast, a dal or sabzi at lunch). */
 const plainKinds = (meal: string | null): string[] => uniq(plainPlates(meal).flat()).filter((k) => !catalogKind(k)?.staple);
 
@@ -580,12 +583,13 @@ export function fillWeek(input: FillInput): FillResult {
   /** The one dish a kind part names: its `dish`, else the dish its words name. */
   const partDish = (s: Slot, p: KindPart): string | null => p.dish ?? wordsDish(s, p);
   /** The catalog's items a category word makes theirs, the uncommon ones marked loose (T3): with the word alone ("idli"), any
-   *  item of the kind that is not an everyday one, when the kind has an everyday one here. A word that says more ("ragi
+   *  item of the kind that is not an everyday one, when the kind has an everyday one here or a dish of theirs. A word that says more ("ragi
    *  idli") names its items: none loose. */
-  const looseMarked = (cat: Item[], p: KindPart, said: string[]): Item[] => {
+  const looseMarked = (cat: Item[], p: KindPart, said: string[], theirs: boolean): Item[] => {
     const kindWords = new Set([p.kind, p.sub ?? "", ...(catalogKind(p.kind)?.aka ?? [])].flatMap(wordsOf));
     const everyday = (x: Item) => catalogItem(x.name)?.item.tier === "everyday";
-    if (said.some((w) => !kindWords.has(w)) || !cat.some(everyday)) return cat;
+    // U2: their own row of the kind ("Idli") counts as the common one, so the catalog's others are still loose.
+    if (said.some((w) => !kindWords.has(w)) || (!theirs && !cat.some(everyday))) return cat;
     return cat.map((x) => (everyday(x) ? x : { ...x, loose: true }));
   };
   /** A kind part's family pool (§5.1): their rows of it at the meal; then with a dish it names (partDish), that dish (theirs,
@@ -606,7 +610,7 @@ export function fillWeek(input: FillInput): FillResult {
     const said = wordsOf(p.words ?? "").filter((x) => !FILLER.includes(x));
     const seen = new Set(rows.map((x) => x.key));
     const cat = catalogPool(s, p.kind, sub, uniq([...prefer, ...(sub ? [sub] : [])]), true, said).filter((x) => !seen.has(x.key));
-    return [...rows, ...looseMarked(cat, p, said)].map((x, i) => ({ ...x, idx: i }));
+    return [...rows, ...looseMarked(cat, p, said, rows.length > 0)].map((x, i) => ({ ...x, idx: i }));
   };
   /** The brand-new items of a kind part: the catalog's items of its kind (its sub-kind when given: an "etc." stays inside it)
    *  outside the family pool; never a staple's or an own kind's. */
@@ -661,7 +665,9 @@ export function fillWeek(input: FillInput): FillResult {
       : fillerParts.has(kp) ? [] : familyPool(s, kp, sub ? [] : mk?.subs ?? []);
     // A part whose words name one dish ("curd rice", "ragi dosa") has no new one of its kind: they named the dish.
     const neu: Item[] = !kp || mk?.own || !!wordsDish(s, kp) ? [] : newPool(s, kind!, sub, sub ? [] : mk?.subs?.length ? mk.subs : uniq(fam.map((x) => x.sub).filter((x): x is string => !!x)), fam);
-    return { kind, sub, fam, neu, free: fillerParts.has(p) };
+    // A filler day of a meal (their plates leave it free) gets the kind's everyday dishes, never an uncommon one (U2: Oats upma).
+    const common = fillerParts.has(p) ? neu.filter((x) => catalogItem(x.name)?.item.tier === "everyday") : neu;
+    return { kind, sub, fam, neu: common.length ? common : neu, free: fillerParts.has(p) };
   };
   /** The catalog items the family's category parts make theirs (lead's rule, 25 Nov), by dish key. */
   w.ownItems = new Set(shaped.filter((s) => !suggestedAt(s)).flatMap((s) => (s.templates ?? []).flatMap((t) => t.parts)
@@ -1078,6 +1084,7 @@ export function fillWeek(input: FillInput): FillResult {
   const fits = (s: Slot, d: PlanDay, plate: Plate, it: Item, o: Opts, loose = false): boolean => {
     if (plate.some((x) => x.key === it.key)) return false;
     if (noAgain.has(it.key)) return false;
+    if (d.not?.some((x) => dishKey(x) === it.key)) return false;
     const row = it.family ? rowAt(s.name, it.key) : undefined;
     if (input.today && d.date <= input.today && prepOf({ name: it.name, ...(row ?? it.row) })) return false;
     if (row?.days?.length && !row.days.includes(weekdayOf(d.date))) return false;
@@ -1087,6 +1094,8 @@ export function fillWeek(input: FillInput): FillResult {
     if (s.kind !== "addon" && hadOn(d.date, s.name).has(it.key)) return false;
     if (!o.next && hadOn(addDays(d.date, -1)).has(it.key)) return false;
     if (!o.repeat && usedDates.get(it.key)?.size) return false;
+    // Nor one had in the last few days before the week (W3: a re-plan of Monday next to last week's days).
+    if (!o.repeat && s.kind !== "addon" && (pastDates.get(it.key) ?? []).some((p) => p >= addDays(d.date, -REPEAT_GAP))) return false;
     // An add-on's dish the family said how often of comes back the next day only when they have it every day or most days
     // (class 5: "milk every day" at her own dinner is there every day, whatever kind of meal it is).
     if (o.next && s.kind === "addon" && ((row?.frequency && row.frequency !== "daily" && row.frequency !== "usually") || row?.days?.length) && hadOn(addDays(d.date, -1)).has(it.key)) return false;

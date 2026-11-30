@@ -412,12 +412,12 @@ describe("a visit's food rule is one rule that waits for the visitors (x-owner-f
     const f = fake({ read: () => ({ people: [visitors], stays: [stay], rules: [
       { op: "add", hard: true, what: "avoid", items: ["egg"], when_present: ["my parents"], quote: "when they're here we can't have any egg dishes" },
       { op: "add", hard: true, what: "avoid", items: ["egg"], when_present: ["my parents"], quote: "drop all the eggs from that week" },
-      { op: "add", hard: true, what: "avoid", items: ["meat"], from: "2026-10-03", until: "2026-10-11", occasion: "Navratri", quote: "no meat in Navratri" }] }) });
+      { op: "add", hard: true, what: "avoid", items: ["meat"], from: "2027-10-03", until: "2027-10-11", occasion: "Navratri", quote: "no meat in Navratri" }] }) });
     const k = await boot({ model: f.model, now: NOW, household: async () => HOUSEHOLD });
     await k.op("update", { chat: chat(["m1", "Yogesh", "my parents visit sometimes, they'll be here for about 10 days, when they're here we can't have any egg dishes, drop all the eggs from that week; no meat in Navratri"]) });
     expect(eggRules(k).map((r) => [r.who, r.when_present, r.from_date ?? null])).toEqual([[null, ["my parents"], null]]);
     const navratri = listRules(k.kit.db).find((r) => r.occasion === "Navratri")!;
-    expect([navratri.from_date, navratri.when_present ?? null]).toEqual(["2026-10-03", null]);
+    expect([navratri.from_date, navratri.when_present ?? null]).toEqual(["2027-10-03", null]);
   });
 
   it("an occasion with no dates is asked once", async () => {

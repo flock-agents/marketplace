@@ -207,11 +207,15 @@ export async function readEvents(o: { events: CalendarEvent[] | null; dated: Dat
  *  `fasting`: notes for a person fasting with what they may eat. `off`: who usually eats it but not that day, fasting or away,
  *  so the plan's line says so (T1: "Lunch: Rice, Sambar (Gowri Shankar fasting)"). */
 export type PlanDay = { date: string; slot: string; people: string[]; guests: Guest[]; occasion: string | null; new_dishes_allowed: number | null;
-  skip: Skip | null; edited: boolean; fixed: boolean; why: string[]; fasting: string[]; dishes: string[]; note: string | null; off?: Off[] };
+  skip: Skip | null; edited: boolean; fixed: boolean; why: string[]; fasting: string[]; dishes: string[]; note: string | null; off?: Off[];
+  /** Who else is at home for it: an add-on's or own meal's main meal's people that day (W1: "no eggs while they stay" holds at
+   *  Yogesh's own breakfast while his parents are at the family's). */ present?: string[];
+  /** Dishes kept off it (a swapped-out dish, W3). */ not?: string[] };
 export type Off = { who: string; why: "fasting" | "away" };
 
 /** Who is at a slot-day for a rule's when_present: its people, and the people its guests count as. */
-export const presentAt = (d: { people: string[]; guests?: Guest[] }): string[] => [...d.people, ...(d.guests ?? []).flatMap((g) => g.as ?? [])];
+const uniq = (xs: string[]): string[] => [...new Set(xs)];
+export const presentAt = (d: { people: string[]; guests?: Guest[]; present?: string[] }): string[] => uniq([...d.people, ...(d.guests ?? []).flatMap((g) => g.as ?? []), ...(d.present ?? [])]);
 /** Is one of a rule's when_present people at the slot-day (always, for a rule with none). */
 export const presentFor = (r: Pick<Rule, "when_present">, present: readonly string[]): boolean =>
   !r.when_present?.length || r.when_present.some((w) => present.some((p) => same(p, w)));
@@ -339,5 +343,17 @@ export function buildDays(o: { weekStart: string; from: string; slots: Slot[]; p
       out.push({ date, slot: s.name, people, guests: [], occasion: null, new_dishes_allowed: null, skip, edited: false, fixed: false, why, fasting, dishes: [], note: null, off });
     }
   }
-  return out;
+  return withHome(out, o.slots);
+}
+
+/** Each add-on's and own meal's slot-day with who is at home for it: the people of the main meal it goes with that day. A rule
+ *  kept to someone being there (when_present) holds in the whole kitchen then. */
+export function withHome(days: PlanDay[], slots: Slot[]): PlanDay[] {
+  for (const d of days) {
+    const s = slots.find((x) => same(x.name, d.slot));
+    const main = s?.kind === "addon" ? slots.find((x) => same(x.name, s.addon_of ?? "")) : s ? replacedMeal(s, slots) : null;
+    const at = main ? days.find((x) => x.date === d.date && same(x.slot, main.name)) : undefined;
+    if (at) d.present = presentAt(at);
+  }
+  return days;
 }

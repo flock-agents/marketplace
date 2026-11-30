@@ -198,6 +198,8 @@ export type MakePlanDeps = { db: Db; emit: Emit; model: ModelCall; weekStart: st
   /** A later change (spec §6): plan only these slot-days of the week, every other one kept as saved and read for the checks;
    *  the answer's message names only them, and no intro is sent. None: the whole week. */
   only?: { date: string; slot: string }[];
+  /** Dishes kept off a slot-day planned again (a swap: the dish they asked to change never comes back there), by date|slot. */
+  without?: Map<string, string[]>;
   /** The raw database, for what setup kept beside the rows (house.setup_state: weekday lunch); none: not read. */
   sqlite?: { query: (q: string) => { get: () => unknown } };
   /** The family said to plan with new dishes where the planner knows none of theirs (their answer to the no_dishes question). */
@@ -306,6 +308,7 @@ async function planWeek(deps: MakePlanDeps & { log: (line: string) => void }, in
   const stayJoins: Attendance[] = listStays(db).map((x) => ({ effect: "joins" as const, people: x.who, dates: stayDates(x).filter((d) => d >= from && d <= lastDay),
     slots: x.meals, why: "staying" })).filter((c) => c.dates.length);
   const days = buildDays({ weekStart, from, slots, people, rules, household, changes: [...read.changes, ...stayJoins], saved, only, to: lastDay, replanEdited: deps.keepEdited === false });
+  for (const d of days) { const not = deps.without?.get(slotDayKey(d.date, d.slot)); if (not?.length && !d.fixed) d.not = not; }
   const toPlan = days.filter((d) => !d.fixed && !d.skip);
   // A change's slot-day that no one eats now (a fast takes its one person off an add-on: X2) goes, never kept as planned.
   const nobody = deps.only ? saved.filter((x) => only!.has(slotDayKey(x.date!, x.slot)) && !x.edited && x.status !== "confirmed" && !days.some((y) => y.date === x.date && same(y.slot, x.slot))) : [];
@@ -660,7 +663,16 @@ async function planWeek(deps: MakePlanDeps & { log: (line: string) => void }, in
   const newNamed = filled.placed.filter((p) => toPlan.some((d) => d.date === p.date && same(d.slot, p.slot) && d.dishes.some((x) => dishKey(x) === dishKey(p.dish))))
     .map((p) => ({ name: p.dish, dish: p.dish, date: p.date, slot: p.slot, like: p.like }));
   const named = db.select({ name: people_t.name, label: people_t.label }).from(people_t).all();
-  const aside = (d: PlanDay) => asideOf(d, rules, slots, named, (name, who) => { const f = forOf(d, name); return (!f.length || f.some((p) => same(p, who))) && !notForOf(d, name).some((p) => same(p, who)); });
+  const eatsAt = (d: PlanDay) => (name: string, who: string) => { const f = forOf(d, name); return (!f.length || f.some((p) => same(p, who))) && !notForOf(d, name).some((p) => same(p, who)); };
+  // A serving note that counts an item ("a little extra ghee on her chapati") is said once a day, on the first meal of the day
+  // with that item on the plate (W4: on nearly every line).
+  const slotOrder = (d: PlanDay) => slots.find((x) => same(x.name, d.slot))?.order ?? 99;
+  const firstOfDay = new Map<string, PlanDay>();   // rule id|date → the meal it is said on
+  for (const r of rules.filter((x) => countedItems(x).length > 0))
+    for (const d of [...toPlan].filter((x) => !x.fixed).sort((x, y) => x.date.localeCompare(y.date) || slotOrder(x) - slotOrder(y)))
+      if (!firstOfDay.has(`${r.id}|${d.date}`) && asideOf(d, [r], slots, named, eatsAt(d))) firstOfDay.set(`${r.id}|${d.date}`, d);
+  const saidHere = (r: Rule, d: PlanDay) => !countedItems(r).length || !firstOfDay.has(`${r.id}|${d.date}`) || firstOfDay.get(`${r.id}|${d.date}`) === d;
+  const aside = (d: PlanDay) => asideOf(d, rules.filter((r) => saidHere(r, d)), slots, named, eatsAt(d));
   /** Who a dish is said to be for: none when it is for everyone at that meal (a swap's item in the person's own box). */
   const saidFor = (d: PlanDay, name: string): string[] => { const f = forOf(d, name); return d.people.length && d.people.every((p) => f.some((x) => same(x, p))) ? [] : f; };
   if (only) {

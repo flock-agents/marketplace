@@ -26,7 +26,7 @@ import { changeMessage, joinChanges, type ChangeText } from "./messages";
 import { homePeople, isObject, name, names, refuse, weekdays, words, writeRoutes, type Db, type Emit } from "./family";
 import type { ModelCall } from "./model";
 import { INGREDIENT_SCHEMA, INGREDIENT_SYSTEM, ingredientsFrom, makePlan, OP_BUDGET_MS, type MakePlanResult } from "./makePlan";
-import { platformPeers, presentAt, ruleHolds, type PlanDay } from "./planDays";
+import { platformPeers, presentAt, ruleHolds, slotDayKey, type PlanDay } from "./planDays";
 import { proposeRule, recordFeedback } from "./feedback";
 import { closest } from "./agentOps";
 import { isHouseWord } from "./profiles";
@@ -68,7 +68,7 @@ function plannedWeeks(db: Db, today: string): string[] {
 /** Plan these slot-days again, week by week, with the plan's steps and checks (makePlan `only`). Nothing to do: nothing asked. */
 /** `onlyChanged`: a meal planned again to the very dishes it had is left out of the message (a change the family's words made
  *  elsewhere, owner 29 Nov: say plainly what changed); a change they asked of a meal is always said. */
-export async function replan(deps: ChangeDeps, targets: Target[], opts: { onlyChanged?: boolean } = {}): Promise<Replanned> {
+export async function replan(deps: ChangeDeps, targets: Target[], opts: { onlyChanged?: boolean; without?: Map<string, string[]> } = {}): Promise<Replanned> {
   // Only days the plan holds already (Q5: a meal changed re-planned the week after the plan's last day too): a day with no
   // meal saved is planned with its week, never by a change.
   const dates = targets.map((t) => t.date).sort();
@@ -85,7 +85,7 @@ export async function replan(deps: ChangeDeps, targets: Target[], opts: { onlyCh
     const plateOf = (date: string, slot: string) => JSON.stringify(listSlotDays(deps.db, { from: date, to: date }).find((d) => same(d.slot, slot))?.dishes.map((x) => x.dish) ?? []);
     const was = new Map(only.map((t) => [`${weekdayLong(t.date)} ${t.slot}`.toLowerCase(), plateOf(t.date, t.slot)]));
     const r: MakePlanResult = await makePlan({ db: deps.db, emit: deps.emit, model: deps.model, weekStart: week, today, basePath: deps.basePath,
-      budgetMs: OP_BUDGET_MS, only, peers: deps.platform ? platformPeers(deps.platform()) : undefined, sqlite: deps.sqlite, log: deps.log });
+      budgetMs: OP_BUDGET_MS, only, without: opts.without, peers: deps.platform ? platformPeers(deps.platform()) : undefined, sqlite: deps.sqlite, log: deps.log });
     // No one eats there now (a fast took the meal's one person off): its slot-day went, nothing else to plan in that week.
     if (!r.ok && r.reason === "no_meals") { out.replanned.push(...only); continue; }
     if (!r.ok) return { ...out, planned: false, say: r.say };
@@ -608,7 +608,8 @@ export function mountChangeRoutes(hono: Hono<any>, deps: Omit<ChangeDeps, "now">
       recordFeedback(tx, [{ date, slot: day.slot, dish: placed.dish, kind: answer === "swap" ? "swapped" : "disliked", ...said }], by, ch);
       return proposeRule(tx, [placed.dish], by, ch);
     });
-    const r = again ? await replan(d, [{ date, slot: day.slot }]) : { replanned: [] };
+    // The dish they asked to change never comes back on that meal (W3: Monday's paneer bhurji re-planned to itself).
+    const r = again ? await replan(d, [{ date, slot: day.slot }], { without: new Map([[slotDayKey(date, day.slot), [placed.dish]]]) }) : { replanned: [] };
     const outcome = answer === "ok" ? "accepted" : answer === "swap" ? "swapped" : "disliked";
     return { body: { ok: true, dish: dishName, outcome, library: listLibrary(db, { names: [dishName] }), ...r, ...proposal } };
   }

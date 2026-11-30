@@ -1,5 +1,13 @@
 # Changelog
 
+## 4.5.0-exp.9
+
+- Experiment: a guest's food rule (no eggs while grandparents stay) covers everyone's own breakfasts too. A swapped dish never
+  comes back on that meal, and a meal that did not change is never said as changed. A yearly fast with no date is just
+  noted, never asked about or given a date. A serving note shows once a day. Free breakfast days get a proper everyday
+  breakfast, never a sambar alone or an unusual variety. When a child just eats with the family, their own dish is dropped
+  that day.
+
 ## 4.5.0-exp.8
 
 - Experiment: a meal someone skips says so first ("Lunch (Dad fasting, not eating): ..."), so no one reads it as theirs. A

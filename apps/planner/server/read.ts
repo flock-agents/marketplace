@@ -201,7 +201,8 @@ export type Applied = { saved: string[]; changed: string[]; asks: NewAsk[];
   /** A change of something saved (a correction): the Butler acknowledges it in a few words. */ corrected: boolean;
   /** Dishes new at a meal that no catalog item answers and the read gave no contents for: read for them next. */ unread: { name: string; slot: string }[];
   apps?: { main: GroceryApp; fallback: GroceryApp | null }; subscriptions: { item: string; source: string; amount: number | null; unit: string | null; every_days: number | null }[] };
-export type ApplyCtx = { by: string; changes: Change[]; lines: Quotable; household: unknown; after: boolean; first: boolean; saidOf: (quote: string) => unknown };
+export type ApplyCtx = { by: string; changes: Change[]; lines: Quotable; household: unknown; after: boolean; first: boolean; saidOf: (quote: string) => unknown;
+  /** Today (YYYY-MM-DD): a rule wholly in the past is no rule. */ today?: string };
 
 /** The people Flock's household lists, saved when not yet (names only; an unnamed placeholder never eats at home); and the three
  *  main meals, there from the start. Structure only. */
@@ -376,6 +377,13 @@ function applyRules(tx: Db, v: unknown, ctx: ApplyCtx, out: Applied): void {
     if (!r0) continue;
     // A rule's days are only the days its own words say (Z4: "no rice at night" saved for Saturday, from the sentence after it).
     if (r0.days?.length && !daysOf(dayWordsIn(r0.quote)).length) { ruleImpact({ stage: "read", rule: "read.daysUnsaid", quote: r0.quote, before: { days: r0.days }, after: { days: null }, effect: "rescoped" }); r0.days = null; }
+    // A dated rule wholly past is none (W2: Karva Chauth saved for a date already gone).
+    if (ctx.today && r0.to_date && r0.to_date < ctx.today) { ruleImpact({ stage: "read", rule: "read.pastDate", quote: r0.quote, before: { from: r0.from_date, to: r0.to_date }, after: null, effect: "dropped" }); continue; }
+    // A fast of an occasion with no date said (a yearly Karva Chauth) is a note of it, never a fasting rule with no day.
+    if (r0.what === "fasting" && r0.occasion && !r0.from_date) {
+      ruleImpact({ stage: "read", rule: "read.occasionFastNote", quote: r0.quote, before: "fasting", after: "note", effect: "changed" });
+      Object.assign(r0, { what: "note", hard: false, slots: null, days: null, fast: undefined, fasting_food: null, words: r0.words ?? `fasts on ${r0.occasion}` });
+    }
     const r = { ...r0, who: r0.who ? personIn(tx, r0.who, ctx.household) : null, ...(r0.when_present ? { when_present: peopleIn(tx, r0.when_present, ctx.household) } : {}) };
     // A rule of someone not saved yet is never dropped (X1): they are saved under that word, and asked about once.
     if (r.who && !known(tx, r.who)) { savePerson(tx, { name: r.who }, ctx.by, ctx.changes); out.asks.push(whoAskOf(r.who)); }
@@ -458,7 +466,8 @@ export function storeAsks(db: Db): NewAsk[] {
     const when = r.days?.length && r.days.length < 7 ? `the ${r.days.join(", ")} fast` : "a fasting day";
     out.push({ key: askKey("fast", `${r.who} ${r.days?.join(" ") ?? ""}`), text: `What does ${r.who} eat on ${when}?`, kind: "fast" });
   }
-  for (const r of listRules(db)) if (r.occasion && !r.from_date && !r.when_present?.length)
+  // A note of an occasion (a yearly fast) waits for its day to be said; it is never asked about (W2).
+  for (const r of listRules(db)) if (r.occasion && !r.from_date && !r.when_present?.length && r.what !== "note")
     out.push({ key: askKey("visit", r.occasion), text: `When is ${r.occasion} this time? I'll plan for it on those dates.`, kind: "visit" });
   for (const p of listProfiles(db)) if (!same(p.who, "house")) for (const a of p.allergies ?? []) {
     if (house?.allergies?.some((x) => x.tag === a.tag)) continue;

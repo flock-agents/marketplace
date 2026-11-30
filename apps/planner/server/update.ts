@@ -28,7 +28,7 @@ import { containsRead, daysOf, householdOf as householdFacts, placePerson, plain
 import { applyHousehold, categoryName, dayWordsIn, personIn, quoted, quotedItems, recentOf, savedState, seedHome, storeAsks } from "./read";
 import { READ_SCHEMA, readSystem } from "./readPrompt";
 import { done, firstPlanFrom, readSnapshot, setupStatus, FIRST_PLAN_DAYS, mergeWho, type Missing } from "./setupStatus";
-import { commit, getLibraryDish, removeRule, listLibrary, listRules, listSlotDays, listSlots, upsertLibrary, type Change, type LibraryDish, type Rule, type SlotDay } from "./slotStore";
+import { commit, deleteSlotDays, getLibraryDish, getSlot, removeRule, listLibrary, listRules, listSlotDays, listSlots, upsertLibrary, type Change, type LibraryDish, type Rule, type SlotDay } from "./slotStore";
 import { catalogKind, isItemsPart, isKindPart, matchDish, PLANNER_READ_TAGS, suggestable, type MealTemplate, type TemplatePart } from "./kinds";
 import { dishKey } from "./dishText";
 import { houseCuisines } from "./makePlan";
@@ -471,7 +471,7 @@ export async function runUpdate(deps: UpdateDeps, b: Record<string, unknown>, by
     // with its dates is saved at once, also from a line held for its question.
     const out = saveRead(tx, { people: only("people"), profiles: only("profiles"), stays: quotedItems(j.stays, family, "stays") }, [...family, ...released],
       { after, by, changes: ch, household });
-    const home = applyHousehold(tx, j, { by, changes: ch, lines: release, household, after, first: !after, saidOf: (q) => saidFor(release, q) });
+    const home = applyHousehold(tx, j, { by, changes: ch, lines: release, household, after, first: !after, saidOf: (q) => saidFor(release, q), today });
     syncAges(tx, household);
     return { ...out, home, covered: tidyReaderRows(tx, by, ch, (quote) => saidFor(release, quote)) };
   });
@@ -532,6 +532,16 @@ async function withDayPlates(deps: UpdateDeps, a: UpdateAnswer, plates: { date: 
     if (!day) { notDone.push(`I couldn't change ${weekdayLong(x.date)} ${x.meal.toLowerCase()}: it is made or set already.`); continue; }
     const dishes: string[] = [];
     for (const w of x.dishes) { const named = namedDishOf(deps.db, day, w, cuisines, dishes) ?? cap(foodWord(w)); if (!dishes.some((d) => dishKey(d) === dishKey(named))) dishes.push(named); }
+    // An add-on asked to be the family's own plate that day (U3: "he can just eat the chapati and dal like normal") is no
+    // add-on that day: they eat the meal with everyone, never a copy of it.
+    const slot = getSlot(deps.db, day.slot);
+    const main = slot?.kind === "addon" && slot.addon_of ? listSlotDays(deps.db, { from: x.date, to: x.date }).find((d) => same(d.slot, slot.addon_of!)) : undefined;
+    if (main && dishes.every((n) => main.dishes.some((m) => dishKey(m.dish) === dishKey(n)))) {
+      commit(deps.db, deps.emit, (tx, ch) => deleteSlotDays(tx, { from: x.date, to: x.date, slot: day.slot }, "app", ch));
+      ruleImpact({ stage: "update", rule: "update.addonAsMain", quote: x.quote, before: dishes, after: null, effect: "dropped" });
+      swapped.push({ date: x.date, slot: day.slot, dishes: [{ name: `the family's ${main.slot.toLowerCase()}` }] as Swapped["dishes"] });
+      continue;
+    }
     // A hard rule beats a request (R1: eggs asked on a dinner the parents eat at, while "no eggs while they stay" holds): the
     // meal stays as it was, and the reply says why in a few words and offers a day it can go.
     const b = dishBreaksAt(deps.db, x.date, day.slot, dishes, today);
@@ -825,8 +835,10 @@ export async function runFeedback(deps: UpdateDeps, b: Record<string, unknown>, 
     replanned.push(...listSlotDays(deps.db, { from: redo.from, to }).map((d) => ({ date: d.date!, slot: d.slot })));
   } else if (redo) confirm.push(plan?.body?.say ?? plan?.body?.reason ?? "Those days could not be planned again just now.");
   const planSaid: string | null = redo && plan?.ok ? str(plan.body?.message) || null : null;
+  const unchanged = new Set<string>();
   for (const t of asked) {
     const now = dayOf(t.date, t.slot, "");
+    if (now && plateKey(now) === t.was) unchanged.add(`${weekdayLong(t.date)} ${t.slot}`.toLowerCase());
     if (now && plateKey(now) === t.was) ruleImpact({ stage: "feedback", rule: "update.couldNotChange", quote: `${t.date} ${t.slot}`, before: "said as changed", after: "said as not changed", effect: "added" });
     if (now && plateKey(now) === t.was) confirm.push(`I couldn't change ${weekdayLong(t.date)} ${/^(Breakfast|Lunch|Dinner)$/.test(t.slot) ? t.slot.toLowerCase() : t.slot} yet. What would you like there instead?`);
   }
@@ -835,7 +847,10 @@ export async function runFeedback(deps: UpdateDeps, b: Record<string, unknown>, 
     ? await (deps.update ?? ((x, y, z) => runUpdate(deps, x, y, z)))({ updates: (prefs.length ? prefs : [words]).map((w) => ({ topic: "plan", ...(who ? { who } : {}), words: w })), ...(b.chat !== undefined ? { chat: b.chat } : {}) }, by, headers)
     : null;
   // Every change of the message said as one (owner, 28 Nov: one block, never one per change).
-  const change = joinChanges([...changes, ...(more?.change ? [more.change] : [])]);
+  // Only what changed is said as changed (W1: "Updated the plan: Monday Lunch: Roti, Paneer bhurji", the same plate).
+  const joined = joinChanges([...changes, ...(more?.change ? [more.change] : [])]);
+  const real = joined ? { ...joined, meals: joined.meals.filter((m) => !unchanged.has(m.label.toLowerCase())) } : null;
+  const change = real && (real.meals.length || real.unmet.length || real.new_dishes.length || real.question) ? real : null;
   const message = [change ? changeMessage(change) : "", planSaid ?? ""].filter(Boolean).join("\n\n");
   const sendTo = more?.send_to ?? (planSaid && Array.isArray(plan?.body?.send_to) ? plan!.body.send_to as string[] : undefined);
   // Its own questions kept as the update's are, handed out now: the setup is not done while one waits for the family (Y5).
