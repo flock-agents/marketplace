@@ -2,6 +2,14 @@
 
 ## 0.8.0
 
+- **A train card shows its tickets clearly** (owner, live 35895: a grey line "SL: WL 74 · 3A: WL 58 · 2A: WL 41 · checked 0m ago. SMVB TVCN Special. 06555.").
+  - **Chips under the times.** One chip per class, coloured by status: available green, RAC amber, waitlisted coral, Regret or not bookable struck grey. Each shows its fare when known ("3A · WL 58 · ₹4,485").
+  - **The family's classes first**, from the brief's new `train_classes`, else 3A, 2A, 1A, CC, EC. At most three chips, then "+2 more", then the check's age ("checked just now" under a minute).
+  - **A headline.** When none of the family's classes has seats, a "Waitlisted" or "No seats" tag sits by the price, and Choose reads "Choose (waitlist)".
+  - **The train's own name and number.** "SMVB TVCN Special" with "06555 · SMVB → VAK", never "Indian Railways", and the note never repeats them.
+  - **Overnight, not halts.** "Overnight" replaces the job's halts count ("33 stops"); a day train shows none.
+  - The server gives each train option `seats`, `seats_tag` and `seats_age`.
+
 - **Things to do near each stop, on the days, when the trip is set up** (owner, live 35895: "Places and days are empty").
   - **What went wrong.** The suggest-activities job ran from the brief's place, "Kerala", 30 s before `set_route` (Varkala, Alleppey). Its ideas were Kerala-wide (Munnar, Thekkady, Kochi, Thrissur): 7 of 8 matched no stop, so they never reached a day.
   - **Now.** The setup's end also finds things to do near each stop: a `places` search near the stop, then the app's model call (task rank) picks up to six that fit the family (their ages, likes, must-dos), each with a why and when it is best. They are laid over the stop's days as suggestions, as `suggest_activities` places them.
