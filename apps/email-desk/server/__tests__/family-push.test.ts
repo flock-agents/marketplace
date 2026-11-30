@@ -736,3 +736,23 @@ describe("cancellations: a flight number is no booking id; partial or changed is
     expect(cancellationsInMail("Thanks, noted.\n> On 26 Nov, IRCTC wrote: your ticket against PNR Number: 2222222222 has been cancelled successfully.")).toEqual([]);
   });
 });
+
+describe("a journey's arrival reaches the calendar (live 35871: the train back read no arrival time)", () => {
+  const train = (content: string, date: string, time: string, over: Record<string, unknown> = {}) => fact({ content, kind: "event", dateRole: "travel", salience: 0.9,
+    when: { date, time, tz: "Asia/Kolkata", end: null }, entities: [{ name: "Train to Bengaluru", type: "event" }, { name: "Varkala", type: "location" }], ...over });
+  test("the arrival fact of the same mail folds into its journey: end_date and end_time, one item", () => {
+    const { planned } = planImport([{ threadKey: "t-train", messageId: "<irctc-06524@mail>", facts: [
+      train("Train 06524 leaves Varkala at 15:49 on 29 Dec 2026, PNR 4702259554.", "2026-12-29", "15:49"),
+      train("Train 06524 arrives Bengaluru at 06:30 on 30 Dec 2026.", "2026-12-30", "06:30"),
+    ], tasks: [] }], { ...CTX, today: "2026-11-24" });
+    expect(planned.map((p) => [p.item.date, p.item.start_time, p.item.end_date, p.item.end_time])).toEqual([["2026-12-29", "15:49", "2026-12-30", "06:30"]]);
+    expect(planned[0].item.notes).toContain("arrives Bengaluru at 06:30");
+  });
+  test("a stay's check-out (when.end) is its end_date", () => {
+    const { planned } = planImport([{ threadKey: "t-stay", messageId: "<stay@mail>", facts: [
+      fact({ content: "Stay at PADDLE CULT Varkala, check-in 26 Dec, check-out 29 Dec.", kind: "event", dateRole: "travel", salience: 0.9,
+        when: { date: "2026-12-26", time: "13:00", tz: "Asia/Kolkata", end: "2026-12-29" }, entities: [{ name: "Stay at PADDLE CULT Varkala", type: "event" }] }),
+    ], tasks: [] }], CTX);
+    expect(planned.map((p) => [p.item.date, p.item.end_date])).toEqual([["2026-12-26", "2026-12-29"]]);
+  });
+});

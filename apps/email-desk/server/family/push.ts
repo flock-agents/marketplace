@@ -157,6 +157,8 @@ export function factItem(fact: ExtractedFactWire, ctx: ItemContext): Omit<Import
     title: event ? clip(event.name, MAX_TITLE) : titleFromContent(fact.content),
     date: gate.date,
     ...(gate.time ? { start_time: gate.time } : {}),
+    // A stay's check-out, an overnight journey's arrival day (the extraction's when.end).
+    ...(typeof fact.when.end === "string" && /^\d{4}-\d{2}-\d{2}$/.test(fact.when.end) && fact.when.end > gate.date ? { end_date: fact.when.end } : {}),
     ...(who ? { who } : {}),
     ...(place ? { location: clip(place.name, MAX_TITLE) } : {}),
     notes: clip(fact.content, MAX_NOTES),
@@ -248,6 +250,20 @@ export function planImport(blocks: readonly FamilyBlock[], ctx: ItemContext): { 
     b.facts.forEach((fact, i) => {
       const item = factItem(fact, ctx);
       if (!item) return;
+      // A journey's arrival, from the same mail (live 35871: the train back reached the calendar with no arrival time): the
+      // arrival fact folds into the journey it ends, as its end_date and end_time, rather than an item of its own.
+      if (item.start_time && /\barriv(e|es|al|ing)\b/i.test(fact.content)) {
+        const dayBefore = new Date(Date.parse(`${item.date}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
+        const host = mine.find((p) => p.item.start_time && !p.item.end_time && (p.item.date === dayBefore || (p.item.date === item.date && p.item.start_time < item.start_time!)));
+        if (host) {
+          if (item.date > host.item.date) host.item.end_date = item.date;
+          host.item.end_time = item.start_time;
+          fold(host, { ...item, date: host.item.date, start_time: host.item.start_time }, false, clip(fact.content, MAX_NOTES));
+          addMatch(host.item, matchOf(b.messageId, [fact.content]));
+          addFactIds(host.item, b.factIds?.[i] ?? []);
+          return;
+        }
+      }
       const named = (fact.entities ?? []).some((e) => e.type === "event" && e.name.trim());
       place(item, [fact.content], named, clip(fact.content, MAX_NOTES), b.factIds?.[i] ?? []);
     });
