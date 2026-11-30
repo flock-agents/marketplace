@@ -7,16 +7,19 @@
 export type AvailabilityKind = "available" | "rac" | "wl" | "closed" | "unknown";
 export type ClassAvailability = { class: string; status: string; kind: AvailabilityKind; count?: number; fare?: number; checked_at?: string };
 
-/** "AVAILABLE-0042" → available 42; "RAC 5"; "GNWL 12/WL 8" → wl 12 (the first number); "REGRET", "Not bookable" → closed. */
+/** "AVAILABLE-0042" → available 42; "RAC12", "RAC 5"; "GNWL12/WL8" → wl 8 (the current position, after the slash); "CNF" →
+ *  available; "REGRET", "NOT AVAILABLE" → closed. IRCTC writes them compact ("WL22", "PQWL5") or spaced. */
 export function statusOf(status: string): { kind: AvailabilityKind; count?: number } {
   const s = status.trim().toUpperCase();
-  const n = /(\d+)/.exec(s)?.[1];
+  const current = s.split("/").at(-1) ?? s;
+  const n = /(\d+)/.exec(current)?.[1] ?? /(\d+)/.exec(s)?.[1];
   const count = n != null ? Number(n) : undefined;
   const withCount = (kind: AvailabilityKind) => (count != null ? { kind, count } : { kind });
   if (/\b(REGRET|NOT\s*(AVAILABLE|BOOKABLE)|DEPARTED|CHART\s*PREPARED|CANCELLED|CLOSED)\b/.test(s)) return { kind: "closed" };
-  if (/^(AVAILABLE|AVL|AVBL|CURR_AVBL)\b/.test(s)) return withCount("available");
-  if (/^RAC\b/.test(s)) return withCount("rac");
-  if (/^(GNWL|RLWL|PQWL|TQWL|RSWL|NPWL|WL)\b/.test(s)) return withCount("wl");
+  // The current status (after any "/"): a waitlist that cleared reads "…/CNF".
+  if (/^(AVAILABLE|AVL|AVBL|CURR_AVBL|CNF|CONFIRM)/.test(current)) return withCount("available");
+  if (/^RAC/.test(current)) return withCount("rac");
+  if (/^(GNWL|RLWL|PQWL|TQWL|RSWL|NPWL|WL)/.test(current)) return withCount("wl");
   return { kind: "unknown" };
 }
 

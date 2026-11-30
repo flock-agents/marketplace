@@ -11,11 +11,24 @@ describe("a class's status as the sites write it", () => {
     expect(statusOf("AVAILABLE-0042")).toEqual({ kind: "available", count: 42 });
     expect(statusOf("AVL 7")).toEqual({ kind: "available", count: 7 });
     expect(statusOf("RAC 5")).toEqual({ kind: "rac", count: 5 });
-    expect(statusOf("GNWL 12/WL 8")).toEqual({ kind: "wl", count: 12 });
+    expect(statusOf("GNWL 12/WL 8")).toEqual({ kind: "wl", count: 8 });
     expect(statusOf("WL 3")).toEqual({ kind: "wl", count: 3 });
     expect(statusOf("REGRET")).toEqual({ kind: "closed" });
     expect(statusOf("Not bookable")).toEqual({ kind: "closed" });
     expect(statusOf("??")).toEqual({ kind: "unknown" });
+  });
+  it("the compact IRCTC forms (review TP-3, TP-6): the count is the current one, after the slash", () => {
+    expect(statusOf("GNWL12/WL8")).toEqual({ kind: "wl", count: 8 });
+    expect(statusOf("RAC12")).toEqual({ kind: "rac", count: 12 });
+    expect(statusOf("WL22")).toEqual({ kind: "wl", count: 22 });
+    expect(statusOf("CNF")).toEqual({ kind: "available" });
+    expect(statusOf("AVAILABLE-0042")).toEqual({ kind: "available", count: 42 });
+    expect(statusOf("REGRET")).toEqual({ kind: "closed" });
+    expect(statusOf("PQWL5")).toEqual({ kind: "wl", count: 5 });
+    expect(statusOf("RLWL3")).toEqual({ kind: "wl", count: 3 });
+    expect(statusOf("TQWL4")).toEqual({ kind: "wl", count: 4 });
+    expect(statusOf("NOT AVAILABLE")).toEqual({ kind: "closed" });
+    expect(statusOf("GNWL 25/WL 10")).toEqual({ kind: "wl", count: 10 });
   });
   it("parseAvailability keeps what it can read: class, status, count, fare, checked_at", () => {
     expect(parseAvailability([{ class: "3a", status: "AVAILABLE-42", fare: 1850, checked_at: "2026-12-01T10:00:00Z" }, { status: "WL 1" }, "x"])).toEqual([
