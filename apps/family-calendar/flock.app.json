@@ -109,7 +109,7 @@
     {
       "id": "calendar-setup",
       "name": "Setting up the family calendar",
-      "description": "How to set up the family calendar with the person in chat: how the school sends updates, a sign-in for a school app, then classes and activities outside school, one question at a time, never the kids' names or ages again.",
+      "description": "How to set up the family calendar with the person in chat: how the school sends updates, a school app handed to the Flock Assistant, then classes and activities outside school, one question at a time, never the kids' names or ages again.",
       "setup": true
     }
   ],
@@ -131,7 +131,7 @@
       },
       {
         "name": "import_events",
-        "description": "Flock's own harvest sends a source's dated items here (an email, a school portal, a group); you never call it. { source, label?, items: [{ ref, match?, kind?, title, date, end_date?: the last day of something over several days, start_time?, end_time?, who?, location?, notes?, cancelled?, todos?: [{ title, due?, show_from? }], changed_at?: when the change itself happened, an ISO date and time (on an event both sides know by a shared identifier, the latest changed_at wins), travellers?: [a booking's passengers as its ticket names them] }] }, at most 50 items and 32 KB. Answers { results: [{ ref, id, result: added | merged | updated | moved | cancelled | unchanged | ignored | refused, reason? }], members_added }."
+        "description": "Flock's own harvest sends a source's dated items here (an email, a school portal, a group), and so does a school app's reading routine the Flock Assistant built on you (source \"school-app:<app>\", the source its setup brief named, each item's ref its own id on the site, so a re-read updates it); never for what the family tells you (that is add_events). { source, label?, items: [{ ref, match?, kind?, title, date, end_date?: the last day of something over several days, start_time?, end_time?, who?, location?, notes?, cancelled?, todos?: [{ title, due?, show_from? }], changed_at?: when the change itself happened, an ISO date and time (on an event both sides know by a shared identifier, the latest changed_at wins), travellers?: [a booking's passengers as its ticket names them] }] }, at most 50 items and 32 KB. Answers { results: [{ ref, id, result: added | merged | updated | moved | cancelled | unchanged | ignored | refused, reason? }], members_added }."
       },
       {
         "name": "plan_done",
@@ -163,11 +163,11 @@
       },
       {
         "name": "school_updates",
-        "description": "Setup: how the school sends updates, as the person said it. { channels?: [whatsapp | app | email | sms], app?: the school app's name, app_url?: its address, words?: their reply }. Answers { ok, saved, say? }: send say first, word for word, then call status and follow it."
+        "description": "Setup: how the school sends updates, as the person said it. { channels?: [whatsapp | app | email], app?: the school app's name, app_url?: its address, words?: their reply }. Answers { ok, saved, say? }: send say first, word for word, then call status and follow it."
       },
       {
         "name": "setup_answered",
-        "description": "Setup: a question answered with nothing more to save, or one they want to leave. { item: updates | sign_in | activities, skipped?: true when they leave it }. Answers { ok }."
+        "description": "Setup: a question answered with nothing more to save, or one they want to leave. { item: updates | school_app | activities, skipped?: true when they leave it }. Answers { ok }."
       },
       {
         "name": "trip_offers",

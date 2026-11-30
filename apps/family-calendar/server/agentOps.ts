@@ -69,13 +69,13 @@ export const FIELDS_SECTION = ["## Operations and their fields (exactly these; n
   `- plan_done { planId, events: [{ event, type, steps: [{ ${STEP_FIELDS.map((k) => (["key", "kind", "title", "due"].includes(k) ? k : `${k}?`)).join(", ")} }] }] }`,
   "- brief { kind: morning | evening }",
   "- get_events { from: YYYY-MM-DD, to: YYYY-MM-DD } (read only, at most 62 days)",
-  `- import_events { source, label?, items: [{ ${ITEM_FIELDS.map((k) => (["ref", "title", "date"].includes(k) ? k : `${k}?`)).join(", ")} }] } (Flock's own harvest calls this one, not you)`,
+  `- import_events { source, label?, items: [{ ${ITEM_FIELDS.map((k) => (["ref", "title", "date"].includes(k) ? k : `${k}?`)).join(", ")} }] } (Flock's harvest, and a school app's reading routine with its "school-app:<app>" source; never for what the family tells you)`,
   "- trip_offer_answer { offer_id, answer: yes | no } (once per offer, from a trip-offer wake)",
   "- trip_offer_events { offer_id } (read only)",
   "- trip_offers {} (read only: the offers the family was asked about, with their offer_id)",
   "- status { person? } (the setup: this turn's instruction, { done, focus })",
-  "- school_updates { channels?: [whatsapp | app | email | sms], app?, app_url?, words? } (the setup: how the school sends updates)",
-  "- setup_answered { item: updates | sign_in | activities, skipped? } (the setup: a question answered with nothing more to save, or left)"].join("\n");
+  "- school_updates { channels?: [whatsapp | app | email], app?, app_url?, words? } (the setup: how the school sends updates)",
+  "- setup_answered { item: updates | school_app | activities, skipped? } (the setup: a question answered with nothing more to save, or left)"].join("\n");
 
 /** The operation names, for the manifest test: every declared operation has a handler. */
 export const OPERATION_NAMES = Object.keys(FIELDS);

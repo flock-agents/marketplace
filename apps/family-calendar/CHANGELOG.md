@@ -2,10 +2,11 @@
 
 ## 3.5.0
 
-- **The calendar has a setup** (owner 2026-11-30). Picked in the Butler's opening, it asks one question at a time: how the school sends updates (a WhatsApp group, a school app, email or SMS), a sign-in for a school app, then classes and activities outside school (whose, the day and the time), which go on the calendar weekly.
+- **The calendar has a setup** (owner 2026-11-30). Picked in the Butler's opening, it asks one question at a time: how the school sends updates (a WhatsApp group, a school app or email), then classes and activities outside school (whose, the day and the time), which go on the calendar weekly with a reminder an hour before unless they say otherwise.
   - `agentInterface.setup` names `status`, the new `calendar-setup` skill and its tools.
-  - New operations: `status { person? }` answers `{ done, focus }`; `school_updates { channels, app?, app_url?, words? }` saves how the school sends updates, and its `say` tells the family in one line how a WhatsApp group (their Personal Assistant links it), email ("Connect Gmail") or SMS (forward it) reaches the calendar; `setup_answered { item, skipped? }` closes a question.
-  - A school app is signed in to with the agent's own browser `sign_in`. Nothing reads it on a schedule yet.
+  - New operations: `status { person? }` answers `{ done, focus }`; `school_updates { channels: whatsapp | app | email, app?, app_url?, words? }` saves how the school sends updates, and its `say` tells the family in one line how a WhatsApp group (their Personal Assistant links it) or email ("Connect Gmail") reaches the calendar; `setup_answered { item: updates | school_app | activities, skipped? }` closes a question.
+  - **A school app is handed to the Flock Assistant**, the usual way (`delegate` to flock-helper), with the brief of Flock's own "Kids' school" job: its plan writes the skill that reads the site and a routine on the calendar's agent, and its sign-in link is the one link. The calendar asks no sign-in of its own.
+  - **That routine writes through `import_events`** under one source per app (`school-app:<app>`) and each item's own id on the site as its ref, so a re-read updates instead of doubling: homework as a deadline with its to-do, a fee as a deadline, circulars and school events as events with notes. The calendar's reminders and briefs then tell the family. `import_events` now says so.
   - The kids' names and ages come from the household facts (the sign-up page) and are never asked.
 - **The offer reads "Reminders for the kids' school and activities"**, still second.
 

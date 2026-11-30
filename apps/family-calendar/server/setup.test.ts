@@ -1,6 +1,9 @@
 // The calendar's setup, as the person picks "Reminders for the kids' school and activities" in the Butler's opening (owner
-// 2026-11-30): how the school sends updates, a sign-in for a school app, then classes and activities outside school. One
-// question at a time, the kids' names and ages from the sign-up page never asked again.
+// 2026-11-30, round 2): how the school sends updates (no SMS), a school app handed to the Flock Assistant's plan, which
+// writes the skill that reads it (its sign-in link is the one link), then classes and activities outside school, weekly with
+// a reminder. One question at a time; the kids' names and ages from the sign-up page are never asked again. The plan builds
+// the portal-reading skill and routine on the calendar's own agent (Butler), and that routine puts homework and circulars on
+// the calendar with import_events, under one source and the portal's own refs, so a re-read updates.
 import { describe, it, expect } from "bun:test";
 import { existsSync, readFileSync } from "fs";
 import { join } from "path";
@@ -9,8 +12,9 @@ import { boot } from "./testkit";
 const ROOT = join(import.meta.dir, "..");
 const manifest = JSON.parse(readFileSync(join(ROOT, "flock.app.json"), "utf8"));
 const opNames: string[] = manifest.agentInterface.operations.map((o: { name: string }) => o.name);
+const desc = (name: string) => manifest.agentInterface.operations.find((o: { name: string }) => o.name === name).description as string;
 
-const HOW = "How does the school send updates: a WhatsApp group, a school app (which one?), email or SMS?";
+const HOW = "How does the school send updates: a WhatsApp group, a school app (which one?) or email?";
 const ACTIVITIES = "Any classes or activities outside school, like swimming or music? Tell me whose, the day and the time.";
 const KIDS = { "household.people": [{ name: "Agastya", relation: "kid", group: "child", age: 8 }, { name: "Mira", relation: "kid", group: "child", age: 5 }, { name: "spouse", relation: "spouse", group: "adult" }] };
 
@@ -30,17 +34,24 @@ describe("the setup in the manifest", () => {
     expect(existsSync(join(ROOT, "skills", "calendar-setup", "instructions.md"))).toBe(true);
   });
 
-  it("the skill holds the three questions word for word, and never asks the kids' names or ages", () => {
+  it("the skill holds the questions word for word, no SMS, hands a school app to flock-helper, never asks the kids' names or ages", () => {
     const skill = readFileSync(join(ROOT, "skills", "calendar-setup", "instructions.md"), "utf8");
     expect(skill).toContain(HOW);
     expect(skill).toContain(ACTIVITIES);
     expect(skill).toContain("Never ask the kids' names or ages");
+    expect(skill).toContain("flock-helper");
+    expect(skill).not.toMatch(/\bSMS\b|\bsms\b/);
     expect(skill).not.toContain("—");
+  });
+
+  it("import_events says a school app's reading routine calls it too", () => {
+    expect(desc("import_events")).toContain("school-app:");
+    expect(desc("import_events")).not.toContain("you never call it");
   });
 });
 
 describe("status: one question at a time", () => {
-  it("first asks how the school sends updates, word for word, with the kids from the sign-up page", async () => {
+  it("first asks how the school sends updates, word for word (no SMS), with the kids from the sign-up page", async () => {
     const k = await boot();
     k.tasks.setHousehold(KIDS);
     const s = await k.op("status", { person: "Shiva" });
@@ -51,46 +62,57 @@ describe("status: one question at a time", () => {
     expect(s.focus).not.toContain("spouse");
     expect(s.focus).toContain("never ask their names or ages");
     expect(s.focus).not.toContain(ACTIVITIES);
+    expect(s.focus).not.toMatch(/\bsms\b|\bSMS\b/);
   });
 
   it("works with no household facts (an older Flock) and says nothing about kids it does not know", async () => {
     const k = await boot();
     const s = await k.op("status", {});
-    expect(s.done).toBe(false);
     expect(s.focus).toContain(HOW);
     expect(s.focus).not.toContain("Kids at home");
   });
 
-  it("a school app named: the next step signs them in with the browser's sign_in, then the activities question", async () => {
+  it("a school app named: the next step hands it to flock-helper with a brief to write the skill, the kids and the app in it", async () => {
     const k = await boot();
-    const r = await k.op("school_updates", { channels: ["app"], app: "MyClassBoard", words: "They use MyClassBoard" });
+    k.tasks.setHousehold(KIDS);
+    const r = await k.op("school_updates", { channels: ["app"], app: "MyClassBoard", app_url: "https://tcis.myclassboard.com", words: "They use MyClassBoard" });
     expect(r.ok).toBe(true);
     expect(r.say).toBeUndefined();
-    let s = await k.op("status", {});
+    const s = await k.op("status", {});
     expect(s.done).toBe(false);
-    expect(s.focus).toContain("MyClassBoard");
-    expect(s.focus).toContain("action sign_in");
-    expect(s.focus).toContain("setup_answered { item: \"sign_in\" }");
-    expect(s.focus).not.toContain(HOW);
-    expect(s.focus).not.toContain(ACTIVITIES);
-    // The address they gave goes in the sign-in step.
-    await k.op("school_updates", { app_url: "https://tcis.myclassboard.com" });
-    s = await k.op("status", {});
-    expect(s.focus).toContain("https://tcis.myclassboard.com");
-    expect((await k.op("setup_answered", { item: "sign_in" })).ok).toBe(true);
-    s = await k.op("status", {});
-    expect(s.focus).toContain(ACTIVITIES);
+    expect(s.focus).toContain("delegate");
+    expect(s.focus).toContain("flock-helper");
+    // The brief: the school job's goal, the site, the kids, a skill and a routine on the agent sending it, writing through
+    // the calendar's import_events under one source and the portal's own refs.
+    for (const w of ["Keeps track of school circulars, fees, homework and events and puts the dates in the Family Calendar", "MyClassBoard",
+      "https://tcis.myclassboard.com", "Agastya (8)", "Mira (5)", "login", "routine", "on me", "import_events", "\"source\": \"school-app:myclassboard\"",
+      "ref", "homework", "kind \"deadline\"", "todos", "circular", "notes", "re-read"]) expect(s.focus, w).toContain(w);
+    expect(s.focus).toContain("setup_answered { item: \"school_app\" }");
     expect(s.focus).not.toContain("action sign_in");
+    expect(s.focus).not.toContain(ACTIVITIES);
+    // Handed on: the setup moves on to activities.
+    expect((await k.op("setup_answered", { item: "school_app" })).ok).toBe(true);
+    const next = await k.op("status", {});
+    expect(next.focus).toContain(ACTIVITIES);
+    expect(next.focus).not.toContain("flock-helper");
   });
 
-  it("a sign-in they would rather leave is skipped, and the setup goes on", async () => {
+  it("an app with no address: the brief says to ask for the link in the plan, never a guess", async () => {
     const k = await boot();
     await k.op("school_updates", { channels: ["app"], app: "Entab" });
-    await k.op("setup_answered", { item: "sign_in", skipped: true });
+    const s = await k.op("status", {});
+    expect(s.focus).toContain("Entab");
+    expect(s.focus).toContain("address not known");
+  });
+
+  it("a school app they would rather leave is skipped, and the setup goes on", async () => {
+    const k = await boot();
+    await k.op("school_updates", { channels: ["app"], app: "Entab" });
+    await k.op("setup_answered", { item: "school_app", skipped: true });
     expect((await k.op("status", {})).focus).toContain(ACTIVITIES);
   });
 
-  it("WhatsApp and email: no sign-in step; the save says in one line how each reaches the calendar (the PA's WhatsApp, Connect Gmail)", async () => {
+  it("WhatsApp and email: no hand-off; the save says in one line how each reaches the calendar (the PA's WhatsApp, Connect Gmail)", async () => {
     const k = await boot();
     const r = await k.op("school_updates", { channels: ["whatsapp", "email"], words: "class group on WhatsApp, and emails" });
     expect(r.ok).toBe(true);
@@ -99,35 +121,29 @@ describe("status: one question at a time", () => {
     expect(r.say).toContain("Connect Gmail");
     const s = await k.op("status", {});
     expect(s.focus).toContain(ACTIVITIES);
-    expect(s.focus).not.toContain("sign_in");
+    expect(s.focus).not.toContain("flock-helper");
   });
 
-  it("SMS: they are asked to forward the school's messages", async () => {
+  it("refuses SMS and any other way, and a school app with no name", async () => {
     const k = await boot();
-    const r = await k.op("school_updates", { channels: ["sms"] });
-    expect(r.say).toContain("forward");
-  });
-
-  it("refuses a way the school sends updates that is not one of the four, and a school app with no name", async () => {
-    const k = await boot();
-    const bad = await k.op("school_updates", { channels: ["fax"] });
-    expect(bad).toMatchObject({ code: "APP_REFUSED", status: 400 });
-    expect(bad.error).toContain("whatsapp, app, email, sms");
-    const noName = await k.op("school_updates", { channels: ["app"] });
-    expect(noName).toMatchObject({ code: "APP_REFUSED", status: 400 });
+    for (const c of ["sms", "fax"]) {
+      const bad = await k.op("school_updates", { channels: [c] });
+      expect(bad).toMatchObject({ code: "APP_REFUSED", status: 400 });
+      expect(bad.error).toContain("whatsapp, app, email");
+    }
+    expect(await k.op("school_updates", { channels: ["app"] })).toMatchObject({ code: "APP_REFUSED", status: 400 });
     expect((await k.op("status", {})).focus).toContain(HOW);
   });
 
-  it("the activities they name go on the calendar weekly, and setup_answered closes the setup", async () => {
+  it("activities go on weekly with a reminder an hour before unless they say otherwise; setup_answered closes the setup", async () => {
     const k = await boot({ now: () => new Date(2026, 10, 30, 10, 0) });
     k.tasks.setHousehold(KIDS);
     await k.op("school_updates", { channels: ["whatsapp"] });
     const s = await k.op("status", {});
-    expect(s.focus).toContain("add_events");
-    expect(s.focus).toContain("weekdays");
-    const added = await k.op("add_events", { events: [{ title: "Swimming", who: "Agastya", weekdays: ["tue"], start_time: "17:00" }] });
+    for (const w of ["add_events", "weekdays", "reminder: 60"]) expect(s.focus, w).toContain(w);
+    const added = await k.op("add_events", { events: [{ title: "Swimming", who: "Agastya", weekdays: ["Tue"], start_time: "17:00", reminder: 60 }] });
     expect(added.error).toBeUndefined();
-    expect(k.rows("events").filter((e) => e.title === "Swimming").map((e) => [e.who, e.repeat, e.start_time])).toEqual([["Agastya", "weekly", "17:00"]]);
+    expect(k.rows("events").filter((e) => e.title === "Swimming").map((e) => [e.who, e.repeat, e.start_time, e.reminder_minutes])).toEqual([["Agastya", "weekly", "17:00", 60]]);
     expect((await k.op("setup_answered", { item: "activities" })).ok).toBe(true);
     const done = await k.op("status", {});
     expect(done.done).toBe(true);
@@ -144,8 +160,24 @@ describe("status: one question at a time", () => {
 
   it("refuses an item that is not the setup's", async () => {
     const k = await boot();
-    const r = await k.op("setup_answered", { item: "kids" });
+    const r = await k.op("setup_answered", { item: "sign_in" });
     expect(r).toMatchObject({ code: "APP_REFUSED", status: 400 });
-    expect(r.error).toContain("updates, sign_in, activities");
+    expect(r.error).toContain("updates, school_app, activities");
+  });
+});
+
+describe("the routine's writes, as the brief asks for them", () => {
+  it("taken by import_events: a homework deadline with its to-do and a circular, and a re-read updates", async () => {
+    const k = await boot({ now: () => new Date(2026, 11, 1, 7, 10) });
+    const homework = { ref: "hw-881", kind: "deadline", title: "Agastya's maths homework", date: "2026-12-03", who: "Agastya", notes: "Page 42, sums 1 to 10", todos: [{ title: "Agastya's maths homework, page 42", due: "2026-12-03" }] };
+    const items = [
+      homework,
+      { ref: "circ-77", kind: "event", title: "Annual day", date: "2026-12-12", start_time: "09:00", who: "Agastya", notes: "Wear the white uniform" },
+    ];
+    const r = await k.op("import_events", { source: "school-app:myclassboard", label: "MyClassBoard", items });
+    expect(r.results.map((x: any) => x.result)).toEqual(["added", "added"]);
+    const again = await k.op("import_events", { source: "school-app:myclassboard", label: "MyClassBoard", items: [{ ...homework, date: "2026-12-04", todos: [{ ...homework.todos[0], due: "2026-12-04" }] }] });
+    expect(again.results[0].result).toBe("moved");
+    expect(k.rows("events").filter((e) => e.title === "Agastya's maths homework").map((e) => [e.kind, e.date])).toEqual([["deadline", "2026-12-04"]]);
   });
 });
