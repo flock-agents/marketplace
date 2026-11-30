@@ -72,7 +72,7 @@ describe("the app's group lines go through chat.say", () => {
     await t.settled();
     await t.ops.setup_skip({ key: "musts" }, t.butler);
     await t.settled();
-    expect(said).toEqual(["Options for 2 journeys and 1 stay are on the trip now."]);
+    expect(said).toEqual(["Options are on the trip now. Bengaluru → Goa, 28 Oct: IndiGo 6E 101 at 06:00, ₹3,500 per person. Stay in Goa, 28–31 Oct: Sea View Goa, ₹3,000 a night. Goa → Bengaluru, 31 Oct: IndiGo 6E 101 at 06:00, ₹3,500 per person."]);
     expect(t.told()).toEqual([]);
   });
   it("a booking push's one line: by chat.say; with no chat.say, the tell-person intent", async () => {

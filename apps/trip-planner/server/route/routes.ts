@@ -195,28 +195,41 @@ export function rowDates(rows: RouteRow[]): RowDates[] {
 }
 
 /**
- * The group's line when the trip's options are on it: counted by the cards a row shows (options for its dates that the filters
- * kept), never by status alone. A train leg's line names its best train's tickets, never its times alone (owner 2026-11-30):
- * "Train Bengaluru → Varkala, 25 Dec: 16526 at 22:00, 3A Available 42 (checked 2h ago)." Empty when nothing shows.
+ * The group's line when the trip's options are on it (batch live 35895 d): each open row with options for its dates, its top
+ * picks in the app's order with their price (a night for stays, a person for travel) and a train's best seats per class (owner
+ * 2026-11-30); held to what was asked (a): when its first pick misses, it says nothing fits, then the nearest, each with how
+ * it misses. Empty when nothing shows.
  */
-export function optionsLine(rows: RouteRow[], options: Record<string, { kind: string; stale: boolean; trip: any }[]>, now: Date): string {
-  const fresh = (id: string) => (options[id] ?? []).filter((o) => !o.stale);
-  const withOptions = rows.filter((r) => (r.type === "leg" || r.type === "stop") && fresh(r.id).length);
-  if (!withOptions.length) return "";
-  const legs = withOptions.filter((r) => r.type === "leg").length, stays = withOptions.length - legs;
-  const parts = [legs ? `${legs} ${legs === 1 ? "journey" : "journeys"}` : "", stays ? `${stays} ${stays === 1 ? "stay" : "stays"}` : ""].filter(Boolean).join(" and ");
-  const trains = withOptions.filter((r) => r.type === "leg").flatMap((r) => {
-    const best = fresh(r.id).find((o) => o.kind === "train");
-    if (!best) return [];
-    const i = rows.indexOf(r);
-    const av = best.trip?.availability as ClassAvailability[] | undefined;
-    const top = av?.length ? [...av].sort((a, b) => availabilityTier([a]) - availabilityTier([b]))[0] : null;
-    const tickets = !av ? "availability not checked" : !top ? "availability could not be read" : `${classWords(top)}${checkedAge(av, now) ? ` (${checkedAge(av, now)})` : ""}`;
-    const dep = String(best.trip?.depart_at ?? "");
-    const when = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(dep) ? `${best.trip?.number ? `${best.trip.number} ` : ""}at ${dep.slice(11, 16)}, ` : "";
-    return [`Train ${rows[i - 1]?.place ?? "?"} → ${rows[i + 1]?.place ?? "?"}${dep ? `, ${dMonOf(dep)}` : ""}: ${when}${tickets}.`];
+export function optionsLine(rows: RouteRow[], options: Record<string, { kind: string; name?: string | null; stale: boolean; trip: any; offers?: { price_total: number }[]; misses?: string[] }[]>,
+  ctx: { travellers: number; spans: Record<string, { from: string; to: string; nights: number }>; now: Date }): string {
+  const inr = (n: number) => `₹${Math.round(n).toLocaleString("en-IN")}`;
+  const parts: string[] = [];
+  rows.forEach((r, i) => {
+    if (r.type !== "leg" && r.type !== "stop") return;
+    const list = (options[r.id] ?? []).filter((o) => !o.stale);
+    if (!list.length) return;
+    const span = ctx.spans[r.id];
+    const label = r.type === "stop"
+      ? `Stay in ${r.place ?? "?"}${span ? `, ${span.from.slice(0, 7) === span.to.slice(0, 7) ? dMonOf(span.from).split(" ")[0] : dMonOf(span.from)}–${dMonOf(span.to)}` : ""}`
+      : `${rows[i - 1]?.place ?? "?"} → ${rows[i + 1]?.place ?? "?"}${list[0].trip?.depart_at ? `, ${dMonOf(String(list[0].trip.depart_at))}` : ""}`;
+    const pick = (o: (typeof list)[number]) => {
+      const dep = String(o.trip?.depart_at ?? "");
+      const time = /T\d{2}:\d{2}/.test(dep) ? ` at ${dep.slice(11, 16)}` : "";
+      const total = Math.min(...(o.offers ?? []).map((x) => x.price_total).filter((x) => typeof x === "number"));
+      const price = o.misses?.length ? o.misses.join(", ")
+        : !Number.isFinite(total) ? "" : r.type === "stop" ? `${inr(total / Math.max(1, span?.nights ?? 1))} a night` : `${inr(total / Math.max(1, ctx.travellers))} per person`;
+      let seats = "";
+      if (o.kind === "train") {
+        const av = o.trip?.availability as ClassAvailability[] | undefined;
+        const top = av?.length ? [...av].sort((a, b) => availabilityTier([a]) - availabilityTier([b]))[0] : null;
+        seats = !av ? "availability not checked" : !top ? "availability could not be read" : `${classWords(top)}${checkedAge(av, ctx.now) ? ` (${checkedAge(av, ctx.now)})` : ""}`;
+      }
+      return [`${o.name ?? "Option"}${time}`, price, seats].filter(Boolean).join(", ");
+    };
+    const top = list.slice(0, 3);
+    parts.push(`${label}: ${top[0].misses?.length ? "nothing fits what you asked; nearest: " : ""}${top.map(pick).join("; ")}.`);
   });
-  return [`Options for ${parts} are on the trip now.`, ...trains].join(" ");
+  return parts.length ? ["Options are on the trip now.", ...parts].join(" ") : "";
 }
 const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const dMonOf = (iso: string) => `${Number(iso.slice(8, 10))} ${MON[Number(iso.slice(5, 7)) - 1] ?? ""}`;
@@ -384,7 +397,11 @@ export function routeRoutes(hono: Hono<any>, kit: Kit, deps: RouteDeps = {}) {
     const f = setupFind();
     if (!f || f.said || !f.code_done) return;
     const rows = rowsNow();
-    const text = optionsLine(rows, rowOptions(kit, rows), now());
+    // Counts what landed (d): only once no row of the trip is still being searched (the trains' job included).
+    if (rows.some((r) => (r.type === "leg" || r.type === "stop") && r.status === "searching")) return;
+    const b = readBrief(kit) as Record<string, any> | null;
+    const travellers = Math.max(1, (b?.adults ?? 1) + (Array.isArray(b?.children_ages) ? b!.children_ages.length : 0));
+    const text = optionsLine(rows, rowOptions(kit, rows), { travellers, spans: spansNow(rows), now: now() });
     if (!text) return;
     recordAsk(kit, SETUP_FIND, { ...f, said: true }, now());
     // In the app's own chat (its group) with chat.say; the tell-person intent only when that is missing or refused (Task 13).

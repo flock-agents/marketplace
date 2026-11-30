@@ -357,7 +357,8 @@ describe("the setup's end", () => {
     await t.settled();
     expect(t.searches).toHaveLength(5);
     const told = t.sent.filter((x) => x.name === "tell-person");
-    expect(told).toEqual([{ name: "tell-person", payload: { text: "Options for 3 journeys and 2 stays are on the trip now." } }]);
+    // (d, batch live 35895) each row with its top picks and prices; (a) a stay that misses says how.
+    expect(told).toEqual([{ name: "tell-person", payload: { text: "Options are on the trip now. Bengaluru → Goa, 28 Oct: IndiGo 6E 101 at 06:00, ₹3,000 per person; Air India AI 505 at 21:00, ₹2,333 per person. Stay in Goa, 28–31 Oct: nothing fits what you asked; nearest: Palm Homestay Goa, a holiday rental, not a hotel; Sea View Goa, ₹10,333 a night, over your ₹8,000. Goa → Kochi, 31 Oct: IndiGo 6E 101 at 06:00, ₹3,000 per person; Air India AI 505 at 21:00, ₹2,333 per person. Stay in Kochi, 31 Oct–2 Nov: nothing fits what you asked; nearest: Palm Homestay Kochi, ₹9,000 a night, over your ₹8,000, a holiday rental, not a hotel; Sea View Kochi, ₹15,500 a night, over your ₹8,000. Kochi → Bengaluru, 2 Nov: IndiGo 6E 101 at 06:00, ₹3,000 per person; Air India AI 505 at 21:00, ₹2,333 per person." } }]);
     // C1: the stays it counts show cards (pool not listed, never dropped for it).
     const { rows, options } = await t.route();
     for (const st of rows.filter((r) => r.type === "stop")) expect((options[st.id] ?? []).length).toBeGreaterThan(0);
@@ -405,6 +406,26 @@ describe("the setup's end", () => {
     expect(t.sent.filter((x) => x.name === "find-options")).toHaveLength(2);
   });
 
+  it("(d, live 35895) the options message waits until every row has landed, trains included, then lists them all", async () => {
+    const t = await open();
+    await t.ops.set_brief({ travel_modes: ["train"] }, t.ctx);
+    await t.ops.setup_confirm({ keys: ["where", "when", "who", "from", "stay", "fare", "musts", "sites"] }, t.ctx);
+    await t.settled();
+    expect(t.sent.filter((x) => x.name === "tell-person")).toEqual([]); // the trains' jobs are still out
+    const jobs = t.sent.filter((x) => x.name === "find-options");
+    expect(jobs).toHaveLength(3);
+    for (const j of jobs) {
+      const d = j.payload.date;
+      await t.ops.add_candidates({ row_id: j.payload.row_id, for_dates: j.payload.for_dates, items: [{ kind: "train", name: `Express ${d}`, offer: { url: `https://irctc.example/${d}`, price_total: 3000, site: "irctc" },
+        trip: { number: "1", carrier: "IR", from: "A", to: "B", depart_at: `${d}T07:00`, arrive_at: `${d}T15:00`, stops: 2, duration_min: 480 } }] }, t.ctx);
+    }
+    await t.settled();
+    const told = t.sent.filter((x) => x.name === "tell-person").map((x) => x.payload.text);
+    expect(told).toHaveLength(1);
+    expect(told[0]).toContain("Bengaluru → Goa, 28 Oct: Express 2026-10-28 at 07:00, ₹1,000 per person, availability not checked");
+    expect(told[0]).toContain("Kochi → Bengaluru, 2 Nov: Express 2026-11-02 at 07:00");
+  });
+
   it("C1: the group's count is the rows with cards: a stay whose every option was dropped is not counted", async () => {
     const t = await boot({ hotels: (b: any) => ({ options: [{ name: `Dull Inn ${b.location}`, rating_tier: b.location === "Goa" ? "fair" : "great", offers: [{ seller: "Booking.com", total_price: 9000, url: `https://booking.example/${b.location}` }] }] }) });
     await t.ops.set_route({ ...EUROPE, travellers: { adults: 2, children_ages: [6] } } as any, t.ctx);
@@ -412,7 +433,7 @@ describe("the setup's end", () => {
       must_haves: ["pool"], stay_sites: ["Booking.com"], travel_sites: ["MakeMyTrip"], known: ["stay_sites", "travel_sites"] }, t.ctx);
     await t.ops.setup_confirm({ keys: ["sites"] }, t.ctx);
     await t.settled();
-    expect(t.sent.filter((x) => x.name === "tell-person").map((x) => x.payload.text)).toEqual(["Options for 3 journeys and 1 stay are on the trip now."]);
+    expect(t.sent.filter((x) => x.name === "tell-person").map((x) => x.payload.text)).toEqual(["Options are on the trip now. Bengaluru → Goa, 28 Oct: IndiGo 6E 101 at 06:00, ₹3,000 per person; Air India AI 505 at 21:00, ₹2,333 per person. Goa → Kochi, 31 Oct: IndiGo 6E 101 at 06:00, ₹3,000 per person; Air India AI 505 at 21:00, ₹2,333 per person. Stay in Kochi, 31 Oct–2 Nov: Dull Inn Kochi, ₹4,500 a night. Kochi → Bengaluru, 2 Nov: IndiGo 6E 101 at 06:00, ₹3,000 per person; Air India AI 505 at 21:00, ₹2,333 per person."]);
   });
 
   it("I3: a restart between the setup's find and its answer still ends with options and exactly one group line", async () => {

@@ -91,7 +91,7 @@ describe("train options carry their ticket availability", () => {
       train("1", "06:00", [{ class: "3A", status: "WL 20", checked_at: at }]),
     ] }, t.ctx);
     const r = await t.route();
-    expect(optionsLine(r.rows, r.options, NOW)).toBe("Options for 1 journey are on the trip now. Train Bengaluru → Varkala, 25 Dec: 16526 at 22:00, 3A Available 42 (checked 2h ago).");
+    expect(optionsLine(r.rows, r.options, { travellers: 3, spans: r.stops, now: NOW })).toBe("Options are on the trip now. Bengaluru → Varkala, 25 Dec: Express 16526 at 22:00, ₹1,333 per person, 3A Available 42 (checked 2h ago); Express 1 at 06:00, ₹1,333 per person, 3A WL 20 (checked 2h ago).");
   });
 
   it("review TP-5: within a row, the current find's options come before an older find's (stale) ones", async () => {

@@ -7,6 +7,8 @@
   - What misses goes below, the nearest three, each labelled with how it misses ("₹8,932 per person, over your ₹8,000"; "₹5,063 a night, under your ₹10,000–15,000"; "a holiday rental, not a hotel"), on the card and as the option's `misses`.
   - When nothing fits, those nearest ones are the row's options, labelled.
 
+- **(d) The options message counts what landed** (live 35895: "Options for 1 stay are on the trip now" went out when trains and flights had landed too). It waits until no row of the trip is still being searched (the trains' jobs included). Then it lists each open row with its top three picks and their prices: a night for stays, a person for travel, and a train's best seats per class. It is held to (a): a row whose first pick misses says "nothing fits what you asked; nearest: …", each with how it misses.
+
 ## 0.7.1
 
 - **Train options always carry their ticket availability.** The owner's rule (2026-11-30): "when providing train options, we need to always provide with the availability of tickets. Not just the time. It's not like flights where we can go ahead and book with just the time."
