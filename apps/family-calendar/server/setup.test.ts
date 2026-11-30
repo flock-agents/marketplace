@@ -1,0 +1,229 @@
+// The calendar's setup, as the person picks "Reminders for the kids' school and activities" in the Butler's opening (owner
+// 2026-11-30, round 2): how the school sends updates (no SMS), a school app handed to the Flock Assistant's plan, which
+// writes the skill that reads it (its sign-in link is the one link), then classes and activities outside school, weekly with
+// a reminder. One question at a time; the kids' names and ages from the sign-up page are never asked again. The plan builds
+// the portal-reading skill and routine on the calendar's own agent (Butler), and that routine puts homework and circulars on
+// the calendar with import_events, under one source and the portal's own refs, so a re-read updates.
+import { describe, it, expect } from "bun:test";
+import { existsSync, readFileSync } from "fs";
+import { join } from "path";
+import { boot } from "./testkit";
+
+const ROOT = join(import.meta.dir, "..");
+const manifest = JSON.parse(readFileSync(join(ROOT, "flock.app.json"), "utf8"));
+const opNames: string[] = manifest.agentInterface.operations.map((o: { name: string }) => o.name);
+const desc = (name: string) => manifest.agentInterface.operations.find((o: { name: string }) => o.name === name).description as string;
+
+const HOW = "How does the school send updates: a WhatsApp group, a school app (which one?) or email?";
+const CHECK_TIME = "What time should I check the school app every day? I'd suggest 4 pm.";
+const ACTIVITIES = "Any classes or activities outside school, like swimming or music? Tell me whose, the day and the time.";
+const KIDS = { "household.people": [{ name: "Agastya", relation: "kid", group: "child", age: 8 }, { name: "Mira", relation: "kid", group: "child", age: 5 }, { name: "spouse", relation: "spouse", group: "adult" }] };
+
+describe("the setup in the manifest", () => {
+  it("offers \"Reminders for the kids' school and activities\", second", () => {
+    expect(manifest.agentInterface.offer).toEqual({ label: "Reminders for the kids' school and activities", order: 2 });
+  });
+
+  it("declares a setup: status, the calendar-setup skill, and its tools, each an operation the app declares", () => {
+    const setup = manifest.agentInterface.setup;
+    expect(setup).toEqual({ status: "status", skill: "calendar-setup", tools: ["status", "school_updates", "setup_answered", "add_events", "get_events"] });
+    for (const op of [setup.status, ...setup.tools]) expect(opNames, op).toContain(op);
+  });
+
+  it("publishes the skill with setup: true and ships its instructions", () => {
+    expect(manifest.publishedSkills.find((s: { id: string }) => s.id === "calendar-setup")).toMatchObject({ id: "calendar-setup", setup: true });
+    expect(existsSync(join(ROOT, "skills", "calendar-setup", "instructions.md"))).toBe(true);
+  });
+
+  it("the skill holds the questions word for word, no SMS, hands a school app to flock-helper, never asks the kids' names or ages", () => {
+    const skill = readFileSync(join(ROOT, "skills", "calendar-setup", "instructions.md"), "utf8");
+    expect(skill).toContain(HOW);
+    expect(skill).toContain(ACTIVITIES);
+    expect(skill).toContain("Never ask the kids' names or ages");
+    expect(skill).toContain("flock-helper");
+    expect(skill).toContain(CHECK_TIME);
+    // A later change of time is the routine's schedule, changed the existing way.
+    expect(skill).toContain("PUT /api/internal/crons/<id>");
+    expect(skill).not.toMatch(/\bSMS\b|\bsms\b/);
+    expect(skill).not.toContain("—");
+  });
+
+  it("import_events says the family's reading routines call it too: a school app's and the WhatsApp groups'", () => {
+    expect(desc("import_events")).toContain("school-app:");
+    expect(desc("import_events")).toContain("whatsapp:");
+    expect(desc("import_events")).toContain("a correction keeps the earlier item's ref");
+    expect(desc("import_events")).not.toContain("you never call it");
+  });
+});
+
+describe("status: one question at a time", () => {
+  it("first asks how the school sends updates, word for word (no SMS), with the kids from the sign-up page", async () => {
+    const k = await boot();
+    k.tasks.setHousehold(KIDS);
+    const s = await k.op("status", { person: "Shiva" });
+    expect(s.done).toBe(false);
+    expect(s.focus).toContain(HOW);
+    expect(s.focus).toContain("Agastya (8)");
+    expect(s.focus).toContain("Mira (5)");
+    expect(s.focus).not.toContain("spouse");
+    expect(s.focus).toContain("never ask their names or ages");
+    expect(s.focus).not.toContain(ACTIVITIES);
+    expect(s.focus).not.toMatch(/\bsms\b|\bSMS\b/);
+  });
+
+  it("works with no household facts (an older Flock) and says nothing about kids it does not know", async () => {
+    const k = await boot();
+    const s = await k.op("status", {});
+    expect(s.focus).toContain(HOW);
+    expect(s.focus).not.toContain("Kids at home");
+  });
+
+  it("a school app named: the next step hands it to flock-helper with a brief to write the skill, the kids and the app in it", async () => {
+    const k = await boot();
+    k.tasks.setHousehold(KIDS);
+    const r = await k.op("school_updates", { channels: ["app"], app: "MyClassBoard", app_url: "https://tcis.myclassboard.com", words: "They use MyClassBoard" });
+    expect(r.ok).toBe(true);
+    expect(r.say).toBeUndefined();
+    // First, once: what time the daily check runs.
+    const ask = await k.op("status", {});
+    expect(ask.focus).toContain(CHECK_TIME);
+    expect(ask.focus).not.toContain("flock-helper");
+    expect((await k.op("school_updates", { check_time: "16:00" })).ok).toBe(true);
+    const s = await k.op("status", {});
+    expect(s.done).toBe(false);
+    expect(s.focus).not.toContain(CHECK_TIME);
+    expect(s.focus).toContain("delegate");
+    expect(s.focus).toContain("flock-helper");
+    // The brief: the school job's goal, the site, the kids, a skill and a routine on the agent sending it, writing through
+    // the calendar's import_events under one source and the portal's own refs.
+    for (const w of ["Keeps track of school circulars, fees, homework and events and puts the dates in the Family Calendar", "MyClassBoard",
+      "https://tcis.myclassboard.com", "Agastya (8)", "Mira (5)", "login", "routine", "on me", "import_events", "\"source\": \"school-app:myclassboard\"",
+      "ref", "homework", "kind \"deadline\"", "todos", "circular", "notes", "re-read", "keeps that earlier item's ref",
+      // One routine a day at the time they chose, and its one summary in the family group (else the person's chat).
+      "ONE routine", "every day at 4 pm", "\"0 16 * * *\"", "family's time zone", "family group", "my chat with them",
+      "what's new from school", "homework with the day each is due", "NOTHING_NEW"]) expect(s.focus, w).toContain(w);
+    expect(s.focus).not.toContain("twice a day");
+    expect(s.focus).not.toContain("never messages the family");
+    expect(s.focus).toContain("setup_answered { item: \"school_app\" }");
+    expect(s.focus).not.toContain("action sign_in");
+    expect(s.focus).not.toContain(ACTIVITIES);
+    // Handed on: the setup moves on to activities.
+    expect((await k.op("setup_answered", { item: "school_app" })).ok).toBe(true);
+    const next = await k.op("status", {});
+    expect(next.focus).toContain(ACTIVITIES);
+    expect(next.focus).not.toContain("flock-helper");
+  });
+
+  it("an app with no address: the brief says to ask for the link in the plan, never a guess", async () => {
+    const k = await boot();
+    await k.op("school_updates", { channels: ["app"], app: "Entab", check_time: "16:00" });
+    const s = await k.op("status", {});
+    expect(s.focus).toContain("Entab");
+    expect(s.focus).toContain("address not known");
+  });
+
+  it("the check time they give is the routine's; a time like 5:30 pm reads back plainly; a bad time is refused", async () => {
+    const k = await boot();
+    await k.op("school_updates", { channels: ["app"], app: "Entab" });
+    const bad = await k.op("school_updates", { check_time: "5pm" });
+    expect(bad).toMatchObject({ code: "APP_REFUSED", status: 400 });
+    expect(bad.error).toContain("HH:MM");
+    expect((await k.op("status", {})).focus).toContain(CHECK_TIME);
+    await k.op("school_updates", { check_time: "17:30" });
+    const s = await k.op("status", {});
+    expect(s.focus).toContain("every day at 5:30 pm");
+    expect(s.focus).toContain("\"30 17 * * *\"");
+  });
+
+  it("the time question says a plain ok or no time is 4 pm", async () => {
+    const k = await boot();
+    await k.op("school_updates", { channels: ["app"], app: "Entab" });
+    expect((await k.op("status", {})).focus).toContain("check_time: \"16:00\"");
+  });
+
+  it("a school app they would rather leave is skipped, and the setup goes on", async () => {
+    const k = await boot();
+    await k.op("school_updates", { channels: ["app"], app: "Entab" });
+    await k.op("setup_answered", { item: "school_app", skipped: true });
+    expect((await k.op("status", {})).focus).toContain(ACTIVITIES);
+  });
+
+  it("WhatsApp and email: no hand-off; the save says in one line how each reaches the calendar (the PA's WhatsApp, Connect Gmail)", async () => {
+    const k = await boot();
+    const r = await k.op("school_updates", { channels: ["whatsapp", "email"], words: "class group on WhatsApp, and emails" });
+    expect(r.ok).toBe(true);
+    expect(r.say).toContain("WhatsApp");
+    expect(r.say).toContain("Personal Assistant");
+    expect(r.say).toContain("Connect Gmail");
+    const s = await k.op("status", {});
+    expect(s.focus).toContain(ACTIVITIES);
+    expect(s.focus).not.toContain("flock-helper");
+  });
+
+  it("refuses SMS and any other way, and a school app with no name", async () => {
+    const k = await boot();
+    for (const c of ["sms", "fax"]) {
+      const bad = await k.op("school_updates", { channels: [c] });
+      expect(bad).toMatchObject({ code: "APP_REFUSED", status: 400 });
+      expect(bad.error).toContain("whatsapp, app, email");
+    }
+    expect(await k.op("school_updates", { channels: ["app"] })).toMatchObject({ code: "APP_REFUSED", status: 400 });
+    expect((await k.op("status", {})).focus).toContain(HOW);
+  });
+
+  it("activities go on weekly with a reminder an hour before unless they say otherwise; setup_answered closes the setup", async () => {
+    const k = await boot({ now: () => new Date(2026, 10, 30, 10, 0) });
+    k.tasks.setHousehold(KIDS);
+    await k.op("school_updates", { channels: ["whatsapp"] });
+    const s = await k.op("status", {});
+    for (const w of ["add_events", "weekdays", "reminder: 60"]) expect(s.focus, w).toContain(w);
+    const added = await k.op("add_events", { events: [{ title: "Swimming", who: "Agastya", weekdays: ["Tue"], start_time: "17:00", reminder: 60 }] });
+    expect(added.error).toBeUndefined();
+    expect(k.rows("events").filter((e) => e.title === "Swimming").map((e) => [e.who, e.repeat, e.start_time, e.reminder_minutes])).toEqual([["Agastya", "weekly", "17:00", 60]]);
+    expect((await k.op("setup_answered", { item: "activities" })).ok).toBe(true);
+    const done = await k.op("status", {});
+    expect(done.done).toBe(true);
+    expect(done.focus).toContain("Nothing to ask");
+  });
+
+  it("skipping the first question goes straight to activities; none at all closes it", async () => {
+    const k = await boot();
+    await k.op("setup_answered", { item: "updates", skipped: true });
+    expect((await k.op("status", {})).focus).toContain(ACTIVITIES);
+    await k.op("setup_answered", { item: "activities" });
+    expect((await k.op("status", {})).done).toBe(true);
+  });
+
+  it("refuses an item that is not the setup's", async () => {
+    const k = await boot();
+    const r = await k.op("setup_answered", { item: "sign_in" });
+    expect(r).toMatchObject({ code: "APP_REFUSED", status: 400 });
+    expect(r.error).toContain("updates, school_app, activities");
+  });
+});
+
+describe("the routine's writes, as the brief asks for them", () => {
+  it("taken by import_events: a homework deadline with its to-do and a circular, and a re-read updates", async () => {
+    const k = await boot({ now: () => new Date(2026, 11, 1, 7, 10) });
+    const homework = { ref: "hw-881", kind: "deadline", title: "Agastya's maths homework", date: "2026-12-03", who: "Agastya", notes: "Page 42, sums 1 to 10", todos: [{ title: "Agastya's maths homework, page 42", due: "2026-12-03" }] };
+    const items = [
+      homework,
+      { ref: "circ-77", kind: "event", title: "Annual day", date: "2026-12-12", start_time: "09:00", who: "Agastya", notes: "Wear the white uniform" },
+    ];
+    const r = await k.op("import_events", { source: "school-app:myclassboard", label: "MyClassBoard", items });
+    expect(r.results.map((x: any) => x.result)).toEqual(["added", "added"]);
+    const again = await k.op("import_events", { source: "school-app:myclassboard", label: "MyClassBoard", items: [{ ...homework, date: "2026-12-04", todos: [{ ...homework.todos[0], due: "2026-12-04" }] }] });
+    expect(again.results[0].result).toBe("moved");
+    expect(k.rows("events").filter((e) => e.title === "Agastya's maths homework").map((e) => [e.kind, e.date])).toEqual([["deadline", "2026-12-04"]]);
+  });
+
+  it("a WhatsApp group's message and its correction: the later message keeps the first's ref, so the event moves, then is called off", async () => {
+    const k = await boot({ now: () => new Date(2026, 11, 1, 9, 0) });
+    const src = { source: "whatsapp:TCIS Grade 2B Parents", label: "TCIS Grade 2B Parents" };
+    const ptm = { ref: "2026-12-01T08:15:00Z|Ms Rao", kind: "event", title: "Parent-teacher meeting", date: "2026-12-05", start_time: "10:00", who: "Agastya", notes: "Bring the report card" };
+    expect((await k.op("import_events", { ...src, items: [ptm] })).results[0].result).toBe("added");
+    expect((await k.op("import_events", { ...src, items: [{ ...ptm, date: "2026-12-06" }] })).results[0].result).toBe("moved");
+    expect((await k.op("import_events", { ...src, items: [{ ...ptm, date: "2026-12-06", cancelled: true }] })).results[0].result).toBe("cancelled");
+    expect(k.rows("events").filter((e) => e.title === "Parent-teacher meeting").map((e) => [e.date, e.status])).toEqual([["2026-12-06", "cancelled"]]);
+  });
+});

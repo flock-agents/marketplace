@@ -25,11 +25,14 @@ export function fakePlatform() {
   const covers = new Set<string>();
   const rows = new Map<string, TaskRow>();
   let down = false;
+  /** The household facts Flock answers (platform.household.get); null: an older Flock with no household. */
+  let household: Record<string, unknown> | null = null;
   const ok = <T,>(data: T) => ({ ok: true as const, data });
   const fail = () => ({ ok: false as const, reason: "Flock is not reachable" });
   const dayMs = (s?: string) => (s ? new Date(`${s}T00:00:00`).getTime() : null);
   const platform = {
     appId: "t-copy",
+    get household() { return household ? { get: async () => ok({ household }) } : undefined; },
     tasks: {
       publish: async (t: any) => {
         if (down) return fail();
@@ -69,6 +72,7 @@ export function fakePlatform() {
     /** The owner ticks or dismisses the to-do on their Home. */
     close: (ref: string, status: "done" | "dismissed") => { const r = rows.get(ref); if (r) r.status = status; },
     down: (v: boolean) => { down = v; },
+    setHousehold: (h: Record<string, unknown> | null) => { household = h; },
   };
 }
 
