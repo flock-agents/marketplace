@@ -15,6 +15,12 @@ export const ROUTES: Record<string, Route> = {
   set_trip_name: (p) => ({ method: "POST", path: "/api/trip-name", body: { name: p.name, ...(p.auto === true && { auto: true }) } }),
   // Flock's receive call (manifest "receives"): an Email Desk push's items, worked out in code (receive.ts).
   booking_changed: (p) => ({ method: "POST", path: "/api/booking-changed", body: p }),
+  // The stay-details job's answer for one route row (the Compare stays page).
+  add_stay_details: (p) => {
+    if (typeof p.row_id !== "string" || !p.row_id) return { error: "row_id is required", code: "BAD_INPUT", status: 400 };
+    return { method: "POST", path: `/api/compare/${encodeURIComponent(p.row_id)}/details-in`, body: { items: Array.isArray(p.items) ? p.items : [], done: p.done === true } };
+  },
+  compare_stays: () => ({ method: "GET", path: "/api/compare" }),
   ...SEARCH_ROUTES,
   ...ROUTE_ROUTES,
   ...DAYS_ROUTES,
