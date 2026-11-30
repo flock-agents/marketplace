@@ -8,6 +8,7 @@ import type { Weekly } from "../planDays";
 import type { Rule, Slot } from "../slotStore";
 import { packedOn } from "../plates";
 import { says } from "./factors";
+import { mealWork, workDishOf } from "../blocks";
 import type { CookTime } from "./profile";
 import type { DishView, Meal, PrepWindow } from "./types";
 
@@ -39,7 +40,12 @@ const estimate = (d: DishView): number => DISH_MINUTES[d.role] + (d.prep ? PREP_
 /** The family's time for a dish: the one said of its name's word or its kind ("pasta is 15 minutes" holds for every pasta). */
 const saidMinutes = (d: DishView, times: CookTime[]): number | null => times.find((t) => says(t.dish, d))?.minutes ?? null;
 export const dishMinutes = (d: DishView, times: CookTime[] = []): number => (d.made ? 0 : (saidMinutes(d, times) ?? estimate(d)) + (d.isNew ? NEW_EXTRA : 0));
-export const mealMinutes = (ds: DishView[], times: CookTime[] = []): number => ds.reduce((n, d) => n + dishMinutes(d, times), 0);
+/** A dish's work as the meal's sum reads it: its read work (none when made already, or when the family said its time), its
+ *  usual minutes, and a new dish's extra. */
+export const workDish = (d: DishView, times: CookTime[] = []) => (d.made ? workDishOf({ work: null }, 0, 0)
+  : saidMinutes(d, times) !== null ? workDishOf({ work: null }, dishMinutes(d, times), 0) : workDishOf(d, estimate(d), d.isNew ? NEW_EXTRA : 0));
+/** A meal's cooking minutes, the work its dishes share counted once (blocks.ts mealWork: a shared base, ingredient or utensil). */
+export const mealMinutes = (ds: DishView[], times: CookTime[] = []): number => mealWork(ds.map((d) => workDish(d, times)));
 
 const MEAL_WORDS: [RegExp, Meal][] = [[/breakfast|nashta/i, "breakfast"], [/tiffin|box|dabba/i, "tiffin"], [/lunch/i, "lunch"], [/snack/i, "snack"], [/dinner|supper/i, "dinner"]];
 /** A slot's place in the day: a box is a tiffin; an add-on its main meal's; else its name, else its planning order. */

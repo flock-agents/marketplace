@@ -3,6 +3,7 @@
 // spelt or matched here). Pure.
 import { NOTE_WORDS_MAX, PLATE_HINTS } from "./db/constants";
 import { targetText } from "./targets";
+import { withParents } from "./planChecks";
 import type { Rule } from "./slotStore";
 
 /** The words of a note after the name it starts with ("Arun: low oil" is "low oil"). */
@@ -50,7 +51,9 @@ export function mealAside(rules: Rule[], nameOf: (who: string) => string): strin
   for (const r of rules.filter((x) => !avoided(x))) {
     const who = r.who?.trim() ?? "", k = who.toLowerCase();
     const items = r.items?.length ? r.items : (r.targets ?? []).map(targetText);
-    const text = r.what === "avoid" && items.length ? `no ${items.join(", ")}` : wordsOf(r);
+    // An item another of the same rule already covers (peanut under nuts) is said once, by the wider word ("no nuts").
+    const said = items.filter((i) => !items.some((o) => plain(o) !== plain(i) && [...withParents([plain(i)])].some((pa) => pa !== plain(i) && plain(pa) === plain(o))));
+    const text = r.what === "avoid" && said.length ? `no ${said.join(", ")}` : wordsOf(r);
     const had = byWho.get(k) ?? { who, texts: [] };
     if (text && !had.texts.some((t) => plain(t) === plain(text))) had.texts.push(text);
     byWho.set(k, had);

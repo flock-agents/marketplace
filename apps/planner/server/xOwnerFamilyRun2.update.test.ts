@@ -97,7 +97,9 @@ describe("feedback: every change in a message applied, an add keeps the meal, on
     expect(tue).toHaveLength(3);
     expect(tue[2]).toMatch(/paneer/i);
     expect(meal(k, "2026-11-29", "Breakfast").dishes.map((x) => x.dish)).toEqual(["Dosa"]);
-    expect(r.message).toBe(`Updated the plan:\nSunday Breakfast: Dosa\nTuesday Lunch: Steamed rice, Moong dal, ${tue[2]}\n\nThe whole week: [Week page](/a/t/?flock_scope=app#/week?week=2026-11-23)`);
+    // Round 16: the paneer they asked for is now two days after Sunday's: Sunday is never changed for it, one question asks.
+    const repeat = /paneer/i.test(tue[2]) ? `${tue[2]} is now on Sunday and Tuesday. Want me to swap Sunday's?\n\n` : "";
+    expect(r.message).toBe(`Updated the plan:\nSunday Breakfast: Dosa\nTuesday Lunch: Steamed rice, Moong dal, ${tue[2]}\n\n${repeat}The whole week: [Week page](/a/t/?flock_scope=app#/week?week=2026-11-23)`);
     // No standing rule or own meal of Kritika's was made of a one-off add.
     expect(k.rows("rules").filter((x) => x.what === "require")).toEqual([]);
     expect(k.rows("slots").map((s) => s.name)).toEqual(["Breakfast", "Lunch", "Dinner"]);

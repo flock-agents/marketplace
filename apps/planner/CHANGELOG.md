@@ -1,5 +1,35 @@
 # Changelog
 
+## 4.6.1
+
+- A change you ask for changes only that meal; anything else it makes worse is asked about, never changed quietly.
+- How much cooking a visit takes is judged as a cook would do it, with dishes cooking side by side and shared prep counted once.
+- A habit like "curd rice when he's tired" comes about as often as it really does, however many times you mentioned it.
+- What you asked for is always in the reply; a time correction is acknowledged; "no nuts" said once.
+
+## 4.6.1-exp.3
+
+- Experiment: a habit like "curd rice when he's tired" comes about as often as it really does, once or twice a week where it
+  fits, never twice a day and never beside the rice it stands in for, however many times you mentioned it.
+- How long the cook's morning takes is estimated as a whole (rice in the cooker while the sabzi cooks), not dish by dish, so
+  a usual morning no longer reads as hours of cooking.
+
+## 4.6.1-exp.2
+
+- Experiment: a change to one meal changes only that meal, picked to fit the rest of the week and that day. If it makes
+  something else worse (the same dish two days apart, a day short of what someone needs), you get one short question
+  instead of surprise changes ("Bhindi is now on Wednesday and Friday. Want me to swap Friday's?"). A new food rule still
+  updates every meal it affects, each one listed.
+- How much cooking a meal is now counts the real work: roti and chapati from one dough, or rice and curd rice from one pot,
+  cost little more than one of them; a dish with its own pan and new ingredients counts in full.
+
+## 4.6.1-exp.1
+
+- Experiment: when you change one meal, only that meal changes, plus any meal your change made wrong (a rule it now breaks).
+  The rest of the week stays as you saw it. Every change you ask for shows in the reply, and a plate you set yourself can be
+  set again ("that's it"). A correction like your cook's new time is acknowledged. "No nuts" is said once, and a food someone
+  likes only counts at the meals it is eaten at.
+
 ## 4.6.0
 
 - One set of dishes per meal: each person's plate and any packed box come from it, with that person's own rules on their days. Saved homes move over on update with nothing lost (from 1.0.x on).

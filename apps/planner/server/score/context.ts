@@ -12,14 +12,16 @@ import type { ScoreProfile } from "./profile";
 import { getScoreProfile } from "./profileStore";
 import { listExceptions, type Exception } from "../exceptions";
 import type { Kitchen, KitchenCook } from "./window";
+import { listVisits, type VisitEstimate } from "../visitTime";
 
 export type ScoreContext = { people: { name: string; age: number | null; group?: string | null }[]; profiles: DietProfile[]; kitchen: Kitchen; profile: ScoreProfile; cuisines: string[];
-  /** The family's exceptions: each meal is scored with the profile as they lay it there (exceptions.ts profileAt). */ exceptions?: Exception[] };
+  /** The family's exceptions: each meal is scored with the profile as they lay it there (exceptions.ts profileAt). */ exceptions?: Exception[];
+  /** The cook's visits as the model estimated them (visitTime.ts). */ visits?: Map<string, VisitEstimate> };
 
 export function scoreContext(db: Db, o: { slots: Slot[]; cooks: KitchenCook[]; weekly: Weekly[] | null; cuisines: string[] }): ScoreContext {
   const ps = db.select({ name: people.name, age: people.age, group: people.group }).from(people).orderBy(asc(people.created_at)).all();
   return { people: ps.map((p) => ({ name: p.name, age: p.age ?? null, group: p.group ?? null })), profiles: listProfiles(db), profile: getScoreProfile(db), cuisines: o.cuisines,
-    kitchen: { cooks: o.cooks, weekly: o.weekly, slots: o.slots, packed: listRules(db).filter((r) => r.what === "packed") }, exceptions: listExceptions(db) };
+    kitchen: { cooks: o.cooks, weekly: o.weekly, slots: o.slots, packed: listRules(db).filter((r) => r.what === "packed") }, exceptions: listExceptions(db), visits: listVisits(db) };
 }
 
 /** Under this age a child is a young child (a child the family gave no age is one too): no bitter or very hot dish is suggested. */

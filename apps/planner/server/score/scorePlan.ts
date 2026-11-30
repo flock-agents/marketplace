@@ -11,6 +11,7 @@ import { house } from "../db/schema";
 import { slotFacts, type Week } from "../planChecks";
 import { listLibrary, listRules, listSlotDays, listSlots, slotHistory, type Slot, type SlotDay } from "../slotStore";
 import { scoreContext } from "./context";
+import { listDishWork } from "../blocks";
 import { planMean, scoreMeal } from "./mealScore";
 import { profileAt } from "../exceptions";
 import type { MealScore } from "./types";
@@ -42,7 +43,7 @@ export function scorePlan(db: Db, range: { from: string; to: string }, o: { hous
   const saved = listSlotDays(db, { from: addDays(range.from, -LOOK_BACK), to: range.to }).filter((d) => !!d.date);
   const inRange = saved.filter((d) => d.date! >= range.from);
   const days = inRange.map(planDayOf);
-  const w: Week = { days, rules, library, facts: new Map(), done: new Set(slots.map((s) => s.name.toLowerCase())), newDishes: new Map(),
+  const w: Week = { days, rules, library, facts: new Map(), done: new Set(slots.map((s) => s.name.toLowerCase())), newDishes: new Map(), work: listDishWork(db),
     slots: new Map(slots.map((s) => [s.name.toLowerCase(), slotFacts(s, library, slotHistory(db, s.name, range.from))])) };
   // The household's weekdays as the plan reads them: Flock's facts with the weekday lunch said in setup (the plan's own view).
   const state = (() => { try { return db.select({ s: house.setup_state }).from(house).orderBy(asc(house.created_at)).limit(1).get()?.s ?? null; } catch { return null; } })();

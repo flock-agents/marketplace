@@ -4,6 +4,7 @@
 import { describe, it, expect } from "bun:test";
 import { boot } from "./testkit";
 import type { ModelRequest, ModelResult } from "./model";
+import { fakeBlocks, fakeVisits } from "./replay.fixture";
 
 const calls: string[] = [];
 const model = async (req: ModelRequest): Promise<ModelResult> => {
@@ -11,6 +12,8 @@ const model = async (req: ModelRequest): Promise<ModelResult> => {
   const u = JSON.parse(req.user);
   if ((req.purpose ?? "").includes("ingredients"))
     return { ok: true, model: "f", json: { dishes: u.dishes.map((d: any) => ({ slot: d.slot, name: d.name, ingredients: [{ item: "atta", amount: 50 * d.people, unit: "g", tags: [] }] })) } };
+  if ((req.purpose ?? "").includes("how dishes are made")) return { ok: true, model: "f", json: fakeBlocks(u) };
+  if ((req.purpose ?? "").includes("cooking time per visit")) return { ok: true, model: "f", json: fakeVisits(u) };
   return { ok: true, model: "f", json: {} };
 };
 
@@ -32,7 +35,9 @@ async function house() {
 describe("model calls per operation", () => {
   it("a plan asks the ingredients in one batch however many days; a rule change makes none and names the meals to plan again", async () => {
     const k = await house();
-    for (const [plan, most] of [[{ from: "2026-11-27", days: 3 }, 1], [{ from: "2026-11-30", days: 4 }, 1], [{ week_start: "2026-11-30" }, 1]] as const) {
+    // Beside the ingredients, one judgement of how the dishes new to the plan are made (blocks.ts) and the cook's sessions
+    // estimated, before and after the repair (visitTime.ts): each kept, asked again only for what is new.
+    for (const [plan, most] of [[{ from: "2026-11-27", days: 3 }, 4], [{ from: "2026-11-30", days: 4 }, 4], [{ week_start: "2026-11-30" }, 4]] as const) {
       calls.length = 0;
       const r = await k.op("make_plan", plan);
       expect(r.ok, JSON.stringify(plan)).toBe(true);
@@ -55,7 +60,9 @@ describe("model calls per operation", () => {
     expect(again.ok).toBe(true);
     expect(again.replanned.length).toBeGreaterThan(0);
     expect(calls.filter((c) => c.includes("ingredients")).length).toBeLessThanOrEqual(2);
-    expect(calls.length).toBeLessThanOrEqual(3);
+    // (beside them, the sessions the re-plan changed estimated, two weeks: one call each, kept)
+    expect(calls.filter((c) => !c.includes("cooking time per visit")).length).toBeLessThanOrEqual(3);
+    expect(calls.filter((c) => c.includes("cooking time per visit")).length).toBeLessThanOrEqual(4);
     expect(again.timing.model_calls).toBe(calls.length);
   });
 });

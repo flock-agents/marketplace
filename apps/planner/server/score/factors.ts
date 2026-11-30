@@ -1,10 +1,12 @@
 // The factor catalog (design 07): the measurable inputs code computes for a meal, each 0 to 10 with its reason, or null when
 // it says nothing about that meal. Fixed in code: a new factor is added here, never at run time. Each names the scores it may
 // count for; a household's profile picks which count and how much (profile.ts). Pure.
-import { catalogIngredients, catalogItem, catalogKind, kindProtein, norm, proteinDays, proteinOf, proteinPlaces } from "../kinds";
+import { catalogIngredients, catalogItem, catalogKind, kindProtein, matchDish, norm, proteinDays, proteinOf, proteinPlaces } from "../kinds";
 import { FOOD_WEEK_DAYS } from "../mainFoods";
 import { LIGHT_GOALS } from "../db/constants";
 import { plateFullness } from "./plates";
+import { addedShare, mealWork } from "../blocks";
+import { workDish } from "./window";
 import type { ScoreProfile } from "./profile";
 import type { DishView, EaterView, MealView, Measure, ScoreName } from "./types";
 
@@ -21,8 +23,16 @@ const names = (ds: DishView[]) => ds.map((d) => d.name).join(", ");
 const NEAR_SHARE = 0.5;
 /** How easy a number of dishes to make is: one or none 10, then falling. */
 const EASE_BY_COUNT = [10, 10, 8, 5, 3, 1];
-/** A side (curd, a chutney) is half a dish to make. */
-const dishCount = (ds: DishView[]) => Math.floor(ds.filter((d) => !d.made).reduce((n, d) => n + (d.role === "side" ? 0.5 : 1), 0));
+/** A side (curd, a chutney) is half a dish to make; each dish counts for the share of its own work it adds to the meal
+ *  (blocks.ts: a variant of a dish on the same dough, few shared ingredients in the same pan add little). */
+const dishUnit = (d: DishView) => (d.role === "side" ? 0.5 : 1);
+const dishCount = (ds: DishView[]) => { const made = ds.filter((d) => !d.made), works = made.map((d) => workDish(d));
+  const alone = works.reduce((n, w) => n + mealWork([w]), 0);
+  // The dishes, each at its weight, scaled by how much of their work alone the meal really is (shared work counted once).
+  return Math.floor((alone ? (made.reduce((n, d) => n + dishUnit(d), 0) * mealWork(works)) / alone : 0) + 1e-9); };
+/** Does a dish add under half of its own work to a meal beside these dishes (their chapati from the family's roti dough). */
+const MOSTLY_SHARED = 0.5;
+const sharesWork = (d: DishView, ds: DishView[]) => addedShare([...ds, d].map((x) => workDish(x))).at(-1)! < MOSTLY_SHARED;
 /** How many days back a repeat counts, by the meal's variety place. */
 export const PLACE_GAP = { low: 1, medium: 2, high: 3 } as const;
 /** Kinds that make a day feel special (beside sweets and new dishes). */
@@ -92,6 +102,9 @@ export function keepsGoal(goal: string, d: Pick<DishView, "name" | "kind"> & { k
 /** Does a person's standing note keep a goal at every meal it holds, their plate's dishes aside: the read said so of the note
  *  (its `keeps`: "a little extra butter on his toast" keeps high_calorie). */
 export const noteKeepsGoal = (goal: string, r: { keeps?: readonly string[] | null }): boolean => !!GOALS[goal] && !!r.keeps?.includes(goal);
+/** The likes a meal can keep: a liked dish of a kind the catalog has at other meals only (idli, a breakfast) says nothing of a
+ *  lunch (round 16: a child's "idli or dosa" held against every lunch); a like the catalog does not place counts everywhere. */
+export const likesAt = (likes: readonly string[], meal: string): string[] => likes.filter((l) => { const m = matchDish(l), ms = m ? catalogKind(m.kind)?.meals : null; return !ms || ms.includes(meal as never); });
 const isSpecial = (d: DishView) => d.isNew || (!!d.kind && (SPECIAL_KINDS.includes(norm(d.kind)) || catalogKind(d.kind)?.part === "sweet"));
 const since = (days: number | null, gap: number, what: string): Measure =>
   days === null || days > gap ? m(10, `${what} not within ${gap} day${gap === 1 ? "" : "s"}`) : m((10 * (days - 1)) / gap, `${what} ${days} day${days === 1 ? "" : "s"} ago`);
@@ -127,7 +140,8 @@ export const FACTORS: Record<FactorId, Factor> = {
     return m((10 * x.dishes.reduce((n, d) => n + share(d), 0)) / x.dishes.length, `${shared} of ${x.dishes.length} dishes for everyone`);
   } },
   staple_swap: { scores: ["ease"], about: "one person's own food is a staple swap, not a separate dish", meal: (x) => {
-    const own = x.dishes.filter((d) => d.forPeople.length);
+    // An own dish that mostly shares the family dishes' work (their chapati from the family's roti dough) is no separate cooking.
+    const own = x.dishes.filter((d) => d.forPeople.length && !sharesWork(d, x.dishes.filter((y) => !y.forPeople.length)));
     if (!own.length) return null;
     const separate = own.filter((d) => d.role !== "staple");
     return m(10 - 3 * separate.length - (own.length - separate.length), separate.length ? `own dishes: ${names(separate)}` : `staple swaps: ${names(own)}`);
@@ -173,9 +187,10 @@ export const FACTORS: Record<FactorId, Factor> = {
     const value = (r: (typeof rs)[number]) => (r.since === null ? 2 : r.since <= r.every ? 10 : Math.max(2, 10 - 3 * (r.since - r.every)));
     return m(rs.reduce((n, r) => n + value(r), 0) / rs.length, rs.map((r) => `${r.kind.toLowerCase()} ${r.since === null ? "not this week" : r.since === 0 ? "here" : `${r.since} day${r.since === 1 ? "" : "s"} ago`}`).join(", "));
   } },
-  likes: { scores: ["person"], about: "a dish they like on their plate", person: (_x, e) => {
-    if (!e.likes.length) return null;
-    const hit = e.plate.find((d) => e.likes.some((l) => says(l, d)));
+  likes: { scores: ["person"], about: "a dish they like on their plate", person: (x, e) => {
+    const likes = likesAt(e.likes, x.meal);
+    if (!likes.length) return null;
+    const hit = e.plate.find((d) => likes.some((l) => says(l, d)));
     return hit ? m(10, `${e.name} likes ${hit.name}`) : m(5, `nothing ${e.name} said they like`);
   } },
   dislikes: { scores: ["person"], about: "no dish they dislike on their plate", person: (_x, e) => {
@@ -199,8 +214,9 @@ export const FACTORS: Record<FactorId, Factor> = {
     return m(kept.length === known.length ? 10 : 4 + (6 * (kept.length + NEAR_SHARE * near.length)) / known.length, reason);
   } },
   liked_back: { scores: ["person"], about: "a liked dish back at a freer meal after a busy one", person: (x, e) => {
-    if (!e.relaxedBefore || x.window.busy || !e.likes.length) return null;
-    const hit = e.plate.find((d) => e.likes.some((l) => says(l, d)));
+    const likes = likesAt(e.likes, x.meal);
+    if (!e.relaxedBefore || x.window.busy || !likes.length) return null;
+    const hit = e.plate.find((d) => likes.some((l) => says(l, d)));
     return hit ? m(10, `${e.name} gets ${hit.name} back`) : m(3, `${e.name} still waits for a dish they like`);
   } },
   dish_repeat: { scores: ["variety"], about: "the same dish (one catalog dish, whatever its name) at another meal that day or within a few days", meal: (x, p) => {

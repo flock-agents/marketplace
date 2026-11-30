@@ -7,6 +7,7 @@
 // is a note, never a block (rule 7, decided 21: onion and garlic, cashews in upma), one broken by a main ingredient the dish
 // not theirs. A swap never breaks: its person gets the swap item (swapsAt). Who is left with nothing; the checks a saved
 // week is read against (changes.ts). The week itself is filled by fillWeek.ts. Pure: no database, no model.
+import type { DishWork } from "./blocks";
 import { BASE_TAGS, FREQUENCY_DAYS, STAPLES_FROM_PLANNED, TAG_PARENT, UNTRIED_MAX_OFFERS, VRAT_ACCOMPANIMENTS, type Frequency } from "./db/constants";
 import { isAllergyRule } from "./allergy";
 import { dishKey } from "./dishText";
@@ -174,6 +175,7 @@ export type Week = { days: PlanDay[]; slots: Map<string, SlotFacts>; rules: Rule
   /** What each of the week's guest rules (their words) forbids, as tags, from one read; none read: not checked. */ guestTags?: Map<string, string[]>;
   /** What the fill placed each dish as, by dish key: its kind, sub-kind and catalog item (placeOfDish). */
   places?: Map<string, DishPlace>;
+  /** How the dishes are made, as judged (blocks.ts dish_work), by dish key. */ work?: Map<string, DishWork>;
   /** The catalog's items of a category the family named ("poha", "dal"): theirs (lead's rule, 25 Nov), by dish key. */
   ownItems?: Set<string> };
 
