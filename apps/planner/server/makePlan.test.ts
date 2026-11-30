@@ -103,7 +103,8 @@ describe("make_plan: the week filled by code from the templates", () => {
     const lines: string[] = [];
     const r = await k.plan(f.model, { log: (l) => lines.push(l) });
     if (!r.ok) throw new Error(r.say);
-    expect(f.calls.map((c) => c.req.purpose)).toEqual(["meal plan: the dishes' ingredients"]);
+    // (and, once per dish, how it is made: blocks.ts)
+    expect(f.calls.map((c) => c.req.purpose)).toEqual(["meal plan: how dishes are made", "meal plan: the dishes' ingredients"]);
     expect(f.days().every((c) => c.req.tier === "balanced" && c.req.system === INGREDIENT_SYSTEM)).toBe(true);
     expect(k.week()).toHaveLength(21);
     for (const d of k.week()) {

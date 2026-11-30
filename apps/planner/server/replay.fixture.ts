@@ -36,6 +36,7 @@ export function replayModel(reads: LoggedRead[], feedback: Record<string, unknow
     }
     calls.push({ purpose: p });
     if (p.includes("plan feedback")) return ok({ items: feedback[user.said] ?? [] });
+    if (p.includes("how dishes are made")) return ok(fakeBlocks(user));
     if (p.includes("carefully")) return ok({ dishes: (user.dishes ?? []).map((d: string) => ({ dish: d, has: [] })) });
     if (p.includes("contain")) return ok(Object.fromEntries((user.dishes ?? []).map((d: string) => [d, Object.fromEntries((user.tags ?? []).map((t: string) => [t, false]))])));
     if (p.includes("guests")) return ok({ rules: [] });
@@ -44,6 +45,23 @@ export function replayModel(reads: LoggedRead[], feedback: Record<string, unknow
     return { ok: false, code: "unavailable", message: `no fake for ${p}` };
   };
   return { model, calls, used };
+}
+
+/** The fake judgement of how dishes are made, as a cook would say it (test data, never the planner's): breads from one atta
+ *  dough on the tawa, rice dishes from one pot of cooked rice, dosa and uttapam from one batter, pastas from the sauce their name
+ *  says; garlic bread and jeera aloo their own process. A dish it does not know: nothing said (the usual estimate). */
+type Fake = { base: { name: string; foods: string[]; minutes: number } | null; finish_minutes: number; ingredients: string[]; utensils: string[] };
+const FAKE_WORK: [RegExp, Fake][] = [
+  [/roti|chapati|phulka/i, { base: { name: "atta dough", foods: ["atta"], minutes: 10 }, finish_minutes: 8, ingredients: ["atta"], utensils: ["tawa"] }],
+  [/paratha/i, { base: { name: "atta dough", foods: ["atta"], minutes: 10 }, finish_minutes: 15, ingredients: ["atta"], utensils: ["tawa"] }],
+  [/curd rice/i, { base: { name: "cooked rice", foods: ["rice"], minutes: 15 }, finish_minutes: 5, ingredients: ["rice", "curd"], utensils: ["pressure cooker"] }],
+  [/^(?:steamed |plain )?rice$|chawal/i, { base: { name: "cooked rice", foods: ["rice"], minutes: 15 }, finish_minutes: 2, ingredients: ["rice"], utensils: ["pressure cooker"] }],
+  [/dosa|uttapam/i, { base: { name: "dosa batter", foods: ["rice", "urad dal"], minutes: 5 }, finish_minutes: 15, ingredients: ["onion"], utensils: ["tawa"] }],
+  [/arrabbiata/i, { base: { name: "arrabbiata sauce", foods: ["tomato"], minutes: 15 }, finish_minutes: 10, ingredients: ["tomato", "garlic", "pasta"], utensils: ["pot", "pan"] }],
+  [/garlic bread/i, { base: null, finish_minutes: 12, ingredients: ["bread", "garlic", "butter"], utensils: ["oven"] }],
+  [/jeera aloo/i, { base: null, finish_minutes: 20, ingredients: ["potato", "cumin", "coriander"], utensils: ["kadai"] }]];
+export function fakeBlocks(user: { dishes?: string[] }): { dishes: unknown[] } {
+  return { dishes: (user.dishes ?? []).map((dish) => { const f = FAKE_WORK.find(([re]) => re.test(dish))?.[1]; return f ? { dish, ...f } : { dish }; }) };
 }
 
 /** The update op's body for a logged read's family lines, as the Butler sends a message. */

@@ -5,6 +5,8 @@ import { catalogIngredients, catalogItem, catalogKind, kindProtein, matchDish, n
 import { FOOD_WEEK_DAYS } from "../mainFoods";
 import { LIGHT_GOALS } from "../db/constants";
 import { plateFullness } from "./plates";
+import { addedShare, mealWork } from "../blocks";
+import { workDish } from "./window";
 import type { ScoreProfile } from "./profile";
 import type { DishView, EaterView, MealView, Measure, ScoreName } from "./types";
 
@@ -21,8 +23,16 @@ const names = (ds: DishView[]) => ds.map((d) => d.name).join(", ");
 const NEAR_SHARE = 0.5;
 /** How easy a number of dishes to make is: one or none 10, then falling. */
 const EASE_BY_COUNT = [10, 10, 8, 5, 3, 1];
-/** A side (curd, a chutney) is half a dish to make. */
-const dishCount = (ds: DishView[]) => Math.floor(ds.filter((d) => !d.made).reduce((n, d) => n + (d.role === "side" ? 0.5 : 1), 0));
+/** A side (curd, a chutney) is half a dish to make; each dish counts for the share of its own work it adds to the meal
+ *  (blocks.ts: a variant of a dish on the same dough, few shared ingredients in the same pan add little). */
+const dishUnit = (d: DishView) => (d.role === "side" ? 0.5 : 1);
+const dishCount = (ds: DishView[]) => { const made = ds.filter((d) => !d.made), works = made.map((d) => workDish(d));
+  const alone = works.reduce((n, w) => n + mealWork([w]), 0);
+  // The dishes, each at its weight, scaled by how much of their work alone the meal really is (shared work counted once).
+  return Math.floor((alone ? (made.reduce((n, d) => n + dishUnit(d), 0) * mealWork(works)) / alone : 0) + 1e-9); };
+/** Does a dish add under half of its own work to a meal beside these dishes (their chapati from the family's roti dough). */
+const MOSTLY_SHARED = 0.5;
+const sharesWork = (d: DishView, ds: DishView[]) => addedShare([...ds, d].map((x) => workDish(x))).at(-1)! < MOSTLY_SHARED;
 /** How many days back a repeat counts, by the meal's variety place. */
 export const PLACE_GAP = { low: 1, medium: 2, high: 3 } as const;
 /** Kinds that make a day feel special (beside sweets and new dishes). */
@@ -130,7 +140,8 @@ export const FACTORS: Record<FactorId, Factor> = {
     return m((10 * x.dishes.reduce((n, d) => n + share(d), 0)) / x.dishes.length, `${shared} of ${x.dishes.length} dishes for everyone`);
   } },
   staple_swap: { scores: ["ease"], about: "one person's own food is a staple swap, not a separate dish", meal: (x) => {
-    const own = x.dishes.filter((d) => d.forPeople.length);
+    // An own dish that mostly shares the family dishes' work (their chapati from the family's roti dough) is no separate cooking.
+    const own = x.dishes.filter((d) => d.forPeople.length && !sharesWork(d, x.dishes.filter((y) => !y.forPeople.length)));
     if (!own.length) return null;
     const separate = own.filter((d) => d.role !== "staple");
     return m(10 - 3 * separate.length - (own.length - separate.length), separate.length ? `own dishes: ${names(separate)}` : `staple swaps: ${names(own)}`);

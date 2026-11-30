@@ -12,6 +12,7 @@ import { fastFoods, fastKind, type PlanDay } from "../planDays";
 import { resolveTargets, targetsOf } from "../targets";
 import type { Rule, Slot } from "../slotStore";
 import { keepsGoal, likesAt, noteKeepsGoal, REGULARS, says } from "./factors";
+import { workOf } from "../blocks";
 import { cappedFoods, foodDays, mainFoods } from "../mainFoods";
 import type { ScoreProfile } from "./profile";
 import type { DishView, EaterView, MealView, Role } from "./types";
@@ -51,7 +52,7 @@ export function dishView(w: Week, slot: string, d: PlannedDish): DishView {
   return { name: d.name, key, kind: place.kind, role: roleOfKind(place.kind), isNew: d.new, forPeople: d.for_people, notFor: d.not_for,
     prep: prepOf({ name: d.name, prep: row?.prep ?? null, catalog_item: row?.catalog_item ?? place.item, kind: place.kind, sub: place.sub }),
     cuisines: theirs || !place.item ? [] : catalogItem(place.item)?.item.cuisines ?? [], made: false, note: d.note ?? null, ...(row?.keeps?.length ? { keeps: row.keeps } : {}),
-    id: catalogDishId(d.name, { item: row?.catalog_item ?? place.item, kind: place.kind }) };
+    id: catalogDishId(d.name, { item: row?.catalog_item ?? place.item, kind: place.kind }), work: workOf(d.name, w.work?.get(key)) };
 }
 
 /** A meal before the day is checked: its main slot-day, its add-ons, its dishes with the day each came from. */

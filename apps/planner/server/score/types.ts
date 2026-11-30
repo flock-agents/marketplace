@@ -1,6 +1,7 @@
 // The meal plan score's shapes (design 07): a meal as the score reads it, the four scores, a factor's measure, the gates.
 // Pure data: nothing here reads the database.
 import type { Prep } from "../kinds";
+import type { DishWork } from "../blocks";
 import type { Weekday } from "../dates";
 
 /** The four scores of a meal; People is the lowest eater's Person score. */
@@ -22,7 +23,8 @@ export type Role = "staple" | "complete" | "main" | "side";
 export type DishView = { name: string; key: string; kind: string | null; role: Role; isNew: boolean; forPeople: string[]; notFor: string[];
   prep: Prep | null; cuisines: string[]; made: boolean; /** The plan's note on it ("millet in place of white rice for Nana"). */ note: string | null;
   /** The goals the read said this family dish keeps (a dish no catalog data places). */ keeps?: string[];
-  /** Its catalog dish id (kinds catalogDishId): one dish whatever the family calls it. */ id?: string };
+  /** Its catalog dish id (kinds catalogDishId): one dish whatever the family calls it. */ id?: string;
+  /** How it is made (blocks.ts): its base, minutes, ingredients and utensils, for the cook's work it adds to a meal. */ work?: DishWork | null };
 
 /** One person at a meal: what is on their plate, what of it breaks their critical needs, what they said about food. */
 export type EaterView = { name: string; plate: DishView[];

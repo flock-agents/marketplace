@@ -13,13 +13,14 @@ import { savePerson } from "./profiles";
 import { applyProfileChanges, getScoreProfile, scoreLog } from "./score/profileStore";
 import { scorePlan } from "./score/scorePlan";
 import { commit, listSlotDays, upsertLibrary, upsertSlot } from "./slotStore";
-import { stepProblems } from "./replay.fixture";
+import { fakeBlocks, stepProblems } from "./replay.fixture";
 
 const ok = (json: unknown): ModelResult => ({ ok: true, json, model: "fake" });
 function model(feedback: (said: string) => unknown[] = () => []) {
   return async (req: ModelRequest): Promise<ModelResult> => {
     const p = req.purpose ?? "", user = (() => { try { return JSON.parse(req.user); } catch { return {}; } })();
     if (p === "update: plan feedback") return ok({ items: feedback(user.said) });
+    if (p.includes("how dishes are made")) return ok(fakeBlocks(user));
     if (p.includes("contain")) return ok(Object.fromEntries((user.dishes ?? []).map((d: string) => [d, Object.fromEntries((user.tags ?? []).map((t: string) => [t, false]))])));
     if (p.includes("carefully")) return ok({ dishes: (user.dishes ?? []).map((d: string) => ({ dish: d, has: [] })) });
     if (p.includes("ingredients")) return ok({ dishes: (user.dishes ?? []).map((d: any) => ({ slot: d.slot, name: d.name, ingredients: [{ item: "salt", amount: 1, unit: "g" }] })) });

@@ -4,14 +4,16 @@
 // facts, checked first: a real dish (never a dish type), a kind and sub-kind the catalog has, not one the catalog or the
 // household has already (by its normalised name; a near spelling is a close call, held for a check), and contents that fit
 // what the family said. One that fails stays pending, used nowhere until confirmed.
-// Room left: a dish's building blocks (`parts`: batter, dough, masala, each premade or made at home, with a lead time) are kept
-// as given, read by nothing yet; any field this version does not know is kept in `data` through every read and write.
+// A dish's building blocks (`parts`, blocks.ts DishPart: its base, its finishing minutes; later premade or made at home, with a
+// lead time) are the family's own word on how it is made, over the read's; any field this version does not know is kept in
+// `data` through every read and write.
 import { asc, eq } from "drizzle-orm";
 import { household_dishes } from "./db/schema";
 import type { Db } from "./family";
 import { CATALOG, catalogItem, catalogKind, norm, setHouseholdLayer, type CatalogIngredient, type HouseholdItem } from "./kinds";
 import { isDishType } from "./dishType";
 import { ruleImpact } from "./ruleImpact";
+import { setFamilyParts } from "./blocks";
 import type { Change } from "./slotStore";
 
 export const DISH_STATUSES = ["active", "pending"] as const;
@@ -41,7 +43,10 @@ export function listHouseholdDishes(db: Db): HouseholdDish[] {
 
 /** Load the household's active dishes over the shared catalog: what every read of the catalog sees from now. */
 export function useHouseholdCatalog(db: Db): void {
-  setHouseholdLayer(listHouseholdDishes(db).filter((d) => d.status === "active").map(({ name, kind, sub, base, tags, contents, ingredients }) => ({ name, kind, sub, base, tags, contents, ingredients })));
+  const active = listHouseholdDishes(db).filter((d) => d.status === "active");
+  setHouseholdLayer(active.map(({ name, kind, sub, base, tags, contents, ingredients }) => ({ name, kind, sub, base, tags, contents, ingredients })));
+  // Their own version of how a dish is made (its building blocks) stands over the read's (blocks.ts).
+  setFamilyParts(active.map((d) => ({ name: d.name, parts: d.parts })));
 }
 
 /** Two names a letter or two apart (a spelling variant: "Thepala" and "Thepla"): a close call. */

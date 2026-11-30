@@ -55,9 +55,10 @@ import type { MealScore } from "./score/types";
 import { keptToMeals, mealAside, standingLines } from "./notes";
 import { ruleImpact } from "./ruleImpact";
 import { recordSituations } from "./score/profileStore";
+import { BLOCKS_SCHEMA, BLOCKS_SYSTEM, checkedWork, listDishWork, saveDishWork, type DishWork } from "./blocks";
 import { scoreLines, scorePlan } from "./score/scorePlan";
 import { askKey as openAskKey, asksOf, closeAsks, markAsked, recordAsks } from "./updateState";
-import { catalogItem, catalogKind, checkMealShape, isLinkedPart, matchDish, singleWord, suggestable } from "./kinds";
+import { catalogIngredients, catalogItem, catalogKind, checkMealShape, isLinkedPart, matchDish, singleWord, suggestable } from "./kinds";
 import { isAllergyRule } from "./allergy";
 import { plainPlate, templatesFromDishes } from "./migrateMeaning";
 import { CONTAINS_SCHEMA, CONTAINS_SYSTEM } from "./setup";
@@ -423,7 +424,7 @@ async function planWeek(deps: MakePlanDeps & { log: (line: string) => void }, in
   const unmet: string[] = [];
   const tags = ruleTags(rules);
   const w: Week = { days, slots: new Map(slots.map((s) => [s.name.toLowerCase(), slotFacts(s, library, histories.get(s.name.toLowerCase()) ?? [])])), rules, library,
-    facts: new Map(), done: new Set(), newDishes: new Map() };
+    facts: new Map(), done: new Set(), newDishes: new Map(), work: listDishWork(db) };
   // The guests' food rules, in their words, read once into the tags they forbid (code then checks them like a person's).
   const guestWords = uniq(days.filter((d) => !d.fixed).flatMap((d) => d.guests.flatMap((g) => g.rules ?? [])).map((x) => x.trim().toLowerCase()).filter(Boolean));
   // Started now, read beside what the library's dishes contain (below).
@@ -594,6 +595,28 @@ async function planWeek(deps: MakePlanDeps & { log: (line: string) => void }, in
     const ownNamed = od.dishes.filter((n) => named.includes(dishKey(n))).map(dishKey);
     if (ownNamed.length) pinnedAt.set(slotDayKey(main.date, main.slot), uniq([...(pinnedAt.get(slotDayKey(main.date, main.slot)) ?? []), ...ownNamed]));
     ruleImpact({ stage: "plan", rule: "plates.ownDish", quote: `${od.date} ${home}`, before: od.slot, after: swappedFor.length ? [...od.dishes, `in place: ${swappedFor.join(", ")}`] : od.dishes, effect: "merged" });
+  }
+  // 3a. How the week's dishes are made (blocks.ts): each dish on a plate never judged, judged once by the model with the others
+  // (the same base named the same way; what the catalog knows of their ingredients given as context), checked, and kept. A call
+  // that fails leaves those dishes at their usual estimate, logged.
+  const judged = w.work!;
+  const toJudge = uniq(days.filter((d) => !d.skip).flatMap((d) => d.dishes)).filter((n) => !judged.has(dishKey(n)));
+  if (toJudge.length) {
+    const known = uniq([...judged.values()].flatMap((x) => (x.base ? [x.base.name] : [])));
+    const batches = Array.from({ length: Math.ceil(toJudge.length / CONTAINS_BATCH) }, (_, j) => toJudge.slice(j * CONTAINS_BATCH, (j + 1) * CONTAINS_BATCH));
+    const answers = await Promise.all(batches.map((batch) => model({ tier: "balanced", task: "plan", purpose: "meal plan: how dishes are made", system: BLOCKS_SYSTEM, schema: BLOCKS_SCHEMA,
+      maxTokens: 4000, user: JSON.stringify({ dishes: batch, known, ingredients: Object.fromEntries(batch.flatMap((n) => { const i = catalogIngredients(n); return i?.length ? [[n, i.map((x) => x.name)]] : []; })) }) }, INGREDIENTS_RESERVE_MS)));
+    const now = new Map<string, DishWork>();
+    for (const [i, r] of answers.entries()) {
+      if (!r.ok) { log(`how dishes are made: not judged (${r.code}) for ${batches[i].join(", ")}: their usual estimate`); ruleImpact({ stage: "plan", rule: "blocks.fallback", quote: r.code, before: batches[i], after: "usual estimate", effect: "dropped" }); if (isStop(r.code)) return stopped(r); continue; }
+      for (const x of isObject(r.json) && Array.isArray(r.json.dishes) ? r.json.dishes.filter(isObject) : []) {
+        const n = batches[i].find((y) => same(y, String(x.dish ?? "")));
+        if (n) now.set(dishKey(n), checkedWork(n, x));
+      }
+    }
+    for (const [k, v] of now) judged.set(k, v);
+    commit(db, deps.emit, (tx, ch) => saveDishWork(tx, now, "app", ch));
+    log(`how dishes are made: ${now.size} of ${toJudge.length} judged; bases ${uniq([...now.values()].flatMap((x) => (x.base ? [x.base.name] : []))).join(", ") || "none"}`);
   }
   // 3b. The score drives the plan (round 13; round 16: on the plates as they will be sent). Each planned meal, its own dishes,
   // packed plates and who is off what in place, is scored; one failing a hard gate, below its Ease bar or leaving someone
