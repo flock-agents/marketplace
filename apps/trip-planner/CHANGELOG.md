@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.3
+
+- **The dashboard's intro goes in the family group too** (owner's rule changed; Flock 7a15ad144 sends a group's app link absolute and unsigned, and opening it signs in with WhatsApp or reuses a session). The closing save's instructions now say: send `say`, then `intro`, word for word, in the group or a DM alike, and the intro once. "never in the family group" is gone from the instructions and the trip-setup skill.
+
 ## 0.8.2
 
 - **A setup that closes with everything booked promises no options** (live 35871: Varkala closed with every row booked, and the intro still said "The options will be on it in a minute"). When every leg and stay is booked, or a leg the family drives, the closing save searches nothing, so:

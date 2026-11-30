@@ -33,12 +33,12 @@ describe("a direct chat (Butler-first, 1.10.0)", () => {
 });
 
 describe("version", () => {
-  it("is 1.11.12 in the manifest, the changelog's newest entry and the catalog", () => {
-    expect(manifest.version).toBe("1.11.12");
-    expect(read("CHANGELOG.md")).toMatch(/^# Changelog\n\n## 1\.11\.12\n/);
+  it("is 1.11.13 in the manifest, the changelog's newest entry and the catalog", () => {
+    expect(manifest.version).toBe("1.11.13");
+    expect(read("CHANGELOG.md")).toMatch(/^# Changelog\n\n## 1\.11\.13\n/);
     const entry = catalog.items.find((i: any) => i.slug === "family-butler");
-    expect(entry.latestVersion).toBe("1.11.12");
-    expect(entry.latestTag).toBe("family-butler-v1.11.12");
+    expect(entry.latestVersion).toBe("1.11.13");
+    expect(entry.latestTag).toBe("family-butler-v1.11.13");
   });
 });
 
@@ -90,9 +90,10 @@ describe("trips from the calendar", () => {
     expect(section).toContain("Never hand a trip's setup or a trip offer's Yes to the Personal Assistant or any other agent");
     expect(section).toContain("If `member_choose_help` with `new_copy` is refused, tell the family in one plain line what is needed, as the refusal says, and stop");
   });
-  it("1.11.9 (f, live 35895): a trip's setup ends with the app's say, then its intro once, only in a person's own chat", () => {
-    expect(section).toContain("send the app's `say` at once, word for word");
-    expect(section).toContain("in a person's own chat also send its `intro` right after it, word for word; never in the family group");
+  it("1.11.13 (Flock 7a15ad144): a trip's setup ends with the app's say, then its intro once, in the group or a DM alike", () => {
+    expect(section).toContain("send the app's `say` at once, then its `intro` right after it, word for word");
+    expect(section).toContain("in the family group or a person's own chat alike, and the intro only once");
+    expect(section).not.toContain("never in the family group");
   });
   it("1.11.9 (b, live 35895): trains one way and flights the other is asked, never assumed; the answer is saved and found again", () => {
     expect(section).toContain("Fly both ways, or go by train both ways?");

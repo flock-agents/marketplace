@@ -40,12 +40,12 @@ const boot = async () => {
 const INTRO = "This is your Europe in December dashboard: the route, stays and travel options in one place. The options will be on it in a minute. Here it is: /a/europe-in-december/?flock_scope=app#/route";
 
 describe("(f) the setup ends the Meal Planner way", () => {
-  it("the closing save answers say and the intro, with how to send them: the intro only in a person's own chat", async () => {
+  it("the closing save answers say and the intro, with how to send them: in the group or a DM alike (Flock 7a15ad144), once", async () => {
     const t = await boot();
     const r = await t.ops.setup_confirm({ keys: ["sites"] }, t.ctx) as any;
     expect(r.say).toBe("Give me a minute, I'm putting your trip together.");
     expect(r.intro).toBe(INTRO);
-    expect(r.instructions).toBe("Send say now, word for word. In a person's own chat (a DM), send intro right after it, word for word; never in the family group. The app posts the trip's options into the chat itself when they are ready.");
+    expect(r.instructions).toBe("Send say now, then intro right after it, word for word, in the family group or a person's own chat alike. Send intro once. The app posts the trip's options into the chat itself when they are ready.");
   });
   it("the options message still comes by itself, with no link; status never hands out an intro", async () => {
     const t = await boot();
@@ -75,7 +75,7 @@ describe("(f) the setup ends the Meal Planner way", () => {
     expect(r.say).toBe("Your trip's all booked, I've put it together.");
     expect(r.intro).toBe("This is your Europe in December dashboard: the route, bookings and things to do in one place. Here it is: /a/europe-in-december/?flock_scope=app#/route");
     // Nothing will be posted: the instruction promises no options either.
-    expect(r.instructions).toBe("Send say now, word for word. In a person's own chat (a DM), send intro right after it, word for word; never in the family group.");
+    expect(r.instructions).toBe("Send say now, then intro right after it, word for word, in the family group or a person's own chat alike. Send intro once.");
   });
   it("a leg the family drives counts as nothing to book; one row still to book keeps the options wording", async () => {
     const t = await boot();

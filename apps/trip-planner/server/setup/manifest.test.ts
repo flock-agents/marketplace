@@ -105,9 +105,10 @@ describe("the trip-setup skill", () => {
   it("(live 35871) the trip's setup is never handed to another agent", () => {
     expect(skill).toContain("Never hand this setup to the Personal Assistant or any other agent");
   });
-  it("(f, live 35895) the setup's end: say at once, the options from the app, the intro once and only in a person's own chat", () => {
-    expect(skill).toContain("the save that closes it answers `say`: send it at once, word for word");
-    expect(skill).toContain("in a person's own chat also send its `intro` right after it, word for word; never in the family group");
+  it("(f, live 35895; Flock 7a15ad144) the setup's end: say at once, then the intro once, in the group or a DM alike", () => {
+    expect(skill).toContain("the save that closes it answers `say` and `intro`: send `say` at once, then `intro` right after it, word for word");
+    expect(skill).toContain("in the family group or a person's own chat alike, and the intro only once");
+    expect(skill).not.toContain("never in the family group");
   });
   it("(b, live 35895) the mix of trains and flights is the family's call: their answer is saved and found again", () => {
     expect(skill).toContain("Fly both ways, or go by train both ways?");

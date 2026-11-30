@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.11.13
+
+- **A trip's setup end sends the intro in the family group too** (Flock 7a15ad144: a group's app link is absolute and unsigned, and opening it asks for sign-in with WhatsApp or reuses a session). Butler sends the app's `say`, then its `intro`, word for word, in the group or a DM alike, and the intro only once.
+
 ## 1.11.12
 
 - **Fewer lines while a trip is set up** (live 35871): one short line on Yes, then nothing until the ask-back. No promise that there will be no questions, no narrated steps in the group, and no "waiting for you" line after asking. Two trips' ask-backs may share one message.
