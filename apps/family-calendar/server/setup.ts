@@ -66,7 +66,7 @@ export function schoolAppBrief(s: State, kids: string[]): string {
     `Plan a skill that reads ${app} (login: { name: "${app}"${s.app_url ? `, url: "${s.app_url}"` : ""} }) and a routine that runs it twice a day, both on me, the agent Family Calendar is paired with (connectTo me).`,
     `Send the sign-in link here as soon as the plan needs it; signing in is their go-ahead.`,
     `The routine puts what is new or changed on Family Calendar with its import_events operation, one call per run: { "source": "${source}", "label": "${app}", items }.`,
-    `Each item: ref = the item's own id on the site (else its date and title), so a re-read updates it instead of adding it again; who = the kid's name; notes = what it says, in its words.`,
+    `Each item: ref = the item's own id on the site (else its date and title), so a re-read updates it instead of adding it again; an item that corrects, moves or calls off an earlier one keeps that earlier item's ref (cancelled: true when called off); who = the kid's name; notes = what it says, in its words.`,
     `Homework: kind "deadline", date = the day it is due, todos: [{ title, due }]. A fee due: kind "deadline". A circular, an announcement or a school event: an event on its day, with its time when given, and notes.`,
     `Nothing without a date, nothing already past. It never messages the family: the calendar's own reminders and briefs tell them.`,
   ].filter(Boolean).join(" ");

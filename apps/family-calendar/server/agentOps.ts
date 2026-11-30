@@ -69,7 +69,7 @@ export const FIELDS_SECTION = ["## Operations and their fields (exactly these; n
   `- plan_done { planId, events: [{ event, type, steps: [{ ${STEP_FIELDS.map((k) => (["key", "kind", "title", "due"].includes(k) ? k : `${k}?`)).join(", ")} }] }] }`,
   "- brief { kind: morning | evening }",
   "- get_events { from: YYYY-MM-DD, to: YYYY-MM-DD } (read only, at most 62 days)",
-  `- import_events { source, label?, items: [{ ${ITEM_FIELDS.map((k) => (["ref", "title", "date"].includes(k) ? k : `${k}?`)).join(", ")} }] } (Flock's harvest, and a school app's reading routine with its "school-app:<app>" source; never for what the family tells you)`,
+  `- import_events { source, label?, items: [{ ${ITEM_FIELDS.map((k) => (["ref", "title", "date"].includes(k) ? k : `${k}?`)).join(", ")} }] } (Flock's harvest, and the family's reading routines: a school app's "school-app:<app>", the WhatsApp groups' "whatsapp:<chat>"; never for what the family tells you)`,
   "- trip_offer_answer { offer_id, answer: yes | no } (once per offer, from a trip-offer wake)",
   "- trip_offer_events { offer_id } (read only)",
   "- trip_offers {} (read only: the offers the family was asked about, with their offer_id)",

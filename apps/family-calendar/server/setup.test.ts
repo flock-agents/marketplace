@@ -44,8 +44,10 @@ describe("the setup in the manifest", () => {
     expect(skill).not.toContain("—");
   });
 
-  it("import_events says a school app's reading routine calls it too", () => {
+  it("import_events says the family's reading routines call it too: a school app's and the WhatsApp groups'", () => {
     expect(desc("import_events")).toContain("school-app:");
+    expect(desc("import_events")).toContain("whatsapp:");
+    expect(desc("import_events")).toContain("a correction keeps the earlier item's ref");
     expect(desc("import_events")).not.toContain("you never call it");
   });
 });
@@ -86,7 +88,7 @@ describe("status: one question at a time", () => {
     // the calendar's import_events under one source and the portal's own refs.
     for (const w of ["Keeps track of school circulars, fees, homework and events and puts the dates in the Family Calendar", "MyClassBoard",
       "https://tcis.myclassboard.com", "Agastya (8)", "Mira (5)", "login", "routine", "on me", "import_events", "\"source\": \"school-app:myclassboard\"",
-      "ref", "homework", "kind \"deadline\"", "todos", "circular", "notes", "re-read"]) expect(s.focus, w).toContain(w);
+      "ref", "homework", "kind \"deadline\"", "todos", "circular", "notes", "re-read", "keeps that earlier item's ref"]) expect(s.focus, w).toContain(w);
     expect(s.focus).toContain("setup_answered { item: \"school_app\" }");
     expect(s.focus).not.toContain("action sign_in");
     expect(s.focus).not.toContain(ACTIVITIES);
@@ -179,5 +181,15 @@ describe("the routine's writes, as the brief asks for them", () => {
     const again = await k.op("import_events", { source: "school-app:myclassboard", label: "MyClassBoard", items: [{ ...homework, date: "2026-12-04", todos: [{ ...homework.todos[0], due: "2026-12-04" }] }] });
     expect(again.results[0].result).toBe("moved");
     expect(k.rows("events").filter((e) => e.title === "Agastya's maths homework").map((e) => [e.kind, e.date])).toEqual([["deadline", "2026-12-04"]]);
+  });
+
+  it("a WhatsApp group's message and its correction: the later message keeps the first's ref, so the event moves, then is called off", async () => {
+    const k = await boot({ now: () => new Date(2026, 11, 1, 9, 0) });
+    const src = { source: "whatsapp:TCIS Grade 2B Parents", label: "TCIS Grade 2B Parents" };
+    const ptm = { ref: "2026-12-01T08:15:00Z|Ms Rao", kind: "event", title: "Parent-teacher meeting", date: "2026-12-05", start_time: "10:00", who: "Agastya", notes: "Bring the report card" };
+    expect((await k.op("import_events", { ...src, items: [ptm] })).results[0].result).toBe("added");
+    expect((await k.op("import_events", { ...src, items: [{ ...ptm, date: "2026-12-06" }] })).results[0].result).toBe("moved");
+    expect((await k.op("import_events", { ...src, items: [{ ...ptm, date: "2026-12-06", cancelled: true }] })).results[0].result).toBe("cancelled");
+    expect(k.rows("events").filter((e) => e.title === "Parent-teacher meeting").map((e) => [e.date, e.status])).toEqual([["2026-12-06", "cancelled"]]);
   });
 });
