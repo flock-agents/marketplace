@@ -409,7 +409,7 @@ button.tp-card:hover { border-color: var(--line-2); }
 .tp-stays-filters .tp-stays-n { margin-left: auto; }
 .tp-stays-none { margin: 0; padding: 32px 16px; border: 1px dashed var(--line); border-radius: var(--radius-lg, 12px); text-align: center; color: var(--ink-2); }
 .tp-stays-list { display: flex; flex-direction: column; gap: 12px; }
-.tp-stay { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-lg, 12px); overflow: hidden; }
+.tp-stay-card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-lg, 12px); overflow: hidden; }
 .tp-stay-chosen { border-color: var(--ua); box-shadow: 0 0 0 1px var(--ua); }
 .tp-stay-row { display: grid; grid-template-columns: 240px minmax(0, 1fr) minmax(150px, 190px); cursor: pointer; }
 .tp-stay-photo { position: relative; min-height: 180px; background: var(--surface-2); }

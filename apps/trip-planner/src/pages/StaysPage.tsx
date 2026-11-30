@@ -145,7 +145,7 @@ function StayRow({ o, stop, cur, best, open, onToggle, onPhotos, onPick, onBad, 
   // The whole row opens it, but never a click meant for one of its own buttons or links.
   const rowClick = (e: MouseEvent) => { if (!(e.target as HTMLElement).closest("a, button, input")) onToggle(); };
   return (
-    <article className={`tp-stay${o.chosen ? " tp-stay-chosen" : ""}${open ? " tp-stay-open" : ""}`} aria-label={o.name}>
+    <article className={`tp-stay-card${o.chosen ? " tp-stay-chosen" : ""}${open ? " tp-stay-open" : ""}`} aria-label={o.name}>
       <div className="tp-stay-row" onClick={rowClick}>
         <RowPhoto o={o} onBad={onBad} />
         <div className="tp-stay-main">
