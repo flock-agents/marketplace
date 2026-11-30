@@ -100,10 +100,11 @@ export function schoolAppBrief(s: State, kids: string[]): string {
     `The routine's chat is the family group, where Family Calendar is; with no group yet, my chat with them.`,
     `Everything the plan needs is here: ask the family nothing; send the sign-in link here as soon as the plan needs it, and signing in is their go-ahead.`,
     `The routine puts what is new or changed on Family Calendar with its import_events operation, one call per run: { "source": "${source}", "label": "${app}", items }.`,
+    `Attachments are read every time, never left as names: for every announcement, circular, diary entry or homework item with a file, the reader downloads it (the browser's download step saves it in the agent's downloads folder) and reads it: a PDF with pdftotext, a .pptx or .docx by unzipping it and reading its text, an image by looking at it. Homework, due dates, events, fees and notes come from what the file says, not only its title; the family never has to ask for it. A file belongs to its item: it adds no item of its own and keeps the item's ref.`,
     `Each item: ref = the item's own id on the site (else its date and title), so a re-read updates it instead of adding it again; an item that corrects, moves or calls off an earlier one keeps that earlier item's ref (cancelled: true when called off); who = the kid's name; notes = what it says, in its words.`,
     `Homework: kind "deadline", date = the day it is due, todos: [{ title, due }]. A fee due: kind "deadline". A circular, an announcement or a school event: an event on its day, with its time when given, and notes.`,
     `Nothing without a date, nothing already past.`,
-    `After writing, its reply is one short message for the family, plain lines the WhatsApp way: first, anything due or happening tomorrow; then what's new from school (announcements, circulars), then the homework with the day each is due. Nothing new: it replies exactly NOTHING_NEW, and nothing is posted. The calendar's own reminders and briefs do the rest.`,
+    `After writing, its reply is one short message for the family, plain lines the WhatsApp way: first, anything due or happening tomorrow; then what's new from school (announcements, circulars), then the homework with the day each is due, with what the files said (today's diary, the dates in a monthly log). Nothing new: it replies exactly NOTHING_NEW, and nothing is posted. The calendar's own reminders and briefs do the rest.`,
   ].filter(Boolean).join(" ");
 }
 
