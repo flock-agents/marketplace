@@ -102,6 +102,9 @@ describe("the trip-setup skill", () => {
     expect(skill).not.toContain("add_candidates");
     expect(skill).not.toContain("act_now");
   });
+  it("(live 35871) the trip's setup is never handed to another agent", () => {
+    expect(skill).toContain("Never hand this setup to the Personal Assistant or any other agent");
+  });
   it("(f, live 35895) the setup's end: say at once, the options from the app, the intro once and only in a person's own chat", () => {
     expect(skill).toContain("the save that closes it answers `say`: send it at once, word for word");
     expect(skill).toContain("in a person's own chat also send its `intro` right after it, word for word; never in the family group");

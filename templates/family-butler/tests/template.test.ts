@@ -33,12 +33,12 @@ describe("a direct chat (Butler-first, 1.10.0)", () => {
 });
 
 describe("version", () => {
-  it("is 1.11.9 in the manifest, the changelog's newest entry and the catalog", () => {
-    expect(manifest.version).toBe("1.11.9");
-    expect(read("CHANGELOG.md")).toMatch(/^# Changelog\n\n## 1\.11\.9\n/);
+  it("is 1.11.10 in the manifest, the changelog's newest entry and the catalog", () => {
+    expect(manifest.version).toBe("1.11.10");
+    expect(read("CHANGELOG.md")).toMatch(/^# Changelog\n\n## 1\.11\.10\n/);
     const entry = catalog.items.find((i: any) => i.slug === "family-butler");
-    expect(entry.latestVersion).toBe("1.11.9");
-    expect(entry.latestTag).toBe("family-butler-v1.11.9");
+    expect(entry.latestVersion).toBe("1.11.10");
+    expect(entry.latestTag).toBe("family-butler-v1.11.10");
   });
 });
 
@@ -85,6 +85,10 @@ describe("trips from the calendar", () => {
     expect(section).toContain("as `known`, then the setup asks them back once");
     expect(section).toContain("side by side: dates, total so far, travel time, what is still open");
     expect(section).toContain("ask whether to remove the other");
+  });
+  it("1.11.10 (live 35871): a trip's setup and an offer's Yes are never handed to the Personal Assistant or any agent; a refused new copy is one plain line", () => {
+    expect(section).toContain("Never hand a trip's setup or a trip offer's Yes to the Personal Assistant or any other agent");
+    expect(section).toContain("If `member_choose_help` with `new_copy` is refused, tell the family in one plain line what is needed, as the refusal says, and stop");
   });
   it("1.11.9 (f, live 35895): a trip's setup ends with the app's say, then its intro once, only in a person's own chat", () => {
     expect(section).toContain("send the app's `say` at once, word for word");

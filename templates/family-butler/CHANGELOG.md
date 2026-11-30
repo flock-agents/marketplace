@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.11.10
+
+- **A trip is never handed to another agent** (live 35871: after `new_copy` was refused in the group, Butler delegated the trip setup to the Personal Assistant, which made blank copies and sent cold questionnaires). A trip's setup and a trip offer's Yes stay with Butler. A refused new copy is one plain line to the family saying what is needed, as the refusal says, and then Butler stops.
+
 ## 1.11.9
 
 - **A trip's setup ends the Meal Planner way** (live 35895). Butler sends the app's `say` at once ("Give me a minute, I'm putting your trip together."), and the app posts the options itself. In a person's own chat, Butler also sends the trip's `intro` (its dashboard and link) right after it, never in the family group.

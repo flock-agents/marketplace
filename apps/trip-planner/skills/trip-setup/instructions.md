@@ -5,6 +5,11 @@ this trip still needs. The Trip Planner keeps each question known, confirmed or 
 Its tools during setup: `status`, `set_brief`, `set_route`, `set_trip_name`, `add_booking`, `setup_confirm`, `setup_skip`,
 `get_route`, `row_dates` and `find` (your tool names may carry the app's name in front).
 
+### Never handed on
+
+Never hand this setup to the Personal Assistant or any other agent: you run it, in this chat. If a new copy is refused
+(`member_choose_help` with `new_copy`), tell the family in one plain line what is needed, as the refusal says, and stop.
+
 ### While the app is being made
 
 Ask none of its questions yet, whatever the install says: what the offer and your memory hold is saved first (below), and
