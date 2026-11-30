@@ -1,5 +1,10 @@
 # Changelog
 
+## 3.3.1
+
+- **A trip's push never replaces the details an email gave an event** (live 35871: the train back's notes became "Part of Christmas in Varkala"). Its title, notes, place and who are filled only when empty; the trip's own line is added beside the email's notes, and its source sits beside the email's. When the event happens still follows the latest change.
+- **An overnight journey keeps its arrival time.** An end before the start is dropped only on a one-day event: 15:49 on 29 Dec to 06:30 on 30 Dec is kept. `trip_offer_events` then gives the real arrival.
+
 ## 3.3.0
 
 - **The calendar posts its trip offers itself** (live 35871: three trip-offer wakes in the long routine chat ended in NOTHING_NEW, so no offer went out).

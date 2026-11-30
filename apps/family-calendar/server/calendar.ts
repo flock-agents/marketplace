@@ -259,10 +259,12 @@ function checkItem(v: unknown): { ok: Item } | { why: string } {
     if (t) times[k] = t; else errors.push(`${k} must be a time like "16:30"`);
   }
   if (times.end_time && !times.start_time) times.end_time = null;   // an end with no start says nothing a page can show
-  if (times.start_time && times.end_time && toMin(times.end_time) <= toMin(times.start_time)) times.end_time = null;
   for (const k of ["who", "location", "notes"] as const) if (v[k] != null && typeof v[k] !== "string") errors.push(`${k} must be text`);
   // The last day of something over several days (a trip, a stay): after its date, never on a deadline.
   const end_date = v.end_date == null ? null : realDate(v.end_date);
+  // An end before the start is dropped only on one day: an overnight journey arrives at 06:30 the next day (live 35871).
+  const overnight = !!end_date && !!date && end_date > date;
+  if (times.start_time && times.end_time && !overnight && toMin(times.end_time) <= toMin(times.start_time)) times.end_time = null;
   if (v.end_date != null && !end_date) errors.push(`end_date must be a real date as YYYY-MM-DD (${JSON.stringify(v.end_date)} is not)`);
   else if (end_date && kind === "deadline") errors.push("end_date is not for a deadline (a deadline is the one day something is due by)");
   else if (end_date && date && end_date <= date) errors.push(`end_date (${end_date}) must be after date (${date}): it is the last day; leave it out for one day`);
@@ -410,6 +412,11 @@ function importOne(db: Db, sqlite: Database, source: string, label: string | nul
   // An item without changed_at on a booking whose event has one counts as oldest; while neither says, today's rule holds.
   const timed = booking && (it.changed_at != null || hit.changed_at != null);
   const newer = timed && it.changed_at != null && (hit.changed_at == null || it.changed_at > hit.changed_at);
+  // A trip's push never replaces the details a family's email gave the event (live 35871: the train back lost its notes): its
+  // title, notes, place and who are only filled when empty, and the trip's own line goes beside the notes. When it happens
+  // still follows the latest change (a booking the trip moved moves the event).
+  const tripOverEmail = source.startsWith("trip:") && !!sqlite.query("SELECT 1 FROM event_sources WHERE event_id = ? AND source LIKE 'email:%' LIMIT 1").get(hit.id);
+  const DETAILS = new Set(["title", "notes", "location", "who"]);
   const changes_fields = timed ? newer : fromOrigin;
   const want: Partial<EventRow> = { title: it.title, date: it.date, end_date: it.end_date, start_time: it.start_time, end_time: it.end_time, who, location: it.location, notes: it.notes, kind: it.kind };
   const field: Record<string, string> = { who: "who", start_time: "start_time", end_time: "end_time", location: "location", notes: "notes", kind: "kind", title: "title", date: "date", end_date: "end_date" };
@@ -417,8 +424,10 @@ function importOne(db: Db, sqlite: Database, source: string, label: string | nul
   for (const [k, v] of Object.entries(want) as [keyof EventRow, any][]) {
     if (!it.given.has(field[k as string]) && k !== "title" && k !== "date") continue;   // a field the item left out is never cleared
     if (v == null || v === (hit as any)[k]) continue;
-    if (changes_fields || (hit as any)[k] == null || (hit as any)[k] === "") (set as any)[k] = v;
+    const replaces = changes_fields && !(tripOverEmail && DETAILS.has(k as string));
+    if (replaces || (hit as any)[k] == null || (hit as any)[k] === "") (set as any)[k] = v;
   }
+  if (tripOverEmail && it.notes && hit.notes && !hit.notes.includes(it.notes)) set.notes = `${hit.notes} ${it.notes}`;
   if (hit.status === "cancelled") for (const k of Object.keys(set)) delete (set as any)[k];
   // A trip moved by its own source without its last day keeps its length; a last day left on or before the new date is dropped.
   if (set.date !== undefined && set.end_date === undefined && hit.end_date) {
