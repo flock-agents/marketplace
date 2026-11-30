@@ -5,6 +5,7 @@ import { eq } from "drizzle-orm";
 import { cooks as cooks_t, house as house_t, people as people_t } from "./db/schema";
 import { appOf, FAST_KINDS, INSTEAD_STEP, RULE_WHATS, SKIPS, SLOTS, type GroceryApp, type RuleWhat, type Skip, type SlotKind } from "./db/constants";
 import { saidDates, WEEKDAYS, type Weekday } from "./dates";
+import { exceptionIn, saveExceptions, type Exception } from "./exceptions";
 import { dishKey, plainWords } from "./dishText";
 import { getHouse, houseView, isObject, type Db } from "./family";
 import { bareDish, catalogItem, catalogKind, checkMealShape, catalogSub, isItemsPart, isLinkedPart, matchDish, PLANNER_READ_TAGS, type MealTemplate, type TemplatePart } from "./kinds";
@@ -203,6 +204,7 @@ type Contents = { tags: string[]; keeps: string[] };
 export type Applied = { saved: string[]; changed: string[]; asks: NewAsk[];
   /** The plates asked for on one planned day ("rajma chawal on Friday lunch"): planned there by update.ts. */ dayPlates: { date: string; meal: string; dishes: string[]; quote: string }[];
   /** A change of something saved (a correction): the Butler acknowledges it in a few words. */ corrected: boolean;
+  /** The exceptions saved this pass: their planned days are planned again. */ exceptions?: Exception[];
   /** Dishes new at a meal that no catalog item answers and the read gave no contents for: read for them next. */ unread: { name: string; slot: string }[];
   apps?: { main: GroceryApp; fallback: GroceryApp | null }; subscriptions: { item: string; source: string; amount: number | null; unit: string | null; every_days: number | null }[] };
 export type ApplyCtx = { by: string; changes: Change[]; lines: Quotable; household: unknown; after: boolean; first: boolean; saidOf: (quote: string) => unknown;
@@ -388,7 +390,13 @@ function applyRules(tx: Db, v: unknown, ctx: ApplyCtx, out: Applied): void {
     const r0 = ruleIn(x.starts && ctx.today ? { ...x, ...(({ from, to }) => ({ from, until: to }))(saidDates(x, ctx.today)) } : x, slots);
     if (!r0) continue;
     // A rule's days are only the days its own words say (Z4: "no rice at night" saved for Saturday, from the sentence after it).
-    if (r0.days?.length && !daysOf(dayWordsIn(r0.quote)).length) { ruleImpact({ stage: "read", rule: "read.daysUnsaid", quote: r0.quote, before: { days: r0.days }, after: { days: null }, effect: "rescoped" }); r0.days = null; }
+    // A fast with no day, date or occasion is never every day (round 15 audit: "somvar ka vrat" lost its day): it waits as a
+    // note, its day asked once. Days come from the read's field, never a word list.
+    if (r0.what === "fasting" && !r0.days?.length && !r0.from_date && !r0.occasion) {
+      ruleImpact({ stage: "read", rule: "read.fastNoDay", quote: r0.quote, before: "fasting every day", after: "a note, its day asked", effect: "changed" });
+      out.asks.push({ key: askKey("fast", `${r0.who ?? "house"} day`), text: `Which day is ${r0.who ? `${r0.who}'s` : "the"} fast?`, kind: "fast" });
+      Object.assign(r0, { what: "note", hard: false, fast: undefined, words: r0.words ?? "keeps a fast" });
+    }
     // A dated rule wholly past is none (W2: Karva Chauth saved for a date already gone).
     if (ctx.today && r0.to_date && r0.to_date < ctx.today) { ruleImpact({ stage: "read", rule: "read.pastDate", quote: r0.quote, before: { from: r0.from_date, to: r0.to_date }, after: null, effect: "dropped" }); continue; }
     // A fast of an occasion with no date said (a yearly Karva Chauth) is a note of it, never a fasting rule with no day.
@@ -525,6 +533,15 @@ export function applyHousehold(tx: Db, json: Record<string, unknown>, ctx: Apply
   const num = (v: unknown) => (typeof v === "number" && v > 0 ? v : null);
   out.subscriptions = quotedItems(json.subscriptions, ctx.lines, "subscription").map((s) => ({ item: str(s.item), source: str(s.source), amount: num(s.amount), unit: str(s.unit) || null,
     every_days: num(s.every_days) })).filter((s) => s.item);
+  // The family's exceptions to their week (exceptions.ts), their dates worked out from today; someone sick has a light-food
+  // note those days (a should, never a hard rule).
+  if (ctx.today) {
+    const exs = quotedItems(json.exceptions, ctx.lines, "exception").flatMap((x, i) => { const e = exceptionIn(x, saidDates(x, ctx.today!), `ex-${Date.now()}-${i}`); return e ? [e] : []; })
+      .map((e) => ({ ...e, who: e.who ? e.who.map((p) => personIn(tx, p, ctx.household)) : null }));
+    out.exceptions = saveExceptions(tx, exs, ctx.by, ctx.changes as any);
+    for (const e of out.exceptions.filter((x) => x.kind === "sick" && x.who?.length)) for (const who of e.who!)
+      addRule(tx, { hard: false, what: "note", who, words: "light food", slots: e.meals, from_date: e.from ?? null, to_date: e.to ?? null, days: e.days ?? null, quote: e.quote } as RuleInput, ctx.by, ctx.changes);
+  }
   out.dayPlates = quotedItems(json.day_plates, ctx.lines, "day_plate").filter((x) => DATE.test(str(x.date)) && getSlot(tx, str(x.meal)) && strs(x.dishes).length)
     .map((x) => ({ date: str(x.date), meal: getSlot(tx, str(x.meal))!.name, dishes: strs(x.dishes), quote: str(x.quote) }));
   out.corrected = ["meals", "plates", "dishes", "rules", "cooks", "people"].some((k) => items(json[k]).some((x) => (str(x.op) === "change" || str(x.op) === "remove" || !!str(x.was)) && quoted(str(x.quote), ctx.lines)));

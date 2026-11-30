@@ -77,10 +77,11 @@ describe("invariants: the plan against what is expected of each day", () => {
   });
 });
 
-describe("G1: what the dish data cannot judge is never a failed should; a meal without a liked dish is no fault", () => {
-  it("likes missed scores 8, not 5", () => {
+describe("G1: a like is scored only when one was said (round 15: the r14 tuning 5 -> 8 is undone, no family words asked for it)", () => {
+  it("likes missed scores 5; nothing said is no factor", () => {
     const f = FACTORS.likes; if (!isPersonFactor(f)) throw new Error("likes is a person factor");
-    expect(f.person({} as any, { name: "Kabir", likes: ["pasta"], plate: [{ name: "Dal", kind: "Dal" }] } as any, {} as any)?.value).toBe(8);
+    expect(f.person({} as any, { name: "Kabir", likes: ["pasta"], plate: [{ name: "Dal", kind: "Dal" }] } as any, {} as any)?.value).toBe(5);
+    expect(f.person({} as any, { name: "Kabir", likes: [], plate: [{ name: "Dal", kind: "Dal" }] } as any, {} as any)).toBeNull();
   });
 });
 
@@ -102,7 +103,7 @@ describe("move a dish to another day", () => {
       overall: d.people.includes("Mohan") && d.dishes.includes("Egg curry") ? 0 : 8, scores: { household: 8, people: 8, variety: 8, ease: 8, person: { Arun: 8 } },
       gates: [{ gate: "critical", ok: !(d.people.includes("Mohan") && d.dishes.includes("Egg curry")), reason: "", who: [] }] });
     repairPlan([fri], { score: () => new Map([["2026-12-04|dinner", sc(fri)], ["2026-12-03|dinner", sc(thu)]]), bar: () => 7, log: () => {}, anew: () => null,
-      candidates: () => [{ dishes: [...thu.dishes], also: { day: thu, dishes: [...fri.dishes] }, why: "moved" }], apply: (x, c) => { x.dishes = [...c.dishes]; } });
+      candidates: () => [{ dishes: [...thu.dishes], also: [{ day: thu, dishes: [...fri.dishes] }], why: "moved" }], apply: (x, c) => { x.dishes = [...c.dishes]; } });
     expect([fri.dishes, thu.dishes]).toEqual([["Roti", "Dal"], ["Roti", "Egg curry"]]);
   });
 });

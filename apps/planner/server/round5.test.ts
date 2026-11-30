@@ -115,8 +115,10 @@ describe("Z4: one rule per meaning, scoped as said", () => {
     const k = await setup();
     const own = listRules(k.kit.db).filter((r) => !r.source);
     const rice = own.find((r) => r.who === "Gowri Shankar" && r.what === "avoid")!;
-    expect([rice.slots, rice.days]).toEqual([["Dinner"], null]);
-    expect(own.filter((r) => (r.items ?? []).includes("paneer")).map((r) => r.who)).toEqual([null]);
+    // Round 15 (audit): a rule's days are the read's field, never re-judged by a weekday word list; this fake read gave Sat.
+    expect([rice.slots, rice.days]).toEqual([["Dinner"], ["Sat"]]);
+    // Round 15 (audit): a person's own copy of a house rule stays theirs (lost before when the house rule changed).
+    expect(own.filter((r) => (r.items ?? []).includes("paneer")).map((r) => r.who)).toContain(null);
     expect(own.filter((r) => r.what === "avoid" && !(r.items ?? []).length)).toEqual([]);
   });
 });

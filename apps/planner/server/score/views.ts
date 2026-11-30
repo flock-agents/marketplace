@@ -118,7 +118,11 @@ function shouldsOf(w: Week, u: Unit, e: string, plate: Unit["dishes"]): EaterVie
     // A food good for them is kept by any meal of the day that has it (markShouldsNear).
     // A food to have now and then ("rice maybe once a week", "dosa every week": no meal of its own) is kept by the week; one kept
     // to a meal, by that meal or one of the two days before (round 14: every meal without rice failed a should).
-    if (r.what === "require") return ts.length ? [{ quote: r.quote, kept: has(ts), need: ts.map((t) => JSON.stringify(t)), within: r.slots?.length ? 2 : 6 }] : [];
+    // A food a hard rule keeps off them there is no should of theirs (round 15: "eggs at dinner sometimes" for visitors who
+    // never eat eggs); one said "sometimes" or so many a week is kept by the week, as one with no meal of its own.
+    const forbidden = (t: ReturnType<typeof targetsOf>[number]) => w.rules.some((h) => h.hard && h.what === "avoid" && binds(h) && targetsOf(h).some((x) => JSON.stringify(x) === JSON.stringify(t)));
+    if (r.what === "require") { const own = ts.filter((t) => !forbidden(t));
+      return own.length ? [{ quote: r.quote, kept: has(own), need: own.map((t) => JSON.stringify(t)), within: r.slots?.length && !r.frequency ? 2 : 6 }] : []; }
     if (r.what === "avoid") return ts.length ? [{ quote: r.quote, kept: !hitsShared(ts) || portioned(ts) }] : [];
     if (r.what === "swap") {
       if (!hits(ts)) return [];

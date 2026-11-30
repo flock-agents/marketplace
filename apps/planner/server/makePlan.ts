@@ -35,6 +35,7 @@ import { buildDays, presentAt, replacedMeal, slotDayKey, lunchSaid, platformPeer
 import { canonTag, factsOf, ingredientTags, readWithout, rowFacts, tagKnown, allergyNotes, forbidden, isDropped, mostlyOnion, notFor, plannable, ruleTags, slotFacts, softSwapNotes, swapNotes,
   ruleBinds, vouched, weekSlots, withParents, placeOfDish, ruleBreaks, type Week } from "./planChecks";
 import { fillWeek, withinPlate, type FillResult, type Visit } from "./fillWeek";
+import { attendanceOf, guestsOf, listExceptions, profileAt, skipOf } from "./exceptions";
 import { needsAsking, pendingAsk, repairPlan, type Candidate } from "./repair";
 import { scoreMeals } from "./score/filled";
 import { waysOfSlot } from "./score/views";
@@ -317,7 +318,13 @@ async function planWeek(deps: MakePlanDeps & { log: (line: string) => void }, in
   // A stay puts its visitors at the table on its dates (design: stays); their own rules then hold there by themselves.
   const stayJoins: Attendance[] = listStays(db).map((x) => ({ effect: "joins" as const, people: x.who, dates: stayDates(x).filter((d) => d >= from && d <= lastDay),
     slots: x.meals, why: "staying" })).filter((c) => c.dates.length);
-  const days = buildDays({ weekStart, from, slots, people, rules, household, changes: [...read.changes, ...stayJoins], saved, only, to: lastDay, replanEdited: deps.keepEdited === false });
+  // The family's exceptions (exceptions.ts): who is away or joins at which meals, a meal not cooked at home, guests.
+  const exceptions = listExceptions(db);
+  const boxesOf = (p: string) => slots.filter((x) => x.kind === "custom" && x.usual_people.some((u) => same(u, p))).map((x) => x.name);
+  const excepted = attendanceOf(exceptions, from, lastDay, boxesOf);
+  if (exceptions.length) log(`exceptions: ${exceptions.map((e) => `${e.kind}${e.who?.length ? ` ${e.who.join(", ")}` : ""} ${e.from ?? e.days?.join(",") ?? ""}${e.meals?.length ? ` ${e.meals.join(",")}` : ""}`).join("; ")}`);
+  const days = buildDays({ weekStart, from, slots, people, rules, household, changes: [...read.changes, ...stayJoins, ...excepted], saved, only, to: lastDay, replanEdited: deps.keepEdited === false,
+    skipAt: (date, slot) => skipOf(exceptions, date, slot), guestsAt: (date, slot) => guestsOf(exceptions, date, slot) });
   for (const d of days) { const not = deps.without?.get(slotDayKey(d.date, d.slot)); if (not?.length && !d.fixed) d.not = not; }
   const toPlan = days.filter((d) => !d.fixed && !d.skip);
   // A change's slot-day that no one eats now (a fast takes its one person off an add-on: X2) goes, never kept as planned.
@@ -487,7 +494,11 @@ async function planWeek(deps: MakePlanDeps & { log: (line: string) => void }, in
   // repaired (small changes, re-scored, the best kept), then planned anew; what still fails is one question (below). Hard rules
   // stay gates; nothing is just dropped.
   const flexible = (p: string) => (scoring.profile.flexible ?? []).some((x) => same(x, p));
-  const bar = (p: string) => (flexible(p) ? FLEX_MIN : scoring.profile.person_min ?? PERSON_MIN);
+  // A person's bar at a meal: lower for someone who adjusts; an exception there moves it (a rushed day a little lower, a
+  // guest meal a little higher).
+  const barAt = (p: string, d?: PlanDay) => { const pr = d ? profileAt(scoring.profile, exceptions, d.date, d.slot) : scoring.profile;
+    return flexible(p) ? FLEX_MIN : pr.person_min ?? PERSON_MIN; };
+  const bar = (p: string) => barAt(p);
   const dishOfNow = (d: PlanDay, name: string) => ({ name, new: placedAs.get(`${d.date}|${d.slot}|${dishKey(name)}`)?.new ?? false,
     not_for: notForOf(d, name), for_people: forOf(d, name), note: placedAs.get(`${d.date}|${d.slot}|${dishKey(name)}`)?.note ?? null });
   const kindOf = (slot: string, name: string) => filled.places.get(dishKey(name)) ?? placeOfDish(w, slot, name);
@@ -497,7 +508,10 @@ async function planWeek(deps: MakePlanDeps & { log: (line: string) => void }, in
   const poolOf = (d: PlanDay, kind: string, sub: string | null, plate: string[]) => {
     const theirs = library.filter((r) => same(r.slot, d.slot) && plannable(r) && !!r.kind && same(r.kind, kind)).sort((a, b) => Number(!!sub && !same(b.sub ?? "", sub)) - Number(!!sub && !same(a.sub ?? "", sub))).map((r) => r.name);
     const common = suggestable(kind, { sub, cuisines: scoring.cuisines }).filter((it) => it.tier === "everyday").map((it) => it.name);
-    return uniq([...theirs, ...common]).filter((n) => !plate.some((x) => dishKey(x) === dishKey(n)));
+    // Never one had elsewhere at this meal this week while another fits (J2, round 15).
+    const inWeek = new Set(days.filter((x) => x !== d && same(x.slot, d.slot)).flatMap((x) => x.dishes.map(dishKey)));
+    const pool = uniq([...theirs, ...common]).filter((n) => !plate.some((x) => dishKey(x) === dishKey(n)));
+    return [...pool.filter((n) => !inWeek.has(dishKey(n))), ...pool.filter((n) => inWeek.has(dishKey(n)))];
   };
   /** The meal's own ways of plating it (its templates' kinds). */
   const waysOf = (slot: string) => { const s0 = slots.find((x) => same(x.name, slot)); return s0 ? waysOfSlot(s0, slots) : []; };
@@ -569,7 +583,14 @@ async function planWeek(deps: MakePlanDeps & { log: (line: string) => void }, in
       && !o.dishes.some(pinned) && !d.dishes.some(pinned)).sort((a, b) => Math.abs(Date.parse(a.date) - Date.parse(d.date)) - Math.abs(Date.parse(b.date) - Date.parse(d.date))).slice(0, 3);
     // Only for a hard rule of that day (a stay's, a fast's, a dated rule): a dish that fits another day goes there.
     const dayRule = m.gates.some((g) => g.gate === "critical" && !g.ok);
-    for (const o of dayRule ? near : []) if (ok(o.dishes)) out.push({ dishes: [...o.dishes], also: { day: o, dishes: [...d.dishes] }, why: `${d.dishes.join(", ")} moved to ${weekdayLong(o.date)}` });
+    for (const o of dayRule ? near : []) if (ok(o.dishes)) out.push({ dishes: [...o.dishes], also: [{ day: o, dishes: [...d.dishes] }], why: `${d.dishes.join(", ")} moved to ${weekdayLong(o.date)}` });
+    // People's own add-ons that push the meal past the cook's time (J1): their dish is the family's then, in place of one of its
+    // own (eggs for the two as the breakfast's dish), never a dish more.
+    const addons = toPlan.filter((o) => o.date === d.date && !o.fixed && o.dishes.length && slots.find((x) => same(x.name, o.slot))?.kind === "addon" && same(slots.find((x) => same(x.name, o.slot))!.addon_of ?? "", d.slot));
+    if (addons.length && m.gates.some((g) => g.gate === "ease_cutoff" && !g.ok)) {
+      const theirs = addons[0].dishes[0], staples = d.dishes.filter((n) => !!catalogKind(kindOf(d.slot, n).kind ?? "")?.staple);
+      if (ok([...staples, theirs])) out.push({ dishes: [...staples, theirs], also: addons.map((o) => ({ day: o, dishes: [] })), why: `${theirs} for everyone in place of the own dishes` });
+    }
     if (m.gates.some((g) => g.gate === "ease_cutoff" && !g.ok) && d.dishes.length > 2)
       for (const name of d.dishes.filter((n) => { const k = kindOf(d.slot, n).kind; return !!k && catalogKind(k)?.part === "side"; }))
         out.push({ dishes: d.dishes.filter((x) => x !== name), why: `${name} left for a simpler ${d.slot.toLowerCase()}` });
@@ -595,7 +616,7 @@ async function planWeek(deps: MakePlanDeps & { log: (line: string) => void }, in
     return plate.length ? { dishes: plate, why: "planned anew" } : null;
   };
   const pending = repairPlan(toPlan.filter((d) => !d.fixed && !d.skip && d.dishes.length), {
-    score: () => scoreMeals({ w, days, toPlan, ctx: scoring, today, dishOf: dishOfNow }), bar, candidates: candidatesOf, apply: applyCandidate, anew: anewOf, log });
+    score: () => scoreMeals({ w, days, toPlan, ctx: scoring, today, dishOf: dishOfNow }), bar: barAt, candidates: candidatesOf, apply: applyCandidate, anew: anewOf, log });
   /** The new dishes, by key: where first placed, its kind, and the family's item it stands in for. */
   const newDishes = new Map<string, { name: string; slot: string; like: string | null; kind: string; sub: string | null }>();
   for (const p of filled.placed) if (!newDishes.has(dishKey(p.dish))) newDishes.set(dishKey(p.dish), { name: p.dish, slot: p.slot, like: p.like, kind: p.kind, sub: p.sub });

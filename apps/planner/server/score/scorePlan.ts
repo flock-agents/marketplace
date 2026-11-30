@@ -9,6 +9,7 @@ import { slotFacts, type Week } from "../planChecks";
 import { listLibrary, listRules, listSlotDays, listSlots, slotHistory, type Slot, type SlotDay } from "../slotStore";
 import { scoreContext } from "./context";
 import { planMean, scoreMeal } from "./mealScore";
+import { profileAt } from "../exceptions";
 import type { MealScore } from "./types";
 import { mealViews, type PlannedMeal } from "./views";
 
@@ -42,7 +43,7 @@ export function scorePlan(db: Db, range: { from: string; to: string }, o: { hous
   const ctx = scoreContext(db, { slots, cooks: kitchenCooks(db), weekly: readHousehold(o.household).weekly, cuisines: houseCuisines(db) });
   const views = mealViews({ w, meals: inRange.map(plannedOf), past: saved.filter((d) => d.date! < range.from).map((d) => ({ date: d.date!, slot: d.slot, dishes: d.dishes.map((x) => x.dish) })),
     ...ctx, today: o.today ?? null });
-  const meals = [...views.map((v) => scoreMeal(v, ctx.profile)), ...missingBoxes(slots, inRange, range)];
+  const meals = [...views.map((v) => scoreMeal(v, profileAt(ctx.profile, ctx.exceptions ?? [], v.date, v.slot))), ...missingBoxes(slots, inRange, range)];
   return { from: range.from, to: range.to, meals, mean: planMean(meals) };
 }
 

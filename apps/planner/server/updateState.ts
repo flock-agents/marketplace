@@ -14,7 +14,8 @@ export type UnreadLine = { key: string; q: boolean; who: string | null; text: st
 /** A line read, by its key, and when (an old state's bare keys are read as now). */
 export type ReadMark = string | { k: string; at: string };
 export type UpdateState = { read?: ReadMark[]; chat?: ChatLine[]; held?: Held[]; gaps?: Gap[]; musts_open?: string[]; feedback_rounds?: number; unread?: UnreadLine[];
-  /** A setup question answered with nothing to save, by id: the family's words for it ("the cook handles everything"). */ answered_words?: Record<string, string> };
+  /** A setup question answered with nothing to save, by id: the family's words for it ("the cook handles everything"). */ answered_words?: Record<string, string>;
+  /** The planned days an invariant re-planned once (date|slot): never re-planned for it again (round 15: no loop). */ settled?: string[] };
 
 /** The chat lines kept for the reader's "recent" (references: "he", "that one", "yes"): the newest this many. */
 export const CHAT_KEPT = 20;

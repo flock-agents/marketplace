@@ -58,7 +58,7 @@ export type Replanned = { replanned: Target[]; message?: string; send_to?: strin
 // ── Re-planning only what a change touches ──
 
 /** The slot-days a re-plan may touch: dated today or later, not edited by the family, not said to be made. */
-const replannable = (d: SlotDay, today: string) => !!d.date && d.date >= today && !d.edited && d.status !== "confirmed";
+export const replannable = (d: SlotDay, today: string) => !!d.date && d.date >= today && !d.edited && d.status !== "confirmed";
 /** The Mondays of the weeks planned from today on. */
 function plannedWeeks(db: Db, today: string): string[] {
   const dates = db.select({ date: slot_days.date }).from(slot_days).where(gte(slot_days.date, today)).all().map((r) => r.date!).filter(Boolean);

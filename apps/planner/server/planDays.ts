@@ -289,7 +289,9 @@ export function buildDays(o: { weekStart: string; from: string; slots: Slot[]; p
   /** The last date planned (make_plan from a date): a later day is kept as saved, like one before `from`. None: the week's end. */
   to?: string;
   /** Plan the dishes of slot-days the family set them for too (make_plan keep_edited: false): their people and meals out kept. */
-  replanEdited?: boolean }): PlanDay[] {
+  replanEdited?: boolean;
+  /** The family's exceptions for a meal (exceptions.ts): it is not cooked at home that day (eat out, order in, skipped), and
+   *  guests with no names who come to it. */ skipAt?: (date: string, slot: string) => Skip | null; guestsAt?: (date: string, slot: string) => Guest[] }): PlanDay[] {
   const out: PlanDay[] = [];
   const bySlot = new Map(o.slots.map((s) => [s.name.toLowerCase(), s]));
   for (const date of weekDates(o.weekStart)) {
@@ -355,9 +357,9 @@ export function buildDays(o: { weekStart: string; from: string; slots: Slot[]; p
       // but for an add-on with its own dish that weekday (a template of that day: "oats for dad on Sunday" when they order in),
       // or one made at home on the days the family eats out (madeWhenOut).
       const ownDay = (s.templates ?? []).some((t) => (t.days as string[] | undefined)?.includes(day));
-      const skip = s.skip_days.find((x) => x.day === day)?.skip ?? (s.kind === "addon" && main && main !== s && !ownDay && !madeWhenOut(s, o.slots) ? main.skip_days.find((x) => x.day === day)?.skip : null) ?? null;
+      const skip = o.skipAt?.(date, s.name) ?? s.skip_days.find((x) => x.day === day)?.skip ?? (s.kind === "addon" && main && main !== s && !ownDay && !madeWhenOut(s, o.slots) ? main.skip_days.find((x) => x.day === day)?.skip : null) ?? null;
       if (!people.length && !skip) continue;
-      out.push({ date, slot: s.name, people, guests: [], occasion: null, new_dishes_allowed: null, skip, edited: false, fixed: false, why, fasting, dishes: [], note: null, off });
+      out.push({ date, slot: s.name, people, guests: o.guestsAt?.(date, s.name) ?? [], occasion: null, new_dishes_allowed: null, skip, edited: false, fixed: false, why, fasting, dishes: [], note: null, off });
     }
   }
   return withHome(out, o.slots);

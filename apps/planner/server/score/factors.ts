@@ -173,8 +173,7 @@ export const FACTORS: Record<FactorId, Factor> = {
   likes: { scores: ["person"], about: "a dish they like on their plate", person: (_x, e) => {
     if (!e.likes.length) return null;
     const hit = e.plate.find((d) => e.likes.some((l) => says(l, d)));
-    // A meal without a liked dish is no fault (round 14): a little less than one with it.
-    return hit ? m(10, `${e.name} likes ${hit.name}`) : m(8, `nothing ${e.name} said they like`);
+    return hit ? m(10, `${e.name} likes ${hit.name}`) : m(5, `nothing ${e.name} said they like`);
   } },
   dislikes: { scores: ["person"], about: "no dish they dislike on their plate", person: (_x, e) => {
     if (!e.dislikes.length) return null;
@@ -199,7 +198,7 @@ export const FACTORS: Record<FactorId, Factor> = {
   liked_back: { scores: ["person"], about: "a liked dish back at a freer meal after a busy one", person: (x, e) => {
     if (!e.relaxedBefore || x.window.busy || !e.likes.length) return null;
     const hit = e.plate.find((d) => e.likes.some((l) => says(l, d)));
-    return hit ? m(10, `${e.name} gets ${hit.name} back`) : m(7, `${e.name} still waits for a dish they like`);
+    return hit ? m(10, `${e.name} gets ${hit.name} back`) : m(3, `${e.name} still waits for a dish they like`);
   } },
   plate_full: { scores: ["person"], about: "their plate short of their home's plate (learned, else the usual one of their cuisine); a full one says nothing",
     person: (x, e, p) => { const f = plateFullness(x, e, p.plates); return f && f.value < 10 ? m(f.value, f.reason) : null; } },

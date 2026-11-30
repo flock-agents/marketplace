@@ -49,7 +49,10 @@ export function fullPlateGate(m: MealView, plates: PlateShape[]): GateResult {
     const shape = shapeFor(plates, m.meal, e.name, e.plate), f = shape || !m.ways?.length ? null : plateFullness({ ...m, cuisines: [] }, e, plates);
     // A plate that is part of one of their ways and short of most of it (rice alone where rice comes with sambar, sabzi and
     // curd); one that is none of their ways (a poha where the plates say dosa once a week) is another way of having it.
-    const lack = plateLacks(e, staple, shape) ?? (f && f.value > 0 && f.value < HALF_FULL ? f.reason.replace(/^[^:]*: /, "") : null);
+    // Bread or rice is never asked of someone whose goal is fewer carbs (round 15 audit: a low-carb eater who skips roti has a
+    // full plate of the dal and sabzi); someone who only skips the rice still needs their bread.
+    const theirs = staple && !(e.goals ?? []).includes("low_carb");
+    const lack = plateLacks(e, theirs, shape) ?? (f && f.value > 0 && f.value < HALF_FULL ? f.reason.replace(/^[^:]*: /, "") : null);
     return lack ? [{ name: e.name, lack }] : [];
   });
   return { gate: "full_plate", ok: !short.length, reason: short.length ? short.map((x) => `${x.name}: ${x.lack}`).join("; ") : "everyone has a full plate", who: short.map((x) => x.name) };

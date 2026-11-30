@@ -6,6 +6,7 @@ import type { Week } from "../planChecks";
 import type { ScoreContext } from "./context";
 import { mealFlags, type MealFlag } from "./flags";
 import { scoreMeal } from "./mealScore";
+import { profileAt } from "../exceptions";
 import type { MealScore } from "./types";
 import { DEFAULT_PROFILE } from "./profile";
 import { mealMinutes } from "./window";
@@ -19,7 +20,7 @@ export function scoreMeals(o: FilledInput): Map<string, MealScore & { minutes: n
   const planned = new Set(o.toPlan.map((d) => slotDayKey(d.date, d.slot)));
   const views = mealViews({ w: o.w, meals: eaten.map((d) => ({ day: d, dishes: d.dishes.map((n) => o.dishOf(d, n)) })), past: [], ...o.ctx, today: o.today });
   // Every meal of the week counts for the week's overall (the repair keeps only what raises it); each with its cooking minutes.
-  return new Map(views.map((v) => [slotDayKey(v.date, v.slot), { ...scoreMeal(v, o.ctx.profile), minutes: mealMinutes(v.dishes, o.ctx.profile.cook_times), planned: planned.has(slotDayKey(v.date, v.slot)) }]));
+  return new Map(views.map((v) => [slotDayKey(v.date, v.slot), { ...scoreMeal(v, profileAt(o.ctx.profile, o.ctx.exceptions ?? [], v.date, v.slot)), minutes: mealMinutes(v.dishes, o.ctx.profile.cook_times), planned: planned.has(slotDayKey(v.date, v.slot)) }]));
 }
 
 export function scoreFilled(o: FilledInput): MealFlag[] {

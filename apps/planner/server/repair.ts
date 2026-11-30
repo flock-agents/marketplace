@@ -13,10 +13,11 @@ import type { MealScore } from "./score/types";
 /** A change to try on a meal: its dishes, and the one dish given to some people only (their own). `goal`: the person and goal
  *  it is for, when it adds what keeps a goal. */
 export type Candidate = { dishes: string[]; own?: { dish: string; who: string[] }; why: string; goal?: { who: string; goal: string; kind: string };
-  /** Another day's meal changed with it (a dish moved to another day: the two days' plates exchanged). */ also?: { day: PlanDay; dishes: string[] } };
+  /** Other meals changed with it: a dish moved to another day (the two days' plates exchanged), or someone's own add-on folded
+   *  into the family's meal. */ also?: { day: PlanDay; dishes: string[] }[] };
 export type RepairDeps = {
   /** The planned meals scored as they are now, by slot-day key (a meal and its add-ons). */ score: () => Map<string, MealScore>;
-  /** The lowest score a person may have at a meal (their bar: lower for someone who adjusts). */ bar: (person: string) => number;
+  /** The lowest score a person may have at a meal (their bar: lower for someone who adjusts, moved by an exception there). */ bar: (person: string, d: PlanDay) => number;
   /** The small changes to try on a meal, closest first. */ candidates: (d: PlanDay, m: MealScore) => Candidate[];
   /** Put a change on a meal (its dishes and their people). */ apply: (d: PlanDay, c: Candidate) => void;
   /** The meal planned anew (its template and items chosen again, its dishes now kept off); null when nothing comes. */ anew: (d: PlanDay) => Candidate | null;
@@ -44,37 +45,37 @@ export type Pending = { day: PlanDay; score: MealScore; trade?: Trade };
 export function repairPlan(meals: PlanDay[], deps: RepairDeps): Pending[] {
   const pending: Pending[] = [];
   for (const d of meals) {
-    const key = slotDayKey(d.date, d.slot);
+    const key = slotDayKey(d.date, d.slot), bar = (p: string) => deps.bar(p, d);
     const all0 = deps.score(), now = all0.get(key);
-    if (!now || passes(now, deps.bar)) continue;
+    if (!now || passes(now, bar)) continue;
     const start: Candidate = { dishes: [...d.dishes], why: "as filled" };
     let best = { c: start, s: now, week: weekMean(all0) };
     let trade: Trade | undefined;
     const tryOne = (c: Candidate) => {
-      const back = c.also ? { day: c.also.day, dishes: [...c.also.day.dishes] } : null;
+      const back = (c.also ?? []).map((x) => ({ day: x.day, dishes: [...x.day.dishes] }));
       deps.apply(d, c);
-      if (c.also) deps.apply(c.also.day, { dishes: c.also.dishes, why: c.why });
+      for (const x of c.also ?? []) deps.apply(x.day, { dishes: x.dishes, why: c.why });
       const all = deps.score(), s = all.get(key), week = weekMean(all);
       if (s) {
         // Fewer failed gates first (a hard rule, a full plate, the cook's time); then only what raises the week as a whole.
         const keep = failed(s) < failed(best.s) || (failed(s) === failed(best.s) && week > best.week + 1e-9);
         if (keep) best = { c, s, week };
-        else if (c.goal && failed(s) <= failed(best.s) + 1 && !lowOf(s, deps.bar).includes(c.goal.who) && lowOf(best.s, deps.bar).includes(c.goal.who)) {
+        else if (c.goal && failed(s) <= failed(best.s) + 1 && !lowOf(s, bar).includes(c.goal.who) && lowOf(best.s, bar).includes(c.goal.who)) {
           // A goal kept at a cost: a cook's limit broken (ease), or the week's overall lower by little (variety).
           const ease = s.gates.some((g) => g.gate === "ease_cutoff" && !g.ok) && !best.s.gates.some((g) => g.gate === "ease_cutoff" && !g.ok);
           if (ease || best.week - week < CLOSE_CALL) trade ??= { who: c.goal.who, goal: c.goal.goal, kind: c.goal.kind, costs: ease ? "ease" : "variety" };
         }
       }
-      if (best.c !== c && back) deps.apply(back.day, { dishes: back.dishes, why: "back" });
+      if (best.c !== c) for (const x of back) deps.apply(x.day, { dishes: x.dishes, why: "back" });
       deps.apply(d, best.c);
     };
-    for (const c of deps.candidates(d, now).slice(0, REPAIR_TRIES)) { tryOne(c); if (passes(best.s, deps.bar)) break; }
-    if (!passes(best.s, deps.bar)) { const c = deps.anew(d); if (c) tryOne(c); }
+    for (const c of deps.candidates(d, now).slice(0, REPAIR_TRIES)) { tryOne(c); if (passes(best.s, bar)) break; }
+    if (!passes(best.s, bar)) { const c = deps.anew(d); if (c) tryOne(c); }
     deps.apply(d, best.c);
     const label = `${d.date} ${d.slot}`;
-    if (best.c !== start) ruleImpact({ stage: "plan", rule: passes(best.s, deps.bar) ? "repair.fixed" : "repair.better", quote: label, before: start.dishes, after: best.c.dishes, effect: "changed" });
+    if (best.c !== start) ruleImpact({ stage: "plan", rule: passes(best.s, bar) ? "repair.fixed" : "repair.better", quote: label, before: start.dishes, after: best.c.dishes, effect: "changed" });
     deps.log(`repair ${label}: was ${now.overall} (${now.reasons.filter((r) => r.startsWith("gate") || /person \S+ \S+ [0-6](\.|:)/.test(r)).join("; ").slice(0, 300)}); ${best.c.why}; ${best.s.overall} ${best.s.gates.filter((g) => !g.ok).map((g) => `${g.gate} FAIL`).join(" ") || "gates ok"}${trade ? `; open: ${trade.goal} for ${trade.who} costs ${trade.costs}` : ""}`);
-    if (!passes(best.s, deps.bar)) pending.push({ day: d, score: best.s, ...(trade ? { trade } : {}) });
+    if (!passes(best.s, bar)) pending.push({ day: d, score: best.s, ...(trade ? { trade } : {}) });
   }
   return pending;
 }
@@ -91,8 +92,9 @@ export function pendingAsk(p: Pending, bar: (person: string) => number, minutes?
 /** Is a meal left not right worth a question (owner, round 13: infer first, ask last): a hard rule or a health need at risk (no
  *  dish of the meal keeps it), or two of the family's own words that no plan keeps both (their "too much work" against a meal
  *  they plate as it is). Anything else is settled by the defaults and logged, never asked. */
-export function needsAsking(p: Pending, workSaid: boolean): boolean {
-  return p.score.gates.some((g) => !g.ok && (g.gate === "critical" || (g.gate === "ease_cutoff" && workSaid)));
+export function needsAsking(p: Pending, _workSaid: boolean): boolean {
+  // A meal that still fails a gate after every repair and a fresh plan is never just sent (J1, round 15): it is the question.
+  return p.score.gates.some((g) => !g.ok);
 }
 function askOf(p: Pending, bar: (person: string) => number, minutes?: number): { key: string; text: string; why: string } {
   const { day: d, score: m } = p, when = `${weekdayLong(d.date)} ${mealWords(d.slot)}`, dishes = andList(d.dishes.map((x) => x.toLowerCase()));
