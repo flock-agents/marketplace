@@ -2,8 +2,8 @@
 // whose people are named becomes those people, one person in two rows is one, and what belongs to no one is gone. Structure
 // only, every step logged (rule impact).
 import { eq } from "drizzle-orm";
-import { people as people_t, profiles as profiles_t, stays as stays_t } from "./db/schema";
-import type { Db } from "./family";
+import { house as house_t, people as people_t, profiles as profiles_t, stays as stays_t } from "./db/schema";
+import { getHouse, type Db } from "./family";
 import { getProfile, rederive, renamePerson, saveProfile, type DietProfile } from "./profiles";
 import { addRule, listRules, listSlots, removeRule, updateRule, upsertSlot, type Change, type Rule, type RuleInput } from "./slotStore";
 import { ruleImpact } from "./ruleImpact";
@@ -24,6 +24,7 @@ export function foldGroup(tx: Db, from: string, members: string[], by: string, c
   const profile = getProfile(tx, from);
   const [first, ...rest] = names;
   renamePerson(tx, from, first, by, changes);
+  recordFold(tx, from, names, by, changes);
   for (const m of rest) {
     for (const r of rules) addRule(tx, { ...ruleInput(r), who: m }, by, changes);
     if (profile && !getProfile(tx, m)) saveProfile(tx, { ...(profile as DietProfile), who: m }, by, changes);
@@ -51,8 +52,34 @@ function ruleInput(r: Rule): RuleInput {
 /** One pass of tidying, silent (logged only): a person no longer in the house (removed) leaves no rows behind (their profile,
  *  their own rules, their place in rules kept to who is here, their stays, a box or add-on only for them), and a rule said twice
  *  is one. Never by spelling: who is one person is the read's word (same_as, of: update.ts). Returns what it did, in words. */
-export function tidyHome(tx: Db, by: string, changes: Change[]): string[] {
+/** The groups folded into their people ("Grandparents" are their two names), kept on the house, by the group's word: a rule said
+ *  later in the group's word ("no eggs when they are here", kept to "Parents") holds for its people. */
+const stateOf = (tx: Db): Record<string, unknown> => { try { const v = JSON.parse(getHouse(tx).setup_state ?? "{}"); return v && typeof v === "object" ? v : {}; } catch { return {}; } };
+export const foldsOf = (tx: Db): Record<string, string[]> => { const f = stateOf(tx).group_folds; return f && typeof f === "object" ? f as Record<string, string[]> : {}; };
+function recordFold(tx: Db, from: string, names: string[], by: string, changes: Change[]): void {
+  const h = getHouse(tx), state = stateOf(tx);
+  tx.update(house_t).set({ setup_state: JSON.stringify({ ...state, group_folds: { ...foldsOf(tx), [from.trim().toLowerCase()]: names } }), updated_at: now(), updated_by: by }).where(eq(house_t.id, h.id)).run();
+  changes.push(["house", h.id, "update", by]);
+}
+/** A rule kept to who is here, or of one person, in a folded group's word: its people now (never a name no one has). */
+function resolveFolded(tx: Db, by: string, changes: Change[]): string[] {
+  const folds = foldsOf(tx), people = tx.select().from(people_t).all().map((p) => p.name);
+  const membersOf = (n: string) => (people.some((p) => same(p, n)) ? null : folds[n.trim().toLowerCase()] ?? null);
   const done: string[] = [];
+  for (const r of listRules(tx)) {
+    const present = r.when_present?.some((x) => !!membersOf(x)) ? uniq(r.when_present.flatMap((x) => membersOf(x) ?? [x])) : null;
+    const group = r.who ? membersOf(r.who) : null;
+    if (!present && !group) continue;
+    updateRule(tx, r.id, { ...(present ? { when_present: present } : {}), ...(group ? { who: group[0] } : {}) }, by, changes);
+    if (group) for (const m of group.slice(1)) addRule(tx, { ...ruleInput(r), ...(present ? { when_present: present } : {}), who: m }, by, changes);
+    ruleImpact({ stage: "update", rule: "tidyHome.foldedGroup", quote: r.quote, before: { who: r.who, when_present: r.when_present }, after: { who: group ?? r.who, when_present: present ?? r.when_present }, effect: "rescoped" });
+    done.push(`${r.quote}: ${(group ?? present)!.join(" and ")}`);
+  }
+  return done;
+}
+
+export function tidyHome(tx: Db, by: string, changes: Change[]): string[] {
+  const done: string[] = resolveFolded(tx, by, changes);
   // One rule, two rows (the same meaning: who, what, foods, meals, days, dates, who it waits for): the first kept.
   const meaning = (r: Rule) => meaningOf(r as never);
   const seen = new Set<string>();

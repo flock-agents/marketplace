@@ -1,5 +1,10 @@
 # Changelog
 
+## 4.6.2-exp.2
+
+- A food rule said about visitors as a group ("no eggs when my parents are here") holds for each of them by name once you
+  tell me who they are, on every plate at the table, someone's own dish too.
+
 ## 4.6.2-exp.1
 
 - Experiment: every change to your plan now goes through one checked step before it is saved. A change you ask for changes
