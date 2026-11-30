@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.12.2
+
+From live run 5 on 35871.
+
+- **On a Yes, each trip's app is made at once.** Butler answered yes to both offers, said the trips were "being set up", and made nothing for 13 minutes. Now Butler makes the app as `trip_offer_answer`'s `next` says (Family Calendar 3.4.0), one per offer, in that chat, and says nothing about it until the app's setup asks.
+- **Butler never fills in who is travelling.** Every booking had Butler's guess of three, and the ask-back said "just you", though the flight's ticket named four. Travellers come from the tickets (Trip Planner 0.9.2 reads them) or the person's reply. Butler asks back who the tickets name, never "just you".
+
 ## 1.12.1
 
 - **Never confirm or skip a setup item yourself: only from the person's own reply to what you asked** (live run 4 on 35871). Butler skipped and confirmed both trips' setup items itself, and they closed with nothing asked back. Trip Planner 0.9.0 now refuses that in code too.

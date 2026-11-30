@@ -3,7 +3,7 @@
   "usage": "app",
   "icon": "icon.svg",
   "description": "Family events, schedules, and reminders at a glance",
-  "version": "3.3.1",
+  "version": "3.4.0",
   "minFlockVersion": "0.19.0",
   "type": "fullstack",
   "access": "private",
@@ -118,7 +118,7 @@
       },
       {
         "name": "import_events",
-        "description": "Flock's own harvest sends a source's dated items here (an email, a school portal, a group); you never call it. { source, label?, items: [{ ref, match?, kind?, title, date, end_date?: the last day of something over several days, start_time?, end_time?, who?, location?, notes?, cancelled?, todos?: [{ title, due?, show_from? }], changed_at?: when the change itself happened, an ISO date and time (on an event both sides know by a shared identifier, the latest changed_at wins) }] }, at most 50 items and 32 KB. Answers { results: [{ ref, id, result: added | merged | updated | moved | cancelled | unchanged | ignored | refused, reason? }], members_added }."
+        "description": "Flock's own harvest sends a source's dated items here (an email, a school portal, a group); you never call it. { source, label?, items: [{ ref, match?, kind?, title, date, end_date?: the last day of something over several days, start_time?, end_time?, who?, location?, notes?, cancelled?, todos?: [{ title, due?, show_from? }], changed_at?: when the change itself happened, an ISO date and time (on an event both sides know by a shared identifier, the latest changed_at wins), travellers?: [a booking's passengers as its ticket names them] }] }, at most 50 items and 32 KB. Answers { results: [{ ref, id, result: added | merged | updated | moved | cancelled | unchanged | ignored | refused, reason? }], members_added }."
       },
       {
         "name": "plan_done",
@@ -134,11 +134,15 @@
       },
       {
         "name": "trip_offer_answer",
-        "description": "Store the family's answer to a trip-offer wake's offer, once: { offer_id, answer: \"yes\" | \"no\" } (Not now, or anything that is not a yes, is no). A second answer is refused: an answer is final. Answers { offer_id, state: yes | no }."
+        "description": "Store the family's answer to a trip-offer wake's offer, once: { offer_id, answer: \"yes\" | \"no\" } (Not now, or anything that is not a yes, is no). A second answer is refused: an answer is final. Answers { offer_id, state: yes | no, next? }: on yes, `next` is the step to take now (make the trip's app in this chat); do it at once."
       },
       {
         "name": "trip_offer_events",
-        "description": "Read an offer's events, to build its trip dashboard from them. Read only. { offer_id }. Answers { offer_id, state: due | asked | yes | no | void (withdrawn before it was sent), line, events: [{ id, title, type, date, end_date, start_time, end_time, location, who, notes, status, changed_at: when its source last changed it (zoned; pass it as add_booking's changed_at) or null, sources: [{ source, label, match: the booking and flight or train numbers }] }] }, by date."
+        "description": "Read an offer's events, to build its trip dashboard from them. Read only. { offer_id }. Answers { offer_id, state: due | asked | yes | no | void (withdrawn before it was sent), line, events: [{ id, title, type, date, end_date, start_time, end_time, location, who, notes, status, travellers: the passengers its ticket names ([] when none were said), changed_at: when its source last changed it (zoned; pass it as add_booking's changed_at) or null, sources: [{ source, label, match: the booking and flight or train numbers }] }] }, by date."
+      },
+      {
+        "name": "get_booking_travellers",
+        "description": "A booking's passengers, as its ticket named them, for another app (a trip app's add_booking). Read only. { refs: [booking references: a PNR, a confirmation number] }. Answers { travellers: [names], event_id?, title? } (travellers [] when no event with these references has passengers)."
       },
       {
         "name": "trip_offers",

@@ -125,8 +125,8 @@
       "icon": "icon.svg",
       "repo": "flock-agents/marketplace",
       "path": "templates/family-butler",
-      "latestVersion": "1.12.1",
-      "latestTag": "family-butler-v1.12.1",
+      "latestVersion": "1.12.2",
+      "latestTag": "family-butler-v1.12.2",
       "minFlockVersion": "0.25.0-beta.1",
       "onboardingCard": {
         "id": "household",
@@ -430,8 +430,8 @@
       "icon": "icon.svg",
       "repo": "flock-agents/marketplace",
       "path": "apps/email-desk",
-      "latestVersion": "3.1.13",
-      "latestTag": "email-desk-v3.1.13",
+      "latestVersion": "3.1.14",
+      "latestTag": "email-desk-v3.1.14",
       "minFlockVersion": "0.25.0-beta.1",
       "personalAssistant": {
         "always": true,

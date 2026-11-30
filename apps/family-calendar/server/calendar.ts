@@ -215,7 +215,7 @@ export function setTodoDone(cal: Cal, eventId: string, key: string, done: boolea
 
 export const IMPORT_MAX_ITEMS = 50, IMPORT_MAX_BYTES = 32 * 1024;
 export const IMPORT_FIELDS = ["source", "label", "items"];
-export const ITEM_FIELDS = ["ref", "match", "kind", "title", "date", "end_date", "start_time", "end_time", "who", "location", "notes", "cancelled", "todos", "changed_at"];
+export const ITEM_FIELDS = ["ref", "match", "kind", "title", "date", "end_date", "start_time", "end_time", "who", "location", "notes", "cancelled", "todos", "changed_at", "travellers"];
 /** A new timed import is nudged this long before it starts. */
 export const IMPORT_REMINDER_MINUTES = 30;
 
@@ -238,7 +238,7 @@ const norm = (id: string) => id.trim().toLowerCase().replace(/[\s-]+/g, "");
 
 type Item = { ref: string; match: string[]; kind: (typeof KINDS)[number]; title: string; date: string; end_date: string | null; start_time: string | null; end_time: string | null;
   who: string | null; location: string | null; notes: string | null; cancelled: boolean; todos: { key: string; title: string; due: string | null; show_from: string | null }[];
-  changed_at: number | null; given: Set<string> };
+  changed_at: number | null; given: Set<string>; /** A booking's passengers, as its ticket names them (JSON), or null. */ travellers: string | null };
 
 /** One item, checked; every problem said, so the source can fix it. */
 function checkItem(v: unknown): { ok: Item } | { why: string } {
@@ -270,6 +270,13 @@ function checkItem(v: unknown): { ok: Item } | { why: string } {
   else if (end_date && date && end_date <= date) errors.push(`end_date (${end_date}) must be after date (${date}): it is the last day; leave it out for one day`);
   if (v.match != null && (!Array.isArray(v.match) || v.match.some((m) => typeof m !== "string"))) errors.push("match must be a list of identifiers (text)");
   if (v.cancelled != null && typeof v.cancelled !== "boolean") errors.push("cancelled must be true or false");
+  // A booking's passengers as its ticket names them (live run 5: the agent's guess replaced them).
+  let travellers: string | null = null;
+  if (v.travellers != null) {
+    const names = Array.isArray(v.travellers) && v.travellers.every((x) => typeof x === "string") ? (v.travellers as string[]).map((x) => x.trim()).filter(Boolean) : null;
+    if (!names || names.length > 20 || names.some((x) => x.length > 80)) errors.push("travellers must be a list of names (at most 20)");
+    else if (names.length) travellers = JSON.stringify([...new Set(names)]);
+  }
   // When the change itself happened (a mail's own sent time, the trip app's own update time), not when it was read.
   const changed_at = v.changed_at == null ? null : changedAt(v.changed_at);
   if (v.changed_at != null && changed_at == null) errors.push(`changed_at must be a date and time like "2026-11-20T09:30:00+05:30" (${JSON.stringify(v.changed_at)} is not)`);
@@ -289,7 +296,7 @@ function checkItem(v: unknown): { ok: Item } | { why: string } {
   if (errors.length) return { why: errors.join("; ") };
   return { ok: { ref: ref!, match: ((v.match as string[] | undefined) ?? []).map((m) => m.trim()).filter(Boolean), kind: kind!, title: title!, date: date!, end_date, ...times,
     who: text(v.who), location: text(v.location), notes: text(v.notes), cancelled: v.cancelled === true, todos: list, changed_at,
-    given: new Set(Object.keys(v).filter((k) => v[k] != null)) } };
+    given: new Set(Object.keys(v).filter((k) => v[k] != null)), travellers } };
 }
 
 /** An ISO date and time as ms, or null when it is not one. */
@@ -374,7 +381,7 @@ function importOne(db: Db, sqlite: Database, source: string, label: string | nul
 
   if (!hit) {
     const row = db.insert(events).values({ title: it.title, date: it.date, end_date: it.end_date, repeat: "none", start_time: it.start_time, end_time: it.end_time, who, location: it.location, notes: it.notes,
-      reminder_minutes: it.start_time ? IMPORT_REMINDER_MINUTES : null, kind: it.kind, status: "active", added_by: null, imported: 1, changed_at: it.changed_at, updated_by: by }).returning().get();
+      reminder_minutes: it.start_time ? IMPORT_REMINDER_MINUTES : null, kind: it.kind, status: "active", added_by: null, imported: 1, changed_at: it.changed_at, travellers: it.travellers, updated_by: by }).returning().get();
     db.insert(event_sources).values({ event_id: row.id, source, ref: it.ref, label, match: JSON.stringify(it.match), first_seen_at: nowMs, last_seen_at: nowMs, changed_at: it.changed_at, updated_by: by }).run();
     for (const t of it.todos) { const due = t.due ?? row.date; putTodo(db, row.id, { key: t.key, title: t.title, due, show_from: t.show_from ?? defaultShowFrom(due, today) }, by); }
     logChange(sqlite, row.id, nowMs, "added");
@@ -416,10 +423,10 @@ function importOne(db: Db, sqlite: Database, source: string, label: string | nul
   // title, notes, place and who are only filled when empty, and the trip's own line goes beside the notes. When it happens
   // still follows the latest change (a booking the trip moved moves the event).
   const tripOverEmail = source.startsWith("trip:") && !!sqlite.query("SELECT 1 FROM event_sources WHERE event_id = ? AND source LIKE 'email:%' LIMIT 1").get(hit.id);
-  const DETAILS = new Set(["title", "notes", "location", "who"]);
+  const DETAILS = new Set(["title", "notes", "location", "who", "travellers"]);
   const changes_fields = timed ? newer : fromOrigin;
-  const want: Partial<EventRow> = { title: it.title, date: it.date, end_date: it.end_date, start_time: it.start_time, end_time: it.end_time, who, location: it.location, notes: it.notes, kind: it.kind };
-  const field: Record<string, string> = { who: "who", start_time: "start_time", end_time: "end_time", location: "location", notes: "notes", kind: "kind", title: "title", date: "date", end_date: "end_date" };
+  const want: Partial<EventRow> = { title: it.title, date: it.date, end_date: it.end_date, start_time: it.start_time, end_time: it.end_time, who, location: it.location, notes: it.notes, kind: it.kind, travellers: it.travellers };
+  const field: Record<string, string> = { who: "who", start_time: "start_time", end_time: "end_time", location: "location", notes: "notes", kind: "kind", title: "title", date: "date", end_date: "end_date", travellers: "travellers" };
   const set: Partial<EventRow> = {};
   for (const [k, v] of Object.entries(want) as [keyof EventRow, any][]) {
     if (!it.given.has(field[k as string]) && k !== "title" && k !== "date") continue;   // a field the item left out is never cleared
@@ -864,7 +871,34 @@ export function tripOfferAnswer(cal: Cal, p: Record<string, unknown>): { offer_i
   if (o.state === "yes" || o.state === "no") return refuse(`this offer was already answered ${o.state}: an answer is final`, 409);
   if (o.state === "void") return refuse("this offer was withdrawn before it was sent (its travel is now covered by a trip, or cancelled): nothing to answer", 409);
   cal.kit.sqlite.run("UPDATE trip_offers SET state = ?, answered_at = ? WHERE id = ?", [p.answer, cal.now().getTime(), o.id]);
-  return { offer_id: o.id, state: p.answer };
+  // Live run 5: after yes, Butler said the trips were "being set up" and made nothing for 13 minutes. The answer is the next step.
+  return p.answer === "yes" ? { offer_id: o.id, state: "yes", next: TRIP_OFFER_NEXT } : { offer_id: o.id, state: p.answer };
+}
+export const TRIP_OFFER_NEXT = 'Now make its trip app: member_choose_help { app: "trip-planner", new_copy: true, name: "<trip name>" } in this chat. Say nothing about it until the app\'s setup asks.';
+
+/** An event's passengers, as its ticket named them: [] when none were said. */
+const travellersOf = (e: { travellers?: string | null }): string[] => {
+  try { const t = e.travellers ? JSON.parse(e.travellers) : []; return Array.isArray(t) ? t.filter((x): x is string => typeof x === "string") : []; } catch { return []; }
+};
+
+export const GET_BOOKING_TRAVELLERS_FIELDS = ["refs"];
+/** A booking's passengers as its ticket named them, found by any of its references (a PNR, a confirmation number) on an
+ *  event's sources, any case or spacing; the first active event that has passengers. For the trip app's add_booking: its
+ *  travellers come from the ticket, never a guess (live run 5). Read only. */
+export function getBookingTravellers(cal: Cal, p: Record<string, unknown>): { travellers: string[]; event_id?: string; title?: string } | OpError {
+  const refs = Array.isArray(p.refs) ? p.refs.filter((x): x is string => typeof x === "string" && !!x.trim()).map(norm) : null;
+  if (!refs?.length) return refuse("refs must be a list of booking references (a PNR, a confirmation number)");
+  const { db } = cal.kit;
+  for (const s of db.select().from(event_sources).all()) {
+    let match: string[] = [];
+    try { const m = s.match ? JSON.parse(s.match) : []; if (Array.isArray(m)) match = m.filter((x): x is string => typeof x === "string"); } catch { /* none */ }
+    if (!match.some((m) => refs.includes(norm(m)))) continue;
+    const e = db.select().from(events).where(eq(events.id, s.event_id)).get();
+    if (!e || e.status === "cancelled") continue;
+    const travellers = travellersOf(e);
+    if (travellers.length) return { travellers, event_id: e.id, title: e.title };
+  }
+  return { travellers: [] };
 }
 
 /** The offers the family was asked about (asked, or answered yes), with their ids: the answer may come in another chat than
@@ -896,7 +930,7 @@ export function tripOfferEvents(cal: Cal, p: Record<string, unknown>) {
     offer_id: o.id, state: o.state, line: o.title_line,
     events: list.map((e) => ({
       id: e.id, title: e.title, type: types[e.id] ?? null, date: e.date, end_date: lastDay(e), start_time: e.start_time, end_time: e.end_time,
-      location: e.location, who: e.who, notes: e.notes, status: e.status,
+      location: e.location, who: e.who, notes: e.notes, status: e.status, travellers: travellersOf(e),
       // When the event's latest change happened, as its source said (a mail's sent time): add_booking takes it as changed_at.
       changed_at: e.changed_at != null ? new Date(e.changed_at).toISOString() : null,
       sources: db.select().from(event_sources).where(eq(event_sources.event_id, e.id)).all().map((s) => {

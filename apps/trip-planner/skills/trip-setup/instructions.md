@@ -46,7 +46,7 @@ When the trip came from a Family Calendar offer, fill it as soon as the app is r
   - its `changed_at` is the event's own `changed_at` (leave it out when that is null);
   - a train or flight leaves at the event's date and start_time and arrives at its end_date and end_time; with no end_time, `arrive_on` the arrival day alone (YYYY-MM-DD), never a made-up time;
   - a stay goes as the event reads: its name, check-in (date) and check-out (end_date);
-  - each `add_booking`'s `travellers` are the names its own event lists.
+  - each `add_booking`'s `travellers` are the names its own event lists (its `travellers`). Never fill in travellers yourself: they come from the tickets (add_booking takes them from the ticket's event) or from the person's reply. Ask back who the tickets name; never "just you".
   - Example: `add_booking {kind: "flight", provider: "IndiGo", ref: "CY7L7M", travellers: ["Shiva", "Ankita"], source: "email", changed_at: "2026-11-30T07:33:56Z", legs: [{number: "6E 6404", from: "Bengaluru", to: "Hyderabad", depart_at: "2026-12-04T13:35", arrive_at: "2026-12-04T15:00"}]}`
 - Pass `known` in `set_route` and `set_brief`, naming every field taken from the offer or from your memory. Relay each
   reply line word for word, an unlinked one included. Then call `status` and follow it.

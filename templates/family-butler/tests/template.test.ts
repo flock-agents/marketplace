@@ -21,12 +21,12 @@ const morning = task("Morning Briefing");
 const evening = task("Evening Reminder");
 
 describe("version", () => {
-  it("is 1.12.1 in the manifest, the changelog's newest entry and the catalog", () => {
-    expect(manifest.version).toBe("1.12.1");
-    expect(read("CHANGELOG.md")).toMatch(/^# Changelog\n\n## 1\.12\.1\n/);
+  it("is 1.12.2 in the manifest, the changelog's newest entry and the catalog", () => {
+    expect(manifest.version).toBe("1.12.2");
+    expect(read("CHANGELOG.md")).toMatch(/^# Changelog\n\n## 1\.12\.2\n/);
     const entry = catalog.items.find((i: any) => i.slug === "family-butler");
-    expect(entry.latestVersion).toBe("1.12.1");
-    expect(entry.latestTag).toBe("family-butler-v1.12.1");
+    expect(entry.latestVersion).toBe("1.12.2");
+    expect(entry.latestTag).toBe("family-butler-v1.12.2");
   });
 });
 
@@ -104,6 +104,14 @@ describe("1.12.0: chat rules kept from 1.11.x, made general", () => {
     expect(soulText).toContain("**While something is being set up** (a trip, an app, an order): say one short line, then nothing until you have a question for them.");
     expect(soulText).toContain("Never narrate your steps, never promise there will be no questions, and never post that you are waiting after you have asked.");
     expect(soulText).toContain("Questions for several things may go in one message.");
+  });
+  it("1.12.2 (live run 5): on a Yes, make each trip's app at once, as trip_offer_answer's next step says; no 'being set up' line", () => {
+    const trips = sectionOf("Trips");
+    expect(trips).toContain("Yes: make that trip's app at once, as `trip_offer_answer`'s `next` says, one per offer, in this chat; say nothing about it until the app's setup asks.");
+    expect(soulText).not.toMatch(/will show up|are being set up|dashboard is coming/i);
+  });
+  it("1.12.2 (live run 5): travellers are never filled in: from the tickets or the person's reply; never 'just you'", () => {
+    expect(sectionOf("Trips")).toContain("Never fill in who is travelling yourself: it comes from the tickets or the person's reply, and you ask back who the tickets name, never \"just you\".");
   });
   it("1.12.1 (live run 4): never confirm or skip a setup item yourself; only from the person's reply", () => {
     expect(soulText).toContain("Never confirm or skip a setup item yourself: only from the person's own reply to what you asked.");

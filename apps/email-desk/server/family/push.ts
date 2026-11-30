@@ -141,6 +141,16 @@ function familyMember(entities: ExtractedFactWire["entities"], familyNames: read
   return undefined;
 }
 
+/** A booking's own words: a journey, a ticket, a stay. */
+const BOOKING_WORDS = /\b(flight|train|bus|ferry|pnr|booking|booked|itinerary|ticket|boarding|check-?in|check-?out|hotel|stay|resort|homestay)\b/i;
+/** A booking's passengers, as the fact names them (every person, in order; at most 20): live run 5, the Hyderabad flight's four
+ *  were guessed as three. Only for a booking (a journey or a stay): a PTM's people are not its travellers. */
+function travellersOf(fact: ExtractedFactWire): string[] | undefined {
+  if (fact.dateRole !== "travel" && !BOOKING_WORDS.test(fact.content)) return undefined;
+  const names = [...new Set((fact.entities ?? []).filter((e) => e.type === "person" && e.name.trim()).map((e) => clip(e.name.trim(), 80)))].slice(0, 20);
+  return names.length ? names : undefined;
+}
+
 /** A dated family fact as an import item (without ref and match), or null when the Calendar Desk gate would not take it. */
 export function factItem(fact: ExtractedFactWire, ctx: ItemContext): Omit<ImportItem, "ref" | "match"> | null {
   if (!fact.when) return null;
@@ -152,6 +162,7 @@ export function factItem(fact: ExtractedFactWire, ctx: ItemContext): Omit<Import
   const event = entities.find((e) => e.type === "event" && e.name.trim());
   const place = entities.find((e) => e.type === "location" && e.name.trim());
   const who = familyMember(entities, ctx.familyNames);
+  const travellers = travellersOf(fact);
   return {
     kind: deadline ? "deadline" : "event",
     title: event ? clip(event.name, MAX_TITLE) : titleFromContent(fact.content),
@@ -162,7 +173,9 @@ export function factItem(fact: ExtractedFactWire, ctx: ItemContext): Omit<Import
     ...(who ? { who } : {}),
     ...(place ? { location: clip(place.name, MAX_TITLE) } : {}),
     notes: clip(fact.content, MAX_NOTES),
-  };
+    // The calendar keeps them on the event (Family Calendar 3.4.0's `travellers`): the trip app's bookings take them from there.
+    ...(travellers ? { travellers } : {}),
+  } as Omit<ImportItem, "ref" | "match">;
 }
 
 /** A to-do's due as the owner-local day (and time, when the model gave one), or null. */
@@ -197,6 +210,8 @@ function fold(p: PlannedItem, next: Omit<ImportItem, "ref" | "match">, named: bo
   if (named && !p.named) { it.title = next.title; p.named = true; }
   if (next.start_time && (!it.start_time || next.start_time < it.start_time)) it.start_time = next.start_time;
   if (next.who && !it.who) it.who = next.who;
+  const more = (next as { travellers?: string[] }).travellers;
+  if (more?.length) { const mine = (it as { travellers?: string[] }).travellers ?? []; (it as { travellers?: string[] }).travellers = [...new Set([...mine, ...more])].slice(0, 20); }
   if (next.location && !it.location) it.location = next.location;
   if (next.start_time && !p.times.includes(next.start_time)) p.times.push(next.start_time);
   if (content && !p.facts.includes(content)) {

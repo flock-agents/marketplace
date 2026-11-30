@@ -1,5 +1,15 @@
 # Changelog
 
+## 3.4.0
+
+From live run 5 on 35871.
+
+- **A booking's passengers stay on its event.** An import item may carry `travellers` (the passengers its ticket names), and the event keeps them.
+  - A trip's push never replaces an email's travellers.
+  - `trip_offer_events` shows them.
+  - A new read operation, `get_booking_travellers { refs }`, answers them for a booking reference, so the trip app takes its bookings' travellers from the ticket, never a guess.
+- **`trip_offer_answer` yes says the next step**: "Now make its trip app: member_choose_help { app: "trip-planner", new_copy: true, name: "<trip name>" } in this chat. Say nothing about it until the app's setup asks." Before, Butler said the trips were "being set up" and made nothing for 13 minutes.
+
 ## 3.3.1
 
 - **A trip's push never replaces the details an email gave an event** (live 35871: the train back's notes became "Part of Christmas in Varkala"). Its title, notes, place and who are filled only when empty; the trip's own line is added beside the email's notes, and its source sits beside the email's. When the event happens still follows the latest change.
