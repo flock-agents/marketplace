@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.11.11
+
+- **The Family Calendar posts its trip offers itself** (Family Calendar 3.3.0, live 35871: offer wakes in the long routine chat ended in NOTHING_NEW). Butler never sends an offer line. A family answer to a line it did not write is looked up with `trip_offers` and answered with `trip_offer_answer`, as before.
+
 ## 1.11.10
 
 - **A trip is never handed to another agent** (live 35871: after `new_copy` was refused in the group, Butler delegated the trip setup to the Personal Assistant, which made blank copies and sent cold questionnaires). A trip's setup and a trip offer's Yes stay with Butler. A refused new copy is one plain line to the family saying what is needed, as the refusal says, and then Butler stops.

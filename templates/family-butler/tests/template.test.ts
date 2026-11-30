@@ -33,12 +33,12 @@ describe("a direct chat (Butler-first, 1.10.0)", () => {
 });
 
 describe("version", () => {
-  it("is 1.11.10 in the manifest, the changelog's newest entry and the catalog", () => {
-    expect(manifest.version).toBe("1.11.10");
-    expect(read("CHANGELOG.md")).toMatch(/^# Changelog\n\n## 1\.11\.10\n/);
+  it("is 1.11.11 in the manifest, the changelog's newest entry and the catalog", () => {
+    expect(manifest.version).toBe("1.11.11");
+    expect(read("CHANGELOG.md")).toMatch(/^# Changelog\n\n## 1\.11\.11\n/);
     const entry = catalog.items.find((i: any) => i.slug === "family-butler");
-    expect(entry.latestVersion).toBe("1.11.10");
-    expect(entry.latestTag).toBe("family-butler-v1.11.10");
+    expect(entry.latestVersion).toBe("1.11.11");
+    expect(entry.latestTag).toBe("family-butler-v1.11.11");
   });
 });
 
@@ -113,10 +113,10 @@ describe("trips from the calendar", () => {
     expect(section).toContain("end = home, where the way home arrives");
     expect(section).toContain("never a stop of its own");
   });
-  it("sends each offer line as it is, plain text, asked once", () => {
-    expect(section).toContain("exactly as it is");
-    expect(section).toContain("plain text");
-    expect(section).toContain("Never ask twice");
+  it("1.11.11 (Family Calendar 3.3.0, live 35871): the calendar posts the offer line itself; Butler never re-sends it, and an answer to a line it did not write is looked up in trip_offers", () => {
+    expect(section).toContain("The Family Calendar posts the line itself in the family group");
+    expect(section).toContain("never send an offer line yourself");
+    expect(section).toContain("an answer to a line you did not write: find its `offer_id` with the Family Calendar's `trip_offers`");
   });
   it("yes (1.11.4): answers yes, makes its own Trip Planner copy in this chat with the trip's name, then fills it with known marks", () => {
     expect(section).toContain("`trip_offer_answer` with yes");
