@@ -38,7 +38,7 @@ import { PORTION_WORDS, syncAges, changedFields, checkProfile, getProfile, HOUSE
 import { resolveTargets } from "./targets";
 import { meaningOf, saysNoFood } from "./ruleScope";
 import { dataLog, ruleImpact } from "./ruleImpact";
-import { replan, staleSlotDays, type ChangeDeps, type Replanned } from "./changes";
+import { dishBreaksAt, replan, staleSlotDays, type ChangeDeps, type Replanned } from "./changes";
 import { ruleHolds } from "./planDays";
 import { applyMealChanges, isMealChange, recordFeedback, replanDays, swappedPlate } from "./feedback";
 import { changeMessage, joinChanges, weekLink, type ChangeText } from "./messages";
@@ -502,6 +502,16 @@ export async function runUpdate(deps: UpdateDeps, b: Record<string, unknown>, by
   let answer: UpdateAnswer = { ok: true, saved: after ? [] : lines([...saving.saved, ...saving.home.saved, ...styleLines]), gaps: [], confirm,
     changed: after ? lines([...saving.changed, ...saving.home.changed, ...styleLines]) : [] };
   if (after) answer = replanned(answer, await replanChanged(deps, today, was));
+  // A stay saved now is said as it is planned (R5: "I'll redo the week once they arrive" for a stay already planned): its days
+  // the plan has are planned with them at the table, the rest come with the next weekly plan.
+  if (after) for (const s of listStays(db).filter((x) => !was.stays.has(x.id!))) {
+    const planned = new Set(listSlotDays(db, { from: s.from, to: s.to }).map((d) => d.date!));
+    const all = stayDates(s), have = all.filter((d) => planned.has(d));
+    const who = s.who.join(" and ");
+    answer.changed.push(!have.length ? `${who}'s stay is not planned yet: it comes with the weekly plan.`
+      : have.length === all.length ? `${who}'s stay is planned: every day of it has them at the table.`
+      : `${who}'s stay is planned up to ${dateText(have[have.length - 1])}, them at the table; the rest comes with the next weekly plan.`);
+  }
   // A plate asked for on one planned day ("rajma chawal on Friday lunch"): that day now, said with the re-plan as one message.
   if (saving.home.dayPlates.length) answer = await withDayPlates(deps, answer, saving.home.dayPlates, today, headers);
   // A correction of something saved ("she comes at 7:30, not 7"): the Butler says in a few words that it is changed.
@@ -515,13 +525,22 @@ export async function runUpdate(deps: UpdateDeps, b: Record<string, unknown>, by
 
 /** Each plate asked for on one planned day put on that day (its category words as named dishes, A4), never one the family
  *  edited or said was made; their message joined with the answer's own. */
-async function withDayPlates(deps: UpdateDeps, a: UpdateAnswer, plates: { date: string; meal: string; dishes: string[] }[], today: string, headers: Record<string, string>): Promise<UpdateAnswer> {
+async function withDayPlates(deps: UpdateDeps, a: UpdateAnswer, plates: { date: string; meal: string; dishes: string[]; quote: string }[], today: string, headers: Record<string, string>): Promise<UpdateAnswer> {
   const swapped: Swapped[] = [], notDone: string[] = [], cuisines = houseCuisines(deps.db);
   for (const x of plates) {
     const day = x.date >= today ? listSlotDays(deps.db, { from: x.date, to: x.date }).find((d) => same(d.slot, x.meal) && !d.edited && d.status !== "confirmed") : undefined;
     if (!day) { notDone.push(`I couldn't change ${weekdayLong(x.date)} ${x.meal.toLowerCase()}: it is made or set already.`); continue; }
     const dishes: string[] = [];
     for (const w of x.dishes) { const named = namedDishOf(deps.db, day, w, cuisines, dishes) ?? cap(foodWord(w)); if (!dishes.some((d) => dishKey(d) === dishKey(named))) dishes.push(named); }
+    // A hard rule beats a request (R1: eggs asked on a dinner the parents eat at, while "no eggs while they stay" holds): the
+    // meal stays as it was, and the reply says why in a few words and offers a day it can go.
+    const b = dishBreaksAt(deps.db, x.date, day.slot, dishes, today);
+    if (b.why.length) {
+      ruleImpact({ stage: "update", rule: "update.dayPlateBreaks", quote: x.quote, before: dishes, after: null, effect: "dropped" });
+      const other = b.instead[0];
+      notDone.push(`I kept ${weekdayLong(x.date)} ${x.meal.toLowerCase()} as it was: ${b.rules.length ? `"${b.rules[0]}"` : "a food rule"} holds then.${other ? ` ${weekdayLong(other)} ${x.meal.toLowerCase()} works instead: shall I put it there?` : ""}`);
+      continue;
+    }
     const res = await post(deps, headers, "/api/slot-days", { date: x.date, slot: day.slot, dishes: dishes.map((dish) => ({ dish })) });
     if (res.ok) swapped.push({ date: x.date, slot: day.slot, dishes: savedDishes(res.body) });
   }

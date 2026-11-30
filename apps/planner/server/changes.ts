@@ -31,7 +31,7 @@ import { closest } from "./agentOps";
 import { isHouseWord } from "./profiles";
 import { resolveGives, resolveTarget, targetsFor } from "./targets";
 import { prepOf } from "./kinds";
-import { canonTag, checkSlot, forbidden, notFor, readFor, ruleUnknowns, slotFacts, type Week } from "./planChecks";
+import { canonTag, checkSlot, forbidden, notFor, readFor, ruleBreaks, ruleUnknowns, slotFacts, type Week } from "./planChecks";
 import { containsRead, frequencyOf } from "./setup";
 import { addRule, commit, getLibraryDish, getSlot, getSlotDay, listLibrary, listRules, listSlotDays, listSlots, newDishesPerWeek, recent, removeRule,
   removeSlot, saveSlotDay, slotHistory, updateLibraryByName, updateRule, upsertLibrary, upsertSlot, type Guest, type Rule, type RuleInput, type Slot,
@@ -210,6 +210,24 @@ export function staleSlotDays(db: Db, today: string): Stale[] {
   }
   return out;
 }
+/** Why these dishes cannot go to a saved slot-day's people now (the hard rules as the plan checks them, ruleBreaks: "Masala
+ *  omelette has egg: against Parents's rule ..."), and the open days of the same meal that week, from `today`, where they all can.
+ *  Empty reasons: they can. R1: a family's request never beats a hard rule. */
+export function dishBreaksAt(db: Db, date: string, slot: string, dishes: string[], today: string): { why: string[]; rules: string[]; instead: string[] } {
+  const rules = listRules(db), library = listLibrary(db), slots = listSlots(db, { all: true }), week = mondayOf(date);
+  const saved = listSlotDays(db, { from: week, to: addDays(week, 6) });
+  const days: PlanDay[] = saved.map((d) => ({ date: d.date!, slot: d.slot, people: d.people, guests: d.guests, occasion: d.occasion, new_dishes_allowed: d.new_dishes_allowed,
+    skip: d.skip, edited: d.edited, fixed: true, why: [], fasting: [], dishes: d.dishes.map((x) => x.dish), note: d.note }));
+  const w: Week = { days, slots: new Map(), rules, library, facts: new Map(), done: new Set(), newDishes: new Map() };
+  for (const s of slots) { const history = slotHistory(db, s.name, week); w.slots.set(s.name.toLowerCase(), slotFacts(s, library, history, recent(history, week, 3))); }
+  const at = (d: PlanDay) => uniq(dishes.flatMap((x) => ruleBreaks(w, d, x)));
+  const here = days.find((d) => d.date === date && same(d.slot, slot));
+  const why = here ? at(here) : [];
+  const quotes = uniq(why.map((x) => /rule "(.+)"$/.exec(x)?.[1] ?? "").filter(Boolean));
+  const instead = why.length ? days.filter((d) => same(d.slot, slot) && d.date >= today && d.date !== date && !d.skip && !d.edited && !at(d).length).map((d) => d.date) : [];
+  return { why, rules: quotes, instead };
+}
+
 /** The saved slot-days from `today` on where a fasting rule holds for someone there (its people change with it). */
 function fastingSlotDays(db: Db, today: string, r: Rule): Stale[] {
   if (r.what !== "fasting") return [];

@@ -1185,6 +1185,12 @@ export function fillWeek(input: FillInput): FillResult {
   const filled = new Map<string, Plate>();
   /** What a meal has that day for a linked part: its plate (the dishes for everyone), a fixed day's dishes by their saved place;
    *  null when it is not cooked that day (no slot-day, skipped, nothing on it). */
+  /** The day a link of `s` to another meal reads: that day, but a meal later in the day is the night before's (R2: lunch "the
+   *  dinner's" is last night's dinner, never the same dish twice in a day; a planned leftover is the family's own word, kept). */
+  const linkDay = (date: string, from: string, s: Pick<Slot, "order">): string => {
+    const src = shaped.find((x) => same(x.name, from));
+    return src && src.kind === "main" && src.order > s.order ? addDays(date, -1) : date;
+  };
   const sourceOf = (date: string, from: string): Plate | null => {
     const sd = days.find((x) => x.date === date && same(x.slot, from));
     if (!sd || sd.skip) return null;
@@ -1392,7 +1398,7 @@ export function fillWeek(input: FillInput): FillResult {
       // That meal was filled without this slot-day's people at its table: an item that is a known break for every one of them
       // here is not theirs (an unknown is kept and asked, §5.2); the part then picks its own item, as on a day it is not cooked.
       const theirs = (x: Plate[number]) => !atTable.length || excluded(d, atTable, x.name).length < atTable.length;
-      const hits = (sourceOf(d.date, p.from) ?? []).filter((x) => !p.kind || (sameKind(x.kind, p.kind) && (!p.sub || sameKind(x.sub, p.sub))));
+      const hits = (sourceOf(linkDay(d.date, p.from, s), p.from) ?? []).filter((x) => !p.kind || (sameKind(x.kind, p.kind) && (!p.sub || sameKind(x.sub, p.sub))));
       const take = (p.kind ? hits.slice(0, 1) : hits).filter(theirs);
       if (take.length) { for (const x of take) putLinked(d, plate, x, part); return; }
       // That meal is not cooked that day (eaten out, ordered in, or no item of the kind): the part picks its own item, of that
@@ -1402,7 +1408,9 @@ export function fillWeek(input: FillInput): FillResult {
       if (p.kind) { fillPart({ kind: p.kind, ...(p.sub ? { sub: p.sub } : {}) }, part, ps); return; }
       const pts = (ps.templates ?? []).map((_, i) => i).filter((i) => onDay(ps.templates![i], d.date) && !ps.templates![i].parts.some(isLinkedPart));
       const had = (i: number) => planned.filter((x) => same(x.slot, ps.name) && tplOf.get(slotDayKey(x.date, ps.name)) === i).length;
-      const pick = pts.sort((a, b) => had(a) - had(b) || a - b)[0];
+      // Never a plate whose base is past what the family said this week (rice once a week: O8, R3), unless it is all there is.
+      const inBudget = pts.filter((i) => !baseOver(s, ps.templates![i], d.date));
+      const pick = (inBudget.length ? inBudget : pts).sort((a, b) => had(a) - had(b) || a - b)[0];
       if (pick === undefined) { res.unmet.push(`${label(d)}: nothing for its ${p.from} plate`); return; }
       for (const q of ps.templates![pick].parts) fillPart(q, part, ps);
     });

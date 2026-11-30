@@ -1,5 +1,12 @@
 # Changelog
 
+## 4.5.0-exp.5
+
+- Experiment: a food rule always wins over a request (no eggs while the grandparents stay, even if you ask for an omelette
+  that night): the meal stays, I say why and offer a day that works. Lunch that is "what we have at dinner" is last night's
+  dinner, never the same dish twice in a day. Rice comes as often as you said across the week. A visit already planned is
+  said as planned.
+
 ## 4.5.0-exp.4
 
 - Experiment: how often you have each dish holds across the week (a "sometimes" one comes a day or two). A school box
