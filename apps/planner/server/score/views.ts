@@ -11,7 +11,7 @@ import { dishHits, frequencyRange, isFastMeal, isPartialFast, placeOfDish, ruleB
 import { fastFoods, fastKind, type PlanDay } from "../planDays";
 import { resolveTargets, targetsOf } from "../targets";
 import type { Rule, Slot } from "../slotStore";
-import { keepsGoal, noteKeepsGoal, REGULARS, says } from "./factors";
+import { keepsGoal, likesAt, noteKeepsGoal, REGULARS, says } from "./factors";
 import { cappedFoods, foodDays, mainFoods } from "../mainFoods";
 import type { ScoreProfile } from "./profile";
 import type { DishView, EaterView, MealView, Role } from "./types";
@@ -195,7 +195,7 @@ function frequencyOf(w: Week, seen: Seen[], u: Unit): MealView["frequency"] {
 }
 
 /** The likes a busy meal relaxed: an eater with likes and none of them on that plate, by date. */
-const relaxedAt = (v: MealView) => (v.window.busy ? v.eaters.filter((e) => e.likes.length && !e.plate.some((d) => e.likes.some((l) => says(l, d)))).map((e) => e.name) : []);
+const relaxedAt = (v: MealView) => (v.window.busy ? v.eaters.filter((e) => { const ls = likesAt(e.likes, v.meal); return ls.length && !e.plate.some((d) => ls.some((l) => says(l, d))); }).map((e) => e.name) : []);
 function markRelaxed(views: MealView[]): MealView[] {
   const relaxed: { name: string; date: string }[] = [];
   return views.map((v) => {

@@ -84,8 +84,10 @@ describe("invariants: the plan against what is expected of each day", () => {
 describe("G1: a like is scored only when one was said (round 15: the r14 tuning 5 -> 8 is undone, no family words asked for it)", () => {
   it("likes missed scores 5; nothing said is no factor", () => {
     const f = FACTORS.likes; if (!isPersonFactor(f)) throw new Error("likes is a person factor");
-    expect(f.person({} as any, { name: "Kabir", likes: ["pasta"], plate: [{ name: "Dal", kind: "Dal" }] } as any, {} as any)?.value).toBe(5);
-    expect(f.person({} as any, { name: "Kabir", likes: [], plate: [{ name: "Dal", kind: "Dal" }] } as any, {} as any)).toBeNull();
+    expect(f.person({ meal: "dinner" } as any, { name: "Kabir", likes: ["pasta"], plate: [{ name: "Dal", kind: "Dal" }] } as any, {} as any)?.value).toBe(5);
+    expect(f.person({ meal: "dinner" } as any, { name: "Kabir", likes: [], plate: [{ name: "Dal", kind: "Dal" }] } as any, {} as any)).toBeNull();
+    // Round 16: a like the catalog has at other meals only (idli, a breakfast) says nothing of a lunch.
+    expect(f.person({ meal: "lunch" } as any, { name: "Kabir", likes: ["idli"], plate: [{ name: "Dal", kind: "Dal" }] } as any, {} as any)).toBeNull();
   });
 });
 

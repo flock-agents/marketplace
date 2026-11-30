@@ -1,5 +1,12 @@
 # Changelog
 
+## 4.6.1-exp.1
+
+- Experiment: when you change one meal, only that meal changes, plus any meal your change made wrong (a rule it now breaks).
+  The rest of the week stays as you saw it. Every change you ask for shows in the reply, and a plate you set yourself can be
+  set again ("that's it"). A correction like your cook's new time is acknowledged. "No nuts" is said once, and a food someone
+  likes only counts at the meals it is eaten at.
+
 ## 4.6.0
 
 - One set of dishes per meal: each person's plate and any packed box come from it, with that person's own rules on their days. Saved homes move over on update with nothing lost (from 1.0.x on).

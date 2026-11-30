@@ -1,7 +1,7 @@
 // The factor catalog (design 07): the measurable inputs code computes for a meal, each 0 to 10 with its reason, or null when
 // it says nothing about that meal. Fixed in code: a new factor is added here, never at run time. Each names the scores it may
 // count for; a household's profile picks which count and how much (profile.ts). Pure.
-import { catalogIngredients, catalogItem, catalogKind, kindProtein, norm, proteinDays, proteinOf, proteinPlaces } from "../kinds";
+import { catalogIngredients, catalogItem, catalogKind, kindProtein, matchDish, norm, proteinDays, proteinOf, proteinPlaces } from "../kinds";
 import { FOOD_WEEK_DAYS } from "../mainFoods";
 import { LIGHT_GOALS } from "../db/constants";
 import { plateFullness } from "./plates";
@@ -92,6 +92,9 @@ export function keepsGoal(goal: string, d: Pick<DishView, "name" | "kind"> & { k
 /** Does a person's standing note keep a goal at every meal it holds, their plate's dishes aside: the read said so of the note
  *  (its `keeps`: "a little extra butter on his toast" keeps high_calorie). */
 export const noteKeepsGoal = (goal: string, r: { keeps?: readonly string[] | null }): boolean => !!GOALS[goal] && !!r.keeps?.includes(goal);
+/** The likes a meal can keep: a liked dish of a kind the catalog has at other meals only (idli, a breakfast) says nothing of a
+ *  lunch (round 16: a child's "idli or dosa" held against every lunch); a like the catalog does not place counts everywhere. */
+export const likesAt = (likes: readonly string[], meal: string): string[] => likes.filter((l) => { const m = matchDish(l), ms = m ? catalogKind(m.kind)?.meals : null; return !ms || ms.includes(meal as never); });
 const isSpecial = (d: DishView) => d.isNew || (!!d.kind && (SPECIAL_KINDS.includes(norm(d.kind)) || catalogKind(d.kind)?.part === "sweet"));
 const since = (days: number | null, gap: number, what: string): Measure =>
   days === null || days > gap ? m(10, `${what} not within ${gap} day${gap === 1 ? "" : "s"}`) : m((10 * (days - 1)) / gap, `${what} ${days} day${days === 1 ? "" : "s"} ago`);
@@ -173,9 +176,10 @@ export const FACTORS: Record<FactorId, Factor> = {
     const value = (r: (typeof rs)[number]) => (r.since === null ? 2 : r.since <= r.every ? 10 : Math.max(2, 10 - 3 * (r.since - r.every)));
     return m(rs.reduce((n, r) => n + value(r), 0) / rs.length, rs.map((r) => `${r.kind.toLowerCase()} ${r.since === null ? "not this week" : r.since === 0 ? "here" : `${r.since} day${r.since === 1 ? "" : "s"} ago`}`).join(", "));
   } },
-  likes: { scores: ["person"], about: "a dish they like on their plate", person: (_x, e) => {
-    if (!e.likes.length) return null;
-    const hit = e.plate.find((d) => e.likes.some((l) => says(l, d)));
+  likes: { scores: ["person"], about: "a dish they like on their plate", person: (x, e) => {
+    const likes = likesAt(e.likes, x.meal);
+    if (!likes.length) return null;
+    const hit = e.plate.find((d) => likes.some((l) => says(l, d)));
     return hit ? m(10, `${e.name} likes ${hit.name}`) : m(5, `nothing ${e.name} said they like`);
   } },
   dislikes: { scores: ["person"], about: "no dish they dislike on their plate", person: (_x, e) => {
@@ -199,8 +203,9 @@ export const FACTORS: Record<FactorId, Factor> = {
     return m(kept.length === known.length ? 10 : 4 + (6 * (kept.length + NEAR_SHARE * near.length)) / known.length, reason);
   } },
   liked_back: { scores: ["person"], about: "a liked dish back at a freer meal after a busy one", person: (x, e) => {
-    if (!e.relaxedBefore || x.window.busy || !e.likes.length) return null;
-    const hit = e.plate.find((d) => e.likes.some((l) => says(l, d)));
+    const likes = likesAt(e.likes, x.meal);
+    if (!e.relaxedBefore || x.window.busy || !likes.length) return null;
+    const hit = e.plate.find((d) => likes.some((l) => says(l, d)));
     return hit ? m(10, `${e.name} gets ${hit.name} back`) : m(3, `${e.name} still waits for a dish they like`);
   } },
   dish_repeat: { scores: ["variety"], about: "the same dish (one catalog dish, whatever its name) at another meal that day or within a few days", meal: (x, p) => {
