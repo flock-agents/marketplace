@@ -93,4 +93,15 @@ describe("train options carry their ticket availability", () => {
     const r = await t.route();
     expect(optionsLine(r.rows, r.options, NOW)).toBe("Options for 1 journey are on the trip now. Train Bengaluru → Varkala, 25 Dec: 16526 at 22:00, 3A Available 42 (checked 2h ago).");
   });
+
+  it("review TP-5: within a row, the current find's options come before an older find's (stale) ones", async () => {
+    const t = await boot();
+    const legBack = (await t.route()).rows.filter((r: any) => r.type === "leg")[1];
+    const back = (n: string, d: string) => ({ ...train(n, "15:00", [{ class: "3A", status: "AVAILABLE-9", checked_at: at }]), trip: { ...train(n, "15:00").trip, from: "VAK", to: "SBC", depart_at: `${d}T15:00`, arrive_at: `${d}T23:00` } });
+    await t.ops.add_candidates({ row_id: legBack.id, for_dates: "2026-12-29", items: [back("A1", "2026-12-29"), back("A2", "2026-12-29")] }, t.ctx);
+    expect(((await t.ops.change_route({ op: "set_nights", stop: "Varkala", nights: 3 }, t.ctx)) as any).ok).toBe(true);
+    await t.ops.add_candidates({ row_id: legBack.id, for_dates: "2026-12-28", items: [back("B1", "2026-12-28"), back("B2", "2026-12-28")] }, t.ctx);
+    const opts = (await t.route()).options[legBack.id];
+    expect(opts.map((o: any) => [o.trip.number, o.stale])).toEqual([["B1", false], ["B2", false], ["A1", true], ["A2", true]]);
+  });
 });

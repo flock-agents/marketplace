@@ -149,6 +149,8 @@ function rowOptions(kit: Kit, rows: RouteRow[]): Record<string, Option[]> {
     const chips = c.kind === "stay" ? notListedChips(c.labels) : [];
     (out[c.row_id] ??= []).push({ id: c.id, kind: c.kind, name: c.name, offers: parse(c.offers, []), trip: parse(c.trip, null), rating: c.rating ?? null, photo: firstPhoto(c.photos), for_dates: c.for_dates, stale: !!c.stale || (dates.has(c.row_id) && c.for_dates !== dates.get(c.row_id)), ...(chips.length && { chips }) });
   }
+  // The current find's options first, an older find's (for other dates: stale) after, each in its own ranked order (review TP-5).
+  for (const list of Object.values(out)) list.sort((a, b) => Number(a.stale) - Number(b.stale));
   return out;
 }
 
