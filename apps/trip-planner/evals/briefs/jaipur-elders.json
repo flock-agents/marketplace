@@ -1,0 +1,29 @@
+{
+  "id": "jaipur-elders",
+  "place": "Jaipur",
+  "start_date": "2026-12-12",
+  "end_date": "2026-12-15",
+  "adults": 4,
+  "children_ages": [],
+  "stay_budget_per_night": 6000,
+  "stay_kinds": [
+    "hotel"
+  ],
+  "stay_sites": [
+    "booking",
+    "makemytrip"
+  ],
+  "must_haves": [
+    "elder_friendly"
+  ],
+  "notes": "Two grandparents travelling; lifts and no steps matter.",
+  "from_place": "Bengaluru",
+  "travel_modes": [
+    "flight"
+  ],
+  "travel_sites": [
+    "makemytrip",
+    "google flights"
+  ],
+  "flight_budget_per_person": 9000
+}

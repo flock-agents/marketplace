@@ -1,13 +1,15 @@
-// The app's two routines.
+// The app's three routines.
 // - `due-reminders` (every 15 minutes): what has come due since its last run (an event's own nudge, `reminder_minutes` before its
 //   start, every week for a weekly event; a deadline's notice a week before) is handed to the agent to send. The app decides what
 //   is due and what each line says; the agent only delivers it. Nothing due: no wake, so no model call.
 // - `plan-prep` (hourly): imported events that are new or have moved are handed to the agent with the manifest's planning prompt;
 //   its answer comes back through plan_done (calendar.ts). Nothing to plan: no wake.
+// - `trip-offer` (hourly, after plan-prep): travel plan_done typed that no trip covers (calendar.ts markTripOffers) is offered
+//   once: the agent sends each offer's line to the family and stores their answer with trip_offer_answer. Nothing due: no wake.
 import type { BunSQLiteDatabase } from "drizzle-orm/bun-sqlite";
 import { realEvents } from "./samples";
 import { addDays, deadlineNoticeAt, DEADLINE_NOTICE_DAYS, eventRemindersDue, isoDate, pad, shortDate, starts, weekday } from "../src/pages/dates";
-import { eventLine, planPrep, type KitLike, type TasksPlatform } from "./calendar";
+import { eventLine, markTripOfferAsked, planPrep, tripOffersDue, type KitLike, type TasksPlatform } from "./calendar";
 
 /** What the routine uses of its run: the SDK's RoutineContext (the wake, its own small state, Flock) and the kit's database. */
 export type RoutineCtx = {
@@ -63,7 +65,34 @@ export async function planPrepRoutine(ctx: Omit<RoutineCtx, "state"> & { state?:
   if (r.woke) console.log(`[family-calendar] plan-prep: woke the agent with plan ${r.planId}`);
 }
 
+/** chat.say as the platform gives it (SDK 0.8.0): `{ ok: true, delivered } | { ok: false, code, message }`; never throws. */
+type ChatSay = (text: string) => Promise<unknown>;
+
+/**
+ * One trip-offer run (3.3.0, live 35871: a wake in the long routine chat kept answering NOTHING_NEW, so no offer went out). Every
+ * offer due (checked again first: travel a trip now covers, or cancelled, is withdrawn) is posted by the app itself, its exact
+ * line, plain, in its own chat (the family group) with chat.say: no agent woken. Butler reads the line there and takes the
+ * family's answer through trip_offers and trip_offer_answer. An offer is asked only once chat.say took its line; a refused line
+ * (its limits, not plain, an older Flock) stays due for the next run, logged.
+ */
+export async function tripOfferRoutine(ctx: Pick<RoutineCtx, "kit"> & { platform?: unknown }, now: Date = new Date()): Promise<void> {
+  const kit = ctx.kit as KitLike;
+  const due = tripOffersDue({ kit, now: () => now });
+  if (!due.length) return;
+  const say = (ctx.platform as { chat?: { say?: ChatSay } } | undefined)?.chat?.say;
+  if (typeof say !== "function") { console.warn(`[family-calendar] trip-offer: this Flock gives the app no chat.say; ${due.length} offer(s) stay due`); return; }
+  for (const o of due) {
+    let r: any;
+    try { r = await say.call((ctx.platform as any).chat, o.title_line); } catch (e) { r = { ok: false, code: "error", message: (e as Error).message }; }
+    if (r?.ok === true) { markTripOfferAsked(kit.sqlite, [o.id], now.getTime()); continue; }
+    console.warn(`[family-calendar] trip-offer: the line for ${o.id} was not taken (${r?.code ?? "no answer"}); it stays due`);
+    // Its limits are the app's for the hour or the day: the rest wait for the next run too.
+    if (r?.code === "rate_limited" || r?.code === "daily_budget") return;
+  }
+}
+
 export const routines: Record<string, (ctx: any) => Promise<void>> = {
   "due-reminders": (ctx) => dueReminders(ctx),
   "plan-prep": (ctx) => planPrepRoutine(ctx),
+  "trip-offer": (ctx) => tripOfferRoutine(ctx),
 };

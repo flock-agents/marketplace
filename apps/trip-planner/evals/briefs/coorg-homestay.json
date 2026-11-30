@@ -1,0 +1,16 @@
+{
+  "id": "coorg-homestay",
+  "place": "Coorg",
+  "start_date": "2026-12-05",
+  "end_date": "2026-12-07",
+  "adults": 3,
+  "children_ages": [],
+  "stay_budget_per_night": 4500,
+  "stay_kinds": [
+    "homestay"
+  ],
+  "stay_sites": [
+    "airbnb"
+  ],
+  "notes": "Wants a homestay on a coffee estate."
+}

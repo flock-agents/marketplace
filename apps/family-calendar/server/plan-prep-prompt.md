@@ -223,7 +223,8 @@ machinery, in a step's `title` or `why`: the family reads those.
    matched a TODO the family already has: Flock tied that TODO to the event instead of making the step. That is a right
    outcome: do not report that step again. A refusal names the rule above the step broke. When some were refused, fix
    those (or drop the step when the reason says the family does not want it) and report again with the same `planId` and
-   the events that had them, at most 3 reports in all. Then end your turn with one short line ("Planned 3 events: 1 tied,
-   2 steps.") and stop. Say nothing else to the family about this run: the steps reach their to-do list on their own.
+   the events that had them, at most 3 reports in all. Then end your turn with exactly `NOTHING_NEW`, alone, and stop: no
+   summary, no count, no FYI. Your final reply reaches the family's chat, and this run never posts there: the steps reach
+   their to-do list on their own.
 
 Annual day, school trip, fee, flight, birthday and appointment are examples, not rules.

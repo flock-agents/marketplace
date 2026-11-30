@@ -1,0 +1,46 @@
+[
+ {
+  "day": "2026-12-25",
+  "time": "20:10",
+  "end_day": "2026-12-26",
+  "end_time": "10:37",
+  "kind": "train",
+  "title": "Kanyakumari Express 16526 SBC → VAK",
+  "place": "KSR Bengaluru (SBC)",
+  "to_place": "Varkala Sivagiri (VAK)",
+  "lat": 12.9781739,
+  "lng": 77.5695603,
+  "to_lat": 8.7406369,
+  "to_lng": 76.723134,
+  "coord": "exact",
+  "number": "16526",
+  "status": "planned",
+  "note": "Overnight, about 14.5 hrs. 3AC for Shiva, Ankita and Agastya. Seats not confirmed yet."
+ },
+ {
+  "day": "2026-12-26",
+  "end_day": "2026-12-30",
+  "kind": "stay",
+  "title": "Varkala stay (not chosen yet)",
+  "place": "Varkala",
+  "lat": 8.7340434,
+  "lng": 76.7252855,
+  "coord": "exact",
+  "status": "planned",
+  "note": "Choose one of these (₹3–5k/night, rated 8+, big room with a balcony): 1) Evergreen Cozy Home Stay, ₹4,160/night; 2) New Thiruvonam Homestay, ₹4,600/night; 3) Maple Nest Homestay, ₹4,800/night; 4) Kerala Holidays, ₹4,913/night; 5) Dreamz Varkala, ₹5,000/night. Trip budget about ₹70,000 total."
+ },
+ {
+  "day": "2026-12-30",
+  "kind": "train",
+  "title": "Return train VAK → SBC",
+  "place": "Varkala Sivagiri (VAK)",
+  "to_place": "KSR Bengaluru (SBC)",
+  "lat": 8.7406369,
+  "lng": 76.723134,
+  "to_lat": 12.9781739,
+  "to_lng": 77.5695603,
+  "coord": "exact",
+  "status": "planned",
+  "note": "Booked as the same train as the outbound (16526). Departure time not confirmed yet. 16526 runs Bengaluru → Kanyakumari, so the train back is usually 16525: check this when booking."
+ }
+]

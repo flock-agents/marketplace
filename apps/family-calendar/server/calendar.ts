@@ -40,7 +40,7 @@ const refuse = (error: string, status = 400): OpError => ({ error, code: "APP_RE
 
 /** The app's own bookkeeping, beside the kit's tables (mountKit keepTables: the kit never changes or shows them):
  *  fc_meta, a few values (the open plan, the brief's mark, the update's marks); fc_log, what imports added, moved or cancelled. */
-export const INTERNAL_TABLES = ["fc_meta", "fc_log"];
+export const INTERNAL_TABLES = ["fc_meta", "fc_log", "trip_offers"];
 /** Written only by the app's own routes (import_events, plan_done, a tick on the page): hidden from /api/_data. */
 export const PRIVATE_TABLES: Record<string, string> = {
   event_sources: "Read an event's sources with GET /api/events/extras; they are written only by import_events.",
@@ -48,7 +48,9 @@ export const PRIVATE_TABLES: Record<string, string> = {
 };
 export function ensureInternalTables(sqlite: Database) {
   sqlite.exec(`CREATE TABLE IF NOT EXISTS fc_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
-    CREATE TABLE IF NOT EXISTS fc_log (seq INTEGER PRIMARY KEY AUTOINCREMENT, event_id TEXT NOT NULL, at INTEGER NOT NULL, change TEXT NOT NULL, was_date TEXT, was_time TEXT)`);
+    CREATE TABLE IF NOT EXISTS fc_log (seq INTEGER PRIMARY KEY AUTOINCREMENT, event_id TEXT NOT NULL, at INTEGER NOT NULL, change TEXT NOT NULL, was_date TEXT, was_time TEXT);
+    CREATE TABLE IF NOT EXISTS trip_offers (id TEXT PRIMARY KEY, event_ids TEXT NOT NULL, first_date TEXT NOT NULL, last_date TEXT NOT NULL,
+      title_line TEXT NOT NULL, state TEXT NOT NULL DEFAULT 'due', asked_at INTEGER, answered_at INTEGER)`);
 }
 export const getMeta = <T,>(sqlite: Database, key: string): T | null => {
   const r = sqlite.query("SELECT value FROM fc_meta WHERE key = ?").get(key) as { value: string } | null;
@@ -213,7 +215,7 @@ export function setTodoDone(cal: Cal, eventId: string, key: string, done: boolea
 
 export const IMPORT_MAX_ITEMS = 50, IMPORT_MAX_BYTES = 32 * 1024;
 export const IMPORT_FIELDS = ["source", "label", "items"];
-export const ITEM_FIELDS = ["ref", "match", "kind", "title", "date", "end_date", "start_time", "end_time", "who", "location", "notes", "cancelled", "todos"];
+export const ITEM_FIELDS = ["ref", "match", "kind", "title", "date", "end_date", "start_time", "end_time", "who", "location", "notes", "cancelled", "todos", "changed_at", "travellers"];
 /** A new timed import is nudged this long before it starts. */
 export const IMPORT_REMINDER_MINUTES = 30;
 
@@ -231,11 +233,12 @@ export function titlesAlike(a: string, b: string): boolean {
 }
 const timesNear = (a: string | null, b: string | null) => !a || !b || Math.abs(toMin(a) - toMin(b)) <= 60;
 const idsOf = (m: string | null): string[] => { try { const v = JSON.parse(m ?? "[]"); return Array.isArray(v) ? v.filter((x) => typeof x === "string") : []; } catch { return []; } };
-const norm = (id: string) => id.trim().toLowerCase();
+/** An identifier as both sides compare it: case, spaces and hyphens ignored ("6E-512" from a mail is the trip's "6E512"). */
+const norm = (id: string) => id.trim().toLowerCase().replace(/[\s-]+/g, "");
 
 type Item = { ref: string; match: string[]; kind: (typeof KINDS)[number]; title: string; date: string; end_date: string | null; start_time: string | null; end_time: string | null;
   who: string | null; location: string | null; notes: string | null; cancelled: boolean; todos: { key: string; title: string; due: string | null; show_from: string | null }[];
-  given: Set<string> };
+  changed_at: number | null; given: Set<string>; /** A booking's passengers, as its ticket names them (JSON), or null. */ travellers: string | null };
 
 /** One item, checked; every problem said, so the source can fix it. */
 function checkItem(v: unknown): { ok: Item } | { why: string } {
@@ -256,15 +259,27 @@ function checkItem(v: unknown): { ok: Item } | { why: string } {
     if (t) times[k] = t; else errors.push(`${k} must be a time like "16:30"`);
   }
   if (times.end_time && !times.start_time) times.end_time = null;   // an end with no start says nothing a page can show
-  if (times.start_time && times.end_time && toMin(times.end_time) <= toMin(times.start_time)) times.end_time = null;
   for (const k of ["who", "location", "notes"] as const) if (v[k] != null && typeof v[k] !== "string") errors.push(`${k} must be text`);
   // The last day of something over several days (a trip, a stay): after its date, never on a deadline.
   const end_date = v.end_date == null ? null : realDate(v.end_date);
+  // An end before the start is dropped only on one day: an overnight journey arrives at 06:30 the next day (live 35871).
+  const overnight = !!end_date && !!date && end_date > date;
+  if (times.start_time && times.end_time && !overnight && toMin(times.end_time) <= toMin(times.start_time)) times.end_time = null;
   if (v.end_date != null && !end_date) errors.push(`end_date must be a real date as YYYY-MM-DD (${JSON.stringify(v.end_date)} is not)`);
   else if (end_date && kind === "deadline") errors.push("end_date is not for a deadline (a deadline is the one day something is due by)");
   else if (end_date && date && end_date <= date) errors.push(`end_date (${end_date}) must be after date (${date}): it is the last day; leave it out for one day`);
   if (v.match != null && (!Array.isArray(v.match) || v.match.some((m) => typeof m !== "string"))) errors.push("match must be a list of identifiers (text)");
   if (v.cancelled != null && typeof v.cancelled !== "boolean") errors.push("cancelled must be true or false");
+  // A booking's passengers as its ticket names them (live run 5: the agent's guess replaced them).
+  let travellers: string | null = null;
+  if (v.travellers != null) {
+    const names = Array.isArray(v.travellers) && v.travellers.every((x) => typeof x === "string") ? (v.travellers as string[]).map((x) => x.trim()).filter(Boolean) : null;
+    if (!names || names.length > 20 || names.some((x) => x.length > 80)) errors.push("travellers must be a list of names (at most 20)");
+    else if (names.length) travellers = JSON.stringify([...new Set(names)]);
+  }
+  // When the change itself happened (a mail's own sent time, the trip app's own update time), not when it was read.
+  const changed_at = v.changed_at == null ? null : changedAt(v.changed_at);
+  if (v.changed_at != null && changed_at == null) errors.push(`changed_at must be a date and time like "2026-11-20T09:30:00+05:30" (${JSON.stringify(v.changed_at)} is not)`);
   const list: Item["todos"] = [];
   if (v.todos != null) {
     if (!Array.isArray(v.todos)) errors.push("todos must be a list of { title, due?, show_from? }");
@@ -280,25 +295,46 @@ function checkItem(v: unknown): { ok: Item } | { why: string } {
   }
   if (errors.length) return { why: errors.join("; ") };
   return { ok: { ref: ref!, match: ((v.match as string[] | undefined) ?? []).map((m) => m.trim()).filter(Boolean), kind: kind!, title: title!, date: date!, end_date, ...times,
-    who: text(v.who), location: text(v.location), notes: text(v.notes), cancelled: v.cancelled === true, todos: list,
-    given: new Set(Object.keys(v).filter((k) => v[k] != null)) } };
+    who: text(v.who), location: text(v.location), notes: text(v.notes), cancelled: v.cancelled === true, todos: list, changed_at,
+    given: new Set(Object.keys(v).filter((k) => v[k] != null)), travellers } };
 }
+
+/** An ISO date and time as ms, or null when it is not one. */
+const changedAt = (v: unknown): number | null => {
+  // A time zone is required (a bare local time is read differently by each side), and the day must be a real one (no 31 February).
+  if (typeof v !== "string" || !/^\d{4}-\d{2}-\d{2}T([01]\d|2[0-3]):[0-5]\d(:[0-5]\d(\.\d+)?)?(Z|[+-]\d{2}:?\d{2})$/.test(v.trim()) || !realDate(v.trim().slice(0, 10))) return null;
+  const t = Date.parse(v.trim());
+  return Number.isFinite(t) ? t : null;
+};
 
 /** The event an item is: rule 1 (same source and ref), else rule 2 (a shared identifier on the same date), else rule 3 (the same
  *  date, titles alike, times within an hour). Rules 2 and 3 look only at events that do not repeat, and take a match only when
  *  exactly one event fits: when two could be meant, or a set `who` differs, nothing matches and both are kept. */
-function findMatch(db: Db, source: string, it: Item): EventRow | null {
+function findMatch(db: Db, source: string, it: Item): { hit: EventRow; by: "ref" | "id" | "title" } | null {
   const own = db.select().from(event_sources).where(and(eq(event_sources.source, source), eq(event_sources.ref, it.ref))).get();
-  if (own) { const e = db.select().from(events).where(eq(events.id, own.event_id)).get(); if (e) return e; }
+  if (own) { const e = db.select().from(events).where(eq(events.id, own.event_id)).get(); if (e) return { hit: e, by: "ref" }; }
   const sameDay = db.select().from(events).where(eq(events.date, it.date)).all().filter((e) => !repeats(e) && !(it.who && e.who && !same(it.who, e.who)));
   if (it.match.length) {
     const want = new Set(it.match.map(norm));
     const hits = sameDay.filter((e) => db.select().from(event_sources).where(eq(event_sources.event_id, e.id)).all().some((s) => idsOf(s.match).some((m) => want.has(norm(m)))));
-    if (hits.length === 1) return hits[0];
+    if (hits.length === 1) return { hit: hits[0], by: "id" };
     if (hits.length > 1) return null;
   }
-  const alike = sameDay.filter((e) => titlesAlike(e.title, it.title) && timesNear(e.start_time, it.start_time));
-  return alike.length === 1 ? alike[0] : null;
+  // Found by its title alone, a booking never joins a cancelled event: a new booking after a cancellation is a new event (a
+  // cancellation of it still finds it, by title, to say nothing changed).
+  const alike = sameDay.filter((e) => titlesAlike(e.title, it.title) && timesNear(e.start_time, it.start_time) && (it.cancelled || e.status !== "cancelled"));
+  return alike.length === 1 ? { hit: alike[0], by: "title" } : null;
+}
+
+/** Whether this item's event is known to another source by a shared identifier (a booking both sides know): found by it
+ *  now, or found by its own ref on an event another source row names with one of the same identifiers. */
+function bookingMatched(db: Db, eventId: string, source: string, it: Item, by: "ref" | "id" | "title"): boolean {
+  if (by === "id") return true;
+  if (by !== "ref") return false;
+  const rows = db.select().from(event_sources).where(eq(event_sources.event_id, eventId)).all();
+  const mine = rows.find((r) => r.source === source && r.ref === it.ref);
+  const want = new Set([...it.match, ...idsOf(mine?.match ?? null)].map(norm));
+  return want.size > 0 && rows.some((r) => r !== mine && idsOf(r.match).some((m) => want.has(norm(m))));
 }
 
 /** The source that made the event: its first source row, for an event an import made; none for a typed-in one. */
@@ -339,14 +375,14 @@ export async function importEvents(cal: Cal, p: Record<string, unknown>): Promis
 }
 
 function importOne(db: Db, sqlite: Database, source: string, label: string | null, it: Item, nowMs: number, today: string, by: string, added: string[], changes: [string, string, "insert" | "update"][]): ImportResult {
-  const hit = findMatch(db, source, it);
+  const found = findMatch(db, source, it), hit = found?.hit ?? null;
   if (!hit && it.cancelled) return { ref: it.ref, result: "ignored", reason: "no event on the calendar matches this cancellation" };
   const who = it.who ? memberNamed(db, it.who, by, added, changes) : null;
 
   if (!hit) {
     const row = db.insert(events).values({ title: it.title, date: it.date, end_date: it.end_date, repeat: "none", start_time: it.start_time, end_time: it.end_time, who, location: it.location, notes: it.notes,
-      reminder_minutes: it.start_time ? IMPORT_REMINDER_MINUTES : null, kind: it.kind, status: "active", added_by: null, imported: 1, updated_by: by }).returning().get();
-    db.insert(event_sources).values({ event_id: row.id, source, ref: it.ref, label, match: JSON.stringify(it.match), first_seen_at: nowMs, last_seen_at: nowMs, updated_by: by }).run();
+      reminder_minutes: it.start_time ? IMPORT_REMINDER_MINUTES : null, kind: it.kind, status: "active", added_by: null, imported: 1, changed_at: it.changed_at, travellers: it.travellers, updated_by: by }).returning().get();
+    db.insert(event_sources).values({ event_id: row.id, source, ref: it.ref, label, match: JSON.stringify(it.match), first_seen_at: nowMs, last_seen_at: nowMs, changed_at: it.changed_at, updated_by: by }).run();
     for (const t of it.todos) { const due = t.due ?? row.date; putTodo(db, row.id, { key: t.key, title: t.title, due, show_from: t.show_from ?? defaultShowFrom(due, today) }, by); }
     logChange(sqlite, row.id, nowMs, "added");
     changes.push(["events", row.id, "insert"]);
@@ -355,13 +391,15 @@ function importOne(db: Db, sqlite: Database, source: string, label: string | nul
 
   // The source row: a new one joins the event (merged); a known one is seen again and takes any new identifiers.
   let joined = false;
+  const booking = bookingMatched(db, hit.id, source, it, found!.by);
   const mine = db.select().from(event_sources).where(and(eq(event_sources.event_id, hit.id), eq(event_sources.source, source), eq(event_sources.ref, it.ref))).get();
   if (!mine) {
-    db.insert(event_sources).values({ event_id: hit.id, source, ref: it.ref, label, match: JSON.stringify(it.match), first_seen_at: nowMs, last_seen_at: nowMs, updated_by: by }).run();
+    db.insert(event_sources).values({ event_id: hit.id, source, ref: it.ref, label, match: JSON.stringify(it.match), first_seen_at: nowMs, last_seen_at: nowMs, changed_at: it.changed_at, updated_by: by }).run();
     joined = true;
   } else {
     const ids = [...new Set([...idsOf(mine.match), ...it.match])];
-    db.update(event_sources).set({ last_seen_at: nowMs, match: JSON.stringify(ids), ...(label && label !== mine.label ? { label } : {}) }).where(eq(event_sources.id, mine.id)).run();
+    const later = it.changed_at != null && (mine.changed_at == null || it.changed_at > mine.changed_at);
+    db.update(event_sources).set({ last_seen_at: nowMs, match: JSON.stringify(ids), ...(label && label !== mine.label ? { label } : {}), ...(later ? { changed_at: it.changed_at } : {}) }).where(eq(event_sources.id, mine.id)).run();
   }
 
   if (it.cancelled) {
@@ -373,17 +411,30 @@ function importOne(db: Db, sqlite: Database, source: string, label: string | nul
     return { ref: it.ref, id: hit.id, result: "cancelled" };
   }
 
-  // Fields: the event's own source changes what it sends; any other source only fills what is empty. A cancelled event is
-  // never brought back by an import (a re-send of the first mail would undo the cancellation that came after it).
+  // Fields: the event's own source changes what it sends; any other source only fills what is empty. On a booking both sides
+  // know (a shared identifier) and an item that says when its change happened, the latest change wins instead, from either
+  // side (no changed_at on the event counts as oldest). A cancelled event is never brought back by an import (a re-send of
+  // the first mail would undo the cancellation that came after it).
   const fromOrigin = originOf(db, hit) === source;
-  const want: Partial<EventRow> = { title: it.title, date: it.date, end_date: it.end_date, start_time: it.start_time, end_time: it.end_time, who, location: it.location, notes: it.notes, kind: it.kind };
-  const field: Record<string, string> = { who: "who", start_time: "start_time", end_time: "end_time", location: "location", notes: "notes", kind: "kind", title: "title", date: "date", end_date: "end_date" };
+  // An item without changed_at on a booking whose event has one counts as oldest; while neither says, today's rule holds.
+  const timed = booking && (it.changed_at != null || hit.changed_at != null);
+  const newer = timed && it.changed_at != null && (hit.changed_at == null || it.changed_at > hit.changed_at);
+  // A trip's push never replaces the details a family's email gave the event (live 35871: the train back lost its notes): its
+  // title, notes, place and who are only filled when empty, and the trip's own line goes beside the notes. When it happens
+  // still follows the latest change (a booking the trip moved moves the event).
+  const tripOverEmail = source.startsWith("trip:") && !!sqlite.query("SELECT 1 FROM event_sources WHERE event_id = ? AND source LIKE 'email:%' LIMIT 1").get(hit.id);
+  const DETAILS = new Set(["title", "notes", "location", "who", "travellers"]);
+  const changes_fields = timed ? newer : fromOrigin;
+  const want: Partial<EventRow> = { title: it.title, date: it.date, end_date: it.end_date, start_time: it.start_time, end_time: it.end_time, who, location: it.location, notes: it.notes, kind: it.kind, travellers: it.travellers };
+  const field: Record<string, string> = { who: "who", start_time: "start_time", end_time: "end_time", location: "location", notes: "notes", kind: "kind", title: "title", date: "date", end_date: "end_date", travellers: "travellers" };
   const set: Partial<EventRow> = {};
   for (const [k, v] of Object.entries(want) as [keyof EventRow, any][]) {
     if (!it.given.has(field[k as string]) && k !== "title" && k !== "date") continue;   // a field the item left out is never cleared
     if (v == null || v === (hit as any)[k]) continue;
-    if (fromOrigin || (hit as any)[k] == null || (hit as any)[k] === "") (set as any)[k] = v;
+    const replaces = changes_fields && !(tripOverEmail && DETAILS.has(k as string));
+    if (replaces || (hit as any)[k] == null || (hit as any)[k] === "") (set as any)[k] = v;
   }
+  if (tripOverEmail && it.notes && hit.notes && !hit.notes.includes(it.notes)) set.notes = `${hit.notes} ${it.notes}`;
   if (hit.status === "cancelled") for (const k of Object.keys(set)) delete (set as any)[k];
   // A trip moved by its own source without its last day keeps its length; a last day left on or before the new date is dropped.
   if (set.date !== undefined && set.end_date === undefined && hit.end_date) {
@@ -392,9 +443,12 @@ function importOne(db: Db, sqlite: Database, source: string, label: string | nul
   }
   if ((set.end_date ?? hit.end_date) && (set.end_date ?? hit.end_date)! <= (set.date ?? hit.date)) set.end_date = null;
   const moved = set.date !== undefined || set.start_time !== undefined;
+  // The event keeps the time of the latest change it took (its own source's, or a booking's newer one).
+  const stampChange = hit.status !== "cancelled" && it.changed_at != null && (newer || (fromOrigin && (hit.changed_at == null || it.changed_at > hit.changed_at)));
   let row = hit;
+  if (stampChange && !Object.keys(set).length) row = db.update(events).set({ changed_at: it.changed_at, updated_at: stamp(), updated_by: by }).where(eq(events.id, hit.id)).returning().get();
   if (Object.keys(set).length) {
-    row = db.update(events).set({ ...set, updated_at: stamp(), updated_by: by }).where(eq(events.id, hit.id)).returning().get();
+    row = db.update(events).set({ ...set, ...(stampChange ? { changed_at: it.changed_at } : {}), updated_at: stamp(), updated_by: by }).where(eq(events.id, hit.id)).returning().get();
     if (moved) { logChange(sqlite, hit.id, nowMs, "moved", { date: hit.date, time: hit.start_time }); clampTodos(db, row, by); }
     changes.push(["events", hit.id, "update"]);
   }
@@ -449,7 +503,7 @@ const stepsOf = (db: Db, eventId: string) => db.select().from(todos).where(eq(to
   .filter((t) => t.status !== "withdrawn").map((t) => ({ key: t.key, ...(t.kind ? { kind: t.kind } : {}), title: t.title, due: t.due, ...(t.due_time ? { due_time: t.due_time } : {}),
     show_from: t.show_from, closed: t.status !== "open" }));
 
-export const PLAN_MESSAGE = "These Family Calendar events are new or have moved. Decide for each what the family must physically do before it, then report with plan_done.";
+export const PLAN_MESSAGE = "These Family Calendar events are new or have moved. Decide for each what the family must physically do before it, then report with plan_done, and reply exactly NOTHING_NEW: this run never posts to the family.";
 export type Wake = (message: string, data?: unknown) => Promise<{ ok: boolean; reason?: string }>;
 
 /** What the family did with past steps (Calendar Desk's habits): Flock's rows of the app's tasks, with each step's kind and place
@@ -569,6 +623,7 @@ export async function planDone(cal: Cal, p: Record<string, unknown>, by: string)
     });
   }
   setMeta(sqlite, "types", types);
+  markTripOffers(cal);
   const { covered } = await syncTodos(cal);
   return { accepted: accepted.map((a) => (covered.has(a.ref) ? `${a.item} covered by a TODO` : a.item)), refused };
 }
@@ -684,3 +739,205 @@ export function eventLine(e: { title: string; start_time: string | null; end_tim
   return [`${e.title}: ${day}${time}${e.location ? `, ${e.location}` : ""}`, e.notes].filter(Boolean).join(". ");
 }
 export { nextOccurrence };
+
+// ---- Trip offers ------------------------------------------------------------------------------------------------------------
+// After plan_done types an event `journey` or `stay`, travel no trip covers gets an offer of a trip dashboard (the internal
+// `trip_offers` table): the trip-offer routine (routines.ts) has the agent ask the family once, in a wake of its own, and the
+// answer is stored here. Plan-prep itself never asks.
+
+/** `void`: withdrawn before it was sent (its travel is now covered by a trip, cancelled or gone); never woken, never answered. */
+export type TripOfferState = "due" | "asked" | "yes" | "no" | "void";
+type TripOfferRow = { id: string; event_ids: string; first_date: string; last_date: string; title_line: string; state: TripOfferState; asked_at: number | null; answered_at: number | null };
+type Clocked = { kit: KitLike; now: () => Date };
+const TRAVEL_TYPES = new Set(["journey", "stay"]);
+/** Travel this many days apart or closer is one trip: one offer. */
+export const TRIP_GROUP_DAYS = 3;
+const endOf = (e: EventRow) => lastDay(e) ?? e.date;
+const dayMonth = (date: string) => { const [m, d] = shortDate(date).split(" "); return `${d} ${m}`; };
+const overlaps = (e: EventRow, [from, to]: [string, string]) => e.date <= to && endOf(e) >= from;
+const byStart = (a: EventRow, b: EventRow) => (a.date === b.date ? (a.start_time ?? "").localeCompare(b.start_time ?? "") : a.date.localeCompare(b.date));
+
+/** The offer's line, exactly as the family reads it: the first journey's word and destination, else the stay's place. */
+export function tripOfferLine(group: { e: EventRow; type: string }[]): string {
+  const journey = group.find((g) => g.type === "journey");
+  if (journey) {
+    const first = journey.e.title.trim().split(/\s+/)[0].toLowerCase();
+    const word = first === "flight" || first === "train" ? first : "trip";
+    const to = /\bto\s+([^,(]+)/i.exec(journey.e.title)?.[1]?.trim();
+    return `Your ${word}${to ? ` to ${to}` : ""} on ${dayMonth(journey.e.date)} is on the calendar. Want a trip dashboard for it?`;
+  }
+  const stay = group[0].e;
+  const place = /^stay at\s+([^,(]+)/i.exec(stay.title.trim())?.[1]?.trim() || text(stay.location) || stay.title.trim();
+  return `Your stay at ${place} on ${dayMonth(stay.date)} is on the calendar. Want a trip dashboard for it?`;
+}
+
+/** What decides whether travel is still to offer, read once: the plan's types, every event, and each trip's span (its active
+ *  `trip:` events' first date to last day, one day either side). `uncovered(e)`: typed `journey` or `stay`, active, not over,
+ *  with no `trip:` source and no day inside a trip's span. */
+function travelState(cal: Clocked) {
+  const { sqlite, db } = cal.kit;
+  const types = typesOf(sqlite), today = isoDate(cal.now());
+  const all = db.select().from(events).all();
+  const byId = new Map(all.map((e) => [e.id, e]));
+  const tripEvents = new Map<string, Set<string>>(), tripSourced = new Set<string>();
+  for (const s of db.select().from(event_sources).all()) {
+    if (!s.source.startsWith("trip:")) continue;
+    tripSourced.add(s.event_id);
+    if (!tripEvents.has(s.source)) tripEvents.set(s.source, new Set());
+    tripEvents.get(s.source)!.add(s.event_id);
+  }
+  const spans: [string, string][] = [];
+  for (const ids of tripEvents.values()) {
+    const list = [...ids].map((id) => byId.get(id)).filter((e): e is EventRow => !!e && e.status !== "cancelled");
+    if (!list.length) continue;
+    spans.push([addDays(list.map((e) => e.date).sort()[0], -1), addDays(list.map(endOf).sort().at(-1)!, 1)]);
+  }
+  const uncovered = (e: EventRow | undefined): e is EventRow => !!e && TRAVEL_TYPES.has(types[e.id]) && e.status !== "cancelled" && endOf(e) >= today
+    && !tripSourced.has(e.id) && !spans.some((s) => overlaps(e, s));
+  const grouped = (list: EventRow[]) => list.map((e) => ({ e, type: types[e.id] }));
+  return { all, byId, uncovered, grouped };
+}
+
+/** Writes an offer's events, dates and line again (its travel grew or shrank). */
+function rewriteOffer(sqlite: Database, id: string, g: { e: EventRow; type: string }[]) {
+  sqlite.run("UPDATE trip_offers SET event_ids = ?, first_date = ?, last_date = ?, title_line = ? WHERE id = ?",
+    [JSON.stringify(g.map((x) => x.e.id)), g[0].e.date, g.map((x) => endOf(x.e)).sort().at(-1)!, tripOfferLine(g), id]);
+}
+
+/** Marks the travel no trip covers as offers due (at the end of plan_done), and answers how many offers it made. Uncovered
+ *  travel (travelState) within 3 days of each other (a chain: out, stay, back) is one offer; a lone flight or train is one too.
+ *  An event in any offer is never offered again. Travel within 3 days of an existing offer's dates is that trip: it joins the
+ *  offer while it is still due, and is never offered on its own once the family was asked (answered or not). */
+export function markTripOffers(cal: Clocked): number {
+  const { sqlite } = cal.kit;
+  const { all, byId, uncovered, grouped } = travelState(cal);
+  const offers = sqlite.query("SELECT * FROM trip_offers ORDER BY first_date, rowid").all() as TripOfferRow[];
+  const offered = new Set(offers.flatMap((o) => idsOf(o.event_ids)));
+  const open = all.filter((e) => !offered.has(e.id) && uncovered(e)).sort(byStart);
+  // An existing offer's trip, as it grows: its events and its span, widened by the grouping days.
+  const trips = offers.map((o) => ({ o, list: idsOf(o.event_ids).map((id) => byId.get(id)).filter((e): e is EventRow => !!e), first: o.first_date, last: o.last_date, grew: false }));
+  const fresh: EventRow[] = [];
+  for (const e of open) {
+    const t = trips.find((x) => overlaps(e, [addDays(x.first, -TRIP_GROUP_DAYS), addDays(x.last, TRIP_GROUP_DAYS)]));
+    if (!t) { fresh.push(e); continue; }
+    if (t.o.state !== "due") continue;   // the family was asked about this trip already
+    t.list.push(e); t.grew = true;
+    if (e.date < t.first) t.first = e.date;
+    if (endOf(e) > t.last) t.last = endOf(e);
+  }
+  for (const t of trips) if (t.grew) rewriteOffer(sqlite, t.o.id, grouped(t.list.sort(byStart)));
+  const groups: EventRow[][] = [];
+  let last = "";
+  for (const e of fresh) {
+    const g = groups.at(-1);
+    if (g && e.date <= addDays(last, TRIP_GROUP_DAYS)) { g.push(e); if (endOf(e) > last) last = endOf(e); }
+    else { groups.push([e]); last = endOf(e); }
+  }
+  for (const g of groups)
+    sqlite.run("INSERT INTO trip_offers (id, event_ids, first_date, last_date, title_line, state) VALUES (?, ?, ?, ?, ?, 'due')",
+      [crypto.randomUUID(), JSON.stringify(g.map((e) => e.id)), g[0].date, g.map(endOf).sort().at(-1)!, tripOfferLine(grouped(g))]);
+  return groups.length;
+}
+
+/** The offers to send now, checked again first (a trip push, a cancel or a removal may have landed since plan_done): an offer
+ *  whose travel is all covered, cancelled, over or gone is withdrawn (`void`, never sent); one partly so keeps the rest, with
+ *  its dates and line made again. */
+export function tripOffersDue(cal: Clocked): TripOfferRow[] {
+  const { sqlite } = cal.kit;
+  const due = sqlite.query("SELECT * FROM trip_offers WHERE state = 'due' ORDER BY first_date, rowid").all() as TripOfferRow[];
+  if (!due.length) return [];
+  const { byId, uncovered, grouped } = travelState(cal);
+  const out: TripOfferRow[] = [];
+  for (const o of due) {
+    const ids = idsOf(o.event_ids), keep = ids.map((id) => byId.get(id)).filter(uncovered).sort(byStart);
+    if (!keep.length) { sqlite.run("UPDATE trip_offers SET state = 'void' WHERE id = ? AND state = 'due'", [o.id]); continue; }
+    if (keep.length !== ids.length) rewriteOffer(sqlite, o.id, grouped(keep));
+    out.push(sqlite.query("SELECT * FROM trip_offers WHERE id = ?").get(o.id) as TripOfferRow);
+  }
+  return out;
+}
+export const markTripOfferAsked = (sqlite: Database, ids: string[], at: number) => {
+  for (const id of ids) sqlite.run("UPDATE trip_offers SET state = 'asked', asked_at = ? WHERE id = ? AND state = 'due'", [at, id]);
+};
+const offerOf = (sqlite: Database, id: unknown): TripOfferRow | null =>
+  typeof id === "string" ? (sqlite.query("SELECT * FROM trip_offers WHERE id = ?").get(id) as TripOfferRow | null) : null;
+
+export const TRIP_OFFER_ANSWER_FIELDS = ["offer_id", "answer"];
+/** The family's answer to an offer, stored once: yes or no (Not now). A second answer is refused. */
+export function tripOfferAnswer(cal: Cal, p: Record<string, unknown>): { offer_id: string; state: TripOfferState; next?: string } | OpError {
+  const o = offerOf(cal.kit.sqlite, p.offer_id);
+  if (!o) return refuse("offer_id is not an offer of this calendar: use the offer_id from the trip-offer wake", 404);
+  if (p.answer !== "yes" && p.answer !== "no") return refuse("answer must be \"yes\" or \"no\" (Not now, or anything that is not a yes, is no)");
+  if (o.state === "yes" || o.state === "no") return refuse(`this offer was already answered ${o.state}: an answer is final`, 409);
+  if (o.state === "void") return refuse("this offer was withdrawn before it was sent (its travel is now covered by a trip, or cancelled): nothing to answer", 409);
+  cal.kit.sqlite.run("UPDATE trip_offers SET state = ?, answered_at = ? WHERE id = ?", [p.answer, cal.now().getTime(), o.id]);
+  // Live run 5: after yes, Butler said the trips were "being set up" and made nothing for 13 minutes. The answer is the next step.
+  return p.answer === "yes" ? { offer_id: o.id, state: "yes", next: TRIP_OFFER_NEXT } : { offer_id: o.id, state: p.answer };
+}
+export const TRIP_OFFER_NEXT = 'Now make its trip app: member_choose_help { app: "trip-planner", new_copy: true, name: "<trip name>" } in this chat. Say nothing about it until the app\'s setup asks.';
+
+/** An event's passengers, as its ticket named them: [] when none were said. */
+const travellersOf = (e: { travellers?: string | null }): string[] => {
+  try { const t = e.travellers ? JSON.parse(e.travellers) : []; return Array.isArray(t) ? t.filter((x): x is string => typeof x === "string") : []; } catch { return []; }
+};
+
+export const GET_BOOKING_TRAVELLERS_FIELDS = ["refs"];
+/** A booking's passengers as its ticket named them, found by any of its references (a PNR, a confirmation number) on an
+ *  event's sources, any case or spacing; the first active event that has passengers. For the trip app's add_booking: its
+ *  travellers come from the ticket, never a guess (live run 5). Read only. */
+export function getBookingTravellers(cal: Cal, p: Record<string, unknown>): { travellers: string[]; event_id?: string; title?: string } | OpError {
+  const refs = Array.isArray(p.refs) ? p.refs.filter((x): x is string => typeof x === "string" && !!x.trim()).map(norm) : null;
+  if (!refs?.length) return refuse("refs must be a list of booking references (a PNR, a confirmation number)");
+  const { db } = cal.kit;
+  for (const s of db.select().from(event_sources).all()) {
+    let match: string[] = [];
+    try { const m = s.match ? JSON.parse(s.match) : []; if (Array.isArray(m)) match = m.filter((x): x is string => typeof x === "string"); } catch { /* none */ }
+    if (!match.some((m) => refs.includes(norm(m)))) continue;
+    const e = db.select().from(events).where(eq(events.id, s.event_id)).get();
+    if (!e || e.status === "cancelled") continue;
+    const travellers = travellersOf(e);
+    if (travellers.length) return { travellers, event_id: e.id, title: e.title };
+  }
+  return { travellers: [] };
+}
+
+/** The offers the family was asked about (asked, or answered yes), with their ids: the answer may come in another chat than
+ *  the wake that asked, and `trip_offer_answer` and `trip_offer_events` take the id. */
+export function tripOffers(cal: Cal) {
+  const rows = cal.kit.sqlite.query("SELECT * FROM trip_offers WHERE state IN ('asked', 'yes') ORDER BY first_date, rowid").all() as TripOfferRow[];
+  return { offers: rows.map((o) => ({ offer_id: o.id, state: o.state, line: o.title_line, first_date: o.first_date, last_date: o.last_date })) };
+}
+
+export const TRIP_OFFER_EVENTS_FIELDS = ["offer_id"];
+/** The offer's events, to build the trip from: times, places, type, and each source with its match ids (PNR, flight number). */
+export function tripOfferEvents(cal: Cal, p: Record<string, unknown>) {
+  const { sqlite, db } = cal.kit;
+  const o = offerOf(sqlite, p.offer_id);
+  if (!o) return refuse("offer_id is not an offer of this calendar: use the offer_id from the trip-offer wake", 404);
+  const types = typesOf(sqlite);
+  let ids: string[] = [];
+  try { ids = JSON.parse(o.event_ids); } catch { /* none */ }
+  const own = ids.map((id) => db.select().from(events).where(eq(events.id, id)).get()).filter((e): e is EventRow => !!e);
+  // Travel that came after the family was asked never joins the offer (markTripOffers), but it is this trip: active travel
+  // within the grouping days of the offer's dates, in no offer and no trip, comes with it (the train back, a stay booked later).
+  const offered = new Set((sqlite.query("SELECT event_ids FROM trip_offers").all() as { event_ids: string }[]).flatMap((r) => idsOf(r.event_ids)));
+  const tripSourced = new Set(db.select().from(event_sources).all().filter((s) => s.source.startsWith("trip:")).map((s) => s.event_id));
+  const span: [string, string] = [addDays(o.first_date, -TRIP_GROUP_DAYS), addDays(o.last_date, TRIP_GROUP_DAYS)];
+  const later = db.select().from(events).all().filter((e) => !offered.has(e.id) && !tripSourced.has(e.id) && TRAVEL_TYPES.has(types[e.id])
+    && e.status !== "cancelled" && overlaps(e, span));
+  const list = [...own, ...later].sort(byStart);
+  return {
+    offer_id: o.id, state: o.state, line: o.title_line,
+    events: list.map((e) => ({
+      id: e.id, title: e.title, type: types[e.id] ?? null, date: e.date, end_date: lastDay(e), start_time: e.start_time, end_time: e.end_time,
+      location: e.location, who: e.who, notes: e.notes, status: e.status, travellers: travellersOf(e),
+      // When the event's latest change happened, as its source said (a mail's sent time): add_booking takes it as changed_at.
+      changed_at: e.changed_at != null ? new Date(e.changed_at).toISOString() : null,
+      sources: db.select().from(event_sources).where(eq(event_sources.event_id, e.id)).all().map((s) => {
+        let match: string[] = [];
+        try { const m = s.match ? JSON.parse(s.match) : []; if (Array.isArray(m)) match = m.filter((x): x is string => typeof x === "string"); } catch { /* none */ }
+        return { source: s.source, label: s.label, match };
+      }),
+    })),
+  };
+}

@@ -33,6 +33,8 @@ export const events = sqliteTable("events", {
   imported: integer("imported").notNull().default(0),         // 1: first made by import_events (only these are planned)
   monthly_by: text("monthly_by"),                             // a monthly event: empty or date (the 6th) | weekday (the 1st Sunday) | last_weekday
   end_date: text("end_date"),                                 // ISO date: the last day of an event over several days (a trip); empty for one day
+  changed_at: integer("changed_at"),                          // ms: when the latest change it took happened (an import's changed_at); empty when none said
+  travellers: text("travellers"),                             // JSON string[]: a booking's passengers as its ticket names them (an import's travellers); empty when none said
 });
 
 /** Where an imported event was seen: one row per source and item. Two people's copies of one mail are one event, two rows. */
@@ -45,6 +47,7 @@ export const event_sources = sqliteTable("event_sources", {
   match: text("match"),                                       // JSON array of identifiers naming the real-world thing
   first_seen_at: integer("first_seen_at").notNull(),          // ms
   last_seen_at: integer("last_seen_at").notNull(),            // ms
+  changed_at: integer("changed_at"),                          // ms: the latest changed_at this source sent for the item; empty when none
 });
 
 /** An event's to-dos, as the app published them to Flock (tasks.publish, sourceRef `event:<event id>:<key>`). */

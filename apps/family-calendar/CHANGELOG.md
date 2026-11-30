@@ -1,5 +1,56 @@
 # Changelog
 
+## 3.4.0
+
+From live run 5 on 35871.
+
+- **A booking's passengers stay on its event.** An import item may carry `travellers` (the passengers its ticket names), and the event keeps them.
+  - A trip's push never replaces an email's travellers.
+  - `trip_offer_events` shows them.
+  - A new read operation, `get_booking_travellers { refs }`, answers them for a booking reference, so the trip app takes its bookings' travellers from the ticket, never a guess.
+- **`trip_offer_answer` yes says the next step**: "Now make its trip app: member_choose_help { app: "trip-planner", new_copy: true, name: "<trip name>" } in this chat. Say nothing about it until the app's setup asks." Before, Butler said the trips were "being set up" and made nothing for 13 minutes.
+
+## 3.3.1
+
+- **A trip's push never replaces the details an email gave an event** (live 35871: the train back's notes became "Part of Christmas in Varkala"). Its title, notes, place and who are filled only when empty; the trip's own line is added beside the email's notes, and its source sits beside the email's. When the event happens still follows the latest change.
+- **An overnight journey keeps its arrival time.** An end before the start is dropped only on a one-day event: 15:49 on 29 Dec to 06:30 on 30 Dec is kept. `trip_offer_events` then gives the real arrival.
+
+## 3.3.0
+
+- **The calendar posts its trip offers itself** (live 35871: three trip-offer wakes in the long routine chat ended in NOTHING_NEW, so no offer went out).
+  - The trip-offer routine now posts each offer's exact line, plain and with no link, in the app's own chat (the family group), through `platform.chat.say`. The manifest declares `"chat": { "say": true, "placement": "side" }`.
+  - It never wakes Butler. Butler sees the line in its chat and takes the family's answer through `trip_offers` and `trip_offer_answer` as before.
+  - **An offer is marked asked only when chat.say takes its line**, which closes the parked "mark asked only on delivery" gap.
+  - A line chat.say refuses (its 10-an-hour and 30-a-day limits, not plain, an older Flock with no chat.say) leaves the offer due for the next hourly run, logged.
+  - The routine's prompt is gone.
+
+## 3.2.4
+
+- **A reopened trip offer is sent again** (live 35871). The trip-offer wake reuses its routine chat. Butler saw the old offer line there, answered NOTHING_NEW, and the offer was still marked asked. The prompt now says to send the line of every offer in this wake, even when an older line in the chat looks the same.
+- **The trip-offer routine posts every run.** The manifest routine declares `"postWhen": "always"`: a run is only woken when there is an offer, so Flock adds no NOTHING_NEW line to it. An older Flock ignores the field and keeps `if_new`.
+- **Known gap, parked: mark asked only on delivery.** An offer is still marked asked once the wake went (routines.ts `tripOfferRoutine`), not when its line reached the family.
+
+## 3.2.3
+
+- `import_events`: a booking matched only by its title and time never joins a cancelled event. A new booking after a cancellation (a new ref and PNR, same title and day) is a new active event with its own reminder and prep. Task 6b sim: a 21:15 train to Varkala booked after the 22:00 one was cancelled was merged into the cancelled event, so it showed nowhere.
+
+## 3.2.2
+
+- `trip_offers {}`: the offers the family was asked about (asked or yes), each with its `offer_id`, line and dates, so an answer given in the family group (not in the wake that asked) finds its offer. Live: Butler sent the offers from the routine's own run, then could not answer them from the group.
+- `trip_offer_events` also gives the trip's active travel that came after the ask (within the grouping days of the offer's dates, in no offer and no trip): the train back, a stay booked later. A cancelled booking is never in it.
+
+## 3.2.1
+
+- **Plan-prep never posts.** Its run ends with exactly `NOTHING_NEW` (Flock's quiet reply), so no "Planned 1 event: ..." line reaches the family's chat; the steps reach the to-do list on their own. Trip-offer's reply is only its offer lines and their answers, never a word about the run.
+
+## 3.2.0
+
+Needs Flock 0.19.0 or later.
+
+- `trip_offer_events` gives each event's `changed_at` (zoned, or null) for the trip app's `add_booking`.
+- **The latest change wins on a booking both sides know.** An `import_events` item may say when its change happened (`changed_at`, an ISO date and time with its time zone: an email's own sent time, the trip app's own update time for a booking it changed); one that is not a real date and time with a zone is refused, saying so. For an event matched by a shared identifier (the same PNR or booking number from the mail and from the trip app), the item whose `changed_at` is later than the event's changes its fields, from either side, judged by when the change happened, not when it was read: an older mail read again does not move a flight the trip app moved since. An event with no `changed_at` yet counts as oldest; once it has one, an item without `changed_at` counts as oldest and only fills what is empty (the same mail read again does not undo a move the trip app made). Without `changed_at`, or for an event matched only by its title, the rule is as before: its own source changes it, another only fills what is empty. A cancel still lands from either side, and a cancelled event never comes back. A moved event is offered to plan-prep again. Sources named `trip:<app id>` are taken like any other.
+- **A trip dashboard is offered once for travel no trip covers.** After plan-prep types an event `journey` or `stay`, one that has no `trip:` source and none of whose days fall within one trip's pushed events' dates, a day either side, is marked as an offer (the internal `trip_offers` table). Travel within 3 days of each other (out, stay, back) is one offer; a lone flight or train is offered too; an occasion never. A new hourly routine, `trip-offer` (at :35, after plan-prep), wakes the agent with each offer's line ("Your flight to Goa on 14 Jan is on the calendar. Want a trip dashboard for it?") to send as plain text with Yes / Not now. An offer is asked once: answered or not, it is never asked again, and travel already in an offer is never offered again. Two new operations: `trip_offer_answer { offer_id, answer: yes | no }` stores the answer once, and `trip_offer_events { offer_id }` reads the offer's events (times, places, sources with their booking and flight numbers) to build the trip from. Travel within 3 days of an existing offer is that trip: it joins the offer while it is not yet sent, and makes no second offer once the family was asked. Before a wake each offer is checked again: travel a trip push now covers, or that was cancelled or removed, is dropped from it, and an offer left with none is withdrawn (`void`) and never sent. Plan-prep itself still never asks.
+
 ## 3.1.3
 
 - **Butler's menu line.** The Butler offers the calendar as "Keeping the family's calendar and reminders", second in its
