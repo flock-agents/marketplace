@@ -96,7 +96,7 @@ describe("the setup asks back the corrected month", () => {
     await t.ops.set_brief({ place: "Europe", start_date: "2026-12-10", end_date: "2026-12-16", known: ["place", "start_date", "end_date"] }, t.ctx);
     await t.ops.set_brief({ start_date: "2027-02-10", end_date: "2027-02-16" }, t.ctx);
     // Their own words confirm when, as the dates they gave: February, never the route's old December.
-    expect(t.kit.sqlite.query("SELECT state, heard FROM setup_items WHERE key = 'when'").get()).toEqual({ state: "confirmed", heard: "10 Feb–16 Feb, 6 nights" });
+    expect(t.kit.sqlite.query("SELECT state, heard FROM setup_items WHERE key = 'when'").get()).toEqual({ state: "confirmed", heard: "10 Feb–16 Feb, 6 nights (5 in Paris)" });
     expect(t.kit.sqlite.query("SELECT depart_at FROM route_rows WHERE type = 'start'").get()).toEqual({ depart_at: "2027-02-10" });
     // A first brief whose dates differ from the route's (a stay's last night) never moves it: the travel's dates stand.
     const u = await boot();

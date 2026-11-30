@@ -29,7 +29,7 @@ import { sellerSite, siteOfUrl } from "../search/sdk-adapter";
 import { bookingJourneys, linkAllBookings } from "./link";
 import { pushAfterChange, type PushDeps } from "../calendar-push";
 import { ANSWER_DEADLINE_MIN } from "./deadline";
-import { keysOf, markSaved, parseKnown, setPendingDates, syncOwnStays, turnOf } from "../setup/items";
+import { keysOf, markSaved, parseKnown, readItems, setPendingDates, syncOwnStays, turnOf } from "../setup/items";
 
 /** What the route's row buttons are given: each optional so a test (or an older Flock) can leave it out. */
 export interface RouteDeps {
@@ -521,6 +521,8 @@ export function routeRoutes(hono: Hono<any>, kit: Kit, deps: RouteDeps = {}) {
     // The family's own must-dos first, on the nearest stop's days, before the app's suggestions take them (live 35871).
     try { await placeMustDos(kit, deps.geocode, by ?? "app"); } catch (e) { console.warn("[route] placing must-dos failed:", (e as Error).message); }
     if (!deps.search) return;
+    // "No activities for now" (live run 6): the musts question skipped means no suggestions.
+    if (readItems(kit).musts?.state === "skipped") return;
     const likes = await likesNow();
     const b = readBrief(kit) as Record<string, any> | null;
     const kids = Array.isArray(b?.children_ages) && b!.children_ages.length > 0;

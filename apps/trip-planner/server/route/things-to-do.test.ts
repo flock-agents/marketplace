@@ -158,3 +158,19 @@ describe("a must-do's point is only believed near the trip", () => {
   }
 });
 
+
+// Live run 6: the person said "No activities for now" (musts skipped), yet the setup's end placed six suggestions in Hyderabad.
+describe("a skipped musts means no suggestions", () => {
+  it("musts skipped: the setup's end suggests no things to do", async () => {
+    const t = await boot();
+    await t.ops.set_route({ start: { place: "Bengaluru", date: "2026-12-25" }, stops: [{ place: "Varkala", nights: 3 }], end: { place: "Bengaluru", date: "2026-12-28" }, travellers: { adults: 2, children_ages: [6] } } as any, t.ctx);
+    await t.ops.set_brief({ place: "Kerala", from_place: "Bengaluru", travel_modes: ["flight"], stay_kinds: ["resort"], stay_budget_per_night: 15000, flight_budget_per_person: 10000,
+      stay_sites: ["Booking.com"], travel_sites: ["MakeMyTrip"], known: ["stay_sites", "travel_sites"] }, t.ctx);
+    await t.ops.status({}, t.ctx);
+    await t.ops.setup_skip({ key: "musts" }, t.ctx);
+    await t.ops.setup_confirm({ keys: ["sites"] }, t.ctx);
+    await t.settled();
+    expect(t.searches.filter((s) => s.kind === "places")).toEqual([]);
+    expect((t.kit.sqlite.query("SELECT COUNT(*) AS n FROM activities WHERE status = 'suggested'").get() as any).n).toBe(0);
+  });
+});
