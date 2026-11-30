@@ -9,13 +9,15 @@
 // The plan reads an own rule as a person's own meal of that meal (an in-memory add-on: its share, its days, its plates) and
 // folds what it plans into the meal's dishes, for that person; a packed rule only names that person's plate on its days.
 // The 4.5 slots (add-ons, boxes, own meals in place of a home meal) are migrated to these (migratePlates), logged, silent.
-import { and, eq } from "drizzle-orm";
-import { people as people_t, rules as rules_t, slot_days as slot_days_t, slots as slots_t } from "./db/schema";
+import { eq } from "drizzle-orm";
+import { people as people_t, rules as rules_t, slots as slots_t } from "./db/schema";
 import { INSTEAD_STEP } from "./db/constants";
 import type { Db } from "./family";
 import { weekdayOf, type Weekday } from "./dates";
 import { isLinkedPart, type MealTemplate } from "./kinds";
-import { addRule, listLibrary, listRules, listSlotDays, listSlots, saveSlotDay, updateRule, type Change, type Rule, type RuleInput, type RuleRefs, type Slot } from "./slotStore";
+import { savePlan } from "./route/savePoint";
+import { scopeOf, type MealRef } from "./route/scope";
+import { addRule, listLibrary, listRules, listSlotDays, listSlots, updateRule, type Change, type SlotDayInput, type Rule, type RuleInput, type RuleRefs, type Slot } from "./slotStore";
 import { replacedMeal } from "./planDays";
 import { mealCategory } from "./score/window";
 import { ruleImpact } from "./ruleImpact";
@@ -130,24 +132,25 @@ export function migratePlates(tx: Db, by: string, changes: Change[]): MigrationL
         log.movedRules++;
       }
     }
-    // Their planned days: the dishes go to the home meal's day, marked for them; the day of the old meal goes.
+    // Their planned days: the dishes go to the home meal's day, marked for them; the day of the old meal goes (one write
+    // through the save point, silent: a migration).
+    const put: (SlotDayInput & { date: string })[] = [], drop: MealRef[] = [];
     for (const d of listSlotDays(tx, { slot: s.name })) {
-      if (d.date) {
-        const home = listSlotDays(tx, { from: d.date, to: d.date }).find((x) => same(x.slot, main.name));
-        const theirs = d.dishes.map((x) => ({ dish: x.dish, new: x.new, note: x.note, not_for: x.not_for, for_people: x.for_people.length ? x.for_people : s.usual_people,
-          ingredients: x.ingredients.map(({ item, amount, unit }) => ({ item, amount, unit })) }));
-        const kept = (home?.dishes ?? []).map((x) => ({ dish: x.dish, new: x.new, note: x.note, not_for: x.not_for, for_people: x.for_people,
-          ingredients: x.ingredients.map(({ item, amount, unit }) => ({ item, amount, unit })) }));
-        // A box planned apart from its meal (an older plan) keeps its dishes, theirs on that day: nothing planned is dropped.
-        const add = theirs.filter((x) => !kept.some((y) => same(y.dish, x.dish)));
-        const people = [...new Set([...(home?.people ?? []), ...d.people])];
-        saveSlotDay(tx, { date: d.date, slot: main.name, people, ...(home ? {} : { status: d.status }), dishes: [...kept, ...add] }, by, changes);
-        log.movedDishes += add.length;
-      }
-      tx.delete(slot_days_t).where(and(eq(slot_days_t.id, d.id))).run();
-      changes.push(["slot_days", d.id, "delete", by]);
+      if (!d.date) continue;
+      const home = listSlotDays(tx, { from: d.date, to: d.date }).find((x) => same(x.slot, main.name));
+      const theirs = d.dishes.map((x) => ({ dish: x.dish, new: x.new, note: x.note, not_for: x.not_for, for_people: x.for_people.length ? x.for_people : s.usual_people,
+        ingredients: x.ingredients.map(({ item, amount, unit }) => ({ item, amount, unit })) }));
+      const kept = (home?.dishes ?? []).map((x) => ({ dish: x.dish, new: x.new, note: x.note, not_for: x.not_for, for_people: x.for_people,
+        ingredients: x.ingredients.map(({ item, amount, unit }) => ({ item, amount, unit })) }));
+      // A box planned apart from its meal (an older plan) keeps its dishes, theirs on that day: nothing planned is dropped.
+      const add = theirs.filter((x) => !kept.some((y) => same(y.dish, x.dish)));
+      const people = [...new Set([...(home?.people ?? []), ...d.people])];
+      put.push({ date: d.date, slot: main.name, people, ...(home ? {} : { status: d.status }), dishes: [...kept, ...add] });
+      drop.push({ date: d.date, slot: d.slot });
+      log.movedDishes += add.length;
       log.movedDays++;
     }
+    if (put.length) savePlan(tx, { scope: scopeOf("correction", [...put, ...drop], `${s.name} made a plate rule`), put, drop, said: "answer", migration: true }, by, changes);
     tx.delete(slots_t).where(eq(slots_t.id, s.id)).run();
     changes.push(["slots", s.id, "delete", by]);
     log.slots++;

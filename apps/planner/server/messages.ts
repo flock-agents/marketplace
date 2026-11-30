@@ -388,12 +388,16 @@ export function planQuestion(o: { short: ShortAsk[]; events: EventAsk[]; checks?
  *  dishes, the new ones, what could not be kept, its one question, and the Week page. */
 export type ChangeText = { meals: ({ label: string; note?: string | null } & Pick<PlanMeal, "skip" | "dishes" | "aside" | "off">)[]; unmet: string[]; new_dishes: NewDish[];
   question?: string | null; link: string };
+/** Said beside a meal the family asked for as it already is. */
+export const ALREADY_NOTE = "Already like this";
 /** What a later change re-planned (spec §6), as the agent sends it: each slot-day planned again with its dishes, the new ones
  *  ("New this week: Rava uttapam (Sat)"), what could not be kept, its one question (planQuestion's checks for the dishes it
- *  placed: asked right away, owner 26 Nov), and the Week page. */
+ *  placed: asked right away, owner 26 Nov), and the Week page. Only meals asked for as they already are: "That's in the plan
+ *  already", never "Updated". */
 export function changeMessage(t: ChangeText): string {
-  const lines = ["Updated the plan:"];
-  for (const m of t.meals) lines.push(`${capital(m.label)}${offText(m)}: ${mealText(m)}${m.note ? `. ${m.note}` : ""}`);
+  const already = t.meals.length > 0 && t.meals.every((m) => m.note === ALREADY_NOTE);
+  const lines = [already ? "That's in the plan already:" : "Updated the plan:"];
+  for (const m of t.meals) lines.push(`${capital(m.label)}${offText(m)}: ${mealText(m)}${m.note && !already ? `. ${m.note}` : ""}`);
   const news = newInChangeText(t.new_dishes);
   if (news) lines.push("", news);
   const gaps = gapsText(t.unmet);

@@ -2,7 +2,9 @@
 // households.
 import { describe, expect, it } from "bun:test";
 import { boot } from "./testkit";
-import { commit, listRules, listSlotDays, upsertSlot, saveSlotDay } from "./slotStore";
+import { commit, listRules, listSlotDays, upsertSlot } from "./slotStore";
+import { fixtureWrite } from "./route/savePoint";
+const { saveSlotDay } = fixtureWrite;
 import { savePerson } from "./profiles";
 import { listExceptions, profileAt, saveExceptions, type Exception } from "./exceptions";
 import { invariantGaps } from "./update";

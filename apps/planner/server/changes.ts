@@ -34,8 +34,11 @@ import { resolveGives, resolveTarget, targetsFor } from "./targets";
 import { isLinkedPart, prepOf, type MealTemplate } from "./kinds";
 import { canonTag, checkSlot, forbidden, notFor, readFor, ruleBreaks, ruleUnknowns, slotFacts, type Week } from "./planChecks";
 import { containsRead, frequencyOf } from "./setup";
+import { markFeedback, markMeal, savePlan } from "./route/savePoint";
+import { offByRules } from "./route/checks";
+import { scopeOf, type MealRef, type ScopeKind } from "./route/scope";
 import { addRule, commit, getLibraryDish, getSlot, getSlotDay, listLibrary, listRules, listSlotDays, listSlots, newDishesPerWeek, recent, removeRule,
-  removeSlot, saveSlotDay, slotHistory, updateLibraryByName, updateRule, upsertLibrary, upsertSlot, type Guest, type Rule, type RuleInput, type Slot,
+  removeSlot, slotHistory, updateLibraryByName, updateRule, upsertLibrary, upsertSlot, type Guest, type Rule, type RuleInput, type Slot,
   type SlotDay, type SlotDishInput } from "./slotStore";
 
 const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
@@ -68,7 +71,8 @@ function plannedWeeks(db: Db, today: string): string[] {
 /** Plan these slot-days again, week by week, with the plan's steps and checks (makePlan `only`). Nothing to do: nothing asked. */
 /** `onlyChanged`: a meal planned again to the very dishes it had is left out of the message (a change the family's words made
  *  elsewhere, owner 29 Nov: say plainly what changed); a change they asked of a meal is always said. */
-export async function replan(deps: ChangeDeps, targets: Target[], opts: { onlyChanged?: boolean; without?: Map<string, string[]>; settle?: boolean } = {}): Promise<Replanned> {
+/** `scope`: what the change is (route/scope.ts) and why; its meals are the targets, week by week. */
+export async function replan(deps: ChangeDeps, targets: Target[], opts: { scope: { kind: ScopeKind; why: string }; onlyChanged?: boolean; without?: Map<string, string[]>; settle?: boolean }): Promise<Replanned> {
   // Only days the plan holds already (Q5: a meal changed re-planned the week after the plan's last day too): a day with no
   // meal saved is planned with its week, never by a change.
   const dates = targets.map((t) => t.date).sort();
@@ -85,7 +89,7 @@ export async function replan(deps: ChangeDeps, targets: Target[], opts: { onlyCh
     const plateOf = (date: string, slot: string) => JSON.stringify(listSlotDays(deps.db, { from: date, to: date }).find((d) => same(d.slot, slot))?.dishes.map((x) => x.dish) ?? []);
     const was = new Map(only.map((t) => [`${weekdayLong(t.date)} ${t.slot}`.toLowerCase(), plateOf(t.date, t.slot)]));
     const r: MakePlanResult = await makePlan({ db: deps.db, emit: deps.emit, model: deps.model, weekStart: week, today, basePath: deps.basePath,
-      budgetMs: OP_BUDGET_MS, only, without: opts.without, settle: opts.settle, peers: deps.platform ? platformPeers(deps.platform()) : undefined, sqlite: deps.sqlite, log: deps.log });
+      budgetMs: OP_BUDGET_MS, scope: scopeOf(opts.scope.kind, only, opts.scope.why), without: opts.without, settle: opts.settle, peers: deps.platform ? platformPeers(deps.platform()) : undefined, sqlite: deps.sqlite, log: deps.log });
     // No one eats there now (a fast took the meal's one person off): its slot-day went, nothing else to plan in that week.
     if (!r.ok && r.reason === "no_meals") { out.replanned.push(...only); continue; }
     if (!r.ok) return { ...out, planned: false, say: r.say };
@@ -281,8 +285,8 @@ export function mountChangeRoutes(hono: Hono<any>, deps: Omit<ChangeDeps, "now">
       const gone = commit(db, emit, (tx, ch) => {
         removeSlot(tx, had.name, by, ch);
         // Its slot-days from today on go with it, the family's own edits kept.
-        const left = listSlotDays(tx, { from: today(), slot: had.name }).filter((x) => replannable(x, today()));
-        for (const x of left) { saveSlotDay(tx, { date: x.date, slot: x.slot, dishes: [] }, by, ch); tx.delete(slot_days).where(eq(slot_days.id, x.id)).run(); ch.push(["slot_days", x.id, "delete", by]); }
+        const left: MealRef[] = listSlotDays(tx, { from: today(), slot: had.name }).filter((x) => replannable(x, today())).map((x) => ({ date: x.date!, slot: x.slot }));
+        if (left.length) savePlan(tx, { scope: scopeOf("correction", left, `${had.name} taken away`), drop: left, said: "answer" }, by, ch);
         return left.length;
       });
       return { body: { ok: true, removed: had.name, slot_days_removed: gone } };
@@ -309,12 +313,12 @@ export function mountChangeRoutes(hono: Hono<any>, deps: Omit<ChangeDeps, "now">
       const at = getSlotDay(db, date, slot.name);
       if (at && !replannable(at, today())) continue;
       if (slot.days.length && !slot.days.includes(weekdayOf(date))) {
-        if (at) commit(db, emit, (tx, ch) => { saveSlotDay(tx, { date, slot: slot.name, dishes: [] }, by, ch); tx.delete(slot_days).where(eq(slot_days.id, at.id)).run(); ch.push(["slot_days", at.id, "delete", by]); });
+        if (at) commit(db, emit, (tx, ch) => savePlan(tx, { scope: scopeOf("correction", [{ date, slot: slot.name }], `${slot.name} not on ${weekdayOf(date)} now`), drop: [{ date, slot: slot.name }], said: "answer" }, by, ch));
         continue;
       }
       targets.push({ date, slot: slot.name });
     }
-    return { body: { ok: true, slot, ...(await replan(d, targets)) } };
+    return { body: { ok: true, slot, ...(await replan(d, targets, { scope: { kind: "correction", why: `${slot.name} changed` } })) } };
   });
 
   // set_slot_day: a one-off change to one slot on one day. Marked edited (never planned over); its dishes planned again for
@@ -348,24 +352,31 @@ export function mountChangeRoutes(hono: Hono<any>, deps: Omit<ChangeDeps, "now">
     if (dishes) await fillIngredients(d, date, slot.name, count, dishes);
     // The dishes the family swapped out for theirs are kept as feedback (a dish swapped out twice is asked about once).
     const swappedOut = dishes?.length && had ? had.dishes.map((x) => x.dish).filter((x) => !dishes.some((y) => dishKey(y.dish) === dishKey(x))) : [];
+    // Someone a hard rule keeps off a dish set by hand is off it (the plan gives them their own): never served it.
+    // Who is at the meal changed (someone joins): the dishes as they are, each off for whoever a hard rule now keeps off it.
+    const kept = !dishes && !skip && attendance && had?.dishes.length ? had.dishes.map((x) => ({ dish: x.dish, new: x.new, note: x.note, not_for: x.not_for, for_people: x.for_people,
+      ingredients: x.ingredients.map(({ item, amount, unit }) => ({ item, amount, unit })) })) : undefined;
+    const setDishes = dishes?.map(({ given: _g, ...x }) => x) ?? kept;
+    const off = setDishes ? offByRules(db, { date, slot: slot.name, people: ppl, guests: guests ?? had?.guests ?? [], occasion: occasion ?? had?.occasion ?? null }, setDishes.map((x) => x.dish)) : new Map<string, string[]>();
+    const handDishes = setDishes?.map((x) => ({ ...x, not_for: uniq([...(x.not_for ?? []), ...(off.get(dishKey(x.dish)) ?? [])]) }));
+    // The boxes that are this meal as made that day (a tiffin "similar to lunch") follow it (S8-1: the tiffin kept Wednesday's
+    // old curd rice after lunch became rice, sambar and aloo gobi). Never one the family set by hand.
+    const asMade = (ts: MealTemplate[] | null) => { const p = ts?.length === 1 && ts[0].parts.length === 1 ? ts[0].parts[0] : null; return !!p && isLinkedPart(p) && !p.kind && same(p.from, slot.name); };
+    const boxes = dishes ? listSlots(db).filter((x) => asMade(x.templates)).map((x) => getSlotDay(db, date, x.name)).filter((x): x is SlotDay => !!x && !x.edited && x.status !== "confirmed") : [];
+    const meal = { date, slot: slot.name };
     const { saved, proposal } = commit(db, emit, (tx, ch) => {
-      const saved = saveSlotDay(tx, { date, slot: slot.name, people: ppl, guests, occasion, new_dishes_allowed: nda, edited: true,
-        ...(skip !== undefined ? { skip } : {}), ...(skip ? { dishes: [] } : {}),
-        ...(dishes ? { dishes: dishes.map(({ given: _g, ...x }) => x) } : {}) }, by, ch);
+      // One write through the save point, its scope the meal and the boxes that follow it; the answer is the saved meal.
+      savePlan(tx, { scope: scopeOf("meal", [meal, ...boxes.map((x) => ({ date, slot: x.slot }))], `${slot.name} on ${date} set by hand`), said: "answer",
+        put: [{ date, slot: slot.name, people: ppl, guests, occasion, new_dishes_allowed: nda, edited: true,
+          ...(skip !== undefined ? { skip } : {}), ...(skip ? { dishes: [] } : {}), ...(handDishes ? { dishes: handDishes } : {}) },
+          ...(dishes ? boxes.map((x) => ({ date, slot: x.slot, dishes: handDishes! })) : [])] }, by, ch);
+      const saved = getSlotDay(tx, date, slot.name)!;
       const to = dishes?.map((x) => x.dish).join(", ") ?? null;
       recordFeedback(tx, swappedOut.map((dish) => ({ date, slot: slot.name, dish, kind: "swapped" as const, to })), by, ch);
       // A dish the planner suggested that the family swapped for theirs is not suggested again (round 12: shahi paneer swapped
       // on Thursday came back on Sunday).
       for (const dish of swappedOut) if (listLibrary(tx, { names: [dish] }).some((r) => r.origin === "planner_suggested" || r.suggested))
         updateLibraryByName(tx, dish, { untried: 1, offers: UNTRIED_MAX_OFFERS }, by, ch);
-      // A box that is this meal as made that day (a tiffin "similar to lunch") follows it (S8-1: the tiffin kept Wednesday's
-      // old curd rice after lunch became rice, sambar and aloo gobi). Never one the family set by hand.
-      const asMade = (ts: MealTemplate[] | null) => { const p = ts?.length === 1 && ts[0].parts.length === 1 ? ts[0].parts[0] : null; return !!p && isLinkedPart(p) && !p.kind && same(p.from, slot.name); };
-      if (dishes) for (const box of listSlots(tx).filter((x) => asMade(x.templates))) {
-        const had = getSlotDay(tx, date, box.name);
-        if (!had || had.edited || had.status === "confirmed") continue;
-        saveSlotDay(tx, { date, slot: box.name, dishes: dishes.map(({ given: _g, ...x }) => x) }, by, ch);
-      }
       return { saved, proposal: proposeRule(tx, swappedOut, by, ch) };
     });
     // Planned again only in a week that has a plan; else the week is planned with it later.
@@ -374,7 +385,8 @@ export function mountChangeRoutes(hono: Hono<any>, deps: Omit<ChangeDeps, "now">
     // Dishes set by hand in a planned week go through the plan's own loop (round 16: one pipeline for every write): their
     // dishes kept, the meal scored as it will be sent and repaired around them, saved, and every meal it changed said.
     const settle = !!dishes?.length && !skip && date >= today() && weekPlanned;
-    const r = again ? await replan(d, [{ date, slot: slot.name }]) : settle ? await replan(d, [{ date, slot: slot.name }], { settle: true }) : { replanned: [] };
+    const edit = { kind: "meal" as const, why: `${slot.name} on ${date} set by hand` };
+    const r = again ? await replan(d, [{ date, slot: slot.name }], { scope: edit }) : settle ? await replan(d, [{ date, slot: slot.name }], { scope: edit, settle: true }) : { replanned: [] };
     // A dish set by hand for today that needs the night before (soaked, fermented, marinated) is kept, and said plainly once.
     const prep = date <= today() ? (dishes ?? []).filter((x) => prepOf({ name: x.dish, ...(getLibraryDish(db, x.dish, slot.name) ?? {}) })).map((x) => x.dish) : [];
     return { body: { ok: true, slot_day: getSlotDay(db, date, slot.name), ...r, ...proposal,
@@ -505,7 +517,7 @@ export function mountChangeRoutes(hono: Hono<any>, deps: Omit<ChangeDeps, "now">
     if (tags.length && dishes.length) await readContains(d, dishes, tags);
     const failing = given.some((t) => t.check) ? new Set(staleSlotDays(db, today()).filter((x) => x.why === "fails").map((x) => `${x.date}|${x.slot.toLowerCase()}`)) : new Set<string>();
     const targets = given.filter((t) => !t.check || failing.has(`${t.date}|${t.slot.toLowerCase()}`)).map(({ date, slot }) => ({ date, slot }));
-    return { body: { ok: true, ...(await replan(d, targets)) } };
+    return { body: { ok: true, ...(await replan(d, targets, { scope: { kind: "rule", why: "the meals a change made wrong" } })) } };
   });
 
   // set_setting { new_dishes_per_week }: through the kit's settings route, with its check and change log.
@@ -528,8 +540,8 @@ export function mountChangeRoutes(hono: Hono<any>, deps: Omit<ChangeDeps, "now">
     const known = getSlot(db, slot)?.name ?? getSlotDay(db, date, slot)?.slot ?? slotNamed(db, slot).name;
     const dishes = dishesOf(b.dishes, "dishes");
     if (!dishes.length) refuse("dishes: what was made (a meal eaten out or ordered in is set_slot_day skip)");
-    const day = commit(db, emit, (tx, ch) => saveSlotDay(tx, { date, slot: known, status: "confirmed", edited: true, skip: null,
-      dishes: dishes.map(({ given: _g, ...x }) => x) }, by, ch));
+    const day = commit(db, emit, (tx, ch) => { savePlan(tx, { scope: scopeOf("meal", [{ date, slot: known }], "what was made"), said: "answer",
+      put: [{ date, slot: known, status: "confirmed", edited: true, skip: null, dishes: dishes.map(({ given: _g, ...x }) => x) }] }, by, ch); return getSlotDay(tx, date, known); });
     return { body: { ok: true, slot_day: day } };
   });
 
@@ -571,9 +583,8 @@ export function mountChangeRoutes(hono: Hono<any>, deps: Omit<ChangeDeps, "now">
       if (outcome === "kept") updateLibraryByName(tx, dishName, { untried: 0, suggested: 0 }, by, ch);
       else if (outcome === "disliked") updateLibraryByName(tx, dishName, { disliked: 1 }, by, ch);
       else if (outcome === "not_again") updateLibraryByName(tx, dishName, { offers: Math.max(UNTRIED_MAX_OFFERS, ...rows.map((r) => r.offers)) }, by, ch);
-      if (made) saveSlotDay(tx, { date, slot: day.slot, status: "confirmed" }, by, ch);
-      tx.update(slot_dishes).set({ feedback_asked: FEEDBACK_ANSWERED, updated_at: new Date().toISOString(), updated_by: by }).where(eq(slot_dishes.id, placed.id)).run();
-      ch.push(["slot_dishes", placed.id, "update", by]);
+      if (made) markMeal(tx, { date, slot: day.slot }, { status: "confirmed" }, by, ch);
+      markFeedback(tx, placed.id, FEEDBACK_ANSWERED, by, ch);
       if (!kind) return {};
       recordFeedback(tx, [{ date, slot: day.slot, dish: placed.dish, kind, ...saidBy(b) }], by, ch);
       return proposeRule(tx, [placed.dish], by, ch);
@@ -599,7 +610,7 @@ export function mountChangeRoutes(hono: Hono<any>, deps: Omit<ChangeDeps, "now">
         ? { name: row.name, slot: row.slot, contains_read: uniq([...row.contains_read, ...tags]), contains: row.contains.filter((t) => !tags.includes(canonTag(t))) }
         : { name: row.name, slot: row.slot, contains_read: uniq([...row.contains_read, ...tags]), contains: uniq([...row.contains, ...tags]) }, by, ch);
     });
-    const r = again ? await replan(d, [{ date, slot: day.slot }]) : { replanned: [] };
+    const r = again ? await replan(d, [{ date, slot: day.slot }], { scope: { kind: "meal", why: `${dishName} not for ${who}` } }) : { replanned: [] };
     return { body: { ok: true, dish: row.name, who, outcome: answer, tags, library: listLibrary(db, { names: [row.name] }), ...r } };
   }
 
@@ -616,18 +627,15 @@ export function mountChangeRoutes(hono: Hono<any>, deps: Omit<ChangeDeps, "now">
     const proposal = commit(db, emit, (tx, ch) => {
       if (answer === "ok") updateLibraryByName(tx, dishName, { untried: 0, suggested: 0 }, by, ch);
       if (answer === "dont_like") updateLibraryByName(tx, dishName, { disliked: 1 }, by, ch);
-      if (answer !== "swap") {
-        tx.update(slot_dishes).set({ feedback_asked: FEEDBACK_ANSWERED, updated_at: new Date().toISOString(), updated_by: by }).where(eq(slot_dishes.id, placed.id)).run();
-        ch.push(["slot_dishes", placed.id, "update", by]);
-      }
+      if (answer !== "swap") markFeedback(tx, placed.id, FEEDBACK_ANSWERED, by, ch);
       // Planned again with nothing new that day (set_slot_day's new_dishes_allowed 0), kept as the family's change.
-      if (again) saveSlotDay(tx, { date, slot: day.slot, new_dishes_allowed: 0, edited: true }, by, ch);
+      if (again) markMeal(tx, { date, slot: day.slot }, { new_dishes_allowed: 0, edited: true }, by, ch);
       if (answer === "ok") return {};
       recordFeedback(tx, [{ date, slot: day.slot, dish: placed.dish, kind: answer === "swap" ? "swapped" : "disliked", ...said }], by, ch);
       return proposeRule(tx, [placed.dish], by, ch);
     });
     // The dish they asked to change never comes back on that meal (W3: Monday's paneer bhurji re-planned to itself).
-    const r = again ? await replan(d, [{ date, slot: day.slot }], { without: new Map([[slotDayKey(date, day.slot), [placed.dish]]]) }) : { replanned: [] };
+    const r = again ? await replan(d, [{ date, slot: day.slot }], { scope: { kind: "meal", why: `${dishName} answered ${answer}` }, without: new Map([[slotDayKey(date, day.slot), [placed.dish]]]) }) : { replanned: [] };
     const outcome = answer === "ok" ? "accepted" : answer === "swap" ? "swapped" : "disliked";
     return { body: { ok: true, dish: dishName, outcome, library: listLibrary(db, { names: [dishName] }), ...r, ...proposal } };
   }

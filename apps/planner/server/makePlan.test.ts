@@ -4,6 +4,7 @@
 // only where nothing else knows it, allergies read carefully, each day's ingredients, the save and the message. The fake
 // answers by the call's purpose.
 import { describe, it, expect } from "bun:test";
+import { scopeOf, type Scope } from "./route/scope";
 import { readFileSync } from "fs";
 import { join } from "path";
 import { boot } from "./testkit";
@@ -14,7 +15,9 @@ import { migrateMeaning } from "./migrateMeaning";
 import { coveredByWeek, EVENTS_SYSTEM, lunchSaid, platformPeers, readHousehold, withLunchSaid, type CalendarEvent } from "./planDays";
 import type { MealKind, MealTemplate } from "./kinds";
 import type { ModelRequest, ModelResult } from "./model";
-import { addRule, commit, getLibraryDish, listRules, listSlotDays, saveSlotDay, upsertLibrary, upsertSlot, type LibraryInput, type Rule, type RuleInput, type SlotInput } from "./slotStore";
+import { addRule, commit, getLibraryDish, listRules, listSlotDays, upsertLibrary, upsertSlot, type LibraryInput, type Rule, type RuleInput, type SlotInput } from "./slotStore";
+import { fixtureWrite } from "./route/savePoint";
+const { saveSlotDay } = fixtureWrite;
 import { DELIVER_PROMPT, FESTIVAL_PROMPT } from "./routines/weekly-plan";
 import { CATALOG_READ } from "./fillWeek";
 import { factsOf, type Week } from "./planChecks";
@@ -82,9 +85,9 @@ async function home(o: { people?: [string, string][]; slots?: SlotInput[]; lib?:
     for (const h of o.history ?? []) saveSlotDay(tx, { date: h.date, slot: h.slot, status: h.status, dishes: h.dishes.map((dish) => ({ dish })) }, "app", ch);
   });
   const plan = (model: (r: ModelRequest) => Promise<ModelResult>, x: { household?: unknown; peers?: any; log?: (l: string) => void; suggest_new?: boolean;
-    only?: { date: string; slot: string }[] } = {}) =>
+    scope?: Scope } = {}) =>
     makePlan({ db: k.kit.db, emit: k.kit.emitChange, model, weekStart: MON, today: TODAY, basePath: "/a/t", log: x.log ?? quiet, household: x.household, peers: x.peers,
-      sqlite: k.kit.sqlite, suggest_new: x.suggest_new, only: x.only });
+      sqlite: k.kit.sqlite, suggest_new: x.suggest_new, scope: x.scope });
   const week = () => listSlotDays(k.kit.db, { from: MON, to: WEEK[6] });
   const at = (date: string, slot: string) => week().find((d) => d.date === date && d.slot === slot);
   const dishesAt = (date: string, slot: string) => at(date, slot)?.dishes.map((d) => d.dish) ?? [];
@@ -675,7 +678,7 @@ describe("make_plan: a change asks its unknowns right away (Task 10b)", () => {
   it("a change that places an unread dish asks about it in its reply", async () => {
     const k = await planned([NO_EGG]);
     unreadDinner(k, "Bhindi masala");
-    const r = await k.plan(fakeModel().model, { only: [{ date: TUE, slot: "Dinner" }] });
+    const r = await k.plan(fakeModel().model, { scope: scopeOf("meal", [{ date: TUE, slot: "Dinner" }], "a test change") });
     if (!r.ok) throw new Error(r.say);
     expect(k.dishesAt(TUE, "Dinner")).toContain("Bhindi masala");
     // Only the slot-days this change re-planned: not the week's Kadhi, already asked.
@@ -688,14 +691,14 @@ describe("make_plan: a change asks its unknowns right away (Task 10b)", () => {
   it("an allergy unknown from a change is named first", async () => {
     const k = await planned([NO_EGG, PEANUT]);
     unreadDinner(k, "Bhindi masala");
-    const r = await k.plan(fakeModel().model, { only: [{ date: TUE, slot: "Dinner" }] });
+    const r = await k.plan(fakeModel().model, { scope: scopeOf("meal", [{ date: TUE, slot: "Dinner" }], "a test change") });
     if (!r.ok) throw new Error(r.say);
     expect(r.asked).toEqual(["Is the Bhindi masala OK for Agastya, no peanut and is the Bhindi masala OK for Gowri Shankar, no egg?"]);
   });
 
   it("a change with no unknowns asks nothing", async () => {
     const k = await planned([NO_EGG]);
-    const r = await k.plan(fakeModel().model, { only: [{ date: TUE, slot: "Dinner" }] });
+    const r = await k.plan(fakeModel().model, { scope: scopeOf("meal", [{ date: TUE, slot: "Dinner" }], "a test change") });
     if (!r.ok) throw new Error(r.say);
     expect(r.asked).toBeUndefined();
     expect(r.message).not.toContain("OK for");

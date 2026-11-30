@@ -14,7 +14,8 @@ import type { Hono } from "hono";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { item_events, items, order_lines, orders, slot_dishes } from "./db/schema";
 import { APP_NAMES, CART_SYNC, ESTIMATE, type GroceryApp } from "./db/constants";
-import { listLibrary, listSlotDays, listSlots, updateSlotDish, type LibraryDish } from "./slotStore";
+import { listLibrary, listSlotDays, listSlots, type LibraryDish } from "./slotStore";
+import { markFeedback } from "./route/savePoint";
 import { dishKey } from "./dishText";
 import { prepOf, type Prep } from "./kinds";
 import { addDays, mondayOf, todayStr, weekdayLong } from "./dates";
@@ -134,7 +135,7 @@ export function feedbackAsks(tx: Db, yesterday: string, by: string, changes: Cha
     if (!row?.untried || row.disliked) continue;
     out.push({ date: x.date, slot: x.slot, dish: x.dish, from: x.from, ...(x.date !== yesterday ? { day: weekdayLong(x.date) } : {}) });
     const asked = tx.select({ v: slot_dishes.feedback_asked }).from(slot_dishes).where(eq(slot_dishes.id, x.id)).get()?.v ?? 0;
-    if (!asked) updateSlotDish(tx, x.id, { feedback_asked: true }, by, changes);
+    if (!asked) markFeedback(tx, x.id, 1, by, changes);
   }
   // Most recent last in the message reads oddly: in plan order (oldest first).
   return out.reverse();

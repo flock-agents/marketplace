@@ -5,7 +5,9 @@
 // sabzi most days, rice once a week. RUN_PLAN is the plan that run saved (Sunday 29 Nov to Saturday 5 Dec).
 import { getHouse, type Db, type Emit } from "../family";
 import type { MealTemplate } from "../kinds";
-import { addRule, commit, saveSlotDay, upsertLibrary, upsertSlot } from "../slotStore";
+import { addRule, commit, upsertLibrary, upsertSlot } from "../slotStore";
+import { fixtureWrite } from "../route/savePoint";
+const { saveSlotDay } = fixtureWrite;
 import { saveCook, savePerson, saveProfile, saveStay } from "../profiles";
 
 export const X_FROM = "2026-11-29", X_TO = "2026-12-05";

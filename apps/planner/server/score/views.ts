@@ -242,7 +242,10 @@ function markFoods(w: Week, views: MealView[], past: PastMeal[], capped: Readonl
   return views.map((v) => {
     const near = views.filter((o) => o !== v && (o.date === v.date || o.date === addDays(v.date, -1) || o.date === addDays(v.date, 1))).flatMap((o) => of.get(o)!);
     const week = of.get(v)!.filter((f) => capped.has(f)).map((food) => ({ food, days: daysOf(food, v.date) }));
-    return { ...v, foodRepeats: of.get(v)!.filter((f) => near.includes(f)), foodsOverWeek: week.filter((x) => x.days > foodDays(x.food)).map((x) => ({ ...x, most: foodDays(x.food) })) };
+    // The same day: the main foods of the dishes that are no staple (rice or bread at two meals is a usual day).
+    const mains = (o: MealView) => foods(o.slot, o.dishes.map((d) => d.name).filter((n) => !catalogKind(placeOfDish(w, o.slot, n).kind ?? "")?.staple));
+    const today = views.filter((o) => o !== v && o.date === v.date).flatMap(mains);
+    return { ...v, foodRepeats: of.get(v)!.filter((f) => near.includes(f)), foodToday: mains(v).filter((f) => today.includes(f)), foodsOverWeek: week.filter((x) => x.days > foodDays(x.food)).map((x) => ({ ...x, most: foodDays(x.food) })) };
   });
 }
 

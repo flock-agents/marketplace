@@ -49,6 +49,7 @@ export type MealView = { /** A template weighed before it is filled (score/choos
   /** This meal's own plates as the family has them (its templates' kinds), the full plate's measure before the cuisine's usual
    *  one (round 12: a chapati-dal dinner measured against a south lunch's rice, rice curry and sabzi). */ ways?: string[][];
   /** The main foods of its dishes (mainFoods) had at another meal that day or the day before: potato twice in a day. */ foodRepeats?: string[];
+  /** Those had at another meal the same day. */ foodToday?: string[];
   /** Its protein foods the week keeps to a few days (mainFoods cappedFoods: egg, paneer) had on more of the 7 days to this one,
    *  and on how many (`most`: its source's days). */ foodsOverWeek?: { food: string; days: number; most?: number }[];
   /** The house's everyday foods that hold at this meal (REGULARS: dal at a lunch or dinner, eggs where everyone there may have
@@ -66,4 +67,5 @@ export type GateResult = { gate: "critical" | "full_plate" | "ease_cutoff" | "re
 export type MealScore = { date: string; slot: string; gates: GateResult[]; valid: boolean;
   scores: { household: number; people: number; variety: number; ease: number; person: Record<string, number> };
   /** The weights used for this meal (busy meals shift People to Ease; the variety place scales Variety), percent. */ weights: Record<PartName, number>;
-  overall: number; reasons: string[] };
+  overall: number; reasons: string[];
+  /** A dish or main food had at another meal the same day (bhindi at lunch and dinner): sent to repair, never a gate. */ sameDay?: string[] };

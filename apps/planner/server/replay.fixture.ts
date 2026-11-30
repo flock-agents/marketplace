@@ -38,6 +38,7 @@ export function replayModel(reads: LoggedRead[], feedback: Record<string, unknow
     if (p.includes("plan feedback")) return ok({ items: feedback[user.said] ?? [] });
     if (p.includes("how dishes are made")) return ok(fakeBlocks(user));
     if (p.includes("how often habits come")) return ok(fakeHabits(user));
+    if (p.includes("how often dishes come")) return ok(fakeDishFrequencies(user));
     if (p.includes("cooking time per visit")) return ok(fakeVisits(user));
     if (p.includes("carefully")) return ok({ dishes: (user.dishes ?? []).map((d: string) => ({ dish: d, has: [] })) });
     if (p.includes("contain")) return ok(Object.fromEntries((user.dishes ?? []).map((d: string) => [d, Object.fromEntries((user.tags ?? []).map((t: string) => [t, false]))])));
@@ -73,11 +74,17 @@ export function fakeVisits(user: { visits?: { key: string; meals: { dishes: { na
     return { key: v.key, minutes: Math.max(20, Math.round((sum * 2) / 3)), why: "rice and dal in the cooker while the sabzi cooks" }; }) };
 }
 
-/** The fake judgement of a habit (test data): a habit said for now and then comes once or twice a week, at dinner when it was
- *  said there, and a rice dish stands in for the plain rice. */
+/** The fake judgement of a family dish's frequency (test data): a count said ("2/week") is that many; else twice a week; at the
+ *  meals it is in. */
+export function fakeDishFrequencies(user: { dishes?: { dish: string; at: string[]; how_often: string | null }[] }): { dishes: unknown[] } {
+  return { dishes: (user.dishes ?? []).map((d) => ({ dish: d.dish, times_per_week: Number(/^(\d)\/week/.exec(d.how_often ?? "")?.[1] ?? 2), meals: d.at, why: "as they said" })) };
+}
+
+/** The fake judgement of a habit (test data): said as usual, most days; else once or twice a week, at dinner when it was said
+ *  there. */
 export function fakeHabits(user: { habits?: { key: string; meals_said: string[]; dishes: string[] }[] }): { habits: unknown[] } {
   return { habits: (user.habits ?? []).map((h) => ({ key: h.key, times_per_week: (h as { words?: string[] }).words?.some((w) => /usually|mostly/i.test(w)) ? 6 : 1.5, meals: h.meals_said.some((m) => /dinner/i.test(m)) ? h.meals_said.filter((m) => /dinner/i.test(m)) : h.meals_said.slice(0, 1),
-    why: "now and then", covers: h.dishes.some((d) => /rice/i.test(d)) ? ["Rice"] : [] })) };
+    why: "now and then" })) };
 }
 
 /** The update op's body for a logged read's family lines, as the Butler sends a message. */

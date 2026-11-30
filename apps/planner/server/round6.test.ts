@@ -33,7 +33,7 @@ async function withStay(read: (u: any) => unknown) {
   });
   const who = (date: string) => (date >= "2026-12-04" ? ["Yogesh", "Kritika", "Evani", "Parents"] : ["Yogesh", "Kritika", "Evani"]);
   for (const date of ["2026-12-02", "2026-12-03", "2026-12-05"]) commit(k.kit.db, k.kit.emitChange, (tx, ch) => {
-    const { saveSlotDay } = require("./slotStore");
+    const { saveSlotDay } = require("./route/savePoint").fixtureWrite;
     saveSlotDay(tx, { date, slot: "Dinner", people: who(date), dishes: [{ dish: "Roti" }, { dish: "Toor dal" }] }, "app", ch);
   });
   return k;

@@ -4,7 +4,9 @@ import { describe, it, expect } from "bun:test";
 import { boot } from "./testkit";
 import { weekChunks } from "./planRange";
 import { joinPlanTexts, rangeTitle, SETUP_SWAP_LINE } from "./messages";
-import { commit, listSlotDays, saveSlotDay } from "./slotStore";
+import { commit, listSlotDays } from "./slotStore";
+import { fixtureWrite } from "./route/savePoint";
+const { saveSlotDay } = fixtureWrite;
 
 const SAT = "2026-11-28", SUN = "2026-11-29", MON = "2026-11-30";
 const now = () => new Date(2026, 10, 28, 11, 0);

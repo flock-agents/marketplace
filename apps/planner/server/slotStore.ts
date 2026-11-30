@@ -15,6 +15,7 @@ import { dishKey } from "./dishText";
 import { checkMealShape, prepOf, type MealTemplate } from "./kinds";
 import type { RuleTarget } from "./targets";
 import type { Db, Emit } from "./family";
+import { dropMealDays, renameMealDays, renameSeedDish } from "./route/savePoint";
 
 export type Change = Parameters<Emit>;
 
@@ -169,7 +170,7 @@ export function removeSlot(tx: Db, name: string, by: string, changes: Change[]):
 export function dropSlot(tx: Db, name: string, today: string, by: string, changes: Change[]): boolean {
   const had = getSlot(tx, name);
   if (!had || !removeSlot(tx, had.name, by, changes)) return false;
-  deleteSlotDays(tx, { from: today, to: "9999-12-31", slot: had.name }, by, changes);
+  dropMealDays(tx, had.name, today, by, changes);
   return true;
 }
 /** Two or more meals that are one ("you are repeating two lunch boxes… make one box for Leo"): one is kept, the others
@@ -225,18 +226,7 @@ export function renameSlot(tx: Db, from: string, to: string, by: string, changes
     tx.update(slots).set({ name, updated_at: now(), updated_by: by }).where(eq(slots.id, had.id)).run();
     changes.push(["slots", had.id, "update", by]);
   }
-  for (const d of tx.select().from(slot_days).where(sql`lower(${slot_days.slot}) = ${had.name.toLowerCase()}`).all()) {
-    const clash = !!target && d.date !== null && !!tx.select({ id: slot_days.id }).from(slot_days)
-      .where(and(eq(slot_days.date, d.date), sql`lower(${slot_days.slot}) = ${name.toLowerCase()}`)).get();
-    if (clash) {
-      replaceDishes(tx, d.id, [], by, changes);
-      tx.delete(slot_days).where(eq(slot_days.id, d.id)).run();
-      changes.push(["slot_days", d.id, "delete", by]);
-    } else {
-      tx.update(slot_days).set({ slot: name, updated_at: now(), updated_by: by }).where(eq(slot_days.id, d.id)).run();
-      changes.push(["slot_days", d.id, "update", by]);
-    }
-  }
+  renameMealDays(tx, had.name, name, by, changes);
   for (const d of listLibrary(tx, { slot: had.name })) {
     if (target && getLibraryDish(tx, d.name, name)) { tx.delete(library).where(eq(library.id, d.id)).run(); changes.push(["library", d.id, "delete", by]); }
     else { tx.update(library).set({ slot: name, updated_at: now(), updated_by: by }).where(eq(library.id, d.id)).run(); changes.push(["library", d.id, "update", by]); }
@@ -301,86 +291,14 @@ export function seedSlotDays(db: Db, slot?: string): SlotDay[] {
     .filter((r) => !slot || sameName(r.slot, slot));
   return slotDaysOf(db, rows);
 }
-/** Remove the setup's seed examples (no date), with their dishes; one slot's only when given. Answers how many went. */
-export function deleteSeedSlotDays(tx: Db, by: string, changes: Change[], slot?: string): number {
-  const gone = seedSlotDays(tx, slot);
-  for (const d of gone) {
-    replaceDishes(tx, d.id, [], by, changes);
-    tx.delete(slot_days).where(eq(slot_days.id, d.id)).run();
-    changes.push(["slot_days", d.id, "delete", by]);
-  }
-  return gone.length;
-}
 /** A slot's history (spec §2.2): its seed examples and its dated slot-days before `before`, of any status. */
 export function slotHistory(db: Db, slot: string, before: string): SlotDay[] {
   return [...seedSlotDays(db, slot), ...listSlotDays(db, { to: addDays(before, -1), slot })];
 }
 
-function replaceDishes(tx: Db, slotDayId: string, dishes: SlotDishInput[], by: string, changes: Change[]): void {
-  for (const d of tx.select({ id: slot_dishes.id }).from(slot_dishes).where(eq(slot_dishes.slot_day_id, slotDayId)).all()) {
-    for (const i of tx.delete(ingredients).where(eq(ingredients.slot_dish_id, d.id)).returning().all()) changes.push(["dish_ingredients", i.id, "delete", by]);
-    tx.delete(slot_dishes).where(eq(slot_dishes.id, d.id)).run();
-    changes.push(["slot_dishes", d.id, "delete", by]);
-  }
-  dishes.forEach((d, position) => {
-    const row = tx.insert(slot_dishes).values({ slot_day_id: slotDayId, position, dish: d.dish.trim(), new: bit(d.new) ?? 0, feedback_asked: bit(d.feedback_asked) ?? 0,
-      note: d.note ?? null, not_for: d.not_for?.length ? js(d.not_for) : null, for_people: d.for_people?.length ? js(d.for_people) : null, updated_by: by }).returning().get();
-    changes.push(["slot_dishes", row.id, "insert", by]);
-    setIngredients(tx, row.id, d.ingredients ?? [], by, changes);
-  });
-}
-/** A planned dish's ingredients, in place of the ones it had. */
-export function setIngredients(tx: Db, slotDishId: string, items: Ingredient[], by: string, changes: Change[]): void {
-  for (const i of tx.delete(ingredients).where(eq(ingredients.slot_dish_id, slotDishId)).returning().all()) changes.push(["dish_ingredients", i.id, "delete", by]);
-  for (const i of items) {
-    const row = tx.insert(ingredients).values({ slot_dish_id: slotDishId, item: i.item, amount: i.amount ?? null, unit: i.unit ?? null, updated_by: by }).returning().get();
-    changes.push(["dish_ingredients", row.id, "insert", by]);
-  }
-}
-/** Save a slot-day: the one at that date and slot changes (only the fields given), else a new one is made (`planned` unless
- *  given). A seed example (date null) is always a new row, `confirmed` unless given. `dishes` replace its dishes. */
-export function saveSlotDay(tx: Db, d: SlotDayInput, by: string, changes: Change[]): SlotDay {
-  const had = d.date === null ? null : tx.select().from(slot_days).where(and(eq(slot_days.date, d.date), sql`lower(${slot_days.slot}) = ${d.slot.trim().toLowerCase()}`)).get();
-  const set = given({ people: d.people && js(d.people), guests: d.guests && js(d.guests), occasion: d.occasion, new_dishes_allowed: d.new_dishes_allowed,
-    skip: d.skip, status: d.status, edited: bit(d.edited), note: d.note });
-  let id: string;
-  if (had) {
-    id = tx.update(slot_days).set({ ...set, updated_at: now(), updated_by: by }).where(eq(slot_days.id, had.id)).returning().get().id;
-    changes.push(["slot_days", id, "update", by]);
-  } else {
-    id = tx.insert(slot_days).values({ people: "[]", guests: "[]", ...set, status: d.status ?? (d.date === null ? "confirmed" : "planned"), date: d.date,
-      slot: d.slot.trim(), updated_by: by }).returning().get().id;
-    changes.push(["slot_days", id, "insert", by]);
-  }
-  if (d.dishes) replaceDishes(tx, id, d.dishes, by, changes);
-  return slotDayById(tx, id)!;
-}
-/** Remove slot-days with their dishes and ingredients: those dated `from`..`to`, all slots or one; `keepEdited` leaves the
- *  ones the family changed. Answers how many went. */
 /** How many weeks of planned days are kept: the plan learns from them; older ones go. */
 export const HISTORY_WEEKS = 26;
 /** The planned days older than HISTORY_WEEKS before today, removed with their dishes. Returns how many. */
-export function pruneHistory(tx: Db, today: string, changes: Change[]): number {
-  const d = new Date(`${today}T00:00:00`); d.setDate(d.getDate() - 7 * HISTORY_WEEKS - 1);
-  const before = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-  return deleteSlotDays(tx, { from: "0000-01-01", to: before }, "app", changes);
-}
-export function deleteSlotDays(tx: Db, q: { from: string; to: string; slot?: string; keepEdited?: boolean }, by: string, changes: Change[]): number {
-  const gone = listSlotDays(tx, q).filter((d) => !(q.keepEdited && d.edited));
-  for (const d of gone) {
-    replaceDishes(tx, d.id, [], by, changes);
-    tx.delete(slot_days).where(eq(slot_days.id, d.id)).run();
-    changes.push(["slot_days", d.id, "delete", by]);
-  }
-  return gone.length;
-}
-/** One placed dish changed: its note, `new`, `feedback_asked`. */
-export function updateSlotDish(tx: Db, id: string, set: { note?: string | null; new?: boolean; feedback_asked?: boolean }, by: string, changes: Change[]): void {
-  tx.update(slot_dishes).set({ ...given({ note: set.note, new: bit(set.new), feedback_asked: bit(set.feedback_asked) }), updated_at: now(), updated_by: by })
-    .where(eq(slot_dishes.id, id)).run();
-  changes.push(["slot_dishes", id, "update", by]);
-}
-
 // ── Library ──
 
 /** The library, by name; one slot's only, or only the rows of these dish names (any slot), when given. */
@@ -446,10 +364,7 @@ export function renameDish(tx: Db, name: string, slot: string, to: string, by: s
     tx.update(library).set({ name: to.trim(), key: dishKey(to), updated_at: now(), updated_by: by }).where(eq(library.id, had.id)).run();
     changes.push(["library", had.id, "update", by]);
   }
-  for (const d of seedSlotDays(tx, slot)) for (const x of d.dishes) if (dishKey(x.dish) === dishKey(name)) {
-    tx.update(slot_dishes).set({ dish: to.trim(), updated_at: now(), updated_by: by }).where(eq(slot_dishes.id, x.id)).run();
-    changes.push(["slot_dishes", x.id, "update", by]);
-  }
+  renameSeedDish(tx, slot, name, to, by, changes);
   return true;
 }
 

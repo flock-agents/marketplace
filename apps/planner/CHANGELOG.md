@@ -1,5 +1,33 @@
 # Changelog
 
+## 4.6.2
+
+- Every change to the plan goes through one check before it is saved: only the meals the change is about can change, every changed meal is in the reply, no one gets two plates, and the family's food rules hold on every plate.
+- A rule said for a group, like "no eggs when my parents are here", holds for the people in it.
+- How often a family dish comes is judged from the family's words, and a habit is counted once.
+
+## 4.6.2-exp.2
+
+- A food rule said about visitors as a group ("no eggs when my parents are here") holds for each of them by name once you
+  tell me who they are, on every plate at the table, someone's own dish too.
+
+## 4.6.2-exp.1
+
+- Experiment: every change to your plan now goes through one checked step before it is saved. A change you ask for changes
+  only the meals it is about, and every meal that changed is in the reply. Nothing is saved if a meal would break a food rule,
+  give someone the same dish twice, or be harder than usual without a note.
+- A small change to how a meal is plated no longer redoes other days' meals that still fit.
+- "Rajma chawal twice a week" said about a meal's plate now counts: the week has it about that often.
+- No dish twice in one day where the plan can change it; a dish someone can't have during a visit stays off their own plate too.
+
+## 4.6.1-exp.4
+
+- Experiment: how often you have a dish ("rajma chawal twice a week") is understood from your words and the week is planned
+  to it. Someone's own dish comes about as often as you said and at the meals it suits, beside the family's food, with no
+  extra rules of ours on top.
+- A plate you name with its rice ("rajma chawal") keeps one rice. Someone's own dish (two phulkas) stays on a meal you set by
+  hand. No "which day?" question about a change that was already made.
+
 ## 4.6.1
 
 - A change you ask for changes only that meal; anything else it makes worse is asked about, never changed quietly.

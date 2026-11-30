@@ -40,8 +40,9 @@ const lowOf = (m: MealScore, bar: (p: string) => number) => Object.entries(m.sco
 const failed = (m: MealScore) => m.gates.filter((g) => !g.ok && isHardGate(g)).length;
 /** Is the meal below its Ease bar (a bar, never a gate: it is repaired, and kept only said or asked). */
 export const belowEase = (m: Pick<MealScore, "gates">): boolean => m.gates.some((g) => g.gate === "ease_cutoff" && !g.ok);
-/** Does a meal pass: every hard gate, its Ease bar, everyone at or above their bar. */
-export const passes = (m: MealScore, bar: (p: string) => number): boolean => !failed(m) && !belowEase(m) && !lowOf(m, bar).length;
+/** Does a meal pass: every hard gate, its Ease bar, everyone at or above their bar, and no dish or main food the same day at
+ *  another meal (a repeat is repaired where the plan may change it; kept and logged where it cannot). */
+export const passes = (m: MealScore, bar: (p: string) => number): boolean => !failed(m) && !belowEase(m) && !lowOf(m, bar).length && !m.sameDay?.length;
 /** Is meal `a` better than `b` on its own: fewer failed gates, then the overall. (The loop judges by the week's overall.) */
 export const better = (a: MealScore, b: MealScore, _bar?: (p: string) => number): boolean => failed(a) < failed(b) || (failed(a) === failed(b) && a.overall > b.overall);
 const weekMean = (all: Map<string, MealScore>) => { const xs = [...all.values()].map((m) => m.overall); return xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : 0; };

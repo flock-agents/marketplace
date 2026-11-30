@@ -26,7 +26,9 @@ import { mountSetupStatusRoute } from "./setupStatus";
 import { mountChangeRoutes } from "./changes";
 import { mountUpdateRoutes } from "./update";
 import { mountScoreRoute } from "./score/scorePlan";
-import { commit, saveSlotDay, type SlotDay } from "./slotStore";
+import { commit, type SlotDay } from "./slotStore";
+import { fixtureWrite } from "./route/savePoint";
+const { saveSlotDay } = fixtureWrite;
 
 /** A slot-day as a test writes it: `ordered_in` is skip "ordered_in"; a dish's `portion_note` is its note. */
 export type TestMeal = { date: string; slot: string; ordered_in?: boolean; note?: string; status?: "planned" | "confirmed";
