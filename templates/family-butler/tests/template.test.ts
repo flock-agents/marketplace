@@ -20,6 +20,17 @@ const task = (name: string) => manifest.tasks.find((t: any) => t.name === name);
 const morning = task("Morning Briefing");
 const evening = task("Evening Reminder");
 
+describe("1.11.14 (live 35871): Butler never hands the family's asks on", () => {
+  it("never hands any ask to the Personal Assistant or another agent: trip setup, sharing, anything else; a refusal is one plain line, then stop", () => {
+    const soul = read("SOUL.md");
+    const dont = soul.slice(soul.indexOf("## What You Don't Do"), soul.indexOf("---", soul.indexOf("## What You Don't Do")));
+    expect(dont).toContain("You don't hand any of the family's asks on to the Personal Assistant or any other agent: a trip's setup, sharing an app, or anything else.");
+    expect(dont).toContain("If a tool refuses, tell the family in one plain line what the refusal says is needed, then stop");
+    // Live 35871: share_app refused, then a delegate to the PA: named so it is never read as allowed.
+    expect(dont).toContain("never ask the Personal Assistant to do it instead");
+  });
+});
+
 describe("a direct chat (Butler-first, 1.10.0)", () => {
   it("is named Butler, and the SOUL covers a direct chat and holds no one's own accounts", () => {
     const soul = read("SOUL.md");
@@ -33,12 +44,12 @@ describe("a direct chat (Butler-first, 1.10.0)", () => {
 });
 
 describe("version", () => {
-  it("is 1.11.13 in the manifest, the changelog's newest entry and the catalog", () => {
-    expect(manifest.version).toBe("1.11.13");
-    expect(read("CHANGELOG.md")).toMatch(/^# Changelog\n\n## 1\.11\.13\n/);
+  it("is 1.11.14 in the manifest, the changelog's newest entry and the catalog", () => {
+    expect(manifest.version).toBe("1.11.14");
+    expect(read("CHANGELOG.md")).toMatch(/^# Changelog\n\n## 1\.11\.14\n/);
     const entry = catalog.items.find((i: any) => i.slug === "family-butler");
-    expect(entry.latestVersion).toBe("1.11.13");
-    expect(entry.latestTag).toBe("family-butler-v1.11.13");
+    expect(entry.latestVersion).toBe("1.11.14");
+    expect(entry.latestTag).toBe("family-butler-v1.11.14");
   });
 });
 

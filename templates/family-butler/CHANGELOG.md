@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.11.14
+
+- **Butler never hands the family's asks on** (live 35871: `share_app` was refused, then the share was delegated to the Personal Assistant, which asked the person all over again). No ask goes to the Personal Assistant or any other agent: a trip's setup, sharing an app, or anything else. When a tool refuses, Butler tells the family in one plain line what the refusal says is needed, then stops.
+
 ## 1.11.13
 
 - **A trip's setup end sends the intro in the family group too** (Flock 7a15ad144: a group's app link is absolute and unsigned, and opening it asks for sign-in with WhatsApp or reuses a session). Butler sends the app's `say`, then its `intro`, word for word, in the group or a DM alike, and the intro only once.
