@@ -88,12 +88,12 @@ describe("the manifest", () => {
   });
   // The Flock that has the per-trip copy and the group setup (new_copy, the setup in the group the Yes came from).
   const MIN_FLOCK = "0.25.0-beta.10";
-  it(`is one version everywhere: 0.8.5, needing Flock ${MIN_FLOCK}`, () => {
+  it(`is one version everywhere: 0.8.6, needing Flock ${MIN_FLOCK}`, () => {
     // The assembled copy the server tests run in holds only flock.app.json; in the package the other three are checked too.
     for (const f of ["flock.app.json", "flock.marketplace.json", "catalog.json", "CHANGELOG.md"]) {
       if (!existsSync(join(root, f))) { expect(f).not.toBe("flock.app.json"); continue; }
-      if (f === "CHANGELOG.md") { expect(readFileSync(join(root, f), "utf8")).toMatch(/^# Changelog\n\n## 0\.8\.5\n/); continue; }
-      expect([f, json(f).version, json(f).minFlockVersion ?? "0.25.0"]).toEqual([f, "0.8.5", MIN_FLOCK]);
+      if (f === "CHANGELOG.md") { expect(readFileSync(join(root, f), "utf8")).toMatch(/^# Changelog\n\n## 0\.8\.6\n/); continue; }
+      expect([f, json(f).version, json(f).minFlockVersion ?? "0.25.0"]).toEqual([f, "0.8.6", MIN_FLOCK]);
     }
   });
 });

@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.8.6
+
+- **A booked train keeps its departure time, and its arrival day when no time is known** (live run 3 on 35871).
+  - What happened: Butler sent each train with `depart_at` and a date-only `arrive_on`, because the event had no arrival time. Linking a booking to its leg set the leg's times only when both were timed, so both Varkala trains and Hyderabad's train back kept no times at all.
+  - With no arrival on the way out, Varkala's days ran from the route's planned 25 Dec (4 nights, counting the night train's night), so the PADDLE CULT stay booked 26–29 Dec read as a clash.
+  - Now the leg takes its departure time and the arrival day (date only). The stop's days follow them, and the stay is booked, not a clash, whichever was added first.
+  - A booking with no arrival day at all still leaves the leg as it was.
+
 ## 0.8.5
 
 - **Re-spacing keeps the leaving day's cut-off.** An idea the app pushes later on a stop's leaving day now ends no later than 2 hours before the departure. If it no longer fits, it moves to another day of the stop, or back to "Ideas not placed yet".

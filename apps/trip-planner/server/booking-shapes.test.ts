@@ -13,6 +13,7 @@ import * as schema from "./db/schema";
 import { SETTINGS, PRIVATE_TABLES, SERVER_COLUMNS } from "./db/constants";
 import { mountRoutes } from "./routes";
 import { agentOps } from "./agentOps";
+import { routeRoutes } from "./route/routes";
 
 const boot = async () => {
   const hono = new Hono();
@@ -22,7 +23,7 @@ const boot = async () => {
   const ops = agentOps(() => hono);
   const ctx = { platform: {} as any, agentId: "butler", pressToken: null } as any;
   const stay = () => kit.sqlite.query("SELECT title, place, day, end_day, time FROM stops WHERE kind = 'stay'").get() as any;
-  return { kit, ops, ctx, stay };
+  return { hono, kit, ops, ctx, stay };
 };
 const base = { kind: "stay", ref: "44907768926723363433", status: "booked", travellers: ["Shiva", "Ankita Mishra", "Agastya"], source: "email" };
 
@@ -60,5 +61,40 @@ describe("a journey's arrival: its day alone when the time is not known", () => 
       legs: [{ number: "06524", from: "Varkala", to: "Bengaluru", depart_at: "2026-12-29T15:49", arrive_at: "2026-12-30" }] }, t.ctx) as any;
     expect(r.ok).toBe(true);
     expect(t.kit.sqlite.query("SELECT day, time, end_day, end_time FROM stops WHERE kind = 'train'").get()).toEqual({ day: "2026-12-29", time: "15:49", end_day: "2026-12-30", end_time: null });
+  });
+});
+
+// Live run 3 on 35871 (0.8.5): Butler sent each train with its departure time and a date-only arrival (`arrive_on`), as the
+// event has no arrival time. The link set a leg's times only when both were known, so both Varkala legs kept no times; with no
+// arrival on the way out, Varkala's days ran from the route's planned 25 Dec (4 nights: the night train's night), and the
+// PADDLE CULT stay booked 26–29 Dec read as a clash.
+describe("a booked train keeps its departure time; its arrival is the day when no time is known", () => {
+  const train = (ref: string, from: string, to: string, depart_at: string, arrive_on: string, number?: string) =>
+    ({ kind: "train", provider: "IRCTC", ref, travellers: ["Shiva Shankar", "Ankita Mishra", "Agastya"], source: "email", legs: [{ ...(number && { number }), from, to, depart_at, arrive_on }] });
+  const varkala = async (stayFirst = false) => {
+    const t = await boot();
+    routeRoutes(t.hono, t.kit);
+    expect(await t.ops.set_route({ start: { place: "Bengaluru", date: "2026-12-25" }, stops: [{ place: "Varkala", nights: 4 }], end: { place: "Bengaluru", date: "2026-12-30" } } as any, t.ctx)).toMatchObject({ ok: true });
+    const stay = () => t.ops.add_booking({ kind: "stay", provider: "PADDLE CULT", ref: "44907768926723363433", travellers: ["Shiva Shankar"], source: "email",
+      stay: { name: "PADDLE CULT Varkala", check_in: "2026-12-26", check_out: "2026-12-29", check_in_time: "13:00" } }, t.ctx);
+    if (stayFirst) await stay();
+    await t.ops.add_booking(train("4560634299", "Bengaluru", "Varkala", "2026-12-25T22:00", "2026-12-26"), t.ctx);
+    if (!stayFirst) await stay();
+    await t.ops.add_booking(train("4702259554", "Varkala", "Bengaluru", "2026-12-29T15:49", "2026-12-30", "06524"), t.ctx);
+    const rows = t.kit.sqlite.query("SELECT type, status, depart_at, arrive_at FROM route_rows ORDER BY seq").all() as any[];
+    return { t, rows };
+  };
+  it("both Varkala trains keep their departure times and arrival days", async () => {
+    const { rows } = await varkala();
+    const legs = rows.filter((r) => r.type === "leg");
+    expect(legs.map((l) => [l.status, l.depart_at, l.arrive_at])).toEqual([["done", "2026-12-25T22:00", "2026-12-26"], ["done", "2026-12-29T15:49", "2026-12-30"]]);
+  });
+  it("the PADDLE CULT stay, booked 26–29 Dec between the trains, is booked, not a clash", async () => {
+    const { rows } = await varkala();
+    expect(rows.find((r) => r.type === "stop").status).toBe("done");
+  });
+  it("the stay booked first (a clash until the trains come) is booked once the trains fit it", async () => {
+    const { rows } = await varkala(true);
+    expect(rows.find((r) => r.type === "stop").status).toBe("done");
   });
 });

@@ -20,7 +20,7 @@ export const cancelledSay = (rows: Pick<RouteRow, "type">[]) =>
   rows.length > 1 ? "Cancelled. Legs are open again." : `Cancelled. ${rows[0]?.type === "stop" ? "Stay" : "Leg"} is open again.`;
 
 type Entry = typeof timeline.$inferSelect;
-type Part = { kind: "journey"; from: string; to: string; day: string; arrive: string; departAt: string | null; arriveAt: string | null; n: number }
+type Part = { kind: "journey"; from: string; to: string; day: string; arrive: string; departAt: string | null; arriveAt: string | null; arriveDay: string | null; n: number }
   | { kind: "stay"; place: string[]; from: string; to: string; n: number };
 
 const minutes = (e: Entry, end = false) => Date.parse(`${end ? e.end_day ?? e.day : e.day}T${(end ? e.end_time ?? e.time : e.time) ?? "00:00"}:00Z`) / 60000;
@@ -65,7 +65,9 @@ function partsOf(entries: Entry[], same: (a: string, b: string) => boolean): Par
     // Its times, for the leg it books: the stop after it starts the day it arrives (an overnight train), as with a chosen option.
     const at = (d: string, t: string | null | undefined) => (t ? `${d}T${t}` : null);
     return { kind: "journey", from: j[0].place!, to: last.to_place!, day: j[0].day, arrive: last.end_day ?? last.day,
-      departAt: at(j[0].day, j[0].time), arriveAt: at(last.end_day ?? last.day, last.end_day ? last.end_time : last.end_time ?? null), n };
+      departAt: at(j[0].day, j[0].time), arriveAt: at(last.end_day ?? last.day, last.end_day ? last.end_time : last.end_time ?? null),
+      // The arrival day as the booking says it (null when it gives none: never guessed from the departure).
+      arriveDay: last.end_day ?? (last.end_time ? last.day : null), n };
   });
   return [...stays, ...trips];
 }
@@ -170,9 +172,12 @@ export function linkBooking(kit: Kit, bookingId: string, by: string): { linked: 
   for (const [id, part] of placed) {
     const row = rows.find((r) => r.id === id)!;
     const held = heldOf(part);
-    // A booked leg takes the booking's times (both known), as a chosen option does: the stops' dates follow them.
-    const times = row.type === "leg" && part.kind === "journey" && part.departAt && part.arriveAt
-      && (row.depart_at !== part.departAt || row.arrive_at !== part.arriveAt) ? { depart_at: part.departAt, arrive_at: part.arriveAt } : {};
+    // A booked leg takes the booking's times, as a chosen option does: the stops' dates follow them. Its departure time always;
+    // its arrival with no time known is the arrival day alone (live run 3 on 35871: both Varkala trains came with a date-only
+    // arrival, kept no times at all, and the stay booked between them read as a clash).
+    const arriveAt = part.kind === "journey" ? part.arriveAt ?? part.arriveDay : null;
+    const times = row.type === "leg" && part.kind === "journey" && part.departAt && arriveAt
+      && (row.depart_at !== part.departAt || row.arrive_at !== arriveAt) ? { depart_at: part.departAt, arrive_at: arriveAt } : {};
     if (row.booking_id === bookingId) {
       if (row.held_dates !== held || Object.keys(times).length) writes.push({ row, patch: { held_dates: held, ...times, ...(row.status === "clash" && { status: "done" }) } });
       continue;
