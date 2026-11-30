@@ -35,10 +35,10 @@ export function isPrivateAddress(addr: string): boolean {
 
 /** The hostname's addresses (all of them). */
 export type Resolver = (host: string) => Promise<string[]>;
-const systemResolver: Resolver = async (host) => (await lookup(host, { all: true })).map((a) => a.address);
+export const systemResolver: Resolver = async (host) => (await lookup(host, { all: true })).map((a) => a.address);
 
 /** A host lookup that does not answer in time is given up: a slow resolver never holds a photo request open. */
-const LOOKUP_TIMEOUT_MS = 3000;
+export const LOOKUP_TIMEOUT_MS = 3000;
 
 /** An http(s) link that is not by name a local one, or null: never a file:, localhost or .local link. Its addresses are checked apart. */
 function httpUrl(raw: string): URL | null {
@@ -65,17 +65,51 @@ async function publicHost(u: URL, resolve: Resolver, timeoutMs: number): Promise
 }
 
 /** An http(s) link whose host is a public address (every address it resolves to), or null. */
-async function publicUrl(raw: string, resolve: Resolver, timeoutMs: number): Promise<URL | null> {
+export async function publicUrl(raw: string, resolve: Resolver, timeoutMs: number): Promise<URL | null> {
   const u = httpUrl(raw);
   return u && (await publicHost(u, resolve, timeoutMs)) ? u : null;
+}
+
+/** A Wikimedia file's width as the app asks for it: its originals run to many megabytes, over the cap. */
+const COMMONS_WIDTH = 960;
+/**
+ * A Wikimedia file link as one that loads: a file's page ("/wiki/File:X.jpg") is a web page, and "Special:FilePath/X.jpg"
+ * answers the original (live Bali run: the agent sent 8 such links, each 5 to 7 MB, so no thing to do had a photo). Both become
+ * the same file at COMMONS_WIDTH, which Wikimedia scales itself. A link that already says a width, and any other link, is as given.
+ */
+export function sizedCommons(u: URL): URL {
+  if (!/(^|\.)(wikimedia|wikipedia)\.org$/.test(u.hostname.toLowerCase())) return u;
+  const m = /^\/wiki\/(?:File:|Special:FilePath\/|Special:Redirect\/file\/)(.+)$/i.exec(u.pathname);
+  if (!m || u.searchParams.has("width")) return u;
+  return new URL(`https://${u.hostname}/wiki/Special:FilePath/${m[1]}?width=${COMMONS_WIDTH}`);
 }
 
 /** Raster types only: an SVG is a document that can run script in the app's origin. */
 const RASTER = new Set(["image/jpeg", "image/png", "image/webp", "image/gif", "image/avif"]);
 const MAX_HOPS = 3;
 
-/** The body, read as it arrives and given up at the limit (null) so a huge answer is never held whole. */
-async function readCapped(res: Response, max: number): Promise<Uint8Array | null> {
+/**
+ * One link fetched with its redirects followed by hand, each hop checked like the first link (a public host, every address of
+ * it); null when a hop is refused or there are too many. The first link is the caller's to check. Also used for a place's own
+ * page (page-photo.ts), which follows only https (`httpsOnly`).
+ */
+export async function fetchHops(u: URL, o: { fetch: typeof fetch; resolve: Resolver; lookupMs: number; signal: AbortSignal; accept: string; httpsOnly?: boolean }): Promise<{ res: Response; at: URL } | null> {
+  let at = u;
+  for (let hop = 0; ; hop++) {
+    const res = await o.fetch(at.href, { headers: { "User-Agent": PHOTO_USER_AGENT, Accept: o.accept }, signal: o.signal, redirect: "manual" });
+    const to = res.status >= 300 && res.status < 400 ? res.headers.get("location") : null;
+    if (!to) return { res, at };
+    await res.body?.cancel().catch(() => {});
+    let next: URL | null = null;
+    try { next = await publicUrl(new URL(to, at).href, o.resolve, o.lookupMs); } catch { next = null; }
+    if (!next || hop === MAX_HOPS || (o.httpsOnly && next.protocol !== "https:")) return null;
+    at = next;
+  }
+}
+
+/** The body, read as it arrives and given up at the limit (null) so a huge answer is never held whole; with `keep`, its first
+ *  `max` bytes are answered instead and the rest is never read. */
+export async function readCapped(res: Response, max: number, keep = false): Promise<Uint8Array | null> {
   if (!res.body) return null;
   const reader = res.body.getReader();
   const parts: Uint8Array[] = [];
@@ -83,8 +117,13 @@ async function readCapped(res: Response, max: number): Promise<Uint8Array | null
   for (;;) {
     const { done, value } = await reader.read();
     if (done) break;
+    if (total + value.length > max) {
+      await reader.cancel().catch(() => {});
+      if (!keep) return null;
+      parts.push(value.subarray(0, max - total)); total = max;
+      break;
+    }
     total += value.length;
-    if (total > max) { await reader.cancel().catch(() => {}); return null; }
     parts.push(value);
   }
   const out = new Uint8Array(total);
@@ -133,18 +172,9 @@ export function photoRoutes(hono: Hono<any>, opts: { dir: string; fetch?: typeof
         // A hung connection is given up (and remembered as a failure, so it is not tried in a loop). Redirects are followed by hand,
         // each hop checked like the first link.
         const signal = AbortSignal.timeout(opts.timeoutMs ?? TIMEOUT_MS);
-        let res: Response | null = null, at: URL | null = u;
-        for (let hop = 0; hop <= MAX_HOPS && at; hop++) {
-          res = await doFetch(at.href, { headers: { "User-Agent": PHOTO_USER_AGENT, Accept: "image/*" }, signal, redirect: "manual" });
-          const to = res.status >= 300 && res.status < 400 ? res.headers.get("location") : null;
-          if (!to) break;
-          await res.body?.cancel().catch(() => {});
-          let next: URL | null = null;
-          try { next = await publicUrl(new URL(to, at).href, resolve, lookupMs); } catch { next = null; }
-          if (!next || hop === MAX_HOPS) { await remember(failPath); return null; }
-          at = next;
-        }
-        if (!res) { await remember(failPath); return null; }
+        const got = await fetchHops(u, { fetch: doFetch, resolve, lookupMs, signal, accept: "image/*" });
+        if (!got) { await remember(failPath); return null; }
+        const res = got.res;
         const type = (res.headers.get("content-type") ?? "").split(";")[0].trim().toLowerCase();
         // Only a real raster image is served or kept: a 200 page from a portal or a proxy, or an SVG, is not a photo.
         if (res.status !== 200 || !RASTER.has(type) || Number(res.headers.get("content-length") ?? 0) > MAX_PHOTO_BYTES) { await res.body?.cancel().catch(() => {}); await remember(failPath); return null; }
@@ -169,7 +199,8 @@ export function photoRoutes(hono: Hono<any>, opts: { dir: string; fetch?: typeof
   };
 
   hono.get("/api/photo", async (c) => {
-    const u = httpUrl(c.req.query("u") ?? "");
+    const given = httpUrl(c.req.query("u") ?? "");
+    const u = given && sizedCommons(given);
     if (!u) return c.json({ ok: false, say: "No such photo." }, 400);
     // A photo already kept is served without looking its host up again; a new one only once its host is public.
     const found = (await cached(u)) ?? ((await publicHost(u, resolve, lookupMs)) ? await photo(u) : undefined);

@@ -3,7 +3,7 @@ import { ArrowRight, BedDouble, Building2, MapPin } from "lucide-react";
 
 import type { StatusWord } from "./route-model";
 export type { StatusWord };
-const STATUS_COLOR: Record<StatusWord, string> = { "to choose": "var(--risk)", "stay to choose": "var(--risk)", "to book": "var(--info)", booked: "var(--ok)", later: "var(--ink-3)", searching: "var(--info)", "staying with family": "var(--ink-3)" };
+const STATUS_COLOR: Record<StatusWord, string> = { "to choose": "var(--risk)", "stay to choose": "var(--risk)", "to book": "var(--info)", booked: "var(--ok)", later: "var(--ink-3)", searching: "var(--info)", "staying with family": "var(--ink-3)", "by road": "var(--ink-3)" };
 export const statusColor = (w: StatusWord): string => STATUS_COLOR[w];
 
 export function Status({ word, tone }: { word: StatusWord; tone?: "risk" | "ok" | "default" | "muted" }) {

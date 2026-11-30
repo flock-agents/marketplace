@@ -12,6 +12,7 @@ import { setAppRename } from "./trip-name";
 import { daysRoutes } from "./days/routes";
 import { setupRoutes } from "./setup/routes";
 import { mapRoutes } from "./map";
+import { compareRoutes } from "./compare";
 import { tileRoutes } from "./tiles";
 import { photoRoutes } from "./photos";
 import { operatorLogos } from "./operator-logos";
@@ -84,6 +85,8 @@ routeRoutes(flock.hono, kit, {
 // Booking changes from the family's email (Flock's receive call, booking_changed): cancellations, moves and new bookings, in code.
 receiveRoutes(flock.hono, kit, { intent: searchDeps.intent, push, say });
 daysRoutes(flock.hono, kit, { photos, intent: searchDeps.intent, geocode: searchDeps.geocode, push });
+// Compare stays: every stay option side by side, and the agent's stay-details job for their photos and reviews.
+compareRoutes(flock.hono, kit, { intent: searchDeps.intent, now: searchDeps.now, geocode: searchDeps.geocode });
 // The trip's own setup (agentInterface.setup): status, and the person's yes or skip.
 setupRoutes(flock.hono, kit, { model: searchDeps.model, now: searchDeps.now, basePath: flock.env.basePath });
 // Once on boot: the trip's calendar items as they are now (a new name since the last push, or this version's wording). Unchanged

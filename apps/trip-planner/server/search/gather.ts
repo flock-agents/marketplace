@@ -3,6 +3,7 @@
 // site jobs' batches and the agent's options from search alike. The run finishes when every site (and the search, when
 // it asked for one) said done, or the deadline passed.
 import { z } from "zod";
+import { route_rows } from "../db/schema";
 import { and, eq, inArray, lt } from "drizzle-orm";
 import type { Kit } from "@flock/app-kit";
 import { readBrief, briefForRow, missingForStay, missingForTravel } from "./brief";
@@ -108,7 +109,9 @@ function store(kit: K, existing: CandidateRow[], extra: Record<string, unknown>,
     kit.emitChange("candidates", row.id, "insert", by);
   }
   for (const r of update) {
-    kit.db.update(candidates).set({ ...cols(r), updated_at: now, updated_by: by } as any).where(eq(candidates.id, r.id!)).run();
+    // Found again for the row's dates as they are now: no longer one "found for the old dates" (the route was changed and
+    // the same flight came back; left stale, the leg said nothing fits).
+    kit.db.update(candidates).set({ ...cols(r), ...(extra.stale === false && { stale: false }), updated_at: now, updated_by: by } as any).where(eq(candidates.id, r.id!)).run();
     kit.emitChange("candidates", r.id!, "update", by);
   }
   // Several incoming items can fold into one new row: count each item once, as new or merged.
@@ -318,6 +321,40 @@ function offerSeller(raw: unknown, url: string): string {
 }
 
 /**
+ * A stay the family hearted for other dates, found again for the row's dates now: the same stay (kind and dedupe key, its
+ * name without filler words) keeps its heart and what was read of its listing, at the price just found. One not found again
+ * has no option for these dates, so it is not on the list (owner 2026-11-30: no availability, no heart).
+ */
+function carryHearts(kit: K, rowId: string, forDates: string, by: string): void {
+  // Hearted on this row for other dates, or on a row the route no longer has (a stop moved in the route is a new row; live Bali
+  // run, Ubud and Seminyak swapped). Never one hearted at another stop of the trip.
+  const live = new Set((kit.db.select({ id: route_rows.id }).from(route_rows).all() as { id: string }[]).map((r) => r.id));
+  const hearted = kit.db.select().from(candidates).where(and(eq(candidates.kind, "stay"), eq(candidates.state, "shortlisted"))).all() as any[];
+  const old = hearted.filter((h) => h.key && h.row_id && (h.row_id === rowId ? h.for_dates !== forDates : !live.has(h.row_id)));
+  if (!old.length) return;
+  const now = kit.db.select().from(candidates).where(and(eq(candidates.row_id, rowId), eq(candidates.for_dates, forDates))).all() as any[];
+  const empty = (v: unknown) => v == null || v === "" || v === "[]";
+  for (const h of old) {
+    // The stay as found for these dates, hearted again by hand or not: what was read of its listing comes along either way.
+    const c = now.find((x) => x.kind === h.kind && x.key === h.key && x.state !== "rejected");
+    if (!c) continue;
+    const patch: Record<string, unknown> = {};
+    if (c.state !== "shortlisted") patch.state = "shortlisted";
+    for (const col of ["room", "highlights", "location", "lat", "lng", "loc_approx", "rating", "rating_site", "reviews"]) if (empty(c[col]) && !empty(h[col])) patch[col] = h[col];
+    // The search's own few photos are joined with the listing's (the listing's first); reviews likewise.
+    const photos = unionPhotos(cleanPhotos(parse(h.photos, [])), cleanPhotos(parse(c.photos, [])));
+    if (photos.length > cleanPhotos(parse(c.photos, [])).length) patch.photos = JSON.stringify(photos);
+    const had = cleanReviews(parse(c.recent_reviews, [])), read = cleanReviews(parse(h.recent_reviews, []));
+    const reviews = [...read, ...had.filter((r) => !read.some((x) => x.text === r.text))];
+    if (reviews.length > had.length) patch.recent_reviews = JSON.stringify(reviews);
+    if (!Object.keys(patch).length) continue;
+    Object.assign(patch, { updated_at: new Date().toISOString(), updated_by: by });
+    kit.db.update(candidates).set(patch as any).where(eq(candidates.id, c.id)).run();
+    kit.emitChange("candidates", c.id, "update", by);
+  }
+}
+
+/**
  * Options the agent adds for one route row (route add_candidates): folded into the row's options for those dates by the
  * same dedupe a run uses, then, when they are for the row's current dates, filtered and ranked like a run's, scoped to the
  * row (the row's own place, dates and preferences over the trip brief). No look-closer job: options keep what they came with.
@@ -327,6 +364,7 @@ export async function addRowOptions(kit: K, deps: Pick<SearchDeps, "model">, inp
     .map((r) => ({ ...r, offers: parse(r.offers, []), photos: cleanPhotos(parse(r.photos, [])), recent_reviews: parse(r.recent_reviews, []), trip: parse(r.trip, null) } as CandidateRow));
   store(kit, existing, { row_id: input.row_id, for_dates: input.for_dates, stale: input.stale }, input.items, by);
   if (input.stale) return;
+  carryHearts(kit, input.row_id, input.for_dates, by);
   const b = briefForRow(kit as Pick<Kit, "db">, input.row_id);
   if (!b) return;
   const rows = (kit.db.select().from(candidates).where(and(eq(candidates.row_id, input.row_id), eq(candidates.for_dates, input.for_dates))).all() as any[])

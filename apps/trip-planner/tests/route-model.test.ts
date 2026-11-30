@@ -734,3 +734,14 @@ describe("a train option's card (owner, live 35895)", () => {
     expect(c.leg.via).toBe("");
   });
 });
+
+describe("a leg by road (0.10.3: two stops one airport serves, live Bali run)", () => {
+  const row = (o: Partial<ViewRow>): ViewRow => ({ id: "x", seq: 0, type: "leg", place: null, nights: null, depart_at: null, arrive_at: null, mode: null, status: "todo", chosen_id: null, booking_id: null, ...o } as ViewRow);
+  const rows = [row({ id: "a", type: "start", place: "Bengaluru" }), row({ id: "l1" }), row({ id: "u", type: "stop", place: "Ubud", nights: 3 }),
+    row({ id: "l2", mode: "drive" }), row({ id: "s", type: "stop", place: "Seminyak", nights: 4 })];
+  it("reads as by road with nothing to choose, and is never the next thing to do", () => {
+    const leg = timelineItems(rows, {}).find((i) => i.id === "l2")!;
+    expect(leg.card).toMatchObject({ title: "Ubud to Seminyak", subtitle: "By road: nothing to book", status: "by road", tone: "muted" });
+    expect(firstOpen(rows.filter((r) => r.id !== "l1"))).toBe("u");
+  });
+});

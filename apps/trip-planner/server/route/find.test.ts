@@ -35,7 +35,7 @@ const hotels = (b: any) => ({ options: [
   { name: `Palm Homestay ${b.location}`, rating_tier: "excellent", property_type: "vacation_rental", offers: [{ seller: "Airbnb", total_price: 18000, url: "https://airbnb.example/palm" }] },
 ] });
 
-type Opts = { search?: RouteDeps["search"] | null; household?: RouteDeps["household"]; memory?: RouteDeps["memory"]; pick?: "second-first" | "none" | "fail"; why?: (name: string) => string; dataDir?: string; dbFile?: string; hotels?: (b: any) => unknown };
+type Opts = { search?: RouteDeps["search"] | null; household?: RouteDeps["household"]; memory?: RouteDeps["memory"]; pick?: "second-first" | "none" | "fail"; why?: (name: string) => string; dataDir?: string; dbFile?: string; hotels?: (b: any) => unknown; geocode?: RouteDeps["geocode"] };
 
 const boot = async (o: Opts = {}) => {
   const hono = new Hono();
@@ -63,7 +63,7 @@ const boot = async (o: Opts = {}) => {
   };
   const deps: RouteDeps = {
     intent: async (name, payload) => { sent.push({ name, payload }); return { ok: true }; },
-    search, model,
+    search, model, ...(o.geocode && { geocode: o.geocode }),
     household: o.household ?? (async () => ({ ok: true, data: { household: { "household.people": [{ name: "Shiva", age: 40 }, { name: "Agastya", age: 6, secret: "x" }] } } })),
     memory: o.memory ?? (async () => ({ ok: true, data: { facts: ["The family loves beach stays with a pool"] } })),
   };
@@ -89,6 +89,150 @@ const trip = async (o: Opts = {}) => {
 };
 const cands = (t: { kit: any }, rowId: string) => (t.kit.sqlite.query("SELECT name, offers, why, rank, state FROM candidates WHERE row_id = ? AND state != 'dropped' ORDER BY rowid").all(rowId) as any[])
   .map((c) => ({ ...c, offers: JSON.parse(c.offers) }));
+
+/** Bali as the live run split it (2026-11-30): two stops, neither with an airport of its own. */
+const BALI_POINTS: Record<string, { lat: number; lng: number }> = { ubud: { lat: -8.517, lng: 115.255 }, seminyak: { lat: -8.69, lng: 115.167 }, hampi: { lat: 15.335, lng: 76.46 } };
+const bali = async (stops = [{ place: "Ubud", nights: 3 }, { place: "Seminyak", nights: 4 }]) => {
+  const t = await boot({ geocode: async (q) => BALI_POINTS[q.toLowerCase()] ?? null });
+  await t.ops.set_route({ start: { place: "Bengaluru", date: "2027-04-02" }, stops, end: { place: "Bengaluru", date: "2027-04-09" }, travellers: { adults: 2, children_ages: [6] } } as any, t.ctx);
+  await t.ops.set_brief({ travel_modes: ["flight"] }, t.ctx);
+  await t.settled();
+  const rows = (await t.route()).rows;
+  return { ...t, legs: rows.filter((r) => r.type === "leg") };
+};
+
+describe("a leg's airports", () => {
+  it("a stop with no airport of its own is flown to the airport that serves it (live: Bengaluru to Ubud was refused as bad_request)", async () => {
+    const t = await bali();
+    const r = await t.ops.find({ row_id: t.legs[0].id }, t.ctx) as any;
+    expect(r).toMatchObject({ ok: true, how: "search" });
+    await t.ops.find({ row_id: t.legs[2].id }, t.ctx);
+    await t.settled();
+    expect(t.searches.map((s) => [s.body.origins[0], s.body.destinations[0]])).toEqual([["BLR", "DPS"], ["DPS", "BLR"]]);
+    expect(t.sent).toEqual([]);
+  });
+  it("two stops one airport serves are a drive apart: no flight is searched and the leg has nothing to book", async () => {
+    const t = await bali();
+    const r = await t.ops.find({ row_id: t.legs[1].id }, t.ctx) as any;
+    await t.settled();
+    expect(r.ok).not.toBe(true);
+    expect(JSON.stringify(r)).toContain("Ubud and Seminyak share an airport, so this leg is by road: nothing to book.");
+    expect(t.searches).toEqual([]);
+    expect(t.sent).toEqual([]);
+    expect((await t.route()).rows.find((x) => x.id === t.legs[1].id)).toMatchObject({ mode: "drive", status: "todo" });
+  });
+  it("a leg the person said to fly is never turned into a drive", async () => {
+    const t = await bali();
+    t.set(t.legs[1].id, { mode: "fly" });
+    await t.ops.find({ row_id: t.legs[1].id }, t.ctx);
+    await t.settled();
+    expect((await t.route()).rows.find((x) => x.id === t.legs[1].id)!.mode).toBe("fly");
+  });
+  it("a place with no airport the app knows goes to the agent's job, never to a flight search that is refused", async () => {
+    const t = await bali([{ place: "Hampi", nights: 7 }]);
+    const r = await t.ops.find({ row_id: t.legs[0].id }, t.ctx) as any;
+    await t.settled();
+    expect(r).toMatchObject({ ok: true, how: "job" });
+    expect(t.searches).toEqual([]);
+    expect(t.sent.map((s) => s.name)).toEqual(["find-options"]);
+    expect(t.sent[0].payload).toMatchObject({ from: "Bengaluru", to: "Hampi" });
+  });
+});
+
+describe("a hearted stay when the dates move (owner 2026-11-30)", () => {
+  const later = { ...EUROPE, start: { place: "Bengaluru", date: "2026-10-29" }, end: { place: "Bengaluru", date: "2026-11-03" }, travellers: { adults: 2, children_ages: [6] } };
+  const run = async (hotelsFor: (b: any) => unknown) => {
+    const t = await trip({ hotels: hotelsFor });
+    const goa = t.stays[0];
+    await t.ops.find({ row_id: goa.id }, t.ctx);
+    await t.settled();
+    t.kit.sqlite.run("UPDATE candidates SET state = 'shortlisted', room = 'Deluxe sea view', photos = ? WHERE row_id = ? AND name LIKE 'Sea View%'", [JSON.stringify(["https://img.example/1.jpg", "https://img.example/2.jpg"]), goa.id]);
+    await t.ops.set_route(later as any, t.ctx);
+    await t.settled();
+    await t.ops.find({ row_id: goa.id }, t.ctx);
+    await t.settled();
+    const fresh = (await t.route()).options[goa.id].filter((o) => !o.stale) as any[];
+    return { t, goa, fresh };
+  };
+  it("found again for the new dates: it keeps its heart and what was read of its listing, at the new price", async () => {
+    const { t, goa, fresh } = await run((b) => ({ options: [
+      { name: `Sea View ${b.location}`, property_type: "hotel", offers: [{ seller: "Booking.com", total_price: b.check_in_date === "2026-10-28" ? 30000 : 33000, url: "https://booking.example/sea" }] },
+      { name: `Palm Homestay ${b.location}`, property_type: "vacation_rental", offers: [{ seller: "Airbnb", total_price: 18000, url: "https://airbnb.example/palm" }] },
+    ] }));
+    expect(fresh.map((o) => [o.name, !!o.saved, o.offers[0].price_total]).sort()).toEqual([["Palm Homestay Goa", false, 18000], ["Sea View Goa", true, 33000]]);
+    const now = t.kit.sqlite.query("SELECT room, photos FROM candidates WHERE row_id = ? AND stale = 0 AND name LIKE 'Sea View%'").get(goa.id) as any;
+    expect(now.room).toBe("Deluxe sea view");
+    expect(JSON.parse(now.photos)).toEqual(["https://img.example/1.jpg", "https://img.example/2.jpg"]);
+  });
+  it("the stop was moved in the route and is a new row: a stay hearted on the row it replaced keeps its heart (live Bali run: Ubud and Seminyak swapped)", async () => {
+    const t = await trip();
+    const goa = t.stays[0];
+    await t.ops.find({ row_id: goa.id }, t.ctx);
+    await t.settled();
+    // As a reorder leaves it: the old stop's row is gone, its options still name it; the stop is a row with nothing found yet.
+    t.kit.sqlite.run("UPDATE candidates SET state = 'shortlisted' WHERE row_id = ? AND name LIKE 'Sea View%'", [goa.id]);
+    t.kit.sqlite.run("UPDATE candidates SET row_id = 'row-that-is-gone', for_dates = 'old' WHERE row_id = ?", [goa.id]);
+    t.set(goa.id, { status: "todo" });
+    await t.ops.find({ row_id: goa.id }, t.ctx);
+    await t.settled();
+    expect(((await t.route()).options[goa.id] as any[]).map((o) => [o.name, !!o.saved]).sort()).toEqual([["Palm Homestay Goa", false], ["Sea View Goa", true]]);
+  });
+  it("what was read of the listing comes along even when the stay found again already has a few photos, or was hearted again by hand (live: Villa Pacekan kept 5 of its 12 photos and lost its reviews)", async () => {
+    const t = await trip();
+    const goa = t.stays[0];
+    await t.ops.find({ row_id: goa.id }, t.ctx);
+    await t.settled();
+    const twelve = Array.from({ length: 12 }, (_, i) => `https://img.example/${i}.jpg`);
+    t.kit.sqlite.run("UPDATE candidates SET state = 'shortlisted', room = 'Two bedrooms', photos = ?, recent_reviews = ? WHERE row_id = ? AND name LIKE 'Sea View%'", [JSON.stringify(twelve), JSON.stringify([{ text: "Lovely pool." }]), goa.id]);
+    t.kit.sqlite.run("UPDATE candidates SET row_id = 'row-that-is-gone', for_dates = 'old' WHERE row_id = ?", [goa.id]);
+    t.set(goa.id, { status: "todo" });
+    await t.ops.find({ row_id: goa.id }, t.ctx);
+    await t.settled();
+    // Found again with two photos of its own, and hearted by hand before the next find.
+    t.kit.sqlite.run("UPDATE candidates SET state = 'shortlisted', room = NULL, recent_reviews = '[]', photos = ? WHERE row_id = ? AND name LIKE 'Sea View%'", [JSON.stringify(["https://img.example/0.jpg", "https://img.example/new.jpg"]), goa.id]);
+    await t.ops.find({ row_id: goa.id }, t.ctx);
+    await t.settled();
+    const now = t.kit.sqlite.query("SELECT state, room, photos, recent_reviews FROM candidates WHERE row_id = ? AND name LIKE 'Sea View%'").get(goa.id) as any;
+    expect(now).toMatchObject({ state: "shortlisted", room: "Two bedrooms" });
+    // The listing's twelve, first: a stay keeps at most 12 photos.
+    expect(JSON.parse(now.photos)).toEqual(twelve);
+    expect(JSON.parse(now.recent_reviews)).toEqual([{ text: "Lovely pool." }]);
+  });
+  it("a stay hearted at another stop of the trip is not this stop's", async () => {
+    const t = await trip();
+    const [goa, kochi] = t.stays;
+    await t.ops.find({ row_id: goa.id }, t.ctx);
+    await t.settled();
+    t.kit.sqlite.run("UPDATE candidates SET state = 'shortlisted', key = 'sea view kochi' WHERE row_id = ? AND name LIKE 'Sea View%'", [goa.id]);
+    await t.ops.find({ row_id: kochi.id }, t.ctx);
+    await t.settled();
+    expect(((await t.route()).options[kochi.id] as any[]).some((o) => o.saved)).toBe(false);
+  });
+  it("not found for the new dates: it is not on the list any more", async () => {
+    const { fresh } = await run((b) => ({ options: [
+      ...(b.check_in_date === "2026-10-28" ? [{ name: `Sea View ${b.location}`, property_type: "hotel", offers: [{ seller: "Booking.com", total_price: 30000, url: "https://booking.example/sea" }] }] : []),
+      { name: `Palm Homestay ${b.location}`, property_type: "vacation_rental", offers: [{ seller: "Airbnb", total_price: 18000, url: "https://airbnb.example/palm" }] },
+    ] }));
+    expect(fresh.map((o) => [o.name, !!o.saved])).toEqual([["Palm Homestay Goa", false]]);
+  });
+});
+
+describe("options found again", () => {
+  it("an option set aside as found for the old route, found again for the row's dates, shows again (live Bali run: the same 17 flights came back and the leg said nothing fits)", async () => {
+    const t = await trip();
+    const leg = t.legs[0];
+    t.set(leg.id, { mode: "fly" });
+    await t.ops.find({ row_id: leg.id }, t.ctx);
+    await t.settled();
+    t.kit.sqlite.run("UPDATE candidates SET stale = 1 WHERE row_id = ?", [leg.id]);
+    expect((await t.route()).options[leg.id].every((o) => o.stale)).toBe(true);
+    await t.ops.find({ row_id: leg.id }, t.ctx);
+    await t.settled();
+    const r = await t.route();
+    expect(r.options[leg.id].map((o) => [o.name, o.stale])).toEqual([["IndiGo 6E 101", false], ["Air India AI 505", false]]);
+    expect(r.rows.find((x) => x.id === leg.id)).toMatchObject({ status: "options", none_found: null });
+  });
+});
 
 describe("find for one row", () => {
   it("a flight leg: the flights search between the airports, then ranked cards, prices from the search only", async () => {

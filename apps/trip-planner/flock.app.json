@@ -4,7 +4,7 @@
   "usage": "template",
   "icon": "icon.svg",
   "description": "One trip, planned as a route: places and the ways between them, stays and things to do day by day, with the bookings behind them. Opens with a Europe route as a sample: give samples for any other trip.",
-  "version": "0.9.4",
+  "version": "0.10.7",
   "minFlockVersion": "0.25.0-beta.10",
   "type": "fullstack",
   "access": "private",
@@ -28,7 +28,7 @@
     }
   },
   "assemble": true,
-  "pages": ["route", "days", "bookings"],
+  "pages": ["route", "stays", "days", "bookings"],
   "tables": ["stops", "activities"],
   "privateTables": ["bookings", "places", "status_checks", "brief", "search_runs", "candidates", "rejections", "route_rows", "change_log", "calendar_pushes", "setup_items"],
   "objects": ["plane"],
@@ -40,7 +40,9 @@
     "nav.bookings": "Bookings",
     "title.route": "Route",
     "title.days": "Places & days",
-    "title.bookings": "Bookings"
+    "title.bookings": "Bookings",
+    "nav.stays": "Stays",
+    "title.stays": "Stays"
   },
   "settings": [
     { "key": "destination", "type": "string", "scope": "owner", "learnable": true, "default": "", "label": "Main town of the trip, used when a place cannot be found" },
@@ -78,7 +80,7 @@
       {
         "name": "suggest-activities",
         "description": "Suggest things to do for the trip and send them to the app, which puts them in the days.",
-        "instructions": "Suggest up to 8 things to do for the trip in the payload that fit this family (kids' ages, elders, diet from what you know). To find them you may use Flock's search tool: kind places (query such as tourist attractions, viewpoints, waterfalls or parks, location the trip's place) and kind web for current guides, opening hours and recent reviews. Skip anything already approved or rejected. Send them with suggest_activities: name, place (town or address), one line why, a photo link for each idea (https), and best_time: when it is best (sunset for a sunset point, evening for a show, morning for a hot walk, any when it does not matter). Message nobody."
+        "instructions": "Suggest up to 8 things to do for the trip in the payload that fit this family (kids' ages, elders, diet from what you know). To find them you may use Flock's search tool: kind places (query such as tourist attractions, viewpoints, waterfalls or parks, location the trip's place) and kind web for current guides, opening hours and recent reviews. Skip anything already approved or rejected. Send them with suggest_activities: name, place (town or address), one line why, a photo link for each idea (https), taken from the place's search result or the page you read about it, the address exactly as the page gives it (the image's whole src, with everything after \"?\"; never one made up, or one whose size you changed by hand; leave photo out when you have none, and the app looks for one itself), and best_time: when it is best (sunset for a sunset point, evening for a show, morning for a hot walk, any when it does not matter). Message nobody."
       },
       {
         "name": "run-search",
@@ -124,6 +126,11 @@
         "name": "fit-in",
         "description": "Fit one activity into a day of the trip.",
         "instructions": "Find a time on day for activity_id that fits around what is booked and planned that day, and tell the person in one line when it goes. Ask before moving anything booked."
+      },
+      {
+        "name": "stay-details",
+        "description": "Read each stay option's listing page for the Stays page: room photos, rating, reviews, the room, what it offers and where it is on the map.",
+        "instructions": "Open each listing in the payload's items in your own browser (its url; the signed-in account if there is one) for the payload's dates. The payload's want says what to read: [\"location\"] is where each listing is and nothing else; otherwise read it all. Where it is: the listing's coordinates (lat, lng) when the page gives them (Booking.com: the hotel's map, its data-atlas-latlng or the map link's center/ll; Airbnb: the location map's center, which Airbnb shows only roughly), and location: the area or address as the page writes it (\"Vythiri, Wayanad, Kerala\"); never guess coordinates, send location alone when the page gives no numbers and the app places it on the area. In full, also read: the rating with the scale the site uses (Airbnb /5, Booking.com /10) and the review count; up to 5 recent guest reviews with their dates, as written (shorten a long one, never reword it); up to 12 photo links, each address exactly as the page gives it (the image's whole src, with everything after \"?\"; never change the size in an address or build one yourself: a Booking.com photo with its address changed does not load), the rooms and bathroom first, then the view and the property; the room or unit the page offers for these dates in a few words (\"Tree hut, 1 king bed, sleeps 3\"); up to 8 highlights the page lists that matter to a family (pool, breakfast included, kid-friendly, parking, AC, view); and the cancellation terms. Send them with add_stay_details {row_id, items: [{id, site, lat, lng, location, rating, rating_scale, reviews, recent_reviews: [{text, date}], photos: [links], room, highlights: [..], cancellation}], done}: row_id and each id exactly as the payload gives them, one call per listing or in batches, the last with done true. Never make up a rating, review, photo or coordinate: leave out what the page does not show. If a page blocks you, skip it. Do the reading yourself, in this turn: never hand it to another agent, and never start a second read of the same listings. Message nobody."
       }
     ],
     "instructions": "Trip Planner holds one trip: one app copy per trip. Name the trip like a person would, short and warm, 2–5 words, from the destination or region plus the season, occasion or feel (\"Eurotrip in summer\", \"Christmas in Varkala\", \"Kerala beach break\", \"Hyderabad for the weekend\"), never a list of places, no dates unless they help: set it with set_trip_name when the trip is first planned, and give the app the same name. A new trip (another place, or other dates) needs its own copy: make it with member_choose_help { app: \"trip-planner\", new_copy: true, name }, with name the trip's name, the way a person would name it (\"Christmas in Varkala\", \"Eurotrip in summer\", never just \"Trip Planner\" and never a list of places); when set_brief refuses with code OTHER_TRIP, do that and save the brief in the new copy. When the person shares a ticket, booking email, PDF, screenshot or a PNR for this trip, read it and call add_booking once per booking (look a PNR up on the airline or IRCTC site first). Never guess a time or reference: ask for what is missing. Send the person the app's said line word for word and nothing else. When the person asks to find stays, flights or trains, save what they said with set_brief, ask for anything in its missing list, then call find. Whenever the person changes dates, budget, who is travelling, flight or train, or booking sites, call set_brief first. When the person names a site to book on (any site, points portals such as HDFC SmartBuy too), add it to stay_sites or travel_sites with set_brief and search again: the app wakes a search-site job that opens it in your own browser; never tell the person to go and search it themselves. When you tell the family about train options, give each one's ticket availability per class and when it was checked (get_route's availability_line), never the times alone. For a leg or a stay on the trip, call find (ask = their words: \"cheaper\", \"near the beach\"): the app searches and ranks the options itself and they show on the trip. Never show the person options straight from the search tool or a website: it is for questions not about the trip's rows. Say where each fact came from (\"runs Fridays\" from a timetable, \"WL 22 on ConfirmTkt\") and never state a distance the data did not give: the only distances are the app's own (distance in the options operation, on the Options page). A watch wake names its own steps.",
@@ -146,7 +153,7 @@
       },
       {
         "name": "add_details",
-        "description": "From a look-closer job: send what a finalist's seller page says: {run_id, items: [{id, site, rating?, rating_scale? (5|10), reviews?, recent_reviews?[{text, date?}], photos?[] (https links, up to 12; old {url, room?} objects accepted), cancellation?}], done}. id is the payload's listing id; site is the seller whose page was read. done true on the last call. Returns {updated, skipped}."
+        "description": "From a look-closer job: send what a finalist's seller page says: {run_id, items: [{id, site, rating?, rating_scale? (5|10), reviews?, recent_reviews?[{text, date?}], photos?[] (https links, up to 12; old {url, room?} objects accepted), cancellation?}], done}. id is the payload's listing id; site is the seller whose page was read. done true on the last call. Returns {updated, skipped, photos_left_out, say?}: photo links that will not load are left out and `say` tells you why."
       },
       {
         "name": "options",
@@ -154,7 +161,7 @@
       },
       {
         "name": "suggest_activities",
-        "description": "Send things to do (from a suggest-activities, ideas or swap job, or when the person asks in the chat): {stop_id?, swap_for? (a swap job's activity_id), items: [{name, place?, why, photo?, duration_min?, opening?: {mon: [\"09:00\",\"17:00\"] | null, ...}, ticket?: \"none\"|\"timed\"|\"sells_out\", best_time?: \"morning\"|\"afternoon\"|\"evening\"|\"sunset\"|\"any\", offers?: [{seller, price}]}]}. best_time: say when it is best (sunset for a sunset point, evening for a show, morning for a hot walk, any when it does not matter); the app starts it then. offers = where each can be booked, cheapest first, price as the seller shows it (\"€36\"): send them when you found a seller, so the person can book from the app. The app places each one in a free slot of its stop: stop_id when given (the stop of an ideas or swap job), else the trip's only stop, the stop its place names, or the stop within 50 km; one it cannot place waits under \"Ideas not placed yet\" on Places & days, where the person can add it to a day. Opening, duration_min and ticket are facts you found, never guessed. Names already on the list are skipped. Returns {added, skipped, invalid, placed, unplaced, said}: tell the person the said line (how many were placed and where); they are drawn dashed in the days until the person keeps them."
+        "description": "Send things to do (from a suggest-activities, ideas or swap job, or when the person asks in the chat): {stop_id?, swap_for? (a swap job's activity_id), items: [{name, place? (its town or address: the app's own photo lookup is checked against it), why, photo? (an https link of this very place, from its search result or the page you read, exactly as the page gives it: the image's whole src with its query, never made up or resized by hand; left out, the app looks for one on Wikipedia and shows none when it is not sure), duration_min?, opening?: {mon: [\"09:00\",\"17:00\"] | null, ...}, ticket?: \"none\"|\"timed\"|\"sells_out\", best_time?: \"morning\"|\"afternoon\"|\"evening\"|\"sunset\"|\"any\", offers?: [{seller, price}]}]}. best_time: say when it is best (sunset for a sunset point, evening for a show, morning for a hot walk, any when it does not matter); the app starts it then. offers = where each can be booked, cheapest first, price as the seller shows it (\"€36\"): send them when you found a seller, so the person can book from the app. The app places each one in a free slot of its stop: stop_id when given (the stop of an ideas or swap job), else the trip's only stop, the stop its place names, or the stop within 50 km; one it cannot place waits under \"Ideas not placed yet\" on Places & days, where the person can add it to a day. Opening, duration_min and ticket are facts you found, never guessed. Names already on the list are skipped, but a photo sent with one fills its missing photo. Returns {added, skipped, invalid, placed, unplaced, said}: tell the person the said line (how many were placed and where); they are drawn dashed in the days until the person keeps them."
       },
       {
         "name": "set_route",
@@ -207,6 +214,14 @@
       {
         "name": "apply_setup",
         "description": "Read the setup chat for answers not saved yet: {transcript} (setup_transcript's text). Saves what the family said in their own lines, each as confirmed; never what you said. Returns {ok, saved: [keys], say?}."
+      },
+      {
+        "name": "add_stay_details",
+        "description": "From a stay-details job (the Stays page): what each stay option's listing page says: {row_id, items: [{id, site, lat?, lng? (the listing's own coordinates, only when the page gives them), location? (the area or address as the page writes it; placed by the app's geocoder when there are no coordinates), rating?, rating_scale? (5|10), reviews?, recent_reviews?[{text, date?}], photos?[] (https links, each exactly as the page gives it with its whole query, up to 12, rooms first), room? (the room offered, a few words), highlights?[] (pool, breakfast…), cancellation?}], done}. row_id and id exactly as the job's payload gives them; done true on the last call. Returns {updated, skipped, located, photos_left_out, say?}: photo links that will not load are left out and `say` tells you why."
+      },
+      {
+        "name": "compare_stays",
+        "description": "Each stop's stay options as the Stays page shows them: {stops: [{row_id, place, check_in, check_out, nights, options: [{id, name, site_label, url, price_total, price_per_night, rating (out of 10), reviews, photos[], recent_reviews[], room, highlights[], cancellation, lat, lng, location, loc_approx, chosen}]}]}. A read. {}"
       }
     ]
   },
