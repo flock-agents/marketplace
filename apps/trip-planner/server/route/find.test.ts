@@ -71,7 +71,7 @@ const boot = async (o: Opts = {}) => {
   mountBriefRoutes(hono, kit);
   setupRoutes(hono, kit);
   const ops = agentOps(() => hono);
-  const ctx = { platform: {} as any, agentId: "butler", pressToken: null } as any;
+  const ctx = { platform: {} as any, agentId: "butler", pressToken: null, askerMessageAt: "2999-01-01T00:00:00.000Z" } as any;
   const route = async () => (await (await hono.request("/api/route")).json()) as { rows: RouteRow[]; options: Record<string, { id: string; name: string; offers: { site: string; price_total: number }[]; stale: boolean }[]> };
   const settled = () => finderOf(kit)!.settled();
   const set = (id: string, patch: Record<string, unknown>) => kit.db.update(schema.route_rows).set(patch as any).where(eq(schema.route_rows.id, id)).run();

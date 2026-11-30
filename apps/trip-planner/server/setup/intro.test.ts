@@ -28,7 +28,7 @@ const boot = async () => {
   mountBriefRoutes(hono, kit);
   setupRoutes(hono, kit, { basePath: "/a/europe-in-december" });
   const ops = agentOps(() => hono);
-  const ctx = { platform: {} as any, agentId: "butler", pressToken: null } as any;
+  const ctx = { platform: {} as any, agentId: "butler", pressToken: null, askerMessageAt: "2999-01-01T00:00:00.000Z" } as any;
   await ops.set_route({ start: { place: "Bengaluru", date: "2026-12-10" }, stops: [{ place: "Paris", nights: 4 }], end: { place: "Bengaluru", date: "2026-12-14" }, travellers: { adults: 2 } } as any, ctx);
   await ops.set_brief({ place: "Europe", from_place: "Bengaluru", travel_modes: ["flight"], stay_kinds: ["hotel"], stay_budget_per_night: 5000, flight_budget_per_person: 9000,
     must_haves: ["pool"], stay_sites: ["Booking.com"], travel_sites: ["MakeMyTrip"], known: ["stay_sites", "travel_sites"] }, ctx);

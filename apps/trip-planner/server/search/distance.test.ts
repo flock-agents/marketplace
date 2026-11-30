@@ -86,7 +86,7 @@ describe("the app's own distances", () => {
     const cards = shortlistView(kit).stay.cards as any[];
     expect(cards.find((c) => c.name === "Cliff Inn")).toMatchObject({ distance_km: 1.1, distance_from: "Varkala Beach" });
     expect(cards.find((c) => c.name === "No Pin Homestay").distance_km).toBeUndefined();
-    const out = await agentOps(() => hono).options({}, { platform: {} as any, agentId: "a", pressToken: null } as any) as any;
+    const out = await agentOps(() => hono).options({}, { platform: {} as any, agentId: "a", pressToken: null, askerMessageAt: "2999-01-01T00:00:00.000Z" } as any) as any;
     expect(out.stay.options[0]).toMatchObject({ name: "Cliff Inn", rank: 1, price_total: 20000, price_per_night: 5000, site: "Booking", url: "https://b/0", distance_km: 1.1, from: "Varkala Beach", distance: "1.1 km from Varkala Beach (straight line)" });
     expect(out.stay.options[1]).not.toHaveProperty("distance");
     expect(out.note).toContain("straight line");

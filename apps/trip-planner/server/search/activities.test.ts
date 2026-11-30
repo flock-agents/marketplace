@@ -96,7 +96,7 @@ describe("activity suggestions", () => {
   });
   it("suggest_activities operation writes as the agent", async () => {
     const { hono, kit, rows } = await boot();
-    const out = await agentOps(() => hono).suggest_activities({ items: [{ name: "Honey farm", why: "x" }] }, { platform: {} as any, agentId: "trip-agent", pressToken: null } as any) as any;
+    const out = await agentOps(() => hono).suggest_activities({ items: [{ name: "Honey farm", why: "x" }] }, { platform: {} as any, agentId: "trip-agent", pressToken: null, askerMessageAt: "2999-01-01T00:00:00.000Z" } as any) as any;
     expect(out.added).toBe(1);
     expect((await rows())[0].updated_by).toBe("agent:trip-agent");
     expect(kit).toBeTruthy();

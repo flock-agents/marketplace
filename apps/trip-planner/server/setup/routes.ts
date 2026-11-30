@@ -4,7 +4,7 @@ import type { Hono } from "hono";
 import type { Kit } from "@flock/app-kit";
 import type { Route } from "../search/ops";
 import { setupStatus } from "./status";
-import { confirmKeys, skipKey, syncOwnStays } from "./items";
+import { confirmKeys, recordAsks, skipKey, syncOwnStays, turnOf } from "./items";
 import { who } from "../route/routes";
 import { applySetup, type SetupModel } from "./apply";
 import { tripTitleOf } from "../trip-name";
@@ -51,7 +51,14 @@ export function closingIntro(kit: Kit, basePath?: string): string {
 
 export function setupRoutes(hono: Hono<any>, kit: Kit, deps: SetupDeps = {}) {
   // status { person? }: the same for everyone on the trip.
-  hono.post("/api/setup/status", (c) => c.json(setupStatus(kit)));
+  // A status the agent is shown (Flock's setup-focus block, the status op, a save's setup_now) asks what it lists, from now: a
+  // confirm or skip counts only from the person's reply after that. A peek (before a save, to see whether it closes) asks nothing.
+  hono.post("/api/setup/status", async (c) => {
+    const body = (await readJson(c)) as { peek?: unknown; shown?: unknown };
+    const { asked, ...st } = setupStatus(kit);
+    if ((body.peek !== true || body.shown === true) && asked?.length) recordAsks(kit, asked);
+    return c.json(st);
+  });
   // The closing save's say and intro (agentOps adds them to the save that closed the setup).
   hono.get("/api/setup/closing", (c) => {
     const booked = nothingToSearch(kit);
@@ -63,14 +70,14 @@ export function setupRoutes(hono: Hono<any>, kit: Kit, deps: SetupDeps = {}) {
   hono.post("/api/setup/confirm", async (c) => {
     const was = wasDone();
     const w = who((n) => c.req.header(n)).by;
-    const res = confirmKeys(kit, (await readJson(c)).keys, w);
+    const res = confirmKeys(kit, (await readJson(c)).keys, w, turnOf((n) => c.req.header(n)));
     if (res.ok) { syncOwnStays(kit, w); closed(was, w); }
     return c.json(res, res.ok ? 200 : 400);
   });
   hono.post("/api/setup/skip", async (c) => {
     const was = wasDone();
     const w = who((n) => c.req.header(n)).by;
-    const res = skipKey(kit, (await readJson(c)).key, w);
+    const res = skipKey(kit, (await readJson(c)).key, w, turnOf((n) => c.req.header(n)));
     if (res.ok) { syncOwnStays(kit, w); closed(was, w); }
     return c.json(res, res.ok ? 200 : 400);
   });

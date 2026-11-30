@@ -24,7 +24,7 @@ const boot = async () => {
   mountBriefRoutes(hono, kit);
   setupRoutes(hono, kit);
   const ops = agentOps(() => hono);
-  const ctx = { platform: {} as any, agentId: "butler", pressToken: null } as any;
+  const ctx = { platform: {} as any, agentId: "butler", pressToken: null, askerMessageAt: "2999-01-01T00:00:00.000Z" } as any;
   const name = () => kit.settings.get<string>("trip_name");
   const title = async () => ((await (await hono.request("/api/route")).json()) as any).title as string;
   return { hono, kit, ops, ctx, name, title };

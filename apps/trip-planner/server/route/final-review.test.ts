@@ -46,7 +46,7 @@ const boot = async () => {
   setBrief(kit, { adults: 2 }, "app");
   // A job's answer comes for a find: each add_candidates for a row opens one first (spec rev 3 §5).
   const ops = answeringFinds(kit, agentOps(() => hono));
-  const ctx = { platform: {} as any, agentId: "trip-agent", pressToken: null } as any;
+  const ctx = { platform: {} as any, agentId: "trip-agent", pressToken: null, askerMessageAt: "2999-01-01T00:00:00.000Z" } as any;
   const send = (method: string, path: string, body?: unknown) =>
     hono.request(path, { method, headers: { "Content-Type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
   const json = async (method: string, path: string, body?: unknown) => (await (await send(method, path, body)).json()) as any;

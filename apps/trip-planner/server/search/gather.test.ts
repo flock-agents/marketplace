@@ -241,7 +241,7 @@ describe("gather", () => {
     const { hono, kit, run } = await boot();
     brief(kit, { stay_sites: ["booking"] });
     const ops = agentOps(() => hono);
-    const ctx = { platform: {} as any, agentId: "trip-agent", pressToken: null } as any;
+    const ctx = { platform: {} as any, agentId: "trip-agent", pressToken: null, askerMessageAt: "2999-01-01T00:00:00.000Z" } as any;
     const started = await ops.search({ kind: "stay" }, ctx) as any;
     expect(started).toMatchObject({ ok: true, sites: ["booking"], search: [{ tool: "search", kind: "hotels" }], next: SEARCH_NEXT });
     expect(await ops.add_candidates({ run_id: started.run_id, site: "search", items: [], done: true }, ctx)).toEqual({ ok: true, added: 0, merged: 0, dropped: 0 });
@@ -661,7 +661,7 @@ describe("one shortlist entry per hotel across runs", () => {
 describe("options from search", () => {
   const HOTELS = recordedHotels as any;   // the tool's whole answer: {ok, data: {options}}
   const FLIGHTS = recordedFlights as any;
-  const agent = { platform: {} as any, agentId: "trip-agent", pressToken: null } as any;
+  const agent = { platform: {} as any, agentId: "trip-agent", pressToken: null, askerMessageAt: "2999-01-01T00:00:00.000Z" } as any;
   const HOTELS_Q = { location: "Munnar", check_in_date: "2026-12-20", check_out_date: "2026-12-24", adults: 2, children_ages: [6, 9], currency: "INR" as const };
   const read = (kind: "hotels" | "flights", data: any, query: any) => candidatesFrom(kind, data, query);
 

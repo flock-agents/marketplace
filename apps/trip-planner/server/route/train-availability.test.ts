@@ -24,7 +24,7 @@ const boot = async () => {
   routeRoutes(hono, kit, { intent: async () => ({ ok: true }), now: () => NOW });
   mountBriefRoutes(hono, kit);
   const ops = answeringFinds(kit, agentOps(() => hono));
-  const ctx = { platform: {} as any, agentId: "butler", pressToken: null } as any;
+  const ctx = { platform: {} as any, agentId: "butler", pressToken: null, askerMessageAt: "2999-01-01T00:00:00.000Z" } as any;
   await ops.set_route({ start: { place: "Bengaluru", date: "2026-12-25" }, stops: [{ place: "Varkala", nights: 4 }], end: { place: "Bengaluru", date: "2026-12-30" }, travellers: { adults: 2, children_ages: [6] } } as any, ctx);
   const route = async () => (await (await hono.request("/api/route")).json()) as any;
   const leg = (await route()).rows.find((r: any) => r.type === "leg");

@@ -34,7 +34,7 @@ const boot = async (route: unknown = TWO) => {
   routeRoutes(hono, kit, { intent });
   daysRoutes(hono, kit, { intent, geocode });
   const ops = agentOps(() => hono);
-  const ctx = { platform: {} as any, agentId: "trip-agent", pressToken: null } as any;
+  const ctx = { platform: {} as any, agentId: "trip-agent", pressToken: null, askerMessageAt: "2999-01-01T00:00:00.000Z" } as any;
   const send = (method: string, path: string, body?: unknown) =>
     hono.request(path, { method, headers: { "Content-Type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
   expect(await ops.set_route(route as any, ctx)).toMatchObject({ ok: true });

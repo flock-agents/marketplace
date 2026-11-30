@@ -17,7 +17,7 @@ const boot = async () => {
     { schema, seed, settings: SETTINGS, privateTables: PRIVATE_TABLES, serverColumns: SERVER_COLUMNS, dbFile: ":memory:", appName: "T" });
   routeRoutes(hono, kit);
   const ops = agentOps(() => hono);
-  const ctx = { platform: {} as any, agentId: "trip-agent", pressToken: null } as any;
+  const ctx = { platform: {} as any, agentId: "trip-agent", pressToken: null, askerMessageAt: "2999-01-01T00:00:00.000Z" } as any;
   const send = (method: string, path: string, body?: unknown, headers: Record<string, string> = {}) =>
     hono.request(path, { method, headers: { "Content-Type": "application/json", ...headers }, body: body === undefined ? undefined : JSON.stringify(body) });
   const route = async () => (await (await send("GET", "/api/route")).json()) as { rows: RouteRow[]; stops: Record<string, { from: string; to: string; nights: number }> };

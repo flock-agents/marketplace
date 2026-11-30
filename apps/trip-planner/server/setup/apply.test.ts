@@ -27,7 +27,7 @@ const boot = async (answer: (req: Req) => unknown) => {
   mountBriefRoutes(hono, kit);
   setupRoutes(hono, kit, { model, now: () => new Date("2026-11-29T10:00:00Z") });
   const ops = agentOps(() => hono);
-  const ctx = { platform: {} as any, agentId: "butler", pressToken: null } as any;
+  const ctx = { platform: {} as any, agentId: "butler", pressToken: null, askerMessageAt: "2999-01-01T00:00:00.000Z" } as any;
   return { kit, ops, ctx, asked };
 };
 

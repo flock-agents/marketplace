@@ -47,6 +47,7 @@ When the trip came from a Family Calendar offer, fill it as soon as the app is r
   - a train or flight leaves at the event's date and start_time and arrives at its end_date and end_time; with no end_time, `arrive_on` the arrival day alone (YYYY-MM-DD), never a made-up time;
   - a stay goes as the event reads: its name, check-in (date) and check-out (end_date);
   - each `add_booking`'s `travellers` are the names its own event lists.
+  - Example: `add_booking {kind: "flight", provider: "IndiGo", ref: "CY7L7M", travellers: ["Shiva", "Ankita"], source: "email", changed_at: "2026-11-30T07:33:56Z", legs: [{number: "6E 6404", from: "Bengaluru", to: "Hyderabad", depart_at: "2026-12-04T13:35", arrive_at: "2026-12-04T15:00"}]}`
 - Pass `known` in `set_route` and `set_brief`, naming every field taken from the offer or from your memory. Relay each
   reply line word for word, an unlinked one included. Then call `status` and follow it.
 
@@ -85,7 +86,7 @@ A yes to the message confirms every ask-back in it (`setup_confirm`); a correcti
 ask-backs. Their answers to open questions: `set_brief` (or `set_route`) without `known`. "Nothing special" to musts:
 `setup_confirm { keys: ["musts"] }`. Something they want to leave: `setup_skip { key }`. Staying with family or friends ("we're at my brother's in Hyderabad"): name the stop with `change_route { op: "set_stay", stop, stay: "own" }`; that stop gets no stay search and shows none. On a trip of one stop, `setup_skip { key: "stay" }` does the same. On a trip of several stops, skip the stay question only when no stop needs a stay.
 
-Never confirm a known item yourself. No reply, or a reply about something else, leaves it known: ask it back again later.
+Never confirm or skip an item yourself: only from the person's own reply to what you asked. Where, when and who are never skipped. No reply, or a reply about something else, leaves it known: ask it back again later.
 
 ### The trip's options
 

@@ -19,7 +19,7 @@ const boot = async () => {
     { schema, seed, settings: SETTINGS, privateTables: PRIVATE_TABLES, serverColumns: SERVER_COLUMNS, dbFile: ":memory:", appName: "T" });
   routeRoutes(hono, kit);
   const ops = agentOps(() => hono);
-  const ctx = { platform: {} as any, agentId: "butler", pressToken: null } as any;
+  const ctx = { platform: {} as any, agentId: "butler", pressToken: null, askerMessageAt: "2999-01-01T00:00:00.000Z" } as any;
   await ops.set_route({ start: { place: "Bengaluru", date: "2027-01-15" }, stops: [{ place: "Coorg", nights: 3 }], end: { place: "Bengaluru", date: "2027-01-18" } }, ctx);
   const route = async () => (await (await hono.request("/api/route")).json()) as { rows: RouteRow[]; options: Record<string, { id: string; stale: boolean }[]> };
   const rows = (await route()).rows;

@@ -26,7 +26,7 @@ const boot = async (data: { hotels?: unknown[]; flights?: unknown[] }) => {
   routeRoutes(hono, kit, deps);
   mountBriefRoutes(hono, kit);
   const ops = agentOps(() => hono);
-  const ctx = { platform: {} as any, agentId: "butler", pressToken: null } as any;
+  const ctx = { platform: {} as any, agentId: "butler", pressToken: null, askerMessageAt: "2999-01-01T00:00:00.000Z" } as any;
   await ops.set_route({ start: { place: "Bengaluru", date: "2026-12-23" }, stops: [{ place: "Varkala", nights: 4 }], end: { place: "Bengaluru", date: "2026-12-27" }, travellers: { adults: 2, children_ages: [6] } } as any, ctx);
   await ops.set_brief({ stay_budget_min_per_night: 10000, stay_budget_per_night: 15000, stay_kinds: ["hotel"], flight_budget_per_person: 8000, travel_modes: ["flight"] }, ctx);
   const route = async () => (await (await hono.request("/api/route")).json()) as any;

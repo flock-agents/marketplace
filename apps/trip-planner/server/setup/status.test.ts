@@ -24,7 +24,7 @@ const boot = async () => {
   mountBriefRoutes(hono, kit);
   setupRoutes(hono, kit);
   const ops = agentOps(() => hono);
-  const ctx = { platform: {} as any, agentId: "butler", pressToken: null } as any;
+  const ctx = { platform: {} as any, agentId: "butler", pressToken: null, askerMessageAt: "2999-01-01T00:00:00.000Z" } as any;
   const status = async () => (await ops.status({ person: "Shiva" }, ctx)) as { done: boolean; focus: string; act_now?: boolean };
   /** Marks a route row booked, as add_booking's link does. */
   const book = (type: "leg" | "stop", nth: number, mode?: string) => {

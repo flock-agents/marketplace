@@ -27,6 +27,8 @@ export function mountRoutes(hono: Hono<any>, kit: Kit, geo: ReturnType<typeof cr
     const input = await c.req.json().catch(() => null);
     const by = c.req.header("x-flock-agent") ?? c.req.header("x-flock-user") ?? "app";
     const res = importBooking(kit, input, by);
+    // The agent is told the field and the shape to send (live run 4); the person's own page only the line.
+    if (!res.ok && res.fix) { if (c.req.header("x-flock-agent")) res.say = `${res.say} ${res.fix}`; delete res.fix; }
     if (res.ok) await clearSamples(hono, kit, c.req.header("x-flock-agent"), c.req.header("x-flock-user"));
     // The booking books its route row when it matches one (after the samples go); else the reply says it is on Bookings only.
     if (res.ok) {

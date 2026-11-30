@@ -26,7 +26,7 @@ const boot = async (route: { stops: { place: string; nights: number }[]; start: 
   routeRoutes(hono, kit, { intent });
   daysRoutes(hono, kit, { intent });
   const ops = agentOps(() => hono);
-  const ctx = { platform: {} as any, agentId: "butler", pressToken: null } as any;
+  const ctx = { platform: {} as any, agentId: "butler", pressToken: null, askerMessageAt: "2999-01-01T00:00:00.000Z" } as any;
   expect(await ops.set_route({ start: { place: "Bengaluru", date: route.start }, stops: route.stops, end: { place: "Bengaluru", date: route.end } } as any, ctx)).toMatchObject({ ok: true });
   const ids = (kit.sqlite.query("SELECT id FROM route_rows WHERE type = 'leg' ORDER BY seq").all() as { id: string }[]).map((r) => r.id);
   legs.forEach(([dep, arr], i) => kit.sqlite.prepare("UPDATE route_rows SET booking_id = ?, status = 'done', mode = 'train', depart_at = ?, arrive_at = ? WHERE id = ?").run(`b${i}`, dep, arr, ids[i]));

@@ -19,7 +19,7 @@ const boot = async () => {
     { schema, seed, settings: SETTINGS, privateTables: PRIVATE_TABLES, serverColumns: SERVER_COLUMNS, dbFile: ":memory:", appName: "T" });
   routeRoutes(hono, kit, { intent: async () => ({ ok: true }) });
   const ops = agentOps(() => hono);
-  const ctx = { platform: {} as any, agentId: "butler", pressToken: null } as any;
+  const ctx = { platform: {} as any, agentId: "butler", pressToken: null, askerMessageAt: "2999-01-01T00:00:00.000Z" } as any;
   const rows = () => kit.sqlite.query("SELECT id, type, place, status FROM route_rows ORDER BY seq").all() as { id: string; type: string; place: string | null; status: string }[];
   return { kit, ops, ctx, rows };
 };

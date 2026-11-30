@@ -35,7 +35,7 @@ const boot = async (route: unknown = ROUTE) => {
   const geo = createGeocoder({ db: kit.db, fetch: fetcher, minGapMs: 0 });
   mapRoutes(hono, kit, geo);
   routeRoutes(hono, kit, {});
-  const set = await agentOps(() => hono).set_route(route as any, { platform: {} as any, agentId: "a", pressToken: null } as any);
+  const set = await agentOps(() => hono).set_route(route as any, { platform: {} as any, agentId: "a", pressToken: null, askerMessageAt: "2999-01-01T00:00:00.000Z" } as any);
   expect(set).toMatchObject({ ok: true });
   const events: string[] = [];
   kit.ctx.events.subscribe((e: { table: string }) => events.push(e.table));

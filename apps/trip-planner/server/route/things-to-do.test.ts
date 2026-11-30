@@ -56,7 +56,7 @@ const boot = async () => {
   setupRoutes(hono, kit);
   daysRoutes(hono, kit, { intent: async () => ({ ok: true }), geocode });
   const ops = agentOps(() => hono);
-  const ctx = { platform: {} as any, agentId: "butler", pressToken: null } as any;
+  const ctx = { platform: {} as any, agentId: "butler", pressToken: null, askerMessageAt: "2999-01-01T00:00:00.000Z" } as any;
   return { hono, kit, ops, ctx, sent, searches, modelCalls, settled: () => finderOf(kit)!.settled() };
 };
 

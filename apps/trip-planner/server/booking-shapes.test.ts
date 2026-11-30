@@ -21,7 +21,7 @@ const boot = async () => {
     { schema, settings: SETTINGS, privateTables: PRIVATE_TABLES, serverColumns: SERVER_COLUMNS, dbFile: ":memory:", appName: "T" });
   mountRoutes(hono, kit);
   const ops = agentOps(() => hono);
-  const ctx = { platform: {} as any, agentId: "butler", pressToken: null } as any;
+  const ctx = { platform: {} as any, agentId: "butler", pressToken: null, askerMessageAt: "2999-01-01T00:00:00.000Z" } as any;
   const stay = () => kit.sqlite.query("SELECT title, place, day, end_day, time FROM stops WHERE kind = 'stay'").get() as any;
   return { hono, kit, ops, ctx, stay };
 };
@@ -96,5 +96,54 @@ describe("a booked train keeps its departure time; its arrival is the day when n
   it("the stay booked first (a clash until the trains come) is booked once the trains fit it", async () => {
     const { rows } = await varkala(true);
     expect(rows.find((r) => r.type === "stop").status).toBe("done");
+  });
+});
+
+// Live run 4 on 35871 (TP 0.8.8): Butler sent the Hyderabad flight eight ways, every one refused "I need the airline, railway or
+// hotel name": flat (from/to/depart_at at the top), the provider as name, operator, airline or title, travellers as counts.
+describe("run 4: add_booking takes a flat leg, and names what is missing with the shape it takes", () => {
+  const base = { source: "email", ref: "CY7L7M", changed_at: "2026-11-30T07:33:56.599Z", kind: "flight", from: "Bengaluru", to: "Hyderabad",
+    depart_at: "2026-12-04T13:35", arrive_at: "2026-12-04T15:00", travellers: { adults: 3, children_ages: [6] } };
+  const hyderabad = async () => {
+    const t = await boot();
+    routeRoutes(t.hono, t.kit);
+    expect(await t.ops.set_route({ start: { place: "Bengaluru", date: "2026-12-04" }, stops: [{ place: "Hyderabad", nights: 1 }], end: { place: "Bengaluru", date: "2026-12-06" } } as any, t.ctx)).toMatchObject({ ok: true });
+    const legs = () => t.kit.sqlite.query("SELECT status, depart_at, arrive_at FROM route_rows WHERE type = 'leg' ORDER BY seq").all() as any[];
+    const booking = (ref: string) => t.kit.sqlite.query("SELECT provider, travellers FROM bookings WHERE ref = ?").get(ref) as any;
+    const number = () => (t.kit.sqlite.query("SELECT number FROM stops WHERE kind = 'flight'").get() as any)?.number;
+    return { t, legs, booking, number };
+  };
+  it("flat, with no provider: refused, naming provider and showing the exact shape", async () => {
+    const { t } = await hyderabad();
+    const r = await t.ops.add_booking(base, t.ctx) as any;
+    const say = JSON.stringify(r);
+    expect(say).toContain("provider");
+    expect(say).toContain('legs: [{number?, from, to, depart_at: \\"YYYY-MM-DDTHH:MM\\", arrive_at?: \\"YYYY-MM-DDTHH:MM\\" | arrive_on?: \\"YYYY-MM-DD\\"}]');
+  });
+  for (const [what, extra] of [["name", { name: "IndiGo 6E 6404" }], ["title", { title: "IndiGo 6E 6404", row_id: "x" }], ["operator", { operator: "IndiGo", number: "6E 6404" }], ["airline", { airline: "IndiGo", number: "6E 6404" }]] as const) {
+    it(`flat, the provider as ${what}: IndiGo, flight 6E 6404, the leg booked with its times`, async () => {
+      const { t, legs, booking, number } = await hyderabad();
+      const r = await t.ops.add_booking({ ...base, ...extra }, t.ctx) as any;
+      expect(r.ok).toBe(true);
+      expect(booking("CY7L7M").provider).toBe("IndiGo");
+      expect(number()).toBe("6E 6404");
+      expect(legs()[0]).toEqual({ status: "done", depart_at: "2026-12-04T13:35", arrive_at: "2026-12-04T15:00" });
+      // Travellers sent as counts: the family, unnamed.
+      expect(JSON.parse(booking("CY7L7M").travellers)).toEqual(["The family"]);
+    });
+  }
+  it("the train back, flat with a date-only arrival and no provider: the railway, booked with its departure and arrival day", async () => {
+    const { t, legs, booking } = await hyderabad();
+    const r = await t.ops.add_booking({ source: "email", ref: "7003100014", changed_at: "2026-11-30T07:33:58.224Z", kind: "train", name: "Train to Bengaluru",
+      from: "Hyderabad (Kacheguda)", to: "Bengaluru", depart_at: "2026-12-05T21:05", arrive_on: "2026-12-06", travellers: { adults: 3, children_ages: [6] } }, t.ctx) as any;
+    expect(r.ok).toBe(true);
+    expect(booking("7003100014").provider).toBe("IRCTC");
+    expect(legs()[1]).toEqual({ status: "done", depart_at: "2026-12-05T21:05", arrive_at: "2026-12-06" });
+  });
+  it("\"Flight to Hyderabad, IndiGo 6E 6404\" (the calendar's own title) reads as IndiGo 6E 6404", async () => {
+    const { t, booking, number } = await hyderabad();
+    expect((await t.ops.add_booking({ ...base, title: "Flight to Hyderabad, IndiGo 6E 6404" }, t.ctx) as any).ok).toBe(true);
+    expect(booking("CY7L7M").provider).toBe("IndiGo");
+    expect(number()).toBe("6E 6404");
   });
 });

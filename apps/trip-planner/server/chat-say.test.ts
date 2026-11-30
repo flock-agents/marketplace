@@ -35,7 +35,7 @@ const boot = async (say: Say) => {
   setupRoutes(hono, kit);
   receiveRoutes(hono, kit, { intent, say });
   const ops = agentOps(() => hono);
-  const butler = { platform: {} as any, agentId: "butler", pressToken: null } as any;
+  const butler = { platform: {} as any, agentId: "butler", pressToken: null, askerMessageAt: "2999-01-01T00:00:00.000Z" } as any;
   return { kit, ops, butler, sent, settled: () => finderOf(kit)!.settled(), told: () => sent.filter((s) => s.name === "tell-person").map((s) => s.payload.text) };
 };
 

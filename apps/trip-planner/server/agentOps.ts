@@ -33,9 +33,11 @@ const MULTI: Record<string, Multi> = {
 export const OPERATION_NAMES = [...Object.keys(ROUTES), ...Object.keys(MULTI)];
 
 export function agentOps(hono: () => Hono<any>): Record<string, OpHandler> {
-  const caller = (agentId: string | null) => async (c: Call) => {
+  const caller = (agentId: string | null, askerAt?: unknown) => async (c: Call) => {
     const headers: Record<string, string> = { "Content-Type": "application/json" };
     if (agentId) headers["x-flock-agent"] = agentId;
+    // When the person's own message started this turn (Flock's ctx.askerMessageAt): the setup's confirms and skips need it.
+    if (typeof askerAt === "string" || typeof askerAt === "number") headers["x-flock-asker-message-at"] = String(askerAt);
     const res = await hono().request(c.path, { method: c.method, headers, body: c.body === undefined ? undefined : JSON.stringify(c.body) });
     const text = await res.text();
     let body: unknown = text;
@@ -47,19 +49,22 @@ export function agentOps(hono: () => Hono<any>): Record<string, OpHandler> {
     ops[name] = async (payload, ctx) => {
       const c = route(payload ?? {});
       if ("error" in c) return c;
-      const peek = () => caller(ctx.agentId)({ method: "POST", path: "/api/setup/status", body: { peek: true } }).then((r) => (r.status === 200 ? r.body as { done?: boolean; focus?: string } : null)).catch(() => null);
+      const asker = (ctx as { askerMessageAt?: unknown }).askerMessageAt;
+      const call = caller(ctx.agentId, asker);
+      // shown: this status goes back to the agent as setup_now, so what it lists counts as asked from now.
+      const peek = (shown = false) => call({ method: "POST", path: "/api/setup/status", body: { peek: true, ...(shown && { shown: true }) } }).then((r) => (r.status === 200 ? r.body as { done?: boolean; focus?: string } : null)).catch(() => null);
       const closes = SETUP_SAVES.has(name) || name === "apply_setup";
       const wasDone = closes ? (await peek())?.done === true : true;
-      const res = await caller(ctx.agentId)(c);
+      const res = await call(c);
       // The app's own refusal is its `say` line: passed on word for word.
       if (res.status >= 400) return { error: typeof res.body === "object" && res.body ? (res.body.say ?? res.body.reason ?? res.body.error ?? "refused") : String(res.body), code: "APP_REFUSED", status: res.status, detail: res.body };
       // A save while the setup is open answers with the setup as it stands after it (Task 6 sim): the turn's setup-focus
       // block was read before the save, and a booking just added changes what is still needed.
       if (closes && res.body && typeof res.body === "object" && !Array.isArray(res.body)) {
-        const st = await peek();
+        const st = await peek(SETUP_SAVES.has(name));
         // The save that closed the setup (batch live 35895 f): a line to send at once; the intro comes with status later.
         if (st?.done && !wasDone) {
-          const closing = await caller(ctx.agentId)({ method: "GET", path: "/api/setup/closing" }).catch(() => null);
+          const closing = await call({ method: "GET", path: "/api/setup/closing" }).catch(() => null);
           if (closing?.status === 200 && closing.body && typeof closing.body === "object") return { ...res.body, ...(closing.body as Record<string, unknown>) };
         }
         if (st && !st.done && st.focus && SETUP_SAVES.has(name)) return { ...res.body, setup_now: `The setup as it stands after this save (ask from this, not from an earlier setup-focus block, unless your setup-focus block says you already asked and nobody has replied):\n${st.focus}` };
@@ -67,6 +72,6 @@ export function agentOps(hono: () => Hono<any>): Record<string, OpHandler> {
       return res.body;
     };
   }
-  for (const [name, run] of Object.entries(MULTI)) ops[name] = (payload, ctx) => run(payload ?? {}, caller(ctx.agentId)) as Promise<unknown>;
+  for (const [name, run] of Object.entries(MULTI)) ops[name] = (payload, ctx) => run(payload ?? {}, caller(ctx.agentId, (ctx as { askerMessageAt?: unknown }).askerMessageAt)) as Promise<unknown>;
   return ops;
 }

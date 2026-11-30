@@ -54,8 +54,21 @@ export const BookingInput = z.object({
 export type BookingInput = z.infer<typeof BookingInput>;
 type Leg = z.infer<typeof Leg>;
 
+/** The exact shape add_booking takes, by kind: shown with any refusal for a missing or unreadable field (live run 4: eight
+ *  refusals named no field and showed no shape). */
+export const BOOKING_SHAPES: Record<string, string> = {
+  flight: '{kind: "flight", provider: "IndiGo", ref: "CY7L7M", travellers: ["Shiva"], source: "email", legs: [{number?, from, to, depart_at: "YYYY-MM-DDTHH:MM", arrive_at?: "YYYY-MM-DDTHH:MM" | arrive_on?: "YYYY-MM-DD"}], changed_at?}',
+  train: '{kind: "train", provider: "IRCTC", ref: "4560634299", travellers: ["Shiva"], source: "email", legs: [{number?, from, to, depart_at: "YYYY-MM-DDTHH:MM", arrive_at?: "YYYY-MM-DDTHH:MM" | arrive_on?: "YYYY-MM-DD"}], changed_at?}',
+  stay: '{kind: "stay", provider: "PADDLE CULT", ref: "44907768926723363433", travellers: ["Shiva"], source: "email", stay: {name, address?, check_in: "YYYY-MM-DD", check_out: "YYYY-MM-DD", check_in_time?: "HH:MM"}, changed_at?}',
+};
+const shapeFor = (kind: unknown) => BOOKING_SHAPES[String(kind)] ?? Object.values(BOOKING_SHAPES).join(" or ");
+type Problem = { say: string; fix?: string };
+/** A refusal, and for the agent (never the person's page) the field it is about and the shape to send. */
+const withShape = (say: string, input: unknown, field?: string): Problem =>
+  ({ say, fix: `${field ? `(field: ${field}) ` : ""}Send it as ${shapeFor((input as Record<string, unknown> | null)?.kind)}.` });
+
 /** `linked`: the route rows the booking books (the import route links them). */
-export type ImportResult = { ok: true; booking_id: string; stops: number; said: string; linked: string[] } | { ok: false; say: string };
+export type ImportResult = { ok: true; booking_id: string; stops: number; said: string; linked: string[] } | { ok: false; say: string; fix?: string };
 
 const refuse = (say: string): ImportResult => ({ ok: false, say });
 
@@ -63,28 +76,31 @@ const minutesOf = (dt: string) => Date.parse(`${dt}:00Z`) / 60000;
 const FLIGHT_SLACK_MIN = 24 * 60;
 
 /** The first thing wrong with the input, in plain words, naming the leg by its number when it has one. */
-function firstProblem(input: unknown): string | null {
+function firstProblem(input: unknown): Problem | null {
   const raw = (input ?? {}) as Record<string, unknown>;
   if (Array.isArray(raw.legs)) {
     for (const l of raw.legs as Record<string, unknown>[]) {
       const name = typeof l?.number === "string" && l.number.trim() ? ` for ${l.number.trim()}` : "";
-      if (typeof l?.depart_at !== "string" || !DATE_TIME.test(l.depart_at)) return `I need the departure time${name} as YYYY-MM-DDTHH:MM.`;
+      if (typeof l?.depart_at !== "string" || !DATE_TIME.test(l.depart_at)) return withShape(`I need the departure time${name} as YYYY-MM-DDTHH:MM.`, raw, "legs[].depart_at");
     }
   }
   const parsed = BookingInput.safeParse(input);
-  if (!parsed.success) return parsed.error.issues[0]?.message ?? "I could not read that booking.";
+  if (!parsed.success) {
+    const issue = parsed.error.issues[0];
+    return withShape(issue?.message ?? "I could not read that booking.", input, issue?.path.length ? issue.path.join(".") : undefined);
+  }
   const b = parsed.data;
   if (b.status !== "cancelled") {
-    if ((b.kind === "flight" || b.kind === "train") && !b.legs?.length) return `I need the departure time for the ${b.kind} as YYYY-MM-DDTHH:MM, with where it leaves from and goes to.`;
-    if (b.kind === "stay" && !b.stay) return "I need the stay's name and its check-in and check-out dates.";
+    if ((b.kind === "flight" || b.kind === "train") && !b.legs?.length) return withShape(`I need the departure time for the ${b.kind} as YYYY-MM-DDTHH:MM, with where it leaves from and goes to.`, input, "legs");
+    if (b.kind === "stay" && !b.stay) return withShape("I need the stay's name and its check-in and check-out dates.", input, "stay");
   }
-  if (b.stay && b.stay.check_out <= b.stay.check_in) return "The check-out date must be after the check-in date.";
+  if (b.stay && b.stay.check_out <= b.stay.check_in) return { say: "The check-out date must be after the check-in date." };
   for (const l of b.legs ?? []) {
     if (!l.arrive_at) continue;
     // Times are local at each end, so a flight across time zones can land at an earlier clock time than it left (Tokyo to
     // Los Angeles): a flight is refused only when it lands more than a day before it left; a train or cab never earlier.
     const early = minutesOf(l.depart_at) - minutesOf(l.arrive_at);
-    if (early > (b.kind === "flight" ? FLIGHT_SLACK_MIN : 0)) return `The arrival for ${l.number || `${l.from}→${l.to}`} is before its departure: I need the right arrival time.`;
+    if (early > (b.kind === "flight" ? FLIGHT_SLACK_MIN : 0)) return { say: `The arrival for ${l.number || `${l.from}→${l.to}`} is before its departure: I need the right arrival time.` };
   }
   return null;
 }
@@ -161,6 +177,16 @@ function townOf(b: BookingInput): string | null {
 
 const nonEmpty = (v: unknown): v is string => typeof v === "string" && !!v.trim();
 const DAY_START = /^\d{4}-\d{2}-\d{2}/;
+/** A carrier and its service number from how a booking names it: "IndiGo 6E 6404" → IndiGo, 6E 6404; "Flight to Hyderabad,
+ *  IndiGo 6E 6404" → the same; "Train to Bengaluru" → none (a journey, not a carrier). */
+export function carrierOf(s: string): { provider: string | null; number: string | null } {
+  let t = s.trim().replace(/^(flight|train|bus|ferry)\s+(to|from)\s+[^,]*,?\s*/i, "").trim();
+  if (!t) return { provider: null, number: null };
+  const m = /^(.*?)[\s,]+((?:[A-Z0-9]{2}|[A-Z]{3})\s?-?\d{1,5}[A-Z]?|\d{4,5})$/.exec(t);
+  const provider = (m ? m[1] : t).replace(/[,\s]+$/, "").trim();
+  return { provider: provider || null, number: m ? m[2].trim() : null };
+}
+
 /** "Stay at PADDLE CULT Varkala", "Hotel: X" → the stay's own name. */
 const stayNameOf = (s: string) => s.replace(/^\s*(stay at|stay|hotel|resort|homestay)\s*[:\-–]?\s+/i, "").replace(/^\s*(hotel|stay)\s*:\s*/i, "").trim();
 
@@ -188,6 +214,24 @@ export function normalizeBooking(input: unknown): unknown {
     }
     if (!nonEmpty(b.provider) && nameRaw) b.provider = stayNameOf(nameRaw);
   }
+  if (b.kind === "flight" || b.kind === "train" || b.kind === "other") {
+    // Live run 4: the leg sent flat (from, to, depart_at at the top) is the booking's one leg.
+    if (!Array.isArray(b.legs) && nonEmpty(b.from) && nonEmpty(b.to) && nonEmpty(b.depart_at)) {
+      b.legs = [{ ...(nonEmpty(b.number) && { number: b.number.trim() }), from: b.from, to: b.to, depart_at: b.depart_at,
+        ...(nonEmpty(b.arrive_at) && { arrive_at: b.arrive_at }), ...(nonEmpty(b.arrive_on) && { arrive_on: b.arrive_on }), ...(nonEmpty(b.seat_status) && { seat_status: b.seat_status }) }];
+    }
+    // The provider as Butler names it: operator, airline, carrier, or a name or title ("IndiGo 6E 6404", "Flight to Hyderabad,
+    // IndiGo 6E 6404": IndiGo, number 6E 6404). A train with none named is the railway's (IRCTC), as the mail import reads it.
+    if (!nonEmpty(b.provider)) {
+      const said = [b.operator, b.airline, b.carrier, b.name, b.title].find(nonEmpty);
+      const parsed = said ? carrierOf(said) : null;
+      if (parsed?.provider) b.provider = parsed.provider;
+      else if (b.kind === "train") b.provider = "IRCTC";
+      if (parsed?.number && Array.isArray(b.legs) && b.legs.length === 1 && b.legs[0] && !nonEmpty(b.legs[0].number)) b.legs[0] = { ...b.legs[0], number: parsed.number };
+    }
+  }
+  // Travellers given as counts ({adults, children_ages}) name no one: the family.
+  if (b.travellers && typeof b.travellers === "object" && !Array.isArray(b.travellers)) b.travellers = ["The family"];
   if (Array.isArray(b.legs)) {
     b.legs = b.legs.map((l: any) => (l && typeof l === "object" && typeof l.arrive_at === "string" && /^\d{4}-\d{2}-\d{2}$/.test(l.arrive_at.trim())
       ? (({ arrive_at, ...rest }) => ({ ...rest, arrive_on: arrive_at.trim() }))(l) : l));
@@ -198,7 +242,7 @@ export function normalizeBooking(input: unknown): unknown {
 export function importBooking(kit: Kit, rawInput: unknown, by: string): ImportResult {
   const input = normalizeBooking(rawInput);
   const problem = firstProblem(input);
-  if (problem) return refuse(problem);
+  if (problem) return { ok: false, say: problem.say, ...(problem.fix && { fix: problem.fix }) };
   const b = BookingInput.parse(input);
   const key = `${b.provider.toLowerCase()}:${b.ref.toUpperCase()}`;
   const ref = b.ref.toUpperCase();

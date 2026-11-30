@@ -8,7 +8,7 @@ import { pinTrip } from "./distance";
 import { suggestActivities, addActivitySuggestions, SuggestionsInput, type ActivityDeps } from "./activities";
 import { swapStaysUnplaced } from "../days/ideas";
 import { dropAsk } from "../asks";
-import { keysOf, markSaved, parseKnown, syncOwnStays } from "../setup/items";
+import { keysOf, markSaved, parseKnown, syncOwnStays, turnOf } from "../setup/items";
 import { setupStatus } from "../setup/status";
 import { finderOf } from "../route/find";
 import { nameParts, renameForChange } from "../trip-name";
@@ -60,7 +60,7 @@ export function mountBriefRoutes(hono: Hono<any>, kit: Kit, deps: SearchDeps = {
       else if (moved === "moved") setPendingDates(kit, null);
       renameForChange(kit, partsBefore, nameParts(kit, readBrief(kit), tripRoute(kit)));
       driveLegs(kit);
-      markSaved(kit, keysOf(body as Record<string, unknown>), known.keys, by((n) => c.req.header(n)));
+      markSaved(kit, keysOf(body as Record<string, unknown>), known.keys, by((n) => c.req.header(n)), turnOf((n) => c.req.header(n)));
       syncOwnStays(kit, by((n) => c.req.header(n)));
       const after = readBrief(kit);
       const ready = (b: typeof after) => !!(b?.place && b.start_date && b.end_date);

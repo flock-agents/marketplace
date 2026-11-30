@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.9.0
+
+From live run 4 on 35871. Both offers' new copies got no bookings, and both setups closed with nothing asked back.
+
+- **`add_booking` takes the shapes Butler tried** (eight refusals in a row, all "I need the airline, railway or hotel name").
+  - A one-leg journey may come flat (`from`, `to`, `depart_at`, `arrive_at` or `arrive_on` at the top).
+  - The provider may come as `operator`, `airline`, `carrier`, `name` or `title`: "IndiGo 6E 6404" and the calendar's "Flight to Hyderabad, IndiGo 6E 6404" both read as IndiGo, flight 6E 6404. A train with none named is IRCTC's.
+  - Travellers sent as counts read as "The family".
+  - A refusal to the agent names the field and shows the exact shape to send. The person's own page gets the line alone.
+  - The op description opens with the shape and says a refusal is for the agent to fix, never to pass on. The skill's offer section shows one example `add_booking` line.
+- **A setup never closes on the agent's own word.**
+  - Where, when and who can't be skipped.
+  - The app keeps when each key was first asked: the time a status, Flock's setup-focus read or a save's `setup_now` listing it was returned. A new value saved as known is asked again.
+  - `setup_confirm` of a key counts only in a turn the person's own message started (`ctx.askerMessageAt`, Flock's `x-flock-asker-message-at`) after that ask. Otherwise it is refused and the key stays known.
+  - A save without `known` confirms a key only in such a turn. Otherwise the key stays known: in run 4, travellers saved in the "app is ready" wake had read as the person's answer to who.
+  - Skips of the other keys follow the same rule.
+  - The person's own page, and `apply_setup` (quotes checked against their lines), confirm as before.
+  - On a Flock without `askerMessageAt`, the agent can't confirm or skip at all: such a setup closes only from the person's own page.
+
 ## 0.8.9
 
 - **Staying with family is per stop** (review I3: "my brother's in Hyderabad" while Goa still needs a hotel). The trip-wide skip marked every unbooked stop and deleted Goa's options.

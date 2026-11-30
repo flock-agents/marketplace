@@ -35,7 +35,7 @@ const boot = async () => {
   setupRoutes(hono, kit);
   receiveRoutes(hono, kit, { intent });
   const ops = agentOps(() => hono);
-  const ctx = { platform: {} as any, agentId: null, pressToken: null } as any;
+  const ctx = { platform: {} as any, agentId: null, pressToken: null, askerMessageAt: "2999-01-01T00:00:00.000Z" } as any;
   const butler = { ...ctx, agentId: "butler" };
   const route = async () => (await (await hono.request("/api/route")).json()) as { rows: RouteRow[]; options: Record<string, any[]> };
   const settled = () => finderOf(kit)!.settled();

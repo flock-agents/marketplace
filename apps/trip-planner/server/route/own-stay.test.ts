@@ -31,7 +31,7 @@ const boot = async () => {
   mountBriefRoutes(hono, kit);
   setupRoutes(hono, kit, { basePath: "/a/hyderabad-weekend-trip" });
   const ops = agentOps(() => hono);
-  const ctx = { platform: {} as any, agentId: "butler", pressToken: null } as any;
+  const ctx = { platform: {} as any, agentId: "butler", pressToken: null, askerMessageAt: "2999-01-01T00:00:00.000Z" } as any;
   await ops.set_route({ start: { place: "Bengaluru", date: "2026-12-04" }, stops: [{ place: "Hyderabad", nights: 1 }], end: { place: "Bengaluru", date: "2026-12-05" }, travellers: { adults: 3, children_ages: [6] } } as any, ctx);
   // The flight there and the train back are booked.
   const legs = kit.sqlite.query("SELECT id FROM route_rows WHERE type = 'leg' ORDER BY seq").all() as { id: string }[];
@@ -114,7 +114,7 @@ describe("several stops: only the stop they named is staying with family", () =>
     mountBriefRoutes(hono, kit);
     setupRoutes(hono, kit, { basePath: "/a/south" });
     const ops = agentOps(() => hono);
-    const ctx = { platform: {} as any, agentId: "butler", pressToken: null } as any;
+    const ctx = { platform: {} as any, agentId: "butler", pressToken: null, askerMessageAt: "2999-01-01T00:00:00.000Z" } as any;
     await ops.set_route({ start: { place: "Bengaluru", date: "2026-12-04" }, stops: [{ place: "Hyderabad", nights: 2 }, { place: "Goa", nights: 3 }], end: { place: "Bengaluru", date: "2026-12-09" }, travellers: { adults: 2 } } as any, ctx);
     const stop = (p: string) => kit.sqlite.query("SELECT * FROM route_rows WHERE type = 'stop' AND place = ?").get(p) as any;
     // Goa was searched, and the family chose one of its stays.

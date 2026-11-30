@@ -28,7 +28,7 @@ const boot = async (clock = { now: new Date("2026-10-01T10:00:00Z") }) => {
   routeRoutes(hono, kit, { intent: async (name, payload) => { sent.push({ name, payload }); return { ok: true }; }, now: () => clock.now });
   // A job's answer comes for a find: each add_candidates for a row opens one first (spec rev 3 §5).
   const ops = answeringFinds(kit, agentOps(() => hono));
-  const ctx = { platform: {} as any, agentId: "trip-agent", pressToken: null } as any;
+  const ctx = { platform: {} as any, agentId: "trip-agent", pressToken: null, askerMessageAt: "2999-01-01T00:00:00.000Z" } as any;
   const send = (method: string, path: string, body?: unknown) =>
     hono.request(path, { method, headers: { "Content-Type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
   const route = async () => (await (await send("GET", "/api/route")).json()) as { rows: RouteRow[]; options: Record<string, { id: string; stale: boolean }[]> };

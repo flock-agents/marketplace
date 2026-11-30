@@ -50,7 +50,7 @@ const boot = async () => {
     { schema, seed, settings: SETTINGS, privateTables: PRIVATE_TABLES, serverColumns: SERVER_COLUMNS, dbFile: ":memory:", appName: "T" });
   routeRoutes(hono, kit, {});
   const ops = agentOps(() => hono);
-  const ctx = { platform: {} as any, agentId: "trip-agent", pressToken: null } as any;
+  const ctx = { platform: {} as any, agentId: "trip-agent", pressToken: null, askerMessageAt: "2999-01-01T00:00:00.000Z" } as any;
   await ops.set_route({ start: { place: "Home", date: "2026-06-02" }, stops: [{ place: "Budapest", nights: 3 }, { place: "Prague", nights: 3 }, { place: "Paris", nights: 2 }], end: { place: "Home", date: "2026-06-10" } } as any, ctx);
   const rows = () => kit.db.select().from(schema.route_rows).all() as any[];
   return { kit, hono, ops, ctx, rows };

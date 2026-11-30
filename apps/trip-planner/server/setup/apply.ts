@@ -83,7 +83,8 @@ export async function applySetup(hono: Hono<any>, kit: Pick<Kit, "db">, model: S
     const body: Record<string, unknown> = {};
     for (const f of FIELDS[key]) if (it[f] !== undefined && it[f] !== null) body[f] = it[f];
     if (!Object.keys(body).length) continue;
-    const r = await hono.request("/api/brief", { method: "POST", headers: { "Content-Type": "application/json", ...headers }, body: JSON.stringify(body) });
+    // Quotes checked against the person's own lines: their words, confirmed as their own page's would be.
+    const r = await hono.request("/api/brief", { method: "POST", headers: { "Content-Type": "application/json", ...headers, "x-trip-person-words": "1" }, body: JSON.stringify(body) });
     if (r.ok && !out.includes(key)) out.push(key);
   }
   return { ok: true, saved: out };

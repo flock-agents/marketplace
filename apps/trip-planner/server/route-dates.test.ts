@@ -20,7 +20,7 @@ const boot = async () => {
     { schema, seed, settings: SETTINGS, privateTables: PRIVATE_TABLES, serverColumns: SERVER_COLUMNS, dbFile: ":memory:", appName: "T" });
   routeRoutes(hono, kit);
   const ops = agentOps(() => hono);
-  const ctx = { platform: {} as any, agentId: "butler", pressToken: null } as any;
+  const ctx = { platform: {} as any, agentId: "butler", pressToken: null, askerMessageAt: "2999-01-01T00:00:00.000Z" } as any;
   const route = async () => (await (await hono.request("/api/route")).json()) as { rows: ViewRow[]; stops: Record<string, { from: string; to: string; nights: number }> };
   /** A leg booked with its ticket's times, as add_booking's link leaves it. */
   const bookLeg = (nth: number, mode: string, depart: string, arrive: string) => {

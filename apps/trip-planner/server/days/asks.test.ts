@@ -24,7 +24,7 @@ const boot = async () => {
   daysRoutes(hono, kit, { intent, now: () => clock.t });
   const ops = agentOps(() => hono);
   const send = (method: string, path: string, body?: unknown) => hono.request(path, { method, headers: { "Content-Type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
-  await ops.set_route({ start: { place: "Home", date: "2026-11-03" }, stops: [{ place: "Amsterdam", nights: 3 }], end: { place: "Home", date: "2026-11-06" } } as any, { platform: {} as any, agentId: "a", pressToken: null } as any);
+  await ops.set_route({ start: { place: "Home", date: "2026-11-03" }, stops: [{ place: "Amsterdam", nights: 3 }], end: { place: "Home", date: "2026-11-06" } } as any, { platform: {} as any, agentId: "a", pressToken: null, askerMessageAt: "2999-01-01T00:00:00.000Z" } as any);
   const route = (await (await send("GET", "/api/route")).json()) as any;
   const stop = route.rows.find((r: any) => r.place === "Amsterdam");
   const day = route.stops[stop.id].from as string;

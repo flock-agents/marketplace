@@ -125,7 +125,7 @@ const bootRun = async (hotels: CandidateInput[] = PARALLEL) => {
   const run = (id: string) => kit.db.select().from(schema.search_runs).where(eq(schema.search_runs.id, id)).get() as any;
   const byName = (id: string) => Object.fromEntries((kit.db.select().from(schema.candidates).where(eq(schema.candidates.run_id, id)).all() as any[]).map((c) => [c.name, c]));
   const ops = agentOps(() => hono);
-  const ctx = { platform: {} as any, agentId: "trip-agent", pressToken: null } as any;
+  const ctx = { platform: {} as any, agentId: "trip-agent", pressToken: null, askerMessageAt: "2999-01-01T00:00:00.000Z" } as any;
   const told = () => woken.filter((w) => w.name === "tell-person").map((w) => w.payload.text);
   return { hono, kit, deps, woken, run, byName, ops, ctx, told, setClock: (d: Date) => { clock = d; } };
 };

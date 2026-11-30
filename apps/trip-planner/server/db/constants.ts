@@ -33,6 +33,7 @@ export const PRIVATE_TABLES = {
   change_log: "what changed on the route and who changed it; read through operation changes_since",
   calendar_pushes: "server-only outbox of the trip's items for the family's calendar",
   setup_items: "the trip's setup questions, known or confirmed: read through operation status; written through set_brief, set_route, setup_confirm and setup_skip",
+  setup_asks: "when each setup question was asked: written by the setup routes",
 };
 
 /** The columns the server derives, never the page or an import. */

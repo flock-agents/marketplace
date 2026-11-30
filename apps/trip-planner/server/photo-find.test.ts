@@ -46,7 +46,7 @@ describe("fillPhotos", () => {
     const kit = await mountKit({ hono, env: { appId: "t", dataDir: mkdtempSync(join(tmpdir(), "trip-pf-")), apiUrl: null, token: null, agent: null } },
       { schema, seed, settings: SETTINGS, privateTables: PRIVATE_TABLES, serverColumns: SERVER_COLUMNS, dbFile: ":memory:", appName: "T" });
     routeRoutes(hono, kit, {});
-    await agentOps(() => hono).set_route({ start: { place: "Home", date: "2026-06-02" }, stops: [{ place: "Budapest", nights: 3 }, { place: "Atlantis", nights: 2, photo: "https://agent.example/atl.jpg" }], end: { place: "Home", date: "2026-06-07" } } as any, { platform: {}, agentId: "a", pressToken: null } as any);
+    await agentOps(() => hono).set_route({ start: { place: "Home", date: "2026-06-02" }, stops: [{ place: "Budapest", nights: 3 }, { place: "Atlantis", nights: 2, photo: "https://agent.example/atl.jpg" }], end: { place: "Home", date: "2026-06-07" } } as any, { platform: {}, agentId: "a", pressToken: null, askerMessageAt: "2999-01-01T00:00:00.000Z" } as any);
     kit.db.delete(activities).run(); // the sample trip's things to do
     const stops = () => (kit.db.select().from(schema.route_rows).all() as any[]).filter((r) => r.type === "stop");
     return { kit, stops };
@@ -125,7 +125,7 @@ describe("task 19: a looked-up photo must be of the thing itself", () => {
     const kit = await mountKit({ hono, env: { appId: "t", dataDir: mkdtempSync(join(tmpdir(), "trip-pf-")), apiUrl: null, token: null, agent: null } },
       { schema, seed, settings: SETTINGS, privateTables: PRIVATE_TABLES, serverColumns: SERVER_COLUMNS, dbFile: ":memory:", appName: "T" });
     routeRoutes(hono, kit, {});
-    await agentOps(() => hono).set_route({ start: { place: "Home", date: "2026-06-02" }, stops: [{ place: "Amsterdam", nights: 3, photo: "https://agent.example/ams.jpg" }], end: { place: "Home", date: "2026-06-05" } } as any, { platform: {}, agentId: "a", pressToken: null } as any);
+    await agentOps(() => hono).set_route({ start: { place: "Home", date: "2026-06-02" }, stops: [{ place: "Amsterdam", nights: 3, photo: "https://agent.example/ams.jpg" }], end: { place: "Home", date: "2026-06-05" } } as any, { platform: {}, agentId: "a", pressToken: null, askerMessageAt: "2999-01-01T00:00:00.000Z" } as any);
     kit.db.delete(activities).run();
     const ams = (kit.db.select().from(schema.route_rows).all() as any[]).find((r) => r.place === "Amsterdam");
     const old = "https://upload.wikimedia.org/wikipedia/commons/thumb/a/ab/TK1951_wreck.jpg/960px-TK1951_wreck.jpg";

@@ -10,3 +10,12 @@ export const setup_items = sqliteTable("setup_items", {
   state: text("state").notNull(),
   heard: text("heard"),
 });
+
+/** When each setup key was first asked (run 4 guard): the time a status or setup_now listing it, as an ask-back or a question
+ *  still to ask, was returned to the agent. Saving a new value to ask back starts it again. A confirm or skip by the agent
+ *  counts only in a turn the person's own message started after this time. Private: written by the setup routes. */
+export const setup_asks = sqliteTable("setup_asks", {
+  ...kitColumns(),
+  key: text("key").notNull().unique(),
+  asked_at: text("asked_at").notNull(),
+});

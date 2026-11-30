@@ -24,7 +24,7 @@ const boot = async () => {
   routeRoutes(hono, kit, { intent: async () => ({ ok: true }) });
   mountBriefRoutes(hono, kit);
   const ops = answeringFinds(kit, agentOps(() => hono));
-  const ctx = { platform: {} as any, agentId: "butler", pressToken: null } as any;
+  const ctx = { platform: {} as any, agentId: "butler", pressToken: null, askerMessageAt: "2999-01-01T00:00:00.000Z" } as any;
   await ops.set_route({ start: { place: "Bengaluru", date: "2026-12-10" }, stops: [{ place: "Paris", nights: 4 }, { place: "Rome", nights: 5 }], end: { place: "Bengaluru", date: "2026-12-20" }, travellers: { adults: 2, children_ages: [6] } } as any, ctx);
   await ops.set_brief({ place: "Europe", start_date: "2026-12-10", end_date: "2026-12-20", from_place: "Bengaluru", travel_modes: ["flight"], stay_budget_per_night: 15000, must_dos: ["Louvre"] }, ctx);
   await ops.set_trip_name({ name: "Europe in December", auto: true }, ctx);

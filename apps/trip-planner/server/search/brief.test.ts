@@ -85,7 +85,7 @@ describe("trip brief", () => {
   });
   it("set_brief operation writes as the agent", async () => {
     const { hono, kit } = await boot();
-    const out = await agentOps(() => hono).set_brief(MUNNAR, { platform: {} as any, agentId: "trip-agent", pressToken: null } as any) as any;
+    const out = await agentOps(() => hono).set_brief(MUNNAR, { platform: {} as any, agentId: "trip-agent", pressToken: null, askerMessageAt: "2999-01-01T00:00:00.000Z" } as any) as any;
     expect(out.ok).toBe(true);
     expect((kit.db.select().from(schema.brief).all() as any[])[0].updated_by).toBe("agent:trip-agent");
   });
@@ -167,7 +167,7 @@ describe("one copy per trip", () => {
     const { hono, kit, post } = await boot();
     await post(MUNNAR);
     book(kit);
-    const out = await agentOps(() => hono).set_brief({ place: "Varkala", start_date: "2027-01-10", end_date: "2027-01-14" }, { platform: {} as any, agentId: "a", pressToken: null } as any) as any;
+    const out = await agentOps(() => hono).set_brief({ place: "Varkala", start_date: "2027-01-10", end_date: "2027-01-14" }, { platform: {} as any, agentId: "a", pressToken: null, askerMessageAt: "2999-01-01T00:00:00.000Z" } as any) as any;
     expect(out).toMatchObject({ error: OTHER, code: "APP_REFUSED", status: 409, detail: { code: "OTHER_TRIP" } });
   });
 });

@@ -6,7 +6,7 @@
 import { asc, eq, sql } from "drizzle-orm";
 import type { Kit } from "@flock/app-kit";
 import { route_rows } from "../db/schema";
-import { setup_items } from "./schema";
+import { setup_asks, setup_items } from "./schema";
 import { readBrief, shortDate, type BriefView } from "../search/brief";
 import { holdsBooking, nothingToBook } from "../route/held";
 import type { RouteRow } from "../route/types";
@@ -168,8 +168,47 @@ export function readItems(kit: Pick<Kit, "db">): Partial<Record<Key, { state: It
   return out;
 }
 
+/**
+ * Who a save or a confirm comes from (run 4 guard). `agent`: the agent's call (an operation), else the person's own page.
+ * `askerAt`: when the message of the person who started this turn was sent (Flock's x-flock-asker-message-at, ms), or null
+ * for a turn no person's message started (a wake, a routine) or an older Flock.
+ */
+export type Turn = { agent: boolean; askerAt: number | null };
+export const PAGE_TURN: Turn = { agent: false, askerAt: null };
+/** A turn from the request's headers. */
+export function turnOf(get: (n: string) => string | undefined): Turn {
+  if (get("x-trip-person-words") === "1") return PAGE_TURN; // apply_setup: quotes checked against the person's own lines
+  const agent = !!get("x-flock-agent")?.trim();
+  const raw = get("x-flock-asker-message-at")?.trim();
+  const ms = !raw ? NaN : /^\d+$/.test(raw) ? Number(raw) : Date.parse(raw);
+  return { agent, askerAt: Number.isFinite(ms) ? ms : null };
+}
+
+/** When each key was first asked (null: never), from setup_asks. */
+export function askedAt(kit: Pick<Kit, "db">, key: Key): number | null {
+  const r = kit.db.select().from(setup_asks).where(eq(setup_asks.key, key)).get() as { asked_at: string } | undefined;
+  return r ? Date.parse(r.asked_at) : null;
+}
+/** A status or setup_now listing these keys was returned to the agent now: each one not asked yet is asked from now. */
+export function recordAsks(kit: Pick<Kit, "db">, keys: readonly Key[], now = new Date()) {
+  for (const key of keys) {
+    if (askedAt(kit, key) != null) continue;
+    kit.db.insert(setup_asks).values({ key, asked_at: now.toISOString(), updated_by: "app" }).onConflictDoNothing().run();
+  }
+}
+const forgetAsk = (kit: Pick<Kit, "db">, key: Key) => { kit.db.delete(setup_asks).where(eq(setup_asks.key, key)).run(); };
+/** The person answered this key in their own turn, after it was asked (or it was never asked: their own first words). */
+const answeredByPerson = (kit: Pick<Kit, "db">, key: Key, turn: Turn, needAsk: boolean) => {
+  if (!turn.agent) return true;
+  if (turn.askerAt == null) return false;
+  const asked = askedAt(kit, key);
+  return asked == null ? !needAsk : turn.askerAt > asked;
+};
+
 function put(kit: Pick<Kit, "db" | "emitChange">, key: Key, state: ItemState, heard: string, by: string) {
-  const was = kit.db.select().from(setup_items).where(eq(setup_items.key, key)).get() as { id: string } | undefined;
+  const was = kit.db.select().from(setup_items).where(eq(setup_items.key, key)).get() as { id: string; state: string; heard: string | null } | undefined;
+  // A new value to ask back is asked again from its next listing.
+  if (state === "known" && (!was || was.heard !== heard || was.state !== "known")) forgetAsk(kit, key);
   if (was) {
     kit.db.update(setup_items).set({ state, heard, updated_at: new Date().toISOString(), updated_by: by }).where(eq(setup_items.id, was.id)).run();
     kit.emitChange("setup_items", was.id, "update", by);
@@ -183,12 +222,15 @@ function put(kit: Pick<Kit, "db" | "emitChange">, key: Key, state: ItemState, he
  * After a save: each key it filled is confirmed, or known when `known` names it. A known save that only repeats what the
  * person already confirmed (the same words) leaves it confirmed.
  */
-export function markSaved(kit: Pick<Kit, "db" | "emitChange">, keys: Key[], known: Set<Key>, by: string) {
+export function markSaved(kit: Pick<Kit, "db" | "emitChange">, keys: Key[], known: Set<Key>, by: string, turn: Turn = PAGE_TURN) {
   if (!keys.length) return;
   const v = readView(kit), items = readItems(kit);
   for (const key of keys) {
     const heard = heardOf(key, v), was = items[key];
-    const state: ItemState = !known.has(key) ? "confirmed" : was?.state === "confirmed" && was.heard === heard ? "confirmed" : "known";
+    // A save without known is the person's words only in a turn their own message started, after the key was asked (run 4:
+    // travellers saved in Flock's "app is ready" wake read as their answer to who); else it is known, to be asked back.
+    const theirs = !known.has(key) && answeredByPerson(kit, key, turn, false);
+    const state: ItemState = theirs ? "confirmed" : was?.state === "confirmed" && was.heard === heard ? "confirmed" : "known";
     put(kit, key, state, heard, by);
   }
 }
@@ -196,17 +238,25 @@ export function markSaved(kit: Pick<Kit, "db" | "emitChange">, keys: Key[], know
 const KEY_LIST = KEYS.join(", ");
 
 /** setup_confirm { keys }: the person said yes to what was asked back. */
-export function confirmKeys(kit: Pick<Kit, "db" | "emitChange">, raw: unknown, by: string): { ok: true; confirmed: Key[] } | Refused {
+export function confirmKeys(kit: Pick<Kit, "db" | "emitChange">, raw: unknown, by: string, turn: Turn = PAGE_TURN): { ok: true; confirmed: Key[] } | Refused {
   const keys = Array.isArray(raw) ? raw : null;
   if (!keys?.length || !keys.every(isKey)) return { ok: false, say: `keys is a list of the setup's keys: ${KEY_LIST}.` };
+  // Only the person's own reply, after it was asked back (run 4: Butler confirmed where and when in a wake turn).
+  const early = [...new Set(keys as Key[])].filter((k) => !answeredByPerson(kit, k, turn, true));
+  if (early.length) return { ok: false, say: `Not confirmed: ${early.join(", ")} stay${early.length === 1 ? "s" : ""} known. A confirm counts only from the person's own reply, after you asked it back: ask them, and confirm when they answer.` };
   const v = readView(kit);
   for (const key of new Set(keys as Key[])) put(kit, key, "confirmed", heardOf(key, v), by);
   return { ok: true, confirmed: [...new Set(keys as Key[])] };
 }
 
 /** setup_skip { key }: the person wants to leave this one. */
-export function skipKey(kit: Pick<Kit, "db" | "emitChange">, raw: unknown, by: string): { ok: true } | Refused {
+/** Where, when and who: every trip needs them, so they are never skipped. */
+export const NEVER_SKIPPED: readonly Key[] = ["where", "when", "who"];
+
+export function skipKey(kit: Pick<Kit, "db" | "emitChange">, raw: unknown, by: string, turn: Turn = PAGE_TURN): { ok: true } | Refused {
   if (!isKey(raw)) return { ok: false, say: `key is one of the setup's keys: ${KEY_LIST}.` };
+  if (NEVER_SKIPPED.includes(raw)) return { ok: false, say: `${raw} can't be skipped: every trip needs it. Ask it, or ask it back.` };
+  if (!answeredByPerson(kit, raw, turn, true)) return { ok: false, say: `Not skipped: ${raw} is skipped only on the person's own reply, after you asked it. Ask them first.` };
   put(kit, raw, "skipped", heardOf(raw, readView(kit)), by);
   return { ok: true };
 }

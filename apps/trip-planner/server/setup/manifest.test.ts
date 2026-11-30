@@ -123,7 +123,7 @@ describe("the trip-setup skill", () => {
     expect(skill).toContain("Save what the Family Calendar offer and your memory say with `known` naming those fields; what the person typed, save without `known`");
     expect(skill).toContain("One short message: ask-backs first, then open questions");
     expect(skill).toContain("A yes to the message confirms every ask-back in it (`setup_confirm`); a correction is saved again without `known`");
-    expect(skill).toContain("Never confirm a known item yourself");
+    expect(skill).toContain("Never confirm or skip an item yourself");
     expect(skill).toContain("No passport or visa question unless the trip is abroad");
     expect(skill).toContain("Never ask the trip's name");
   });
@@ -136,6 +136,22 @@ describe("the trip-setup skill", () => {
   });
   it("(live 35871, Hyderabad) staying with family or friends is the stay skipped: no stay is searched", () => {
     expect(skill).toContain("Staying with family or friends (\"we're at my brother's in Hyderabad\"): name the stop with `change_route { op: \"set_stay\", stop, stay: \"own\" }`; that stop gets no stay search and shows none. On a trip of one stop, `setup_skip { key: \"stay\" }` does the same.");
+  });
+  it("(run 4) the offer section shows add_booking's shape in one example line", () => {
+    expect(skill).toContain('Example: `add_booking {kind: "flight", provider: "IndiGo", ref: "CY7L7M", travellers: ["Shiva", "Ankita"], source: "email", changed_at: "2026-11-30T07:33:56Z", legs: [{number: "6E 6404", from: "Bengaluru", to: "Hyderabad", depart_at: "2026-12-04T13:35", arrive_at: "2026-12-04T15:00"}]}`');
+  });
+  it("(run 4) add_booking's description opens with its shape; a refusal is for the agent to fix, never passed on", () => {
+    const desc = app.agentInterface.operations.find((o: { name: string }) => o.name === "add_booking").description as string;
+    expect(desc.startsWith("Import one booking: {kind:'flight'|'train'|'stay'|'other', provider, ref")).toBe(true);
+    expect(desc).toContain("arrive_on?:'YYYY-MM-DD'");
+    expect(desc).toContain("A refusal is a line for you: it names the field and shows the shape; fix the call and send it again, never pass it on.");
+    expect(desc).not.toContain("send that word for word too");
+  });
+  it("(run 4) setup_confirm and setup_skip only on the person's own reply; where, when and who are never skipped", () => {
+    const op = (n: string) => app.agentInterface.operations.find((o: { name: string }) => o.name === n).description as string;
+    expect(op("setup_confirm")).toContain("Only on the person's own reply, in a turn their message started, after you asked it back: otherwise it is refused and the item stays known.");
+    expect(op("setup_skip")).toContain("where, when and who are never skipped");
+    expect(skill).toContain("Never confirm or skip an item yourself: only from the person's own reply to what you asked.");
   });
   it("(review I3) change_route declares set_stay", () => {
     const desc = app.agentInterface.operations.find((o: { name: string }) => o.name === "change_route").description;
