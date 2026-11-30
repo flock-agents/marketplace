@@ -64,4 +64,24 @@ describe("(f) the setup ends the Meal Planner way", () => {
     expect(r.say ?? null).toBeNull();
     expect(r.intro).toBeUndefined();
   });
+  // Live 35871 (Varkala): every row booked, so the closing save starts no search and nothing will come.
+  it("a setup that closes with every leg and stay booked promises no options", async () => {
+    const t = await boot();
+    t.kit.sqlite.run("UPDATE route_rows SET booking_id = 'b-' || id WHERE type IN ('leg', 'stop')");
+    // The last item, asked back: their yes closes the setup.
+    t.kit.sqlite.run("UPDATE setup_items SET state = 'known' WHERE key = 'where'");
+    expect((await t.ops.status({}, t.ctx) as any).done).toBe(false);
+    const r = await t.ops.setup_confirm({ keys: ["where"] }, t.ctx) as any;
+    expect(r.say).toBe("Your trip's all booked, I've put it together.");
+    expect(r.intro).toBe("This is your Europe in December dashboard: the route, bookings and things to do in one place. Here it is: /a/europe-in-december/?flock_scope=app#/route");
+  });
+  it("a leg the family drives counts as nothing to book; one row still to book keeps the options wording", async () => {
+    const t = await boot();
+    const legs = t.kit.sqlite.query("SELECT id FROM route_rows WHERE type = 'leg' ORDER BY rowid").all() as { id: string }[];
+    t.kit.sqlite.run("UPDATE route_rows SET booking_id = 'b-' || id WHERE type = 'stop'");
+    t.kit.sqlite.run("UPDATE route_rows SET mode = 'drive' WHERE id = ?", [legs[0].id]);
+    const r = await t.ops.setup_confirm({ keys: ["sites"] }, t.ctx) as any;
+    expect(r.say).toBe("Give me a minute, I'm putting your trip together.");
+    expect(r.intro).toBe(INTRO);
+  });
 });

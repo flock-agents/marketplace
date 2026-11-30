@@ -10,6 +10,7 @@ import { applySetup, type SetupModel } from "./apply";
 import { tripTitleOf } from "../trip-name";
 import { tripRoute } from "../route/ops";
 import { finderOf } from "../route/find";
+import { nothingToBook } from "../route/held";
 
 export const SETUP_ROUTES: Record<string, Route> = {
   status: (p) => ({ method: "POST", path: "/api/setup/status", body: p }),
@@ -27,20 +28,30 @@ export type SetupDeps = { model?: SetupModel; now?: () => Date; /** The app's ow
 /** What the save that closes the setup answers (batch live 35895 f, the Meal Planner way): a line to send at once and, in a
  *  person's own chat, the dashboard's intro right after it. */
 export const CLOSING_SAY = "Give me a minute, I'm putting your trip together.";
+/** Live 35871 (Varkala): a setup that closes with every leg and stay booked (or driven) starts no search, so it promises none. */
+export const CLOSING_SAY_BOOKED = "Your trip's all booked, I've put it together.";
 export const CLOSING_INSTRUCTIONS = "Send say now, word for word. In a person's own chat (a DM), send intro right after it, word for word; never in the family group. The app posts the trip's options into the chat itself when they are ready.";
 /** The dashboard's intro, with its link (built from the app's base path, as Meal Planner builds its own). */
+/** Every leg and stay of this trip's own route has nothing to book: the closing save's find searches nothing. With no route
+ *  of its own yet, the find builds one from the brief and searches it. */
+export function nothingToSearch(kit: Kit): boolean {
+  const rows = tripRoute(kit).filter((r) => r.type === "leg" || r.type === "stop");
+  return rows.length > 0 && rows.every((r) => nothingToBook(r));
+}
 export function closingIntro(kit: Kit, basePath?: string): string {
   const name = (kit.settings.get<string>("trip_name") ?? "").trim() || tripTitleOf(kit, tripRoute(kit)) || "trip";
   const base = (basePath ?? `/a/${kit.ctx.appId}`).replace(/\/+$/, "");
+  const link = `${base}/?flock_scope=app#/route`;
   // The link ends the line: no full stop after it for WhatsApp to fold into the link.
-  return `This is your ${name} dashboard: the route, stays and travel options in one place. The options will be on it in a minute. Here it is: ${base}/?flock_scope=app#/route`;
+  if (nothingToSearch(kit)) return `This is your ${name} dashboard: the route, bookings and things to do in one place. Here it is: ${link}`;
+  return `This is your ${name} dashboard: the route, stays and travel options in one place. The options will be on it in a minute. Here it is: ${link}`;
 }
 
 export function setupRoutes(hono: Hono<any>, kit: Kit, deps: SetupDeps = {}) {
   // status { person? }: the same for everyone on the trip.
   hono.post("/api/setup/status", (c) => c.json(setupStatus(kit)));
   // The closing save's say and intro (agentOps adds them to the save that closed the setup).
-  hono.get("/api/setup/closing", (c) => c.json({ say: CLOSING_SAY, intro: closingIntro(kit, deps.basePath), instructions: CLOSING_INSTRUCTIONS }));
+  hono.get("/api/setup/closing", (c) => c.json({ say: nothingToSearch(kit) ? CLOSING_SAY_BOOKED : CLOSING_SAY, intro: closingIntro(kit, deps.basePath), instructions: CLOSING_INSTRUCTIONS }));
   // The save that closes the setup (its last needed item confirmed or skipped) finds for the whole trip, once (spec rev 3 §4).
   const wasDone = () => setupStatus(kit).done;
   const closed = (was: boolean, by?: string) => finderOf(kit)?.afterSetupSave(was, by);

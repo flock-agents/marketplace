@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.8.2
+
+- **A setup that closes with everything booked promises no options** (live 35871: Varkala closed with every row booked, and the intro still said "The options will be on it in a minute"). When every leg and stay is booked, or a leg the family drives, the closing save searches nothing, so:
+  - its `say` is "Your trip's all booked, I've put it together.";
+  - its `intro` is "This is your <trip> dashboard: the route, bookings and things to do in one place. Here it is: <link>".
+
+  When any row is still to book, the options wording stays.
+
 ## 0.8.1
 
 - **`add_booking` takes a stay the way Butler sends it** (live 35871: the PADDLE CULT Varkala stay was refused three times). A stay given flat now becomes the booking's `stay`, in any of these shapes:
