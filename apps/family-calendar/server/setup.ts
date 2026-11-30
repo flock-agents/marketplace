@@ -83,7 +83,7 @@ export function schoolAppBrief(s: State, kids: string[]): string {
     `Each item: ref = the item's own id on the site (else its date and title), so a re-read updates it instead of adding it again; an item that corrects, moves or calls off an earlier one keeps that earlier item's ref (cancelled: true when called off); who = the kid's name; notes = what it says, in its words.`,
     `Homework: kind "deadline", date = the day it is due, todos: [{ title, due }]. A fee due: kind "deadline". A circular, an announcement or a school event: an event on its day, with its time when given, and notes.`,
     `Nothing without a date, nothing already past.`,
-    `After writing, its reply is one short message for the family, plain lines the WhatsApp way: what's new from school (announcements, circulars), then the homework with the day each is due. Nothing new: it replies exactly NOTHING_NEW, and nothing is posted. The calendar's own reminders and briefs do the rest.`,
+    `After writing, its reply is one short message for the family, plain lines the WhatsApp way: first, anything due or happening tomorrow; then what's new from school (announcements, circulars), then the homework with the day each is due. Nothing new: it replies exactly NOTHING_NEW, and nothing is posted. The calendar's own reminders and briefs do the rest.`,
   ].filter(Boolean).join(" ");
 }
 
