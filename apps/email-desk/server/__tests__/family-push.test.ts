@@ -756,3 +756,20 @@ describe("a journey's arrival reaches the calendar (live 35871: the train back r
     expect(planned.map((p) => [p.item.date, p.item.end_date])).toEqual([["2026-12-26", "2026-12-29"]]);
   });
 });
+
+describe("a booking's passengers go with it (live run 5: the Hyderabad flight's four were guessed as three)", () => {
+  const flightFact = (over: Record<string, unknown> = {}) => fact({ content: "IndiGo 6E 6404 Bengaluru to Hyderabad at 13:35 on 4 Dec 2026, PNR CY7L7M, passengers Gowri Shankar, Shiva Shankar, Ankita Mishra and Agastya.",
+    kind: "event", dateRole: "travel", salience: 0.9, when: { date: "2026-12-04", time: "13:35", tz: "Asia/Kolkata", end: null },
+    entities: [{ name: "IndiGo 6E 6404", type: "event" }, { name: "Gowri Shankar", type: "person" }, { name: "Shiva Shankar", type: "person" },
+      { name: "Ankita Mishra", type: "person" }, { name: "Agastya", type: "person" }, { name: "IndiGo", type: "organization" }], ...over });
+  test("every person the ticket names is a traveller, in order", () => {
+    const { planned } = planImport([{ threadKey: "t-fl", messageId: "<indigo@mail>", facts: [flightFact()], tasks: [] }], { ...CTX, today: "2026-11-24" });
+    expect((planned[0].item as any).travellers).toEqual(["Gowri Shankar", "Shiva Shankar", "Ankita Mishra", "Agastya"]);
+  });
+  test("an event that is no booking (a PTM) carries no travellers", () => {
+    const { planned } = planImport([{ threadKey: "t-ptm", messageId: "<ptm@mail>", facts: [fact({ content: "PTM for Agastya with Ms Rao on 4 Dec 2026 at 10:00.", kind: "event", dateRole: "occasion",
+      salience: 0.9, when: { date: "2026-12-04", time: "10:00", tz: "Asia/Kolkata", end: null }, entities: [{ name: "PTM", type: "event" }, { name: "Agastya", type: "person" }, { name: "Ms Rao", type: "person" }] })], tasks: [] }],
+      { ...CTX, today: "2026-11-24" });
+    expect((planned[0].item as any).travellers).toBeUndefined();
+  });
+});
