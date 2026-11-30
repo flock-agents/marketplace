@@ -14,7 +14,8 @@ const manifest = JSON.parse(readFileSync(join(ROOT, "flock.app.json"), "utf8"));
 const opNames: string[] = manifest.agentInterface.operations.map((o: { name: string }) => o.name);
 const desc = (name: string) => manifest.agentInterface.operations.find((o: { name: string }) => o.name === name).description as string;
 
-const HOW = "How does the school send updates: a WhatsApp group, a school app (which one?) or email?";
+const HOW = "How does the school send updates: a WhatsApp group, a school app or email?";
+const ADDRESS = "What's the web address you sign in to for the school app? The page you sign in on.";
 const CHECK_TIME = "What time should I check the school app every day? I'd suggest 4 pm.";
 const ACTIVITIES = "Any classes or activities outside school, like swimming or music? Tell me whose, the day and the time.";
 const KIDS = { "household.people": [{ name: "Agastya", relation: "kid", group: "child", age: 8 }, { name: "Mira", relation: "kid", group: "child", age: 5 }, { name: "spouse", relation: "spouse", group: "adult" }] };
@@ -116,11 +117,13 @@ describe("status: one question at a time", () => {
     expect(next.focus).not.toContain("flock-helper");
   });
 
-  it("an app with no address: the setup asks it itself, before the time, so the plan has nothing to ask (owner, live run 6)", async () => {
+  it("a school app: never which one (owner, live run 7); the setup asks only its address, before the time, and names the app from it", async () => {
     const k = await boot();
-    await k.op("school_updates", { channels: ["app"], app: "MyClassBoard" });
+    expect((await k.op("status", {})).focus).not.toContain("which one");
+    expect((await k.op("school_updates", { channels: ["app"], words: "the school has an app" })).ok).toBe(true);
     const a = await k.op("status", {});
-    expect(a.focus).toContain("\"What's the web address your school uses for MyClassBoard? The page you sign in on.\"");
+    expect(a.focus).toContain(`"${ADDRESS}"`);
+    expect(a.focus).not.toContain("Which school app");
     expect(a.focus).toContain("school_updates { app_url");
     expect(a.focus).not.toContain(CHECK_TIME);
     expect(a.focus).not.toContain("flock-helper");
@@ -134,6 +137,28 @@ describe("status: one question at a time", () => {
     expect(h.focus).toContain("https://tcis.myclassboard.com");
     expect(h.focus).not.toContain("address not known");
     expect(h.focus).toContain("ask the family nothing");
+    // The name comes from the address: MyClassBoard for tcis.myclassboard.com, in the brief and its source.
+    expect(h.focus).toContain("The school sends updates on MyClassBoard");
+    expect(h.focus).toContain("\"source\": \"school-app:myclassboard\"");
+  });
+
+  it("the app's name from its address: a known one by its own name, else the address's host; a name they said stays", async () => {
+    const { appNameFrom } = await import("./setup");
+    expect(appNameFrom("https://tcis.myclassboard.com/login")).toBe("MyClassBoard");
+    expect(appNameFrom("tcis.myclassboard.com")).toBe("MyClassBoard");
+    expect(appNameFrom("https://www.entab.in/school")).toBe("Entab");
+    expect(appNameFrom("https://portal.greenwood.edu.in")).toBe("portal.greenwood.edu.in");
+    const k = await boot();
+    await k.op("school_updates", { channels: ["app"], app: "Skool Diary", app_url: "https://parents.skooldiary.in" });
+    await k.op("school_updates", { check_time: "16:00" });
+    expect((await k.op("status", {})).focus).toContain("The school sends updates on Skool Diary");
+  });
+
+  it("an address with no scheme is kept with https://", async () => {
+    const k = await boot();
+    await k.op("school_updates", { channels: ["app"], app_url: "tcis.myclassboard.com" });
+    await k.op("school_updates", { check_time: "16:00" });
+    expect((await k.op("status", {})).focus).toContain("https://tcis.myclassboard.com");
   });
 
   it("the check time they give is the routine's; a time like 5:30 pm reads back plainly; a bad time is refused", async () => {
@@ -223,15 +248,15 @@ describe("status: one question at a time", () => {
     expect((await k.op("status", {})).focus).toContain(ACTIVITIES);
   });
 
-  it("refuses SMS and any other way, and a school app with no name", async () => {
+  it("refuses SMS and any other way; a school app needs no name", async () => {
     const k = await boot();
     for (const c of ["sms", "fax"]) {
       const bad = await k.op("school_updates", { channels: [c] });
       expect(bad).toMatchObject({ code: "APP_REFUSED", status: 400 });
       expect(bad.error).toContain("whatsapp, app, email");
     }
-    expect(await k.op("school_updates", { channels: ["app"] })).toMatchObject({ code: "APP_REFUSED", status: 400 });
     expect((await k.op("status", {})).focus).toContain(HOW);
+    expect((await k.op("school_updates", { channels: ["app"] })).ok).toBe(true);
   });
 
   it("activities go on weekly with a reminder an hour before unless they say otherwise; setup_answered closes the setup", async () => {

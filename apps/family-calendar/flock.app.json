@@ -163,7 +163,7 @@
       },
       {
         "name": "school_updates",
-        "description": "Setup: how the school sends updates, as the person said it. { channels?: [whatsapp | app | email], app?: the school app's name, app_url?: its address, words?: their reply, check_time?: \"HH:MM\", when the school app is read each day (\"16:00\" for a plain ok), whatsapp_for?: school | activities | both, what they said the WhatsApp groups are for }. Answers { ok, saved }: then call status and follow it."
+        "description": "Setup: how the school sends updates, as the person said it. { channels?: [whatsapp | app | email], app?: the school app's name, only when they said it (its address names it), app_url?: its address, words?: their reply, check_time?: \"HH:MM\", when the school app is read each day (\"16:00\" for a plain ok), whatsapp_for?: school | activities | both, what they said the WhatsApp groups are for }. Answers { ok, saved }: then call status and follow it."
       },
       {
         "name": "setup_answered",
