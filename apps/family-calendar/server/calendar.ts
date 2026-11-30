@@ -864,7 +864,7 @@ const offerOf = (sqlite: Database, id: unknown): TripOfferRow | null =>
 
 export const TRIP_OFFER_ANSWER_FIELDS = ["offer_id", "answer"];
 /** The family's answer to an offer, stored once: yes or no (Not now). A second answer is refused. */
-export function tripOfferAnswer(cal: Cal, p: Record<string, unknown>): { offer_id: string; state: TripOfferState } | OpError {
+export function tripOfferAnswer(cal: Cal, p: Record<string, unknown>): { offer_id: string; state: TripOfferState; next?: string } | OpError {
   const o = offerOf(cal.kit.sqlite, p.offer_id);
   if (!o) return refuse("offer_id is not an offer of this calendar: use the offer_id from the trip-offer wake", 404);
   if (p.answer !== "yes" && p.answer !== "no") return refuse("answer must be \"yes\" or \"no\" (Not now, or anything that is not a yes, is no)");
