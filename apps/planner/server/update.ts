@@ -36,7 +36,8 @@ import { done, firstPlanFrom, readSnapshot, setupStatus, FIRST_PLAN_DAYS, mergeW
 import { commit, deleteSlotDays, getLibraryDish, getSlot, removeRule, listLibrary, listRules, listSlotDays, listSlots, upsertLibrary, type Change, type LibraryDish, type Rule, type SlotDay } from "./slotStore";
 import { catalogKind, isItemsPart, isKindPart, matchDish, PLANNER_READ_TAGS, suggestable, type MealTemplate, type TemplatePart } from "./kinds";
 import { dishKey } from "./dishText";
-import { houseCuisines, kitchenCooks } from "./makePlan";
+import { changedMeals, houseCuisines, kitchenCooks } from "./makePlan";
+import { editQuestion } from "./editEffects";
 import { windowBase } from "./score/window";
 import { says } from "./score/factors";
 import { PORTION_WORDS, syncAges, changedFields, checkProfile, getProfile, HOUSE, isHouseWord, listProfiles, listStays, rederive, renamePerson, savePerson, saveProfile, saveStay,
@@ -874,6 +875,8 @@ async function feedbackOnce(deps: UpdateDeps, b: Record<string, unknown>, by: st
   const words = str(b.words) || refuse("words is required: what the family said about the plan, in their words");
   const who = str(b.who) || null, today = todayStr(deps.now());
   commit(deps.db, deps.emit, (tx, ch) => restorePlates(tx, by, ch));
+  // The week as it stands before their words, for what an edit of one meal does to the others (editEffects.ts).
+  const weekBefore = weekScored(deps.db, today), daysBefore = listSlotDays(deps.db, { from: today });
   const meals = listSlotDays(deps.db, { from: addDays(today, -2), to: addDays(today, 13) }).filter((d) => d.dishes.length)
     .map((d) => ({ date: d.date!, day: weekdayLong(d.date!), meal: d.slot, dishes: d.dishes.map((x) => x.dish) }));
   const task = taskOf(deps.db, await householdOf(deps), today);
@@ -1010,7 +1013,15 @@ async function feedbackOnce(deps: UpdateDeps, b: Record<string, unknown>, by: st
   // Every change of the message said as one (owner, 28 Nov: one block, never one per change).
   // Only what changed is said as changed (W1: "Updated the plan: Monday Lunch: Roti, Paneer bhurji", the same plate).
   const joined = joinChanges([...changes, ...(more?.change ? [more.change] : [])]);
-  const real = joined ? { ...joined, meals: joined.meals.filter((m) => !unchanged.has(m.label.toLowerCase())) } : null;
+  const real0 = joined ? { ...joined, meals: joined.meals.filter((m) => !unchanged.has(m.label.toLowerCase())) } : null;
+  // What the edit did to the other meals: never changed for it; one question when it made one meaningfully worse.
+  const edited = new Set([...changedMeals(daysBefore, listSlotDays(deps.db, { from: today })), ...asked.map((t) => `${t.date}|${t.slot.toLowerCase()}`)]);
+  const effect = edited.size ? editQuestion(weekBefore, weekScored(deps.db, today), edited,
+    (k) => { const [date, slot] = k.split("|"); return (dayOf(date, slot, "")?.dishes ?? []).map((x) => x.dish); },
+    goalsOf(deps.db)) : null;
+  if (effect) ruleImpact({ stage: "feedback", rule: "feedback.editEffect", quote: words, before: [...edited], after: effect, effect: "added" });
+  const real = real0 && effect && !real0.question ? { ...real0, question: effect } : real0;
+  if (effect && real0?.question) confirm.push(effect);
   const change = real && (real.meals.length || real.unmet.length || real.new_dishes.length || real.question) ? real : null;
   const message = [change ? changeMessage(change) : "", planSaid ?? ""].filter(Boolean).join("\n\n");
   const sendTo = more?.send_to ?? (planSaid && Array.isArray(plan?.body?.send_to) ? plan!.body.send_to as string[] : undefined);
@@ -1020,6 +1031,12 @@ async function feedbackOnce(deps: UpdateDeps, b: Record<string, unknown>, by: st
     meals: [...replanned, ...(more?.meals ?? [])], ...(message ? { message } : {}), ...(change ? { change } : {}), ...(sendTo ? { send_to: sendTo } : {}),
     ...(more?.not_read_yet ? { not_read_yet: true as const, say: more.say } : more?.say ? { say: more.say } : {}) };
 }
+
+/** The planned week from today as scored now (empty when it cannot be read). */
+const weekScored = (db: Db, today: string) => { try { return scorePlan(db, { from: today, to: addDays(today, SCORE_DAYS_MAX - 1) }, { today }).meals; } catch { return []; } };
+/** Each person's goals, theirs and the house's. */
+const goalsOf = (db: Db): Map<string, string[]> => { const ps = listProfiles(db), house = ps.find((p) => p.who === HOUSE)?.goals ?? [];
+  return new Map(listPeopleBrief(db).map((p) => [p.name, uniq([...(ps.find((x) => same(x.who, p.name))?.goals ?? []), ...house])])); };
 
 /** Who cooks a meal on a weekday and the exception kind there, on its next such day from today: a learned situation's scope
  *  (score/profileStore.ts). */

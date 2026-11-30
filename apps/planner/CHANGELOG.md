@@ -1,5 +1,14 @@
 # Changelog
 
+## 4.6.1-exp.2
+
+- Experiment: a change to one meal changes only that meal, picked to fit the rest of the week and that day. If it makes
+  something else worse (the same dish two days apart, a day short of what someone needs), you get one short question
+  instead of surprise changes ("Bhindi is now on Wednesday and Friday. Want me to swap Friday's?"). A new food rule still
+  updates every meal it affects, each one listed.
+- How much cooking a meal is now counts the real work: roti and chapati from one dough, or rice and curd rice from one pot,
+  cost little more than one of them; a dish with its own pan and new ingredients counts in full.
+
 ## 4.6.1-exp.1
 
 - Experiment: when you change one meal, only that meal changes, plus any meal your change made wrong (a rule it now breaks).
