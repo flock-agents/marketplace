@@ -45,6 +45,8 @@ const ChangeInput = z.discriminatedUnion("op", [
   z.object({ op: z.literal("set_nights"), stop: z.string().trim().min(1), nights }),
   // A stop where the family stays with family or friends (own), or has a stay to book again (review I3: per stop, never trip-wide
   // on a trip of several stops).
+  // A way to travel said for one direction ("coming back by train", run 5 B) is that leg's, never the whole trip's.
+  z.object({ op: z.literal("set_mode"), leg: z.string().trim().min(1), mode: z.enum(["fly", "train", "bus", "drive", "ferry"], { message: "mode is fly, train, bus, drive or ferry." }) }),
   z.object({ op: z.literal("set_stay"), stop: z.string().trim().min(1), stay: z.enum(["own", "book"], { message: "stay is own (staying with family or friends) or book." }) }),
 ]);
 
@@ -195,7 +197,7 @@ const refused = (x: RouteRow | Refused): x is Refused => "say" in x;
 
 export function changeRoute(kit: Db & Pick<Kit, "sqlite">, input: unknown, actor: "person" | "agent", by: string): { ok: true; said: string } | Refused {
   const parsed = ChangeInput.safeParse(input ?? {});
-  if (!parsed.success) return { ok: false, say: parsed.error.issues[0]?.path[0] === "op" ? "op is add_stop, remove_stop, set_nights or set_stay." : firstSay(parsed.error) };
+  if (!parsed.success) return { ok: false, say: parsed.error.issues[0]?.path[0] === "op" ? "op is add_stop, remove_stop, set_nights, set_mode or set_stay." : firstSay(parsed.error) };
   const c = parsed.data;
   const rows = read(kit);
   const startRow = rows.find((r) => r.type === "start"), endRow = rows.find((r) => r.type === "end");
@@ -243,6 +245,24 @@ export function changeRoute(kit: Db & Pick<Kit, "sqlite">, input: unknown, actor
       logChange(kit, actor, { op: "add_stop", place: c.place, nights: c.nights, after: anchor.place }, by);
     })();
     return { ok: true, said: `Added ${c.place}, ${c.nights} night${c.nights === 1 ? "" : "s"}, after ${anchor.place}.` };
+  }
+
+  if (c.op === "set_mode") {
+    const legs = rows.filter((r) => r.type === "leg");
+    const ref = c.leg.toLowerCase();
+    const leg = ref === "out" ? legs[0] : ref === "back" ? legs[legs.length - 1] : rows.find((r) => r.id === c.leg && r.type === "leg");
+    if (!leg) return { ok: false, say: "leg is out, back or a leg's row id." };
+    const which = leg === legs[0] ? "The way out" : leg === legs[legs.length - 1] ? "The way back" : "That leg";
+    if (heldBooking(leg)) return { ok: false, say: `${which} is booked: its booking says how it goes.` };
+    const word = { fly: "by air", train: "by train", bus: "by bus", drive: "by road", ferry: "by ferry" }[c.mode];
+    if (leg.mode !== c.mode) kit.sqlite.transaction(() => {
+      // Options found for another way no longer fit: set aside, and the leg is found again its own way.
+      const reset = leg.status === "options" || leg.status === "no_answer" ? { status: "todo", none_found: null, none_found_for: null } : {};
+      touch(leg.id, { mode: c.mode, ...reset });
+      if (Object.keys(reset).length) kit.sqlite.prepare("UPDATE candidates SET stale = 1 WHERE row_id = ?").run(leg.id);
+      logChange(kit, actor, { op: "set_mode", leg: leg.id, mode: c.mode }, by);
+    })();
+    return { ok: true, said: `${which} is ${word}.` };
   }
 
   if (c.op === "set_stay") {

@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.9.3
+
+From live run 5 part B (goa-in-january).
+
+- **A booking always takes its leg, whatever the trip's travel modes.** The IndiGo flight out was added before the route was set, and `set_route` never linked it: the leg out was searched for trains. Now every live booking that holds no row links after `set_route`, `change_route` and the setup's route from the brief. Travel modes only steer searches for unbooked legs.
+- **A way to travel said for one direction is that leg's.** "coming back on 26 Jan by train" had become the whole trip's `travel_modes: ["train"]`.
+  - New `change_route { op: "set_mode", leg: "out" | "back" | row id, mode }` sets one leg's mode. A leg's options found another way are set aside, and a booked leg is refused.
+  - The skill says to use it, never the trip's `travel_modes`.
+- **Every must they name is kept.** "Pool and near the beach" was asked back as "a pool" alone. `near` is part of musts: "a pool, near the beach".
+
 ## 0.9.2
 
 From live run 5 on 35871.

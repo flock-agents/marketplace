@@ -156,6 +156,11 @@ describe("the trip-setup skill", () => {
   it("(run 5) travellers are never filled in by the agent: they come from the tickets or the person's reply", () => {
     expect(skill).toContain("Never fill in travellers yourself: they come from the tickets (add_booking takes them from the ticket's event) or from the person's reply. Ask back who the tickets name; never \"just you\".");
   });
+  it("(run 5 B) a way to travel said for one direction is that leg's: change_route set_mode", () => {
+    expect(skill).toContain("A way to travel said for one direction (\"coming back by train\") is that leg's: `change_route { op: \"set_mode\", leg: \"back\", mode: \"train\" }`, never the trip's `travel_modes`.");
+    const desc = app.agentInterface.operations.find((o: { name: string }) => o.name === "change_route").description;
+    expect(desc).toContain('{op: \"set_mode\", leg: \"out\" | \"back\" | row id, mode: \"fly\" | \"train\" | \"bus\" | \"drive\" | \"ferry\"}');
+  });
   it("(review I3) change_route declares set_stay", () => {
     const desc = app.agentInterface.operations.find((o: { name: string }) => o.name === "change_route").description;
     expect(desc).toContain('{op: \"set_stay\", stop, stay: \"own\" | \"book\"}');

@@ -116,6 +116,14 @@ const fits = (row: RouteRow, p: Part) => (row.type === "stop") === (p.kind === "
  * change moves what each row holds to the booking's new dates (a row it no longer fits keeps it as a clash when nothing else
  * fits, else it opens again and the booking links where it fits). Returns the rows newly booked and the reply's line.
  */
+/** Every live booking that holds no row links to the rows it fits, after the route itself changes (run 5 B: a flight added before set_route never
+ *  took its leg, which was then searched). Whatever the trip's travel modes: they only steer searches for unbooked legs. */
+export function linkAllBookings(kit: Kit, by: string): void {
+  // Only a booking that holds no row yet: a held row's dates are settled against what was booked (settleHeld), never unlinked here.
+  const held = new Set((kit.db.select({ b: route_rows.booking_id }).from(route_rows).all() as { b: string | null }[]).map((r) => r.b).filter(Boolean));
+  for (const b of kit.db.select({ id: bookings.id, status: bookings.status }).from(bookings).all()) if (b.status !== "cancelled" && !held.has(b.id)) linkBooking(kit, b.id, by);
+}
+
 export function linkBooking(kit: Kit, bookingId: string, by: string): { linked: string[]; say: string | null } {
   const booking = kit.db.select().from(bookings).where(eq(bookings.id, bookingId)).get();
   if (!booking) return { linked: [], say: null };

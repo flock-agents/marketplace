@@ -97,6 +97,8 @@ own words (`get_route` or `row_dates` gives the row ids; no `row_id` finds for t
 with `set_brief` or `change_route`: the app finds again for the rows whose dates moved. Never show options straight from
 Flock's search tool: that tool is for questions not about the trip's rows.
 
+A way to travel said for one direction ("coming back by train") is that leg's: `change_route { op: "set_mode", leg: "back", mode: "train" }`, never the trip's `travel_modes`.
+
 When the options mix trains one way and flights the other, and the family never asked for both, the app's options line
 asks "Fly both ways, or go by train both ways?". Never choose for them: save their answer with `set_brief { travel_modes }`, then `find` for the legs.
 

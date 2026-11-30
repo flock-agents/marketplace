@@ -35,7 +35,7 @@ export const FIELD_KEY: Record<string, Key> = {
   from_place: "from", travel_modes: "from",
   stay_kinds: "stay", stay_budget_per_night: "stay", stay_budget_min_per_night: "stay",
   flight_budget_per_person: "fare",
-  must_haves: "musts", must_dos: "musts",
+  must_haves: "musts", must_dos: "musts", near: "musts",
   stay_sites: "sites", travel_sites: "sites",
 };
 const isKey = (x: unknown): x is Key => typeof x === "string" && (KEYS as readonly string[]).includes(x);
@@ -122,7 +122,7 @@ export function filled(key: Key, v: TripView): boolean {
     case "from": return !!b?.from_place && list(b.travel_modes).length > 0;
     case "stay": return list(b?.stay_kinds).length > 0 || b?.stay_budget_per_night != null;
     case "fare": return b?.flight_budget_per_person != null;
-    case "musts": return list(b?.must_haves).length > 0 || list(b?.must_dos).length > 0;
+    case "musts": return list(b?.must_haves).length > 0 || list(b?.must_dos).length > 0 || !!(b as { near?: string | null } | null)?.near;
     case "sites": return list(b?.stay_sites).length > 0 || list(b?.travel_sites).length > 0;
   }
 }
@@ -160,7 +160,11 @@ export function heardOf(key: Key, v: TripView): string {
       return [kinds.join(" or "), budget].filter(Boolean).join(", ");
     }
     case "fare": return b?.flight_budget_per_person != null ? `${b.flight_budget_per_person}` : "";
-    case "musts": return [...list(b?.must_haves).map((m) => MUST_WORDS[m] ?? m), ...list(b?.must_dos)].join(", ");
+    case "musts": {
+      // Every must they named (run 5 B: "Pool and near the beach" was asked back as "a pool" alone).
+      const near = (b as { near?: string | null } | null)?.near;
+      return [...list(b?.must_haves).map((m) => MUST_WORDS[m] ?? m), ...(near ? [`near ${near.replace(/^near\s+/i, "")}`] : []), ...list(b?.must_dos)].join(", ");
+    }
     case "sites": return [...new Set([...list(b?.stay_sites), ...list(b?.travel_sites)])].join(", ");
   }
 }
