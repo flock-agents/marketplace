@@ -89,7 +89,16 @@ with its `date` and `end_date`, cancelled events not at all, and a due date with
   its planning instructions (Calendar Desk's planning rules, for a family). Read the family's TODOs first and tie one that
   already covers the work; then give each event its type and decide its steps, each with a kind from the instructions'
   table (usually nothing), and report them with `plan_done`. Each step becomes a to-do on the family's list.
+- **Trip offers, every hour after plan-prep.** A flight, a train or a stay you typed `journey` or `stay` that no trip
+  dashboard covers is offered once: the app wakes you with each offer's `line` ("Your flight to Goa on 14 Jan is on the
+  calendar. Want a trip dashboard for it?"). Send it to the family as plain text with Yes / Not now, and store their answer
+  with `trip_offer_answer`; on yes read its events with `trip_offer_events`. An answer that comes in another chat than the
+  wake (the family group) finds its offer with `trip_offers`: the offers asked, each with its `offer_id` and `line`. `trip_offer_events`
+  also gives the trip's travel booked after the ask (the train back); a cancelled booking is never in it. Never ask about an offer again, answered or not,
+  and never offer a trip from plan-prep.
 - **Briefs.** The morning and evening briefs read the day with `brief` (`kind: "morning"` for today, `"evening"` for
   tomorrow): the day's events, the to-dos to do, and what came in, moved or was cancelled since the last brief.
 - **Imports.** Flock's own harvest puts events from the family's email and other sources on the calendar (`import_events`);
   you never call it. The same thing seen in two people's mail is one event with two sources.
+  On a booking both sides know (the same PNR from the mail and the trip app), the change that happened latest wins
+  (`changed_at`: the mail's sent time, the trip app's update time), not the one read last.

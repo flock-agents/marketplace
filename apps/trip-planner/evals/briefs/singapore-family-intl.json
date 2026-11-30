@@ -1,0 +1,22 @@
+{
+  "id": "singapore-family-intl",
+  "place": "Singapore",
+  "start_date": "2026-12-22",
+  "end_date": "2026-12-26",
+  "adults": 2,
+  "children_ages": [
+    3,
+    8
+  ],
+  "stay_budget_per_night": 14000,
+  "stay_kinds": [
+    "hotel"
+  ],
+  "stay_sites": [
+    "agoda"
+  ],
+  "must_haves": [
+    "kid_friendly"
+  ],
+  "notes": "International; a toddler and a primary schooler."
+}

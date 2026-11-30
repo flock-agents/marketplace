@@ -132,3 +132,25 @@ describe("a 3.0 calendar kept before monthly_by and end_date", () => {
     expect(occurrences(goa, "2026-12-14", "2026-12-27")).toEqual(["2026-12-20"]);
   });
 });
+
+/** 3.1's tables before changed_at (3.2.0). */
+const V31_EVENTS = sqliteTable("events", { ...kitColumns(), title: text("title").notNull(), date: text("date").notNull(), repeat: text("repeat").notNull().default("none"),
+  start_time: text("start_time"), end_time: text("end_time"), who: text("who"), location: text("location"), notes: text("notes"), reminder_minutes: integer("reminder_minutes"),
+  kind: text("kind").notNull().default("event"), status: text("status").notNull().default("active"), added_by: text("added_by"), planned_at: integer("planned_at"),
+  plan_basis: text("plan_basis"), imported: integer("imported").notNull().default(0), monthly_by: text("monthly_by"), end_date: text("end_date") });
+const V31_SOURCES = sqliteTable("event_sources", { ...kitColumns(), event_id: text("event_id").notNull(), source: text("source").notNull(), ref: text("ref").notNull(),
+  label: text("label"), match: text("match"), first_seen_at: integer("first_seen_at").notNull(), last_seen_at: integer("last_seen_at").notNull() });
+
+describe("a 3.1 calendar kept before changed_at", () => {
+  it("takes changed_at on its next start, empty on the events and sources it has", async () => {
+    const dataDir = mkdtempSync(join(tmpdir(), "family-calendar-v31-")); dirs.push(dataDir);
+    const hono = new Hono();
+    const old = await mountKit({ hono, env: { appId: "t", dataDir, apiUrl: null, token: null, agent: null } }, { schema: { ...schema, events: V31_EVENTS, event_sources: V31_SOURCES }, appName: "T", privateTables: PRIVATE_TABLES });
+    old.sqlite.query("INSERT INTO events (id, title, date, imported, created_at, updated_at) VALUES ('e1', 'Flight to Goa', '2026-12-20', 1, '2026-11-01', '2026-11-01')").run();
+    old.sqlite.query("INSERT INTO event_sources (id, event_id, source, ref, match, first_seen_at, last_seen_at, created_at, updated_at) VALUES ('s1', 'e1', 'email:shiva', 'm1', '[\"PNR\"]', 1, 1, '2026-11-01', '2026-11-01')").run();
+    old.sqlite.close();
+    const { kit } = await start3(dataDir);
+    expect(kit.sqlite.query("SELECT title, changed_at FROM events").all()).toEqual([{ title: "Flight to Goa", changed_at: null }]);
+    expect(kit.sqlite.query("SELECT ref, changed_at FROM event_sources").all()).toEqual([{ ref: "m1", changed_at: null }]);
+  });
+});

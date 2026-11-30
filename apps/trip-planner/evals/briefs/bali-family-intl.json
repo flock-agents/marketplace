@@ -1,0 +1,21 @@
+{
+  "id": "bali-family-intl",
+  "place": "Bali",
+  "start_date": "2026-12-20",
+  "end_date": "2026-12-26",
+  "adults": 2,
+  "children_ages": [
+    7,
+    11
+  ],
+  "stay_budget_per_night": 9000,
+  "stay_kinds": [
+    "hotel",
+    "resort"
+  ],
+  "stay_sites": [
+    "agoda",
+    "booking"
+  ],
+  "notes": "International; prices in rupees."
+}

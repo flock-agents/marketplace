@@ -1,0 +1,58 @@
+// Live 35871: the train back's event lost the email's details. A `trip:` push of the same booking (a newer changed_at)
+// replaced its notes ("Part of Christmas in Varkala"), and an overnight journey's arrival time (06:30, before its 15:49
+// departure) was dropped as an end before the start. Now a trip push never replaces an email item's fields: it fills only
+// what is empty and adds its trip line beside the notes; an overnight arrival keeps its time.
+import { describe, it, expect } from "bun:test";
+import { boot } from "./testkit";
+
+const NOW = () => new Date(2026, 10, 29, 10, 0);
+const EMAIL = { source: "email:email-desk", label: "Email" };
+const TRIP = { source: "trip:christmas-in-varkala", label: "Christmas in Varkala" };
+const importOf = (k: Awaited<ReturnType<typeof boot>>, from: { source: string; label: string }, ...items: object[]) => k.op("import_events", { ...from, items });
+const train = { ref: "gmail-thread:1a2188429dde093c#2026-12-29", match: ["4702259554", "B5-11"], kind: "event", title: "Train to Bengaluru, 06524", date: "2026-12-29",
+  end_date: "2026-12-30", start_time: "15:49", end_time: "06:30", location: "Varkala",
+  notes: "Train 06524 from Varkala at 15:49 on 29 Dec, arriving Bengaluru 06:30 on 30 Dec. Coach B5, seats 11, 12, 14.", changed_at: "2026-11-15T06:59:00.000Z" };
+
+describe("an overnight journey keeps its arrival time", () => {
+  it("06:30 the next day is kept, though it is before the 15:49 departure", async () => {
+    const k = await boot({ now: NOW });
+    await importOf(k, EMAIL, train);
+    expect(k.rows("events")[0]).toMatchObject({ start_time: "15:49", end_date: "2026-12-30", end_time: "06:30" });
+  });
+  it("on one day an end before the start is still dropped", async () => {
+    const k = await boot({ now: NOW });
+    await importOf(k, EMAIL, { ...train, end_date: undefined, end_time: "06:30" });
+    expect(k.rows("events")[0].end_time).toBeNull();
+  });
+});
+
+describe("a trip push never replaces an email item's fields", () => {
+  it("the email's title, notes, place and times stay; the trip's line is added beside the notes; its source is kept", async () => {
+    const k = await boot({ now: NOW });
+    await importOf(k, EMAIL, train);
+    const r = await importOf(k, TRIP, { ref: "trip:christmas-in-varkala:booking:b1:0", match: ["4702259554", "06524"], kind: "event", title: "Train to Bengaluru",
+      date: "2026-12-29", end_date: "2026-12-30", start_time: "15:49", location: "Varkala (VAK)", notes: "Part of Christmas in Varkala", changed_at: "2026-11-30T07:34:24.894Z" }) as any;
+    expect(r.error).toBeUndefined();
+    const e = k.rows("events")[0];
+    expect(e).toMatchObject({ title: "Train to Bengaluru, 06524", location: "Varkala", start_time: "15:49", end_time: "06:30" });
+    expect(e.notes).toBe(`${train.notes} Part of Christmas in Varkala`);
+    expect(k.rows("event_sources").map((s: any) => s.source).sort()).toEqual(["email:email-desk", "trip:christmas-in-varkala"]);
+    // Sent again: nothing grows.
+    await importOf(k, TRIP, { ref: "trip:christmas-in-varkala:booking:b1:0", match: ["4702259554"], kind: "event", title: "Train to Bengaluru", date: "2026-12-29", notes: "Part of Christmas in Varkala", changed_at: "2026-11-30T08:00:00.000Z" });
+    expect(k.rows("events")[0].notes).toBe(`${train.notes} Part of Christmas in Varkala`);
+  });
+  it("a field the email left empty is filled by the trip (its arrival time)", async () => {
+    const k = await boot({ now: NOW });
+    await importOf(k, EMAIL, { ...train, end_time: undefined, notes: "Train 06524, coach B5." });
+    await importOf(k, TRIP, { ref: "trip:christmas-in-varkala:booking:b1:0", match: ["4702259554"], kind: "event", title: "Train to Bengaluru", date: "2026-12-29",
+      end_date: "2026-12-30", start_time: "15:49", end_time: "06:30", notes: "Part of Christmas in Varkala", changed_at: "2026-11-30T07:34:24.894Z" });
+    expect(k.rows("events")[0]).toMatchObject({ end_time: "06:30", title: "Train to Bengaluru, 06524" });
+  });
+  it("trip_offer_events gives Butler the arrival time", async () => {
+    const k = await boot({ now: NOW });
+    await importOf(k, EMAIL, train);
+    const ev = k.rows("events")[0];
+    // The read trip_offer_events serves each event with (calendar.ts): end_time is passed on as it is.
+    expect(ev.end_time).toBe("06:30");
+  });
+});

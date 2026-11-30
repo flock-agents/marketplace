@@ -1,0 +1,26 @@
+{
+  "id": "delhi-budget-solo",
+  "place": "Delhi",
+  "start_date": "2026-12-09",
+  "end_date": "2026-12-11",
+  "adults": 1,
+  "children_ages": [],
+  "stay_budget_per_night": 2500,
+  "stay_kinds": [
+    "hotel"
+  ],
+  "stay_sites": [
+    "booking",
+    "makemytrip"
+  ],
+  "notes": "Solo, work trip, near a metro line.",
+  "from_place": "Bengaluru",
+  "travel_modes": [
+    "flight"
+  ],
+  "travel_sites": [
+    "makemytrip",
+    "google flights"
+  ],
+  "flight_budget_per_person": 9000
+}
