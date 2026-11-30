@@ -37,6 +37,8 @@ export function replayModel(reads: LoggedRead[], feedback: Record<string, unknow
     calls.push({ purpose: p });
     if (p.includes("plan feedback")) return ok({ items: feedback[user.said] ?? [] });
     if (p.includes("how dishes are made")) return ok(fakeBlocks(user));
+    if (p.includes("how often habits come")) return ok(fakeHabits(user));
+    if (p.includes("cooking time per visit")) return ok(fakeVisits(user));
     if (p.includes("carefully")) return ok({ dishes: (user.dishes ?? []).map((d: string) => ({ dish: d, has: [] })) });
     if (p.includes("contain")) return ok(Object.fromEntries((user.dishes ?? []).map((d: string) => [d, Object.fromEntries((user.tags ?? []).map((t: string) => [t, false]))])));
     if (p.includes("guests")) return ok({ rules: [] });
@@ -62,6 +64,20 @@ const FAKE_WORK: [RegExp, Fake][] = [
   [/jeera aloo/i, { base: null, finish_minutes: 20, ingredients: ["potato", "cumin", "coriander"], utensils: ["kadai"] }]];
 export function fakeBlocks(user: { dishes?: string[] }): { dishes: unknown[] } {
   return { dishes: (user.dishes ?? []).map((dish) => { const f = FAKE_WORK.find(([re]) => re.test(dish))?.[1]; return f ? { dish, ...f } : { dish }; }) };
+}
+
+/** The fake estimate of a cook's session (test data): the dishes' work, things in parallel, about two thirds of their sum, at
+ *  least 20 minutes. */
+export function fakeVisits(user: { visits?: { key: string; meals: { dishes: { name: string; work_minutes?: number }[] }[] }[] }): { visits: unknown[] } {
+  return { visits: (user.visits ?? []).map((v) => { const sum = v.meals.flatMap((m) => m.dishes).reduce((n, d) => n + (d.work_minutes ?? 20), 0);
+    return { key: v.key, minutes: Math.max(20, Math.round((sum * 2) / 3)), why: "rice and dal in the cooker while the sabzi cooks" }; }) };
+}
+
+/** The fake judgement of a habit (test data): a habit said for now and then comes once or twice a week, at dinner when it was
+ *  said there, and a rice dish stands in for the plain rice. */
+export function fakeHabits(user: { habits?: { key: string; meals_said: string[]; dishes: string[] }[] }): { habits: unknown[] } {
+  return { habits: (user.habits ?? []).map((h) => ({ key: h.key, times_per_week: (h as { words?: string[] }).words?.some((w) => /usually|mostly/i.test(w)) ? 6 : 1.5, meals: h.meals_said.some((m) => /dinner/i.test(m)) ? h.meals_said.filter((m) => /dinner/i.test(m)) : h.meals_said.slice(0, 1),
+    why: "now and then", covers: h.dishes.some((d) => /rice/i.test(d)) ? ["Rice"] : [] })) };
 }
 
 /** The update op's body for a logged read's family lines, as the Butler sends a message. */

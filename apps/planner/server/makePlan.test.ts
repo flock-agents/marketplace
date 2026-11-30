@@ -103,8 +103,8 @@ describe("make_plan: the week filled by code from the templates", () => {
     const lines: string[] = [];
     const r = await k.plan(f.model, { log: (l) => lines.push(l) });
     if (!r.ok) throw new Error(r.say);
-    // (and, once per dish, how it is made: blocks.ts)
-    expect(f.calls.map((c) => c.req.purpose)).toEqual(["meal plan: how dishes are made", "meal plan: the dishes' ingredients"]);
+    // (and, once per dish, how it is made: blocks.ts; the cook's sessions estimated: visitTime.ts)
+    expect(f.calls.map((c) => c.req.purpose).filter((p) => p !== "meal plan: cooking time per visit")).toEqual(["meal plan: how dishes are made", "meal plan: the dishes' ingredients"]);
     expect(f.days().every((c) => c.req.tier === "balanced" && c.req.system === INGREDIENT_SYSTEM)).toBe(true);
     expect(k.week()).toHaveLength(21);
     for (const d of k.week()) {
@@ -553,7 +553,7 @@ describe("make_plan: allergies (owner 25 Nov)", () => {
     const r = await k.plan(f.model);
     if (!r.ok) throw new Error(r.say);
     expect(f.calls.some((c) => c.req.purpose === "meal plan: what dishes contain, carefully (allergies)")).toBe(false);
-    expect(f.calls.every((c) => c.req.tier === "balanced")).toBe(true);
+    expect(f.calls.every((c) => c.req.tier === (c.req.purpose === "meal plan: cooking time per visit" ? "fast" : "balanced"))).toBe(true);
     // The family's own dish, read and still not known: planned for everyone, nobody kept from it.
     for (const d of WEEK) expect(k.at(d, "Breakfast")!.dishes.find((x) => x.dish === "Grandma's poha")!.not_for).toEqual([]);
     // Asked once for the week, the allergy first.
@@ -583,7 +583,7 @@ describe("make_plan: plan and ask (one meaning model, Task 10)", () => {
     if (!r.ok) throw new Error(r.say);
     expect(f.calls.map((c) => c.req.purpose)).not.toContain("meal plan: what dishes contain, carefully (allergies)");
     expect(f.days()).toHaveLength(1);
-    expect(f.calls.every((c) => c.req.tier === "balanced")).toBe(true);
+    expect(f.calls.every((c) => c.req.tier === (c.req.purpose === "meal plan: cooking time per visit" ? "fast" : "balanced"))).toBe(true);
     expect(k.at(MON, "Lunch")!.dishes.find((x) => x.dish === "Kadhi")!.not_for).toEqual([]);
     expect(r.asked).toHaveLength(1);
     expect(r.asked![0]).toContain("OK for");

@@ -1,5 +1,12 @@
 # Changelog
 
+## 4.6.1-exp.3
+
+- Experiment: a habit like "curd rice when he's tired" comes about as often as it really does, once or twice a week where it
+  fits, never twice a day and never beside the rice it stands in for, however many times you mentioned it.
+- How long the cook's morning takes is estimated as a whole (rice in the cooker while the sabzi cooks), not dish by dish, so
+  a usual morning no longer reads as hours of cooking.
+
 ## 4.6.1-exp.2
 
 - Experiment: a change to one meal changes only that meal, picked to fit the rest of the week and that day. If it makes

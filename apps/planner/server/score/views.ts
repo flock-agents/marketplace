@@ -13,6 +13,7 @@ import { resolveTargets, targetsOf } from "../targets";
 import type { Rule, Slot } from "../slotStore";
 import { keepsGoal, likesAt, noteKeepsGoal, REGULARS, says } from "./factors";
 import { workOf } from "../blocks";
+import { visitKey, type VisitEstimate } from "../visitTime";
 import { cappedFoods, foodDays, mainFoods } from "../mainFoods";
 import type { ScoreProfile } from "./profile";
 import type { DishView, EaterView, MealView, Role } from "./types";
@@ -25,7 +26,11 @@ export type PlannedMeal = { day: PlanDay; dishes: PlannedDish[] };
 /** What came before the scored days, by date and meal: for repeats and how often. */
 export type PastMeal = { date: string; slot: string; dishes: string[] };
 export type ViewInput = { w: Week; meals: PlannedMeal[]; past: PastMeal[]; people: { name: string; age: number | null }[]; profiles: DietProfile[];
-  kitchen: Kitchen; profile: ScoreProfile; cuisines: string[]; today: string | null };
+  kitchen: Kitchen; profile: ScoreProfile; cuisines: string[]; today: string | null;
+  /** The cook's visits as the model estimated them (visitTime.ts), by visit key; one not there keeps its summed minutes. */ visits?: Map<string, VisitEstimate> };
+/** A cooking session of a day as the model is asked to estimate it: its key, who cooks and their minutes, its meals and dishes,
+ *  and its minutes summed dish by dish (the fallback). */
+export type Visit = { key: string; date: string; group: string; minutes: number; summed: number; reason: string; meals: { slot: string; dishes: DishView[] }[] };
 
 /** How far back a repeat is looked for, and the days a said frequency counts over. */
 const LOOK_BACK = 7;
@@ -270,18 +275,34 @@ function dishRepeatsOf(i: ViewInput, units: Unit[]): Map<Unit, NonNullable<MealV
   }));
 }
 
+/** Each meal's prep window, the day's meals made together checked together; a session the model estimated takes its minutes
+ *  (and its why) in place of the sum. Also the sessions, for the model to estimate (makePlan). */
+function windowsOf(i: ViewInput, units: Unit[]): { windows: Map<Unit, MealView["window"]>; visits: Visit[] } {
+  const windows = new Map<Unit, MealView["window"]>(), visits: Visit[] = [];
+  for (const date of uniq(units.map((u) => u.main.date))) {
+    const day = units.filter((u) => u.main.date === date);
+    const ws = dayWindows(day.map((u) => ({ base: windowBase(i.kitchen, date, u.slot), prep: mealMinutes(u.dishes.map((x) => x.view), i.profile.cook_times),
+      earlyBox: boxLeavesEarly(i.kitchen, date, u.slot, u.eaters) })));
+    for (const group of uniq(ws.map((x) => x.group))) {
+      const at = day.filter((_, n) => ws[n].group === group), w0 = ws[day.indexOf(at[0])];
+      const dishes = at.flatMap((u) => u.dishes.map((x) => x.view)).filter((d) => !d.made);
+      const key = visitKey(group, w0.minutes, dishes.map((d) => d.id ?? d.key));
+      visits.push({ key, date, group, minutes: w0.minutes, summed: w0.groupPrep, reason: w0.reason, meals: at.map((u) => ({ slot: u.slot.name, dishes: u.dishes.map((x) => x.view).filter((d) => !d.made) })) });
+      const est = i.visits?.get(key);
+      day.forEach((u, n) => { if (ws[n].group === group) windows.set(u, est ? { ...ws[n], groupPrep: est.minutes, reason: est.why ? `${ws[n].reason}; ${est.why}` : ws[n].reason } : ws[n]); });
+    }
+  }
+  return { windows, visits };
+}
+/** The plan's cooking sessions (each day's meals made together), for the model to estimate. */
+export const visitsOf = (i: ViewInput): Visit[] => windowsOf(i, unitsOf(i)).visits;
+
 /** The plan's meals as the score reads them, in date and planning order. */
 export function mealViews(i: ViewInput): MealView[] {
   const units = unitsOf(i);
   markLeftovers(units, i.profile);
   const seen = seenOf(i.w, i.past, units);
-  const windows = new Map<Unit, MealView["window"]>();
-  for (const date of uniq(units.map((u) => u.main.date))) {
-    const day = units.filter((u) => u.main.date === date);
-    const ws = dayWindows(day.map((u) => ({ base: windowBase(i.kitchen, date, u.slot), prep: mealMinutes(u.dishes.map((x) => x.view), i.profile.cook_times),
-      earlyBox: boxLeavesEarly(i.kitchen, date, u.slot, u.eaters) })));
-    day.forEach((u, n) => windows.set(u, ws[n]));
-  }
+  const { windows } = windowsOf(i, units);
   const repeats = dishRepeatsOf(i, units);
   const regulars = regularsOf(i, units, seen), capped = cappedFoods(weekSlots(i.w).flatMap((s) => s.templates ?? []));
   return markFoods(i.w, markShouldsNear(markGoalsNear(markRelaxed(units.map((u): MealView => {
