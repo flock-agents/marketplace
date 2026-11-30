@@ -14,6 +14,7 @@ import { routeRoutes } from "./route/routes";
 import { mountBriefRoutes } from "./search/routes";
 import { setupRoutes } from "./setup/routes";
 import { agentOps } from "./agentOps";
+import { setAppRename, renamesSettled } from "./trip-name";
 
 const boot = async () => {
   const hono = new Hono();
@@ -82,5 +83,40 @@ describe("the setup asks back the corrected month", () => {
     await u.ops.set_route({ start: { place: "Bengaluru", date: "2026-12-25" }, stops: [{ place: "Varkala", nights: 4 }], end: { place: "Bengaluru", date: "2026-12-30" }, known: ["start", "end", "stops"] } as any, u.ctx);
     await u.ops.set_brief({ place: "Varkala", start_date: "2026-12-26", end_date: "2026-12-29", known: ["place", "start_date", "end_date"] }, u.ctx);
     expect(u.kit.sqlite.query("SELECT depart_at FROM route_rows WHERE type = 'start'").get()).toEqual({ depart_at: "2026-12-25" });
+  });
+});
+
+describe("Flock's display name follows (platform.app.rename, Flock 7abcb6cc1)", () => {
+  const withRename = async (answer: (name: string) => unknown) => {
+    const t = await boot();
+    const calls: string[] = [];
+    setAppRename(t.kit, async (name) => { calls.push(name); return answer(name); });
+    return { ...t, calls };
+  };
+  it("set_trip_name and the auto-rename both rename the app in Flock", async () => {
+    const t = await withRename((name) => ({ ok: true, name }));
+    await t.ops.set_brief({ place: "Europe", start_date: "2026-12-10", end_date: "2026-12-20" }, t.ctx);
+    await t.ops.set_trip_name({ name: "Europe in December" }, t.ctx);
+    await t.ops.set_brief({ start_date: "2027-02-10", end_date: "2027-02-20" }, t.ctx);
+    await renamesSettled(t.kit);
+    expect(t.calls).toEqual(["Europe in December", "Europe in February"]);
+    expect(t.name()).toBe("Europe in February");
+  });
+  it("name_taken or an older Flock (unavailable): the app keeps its own name, the saves never fail", async () => {
+    for (const code of ["name_taken", "unavailable"]) {
+      const t = await withRename(() => ({ ok: false, code, message: "no" }));
+      await t.ops.set_brief({ place: "Europe", start_date: "2026-12-10", end_date: "2026-12-20" }, t.ctx);
+      expect((await t.ops.set_trip_name({ name: "Europe in December" }, t.ctx) as any).ok).toBe(true);
+      expect((await t.ops.set_brief({ start_date: "2027-02-10", end_date: "2027-02-20" }, t.ctx) as any).ok).toBe(true);
+      await renamesSettled(t.kit);
+      expect(t.calls).toEqual(["Europe in December", "Europe in February"]);
+      expect(t.name()).toBe("Europe in February");
+    }
+  });
+  it("a throwing rename is caught", async () => {
+    const t = await withRename(() => { throw new Error("down"); });
+    expect((await t.ops.set_trip_name({ name: "Europe in December" }, t.ctx) as any).ok).toBe(true);
+    await renamesSettled(t.kit);
+    expect(t.name()).toBe("Europe in December");
   });
 });

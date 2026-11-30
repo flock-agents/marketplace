@@ -48,6 +48,31 @@ export function looksLikeAList(name: string, stops: string[]): boolean {
   return (name.match(/,/g)?.length ?? 0) >= 2 || named.length >= 3;
 }
 
+/** platform.app.rename (Flock 7abcb6cc1): the app's own Flock display name. `{ ok, name } | { ok: false, code, message }`. */
+export type AppRename = (name: string) => Promise<unknown>;
+const renamers = new WeakMap<object, AppRename>();
+const renaming = new WeakMap<object, Set<Promise<void>>>();
+/** The app's rename call (index.ts gives platform.app.rename; none on an older SDK). */
+export function setAppRename(kit: object, fn: AppRename | undefined): void { if (fn) renamers.set(kit, fn); else renamers.delete(kit); }
+/** Resolves once every Flock rename started so far has answered (tests). */
+export async function renamesSettled(kit: object): Promise<void> { const p = renaming.get(kit); while (p?.size) await Promise.all([...p]); }
+
+/** The trip's new name reaches Flock's display name too, in the background: refused (`name_taken`), an older Flock
+ *  (`unavailable`) or a throw keeps the app's own name, logged; a save never waits on it or fails for it. */
+export function renameInFlock(kit: object, name: string): void {
+  const fn = renamers.get(kit);
+  if (!fn) return;
+  const set = renaming.get(kit) ?? new Set<Promise<void>>();
+  renaming.set(kit, set);
+  const p: Promise<void> = (async () => {
+    try {
+      const r = (await fn(name)) as { ok?: boolean; code?: string; message?: string } | null;
+      if (!r || r.ok !== true) console.warn(`[trip-name] Flock kept the app's old name (${r?.code ?? "no answer"}${r?.message ? `: ${r.message}` : ""}); the trip is "${name}"`);
+    } catch (e) { console.warn(`[trip-name] renaming the app in Flock failed: ${e instanceof Error ? e.message : String(e)}`); }
+  })().finally(() => set.delete(p));
+  set.add(p);
+}
+
 /** Who last wrote the trip_name setting ("learned" for the agent's set_trip_name, "agent:…" for an agent's settings call). */
 const writerOf = (kit: Pick<Kit, "sqlite">, key: string): string | null => {
   try { return (kit.sqlite.query("SELECT updated_by FROM _settings WHERE key = ?").get(key) as { updated_by?: string } | null)?.updated_by ?? null; }
@@ -72,7 +97,9 @@ export function tripNameRoutes(hono: Hono<any>, kit: Kit, rowsNow: () => { type:
     if (now && now !== name && by && by !== "learned" && !by.startsWith("agent:")) return c.json({ ok: false, say: `The person named this trip "${now}" in Settings; keep that name.` }, 409);
     const wrote = kit.settings.learn("trip_name", name);
     const after = (kit.settings.get<string>("trip_name") ?? "").trim();
-    return wrote || after === name ? c.json({ ok: true, name }) : c.json({ ok: false, say: `The person named this trip "${after}" in Settings; keep that name.` }, 409);
+    if (!(wrote || after === name)) return c.json({ ok: false, say: `The person named this trip "${after}" in Settings; keep that name.` }, 409);
+    renameInFlock(kit, name);
+    return c.json({ ok: true, name });
   });
 }
 
@@ -109,5 +136,6 @@ export function renameForChange(kit: Pick<Kit, "settings" | "sqlite">, before: {
   const next = `${placeChanged ? after.place : where} in ${after.month ?? before.month}`;
   if (next === now) return null;
   kit.settings.learn("trip_name", next);
+  renameInFlock(kit, next);
   return next;
 }

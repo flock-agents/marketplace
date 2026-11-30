@@ -8,6 +8,7 @@ import { SOON_ROUTINE, WATCH_ROUTINE, soonRoutine, watchRoutine } from "./watch"
 import { searchRoutes, type SearchDeps } from "./search/routes";
 import { routeRoutes } from "./route/routes";
 import { receiveRoutes } from "./receive";
+import { setAppRename } from "./trip-name";
 import { daysRoutes } from "./days/routes";
 import { setupRoutes } from "./setup/routes";
 import { mapRoutes } from "./map";
@@ -54,7 +55,9 @@ void revalidatePhotos(kit).then((n) => { if (n) console.log(`[trip-planner] re-c
 const logos = operatorLogos(join(kit.ctx.dataDir, "cache", "operators.json"));
 // find's own search (platform.search, Flock Task 8): read at each call, so an older Flock without it answers "no search" and the
 // row goes to the agent's job; and what it gathers of the family's likes (household facts, a short memory search).
-const platform = flock.platform as unknown as { search?: (kind: string, body: unknown) => Promise<unknown>; household?: { get(): Promise<unknown> }; memory: { search(q: string, o: unknown): Promise<unknown> }; chat?: { say?: (text: string) => Promise<unknown> } };
+const platform = flock.platform as unknown as { search?: (kind: string, body: unknown) => Promise<unknown>; household?: { get(): Promise<unknown> }; memory: { search(q: string, o: unknown): Promise<unknown> }; chat?: { say?: (text: string) => Promise<unknown> }; app?: { rename?: (name: string) => Promise<unknown> } };
+// The trip's name in Flock follows its own (platform.app.rename, Flock 7abcb6cc1); none on an older SDK.
+setAppRename(kit, typeof platform.app?.rename === "function" ? (name) => platform.app!.rename!(name) : undefined);
 // The group's lines: the app's own line in its chat (platform.chat.say, SDK 0.8.0), read at each call; undefined on an older SDK.
 const say = typeof platform.chat?.say === "function" ? (text: string) => platform.chat!.say!(text) : undefined;
 routeRoutes(flock.hono, kit, {
