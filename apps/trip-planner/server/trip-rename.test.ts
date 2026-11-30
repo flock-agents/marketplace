@@ -34,7 +34,7 @@ describe("a trip named from its place and month follows them", () => {
   it("Europe in December → in February actually: Europe in February, in the setting and the dashboard", async () => {
     const t = await boot();
     await t.ops.set_brief({ place: "Europe", start_date: "2026-12-10", end_date: "2026-12-20" }, t.ctx);
-    expect((await t.ops.set_trip_name({ name: "Europe in December" }, t.ctx) as any).ok).toBe(true);
+    expect((await t.ops.set_trip_name({ name: "Europe in December", auto: true }, t.ctx) as any).ok).toBe(true);
     expect((await t.ops.set_brief({ start_date: "2027-02-10", end_date: "2027-02-20" }, t.ctx) as any).ok).toBe(true);
     expect(t.name()).toBe("Europe in February");
     expect(await t.title()).toBe("Europe in February");
@@ -42,7 +42,7 @@ describe("a trip named from its place and month follows them", () => {
   it("another place: Italy in December", async () => {
     const t = await boot();
     await t.ops.set_brief({ place: "Europe", start_date: "2026-12-10", end_date: "2026-12-20" }, t.ctx);
-    await t.ops.set_trip_name({ name: "Europe in December" }, t.ctx);
+    await t.ops.set_trip_name({ name: "Europe in December", auto: true }, t.ctx);
     await t.ops.set_brief({ place: "Italy" }, t.ctx);
     expect(t.name()).toBe("Italy in December");
   });
@@ -50,9 +50,29 @@ describe("a trip named from its place and month follows them", () => {
     const t = await boot();
     await t.ops.set_route({ start: { place: "Bengaluru", date: "2026-12-10" }, stops: [{ place: "Paris", nights: 5 }], end: { place: "Bengaluru", date: "2026-12-16" } } as any, t.ctx);
     await t.ops.set_brief({ place: "Europe" }, t.ctx);
-    await t.ops.set_trip_name({ name: "Europe in December" }, t.ctx);
+    await t.ops.set_trip_name({ name: "Europe in December", auto: true }, t.ctx);
     await t.ops.set_route({ start: { place: "Bengaluru", date: "2027-02-10" }, stops: [{ place: "Paris", nights: 5 }], end: { place: "Bengaluru", date: "2027-02-16" } } as any, t.ctx);
     expect(t.name()).toBe("Europe in February");
+  });
+  it("review TP-8: a name in the same form the family chose (no auto) never follows; only one the app or Butler made itself", async () => {
+    const t = await boot();
+    await t.ops.set_brief({ place: "Goa", start_date: "2027-05-10", end_date: "2027-05-14" }, t.ctx);
+    await t.ops.set_trip_name({ name: "Goa in May" }, t.ctx);
+    await t.ops.set_brief({ start_date: "2027-06-10", end_date: "2027-06-14" }, t.ctx);
+    expect(t.name()).toBe("Goa in May");
+    // A name made by the app's own follow stays auto-made: it follows again.
+    const u = await boot();
+    await u.ops.set_brief({ place: "Goa", start_date: "2027-05-10", end_date: "2027-05-14" }, u.ctx);
+    await u.ops.set_trip_name({ name: "Goa in May", auto: true }, u.ctx);
+    await u.ops.set_brief({ start_date: "2027-06-10", end_date: "2027-06-14" }, u.ctx);
+    await u.ops.set_brief({ start_date: "2027-07-10", end_date: "2027-07-14" }, u.ctx);
+    expect(u.name()).toBe("Goa in July");
+    // auto: true on a name not made from the trip's place and month is not auto-made.
+    const w = await boot();
+    await w.ops.set_brief({ place: "Goa", start_date: "2027-05-10", end_date: "2027-05-14" }, w.ctx);
+    await w.ops.set_trip_name({ name: "Goa in June", auto: true }, w.ctx);
+    await w.ops.set_brief({ start_date: "2027-07-10", end_date: "2027-07-14" }, w.ctx);
+    expect(w.name()).toBe("Goa in June");
   });
   it("a name that is not the place and month (\"Eurotrip in winter\"), or one the person set in Settings, never changes", async () => {
     const t = await boot();
@@ -130,7 +150,7 @@ describe("Flock's display name follows (platform.app.rename, Flock 7abcb6cc1)", 
   it("set_trip_name and the auto-rename both rename the app in Flock", async () => {
     const t = await withRename((name) => ({ ok: true, name }));
     await t.ops.set_brief({ place: "Europe", start_date: "2026-12-10", end_date: "2026-12-20" }, t.ctx);
-    await t.ops.set_trip_name({ name: "Europe in December" }, t.ctx);
+    await t.ops.set_trip_name({ name: "Europe in December", auto: true }, t.ctx);
     await t.ops.set_brief({ start_date: "2027-02-10", end_date: "2027-02-20" }, t.ctx);
     await renamesSettled(t.kit);
     expect(t.calls).toEqual(["Europe in December", "Europe in February"]);
@@ -140,7 +160,7 @@ describe("Flock's display name follows (platform.app.rename, Flock 7abcb6cc1)", 
     for (const code of ["name_taken", "unavailable"]) {
       const t = await withRename(() => ({ ok: false, code, message: "no" }));
       await t.ops.set_brief({ place: "Europe", start_date: "2026-12-10", end_date: "2026-12-20" }, t.ctx);
-      expect((await t.ops.set_trip_name({ name: "Europe in December" }, t.ctx) as any).ok).toBe(true);
+      expect((await t.ops.set_trip_name({ name: "Europe in December", auto: true }, t.ctx) as any).ok).toBe(true);
       expect((await t.ops.set_brief({ start_date: "2027-02-10", end_date: "2027-02-20" }, t.ctx) as any).ok).toBe(true);
       await renamesSettled(t.kit);
       expect(t.calls).toEqual(["Europe in December", "Europe in February"]);
@@ -149,7 +169,7 @@ describe("Flock's display name follows (platform.app.rename, Flock 7abcb6cc1)", 
   });
   it("a throwing rename is caught", async () => {
     const t = await withRename(() => { throw new Error("down"); });
-    expect((await t.ops.set_trip_name({ name: "Europe in December" }, t.ctx) as any).ok).toBe(true);
+    expect((await t.ops.set_trip_name({ name: "Europe in December", auto: true }, t.ctx) as any).ok).toBe(true);
     await renamesSettled(t.kit);
     expect(t.name()).toBe("Europe in December");
   });

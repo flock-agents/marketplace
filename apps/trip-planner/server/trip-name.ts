@@ -7,6 +7,8 @@ import type { Kit } from "@flock/app-kit";
 import { places } from "./db/schema";
 import { tripName } from "./format";
 import { tripSpan } from "./route/nights";
+import { readBrief } from "./search/brief";
+import { tripRoute } from "./route/ops";
 import type { RouteRow } from "./route/types";
 
 const stopPlaces = (rows: { type: string; place: string | null }[]) => rows.filter((r) => r.type === "stop" && r.place?.trim()).map((r) => r.place!.trim());
@@ -80,13 +82,25 @@ const writerOf = (kit: Pick<Kit, "sqlite">, key: string): string | null => {
 };
 
 /** POST /api/trip-name {name}: the agent names the trip (the person's own name in Settings wins: a pinned setting is kept). */
+/** The name the app or Butler made itself from the trip's place and month, kept at the time it was made (review TP-8): only
+ *  that name follows the trip; one the family chose never does, whatever its form. */
+const AUTO_NAME = "trip-name-auto";
+function setAutoName(kit: Pick<Kit, "sqlite">, name: string | null): void {
+  kit.sqlite.run("DELETE FROM asks WHERE key = ?", [AUTO_NAME]);
+  if (name) { const now = new Date().toISOString(); kit.sqlite.run("INSERT INTO asks (id, key, asked_at, base, created_at, updated_at, updated_by) VALUES (?, ?, ?, ?, ?, ?, 'app')", [crypto.randomUUID(), AUTO_NAME, now, JSON.stringify({ name }), now, now]); }
+}
+function autoName(kit: Pick<Kit, "sqlite">): string | null {
+  const r = kit.sqlite.query("SELECT base FROM asks WHERE key = ?").get(AUTO_NAME) as { base?: string } | null;
+  try { return r?.base ? (JSON.parse(r.base).name ?? null) : null; } catch { return null; }
+}
+
 export function tripNameRoutes(hono: Hono<any>, kit: Kit, rowsNow: () => { type: string; place: string | null }[], onRename?: () => void) {
   // A new name (the agent's, or the person's in Settings) or destination reaches the family calendar: every item once, unchanged
   // ones skipped by the push's own comparison (review I2).
   if (onRename) kit.ctx.events.subscribe((e) => { if (e.table === "_settings" && (e.id === "trip_name" || e.id === "destination")) onRename(); });
   hono.post("/api/trip-name", async (c) => {
-    let body: { name?: unknown } = {};
-    try { body = (await c.req.json()) as { name?: unknown }; } catch { /* empty */ }
+    let body: { name?: unknown; auto?: unknown } = {};
+    try { body = (await c.req.json()) as { name?: unknown; auto?: unknown }; } catch { /* empty */ }
     const name = typeof body.name === "string" ? body.name.trim().replace(/\s+/g, " ") : "";
     if (!name || name.length > 40 || name.split(" ").length > 5) return c.json({ ok: false, say: "Give the trip a short name, 2 to 5 words (\"Eurotrip in summer\", \"Christmas in Varkala\")." }, 400);
     if (looksLikeAList(name, stopPlaces(rowsNow()))) return c.json({ ok: false, say: "Give the trip a short name, not a list of its places (\"Europe in June\", \"Eurotrip in summer\")." }, 400);
@@ -98,6 +112,9 @@ export function tripNameRoutes(hono: Hono<any>, kit: Kit, rowsNow: () => { type:
     const wrote = kit.settings.learn("trip_name", name);
     const after = (kit.settings.get<string>("trip_name") ?? "").trim();
     if (!(wrote || after === name)) return c.json({ ok: false, say: `The person named this trip "${after}" in Settings; keep that name.` }, 409);
+    // Auto-made only when Butler says it made the name itself and it is the trip's "<place> in <month>" now.
+    const parts = nameParts(kit, readBrief(kit), tripRoute(kit));
+    setAutoName(kit, body.auto === true && parts.place && parts.month && name.toLowerCase() === `${parts.place} in ${parts.month}`.toLowerCase() ? name : null);
     renameInFlock(kit, name);
     return c.json({ ok: true, name });
   });
@@ -124,6 +141,8 @@ export function renameForChange(kit: Pick<Kit, "settings" | "sqlite">, before: {
   if (before.place === after.place && before.month === after.month) return null;
   const now = (kit.settings.get<string>("trip_name") ?? "").trim();
   if (!now || !before.month) return null;
+  // Only a name made by the app or Butler itself, as it was then; one the family chose never follows (review TP-8).
+  if (autoName(kit) !== now) return null;
   const by = writerOf(kit, "trip_name");
   if (by && by !== "learned" && !by.startsWith("agent:")) return null;
   const m = /^(.+) in ([A-Za-z]+)$/.exec(now);
@@ -136,6 +155,7 @@ export function renameForChange(kit: Pick<Kit, "settings" | "sqlite">, before: {
   const next = `${placeChanged ? after.place : where} in ${after.month ?? before.month}`;
   if (next === now) return null;
   kit.settings.learn("trip_name", next);
+  setAutoName(kit, next);
   renameInFlock(kit, next);
   return next;
 }

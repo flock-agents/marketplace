@@ -12,7 +12,7 @@ import { SETUP_ROUTES } from "./setup/routes";
 export const ROUTES: Record<string, Route> = {
   add_booking: (p) => ({ method: "POST", path: "/api/bookings/import", body: p }),
   record_status: (p) => ({ method: "POST", path: "/api/status", body: p }),
-  set_trip_name: (p) => ({ method: "POST", path: "/api/trip-name", body: { name: p.name } }),
+  set_trip_name: (p) => ({ method: "POST", path: "/api/trip-name", body: { name: p.name, ...(p.auto === true && { auto: true }) } }),
   // Flock's receive call (manifest "receives"): an Email Desk push's items, worked out in code (receive.ts).
   booking_changed: (p) => ({ method: "POST", path: "/api/booking-changed", body: p }),
   ...SEARCH_ROUTES,
