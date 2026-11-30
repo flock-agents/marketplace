@@ -18,6 +18,8 @@ export interface ViewOption {
   trip: { depart_at?: string; arrive_at?: string; duration_min?: number; stops?: number; from?: string; to?: string; number?: string; carrier?: string } | null;
   /** A train's tickets per class with how long ago they were checked (the server's line, owner 2026-11-30). */
   availability_line?: string;
+  /** The server's chips per class (the family's classes first), the check's age and the headline (owner, live 35895). */
+  seats?: SeatChip[]; seats_age?: string; seats_tag?: string | null;
   /** The operator's logo link (the server's pick: an airline's by its code, a train's or bus's looked up), loaded through /api/photo. */
   logo?: string | null;
   /** A stay's rating out of 10, its first photo link and its area, when the search has them. */
@@ -174,7 +176,11 @@ export const clashChipCount = (o: Pick<ViewOption, "chip_kinds">): number => (o.
 /** The one plain coloured word at a card's right. */
 export type StatusWord = "to choose" | "stay to choose" | "to book" | "booked" | "later" | "searching";
 /** One option under an open card: same shape as a card, its price apart (at the right, over its button), and its one action. */
-export interface OptionCard { mode?: RouteRow["mode"]; id: string; title: string; subtitle: string; description: string; clash: boolean; action: "Choose" | "Book"; image?: string | null; seller?: string; price?: string;
+/** A train class's chip on its card (owner, live 35895): "3A · WL 58", coloured by its status. */
+export type SeatChip = { class: string; label: string; tone: "ok" | "rac" | "wl" | "closed" | "unknown"; fare?: string };
+export interface OptionCard { mode?: RouteRow["mode"]; id: string; title: string; subtitle: string; description: string; clash: boolean; action: "Choose" | "Choose (waitlist)" | "Book"; image?: string | null; seller?: string; price?: string;
+  /** A train's chips per class (at most three), how many more, the check's age and its headline ("Waitlisted", "No seats"). */
+  seats?: SeatChip[]; seatsMore?: number; seatsAge?: string; tag?: string;
   /** A leg option's flight-list row (task 18): operator at the left, times over codes, duration over the stops. */ leg?: LegLayout }
 /** A leg option laid out like a flight list (owner 2026-11-29, MakeMyTrip-style). */
 export interface LegLayout {
@@ -386,6 +392,13 @@ function legOptionCard(o: ViewOption, from: string | null | undefined, to: strin
   const leg = legLayout(o, shown);
   const { rest, note } = nameRest(o, shown);
   const chips = (o.chips ?? []).filter((_, i) => (o.chip_kinds ?? [])[i] !== "nights");
+  // A train whose tickets were read (the server's seats): its own card (owner, live 35895).
+  if (o.kind === "train" && (o.seats !== undefined || o.availability_line !== undefined)) {
+    // A note that only repeats the train's name or number is not news.
+    const bare = (x: string) => x.toLowerCase().replace(/[^a-z0-9]+/g, "");
+    const repeats = !!note && (bare(note) === bare(o.trip?.number ?? "") || bare(trainName(o.name, o.trip?.number)).includes(bare(note)));
+    return trainOptionCard(o, leg, [repeats ? "" : note, ...chips].filter(Boolean), best, currency);
+  }
   return {
     id: o.id, title: [leg.depart.time, leg.arrive.time].filter(Boolean).join(" → ") || splitOptionName(o.name, shown).title,
     ...(best && { price: money(best, o, currency) }),
@@ -393,6 +406,34 @@ function legOptionCard(o: ViewOption, from: string | null | undefined, to: strin
     // A train's tickets beside its times, first (owner 2026-11-30: never the time alone).
     description: [o.kind === "train" ? o.availability_line ?? "" : "", rest, note, ...chips].filter(Boolean).map(sentence).join(" "),
     clash: (o.chip_kinds ?? []).includes("clash"), action: "Choose", mode: modeOfKind(o.kind), image: photoSrc(o.logo), leg,
+  };
+}
+/** A station's code: "Varkala (VAK)" → "VAK"; a short code as it is. */
+const stationCode = (s?: string) => (/\(([A-Z]{2,5})\)/.exec(s ?? "")?.[1] ?? (s ?? "").trim());
+/** A train's own name, its number taken off ("Kanyakumari Express (16526)", "16127 Ms Guruvayur Exp"). */
+export function trainName(name: string | null, number?: string): string {
+  let n = (name ?? "").trim();
+  if (number) n = n.replace(new RegExp(`\\(?\\b${number.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b\\)?`, "g"), " ");
+  return n.replace(/\s+/g, " ").replace(/^[\s·,.-]+|[\s·,.()-]+$/g, "").trim() || (name ?? "Train");
+}
+/** A train option's card (owner, live 35895): its name and number with its stations; overnight (never the halts count); one
+ *  chip per class, at most three; when none of the family's classes has seats, the headline, and Choose says it waitlists. */
+function trainOptionCard(o: ViewOption, leg: LegLayout, chips: string[], best: ReturnType<typeof cheapest>, currency: string): OptionCard {
+  const t = o.trip;
+  const number = t?.number ?? "";
+  const codes = [stationCode(t?.from), stationCode(t?.to)].filter(Boolean).join(" → ");
+  const overnight = !!t?.depart_at && !!t?.arrive_at && t.arrive_at.slice(0, 10) > t.depart_at.slice(0, 10);
+  const seats = o.seats ?? [];
+  return {
+    id: o.id, title: [leg.depart.time, leg.arrive.time].filter(Boolean).join(" → ") || trainName(o.name, number),
+    ...(best && { price: money(best, o, currency) }),
+    subtitle: [trainName(o.name, number), number].filter(Boolean).join(" "),
+    // Only what is news: how it misses what was asked, what choosing it changes. Never its name and number again.
+    description: chips.map(sentence).join(" "),
+    clash: (o.chip_kinds ?? []).includes("clash"), action: o.seats_tag ? "Choose (waitlist)" : "Choose", mode: "train", image: photoSrc(o.logo),
+    leg: { ...leg, operator: trainName(o.name, number), number: [number, codes].filter(Boolean).join(" · "), via: overnight ? "Overnight" : "" },
+    ...(seats.length && { seats: seats.slice(0, 3), ...(seats.length > 3 && { seatsMore: seats.length - 3 }) }),
+    ...(o.seats_age && { seatsAge: o.seats_age }), ...(o.seats_tag && { tag: o.seats_tag }),
   };
 }
 function stayOptionCard(o: ViewOption, currency = "INR"): OptionCard {

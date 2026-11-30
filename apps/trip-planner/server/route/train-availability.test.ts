@@ -11,6 +11,7 @@ import * as schema from "../db/schema";
 import { seed } from "../db/seed";
 import { SETTINGS, PRIVATE_TABLES, SERVER_COLUMNS } from "../db/constants";
 import { routeRoutes } from "./routes";
+import { mountBriefRoutes } from "../search/routes";
 import { agentOps } from "../agentOps";
 import { answeringFinds } from "./test-find";
 import { optionsLine } from "./routes";
@@ -21,6 +22,7 @@ const boot = async () => {
   const kit = await mountKit({ hono, env: { appId: "t", dataDir: mkdtempSync(join(tmpdir(), "trip-avail-")), apiUrl: null, token: null, agent: null } },
     { schema, seed, settings: SETTINGS, privateTables: PRIVATE_TABLES, serverColumns: SERVER_COLUMNS, dbFile: ":memory:", appName: "T" });
   routeRoutes(hono, kit, { intent: async () => ({ ok: true }), now: () => NOW });
+  mountBriefRoutes(hono, kit);
   const ops = answeringFinds(kit, agentOps(() => hono));
   const ctx = { platform: {} as any, agentId: "butler", pressToken: null } as any;
   await ops.set_route({ start: { place: "Bengaluru", date: "2026-12-25" }, stops: [{ place: "Varkala", nights: 4 }], end: { place: "Bengaluru", date: "2026-12-30" }, travellers: { adults: 2, children_ages: [6] } } as any, ctx);
@@ -103,5 +105,37 @@ describe("train options carry their ticket availability", () => {
     await t.ops.add_candidates({ row_id: legBack.id, for_dates: "2026-12-28", items: [back("B1", "2026-12-28"), back("B2", "2026-12-28")] }, t.ctx);
     const opts = (await t.route()).options[legBack.id];
     expect(opts.map((o: any) => [o.trip.number, o.stale])).toEqual([["B1", false], ["B2", false], ["A1", true], ["A2", true]]);
+  });
+
+  it("live 35895 card: one chip per class, the family's classes first, coloured by status, fare when known; a headline when no fitting class has seats", async () => {
+    const t = await boot();
+    expect(((await t.ops.set_brief({ train_classes: ["3A", "2A"] }, t.ctx)) as any).ok).toBe(true);
+    const now = "2026-12-20T12:00:00Z";
+    await t.ops.add_candidates({ row_id: t.leg.id, for_dates: "2026-12-25", items: [
+      { ...train("06555", "22:00", [{ class: "SL", status: "WL 74", fare: 1695, checked_at: now }, { class: "3A", status: "WL 58", fare: 4485, checked_at: now }, { class: "2A", status: "WL 41", fare: 6400, checked_at: now }, { class: "1A", status: "AVAILABLE-2", checked_at: now }]), name: "SMVB TVCN Special (06555)" },
+    ] }, t.ctx);
+    const o = (await t.route()).options[t.leg.id][0];
+    expect(o.seats).toEqual([
+      { class: "3A", label: "3A · WL 58", tone: "wl", fare: "₹4,485" },
+      { class: "2A", label: "2A · WL 41", tone: "wl", fare: "₹6,400" },
+      { class: "SL", label: "SL · WL 74", tone: "wl", fare: "₹1,695" },
+      { class: "1A", label: "1A · Avl 2", tone: "ok" },
+    ]);
+    expect(o.seats_tag).toBe("Waitlisted");
+    expect(o.seats_age).toBe("checked just now");
+  });
+  it("the tag reads No seats when every fitting class is closed; none when one has seats", async () => {
+    const t = await boot();
+    const now = "2026-12-20T12:00:00Z";
+    await t.ops.add_candidates({ row_id: t.leg.id, for_dates: "2026-12-25", items: [
+      train("1", "06:00", [{ class: "3A", status: "REGRET", checked_at: now }, { class: "2A", status: "NOT AVAILABLE", checked_at: now }]),
+      train("2", "07:00", [{ class: "3A", status: "RAC 4", checked_at: now }]),
+    ] }, t.ctx);
+    const opts = (await t.route()).options[t.leg.id];
+    const by = (n: string) => opts.find((x: any) => x.trip.number === n);
+    expect(by("1").seats_tag).toBe("No seats");
+    expect(by("1").seats.map((x: any) => [x.label, x.tone])).toEqual([["3A · Regret", "closed"], ["2A · No seats", "closed"]]);
+    expect(by("2").seats_tag ?? null).toBeNull();
+    expect(by("2").seats[0]).toEqual({ class: "3A", label: "3A · RAC 4", tone: "rac" });
   });
 });

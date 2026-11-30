@@ -60,6 +60,9 @@ describe("the availability line", () => {
     const list = parseAvailability([{ class: "SL", status: "REGRET", checked_at: "2026-11-29T12:00:00Z" }, { class: "3A", status: "RAC 4", checked_at: "2026-11-29T12:00:00Z" }]);
     expect(availabilityLine(list, NOW)).toBe("SL: Regret · 3A: RAC 4 · checked 2d ago, may have changed");
   });
+  it("checked under a minute ago reads \"checked just now\"", () => {
+    expect(availabilityLine(parseAvailability([{ class: "3A", status: "WL 2", checked_at: "2026-12-01T11:59:40Z" }]), NOW)).toBe("3A: WL 2 · checked just now");
+  });
   it("none: availability not checked; read but empty: could not be read", () => {
     expect(availabilityLine(null, NOW)).toBe("Availability not checked");
     expect(availabilityLine([], NOW)).toBe("Availability could not be read");

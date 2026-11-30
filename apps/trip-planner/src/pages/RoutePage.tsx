@@ -108,7 +108,7 @@ export function RoutePage() {
   };
   /** A leg's options under tabs by way of travel ("Trains 4 · Flights 2"); one way of travel needs no tabs. */
   const optionList = (row: ViewRow, opts: OptionCard[]) => {
-    const groups = row.type === "leg" && opts.every((o) => o.action === "Choose") ? modeGroups(opts) : [];
+    const groups = row.type === "leg" && opts.every((o) => o.action.startsWith("Choose")) ? modeGroups(opts) : [];
     if (groups.length < 2) return <div className="tp-options">{opts.map((o, k) => optionCard(row, o, k === 0 && o.action === "Book"))}</div>;
     const cur = groups.find((g) => g.mode === modeTab[row.id]) ?? groups[0];
     return (

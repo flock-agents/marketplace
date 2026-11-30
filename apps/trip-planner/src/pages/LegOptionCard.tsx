@@ -34,8 +34,19 @@ export function LegOptionCard({ o, icon, tint, action }: { o: OptionCard; icon: 
           {l.arrive.code ? <span>{l.arrive.code}</span> : null}
         </span>
       </div>
+      {/* A train's tickets: one chip per class, the family's first, coloured by status (owner, live 35895). */}
+      {o.seats?.length ? (
+        <div className="tp-seats">
+          {o.seats.map((c) => (
+            <span key={c.class} className={`tp-seat tp-seat-${c.tone}`}>{c.label}{c.fare ? <span className="tp-seat-fare"> · {c.fare}</span> : null}</span>
+          ))}
+          {o.seatsMore ? <span className="tp-seat-more">+{o.seatsMore} more</span> : null}
+          {o.seatsAge ? <span className="tp-seat-age">{o.seatsAge}</span> : null}
+        </div>
+      ) : null}
       <div className="tp-legopt-buy">
-        {o.price ? <span className="tp-price">{o.price}</span> : null}
+        {o.tag ? <span className="tp-seat-tag">{o.tag}</span> : null}
+        {o.price ? <span className={`tp-price${o.tag ? " tp-price-muted" : ""}`}>{o.price}</span> : null}
         {sell ? <span className="tp-legopt-seller">on {o.seller}</span> : null}
         {sell ? null : action}
       </div>

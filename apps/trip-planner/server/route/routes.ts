@@ -18,7 +18,7 @@ import { route_rows, stops as bookedStops, bookings, asks as asksTable } from ".
 import { candidates, activities } from "../search/schema";
 import { addActivitySuggestions } from "../search/activities";
 import { SiteItem, addRowOptions } from "../search/gather";
-import { parseAvailability, availabilityLine, availabilityTier, classWords, checkedAge, type ClassAvailability } from "../search/availability";
+import { parseAvailability, availabilityLine, availabilityTier, classWords, checkedAge, seatsOf, type ClassAvailability } from "../search/availability";
 import { MUST_HAVE_WORDS, NOT_LISTED } from "../search/filters";
 import type { CandidateInput } from "../search/types";
 import { readBrief } from "../search/brief";
@@ -309,10 +309,17 @@ export function routeRoutes(hono: Hono<any>, kit: Kit, deps: RouteDeps = {}) {
     const legOpts = Object.entries(options).filter(([id]) => rows.find((r) => r.id === id)?.type === "leg").flatMap(([, list]) => list);
     legOpts.forEach((o) => { (o as Option & { logo?: string | null }).logo = logoFor(o, operatorOf(o.name, o.trip), deps.logos); });
     // A train's tickets per class, with how long ago they were checked: on the card, and for the agent (owner 2026-11-30).
+    const fitClasses = ((readBrief(kit) as Record<string, any> | null)?.train_classes as string[] | null) ?? undefined;
     legOpts.filter((o) => o.kind === "train").forEach((o) => {
-      const x = o as Option & { availability?: unknown; availability_line?: string };
+      const x = o as Option & { availability?: unknown; availability_line?: string; seats?: unknown; seats_tag?: string | null; seats_age?: string };
       x.availability = o.trip?.availability ?? null;
       x.availability_line = availabilityLine(o.trip?.availability ?? null, now());
+      // The card's chips per class, the family's classes first, and its headline (owner, live 35895).
+      const { seats, tag } = seatsOf(o.trip?.availability ?? null, fitClasses?.length ? fitClasses : undefined);
+      x.seats = seats;
+      if (tag) x.seats_tag = tag;
+      const age = o.trip?.availability?.length ? checkedAge(o.trip.availability, now()) : "";
+      if (age) x.seats_age = age;
     });
     if (from && to) {
       const booked = bookedItems(kit, rows);

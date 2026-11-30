@@ -686,18 +686,46 @@ describe("task 24 fix round 1 (M4): the page's own fallback reads like the serve
   });
 });
 
-describe("a train option's card shows its tickets (owner 2026-11-30)", () => {
-  it("the availability line beside the times, before the rest of the description", async () => {
+describe("a train option's card (owner, live 35895)", () => {
+  const rowsT: ViewRow[] = [
+    r({ id: "a", type: "start", place: "Bengaluru" }), r({ id: "l", type: "leg", status: "options" }),
+    r({ id: "s", type: "stop", place: "Varkala", nights: 4, status: "todo" }), r({ id: "l2", type: "leg", status: "todo" }), r({ id: "z", type: "end", place: "Bengaluru" }),
+  ];
+  const train = (over: Record<string, unknown> = {}) => ({ id: "c1", kind: "train", name: "Kanyakumari Express (16526)", offers: [{ site: "irctc", price_total: 4000 }], for_dates: null, stale: false,
+    trip: { number: "16526", carrier: "Indian Railways", from: "SBC", to: "Varkala (VAK)", depart_at: "2026-12-25T20:10", arrive_at: "2026-12-26T10:37", stops: 33, duration_min: 867 },
+    availability_line: "SL: WL 74 · 3A: WL 58 · 2A: WL 41 · checked just now",
+    seats: [{ class: "3A", label: "3A · WL 58", tone: "wl", fare: "₹4,485" }, { class: "2A", label: "2A · WL 41", tone: "wl", fare: "₹6,400" }, { class: "SL", label: "SL · WL 74", tone: "wl", fare: "₹1,695" },
+      { class: "1A", label: "1A · Avl 2", tone: "ok" }, { class: "CC", label: "CC · Regret", tone: "closed" }],
+    seats_tag: "Waitlisted", seats_age: "checked just now", ...over }) as any;
+  const card = async (o: any) => {
     const { timelineItems: items } = await import("../src/pages/route-model");
-    const rowsT: ViewRow[] = [
-      r({ id: "a", type: "start", place: "Bengaluru" }), r({ id: "l", type: "leg", status: "options" }),
-      r({ id: "s", type: "stop", place: "Varkala", nights: 4, status: "todo" }), r({ id: "l2", type: "leg", status: "todo" }), r({ id: "z", type: "end", place: "Bengaluru" }),
-    ];
-    const opt = { id: "c1", kind: "train", name: "Express 16526", offers: [{ site: "irctc", price_total: 4000 }], for_dates: null, stale: false,
-      trip: { number: "16526", carrier: "IR", from: "SBC", to: "VAK", depart_at: "2026-12-25T22:00", arrive_at: "2026-12-26T06:00", stops: 5, duration_min: 480 },
-      availability_line: "3A: Available 42 · 2A: WL 12 · checked 2h ago" } as any;
-    const view = items(rowsT, { s: { from: "2026-12-26", to: "2026-12-29", nights: 3 } }, { l: [opt] } as any);
-    const leg = view.find((x: any) => x.id === "l") as any;
-    expect(leg.options[0].description.startsWith("3A: Available 42 · 2A: WL 12 · checked 2h ago.")).toBe(true);
+    return (items(rowsT, { s: { from: "2026-12-26", to: "2026-12-29", nights: 3 } }, { l: [o] } as any).find((x: any) => x.id === "l") as any).options[0];
+  };
+  it("its name and number, not the railway: \"Kanyakumari Express\", \"16526 · SBC → VAK\"; overnight, never 33 stops", async () => {
+    const c = await card(train());
+    expect(c.leg.operator).toBe("Kanyakumari Express");
+    expect(c.leg.number).toBe("16526 · SBC → VAK");
+    expect(c.leg.via).toBe("Overnight");
+    expect(c.description).toBe("");
+  });
+  it("one chip per class, at most three, the rest as +2 more, with the check's age", async () => {
+    const c = await card(train());
+    expect(c.seats).toEqual([{ class: "3A", label: "3A · WL 58", tone: "wl", fare: "₹4,485" }, { class: "2A", label: "2A · WL 41", tone: "wl", fare: "₹6,400" }, { class: "SL", label: "SL · WL 74", tone: "wl", fare: "₹1,695" }]);
+    expect(c.seatsMore).toBe(2);
+    expect(c.seatsAge).toBe("checked just now");
+  });
+  it("no seats in the family's classes: the Waitlisted tag, and Choose reads Choose (waitlist); with seats, plain Choose", async () => {
+    const c = await card(train());
+    expect(c.tag).toBe("Waitlisted");
+    expect(c.action).toBe("Choose (waitlist)");
+    const d = await card(train({ seats: [{ class: "3A", label: "3A · Avl 42", tone: "ok" }], seats_tag: undefined }));
+    expect(d.tag).toBeUndefined();
+    expect(d.action).toBe("Choose");
+  });
+  it("a day train shows no halts count; a name with its number in front reads without it", async () => {
+    const c = await card(train({ name: "16127 Ms Guruvayur Exp", trip: { number: "16127", carrier: "Indian Railways", from: "Varkala (VAK)", to: "Alleppey (ALLP)", depart_at: "2026-12-28T08:07", arrive_at: "2026-12-28T09:57", stops: 0, duration_min: 110 } }));
+    expect(c.leg.operator).toBe("Ms Guruvayur Exp");
+    expect(c.leg.number).toBe("16127 · VAK → ALLP");
+    expect(c.leg.via).toBe("");
   });
 });

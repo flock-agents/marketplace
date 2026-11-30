@@ -12,7 +12,8 @@ export const brief = sqliteTable("brief", {
   stay_budget_per_night: integer("stay_budget_per_night"),     // ₹, the most a night
   stay_budget_min_per_night: integer("stay_budget_min_per_night"), // ₹, the least a night when they gave a range ("10–15k")
   flight_budget_per_person: integer("flight_budget_per_person"), // ₹
-  stay_kinds: text("stay_kinds"),                       // JSON ("hotel"|"homestay"|"airbnb"|"resort"|"other")[]
+  stay_kinds: text("stay_kinds"),
+  train_classes: text("train_classes"),                 // JSON string[]: the train classes the family takes, best first                       // JSON ("hotel"|"homestay"|"airbnb"|"resort"|"other")[]
   stay_sites: text("stay_sites"),                       // JSON string[]
   travel_sites: text("travel_sites"),                   // JSON string[]
   must_haves: text("must_haves"),                       // JSON ("free_cancellation"|"kid_friendly"|"pool"|"breakfast"|"elder_friendly")[]

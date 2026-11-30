@@ -28,11 +28,13 @@ export const BriefInput = z.object({
   must_dos: list(z.string().trim().min(1)),
   from_place: z.string().trim().min(1).nullable().optional(),
   travel_modes: list(z.enum(["flight", "train", "drive"])),
+  /** The train classes the family takes, best first ("3A", "2A"): a train card shows these first. */
+  train_classes: list(z.string().trim().min(1).max(4)),
   near: z.string().trim().min(1).nullable().optional(),
 });
 export type BriefInput = z.infer<typeof BriefInput>;
 
-const JSON_FIELDS = ["children_ages", "stay_kinds", "stay_sites", "travel_sites", "must_haves", "must_dos", "travel_modes"] as const;
+const JSON_FIELDS = ["children_ages", "stay_kinds", "stay_sites", "travel_sites", "must_haves", "must_dos", "travel_modes", "train_classes"] as const;
 const STAY_NEEDS = ["place", "start_date", "end_date", "adults", "stay_budget_per_night", "stay_sites"] as const;
 const TRAVEL_NEEDS = ["from_place", "travel_modes", "flight_budget_per_person", "travel_sites"] as const;
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -42,7 +44,7 @@ const FIELD_WORDS: Record<string, string> = {
   start_date: "start date", end_date: "end date", adults: "adults", children_ages: "children's ages",
   stay_budget_per_night: "stay budget", stay_budget_min_per_night: "lowest stay budget", flight_budget_per_person: "flight budget", stay_kinds: "kinds of stay",
   stay_sites: "stay booking sites", travel_sites: "travel booking sites", must_haves: "must-haves", must_dos: "must-dos",
-  from_place: "where they leave from", travel_modes: "flight, train or drive", near: "what to stay near",
+  from_place: "where they leave from", travel_modes: "flight, train or drive", train_classes: "train classes", near: "what to stay near",
 };
 const BRIEF_FIELDS = Object.keys(BriefInput.shape) as (keyof BriefInput)[];
 

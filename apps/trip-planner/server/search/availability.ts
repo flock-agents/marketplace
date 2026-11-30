@@ -66,6 +66,7 @@ export function checkedAge(list: ClassAvailability[], now: Date): string {
   const times = list.map((c) => c.checked_at).filter((t): t is string => !!t).map((t) => Date.parse(t));
   if (!times.length) return "";
   const mins = Math.max(0, Math.round((now.getTime() - Math.max(...times)) / 60_000));
+  if (mins < 1) return "checked just now";
   const ago = mins < 60 ? `${mins}m` : mins < 24 * 60 ? `${Math.round(mins / 60)}h` : `${Math.round(mins / 1440)}d`;
   return `checked ${ago} ago${mins >= 24 * 60 ? ", may have changed" : ""}`;
 }
@@ -76,4 +77,32 @@ export function availabilityLine(list: ClassAvailability[] | null | undefined, n
   if (!list.length) return "Availability could not be read";
   const age = checkedAge(list, now);
   return [...list.map((c) => classWords(c, ": ")), ...(age ? [age] : [])].join(" · ");
+}
+
+/** The classes a family usually takes when the brief names none: the comfortable ones first. */
+export const DEFAULT_FIT_CLASSES = ["3A", "2A", "1A", "CC", "EC"];
+export type SeatChip = { class: string; label: string; tone: "ok" | "rac" | "wl" | "closed" | "unknown"; fare?: string };
+const TONE: Record<AvailabilityKind, SeatChip["tone"]> = { available: "ok", rac: "rac", wl: "wl", closed: "closed", unknown: "unknown" };
+
+/**
+ * The card's chips, one per class (owner, live 35895): the family's classes first (the brief's `train_classes`, else the
+ * usual ones), then the rest; each "3A · WL 58" with its fare when known. And the headline: "Waitlisted" or "No seats" when
+ * none of the family's classes has seats (or RAC); none otherwise, or when nothing was read.
+ */
+export function seatsOf(list: ClassAvailability[] | null | undefined, fit: string[] = DEFAULT_FIT_CLASSES): { seats: SeatChip[]; tag: "Waitlisted" | "No seats" | null } {
+  if (!list?.length) return { seats: [], tag: null };
+  const want = fit.map((c) => c.toUpperCase());
+  const rank = (c: ClassAvailability) => (want.indexOf(c.class) >= 0 ? want.indexOf(c.class) : 100 + list.indexOf(c));
+  const ordered = [...list].sort((a, b) => rank(a) - rank(b));
+  const word = (c: ClassAvailability) => {
+    const n = c.count != null ? ` ${c.count}` : "";
+    return c.kind === "available" ? `Avl${n}` : c.kind === "rac" ? `RAC${n}` : c.kind === "wl" ? `WL${n}` : c.kind === "closed" ? (/REGRET/i.test(c.status) ? "Regret" : "No seats") : c.status;
+  };
+  const inr = (n: number) => `₹${Math.round(n).toLocaleString("en-IN")}`;
+  const seats = ordered.map((c): SeatChip => ({ class: c.class, label: `${c.class} · ${word(c)}`, tone: TONE[c.kind], ...(c.fare != null && { fare: inr(c.fare) }) }));
+  const fitting = ordered.filter((c) => want.includes(c.class));
+  const judged = (fitting.length ? fitting : ordered).filter((c) => c.kind !== "unknown");
+  const tag = !judged.length || judged.some((c) => c.kind === "available" || c.kind === "rac") ? null
+    : judged.some((c) => c.kind === "wl") ? "Waitlisted" : "No seats";
+  return { seats, tag };
 }
