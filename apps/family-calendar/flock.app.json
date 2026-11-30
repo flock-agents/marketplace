@@ -163,7 +163,7 @@
       },
       {
         "name": "school_updates",
-        "description": "Setup: how the school sends updates, as the person said it. { channels?: [whatsapp | app | email], app?: the school app's name, app_url?: its address, words?: their reply }. Answers { ok, saved, say? }: send say first, word for word, then call status and follow it."
+        "description": "Setup: how the school sends updates, as the person said it. { channels?: [whatsapp | app | email], app?: the school app's name, app_url?: its address, words?: their reply, check_time?: \"HH:MM\", when the school app is read each day (\"16:00\" for a plain ok) }. Answers { ok, saved, say? }: send say first, word for word, then call status and follow it."
       },
       {
         "name": "setup_answered",

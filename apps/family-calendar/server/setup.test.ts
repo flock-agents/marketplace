@@ -15,6 +15,7 @@ const opNames: string[] = manifest.agentInterface.operations.map((o: { name: str
 const desc = (name: string) => manifest.agentInterface.operations.find((o: { name: string }) => o.name === name).description as string;
 
 const HOW = "How does the school send updates: a WhatsApp group, a school app (which one?) or email?";
+const CHECK_TIME = "What time should I check the school app every day? I'd suggest 4 pm.";
 const ACTIVITIES = "Any classes or activities outside school, like swimming or music? Tell me whose, the day and the time.";
 const KIDS = { "household.people": [{ name: "Agastya", relation: "kid", group: "child", age: 8 }, { name: "Mira", relation: "kid", group: "child", age: 5 }, { name: "spouse", relation: "spouse", group: "adult" }] };
 
@@ -40,6 +41,9 @@ describe("the setup in the manifest", () => {
     expect(skill).toContain(ACTIVITIES);
     expect(skill).toContain("Never ask the kids' names or ages");
     expect(skill).toContain("flock-helper");
+    expect(skill).toContain(CHECK_TIME);
+    // A later change of time is the routine's schedule, changed the existing way.
+    expect(skill).toContain("PUT /api/internal/crons/<id>");
     expect(skill).not.toMatch(/\bSMS\b|\bsms\b/);
     expect(skill).not.toContain("—");
   });
@@ -80,15 +84,26 @@ describe("status: one question at a time", () => {
     const r = await k.op("school_updates", { channels: ["app"], app: "MyClassBoard", app_url: "https://tcis.myclassboard.com", words: "They use MyClassBoard" });
     expect(r.ok).toBe(true);
     expect(r.say).toBeUndefined();
+    // First, once: what time the daily check runs.
+    const ask = await k.op("status", {});
+    expect(ask.focus).toContain(CHECK_TIME);
+    expect(ask.focus).not.toContain("flock-helper");
+    expect((await k.op("school_updates", { check_time: "16:00" })).ok).toBe(true);
     const s = await k.op("status", {});
     expect(s.done).toBe(false);
+    expect(s.focus).not.toContain(CHECK_TIME);
     expect(s.focus).toContain("delegate");
     expect(s.focus).toContain("flock-helper");
     // The brief: the school job's goal, the site, the kids, a skill and a routine on the agent sending it, writing through
     // the calendar's import_events under one source and the portal's own refs.
     for (const w of ["Keeps track of school circulars, fees, homework and events and puts the dates in the Family Calendar", "MyClassBoard",
       "https://tcis.myclassboard.com", "Agastya (8)", "Mira (5)", "login", "routine", "on me", "import_events", "\"source\": \"school-app:myclassboard\"",
-      "ref", "homework", "kind \"deadline\"", "todos", "circular", "notes", "re-read", "keeps that earlier item's ref"]) expect(s.focus, w).toContain(w);
+      "ref", "homework", "kind \"deadline\"", "todos", "circular", "notes", "re-read", "keeps that earlier item's ref",
+      // One routine a day at the time they chose, and its one summary in the family group (else the person's chat).
+      "ONE routine", "every day at 4 pm", "\"0 16 * * *\"", "family's time zone", "family group", "my chat with them",
+      "what's new from school", "homework with the day each is due", "NOTHING_NEW"]) expect(s.focus, w).toContain(w);
+    expect(s.focus).not.toContain("twice a day");
+    expect(s.focus).not.toContain("never messages the family");
     expect(s.focus).toContain("setup_answered { item: \"school_app\" }");
     expect(s.focus).not.toContain("action sign_in");
     expect(s.focus).not.toContain(ACTIVITIES);
@@ -101,10 +116,29 @@ describe("status: one question at a time", () => {
 
   it("an app with no address: the brief says to ask for the link in the plan, never a guess", async () => {
     const k = await boot();
-    await k.op("school_updates", { channels: ["app"], app: "Entab" });
+    await k.op("school_updates", { channels: ["app"], app: "Entab", check_time: "16:00" });
     const s = await k.op("status", {});
     expect(s.focus).toContain("Entab");
     expect(s.focus).toContain("address not known");
+  });
+
+  it("the check time they give is the routine's; a time like 5:30 pm reads back plainly; a bad time is refused", async () => {
+    const k = await boot();
+    await k.op("school_updates", { channels: ["app"], app: "Entab" });
+    const bad = await k.op("school_updates", { check_time: "5pm" });
+    expect(bad).toMatchObject({ code: "APP_REFUSED", status: 400 });
+    expect(bad.error).toContain("HH:MM");
+    expect((await k.op("status", {})).focus).toContain(CHECK_TIME);
+    await k.op("school_updates", { check_time: "17:30" });
+    const s = await k.op("status", {});
+    expect(s.focus).toContain("every day at 5:30 pm");
+    expect(s.focus).toContain("\"30 17 * * *\"");
+  });
+
+  it("the time question says a plain ok or no time is 4 pm", async () => {
+    const k = await boot();
+    await k.op("school_updates", { channels: ["app"], app: "Entab" });
+    expect((await k.op("status", {})).focus).toContain("check_time: \"16:00\"");
   });
 
   it("a school app they would rather leave is skipped, and the setup goes on", async () => {
