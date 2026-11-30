@@ -6,7 +6,7 @@ import guide from "./agent-guide.md" with { type: "text" };
 import { SEARCH_ROUTES, type Call, type Route } from "./search/ops";
 import { ROUTE_ROUTES } from "./route/ops";
 import { DAYS_ROUTES } from "./days/ops";
-import { SETUP_ROUTES } from "./setup/routes";
+import { SETUP_ROUTES, CLOSING_SAY, CLOSING_INSTRUCTIONS } from "./setup/routes";
 
 /** Each operation: where it goes in the app's own API. */
 export const ROUTES: Record<string, Route> = {
@@ -47,15 +47,19 @@ export function agentOps(hono: () => Hono<any>): Record<string, OpHandler> {
     ops[name] = async (payload, ctx) => {
       const c = route(payload ?? {});
       if ("error" in c) return c;
+      const peek = () => caller(ctx.agentId)({ method: "POST", path: "/api/setup/status", body: { peek: true } }).then((r) => (r.status === 200 ? r.body as { done?: boolean; focus?: string } : null)).catch(() => null);
+      const closes = SETUP_SAVES.has(name) || name === "apply_setup";
+      const wasDone = closes ? (await peek())?.done === true : true;
       const res = await caller(ctx.agentId)(c);
       // The app's own refusal is its `say` line: passed on word for word.
       if (res.status >= 400) return { error: typeof res.body === "object" && res.body ? (res.body.say ?? res.body.reason ?? res.body.error ?? "refused") : String(res.body), code: "APP_REFUSED", status: res.status, detail: res.body };
       // A save while the setup is open answers with the setup as it stands after it (Task 6 sim): the turn's setup-focus
       // block was read before the save, and a booking just added changes what is still needed.
-      if (SETUP_SAVES.has(name) && res.body && typeof res.body === "object" && !Array.isArray(res.body)) {
-        const now = await caller(ctx.agentId)({ method: "POST", path: "/api/setup/status", body: {} }).catch(() => null);
-        const st = now?.status === 200 ? now.body as { done?: boolean; focus?: string } : null;
-        if (st && !st.done && st.focus) return { ...res.body, setup_now: `The setup as it stands after this save (ask from this, not from an earlier setup-focus block, unless your setup-focus block says you already asked and nobody has replied):\n${st.focus}` };
+      if (closes && res.body && typeof res.body === "object" && !Array.isArray(res.body)) {
+        const st = await peek();
+        // The save that closed the setup (batch live 35895 f): a line to send at once; the intro comes with status later.
+        if (st?.done && !wasDone) return { ...res.body, say: CLOSING_SAY, instructions: CLOSING_INSTRUCTIONS };
+        if (st && !st.done && st.focus && SETUP_SAVES.has(name)) return { ...res.body, setup_now: `The setup as it stands after this save (ask from this, not from an earlier setup-focus block, unless your setup-focus block says you already asked and nobody has replied):\n${st.focus}` };
       }
       return res.body;
     };

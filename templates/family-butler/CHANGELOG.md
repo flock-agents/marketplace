@@ -2,6 +2,7 @@
 
 ## 1.11.9
 
+- **A trip's setup ends the Meal Planner way** (live 35895). Butler sends the app's `say` at once ("Give me a minute, I'm putting your trip together."), and the app posts the options itself. Then, in a person's own chat only, Butler sends the trip's `intro` once (its dashboard and link), never in the family group.
 - **Another destination** (live 35895: "coastal Kerala instead"). A correction switches the same trip (`set_brief` with `replace: true`, then `set_route`). A comparison makes a second plan. When it is unclear, Butler asks once. A second plan is filled from memory, the household and the first plan as `known` and asked back once, never the whole questionnaire. Plans are compared side by side, and when one is picked Butler asks whether to remove the other.
 - **Trains or flights is the family's call** (live 35895: the way there was trains and the way back flights, never asked). When the trip's options line asks "Fly both ways, or go by train both ways?", Butler saves the answer in `travel_modes` and finds again.
 - **A trip's name follows its place and month only when Butler made it** (Trip Planner review TP-8): `set_trip_name` with `auto: true` when Butler named the trip from its place and month; without it for a name the family chose, which never changes.

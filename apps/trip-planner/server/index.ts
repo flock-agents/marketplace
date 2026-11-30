@@ -70,7 +70,7 @@ routeRoutes(flock.hono, kit, {
 receiveRoutes(flock.hono, kit, { intent: searchDeps.intent, push, say });
 daysRoutes(flock.hono, kit, { photos, intent: searchDeps.intent, geocode: searchDeps.geocode, push });
 // The trip's own setup (agentInterface.setup): status, and the person's yes or skip.
-setupRoutes(flock.hono, kit, { model: searchDeps.model, now: searchDeps.now });
+setupRoutes(flock.hono, kit, { model: searchDeps.model, now: searchDeps.now, basePath: flock.env.basePath });
 // Once on boot: the trip's calendar items as they are now (a new name since the last push, or this version's wording). Unchanged
 // items are skipped by the push's own comparison, so a restart sends nothing new (task 24 review I2).
 void pushAfterChange(kit, push);

@@ -86,6 +86,10 @@ describe("trips from the calendar", () => {
     expect(section).toContain("side by side: dates, total so far, travel time, what is still open");
     expect(section).toContain("ask whether to remove the other");
   });
+  it("1.11.9 (f, live 35895): a trip's setup ends with the app's say, then its intro once, only in a person's own chat", () => {
+    expect(section).toContain("send the app's `say` at once, word for word");
+    expect(section).toContain("send its `intro` once, word for word, and only in a person's own chat, never in the family group");
+  });
   it("1.11.9 (b, live 35895): trains one way and flights the other is asked, never assumed; the answer is saved and found again", () => {
     expect(section).toContain("Fly both ways, or go by train both ways?");
     expect(section).toContain("save their answer with the trip app's `set_brief { travel_modes }`, then `find` for the legs");
