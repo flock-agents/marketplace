@@ -463,6 +463,15 @@ async function planWeek(deps: MakePlanDeps & { log: (line: string) => void }, in
     d.dishes = plate.map((x) => x.name);
     for (const x of plate) placedAs.set(`${d.date}|${d.slot}|${dishKey(x.name)}`, x);
   }
+  // The last check before anything is saved or said (Q1): a dish no one it is for may eat by a hard rule is never planned. The
+  // fill passes such a dish over; this holds for every path into the plan.
+  for (const d of toPlan) {
+    const bad = d.dishes.filter((name) => { const f = forOf(d, name), eaters = f.length ? f : d.people; return eaters.length > 0 && notForOf(d, name).length >= eaters.length; });
+    if (!bad.length) continue;
+    ruleImpact({ stage: "plan", rule: "makePlan.hardRuleCheck", quote: `${d.date} ${d.slot}`, before: d.dishes, after: d.dishes.filter((x) => !bad.includes(x)), effect: "dropped" });
+    d.dishes = d.dishes.filter((x) => !bad.includes(x));
+    unmet.push(...bad.map((x) => `${weekdayLong(d.date)} ${d.slot}: ${x} left off, a food rule holds there`));
+  }
   /** The new dishes, by key: where first placed, its kind, and the family's item it stands in for. */
   const newDishes = new Map<string, { name: string; slot: string; like: string | null; kind: string; sub: string | null }>();
   for (const p of filled.placed) if (!newDishes.has(dishKey(p.dish))) newDishes.set(dishKey(p.dish), { name: p.dish, slot: p.slot, like: p.like, kind: p.kind, sub: p.sub });

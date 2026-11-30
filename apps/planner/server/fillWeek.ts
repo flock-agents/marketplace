@@ -1651,6 +1651,14 @@ export function withinPlate(plate: readonly FilledDish[], s: Pick<Slot, "kind" |
   return kept;
 }
 function platesKept(plate: readonly FilledDish[], s: Pick<Slot, "kind" | "templates">, placeOf: (name: string) => DishPlace | null | undefined): FilledDish[] {
+  const kept = partsKept(plate, s, placeOf);
+  // A whole rice dish is its own rice (Q2: "Rice, Bisi bele bath"): the plain rice beside it goes.
+  const riceDish = (x: FilledDish) => { const kind = placeOf(x.name)?.kind; return !x.for_people.length && !!kind && catalogKind(kind)?.part === "complete"
+    && !!catalogItem(x.name)?.item.contains_main?.includes("white_rice"); };
+  const plainRice = (x: FilledDish) => { const k = catalogKind(placeOf(x.name)?.kind ?? ""); return !!k?.staple && !x.for_people.length && norm(k.name) === "rice"; };
+  return kept.some(riceDish) ? kept.filter((x) => !plainRice(x)) : kept;
+}
+function partsKept(plate: readonly FilledDish[], s: Pick<Slot, "kind" | "templates">, placeOf: (name: string) => DishPlace | null | undefined): FilledDish[] {
   const templates = s.templates ?? [];
   const most = (kind: string) => Math.max(1, ...templates.map((t) => t.parts.filter((p) => isKindPart(p) && norm(p.kind) === kind).length));
   const cooked = (t: MealTemplate) => t.parts.filter((p) => !(isKindPart(p) && catalogKind(p.kind)?.staple)).length;

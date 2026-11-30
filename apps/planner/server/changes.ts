@@ -20,6 +20,7 @@ import { people as people_t, slot_dishes, slot_days } from "./db/schema";
 import { ALLERGY_SEVERITIES, FAST_KINDS, STRENGTHS, type AllergySeverity, type Strength, NEW_DISHES_CHOICES, RULE_WHATS, SKIPS, SLOT_KINDS, SLOT_ORDER, SLOTS, UNTRIED_MAX_OFFERS, type FeedbackKind, type RuleWhat, type Skip, type SlotKind } from "./db/constants";
 import { addDays, mondayOf, todayStr, weekdayLong, weekdayOf, type Weekday } from "./dates";
 import { dishKey } from "./dishText";
+import { ruleImpact } from "./ruleImpact";
 import { dateOf, flag } from "./meals";
 import { changeMessage, joinChanges, type ChangeText } from "./messages";
 import { homePeople, isObject, name, names, refuse, weekdays, words, writeRoutes, type Db, type Emit } from "./family";
@@ -68,7 +69,12 @@ function plannedWeeks(db: Db, today: string): string[] {
 /** `onlyChanged`: a meal planned again to the very dishes it had is left out of the message (a change the family's words made
  *  elsewhere, owner 29 Nov: say plainly what changed); a change they asked of a meal is always said. */
 export async function replan(deps: ChangeDeps, targets: Target[], opts: { onlyChanged?: boolean } = {}): Promise<Replanned> {
-  const list = targets.filter((t, i) => targets.findIndex((x) => x.date === t.date && same(x.slot, t.slot)) === i);
+  // Only days the plan holds already (Q5: a meal changed re-planned the week after the plan's last day too): a day with no
+  // meal saved is planned with its week, never by a change.
+  const dates = targets.map((t) => t.date).sort();
+  const planned = new Set(dates.length ? listSlotDays(deps.db, { from: dates[0], to: dates[dates.length - 1] }).map((d) => d.date) : []);
+  const list = targets.filter((t, i) => planned.has(t.date) && targets.findIndex((x) => x.date === t.date && same(x.slot, t.slot)) === i);
+  if (targets.some((t) => !planned.has(t.date))) ruleImpact({ stage: "update", rule: "changes.replanPlannedOnly", quote: "", before: uniq(targets.map((t) => t.date)), after: uniq(list.map((t) => t.date)), effect: "rescoped" });
   if (!list.length) return { replanned: [] };
   const today = todayStr(deps.now());
   const out: Replanned = { replanned: [] };
@@ -327,7 +333,10 @@ export function mountChangeRoutes(hono: Hono<any>, deps: Omit<ChangeDeps, "now">
     const nda = b.new_dishes_allowed === undefined ? undefined : b.new_dishes_allowed === null ? null
       : typeof b.new_dishes_allowed === "number" && Number.isInteger(b.new_dishes_allowed) && b.new_dishes_allowed >= 0 ? b.new_dishes_allowed : refuse("new_dishes_allowed must be a whole number, 0 or more, or null");
     const skip = b.skip === undefined ? undefined : skipOf(b.skip, "skip");
-    const dishes = b.dishes === undefined ? undefined : dishesOf(b.dishes, "dishes");
+    const given = b.dishes === undefined ? undefined : dishesOf(b.dishes, "dishes");
+    // Category words set by hand are named dishes of their kind (Q6: "Rice, Sambar, Sabji").
+    const named = given ? (await import("./update")).namedPlate(db, date, slot.name, given.map((x) => x.dish)) : [];
+    const dishes = given?.map((x, i) => ({ ...x, dish: named[i] ?? x.dish })).filter((x, i, all) => all.findIndex((y) => dishKey(y.dish) === dishKey(x.dish)) === i);
     if (skip && dishes?.length) refuse("a meal eaten out or ordered in has no dishes: send skip or dishes, not both");
     const attendance = ["people", "add_people", "remove_people"].some((k) => b[k] !== undefined);
     if (!attendance && guests === undefined && occasion === undefined && nda === undefined && skip === undefined && dishes === undefined)

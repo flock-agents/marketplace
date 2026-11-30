@@ -7,7 +7,7 @@ import { appOf, FAST_KINDS, RULE_WHATS, SKIPS, SLOTS, type GroceryApp, type Rule
 import { WEEKDAYS, type Weekday } from "./dates";
 import { dishKey, plainWords } from "./dishText";
 import { getHouse, houseView, isObject, type Db } from "./family";
-import { bareDish, catalogItem, catalogKind, catalogSub, isItemsPart, isLinkedPart, matchDish, PLANNER_READ_TAGS, type MealTemplate, type TemplatePart } from "./kinds";
+import { bareDish, catalogItem, catalogKind, checkMealShape, catalogSub, isItemsPart, isLinkedPart, matchDish, PLANNER_READ_TAGS, type MealTemplate, type TemplatePart } from "./kinds";
 import { exactCatalogItem } from "./planChecks";
 import { resolveGives, targetsOf } from "./targets";
 import { replacedMeal } from "./planDays";
@@ -130,9 +130,11 @@ export function templateIn(x: Record<string, unknown>, from: string[]): MealTemp
       const k = kindWord ? catalogKind(kindWord) : null;
       return [{ from: meal, ...(k ? { kind: k.name } : {}), ...(k && str(p.sub) && catalogSub(k.name, str(p.sub)) ? { sub: catalogSub(k.name, str(p.sub))! } : {}) }];
     }
-    const k = kindWord && !same(kindWord, OWN) ? catalogKind(kindWord) : null;
+    const named = dishes.map((d) => matchDish(d)).find((m) => m?.by === "item");
+    // A dish the catalog has is of its own kind, whatever kind the read gave it (Q2/Q8: "bisi bele bath" read as a Khichdi).
+    const k = named && !same(named.kind, kindWord) ? catalogKind(named.kind) : kindWord && !same(kindWord, OWN) ? catalogKind(kindWord) : null;
     if (!k) { const own = dishes.length ? dishes : words ? [cap(words)] : kindWord && !same(kindWord, OWN) ? [cap(kindWord)] : []; return own.length ? [{ items: own }] : []; }
-    const sub = k.subs.length > 1 ? catalogSub(k.name, str(p.sub)) : null;
+    const sub = k.subs.length > 1 ? (named && same(named.kind, k.name) && named.sub ? named.sub : catalogSub(k.name, str(p.sub))) : null;
     const dish = k.staple ? null : dishes.find((d) => !categoryName(d)) ?? null;
     // Their words for the part, kept for the messages: as said, else its dishes, else the kind.
     const said = (words || dishes.join(" or ") || k.name).toLowerCase();
@@ -263,10 +265,16 @@ function applyPlates(tx: Db, v: unknown, contents: Map<string, Contents>, ctx: A
     }
     const next = [...templates.filter((t): t is MealTemplate => !!t), ...added];
     if (JSON.stringify(next) === JSON.stringify(slot.templates ?? [])) continue;
+    // One plate the catalog cannot hold is dropped alone; the meal's other plates are kept (Q2/Q8: a whole lunch lost to one).
+    const shapeOk = (t: MealTemplate) => !checkMealShape([t], { slot: name, slots: meals }).length;
+    const kept = next.filter(shapeOk);
+    if (kept.length < next.length) ruleImpact({ stage: "read", rule: "read.mealShape", quote: xs.map((x) => str(x.quote)).join(" / "), before: next.filter((t) => !shapeOk(t)),
+      after: checkMealShape(next, { slot: name, slots: meals }).join("; "), effect: "dropped" });
+    if (!kept.length || JSON.stringify(kept) === JSON.stringify(slot.templates ?? [])) continue;
     try {
-      upsertSlot(tx, { name, templates: next }, ctx.by, ctx.changes);
-      (ctx.after ? out.changed : out.saved).push(`${name}: ${mealLine(next)}.`);
-    } catch (e) { ruleImpact({ stage: "read", rule: "read.mealShape", quote: xs.map((x) => str(x.quote)).join(" / "), before: next, after: String(e), effect: "dropped" }); }
+      upsertSlot(tx, { name, templates: kept }, ctx.by, ctx.changes);
+      (ctx.after ? out.changed : out.saved).push(`${name}: ${mealLine(kept)}.`);
+    } catch (e) { ruleImpact({ stage: "read", rule: "read.mealShape", quote: xs.map((x) => str(x.quote)).join(" / "), before: kept, after: String(e), effect: "dropped" }); }
   }
 }
 

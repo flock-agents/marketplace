@@ -25,7 +25,7 @@ import { addDays, mondayOf, todayStr, weekdayLong, weekdayOf } from "./dates";
 import { getHouse, houseView, isObject, list, refuse, writeRoutes, type Db, type Emit } from "./family";
 import { READ_MAX_TOKENS, type ModelCall, type ModelRequest, type ModelResult, type ModelTask } from "./model";
 import { containsRead, daysOf, householdOf as householdFacts, placePerson, plainWords, renamePlaceholder, ruleSaid, transcriptLines, WHO_ASK, withNamed, withPlannerPeople } from "./setup";
-import { applyHousehold, dayWordsIn, personIn, quoted, quotedItems, recentOf, savedState, seedHome, storeAsks } from "./read";
+import { applyHousehold, categoryName, dayWordsIn, personIn, quoted, quotedItems, recentOf, savedState, seedHome, storeAsks } from "./read";
 import { READ_SCHEMA, readSystem } from "./readPrompt";
 import { done, firstPlanFrom, readSnapshot, setupStatus, FIRST_PLAN_DAYS, mergeWho, type Missing } from "./setupStatus";
 import { commit, getLibraryDish, removeRule, listLibrary, listRules, listSlotDays, listSlots, upsertLibrary, type Change, type LibraryDish, type Rule, type SlotDay } from "./slotStore";
@@ -644,6 +644,13 @@ function namedDishOf(db: Db, day: SlotDay, word: string, cuisines: string[], pla
   const pool = (theirs.length ? theirs.map((r) => r.name) : suggestable(m.kind, { sub: m.sub, cuisines }).filter((it) => it.tier === "everyday").map((it) => it.name))
     .filter((n) => !plate.some((p) => dishKey(p) === dishKey(n)));
   return [...pool].sort((a, b) => planned(a) - planned(b))[0] ?? null;
+}
+/** A plate set by hand with category words ("Rice, Sambar, Sabji": the Butler's own set_slot_day, Q6): each category word a named
+ *  dish of that kind at that meal (namedDishOf), never the word as a dish. A dish's own name stays as given. One for each given. */
+export function namedPlate(db: Db, date: string, slot: string, dishes: string[]): string[] {
+  const day = { date, slot, dishes: [] } as unknown as SlotDay, cuisines = houseCuisines(db), out: string[] = [];
+  for (const d of dishes) out.push(categoryName(d) ? namedDishOf(db, day, d, cuisines, [...dishes, ...out]) ?? d : d);
+  return out;
 }
 /** The dish an add puts on a meal (owner, 28 Nov: "add a side" keeps the meal): the first of the family's choices not on the
  *  plate already, as a named dish of it (namedDishOf). None fits: null. */

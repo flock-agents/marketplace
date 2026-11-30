@@ -1,5 +1,11 @@
 # Changelog
 
+## 4.5.0-exp.7
+
+- Experiment: every lunch you describe is kept, even if one dish was hard to place, so a day you named ("saturday is bisi
+  bele bath") is always planned. A rice dish never comes on top of plain rice. A food rule is checked once more before any
+  plan goes out. Changing a meal only redoes the days already planned. "Sabji" set for a day becomes a real sabzi.
+
 ## 4.5.0-exp.6
 
 - Experiment: a meal someone skips for a fast or while away says so on its line ("Dad fasting"). New people are
