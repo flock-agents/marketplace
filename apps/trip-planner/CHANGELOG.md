@@ -2,6 +2,7 @@
 
 ## 0.7.1
 
+- A save's `setup_now` says to ask from it "unless your setup-focus block says you already asked and nobody has replied", and the setup skill says the same: Flock's held line (you asked and nobody has replied, so ask nothing this turn) wins over a save's setup.
 - **The group's lines reach the group** (Task 13; found live in the sims). The setup's "Options for … are on the trip now." and `booking_changed`'s cancel, "now leaves" and "on the trip now" lines are said in the app's own chat with `platform.chat.say` (Flock Task 12, SDK 0.8.0): the exact line, no model call, plain on WhatsApp. The tell-person intent had run in its own session and only became an owner notification. It is now the fallback when chat.say is missing (an older SDK) or answers not ok, logged.
 - The manifest declares `"chat": { "say": true, "placement": "side" }` (the chat panel's placement is kept beside it). The once and one-line-per-push guards are as before.
 - A new train taken from the family's mail lands its departure on its leg (and its arrival when known, or from its arrival-day item), so the trip's dates follow it (sims s7c).

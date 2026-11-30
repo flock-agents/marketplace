@@ -122,6 +122,8 @@ describe("the trip's setup status", () => {
     b.book("leg", 0, "fly"); b.book("leg", 1, "train");
     const s = await b.ops.set_brief({ place: "Hyderabad", known: ["place"] }, b.ctx) as any;
     expect(s.setup_now).toContain("ask from this");
+    // Flock's held line (7a47a6478: you asked and nobody has replied) still wins over this save's setup.
+    expect(s.setup_now).toContain("The setup as it stands after this save (ask from this, not from an earlier setup-focus block, unless your setup-focus block says you already asked and nobody has replied):");
     expect(s.setup_now).not.toContain(Q.from);
     expect(s.setup_now).toContain(Q.stay);
   });

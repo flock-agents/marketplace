@@ -20,7 +20,8 @@ trip needs no from). Say in one line that the trip's dashboard is coming; Flock 
 Save what the Family Calendar offer and your memory say with `known` naming those fields; what the person typed, save without `known`.
 Bookings from the offer go in with `add_booking`, one each. A known item is never closed by saving it: the family's word
 closes it. After saving what you know, call `status` again and ask only what it lists now: the setup-focus block was read
-before your saves, and a booked journey or stay no longer needs its from, stay, fare or sites question.
+before your saves, and a booked journey or stay no longer needs its from, stay, fare or sites question. Unless your
+setup-focus block says you already asked and nobody has replied: then ask nothing this turn.
 
 ### Asking
 
