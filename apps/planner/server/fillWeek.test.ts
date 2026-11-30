@@ -206,9 +206,11 @@ describe("new variants (rule 4)", () => {
     const sambars = suggestable("Rice curry", { sub: "Sambar" }).map((i) => i.name), poriyals = suggestable("Sabzi", { sub: "Poriyal/Thoran" }).map((i) => i.name);
     const plates = weekOf(r, "Lunch");
     for (const p of plates) expect(sambars).toContain(p[1]);
-    // The poriyals all come before one comes back; never a sabzi of another sub-kind (the "etc." rule).
+    // Never a sabzi of another sub-kind (the "etc." rule); the everyday poriyals come, one of them again, before an uncommon
+    // one (T3: their word alone is the dishes most homes make).
     for (const p of plates) expect(poriyals).toContain(p[2]);
-    expect(new Set(plates.slice(0, poriyals.length).map((p) => p[2])).size).toBe(poriyals.length);
+    const everyday = poriyals.filter((n) => catalogItem(n)?.item.tier === "everyday");
+    for (const p of plates.slice(0, everyday.length + 1)) expect(everyday).toContain(p[2]);
     expect(r.placed).toEqual([]);
   });
 });
@@ -788,7 +790,15 @@ describe("rotation: the family's own items of a kind come before another item of
     const all = WEEK.flatMap((d) => r.at(d, "Breakfast"));
     expect(all).toHaveLength(7);
     for (const x of all) expect(x).toMatch(/\b(upma|poha)\b/i);
-    expect(new Set(all).size).toBe(7);
+    // T3: their word alone is the everyday upmas and pohas; an uncommon one (oats upma) never while one of those fits.
+    for (const x of all) expect(catalogItem(x)?.item.tier).toBe("everyday");
+  });
+  it("T3 (Shiva, round 4): their \"idli\" and \"dosa\" are the idli and dosas most homes make, never an oats idli they never said", () => {
+    const r = run({ slots: [slot("Breakfast", { templates: [T({ kind: "Idli", words: "idli" }), T({ kind: "Dosa", words: "dosa" })] })], library: [], cuisines: ["south"], newCap: 0 });
+    const all = WEEK.flatMap((d) => r.at(d, "Breakfast"));
+    expect(all).toHaveLength(7);
+    expect(all).not.toContain("Oats idli");
+    for (const x of all) expect(catalogItem(x)?.item.tier).toBe("everyday");
   });
 });
 

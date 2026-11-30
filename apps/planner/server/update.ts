@@ -24,10 +24,10 @@ import { house as house_t, library as library_t, people as people_t, rules as ru
 import { addDays, mondayOf, todayStr, weekdayLong, weekdayOf } from "./dates";
 import { getHouse, houseView, isObject, list, refuse, writeRoutes, type Db, type Emit } from "./family";
 import { READ_MAX_TOKENS, type ModelCall, type ModelRequest, type ModelResult, type ModelTask } from "./model";
-import { containsRead, householdOf as householdFacts, placePerson, plainWords, renamePlaceholder, ruleSaid, transcriptLines, WHO_ASK, withNamed, withPlannerPeople } from "./setup";
-import { applyHousehold, personIn, quoted, quotedItems, recentOf, savedState, seedHome, storeAsks } from "./read";
+import { containsRead, daysOf, householdOf as householdFacts, placePerson, plainWords, renamePlaceholder, ruleSaid, transcriptLines, WHO_ASK, withNamed, withPlannerPeople } from "./setup";
+import { applyHousehold, dayWordsIn, personIn, quoted, quotedItems, recentOf, savedState, seedHome, storeAsks } from "./read";
 import { READ_SCHEMA, readSystem } from "./readPrompt";
-import { done, firstPlanFrom, readSnapshot, setupStatus, FIRST_PLAN_DAYS, type Missing } from "./setupStatus";
+import { done, firstPlanFrom, readSnapshot, setupStatus, FIRST_PLAN_DAYS, mergeWho, type Missing } from "./setupStatus";
 import { commit, getLibraryDish, removeRule, listLibrary, listRules, listSlotDays, listSlots, upsertLibrary, type Change, type LibraryDish, type Rule, type SlotDay } from "./slotStore";
 import { catalogKind, isItemsPart, isKindPart, matchDish, PLANNER_READ_TAGS, suggestable, type MealTemplate, type TemplatePart } from "./kinds";
 import { dishKey } from "./dishText";
@@ -381,8 +381,8 @@ function confirmOut(db: Db, o: { during: boolean; held: Held[]; dropped?: string
   if (o.during) return [];
   const open = openAsks(db);
   // Every question handed out once (O3): a held change's question too; its line waits for the family's answer.
-  const out = [...open.filter((a) => a.kind === "held" && !a.asked_at), ...open.filter((a) => a.kind !== "held" && !a.asked_at)].slice(0, ASK_MAX);
-  markAsked(db, out.map((a) => a.key));
+  const out = mergeWho([...open.filter((a) => a.kind === "held" && !a.asked_at), ...open.filter((a) => a.kind !== "held" && !a.asked_at)]).slice(0, ASK_MAX);
+  markAsked(db, out.flatMap((a) => [a.key, ...(a.also ?? [])]));
   return uniq(out.map((a) => a.text));
 }
 
@@ -593,7 +593,7 @@ const FEEDBACK_SCHEMA = {
     to: { type: "array", items: { type: "string" } }, add: { type: "array", items: { type: "string" } }, who: { type: "string" },
     rating: { type: "string", enum: ["good", "okay", "didnt_work"] }, words: { type: "string" }, way: { type: "boolean" }, ...STYLE_PROPS } } } },
 };
-export const FEEDBACK_SYSTEM = `An Indian family said something about their meal plan. The planned meals are given (date, meal, dishes). Write every thing they said as its own item, however many there are in one message: swap (they want a planned dish changed: its date, meal and dish exactly as planned; to: the dishes they want instead, each its own ("sambar and rice": ["sambar", "rice"]), only when they said them; what they say about the swap itself, like how often they have it, is the swap's words, never a preference), add (they want something more on a planned meal, the meal kept: its date and meal exactly as planned; add: what they want added, each choice its own, as the food ("add some paneer or maybe a side of curd": ["paneer", "curd"]); who: the person it is for, when said; "that one too" or "same as tuesday" said of another meal is an add of its own for that meal), not_made (they did not make a planned dish: date, meal, dish), rating (how a dish they ate went: good, okay or didnt_work, with the dish), preference (anything about what they eat in general: a like, a dislike, a rule, someone's diet, a visit; and anything else they tell the planner: who shops, their grocery apps, signing in to a shop now or later), ${STYLE_READ}, rename (a person's name corrected, "Son's name is Aarav (not Arav)": person: their name as in people, when you can tell which; name: the right name, as they spell it), merge (two meals they say are the same one, "you are repeating two lunch boxes, make one box for Aarav": meals: their names exactly as in slots; who: the person the one kept is for, when said), remove (a meal they no longer want planned at all, "no need for the kid's tiffin": slot: its name exactly as in slots), replan (they ask for planned days to be planned again, "update Monday to Wednesday too", "redo the plan with this": from_date and to_date, YYYY-MM-DD, the days they name; none named: leave them out). way: true on a swap they say as how that meal always is from now on, not only that day ("just do chapati with dal and a sabji, keep it consistent with the rest of the week"; "always rice and sambar on Saturdays"); left out for a swap of one day ("sambar and rice on Saturday instead"). One thing said can be a swap and a style ("Monday breakfast was too much work, something simpler"). A style said of some planned meals ("Wednesday and Friday tiffin is a bit much") is one item for each meal they name, with its date and meal exactly as planned. words: their own words for the item, copied exactly. Never guess a dish or a date they did not mean.`;
+export const FEEDBACK_SYSTEM = `An Indian family said something about their meal plan. The planned meals are given (date, day: its weekday, meal, dishes); a meal they name by its weekday ("wednesday dinner") is the one of that day. Write every thing they said as its own item, however many there are in one message: swap (they want a planned dish changed: its date, meal and dish exactly as planned; to: the dishes they want instead, each its own ("sambar and rice": ["sambar", "rice"]), only when they said them; a choice they leave to you ("idli or dosa") is the one of them that fits the plate, never both; what they say about the swap itself, like how often they have it, is the swap's words, never a preference), add (they want something more on a planned meal, the meal kept: its date and meal exactly as planned; add: what they want added, each choice its own, as the food ("add some paneer or maybe a side of curd": ["paneer", "curd"]); who: the person it is for, when said; "that one too" or "same as tuesday" said of another meal is an add of its own for that meal), not_made (they did not make a planned dish: date, meal, dish), rating (how a dish they ate went: good, okay or didnt_work, with the dish), preference (anything about what they eat in general: a like, a dislike, a rule, someone's diet, a visit; and anything else they tell the planner: who shops, their grocery apps, signing in to a shop now or later), ${STYLE_READ}, rename (a person's name corrected, "Son's name is Aarav (not Arav)": person: their name as in people, when you can tell which; name: the right name, as they spell it), merge (two meals they say are the same one, "you are repeating two lunch boxes, make one box for Aarav": meals: their names exactly as in slots; who: the person the one kept is for, when said), remove (a meal they no longer want planned at all, "no need for the kid's tiffin": slot: its name exactly as in slots), replan (they ask for planned days to be planned again, "update Monday to Wednesday too", "redo the plan with this": from_date and to_date, YYYY-MM-DD, the days they name; none named: leave them out). way: true on a swap they say as how that meal always is from now on, not only that day ("just do chapati with dal and a sabji, keep it consistent with the rest of the week"; "always rice and sambar on Saturdays"); left out for a swap of one day ("sambar and rice on Saturday instead"). One thing said can be a swap and a style ("Monday breakfast was too much work, something simpler"). A style said of some planned meals ("Wednesday and Friday tiffin is a bit much") is one item for each meal they name, with its date and meal exactly as planned. words: their own words for the item, copied exactly. Never guess a dish or a date they did not mean.`;
 
 /** A swap's dishes as the read gave them: a list, or one dish. */
 const swapDishes = (to: unknown): string[] => (Array.isArray(to) ? strs(to) : str(to) ? [str(to)] : []).map((d) => d.charAt(0).toUpperCase() + d.slice(1));
@@ -674,7 +674,9 @@ function swapPlateOf(db: Db, day: SlotDay, out: string, into: string[], cuisines
   const ofKind = (dish: string, kind: string) => same(kindOf(dish).kind ?? "", kind);
   const cap = (w: string) => w.charAt(0).toUpperCase() + w.slice(1);
   const dishes: string[] = [], kinds: string[] = [];
-  for (const w of words) {
+  // One whole dish per plate (T3: "Idli, Dosa" on one breakfast): a second one said is a choice, the first kept.
+  const whole = (w: string) => { const m = matchDish(w); return !!m && catalogKind(m.kind)?.part === "complete"; };
+  for (const w of words.filter((x, i) => !whole(x) || words.findIndex(whole) === i)) {
     const m = matchDish(w), staple = !!m && !!catalogKind(m.kind)?.staple;
     if (m && !staple) kinds.push(m.kind);
     // In a plate said, a category word is the plate's own dish of that kind where it has one.
@@ -687,17 +689,34 @@ function swapPlateOf(db: Db, day: SlotDay, out: string, into: string[], cuisines
   return words.length > 1 ? next.filter((d) => dishes.includes(d) || !kinds.some((k) => ofKind(d, k))) : next;
 }
 
+/** A feedback item on the meal its own words name (P1: "wednesday dinner, just dosa" read onto Thursday's uttapam): when the
+ *  message never names the item's weekday, the one weekday its words say, else the one planned meal of its slot with the dish
+ *  it names. Dates only: what the item asks stays. */
+export function placedAsSaid(x: Record<string, unknown>, meals: { date: string; meal: string; dishes: string[] }[], today: string, message: string): Record<string, unknown> {
+  const date = str(x.date), slot = str(x.slot), dish = str(x.dish);
+  if (!DATE.test(date) || !slot || daysOf(dayWordsIn(message)).includes(weekdayOf(date))) return x;
+  const ofSlot = meals.filter((m) => same(m.meal, slot) && m.date >= today);
+  const days = daysOf(dayWordsIn(str(x.words)));
+  const has = (m: { dishes: string[] }) => !!dish && m.dishes.some((y) => same(y, dish));
+  const byDay = days.length === 1 && weekdayOf(date) !== days[0] ? ofSlot.filter((m) => weekdayOf(m.date) === days[0]) : [];
+  const byDish = !days.length && dish && !ofSlot.some((m) => m.date === date && has(m)) ? ofSlot.filter(has) : [];
+  const to = (byDay.find(has) ?? byDay[0] ?? (byDish.length === 1 ? byDish[0] : undefined))?.date;
+  if (!to || to === date) return x;
+  ruleImpact({ stage: "feedback", rule: "update.placedAsSaid", quote: str(x.words), before: `${date} ${slot}`, after: `${to} ${slot}`, effect: "rescoped" });
+  return { ...x, date: to };
+}
+
 export async function runFeedback(deps: UpdateDeps, b: Record<string, unknown>, by: string, headers: Record<string, string>): Promise<UpdateAnswer> {
   const words = str(b.words) || refuse("words is required: what the family said about the plan, in their words");
   const who = str(b.who) || null, today = todayStr(deps.now());
   const meals = listSlotDays(deps.db, { from: addDays(today, -2), to: addDays(today, 13) }).filter((d) => d.dishes.length)
-    .map((d) => ({ date: d.date, meal: d.slot, dishes: d.dishes.map((x) => x.dish) }));
+    .map((d) => ({ date: d.date!, day: weekdayLong(d.date!), meal: d.slot, dishes: d.dishes.map((x) => x.dish) }));
   const task = taskOf(deps.db, await householdOf(deps), today);
   const r = await readJson(deps.model, { tier: "balanced", task, purpose: "update: plan feedback", system: FEEDBACK_SYSTEM, schema: FEEDBACK_SCHEMA,
     user: JSON.stringify({ today, meals, said: words, by: who, people: listPeopleBrief(deps.db).map((p) => p.name), slots: listSlots(deps.db).map((s) => s.name) }) }, deps.readMs ?? READ_MS);
   if (!r.ok) return { ok: true, not_read_yet: true, say: FEEDBACK_NOT_READ_SAY, saved: [], gaps: [], confirm: [], changed: [] };
   // Every change they asked for is acted on (owner, 28 Nov: one message can hold several).
-  const items = isObject(r.json) && Array.isArray(r.json.items) ? r.json.items.filter(isObject) : [];
+  const items = isObject(r.json) && Array.isArray(r.json.items) ? r.json.items.filter(isObject).map((x) => placedAsSaid(x, meals, today, words)) : [];
   const post = async (path: string, body: unknown) => {
     const res = await deps.hono.request(path, { method: "POST", headers: { "Content-Type": "application/json", ...headers }, body: JSON.stringify(body) });
     return { ok: res.ok, body: await res.json().catch(() => null) as any };

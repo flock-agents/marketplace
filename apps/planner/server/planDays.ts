@@ -204,9 +204,11 @@ export async function readEvents(o: { events: CalendarEvent[] | null; dated: Dat
 
 /** One slot-day of the week as the plan works on it. `fixed`: the family set its dishes (an edited slot-day with dishes) or it
  *  is before today: kept as it is, read for counts. `why`: who is missing from the usual people and why, for the slot call.
- *  `fasting`: notes for a person fasting with what they may eat. */
+ *  `fasting`: notes for a person fasting with what they may eat. `off`: who usually eats it but not that day, fasting or away,
+ *  so the plan's line says so (T1: "Lunch: Rice, Sambar (Gowri Shankar fasting)"). */
 export type PlanDay = { date: string; slot: string; people: string[]; guests: Guest[]; occasion: string | null; new_dishes_allowed: number | null;
-  skip: Skip | null; edited: boolean; fixed: boolean; why: string[]; fasting: string[]; dishes: string[]; note: string | null };
+  skip: Skip | null; edited: boolean; fixed: boolean; why: string[]; fasting: string[]; dishes: string[]; note: string | null; off?: Off[] };
+export type Off = { who: string; why: "fasting" | "away" };
 
 /** Who is at a slot-day for a rule's when_present: its people, and the people its guests count as. */
 export const presentAt = (d: { people: string[]; guests?: Guest[] }): string[] => [...d.people, ...(d.guests ?? []).flatMap((g) => g.as ?? [])];
@@ -298,7 +300,7 @@ export function buildDays(o: { weekStart: string; from: string; slots: Slot[]; p
           edited: true, fixed: false, why: [], fasting: [], dishes: [], note: had.note });
         continue;
       }
-      const why: string[] = [], fasting: string[] = [];
+      const why: string[] = [], fasting: string[] = [], off: Off[] = [];
       let people = s.usual_people.length ? s.usual_people.map((p) => o.people.find((x) => same(x, p)) ?? p) : [...o.people];
       // Who is away that weekday (main slots and their add-ons; a person's own slot, a tiffin, goes with them).
       const main = s.kind === "addon" && s.addon_of ? bySlot.get(s.addon_of.toLowerCase()) : s;
@@ -318,7 +320,7 @@ export function buildDays(o: { weekStart: string; from: string; slots: Slot[]; p
       }
       for (const c of o.changes) {
         if (!c.dates.includes(date) || (c.slots && !c.slots.some((x) => same(x, s.name) || (!!s.addon_of && same(x, s.addon_of))))) continue;
-        if (c.effect === "away") for (const p of c.people) { if (people.some((x) => same(x, p))) { people = people.filter((x) => !same(x, p)); why.push(`${p}: ${c.why}`); } }
+        if (c.effect === "away") for (const p of c.people) { if (people.some((x) => same(x, p))) { people = people.filter((x) => !same(x, p)); why.push(`${p}: ${c.why}`); off.push({ who: p, why: "away" }); } }
         // A visitor joins the shared slots, never a person's own (a tiffin, an add-on).
         else if (!s.usual_people.length || s.kind === "main") for (const p of c.people) if (!people.some((x) => same(x, p))) { people.push(p); why.push(`${p} joins: ${c.why}`); }
       }
@@ -326,7 +328,7 @@ export function buildDays(o: { weekStart: string; from: string; slots: Slot[]; p
       for (const r of o.rules.filter((x) => x.what === "fasting" && ruleHolds(x, date, s, s.name, o.slots, people))) {
         const who = r.who ? people.filter((p) => same(p, r.who!)) : [...people];
         if (fastKind(r) === "food") for (const p of who) fasting.push(`${p} fasts: only ${fastFoods(r).join(", ")} (${r.quote})`);
-        else { people = people.filter((p) => !who.includes(p)); for (const p of who) why.push(`${p} fasts (${r.quote})`); }
+        else { people = people.filter((p) => !who.includes(p)); for (const p of who) { why.push(`${p} fasts (${r.quote})`); off.push({ who: p, why: "fasting" }); } }
       }
       // An add-on is cooked beside its main slot: a main slot eaten out or ordered in that weekday takes its add-ons with it,
       // but for an add-on with its own dish that weekday (a template of that day: "oats for dad on Sunday" when they order in),
@@ -334,7 +336,7 @@ export function buildDays(o: { weekStart: string; from: string; slots: Slot[]; p
       const ownDay = (s.templates ?? []).some((t) => (t.days as string[] | undefined)?.includes(day));
       const skip = s.skip_days.find((x) => x.day === day)?.skip ?? (s.kind === "addon" && main && main !== s && !ownDay && !madeWhenOut(s, o.slots) ? main.skip_days.find((x) => x.day === day)?.skip : null) ?? null;
       if (!people.length && !skip) continue;
-      out.push({ date, slot: s.name, people, guests: [], occasion: null, new_dishes_allowed: null, skip, edited: false, fixed: false, why, fasting, dishes: [], note: null });
+      out.push({ date, slot: s.name, people, guests: [], occasion: null, new_dishes_allowed: null, skip, edited: false, fixed: false, why, fasting, dishes: [], note: null, off });
     }
   }
   return out;

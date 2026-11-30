@@ -129,7 +129,9 @@ type Place = { kind: string; sub: string | null };
 /** A candidate for a part: a family item (a library row, their part's dish, or a catalog item of a category part of theirs)
  *  or a catalog variant. */
 type Item = { name: string; key: string; kind: string; sub: string | null; family: boolean; idx: number; row?: LibraryDish; cuisine?: number;
-  /** A catalog item (of a category part of the family's, when `family`). */ catalog?: boolean };
+  /** A catalog item (of a category part of the family's, when `family`). */ catalog?: boolean;
+  /** A catalog item a category word makes theirs that is no everyday one of the kind (T3: "Oats idli" for their "idli"):
+   *  planned only after one of their own or everyday items comes back. */ loose?: boolean };
 
 /** A family dish's kind and sub-kind, as stored on its row (setup decided them); null when it has none. */
 export function placeOf(row: Pick<LibraryDish, "kind" | "sub">): Place | null {
@@ -577,6 +579,15 @@ export function fillWeek(input: FillInput): FillResult {
   };
   /** The one dish a kind part names: its `dish`, else the dish its words name. */
   const partDish = (s: Slot, p: KindPart): string | null => p.dish ?? wordsDish(s, p);
+  /** The catalog's items a category word makes theirs, the uncommon ones marked loose (T3): with the word alone ("idli"), any
+   *  item of the kind that is not an everyday one, when the kind has an everyday one here. A word that says more ("ragi
+   *  idli") names its items: none loose. */
+  const looseMarked = (cat: Item[], p: KindPart, said: string[]): Item[] => {
+    const kindWords = new Set([p.kind, p.sub ?? "", ...(catalogKind(p.kind)?.aka ?? [])].flatMap(wordsOf));
+    const everyday = (x: Item) => catalogItem(x.name)?.item.tier === "everyday";
+    if (said.some((w) => !kindWords.has(w)) || !cat.some(everyday)) return cat;
+    return cat.map((x) => (everyday(x) ? x : { ...x, loose: true }));
+  };
   /** A kind part's family pool (§5.1): their rows of it at the meal; then with a dish it names (partDish), that dish (theirs,
    *  even with no row) first; with none, the catalog's items of the kind or sub-kind, counted as theirs, those called by their
    *  `words` first. */
@@ -595,7 +606,7 @@ export function fillWeek(input: FillInput): FillResult {
     const said = wordsOf(p.words ?? "").filter((x) => !FILLER.includes(x));
     const seen = new Set(rows.map((x) => x.key));
     const cat = catalogPool(s, p.kind, sub, uniq([...prefer, ...(sub ? [sub] : [])]), true, said).filter((x) => !seen.has(x.key));
-    return [...rows, ...cat].map((x, i) => ({ ...x, idx: i }));
+    return [...rows, ...looseMarked(cat, p, said)].map((x, i) => ({ ...x, idx: i }));
   };
   /** The brand-new items of a kind part: the catalog's items of its kind (its sub-kind when given: an "etc." stays inside it)
    *  outside the family pool; never a staple's or an own kind's. */
@@ -1029,8 +1040,14 @@ export function fillWeek(input: FillInput): FillResult {
   // Another item before a `not_for` (contract rule 6): every step where everyone can eat it first, then those where someone
   // cannot (they get their own item for that part); a brand-new variant past OWN_SHARE, and one of theirs again on the next
   // day, last.
-  const stepsFor = (fam: Item[], neu: Item[], free = false): Step[] => [
-    { items: fam, isNew: false, share: false, repeat: false, next: false, zero: true },
+  const stepsFor = (all: Item[], neu: Item[], free = false): Step[] => {
+    // Their own and everyday items, a repeat of them too, before an uncommon catalog item of their word (T3).
+    const fam = all.filter((x) => !x.loose), loose = all.filter((x) => x.loose);
+    const ahead: Step[] = loose.length ? [{ items: fam, isNew: false, share: false, repeat: true, next: false, zero: true }] : [];
+    return [...stepsOf(fam.length ? fam : all, neu, free, ahead), ...(loose.length && fam.length ? stepsOf(all, neu, free, []) : [])];
+  };
+  const stepsOf = (fam: Item[], neu: Item[], free: boolean, ahead: Step[]): Step[] => [
+    { items: fam, isNew: false, share: false, repeat: false, next: false, zero: true }, ...ahead,
     { items: neu, isNew: true, share: true, free, repeat: false, next: false, zero: true },
     { items: fam, isNew: false, share: false, repeat: true, next: false, zero: true },
     { items: fam, isNew: false, share: false, repeat: false, next: false, zero: false },

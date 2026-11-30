@@ -695,7 +695,9 @@ export function asideOf(d: PlanDay, rules: Rule[], slots: Slot[], named: { name:
   const onPlate = (r: Rule) => { const items = countedItems(r); return !items.length || d.dishes.some((n) => (!r.who || eats(n, r.who)) && items.some((w) => itemIn(w, n))); };
   const held = rules.filter((r) => (keptToMeals(r) || countedItems(r).length > 0) && withOthers(r.who) && ruleBinds(r, d.date, slot, d.slot, slots, presentAt(d)) && onPlate(r));
   const nameOf = (who: string) => { const p = named.find((x) => same(x.name, who)); const n = p?.label?.trim() || p?.name || who; return n.charAt(0).toUpperCase() + n.slice(1); };
-  return mealAside(held, nameOf);
+  // Who usually eats it but is fasting or away that day is said too, so no one thinks they were fed (T1).
+  const off = d.people.length ? (d.off ?? []).map((o) => `${nameOf(o.who)} ${o.why}`) : [];
+  return [mealAside(held, nameOf), ...off].filter(Boolean).join("; ") || null;
 }
 
 /** The dishes a soft note is said on (a portion or a serving tweak: "two phulkas", "a little extra ghee on her chapati"): the

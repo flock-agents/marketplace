@@ -30,7 +30,7 @@ import { house as house_t, items as items_t, library as library_t, people as peo
 import { APP_NAMES, type GroceryApp } from "./db/constants";
 import { addDays, todayStr } from "./dates";
 import { cookVisits, daysSaid, getHouse, houseView, isObject, list, refuse, writeRoutes, type Db, type Emit } from "./family";
-import { cookLine, daysOf, ruleSaid, whoAsked, withoutPlaceholders, type SetupState } from "./setup";
+import { cookLine, daysOf, ruleSaid, whoAsk, whoAsked, withoutPlaceholders, type SetupState } from "./setup";
 import { AFTER_PLAN, IN_SPECIAL, QUESTIONS, ROUNDS, SPECIAL_ID, type Question } from "./setupQuestions";
 import { commit, listLibrary, listRules, listSlotDays, listSlots, type Slot } from "./slotStore";
 import { describedPlates, isPlateGapId, plannedPlates, plateGap } from "./score/plates";
@@ -270,14 +270,18 @@ function confirmsNow(s: Snapshot): OpenAsk[] {
 }
 
 /** The new people of one turn asked as one question (owner, 30 Nov): "Just to check: who are Kritika and Ivani to you, and
- *  are those the right spellings?", one of the message's questions, its keys all marked asked with it. */
+ *  are those the right spellings?", one of the message's questions, its keys all marked asked with it. Every who-question is
+ *  in it (T2): one in the read's own words ("Who is Agastya?", "What is Appa's name?") is added to it as it is. */
 export function mergeWho(asks: OpenAsk[]): OpenAsk[] {
-  const who = asks.filter((a) => a.kind === "who" && whoAsked([a.text]).length);
+  const who = asks.filter((a) => a.kind === "who");
   if (who.length < 2) return asks;
   const names = who.flatMap((a) => whoAsked([a.text]));
-  const list = `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
-  ruleImpact({ stage: "status", rule: "setupStatus.mergeWho", quote: names.join(", "), before: who.map((a) => a.text), after: `one question for ${list}`, effect: "merged" });
-  const merged: OpenAsk = { ...who[0], text: `Just to check: who are ${list} to you, and are those the right spellings?`, also: who.slice(1).map((a) => a.key) };
+  const own = who.filter((a) => !whoAsked([a.text]).length).map((a) => a.text);
+  const list = names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}` : names[0];
+  const named = !names.length ? [] : names.length > 1 ? [`Just to check: who are ${list} to you, and are those the right spellings?`] : [whoAsk(names[0])];
+  const text = [...named, ...own].join(" ");
+  ruleImpact({ stage: "status", rule: "setupStatus.mergeWho", quote: [...names, ...own].join(", "), before: who.map((a) => a.text), after: text, effect: "merged" });
+  const merged: OpenAsk = { ...who[0], text, also: who.slice(1).map((a) => a.key) };
   return asks.flatMap((a) => (a === who[0] ? [merged] : who.includes(a) ? [] : [a]));
 }
 

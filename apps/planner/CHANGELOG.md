@@ -1,5 +1,13 @@
 # Changelog
 
+## 4.5.0-exp.6
+
+- Experiment: a meal someone skips for a fast or while away says so on its line ("Dad fasting"). New people are
+  asked about together in one question. Your "idli" or "dosa" is the one most homes make, not a variety you never named,
+  and a swap gives one main per plate. To-dos ("ask the cook how much rice") never show as notes. A diabetic or allergy
+  need shows what it keeps off. Feedback lands on the day you named. "Shall I keep it simpler?" only comes after you said
+  meals are too much work, with what makes it a lot.
+
 ## 4.5.0-exp.5
 
 - Experiment: a food rule always wins over a request (no eggs while the grandparents stay, even if you ask for an omelette
