@@ -48,6 +48,7 @@ export function holdsOn(e: Exception, date: string, slot: string): boolean {
 // ── The store: the house's setup state ──
 
 const stateOf = (db: Db): Record<string, unknown> => { try { const s = JSON.parse(getHouse(db).setup_state ?? "{}"); return s && typeof s === "object" ? s : {}; } catch { return {}; } };
+/** The saved exceptions, each as stored: a kind or field a later version added is kept as it is (saveExceptions writes them back). */
 export const listExceptions = (db: Db): Exception[] => { const xs = stateOf(db).exceptions; return Array.isArray(xs) ? (xs as Exception[]) : []; };
 /** Exceptions added (one with the same kind, dates, meals and people replaces it), logged. */
 export function saveExceptions(tx: Db, add: Exception[], by: string, changes: [string, string, string, string][]): Exception[] {
@@ -100,7 +101,9 @@ export function profileAt(p: ScoreProfile, exs: Exception[], date: string, slot:
   const w = { ...p.weights };
   let cutoff = p.ease_cutoff, min = p.person_min ?? 7;
   for (const e of on) {
-    const o = { ...KIND_DEFAULTS[e.kind], ...(e.overrides ?? {}), weights: { ...(KIND_DEFAULTS[e.kind].weights ?? {}), ...(e.overrides?.weights ?? {}) } };
+    // A kind a later version added has no defaults here: only what was said of it.
+    const d = KIND_DEFAULTS[e.kind] ?? {};
+    const o = { ...d, ...(e.overrides ?? {}), weights: { ...(d.weights ?? {}), ...(e.overrides?.weights ?? {}) } };
     for (const k of PARTS) w[k] = Math.min(WEIGHT_MAX, Math.max(WEIGHT_MIN, w[k] + (o.weights?.[k] ?? 0)));
     cutoff += o.ease_cutoff ?? 0;
     min += o.person_min ?? 0;

@@ -18,6 +18,7 @@
 //   plan { from?, days? }: the first plan, 3 days from tomorrow (make_plan from a date).
 //   feedback { words, who?, chat? }: plan feedback, ratings, swaps and "we didn't make this", through the same path; a small one
 //     changes one meal.
+import { useHouseholdCatalog } from "./householdCatalog";
 import type { Context, Hono } from "hono";
 import { and, eq, isNotNull, isNull } from "drizzle-orm";
 import { house as house_t, library as library_t, people as people_t, rules as rules_t, slot_days } from "./db/schema";
@@ -403,6 +404,7 @@ function confirmOut(db: Db, o: { during: boolean; held: Held[]; dropped?: string
 
 /** An update, its person's own meals and boxes plate rules again however it ends (plates.ts). */
 export async function runUpdate(deps: UpdateDeps, b: Record<string, unknown>, by: string, headers: Record<string, string>): Promise<UpdateAnswer> {
+  useHouseholdCatalog(deps.db);
   try { return await updateOnce(deps, b, by, headers); } finally { commit(deps.db, deps.emit, (tx, ch) => migratePlates(tx, by, ch)); }
 }
 async function updateOnce(deps: UpdateDeps, b: Record<string, unknown>, by: string, headers: Record<string, string>): Promise<UpdateAnswer> {
@@ -814,6 +816,7 @@ export function placedAsSaid(x: Record<string, unknown>, meals: { date: string; 
 }
 
 export async function runFeedback(deps: UpdateDeps, b: Record<string, unknown>, by: string, headers: Record<string, string>): Promise<UpdateAnswer> {
+  useHouseholdCatalog(deps.db);
   try { return await feedbackOnce(deps, b, by, headers); } finally { commit(deps.db, deps.emit, (tx, ch) => migratePlates(tx, by, ch)); }
 }
 async function feedbackOnce(deps: UpdateDeps, b: Record<string, unknown>, by: string, headers: Record<string, string>): Promise<UpdateAnswer> {

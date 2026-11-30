@@ -1,3 +1,4 @@
+import { useHouseholdCatalog } from "./householdCatalog";
 import { createFlockApp } from "@flock/app-sdk";
 import { mountKit } from "@flock/app-kit";
 import { configureRuleImpact } from "./ruleImpact";
@@ -9,7 +10,7 @@ import { mountMealRoutes } from "./meals";
 import { mountRegularRoutes, moveRegulars } from "./regulars";
 import { migrateMeaning } from "./migrateMeaning";
 import { foldPlaceholders } from "./setup";
-import { migratePlates } from "./plates";
+import { runMigrations } from "./migrations";
 import { commit } from "./slotStore";
 import { mountProductRoutes } from "./products";
 import { mountRecipeRoutes } from "./recipes";
@@ -49,11 +50,9 @@ if (kit.status.state === "ok") {
     const left = commit(kit.db, kit.emitChange, (tx, ch) => foldPlaceholders(tx, "app", ch));
     if (left.length) console.log(`[planner] ${left.join(", ")}: placeholders with no name, at no meal until named`);
   } catch (e) { console.warn("[planner] the placeholders with no name were not set aside", e); }
-  // 4.5 -> 4.6: a person's own meal, add-on or box becomes their plate rules on the home meal (plates.ts), once; silent.
-  try {
-    const m = commit(kit.db, kit.emitChange, (tx, ch) => migratePlates(tx, "app", ch));
-    if (m.slots) console.log(`[planner] plates: ${JSON.stringify(m)}`);
-  } catch (e) { console.warn("[planner] the own meals were not moved to plate rules", e); }
+  // The data model's versions, in order, once each (migrations.ts; 4.6: plate rules and dish types); silent, logged.
+  useHouseholdCatalog(kit.db);
+  try { runMigrations(kit.db, kit.emitChange); } catch (e) { console.warn("[planner] the data was not moved to the current version", e); }
 }
 
 mountFamilyRoutes(flock.hono, kit.db, kit.emitChange, { appToken: flock.env.token ?? process.env.FLOCK_APP_TOKEN ?? null });

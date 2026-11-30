@@ -12,7 +12,7 @@ describe("planner data", () => {
     const { owner } = await boot();
     const s = (await owner("GET", "/api/_data/_schema")).body;
     // cooks, profiles and stays: design 03 option B (diet profiles, visitors' stays, several cooks).
-    expect(Object.keys(s.tables).sort()).toEqual(["cooks", "dish_ingredients", "house", "item_events", "items", "library", "order_lines", "orders", "people", "plan_feedback", "products",
+    expect(Object.keys(s.tables).sort()).toEqual(["cooks", "dish_ingredients", "house", "household_dishes", "item_events", "items", "library", "order_lines", "orders", "people", "plan_feedback", "products",
       "profiles", "regulars", "rules", "saved_recipes", "slot_days", "slot_dishes", "slots", "stays"]);
   });
 

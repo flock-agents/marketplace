@@ -10,12 +10,12 @@
 // folds what it plans into the meal's dishes, for that person; a packed rule only names that person's plate on its days.
 // The 4.5 slots (add-ons, boxes, own meals in place of a home meal) are migrated to these (migratePlates), logged, silent.
 import { and, eq } from "drizzle-orm";
-import { rules as rules_t, slot_days as slot_days_t, slots as slots_t } from "./db/schema";
+import { people as people_t, rules as rules_t, slot_days as slot_days_t, slots as slots_t } from "./db/schema";
 import { INSTEAD_STEP } from "./db/constants";
 import type { Db } from "./family";
 import { weekdayOf, type Weekday } from "./dates";
 import { isLinkedPart, type MealTemplate } from "./kinds";
-import { addRule, listLibrary, listRules, listSlotDays, listSlots, saveSlotDay, updateRule, type Change, type Rule, type RuleInput, type Slot } from "./slotStore";
+import { addRule, listLibrary, listRules, listSlotDays, listSlots, saveSlotDay, updateRule, type Change, type Rule, type RuleInput, type RuleRefs, type Slot } from "./slotStore";
 import { replacedMeal } from "./planDays";
 import { mealCategory } from "./score/window";
 import { ruleImpact } from "./ruleImpact";
@@ -31,8 +31,42 @@ export function platesOf(r: Pick<Rule, "items">): MealTemplate[] {
 }
 /** A plate rule's plates as its items. */
 export const itemsOf = (ts: readonly MealTemplate[]): string[] => ts.map((t) => JSON.stringify(t));
-/** The home meal a plate rule is of. */
-export const mealOfRule = (r: Pick<Rule, "slots">, slots: Slot[]): Slot | undefined => slots.find((s) => s.kind === "main" && !!r.slots?.some((x) => same(x, s.name)));
+/** The kinds of plate rule; a new kind is added here, and a rule of a kind this version does not know is kept as it is. */
+export const PLATE_KINDS = ["own", "packed"] as const;
+export type PlateKind = (typeof PLATE_KINDS)[number];
+/** A plate rule as a typed record: its kind, its person and meal (names, and ids when known). */
+export type PlateRule = { kind: PlateKind; id: string; who: string; whoId: string | null; meal: string; mealId: string | null; days: Weekday[] | null; name: string | null };
+export const isPlateRule = (r: Pick<Rule, "what">): boolean => (PLATE_KINDS as readonly string[]).includes(r.what);
+/** A rule as a plate rule, or null when it is none (or names no person or meal). */
+export function plateRuleOf(r: Rule): PlateRule | null {
+  if (!isPlateRule(r) || !r.who || !r.slots?.length) return null;
+  return { kind: r.what as PlateKind, id: r.id, who: r.who, whoId: r.refs?.who_id ?? null, meal: r.slots[0], mealId: r.refs?.meal_ids?.[0] ?? null, days: r.days, name: r.words ?? null };
+}
+
+/** The home meal a plate rule is of: by its id, else by its name. */
+export const mealOfRule = (r: Pick<Rule, "slots" | "refs">, slots: Slot[]): Slot | undefined =>
+  slots.find((s) => s.kind === "main" && !!r.refs?.meal_ids?.includes(s.id)) ?? slots.find((s) => s.kind === "main" && !!r.slots?.some((x) => same(x, s.name)));
+
+/** A plate rule's ids for a person and a home meal. */
+const refsOf = (tx: Db, who: string, meal: Slot): RuleRefs => ({ who_id: tx.select({ id: people_t.id, name: people_t.name }).from(people_t).all().find((p) => same(p.name, who))?.id ?? null, meal_ids: [meal.id] });
+
+/** The plate rules' names healed from their ids (a person or meal renamed keeps its plates), and ids given to those with none.
+ *  Unknown ref keys are kept. Returns how many changed. */
+export function healPlateRefs(tx: Db, by: string, changes: Change[]): number {
+  const ps = tx.select({ id: people_t.id, name: people_t.name }).from(people_t).all(), slots = listSlots(tx, { all: true });
+  let n = 0;
+  for (const r of listRules(tx).filter((x) => isPlateRule(x) && !!x.who)) {
+    const meal = mealOfRule(r, slots);
+    const person = (r.refs?.who_id && ps.find((p) => p.id === r.refs!.who_id)) || ps.find((p) => same(p.name, r.who!));
+    if (!meal) continue;
+    const refs: RuleRefs = { ...(r.refs ?? {}), who_id: person?.id ?? r.refs?.who_id ?? null, meal_ids: [meal.id] };
+    const who = person?.name ?? r.who!;
+    if (JSON.stringify(refs) === JSON.stringify(r.refs ?? null) && who === r.who && same(r.slots?.[0] ?? "", meal.name)) continue;
+    updateRule(tx, r.id, { refs, who, slots: [meal.name] }, by, changes);
+    n++;
+  }
+  return n;
+}
 
 /** The own meals the plan works with, in memory only: an add-on of the home meal for each own rule (a custom meal in its place
  *  when it is their whole meal on its days), its people, its days, its plates with the rule's how often. Never saved. */
@@ -58,7 +92,7 @@ export function packedOn(rules: Rule[], date: string, meal: string): { who: stri
 // ── The 4.5 -> 4.6 migration ──
 
 /** What a migration did, for its log line: counts before and after. */
-export type MigrationLog = { slots: number; ownRules: number; packedRules: number; movedDays: number; movedDishes: number; movedRows: number; movedRules: number; kept: string[] };
+export type MigrationLog = { slots: number; ownRules: number; packedRules: number; movedDays: number; movedDishes: number; movedRows: number; movedRules: number; healed: number; kept: string[] };
 
 /** The 4.5 slots for a person beside or in place of a home meal, as plate rules (owner, round 15): an add-on is their own
  *  dish of that meal; an own meal in its place their whole meal on its days; a box their packed plate on its days (its own
@@ -66,7 +100,7 @@ export type MigrationLog = { slots: number; ownRules: number; packedRules: numbe
  *  meal (the dishes marked for them); nothing is dropped. A shared box of several people with plates of its own, and a meal of
  *  its own (an evening snack), stay meals. Idempotent; silent (logs only). */
 export function migratePlates(tx: Db, by: string, changes: Change[]): MigrationLog {
-  const log: MigrationLog = { slots: 0, ownRules: 0, packedRules: 0, movedDays: 0, movedDishes: 0, movedRows: 0, movedRules: 0, kept: [] };
+  const log: MigrationLog = { slots: 0, ownRules: 0, packedRules: 0, movedDays: 0, movedDishes: 0, movedRows: 0, movedRules: 0, healed: 0, kept: [] };
   const all = listSlots(tx, { all: true });
   for (const s of all.filter((x) => x.kind !== "main")) {
     const main = s.kind === "addon" ? all.find((x) => x.kind === "main" && same(x.name, s.addon_of ?? "")) : replacedMeal(s, all);
@@ -77,13 +111,13 @@ export function migratePlates(tx: Db, by: string, changes: Change[]): MigrationL
     if (s.usual_people.length > 1 && (!box || !asMade)) { if (s.active) log.kept.push(s.name); continue; }
     if (s.active) {
       for (const who of s.usual_people) {
-        if (box) { addRule(tx, { hard: false, what: "packed", who, slots: [main.name], days: s.days.length ? s.days : null, words: s.name, quote: s.name } as RuleInput, by, changes); log.packedRules++; }
+        if (box) { addRule(tx, { hard: false, what: "packed", who, slots: [main.name], days: s.days.length ? s.days : null, words: s.name, quote: s.name, refs: refsOf(tx, who, main) } as RuleInput, by, changes); log.packedRules++; }
         // An own meal with no plate said is the home meal's plate made for them (their Sunday dinner at home when the family
         // eats out): never dropped.
         const own = !box ? (ts.length ? ts : [{ parts: [{ from: main.name }], share: null, said: null } as MealTemplate]) : ts.filter((t) => !t.parts.every((p) => isLinkedPart(p) && !p.kind));
         if (own.length) {
           addRule(tx, { hard: false, what: "own", who, slots: [main.name], days: s.days.length ? s.days : null, items: itemsOf(own), words: s.name,
-            ...(s.kind === "custom" && !box ? { to: INSTEAD } : s.extras ? { to: EXTRAS } : {}), quote: s.name } as RuleInput, by, changes);
+            ...(s.kind === "custom" && !box ? { to: INSTEAD } : s.extras ? { to: EXTRAS } : {}), quote: s.name, refs: refsOf(tx, who, main) } as RuleInput, by, changes);
           log.ownRules++;
         }
       }
@@ -104,7 +138,8 @@ export function migratePlates(tx: Db, by: string, changes: Change[]): MigrationL
           ingredients: x.ingredients.map(({ item, amount, unit }) => ({ item, amount, unit })) }));
         const kept = (home?.dishes ?? []).map((x) => ({ dish: x.dish, new: x.new, note: x.note, not_for: x.not_for, for_people: x.for_people,
           ingredients: x.ingredients.map(({ item, amount, unit }) => ({ item, amount, unit })) }));
-        const add = box && asMade ? [] : theirs.filter((x) => !kept.some((y) => same(y.dish, x.dish)));
+        // A box planned apart from its meal (an older plan) keeps its dishes, theirs on that day: nothing planned is dropped.
+        const add = theirs.filter((x) => !kept.some((y) => same(y.dish, x.dish)));
         const people = [...new Set([...(home?.people ?? []), ...d.people])];
         saveSlotDay(tx, { date: d.date, slot: main.name, people, ...(home ? {} : { status: d.status }), dishes: [...kept, ...add] }, by, changes);
         log.movedDishes += add.length;
@@ -117,6 +152,7 @@ export function migratePlates(tx: Db, by: string, changes: Change[]): MigrationL
     changes.push(["slots", s.id, "delete", by]);
     log.slots++;
   }
+  log.healed = healPlateRefs(tx, by, changes);
   if (log.slots) ruleImpact({ stage: "boot", rule: "migratePlates", quote: "4.5 -> 4.6", before: { slots: log.slots }, after: log, effect: "changed" });
   return log;
 }

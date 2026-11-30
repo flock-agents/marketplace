@@ -87,6 +87,7 @@ function buildIndex(c: Catalog): Index {
     if (k.subs.length > 1) for (const sb of k.subs) for (const w of subNames(sb)) add(ix.subs, w, { kind: k.name, sub: sb.name, item: null, by: "sub" });
     for (const it of k.items) for (const w of [it.name, ...(it.aka ?? [])]) add(ix.items, w, { kind: k.name, sub: it.sub, item: it.name, by: "item" });
   }
+  for (const { kind, item } of layer.items.values()) if (!ix.items.has(norm(item.name))) add(ix.items, item.name, { kind: kind.name, sub: item.sub, item: item.name, by: "item" });
   return ix;
 }
 const ix = (): Index => (index ??= buildIndex(CATALOG));
@@ -132,13 +133,45 @@ export const isBaseKind = (kind: string): boolean => { const k = catalogKind(kin
 /** A dish that is a plate's rice or bread ("Chapati", "Jeera rice"). */
 export const isBaseDish = (name: string): boolean => { const m = matchDish(name); return !!m && isBaseKind(m.kind); };
 let byItemName: Map<string, { kind: CatalogKind; item: CatalogItem }> | null = null;
+/** A dish of the catalog by its name: the household's own layer first (their dish, or their recipe of a shared one), then the
+ *  shared catalog. */
 export const catalogItem = (name: string): { kind: CatalogKind; item: CatalogItem } | null => {
   if (!byItemName) {
     byItemName = new Map();
     for (const kind of CATALOG.kinds) for (const item of kind.items) if (!byItemName.has(norm(item.name))) byItemName.set(norm(item.name), { kind, item });
   }
-  return byItemName.get(norm(name)) ?? null;
+  return layer.items.get(norm(name)) ?? byItemName.get(norm(name)) ?? null;
 };
+
+// ── The household's own layer over the shared catalog (householdCatalog.ts loads it) ──
+
+/** A household dish as the merged catalog reads it: a dish of theirs (`base` null) or their own recipe of the shared `base`. */
+export type HouseholdItem = { name: string; kind: string; sub: string | null; base: string | null; tags: string[]; contents: string[]; ingredients: CatalogIngredient[] };
+let layer: { sig: string; items: Map<string, { kind: CatalogKind; item: CatalogItem }>; version: number } = { sig: "[]", items: new Map(), version: 0 };
+/** The household layer's version: anything memoised from the merged catalog is stale once it changes. */
+export const layerVersion = (): number => layer.version;
+/** Put the household's own dishes over the shared catalog (none: the shared catalog alone). Their recipe of a shared dish keeps
+ *  the shared item's facts it does not say. */
+export function setHouseholdLayer(items: readonly HouseholdItem[]): void {
+  const sig = JSON.stringify(items);
+  if (sig === layer.sig) return;
+  const shared = (n: string) => { const saved = layer.items; layer.items = new Map(); const hit = catalogItem(n); layer.items = saved; return hit; };
+  const next = new Map<string, { kind: CatalogKind; item: CatalogItem }>();
+  for (const h of items) {
+    const base = h.base ? shared(h.base) : null;
+    const kind = base?.kind ?? catalogKind(h.kind);
+    if (!kind) continue;
+    const own = { contains: h.tags, contains_main: h.contents, ingredients: h.ingredients };
+    const item: CatalogItem = base
+      ? { ...base.item, ...(h.tags.length ? { contains: own.contains } : {}), ...(h.contents.length ? { contains_main: own.contains_main } : {}), ...(h.ingredients.length ? { ingredients: own.ingredients } : {}) }
+      : { name: h.name, aka: [], contains: own.contains, contains_main: own.contains_main, ingredients: own.ingredients, suggest: false, sub: h.sub ?? kind.subs[0]?.name ?? kind.name };
+    next.set(norm(h.name), { kind, item });
+    if (base) next.set(norm(base.item.name), { kind, item });
+  }
+  layer = { sig, items: next, version: layer.version + 1 };
+  index = null;
+  contentsMemo.clear();
+}
 
 /** What a dish needs the night before: its own row's `prep`, else its catalog item's (the row's `catalog_item`, else the item
  *  of its exact name). Null when it needs nothing. */

@@ -28,6 +28,7 @@
 // is, never a rare one, and never one a young child does not eat at a child's meal; a person's goal kept nowhere that day gets
 // a side (addGoalSides).
 // Pure and deterministic: no database, no model, ties broken by date and slot.
+import { plannable } from "./dishType";
 import { CATALOG, catalogContains, catalogItem, catalogKind, norm, prepOf, suggestable, tierRank, suggestMeals, type CatalogItem, type MealKind, type MealTemplate, isItemsPart, isKindPart, isLinkedPart, mealKinds,
   type KindPart, type LinkedPart, type TemplatePart, plainPlates } from "./kinds";
 import { FREQUENCY_GAP, INSTEAD_STEP, TEMPLATE_DAYS } from "./db/constants";
@@ -145,7 +146,8 @@ export function placeOf(row: Pick<LibraryDish, "kind" | "sub">): Place | null {
 /** The catalog item a family dish is, as stored on its row. */
 export const catalogNameOf = (row: Pick<LibraryDish, "catalog_item">): string | null => row.catalog_item ?? null;
 /** A library row the family has as their own: not disliked, not dropped, not a suggestion still untried. */
-const familyRow = (r: LibraryDish) => !r.disliked && !isDropped(r) && (!r.suggested || !r.untried);
+/** A row of the family's the plan may name: not disliked, dropped or an untried suggestion, and never a dish type (dishType.ts). */
+const familyRow = (r: LibraryDish) => !r.disliked && !isDropped(r) && (!r.suggested || !r.untried) && plannable(r);
 const sameKind = (a: string | null | undefined, b: string | null | undefined) => !!a && !!b && norm(a) === norm(b);
 /** Does a dish's name say a catalog kind by its name or another name of it ("chawal" in "Rajma chawal" is Rice). */
 const nameSays = (name: string, kind: string) => { const ws = ` ${norm(name)} `; return [kind, ...(catalogKind(kind)?.aka ?? [])].some((a) => ws.includes(` ${norm(a)} `)); };

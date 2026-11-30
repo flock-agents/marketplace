@@ -1,5 +1,6 @@
 // A saved plan's score (design 07), for tests and the harness, never shown to the family: each meal's gates, scores, overall
 // and reasons, and the plan's mean. `scorePlan(db, range)` reads the plan as saved; GET /api/plan/score?from&to answers it.
+import { useHouseholdCatalog } from "../householdCatalog";
 import type { Hono } from "hono";
 import { addDays, weekdayOf } from "../dates";
 import type { Db } from "../family";
@@ -34,6 +35,7 @@ const plannedOf = (d: SlotDay): PlannedMeal => ({ day: planDayOf(d), dishes: d.d
 
 /** The plan from `from` to `to` (inclusive) as saved, scored. `household`: Flock's household facts (weekday patterns), when known. */
 export function scorePlan(db: Db, range: { from: string; to: string }, o: { household?: unknown; today?: string } = {}): PlanScore {
+  useHouseholdCatalog(db);
   const slots = listSlots(db), library = listLibrary(db), rules = listRules(db);
   const saved = listSlotDays(db, { from: addDays(range.from, -LOOK_BACK), to: range.to }).filter((d) => !!d.date);
   const inRange = saved.filter((d) => d.date! >= range.from);

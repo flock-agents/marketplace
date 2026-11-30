@@ -16,6 +16,8 @@
 //      short of dishes, the dishes to check, calendar entries).
 // One run per week at a time: a second make_plan for the same week joins the one running, and a run never starts a model
 // call on top of one still running from before (Flock's SDK cannot abort a call). Nothing here messages anyone.
+import { useHouseholdCatalog } from "./householdCatalog";
+import { checkTypeHints, isDishType, keepAsDish, migrateTypeRows } from "./dishType";
 import { listCooks, listStays, stayDates } from "./profiles";
 import type { Attendance } from "./planDays";
 import type { Hono } from "hono";
@@ -279,7 +281,8 @@ async function planWeek(deps: MakePlanDeps & { log: (line: string) => void }, in
   const stopped = (r: Failure): MakePlanResult => done({ ok: false, reason: r.code, say: stopSaid(r.code) });
   // The plan's history is what it learns from, kept HISTORY_WEEKS back; older days go (round 12: bounded history).
   // The 4.5 slots of a person's own dish or packed plate become plate rules (plates.ts), once; silent, logged.
-  const moved = commit(db, deps.emit, (tx, ch) => migratePlates(tx, "app", ch));
+  useHouseholdCatalog(db);
+  const moved = commit(db, deps.emit, (tx, ch) => { const m = migratePlates(tx, "app", ch); migrateTypeRows(tx, "app", ch); return m; });
   if (moved.slots) log(`plates: ${moved.slots} meals of one person's own made plate rules (${moved.ownRules} own, ${moved.packedRules} packed; ${moved.movedDays} days, ${moved.movedDishes} dishes moved)`);
   const old = commit(db, deps.emit, (tx, ch) => pruneHistory(tx, today, ch));
   if (old) log(`history: ${old} slot-days older than ${HISTORY_WEEKS} weeks removed`);
@@ -472,6 +475,19 @@ async function planWeek(deps: MakePlanDeps & { log: (line: string) => void }, in
   };
   // The library's dishes not known for every hard rule's tag are read now (one meaning model: no careful allergy read; what stays
   // unknown is planned and asked).
+  // A saved name only a hint calls a kind of dish ("usual sabji") is the model's to decide, once (dishType.ts): a kind is filled
+  // from its meal's plates from now, a dish is theirs.
+  const hints = await checkTypeHints(library.filter((d) => !isDropped(d) && !d.disliked), (req) => model(req, INGREDIENTS_RESERVE_MS), (kinds, dishes) => {
+    commit(db, deps.emit, (tx, ch) => { if (kinds.size) migrateTypeRows(tx, "app", ch, kinds); for (const d of dishes) keepAsDish(tx, d, "app", ch); });
+    if (kinds.size) {
+      const kept = listLibrary(db), saved = listSlots(db, { all: true });
+      library.splice(0, library.length, ...kept);
+      for (const sl of slots) { const now = saved.find((x) => x.id === sl.id); if (now) sl.templates = now.templates; }
+      log(`dish types: ${kinds.size} saved names were kinds of dish, filled from their meals' plates`);
+    }
+    useHouseholdCatalog(db);
+  });
+  if (hints && !hints.ok && isStop(hints.code)) return stopped(hints);
   const unread = library.filter((d) => !isDropped(d) && !d.disliked).map((row) => ({ row, tags: unknownTags(row) })).filter((a) => a.tags.length);
   if (unread.length) log(`contains: ${unread.length} library dishes not known for every tag: reading them first`);
   const [f1, g] = await Promise.all([unread.length ? readContains(unread) : null, guestsRead]);
@@ -639,6 +655,15 @@ async function planWeek(deps: MakePlanDeps & { log: (line: string) => void }, in
   };
   const pending = repairPlan(toPlan.filter((d) => !d.fixed && !d.skip && d.dishes.length && !isOwnSlot(slots.find((x) => same(x.name, d.slot)) ?? { id: "" })), {
     score: () => scoreMeals({ w, days, toPlan, ctx: scoring, today, dishOf: dishOfNow }), bar: barAt, candidates: candidatesOf, apply: applyCandidate, anew: anewOf, log });
+  // A dish type is never sent as a dish (owner, round 15: "Usual sabji", "Sabzi"): one the repair left is taken off its meal,
+  // logged; the meal's gates then say what it lacks.
+  const ownName = (n: string) => library.some((r) => r.key === dishKey(n) && !r.suggested);
+  for (const d of toPlan) {
+    const types = d.dishes.filter((n) => isDishType(n, ownName(n)));
+    if (!types.length) continue;
+    ruleImpact({ stage: "plan", rule: "dishType.invariant", quote: `${d.date} ${d.slot}`, before: d.dishes, after: types, effect: "dropped" });
+    d.dishes = d.dishes.filter((n) => !types.includes(n));
+  }
   // One meal, one set of dishes (plates.ts): each own meal's dishes join its home meal's, for its person; one who has their
   // whole meal so (their light dinner, their ragi dosa) is at that meal with it, the other dishes not theirs. The own days go.
   for (const od of [...days].filter((x) => own.some((o) => same(o.name, x.slot)))) {

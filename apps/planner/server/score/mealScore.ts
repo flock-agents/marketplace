@@ -2,7 +2,7 @@
 // weighted mean of the factors the household's profile counts, People the lowest Person, and the overall as the weighted mean
 // of the four. A busy meal shifts weight from People to Ease and relaxes likes and shoulds, never a gate. Pure.
 import { FACTORS, isPersonFactor, type FactorId } from "./factors";
-import { criticalGate, easeGate, fullPlateGate } from "./gates";
+import { criticalGate, easeGate, fullPlateGate, realDishGate } from "./gates";
 import type { ScoreProfile } from "./profile";
 import { PARTS, type EaterView, type MealScore, type MealView, type Measure, type PartName, type ScoreName } from "./types";
 
@@ -56,7 +56,7 @@ export function scoreMeal(m: MealView, p: ScoreProfile): MealScore {
   // Someone who adjusts counts half (their score halfway to 10): the others come first.
   const flex = (n: string) => (p.flexible ?? []).some((x) => x.toLowerCase() === n.toLowerCase());
   const people = persons.length ? Math.min(...persons.map((x) => (flex(x.name) ? (x.value + 10) / 2 : x.value))) : NOTHING_AGAINST;
-  const gates = [criticalGate(m), fullPlateGate(m, p.plates), easeGate(ease.value, p.ease_cutoff)];
+  const gates = [criticalGate(m), fullPlateGate(m, p.plates), easeGate(ease.value, p.ease_cutoff), realDishGate(m)];
   const valid = gates.every((g) => g.ok);
   const weights = mealWeights(p, m);
   const scores = { household: household.value, people, variety: variety.value, ease: ease.value };

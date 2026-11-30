@@ -1,5 +1,6 @@
 // Shared setup for the server tests: the real kit on a real database (in memory unless a file is given), an HTTP caller that
 // is the owner, the agent's operations, and a raw read of any table.
+import { useHouseholdCatalog } from "./householdCatalog";
 import { afterAll } from "bun:test";
 import { mkdtempSync, rmSync } from "fs";
 import { join, relative } from "path";
@@ -58,6 +59,8 @@ export async function boot(opts: { dbFile?: string; dataDir?: string; token?: st
   const dbFile = opts.dbFile && opts.dbFile !== ":memory:" ? relative(dataDir, opts.dbFile) : ":memory:";
   const kit = await mountKit({ hono, env: { appId: "t", dataDir, apiUrl: null, token: opts.token ?? null, agent: null } },
     { schema, settings: SETTINGS, keepTables: OLD_TABLES, privateTables: PRIVATE_TABLES, dbFile, appName: "T" });
+  // Each boot reads its own household's catalog layer (none in a fresh one), never the one a test before left.
+  useHouseholdCatalog(kit.db);
   mountFamilyRoutes(hono, kit.db, kit.emitChange, { appToken: opts.token ?? null });
   mountMealRoutes(hono, kit.db, kit.emitChange, { basePath: opts.basePath ?? "/a/t", now });
   mountRegularRoutes(hono, kit.db, kit.emitChange, { now });

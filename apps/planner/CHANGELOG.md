@@ -1,5 +1,12 @@
 # Changelog
 
+## 4.6.0-exp.1
+
+- Experiment: each meal is one set of dishes. Someone's own dish or packed box comes from that meal on its days, shown on the
+  meal's line ("Lunch: Rice, Sambar. Sam's box: ..."). The plan always names a real dish, never just "sabzi" or "dal": it picks
+  one of your dishes of that kind, or a common one. Dishes you make that we did not know are kept as yours. Your saved
+  meals, boxes and dishes carry over as they are.
+
 ## 4.5.0
 
 - One read of each new message (no re-read of the whole chat); the family's words read into structured plates, frequencies, rules and people, with code checking and applying them. Every planned meal is scored and repaired before it goes out (small fixes, then planned anew, then one question only when a must-keep rule is at risk). Visitors on a stay always at the meals, a packed lunch box always planned, one person never in two slots for one meal, protein from many foods in turn, duplicates folded, history kept bounded.
@@ -27,7 +34,7 @@
 ## 4.5.0-exp.12
 
 - Experiment: a school box you mention is always planned, and the child is not counted at the home lunch. When you name the
-  people of a group ("my parents are Rajesh and Meera") they take its place, with its rules and visits; no one appears
+  people of a group ("my parents are Dev and Zara") they take its place, with its rules and visits; no one appears
   twice and nothing is left of someone removed. A dish you swapped out is not suggested again. Someone with their own
   breakfast every day is not counted at the family's. Plans are checked meal by meal and person by person before they go
   out, against your own way of having each meal.

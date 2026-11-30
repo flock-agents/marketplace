@@ -22,7 +22,7 @@ function meal(dishes: DishView[], people: string[], o: Partial<MealView> = {}, e
 const gate = (m: MealView, g: string) => scoreMeal(m, DEFAULT_PROFILE).gates.find((x) => x.gate === g)!;
 
 describe("the full-plate gate: nobody left without a main and their staple", () => {
-  const rice = dish("Rice", "staple", { notFor: ["Appa"] }), dal = dish("Dal", "main");
+  const rice = dish("Rice", "staple", { notFor: ["Appa"] }), dal = dish("Dal tadka", "main");
   it("a dinner of rice and dal leaves Appa (no rice at night) without a staple: invalid, overall 0", () => {
     const s = scoreMeal(meal([rice, dal], ["Shiva", "Appa"]), DEFAULT_PROFILE);
     expect(s.valid).toBe(false);

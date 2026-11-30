@@ -24,7 +24,7 @@ export const profileWaiting = (house: { profile_to_structure?: string | null }):
 
 /** A meal as the Week page lists it: its dishes' names, each once, and under them only what differs from "everyone eats
  *  it": the meal's note, a dish's portions note ("Idli: two eggs for Kiran"), or who a dish is for when that is not everyone
- *  at home ("Milk for Meera"); and how a dish went last time when the family said something about it ("Bhindi, last time:
+ *  at home ("Milk for Zara"); and how a dish went last time when the family said something about it ("Bhindi, last time:
  *  too oily"). `everyone`: the names of the people at home. */
 export function mealLines(m: { ordered_in?: boolean; note?: string | null; dishes: { name: string; for_people?: string[] | null; portion_note?: string | null; last_time?: LastTime | null }[] },
   everyone: readonly string[] = []): { title: string; secondary: string | undefined } {
@@ -274,7 +274,7 @@ export function cookingDaysText(days: readonly string[]): string {
 
 // ── The family and the week ──
 
-/** A house rule as a chip: its days ("Tue", "In general" for every day) and what it says ("No eggs", "Meera eats only plain
+/** A house rule as a chip: its days ("Tue", "In general" for every day) and what it says ("No eggs", "Zara eats only plain
  *  idli at Breakfast"; an other rule is its note), then the family's note. */
 export function ruleChip(r: Omit<Rule, "days" | "note"> & { days: readonly string[]; note?: string | null }): { label: string; value: string } {
   const said = ruleText({ ...r, days: [...r.days], note: undefined }, { days: false });

@@ -2,6 +2,7 @@
 // is not met, when an eater is left without a full plate they can eat (by the plate learned for them: plates.ts), or when it
 // is too hard to make (Ease below the cut-off). Pure.
 import { plateFullness, shapeFor, shapeLacks } from "./plates";
+import { isDishType } from "../dishType";
 
 /** Below this fullness (of 10) a plate is not full. */
 const HALF_FULL = 5;
@@ -61,4 +62,12 @@ export function fullPlateGate(m: MealView, plates: PlateShape[]): GateResult {
 /** The meal is easy enough for this household: Ease at least the cut-off. */
 export function easeGate(ease: number, cutoff: number): GateResult {
   return { gate: "ease_cutoff", ok: ease >= cutoff, reason: ease >= cutoff ? `ease ${ease} ≥ ${cutoff}` : `too much work: ease ${ease} < ${cutoff}`, who: [] };
+}
+
+/** Every dish planned is a real dish, never a dish type ("Sabzi", "Usual sabji": dishType.ts, by the catalog's data). A dish
+ *  taken from another meal as made is that meal's, judged there. */
+export function realDishGate(m: MealView): GateResult {
+  // A template weighed before it is filled names its kinds, never sent: the gate is the planned meal's.
+  const types = m.prospect ? [] : m.dishes.filter((d) => !d.made && isDishType(d.name, !d.isNew)).map((d) => d.name);
+  return { gate: "real_dish", ok: !types.length, reason: types.length ? `${types.join(", ")}: a kind of dish, not a dish` : "every dish is a real dish", who: [] };
 }

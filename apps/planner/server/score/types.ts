@@ -39,7 +39,7 @@ export type EaterView = { name: string; plate: DishView[];
 export type PrepWindow = { minutes: number; busy: boolean; group: string; groupPrep: number; reason: string };
 
 /** A meal as scored: a main slot-day with its add-ons, or a box or own meal. */
-export type MealView = { date: string; weekday: Weekday; slot: string; meal: Meal; eaters: EaterView[]; dishes: DishView[]; window: PrepWindow;
+export type MealView = { /** A template weighed before it is filled (score/choose.ts): its kinds stand in for its dishes. */ prospect?: boolean; date: string; weekday: Weekday; slot: string; meal: Meal; eaters: EaterView[]; dishes: DishView[]; window: PrepWindow;
   /** Days since the same dishes came at this meal, and since a dish of the same kind did; null: not within a week. */ sinceSame: number | null; sinceKind: number | null;
   /** The family's dishes with a said frequency on this plate, and how many times each comes in the 7 days to this one. */ frequency: { dish: string; had: number; max: number }[];
   /** The house's cuisines; empty: not known. */ cuisines: string[];
@@ -56,7 +56,7 @@ export type MealView = { date: string; weekday: Weekday; slot: string; meal: Mea
 export type Measure = { value: number; reason: string } | null;
 
 /** A gate's verdict: passed, or failed with why. */
-export type GateResult = { gate: "critical" | "full_plate" | "ease_cutoff"; ok: boolean; reason: string; /** The eaters it failed for. */ who: string[] };
+export type GateResult = { gate: "critical" | "full_plate" | "ease_cutoff" | "real_dish"; ok: boolean; reason: string; /** The eaters it failed for. */ who: string[] };
 
 export type MealScore = { date: string; slot: string; gates: GateResult[]; valid: boolean;
   scores: { household: number; people: number; variety: number; ease: number; person: Record<string, number> };
