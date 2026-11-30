@@ -56,6 +56,8 @@ const logos = operatorLogos(join(kit.ctx.dataDir, "cache", "operators.json"));
 // find's own search (platform.search, Flock Task 8): read at each call, so an older Flock without it answers "no search" and the
 // row goes to the agent's job; and what it gathers of the family's likes (household facts, a short memory search).
 const platform = flock.platform as unknown as { search?: (kind: string, body: unknown) => Promise<unknown>; household?: { get(): Promise<unknown> }; memory: { search(q: string, o: unknown): Promise<unknown> }; chat?: { say?: (text: string) => Promise<unknown> }; app?: { rename?: (name: string) => Promise<unknown> } };
+// With search in code, the setup's end finds things to do near each stop itself: no brief-wide suggest job (live 35895).
+searchDeps.placesInCode = typeof platform.search === "function";
 // The trip's name in Flock follows its own (platform.app.rename, Flock 7abcb6cc1); none on an older SDK.
 setAppRename(kit, typeof platform.app?.rename === "function" ? (name) => platform.app!.rename!(name) : undefined);
 // The group's lines: the app's own line in its chat (platform.chat.say, SDK 0.8.0), read at each call; undefined on an older SDK.

@@ -10,7 +10,7 @@ import { toIata } from "../search/iata";
 import type { CandidateInput } from "../search/types";
 
 /** platform.search(kind, body) as the app is given it (Flock Task 8): `{ ok, data } | { ok: false, code, message }`. */
-export type SearchCall = (kind: "flights" | "hotels", body: Record<string, unknown>) => Promise<unknown>;
+export type SearchCall = (kind: "flights" | "hotels" | "places", body: Record<string, unknown>) => Promise<unknown>;
 /** platform.household.get and platform.memory.search, as far as `find` reads them. Each optional; a failure is skipped. */
 export type LikesDeps = {
   household?: () => Promise<unknown>;
@@ -247,3 +247,48 @@ export function missDistance(item: CandidateInput, brief: Record<string, any> | 
 }
 /** The label a missing option carries, one per way it misses. */
 export const MISS = "miss:";
+
+
+/**
+ * Things to do near one stop (owner, live 35895: "Places and days are empty"): one places search near the stop, then the app's
+ * model call picks those that fit this family (their ages, what they like, the brief's must-dos), each with a why and when it is
+ * best. Answers suggest_activities items; [] when nothing could be found or picked.
+ */
+export async function thingsToDo(search: SearchCall | undefined, model: ModelLike | undefined, stop: { place: string }, likes: Likes, kids: boolean): Promise<{ name: string; place: string; why: string; best_time?: string }[]> {
+  if (!search) return [];
+  let res;
+  try { res = unwrap(await search("places", { query: kids ? "family things to do with kids" : "things to do", location: stop.place, max_distance_km: 30, max_results: 20 })); } catch { res = { ok: false }; }
+  const options: { name: string; address?: string; rating?: string; distance_km?: number }[] = res.ok && Array.isArray(res.data?.options) ? res.data.options.filter((o: any) => o && typeof o.name === "string" && o.name.trim()) : [];
+  if (!options.length) return [];
+  const shown = options.slice(0, 20).map((o, i) => ({ id: `p${i + 1}`, o }));
+  const fallback = () => shown.slice(0, TODO_PICKS).map(({ o }) => ({ name: o.name, place: o.address || stop.place, why: `Near ${stop.place}.` }));
+  if (typeof model?.json !== "function") return fallback();
+  let r: any;
+  try {
+    r = await model.json({ tier: "fast", task: "rank", purpose: "trip find: things to do", system: TODO_SYSTEM, maxTokens: 1200, schema: TODO_SCHEMA,
+      user: JSON.stringify({ stop: stop.place, likes, options: shown.map(({ id, o }) => ({ id, name: o.name, ...(o.rating && { rating: o.rating }), ...(o.distance_km != null && { distance_km: o.distance_km }) })) }) });
+  } catch { r = null; }
+  const picks: { id: string; why?: string; best_time?: string }[] = r?.ok && Array.isArray(r.json?.picks) ? r.json.picks : [];
+  if (!r?.ok) return fallback();
+  const out: { name: string; place: string; why: string; best_time?: string }[] = [];
+  for (const p of picks) {
+    const s = shown.find((x) => x.id === p?.id);
+    if (!s || out.some((x) => x.name === s.o.name)) continue;
+    const why = typeof p.why === "string" ? cleanWhy(p.why, { name: s.o.name }) : "";
+    out.push({ name: s.o.name, place: s.o.address || stop.place, why: why || `Near ${stop.place}.`, ...(TIMES.includes(String(p.best_time)) && { best_time: String(p.best_time) }) });
+    if (out.length >= TODO_PICKS) break;
+  }
+  return out;
+}
+const TODO_PICKS = 6;
+const TIMES = ["morning", "afternoon", "evening", "sunset", "any"];
+const TODO_SYSTEM = [
+  "You pick things to do near one stop of a family's trip, from places a search found.",
+  "Pick only what fits this family: their people and ages, what they like and want to do (likes). Never a place unfit for a child when a child is going (a bar, a night club).",
+  `Pick up to ${TODO_PICKS}, best first. For each: its id, why (one plain line a parent would read, no price or number the options do not give), and best_time: morning, afternoon, evening, sunset or any.`,
+].join("\n");
+const TODO_SCHEMA = {
+  type: "object", required: ["picks"], additionalProperties: false,
+  properties: { picks: { type: "array", maxItems: TODO_PICKS, items: { type: "object", required: ["id", "why"], additionalProperties: false,
+    properties: { id: { type: "string" }, why: { type: "string", maxLength: 160 }, best_time: { type: "string", enum: TIMES } } } } },
+};

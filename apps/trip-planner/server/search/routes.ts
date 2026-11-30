@@ -22,6 +22,8 @@ export interface SearchDeps {
   now?: () => Date;
   /** platform.model, used by ranking (Task 6). */
   model?: any;
+  /** The app finds things to do near each stop itself at the setup's end (platform search): no brief-wide suggest job then. */
+  placesInCode?: boolean;
   /** Turns a place into coordinates (lane A's createGeocoder); null when it can't. */
   geocode?: ActivityDeps["geocode"];
 }
@@ -62,7 +64,8 @@ export function mountBriefRoutes(hono: Hono<any>, kit: Kit, deps: SearchDeps = {
       const after = readBrief(kit);
       const ready = (b: typeof after) => !!(b?.place && b.start_date && b.end_date);
       // The save that first gives place and both dates (or changes the place) asks for activity ideas; it never fails the save.
-      if (ready(after) && (!ready(before) || before?.place !== after?.place)) {
+      // With search in code, the setup's end finds them per stop instead (live 35895: a "Kerala" job's ideas matched no stop).
+      if (!deps.placesInCode && ready(after) && (!ready(before) || before?.place !== after?.place)) {
         suggestActivities(kit, deps).catch((e) => console.error("[search] activity suggestions failed:", e));
       }
       // Points for the app's own distances (the place, what to stay near, the things to do); never holds up the save.

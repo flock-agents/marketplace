@@ -43,8 +43,11 @@ const boot = async (o: Opts = {}) => {
     { schema, seed, settings: SETTINGS, privateTables: PRIVATE_TABLES, serverColumns: SERVER_COLUMNS, dbFile: o.dbFile ?? ":memory:", appName: "T" });
   const sent: { name: string; payload: Record<string, any> }[] = [];
   const searches: { kind: string; body: any }[] = [];
+  const placeSearches: any[] = [];
   const modelCalls: any[] = [];
   const search: RouteDeps["search"] = o.search === null ? undefined : o.search ?? (async (kind, body) => {
+    // Things to do (places) are their own search: kept apart from the rows' finds these tests count.
+    if (kind === "places") { placeSearches.push(body); return { ok: true, data: { options: [] } }; }
     searches.push({ kind, body });
     return { ok: true, data: kind === "flights" ? flights(body) : (o.hotels ?? hotels)(body) };
   });

@@ -9,13 +9,14 @@ import { operatorOf } from "./operator";
 import { countriesSoon, tripNameRoutes, tripTitleOf, nameParts, renameForChange } from "../trip-name";
 import { logoFor, logoKeyFor, type OperatorLogos } from "../operator-logos";
 import { heldSpan, heldText, settleHeld, holdsBooking, nothingToBook } from "./held";
-import { gatherLikes, searchRow, pickOptions, findKeyOf, missesOf, missDistance, MISS, setFinder, NO_SEARCH, NO_SEARCH_CODES, type Finder, type LegFind, type Likes, type LikesDeps, type RowFound, type SearchCall, type StayFind } from "./find";
+import { gatherLikes, searchRow, pickOptions, findKeyOf, missesOf, missDistance, MISS, thingsToDo, setFinder, NO_SEARCH, NO_SEARCH_CODES, type Finder, type LegFind, type Likes, type LikesDeps, type RowFound, type SearchCall, type StayFind } from "./find";
 import { sayLine, type ChatSay } from "../chat-say";
 import { setupStatus } from "../setup/status";
 import { consequences, optionChips, optionChipKinds, needsConfirm, type Booked, type Consequence } from "./deps";
 import type { RouteMode, RouteRow, RowEvent, RowStatus } from "./types";
 import { route_rows, stops as bookedStops, bookings, asks as asksTable } from "../db/schema";
 import { candidates, activities } from "../search/schema";
+import { addActivitySuggestions } from "../search/activities";
 import { SiteItem, addRowOptions } from "../search/gather";
 import { parseAvailability, availabilityLine, availabilityTier, classWords, checkedAge, type ClassAvailability } from "../search/availability";
 import { MUST_HAVE_WORDS, NOT_LISTED } from "../search/filters";
@@ -503,6 +504,20 @@ export function routeRoutes(hono: Hono<any>, kit: Kit, deps: RouteDeps = {}) {
     return legWays(row).flights ? null : ["train"];
   };
 
+  /** Each stop's things to do, fitting the family, placed on the stop's days as suggestions (suggest_activities' own placing). */
+  const findThingsToDo = async (by?: string) => {
+    if (!deps.search) return;
+    const rows = tripRoute(kit);
+    if (!rows.some((r) => r.type === "stop")) return;
+    const likes = await likesNow();
+    const b = readBrief(kit) as Record<string, any> | null;
+    const kids = Array.isArray(b?.children_ages) && b!.children_ages.length > 0;
+    for (const stop of rows.filter((r) => r.type === "stop" && r.place)) {
+      const items = await thingsToDo(deps.search, deps.model, { place: stop.place! }, likes, kids);
+      if (items.length) await addActivitySuggestions(kit, {}, items, by ?? "app", stop.id);
+    }
+  };
+
   /** One row's find: the button's checks, then the search (in the background) or the job. */
   const findOne = async (row: RouteRow, rows: RouteRow[], ask: string | undefined, likes: () => Promise<Likes>, by: string, track: Promise<unknown>[]): Promise<RowFound> => {
     const refuse = (say: string, code = 409): RowFound => ({ row_id: row.id, ok: false, say, code });
@@ -629,6 +644,8 @@ export function routeRoutes(hono: Hono<any>, kit: Kit, deps: RouteDeps = {}) {
       await routeFromBrief(by);
       const track: Promise<unknown>[] = [];
       const r = await find({}, "app", track);
+      // Things to do near each stop, laid over its days as suggestions (owner, live 35895: places and days were empty).
+      track.push(later(findThingsToDo(by)));
       await Promise.all(track);
       const f = setupFind();
       // A setup that left nothing to find (every leg and stay booked) has nothing to tell: its line is spent, so a later find

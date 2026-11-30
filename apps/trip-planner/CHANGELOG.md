@@ -2,6 +2,11 @@
 
 ## 0.8.0
 
+- **Things to do near each stop, on the days, when the trip is set up** (owner, live 35895: "Places and days are empty").
+  - **What went wrong.** The suggest-activities job ran from the brief's place, "Kerala", 30 s before `set_route` (Varkala, Alleppey). Its ideas were Kerala-wide (Munnar, Thekkady, Kochi, Thrissur): 7 of 8 matched no stop, so they never reached a day.
+  - **Now.** The setup's end also finds things to do near each stop: a `places` search near the stop, then the app's model call (task rank) picks up to six that fit the family (their ages, likes, must-dos), each with a why and when it is best. They are laid over the stop's days as suggestions, as `suggest_activities` places them.
+  - **No region-wide job.** With search in code, the brief-wide suggest job no longer runs.
+
 - **(a) Options are held to what was asked** (owner's live run on 35895: a ₹5,063 stay against ₹10–15k a night, and flights at ₹26,796 for three against ₹8k a person, were the top picks).
   - The find's top picks are only options that meet the brief's budget (a night for stays, with the new `stay_budget_min_per_night` for a range; a person for flights), its stay kind, and must-haves the data says are missing. The model picks among those.
   - What misses goes below, the nearest three, each labelled with how it misses ("₹8,932 per person, over your ₹8,000"; "₹5,063 a night, under your ₹10,000–15,000"; "a holiday rental, not a hotel"), on the card and as the option's `misses`.
