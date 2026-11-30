@@ -26,7 +26,7 @@ import { readBrief } from "../search/brief";
 import { dropAsk, pendingAsks, recordAsk } from "../asks";
 import type { SearchDeps } from "../search/routes";
 import { sellerSite, siteOfUrl } from "../search/sdk-adapter";
-import { bookingJourneys } from "./link";
+import { bookingJourneys, linkAllBookings } from "./link";
 import { pushAfterChange, type PushDeps } from "../calendar-push";
 import { ANSWER_DEADLINE_MIN } from "./deadline";
 import { keysOf, markSaved, parseKnown, setPendingDates, syncOwnStays, turnOf } from "../setup/items";
@@ -647,7 +647,7 @@ export function routeRoutes(hono: Hono<any>, kit: Kit, deps: RouteDeps = {}) {
     const kids = Array.isArray(b.children_ages) ? b.children_ages : [];
     const r = setRoute(kit, { start: { place: b.from_place, date: b.start_date }, stops: [{ place: b.place, nights }], end: { place: b.from_place, date: b.end_date },
       ...(b.adults ? { travellers: { adults: b.adults, children_ages: kids } } : {}) }, "agent", by ?? "app");
-    if (r.ok) { driveLegs(kit); syncOwnStays(kit, by ?? "app"); await pushAfterChange(kit, deps.push); }
+    if (r.ok) { driveLegs(kit); linkAllBookings(kit as Kit, by ?? "app"); syncOwnStays(kit, by ?? "app"); await pushAfterChange(kit, deps.push); }
   };
   const afterSetupSave: Finder["afterSetupSave"] = (wasDone, by) => {
     if (wasDone || !setupStatus(kit).done || setupFind()) return;
@@ -912,6 +912,7 @@ export function routeRoutes(hono: Hono<any>, kit: Kit, deps: RouteDeps = {}) {
     const res = setRoute(kit, body, w.actor, w.by);
     if (res.ok) {
       driveLegs(kit);
+      linkAllBookings(kit as Kit, w.by);
       // A route laid again holds the trip's dates: no dates wait to be asked back any more (review TP-1).
       setPendingDates(kit, null);
       // The setup items this route fills: where (its stops), when (its dates), who (travellers, when sent).
@@ -930,6 +931,7 @@ export function routeRoutes(hono: Hono<any>, kit: Kit, deps: RouteDeps = {}) {
     const w = who((n) => c.req.header(n));
     const wasDone = setupStatus(kit).done, before = snapshot();
     const res = changeRoute(kit, body, w.actor, w.by);
+    if (res.ok) linkAllBookings(kit as Kit, w.by);
     if (res.ok) { await pushAfterChange(kit, deps.push); afterSave(wasDone, before, w.by); }
     return c.json(res, res.ok ? 200 : 400);
   });
