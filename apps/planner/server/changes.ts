@@ -336,7 +336,10 @@ export function mountChangeRoutes(hono: Hono<any>, deps: Omit<ChangeDeps, "now">
     const given = b.dishes === undefined ? undefined : dishesOf(b.dishes, "dishes");
     // Category words set by hand are named dishes of their kind (Q6: "Rice, Sambar, Sabji").
     const named = given ? (await import("./update")).namedPlate(db, date, slot.name, given.map((x) => x.dish)) : [];
-    const dishes = given?.map((x, i) => ({ ...x, dish: named[i] ?? x.dish })).filter((x, i, all) => all.findIndex((y) => dishKey(y.dish) === dishKey(x.dish)) === i);
+    // A dish kept from the meal as it was stays whose it was (round 16: a swap posts the plate by name; someone's own curd rice
+    // came back as everyone's).
+    const whose = (dish: string) => { const was = had?.dishes.find((y) => dishKey(y.dish) === dishKey(dish)); return was?.for_people.length ? { for_people: was.for_people } : {}; };
+    const dishes = given?.map((x, i) => ({ ...whose(named[i] ?? x.dish), ...x, dish: named[i] ?? x.dish })).filter((x, i, all) => all.findIndex((y) => dishKey(y.dish) === dishKey(x.dish)) === i);
     if (skip && dishes?.length) refuse("a meal eaten out or ordered in has no dishes: send skip or dishes, not both");
     const attendance = ["people", "add_people", "remove_people"].some((k) => b[k] !== undefined);
     if (!attendance && guests === undefined && occasion === undefined && nda === undefined && skip === undefined && dishes === undefined)

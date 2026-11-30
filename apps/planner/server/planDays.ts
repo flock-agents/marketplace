@@ -76,7 +76,13 @@ export function withLunchSaid(h: Household, said: LunchSaid[]): Household {
 export function lunchSaid(sqlite: { query: (q: string) => { get: () => unknown } }): LunchSaid[] {
   try {
     const row = sqlite.query("SELECT setup_state FROM house ORDER BY created_at LIMIT 1").get() as { setup_state?: string | null } | null;
-    const state = row?.setup_state ? JSON.parse(row.setup_state) : null;
+    return lunchSaidIn(row?.setup_state ?? null);
+  } catch { return []; }
+}
+/** The weekday lunch said, from the house's setup state as saved. */
+export function lunchSaidIn(setupState: string | null): LunchSaid[] {
+  try {
+    const state = setupState ? JSON.parse(setupState) : null;
     const list = isObject(state) && Array.isArray(state.weekday_lunch) ? state.weekday_lunch : [];
     return list.flatMap((x: unknown): LunchSaid[] => isObject(x) && str(x.person) && (x.lunch === "away" || x.lunch === "carries" || x.lunch === "home")
       ? [{ person: str(x.person), lunch: x.lunch }] : []);

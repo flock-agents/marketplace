@@ -612,7 +612,11 @@ async function planWeek(deps: MakePlanDeps & { log: (line: string) => void }, in
     if (forOf(d, name).length) return [];
     const kd = kindOf(d.slot, name).kind, inst = insteadAt.get(slotDayKey(d.date, d.slot)) ?? [];
     if (!kd) return [];
-    return uniq(d.dishes.filter((x) => dishKey(x) !== dishKey(name) && forOf(d, x).length && same(kindOf(d.slot, x).kind ?? "", kd)).flatMap((x) => forOf(d, x))
+    // Their rice or bread takes the place of the family's (any staple: their chapati for the family's rice), any other dish of
+    // its own kind.
+    const staple = (k: string | null) => !!k && !!catalogKind(k)?.staple;
+    const stands = (x: string) => { const k = kindOf(d.slot, x).kind; return same(k ?? "", kd) || (staple(k) && staple(kd)); };
+    return uniq(d.dishes.filter((x) => dishKey(x) !== dishKey(name) && forOf(d, x).length && stands(x)).flatMap((x) => forOf(d, x))
       .filter((p) => !inst.some((i) => same(i, p))));
   };
   const dishOfNow = (d: PlanDay, name: string) => ({ name, new: placedAs.get(placedKey(d, name))?.new ?? false,
@@ -722,6 +726,19 @@ async function planWeek(deps: MakePlanDeps & { log: (line: string) => void }, in
         if (ok(c.dishes)) out.push({ ...c, why: `${alt}, quicker than ${name}`, aim: "ease" });
       }
     }
+    // ...a dish the family makes extra the meal before (their make-ahead, learned: the profile's leftovers) in place of one of
+    // its kind here, already made...
+    if (easeLow) {
+      const order = (x: PlanDay) => slots.find((y) => same(y.name, x.slot))?.order ?? 0;
+      const eaten = days.filter((x) => !x.skip && x.dishes.length).sort((a, b) => a.date.localeCompare(b.date) || order(a) - order(b));
+      const prev = eaten[eaten.indexOf(d) - 1];
+      for (const l of prev ? scoring.profile.leftovers.filter((x) => same(x.slot, prev.slot) && prev.dishes.some((n) => dishKey(n) === dishKey(x.dish))) : []) {
+        const kd = kindOf(prev.slot, l.dish).kind;
+        const here = kd ? d.dishes.find((n) => !isPinned(d, n) && !forOf(d, n).length && same(kindOf(d.slot, n).kind ?? "", kd) && dishKey(n) !== dishKey(l.dish)) : undefined;
+        const made = prev.dishes.find((n) => dishKey(n) === dishKey(l.dish))!;
+        if (here) { const c = swapped(d, here, made); if (ok(c.dishes)) out.push({ ...c, why: `${made} made extra at ${prev.slot.toLowerCase()} in place of ${here}`, aim: "ease" }); }
+      }
+    }
     // ...a side less.
     if (easeLow && d.dishes.length > 2)
       for (const name of d.dishes.filter((n) => !isPinned(d, n) && !forOf(d, n).length && catalogKind(kindOf(d.slot, n).kind ?? "")?.part === "side"))
@@ -766,6 +783,8 @@ async function planWeek(deps: MakePlanDeps & { log: (line: string) => void }, in
     if (!now) return null;
     const hard = now.gates.filter((g) => !g.ok && isHardGate(g));
     if (!hard.length && !belowEase(now)) return null;
+    // A meal of a dish the family named for it (their Monday undhiyu) is never planned anew for its cooking alone: theirs, kept.
+    if (!hard.length && d.dishes.some((n) => isPinned(d, n) && !forOf(d, n).length)) return null;
     if (wholeNamed(d) && hard.every((g) => g.gate === "full_plate") && !belowEase(now)) return null;
     const ownDishes = d.dishes.filter((n) => forOf(d, n).length);
     const familyDishes = d.dishes.filter((n) => !forOf(d, n).length);
@@ -1020,9 +1039,12 @@ async function planWeek(deps: MakePlanDeps & { log: (line: string) => void }, in
   // The situations asked about now: kept on the household's profile, never asked again; their answer is learned there.
   const easeAskedNow = easeAsked.filter((x) => question?.includes(x.text));
   recordSituations(db, deps.emit, easeAskedNow.map((x) => x.sit), "app");
-  recordLoop(db, { from, to: lastDay, today, loops, asked: easeAskedNow.map((x) => slotDayKey(x.p.day.date, x.p.day.slot)), noted: [...easeNotes.keys()],
+  // Asked now: the meals the plan's question is about; said: those noted on their line, and those named as asked about next.
+  const askedNow = gaps.filter((g) => question?.includes(g.ask)).map((g) => g.id.replace(/^meal:/, ""));
+  const saidNext = toAsk.filter((p) => !askedNow.includes(slotDayKey(p.day.date, p.day.slot)) && unmet.some((u) => u.includes(`${weekdayLong(p.day.date)} ${p.day.slot.toLowerCase()}`)));
+  recordLoop(db, { from, to: lastDay, today, loops, asked: askedNow, noted: [...easeNotes.keys(), ...saidNext.map((p) => slotDayKey(p.day.date, p.day.slot))],
     meals: toPlan.filter((d) => !emptyAddon(d) && finalScores.has(slotDayKey(d.date, d.slot))).map((d) => { const x = finalScores.get(slotDayKey(d.date, d.slot))!;
-      return { date: d.date, slot: d.slot, overall: x.overall, ease: x.scores.ease, easeBar: x.easeBar, hardFailed: x.gates.filter((g) => !g.ok && isHardGate(g)).map((g) => g.gate) }; }) });
+      return { date: d.date, slot: d.slot, overall: x.overall, ease: x.scores.ease, easeBar: x.easeBar, hardFailed: x.gates.filter((g) => !g.ok && isHardGate(g)).map((g) => g.gate), reasons: x.reasons }; }) });
   // One entry a placement, with its day and meal (the message names the weekday).
   const newNamed = filled.placed.filter((p) => toPlan.some((d) => d.date === p.date && same(d.slot, p.slot) && d.dishes.some((x) => dishKey(x) === dishKey(p.dish))))
     .map((p) => ({ name: p.dish, dish: p.dish, date: p.date, slot: p.slot, like: p.like }));
@@ -1102,7 +1124,7 @@ export function changedMeals(before: SlotDay[], after: SlotDay[]): Set<string> {
  *  final score, Ease bar, hard gates failed, and whether it was asked about or noted. Memory only, the last few runs per
  *  household. */
 export type RunLoop = { from: string; to: string; today: string; loops: LoopLog[]; asked: string[]; noted: string[];
-  meals: { date: string; slot: string; overall: number; ease: number; easeBar: number; hardFailed: string[] }[] };
+  meals: { date: string; slot: string; overall: number; ease: number; easeBar: number; hardFailed: string[]; reasons: string[] }[] };
 const runLoops = new WeakMap<object, RunLoop[]>();
 const LOOPS_KEPT = 20;
 function recordLoop(db: Db, r: RunLoop): void { const xs = runLoops.get(db as object) ?? []; xs.push(r); runLoops.set(db as object, xs.slice(-LOOPS_KEPT)); }
