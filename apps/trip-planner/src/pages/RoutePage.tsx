@@ -150,6 +150,7 @@ export function RoutePage() {
           ? <FindingMore askedAt={data.asks![askKey.more(row.id)]} onDone={refetch} />
           : <div className="tp-more-row">
               {data.asks?.[askKey.nomore(row.id)] ? <span className="tp-detail">No more found.</span> : null}
+              {row.type === "stop" ? <Button size="sm" variant="soft" icon="columns-3" onClick={() => { location.hash = "#/compare"; }}>Compare side by side</Button> : null}
               <AskButton action="more" size="sm" variant="ghost" ask={find}>Find more</AskButton>
             </div>) : null}
         {ask ? <AskRow text={ask.text} button={ask.button} action={isLeg ? "find" : "stays"} onAsk={find} /> : null}

@@ -56,6 +56,8 @@ export const candidates = sqliteTable("candidates", {
   offers: text("offers"),                               // JSON Offer[]
   photos: text("photos"),                               // JSON string[] of https links (≤12); older rows may hold {url, room} objects
   recent_reviews: text("recent_reviews"),               // JSON {text, date}[]
+  room: text("room"),                                   // the room the listing page offers (stay-details job), e.g. "Deluxe cottage, 1 king bed"
+  highlights: text("highlights"),                       // JSON string[]: what the listing page lists (pool, breakfast, kid-friendly…)
   trip: text("trip"),                                   // JSON flight/train detail
   cancellation: text("cancellation"),
   state: text("state").notNull().default("new"),        // new | dropped | finalist | shown | shortlisted | rejected

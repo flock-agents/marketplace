@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.10.0
+
+The Compare stays page, first built by the Flock Assistant in one trip copy (Wayanad, 2026-11-30) and brought into the template.
+
+- **Compare stays.** A page of every stay option side by side: a photo gallery, the site it is on with a link to view it there, rating and review count, price a night and the total, cancellation, what the listing offers, and recent guest reviews. Cards or a table; sorted by best fit, price or rating. "Compare side by side" on a stop opens it.
+- **The listings are read for it.** "Get photos & reviews" wakes the agent's new `stay-details` job, which opens each listing and sends back room photos, the rating, reviews, the room and its highlights with `add_stay_details`.
+- **A Booking.com photo is saved as the page gives it.** Its address loads only with its signature (`?k=…`), which is for that size. The job said "the full-size image links", so the agent changed the size and dropped the signature: 40 of 60 photos never loaded. The job now asks for each address exactly as the page gives it; an address that will not load is left out (and the agent is told), one saved earlier is not shown, and a photo that fails on the page is dropped from its stay.
+- **Ratings are compared within a site.** Airbnb's guests rate near 4.9 of 5 and Booking.com's near 8.5 of 10, so sorting by rating put every Airbnb stay first. The Rating sort now keeps each site's stays together, best first, and "Top rated" names the site ("Top rated on Booking.com").
+
 ## 0.9.4
 
 From live run 6.
