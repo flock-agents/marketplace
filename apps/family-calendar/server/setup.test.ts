@@ -104,7 +104,11 @@ describe("status: one question at a time", () => {
       "ONE routine", "every day at 4 pm", "\"0 16 * * *\"", "family's time zone", "family group", "my chat with them",
       "what's new from school", "homework with the day each is due", "NOTHING_NEW",
       // Owner round 5: what is due or happens tomorrow goes first.
-      "first, anything due or happening tomorrow"]) expect(s.focus, w).toContain(w);
+      "first, anything due or happening tomorrow",
+      // Owner round 8: attachments are always read, never left as file names.
+      "Attachments are read every time", "downloads it", "download step", "downloads folder", "pdftotext", ".pptx or .docx by unzipping it",
+      "an image by looking at it", "from what the file says, not only its title", "never has to ask", "keeps the item's ref",
+      "what the files said (today's diary, the dates in a monthly log)"]) expect(s.focus, w).toContain(w);
     expect(s.focus).not.toContain("twice a day");
     expect(s.focus).not.toContain("never messages the family");
     expect(s.focus).toContain("setup_answered { item: \"school_app\" }");
