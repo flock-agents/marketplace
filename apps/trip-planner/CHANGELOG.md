@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.8.8
+
+- **The trip-setup skill holds how a trip is filled** (Butler 1.12.0 moved these mechanics out of its SOUL). New sections:
+  - **Filling the trip from a calendar offer:** `trip_offer_events`; `set_trip_name` with `auto`; `set_route` from home to where the way home arrives, a night train's night counting to the stop, and every booking's travellers; `set_brief`; then one `add_booking` per booking with its `ref`, `changed_at`, arrival day and travellers.
+  - **Names and ages:** what comes from household facts against what comes from memory, and `household_fact` for ages.
+  - **Another destination:** `replace: true` for a correction, or a new copy filled as known for a second plan.
+
 ## 0.8.7
 
 - **A must-do's point is believed only near the trip** (live run 3 on 35871: the must-do "beach visit" was placed with "About 15432 km from Varkala: allow around 386 hours each way by road").

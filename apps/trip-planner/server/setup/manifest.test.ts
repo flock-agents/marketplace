@@ -62,6 +62,38 @@ describe("a new trip is its own copy, made by Butler (spec §7.1)", () => {
 
 describe("the trip-setup skill", () => {
   const skill = readFileSync(join(root, "skills", "trip-setup", "instructions.md"), "utf8");
+  // Butler 1.12.0 moved the trip's field mechanics out of its SOUL: the trip-setup skill now holds how the agent fills the trip.
+  describe("filling the trip from a calendar offer (moved from Butler's SOUL, 1.12.0)", () => {
+    it("reads trip_offer_events, names the trip with set_trip_name (auto for a name made from place and month)", () => {
+      expect(skill).toContain("`trip_offer_events` with the `offer_id`");
+      expect(skill).toContain("`set_trip_name` with the same name, and `auto: true` when you made it from the trip's place and month");
+      expect(skill).toContain("leave `auto` out for a name the family chose");
+    });
+    it("set_route: home to home, ending where the way home arrives, never a stop; a night train's night counts to the stop; everyone any booking names", () => {
+      expect(skill).toContain("start = the family's home city, end = home, where the way home arrives");
+      expect(skill).toContain("never a stop of its own");
+      expect(skill).toContain("a night train's night counts to the stop");
+      expect(skill).toContain("`travellers`: everyone any of the trip's bookings names");
+      expect(skill).toContain("never one booking's list");
+    });
+    it("add_booking per booking, none cancelled: ref from the event's sources, changed_at the event's own, arrival day alone with no time", () => {
+      expect(skill).toContain("one `add_booking` per booking (never one whose event is cancelled");
+      expect(skill).toContain("its `ref` is the booking reference (the PNR, or a hotel's confirmation number) from the event's `sources[].match`, never the email's Message-ID or a flight or train number");
+      expect(skill).toContain("its `changed_at` is the event's own `changed_at`");
+      expect(skill).toContain("with no end_time, `arrive_on` the arrival day alone (YYYY-MM-DD), never a made-up time");
+      expect(skill).toContain("each `add_booking`'s `travellers` are the names its own event lists");
+      expect(skill).toContain("source `email`");
+    });
+    it("names and ages: household facts without known, memory only with known; ages kept with household_fact once who is confirmed", () => {
+      expect(skill).toContain("from the household facts are saved without `known`");
+      expect(skill).toContain("A name or age found only in your memory is saved with `known`");
+      expect(skill).toContain('`household_fact` set (for example `children-ages`: "Agastya, 6 (Nov 2026)")');
+    });
+    it("another destination: a correction is set_brief with replace: true, then set_route; a second plan is a new copy filled as known", () => {
+      expect(skill).toContain("`set_brief` with the new place and `replace: true`, then `set_route`; never a second app");
+      expect(skill).toContain('`member_choose_help { app: "trip-planner", new_copy: true, name }`, filled from your memory, the household facts and the first plan as `known`');
+    });
+  });
   it("reads status again after saving what it knows, so a booked journey asks no from (Task 6 sim)", () => {
     // Live: Hyderabad (flight and train booked) was asked "Where will you leave from…?": the turn's focus was read
     // before the bookings went in.
