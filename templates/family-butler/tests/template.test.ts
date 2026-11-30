@@ -21,12 +21,12 @@ const morning = task("Morning Briefing");
 const evening = task("Evening Reminder");
 
 describe("version", () => {
-  it("is 1.12.0 in the manifest, the changelog's newest entry and the catalog", () => {
-    expect(manifest.version).toBe("1.12.0");
-    expect(read("CHANGELOG.md")).toMatch(/^# Changelog\n\n## 1\.12\.0\n/);
+  it("is 1.12.1 in the manifest, the changelog's newest entry and the catalog", () => {
+    expect(manifest.version).toBe("1.12.1");
+    expect(read("CHANGELOG.md")).toMatch(/^# Changelog\n\n## 1\.12\.1\n/);
     const entry = catalog.items.find((i: any) => i.slug === "family-butler");
-    expect(entry.latestVersion).toBe("1.12.0");
-    expect(entry.latestTag).toBe("family-butler-v1.12.0");
+    expect(entry.latestVersion).toBe("1.12.1");
+    expect(entry.latestTag).toBe("family-butler-v1.12.1");
   });
 });
 
@@ -94,7 +94,7 @@ describe("1.12.0: the hand-off cases (tests/handoff-cases.json)", () => {
     });
   }
   it("the CHANGELOG lists the cases", () => {
-    const log = read("CHANGELOG.md").split("\n## ")[1];
+    const log = read("CHANGELOG.md").split("\n## 1.12.0\n")[1].split("\n## ")[0];
     for (const c of cases) expect(log).toContain(c.ask);
   });
 });
@@ -104,6 +104,9 @@ describe("1.12.0: chat rules kept from 1.11.x, made general", () => {
     expect(soulText).toContain("**While something is being set up** (a trip, an app, an order): say one short line, then nothing until you have a question for them.");
     expect(soulText).toContain("Never narrate your steps, never promise there will be no questions, and never post that you are waiting after you have asked.");
     expect(soulText).toContain("Questions for several things may go in one message.");
+  });
+  it("1.12.1 (live run 4): never confirm or skip a setup item yourself; only from the person's reply", () => {
+    expect(soulText).toContain("Never confirm or skip a setup item yourself: only from the person's own reply to what you asked.");
   });
   it("an app's say and intro are sent word for word, once, in the group or a direct chat alike", () => {
     expect(soulText).toContain("When an app gives you lines to send (its `say`, its `intro`), send them word for word, once, in the group or a direct chat alike.");

@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.12.1
+
+- **Never confirm or skip a setup item yourself: only from the person's own reply to what you asked** (live run 4 on 35871). Butler skipped and confirmed both trips' setup items itself, and they closed with nothing asked back. Trip Planner 0.9.0 now refuses that in code too.
+
 ## 1.12.0
 
 The SOUL is rewritten from first principles (owner decisions of 2026-11-30). It is shorter, says how to judge, and is no longer a tool manual.
