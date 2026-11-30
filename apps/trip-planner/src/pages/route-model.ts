@@ -26,11 +26,14 @@ export interface ViewOption {
   rating?: number | null; photo?: string | null; area?: string | null; for_dates: string | null; stale: boolean; chips?: string[]; chip_kinds?: ("nights" | "clash" | "warning")[];
 }
 
+/** A stop where the family stays with family or friends (its stay skipped, live 35871): nothing to choose or book. */
+const ownStay = (r: ViewRow) => r.type === "stop" && (r.mode as string | null) === "own";
+
 /** Where the page opens, and the one row that reads amber: the first leg still to choose, else the first stay still to choose
  *  (a stay never waits on its legs, task 18). A row waiting on the agent
  *  (searching, no answer) is not the person's next decision. */
 export function firstOpen(rows: ViewRow[]): string | null {
-  const open = (r: ViewRow) => r.status === "todo" || r.status === "options";
+  const open = (r: ViewRow) => (r.status === "todo" || r.status === "options") && !ownStay(r);
   return (rows.find((r) => r.type === "leg" && open(r)) ?? rows.find((r) => r.type === "stop" && open(r)))?.id ?? null;
 }
 
@@ -42,6 +45,7 @@ export function firstOpen(rows: ViewRow[]): string | null {
  */
 export function statusWord(row: ViewRow, next: string | null = null): { status: RouteStatus; text?: string } {
   const isNext = row.id === next;
+  if (ownStay(row)) return { status: "later", text: "staying with family" };
   switch (row.status) {
     case "todo": case "options":
       if (row.type === "stop") return { status: isNext ? "todo" : "later", text: "stay to choose" };
@@ -174,7 +178,7 @@ export const clashChipCount = (o: Pick<ViewOption, "chip_kinds">): number => (o.
 // ---- The route as the approved timeline of cards (Main.dc.html) ----
 
 /** The one plain coloured word at a card's right. */
-export type StatusWord = "to choose" | "stay to choose" | "to book" | "booked" | "later" | "searching";
+export type StatusWord = "to choose" | "stay to choose" | "to book" | "booked" | "later" | "searching" | "staying with family";
 /** One option under an open card: same shape as a card, its price apart (at the right, over its button), and its one action. */
 /** A train class's chip on its card (owner, live 35895): "3A · WL 58", coloured by its status. */
 export type SeatChip = { class: string; label: string; tone: "ok" | "rac" | "wl" | "closed" | "unknown"; fare?: string };
@@ -491,6 +495,7 @@ const sellerCards = (o: ViewOption, currency = "INR"): OptionCard[] => {
 /** A row's status word on its card: only the next decision reads "to choose" (amber; "stay to choose" for a stay); every other
  *  open row the same words in grey (task 18: "later" read as blocked, and nothing is); a clash reads "to choose" in its own tone. */
 function cardStatus(row: ViewRow, next: string | null): { status?: StatusWord; tone?: "risk" | "ok" | "muted" } {
+  if (ownStay(row)) return { status: "staying with family", tone: "muted" };
   switch (row.status) {
     case "todo": case "options": {
       const word: StatusWord = row.type === "stop" ? "stay to choose" : "to choose";

@@ -4,7 +4,7 @@
   "usage": "template",
   "icon": "icon.svg",
   "description": "One trip, planned as a route: places and the ways between them, stays and things to do day by day, with the bookings behind them. Opens with a Europe route as a sample: give samples for any other trip.",
-  "version": "0.8.3",
+  "version": "0.8.4",
   "minFlockVersion": "0.25.0-beta.10",
   "type": "fullstack",
   "access": "private",

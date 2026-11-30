@@ -8,7 +8,7 @@ import type { Kit } from "@flock/app-kit";
 import { activities } from "../search/schema";
 import { kmBetween, type Point } from "../search/travel";
 import type { RouteRow } from "../route/types";
-import { activityRows, itemsOn, otherDaysOf, routeRowsOf, stopData, type ActivityRow } from "./data";
+import { activityRows, itemsOn, routeRowsOf, stopData, type ActivityRow, type StopData } from "./data";
 import { bestWindow, ceil5, placements, type BestTime } from "./place";
 import { fromMin, toMin } from "./time";
 import { travelLine } from "./lines";
@@ -55,19 +55,47 @@ export function shownUnder(rows: RouteRow[], points: Map<string, Point>, a: Idea
   return near?.id ?? stops[0]?.id ?? null;
 }
 
+/** Time kept clear around the travel on a stop's arrival and leaving days (to reach the stay and settle; to get to the station
+ *  or airport): nothing is placed within it. */
+export const TRAVEL_BUFFER_MIN = 120;
+
+/** A stop's arrival and leaving days whose travel time is known, each with a blocker for the time that is not free (live 35871:
+ *  Hyderabad's one night had no full day, so no idea was ever placed). A day whose leg has no time is left out, as before. */
+function travelDays(stop: StopData): Map<string, ActivityRow> {
+  const out = new Map<string, ActivityRow>();
+  const i = stop.rows.findIndex((r) => r.id === stop.stop.id);
+  const before = stop.rows.slice(0, i).reverse().find((r) => r.type === "leg");
+  const after = stop.rows.slice(i + 1).find((r) => r.type === "leg");
+  const first = stop.days[0], last = stop.days[stop.days.length - 1];
+  if (stop.days.length < 2) return out;
+  const timeOf = (iso: string | null | undefined, day: string) => (iso && iso.length > 10 && iso.slice(0, 10) === day ? toMin(iso.slice(11, 16)) : null);
+  const block = (id: string, start: number, end: number): ActivityRow => ({ id, name: id === "arrive" ? "Arriving" : "Leaving", status: "kept", start: fromMin(start), end: fromMin(end) } as ActivityRow);
+  const arrive = timeOf(before?.arrive_at, first);
+  if (arrive != null) out.set(first, block("arrive", 0, Math.min(arrive + TRAVEL_BUFFER_MIN, 23 * 60 + 59)));
+  const leave = timeOf(after?.depart_at, last);
+  if (leave != null) out.set(last, block("leave", Math.max(leave - TRAVEL_BUFFER_MIN, 0), 23 * 60 + 59));
+  return out;
+}
+
 /** The first free place the placement code gives in the stop's days, trying the emptiest day first (so several ideas spread
- *  over the stay instead of filling one day), or null. `onList` is what is on the days already. */
+ *  over the stay instead of filling one day), or null. `onList` is what is on the days already. The stop's full days come
+ *  first; then its arrival and leaving days, in their free time only, when the travel's times are known. */
 export function firstPlace(kit: Pick<Kit, "db">, a: ActivityRow, stopId: string, onList: ActivityRow[]): { day: string; start: string; end: string } | null {
   const stop = stopData(kit, stopId);
   if (!stop) return null;
   const stay = stop.stay?.lat != null && stop.stay.lng != null ? { lat: stop.stay.lat, lng: stop.stay.lng } : null;
-  // Only the stop's full days: the placement code does not know arrival and departure times, so on a travel day it could
-  // put an idea before the arrival or across check-out. The person can still add one to a travel day themselves.
+  // The full days need no times; a travel day only with its travel time known (the placement code would otherwise put an idea
+  // before the arrival or across check-out).
   const full = stop.days.slice(1, -1);
-  const order = [...full].sort((a, b) => itemsOn(onList, a).length - itemsOn(onList, b).length || a.localeCompare(b));
+  const travel = travelDays(stop);
+  const busy = (d: string) => itemsOn(onList, d).length;
+  const order = [...[...full].sort((x, y) => busy(x) - busy(y) || x.localeCompare(y)), ...[...travel.keys()].sort((x, y) => busy(x) - busy(y) || x.localeCompare(y))];
+  const allowed = new Set(order);
+  const itemsFor = (d: string) => { const b = travel.get(d); return b ? [...itemsOn(onList, d), b] : itemsOn(onList, d); };
   for (const d of order) {
-    const first = placements(a, d, null, itemsOn(onList, d), stay, otherDaysOf(onList, full, d))[0];
-    if (first && !first.replaces && full.includes(first.day ?? d)) return { day: first.day ?? d, start: first.start, end: first.end };
+    const others = order.filter((x) => x !== d).map((x) => ({ day: x, items: itemsFor(x) }));
+    const first = placements(a, d, null, itemsFor(d), stay, others)[0];
+    if (first && !first.replaces && allowed.has(first.day ?? d)) return { day: first.day ?? d, start: first.start, end: first.end };
   }
   return null;
 }

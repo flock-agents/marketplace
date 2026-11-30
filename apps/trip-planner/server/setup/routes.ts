@@ -4,7 +4,7 @@ import type { Hono } from "hono";
 import type { Kit } from "@flock/app-kit";
 import type { Route } from "../search/ops";
 import { setupStatus } from "./status";
-import { confirmKeys, skipKey } from "./items";
+import { confirmKeys, skipKey, syncOwnStays } from "./items";
 import { who } from "../route/routes";
 import { applySetup, type SetupModel } from "./apply";
 import { tripTitleOf } from "../trip-name";
@@ -64,14 +64,14 @@ export function setupRoutes(hono: Hono<any>, kit: Kit, deps: SetupDeps = {}) {
     const was = wasDone();
     const w = who((n) => c.req.header(n)).by;
     const res = confirmKeys(kit, (await readJson(c)).keys, w);
-    if (res.ok) closed(was, w);
+    if (res.ok) { syncOwnStays(kit, w); closed(was, w); }
     return c.json(res, res.ok ? 200 : 400);
   });
   hono.post("/api/setup/skip", async (c) => {
     const was = wasDone();
     const w = who((n) => c.req.header(n)).by;
     const res = skipKey(kit, (await readJson(c)).key, w);
-    if (res.ok) closed(was, w);
+    if (res.ok) { syncOwnStays(kit, w); closed(was, w); }
     return c.json(res, res.ok ? 200 : 400);
   });
   // apply_setup { transcript }: the setup chat read for answers not saved yet; the person's own words, so confirmed.
@@ -81,7 +81,7 @@ export function setupRoutes(hono: Hono<any>, kit: Kit, deps: SetupDeps = {}) {
     const today = (deps.now ?? (() => new Date()))().toISOString().slice(0, 10);
     const was = wasDone();
     const res = await applySetup(hono, kit, deps.model, await readJson(c), headers, today);
-    if (res.ok) closed(was, who((n) => c.req.header(n)).by);
+    if (res.ok) { syncOwnStays(kit, who((n) => c.req.header(n)).by); closed(was, who((n) => c.req.header(n)).by); }
     return c.json(res, res.ok ? 200 : 400);
   });
 }

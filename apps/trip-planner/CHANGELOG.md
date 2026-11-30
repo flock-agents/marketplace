@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.8.4
+
+- **A stay skipped is a stay with family: it is never searched** (live 35871: the family were staying at their brother's in Hyderabad, and the stay item was skipped. Even so, the setup's end searched stays, and the stop read "stay to choose" with five hotel cards).
+  - While the setup's stay item is skipped, every stop with no booking is marked as staying with family or friends. It gets no stay search and no stay options, it is never the next decision, and it reads "staying with family".
+  - A trip with its legs booked and its stays skipped closes as all booked.
+  - Answering the stay again (`set_brief` with kinds or a budget) makes those stops searchable again.
+  - A copy searched before this version loses its stay options once, at start.
+  - The trip-setup skill says it: staying with family or friends is `setup_skip { key: "stay" }`.
+- **A short stop's ideas go on its travel days** (live 35871: Hyderabad, one night from 4 Dec 15:00 to 5 Dec 21:05, had no full day, so all six ideas sat under "Ideas not placed yet").
+  - Ideas now go into the free time of the arrival and leaving days: from 2 hours after the arrival, and up to 2 hours before the departure.
+  - A stop's full days are filled first. Must-dos are still placed before the app's suggestions.
+  - A travel day whose leg has no time is left out, as before.
+
 ## 0.8.3
 
 - **The dashboard's intro goes in the family group too** (owner's rule changed; Flock 7a15ad144 sends a group's app link absolute and unsigned, and opening it signs in with WhatsApp or reuses a session). The closing save's instructions now say: send `say`, then `intro`, word for word, in the group or a DM alike, and the intro once. "never in the family group" is gone from the instructions and the trip-setup skill.

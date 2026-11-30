@@ -15,9 +15,10 @@ type Span = { from: string; to: string };
 const HOLDING = ["done", "booking", "clash"];
 /** The row holds a booking, or one is being bought for it. */
 export const holdsBooking = (r: { booking_id?: string | null; status: string }) => !!r.booking_id || HOLDING.includes(r.status);
-/** Nothing to book for the row: it holds a booking, or it is a leg the family drives themselves. */
+/** Nothing to book for the row: it holds a booking, it is a leg the family drives themselves, or a stop where they stay with
+ *  family or friends (mode "own": the setup's stay item skipped, live 35871). */
 export const nothingToBook = (r: { booking_id?: string | null; status: string; type?: string; mode?: string | null }) =>
-  holdsBooking(r) || (r.type === "leg" && r.mode === "drive");
+  holdsBooking(r) || (r.type === "leg" && r.mode === "drive") || (r.type === "stop" && r.mode === "own");
 
 const day = (iso: string) => iso.slice(0, 10);
 const parseHeld = (s: string | null | undefined): Span | null => {

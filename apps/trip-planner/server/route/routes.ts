@@ -29,7 +29,7 @@ import { sellerSite, siteOfUrl } from "../search/sdk-adapter";
 import { bookingJourneys } from "./link";
 import { pushAfterChange, type PushDeps } from "../calendar-push";
 import { ANSWER_DEADLINE_MIN } from "./deadline";
-import { keysOf, markSaved, parseKnown, setPendingDates } from "../setup/items";
+import { keysOf, markSaved, parseKnown, setPendingDates, syncOwnStays } from "../setup/items";
 
 /** What the route's row buttons are given: each optional so a test (or an older Flock) can leave it out. */
 export interface RouteDeps {
@@ -647,7 +647,7 @@ export function routeRoutes(hono: Hono<any>, kit: Kit, deps: RouteDeps = {}) {
     const kids = Array.isArray(b.children_ages) ? b.children_ages : [];
     const r = setRoute(kit, { start: { place: b.from_place, date: b.start_date }, stops: [{ place: b.place, nights }], end: { place: b.from_place, date: b.end_date },
       ...(b.adults ? { travellers: { adults: b.adults, children_ages: kids } } : {}) }, "agent", by ?? "app");
-    if (r.ok) { driveLegs(kit); await pushAfterChange(kit, deps.push); }
+    if (r.ok) { driveLegs(kit); syncOwnStays(kit, by ?? "app"); await pushAfterChange(kit, deps.push); }
   };
   const afterSetupSave: Finder["afterSetupSave"] = (wasDone, by) => {
     if (wasDone || !setupStatus(kit).done || setupFind()) return;
@@ -916,6 +916,7 @@ export function routeRoutes(hono: Hono<any>, kit: Kit, deps: RouteDeps = {}) {
       setPendingDates(kit, null);
       // The setup items this route fills: where (its stops), when (its dates), who (travellers, when sent).
       markSaved(kit, keysOf({ stops: route.stops, start: route.start, travellers: route.travellers }), known.keys, w.by);
+      syncOwnStays(kit, w.by);
       // A name made from the trip's old place and month follows the route's (live 35895).
       renameForChange(kit, partsBefore, nameParts(kit, readBrief(kit), tripRoute(kit)));
       await pushAfterChange(kit, deps.push);

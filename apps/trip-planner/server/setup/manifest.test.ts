@@ -102,6 +102,9 @@ describe("the trip-setup skill", () => {
     expect(skill).not.toContain("add_candidates");
     expect(skill).not.toContain("act_now");
   });
+  it("(live 35871, Hyderabad) staying with family or friends is the stay skipped: no stay is searched", () => {
+    expect(skill).toContain("Staying with family or friends (\"we're at my brother's\"): `setup_skip { key: \"stay\" }`; no stay is searched or shown for a stop with no booking.");
+  });
   it("(live 35871) the trip's setup is never handed to another agent", () => {
     expect(skill).toContain("Never hand this setup to the Personal Assistant or any other agent");
   });

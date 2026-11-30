@@ -19,6 +19,7 @@ import { fillPhotos, photosSoon, revalidatePhotos } from "./photo-find";
 import { migrateOldCopy } from "./route/migrate";
 import { pushAfterChange, type FamilyPush, type PushDeps } from "./calendar-push";
 import { backfillActivityStops } from "./days/data";
+import { syncOwnStays } from "./setup/items";
 import { finishDueRuns } from "./search/gather";
 import * as schema from "./db/schema";
 import { seed } from "./db/seed";
@@ -31,6 +32,8 @@ const kit = await mountKit(flock, { schema, seed, settings: SETTINGS, privateTab
 migrateOldCopy(kit);
 // Things to do placed before each kept its stop get one where their day tells it (a travel day with no times stays as it was).
 try { backfillActivityStops(kit); } catch (e) { console.warn("[trip-planner] giving activities their stop failed:", (e as Error).message); }
+// A stop whose stay was skipped (staying with family or friends) but searched before 0.8.4 loses its stay options, once.
+try { syncOwnStays(kit); } catch (e) { console.warn("[trip-planner] marking stays with family failed:", (e as Error).message); }
 const geo = createGeocoder({ db: kit.db });
 // Booked legs, stays and tickets go to the family's calendar through Flock's gate (absent on an older Flock: they wait).
 const push: PushDeps = { family: (flock.platform as { family?: FamilyPush }).family, appId: flock.platform.appId };
