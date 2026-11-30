@@ -9,6 +9,7 @@ import { lunchSaidIn, readHousehold, withLunchSaid, type PlanDay } from "../plan
 import { asc } from "drizzle-orm";
 import { house } from "../db/schema";
 import { slotFacts, type Week } from "../planChecks";
+import { listDishFrequencies, withJudgedFrequency } from "../habits";
 import { listLibrary, listRules, listSlotDays, listSlots, slotHistory, type Slot, type SlotDay } from "../slotStore";
 import { scoreContext } from "./context";
 import { listDishWork } from "../blocks";
@@ -39,7 +40,7 @@ const plannedOf = (d: SlotDay): PlannedMeal => ({ day: planDayOf(d), dishes: d.d
 /** The plan from `from` to `to` (inclusive) as saved, scored. `household`: Flock's household facts (weekday patterns), when known. */
 export function scorePlan(db: Db, range: { from: string; to: string }, o: { household?: unknown; today?: string } = {}): PlanScore {
   useHouseholdCatalog(db);
-  const slots = listSlots(db), library = listLibrary(db), rules = listRules(db);
+  const slots = listSlots(db), library = withJudgedFrequency(listLibrary(db), listDishFrequencies(db)), rules = listRules(db);
   const saved = listSlotDays(db, { from: addDays(range.from, -LOOK_BACK), to: range.to }).filter((d) => !!d.date);
   const inRange = saved.filter((d) => d.date! >= range.from);
   const days = inRange.map(planDayOf);

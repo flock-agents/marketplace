@@ -1,5 +1,14 @@
 # Changelog
 
+## 4.6.2-exp.1
+
+- Experiment: every change to your plan now goes through one checked step before it is saved. A change you ask for changes
+  only the meals it is about, and every meal that changed is in the reply. Nothing is saved if a meal would break a food rule,
+  give someone the same dish twice, or be harder than usual without a note.
+- A small change to how a meal is plated no longer redoes other days' meals that still fit.
+- "Rajma chawal twice a week" said about a meal's plate now counts: the week has it about that often.
+- No dish twice in one day where the plan can change it; a dish someone can't have during a visit stays off their own plate too.
+
 ## 4.6.1-exp.4
 
 - Experiment: how often you have a dish ("rajma chawal twice a week") is understood from your words and the week is planned

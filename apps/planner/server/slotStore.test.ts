@@ -3,9 +3,9 @@
 // confirmed only, recent confirmed first, at most 6) and recent (any status, planned included).
 import { describe, it, expect } from "bun:test";
 import { boot } from "./testkit";
-import { addRule, commit, deleteSlotDays, getLibraryDish, getSlot, getSlotDay, listLibrary, listRules, listSlotDays, listSlots, looksLike, looksLikeRows,
-  newDishesPerWeek, recent, removeLibrary, removeRule, removeSlot, saveSlotDay, seedSlotDays, slotHistory, staples, updateLibraryByName, updateRule,
-  updateSlotDish, upsertLibrary, upsertSlot, type HistoryRow } from "./slotStore";
+import { addRule, commit, getLibraryDish, getSlot, getSlotDay, listLibrary, listRules, listSlotDays, listSlots, looksLike, looksLikeRows, newDishesPerWeek, recent, removeLibrary, removeRule, removeSlot, seedSlotDays, slotHistory, staples, updateLibraryByName, updateRule, upsertLibrary, upsertSlot, type HistoryRow } from "./slotStore";
+import { fixtureWrite } from "./route/savePoint";
+const { deleteSlotDays, saveSlotDay, updateSlotDish } = fixtureWrite;
 
 const row = (date: string | null, status: "planned" | "confirmed", dishes: string[], skip: "eaten_out" | null = null): HistoryRow =>
   ({ date, status, skip, dishes: dishes.map((dish) => ({ dish })) });

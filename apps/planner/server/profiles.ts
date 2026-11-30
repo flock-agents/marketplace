@@ -5,7 +5,7 @@
 // confirmed (something the Butler knew from memory is not, until the family says it).
 import { asc, eq, like, sql } from "drizzle-orm";
 import { cooks as cooks_t, house as house_t, library as library_t, people as people_t, plan_feedback as plan_feedback_t, profiles as profiles_t, rules as rules_t,
-  slot_days as slot_days_t, slot_dishes as slot_dishes_t, stays as stays_t } from "./db/schema";
+  stays as stays_t } from "./db/schema";
 import { ALLERGY_SEVERITIES, DIETS, FLOCK_LABELS, MANY_LABELS, DIET_FORBIDS, HEALTH, HEALTH_SHOULD, LIGHT_GOALS, NOTE_WORDS_MAX, PLATE_HINTS, PORTION_FORMS, SPICES, type AllergySeverity, type Diet, type SaidSource } from "./db/constants";
 import { CATALOG } from "./kinds";
 import { resolveTarget, resolveTargets, type RuleTarget } from "./targets";
@@ -13,6 +13,7 @@ import { addRule, listRules, listSlots, renameSlot, updateRule, upsertSlot, word
 import { WEEKDAYS, type Weekday } from "./dates";
 import type { Db } from "./family";
 import { ruleImpact } from "./ruleImpact";
+import { renamePersonInMeals } from "./route/savePoint";
 
 export type Said = { quote: string; said_by?: string | null; said_at: string; source: SaidSource; confirmed: boolean; history?: Omit<Said, "history">[] };
 export type Allergy = { tag: string; severity: AllergySeverity };
@@ -278,17 +279,7 @@ export function renamePerson(tx: Db, from: string, to: string, by: string, chang
     if (who || present) updateRule(tx, r.id, { ...(who ? { who: to_ } : {}), ...(present ? { when_present: swap(r.when_present!) } : {}) }, by, changes);
   }
   // The planned days and their dishes.
-  for (const d of tx.select().from(slot_days_t).all()) if (has(arr<string>(d.people))) {
-    tx.update(slot_days_t).set({ people: JSON.stringify(swap(arr<string>(d.people))), updated_at: now(), updated_by: by }).where(eq(slot_days_t.id, d.id)).run();
-    changes.push(["slot_days", d.id, "update", by]);
-  }
-  for (const x of tx.select().from(slot_dishes_t).all()) {
-    const notFor = arr<string>(x.not_for), forPeople = arr<string>(x.for_people), note = x.note && wordRe(old).test(x.note) ? inWords(x.note) : null;
-    if (!has(notFor) && !has(forPeople) && !note) continue;
-    tx.update(slot_dishes_t).set({ ...(has(notFor) ? { not_for: JSON.stringify(swap(notFor)) } : {}), ...(has(forPeople) ? { for_people: JSON.stringify(swap(forPeople)) } : {}),
-      ...(note ? { note } : {}), updated_at: now(), updated_by: by }).where(eq(slot_dishes_t.id, x.id)).run();
-    changes.push(["slot_dishes", x.id, "update", by]);
-  }
+  renamePersonInMeals(tx, swap, (xs) => has(xs), (note) => (wordRe(old).test(note) ? inWords(note) : null), by, changes);
   // Their stays, a cook of that name, what they said of dishes, the house's roles and setup state.
   for (const s of tx.select().from(stays_t).all()) if (has(arr<string>(s.who))) {
     tx.update(stays_t).set({ who: JSON.stringify(swap(arr<string>(s.who))), updated_at: now(), updated_by: by }).where(eq(stays_t.id, s.id)).run();

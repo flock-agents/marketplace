@@ -83,7 +83,9 @@ export function scoreMeal(m: MealView, p: ScoreProfile): MealScore {
   const reasons = [...gates.filter((g) => !g.ok).map((g) => `gate ${g.gate}: ${g.reason}`),
     ...household.reasons.map((r) => `household ${r}`), ...persons.flatMap((x) => x.reasons.map((r) => `person ${x.name} ${r}`)),
     ...variety.reasons.map((r) => `variety ${r}`), ...ease.reasons.map((r) => `ease ${r}`), ...(m.window.busy ? [`busy: ${m.window.reason}`] : [])];
-  return { date: m.date, slot: m.slot, gates, valid, scores: { ...scores, person: Object.fromEntries(persons.map((x) => [x.name, x.value])) }, weights, overall, reasons };
+  const sameDay = [...new Set([...(m.dishRepeats ?? []).filter((r) => r.days === 0).map((r) => r.name), ...(m.foodToday ?? [])])];
+  return { date: m.date, slot: m.slot, gates, valid, scores: { ...scores, person: Object.fromEntries(persons.map((x) => [x.name, x.value])) }, weights, overall, reasons,
+    ...(sameDay.length ? { sameDay } : {}) };
 }
 
 /** The plan's score: the mean of its meals' overall scores (an invalid meal counts 0). */

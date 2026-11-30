@@ -2,7 +2,9 @@
 // Fake model only; the families' own words where they matter, and other household shapes.
 import { describe, expect, it } from "bun:test";
 import { boot } from "./testkit";
-import { commit, listRules, listSlotDays, listSlots, saveSlotDay, upsertSlot } from "./slotStore";
+import { commit, listRules, listSlotDays, listSlots, upsertSlot } from "./slotStore";
+import { fixtureWrite } from "./route/savePoint";
+const { saveSlotDay } = fixtureWrite;
 import { migratePlates } from "./plates";
 import { savePerson, saveStay } from "./profiles";
 import { invariantGaps } from "./update";

@@ -33,8 +33,11 @@ import { FLEX_MIN, PERSON_MIN } from "./score/profile";
 import { applyHousehold, categoryName, dayWordsIn, personIn, quoted, quotedItems, recentOf, savedState, seedHome, storeAsks } from "./read";
 import { READ_SCHEMA, readSystem } from "./readPrompt";
 import { done, firstPlanFrom, readSnapshot, setupStatus, FIRST_PLAN_DAYS, mergeWho, type Missing } from "./setupStatus";
-import { commit, deleteSlotDays, getLibraryDish, getSlot, removeRule, listLibrary, listRules, listSlotDays, listSlots, upsertLibrary, type Change, type LibraryDish, type Rule, type SlotDay } from "./slotStore";
-import { catalogKind, isItemsPart, isKindPart, matchDish, PLANNER_READ_TAGS, suggestable, type MealTemplate, type TemplatePart } from "./kinds";
+import { savePlan } from "./route/savePoint";
+import { doublePlatesOf, hardBreaksOf } from "./route/checks";
+import { keyOf, scopeOf } from "./route/scope";
+import { commit, getLibraryDish, getSlot, removeRule, listLibrary, listRules, listSlotDays, listSlots, upsertLibrary, type Change, type LibraryDish, type Rule, type SlotDay, type SlotDishInput } from "./slotStore";
+import { catalogDishId, catalogKind, isItemsPart, isKindPart, matchDish, norm, PLANNER_READ_TAGS, suggestable, type MealTemplate, type TemplatePart } from "./kinds";
 import { dishKey } from "./dishText";
 import { changedMeals, houseCuisines, kitchenCooks } from "./makePlan";
 import { editQuestion } from "./editEffects";
@@ -42,14 +45,14 @@ import { windowBase } from "./score/window";
 import { says } from "./score/factors";
 import { PORTION_WORDS, syncAges, changedFields, checkProfile, getProfile, HOUSE, isHouseWord, listProfiles, listStays, rederive, renamePerson, savePerson, saveProfile, saveStay,
   stayDates, type DietProfile, type Said } from "./profiles";
-import { resolveTargets } from "./targets";
+import { foodWordsIn, resolveTargets } from "./targets";
 import { meaningOf, saysNoFood } from "./ruleScope";
 import { dataLog, ruleImpact } from "./ruleImpact";
 import { dishBreaksAt, replan, replannable, staleSlotDays, type ChangeDeps, type Replanned } from "./changes";
 import { replacedMeal, ruleHolds } from "./planDays";
 import { datesOf, holdsOn, kindAt, listExceptions } from "./exceptions";
 import { applyMealChanges, isMealChange, recordFeedback, replanDays, swappedPlate } from "./feedback";
-import { changeMessage, joinChanges, weekLink, type ChangeText } from "./messages";
+import { ALREADY_NOTE, changeMessage, joinChanges, weekLink, type ChangeText } from "./messages";
 import { askKey, asksOf, closeAsked, closeAsks, markAsked, markRead, openAsks, patchUpdateState, readKeys, recordAsks, updateState, type ChatLine, type Gap, type Held, type NewAsk, type UpdateState } from "./updateState";
 import { APP_NAMES, type SaidSource } from "./db/constants";
 import { STYLE_PROPS, STYLE_READ, styleChange, styleSaid } from "./score/feedback";
@@ -367,14 +370,22 @@ async function replanChanged(deps: UpdateDeps, today: string, was: Before): Prom
   const { db } = deps;
   const open = listSlotDays(db, { from: today }).filter((d) => !d.edited && d.status !== "confirmed");
   const newStays = listStays(db).filter((s) => !was.stays.has(s.id!));
-  const stayMeals = open.filter((d) => newStays.some((s) => stayDates(s).includes(d.date!) && (!s.meals?.length || s.meals.some((m) => same(m, d.slot)))));
+  // A new stay changes who is at the table at every meal of it, one the family set by hand too (its dishes kept, settled around:
+  // a visitor's hard rule beats a dish set before they came).
+  const stayMeals = listSlotDays(db, { from: today }).filter((d) => d.status !== "confirmed").filter((d) => newStays.some((s) => stayDates(s).includes(d.date!) && (!s.meals?.length || s.meals.some((m) => same(m, d.slot)))));
   const changedSlots = listSlots(db).filter((s) => { const now = new Set((s.templates ?? []).map((t) => JSON.stringify(t)));
     return (was.plates.get(s.name.toLowerCase()) ?? []).some((t) => !now.has(t)); }).map((s) => s.name);
   // A meal whose plates changed is planned again only where its plate is none of them now (A7: one plate said for lemon rice
   // re-planned every lunch, a good rice, sambar and thoran lunch among them).
   const kindOf = kindOfIn(listLibrary(db)), slotsNow = listSlots(db);
-  const fitsNow = (d: SlotDay) => (slotsNow.find((s) => same(s.name, d.slot))?.templates ?? []).some((t) => plateHolds(d.dishes.map((x) => x.dish), t, kindOf));
-  const slotMeals = open.filter((d) => changedSlots.some((s) => same(s, d.slot)) && !(d.dishes.length && fitsNow(d)));
+  // The family's plate only: someone's own dish beside it is no part of the meal's way (run exp15e: every breakfast with the
+  // elder's own dish read as off-plate and re-planned, unsaid).
+  const familyPlate = (d: SlotDay) => d.dishes.filter((x) => !x.for_people.length).map((x) => x.dish);
+  const holdsAny = (d: SlotDay, ts: MealTemplate[]) => ts.some((t) => (!t.days?.length || t.days.includes(weekdayOf(d.date!))) && plateHolds(familyPlate(d), t, kindOf));
+  const fitsNow = (d: SlotDay) => holdsAny(d, slotsNow.find((s) => same(s.name, d.slot))?.templates ?? []);
+  const fitsBefore = (d: SlotDay) => holdsAny(d, (was.plates.get(d.slot.toLowerCase()) ?? []).map((t) => JSON.parse(t) as MealTemplate));
+  // A meal the change took its way from: it fit a way before and fits none now. One that fit none before is not this pass's.
+  const slotMeals = open.filter((d) => changedSlots.some((s) => same(s, d.slot)) && (!familyPlate(d).length || (!fitsNow(d) && fitsBefore(d))));
   for (const d of open.filter((x) => changedSlots.some((s) => same(s, x.slot)) && !slotMeals.includes(x)))
     ruleImpact({ stage: "update", rule: "update.plateHolds", quote: `${d.date} ${d.slot}`, before: "planned again", after: "kept as it was", effect: "dropped" });
   // A meal that has plates only now (a school box first known after the plan, B2) is planned on the days already planned that it
@@ -405,11 +416,17 @@ async function replanChanged(deps: UpdateDeps, today: string, was: Before): Prom
   for (const t of kept) ruleImpact({ stage: "update", rule: "update.keptAsSent", quote: `${t.date} ${t.slot}`, before: "planned again", after: "kept as sent: still passes", effect: "dropped" });
   if (about.length || touched.length) ruleImpact({ stage: "update", rule: "update.replanWhy", quote: "", before: { fails: failsNow.map((t) => `${t.date} ${t.slot}`), stays: stayMeals.length, plates: slotMeals.map((d) => `${d.date} ${d.slot}`), rules: touched.filter(madeWrong).map((t) => `${t.date} ${t.slot}`) }, after: null, effect: "added" });
   const meals = [...about, ...touched.filter(madeWrong), ...newMeals].filter((t, i, all) => all.findIndex((x) => x.date === t.date && same(x.slot, t.slot)) === i);
-  return meals.length ? replan(deps.change, meals, { onlyChanged: true }) : null;
+  return meals.length ? replan(deps.change, meals, { scope: { kind: "rule", why: "what the family's words made wrong" }, onlyChanged: true, settle: true }) : null;
 }
 /** A re-plan's part of the answer: the meals planned again, the message and what it is made of, who it goes to, and why not. */
-const replanned = (a: UpdateAnswer, r: Replanned | null): UpdateAnswer => (r ? { ...a, meals: r.replanned, ...(r.message ? { message: r.message } : {}), ...(r.change ? { change: r.change } : {}),
-  ...(r.say ? { changed: [...a.changed, r.say] } : {}), ...(r.send_to ? { send_to: r.send_to } : {}) } : a);
+const replanned = (a: UpdateAnswer, r: Replanned | null): UpdateAnswer => {
+  if (!r) return a;
+  // Joined with what the answer already says (a plate set for a day): every change in one message.
+  const change = r.change ? joinChanges([...(a.change ? [a.change] : []), r.change]) : a.change;
+  const message = change ? changeMessage(change) : r.message ?? a.message;
+  return { ...a, meals: [...(a.meals ?? []), ...r.replanned], ...(message ? { message } : {}), ...(change ? { change } : {}),
+    ...(r.say ? { changed: [...a.changed, r.say] } : {}), ...(r.send_to ? { send_to: r.send_to } : {}) };
+};
 
 /** Update's own questions as kept (updateState.ts), each with its kind and a key naming what it is about. */
 export function updateAsk(text: string): NewAsk {
@@ -492,7 +509,7 @@ async function updateOnce(deps: UpdateDeps, b: Record<string, unknown>, by: stri
       open: status0.missing.map((m) => ({ id: m.id, ask: m.ask ?? m.what })), waiting: after ? held.map((x) => ({ id: x.id, ask: x.ask, lines: x.lines })) : [],
       recent: recentOf(st.chat ?? []), new: newLines,
       ...(after ? { planned: listSlotDays(db, { from: today, to: addDays(today, 13) }).filter((d) => d.dishes.length || d.skip).map((d) => ({ date: d.date, day: weekdayLong(d.date!), meal: d.slot,
-        ...(d.skip ? { skip: d.skip } : { dishes: d.dishes.map((x) => x.dish) }) })) } : {}) }) }, deps.readMs ?? READ_MS);
+        ...(d.skip ? { skip: d.skip } : mealForRead(d)) })) } : {}) }) }, deps.readMs ?? READ_MS);
   if (!r.ok) return notRead(`read: ${r.code}`);
   const j: Record<string, unknown> = isObject(r.json) ? r.json : {};
   // The read's answer as it came, one line per read (the planner log and data/read-log.jsonl): what a run is diagnosed from.
@@ -566,6 +583,17 @@ async function updateOnce(deps: UpdateDeps, b: Record<string, unknown>, by: stri
   const lines = (xs: string[]) => uniq(xs).filter((l) => !gone.includes(l));
   let answer: UpdateAnswer = { ok: true, saved: after ? [] : lines([...saving.saved, ...saving.home.saved, ...styleLines]), gaps: [], confirm,
     changed: after ? lines([...saving.changed, ...saving.home.changed, ...styleLines]) : [] };
+  // A plate asked for on one planned day ("rajma chawal on Friday lunch"): that day now, before the re-plan of what the words
+  // changed, so the re-plan scores and repairs around the family's own plate; said with it as one message.
+  // A plate for a meal the feedback of these same words already changed is left as the feedback set it (round 16: the update
+  // the Butler sends after a feedback turn set it again from its own read).
+  const fed = fedMeals(st), sameWords = (a: string, b: string) => !!a && !!b && (a.includes(b) || b.includes(a));
+  const dayPlates = saving.home.dayPlates.filter((x) => {
+    const k = `${x.date}|${x.meal.toLowerCase()}`, by = fed.find((m) => m.meal === k && family.some((l) => sameWords(plainWords(l.text), m.words)));
+    if (by) ruleImpact({ stage: "update", rule: "update.fedAlready", quote: x.quote, before: x.dishes, after: "kept as the feedback set it", effect: "dropped" });
+    return !by;
+  });
+  if (dayPlates.length) answer = await withDayPlates(deps, answer, dayPlates, today, headers);
   if (after) answer = replanned(answer, await replanChanged(deps, today, was));
   // A stay saved now is said as it is planned (R5: "I'll redo the week once they arrive" for a stay already planned): its days
   // the plan has are planned with them at the table, the rest come with the next weekly plan.
@@ -577,12 +605,10 @@ async function updateOnce(deps: UpdateDeps, b: Record<string, unknown>, by: stri
       : have.length === all.length ? `${who}'s stay is planned: every day of it has them at the table.`
       : `${who}'s stay is planned up to ${dateText(have[have.length - 1])}, them at the table; the rest comes with the next weekly plan.`);
   }
-  // A plate asked for on one planned day ("rajma chawal on Friday lunch"): that day now, said with the re-plan as one message.
-  if (saving.home.dayPlates.length) answer = await withDayPlates(deps, answer, saving.home.dayPlates, today, headers);
   // An exception said for planned days ("no tiffin tomorrow"): those days planned again with it.
   const exDays = (saving.home.exceptions ?? []).flatMap((e) => listSlotDays(db, { from: today }).filter((d) => replannable(d, today) && datesOf(e, d.date!, d.date!).length > 0).map((d) => ({ date: d.date!, slot: d.slot })));
   if (exDays.length) {
-    const r = await replan(deps.change, exDays);
+    const r = await replan(deps.change, exDays, { scope: { kind: "exception", why: "an exception said for planned days" } });
     if (r.message) answer = { ...answer, message: answer.message ? `${answer.message}\n\n${r.message}` : r.message };
   }
   // A correction of something saved ("she comes at 9, not 8"): the Butler says in a few words that it is changed.
@@ -598,7 +624,7 @@ async function updateOnce(deps: UpdateDeps, b: Record<string, unknown>, by: stri
   if (off.length) {
     patchUpdateState(db, h.id, (now) => ({ ...now, settled: [...(now.settled ?? []), ...off.map((g) => `${g.date}|${g.slot.toLowerCase()}`)].slice(-200) }), by);
     for (const g of off) ruleImpact({ stage: "update", rule: "invariant.replan", quote: `${g.date} ${g.slot}`, before: g.why, after: "planned again", effect: "changed" });
-    const r = await replan(deps.change, off.map(({ date, slot }) => ({ date, slot })), { onlyChanged: true });
+    const r = await replan(deps.change, off.map(({ date, slot }) => ({ date, slot })), { scope: { kind: "correction", why: "a planned day off what is expected of it" }, onlyChanged: true });
     // Said with the rest, never dropped (round 16: a change the family never heard of).
     const joined = r.change ? joinChanges([...(answer.change ? [answer.change] : []), r.change]) : null;
     if (joined) answer = { ...answer, change: joined, message: changeMessage(joined) };
@@ -654,6 +680,45 @@ export function spacedDate(db: Db, x: { date: string; meal: string; dishes: stri
   return free[0] ?? x.date;
 }
 
+/** A meal's dishes for everyone, and each person's own there (for_people). */
+const familyDishes = (d: Pick<SlotDay, "dishes">) => d.dishes.filter((x) => !x.for_people.length);
+const ownDishes = (d: Pick<SlotDay, "dishes">) => d.dishes.filter((x) => x.for_people.length > 0);
+/** Are two dish names one dish: the same name, or the same catalog dish ("Oats" and "Oats porridge"). */
+const sameDish = (a: string, b: string): boolean => dishKey(a) === dishKey(b) || (!!matchDish(a) && !!matchDish(b) && catalogDishId(a) === catalogDishId(b));
+/** A person's own dish at a meal that a word names (the read saw it beside the meal's dishes): that dish, else none. */
+export const ownNamed = (d: Pick<SlotDay, "dishes">, word: string) => ownDishes(d).find((x) => sameDish(x.dish, foodWord(word)));
+/** A planned meal as a read sees it: its dishes for everyone, and each person's own there apart. */
+export function mealForRead(d: SlotDay): { dishes: string[]; own?: Record<string, string[]> } {
+  const own: Record<string, string[]> = {};
+  for (const x of ownDishes(d)) { const who = x.for_people.join(" and "); own[who] = [...(own[who] ?? []), x.dish]; }
+  return { dishes: familyDishes(d).map((x) => x.dish), ...(Object.keys(own).length ? { own } : {}) };
+}
+/** A plate asked for a planned day as dishes to set: each word a named dish (namedDishOf; a dish with its rice, two), a person's
+ *  own dish there kept by its own name (it stays theirs: never also the family's), one dish of each rice or bread kind (round 16:
+ *  "Steamed rice, Rice"). */
+export function dayPlateDishes(db: Db, day: SlotDay, words: string[], cuisines: string[], quote = ""): string[] {
+  const kindOf = kindOfIn(listLibrary(db)), out: string[] = [];
+  // A dish the read put on the plate that is neither on the meal nor in their words, and is at another meal that day, is no
+  // part of what they asked (round 16: curd rice added to a lunch beside the same day's curd rice dinner).
+  const others = day.date ? listSlotDays(db, { from: day.date, to: day.date }).filter((d) => !same(d.slot, day.slot)).flatMap((d) => d.dishes.map((x) => x.dish)) : [];
+  const said = ` ${plainWords(quote)} `;
+  const unasked = (w: string) => !!quote && !day.dishes.some((y) => sameDish(y.dish, foodWord(w))) && !plainWords(foodWord(w)).split(" ").some((x) => said.includes(` ${x} `))
+    && others.some((o) => sameDish(o, foodWord(w)));
+  const stapleKind = (d: string) => { const k = kindOf(d).kind; return k && catalogKind(k)?.staple ? k.toLowerCase() : null; };
+  for (const w of words.flatMap(withStaple)) {
+    const own = ownNamed(day, w);
+    if (!own && unasked(w)) { ruleImpact({ stage: "update", rule: "update.dayPlateUnasked", quote, before: words, after: w, effect: "dropped" }); continue; }
+    const named = own?.dish ?? namedDishOf(db, day, w, cuisines, out) ?? cap(foodWord(w));
+    const k = own ? null : stapleKind(named);
+    if (out.some((d) => dishKey(d) === dishKey(named) || (!!k && stapleKind(d) === k && !ownNamed(day, d)))) {
+      if (k) ruleImpact({ stage: "update", rule: "update.oneStaple", quote: w, before: [...out, named], after: out, effect: "dropped" });
+      continue;
+    }
+    out.push(named);
+  }
+  return out;
+}
+
 async function withDayPlates(deps: UpdateDeps, a: UpdateAnswer, plates: { date: string; meal: string; dishes: string[]; quote: string }[], today: string, headers: Record<string, string>): Promise<UpdateAnswer> {
   const swapped: Swapped[] = [], notDone: string[] = [], cuisines = houseCuisines(deps.db), settled: ChangeText[] = [];
   for (const x0 of plates) {
@@ -661,14 +726,14 @@ async function withDayPlates(deps: UpdateDeps, a: UpdateAnswer, plates: { date: 
     // A meal they set before is theirs to set again ("that's it really": the plate they said); only one made is not changed.
     const day = x.date >= today ? listSlotDays(deps.db, { from: x.date, to: x.date }).find((d) => same(d.slot, x.meal) && d.status !== "confirmed") : undefined;
     if (!day) { notDone.push(`I couldn't change ${weekdayLong(x.date)} ${x.meal.toLowerCase()}: it is made or set already.`); continue; }
-    const dishes: string[] = [];
-    for (const w of x.dishes) { const named = namedDishOf(deps.db, day, w, cuisines, dishes) ?? cap(foodWord(w)); if (!dishes.some((d) => dishKey(d) === dishKey(named))) dishes.push(named); }
+    const dishes = dayPlateDishes(deps.db, day, x.dishes, cuisines, x.quote);
     // An add-on asked to be the family's own plate that day (U3: "he can just eat the chapati and dal like normal") is no
     // add-on that day: they eat the meal with everyone, never a copy of it.
     const slot = getSlot(deps.db, day.slot);
     const main = slot?.kind === "addon" && slot.addon_of ? listSlotDays(deps.db, { from: x.date, to: x.date }).find((d) => same(d.slot, slot.addon_of!)) : undefined;
     if (main && dishes.every((n) => main.dishes.some((m) => dishKey(m.dish) === dishKey(n)))) {
-      commit(deps.db, deps.emit, (tx, ch) => deleteSlotDays(tx, { from: x.date, to: x.date, slot: day.slot }, "app", ch));
+      const meal = { date: x.date, slot: day.slot };
+      commit(deps.db, deps.emit, (tx, ch) => savePlan(tx, { scope: scopeOf("meal", [meal], "an add-on eaten as the family's meal"), drop: [meal], said: new Set([keyOf(meal)]) }, "app", ch));
       ruleImpact({ stage: "update", rule: "update.addonAsMain", quote: x.quote, before: dishes, after: null, effect: "dropped" });
       swapped.push({ date: x.date, slot: day.slot, dishes: [{ name: `the family's ${main.slot.toLowerCase()}` }] as Swapped["dishes"] });
       continue;
@@ -740,15 +805,16 @@ export const FEEDBACK_SYSTEM = `An Indian family said something about their meal
 
 /** A swap's dishes as the read gave them: a list, or one dish. */
 const swapDishes = (to: unknown): string[] => (Array.isArray(to) ? strs(to) : str(to) ? [str(to)] : []).map((d) => d.charAt(0).toUpperCase() + d.slice(1));
-/** A meal changed to the dishes the family named. */
-type Swapped = { date: string; slot: string; dishes: { name: string; note: string | null }[] };
+/** A meal changed to the dishes the family named (`note`: said beside it, "already like this" for one asked as it is). */
+type Swapped = { date: string; slot: string; dishes: { name: string; note: string | null; for_people?: string[]; not_for?: string[] }[]; note?: string };
 const swapLabel = (m: Swapped) => `${weekdayLong(m.date)} ${m.slot}`;
 const swapLine = (m: Swapped) => `${swapLabel(m)}: ${m.dishes.map((d) => d.name).join(", ")}`;
 /** The meals the family changed by name, as a change's message is made of them. */
 const swapChange = (meals: Swapped[], basePath: string): ChangeText => ({ unmet: [], new_dishes: [], link: weekLink(basePath, mondayOf(meals[0].date)),
-  meals: meals.map((m) => ({ label: swapLabel(m), skip: null, dishes: m.dishes })) });
-/** A meal's dishes as saved, for its line. */
-const savedDishes = (body: any): Swapped["dishes"] => (body?.slot_day?.dishes ?? []).map((y: { dish: string; note?: string | null }) => ({ name: y.dish, note: y.note ?? null }));
+  meals: meals.map((m) => ({ label: swapLabel(m), skip: null, dishes: m.dishes, ...(m.note ? { note: m.note } : {}) })) });
+/** A meal's dishes as saved, for its line: whose each is, so a person's own dish is said as theirs. */
+const dishesOf = (d: Pick<SlotDay, "dishes"> | undefined): Swapped["dishes"] => (d?.dishes ?? []).map((y) => ({ name: y.dish, note: y.note ?? null, for_people: y.for_people, not_for: y.not_for }));
+const savedDishes = (body: any): Swapped["dishes"] => dishesOf(body?.slot_day);
 
 /** Is a food the family named on a plate already: a dish of its kind (and sub-kind) or one its name says ("dal" beside Moong dal). */
 const onPlate = (word: string, dishes: string[], kindOf: (dish: string) => { kind: string | null; sub: string | null }): boolean => {
@@ -768,15 +834,35 @@ export function plateHolds(dishes: readonly string[], t: MealTemplate, kindOf: (
   if (!parts.every((p) => dishes.some((d) => ofPart(p, d)))) return false;
   return dishes.every((d) => parts.some((p) => ofPart(p, d)) || !!catalogKind(kindOf(d).kind ?? "")?.staple);
 }
+/** The words of a food said with a word before it that names no food ("usual sabji", "some normal dal": K2, round 15): its
+ *  last words that name one. A dish named whole ("brinjal sabzi", "curd rice": a food before the kind) is those words. */
+function dishWordOf(w0: string): string {
+  if (matchDish(w0)) return w0;
+  const ws = w0.split(/\s+/);
+  const at = ws.findIndex((_, i) => i > 0 && !!matchDish(ws.slice(i).join(" ")));
+  return at > 0 && !foodWordsIn(ws.slice(0, at).join(" ")).length ? ws.slice(at).join(" ") : w0;
+}
+/** A food said as a dish with its rice or bread ("rajma chawal"): the dish and the staple, each its own word; else the word.
+ *  Catalog data only: the dish's own name, and a staple the rest of the words name. */
+export function withStaple(word: string): string[] {
+  const w0 = foodWord(word), m = matchDish(w0);
+  if (!m?.item) return [word];
+  const own = new Set(norm(m.item).split(" ")), rest = norm(w0).split(" ").filter((x) => x && !own.has(x)).join(" ");
+  const s = rest ? matchDish(rest) : null;
+  return s && catalogKind(s.kind)?.staple && !same(s.kind, m.kind) && !same(norm(w0), norm(m.item)) ? [m.item, rest] : [word];
+}
 /** A named dish for a category word at a meal ("sabji" at dinner: Bhindi), never the word itself as a dish (A4: "Sabji" planned):
  *  the family's own dish of that kind at that meal, else an everyday catalog dish of it in their cuisine, the one planned least
  *  that week and not on the plate. A word that names a dish ("aloo gobi", "chapati", "rice") is that dish. Null: no food. */
-function namedDishOf(db: Db, day: SlotDay, word: string, cuisines: string[], plate: readonly string[] = []): string | null {
+function namedDishOf(db: Db, day: SlotDay, word: string, cuisines: string[], plate: readonly string[] = [], avoid: (dish: string) => boolean = () => false): string | null {
   const w0 = foodWord(word);
-  // A food named with a word before it ("usual sabji", "some normal dal": K2, round 15) is that food: its last words that name one.
-  const ws = w0.split(/\s+/), tail = ws.map((_, i) => ws.slice(i).join(" ")).find((x) => !!matchDish(x)) ?? w0;
-  const w = tail, m = matchDish(w);
-  if (!m) return null;
+  // The family's own dish of that meal by its name is that dish.
+  const theirOwn = listLibrary(db).find((r) => same(r.slot, day.slot) && r.key === dishKey(w0));
+  if (theirOwn) return theirOwn.name;
+  const w = dishWordOf(w0), m = matchDish(w);
+  // A dish named whole that the catalog does not hold ("Curd rice", "Brinjal sabzi") is that dish as said, never a dish of the
+  // kind its last word names (round 16: curd rice saved as Rice, a brinjal sabzi as Bhindi sabzi).
+  if (!m) return w === w0 && foodWordsIn(w0).length ? cap(w0) : null;
   if (m.item) return m.item;
   // A word for one dish of a kind ("sambar", "rasam") is that dish as said; a word for a whole kind of curry or vegetable
   // ("sabji", "dal") or for a food ("paneer", round 10: "Paneer, Sabzi" planned) is made a dish of it.
@@ -788,7 +874,7 @@ function namedDishOf(db: Db, day: SlotDay, word: string, cuisines: string[], pla
   const planned = (name: string) => week.filter((d) => d.dishes.some((x) => dishKey(x.dish) === dishKey(name))).length;
   const theirs = library.filter((r) => same(r.slot, day.slot) && !r.suggested && r.origin !== "planner_suggested" && same(r.kind ?? "", m.kind) && (!m.sub || same(r.sub ?? "", m.sub)));
   const pool = (theirs.length ? theirs.map((r) => r.name) : suggestable(m.kind, { sub: m.sub, cuisines }).filter((it) => it.tier === "everyday").map((it) => it.name))
-    .filter((n) => !plate.some((p) => dishKey(p) === dishKey(n)));
+    .filter((n) => !plate.some((p) => dishKey(p) === dishKey(n)) && !avoid(n));
   return [...pool].sort((a, b) => planned(a) - planned(b))[0] ?? null;
 }
 /** A plate set by hand with category words ("Rice, Sambar, Sabji": the Butler's own set_slot_day, Q6): each category word a named
@@ -802,15 +888,27 @@ export function namedPlate(db: Db, date: string, slot: string, dishes: string[])
 }
 /** The dish an add puts on a meal (owner, 28 Nov: "add a side" keeps the meal): the first of the family's choices not on the
  *  plate already, as a named dish of it (namedDishOf). None fits: null. */
-export function sideFor(db: Db, day: SlotDay, choices: string[], cuisines: string[]): string | null {
+export function sideFor(db: Db, day: SlotDay, choices: string[], cuisines: string[], said = ""): string | null {
   const kindOf = kindOfIn(listLibrary(db)), plate = day.dishes.map((x) => x.dish);
+  // A dish at another meal that day is no side here unless their words name its food (round 16: "some vegetable" read as the
+  // bhindi dinner already had): another dish of its kind.
+  const others = day.date ? listSlotDays(db, { from: day.date, to: day.date }).filter((d) => !same(d.slot, day.slot)).flatMap((d) => d.dishes.map((x) => x.dish)) : [];
+  const repeats = (n: string) => others.some((o) => sameDish(o, n) || ownFoods(o).some((f) => ownFoods(n).includes(f)));
+  const saidWords = ` ${plainWords(said)} `;
   for (const word of choices) {
     if (!matchDish(foodWord(word)) || onPlate(foodWord(word), plate, kindOf)) continue;
     const named = namedDishOf(db, day, word, cuisines, plate);
-    if (named) return named;
+    if (!named) continue;
+    if (!repeats(named) || ownFoods(named).some((f) => saidWords.includes(` ${f} `))) return named;
+    const m = matchDish(foodWord(word))!;
+    const other = namedDishOf(db, day, m.sub ?? m.kind, cuisines, plate, repeats);
+    ruleImpact({ stage: "feedback", rule: "update.sideRepeats", quote: said || word, before: named, after: other, effect: "changed" });
+    return other ?? named;
   }
   return null;
 }
+/** The foods a dish's name says beyond its kind ("Bhindi sabzi": bhindi), its rice or bread aside. */
+const ownFoods = (dish: string): string[] => plainWords(dish).split(" ").filter((w) => { const m = matchDish(w); return w.length > 2 && (!m || (m.by === "item" && !catalogKind(m.kind)?.staple)); });
 /** A planned meal swapped as the family said it (A1, A4, A5; Ravi, 29 Nov: "just do chapati with dal and a sabji instead" left
  *  "Chapati, Dal, Sabji, Lauki chana dal, Toor dal, Cabbage sabzi"). One dish said: that dish in place of the one swapped. A
  *  plate said (two foods or more): that plate, one dish for each food said, the plate's own dish of that kind kept where it has
@@ -825,19 +923,24 @@ export function swapPlate(db: Db, day: SlotDay, out: string, into: string[], cui
 }
 const uniqDishes = (xs: string[]) => xs.filter((x, i) => xs.findIndex((y) => dishKey(y) === dishKey(x)) === i);
 function swapPlateOf(db: Db, day: SlotDay, out: string, into: string[], cuisines: string[]): string[] {
-  const plate = day.dishes.map((x) => x.dish), rest = plate.filter((d) => dishKey(d) !== dishKey(out));
-  const words = into.map(foodWord).filter(Boolean), kindOf = kindOfIn(listLibrary(db));
+  // The family's plate is swapped; each person's own dish there stays theirs, by its own name (round 16: an own dish named in
+  // a plate was also made everyone's).
+  const own = ownDishes(day).map((x) => x.dish);
+  const plate = familyDishes(day).map((x) => x.dish), rest = plate.filter((d) => dishKey(d) !== dishKey(out));
+  const words = into.flatMap(withStaple).map(foodWord).filter((w) => w && !ownNamed(day, w)), kindOf = kindOfIn(listLibrary(db));
   const ofKind = (dish: string, kind: string) => same(kindOf(dish).kind ?? "", kind);
-  const cap = (w: string) => w.charAt(0).toUpperCase() + w.slice(1);
   const dishes: string[] = [], kinds: string[] = [];
   // One whole dish per plate (T3: "Idli, Dosa" on one breakfast): a second one said is a choice, the first kept.
   const whole = (w: string) => { const m = matchDish(w); return !!m && catalogKind(m.kind)?.part === "complete"; };
   for (const w of words.filter((x, i) => !whole(x) || words.findIndex(whole) === i)) {
     const m = matchDish(w), staple = !!m && !!catalogKind(m.kind)?.staple;
     if (m && !staple) kinds.push(m.kind);
-    // In a plate said, a category word is the plate's own dish of that kind where it has one.
-    const own = words.length > 1 && m && !m.item && !staple ? rest.find((d) => ofKind(d, m.kind) && !dishes.includes(d)) : undefined;
-    const dish = own ?? namedDishOf(db, day, w, cuisines, [...rest, ...dishes]) ?? cap(w);
+    // The plate's own dish where the word names it: a category word in a plate said, a rice or bread said by its kind ("rice"
+    // beside its Steamed rice), a dish said by another of its names ("chawal": its Steamed rice). Never a plain staple in place
+    // of the dish the plate has.
+    const free = (d: string) => !dishes.includes(d);
+    const kept = m && !m.item ? (staple ? plate : words.length > 1 ? rest : []).find((d) => free(d) && ofKind(d, m.kind)) : rest.find((d) => free(d) && sameDish(d, w));
+    const dish = kept ?? namedDishOf(db, day, w, cuisines, [...rest, ...dishes]) ?? cap(w);
     if (!dishes.some((d) => dishKey(d) === dishKey(dish))) dishes.push(dish);
   }
   // The dish they named is no longer on the plate (planned again since they saw it: run 15a, Monday lunch saved as only "Aloo
@@ -851,7 +954,8 @@ function swapPlateOf(db: Db, day: SlotDay, out: string, into: string[], cuisines
   const next = next0.filter((d) => dishes.some((x) => dishKey(x) === dishKey(d)) || !stapleKind(d) || !dishes.some((x) => stapleKind(x) === stapleKind(d)));
   if (!onPlate && plate.length) ruleImpact({ stage: "feedback", rule: "update.swapGone", quote: out, before: plate, after: next, effect: "changed" });
   // A plate said: one dish of each kind it names (one dal means one dal).
-  return words.length > 1 ? next.filter((d) => dishes.includes(d) || !kinds.some((k) => ofKind(d, k))) : next;
+  const family = words.length > 1 ? next.filter((d) => dishes.includes(d) || !kinds.some((k) => ofKind(d, k))) : next;
+  return [...family, ...own.filter((o) => !family.some((d) => dishKey(d) === dishKey(o)))];
 }
 
 /** A feedback item on the meal its own words name (P1: "wednesday dinner, just dosa" read onto Thursday's uttapam): when the
@@ -871,6 +975,117 @@ export function placedAsSaid(x: Record<string, unknown>, meals: { date: string; 
   return { ...x, date: to };
 }
 
+/** A meal's name in a sentence: "lunch", "Leo's tiffin". */
+const mealWord = (slot: string) => (/^(Breakfast|Lunch|Dinner)$/.test(slot) ? slot.toLowerCase() : slot);
+/** Two plates of the same dishes, in any order. */
+const samePlate = (a: string[], b: string[]) => a.length === b.length && a.every((x) => b.some((y) => dishKey(y) === dishKey(x)));
+/** The kind a food word says: the dish's, else the kind its last words name ("brinjal sabzi": Sabzi). */
+function kindOfWord(db: Db, word: string): string | null {
+  const w = foodWord(word), ws = w.split(/\s+/), lib = kindOfIn(listLibrary(db))(w).kind;
+  return lib ?? ws.map((_, i) => matchDish(ws.slice(i).join(" "))?.kind).find(Boolean) ?? null;
+}
+/** Does the meal have a dish for everyone of a kind (not a rice or bread) the words name: the dish they meant gives way to theirs. */
+function kindOnPlate(db: Db, day: SlotDay, into: string[]): boolean {
+  const kindOf = kindOfIn(listLibrary(db));
+  const kinds = into.flatMap(withStaple).map((w) => kindOfWord(db, w)).filter((k): k is string => !!k && !catalogKind(k)?.staple);
+  return familyDishes(day).some((d) => kinds.some((k) => same(kindOf(d.dish).kind ?? "", k)));
+}
+/** The one person at a meal a feedback item names: its person or who, else a name of theirs in its words. */
+export function personNamed(db: Db, day: Pick<SlotDay, "people">, x: Record<string, unknown>): string | undefined {
+  const names = listPeopleBrief(db).map((p) => p.name).filter((n) => day.people.some((p) => same(p, n)));
+  const said = [str(x.person), str(x.who)].filter(Boolean);
+  const words = ` ${plainWords(str(x.words))} `;
+  const hits = names.filter((n) => said.some((w) => same(w, n)) || words.includes(` ${plainWords(n)} `));
+  return hits.length === 1 ? hits[0] : undefined;
+}
+/** Were these words read before, in a line the update had read (`keys`: its read keys): a message passed on again. */
+function readBefore(keys: ReadonlySet<string>, words: string): boolean {
+  const w = plainWords(words);
+  return !!w && [...keys].some((k) => /^w[uc]:/.test(k) && k.slice(3).includes(w));
+}
+/** The planned meal that day holding every food the words name ("rajma chawal": its Rajma and Steamed rice), if one does. */
+function placedThatDay(db: Db, date: string, into: string[]): SlotDay | undefined {
+  if (!DATE.test(date)) return undefined;
+  const words = into.flatMap(withStaple).map(foodWord);
+  const holds = (d: SlotDay, w: string) => d.dishes.some((y) => sameDish(y.dish, w) || (!matchDish(w)?.item && says(w, { name: y.dish, kind: null })));
+  return listSlotDays(db, { from: date, to: date }).find((d) => words.every((w) => holds(d, w)));
+}
+/** A slot-day's dish as written again, all it holds kept. */
+const keptDish = (x: SlotDay["dishes"][number]): SlotDishInput => ({ dish: x.dish, new: x.new, feedback_asked: x.feedback_asked, note: x.note, not_for: x.not_for, for_people: x.for_people,
+  ingredients: x.ingredients.map(({ item, amount, unit }) => ({ item, amount, unit })) });
+/** A person's own plate at a meal set as the family said it, the meal for everyone kept: their own dish `out` in place of the
+ *  dishes said, or (`out` null: the dish they named is not on the meal) their plate made of the dishes said, a dish of the
+ *  meal's they name kept for them and the rest of the meal not theirs that day. Checked before it is written (two of a kind
+ *  on their plate, a hard food rule): a plate that fails is asked about, never saved. */
+export function setOwnPlate(deps: Pick<UpdateDeps, "db" | "emit">, day: SlotDay, o: { who: string[]; out: string | null }, into: string[], by: string): { day: SlotDay } | { why: string } {
+  const { db } = deps, cuisines = houseCuisines(db), kindOf = kindOfIn(listLibrary(db));
+  const theirs: string[] = [], stays = new Set<string>();
+  for (const w of into.flatMap(withStaple)) {
+    const m = matchDish(foodWord(w));
+    const fam = familyDishes(day).find((d) => sameDish(d.dish, foodWord(w)) || (!!m && !m.item && same(kindOf(d.dish).kind ?? "", m.kind)));
+    if (fam) { stays.add(fam.id); continue; }
+    const n = namedDishOf(db, day, w, cuisines, theirs) ?? cap(foodWord(w));
+    if (!theirs.some((t) => dishKey(t) === dishKey(n))) theirs.push(n);
+  }
+  const isThem = (p: string) => o.who.some((w) => same(w, p));
+  const family = familyDishes(day).map((d) => { const x = keptDish(d);
+    return { ...x, not_for: stays.has(d.id) || o.out ? (x.not_for ?? []).filter((p) => !stays.has(d.id) || !isThem(p)) : uniq([...(x.not_for ?? []), ...o.who]) }; });
+  const others = ownDishes(day).flatMap((d) => {
+    if (o.out ? dishKey(d.dish) === dishKey(o.out) : false) return [];
+    const left = o.out ? d.for_people : d.for_people.filter((p) => !isThem(p));
+    return left.length ? [{ ...keptDish(d), for_people: left }] : [];
+  });
+  const dishes: SlotDishInput[] = [...family, ...others, ...theirs.map((dish) => ({ dish, for_people: o.who, not_for: [], note: null, new: false, ingredients: [] }))];
+  const who = o.who.join(" and "), label = `${who}'s ${mealWord(day.slot)} on ${weekdayLong(day.date!)}`;
+  const asSet = { ...day, dishes: dishes.map((x, i) => ({ id: `new${i}`, position: i, dish: x.dish, new: !!x.new, feedback_asked: !!x.feedback_asked, note: x.note ?? null,
+    not_for: x.not_for ?? [], for_people: x.for_people ?? [], ingredients: [] })) } as SlotDay;
+  const problems = [...doublePlatesOf(db, [asSet]), ...hardBreaksOf(db, [asSet])];
+  if (problems.length) {
+    ruleImpact({ stage: "feedback", rule: "feedback.ownPlateRefused", quote: label, before: into, after: problems, effect: "dropped" });
+    return { why: `I couldn't set that for ${label}: it clashes with a food rule there. What else would work?` };
+  }
+  const meal = { date: day.date!, slot: day.slot };
+  commit(db, deps.emit, (tx, ch) => savePlan(tx, { scope: scopeOf("meal", [meal], `${label} set by hand`), put: [{ ...meal, edited: true, dishes }], said: new Set([keyOf(meal)]) }, by, ch));
+  ruleImpact({ stage: "feedback", rule: "feedback.ownPlate", quote: label, before: day.dishes.map((x) => x.dish), after: dishes.map((x) => `${x.dish}${x.for_people?.length ? ` (${x.for_people.join("+")})` : ""}`), effect: "changed" });
+  return { day: listSlotDays(db, { from: meal.date, to: meal.date }).find((d) => same(d.slot, meal.slot))! };
+}
+/** A lighter plate for a meal said to be too much work, made of its own dishes first: the plate less a side dish, or less one
+ *  of its two or more curries or vegetables (the rice or bread and one kept); else one of the meal's own ways for that day
+ *  with fewer dishes than it has, its dishes kept where they fit and a part none fits its own dish or a named one of its kind.
+ *  The fewest new dishes, then the fewest dishes. None lighter: null. */
+export function lighterPlate(db: Db, day: SlotDay): string[] | null {
+  const fam = familyDishes(day).map((x) => x.dish);
+  if (fam.length < 2) return null;
+  const kindOf = kindOfIn(listLibrary(db)), cuisines = houseCuisines(db);
+  const partOf = (d: string) => catalogKind(kindOf(d).kind ?? "");
+  const sides = fam.filter((d) => partOf(d)?.part === "side" && !partOf(d)?.staple), mains = fam.filter((d) => partOf(d)?.part === "main");
+  const less = (gone: string) => ({ dishes: fam.filter((d) => d !== gone), fresh: 0 });
+  const dropped = sides.length ? [less(sides[sides.length - 1])] : mains.length > 1 ? [less(mains[mains.length - 1])] : [];
+  const fits = (p: TemplatePart, d: string) => (isItemsPart(p) ? p.items.some((x) => dishKey(x) === dishKey(d))
+    : isKindPart(p) && same(kindOf(d).kind ?? "", p.kind) && (!p.sub || same(kindOf(d).sub ?? "", p.sub)));
+  const ways = (getSlot(db, day.slot)?.templates ?? []).filter((t) => !t.days?.length || t.days.includes(weekdayOf(day.date!)))
+    .map((t) => t.parts.filter((p) => isItemsPart(p) || isKindPart(p))).filter((ps) => ps.length && ps.length < fam.length);
+  const fromWays = ways.map((ps) => {
+    const used: string[] = [];
+    const dishes = ps.map((p) => {
+      const have = fam.find((d) => !used.includes(d) && fits(p, d));
+      if (have) { used.push(have); return have; }
+      if (isItemsPart(p)) return p.items[0] ?? null;
+      const k = p as { kind: string; sub?: string; words?: string; dish?: string };
+      return k.dish ?? namedDishOf(db, day, k.words ?? k.sub ?? k.kind, cuisines, used);
+    });
+    return { dishes, fresh: dishes.length - used.length };
+  }).filter((x): x is { dishes: string[]; fresh: number } => x.dishes.every(Boolean));
+  const options = [...dropped, ...fromWays].sort((a, b) => a.fresh - b.fresh || a.dishes.length - b.dishes.length);
+  return options[0]?.dishes ?? null;
+}
+/** The read key that marks a meal a feedback message changed: a later update of the same words leaves it as the feedback set it. */
+const fedKey = (meal: string, words: string) => `fb:${JSON.stringify([meal, plainWords(words)])}`;
+/** The meals feedback changed, with its words, as marked (fedKey). */
+const fedMeals = (st: UpdateState): { meal: string; words: string }[] => [...readKeys(st)].filter((k) => k.startsWith("fb:")).flatMap((k) => {
+  try { const [meal, words] = JSON.parse(k.slice(3)); return typeof meal === "string" && typeof words === "string" ? [{ meal, words }] : []; } catch { return []; }
+});
+
 export async function runFeedback(deps: UpdateDeps, b: Record<string, unknown>, by: string, headers: Record<string, string>): Promise<UpdateAnswer> {
   useHouseholdCatalog(deps.db);
   try { return await feedbackOnce(deps, b, by, headers); } finally { commit(deps.db, deps.emit, (tx, ch) => migratePlates(tx, by, ch)); }
@@ -881,11 +1096,14 @@ async function feedbackOnce(deps: UpdateDeps, b: Record<string, unknown>, by: st
   commit(deps.db, deps.emit, (tx, ch) => restorePlates(tx, by, ch));
   // The week as it stands before their words, for what an edit of one meal does to the others (editEffects.ts).
   const weekBefore = weekScored(deps.db, today), daysBefore = listSlotDays(deps.db, { from: today });
-  const meals = listSlotDays(deps.db, { from: addDays(today, -2), to: addDays(today, 13) }).filter((d) => d.dishes.length)
-    .map((d) => ({ date: d.date!, day: weekdayLong(d.date!), meal: d.slot, dishes: d.dishes.map((x) => x.dish) }));
+  const readAtStart = readKeys(updateState(getHouse(deps.db)));
+  const planned = listSlotDays(deps.db, { from: addDays(today, -2), to: addDays(today, 13) }).filter((d) => d.dishes.length);
+  const meals = planned.map((d) => ({ date: d.date!, day: weekdayLong(d.date!), meal: d.slot, dishes: d.dishes.map((x) => x.dish) }));
+  // The read sees each meal's dishes for everyone and each person's own there apart (round 16: an own dish read as everyone's).
+  const mealsRead = planned.map((d) => ({ date: d.date!, day: weekdayLong(d.date!), meal: d.slot, ...mealForRead(d) }));
   const task = taskOf(deps.db, await householdOf(deps), today);
   const r = await readJson(deps.model, { tier: "balanced", task, purpose: "update: plan feedback", system: FEEDBACK_SYSTEM, schema: FEEDBACK_SCHEMA,
-    user: JSON.stringify({ today, meals, said: words, by: who, people: listPeopleBrief(deps.db).map((p) => p.name), slots: listSlots(deps.db).map((s) => s.name) }) }, deps.readMs ?? READ_MS);
+    user: JSON.stringify({ today, meals: mealsRead, said: words, by: who, people: listPeopleBrief(deps.db).map((p) => p.name), slots: listSlots(deps.db).map((s) => s.name) }) }, deps.readMs ?? READ_MS);
   if (!r.ok) return { ok: true, not_read_yet: true, say: FEEDBACK_NOT_READ_SAY, saved: [], gaps: [], confirm: [], changed: [] };
   // Every change they asked for is acted on (owner, 28 Nov: one message can hold several).
   const items = isObject(r.json) && Array.isArray(r.json.items) ? r.json.items.filter(isObject).map((x) => placedAsSaid(x, meals, today, words)) : [];
@@ -895,13 +1113,15 @@ async function feedbackOnce(deps: UpdateDeps, b: Record<string, unknown>, by: st
   };
   const changed: string[] = [], changes: ChangeText[] = [], replanned: { date: string; slot: string }[] = [], confirm: string[] = [];
   const swapped: Swapped[] = [];
+  /** The meals said as they are or asked about this turn: never also said as not changed. */
+  const asIs = new Set<string>();
   // The meals they asked to change, as they were before anything this message changed (round 16: the update read beside it set
   // Saturday's lunch first, and the swap's meal was then said as "not changed" and left out of the message): one still the same
   // at the end is said, never claimed as done (A8); one changed is always in the message.
   const plateKey = (d: SlotDay) => JSON.stringify(d.dishes.map((y) => dishKey(y.dish)));
   const askedDay = (x: Record<string, unknown>) => { const date = str(x.date), slot = str(x.slot), dish = str(x.dish);
     return DATE.test(date) ? listSlotDays(deps.db, { from: date, to: date }).find((d) => same(d.slot, slot) || (!!dish && d.dishes.some((y) => same(y.dish, dish)))) : undefined; };
-  const asked = items.filter((x) => x.kind === "swap" || x.kind === "add" || x.kind === "style").flatMap((x) => { const d = askedDay(x); return d ? [{ date: d.date!, slot: d.slot, was: plateKey(d) }] : []; })
+  const asked = items.filter((x) => x.kind === "swap" || x.kind === "add" || x.kind === "style").flatMap((x) => { const d = askedDay(x); return d ? [{ date: d.date!, slot: d.slot, was: plateKey(d), dishes: familyDishes(d).length }] : []; })
     .filter((t, i, all) => all.findIndex((y) => y.date === t.date && same(y.slot, t.slot)) === i);
   // What is no change of a planned meal goes to the update read, started now and read beside the meals' changes (round 12:
   // the two reads at once): a preference, and a swap said as how that meal always is (`way`).
@@ -917,6 +1137,8 @@ async function feedbackOnce(deps: UpdateDeps, b: Record<string, unknown>, by: st
 
   const styles: ProfileChange[] = [];
   const simpler: { date: string; slot: string }[] = [];
+  /** The meals said to be too much work: each gets a lighter plate in this reply. */
+  const tooMuch: { date: string; slot: string }[] = [];
   // Every word of it kept (A9: "not too oily" was in no row): each item as said, beside what its own route keeps (a rating, a
   // dish not made, a swap the planner picks for), or the whole message when no item was read.
   const ownRow = (x: Record<string, unknown>) => x.kind === "rating" || x.kind === "not_made" || (x.kind === "swap" && !swapDishes(x.to).length);
@@ -934,6 +1156,8 @@ async function feedbackOnce(deps: UpdateDeps, b: Record<string, unknown>, by: st
   /** An item that names no planned meal is asked about, never dropped. */
   const unplacedSaid: string[] = [];
   const unplaced = (said: string) => unplacedSaid.push(said);
+  /** A meal asked for as it already is: said as it is. */
+  const shownAsIs = (d: SlotDay) => { swapped.push({ date: d.date!, slot: d.slot, dishes: dishesOf(d), note: ALREADY_NOTE }); asIs.add(keyOf({ date: d.date!, slot: d.slot })); };
   for (const x of items) {
     const date = str(x.date), slot = str(x.slot), dish = str(x.dish), said = str(x.words) || words;
     if (isMealChange(x) || x.kind === "replan") continue;
@@ -942,6 +1166,7 @@ async function feedbackOnce(deps: UpdateDeps, b: Record<string, unknown>, by: st
       const c = styleChange({ ...x, words: said }, slots);
       if (c && !styles.some((y) => sameStep(y, c))) styles.push(c);
       if (c) simpler.push(...styleMeals(deps.db, x, today));
+      if (c && c.change === "too_much_work") tooMuch.push(...styleMeals(deps.db, x, today));
       continue;
     }
     if (x.kind === "rating" && dish) {
@@ -952,11 +1177,14 @@ async function feedbackOnce(deps: UpdateDeps, b: Record<string, unknown>, by: st
     if (x.kind === "add") {
       // An add keeps the meal and puts the side beside it (for the one person it is for, when others eat it too).
       const day = dayOf(date, slot, "");
-      const side = day ? sideFor(deps.db, day, strs(x.add), houseCuisines(deps.db)) : null;
-      if (!day || !side) { unplaced(said); continue; }
+      if (!day) { unplaced(said); continue; }
+      const side = sideFor(deps.db, day, strs(x.add), houseCuisines(deps.db), said);
+      // What they asked to add is on the meal already: said as it is.
+      if (!side) { if (strs(x.add).some((w) => onPlate(foodWord(w), day.dishes.map((y) => y.dish), kindOfIn(listLibrary(deps.db))))) shownAsIs(day); else unplaced(said); continue; }
       const forWhom = str(x.who) && day.people.length > 1 && day.people.some((p) => same(p, str(x.who))) ? `for ${day.people.find((p) => same(p, str(x.who)))}` : null;
       const res = await post("/api/slot-days", { date, slot: day.slot, dishes: [...day.dishes.map((y) => ({ dish: y.dish, ...(y.note ? { note: y.note } : {}) })), { dish: side, ...(forWhom ? { note: forWhom } : {}) }] });
-      if (!res.ok) { unplaced(said); continue; }
+      // Not saved: the meal is said as not changed yet, with a question (never "which day and meal": the meal is known).
+      if (!res.ok) continue;
       replanned.push({ date, slot: day.slot });
       // Settled by the plan's loop: its message says every meal it changed.
       if (res.body?.change) changes.push(res.body.change);
@@ -972,12 +1200,44 @@ async function feedbackOnce(deps: UpdateDeps, b: Record<string, unknown>, by: st
     }
     // A swap changes that one meal: to what they named, else planned again with something else.
     const into = swapDishes(x.to);
+    // The same words read and acted on before (the Butler passing on a message already done): the meal that has what they
+    // asked for that day is said as it is, nothing changed again (round 16: rajma set on Monday dinner, then put on lunch too).
+    const done = into.length && readBefore(readAtStart, said) ? placedThatDay(deps.db, date, into) : undefined;
+    if (done) { ruleImpact({ stage: "feedback", rule: "feedback.alreadyDone", quote: said, before: `${date} ${slot}`, after: `${done.date} ${done.slot}`, effect: "dropped" }); shownAsIs(done); continue; }
+    // A swap of a dish that is someone's own, or of one not on the meal said with a person's name: that person's own plate.
+    const own = into.length ? ownNamed(day, dish) : undefined;
+    const person = own ? undefined : into.length && !day.dishes.some((y) => sameDish(y.dish, dish)) ? personNamed(deps.db, day, x) : undefined;
+    if (own || person) {
+      const r = setOwnPlate(deps, day, own ? { who: own.for_people, out: own.dish } : { who: [person!], out: null }, into, by);
+      if ("why" in r) { confirm.push(r.why); continue; }
+      replanned.push({ date, slot: day.slot });
+      swapped.push({ date, slot: day.slot, dishes: dishesOf(r.day) });
+      continue;
+    }
+    // A dish not on the meal and none of its kind there: which meal they meant is asked, never added to everyone's plate.
+    if (into.length && !day.dishes.some((y) => sameDish(y.dish, dish)) && !kindOnPlate(deps.db, day, into)) {
+      ruleImpact({ stage: "feedback", rule: "feedback.swapNotOnMeal", quote: said, before: `${date} ${slot}: ${dish}`, after: "asked", effect: "dropped" });
+      confirm.push(`I can't find ${dish.toLowerCase()} on ${weekdayLong(date)} ${mealWord(day.slot)}. Which meal did you mean?`);
+      asIs.add(keyOf({ date, slot: day.slot }));
+      continue;
+    }
     // A plate said as the meal's way ("just do chapati with dal and a sabji, keep it consistent with the rest of the week"; the
     // feedback read's `way`) is also how that meal is plated: read as the meal's plate (A1). A swap of one day is not.
+    // A swap with nothing named, of a dish planned again since they saw it: the meal's dish of its kind, else asked.
+    const kindOf = kindOfIn(listLibrary(deps.db)), gone = !day.dishes.some((y) => sameDish(y.dish, dish));
+    const instead = !into.length && gone ? familyDishes(day).find((d) => { const k = kindOfWord(deps.db, dish); return !!k && same(kindOf(d.dish).kind ?? "", k); })?.dish : undefined;
+    if (!into.length && gone && !instead) {
+      confirm.push(`I can't find ${dish.toLowerCase()} on ${weekdayLong(date)} ${mealWord(day.slot)}. Which meal did you mean?`);
+      asIs.add(keyOf({ date, slot: day.slot }));
+      continue;
+    }
+    const plate = into.length ? swapPlate(deps.db, day, dish, into, houseCuisines(deps.db), said) : [];
+    // The meal is already as they asked: said as it is (round 16: "I couldn't change it yet" for a meal already so).
+    if (into.length && samePlate(plate, day.dishes.map((y) => y.dish))) { shownAsIs(day); continue; }
     const res = into.length
-      ? await post("/api/slot-days", { date, slot: day.slot, dishes: swapPlate(deps.db, day, dish, into, houseCuisines(deps.db), said) })
-      : await post("/api/slot-days/feedback", { date, slot: day.slot, dish, answer: "swap", ...(who ? { who } : {}), quote: said });
-    if (!res.ok) { unplaced(said); continue; }
+      ? await post("/api/slot-days", { date, slot: day.slot, dishes: plate })
+      : await post("/api/slot-days/feedback", { date, slot: day.slot, dish: instead ?? dish, answer: "swap", ...(who ? { who } : {}), quote: said });
+    if (!res.ok) continue;
     replanned.push({ date, slot: day.slot });
     if (res.body?.change) changes.push(res.body.change);
     else swapped.push({ date, slot: day.slot, dishes: savedDishes(res.body) });
@@ -986,11 +1246,40 @@ async function feedbackOnce(deps: UpdateDeps, b: Record<string, unknown>, by: st
   // meals it was said of are planned again with it.
   for (const a of applyProfileChanges(deps.db, deps.emit, styles, by, situationScope(deps.db, today))) changed.push(styleSaid(a));
   const again = simpler.filter((t) => !replanned.some((x) => x.date === t.date && same(x.slot, t.slot)));
-  if (again.length) {
-    const r = await replan(deps.change, again);
-    replanned.push(...r.replanned);
-    if (r.change) changes.push(r.change);
+  const styled = again.length ? await replan(deps.change, again, { scope: { kind: "meal", why: "how the meals they named should feel" }, onlyChanged: true }) : null;
+  if (styled) replanned.push(...styled.replanned);
+  const styledAt = styled?.change ? changes.push(styled.change) - 1 : -1;
+  // A meal said to be too much work that is still as it was gets a lighter plate in this same reply (round 16: an empty reply,
+  // "couldn't change it yet", or only "is 30 minutes OK?"); asked only when nothing lighter is one of its ways.
+  let lightened = false;
+  const restored = new Set<string>();
+  for (const t of tooMuch) {
+    // Lighter is fewer dishes for everyone than it had: a re-plan that only changed its dishes is no lighter, and one that
+    // made it more is undone.
+    const k = keyOf(t), now = dayOf(t.date, t.slot, ""), was = asked.find((a) => a.date === t.date && same(a.slot, t.slot));
+    const before = daysBefore.find((d) => d.date === t.date && same(d.slot, t.slot));
+    if (!now || !was || asIs.has(k) || familyDishes(now).length < was.dishes) continue;
+    const lighter = (familyDishes(now).length > was.dishes ? null : lighterPlate(deps.db, now)) ?? (before ? lighterPlate(deps.db, before) : null);
+    const res = lighter ? await post("/api/slot-days", { date: t.date, slot: now.slot, dishes: lighter }) : null;
+    if (!res?.ok) {
+      const as = before ?? now;
+      if (before && plateKey(now) !== was.was && (await post("/api/slot-days", { date: t.date, slot: now.slot, dishes: before.dishes.map((x) => x.dish) })).ok) restored.add(swapLabel({ date: t.date, slot: now.slot, dishes: [] }).toLowerCase());
+      confirm.push(`${weekdayLong(t.date)} ${mealWord(now.slot)} is just ${familyDishes(as).map((x) => x.dish.toLowerCase()).join(", ") || "light"} already. What would make it easier?`);
+      asIs.add(k);
+      continue;
+    }
+    lightened = true;
+    ruleImpact({ stage: "feedback", rule: "feedback.lighterPlate", quote: `${t.date} ${t.slot}`, before: familyDishes(now).map((x) => x.dish), after: lighter, effect: "changed" });
+    if (!replanned.some((x) => keyOf(x) === k)) replanned.push({ date: t.date, slot: now.slot });
+    // Said after the re-plan's own line for that meal: the lighter plate is the one that stands.
+    const set: Swapped = { date: t.date, slot: now.slot, dishes: savedDishes(res.body) };
+    changes.push(res.body?.change ?? swapChange([set], deps.change.basePath));
+    if (!res.body?.change) changed.push(swapLine(set));
   }
+  // A meal put back as it was is not said as changed.
+  if (restored.size && styledAt >= 0) changes[styledAt] = { ...changes[styledAt], meals: changes[styledAt].meals.filter((m) => !restored.has(m.label.toLowerCase())) };
+  // Its question about the work there is answered by the lighter plate itself.
+  if (lightened && styledAt >= 0) changes[styledAt] = { ...changes[styledAt], question: null };
   if (swapped.length) {
     // In the week's order: by day, then by meal.
     const order = (m: Swapped) => slots.find((x) => same(x.name, m.slot))?.order ?? 99;
@@ -1008,13 +1297,16 @@ async function feedbackOnce(deps: UpdateDeps, b: Record<string, unknown>, by: st
   } else if (redo) confirm.push(plan?.body?.say ?? plan?.body?.reason ?? "Those days could not be planned again just now.");
   const planSaid: string | null = redo && plan?.ok ? str(plan.body?.message) || null : null;
   const unchanged = new Set<string>();
-  for (const t of asked) {
+  for (const t of asked.filter((a) => !asIs.has(keyOf(a)))) {
     const now = dayOf(t.date, t.slot, "");
     if (now && plateKey(now) === t.was) unchanged.add(`${weekdayLong(t.date)} ${t.slot}`.toLowerCase());
     if (now && plateKey(now) === t.was) ruleImpact({ stage: "feedback", rule: "update.couldNotChange", quote: `${t.date} ${t.slot}`, before: "said as changed", after: "said as not changed", effect: "added" });
-    if (now && plateKey(now) === t.was) confirm.push(`I couldn't change ${weekdayLong(t.date)} ${/^(Breakfast|Lunch|Dinner)$/.test(t.slot) ? t.slot.toLowerCase() : t.slot} yet. What would you like there instead?`);
+    if (now && plateKey(now) === t.was) confirm.push(`I couldn't change ${weekdayLong(t.date)} ${mealWord(t.slot)} yet. What would you like there instead?`);
   }
-  patchUpdateState(deps.db, getHouse(deps.db).id, (now) => ({ ...now, feedback_rounds: (now.feedback_rounds ?? 0) + 1 }), by);
+  // The meals this message changed are marked with its words: the update the Butler sends with the same lines leaves them as
+  // they are now (round 16: it set them again from its own read, "Steamed rice, ..., Rice").
+  const fed = [...changedMeals(daysBefore, listSlotDays(deps.db, { from: today }))].map((k) => fedKey(k, words));
+  patchUpdateState(deps.db, getHouse(deps.db).id, (now) => ({ ...now, feedback_rounds: (now.feedback_rounds ?? 0) + 1, ...(fed.length ? { read: markRead(now, fed) } : {}) }), by);
   // Every change of the message said as one (owner, 28 Nov: one block, never one per change).
   // Only what changed is said as changed (W1: "Updated the plan: Monday Lunch: Roti, Paneer bhurji", the same plate).
   const joined = joinChanges([...changes, ...(more?.change ? [more.change] : [])]);

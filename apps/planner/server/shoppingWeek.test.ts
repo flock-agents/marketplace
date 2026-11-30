@@ -16,7 +16,9 @@ import { reminder as routineReminder } from "./routines/reminders";
 import { ESTIMATE } from "./db/constants";
 import { normItem } from "./products";
 import { reminderText } from "./messages";
-import { addRule, commit, listSlotDays, saveSlotDay, upsertLibrary, upsertSlot } from "./slotStore";
+import { addRule, commit, listSlotDays, upsertLibrary, upsertSlot } from "./slotStore";
+import { fixtureWrite } from "./route/savePoint";
+const { saveSlotDay } = fixtureWrite;
 import type { ModelRequest, ModelResult } from "./model";
 import type { Which } from "./reminder";
 

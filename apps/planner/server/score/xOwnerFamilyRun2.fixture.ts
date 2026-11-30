@@ -7,7 +7,9 @@
 // 5 Dec, its two plan messages), RUN_STAY the parents' visit it was told about and never saved.
 import { getHouse, type Db, type Emit } from "../family";
 import type { MealTemplate } from "../kinds";
-import { commit, saveSlotDay, upsertLibrary, upsertSlot } from "../slotStore";
+import { commit, upsertLibrary, upsertSlot } from "../slotStore";
+import { fixtureWrite } from "../route/savePoint";
+const { saveSlotDay } = fixtureWrite;
 import { saveCook, savePerson, saveProfile, saveStay } from "../profiles";
 import { applyProfileChanges } from "./profileStore";
 

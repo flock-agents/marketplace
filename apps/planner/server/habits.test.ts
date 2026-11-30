@@ -85,7 +85,7 @@ describe("a habit of one's own dish: judged once, placed by code", () => {
 
 describe("how often a family dish comes: judged by the model, placed by code", () => {
   const RAJMA = "we do rajma chawal twice a week";
-  async function rajma(freq: (u: any) => ModelResult) {
+  async function rajma(freq: (u: any) => ModelResult, o: { onPlate?: boolean } = {}) {
     const model = async (req: ModelRequest): Promise<ModelResult> => {
       const p = req.purpose ?? "", u = JSON.parse(req.user);
       if (p.includes("how often dishes come")) return freq(u);
@@ -98,10 +98,11 @@ describe("how often a family dish comes: judged by the model, placed by code", (
     commit(k.kit.db, k.kit.emitChange, (tx, ch) => {
       for (const n of ["Ravi", "Uma"]) savePerson(tx, { name: n, group: "adult" }, "t", ch);
       upsertSlot(tx, { name: "Lunch", kind: "main", order: 30, templates: [{ parts: [{ kind: "Rice" }, { kind: "Rice curry" }, { kind: "Sabzi" }, { kind: "Curd" }], share: "usually", said: "mostly" },
-        { parts: [{ kind: "Rice" }, { kind: "Dal" }], share: "rarely", said: null }] }, "t", ch);
+        { parts: [{ kind: "Rice" }, { kind: "Dal" }], share: "rarely", said: null },
+        ...(o.onPlate ? [{ parts: [{ kind: "Rice" }, { kind: "Dal", sub: "Rajma/Chole", dish: "Rajma", words: "rajma" }, { kind: "Curd" }], share: "2/week", said: RAJMA }] : [])] }, "t", ch);
       for (const [name, kind, sub] of [["Steamed rice", "Rice", null], ["Sambar", "Rice curry", null], ["Bhindi sabzi", "Sabzi", null], ["Aloo gobi", "Sabzi", null], ["Curd", "Curd", null], ["Dal tadka", "Dal", "Dal"]])
         upsertLibrary(tx, { name: name!, slot: "Lunch", kind: kind!, sub, origin: "setup_named" }, "t", ch);
-      upsertLibrary(tx, { name: "Rajma", slot: "Lunch", kind: "Dal", sub: "Rajma/Chole", origin: "setup_named", frequency: "2/week", said: RAJMA }, "t", ch);
+      upsertLibrary(tx, { name: "Rajma", slot: "Lunch", kind: "Dal", sub: "Rajma/Chole", origin: "setup_named", ...(o.onPlate ? {} : { frequency: "2/week", said: RAJMA }) }, "t", ch);
     });
     const r = await k.op("make_plan", { week_start: "2026-11-30" });
     expect(r.ok).toBe(true);
@@ -119,6 +120,20 @@ describe("how often a family dish comes: judged by the model, placed by code", (
     const made = swapPlate(k.kit.db, day, out, ["rajma", "rice"], []);
     expect(made.filter((x) => /rice/i.test(x) && !/rajma/i.test(x))).toHaveLength(1);
     expect(made).toContain("Rajma");
+  });
+  it("said only on the meal's plate (setup words \"rajma chawal maybe twice a week\"): judged from the plate's words, twice in the first plan", async () => {
+    const asked: unknown[] = [];
+    const { rajmas } = await rajma((u) => { asked.push(u); return ok(fakeDishFrequencies(u)); }, { onPlate: true });
+    expect(JSON.stringify(asked)).toContain(RAJMA);
+    expect(rajmas.length).toBe(2);
+  });
+  it("an answer that judges none of the dishes is asked once more; still none: the said word, logged", async () => {
+    let calls = 0;
+    await rajma(() => { calls++; return ok({ dishes: [{ dish: "Something else", times_per_week: 3, meals: ["Lunch"] }] }); });
+    expect(calls).toBe(2);
+    expect(ruleImpacts("dishFrequency.unmatched").length).toBeGreaterThan(0);
+    expect(ruleImpacts("dishFrequency.retry").length).toBe(1);
+    expect(ruleImpacts("dishFrequency.fallback").at(-1)).toMatchObject({ after: "said word" });
   });
   it("the model's call fails: the said word, logged", async () => {
     await rajma(() => ({ ok: false, code: "unavailable", message: "down" }));

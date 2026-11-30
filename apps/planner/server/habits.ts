@@ -88,3 +88,10 @@ export function saveDishFrequencies(tx: Db, add: Map<string, DishFrequency>, by:
   tx.update(house_t).set({ setup_state: JSON.stringify({ ...state, dish_frequency: { ...had, ...Object.fromEntries(add) } }), updated_at: new Date().toISOString(), updated_by: by }).where(eq(house_t.id, h.id)).run();
   changes.push(["house", h.id, "update", by]);
 }
+
+/** The family's dishes with each judged frequency as the count the plan and its score read (in memory: the family's word stays
+ *  as they said it): so many a week at its judged meals, none at the others. The plan and the saved plan's score read the same. */
+export function withJudgedFrequency<T extends { key: string; slot: string; frequency: unknown }>(library: T[], judged: Map<string, DishFrequency>): T[] {
+  return library.map((d) => { const f = judged.get(d.key);
+    return f && f.meals.length ? { ...d, frequency: f.meals.some((m) => norm(m) === norm(d.slot)) ? `${Math.round(f.times_per_week)}/week` : "0/week" } : d; });
+}

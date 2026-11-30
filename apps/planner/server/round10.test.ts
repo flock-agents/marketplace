@@ -1,7 +1,9 @@
 // Round 10 (the owner on round 7, W1-W4; Shiva on round 7, U1-U3; /tmp/loop-findings.md): a fake model only.
 import { describe, expect, it } from "bun:test";
 import { boot } from "./testkit";
-import { addRule, commit, listRules, listSlotDays, upsertLibrary, upsertSlot, saveSlotDay } from "./slotStore";
+import { addRule, commit, listRules, listSlotDays, upsertLibrary, upsertSlot } from "./slotStore";
+import { fixtureWrite } from "./route/savePoint";
+const { saveSlotDay } = fixtureWrite;
 import { savePerson, saveStay } from "./profiles";
 import { sparseFillers } from "./fillWeek";
 import { catalogKind } from "./kinds";

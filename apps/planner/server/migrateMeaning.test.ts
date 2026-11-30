@@ -8,8 +8,9 @@ import { getHouse } from "./family";
 import { makePlan } from "./makePlan";
 import type { ModelRequest, ModelResult } from "./model";
 import type { MealTemplate } from "./kinds";
-import { addRule, commit, listLibrary, listRules, listSlotDays, listSlots, saveSlotDay, upsertLibrary, upsertSlot, type LibraryDish, type LibraryInput,
-  type RuleInput, type Slot, type SlotInput } from "./slotStore";
+import { addRule, commit, listLibrary, listRules, listSlotDays, listSlots, upsertLibrary, upsertSlot, type LibraryDish, type LibraryInput, type RuleInput, type Slot, type SlotInput } from "./slotStore";
+import { fixtureWrite } from "./route/savePoint";
+const { saveSlotDay } = fixtureWrite;
 import { dishKey } from "./dishText";
 
 const NOW = new Date(2026, 10, 29, 11, 0);

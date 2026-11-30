@@ -1,7 +1,9 @@
 // Round 11 (Shiva on round 8, S8-1..3; /tmp/loop-findings.md): what code enforces. No model.
 import { describe, expect, it } from "bun:test";
 import { boot } from "./testkit";
-import { commit, listRules, listSlotDays, saveSlotDay, upsertSlot } from "./slotStore";
+import { commit, listRules, listSlotDays, upsertSlot } from "./slotStore";
+import { fixtureWrite } from "./route/savePoint";
+const { saveSlotDay } = fixtureWrite;
 import { savePerson } from "./profiles";
 import { spacedDate } from "./update";
 
