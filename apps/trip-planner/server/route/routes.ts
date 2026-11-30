@@ -17,6 +17,7 @@ import type { RouteMode, RouteRow, RowEvent, RowStatus } from "./types";
 import { route_rows, stops as bookedStops, bookings, asks as asksTable } from "../db/schema";
 import { candidates, activities } from "../search/schema";
 import { addActivitySuggestions } from "../search/activities";
+import { placeMustDos } from "../days/ideas";
 import { SiteItem, addRowOptions } from "../search/gather";
 import { parseAvailability, availabilityLine, availabilityTier, classWords, checkedAge, seatsOf, type ClassAvailability } from "../search/availability";
 import { MUST_HAVE_WORDS, NOT_LISTED } from "../search/filters";
@@ -38,6 +39,8 @@ export interface RouteDeps {
   country?: (place: string) => Promise<string | null>;
   /** Operator logos for the leg options (looked up once per operator, bounded wait); none in tests unless given. */
   logos?: OperatorLogos;
+  /** The app's geocoder, for placing the family's must-dos at the nearest stop; none in tests unless given. */
+  geocode?: (q: string) => Promise<{ lat: number; lng: number } | null>;
   /** Wakes the paired agent with a declared intent (platform.agent.intent). */
   intent?: (name: string, payload: Record<string, unknown>) => Promise<unknown>;
   now?: () => Date;
@@ -513,9 +516,11 @@ export function routeRoutes(hono: Hono<any>, kit: Kit, deps: RouteDeps = {}) {
 
   /** Each stop's things to do, fitting the family, placed on the stop's days as suggestions (suggest_activities' own placing). */
   const findThingsToDo = async (by?: string) => {
-    if (!deps.search) return;
     const rows = tripRoute(kit);
     if (!rows.some((r) => r.type === "stop")) return;
+    // The family's own must-dos first, on the nearest stop's days, before the app's suggestions take them (live 35871).
+    try { await placeMustDos(kit, deps.geocode, by ?? "app"); } catch (e) { console.warn("[route] placing must-dos failed:", (e as Error).message); }
+    if (!deps.search) return;
     const likes = await likesNow();
     const b = readBrief(kit) as Record<string, any> | null;
     const kids = Array.isArray(b?.children_ages) && b!.children_ages.length > 0;

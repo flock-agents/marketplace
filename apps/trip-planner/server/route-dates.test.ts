@@ -46,6 +46,8 @@ describe("trip dates follow the travel", () => {
     const s = await shown(t);
     expect(s.span).toEqual({ from: "2026-12-25", to: "2026-12-30" });
     expect(s.header.startsWith("25 – 30 December")).toBe(true);
+    // Live 35871: the header read "3 nights", the stay's; the trip spans 5, two of them on trains.
+    expect(s.header).toBe("25 – 30 December · 2 adults · 5 nights (3 in Varkala)");
     expect(s.start).toContain("25 Dec");
     expect(s.end).toContain("30 Dec");
   });
@@ -58,6 +60,7 @@ describe("trip dates follow the travel", () => {
     const s = await shown(t);
     expect(s.span).toEqual({ from: "2026-12-04", to: "2026-12-06" });
     expect(s.header.startsWith("4 – 6 December")).toBe(true);
+    expect(s.header).toBe("4 – 6 December · 2 adults · 2 nights (1 in Hyderabad)");
     expect(s.start).toContain("4 Dec");
     expect(s.end).toContain("6 Dec");
   });
@@ -68,6 +71,7 @@ describe("trip dates follow the travel", () => {
     const s = await shown(t);
     expect(s.span).toEqual({ from: "2027-01-15", to: "2027-01-18" });
     expect(s.header.startsWith("15 – 18 January")).toBe(true);
+    expect(s.header).toBe("15 – 18 January · 2 adults · 3 nights");
     expect(s.start).toContain("15 Jan");
     expect(s.end).toContain("18 Jan");
   });

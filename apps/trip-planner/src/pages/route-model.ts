@@ -591,7 +591,7 @@ export function travellersWord(t?: Travellers | number | null): string {
   return [a, k].filter(Boolean).join(", ");
 }
 
-/** The header line: "2 – 13 June · 2 adults · 11 nights", "25 – 30 December · 2 adults, 1 child (6) · 5 nights". */
+/** The header line: "2 – 13 June · 2 adults · 11 nights", "25 – 30 December · 2 adults, 1 child (6) · 5 nights (3 in Varkala)". */
 export function tripSubtitle(rows: ViewRow[], stops: StopSpans, travellers?: Travellers | number | null): string {
   const who = travellersWord(travellers);
   const spans = rows.filter((r) => r.type === "stop").map((r) => stops[r.id]).filter(Boolean);
@@ -602,7 +602,14 @@ export function tripSubtitle(rows: ViewRow[], stops: StopSpans, travellers?: Tra
   const m = (d: string) => FULL_MONTHS[Number(d.slice(5, 7)) - 1];
   const dates = a.slice(5, 7) === b.slice(5, 7) ? `${Number(a.slice(8, 10))} – ${Number(b.slice(8, 10))} ${m(b)}` : `${Number(a.slice(8, 10))} ${m(a)} – ${Number(b.slice(8, 10))} ${m(b)}`;
   const nights = spans.reduce((s, x) => s + x.nights, 0);
-  return [dates, who, nightsWord(nights)].filter(Boolean).join(" · ");
+  // The trip's own nights (live 35871: "3 nights" read as the trip when two more were on trains): when the trip runs longer
+  // than its stays, both, the stays' in plain words: "5 nights (3 in Varkala)".
+  const tripNights = Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86_400_000);
+  const stays = rows.filter((r) => r.type === "stop" && stops[r.id]).map((r) => ({ place: r.place || "the stop", n: stops[r.id].nights }));
+  const said = tripNights > nights
+    ? `${nightsWord(tripNights)} (${stays.length <= 3 ? stays.map((s) => `${s.n} in ${s.place}`).join(", ") : `${nights} at the stops`})`
+    : nightsWord(nights);
+  return [dates, who, said].filter(Boolean).join(" · ");
 }
 
 /** The page's title when the server has not sent one: the trip's name by the same rule (server/format.ts tripName), without the

@@ -7,6 +7,11 @@
   - its `intro` is "This is your <trip> dashboard: the route, bookings and things to do in one place. Here it is: <link>".
 
   When any row is still to book, the options wording stays.
+- **The family's own must-dos get a day first** (live 35871: "Jatayu rope car" was saved as approved with no day, while the app's suggestions were placed).
+  - At the setup's end, each must-do goes on the emptiest full day of a stop before the suggestions are laid out. The stop is the trip's only stop, the one its name names, or the one within 50 km; otherwise the nearest stop.
+  - A must-do farther than 50 km from its stop says the travel time in its why: "About 91 km from Alleppey: allow around 2.5 hours each way by road."
+  - A must-do saved later (or on a copy already set up) is placed the next time the days are read.
+- **The Route header says the trip's nights** (live 35871: "25 – 30 December · … · 3 nights", the stay's). When the trip runs longer than its stays, it reads "5 nights (3 in Varkala)", or "(N at the stops)" past three stops.
 
 ## 0.8.1
 

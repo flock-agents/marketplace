@@ -112,6 +112,63 @@ export async function placeWaiting(kit: Db & Pick<Kit, "flagSamples" | "sqlite">
   return done.length;
 }
 
+const mustDoWhere = () => and(eq(activities.status, "approved"), eq(activities.source, "family"), isNull(activities.stop_id), isNull(activities.day));
+/** A road's pace for a day trip's travel time (a family by car or taxi on Indian and European roads alike: a plain guess). */
+const ROAD_KMH = 40;
+/** The travel-time note for a must-do farther than NEAR_KM from its stop: "About 91 km from Alleppey: allow around 2.5 hours
+ *  each way by road." Hours to the nearest half. */
+export function travelNote(km: number, place: string): string {
+  const h = Math.max(0.5, Math.round((km / ROAD_KMH) * 2) / 2);
+  return `About ${Math.round(km)} km from ${place}: allow around ${h} hour${h === 1 ? "" : "s"} each way by road.`;
+}
+
+/**
+ * The family's own must-dos (approved, from the family, with no stop and no day) get a day before anything else does (live
+ * 35871: "Jatayu rope car" was saved with no day while the app's suggestions filled the days). Each goes to its stop (the
+ * only one, the one its name names, the one within 50 km) or else the nearest stop, on the emptiest full day; one farther
+ * than 50 km from its stop says the travel time in its why. One with no free place yet is left to try again next time.
+ */
+export async function placeMustDos(kit: Db & Pick<Kit, "flagSamples" | "sqlite">, geocode?: Geocode, by = "app"): Promise<number> {
+  const first = kit.db.select().from(activities).where(mustDoWhere()).all() as ActivityRow[];
+  if (!first.length) return 0;
+  const rows0 = routeRowsOf(kit);
+  if (!stopsOf(rows0).length) return 0;
+  const points = await stopPoints(rows0, geocode);
+  const pins = new Map<string, Point>();
+  for (const a of first) {
+    if (a.lat != null && a.lng != null) continue;
+    try { const p = await geocode?.(a.place ?? a.name); if (p) pins.set(a.id, p); } catch { /* no point for it */ }
+  }
+  const done = kit.sqlite.transaction(() => {
+    const rows = routeRowsOf(kit);
+    const waiting = kit.db.select().from(activities).where(mustDoWhere()).all() as ActivityRow[];
+    const samples = sampleIds(kit, waiting);
+    const onList = activityRows(kit);
+    const ids: string[] = [];
+    for (const a0 of waiting) {
+      if (samples.has(a0.id)) continue;
+      const pin = pins.get(a0.id);
+      const a: ActivityRow = { ...a0, ...(pin && { lat: pin.lat, lng: pin.lng }), opening: onList.find((x) => x.id === a0.id)?.opening ?? null };
+      const stopId = resolveStop(rows, points, a) ?? shownUnder(rows, points, a);
+      if (!stopId) continue;
+      const at = firstPlace(kit, a, stopId, onList);
+      if (!at) continue;
+      const p = pointOf(a), sp = points.get(stopId);
+      const km = p && sp ? kmBetween(p, sp) : null;
+      const place = rows.find((r) => r.id === stopId)?.place ?? "the stop";
+      const why = km != null && km > NEAR_KM && !(a0 as { why?: string | null }).why ? travelNote(km, place) : undefined;
+      const res = kit.db.update(activities).set({ stop_id: stopId, ...at, ...(pin && { lat: pin.lat, lng: pin.lng }), ...(why && { why }), updated_at: new Date().toISOString(), updated_by: by } as any)
+        .where(and(eq(activities.id, a0.id), mustDoWhere())).run() as unknown as { changes?: number } | undefined;
+      if (!res?.changes) continue;
+      onList.push({ ...a, ...at, stop_id: stopId });
+      ids.push(a0.id);
+    }
+    return ids;
+  })();
+  for (const id of done) kit.emitChange("activities", id, "update", by);
+  return done.length;
+}
+
 /** A best time the name makes plain (an older idea sent before ideas carried one): only a sunset, nothing else is guessed. */
 export const inferBestTime = (name: string): BestTime | null => (/(?<![\p{L}])sunsets?(?![\p{L}])/iu.test(name) ? "sunset" : null);
 

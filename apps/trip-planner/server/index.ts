@@ -63,7 +63,7 @@ setAppRename(kit, typeof platform.app?.rename === "function" ? (name) => platfor
 // The group's lines: the app's own line in its chat (platform.chat.say, SDK 0.8.0), read at each call; undefined on an older SDK.
 const say = typeof platform.chat?.say === "function" ? (text: string) => platform.chat!.say!(text) : undefined;
 routeRoutes(flock.hono, kit, {
-  photos, logos, country: (q) => geo.country!(q), intent: searchDeps.intent, now: searchDeps.now, model: searchDeps.model, push, say,
+  photos, logos, country: (q) => geo.country!(q), geocode: searchDeps.geocode, intent: searchDeps.intent, now: searchDeps.now, model: searchDeps.model, push, say,
   search: async (kind, body) => (typeof platform.search === "function" ? platform.search(kind, body) : { ok: false, code: "no_search", message: "this Flock has no search for apps" }),
   household: async () => (platform.household ? platform.household.get() : { ok: false, reason: "no household" }),
   memory: (q, o) => platform.memory.search(q, o),

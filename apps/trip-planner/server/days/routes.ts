@@ -19,7 +19,7 @@ import { checkAt, ticketNote, travelMinutes } from "./move";
 const EARLIEST = 7 * 60;
 const givesWay = (x: { status?: string | null; booked?: string | null; booking_at?: string | null }) => x.status === "suggested" && !x.booked && !(x as { booking_at?: string | null }).booking_at;
 import { toMin, fromMin } from "./time";
-import { firstPlace, fitBestTimes, ideasFor, placeWaiting, respaceDays, type Geocode } from "./ideas";
+import { firstPlace, fitBestTimes, ideasFor, placeMustDos, placeWaiting, respaceDays, type Geocode } from "./ideas";
 import { activityRows, itemsOn, otherDaysOf, stopData, stopOfDay, stopForActivity, type ActivityRow } from "./data";
 import { pushAfterChange, type PushDeps } from "../calendar-push";
 
@@ -77,7 +77,8 @@ export function daysRoutes(hono: Hono<any>, kit: Kit, deps: DaysDeps = {}) {
     if (deps.photos) await deps.photos();
     const d = stopData(kit, c.req.param("stopId"));
     if (!d) return c.json(no("There is no such stop on the route.", 404).body, 404);
-    // Ideas sent before they were given a stop get one, and a place in its days, once.
+    // The family's own must-dos get a day first (live 35871), then ideas sent before they were given a stop get one, once.
+    try { await placeMustDos(kit, deps.geocode); } catch (e) { console.warn("[days] placing must-dos failed:", (e as Error).message); }
     try { await placeWaiting(kit, deps.geocode); } catch (e) { console.warn("[days] placing waiting ideas failed:", (e as Error).message); }
     // Ideas the app placed at a time that does not suit them (a sunset point in the morning) move to their best time, once.
     try { for (const id of fitBestTimes(kit)) kit.emitChange("activities", id, "update", "app"); } catch (e) { console.warn("[days] fitting best times failed:", (e as Error).message); }

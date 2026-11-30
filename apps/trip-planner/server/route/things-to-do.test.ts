@@ -16,6 +16,13 @@ import { mountBriefRoutes } from "../search/routes";
 import { setupRoutes } from "../setup/routes";
 import { agentOps } from "../agentOps";
 import { finderOf } from "./find";
+import { daysRoutes } from "../days/routes";
+
+// Where the geocoder puts things (Jatayu Earth's Center is at Chadayamangalam, ~25 km from Varkala; Athirappilly ~91 km from Alleppey).
+const PTS: Record<string, { lat: number; lng: number }> = {
+  Varkala: { lat: 8.733, lng: 76.716 }, Alleppey: { lat: 9.498, lng: 76.339 },
+  "Jatayu rope car": { lat: 8.865, lng: 76.862 }, "Athirappilly Falls": { lat: 10.285, lng: 76.57 },
+};
 
 const places = (body: any) => ({ options: [
   { name: `${body.location} Beach`, address: `${body.location}`, rating: "great", distance_km: 1 },
@@ -30,7 +37,9 @@ const boot = async () => {
   const sent: { name: string; payload: any }[] = [];
   const searches: { kind: string; body: any }[] = [];
   const modelCalls: any[] = [];
+  const geocode = async (q: string) => PTS[q] ?? null;
   routeRoutes(hono, kit, {
+    geocode,
     intent: async (name, payload) => { sent.push({ name, payload }); return { ok: true }; },
     search: async (kind, body: any) => { searches.push({ kind, body }); return { ok: true, data: kind === "places" ? places(body) : { options: [] } }; },
     model: { json: async (req: any) => {
@@ -43,9 +52,10 @@ const boot = async () => {
   });
   mountBriefRoutes(hono, kit, { placesInCode: true });
   setupRoutes(hono, kit);
+  daysRoutes(hono, kit, { intent: async () => ({ ok: true }), geocode });
   const ops = agentOps(() => hono);
   const ctx = { platform: {} as any, agentId: "butler", pressToken: null } as any;
-  return { kit, ops, ctx, sent, searches, modelCalls, settled: () => finderOf(kit)!.settled() };
+  return { hono, kit, ops, ctx, sent, searches, modelCalls, settled: () => finderOf(kit)!.settled() };
 };
 
 describe("the setup's end finds things to do near each stop, and lays them over the days", () => {
@@ -69,3 +79,57 @@ describe("the setup's end finds things to do near each stop, and lays them over 
     expect(t.sent.filter((s) => s.name === "suggest-activities")).toEqual([]);
   });
 });
+
+// Live 35871 (Christmas in Varkala): the family's own must-do "Jatayu rope car" was saved, approved, with no day; only the
+// app's suggestions were placed. A must-do goes first, on a day of the nearest stop; a far one says the travel time.
+describe("the family's must-dos reach a day first", () => {
+  const route = (stops: { place: string; nights: number }[], end: string) => ({ start: { place: "Bengaluru", date: "2026-12-25" }, stops, end: { place: "Bengaluru", date: end }, travellers: { adults: 2, children_ages: [6] } });
+  const brief = (must_dos: string[]) => ({ place: "Kerala", from_place: "Bengaluru", travel_modes: ["flight"], stay_kinds: ["resort"], stay_budget_per_night: 15000, flight_budget_per_person: 10000,
+    must_haves: ["pool"], must_dos, stay_sites: ["Booking.com"], travel_sites: ["MakeMyTrip"], known: ["stay_sites", "travel_sites"] });
+  const acts = (t: { kit: any }) => t.kit.sqlite.query("SELECT a.name, a.status, a.source, a.day, a.why, r.place AS stop FROM activities a LEFT JOIN route_rows r ON r.id = a.stop_id ORDER BY a.name").all() as any[];
+
+  it("Varkala: Jatayu rope car is on a Varkala day, placed before the app's suggestions", async () => {
+    const t = await boot();
+    await t.ops.set_route(route([{ place: "Varkala", nights: 3 }], "2026-12-28") as any, t.ctx);
+    await t.ops.set_brief(brief(["Jatayu rope car"]), t.ctx);
+    await t.ops.setup_confirm({ keys: ["sites"] }, t.ctx);
+    await t.settled();
+    const all = acts(t);
+    const jatayu = all.find((a) => a.name === "Jatayu rope car")!;
+    expect(jatayu).toMatchObject({ status: "approved", source: "family", stop: "Varkala" });
+    expect(jatayu.day).toBeTruthy();
+    // Within 50 km: no travel note.
+    expect(jatayu.why ?? null).toBeNull();
+    // First: it took the stop's emptiest (first) full day, and the suggestions still went on the days.
+    expect(jatayu.day).toBe("2026-12-26");
+    expect(all.filter((a) => a.status === "suggested").every((a) => !!a.day)).toBe(true);
+  });
+
+  it("a must-do far from every stop goes on a day of the nearest one, with the travel time", async () => {
+    const t = await boot();
+    await t.ops.set_route(route([{ place: "Varkala", nights: 3 }, { place: "Alleppey", nights: 3 }], "2026-12-31") as any, t.ctx);
+    await t.ops.set_brief(brief(["Athirappilly Falls"]), t.ctx);
+    await t.ops.setup_confirm({ keys: ["sites"] }, t.ctx);
+    await t.settled();
+    const falls = acts(t).find((a) => a.name === "Athirappilly Falls")!;
+    expect(falls.stop).toBe("Alleppey");
+    expect(falls.day).toBeTruthy();
+    expect(falls.why).toBe("About 91 km from Alleppey: allow around 2.5 hours each way by road.");
+  });
+
+  it("a must-do saved after the setup reaches a day the next time the days are read", async () => {
+    const t = await boot();
+    await t.ops.set_route(route([{ place: "Varkala", nights: 3 }], "2026-12-28") as any, t.ctx);
+    await t.ops.set_brief(brief([]), t.ctx);
+    await t.ops.setup_confirm({ keys: ["sites"] }, t.ctx);
+    await t.settled();
+    await t.ops.set_brief({ must_dos: ["Jatayu rope car"] }, t.ctx);
+    expect(acts(t).find((a) => a.name === "Jatayu rope car")!.day ?? null).toBeNull();
+    const stop = t.kit.sqlite.query("SELECT id FROM route_rows WHERE type = 'stop'").get() as { id: string };
+    const res = await t.hono.request(`/api/days/${stop.id}`);
+    expect(res.status).toBe(200);
+    expect(acts(t).find((a) => a.name === "Jatayu rope car")).toMatchObject({ stop: "Varkala" });
+    expect(acts(t).find((a) => a.name === "Jatayu rope car")!.day).toBeTruthy();
+  });
+});
+
