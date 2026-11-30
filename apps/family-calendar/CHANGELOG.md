@@ -1,5 +1,14 @@
 # Changelog
 
+## 3.5.0
+
+- **The calendar has a setup** (owner 2026-11-30). Picked in the Butler's opening, it asks one question at a time: how the school sends updates (a WhatsApp group, a school app, email or SMS), a sign-in for a school app, then classes and activities outside school (whose, the day and the time), which go on the calendar weekly.
+  - `agentInterface.setup` names `status`, the new `calendar-setup` skill and its tools.
+  - New operations: `status { person? }` answers `{ done, focus }`; `school_updates { channels, app?, app_url?, words? }` saves how the school sends updates, and its `say` tells the family in one line how a WhatsApp group (their Personal Assistant links it), email ("Connect Gmail") or SMS (forward it) reaches the calendar; `setup_answered { item, skipped? }` closes a question.
+  - A school app is signed in to with the agent's own browser `sign_in`. Nothing reads it on a schedule yet.
+  - The kids' names and ages come from the household facts (the sign-up page) and are never asked.
+- **The offer reads "Reminders for the kids' school and activities"**, still second.
+
 ## 3.4.0
 
 From live run 5 on 35871.

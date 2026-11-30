@@ -3,7 +3,7 @@
   "usage": "app",
   "icon": "icon.svg",
   "description": "Family events, schedules, and reminders at a glance",
-  "version": "3.4.0",
+  "version": "3.5.0",
   "minFlockVersion": "0.19.0",
   "type": "fullstack",
   "access": "private",
@@ -105,8 +105,21 @@
       "title": "Family Calendar"
     }
   ],
+  "publishedSkills": [
+    {
+      "id": "calendar-setup",
+      "name": "Setting up the family calendar",
+      "description": "How to set up the family calendar with the person in chat: how the school sends updates, a sign-in for a school app, then classes and activities outside school, one question at a time, never the kids' names or ages again.",
+      "setup": true
+    }
+  ],
   "agentInterface": {
-    "offer": { "label": "Keeping the family's calendar and reminders", "order": 2 },
+    "offer": { "label": "Reminders for the kids' school and activities", "order": 2 },
+    "setup": {
+      "status": "status",
+      "skill": "calendar-setup",
+      "tools": ["status", "school_updates", "setup_answered", "add_events", "get_events"]
+    },
     "operations": [
       {
         "name": "guide",
@@ -145,10 +158,22 @@
         "description": "A booking's passengers, as its ticket named them, for another app (a trip app's add_booking). Read only. { refs: [booking references: a PNR, a confirmation number] }. Answers { travellers: [names], event_id?, title? } (travellers [] when no event with these references has passengers)."
       },
       {
+        "name": "status",
+        "description": "The calendar's setup: this turn's instruction. { person?: who you are talking to }. Answers { done, focus }: focus says what to ask now, word for word, and how to save the reply; follow it. done: true, the setup is finished."
+      },
+      {
+        "name": "school_updates",
+        "description": "Setup: how the school sends updates, as the person said it. { channels?: [whatsapp | app | email | sms], app?: the school app's name, app_url?: its address, words?: their reply }. Answers { ok, saved, say? }: send say first, word for word, then call status and follow it."
+      },
+      {
+        "name": "setup_answered",
+        "description": "Setup: a question answered with nothing more to save, or one they want to leave. { item: updates | sign_in | activities, skipped?: true when they leave it }. Answers { ok }."
+      },
+      {
         "name": "trip_offers",
         "description": "List the trip offers the family was asked about, for an answer that comes in another chat than the wake that asked. Read only. {}. Answers { offers: [{ offer_id, state: asked | yes, line, first_date, last_date }] }, by date: match the family's answer to the offer whose line they answered, and pass its offer_id to trip_offer_answer and trip_offer_events."
       }
     ],
-    "instructions": "Family Calendar owns this family's members and events. Read the app before you answer and tell the family what it now shows. Anything with a day is an event: a class, a pick-up, an appointment, a birthday (repeat yearly); a day something is due by is an event of kind deadline. Add events with add_events, all of them in one call, weekly ones with weekdays. Never write events, members or to-dos one row at a time through the data route, and never make a reminder row: there is none. To-dos come from the plan-prep routine: when it wakes you, decide what the family must physically do before each event and report it with plan_done. The app itself wakes you every 15 minutes with the nudges that are due and the words to send: set up no reminders or routines of your own for what is on the calendar. For a brief, call brief; to read days ahead (who is home or away), get_events. Call guide before you first add anything."
+    "instructions": "Family Calendar owns this family's members and events. Read the app before you answer and tell the family what it now shows. Anything with a day is an event: a class, a pick-up, an appointment, a birthday (repeat yearly); a day something is due by is an event of kind deadline. Add events with add_events, all of them in one call, weekly ones with weekdays. Never write events, members or to-dos one row at a time through the data route, and never make a reminder row: there is none. To-dos come from the plan-prep routine: when it wakes you, decide what the family must physically do before each event and report it with plan_done. The app itself wakes you every 15 minutes with the nudges that are due and the words to send: set up no reminders or routines of your own for what is on the calendar. For a brief, call brief; to read days ahead (who is home or away), get_events. Call guide before you first add anything. Setting up: follow the calendar-setup skill and status."
   }
 }

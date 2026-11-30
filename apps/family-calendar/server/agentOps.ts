@@ -9,6 +9,7 @@ import { EVENT_FIELDS, MEMBER_FIELDS } from "./events";
 import { GET_EVENTS_FIELDS, getEvents } from "./getEvents";
 import { BRIEF_FIELDS, IMPORT_FIELDS, ITEM_FIELDS, PLAN_DONE_FIELDS, STEP_FIELDS, TRIP_OFFER_ANSWER_FIELDS, TRIP_OFFER_EVENTS_FIELDS, tripOffers, brief, importEvents, planDone,
   tripOfferAnswer, tripOfferEvents, getBookingTravellers, GET_BOOKING_TRAVELLERS_FIELDS, type Cal } from "./calendar";
+import { SCHOOL_UPDATES_FIELDS, SETUP_ANSWERED_FIELDS, schoolUpdates, setupAnswered, setupStatus } from "./setup";
 
 /** Each operation's fields, exactly as its route reads them. A field outside the list is refused with the list, so a guessed
  *  field never passes unread. `need`: the fields it cannot do without. */
@@ -23,6 +24,9 @@ export const FIELDS: Record<string, { fields: string[]; need?: string[] }> = {
   trip_offer_events: { fields: TRIP_OFFER_EVENTS_FIELDS, need: ["offer_id"] },
   trip_offers: { fields: [] },
   get_booking_travellers: { fields: GET_BOOKING_TRAVELLERS_FIELDS, need: ["refs"] },
+  status: { fields: ["person"] },
+  school_updates: { fields: SCHOOL_UPDATES_FIELDS },
+  setup_answered: { fields: SETUP_ANSWERED_FIELDS, need: ["item"] },
 };
 
 /** How alike two names are: shared words count most, then the edit distance between them. Lower is closer. */
@@ -68,7 +72,10 @@ export const FIELDS_SECTION = ["## Operations and their fields (exactly these; n
   `- import_events { source, label?, items: [{ ${ITEM_FIELDS.map((k) => (["ref", "title", "date"].includes(k) ? k : `${k}?`)).join(", ")} }] } (Flock's own harvest calls this one, not you)`,
   "- trip_offer_answer { offer_id, answer: yes | no } (once per offer, from a trip-offer wake)",
   "- trip_offer_events { offer_id } (read only)",
-  "- trip_offers {} (read only: the offers the family was asked about, with their offer_id)"].join("\n");
+  "- trip_offers {} (read only: the offers the family was asked about, with their offer_id)",
+  "- status { person? } (the setup: this turn's instruction, { done, focus })",
+  "- school_updates { channels?: [whatsapp | app | email | sms], app?, app_url?, words? } (the setup: how the school sends updates)",
+  "- setup_answered { item: updates | sign_in | activities, skipped? } (the setup: a question answered with nothing more to save, or left)"].join("\n");
 
 /** The operation names, for the manifest test: every declared operation has a handler. */
 export const OPERATION_NAMES = Object.keys(FIELDS);
@@ -97,5 +104,8 @@ export function agentOps(hono: () => Hono<any>, cal: () => Omit<Cal, "platform">
     trip_offer_events: async (payload, ctx) => checkFields("trip_offer_events", payload ?? {}) ?? tripOfferEvents(withFlock(ctx), payload ?? {}),
     trip_offers: async (payload, ctx) => checkFields("trip_offers", payload ?? {}) ?? tripOffers(withFlock(ctx)),
     get_booking_travellers: async (payload, ctx) => checkFields("get_booking_travellers", payload ?? {}) ?? getBookingTravellers(withFlock(ctx), payload ?? {}),
+    status: async (payload, ctx) => checkFields("status", payload ?? {}) ?? setupStatus(withFlock(ctx)),
+    school_updates: async (payload, ctx) => checkFields("school_updates", payload ?? {}) ?? schoolUpdates(withFlock(ctx), payload ?? {}),
+    setup_answered: async (payload, ctx) => checkFields("setup_answered", payload ?? {}) ?? setupAnswered(withFlock(ctx), payload ?? {}),
   };
 }
