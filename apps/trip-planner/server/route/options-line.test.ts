@@ -23,7 +23,8 @@ describe("the options message lists each row's top picks, with prices", () => {
       s: [st("Sea Breeze Beach Resort", 50000), st("Cliff Top Hotel", 56000)],
       l2: [tr("Express 16348", "15:49", 4500)],
     };
-    expect(optionsLine(rows, options as any, ctx)).toBe("Options are on the trip now. "
+    // (The family asked for both flights and trains: nothing to ask about the mix.)
+    expect(optionsLine(rows, options as any, { ...ctx, modes: ["flight", "train"] })).toBe("Options are on the trip now. "
       + "Bengaluru → Varkala, 23 Dec: IndiGo 6E 101 at 06:00, ₹7,000 per person; IndiGo 6E 202 at 09:00, ₹8,000 per person; Air India 505 at 11:00, ₹7,500 per person. "
       + "Stay in Varkala, 23–27 Dec: Sea Breeze Beach Resort, ₹12,500 a night; Cliff Top Hotel, ₹14,000 a night. "
       + "Varkala → Bengaluru, 27 Dec: Express 16348 at 15:49, ₹1,500 per person, 3A Available 42 (checked 2h ago).");
@@ -36,5 +37,20 @@ describe("the options message lists each row's top picks, with prices", () => {
   });
   it("nothing landed: no message", () => {
     expect(optionsLine(rows, {}, ctx)).toBe("");
+  });
+});
+
+describe("(b) the legs mix trains and flights the family did not ask for: the message says so and asks", () => {
+  const trWl = (name: string) => ({ ...tr(name, "15:49", 4500), trip: { ...tr(name, "15:49", 4500).trip, depart_at: "2026-12-23T15:49", availability: [{ class: "3A", status: "WL 22", kind: "wl", count: 22, checked_at: "2026-12-20T10:00:00.000Z" }] } });
+  it("trains down are waitlisted, flights back: it asks", () => {
+    const options = { l1: [trWl("Express 16526")], l2: [{ ...fl("IndiGo 6E 102", "18:00", 21000), trip: { depart_at: "2026-12-27T18:00" } }] };
+    const line = optionsLine(rows, options as any, { ...ctx, modes: [] });
+    expect(line.endsWith("Trains Bengaluru → Varkala are waitlisted, so I've shown flights too. Fly both ways, or go by train both ways?")).toBe(true);
+  });
+  it("no waitlist: says the legs mix them and asks; the brief naming both modes asks nothing", () => {
+    const options = { l1: [tr("Express 16526", "15:49", 4500)], l2: [{ ...fl("IndiGo 6E 102", "18:00", 21000), trip: { depart_at: "2026-12-27T18:00" } }] };
+    expect(optionsLine(rows, options as any, { ...ctx, modes: ["flight"] }).endsWith("The legs mix trains and flights. Fly both ways, or go by train both ways?")).toBe(true);
+    expect(optionsLine(rows, options as any, { ...ctx, modes: ["flight", "train"] })).not.toContain("both ways");
+    expect(optionsLine(rows, { l1: options.l1 } as any, { ...ctx, modes: [] })).not.toContain("both ways");
   });
 });

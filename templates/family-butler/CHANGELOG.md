@@ -2,6 +2,7 @@
 
 ## 1.11.9
 
+- **Trains or flights is the family's call** (live 35895: the way there was trains and the way back flights, never asked). When the trip's options line asks "Fly both ways, or go by train both ways?", Butler saves the answer in `travel_modes` and finds again.
 - **A trip's name follows its place and month only when Butler made it** (Trip Planner review TP-8): `set_trip_name` with `auto: true` when Butler named the trip from its place and month; without it for a name the family chose, which never changes.
 
 ## 1.11.8

@@ -201,7 +201,7 @@ export function rowDates(rows: RouteRow[]): RowDates[] {
  * it misses. Empty when nothing shows.
  */
 export function optionsLine(rows: RouteRow[], options: Record<string, { kind: string; name?: string | null; stale: boolean; trip: any; offers?: { price_total: number }[]; misses?: string[] }[]>,
-  ctx: { travellers: number; spans: Record<string, { from: string; to: string; nights: number }>; now: Date }): string {
+  ctx: { travellers: number; spans: Record<string, { from: string; to: string; nights: number }>; now: Date; modes?: string[] }): string {
   const inr = (n: number) => `₹${Math.round(n).toLocaleString("en-IN")}`;
   const parts: string[] = [];
   rows.forEach((r, i) => {
@@ -229,7 +229,18 @@ export function optionsLine(rows: RouteRow[], options: Record<string, { kind: st
     const top = list.slice(0, 3);
     parts.push(`${label}: ${top[0].misses?.length ? "nothing fits what you asked; nearest: " : ""}${top.map(pick).join("; ")}.`);
   });
-  return parts.length ? ["Options are on the trip now.", ...parts].join(" ") : "";
+  if (!parts.length) return "";
+  // (b, live 35895) the legs' top picks mix trains and flights though the family did not ask for both: say so and ask.
+  const legTops = rows.map((r, i) => ({ r, i, top: (options[r.id] ?? []).find((o) => !o.stale) })).filter((x) => x.r.type === "leg" && x.top && (x.top.kind === "train" || x.top.kind === "flight"));
+  const kinds = new Set(legTops.map((x) => x.top!.kind));
+  const modes = ctx.modes ?? [];
+  if (kinds.has("train") && kinds.has("flight") && !(modes.includes("train") && modes.includes("flight"))) {
+    const waitlisted = legTops.filter((x) => x.top!.kind === "train" && availabilityTier(x.top!.trip?.availability) >= 3);
+    parts.push(waitlisted.length
+      ? `Trains ${waitlisted.map((x) => `${rows[x.i - 1]?.place ?? "?"} → ${rows[x.i + 1]?.place ?? "?"}`).join(" and ")} are waitlisted, so I've shown flights too. Fly both ways, or go by train both ways?`
+      : "The legs mix trains and flights. Fly both ways, or go by train both ways?");
+  }
+  return ["Options are on the trip now.", ...parts].join(" ");
 }
 const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const dMonOf = (iso: string) => `${Number(iso.slice(8, 10))} ${MON[Number(iso.slice(5, 7)) - 1] ?? ""}`;
@@ -401,7 +412,7 @@ export function routeRoutes(hono: Hono<any>, kit: Kit, deps: RouteDeps = {}) {
     if (rows.some((r) => (r.type === "leg" || r.type === "stop") && r.status === "searching")) return;
     const b = readBrief(kit) as Record<string, any> | null;
     const travellers = Math.max(1, (b?.adults ?? 1) + (Array.isArray(b?.children_ages) ? b!.children_ages.length : 0));
-    const text = optionsLine(rows, rowOptions(kit, rows), { travellers, spans: spansNow(rows), now: now() });
+    const text = optionsLine(rows, rowOptions(kit, rows), { travellers, spans: spansNow(rows), now: now(), modes: Array.isArray(b?.travel_modes) ? b!.travel_modes : [] });
     if (!text) return;
     recordAsk(kit, SETUP_FIND, { ...f, said: true }, now());
     // In the app's own chat (its group) with chat.say; the tell-person intent only when that is missing or refused (Task 13).

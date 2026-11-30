@@ -75,6 +75,10 @@ describe("trips from the calendar", () => {
     expect(section).toContain("Never show options straight from the search tool");
     expect(section).not.toContain("add_candidates");
   });
+  it("1.11.9 (b, live 35895): trains one way and flights the other is asked, never assumed; the answer is saved and found again", () => {
+    expect(section).toContain("Fly both ways, or go by train both ways?");
+    expect(section).toContain("save their answer with the trip app's `set_brief { travel_modes }`, then `find` for the legs");
+  });
   it("1.11.9 (review TP-8): a name Butler made from the trip's place and month goes with auto: true; a family's name without", () => {
     expect(section).toContain("`set_trip_name` with the same name, and `auto: true` when you made it from the trip's place and month");
     expect(section).toContain("leave `auto` out for a name the family chose");
