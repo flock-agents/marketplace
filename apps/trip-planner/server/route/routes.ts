@@ -8,6 +8,7 @@ import { nextStatus } from "./state";
 import { operatorOf } from "./operator";
 import { countriesSoon, tripNameRoutes, tripTitleOf, nameParts, renameForChange } from "../trip-name";
 import { logoFor, logoKeyFor, type OperatorLogos } from "../operator-logos";
+import { airportByName, nearestAirport } from "../search/iata";
 import { heldSpan, heldText, settleHeld, holdsBooking, nothingToBook } from "./held";
 import { gatherLikes, searchRow, pickOptions, findKeyOf, missesOf, missDistance, MISS, thingsToDo, setFinder, NO_SEARCH, NO_SEARCH_CODES, type Finder, type LegFind, type Likes, type LikesDeps, type RowFound, type SearchCall, type StayFind } from "./find";
 import { sayLine, type ChatSay } from "../chat-say";
@@ -76,7 +77,7 @@ const notListedChips = (labels: unknown): string[] => parse<unknown[]>(labels, [
 const missesFrom = (labels: unknown): string[] => parse<unknown[]>(labels, []).map(String).filter((l) => l.startsWith(MISS)).map((l) => l.slice(MISS.length));
 /** How many of the options that miss are shown below the picks (the nearest). */
 const NEAREST_MISSES = 3;
-type Option = { misses?: string[]; rating?: number | null; photo?: string | null; chips?: string[]; chip_kinds?: ("nights" | "clash" | "warning")[]; id: string; kind: string; name: string | null; offers: { site: string; price_total: number; url: string }[]; trip: any; for_dates: string | null; stale: boolean };
+type Option = { misses?: string[]; rating?: number | null; photo?: string | null; chips?: string[]; chip_kinds?: ("nights" | "clash" | "warning")[]; id: string; kind: string; name: string | null; offers: { site: string; price_total: number; url: string }[]; trip: any; for_dates: string | null; stale: boolean; /** A stay on the stop's shortlist (the Stays page's heart). */ saved?: boolean };
 
 /** Who wrote: an agent op carries x-flock-agent (agentOps.ts); anything else is the person. */
 export const who = (get: (n: string) => string | undefined): { actor: "person" | "agent"; by: string } => {
@@ -156,7 +157,7 @@ function rowOptions(kit: Kit, rows: RouteRow[]): Record<string, Option[]> {
   for (const c of all) {
     const misses = missesFrom(c.labels);
     const chips = [...misses, ...(c.kind === "stay" ? notListedChips(c.labels) : [])];
-    (out[c.row_id] ??= []).push({ ...(misses.length && { misses }), id: c.id, kind: c.kind, name: c.name, offers: parse(c.offers, []), trip: parse(c.trip, null), rating: c.rating ?? null, photo: firstPhoto(c.photos), for_dates: c.for_dates, stale: !!c.stale || (dates.has(c.row_id) && c.for_dates !== dates.get(c.row_id)), ...(chips.length && { chips }) });
+    (out[c.row_id] ??= []).push({ ...(misses.length && { misses }), ...(c.state === "shortlisted" && { saved: true }), id: c.id, kind: c.kind, name: c.name, offers: parse(c.offers, []), trip: parse(c.trip, null), rating: c.rating ?? null, photo: firstPhoto(c.photos), for_dates: c.for_dates, stale: !!c.stale || (dates.has(c.row_id) && c.for_dates !== dates.get(c.row_id)), ...(chips.length && { chips }) });
   }
   // The current find's options first, an older find's (for other dates: stale) after, each in its own ranked order (review TP-5).
   for (const list of Object.values(out)) list.sort((a, b) => Number(a.stale) - Number(b.stale));
@@ -532,6 +533,15 @@ export function routeRoutes(hono: Hono<any>, kit: Kit, deps: RouteDeps = {}) {
     }
   };
 
+  /** The airport a place flies from: its name's (a code, a city the table knows), else the nearest to where the geocoder puts it. */
+  const airportOf = async (place: string): Promise<string | null> => {
+    const named = airportByName(place);
+    if (named || !place.trim()) return named;
+    let at: { lat: number; lng: number } | null = null;
+    try { at = (await deps.geocode?.(place)) ?? null; } catch { at = null; }
+    return at ? nearestAirport(at) : null;
+  };
+
   /** One row's find: the button's checks, then the search (in the background) or the job. */
   const findOne = async (row: RouteRow, rows: RouteRow[], ask: string | undefined, likes: () => Promise<Likes>, by: string, track: Promise<unknown>[]): Promise<RowFound> => {
     const refuse = (say: string, code = 409): RowFound => ({ row_id: row.id, ok: false, say, code });
@@ -563,11 +573,24 @@ export function routeRoutes(hono: Hono<any>, kit: Kit, deps: RouteDeps = {}) {
       const near = (readBrief(kit) as Record<string, any> | null)?.near;
       f = { kind: "stay", row_id: row.id, place: row.place ?? "", check_in: d.from, check_out: d.to, travellers: t, ...(near && { near }), currency: currency(), for_dates };
     }
+    const w = f.kind === "leg" ? legWays(row) : { flights: true, trains: false, trainsIfNoFlights: false };
+    // A flight is between two airports (live Bali run: "Bengaluru to Ubud" was refused as bad_request). Each end's airport is
+    // its name's, else the nearest to its point. Two stops one airport serves (Ubud, Seminyak) are a drive apart: nothing to
+    // book, unless the person said how this leg goes. An end with no airport the app knows makes the leg the agent's job.
+    let noAirports = false;
+    if (f.kind === "leg" && w.flights && deps.search) {
+      const [a, b] = await Promise.all([airportOf(f.from), airportOf(f.to)]);
+      if (a && b && a === b && !row.mode && !row.chosen_id) {
+        touch(row.id, { mode: "drive", none_found: null, none_found_for: null }, by);
+        return refuse(`${f.from} and ${f.to} share an airport, so this leg is by road: nothing to book.`);
+      }
+      if (a && b && a !== b) f.airports = { from: a, to: b };
+      else noAirports = true;
+    }
     const l = await likes();
     // A train (or bus, or ferry) leg: no search exists for it, so the find-options job, its payload the row's and the family's
     // likes. With no search given at all (an older Flock), every row is the agent's job, as before.
-    const w = f.kind === "leg" ? legWays(row) : { flights: true, trains: false, trainsIfNoFlights: false };
-    const byJob = !w.flights || !deps.search;
+    const byJob = !w.flights || !deps.search || noAirports;
     if (byJob) {
       const j = jobFor(row, f, l, ask);
       const refusal = await stampThenAsk(j.name, j.payload, row, stamp, by);

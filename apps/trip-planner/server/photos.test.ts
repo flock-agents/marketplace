@@ -33,6 +33,25 @@ describe("GET /api/photo", () => {
     expect(t.calls.length).toBe(1);
     expect(t.calls[0].ua).toContain("FlockTripPlanner/0.4");
   });
+  it("asks Wikimedia Commons for a 960px copy of a file, never the original (live Bali run: all 8 originals were 5 to 7 MB)", async () => {
+    const t = boot();
+    expect((await t.get("https://commons.wikimedia.org/wiki/Special:FilePath/Monkey_Forest.jpg")).status).toBe(200);
+    expect((await t.get("https://commons.wikimedia.org/wiki/File:Tanah_Lot,_Bali.jpg")).status).toBe(200);
+    expect((await t.get("https://commons.wikimedia.org/wiki/Special:FilePath/Sized.jpg?width=400")).status).toBe(200);
+    expect((await t.get("https://en.wikipedia.org/wiki/Special:Redirect/file/Ubud.jpg")).status).toBe(200);
+    expect(t.calls.map((c) => c.url)).toEqual([
+      "https://commons.wikimedia.org/wiki/Special:FilePath/Monkey_Forest.jpg?width=960",
+      "https://commons.wikimedia.org/wiki/Special:FilePath/Tanah_Lot,_Bali.jpg?width=960",
+      "https://commons.wikimedia.org/wiki/Special:FilePath/Sized.jpg?width=400",
+      "https://en.wikipedia.org/wiki/Special:FilePath/Ubud.jpg?width=960",
+    ]);
+  });
+  it("leaves every other link as it is", async () => {
+    const t = boot();
+    await t.get("https://upload.wikimedia.org/wikipedia/commons/4/46/Monkey_Forest.jpg");
+    await t.get("https://example.org/wiki/File:X.jpg");
+    expect(t.calls.map((c) => c.url)).toEqual(["https://upload.wikimedia.org/wikipedia/commons/4/46/Monkey_Forest.jpg", "https://example.org/wiki/File:X.jpg"]);
+  });
   it("refuses a 200 text/html answer", async () => {
     const t = boot(() => new Response("<html>", { status: 200, headers: { "Content-Type": "text/html" } }));
     expect((await t.get(U)).status).toBe(404);

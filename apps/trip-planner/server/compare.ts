@@ -37,7 +37,7 @@ const str = (x: unknown): string | null => (typeof x === "string" && x.trim() ? 
 const num = (x: unknown): number | null => (typeof x === "number" && Number.isFinite(x) ? x : null);
 
 export interface CompareOption {
-  id: string; name: string; chosen: boolean;
+  id: string; name: string; chosen: boolean; /** On the stop's shortlist (the row's heart). */ saved: boolean;
   site: string; site_label: string; url: string | null;
   price_total: number | null; price_per_night: number | null; currency: string | null;
   cancellation: string | null;
@@ -76,7 +76,7 @@ export function compareView(kit: Kit): CompareStop[] {
       // name and tier) is not shown beside them.
       const read = highlights.length > 0 || !!str(c.room);
       return {
-        id: c.id, name: c.name ?? "Stay", chosen: r.chosen_id === c.id,
+        id: c.id, name: c.name ?? "Stay", chosen: r.chosen_id === c.id, saved: c.state === "shortlisted",
         site: str(best.site) ?? "", site_label: siteLabel(best.site, best.url), url: str(best.url),
         price_total: num(best.price_total), price_per_night: num(best.price_per_night) ?? (num(best.price_total) != null && span?.nights ? Math.round(best.price_total / span.nights) : null),
         currency: str(best.currency),
@@ -180,12 +180,15 @@ export function compareRoutes(hono: Hono<any>, kit: Kit, deps: CompareDeps = {})
     const body = (await readJson(c)) ?? {};
     const stop = compareView(kit).find((s) => s.row_id === c.req.param("row"));
     if (!stop) return c.json({ ok: false, say: "There is no such stay on the route." }, 404);
+    // One stay's own "Fetch reviews": that listing alone, read before or not.
+    const one = typeof body.id === "string" ? stop.options.find((o) => o.id === body.id && o.url) : undefined;
+    if (typeof body.id === "string" && !one) return c.json({ ok: false, say: "There is no such stay to read." }, 404);
     // One read at a time for a row: a second ask while the first is out would wake a second agent job on the same listings.
     if (detailsKey(stop.row_id) in pendingAsks(kit, now(), () => 1, ["details:"])) {
       return c.json({ ok: false, say: "These listings are already being read; the photos and reviews will show here." }, 409);
     }
     const location = body.want === "location";
-    const want = stop.options.filter((o) => o.url && (body.all === true || (location ? wantsLocation(o) : wantsDetails(o))));
+    const want = one ? [one] : stop.options.filter((o) => o.url && (body.all === true || (location ? wantsLocation(o) : wantsDetails(o))));
     if (!want.length) return c.json({ ok: false, say: location ? "Every option is already on the map." : "Every option already has its photos and reviews." }, 409);
     if (!deps.intent) return c.json({ ok: false, say: "The agent can't be reached from here." }, 503);
     const payload = {
@@ -200,6 +203,21 @@ export function compareRoutes(hono: Hono<any>, kit: Kit, deps: CompareDeps = {})
     } catch { return c.json({ ok: false, say: "The agent didn't answer; try again." }, 502); }
     recordAsk(kit, detailsKey(stop.row_id), 1, now(), who((n) => c.req.header(n)).by);
     return c.json({ ok: true, asked: want.length });
+  });
+
+  // The row's heart: a stay kept on the stop's shortlist (candidates.state "shortlisted"), shown under the stop on the Route
+  // page; taken off, it is an option like the others again.
+  hono.post("/api/compare/:row/save", async (c) => {
+    const body = (await readJson(c)) ?? {};
+    const rowId = c.req.param("row");
+    const o = compareView(kit).find((s) => s.row_id === rowId)?.options.find((x) => x.id === body.id);
+    if (!o) return c.json({ ok: false, say: "There is no such stay on the route." }, 404);
+    const saved = body.saved !== false;
+    if (o.saved !== saved) {
+      kit.db.update(candidates).set({ state: saved ? "shortlisted" : "shown", updated_at: now().toISOString(), updated_by: who((n) => c.req.header(n)).by } as any).where(eq(candidates.id, o.id)).run();
+      kit.emitChange("candidates", o.id, "update", who((n) => c.req.header(n)).by);
+    }
+    return c.json({ ok: true, saved });
   });
 
   // add_stay_details: the job's answer for one row.

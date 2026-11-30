@@ -70,6 +70,20 @@ export async function publicUrl(raw: string, resolve: Resolver, timeoutMs: numbe
   return u && (await publicHost(u, resolve, timeoutMs)) ? u : null;
 }
 
+/** A Wikimedia file's width as the app asks for it: its originals run to many megabytes, over the cap. */
+const COMMONS_WIDTH = 960;
+/**
+ * A Wikimedia file link as one that loads: a file's page ("/wiki/File:X.jpg") is a web page, and "Special:FilePath/X.jpg"
+ * answers the original (live Bali run: the agent sent 8 such links, each 5 to 7 MB, so no thing to do had a photo). Both become
+ * the same file at COMMONS_WIDTH, which Wikimedia scales itself. A link that already says a width, and any other link, is as given.
+ */
+export function sizedCommons(u: URL): URL {
+  if (!/(^|\.)(wikimedia|wikipedia)\.org$/.test(u.hostname.toLowerCase())) return u;
+  const m = /^\/wiki\/(?:File:|Special:FilePath\/|Special:Redirect\/file\/)(.+)$/i.exec(u.pathname);
+  if (!m || u.searchParams.has("width")) return u;
+  return new URL(`https://${u.hostname}/wiki/Special:FilePath/${m[1]}?width=${COMMONS_WIDTH}`);
+}
+
 /** Raster types only: an SVG is a document that can run script in the app's origin. */
 const RASTER = new Set(["image/jpeg", "image/png", "image/webp", "image/gif", "image/avif"]);
 const MAX_HOPS = 3;
@@ -185,7 +199,8 @@ export function photoRoutes(hono: Hono<any>, opts: { dir: string; fetch?: typeof
   };
 
   hono.get("/api/photo", async (c) => {
-    const u = httpUrl(c.req.query("u") ?? "");
+    const given = httpUrl(c.req.query("u") ?? "");
+    const u = given && sizedCommons(given);
     if (!u) return c.json({ ok: false, say: "No such photo." }, 400);
     // A photo already kept is served without looking its host up again; a new one only once its host is public.
     const found = (await cached(u)) ?? ((await publicHost(u, resolve, lookupMs)) ? await photo(u) : undefined);

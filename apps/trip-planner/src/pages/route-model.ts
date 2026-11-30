@@ -12,6 +12,7 @@ export type ViewRow = RouteRow & { clash_say?: string; booked?: BookedDetails };
 export type StopSpans = Record<string, { from: string; to: string; nights: number }>;
 /** An option as GET /api/route returns it for a row (chips come from the server). */
 export interface ViewOption {
+  /** A stay on the stop's shortlist (the Stays page's heart). */ saved?: boolean;
   id: string; kind: string; name: string | null; offers: { site: string; price_total: number; currency?: string }[];
   /** The option's currency, for an offer that names none. */
   currency?: string;
@@ -28,12 +29,14 @@ export interface ViewOption {
 
 /** A stop where the family stays with family or friends (its stay skipped, live 35871): nothing to choose or book. */
 const ownStay = (r: ViewRow) => r.type === "stop" && (r.mode as string | null) === "own";
+/** A leg the family goes by road themselves (drive only, or two stops one airport serves): nothing to choose or book. */
+export const byRoad = (r: ViewRow) => r.type === "leg" && r.mode === "drive" && !r.booking_id && !r.chosen_id;
 
 /** Where the page opens, and the one row that reads amber: the first leg still to choose, else the first stay still to choose
  *  (a stay never waits on its legs, task 18). A row waiting on the agent
  *  (searching, no answer) is not the person's next decision. */
 export function firstOpen(rows: ViewRow[]): string | null {
-  const open = (r: ViewRow) => (r.status === "todo" || r.status === "options") && !ownStay(r);
+  const open = (r: ViewRow) => (r.status === "todo" || r.status === "options") && !ownStay(r) && !byRoad(r);
   return (rows.find((r) => r.type === "leg" && open(r)) ?? rows.find((r) => r.type === "stop" && open(r)))?.id ?? null;
 }
 
@@ -46,6 +49,7 @@ export function firstOpen(rows: ViewRow[]): string | null {
 export function statusWord(row: ViewRow, next: string | null = null): { status: RouteStatus; text?: string } {
   const isNext = row.id === next;
   if (ownStay(row)) return { status: "later", text: "staying with family" };
+  if (byRoad(row)) return { status: "later", text: "by road" };
   switch (row.status) {
     case "todo": case "options":
       if (row.type === "stop") return { status: isNext ? "todo" : "later", text: "stay to choose" };
@@ -178,7 +182,7 @@ export const clashChipCount = (o: Pick<ViewOption, "chip_kinds">): number => (o.
 // ---- The route as the approved timeline of cards (Main.dc.html) ----
 
 /** The one plain coloured word at a card's right. */
-export type StatusWord = "to choose" | "stay to choose" | "to book" | "booked" | "later" | "searching" | "staying with family";
+export type StatusWord = "to choose" | "stay to choose" | "to book" | "booked" | "later" | "searching" | "staying with family" | "by road";
 /** One option under an open card: same shape as a card, its price apart (at the right, over its button), and its one action. */
 /** A train class's chip on its card (owner, live 35895): "3A · WL 58", coloured by its status. */
 export type SeatChip = { class: string; label: string; tone: "ok" | "rac" | "wl" | "closed" | "unknown"; fare?: string };
@@ -496,6 +500,7 @@ const sellerCards = (o: ViewOption, currency = "INR"): OptionCard[] => {
  *  open row the same words in grey (task 18: "later" read as blocked, and nothing is); a clash reads "to choose" in its own tone. */
 function cardStatus(row: ViewRow, next: string | null): { status?: StatusWord; tone?: "risk" | "ok" | "muted" } {
   if (ownStay(row)) return { status: "staying with family", tone: "muted" };
+  if (byRoad(row)) return { status: "by road", tone: "muted" };
   switch (row.status) {
     case "todo": case "options": {
       const word: StatusWord = row.type === "stop" ? "stay to choose" : "to choose";
@@ -564,7 +569,7 @@ export function timelineItems(rows: ViewRow[], stops: StopSpans, options: Record
         : { date: dayLabel(r.depart_at ?? legDate(rows, i, stops)), ...(r.status === "done" && r.depart_at && { time: hhmm(r.depart_at) }) },
       card: {
         title: `${from} to ${to}`,
-        subtitle: bk ? [[bk.provider, bk.number].filter(Boolean).join(" "), bkTimes].filter(Boolean).join(" · ") : picked ? [chosenName(chosen) ?? MODE_WORD[r.mode!], `${hhmm(r.depart_at!)} → ${hhmm(r.arrive_at!)}`].join(" · ") : "No way chosen yet",
+        subtitle: bk ? [[bk.provider, bk.number].filter(Boolean).join(" "), bkTimes].filter(Boolean).join(" · ") : picked ? [chosenName(chosen) ?? MODE_WORD[r.mode!], `${hhmm(r.depart_at!)} → ${hhmm(r.arrive_at!)}`].join(" · ") : byRoad(r) ? "By road: nothing to book" : "No way chosen yet",
         description: stateLine(r, stops, true, list, { date: legDate(rows, i, stops), people }) || (bk ? "" : chosenDesc), image: null, ...(picked && { mode: r.mode }), ...st, ...busy,
       },
       ...(legOpts.length && { options: legOpts }),

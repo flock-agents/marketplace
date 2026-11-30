@@ -38,7 +38,7 @@ const boot = async (geocode?: (q: string) => Promise<{ lat: number; lng: number 
   add("b", "Sterling Wayanad", "booking", 16200, { rank: 2, rating: 8.4, reviews: 900 });
   const get = async () => (await (await hono.request("/api/compare")).json()) as any;
   const post = async (path: string, body: unknown) => { const r = await hono.request(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }); return { status: r.status, body: await r.json() as any }; };
-  return { kit, ops, ctx, stop, sent, get, post };
+  return { hono, kit, ops, ctx, stop, sent, get, post };
 };
 
 describe("Compare stays", () => {
@@ -94,6 +94,26 @@ describe("Compare stays", () => {
   });
 
   // The listing-read job has one owner (live 2026-11-30: two agent sessions read the same eight listings at once).
+  it("the heart saves a stay to the stop's shortlist and takes it off again; the route's options say which are saved", async () => {
+    const t = await boot();
+    expect((await t.get()).stops[0].options.map((o: any) => o.saved)).toEqual([false, false]);
+    expect((await t.post(`/api/compare/${t.stop}/save`, { id: "b", saved: true })).status).toBe(200);
+    expect((await t.get()).stops[0].options.map((o: any) => [o.name, o.saved])).toEqual([["Tree Hut", false], ["Sterling Wayanad", true]]);
+    const route = (await (await t.hono.request("/api/route")).json()) as any;
+    expect(route.options[t.stop].map((o: any) => [o.name, !!o.saved])).toEqual([["Tree Hut", false], ["Sterling Wayanad", true]]);
+    await t.post(`/api/compare/${t.stop}/save`, { id: "b", saved: false });
+    expect((await t.get()).stops[0].options.map((o: any) => o.saved)).toEqual([false, false]);
+    expect((await t.post(`/api/compare/${t.stop}/save`, { id: "nope", saved: true })).status).toBe(404);
+  });
+
+  it("Fetch reviews on one stay asks for that listing alone, read or not", async () => {
+    const t = await boot();
+    const r = await t.post(`/api/compare/${t.stop}/details`, { id: "b" });
+    expect(r).toMatchObject({ status: 200, body: { ok: true, asked: 1 } });
+    expect(t.sent[0].payload.items.map((i: any) => i.id)).toEqual(["b"]);
+    expect((await t.post(`/api/compare/${t.stop}/details`, { id: "nope" })).status).toBe(404);
+  });
+
   it("a second Get photos & reviews while the listings are being read is refused, and wakes no second job", async () => {
     const t = await boot();
     expect((await t.post(`/api/compare/${t.stop}/details`, {})).status).toBe(200);

@@ -2,11 +2,11 @@ import { useEffect, useRef, useState } from "react";
 import { TripCard } from "./TripCard";
 import { Timeline, modeIcon } from "./Timeline";
 import { RouteMap } from "./RouteMap";
-import { Button, ErrorCard, Page, Skeleton, kitFetch, useApp, useChat } from "../flock/ui";
+import { Button, ErrorCard, Icon, Page, Skeleton, kitFetch, useApp, useChat } from "../flock/ui";
 import { useApi } from "./shared";
 import { AskButton } from "./WaitButton";
 import { ANSWER_DEADLINE_MIN, askKey, waitingFor, type WaitAction } from "./wait";
-import { backBy, confirmLead, confirmLines, findAsk as findAskOf, firstOpenId, legDate, personCurrency, modeGroups, modeOfKind, noAnswerAsk, noneFoundAsk, noSellersAsk, splitOptions, timelineItems, tripSubtitle, tripTitle, type NeedsYes, type OptionCard, type StopSpans, type TimelineItem, type ViewOption, type ViewRow } from "./route-model";
+import { backBy, byRoad, formatMoney, confirmLead, confirmLines, findAsk as findAskOf, firstOpenId, legDate, personCurrency, modeGroups, modeOfKind, noAnswerAsk, noneFoundAsk, noSellersAsk, splitOptions, timelineItems, tripSubtitle, tripTitle, type NeedsYes, type OptionCard, type StopSpans, type TimelineItem, type ViewOption, type ViewRow } from "./route-model";
 import { openCityDays } from "./nav";
 import { LegOptionCard } from "./LegOptionCard";
 import { staySummary, staysHash } from "./stays-model";
@@ -147,15 +147,26 @@ export function RoutePage() {
     const opts = it.options ?? [];
     // A stop's stays to choose from are one line here; the Stays page lists them (owner 2026-11-30).
     const staysLine = row.type === "stop" && row.status === "options" && opts.length ? staySummary(nightly(list, stops[row.id]?.nights), currency) : null;
+    // The stays the family hearted on the Stays page, under the line (owner 2026-11-30).
+    const saved = staysLine ? splitOptions(list).fresh.filter((o) => o.saved) : [];
     const changeBtn = <Button size="sm" variant="ghost" onClick={() => change(row.id)}>Change</Button>;
     let ask: { text: string; button: string } | null = null;
-    if (row.status === "todo") ask = row.none_found != null ? noneFoundAsk(row.none_found, findAsk) : findAsk;
+    if (byRoad(row)) ask = null;
+    else if (row.status === "todo") ask = row.none_found != null ? noneFoundAsk(row.none_found, findAsk) : findAsk;
     else if (row.status === "options" && !opts.length) ask = findAsk;
     else if (row.status === "no_answer") ask = row.chosen_id ? null : noAnswerAsk(findAsk);
     else if (row.status === "book" && !opts.length && row.chosen_id) ask = noSellersAsk(findAsk);
     return (
       <div className="tp-body">
         {opts.length ? (staysLine ? <p className="tp-stays-line">{staysLine}</p> : optionList(row, opts)) : null}
+        {staysLine && saved.length ? (
+          <ul className="tp-stays-saved" aria-label={`Shortlisted stays in ${row.place ?? "this stop"}`}>
+            {saved.map((o) => {
+              const total = o.offers.length ? Math.min(...o.offers.map((x) => x.price_total)) : null, n = stops[row.id]?.nights;
+              return <li key={o.id}><a href={staysHash(row.id)}><Icon name="heart" size={15} /><b>{o.name}</b>{total != null && n ? <span>{formatMoney(Math.round(total / n), currency)} a night</span> : null}</a></li>;
+            })}
+          </ul>
+        ) : null}
         {row.status === "options" && opts.length ? (waitingFor(data.asks, askKey.more(row.id), new Date())
           ? <FindingMore askedAt={data.asks![askKey.more(row.id)]} onDone={refetch} />
           : <div className="tp-more-row">

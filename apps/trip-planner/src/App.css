@@ -424,8 +424,27 @@ button.tp-card:hover { border-color: var(--line-2); }
 .tp-stay-main p { margin: 0; }
 .tp-stay-tags { display: flex; gap: 6px; flex-wrap: wrap; }
 .tp-stay-name { margin: 0; }
-.tp-stay-name button { all: unset; display: inline-flex; align-items: center; gap: 6px; font: 600 18px/1.3 var(--body); color: var(--ink); cursor: pointer; overflow-wrap: anywhere; }
+.tp-stay-name { display: flex; align-items: flex-start; gap: 6px; font: 600 18px/1.3 var(--body); color: var(--ink); overflow-wrap: anywhere; }
+/* The name is the link to the stay's own page: a dotted underline says so without a second button. */
+.tp-stay-name a { color: inherit; text-decoration: none; }
+.tp-stay-name a span { text-decoration: underline dotted; text-decoration-color: var(--ink-3); text-underline-offset: 4px; }
+.tp-stay-name a svg { display: inline-block; vertical-align: -1px; margin-left: 6px; color: var(--ink-3); }
+.tp-stay-name a:hover span { text-decoration-style: solid; text-decoration-color: var(--ua); }
+.tp-stay-name a:hover svg { color: var(--ua); }
+.tp-stay-name a:focus-visible { outline: 2px solid var(--ua); outline-offset: 2px; border-radius: 4px; }
+.tp-stay-name button { all: unset; flex: none; display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 24px; margin-left: auto; cursor: pointer; }
 .tp-stay-name button svg { flex: none; color: var(--ink-3); }
+.tp-stay-photowrap { position: relative; display: grid; }
+.tp-stay-heart { all: unset; position: absolute; top: 8px; right: 8px; display: flex; align-items: center; justify-content: center; width: 34px; height: 34px; border-radius: 999px; background: var(--surface); color: var(--ink); box-shadow: 0 1px 4px rgb(0 0 0 / .3); cursor: pointer; }
+.tp-stay-heart[aria-pressed="true"] { color: var(--danger, #d6336c); }
+.tp-stay-heart[aria-pressed="true"] svg { fill: currentColor; }
+.tp-stay-heart:focus-visible { outline: 2px solid var(--ua); outline-offset: 2px; }
+.tp-stays-saved { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 4px; }
+.tp-stays-saved a { display: flex; align-items: center; gap: 8px; padding: 6px 0; color: var(--ink); text-decoration: none; font-size: 14px; }
+.tp-stays-saved a:hover b { text-decoration: underline; }
+.tp-stays-saved svg { flex: none; color: var(--danger, #d6336c); fill: currentColor; }
+.tp-stays-saved b { font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tp-stays-saved span { margin-left: auto; flex: none; color: var(--ink-2); }
 .tp-stay-name button:focus-visible { outline: 2px solid var(--ua); outline-offset: 2px; border-radius: 4px; }
 .tp-stay-where { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 14px; color: var(--ink-2); }
 .tp-stay-score { display: flex; align-items: baseline; gap: 10px; }
@@ -460,7 +479,19 @@ button.tp-card:hover { border-color: var(--line-2); }
   .tp-stay-side { align-items: flex-start; text-align: left; border-left: 0; border-top: 1px solid var(--line); }
   .tp-stay-price { align-items: flex-start; }
   .tp-stay-acts { flex-direction: row; flex-wrap: wrap; align-items: center; }
-  .tp-stays-view { margin-left: 0; }
+  /* A phone: the stop's tab already names it, and filters, sort and view share one row (owner, live Bali run: "very congested"). */
+  .tp-stays-tabs { margin-bottom: 12px; }
+  .tp-stays-tabbed .tp-stays-head h2 { display: none; }
+  .tp-stays-tabbed .tp-stays-head .tp-detail { margin-top: 0; }
+  .tp-stays-head { margin-bottom: 10px; gap: 8px; }
+  .tp-stays-bar { flex-wrap: nowrap; gap: 6px; margin-bottom: 12px; overflow-x: auto; }
+  .tp-stays-bar > * { flex: none; }
+  .tp-stays-bar .tp-seg button { padding: 6px 9px; font-size: 13px; }
+  .tp-stays-filterbtn { padding: 8px; }
+  .tp-stays-filterbtn span { display: none; }
+  .tp-stays-filterbtn-on { border-color: var(--ua); color: var(--ua); }
+  .tp-stays-view { margin-left: auto; }
+  .tp-stay-photo { aspect-ratio: 16 / 9; }
 }
 .tp-cmp-site { display: inline-flex; align-items: center; padding: 1px 8px; border-radius: 999px; font: 600 12px var(--body); background: var(--surface-2); color: var(--ink); border: 1px solid var(--line); }
 .tp-cmp-site-airbnb { background: var(--t-coral); color: var(--t-coral-ink); border-color: transparent; }
@@ -514,6 +545,10 @@ button.tp-card:hover { border-color: var(--line-2); }
 .tp-smap-list-text { display: flex; flex-direction: column; min-width: 0; }
 .tp-smap-list-text b { font: 600 14px var(--body); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tp-smap-list-text .tp-detail { font-size: 12px; }
+/* The popup is the page's own surface: Leaflet's is white whatever the theme, and the card's text is the theme's ink (live, dark: white on white). */
+.tp-smap-map .leaflet-popup-content-wrapper, .tp-smap-map .leaflet-popup-tip { background: var(--surface); color: var(--ink); }
+.tp-smap-map .leaflet-popup-content-wrapper { border: 1px solid var(--line); }
+.tp-smap-map .leaflet-container a.leaflet-popup-close-button, .tp-smap-map a.leaflet-popup-close-button { color: var(--ink-2); }
 .tp-smap-pop { display: flex; flex-direction: column; gap: 8px; font-family: var(--body); }
 .tp-smap-pop img { width: 100%; height: 130px; object-fit: cover; border-radius: 6px; display: block; }
 .tp-smap-pop-body { display: flex; flex-direction: column; gap: 4px; align-items: flex-start; }

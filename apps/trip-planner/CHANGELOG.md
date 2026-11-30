@@ -1,5 +1,44 @@
 # Changelog
 
+## 0.10.7
+
+- **What was read of a hearted stay comes along with it.** A stay found again already has a few photos from the search, so the listing's own were not carried, and one hearted again by hand was skipped altogether (live Bali run: Villa Pacekan kept 5 of its 12 photos and none of its reviews, and asked to be fetched again). The listing's photos and reviews are now joined with what the search brought, the listing's first, whether or not the stay was hearted again.
+
+## 0.10.6
+
+- **A heart survives the stop being moved in the route.** Swapping two stops rebuilds the moved stop as a new row, so its hearted stays were not looked at when stays were found again (live Bali run: Ubud and Seminyak swapped, "Villa Pacekan" came back without its heart). A stay hearted on a row the route no longer has now carries its heart to the same stay found on a row since. A stay hearted at another stop still in the route is never taken.
+
+## 0.10.5
+
+- **A hearted stay follows the dates.** When a stop's dates move, its options are found again for the new dates. A stay hearted before and found again (the same stay by its name without filler words) keeps its heart and what was read of its listing, at the new price. One the new search does not bring back is not on the list.
+- **"Fetch reviews" goes once a stay is read**; there is no "Refresh reviews". The stay's name ends in the link icon.
+
+## 0.10.4
+
+The Stays row's actions (owner, 2026-11-30).
+
+- **A heart on each stay.** It keeps the stay on the stop's shortlist (`candidates.state` "shortlisted", `POST /api/compare/:row/save`). The Route page lists a stop's shortlisted stays under its stays line, each with its price a night, linking to the Stays page.
+- **The stay's name is the link to its listing**, with a dotted underline. "View on Airbnb" is gone; the chevron beside the name (or a click on the row) opens the row.
+- **"Fetch reviews" on each stay**, beside "Pick this stay". It reads that one listing (`details {id}`), read before or not. The header keeps a quiet "Fetch all reviews (N)" while more than one stay is unread. One read at a time for a stop, as before.
+- **A leg by road reads as one.** A drive leg said "to choose · No way chosen yet" with a Find button that was refused. It now reads "By road: nothing to book", shows no Find, and is never the next thing to do.
+
+## 0.10.2
+
+- **An option found again shows again.** After a route change, a row's options are set aside as "found for the old dates". When the next search brought the same flights back for the same day, they stayed set aside and the leg said "Nothing found fits the family's budget and rating bar" (live Bali run, the leg out: 17 flights, none shown). An option found again for the row's dates as they are now is no longer set aside.
+
+- **The map's stay card reads in dark mode.** Leaflet's popup is white whatever the theme, and the card's text is the theme's ink: white on white. The popup now takes the page's own surface and ink.
+
+## 0.10.1
+
+From the Bali dry run (2026-11-30).
+
+- **A Wikimedia photo loads.** The agent sent each thing to do a `commons.wikimedia.org/wiki/Special:FilePath/…` link. That answers the original file, 5 to 7 MB each, over the photo route's 3 MB limit, so none of the 8 showed. The photo route now asks Wikimedia for the same file 960 px wide (`?width=960`), and reads a file's page link (`/wiki/File:…`) the same way. Photos already saved with such a link show without being saved again.
+- **A flight goes to the airport that serves the stop.** After the stay was split into Ubud and Seminyak, every leg's flight search was refused (`bad_request`): the search takes airport codes and was sent "Ubud". Each end of a leg is now its name's airport, else the nearest airport within 120 km of where the geocoder puts it (Ubud and Seminyak: DPS).
+  - Two stops the same airport serves are a drive apart: the leg is marked a drive with nothing to book, unless the person said how it goes.
+  - A place with no airport the app knows goes to the agent's find-options job, never to a search that is refused.
+  - The table of airports is small (72, with the cities that name them); it is the app's own, not a full list.
+- **The Stays page on a phone.** Filters, sort and List/Map share one row (Filters is its icon), the stop's name is not repeated under its tab, and a photo is a little shorter. The page's subtitle is gone at every width.
+
 ## 0.10.0
 
 Choosing a stay, from the live Wayanad run (2026-11-30). The Flock Assistant first built a side-by-side compare page in that one trip copy; this is that work brought into the template and reshaped into a listing page.

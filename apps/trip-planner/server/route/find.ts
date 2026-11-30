@@ -66,14 +66,15 @@ export async function gatherLikes(kit: Pick<Kit, "db">, deps: LikesDeps): Promis
 }
 
 /** The row a find is for, as the code works it out (the same values the find-options job is sent). */
-export type LegFind = { kind: "leg"; row_id: string; from: string; to: string; date: string; travellers: { adults: number; children_ages: number[] }; keep_nights: number | null; currency: string; for_dates: string };
+export type LegFind = { kind: "leg"; row_id: string; from: string; to: string; date: string; travellers: { adults: number; children_ages: number[] }; keep_nights: number | null; currency: string; for_dates: string;
+  /** The two ends' airports, when the route worked them out (a stop with no airport of its own: the one that serves it). */ airports?: { from: string; to: string } };
 export type StayFind = { kind: "stay"; row_id: string; place: string; check_in: string; check_out: string; travellers: { adults: number; children_ages: number[] }; near?: string; currency: string; for_dates: string };
 
 /** The search body for the row: flights between the two places' airports on the leg's day, or hotels for the stay's nights. */
 export function queryFor(r: LegFind | StayFind): { kind: "flights"; query: FlightsQuery } | { kind: "hotels"; query: HotelsQuery } {
   const currency = r.currency as "INR";
   if (r.kind === "stay") return { kind: "hotels", query: hotelsQuery({ place: r.place, check_in: r.check_in, check_out: r.check_out, adults: r.travellers.adults, children_ages: r.travellers.children_ages, currency }) };
-  return { kind: "flights", query: flightsQuery({ from: toIata(r.from), to: toIata(r.to), date: r.date, adults: r.travellers.adults, children: r.travellers.children_ages.length, currency }) };
+  return { kind: "flights", query: flightsQuery({ from: r.airports?.from ?? toIata(r.from), to: r.airports?.to ?? toIata(r.to), date: r.date, adults: r.travellers.adults, children: r.travellers.children_ages.length, currency }) };
 }
 
 /** Said when this Flock gives the app no search (an older Flock, or one that refuses it). */

@@ -13,7 +13,7 @@ import {
 
 /** One stay option as the server's /api/compare gives it (server/compare.ts). */
 interface Opt {
-  id: string; name: string; chosen: boolean;
+  id: string; name: string; chosen: boolean; saved: boolean;
   site: string; site_label: string; url: string | null;
   price_total: number | null; price_per_night: number | null; currency: string | null;
   cancellation: string | null;
@@ -134,10 +134,13 @@ function StayMore({ o, cur, onPhotos, onBad }: { o: Opt; cur: string; onPhotos: 
 }
 
 /** One stay as a row of the list: photo, what it is, and its price and actions; a click on the row opens it in place. */
-function StayRow({ o, stop, cur, best, open, onToggle, onPhotos, onPick, onBad, busy }: {
+function StayRow({ o, stop, cur, best, open, onToggle, onPhotos, onPick, onSave, onFetch, reading, onBad, busy }: {
   o: Opt; stop: Stop; cur: string; best: { price?: string; rated: Record<string, string> }; open: boolean;
   onToggle: () => void; onPhotos: (i: number) => void; onPick: () => void; onBad: (photo: string) => void; busy: boolean;
+  /** The heart: on or off the stop's shortlist. */ onSave: () => void; /** This listing's photos and reviews, read by the agent. */ onFetch: () => void; reading: boolean;
 }) {
+  // Read before: it has its photos and a rating or reviews (what the header's count goes by).
+  const read = o.photos.length >= 3 && (o.recent_reviews.length > 0 || o.rating != null);
   const r = ratingText(o);
   const href = safeHref(o.url);
   const snippet = o.recent_reviews[0]?.text;
@@ -147,7 +150,13 @@ function StayRow({ o, stop, cur, best, open, onToggle, onPhotos, onPick, onBad, 
   return (
     <article className={`tp-stay-card${o.chosen ? " tp-stay-chosen" : ""}${open ? " tp-stay-open" : ""}`} aria-label={o.name}>
       <div className="tp-stay-row" onClick={rowClick}>
-        <RowPhoto o={o} onBad={onBad} />
+        <div className="tp-stay-photowrap">
+          <RowPhoto o={o} onBad={onBad} />
+          <button type="button" className="tp-stay-heart" aria-pressed={o.saved} disabled={busy} onClick={onSave}
+            aria-label={o.saved ? `Take ${o.name} off the shortlist` : `Add ${o.name} to the shortlist`} title={o.saved ? "On the shortlist" : "Add to shortlist"}>
+            <Icon name="heart" size={18} />
+          </button>
+        </div>
         <div className="tp-stay-main">
           {best.price === o.id || best.rated[o.id] || o.chosen ? (
             <div className="tp-stay-tags">
@@ -157,8 +166,9 @@ function StayRow({ o, stop, cur, best, open, onToggle, onPhotos, onPick, onBad, 
             </div>
           ) : null}
           <h3 className="tp-stay-name">
-            <button type="button" aria-expanded={open} aria-controls={`tp-stay-more-${o.id}`} onClick={onToggle}>
-              <span>{o.name}</span><Icon name={open ? "chevron-up" : "chevron-down"} size={16} />
+            {href ? <a href={href} target="_blank" rel="noopener noreferrer" title={`Open on ${o.site_label}`}><span>{o.name}</span><Icon name="external-link" size={15} /></a> : <span>{o.name}</span>}
+            <button type="button" aria-expanded={open} aria-controls={`tp-stay-more-${o.id}`} aria-label={open ? `Show less of ${o.name}` : `Show more of ${o.name}`} onClick={onToggle}>
+              <Icon name={open ? "chevron-up" : "chevron-down"} size={16} />
             </button>
           </h3>
           <p className="tp-stay-where">
@@ -183,7 +193,7 @@ function StayRow({ o, stop, cur, best, open, onToggle, onPhotos, onPick, onBad, 
           <p className="tp-detail">{money(o.price_total, o, cur)} for {nightsWord(stop.nights)}</p>
           {o.cancellation ? <p className="tp-stay-cancel"><Icon name="shield-check" size={14} /> {o.cancellation}</p> : null}
           <div className="tp-stay-acts">
-            {href ? <a className="tp-cmp-view" href={href} target="_blank" rel="noopener noreferrer"><Icon name="external-link" size={15} /> View on {o.site_label}</a> : null}
+            {href && !read ? <Button size="sm" variant="ghost" icon="images" disabled={reading} onClick={onFetch}>{reading ? "Reading…" : "Fetch reviews"}</Button> : null}
             {o.chosen ? null : <Button size="sm" variant="soft" disabled={busy} onClick={onPick}>Pick this stay</Button>}
           </div>
         </div>
@@ -278,7 +288,14 @@ export function StaysPage() {
     catch (e) { setSay(sayOf(e)); }
     finally { setBusy(false); }
   };
-  const details = async (body: { all?: boolean; want?: "location" }) => {
+  const save = async (o: Opt) => {
+    if (busy) return;
+    setBusy(true); setSay(null);
+    try { await post(`compare/${encodeURIComponent(s.row_id)}/save`, { id: o.id, saved: !o.saved }); await refetch(); }
+    catch (e) { setSay(sayOf(e)); }
+    finally { setBusy(false); }
+  };
+  const details = async (body: { all?: boolean; want?: "location"; id?: string }) => {
     setAsking(true); setSay(null);
     try { await post(`compare/${encodeURIComponent(s.row_id)}/details`, body); await refetch(); }
     catch (e) { setSay(sayOf(e)); }
@@ -307,7 +324,7 @@ export function StaysPage() {
   const count = `${s.options.length} stay${s.options.length === 1 ? "" : "s"}`;
 
   return (
-    <Page width="full" title="Stays" subtitle="Every stay found for a stop: photos, ratings, guest reviews, prices and where to book it.">
+    <Page width="full" title="Stays">
       {tabs.length > 1 ? (
         <nav className="tp-stays-tabs" aria-label="Stops">
           {tabs.map((t) => (
@@ -318,7 +335,7 @@ export function StaysPage() {
           ))}
         </nav>
       ) : null}
-      <section className="tp-stays" aria-label={`Stays in ${s.place ?? "this stop"}`}>
+      <section className={`tp-stays${tabs.length > 1 ? " tp-stays-tabbed" : ""}`} aria-label={`Stays in ${s.place ?? "this stop"}`}>
         <header className="tp-stays-head">
           <div>
             <h2>{s.place ?? "Stay"}</h2>
@@ -332,12 +349,12 @@ export function StaysPage() {
               ? <p className="tp-finding" role="status"><span className="fl-spin" aria-hidden="true" />Reading each listing for photos and reviews…{by ? <span className="tp-finding-by"> back by {by.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</span> : null}</p>
               : <>
                   {view === "map" && unplaced ? <Button size="sm" variant="ghost" icon="map-pin" onClick={() => details({ want: "location" })}>Find them on the map ({unplaced})</Button> : null}
-                  <Button size="sm" variant={missing ? "app" : "ghost"} icon="images" onClick={() => details(missing ? {} : { all: true })}>{missing ? `Get photos & reviews (${missing})` : "Refresh photos & reviews"}</Button>
+                  {missing > 1 ? <Button size="sm" variant="ghost" icon="images" onClick={() => details({})}>Fetch all reviews ({missing})</Button> : null}
                 </>}
           </div>
         </header>
         <div className="tp-stays-bar">
-          {hasFilters ? <button type="button" className="tp-stays-filterbtn" aria-expanded={panel} aria-controls="tp-stays-panel" onClick={() => setPanel(!panel)}><Icon name="sliders-horizontal" size={15} /> Filters{on ? " (on)" : ""}</button> : null}
+          {hasFilters ? <button type="button" className={`tp-stays-filterbtn${on ? " tp-stays-filterbtn-on" : ""}`} aria-expanded={panel} aria-controls="tp-stays-panel" onClick={() => setPanel(!panel)}><Icon name="sliders-horizontal" size={15} /> <span>Filters{on ? " (on)" : ""}</span></button> : null}
           <div role="group" aria-label="Sort" className="tp-seg">
             <button type="button" aria-pressed={sort === "rank"} onClick={() => setSort("rank")}>Best fit</button>
             <button type="button" aria-pressed={sort === "price"} onClick={() => setSort("price")}>Price</button>
@@ -361,7 +378,7 @@ export function StaysPage() {
               : (
                 <div className="tp-stays-list">
                   {list.map((o) => <StayRow key={o.id} o={o} stop={s} cur={cur} best={best} busy={busy} open={openId === o.id}
-                    onToggle={() => setOpenId(openId === o.id ? null : o.id)} onPhotos={(i) => setPhotos({ id: o.id, i })} onPick={() => pick(o)} onBad={onBad} />)}
+                    onToggle={() => setOpenId(openId === o.id ? null : o.id)} onPhotos={(i) => setPhotos({ id: o.id, i })} onPick={() => pick(o)} onSave={() => save(o)} onFetch={() => details({ id: o.id })} reading={reading} onBad={onBad} />)}
                 </div>
               )}
           </div>
