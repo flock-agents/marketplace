@@ -5,7 +5,7 @@ import { boot } from "./testkit";
 import { deriveRules } from "./profiles";
 import { mergeWho } from "./setupStatus";
 import { whoAsk } from "./setup";
-import { asideOf } from "./makePlan";
+import { asideOf, offOf } from "./makePlan";
 import { placedAsSaid, swapPlate } from "./update";
 import { mealFlags } from "./score/flags";
 import { readSystem } from "./readPrompt";
@@ -40,17 +40,18 @@ describe("T2: every new person in one who-question", () => {
   });
 });
 
-describe("T1: a person fasting or away at a meal is said on its line", () => {
+describe("T1/V2: a person fasting or away at a meal is said before its dishes", () => {
   const day = (o: Partial<PlanDay>): PlanDay => ({ date: "2026-12-03", slot: "Lunch", people: ["Shiva", "Ankita"], guests: [], occasion: null, new_dishes_allowed: null,
     skip: null, edited: false, fixed: false, why: [], fasting: [], dishes: ["Rice", "Sambar"], note: null, ...o });
-  it("Thursday lunch without Gowri Shankar: \"(Gowri Shankar fasting)\"", () => {
-    expect(asideOf(day({ off: [{ who: "Gowri Shankar", why: "fasting" }] }), [], [], [])).toBe("Gowri Shankar fasting");
-    expect(asideOf(day({ off: [{ who: "Ankita", why: "away" }] }), [], [], [{ name: "Ankita", label: null }])).toBe("Ankita away");
+  it("Thursday lunch without Gowri Shankar: \"Gowri Shankar fasting, not eating\"; never in the aside after the dishes", () => {
+    expect(offOf(day({ off: [{ who: "Gowri Shankar", why: "fasting" }] }), [])).toBe("Gowri Shankar fasting, not eating");
+    expect(offOf(day({ off: [{ who: "Ankita", why: "away" }] }), [{ name: "Ankita", label: null }])).toBe("Ankita away, not eating");
+    expect(asideOf(day({ off: [{ who: "Gowri Shankar", why: "fasting" }] }), [], [], [])).toBeNull();
   });
   it("no one at the meal: nothing said of who is off", () => {
-    expect(asideOf(day({ people: [], off: [{ who: "Gowri Shankar", why: "fasting" }] }), [], [], [])).toBeNull();
+    expect(offOf(day({ people: [], off: [{ who: "Gowri Shankar", why: "fasting" }] }), [])).toBeNull();
   });
-  it("planned: the fast day's meal line has it", async () => {
+  it("planned: the fast day's meal line says it first", async () => {
     const k = await boot({ now: () => new Date(2026, 10, 29, 10) });
     for (const name of ["Shiva", "Gowri Shankar"]) await k.op("set_person", { name, group: "adult" });
     commit(k.kit.db, k.kit.emitChange, (tx, ch) => {
@@ -59,8 +60,8 @@ describe("T1: a person fasting or away at a meal is said on its line", () => {
     });
     const r = await k.op("make_plan", { from: "2026-11-30", days: 7 });
     expect(r.ok).toBe(true);
-    const thursday = r.message.split("*Thursday*")[1]?.split("\n").find((l: string) => l.startsWith("Lunch:"));
-    expect(thursday).toContain("(Gowri Shankar fasting)");
+    const thursday = r.message.split("*Thursday*")[1]?.split("\n").find((l: string) => l.startsWith("Lunch"));
+    expect(thursday).toMatch(/^Lunch \(Gowri Shankar fasting, not eating\): /);
   });
 });
 

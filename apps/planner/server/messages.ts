@@ -255,7 +255,10 @@ export function weekMessage(i: { monday: MealView[]; link: string; unmet?: strin
 /** One meal of the plan as the message says it. `aside`: the people whose food differs there, in their words (notes.ts
  *  mealAside: "Gowri Shankar: two phulkas, no rice"), said after its dishes. */
 export type PlanMeal = { slot: string; skip: string | null; note: string | null; aside?: string | null;
+  /** Who usually eats it but not that day, said before the dishes (V2: "Lunch (Gowri Shankar fasting, not eating): ..."). */ off?: string | null;
   dishes: { name: string; note: string | null; not_for?: string[]; for_people?: string[] }[] };
+/** Who is not at a meal, said before its dishes so no one reads them as theirs. */
+const offText = (m: Pick<PlanMeal, "off">): string => (m.off ? ` (${m.off})` : "");
 /** A meal's dishes as its line says them (or its skip), with its aside after them. */
 function mealText(m: Pick<PlanMeal, "skip" | "dishes" | "aside">): string {
   if (m.skip) return SKIP_WORDS[m.skip as keyof typeof SKIP_WORDS] ?? "ordering in";
@@ -373,14 +376,14 @@ export function planQuestion(o: { short: ShortAsk[]; events: EventAsk[]; checks?
 }
 /** What a later change's message is made of (changeMessage): each slot-day planned again (`label`: "Tuesday Lunch") with its
  *  dishes, the new ones, what could not be kept, its one question, and the Week page. */
-export type ChangeText = { meals: ({ label: string } & Pick<PlanMeal, "skip" | "dishes" | "aside">)[]; unmet: string[]; new_dishes: NewDish[];
+export type ChangeText = { meals: ({ label: string } & Pick<PlanMeal, "skip" | "dishes" | "aside" | "off">)[]; unmet: string[]; new_dishes: NewDish[];
   question?: string | null; link: string };
 /** What a later change re-planned (spec §6), as the agent sends it: each slot-day planned again with its dishes, the new ones
  *  ("New this week: Rava uttapam (Sat)"), what could not be kept, its one question (planQuestion's checks for the dishes it
  *  placed: asked right away, owner 26 Nov), and the Week page. */
 export function changeMessage(t: ChangeText): string {
   const lines = ["Updated the plan:"];
-  for (const m of t.meals) lines.push(`${capital(m.label)}: ${mealText(m)}`);
+  for (const m of t.meals) lines.push(`${capital(m.label)}${offText(m)}: ${mealText(m)}`);
   const news = newInChangeText(t.new_dishes);
   if (news) lines.push("", news);
   const gaps = gapsText(t.unmet);
@@ -454,7 +457,7 @@ function planDaysLines(t: PlanText): string[] {
     lines.push("", `*${d.label}*`);
     for (const m of d.meals) {
       // Only the plan's one question ends in "?": a note the model wrote as a question does not.
-      lines.push(`${capital(m.slot)}: ${mealText(m)}${shown(m.note) ? `. ${m.note}` : ""}`.replace(/\?+\s*$/, "."));
+      lines.push(`${capital(m.slot)}${offText(m)}: ${mealText(m)}${shown(m.note) ? `. ${m.note}` : ""}`.replace(/\?+\s*$/, "."));
     }
   }
   const standing = [...new Set([...t.standing, ...allWeek])];

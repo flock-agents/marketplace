@@ -18,6 +18,7 @@ import { getRoles, matchPeople, rolesSaid, saveRoles } from "./roles";
 import { isHouseWord, isUnnamedPlaceholder, listCooks, listProfiles, listStays, saveCook, savePerson, type Cook } from "./profiles";
 import { askKey, type AskKind, type NewAsk } from "./updateState";
 import { ruleImpact } from "./ruleImpact";
+import { mealCategory } from "./score/window";
 
 const str = (v: unknown): string => (typeof v === "string" ? v.trim() : typeof v === "number" ? String(v) : "");
 const strs = (v: unknown): string[] => (Array.isArray(v) ? v.map(str).filter(Boolean) : []);
@@ -314,12 +315,28 @@ function shapeOwnMeals(tx: Db, ctx: ApplyCtx, out: Applied): void {
       ruleImpact({ stage: "read", rule: "read.occasionalOwnMeal", quote: s.name, before: { kind: "custom", instead_of: main.name }, after: { kind: "addon", addon_of: main.name }, effect: "changed" });
       continue;
     }
-    if (!ts.length) {
-      out.saved.push(`${s.name}: ${main.name.toLowerCase()} as made.`);
-      upsertSlot(tx, { name: s.name, templates: [{ parts: [{ from: main.name }], share: null, said: null }] }, ctx.by, ctx.changes);
-      ruleImpact({ stage: "read", rule: "read.boxAsMade", quote: s.name, before: null, after: `${main.name} as made`, effect: "added" });
-    }
+    if (ts.length) continue;
+    // A box is the meal as made (a tiffin "similar to lunch"). A person's own meal at home in place of the family's exists
+    // because it differs (V3: Thursday's "light dinner" after a fast): the meal's own bread or rice and its most usual side,
+    // filled on its own, never a copy of the family's plate.
+    const own = mealCategory(s, slots) === "tiffin" ? null : plainOwnPlate(main);
+    const parts = own ?? [{ from: main.name }];
+    out.saved.push(own ? `${s.name}: ${mealLine([{ parts }])}.` : `${s.name}: ${main.name.toLowerCase()} as made.`);
+    upsertSlot(tx, { name: s.name, templates: [{ parts, share: null, said: null }] }, ctx.by, ctx.changes);
+    ruleImpact({ stage: "read", rule: own ? "read.ownMealPlain" : "read.boxAsMade", quote: s.name, before: null, after: own ? parts : `${main.name} as made`, effect: "added" });
   }
+}
+
+/** A person's own plain plate of a meal: its bread or rice, from that meal, and the kind its plates have most beside it (a dal
+ *  for a chapati-dal-or-sabzi dinner). Null when the meal has neither. Structure only. */
+export function plainOwnPlate(main: Slot): TemplatePart[] | null {
+  const kindParts = (main.templates ?? []).flatMap((t) => t.parts).filter((p): p is TemplatePart & { kind: string } => !isItemsPart(p) && !isLinkedPart(p) && !!(p as { kind?: string }).kind);
+  const staple = kindParts.find((p) => catalogKind(p.kind)?.staple)?.kind ?? null;
+  const counts = new Map<string, number>();
+  for (const p of kindParts.filter((x) => !catalogKind(x.kind)?.staple)) counts.set(p.kind, (counts.get(p.kind) ?? 0) + 1);
+  const side = [...counts].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
+  const parts: TemplatePart[] = [...(staple ? [{ from: main.name, kind: staple }] : []), ...(side ? [{ kind: side, words: side.toLowerCase() }] : [])];
+  return parts.length ? parts : null;
 }
 
 /** A dish of theirs at a meal in its category, on no plate as its own (one day's example: never pinned); how often one dish comes;

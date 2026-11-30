@@ -667,7 +667,7 @@ async function planWeek(deps: MakePlanDeps & { log: (line: string) => void }, in
     // A new dish that is a close variant of one of theirs at that meal (Rava uttapam beside their Uttapam) is not news.
     const theirs = (slot: string) => library.filter((r) => same(r.slot, slot) && !r.suggested && r.origin !== "planner_suggested").map((r) => r.name);
     const change: ChangeText = {
-      meals: days.filter((d) => !d.fixed && !emptyAddon(d)).map((d) => ({ label: `${weekdayLong(d.date)} ${d.slot}`, skip: d.skip, aside: aside(d),
+      meals: days.filter((d) => !d.fixed && !emptyAddon(d)).map((d) => ({ label: `${weekdayLong(d.date)} ${d.slot}`, skip: d.skip, aside: aside(d), off: offOf(d, named),
         dishes: d.dishes.map((name) => ({ name, not_for: notForOf(d, name), note: (dishNotes.get(`${d.date}|${d.slot}|${dishKey(name)}`) ?? []).join("; ") || null,
           for_people: saidFor(d, name) })) })),
       unmet: uniq(unmet), new_dishes: newNamed.filter((n) => !variantOf(n.dish, theirs(n.slot))), question, link: weekLink(deps.basePath, weekStart) };
@@ -681,7 +681,7 @@ async function planWeek(deps: MakePlanDeps & { log: (line: string) => void }, in
   const standing = standingLines(rules.filter((r) => !onItems.includes(r)), named.map((p) => p.name), onItems);
   const text: PlanText = {
     days: weekDates(weekStart).filter((d) => d >= from && d <= lastDay).map((date) => ({ date, label: weekdayLong(date), meals: days.filter((d) => d.date === date && !d.fixed && !emptyAddon(d)).map((d) => ({
-      slot: d.slot, skip: d.skip, note: d.fasting.join("; ") || null, aside: aside(d),
+      slot: d.slot, skip: d.skip, note: d.fasting.join("; ") || null, aside: aside(d), off: offOf(d, named),
       dishes: d.dishes.map((name) => ({ name, not_for: notForOf(d, name), note: (dishNotes.get(`${d.date}|${d.slot}|${dishKey(name)}`) ?? []).join("; ") || null,
         for_people: saidFor(d, name) })) })) })),
     // A meal planned all new because none of theirs is known is said once, in the question ("I've added some new ones"),
@@ -702,11 +702,21 @@ export function asideOf(d: PlanDay, rules: Rule[], slots: Slot[], named: { name:
   // A portion note that counts an item ("Ankita: two rotis", "dad: one burger") is said where that item is on the plate for its
   // person, at any meal, and nowhere else.
   const onPlate = (r: Rule) => { const items = countedItems(r); return !items.length || d.dishes.some((n) => (!r.who || eats(n, r.who)) && items.some((w) => itemIn(w, n))); };
-  const held = rules.filter((r) => (keptToMeals(r) || countedItems(r).length > 0) && withOthers(r.who) && ruleBinds(r, d.date, slot, d.slot, slots, presentAt(d)) && onPlate(r));
+  // One person's own meal in place of a main one (V3: his Thursday light dinner) keeps what is said of them at that main meal
+  // ("two phulkas") and of the meal itself, on its own line.
+  const main = slot && slot.kind === "custom" && slot.usual_people.length === 1 ? replacedMeal(slot, slots) : null;
+  const theirs = (r: Rule) => !!main && !!r.who && same(r.who, slot!.usual_people[0]);
+  const binds = (r: Rule) => ruleBinds(r, d.date, slot, d.slot, slots, presentAt(d)) || (theirs(r) && ruleBinds(r, d.date, main!, main!.name, slots, presentAt(d)));
+  const held = rules.filter((r) => (keptToMeals(r) || countedItems(r).length > 0) && (withOthers(r.who) || theirs(r)) && binds(r) && onPlate(r));
   const nameOf = (who: string) => { const p = named.find((x) => same(x.name, who)); const n = p?.label?.trim() || p?.name || who; return n.charAt(0).toUpperCase() + n.slice(1); };
-  // Who usually eats it but is fasting or away that day is said too, so no one thinks they were fed (T1).
-  const off = d.people.length ? (d.off ?? []).map((o) => `${nameOf(o.who)} ${o.why}`) : [];
-  return [mealAside(held, nameOf), ...off].filter(Boolean).join("; ") || null;
+  return mealAside(held, nameOf);
+}
+/** Who usually eats a meal but is fasting or away that day, said before its dishes so no one thinks they were fed (T1, V2):
+ *  "Gowri Shankar fasting, not eating". None when no one eats it. */
+export function offOf(d: PlanDay, named: { name: string; label: string | null }[]): string | null {
+  if (!d.people.length || !d.off?.length) return null;
+  const nameOf = (who: string) => { const p = named.find((x) => same(x.name, who)); const n = p?.label?.trim() || p?.name || who; return n.charAt(0).toUpperCase() + n.slice(1); };
+  return uniq(d.off.map((o) => `${nameOf(o.who)} ${o.why}, not eating`)).join("; ");
 }
 
 /** The dishes a soft note is said on (a portion or a serving tweak: "two phulkas", "a little extra ghee on her chapati"): the

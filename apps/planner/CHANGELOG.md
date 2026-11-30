@@ -1,5 +1,10 @@
 # Changelog
 
+## 4.5.0-exp.8
+
+- Experiment: a meal someone skips says so first ("Lunch (Dad fasting, not eating): ..."), so no one reads it as theirs. A
+  person's own meal after a fast is their own simple plate (chapati and a dal, with their notes), not a copy of the family's.
+
 ## 4.5.0-exp.7
 
 - Experiment: every lunch you describe is kept, even if one dish was hard to place, so a day you named ("saturday is bisi
