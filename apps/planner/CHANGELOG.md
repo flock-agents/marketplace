@@ -1,5 +1,15 @@
 # Changelog
 
+## 4.6.0-exp.2
+
+- Experiment: the plan we check is the plan you get. Every change, from the weekly plan to a swap you ask for, a side you
+  add or a day you set by hand, goes through the same check: each person's plate as it will be served, scored, improved, then
+  saved and told to you. Every meal that changed is in the message. A meal that is a lot of cooking first gets a lighter
+  version (a quicker dish of the same kind, the family's dish in place of someone's own, a side less, a day with more time);
+  if none works we keep it and say so, or ask once when it is a lot ("Thursday lunch needs about 1h45 of cooking. Is that OK,
+  or should I keep it simpler?"). Your answer is remembered for that meal and day only. No one gets two plates, the same dish
+  does not come at lunch and dinner on one day, and a note about one dish shows only where that dish is.
+
 ## 4.6.0-exp.1
 
 - Experiment: each meal is one set of dishes. Someone's own dish or packed box comes from that meal on its days, shown on the
