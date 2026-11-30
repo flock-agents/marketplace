@@ -27,7 +27,8 @@ const names = (xs: SlotDish[]) => xs.map((x) => x.dish);
 /** Replays a run: boots the planner on the fake model of its read log, then the script calls `step` for each family message. */
 export async function runReplay(o: { reads: LoggedRead[]; feedback: Record<string, unknown[]>; household: unknown; start: () => Date;
   /** The run's own answers to some model calls, put in front of the fake (a judgement the run logged). */ wrap?: (m: ModelCall) => ModelCall },
-  script: (r: { step: (name: string, kind: StepKind, when: () => Date, payload: object, opts?: StepOpts) => Promise<any>; shown: (date: string, slot: string) => string[] }) => Promise<void>) {
+  script: (r: { step: (name: string, kind: StepKind, when: () => Date, payload: object, opts?: StepOpts) => Promise<any>; shown: (date: string, slot: string) => string[];
+    /** The booted planner (a replay that puts meals as the run showed them). */ k: Awaited<ReturnType<typeof boot>> }) => Promise<void>) {
   let now = o.start;
   const f = replayModel(o.reads, o.feedback);
   const k = await boot({ model: o.wrap ? o.wrap(f.model) : f.model, now: () => now(), household: async () => o.household });
@@ -46,7 +47,7 @@ export async function runReplay(o: { reads: LoggedRead[]; feedback: Record<strin
   };
   /** A meal's dishes for everyone in the replayed plan (what a swap names, read just before it is said). */
   const shown = (date: string, slot: string) => familyDishes(listSlotDays(k.kit.db, { from: date, to: date }).find((d) => d.slot === slot) ?? { dishes: [] } as unknown as SlotDay).map((x) => x.dish);
-  await script({ step, shown });
+  await script({ step, shown, k });
   if (process.env.R16_DUMP) Bun.write(process.env.R16_DUMP, steps.map((s) => `=== ${s.name} [${s.kind}] changed ${s.changed.length}: ${s.changed.join(" ")}\n${s.message}`).join("\n\n"));
   return { k, steps, f, errors, reads: o.reads, week: (from: string, to: string) => listSlotDays(k.kit.db, { from, to }) };
 }
