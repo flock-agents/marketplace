@@ -18,6 +18,8 @@ export const BriefInput = z.object({
   adults: z.number().int().min(1, "At least one adult.").nullable().optional(),
   children_ages: list(z.number().int().min(0).max(17)),
   stay_budget_per_night: num,
+  /** The low end of a nightly range ("₹10–15k a night"): a stay well under it is not what they asked for either. */
+  stay_budget_min_per_night: num,
   flight_budget_per_person: num,
   stay_kinds: list(z.enum(["hotel", "homestay", "airbnb", "resort", "other"])),
   stay_sites: list(z.string().trim().min(1)),
@@ -38,7 +40,7 @@ const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "
 /** Brief fields in the words the agent reads, for the `cleared` list. */
 const FIELD_WORDS: Record<string, string> = {
   start_date: "start date", end_date: "end date", adults: "adults", children_ages: "children's ages",
-  stay_budget_per_night: "stay budget", flight_budget_per_person: "flight budget", stay_kinds: "kinds of stay",
+  stay_budget_per_night: "stay budget", stay_budget_min_per_night: "lowest stay budget", flight_budget_per_person: "flight budget", stay_kinds: "kinds of stay",
   stay_sites: "stay booking sites", travel_sites: "travel booking sites", must_haves: "must-haves", must_dos: "must-dos",
   from_place: "where they leave from", travel_modes: "flight, train or drive", near: "what to stay near",
 };

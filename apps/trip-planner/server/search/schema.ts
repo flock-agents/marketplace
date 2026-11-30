@@ -9,7 +9,8 @@ export const brief = sqliteTable("brief", {
   end_date: text("end_date"),
   adults: integer("adults"),
   children_ages: text("children_ages"),                 // JSON int[]
-  stay_budget_per_night: integer("stay_budget_per_night"),     // ₹
+  stay_budget_per_night: integer("stay_budget_per_night"),     // ₹, the most a night
+  stay_budget_min_per_night: integer("stay_budget_min_per_night"), // ₹, the least a night when they gave a range ("10–15k")
   flight_budget_per_person: integer("flight_budget_per_person"), // ₹
   stay_kinds: text("stay_kinds"),                       // JSON ("hotel"|"homestay"|"airbnb"|"resort"|"other")[]
   stay_sites: text("stay_sites"),                       // JSON string[]

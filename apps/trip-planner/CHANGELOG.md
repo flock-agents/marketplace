@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.8.0
+
+- **(a) Options are held to what was asked** (owner's live run on 35895: a ₹5,063 stay against ₹10–15k a night, and flights at ₹26,796 for three against ₹8k a person, were the top picks).
+  - The find's top picks are only options that meet the brief's budget (a night for stays, with the new `stay_budget_min_per_night` for a range; a person for flights), its stay kind, and must-haves the data says are missing. The model picks among those.
+  - What misses goes below, the nearest three, each labelled with how it misses ("₹8,932 per person, over your ₹8,000"; "₹5,063 a night, under your ₹10,000–15,000"; "a holiday rental, not a hotel"), on the card and as the option's `misses`.
+  - When nothing fits, those nearest ones are the row's options, labelled.
+
 ## 0.7.1
 
 - **Train options always carry their ticket availability.** The owner's rule (2026-11-30): "when providing train options, we need to always provide with the availability of tickets. Not just the time. It's not like flights where we can go ahead and book with just the time."

@@ -12,7 +12,7 @@ export type SetupModel = { json?: (req: any) => Promise<any> };
 /** The brief fields each key is saved in. */
 const FIELDS: Record<Key, string[]> = {
   where: ["place"], when: ["start_date", "end_date"], who: ["adults", "children_ages"], from: ["from_place", "travel_modes"],
-  stay: ["stay_kinds", "stay_budget_per_night"], fare: ["flight_budget_per_person"], musts: ["must_haves", "must_dos"], sites: ["stay_sites", "travel_sites"],
+  stay: ["stay_kinds", "stay_budget_per_night", "stay_budget_min_per_night"], fare: ["flight_budget_per_person"], musts: ["must_haves", "must_dos"], sites: ["stay_sites", "travel_sites"],
 };
 
 const SYSTEM = [
@@ -20,7 +20,7 @@ const SYSTEM = [
   "Lines are \"<name>: <text>\". Lines from \"Butler\" are the assistant's: never take a value from them, only from the family's lines.",
   "For each thing the family answered, give one item with its key, the exact words from their line it comes from (quote), and the value in the fields for that key:",
   "where: place. when: start_date, end_date (YYYY-MM-DD; today's date is given for the year). who: adults (a number), children_ages (numbers).",
-  "from: from_place, travel_modes (flight, train, drive). stay: stay_kinds (hotel, homestay, airbnb, resort, other), stay_budget_per_night (a whole number).",
+  "from: from_place, travel_modes (flight, train, drive). stay: stay_kinds (hotel, homestay, airbnb, resort, other), stay_budget_per_night (a whole number: the most a night), stay_budget_min_per_night (the least, when they gave a range: 10–15k is 10000 and 15000).",
   "fare: flight_budget_per_person (a whole number). musts: must_haves (free_cancellation, kid_friendly, pool, breakfast, elder_friendly), must_dos (things to do, in their words). sites: stay_sites, travel_sites (site names).",
   "A correction gives the whole new value: the trip as saved is given, so \"yes, but Mum isn't coming\" gives who with one adult fewer than saved.",
   "A plain yes, or anything that changes nothing, gives no item. Never guess a value they did not say.",
@@ -38,7 +38,7 @@ const SCHEMA = {
           place: { type: "string" }, start_date: { type: "string" }, end_date: { type: "string" },
           adults: { type: "integer" }, children_ages: { type: "array", items: { type: "integer" } },
           from_place: { type: "string" }, travel_modes: { type: "array", items: { type: "string" } },
-          stay_kinds: { type: "array", items: { type: "string" } }, stay_budget_per_night: { type: "integer" },
+          stay_kinds: { type: "array", items: { type: "string" } }, stay_budget_per_night: { type: "integer" }, stay_budget_min_per_night: { type: "integer" },
           flight_budget_per_person: { type: "integer" },
           must_haves: { type: "array", items: { type: "string" } }, must_dos: { type: "array", items: { type: "string" } },
           stay_sites: { type: "array", items: { type: "string" } }, travel_sites: { type: "array", items: { type: "string" } },

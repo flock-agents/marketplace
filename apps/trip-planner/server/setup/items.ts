@@ -33,7 +33,7 @@ export const FIELD_KEY: Record<string, Key> = {
   start_date: "when", end_date: "when", start: "when", end: "when",
   adults: "who", children_ages: "who", travellers: "who",
   from_place: "from", travel_modes: "from",
-  stay_kinds: "stay", stay_budget_per_night: "stay",
+  stay_kinds: "stay", stay_budget_per_night: "stay", stay_budget_min_per_night: "stay",
   flight_budget_per_person: "fare",
   must_haves: "musts", must_dos: "musts",
   stay_sites: "sites", travel_sites: "sites",
@@ -133,7 +133,9 @@ export function heardOf(key: Key, v: TripView): string {
     }
     case "stay": {
       const kinds = list(b?.stay_kinds);
-      return [kinds.join(" or "), b?.stay_budget_per_night != null ? `up to ${b.stay_budget_per_night} a night` : ""].filter(Boolean).join(", ");
+      const min = (b as { stay_budget_min_per_night?: number | null } | null)?.stay_budget_min_per_night;
+      const budget = b?.stay_budget_per_night != null ? (min != null ? `${min}–${b.stay_budget_per_night} a night` : `up to ${b.stay_budget_per_night} a night`) : "";
+      return [kinds.join(" or "), budget].filter(Boolean).join(", ");
     }
     case "fare": return b?.flight_budget_per_person != null ? `${b.flight_budget_per_person}` : "";
     case "musts": return [...list(b?.must_haves).map((m) => MUST_WORDS[m] ?? m), ...list(b?.must_dos)].join(", ");

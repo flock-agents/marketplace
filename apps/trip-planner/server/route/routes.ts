@@ -9,7 +9,7 @@ import { operatorOf } from "./operator";
 import { countriesSoon, tripNameRoutes, tripTitleOf, nameParts, renameForChange } from "../trip-name";
 import { logoFor, logoKeyFor, type OperatorLogos } from "../operator-logos";
 import { heldSpan, heldText, settleHeld, holdsBooking, nothingToBook } from "./held";
-import { gatherLikes, searchRow, pickOptions, findKeyOf, setFinder, NO_SEARCH, NO_SEARCH_CODES, type Finder, type LegFind, type Likes, type LikesDeps, type RowFound, type SearchCall, type StayFind } from "./find";
+import { gatherLikes, searchRow, pickOptions, findKeyOf, missesOf, missDistance, MISS, setFinder, NO_SEARCH, NO_SEARCH_CODES, type Finder, type LegFind, type Likes, type LikesDeps, type RowFound, type SearchCall, type StayFind } from "./find";
 import { sayLine, type ChatSay } from "../chat-say";
 import { setupStatus } from "../setup/status";
 import { consequences, optionChips, optionChipKinds, needsConfirm, type Booked, type Consequence } from "./deps";
@@ -68,7 +68,11 @@ const firstPhoto = (raw: string | null): string | null => { const p = parse<unkn
 /** A stay's chips: each must-have its data does not show ("Pool not listed"), from its labels. */
 const notListedChips = (labels: unknown): string[] => parse<unknown[]>(labels, []).map(String).filter((l) => l.startsWith(NOT_LISTED))
   .map((l) => `${MUST_HAVE_WORDS[l.slice(NOT_LISTED.length)] ?? l.slice(NOT_LISTED.length).replace(/_/g, " ")} not listed`);
-type Option = { rating?: number | null; photo?: string | null; chips?: string[]; chip_kinds?: ("nights" | "clash" | "warning")[]; id: string; kind: string; name: string | null; offers: { site: string; price_total: number; url: string }[]; trip: any; for_dates: string | null; stale: boolean };
+/** How an option misses what the family asked, from its labels ("₹8,932 per person, over your ₹8,000"). */
+const missesFrom = (labels: unknown): string[] => parse<unknown[]>(labels, []).map(String).filter((l) => l.startsWith(MISS)).map((l) => l.slice(MISS.length));
+/** How many of the options that miss are shown below the picks (the nearest). */
+const NEAREST_MISSES = 3;
+type Option = { misses?: string[]; rating?: number | null; photo?: string | null; chips?: string[]; chip_kinds?: ("nights" | "clash" | "warning")[]; id: string; kind: string; name: string | null; offers: { site: string; price_total: number; url: string }[]; trip: any; for_dates: string | null; stale: boolean };
 
 /** Who wrote: an agent op carries x-flock-agent (agentOps.ts); anything else is the person. */
 export const who = (get: (n: string) => string | undefined): { actor: "person" | "agent"; by: string } => {
@@ -146,8 +150,9 @@ function rowOptions(kit: Kit, rows: RouteRow[]): Record<string, Option[]> {
   // In the app's ranked order (a train's tickets first), then as found.
   const all = kit.db.select().from(candidates).where(and(isNotNull(candidates.row_id), ne(candidates.state, "dropped"))).orderBy(sql`rank IS NULL`, sql`rank`, sql`rowid`).all() as any[];
   for (const c of all) {
-    const chips = c.kind === "stay" ? notListedChips(c.labels) : [];
-    (out[c.row_id] ??= []).push({ id: c.id, kind: c.kind, name: c.name, offers: parse(c.offers, []), trip: parse(c.trip, null), rating: c.rating ?? null, photo: firstPhoto(c.photos), for_dates: c.for_dates, stale: !!c.stale || (dates.has(c.row_id) && c.for_dates !== dates.get(c.row_id)), ...(chips.length && { chips }) });
+    const misses = missesFrom(c.labels);
+    const chips = [...misses, ...(c.kind === "stay" ? notListedChips(c.labels) : [])];
+    (out[c.row_id] ??= []).push({ ...(misses.length && { misses }), id: c.id, kind: c.kind, name: c.name, offers: parse(c.offers, []), trip: parse(c.trip, null), rating: c.rating ?? null, photo: firstPhoto(c.photos), for_dates: c.for_dates, stale: !!c.stale || (dates.has(c.row_id) && c.for_dates !== dates.get(c.row_id)), ...(chips.length && { chips }) });
   }
   // The current find's options first, an older find's (for other dates: stale) after, each in its own ranked order (review TP-5).
   for (const list of Object.values(out)) list.sort((a, b) => Number(a.stale) - Number(b.stale));
@@ -291,7 +296,8 @@ export function routeRoutes(hono: Hono<any>, kit: Kit, deps: RouteDeps = {}) {
         for (const o of list) {
           try {
             const cs = consequences(rows, booked, { legId: rowId, option: legOption(rows, rowId, o) }, to);
-            o.chips = optionChips(cs); o.chip_kinds = optionChipKinds(cs);
+            // How it misses what they asked comes first ("₹8,932 per person, over your ₹8,000"), then what choosing it changes.
+            o.chips = [...(o.misses ?? []), ...optionChips(cs)]; o.chip_kinds = [...(o.misses ?? []).map(() => "warning" as const), ...optionChipKinds(cs)];
           } catch { /* an option without times has no chips */ }
         }
       }
@@ -414,19 +420,38 @@ export function routeRoutes(hono: Hono<any>, kit: Kit, deps: RouteDeps = {}) {
       await answerRow(row.id, { for_dates: f.for_dates, items: [], sent: 0, note: s.ok ? "The search found nothing for these dates." : s.why }, by, undefined);
       return;
     }
-    const picked = await pickOptions(deps.model, f, ask, likes, s.items);
-    await answerRow(row.id, { for_dates: f.for_dates, items: picked.items, sent: picked.items.length, note: "" }, by, undefined);
-    // The model's why for each pick, and its order (prices stay the search's).
-    if (picked.why.size || picked.ranked) {
-      const order = [...new Set(picked.items.map(findKeyOf))];
+    // Held to what was asked (batch live 35895 a): the top picks are the options that meet the brief's budget, stay kind and
+    // must-haves; the model picks among those. What misses goes below, the nearest few, each labelled with how it misses.
+    const brief = readBrief(kit) as Record<string, any> | null;
+    const nights = f.kind === "stay" ? Math.max(1, Math.round((Date.parse(`${f.check_out}T00:00:00Z`) - Date.parse(`${f.check_in}T00:00:00Z`)) / 86_400_000)) : 1;
+    const fit = { nights, travellers: Math.max(1, f.travellers.adults + f.travellers.children_ages.length) };
+    const missOf = new Map<string, string[]>();
+    for (const it of s.items) { const m = missesOf(it, brief, fit); if (m.length) missOf.set(findKeyOf(it), m); }
+    const fits = s.items.filter((it) => !missOf.has(findKeyOf(it)));
+    const picked = fits.length ? await pickOptions(deps.model, f, ask, likes, fits) : { items: [] as CandidateInput[], why: new Map<string, string>(), ranked: false };
+    const nearKeys = [...new Set(s.items.filter((it) => missOf.has(findKeyOf(it))).sort((a, b) => missDistance(a, brief, fit) - missDistance(b, brief, fit)).map(findKeyOf))].slice(0, NEAREST_MISSES);
+    const near = s.items.filter((it) => nearKeys.includes(findKeyOf(it)));
+    await answerRow(row.id, { for_dates: f.for_dates, items: [...picked.items, ...near], sent: picked.items.length + near.length, note: "" }, by, undefined);
+    // The order (picks, then the nearest misses), the model's why for each pick (prices stay the search's), each miss's label.
+    {
+      const order = [...new Set(picked.items.map(findKeyOf)), ...nearKeys];
       const saved = kit.db.select().from(candidates).where(and(eq(candidates.row_id, row.id), eq(candidates.for_dates, f.for_dates))).all() as any[];
       for (const c of saved) {
         const k = findKeyOf({ kind: c.kind, name: c.name, trip: parse(c.trip, undefined), offer: { site: "", price_total: 0, url: "" } } as CandidateInput);
         const i = order.indexOf(k);
-        if (i < 0 || c.state === "dropped") continue;
-        kit.db.update(candidates).set({ rank: i + 1, ...(picked.why.get(k) && { why: picked.why.get(k) }) } as any).where(eq(candidates.id, c.id)).run();
+        if (i < 0) continue;
+        const misses = missOf.get(k);
+        if (!misses && c.state === "dropped") continue;
+        const labels = parse<string[]>(c.labels, []).filter((l) => !l.startsWith(MISS));
+        const patch: Record<string, unknown> = misses
+          // A miss is shown below the picks whatever the filters said: the family sees how it misses.
+          ? { rank: i + 1, state: "shown", reason: null, labels: JSON.stringify([...labels, ...misses.map((m) => `${MISS}${m}`)]), why: misses.join("; ") }
+          : { rank: i + 1, ...(picked.why.get(k) && { why: picked.why.get(k) }) };
+        kit.db.update(candidates).set(patch as any).where(eq(candidates.id, c.id)).run();
         kit.emitChange("candidates", c.id, "update", "app");
       }
+      // The row reads its misses as options too (nothing fits: the nearest ones, labelled).
+      if (near.length) { const r = rowsNow().find((x) => x.id === row.id); if (r && r.status === "todo") touch(row.id, { status: "options", none_found: null, none_found_for: null }, by); }
     }
   };
 
