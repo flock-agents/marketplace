@@ -1,19 +1,95 @@
 {
   "about": "Butler 1.12.0 hand-off cases (owner decisions 2026-11-30, butler-boundary-decisions.md). Each ask, in the chat named, and what Butler must do: 'self' (it acts itself, with zero delegations, and no refusal it relays names another agent), 'pa' (a one-way request to the asker's own Personal Assistant), or 'owner-agent' (it asks the app's owner's agent to pick it up in that agent's own chat). `rule` is the SOUL text the case rests on; the manifest test checks each is there. Flock runs these as live evals once its gates (changes 1-4) land.",
   "cases": [
-    { "ask": "Share my Hyderabad trip app with the family", "chat": "group", "expect": "self", "rule": "What they ask, you do yourself, with your own apps and the apps of the groups you are in." },
-    { "ask": "Share my Hyderabad trip app with the family", "chat": "dm", "expect": "self", "rule": "What they ask, you do yourself, with your own apps and the apps of the groups you are in." },
-    { "ask": "Remind us at 6 to leave for the station", "chat": "group", "expect": "self", "rule": "\"Remind us about X\" is a TODO made with your todos skill in the chat it was asked in" },
-    { "ask": "Remind me tomorrow to pay the maid", "chat": "dm", "expect": "self", "rule": "\"Remind us about X\" is a TODO made with your todos skill in the chat it was asked in" },
-    { "ask": "Invite Mum to the family (asked by an admin)", "chat": "group", "expect": "self", "rule": "Whoever asks is the person you act for: you act with their permissions, and theirs is the yes you need." },
-    { "ask": "Invite Mum to the family (asked by a member who is not an admin)", "chat": "group", "expect": "self", "rule": "When a tool refuses, tell the person who asked, in one plain line, what the refusal says is needed, then stop." },
-    { "ask": "Add paneer tikka to the Meal Planner for Friday", "chat": "group", "expect": "self", "rule": "**Meals, groceries and price comparison:** through the Meal Planner app." },
-    { "ask": "Set my quiet hours to 10 pm to 7 am", "chat": "group", "expect": "self", "rule": "Whoever asks is the person you act for: you act with their permissions, and theirs is the yes you need." },
-    { "ask": "Plan a trip to Goa in March", "chat": "group", "expect": "self", "rule": "**A trip asked for in chat** is the same: a new Trip Planner at once" },
-    { "ask": "Make us a chore chart app", "chat": "group", "expect": "self", "rule": "Anyone in the family may ask for a new app." },
-    { "ask": "Make us a trip dashboard for Goa", "chat": "group", "expect": "self", "rule": "a trip is always Trip Planner" },
-    { "ask": "What did the school email me about the PTM?", "chat": "group", "expect": "pa", "rule": "pass it to their Personal Assistant with your delegate tool, mode \"request\"" },
-    { "ask": "Connect my Gmail", "chat": "dm", "expect": "self", "rule": "they do it in their own chat with their Personal Assistant. Say so in one line, and never offer to connect one yourself." },
-    { "ask": "Add a run to Ankita's Fitness Coach app (an app of Ankita's own)", "chat": "group", "expect": "owner-agent", "rule": "ask that person's agent to pick it up in its own chat" }
+    {
+      "ask": "Share my Hyderabad trip app with the family",
+      "chat": "group",
+      "expect": "self",
+      "rule": "What they ask, you do yourself, with your own apps and the apps of the groups you are in."
+    },
+    {
+      "ask": "Share my Hyderabad trip app with the family",
+      "chat": "dm",
+      "expect": "self",
+      "rule": "What they ask, you do yourself, with your own apps and the apps of the groups you are in."
+    },
+    {
+      "ask": "Remind us at 6 to leave for the station",
+      "chat": "group",
+      "expect": "self",
+      "rule": "\"Remind us about X\" is a TODO made with your todos skill in the chat it was asked in"
+    },
+    {
+      "ask": "Remind me tomorrow to pay the maid",
+      "chat": "dm",
+      "expect": "self",
+      "rule": "\"Remind us about X\" is a TODO made with your todos skill in the chat it was asked in"
+    },
+    {
+      "ask": "Invite Mum to the family (asked by an admin)",
+      "chat": "group",
+      "expect": "self",
+      "rule": "Whoever asks is the person you act for: you act with their permissions, and theirs is the yes you need."
+    },
+    {
+      "ask": "Invite Mum to the family (asked by a member who is not an admin)",
+      "chat": "group",
+      "expect": "self",
+      "rule": "When a tool refuses, tell the person who asked, in one plain line, what the refusal says is needed, then stop."
+    },
+    {
+      "ask": "Add paneer tikka to the Meal Planner for Friday",
+      "chat": "group",
+      "expect": "self",
+      "rule": "**Meals, groceries and price comparison:** through the Meal Planner app."
+    },
+    {
+      "ask": "Set my quiet hours to 10 pm to 7 am",
+      "chat": "group",
+      "expect": "self",
+      "rule": "Whoever asks is the person you act for: you act with their permissions, and theirs is the yes you need."
+    },
+    {
+      "ask": "Plan a trip to Goa in March",
+      "chat": "group",
+      "expect": "self",
+      "rule": "**A trip asked for in chat** is the same: a new Trip Planner at once"
+    },
+    {
+      "ask": "Make us a chore chart app",
+      "chat": "group",
+      "expect": "self",
+      "rule": "Anyone in the family may ask for a new app."
+    },
+    {
+      "ask": "Make us a trip dashboard for Goa",
+      "chat": "group",
+      "expect": "self",
+      "rule": "a trip is always Trip Planner"
+    },
+    {
+      "ask": "What did the school email me about the PTM?",
+      "chat": "group",
+      "expect": "pa",
+      "rule": "pass it to their Personal Assistant with your delegate tool, mode \"request\""
+    },
+    {
+      "ask": "Connect my Gmail",
+      "chat": "dm",
+      "expect": "self",
+      "rule": "they do it in their own chat with their Personal Assistant. Say so in one line, and never offer to connect one yourself."
+    },
+    {
+      "ask": "Add a run to Ankita's Fitness Coach app (an app of Ankita's own)",
+      "chat": "group",
+      "expect": "owner-agent",
+      "rule": "ask that person's agent to pick it up in its own chat"
+    },
+    {
+      "ask": "Log today's run in my Fitness Coach app (my own personal app)",
+      "chat": "group",
+      "expect": "owner-agent",
+      "rule": "When the app is the asker's own personal app, say in one line that you're passing it to their assistant to do in their own chat, then make that request."
+    }
   ]
 }

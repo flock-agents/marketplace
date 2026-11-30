@@ -47,6 +47,8 @@ describe("1.12.0: the boundary, from first principles (butler-boundary-decisions
     expect(b).toContain("never offer to connect one yourself");
     expect(b).toContain("**Someone else's app.**");
     expect(b).toContain("ask that person's agent to pick it up in its own chat");
+    // The same rule, worded for the person themselves: their own personal app goes to their own assistant, in their own chat.
+    expect(b).toContain("When the app is the asker's own personal app, say in one line that you're passing it to their assistant to do in their own chat, then make that request.");
   });
   it("one never-hand-on rule, general: a refusal is one plain line to the person who asked, then stop", () => {
     const dont = sectionOf("What You Don't Do");
@@ -84,7 +86,7 @@ describe("1.12.0: the hand-off cases (tests/handoff-cases.json)", () => {
     for (const w of ["share my", "remind", "invite mum", "meal planner", "quiet hours", "trip", "school email", "an app of ankita's own"]) expect(asks).toContain(w);
     expect(new Set(cases.filter((c) => c.ask.startsWith("Share my")).map((c) => c.chat))).toEqual(new Set(["group", "dm"]));
     expect(cases.filter((c) => c.expect === "pa").map((c) => c.ask)).toEqual(["What did the school email me about the PTM?"]);
-    expect(cases.filter((c) => c.expect === "owner-agent")).toHaveLength(1);
+    expect(cases.filter((c) => c.expect === "owner-agent")).toHaveLength(2);
   });
   for (const c of cases) {
     it(`${c.chat}: "${c.ask}" → ${c.expect}: the SOUL says so`, () => {
@@ -357,6 +359,7 @@ describe("sample brief answers (tests/brief-samples.json)", () => {
 });
 
 const flockApp = process.env.FLOCK_APP_DIR;
+const flockAppDir = flockApp;
 const validatorPath = flockApp ? join(flockApp, "server/src/use-case-templates.ts") : "";
 describe.skipIf(!flockApp || !existsSync(validatorPath))("Flock's template validator", () => {
   it("accepts the template as Flock loads it", async () => {
@@ -368,5 +371,27 @@ describe.skipIf(!flockApp || !existsSync(validatorPath))("Flock's template valid
       tasks: manifest.tasks.map((t: any) => ({ ...t, deliverTo: t.deliverTo ?? null })),
     });
     expect(errors).toEqual([]);
+  });
+});
+
+describe("soul-history.json (Flock's SOUL upgrade, c51c7be2f)", () => {
+  const history = JSON.parse(read("soul-history.json"));
+  it("has the current version, with a fingerprint for the opening and each of the SOUL's sections", () => {
+    const cur = history.versions[manifest.version];
+    expect(cur.soul).toMatch(/^[0-9a-f]{16}$/);
+    const names = [...read("SOUL.md").matchAll(/^## (.+?)[ \t]*$/gm)].map((m) => m[1]);
+    expect(Object.keys(cur.sections).sort()).toEqual(["", ...names].sort());
+  });
+  it("holds the older shipped versions too (1.0.0 through 1.11.15)", () => {
+    for (const v of ["1.0.0", "1.7.0", "1.9.0", "1.11.15"]) expect(Object.keys(history.versions).some((k) => k === v || k.startsWith(`${v}@`))).toBe(true);
+  });
+  describe.skipIf(!flockAppDir)("with Flock's own fingerprints", () => {
+    it("the current SOUL's whole and per-section fingerprints are Flock's (regenerate with scripts/soul-history.ts after any SOUL change)", async () => {
+      process.env.FLOCK_HOME ??= require("fs").mkdtempSync(join(require("os").tmpdir(), "soul-history-test-"));
+      const { soulSha, soulSectionShas } = await import(join(flockAppDir!, "server/src/family/butler-template-upgrade.ts"));
+      const cur = history.versions[manifest.version];
+      expect(cur.soul).toBe(soulSha(read("SOUL.md")));
+      expect(cur.sections).toEqual(Object.fromEntries(Object.entries(soulSectionShas(read("SOUL.md")) as Record<string, string[]>).map(([k, v]) => [k, v[0]])));
+    });
   });
 });

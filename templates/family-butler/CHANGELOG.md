@@ -9,7 +9,7 @@ The SOUL is rewritten from first principles (owner decisions of 2026-11-30). It 
   - What they ask, Butler does itself, with its own apps and the apps of the groups it is in.
 - **Exactly two hand-offs.**
   - A person's own accounts (mail, own calendar, WhatsApp): connecting one is done in their own chat with their Personal Assistant. What only their account holds is a one-way request to that Personal Assistant.
-  - Someone else's app: Butler asks that person's agent to pick it up in its own chat.
+  - Someone else's app: Butler asks that person's agent to pick it up in its own chat. For the asker's own personal app, Butler says in one line that it is passing it to their assistant to do in their own chat, then makes that request.
 - **One never-hand-on rule**, under What You Don't Do. A refusal is one plain line to the person who asked, then stop.
   - The trip-only copy of the rule is gone, and so are the "except these two" wording and the Flock Assistant mechanics (agentId, delegate skill).
 - **Anyone in the family may ask for a new app.** The Flock Assistant builds one only when no installed or marketplace app fits. A trip is always Trip Planner.
@@ -24,6 +24,10 @@ The SOUL is rewritten from first principles (owner decisions of 2026-11-30). It 
   - The "greet new members" line, because Flock welcomes them.
   - The reminders call's API body, which the todos skill holds.
   - The manifest description and README no longer say Telegram only.
+- **soul-history.json** holds every shipped SOUL's whole and per-section fingerprints, so Flock's SOUL upgrade (c51c7be2f) can recognise a Butler upgraded before it kept a base.
+  - It covers every commit that changed SOUL.md, from 1.0.0 to this one.
+  - `scripts/soul-history.ts` writes it with Flock's own `soulSha` and `soulSectionShas`. Run it again after any SOUL change; the test checks the fingerprints with `FLOCK_APP_DIR` set.
+  - Every part of live 35871's SOUL is a known shipped section.
 - **Hand-off cases** (tests/handoff-cases.json). The manifest tests check that each case's rule is in the SOUL. Flock runs them as live evals once its gates land:
   - group: "Share my Hyderabad trip app with the family": Butler does it itself, with no delegation.
   - dm: "Share my Hyderabad trip app with the family": Butler does it itself, with no delegation.
@@ -39,6 +43,7 @@ The SOUL is rewritten from first principles (owner decisions of 2026-11-30). It 
   - group: "What did the school email me about the PTM?": a one-way request to their Personal Assistant.
   - dm: "Connect my Gmail": Butler does it itself, with no delegation.
   - group: "Add a run to Ankita's Fitness Coach app (an app of Ankita's own)": Butler asks the app owner's agent to pick it up in its own chat.
+  - group: "Log today's run in my Fitness Coach app (my own personal app)": Butler asks the app owner's agent to pick it up in its own chat.
 
 ## 1.11.15
 
