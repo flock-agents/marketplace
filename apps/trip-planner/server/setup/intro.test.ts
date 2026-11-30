@@ -74,6 +74,8 @@ describe("(f) the setup ends the Meal Planner way", () => {
     const r = await t.ops.setup_confirm({ keys: ["where"] }, t.ctx) as any;
     expect(r.say).toBe("Your trip's all booked, I've put it together.");
     expect(r.intro).toBe("This is your Europe in December dashboard: the route, bookings and things to do in one place. Here it is: /a/europe-in-december/?flock_scope=app#/route");
+    // Nothing will be posted: the instruction promises no options either.
+    expect(r.instructions).toBe("Send say now, word for word. In a person's own chat (a DM), send intro right after it, word for word; never in the family group.");
   });
   it("a leg the family drives counts as nothing to book; one row still to book keeps the options wording", async () => {
     const t = await boot();
@@ -83,5 +85,6 @@ describe("(f) the setup ends the Meal Planner way", () => {
     const r = await t.ops.setup_confirm({ keys: ["sites"] }, t.ctx) as any;
     expect(r.say).toBe("Give me a minute, I'm putting your trip together.");
     expect(r.intro).toBe(INTRO);
+    expect(r.instructions).toContain("The app posts the trip's options into the chat itself when they are ready.");
   });
 });

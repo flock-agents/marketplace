@@ -5,6 +5,7 @@
 - **A setup that closes with everything booked promises no options** (live 35871: Varkala closed with every row booked, and the intro still said "The options will be on it in a minute"). When every leg and stay is booked, or a leg the family drives, the closing save searches nothing, so:
   - its `say` is "Your trip's all booked, I've put it together.";
   - its `intro` is "This is your <trip> dashboard: the route, bookings and things to do in one place. Here it is: <link>".
+  - its `instructions` drop "The app posts the trip's options into the chat itself when they are ready."
 
   When any row is still to book, the options wording stays.
 - **The family's own must-dos get a day first** (live 35871: "Jatayu rope car" was saved as approved with no day, while the app's suggestions were placed).

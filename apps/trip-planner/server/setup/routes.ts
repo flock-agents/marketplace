@@ -30,7 +30,9 @@ export type SetupDeps = { model?: SetupModel; now?: () => Date; /** The app's ow
 export const CLOSING_SAY = "Give me a minute, I'm putting your trip together.";
 /** Live 35871 (Varkala): a setup that closes with every leg and stay booked (or driven) starts no search, so it promises none. */
 export const CLOSING_SAY_BOOKED = "Your trip's all booked, I've put it together.";
-export const CLOSING_INSTRUCTIONS = "Send say now, word for word. In a person's own chat (a DM), send intro right after it, word for word; never in the family group. The app posts the trip's options into the chat itself when they are ready.";
+/** How to send say and intro; a fully booked trip (nothing to search) is promised no options. */
+export const CLOSING_INSTRUCTIONS_BOOKED = "Send say now, word for word. In a person's own chat (a DM), send intro right after it, word for word; never in the family group.";
+export const CLOSING_INSTRUCTIONS = `${CLOSING_INSTRUCTIONS_BOOKED} The app posts the trip's options into the chat itself when they are ready.`;
 /** The dashboard's intro, with its link (built from the app's base path, as Meal Planner builds its own). */
 /** Every leg and stay of this trip's own route has nothing to book: the closing save's find searches nothing. With no route
  *  of its own yet, the find builds one from the brief and searches it. */
@@ -51,7 +53,10 @@ export function setupRoutes(hono: Hono<any>, kit: Kit, deps: SetupDeps = {}) {
   // status { person? }: the same for everyone on the trip.
   hono.post("/api/setup/status", (c) => c.json(setupStatus(kit)));
   // The closing save's say and intro (agentOps adds them to the save that closed the setup).
-  hono.get("/api/setup/closing", (c) => c.json({ say: nothingToSearch(kit) ? CLOSING_SAY_BOOKED : CLOSING_SAY, intro: closingIntro(kit, deps.basePath), instructions: CLOSING_INSTRUCTIONS }));
+  hono.get("/api/setup/closing", (c) => {
+    const booked = nothingToSearch(kit);
+    return c.json({ say: booked ? CLOSING_SAY_BOOKED : CLOSING_SAY, intro: closingIntro(kit, deps.basePath), instructions: booked ? CLOSING_INSTRUCTIONS_BOOKED : CLOSING_INSTRUCTIONS });
+  });
   // The save that closes the setup (its last needed item confirmed or skipped) finds for the whole trip, once (spec rev 3 §4).
   const wasDone = () => setupStatus(kit).done;
   const closed = (was: boolean, by?: string) => finderOf(kit)?.afterSetupSave(was, by);
