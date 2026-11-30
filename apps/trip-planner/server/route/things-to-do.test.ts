@@ -22,6 +22,8 @@ import { daysRoutes } from "../days/routes";
 const PTS: Record<string, { lat: number; lng: number }> = {
   Varkala: { lat: 8.733, lng: 76.716 }, Alleppey: { lat: 9.498, lng: 76.339 },
   "Jatayu rope car": { lat: 8.865, lng: 76.862 }, "Athirappilly Falls": { lat: 10.285, lng: 76.57 },
+  // Live run 3: a generic must-do geocoded across the world (a "Beach Visit" street in the US), and one ~330 km off.
+  "beach visit": { lat: 40.7, lng: -74.0 }, "temple visit": { lat: 11.7, lng: 78.9 },
 };
 
 const places = (body: any) => ({ options: [
@@ -131,5 +133,28 @@ describe("the family's must-dos reach a day first", () => {
     expect(acts(t).find((a) => a.name === "Jatayu rope car")).toMatchObject({ stop: "Varkala" });
     expect(acts(t).find((a) => a.name === "Jatayu rope car")!.day).toBeTruthy();
   });
+});
+
+// Live run 3 on 35871: the must-do "beach visit" was placed with "About 15432 km from Varkala: allow around 386 hours each way
+// by road." A generic must-do is looked up near the stop first; a point more than 300 km from every stop is ignored, and the
+// must-do goes to the stop with no travel note.
+describe("a must-do's point is only believed near the trip", () => {
+  const route = { start: { place: "Bengaluru", date: "2026-12-25" }, stops: [{ place: "Varkala", nights: 3 }], end: { place: "Bengaluru", date: "2026-12-28" }, travellers: { adults: 2, children_ages: [6] } };
+  const brief = (must_dos: string[]) => ({ place: "Kerala", from_place: "Bengaluru", travel_modes: ["flight"], stay_kinds: ["resort"], stay_budget_per_night: 15000, flight_budget_per_person: 10000,
+    must_haves: ["pool"], must_dos, stay_sites: ["Booking.com"], travel_sites: ["MakeMyTrip"], known: ["stay_sites", "travel_sites"] });
+  for (const name of ["beach visit", "temple visit"]) {
+    it(`"${name}": placed at Varkala with no travel note, its far point ignored`, async () => {
+      const t = await boot();
+      await t.ops.set_route(route as any, t.ctx);
+      await t.ops.set_brief(brief([name]), t.ctx);
+      await t.ops.setup_confirm({ keys: ["sites"] }, t.ctx);
+      await t.settled();
+      const a = t.kit.sqlite.query("SELECT a.day, a.why, a.lat, r.place AS stop FROM activities a LEFT JOIN route_rows r ON r.id = a.stop_id WHERE a.name = ?").get(name) as any;
+      expect(a.stop).toBe("Varkala");
+      expect(a.day).toBeTruthy();
+      expect(a.why ?? null).toBeNull();
+      expect(a.lat ?? null).toBeNull();
+    });
+  }
 });
 

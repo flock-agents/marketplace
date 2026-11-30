@@ -143,6 +143,8 @@ export async function placeWaiting(kit: Db & Pick<Kit, "flagSamples" | "sqlite">
 const mustDoWhere = () => and(eq(activities.status, "approved"), eq(activities.source, "family"), isNull(activities.stop_id), isNull(activities.day));
 /** A road's pace for a day trip's travel time (a family by car or taxi on Indian and European roads alike: a plain guess). */
 const ROAD_KMH = 40;
+/** A must-do's point farther than this from every stop is not believed (a generic name found elsewhere in the world). */
+export const PLAUSIBLE_KM = 300;
 /** The travel-time note for a must-do farther than NEAR_KM from its stop: "About 91 km from Alleppey: allow around 2.5 hours
  *  each way by road." Hours to the nearest half. */
 export function travelNote(km: number, place: string): string {
@@ -163,9 +165,17 @@ export async function placeMustDos(kit: Db & Pick<Kit, "flagSamples" | "sqlite">
   if (!stopsOf(rows0).length) return 0;
   const points = await stopPoints(rows0, geocode);
   const pins = new Map<string, Point>();
+  // A point is believed only near the trip (live run 3: "beach visit" geocoded to a street 15,000 km away): within PLAUSIBLE_KM
+  // of some stop. The must-do is asked for near each stop first ("beach visit, Varkala"), then by its own name.
+  const near = (p: Point | null | undefined) => !!p && [...points.values()].some((s) => kmBetween(p, s) <= PLAUSIBLE_KM);
+  const ask = async (q: string) => { try { return (await geocode?.(q)) ?? null; } catch { return null; } };
   for (const a of first) {
     if (a.lat != null && a.lng != null) continue;
-    try { const p = await geocode?.(a.place ?? a.name); if (p) pins.set(a.id, p); } catch { /* no point for it */ }
+    const q = a.place ?? a.name;
+    let pin: Point | null = null;
+    for (const s of stopsOf(rows0)) { const p = await ask(`${q}, ${s.place}`); if (near(p)) { pin = p; break; } }
+    if (!pin) { const p = await ask(q); if (near(p)) pin = p; }
+    if (pin) pins.set(a.id, pin);
   }
   const done = kit.sqlite.transaction(() => {
     const rows = routeRowsOf(kit);

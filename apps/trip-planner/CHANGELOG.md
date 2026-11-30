@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.8.7
+
+- **A must-do's point is believed only near the trip** (live run 3 on 35871: the must-do "beach visit" was placed with "About 15432 km from Varkala: allow around 386 hours each way by road").
+  - A must-do is looked up near each stop first ("beach visit, Varkala"), then by its own name.
+  - A point more than 300 km from every stop is ignored. The must-do then goes to its stop (its only stop, the stop its name names, or the first) with no travel note.
+
 ## 0.8.6
 
 - **A booked train keeps its departure time, and its arrival day when no time is known** (live run 3 on 35871).
