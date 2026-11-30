@@ -33,12 +33,12 @@ describe("a direct chat (Butler-first, 1.10.0)", () => {
 });
 
 describe("version", () => {
-  it("is 1.11.11 in the manifest, the changelog's newest entry and the catalog", () => {
-    expect(manifest.version).toBe("1.11.11");
-    expect(read("CHANGELOG.md")).toMatch(/^# Changelog\n\n## 1\.11\.11\n/);
+  it("is 1.11.12 in the manifest, the changelog's newest entry and the catalog", () => {
+    expect(manifest.version).toBe("1.11.12");
+    expect(read("CHANGELOG.md")).toMatch(/^# Changelog\n\n## 1\.11\.12\n/);
     const entry = catalog.items.find((i: any) => i.slug === "family-butler");
-    expect(entry.latestVersion).toBe("1.11.11");
-    expect(entry.latestTag).toBe("family-butler-v1.11.11");
+    expect(entry.latestVersion).toBe("1.11.12");
+    expect(entry.latestTag).toBe("family-butler-v1.11.12");
   });
 });
 
@@ -112,6 +112,16 @@ describe("trips from the calendar", () => {
   it("1.11.5: the way home ends the route at home, never a stop (Task 6 sim: a train back to Yelahanka became a stop)", () => {
     expect(section).toContain("end = home, where the way home arrives");
     expect(section).toContain("never a stop of its own");
+  });
+  it("1.11.12 (live 35871): one short line on Yes, then nothing until the ask-back; no promises of no questions, no tool steps, no waiting line", () => {
+    expect(section).toContain("On a Yes, say one short line (\"Setting up both dashboards\"), then nothing until you ask back");
+    expect(section).toContain("Never promise there will be no questions");
+    expect(section).toContain("never narrate your steps in the group (\"Now adding the three bookings\")");
+    expect(section).toContain("never post a line that you are waiting for them after you have asked");
+    expect(section).toContain("Two trips' ask-backs may go in one message");
+  });
+  it("1.11.12 (live 35871): a journey's arrival time comes from its event; with none, the arrival day alone, never a made-up time", () => {
+    expect(section).toContain("arrive_at is the event's end_date and end_time; with no end_time, the arrival day alone (YYYY-MM-DD), never a made-up time");
   });
   it("1.11.11 (Family Calendar 3.3.0, live 35871): the calendar posts the offer line itself; Butler never re-sends it, and an answer to a line it did not write is looked up in trip_offers", () => {
     expect(section).toContain("The Family Calendar posts the line itself in the family group");

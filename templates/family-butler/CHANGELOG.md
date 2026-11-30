@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.11.12
+
+- **Fewer lines while a trip is set up** (live 35871): one short line on Yes, then nothing until the ask-back. No promise that there will be no questions, no narrated steps in the group, and no "waiting for you" line after asking. Two trips' ask-backs may share one message.
+- **A journey's arrival** comes from its event's end_date and end_time; with no end_time, the arrival day alone, never an invented time (live 35871: the train back was saved arriving at 00:00).
+
 ## 1.11.11
 
 - **The Family Calendar posts its trip offers itself** (Family Calendar 3.3.0, live 35871: offer wakes in the long routine chat ended in NOTHING_NEW). Butler never sends an offer line. A family answer to a line it did not write is looked up with `trip_offers` and answered with `trip_offer_answer`, as before.
