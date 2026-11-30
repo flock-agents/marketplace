@@ -45,6 +45,10 @@ describe("the setup in the manifest", () => {
     expect(skill).toContain(CHECK_TIME);
     // A later change of time is the routine's schedule, changed the existing way.
     expect(skill).toContain("PUT /api/internal/crons/<id>");
+    // Owner round 9: a dry run is Butler running the reader itself; never "being updated" without an open plan step.
+    expect(skill).toContain("run_skill");
+    expect(skill).toContain("never a delegation");
+    expect(skill).toContain("Never say the reader \"is being updated\" unless a plan step that changes it is open");
     expect(skill).not.toMatch(/\bSMS\b|\bsms\b/);
     expect(skill).not.toContain("—");
   });
@@ -106,7 +110,10 @@ describe("status: one question at a time", () => {
       // Owner round 5: what is due or happens tomorrow goes first.
       "first, anything due or happening tomorrow",
       // Owner round 8: attachments are always read, never left as file names.
-      "Attachments are read every time", "downloads it", "download step", "downloads folder", "pdftotext", ".pptx or .docx by unzipping it",
+      "Attachments are read every time", "take the attachment link's href", "fetch it with the saved sign-in", "never a click-download",
+      "opens files in its viewer", "missing (404) is skipped and noted", "pdftotext",
+      // Owner round 9: the plan proves it on one file, writes it into the reader, and never reads or relays the files itself.
+      "Prove the file step on ONE attachment, write it into the reader's instructions, and stop there", "never reads the family's files or relays what they say itself", ".pptx or .docx by unzipping it",
       "an image by looking at it", "from what the file says, not only its title", "never has to ask", "keeps the item's ref",
       "what the files said (today's diary, the dates in a monthly log)"]) expect(s.focus, w).toContain(w);
     expect(s.focus).not.toContain("twice a day");

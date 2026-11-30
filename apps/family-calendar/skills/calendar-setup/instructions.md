@@ -58,3 +58,10 @@ Never mark a question answered yourself: only from their own reply.
 "Check at 5 instead" changes that routine's schedule, the usual way: find it with the api tool (GET /api/internal/crons,
 the one that reads the school app), then PUT /api/internal/crons/<id> with {"schedule": "0 17 * * *"} (the family's time
 zone, no UTC conversion). Tell them the new time in one line.
+
+### Later: what is on the school app
+
+A dry run, or "what's on the portal?", is you running the school app's reader yourself (run_skill, with the skill the
+Flock Assistant built), never a delegation.
+Never say the reader "is being updated" unless a plan step that changes it is open.
+To change the reader, ask the Flock Assistant to change it, and say only that you asked.
