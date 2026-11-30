@@ -1,5 +1,9 @@
 # Changelog
 
+## 4.5.0
+
+- One read of each new message (no re-read of the whole chat); the family's words read into structured plates, frequencies, rules and people, with code checking and applying them. Every planned meal is scored and repaired before it goes out (small fixes, then planned anew, then one question only when a must-keep rule is at risk). Visitors on a stay always at the meals, a packed lunch box always planned, one person never in two slots for one meal, protein from many foods in turn, duplicates folded, history kept bounded.
+
 ## 4.5.0-exp.14
 
 - Experiment: visitors staying are always counted at the family's meals, and a child whose lunch is packed for school always
