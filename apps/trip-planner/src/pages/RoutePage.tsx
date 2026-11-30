@@ -9,6 +9,14 @@ import { ANSWER_DEADLINE_MIN, askKey, waitingFor, type WaitAction } from "./wait
 import { backBy, confirmLead, confirmLines, findAsk as findAskOf, firstOpenId, legDate, personCurrency, modeGroups, modeOfKind, noAnswerAsk, noneFoundAsk, noSellersAsk, splitOptions, timelineItems, tripSubtitle, tripTitle, type NeedsYes, type OptionCard, type StopSpans, type TimelineItem, type ViewOption, type ViewRow } from "./route-model";
 import { openCityDays } from "./nav";
 import { LegOptionCard } from "./LegOptionCard";
+import { staySummary, staysHash } from "./stays-model";
+
+/** A stop's stays for its dates, each with its lowest price a night (the whole-stay price over the nights). */
+function nightly(list: ViewOption[], nights: number | undefined): { price_per_night: number | null }[] {
+  return splitOptions(list).fresh.map((o) => ({
+    price_per_night: o.offers.length && nights ? Math.round(Math.min(...o.offers.map((x) => x.price_total)) / nights) : null,
+  }));
+}
 
 interface RouteData { /** The trip's name (task 24), worked out by the server. */ title?: string; asks?: Record<string, string>; rows: ViewRow[]; stops: StopSpans; options: Record<string, ViewOption[]> }
 /** What one row button's call said: done, or the person's confirm is needed first. */
@@ -137,6 +145,8 @@ export function RoutePage() {
     const findAsk = findAskOf({ isLeg, date, people, stay: stops[row.id] });
     const find = () => act(row.id, "find", {});
     const opts = it.options ?? [];
+    // A stop's stays to choose from are one line here; the Stays page lists them (owner 2026-11-30).
+    const staysLine = row.type === "stop" && row.status === "options" && opts.length ? staySummary(nightly(list, stops[row.id]?.nights), currency) : null;
     const changeBtn = <Button size="sm" variant="ghost" onClick={() => change(row.id)}>Change</Button>;
     let ask: { text: string; button: string } | null = null;
     if (row.status === "todo") ask = row.none_found != null ? noneFoundAsk(row.none_found, findAsk) : findAsk;
@@ -145,12 +155,12 @@ export function RoutePage() {
     else if (row.status === "book" && !opts.length && row.chosen_id) ask = noSellersAsk(findAsk);
     return (
       <div className="tp-body">
-        {opts.length ? optionList(row, opts) : null}
+        {opts.length ? (staysLine ? <p className="tp-stays-line">{staysLine}</p> : optionList(row, opts)) : null}
         {row.status === "options" && opts.length ? (waitingFor(data.asks, askKey.more(row.id), new Date())
           ? <FindingMore askedAt={data.asks![askKey.more(row.id)]} onDone={refetch} />
           : <div className="tp-more-row">
               {data.asks?.[askKey.nomore(row.id)] ? <span className="tp-detail">No more found.</span> : null}
-              {row.type === "stop" ? <Button size="sm" variant="soft" icon="columns-3" onClick={() => { location.hash = "#/compare"; }}>Compare side by side</Button> : null}
+              {row.type === "stop" ? <Button size="sm" variant="soft" icon="bed-double" onClick={() => { location.hash = staysHash(row.id); }}>See all stays</Button> : null}
               <AskButton action="more" size="sm" variant="ghost" ask={find}>Find more</AskButton>
             </div>) : null}
         {ask ? <AskRow text={ask.text} button={ask.button} action={isLeg ? "find" : "stays"} onAsk={find} /> : null}

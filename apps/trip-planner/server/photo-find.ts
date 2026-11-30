@@ -1,11 +1,14 @@
 // A city or a thing to do with no photo link gets one here, in code: the first Wikipedia article that matches its name (the
 // city's name; the thing's name with its city) and that article's lead picture. The agent need not send one.
 // "" marks a name Wikipedia answered for with no picture, so it is not asked again; a failed lookup leaves null, to try later.
+// The lookup is the fallback: a photo that came with the thing (the agent's, from the page it read) is never looked up, and one
+// sent later replaces a "" or a looked-up photo (search/activities.ts).
 import { eq } from "drizzle-orm";
 import type { Kit } from "@flock/app-kit";
 import { route_rows } from "./db/schema";
 import { activities } from "./search/schema";
 import { PHOTO_USER_AGENT } from "./photos";
+import { kmBetween, type Point } from "./search/travel";
 
 const API = "https://en.wikipedia.org/w/api.php";
 const TIMEOUT_MS = 6000;
@@ -13,7 +16,7 @@ const TIMEOUT_MS = 6000;
 const PARALLEL = 3;
 
 /** What a looked-up photo must be of: the thing's name, and its city (its words may appear in the article's title too). */
-export interface PhotoSubject { name: string; city?: string; /** A city's own photo: its search's top hit is the place however it is titled or spelled ("Kochi, Kerala", "Alappuzha"). */ kind?: "city" }
+export interface PhotoSubject { name: string; city?: string; /** The thing's own pin, when it is believed (see rowsToLook). */ at?: Point; /** A city's own photo: its search's top hit is the place however it is titled or spelled ("Kochi, Kerala", "Alappuzha"). */ kind?: "city" }
 
 const STOP_WORDS = new Set(["the", "a", "an", "of", "and", "in", "at", "on", "with", "for", "to", "de", "la", "le", "du", "des", "het", "van", "von", "der", "die", "das"]);
 /** A text's significant words: lower case, accents and possessives gone, a plural "s" dropped. */
@@ -38,22 +41,45 @@ export function photoFits(subject: PhotoSubject, hit: { title?: string; file?: s
   return !(hit.description && PERSON.test(hit.description));
 }
 
+/** An article's place further than this from the thing's pin is another place's (a district's sights are well within it). */
+const NEAR_KM = 100;
+
+/**
+ * True when the article is of a thing in the thing's own place (live 2026-11-30: "Giant swing" on a Wayanad trip got the Giant
+ * Swing of Bangkok, whose title matches word for word). Two checks, from what the same search answer carries:
+ * - both the article's coordinates and the thing's pin known: the distance decides, either way (a name cannot fool it);
+ * - else the city's name (before any comma: "Wayanad, Kerala" is Wayanad) must be in the article's title, short description or
+ *   opening lines, every word of it. Most articles have no coordinates the thing's pin can be held against, and every article
+ *   of a place says where it is in its first sentence.
+ * A city's own photo, and a thing with neither a city nor a pin, are not checked (there is nothing to check against).
+ */
+export function inPlace(subject: PhotoSubject, hit: { title?: string; description?: string; extract?: string; at?: Point | null }): boolean {
+  if (subject.kind === "city") return true;
+  if (subject.at && hit.at) return kmBetween(subject.at, hit.at) <= NEAR_KM;
+  const city = sigWords((subject.city ?? "").replace(/,.*$/, ""));
+  if (!city.length) return true;
+  const said = new Set(sigWords(`${hit.title ?? ""} ${hit.description ?? ""} ${hit.extract ?? ""}`));
+  return city.every((w) => said.has(w));
+}
+
 /** The lead picture of the best-matching Wikipedia article: its link, "" when Wikipedia answered with none (or, with a `subject`,
  *  with an article that is not of it), or null when it could not be asked. */
 export async function findPhoto(query: string, fetcher: typeof fetch = fetch, subject?: PhotoSubject): Promise<string | null> {
   const q = query.trim();
   if (!q) return "";
-  const url = `${API}?action=query&format=json&formatversion=2&generator=search&gsrlimit=1&gsrsearch=${encodeURIComponent(q)}&prop=pageimages|description&piprop=thumbnail|name&pithumbsize=960`;
+  const url = `${API}?action=query&format=json&formatversion=2&generator=search&gsrlimit=1&gsrsearch=${encodeURIComponent(q)}&prop=pageimages|description|coordinates|extracts&piprop=thumbnail|name&pithumbsize=960&exintro=1&explaintext=1&exchars=600`;
   try {
     const res = await fetcher(url, { headers: { "User-Agent": PHOTO_USER_AGENT, Accept: "application/json" }, signal: AbortSignal.timeout(TIMEOUT_MS) });
     if (!res.ok) return null;
-    const body = (await res.json()) as { query?: { pages?: { title?: string; pageimage?: string; description?: string; thumbnail?: { source?: string } }[] } };
+    const body = (await res.json()) as { query?: { pages?: { title?: string; pageimage?: string; description?: string; extract?: string; coordinates?: { lat?: number; lon?: number; globe?: string }[]; thumbnail?: { source?: string } }[] } };
     const page = body.query?.pages?.[0];
     const src = page?.thumbnail?.source;
     if (!src) return "";
     const u = new URL(src);
     if (u.protocol !== "https:") return "";
     if (subject && !photoFits(subject, { title: page.title, file: page.pageimage ?? decodeURIComponent(u.pathname.split("/").pop() ?? ""), description: page.description })) return "";
+    const c = page.coordinates?.find((x) => typeof x.lat === "number" && typeof x.lon === "number" && (x.globe ?? "earth") === "earth");
+    if (subject && !inPlace(subject, { title: page.title, description: page.description, extract: page.extract, at: c ? { lat: c.lat!, lng: c.lon! } : null })) return "";
     return u.href;
   } catch {
     return null;
@@ -69,11 +95,13 @@ function rowsToLook(kit: Kit, pick: (r: { photo: string | null; photo_by?: strin
   const city = new Map(rows.filter((r) => r.type === "stop").map((r) => [r.id, r.place ?? ""]));
   const out: Want[] = [];
   for (const r of rows) if (r.type === "stop" && pick(r) && r.place?.trim()) out.push({ table: "route_rows", id: r.id, queries: [r.place], subject: { name: r.place, kind: "city" } });
-  const acts = kit.db.select().from(activities).all() as { id: string; name: string; status: string; photo: string | null; photo_by?: string | null; stop_id: string | null }[];
+  const acts = kit.db.select().from(activities).all() as { id: string; name: string; status: string; photo: string | null; photo_by?: string | null; stop_id: string | null; place: string | null; lat: number | null; lng: number | null }[];
   for (const a of acts) {
     if (!pick(a) || a.status === "rejected" || !a.name?.trim()) continue;
     const where = (a.stop_id && city.get(a.stop_id)) || "";
-    out.push({ table: "activities", id: a.id, queries: where ? [`${a.name} ${where}`, a.name] : [a.name], subject: { name: a.name, ...(where && { city: where }) } });
+    // Its pin is believed only when it was found from its place: one found from a bare name ("Giant swing") may be anywhere.
+    const at = a.place?.trim() && a.lat != null && a.lng != null ? { lat: a.lat, lng: a.lng } : null;
+    out.push({ table: "activities", id: a.id, queries: where ? [`${a.name} ${where}`, a.name] : [a.name], subject: { name: a.name, ...(where && { city: where }), ...(at && { at }) } });
   }
   return out;
 }

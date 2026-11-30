@@ -58,6 +58,8 @@ export const candidates = sqliteTable("candidates", {
   recent_reviews: text("recent_reviews"),               // JSON {text, date}[]
   room: text("room"),                                   // the room the listing page offers (stay-details job), e.g. "Deluxe cottage, 1 king bed"
   highlights: text("highlights"),                       // JSON string[]: what the listing page lists (pool, breakfast, kid-friendly…)
+  location: text("location"),                           // where the listing page says it is (area or address), for the Compare stays map
+  loc_approx: integer("loc_approx", { mode: "boolean" }), // true: lat/lng found from `location` by the app's geocoder (the area, not the door)
   trip: text("trip"),                                   // JSON flight/train detail
   cancellation: text("cancellation"),
   state: text("state").notNull().default("new"),        // new | dropped | finalist | shown | shortlisted | rejected

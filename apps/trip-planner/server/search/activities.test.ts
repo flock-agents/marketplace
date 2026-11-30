@@ -34,6 +34,29 @@ describe("activity suggestions", () => {
     expect(got.length).toBe(1);
     expect(got[0]).toMatchObject({ name: "Honey farm", source: "agent", status: "suggested", place: "Munnar" });
   });
+  it("a photo sent with an idea is kept (https, as given); one sent later fills a miss or replaces the lookup's, never the agent's own", async () => {
+    const { kit, json, rows } = await boot();
+    const SRC = "https://lh3.googleusercontent.com/p/AF1Qip=w408-h306-k-no?x=1&y=2";
+    await json("/api/activities/suggestions", { items: [
+      { name: "Fly 900", place: "Wayanad", why: "x", photo: SRC }, { name: "Giant swing", why: "x" }, { name: "Karapuzha Dam", why: "x", photo: "http://plain.example/a.jpg" },
+      { name: "Edakkal Caves", why: "x" }, { name: "Tea walk", why: "x", photo: "https://cf.bstatic.com/xdata/images/hotel/max1024x768/1.jpg" }] });
+    const by = async (n: string) => (await rows()).find((r) => r.name === n);
+    expect((await by("Fly 900")).photo).toBe(SRC);
+    expect((await by("Karapuzha Dam")).photo).toBeNull(); // not https: left for the lookup
+    expect((await by("Tea walk")).photo).toBeNull();      // an address that will not load as written: the same
+    // The lookup missed one (""), and found another (marked as its own).
+    const { activities } = await import("./schema"); const { eq } = await import("drizzle-orm");
+    kit.db.update(activities).set({ photo: "", photo_by: "lookup" } as any).where(eq(activities.name, "Giant swing")).run();
+    kit.db.update(activities).set({ photo: "https://upload.wikimedia.org/x/960px-Caves.jpg", photo_by: "lookup" } as any).where(eq(activities.name, "Edakkal Caves")).run();
+    const r = await (await json("/api/activities/suggestions", { items: [
+      { name: "giant swing", why: "again", photo: "https://site.example/swing.jpg?w=800" }, { name: "Edakkal Caves", why: "again", photo: "https://site.example/caves.jpg" },
+      { name: "Fly 900", why: "again", photo: "https://site.example/other.jpg" }, { name: "Karapuzha Dam", why: "again", photo: "javascript:alert(1)" }] })).json() as any;
+    expect(r).toMatchObject({ added: 0, skipped: 4 });
+    expect(await by("Giant swing")).toMatchObject({ photo: "https://site.example/swing.jpg?w=800", photo_by: null, why: "x" });
+    expect(await by("Edakkal Caves")).toMatchObject({ photo: "https://site.example/caves.jpg", photo_by: null });
+    expect((await by("Fly 900")).photo).toBe(SRC);
+    expect((await by("Karapuzha Dam")).photo).toBeNull();
+  });
   it("family must-dos are never duplicated by suggestions", async () => {
     const { json, rows } = await boot();
     await json("/api/brief", { must_dos: ["Spice walk"] });

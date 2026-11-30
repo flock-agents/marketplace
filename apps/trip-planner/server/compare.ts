@@ -44,10 +44,17 @@ export interface CompareOption {
   rating: number | null; rating_site: string | null; reviews: number | null; rating_tier: string | null;
   photos: string[]; recent_reviews: { text: string; date?: string }[];
   room: string | null; highlights: string[];
+  lat: number | null; lng: number | null; location: string | null; loc_approx: boolean;
   misses: string[]; not_listed: string[]; why: string | null;
   other_sites: { site: string; site_label: string; price_total: number | null; url: string | null }[];
 }
 export interface CompareStop { row_id: string; place: string | null; check_in: string | null; check_out: string | null; nights: number | null; status: string; options: CompareOption[] }
+
+/** True when one of the listing's highlights names the must-have ("Outdoor swimming pool" offers "Pool"). */
+const offersIt = (highlights: string[], word: string): boolean => {
+  const w = word.trim().toLowerCase();
+  return !!w && highlights.some((h) => h.toLowerCase().split(/[^a-z0-9]+/).join(" ").includes(w));
+};
 
 /** Each stop's stay options for its dates now (not stale), in the app's ranked order. */
 export function compareView(kit: Kit): CompareStop[] {
@@ -64,6 +71,10 @@ export function compareView(kit: Kit): CompareStop[] {
       const offers = parse<any[]>(c.offers, []).filter((o) => o && typeof o === "object");
       const best = [...offers].sort((a, b) => (num(a.price_total) ?? Infinity) - (num(b.price_total) ?? Infinity))[0] ?? {};
       const labels = parse<unknown[]>(c.labels, []).map(String);
+      const highlights = parse<unknown[]>(c.highlights, []).map(String).filter(Boolean).slice(0, 10);
+      // Once the listing page has been read, its own facts stand: the search step's line about the stay (a guess from its
+      // name and tier) is not shown beside them.
+      const read = highlights.length > 0 || !!str(c.room);
       return {
         id: c.id, name: c.name ?? "Stay", chosen: r.chosen_id === c.id,
         site: str(best.site) ?? "", site_label: siteLabel(best.site, best.url), url: str(best.url),
@@ -72,10 +83,12 @@ export function compareView(kit: Kit): CompareStop[] {
         cancellation: str(best.cancellation) ?? str(c.cancellation),
         rating: num(c.rating), rating_site: str(c.rating_site), reviews: num(c.reviews), rating_tier: str(c.rating_tier),
         photos: cleanPhotos(parse(c.photos, [])).filter(loadsAsGiven), recent_reviews: cleanReviews(parse(c.recent_reviews, [])),
-        room: str(c.room), highlights: parse<unknown[]>(c.highlights, []).map(String).filter(Boolean).slice(0, 10),
+        room: str(c.room), highlights,
+        lat: num(c.lat), lng: num(c.lng), location: str(c.location), loc_approx: !!c.loc_approx,
         misses: labels.filter((l) => l.startsWith(MISS)).map((l) => l.slice(MISS.length)),
-        not_listed: labels.filter((l) => l.startsWith(NOT_LISTED)).map((l) => MUST_HAVE_WORDS[l.slice(NOT_LISTED.length)] ?? l.slice(NOT_LISTED.length).replace(/_/g, " ")),
-        why: str(c.why),
+        not_listed: labels.filter((l) => l.startsWith(NOT_LISTED)).map((l) => MUST_HAVE_WORDS[l.slice(NOT_LISTED.length)] ?? l.slice(NOT_LISTED.length).replace(/_/g, " "))
+          .filter((word) => !offersIt(highlights, word)),
+        why: read ? null : str(c.why),
         other_sites: offers.filter((o) => o !== best).map((o) => ({ site: str(o.site) ?? "", site_label: siteLabel(o.site, o.url), price_total: num(o.price_total), url: str(o.url) })),
       };
     });
@@ -85,12 +98,23 @@ export function compareView(kit: Kit): CompareStop[] {
 
 /** An option the listing page has not been read for yet: fewer than 3 photos, or no reviews. */
 const wantsDetails = (o: CompareOption) => o.photos.length < 3 || (!o.recent_reviews.length && o.rating == null);
+/** An option with no point on the map yet. */
+const wantsLocation = (o: CompareOption) => o.lat == null || o.lng == null;
+
+/** A point the page can pin: real numbers, on the globe, never the 0,0 a blank map field reads as. */
+export function cleanPoint(lat: unknown, lng: unknown): { lat: number; lng: number } | null {
+  const a = typeof lat === "string" ? Number(lat) : lat, b = typeof lng === "string" ? Number(lng) : lng;
+  if (typeof a !== "number" || typeof b !== "number" || !Number.isFinite(a) || !Number.isFinite(b)) return null;
+  if (Math.abs(a) > 90 || Math.abs(b) > 180 || (a === 0 && b === 0)) return null;
+  return { lat: Math.round(a * 1e6) / 1e6, lng: Math.round(b * 1e6) / 1e6 };
+}
 
 /** What the agent's stay-details job sends: merged into the row's own options (photos and reviews unioned, the rating kept
  *  from the read with the most reviews). Items for options not on this row are skipped. A photo address that will not load
  *  as written (loadsAsGiven) is left out and counted, so the agent is told. */
-export function addStayDetails(kit: Kit, rowId: string, items: unknown[], by: string): { updated: number; skipped: number; photos_left_out: number } {
-  let updated = 0, skipped = 0, photos_left_out = 0;
+export async function addStayDetails(kit: Kit, rowId: string, items: unknown[], by: string,
+  geocode?: (q: string) => Promise<{ lat: number; lng: number } | null>): Promise<{ updated: number; skipped: number; located: number; photos_left_out: number }> {
+  let updated = 0, skipped = 0, located = 0, photos_left_out = 0;
   for (const raw of items) {
     const x = raw && typeof raw === "object" ? raw as Record<string, any> : null;
     const c = x && typeof x.id === "string" ? kit.db.select().from(candidates).where(and(eq(candidates.id, x.id), eq(candidates.row_id, rowId))).get() as any : null;
@@ -115,14 +139,28 @@ export function addStayDetails(kit: Kit, rowId: string, items: unknown[], by: st
       const h = x.highlights.map((v: unknown) => (typeof v === "string" ? v.trim().slice(0, 60) : "")).filter(Boolean);
       if (h.length) set.highlights = JSON.stringify([...new Set(h)].slice(0, 10));
     }
+    // Where it is: the page's own coordinates; else the area or address it names, found by the app's geocoder (approximate).
+    const place = str(x.location) ?? str(x.address);
+    if (place) set.location = place.slice(0, 200);
+    const pt = cleanPoint(x.lat, x.lng);
+    if (pt) { Object.assign(set, pt, { loc_approx: false }); located++; }
+    else if (place && geocode && (c.lat == null || c.loc_approx)) {
+      const g = await geocode(place).catch(() => null);
+      const gp = g ? cleanPoint(g.lat, g.lng) : null;
+      if (gp) { Object.assign(set, gp, { loc_approx: true }); located++; }
+    }
     kit.db.update(candidates).set({ ...set, updated_at: new Date().toISOString(), updated_by: by } as any).where(eq(candidates.id, c.id)).run();
     kit.emitChange("candidates", c.id, "update", by);
     updated++;
   }
-  return { updated, skipped, photos_left_out };
+  return { updated, skipped, located, photos_left_out };
 }
 
-export interface CompareDeps { intent?: (name: string, payload: Record<string, unknown>) => Promise<unknown>; now?: () => Date }
+export interface CompareDeps {
+  intent?: (name: string, payload: Record<string, unknown>) => Promise<unknown>; now?: () => Date;
+  /** The app's geocoder: an area or address the listing names, when the page gives no coordinates. */
+  geocode?: (q: string) => Promise<{ lat: number; lng: number } | null>;
+}
 
 export function compareRoutes(hono: Hono<any>, kit: Kit, deps: CompareDeps = {}) {
   const now = () => (deps.now ?? (() => new Date()))();
@@ -136,17 +174,25 @@ export function compareRoutes(hono: Hono<any>, kit: Kit, deps: CompareDeps = {})
     return c.json({ currency: (kit.settings.get<string>("currency") || "INR").trim().toUpperCase(), asks, stops });
   });
 
-  // The page's "Get photos & reviews": one stay-details job for the row's options still missing them (all of them with all: true).
+  // The page's "Get photos & reviews" (or, with want: "location", "Find them on the map"): one stay-details job for the row's
+  // options still missing them (all of them with all: true).
   hono.post("/api/compare/:row/details", async (c) => {
     const body = (await readJson(c)) ?? {};
     const stop = compareView(kit).find((s) => s.row_id === c.req.param("row"));
     if (!stop) return c.json({ ok: false, say: "There is no such stay on the route." }, 404);
-    const want = stop.options.filter((o) => o.url && (body.all === true || wantsDetails(o)));
-    if (!want.length) return c.json({ ok: false, say: "Every option already has its photos and reviews." }, 409);
+    // One read at a time for a row: a second ask while the first is out would wake a second agent job on the same listings.
+    if (detailsKey(stop.row_id) in pendingAsks(kit, now(), () => 1, ["details:"])) {
+      return c.json({ ok: false, say: "These listings are already being read; the photos and reviews will show here." }, 409);
+    }
+    const location = body.want === "location";
+    const want = stop.options.filter((o) => o.url && (body.all === true || (location ? wantsLocation(o) : wantsDetails(o))));
+    if (!want.length) return c.json({ ok: false, say: location ? "Every option is already on the map." : "Every option already has its photos and reviews." }, 409);
     if (!deps.intent) return c.json({ ok: false, say: "The agent can't be reached from here." }, 503);
     const payload = {
       row_id: stop.row_id, place: stop.place, check_in: stop.check_in, check_out: stop.check_out,
-      items: want.map((o) => ({ id: o.id, name: o.name, site: o.site, url: o.url, has_photos: o.photos.length, has_reviews: o.recent_reviews.length })),
+      // What this job is for: the listings' locations only, or their photos and reviews (and location) in full.
+      want: location ? ["location"] : ["photos", "reviews", "location"],
+      items: want.map((o) => ({ id: o.id, name: o.name, site: o.site, url: o.url, has_photos: o.photos.length, has_reviews: o.recent_reviews.length, has_location: !wantsLocation(o) })),
     };
     try {
       const r = (await deps.intent(STAY_DETAILS_INTENT, payload)) as { ok?: unknown } | null;
@@ -160,9 +206,9 @@ export function compareRoutes(hono: Hono<any>, kit: Kit, deps: CompareDeps = {})
   hono.post("/api/compare/:row/details-in", async (c) => {
     const body = await readJson(c);
     const rowId = c.req.param("row");
-    if (!body || !Array.isArray(body.items)) return c.json({ ok: false, say: "Send {row_id, items: [{id, site, rating?, rating_scale?, reviews?, recent_reviews?, photos?, room?, highlights?, cancellation?}], done} as JSON." }, 400);
+    if (!body || !Array.isArray(body.items)) return c.json({ ok: false, say: "Send {row_id, items: [{id, site, rating?, rating_scale?, reviews?, recent_reviews?, photos?, room?, highlights?, cancellation?, lat?, lng?, location?}], done} as JSON." }, 400);
     if (!kit.db.select({ id: route_rows.id }).from(route_rows).where(eq(route_rows.id, rowId)).get()) return c.json({ ok: false, say: "There is no such row on the route." }, 404);
-    const res = addStayDetails(kit, rowId, body.items, who((n) => c.req.header(n)).by);
+    const res = await addStayDetails(kit, rowId, body.items, who((n) => c.req.header(n)).by, deps.geocode);
     if (body.done === true) dropAsk(kit, detailsKey(rowId));
     const say = res.photos_left_out
       ? `${res.photos_left_out} photo ${res.photos_left_out === 1 ? "link was" : "links were"} left out: a Booking.com photo loads only with its address exactly as the page gives it (the whole src, with what follows "?"). Never change the size in a photo's address.`

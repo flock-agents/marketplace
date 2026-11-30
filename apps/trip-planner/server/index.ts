@@ -86,7 +86,7 @@ routeRoutes(flock.hono, kit, {
 receiveRoutes(flock.hono, kit, { intent: searchDeps.intent, push, say });
 daysRoutes(flock.hono, kit, { photos, intent: searchDeps.intent, geocode: searchDeps.geocode, push });
 // Compare stays: every stay option side by side, and the agent's stay-details job for their photos and reviews.
-compareRoutes(flock.hono, kit, { intent: searchDeps.intent, now: searchDeps.now });
+compareRoutes(flock.hono, kit, { intent: searchDeps.intent, now: searchDeps.now, geocode: searchDeps.geocode });
 // The trip's own setup (agentInterface.setup): status, and the person's yes or skip.
 setupRoutes(flock.hono, kit, { model: searchDeps.model, now: searchDeps.now, basePath: flock.env.basePath });
 // Once on boot: the trip's calendar items as they are now (a new name since the last push, or this version's wording). Unchanged

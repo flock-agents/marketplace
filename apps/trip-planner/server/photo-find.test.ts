@@ -131,12 +131,13 @@ describe("task 19: a looked-up photo must be of the thing itself", () => {
     const old = "https://upload.wikimedia.org/wikipedia/commons/thumb/a/ab/TK1951_wreck.jpg/960px-TK1951_wreck.jpg";
     kit.db.insert(activities).values({ name: "This Is Holland flight simulator experience", status: "suggested", stop_id: ams.id, photo: old, updated_by: "t" } as any).run();
     kit.db.insert(activities).values({ name: "Canal cruise", status: "suggested", stop_id: ams.id, photo: "https://agent.example/cruise.jpg", updated_by: "agent:a" } as any).run();
-    kit.db.insert(activities).values({ name: "Széchenyi Baths", status: "suggested", stop_id: ams.id, updated_by: "t" } as any).run();
-    const { f, asked } = wiki({ ...hits, "Széchenyi Baths Amsterdam": hits["Széchenyi Baths Budapest"] });
+    // A thing of the stop's own city: a Budapest bath on an Amsterdam stop is refused now (the place check below).
+    kit.db.insert(activities).values({ name: "Rijksmuseum", status: "suggested", stop_id: ams.id, updated_by: "t" } as any).run();
+    const { f, asked } = wiki({ ...hits, "Rijksmuseum Amsterdam": { title: "Rijksmuseum", file: "Rijksmuseum.jpg", desc: "Dutch national museum in Amsterdam" } });
     await fillPhotos(kit, f);
     const row = (n: string) => (kit.db.select().from(activities).all() as any[]).find((a) => a.name === n);
-    expect(row("Széchenyi Baths")).toMatchObject({ photo_by: "lookup" });
-    expect(row("Széchenyi Baths").photo).toContain("Szechenyi_Baths.jpg");
+    expect(row("Rijksmuseum")).toMatchObject({ photo_by: "lookup" });
+    expect(row("Rijksmuseum").photo).toContain("Rijksmuseum.jpg");
     const n = await revalidatePhotos(kit, f);
     expect(n).toBe(1);
     expect(row("This Is Holland flight simulator experience")).toMatchObject({ photo: "", photo_by: "lookup" });
@@ -167,5 +168,74 @@ describe("task 21 (review I1): the photo check keeps good photos", () => {
   it("a person only when the description says born or gives a lifespan", () => {
     expect(fits({ name: "Kerala Blasters stadium", city: "Kochi" }, { title: "Kerala Blasters stadium", file: "Stadium.jpg", description: "Home of a football player's club" })).toBe(true);
     expect(fits({ name: "Anne Frank House", city: "Amsterdam" }, { title: "Anne Frank", file: "Anne.jpg", description: "Diarist (1929–1945)" })).toBe(false);
+  });
+});
+
+describe("a looked-up photo must be of a thing in the activity's own place (live 2026-11-30, Wayanad)", () => {
+  /** A Wikipedia answer with the article's title, description, extract and (when it has them) coordinates. */
+  const wiki = (hits: Record<string, { title: string; desc?: string; extract?: string; at?: [number, number] }>) => {
+    const asked: string[] = [];
+    const f = (async (url: string) => {
+      const u = new URL(url);
+      const q = u.searchParams.get("gsrsearch")!;
+      asked.push(q);
+      expect(u.searchParams.get("prop")).toContain("coordinates"); // the same request, no second call
+      const h = hits[q];
+      if (!h) return new Response(JSON.stringify({ query: { pages: [] } }), { status: 200 });
+      return new Response(JSON.stringify({ query: { pages: [{ title: h.title, pageimage: "Pic.jpg", ...(h.desc && { description: h.desc }), ...(h.extract && { extract: h.extract }),
+        ...(h.at && { coordinates: [{ lat: h.at[0], lon: h.at[1], primary: true, globe: "earth" }] }), thumbnail: { source: `https://upload.wikimedia.org/wikipedia/commons/thumb/a/ab/Pic.jpg/960px-${encodeURIComponent(h.title)}.jpg` } }] } }), { status: 200 });
+    }) as unknown as typeof fetch;
+    return { f, asked };
+  };
+  const BANGKOK = { title: "Giant Swing", desc: "Religious structure in Bangkok, Thailand", extract: "The Giant Swing (Sao Chingcha) is a religious structure in Phra Nakhon, Bangkok, Thailand.", at: [13.7518, 100.5013] as [number, number] };
+  const WAYANAD = { lat: 11.6854, lng: 76.132 };
+
+  it("Bangkok's Giant Swing is refused for a Wayanad trip's \"Giant swing\": by the city's name, and by how far it is", async () => {
+    const { f } = wiki({ "Giant swing": BANGKOK, "Giant swing Wayanad": BANGKOK });
+    expect(await findPhoto("Giant swing", f, { name: "Giant swing", city: "Wayanad" })).toBe("");
+    expect(await findPhoto("Giant swing Wayanad", f, { name: "Giant swing", city: "Wayanad" })).toBe("");
+    expect(await findPhoto("Giant swing", f, { name: "Giant swing", city: "Wayanad", at: WAYANAD })).toBe("");
+    // With no coordinates on the article either, the words decide.
+    const { f: g } = wiki({ "Giant swing": { ...BANGKOK, at: undefined } });
+    expect(await findPhoto("Giant swing", g, { name: "Giant swing", city: "Wayanad", at: WAYANAD })).toBe("");
+  });
+  it("an article that names the city, or sits near the activity's own pin, is kept", async () => {
+    const { f } = wiki({
+      "Edakkal Caves Wayanad": { title: "Edakkal Caves", desc: "Caves in Kerala, India", extract: "The Edakkal caves are two natural caves at Edakkal, 25 km from Kalpetta in the Wayanad district of Kerala." },
+      "Banasura Sagar Dam": { title: "Banasura Sagar Dam", desc: "Dam in Kerala, India", extract: "An earth dam across the Karamanathodu river.", at: [11.6709, 75.9575] },
+      "Chembra Peak Wayanad, Kerala": { title: "Chembra Peak", desc: "Mountain in Kerala", extract: "Chembra Peak is the highest peak in the Wayanad hills." },
+    });
+    expect(await findPhoto("Edakkal Caves Wayanad", f, { name: "Edakkal Caves", city: "Wayanad" })).toContain("Edakkal");
+    expect(await findPhoto("Banasura Sagar Dam", f, { name: "Banasura Sagar Dam", city: "Wayanad", at: WAYANAD })).toContain("Banasura");
+    // A region after the city's comma is not asked of the article.
+    expect(await findPhoto("Chembra Peak Wayanad, Kerala", f, { name: "Chembra Peak", city: "Wayanad, Kerala" })).toContain("Chembra");
+  });
+  it("a far article is refused even when its words name the city; one with no city and no pin is judged as before", async () => {
+    const { f } = wiki({
+      "Old Town Square": { title: "Old Town Square", desc: "Square in Prague", extract: "A historic square in Prague.", at: [50.0875, 14.4213] },
+      "Charles Bridge": { title: "Charles Bridge", desc: "Bridge" },
+    });
+    expect(await findPhoto("Old Town Square", f, { name: "Old Town Square", city: "Prague", at: { lat: 39.1, lng: -94.58 } })).toBe("");
+    expect(await findPhoto("Charles Bridge", f, { name: "Charles Bridge" })).toContain("Charles");
+  });
+  it("a city's own photo is not checked this way", async () => {
+    const { f } = wiki({ Kochi: { title: "Kochi", desc: "City in Kerala, India", at: [9.97, 76.28] } });
+    expect(await findPhoto("Kochi", f, { name: "Kochi", kind: "city" })).toContain("Kochi");
+  });
+  it("fillPhotos checks a thing to do against its stop, and against its own pin when it has a place", async () => {
+    const hono = new Hono();
+    const kit = await mountKit({ hono, env: { appId: "t", dataDir: mkdtempSync(join(tmpdir(), "trip-pf-")), apiUrl: null, token: null, agent: null } },
+      { schema, seed, settings: SETTINGS, privateTables: PRIVATE_TABLES, serverColumns: SERVER_COLUMNS, dbFile: ":memory:", appName: "T" });
+    routeRoutes(hono, kit, {});
+    await agentOps(() => hono).set_route({ start: { place: "Home", date: "2026-06-02" }, stops: [{ place: "Wayanad", nights: 3, photo: "https://agent.example/w.jpg" }], end: { place: "Home", date: "2026-06-05" } } as any, { platform: {}, agentId: "a", pressToken: null, askerMessageAt: "2999-01-01T00:00:00.000Z" } as any);
+    kit.db.delete(activities).run();
+    const stop = (kit.db.select().from(schema.route_rows).all() as any[]).find((r) => r.place === "Wayanad");
+    kit.db.insert(activities).values({ name: "Giant swing", status: "suggested", stop_id: stop.id, updated_by: "t" } as any).run();
+    kit.db.insert(activities).values({ name: "Banasura Sagar Dam", place: "Padinjarathara, Kerala", lat: 11.67, lng: 75.96, status: "suggested", stop_id: stop.id, updated_by: "t" } as any).run();
+    const { f } = wiki({ "Giant swing": BANGKOK, "Banasura Sagar Dam": { title: "Banasura Sagar Dam", desc: "Dam in Kerala, India", at: [11.6709, 75.9575] } });
+    await fillPhotos(kit, f);
+    const row = (n: string) => (kit.db.select().from(activities).all() as any[]).find((a) => a.name === n);
+    expect(row("Giant swing")).toMatchObject({ photo: "", photo_by: "lookup" });
+    expect(row("Banasura Sagar Dam").photo).toContain("Banasura");
   });
 });

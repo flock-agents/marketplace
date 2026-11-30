@@ -15,7 +15,7 @@ import { setupRoutes } from "./setup/routes";
 import { compareRoutes, STAY_DETAILS_INTENT } from "./compare";
 import { agentOps } from "./agentOps";
 
-const boot = async () => {
+const boot = async (geocode?: (q: string) => Promise<{ lat: number; lng: number } | null>) => {
   const hono = new Hono();
   const kit = await mountKit({ hono, env: { appId: "t", dataDir: mkdtempSync(join(tmpdir(), "trip-cmp-")), apiUrl: null, token: null, agent: null } },
     { schema, seed, settings: SETTINGS, privateTables: PRIVATE_TABLES, serverColumns: SERVER_COLUMNS, dbFile: ":memory:", appName: "T" });
@@ -24,7 +24,7 @@ const boot = async () => {
   routeRoutes(hono, kit, { intent });
   mountBriefRoutes(hono, kit);
   setupRoutes(hono, kit);
-  compareRoutes(hono, kit, { intent });
+  compareRoutes(hono, kit, { intent, geocode });
   const ops = agentOps(() => hono);
   const ctx = { platform: {} as any, agentId: "butler", pressToken: null, askerMessageAt: "2999-01-01T00:00:00.000Z" } as any;
   await ops.set_route({ start: { place: "Bengaluru", date: "2027-01-26" }, stops: [{ place: "Wayanad", nights: 3 }], end: { place: "Bengaluru", date: "2027-01-29" } } as any, ctx);
@@ -72,6 +72,50 @@ describe("Compare stays", () => {
     expect(o.photos).toHaveLength(6);
     expect(o.recent_reviews[0].text).toBe("Lovely hut, kids loved it");
     expect((await t.get()).asks).toEqual({});
+  });
+
+  it("Find them on the map asks for locations only; a listing's coordinates pin it, an area alone is placed by the geocoder as approximate", async () => {
+    const asked: string[] = [];
+    const t = await boot(async (q) => { asked.push(q); return q.startsWith("Vythiri") ? { lat: 11.55, lng: 76.04 } : null; });
+    const r = await t.post(`/api/compare/${t.stop}/details`, { want: "location" });
+    expect(r.status).toBe(200);
+    expect(t.sent[0].payload.want).toEqual(["location"]);
+    expect(t.sent[0].payload.items.map((x: any) => x.has_location)).toEqual([false, false]);
+    const a = await t.ops.add_stay_details({ row_id: t.stop, items: [
+      { id: "a", site: "airbnb", lat: "11.6012", lng: 76.0821, location: "Meppadi, Kerala" },
+      { id: "b", site: "booking", location: "Vythiri, Wayanad", lat: 0, lng: 0 },
+    ], done: true }, t.ctx) as any;
+    expect(a).toMatchObject({ updated: 2, located: 2 });
+    expect(asked).toEqual(["Vythiri, Wayanad"]);
+    const [oa, ob] = (await t.get()).stops[0].options;
+    expect(oa).toMatchObject({ lat: 11.6012, lng: 76.0821, location: "Meppadi, Kerala", loc_approx: false });
+    expect(ob).toMatchObject({ lat: 11.55, lng: 76.04, location: "Vythiri, Wayanad", loc_approx: true });
+    expect((await t.post(`/api/compare/${t.stop}/details`, { want: "location" })).status).toBe(409);
+  });
+
+  // The listing-read job has one owner (live 2026-11-30: two agent sessions read the same eight listings at once).
+  it("a second Get photos & reviews while the listings are being read is refused, and wakes no second job", async () => {
+    const t = await boot();
+    expect((await t.post(`/api/compare/${t.stop}/details`, {})).status).toBe(200);
+    const again = await t.post(`/api/compare/${t.stop}/details`, {});
+    expect(again.status).toBe(409);
+    expect(again.body.say).toContain("already being read");
+    expect(t.sent).toHaveLength(1);
+    await t.ops.add_stay_details({ row_id: t.stop, items: [], done: true }, t.ctx);
+    expect((await t.post(`/api/compare/${t.stop}/details`, { all: true })).status).toBe(200);
+  });
+
+  // The search step's line about a stay is a guess from its name; the listing is the fact (live: "has pool" beside
+  // "Pool not listed", and the listing had none).
+  it("once a listing is read its own facts stand: the search step's line goes, and a must-have the listing offers is no longer 'not listed'", async () => {
+    const t = await boot();
+    t.kit.sqlite.query("UPDATE candidates SET why = ?, labels = ? WHERE id = 'b'").run("Hotel with excellent rating and pool.", JSON.stringify(["not_listed:pool", "not_listed:breakfast"]));
+    let o = (await t.get()).stops[0].options[1];
+    expect(o).toMatchObject({ why: "Hotel with excellent rating and pool.", not_listed: ["Pool", "Breakfast"] });
+    await t.ops.add_stay_details({ row_id: t.stop, items: [{ id: "b", site: "booking", room: "Deluxe room", highlights: ["Outdoor swimming pool", "Parking"] }] }, t.ctx);
+    o = (await t.get()).stops[0].options[1];
+    expect(o.why).toBeNull();
+    expect(o.not_listed).toEqual(["Breakfast"]);
   });
 
   // Booking.com's photo server answers only an address that carries its signature (`?k=…`), and the signature is for that

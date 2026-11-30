@@ -82,8 +82,8 @@ describe("the manifest", () => {
     expect(op).toContain("Always pass travellers when you know them.");
   });
   it("has the tabs Route, Compare stays, Places & days and Bookings (the map sits beside the route), and no old page", () => {
-    expect(app.pages).toEqual(["route", "compare", "days", "bookings"]);
-    expect(app.labels).toMatchObject({ "nav.route": "Route", "nav.compare": "Compare stays", "nav.days": "Places & days", "nav.bookings": "Bookings" });
+    expect(app.pages).toEqual(["route", "stays", "days", "bookings"]);
+    expect(app.labels).toMatchObject({ "nav.route": "Route", "nav.stays": "Stays", "nav.days": "Places & days", "nav.bookings": "Bookings" });
     expect(Object.keys(app.labels).filter((k) => /itinerary|map|shortlist/.test(k))).toEqual([]);
   });
   // The Flock that has the per-trip copy and the group setup (new_copy, the setup in the group the Yes came from).

@@ -5,7 +5,7 @@ import { activities, search_runs } from "./schema";
 import { readBrief } from "./brief";
 import { activityRows, routeRowsOf, type ActivityRow } from "../days/data";
 import { firstPlace, inferBestTime, placedSaid, resolveStop, stopPoints } from "../days/ideas";
-import { isWebUrl } from "./intake";
+import { isWebUrl, loadsAsGiven } from "./intake";
 
 export const SUGGEST_ACTIVITIES_INTENT = "suggest-activities";
 export const SUGGESTIONS_API = "/api/activities/suggestions";
@@ -62,6 +62,14 @@ export async function suggestActivities(kit: Pick<Kit, "db">, deps: ActivityDeps
 export async function addActivitySuggestions(kit: Db, deps: Pick<ActivityDeps, "geocode">, rawItems: unknown[], by: string, stopId?: string,
   /** Leave every idea in "Ideas not placed yet" (alternatives to an idea that is not placed). */ opts: { unplaced?: boolean } = {}): Promise<{ added: number; skipped: number; invalid: number; placed: number; unplaced: number; said: string }> {
   const have = new Set((kit.db.select({ name: activities.name }).from(activities).all() as { name: string }[]).map((a) => a.name.toLowerCase()));
+  // A photo that comes with an idea already on the list (live 2026-11-30: 5 of 6 Wayanad ideas had "" from the Wikipedia lookup,
+  // one a photo of Bangkok): it fills a missing photo or replaces the lookup's own, never one the agent or a search sent before.
+  const photoLater = (name: string, photo: string) => {
+    const old = (kit.db.select().from(activities).all() as { id: string; name: string; photo: string | null; photo_by?: string | null }[]).find((a) => a.name.toLowerCase() === name.toLowerCase());
+    if (!old || (old.photo && old.photo_by !== "lookup")) return;
+    kit.db.update(activities).set({ photo, photo_by: null, updated_at: new Date().toISOString(), updated_by: by } as any).where(eq(activities.id, old.id)).run();
+    kit.emitChange("activities", old.id, "update", by);
+  };
   let added = 0, skipped = 0, invalid = 0, unplaced = 0;
   const rows = routeRowsOf(kit);
   const given = stopId && rows.some((r) => r.id === stopId && r.type === "stop") ? stopId : null;
@@ -72,8 +80,9 @@ export async function addActivitySuggestions(kit: Db, deps: Pick<ActivityDeps, "
     const p = SuggestionItem.safeParse(raw);
     if (!p.success) { invalid++; continue; }
     const { name, place, why, duration_min, opening, ticket, offers, best_time } = p.data;
-    const photo = isWebUrl(p.data.photo) ? p.data.photo : null;
-    if (have.has(name.toLowerCase())) { skipped++; continue; }
+    // Kept as sent: https, and an address that loads as written (the lookup fills only what is still missing).
+    const photo = isWebUrl(p.data.photo) && loadsAsGiven(p.data.photo) ? p.data.photo : null;
+    if (have.has(name.toLowerCase())) { if (photo) photoLater(name, photo); skipped++; continue; }
     have.add(name.toLowerCase());
     let geo: { lat: number; lng: number } | null = null;
     try { geo = (await deps.geocode?.(place ?? name)) ?? null; } catch { geo = null; }
