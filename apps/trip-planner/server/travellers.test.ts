@@ -107,3 +107,14 @@ describe("vague words are never a thing to do", () => {
     });
   }
 });
+
+// Live run 6: when was asked back as "4 Dec–6 Dec, 2 nights" while the stop holds 1 night (a night on the train home).
+describe("when says the stays' nights beside the trip's", () => {
+  it("Hyderabad: 4 Dec–6 Dec, 2 nights (1 in Hyderabad)", async () => {
+    const t = await boot();
+    await t.ops.add_booking(flight, t.ctx);
+    await t.ops.add_booking({ kind: "train", provider: "IRCTC", ref: "7003100014", source: "email", travellers: ["Shiva"], legs: [{ from: "Hyderabad", to: "Bengaluru", depart_at: "2026-12-05T21:05", arrive_on: "2026-12-06" }] }, t.ctx);
+    const s = await t.ops.status({}, t.ctx) as any;
+    expect(s.focus).toContain("when: 4 Dec–6 Dec, 2 nights (1 in Hyderabad)");
+  });
+});

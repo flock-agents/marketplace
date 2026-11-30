@@ -136,7 +136,11 @@ export function heardOf(key: Key, v: TripView): string {
       const d = datesOf(v);
       if (!d) return "";
       const n = nightsBetween(d.from, d.to);
-      return `${shortDate(d.from)}–${shortDate(d.to)}, ${n} night${n === 1 ? "" : "s"}`;
+      // The stays' nights beside the trip's when the trip runs longer (live run 6: "2 nights" read as Hyderabad's, which is 1).
+      const stops = v.rows.filter((r) => r.type === "stop" && r.place && r.nights != null);
+      const inStays = stops.reduce((a, r) => a + (r.nights ?? 0), 0);
+      const said = stops.length && stops.length <= 3 && inStays < n ? ` (${stops.map((r) => `${r.nights} in ${r.place}`).join(", ")})` : "";
+      return `${shortDate(d.from)}–${shortDate(d.to)}, ${n} night${n === 1 ? "" : "s"}${said}`;
     }
     case "who": {
       const names = v.ticketNames ?? [];

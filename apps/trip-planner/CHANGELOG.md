@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.9.4
+
+From live run 6.
+
+- **"When" says the stays' nights beside the trip's.** "4 Dec–6 Dec, 2 nights" read as Hyderabad's nights, which is 1 (the other is on the train home). When the stays hold fewer nights than the trip, it now reads "4 Dec–6 Dec, 2 nights (1 in Hyderabad)".
+- **A skipped musts means no suggested things to do.** "No activities for now" still got six suggestions in Hyderabad at the setup's end. Musts skipped now places no suggestions.
+
 ## 0.9.3
 
 From live run 5 part B (goa-in-january).
