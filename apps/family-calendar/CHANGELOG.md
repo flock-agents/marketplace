@@ -2,8 +2,8 @@
 
 ## 3.2.4
 
-- **A reopened trip offer is sent again** (live 35871). The trip-offer wake reuses its routine chat. Butler saw the old offer line there, answered NOTHING_NEW, and the offer was still marked asked. The prompt now says to send the line of every offer in this wake, even when an older line in the chat looks the same, and never to reply NOTHING_NEW (a trip-offer run is only woken when there is an offer).
-- **Known gap: posting always.** The routine should post every run. Flock reads no manifest field for an app routine's `postWhen`: it is always `if_new` (cron.ts `postWhenOf`, rows made by routine-instances.ts `ensureAppRoutinesForAgent`). So the wake still carries Flock's NOTHING_NEW line, and the prompt above answers it.
+- **A reopened trip offer is sent again** (live 35871). The trip-offer wake reuses its routine chat. Butler saw the old offer line there, answered NOTHING_NEW, and the offer was still marked asked. The prompt now says to send the line of every offer in this wake, even when an older line in the chat looks the same.
+- **The trip-offer routine posts every run.** The manifest routine declares `"postWhen": "always"`: a run is only woken when there is an offer, so Flock adds no NOTHING_NEW line to it. An older Flock ignores the field and keeps `if_new`.
 - **Known gap, parked: mark asked only on delivery.** An offer is still marked asked once the wake went (routines.ts `tripOfferRoutine`), not when its line reached the family.
 
 ## 3.2.3
