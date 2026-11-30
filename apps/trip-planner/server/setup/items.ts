@@ -175,9 +175,12 @@ export function readItems(kit: Pick<Kit, "db">): Partial<Record<Key, { state: It
  */
 export type Turn = { agent: boolean; askerAt: number | null };
 export const PAGE_TURN: Turn = { agent: false, askerAt: null };
-/** A turn from the request's headers. */
-export function turnOf(get: (n: string) => string | undefined): Turn {
-  if (get("x-trip-person-words") === "1") return PAGE_TURN; // apply_setup: quotes checked against the person's own lines
+/** The in-process requests apply_setup makes with the person's own words (quotes checked against their lines): never a header,
+ *  which an agent could send through Flock's proxy (final review F2). */
+export const PERSON_WORDS = new WeakSet<Request>();
+/** A turn from the request: its headers, and whether it is one of apply_setup's own in-process requests. */
+export function turnOf(get: (n: string) => string | undefined, request?: Request): Turn {
+  if (request && PERSON_WORDS.has(request)) return PAGE_TURN;
   const agent = !!get("x-flock-agent")?.trim();
   const raw = get("x-flock-asker-message-at")?.trim();
   const ms = !raw ? NaN : /^\d+$/.test(raw) ? Number(raw) : Date.parse(raw);

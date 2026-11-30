@@ -4,7 +4,7 @@
 // confirmed. Nothing is refused as a batch: a value the brief refuses is left out and the rest are saved.
 import type { Hono } from "hono";
 import type { Kit } from "@flock/app-kit";
-import { readView, heardOf, KEYS, type Key } from "./items";
+import { readView, heardOf, KEYS, PERSON_WORDS, type Key } from "./items";
 
 /** platform.model as the app is given it: one structured request, JSON back. */
 export type SetupModel = { json?: (req: any) => Promise<any> };
@@ -83,8 +83,11 @@ export async function applySetup(hono: Hono<any>, kit: Pick<Kit, "db">, model: S
     const body: Record<string, unknown> = {};
     for (const f of FIELDS[key]) if (it[f] !== undefined && it[f] !== null) body[f] = it[f];
     if (!Object.keys(body).length) continue;
-    // Quotes checked against the person's own lines: their words, confirmed as their own page's would be.
-    const r = await hono.request("/api/brief", { method: "POST", headers: { "Content-Type": "application/json", ...headers, "x-trip-person-words": "1" }, body: JSON.stringify(body) });
+    // Quotes checked against the person's own lines: their words, confirmed as their own page's would be. Marked in process,
+    // never by a header (final review F2).
+    const req = new Request("http://app/api/brief", { method: "POST", headers: { "Content-Type": "application/json", ...headers }, body: JSON.stringify(body) });
+    PERSON_WORDS.add(req);
+    const r = await hono.request(req);
     if (r.ok && !out.includes(key)) out.push(key);
   }
   return { ok: true, saved: out };

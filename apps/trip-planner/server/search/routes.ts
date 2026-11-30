@@ -60,7 +60,7 @@ export function mountBriefRoutes(hono: Hono<any>, kit: Kit, deps: SearchDeps = {
       else if (moved === "moved") setPendingDates(kit, null);
       renameForChange(kit, partsBefore, nameParts(kit, readBrief(kit), tripRoute(kit)));
       driveLegs(kit);
-      markSaved(kit, keysOf(body as Record<string, unknown>), known.keys, by((n) => c.req.header(n)), turnOf((n) => c.req.header(n)));
+      markSaved(kit, keysOf(body as Record<string, unknown>), known.keys, by((n) => c.req.header(n)), turnOf((n) => c.req.header(n), c.req.raw));
       syncOwnStays(kit, by((n) => c.req.header(n)));
       const after = readBrief(kit);
       const ready = (b: typeof after) => !!(b?.place && b.start_date && b.end_date);

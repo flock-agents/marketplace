@@ -128,8 +128,8 @@ describe("run 4: add_booking takes a flat leg, and names what is missing with th
       expect(booking("CY7L7M").provider).toBe("IndiGo");
       expect(number()).toBe("6E 6404");
       expect(legs()[0]).toEqual({ status: "done", depart_at: "2026-12-04T13:35", arrive_at: "2026-12-04T15:00" });
-      // Travellers sent as counts: the family, unnamed.
-      expect(JSON.parse(booking("CY7L7M").travellers)).toEqual(["The family"]);
+      // Travellers sent as counts keep the counts (final review F5).
+      expect(JSON.parse(booking("CY7L7M").travellers)).toEqual(["3 adults, 1 child (6)"]);
     });
   }
   it("the train back, flat with a date-only arrival and no provider: the railway, booked with its departure and arrival day", async () => {
@@ -147,3 +147,35 @@ describe("run 4: add_booking takes a flat leg, and names what is missing with th
     expect(number()).toBe("6E 6404");
   });
 });
+
+// Final review F5: a named train is IRCTC's (the mail path's key), with its name and number on the leg; flight numbers in any
+// case; an "other" booking's title is never its provider.
+describe("F5: add_booking provider parsing", () => {
+  const leg = { from: "Bengaluru", to: "Varkala", depart_at: "2026-12-25T22:00", arrive_on: "2026-12-26" };
+  const make = async () => { const t = await boot(); return t; };
+  const row = (t: any, ref: string) => t.kit.sqlite.query("SELECT b.provider, s.number FROM bookings b LEFT JOIN stops s ON s.booking_id = b.id WHERE b.ref = ?").get(ref) as any;
+  it("\"Kerala Express 12625\": IRCTC, the leg's number Kerala Express 12625; the same PNR by mail is the same booking", async () => {
+    const t = await make();
+    expect((await t.ops.add_booking({ kind: "train", name: "Kerala Express 12625", ref: "4560634299", source: "email", travellers: ["Shiva"], ...leg }, t.ctx) as any).ok).toBe(true);
+    expect(row(t, "4560634299")).toEqual({ provider: "IRCTC", number: "Kerala Express 12625" });
+    await t.ops.add_booking({ kind: "train", provider: "IRCTC", ref: "4560634299", source: "email", travellers: ["Shiva"], legs: [{ ...leg }] }, t.ctx);
+    expect((t.kit.sqlite.query("SELECT COUNT(*) AS n FROM bookings").get() as any).n).toBe(1);
+  });
+  it("a train named with its booking site keeps that site as the provider", async () => {
+    const t = await make();
+    await t.ops.add_booking({ kind: "train", title: "MakeMyTrip 12625", ref: "M1", source: "email", travellers: ["Shiva"], ...leg }, t.ctx);
+    expect(row(t, "M1").provider).toBe("MakeMyTrip");
+  });
+  it("\"IndiGo 6e 6404\" splits in any case", async () => {
+    const t = await make();
+    await t.ops.add_booking({ kind: "flight", name: "IndiGo 6e 6404", ref: "CY7L7M", source: "email", travellers: ["Shiva"], from: "Bengaluru", to: "Hyderabad", depart_at: "2026-12-04T13:35" }, t.ctx);
+    expect(row(t, "CY7L7M")).toEqual({ provider: "IndiGo", number: "6e 6404" });
+  });
+  it("an other booking's title is not its provider: refused, naming provider", async () => {
+    const t = await make();
+    const r = await t.ops.add_booking({ kind: "other", title: "Varkala trip", ref: "X1", source: "email", travellers: ["Shiva"] }, t.ctx) as any;
+    expect(JSON.stringify(r)).toContain("provider");
+    expect((t.kit.sqlite.query("SELECT COUNT(*) AS n FROM bookings").get() as any).n).toBe(0);
+  });
+});
+

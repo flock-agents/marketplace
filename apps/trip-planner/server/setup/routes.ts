@@ -70,14 +70,14 @@ export function setupRoutes(hono: Hono<any>, kit: Kit, deps: SetupDeps = {}) {
   hono.post("/api/setup/confirm", async (c) => {
     const was = wasDone();
     const w = who((n) => c.req.header(n)).by;
-    const res = confirmKeys(kit, (await readJson(c)).keys, w, turnOf((n) => c.req.header(n)));
+    const res = confirmKeys(kit, (await readJson(c)).keys, w, turnOf((n) => c.req.header(n), c.req.raw));
     if (res.ok) { syncOwnStays(kit, w); closed(was, w); }
     return c.json(res, res.ok ? 200 : 400);
   });
   hono.post("/api/setup/skip", async (c) => {
     const was = wasDone();
     const w = who((n) => c.req.header(n)).by;
-    const res = skipKey(kit, (await readJson(c)).key, w, turnOf((n) => c.req.header(n)));
+    const res = skipKey(kit, (await readJson(c)).key, w, turnOf((n) => c.req.header(n), c.req.raw));
     if (res.ok) { syncOwnStays(kit, w); closed(was, w); }
     return c.json(res, res.ok ? 200 : 400);
   });

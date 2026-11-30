@@ -177,12 +177,24 @@ function townOf(b: BookingInput): string | null {
 
 const nonEmpty = (v: unknown): v is string => typeof v === "string" && !!v.trim();
 const DAY_START = /^\d{4}-\d{2}-\d{2}/;
+/** Booking sites a train may be bought on: named, they are the provider; else a train is IRCTC's. */
+const BOOKING_SITES = /\b(irctc|makemytrip|cleartrip|ixigo|confirmtkt|goibibo|paytm|easemytrip|redbus|trainline|omio)\b/i;
+const SITE_NAMES: Record<string, string> = { irctc: "IRCTC", makemytrip: "MakeMyTrip", cleartrip: "Cleartrip", ixigo: "ixigo", confirmtkt: "ConfirmTkt",
+  goibibo: "Goibibo", paytm: "Paytm", easemytrip: "EaseMyTrip", redbus: "redBus", trainline: "Trainline", omio: "Omio" };
+/** Travellers sent as counts, in words: {adults: 2, children_ages: [6]} → "2 adults, 1 child (6)". */
+function countsWord(t: Record<string, unknown>): string {
+  const a = typeof t.adults === "number" ? t.adults : 0;
+  const kids = Array.isArray(t.children_ages) ? t.children_ages.filter((x) => typeof x === "number") as number[] : [];
+  const parts = [a ? `${a} adult${a === 1 ? "" : "s"}` : "", kids.length ? `${kids.length} ${kids.length === 1 ? "child" : "children"} (${kids.join(", ")})` : ""].filter(Boolean);
+  return parts.join(", ") || "The family";
+}
+
 /** A carrier and its service number from how a booking names it: "IndiGo 6E 6404" → IndiGo, 6E 6404; "Flight to Hyderabad,
  *  IndiGo 6E 6404" → the same; "Train to Bengaluru" → none (a journey, not a carrier). */
 export function carrierOf(s: string): { provider: string | null; number: string | null } {
   let t = s.trim().replace(/^(flight|train|bus|ferry)\s+(to|from)\s+[^,]*,?\s*/i, "").trim();
   if (!t) return { provider: null, number: null };
-  const m = /^(.*?)[\s,]+((?:[A-Z0-9]{2}|[A-Z]{3})\s?-?\d{1,5}[A-Z]?|\d{4,5})$/.exec(t);
+  const m = /^(.*?)[\s,]+((?:[A-Z0-9]{2}|[A-Z]{3})\s?-?\d{1,5}[A-Z]?|\d{4,5})$/i.exec(t);
   const provider = (m ? m[1] : t).replace(/[,\s]+$/, "").trim();
   return { provider: provider || null, number: m ? m[2].trim() : null };
 }
@@ -221,17 +233,26 @@ export function normalizeBooking(input: unknown): unknown {
         ...(nonEmpty(b.arrive_at) && { arrive_at: b.arrive_at }), ...(nonEmpty(b.arrive_on) && { arrive_on: b.arrive_on }), ...(nonEmpty(b.seat_status) && { seat_status: b.seat_status }) }];
     }
     // The provider as Butler names it: operator, airline, carrier, or a name or title ("IndiGo 6E 6404", "Flight to Hyderabad,
-    // IndiGo 6E 6404": IndiGo, number 6E 6404). A train with none named is the railway's (IRCTC), as the mail import reads it.
+    // IndiGo 6E 6404": IndiGo, number 6E 6404). A train is the railway's (IRCTC, the mail import's key, so the same PNR is one
+    // booking) unless a booking site is named; its own name and number go on the leg ("Kerala Express 12625"). An "other"
+    // booking's title names the trip, never its provider (final review F5).
     if (!nonEmpty(b.provider)) {
-      const said = [b.operator, b.airline, b.carrier, b.name, b.title].find(nonEmpty);
-      const parsed = said ? carrierOf(said) : null;
-      if (parsed?.provider) b.provider = parsed.provider;
-      else if (b.kind === "train") b.provider = "IRCTC";
-      if (parsed?.number && Array.isArray(b.legs) && b.legs.length === 1 && b.legs[0] && !nonEmpty(b.legs[0].number)) b.legs[0] = { ...b.legs[0], number: parsed.number };
+      const said = [b.operator, b.airline, b.carrier, b.name, ...(b.kind === "other" ? [] : [b.title])].find(nonEmpty);
+      const oneLeg = Array.isArray(b.legs) && b.legs.length === 1 && b.legs[0] && !nonEmpty(b.legs[0].number);
+      if (b.kind === "train") {
+        const site = said ? BOOKING_SITES.exec(said)?.[0] : undefined;
+        b.provider = site ? SITE_NAMES[site.toLowerCase()] ?? site : "IRCTC";
+        const named = said ? said.trim().replace(/^(train)\s+(to|from)\s+[^,]*,?\s*/i, "").replace(BOOKING_SITES, "").trim() : "";
+        if (named && oneLeg) b.legs[0] = { ...b.legs[0], number: named };
+      } else {
+        const parsed = said ? carrierOf(said) : null;
+        if (parsed?.provider) b.provider = parsed.provider;
+        if (parsed?.number && oneLeg) b.legs[0] = { ...b.legs[0], number: parsed.number };
+      }
     }
   }
-  // Travellers given as counts ({adults, children_ages}) name no one: the family.
-  if (b.travellers && typeof b.travellers === "object" && !Array.isArray(b.travellers)) b.travellers = ["The family"];
+  // Travellers given as counts ({adults, children_ages}) name no one: the counts are kept, "2 adults, 1 child (6)" (F5).
+  if (b.travellers && typeof b.travellers === "object" && !Array.isArray(b.travellers)) b.travellers = [countsWord(b.travellers)];
   if (Array.isArray(b.legs)) {
     b.legs = b.legs.map((l: any) => (l && typeof l === "object" && typeof l.arrive_at === "string" && /^\d{4}-\d{2}-\d{2}$/.test(l.arrive_at.trim())
       ? (({ arrive_at, ...rest }) => ({ ...rest, arrive_on: arrive_at.trim() }))(l) : l));

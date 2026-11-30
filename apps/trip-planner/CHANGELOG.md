@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.9.1
+
+From the final review.
+
+- **F2: no request header makes an agent's call the person's.** `x-trip-person-words` passed Flock's proxy, so an agent could mark its own confirm or brief save as the family's. The header path is gone. Only `apply_setup`'s own in-process requests carry the person's words, marked in process and never by a header. A request with that header from an agent is treated as the agent's.
+- **F5: `add_booking` provider parsing.**
+  - A train is IRCTC's unless a booking site is named, so the same PNR from the mail import is one booking. Its own name and number go on the leg ("Kerala Express 12625").
+  - Flight numbers split in any case ("IndiGo 6e 6404").
+  - Travellers sent as counts keep the counts ("2 adults, 1 child (6)").
+  - An "other" booking's title is never its provider.
+
 ## 0.9.0
 
 From live run 4 on 35871. Both offers' new copies got no bookings, and both setups closed with nothing asked back.

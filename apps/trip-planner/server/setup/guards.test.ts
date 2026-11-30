@@ -125,3 +125,23 @@ describe("run 4: a setup never closes on the agent's own word", () => {
     expect(t.items()).toMatchObject({ where: "confirmed", fare: "skipped" });
   });
 });
+
+// Final review F2: x-trip-person-words passed Flock's proxy, so an agent could mark its own confirm or save as the person's.
+// Only apply_setup's own in-process call carries the person's words; no request header does.
+describe("F2: no request header makes an agent's call the person's", () => {
+  const asAgent = (t: Awaited<ReturnType<typeof boot>>, path: string, body: unknown) => t.hono.request(path, { method: "POST",
+    headers: { "Content-Type": "application/json", "x-flock-agent": "family-butler", "x-trip-person-words": "1" }, body: JSON.stringify(body) });
+  it("setup_confirm with the header, in a wake turn: refused, the items stay known", async () => {
+    const t = await boot();
+    await fillFromOffer(t);
+    await t.status();
+    expect((await asAgent(t, "/api/setup/confirm", { keys: ["where", "when"] })).status).toBe(400);
+    expect(t.items()).toMatchObject({ where: "known", when: "known" });
+  });
+  it("a brief save with the header and no known, in a wake turn: known, never confirmed", async () => {
+    const t = await boot();
+    await t.status();
+    expect((await asAgent(t, "/api/brief", { place: "Goa", start_date: "2027-03-10", end_date: "2027-03-14" })).status).toBe(200);
+    expect(t.items()).toMatchObject({ where: "known", when: "known" });
+  });
+});

@@ -915,7 +915,7 @@ export function routeRoutes(hono: Hono<any>, kit: Kit, deps: RouteDeps = {}) {
       // A route laid again holds the trip's dates: no dates wait to be asked back any more (review TP-1).
       setPendingDates(kit, null);
       // The setup items this route fills: where (its stops), when (its dates), who (travellers, when sent).
-      markSaved(kit, keysOf({ stops: route.stops, start: route.start, travellers: route.travellers }), known.keys, w.by, turnOf((n) => c.req.header(n)));
+      markSaved(kit, keysOf({ stops: route.stops, start: route.start, travellers: route.travellers }), known.keys, w.by, turnOf((n) => c.req.header(n), c.req.raw));
       syncOwnStays(kit, w.by);
       // A name made from the trip's old place and month follows the route's (live 35895).
       renameForChange(kit, partsBefore, nameParts(kit, readBrief(kit), tripRoute(kit)));
