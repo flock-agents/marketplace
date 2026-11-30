@@ -75,6 +75,17 @@ describe("trips from the calendar", () => {
     expect(section).toContain("Never show options straight from the search tool");
     expect(section).not.toContain("add_candidates");
   });
+  it("1.11.9 (c, live 35895): \"Kerala instead\" switches this trip; \"also look at Kerala\" is a second plan; unclear, ask once", () => {
+    expect(section).toContain("a correction (\"Kerala instead\", \"actually Kerala\") is the same trip: the trip app's `set_brief` with the new place and `replace: true`, then its `set_route`; never a second app.");
+    expect(section).toContain("A comparison (\"also look at Kerala\", \"compare Kerala and Europe\", \"Kerala or Europe?\") is a second plan: `member_choose_help { app: \"trip-planner\", new_copy: true, name }`.");
+    expect(section).toContain("ask once: \"Switch this trip to Kerala, or keep Europe and make a second plan to compare?\"");
+  });
+  it("1.11.9 (c): a second plan is filled from what is known and asked back once, never the whole questionnaire; plans side by side", () => {
+    expect(section).toContain("never asks the whole setup again");
+    expect(section).toContain("as `known`, then the setup asks them back once");
+    expect(section).toContain("side by side: dates, total so far, travel time, what is still open");
+    expect(section).toContain("ask whether to remove the other");
+  });
   it("1.11.9 (b, live 35895): trains one way and flights the other is asked, never assumed; the answer is saved and found again", () => {
     expect(section).toContain("Fly both ways, or go by train both ways?");
     expect(section).toContain("save their answer with the trip app's `set_brief { travel_modes }`, then `find` for the legs");

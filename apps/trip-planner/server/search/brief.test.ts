@@ -110,7 +110,7 @@ describe("one copy per trip", () => {
     const a = await boot();
     await a.post(MUNNAR);
     stop(a.kit);
-    expect(await (await a.post({ place: "Goa" })).json()).toMatchObject({ ok: false, code: "OTHER_TRIP", say: expect.stringContaining("already has stops on its itinerary. Goa is another trip") });
+    expect(await (await a.post({ place: "Goa" })).json()).toMatchObject({ ok: false, code: "OTHER_TRIP", say: expect.stringContaining("already has stops on its itinerary. If the family switched this trip to Goa (\"Goa instead\"), send set_brief again with replace: true") });
     const b = await boot();
     await b.post(MUNNAR);
     option(b.kit);

@@ -171,20 +171,35 @@ export function setBrief(kit: Pick<Kit, "db" | "emitChange"> & Partial<Pick<Kit,
   const dates = { start_date: sent.start_date !== undefined ? sent.start_date : before?.start_date, end_date: sent.end_date !== undefined ? sent.end_date : before?.end_date };
   const datesChange = !!before && !sameDates(before, dates);
 
+  // "X instead" (batch live 35895 c): the family corrected this trip's destination. The same copy switches, keeping who, from,
+  // budgets, kinds and sites; the old place's options, things to do, must-dos and near go. Never a trip with bookings.
+  const replace = (input as Record<string, unknown> | null)?.replace === true;
+  let switching = false;
   if (placeChanges || datesChange) {
     const holds = tripHolds(kit);
-    if (holds) {
+    if (holds && replace) {
+      if (holds === "bookings") {
+        return { ok: false, say: `This Trip Planner has bookings for ${oldPlace ?? "its trip"}, so it can't switch to ${newPlace ?? "other dates"}. Ask whether ${newPlace ?? "that"} is a second plan to compare: then make it its own Trip Planner with member_choose_help { app: "trip-planner", new_copy: true, name }.` };
+      }
+      switching = true;
+    } else if (holds) {
       const when = before?.start_date && before?.end_date ? `, ${shortDate(before.start_date)}–${shortDate(before.end_date)}` : "";
       const other = placeChanges ? newPlace : dates.start_date && dates.end_date ? `${shortDate(dates.start_date)}–${shortDate(dates.end_date)}` : "That";
       return {
         ok: false, code: "OTHER_TRIP",
-        say: `This Trip Planner is for ${oldPlace ?? "another trip"}${when} and already has ${holds}. ${other} is another trip: make it its own Trip Planner with member_choose_help { app: "trip-planner", new_copy: true, name }, named for that trip the way a person would (such as "${other} trip", never "Trip Planner"), and save the brief there.`,
+        say: holds === "bookings"
+          ? `This Trip Planner is for ${oldPlace ?? "another trip"}${when} and already has ${holds}. ${other} is another trip: make it its own Trip Planner with member_choose_help { app: "trip-planner", new_copy: true, name }, named for that trip the way a person would (such as "${other} trip", never "Trip Planner"), and save the brief there.`
+          // No bookings yet: "X instead" switches this copy (batch live 35895 c); a comparison is a second copy.
+          : `This Trip Planner is for ${oldPlace ?? "another trip"}${when} and already has ${holds}. If the family switched this trip to ${other} ("${other} instead"), send set_brief again with replace: true, then set_route for the new places. If ${other} is a second plan to compare, make it its own Trip Planner with member_choose_help { app: "trip-planner", new_copy: true, name }, named for that trip the way a person would (such as "${other} trip", never "Trip Planner"), and save the brief there. Not sure which: ask them once.`,
       };
     }
   }
 
-  // A new place on a copy that holds nothing yet: a fresh brief, not the old one with a new place.
-  const fresh = placeChanges && !!before?.place;
+  // A new place on a copy that holds nothing yet: a fresh brief, not the old one with a new place. A switch keeps the brief.
+  const fresh = placeChanges && !!before?.place && !switching;
+  if (switching) {
+    for (const f of ["must_dos", "near"] as const) if (sent[f] === undefined) sent[f] = null;
+  }
   const merged: Record<string, any> = { ...(before ?? {}) };
   const cleared: string[] = [];
   if (fresh) {
@@ -221,6 +236,15 @@ export function setBrief(kit: Pick<Kit, "db" | "emitChange"> & Partial<Pick<Kit,
     const row = kit.db.insert(brief).values({ ...patch, updated_by: by }).returning().get() as { id: string };
     id = row.id;
     kit.emitChange("brief", id, "insert", by);
+  }
+  if (switching) {
+    // The old place's options and things to do go with it.
+    const options = kit.db.delete(candidates).returning({ id: candidates.id }).all() as { id: string }[];
+    for (const o of options) kit.emitChange("candidates", o.id, "delete", by);
+    const gone = kit.db.delete(activities).returning({ id: activities.id }).all() as { id: string }[];
+    for (const g of gone) kit.emitChange("activities", g.id, "delete", by);
+    if (options.length) cleared.push("options for the old place");
+    if (gone.length) cleared.push("things to do");
   }
   if (fresh) {
     // The things to do were for the old place (the samples too): the new place starts with none.
