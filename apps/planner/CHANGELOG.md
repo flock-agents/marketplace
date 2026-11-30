@@ -1,5 +1,18 @@
 # Changelog
 
+## 4.6.2-exp.4
+
+- While setting up, I plan the next days only after you have seen the first ones and said they work (or told me what to
+  swap). If you didn't get them, I send them again first.
+- The plan's messages now reach you even when a reply goes astray.
+- A festival you keep is mentioned only in a week it falls in.
+- A question about a meal's plate is asked once, never again under a plan.
+- Your days are now planned together in one go, then checked, and only a meal that doesn't work is looked at again.
+- A meal type you named ("some days aloo, some days beans") is planned as a real dish, like Jeera aloo or Beans sabzi.
+- A dish you have twice a week is spread out, never on two days in a row.
+- If planning takes longer than usual, I tell you so, and never send a rough plan instead.
+- When you name a meal and what you want there, I change it. I only mention meals you asked about.
+
 ## 4.6.2-exp.3
 
 - Experiment: each meal's dishes are now picked by reading your own words for that meal, who is eating, the week so far and
