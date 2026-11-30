@@ -23,11 +23,26 @@ export const WHATSAPP_FOR = ["school", "activities", "both"] as const;
 type WhatsAppFor = (typeof WHATSAPP_FOR)[number];
 export const SETUP_ANSWERED_FIELDS = ["item", "skipped"];
 
-export const HOW_QUESTION = "How does the school send updates: a WhatsApp group, a school app (which one?) or email?";
+export const HOW_QUESTION = "How does the school send updates: a WhatsApp group, a school app or email?";
 export const CHECK_TIME_QUESTION = "What time should I check the school app every day? I'd suggest 4 pm.";
 export const DEFAULT_CHECK_TIME = "16:00";
 /** The school app's address, asked by the setup itself so the plan has nothing to ask (owner, live run 6: two open questions). */
-export const addressQuestion = (app: string) => `What's the web address your school uses for ${app}? The page you sign in on.`;
+export const ADDRESS_QUESTION = "What's the web address you sign in to for the school app? The page you sign in on.";
+
+/** School apps by the main word of their address, as they write their own name. */
+const KNOWN_APPS: Record<string, string> = { myclassboard: "MyClassBoard", entab: "Entab", teachmint: "Teachmint", fedena: "Fedena", edunext: "Edunext", schoolpad: "SchoolPad" };
+/** The address as kept: https:// added when it has no scheme. */
+const withScheme = (url: string) => (/^[a-z][a-z0-9+.-]*:\/\//i.test(url) ? url : `https://${url}`);
+/** The app's name from its address (owner, live run 7: never asked which app): a known one by its own name
+ *  (tcis.myclassboard.com: MyClassBoard), else the address's host. */
+export function appNameFrom(url: string): string {
+  let host = "";
+  try { host = new URL(withScheme(url.trim())).hostname.toLowerCase().replace(/^www\./, ""); } catch { return url.trim(); }
+  for (const label of host.split(".")) if (KNOWN_APPS[label]) return KNOWN_APPS[label];
+  return host;
+}
+/** The app as the setup names it: the name they said, else the one its address gives. */
+const appOf = (s: State): string | undefined => s.app ?? (s.app_url ? appNameFrom(s.app_url) : undefined);
 const HHMM = /^([01]\d|2[0-3]):([0-5]\d)$/;
 /** "16:00" as people say it: "4 pm", "5:30 pm". */
 export function spokenTime(t: string): string {
@@ -75,7 +90,7 @@ export const SCHOOL_JOB_GOAL = "Keeps track of school circulars, fees, homework 
 
 /** The task for the Flock Assistant: what the plan builds and how its routine writes to this calendar. */
 export function schoolAppBrief(s: State, kids: string[]): string {
-  const app = s.app ?? "the school app";
+  const app = appOf(s) ?? "the school app";
   const source = schoolSource(app);
   const at = s.check_time ?? DEFAULT_CHECK_TIME;
   return [
@@ -101,15 +116,15 @@ export async function setupStatus(cal: Cal): Promise<{ done: boolean; focus: str
   let step: string[];
   if (!s.answered.updates) {
     step = [`Ask now, word for word: "${HOW_QUESTION}" Several are fine.`,
-      "Save their reply with school_updates { channels: [whatsapp | app | email], app?: the school app's name, whatsapp_for?: school | activities | both (what they said the WhatsApp groups are for; leave it out when they didn't say), words: their reply }. They want to leave it: setup_answered { item: \"updates\", skipped: true }."];
+      "Save their reply with school_updates { channels: [whatsapp | app | email], app?: the school app's name only when they said it (never ask it), whatsapp_for?: school | activities | both (what they said the WhatsApp groups are for; leave it out when they didn't say), words: their reply }. They want to leave it: setup_answered { item: \"updates\", skipped: true }."];
   } else if (needsHandOff(s) && !s.app_url) {
-    step = [`Ask now, word for word: "${addressQuestion(s.app ?? "the school app")}"`,
-      `Save it with school_updates { app_url: "<the address they gave>" }, as they gave it (add https:// when they leave it out); never a guess from the app's name. They don't know it or would rather not: setup_answered { item: "school_app", skipped: true }.`];
+    step = [`Ask now, word for word: "${ADDRESS_QUESTION}" Never ask which app it is: its address names it.`,
+      `Save it with school_updates { app_url: "<the address they gave>" }, as they gave it (https:// is added when they leave it out); never a guess from the app's name. They don't know it or would rather not: setup_answered { item: "school_app", skipped: true }.`];
   } else if (needsHandOff(s) && !s.check_time) {
     step = [`Ask now, word for word: "${CHECK_TIME_QUESTION}"`,
       `Save it with school_updates { check_time: "HH:MM" } (24-hour). A plain ok, or no time: check_time: "${DEFAULT_CHECK_TIME}". They'd rather not have the school app read: setup_answered { item: "school_app", skipped: true }.`];
   } else if (needsHandOff(s)) {
-    step = [`They get school updates on ${s.app}. Hand it to the Flock Assistant now, which writes what reads it: delegate { agentId: "flock-helper", task } with this task, word for word:`,
+    step = [`They get school updates on ${appOf(s)}. Hand it to the Flock Assistant now, which writes what reads it: delegate { agentId: "flock-helper", task } with this task, word for word:`,
       schoolAppBrief(s, kids),
       "Then setup_answered { item: \"school_app\" } then call status and ask its next question in the same message; the sign-in link comes from the Flock Assistant's plan. They'd rather not now: setup_answered { item: \"school_app\", skipped: true }."];
   } else if (s.channels?.includes("whatsapp") && !s.answered.whatsapp) {
@@ -142,17 +157,17 @@ export function schoolUpdates(cal: Cal, p: Record<string, unknown>): { ok: true;
   if (p.check_time !== undefined && (typeof p.check_time !== "string" || !HHMM.test(p.check_time.trim()))) return refuse("check_time must be the time of day as HH:MM, 24-hour (\"16:00\").");
   if (p.whatsapp_for !== undefined && p.whatsapp_for !== null && !(WHATSAPP_FOR as readonly unknown[]).includes(p.whatsapp_for)) return refuse(`whatsapp_for must be one of ${WHATSAPP_FOR.join(", ")}: what they said the WhatsApp groups are for. Leave it out when they didn't say.`);
   const app = said(p.app) ? p.app.trim() : s.app;
-  if (channels.includes("app") && !app) return refuse("A school app: say which one in app (its name, as they said it).");
   const next: State = {
     ...s, channels, ...(app ? { app } : {}),
-    ...(said(p.app_url) ? { app_url: p.app_url.trim() } : {}),
+    ...(said(p.app_url) ? { app_url: withScheme(p.app_url.trim()) } : {}),
     ...(said(p.words) ? { words: p.words.trim() } : {}),
     ...(typeof p.check_time === "string" ? { check_time: p.check_time.trim() } : {}),
     ...(typeof p.whatsapp_for === "string" ? { whatsapp_for: p.whatsapp_for as WhatsAppFor } : {}),
     answered: { ...s.answered, updates: "answered" },
   };
   writeState(cal, next);
-  const saved = channels.map((c) => (c === "app" ? `the school app ${app}` : c === "whatsapp" ? "a WhatsApp group" : "email")).join(", ");
+  const named = app ?? (said(p.app_url) ? appNameFrom(p.app_url) : s.app_url ? appNameFrom(s.app_url) : undefined);
+  const saved = channels.map((c) => (c === "app" ? (named ? `the school app ${named}` : "a school app") : c === "whatsapp" ? "a WhatsApp group" : "email")).join(", ");
   return { ok: true, saved: `School updates come by ${saved}.` };
 }
 
