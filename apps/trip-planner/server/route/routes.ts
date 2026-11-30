@@ -2,11 +2,11 @@ import type { Hono } from "hono";
 import type { Kit } from "@flock/app-kit";
 import { and, eq, isNotNull, ne, sql } from "drizzle-orm";
 import { stopDates, tripSpan, currentDates } from "./nights";
-import { setRoute, changeRoute, routeView, changesSince, logChange, routeInputRefusal } from "./ops";
+import { setRoute, changeRoute, routeView, tripRoute, changesSince, logChange, routeInputRefusal } from "./ops";
 import { clearSamples } from "../samples";
 import { nextStatus } from "./state";
 import { operatorOf } from "./operator";
-import { countriesSoon, tripNameRoutes, tripTitleOf } from "../trip-name";
+import { countriesSoon, tripNameRoutes, tripTitleOf, nameParts, renameForChange } from "../trip-name";
 import { logoFor, logoKeyFor, type OperatorLogos } from "../operator-logos";
 import { heldSpan, heldText, settleHeld, holdsBooking, nothingToBook } from "./held";
 import { gatherLikes, searchRow, pickOptions, findKeyOf, setFinder, NO_SEARCH, NO_SEARCH_CODES, type Finder, type LegFind, type Likes, type LikesDeps, type RowFound, type SearchCall, type StayFind } from "./find";
@@ -787,11 +787,14 @@ export function routeRoutes(hono: Hono<any>, kit: Kit, deps: RouteDeps = {}) {
     // refused for its input alone leaves the samples as they are.
     if (!routeInputRefusal(body)) await clearSamples(hono, kit, c.req.header("x-flock-agent"), c.req.header("x-flock-user"));
     const wasDone = setupStatus(kit).done, before = snapshot();
+    const partsBefore = nameParts(kit, readBrief(kit), tripRoute(kit));
     const res = setRoute(kit, body, w.actor, w.by);
     if (res.ok) {
       driveLegs(kit);
       // The setup items this route fills: where (its stops), when (its dates), who (travellers, when sent).
       markSaved(kit, keysOf({ stops: route.stops, start: route.start, travellers: route.travellers }), known.keys, w.by);
+      // A name made from the trip's old place and month follows the route's (live 35895).
+      renameForChange(kit, partsBefore, nameParts(kit, readBrief(kit), tripRoute(kit)));
       await pushAfterChange(kit, deps.push);
       afterSave(wasDone, before, w.by);
     }

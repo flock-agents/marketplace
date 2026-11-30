@@ -75,3 +75,39 @@ export function tripNameRoutes(hono: Hono<any>, kit: Kit, rowsNow: () => { type:
     return wrote || after === name ? c.json({ ok: true, name }) : c.json({ ok: false, say: `The person named this trip "${after}" in Settings; keep that name.` }, 409);
   });
 }
+
+const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+const monthName = (d: string | null | undefined) => { const m = d && /^\d{4}-(\d{2})/.exec(d); return m ? MONTHS[Number(m[1]) - 1] : null; };
+
+/** What a trip's own name is made from: its place (the brief's, else its one stop) and its month (the route's start, else the
+ *  brief's start date). */
+export function nameParts(kit: Pick<Kit, "db">, brief: { place?: string | null; start_date?: string | null } | null, rows: RouteRow[]): { place: string | null; month: string | null } {
+  const stops = stopPlaces(rows);
+  const start = rows.find((r) => r.type === "start");
+  return { place: brief?.place?.trim() || (stops.length === 1 ? stops[0] : null), month: monthName(start?.depart_at ?? start?.arrive_at) ?? monthName(brief?.start_date) };
+}
+
+/**
+ * A save moved the trip's place or month (live 35895: "Europe in December", then "in February actually"). A name made from
+ * them, "<place> in <month>" for the old values, follows: "Europe in February". Any other name, and one the person set in
+ * Settings, is never changed. Written the way set_trip_name writes it (the trip_name setting): the Route header, the calendar
+ * push and the agent read it.
+ */
+export function renameForChange(kit: Pick<Kit, "settings" | "sqlite">, before: { place: string | null; month: string | null }, after: { place: string | null; month: string | null }): string | null {
+  if (before.place === after.place && before.month === after.month) return null;
+  const now = (kit.settings.get<string>("trip_name") ?? "").trim();
+  if (!now || !before.month) return null;
+  const by = writerOf(kit, "trip_name");
+  if (by && by !== "learned" && !by.startsWith("agent:")) return null;
+  const m = /^(.+) in ([A-Za-z]+)$/.exec(now);
+  if (!m || m[2].toLowerCase() !== before.month.toLowerCase()) return null;
+  const where = m[1].trim();
+  const placeChanged = !!after.place && !!before.place && before.place.toLowerCase() !== after.place.toLowerCase();
+  // The name's place must be the trip's old place when the place moved: a name that only shares the month is the family's.
+  if (placeChanged && where.toLowerCase() !== before.place!.toLowerCase()) return null;
+  if (!placeChanged && before.place && where.toLowerCase() !== before.place.toLowerCase()) return null;
+  const next = `${placeChanged ? after.place : where} in ${after.month ?? before.month}`;
+  if (next === now) return null;
+  kit.settings.learn("trip_name", next);
+  return next;
+}

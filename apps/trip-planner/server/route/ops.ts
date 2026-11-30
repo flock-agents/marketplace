@@ -266,3 +266,35 @@ export function changesSince(kit: Pick<Kit, "db">, since: string) {
   const rows = (since ? kit.db.select().from(change_log).where(gt(change_log.at, since)) : kit.db.select().from(change_log)).orderBy(asc(change_log.at)).all() as any[];
   return rows.map((r) => ({ at: r.at as string, actor: r.actor as string, what: JSON.parse(r.what) }));
 }
+
+/** The trip's own route: none while the route is still the sample trip's (its rows are samples until a real route is set). */
+export function tripRoute(kit: Db & Pick<Kit, "sqlite">): RouteRow[] {
+  const samples = new Set((kit.sqlite.query("SELECT row_id FROM _samples WHERE table_name = 'route_rows'").all() as { row_id: string }[]).map((r) => r.row_id));
+  const rows = read(kit);
+  return rows.some((r) => samples.has(r.id)) ? [] : rows;
+}
+
+/**
+ * New trip dates in the brief move the route's start and end with them (live 35895), only when the route had the brief's old
+ * dates and holds nothing planned for them: no row booked or being booked, no leg with times. The stops keep their nights.
+ */
+export function followBriefDates(kit: Db & Pick<Kit, "sqlite">, before: { start_date?: string | null; end_date?: string | null } | null, after: { start_date?: string | null; end_date?: string | null } | null, by: string): boolean {
+  if (!after?.start_date || !after.end_date) return false;
+  if (before?.start_date === after.start_date && before?.end_date === after.end_date) return false;
+  const rows = tripRoute(kit);
+  const start = rows.find((r) => r.type === "start"), end = rows.find((r) => r.type === "end");
+  if (!start || !end) return false;
+  if (rows.some((r) => heldBooking(r) || (r.type === "leg" && (r.depart_at || r.arrive_at)))) return false;
+  const from = (start.depart_at ?? start.arrive_at ?? "").slice(0, 10), to = (end.arrive_at ?? end.depart_at ?? "").slice(0, 10);
+  if (from === after.start_date && to === after.end_date) return false;
+  // Only a route that had the brief's dates follows its new ones: a first brief, or one given other dates than the route's
+  // (a stay's last night, the travel running a day on), never moves it.
+  if (before?.start_date !== from || before?.end_date !== to) return false;
+  const now = new Date().toISOString();
+  kit.sqlite.prepare("UPDATE route_rows SET depart_at = ?, arrive_at = NULL, updated_at = ?, updated_by = ? WHERE id = ?").run(after.start_date, now, by, start.id);
+  kit.sqlite.prepare("UPDATE route_rows SET arrive_at = ?, depart_at = NULL, updated_at = ?, updated_by = ? WHERE id = ?").run(after.end_date, now, by, end.id);
+  kit.emitChange("route_rows", start.id, "update", by);
+  kit.emitChange("route_rows", end.id, "update", by);
+  logChange(kit, by.startsWith("agent:") ? "agent" : "person", { op: "dates", start: after.start_date, end: after.end_date }, by);
+  return true;
+}

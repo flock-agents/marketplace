@@ -1,0 +1,86 @@
+// Live 35895 (owner-approved fix): "I want to plan a trip to Europe in December", then "in February actually". The trip was
+// already named "Europe in December". A name made from the trip's place and month follows a save that changes them; a name
+// the family chose is never changed. The setup asks back the corrected month.
+import { describe, it, expect } from "bun:test";
+import { mkdtempSync } from "fs";
+import { join } from "path";
+import { tmpdir } from "os";
+import { Hono } from "hono";
+import { mountKit } from "@flock/app-kit";
+import * as schema from "./db/schema";
+import { seed } from "./db/seed";
+import { SETTINGS, PRIVATE_TABLES, SERVER_COLUMNS } from "./db/constants";
+import { routeRoutes } from "./route/routes";
+import { mountBriefRoutes } from "./search/routes";
+import { setupRoutes } from "./setup/routes";
+import { agentOps } from "./agentOps";
+
+const boot = async () => {
+  const hono = new Hono();
+  const kit = await mountKit({ hono, env: { appId: "europe-in-december", dataDir: mkdtempSync(join(tmpdir(), "trip-rename-")), apiUrl: null, token: null, agent: null } },
+    { schema, seed, settings: SETTINGS, privateTables: PRIVATE_TABLES, serverColumns: SERVER_COLUMNS, dbFile: ":memory:", appName: "T" });
+  routeRoutes(hono, kit);
+  mountBriefRoutes(hono, kit);
+  setupRoutes(hono, kit);
+  const ops = agentOps(() => hono);
+  const ctx = { platform: {} as any, agentId: "butler", pressToken: null } as any;
+  const name = () => kit.settings.get<string>("trip_name");
+  const title = async () => ((await (await hono.request("/api/route")).json()) as any).title as string;
+  return { hono, kit, ops, ctx, name, title };
+};
+
+describe("a trip named from its place and month follows them", () => {
+  it("Europe in December → in February actually: Europe in February, in the setting and the dashboard", async () => {
+    const t = await boot();
+    await t.ops.set_brief({ place: "Europe", start_date: "2026-12-10", end_date: "2026-12-20" }, t.ctx);
+    expect((await t.ops.set_trip_name({ name: "Europe in December" }, t.ctx) as any).ok).toBe(true);
+    expect((await t.ops.set_brief({ start_date: "2027-02-10", end_date: "2027-02-20" }, t.ctx) as any).ok).toBe(true);
+    expect(t.name()).toBe("Europe in February");
+    expect(await t.title()).toBe("Europe in February");
+  });
+  it("another place: Italy in December", async () => {
+    const t = await boot();
+    await t.ops.set_brief({ place: "Europe", start_date: "2026-12-10", end_date: "2026-12-20" }, t.ctx);
+    await t.ops.set_trip_name({ name: "Europe in December" }, t.ctx);
+    await t.ops.set_brief({ place: "Italy" }, t.ctx);
+    expect(t.name()).toBe("Italy in December");
+  });
+  it("set_route moving the trip's month renames it too", async () => {
+    const t = await boot();
+    await t.ops.set_route({ start: { place: "Bengaluru", date: "2026-12-10" }, stops: [{ place: "Paris", nights: 5 }], end: { place: "Bengaluru", date: "2026-12-16" } } as any, t.ctx);
+    await t.ops.set_brief({ place: "Europe" }, t.ctx);
+    await t.ops.set_trip_name({ name: "Europe in December" }, t.ctx);
+    await t.ops.set_route({ start: { place: "Bengaluru", date: "2027-02-10" }, stops: [{ place: "Paris", nights: 5 }], end: { place: "Bengaluru", date: "2027-02-16" } } as any, t.ctx);
+    expect(t.name()).toBe("Europe in February");
+  });
+  it("a name that is not the place and month (\"Eurotrip in winter\"), or one the person set in Settings, never changes", async () => {
+    const t = await boot();
+    await t.ops.set_brief({ place: "Europe", start_date: "2026-12-10", end_date: "2026-12-20" }, t.ctx);
+    await t.ops.set_trip_name({ name: "Eurotrip in winter" }, t.ctx);
+    await t.ops.set_brief({ start_date: "2027-02-10", end_date: "2027-02-20" }, t.ctx);
+    expect(t.name()).toBe("Eurotrip in winter");
+    const u = await boot();
+    await u.ops.set_brief({ place: "Europe", start_date: "2026-12-10", end_date: "2026-12-20" }, u.ctx);
+    const r = await u.hono.request("/api/_app/settings", { method: "PATCH", headers: { "Content-Type": "application/json", "x-flock-user": "owner" }, body: JSON.stringify({ trip_name: "Europe in December" }) });
+    expect(r.status).toBe(200);
+    await u.ops.set_brief({ start_date: "2027-02-10", end_date: "2027-02-20" }, u.ctx);
+    expect(u.name()).toBe("Europe in December");
+  });
+});
+
+describe("the setup asks back the corrected month", () => {
+  it("dates known as December, corrected to February: when is asked back as February", async () => {
+    const t = await boot();
+    await t.ops.set_route({ start: { place: "Bengaluru", date: "2026-12-10" }, stops: [{ place: "Paris", nights: 5 }], end: { place: "Bengaluru", date: "2026-12-16" }, known: ["start", "end", "stops"] } as any, t.ctx);
+    await t.ops.set_brief({ place: "Europe", start_date: "2026-12-10", end_date: "2026-12-16", known: ["place", "start_date", "end_date"] }, t.ctx);
+    await t.ops.set_brief({ start_date: "2027-02-10", end_date: "2027-02-16" }, t.ctx);
+    // Their own words confirm when, as the dates they gave: February, never the route's old December.
+    expect(t.kit.sqlite.query("SELECT state, heard FROM setup_items WHERE key = 'when'").get()).toEqual({ state: "confirmed", heard: "10 Feb–16 Feb, 6 nights" });
+    expect(t.kit.sqlite.query("SELECT depart_at FROM route_rows WHERE type = 'start'").get()).toEqual({ depart_at: "2027-02-10" });
+    // A first brief whose dates differ from the route's (a stay's last night) never moves it: the travel's dates stand.
+    const u = await boot();
+    await u.ops.set_route({ start: { place: "Bengaluru", date: "2026-12-25" }, stops: [{ place: "Varkala", nights: 4 }], end: { place: "Bengaluru", date: "2026-12-30" }, known: ["start", "end", "stops"] } as any, u.ctx);
+    await u.ops.set_brief({ place: "Varkala", start_date: "2026-12-26", end_date: "2026-12-29", known: ["place", "start_date", "end_date"] }, u.ctx);
+    expect(u.kit.sqlite.query("SELECT depart_at FROM route_rows WHERE type = 'start'").get()).toEqual({ depart_at: "2026-12-25" });
+  });
+});

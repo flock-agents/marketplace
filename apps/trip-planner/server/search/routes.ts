@@ -11,6 +11,8 @@ import { dropAsk } from "../asks";
 import { keysOf, markSaved, parseKnown } from "../setup/items";
 import { setupStatus } from "../setup/status";
 import { finderOf } from "../route/find";
+import { nameParts, renameForChange } from "../trip-name";
+import { tripRoute, followBriefDates } from "../route/ops";
 
 /** What the search lane is given: each optional so a test (or an older Flock) can leave it out. */
 export interface SearchDeps {
@@ -44,8 +46,13 @@ export function mountBriefRoutes(hono: Hono<any>, kit: Kit, deps: SearchDeps = {
     if (!known.ok) return c.json(known, 400);
     const before = readBrief(kit);
     const finder = finderOf(kit), wasDone = setupStatus(kit).done, rowsBefore = finder?.snapshot();
+    const partsBefore = nameParts(kit, before, tripRoute(kit));
     const res = setBrief(kit, body, by((n) => c.req.header(n)));
     if (res.ok) {
+      // New dates the family gave move a route nothing is booked on (live 35895: the route stayed in December, so "when" was
+      // confirmed as December after they said February); then a name made from the old place and month follows.
+      followBriefDates(kit, before, readBrief(kit), by((n) => c.req.header(n)));
+      renameForChange(kit, partsBefore, nameParts(kit, readBrief(kit), tripRoute(kit)));
       driveLegs(kit);
       markSaved(kit, keysOf(body as Record<string, unknown>), known.keys, by((n) => c.req.header(n)));
       const after = readBrief(kit);
