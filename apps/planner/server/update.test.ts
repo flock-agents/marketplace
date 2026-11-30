@@ -54,7 +54,8 @@ describe("update during setup", () => {
     expect(r.ok).toBe(true);
     expect(r.saved.some((l: string) => l.startsWith("Lakshmi"))).toBe(true);
     expect(r.saved.some((l: string) => l.endsWith("?"))).toBe(false);
-    expect(openAsks(k.kit.db).map((x) => x.text)).toContain("What time does Lakshmi come?");
+    // During setup only a blocking question of the read's is kept (X3): a cook's time waits for the plan's feedback.
+    expect(openAsks(k.kit.db).map((x) => x.text)).not.toContain("What time does Lakshmi come?");
   });
 
   it("structures the family's words: a veg house that eats eggs, parents who visit and don't", async () => {

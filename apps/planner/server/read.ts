@@ -14,7 +14,7 @@ import { addRule, getLibraryDish, getSlot, listLibrary, listRules, listSlots, re
   type Change, type Rule, type RuleInput, type Slot } from "./slotStore";
 import { catalogContents, cuisinesOf, daysOf, frequencyOf, groupOf, householdOf, kitchenDishes, mealLine, orderOf, tagOf, type SetupState, type WeekdayLunch, type FamilyCook } from "./setup";
 import { getRoles, matchPeople, rolesSaid, saveRoles } from "./roles";
-import { isHouseWord, isUnnamedPlaceholder, listCooks, listProfiles, listStays, saveCook, type Cook } from "./profiles";
+import { isHouseWord, isUnnamedPlaceholder, listCooks, listProfiles, listStays, saveCook, savePerson, type Cook } from "./profiles";
 import { askKey, type AskKind, type NewAsk } from "./updateState";
 import { ruleImpact } from "./ruleImpact";
 
@@ -105,6 +105,11 @@ export function personIn(tx: Db, word: string, household: unknown): string {
 }
 const peopleIn = (tx: Db, v: unknown, household: unknown): string[] => uniq(strs(v).filter((p) => !isHouseWord(p)).map((p) => personIn(tx, p, household)));
 
+/** Is a name someone saved (by name or label). */
+const known = (tx: Db, name: string) => tx.select().from(people_t).all().some((p) => p.active !== 0 && (same(p.name, name) || (!!p.label && same(p.label, name))));
+/** The one who-question about a person, keyed by them. */
+export const whoAskOf = (name: string): NewAsk => ({ key: askKey("who", whoSubject(name)), text: `Just to check: who is ${name} to you, and is that the right spelling?`, kind: "who" });
+
 /** A meal named as saved (whatever its capitals), else the name as written. */
 const slotName = (db: Db, name: string): string => getSlot(db, name)?.name ?? name.trim();
 const weekdays = (v: unknown): Weekday[] => daysOf(v);
@@ -183,8 +188,10 @@ export function ruleIn(x: Record<string, unknown>, slots: string[]): RuleInput |
 type Contents = { tags: string[]; keeps: string[] };
 
 export type Applied = { saved: string[]; changed: string[]; asks: NewAsk[];
+  /** The plates asked for on one planned day ("rajma chawal on Friday lunch"): planned there by update.ts. */ dayPlates: { date: string; meal: string; dishes: string[]; quote: string }[];
+  /** A change of something saved (a correction): the Butler acknowledges it in a few words. */ corrected: boolean;
   /** Dishes new at a meal that no catalog item answers and the read gave no contents for: read for them next. */ unread: { name: string; slot: string }[];
-  apps?: { main: GroceryApp; fallback: GroceryApp | null }; subscriptions: { item: string; source: string }[] };
+  apps?: { main: GroceryApp; fallback: GroceryApp | null }; subscriptions: { item: string; source: string; amount: number | null; unit: string | null; every_days: number | null }[] };
 export type ApplyCtx = { by: string; changes: Change[]; lines: Quotable; household: unknown; after: boolean; first: boolean; saidOf: (quote: string) => unknown };
 
 /** The people Flock's household lists, saved when not yet (names only; an unnamed placeholder never eats at home); and the three
@@ -308,6 +315,8 @@ function applyRules(tx: Db, v: unknown, ctx: ApplyCtx, out: Applied): void {
     const r0 = ruleIn(x, slots);
     if (!r0) continue;
     const r = { ...r0, who: r0.who ? personIn(tx, r0.who, ctx.household) : null, ...(r0.when_present ? { when_present: peopleIn(tx, r0.when_present, ctx.household) } : {}) };
+    // A rule of someone not saved yet is never dropped (X1): they are saved under that word, and asked about once.
+    if (r.who && !known(tx, r.who)) { savePerson(tx, { name: r.who }, ctx.by, ctx.changes); out.asks.push(whoAskOf(r.who)); }
     if (had) updateRule(tx, had.id, { ...r, said: ctx.saidOf(r.quote) } as Partial<RuleInput>, ctx.by, ctx.changes);
     else addRule(tx, { ...r, said: ctx.saidOf(r.quote) } as RuleInput, ctx.by, ctx.changes);
     (ctx.after ? out.changed : out.saved).push(`${r.who ?? "Everyone"}: ${r.quote}`);
@@ -365,12 +374,16 @@ function applyState(tx: Db, json: Record<string, unknown>, ctx: ApplyCtx, out: A
   ctx.changes.push(["house", h.id, "update", ctx.by]);
 }
 
+/** The kinds of question the read may ask during setup: what blocks the first plan. */
+export const SETUP_ASK_KINDS: readonly AskKind[] = ["who", "box", "allergy", "fast", "health"];
+/** A who-question's subject: the person, never its wording ("appa's name", "your appa": appa), so one person is one question. */
+export const whoSubject = (about: string): string => plainWords(about).replace(/^(?:your|my|our|the) /, "").replace(/s? name$/, "").replace(/ s$/, "").trim();
 /** The read's questions as kept: each by its kind and what it is about, so one question is asked once, whatever its words. */
 export function readAsks(v: unknown): NewAsk[] {
-  const kinds: AskKind[] = ["who", "box", "word", "plate", "fast", "visit", "fallback"];
+  const kinds: AskKind[] = ["who", "box", "word", "plate", "fast", "allergy", "health", "visit", "fallback"];
   return items(v).flatMap((x) => {
-    const kind = kinds.find((k) => k === str(x.kind)) ?? "fallback", text = str(x.text);
-    return text ? [{ key: askKey(kind, str(x.about) || text), text, kind }] : [];
+    const kind = kinds.find((k) => k === str(x.kind)) ?? "fallback", text = str(x.text), about = str(x.about) || text;
+    return text ? [{ key: askKey(kind, kind === "who" ? whoSubject(about) : about), text, kind }] : [];
   });
 }
 
@@ -397,7 +410,7 @@ export function storeAsks(db: Db): NewAsk[] {
  *  after the people's half (update.ts saveRead: people, profiles, stays, dated rules). Returns what changed and what is left to
  *  do outside the transaction (contents to read, apps and subscriptions to save through their routes). */
 export function applyHousehold(tx: Db, json: Record<string, unknown>, ctx: ApplyCtx): Applied {
-  const out: Applied = { saved: [], changed: [], asks: [], unread: [], subscriptions: [] };
+  const out: Applied = { saved: [], changed: [], asks: [], unread: [], subscriptions: [], dayPlates: [], corrected: false };
   const contents = new Map<string, Contents>(items(json.contains).map((c) => [dishKey(str(c.dish)), { tags: strs(c.tags).map(tagOf), keeps: strs(c.keeps) }]));
   applyMeals(tx, json.meals, ctx, out);
   applyPlates(tx, json.plates, contents, ctx, out);
@@ -408,14 +421,22 @@ export function applyHousehold(tx: Db, json: Record<string, unknown>, ctx: Apply
   const apps = isObject(json.apps) && quoted(str(json.apps.quote) || str(json.apps.main), ctx.lines) ? json.apps : null;
   const main = apps ? appOf(str(apps.main)) : null, fallback = apps ? appOf(str(apps.fallback)) : null;
   if (main) out.apps = { main, fallback: fallback && fallback !== main ? fallback : null };
-  out.subscriptions = quotedItems(json.subscriptions, ctx.lines, "subscription").map((s) => ({ item: str(s.item), source: str(s.source) })).filter((s) => s.item);
+  const num = (v: unknown) => (typeof v === "number" && v > 0 ? v : null);
+  out.subscriptions = quotedItems(json.subscriptions, ctx.lines, "subscription").map((s) => ({ item: str(s.item), source: str(s.source), amount: num(s.amount), unit: str(s.unit) || null,
+    every_days: num(s.every_days) })).filter((s) => s.item);
+  out.dayPlates = quotedItems(json.day_plates, ctx.lines, "day_plate").filter((x) => DATE.test(str(x.date)) && getSlot(tx, str(x.meal)) && strs(x.dishes).length)
+    .map((x) => ({ date: str(x.date), meal: getSlot(tx, str(x.meal))!.name, dishes: strs(x.dishes), quote: str(x.quote) }));
+  out.corrected = ["meals", "plates", "dishes", "rules", "cooks", "people"].some((k) => items(json[k]).some((x) => (str(x.op) === "change" || str(x.op) === "remove" || !!str(x.was)) && quoted(str(x.quote), ctx.lines)));
   if (isObject(json.roles) && quoted(str(json.roles.quote), ctx.lines)) {
     const known = tx.select().from(people_t).all().filter((p) => p.active !== 0).map((p) => p.name);
     const given = { ...(strs(json.roles.decides).length ? { decides: matchPeople(strs(json.roles.decides).filter((n) => !isHouseWord(n)), known) } : {}),
       ...(strs(json.roles.shops).length ? { shops: matchPeople(strs(json.roles.shops).filter((n) => !isHouseWord(n)), known) } : {}) };
     if (Object.keys(given).length) (ctx.after ? out.changed : out.saved).push(rolesSaid(saveRoles(tx, given, ctx.by, ctx.changes)));
   }
-  out.asks = readAsks(json.asks);
+  // During setup only what blocks the plan is asked (who someone is, a box, an allergy, a health need, a fast); a dish, plate
+  // or word is settled through the plan's feedback (owner, X3).
+  // After setup a visit's dates too; a dish, plate or word question never (the plan and its feedback settle those: Y3).
+  out.asks = [...out.asks, ...readAsks(json.asks).filter((a) => SETUP_ASK_KINDS.includes(a.kind) || (ctx.after && a.kind === "visit"))];
   return out;
 }
 

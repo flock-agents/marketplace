@@ -36,3 +36,10 @@ export function ruleImpact(e: Omit<RuleImpact, "at">): void {
 /** The events recorded since the last clear, oldest first (tests). */
 export const ruleImpacts = (rule?: string): RuleImpact[] => recent.filter((e) => !rule || e.rule === rule);
 export const clearRuleImpacts = (): void => { recent.length = 0; };
+
+/** One line of a run's own record in the app's data dir (`<name>.jsonl`, never sent anywhere): what a model read answered, for
+ *  a run's diagnosis. Never throws. */
+export function dataLog(name: string, event: Record<string, unknown>): void {
+  if (!file) return;
+  try { appendFileSync(join(file, "..", `${name}.jsonl`), `${JSON.stringify({ at: new Date().toISOString(), ...event })}\n`); } catch (err) { log(`[planner] ${name}: not written (${(err as Error).message})`); }
+}

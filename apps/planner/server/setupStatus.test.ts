@@ -203,9 +203,16 @@ describe("the confirms, after the four rounds (step 5)", () => {
 
   it("each asked once: one asked a while ago or closed is never handed out again; one just handed out is, until the reply", () => {
     const old = "2026-11-27T09:00:00.000Z", just = "2026-11-27T09:58:00.000Z";
-    const asks = [ask("health:dad", "health", { asked_at: old }), ask("box:Tara", "box", { asked_at: old, closed_at: just }), ask("word:kootu", "word", { asked_at: just }), ask("plate:x", "plate")];
+    const asks = [ask("health:dad", "health", { asked_at: old }), ask("word:kootu", "word", { asked_at: just }), ask("plate:x", "plate")];
     const s = setupStatus(snap({ answered: READY, asks, now: NOW }), TODAY);
-    expect(s.step).toEqual({ do: "confirm", asks: [asks[2], asks[3]] });
+    expect(s.step).toEqual({ do: "confirm", asks: [asks[1], asks[2]] });
+  });
+
+  it("one message of confirms before the first plan (X3): after it is answered only a must waits for its answer", () => {
+    const old = "2026-11-27T09:00:00.000Z", just = "2026-11-27T09:58:00.000Z";
+    const asks = [ask("box:Tara", "box", { asked_at: old, closed_at: just }), ask("plate:x", "plate"), ask("fast:dad", "fast")];
+    expect(setupStatus(snap({ answered: READY, asks, now: NOW }), TODAY).step).toEqual({ do: "confirm", asks: [asks[2]] });
+    expect(setupStatus(snap({ answered: READY, asks: asks.slice(0, 2), now: NOW }), TODAY).step?.do).toBe("first_plan");
   });
 
   it("the complete-plate question (once a plan exists) stays the meals' gap, as before, never a round's", () => {

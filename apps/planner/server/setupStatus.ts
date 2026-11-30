@@ -251,11 +251,17 @@ const specialAsk = (s: Snapshot): OpenAsk | undefined => s.asks.find((a) => a.ke
 const specialDone = (s: Snapshot): boolean => !SPECIAL_QUESTION || !!specialAsk(s)?.closed_at || s.answered.includes(SPECIAL_ID) || s.skipped.includes(SPECIAL_ID);
 /** The round a question is in (0 to 3); -1: none (asked after, or as "anything special"). */
 const roundOf = (id: string): number => ROUNDS.findIndex((r) => r.ids.includes(id));
+/** The kinds of confirm that are asked before the first plan even after the one message of confirms: what is about a must. */
+const MUST_KINDS: AskKind[] = ["allergy", "health", "fast"];
 /** The confirms to hand out now: the update's open asks, ranked, at most CONFIRM_MAX. (The complete-plate question stays the
  *  meals' gap once the first plan exists, as before.) */
 function confirmsNow(s: Snapshot): OpenAsk[] {
   const now = s.now ?? new Date().toISOString();
-  const confirms = mergeWho(rankAsks(s.asks.filter((a) => a.key !== SPECIAL_KEY && toHand(a, now)))).slice(0, CONFIRM_MAX);
+  // One message of confirms before the first plan (X3): once one was handed out and answered, only a must its reply raises (an
+  // allergy, a health need, a fast) is asked before the plan; anything else waits for the plan's feedback (update hands it out).
+  const answeredBefore = (a: OpenAsk) => !!a.asked_at && !!a.closed_at && Date.parse(now) - Date.parse(a.asked_at) >= ASKED_FRESH_MS;
+  const roundDone = !s.planned.length && s.asks.some(answeredBefore);
+  const confirms = mergeWho(rankAsks(s.asks.filter((a) => a.key !== SPECIAL_KEY && toHand(a, now) && (!roundDone || MUST_KINDS.includes(a.kind))))).slice(0, CONFIRM_MAX);
   // "Anything special?" last, once, before the first plan: never handed out yet, or only just now (the same turn reading the
   // status twice). Once a plan is out, the family's feedback on it says what is special.
   const special = specialAsk(s);

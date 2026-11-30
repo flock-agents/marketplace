@@ -405,7 +405,8 @@ export function deriveRules(profiles: DietProfile[], eaters: Eater[]): RuleInput
     const may = new Set([...(me?.may ?? []), ...(me?.diet ? [] : house.may ?? [])]);
     const tags = DIET_FORBIDS[from.diet].filter((t) => !may.has(t));
     if (!tags.length) continue;
-    out.push({ ...base(name, from, "diet"), hard: true, strength: "must", what: "avoid", targets: ing(tags), quote: quoteOf(from, DIET_WORDS[from.diet]) } as RuleInput);
+    // Its foods are its items too, so any list of the rules shows what it keeps off (X4: a diet read as "empty avoids").
+    out.push({ ...base(name, from, "diet"), hard: true, strength: "must", what: "avoid", items: tags, targets: ing(tags), quote: quoteOf(from, DIET_WORDS[from.diet]) } as RuleInput);
   }
   for (const p of profiles) {
     const who = same(p.who, HOUSE) ? null : p.who;

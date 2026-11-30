@@ -780,6 +780,33 @@ export function fillWeek(input: FillInput): FillResult {
   /** How many of some capped foods come the day before, that day or the day after. */
   const nearFoods = (foods: readonly string[], date: string) => foods.filter((f) => { const ds = foodDates(f); return [-1, 0, 1].some((k) => ds.has(addDays(date, k))); }).length;
   const fillDates = new Set(days.map((d) => d.date));
+  /** A base (rice, a bread) the family said how often of on every plate of it at the home's shared meals ("rice maybe once a
+   *  week"): its days across all those meals, both of a day counted, are at most the most they said (O8). Shares only. */
+  const baseKinds = (t: MealTemplate) => t.parts.flatMap((p) => (isKindPart(p) && isBaseKind(p.kind) ? [norm(p.kind)] : []));
+  const mainSlots = shaped.filter((x) => x.kind === "main" && x.templates?.length);
+  const baseBudget = new Map<string, number>();
+  for (const k of uniq(mainSlots.flatMap((x) => x.templates!.flatMap(baseKinds)))) {
+    const plates = mainSlots.flatMap((x) => x.templates!.filter((t) => baseKinds(t).includes(k)));
+    // Every plate with it says a count a week; one without (a usual plate of it, or none said) leaves it free.
+    const counts = plates.map((t) => (t.share && !["usually", "daily"].includes(t.share) ? frequencyRange(t.share)?.[1] ?? null : null));
+    if (counts.every((n) => n !== null)) baseBudget.set(k, Math.max(1, ...(counts as number[])));
+  }
+  /** The days of the week of `date` a base comes at a shared meal, by the templates given so far. */
+  const baseDays = (k: string, date: string) => { const monday = mondayOf(date);
+    return new Set(planned.filter((d) => mondayOf(d.date) === monday && mainSlots.some((x) => same(x.name, d.slot))).flatMap((d) => {
+      const x = mainSlots.find((y) => same(y.name, d.slot))!, i = tplOf.get(slotDayKey(d.date, d.slot));
+      return i !== undefined && baseKinds(x.templates![i]).includes(k) ? [d.date] : []; })); };
+  /** Would this template bring a base past what the family said: another day of it that week, or a second meal of it that day. */
+  const baseOver = (s: Slot, t: MealTemplate, date: string) => s.kind === "main" && baseKinds(t).some((k) => {
+    const n = baseBudget.get(k);
+    if (n === undefined) return false;
+    const ds = baseDays(k, date);
+    const over = ds.has(date) || ds.size >= n;
+    const key = `${date}|${s.name}|${k}`;
+    if (over && !baseTold.has(key)) { baseTold.add(key); ruleImpact({ stage: "plan", rule: "fillWeek.baseBudget", quote: `${date} ${s.name}`, before: `${k} plate`, after: null, effect: "dropped" }); }
+    return over;
+  });
+  const baseTold = new Set<string>();
   /** The kinds of dish a template brings, its staples left out. */
   const dishKinds = (s: Slot, t: MealTemplate) => t.parts.flatMap((p) => (isKindPart(p) && !isStaplePart(s, p) ? [norm(p.kind)] : []));
   /** The kinds of dish given to a slot-day so far. */
@@ -838,7 +865,8 @@ export function fillWeek(input: FillInput): FillResult {
       })()));
       return eatable.get(key)!;
     };
-    const allowed = (i: number, date: string) => onDay(ts[i], date) && tplLimits[i].every((ls) => !!openLimit(s.name, ls, date, planUse)) && someoneEats(i, date);
+    const allowed = (i: number, date: string) => onDay(ts[i], date) && tplLimits[i].every((ls) => !!openLimit(s.name, ls, date, planUse)) && someoneEats(i, date)
+      && !baseOver(s, ts[i], date);
     const mark = (i: number, date: string) => { for (const ls of tplLimits[i]) { const l = openLimit(s.name, ls, date, planUse); if (l) markLimit(s.name, l, date, planUse); } };
     // A template kept to days, or made for a dish kept to days ("pongal on Sundays": a part whose every item is held to days),
     // comes only on those days; the week's other days are spread over the rest.

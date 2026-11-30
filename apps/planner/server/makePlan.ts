@@ -307,6 +307,9 @@ async function planWeek(deps: MakePlanDeps & { log: (line: string) => void }, in
     slots: x.meals, why: "staying" })).filter((c) => c.dates.length);
   const days = buildDays({ weekStart, from, slots, people, rules, household, changes: [...read.changes, ...stayJoins], saved, only, to: lastDay, replanEdited: deps.keepEdited === false });
   const toPlan = days.filter((d) => !d.fixed && !d.skip);
+  // A change's slot-day that no one eats now (a fast takes its one person off an add-on: X2) goes, never kept as planned.
+  const nobody = deps.only ? saved.filter((x) => only!.has(slotDayKey(x.date!, x.slot)) && !x.edited && x.status !== "confirmed" && !days.some((y) => y.date === x.date && same(y.slot, x.slot))) : [];
+  if (nobody.length) commit(db, deps.emit, (tx, ch) => { for (const x of nobody) deleteSlotDays(tx, { from: x.date!, to: x.date!, slot: x.slot }, "app", ch); });
   if (!days.some((d) => !d.fixed)) return done({ ok: false, reason: "no_meals", say: only ? "There is no meal left to plan there."
     : deps.range ? "There are no meals left to plan on those days." : "There are no days left to plan in that week." });
 

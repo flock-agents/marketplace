@@ -80,6 +80,8 @@ export async function replan(deps: ChangeDeps, targets: Target[], opts: { onlyCh
     const was = new Map(only.map((t) => [`${weekdayLong(t.date)} ${t.slot}`.toLowerCase(), plateOf(t.date, t.slot)]));
     const r: MakePlanResult = await makePlan({ db: deps.db, emit: deps.emit, model: deps.model, weekStart: week, today, basePath: deps.basePath,
       budgetMs: OP_BUDGET_MS, only, peers: deps.platform ? platformPeers(deps.platform()) : undefined, sqlite: deps.sqlite, log: deps.log });
+    // No one eats there now (a fast took the meal's one person off): its slot-day went, nothing else to plan in that week.
+    if (!r.ok && r.reason === "no_meals") { out.replanned.push(...only); continue; }
     if (!r.ok) return { ...out, planned: false, say: r.say };
     out.replanned.push(...only);
     if (r.change) {

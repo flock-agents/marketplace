@@ -1,5 +1,12 @@
 # Changelog
 
+## 4.5.0-exp.3
+
+- Experiment: someone you call by a relation ("appa") is remembered with everything you said, and their name later just
+  renames them. A change you ask for on a day ("rajma chawal on Friday lunch", "Thursday dinner needs dal") lands on that
+  day; a fast covers that person's own breakfast too. Fewer questions during setup, one message of them at most. Milk that
+  comes every morning is saved as a subscription. Rice comes as often as you said, never twice in a day.
+
 ## 4.5.0-exp.2
 
 - Experiment: no more fixed word lists deciding what you meant; the one read judges it from your words, with short notes
