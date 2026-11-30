@@ -20,17 +20,18 @@ export type Role = "staple" | "complete" | "main" | "side";
 /** One dish of a meal as the score reads it. `forPeople`: only theirs (a swap's or an add-on's); empty = everyone's.
  *  `made`: already made (a planned leftover), so it costs nothing to make. */
 export type DishView = { name: string; key: string; kind: string | null; role: Role; isNew: boolean; forPeople: string[]; notFor: string[];
-  prep: Prep | null; cuisines: string[]; made: boolean; /** The plan's note on it ("millet in place of white rice for Appa"). */ note: string | null };
+  prep: Prep | null; cuisines: string[]; made: boolean; /** The plan's note on it ("millet in place of white rice for Appa"). */ note: string | null;
+  /** The goals the read said this family dish keeps (a dish no catalog data places). */ keeps?: string[] };
 
 /** One person at a meal: what is on their plate, what of it breaks their critical needs, what they said about food. */
 export type EaterView = { name: string; plate: DishView[];
   /** Their critical needs the meal breaks (an allergy, a strict diet, a medical need, a fast), in words. */ breaks: string[];
   /** puree | mashed for a baby: their plate must have food that can be made so. */ portionForm: string | null;
   likes: string[]; dislikes: string[]; goals: string[];
-  /** Their soft rules that hold at this meal, and whether a dish on their plate keeps each. */ shoulds: { quote: string; kept: boolean }[];
+  /** Their soft rules that hold at this meal, and whether a dish on their plate keeps each. */ shoulds: { quote: string; kept: boolean; need?: string[]; within?: number }[];
   /** They had a busy meal lately whose likes were relaxed: a liked dish now makes up for it. */ relaxedBefore: boolean;
   /** Their goals another meal that day or the day before keeps on their plate (a goal is the day's food, not every meal's). */ goalsNear?: string[];
-  /** Their goals a standing note of theirs that holds at this meal keeps, whatever the plate (a portion practice: "Evani: add
+  /** Their goals a standing note of theirs that holds at this meal keeps, whatever the plate (a portion practice: "Tara: add
    *  ghee" is more ghee in her portion; factors noteKeepsGoal). */ goalsNoted?: string[] };
 
 /** When the meal is made and how much time there is (window.ts). `group`: the meals made in one go that day (a cook's morning
@@ -42,9 +43,11 @@ export type MealView = { date: string; weekday: Weekday; slot: string; meal: Mea
   /** Days since the same dishes came at this meal, and since a dish of the same kind did; null: not within a week. */ sinceSame: number | null; sinceKind: number | null;
   /** The family's dishes with a said frequency on this plate, and how many times each comes in the 7 days to this one. */ frequency: { dish: string; had: number; max: number }[];
   /** The house's cuisines; empty: not known. */ cuisines: string[];
+  /** This meal's own plates as the family has them (its templates' kinds), the full plate's measure before the cuisine's usual
+   *  one (round 12: a chapati-dal dinner measured against a south lunch's rice, rice curry and sabzi). */ ways?: string[][];
   /** The main foods of its dishes (mainFoods) had at another meal that day or the day before: potato twice in a day. */ foodRepeats?: string[];
   /** Its protein foods the week keeps to a few days (mainFoods cappedFoods: egg, paneer) had on more of the 7 days to this one,
-   *  and on how many. */ foodsOverWeek?: { food: string; days: number }[];
+   *  and on how many (`most`: its source's days). */ foodsOverWeek?: { food: string; days: number; most?: number }[];
   /** The house's everyday foods that hold at this meal (REGULARS: dal at a lunch or dinner, eggs where everyone there may have
    *  them), and how many days ago one last came at such a meal (0: this one; null: not within a week). */ regulars?: { kind: string; since: number | null; every: number }[];
   /** The day the plan is made, when known: a dish needing the night before cannot be made for it. */ today: string | null };

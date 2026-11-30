@@ -163,7 +163,7 @@ export const isSide = (name: string): boolean => {
   return SIDE_WORDS.some((w) => at(n.split(" "), wordsOf(w)).length > 0) || SIDE_NAMES.some((s) => wordsOf(s).join(" ") === n);
 };
 
-/** Is a dish one the family's own `only` rules name ("Meera eats only plain idli, plain dosa…")? Such a dish has to come
+/** Is a dish one the family's own `only` rules name ("Uma eats only plain idli, plain dosa…")? Such a dish has to come
  *  back in the week, so the weekly plan's repeat check lets it. */
 export const namedInOnlyRule = (name: string, rules: { kind: string; items?: string[] }[]): boolean =>
   rules.some((r) => r.kind === "only" && (r.items ?? []).some((i) => matches(name, i, { name: true })));
@@ -208,7 +208,7 @@ const isWeekday = (d: string): d is Weekday => (WEEKDAYS as readonly string[]).i
 const scopeText = (r: Rule, days = true) =>
   `${r.slots?.length ? ` at ${r.slots.join(", ")}` : ""}${days && r.days.length ? ` on ${r.days.join(", ")}` : ""}`;
 
-/** What a rule says, in plain words: "Meera eats only plain idli, plain dosa at Breakfast", "no root vegetables on Tue". */
+/** What a rule says, in plain words: "Uma eats only plain idli, plain dosa at Breakfast", "no root vegetables on Tue". */
 export function ruleText(r: Rule, opts: { days?: boolean } = {}): string {
   const scope = scopeText(r, opts.days !== false);
   switch (r.kind) {
@@ -229,7 +229,7 @@ export function ruleText(r: Rule, opts: { days?: boolean } = {}): string {
 }
 
 /** The rules in plain words, as read back to the family: one line for everyone, then one line per person, in the order they
- *  first come ("Everyone: no root vegetables on Tue" / "Meera: eats only plain idli at Breakfast"). An other or fasting rule is
+ *  first come ("Everyone: no root vegetables on Tue" / "Uma: eats only plain idli at Breakfast"). An other or fasting rule is
  *  its note. "" when there are none. */
 export function rulesSaid(list: readonly Rule[]): string {
   const groups = new Map<string, string[]>();
@@ -428,6 +428,6 @@ export function ruleBreaksIn(week: RuleWeek, house: RuleHouse, people: { name: s
   });
 }
 
-/** Every break in one message: "Mon 2026-11-23 Breakfast: Rava idli — Meera eats only … (add a dish for Meera)". */
+/** Every break in one message: "Mon 2026-11-23 Breakfast: Rava idli — Uma eats only … (add a dish for Uma)". */
 export const breaksText = (breaks: RuleBreak[]): string =>
   breaks.map((b) => `${b.meal}: ${b.dish ? `${b.dish} — ` : ""}${b.rule} (${b.fix})`).join("; ");

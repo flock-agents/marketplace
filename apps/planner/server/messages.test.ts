@@ -96,7 +96,7 @@ describe("reminderText", () => {
   const base: ReminderText = { which: "evening", meals: tue, ask_ingredients: ["rajma", "bhindi"], added: [{ item: "curd" }, { item: "bread" }],
     cart_items: ["curd", "bread"], asks: [{ item: "atta", days_ago: 31 }, { item: "toor dal", days_ago: 26 }], delivery_gap: { app: "Zepto", rupees: 35 },
     ordered: [], carts: [], empty: false };
-  const SAMPLE = "Tomorrow: poha · rajma chawal, bhindi\nDo you have rajma and bhindi?\n\nI've added curd and bread to your cart.\nA few things were bought a while ago:\n"
+  const SAMPLE = "Tomorrow:\nBreakfast: poha\nLunch: rajma chawal, bhindi\nDo you have rajma and bhindi?\n\nI've added curd and bread to your cart.\nA few things were bought a while ago:\n"
     + "1. Atta, 31 days ago\n2. Toor dal, 26 days ago\nStill in stock? If yes, when should I remind you?\n₹35 short of free delivery on Zepto.";
 
   it("is the evening sample word for word, and the app chat's is the same without the numbered lines", () => {
@@ -109,6 +109,16 @@ describe("reminderText", () => {
     expect(reminderText({ ...base, which: "afternoon", meals: [dinner], ask_ingredients: [], asks: [], delivery_gap: null }))
       .toBe("Tonight: methi thepla, curd. Anything to change?\n\nI've added curd and bread to your cart.");
     expect(reminderText({ ...base, meals: [], ask_ingredients: [], asks: [], delivery_gap: null })).toBe("I've added curd and bread to your cart.");
+  });
+
+  it("each meal on its own line by its name, a box by whose it is; never a jumble of dishes with no meal names (F2)", () => {
+    const wed = "2026-11-25";
+    const meals = [meal(wed, "Breakfast", [dish("Idli"), dish("Coconut chutney")]), meal(wed, "Agastya's tiffin", [dish("Idli")]), meal(wed, "Lunch", [dish("Rice"), dish("Sambar"), dish("Beans poriyal")]),
+      { ...meal(wed, "Dinner", []), skip: "eaten_out" as const }];
+    const text = reminderText({ ...base, meals, ask_ingredients: [], added: [], cart_items: [], asks: [], delivery_gap: null });
+    expect(text).toBe("Tomorrow:\nBreakfast: Idli, Coconut chutney\nAgastya's tiffin: Idli\nLunch: Rice, Sambar, Beans poriyal\nDinner: eating out");
+    expect(text).not.toContain("·");
+    expect(text).not.toContain("—");
   });
 
   it("nothing newly added but a cart says the cart; ordered without asking says what and where", () => {
@@ -369,7 +379,7 @@ describe("All week", () => {
   it("holds the standing notes and a fast said on many days, never a dish's own note (run y: \"All week: ...; no cashew nuts for Agastya\")", () => {
     const days = ["Tuesday", "Wednesday", "Thursday"].map((label) => ({ label, meals: [{ slot: "Breakfast", skip: null, note: "Appa fasts", dishes: [{ name: "Idli", note: "no cashews for Agastya" }] }] }));
     const msg = setupPlanMessage({ days, standing: ["Appa: less salt"], unmet: [], new_dishes: [], question: null, link: "/w" });
-    expect(msg).toContain("All week: Appa: less salt; Appa fasts");
+    expect(msg).toContain("All week: Appa: less salt. Appa fasts");
     expect(msg.split("Idli (no cashews for Agastya)").length - 1).toBe(3);
     expect(msg).not.toMatch(/All week:.*cashews/);
   });

@@ -46,7 +46,8 @@ describe("the owner's family run, planned again", () => {
     const a = parts(was.meals), b = parts(now.score.meals);
     expect(now.score.meals.filter((m) => !m.valid).map((m) => `${m.date} ${m.slot}: ${m.reasons[0]}`)).toEqual([]);
     expect(b.household).toBeGreaterThan(a.household);
-    expect(b.people).toBeGreaterThan(a.people + 2);
+    // Round 14: protein from the catalog's sources (idli's urad dal, sambar's dal count too) lifts the saved plan's People as well.
+    expect(b.people).toBeGreaterThan(a.people + 0.5);
     expect(b.variety).toBeGreaterThan(a.variety);
     // Fuller lunches and dinners (a dal, a paneer on the side) cost a little Ease, never past a point.
     expect(b.ease).toBeGreaterThanOrEqual(a.ease - 1);
@@ -99,6 +100,6 @@ describe("the owner's family run, planned again", () => {
   it("All week: one short line for the house and each person or group", async () => {
     const { r } = await after();
     const line = (r.message as string).split("\n").find((l) => l.startsWith("All week:"))!;
-    expect(line).toBe("All week: less oil; Yogesh and Kritika: extra protein like paneer or dal on the side; Evani: more ghee");
+    expect(line).toBe("All week: Yogesh and Kritika: extra protein like paneer or dal on the side. Evani: more ghee. Less oil.");
   });
 });

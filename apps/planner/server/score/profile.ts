@@ -28,7 +28,13 @@ export type ScoreProfile = {
   /** Learned "make extra": that dish at that meal is made extra, and the next meal counts it as made. */ leftovers: Leftover[];
   cook_times: CookTime[];
   /** Learned complete plates; a meal and person with none: a main and their staple, or a dish that is a meal by itself. */ plates: PlateShape[];
+  /** A person's lowest score a meal may have before it is repaired (round 13); none: PERSON_MIN. The family saying a meal is
+   *  fine for them lowers it a step. */ person_min?: number;
+  /** The people who adjust (owner, round 13: "we adjust, plan for the others first"): their score counts half in the meal's
+   *  People and their bar is FLEX_MIN. */ flexible?: string[];
 };
+export const FLEX_MIN = 5;
+export const PERSON_MIN = 7, PERSON_MIN_LOW = 4, PERSON_MIN_STEP = 0.5;
 
 export const WEIGHT_MIN = 10, WEIGHT_MAX = 50, WEIGHT_STEP = 5;
 export const CUTOFF_MIN = 2, CUTOFF_MAX = 7, CUTOFF_STEP = 0.5;
@@ -98,6 +104,7 @@ function plateOk(x: unknown): boolean {
 function restErrors(p: Record<string, unknown>): string[] {
   const errs: string[] = [];
   if (!inBounds(p.ease_cutoff, CUTOFF_MIN, CUTOFF_MAX)) errs.push(`ease_cutoff: ${CUTOFF_MIN} to ${CUTOFF_MAX}`);
+  if (p.person_min !== undefined && !inBounds(p.person_min, PERSON_MIN_LOW, 10)) errs.push(`person_min: ${PERSON_MIN_LOW} to 10`);
   const place = p.variety_place;
   if (!isObj(place) || MEALS.some((m) => !(PLACES as readonly string[]).includes(place[m] as string))) errs.push(`variety_place: ${PLACES.join(" | ")} for each of ${MEALS.join(", ")}`);
   if (!Array.isArray(p.special_days) || p.special_days.some((d) => !(WEEKDAYS as readonly string[]).includes(d as string))) errs.push("special_days: weekdays");
@@ -118,11 +125,11 @@ export function profileErrors(p: unknown): string[] {
 /** What the family's words can change, each in one small step; `variety_place` sets a meal's place, `cook_time` a dish's
  *  cooking time and `plate` a complete plate as the family said them. */
 export const PROFILE_CHANGES = ["too_much_work", "happy_to_cook_more", "too_repetitive", "person_unhappy", "make_extra", "special_day", "not_special", "variety_place",
-  "cook_time", "plate", "reset"] as const;
+  "cook_time", "plate", "person_fine", "adjusting", "reset"] as const;
 export type ProfileChangeKind = (typeof PROFILE_CHANGES)[number];
 /** One change as read from the family's words; `meal`: the meal it is about, when said; `place`: the variety place it sets;
  *  `minutes`: the dish's cooking time; `plate`: the complete plate it sets. */
-export type ProfileChange = { change: ProfileChangeKind; meal?: Meal | null; slot?: string | null; dish?: string | null; day?: Weekday | null; place?: Place | null;
+export type ProfileChange = { change: ProfileChangeKind; who?: string | null; meal?: Meal | null; slot?: string | null; dish?: string | null; day?: Weekday | null; place?: Place | null;
   minutes?: number | null; plate?: PlateShape | null; quote?: string | null };
 /** A step taken: the profile after it and what moved, in words (empty: nothing could move, at a bound or nothing given). */
 export type Step = { profile: ScoreProfile; moved: string[] };
@@ -203,6 +210,10 @@ const STEPS: Record<ProfileChangeKind, (p: ScoreProfile, c: ProfileChange) => (s
   variety_place: (p, c) => [setPlace(p, c.meal, c.place)],
   cook_time: (p, c) => [setCookTime(p, c.dish, c.minutes)],
   plate: (p, c) => [setPlate(p, c.plate)],
+  adjusting: (p, c) => { if (!c.who || (p.flexible ?? []).some((x) => x.toLowerCase() === c.who!.toLowerCase())) return [null];
+    p.flexible = [...(p.flexible ?? []), c.who]; return [`${c.who} adjusts: the others come first`]; },
+  person_fine: (p) => { const was = p.person_min ?? PERSON_MIN, next = Math.max(PERSON_MIN_LOW, was - PERSON_MIN_STEP);
+    if (next === was) return [null]; p.person_min = next; return [`a meal is fine for someone from ${next}`]; },
   reset: () => ["back to the defaults"],
 };
 

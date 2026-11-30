@@ -1,11 +1,12 @@
 // The messages the app writes for its agent to send, word for word: the order going out, the two daily reminders, the
 // how-to-use intro and the line about an order nobody paid for; and what a recipe's link says about itself (where it is from, its thumbnail). Text in, text out: nothing
 // here reads the database, and nothing imported here is server-only, so the pages can use it too.
-import { APP_NAMES, type GroceryApp } from "./db/constants";
+import { APP_NAMES, type GroceryApp, SKIP_WORDS } from "./db/constants";
 import { addDays, clockText, dayLabel, weekdayLong, weekdayOf } from "./dates";
 import { dishKey, dishText, lastTimeText } from "./dishText";
 import type { MealView } from "./meals";
 import type { Prep } from "./kinds";
+import { ruleImpact } from "./ruleImpact";
 
 export { dishText } from "./dishText";
 export { clockText } from "./dates";
@@ -111,11 +112,14 @@ export const feedbackLine = (f: { dish: string; from: "suggestion" | "reel"; day
  *  far the cart is from free delivery. `app`: the app chat's text, without the item lines (its block asks them). Empty: "". */
 export function reminderText(r: ReminderText, opts: { app?: boolean } = {}): string {
   if (r.empty) return "";
-  const meal = (m: MealView) => (m.skip === "eaten_out" ? "eating out" : m.ordered_in ? "ordering in" : m.dishes.map(dishText).join(", "));
+  const meal = (m: MealView) => (m.skip ? SKIP_WORDS[m.skip] : m.ordered_in ? "ordering in" : m.dishes.map(dishText).join(", "));
   const top: string[] = [];
   if (r.meals.length) {
-    const meals = r.meals.map(meal).join(" · ");
-    top.push(r.which === "afternoon" ? `Tonight: ${meals}. ${ANYTHING}` : `Tomorrow: ${meals}`);
+    const when = r.which === "afternoon" ? "Tonight" : "Tomorrow";
+    // Each meal on its own line by its name ("Lunch: rajma chawal, bhindi", "Kabir's tiffin: idli"): one line of dishes
+    // with no meal names read jumbled (F2, staging). One meal alone stays one line.
+    const meals = r.meals.length === 1 ? `${when}: ${meal(r.meals[0])}` : [`${when}:`, ...r.meals.map((m) => `${capital(m.slot)}: ${meal(m)}`)].join("\n");
+    top.push(r.which === "afternoon" ? (r.meals.length === 1 ? `${meals}. ${ANYTHING}` : `${meals}\n${ANYTHING}`) : meals);
     top.push(...dishExtras(r.meals));
     const news = r.which === "evening" ? tomorrowNewLine(r.new_dishes ?? []) : null;
     if (news) top.push(news);
@@ -216,10 +220,18 @@ export function gapsByMeal(unmet: string[]): string[] {
   return [...by.values()].map((g) => !g.days.length ? g.what : g.days.length === 1 ? `${g.days[0]} ${g.slot}: ${g.what}`
     : `${g.slot} ${g.days.length === 7 ? "every day" : `on ${andList(g.days)}`}: ${g.what}`);
 }
+/** The planner's own notes on its week (a part with no dish of the family's yet, a dish back sooner than usual, a plate a dish
+ *  short) are its own to sort out, never said to the family (B3: "Heads up: Fri tiffin has no poha yet" read as system text).
+ *  Said: someone left with nothing they can eat, the guests, a meal with nothing planned, a cook's visit past her limit. */
+const forTheFamily = (u: string): boolean => {
+  const what = DAY_GAP.exec(u)?.[3] ?? u;
+  return !/comes back sooner than usual|^nothing for its /.test(what);
+};
 /** What a plan could not keep, as the family reads it: a few plain sentences (a gap of several days of one meal said once),
  *  the rest counted. Null with none. */
 export function gapsText(unmet: string[]): string | null {
-  const said = gapsByMeal(unmet).map(gapSentence);
+  for (const u of unmet.filter((x) => !forTheFamily(x))) ruleImpact({ stage: "plan", rule: "messages.forTheFamily", quote: u, before: gapSentence(u), after: null, effect: "dropped" });
+  const said = gapsByMeal(unmet.filter(forTheFamily)).map(gapSentence);
   if (!said.length) return null;
   const more = said.length - GAPS_SAID;
   return `Heads up: ${said.slice(0, GAPS_SAID).join(" ")}${more > 0 ? ` And ${more} more on the Week page.` : ""}`;
@@ -228,7 +240,7 @@ export function gapsText(unmet: string[]): string | null {
 /** The Sunday message once the week is planned: Monday's meals and the link to the rest. `monday` is Monday's meals, empty when it has
  *  none. `unmet`: what the plan could not keep (the stepped plan's last resort), said plainly. */
 export function weekMessage(i: { monday: MealView[]; link: string; unmet?: string[] }): string {
-  const meals = i.monday.map((m) => (m.skip === "eaten_out" ? "eating out" : m.ordered_in ? "ordering in" : m.dishes.map(dishText).join(", "))).filter(Boolean);
+  const meals = i.monday.map((m) => (m.skip ? SKIP_WORDS[m.skip] : m.ordered_in ? "ordering in" : m.dishes.map(dishText).join(", "))).filter(Boolean);
   return [
     "Next week is planned.",
     `Monday: ${meals.length ? meals.join(" · ") : "nothing planned"}`,
@@ -241,12 +253,15 @@ export function weekMessage(i: { monday: MealView[]; link: string; unmet?: strin
 }
 
 /** One meal of the plan as the message says it. `aside`: the people whose food differs there, in their words (notes.ts
- *  mealAside: "Gowri Shankar: two phulkas, no rice"), said after its dishes. */
+ *  mealAside: "Grandpa: two phulkas, no rice"), said after its dishes. */
 export type PlanMeal = { slot: string; skip: string | null; note: string | null; aside?: string | null;
+  /** Who usually eats it but not that day, said before the dishes (V2: "Lunch (Grandpa fasting, not eating): ..."). */ off?: string | null;
   dishes: { name: string; note: string | null; not_for?: string[]; for_people?: string[] }[] };
+/** Who is not at a meal, said before its dishes so no one reads them as theirs. */
+const offText = (m: Pick<PlanMeal, "off">): string => (m.off ? ` (${m.off})` : "");
 /** A meal's dishes as its line says them (or its skip), with its aside after them. */
 function mealText(m: Pick<PlanMeal, "skip" | "dishes" | "aside">): string {
-  if (m.skip) return m.skip === "eaten_out" ? "eating out" : "ordering in";
+  if (m.skip) return SKIP_WORDS[m.skip as keyof typeof SKIP_WORDS] ?? "ordering in";
   const dishes = m.dishes.map((x) => dishText({ name: x.name, portion_note: x.note, not_for: x.not_for, for_people: x.for_people })).join(", ") || "nothing planned";
   return m.aside ? `${dishes} (${m.aside})` : dishes;
 }
@@ -316,7 +331,7 @@ export type EventAsk = { title: string; who: string | null; when: string };
 /** At most this many calendar entries are named in the question; the rest are counted. */
 export const EVENTS_NAMED = 3;
 /** A planned dish whose fit for a person's rule is not known (one meaning model: unknown = plan and ask): "is the Kadhi OK for
- *  Gowri Shankar, no egg". `tag`: the rule's ingredient tag; `allergy`: the rule is an allergy (asked first). */
+ *  Grandpa, no egg". `tag`: the rule's ingredient tag; `allergy`: the rule is an allergy (asked first). */
 export type CheckAsk = { dish: string; who: string; tag: string; allergy: boolean };
 /** At most this many checks are named in the question; the rest are counted ("2 more to check on the week page"). */
 export const CHECKS_NAMED = 3;
@@ -361,14 +376,14 @@ export function planQuestion(o: { short: ShortAsk[]; events: EventAsk[]; checks?
 }
 /** What a later change's message is made of (changeMessage): each slot-day planned again (`label`: "Tuesday Lunch") with its
  *  dishes, the new ones, what could not be kept, its one question, and the Week page. */
-export type ChangeText = { meals: ({ label: string } & Pick<PlanMeal, "skip" | "dishes" | "aside">)[]; unmet: string[]; new_dishes: NewDish[];
+export type ChangeText = { meals: ({ label: string } & Pick<PlanMeal, "skip" | "dishes" | "aside" | "off">)[]; unmet: string[]; new_dishes: NewDish[];
   question?: string | null; link: string };
 /** What a later change re-planned (spec §6), as the agent sends it: each slot-day planned again with its dishes, the new ones
  *  ("New this week: Rava uttapam (Sat)"), what could not be kept, its one question (planQuestion's checks for the dishes it
  *  placed: asked right away, owner 26 Nov), and the Week page. */
 export function changeMessage(t: ChangeText): string {
   const lines = ["Updated the plan:"];
-  for (const m of t.meals) lines.push(`${capital(m.label)}: ${mealText(m)}`);
+  for (const m of t.meals) lines.push(`${capital(m.label)}${offText(m)}: ${mealText(m)}`);
   const news = newInChangeText(t.new_dishes);
   if (news) lines.push("", news);
   const gaps = gapsText(t.unmet);
@@ -405,7 +420,7 @@ export function joinChanges(ts: ChangeText[]): ChangeText | null {
 }
 
 /** A meal's note (a fast) on this many days or more is said once, under "All week", not on each day. A dish's own note ("no
- *  cashews for Agastya") stays on its dish: it holds for that dish, never the whole week. */
+ *  cashews for Kabir") stays on its dish: it holds for that dish, never the whole week. */
 const ALL_WEEK_DAYS = 3;
 
 /** The plan's message (spec §5.6): the week by day, the standing notes once ("All week"), what could not be kept and the
@@ -442,11 +457,11 @@ function planDaysLines(t: PlanText): string[] {
     lines.push("", `*${d.label}*`);
     for (const m of d.meals) {
       // Only the plan's one question ends in "?": a note the model wrote as a question does not.
-      lines.push(`${capital(m.slot)}: ${mealText(m)}${shown(m.note) ? `. ${m.note}` : ""}`.replace(/\?+\s*$/, "."));
+      lines.push(`${capital(m.slot)}${offText(m)}: ${mealText(m)}${shown(m.note) ? `. ${m.note}` : ""}`.replace(/\?+\s*$/, "."));
     }
   }
   const standing = [...new Set([...t.standing, ...allWeek])];
-  if (standing.length) lines.push("", `All week: ${standing.join("; ")}`.replace(/\?+\s*$/, "."));
+  if (standing.length) lines.push("", `All week: ${standing.map((x) => x.replace(/[.?\s]+$/, "")).join(". ")}.`);
   const gaps = gapsText(t.unmet);
   if (gaps) lines.push("", gaps);
   return lines;

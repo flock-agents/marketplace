@@ -3,7 +3,7 @@
   "usage": "template",
   "icon": "icon.svg",
   "description": "The family's meals for every day of the week, a running-out guess for the things they buy from their order history, and a reminder each afternoon and evening with one cart per shopping app that is ordered only when they say yes; not for school runs, chores or appointments.",
-  "version": "4.3.0",
+  "version": "4.5.0",
   "minFlockVersion": "0.25.0-beta.10",
   "type": "fullstack",
   "access": "private",
@@ -311,14 +311,14 @@
       "id": "roles",
       "fixed": true,
       "when": "household.several",
-      "ask": "Who decides what's cooked each day, and who orders the groceries?",
-      "reask": "Who plans the meals at home, and who buys the groceries?",
+      "ask": "Who takes care of the cooking, deciding what's made each day?",
+      "reask": "Who decides what's cooked each day?",
       "fills": [
         "roles:text"
       ],
-      "help": "roles: who decides the meals and who orders or buys the groceries, in their words, with names; the plan and the shopping list go to them too.",
+      "help": "roles: who takes care of the cooking and decides what is made each day, in their words, with names; the plan goes to them too.",
       "required": "first_plan",
-      "core": "who decides the meals; who buys the groceries"
+      "core": "who decides the meals"
     },
     {
       "id": "childSame",
@@ -367,14 +367,14 @@
     {
       "id": "familyDinner",
       "fixed": true,
-      "ask": "What did the family have for dinner over the past week? Tell me the dishes.",
+      "ask": "What did the family have for dinner over the past week? Tell me the dishes, and any day you order in or have something special.",
       "recall": "You mentioned {{heard}} for dinner. Anything else?",
       "reask": "What do you usually have for dinner? A few dishes are enough.",
       "multi": true,
       "fills": [
         "pastWeek.dinner:text"
       ],
-      "help": "pastWeek.dinner: what they said the family had for dinner, in their words: each dish, who had it when not everyone, and any extra meal (a school tiffin, an evening snack) with whose it is when they say.",
+      "help": "pastWeek.dinner: what they said the family had for dinner, in their words: each dish, who had it when not everyone, the days they order in or eat out and any special day, and any extra meal (a school tiffin, an evening snack) with whose it is when they say.",
       "required": "first_plan",
       "core": "dinner's usual plates"
     },
@@ -403,7 +403,7 @@
       "fills": [
         "differently:text"
       ],
-      "required": "first_plan",
+      "required": "later",
       "help": "differently: what anyone eats differently (something they don't eat, an allergy, less spice or salt, a fasting day, something extra), in their words, with who; \"\" for nobody.",
       "core": "each person's and the home's diet, allergies and health (musts structured)"
     },
@@ -418,8 +418,20 @@
         "ownDish:text"
       ],
       "help": "ownDish: for each person named, whether a different dish is made for them (which meal, what) or they eat the family's food adjusted, in their words. One common menu is the default; a dish of their own only when their needs differ.",
-      "required": "first_plan",
+      "required": "later",
       "core": "for each person whose needs differ: a dish of their own, or the family's food adjusted"
+    },
+    {
+      "id": "special",
+      "fixed": true,
+      "ask": "Anything special, like something someone doesn't eat, an allergy or a fasting day?",
+      "reask": "Is anything different for someone at home, like an allergy or a fasting day?",
+      "fills": [
+        "special:text"
+      ],
+      "help": "special: something someone doesn't eat, an allergy, a fasting day or a meal that is different, in their words, with who; \"\" for nothing.",
+      "required": "first_plan",
+      "core": "asked once before the first plan: anything someone doesn't eat, an allergy or a fasting day"
     },
     {
       "id": "subscriptions",
@@ -441,9 +453,9 @@
     },
     {
       "id": "connectLater",
-      "when": "!groceryApps and shoppers",
+      "when": "groceryApps and !connected and feedback",
       "fixed": true,
-      "ask": "Before I make the final plan, shall I sign in to your grocery app, Zepto, Blinkit, Instamart, BigBasket or Amazon, and read your past orders, so the plan and the shopping list fit what your home buys?",
+      "ask": "Shall I sign in to your grocery app here and read your past orders, so the plan and the shopping list fit what your home buys? Nothing is ordered without your yes.",
       "reask": "Should I sign in to your grocery app to see what you usually buy? Yes or no is fine.",
       "fills": [
         "laterApps:list"
@@ -460,7 +472,7 @@
         }
       ],
       "required": "later",
-      "help": "Asked once; a no is final. laterApps: the apps named, by name; [] for a no."
+      "help": "Asked once; a no is final. The one offer to connect: after the first plan's feedback, when an app is named and none is connected (the connect_apps step). laterApps: the apps they say yes to, by name; [] for a no."
     },
     {
       "id": "orderFindings",
@@ -675,7 +687,7 @@
       },
       {
         "name": "update",
-        "description": "Pass on what the family said about food: the Meal Planner structures it, saves it, checks it and plans only the meals it changes. { updates?: [{ topic?, who?, words: their words, source?: chat | memory | household }], chat?: [{ id, who, text }]: the setup chat (or the recent chat) since the last update, with message ids, butler?: your name as it labels your lines }. Chat ids already read are skipped. Answers { saved: [plain lines of what the family said, for you: never read back], gaps: [{ id, ask, why }] (at most 3, ask these), confirm: [questions to ask first], changed: [what changed], meals?, message?, not_read_yet?: true with say: what to do this turn (nothing is lost) }. Never structure the words yourself.",
+        "description": "Pass on what the family said about food: the Meal Planner structures it, saves it, checks it and plans only the meals it changes. { updates?: [{ topic?, who?, words: their words, source?: chat | memory | household }], chat?: [{ id, who, text }]: the setup chat (or the recent chat) since the last update, with message ids, butler?: your name as it labels your lines }. Chat ids already read are skipped. Answers { saved: [plain lines of what the family said, for you: never read back], gaps: [{ id, ask, why }] (at most 3, ask these), confirm: [questions to ask first], changed: [what changed], meals?, message?, not_read_yet?: true with say: what to do this turn (nothing is lost) }. A message is sent first, word for word, then go on; no gaps left during setup: call status and do what its focus says. Never structure the words yourself.",
         "use": "Every time food comes up: a setup answer, a voice note, a new diet, a dislike, a visit, a fast, a school tiffin rule. Facts you know from memory or the household go here too, with their source.",
         "input": {
           "type": "object",
@@ -772,7 +784,7 @@
       },
       {
         "name": "feedback",
-        "description": "What the family said about the plan: a swap, how a dish went, a meal they did not make, or a wish. { words: their words, who?: who said it, chat?: [{ id, who, text }] }. A swap changes that one meal; the rest goes through update. Answers { changed, meals, message?, confirm, gaps, not_read_yet?, say? }: send its message word for word; with say, do what it says.",
+        "description": "What the family said about the plan: a swap, how a dish went, a meal they did not make, or a wish. { words: their words, who?: who said it, chat?: [{ id, who, text }] }. A swap changes that one meal; the rest goes through update. Answers { changed, meals, message?, confirm, gaps, not_read_yet?, say? }: send its message first, word for word, then go on; with say, do what it says.",
         "use": "The family replies to a plan: change this, we didn't make that, the dal was great, someone doesn't like karela.",
         "input": {
           "type": "object",
@@ -1035,7 +1047,7 @@
       },
       {
         "name": "set_shopping_apps",
-        "description": "The family's shopping apps. { main: zepto | swiggy-instamart | zomato-blinkit | bigbasket | amazon, fallback: the app to try when something is not on the main one, or null, connected: [only the apps the family has signed in to in Flock; [] when none yet] }. Apps by id or name (\"Blinkit\"). main and fallback may be apps not signed in to yet, and are never added to connected: send the call again after each sign-in. Naming an app only saves it: start no sign-in from this call; connecting is offered once, starts at once on that yes, and when someone else orders is done with that person in their own chat, never with this person's account. Order history is read, and a cart copied, only for a connected app; fallback must differ from main. Answers { main, fallback, connected, order_without_asking, house, next? (when a named app is not connected: what to do about connecting it) }.",
+        "description": "The family's shopping apps. { main: zepto | swiggy-instamart | zomato-blinkit | bigbasket | amazon, fallback: the app to try when something is not on the main one, or null, connected: [only the apps the family has signed in to in Flock; [] when none yet] }. Apps by id or name (\"Blinkit\"). main and fallback may be apps not signed in to yet, and are never added to connected: send the call again after each sign-in. Naming an app only saves it: start no sign-in from this call; connecting is offered once, and starts at once on that yes, in the chat you are in. Order history is read, and a cart copied, only for a connected app; fallback must differ from main. Answers { main, fallback, connected, order_without_asking, house, next? (when a named app is not connected: what to do about connecting it) }.",
         "use": "The family named their grocery apps, or signed in to one.",
         "input": {
           "type": "object",
@@ -1234,7 +1246,8 @@
                     "type": "string",
                     "enum": [
                       "eaten_out",
-                      "ordered_in"
+                      "ordered_in",
+                      "leftovers"
                     ]
                   }
                 },
@@ -1351,9 +1364,10 @@
               "enum": [
                 "eaten_out",
                 "ordered_in",
+                "leftovers",
                 null
               ],
-              "description": "eaten_out, ordered_in, or null for cooked at home again"
+              "description": "eaten_out, ordered_in, leftovers (the meal before's, nothing cooked), or null for cooked at home again"
             },
             "dishes": {
               "type": "array",
@@ -1973,7 +1987,7 @@
       },
       {
         "name": "import_order_history",
-        "description": "Give the app the family's past orders on one shopping app, one app a call; read them with that app's connector first (Amazon's cannot be read). { app: zepto | swiggy-instamart | zomato-blinkit | bigbasket | amazon (by id or name), account?: which of your accounts of this app, when you hold more than one (its account id, else its label; always the same one), orders: [{ date: YYYY-MM-DD, order_ref?: the app's order id, items: [{ item, group: daily | few_days | monthly (as set_item names them; send it with every item, so none is left to set one by one), product?, product_id?, pack?: \"5 kg\", pack_amount?, pack_unit?, count?, price?, image?: the product's picture link from the order's details }] }] }. item is the family's word for it (atta), product the name on the app, image the product's picture as the app's order details give it (Zepto's order detail, Instamart's order items), never one you made or searched for; count is how many packs (1 when left out). Send the oldest orders first, at most about 8 orders and 80 items a call, one app a call (a call carries 16 KB at most), and only the last 3 months: older orders are skipped, and so is an order dated after today. Send only delivered or paid orders, never a cancelled or failed one. Each item becomes a purchase; the same order sent again is recorded once, so a call may overlap the last. An item with its product_id is remembered as that app's product. More than one person may order for the house, each on their own account of the same app: each person's agent gives the orders of that person's account, and all of them count towards one cycle per item for the house. Holding more than one account of an app (Zepto (Arjun), Zepto (Meera)), read each and send each with its account: each has its own read_until, and an order with no order_ref is never taken for one of another account. The app works out each item's cycle (how much, how often) from the purchases by itself: ask the family to confirm nothing. Answers { recorded, duplicates, skipped_old, skipped_future, needs_group: [items to give a group with set_item], probably_out: [{ item, days_ago }], read_until: how far you have read this app, or this account of it (YYYY-MM-DD), said: what the house buys most often and how often, in a line (\"milk (1 l every day), eggs (30 pc once a week)\"), \"\" when nothing yet }.",
+        "description": "Give the app the family's past orders on one shopping app, one app a call; read them with that app's connector first (Amazon's cannot be read). { app: zepto | swiggy-instamart | zomato-blinkit | bigbasket | amazon (by id or name), account?: which of your accounts of this app, when you hold more than one (its account id, else its label; always the same one), orders: [{ date: YYYY-MM-DD, order_ref?: the app's order id, items: [{ item, group: daily | few_days | monthly (as set_item names them; send it with every item, so none is left to set one by one), product?, product_id?, pack?: \"5 kg\", pack_amount?, pack_unit?, count?, price?, image?: the product's picture link from the order's details }] }] }. item is the family's word for it (atta), product the name on the app, image the product's picture as the app's order details give it (Zepto's order detail, Instamart's order items), never one you made or searched for; count is how many packs (1 when left out). Send the oldest orders first, at most about 8 orders and 80 items a call, one app a call (a call carries 16 KB at most), and only the last 3 months: older orders are skipped, and so is an order dated after today. Send only delivered or paid orders, never a cancelled or failed one. Each item becomes a purchase; the same order sent again is recorded once, so a call may overlap the last. An item with its product_id is remembered as that app's product. More than one person may order for the house, each on their own account of the same app: each person's agent gives the orders of that person's account, and all of them count towards one cycle per item for the house. Holding more than one account of an app (Zepto (Arjun), Zepto (Uma)), read each and send each with its account: each has its own read_until, and an order with no order_ref is never taken for one of another account. The app works out each item's cycle (how much, how often) from the purchases by itself: ask the family to confirm nothing. Answers { recorded, duplicates, skipped_old, skipped_future, needs_group: [items to give a group with set_item], probably_out: [{ item, days_ago }], read_until: how far you have read this app, or this account of it (YYYY-MM-DD), said: what the house buys most often and how often, in a line (\"milk (1 l every day), eggs (30 pc once a week)\"), \"\" when nothing yet }.",
         "use": "After reading one shopping app's past orders with its connector: one app a call, oldest first.",
         "input": {
           "type": "object",
@@ -2891,6 +2905,6 @@
         "import_order_history"
       ]
     },
-    "instructions": "Meal Planner owns this family's people, meals, the items they buy, their carts and recipes. Read the app before you answer and change it only through its operations, then tell the family what the app now says. A routine wake (the Sunday plan, the 15:00 and 19:00 reminders) names its own steps. What the app writes for the family (a plan's message and intro, a reminder's text, an order's message) is sent word for word. Nothing is ordered until the family replies or taps Order: \"Order my <App> cart\" is that yes. Setting up: follow the planner-setup skill and status. Call guide when unsure which operation fits. Save the family's own words; never fill anything from guesses. A shared reel plus \"save this\" is a save_recipe call; for a dish it is also its video (set_dish_video). How a meal went is rate_dishes."
+    "instructions": "Meal Planner owns this family's people, meals, the items they buy, their carts and recipes. Read the app before you answer and change it only through its operations, then tell the family what the app now says. A routine wake (the Sunday plan, the 15:00 and 19:00 reminders) names its own steps. What the app writes for the family (a plan's message and intro, a reminder's text, an order's message) is sent word for word. Nothing is ordered until the family replies or taps Order: \"Order my <App> cart\" is that yes. Setting up: follow the planner-setup skill and status; an update or feedback answer's message is sent first, word for word, then go on. Call guide when unsure which operation fits. Save the family's own words; never fill anything from guesses. A shared reel plus \"save this\" is a save_recipe call; for a dish it is also its video (set_dish_video). How a meal went is rate_dishes."
   }
 }

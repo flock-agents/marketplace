@@ -288,7 +288,7 @@ export function mountItemRoutes(hono: Hono<any>, db: Db, emit: Emit, opts: { now
   // More than one person may order for the house, each on their own account of the same app: every purchase counts towards
   // the one estimate of its item, and history_synced is kept per app and per reader (whoever called: a person's agent), so one
   // person's reading never tells another's agent that its own orders were read. With `account` (one agent holding several
-  // accounts of an app: "Zepto (Shiva)", "Zepto (Ankita)") the reading is kept per account too, under "<app>:<account>", so
+  // accounts of an app: "Zepto (Ravi)", "Zepto (Asha)") the reading is kept per account too, under "<app>:<account>", so
   // reading one account never moves another's. An account not read yet has no reading (the plain "<app>" one never stands
   // in, so nothing of a second person's account is skipped): its orders are read again from 3 months back, recorded once.
   write("/api/order-history", (b, by) => {

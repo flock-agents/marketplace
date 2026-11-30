@@ -70,7 +70,7 @@ export function readUntil(synced: HistorySynced, app: string, reader: string, le
 
 const CLOCK = /^([01]\d|2[0-3]):[0-5]\d$/;
 /** set_shopping_apps' answer when an app it names is not connected: saving an app is not signing in to it. */
-export const NAMED_ONLY = "Saved only: nothing is signed in. Offer once to connect it, and start a sign-in only on that yes; when someone else orders, connect it with that person in their own chat, never with this person's account.";
+export const NAMED_ONLY = "Saved only: nothing is signed in. Offer once to connect it, and start a sign-in only on that yes, at once, in the chat you are in.";
 /** The cook's visits from `cook_arrival`: one plain "HH:MM" (every row before a cook could come twice) is one visit; a cook who
  *  comes more than once, or whose visit names its meals, is kept as a JSON list. Earliest first. A visit with its meals and
  *  no time (setup, D10) is kept too. */

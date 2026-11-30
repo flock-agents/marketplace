@@ -9,16 +9,17 @@ const rule = (o: Partial<Rule>) => ({ id: o.quote, hard: false, what: "note", wh
   fasting_food: null, quote: "", targets: null, gives: null, ...o }) as Rule;
 const named = (who: string) => who.charAt(0).toUpperCase() + who.slice(1);
 
-// The rules Shiva's round 4 run (y-shiva-family, 27 Nov) saved for appa's lunch and dinner, as saved:
+// The rules Shiva's round 4 run (y-shiva-family, 27 Nov) saved for appa's lunch and dinner, with the few words and the dish each
+// is about as the read gives them now (planner 4.5):
 //   note appa [Lunch, Dinner] "lunch and dinner he needs less rice"
 //   avoid (hard) appa [Dinner] items [rice] "no rice"
 //   note appa [Dinner] "appa at night just two phulkas"
 //   note appa [Dinner] days [Thu] "then just a light dinner"
 // Its plan said "Dinner: Chapati, Palak dal (Appa: lunch and dinner he needs less rice, no rice, appa at night just two phulkas)".
-const LESS_RICE = rule({ who: "appa", slots: ["Lunch", "Dinner"], quote: "lunch and dinner he needs less rice" });
+const LESS_RICE = rule({ who: "appa", slots: ["Lunch", "Dinner"], items: ["rice"], quote: "lunch and dinner he needs less rice", words: "less rice" });
 const NO_RICE = rule({ hard: true, what: "avoid", who: "appa", slots: ["Dinner"], items: ["rice"], targets: [{ type: "kind", kind: "Rice" }], quote: "no rice" });
-const PHULKAS = rule({ who: "appa", slots: ["Dinner"], quote: "appa at night just two phulkas" });
-const LIGHT = rule({ who: "appa", slots: ["Dinner"], days: ["Thu"], quote: "then just a light dinner" });
+const PHULKAS = rule({ who: "appa", slots: ["Dinner"], items: ["phulka"], quote: "appa at night just two phulkas", words: "two phulkas" });
+const LIGHT = rule({ who: "appa", slots: ["Dinner"], days: ["Thu"], quote: "then just a light dinner", words: "light dinner" });
 
 describe("a meal line's note: each person's needs there in a few words", () => {
   it("Shiva's run: dinner is two phulkas and no rice (no rice over less rice), lunch is less rice, never the family's sentence", () => {
@@ -34,13 +35,12 @@ describe("a meal line's note: each person's needs there in a few words", () => {
       .toBe("Meera: no white rice");
   });
 
-  it("an amount with its food or need, a short note as it is, and a sentence with neither left out", () => {
-    expect(mealAside([rule({ who: "Kabir", slots: ["Lunch"], quote: "Kabir: not too spicy, 2 rotis and extra ghee" })], named)).toBe("Kabir: not too spicy, 2 rotis, extra ghee");
+  it("a note in the read's few words; a short note as it is", () => {
+    expect(mealAside([rule({ who: "Kabir", slots: ["Lunch"], quote: "Kabir: not too spicy, 2 rotis and extra ghee", words: "not too spicy, 2 rotis, extra ghee" })], named)).toBe("Kabir: not too spicy, 2 rotis, extra ghee");
     expect(mealAside([rule({ who: "Kabir", slots: ["Lunch"], quote: "soft food" })], named)).toBe("Kabir: soft food");
-    expect(mealAside([rule({ who: "Kabir", slots: ["Lunch"], quote: "the school is nut-free so we have to be careful about that" })], named)).toBeNull();
   });
 
-  it("one note per person, each need once, people apart", () => {
+  it("one note per person, each said once, people apart", () => {
     expect(mealAside([PHULKAS, rule({ who: "appa", slots: ["Dinner"], quote: "two phulkas" }), rule({ who: "Kabir", slots: ["Dinner"], quote: "less spicy" })], named))
       .toBe("Appa: two phulkas; Kabir: less spicy");
   });
@@ -68,9 +68,25 @@ describe("Shiva's run planned again (yShivaFamily.fixture.ts): the meal lines' n
     const notes = notesByMeal(r.message);
     const week = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
     // Sunday's lunch is eaten out, Saturday's dinner ordered in; on Thursday appa fasts till evening.
-    expect(week.map((d) => notes[`${d} Lunch`])).toEqual([null, "Appa: less rice", "Appa: less rice", "Appa: less rice", null, "Appa: less rice", "Appa: less rice"]);
-    expect(week.map((d) => notes[`${d} Dinner`])).toEqual(["Appa: two phulkas, no rice", "Appa: two phulkas, no rice", "Appa: two phulkas, no rice",
-      "Appa: two phulkas, no rice", "Appa: two phulkas, light dinner, no rice", "Appa: two phulkas, no rice", null]);
+    // "less rice" is about the rice (the read ties it to it): said on a lunch with rice on the plate, never on one without.
+    for (const d of week.filter((x) => !["Sunday", "Thursday"].includes(x))) {
+      const line = r.message.split(`*${d}*`)[1].split("\n").find((l: string) => l.startsWith("Lunch: "))!;
+      if (/\brice\b/i.test(line.replace(/\(.*\)$/, ""))) expect(line, d).toContain("Appa: less rice");
+      else expect(line, d).not.toContain("less rice");
+    }
+    expect(week.filter((d) => notes[`${d} Lunch`]?.includes("Appa: less rice")).length).toBeGreaterThan(0);
+    // "two phulkas" counts an item: said only on a dinner with phulka (or another roti like it) on the plate (setup-order spec
+    // D1), never on Monday's curd rice or Thursday's upma.
+    const dinners = week.map((d) => notes[`${d} Dinner`]);
+    expect(dinners.filter((x) => x?.includes("two phulkas")).length).toBeGreaterThan(0);
+    for (const d of week.filter((x) => x !== "Saturday")) {
+      const line = r.message.split(`*${d}*`)[1].split("\n").find((l: string) => l.startsWith("Dinner: "))!;
+      expect(line, d).toContain("no rice)");
+      if (/Chapati|Phulka|Roti/.test(line)) expect(line, d).toContain("(Appa: two phulkas, ");
+      else expect(line, d).not.toContain("phulkas");
+    }
+    expect(notes["Thursday Dinner"]).toContain("light dinner");
+    expect(dinners[6]).toBeNull();
     expect(r.message).not.toMatch(/he needs|at night|nut-free/);
   });
 });

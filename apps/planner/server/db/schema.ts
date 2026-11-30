@@ -105,7 +105,7 @@ export const slots = sqliteTable("slots", {
   addon_of: text("addon_of"),                                  // an addon's main slot ("Dinner")
   usual_people: text("usual_people"),                          // JSON string[]: names; empty = everyone at home
   days: text("days"),                                          // JSON weekday[]; empty = every day
-  skip_days: text("skip_days"),                                // JSON [{ day: weekday, skip: eaten_out | ordered_in }]: every week
+  skip_days: text("skip_days"),                                // JSON [{ day: weekday, skip: eaten_out | ordered_in | leftovers }]: every week
   order: integer("order").notNull(),                           // planning order (constants.ts SLOT_ORDER)
   active: integer("active").default(1),
   extras: integer("extras").default(0),                        // 1: an add-on beside the main plate: its people stay counted and fed at the main meal
@@ -123,7 +123,7 @@ export const slot_days = sqliteTable("slot_days", {
   guests: text("guests"),                                      // JSON [{ count, rules?: string[] }]: unnamed guests for this meal only
   occasion: text("occasion"),                                  // "dinner party", in their words
   new_dishes_allowed: integer("new_dishes_allowed"),           // this slot-day's own count, in place of the setting
-  skip: text("skip"),                                          // eaten_out | ordered_in | null (constants.ts SKIPS)
+  skip: text("skip"),                                          // eaten_out | ordered_in | leftovers | null (constants.ts SKIPS)
   status: text("status").notNull().default("planned"),         // planned | confirmed (constants.ts SLOT_DAY_STATUSES)
   edited: integer("edited").default(0),                        // 1: the family changed it; a re-plan never overwrites it
   note: text("note"),
@@ -296,6 +296,7 @@ export const library = sqliteTable("library", {
   kind: text("kind"),                                          // the kind it is a variant of (a catalog kind, or the slot's own kind); null = not mapped yet
   sub: text("sub"),                                            // its catalog sub-kind ("Poriyal/Thoran"); null for an own kind or not mapped
   catalog_item: text("catalog_item"),                          // the catalog item it is (kinds.json), whose contents it can take; null = a dish only this family makes
+  keeps: text("keeps"),                                        // JSON string[]: the goals the read said this dish keeps (high_protein...), for a dish no catalog data places
   provenance: text("provenance"),                              // JSON Said (profiles.ts): who named the dish, when, from where (`said` is the how-often words)
 }, (t) => [uniqueIndex("library_key_slot").on(t.key, t.slot)]);
 
@@ -324,6 +325,8 @@ export const rules = sqliteTable("rules", {
   occasion: text("occasion"),                                  // when: the occasion in their words ("Navratri"), held only on the dates given
   allergy: text("allergy"),                                    // severe | mild: the rule is an allergy (the field decides, not its words)
   source: text("source"),                                      // what it was derived from ("profile:house:diet"); null: the family's own rule
+  words: text("words"),                                        // the rule in a few plain words, as the read gave it ("less oil"); null: its quote
+  keeps: text("keeps"),                                        // JSON string[]: the goals a note keeps, as the read said ("extra ghee on her chapati": high_calorie)
   said: text("said"),                                          // JSON Said
 });
 

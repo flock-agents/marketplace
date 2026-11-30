@@ -6,6 +6,7 @@ import { fillWeek, freeDays, keepFoodShare, sparseFillers, templateCounts, type 
 import { FOOD_WEEK_DAYS, mainFoods } from "./mainFoods";
 import { catalogIngredients, catalogItem, suggestable, type MealKind, type MealTemplate } from "./kinds";
 import { OWN_SHARE } from "./planChecks";
+import { GOAL_SIDES } from "./score/factors";
 import { slotDayKey, type PlanDay } from "./planDays";
 import { dishKey } from "./dishText";
 import type { HistoryRow, LibraryDish, Rule, Slot } from "./slotStore";
@@ -206,9 +207,11 @@ describe("new variants (rule 4)", () => {
     const sambars = suggestable("Rice curry", { sub: "Sambar" }).map((i) => i.name), poriyals = suggestable("Sabzi", { sub: "Poriyal/Thoran" }).map((i) => i.name);
     const plates = weekOf(r, "Lunch");
     for (const p of plates) expect(sambars).toContain(p[1]);
-    // The poriyals all come before one comes back; never a sabzi of another sub-kind (the "etc." rule).
+    // Never a sabzi of another sub-kind (the "etc." rule); the everyday poriyals come, one of them again, before an uncommon
+    // one (T3: their word alone is the dishes most homes make).
     for (const p of plates) expect(poriyals).toContain(p[2]);
-    expect(new Set(plates.slice(0, poriyals.length).map((p) => p[2])).size).toBe(poriyals.length);
+    const everyday = poriyals.filter((n) => catalogItem(n)?.item.tier === "everyday");
+    for (const p of plates.slice(0, everyday.length + 1)) expect(everyday).toContain(p[2]);
     expect(r.placed).toEqual([]);
   });
 });
@@ -726,7 +729,10 @@ describe("an add-on's own dishes kept to their words still feed its person when 
       dish("Ragi dosa", "Nani's breakfast", "Dosa", { frequency: "sometimes" }), dish("Ragi java", "Nani's breakfast", "Porridge", { frequency: "sometimes" })];
     const days = WEEK.flatMap((d) => [day(d, "Breakfast", ["Asha", "Nani"]), day(d, "Nani's breakfast", ["Nani"])]);
     const r = run({ slots: [bf, own], library: lib, days, newCap: 0, rules: [rule({ who: "Nani", items: ["sugar", "nuts"], quote: "no sugar or nuts for her" })] });
-    for (const d of WEEK) expect(r.at(d, "Nani's breakfast").length + r.at(d, "Breakfast").filter((x) => !/toast/i.test(x)).length).toBeGreaterThan(0);
+    // "Sometimes" is a few days, never every day (C1): on the others she eats the family's breakfast when she may, else one of hers.
+    const sweet = ["Peanut butter toast", "Jam toast", "Bread jam"];
+    for (const d of WEEK) expect(r.at(d, "Nani's breakfast").length + r.at(d, "Breakfast").filter((x) => !sweet.includes(x)).length).toBeGreaterThan(0);
+    expect(WEEK.filter((d) => r.at(d, "Nani's breakfast").length).length).toBeLessThan(WEEK.length);
   });
 });
 
@@ -785,7 +791,15 @@ describe("rotation: the family's own items of a kind come before another item of
     const all = WEEK.flatMap((d) => r.at(d, "Breakfast"));
     expect(all).toHaveLength(7);
     for (const x of all) expect(x).toMatch(/\b(upma|poha)\b/i);
-    expect(new Set(all).size).toBe(7);
+    // T3: their word alone is the everyday upmas and pohas; an uncommon one (oats upma) never while one of those fits.
+    for (const x of all) expect(catalogItem(x)?.item.tier).toBe("everyday");
+  });
+  it("T3 (Shiva, round 4): their \"idli\" and \"dosa\" are the idli and dosas most homes make, never an oats idli they never said", () => {
+    const r = run({ slots: [slot("Breakfast", { templates: [T({ kind: "Idli", words: "idli" }), T({ kind: "Dosa", words: "dosa" })] })], library: [], cuisines: ["south"], newCap: 0 });
+    const all = WEEK.flatMap((d) => r.at(d, "Breakfast"));
+    expect(all).toHaveLength(7);
+    expect(all).not.toContain("Oats idli");
+    for (const x of all) expect(catalogItem(x)?.item.tier).toBe("everyday");
   });
 });
 
@@ -1456,7 +1470,13 @@ describe("a person's goals on the plate (owner, 28 Nov: \"extra protein like pan
     expect(sides.length).toBeGreaterThanOrEqual(3);
     expect(sides.length).toBeLessThanOrEqual(4);
     for (const [i, d] of sides.entries()) if (i) expect(addDays(sides[i - 1], 1)).not.toBe(d);
-    for (const d of sides) expect(["Dal", "Gravy", "Curd", "Raita", "Egg"]).toContain(catalogItem(r.at(d, "Dinner")[2])?.kind.name ?? "");
+    // Round 14: the protein sides are the catalog's (every item of the place has a protein source), taking turns across sources.
+    for (const d of sides) expect(GOAL_SIDES.high_protein.map((x) => x.kind)).toContain(catalogItem(r.at(d, "Dinner")[2])?.kind.name ?? "");
+  });
+  it("the owner's home (C3): two light eaters with high protein and a child who needs more calories get no paneer gravy on the side", () => {
+    const r = run({ slots: [slot("Dinner", { templates: [T({ kind: "Roti" }, { kind: "Sabzi" })] })], library: lib, people: ["Yogesh", "Kritika", "Evaani"],
+      goals: { Yogesh: ["high_protein", "low_calorie"], Kritika: ["high_protein", "low_calorie"], Evaani: ["high_calorie"] }, cuisines: ["north"] });
+    for (const d of WEEK) expect(r.at(d, "Dinner").map((x) => catalogItem(x)?.kind.name)).not.toContain("Gravy");
   });
   it("no side where the day already keeps the goal", () => {
     const r = run({ slots: [slot("Dinner", { templates: [T({ kind: "Roti" }, { kind: "Dal" })] })], library: [dish("Phulka", "Dinner", "Roti")], goals: { Asha: ["high_protein"] } });

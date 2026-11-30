@@ -1,8 +1,9 @@
 // The factor catalog (design 07): the measurable inputs code computes for a meal, each 0 to 10 with its reason, or null when
 // it says nothing about that meal. Fixed in code: a new factor is added here, never at run time. Each names the scores it may
 // count for; a household's profile picks which count and how much (profile.ts). Pure.
-import { catalogKind, norm } from "../kinds";
+import { catalogIngredients, catalogItem, catalogKind, kindProtein, norm, proteinDays, proteinOf, proteinPlaces } from "../kinds";
 import { FOOD_WEEK_DAYS } from "../mainFoods";
+import { LIGHT_GOALS } from "../db/constants";
 import { plateFullness } from "./plates";
 import type { ScoreProfile } from "./profile";
 import type { DishView, EaterView, MealView, Measure, ScoreName } from "./types";
@@ -26,32 +27,71 @@ const dishCount = (ds: DishView[]) => Math.floor(ds.filter((d) => !d.made).reduc
 export const PLACE_GAP = { low: 1, medium: 2, high: 3 } as const;
 /** Kinds that make a day feel special (beside sweets and new dishes). */
 const SPECIAL_KINDS = ["Paratha", "Puri", "Biryani", "Pulao", "Pav meal", "Chaat", "Pasta", "Noodles", "Fried rice", "Manchurian", "Kachori"].map(norm);
-/** The kinds and words that keep each goal. */
-const GOALS: Record<string, { kinds: string[]; words: string[] }> = {
-  high_protein: { kinds: ["Dal", "Egg", "Curd", "Raita", "Chicken", "Mutton", "Fish & seafood", "Sundal", "Chilla"], words: ["paneer", "tofu", "soya", "chana", "rajma", "moong"] },
-  high_calorie: { kinds: ["Paratha", "Puri", "Kheer", "Halwa", "Ladoo"], words: ["paneer", "ghee", "butter"] },
-  high_fibre: { kinds: ["Sabzi", "Salad", "Dal", "Porridge", "Sundal"], words: ["millet", "ragi", "oats"] },
+/** What keeps each goal, as catalog data (planner 4.5.0-exp.2: no dish name is read for a word): its kinds, its sub-kinds
+ *  ("Gravy/Paneer"), and the main ingredients of a catalog item ("paneer" in palak paneer). A family's own dish keeps a goal
+ *  when the read said so of it (the library's `keeps`). */
+/** Protein from the catalog's data (round 14: each item's protein sources, scripts/kinds/ingredients.js): the kinds and
+ *  sub-kinds whose every item brings one, and any item that does. */
+const PROTEIN_PLACES = proteinPlaces();
+const GOALS: Record<string, { kinds: string[]; subs: string[]; foods: string[] }> = {
+  high_protein: { kinds: PROTEIN_PLACES.filter((x) => !x.sub).map((x) => x.kind), subs: PROTEIN_PLACES.filter((x) => x.sub).map((x) => `${x.kind}/${x.sub}`), foods: [] },
+  high_calorie: { kinds: ["Paratha", "Puri", "Kheer", "Halwa", "Ladoo"], subs: ["Gravy/Paneer"], foods: ["paneer", "ghee", "butter"] },
+  high_fibre: { kinds: ["Sabzi", "Salad", "Dal", "Porridge", "Sundal"], subs: [], foods: ["millet", "ragi flour", "oats"] },
 };
+
+/** The catalog kinds that keep a goal (a dal or curd keeps protein), for a repair that adds what keeps it. */
+export const goalKinds = (goal: string): string[] => GOALS[goal]?.kinds ?? [];
 
 /** The sides that keep a goal on a lunch or dinner plate, in the order they take turns (owner, 28 Nov: "extra protein like
  *  paneer or dal on the side"; "rotate dal, paneer, curd or raita, egg, sprouts or chana"); each keeps its goal by GOALS. */
+/** A place's protein sources and the days a week the most often of them comes. */
+const placeDays = (x: { kind: string; sub?: string | null }) => Math.max(0, ...kindProtein(x.kind, x.sub ?? null).map(proteinDays));
+/** The protein sides of a lunch or dinner (a dish beside the plate's main, of a kind that is no whole meal), the everyday
+ *  sources first (dal, curd) and the few-days ones after (paneer, rajma): all from the catalog's data. */
+const lunchDinner = (ms: readonly string[]) => ms.some((m) => m === "lunch" || m === "dinner");
+const PROTEIN_SIDES = PROTEIN_PLACES.filter((x) => { const k = catalogKind(x.kind)!; const sb = x.sub ? k.subs.find((y) => y.name === x.sub) : undefined;
+    return (k.part === "main" || k.part === "side") && lunchDinner(sb?.meals ?? k.meals) && (!!x.sub || k.subs.length <= 1); })
+  .sort((a, b) => placeDays(b) - placeDays(a)).map((x) => (x.sub ? { kind: x.kind, sub: x.sub } : { kind: x.kind }))
+  // One of each source first, in turn (dal, curd, egg, paneer, rajma...), then the rest: the sides rotate across sources.
+  .map((x, i, all) => ({ x, n: all.slice(0, i).filter((y) => kindProtein(y.kind, y.sub ?? null)[0] === kindProtein(x.kind, x.sub ?? null)[0]).length }))
+  .sort((a, b) => a.n - b.n).map((o) => o.x);
 export const GOAL_SIDES: Record<string, { kind: string; sub?: string }[]> = {
-  high_protein: [{ kind: "Dal", sub: "Dal" }, { kind: "Gravy", sub: "Paneer" }, { kind: "Curd" }, { kind: "Dal", sub: "Rajma/Chole" }, { kind: "Raita" }, { kind: "Egg", sub: "Egg curry" }],
+  high_protein: PROTEIN_SIDES,
   high_calorie: [{ kind: "Gravy", sub: "Paneer" }],
 };
+
+/** A light eater (LIGHT_GOALS, owner 29 Nov) has only light sides for their other goals, a few times a week (dal, curd or raita,
+ *  an egg dish), never a rich one (a paneer gravy, rajma or chole) as a second main. */
+const RICH_SIDES = PROTEIN_SIDES.filter((x) => placeDays(x) > 0 && placeDays(x) <= 2 && catalogKind(x.kind)?.part === "main").map((x) => ({ kind: x.kind, sub: x.sub }));
+/** A rich side (a paneer gravy, rajma or chole). */
+export const isRichSide = (o: { kind: string; sub?: string | null }): boolean => RICH_SIDES.some((r) => r.kind === o.kind && r.sub === (o.sub ?? undefined));
+/** Does a person eat light (LIGHT_GOALS). */
+export const eatsLight = (goals: readonly string[]): boolean => goals.some((g) => LIGHT_GOALS.includes(g));
+/** The sides that keep a goal for a person with these goals (`goals`, all of theirs): GOAL_SIDES', only the light ones when they
+ *  eat light. */
+export const goalSidesOf = (goal: string, goals: readonly string[]): { kind: string; sub?: string }[] => (GOAL_SIDES[goal] ?? [])
+  .filter((o) => !goals.some((g) => LIGHT_GOALS.includes(g)) || !RICH_SIDES.some((r) => r.kind === o.kind && r.sub === o.sub));
 
 /** Does a word the family said ("paneer", "dosa") name this dish: a whole word of its name, or its kind. */
 export function says(word: string, d: Pick<DishView, "name" | "kind">): boolean {
   const w = norm(word);
   return !!w && (` ${norm(d.name)} `.includes(` ${w} `) || (!!d.kind && norm(d.kind) === w));
 }
-/** Does a dish keep a goal: a kind or a word of the goal's (GOALS). */
-export const keepsGoal = (goal: string, d: Pick<DishView, "name" | "kind">) => !!GOALS[goal] && (GOALS[goal].kinds.some((k) => !!d.kind && norm(k) === norm(d.kind)) || GOALS[goal].words.some((w) => says(w, d)));
-/** Does a person's standing note keep a goal at every meal it holds, their plate's dishes aside: it names a word of the goal's
- *  (GOALS: "add ghee" is more calories in their portion), never a food the week keeps to a few days (`capped`: paneer comes on
- *  its days only, so there its dish keeps the goal). */
-export const noteKeepsGoal = (goal: string, words: string, capped: ReadonlySet<string>) =>
-  !!GOALS[goal] && GOALS[goal].words.some((w) => !capped.has(w) && says(w, { name: words, kind: null }));
+/** Does a dish keep a goal (GOALS): its kind, its sub-kind (`name` may be a sub-kind's: "Paneer" of Gravy), a main ingredient
+ *  of the catalog item it is, or the read's word for it (`keeps`). */
+export function keepsGoal(goal: string, d: Pick<DishView, "name" | "kind"> & { keeps?: readonly string[] | null }): boolean {
+  const g = GOALS[goal];
+  if (!g) return false;
+  if (d.keeps?.includes(goal)) return true;
+  if (d.kind && (g.kinds.some((k) => norm(k) === norm(d.kind!)) || g.subs.some((x) => norm(x) === norm(`${d.kind}/${d.name}`)))) return true;
+  const item = catalogItem(d.name);
+  if (item && g.subs.some((x) => norm(x) === norm(`${item.kind.name}/${item.item.sub}`))) return true;
+  if (goal === "high_protein" && proteinOf(d.name).length) return true;
+  return (catalogIngredients(d.name) ?? []).some((i) => i.main && g.foods.includes(i.name));
+}
+/** Does a person's standing note keep a goal at every meal it holds, their plate's dishes aside: the read said so of the note
+ *  (its `keeps`: "a little extra butter on his toast" keeps high_calorie). */
+export const noteKeepsGoal = (goal: string, r: { keeps?: readonly string[] | null }): boolean => !!GOALS[goal] && !!r.keeps?.includes(goal);
 const isSpecial = (d: DishView) => d.isNew || (!!d.kind && (SPECIAL_KINDS.includes(norm(d.kind)) || catalogKind(d.kind)?.part === "sweet"));
 const since = (days: number | null, gap: number, what: string): Measure =>
   days === null || days > gap ? m(10, `${what} not within ${gap} day${gap === 1 ? "" : "s"}`) : m((10 * (days - 1)) / gap, `${what} ${days} day${days === 1 ? "" : "s"} ago`);
@@ -105,7 +145,7 @@ export const FACTORS: Record<FactorId, Factor> = {
   ingredient_repeat: { scores: ["variety"], about: "the same main food (potato, paneer) at another meal that day or the day before, or a protein food (eggs, paneer) on more than a few days of the week", meal: (x) => {
     const fs = x.foodRepeats ?? [], over = x.foodsOverWeek ?? [];
     const why = [...(fs.length ? [`again within a day: ${fs.join(", ")}`] : []), ...over.map((o) => `${o.food} on ${o.days} days this week`)];
-    return m(10 - 4 * fs.length - 3 * over.reduce((n, o) => n + o.days - FOOD_WEEK_DAYS, 0), why.length ? why.join("; ") : "no main food again within a day");
+    return m(10 - 4 * fs.length - 3 * over.reduce((n, o) => n + o.days - (o.most ?? FOOD_WEEK_DAYS), 0), why.length ? why.join("; ") : "no main food again within a day");
   } },
   special_day: { scores: ["variety", "household"], about: "something special on the family's special days", meal: (x, p) => {
     if (!p.special_days.includes(x.weekday)) return null;
@@ -133,7 +173,8 @@ export const FACTORS: Record<FactorId, Factor> = {
   likes: { scores: ["person"], about: "a dish they like on their plate", person: (_x, e) => {
     if (!e.likes.length) return null;
     const hit = e.plate.find((d) => e.likes.some((l) => says(l, d)));
-    return hit ? m(10, `${e.name} likes ${hit.name}`) : m(5, `nothing ${e.name} said they like`);
+    // A meal without a liked dish is no fault (round 14): a little less than one with it.
+    return hit ? m(10, `${e.name} likes ${hit.name}`) : m(8, `nothing ${e.name} said they like`);
   } },
   dislikes: { scores: ["person"], about: "no dish they dislike on their plate", person: (_x, e) => {
     if (!e.dislikes.length) return null;
@@ -158,7 +199,7 @@ export const FACTORS: Record<FactorId, Factor> = {
   liked_back: { scores: ["person"], about: "a liked dish back at a freer meal after a busy one", person: (x, e) => {
     if (!e.relaxedBefore || x.window.busy || !e.likes.length) return null;
     const hit = e.plate.find((d) => e.likes.some((l) => says(l, d)));
-    return hit ? m(10, `${e.name} gets ${hit.name} back`) : m(3, `${e.name} still waits for a dish they like`);
+    return hit ? m(10, `${e.name} gets ${hit.name} back`) : m(7, `${e.name} still waits for a dish they like`);
   } },
   plate_full: { scores: ["person"], about: "their plate short of their home's plate (learned, else the usual one of their cuisine); a full one says nothing",
     person: (x, e, p) => { const f = plateFullness(x, e, p.plates); return f && f.value < 10 ? m(f.value, f.reason) : null; } },

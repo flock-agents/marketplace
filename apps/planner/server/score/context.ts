@@ -27,6 +27,8 @@ export const YOUNG_CHILD_AGE = 12;
 export function fillFood(ctx: Pick<ScoreContext, "people" | "profiles">): { children: string[]; eats: string[]; goals: Map<string, string[]> } {
   const house = ctx.profiles.find((p) => p.who === HOUSE);
   const eggs = (!!house?.diet && !DIET_FORBIDS[house.diet].includes("egg")) || ctx.profiles.some((p) => (p.may ?? []).some((m) => tagOf(m) === "egg"));
-  return { children: ctx.people.filter((p) => (p.age != null ? p.age < YOUNG_CHILD_AGE : p.group === "child")).map((p) => p.name), eats: eggs ? ["egg"] : [],
+  // Someone who has their food mild gets no very hot dish either (Z3: a green chilli pickle for the mild child).
+  const mild = (n: string) => ctx.profiles.some((p) => p.who.toLowerCase() === n.toLowerCase() && p.spice === "mild");
+  return { children: ctx.people.filter((p) => (p.age != null ? p.age < YOUNG_CHILD_AGE : p.group === "child") || mild(p.name)).map((p) => p.name), eats: eggs ? ["egg"] : [],
     goals: new Map(ctx.people.map((p) => [p.name, foodOf(ctx, p.name).goals] as const).filter(([, g]) => g.length)) };
 }

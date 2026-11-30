@@ -1193,14 +1193,14 @@ aka achar, achaar, oorugai, uppinakayi, avakaya, lonacha; north, south, west, ea
 - Mango pickle (aam ka achar, maangai oorugai): raw mango
 - Lime pickle (nimbu achar, elumichai oorugai): lime
 - Mixed pickle [root veg]: raw mango, lime; *without:* carrot, cauliflower
-- Garlic pickle (lehsun achar) [onion/garlic, root veg]: garlic
-- Green chilli pickle (hari mirch achar): green chilli
+- Garlic pickle (lehsun achar) [onion/garlic, root veg; not for young children]: garlic
+- Green chilli pickle (hari mirch achar) [not for young children]: green chilli
 - Amla pickle: amla
 - Carrot pickle (gajar achar) [root veg]: carrot
 
 **Suggested in its region:**
-- Avakaya [onion/garlic, root veg; andhra]: raw mango; *without:* garlic
-- Gongura pickle [onion/garlic, root veg; andhra]: gongura; *without:* garlic
+- Avakaya [onion/garlic, root veg; andhra; not for young children]: raw mango; *without:* garlic
+- Gongura pickle [onion/garlic, root veg; andhra; not for young children]: gongura; *without:* garlic
 - Sweet mango pickle (chhundo) [sugar; gujarat]: raw mango, sugar
 
 ### Papad

@@ -4,11 +4,12 @@
 // once, and the call that keeps the dish out of the plan for good on a yes (rate_dishes with again: false). Asked once: the
 // rows it counted are marked.
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
-import { plan_feedback } from "./db/schema";
+import { people, plan_feedback } from "./db/schema";
 import { AGAINST_KINDS, PROPOSE_AFTER, type FeedbackKind } from "./db/constants";
 import { dishKey } from "./dishText";
-import type { Db } from "./family";
-import { listLibrary, type Change } from "./slotStore";
+import type { Db, Emit } from "./family";
+import { commit, dropSlot, getSlot, listLibrary, listSlotDays, mergeSlots, type Change } from "./slotStore";
+import { personToRename, renamePerson } from "./profiles";
 import { isBaseDish } from "./kinds";
 
 export type FeedbackEntry = { date: string | null; slot: string | null; dish: string; kind: FeedbackKind; to?: string | null; who?: string | null; quote?: string | null };
@@ -58,4 +59,67 @@ export function swappedPlate(plate: string[], out: string, into: string[]): stri
   const newBase = into.some(isBaseDish);
   const gives = (d: string) => (newBase && isBaseDish(d)) || into.some((n) => dishKey(n) === dishKey(d));
   return plate.flatMap((d) => (dishKey(d) === dishKey(out) ? into : gives(d) ? [] : [d]));
+}
+
+// ── Feedback that changes the meals themselves (lane C, staging run 29 Nov) ──
+
+const str = (v: unknown): string => (typeof v === "string" ? v.trim() : "");
+const strs = (v: unknown): string[] => (Array.isArray(v) ? v.map(str).filter(Boolean) : []);
+const DATE = /^\d{4}-\d{2}-\d{2}$/;
+/** The kinds of feedback item that change the meals or the people, not one planned meal. */
+export const MEAL_CHANGE_KINDS = ["rename", "merge", "remove"] as const;
+export const isMealChange = (x: Record<string, unknown>): boolean => (MEAL_CHANGE_KINDS as readonly unknown[]).includes(x.kind);
+
+/** What the family said that changes the meals or the people, each acted on: a name corrected ("Son's name is Kabir (not
+ *  Kabeer)": the same person renamed everywhere, never a second one), two meals that are one ("you are repeating two lunch
+ *  boxes… make one box for Kabir": one kept, for him, the other off the plan), a meal they stop ("no need for the kid's
+ *  tiffin"). Renames first, so the meals after them read the right names. What cannot be placed is asked, never dropped. */
+export function applyMealChanges(db: Db, emit: Emit, items: Record<string, unknown>[], today: string, by: string): { changed: string[]; confirm: string[] } {
+  const changed: string[] = [], confirm: string[] = [];
+  const ordered = [...items.filter((x) => x.kind === "rename"), ...items.filter((x) => x.kind !== "rename" && isMealChange(x))];
+  for (const x of ordered) {
+    const said = str(x.words);
+    commit(db, emit, (tx, ch) => {
+      if (x.kind === "rename") {
+        const name = str(x.name) || str(x.to);
+        const who = name ? personToRename(tx, str(x.person) || str(x.from) || null, name) : null;
+        const r = who ? renamePerson(tx, who, name, by, ch) : null;
+        if (r) changed.push(`${r.from} is ${r.to} now`);
+        else if (name && !peopleNames(tx).some((p) => same(p, name))) confirm.push(`Whose name is ${name}?`);
+        return;
+      }
+      if (x.kind === "merge") {
+        const who = str(x.who) ? forPerson(tx, str(x.who), by, ch, changed) : null;
+        const r = mergeSlots(tx, strs(x.meals).length ? strs(x.meals) : strs(x.slots), { people: who ? [who] : undefined }, today, by, ch);
+        if (r) changed.push(who ? `One box for ${who} now: ${r.kept}` : `Just ${r.kept} now, no more ${r.dropped.join(" or ")}`);
+        else confirm.push(said ? `Which meals are the same: "${said}"?` : "Which meals are the same?");
+        return;
+      }
+      const slot = getSlot(tx, str(x.slot) || str(x.meal));
+      if (slot?.active && dropSlot(tx, slot.name, today, by, ch)) changed.push(`No more ${slot.name}`);
+      else confirm.push(said ? `Which meal should I stop: "${said}"?` : "Which meal should I stop?");
+    });
+  }
+  return { changed, confirm };
+}
+const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
+const peopleNames = (db: Db): string[] => db.select({ name: people.name, active: people.active }).from(people).all().filter((p) => p.active !== 0).map((p) => p.name);
+/** The person a meal is said to be for, as saved. Null when the name is no one's (the merge is asked about). */
+function forPerson(tx: Db, who: string, _by: string, _ch: Change[], _changed: string[]): string | null {
+  return peopleNames(tx).find((p) => same(p, who)) ?? null;
+}
+
+/** The days a "plan these days again" item is about ("can you update the plan for Monday to Wednesday also"): its dates, from
+ *  today at the earliest; a date not said is the first or last day planned from today. Null when nothing is planned there. */
+export function replanDays(db: Db, items: Record<string, unknown>[], today: string): { from: string; days: number } | null {
+  const asks = items.filter((x) => x.kind === "replan");
+  if (!asks.length) return null;
+  const planned = listSlotDays(db, { from: today }).map((d) => d.date!).sort();
+  const froms = asks.map((x) => str(x.from_date)).filter((d) => DATE.test(d)), tos = asks.map((x) => str(x.to_date)).filter((d) => DATE.test(d));
+  let from = froms.sort()[0] ?? planned[0], to = tos.sort().at(-1) ?? planned.at(-1);
+  if (!from || !to) return null;
+  if (from < today) from = today;
+  if (to < from) return null;
+  const days = Math.round((Date.parse(`${to}T12:00:00Z`) - Date.parse(`${from}T12:00:00Z`)) / 86_400_000) + 1;
+  return { from, days };
 }

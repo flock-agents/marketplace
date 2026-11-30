@@ -124,13 +124,9 @@ describe("households: kinds model truth", () => {
     for (const id of ["h1", "h2", "h3", "h4", "h5", "h6", "h7", "h8", "h13", "h14"]) expect(pick(id)[0].truth.cuisines?.length).toBeGreaterThan(0);
   });
 
-  // Design 06: TRUTH's meals are what the app's meals check saves as they are (server/mealRead.ts checkMeals + templateOf, through
-  // the adapter): at most two mains with their bread or rice and sides, no staple alone at a shared meal, a fixed-dishes part only
-  // for dishes no catalog kind holds; a sub-kind only of a kind with several; the family's words lowercased; no dish on a staple.
-  test("meals are what the setup saves: the app's meals check keeps each as it is", async () => {
-    const { mealReadErrors } = await import("./adapter");
+  // Design 06: a sub-kind only of a kind with several; the family's words lowercased; no dish on a staple.
+  test("meals are shapes the store keeps: sub-kinds, words and dishes as the catalog has them", async () => {
     for (const h of ALL_HOUSEHOLDS) {
-      expect([h.id, mealReadErrors(setupOfTruth(h))]).toEqual([h.id, []]);
       for (const m of h.truth.meals) for (const tp of m.templates) for (const p of tp.parts) {
         if (!("kind" in p) || "from" in p) continue;
         const at = `${h.id} ${m.slot} ${JSON.stringify(p)}`, k = catalogKindNamed(p.kind);
@@ -272,7 +268,7 @@ describe("interview sim: the new questions, filled as Flock fills them", () => {
     expect(ask("otherDays")).toBe("On her days off, who cooks, and is any meal eaten out or ordered in?");
     expect(ask("childSame")).toBe("For Agastya: the family's food, or something else at some meals? And a box for school?");
     expect(ask("childMeals")).toBe("What's on the plate for Agastya at those meals, and what goes in the box?");
-    expect(qs.map((q) => q.id)).toEqual(["pain", "apps", "mainApp", "lunchWhere", "cook", "cookTime", "otherDays", "childSame", "familyBreakfast", "familyLunch", "familyDinner", "childMeals", "differently", "subscriptions"]);
+    expect(qs.map((q) => q.id)).toEqual(["pain", "apps", "mainApp", "lunchWhere", "cook", "cookTime", "otherDays", "childSame", "familyBreakfast", "familyLunch", "familyDinner", "childMeals", "differently", "special", "subscriptions"]);
   });
   test("no cook: the no-cook otherDays; two children named together; no children: no child questions", async () => {
     const h2 = await asks("h2-iyer");

@@ -5,7 +5,8 @@ import { readFileSync } from "fs";
 import { join } from "path";
 import { agentOps, FIELDS, FIELDS_SECTION, OPERATION_NAMES, ROUTES } from "./agentOps";
 import { APP_NAMES } from "./db/constants";
-import { SETUP_SYSTEM } from "./setup";
+import { readSystem } from "./readPrompt";
+const SETUP_SYSTEM = readSystem();
 import { CONTAINS_SYSTEM, GUESTS_SYSTEM, INGREDIENT_SYSTEM } from "./makePlan";
 import { EVENTS_SYSTEM } from "./planDays";
 import { DELIVER_PROMPT, FESTIVAL_PROMPT } from "./routines/weekly-plan";
@@ -216,7 +217,7 @@ describe("the agent's interface", () => {
   const first = (id: string) => setup.find((q) => q.id === id)!;
   it("the meal questions are the contract's, in its order", () => {
     expect(askedIds()).toEqual(["pain", "apps", "mainApp", "lunchWhere", "cook", "cookTime", "otherDays", "roles", "childSame", "familyBreakfast", "familyLunch", "familyDinner",
-      "childMeals", "differently", "ownDish", "subscriptions", "connectLater", "orderFindings", "final"]);
+      "childMeals", "differently", "ownDish", "special", "subscriptions", "connectLater", "orderFindings", "final"]);
     for (const gone of ["people", "cookingDays", "kidsBreakfast", "kidsLunch", "kidsDinner", "adultsBreakfast", "adultsLunch", "adultsDinner", "diet", "elders", "rules", "orderIn"])
       expect(askedIds(), gone).not.toContain(gone);
     expect(first("pain").ask).toBe("What's the hardest part of meals for you? Or something else.");
@@ -251,8 +252,16 @@ describe("the agent's interface", () => {
     expect(ask("otherDays", "household.help has cook").ask).toBe("On her days off, who cooks, and is any meal eaten out or ordered in?");
     expect(setup.filter((q) => q.id === "otherDays").at(-1)!.ask).toBe("Who cooks at home, and is any meal eaten out or ordered in, on which days?");
     expect(first("childSame").ask).toBe("For {{children}}: the family's food, or something else at some meals? And a box for school?");
-    for (const [id, meal] of [["familyBreakfast", "breakfast"], ["familyLunch", "lunch"], ["familyDinner", "dinner"]])
+    for (const [id, meal] of [["familyBreakfast", "breakfast"], ["familyLunch", "lunch"]])
       expect(first(id).ask).toBe(`What did the family have for ${meal} over the past week? Tell me the dishes.`);
+    // Spec 2026-11-29 "The flow" 4: dinner's one question carries ordering in and special days.
+    expect(first("familyDinner").ask).toBe("What did the family have for dinner over the past week? Tell me the dishes, and any day you order in or have something special.");
+    // Round one's "who takes care of the cooking": never who orders the groceries (A1).
+    expect(first("roles").ask).toBe("Who takes care of the cooking, deciding what's made each day?");
+    for (const q of setup) expect(`${q.ask} ${q.reask ?? ""}`, q.id).not.toMatch(/orders the groceries|buys the groceries/);
+    // Allergies, fasts and the rest are "anything special", asked with the confirms after the four rounds (A1); nothing read back.
+    expect(first("special").ask).toBe("Anything special, like something someone doesn't eat, an allergy or a fasting day?");
+    for (const id of ["differently", "ownDish"]) expect(first(id).required, id).toBe("later");
     expect(first("childMeals").ask).toBe("What's on the plate for {{children}} at those meals, and what goes in the box?");
     expect(first("differently").ask).toBe("Does anyone eat differently: something they don't eat, an allergy, less spice or salt, a fasting day, or something extra on their plate?");
   });
@@ -364,12 +373,17 @@ describe("the agent's interface", () => {
     expect(skill).toContain("Naming the apps only saves them: never start a sign-in because someone named an app.");
     expect(skill).toContain("offer once to connect them");
     expect(skill).toContain(`planner_set_answered { ids: ["connectLater"] }`);
-    expect(skill).toContain("On a yes, connect it at once, in that same turn: no second yes.");
-    expect(skill).toContain("If someone else orders");
-    expect(skill).toContain("offer to connect it with that person, in their own chat. Never sign in the account of the person you are talking to for someone else's ordering.");
+    expect(skill).toContain("On a yes, connect it at once, here in this chat with the person you are talking to, in that same turn: no second yes.");
+    expect(skill).toContain("Never ask who orders the groceries.");
     const shopping = operations.find((o) => o.name === "set_shopping_apps")!.description;
-    expect(shopping).toContain("Naming an app only saves it: start no sign-in from this call; connecting is offered once, starts at once on that yes");
-    expect(shopping).toContain("never with this person's account");
+    expect(shopping).toContain("Naming an app only saves it: start no sign-in from this call; connecting is offered once, and starts at once on that yes, in the chat you are in.");
+    // Spec 2026-11-29 A4: no "whoever orders connects in their own chat" anywhere (the staging run lost the yes that way).
+    for (const text of [skill, shopping, guide, manifest.agentInterface.instructions]) for (const gone of ["their own chat", "someone else's ordering", "this person's account"]) expect(text, gone).not.toContain(gone);
+    // A5: an update's or a feedback's message is sent first, word for word, then the Butler goes on.
+    expect(skill).toContain("An update's or a feedback's `message` is sent first, word for word, then go on.");
+    expect(manifest.agentInterface.instructions).toContain("an update or feedback answer's message is sent first, word for word, then go on");
+    expect(operations.find((o) => o.name === "update")!.description).toContain("A message is sent first, word for word, then go on");
+    expect(operations.find((o) => o.name === "feedback")!.description).toContain("send its message first, word for word, then go on");
     expect(guide).toContain("Naming an app only saves it: connecting is offered once, and starts at once on that yes");
     // The offer itself stays one question, answered once: a no is final.
     expect(setup.find((q) => q.id === "connectLater")!.help).toContain("Asked once; a no is final.");
