@@ -56,7 +56,7 @@ import type { MealScore } from "./score/types";
 import { keptToMeals, mealAside, standingLines } from "./notes";
 import { ruleImpact } from "./ruleImpact";
 import { recordSituations } from "./score/profileStore";
-import { checkedHabit, habitKey, HABITS_SCHEMA, HABITS_SYSTEM, listHabits, placeHabit, saveHabits, type Habit } from "./habits";
+import { checkedHabit, DISH_FREQ_SCHEMA, DISH_FREQ_SYSTEM, habitKey, HABITS_SCHEMA, HABITS_SYSTEM, listDishFrequencies, listHabits, placeHabit, saveDishFrequencies, saveHabits, type DishFrequency, type Habit } from "./habits";
 import { BLOCKS_SCHEMA, BLOCKS_SYSTEM, checkedWork, listDishWork, saveDishWork, type DishWork } from "./blocks";
 import { scoreLines, scorePlan } from "./score/scorePlan";
 import { askKey as openAskKey, asksOf, closeAsks, markAsked, recordAsks } from "./updateState";
@@ -335,9 +335,42 @@ async function planWeek(deps: MakePlanDeps & { log: (line: string) => void }, in
   const read = await readEvents({ events, dated: household.dated, from, to: lastDay, people, slots: slots.map((s) => s.name), weekly: household.weekly, model: (req) => model(req, INGREDIENTS_RESERVE_MS), log });
   if (read.stop) return stopped(read.stop);
   const rules = listRules(db);
+  const mainMeals = slots.filter((x) => x.kind === "main").map((x) => x.name);
+  // A person's habit of their own dish (habits.ts): how often and where, judged once by the model, kept; its own meals then place it.
+  const habits = listHabits(db);
+  // A habit: an own plate said to come now and then (its rule's how often, or each of its plates' own), never every day.
+  const sharesOf = (r: Rule) => [r.frequency, ...platesOf(r).map((t) => t.share)];
+  const habitRules = rules.filter((r) => r.what === "own" && !!r.who && platesOf(r).length > 0 && (!!r.frequency || platesOf(r).every((t) => !!t.share)) && !sharesOf(r).includes("daily"));
+  const habitKeys = uniq(habitRules.map(habitKey));
+  const toHabit = habitKeys.filter((k) => !habits.has(k));
+  const judgeHabits = async (): Promise<Failure | null> => {
+    const persons = db.select().from(people_t).all();
+    const input = toHabit.map((key) => { const rs = habitRules.filter((r) => habitKey(r) === key), who = rs[0].who!, p = persons.find((x) => same(x.name, who));
+      return { key, who, age: p?.age ?? null, group: p?.group ?? null, words: uniq(rs.flatMap((r) => [r.quote, ...platesOf(r).flatMap((t) => [t.said, t.share])].filter((x): x is string => !!x))),
+        meals_said: uniq(rs.flatMap((r) => r.slots ?? [])), meals: mainMeals,
+        dishes: uniq(rs.flatMap((r) => platesOf(r).flatMap((t) => t.parts.map((x) => ("dish" in x && (x as { dish?: string }).dish) || ("kind" in x && (x as { kind?: string }).kind) || "")))).filter(Boolean),
+        boxes: rules.filter((r) => r.what === "packed" && same(r.who ?? "", who)).map((r) => ({ meals: r.slots, days: r.days })) }; });
+    const r = await model({ tier: "balanced", task: "plan", purpose: "meal plan: how often habits come", system: HABITS_SYSTEM, schema: HABITS_SCHEMA, maxTokens: 1500,
+      user: JSON.stringify({ habits: input, meals: mainMeals }) }, INGREDIENTS_RESERVE_MS);
+    if (!r.ok) { log(`habits: not judged (${r.code}): their said share`); ruleImpact({ stage: "plan", rule: "habits.fallback", quote: r.code, before: toHabit, after: "said share", effect: "dropped" }); return isStop(r.code) ? r : null; }
+    const now = new Map<string, Habit>();
+    for (const x of isObject(r.json) && Array.isArray(r.json.habits) ? r.json.habits.filter(isObject) : []) {
+      const it = input.find((y) => y.key === x.key);
+      const h = it ? checkedHabit(x, mainMeals) : null;
+      if (h) now.set(it!.key, h);
+    }
+    for (const [k, h] of now) { habits.set(k, h); ruleImpact({ stage: "plan", rule: "habits.judged", quote: k, before: habitRules.filter((r) => habitKey(r) === k).map((r) => `${r.slots?.join(",")} ${r.frequency}`), after: h, effect: "changed" }); }
+    if (now.size) commit(db, deps.emit, (tx, ch) => saveHabits(tx, now, "app", ch));
+    return null;
+  };
+  if (toHabit.length) { const h1 = await judgeHabits(); if (h1) return stopped(h1); }
+  // A habit judged for a meal the family did not say it at comes there too: its plates, for that meal, in memory only.
+  const habitAt = habitKeys.flatMap((key) => { const h = habits.get(key), rs = habitRules.filter((r) => habitKey(r) === key);
+    return (h?.meals ?? []).filter((m) => !rs.some((r) => r.slots?.some((x) => same(x, m)))).map((m) => ({ ...rs[0], id: `${rs[0].id}@${m.toLowerCase()}`, slots: [m], refs: null, to: null, words: null })); });
+  habitRules.push(...habitAt);
   // Each person's own dish of a home meal (plates.ts): planned as their own meal of it, in memory only, then folded into the
   // meal's dishes for them. Never a meal of its own.
-  const own = ownSlots(rules, slots);
+  const own = ownSlots([...rules, ...habitAt], slots);
   slots.push(...own);
   const ownHome = (s: Slot) => (s.kind === "addon" ? s.addon_of : replacedMeal(s, slots)?.name) ?? "";
   const only = deps.only ? new Set(deps.only.flatMap((x) => [slotDayKey(x.date, x.slot), ...own.filter((o) => same(ownHome(o), x.slot) || same(o.name, x.slot)).map((o) => slotDayKey(x.date, o.name)),
@@ -503,35 +536,29 @@ async function planWeek(deps: MakePlanDeps & { log: (line: string) => void }, in
   if (hints && !hints.ok && isStop(hints.code)) return stopped(hints);
   const unread = library.filter((d) => !isDropped(d) && !d.disliked).map((row) => ({ row, tags: unknownTags(row) })).filter((a) => a.tags.length);
   if (unread.length) log(`contains: ${unread.length} library dishes not known for every tag: reading them first`);
-  // A person's habit of their own dish (habits.ts): how often and where, judged once by the model, kept; its own meals then place it.
-  const habits = listHabits(db);
-  // A habit: an own plate said to come now and then (its rule's how often, or each of its plates' own), never every day.
-  const sharesOf = (r: Rule) => [r.frequency, ...platesOf(r).map((t) => t.share)];
-  const habitRules = rules.filter((r) => r.what === "own" && !!r.who && platesOf(r).length > 0 && (!!r.frequency || platesOf(r).every((t) => !!t.share)) && !sharesOf(r).includes("daily"));
-  const habitKeys = uniq(habitRules.map(habitKey));
-  const toHabit = habitKeys.filter((k) => !habits.has(k));
-  const judgeHabits = async (): Promise<Failure | null> => {
-    const persons = db.select().from(people_t).all();
-    const input = toHabit.map((key) => { const rs = habitRules.filter((r) => habitKey(r) === key), who = rs[0].who!, p = persons.find((x) => same(x.name, who));
-      return { key, who, age: p?.age ?? null, group: p?.group ?? null, words: uniq(rs.flatMap((r) => [r.quote, ...platesOf(r).flatMap((t) => [t.said, t.share])].filter((x): x is string => !!x))),
-        meals_said: uniq(rs.flatMap((r) => r.slots ?? [])),
-        dishes: uniq(rs.flatMap((r) => platesOf(r).flatMap((t) => t.parts.map((x) => ("dish" in x && (x as { dish?: string }).dish) || ("kind" in x && (x as { kind?: string }).kind) || "")))).filter(Boolean),
-        boxes: rules.filter((r) => r.what === "packed" && same(r.who ?? "", who)).map((r) => ({ meals: r.slots, days: r.days })) }; });
-    const r = await model({ tier: "balanced", task: "plan", purpose: "meal plan: how often habits come", system: HABITS_SYSTEM, schema: HABITS_SCHEMA, maxTokens: 1500,
-      user: JSON.stringify({ habits: input, kinds: uniq(slots.flatMap((s) => (s.templates ?? []).flatMap((t) => t.parts.flatMap((x) => ("kind" in x && (x as { kind?: string }).kind ? [(x as { kind: string }).kind] : []))))) }) }, INGREDIENTS_RESERVE_MS);
-    if (!r.ok) { log(`habits: not judged (${r.code}): their said share`); ruleImpact({ stage: "plan", rule: "habits.fallback", quote: r.code, before: toHabit, after: "said share", effect: "dropped" }); return isStop(r.code) ? r : null; }
-    const now = new Map<string, Habit>();
-    for (const x of isObject(r.json) && Array.isArray(r.json.habits) ? r.json.habits.filter(isObject) : []) {
-      const it = input.find((y) => y.key === x.key);
-      const h = it ? checkedHabit(x, it.meals_said) : null;
-      if (h) now.set(it!.key, h);
+  // How often each family dish with a said frequency comes (habits.ts DishFrequency): judged once by the model from their words,
+  // kept; the fill takes it as the dish's count and the week is placed to it (below). A failed call keeps the said word, logged.
+  const dishFreq = listDishFrequencies(db);
+  const freqRows = library.filter((d) => !d.suggested && d.origin !== "planner_suggested" && plannable(d) && (!!d.frequency || !!d.said));
+  const toFreq = uniq(freqRows.map((d) => d.key)).filter((k) => !dishFreq.has(k)).map((k) => freqRows.find((d) => d.key === k)!);
+  const judgeFrequencies = async (): Promise<Failure | null> => {
+    const said = (n: string) => uniq(slots.flatMap((s) => (s.templates ?? []).filter((t) => t.parts.some((p) => "dish" in p && same(String((p as { dish?: string }).dish ?? ""), n))).flatMap((t) => [t.said, t.share]))).filter((x): x is string => !!x);
+    const r = await model({ tier: "balanced", task: "plan", purpose: "meal plan: how often dishes come", system: DISH_FREQ_SYSTEM, schema: DISH_FREQ_SCHEMA, maxTokens: 2500,
+      user: JSON.stringify({ meals: mainMeals, dishes: toFreq.map((d) => ({ dish: d.name, at: freqRows.filter((x) => x.key === d.key).map((x) => x.slot), how_often: d.frequency, words: uniq([d.said, ...said(d.name)].filter((x): x is string => !!x)) })) }) }, INGREDIENTS_RESERVE_MS);
+    if (!r.ok) { log(`dish frequency: not judged (${r.code}): the said word`); ruleImpact({ stage: "plan", rule: "dishFrequency.fallback", quote: r.code, before: toFreq.map((d) => d.name), after: "said word", effect: "dropped" }); return isStop(r.code) ? r : null; }
+    const now = new Map<string, DishFrequency>();
+    for (const x of isObject(r.json) && Array.isArray(r.json.dishes) ? r.json.dishes.filter(isObject) : []) {
+      const d = toFreq.find((y) => same(y.name, String(x.dish ?? ""))), h = d ? checkedHabit(x, mainMeals) : null;
+      if (d && h) { now.set(d.key, h); ruleImpact({ stage: "plan", rule: "dishFrequency.judged", quote: d.name, before: d.frequency, after: h, effect: "changed" }); }
     }
-    for (const [k, h] of now) { habits.set(k, h); ruleImpact({ stage: "plan", rule: "habits.judged", quote: k, before: habitRules.filter((r) => habitKey(r) === k).map((r) => `${r.slots?.join(",")} ${r.frequency}`), after: h, effect: "changed" }); }
-    if (now.size) commit(db, deps.emit, (tx, ch) => saveHabits(tx, now, "app", ch));
+    for (const [k, v] of now) dishFreq.set(k, v);
+    if (now.size) commit(db, deps.emit, (tx, ch) => saveDishFrequencies(tx, now, "app", ch));
     return null;
   };
-  const [f1, g, h1] = await Promise.all([unread.length ? readContains(unread) : null, guestsRead, toHabit.length ? judgeHabits() : null]);
-  if (h1) return stopped(h1);
+  const [f1, g, q1] = await Promise.all([unread.length ? readContains(unread) : null, guestsRead, toFreq.length ? judgeFrequencies() : null]);
+  if (q1) return stopped(q1);
+  // The fill counts a judged dish as so many a week, at its meals only (in memory: the family's word stays as they said it).
+  for (const d of library) { const f = dishFreq.get(d.key); if (f) d.frequency = (f.meals.some((m) => same(m, d.slot)) ? `${Math.round(f.times_per_week)}/week` : "0/week") as LibraryDish["frequency"]; }
   const fg = g ? takeGuests(g) : null;
   if (f1) return stopped(f1);
   if (fg) return stopped(fg);
@@ -578,7 +605,7 @@ async function planWeek(deps: MakePlanDeps & { log: (line: string) => void }, in
   }
   // Each habit placed (habits.ts): on at most its judged count of days less those the week has it already, at its meals, never
   // two a day; its other filled days left (that person eats the family's meal then). A habit not judged keeps the fill's days.
-  const ruleOfOwn = (slot: string) => { const o = own.find((x) => same(x.name, slot)); return o ? rules.find((r) => `own:${r.id}` === o.id) : undefined; };
+  const ruleOfOwn = (slot: string) => { const o = own.find((x) => same(x.name, slot)); return o ? [...rules, ...habitAt].find((r) => `own:${r.id}` === o.id) : undefined; };
   const habitOf = (slot: string) => { const r = ruleOfOwn(slot); return r && habitRules.includes(r) ? habitKey(r) : null; };
   for (const key of habitKeys) {
     const h = habits.get(key);
@@ -591,11 +618,39 @@ async function planWeek(deps: MakePlanDeps & { log: (line: string) => void }, in
     const keep = new Set(placeHabit(h, cands, had).map((x) => x.d));
     for (const c of cands.filter((x) => !keep.has(x.d))) { ruleImpact({ stage: "plan", rule: "habits.placed", quote: `${c.date} ${c.d.slot}`, before: c.d.dishes, after: null, effect: "dropped" }); c.d.dishes = []; }
   }
-  /** The family dish kinds a person's own habit dish stands in for at a meal (its judged covers), by date|slot|person. */
-  const coversAt = new Map<string, string[]>();
-  for (const d of days.filter((x) => habitOf(x.slot) && x.dishes.length && !x.fixed)) {
-    const h = habits.get(habitOf(d.slot)!), home = ownHome(own.find((o) => same(o.name, d.slot))!);
-    for (const p of d.people) if (h?.covers?.length) coversAt.set(`${d.date}|${home.toLowerCase()}|${p.toLowerCase()}`, h.covers);
+  // Each judged family dish brought up to its count (habits.ts DishFrequency): on days of its meals that lack it, spread over
+  // the week, in place of the plate's dish of its kind, else that meal's plate of theirs with its kind; never a day kept as
+  // set, never someone's own dish.
+  const placeAt = (slot: string, n: string) => filled.places.get(dishKey(n)) ?? placeOfDish(w, slot, n);
+  for (const [key, f] of dishFreq) {
+    const row = library.find((d) => d.key === key);
+    if (!row || f.times_per_week < 1) continue;
+    for (const meal of f.meals) {
+      const want = Math.round(f.times_per_week / Math.max(1, f.meals.length)), kd = placeAt(meal, row.name).kind;
+      const has = (d: { dishes: string[] }) => d.dishes.some((n) => dishKey(n) === key);
+      const had = [...saved.filter((x) => !!x.date && x.date < from && same(x.slot, meal) && x.dishes.some((y) => dishKey(y.dish) === key)).map((x) => x.date!),
+        ...days.filter((d) => same(d.slot, meal) && has(d)).map((d) => d.date)];
+      const cands = toPlan.filter((d) => same(d.slot, meal) && !d.fixed && !d.skip && d.dishes.length && !has(d));
+      const spread = (d: PlanDay, taken: string[]) => Math.min(...taken.map((x) => Math.abs(Date.parse(x) - Date.parse(d.date))), Number.MAX_SAFE_INTEGER);
+      for (let i = uniq(had).length; i < want && cands.length; i++) {
+        const d = cands.reduce((a, b) => (spread(b, had) > spread(a, had) ? b : a));
+        cands.splice(cands.indexOf(d), 1);
+        const same0 = kd ? d.dishes.find((n) => !forOf(d, n).length && same(placeAt(d.slot, n).kind ?? "", kd)) : undefined;
+        let plate: string[] | null = same0 ? d.dishes.map((n) => (n === same0 ? row.name : n)) : null;
+        if (!plate && kd) {
+          const t = (slots.find((x) => same(x.name, meal))?.templates ?? []).find((t0) => t0.parts.some((p) => "kind" in p && same(String((p as { kind?: string }).kind ?? ""), kd)));
+          const fill = t?.parts.map((p) => { const pk = "kind" in p ? String((p as { kind?: string }).kind ?? "") : "";
+            if (same(pk, kd)) return row.name;
+            return d.dishes.find((n) => !forOf(d, n).length && same(placeAt(d.slot, n).kind ?? "", pk)) ?? library.find((x) => same(x.slot, meal) && plannable(x) && same(x.kind ?? "", pk))?.name ?? null; });
+          if (fill && fill.every((x) => !!x)) plate = [...(fill as string[]), ...d.dishes.filter((n) => forOf(d, n).length)];
+        }
+        if (!plate) continue;
+        ruleImpact({ stage: "plan", rule: "dishFrequency.placed", quote: `${d.date} ${d.slot}`, before: d.dishes, after: plate, effect: "changed" });
+        for (const n of plate) if (!placedAs.has(placedKey(d, n))) placedAs.set(placedKey(d, n), { new: false, not_for: [], note: null, for_people: [] });
+        d.dishes = uniq(plate);
+        had.push(d.date);
+      }
+    }
   }
   // A meal the family set by hand that a change settles (deps.settle: a swap, a side added, a plate set for a day): its dishes
   // as they set them, pinned, and the meal scored and repaired around them like any other (round 16: one pipeline).
@@ -607,8 +662,10 @@ async function planWeek(deps: MakePlanDeps & { log: (line: string) => void }, in
     // Who each dish is for as they set it; who it is not for is the rules' word and the plates' (never a stale mark kept).
     for (const x of row.dishes) placedAs.set(placedKey(d, x.dish), { new: x.new, not_for: [], note: x.note, for_people: x.for_people });
     pinnedAt.set(slotDayKey(d.date, d.slot), d.dishes.map(dishKey));
-    // Their own dishes there are as set too: the own meals of that day are not planned again.
-    for (const x of days) if (x.date === d.date && own.some((o) => same(o.name, x.slot) && same(ownHome(o), d.slot))) x.fixed = true;
+    // Someone's own dish they set there too stays as set; anyone else's own dish of that meal is planned beside theirs (an
+    // elder's own phulkas on a dinner they set by hand).
+    for (const x of days) if (x.date === d.date && own.some((o) => same(o.name, x.slot) && same(ownHome(o), d.slot))
+      && row.dishes.some((y) => y.for_people.some((p) => x.people.some((q) => same(p, q))))) x.fixed = true;
   }
   /** The place (kind) of a dish at a meal. */
   const kindOf = (slot: string, name: string) => filled.places.get(dishKey(name)) ?? placeOfDish(w, slot, name);
@@ -692,11 +749,7 @@ async function planWeek(deps: MakePlanDeps & { log: (line: string) => void }, in
     // its own kind.
     const staple = (k: string | null) => !!k && !!catalogKind(k)?.staple;
     const stands = (x: string) => { const k = kindOf(d.slot, x).kind; return same(k ?? "", kd) || (staple(k) && staple(kd)); };
-    // Someone whose own habit dish there stands in for this kind (judged: curd rice for the family's rice) is off it too.
-    // (only while their own dish is on the plate, beside this one)
-    const covered = d.people.filter((p) => (coversAt.get(`${d.date}|${d.slot.toLowerCase()}|${p.toLowerCase()}`) ?? []).some((k) => same(k, kd))
-      && d.dishes.some((x) => dishKey(x) !== dishKey(name) && forOf(d, x).some((y) => same(y, p))));
-    return uniq([...d.dishes.filter((x) => dishKey(x) !== dishKey(name) && forOf(d, x).length && stands(x)).flatMap((x) => forOf(d, x)), ...covered]
+    return uniq(d.dishes.filter((x) => dishKey(x) !== dishKey(name) && forOf(d, x).length && stands(x)).flatMap((x) => forOf(d, x))
       .filter((p) => !inst.some((i) => same(i, p))));
   };
   const dishOfNow = (d: PlanDay, name: string) => ({ name, new: placedAs.get(placedKey(d, name))?.new ?? false,

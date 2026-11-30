@@ -844,7 +844,11 @@ function swapPlateOf(db: Db, day: SlotDay, out: string, into: string[], cuisines
   // gobi"): the plate's dish of the kind they asked for gives way, else theirs joins the plate; never the plate replaced whole.
   const onPlate = plate.some((d) => dishKey(d) === dishKey(out));
   const sameKind = onPlate ? undefined : plate.find((d) => dishes.some((x) => { const k = kindOf(x).kind; return !!k && !catalogKind(k)?.staple && ofKind(d, k); }));
-  const next = onPlate || !plate.length ? swappedPlate(plate, out, dishes) : sameKind ? swappedPlate(plate, sameKind, dishes) : uniqDishes([...plate, ...dishes]);
+  const next0 = onPlate || !plate.length ? swappedPlate(plate, out, dishes) : sameKind ? swappedPlate(plate, sameKind, dishes) : uniqDishes([...plate, ...dishes]);
+  // Their rice or bread named takes the place of the plate's of its kind (run exp15d: "rajma chawal" saved as Rajma, Steamed
+  // rice, Rice).
+  const stapleKind = (d: string) => { const k = kindOf(d).kind; return k && catalogKind(k)?.staple ? k : null; };
+  const next = next0.filter((d) => dishes.some((x) => dishKey(x) === dishKey(d)) || !stapleKind(d) || !dishes.some((x) => stapleKind(x) === stapleKind(d)));
   if (!onPlate && plate.length) ruleImpact({ stage: "feedback", rule: "update.swapGone", quote: out, before: plate, after: next, effect: "changed" });
   // A plate said: one dish of each kind it names (one dal means one dal).
   return words.length > 1 ? next.filter((d) => dishes.includes(d) || !kinds.some((k) => ofKind(d, k))) : next;
@@ -928,7 +932,8 @@ async function feedbackOnce(deps: UpdateDeps, b: Record<string, unknown>, by: st
   /** The planned meal an item names: its slot that day, else the slot that day with its dish. */
   const dayOf = (date: string, slot: string, dish: string) => (DATE.test(date) ? listSlotDays(deps.db, { from: date, to: date }).find((d) => same(d.slot, slot) || (!!dish && d.dishes.some((y) => same(y.dish, dish)))) : undefined);
   /** An item that names no planned meal is asked about, never dropped. */
-  const unplaced = (said: string) => confirm.push(`Which day and meal is that for: "${said}"?`);
+  const unplacedSaid: string[] = [];
+  const unplaced = (said: string) => unplacedSaid.push(said);
   for (const x of items) {
     const date = str(x.date), slot = str(x.slot), dish = str(x.dish), said = str(x.words) || words;
     if (isMealChange(x) || x.kind === "replan") continue;
@@ -1013,6 +1018,12 @@ async function feedbackOnce(deps: UpdateDeps, b: Record<string, unknown>, by: st
   // Every change of the message said as one (owner, 28 Nov: one block, never one per change).
   // Only what changed is said as changed (W1: "Updated the plan: Monday Lunch: Roti, Paneer bhurji", the same plate).
   const joined = joinChanges([...changes, ...(more?.change ? [more.change] : [])]);
+  // An item no planned meal was found for is asked about, unless the update read beside it already placed it on a meal (run
+  // exp15d: "which day and meal?" after the change was made).
+  for (const said of unplacedSaid) {
+    if (more?.change?.meals.length) ruleImpact({ stage: "feedback", rule: "feedback.unplacedPlaced", quote: said, before: "asked which meal", after: more.change.meals.map((m) => m.label), effect: "dropped" });
+    else confirm.push(`Which day and meal is that for: "${said}"?`);
+  }
   const real0 = joined ? { ...joined, meals: joined.meals.filter((m) => !unchanged.has(m.label.toLowerCase())) } : null;
   // What the edit did to the other meals: never changed for it; one question when it made one meaningfully worse.
   const edited = new Set([...changedMeals(daysBefore, listSlotDays(deps.db, { from: today })), ...asked.map((t) => `${t.date}|${t.slot.toLowerCase()}`)]);

@@ -1,5 +1,13 @@
 # Changelog
 
+## 4.6.1-exp.4
+
+- Experiment: how often you have a dish ("rajma chawal twice a week") is understood from your words and the week is planned
+  to it. Someone's own dish comes about as often as you said and at the meals it suits, beside the family's food, with no
+  extra rules of ours on top.
+- A plate you name with its rice ("rajma chawal") keeps one rice. Someone's own dish (two phulkas) stays on a meal you set by
+  hand. No "which day?" question about a change that was already made.
+
 ## 4.6.1-exp.3
 
 - Experiment: a habit like "curd rice when he's tired" comes about as often as it really does, once or twice a week where it
