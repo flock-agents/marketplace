@@ -101,7 +101,9 @@ describe("status: one question at a time", () => {
       "ref", "homework", "kind \"deadline\"", "todos", "circular", "notes", "re-read", "keeps that earlier item's ref",
       // One routine a day at the time they chose, and its one summary in the family group (else the person's chat).
       "ONE routine", "every day at 4 pm", "\"0 16 * * *\"", "family's time zone", "family group", "my chat with them",
-      "what's new from school", "homework with the day each is due", "NOTHING_NEW"]) expect(s.focus, w).toContain(w);
+      "what's new from school", "homework with the day each is due", "NOTHING_NEW",
+      // Owner round 5: what is due or happens tomorrow goes first.
+      "first, anything due or happening tomorrow"]) expect(s.focus, w).toContain(w);
     expect(s.focus).not.toContain("twice a day");
     expect(s.focus).not.toContain("never messages the family");
     expect(s.focus).toContain("setup_answered { item: \"school_app\" }");
