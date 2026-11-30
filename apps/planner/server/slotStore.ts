@@ -54,7 +54,8 @@ export type LibraryDish = { id: string; key: string; slot: string; name: string;
   disliked: boolean; prep: string | null; video_url: string | null; video_title: string | null; video_thumbnail: string | null;
   rating: string | null; rating_note: string | null; rated_on: string | null; rated_by: string | null; ratings: RatingEntry[];
   /** The kind it is a variant of, its catalog sub-kind and the catalog item it is (kinds.ts); null = not mapped / not in the catalog. */
-  kind: string | null; sub: string | null; catalog_item: string | null };
+  kind: string | null; sub: string | null; catalog_item: string | null;
+  /** The goals the read said this dish keeps (a dish no catalog data places). */ keeps?: string[] | null };
 export type Rule = { id: string; hard: boolean; what: RuleWhat; who: string | null; slots: string[] | null; days: Weekday[] | null;
   items: string[] | null; to: string | null; frequency: Frequency | null; per_meal: number | null; fasting_food: string[] | null; quote: string;
   /** What the rule is about, and what a swap gives instead (targets.ts); null = not typed (the older `items` / `to`). */
@@ -67,6 +68,8 @@ export type Rule = { id: string; hard: boolean; what: RuleWhat; who: string | nu
   from_date?: string | null; to_date?: string | null; occasion?: string | null;
   /** severe | mild: an allergy (the field decides, design C2). */ allergy?: AllergySeverity | null;
   /** What it was derived from ("profile:house:diet"); null: the family's own rule. */ source?: string | null;
+  /** The rule in a few plain words, as the read gave it ("less oil", "two phulkas at night"); null: its quote. */ words?: string | null;
+  /** The goals a note keeps, as the read said ("a little extra ghee on her chapati": high_calorie). */ keeps?: string[] | null;
   said?: unknown };
 
 // ── What a write takes: only the fields given change (an update), the rest take their defaults (an insert) ──
@@ -80,10 +83,10 @@ export type SlotDayInput = { date: string | null; slot: string; people?: string[
 export type LibraryInput = { name: string; slot: string; origin?: LibraryOrigin; frequency?: Frequency | null; days?: Weekday[] | null; said?: string | null;
   contains?: string[]; contains_read?: string[]; suggested?: boolean; untried?: boolean; offers?: number; disliked?: boolean;
   prep?: string | null; video_url?: string | null; video_title?: string | null; video_thumbnail?: string | null;
-  kind?: string | null; sub?: string | null; catalog_item?: string | null };
+  kind?: string | null; sub?: string | null; catalog_item?: string | null; keeps?: string[] | null };
 export type RuleInput = Omit<Rule, "id" | "who" | "slots" | "days" | "items" | "to" | "frequency" | "per_meal" | "fasting_food" | "targets" | "gives" | "when_present"> &
   Partial<Pick<Rule, "who" | "slots" | "days" | "items" | "to" | "frequency" | "per_meal" | "fasting_food" | "targets" | "gives" | "when_present">>;
-const EXTRA_RULE_COLS = ["strength", "from_date", "to_date", "occasion", "allergy", "source", "fast"] as const;
+const EXTRA_RULE_COLS = ["strength", "from_date", "to_date", "occasion", "allergy", "source", "fast", "words"] as const;
 
 // ── JSON lists and flags ──
 
@@ -103,12 +106,12 @@ export const libraryOf = (r: LibraryRow): LibraryDish => ({ id: r.id, key: r.key
   days: arrOrNull(r.days), said: r.said ?? null, contains: arr(r.contains), contains_read: arr(r.contains_read), origin: r.origin as LibraryOrigin, suggested: !!r.suggested,
   untried: !!r.untried, offers: r.offers ?? 0, disliked: !!r.disliked, prep: r.prep, video_url: r.video_url, video_title: r.video_title,
   video_thumbnail: r.video_thumbnail, rating: r.rating, rating_note: r.rating_note, rated_on: r.rated_on, rated_by: r.rated_by, ratings: arr(r.ratings),
-  kind: r.kind ?? null, sub: r.sub ?? null, catalog_item: r.catalog_item ?? null });
+  kind: r.kind ?? null, sub: r.sub ?? null, catalog_item: r.catalog_item ?? null, ...(r.keeps ? { keeps: arr<string>(r.keeps) } : {}) });
 export const ruleOf = (r: RuleRow): Rule => ({ id: r.id, hard: !!r.hard, what: r.what as RuleWhat, who: r.who, slots: arrOrNull(r.slots), days: arrOrNull(r.days),
   items: arrOrNull(r.items), to: r.to, frequency: (r.frequency as Frequency | null) ?? null, per_meal: r.per_meal, fasting_food: arrOrNull(r.fasting_food), quote: r.quote,
   targets: arrOrNull(r.targets), gives: objOrNull<RuleTarget>(r.gives),
   ...(r.when_present ? { when_present: arrOrNull<string>(r.when_present) } : {}),
-  ...Object.fromEntries(EXTRA_RULE_COLS.filter((k) => r[k] != null).map((k) => [k, r[k]])), ...(r.said ? { said: objOrNull(r.said) } : {}) });
+  ...Object.fromEntries(EXTRA_RULE_COLS.filter((k) => r[k] != null).map((k) => [k, r[k]])), ...(r.keeps ? { keeps: arr<string>(r.keeps) } : {}), ...(r.said ? { said: objOrNull(r.said) } : {}) });
 
 /** Run a write in one transaction; the pages hear of its changes only once it is committed. */
 export function commit<T>(db: Db, emit: Emit, run: (tx: Db, changes: Change[]) => T): T {
@@ -164,7 +167,7 @@ export function dropSlot(tx: Db, name: string, today: string, by: string, change
   deleteSlotDays(tx, { from: today, to: "9999-12-31", slot: had.name }, by, changes);
   return true;
 }
-/** Two or more meals that are one ("you are repeating two lunch boxes… make one box for Agastya"): one is kept, the others
+/** Two or more meals that are one ("you are repeating two lunch boxes… make one box for Kabir"): one is kept, the others
  *  dropped (dropSlot). Kept: the one named `keep`, else the first that is the given people's (by its name, then by its
  *  people), else the first. Its people become `people` when given (the box is for them), else everyone the meals were for.
  *  Null when fewer than two of the names are meals. */
@@ -188,10 +191,10 @@ export function mergeSlots(tx: Db, names: string[], opts: { keep?: string; peopl
 /** A word as a whole word, any capitals (letters and digits of any script count as the word's own). */
 export const wordRe = (word: string, flags = "iu"): RegExp =>
   new RegExp(`(?<![\\p{L}\\p{N}])${word.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\p{L}\\p{N}])`, flags);
-/** Does a meal's name say this person ("Agastya's lunch box" says Agastya)? */
+/** Does a meal's name say this person ("Kabir's lunch box" says Kabir)? */
 const nameSays = (slotName: string, person: string): boolean => !!person.trim() && wordRe(person).test(slotName);
 
-/** A meal saved under another name ("Agasti's lunch box" → "Agastya's lunch box", a person renamed): the slot, its days, its
+/** A meal saved under another name ("Kabeer's lunch box" → "Kabir's lunch box", a person renamed): the slot, its days, its
  *  library dishes, the rules and other meals that name it, and what the family said of its dishes. When a meal of the new name
  *  is there already, that one stays (it is what they said last) with both meals' people, and this one goes: its days on a date
  *  the other has are dropped, and its dishes the other has too. Null when there is no such meal. */
@@ -349,6 +352,14 @@ export function saveSlotDay(tx: Db, d: SlotDayInput, by: string, changes: Change
 }
 /** Remove slot-days with their dishes and ingredients: those dated `from`..`to`, all slots or one; `keepEdited` leaves the
  *  ones the family changed. Answers how many went. */
+/** How many weeks of planned days are kept: the plan learns from them; older ones go. */
+export const HISTORY_WEEKS = 26;
+/** The planned days older than HISTORY_WEEKS before today, removed with their dishes. Returns how many. */
+export function pruneHistory(tx: Db, today: string, changes: Change[]): number {
+  const d = new Date(`${today}T00:00:00`); d.setDate(d.getDate() - 7 * HISTORY_WEEKS - 1);
+  const before = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  return deleteSlotDays(tx, { from: "0000-01-01", to: before }, "app", changes);
+}
 export function deleteSlotDays(tx: Db, q: { from: string; to: string; slot?: string; keepEdited?: boolean }, by: string, changes: Change[]): number {
   const gone = listSlotDays(tx, q).filter((d) => !(q.keepEdited && d.edited));
   for (const d of gone) {
@@ -386,7 +397,7 @@ export function upsertLibrary(tx: Db, d: LibraryInput, by: string, changes: Chan
   const set = given({ origin: d.origin, frequency: d.frequency, days: d.days === undefined ? undefined : js(d.days), said: d.said,
     contains: d.contains && js(d.contains), contains_read: d.contains_read && js(d.contains_read), suggested: bit(d.suggested), untried: bit(d.untried),
     offers: d.offers, disliked: bit(d.disliked), prep: d.prep, video_url: d.video_url, video_title: d.video_title, video_thumbnail: d.video_thumbnail,
-    kind: d.kind, sub: d.sub, catalog_item: d.catalog_item });
+    kind: d.kind, sub: d.sub, catalog_item: d.catalog_item, keeps: d.keeps === undefined ? undefined : d.keeps?.length ? js(d.keeps) : null });
   if (had) {
     const row = tx.update(library).set({ ...set, updated_at: now(), updated_by: by }).where(eq(library.id, had.id)).returning().get();
     changes.push(["library", row.id, "update", by]);
@@ -447,6 +458,7 @@ const ruleCols = (r: Partial<RuleInput>) => given({ hard: bit(r.hard), what: r.w
   per_meal: r.per_meal, fasting_food: r.fasting_food === undefined ? undefined : js(r.fasting_food), quote: r.quote,
   targets: r.targets === undefined ? undefined : js(r.targets), gives: r.gives === undefined ? undefined : r.gives === null ? null : JSON.stringify(r.gives),
   when_present: r.when_present === undefined ? undefined : r.when_present?.length ? js(r.when_present) : null,
+  keeps: r.keeps === undefined ? undefined : r.keeps?.length ? js(r.keeps) : null,
   ...Object.fromEntries(EXTRA_RULE_COLS.map((k) => [k, r[k]])), said: r.said === undefined ? undefined : r.said === null ? null : JSON.stringify(r.said) });
 export function addRule(tx: Db, r: RuleInput, by: string, changes: Change[]): Rule {
   const row = tx.insert(rules).values({ ...ruleCols(r), hard: r.hard ? 1 : 0, what: r.what, quote: r.quote, updated_by: by }).returning().get();

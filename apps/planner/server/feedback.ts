@@ -9,7 +9,7 @@ import { AGAINST_KINDS, PROPOSE_AFTER, type FeedbackKind } from "./db/constants"
 import { dishKey } from "./dishText";
 import type { Db, Emit } from "./family";
 import { commit, dropSlot, getSlot, listLibrary, listSlotDays, mergeSlots, type Change } from "./slotStore";
-import { nearName, personToRename, renamePerson } from "./profiles";
+import { personToRename, renamePerson } from "./profiles";
 import { isBaseDish } from "./kinds";
 
 export type FeedbackEntry = { date: string | null; slot: string | null; dish: string; kind: FeedbackKind; to?: string | null; who?: string | null; quote?: string | null };
@@ -70,9 +70,9 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
 export const MEAL_CHANGE_KINDS = ["rename", "merge", "remove"] as const;
 export const isMealChange = (x: Record<string, unknown>): boolean => (MEAL_CHANGE_KINDS as readonly unknown[]).includes(x.kind);
 
-/** What the family said that changes the meals or the people, each acted on: a name corrected ("Son's name is Agastya (not
- *  Agasti)": the same person renamed everywhere, never a second one), two meals that are one ("you are repeating two lunch
- *  boxes… make one box for Agastya": one kept, for him, the other off the plan), a meal they stop ("no need for the kid's
+/** What the family said that changes the meals or the people, each acted on: a name corrected ("Son's name is Kabir (not
+ *  Kabeer)": the same person renamed everywhere, never a second one), two meals that are one ("you are repeating two lunch
+ *  boxes… make one box for Kabir": one kept, for him, the other off the plan), a meal they stop ("no need for the kid's
  *  tiffin"). Renames first, so the meals after them read the right names. What cannot be placed is asked, never dropped. */
 export function applyMealChanges(db: Db, emit: Emit, items: Record<string, unknown>[], today: string, by: string): { changed: string[]; confirm: string[] } {
   const changed: string[] = [], confirm: string[] = [];
@@ -104,15 +104,9 @@ export function applyMealChanges(db: Db, emit: Emit, items: Record<string, unkno
 }
 const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
 const peopleNames = (db: Db): string[] => db.select({ name: people.name, active: people.active }).from(people).all().filter((p) => p.active !== 0).map((p) => p.name);
-/** The person a meal is said to be for, as saved; a near spelling of one saved person is that person, renamed to how the
- *  family says it now ("one box for Agastya" with "Agasti" saved). Null when the name is no one's. */
-function forPerson(tx: Db, who: string, by: string, ch: Change[], changed: string[]): string | null {
-  const saved = peopleNames(tx).find((p) => same(p, who));
-  if (saved) return saved;
-  const near = personToRename(tx, null, who);
-  const r = near && nearName(near, who) ? renamePerson(tx, near, who, by, ch) : null;
-  if (r) changed.push(`${r.from} is ${r.to} now`);
-  return r?.to ?? null;
+/** The person a meal is said to be for, as saved. Null when the name is no one's (the merge is asked about). */
+function forPerson(tx: Db, who: string, _by: string, _ch: Change[], _changed: string[]): string | null {
+  return peopleNames(tx).find((p) => same(p, who)) ?? null;
 }
 
 /** The days a "plan these days again" item is about ("can you update the plan for Monday to Wednesday also"): its dates, from

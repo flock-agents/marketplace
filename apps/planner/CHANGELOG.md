@@ -1,5 +1,99 @@
 # Changelog
 
+## 4.5.0
+
+- One read of each new message (no re-read of the whole chat); the family's words read into structured plates, frequencies, rules and people, with code checking and applying them. Every planned meal is scored and repaired before it goes out (small fixes, then planned anew, then one question only when a must-keep rule is at risk). Visitors on a stay always at the meals, a packed lunch box always planned, one person never in two slots for one meal, protein from many foods in turn, duplicates folded, history kept bounded.
+
+## 4.5.0-exp.14
+
+- Experiment: visitors staying are always counted at the family's meals, and a child whose lunch is packed for school always
+  has her lunch box. Protein comes from many foods in turn (dals, curd, eggs, paneer, beans and more), each a few or many days
+  a week as is usual, so no one food comes every day. A dish that cannot be on its day can move to another day. Things the
+  plan cannot measure (like "less spicy") no longer count against a meal.
+
+## 4.5.0-exp.13
+
+- Experiment: every meal is checked before the plan goes out and fixed when something is off: a dish someone cannot have is
+  swapped for the closest one they can, a plate missing its usual part gets it, a meal that is too much work gets simpler.
+  A change is kept only when the week as a whole gets better, so variety is never traded away for one thing. You are asked
+  only when a food rule or a health need would be at risk, or two things you said cannot both hold, and at most once per plan.
+
+## 4.5.0-exp.12
+
+- Experiment: a school box you mention is always planned, and the child is not counted at the home lunch. When you name the
+  people of a group ("my parents are Rajesh and Meera") they take its place, with its rules and visits; no one appears
+  twice and nothing is left of someone removed. A dish you swapped out is not suggested again. Someone with their own
+  breakfast every day is not counted at the family's. Plans are checked meal by meal and person by person before they go
+  out, against your own way of having each meal.
+
+## 4.5.0-exp.11
+
+- Experiment: "next Friday for 10 days" starts on that Friday, always. A free breakfast day keeps to everyday dishes week
+  after week (plain idli again, never oats or ragi idli you never asked for).
+
+## 4.5.0-exp.10
+
+- Experiment: a school box that is "like lunch" follows lunch when you change it. A dish you ask to add "somewhere" goes on
+  a day away from the one that already has it, never on a day with its own dish (Saturday's bisi bele bath). A dish you
+  call more of a side is not a whole lunch.
+
+## 4.5.0-exp.9
+
+- Experiment: a guest's food rule (no eggs while grandparents stay) covers everyone's own breakfasts too. A swapped dish never
+  comes back on that meal, and a meal that did not change is never said as changed. A yearly fast with no date is just
+  noted, never asked about or given a date. A serving note shows once a day. Free breakfast days get a proper everyday
+  breakfast, never a sambar alone or an unusual variety. When a child just eats with the family, their own dish is dropped
+  that day.
+
+## 4.5.0-exp.8
+
+- Experiment: a meal someone skips says so first ("Lunch (Dad fasting, not eating): ..."), so no one reads it as theirs. A
+  person's own meal after a fast is their own simple plate (chapati and a dal, with their notes), not a copy of the family's.
+
+## 4.5.0-exp.7
+
+- Experiment: every lunch you describe is kept, even if one dish was hard to place, so a day you named ("saturday is bisi
+  bele bath") is always planned. A rice dish never comes on top of plain rice. A food rule is checked once more before any
+  plan goes out. Changing a meal only redoes the days already planned. "Sabji" set for a day becomes a real sabzi.
+
+## 4.5.0-exp.6
+
+- Experiment: a meal someone skips for a fast or while away says so on its line ("Dad fasting"). New people are
+  asked about together in one question. Your "idli" or "dosa" is the one most homes make, not a variety you never named,
+  and a swap gives one main per plate. To-dos ("ask the cook how much rice") never show as notes. A diabetic or allergy
+  need shows what it keeps off. Feedback lands on the day you named. "Shall I keep it simpler?" only comes after you said
+  meals are too much work, with what makes it a lot.
+
+## 4.5.0-exp.5
+
+- Experiment: a food rule always wins over a request (no eggs while the grandparents stay, even if you ask for an omelette
+  that night): the meal stays, I say why and offer a day that works. Lunch that is "what we have at dinner" is last night's
+  dinner, never the same dish twice in a day. Rice comes as often as you said across the week. A visit already planned is
+  said as planned.
+
+## 4.5.0-exp.4
+
+- Experiment: how often you have each dish holds across the week (a "sometimes" one comes a day or two). A school box
+  "like lunch" is planned every school day; "curd rice when he's tired" comes now and then, never every night. Someone who
+  eats mild never gets a very hot pickle. A rule you say for nights holds every night, and a rule for everyone is kept once.
+
+## 4.5.0-exp.3
+
+- Experiment: someone you call by a relation ("appa") is remembered with everything you said, and their name later just
+  renames them. A change you ask for on a day ("rajma chawal on Friday lunch", "Thursday dinner needs dal") lands on that
+  day; a fast covers that person's own breakfast too. Fewer questions during setup, one message of them at most. Milk that
+  comes every morning is saved as a subscription. Rice comes as often as you said, never twice in a day.
+
+## 4.5.0-exp.2
+
+- Experiment: no more fixed word lists deciding what you meant; the one read judges it from your words, with short notes
+  in plain words. Questions are asked once, and something you said plainly is saved without asking it back.
+
+## 4.5.0-exp.1
+
+- Experiment: what you tell the planner is read once, only the new messages, with what is saved beside them; a week-2
+  message is read as quickly as a week-1 one. Messages sent close together are read together.
+
 ## 4.4.4
 
 - Behind the scenes: the planner keeps a private log of when its own rules change what it read or planned, to check

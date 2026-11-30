@@ -296,6 +296,7 @@ export const library = sqliteTable("library", {
   kind: text("kind"),                                          // the kind it is a variant of (a catalog kind, or the slot's own kind); null = not mapped yet
   sub: text("sub"),                                            // its catalog sub-kind ("Poriyal/Thoran"); null for an own kind or not mapped
   catalog_item: text("catalog_item"),                          // the catalog item it is (kinds.json), whose contents it can take; null = a dish only this family makes
+  keeps: text("keeps"),                                        // JSON string[]: the goals the read said this dish keeps (high_protein...), for a dish no catalog data places
   provenance: text("provenance"),                              // JSON Said (profiles.ts): who named the dish, when, from where (`said` is the how-often words)
 }, (t) => [uniqueIndex("library_key_slot").on(t.key, t.slot)]);
 
@@ -324,6 +325,8 @@ export const rules = sqliteTable("rules", {
   occasion: text("occasion"),                                  // when: the occasion in their words ("Navratri"), held only on the dates given
   allergy: text("allergy"),                                    // severe | mild: the rule is an allergy (the field decides, not its words)
   source: text("source"),                                      // what it was derived from ("profile:house:diet"); null: the family's own rule
+  words: text("words"),                                        // the rule in a few plain words, as the read gave it ("less oil"); null: its quote
+  keeps: text("keeps"),                                        // JSON string[]: the goals a note keeps, as the read said ("extra ghee on her chapati": high_calorie)
   said: text("said"),                                          // JSON Said
 });
 

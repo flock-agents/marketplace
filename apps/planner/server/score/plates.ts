@@ -3,7 +3,7 @@
 // their cuisine), and the question asked once for each lunch or dinner of one whole dish not settled ("Is pasta the whole
 // dinner, or do you have something with it?"). Pure: reads only what it is given.
 import { dishKey } from "../dishText";
-import { catalogKind, cuisinePlates, isItemsPart, isLinkedPart, matchDish, type TemplatePart } from "../kinds";
+import { catalogItem, catalogKind, cuisinePlates, isItemsPart, isLinkedPart, matchDish, type TemplatePart } from "../kinds";
 import type { LibraryDish, Slot, SlotDay } from "../slotStore";
 import type { MealGap } from "./flags";
 import type { PlateShape } from "./profile";
@@ -12,7 +12,7 @@ import { roleOfKind } from "./views";
 import { mealCategory } from "./window";
 import { ruleImpact } from "../ruleImpact";
 
-type PlateDish = Pick<DishView, "kind" | "role">;
+type PlateDish = Pick<DishView, "kind" | "role"> & { name?: string };
 const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
 
 /** The plate that holds for a person at a meal: their own before the house's, one of a kind on their plate before the meal's
@@ -29,7 +29,7 @@ export function shapeFor(shapes: PlateShape[], meal: Meal, who: string, plate: P
  *  his phulkas") always holds for them. */
 function onOtherStaple(s: PlateShape, plate: PlateDish[]): boolean {
   const staples = s.needs.filter((n) => roleOfKind(n) === "staple");
-  // A whole dish that is the meal by itself (pav bhaji, idli with sambar: manual test 30 Nov, "Yogesh: no dal") is another
+  // A whole dish that is the meal by itself (pav bhaji, idli with sambar: manual test 30 Nov, "Arun: no dal") is another
   // way of having it too: the roti-sabzi plate's dal is that plate's.
   if (s.who) return false;
   if (!s.kind && plate.some((d) => d.role === "complete") && !staples.some((n) => plate.some((d) => keeps(n, d)))) {
@@ -43,7 +43,9 @@ function onOtherStaple(s: PlateShape, plate: PlateDish[]): boolean {
 function keeps(need: string, d: PlateDish): boolean {
   if (need === "main") return d.role === "main" || d.role === "complete";
   if (need === "staple" || need === "side") return d.role === need;
-  return !!d.kind && same(d.kind, need);
+  // A dish of the catalog keeps its own kind too, whatever kind it was saved under (G3: bisi bele bath read as a khichdi).
+  const own = d.name ? catalogItem(d.name)?.kind.name : undefined;
+  return (!!d.kind && same(d.kind, need)) || (!!own && same(own, need));
 }
 const NEED_SAID: Record<string, string> = { main: "no main dish", staple: "no rice or bread they can eat", side: "nothing on the side" };
 
@@ -55,9 +57,10 @@ export function shapeLacks(shape: PlateShape, plate: PlateDish[]): string | null
 
 /** How full a person's plate is, 0 to 10: the share of what their home's plate needs that it has (the learned plate's needs,
  *  else the closest of their cuisine's usual ways); neither known: null. */
-export function plateFullness(m: Pick<MealView, "meal" | "cuisines">, e: Pick<EaterView, "name" | "plate">, plates: PlateShape[]): Measure {
+export function plateFullness(m: Pick<MealView, "meal" | "cuisines" | "ways">, e: Pick<EaterView, "name" | "plate">, plates: PlateShape[]): Measure {
   const shape = shapeFor(plates, m.meal, e.name, e.plate);
-  const ways = shape ? [shape.needs] : cuisinePlates(m.meal, m.cuisines);
+  // The plate learned for them, else this meal's own plates or the usual ones of their cuisine, whichever it keeps best.
+  const ways = shape ? [shape.needs] : [...(m.ways ?? []), ...cuisinePlates(m.meal, m.cuisines)];
   if (!ways.length) return null;
   const lacking = (w: string[]) => w.filter((n) => !e.plate.some((d) => keeps(n, d)));
   const share = (w: string[]) => (w.length ? 1 - lacking(w).length / w.length : 1);

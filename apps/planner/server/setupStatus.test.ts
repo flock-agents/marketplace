@@ -3,7 +3,7 @@
 import { describe, it, expect } from "bun:test";
 import { boot } from "./testkit";
 import { byTopic, holds, lunchKnown, setupStatus, statusHousehold, FIRST_PLAN_DAYS, NOW_MAX, SPECIAL_KEY, type OpenAsk, type Snapshot } from "./setupStatus";
-import { askedIn, QUESTIONS } from "./setupQuestions";
+import { QUESTIONS } from "./setupQuestions";
 import { addDays } from "./dates";
 import { closeAsked } from "./updateState";
 import type { ModelRequest, ModelResult } from "./model";
@@ -203,9 +203,16 @@ describe("the confirms, after the four rounds (step 5)", () => {
 
   it("each asked once: one asked a while ago or closed is never handed out again; one just handed out is, until the reply", () => {
     const old = "2026-11-27T09:00:00.000Z", just = "2026-11-27T09:58:00.000Z";
-    const asks = [ask("health:dad", "health", { asked_at: old }), ask("box:Tara", "box", { asked_at: old, closed_at: just }), ask("word:kootu", "word", { asked_at: just }), ask("plate:x", "plate")];
+    const asks = [ask("health:dad", "health", { asked_at: old }), ask("word:kootu", "word", { asked_at: just }), ask("plate:x", "plate")];
     const s = setupStatus(snap({ answered: READY, asks, now: NOW }), TODAY);
-    expect(s.step).toEqual({ do: "confirm", asks: [asks[2], asks[3]] });
+    expect(s.step).toEqual({ do: "confirm", asks: [asks[1], asks[2]] });
+  });
+
+  it("one message of confirms before the first plan (X3): after it is answered only a must waits for its answer", () => {
+    const old = "2026-11-27T09:00:00.000Z", just = "2026-11-27T09:58:00.000Z";
+    const asks = [ask("box:Tara", "box", { asked_at: old, closed_at: just }), ask("plate:x", "plate"), ask("fast:dad", "fast")];
+    expect(setupStatus(snap({ answered: READY, asks, now: NOW }), TODAY).step).toEqual({ do: "confirm", asks: [asks[2]] });
+    expect(setupStatus(snap({ answered: READY, asks: asks.slice(0, 2), now: NOW }), TODAY).step?.do).toBe("first_plan");
   });
 
   it("the complete-plate question (once a plan exists) stays the meals' gap, as before, never a round's", () => {
@@ -278,24 +285,6 @@ describe("a dish of their own, for someone whose needs differ (one common menu b
     expect(ids(setupStatus(snap({ undecided: ["Arjun"], answered: [...ROUNDS_DONE, "ownDish"] }), TODAY))).not.toContain("ownDish");
     expect(ids(setupStatus(snap({ undecided: ["Arjun"], answered: READY }), TODAY))).not.toContain("ownDish");
     expect(setupStatus(snap({ undecided: ["Arjun"], answered: ROUNDS_DONE }), TODAY).coverage.find((c) => c.id === "ownDish")!.covered).toBeNull();
-  });
-});
-
-describe("which questions a setup chat asked", () => {
-  it("by the planner's wording, by its recall form, or by its topic, only with a reply after it", () => {
-    expect(askedIn(["Q: Which meals does Lakshmi make, and when does she come?", "A: breakfast and lunch, 8 am"])).toEqual(["cook"]);
-    expect(askedIn(["Q: You mentioned idli for breakfast. Anything else?", "A: poha"])).toEqual(["familyBreakfast"]);
-    expect(askedIn(["Q: And what do you all usually have for dinner?", "A: roti sabzi"])).toEqual(["familyDinner"]);
-    expect(askedIn(["Q: What did the family have for lunch over the past week? Tell me the dishes."])).toEqual([]);
-    expect(askedIn(["Q: Does anyone have an allergy?", "A: no"])).toEqual(["differently"]);
-    expect(askedIn(["Q: For Tara: the family's food, or something else at some meals? And a box for school?", "A: same food"])).toEqual(["childSame"]);
-  });
-
-  it("every question of the manifest is found by its own ask", () => {
-    for (const q of QUESTIONS) {
-      const ask = q.ask.replace(/\{\{\w+\}\}/g, "Tara");
-      expect(askedIn([`Q: ${ask}`, "A: yes"]), q.id).toContain(q.id);
-    }
   });
 });
 

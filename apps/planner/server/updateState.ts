@@ -11,17 +11,35 @@ export type Held = { id: string; lines: string[]; ask: string; why: "must" | "un
 export type Gap = { id: string; ask: string; why: string; topic?: "people" | "meals" | "cooking" | "other" };
 /** A line from a read that failed, kept to be read first next time. */
 export type UnreadLine = { key: string; q: boolean; who: string | null; text: string; source: SaidSource; confirmed: boolean };
-export type UpdateState = { read?: string[]; chat?: ChatLine[]; held?: Held[]; gaps?: Gap[]; musts_open?: string[]; feedback_rounds?: number; unread?: UnreadLine[];
+/** A line read, by its key, and when (an old state's bare keys are read as now). */
+export type ReadMark = string | { k: string; at: string };
+export type UpdateState = { read?: ReadMark[]; chat?: ChatLine[]; held?: Held[]; gaps?: Gap[]; musts_open?: string[]; feedback_rounds?: number; unread?: UnreadLine[];
   /** A setup question answered with nothing to save, by id: the family's words for it ("the cook handles everything"). */ answered_words?: Record<string, string> };
 
-/** The chat lines kept for the reader: the newest this many. */
-export const CHAT_KEPT = 300;
+/** The chat lines kept for the reader's "recent" (references: "he", "that one", "yes"): the newest this many. */
+export const CHAT_KEPT = 20;
+/** The lines read kept by key, so one is never read twice: the newest this many, none older than READ_DAYS. */
+export const READ_KEPT = 1000;
+export const READ_DAYS = 14;
+const keyOf = (m: ReadMark) => (typeof m === "string" ? m : m.k);
+/** The keys of the lines read. */
+export const readKeys = (s: UpdateState): Set<string> => new Set((s.read ?? []).map(keyOf));
+/** Lines read now, beside those read before (each key once, with its newest time). */
+export function markRead(s: UpdateState, keys: string[], at: string = new Date().toISOString()): ReadMark[] {
+  const fresh = new Set(keys);
+  return [...(s.read ?? []).filter((m) => !fresh.has(keyOf(m))), ...keys.map((k) => ({ k, at }))];
+}
+/** What is kept of the read keys: within READ_DAYS and the newest READ_KEPT (round 12: the state grew with every line). */
+export function keptReads(read: ReadMark[], now: Date = new Date()): ReadMark[] {
+  const since = new Date(now.getTime() - READ_DAYS * 86_400_000).toISOString();
+  return read.map((m) => (typeof m === "string" ? { k: m, at: now.toISOString() } : m)).filter((m) => m.at >= since).slice(-READ_KEPT);
+}
 
 export function updateState(h: { update_state: string | null }): UpdateState {
   try { const v = JSON.parse(h.update_state ?? "null"); return v && typeof v === "object" && !Array.isArray(v) ? v : {}; } catch { return {}; }
 }
 export function saveUpdateState(db: Db, id: string, s: UpdateState, by: string): void {
-  const kept: UpdateState = { ...s, chat: (s.chat ?? []).slice(-CHAT_KEPT), read: (s.read ?? []).slice(-5 * CHAT_KEPT) };
+  const kept: UpdateState = { ...s, chat: (s.chat ?? []).slice(-CHAT_KEPT), read: keptReads(s.read ?? []) };
   db.update(house).set({ update_state: JSON.stringify(kept), updated_at: new Date().toISOString(), updated_by: by }).where(eq(house.id, id)).run();
 }
 /** The state changed as it is now, read and written in one step: a pass that ran beside another (a feedback and an update

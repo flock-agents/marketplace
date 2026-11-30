@@ -11,12 +11,12 @@ const PROFILE_READ_ONLY: readonly string[] = ["reset", "variety_place", "cook_ti
 export const STYLES = PROFILE_CHANGES.filter((c) => !PROFILE_READ_ONLY.includes(c));
 /** The feedback item's own fields for a style. */
 export const STYLE_PROPS = { style: { type: "string", enum: STYLES }, day: { type: "string", enum: [...WEEKDAYS] } } as const;
-export const STYLE_READ = "style (how the plan should feel, not one dish: too_much_work, happy_to_cook_more (they like cooking more elaborate food), too_repetitive (the same food again and again), person_unhappy (someone keeps getting food they do not enjoy), make_extra (make more of a planned dish for the next meal: its dish and slot as planned), special_day or not_special (a day that should have special food, or no longer: day as Mon to Sun); its slot when it is about one meal)";
+export const STYLE_READ = "style (how the plan should feel, not one dish: too_much_work, happy_to_cook_more (they like cooking more elaborate food), too_repetitive (the same food again and again), person_unhappy (someone keeps getting food they do not enjoy), make_extra (make more of a planned dish for the next meal: its dish and slot as planned), special_day or not_special (a day that should have special food, or no longer: day as Mon to Sun), person_fine (they say a meal the plan asked about is fine for someone as it is), adjusting (someone adjusts and the others come first: 'we adjust, plan for the others first'; who: each of them, an item each); its slot when it is about one meal)";
 
 const PLACE_SAID = { low: "the usual favourites", medium: "a little variety", high: "lots of variety" } as const;
 const NEED_SAID: Record<string, string> = { main: "a main dish", staple: "rice or bread", side: "something on the side" };
 const andList = (xs: string[]) => (xs.length <= 1 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`);
-/** A complete plate as said back: "pasta is the whole dinner", "Gowri Shankar's dinner comes with roti". */
+/** A complete plate as said back: "pasta is the whole dinner", "Grandpa's dinner comes with roti". */
 function plateSaid(x: PlateShape): string {
   if (x.kind && !x.needs.length) return `${x.who ? `${x.who}: ` : ""}${x.kind.toLowerCase()} is the whole ${x.meal}`;
   const what = `${x.who ? `${x.who}'s ` : ""}${x.kind ? `${x.kind.toLowerCase()} at ` : ""}${x.meal}`;
@@ -36,6 +36,8 @@ export function styleSaid(c: ProfileChange): string {
     case "variety_place": return c.meal && c.place ? `Noted: ${PLACE_SAID[c.place]} at ${c.meal}` : "Noted: how much variety each meal has";
     case "cook_time": return c.dish && c.minutes ? `Noted: ${c.dish.toLowerCase()} takes about ${minutesSaid(c.minutes)}` : "Noted: how long that takes to cook";
     case "plate": return c.plate ? `Noted: ${plateSaid(c.plate)}` : "Noted: what makes that meal complete";
+    case "person_fine": return "Noted: that meal is fine as it is";
+    case "adjusting": return c.who ? `Noted: ${c.who} adjusts, the others come first` : "Noted: the others come first";
     case "reset": return "Back to the usual way of planning";
   }
 }
@@ -49,5 +51,5 @@ export function styleChange(x: Record<string, unknown>, slots: Slot[]): ProfileC
   if (!change) return null;
   const slot = slots.find((s) => same(s.name, str(x.slot))) ?? null;
   const day = WEEKDAYS.find((d) => d === x.day) ?? null;
-  return { change, slot: slot?.name ?? null, meal: slot ? mealCategory(slot, slots) : null, dish: str(x.dish) || null, day: day as Weekday | null, quote: str(x.words) || null };
+  return { change, who: str(x.who) || null, slot: slot?.name ?? null, meal: slot ? mealCategory(slot, slots) : null, dish: str(x.dish) || null, day: day as Weekday | null, quote: str(x.words) || null };
 }

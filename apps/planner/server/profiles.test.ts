@@ -272,11 +272,6 @@ describe("a person renamed (C1)", () => {
     expect(leftovers(k)).toEqual([]);
   });
 
-  it("with both saved, \"son\" means the one not yet named right", async () => {
-    const k = await misheard({ secondRow: true });
-    expect(personToRename(k.kit.db, "son", "Agastya")).toBe("Agasti");
-  });
-
   it("a name that is no one's changes nothing", async () => {
     const k = await misheard();
     const before = JSON.stringify([k.rows("people"), k.rows("slots"), k.rows("rules")]);
@@ -284,11 +279,10 @@ describe("a person renamed (C1)", () => {
     expect(JSON.stringify([k.rows("people"), k.rows("slots"), k.rows("rules")])).toBe(before);
   });
 
-  it("who is meant when the family names only the right name or a relation: the near spelling, else the one of that relation", async () => {
+  it("who is meant: the name or label the read gave, as saved; no spelling or relation word is matched (the read's, planner 4.5)", async () => {
     const k = await misheard();
-    expect(personToRename(k.kit.db, null, "Agastya")).toBe("Agasti");
-    expect(personToRename(k.kit.db, "son", "Agastya")).toBe("Agasti");
     expect(personToRename(k.kit.db, "Agasti", "Agastya")).toBe("Agasti");
-    expect(personToRename(k.kit.db, null, "Meera")).toBeNull();
+    expect(personToRename(k.kit.db, null, "Agastya")).toBeNull();
+    expect(personToRename(k.kit.db, "son", "Agastya")).toBeNull();
   });
 });

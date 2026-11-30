@@ -30,14 +30,13 @@ import { house as house_t, items as items_t, library as library_t, people as peo
 import { APP_NAMES, type GroceryApp } from "./db/constants";
 import { addDays, todayStr } from "./dates";
 import { cookVisits, daysSaid, getHouse, houseView, isObject, list, refuse, writeRoutes, type Db, type Emit } from "./family";
-import { cookLine, daysOf, ruleSaid, whoAsked, withoutPlaceholders, type SetupState } from "./setup";
+import { cookLine, daysOf, ruleSaid, whoAsk, whoAsked, withoutPlaceholders, type SetupState } from "./setup";
 import { AFTER_PLAN, IN_SPECIAL, QUESTIONS, ROUNDS, SPECIAL_ID, type Question } from "./setupQuestions";
 import { commit, listLibrary, listRules, listSlotDays, listSlots, type Slot } from "./slotStore";
 import { describedPlates, isPlateGapId, plannedPlates, plateGap } from "./score/plates";
 import { getScoreProfile } from "./score/profileStore";
-import { listCooks, listProfiles } from "./profiles";
+import { HOUSE, listCooks, listProfiles, type DietProfile } from "./profiles";
 import { askKey, asksOf, markAsked, patchUpdateState, recordAsks, updateState, type AskKind, type OpenAsk, type UpdateState } from "./updateState";
-import { undecidedPeople } from "./mealRead";
 import { getRoles, hasRoles, rolesSaid, type HouseRoles } from "./roles";
 import { setupFocus } from "./setupFocus";
 import { ruleImpact } from "./ruleImpact";
@@ -120,7 +119,7 @@ export const HOW_IT_WORKS_NEXT = "Setup is done: tell them once, in one short me
 // ── What it is read from ──
 
 export type StatusHousehold = { people: { name: string; group: string; self: boolean }[]; cookName: string | null; hasCook: boolean;
-  /** The cook as the household facts say it ("Lakshmi, Mon-Sat, 8am"); "" when none. */ cookSaid: string;
+  /** The cook as the household facts say it ("Sunanda, Mon-Sat, 8am"); "" when none. */ cookSaid: string;
   /** The named cooks of the household's help. */ cookNames: string[];
   weekly: { person: string; where: string; weekdays: string[] }[] };
 export type Snapshot = {
@@ -139,7 +138,7 @@ export type Snapshot = {
   /** The topics whose structured core is saved (the coverage map). */ structured?: string[];
   /** Musts said only in words (an allergy or a diet no closed value fits): the topic is not covered until they are structured. */ mustsOpen?: string[];
   /** Who decides the meals and who buys the groceries, as the planner saved them (roles.ts). */ roles?: HouseRoles;
-  /** People whose needs differ from the house's with no own dish, swap or answer yet (mealRead.ts undecidedPeople). */ undecided?: string[];
+  /** People whose needs differ from the house's with no own dish, swap or answer yet (undecidedPeople). */ undecided?: string[];
   /** The question about a complete plate, while open (score/plates.ts plateGap). */ plate?: Gap | null;
 };
 
@@ -252,11 +251,17 @@ const specialAsk = (s: Snapshot): OpenAsk | undefined => s.asks.find((a) => a.ke
 const specialDone = (s: Snapshot): boolean => !SPECIAL_QUESTION || !!specialAsk(s)?.closed_at || s.answered.includes(SPECIAL_ID) || s.skipped.includes(SPECIAL_ID);
 /** The round a question is in (0 to 3); -1: none (asked after, or as "anything special"). */
 const roundOf = (id: string): number => ROUNDS.findIndex((r) => r.ids.includes(id));
+/** The kinds of confirm that are asked before the first plan even after the one message of confirms: what is about a must. */
+const MUST_KINDS: AskKind[] = ["allergy", "health", "fast"];
 /** The confirms to hand out now: the update's open asks, ranked, at most CONFIRM_MAX. (The complete-plate question stays the
  *  meals' gap once the first plan exists, as before.) */
 function confirmsNow(s: Snapshot): OpenAsk[] {
   const now = s.now ?? new Date().toISOString();
-  const confirms = mergeWho(rankAsks(s.asks.filter((a) => a.key !== SPECIAL_KEY && toHand(a, now)))).slice(0, CONFIRM_MAX);
+  // One message of confirms before the first plan (X3): once one was handed out and answered, only a must its reply raises (an
+  // allergy, a health need, a fast) is asked before the plan; anything else waits for the plan's feedback (update hands it out).
+  const answeredBefore = (a: OpenAsk) => !!a.asked_at && !!a.closed_at && Date.parse(now) - Date.parse(a.asked_at) >= ASKED_FRESH_MS;
+  const roundDone = !s.planned.length && s.asks.some(answeredBefore);
+  const confirms = mergeWho(rankAsks(s.asks.filter((a) => a.key !== SPECIAL_KEY && toHand(a, now) && (!roundDone || MUST_KINDS.includes(a.kind))))).slice(0, CONFIRM_MAX);
   // "Anything special?" last, once, before the first plan: never handed out yet, or only just now (the same turn reading the
   // status twice). Once a plan is out, the family's feedback on it says what is special.
   const special = specialAsk(s);
@@ -264,15 +269,19 @@ function confirmsNow(s: Snapshot): OpenAsk[] {
   return confirms;
 }
 
-/** The new people of one turn asked as one question (owner, 30 Nov): "Just to check: who are Kritika and Ivani to you, and
- *  are those the right spellings?", one of the message's questions, its keys all marked asked with it. */
+/** The new people of one turn asked as one question (owner, 30 Nov): "Just to check: who are Nisha and Tira to you, and
+ *  are those the right spellings?", one of the message's questions, its keys all marked asked with it. Every who-question is
+ *  in it (T2): one in the read's own words ("Who is Kabir?", "What is Appa's name?") is added to it as it is. */
 export function mergeWho(asks: OpenAsk[]): OpenAsk[] {
-  const who = asks.filter((a) => a.kind === "who" && whoAsked([a.text]).length);
+  const who = asks.filter((a) => a.kind === "who");
   if (who.length < 2) return asks;
   const names = who.flatMap((a) => whoAsked([a.text]));
-  const list = `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
-  ruleImpact({ stage: "status", rule: "setupStatus.mergeWho", quote: names.join(", "), before: who.map((a) => a.text), after: `one question for ${list}`, effect: "merged" });
-  const merged: OpenAsk = { ...who[0], text: `Just to check: who are ${list} to you, and are those the right spellings?`, also: who.slice(1).map((a) => a.key) };
+  const own = who.filter((a) => !whoAsked([a.text]).length).map((a) => a.text);
+  const list = names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}` : names[0];
+  const named = !names.length ? [] : names.length > 1 ? [`Just to check: who are ${list} to you, and are those the right spellings?`] : [whoAsk(names[0])];
+  const text = [...named, ...own].join(" ");
+  ruleImpact({ stage: "status", rule: "setupStatus.mergeWho", quote: [...names, ...own].join(", "), before: who.map((a) => a.text), after: text, effect: "merged" });
+  const merged: OpenAsk = { ...who[0], text, also: who.slice(1).map((a) => a.key) };
   return asks.flatMap((a) => (a === who[0] ? [merged] : who.includes(a) ? [] : [a]));
 }
 
@@ -559,4 +568,17 @@ export function mountSetupStatusRoute(hono: Hono<any>, db: Db, emit: Emit, opts:
     });
     return { body: { ok: true, answered, skipped, status: await focus() } };
   });
+}
+
+/** Does a person's food differ from the house's: their own diet, a health need or an allergy. */
+const differs = (p: DietProfile, house: DietProfile | null): boolean =>
+  (!!p.diet && p.diet !== house?.diet) || !!p.health?.length || !!p.allergies?.length;
+/** The people whose needs differ from the house's and for whom the family has not said how it is handled: no own meal or
+ *  add-on of theirs, no swap for them, not cooked for apart. Each is one question: a different dish for them, or the common
+ *  food adjusted. Everyone else eats the one common menu. */
+export function undecidedPeople(db: Db): string[] {
+  const profiles = listProfiles(db), house = profiles.find((p) => same(p.who, HOUSE)) ?? null;
+  const ownMeal = (who: string) => listSlots(db).some((s) => s.kind !== "main" && s.usual_people.some((x) => same(x, who)));
+  const swapFor = (who: string) => listRules(db).some((r) => r.what === "swap" && !!r.who && same(r.who, who));
+  return profiles.filter((p) => !same(p.who, HOUSE) && differs(p, house) && !p.separate_plate && !ownMeal(p.who) && !swapFor(p.who)).map((p) => p.who);
 }

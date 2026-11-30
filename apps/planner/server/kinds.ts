@@ -16,7 +16,8 @@ export type CatalogItem = { name: string; aka?: string[]; cuisines?: string[]; c
   suggest: boolean; regional?: boolean; /** Not counted for a cook's visit cap (owner decision OD6, 26 Nov): a no-cook extra (salad, cut fruit, boiled eggs) or plain paratha. */ capFree?: boolean; sub: string; diet?: string; meals?: string[];
   /** What it needs the night before (design C6): never planned for the day the plan is made. */ prep?: Prep;
   /** How common it is in the homes of its cuisine (owner, 28 Nov): everyday, regular (unset) or rare (never suggested). */ tier?: Tier;
-  /** false: a young child does not usually eat it (bitter, very hot): never suggested at a meal a young child eats. */ kids?: false };
+  /** false: a young child does not usually eat it (bitter, very hot): never suggested at a meal a young child eats. */ kids?: false;
+  /** The protein sources of its main ingredients (round 14: scripts/kinds/ingredients.js PROTEIN_SOURCES). */ protein?: string[] };
 /** How common an item is: "everyday" first in a plan, "rare" planned only when the family names it. */
 export const TIERS = ["everyday", "rare"] as const;
 export type Tier = (typeof TIERS)[number];
@@ -36,10 +37,28 @@ export type RegionalMeaning = { cuisines: string[]; kind: string; sub: string | 
 export type RegionalWord = { word: string; forms: string[]; meanings: RegionalMeaning[] };
 /** How a home of these cuisines usually plates a meal (design 07): each way, the parts it needs (main, staple, side, or a kind). */
 export type CatalogPlate = { cuisines: string[]; meal: string; ways: string[][] };
-export type Catalog = { version: number; tags: string[]; parents: Record<string, string>; kinds: CatalogKind[]; notes?: string[]; regional?: RegionalWord[]; plates?: CatalogPlate[];
+export type Catalog = { version: number; tags: string[]; parents: Record<string, string>; kinds: CatalogKind[];
+  /** Each protein source with the days of a week it comes by default (a family's own words say more). */ protein_sources?: Record<string, { days: number; ingredients: string[] }>; notes?: string[]; regional?: RegionalWord[]; plates?: CatalogPlate[];
   /** Every ingredient the items name, and the content tags it brings (decided 21). */ ingredients?: Record<string, string[]> };
 
 export const CATALOG = catalogJson as Catalog;
+/** A dish's protein sources by its catalog item (exact names); none for a dish the catalog does not know. */
+export const proteinOf = (name: string): string[] => catalogItem(name)?.item.protein ?? [];
+/** The protein source an ingredient is in (egg, paneer, dal), when it is one. */
+export const proteinSourceOf = (ingredient: string): string | null => Object.entries(CATALOG.protein_sources ?? {}).find(([, x]) => x.ingredients.includes(ingredient))?.[0] ?? null;
+/** The days of a week a protein source comes by default. */
+export const proteinDays = (source: string): number => CATALOG.protein_sources?.[source]?.days ?? 7;
+/** The protein source every catalog item of a kind (one sub-kind when given) has; none when its items differ. */
+export function kindProtein(kind: string, sub?: string | null): string[] {
+  const k = catalogKind(kind);
+  const its = k ? k.items.filter((it) => !sub || norm(it.sub) === norm(sub)) : [];
+  if (!its.length) return [];
+  return (its[0].protein ?? []).filter((p) => its.every((it) => (it.protein ?? []).includes(p)));
+}
+/** The places (kind and sub-kind) whose every item brings protein: what a protein goal is kept by, from the catalog's data. */
+export const proteinPlaces = (): { kind: string; sub: string | null }[] => CATALOG.kinds.filter((k) => !k.staple)
+  .flatMap((k) => [{ kind: k.name, sub: null as string | null }, ...(k.subs.length > 1 ? k.subs.map((s) => ({ kind: k.name, sub: s.name as string | null })) : [])])
+  .filter((x) => { const its = catalogKind(x.kind)!.items.filter((it) => !x.sub || norm(it.sub) === norm(x.sub)); return its.length > 0 && its.every((it) => (it.protein ?? []).length > 0); });
 
 /** A dish's words as the catalog is matched on: lowercase, letters and digits, single spaces. */
 export const norm = (s: string): string => s.toLowerCase().normalize("NFKD").replace(/[̀-ͯ]/g, "").replace(/[^a-z0-9]+/g, " ").trim();
@@ -77,7 +96,7 @@ const COUNT_WORDS = ["one", "two", "three", "four", "five", "six", "seven", "eig
 const isCount = (w: string) => COUNT_WORDS.includes(w) || /^\d+$/.test(w);
 /** One of a counted word ("rotis": roti, "dosas": dosa, "sandwiches": sandwich). */
 export const singleWord = (w: string): string => (w.endsWith("es") && w.length > 4 && !matchDish(w.slice(0, -1)) && matchDish(w.slice(0, -2)) ? w.slice(0, -2) : w.endsWith("s") && w.length > 3 ? w.slice(0, -1) : w);
-/** The words a line counts, each as one ("Ankita takes, uh, two rotis": roti; "dad: one burger": burger); none without a count. */
+/** The words a line counts, each as one ("Asha takes, uh, two rotis": roti; "dad: one burger": burger); none without a count. */
 export function countedWords(quote: string): string[] {
   const ws = quote.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean), out: string[] = [];
   for (let i = 0; i < ws.length - 1; i++) if (isCount(ws[i]) && !isCount(ws[i + 1]) && ws[i + 1].length > 2) out.push(singleWord(ws[i + 1]));

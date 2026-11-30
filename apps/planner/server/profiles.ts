@@ -185,51 +185,17 @@ export function savePerson(tx: Db, p: { name: string; label?: string | null; hom
 
 // ── A person renamed ──
 
-/** Edits apart: "Agasti" and "Agastya" are 2. */
-function editDistance(a: string, b: string): number {
-  const x = a.toLowerCase(), y = b.toLowerCase();
-  let row = Array.from({ length: y.length + 1 }, (_, j) => j);
-  for (let i = 1; i <= x.length; i++) {
-    const next = [i];
-    for (let j = 1; j <= y.length; j++) next[j] = Math.min(row[j] + 1, next[j - 1] + 1, row[j - 1] + (x[i - 1] === y[j - 1] ? 0 : 1));
-    row = next;
-  }
-  return row[y.length];
-}
-/** Two spellings of one name, as a voice note mishears it ("Agasti", "Agastya"): a few letters apart, the start the same. */
-export const nearName = (a: string, b: string): boolean => {
-  const x = a.trim().toLowerCase(), y = b.trim().toLowerCase();
-  if (!x || !y || x === y || x[0] !== y[0]) return false;
-  return editDistance(x, y) <= (Math.min(x.length, y.length) >= 5 ? 2 : 1);
-};
-const CHILD_WORDS = new Set(["son", "daughter", "kid", "child", "boy", "girl"]);
-
-/** The person the family means to rename, as saved: by the old name or label they said; else by the relation they said
- *  ("son's name is…": the one son, or the one child); else the one person whose name is a near spelling of the new name (or
- *  of the old name said). Null when no one, or more than one, fits. */
-export function personToRename(db: Db, from: string | null, to: string): string | null {
-  const ps = db.select().from(people_t).orderBy(asc(people_t.created_at)).all().filter((p) => p.active !== 0);
+/** The person the family means to rename, as saved: by the name or label the read gave (the feedback read names them as the
+ *  planner's people are). Null when no one fits. Names only: no spelling or relation word is matched. */
+export function personToRename(db: Db, from: string | null, _to: string): string | null {
   const said = from?.trim() ?? "";
-  const one = (xs: typeof ps) => (xs.length === 1 ? xs[0].name : null);
-  if (said) {
-    const named = ps.find((p) => same(p.name, said) || (!!p.label && same(p.label, said)));
-    if (named) return named.name;
-    const word = said.toLowerCase().replace(/^(?:my|our|the)\s+/, "");
-    const others = ps.filter((p) => !same(p.name, to));
-    const byRelation = one(others.filter((p) => !!p.relationship && same(p.relationship, word)))
-      ?? (CHILD_WORDS.has(word) ? one(others.filter((p) => (!!p.relationship && CHILD_WORDS.has(p.relationship.toLowerCase())) || p.group === "child")) : null);
-    if (byRelation) return byRelation;
-  }
-  const others = ps.filter((p) => !same(p.name, to));
-  for (const name of [to, said].filter(Boolean)) {
-    const near = one(others.filter((p) => nearName(p.name, name)));
-    if (near) return near;
-  }
-  return null;
+  if (!said) return null;
+  return db.select().from(people_t).orderBy(asc(people_t.created_at)).all().filter((p) => p.active !== 0)
+    .find((p) => same(p.name, said) || (!!p.label && same(p.label, said)))?.name ?? null;
 }
 
 /** The setup's own memory after a rename (its people already swapped): the name kept so Flock's household facts read the new
- *  name for the old (setup.ts withNamed), the meals it keeps by name ("kid's tiffin" is "Agastya's tiffin"), and a question
+ *  name for the old (setup.ts withNamed), the meals it keeps by name ("kid's tiffin" is "Kabir's tiffin"), and a question
  *  about them not yet asked is about them by their name now (one question, asked once, whatever they are called). */
 function setupStateRenamed(raw: string | null, from: string, to: string): string | null {
   if (!raw) return raw;
@@ -253,9 +219,9 @@ function setupStateRenamed(raw: string | null, from: string, to: string): string
   return JSON.stringify(next);
 }
 
-/** A person renamed everywhere the planner names them ("Son's name is Agastya (not Agasti)"): their row, their profile, the
+/** A person renamed everywhere the planner names them ("Son's name is Kabir (not Kabeer)"): their row, their profile, the
  *  rules that are theirs or hold when they are there, the meals that are theirs (their people, and the meal's name:
- *  "Agasti's lunch box" → "Agastya's lunch box"), the planned days and dishes, their stays, a cook of that name, the house's
+ *  "Kabeer's lunch box" → "Kabir's lunch box"), the planned days and dishes, their stays, a cook of that name, the house's
  *  roles and setup state. When the new name is someone saved already (a later read made a second person), the two are one:
  *  what each had stays, under the new name, and the old row goes. The derived rules are rebuilt. Null when `from` is no one,
  *  or `to` is no name. */
@@ -387,7 +353,7 @@ export function visitsIn(v: unknown): CookVisitDays[] {
 /** Save a cook: by name when named; an unnamed cook is the one unnamed cook (a house with one cook says "the cook"). */
 export function saveCook(tx: Db, c: Cook, by: string, changes: Change[]): Cook {
   const all = listCooks(tx);
-  // A name given to the one unnamed cook names her ("the cook is Lakshmi"), unless it comes with visits of its own: a second cook.
+  // A name given to the one unnamed cook names her ("the cook is Sunanda"), unless it comes with visits of its own: a second cook.
   const unnamed = all.length === 1 && !all[0].name && (!c.visits.length || JSON.stringify(c.visits) === JSON.stringify(all[0].visits)) ? all[0] : undefined;
   const had = c.id ? all.find((x) => x.id === c.id)
     : c.name ? all.find((x) => x.name && same(x.name, c.name!)) ?? unnamed : all.find((x) => !x.name) ?? (all.length === 1 ? all[0] : undefined);
@@ -439,17 +405,19 @@ export function deriveRules(profiles: DietProfile[], eaters: Eater[]): RuleInput
     const may = new Set([...(me?.may ?? []), ...(me?.diet ? [] : house.may ?? [])]);
     const tags = DIET_FORBIDS[from.diet].filter((t) => !may.has(t));
     if (!tags.length) continue;
-    out.push({ ...base(name, from, "diet"), hard: true, strength: "must", what: "avoid", targets: ing(tags), quote: quoteOf(from, DIET_WORDS[from.diet]) } as RuleInput);
+    // Its foods are its items too, so any list of the rules shows what it keeps off (X4/T5: a diet or a health line read as
+    // "empty avoids"). Allergy and health rules below carry their tags the same way.
+    out.push({ ...base(name, from, "diet"), hard: true, strength: "must", what: "avoid", items: tags, targets: ing(tags), quote: quoteOf(from, DIET_WORDS[from.diet]) } as RuleInput);
   }
   for (const p of profiles) {
     const who = same(p.who, HOUSE) ? null : p.who;
     if (who && !people.some((n) => same(n, who))) continue;
-    for (const a of p.allergies ?? []) out.push({ ...base(who, p, `allergy:${a.tag}`), hard: true, strength: "must", what: "avoid", allergy: a.severity, targets: ing([a.tag]),
+    for (const a of p.allergies ?? []) out.push({ ...base(who, p, `allergy:${a.tag}`), hard: true, strength: "must", what: "avoid", allergy: a.severity, items: [a.tag], targets: ing([a.tag]),
       quote: quoteOf(p, `allergic to ${a.tag.replace(/_/g, " ")}`) } as RuleInput);
     const healthTags = uniq((p.health ?? []).flatMap((h) => HEALTH[h] ?? []));
-    if (healthTags.length) out.push({ ...base(who, p, "health"), hard: true, strength: "must", what: "avoid", targets: ing(healthTags), quote: quoteOf(p, (p.health ?? []).join(", ").replace(/_/g, " ")) } as RuleInput);
+    if (healthTags.length) out.push({ ...base(who, p, "health"), hard: true, strength: "must", what: "avoid", items: healthTags, targets: ing(healthTags), quote: quoteOf(p, (p.health ?? []).join(", ").replace(/_/g, " ")) } as RuleInput);
     const lessTags = uniq((p.health ?? []).flatMap((h) => HEALTH_SHOULD[h] ?? [])).filter((t) => !healthTags.includes(t));
-    if (lessTags.length) out.push({ ...base(who, p, "health_should"), hard: false, strength: "should", what: "avoid", targets: ing(lessTags), quote: quoteOf(p, (p.health ?? []).join(", ").replace(/_/g, " ")) } as RuleInput);
+    if (lessTags.length) out.push({ ...base(who, p, "health_should"), hard: false, strength: "should", what: "avoid", items: lessTags, targets: ing(lessTags), quote: quoteOf(p, (p.health ?? []).join(", ").replace(/_/g, " ")) } as RuleInput);
     if (p.never?.length) out.push({ ...base(who, p, "never"), hard: true, strength: "must", what: "avoid", items: p.never, targets: dedupe(p.never.flatMap(resolveTargets)), quote: quoteOf(p, `never ${p.never.join(", ")}`) } as RuleInput);
     if (p.dislikes?.length) out.push({ ...base(who, p, "dislikes"), hard: false, strength: "should", what: "avoid", items: p.dislikes, targets: dedupe(p.dislikes.flatMap(resolveTargets)), quote: quoteOf(p, `doesn't like ${p.dislikes.join(", ")}`) } as RuleInput);
     if (p.likes?.length) out.push({ ...base(who, p, "likes"), hard: false, strength: "prefer", what: "require", items: p.likes, targets: dedupe(p.likes.map(resolveTarget)), quote: quoteOf(p, `likes ${p.likes.join(", ")}`) } as RuleInput);
@@ -460,7 +428,9 @@ export function deriveRules(profiles: DietProfile[], eaters: Eater[]): RuleInput
     const goals = [...(p.goals ?? [])].sort((a, b) => Number(!LIGHT_GOALS.includes(a)) - Number(!LIGHT_GOALS.includes(b)));
     const note = uniq([...(p.health ?? []).filter((h) => !(HEALTH[h] ?? []).length).map(hint), ...goals.map(hint),
       p.spice ? `${p.spice} spice` : "", p.separate_plate ? "cooked for separately" : "", p.portion_form ? PORTION_WORDS[p.portion_form] : ""].filter(Boolean));
-    if (note.length) out.push({ ...base(who, p, "notes"), hard: false, strength: "should", what: "note", quote: `${who ?? "Everyone"}: ${note.join(", ")}` } as RuleInput);
+    // A goal its hint keeps in the person's own portion ("add ghee or paneer": more calories) is kept by the note itself.
+    const keeps = goals.filter((g) => PLATE_HINTS[g]?.inPortion && !(noDairy && PLATE_HINTS[g].noDairy));
+    if (note.length) out.push({ ...base(who, p, "notes"), hard: false, strength: "should", what: "note", quote: `${who ?? "Everyone"}: ${note.join(", ")}`, ...(keeps.length ? { keeps } : {}) } as RuleInput);
   }
   return out;
 }

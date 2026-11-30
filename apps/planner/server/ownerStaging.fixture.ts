@@ -1,8 +1,7 @@
 // The owner's own staging test (29 Nov, Home flock-6b0bf1a1, Flock 0.25.0-beta.10, planner 4.3.0): Yogesh, Kritika and Evaani
 // (5), vegetarian, roti and sabzi most days, dal with dinner, pasta now and then. His replies word for word (voice notes as
-// transcribed, the cut words filled from his meaning), the Butler's questions between them. The fake model answers each read
-// the way the run's saved planner shows the reads did, so code must turn those reads into what the family said; where only a
-// read's prompt can do better, the read answers as the fixed prompt asks (each marked "prompt").
+// transcribed, the cut words filled from his meaning), the Butler's questions between them. The fake model answers each reply's
+// one read as a good read writes it (planner 4.5): the fixture for the read's prompt, and for what code does with its change set.
 import type { ModelRequest, ModelResult } from "./model";
 
 export const S_NOW = new Date(2026, 10, 29, 11, 0);
@@ -28,78 +27,41 @@ export const A6 = "We generally have bread, garlic bread most, mostly with pasta
 export const A7 = "Also, we rarely have pasta, maybe once in two weeks or so";
 
 const ok = (json: unknown): ModelResult => ({ ok: true, json, model: "fake" });
-const NONE = { people: [], profiles: [], stays: [], cooks: [], plates: [], dated: [] };
-const MAINS = ["Breakfast", "Lunch", "Dinner"].map((name) => ({ name, kind: "main" }));
-type Part = { kind: string; sub?: string; dishes?: string[]; words?: string };
-const meal = (slot: string, plate: Part[], quote: string, more: Record<string, unknown> = {}) => ({ slot, plate, quote, ...more });
-const note = (quote: string, more: Record<string, unknown> = {}) => ({ hard: false, what: "note", quote, ...more });
-
-/** The run's reads, by the reply last sent (1..7): each setup read sees the whole chat and writes what it holds. */
-const LUNCH_SAID = "yesterday lunch we had, uh, mixed veg sabji and roti, and for dinner we had pasta. Um, for most days, we generally have roti and some form of sabji, uh, for lunch and for dinner.";
-const DINNER_SAID = "for most days, we generally have roti and some form of sabji, uh, for lunch and for dinner. In dinner, we generally have, uh, dal almost every day. Whenever we are having roti and sabji, so we generally add dal along with the sabji.";
-const MEALS_4 = [
-  meal("Breakfast", [{ kind: "Egg", sub: "Eggs", dishes: ["Omelet"], words: "omelet" }], "yesterday we had omelet"),
-  meal("Breakfast", [{ kind: "Dosa", dishes: ["Dosa", "Uttapam"], words: "dosa, uh, uttapam" }], "a variety of different things like dosa, uh, uttapam, um, poha"),
-  meal("Breakfast", [{ kind: "Poha", dishes: ["Poha"], words: "poha" }], "a variety of different things like dosa, uh, uttapam, um, poha"),
-  // The run's lunch: one day's lunch and the usual shape read as one, its dish pinned, "usually".
-  meal("Lunch", [{ kind: "Roti", words: "roti" }, { kind: "Sabzi", sub: "Sabzi", dishes: ["Mixed veg sabji"], words: "mixed veg sabji" }], LUNCH_SAID, { frequency: "usually", often: "for most days" }),
-  meal("Dinner", [{ kind: "Roti", words: "roti" }, { kind: "Sabzi", sub: "Sabzi", words: "some form of sabji" }, { kind: "Dal", sub: "Dal", words: "dal" }], DINNER_SAID, { frequency: "usually", often: "for most days" }),
-  // The run's dinner of pasta with the dal of the next sentence glued on.
-  meal("Dinner", [{ kind: "Pasta", words: "pasta" }, { kind: "Dal", sub: "Dal", words: "dal" }], "for dinner we had pasta"),
-];
-const RAJMA = { kind: "Dal", sub: "Rajma/Chole", words: "rajma type of thing" };
-const MEALS: Record<number, unknown[]> = {
-  1: [], 2: [], 3: [], 4: MEALS_4,
-  5: [...MEALS_4, meal("Lunch", [{ kind: "Rice", words: "rice" }, RAJMA], "sometimes also add rice and rajma type of thing", { frequency: "sometimes", often: "sometimes" })],
-  6: [...MEALS_4, meal("Lunch", [{ kind: "Rice", words: "rice" }, { ...RAJMA, words: "rajma" }], "rice maybe once a week is good enough", { frequency: "1/week", often: "maybe once a week" }),
-    // The run's garlic bread: a dinner of its own.
-    meal("Dinner", [{ kind: "Toast", words: "bread, garlic bread mostly" }], "We generally have bread, garlic bread most, mostly with pasta")],
-  7: [meal("Dinner", [{ kind: "Pasta", words: "pasta" }], "we rarely have pasta, maybe once in two weeks or so", { frequency: "fortnightly", often: "once in two weeks" }),
-    meal("Dinner", [{ kind: "Toast", words: "bread, garlic bread" }], "we rarely have pasta, maybe once in two weeks or so", { frequency: "fortnightly", often: "once in two weeks" })],
-};
-MEALS[7] = [...MEALS[6], ...MEALS[7]];
-const RULES_1 = [note("Kritika and I follow, uh, high protein, low calorie diet in general", { who: "spouse" }),
-  note("we generally put a little bit of extra ghee on her chapati", { who: "kid", frequency: "usually" })];
-const RULES_3 = [...RULES_1, note("we make a little bit at home", { who: "Evaani", slots: ["Dinner"], days: ["Sun"] })];
-const RULES_5 = [...RULES_3, { hard: true, what: "cap", slots: ["Lunch"], per_meal: 1, quote: "for lunch, I think one sabji is good enough" },
-  note("sometimes also add rice and rajma type of thing", { slots: ["Lunch"], frequency: "sometimes" })];
-const RULES_6 = [...RULES_5, note("rice maybe once a week is good enough")];
-const RULES: Record<number, unknown[]> = { 1: RULES_1, 2: RULES_1, 3: RULES_3, 4: RULES_3, 5: RULES_5, 6: RULES_6, 7: [...RULES_6, note("we rarely have pasta, maybe once in two weeks or so")] };
-const D = (name: string, slot: string, quote: string) => [name, slot, quote];
-const DISHES_4 = [D("Chapati", "Dinner", "extra ghee on her chapati"), D("Omelet", "Breakfast", "yesterday we had omelet"), D("Roti", "Lunch", "mixed veg sabji and roti"),
-  D("Mixed veg sabji", "Lunch", "mixed veg sabji and roti"), D("Roti", "Dinner", "roti and some form of sabji"), D("Dosa", "Breakfast", "dosa, uh, uttapam"),
-  D("Uttapam", "Breakfast", "dosa, uh, uttapam"), D("Poha", "Breakfast", "um, poha"), D("Jilebi", "Breakfast", "more like jilebi")];
-const DISHES_6 = [...DISHES_4, D("Rice", "Lunch", "rice maybe once a week"), D("Rajma chawal", "Lunch", "rajma chawal"), D("Bread", "Dinner", "bread, garlic bread"),
-  D("Garlic bread", "Dinner", "bread, garlic bread")];
-const DISHES: Record<number, unknown[]> = { 1: [D("Chapati", "Dinner", "extra ghee on her chapati")], 2: [D("Chapati", "Dinner", "extra ghee on her chapati")],
-  3: [D("Chapati", "Dinner", "extra ghee on her chapati")], 4: DISHES_4, 5: DISHES_4, 6: DISHES_6, 7: DISHES_6 };
-const OFTEN: Record<number, unknown[]> = { 6: [["Rice", "Lunch", "rice maybe once a week", "maybe once a week", "1/week", ""]] };
-OFTEN[7] = OFTEN[6];
-const EVAANI_DINNER = { name: "Evaani's dinner", kind: "addon", addon_of: "Dinner", usual_people: ["Evaani"], days: ["Sun"],
-  quote: "for Ivani, we generally make something for Sunday evening" };
-const HOME: Record<number, unknown> = {
-  1: { slots: MAINS, weekday_lunch: [{ person: "Yogesh", lunch: "home", quote: "I generally have lunch at home" }, { person: "Kritika", lunch: "carries", quote: "Kritika takes breakfast and lunch both" }] },
-  3: { slots: [...MAINS.slice(0, 2), { name: "Dinner", kind: "main", skip_days: [{ day: "Sun", skip: "eaten_out" }], quote: "most commonly on Sunday evenings" }, EVAANI_DINNER],
-    weekday_lunch: [{ person: "Yogesh", lunch: "home", quote: "I generally have lunch at home" }, { person: "Kritika", lunch: "carries", quote: "Kritika takes breakfast and lunch both" }],
-    family_cooks: [] },
-};
-HOME[2] = HOME[1];
-for (const n of [4, 5, 6, 7]) HOME[n] = { ...(HOME[3] as object), weekday_lunch: [...(HOME[3] as { weekday_lunch: unknown[] }).weekday_lunch,
-  { person: "Evaani", lunch: "away", quote: "She eats lunch, uh, in her daycare only" }] };
-/** The profile read of each reply's new lines. People and the name correction as the fixed prompt reads them (prompt): the
- *  relation a named person is, and the name a correction replaces. */
-const PROFILE: Record<number, unknown> = {
-  1: { ...NONE, people: [{ name: "Kritika", relationship: "wife", quote: "Kritika and I follow" }, { name: "Ivani", relationship: "daughter", group: "child", quote: "Ivani is eating family food" }],
+const note = (who: string | null, quote: string, more: Record<string, unknown> = {}) => ({ op: "add", hard: false, what: "note", ...(who ? { who } : {}), quote, ...more });
+const part = (kind: string, words: string, more: Record<string, unknown> = {}) => ({ kind, words, ...more });
+const ROTI_SABZI = [part("Roti", "roti"), part("Sabzi", "some form of sabji", { sub: "Sabzi" })];
+/** The one read of each reply (1..7), as a good read writes it (planner 4.5: the reply's change set, never the whole chat
+ *  again). The run's faults are each a judgement of the read's now (readPrompt.ts): one day's dishes are dishes of their
+ *  category, never on the usual plate; dal is the roti dinner's, never pasta's; garlic bread is on the pasta plate; "rice maybe
+ *  once a week" is the rice plate's how often; a relation word is the person the reply names (household_person). */
+const READ: Record<number, unknown> = {
+  1: { people: [{ op: "add", name: "Kritika", household_person: "spouse", relationship: "wife", quote: "Kritika and I follow" },
+      { op: "add", name: "Ivani", household_person: "kid", relationship: "daughter", group: "child", quote: "Ivani is eating family food" }],
     profiles: [{ who: "Yogesh", goals: ["high_protein", "low_calorie"], quote: "Kritika and I follow, uh, high protein, low calorie diet in general" },
       { who: "Kritika", goals: ["high_protein", "low_calorie"], quote: "Kritika and I follow, uh, high protein, low calorie diet in general" },
-      { who: "Ivani", goals: ["high_calorie"], quote: "Ivani, on the other hand, has generally high calories" }, { who: "house", spice: "medium", quote: "spice level is medium" }] },
-  2: { ...NONE, people: [{ name: "Evaani", was: "Ivani", quote: "Evaani is her name, not Ivani" }] },
-  3: { ...NONE, roles: { decides: ["Kritika"], shops: ["Kritika"], quote: "Kritika generally decides what gets cooked each day, and she's the one ordering groceries" } },
-  // The run's: the daycare lunch on the relation's word, and two replies of how often kept as the house's words.
-  4: { ...NONE, profiles: [{ who: "kid", words: "doesn't take lunch from home; eats lunch in daycare only", quote: "Evaani doesn't take lunch from home" }] },
-  5: NONE,
-  6: { ...NONE, profiles: [{ who: "house", words: A6, quote: A6 }] },
-  7: { ...NONE, profiles: [{ who: "house", words: `${A6} ${A7}`, quote: A7 }] },
+      { who: "Ivani", goals: ["high_calorie"], quote: "Ivani, on the other hand, has generally high calories" }, { who: "house", spice: "medium", quote: "spice level is medium" }],
+    weekday_lunch: [{ person: "Yogesh", lunch: "home", quote: "I generally have lunch at home" }, { person: "Kritika", lunch: "carries", quote: "Kritika takes breakfast and lunch both" }],
+    rules: [note("Ivani", "we generally put a little bit of extra ghee on her chapati", { words: "a little extra ghee on her chapati", items: ["chapati"], keeps: ["high_calorie"] })] },
+  2: { people: [{ op: "change", name: "Evaani", was: "Ivani", quote: "Evaani is her name, not Ivani" }] },
+  3: { meals: [{ op: "change", name: "Dinner", skip_days: [{ day: "Sun", skip: "eaten_out" }], quote: "most commonly on Sunday evenings" },
+      { op: "add", name: "Evaani's dinner", kind: "addon", addon_of: "Dinner", usual_people: ["Evaani"], days: ["Sun"], quote: "for Ivani, we generally make something for Sunday evening" }],
+    rules: [note("Evaani", "we make a little bit at home", { meals: ["Dinner"], days: ["Sun"], words: "a little made at home" })],
+    roles: { decides: ["Kritika"], shops: ["Kritika"], quote: "Kritika generally decides what gets cooked each day, and she's the one ordering groceries" } },
+  4: { weekday_lunch: [{ person: "Evaani", lunch: "away", quote: "She eats lunch, uh, in her daycare only" }],
+    plates: [{ op: "add", meal: "Breakfast", parts: [part("Egg", "omelet", { sub: "Eggs" })], frequency: "rarely", quote: "yesterday we had omelet" },
+      { op: "add", meal: "Breakfast", parts: [part("Dosa", "dosa, uttapam", { dishes: ["Dosa", "Uttapam"] })], quote: "a variety of different things like dosa, uh, uttapam, um, poha" },
+      { op: "add", meal: "Breakfast", parts: [part("Poha", "poha")], quote: "a variety of different things like dosa, uh, uttapam, um, poha" },
+      { op: "add", meal: "Lunch", parts: ROTI_SABZI, frequency: "usually", often: "for most days", quote: "for most days, we generally have roti and some form of sabji, uh, for lunch and for dinner" },
+      { op: "add", meal: "Dinner", parts: [...ROTI_SABZI, part("Dal", "dal", { sub: "Dal" })], frequency: "usually", often: "for most days", quote: "for most days, we generally have roti and some form of sabji, uh, for lunch and for dinner" },
+      { op: "add", meal: "Dinner", parts: [part("Pasta", "pasta")], frequency: "rarely", quote: "for dinner we had pasta" }],
+    dishes: [{ op: "add", name: "Omelet", meal: "Breakfast", kind: "Egg", sub: "Eggs", quote: "yesterday we had omelet" },
+      { op: "add", name: "Mixed veg sabji", meal: "Lunch", kind: "Sabzi", sub: "Sabzi", quote: "yesterday lunch we had, uh, mixed veg sabji and roti" },
+      { op: "add", name: "Jilebi", meal: "Breakfast", kind: "own", quote: "more like jilebi" }] },
+  5: { rules: [{ op: "add", hard: true, what: "cap", meals: ["Lunch"], per_meal: 1, items: ["sabji"], quote: "for lunch, I think one sabji is good enough" }],
+    plates: [{ op: "add", meal: "Lunch", parts: [part("Rice", "rice"), part("Dal", "rajma type of thing", { sub: "Rajma/Chole" })], frequency: "sometimes", often: "sometimes", quote: "sometimes also add rice and rajma type of thing" }] },
+  6: { plates: [{ op: "change", meal: "Lunch", n: 2, parts: [part("Rice", "rice"), part("Dal", "rajma", { sub: "Rajma/Chole" })], frequency: "1/week", often: "maybe once a week", quote: "rice maybe once a week is good enough" },
+      { op: "change", meal: "Dinner", n: 2, parts: [part("Pasta", "pasta"), { kind: "own", dishes: ["Garlic bread"] }], frequency: "rarely", quote: "We generally have bread, garlic bread most, mostly with pasta" }] },
+  7: { plates: [{ op: "change", meal: "Dinner", n: 2, parts: [part("Pasta", "pasta"), { kind: "own", dishes: ["Garlic bread"] }], frequency: "fortnightly", often: "once in two weeks", quote: "we rarely have pasta, maybe once in two weeks or so" }] },
 };
 
 /** The fake model of the whole run; `turn()` is the reply last sent. */
@@ -107,19 +69,8 @@ export function stagingModel(turn: () => number) {
   return async (req: ModelRequest): Promise<ModelResult> => {
     const p = req.purpose ?? "", user = (() => { try { return JSON.parse(req.user); } catch { return {}; } })();
     const n = turn();
-    if (p.includes("people, profiles")) return ok(PROFILE[n] ?? NONE);
+    if (p === "update: read the new lines") return ok(READ[n] ?? {});
     if (p.includes("plan feedback")) return ok({ items: [{ kind: "preference", words: user.said }] });
-    if (p.includes("sort")) return ok({ answers: [], lines: (user.lines ?? []).map((l: { n: number }) => ({ n: l.n, kind: "change" })) });
-    if (p.startsWith("setup: the home")) return ok(HOME[n] ?? { slots: MAINS });
-    if (p.startsWith("setup: the food rules")) return ok({ rules: RULES[n] ?? [], unplaced: [] });
-    if (p.startsWith("setup: the meals")) return ok({ meals: MEALS[n] ?? [] });
-    if (p.startsWith("setup: the dishes")) return ok({ library: DISHES[n] ?? [] });
-    if (p.includes("often")) return ok({ often: OFTEN[n] ?? [] });
-    if (p.includes("lint")) return ok({ dishes: [] });
-    // The run's kinds read: a dish with no kind of the catalog's is the family's own (Bread, Garlic bread, Jilebi), known ones as known.
-    if (p.includes("kinds")) return ok({ dishes: (user.dishes ?? []).map((d: { name: string; meal: string; known?: string }) =>
-      d.known ? { name: d.name, meal: d.meal, kind: d.known.split(" / ")[0], ...(d.known.includes(" / ") ? { sub: d.known.split(" / ")[1] } : {}), named: "dish" }
-        : { name: d.name, meal: d.meal, own: true, named: "dish" }) });
     if (p.includes("carefully")) return ok({ dishes: (user.dishes ?? []).map((d: string) => ({ dish: d, has: [] })) });
     if (p.includes("contain")) return ok(Object.fromEntries((user.dishes ?? []).map((d: string) => [d, Object.fromEntries((user.tags ?? []).map((t: string) => [t, /omelet|egg/i.test(d) && t === "egg"]))])));
     if (p.includes("guests")) return ok({ rules: [] });

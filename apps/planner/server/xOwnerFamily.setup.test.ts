@@ -1,8 +1,8 @@
 // Live run x-owner-family (2026-11-27, e2e setup-scenarios): Yogesh, Kritika and Evani, vegetarian with eggs; his parents
-// visit and eat no eggs. Their three replies and the plan feedback go through update with the real setup reader, a fake model
-// answering the way the run's saved state shows the reads did. What went wrong: "uttapam or dosa every week" lost its weekly
-// share and its words were joined twice, "rice maybe once a week" was lost, the chat notes were saved with no words and beside
-// the profiles' own, and eggs were kept off by three rules (one with an unknown tag) where the family said one thing.
+// visit and eat no eggs. Their three replies and the plan feedback go through update, a fake model answering each reply's change
+// set as a good read writes it (planner 4.5: the new lines only). What went wrong in the run: "uttapam or dosa every week" lost
+// its weekly share and its words were joined twice, "rice maybe once a week" was lost, the chat notes were saved with no words
+// and beside the profiles' own, and eggs were kept off by three rules (one with an unknown tag) where the family said one thing.
 import { beforeAll, describe, expect, it } from "bun:test";
 import { boot } from "./testkit";
 import { listRules, listSlots, type Rule } from "./slotStore";
@@ -18,66 +18,37 @@ const M2 = "So we are three of us, me Yogesh, my wife Kritika and our daughter E
 const M3 = "ok so weekdays - i work from office so i carry lunch, Kritika's usually home with Evani so they eat at home. my parents are coming next Friday actually, they'll be here for about 10 days. and for me and Kritika we usually just eat the family food but Kritika makes it with less oil for us, or sometimes she'll add extra protein like paneer or dal on the side. Evani gets the regular version with more ghee and all that. does that help?";
 const FEEDBACK = "looks good! oh and just to confirm - my parents are coming next Friday for 10 days so we'll need to drop all the eggs from that week onwards.";
 
-const plate = (...kinds: (string | { kind: string; dishes?: string[]; words?: string })[]) => kinds.map((k) => (typeof k === "string" ? { kind: k, words: k.toLowerCase() } : k));
+const part = (kind: string, more: Record<string, unknown> = {}) => ({ kind, words: kind.toLowerCase(), ...more });
 const DOSA = { kind: "Dosa", dishes: ["Uttapam", "Dosa"], words: "uttapam or dosa" };
-/** The meals read, per reply: the run's plates, with the how-often words a read writes when it strays from "<n>/week". */
-const MEALS: Record<number, unknown> = {
-  1: { meals: [
-    { slot: "Lunch", plate: plate("Roti", "Sabzi"), frequency: "usually", often: "a lot of", quote: "we eat a lot of roti and sabzi" },
-    { slot: "Dinner", plate: plate("Roti", "Sabzi"), frequency: "usually", often: "a lot of", quote: "we eat a lot of roti and sabzi" },
-    { slot: "Lunch", plate: plate("Rice"), frequency: "once a week", often: "maybe once a week", quote: "maybe rice once a week" },
-    { slot: "Breakfast", plate: [DOSA], frequency: "weekly", often: "every week", quote: "we do uttapam or dosa every week" }] },
-  2: { meals: [
-    { slot: "Lunch", plate: plate("Roti", "Sabzi"), frequency: "usually", often: "Mostly", quote: "Mostly roti sabzi" },
-    { slot: "Lunch", plate: plate("Rice"), frequency: "1/week", often: "maybe once a week", quote: "rice maybe once a week" },
-    { slot: "Breakfast", plate: [DOSA], frequency: "1/week", often: "every week", quote: "uttapam or dosa every week" }] },
-  3: { meals: [] }, 4: { meals: [] },
-};
-const note = (who: string | null, quote: string) => ({ hard: false, what: "note", ...(who ? { who } : {}), quote });
-const VISIT_RULE = (items: string[], quote: string) => ({ hard: true, what: "avoid", items, when_present: ["my parents"], quote });
-/** The rules read, per reply: each read again sees the whole chat and writes what it holds. */
-const RULES: Record<number, unknown[]> = {
-  1: [{ hard: true, what: "egg", quote: "eggs are fine for us" }, VISIT_RULE(["egg dishes"], "when they're here we can't have any egg dishes"),
-    note(null, "low oil stuff"), note("Yogesh", "high protein for me and her"), note("Kritika", "high protein for me and her"), note("Evani", "Evani needs more calories and fat")],
-  2: [{ hard: true, what: "veg", quote: "We are vegetarian but we eat eggs" }, VISIT_RULE(["eggs"], "so no eggs when they are here"),
-    { hard: true, what: "avoid", who: "my parents", items: ["eggs"], quote: "they don't eat eggs" },
-    note("Yogesh", "low oil and high protein"), note("Kritika", "low oil and high protein"), note("Evani", "Evani needs more fat and calories")],
-  3: [{ hard: true, what: "veg", quote: "We are vegetarian but we eat eggs" }, VISIT_RULE(["egg"], "so no eggs when they are here"),
-    note("Yogesh", "low oil and high protein"), note("Kritika", "low oil and high protein"), note("Evani", "Evani needs more fat and calories"),
-    note("Yogesh", "less oil for us"), note("Kritika", "less oil for us"),
-    note("Yogesh", "extra protein like paneer or dal on the side"), note("Kritika", "extra protein like paneer or dal on the side"), note("Evani", "more ghee and all that")],
-};
-RULES[4] = RULES[3];
-const NONE = { people: [], profiles: [], stays: [], cooks: [], plates: [], dated: [] };
-const STAY = { who: ["my parents"], from: "2026-12-04", to: "2026-12-14", quote: "my parents are coming next Friday" };
-/** The profile read, per reply: the run's saved profiles, the stay, and the dated rows it wrote (an occasion, then dates). */
-const PROFILE: Record<number, unknown> = {
-  1: { ...NONE, people: [{ name: "my parents", label: "my parents", home: "visits", quote: "my parents visit sometimes" }],
-    profiles: [{ who: "house", diet: "veg_egg", health: ["low_oil"], quote: "eggs are fine for us" }, { who: "Yogesh", goals: ["high_protein"], quote: "high protein for me and her" },
-      { who: "Kritika", goals: ["high_protein"], quote: "high protein for me and her" }, { who: "Evani", goals: ["high_calorie"], quote: "Evani needs more calories and fat so she grows properly" }],
-    dated: [{ avoid: ["egg dishes"], occasion: "when my parents visit", quote: "when they're here we can't have any egg dishes" }] },
-  2: { ...NONE, profiles: [{ who: "Yogesh", health: ["low_oil"], goals: ["high_protein"], quote: "For me and Kritika low oil and high protein" },
-    { who: "Kritika", health: ["low_oil"], goals: ["high_protein"], quote: "For me and Kritika low oil and high protein" },
-    { who: "Evani", goals: ["high_calorie"], quote: "Evani needs more fat and calories" }, { who: "my parents", never: ["eggs"], quote: "they don't eat eggs" }] },
-  3: { ...NONE, stays: [STAY] },
-  4: { ...NONE, stays: [STAY], dated: [{ avoid: ["eggs"], from: "2026-12-04", to: "2026-12-14", occasion: "my parents visiting", quote: "drop all the eggs from that week onwards" }] },
+const note = (who: string | null, quote: string) => ({ op: "add", hard: false, what: "note", ...(who ? { who } : {}), quote });
+/** The one read, per reply: what that reply adds to what is saved, as a good read writes it (the change set only, never the
+ *  whole chat again). "rice maybe once a week" is a lunch of rice with its dal; the visit's no eggs one rule that waits for them. */
+const READ: Record<number, unknown> = {
+  1: { people: [{ op: "add", name: "my parents", label: "my parents", home: "visits", quote: "my parents visit sometimes" }],
+    profiles: [{ who: "house", diet: "veg_egg", quote: "eggs are fine for us" }, { who: "Yogesh", health: ["low_oil"], goals: ["high_protein"], quote: "low oil stuff - high protein for me and her" },
+      { who: "Kritika", health: ["low_oil"], goals: ["high_protein"], quote: "low oil stuff - high protein for me and her" }, { who: "Evani", goals: ["high_calorie"], quote: "Evani needs more calories and fat so she grows properly" }],
+    cooks: [{ op: "add", visits: [{ at: "06:00", meals: ["Breakfast", "Lunch"] }, { at: "17:00", meals: ["Dinner"] }], quote: "the cook comes morning and evening" }],
+    plates: [{ op: "add", meal: "Lunch", parts: [part("Roti"), part("Sabzi")], frequency: "usually", often: "a lot of", quote: "we eat a lot of roti and sabzi" },
+      { op: "add", meal: "Dinner", parts: [part("Roti"), part("Sabzi")], frequency: "usually", often: "a lot of", quote: "we eat a lot of roti and sabzi" },
+      { op: "add", meal: "Lunch", parts: [part("Rice"), part("Dal")], frequency: "1/week", often: "maybe once a week", quote: "maybe rice once a week" },
+      { op: "add", meal: "Breakfast", parts: [DOSA], frequency: "1/week", often: "every week", quote: "we do uttapam or dosa every week" }],
+    rules: [{ op: "add", hard: true, what: "avoid", items: ["egg"], when_present: ["my parents"], quote: "when they're here we can't have any egg dishes" }] },
+  2: { profiles: [{ who: "my parents", never: ["eggs"], quote: "they don't eat eggs" }], roles: { decides: ["Kritika"], shops: ["Kritika"], quote: "Kritika decides what to make and does the shopping" } },
+  3: { stays: [{ who: ["my parents"], from: "2026-12-04", to: "2026-12-14", quote: "my parents are coming next Friday actually" }],
+    weekday_lunch: [{ person: "Yogesh", lunch: "carries", quote: "i work from office so i carry lunch" }],
+    rules: [note("Yogesh", "extra protein like paneer or dal on the side"), note("Kritika", "extra protein like paneer or dal on the side"), note("Evani", "more ghee and all that")] },
+  // The feedback says again what is saved (no eggs while they are here): nothing to change.
+  4: {},
 };
 
 const ok = (json: unknown): ModelResult => ({ ok: true, json, model: "fake" });
-/** The fake model: each read answers for the reply being read (`turn`). */
+/** The fake model: the one read answers for the reply being read (`turn`). */
 function fake(turn: () => number) {
   return async (req: ModelRequest): Promise<ModelResult> => {
     const p = req.purpose ?? "", user = (() => { try { return JSON.parse(req.user); } catch { return {}; } })();
-    if (p.includes("people, profiles")) return ok(PROFILE[turn()]);
+    if (p === "update: read the new lines") return ok(READ[turn()]);
     if (p.includes("plan feedback")) return ok({ items: [{ kind: "preference", words: FEEDBACK }] });
-    if (p === "setup: the home") return ok({ slots: ["Breakfast", "Lunch", "Dinner"].map((name) => ({ name, kind: "main" })),
-      cook: { visits: [{ at: "06:00", meals: ["Breakfast", "Lunch"] }, { at: "17:00", meals: ["Dinner"] }], quote: "the cook comes morning and evening" } });
-    if (p === "setup: the food rules") return ok({ rules: RULES[turn()], unplaced: [] });
-    if (p === "setup: the meals") return ok(MEALS[turn()]);
-    if (p === "setup: the dishes") return ok({ library: [] });
-    if (p.includes("often")) return ok({ often: [] });
     if (p.includes("contains")) return ok(Object.fromEntries((user.dishes ?? []).map((d: string) => [d, Object.fromEntries((user.tags ?? []).map((t: string) => [t, false]))])));
-    if (p.includes("kinds")) return ok({ dishes: [] });
     return { ok: false, code: "unavailable", message: `no fake for ${p}` };
   };
 }

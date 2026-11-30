@@ -25,8 +25,9 @@ export const PLAN_STYLE_SCHEMA = { type: "object", properties: {
     quote: STR } } },
   plates: { type: "array", items: { type: "object", required: ["meal", "needs", "quote"], properties: { meal: { type: "string", enum: [...MEALS] }, who: STR, dish: STR,
     needs: { type: "array", items: STR }, quote: STR } } },
+  flexible: { type: "array", items: { type: "object", required: ["who", "quote"], properties: { who: STR, quote: STR } } },
 } };
-export const PLAN_STYLE_READ = `- plan_style: how they want the plan to feel, only when these lines say it: variety (a meal they like varied, place high: "dinner is usually something different"; or kept to their favourites, place low: "breakfast is the same every day"), special_days (weekdays with something nice: "Fridays something nice"), effort (simple: "we keep it simple on weekdays", "nothing elaborate"; elaborate: "we love cooking, elaborate is fine"), leftovers (a dish made extra for the next meal: "extra dal at dinner for tomorrow's lunch": the dish and the meal it is made at), cook_time (how long a dish takes to cook: minutes when a number is said, "pasta is 15 minutes"; else speed quick or long, "rajma takes long"), plates (what makes a meal a complete plate for them, beside a main dish and their rice or bread: needs, each "${PLATE_PARTS.join('", "')}" or a dish category they name; "dinner is incomplete without dal": meal dinner, needs ["dal"]; with dish when it is about one dish, "pasta is enough on its own": dish "pasta", needs []; "we have salad with pasta": dish "pasta", needs ["side"]; with who when it is one person's, by their name: "at night appa has his two phulkas with the dal": who that person, meal dinner, needs ["main", "roti"]).`;
+export const PLAN_STYLE_READ = `- plan_style: how they want the plan to feel, only when these lines say it: variety (a meal they like varied, place high: "dinner is usually something different"; or kept to their favourites, place low: "breakfast is the same every day"), special_days (weekdays with something nice: "Fridays something nice"), effort (simple: "we keep it simple on weekdays", "nothing elaborate"; elaborate: "we love cooking, elaborate is fine"), leftovers (a dish made extra for the next meal: "extra dal at dinner for tomorrow's lunch": the dish and the meal it is made at), cook_time (how long a dish takes to cook: minutes when a number is said, "pasta is 15 minutes"; else speed quick or long, "rajma takes long"), plates (what makes a meal a complete plate for them, beside a main dish and their rice or bread: needs, each "${PLATE_PARTS.join('", "')}" or a dish category they name; "dinner is incomplete without dal": meal dinner, needs ["dal"]; with dish when it is about one dish, "pasta is enough on its own": dish "pasta", needs []; "we have salad with pasta": dish "pasta", needs ["side"]; with who when it is one person's, by their name: "at night grandma has her soft rice with the dal": who that person, meal dinner, needs ["main", "roti"]). flexible: each person who says they adjust or eat anything so the others come first ("we're fine with anything, plan for the kids": who those people).`;
 
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 const str = (v: unknown) => (typeof v === "string" ? v.trim() : "");
@@ -85,5 +86,10 @@ function plateChanges(v: unknown, people: string[]): ProfileChange[] {
 export function readPlanStyle(v: unknown, slots: Slot[], people: string[]): ProfileChange[] {
   if (!isObj(v)) return [];
   return [...varietyChanges(v.variety), ...dayChanges(v.special_days), ...effortChanges(v.effort), ...leftoverChanges(v.leftovers, slots), ...cookTimeChanges(v.cook_time),
-    ...plateChanges(v.plates, people)];
+    ...plateChanges(v.plates, people), ...flexChanges(v.flexible, people)];
+}
+/** The people who say they adjust or eat anything ("we're fine with anything, plan for the others"), by their saved names: the
+ *  others come first (round 13, inferred from their words, never asked). */
+function flexChanges(v: unknown, people: string[]): ProfileChange[] {
+  return items(v).flatMap((x) => { const who = people.find((p) => p.toLowerCase() === String(x.who ?? "").trim().toLowerCase()); return who ? [{ change: "adjusting" as const, who, quote: quote(x) }] : []; });
 }

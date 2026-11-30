@@ -13,8 +13,7 @@
 //           set_slot_day { date, slot, guests, occasion }   (Eval 2 guests)
 //           add_dish { name, slot }                          (Eval 1 contains accuracy: the contains read of one dish)
 import type { ModelCall } from "../../server/model";
-import { checkMealShape, mealKinds, plainPlates, type MealTemplate } from "../../server/kinds";
-import { checkMeals, templateOf, type MealPart, type ReadMeal } from "../../server/mealRead";
+import { checkMealShape, mealKinds, type MealTemplate } from "../../server/kinds";
 import type { PlanOut, SavedDish, SavedRule, SavedSlot, SetupOut } from "./result";
 import { WEEK, dateOf, type Household, type WeekEvent } from "./truth";
 
@@ -198,20 +197,3 @@ export function shapeErrors(s: SetupOut): string[] {
   return s.slots.flatMap((sl) => (sl.templates ? checkMealShape(sl.templates as MealTemplate[], { slot: sl.name, slots: s.slots.map((x) => x.name) }).map((e) => `${sl.name}: ${e}`) : []));
 }
 
-/** What the app's meals check would change in each slot's templates of a setup (server/mealRead.ts checkMeals and templateOf):
- *  read back as the meals read gives them, a template TRUTH holds must come out as itself, not split (more than two mains), not
- *  dropped (a staple alone at a shared meal), its parts the same kinds, sub-kinds, dishes and fixed dishes. Linked parts are
- *  laid on from a box's links, never read: those templates are left to checkMealShape. */
-export function mealReadErrors(s: SetupOut): string[] {
-  const errs: string[] = [];
-  const text = (ps: readonly unknown[]) => JSON.stringify(ps.map((p: any) => ("items" in p ? { items: p.items } : { kind: p.kind, sub: p.sub ?? null, dish: p.dish ?? null })));
-  for (const sl of s.slots) for (const t of sl.templates ?? []) {
-    if (t.parts.some((p) => "from" in p)) continue;
-    const parts = t.parts.map((p): MealPart => ("items" in p ? { kind: "", sub: null, dishes: p.items, words: "" }
-      : { kind: (p as { kind: string }).kind, sub: (p as { sub?: string }).sub ?? null, dishes: (p as { dish?: string }).dish ? [(p as { dish: string }).dish] : [], words: (p as { words?: string }).words ?? "" }));
-    const c = checkMeals([{ slot: sl.name, parts, frequency: (t.share ?? null) as ReadMeal["frequency"], days: (t.days ?? null) as ReadMeal["days"], often: "", quote: "" }], sl.kind === "main" ? plainPlates(sl.name.toLowerCase()) : null);
-    const got = c.meals.map((m) => templateOf(m, (_kind, name) => name));
-    if (got.length !== 1 || text(got[0].parts) !== text(t.parts)) errs.push(`${sl.name}: ${text(t.parts)} is saved as ${got.map((g) => text(g.parts)).join(" + ") || `nothing (${c.dropped.join("; ")})`}`);
-  }
-  return errs;
-}
