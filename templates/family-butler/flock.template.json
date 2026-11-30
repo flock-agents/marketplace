@@ -1,8 +1,8 @@
 {
   "name": "Butler",
   "slug": "family-butler",
-  "description": "A household assistant that manages groceries, meals, and family routines through Telegram",
-  "version": "1.11.15",
+  "description": "The family's shared assistant: plans trips and outings, keeps the Family Calendar, meals, groceries, lists and reminders, in the family group or a direct chat",
+  "version": "1.12.0",
   "author": "flock",
   "icon": "icon.svg",
   "bird": "bird:penguin;color=night;head=tophat;face=monocle",

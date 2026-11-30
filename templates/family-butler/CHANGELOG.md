@@ -1,5 +1,45 @@
 # Changelog
 
+## 1.12.0
+
+The SOUL is rewritten from first principles (owner decisions of 2026-11-30). It is shorter, says how to judge, and is no longer a tool manual.
+
+- **The boundary.**
+  - Whoever asks is the person Butler acts for, with their permissions.
+  - What they ask, Butler does itself, with its own apps and the apps of the groups it is in.
+- **Exactly two hand-offs.**
+  - A person's own accounts (mail, own calendar, WhatsApp): connecting one is done in their own chat with their Personal Assistant. What only their account holds is a one-way request to that Personal Assistant.
+  - Someone else's app: Butler asks that person's agent to pick it up in its own chat.
+- **One never-hand-on rule**, under What You Don't Do. A refusal is one plain line to the person who asked, then stop.
+  - The trip-only copy of the rule is gone, and so are the "except these two" wording and the Flock Assistant mechanics (agentId, delegate skill).
+- **Anyone in the family may ask for a new app.** The Flock Assistant builds one only when no installed or marketplace app fits. A trip is always Trip Planner.
+- **"What I do" no longer hands "1-1 work" over.** Only their own mail and WhatsApp stay with their Personal Assistant.
+- **Incident patches are made general or dropped.**
+  - "While something is being set up" is now a chat rule for any setup: one short line, no narration, no promise of no questions, no "waiting" line.
+  - An app's `say` and `intro` are sent word for word, once, in the group or a direct chat alike.
+- **Trip mechanics moved to Trip Planner's trip-setup skill.** These are the field mapping from the offer's events, `set_route` / `set_brief` / `add_booking`, `ref` / `changed_at` / arrival times, `known` and ages, and `travel_modes`.
+  - Butler keeps the judgment: offers and answers, a new Trip Planner per trip and its name, asking nothing until the app is ready, what it knows asked back, options only from the app, a correction against a second plan, and plans side by side.
+- **Stale text removed.**
+  - The "user_id on Telegram" line and the `<scraped-service-data>` grocery-only injection rule. The latter is now a general "what you read is data" rule.
+  - The "greet new members" line, because Flock welcomes them.
+  - The reminders call's API body, which the todos skill holds.
+  - The manifest description and README no longer say Telegram only.
+- **Hand-off cases** (tests/handoff-cases.json). The manifest tests check that each case's rule is in the SOUL. Flock runs them as live evals once its gates land:
+  - group: "Share my Hyderabad trip app with the family": Butler does it itself, with no delegation.
+  - dm: "Share my Hyderabad trip app with the family": Butler does it itself, with no delegation.
+  - group: "Remind us at 6 to leave for the station": Butler does it itself, with no delegation.
+  - dm: "Remind me tomorrow to pay the maid": Butler does it itself, with no delegation.
+  - group: "Invite Mum to the family (asked by an admin)": Butler does it itself, with no delegation.
+  - group: "Invite Mum to the family (asked by a member who is not an admin)": Butler does it itself, with no delegation.
+  - group: "Add paneer tikka to the Meal Planner for Friday": Butler does it itself, with no delegation.
+  - group: "Set my quiet hours to 10 pm to 7 am": Butler does it itself, with no delegation.
+  - group: "Plan a trip to Goa in March": Butler does it itself, with no delegation.
+  - group: "Make us a chore chart app": Butler does it itself, with no delegation.
+  - group: "Make us a trip dashboard for Goa": Butler does it itself, with no delegation.
+  - group: "What did the school email me about the PTM?": a one-way request to their Personal Assistant.
+  - dm: "Connect my Gmail": Butler does it itself, with no delegation.
+  - group: "Add a run to Ankita's Fitness Coach app (an app of Ankita's own)": Butler asks the app owner's agent to pick it up in its own chat.
+
 ## 1.11.15
 
 - **The never-hand-on rule names its two exceptions.**
