@@ -4,7 +4,7 @@
 import { eq } from "drizzle-orm";
 import { cooks as cooks_t, house as house_t, people as people_t } from "./db/schema";
 import { appOf, FAST_KINDS, RULE_WHATS, SKIPS, SLOTS, type GroceryApp, type RuleWhat, type Skip, type SlotKind } from "./db/constants";
-import { WEEKDAYS, type Weekday } from "./dates";
+import { saidDates, WEEKDAYS, type Weekday } from "./dates";
 import { dishKey, plainWords } from "./dishText";
 import { getHouse, houseView, isObject, type Db } from "./family";
 import { bareDish, catalogItem, catalogKind, checkMealShape, catalogSub, isItemsPart, isLinkedPart, matchDish, PLANNER_READ_TAGS, type MealTemplate, type TemplatePart } from "./kinds";
@@ -373,7 +373,7 @@ function applyRules(tx: Db, v: unknown, ctx: ApplyCtx, out: Applied): void {
   for (const x of quotedItems(v, ctx.lines, "rule")) {
     const op = str(x.op), had = str(x.id) ? saved.find((r) => r.id === str(x.id)) : undefined;
     if (op === "remove") { if (had && removeRule(tx, had.id, ctx.by, ctx.changes)) out.changed.push(`Removed: ${had.quote}.`); continue; }
-    const r0 = ruleIn(x, slots);
+    const r0 = ruleIn(x.starts && ctx.today ? { ...x, ...(({ from, to }) => ({ from, until: to }))(saidDates(x, ctx.today)) } : x, slots);
     if (!r0) continue;
     // A rule's days are only the days its own words say (Z4: "no rice at night" saved for Saturday, from the sentence after it).
     if (r0.days?.length && !daysOf(dayWordsIn(r0.quote)).length) { ruleImpact({ stage: "read", rule: "read.daysUnsaid", quote: r0.quote, before: { days: r0.days }, after: { days: null }, effect: "rescoped" }); r0.days = null; }

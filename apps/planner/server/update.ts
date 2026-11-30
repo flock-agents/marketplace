@@ -21,7 +21,7 @@
 import type { Context, Hono } from "hono";
 import { and, eq, isNotNull, isNull } from "drizzle-orm";
 import { house as house_t, library as library_t, people as people_t, rules as rules_t, slot_days } from "./db/schema";
-import { addDays, mondayOf, todayStr, weekdayLong, weekdayOf } from "./dates";
+import { addDays, mondayOf, saidDates, todayStr, weekdayLong, weekdayOf } from "./dates";
 import { getHouse, houseView, isObject, list, refuse, writeRoutes, type Db, type Emit } from "./family";
 import { READ_MAX_TOKENS, type ModelCall, type ModelRequest, type ModelResult, type ModelTask } from "./model";
 import { containsRead, daysOf, householdOf as householdFacts, placePerson, plainWords, renamePlaceholder, ruleSaid, transcriptLines, WHO_ASK, withNamed, withPlannerPeople } from "./setup";
@@ -145,7 +145,7 @@ const dateText = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString("e
 
 /** Write the people's half of the read: people (placed among the saved by name, label or the Flock placeholder the read says
  *  they are), their food profiles, stays. A value no closed list holds is kept in words, and a must said only in words asked. */
-function saveRead(tx: Db, json: Record<string, unknown>, lines: Line[], o: { after: boolean; by: string; changes: Change[]; household: unknown }): Saving {
+function saveRead(tx: Db, json: Record<string, unknown>, lines: Line[], o: { after: boolean; by: string; changes: Change[]; household: unknown; today?: string }): Saving {
   const out: Saving = { saved: [], confirm: [], mustsOpen: [], changed: [] };
   const items = (k: string) => (Array.isArray(json[k]) ? (json[k] as unknown[]).filter(isObject) : []);
   /** `keep`: what the read says of them is theirs, so someone not placed yet is saved under the read's word and asked about
@@ -190,9 +190,11 @@ function saveRead(tx: Db, json: Record<string, unknown>, lines: Line[], o: { aft
 
 /** A read's visits with their dates as stays (who comes, from, to, the meals), the visitors by their saved names; one without
  *  dates is asked. */
-function saveStays(tx: Db, stays: Record<string, unknown>[], lines: Line[], out: Pick<Saving, "saved" | "confirm" | "changed">, o: { after: boolean; by: string; changes: Change[]; household: unknown }): void {
+function saveStays(tx: Db, stays: Record<string, unknown>[], lines: Line[], out: Pick<Saving, "saved" | "confirm" | "changed">, o: { after: boolean; by: string; changes: Change[]; household: unknown; today?: string }): void {
   for (const s of stays) {
-    const who = uniq(strs(s.who).filter((w) => !isHouseWord(w)).map((w) => personIn(tx, w, o.household))), from = str(s.from), to = str(s.to) || str(s.from);
+    // A start said by its weekday is worked out here, never by the read (N2).
+    const { from, to } = o.today ? saidDates(s, o.today) : { from: str(s.from), to: str(s.to) || str(s.from) };
+    const who = uniq(strs(s.who).filter((w) => !isHouseWord(w)).map((w) => personIn(tx, w, o.household)));
     if (!who.length) continue;
     if (!DATE.test(from) || !DATE.test(to) || to < from) { out.confirm.push(`When ${who.length > 1 || /s$/.test(who[0]) ? "are" : "is"} ${who.join(" and ")} coming, and until when?`); continue; }
     saveStay(tx, { who, from, to, meals: strs(s.meals).length ? strs(s.meals) : null, said: saidFor(lines, str(s.quote)) }, o.by, o.changes);
@@ -470,7 +472,7 @@ export async function runUpdate(deps: UpdateDeps, b: Record<string, unknown>, by
     // People first, so the meals and rules said of them find them by their name now. Who is at the table is no must: a visit
     // with its dates is saved at once, also from a line held for its question.
     const out = saveRead(tx, { people: only("people"), profiles: only("profiles"), stays: quotedItems(j.stays, family, "stays") }, [...family, ...released],
-      { after, by, changes: ch, household });
+      { after, by, changes: ch, household, today });
     const home = applyHousehold(tx, j, { by, changes: ch, lines: release, household, after, first: !after, saidOf: (q) => saidFor(release, q), today });
     syncAges(tx, household);
     return { ...out, home, covered: tidyReaderRows(tx, by, ch, (quote) => saidFor(release, quote)) };

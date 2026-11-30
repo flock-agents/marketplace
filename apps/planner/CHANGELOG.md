@@ -1,5 +1,10 @@
 # Changelog
 
+## 4.5.0-exp.11
+
+- Experiment: "next Friday for 10 days" starts on that Friday, always. A free breakfast day keeps to everyday dishes week
+  after week (plain idli again, never oats or ragi idli you never asked for).
+
 ## 4.5.0-exp.10
 
 - Experiment: a school box that is "like lunch" follows lunch when you change it. A dish you ask to add "somewhere" goes on

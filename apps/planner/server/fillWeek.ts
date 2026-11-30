@@ -665,9 +665,15 @@ export function fillWeek(input: FillInput): FillResult {
       : fillerParts.has(kp) ? [] : familyPool(s, kp, sub ? [] : mk?.subs ?? []);
     // A part whose words name one dish ("curd rice", "ragi dosa") has no new one of its kind: they named the dish.
     const neu: Item[] = !kp || mk?.own || !!wordsDish(s, kp) ? [] : newPool(s, kind!, sub, sub ? [] : mk?.subs?.length ? mk.subs : uniq(fam.map((x) => x.sub).filter((x): x is string => !!x)), fam);
-    // A filler day of a meal (their plates leave it free) gets the kind's everyday dishes, never an uncommon one (U2: Oats upma).
-    const common = fillerParts.has(p) ? neu.filter((x) => catalogItem(x.name)?.item.tier === "everyday") : neu;
-    return { kind, sub, fam, neu: common.length ? common : neu, free: fillerParts.has(p) };
+    // A filler day of a meal (their plates leave it free) gets the kind's everyday dishes, never an uncommon one (U2: Oats upma;
+    // N3: once the everyday Idli was planned a week before, the next week fell back to Rava, Oats and Ragi idli). The everyday
+    // ones come back before any other.
+    if (fillerParts.has(p) && kind) {
+      const everyday = (x: Item) => catalogItem(x.name)?.item.tier === "everyday";
+      const usual = catalogPool(s, kind, sub, [], true).filter(everyday);
+      if (usual.length) return { kind, sub, fam: usual, neu: [], free: true };
+    }
+    return { kind, sub, fam, neu, free: fillerParts.has(p) };
   };
   /** The catalog items the family's category parts make theirs (lead's rule, 25 Nov), by dish key. */
   w.ownItems = new Set(shaped.filter((s) => !suggestedAt(s)).flatMap((s) => (s.templates ?? []).flatMap((t) => t.parts)

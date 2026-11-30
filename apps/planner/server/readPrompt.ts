@@ -8,6 +8,8 @@ import { PLAN_STYLE_READ, PLAN_STYLE_SCHEMA } from "./score/setupStyle";
 
 const STR = { type: "string" }, STRS = { type: "array", items: STR }, NUM = { type: "number" };
 const DAYS = { type: "array", items: { type: "string", enum: [...WEEKDAYS] } };
+/** A start said by its weekday ("next Friday", "Friday after next"): code works out the date (N2), never the read. */
+const STARTS = { type: "object", properties: { day: { type: "string", enum: [...WEEKDAYS] }, week: { type: "string", enum: ["coming", "following"] } }, required: ["day"] };
 const OP = { type: "string", enum: ["add", "change", "remove"] };
 const obj = (props: Record<string, unknown>, required: string[] = []) => ({ type: "object", ...(required.length ? { required } : {}), properties: props });
 const list = (props: Record<string, unknown>, required: string[] = []) => ({ type: "array", items: obj(props, required) });
@@ -32,13 +34,13 @@ export const READ_SCHEMA = obj({
   contains: list({ dish: STR, tags: STRS, keeps: STRS }, ["dish", "tags"]),
   kitchen: STRS,
   rules: list({ op: OP, id: STR, hard: { type: "boolean" }, what: { type: "string", enum: [...RULE_WHATS] }, who: STR, meals: STRS, days: DAYS, items: STRS, to: STR,
-    frequency: STR, per_meal: NUM, fast: { type: "string", enum: [...FAST_KINDS] }, fasting_food: STRS, when_present: STRS, from: STR, until: STR, occasion: STR,
+    frequency: STR, per_meal: NUM, fast: { type: "string", enum: [...FAST_KINDS] }, fasting_food: STRS, when_present: STRS, from: STR, until: STR, starts: STARTS, for_days: NUM, occasion: STR,
     words: STR, keeps: STRS, quote: STR },
   ["op", "quote"]),
   cooks: list({ op: OP, name: STR, visits: list({ days: DAYS, at: STR, meals: STRS }), makes: STRS, words: STR, time_limit: STR, quote: STR }, ["op", "quote"]),
   family_cooks: list({ person: STR, days: DAYS, quote: STR }, ["person", "days", "quote"]),
   weekday_lunch: list({ person: STR, lunch: { type: "string", enum: ["away", "carries", "home"] }, quote: STR }, ["person", "lunch", "quote"]),
-  stays: list({ who: STRS, from: STR, to: STR, meals: STRS, quote: STR }, ["who", "quote"]),
+  stays: list({ who: STRS, from: STR, to: STR, starts: STARTS, for_days: NUM, meals: STRS, quote: STR }, ["who", "quote"]),
   apps: obj({ main: STR, fallback: STR, quote: STR }),
   subscriptions: list({ item: STR, source: STR, amount: NUM, unit: STR, every_days: NUM, quote: STR }, ["item", "quote"]),
   day_plates: list({ date: STR, meal: STR, dishes: STRS, quote: STR }, ["date", "meal", "dishes", "quote"]),
@@ -71,6 +73,7 @@ const PEOPLE = `People and their food (people, profiles, stays, dated rules):
 - people: who eats at home (home "usually") or visits (home "visits"), with age in years when said (a baby of 9 months: 0.75), relationship, group. A group named before their names ("Parents", "my in-laws") is one person with that label as name and label. was: a name they correct ("Tara is her name, not Tera"): the one person, by the right name, was the wrong one; never a second person. remove: they say someone is no one at home ("there is no Ekam, that was a typo"). A name in a garbled or unclear line, said of no one (a voice note's stray word), is no person.
 - profiles: the household's own (who "house") and each person's differences. diet (veg: no meat, fish or eggs; veg_egg: eats eggs, no meat or fish; non_veg; jain; satvik; vegan), may (what a person eats despite the diet: "egg"), never (foods never on their plate at any meal; the house's: never cooked), allergies (each a food with severity severe or mild), health (diabetic, lactose_free, gluten_free, low_salt, low_oil, renal, high_bp, pregnant, breastfeeding), goals (high_protein, low_carb, high_calorie, weight_loss, low_calorie...), spice, likes, dislikes (foods they don't like: kept off their plate when there is another choice), separate_plate (always cooked for apart), portion_form (puree, mashed, soft, cut_small, for a baby or an elder), words (a few words for what fits nothing else). A list you write replaces the saved one: write it whole. A person's exception is theirs only ("we're veg, eggs okay for our son": house veg, the son may egg). A food kept off one meal only (a school tiffin with no peanuts, "no rice at night") is a rule at that meal, never a never.
 - stays: visitors at home from a date to a date, with the meals when said: who as people name them.
+- A date said by its weekday or as "from next week" is never worked out by you: write starts { day, week } (week "coming": the next such day from today, "next Friday" and "this Friday" both; "following": the one a week after that, "Friday after next", "not this Friday, the next one") and for_days when they say how long ("for 10 days": 10), on a stay or a dated rule, and no from or to. A date they say as a date ("on the 12th", "5 December") is from and to.
 - What a visitor eats is theirs: "my sister comes on Sundays, she is vegan" is her profile (and her stay), never the whole table's diet. A food the table goes without while they are here ("no eggs when my parents are here", "drop the eggs from the week they come") is one rule that waits for them (when_present), never dated rules, never a rule for every day.
 - A dislike said any way ("he won't touch karela", "usko bhindi pasand nahi") is a dislike; a fast said any way (a weekly, monthly or festival fast) is a fasting rule; "I asked my mom, she doesn't eat onion" is her never, not a complaint.
 - kitchen: the regional kitchens they say they cook ("we're South Indian", "mostly Punjabi food"), as one of: tamil, kerala, karnataka, andhra, maharashtra, gujarat, goa, parsi, sindhi, rajasthan, punjab, kashmir, bengal, odisha, assam, south, north, west, east, central, northeast, continental, indo_chinese.`;
