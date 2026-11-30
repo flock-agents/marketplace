@@ -1,7 +1,7 @@
 // The calendar's setup for Flock's Butler (agentInterface.setup; owner 2026-11-30): the `status` operation answers
 // { done, focus }, the turn's instruction in plain text, one question at a time:
 //   1. how the school sends updates (a WhatsApp group, a school app, email; several allowed): school_updates;
-//   2. a school app named: first, once, what time it is read each day (4 pm unless they say), then handed to the Flock Assistant the usual way (delegate to flock-helper), with the brief of Flock's
+//   2. a school app named: its web address (asked here, so the plan asks nothing), then, once, what time it is read each day (4 pm unless they say), then handed to the Flock Assistant the usual way (delegate to flock-helper), with the brief of Flock's
 //      own "Kids' school" job: its plan builds the skill that reads the site and one routine a day at that time on the calendar's
 //      agent, which also posts one short summary of what is new in the family group (NOTHING_NEW when nothing is), and sends
 //      the site's sign-in link as soon as it needs it. The routine writes through import_events under one source and the
@@ -26,6 +26,8 @@ export const SETUP_ANSWERED_FIELDS = ["item", "skipped"];
 export const HOW_QUESTION = "How does the school send updates: a WhatsApp group, a school app (which one?) or email?";
 export const CHECK_TIME_QUESTION = "What time should I check the school app every day? I'd suggest 4 pm.";
 export const DEFAULT_CHECK_TIME = "16:00";
+/** The school app's address, asked by the setup itself so the plan has nothing to ask (owner, live run 6: two open questions). */
+export const addressQuestion = (app: string) => `What's the web address your school uses for ${app}? The page you sign in on.`;
 const HHMM = /^([01]\d|2[0-3]):([0-5]\d)$/;
 /** "16:00" as people say it: "4 pm", "5:30 pm". */
 export function spokenTime(t: string): string {
@@ -77,11 +79,11 @@ export function schoolAppBrief(s: State, kids: string[]): string {
   const source = schoolSource(app);
   const at = s.check_time ?? DEFAULT_CHECK_TIME;
   return [
-    `Kids' school: ${SCHOOL_JOB_GOAL} The school sends updates on ${app} (${s.app_url ? `sign-in page ${s.app_url}` : "address not known: the plan asks for it, never a guess"}).`,
+    `Kids' school: ${SCHOOL_JOB_GOAL} The school sends updates on ${app} (sign-in page ${s.app_url}).`,
     kids.length ? `The kids: ${kids.join(", ")}.` : "",
     `Plan a skill that reads ${app} (login: { name: "${app}"${s.app_url ? `, url: "${s.app_url}"` : ""} }) and ONE routine that runs it every day at ${spokenTime(at)} (schedule "${cronAt(at)}", in the family's time zone), both on me, the agent Family Calendar is paired with (connectTo me).`,
     `The routine's chat is the family group, where Family Calendar is; with no group yet, my chat with them.`,
-    `Send the sign-in link here as soon as the plan needs it; signing in is their go-ahead.`,
+    `Everything the plan needs is here: ask the family nothing; send the sign-in link here as soon as the plan needs it, and signing in is their go-ahead.`,
     `The routine puts what is new or changed on Family Calendar with its import_events operation, one call per run: { "source": "${source}", "label": "${app}", items }.`,
     `Each item: ref = the item's own id on the site (else its date and title), so a re-read updates it instead of adding it again; an item that corrects, moves or calls off an earlier one keeps that earlier item's ref (cancelled: true when called off); who = the kid's name; notes = what it says, in its words.`,
     `Homework: kind "deadline", date = the day it is due, todos: [{ title, due }]. A fee due: kind "deadline". A circular, an announcement or a school event: an event on its day, with its time when given, and notes.`,
@@ -100,6 +102,9 @@ export async function setupStatus(cal: Cal): Promise<{ done: boolean; focus: str
   if (!s.answered.updates) {
     step = [`Ask now, word for word: "${HOW_QUESTION}" Several are fine.`,
       "Save their reply with school_updates { channels: [whatsapp | app | email], app?: the school app's name, whatsapp_for?: school | activities | both (what they said the WhatsApp groups are for; leave it out when they didn't say), words: their reply }. They want to leave it: setup_answered { item: \"updates\", skipped: true }."];
+  } else if (needsHandOff(s) && !s.app_url) {
+    step = [`Ask now, word for word: "${addressQuestion(s.app ?? "the school app")}"`,
+      `Save it with school_updates { app_url: "<the address they gave>" }, as they gave it (add https:// when they leave it out); never a guess from the app's name. They don't know it or would rather not: setup_answered { item: "school_app", skipped: true }.`];
   } else if (needsHandOff(s) && !s.check_time) {
     step = [`Ask now, word for word: "${CHECK_TIME_QUESTION}"`,
       `Save it with school_updates { check_time: "HH:MM" } (24-hour). A plain ok, or no time: check_time: "${DEFAULT_CHECK_TIME}". They'd rather not have the school app read: setup_answered { item: "school_app", skipped: true }.`];
