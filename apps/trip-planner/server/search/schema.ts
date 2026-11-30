@@ -87,7 +87,10 @@ export const activities = sqliteTable("activities", {
   lng: real("lng"),
   why: text("why"),
   photo: text("photo"),                                 // a photo link (https), loaded by the page through /api/photo
-  photo_by: text("photo_by"),                           // "lookup" when the app's Wikipedia lookup set the photo; null: the agent's (never re-judged)
+  photo_by: text("photo_by"),                           // "lookup": the app's Wikipedia lookup set the photo; "page": taken from the place's own page; null: the agent's (never re-judged)
+  // The place search's own facts (0.10.0). Both nullable, so the schema push adds them to existing copies.
+  page: text("page"),                                   // the place's own page (https), as the place search gave it; its preview picture is the photo (page-photo.ts)
+  pin_by: text("pin_by"),                               // "search": lat/lng are the place search's own point for this place; null: geocoded from its place or name
   source: text("source"),                               // family | agent
   status: text("status").notNull().default("suggested"), // suggested | approved | kept | rejected
   // Where it sits in the days. All nullable, so the schema push adds them to existing copies.

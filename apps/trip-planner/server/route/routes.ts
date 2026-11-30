@@ -528,7 +528,7 @@ export function routeRoutes(hono: Hono<any>, kit: Kit, deps: RouteDeps = {}) {
     const kids = Array.isArray(b?.children_ages) && b!.children_ages.length > 0;
     for (const stop of rows.filter((r) => r.type === "stop" && r.place)) {
       const items = await thingsToDo(deps.search, deps.model, { place: stop.place! }, likes, kids);
-      if (items.length) await addActivitySuggestions(kit, {}, items, by ?? "app", stop.id);
+      if (items.length) await addActivitySuggestions(kit, {}, items, by ?? "app", stop.id, { search: true });
     }
   };
 

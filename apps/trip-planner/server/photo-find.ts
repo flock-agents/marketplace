@@ -4,10 +4,13 @@
 // The lookup is the fallback: a photo that came with the thing (the agent's, from the page it read) is never looked up, and one
 // sent later replaces a "" or a looked-up photo (search/activities.ts).
 import { eq } from "drizzle-orm";
+import { existsSync, mkdirSync, writeFileSync } from "fs";
+import { join } from "path";
 import type { Kit } from "@flock/app-kit";
 import { route_rows } from "./db/schema";
 import { activities } from "./search/schema";
-import { PHOTO_USER_AGENT } from "./photos";
+import { PHOTO_USER_AGENT, type Resolver } from "./photos";
+import { pagePhoto } from "./page-photo";
 import { kmBetween, type Point } from "./search/travel";
 
 const API = "https://en.wikipedia.org/w/api.php";
@@ -37,9 +40,10 @@ export function photoFits(subject: PhotoSubject, hit: { title?: string; file?: s
   if (!title.length) return false;
   const have = new Set(sigWords(`${subject.name} ${subject.city ?? ""}`));
   if (subject.kind !== "city" && title.filter((w) => have.has(w)).length / title.length <= 0.5) return false;
-  if (sigWords(hit.file ?? "").some((w) => GRIM.has(w))) return false;
-  return !(hit.description && PERSON.test(hit.description));
+  return decent(hit);
 }
+/** Not a disaster's picture, not a person's page. */
+const decent = (hit: { file?: string; description?: string }) => !sigWords(hit.file ?? "").some((w) => GRIM.has(w)) && !(hit.description && PERSON.test(hit.description));
 
 /** An article's place further than this from the thing's pin is another place's (a district's sights are well within it). */
 const NEAR_KM = 100;
@@ -86,8 +90,41 @@ export async function findPhoto(query: string, fetcher: typeof fetch = fetch, su
   }
 }
 
+/** Articles this near the place's own point are looked at when its name found none. */
+const AROUND_M = 1000;
+
+/**
+ * Wikipedia by where the thing is, for a public spot whose article has another name or spelling ("Banasura Sagar Dam" is
+ * "Banasurasagar Dam"; live 2026-11-30, Wayanad): the articles within 1 km of its point, and the lead picture of the nearest
+ * one whose title shares a significant word with its name. The city's own words do not count (near a town's centre the town's
+ * article would match every "Wayanad …"). Still never a disaster's picture or a person's page. "" when none fits, null when
+ * Wikipedia could not be asked.
+ */
+export async function findPhotoNear(subject: PhotoSubject & { at: Point }, fetcher: typeof fetch = fetch): Promise<string | null> {
+  const url = `${API}?action=query&format=json&formatversion=2&generator=geosearch&ggscoord=${subject.at.lat}%7C${subject.at.lng}&ggsradius=${AROUND_M}&ggslimit=5&prop=pageimages|coordinates|description&piprop=thumbnail|name&pithumbsize=960`;
+  try {
+    const res = await fetcher(url, { headers: { "User-Agent": PHOTO_USER_AGENT, Accept: "application/json" }, signal: AbortSignal.timeout(TIMEOUT_MS) });
+    if (!res.ok) return null;
+    const body = (await res.json()) as { query?: { pages?: { title?: string; pageimage?: string; description?: string; coordinates?: { lat?: number; lon?: number; globe?: string }[]; thumbnail?: { source?: string } }[] } };
+    const city = new Set(sigWords((subject.city ?? "").replace(/,.*$/, "")));
+    const name = new Set(sigWords(subject.name).filter((w) => !city.has(w)));
+    const near = (body.query?.pages ?? []).map((p) => {
+      const c = p.coordinates?.find((x) => typeof x.lat === "number" && typeof x.lon === "number" && (x.globe ?? "earth") === "earth");
+      return { p, km: c ? kmBetween(subject.at, { lat: c.lat!, lng: c.lon! }) : Infinity };
+    }).filter((x) => x.km <= AROUND_M / 1000).sort((a, b) => a.km - b.km);
+    for (const { p } of near) {
+      const src = p.thumbnail?.source;
+      if (!src || !src.startsWith("https://") || !sigWords(p.title ?? "").some((w) => name.has(w))) continue;
+      if (decent({ file: p.pageimage ?? decodeURIComponent(new URL(src).pathname.split("/").pop() ?? ""), description: p.description })) return new URL(src).href;
+    }
+    return "";
+  } catch {
+    return null;
+  }
+}
+
 /** One city or thing to do still without a photo: the row, its table, and what to look up. */
-interface Want { table: "route_rows" | "activities"; id: string; queries: string[]; subject: PhotoSubject }
+interface Want { table: "route_rows" | "activities"; id: string; queries: string[]; subject: PhotoSubject; /** A thing's own page, from the place search. */ page?: string; /** The place search's own point for it. */ near?: Point }
 
 /** The cities and things to do `pick` chooses (by their photo and who set it), each with its lookups and what it must show. */
 function rowsToLook(kit: Kit, pick: (r: { photo: string | null; photo_by?: string | null }) => boolean): Want[] {
@@ -95,13 +132,17 @@ function rowsToLook(kit: Kit, pick: (r: { photo: string | null; photo_by?: strin
   const city = new Map(rows.filter((r) => r.type === "stop").map((r) => [r.id, r.place ?? ""]));
   const out: Want[] = [];
   for (const r of rows) if (r.type === "stop" && pick(r) && r.place?.trim()) out.push({ table: "route_rows", id: r.id, queries: [r.place], subject: { name: r.place, kind: "city" } });
-  const acts = kit.db.select().from(activities).all() as { id: string; name: string; status: string; photo: string | null; photo_by?: string | null; stop_id: string | null; place: string | null; lat: number | null; lng: number | null }[];
+  const acts = kit.db.select().from(activities).all() as { id: string; name: string; status: string; photo: string | null; photo_by?: string | null; stop_id: string | null; place: string | null; lat: number | null; lng: number | null; page?: string | null; pin_by?: string | null }[];
   for (const a of acts) {
     if (!pick(a) || a.status === "rejected" || !a.name?.trim()) continue;
     const where = (a.stop_id && city.get(a.stop_id)) || "";
-    // Its pin is believed only when it was found from its place: one found from a bare name ("Giant swing") may be anywhere.
-    const at = a.place?.trim() && a.lat != null && a.lng != null ? { lat: a.lat, lng: a.lng } : null;
-    out.push({ table: "activities", id: a.id, queries: where ? [`${a.name} ${where}`, a.name] : [a.name], subject: { name: a.name, ...(where && { city: where }), ...(at && { at }) } });
+    // Its pin is believed when it is the place search's own point for this place (`pin_by`), or was found from its place text:
+    // one found from a bare name ("Giant swing") may be anywhere. Only the search's own point is exact enough to ask what is
+    // within 1 km of it (`near`): a pin found from a place's text may be the middle of its town.
+    const pin = a.lat != null && a.lng != null ? { lat: a.lat, lng: a.lng } : null;
+    const near = pin && a.pin_by === "search" ? pin : null;
+    const at = near ?? (a.place?.trim() ? pin : null);
+    out.push({ table: "activities", id: a.id, queries: where ? [`${a.name} ${where}`, a.name] : [a.name], subject: { name: a.name, ...(where && { city: where }), ...(at && { at }) }, ...(a.page && { page: a.page }), ...(near && { near }) });
   }
   return out;
 }
@@ -114,38 +155,77 @@ const LOOKUP_LINK = /^https:\/\/upload\.wikimedia\.org\/.+\/960px-[^/]+$/;
 /**
  * Once, on boot (task 19): a photo this app's lookup found before it checked what it found is looked up again with the checks;
  * a bad one (a cyclist for a bike tour, a crash for a flight simulator) becomes "" (the card's icon). The agent's own photos are
- * never re-judged. Each row judged is marked, so it is not judged again. Returns how many were judged.
+ * never re-judged. Each row judged is marked, so it is not judged again. Returns how many were judged or cleared.
+ *
+ * And once per copy of the app (a file in its data folder says it was done): a thing to do's photo the lookup marked as its own
+ * before it checked the place (live 2026-11-30: "Giant swing" on a Wayanad trip held Bangkok's) is asked about again, and
+ * cleared to "" when the place check refuses it. A good one is left exactly as it is; a page's photo is never judged.
  */
 export async function revalidatePhotos(kit: Kit, fetcher: typeof fetch = fetch): Promise<number> {
-  const todo = rowsToLook(kit, (r) => !r.photo_by && !!r.photo && LOOKUP_LINK.test(r.photo));
-  let n = 0;
-  for (const w of todo) {
+  const table = (w: Want) => (w.table === "route_rows" ? route_rows : activities);
+  const ask = async (w: Want): Promise<string | null> => {
     let found: string | null = "";
-    for (const q of w.queries) { found = await findPhoto(q, fetcher, w.subject); if (found) break; if (found === null) break; }
+    for (const q of w.queries) { found = await findPhoto(q, fetcher, w.subject); if (found || found === null) break; }
+    return found;
+  };
+  let n = 0;
+  for (const w of rowsToLook(kit, (r) => !r.photo_by && !!r.photo && LOOKUP_LINK.test(r.photo))) {
+    const found = await ask(w);
     if (found === null) continue; // Wikipedia not answering: judged on a later boot
-    const table = w.table === "route_rows" ? route_rows : activities;
-    const now = kit.db.select().from(table).where(eq(table.id, w.id)).get() as { photo: string | null; photo_by?: string | null } | undefined;
+    const now = kit.db.select().from(table(w)).where(eq(table(w).id, w.id)).get() as { photo: string | null; photo_by?: string | null } | undefined;
     if (!now || now.photo_by || !now.photo || !LOOKUP_LINK.test(now.photo)) continue; // the agent set one meanwhile
-    kit.db.update(table).set({ photo: found, photo_by: "lookup" } as any).where(eq(table.id, w.id)).run();
+    kit.db.update(table(w)).set({ photo: found, photo_by: "lookup" } as any).where(eq(table(w).id, w.id)).run();
     n++;
   }
+  const done = join(kit.ctx.dataDir, PLACE_CHECKED);
+  if (existsSync(done)) return n;
+  let all = true;
+  for (const w of rowsToLook(kit, (r) => r.photo_by === "lookup" && !!r.photo).filter((x) => x.table === "activities")) {
+    const found = await ask(w);
+    if (found === null) { all = false; continue; } // asked again on a later boot
+    if (found) continue;
+    const now = kit.db.select().from(activities).where(eq(activities.id, w.id)).get() as { photo: string | null; photo_by?: string | null } | undefined;
+    if (!now?.photo || now.photo_by !== "lookup") continue; // the agent set one meanwhile
+    kit.db.update(activities).set({ photo: "" } as any).where(eq(activities.id, w.id)).run();
+    n++;
+  }
+  if (all) try { mkdirSync(kit.ctx.dataDir, { recursive: true }); writeFileSync(done, ""); } catch { /* checked again next boot */ }
   return n;
 }
+/** The file in the app's data folder that says its looked-up photos were checked against their places. */
+const PLACE_CHECKED = "photos-place-checked";
 
 let running: Promise<void> | null = null;
+/** The things to do whose own page was read (per database): a page is asked once, not on every load while Wikipedia is not
+ *  answering (a row Wikipedia answered for holds a photo or "", and is not looked at again). */
+const pagesAsked = new WeakMap<object, Set<string>>();
 
-/** Looks up every missing photo once (a second call while one runs joins it). Resolves when all are done. */
-export function fillPhotos(kit: Kit, fetcher: typeof fetch = fetch): Promise<void> {
+/**
+ * Looks up every missing photo once (a second call while one runs joins it). Resolves when all are done. A thing to do's sources,
+ * in order: its own page's preview picture (page-photo.ts; marked "page"), Wikipedia by its name, checked against its place,
+ * then Wikipedia by where it is, when the place search gave its point (both marked "lookup"). Only then "".
+ */
+export function fillPhotos(kit: Kit, fetcher: typeof fetch = fetch, page: { fetch?: typeof fetch; resolve?: Resolver } = {}): Promise<void> {
   if (running) return running;
   running = (async () => {
     const todo = wanted(kit);
+    const asked = pagesAsked.get(kit.db) ?? pagesAsked.set(kit.db, new Set()).get(kit.db)!;
     const work = async (w: Want) => {
-      let found: string | null = "";
-      for (const q of w.queries) { found = await findPhoto(q, fetcher, w.subject); if (found) break; if (found === null) return; }
       const table = w.table === "route_rows" ? route_rows : activities;
       // Only fills a photo still missing: one the agent sent meanwhile is kept.
-      const now = kit.db.select().from(table).where(eq(table.id, w.id)).get() as { photo: string | null } | undefined;
-      if (now && now.photo == null) kit.db.update(table).set({ photo: found, photo_by: "lookup" } as any).where(eq(table.id, w.id)).run();
+      const save = (photo: string, by: "lookup" | "page") => {
+        const now = kit.db.select().from(table).where(eq(table.id, w.id)).get() as { photo: string | null } | undefined;
+        if (now && now.photo == null) kit.db.update(table).set({ photo, photo_by: by } as any).where(eq(table.id, w.id)).run();
+      };
+      if (w.page && !asked.has(w.id)) {
+        asked.add(w.id);
+        const own = await pagePhoto(w.page, { fetch: page.fetch ?? fetcher, resolve: page.resolve });
+        if (own) return save(own, "page");
+      }
+      let found: string | null = "";
+      for (const q of w.queries) { found = await findPhoto(q, fetcher, w.subject); if (found) break; if (found === null) return; }
+      if (!found && w.near) found = await findPhotoNear({ ...w.subject, at: w.near }, fetcher);
+      if (found !== null) save(found, "lookup");
     };
     for (let i = 0; i < todo.length; i += PARALLEL) await Promise.all(todo.slice(i, i + PARALLEL).map(work));
   })().catch((e) => { console.warn("[trip-planner] finding photos failed:", (e as Error).message); }).finally(() => { running = null; });

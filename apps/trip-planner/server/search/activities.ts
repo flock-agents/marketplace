@@ -60,13 +60,14 @@ export async function suggestActivities(kit: Pick<Kit, "db">, deps: ActivityDeps
  * one within 50 km). One with no stop, or no free place, waits under "Ideas not placed yet". The reply says where they went.
  */
 export async function addActivitySuggestions(kit: Db, deps: Pick<ActivityDeps, "geocode">, rawItems: unknown[], by: string, stopId?: string,
-  /** Leave every idea in "Ideas not placed yet" (alternatives to an idea that is not placed). */ opts: { unplaced?: boolean } = {}): Promise<{ added: number; skipped: number; invalid: number; placed: number; unplaced: number; said: string }> {
+  /** Leave every idea in "Ideas not placed yet" (alternatives to an idea that is not placed). */ opts: { unplaced?: boolean;
+    /** The items are the app's own place search results (route/find.ts): each one's page link and point are kept. An agent's items never set these. */ search?: boolean } = {}): Promise<{ added: number; skipped: number; invalid: number; placed: number; unplaced: number; said: string }> {
   const have = new Set((kit.db.select({ name: activities.name }).from(activities).all() as { name: string }[]).map((a) => a.name.toLowerCase()));
   // A photo that comes with an idea already on the list (live 2026-11-30: 5 of 6 Wayanad ideas had "" from the Wikipedia lookup,
   // one a photo of Bangkok): it fills a missing photo or replaces the lookup's own, never one the agent or a search sent before.
   const photoLater = (name: string, photo: string) => {
     const old = (kit.db.select().from(activities).all() as { id: string; name: string; photo: string | null; photo_by?: string | null }[]).find((a) => a.name.toLowerCase() === name.toLowerCase());
-    if (!old || (old.photo && old.photo_by !== "lookup")) return;
+    if (!old || (old.photo && old.photo_by !== "lookup" && old.photo_by !== "page")) return;
     kit.db.update(activities).set({ photo, photo_by: null, updated_at: new Date().toISOString(), updated_by: by } as any).where(eq(activities.id, old.id)).run();
     kit.emitChange("activities", old.id, "update", by);
   };
@@ -84,13 +85,17 @@ export async function addActivitySuggestions(kit: Db, deps: Pick<ActivityDeps, "
     const photo = isWebUrl(p.data.photo) && loadsAsGiven(p.data.photo) ? p.data.photo : null;
     if (have.has(name.toLowerCase())) { if (photo) photoLater(name, photo); skipped++; continue; }
     have.add(name.toLowerCase());
-    let geo: { lat: number; lng: number } | null = null;
-    try { geo = (await deps.geocode?.(place ?? name)) ?? null; } catch { geo = null; }
+    // The place search's own page and point for this place (0.10.0): the point is the place's, so nothing is geocoded.
+    const f = opts.search ? (raw as { page?: unknown; lat?: unknown; lng?: unknown }) : {};
+    const page = isWebUrl(f.page) ? f.page : null;
+    const own = typeof f.lat === "number" && typeof f.lng === "number" && Math.abs(f.lat) <= 90 && Math.abs(f.lng) <= 180 ? { lat: f.lat, lng: f.lng } : null;
+    let geo: { lat: number; lng: number } | null = own;
+    if (!geo) try { geo = (await deps.geocode?.(place ?? name)) ?? null; } catch { geo = null; }
     const draft: ActivityRow = { id: "new", name, place: place ?? null, lat: geo?.lat ?? null, lng: geo?.lng ?? null, duration_min: duration_min ?? null, opening: opening ?? null, ticket: ticket ?? null, best_time: best_time ?? inferBestTime(name) };
     const sid = given ?? resolveStop(rows, points, draft);
     // Placed with the first choice the app's placement code gives, on the first day of the stop that has one; none: left in the list.
     const at = sid && !opts.unplaced ? firstPlace(kit, draft, sid, onList) : null;
-    const row = kit.db.insert(activities).values({ name, place: place ?? null, why, photo, lat: geo?.lat ?? null, lng: geo?.lng ?? null, source: "agent", status: "suggested", updated_by: by,
+    const row = kit.db.insert(activities).values({ name, place: place ?? null, why, photo, lat: geo?.lat ?? null, lng: geo?.lng ?? null, page, pin_by: own ? "search" : null, source: "agent", status: "suggested", updated_by: by,
       duration_min: duration_min ?? null, opening: opening ? JSON.stringify(opening) : null, ticket: ticket ?? null, offers: offers?.length ? JSON.stringify(offers) : null, day: at?.day ?? null, start: at?.start ?? null, end: at?.end ?? null, stop_id: sid, best_time: draft.best_time ?? null } as any).returning().get() as { id: string };
     if (at && sid) { onList.push({ ...draft, id: row.id, status: "suggested", stop_id: sid, ...at }); placedIn.set(sid, (placedIn.get(sid) ?? 0) + 1); }
     else unplaced++;
