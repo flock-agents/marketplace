@@ -95,6 +95,19 @@ function rowsFor(part: Part, rows: RouteRow[], spans: ReturnType<typeof spansOf>
   });
 }
 
+/** A stop between two timed legs has the nights its legs give it (live run 5: Hyderabad still said the planned 2 nights,
+ *  arriving the 4th and leaving the 5th). */
+function nightsFromLegs(kit: Kit, by: string) {
+  const now = (kit.db.select().from(route_rows).orderBy(asc(route_rows.seq)).all() as RouteRow[]);
+  now.forEach((r, i) => {
+    if (r.type !== "stop") return;
+    const before = now[i - 1], after = now[i + 1];
+    if (before?.type !== "leg" || after?.type !== "leg" || !before.arrive_at || !after.depart_at) return;
+    const n = Math.round((Date.parse(`${after.depart_at.slice(0, 10)}T00:00:00Z`) - Date.parse(`${before.arrive_at.slice(0, 10)}T00:00:00Z`)) / 86_400_000);
+    if (n >= 0 && n !== r.nights) kit.db.update(route_rows).set({ nights: n, updated_at: new Date().toISOString(), updated_by: by } as any).where(eq(route_rows.id, r.id)).run();
+  });
+}
+
 const heldOf = (p: Part) => p.kind === "stay" ? heldText({ from: p.from, to: p.to }) : heldText({ from: p.day, to: p.day });
 const fits = (row: RouteRow, p: Part) => (row.type === "stop") === (p.kind === "stay");
 
@@ -125,6 +138,7 @@ export function linkBooking(kit: Kit, bookingId: string, by: string): { linked: 
     kit.sqlite.transaction(() => {
       for (const { row, patch } of writes) kit.db.update(route_rows).set({ ...patch, updated_at: new Date().toISOString(), updated_by: by } as any).where(eq(route_rows.id, row.id)).run();
       settleHeld(kit, rows, by);
+      nightsFromLegs(kit, by);
       for (const { row, patch } of writes) {
         const final = (kit.db.select({ status: route_rows.status }).from(route_rows).where(eq(route_rows.id, row.id)).get() as { status: string }).status;
         const op = patch.booking_id === null ? "unbooked" : "booked";

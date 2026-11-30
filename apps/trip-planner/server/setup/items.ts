@@ -58,7 +58,8 @@ export const keysOf = (body: Record<string, unknown>): Key[] =>
 
 // ── What the trip holds now ──
 
-export type TripView = { brief: BriefView | null; rows: RouteRow[]; pending?: { from: string; to: string } | null };
+export type TripView = { brief: BriefView | null; rows: RouteRow[]; pending?: { from: string; to: string } | null;
+  /** Every passenger the trip's live bookings name (live run 5: who is asked back from the tickets). */ ticketNames?: string[] };
 
 /** New brief dates of another length than the route's (review TP-1): asked back as the trip's dates until set_route lays them. */
 const PENDING = "dates-pending";
@@ -76,7 +77,23 @@ export function readView(kit: Pick<Kit, "db">): TripView {
   const samples = new Set((kit.db.all(sql`SELECT row_id FROM _samples WHERE table_name = 'route_rows'`) as { row_id: string }[]).map((r) => r.row_id));
   const rows = (kit.db.select().from(route_rows).orderBy(asc(route_rows.seq)).all() as any[])
     .filter((r) => !samples.has(r.id)).map(({ prefs: _p, ...r }) => r as RouteRow);
-  return { brief: readBrief(kit), rows, pending: pendingDates(kit) };
+  return { brief: readBrief(kit), rows, pending: pendingDates(kit), ticketNames: ticketNamesOf(kit) };
+}
+
+/** A traveller entry that names no one: "The family", or counts sent for names ("3 adults, 1 child (6)"). */
+const NO_NAME = /^(the family|\d+\s+(adult|child|children|people|person|travell?ers?)\b)/i;
+/** The passengers the trip's live bookings name, each once, in booking order. */
+function ticketNamesOf(kit: Pick<Kit, "db">): string[] {
+  const out: string[] = [];
+  for (const b of kit.db.all(sql`SELECT travellers FROM bookings WHERE status != 'cancelled' ORDER BY created_at`) as { travellers: string | null }[]) {
+    let names: unknown = [];
+    try { names = JSON.parse(b.travellers ?? "[]"); } catch { /* none */ }
+    for (const n of Array.isArray(names) ? names : []) {
+      if (typeof n !== "string" || !n.trim() || NO_NAME.test(n.trim())) continue;
+      if (!out.some((x) => x.toLowerCase() === n.trim().toLowerCase())) out.push(n.trim());
+    }
+  }
+  return out;
 }
 
 const list = (v: unknown): any[] => Array.isArray(v) ? v : [];
@@ -101,7 +118,7 @@ export function filled(key: Key, v: TripView): boolean {
   switch (key) {
     case "where": return !!b?.place || v.rows.some((r) => r.type === "stop" && !!r.place);
     case "when": return !!datesOf(v);
-    case "who": return b?.adults != null;
+    case "who": return b?.adults != null || !!v.ticketNames?.length;
     case "from": return !!b?.from_place && list(b.travel_modes).length > 0;
     case "stay": return list(b?.stay_kinds).length > 0 || b?.stay_budget_per_night != null;
     case "fare": return b?.flight_budget_per_person != null;
@@ -122,10 +139,15 @@ export function heardOf(key: Key, v: TripView): string {
       return `${shortDate(d.from)}–${shortDate(d.to)}, ${n} night${n === 1 ? "" : "s"}`;
     }
     case "who": {
-      if (b?.adults == null) return "";
-      const kids = list(b.children_ages);
-      const adults = `${b.adults} adult${b.adults === 1 ? "" : "s"}`;
-      return kids.length ? `${adults}, ${kids.length === 1 ? "1 child" : `${kids.length} children`} (${kids.join(", ")})` : adults;
+      const names = v.ticketNames ?? [];
+      const kids = list(b?.children_ages);
+      const counts = b?.adults == null ? "" : (() => {
+        const adults = `${b.adults} adult${b.adults === 1 ? "" : "s"}`;
+        return kids.length ? `${adults}, ${kids.length === 1 ? "1 child" : `${kids.length} children`} (${kids.join(", ")})` : adults;
+      })();
+      if (!names.length) return counts;
+      // The tickets name who is going: with the counts when they agree, else the tickets alone (never "just you").
+      return counts && (b!.adults! + kids.length) === names.length ? `${counts}: ${names.join(", ")}` : `${names.length} on the tickets: ${names.join(", ")}`;
     }
     case "from": {
       const modes = list(b?.travel_modes);

@@ -10,6 +10,7 @@ import { linkBooking } from "./route/link";
 import { who } from "./route/routes";
 import { clearSamples } from "./samples";
 import { pushAfterChange, type PushDeps } from "./calendar-push";
+import { markSaved } from "./setup/items";
 
 const KIND_ORDER = ["flight", "train", "transit", "stay", "activity", "food"];
 const byTime = (a: StopRow, b: StopRow) =>
@@ -22,11 +23,38 @@ export function resolveInBackground(kit: Kit, geo: ReturnType<typeof createGeoco
 
 
 /** `push`: the family calendar push run after each booking change (none in a test that leaves it out). */
-export function mountRoutes(hono: Hono<any>, kit: Kit, geo: ReturnType<typeof createGeocoder> | null = null, push?: PushDeps) {
+/** `ticketTravellers`: a booking's passengers as its ticket named them (the Family Calendar's get_booking_travellers, through
+ *  Flock's app read), [] when none; absent on an older Flock or in a test that leaves it out. */
+export type BookingDeps = { ticketTravellers?: (refs: string[]) => Promise<string[]> };
+
+/** The same person, as a ticket and an agent may name them: the whole name, or the first name alike ("Shiva" is "Shiva Shankar"). */
+const sameName = (a: string, b: string) => {
+  const x = a.trim().toLowerCase(), y = b.trim().toLowerCase();
+  return x === y || x.split(/\s+/)[0] === y.split(/\s+/)[0];
+};
+
+export function mountRoutes(hono: Hono<any>, kit: Kit, geo: ReturnType<typeof createGeocoder> | null = null, push?: PushDeps, deps: BookingDeps = {}) {
   hono.post("/api/bookings/import", async (c) => {
     const input = await c.req.json().catch(() => null);
     const by = c.req.header("x-flock-agent") ?? c.req.header("x-flock-user") ?? "app";
+    // Travellers come from the ticket (live run 5: every booking got the agent's guess, and the flight's fourth passenger was
+    // lost): the passengers the Family Calendar's event for this reference names replace what was sent, and the reply says so.
+    let ticketNote = "", fromTicket = false;
+    if (deps.ticketTravellers && input && typeof input === "object" && typeof (input as any).ref === "string" && (input as any).ref.trim()) {
+      let names: string[] = [];
+      try { names = (await deps.ticketTravellers([(input as any).ref.trim()])).filter((n) => typeof n === "string" && n.trim()); } catch { names = []; }
+      if (names.length) {
+        const sent: string[] = Array.isArray((input as any).travellers) ? (input as any).travellers.filter((x: unknown): x is string => typeof x === "string" && !!x.trim()) : [];
+        const agrees = sent.length === names.length && names.every((n) => sent.some((s) => sameName(s, n)));
+        if (sent.length && !agrees) ticketNote = `Travellers from the ticket: ${names.join(", ")} (not ${sent.join(", ")}).`;
+        (input as any).travellers = names;
+        fromTicket = true;
+      }
+    }
     const res = importBooking(kit, input, by);
+    if (res.ok && ticketNote) res.said = `${res.said} ${ticketNote}`;
+    // The trip's who is asked back from the tickets' names when they say something new (never confirmed by a booking).
+    if (res.ok && fromTicket) markSaved(kit, ["who"], new Set(["who"]), by);
     // The agent is told the field and the shape to send (live run 4); the person's own page only the line.
     if (!res.ok && res.fix) { if (c.req.header("x-flock-agent")) res.say = `${res.say} ${res.fix}`; delete res.fix; }
     if (res.ok) await clearSamples(hono, kit, c.req.header("x-flock-agent"), c.req.header("x-flock-user"));

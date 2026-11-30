@@ -153,6 +153,9 @@ describe("the trip-setup skill", () => {
     expect(op("setup_skip")).toContain("where, when and who are never skipped");
     expect(skill).toContain("Never confirm or skip an item yourself: only from the person's own reply to what you asked.");
   });
+  it("(run 5) travellers are never filled in by the agent: they come from the tickets or the person's reply", () => {
+    expect(skill).toContain("Never fill in travellers yourself: they come from the tickets (add_booking takes them from the ticket's event) or from the person's reply. Ask back who the tickets name; never \"just you\".");
+  });
   it("(review I3) change_route declares set_stay", () => {
     const desc = app.agentInterface.operations.find((o: { name: string }) => o.name === "change_route").description;
     expect(desc).toContain('{op: \"set_stay\", stop, stay: \"own\" | \"book\"}');

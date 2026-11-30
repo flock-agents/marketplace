@@ -37,7 +37,17 @@ try { syncOwnStays(kit); } catch (e) { console.warn("[trip-planner] marking stay
 const geo = createGeocoder({ db: kit.db });
 // Booked legs, stays and tickets go to the family's calendar through Flock's gate (absent on an older Flock: they wait).
 const push: PushDeps = { family: (flock.platform as { family?: FamilyPush }).family, appId: flock.platform.appId };
-mountRoutes(flock.hono, kit, geo, push);
+// A booking's passengers from its ticket: the Family Calendar event its reference is on (get_booking_travellers, a read op of
+// another app through Flock), read at each call; none on an older Flock or with no calendar.
+const appsRead = (flock.platform as unknown as { apps?: { op?: (app: string, name: string, input?: Record<string, unknown>) => Promise<{ ok: boolean; data?: unknown }> } }).apps;
+mountRoutes(flock.hono, kit, geo, push, {
+  ticketTravellers: async (refs) => {
+    if (typeof appsRead?.op !== "function") return [];
+    const r = await appsRead.op("family-calendar", "get_booking_travellers", { refs }).catch(() => null);
+    const t = r?.ok ? (r.data as { travellers?: unknown } | undefined)?.travellers : null;
+    return Array.isArray(t) ? t.filter((x): x is string => typeof x === "string") : [];
+  },
+});
 resolveInBackground(kit, geo); // pins any stop still without coordinates; the sample trip is already exact, so this does nothing there
 
 // Search: stays, travel and things to do. The agent runs Flock's search tool and sends the options with add_candidates.

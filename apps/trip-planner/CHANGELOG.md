@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.9.2
+
+From live run 5 on 35871.
+
+- **Travellers come from the ticket.** Every booking had got Butler's guess of three; the Hyderabad flight's ticket named four, Gowri too.
+  - `add_booking` reads the passengers of the Family Calendar event its reference is on (`get_booking_travellers`, through Flock's app read). They replace what the agent sent.
+  - When the agent's list disagrees, the reply says so: "Travellers from the ticket: … (not …)."
+  - With no ticket to read (an older Flock, no calendar), the agent's list stands.
+- **Who is asked back from the tickets.** The trip's who now names the tickets' passengers:
+  - "3 adults, 1 child (6): Gowri Shankar, Shiva Shankar, Ankita Mishra, Agastya" when the counts agree;
+  - "4 on the tickets: …" when they don't.
+  
+  A who confirmed before a ticket named others is asked back again. The skill says: never fill in travellers yourself, and never ask back "just you".
+- **A stop's nights follow its booked legs.** Hyderabad still read the planned 2 nights, though it is entered on the 4th and left on the 5th.
+- **Vague words are never a thing to do.** "something fun to do together as a family" had become an activity. A must-do that names nothing ("something fun", "anything nice to do", "things to do with the kids", "fun stuff") stays in the brief, but no activity is made from it.
+
 ## 0.9.1
 
 From the final review.

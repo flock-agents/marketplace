@@ -152,6 +152,11 @@ function summary(b: Record<string, any>): string {
 /** A start this many days gone or more is taken for the wrong year. */
 const STALE_START_DAYS = 300;
 
+/** A must-do that names nothing to go to or do: "something fun", "anything nice to do", "things to do with the kids", "fun
+ *  stuff" (live run 5: "something fun to do together as a family" became an activity). */
+export const vagueMustDo = (s: string) =>
+  /^\s*(just\s+)?(need\s+)?(some|any)(thing|where|one)s?\b/i.test(s) || /^\s*(fun\s+)?(stuff|things?)(\s+(to\s+do|for|with)\b|\s*$)/i.test(s);
+
 export function setBrief(kit: Pick<Kit, "db" | "emitChange"> & Partial<Pick<Kit, "settings">>, input: unknown, by: string):
   { ok: true; said: string; missing: string[]; cleared?: string[] } | { ok: false; say: string; code?: "OTHER_TRIP" } {
   const parsed = BriefInput.safeParse(input ?? {});
@@ -258,7 +263,8 @@ export function setBrief(kit: Pick<Kit, "db" | "emitChange"> & Partial<Pick<Kit,
     }
   }
 
-  const mustDos: string[] = sent.must_dos ?? [];
+  // A vague wish ("something fun to do together as a family", live run 5) names no place or thing: never an activity.
+  const mustDos: string[] = (sent.must_dos ?? []).filter((m: string) => !vagueMustDo(m));
   if (mustDos.length) {
     const rows = kit.db.select().from(activities).all() as { id: string; name: string; status: string }[];
     const have = new Map(rows.map((a) => [a.name.toLowerCase(), a]));
