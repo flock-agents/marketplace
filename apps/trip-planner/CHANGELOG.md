@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.8.9
+
+- **Staying with family is per stop** (review I3: "my brother's in Hyderabad" while Goa still needs a hotel). The trip-wide skip marked every unbooked stop and deleted Goa's options.
+  - `change_route { op: "set_stay", stop, stay: "own" }` marks the stop the person named. `stay: "book"` gives it a stay to find again.
+  - The trip-wide stay skip marks a stop only on a trip of one stop. On a trip of several stops it marks none.
+  - A stop with a stay chosen, booked or being bought is never marked, and `set_stay` refuses it with a line.
+  - Nothing found is deleted any more: a marked stop's options are kept, set aside (stale).
+  - The trip-setup skill tells Butler to name the stop.
+
 ## 0.8.8
 
 - **The trip-setup skill holds how a trip is filled** (Butler 1.12.0 moved these mechanics out of its SOUL). New sections:

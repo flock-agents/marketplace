@@ -4,7 +4,7 @@
   "usage": "template",
   "icon": "icon.svg",
   "description": "One trip, planned as a route: places and the ways between them, stays and things to do day by day, with the bookings behind them. Opens with a Europe route as a sample: give samples for any other trip.",
-  "version": "0.8.8",
+  "version": "0.8.9",
   "minFlockVersion": "0.25.0-beta.10",
   "type": "fullstack",
   "access": "private",
@@ -162,7 +162,7 @@
       },
       {
         "name": "change_route",
-        "description": "Change the route: {op: \"add_stop\", place, nights, after?} (after = a stop's place or row id, or the start's place; default the last stop; the leg it splits becomes two legs still to do), {op: \"remove_stop\", stop} (its two legs become one leg still to do) or {op: \"set_nights\", stop, nights}. stop is the place or the row id. A refusal is a line for you: fix the call or ask the person; never pass it on word for word. Returns {ok, said}."
+        "description": "Change the route: {op: \"add_stop\", place, nights, after?} (after = a stop's place or row id, or the start's place; default the last stop; the leg it splits becomes two legs still to do), {op: \"remove_stop\", stop} (its two legs become one leg still to do), {op: \"set_nights\", stop, nights} or {op: \"set_stay\", stop, stay: \"own\" | \"book\"} (own: they stay with family or friends there, so no stay is searched or shown; a stop with a stay chosen or booked is refused; book: a stay to find again). stop is the place or the row id. A refusal is a line for you: fix the call or ask the person; never pass it on word for word. Returns {ok, said}."
       },
       {
         "name": "get_route",

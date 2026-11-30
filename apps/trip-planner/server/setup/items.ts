@@ -213,24 +213,27 @@ export function skipKey(kit: Pick<Kit, "db" | "emitChange">, raw: unknown, by: s
 
 /**
  * A skipped stay is a stay with family or friends (live 35871: "Staying in my brother's house in Hyderabad. So no need for any
- * hotel"): while the setup's stay item is skipped, every stop with no booking and no stay being bought is mode "own", with no
- * stay search and no stay options (the ones found before go); once the stay is answered again, they are searched as before.
- * Run after each save that can change the item or the route, and once on boot (a copy searched before this version).
+ * hotel"), on a trip of one stop only: there the trip-wide stay item is that stop's. While it is skipped, the stop, unless a
+ * stay is chosen, booked or being bought, is mode "own": no stay search, and its options are set aside (stale, never
+ * deleted). Once the stay is answered again, it is searched as before. A trip of several stops is never marked from the
+ * trip-wide item (review I3: "my brother's in Hyderabad" while Goa still needs a hotel): the stop they named is marked with
+ * change_route { op: "set_stay" }. Run after each save that can change the item or the route, and once on boot.
  */
 export function syncOwnStays(kit: Pick<Kit, "db" | "sqlite"> & Partial<Pick<Kit, "emitChange">>, by = "app"): string[] {
-  const skipped = readItems(kit).stay?.state === "skipped";
+  const stops = kit.sqlite.query("SELECT id FROM route_rows WHERE type = 'stop' AND id NOT IN (SELECT row_id FROM _samples WHERE table_name = 'route_rows')").all() as { id: string }[];
+  if (stops.length !== 1) return [];
+  const state = readItems(kit).stay?.state;
   const now = new Date().toISOString();
-  const ids = skipped
-    ? (kit.sqlite.query("SELECT id FROM route_rows WHERE type = 'stop' AND booking_id IS NULL AND status NOT IN ('done', 'booking', 'clash', 'book') AND (mode IS NULL OR mode != 'own')").all() as { id: string }[]).map((r) => r.id)
-    : (kit.sqlite.query("SELECT id FROM route_rows WHERE type = 'stop' AND mode = 'own'").all() as { id: string }[]).map((r) => r.id);
-  for (const id of ids) {
-    if (skipped) {
-      kit.sqlite.prepare("UPDATE route_rows SET mode = 'own', status = 'todo', chosen_id = NULL, none_found = NULL, none_found_for = NULL, deadline_at = NULL, updated_at = ?, updated_by = ? WHERE id = ?").run(now, by, id);
-      kit.sqlite.prepare("DELETE FROM candidates WHERE row_id = ?").run(id);
-    } else {
-      kit.sqlite.prepare("UPDATE route_rows SET mode = NULL, updated_at = ?, updated_by = ? WHERE id = ?").run(now, by, id);
-    }
-    kit.emitChange?.("route_rows", id, "update", by);
-  }
-  return ids;
+  const id = stops[0].id;
+  if (state === "skipped") {
+    const hit = kit.sqlite.prepare("UPDATE route_rows SET mode = 'own', status = 'todo', none_found = NULL, none_found_for = NULL, deadline_at = NULL, updated_at = ?, updated_by = ? WHERE id = ? AND booking_id IS NULL AND chosen_id IS NULL AND status NOT IN ('done', 'booking', 'clash', 'book') AND (mode IS NULL OR mode != 'own')").run(now, by, id) as { changes: number };
+    if (!hit.changes) return [];
+    kit.sqlite.prepare("UPDATE candidates SET stale = 1 WHERE row_id = ?").run(id);
+  } else if (state === "known" || state === "confirmed") {
+    // The stay answered again (they want one after all).
+    const hit = kit.sqlite.prepare("UPDATE route_rows SET mode = NULL, updated_at = ?, updated_by = ? WHERE id = ? AND mode = 'own'").run(now, by, id) as { changes: number };
+    if (!hit.changes) return [];
+  } else return [];
+  kit.emitChange?.("route_rows", id, "update", by);
+  return [id];
 }

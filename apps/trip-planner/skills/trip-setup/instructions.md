@@ -83,7 +83,7 @@ Ask only the ones `status` lists: a booked journey or stay needs no from, stay, 
 A yes to the message confirms every ask-back in it (`setup_confirm`); a correction is saved again without `known`.
 "Yes, but Mum isn't coming": save `who` again with the right count (without `known`), and `setup_confirm` the other
 ask-backs. Their answers to open questions: `set_brief` (or `set_route`) without `known`. "Nothing special" to musts:
-`setup_confirm { keys: ["musts"] }`. Something they want to leave: `setup_skip { key }`. Staying with family or friends ("we're at my brother's"): `setup_skip { key: "stay" }`; no stay is searched or shown for a stop with no booking.
+`setup_confirm { keys: ["musts"] }`. Something they want to leave: `setup_skip { key }`. Staying with family or friends ("we're at my brother's in Hyderabad"): name the stop with `change_route { op: "set_stay", stop, stay: "own" }`; that stop gets no stay search and shows none. On a trip of one stop, `setup_skip { key: "stay" }` does the same. On a trip of several stops, skip the stay question only when no stop needs a stay.
 
 Never confirm a known item yourself. No reply, or a reply about something else, leaves it known: ask it back again later.
 

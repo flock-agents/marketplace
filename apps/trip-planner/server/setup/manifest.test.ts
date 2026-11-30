@@ -135,7 +135,11 @@ describe("the trip-setup skill", () => {
     expect(skill).not.toContain("act_now");
   });
   it("(live 35871, Hyderabad) staying with family or friends is the stay skipped: no stay is searched", () => {
-    expect(skill).toContain("Staying with family or friends (\"we're at my brother's\"): `setup_skip { key: \"stay\" }`; no stay is searched or shown for a stop with no booking.");
+    expect(skill).toContain("Staying with family or friends (\"we're at my brother's in Hyderabad\"): name the stop with `change_route { op: \"set_stay\", stop, stay: \"own\" }`; that stop gets no stay search and shows none. On a trip of one stop, `setup_skip { key: \"stay\" }` does the same.");
+  });
+  it("(review I3) change_route declares set_stay", () => {
+    const desc = app.agentInterface.operations.find((o: { name: string }) => o.name === "change_route").description;
+    expect(desc).toContain('{op: \"set_stay\", stop, stay: \"own\" | \"book\"}');
   });
   it("(live 35871) the trip's setup is never handed to another agent", () => {
     expect(skill).toContain("Never hand this setup to the Personal Assistant or any other agent");

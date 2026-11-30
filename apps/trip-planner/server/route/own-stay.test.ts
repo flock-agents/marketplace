@@ -54,7 +54,7 @@ describe("a stop whose stay is skipped: staying with family", () => {
     const r = answers.find((a) => a?.say)!;
     expect(t.searches).not.toContain("hotels");
     expect(t.stop()).toMatchObject({ mode: "own", status: "todo", chosen_id: null });
-    expect(t.kit.sqlite.query("SELECT COUNT(*) AS n FROM candidates").get()).toEqual({ n: 0 });
+    expect(t.kit.sqlite.query("SELECT COUNT(*) AS n FROM candidates WHERE stale = 0").get()).toEqual({ n: 0 });
     // Nothing is left to search: the closing save promises no options.
     expect(r.say).toBe("Your trip's all booked, I've put it together.");
   });
@@ -80,7 +80,9 @@ describe("a stop whose stay is skipped: staying with family", () => {
     t.kit.sqlite.run("INSERT INTO setup_items (id, key, state, created_at, updated_at) VALUES ('si-stay', 'stay', 'skipped', '2026-11-30', '2026-11-30')");
     syncOwnStays(t.kit);
     expect(t.stop()).toMatchObject({ mode: "own", status: "todo" });
-    expect(t.kit.sqlite.query("SELECT COUNT(*) AS n FROM candidates WHERE row_id = ?").get(id)).toEqual({ n: 0 });
+    // Kept, set aside (review I3: nothing found is ever deleted): none shows, and none is fresh.
+    expect(t.kit.sqlite.query("SELECT COUNT(*) AS n FROM candidates WHERE row_id = ? AND stale = 0").get(id)).toEqual({ n: 0 });
+    expect(t.kit.sqlite.query("SELECT COUNT(*) AS n FROM candidates WHERE row_id = ?").get(id)).toEqual({ n: 1 });
   });
 
   it("a stay answered again after the skip (they want a hotel after all) is searched again", async () => {
@@ -99,3 +101,72 @@ describe("a stop whose stay is skipped: staying with family", () => {
     expect(t.stop()).toMatchObject({ mode: null, status: "done" });
   });
 });
+
+// Review I3: "staying with my brother in Hyderabad" while Goa still needs a hotel. The trip-wide skip marked every unbooked stop
+// and deleted Goa's options. On a trip of several stops, a skip marks none: the stop the person named is marked with
+// change_route { op: "set_stay", stop, stay: "own" }. A chosen option is never deleted.
+describe("several stops: only the stop they named is staying with family", () => {
+  const boot2 = async () => {
+    const hono = new Hono();
+    const kit = await mountKit({ hono, env: { appId: "south-in-december", dataDir: mkdtempSync(join(tmpdir(), "trip-own2-")), apiUrl: null, token: null, agent: null } },
+      { schema, seed, settings: SETTINGS, privateTables: PRIVATE_TABLES, serverColumns: SERVER_COLUMNS, dbFile: ":memory:", appName: "T" });
+    routeRoutes(hono, kit, { intent: async () => ({ ok: true }) });
+    mountBriefRoutes(hono, kit);
+    setupRoutes(hono, kit, { basePath: "/a/south" });
+    const ops = agentOps(() => hono);
+    const ctx = { platform: {} as any, agentId: "butler", pressToken: null } as any;
+    await ops.set_route({ start: { place: "Bengaluru", date: "2026-12-04" }, stops: [{ place: "Hyderabad", nights: 2 }, { place: "Goa", nights: 3 }], end: { place: "Bengaluru", date: "2026-12-09" }, travellers: { adults: 2 } } as any, ctx);
+    const stop = (p: string) => kit.sqlite.query("SELECT * FROM route_rows WHERE type = 'stop' AND place = ?").get(p) as any;
+    // Goa was searched, and the family chose one of its stays.
+    kit.sqlite.prepare("UPDATE route_rows SET status = 'book', chosen_id = 'c-goa' WHERE id = ?").run(stop("Goa").id);
+    kit.sqlite.prepare("INSERT INTO candidates (id, row_id, kind, name, state, for_dates, created_at, updated_at) VALUES ('c-goa', ?, 'stay', 'Taj Fort Aguada', 'shown', '2026-12-06|2026-12-09', '2026-11-30', '2026-11-30')").run(stop("Goa").id);
+    kit.sqlite.prepare("INSERT INTO candidates (id, row_id, kind, name, state, for_dates, created_at, updated_at) VALUES ('c-goa2', ?, 'stay', 'Goa Marriott', 'shown', '2026-12-06|2026-12-09', '2026-11-30', '2026-11-30')").run(stop("Goa").id);
+    return { kit, ops, ctx, stop };
+  };
+
+  it("Hyderabad + Goa: the trip-wide skip marks no stop, and Goa's options and choice stay", async () => {
+    const t = await boot2();
+    await t.ops.setup_skip({ key: "stay" }, t.ctx);
+    expect(t.stop("Hyderabad").mode).toBeNull();
+    expect(t.stop("Goa")).toMatchObject({ mode: null, status: "book", chosen_id: "c-goa" });
+    expect(t.kit.sqlite.query("SELECT COUNT(*) AS n FROM candidates WHERE stale = 0").get()).toEqual({ n: 2 });
+  });
+
+  it("change_route set_stay marks only Hyderabad; Goa keeps its options and its chosen stay", async () => {
+    const t = await boot2();
+    const r = await t.ops.change_route({ op: "set_stay", stop: "Hyderabad", stay: "own" }, t.ctx) as any;
+    expect(r.ok).toBe(true);
+    expect(r.said).toBe("Hyderabad: staying with family, no stay to book.");
+    expect(t.stop("Hyderabad")).toMatchObject({ mode: "own", status: "todo" });
+    expect(t.stop("Goa")).toMatchObject({ mode: null, status: "book", chosen_id: "c-goa" });
+    expect(t.kit.sqlite.query("SELECT COUNT(*) AS n FROM candidates WHERE stale = 0").get()).toEqual({ n: 2 });
+    // And back: a stay to book again.
+    const back = await t.ops.change_route({ op: "set_stay", stop: "Hyderabad", stay: "book" }, t.ctx) as any;
+    expect(back.said).toBe("Hyderabad: a stay to book.");
+    expect(t.stop("Hyderabad").mode).toBeNull();
+  });
+
+  it("a stop with a chosen stay, or a booked one, is never marked: set_stay refuses with a line", async () => {
+    const t = await boot2();
+    const r = await t.ops.change_route({ op: "set_stay", stop: "Goa", stay: "own" }, t.ctx) as any;
+    expect(r.ok).toBeUndefined();
+    expect(JSON.stringify(r)).toContain("Goa has a stay chosen or booked");
+    expect(t.stop("Goa")).toMatchObject({ mode: null, chosen_id: "c-goa" });
+  });
+
+  it("one stop with a chosen stay: the trip-wide skip leaves it and its choice as they are", async () => {
+    const t = await boot();
+    const id = t.stop().id;
+    t.kit.sqlite.prepare("UPDATE route_rows SET status = 'book', chosen_id = 'c1' WHERE id = ?").run(id);
+    await t.ops.setup_skip({ key: "stay" }, t.ctx);
+    expect(t.stop()).toMatchObject({ mode: null, status: "book", chosen_id: "c1" });
+  });
+
+  it("a stop set to own by name stays own when the stay item is answered for another stop", async () => {
+    const t = await boot2();
+    await t.ops.change_route({ op: "set_stay", stop: "Hyderabad", stay: "own" }, t.ctx);
+    await t.ops.set_brief({ stay_kinds: ["hotel"], stay_budget_per_night: 8000 }, t.ctx);
+    expect(t.stop("Hyderabad").mode).toBe("own");
+  });
+});
+

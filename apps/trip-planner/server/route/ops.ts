@@ -43,6 +43,9 @@ const ChangeInput = z.discriminatedUnion("op", [
   z.object({ op: z.literal("add_stop"), place, nights, after: z.string().trim().min(1).optional() }),
   z.object({ op: z.literal("remove_stop"), stop: z.string().trim().min(1) }),
   z.object({ op: z.literal("set_nights"), stop: z.string().trim().min(1), nights }),
+  // A stop where the family stays with family or friends (own), or has a stay to book again (review I3: per stop, never trip-wide
+  // on a trip of several stops).
+  z.object({ op: z.literal("set_stay"), stop: z.string().trim().min(1), stay: z.enum(["own", "book"], { message: "stay is own (staying with family or friends) or book." }) }),
 ]);
 
 const DAY = 86_400_000;
@@ -192,7 +195,7 @@ const refused = (x: RouteRow | Refused): x is Refused => "say" in x;
 
 export function changeRoute(kit: Db & Pick<Kit, "sqlite">, input: unknown, actor: "person" | "agent", by: string): { ok: true; said: string } | Refused {
   const parsed = ChangeInput.safeParse(input ?? {});
-  if (!parsed.success) return { ok: false, say: parsed.error.issues[0]?.path[0] === "op" ? "op is add_stop, remove_stop or set_nights." : firstSay(parsed.error) };
+  if (!parsed.success) return { ok: false, say: parsed.error.issues[0]?.path[0] === "op" ? "op is add_stop, remove_stop, set_nights or set_stay." : firstSay(parsed.error) };
   const c = parsed.data;
   const rows = read(kit);
   const startRow = rows.find((r) => r.type === "start"), endRow = rows.find((r) => r.type === "end");
@@ -240,6 +243,24 @@ export function changeRoute(kit: Db & Pick<Kit, "sqlite">, input: unknown, actor
       logChange(kit, actor, { op: "add_stop", place: c.place, nights: c.nights, after: anchor.place }, by);
     })();
     return { ok: true, said: `Added ${c.place}, ${c.nights} night${c.nights === 1 ? "" : "s"}, after ${anchor.place}.` };
+  }
+
+  if (c.op === "set_stay") {
+    const st = find(rows, c.stop); if (refused(st)) return st;
+    if (st.type !== "stop") return { ok: false, say: `${c.stop} is not a stop.` };
+    if (c.stay === "own") {
+      // A stay chosen or booked is the family's: never set aside here.
+      if (st.booking_id || st.chosen_id || ["done", "booking", "clash", "book"].includes(st.status)) return { ok: false, say: `${st.place} has a stay chosen or booked, so it stays as it is; ask the person.` };
+      kit.sqlite.transaction(() => {
+        touch(st.id, { mode: "own", status: "todo", none_found: null, none_found_for: null, deadline_at: null });
+        // Its options are kept, set aside: none shows while they stay with family.
+        kit.sqlite.prepare("UPDATE candidates SET stale = 1 WHERE row_id = ?").run(st.id);
+        logChange(kit, actor, { op: "set_stay", place: st.place, stay: "own" }, by);
+      })();
+      return { ok: true, said: `${st.place}: staying with family, no stay to book.` };
+    }
+    if ((st.mode as string | null) === "own") kit.sqlite.transaction(() => { touch(st.id, { mode: null, status: "todo" }); logChange(kit, actor, { op: "set_stay", place: st.place, stay: "book" }, by); })();
+    return { ok: true, said: `${st.place}: a stay to book.` };
   }
 
   const s = find(rows, c.stop); if (refused(s)) return s;
