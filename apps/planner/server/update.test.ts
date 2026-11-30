@@ -383,7 +383,9 @@ describe("one fact, one home: the family's rows a profile holds already (by stru
     await k.op("update", { chat: chat(["m1", "Kritika", "Agastya takes school tiffin Monday to Friday, no nuts in the school tiffin"]) });
     const rules = listRules(k.kit.db);
     expect(rules.some((x) => x.source === "profile:Agastya:never")).toBe(false);
-    expect(rules.find((x) => !x.source && x.what === "avoid")!.slots).toEqual(["Agastya's school tiffin"]);
+    // 4.6: the box is his packed lunch plate; the rule said of it holds at lunch, for him, on its days.
+    expect(rules.find((x) => x.what === "packed")).toMatchObject({ who: "Agastya", slots: ["Lunch"], words: "Agastya's school tiffin" });
+    expect(rules.find((x) => !x.source && x.what === "avoid")).toMatchObject({ who: "Agastya", slots: ["Lunch"], days: ["Mon", "Tue", "Wed", "Thu", "Fri"] });
   });
 
   it("a person's avoid with no foods, and a note with no words, are dropped", async () => {

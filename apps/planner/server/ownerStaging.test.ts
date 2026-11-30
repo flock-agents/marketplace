@@ -63,7 +63,8 @@ describe("the owner's staging run: saved as the family said it, planned as they 
       expect(names).not.toEqual(expect.arrayContaining(["Ivani"]));
       for (const w of ["kid", "spouse"]) expect(names).not.toContain(w);
       expect(listProfiles(k.kit.db).find((p) => p.who === "Evaani")?.goals).toEqual(["high_calorie"]);
-      expect(listSlots(k.kit.db).find((s) => s.name === "Evaani's dinner")).toMatchObject({ kind: "addon", usual_people: ["Evaani"], days: ["Sun"] });
+      // 4.6 (plates.ts): her Sunday dinner is her own dish of the dinner, a plate rule.
+      expect(listRules(k.kit.db).find((r) => r.what === "own" && r.who === "Evaani")).toMatchObject({ slots: ["Dinner"], days: ["Sun"], words: "Evaani's dinner" });
     });
     it("weekday lunch is Yogesh and Kritika's (Evaani has hers at daycare); never anyone not named", () => {
       for (const date of WEEK.filter((d) => !["Sat", "Sun"].includes(weekdayOf(d)))) expect(at(date, "Lunch")!.people.sort()).toEqual(["Kritika", "Yogesh"]);
@@ -92,7 +93,7 @@ describe("the owner's staging run: saved as the family said it, planned as they 
 
   describe("rules and notes (D, F, I)", () => {
     it("how often they have rice and pasta is the meals', no note; one sabji at lunch is the lunch plate's one sabzi", () => {
-      const quotes = listRules(k.kit.db).filter((r) => !r.source).map((r) => [r.what, r.who, r.quote]);
+      const quotes = listRules(k.kit.db).filter((r) => !r.source && r.what !== "own" && r.what !== "packed").map((r) => [r.what, r.who, r.quote]);
       expect(quotes).toEqual([["note", "Evaani", "we generally put a little bit of extra ghee on her chapati"], ["note", "Evaani", "we make a little bit at home"],
         ["cap", null, "for lunch, I think one sabji is good enough"]]);
       expect(listRules(k.kit.db).find((r) => r.what === "cap")).toMatchObject({ per_meal: 1, slots: ["Lunch"], items: ["sabji"] });
@@ -116,8 +117,9 @@ describe("the owner's staging run: saved as the family said it, planned as they 
       expect(lines.find((l) => l.startsWith("All week:"))).not.toMatch(/Evaani|ghee/);
     });
     it("\"nothing special to plan for Evaani\": nothing extra planned for her, no dish of her own, no rich side for her calories", () => {
+      // Her own dinner at home on the eaten-out Sunday is the one plate of her own (its own test, below).
       for (const d of week()) for (const x of d.dishes) {
-        expect(x.for_people ?? [], `${d.date} ${d.slot} ${x.dish}`).not.toContain("Evaani");
+        if (!d.skip) expect(x.for_people ?? [], `${d.date} ${d.slot} ${x.dish}`).not.toContain("Evaani");
         expect(x.dish).not.toMatch(/paneer (?:butter|makhani)|shahi paneer|ghee/i);
       }
     });
@@ -150,11 +152,10 @@ describe("the owner's staging run: saved as the family said it, planned as they 
     });
     it("Sunday the family eats out, and Evaani's dinner is made at home: a dish of the family's food, never \"eating out\"", () => {
       expect(at(WEEK[6], "Dinner")!.skip).toBe("eaten_out");
-      const hers = at(WEEK[6], "Evaani's dinner")!;
-      expect(hers.skip).toBeNull();
-      expect(hers.dishes.length).toBeGreaterThan(0);
-      expect(rest).toContain("Evaani's dinner: ");
-      expect(rest).not.toContain("Evaani's dinner: eating out");
+      // 4.6: the eaten-out Sunday dinner has only her own dishes, for her, said on its line.
+      const hers = at(WEEK[6], "Dinner")!.dishes.filter((x) => x.for_people.includes("Evaani"));
+      expect(hers.length).toBeGreaterThan(0);
+      expect(rest).toMatch(/Dinner: eating out[^\n]*\. Evaani: \w/);
     });
     it("the feedback re-plans the days shown before it (Tuesday's second main at lunch) and says what changed", () => {
       // Round 12: the plan may already keep Tuesday's lunch to one main; then nothing changes and nothing is said as changed.

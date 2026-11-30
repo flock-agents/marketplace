@@ -4,10 +4,11 @@ import { describe, expect, it } from "bun:test";
 import { boot } from "./testkit";
 import { addRule, commit, listSlotDays, upsertLibrary, upsertSlot } from "./slotStore";
 import { savePerson, saveProfile, saveStay } from "./profiles";
-import { better, needsAsking, passes, pendingAsk, repairPlan, type Candidate } from "./repair";
+import { better, easeAsk, easeVerdict, needsAsking, passes, pendingAsk, repairPlan, type Candidate } from "./repair";
 import { getScoreProfile, applyProfileChanges } from "./score/profileStore";
 import { mainFoods } from "./mainFoods";
-import { proteinOf } from "./kinds";
+import { catalogItem, proteinOf } from "./kinds";
+const catalogKindOf = (n: string) => catalogItem(n)?.kind.name ?? null;
 import { addDays } from "./dates";
 import type { PlanDay } from "./planDays";
 import type { MealScore } from "./score/types";
@@ -65,14 +66,18 @@ describe("the repair loop", () => {
     expect(better(score({ overall: 2, gates: [["critical", true]] }), score({ overall: 9, gates: [["critical", false]] }), bar)).toBe(true);
     expect(passes(score({ overall: 8, person: { Asha: 6.9 } }), bar)).toBe(false);
   });
-  it("only a hard rule at risk, or their own words that conflict, is asked; one question, in plain words", () => {
+  it("only a hard gate still failing (a hard rule, a plate) is asked; the cook's time is a bar: a light note, or one question far below it", () => {
     const conflict = { day: day({ dishes: ["Rice"] }), score: score({ overall: 0, gates: [["critical", false, "Rice is rice: against Asha's rule \"no rice at night\""]] }) };
     expect(needsAsking(conflict, false)).toBe(true);
     expect(pendingAsk(conflict, () => 7).text).toBe("Asha keeps \"no rice at night\", and nothing I know for Tuesday dinner fits it. What should Asha have then?");
     const low = { day: day({}), score: score({ overall: 7, person: { Asha: 6 } }) };
     expect(needsAsking(low, false)).toBe(false);
     const work = { day: day({}), score: score({ overall: 0, gates: [["ease_cutoff", false, "too much work"]] }) };
-    expect([needsAsking(work, false), needsAsking(work, true)]).toEqual([false, true]);
+    // Round 16: the Ease bar is no gate. Kept below it, the meal is said in a light note; far below it, asked once.
+    expect([needsAsking(work, false), needsAsking(work, true)]).toEqual([false, false]);
+    const at = (ease: number) => ({ ...work.score, scores: { ...work.score.scores, ease } });
+    expect([easeVerdict(at(3.5), 4, false), easeVerdict(at(2.2), 4, false), easeVerdict(at(2.2), 4, true), easeVerdict(at(8), 4, false)]).toEqual(["note", "ask", "note", "note"]);
+    expect(easeAsk("2026-12-03", "Lunch", 105)).toBe("Thursday lunch needs about 1h45 of cooking. Is that OK, or should I keep it simpler?");
   });
 });
 
@@ -129,7 +134,8 @@ describe("protein rotation keeps variety", () => {
       saveProfile(tx, { who: "Arjun", goals: ["high_protein"] }, "t", ch);
       saveStay(tx, { who: ["Guest"], from: "2026-12-04", to: "2026-12-06", meals: null }, "t", ch);
       addRule(tx, { hard: true, what: "avoid", items: ["egg"], when_present: ["Guest"], quote: "no eggs while the guest stays" }, "t", ch);
-      upsertSlot(tx, { name: "Breakfast", kind: "main", order: 10, templates: [{ parts: [{ kind: "Egg" }, { kind: "Bread" }] }, { parts: [{ kind: "Poha" }] }, { parts: [{ kind: "Paratha" }] }] }, "t", ch);
+      // Round 15: a kind no catalog has and no dish of theirs fills ("Bread") left the egg plate unplanned all week: Toast.
+      upsertSlot(tx, { name: "Breakfast", kind: "main", order: 10, templates: [{ parts: [{ kind: "Egg" }, { kind: "Toast" }] }, { parts: [{ kind: "Poha" }] }, { parts: [{ kind: "Paratha" }] }] }, "t", ch);
       upsertSlot(tx, { name: "Dinner", kind: "main", order: 50, templates: [{ parts: [{ kind: "Roti" }, { kind: "Dal" }] }, { parts: [{ kind: "Roti" }, { kind: "Sabzi" }] }, { parts: [{ kind: "Rice" }, { kind: "Dal", sub: "Rajma/Chole" }] }] }, "t", ch);
     });
     const foods = (d: (typeof days)[number]) => [...new Set(d.dishes.flatMap((x) => mainFoods(x.dish)))];
@@ -137,6 +143,9 @@ describe("protein rotation keeps variety", () => {
     const sources = new Set(days.flatMap((d) => d.dishes.flatMap((x) => proteinOf(x.dish))));
     expect(sources.size).toBeGreaterThanOrEqual(4);
     for (const d of days.filter((x) => x.date >= "2026-12-04")) expect(foods(d)).not.toContain("egg");
+    expect(days.some((d) => d.date < "2026-12-04" && foods(d).includes("egg"))).toBe(true);
+    // Never a side of another base or cuisine (round 15): no rice curry beside roti.
+    for (const d of days.filter((x) => x.dishes.some((y) => /phulka|roti|chapati/i.test(y.dish)))) for (const x of d.dishes) expect(catalogKindOf(x.dish)).not.toBe("Rice curry");
     const paneerDays = WEEK.filter((date) => days.some((d) => d.date === date && foods(d).includes("paneer")));
     expect(paneerDays.length).toBeLessThanOrEqual(2);
     for (let i = 1; i < paneerDays.length; i++) expect(paneerDays[i]).not.toBe(addDays(paneerDays[i - 1], 1));

@@ -12,18 +12,20 @@ import { dishKey, type LastTime } from "./dishText";
 import { bookOf, lastTime, videoOf, type DishVideo } from "./dishBook";
 import { getHouse, houseView, refuse, type Db } from "./family";
 import { listSlotDays, type SlotDay } from "./slotStore";
+import { mealNotesOf, noteLines, notesContext, type NotedMeal } from "./mealNotes";
 
 export type IngredientView = { id: string; item: string; amount: number | null; unit: string | null };
 /** A planned dish. `video`: the dish's own (the library's, by its name); `last_time`: how it went the last time it was eaten
  *  before this slot-day, when the family said; `portion_note`: the dish's note for someone ("millet rice for Papa"); `new`: a
- *  new suggestion. A dish is for the slot-day's people: `for_people`, `recipe_id` and `video_url` are always null (kept for
- *  the pages and the messages, which read the old shape). */
+ *  new suggestion. `for_people`: who the dish is only for (null: the slot-day's people); `recipe_id` and `video_url` are always
+ *  null (kept for the pages and the messages, which read the old shape). */
 export type DishView = { id: string; name: string; for_people: string[] | null; portion_note: string | null; recipe_id: string | null;
   video_url: string | null; video: DishVideo | null; last_time: LastTime | null; ingredients: IngredientView[]; new: boolean;
   /** The people at the slot-day a hard rule keeps this dish from (none: everyone eats it). */ not_for?: string[] };
 /** A slot-day as the pages and messages read it: `ordered_in` is true when it is not cooked at home (`skip`). */
 export type MealView = { id: string; date: string; slot: string; ordered_in: boolean; skip: Skip | null; note: string | null; people: string[];
-  status: SlotDayStatus; dishes: DishView[] };
+  status: SlotDayStatus; dishes: DishView[];
+  /** Its people's variations, who is off it, its packed plates: the lines the chat says too (mealNotes.ts). */ notes?: string[] };
 /** A week as the pages and the agent read it. `status` is null while the week has no slot-days, else "final" (a plan is a
  *  suggestion, never a draft); `planned_at` is when its first slot-day was made, null with none. */
 export type WeekView = { week_start: string; status: "draft" | "final" | null; planned_at: string | null; days: { date: string; meals: MealView[] }[] };
@@ -32,9 +34,13 @@ const now = () => new Date().toISOString();
 
 function mealViews(db: Db, days: SlotDay[]): MealView[] {
   const book = bookOf(db, days.flatMap((d) => d.dishes.map((x) => x.dish)));
-  return days.filter((d) => d.date !== null).map((d) => ({
+  const dated = days.filter((d) => d.date !== null);
+  const noted = (d: SlotDay): NotedMeal => ({ date: d.date!, slot: d.slot, people: d.people, guests: d.guests, skip: d.skip, dishes: d.dishes });
+  const ctx = notesContext(db, dated.map(noted));
+  return dated.map((d) => ({
     id: d.id, date: d.date!, slot: d.slot, ordered_in: d.skip !== null, skip: d.skip, note: d.note, people: d.people, status: d.status,
-    dishes: d.dishes.map((x) => ({ id: x.id, name: x.dish, for_people: null, portion_note: x.note, recipe_id: null, video_url: null, new: x.new, not_for: x.not_for,
+    notes: noteLines(mealNotesOf(ctx, noted(d))),
+    dishes: d.dishes.map((x) => ({ id: x.id, name: x.dish, for_people: x.for_people.length ? x.for_people : null, portion_note: x.note, recipe_id: null, video_url: null, new: x.new, not_for: x.not_for,
       video: videoOf(book.get(dishKey(x.dish))), last_time: lastTime(book.get(dishKey(x.dish)), d.date!),
       ingredients: x.ingredients.map((i) => ({ id: i.id, item: i.item, amount: i.amount, unit: i.unit })) })),
   }));

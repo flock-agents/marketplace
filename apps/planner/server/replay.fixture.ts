@@ -1,0 +1,103 @@
+// A live run replayed (round 16): the family's own lines sent through the planner's operations, with a fake model that answers
+// each update read as the run's read log shows it did (data/read-log.jsonl) and each feedback read with the items given, and
+// every other call plainly (nothing in a dish, a pinch of salt). After each step the plan's loop is checked against what was
+// saved and sent: re-scoring the saved plan gives the loop's final scores, no meal is below its bar unless it was asked about or
+// said, and every meal the step changed is in the step's message.
+import { weekdayLong } from "./dates";
+import type { Db } from "./family";
+import { changedMeals, loopsOf } from "./makePlan";
+import type { ModelRequest, ModelResult } from "./model";
+import { slotDayKey } from "./planDays";
+import { scorePlan } from "./score/scorePlan";
+import { listLibrary, listSlotDays, type SlotDay } from "./slotStore";
+import { catalogDishId, catalogKind } from "./kinds";
+import { placeOfDish, type Week } from "./planChecks";
+
+export type LoggedRead = { at: string; lines: string[]; answer: Record<string, unknown> };
+const ok = (json: unknown): ModelResult => ({ ok: true, json, model: "fake" });
+/** A line's words, without its number and who said it. */
+const textOf = (line: string) => line.replace(/^\d+\.\s*/, "").replace(/^[^:]{1,40}:\s+/, "").trim().toLowerCase();
+const family = (lines: string[]) => lines.filter((l) => !l.startsWith("Q:")).map(textOf).filter(Boolean);
+
+/** The fake model of a run: each update read answered by the first logged read (not used yet) one of whose lines is one of the
+ *  new lines; a feedback read by `feedback[words]`. */
+export function replayModel(reads: LoggedRead[], feedback: Record<string, unknown[]>) {
+  const used = new Set<number>();
+  const calls: { purpose: string; read?: number }[] = [];
+  const model = async (req: ModelRequest): Promise<ModelResult> => {
+    const p = req.purpose ?? "", user = (() => { try { return JSON.parse(req.user); } catch { return {}; } })();
+    if (p === "update: read the new lines") {
+      const now = family(user.new ?? []);
+      const i = reads.findIndex((r, n) => !used.has(n) && family(r.lines).some((t) => now.some((x) => x === t || x.includes(t) || t.includes(x))));
+      calls.push({ purpose: p, ...(i >= 0 ? { read: i } : {}) });
+      if (i < 0) return ok({});
+      used.add(i);
+      return ok(reads[i].answer);
+    }
+    calls.push({ purpose: p });
+    if (p.includes("plan feedback")) return ok({ items: feedback[user.said] ?? [] });
+    if (p.includes("carefully")) return ok({ dishes: (user.dishes ?? []).map((d: string) => ({ dish: d, has: [] })) });
+    if (p.includes("contain")) return ok(Object.fromEntries((user.dishes ?? []).map((d: string) => [d, Object.fromEntries((user.tags ?? []).map((t: string) => [t, false]))])));
+    if (p.includes("guests")) return ok({ rules: [] });
+    if (p.includes("calendar")) return ok({ changes: [] });
+    if (p.includes("ingredients")) return ok({ dishes: (user.dishes ?? []).map((d: { slot: string; name: string }) => ({ slot: d.slot, name: d.name, ingredients: [{ item: "salt", amount: 1, unit: "g" }] })) });
+    return { ok: false, code: "unavailable", message: `no fake for ${p}` };
+  };
+  return { model, calls, used };
+}
+
+/** The update op's body for a logged read's family lines, as the Butler sends a message. */
+export const linesOf = (r: LoggedRead, who: string, id: string) => ({ butler: "Butler",
+  chat: r.lines.filter((l) => !l.startsWith("Q:")).map((l, i) => ({ id: `${id}.${i}`, who, text: l.replace(/^\d+\.\s*/, "").replace(/^[^:]{1,40}:\s+/, "") })) });
+
+/** What a step left wrong, in words (empty: right): a saved meal re-scored differently from the loop's final score, a meal below
+ *  its bar neither asked about nor said, a meal the step changed that its message does not name. */
+export function stepProblems(db: Db, o: { runsBefore: number; before: SlotDay[]; message: string | undefined; household?: unknown }): string[] {
+  const out: string[] = [];
+  const runs = loopsOf(db).slice(o.runsBefore);
+  // A meal a later run of the step planned is that run's; one a later run planned near (the same week: repeats and the day's
+  // cooking are read across it) is re-scored by that run's loop, which judged the week with it: equality is the last word's.
+  const near = (a: string, b: string) => Math.abs(Date.parse(a) - Date.parse(b)) <= 7 * 86_400_000;
+  const later = (i: number, key: string, date: string) => runs.slice(i + 1).some((r) => r.meals.some((m) => slotDayKey(m.date, m.slot) === key || near(m.date, date)));
+  for (const [i, r] of runs.entries()) {
+    const saved = new Map(scorePlan(db, { from: r.from, to: r.to }, { today: r.today, household: o.household }).meals.map((m) => [slotDayKey(m.date, m.slot), m]));
+    for (const m of r.meals) {
+      const key = slotDayKey(m.date, m.slot);
+      if (later(i, key, m.date)) continue;
+      const s = saved.get(key);
+      if (!s) { out.push(`${key}: planned but not in the saved plan's score`); continue; }
+      if (Math.abs(s.overall - m.overall) > 0.05 || Math.abs(s.scores.ease - m.ease) > 0.05) out.push(`${key}: loop ${m.overall}/${m.ease}, saved ${s.overall}/${s.scores.ease}${process.env.REPLAY_WHY ? ` loop-only [${m.reasons.filter((x) => !s.reasons.includes(x)).join(" | ")}] saved-only [${s.reasons.filter((x) => !m.reasons.includes(x)).join(" | ")}]` : ""}`);
+      const said = r.asked.includes(key) || r.noted.includes(key);
+      if ((m.ease < m.easeBar || m.hardFailed.length) && !said) out.push(`${key}: below its bar (ease ${m.ease} < ${m.easeBar}${m.hardFailed.length ? `, ${m.hardFailed.join(", ")}` : ""}) and not said`);
+    }
+  }
+  const after = listSlotDays(db, {});
+  const msg = (o.message ?? "").toLowerCase();
+  for (const key of changedMeals(o.before, after)) {
+    const [date, slot] = key.split("|");
+    const day = weekdayLong(date).toLowerCase();
+    const named = msg.includes(`${day} ${slot}`) || ((msg.includes(`*${day}*`) || msg.includes(`_${day}_`)) && msg.includes(slot));
+    if (!named) out.push(`${key}: changed, not in the message`);
+  }
+  return out;
+}
+
+/** Who eats what at a meal: each person's plate (the dishes for everyone they are not off, and their own). */
+export const plateOf = (d: SlotDay, who: string) => d.dishes.filter((x) => (x.for_people.length ? x.for_people.includes(who) : d.people.includes(who) && !x.not_for.includes(who)));
+const kindOfDish = (db: Db, slot: string, n: string) => placeOfDish({ library: listLibrary(db), slots: new Map(), rules: [], days: [], facts: new Map(), done: new Set(), newDishes: new Map() } as unknown as Week, slot, n).kind;
+/** The people with two dishes of one catalog kind on their plate at a meal (two breads, two sabzis: a double plate). */
+export function doublePlates(db: Db, week: SlotDay[]): string[] {
+  return week.filter((d) => d.dishes.length).flatMap((d) => d.people.flatMap((p) => {
+    const kinds = plateOf(d, p).map((x) => kindOfDish(db, d.slot, x.dish)).filter((k): k is string => !!k && catalogKind(k)?.part !== "side");
+    const twice = kinds.filter((k, i) => kinds.indexOf(k) !== i);
+    return twice.length ? [`${d.date} ${d.slot} ${p}: ${twice.join(", ")}`] : [];
+  }));
+}
+/** A catalog dish (by its id, whatever its name) at two home meals of one day. */
+export function sameDayRepeats(db: Db, week: SlotDay[]): string[] {
+  return [...new Set(week.map((d) => d.date!))].flatMap((date) => {
+    const ids = week.filter((d) => d.date === date && d.dishes.length).flatMap((d) => [...new Set(d.dishes.filter((x) => !catalogKind(kindOfDish(db, d.slot, x.dish) ?? "")?.staple && catalogKind(kindOfDish(db, d.slot, x.dish) ?? "")?.part !== "side").map((x) => catalogDishId(x.dish)))]);
+    const twice = ids.filter((x, i) => ids.indexOf(x) !== i);
+    return twice.length ? [`${date}: ${twice.join(", ")}`] : [];
+  });
+}

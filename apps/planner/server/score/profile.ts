@@ -18,6 +18,12 @@ export const PLATE_PARTS = ["main", "staple", "side"] as const;
  *  (`who`) whose plate differs; `kind`: only a plate with a dish of this catalog kind ("pasta is enough on its own": Pasta,
  *  needs nothing more); `needs`: each a PLATE_PARTS or a catalog kind's name ("dinner is incomplete without dal": Dal). */
 export type PlateShape = { meal: Meal; who: string | null; kind: string | null; needs: string[] };
+/** One situation's own Ease settings, learned from the family's answer or feedback (round 16): a meal on some weekdays, made by
+ *  a cook (null: the family) and on a day of an exception kind (null: a usual day). `ease_cutoff`: the Ease bar there;
+ *  `ease_weight`: points of Ease weight moved there. `asked`: the question asked about it, once (never asked again). */
+export type Situation = { slot: string; days: Weekday[]; cook: string | null; kind: string | null; ease_cutoff?: number | null; ease_weight?: number | null;
+  asked?: { ease: number; minutes: number; at: string } | null; quote?: string | null };
+export const SITUATIONS_MAX = 40;
 export type ScoreProfile = {
   /** Percent of the overall score, each WEIGHT_MIN to WEIGHT_MAX, summing to 100. */ weights: Record<PartName, number>;
   /** For each score, the factors that count and their weights (1 to FACTOR_MAX); a factor not listed does not count. */
@@ -32,6 +38,7 @@ export type ScoreProfile = {
    *  fine for them lowers it a step. */ person_min?: number;
   /** The people who adjust (owner, round 13: "we adjust, plan for the others first"): their score counts half in the meal's
    *  People and their bar is FLEX_MIN. */ flexible?: string[];
+  /** Ease learned for one situation only (round 16): its bar and weight there, and the question asked about it. */ situations?: Situation[];
 };
 export const FLEX_MIN = 5;
 export const PERSON_MIN = 7, PERSON_MIN_LOW = 4, PERSON_MIN_STEP = 0.5;
@@ -48,7 +55,7 @@ export const DEFAULT_PROFILE: ScoreProfile = {
   factors: {
     household: { cuisine_match: 1, frequency_fit: 2, shared_dishes: 1, regulars: 1 },
     person: { likes: 2, dislikes: 2, shoulds: 2, goals: 1, liked_back: 1, plate_full: 1 },
-    variety: { meal_repeat: 2, category_repeat: 1, ingredient_repeat: 1, special_day: 1 },
+    variety: { meal_repeat: 2, category_repeat: 1, ingredient_repeat: 1, special_day: 1, dish_repeat: 2 },
     ease: { dishes_to_make: 2, new_dishes: 1, shared_dishes: 1, staple_swap: 1, prep_fit: 2, overnight_prep: 1 },
   },
   ease_cutoff: 4,
@@ -110,6 +117,10 @@ function restErrors(p: Record<string, unknown>): string[] {
   if (!Array.isArray(p.special_days) || p.special_days.some((d) => !(WEEKDAYS as readonly string[]).includes(d as string))) errs.push("special_days: weekdays");
   if (!Array.isArray(p.leftovers) || p.leftovers.length > LEFTOVERS_MAX || p.leftovers.some((l) => !isObj(l) || typeof l.dish !== "string" || typeof l.slot !== "string"))
     errs.push(`leftovers: at most ${LEFTOVERS_MAX} { dish, slot }`);
+  if (p.situations !== undefined && (!Array.isArray(p.situations) || p.situations.length > SITUATIONS_MAX || p.situations.some((x) => !isObj(x) || typeof x.slot !== "string"
+    || !Array.isArray(x.days) || x.days.some((d) => !(WEEKDAYS as readonly string[]).includes(d as string))
+    || (x.ease_cutoff != null && !inBounds(x.ease_cutoff, CUTOFF_MIN - 2, CUTOFF_MAX)) || (x.ease_weight != null && !inBounds(x.ease_weight, -WEIGHT_MAX, WEIGHT_MAX)))))
+    errs.push(`situations: at most ${SITUATIONS_MAX} { slot, days, cook, kind, ease_cutoff?, ease_weight?, asked? }`);
   if (!Array.isArray(p.cook_times) || p.cook_times.length > COOK_TIMES_MAX
     || p.cook_times.some((t) => !isObj(t) || typeof t.dish !== "string" || !t.dish.trim() || !inBounds(t.minutes, COOK_MINUTES_MIN, COOK_MINUTES_MAX)))
     errs.push(`cook_times: at most ${COOK_TIMES_MAX} { dish, minutes ${COOK_MINUTES_MIN} to ${COOK_MINUTES_MAX} }`);

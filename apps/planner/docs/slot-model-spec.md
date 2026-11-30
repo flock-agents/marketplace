@@ -43,7 +43,7 @@ All tables keep the kit columns (`id`, `created_at`, `updated_at`, `updated_by`)
 
 | field | type | meaning |
 |---|---|---|
-| name | text, unique | "Breakfast", "Lunch", "Dinner", "Agastya's tiffin", "Grandfather's dinner" |
+| name | text, unique | "Breakfast", "Lunch", "Dinner", "Sam's tiffin", "Grandfather's dinner" |
 | kind | text | `main` \| `custom` \| `addon` |
 | addon_of | text, null | for `addon`: the main slot it adds to ("Dinner") |
 | usual_people | json string[] | names; empty = everyone at home |
@@ -67,7 +67,7 @@ Add-on slots exist so per-person needs (grandfather's 2 phulkas and no rice at n
 | skip | text, null | `eaten_out` \| `ordered_in` \| null |
 | status | text | `planned` (a suggestion the family was shown; never read as eaten) \| `confirmed` (the family said what was made: a correction, `record_made`, or a "made it" answer, §5.7) |
 | edited | int | 1 when the family changed it (never overwritten by a re-plan) |
-| note | text, null | "Millet rice for Gowri Shankar only" |
+| note | text, null | "Millet rice for Omar only" |
 
 Unique (date, slot).
 
@@ -149,7 +149,7 @@ The Family Calendar app today has `add_events` only. Add one read op:
 
 `get_events { from: "YYYY-MM-DD", to: "YYYY-MM-DD" }` → `{ events: [{ title, date, end_date?, repeat, start_time?, end_time?, who?, notes? }] }` with repeats expanded inside the range.
 
-The planner reads it through Flock (the Butler's app-to-app op call) at plan time. A small model call turns events into attendance changes only when an event's effect on meals isn't obvious ("Ankita work trip" → away all meals those days; "Nani visiting" → add to all slots). The family is asked only when that call is unsure. The result is shown in the plan message.
+The planner reads it through Flock (the Butler's app-to-app op call) at plan time. A small model call turns events into attendance changes only when an event's effect on meals isn't obvious ("Lina work trip" → away all meals those days; "Nani visiting" → add to all slots). The family is asked only when that call is unsure. The result is shown in the plan message.
 
 ---
 
@@ -193,12 +193,12 @@ people (names only) → slots (incl. add-ons, skip_days) → rules → library �
 
 Plain words, one message, then "Anything to change?":
 - People at home; the cook and days ("The family cooks on Sunday").
-- Slots per day, with who: "Each day: Breakfast, Lunch, Dinner, plus Agastya's tiffin Mon–Fri, and phulkas for Gowri Shankar at dinner."
-- **Weekday lunch line**: "Weekday lunch is for Ankita, Agastya and Gowri Shankar; Shiva's at the office."
+- Slots per day, with who: "Each day: Breakfast, Lunch, Dinner, plus Sam's tiffin Mon–Fri, and phulkas for Omar at dinner."
+- **Weekday lunch line**: "Weekday lunch is for Lina, Sam and Omar; Kiran's at the office."
 - Meals eaten out / ordered in.
 - Rules per person; soft ones with their frequency ("millets 2–3 times a week").
 - "Noted, not checked" list.
-- If `lunch_unclear`: one question instead of "Anything to change?" ("Does Shiva take lunch to work?").
+- If `lunch_unclear`: one question instead of "Anything to change?" ("Does Kiran take lunch to work?").
 
 ### 4.5 Corrections — diff-apply
 
@@ -234,17 +234,17 @@ Request (JSON user message):
 {
   "slot": "Lunch",
   "days": [
-    { "date": "2026-11-30", "for": ["Ankita","Agastya","Gowri Shankar"] },
-    { "date": "2026-12-03", "for": ["Ankita","Agastya"], "why": "Gowri Shankar fasts till evening" },
+    { "date": "2026-11-30", "for": ["Lina","Sam","Omar"] },
+    { "date": "2026-12-03", "for": ["Lina","Sam"], "why": "Omar fasts till evening" },
     { "date": "2026-12-06", "skip": "eaten_out" }
   ],
   "looks_like": ["Rice, Sambar, Beans poriyal, Curd", "Rajma chawal, Curd"],   // seed + confirmed only
   "staples": ["Rice", "Curd"],
   "library": [{ "dish": "Rajma chawal", "left": 2 }, { "dish": "Bisi bele bath", "days": ["Sat"] }, …],
-  "already_this_week": { "Breakfast": {"2026-11-30": ["Idli","Chutney"]}, "Agastya's tiffin": {…} },
+  "already_this_week": { "Breakfast": {"2026-11-30": ["Idli","Chutney"]}, "Sam's tiffin": {…} },
   "recent": { "2026-11-29": ["Bisi bele bath","Curd"] },   // planned or confirmed: what they were shown
-  "rules": ["Gowri Shankar: no sugar", "Gowri Shankar: millets in place of white rice, 1 more this week in this slot", "everyone: vegetarian, no eggs, no mushrooms"],
-  "notes_for_people": ["less spicy for Agastya"],
+  "rules": ["Omar: no sugar", "Omar: millets in place of white rice, 1 more this week in this slot", "everyone: vegetarian, no eggs, no mushrooms"],
+  "notes_for_people": ["less spicy for Sam"],
   "new_dishes_allowed": 1,
   "short_of_dishes": true,              // only for a short slot (§5.2); new_dishes_allowed then includes its shortfall
   "occasion": null
@@ -254,7 +254,7 @@ Response schema:
 ```json
 { "days": { "2026-11-30": ["Rice","Sambar","Beans poriyal","Curd"], … },
   "new": [{ "dish": "Cabbage poriyal", "why": "a dry sabzi like Beans poriyal", "like": "Beans poriyal" }],
-  "notes": { "2026-12-03": "Millet rice for Gowri Shankar only" } }
+  "notes": { "2026-12-03": "Millet rice for Omar only" } }
 ```
 Add-on calls also get their main slot's dishes per day.
 

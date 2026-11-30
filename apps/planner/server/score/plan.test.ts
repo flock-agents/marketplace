@@ -44,14 +44,16 @@ describe("Shiva's household: Saturday to Monday", () => {
   });
   it("Appa's dinner has his phulkas", async () => {
     const { k } = await plan();
-    const his = listSlotDays(k.kit.db, { from: "2026-12-05", to: "2026-12-07" }).filter((d) => d.slot === "Gowri Shankar's dinner" && !d.skip);
+    // 4.6: his own dinner is his dishes of the family's dinner, marked for him.
+    const his = listSlotDays(k.kit.db, { from: "2026-12-05", to: "2026-12-07" }).filter((d) => d.slot === "Dinner" && !d.skip)
+      .map((d) => d.dishes.filter((x) => x.for_people.includes("Gowri Shankar")).map((x) => x.dish)).filter((x) => x.length);
     expect(his.length).toBeGreaterThan(0);
-    for (const d of his) expect(d.dishes.map((x) => x.dish)).toContain("Phulka");
+    for (const d of his) expect(d).toContain("Phulka");
   });
   it("Monday's breakfast, with the tiffin leaving early and the cook's hour, weighs Ease more than Sunday's", async () => {
     const { score } = await plan();
     const mon = at(score.meals, "2026-12-07", "Breakfast"), sun = at(score.meals, "2026-12-06", "Breakfast");
-    expect(mon.reasons).toContain("busy: Lakshmi's visit at 07:30, 3 meals in one go, a box leaves early");
+    expect(mon.reasons).toContain("busy: Lakshmi's visit at 07:30, 2 meals in one go, a box leaves early");
     expect(mon.weights.ease).toBeGreaterThan(sun.weights.ease);
     expect(mon.weights.people).toBeLessThan(sun.weights.people);
     expect(sun.reasons.some((r) => r.startsWith("busy"))).toBe(false);
@@ -90,11 +92,12 @@ describe("a meal no candidate makes work: the least bad, asked in plain words", 
     const household = { "household.people": [{ name: "Meera" }], "household.weekly": [{ person: "Meera", where: "office", weekdays: ["Mon", "Tue", "Wed", "Thu", "Fri"], from: "09:00", to: "18:00" }] };
     const r = await k.op("make_plan", { from: "2026-11-30", days: 1, household });
     expect(r.ok).toBe(true);
-    expect(r.gaps).toEqual([expect.objectContaining({ id: "meal:2026-11-30|breakfast", ask: "Monday breakfast is 5 dishes, about 85 minutes of cooking. Shall I keep it simpler?", topic: "meals" })]);
-    expect(r.message).toContain("Monday breakfast is 5 dishes, about 85 minutes of cooking. Shall I keep it simpler?");
+    // Round 16: far below its bar after every lighter version tried, it is the plan's one question, in minutes of cooking.
+    expect(r.gaps).toEqual([expect.objectContaining({ id: "meal:2026-11-30|breakfast", ask: expect.stringMatching(/^Monday breakfast needs about 1h\d\d of cooking\. Is that OK, or should I keep it simpler\?$/), topic: "meals" })]);
+    expect(r.message).toContain(r.gaps[0].ask);
     expect(`${r.message} ${(r.unmet ?? []).join(" ")}`).not.toContain("a lot of cooking");
     const day = listSlotDays(k.kit.db, { from: "2026-11-30", to: "2026-11-30" })[0];
-    expect(day.dishes.length).toBe(5);
+    expect(day.dishes.length).toBeGreaterThanOrEqual(4);
     expect(day.note).toBeNull();
   });
 });

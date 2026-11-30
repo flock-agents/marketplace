@@ -1,7 +1,8 @@
 // Round 9 (Shiva on round 6, V1-V3; /tmp/loop-findings.md): the run's own read answers through a fake model.
 import { describe, expect, it } from "bun:test";
 import { boot } from "./testkit";
-import { listSlots, upsertSlot, commit } from "./slotStore";
+import { listRules, listSlots, upsertSlot, commit } from "./slotStore";
+import { plateMeals } from "./plates";
 import { plainOwnPlate } from "./read";
 import type { ModelRequest, ModelResult } from "./model";
 
@@ -22,7 +23,8 @@ describe("V3: a person's own meal after a fast is their own plain plate, never a
     for (const name of ["Shiva", "Appa", "Agastya"]) await k.op("set_person", { name, group: "adult" });
     commit(k.kit.db, k.kit.emitChange, (tx, ch) => upsertSlot(tx, { name: "Dinner", kind: "main", order: 50, templates: DINNER }, "t", ch));
     await k.op("update", { chat: [{ id: "m1", who: "Shiva", text: "on Thursday nights he gets a light dinner, nothing heavy. agastya's tiffin is similar to lunch" }] });
-    const slots = listSlots(k.kit.db);
+    // 4.6: his own dinner and the box are plate rules; seen as the meals they were (plates.ts plateMeals).
+    const slots = [...listSlots(k.kit.db), ...plateMeals(listRules(k.kit.db), listSlots(k.kit.db))];
     expect(slots.find((s) => s.name === "Appa's dinner")?.templates?.[0].parts).toEqual([{ from: "Dinner", kind: "Roti" }, { kind: "Dal", words: "dal" }]);
     expect(slots.find((s) => s.name === "Agastya's tiffin")?.templates?.[0].parts).toEqual([{ from: "Lunch" }]);
   });

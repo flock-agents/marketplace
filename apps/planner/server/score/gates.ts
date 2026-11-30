@@ -2,6 +2,7 @@
 // is not met, when an eater is left without a full plate they can eat (by the plate learned for them: plates.ts), or when it
 // is too hard to make (Ease below the cut-off). Pure.
 import { plateFullness, shapeFor, shapeLacks } from "./plates";
+import { isDishType } from "../dishType";
 
 /** Below this fullness (of 10) a plate is not full. */
 const HALF_FULL = 5;
@@ -49,13 +50,25 @@ export function fullPlateGate(m: MealView, plates: PlateShape[]): GateResult {
     const shape = shapeFor(plates, m.meal, e.name, e.plate), f = shape || !m.ways?.length ? null : plateFullness({ ...m, cuisines: [] }, e, plates);
     // A plate that is part of one of their ways and short of most of it (rice alone where rice comes with sambar, sabzi and
     // curd); one that is none of their ways (a poha where the plates say dosa once a week) is another way of having it.
-    const lack = plateLacks(e, staple, shape) ?? (f && f.value > 0 && f.value < HALF_FULL ? f.reason.replace(/^[^:]*: /, "") : null);
+    // Bread or rice is never asked of someone whose goal is fewer carbs (round 15 audit: a low-carb eater who skips roti has a
+    // full plate of the dal and sabzi); someone who only skips the rice still needs their bread.
+    const theirs = staple && !(e.goals ?? []).includes("low_carb");
+    const lack = plateLacks(e, theirs, shape) ?? (f && f.value > 0 && f.value < HALF_FULL ? f.reason.replace(/^[^:]*: /, "") : null);
     return lack ? [{ name: e.name, lack }] : [];
   });
   return { gate: "full_plate", ok: !short.length, reason: short.length ? short.map((x) => `${x.name}: ${x.lack}`).join("; ") : "everyone has a full plate", who: short.map((x) => x.name) };
 }
 
-/** The meal is easy enough for this household: Ease at least the cut-off. */
+/** The meal is easy enough for this household: Ease at least its bar (the cut-off). Below it the meal is repaired, and kept
+ *  only said or asked (round 16: a bar, never a rejection: isHardGate). */
 export function easeGate(ease: number, cutoff: number): GateResult {
   return { gate: "ease_cutoff", ok: ease >= cutoff, reason: ease >= cutoff ? `ease ${ease} ≥ ${cutoff}` : `too much work: ease ${ease} < ${cutoff}`, who: [] };
+}
+
+/** Every dish planned is a real dish, never a dish type ("Sabzi", "Usual sabji": dishType.ts, by the catalog's data). A dish
+ *  taken from another meal as made is that meal's, judged there. */
+export function realDishGate(m: MealView): GateResult {
+  // A template weighed before it is filled names its kinds, never sent: the gate is the planned meal's.
+  const types = m.prospect ? [] : m.dishes.filter((d) => !d.made && isDishType(d.name, !d.isNew)).map((d) => d.name);
+  return { gate: "real_dish", ok: !types.length, reason: types.length ? `${types.join(", ")}: a kind of dish, not a dish` : "every dish is a real dish", who: [] };
 }

@@ -156,7 +156,9 @@ describe("a week of shopping on the slot model", () => {
         const r = await k.op("set_slot_day", { date: THU, slot: "Dinner", dishes: [
           { dish: "Chapati", ingredients: [{ item: "atta", amount: 400, unit: "g" }] },
           { dish: "Palak paneer", ingredients: [{ item: "palak", amount: 500, unit: "g" }, { item: "paneer", amount: 200, unit: "g" }, { item: "tomato", amount: 150, unit: "g" }, { item: "ginger", amount: 10, unit: "g" }] }] });
-        expect(r).toMatchObject({ ok: true, replanned: [], slot_day: { edited: true } });
+        expect(r).toMatchObject({ ok: true, replanned: [{ date: THU, slot: "Dinner" }], slot_day: { edited: true } });
+        // Their dishes as set; the add-on's own dish of the 4.5 fixture (moved onto the meal for Gopal by the plate migration) stays his.
+        expect(r.slot_day.dishes.filter((x: { for_people: string[] }) => !x.for_people.length).map((x: { dish: string }) => x.dish)).toEqual(["Chapati", "Palak paneer"]);
       },
       [`${THU}:evening`]: async () => { await order(THU, 20); },
       [`${SAT}:evening`]: async () => { await order(SAT, 20); },
@@ -184,7 +186,8 @@ describe("a week of shopping on the slot model", () => {
       expect(r.meals.map((m: any) => `${m.date} ${m.slot}`)).toEqual(due.map((d) => `${d.date} ${d.slot}`));
       expect(r.ask_ingredients).toEqual(ingredientsDue(k, due, cart));
       // 3. A meal eaten out or ordered in has no dishes, so nothing of it is asked.
-      for (const m of r.meals.filter((x: any) => x.skip)) expect(m.dishes).toEqual([]);
+      // (4.6: someone's own dish made at home that day stays theirs.)
+      for (const m of r.meals.filter((x: any) => x.skip)) expect(m.dishes.filter((x: any) => !x.for_people.length)).toEqual([]);
       // The second call (the agent's step 4, the text it sends) is the same reminder: nothing asked or added twice. What the
       // first call put on reads as the cart then ("Your cart: milk and curd." for "I've added milk and curd to your cart.").
       expect(again.text).toBe(reminderText({ ...r, added: [] }));
@@ -217,6 +220,9 @@ describe("a week of shopping on the slot model", () => {
 
     const row = (day: string, which: Which) => table.find((x) => x.day === day && x.which === which)!;
     const ALL = ["Breakfast", "Kabir's tiffin", "Lunch", "Dinner", "Gopal's dinner"];
+    // Wednesday night's change goes through the plan's loop (round 16), whose plate migration makes Gopal's own dinner his dish of
+    // the family's dinner from then on: no meal of its own.
+    const ALL_46 = ALL.filter((x) => x !== "Gopal's dinner");
     // The whole week, as the family saw it: meals covered, ingredients asked, items put on, running-low asks, next-day question.
     expect(table.map((x) => [x.day, x.which, x.meals, x.ask, x.added, x.asks, x.feedback])).toEqual([
       [MON, "afternoon", ["Dinner", "Gopal's dinner"], ["palak", "moong dal", "tomato", "bhindi"], ["milk", "curd"], ["tea", "sugar", "toor dal", "oil", "ghee"], []],
@@ -225,13 +231,13 @@ describe("a week of shopping on the slot model", () => {
       [TUE, "evening", ALL, ["poha", "peanuts", "curry leaves", "idli batter", "tomato", "potato", "cauliflower"], [], ["rice"], []],
       [WED, "afternoon", ["Dinner", "Gopal's dinner"], ["tomato", "potato", "cauliflower"], ["milk", "curd", "bread"], [], ["Besan cheela (reel)"]],
       [WED, "evening", ALL, ["rava", "carrot", "peas", "coconut", "roasted chana", "cucumber", "palak", "moong dal", "tomato", "bhindi"], [], [], []],
-      [THU, "afternoon", ["Dinner", "Gopal's dinner"], ["palak", "tomato", "ginger"], ["milk"], [], []],
-      [THU, "evening", ALL, ["idli batter", "coconut", "roasted chana", "lemon", "peanuts", "drumstick", "tomato", "sambar powder", "tamarind", "rajma"], [], [], []],
-      [FRI, "afternoon", ["Dinner", "Gopal's dinner"], [], ["milk", "curd"], [], []],
-      [FRI, "evening", ["Breakfast", "Lunch", "Dinner (ordered in)", "Gopal's dinner"], ["potato", "coconut", "roasted chana", "mixed vegetables", "bisi bele bath powder"], [], ["atta"], []],
-      [SAT, "afternoon", ["Gopal's dinner"], [], ["milk", "curd", "bread"], ["atta"], []],
-      [SAT, "evening", ["Breakfast", "Lunch (eaten out)", "Dinner", "Gopal's dinner"], ["ragi flour", "coconut", "roasted chana", "tomato", "potato", "cauliflower"], [], [], []],
-      [SUN, "afternoon", ["Dinner", "Gopal's dinner"], ["tomato", "potato", "cauliflower"], ["milk"], [], ["Bisi bele bath (suggestion)"]],
+      [THU, "afternoon", ["Dinner"], ["palak", "tomato", "ginger"], ["milk"], [], []],
+      [THU, "evening", ALL_46, ["idli batter", "coconut", "roasted chana", "lemon", "peanuts", "drumstick", "tomato", "sambar powder", "tamarind", "rajma"], [], [], []],
+      [FRI, "afternoon", ["Dinner"], [], ["milk", "curd"], [], []],
+      [FRI, "evening", ["Breakfast", "Lunch", "Dinner (ordered in)"], ["potato", "coconut", "roasted chana", "mixed vegetables", "bisi bele bath powder"], [], ["atta"], []],
+      [SAT, "afternoon", [], [], ["milk", "curd", "bread"], ["atta"], []],
+      [SAT, "evening", ["Breakfast", "Lunch (eaten out)", "Dinner"], ["ragi flour", "coconut", "roasted chana", "tomato", "potato", "cauliflower"], [], [], []],
+      [SUN, "afternoon", ["Dinner"], ["tomato", "potato", "cauliflower"], ["milk"], [], ["Bisi bele bath (suggestion)"]],
       [SUN, "evening", [], [], ["tea", "sugar", "ghee"], [], []],
     ]);
 

@@ -7,6 +7,7 @@ import type { Db } from "./family";
 import { getProfile, rederive, renamePerson, saveProfile, type DietProfile } from "./profiles";
 import { addRule, listRules, listSlots, removeRule, updateRule, upsertSlot, type Change, type Rule, type RuleInput } from "./slotStore";
 import { ruleImpact } from "./ruleImpact";
+import { meaningOf } from "./ruleScope";
 
 const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
 const list = (v: string | null): string[] => { try { const x = JSON.parse(v ?? "[]"); return Array.isArray(x) ? x : []; } catch { return []; } };
@@ -53,8 +54,7 @@ function ruleInput(r: Rule): RuleInput {
 export function tidyHome(tx: Db, by: string, changes: Change[]): string[] {
   const done: string[] = [];
   // One rule, two rows (the same meaning: who, what, foods, meals, days, dates, who it waits for): the first kept.
-  const meaning = (r: Rule) => JSON.stringify([r.who?.toLowerCase() ?? null, r.what, r.hard, [...(r.items ?? [])].sort(), [...(r.slots ?? [])].sort(), [...(r.days ?? [])].sort(),
-    r.from_date ?? null, r.to_date ?? null, [...(r.when_present ?? [])].map((x) => x.toLowerCase()).sort(), r.to ?? null, r.fast ?? null]);
+  const meaning = (r: Rule) => meaningOf(r as never);
   const seen = new Set<string>();
   for (const r of listRules(tx).filter((x) => !x.source)) {
     const k = meaning(r);

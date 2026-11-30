@@ -109,7 +109,8 @@ describe("set_slot_day: a one-off change", () => {
     const before = k.snapshot();
     const r = await k.op("set_slot_day", { date: WED, slot: "Lunch", dishes: ["Pongal", "Coconut chutney"] });
     expect(r.ok).toBe(true);
-    expect(r.replanned).toEqual([]);
+    // Round 16: settled by the plan's own loop (scored as sent, kept as set), never planned over.
+    expect(r.replanned).toEqual([{ date: WED, slot: "Lunch" }]);
     expect(k.f().slots()).toHaveLength(0);
     expect(k.f().days()).toHaveLength(1);
     expect(k.dishesAt(WED, "Lunch")).toEqual(["Pongal", "Coconut chutney"]);

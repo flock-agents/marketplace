@@ -28,6 +28,7 @@
 // is, never a rare one, and never one a young child does not eat at a child's meal; a person's goal kept nowhere that day gets
 // a side (addGoalSides).
 // Pure and deterministic: no database, no model, ties broken by date and slot.
+import { plannable } from "./dishType";
 import { CATALOG, catalogContains, catalogItem, catalogKind, norm, prepOf, suggestable, tierRank, suggestMeals, type CatalogItem, type MealKind, type MealTemplate, isItemsPart, isKindPart, isLinkedPart, mealKinds,
   type KindPart, type LinkedPart, type TemplatePart, plainPlates } from "./kinds";
 import { FREQUENCY_GAP, INSTEAD_STEP, TEMPLATE_DAYS } from "./db/constants";
@@ -105,23 +106,28 @@ const hash = (s: string) => { let h = 0; for (const c of s) h = (h * 31 + c.char
 
 // ── Staples held in a dish's name ──
 
-/** The words for one staple, as a family says it on a plate. */
-const STAPLE_WORDS: Record<string, string[]> = {
-  rice: ["rice", "chawal", "chaval", "bhaat", "bhat", "annam", "sadam", "saadam"],
-  roti: ["roti", "rotis", "chapati", "chapatis", "chapathi", "phulka", "phulkas", "fulka", "poli", "rotli"],
-  curd: ["curd", "dahi", "yogurt", "thayir", "mosaru"],
-};
 const wordsOf = (x: string) => norm(x).split(" ").filter(Boolean);
 /** Words a family puts around a category's name ("some dal", "any poriyal", "a different khichdi"): not the name. */
 const FILLER = ["a", "an", "any", "some", "the", "different", "other", "plain", "simple"];
-/** The staple a plain staple's name is ("Rice", "Steamed rice", "Phulka"), or null for a dish. */
-function stapleWord(name: string): string | null {
-  const ws = wordsOf(name).filter((w) => w !== "plain" && w !== "steamed");
-  if (ws.length !== 1) return null;
-  return Object.keys(STAPLE_WORDS).find((k) => STAPLE_WORDS[k].includes(ws[0])) ?? null;
+/** The main ingredients a staple kind's plain item is made of (Rice: rice; Roti: atta), from the catalog. */
+const baseFoods = (base: string): string[] => { const k = catalogKind(base), it = k?.items.find((x) => x.name === k.bare) ?? k?.items.find((x) => x.tier === "everyday") ?? k?.items[0];
+  return (it?.ingredients ?? []).filter((x) => x.main).map((x) => x.name); };
+/** Does a dish hold that staple kind (round 15 audit: by catalog data, never its name's words): a whole dish or a main whose
+ *  catalog item is made of it (rasam rice, bisi bele bath), or a dish of the family's whose every catalog item of its kind is
+ *  (their "curd rice" of Flavoured rice). A sweet (rice kheer) or another flour's bread (akki roti) never does. */
+function holdsBase(name: string, kind: string | null | undefined, base: string, tags: ReadonlySet<string> = new Set()): boolean {
+  const k = kind ? catalogKind(kind) : null, foods = baseFoods(base);
+  if (!k || sameKind(k.name, base) || k.part === "sweet" || !foods.length) return false;
+  const made = (it: CatalogItem) => it.ingredients.some((x) => x.main && foods.includes(x.name));
+  const hit = catalogItem(name);
+  if (hit) return (k.part === "complete" || k.part === "main") && made(hit.item);
+  // A dish of the family's: what its read says it is made of (rasam rice, their curd rice: rice), else every catalog item of a
+  // whole or main kind of it.
+  const tag = BASE_TAGS[norm(catalogKind(base)?.name ?? base)];
+  return (!!tag && tags.has(tag)) || ((k.part === "complete" || k.part === "main") && k.items.length > 0 && k.items.every(made));
 }
-/** Does a dish's name hold that staple ("rasam rice", "kadhi chawal", "curd rice"), being more than the staple itself. */
-const holdsStaple = (name: string, base: string): boolean => { const ws = wordsOf(name); return ws.length > 1 && ws.some((w) => STAPLE_WORDS[base].includes(w)); };
+/** The content tag a staple kind's grain is (the read's tags of a family dish). */
+const BASE_TAGS: Record<string, string> = { rice: "white_rice", roti: "wheat" };
 
 // ── Items ──
 
@@ -140,7 +146,8 @@ export function placeOf(row: Pick<LibraryDish, "kind" | "sub">): Place | null {
 /** The catalog item a family dish is, as stored on its row. */
 export const catalogNameOf = (row: Pick<LibraryDish, "catalog_item">): string | null => row.catalog_item ?? null;
 /** A library row the family has as their own: not disliked, not dropped, not a suggestion still untried. */
-const familyRow = (r: LibraryDish) => !r.disliked && !isDropped(r) && (!r.suggested || !r.untried);
+/** A row of the family's the plan may name: not disliked, dropped or an untried suggestion, and never a dish type (dishType.ts). */
+const familyRow = (r: LibraryDish) => !r.disliked && !isDropped(r) && (!r.suggested || !r.untried) && plannable(r);
 const sameKind = (a: string | null | undefined, b: string | null | undefined) => !!a && !!b && norm(a) === norm(b);
 /** Does a dish's name say a catalog kind by its name or another name of it ("chawal" in "Rajma chawal" is Rice). */
 const nameSays = (name: string, kind: string) => { const ws = ` ${norm(name)} `; return [kind, ...(catalogKind(kind)?.aka ?? [])].some((a) => ws.includes(` ${norm(a)} `)); };
@@ -650,7 +657,7 @@ export function fillWeek(input: FillInput): FillResult {
     const mains = plate.filter((x) => catalogKind(x.kind ?? "")?.part !== "side");
     const kind = mains[0]?.kind;
     return !!kind && catalogKind(kind)?.part === "main" && !carriesBase(kind) && mains.every((x) => sameKind(x.kind, kind))
-      && !mains.some((x) => Object.keys(STAPLE_WORDS).some((b) => holdsStaple(x.name, b)));
+      && !mains.some((x) => CATALOG.kinds.some((b) => b.staple && holdsBase(x.name, x.kind, b.name, factsOf(w, s.name, x.name).tags)));
   };
   const isStaplePart = (s: Slot, p: TemplatePart) => isKindPart(p) && (!!kindsOf(s).find((k) => sameKind(k.name, p.kind))?.staple || !!catalogKind(p.kind)?.staple);
   /** A non-staple part's candidates: the family's items of it, and the brand-new variants (of the family's own sub-kinds first:
@@ -991,11 +998,20 @@ export function fillWeek(input: FillInput): FillResult {
     const cur = ts.map(() => 0);
     // A person's own dish beside the family's meal said only now and then ("curd rice when he's tired", C1): on its share of the
     // days, the others none (they eat the family's meal). Never its every day.
-    const addonDays = addonShare(s, ts, mine.length);
-    const open0 = mine.filter((d) => !tplOf.has(slotDayKey(d.date, s.name)));
-    const addonWant = addonDays === null ? open0.length : Math.max(0, addonDays - (mine.length - open0.length));
-    // Spread over the week, never the first days in a row.
-    const addonOn = new Set(Array.from({ length: Math.min(addonWant, open0.length) }, (_, j) => open0[Math.floor(((j + 0.5) * open0.length) / addonWant)].date));
+    // Its share is the week's (K3, round 15: a plan of 3 days then one of 4 gave it 3 days, two of them running): the days of the
+    // week it already has count, and it never comes the day before or after one.
+    const hadDays = days.filter((x) => x.fixed && same(x.slot, s.name) && !x.skip && x.dishes.length).map((x) => x.date);
+    const weekShare = addonShare(s, ts, 7);
+    const addonDays = weekShare === null ? null : Math.max(0, weekShare - hadDays.length);
+    const open0 = mine.filter((d) => !tplOf.has(slotDayKey(d.date, s.name)) && (weekShare === null || !hadDays.some((h) => h === addDays(d.date, -1) || h === addDays(d.date, 1))));
+    const addonWant = addonDays === null ? open0.length : Math.min(addonDays, Math.max(0, addonDays - (mine.length - mine.filter((d) => !tplOf.has(slotDayKey(d.date, s.name))).length)));
+    // Spread over the week, never two days running.
+    const spread = (xs: typeof open0, n: number) => { const out: typeof open0 = []; for (const x of xs) if (out.length < n && !out.some((y) => y.date === addDays(x.date, -1) || y.date === addDays(x.date, 1))) out.push(x); return out; };
+    const addonOn = addonDays === null ? new Set(open0.map((d) => d.date)) : new Set(spread(Array.from({ length: Math.min(addonWant, open0.length) }, (_, j) => open0[Math.floor(((j + 0.5) * open0.length) / Math.max(1, addonWant))]).concat(open0), Math.min(addonWant, open0.length)).map((d) => d.date));
+    // An own meal of one whole dish (curd rice when he's tired) is their meal those days: they are not at the family's too (K1).
+    if (s.kind === "addon" && ts.length && ts.every((t) => t.parts.length === 1 && isKindPart(t.parts[0]) && catalogKind((t.parts[0] as KindPart).kind)?.part === "complete"))
+      for (const date of addonOn) { const m = days.find((x) => x.date === date && !x.fixed && same(x.slot, s.addon_of ?? "")); if (m) { const before = m.people.length; m.people = m.people.filter((p) => !s.usual_people.some((u) => same(u, p)));
+        if (m.people.length < before) ruleImpact({ stage: "plan", rule: "invariant.oneMeal", quote: `${date} ${m.slot}`, before: s.usual_people, after: `at ${s.name}`, effect: "changed" }); } }
     for (const d of mine) {
       const k = slotDayKey(d.date, s.name);
       if (tplOf.has(k)) continue;
@@ -1068,7 +1084,7 @@ export function fillWeek(input: FillInput): FillResult {
     { items: neu, isNew: true, share: false, free, repeat: false, next: false, zero: false },
     { items: fam, isNew: false, share: false, repeat: true, next: true, zero: false },
   ];
-  /** One person's own meal (Appa's ragi dosa or oats) has their own dishes again before anything new: its steps with the
+  /** One person's own meal (Nana's ragi dosa or oats) has their own dishes again before anything new: its steps with the
    *  family's repeat ahead of the first new one. */
   const ownFirst = (s: Slot, steps: Step[]): Step[] => {
     if (s.kind === "main" || !s.usual_people.length) return steps;
@@ -1561,8 +1577,8 @@ export function fillWeek(input: FillInput): FillResult {
     // A dish that already holds a staple of the plate ("rasam rice", "curd rice", "rajma chawal") takes that plain staple's
     // place: never "Rice" beside "Rasam rice".
     for (const x of [...plate]) {
-      const base = stapleWord(x.name);
-      if (!base || !plate.some((y) => y !== x && y.key !== x.key && holdsStaple(y.name, base))) continue;
+      const base = x.staple && x.kind ? catalogKind(x.kind)?.name ?? null : null;
+      if (!base || !plate.some((y) => y !== x && y.key !== x.key && holdsBase(y.name, y.kind, base, factsOf(w, s.name, y.name).tags))) continue;
       plate.splice(plate.indexOf(x), 1);
       const ds = dayOf(d).dishes, at = ds.findIndex((n) => dishKey(n) === x.key);
       if (at >= 0) ds.splice(at, 1);
@@ -1618,6 +1634,14 @@ export function fillWeek(input: FillInput): FillResult {
       const options = uniq(want.flatMap(sidesOf).map(optionKey)).map((k) => { const [kind, sub] = k.split("|"); return { kind, sub: sub || null,
         covers: want.filter((x) => sidesOf(x).some((o) => optionKey(o) === k)) }; })
         .filter((o) => { const fs = kindFoods(o.kind, o.sub); return !fullFoods(fs, d.date) && !foodRepeats(d.date, fs) && (!oneMain(d.slot) || catalogKind(o.kind)?.part !== "main"); })
+        // A side that fits the plate: never a curry of another base (a rice curry beside roti), never another cuisine's (round 15:
+        // a South rice-curry side at a North roti dinner).
+        .filter((o) => { const base = plateAt(d).find((x) => x.staple)?.kind ?? null;
+          const ownBase = ofBase(o.kind) ? CATALOG.kinds.find((k) => k.staple && norm(o.kind).split(" ").includes(norm(k.name)))?.name ?? null : null;
+          const k = catalogKind(o.kind), sb = o.sub ? k?.subs.find((x) => sameKind(x.name, o.sub)) : undefined, cs = sb?.cuisines?.length ? sb.cuisines : k?.cuisines ?? [];
+          const fits = (!ownBase || !base || sameKind(ownBase, base)) && (!cuisines.size || !cs.length || cs.some((c) => cuisines.has(norm(c))));
+          if (!fits) ruleImpact({ stage: "plan", rule: "fillWeek.sideFits", quote: `${d.date} ${d.slot}`, before: `${o.kind}${o.sub ? `/${o.sub}` : ""} on the side`, after: null, effect: "dropped" });
+          return fits; })
         // A rich side never comes to a table where someone eats light (C3: four paneer gravies for "high protein, low calorie"):
         // the one who wants more has it in their portion.
         .filter((o) => { const keep = !isRichSide(o) || !d.people.some((p) => eatsLight(allGoals(p)));

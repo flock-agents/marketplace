@@ -31,7 +31,7 @@ const HOUSE_WORDS = new Set(["house", "household", "home", "family", "everyone",
 /** Does a name the model or a tool gave mean the whole household ("the family", "everyone", "we"): no person is made of it. */
 export const isHouseWord = (name: string): boolean => HOUSE_WORDS.has(name.trim().toLowerCase().replace(/[.!]+$/, "").replace(/^(?:the|our)\s+(?=\S)/, ""));
 /** Flock's own labels for someone it knows with no name yet ("spouse", "kid", "parents", "siblings", "friends"), never how a
- *  family calls a person ("dad", "Appa", "my wife" are). Unnamed, such a placeholder is no one at the table (owner, 29 Nov: a
+ *  family calls a person ("dad", "Nana", "my wife" are). Unnamed, such a placeholder is no one at the table (owner, 29 Nov: a
  *  staging Home kept all five at every meal): never planned for, never asked about, kept only to take the name said for it. */
 export const isUnnamedPlaceholder = (name: string): boolean => FLOCK_LABELS.has(name.trim().toLowerCase().replace(/^(?:my|our|the)\s+/, ""));
 /** A label of one person ("kid", "spouse"): never a name. A label of many ("parents") may be a group the family names (a visit
@@ -195,7 +195,7 @@ export function personToRename(db: Db, from: string | null, _to: string): string
 }
 
 /** The setup's own memory after a rename (its people already swapped): the name kept so Flock's household facts read the new
- *  name for the old (setup.ts withNamed), the meals it keeps by name ("kid's tiffin" is "Kabir's tiffin"), and a question
+ *  name for the old (setup.ts withNamed), the meals it keeps by name ("kid's tiffin" is "Leo's tiffin"), and a question
  *  about them not yet asked is about them by their name now (one question, asked once, whatever they are called). */
 function setupStateRenamed(raw: string | null, from: string, to: string): string | null {
   if (!raw) return raw;
@@ -219,9 +219,9 @@ function setupStateRenamed(raw: string | null, from: string, to: string): string
   return JSON.stringify(next);
 }
 
-/** A person renamed everywhere the planner names them ("Son's name is Kabir (not Kabeer)"): their row, their profile, the
+/** A person renamed everywhere the planner names them ("Son's name is Leo (not Lio)"): their row, their profile, the
  *  rules that are theirs or hold when they are there, the meals that are theirs (their people, and the meal's name:
- *  "Kabeer's lunch box" → "Kabir's lunch box"), the planned days and dishes, their stays, a cook of that name, the house's
+ *  "Lio's lunch box" → "Leo's lunch box"), the planned days and dishes, their stays, a cook of that name, the house's
  *  roles and setup state. When the new name is someone saved already (a later read made a second person), the two are one:
  *  what each had stays, under the new name, and the old row goes. The derived rules are rebuilt. Null when `from` is no one,
  *  or `to` is no name. */

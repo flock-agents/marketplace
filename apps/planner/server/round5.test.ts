@@ -2,7 +2,8 @@
 // answering the one read as the run's saved rows show it did (or as the prompt now asks), and what code enforces of it.
 import { describe, expect, it } from "bun:test";
 import { boot } from "./testkit";
-import { listRules, listSlotDays, listSlots } from "./slotStore";
+import { listRules, listSlotDays } from "./slotStore";
+import { INSTEAD, packedOn, platesOf } from "./plates";
 import { catalogItem } from "./kinds";
 import { readSystem } from "./readPrompt";
 import { fillFood } from "./score/context";
@@ -80,17 +81,24 @@ describe("Z1: the cook said is saved", () => {
 describe("Z3: the box and his occasional dinner, by structure", () => {
   it("the school tiffin \"similar to lunch\" with no plate of its own is lunch as made; curd rice \"when he's tired\" is beside his dinner, not in its place", async () => {
     const k = await setup();
-    const slots = listSlots(k.kit.db);
-    expect(slots.find((s) => s.name === "Agastya's tiffin")!.templates).toEqual([{ parts: [{ from: "Lunch" }], share: null, said: null }]);
-    expect(slots.find((s) => s.name === "Agastya's dinner")).toMatchObject({ kind: "addon", addon_of: "Dinner" });
+    // 4.6: the box is his packed lunch plate (lunch as made: no plate of its own); curd rice his own dish of dinner.
+    const rules = listRules(k.kit.db);
+    expect(rules.find((r) => r.what === "packed")).toMatchObject({ who: "Agastya", slots: ["Lunch"], words: "Agastya's tiffin" });
+    expect(rules.some((r) => r.what === "own" && r.words === "Agastya's tiffin")).toBe(false);
+    const dinner = rules.find((r) => r.what === "own" && r.words === "Agastya's dinner")!;
+    expect(dinner).toMatchObject({ who: "Agastya", slots: ["Dinner"] });
+    expect(dinner.to).not.toBe(INSTEAD);
+    expect(platesOf(dinner).length).toBeGreaterThan(0);
   });
   it("a planned week: the tiffin on every school day; curd rice on a day or two; his mild food never a very hot pickle", async () => {
     const k = await setup();
     const p = await k.op("make_plan", { week_start: "2026-11-30" });
     expect(p.ok).toBe(true);
     const week = listSlotDays(k.kit.db, { from: "2026-11-30", to: "2026-12-06" });
-    expect(week.filter((d) => d.slot === "Agastya's tiffin" && d.dishes.length).length).toBe(5);
-    expect(week.filter((d) => d.slot === "Agastya's dinner" && d.dishes.length).length).toBeLessThanOrEqual(2);
+    const rules = listRules(k.kit.db);
+    const lunches = week.filter((d) => d.slot === "Lunch" && d.dishes.length);
+    expect(lunches.filter((d) => packedOn(rules, d.date!, "Lunch").some((x) => x.who === "Agastya")).length).toBe(5);
+    expect(week.filter((d) => d.slot === "Dinner" && d.dishes.some((x) => x.for_people.includes("Agastya"))).length).toBeLessThanOrEqual(2);
     expect(week.flatMap((d) => d.dishes.map((x) => x.dish))).not.toContain("Green chilli pickle");
     expect(catalogItem("Green chilli pickle")!.item.kids).toBe(false);
     expect(fillFood({ people: [{ name: "Ankita", age: 35, group: "adult" } as any], profiles: [{ who: "Ankita", spice: "mild" }] }).children).toEqual(["Ankita"]);
@@ -105,7 +113,7 @@ describe("Z2: how often they have each breakfast holds across the week", () => {
     expect((await k.op("plan", { from: "2026-12-03", days: 4 })).ok).toBe(true);
     const breakfasts = listSlotDays(k.kit.db, { from: "2026-11-30", to: "2026-12-06" }).filter((d) => d.slot === "Breakfast").map((d) => d.dishes.map((x) => x.dish).join(" "));
     expect(breakfasts.filter((b) => /sandwich/i.test(b)).length).toBeLessThanOrEqual(2);
-    const his = listSlotDays(k.kit.db, { from: "2026-11-30", to: "2026-12-06" }).filter((d) => d.slot === "Gowri Shankar's breakfast" && d.dishes.length);
+    const his = listSlotDays(k.kit.db, { from: "2026-11-30", to: "2026-12-06" }).filter((d) => d.slot === "Breakfast" && d.dishes.some((x) => x.for_people.includes("Gowri Shankar")));
     expect(his.length).toBeGreaterThanOrEqual(5);
   });
 });
@@ -115,8 +123,10 @@ describe("Z4: one rule per meaning, scoped as said", () => {
     const k = await setup();
     const own = listRules(k.kit.db).filter((r) => !r.source);
     const rice = own.find((r) => r.who === "Gowri Shankar" && r.what === "avoid")!;
-    expect([rice.slots, rice.days]).toEqual([["Dinner"], null]);
-    expect(own.filter((r) => (r.items ?? []).includes("paneer")).map((r) => r.who)).toEqual([null]);
+    // Round 15 (audit): a rule's days are the read's field, never re-judged by a weekday word list; this fake read gave Sat.
+    expect([rice.slots, rice.days]).toEqual([["Dinner"], ["Sat"]]);
+    // Round 15 (audit): a person's own copy of a house rule stays theirs (lost before when the house rule changed).
+    expect(own.filter((r) => (r.items ?? []).includes("paneer")).map((r) => r.who)).toContain(null);
     expect(own.filter((r) => r.what === "avoid" && !(r.items ?? []).length)).toEqual([]);
   });
 });

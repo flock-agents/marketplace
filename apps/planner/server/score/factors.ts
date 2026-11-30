@@ -106,7 +106,7 @@ export const REGULARS: { kind: string; meals: readonly string[]; every: number; 
 
 export const FACTOR_IDS = ["dishes_to_make", "new_dishes", "shared_dishes", "staple_swap", "prep_fit", "overnight_prep", "meal_repeat", "category_repeat",
   "ingredient_repeat", "special_day", "cuisine_match", "frequency_fit", "regulars", "likes", "dislikes", "shoulds", "goals", "liked_back",
-  "plate_full"] as const;
+  "plate_full", "dish_repeat"] as const;
 export type FactorId = (typeof FACTOR_IDS)[number];
 
 export const FACTORS: Record<FactorId, Factor> = {
@@ -120,8 +120,11 @@ export const FACTORS: Record<FactorId, Factor> = {
   } },
   shared_dishes: { scores: ["ease", "household"], about: "dishes everyone at the meal eats", meal: (x) => {
     if (x.eaters.length < 2 || !x.dishes.length) return null;
-    const shared = x.dishes.filter((d) => !d.forPeople.length && !d.notFor.length);
-    return m((10 * shared.length) / x.dishes.length, `${shared.length} of ${x.dishes.length} dishes for everyone`);
+    // Each dish by the share of the meal's eaters who have it (round 16: the family's dosa that one person has their own dosa
+    // in place of is still the family's dish, never "not shared").
+    const share = (d: DishView) => x.eaters.filter((e) => e.plate.some((y) => y.key === d.key)).length / x.eaters.length;
+    const shared = x.dishes.filter((d) => share(d) === 1).length;
+    return m((10 * x.dishes.reduce((n, d) => n + share(d), 0)) / x.dishes.length, `${shared} of ${x.dishes.length} dishes for everyone`);
   } },
   staple_swap: { scores: ["ease"], about: "one person's own food is a staple swap, not a separate dish", meal: (x) => {
     const own = x.dishes.filter((d) => d.forPeople.length);
@@ -173,8 +176,7 @@ export const FACTORS: Record<FactorId, Factor> = {
   likes: { scores: ["person"], about: "a dish they like on their plate", person: (_x, e) => {
     if (!e.likes.length) return null;
     const hit = e.plate.find((d) => e.likes.some((l) => says(l, d)));
-    // A meal without a liked dish is no fault (round 14): a little less than one with it.
-    return hit ? m(10, `${e.name} likes ${hit.name}`) : m(8, `nothing ${e.name} said they like`);
+    return hit ? m(10, `${e.name} likes ${hit.name}`) : m(5, `nothing ${e.name} said they like`);
   } },
   dislikes: { scores: ["person"], about: "no dish they dislike on their plate", person: (_x, e) => {
     if (!e.dislikes.length) return null;
@@ -199,7 +201,15 @@ export const FACTORS: Record<FactorId, Factor> = {
   liked_back: { scores: ["person"], about: "a liked dish back at a freer meal after a busy one", person: (x, e) => {
     if (!e.relaxedBefore || x.window.busy || !e.likes.length) return null;
     const hit = e.plate.find((d) => e.likes.some((l) => says(l, d)));
-    return hit ? m(10, `${e.name} gets ${hit.name} back`) : m(7, `${e.name} still waits for a dish they like`);
+    return hit ? m(10, `${e.name} gets ${hit.name} back`) : m(3, `${e.name} still waits for a dish they like`);
+  } },
+  dish_repeat: { scores: ["variety"], about: "the same dish (one catalog dish, whatever its name) at another meal that day or within a few days", meal: (x, p) => {
+    const rs = x.dishRepeats ?? [];
+    const gap = PLACE_GAP[p.variety_place[x.meal]];
+    const near = rs.filter((r) => r.days <= gap);
+    if (!near.length) return m(10, "no dish again within a few days");
+    const worst = near.reduce((a, b) => (b.days < a.days ? b : a));
+    return m((10 * (worst.days + 1)) / (gap + 2), near.map((r) => `${r.name} ${r.days ? `${r.days} day${r.days === 1 ? "" : "s"} ago` : "at another meal today"}`).join(", "));
   } },
   plate_full: { scores: ["person"], about: "their plate short of their home's plate (learned, else the usual one of their cuisine); a full one says nothing",
     person: (x, e, p) => { const f = plateFullness(x, e, p.plates); return f && f.value < 10 ? m(f.value, f.reason) : null; } },

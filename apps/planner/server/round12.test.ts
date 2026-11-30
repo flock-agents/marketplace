@@ -27,8 +27,9 @@ describe("1: a said box always exists, its person never at the home meal it repl
       upsertSlot(tx, { name: "Agastya's tiffin", kind: "custom", order: 35, usual_people: ["Agastya"], days: ["Mon", "Tue", "Wed", "Thu", "Fri"] }, "t", ch);
     });
     await k.op("update", { chat: [{ id: "m1", who: "Shiva", text: "agastya takes the same lunch we make at home" }] });
-    const box = listSlots(k.kit.db).find((s) => s.name === "Agastya's tiffin");
-    expect(box?.templates?.[0].parts).toEqual([{ from: "Lunch" }]);
+    // 4.6 (plates.ts): the box is his packed plate of the lunch on its days, a plate rule.
+    const box = listRules(k.kit.db).find((r) => r.what === "packed" && r.who === "Agastya");
+    expect([box?.words, box?.slots, box?.days]).toEqual(["Agastya's tiffin", ["Lunch"], ["Mon", "Tue", "Wed", "Thu", "Fri"]]);
   });
 });
 

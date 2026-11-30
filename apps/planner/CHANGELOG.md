@@ -1,8 +1,39 @@
 # Changelog
 
+## 4.6.0
+
+- One set of dishes per meal: each person's plate and any packed box come from it, with that person's own rules on their days. Saved homes move over on update with nothing lost (from 1.0.x on).
+- Every change, from the weekly plan to a swap you ask for, goes through one check: each plate as it will be served is scored, improved, saved, and every changed meal is told to you.
+- A dish type never shows as a dish; a dish we don't know yet is checked before it joins your family's list.
+- The Week page shows the same notes as the chat: who a dish is for, someone's variation, a packed box, a fast.
+
+## 4.6.0-exp.2
+
+- Experiment: the plan we check is the plan you get. Every change, from the weekly plan to a swap you ask for, a side you
+  add or a day you set by hand, goes through the same check: each person's plate as it will be served, scored, improved, then
+  saved and told to you. Every meal that changed is in the message. A meal that is a lot of cooking first gets a lighter
+  version (a quicker dish of the same kind, the family's dish in place of someone's own, a side less, a day with more time);
+  if none works we keep it and say so, or ask once when it is a lot ("Thursday lunch needs about 1h45 of cooking. Is that OK,
+  or should I keep it simpler?"). Your answer is remembered for that meal and day only. No one gets two plates, the same dish
+  does not come at lunch and dinner on one day, and a note about one dish shows only where that dish is.
+
+## 4.6.0-exp.1
+
+- Experiment: each meal is one set of dishes. Someone's own dish or packed box comes from that meal on its days, shown on the
+  meal's line ("Lunch: Rice, Sambar. Sam's box: ..."). The plan always names a real dish, never just "sabzi" or "dal": it picks
+  one of your dishes of that kind, or a common one. Dishes you make that we did not know are kept as yours. Your saved
+  meals, boxes and dishes carry over as they are. The Week page shows the same notes as the chat: who a dish is for, who
+  skips it, someone's own way of having it, a packed box on its days, and who is fasting or away.
+
 ## 4.5.0
 
 - One read of each new message (no re-read of the whole chat); the family's words read into structured plates, frequencies, rules and people, with code checking and applying them. Every planned meal is scored and repaired before it goes out (small fixes, then planned anew, then one question only when a must-keep rule is at risk). Visitors on a stay always at the meals, a packed lunch box always planned, one person never in two slots for one meal, protein from many foods in turn, duplicates folded, history kept bounded.
+
+## 4.5.0-exp.15
+
+- Experiment: changes to your usual week ("no tiffin tomorrow", "we eat out Saturday night", "guests for Sunday lunch", "Monday
+  mornings are a rush") are saved for just that meal, day and person, and the plan follows them there only. Someone's own
+  dish shows on the meal's line ("Dinner: Chapati, Palak dal. Leo: curd rice") only on the days it comes.
 
 ## 4.5.0-exp.14
 
@@ -21,7 +52,7 @@
 ## 4.5.0-exp.12
 
 - Experiment: a school box you mention is always planned, and the child is not counted at the home lunch. When you name the
-  people of a group ("my parents are Rajesh and Meera") they take its place, with its rules and visits; no one appears
+  people of a group ("my parents are Dev and Zara") they take its place, with its rules and visits; no one appears
   twice and nothing is left of someone removed. A dish you swapped out is not suggested again. Someone with their own
   breakfast every day is not counted at the family's. Plans are checked meal by meal and person by person before they go
   out, against your own way of having each meal.
@@ -79,7 +110,7 @@
 
 ## 4.5.0-exp.3
 
-- Experiment: someone you call by a relation ("appa") is remembered with everything you said, and their name later just
+- Experiment: someone you call by a relation ("nana") is remembered with everything you said, and their name later just
   renames them. A change you ask for on a day ("rajma chawal on Friday lunch", "Thursday dinner needs dal") lands on that
   day; a fast covers that person's own breakfast too. Fewer questions during setup, one message of them at most. Milk that
   comes every morning is saved as a subscription. Rice comes as often as you said, never twice in a day.
@@ -101,13 +132,13 @@
 
 ## 4.4.3
 
-- New people found together are checked in one question: "who are Kritika and Ivani to you, and are those the right
+- New people found together are checked in one question: "who are Bela and Noor to you, and are those the right
   spellings?"
 
 ## 4.4.2
 
 - No more "I couldn't read your dishes" after you told your meals, or before you told any.
-- Ivani, Evani or Evaani in a voice note is one daughter: no "who is Ivani?", and no box of hers twice.
+- Noor, Noor or Noor in a voice note is one daughter: no "who is Noor?", and no box of hers twice.
 - Someone new in the chat gets one quick check, who they are and how their name is spelt, and is saved once.
 - A tiffin that carries the family's lunch is just the family's lunch, never a meal with "no dishes known".
 - Nobody is set as the one who decides or buys unless you said so.
@@ -131,7 +162,7 @@
   day?". Nothing you said is read back to you: the plan is what you check.
 - "Just do chapati with one dal and a sabzi" gives exactly that: one dal, a sabzi with a name, never a plain "Sabji".
 - "Lemon rice is a lunch thing, not dinner" keeps flavoured rice off dinner, and lunch still gets it with its sabzi and curd.
-- Appa's "no rice" stays at dinner when at lunch he has a little.
+- Nana's "no rice" stays at dinner when at lunch he has a little.
 - A school tiffin is one dish and maybe one beside it, on every school day, never six dishes.
 - "Curd rice when he's tired" comes some days, not every night.
 - Your parents' "no eggs while we're here" keeps eggs off the whole table while they stay.
@@ -139,7 +170,7 @@
   where her chapati is, and nothing else is planned for her when you said nothing special.
 - Your feedback changes only the meals it is about, every word of it is kept, and if something could not change I say so.
 - Notes are short and plain ("less sabzi, more dal or paneer", "two phulkas"), with no planner notes about missing dishes.
-- The evening reminder lists each meal on its own line: "Breakfast: ...", "Agastya's tiffin: ...", "Lunch: ...".
+- The evening reminder lists each meal on its own line: "Breakfast: ...", "Sam's tiffin: ...", "Lunch: ...".
 - Saying yes to connecting your grocery app connects it right there, and nobody is asked who orders the groceries.
 
 ## 4.3.1
@@ -153,8 +184,8 @@
 - "One sabji is good enough at lunch": lunch is roti and one sabji, nothing extra beside it.
 - Eating light with more protein? A dal, some curd or an egg dish now and then, never a rich paneer curry at most lunches.
 - Out for Sunday dinner but making a little at home for your little one? Her dinner is planned, never "eating out".
-- Only the people you name sit at your table, and a name you fix ("Evaani, not Ivani") is fixed everywhere.
-- "All week" reads short and clear: "Yogesh and Kritika: less oil, extra protein. Evaani: a little extra ghee on her
+- Only the people you name sit at your table, and a name you fix ("Noor, not Noor") is fixed everywhere.
+- "All week" reads short and clear: "Neel and Bela: less oil, extra protein. Noor: a little extra ghee on her
   chapati. Medium spice."
 - Questions use your own words, never a guessed "4-5 times a week", and "nothing special to plan for her" is the answer.
 - Your feedback on the plan updates the days already planned too, and says which meals changed.
@@ -170,7 +201,7 @@
 - Telling your Butler about your grocery apps or your daily milk no longer reshuffles the week's meals, and a question
   still waiting for your answer stays waiting until you answer it.
 - Eggs and paneer come a few days a week, not every day, and the extra protein takes turns: dal, paneer, curd, raita, chole.
-- Appa's notes on a meal are short and clear, "(Appa: two phulkas, no rice)", never a long sentence.
+- Nana's notes on a meal are short and clear, "(Nana: two phulkas, no rice)", never a long sentence.
 - Your cook's mornings stay within what she can do: "breakfast and maybe two lunch dishes" means just that, and the tiffin
   shares what she is already making.
 - A dish for one person on some days, like curd rice when the little one is tired or a light dinner after a fast, is
@@ -185,13 +216,13 @@
 - Egg dishes on some days in a home that eats eggs, and never while the visitors who keep eggs off the table are staying.
 - New sabzis are the everyday ones, like bhindi, aloo gobi, lauki and beans. Tinda, kundru or arbi come only if you name
   them, and nothing bitter or very hot goes to a little one.
-- "All week" is one short line for the house and one for each person: "Yogesh and Kritika: extra protein like paneer or dal
-  on the side; Evani: more ghee".
+- "All week" is one short line for the house and one for each person: "Neel and Bela: extra protein like paneer or dal
+  on the side; Noor: more ghee".
 - "No eggs while my parents are here" is one clear rule, kept for exactly as long as they stay.
 - Your little extras, like "paneer or dal on the side", stay in your own words, and nothing is said twice.
-- Appa's own breakfast keeps to his ragi dosa and oats, and a diabetic's plate gets less rice wherever something else fits.
-- Two phulkas for Appa are his portion of the family dinner, not a meal of his own.
-- A person's difference at one meal is said on that meal's line ("Dinner: Chapati, Palak dal (Appa: two phulkas at night,
+- Nana's own breakfast keeps to his ragi dosa and oats, and a diabetic's plate gets less rice wherever something else fits.
+- Two phulkas for Nana are his portion of the family dinner, not a meal of his own.
+- A person's difference at one meal is said on that meal's line ("Dinner: Chapati, Palak dal (Nana: two phulkas at night,
   no rice)"), never as a line of its own or under "All week".
 - What makes a plate complete is learned for each meal and each person whose plate differs ("dinner is incomplete without
   dal", "pasta is enough on its own"), and every plate is kept full by it.
@@ -200,7 +231,7 @@
 - A meal of just one dish is asked about once for each such meal, after the first plan ("Is pasta the whole dinner, or do
   you have something with it?"), and the answer is kept.
 - No main food twice in a day: aloo paratha in the morning means no aloo sabzi at lunch or dinner.
-- Meal names read like names ("Appa's breakfast"), and a long chat sentence never turns up under "All week".
+- Meal names read like names ("Nana's breakfast"), and a long chat sentence never turns up under "All week".
 - Tiffin choices stay choices: "rice with sabji, upma, poha" is three easy options, not one giant box.
 - A nut-free school rule sticks to the tiffin, so the family's own lunch is free.
 - Tell your Butler a meal is too much and that very meal gets planned again, simpler.
@@ -275,7 +306,7 @@
   never holds up the week's plan.
 - A long message about who eats what is read in full the first time, not left as "not read yet".
 - Everyone you named to the planner is known when your meals are read: one person's needs, extras and fasts are kept
-  even when you name them in the same message, and "Who is Kritika?" is never asked about someone already saved.
+  even when you name them in the same message, and "Who is Bela?" is never asked about someone already saved.
 - An answer with nothing to write down ("the cook handles everything, maybe we order in on a weekend") closes that
   question: it is never asked again.
 - The questions asked together are about one thing (who eats and how, the usual meals, who cooks and when), so your Butler
@@ -283,18 +314,18 @@
 - A general line ("mostly roti sabzi, rice once a week") no longer lands under breakfast just because breakfast was the
   last question, and plain rice or roti alone is never a meal's plate.
 - "Lunch is rice, sambar, sabji, curd" is one plate with all four. "Rajma chawal" stays rajma in the plan, and what one
-  person has most days ("Appa has ragi dosa or oats") is theirs, not the family's breakfast.
-- Goals show on the plate: "Evani: add ghee or paneer" for more calories, "add paneer, dal or curd" for more protein,
+  person has most days ("Nana has ragi dosa or oats") is theirs, not the family's breakfast.
+- Goals show on the plate: "Noor: add ghee or paneer" for more calories, "add paneer, dal or curd" for more protein,
   "less oil", each said once in the plan.
 - A rule is kept once: "no mushrooms" said twice, or "low oil" said beside a person's needs, is not saved again.
 - A dinner told as its curries ("bhindi, aloo gobi, palak dal") keeps its chapati on every plate: the meal's bread, or the
   one someone has at that meal ("two phulkas at night"), is never left off.
 - "For Saturday lunch, swap the mixed dal for sambar and rice" makes Saturday lunch exactly sambar and rice, says so in
   the reply, and plans nothing else again. A dish named for dinner no longer changes lunch.
-- "No sugar for Appa" shows only on a dish that has sugar: a dish known to be without it says nothing, and coconut is never
+- "No sugar for Nana" shows only on a dish that has sugar: a dish known to be without it says nothing, and coconut is never
   taken for a nut.
 - "The school is nut-free" keeps nuts out of the school tiffin only, not out of the child's every meal.
-- "All week" says each person's needs once, in plain words ("Agastya: mild spice", not also "less spicy obviously"), and
+- "All week" says each person's needs once, in plain words ("Sam: mild spice", not also "less spicy obviously"), and
   a dish's own note stays on that dish.
 - "Don't sign me in to a shop now, later" said with your thoughts on the plan closes the grocery app question: it is not
   asked again while you chat.
@@ -350,7 +381,7 @@
   dish nor uses up the new-dish limit; its contents are read, and it is not saved to the library.
 - One meal told for different people ("Divu and I carry roti sabzi to office, Amma has dal, rice and curd at home") is one
   example plate with every dish of it, by a worked example in the dishes read (setup eval 91% vs 89%, two runs each).
-- A fast saved with no food said is asked about in the read-back ("What does Gowri Shankar eat on the Tuesday fast?"); the
+- A fast saved with no food said is asked about in the read-back ("What does Omar eat on the Tuesday fast?"); the
   answer fills the fast's food, also when the reader quotes the first sentence.
 - Builds again: rc3's contains read did not type-check (tsc), so the app failed to install.
 - The week is planned with per-day lists (owner, 25 Nov). Each day in a meal's call carries the family's dishes allowed
@@ -508,7 +539,7 @@ run keeps the agent-planned week of 3.4.0.
   Flock's 6 minutes. The Sunday run does the same and wakes the agent only to send the message word for word.
 - **Extra meals are never wiped.** `set_slots { add: true }` adds a slot (the same name replaces it) and an order-in meal;
   each past-week meal question can save one (a child's tiffin, an evening snack), and the meals part ends by reading every
-  slot back ("Each day we'll plan Breakfast, Lunch and Dinner, plus Agastya's tiffin Mon–Fri... Anything to add or change?").
+  slot back ("Each day we'll plan Breakfast, Lunch and Dinner, plus Sam's tiffin Mon–Fri... Anything to add or change?").
 - **A fast is checked.** `{ kind: "fasting", who, days, slots }` ("fasts Thursday till evening": Breakfast, Lunch) refuses any
   dish that person would eat then; without slots it stays a note.
 - **A cook's limit is a checked rule, whenever it is said.** The setup no longer asks it; a limit said in chat or while
@@ -571,7 +602,7 @@ betas included) and library 1.10.11.
   learn from, tell the agent ("milk every day, 1 litre") and that is kept until your orders show their own. Everyday
   items an installed copy already had become item cycles.
 - **A meal is planned once.** A meal has one dish for everyone who eats it; one person's variation is a note on that dish
-  ("two eggs for Shiva"), and a second dish is only for someone who eats something else. The same dish sent once per
+  ("two eggs for Kiran"), and a second dish is only for someone who eats something else. The same dish sent once per
   person is kept as one, and the Week page names each dish once.
 - **One cart per app.** What you need is gathered into one cart for each shopping app. Each cart has its own Order button,
   and the app's own cart is kept in step with it as you change it (Amazon's cart is built when you order). The agent

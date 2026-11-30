@@ -7,14 +7,14 @@ import { readSystem } from "./readPrompt";
 import { PLAN_STYLE_READ } from "./score/setupStyle";
 import { STYLE_READ } from "./score/feedback";
 
-const NAMES = [/shiva/i, /ankita/i, /agastya/i, /gowri/i, /lakshmi/i, /yogesh/i, /kritika/i, /\bevaa?ni\b/i, /rajesh/i, /sunita/i, /\bmeera\b/i];
+const NAMES = [/shiva/i, /ankita/i, /agastya/i, /gowri/i, /lakshmi/i, /yogesh/i, /kritika/i, /\b[ei]vaa?ni\b/i, /\bagasti\b/i, /\bappa\b/i, /\bkabir\b/i, /rajesh/i, /sunita/i, /\bmeera\b/i];
 /** Their facts used as examples in a prompt (owner, round 13): each is a test family's own line. */
 const FACTS = [/bisi bele bath on saturday/i, /saturday is bisi bele bath/i, /ragi dosa or oats/i, /ghee on (?:her )?chapati/i, /two phulkas/i, /parents[^.]{0,30}eggs/i, /7:30/];
-const code = (dir: string): string[] => readdirSync(dir).flatMap((f) => { const p = join(dir, f); return statSync(p).isDirectory() ? code(p) : /\.ts$/.test(f) && !/\.test\.ts$|fixture/i.test(f) ? [p] : []; });
+const code = (dir: string): string[] => readdirSync(dir).flatMap((f) => { const p = join(dir, f); return statSync(p).isDirectory() ? code(p) : /\.(ts|tsx|md)$/.test(f) && !/\.test\.ts$|fixture/i.test(f) ? [p] : []; });
 
 describe("no test family in the planner", () => {
   it("no server file (code or comment) names one of them", () => {
-    const hits = code(import.meta.dir).flatMap((p) => readFileSync(p, "utf8").split("\n").flatMap((l, i) => (NAMES.some((re) => re.test(l)) ? [`${p.slice(import.meta.dir.length + 1)}:${i + 1}`] : [])));
+    const hits = [...code(import.meta.dir), ...code(join(import.meta.dir, "../src"))].flatMap((p) => readFileSync(p, "utf8").split("\n").flatMap((l, i) => (NAMES.some((re) => re.test(l)) ? [`${p.slice(import.meta.dir.length + 1)}:${i + 1}`] : [])));
     expect(hits).toEqual([]);
   });
   it("no prompt uses their facts as examples", () => {

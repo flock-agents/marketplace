@@ -23,10 +23,11 @@ export function textList<T = string>(v: unknown): T[] {
 export const profileWaiting = (house: { profile_to_structure?: string | null }): boolean => !!house.profile_to_structure?.trim();
 
 /** A meal as the Week page lists it: its dishes' names, each once, and under them only what differs from "everyone eats
- *  it": the meal's note, a dish's portions note ("Idli: two eggs for Shiva"), or who a dish is for when that is not everyone
- *  at home ("Milk for Meera"); and how a dish went last time when the family said something about it ("Bhindi, last time:
+ *  it": the meal's note, a dish's portions note ("Idli: two eggs for Kiran"), or who a dish is for when that is not everyone
+ *  at home ("Milk for Zara") or who skips it; its people's variations, who is off it and its packed boxes (the server's
+ *  notes, as the chat says them); and how a dish went last time when the family said something about it ("Bhindi, last time:
  *  too oily"). `everyone`: the names of the people at home. */
-export function mealLines(m: { ordered_in?: boolean; note?: string | null; dishes: { name: string; for_people?: string[] | null; portion_note?: string | null; last_time?: LastTime | null }[] },
+export function mealLines(m: { ordered_in?: boolean; note?: string | null; notes?: string[]; dishes: { name: string; for_people?: string[] | null; not_for?: string[]; portion_note?: string | null; last_time?: LastTime | null }[] },
   everyone: readonly string[] = []): { title: string; secondary: string | undefined } {
   if (m.ordered_in) return { title: "Ordered in", secondary: m.note?.trim() || undefined };
   const key = (v: string) => v.trim().toLowerCase();
@@ -37,9 +38,13 @@ export function mealLines(m: { ordered_in?: boolean; note?: string | null; dishe
     const all = forAll(who) || (everyone.length > 0 && everyone.every((p) => who.some((w) => key(w) === key(p))));
     const line = note ? `${d.name}: ${note}` : who.length && !all ? `${d.name} for ${who.join(", ")}` : null;
     if (line && !under.includes(line)) under.push(line);
+    const skips = (d.not_for ?? []).length ? `${d.name}: not for ${d.not_for!.join(", ")}` : null;
+    if (skips && !under.includes(skips)) under.push(skips);
     const last = lastTimeText(d.last_time), said = last ? `${d.name}, last time: ${last}` : null;
     if (said && !under.includes(said)) under.push(said);
   }
+  // Its people's variations, who is off it and its packed plates, as the chat says them (the server's mealNotes).
+  for (const n of m.notes ?? []) if (!under.includes(n)) under.push(n);
   return { title: names.join(" · "), secondary: under.join(" · ") || undefined };
 }
 
@@ -274,7 +279,7 @@ export function cookingDaysText(days: readonly string[]): string {
 
 // ── The family and the week ──
 
-/** A house rule as a chip: its days ("Tue", "In general" for every day) and what it says ("No eggs", "Meera eats only plain
+/** A house rule as a chip: its days ("Tue", "In general" for every day) and what it says ("No eggs", "Zara eats only plain
  *  idli at Breakfast"; an other rule is its note), then the family's note. */
 export function ruleChip(r: Omit<Rule, "days" | "note"> & { days: readonly string[]; note?: string | null }): { label: string; value: string } {
   const said = ruleText({ ...r, days: [...r.days], note: undefined }, { days: false });

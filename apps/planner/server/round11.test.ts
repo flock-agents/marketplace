@@ -1,7 +1,7 @@
 // Round 11 (Shiva on round 8, S8-1..3; /tmp/loop-findings.md): what code enforces. No model.
 import { describe, expect, it } from "bun:test";
 import { boot } from "./testkit";
-import { commit, listSlotDays, saveSlotDay, upsertSlot } from "./slotStore";
+import { commit, listRules, listSlotDays, saveSlotDay, upsertSlot } from "./slotStore";
 import { savePerson } from "./profiles";
 import { spacedDate } from "./update";
 
@@ -36,7 +36,11 @@ describe("S8-1: a box that is the lunch as made follows the lunch", () => {
   it("Wednesday's lunch set to rice, sambar and aloo gobi: the tiffin is too, never the old curd rice", async () => {
     const k = await week();
     await k.op("set_slot_day", { date: "2026-12-02", slot: "Lunch", dishes: ["Rice", "Sambar", "Aloo gobi"] });
-    const tiffin = listSlotDays(k.kit.db, { from: "2026-12-02", to: "2026-12-02" }).find((d) => d.slot === "Agastya's tiffin")!;
-    expect(tiffin.dishes.map((d) => d.dish)).toEqual(["Rice", "Sambar", "Aloo gobi"]);
+    // Round 16: the change goes through the plan's loop, whose plate migration makes the as-made box his packed plate of the
+    // lunch (4.6): the box is the lunch as set, never the old curd rice.
+    const day = listSlotDays(k.kit.db, { from: "2026-12-02", to: "2026-12-02" });
+    expect(day.find((d) => d.slot === "Agastya's tiffin")).toBeUndefined();
+    expect(listRules(k.kit.db).find((r) => r.what === "packed")).toMatchObject({ who: "Agastya", slots: ["Lunch"] });
+    expect(day.find((d) => d.slot === "Lunch")!.dishes.map((d) => d.dish)).toEqual(["Rice", "Sambar", "Aloo gobi"]);
   });
 });

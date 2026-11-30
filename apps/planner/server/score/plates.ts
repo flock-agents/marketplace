@@ -25,7 +25,7 @@ export function shapeFor(shapes: PlateShape[], meal: Meal, who: string, plate: P
 
 /** Is the plate another of the home's ways of having the meal: the house's plate names its rice or bread ("lunch comes with
  *  roti and sabzi") and the plate is on another one (rice and dal: a whole plate in a North Indian home, dal is its main).
- *  Then the house's plate says nothing of it, nor of a whole dish that is the meal by itself; a person's own plate ("Appa has
+ *  Then the house's plate says nothing of it, nor of a whole dish that is the meal by itself; a person's own plate ("Nana has
  *  his phulkas") always holds for them. */
 function onOtherStaple(s: PlateShape, plate: PlateDish[]): boolean {
   const staples = s.needs.filter((n) => roleOfKind(n) === "staple");
