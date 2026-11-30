@@ -31,7 +31,7 @@ const boot = async (route: { stops: { place: string; nights: number }[]; start: 
   const ids = (kit.sqlite.query("SELECT id FROM route_rows WHERE type = 'leg' ORDER BY seq").all() as { id: string }[]).map((r) => r.id);
   legs.forEach(([dep, arr], i) => kit.sqlite.prepare("UPDATE route_rows SET booking_id = ?, status = 'done', mode = 'train', depart_at = ?, arrive_at = ? WHERE id = ?").run(`b${i}`, dep, arr, ids[i]));
   const acts = () => kit.db.select().from(activities).all() as any[];
-  return { kit, ops, ctx, acts };
+  return { kit, ops, ctx, acts, hono };
 };
 const item = (name: string) => ({ name, why: "Good for the family", duration_min: 90 });
 const NAMES = ["Charminar", "Golconda Fort", "Salar Jung Museum", "Hussain Sagar", "Birla Mandir", "Nehru Zoo"];
@@ -66,3 +66,21 @@ describe("a short stop's ideas go into the free time of its travel days", () => 
     expect(t.acts().map((a) => a.day).sort()).toEqual(["2026-12-05", "2026-12-06"]);
   });
 });
+
+describe("re-spacing keeps the leaving day's cut-off", () => {
+  it("an idea pushed later on the leaving day never ends past 2 hours before the departure: it moves to another day or back to the list", async () => {
+    const t = await boot({ stops: [{ place: "Hyderabad", nights: 1 }], start: "2026-12-04", end: "2026-12-05" },
+      [["2026-12-04T13:35", "2026-12-04T15:00"], ["2026-12-05T21:05", "2026-12-06T09:35"]]);
+    const stop = (t.kit.sqlite.query("SELECT id FROM route_rows WHERE type = 'stop'").get() as { id: string }).id;
+    const add = (id: string, name: string, start: string, end: string) => t.kit.sqlite.prepare("INSERT INTO activities (id, name, source, status, day, start, end, duration_min, stop_id, created_at, updated_at, updated_by) VALUES (?, ?, 'agent', 'suggested', '2026-12-05', ?, ?, 90, ?, '2026-11-30', '2026-11-30', 'app')").run(id, name, start, end, stop);
+    // Two ideas the app placed back to back too tightly: re-spacing would push the second to 18:30–20:00, past 19:05.
+    add("a1", "Charminar", "17:00", "18:30");
+    add("a2", "Golconda Fort", "17:30", "19:00");
+    expect((await t.hono.request(`/api/days/${stop}`)).status).toBe(200);
+    const b = t.acts().find((a) => a.id === "a2")!;
+    if (b.day === "2026-12-05") expect(toMin(b.end)).toBeLessThanOrEqual(21 * 60 + 5 - 120);
+    else if (b.day === "2026-12-04") expect(toMin(b.start)).toBeGreaterThanOrEqual(15 * 60 + 120);
+    else expect(b.day).toBeNull();
+  });
+});
+

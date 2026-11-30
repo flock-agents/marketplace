@@ -284,7 +284,10 @@ export function respaceDays(kit: Db & Pick<Kit, "sqlite" | "flagSamples">, by = 
         const stay = stop?.stay?.lat != null && stop.stay.lng != null ? { lat: stop.stay.lat, lng: stop.stay.lng } : null;
         const w = bestWindow(a, day, stay);
         const next = list.slice(k + 1).find((x) => !movable(x as any));
-        const fits = e0 <= DAY_END_MIN && (!w || s0 < w[1]) && (!next || e0 + way(a, next) <= toMin(next.start!));
+        // A leaving day ends where its travel buffer starts (2 hours before the departure), not at the day's end.
+        const leave = stop ? travelDays(stop).get(day) : undefined;
+        const dayEnd = leave?.id === "leave" ? Math.min(DAY_END_MIN, toMin(leave.start!)) : DAY_END_MIN;
+        const fits = e0 <= dayEnd && (!w || s0 < w[1]) && (!next || e0 + way(a, next) <= toMin(next.start!));
         // No room later that day: another full day of its stop with room, before giving up to the list.
         const elsewhere = !fits && a.stop_id ? firstPlace(kit, a, a.stop_id, placed.filter((x) => x.id !== a.id && x.day)) : null;
         const patch = fits ? { start: fromMin(s0), end: fromMin(e0) } : elsewhere ? { day: elsewhere.day, start: elsewhere.start, end: elsewhere.end } : { day: null, start: null, end: null };

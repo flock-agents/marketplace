@@ -24,10 +24,19 @@ describe("1.11.14 (live 35871): Butler never hands the family's asks on", () => 
   it("never hands any ask to the Personal Assistant or another agent: trip setup, sharing, anything else; a refusal is one plain line, then stop", () => {
     const soul = read("SOUL.md");
     const dont = soul.slice(soul.indexOf("## What You Don't Do"), soul.indexOf("---", soul.indexOf("## What You Don't Do")));
-    expect(dont).toContain("You don't hand any of the family's asks on to the Personal Assistant or any other agent: a trip's setup, sharing an app, or anything else.");
+    expect(dont).toContain("You don't hand any of the family's asks on to the Personal Assistant or any other agent: a trip's setup, sharing an app, or anything else, except these two");
     expect(dont).toContain("If a tool refuses, tell the family in one plain line what the refusal says is needed, then stop");
     // Live 35871: share_app refused, then a delegate to the PA: named so it is never read as allowed.
     expect(dont).toContain("never ask the Personal Assistant to do it instead");
+  });
+  it("except these two, named and narrow: a brand-new app the Flock Assistant builds only when no app fits (a trip is always Trip Planner); a person's own accounts go to their PA", () => {
+    const soul = read("SOUL.md");
+    const dont = soul.slice(soul.indexOf("## What You Don't Do"), soul.indexOf("---", soul.indexOf("## What You Don't Do")));
+    expect(dont).toContain("except these two:");
+    expect(dont).toContain("a brand-new app goes to the Flock Assistant only when no installed or marketplace app fits; never for something an existing app covers: a trip is always Trip Planner, never a build");
+    expect(dont).toContain("a person's own accounts (their mail, their own calendar, their WhatsApp) go to their Personal Assistant");
+    // The build line says the same: only when no app fits.
+    expect(soul).toContain("Only when no installed or marketplace app fits: never for something an existing app covers (a trip is always Trip Planner: live 35895 sent a \"trip dashboard\" build to the Flock Assistant).");
   });
 });
 
@@ -44,12 +53,12 @@ describe("a direct chat (Butler-first, 1.10.0)", () => {
 });
 
 describe("version", () => {
-  it("is 1.11.14 in the manifest, the changelog's newest entry and the catalog", () => {
-    expect(manifest.version).toBe("1.11.14");
-    expect(read("CHANGELOG.md")).toMatch(/^# Changelog\n\n## 1\.11\.14\n/);
+  it("is 1.11.15 in the manifest, the changelog's newest entry and the catalog", () => {
+    expect(manifest.version).toBe("1.11.15");
+    expect(read("CHANGELOG.md")).toMatch(/^# Changelog\n\n## 1\.11\.15\n/);
     const entry = catalog.items.find((i: any) => i.slug === "family-butler");
-    expect(entry.latestVersion).toBe("1.11.14");
-    expect(entry.latestTag).toBe("family-butler-v1.11.14");
+    expect(entry.latestVersion).toBe("1.11.15");
+    expect(entry.latestTag).toBe("family-butler-v1.11.15");
   });
 });
 

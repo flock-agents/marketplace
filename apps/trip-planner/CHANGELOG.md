@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.5
+
+- **Re-spacing keeps the leaving day's cut-off.** An idea the app pushes later on a stop's leaving day now ends no later than 2 hours before the departure. If it no longer fits, it moves to another day of the stop, or back to "Ideas not placed yet".
+
 ## 0.8.4
 
 - **A stay skipped is a stay with family: it is never searched** (live 35871: the family were staying at their brother's in Hyderabad, and the stay item was skipped. Even so, the setup's end searched stays, and the stop read "stay to choose" with five hotel cards).

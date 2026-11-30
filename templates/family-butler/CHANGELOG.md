@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.11.15
+
+- **The never-hand-on rule names its two exceptions.**
+  - A brand-new app goes to the Flock Assistant only when no installed or marketplace app fits. Never for something an existing app covers: a trip is always Trip Planner (live 35895 sent a "trip dashboard" build to the Flock Assistant).
+  - A person's own accounts (their mail, their own calendar, their WhatsApp) go to their Personal Assistant.
+
 ## 1.11.14
 
 - **Butler never hands the family's asks on** (live 35871: `share_app` was refused, then the share was delegated to the Personal Assistant, which asked the person all over again). No ask goes to the Personal Assistant or any other agent: a trip's setup, sharing an app, or anything else. When a tool refuses, Butler tells the family in one plain line what the refusal says is needed, then stops.
