@@ -1,5 +1,12 @@
 # Changelog
 
+## 4.6.0
+
+- One set of dishes per meal: each person's plate and any packed box come from it, with that person's own rules on their days. Saved homes move over on update with nothing lost (from 1.0.x on).
+- Every change, from the weekly plan to a swap you ask for, goes through one check: each plate as it will be served is scored, improved, saved, and every changed meal is told to you.
+- A dish type never shows as a dish; a dish we don't know yet is checked before it joins your family's list.
+- The Week page shows the same notes as the chat: who a dish is for, someone's variation, a packed box, a fast.
+
 ## 4.6.0-exp.2
 
 - Experiment: the plan we check is the plan you get. Every change, from the weekly plan to a swap you ask for, a side you
