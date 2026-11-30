@@ -24,7 +24,7 @@ export function setupStatus(kit: Pick<Kit, "db">): SetupStatus {
     if (!answered) { open.push(`Still to ask: ${q}${heard ? ` (saved so far: ${heard}; ask only the part not saved)` : ""}`); continue; }
     if (state === "confirmed") continue;
     // Known, or saved before this setup kept states: asked back, never closed on its own.
-    back.push(`Ask back (known): ${key}: ${heard}`);
+    back.push(`Ask back (known): ${key}: ${heard}${key === "when" && v.pending ? " (the route still runs on its old dates: after their yes, send set_route with these dates and nights that fit them)" : ""}`);
   }
   if (back.length || open.length) return { done: false, focus: [HEADER, ...back, ...open, ASK_IN_ONE, AFTER_REPLY].join("\n") };
   return { done: true, focus: [HEADER, "Everything the trip needs is confirmed. Nothing to ask."].join("\n") };

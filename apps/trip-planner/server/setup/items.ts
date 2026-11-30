@@ -58,14 +58,25 @@ export const keysOf = (body: Record<string, unknown>): Key[] =>
 
 // ── What the trip holds now ──
 
-export type TripView = { brief: BriefView | null; rows: RouteRow[] };
+export type TripView = { brief: BriefView | null; rows: RouteRow[]; pending?: { from: string; to: string } | null };
+
+/** New brief dates of another length than the route's (review TP-1): asked back as the trip's dates until set_route lays them. */
+const PENDING = "dates-pending";
+export function setPendingDates(kit: Pick<Kit, "db">, d: { from: string; to: string } | null): void {
+  kit.db.run(sql`DELETE FROM asks WHERE key = ${PENDING}`);
+  if (d) kit.db.run(sql`INSERT INTO asks (id, key, asked_at, base, created_at, updated_at, updated_by) VALUES (${crypto.randomUUID()}, ${PENDING}, ${new Date().toISOString()}, ${JSON.stringify(d)}, ${new Date().toISOString()}, ${new Date().toISOString()}, 'app')`);
+}
+export function pendingDates(kit: Pick<Kit, "db">): { from: string; to: string } | null {
+  const r = (kit.db.all(sql`SELECT base FROM asks WHERE key = ${PENDING}`) as { base: string }[])[0];
+  try { return r ? JSON.parse(r.base) : null; } catch { return null; }
+}
 
 /** The brief and the real route (the sample trip's rows never count). */
 export function readView(kit: Pick<Kit, "db">): TripView {
   const samples = new Set((kit.db.all(sql`SELECT row_id FROM _samples WHERE table_name = 'route_rows'`) as { row_id: string }[]).map((r) => r.row_id));
   const rows = (kit.db.select().from(route_rows).orderBy(asc(route_rows.seq)).all() as any[])
     .filter((r) => !samples.has(r.id)).map(({ prefs: _p, ...r }) => r as RouteRow);
-  return { brief: readBrief(kit), rows };
+  return { brief: readBrief(kit), rows, pending: pendingDates(kit) };
 }
 
 const list = (v: unknown): any[] => Array.isArray(v) ? v : [];
@@ -76,6 +87,7 @@ const MUST_WORDS: Record<string, string> = { free_cancellation: "free cancellati
 /** The trip's dates: the route's start and end when both are dated (they follow the travel: the day the way out leaves to
  *  the day the way back arrives), else the brief's. A brief given a stay's last night (29 Dec) still asks back 25–30 Dec. */
 function datesOf(v: TripView): { from: string; to: string } | null {
+  if (v.pending) return v.pending;
   const start = v.rows.find((r) => r.type === "start"), end = v.rows.find((r) => r.type === "end");
   const from = day(start?.depart_at ?? start?.arrive_at), to = day(end?.arrive_at ?? end?.depart_at);
   if (from && to) return { from, to };

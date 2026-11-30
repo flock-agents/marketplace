@@ -27,7 +27,7 @@ import { sellerSite, siteOfUrl } from "../search/sdk-adapter";
 import { bookingJourneys } from "./link";
 import { pushAfterChange, type PushDeps } from "../calendar-push";
 import { ANSWER_DEADLINE_MIN } from "./deadline";
-import { keysOf, markSaved, parseKnown } from "../setup/items";
+import { keysOf, markSaved, parseKnown, setPendingDates } from "../setup/items";
 
 /** What the route's row buttons are given: each optional so a test (or an older Flock) can leave it out. */
 export interface RouteDeps {
@@ -830,6 +830,8 @@ export function routeRoutes(hono: Hono<any>, kit: Kit, deps: RouteDeps = {}) {
     const res = setRoute(kit, body, w.actor, w.by);
     if (res.ok) {
       driveLegs(kit);
+      // A route laid again holds the trip's dates: no dates wait to be asked back any more (review TP-1).
+      setPendingDates(kit, null);
       // The setup items this route fills: where (its stops), when (its dates), who (travellers, when sent).
       markSaved(kit, keysOf({ stops: route.stops, start: route.start, travellers: route.travellers }), known.keys, w.by);
       // A name made from the trip's old place and month follows the route's (live 35895).

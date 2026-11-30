@@ -86,6 +86,40 @@ describe("the setup asks back the corrected month", () => {
   });
 });
 
+describe("review TP-1: the route moves with the brief only when the trip keeps its length", () => {
+  const europe = async () => {
+    const t = await boot();
+    await t.ops.set_route({ start: { place: "Bengaluru", date: "2026-12-10" }, stops: [{ place: "Paris", nights: 4 }, { place: "Rome", nights: 5 }], end: { place: "Bengaluru", date: "2026-12-20" }, known: ["start", "end", "stops"] } as any, t.ctx);
+    await t.ops.set_brief({ place: "Europe", start_date: "2026-12-10", end_date: "2026-12-20", known: ["place", "start_date", "end_date"] }, t.ctx);
+    return t;
+  };
+  const spans = async (t: any) => { const r = (await (await t.hono.request("/api/route")).json()) as any; return { start: r.rows[0].depart_at, stops: r.stops }; };
+  it("the same length (Feb 10–20): the whole route shifts, every stop with it", async () => {
+    const t = await europe();
+    await t.ops.set_brief({ start_date: "2027-02-10", end_date: "2027-02-20" }, t.ctx);
+    const r = await spans(t);
+    expect(r.start).toBe("2027-02-10");
+    expect(Object.values(r.stops).map((x: any) => [x.from, x.to])).toEqual([["2027-02-10", "2027-02-14"], ["2027-02-14", "2027-02-19"]]);
+  });
+  it("another length (Feb 10–15, Paris 4 + Rome 5): the route stays; when is asked back as the new dates; set_route's own checks decide", async () => {
+    const t = await europe();
+    expect((await t.ops.set_brief({ start_date: "2027-02-10", end_date: "2027-02-15" }, t.ctx) as any).ok).toBe(true);
+    expect((await spans(t)).start).toBe("2026-12-10");
+    const s = await t.ops.status({}, t.ctx) as any;
+    expect(s.focus).toContain("Ask back (known): when: 10 Feb–15 Feb, 5 nights");
+    expect(s.focus).toContain("send set_route with these dates");
+    // The family's yes: the route is set again through set_route, which refuses nights that do not fit.
+    await t.ops.setup_confirm({ keys: ["when"] }, t.ctx);
+    const refused = await t.ops.set_route({ start: { place: "Bengaluru", date: "2027-02-10" }, stops: [{ place: "Paris", nights: 4 }, { place: "Rome", nights: 5 }], end: { place: "Bengaluru", date: "2027-02-15" } } as any, t.ctx) as any;
+    expect(refused.code).toBe("APP_REFUSED");
+    expect(refused.error).toContain("The nights add up to more than the trip");
+    expect(((await t.ops.set_route({ start: { place: "Bengaluru", date: "2027-02-10" }, stops: [{ place: "Paris", nights: 2 }, { place: "Rome", nights: 3 }], end: { place: "Bengaluru", date: "2027-02-15" } } as any, t.ctx)) as any).ok).toBe(true);
+    const after = await t.ops.status({}, t.ctx) as any;
+    expect(after.focus).not.toContain("send set_route with these dates");
+    expect(t.kit.sqlite.query("SELECT heard FROM setup_items WHERE key = 'when'").get()).toEqual({ heard: "10 Feb–15 Feb, 5 nights" });
+  });
+});
+
 describe("Flock's display name follows (platform.app.rename, Flock 7abcb6cc1)", () => {
   const withRename = async (answer: (name: string) => unknown) => {
     const t = await boot();

@@ -275,26 +275,30 @@ export function tripRoute(kit: Db & Pick<Kit, "sqlite">): RouteRow[] {
 }
 
 /**
- * New trip dates in the brief move the route's start and end with them (live 35895), only when the route had the brief's old
- * dates and holds nothing planned for them: no row booked or being booked, no leg with times. The stops keep their nights.
+ * New trip dates in the brief move the route with them (live 35895), only when the route had the brief's old dates, holds
+ * nothing planned for them (no row booked or being booked, no leg with times) and the trip keeps its length: the start and end
+ * move, and every stop with them (stops are laid from the start by their nights). Another length: "length_changed".
  */
-export function followBriefDates(kit: Db & Pick<Kit, "sqlite">, before: { start_date?: string | null; end_date?: string | null } | null, after: { start_date?: string | null; end_date?: string | null } | null, by: string): boolean {
-  if (!after?.start_date || !after.end_date) return false;
-  if (before?.start_date === after.start_date && before?.end_date === after.end_date) return false;
+export function followBriefDates(kit: Db & Pick<Kit, "sqlite">, before: { start_date?: string | null; end_date?: string | null } | null, after: { start_date?: string | null; end_date?: string | null } | null, by: string): "moved" | "length_changed" | null {
+  if (!after?.start_date || !after.end_date) return null;
+  if (before?.start_date === after.start_date && before?.end_date === after.end_date) return null;
   const rows = tripRoute(kit);
   const start = rows.find((r) => r.type === "start"), end = rows.find((r) => r.type === "end");
-  if (!start || !end) return false;
-  if (rows.some((r) => heldBooking(r) || (r.type === "leg" && (r.depart_at || r.arrive_at)))) return false;
+  if (!start || !end) return null;
+  if (rows.some((r) => heldBooking(r) || (r.type === "leg" && (r.depart_at || r.arrive_at)))) return null;
   const from = (start.depart_at ?? start.arrive_at ?? "").slice(0, 10), to = (end.arrive_at ?? end.depart_at ?? "").slice(0, 10);
-  if (from === after.start_date && to === after.end_date) return false;
+  if (from === after.start_date && to === after.end_date) return null;
   // Only a route that had the brief's dates follows its new ones: a first brief, or one given other dates than the route's
   // (a stay's last night, the travel running a day on), never moves it.
-  if (before?.start_date !== from || before?.end_date !== to) return false;
+  if (before?.start_date !== from || before?.end_date !== to) return null;
+  // A trip of another length keeps its route (review TP-1): the stops' nights would no longer fit. The new dates are asked back
+  // and the route is set again through set_route, whose own checks decide.
+  if (tripNights(after.start_date, after.end_date) !== tripNights(from, to)) return "length_changed";
   const now = new Date().toISOString();
   kit.sqlite.prepare("UPDATE route_rows SET depart_at = ?, arrive_at = NULL, updated_at = ?, updated_by = ? WHERE id = ?").run(after.start_date, now, by, start.id);
   kit.sqlite.prepare("UPDATE route_rows SET arrive_at = ?, depart_at = NULL, updated_at = ?, updated_by = ? WHERE id = ?").run(after.end_date, now, by, end.id);
   kit.emitChange("route_rows", start.id, "update", by);
   kit.emitChange("route_rows", end.id, "update", by);
   logChange(kit, by.startsWith("agent:") ? "agent" : "person", { op: "dates", start: after.start_date, end: after.end_date }, by);
-  return true;
+  return "moved";
 }
