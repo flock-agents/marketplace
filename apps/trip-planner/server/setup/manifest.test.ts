@@ -104,7 +104,7 @@ describe("the trip-setup skill", () => {
   });
   it("(f, live 35895) the setup's end: say at once, the options from the app, the intro once and only in a person's own chat", () => {
     expect(skill).toContain("the save that closes it answers `say`: send it at once, word for word");
-    expect(skill).toContain("only in a person's own chat, never in the family group, call `status` once for `intro` and send it once, word for word");
+    expect(skill).toContain("in a person's own chat also send its `intro` right after it, word for word; never in the family group");
   });
   it("(b, live 35895) the mix of trains and flights is the family's call: their answer is saved and found again", () => {
     expect(skill).toContain("Fly both ways, or go by train both ways?");

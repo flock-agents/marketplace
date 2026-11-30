@@ -24,29 +24,22 @@ const readJson = async (c: { req: { json: () => Promise<unknown> } }): Promise<R
 
 export type SetupDeps = { model?: SetupModel; now?: () => Date; /** The app's own path ("/a/<id>"), for the dashboard's link. */ basePath?: string };
 
-/** What the save that closes the setup answers (batch live 35895 f, the Meal Planner way): a line to send at once. */
+/** What the save that closes the setup answers (batch live 35895 f, the Meal Planner way): a line to send at once and, in a
+ *  person's own chat, the dashboard's intro right after it. */
 export const CLOSING_SAY = "Give me a minute, I'm putting your trip together.";
-export const CLOSING_INSTRUCTIONS = "Send say now, word for word. The app puts the trip's options into this chat itself when they are ready. Then, only in a person's own chat, never in the family group, call status once: it gives the trip's intro to send.";
-export const INTRO_INSTRUCTIONS = "Send intro once, word for word, only in a person's own chat (a DM), never in the family group: there the options message alone goes.";
-const INTRO_KEY = "setup-intro";
+export const CLOSING_INSTRUCTIONS = "Send say now, word for word. In a person's own chat (a DM), send intro right after it, word for word; never in the family group. The app posts the trip's options into the chat itself when they are ready.";
+/** The dashboard's intro, with its link (built from the app's base path, as Meal Planner builds its own). */
+export function closingIntro(kit: Kit, basePath?: string): string {
+  const name = (kit.settings.get<string>("trip_name") ?? "").trim() || tripTitleOf(kit, tripRoute(kit)) || "trip";
+  const base = (basePath ?? `/a/${kit.ctx.appId}`).replace(/\/+$/, "");
+  return `This is your ${name} dashboard: the route, stays and travel options in one place. Here it is: ${base}/?flock_scope=app#/route. The options will be on it in a minute.`;
+}
 
 export function setupRoutes(hono: Hono<any>, kit: Kit, deps: SetupDeps = {}) {
   // status { person? }: the same for everyone on the trip.
-  hono.post("/api/setup/status", async (c) => {
-    const s = setupStatus(kit);
-    // A save's own look (agentOps) hands nothing out.
-    if ((await readJson(c)).peek === true || !s.done) return c.json(s);
-    // Done, and the trip's options message is out (the setup's find said its line): the intro, once (f).
-    const asked = (k: string) => kit.sqlite.query("SELECT base FROM asks WHERE key = ?").get(k) as { base?: string } | null;
-    let find: { said?: boolean } | null = null;
-    try { find = JSON.parse(asked("setup-find")?.base ?? "null"); } catch { find = null; }
-    if (!find?.said || asked(INTRO_KEY)) return c.json(s);
-    const at = new Date().toISOString();
-    kit.sqlite.run("INSERT INTO asks (id, key, asked_at, base, created_at, updated_at, updated_by) VALUES (?, ?, ?, '[]', ?, ?, 'app')", [crypto.randomUUID(), INTRO_KEY, at, at, at]);
-    const name = (kit.settings.get<string>("trip_name") ?? "").trim() || tripTitleOf(kit, tripRoute(kit)) || "trip";
-    const base = (deps.basePath ?? `/a/${kit.ctx.appId}`).replace(/\/+$/, "");
-    return c.json({ ...s, intro: `This is your ${name} dashboard: the route, stays and travel options in one place. Here it is: ${base}/?flock_scope=app#/route`, instructions: INTRO_INSTRUCTIONS });
-  });
+  hono.post("/api/setup/status", (c) => c.json(setupStatus(kit)));
+  // The closing save's say and intro (agentOps adds them to the save that closed the setup).
+  hono.get("/api/setup/closing", (c) => c.json({ say: CLOSING_SAY, intro: closingIntro(kit, deps.basePath), instructions: CLOSING_INSTRUCTIONS }));
   // The save that closes the setup (its last needed item confirmed or skipped) finds for the whole trip, once (spec rev 3 §4).
   const wasDone = () => setupStatus(kit).done;
   const closed = (was: boolean, by?: string) => finderOf(kit)?.afterSetupSave(was, by);

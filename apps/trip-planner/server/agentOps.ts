@@ -6,7 +6,7 @@ import guide from "./agent-guide.md" with { type: "text" };
 import { SEARCH_ROUTES, type Call, type Route } from "./search/ops";
 import { ROUTE_ROUTES } from "./route/ops";
 import { DAYS_ROUTES } from "./days/ops";
-import { SETUP_ROUTES, CLOSING_SAY, CLOSING_INSTRUCTIONS } from "./setup/routes";
+import { SETUP_ROUTES } from "./setup/routes";
 
 /** Each operation: where it goes in the app's own API. */
 export const ROUTES: Record<string, Route> = {
@@ -58,7 +58,10 @@ export function agentOps(hono: () => Hono<any>): Record<string, OpHandler> {
       if (closes && res.body && typeof res.body === "object" && !Array.isArray(res.body)) {
         const st = await peek();
         // The save that closed the setup (batch live 35895 f): a line to send at once; the intro comes with status later.
-        if (st?.done && !wasDone) return { ...res.body, say: CLOSING_SAY, instructions: CLOSING_INSTRUCTIONS };
+        if (st?.done && !wasDone) {
+          const closing = await caller(ctx.agentId)({ method: "GET", path: "/api/setup/closing" }).catch(() => null);
+          if (closing?.status === 200 && closing.body && typeof closing.body === "object") return { ...res.body, ...(closing.body as Record<string, unknown>) };
+        }
         if (st && !st.done && st.focus && SETUP_SAVES.has(name)) return { ...res.body, setup_now: `The setup as it stands after this save (ask from this, not from an earlier setup-focus block, unless your setup-focus block says you already asked and nobody has replied):\n${st.focus}` };
       }
       return res.body;

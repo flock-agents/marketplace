@@ -36,18 +36,17 @@ const boot = async () => {
   return { kit, ops, ctx, said, settled: () => finderOf(kit)!.settled() };
 };
 
-const INTRO = "This is your Europe in December dashboard: the route, stays and travel options in one place. Here it is: /a/europe-in-december/?flock_scope=app#/route";
+const INTRO = "This is your Europe in December dashboard: the route, stays and travel options in one place. Here it is: /a/europe-in-december/?flock_scope=app#/route. The options will be on it in a minute.";
 
 describe("(f) the setup ends the Meal Planner way", () => {
-  it("the closing save answers say, with how to send it and the intro to come", async () => {
+  it("the closing save answers say and the intro, with how to send them: the intro only in a person's own chat", async () => {
     const t = await boot();
     const r = await t.ops.setup_confirm({ keys: ["sites"] }, t.ctx) as any;
     expect(r.say).toBe("Give me a minute, I'm putting your trip together.");
-    expect(r.instructions).toContain("Send say now, word for word");
-    expect(r.instructions).toContain("only in a person's own chat, never in the family group");
-    expect(r.intro).toBeUndefined();
+    expect(r.intro).toBe(INTRO);
+    expect(r.instructions).toBe("Send say now, word for word. In a person's own chat (a DM), send intro right after it, word for word; never in the family group. The app posts the trip's options into the chat itself when they are ready.");
   });
-  it("once the options message is out, the done status carries intro once, with the dashboard's link", async () => {
+  it("the options message still comes by itself, with no link; status never hands out an intro", async () => {
     const t = await boot();
     await t.ops.setup_confirm({ keys: ["sites"] }, t.ctx);
     await t.settled();
@@ -56,14 +55,12 @@ describe("(f) the setup ends the Meal Planner way", () => {
     expect(t.said[0]).not.toContain("flock_scope");
     const s = await t.ops.status({}, t.ctx) as any;
     expect(s.done).toBe(true);
-    expect(s.intro).toBe(INTRO);
-    expect(s.instructions).toContain("Send intro once, word for word, only in a person's own chat (a DM), never in the family group");
-    expect(((await t.ops.status({}, t.ctx)) as any).intro).toBeUndefined();
-  });
-  it("before the options message is out, the done status has no intro yet", async () => {
-    const t = await boot();
-    t.kit.sqlite.run("UPDATE route_rows SET status = 'searching' WHERE type = 'leg'");
-    const s = await t.ops.status({}, t.ctx) as any;
     expect(s.intro).toBeUndefined();
+  });
+  it("a save that does not close the setup carries neither", async () => {
+    const t = await boot();
+    const r = await t.ops.set_brief({ must_dos: ["Louvre"] }, t.ctx) as any;
+    expect(r.say ?? null).toBeNull();
+    expect(r.intro).toBeUndefined();
   });
 });
