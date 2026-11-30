@@ -54,7 +54,8 @@ function fold(row: CandidateRow, inc: CandidateInput): CandidateRow {
     recent_reviews: union<RecentReview>(row.recent_reviews, inc.recent_reviews ?? [], (r) => r.text),
     lat: row.lat ?? inc.lat ?? null,
     lng: row.lng ?? inc.lng ?? null,
-    trip: row.trip ?? inc.trip ?? null,
+    // A newer answer's train availability replaces the old one (it is the latest check); the rest of the trip stays.
+    trip: row.trip ? (inc.trip?.availability !== undefined ? { ...row.trip, availability: inc.trip.availability } : row.trip) : inc.trip ?? null,
     property_token: row.property_token ?? inc.property_token ?? null,
     rating_tier: bestTier(row.rating_tier, inc.rating_tier),
   };

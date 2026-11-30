@@ -5,6 +5,7 @@
 import type { CandidateRow } from "./types";
 import { toIata } from "./iata";
 import { nearestSpot, type Spot } from "./travel";
+import { availabilityTier, notBookable, classWords } from "./availability";
 
 type BriefLike = {
   from_place?: string | null; place?: string | null;
@@ -248,7 +249,10 @@ export function rankFlights(finalists: CandidateRow[], brief: BriefLike, checkIn
     const mins = (dayNo(day) - dayNo(first)) * 1440 + t;
     return mins >= checkIn - EARLY_ARRIVAL_MIN && day <= first ? 0 : 1;
   };
+  // A train is ranked by its tickets first (owner 2026-11-30): confirmed seats, RAC, not checked, waitlisted, none to buy.
+  const seats = (c: CandidateRow) => (c.kind === "train" ? availabilityTier(c.trip?.availability) : 0);
   const sorted = [...finalists].sort((a, b) =>
+    seats(a) - seats(b) ||
     nullsLast(a.trip?.stops, b.trip?.stops) ||
     nullsLast(a.trip?.duration_min, b.trip?.duration_min) ||
     fits(a) - fits(b) ||
@@ -256,11 +260,15 @@ export function rankFlights(finalists: CandidateRow[], brief: BriefLike, checkIn
   return sorted.map((c, i): CandidateRow => {
     const shown = i < SHOWN;
     const p = price(c);
+    const av = c.kind === "train" ? c.trip?.availability : undefined;
+    const labels = labelsOf(c).filter((l) => l !== "availability_not_checked" && l !== "not_bookable");
+    if (c.kind === "train" && !av?.length) labels.push("availability_not_checked");
+    if (c.kind === "train" && notBookable(av)) labels.push("not_bookable");
     return {
       ...c,
       state: shown ? "shown" : c.state,
       rank: shown ? i + 1 : null,
-      labels: labelsOf(c),
+      labels,
       why: flightWhy(c, p == null ? null : p / travellers),
       scores: { per_person: p == null ? null : Math.round(p / travellers) },
     };
@@ -299,5 +307,13 @@ function flightWhy(c: CandidateRow, perPerson: number | null): string {
   if (typeof t?.stops === "number") parts.push(t.stops === 0 ? "non-stop" : `${t.stops} stop${t.stops === 1 ? "" : "s"}`);
   if (typeof t?.duration_min === "number") parts.push(`${Math.floor(t.duration_min / 60)}h ${t.duration_min % 60}m`);
   if (perPerson != null) parts.push(`${rupees(perPerson)}/person${typeof t?.baggage_kg === "number" ? `, ${t.baggage_kg} kg bag` : ""}`);
+  // A train's tickets, never its times alone (owner 2026-11-30).
+  if (c.kind === "train") {
+    const av = t?.availability;
+    if (!av) parts.push("availability not checked");
+    else if (!av.length) parts.push("availability could not be read");
+    else if (notBookable(av)) parts.push(`Not bookable: ${av.map((x) => classWords(x)).join(", ")}`);
+    else parts.push(av.map((x) => classWords(x)).join(", "));
+  }
   return parts.join(" · ");
 }

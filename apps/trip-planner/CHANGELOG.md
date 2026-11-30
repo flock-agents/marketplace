@@ -2,6 +2,15 @@
 
 ## 0.7.1
 
+- **Train options always carry their ticket availability.** The owner's rule (2026-11-30): "when providing train options, we need to always provide with the availability of tickets. Not just the time. It's not like flights where we can go ahead and book with just the time."
+  - **The find-options job** reads each train's availability on the travel date, in the classes that fit the family. It sends it as `availability: [{ class, status, count?, fare?, checked_at }]`: AVAILABLE-n, RAC n, GNWL/WL n, REGRET or not bookable. It sends `[]` with a note when it could not read it.
+  - **Stored on the train's trip.** A newer answer replaces the availability.
+  - **Ranking.** Confirmed seats come first, then RAC, then not checked, then waitlisted. A train with none to buy goes last, labelled `not_bookable`, and its why says why. A train with no availability is kept, labelled `availability_not_checked`, and never ranked above one with known seats.
+  - **The route reads options in their ranked order.** A train option carries `availability` and `availability_line` ("3A: Available 42 · 2A: WL 12 · checked 2h ago"). Past a day it adds ", may have changed".
+  - **The card** shows that line beside the times.
+  - **Why-line.** A train's why-line says its tickets.
+  - **The group's options line** names each train leg's best tickets.
+  - **The agent's instructions** say to give the availability, never the times alone.
 - **A trip named from its place and month follows them** (live 35895: "Europe in December", then "in February actually"). When a save (`set_brief`, `set_route`) moves the trip's place or month and its name is still "<old place> in <old month>", the app renames it, "Europe in February", the way `set_trip_name` does (the `trip_name` setting: the Route header, the calendar push, the agent). Any other name, and one the person set in Settings, is kept. Flock's own name for the copy (from `member_choose_help`) is not changed: the app has no call for it.
 - **New brief dates move a route set to the old ones.** When the brief's dates change and the route had exactly the old dates with nothing booked or timed on it, its start and end move with them, so `when` is saved and asked back as the new month, not the route's old one. A first brief, or one with other dates than the route's (a stay's last night), never moves it. A sample route is never touched.
 - A save's `setup_now` says to ask from it "unless your setup-focus block says you already asked and nobody has replied", and the setup skill says the same: Flock's held line (you asked and nobody has replied, so ask nothing this turn) wins over a save's setup.

@@ -685,3 +685,19 @@ describe("task 24 fix round 1 (M4): the page's own fallback reads like the serve
     expect(tripTitle([four[0]], null, null, "2026-12-26")).toBe("Budapest in December");
   });
 });
+
+describe("a train option's card shows its tickets (owner 2026-11-30)", () => {
+  it("the availability line beside the times, before the rest of the description", async () => {
+    const { timelineItems: items } = await import("../src/pages/route-model");
+    const rowsT: ViewRow[] = [
+      r({ id: "a", type: "start", place: "Bengaluru" }), r({ id: "l", type: "leg", status: "options" }),
+      r({ id: "s", type: "stop", place: "Varkala", nights: 4, status: "todo" }), r({ id: "l2", type: "leg", status: "todo" }), r({ id: "z", type: "end", place: "Bengaluru" }),
+    ];
+    const opt = { id: "c1", kind: "train", name: "Express 16526", offers: [{ site: "irctc", price_total: 4000 }], for_dates: null, stale: false,
+      trip: { number: "16526", carrier: "IR", from: "SBC", to: "VAK", depart_at: "2026-12-25T22:00", arrive_at: "2026-12-26T06:00", stops: 5, duration_min: 480 },
+      availability_line: "3A: Available 42 · 2A: WL 12 · checked 2h ago" } as any;
+    const view = items(rowsT, { s: { from: "2026-12-26", to: "2026-12-29", nights: 3 } }, { l: [opt] } as any);
+    const leg = view.find((x: any) => x.id === "l") as any;
+    expect(leg.options[0].description.startsWith("3A: Available 42 · 2A: WL 12 · checked 2h ago.")).toBe(true);
+  });
+});

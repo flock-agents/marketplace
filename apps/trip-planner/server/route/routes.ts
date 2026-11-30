@@ -17,6 +17,7 @@ import type { RouteMode, RouteRow, RowEvent, RowStatus } from "./types";
 import { route_rows, stops as bookedStops, bookings, asks as asksTable } from "../db/schema";
 import { candidates, activities } from "../search/schema";
 import { SiteItem, addRowOptions } from "../search/gather";
+import { parseAvailability, availabilityLine, availabilityTier, classWords, checkedAge, type ClassAvailability } from "../search/availability";
 import { MUST_HAVE_WORDS, NOT_LISTED } from "../search/filters";
 import type { CandidateInput } from "../search/types";
 import { readBrief } from "../search/brief";
@@ -142,7 +143,8 @@ const parse = <T>(s: unknown, fallback: T): T => { try { return s == null ? fall
 function rowOptions(kit: Kit, rows: RouteRow[]): Record<string, Option[]> {
   const out: Record<string, Option[]> = {};
   const dates = new Map(rows.map((r) => [r.id, currentDates(rows, r)]));
-  const all = kit.db.select().from(candidates).where(and(isNotNull(candidates.row_id), ne(candidates.state, "dropped"))).orderBy(sql`rowid`).all() as any[];
+  // In the app's ranked order (a train's tickets first), then as found.
+  const all = kit.db.select().from(candidates).where(and(isNotNull(candidates.row_id), ne(candidates.state, "dropped"))).orderBy(sql`rank IS NULL`, sql`rank`, sql`rowid`).all() as any[];
   for (const c of all) {
     const chips = c.kind === "stay" ? notListedChips(c.labels) : [];
     (out[c.row_id] ??= []).push({ id: c.id, kind: c.kind, name: c.name, offers: parse(c.offers, []), trip: parse(c.trip, null), rating: c.rating ?? null, photo: firstPhoto(c.photos), for_dates: c.for_dates, stale: !!c.stale || (dates.has(c.row_id) && c.for_dates !== dates.get(c.row_id)), ...(chips.length && { chips }) });
@@ -184,6 +186,33 @@ export function rowDates(rows: RouteRow[]): RowDates[] {
   });
   return out;
 }
+
+/**
+ * The group's line when the trip's options are on it: counted by the cards a row shows (options for its dates that the filters
+ * kept), never by status alone. A train leg's line names its best train's tickets, never its times alone (owner 2026-11-30):
+ * "Train Bengaluru → Varkala, 25 Dec: 16526 at 22:00, 3A Available 42 (checked 2h ago)." Empty when nothing shows.
+ */
+export function optionsLine(rows: RouteRow[], options: Record<string, { kind: string; stale: boolean; trip: any }[]>, now: Date): string {
+  const fresh = (id: string) => (options[id] ?? []).filter((o) => !o.stale);
+  const withOptions = rows.filter((r) => (r.type === "leg" || r.type === "stop") && fresh(r.id).length);
+  if (!withOptions.length) return "";
+  const legs = withOptions.filter((r) => r.type === "leg").length, stays = withOptions.length - legs;
+  const parts = [legs ? `${legs} ${legs === 1 ? "journey" : "journeys"}` : "", stays ? `${stays} ${stays === 1 ? "stay" : "stays"}` : ""].filter(Boolean).join(" and ");
+  const trains = withOptions.filter((r) => r.type === "leg").flatMap((r) => {
+    const best = fresh(r.id).find((o) => o.kind === "train");
+    if (!best) return [];
+    const i = rows.indexOf(r);
+    const av = best.trip?.availability as ClassAvailability[] | undefined;
+    const top = av?.length ? [...av].sort((a, b) => availabilityTier([a]) - availabilityTier([b]))[0] : null;
+    const tickets = !av ? "availability not checked" : !top ? "availability could not be read" : `${classWords(top)}${checkedAge(av, now) ? ` (${checkedAge(av, now)})` : ""}`;
+    const dep = String(best.trip?.depart_at ?? "");
+    const when = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(dep) ? `${best.trip?.number ? `${best.trip.number} ` : ""}at ${dep.slice(11, 16)}, ` : "";
+    return [`Train ${rows[i - 1]?.place ?? "?"} → ${rows[i + 1]?.place ?? "?"}${dep ? `, ${dMonOf(dep)}` : ""}: ${when}${tickets}.`];
+  });
+  return [`Options for ${parts} are on the trip now.`, ...trains].join(" ");
+}
+const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const dMonOf = (iso: string) => `${Number(iso.slice(8, 10))} ${MON[Number(iso.slice(5, 7)) - 1] ?? ""}`;
 
 export function routeRoutes(hono: Hono<any>, kit: Kit, deps: RouteDeps = {}) {
   const now = () => (deps.now ?? (() => new Date()))();
@@ -247,6 +276,12 @@ export function routeRoutes(hono: Hono<any>, kit: Kit, deps: RouteDeps = {}) {
     // Each leg option's operator logo, as checked above: an airline's from its code, a train's or bus's from its operator's name.
     const legOpts = Object.entries(options).filter(([id]) => rows.find((r) => r.id === id)?.type === "leg").flatMap(([, list]) => list);
     legOpts.forEach((o) => { (o as Option & { logo?: string | null }).logo = logoFor(o, operatorOf(o.name, o.trip), deps.logos); });
+    // A train's tickets per class, with how long ago they were checked: on the card, and for the agent (owner 2026-11-30).
+    legOpts.filter((o) => o.kind === "train").forEach((o) => {
+      const x = o as Option & { availability?: unknown; availability_line?: string };
+      x.availability = o.trip?.availability ?? null;
+      x.availability_line = availabilityLine(o.trip?.availability ?? null, now());
+    });
     if (from && to) {
       const booked = bookedItems(kit, rows);
       for (const [rowId, list] of Object.entries(options)) {
@@ -341,15 +376,11 @@ export function routeRoutes(hono: Hono<any>, kit: Kit, deps: RouteDeps = {}) {
     const f = setupFind();
     if (!f || f.said || !f.code_done) return;
     const rows = rowsNow();
-    // Counted by the cards a row shows (options for its dates that the filters kept), never by its status alone.
-    const shown = rowOptions(kit, rows);
-    const withOptions = rows.filter((r) => (r.type === "leg" || r.type === "stop") && (shown[r.id] ?? []).some((o) => !o.stale));
-    if (!withOptions.length) return;
+    const text = optionsLine(rows, rowOptions(kit, rows), now());
+    if (!text) return;
     recordAsk(kit, SETUP_FIND, { ...f, said: true }, now());
-    const legs = withOptions.filter((r) => r.type === "leg").length, stays = withOptions.length - legs;
-    const parts = [legs ? `${legs} ${legs === 1 ? "journey" : "journeys"}` : "", stays ? `${stays} ${stays === 1 ? "stay" : "stays"}` : ""].filter(Boolean).join(" and ");
     // In the app's own chat (its group) with chat.say; the tell-person intent only when that is missing or refused (Task 13).
-    await sayLine({ say: deps.say, intent: deps.intent }, `Options for ${parts} are on the trip now.`);
+    await sayLine({ say: deps.say, intent: deps.intent }, text);
   };
 
   /** The job for a row the app cannot search itself: find-options for a leg, find-stays for a stay (no search on this Flock). */
@@ -609,7 +640,13 @@ export function routeRoutes(hono: Hono<any>, kit: Kit, deps: RouteDeps = {}) {
       // A leg the family takes by train (or bus, ferry) never shows a flight a job sent back.
       if (row.type === "leg" && kind === "flight" && jobWays(row)) continue;
       const named = (raw as any)?.offer?.site;
-      const item = { ...x, kind, offer: { ...x.offer, site: typeof named === "string" && named.trim() ? sellerSite(named) : siteOfUrl(x.offer.url) } } as CandidateInput;
+      const { availability, ...rest } = x as typeof x & { availability?: ReturnType<typeof parseAvailability> };
+      // A train's availability lives on its trip (sent beside it or inside it).
+      const inTrip = rest.trip && (rest.trip as Record<string, unknown>).availability !== undefined ? parseAvailability((rest.trip as Record<string, unknown>).availability) : undefined;
+      const avail = availability ?? inTrip ?? undefined;
+      const trip = rest.trip ? { ...rest.trip, ...(avail != null ? { availability: avail } : {}) } : rest.trip;
+      if (trip && avail == null) delete (trip as Record<string, unknown>).availability;
+      const item = { ...rest, ...(trip && { trip }), kind, offer: { ...x.offer, site: typeof named === "string" && named.trim() ? sellerSite(named) : siteOfUrl(x.offer.url) } } as CandidateInput;
       for (const k of Object.keys(item) as (keyof CandidateInput)[]) if (item[k] === undefined) delete item[k];
       good.push(item);
     }

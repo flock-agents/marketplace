@@ -16,6 +16,8 @@ export interface ViewOption {
   /** The option's currency, for an offer that names none. */
   currency?: string;
   trip: { depart_at?: string; arrive_at?: string; duration_min?: number; stops?: number; from?: string; to?: string; number?: string; carrier?: string } | null;
+  /** A train's tickets per class with how long ago they were checked (the server's line, owner 2026-11-30). */
+  availability_line?: string;
   /** The operator's logo link (the server's pick: an airline's by its code, a train's or bus's looked up), loaded through /api/photo. */
   logo?: string | null;
   /** A stay's rating out of 10, its first photo link and its area, when the search has them. */
@@ -388,7 +390,8 @@ function legOptionCard(o: ViewOption, from: string | null | undefined, to: strin
     id: o.id, title: [leg.depart.time, leg.arrive.time].filter(Boolean).join(" → ") || splitOptionName(o.name, shown).title,
     ...(best && { price: money(best, o, currency) }),
     subtitle: [leg.operator, leg.number].filter(Boolean).join(" "),
-    description: [rest, note, ...chips].filter(Boolean).map(sentence).join(" "),
+    // A train's tickets beside its times, first (owner 2026-11-30: never the time alone).
+    description: [o.kind === "train" ? o.availability_line ?? "" : "", rest, note, ...chips].filter(Boolean).map(sentence).join(" "),
     clash: (o.chip_kinds ?? []).includes("clash"), action: "Choose", mode: modeOfKind(o.kind), image: photoSrc(o.logo), leg,
   };
 }

@@ -12,7 +12,9 @@ export const RATING_TIERS: readonly RatingTier[] = ["fair", "good", "great", "ex
 /** A photo link (https). Older rows may still hold `{ url, room }` objects: read them through intake.ts cleanPhotos. */
 export type Photo = string;
 export type RecentReview = { text: string; date?: string };
-export type Trip = { number: string; carrier: string; from: string; to: string; depart_at: string; arrive_at: string; stops: number; duration_min: number; baggage_kg?: number; class?: string };
+export type Trip = { number: string; carrier: string; from: string; to: string; depart_at: string; arrive_at: string; stops: number; duration_min: number; baggage_kg?: number; class?: string;
+  /** A train's ticket availability per class (search/availability.ts); absent: not checked, empty: could not be read. */
+  availability?: import("./availability").ClassAvailability[] };
 
 /** What a site (or the search tool) hands us for one option. */
 export type CandidateInput = {

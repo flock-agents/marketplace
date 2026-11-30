@@ -18,6 +18,7 @@ import { tellRunDone } from "./shortlist";
 import { knownSite } from "./sites";
 import type { SearchDeps } from "./routes";
 import { RATING_TIERS, type CandidateInput, type CandidateRow } from "./types";
+import { parseAvailability } from "./availability";
 
 type K = Pick<Kit, "db" | "emitChange">;
 export type SearchKind = "stay" | "travel";
@@ -252,6 +253,8 @@ export const SiteItem = z.object({
     number: z.string().min(1), carrier: z.string(), from: z.string(), to: z.string(), depart_at: z.string().min(1), arrive_at: z.string(),
     stops: finite.min(0), duration_min: finite.min(0),
   })),
+  /** A train's ticket availability per class on the travel date (owner 2026-11-30): kept on its trip. Left out: not checked. */
+  availability: z.unknown().optional().transform((v) => (v === undefined ? undefined : parseAvailability(v) ?? undefined)),
 });
 
 /**

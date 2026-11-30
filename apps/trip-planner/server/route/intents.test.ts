@@ -181,7 +181,8 @@ describe("row buttons ask the agent", () => {
     expect((await t.route()).options[leg.id].map((o) => o.stale)).toEqual([true]);
     await raw.add_candidates({ row_id: leg.id, for_dates: "2026-10-31", items: [train("2026-10-31T09:00", "2026-10-31T16:00")] }, t.ctx);
     expect(await t.status(leg.id)).toBe("options");
-    expect((await t.route()).options[leg.id].map((o) => o.stale)).toEqual([true, false]);
+    // Options read in the app's ranked order: the ones for the row's dates first, the stale one after (2026-11-30).
+    expect((await t.route()).options[leg.id].map((o) => o.stale)).toEqual([false, true]);
   });
 
   it("options added for a row are deduped and ranked within that row only", async () => {
