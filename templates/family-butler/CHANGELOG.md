@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.11.9
+
+- **A trip's name follows its place and month only when Butler made it** (Trip Planner review TP-8): `set_trip_name` with `auto: true` when Butler named the trip from its place and month; without it for a name the family chose, which never changes.
+
 ## 1.11.8
 
 - **Who's going comes from every booking:** a trip's `travellers` are everyone any of its bookings names, read from each event's notes, never one booking's list; each `add_booking` carries the names its own event lists (Task 6b sim: the Hyderabad flight named Gowri, the train back did not, and Butler asked back "2 adults, 1 child (6)").

@@ -33,12 +33,12 @@ describe("a direct chat (Butler-first, 1.10.0)", () => {
 });
 
 describe("version", () => {
-  it("is 1.11.8 in the manifest, the changelog's newest entry and the catalog", () => {
-    expect(manifest.version).toBe("1.11.8");
-    expect(read("CHANGELOG.md")).toMatch(/^# Changelog\n\n## 1\.11\.8\n/);
+  it("is 1.11.9 in the manifest, the changelog's newest entry and the catalog", () => {
+    expect(manifest.version).toBe("1.11.9");
+    expect(read("CHANGELOG.md")).toMatch(/^# Changelog\n\n## 1\.11\.9\n/);
     const entry = catalog.items.find((i: any) => i.slug === "family-butler");
-    expect(entry.latestVersion).toBe("1.11.8");
-    expect(entry.latestTag).toBe("family-butler-v1.11.8");
+    expect(entry.latestVersion).toBe("1.11.9");
+    expect(entry.latestTag).toBe("family-butler-v1.11.9");
   });
 });
 
@@ -74,6 +74,10 @@ describe("trips from the calendar", () => {
     expect(section).toContain("`ask` their own words");
     expect(section).toContain("Never show options straight from the search tool");
     expect(section).not.toContain("add_candidates");
+  });
+  it("1.11.9 (review TP-8): a name Butler made from the trip's place and month goes with auto: true; a family's name without", () => {
+    expect(section).toContain("`set_trip_name` with the same name, and `auto: true` when you made it from the trip's place and month");
+    expect(section).toContain("leave `auto` out for a name the family chose");
   });
   it("1.11.8: travellers are everyone any booking names, each booking its own names (Task 6b sim: Gowri on the flight was dropped)", () => {
     // Live: the Hyderabad flight mail named Gowri, the train back did not; Butler passed the train's three to the route and the
