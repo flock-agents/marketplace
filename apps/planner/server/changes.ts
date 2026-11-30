@@ -351,6 +351,10 @@ export function mountChangeRoutes(hono: Hono<any>, deps: Omit<ChangeDeps, "now">
         ...(dishes ? { dishes: dishes.map(({ given: _g, ...x }) => x) } : {}) }, by, ch);
       const to = dishes?.map((x) => x.dish).join(", ") ?? null;
       recordFeedback(tx, swappedOut.map((dish) => ({ date, slot: slot.name, dish, kind: "swapped" as const, to })), by, ch);
+      // A dish the planner suggested that the family swapped for theirs is not suggested again (round 12: shahi paneer swapped
+      // on Thursday came back on Sunday).
+      for (const dish of swappedOut) if (listLibrary(tx, { names: [dish] }).some((r) => r.origin === "planner_suggested" || r.suggested))
+        updateLibraryByName(tx, dish, { untried: 1, offers: UNTRIED_MAX_OFFERS }, by, ch);
       // A box that is this meal as made that day (a tiffin "similar to lunch") follows it (S8-1: the tiffin kept Wednesday's
       // old curd rice after lunch became rice, sambar and aloo gobi). Never one the family set by hand.
       const asMade = (ts: MealTemplate[] | null) => { const p = ts?.length === 1 && ts[0].parts.length === 1 ? ts[0].parts[0] : null; return !!p && isLinkedPart(p) && !p.kind && same(p.from, slot.name); };

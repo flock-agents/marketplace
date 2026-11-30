@@ -25,6 +25,7 @@ import { addDays, mondayOf, saidDates, todayStr, weekdayLong, weekdayOf } from "
 import { getHouse, houseView, isObject, list, refuse, writeRoutes, type Db, type Emit } from "./family";
 import { READ_MAX_TOKENS, type ModelCall, type ModelRequest, type ModelResult, type ModelTask } from "./model";
 import { containsRead, daysOf, householdOf as householdFacts, placePerson, plainWords, renamePlaceholder, ruleSaid, transcriptLines, WHO_ASK, withNamed, withPlannerPeople } from "./setup";
+import { foldGroup, tidyHome } from "./tidyHome";
 import { applyHousehold, categoryName, dayWordsIn, personIn, quoted, quotedItems, recentOf, savedState, seedHome, storeAsks } from "./read";
 import { READ_SCHEMA, readSystem } from "./readPrompt";
 import { done, firstPlanFrom, readSnapshot, setupStatus, FIRST_PLAN_DAYS, mergeWho, type Missing } from "./setupStatus";
@@ -33,7 +34,7 @@ import { catalogKind, isItemsPart, isKindPart, matchDish, PLANNER_READ_TAGS, sug
 import { dishKey } from "./dishText";
 import { houseCuisines } from "./makePlan";
 import { says } from "./score/factors";
-import { PORTION_WORDS, syncAges, changedFields, checkProfile, getProfile, HOUSE, isHouseWord, listProfiles, listStays, rederive, savePerson, saveProfile, saveStay,
+import { PORTION_WORDS, syncAges, changedFields, checkProfile, getProfile, HOUSE, isHouseWord, listProfiles, listStays, rederive, renamePerson, savePerson, saveProfile, saveStay,
   stayDates, type DietProfile, type Said } from "./profiles";
 import { resolveTargets } from "./targets";
 import { meaningOf, saysNoFood } from "./ruleScope";
@@ -42,7 +43,7 @@ import { dishBreaksAt, replan, staleSlotDays, type ChangeDeps, type Replanned } 
 import { ruleHolds } from "./planDays";
 import { applyMealChanges, isMealChange, recordFeedback, replanDays, swappedPlate } from "./feedback";
 import { changeMessage, joinChanges, weekLink, type ChangeText } from "./messages";
-import { askKey, asksOf, closeAsked, closeAsks, markAsked, openAsks, patchUpdateState, recordAsks, updateState, type ChatLine, type Gap, type Held, type NewAsk, type UpdateState } from "./updateState";
+import { askKey, asksOf, closeAsked, closeAsks, markAsked, markRead, openAsks, patchUpdateState, readKeys, recordAsks, updateState, type ChatLine, type Gap, type Held, type NewAsk, type UpdateState } from "./updateState";
 import { APP_NAMES, type SaidSource } from "./db/constants";
 import { STYLE_PROPS, STYLE_READ, styleChange, styleSaid } from "./score/feedback";
 import { applyProfileChanges } from "./score/profileStore";
@@ -159,9 +160,21 @@ function saveRead(tx: Db, json: Record<string, unknown>, lines: Line[], o: { aft
     if ("rename" in r && r.rename) { renamePlaceholder(tx, r.rename.from, r.to, o.by, o.changes); out.renamed = [...(out.renamed ?? []), r.to]; }
     return "new" in r ? { name } : { name: r.to };
   };
+  // Who the read says a person is, by id (round 12, owner: never by spelling): one saved person under another word is that
+  // person renamed (the older row kept); the people of a saved group take its place, each with what it had (L1).
+  const byId = (id: string) => tx.select().from(people_t).all().find((x) => x.id === id);
+  for (const p of items("people")) {
+    const was = str(p.same_as) ? byId(str(p.same_as)) : undefined;
+    if (was && !same(was.name, str(p.name)) && renamePerson(tx, was.name, str(p.name), o.by, o.changes))
+      ruleImpact({ stage: "update", rule: "update.sameAs", quote: str(p.quote), before: was.name, after: str(p.name), effect: "merged" });
+  }
+  const groups = new Map<string, string[]>();
+  for (const p of items("people")) { const g = str(p.of) ? byId(str(p.of)) : undefined; if (g && str(p.name)) groups.set(g.name, [...(groups.get(g.name) ?? []), str(p.name)]); }
+  const folded = new Set<string>();
+  for (const [g, members] of groups) if (foldGroup(tx, g, members, o.by, o.changes)) { folded.add(g.toLowerCase()); (o.after ? out.changed : out.saved).push(`${g} are ${members.join(" and ")}`); }
   for (const p of items("people")) {
     const name0 = str(p.name);
-    if (!name0) continue;
+    if (!name0 || (str(p.op) === "remove" && folded.has(name0.toLowerCase()))) continue;
     // A name corrected is the one person renamed everywhere, never a second person (owner, 29 Nov: "Evaani is her name, not Ivani").
     if (str(p.was) && renamePlaceholder(tx, str(p.was), name0, o.by, o.changes)) (o.after ? out.changed : out.saved).push(`${str(p.was)} is ${name0}`);
     if (str(p.op) === "remove") {
@@ -309,7 +322,7 @@ function savePass(db: Db, id: string, p: Pass, by: string): void {
   patchUpdateState(db, id, (now) => {
     const used = new Set((p.consumed ?? []).map((l) => l.key)), drop = new Set(p.held?.drop ?? []), chatIds = new Set((now.chat ?? []).map((c) => c.id));
     const unread = (now.unread ?? []).filter((l) => !used.has(l.key)), held = (now.held ?? []).filter((x) => !drop.has(x.id));
-    return { ...now, read: uniq([...(now.read ?? []), ...keysOf(p.read ?? [])]), chat: [...(now.chat ?? []), ...(p.chat ?? []).map(chatOf).filter((c) => !chatIds.has(c.id))],
+    return { ...now, read: markRead(now, uniq(keysOf(p.read ?? []))), chat: [...(now.chat ?? []), ...(p.chat ?? []).map(chatOf).filter((c) => !chatIds.has(c.id))],
       unread: [...unread, ...(p.unread ?? []).filter((l) => !unread.some((x) => x.key === l.key))], held: [...held, ...(p.held?.add ?? []).filter((x) => !held.some((y) => y.id === x.id))],
       ...(p.gaps ? { gaps: p.gaps } : {}), ...(p.musts ? { musts_open: uniq([...(now.musts_open ?? []).filter((m) => !p.musts!.resolved(m)), ...p.musts.add]) } : {}),
       ...(p.answered ? { answered_words: { ...now.answered_words, ...p.answered } } : {}) };
@@ -394,7 +407,7 @@ export async function runUpdate(deps: UpdateDeps, b: Record<string, unknown>, by
   const log = deps.change.log ?? ((l: string) => console.log(`[planner] update: ${l}`));
   const h = getHouse(db);
   const st: UpdateState = updateState(h);
-  const read = new Set(st.read ?? []);
+  const read = readKeys(st);
   const given = linesOf(b);
   // Lines a failed read kept come first, then the new ones; a line read before is skipped, by its key or its words (the
   // Butler may send one message as an update and again as a chat line).
@@ -474,6 +487,8 @@ export async function runUpdate(deps: UpdateDeps, b: Record<string, unknown>, by
     const out = saveRead(tx, { people: only("people"), profiles: only("profiles"), stays: quotedItems(j.stays, family, "stays") }, [...family, ...released],
       { after, by, changes: ch, household, today });
     const home = applyHousehold(tx, j, { by, changes: ch, lines: release, household, after, first: !after, saidOf: (q) => saidFor(release, q), today });
+    // The household tidied after every update: no placeholder beside its people, no one twice, nothing of someone removed.
+    tidyHome(tx, by, ch);
     syncAges(tx, household);
     return { ...out, home, covered: tidyReaderRows(tx, by, ch, (quote) => saidFor(release, quote)) };
   });
@@ -762,7 +777,13 @@ export async function runFeedback(deps: UpdateDeps, b: Record<string, unknown>, 
   };
   const changed: string[] = [], changes: ChangeText[] = [], replanned: { date: string; slot: string }[] = [], confirm: string[] = [];
   const swapped: Swapped[] = [];
-  const prefs: string[] = [];
+  // What is no change of a planned meal goes to the update read, started now and read beside the meals' changes (round 12:
+  // the two reads at once): a preference, and a swap said as how that meal always is (`way`).
+  const prefs = items.filter((x) => !isMealChange(x) && x.kind !== "replan" && (x.kind === "preference" || (x.kind === "swap" && x.way === true)))
+    .map((x) => str(x.words) || words);
+  const moreRun = prefs.length || !items.length
+    ? (deps.update ?? ((x, y, z) => runUpdate(deps, x, y, z)))({ updates: (prefs.length ? prefs : [words]).map((w) => ({ topic: "plan", ...(who ? { who } : {}), words: w })), ...(b.chat !== undefined ? { chat: b.chat } : {}) }, by, headers)
+    : null;
   const styles: ProfileChange[] = [];
   const simpler: { date: string; slot: string }[] = [];
   // Every word of it kept (A9: "not too oily" was in no row): each item as said, beside what its own route keeps (a rating, a
@@ -788,7 +809,7 @@ export async function runFeedback(deps: UpdateDeps, b: Record<string, unknown>, 
   for (const x of items) {
     const date = str(x.date), slot = str(x.slot), dish = str(x.dish), said = str(x.words) || words;
     if (isMealChange(x) || x.kind === "replan") continue;
-    if (x.kind === "preference") { prefs.push(said); continue; }
+    if (x.kind === "preference") continue;
     if (x.kind === "style") {
       const c = styleChange({ ...x, words: said }, slots);
       if (c && !styles.some((y) => sameStep(y, c))) styles.push(c);
@@ -823,7 +844,6 @@ export async function runFeedback(deps: UpdateDeps, b: Record<string, unknown>, 
     const into = swapDishes(x.to);
     // A plate said as the meal's way ("just do chapati with dal and a sabji, keep it consistent with the rest of the week"; the
     // feedback read's `way`) is also how that meal is plated: read as the meal's plate (A1). A swap of one day is not.
-    if (x.way === true) prefs.push(said);
     const res = into.length
       ? await post("/api/slot-days", { date, slot: day.slot, dishes: swapPlate(deps.db, day, dish, into, houseCuisines(deps.db), said) })
       : await post("/api/slot-days/feedback", { date, slot: day.slot, dish, answer: "swap", ...(who ? { who } : {}), quote: said });
@@ -865,9 +885,7 @@ export async function runFeedback(deps: UpdateDeps, b: Record<string, unknown>, 
     if (now && plateKey(now) === t.was) confirm.push(`I couldn't change ${weekdayLong(t.date)} ${/^(Breakfast|Lunch|Dinner)$/.test(t.slot) ? t.slot.toLowerCase() : t.slot} yet. What would you like there instead?`);
   }
   patchUpdateState(deps.db, getHouse(deps.db).id, (now) => ({ ...now, feedback_rounds: (now.feedback_rounds ?? 0) + 1 }), by);
-  const more = prefs.length || !items.length
-    ? await (deps.update ?? ((x, y, z) => runUpdate(deps, x, y, z)))({ updates: (prefs.length ? prefs : [words]).map((w) => ({ topic: "plan", ...(who ? { who } : {}), words: w })), ...(b.chat !== undefined ? { chat: b.chat } : {}) }, by, headers)
-    : null;
+  const more = moreRun ? await moreRun : null;
   // Every change of the message said as one (owner, 28 Nov: one block, never one per change).
   // Only what changed is said as changed (W1: "Updated the plan: Monday Lunch: Roti, Paneer bhurji", the same plate).
   const joined = joinChanges([...changes, ...(more?.change ? [more.change] : [])]);

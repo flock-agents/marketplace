@@ -55,9 +55,10 @@ export function shapeLacks(shape: PlateShape, plate: PlateDish[]): string | null
 
 /** How full a person's plate is, 0 to 10: the share of what their home's plate needs that it has (the learned plate's needs,
  *  else the closest of their cuisine's usual ways); neither known: null. */
-export function plateFullness(m: Pick<MealView, "meal" | "cuisines">, e: Pick<EaterView, "name" | "plate">, plates: PlateShape[]): Measure {
+export function plateFullness(m: Pick<MealView, "meal" | "cuisines" | "ways">, e: Pick<EaterView, "name" | "plate">, plates: PlateShape[]): Measure {
   const shape = shapeFor(plates, m.meal, e.name, e.plate);
-  const ways = shape ? [shape.needs] : cuisinePlates(m.meal, m.cuisines);
+  // The plate learned for them, else this meal's own plates or the usual ones of their cuisine, whichever it keeps best.
+  const ways = shape ? [shape.needs] : [...(m.ways ?? []), ...cuisinePlates(m.meal, m.cuisines)];
   if (!ways.length) return null;
   const lacking = (w: string[]) => w.filter((n) => !e.plate.some((d) => keeps(n, d)));
   const share = (w: string[]) => (w.length ? 1 - lacking(w).length / w.length : 1);

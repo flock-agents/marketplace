@@ -352,6 +352,14 @@ export function saveSlotDay(tx: Db, d: SlotDayInput, by: string, changes: Change
 }
 /** Remove slot-days with their dishes and ingredients: those dated `from`..`to`, all slots or one; `keepEdited` leaves the
  *  ones the family changed. Answers how many went. */
+/** How many weeks of planned days are kept: the plan learns from them; older ones go. */
+export const HISTORY_WEEKS = 26;
+/** The planned days older than HISTORY_WEEKS before today, removed with their dishes. Returns how many. */
+export function pruneHistory(tx: Db, today: string, changes: Change[]): number {
+  const d = new Date(`${today}T00:00:00`); d.setDate(d.getDate() - 7 * HISTORY_WEEKS - 1);
+  const before = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  return deleteSlotDays(tx, { from: "0000-01-01", to: before }, "app", changes);
+}
 export function deleteSlotDays(tx: Db, q: { from: string; to: string; slot?: string; keepEdited?: boolean }, by: string, changes: Change[]): number {
   const gone = listSlotDays(tx, q).filter((d) => !(q.keepEdited && d.edited));
   for (const d of gone) {

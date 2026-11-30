@@ -2,7 +2,7 @@
 // records one event each time it changes what a model read or what the plan would otherwise be; a rule that changed nothing
 // records nothing. Events go to the app's own data dir as JSON lines (never sent anywhere), one log line each, and the last
 // few stay in memory for tests. No behaviour depends on them.
-import { appendFileSync } from "node:fs";
+import { appendFileSync, existsSync, renameSync, statSync } from "node:fs";
 import { join } from "node:path";
 
 export type RuleEffect = "dropped" | "changed" | "split" | "merged" | "rescoped" | "added" | "renamed";
@@ -30,7 +30,7 @@ export function ruleImpact(e: Omit<RuleImpact, "at">): void {
   if (recent.length > KEPT) recent.shift();
   log(`[planner] rule-impact: ${e.rule} ${e.effect}: "${short(e.quote)}" ${short(e.before)} -> ${short(e.after)}`);
   if (!file) return;
-  try { appendFileSync(file, `${JSON.stringify(event)}\n`); } catch (err) { log(`[planner] rule-impact: not written (${(err as Error).message})`); }
+  appendRotated(file, `${JSON.stringify(event)}\n`, "rule-impact");
 }
 
 /** The events recorded since the last clear, oldest first (tests). */
@@ -41,5 +41,15 @@ export const clearRuleImpacts = (): void => { recent.length = 0; };
  *  a run's diagnosis. Never throws. */
 export function dataLog(name: string, event: Record<string, unknown>): void {
   if (!file) return;
-  try { appendFileSync(join(file, "..", `${name}.jsonl`), `${JSON.stringify({ at: new Date().toISOString(), ...event })}\n`); } catch (err) { log(`[planner] ${name}: not written (${(err as Error).message})`); }
+  appendRotated(join(file, "..", `${name}.jsonl`), `${JSON.stringify({ at: new Date().toISOString(), ...event })}\n`, name);
+}
+
+/** A data log's largest size: past it, the file becomes `<name>.1.jsonl` (the one before is dropped) and a new one starts. */
+export const LOG_MAX_BYTES = 1_000_000;
+/** One line added to a data log, rotated at LOG_MAX_BYTES keeping one previous file. Never throws. */
+export function appendRotated(path: string, line: string, name: string, max = LOG_MAX_BYTES): void {
+  try {
+    if (existsSync(path) && statSync(path).size + line.length > max) renameSync(path, path.replace(/\.jsonl$/, ".1.jsonl"));
+    appendFileSync(path, line);
+  } catch (err) { log(`[planner] ${name}: not written (${(err as Error).message})`); }
 }

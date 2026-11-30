@@ -7,7 +7,7 @@ import { describe, expect, it } from "bun:test";
 import { boot } from "./testkit";
 import type { ModelRequest, ModelResult } from "./model";
 import { listSlotDays } from "./slotStore";
-import { updateState } from "./updateState";
+import { readKeys, updateState } from "./updateState";
 import { getHouse } from "./family";
 import { loadRun2, loadRun2Plan, R2_HOUSEHOLD, R2_TODAY } from "./score/xOwnerFamilyRun2.fixture";
 
@@ -82,7 +82,7 @@ describe("the parents' visit is a stay, whatever path reads it", () => {
     await Promise.all([k.op("feedback", { who: "Yogesh", words: SATURDAY }), k.op("update", { updates: [{ topic: "visit", who: "Parents", words: VISIT, source: "chat" }] })]);
     const st = updateState(getHouse(k.kit.db));
     expect(st.held?.map((h) => h.ask)).toEqual([ASK]);
-    expect(st.read).toEqual(expect.arrayContaining(["u:parents my parents are coming next friday for like 10 days so from next friday onwards no eggs at all any meal youll need to swap out all the egg breakfasts",
+    expect([...readKeys(st)]).toEqual(expect.arrayContaining(["u:parents my parents are coming next friday for like 10 days so from next friday onwards no eggs at all any meal youll need to swap out all the egg breakfasts",
       "u:yogesh wednesday to saturday all fine otherwise"]));
     expect(st.feedback_rounds).toBe(1);
   });

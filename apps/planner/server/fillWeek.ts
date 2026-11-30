@@ -1100,7 +1100,8 @@ export function fillWeek(input: FillInput): FillResult {
     if (s.kind !== "addon" && hadOn(d.date, s.name).has(it.key)) return false;
     if (!o.next && hadOn(addDays(d.date, -1)).has(it.key)) return false;
     if (!o.repeat && usedDates.get(it.key)?.size) return false;
-    // Nor one had in the last few days before the week (W3: a re-plan of Monday next to last week's days).
+    // Nor one had in the last few days before the week (W3: a re-plan of Monday next to last week's days); further back the
+    // least recently had comes first (lastUsed).
     if (!o.repeat && s.kind !== "addon" && (pastDates.get(it.key) ?? []).some((p) => p >= addDays(d.date, -REPEAT_GAP))) return false;
     // An add-on's dish the family said how often of comes back the next day only when they have it every day or most days
     // (class 5: "milk every day" at her own dinner is there every day, whatever kind of meal it is).

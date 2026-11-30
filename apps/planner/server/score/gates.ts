@@ -1,7 +1,10 @@
 // The gates (design 07): checked before any score and never tuned away. A meal fails, overall 0, when an eater's critical need
 // is not met, when an eater is left without a full plate they can eat (by the plate learned for them: plates.ts), or when it
 // is too hard to make (Ease below the cut-off). Pure.
-import { shapeFor, shapeLacks } from "./plates";
+import { plateFullness, shapeFor, shapeLacks } from "./plates";
+
+/** Below this fullness (of 10) a plate is not full. */
+const HALF_FULL = 5;
 import type { PlateShape } from "./profile";
 import type { DishView, EaterView, GateResult, MealView } from "./types";
 
@@ -38,7 +41,13 @@ export function plateLacks(e: EaterView, staple: boolean, shape: PlateShape | nu
  *  them (`plates`: the household's). */
 export function fullPlateGate(m: MealView, plates: PlateShape[]): GateResult {
   const staple = needsStaple(m);
-  const short = m.eaters.flatMap((e) => { const lack = plateLacks(e, staple, shapeFor(plates, m.meal, e.name, e.plate)); return lack ? [{ name: e.name, lack }] : []; });
+  // The same measure as the plate_full factor (round 12: the factor said 0 while the gate said full): a plate keeping less than
+  // half of every way the home has this meal is not full.
+  const short = m.eaters.flatMap((e) => {
+    const shape = shapeFor(plates, m.meal, e.name, e.plate), f = shape ? null : plateFullness(m, e, plates);
+    const lack = plateLacks(e, staple, shape) ?? (f && f.value < HALF_FULL ? f.reason.replace(/^[^:]*: /, "") : null);
+    return lack ? [{ name: e.name, lack }] : [];
+  });
   return { gate: "full_plate", ok: !short.length, reason: short.length ? short.map((x) => `${x.name}: ${x.lack}`).join("; ") : "everyone has a full plate", who: short.map((x) => x.name) };
 }
 

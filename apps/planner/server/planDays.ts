@@ -10,6 +10,7 @@ import { isObject } from "./family";
 import type { EventAsk } from "./messages";
 import type { ModelCall, ModelResult } from "./model";
 import type { Guest, Rule, Slot, SlotDay } from "./slotStore";
+import { catalogKind } from "./kinds";
 
 const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
 const str = (v: unknown): string => (typeof v === "string" ? v.trim() : "");
@@ -259,6 +260,13 @@ export function replacedMeal(s: Pick<Slot, "kind" | "order" | "usual_people">, s
   return slots.find((m) => m.kind === "main" && m.order + INSTEAD_STEP === s.order) ?? null;
 }
 
+/** An add-on that is a person's own meal in place of the family's, every day: each of its plates one whole dish (a dosa, a
+ *  porridge), had usually or daily. One had now and then (curd rice when he's tired) leaves them at the family's meal. */
+export function ownMealInstead(b: Pick<Slot, "templates">): boolean {
+  const ts = b.templates ?? [];
+  return ts.length > 0 && ts.every((t) => t.parts.length === 1 && "kind" in t.parts[0] && !("from" in t.parts[0]) && catalogKind((t.parts[0] as { kind: string }).kind)?.part === "complete"
+    && (!t.share || t.share === "usually" || t.share === "daily"));
+}
 /** The meal a person's own add-on is made at home in place of, on the days the family eats that meal out or orders it in
  *  (owner, 29 Nov: "for Evaani we make a little bit at home on Sunday evening"): an add-on kept to days that are all its main
  *  meal's skip days. Its main meal, else null. */
@@ -320,6 +328,15 @@ export function buildDays(o: { weekStart: string; from: string; slots: Slot[]; p
           if (!p || o.changes.some((c) => c.effect === "away" && c.dates.includes(date) && c.people.some((x) => same(x, bp))
             && (!c.slots || c.slots.some((x) => same(x, b.name))))) continue;
           people = people.filter((x) => x !== p); why.push(`${p}: has ${b.name} on ${day}`);
+        }
+      }
+      // A person's own meal had every day in place of this one (Appa's ragi dosa or oats: one whole dish, most days) takes them
+      // off it: they are not at the family's breakfast too (round 12: Gowri Shankar scored at both).
+      if (s.kind === "main") for (const b of o.slots) {
+        if (b.active === false || b.kind !== "addon" || b.extras || !same(b.addon_of ?? "", s.name) || (b.days.length && !b.days.includes(day)) || !ownMealInstead(b)) continue;
+        for (const bp of b.usual_people) {
+          const p = people.find((x) => same(x, bp));
+          if (p) { people = people.filter((x) => x !== p); why.push(`${p}: has ${b.name}`); }
         }
       }
       for (const c of o.changes) {

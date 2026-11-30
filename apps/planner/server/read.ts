@@ -47,7 +47,7 @@ export function savedState(db: Db): Record<string, unknown> {
   try { state = h.setup_state ? JSON.parse(h.setup_state) : {}; } catch { state = {}; }
   const slots = listSlots(db);
   return compact({
-    people: db.select().from(people_t).all().filter((p) => p.active !== 0).map((p) => compact({ name: p.name, label: p.label, group: p.group, age: p.age,
+    people: db.select().from(people_t).all().filter((p) => p.active !== 0).map((p) => compact({ id: p.id, name: p.name, label: p.label, group: p.group, age: p.age,
       relationship: p.relationship, home: p.usually_home === 0 ? "visits" : "usually" })),
     profiles: listProfiles(db).map(({ said: _s, ...p }) => compact(p as Record<string, unknown>)),
     meals: slots.map((s) => compact({ name: s.name, kind: s.kind, addon_of: s.addon_of, usual_people: s.usual_people, days: s.days, skip_days: s.skip_days, extras: s.extras,
@@ -167,7 +167,11 @@ function plateDishes(x: Record<string, unknown>): { name: string; kind: string |
   return items(x.parts).filter((p) => !str(p.from)).flatMap((p) => {
     const k = str(p.kind) && !same(str(p.kind), OWN) ? catalogKind(str(p.kind)) : null;
     const sub = k && k.subs.length > 1 ? catalogSub(k.name, str(p.sub)) : null;
-    return strs(p.dishes).map(cap).filter((d) => !k || !categoryName(d)).map((d) => ({ name: d, kind: k?.name ?? null, sub }));
+    // A dish the catalog has is of its own kind (as templateIn: "bisi bele bath" read as a Khichdi is a Flavoured rice).
+    return strs(p.dishes).map(cap).filter((d) => !k || !categoryName(d)).map((d) => {
+      const m = matchDish(d);
+      return m?.by === "item" && k && !same(m.kind, k.name) ? { name: d, kind: catalogKind(m.kind)?.name ?? m.kind, sub: m.sub ?? null } : { name: d, kind: k?.name ?? null, sub };
+    });
   });
 }
 
@@ -218,13 +222,21 @@ export function seedHome(tx: Db, household: unknown, by: string, changes: Change
 }
 
 /** The meals the read adds, changes or removes. A new meal takes its place in the day (orderOf); a main meal is never removed. */
-function applyMeals(tx: Db, v: unknown, ctx: ApplyCtx, out: Applied): void {
+function applyMeals(tx: Db, v: unknown, ctx: ApplyCtx, out: Applied, carries: string[] = []): void {
   let addons = listSlots(tx, { all: true }).filter((s) => s.kind === "addon").length;
   for (const x of quotedItems(v, ctx.lines, "meal")) {
     const name = str(x.name), op = str(x.op), had = getSlot(tx, name);
     if (!name) continue;
     if (op === "remove") {
       if (!had || had.kind === "main") continue;
+      // A box said to carry the meal made at home ("agastya takes the same lunch we make at home") is that box as the meal, never
+      // gone (Shiva round 10: the school tiffin removed, Agastya counted at the home lunch).
+      const main = replacedMeal(had, listSlots(tx));
+      if (main && had.usual_people.length && had.usual_people.every((p) => carries.some((c) => same(c, p)))) {
+        upsertSlot(tx, { name: had.name, templates: [{ parts: [{ from: main.name }], share: null, said: null }] }, ctx.by, ctx.changes);
+        ruleImpact({ stage: "read", rule: "read.boxKept", quote: str(x.quote), before: "removed", after: `${main.name} as made`, effect: "changed" });
+        continue;
+      }
       upsertSlot(tx, { name: had.name, active: false }, ctx.by, ctx.changes);
       out.changed.push(`Removed ${had.name}.`);
       continue;
@@ -483,7 +495,7 @@ export function storeAsks(db: Db): NewAsk[] {
 export function applyHousehold(tx: Db, json: Record<string, unknown>, ctx: ApplyCtx): Applied {
   const out: Applied = { saved: [], changed: [], asks: [], unread: [], subscriptions: [], dayPlates: [], corrected: false };
   const contents = new Map<string, Contents>(items(json.contains).map((c) => [dishKey(str(c.dish)), { tags: strs(c.tags).map(tagOf), keeps: strs(c.keeps) }]));
-  applyMeals(tx, json.meals, ctx, out);
+  applyMeals(tx, json.meals, ctx, out, items(json.weekday_lunch).filter((w) => str(w.lunch) === "carries").map((w) => str(w.person)));
   applyPlates(tx, json.plates, contents, ctx, out);
   shapeOwnMeals(tx, ctx, out);
   applyDishes(tx, json.dishes, contents, ctx, out);

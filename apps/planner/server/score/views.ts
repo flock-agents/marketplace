@@ -6,11 +6,11 @@ import { addDays, weekdayOf } from "../dates";
 import { dishKey } from "../dishText";
 import { catalogItem, catalogKind, prepOf } from "../kinds";
 import { HOUSE, portionForAge, tagOf, type DietProfile } from "../profiles";
-import { DIET_FORBIDS } from "../db/constants";
+import { DIET_FORBIDS, FOOD_FAMILIES } from "../db/constants";
 import { dishHits, frequencyRange, isFastMeal, isPartialFast, placeOfDish, ruleBinds, ruleBreaks, weekSlots, type Week } from "../planChecks";
 import { fastFoods, fastKind, type PlanDay } from "../planDays";
-import { targetsOf } from "../targets";
-import type { Slot } from "../slotStore";
+import { resolveTargets, targetsOf } from "../targets";
+import type { Rule, Slot } from "../slotStore";
 import { keepsGoal, noteKeepsGoal, REGULARS, says } from "./factors";
 import { cappedFoods, FOOD_WEEK_DAYS, mainFoods } from "../mainFoods";
 import type { ScoreProfile } from "./profile";
@@ -80,7 +80,10 @@ function markLeftovers(units: Unit[], p: ScoreProfile): void {
   }
 }
 
-const plateOf = (u: Unit, e: string) => u.dishes.filter((x) => !x.view.notFor.some((p) => same(p, e)) && (!x.view.forPeople.length || x.view.forPeople.some((p) => same(p, e))));
+/** A person's plate at a meal: the common dishes they can eat and their own; someone at their own add-on only, not at the
+ *  family's meal (Appa's ragi dosa in place of the breakfast, planDays ownMealInstead), has only their own. */
+const plateOf = (u: Unit, e: string) => { const atMain = u.main.people.some((p) => same(p, e));
+  return u.dishes.filter((x) => !x.view.notFor.some((p) => same(p, e)) && (x.view.forPeople.length ? x.view.forPeople.some((p) => same(p, e)) : atMain)); };
 
 /** The hard rules a person keeps at a meal that the plate breaks, and a total fast held there. */
 function breaksOf(w: Week, u: Unit, e: string, plate: Unit["dishes"]): string[] {
@@ -92,11 +95,25 @@ function breaksOf(w: Week, u: Unit, e: string, plate: Unit["dishes"]): string[] 
 /** A person's soft rules that hold at the meal, and whether their plate keeps each (a swap with nothing to swap says nothing). */
 function shouldsOf(w: Week, u: Unit, e: string, plate: Unit["dishes"]): EaterView["shoulds"] {
   const slots = weekSlots(w);
+  // A food by its ingredients too (FOOD_FAMILIES: ragi flour is millet), for what is good for them.
+  const madeOf = (name: string, tag: string) => (catalogItem(name)?.item.ingredients ?? []).some((g) => (FOOD_FAMILIES[tag] ?? [tag]).includes(g.name.toLowerCase()));
+  const has = (ts: ReturnType<typeof targetsOf>) => plate.some((x) => ts.some((t) => dishHits(w, x.day.slot, x.view.name, t) || (t.type === "ingredient" && madeOf(x.view.name, t.tag))));
   const hits = (ts: ReturnType<typeof targetsOf>) => plate.some((x) => ts.some((t) => dishHits(w, x.day.slot, x.view.name, t)));
-  return w.rules.filter((r) => !r.hard && (!r.who || same(r.who, e)) && ruleBinds(r, u.main.date, u.slot, u.slot.name, slots, u.eaters)).flatMap((r) => {
+  // A person's own dish the family named for them (Appa's ragi dosa at his own breakfast) is never held against what they should
+  // have less of: the family chose it for them.
+  const ownSlot = (slot: string) => { const s = slots.find((x) => same(x.name, slot)); return !!s && s.kind !== "main" && s.usual_people.some((p) => same(p, e)); };
+  const hitsShared = (ts: ReturnType<typeof targetsOf>) => plate.some((x) => !ownSlot(x.day.slot) && ts.some((t) => dishHits(w, x.day.slot, x.view.name, t)));
+  const binds = (r: Rule) => (!r.who || same(r.who, e)) && ruleBinds(r, u.main.date, u.slot, u.slot.name, slots, u.eaters);
+  // A food to have less of, kept by a portion note on the dish that has it ("less rice": his smaller serving of rice).
+  // The note's foods as its words name them ("less rice": rice and every rice dish).
+  const noteFoods = (n: Rule) => [...targetsOf(n), ...(n.items ?? []).flatMap(resolveTargets)];
+  const portioned = (ts: ReturnType<typeof targetsOf>) => w.rules.some((n) => n.what === "note" && binds(n) && noteFoods(n).length
+    && plate.filter((x) => ts.some((t) => dishHits(w, x.day.slot, x.view.name, t))).every((x) => noteFoods(n).some((t) => dishHits(w, x.day.slot, x.view.name, t))));
+  return w.rules.filter((r) => !r.hard && binds(r)).flatMap((r) => {
     const ts = targetsOf(r);
-    if (r.what === "require") return ts.length ? [{ quote: r.quote, kept: hits(ts) }] : [];
-    if (r.what === "avoid") return ts.length ? [{ quote: r.quote, kept: !hits(ts) }] : [];
+    // A food good for them is kept by any meal of the day that has it (markShouldsNear).
+    if (r.what === "require") return ts.length ? [{ quote: r.quote, kept: has(ts), need: ts.map((t) => JSON.stringify(t)) }] : [];
+    if (r.what === "avoid") return ts.length ? [{ quote: r.quote, kept: !hitsShared(ts) || portioned(ts) }] : [];
     if (r.what === "swap") {
       if (!hits(ts)) return [];
       const noted = (x: Unit["dishes"][number]) => !!r.to && !!x.view.note && x.view.note.toLowerCase().includes(r.to.toLowerCase()) && x.view.note.includes(e);
@@ -234,9 +251,17 @@ export function mealViews(i: ViewInput): MealView[] {
     day.forEach((u, n) => windows.set(u, ws[n]));
   }
   const regulars = regularsOf(i, units, seen), capped = cappedFoods(weekSlots(i.w).flatMap((s) => s.templates ?? []));
-  return markFoods(i.w, markGoalsNear(markRelaxed(units.map((u): MealView => {
+  return markFoods(i.w, markShouldsNear(markGoalsNear(markRelaxed(units.map((u): MealView => {
     const since = sinceOf(seen, u);
     return { date: u.main.date, weekday: weekdayOf(u.main.date), slot: u.slot.name, meal: mealCategory(u.slot, i.kitchen.slots), eaters: u.eaters.map((e) => eaterOf(i, u, e, capped)),
-      dishes: u.dishes.map((x) => x.view), window: windows.get(u)!, sinceSame: since.same, sinceKind: since.kind, frequency: frequencyOf(i.w, seen, u), cuisines: i.cuisines, today: i.today, regulars: regulars.get(u) };
-  }))), i.past, capped);
+      dishes: u.dishes.map((x) => x.view), window: windows.get(u)!, sinceSame: since.same, sinceKind: since.kind, frequency: frequencyOf(i.w, seen, u), cuisines: i.cuisines, today: i.today, regulars: regulars.get(u),
+      ways: (u.slot.templates ?? []).map((t) => t.parts.flatMap((p) => ("kind" in p && p.kind && !("from" in p) ? [p.kind] : []))).filter((w) => w.length) };
+  })))), i.past, capped);
+}
+
+/** A food good for someone ("millets are good for him") kept at one of their meals that day or the two before is kept. */
+function markShouldsNear(views: MealView[]): MealView[] {
+  const keptOn = new Set(views.flatMap((v) => v.eaters.flatMap((e) => e.shoulds.filter((s) => s.need && s.kept).map((s) => `${v.date}|${e.name.toLowerCase()}|${s.quote}`))));
+  const near = (date: string, who: string, q: string) => [date, addDays(date, -1), addDays(date, -2)].some((d) => keptOn.has(`${d}|${who.toLowerCase()}|${q}`));
+  return views.map((v) => ({ ...v, eaters: v.eaters.map((e) => ({ ...e, shoulds: e.shoulds.map((s) => (s.need && !s.kept && near(v.date, e.name, s.quote) ? { ...s, kept: true } : s)) })) }));
 }

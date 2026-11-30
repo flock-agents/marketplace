@@ -28,7 +28,7 @@ export type EaterView = { name: string; plate: DishView[];
   /** Their critical needs the meal breaks (an allergy, a strict diet, a medical need, a fast), in words. */ breaks: string[];
   /** puree | mashed for a baby: their plate must have food that can be made so. */ portionForm: string | null;
   likes: string[]; dislikes: string[]; goals: string[];
-  /** Their soft rules that hold at this meal, and whether a dish on their plate keeps each. */ shoulds: { quote: string; kept: boolean }[];
+  /** Their soft rules that hold at this meal, and whether a dish on their plate keeps each. */ shoulds: { quote: string; kept: boolean; need?: string[] }[];
   /** They had a busy meal lately whose likes were relaxed: a liked dish now makes up for it. */ relaxedBefore: boolean;
   /** Their goals another meal that day or the day before keeps on their plate (a goal is the day's food, not every meal's). */ goalsNear?: string[];
   /** Their goals a standing note of theirs that holds at this meal keeps, whatever the plate (a portion practice: "Evani: add
@@ -43,6 +43,8 @@ export type MealView = { date: string; weekday: Weekday; slot: string; meal: Mea
   /** Days since the same dishes came at this meal, and since a dish of the same kind did; null: not within a week. */ sinceSame: number | null; sinceKind: number | null;
   /** The family's dishes with a said frequency on this plate, and how many times each comes in the 7 days to this one. */ frequency: { dish: string; had: number; max: number }[];
   /** The house's cuisines; empty: not known. */ cuisines: string[];
+  /** This meal's own plates as the family has them (its templates' kinds), the full plate's measure before the cuisine's usual
+   *  one (round 12: a chapati-dal dinner measured against a south lunch's rice, rice curry and sabzi). */ ways?: string[][];
   /** The main foods of its dishes (mainFoods) had at another meal that day or the day before: potato twice in a day. */ foodRepeats?: string[];
   /** Its protein foods the week keeps to a few days (mainFoods cappedFoods: egg, paneer) had on more of the 7 days to this one,
    *  and on how many. */ foodsOverWeek?: { food: string; days: number }[];

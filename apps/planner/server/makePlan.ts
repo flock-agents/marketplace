@@ -29,7 +29,7 @@ import { SEND_TO_LINE, sendTo } from "./recipients";
 import { changeMessage, planMessage, planQuestion, weekLink, type ChangeText, type CheckAsk, type PlanText } from "./messages";
 import { cookVisits, homePeople, isObject, list, refuse, writeRoutes, type Db, type Emit } from "./family";
 import { STOP_CODES, stopSaid, type ModelCall, type ModelFailure, type ModelRequest, type ModelResult } from "./model";
-import { commit, deleteSlotDays, listLibrary, listRules, listSlotDays, listSlots, newDishesPerWeek, saveSlotDay, slotHistory, upsertLibrary, upsertSlot, type LibraryDish,
+import { commit, deleteSlotDays, HISTORY_WEEKS, listLibrary, listRules, listSlotDays, listSlots, newDishesPerWeek, pruneHistory, saveSlotDay, slotHistory, upsertLibrary, upsertSlot, type LibraryDish,
   type Rule, type Slot } from "./slotStore";
 import { buildDays, presentAt, replacedMeal, slotDayKey, lunchSaid, platformPeers, readEvents, readHousehold, withLunchSaid, type PlanDay, type Peers } from "./planDays";
 import { canonTag, factsOf, ingredientTags, readWithout, rowFacts, tagKnown, allergyNotes, forbidden, isDropped, mostlyOnion, notFor, plannable, ruleTags, slotFacts, softSwapNotes, swapNotes,
@@ -37,6 +37,7 @@ import { canonTag, factsOf, ingredientTags, readWithout, rowFacts, tagKnown, all
 import { fillWeek, withinPlate, type FillResult, type Visit } from "./fillWeek";
 import { keptToMeals, mealAside, standingLines } from "./notes";
 import { ruleImpact } from "./ruleImpact";
+import { scoreLines, scorePlan } from "./score/scorePlan";
 import { askKey as openAskKey, asksOf, closeAsks, markAsked, recordAsks } from "./updateState";
 import { checkMealShape, isLinkedPart, matchDish, singleWord } from "./kinds";
 import { isAllergyRule } from "./allergy";
@@ -266,6 +267,9 @@ async function planWeek(deps: MakePlanDeps & { log: (line: string) => void }, in
     return r;
   };
   const stopped = (r: Failure): MakePlanResult => done({ ok: false, reason: r.code, say: stopSaid(r.code) });
+  // The plan's history is what it learns from, kept HISTORY_WEEKS back; older days go (round 12: bounded history).
+  const old = commit(db, deps.emit, (tx, ch) => pruneHistory(tx, today, ch));
+  if (old) log(`history: ${old} slot-days older than ${HISTORY_WEEKS} weeks removed`);
   /** A model call that gives up (timeout) when the run's time, less `reserve`, is spent; it stays in `inflight` until it answers. */
   const model = async (req: ModelRequest, reserve: number): Promise<ModelResult> => {
     const left = end - reserve - clock();
@@ -295,10 +299,10 @@ async function planWeek(deps: MakePlanDeps & { log: (line: string) => void }, in
   if (!slots.length) return done({ ok: false, reason: "no_slots", say: "I don't know which meals you have at home yet. Tell me what a usual day's meals are, then I'll plan the week." });
   const weekEnd = addDays(weekStart, 6), lastDay = deps.range && deps.range.to < weekEnd ? deps.range.to : weekEnd;
   const from = [weekStart, today, deps.range?.from ?? weekStart].sort().at(-1)!;
-  const fresh = deps.peers?.household ? await deps.peers.household() : null;
+  // The household's facts and the calendar read together (round 12: independent calls run at once).
+  const [fresh, events] = await Promise.all([deps.peers?.household ? deps.peers.household() : null, deps.peers?.calendar ? deps.peers.calendar(from, lastDay) : null]);
   const household = withLunchSaid(readHousehold(fresh ?? deps.household), deps.sqlite ? lunchSaid(deps.sqlite) : []);
   log(`household: ${fresh ? "read fresh" : deps.household !== undefined ? "as sent" : "none"}; weekly ${household.weekly ? `${household.weekly.length} patterns` : "unknown"}`);
-  const events = deps.peers?.calendar ? await deps.peers.calendar(from, lastDay) : null;
   const read = await readEvents({ events, dated: household.dated, from, to: lastDay, people, slots: slots.map((s) => s.name), weekly: household.weekly, model: (req) => model(req, INGREDIENTS_RESERVE_MS), log });
   if (read.stop) return stopped(read.stop);
   const rules = listRules(db);
@@ -380,18 +384,20 @@ async function planWeek(deps: MakePlanDeps & { log: (line: string) => void }, in
     facts: new Map(), done: new Set(), newDishes: new Map() };
   // The guests' food rules, in their words, read once into the tags they forbid (code then checks them like a person's).
   const guestWords = uniq(days.filter((d) => !d.fixed).flatMap((d) => d.guests.flatMap((g) => g.rules ?? [])).map((x) => x.trim().toLowerCase()).filter(Boolean));
-  if (guestWords.length) {
-    const r = await model({ tier: "balanced", task: "plan", purpose: "meal plan: guests' food rules", system: GUESTS_SYSTEM, schema: GUESTS_SCHEMA, maxTokens: 800,
-      user: JSON.stringify({ tags, rules: guestWords }) }, INGREDIENTS_RESERVE_MS);
-    if (!r.ok) { log(`guests' rules read failed (${r.code}): not checked`); if (isStop(r.code)) return stopped(r); }
-    else {
+  // Started now, read beside what the library's dishes contain (below).
+  const guestsRead = guestWords.length ? model({ tier: "balanced", task: "plan", purpose: "meal plan: guests' food rules", system: GUESTS_SYSTEM, schema: GUESTS_SCHEMA, maxTokens: 800,
+    user: JSON.stringify({ tags, rules: guestWords }) }, INGREDIENTS_RESERVE_MS) : null;
+  const takeGuests = (r: Awaited<NonNullable<typeof guestsRead>>): Failure | null => {
+    if (!r.ok) { log(`guests' rules read failed (${r.code}): not checked`); return isStop(r.code) ? r : null; }
+    {
       w.guestTags = new Map();
       const raw = isObject(r.json) && Array.isArray(r.json.rules) ? r.json.rules : [];
       for (const x of raw) if (isObject(x) && typeof x.rule === "string" && guestWords.includes(x.rule.trim().toLowerCase()))
         w.guestTags.set(x.rule.trim().toLowerCase(), strs(x.never).map(canonTag).filter((t) => tags.includes(t)));
       log(`guests' rules: ${[...w.guestTags].map(([k, v]) => `${k} → ${v.join(", ") || "nothing"}`).join("; ")}`);
     }
-  }
+    return null;
+  };
 
   /** The tags a library dish is not known for (J1): of the plan's tags, those the checks would not know it for (tagKnown over its
    *  saved read and its catalog item's ingredients: a catalog item, or a staple named by its kind, is known by the catalog). Read
@@ -411,10 +417,12 @@ async function planWeek(deps: MakePlanDeps & { log: (line: string) => void }, in
       const g = [...a.tags].sort().join("|");
       groups.set(g, [...(groups.get(g) ?? []), a]);
     }
-    for (const group of groups.values()) for (let i = 0; i < group.length; i += CONTAINS_BATCH) {
-      const batch = group.slice(i, i + CONTAINS_BATCH), asked = batch[0].tags;
-      const r = await model({ tier: "balanced", task: "plan", purpose: "meal plan: what dishes contain", system: CONTAINS_SYSTEM, schema: CONTAINS_SCHEMA, maxTokens: 3000,
-        user: JSON.stringify({ dishes: batch.map((a) => a.row.name), tags: asked }) }, INGREDIENTS_RESERVE_MS);
+    // Every batch read at once (round 12), each answer taken as it comes.
+    const batches = [...groups.values()].flatMap((group) => Array.from({ length: Math.ceil(group.length / CONTAINS_BATCH) }, (_, j) => group.slice(j * CONTAINS_BATCH, (j + 1) * CONTAINS_BATCH)));
+    const answers = await Promise.all(batches.map((batch) => model({ tier: "balanced", task: "plan", purpose: "meal plan: what dishes contain", system: CONTAINS_SYSTEM, schema: CONTAINS_SCHEMA, maxTokens: 3000,
+      user: JSON.stringify({ dishes: batch.map((a) => a.row.name), tags: batch[0].tags }) }, INGREDIENTS_RESERVE_MS)));
+    for (const [bi, batch] of batches.entries()) {
+      const r = answers[bi], asked = batch[0].tags;
       if (!r.ok) { log(`contains read failed (${r.code}) for ${batch.map((a) => a.row.name).join(", ")}`); if (isStop(r.code)) return r; continue; }
       const byKey = new Map(isObject(r.json) ? Object.entries(r.json).map(([k, v]) => [dishKey(k), v] as const) : []);
       for (const { row } of batch) {
@@ -435,8 +443,10 @@ async function planWeek(deps: MakePlanDeps & { log: (line: string) => void }, in
   // unknown is planned and asked).
   const unread = library.filter((d) => !isDropped(d) && !d.disliked).map((row) => ({ row, tags: unknownTags(row) })).filter((a) => a.tags.length);
   if (unread.length) log(`contains: ${unread.length} library dishes not known for every tag: reading them first`);
-  const f1 = unread.length ? await readContains(unread) : null;
+  const [f1, g] = await Promise.all([unread.length ? readContains(unread) : null, guestsRead]);
+  const fg = g ? takeGuests(g) : null;
   if (f1) return stopped(f1);
+  if (fg) return stopped(fg);
 
   // 3. The week filled by code from the templates; the cook's visits kept to her limit where a template fits; what is not
   // known for someone's rule comes back in unknowns, asked in the one question.
@@ -676,6 +686,8 @@ async function planWeek(deps: MakePlanDeps & { log: (line: string) => void }, in
   /** Who a dish is said to be for: none when it is for everyone at that meal (a swap's item in the person's own box). */
   const saidFor = (d: PlanDay, name: string): string[] => { const f = forOf(d, name); return d.people.length && d.people.every((p) => f.some((x) => same(x, p))) ? [] : f; };
   if (only) {
+    const dates = toPlan.map((d) => d.date).sort();
+    if (dates.length) logScore(db, dates[0], dates[dates.length - 1], log);
     // A new dish that is a close variant of one of theirs at that meal (Rava uttapam beside their Uttapam) is not news.
     const theirs = (slot: string) => library.filter((r) => same(r.slot, slot) && !r.suggested && r.origin !== "planner_suggested").map((r) => r.name);
     const change: ChangeText = {
@@ -687,6 +699,7 @@ async function planWeek(deps: MakePlanDeps & { log: (line: string) => void }, in
       instructions: `Send message to the family word for word, as one message, then end your turn. ${SEND_TO_LINE}`,
       ...(unmet.length ? { unmet: uniq(unmet) } : {}), ...(asked.length ? { asked } : {}), ...(noIngredients.length ? { no_ingredients: noIngredients } : {}), ...(gaps.length ? { gaps } : {}) });
   }
+  logScore(db, from, lastDay, log);
   const closed = closeWeek(db, weekStart, deps.basePath, unmet, { holdIntro: deps.holdIntro });
   // A note said on the plates its item is on is never said again under All week, nor the profile's word for the need it keeps.
   const onItems = rules.filter((r) => countedItems(r).length > 0);
@@ -705,6 +718,10 @@ async function planWeek(deps: MakePlanDeps & { log: (line: string) => void }, in
     ...(unmet.length ? { unmet: uniq(unmet) } : {}), ...(asked.length ? { asked } : {}), ...(noIngredients.length ? { no_ingredients: noIngredients } : {}), ...(gaps.length ? { gaps } : {}) });
 }
 
+/** The plan's score, logged each time a plan is made (round 12), never in the way of the plan. */
+function logScore(db: Db, from: string, to: string, log: (l: string) => void): void {
+  try { for (const l of scoreLines(scorePlan(db, { from, to }))) log(l); } catch (e) { log(`score: not read (${String(e)})`); }
+}
 /** What a meal's line says of the people whose food differs there (notes.ts mealAside): their rules kept to that meal that
  *  hold that day, for someone eating it with others, named by the family's label for them, else their name. */
 export function asideOf(d: PlanDay, rules: Rule[], slots: Slot[], named: { name: string; label: string | null }[],

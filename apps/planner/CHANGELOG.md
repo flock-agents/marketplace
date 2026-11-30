@@ -1,5 +1,13 @@
 # Changelog
 
+## 4.5.0-exp.12
+
+- Experiment: a school box you mention is always planned, and the child is not counted at the home lunch. When you name the
+  people of a group ("my parents are Rajesh and Meera") they take its place, with its rules and visits; no one appears
+  twice and nothing is left of someone removed. A dish you swapped out is not suggested again. Someone with their own
+  breakfast every day is not counted at the family's. Plans are checked meal by meal and person by person before they go
+  out, against your own way of having each meal.
+
 ## 4.5.0-exp.11
 
 - Experiment: "next Friday for 10 days" starts on that Friday, always. A free breakfast day keeps to everyday dishes week
