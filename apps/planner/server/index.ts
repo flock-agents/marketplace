@@ -9,6 +9,7 @@ import { mountMealRoutes } from "./meals";
 import { mountRegularRoutes, moveRegulars } from "./regulars";
 import { migrateMeaning } from "./migrateMeaning";
 import { foldPlaceholders } from "./setup";
+import { migratePlates } from "./plates";
 import { commit } from "./slotStore";
 import { mountProductRoutes } from "./products";
 import { mountRecipeRoutes } from "./recipes";
@@ -48,6 +49,11 @@ if (kit.status.state === "ok") {
     const left = commit(kit.db, kit.emitChange, (tx, ch) => foldPlaceholders(tx, "app", ch));
     if (left.length) console.log(`[planner] ${left.join(", ")}: placeholders with no name, at no meal until named`);
   } catch (e) { console.warn("[planner] the placeholders with no name were not set aside", e); }
+  // 4.5 -> 4.6: a person's own meal, add-on or box becomes their plate rules on the home meal (plates.ts), once; silent.
+  try {
+    const m = commit(kit.db, kit.emitChange, (tx, ch) => migratePlates(tx, "app", ch));
+    if (m.slots) console.log(`[planner] plates: ${JSON.stringify(m)}`);
+  } catch (e) { console.warn("[planner] the own meals were not moved to plate rules", e); }
 }
 
 mountFamilyRoutes(flock.hono, kit.db, kit.emitChange, { appToken: flock.env.token ?? process.env.FLOCK_APP_TOKEN ?? null });

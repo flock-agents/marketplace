@@ -5,7 +5,7 @@
 import { describe, expect, it } from "bun:test";
 import { boot } from "./testkit";
 import { weekdayOf } from "./dates";
-import { listSlotDays } from "./slotStore";
+import { listRules, listSlotDays } from "./slotStore";
 import { loadYShivaFamily, yPlanModel, Y_FROM, Y_HOUSEHOLD, Y_TO, Y_TODAY } from "./yShivaFamily.fixture";
 
 async function planned() {
@@ -16,7 +16,7 @@ async function planned() {
   const week = listSlotDays(k.kit.db, { from: Y_FROM, to: Y_TO });
   const at = (date: string, slot: string) => week.find((d) => d.date === date && d.slot === slot);
   const dishes = (date: string, slot: string) => at(date, slot)?.dishes.map((x) => x.dish) ?? [];
-  return { message: r.message as string, week, at, dishes, dates: [...new Set(week.flatMap((d) => (d.date ? [d.date] : [])))].sort() };
+  return { k, message: r.message as string, week, at, dishes, dates: [...new Set(week.flatMap((d) => (d.date ? [d.date] : [])))].sort() };
 }
 
 describe("Shiva's run planned again: Lakshmi's mornings, appa's swap, Agastya's tiffin, his curd rice", () => {
@@ -27,7 +27,7 @@ describe("Shiva's run planned again: Lakshmi's mornings, appa's swap, Agastya's 
     const STAPLES = ["Rice", "Curd"];
     for (const date of p.dates.filter((d) => weekdayOf(d) !== "Sun")) {
       const breakfast = p.dishes(date, "Breakfast");
-      const lunch = [...p.dishes(date, "Lunch"), ...p.dishes(date, "Agastya's tiffin")].filter((x) => !STAPLES.includes(x) && !breakfast.includes(x));
+      const lunch = p.dishes(date, "Lunch").filter((x) => !STAPLES.includes(x) && !breakfast.includes(x));
       expect(new Set(lunch).size).toBeLessThanOrEqual(2);
     }
   });
@@ -35,15 +35,20 @@ describe("Shiva's run planned again: Lakshmi's mornings, appa's swap, Agastya's 
   it("no breakfast line says ragi dosa or oats in place of dosa: appa's own breakfast has one of them", async () => {
     const p = await planned();
     expect(p.message).not.toContain("in place of");
-    for (const date of p.dates.filter((d) => weekdayOf(d) !== "Thu")) expect(["Ragi dosa", "Oats"]).toContain(p.dishes(date, "appa's breakfast")[0]);
+    // 4.6: appa's own breakfast is his dish of the family's breakfast, marked for him.
+    const his = (date: string) => p.at(date, "Breakfast")?.dishes.filter((x) => x.for_people.includes("appa")).map((x) => x.dish) ?? [];
+    for (const date of p.dates.filter((d) => weekdayOf(d) !== "Thu")) expect(["Ragi dosa", "Oats"]).toContain(his(date)[0]);
   });
 
-  it("the tiffin is Agastya's lunch on school days: he is off the family lunch then, and its school note with him", async () => {
+  it("the tiffin is Agastya's lunch on school days: his packed plate of lunch, and its school note with him", async () => {
     const p = await planned();
+    // 4.6: a box is his plate of lunch, packed on school days, said on lunch's line as his box.
+    expect(listRules(p.k.kit.db).find((r) => r.what === "packed")).toMatchObject({ who: "Agastya", slots: ["Lunch"], words: "Agastya's tiffin" });
     for (const date of p.dates.filter((d) => !["Sat", "Sun"].includes(weekdayOf(d)))) {
-      expect(p.at(date, "Lunch")!.people).not.toContain("Agastya");
-      expect(p.dishes(date, "Agastya's tiffin").length).toBeGreaterThan(0);
+      expect(p.at(date, "Lunch")!.people).toContain("Agastya");
+      expect(p.dishes(date, "Lunch").length).toBeGreaterThan(0);
     }
+    expect(p.message).toContain("Agastya's tiffin:");
     expect(p.message).not.toContain("nut-free");
   });
 

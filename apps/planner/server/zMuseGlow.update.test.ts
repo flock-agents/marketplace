@@ -18,6 +18,7 @@ import { getHouse } from "./family";
 import { listRules, listSlots } from "./slotStore";
 import { asksOf, markAsked, type OpenAsk } from "./updateState";
 import { namedPeople } from "./setup";
+import { EXTRAS, platesOf } from "./plates";
 import type { ModelRequest, ModelResult } from "./model";
 import { readSystem } from "./readPrompt";
 
@@ -126,9 +127,12 @@ describe("B3: the waitlist's placeholders are the people named in the chat", () 
     await k.op("update", turn("Who eats at home on weekdays?", M2));
     const slots = listSlots(k.kit.db);
     expect(slots.flatMap((s) => s.usual_people)).not.toContain("kid");
-    const box = slots.find((s) => s.name === "Agasti's tiffin")!;
-    expect(box.usual_people).toEqual(["Agasti"]);
-    expect(box.templates![0].parts).toEqual([{ kind: "Paratha", words: "plain paratha", dish: "Plain paratha" }, { from: "Lunch", kind: "Sabzi" }]);
+    // 4.6: the box is his packed lunch plate, its plate of its own his own dish of lunch.
+    const rules = listRules(k.kit.db);
+    expect(rules.find((r) => r.what === "packed")).toMatchObject({ who: "Agasti", slots: ["Lunch"], words: "Agasti's tiffin" });
+    const own = rules.find((r) => r.what === "own" && r.words === "Agasti's tiffin")!;
+    expect(own.who).toBe("Agasti");
+    expect(platesOf(own)[0].parts).toEqual([{ kind: "Paratha", words: "plain paratha", dish: "Plain paratha" }, { from: "Lunch", kind: "Sabzi" }]);
   });
 });
 
@@ -142,7 +146,7 @@ describe("B3 through apply_setup (as the eval runs it): the one read names the p
     const r = await k.op("apply_setup", { household: HOUSEHOLD, transcript: [`Q: Who eats at home on weekdays?`, `A: ${M2}`, "Q: And the boxes?", `A: ${BREAKFAST_BOX} Agastya takes two rotis.`] });
     expect(r.ok).toBe(true);
     expect(people(k)).toEqual(["Agastya", "Ankita", "Shiva Shankar", "dad"]);
-    expect(listSlots(k.kit.db).map((s) => s.name)).toContain("Agastya's tiffin");
+    expect(listRules(k.kit.db).find((r) => r.what === "packed")).toMatchObject({ who: "Agastya", slots: ["Lunch"], words: "Agastya's tiffin" });
     expect(listSlots(k.kit.db).flatMap((s) => s.usual_people)).not.toContain("kid");
     expect(listRules(k.kit.db).find((x) => x.what === "note" && !x.source)).toMatchObject({ who: "Ankita", items: ["roti"], words: "two rotis" });
   });
@@ -261,11 +265,12 @@ describe("B7: a box that is the family's meal is no box; its extras are saved", 
     await k.op("update", turn("What goes in the boxes?", BREAKFAST_BOX));
     const slots = listSlots(k.kit.db);
     expect(slots.filter((s) => s.kind === "custom")).toEqual([]);
-    const box = slots.find((s) => s.kind === "addon" && s.addon_of === "Breakfast" && s.usual_people.includes("Agastya"))!;
-    expect(box.extras).toBe(true);
-    const saved = JSON.stringify([box.templates, k.rows("library").filter((d) => d.slot === box.name).map((d) => d.name)]).toLowerCase();
+    // 4.6: his own dish of breakfast, extras beside the family's plate.
+    const box = listRules(k.kit.db).find((r) => r.what === "own" && r.who === "Agastya")!;
+    expect(box).toMatchObject({ slots: ["Breakfast"], to: EXTRAS, words: "Agastya's breakfast box" });
+    const saved = JSON.stringify([platesOf(box), k.rows("library").filter((d) => d.slot === box.words).map((d) => d.name)]).toLowerCase();
     expect(saved).toContain("fruit");
     expect(saved).toContain("almond");
-    expect(box.templates?.some((t) => t.parts.some((p: any) => p.from))).toBe(false);
+    expect(platesOf(box).some((t) => t.parts.some((p: any) => p.from))).toBe(false);
   });
 });

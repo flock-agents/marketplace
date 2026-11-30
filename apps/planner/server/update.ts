@@ -26,6 +26,7 @@ import { getHouse, houseView, isObject, list, refuse, writeRoutes, type Db, type
 import { READ_MAX_TOKENS, type ModelCall, type ModelRequest, type ModelResult, type ModelTask } from "./model";
 import { containsRead, daysOf, householdOf as householdFacts, placePerson, plainWords, renamePlaceholder, ruleSaid, transcriptLines, WHO_ASK, withNamed, withPlannerPeople } from "./setup";
 import { foldGroup, tidyHome } from "./tidyHome";
+import { migratePlates, packedOn, restorePlates } from "./plates";
 import { applyHousehold, categoryName, dayWordsIn, personIn, quoted, quotedItems, recentOf, savedState, seedHome, storeAsks } from "./read";
 import { READ_SCHEMA, readSystem } from "./readPrompt";
 import { done, firstPlanFrom, readSnapshot, setupStatus, FIRST_PLAN_DAYS, mergeWho, type Missing } from "./setupStatus";
@@ -400,10 +401,17 @@ function confirmOut(db: Db, o: { during: boolean; held: Held[]; dropped?: string
   return uniq(out.map((a) => a.text));
 }
 
+/** An update, its person's own meals and boxes plate rules again however it ends (plates.ts). */
 export async function runUpdate(deps: UpdateDeps, b: Record<string, unknown>, by: string, headers: Record<string, string>): Promise<UpdateAnswer> {
+  try { return await updateOnce(deps, b, by, headers); } finally { commit(deps.db, deps.emit, (tx, ch) => migratePlates(tx, by, ch)); }
+}
+async function updateOnce(deps: UpdateDeps, b: Record<string, unknown>, by: string, headers: Record<string, string>): Promise<UpdateAnswer> {
   const { db } = deps;
   const today = todayStr(deps.now());
   const log = deps.change.log ?? ((l: string) => console.log(`[planner] update: ${l}`));
+  // The family's words name a person's own meal or box as a meal ("Kabir's tiffin"): the read sees them so, and its changes
+  // are plate rules again when it is saved (plates.ts).
+  commit(db, deps.emit, (tx, ch) => restorePlates(tx, by, ch));
   const h = getHouse(db);
   const st: UpdateState = updateState(h);
   const read = readKeys(st);
@@ -488,6 +496,7 @@ export async function runUpdate(deps: UpdateDeps, b: Record<string, unknown>, by
     const home = applyHousehold(tx, j, { by, changes: ch, lines: release, household, after, first: !after, saidOf: (q) => saidFor(release, q), today });
     // The household tidied after every update: no placeholder beside its people, no one twice, nothing of someone removed.
     tidyHome(tx, by, ch);
+    migratePlates(tx, by, ch);
     syncAges(tx, household);
     return { ...out, home, covered: tidyReaderRows(tx, by, ch, (quote) => saidFor(release, quote)) };
   });
@@ -572,15 +581,10 @@ export function invariantGaps(db: Db, today: string): { date: string; slot: stri
     const missing = st.who.filter((p) => !d.people.some((x) => same(x, p)) && !excused(p, d.date!, d.slot));
     if (missing.length) out.push({ date: d.date!, slot: d.slot, why: `${missing.join(", ")} staying, not at it` });
   }
-  for (const box of slots.filter((s) => s.kind === "custom" && s.usual_people.length && s.days.length)) {
-    const home = replacedMeal(box, slots);
-    if (!home) continue;
-    for (const d of days.filter((x) => same(x.slot, home.name) && box.days.includes(weekdayOf(x.date!)))) {
-      const hasBox = listSlotDays(db, { from: d.date!, to: d.date! }).some((x) => same(x.slot, box.name));
-      const atHome = box.usual_people.filter((p) => d.people.some((x) => same(x, p)) && !excused(p, d.date!, box.name));
-      if (!hasBox && atHome.length) out.push({ date: d.date!, slot: d.slot, why: `${atHome.join(", ")} counted at ${home.name} on a box day` }, { date: d.date!, slot: box.name, why: "its box day" });
-    }
-  }
+  // A packed plate's person is at its home meal on its days (their plate is packed from it), unless an exception says not.
+  const rules = listRules(db);
+  for (const d of days.filter((x) => main(x.slot))) for (const p of packedOn(rules, d.date!, d.slot))
+    if (!d.people.some((x) => same(x, p.who)) && !excused(p.who, d.date!, d.slot)) out.push({ date: d.date!, slot: d.slot, why: `${p.who}'s ${p.name} day, not at ${d.slot}` });
   return out.filter((x, i) => out.findIndex((y) => y.date === x.date && same(y.slot, x.slot)) === i);
 }
 
@@ -810,8 +814,12 @@ export function placedAsSaid(x: Record<string, unknown>, meals: { date: string; 
 }
 
 export async function runFeedback(deps: UpdateDeps, b: Record<string, unknown>, by: string, headers: Record<string, string>): Promise<UpdateAnswer> {
+  try { return await feedbackOnce(deps, b, by, headers); } finally { commit(deps.db, deps.emit, (tx, ch) => migratePlates(tx, by, ch)); }
+}
+async function feedbackOnce(deps: UpdateDeps, b: Record<string, unknown>, by: string, headers: Record<string, string>): Promise<UpdateAnswer> {
   const words = str(b.words) || refuse("words is required: what the family said about the plan, in their words");
   const who = str(b.who) || null, today = todayStr(deps.now());
+  commit(deps.db, deps.emit, (tx, ch) => restorePlates(tx, by, ch));
   const meals = listSlotDays(deps.db, { from: addDays(today, -2), to: addDays(today, 13) }).filter((d) => d.dishes.length)
     .map((d) => ({ date: d.date!, day: weekdayLong(d.date!), meal: d.slot, dishes: d.dishes.map((x) => x.dish) }));
   const task = taskOf(deps.db, await householdOf(deps), today);
@@ -836,6 +844,7 @@ export async function runFeedback(deps: UpdateDeps, b: Record<string, unknown>, 
     ? (deps.update ?? ((x, y, z) => runUpdate(deps, x, y, z)))({ updates: (prefs.length ? prefs : [words]).map((w) => ({ topic: "plan", ...(who ? { who } : {}), words: w })), ...(b.chat !== undefined ? { chat: b.chat } : {}) }, by, headers)
     : null;
   const more = moreRun ? await moreRun : null;
+  if (more) commit(deps.db, deps.emit, (tx, ch) => restorePlates(tx, by, ch));
 
   const styles: ProfileChange[] = [];
   const simpler: { date: string; slot: string }[] = [];

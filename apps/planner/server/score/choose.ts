@@ -12,7 +12,7 @@ import type { ScoreContext } from "./context";
 import { scoreMeal } from "./mealScore";
 import type { DishView, MealScore, MealView } from "./types";
 import { dishView, foodOf, roleOfKind } from "./views";
-import { dayWindows, earlyBox, mealCategory, mealMinutes, windowBase } from "./window";
+import { boxLeavesEarly, dayWindows, mealCategory, mealMinutes, windowBase } from "./window";
 
 /** How many of the variety's first templates are scored. */
 export const CANDIDATES = 3;
@@ -42,7 +42,7 @@ export function prospect(o: ChooserInput, c: TemplateChoice, t: MealTemplate): M
   const dishes = templateDishes(o.w, c.slot, t);
   const meals = [...c.day.map((x) => ({ slot: x.slot, dishes: templateDishes(o.w, x.slot, x.template) })), { slot: c.slot, dishes }];
   const ws = dayWindows(meals.map((x) => ({ base: windowBase(o.ctx.kitchen, c.date, x.slot), prep: mealMinutes(x.dishes, o.ctx.profile.cook_times),
-    earlyBox: mealCategory(x.slot, slots) === "tiffin" && earlyBox(o.ctx.kitchen.weekly, day, peopleAt(x.slot)) })));
+    earlyBox: boxLeavesEarly(o.ctx.kitchen, c.date, x.slot, peopleAt(x.slot)) })));
   const eaters = peopleAt(c.slot).map((name) => ({ name, plate: dishes, breaks: [], shoulds: [], relaxedBefore: false, ...foodOf(o.ctx, name) }));
   return { date: c.date, weekday: day, slot: c.slot.name, meal: mealCategory(c.slot, slots), eaters, dishes, window: ws[ws.length - 1],
     sinceSame: null, sinceKind: null, frequency: [], cuisines: o.ctx.cuisines, today: o.today };

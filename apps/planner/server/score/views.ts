@@ -15,7 +15,7 @@ import { keepsGoal, noteKeepsGoal, REGULARS, says } from "./factors";
 import { cappedFoods, foodDays, mainFoods } from "../mainFoods";
 import type { ScoreProfile } from "./profile";
 import type { DishView, EaterView, MealView, Role } from "./types";
-import { dayWindows, earlyBox, mealCategory, mealMinutes, windowBase, type Kitchen } from "./window";
+import { boxLeavesEarly, dayWindows, mealCategory, mealMinutes, windowBase, type Kitchen } from "./window";
 
 /** A dish as planned: its stored fields. */
 export type PlannedDish = { name: string; new: boolean; not_for: string[]; for_people: string[]; note?: string | null };
@@ -257,7 +257,7 @@ export function mealViews(i: ViewInput): MealView[] {
   for (const date of uniq(units.map((u) => u.main.date))) {
     const day = units.filter((u) => u.main.date === date);
     const ws = dayWindows(day.map((u) => ({ base: windowBase(i.kitchen, date, u.slot), prep: mealMinutes(u.dishes.map((x) => x.view), i.profile.cook_times),
-      earlyBox: mealCategory(u.slot, i.kitchen.slots) === "tiffin" && earlyBox(i.kitchen.weekly, weekdayOf(date), u.eaters) })));
+      earlyBox: boxLeavesEarly(i.kitchen, date, u.slot, u.eaters) })));
     day.forEach((u, n) => windows.set(u, ws[n]));
   }
   const regulars = regularsOf(i, units, seen), capped = cappedFoods(weekSlots(i.w).flatMap((s) => s.templates ?? []));

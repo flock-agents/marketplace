@@ -7,6 +7,7 @@ import { savePerson } from "./profiles";
 import { listExceptions, profileAt, saveExceptions, type Exception } from "./exceptions";
 import { invariantGaps } from "./update";
 import { DEFAULT_PROFILE } from "./score/profile";
+import { migratePlates } from "./plates";
 import type { ModelRequest, ModelResult } from "./model";
 
 const ok = (json: unknown): ModelResult => ({ ok: true, json, model: "fake" });
@@ -30,11 +31,13 @@ describe("an exception holds at its own meal, day and people only", () => {
     expect((await k.op("make_plan", { from: "2026-11-30", days: 7 })).ok).toBe(true);
     await k.op("update", { chat: [{ id: "m1", who: "Nisha", text: "no tiffin tomorrow, school's off" }] });
     expect(listExceptions(k.kit.db).map((e) => [e.kind, e.from, e.who])).toEqual([["box_off", "2026-12-01", ["Tara"]]]);
+    // 4.6 (plates.ts): her box is her packed plate of the lunch; she is at the lunch every day, packed on box days but that one.
+    const r = await k.op("make_plan", { from: "2026-11-30", days: 7 });
+    const lines = (day: string) => r.message.split(`*${day}*`)[1]?.split("\n*")[0] ?? "";
+    expect(lines("Tuesday")).not.toContain("Tara's lunch box:");
+    expect(lines("Wednesday")).toContain("Tara's lunch box:");
     const days = listSlotDays(k.kit.db, { from: "2026-11-30", to: "2026-12-06" });
-    expect(at(days, "2026-12-01", "Tara's lunch box")).toBeUndefined();
-    expect(at(days, "2026-12-01", "Lunch")!.people).toContain("Tara");
-    expect(at(days, "2026-12-02", "Tara's lunch box")).toBeDefined();
-    expect(at(days, "2026-12-02", "Lunch")!.people).not.toContain("Tara");
+    for (const d of days.filter((x) => x.slot === "Lunch")) expect(d.people).toContain("Tara");
     expect(invariantGaps(k.kit.db, "2026-11-30")).toEqual([]);
   });
   it("everyone eating out on Saturday dinner: only that dinner is not cooked", async () => {
@@ -107,7 +110,7 @@ describe("round 15 audit", () => {
   });
   it("an invariant re-plans a day once, never again: no loop on a day it cannot change", async () => {
     const k = await home();
-    commit(k.kit.db, k.kit.emitChange, (tx, ch) => saveSlotDay(tx, { date: "2026-12-02", slot: "Lunch", people: ["Arun", "Nisha", "Tara"], dishes: [{ dish: "Roti" }, { dish: "Dal" }] }, "app", ch));
+    commit(k.kit.db, k.kit.emitChange, (tx, ch) => { migratePlates(tx, "t", ch); saveSlotDay(tx, { date: "2026-12-02", slot: "Lunch", people: ["Arun", "Nisha"], dishes: [{ dish: "Roti" }, { dish: "Dal" }] }, "app", ch); });
     const { updateState } = await import("./updateState");
     const { getHouse } = await import("./family");
     await k.op("update", { chat: [{ id: "m1", who: "Arun", text: "ok" }] });

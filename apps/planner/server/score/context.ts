@@ -7,7 +7,7 @@ import type { Db } from "../family";
 import type { Weekly } from "../planDays";
 import { HOUSE, listProfiles, tagOf, type DietProfile } from "../profiles";
 import { foodOf } from "./views";
-import type { Slot } from "../slotStore";
+import { listRules, type Slot } from "../slotStore";
 import type { ScoreProfile } from "./profile";
 import { getScoreProfile } from "./profileStore";
 import { listExceptions, type Exception } from "../exceptions";
@@ -19,7 +19,7 @@ export type ScoreContext = { people: { name: string; age: number | null; group?:
 export function scoreContext(db: Db, o: { slots: Slot[]; cooks: KitchenCook[]; weekly: Weekly[] | null; cuisines: string[] }): ScoreContext {
   const ps = db.select({ name: people.name, age: people.age, group: people.group }).from(people).orderBy(asc(people.created_at)).all();
   return { people: ps.map((p) => ({ name: p.name, age: p.age ?? null, group: p.group ?? null })), profiles: listProfiles(db), profile: getScoreProfile(db), cuisines: o.cuisines,
-    kitchen: { cooks: o.cooks, weekly: o.weekly, slots: o.slots }, exceptions: listExceptions(db) };
+    kitchen: { cooks: o.cooks, weekly: o.weekly, slots: o.slots, packed: listRules(db).filter((r) => r.what === "packed") }, exceptions: listExceptions(db) };
 }
 
 /** Under this age a child is a young child (a child the family gave no age is one too): no bitter or very hot dish is suggested. */

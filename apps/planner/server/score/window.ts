@@ -5,14 +5,15 @@
 import { norm, type Prep } from "../kinds";
 import { weekdayOf, type Weekday } from "../dates";
 import type { Weekly } from "../planDays";
-import type { Slot } from "../slotStore";
+import type { Rule, Slot } from "../slotStore";
+import { packedOn } from "../plates";
 import { says } from "./factors";
 import type { CookTime } from "./profile";
 import type { DishView, Meal, PrepWindow } from "./types";
 
 /** A cook as the kitchen reads her (makePlan kitchenCooks): her visits and their meals (none: every meal), her days (none: every day). */
 export type KitchenCook = { name: string | null; visits: { at?: string; meals?: string[] }[]; days: Weekday[] };
-export type Kitchen = { cooks: KitchenCook[]; weekly: Weekly[] | null; slots: Slot[] };
+export type Kitchen = { cooks: KitchenCook[]; weekly: Weekly[] | null; slots: Slot[]; /** The family's packed plates (plates.ts packed rules). */ packed?: Rule[] };
 
 /** A cook's visit when its length is not said. */
 export const COOK_VISIT_MINUTES = 60;
@@ -84,6 +85,14 @@ export function earlyBox(weekly: Weekly[] | null, day: Weekday, people: string[]
   const out = (weekly ?? []).filter((w) => w.weekdays.includes(day) && people.some((p) => same(p, w.person)) && w.where !== "home");
   if (out.some((w) => w.from && w.from <= EARLY_LEAVE)) return true;
   return !out.some((w) => w.from) && WORKDAYS.includes(day);
+}
+
+/** Does a box leave early from this meal on this date: a box meal's people, or the people whose plate of it is packed then. */
+export function boxLeavesEarly(k: Kitchen, date: string, slot: Slot, people: string[]): boolean {
+  const day = weekdayOf(date);
+  if (mealCategory(slot, k.slots) === "tiffin") return earlyBox(k.weekly, day, people);
+  const packed = packedOn(k.packed ?? [], date, slot.name).map((x) => x.who);
+  return packed.length > 0 && earlyBox(k.weekly, day, packed);
 }
 
 /** One of a day's meals as the day is checked: its window base, its minutes to make, whether it is a box leaving early. */

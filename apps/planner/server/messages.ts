@@ -3,7 +3,7 @@
 // here reads the database, and nothing imported here is server-only, so the pages can use it too.
 import { APP_NAMES, type GroceryApp, SKIP_WORDS } from "./db/constants";
 import { addDays, clockText, dayLabel, weekdayLong, weekdayOf } from "./dates";
-import { dishKey, dishText, lastTimeText } from "./dishText";
+import { dishKey, dishText, forAll, lastTimeText } from "./dishText";
 import type { MealView } from "./meals";
 import type { Prep } from "./kinds";
 import { ruleImpact } from "./ruleImpact";
@@ -264,9 +264,16 @@ const specialsText = (m: Pick<PlanMeal, "specials">): string => (m.specials ?? [
 const offText = (m: Pick<PlanMeal, "off">): string => (m.off ? ` (${m.off})` : "");
 /** A meal's dishes as its line says them (or its skip), with its aside after them. */
 function mealText(m: Pick<PlanMeal, "skip" | "dishes" | "aside">): string {
-  if (m.skip) return SKIP_WORDS[m.skip as keyof typeof SKIP_WORDS] ?? "ordering in";
-  const dishes = m.dishes.map((x) => dishText({ name: x.name, portion_note: x.note, not_for: x.not_for, for_people: x.for_people })).join(", ") || "nothing planned";
-  return m.aside ? `${dishes} (${m.aside})` : dishes;
+  // A person's own dish is said after the meal's ("Dinner: Chapati, Palak dal. Kabir: curd rice"), and the meal's dishes are
+  // never said "not for" someone who has their own then (owner, round 15: one meal, one line).
+  const own = m.dishes.filter((x) => x.for_people?.length && !forAll(x.for_people));
+  const owners = new Set(own.flatMap((x) => x.for_people!.map((p) => p.toLowerCase())));
+  const ownText = [...new Set(own.map((x) => x.for_people!.join(", ")))].map((who) => `. ${who}: ${own.filter((x) => x.for_people!.join(", ") === who)
+    .map((x) => dishText({ name: x.name, portion_note: x.note }).replace(/^./, (c) => c.toLowerCase())).join(", ")}`).join("");
+  const shared = m.dishes.filter((x) => !own.includes(x)).map((x) => dishText({ name: x.name, portion_note: x.note, not_for: (x.not_for ?? []).filter((p) => !owners.has(p.toLowerCase())) }));
+  const head = m.skip ? SKIP_WORDS[m.skip as keyof typeof SKIP_WORDS] ?? "ordering in" : shared.join(", ") || (own.length ? "" : "nothing planned");
+  const body = `${head}${m.aside ? ` (${m.aside})` : ""}`;
+  return own.length ? `${body}${ownText}`.replace(/^\. /, "") : body;
 }
 /** What make_plan's message is made of: each day planned (`label`: "Monday"), its slot-days with their dishes (who a dish is
  *  not for, its note); the family's standing notes (said once); what could not be kept; the new dishes; the one question

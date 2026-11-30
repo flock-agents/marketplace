@@ -2,7 +2,8 @@
 // Fake model only; the families' own words where they matter, and other household shapes.
 import { describe, expect, it } from "bun:test";
 import { boot } from "./testkit";
-import { commit, listSlotDays, listSlots, saveSlotDay, upsertSlot } from "./slotStore";
+import { commit, listRules, listSlotDays, listSlots, saveSlotDay, upsertSlot } from "./slotStore";
+import { migratePlates } from "./plates";
 import { savePerson, saveStay } from "./profiles";
 import { invariantGaps } from "./update";
 import { repairPlan } from "./repair";
@@ -26,15 +27,17 @@ describe("H2: a child who carries the home lunch to school has her box", () => {
       upsertSlot(tx, { name: "Lunch", kind: "main", order: 30 }, "t", ch);
     });
     await k.op("update", { chat: [{ id: "m1", who: "Arun", text: "tara's at school but her lunch is packed from home" }] });
-    const box = listSlots(k.kit.db).find((s) => s.name === "Tara's lunch box");
-    expect(box?.days).toEqual(["Mon", "Tue", "Wed", "Thu", "Fri"]);
-    expect(box?.templates?.[0].parts).toEqual([{ from: "Lunch" }]);
+    // 4.6 (plates.ts): her packed plate of the lunch on weekdays, a plate rule; no meal of its own.
+    const box = listRules(k.kit.db).find((r) => r.what === "packed" && r.who === "Tara");
+    expect([box?.words, box?.slots, box?.days]).toEqual(["Tara's lunch box", ["Lunch"], ["Mon", "Tue", "Wed", "Thu", "Fri"]]);
+    expect(listSlots(k.kit.db).filter((s) => s.kind !== "main")).toEqual([]);
   });
   it("an adult who carries the home lunch to work keeps being counted at it: no box", async () => {
     const k = await boot({ model: reading(() => ({ weekday_lunch: [{ person: "Arun", lunch: "carries", quote: "I carry my lunch to office" }] })), now: NOW });
     commit(k.kit.db, k.kit.emitChange, (tx, ch) => { savePerson(tx, { name: "Arun", group: "adult" }, "t", ch); upsertSlot(tx, { name: "Lunch", kind: "main", order: 30 }, "t", ch); });
     await k.op("update", { chat: [{ id: "m1", who: "Arun", text: "I carry my lunch to office" }] });
     expect(listSlots(k.kit.db).filter((s) => s.kind === "custom")).toEqual([]);
+    expect(listRules(k.kit.db).filter((r) => r.what === "packed")).toEqual([]);
   });
 });
 
@@ -48,22 +51,23 @@ describe("invariants: the plan against what is expected of each day", () => {
       upsertSlot(tx, { name: "Lunch", kind: "main", order: 30 }, "t", ch);
       upsertSlot(tx, { name: "Dinner", kind: "main", order: 50 }, "t", ch);
       upsertSlot(tx, { name: "Tara's lunch box", kind: "custom", order: 35, usual_people: ["Tara"], days: ["Mon", "Tue", "Wed", "Thu", "Fri"], templates: [{ parts: [{ from: "Lunch" }] }] }, "t", ch);
+      migratePlates(tx, "t", ch);
       saveStay(tx, { who: ["Mohan", "Leela"], from: "2026-12-04", to: "2026-12-06", meals: null }, "t", ch);
     });
     return k;
   }
-  it("H1: a stay's visitors at none of that day's meals is a gap; a missing box with no exception is a gap", async () => {
+  it("H1: a stay's visitors at none of that day's meals is a gap; a packed plate's person not at its meal on its day, with no exception, is a gap", async () => {
     const k = await home();
     commit(k.kit.db, k.kit.emitChange, (tx, ch) => {
       saveSlotDay(tx, { date: "2026-12-04", slot: "Dinner", people: ["Arun", "Nisha", "Tara"], dishes: [{ dish: "Roti" }, { dish: "Dal" }] }, "app", ch);
-      saveSlotDay(tx, { date: "2026-12-03", slot: "Lunch", people: ["Arun", "Nisha", "Tara"], dishes: [{ dish: "Roti" }, { dish: "Dal" }] }, "app", ch);
+      saveSlotDay(tx, { date: "2026-12-03", slot: "Lunch", people: ["Arun", "Nisha"], dishes: [{ dish: "Roti" }, { dish: "Dal" }] }, "app", ch);
     });
-    expect(invariantGaps(k.kit.db, "2026-11-30").map((g) => `${g.date} ${g.slot}`)).toEqual(["2026-12-04 Dinner", "2026-12-03 Lunch", "2026-12-03 Tara's lunch box"]);
+    expect(invariantGaps(k.kit.db, "2026-11-30").map((g) => `${g.date} ${g.slot}`)).toEqual(["2026-12-04 Dinner", "2026-12-03 Lunch"]);
   });
-  it("exceptions pass: a school holiday the family set (Tara at home lunch, no box), the parents out for one dinner", async () => {
+  it("exceptions pass: a day the family set (no box: Tara at home lunch, or not at it), the parents out for one dinner", async () => {
     const k = await home();
     commit(k.kit.db, k.kit.emitChange, (tx, ch) => {
-      saveSlotDay(tx, { date: "2026-12-03", slot: "Lunch", people: ["Arun", "Nisha", "Tara"], edited: true, dishes: [{ dish: "Roti" }, { dish: "Dal" }] }, "app", ch);
+      saveSlotDay(tx, { date: "2026-12-03", slot: "Lunch", people: ["Arun", "Nisha"], edited: true, dishes: [{ dish: "Roti" }, { dish: "Dal" }] }, "app", ch);
       saveSlotDay(tx, { date: "2026-12-05", slot: "Dinner", people: ["Arun", "Nisha", "Tara"], edited: true, dishes: [{ dish: "Roti" }, { dish: "Dal" }] }, "app", ch);
     });
     expect(invariantGaps(k.kit.db, "2026-11-30")).toEqual([]);

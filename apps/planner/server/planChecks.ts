@@ -126,7 +126,8 @@ export function ruleBinds(r: Rule, date: string, slot: Slot | undefined, slotNam
 export const presentIn = (w: Pick<Week, "days">, d: PlanDay): string[] => presentAt(w.days.find((x) => x.date === d.date && same(x.slot, d.slot)) ?? d);
 /** Every tag the family's rules name, and the base ones: what a new dish is read for. */
 export function ruleTags(rules: Rule[]): string[] {
-  return uniq([...BASE_TAGS, ...rules.flatMap((r) => [...forbidden(r), ...(r.items ?? []).map(canonTag), ...(r.to ? [canonTag(r.to)] : []),
+  // A plate rule's items are its plates and its `to` how it sits at the meal: never a food.
+  return uniq([...BASE_TAGS, ...rules.filter((r) => r.what !== "own" && r.what !== "packed").flatMap((r) => [...forbidden(r), ...(r.items ?? []).map(canonTag), ...(r.to ? [canonTag(r.to)] : []),
     ...(r.what === "fasting" && fastKind(r) === "food" ? fastFoods(r).map(canonTag) : [])])]).filter(Boolean);
 }
 

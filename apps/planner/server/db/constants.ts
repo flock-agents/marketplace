@@ -28,7 +28,7 @@ export const LIBRARY_ORIGINS = ["setup_named", "family_added", "planner_suggeste
 export type LibraryOrigin = (typeof LIBRARY_ORIGINS)[number];
 /** What a rule is. Hard: always kept (veg, egg, no_eggs, avoid, only, swap, require, fasting, cap); a soft one has a
  *  frequency; note is words only, not checked. */
-export const RULE_WHATS = ["veg", "egg", "no_eggs", "avoid", "only", "swap", "require", "fasting", "cap", "note"] as const;
+export const RULE_WHATS = ["veg", "egg", "no_eggs", "avoid", "only", "swap", "require", "fasting", "cap", "note", "own", "packed"] as const;
 export type RuleWhat = (typeof RULE_WHATS)[number];
 /** How often a library dish or a soft rule comes: usually (4–5 a week), sometimes (2–3), rarely (at most 1), fortnightly
  *  (once every two weeks), monthly (once a month), or "<n>/week". daily (a dish only): the family said to have it every day

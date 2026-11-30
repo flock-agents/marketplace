@@ -44,14 +44,16 @@ describe("Shiva's household: Saturday to Monday", () => {
   });
   it("Appa's dinner has his phulkas", async () => {
     const { k } = await plan();
-    const his = listSlotDays(k.kit.db, { from: "2026-12-05", to: "2026-12-07" }).filter((d) => d.slot === "Gowri Shankar's dinner" && !d.skip);
+    // 4.6: his own dinner is his dishes of the family's dinner, marked for him.
+    const his = listSlotDays(k.kit.db, { from: "2026-12-05", to: "2026-12-07" }).filter((d) => d.slot === "Dinner" && !d.skip)
+      .map((d) => d.dishes.filter((x) => x.for_people.includes("Gowri Shankar")).map((x) => x.dish)).filter((x) => x.length);
     expect(his.length).toBeGreaterThan(0);
-    for (const d of his) expect(d.dishes.map((x) => x.dish)).toContain("Phulka");
+    for (const d of his) expect(d).toContain("Phulka");
   });
   it("Monday's breakfast, with the tiffin leaving early and the cook's hour, weighs Ease more than Sunday's", async () => {
     const { score } = await plan();
     const mon = at(score.meals, "2026-12-07", "Breakfast"), sun = at(score.meals, "2026-12-06", "Breakfast");
-    expect(mon.reasons).toContain("busy: Lakshmi's visit at 07:30, 3 meals in one go, a box leaves early");
+    expect(mon.reasons).toContain("busy: Lakshmi's visit at 07:30, 2 meals in one go, a box leaves early");
     expect(mon.weights.ease).toBeGreaterThan(sun.weights.ease);
     expect(mon.weights.people).toBeLessThan(sun.weights.people);
     expect(sun.reasons.some((r) => r.startsWith("busy"))).toBe(false);

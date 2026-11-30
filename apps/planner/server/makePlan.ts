@@ -33,10 +33,12 @@ import { commit, deleteSlotDays, HISTORY_WEEKS, listLibrary, listRules, listSlot
   type Rule, type Slot } from "./slotStore";
 import { buildDays, presentAt, replacedMeal, slotDayKey, lunchSaid, platformPeers, readEvents, readHousehold, withLunchSaid, type PlanDay, type Peers } from "./planDays";
 import { canonTag, factsOf, ingredientTags, readWithout, rowFacts, tagKnown, allergyNotes, forbidden, isDropped, mostlyOnion, notFor, plannable, ruleTags, slotFacts, softSwapNotes, swapNotes,
-  ruleBinds, vouched, weekSlots, withParents, placeOfDish, ruleBreaks, type Week } from "./planChecks";
+  ruleBinds, vouched, weekSlots, withParents, placeOfDish, ruleBreaks, swapsAt, type Week } from "./planChecks";
 import { fillWeek, withinPlate, type FillResult, type Visit } from "./fillWeek";
-import { attendanceOf, guestsOf, listExceptions, profileAt, skipOf } from "./exceptions";
+import { attendanceOf, guestsOf, holdsOn, listExceptions, profileAt, skipOf } from "./exceptions";
 import { needsAsking, pendingAsk, repairPlan, type Candidate } from "./repair";
+import { isOwnSlot, migratePlates, ownSlots, packedOn } from "./plates";
+import { ownMealInstead } from "./planDays";
 import { scoreMeals } from "./score/filled";
 import { waysOfSlot } from "./score/views";
 import { mealCategory } from "./score/window";
@@ -276,6 +278,9 @@ async function planWeek(deps: MakePlanDeps & { log: (line: string) => void }, in
   };
   const stopped = (r: Failure): MakePlanResult => done({ ok: false, reason: r.code, say: stopSaid(r.code) });
   // The plan's history is what it learns from, kept HISTORY_WEEKS back; older days go (round 12: bounded history).
+  // The 4.5 slots of a person's own dish or packed plate become plate rules (plates.ts), once; silent, logged.
+  const moved = commit(db, deps.emit, (tx, ch) => migratePlates(tx, "app", ch));
+  if (moved.slots) log(`plates: ${moved.slots} meals of one person's own made plate rules (${moved.ownRules} own, ${moved.packedRules} packed; ${moved.movedDays} days, ${moved.movedDishes} dishes moved)`);
   const old = commit(db, deps.emit, (tx, ch) => pruneHistory(tx, today, ch));
   if (old) log(`history: ${old} slot-days older than ${HISTORY_WEEKS} weeks removed`);
   /** A model call that gives up (timeout) when the run's time, less `reserve`, is spent; it stays in `inflight` until it answers. */
@@ -314,7 +319,13 @@ async function planWeek(deps: MakePlanDeps & { log: (line: string) => void }, in
   const read = await readEvents({ events, dated: household.dated, from, to: lastDay, people, slots: slots.map((s) => s.name), weekly: household.weekly, model: (req) => model(req, INGREDIENTS_RESERVE_MS), log });
   if (read.stop) return stopped(read.stop);
   const rules = listRules(db);
-  const only = deps.only ? new Set(deps.only.map((x) => slotDayKey(x.date, x.slot))) : undefined;
+  // Each person's own dish of a home meal (plates.ts): planned as their own meal of it, in memory only, then folded into the
+  // meal's dishes for them. Never a meal of its own.
+  const own = ownSlots(rules, slots);
+  slots.push(...own);
+  const ownHome = (s: Slot) => (s.kind === "addon" ? s.addon_of : replacedMeal(s, slots)?.name) ?? "";
+  const only = deps.only ? new Set(deps.only.flatMap((x) => [slotDayKey(x.date, x.slot), ...own.filter((o) => same(ownHome(o), x.slot) || same(o.name, x.slot)).map((o) => slotDayKey(x.date, o.name)),
+    ...own.filter((o) => same(o.name, x.slot)).map((o) => slotDayKey(x.date, ownHome(o)))])) : undefined;
   const saved = listSlotDays(db, { from: weekStart, to: weekEnd });
   // A stay puts its visitors at the table on its dates (design: stays); their own rules then hold there by themselves.
   const stayJoins: Attendance[] = listStays(db).map((x) => ({ effect: "joins" as const, people: x.who, dates: stayDates(x).filter((d) => d >= from && d <= lastDay),
@@ -327,6 +338,12 @@ async function planWeek(deps: MakePlanDeps & { log: (line: string) => void }, in
   const days = buildDays({ weekStart, from, slots, people, rules, household, changes: [...read.changes, ...stayJoins, ...excepted], saved, only, to: lastDay, replanEdited: deps.keepEdited === false,
     skipAt: (date, slot) => skipOf(exceptions, date, slot), guestsAt: (date, slot) => guestsOf(exceptions, date, slot) });
   for (const d of days) { const not = deps.without?.get(slotDayKey(d.date, d.slot)); if (not?.length && !d.fixed) d.not = not; }
+  // A planned day's own dishes, saved on the home meal for their person, are that own meal's day for the week's counts.
+  for (const o of own) for (const m of days.filter((x) => x.fixed && same(x.slot, ownHome(o)))) {
+    const had = saved.find((x) => x.date === m.date && same(x.slot, m.slot))?.dishes.filter((x) => x.for_people.some((p) => o.usual_people.some((u) => same(u, p)))) ?? [];
+    if (had.length && !days.some((x) => x.date === m.date && same(x.slot, o.name)))
+      days.push({ date: m.date, slot: o.name, people: o.usual_people, guests: [], occasion: null, new_dishes_allowed: null, skip: null, edited: false, fixed: true, why: [], fasting: [], dishes: had.map((x) => x.dish), note: null });
+  }
   const toPlan = days.filter((d) => !d.fixed && !d.skip);
   // A change's slot-day that no one eats now (a fast takes its one person off an add-on: X2) goes, never kept as planned.
   const nobody = deps.only ? saved.filter((x) => only!.has(slotDayKey(x.date!, x.slot)) && !x.edited && x.status !== "confirmed" && !days.some((y) => y.date === x.date && same(y.slot, x.slot))) : [];
@@ -482,7 +499,11 @@ async function planWeek(deps: MakePlanDeps & { log: (line: string) => void }, in
   const placedAs = new Map<string, { new: boolean; not_for: string[]; note: string | null; for_people: string[] }>();
   const forOf = (d: PlanDay, name: string): string[] => placedAs.get(`${d.date}|${d.slot}|${dishKey(name)}`)?.for_people ?? [];
   /** Who a dish is not for: among its own people when it is only for some (a swap's item). */
-  const notForOf = (d: PlanDay, name: string): string[] => { const f = forOf(d, name); return notFor(w, f.length ? { ...d, people: f } : d, name); };
+  /** The people whose whole meal at a home meal is their own dish that day (plates.ts INSTEAD), by its slot-day key. */
+  const insteadAt = new Map<string, string[]>();
+  const notForOf = (d: PlanDay, name: string): string[] => { const f = forOf(d, name);
+    const own = f.length ? [] : (insteadAt.get(slotDayKey(d.date, d.slot)) ?? []);
+    return uniq([...notFor(w, f.length ? { ...d, people: f } : d, name), ...own]); };
   for (const d of toPlan) {
     const k = slotDayKey(d.date, d.slot), all = filled.plates.get(k) ?? [], slot = slots.find((x) => same(x.name, d.slot));
     // Never more on a plate than the meal's plates hold (fillWeek withinPlate): one dal means one dal, a small box.
@@ -616,8 +637,28 @@ async function planWeek(deps: MakePlanDeps & { log: (line: string) => void }, in
     for (const [k, v] of again.places) if (!filled.places.has(k)) filled.places.set(k, v);
     return plate.length ? { dishes: plate, why: "planned anew" } : null;
   };
-  const pending = repairPlan(toPlan.filter((d) => !d.fixed && !d.skip && d.dishes.length), {
+  const pending = repairPlan(toPlan.filter((d) => !d.fixed && !d.skip && d.dishes.length && !isOwnSlot(slots.find((x) => same(x.name, d.slot)) ?? { id: "" })), {
     score: () => scoreMeals({ w, days, toPlan, ctx: scoring, today, dishOf: dishOfNow }), bar: barAt, candidates: candidatesOf, apply: applyCandidate, anew: anewOf, log });
+  // One meal, one set of dishes (plates.ts): each own meal's dishes join its home meal's, for its person; one who has their
+  // whole meal so (their light dinner, their ragi dosa) is at that meal with it, the other dishes not theirs. The own days go.
+  for (const od of [...days].filter((x) => own.some((o) => same(o.name, x.slot)))) {
+    const o = own.find((x) => same(x.name, od.slot))!, home = ownHome(o);
+    const at = days.indexOf(od); days.splice(at, 1); const tp = toPlan.indexOf(od); if (tp >= 0) toPlan.splice(tp, 1);
+    if (od.fixed || !od.dishes.length) continue;
+    let main = days.find((x) => x.date === od.date && same(x.slot, home));
+    if (!main) { main = { ...od, slot: home }; days.push(main); toPlan.push(main); }
+    const instead = o.kind === "custom" || ownMealInstead(o);
+    for (const name of od.dishes) {
+      const k = `${main.date}|${main.slot}|${dishKey(name)}`, was = placedAs.get(`${od.date}|${od.slot}|${dishKey(name)}`);
+      if (main.dishes.some((x) => dishKey(x) === dishKey(name))) { const had = placedAs.get(k); if (had?.for_people.length) placedAs.set(k, { ...had, for_people: uniq([...had.for_people, ...od.people]) }); continue; }
+      main.dishes.push(name);
+      placedAs.set(k, { new: was?.new ?? false, not_for: [], note: was?.note ?? null, for_people: [...od.people] });
+      if (!filled.places.has(dishKey(name))) { const pl = placeOfDish(w, od.slot, name); if (pl.kind) filled.places.set(dishKey(name), pl); }
+    }
+    for (const p of od.people) if (!main.people.some((x) => same(x, p))) main.people.push(p);
+    if (instead) insteadAt.set(slotDayKey(main.date, main.slot), uniq([...(insteadAt.get(slotDayKey(main.date, main.slot)) ?? []), ...od.people]));
+    ruleImpact({ stage: "plan", rule: "plates.ownDish", quote: `${od.date} ${home}`, before: od.slot, after: od.dishes, effect: "merged" });
+  }
   /** The new dishes, by key: where first placed, its kind, and the family's item it stands in for. */
   const newDishes = new Map<string, { name: string; slot: string; like: string | null; kind: string; sub: string | null }>();
   for (const p of filled.placed) if (!newDishes.has(dishKey(p.dish))) newDishes.set(dishKey(p.dish), { name: p.dish, slot: p.slot, like: p.like, kind: p.kind, sub: p.sub });
@@ -765,7 +806,7 @@ async function planWeek(deps: MakePlanDeps & { log: (line: string) => void }, in
     for (const d of days.filter((x) => !x.fixed && !emptyAddon(x))) {
       const note = d.fasting.join("; ") || null;
       saveSlotDay(tx, { date: d.date, slot: d.slot, people: d.people, guests: d.guests, occasion: d.occasion, new_dishes_allowed: d.new_dishes_allowed,
-        skip: d.skip, status: "planned", edited: d.edited, note, dishes: d.skip ? [] : d.dishes.map((name) => ({ dish: name, new: placedAs.get(`${d.date}|${d.slot}|${dishKey(name)}`)?.new ?? false, not_for: notForOf(d, name),
+        skip: d.skip, status: "planned", edited: d.edited, note, dishes: (d.skip ? d.dishes.filter((name) => forOf(d, name).length > 0) : d.dishes).map((name) => ({ dish: name, new: placedAs.get(`${d.date}|${d.slot}|${dishKey(name)}`)?.new ?? false, not_for: notForOf(d, name),
           note: (dishNotes.get(`${d.date}|${d.slot}|${dishKey(name)}`) ?? []).join("; ") || null, for_people: forOf(d, name),
           ingredients: (got.get(`${d.date}|${d.slot}|${dishKey(name)}`) ?? []).map(({ item, amount, unit }) => ({ item, amount, unit })) })) }, by, ch);
     }
@@ -851,13 +892,21 @@ async function planWeek(deps: MakePlanDeps & { log: (line: string) => void }, in
   const homeMealOf = (d: PlanDay, date: string) => { const m = homeOf(d); return !!m && days.some((x) => x.date === date && same(x.slot, m.name) && !x.fixed && !emptyAddon(x) && !x.skip); };
   const specialsOf = (d: PlanDay) => d.skip ? [] : days.filter((x) => x.date === d.date && !x.fixed && !emptyAddon(x) && x.dishes.length && same(homeOf(x)?.name ?? "", d.slot))
     .map((x) => ({ who: x.people, dishes: x.skip ? [] : x.dishes }));
+  /** A packed plate on its days, said under its meal (plates.ts): the meal's dishes its person may eat and their own, with
+   *  their notes ("Kabir's tiffin: Rice, Sambar (no peanuts)"). */
+  const boxOff = (who: string, d: PlanDay) => exceptions.some((e) => e.kind === "box_off" && holdsOn(e, d.date, d.slot) && (!e.who?.length || e.who.some((p) => same(p, who))));
+  const packedMeals = (d: PlanDay) => d.skip ? [] : packedOn(rules, d.date, d.slot).filter((x) => d.people.some((p) => same(p, x.who)) && !boxOff(x.who, d)).map((x) => ({
+    slot: x.name, skip: null, note: null, aside: null, off: null, specials: [] as { who: string[]; dishes: string[] }[],
+    dishes: d.dishes.filter((n) => !notForOf(d, n).some((p) => same(p, x.who)) && (!forOf(d, n).length || forOf(d, n).some((p) => same(p, x.who)))
+      && !swapsAt(w, d, n).some((y) => same(y.who, x.who)))
+      .map((name) => ({ name, not_for: [] as string[], note: (dishNotes.get(`${d.date}|${d.slot}|${dishKey(name)}`) ?? []).filter((t) => t.includes(x.who) || !/ for /.test(t)).join("; ") || null, for_people: [] as string[] })) }));
   const onItems = rules.filter((r) => countedItems(r).length > 0);
   const standing = standingLines(rules.filter((r) => !onItems.includes(r)), named.map((p) => p.name), onItems);
   const text: PlanText = {
-    days: weekDates(weekStart).filter((d) => d >= from && d <= lastDay).map((date) => ({ date, label: weekdayLong(date), meals: days.filter((d) => d.date === date && !d.fixed && !emptyAddon(d) && !homeMealOf(d, date)).map((d) => ({
+    days: weekDates(weekStart).filter((d) => d >= from && d <= lastDay).map((date) => ({ date, label: weekdayLong(date), meals: days.filter((d) => d.date === date && !d.fixed && !emptyAddon(d) && !homeMealOf(d, date)).flatMap((d) => [{
       slot: d.slot, skip: d.skip, note: d.fasting.join("; ") || null, aside: aside(d), off: offOf(d, named), specials: specialsOf(d),
       dishes: d.dishes.map((name) => ({ name, not_for: notForOf(d, name), note: (dishNotes.get(`${d.date}|${d.slot}|${dishKey(name)}`) ?? []).join("; ") || null,
-        for_people: saidFor(d, name) })) })) })),
+        for_people: saidFor(d, name) })) }, ...packedMeals(d)]) })),
     // A meal planned all new because none of theirs is known is said once, in the question ("I've added some new ones"),
     // never dish by dish as well.
     standing, unmet: uniq(unmet), new_dishes: newNamed.filter((n) => !added.some((a) => same(a, n.slot))), question, link: weekLink(deps.basePath, weekStart),
@@ -885,7 +934,9 @@ export function asideOf(d: PlanDay, rules: Rule[], slots: Slot[], named: { name:
   const main = slot && slot.kind === "custom" && slot.usual_people.length === 1 ? replacedMeal(slot, slots) : null;
   const theirs = (r: Rule) => !!main && !!r.who && same(r.who, slot!.usual_people[0]);
   const binds = (r: Rule) => ruleBinds(r, d.date, slot, d.slot, slots, presentAt(d)) || (theirs(r) && ruleBinds(r, d.date, main!, main!.name, slots, presentAt(d)));
-  const held = rules.filter((r) => (keptToMeals(r) || countedItems(r).length > 0) && (withOthers(r.who) || theirs(r)) && binds(r) && onPlate(r));
+  // A meal eaten out or ordered in is said of no one but those who eat their own dish at home then.
+  const atHome = (r: Rule) => !d.skip || (!!r.who && d.dishes.some((n) => eats(n, r.who!)));
+  const held = rules.filter((r) => (keptToMeals(r) || countedItems(r).length > 0) && (withOthers(r.who) || theirs(r)) && binds(r) && onPlate(r) && atHome(r));
   const nameOf = (who: string) => { const p = named.find((x) => same(x.name, who)); const n = p?.label?.trim() || p?.name || who; return n.charAt(0).toUpperCase() + n.slice(1); };
   return mealAside(held, nameOf);
 }
