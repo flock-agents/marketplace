@@ -525,6 +525,12 @@ export function fillWeek(input: FillInput): FillResult {
     && !(shaped.find((s) => same(s.name, r.slot))?.templates ?? []).some((t) => t.parts.some((p) =>
       (isItemsPart(p) && p.items.some((i) => dishKey(i) === r.key)) || (isKindPart(p) && !!p.dish && dishKey(p.dish) === r.key)));
   const famRows = library.filter((r) => familyRow(r) && !swapOnlyRow(r));
+  /** Owner, round 17: a dish saved for one person is that person's dish. A row fills another meal's place only when its own meal
+   *  is one the family shares: never a row of a person's own meal (a meal of named people that is no main meal), nor of a meal
+   *  that no longer exists (an own meal whose rule went: its owner is unknown, so it is nobody's to share). By the slot's
+   *  people, never by the dish's kind or name. */
+  const sharedRow = (r: LibraryDish) => { const x = slotByKey.get(r.slot.toLowerCase()); return !!x && (x.kind === "main" || !x.usual_people.length); };
+  const usableAt = (r: LibraryDish, s: Pick<Slot, "name">) => same(r.slot, s.name) || sharedRow(r);
   /** The catalog items the family's own dishes are (never offered to them as new). */
   const familyCatalog = new Set(library.flatMap((r) => { const m = catalogNameOf(r); return m ? [norm(m)] : []; }));
   /** The diet tags the family's own dishes have (their meat, fish and eggs). */
@@ -631,8 +637,7 @@ export function fillWeek(input: FillInput): FillResult {
    *  another person's own meal), else the catalog's first. */
   const stapleOf = (s: Slot, kind: string): string => {
     // Class 6: one person's own meal (an add-on, or a meal of named people) keeps its dishes; the family's meal never takes them.
-    const personal = (slot: string) => { const x = slotByKey.get(slot.toLowerCase()); return !!x && x.kind !== "main" && x.usual_people.length > 0; };
-    const rows = famRows.filter((r) => sameKind(placeOf(r)?.kind, kind) && (same(r.slot, s.name) || !personal(r.slot)));
+    const rows = famRows.filter((r) => sameKind(placeOf(r)?.kind, kind) && usableAt(r, s));
     const hist = input.history.get(s.name.toLowerCase()) ?? [];
     const count = (k: string) => hist.filter((h) => h.dishes.some((x) => dishKey(x.dish) === k)).length;
     const here = rows.filter((r) => same(r.slot, s.name)).sort((a, b) => count(b.key) - count(a.key));
@@ -1403,7 +1408,7 @@ export function fillWeek(input: FillInput): FillResult {
         if (lim && !other) markLimit(ps.name, lim, d.date, limitUse);
         for (const who of excluded(d, atTable, name)) {
           if (plate.some((x) => x.part === part && x.key !== it.key && !excluded(d, [who], x.name).length)) continue;
-          const alts: Item[] = uniq([...famRows.filter((r) => sameKind(placeOf(r)?.kind, kind)).map((r) => r.name), ...(catalogKind(kind)?.items ?? []).map((i) => i.name)])
+          const alts: Item[] = uniq([...famRows.filter((r) => sameKind(placeOf(r)?.kind, kind) && usableAt(r, ps)).map((r) => r.name), ...(catalogKind(kind)?.items ?? []).map((i) => i.name)])
             .map((n, i) => ({ name: n, key: dishKey(n), kind, sub: null, family: true, idx: i }));
           const got = choose(s, d, plate, [{ items: alts, isNew: false, share: false, repeat: true, next: true, zero: true }], [who], true);
           if (got) put(s, d, plate, got.it, part, true);
@@ -1500,7 +1505,7 @@ export function fillWeek(input: FillInput): FillResult {
           family: true, idx: 0, ...(row ? { row } : {}) };
       } else {
         const sub = g.type === "sub" ? g.sub : null, seen = new Set<string>();
-        const fam: Item[] = famRows.filter((r) => sameKind(placeOf(r)?.kind, g.kind) && (!sub || sameKind(placeOf(r)?.sub, sub)) && !seen.has(r.key) && !!seen.add(r.key))
+        const fam: Item[] = famRows.filter((r) => sameKind(placeOf(r)?.kind, g.kind) && (!sub || sameKind(placeOf(r)?.sub, sub)) && usableAt(r, s) && !seen.has(r.key) && !!seen.add(r.key))
           .map((r, i) => ({ name: r.name, key: r.key, kind: g.kind, sub: placeOf(r)?.sub ?? null, family: true, idx: i, row: r }));
         it = choose(s, d, plate, stepsFor(fam, catalogPool(s, g.kind, sub, [], false)), [who], true)?.it ?? null;
       }

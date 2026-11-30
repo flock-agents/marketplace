@@ -2,6 +2,7 @@
 // plate (the common dishes they can eat and their own), what of it breaks their critical needs, their likes and shoulds; the
 // day's prep windows checked together; repeats and how often within the week. Reads only what it is given (the plan's Week,
 // the people's food, the kitchen); used by scorePlan and by make_plan after its fill.
+import { judgedOf, type AtomCache, type AtomContext } from "./atoms";
 import { addDays, weekdayOf } from "../dates";
 import { dishKey } from "../dishText";
 import { CATALOG, catalogDishId, catalogItem, catalogKind, prepOf } from "../kinds";
@@ -27,7 +28,8 @@ export type PlannedMeal = { day: PlanDay; dishes: PlannedDish[] };
 export type PastMeal = { date: string; slot: string; dishes: string[] };
 export type ViewInput = { w: Week; meals: PlannedMeal[]; past: PastMeal[]; people: { name: string; age: number | null }[]; profiles: DietProfile[];
   kitchen: Kitchen; profile: ScoreProfile; cuisines: string[]; today: string | null;
-  /** The cook's visits as the model estimated them (visitTime.ts), by visit key; one not there keeps its summed minutes. */ visits?: Map<string, VisitEstimate> };
+  /** The cook's visits as the model estimated them (visitTime.ts), by visit key; one not there keeps its summed minutes. */ visits?: Map<string, VisitEstimate>;
+  /** The model's atomic answers kept, and what their questions read beside the views (score/atoms.ts). */ atoms?: { cache: AtomCache; context: AtomContext } };
 /** A cooking session of a day as the model is asked to estimate it: its key, who cooks and their minutes, its meals and dishes,
  *  and its minutes summed dish by dish (the fallback). */
 export type Visit = { key: string; date: string; group: string; minutes: number; summed: number; reason: string; meals: { slot: string; dishes: DishView[] }[] };
@@ -308,12 +310,14 @@ export function mealViews(i: ViewInput): MealView[] {
   const { windows } = windowsOf(i, units);
   const repeats = dishRepeatsOf(i, units);
   const regulars = regularsOf(i, units, seen), capped = cappedFoods(weekSlots(i.w).flatMap((s) => s.templates ?? []));
-  return markFoods(i.w, markShouldsNear(markGoalsNear(markRelaxed(units.map((u): MealView => {
+  const views = markFoods(i.w, markShouldsNear(markGoalsNear(markRelaxed(units.map((u): MealView => {
     const since = sinceOf(seen, u);
     return { date: u.main.date, weekday: weekdayOf(u.main.date), slot: u.slot.name, meal: mealCategory(u.slot, i.kitchen.slots), eaters: u.eaters.map((e) => eaterOf(i, u, e, capped)),
       dishes: u.dishes.map((x) => x.view), window: windows.get(u)!, sinceSame: since.same, sinceKind: since.kind, frequency: frequencyOf(i.w, seen, u), cuisines: i.cuisines, today: i.today, regulars: regulars.get(u),
       dishRepeats: repeats.get(u), ways: waysOfSlot(u.slot, i.kitchen.slots) };
   })))), i.past, capped);
+  const atoms = i.atoms;
+  return atoms ? views.map((v) => ({ ...v, judged: judgedOf(v, views, atoms.context, atoms.cache) })) : views;
 }
 
 /** A meal's own ways of plating it, by its templates' kinds; a box that is another meal as made ("same as lunch") has that

@@ -3,6 +3,7 @@
 import type { Prep } from "../kinds";
 import type { DishWork } from "../blocks";
 import type { Weekday } from "../dates";
+import type { FactorId } from "./factors";
 
 /** The four scores of a meal; People is the lowest eater's Person score. */
 export const SCORES = ["household", "person", "variety", "ease"] as const;
@@ -56,7 +57,10 @@ export type MealView = { /** A template weighed before it is filled (score/choos
    *  them), and how many days ago one last came at such a meal (0: this one; null: not within a week). */ regulars?: { kind: string; since: number | null; every: number }[];
   /** Its dishes (mains, by catalog id) had at another meal that day (days 0) or on a day before (days back), the nearest. */
   dishRepeats?: { name: string; days: number }[];
-  /** The day the plan is made, when known: a dish needing the night before cannot be made for it. */ today: string | null };
+  /** The day the plan is made, when known: a dish needing the night before cannot be made for it. */ today: string | null;
+  /** The model's atomic answers for this meal (score/atoms.ts), standing in for the formulas of the factors they answer; `missed`:
+   *  the questions with no answer (their factors measured by the formula). */
+  judged?: { meal: Partial<Record<FactorId, Measure>>; person: Record<string, Partial<Record<FactorId, Measure>>>; missed: number } };
 
 /** A factor's measure: 0 to 10 with why, or null when it says nothing about this meal. */
 export type Measure = { value: number; reason: string } | null;

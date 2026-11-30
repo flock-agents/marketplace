@@ -139,8 +139,9 @@ const lineFor = (lines: Line[], quote: string): Line | undefined => {
 };
 const saidFor = (lines: Line[], quote: string): Said => {
   const line = lineFor(lines, quote);
-  return { quote: quote || line?.text || "", said_by: line?.source === "chat" ? line.who : null, said_at: new Date().toISOString(),
-    source: line?.source ?? "chat", confirmed: line?.confirmed ?? false };
+  const q = quote || line?.text || "";
+  return { quote: q, said_by: line?.source === "chat" ? line.who : null, said_at: new Date().toISOString(),
+    source: line?.source ?? "chat", confirmed: line?.confirmed ?? false, ...(line?.text && line.text.trim() !== q.trim() ? { line: line.text } : {}) };
 };
 const DIET_TEXT: Record<string, string> = { veg: "vegetarian", veg_egg: "vegetarian with eggs", non_veg: "eats meat and fish", jain: "Jain", satvik: "satvik", vegan: "vegan" };
 /** A profile's fields in plain words, for the Butler's `saved` / `changed` (never read back to the family). */
@@ -220,10 +221,21 @@ function saveStays(tx: Db, stays: Record<string, unknown>[], lines: Line[], out:
     const who = uniq(strs(s.who).filter((w) => !isHouseWord(w)).map((w) => personIn(tx, w, o.household)));
     if (!who.length) continue;
     if (!DATE.test(from) || !DATE.test(to) || to < from) { out.confirm.push(`When ${who.length > 1 || /s$/.test(who[0]) ? "are" : "is"} ${who.join(" and ")} coming, and until when?`); continue; }
-    saveStay(tx, { who, from, to, meals: strs(s.meals).length ? strs(s.meals) : null, said: saidFor(lines, str(s.quote)) }, o.by, o.changes);
+    // A start their words leave open between two weeks (the read's `sure: false`) is saved as the read took it and asked once
+    // (owner, round 17: nobody confirmed which Friday).
+    const st = isObject(s.starts) ? s.starts : null, unsure = !!st && st.sure === false && !!o.today;
+    saveStay(tx, { who, from, to, meals: strs(s.meals).length ? strs(s.meals) : null, said: { ...saidFor(lines, str(s.quote)), ...(unsure ? { confirmed: false } : {}) } }, o.by, o.changes);
     (o.after ? out.changed : out.saved).push(`${who.join(" and ")} at home ${dateText(from)}${to !== from ? ` to ${dateText(to)}` : ""}`);
+    if (unsure) { const other = saidDates({ ...s, starts: { ...st, week: st!.week === "following" ? "coming" : "following" } }, o.today!);
+      out.confirm.push(stayDateAsk(who, from, other.from)); }
   }
 }
+
+/** The one question for a stay whose start could be either of two days. */
+export const stayDateAsk = (who: string[], said: string, other: string): string => {
+  const [a, b] = [said, other].sort();
+  return `Just checking: ${who.length > 1 || /s$/.test(who[0]) ? "are" : "is"} ${who.join(" and ")} coming on ${weekdayLong(a)} ${dateText(a)} or ${weekdayLong(b)} ${dateText(b)}?`;
+};
 
 /** A rule that holds every time: no meal, day, date, occasion or person it waits for. */
 const always = (r: Rule) => !r.slots?.length && !r.days?.length && !r.from_date && !r.to_date && !r.occasion && !r.when_present?.length;
@@ -366,7 +378,15 @@ const before = (db: Db, today: string): Before => ({ stays: new Set(listStays(db
 /** After setup: the meals a pass changed, planned again: those a rule fails now, a new stay's days, a meal that lost or changed a
  *  way of being plated (one only added, "or chapati and aloo gobi", leaves the week as planned: owner, 28 Nov); never one the
  *  family edited or said was made. Nothing to plan: null. */
-async function replanChanged(deps: UpdateDeps, today: string, was: Before): Promise<Replanned | null> {
+/** A question for the planned meals a way said of named meals would change too (owner, round 17: a reply naming one meal
+ *  changes only that meal; the others made different are one question). */
+export function othersAsk(meals: { date: string; slot: string }[]): string | null {
+  if (!meals.length) return null;
+  const slots = uniq(meals.map((m) => m.slot)), days = uniq(meals.map((m) => weekdayLong(m.date)));
+  const and = (xs: string[]) => (xs.length <= 1 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`);
+  return `Should ${and(days)} ${slots.length === 1 ? slots[0].toLowerCase() : "meals"} be like this too?`;
+}
+async function replanChanged(deps: UpdateDeps, today: string, was: Before, named: { date: string; slot: string }[] = [], asks: string[] = []): Promise<Replanned | null> {
   const { db } = deps;
   const open = listSlotDays(db, { from: today }).filter((d) => !d.edited && d.status !== "confirmed");
   const newStays = listStays(db).filter((s) => !was.stays.has(s.id!));
@@ -385,7 +405,14 @@ async function replanChanged(deps: UpdateDeps, today: string, was: Before): Prom
   const fitsNow = (d: SlotDay) => holdsAny(d, slotsNow.find((s) => same(s.name, d.slot))?.templates ?? []);
   const fitsBefore = (d: SlotDay) => holdsAny(d, (was.plates.get(d.slot.toLowerCase()) ?? []).map((t) => JSON.parse(t) as MealTemplate));
   // A meal the change took its way from: it fit a way before and fits none now. One that fit none before is not this pass's.
-  const slotMeals = open.filter((d) => changedSlots.some((s) => same(s, d.slot)) && (!familyPlate(d).length || (!fitsNow(d) && fitsBefore(d))));
+  const offWay = open.filter((d) => changedSlots.some((s) => same(s, d.slot)) && (!familyPlate(d).length || (!fitsNow(d) && fitsBefore(d))));
+  // Words that named some meals change those only; the other planned meals the new way would change are one question.
+  const isNamed = (d: SlotDay) => named.some((n) => n.date === d.date && same(n.slot, d.slot));
+  const others = named.length ? offWay.filter((d) => familyPlate(d).length > 0 && !isNamed(d)) : [];
+  const slotMeals = offWay.filter((d) => !others.includes(d));
+  for (const d of others) ruleImpact({ stage: "update", rule: "update.namedOnly", quote: `${d.date} ${d.slot}`, before: "planned again", after: "asked", effect: "dropped" });
+  const ask = othersAsk(others.map((d) => ({ date: d.date!, slot: d.slot })));
+  if (ask) asks.push(ask);
   for (const d of open.filter((x) => changedSlots.some((s) => same(s, x.slot)) && !slotMeals.includes(x)))
     ruleImpact({ stage: "update", rule: "update.plateHolds", quote: `${d.date} ${d.slot}`, before: "planned again", after: "kept as it was", effect: "dropped" });
   // A meal that has plates only now (a school box first known after the plan, B2) is planned on the days already planned that it
@@ -594,7 +621,12 @@ async function updateOnce(deps: UpdateDeps, b: Record<string, unknown>, by: stri
     return !by;
   });
   if (dayPlates.length) answer = await withDayPlates(deps, answer, dayPlates, today, headers);
-  if (after) answer = replanned(answer, await replanChanged(deps, today, was));
+  if (after) {
+    const named = Array.isArray(b.named) ? b.named.filter(isObject).map((x) => ({ date: str(x.date), slot: str(x.slot) })).filter((x) => DATE.test(x.date) && !!x.slot) : [];
+    const asks: string[] = [];
+    answer = replanned(answer, await replanChanged(deps, today, was, named, asks));
+    if (asks.length) answer = { ...answer, confirm: uniq([...answer.confirm, ...asks]) };
+  }
   // A stay saved now is said as it is planned (R5: "I'll redo the week once they arrive" for a stay already planned): its days
   // the plan has are planned with them at the table, the rest come with the next weekly plan.
   if (after) for (const s of listStays(db).filter((x) => !was.stays.has(x.id!))) {
@@ -1130,7 +1162,8 @@ async function feedbackOnce(deps: UpdateDeps, b: Record<string, unknown>, by: st
   // Read and saved before the meals change (round 14, H1: a stay read beside a re-plan was saved after the days were planned,
   // so the visitors were at none of them): what it saves is what the changes plan with.
   const moreRun = prefs.length || !items.length
-    ? (deps.update ?? ((x, y, z) => runUpdate(deps, x, y, z)))({ updates: (prefs.length ? prefs : [words]).map((w) => ({ topic: "plan", ...(who ? { who } : {}), words: w })), ...(b.chat !== undefined ? { chat: b.chat } : {}) }, by, headers)
+    ? (deps.update ?? ((x, y, z) => runUpdate(deps, x, y, z)))({ updates: (prefs.length ? prefs : [words]).map((w) => ({ topic: "plan", ...(who ? { who } : {}), words: w })), ...(b.chat !== undefined ? { chat: b.chat } : {}),
+      ...(asked.length ? { named: asked.map((t) => ({ date: t.date, slot: t.slot })) } : {}) }, by, headers)
     : null;
   const more = moreRun ? await moreRun : null;
   if (more) commit(deps.db, deps.emit, (tx, ch) => restorePlates(tx, by, ch));

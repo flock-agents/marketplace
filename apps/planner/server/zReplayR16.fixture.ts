@@ -5,6 +5,7 @@ import { doublePlatesOf } from "./route/checks";
 import { addDays, weekdayLong } from "./dates";
 import type { Db } from "./family";
 import { changedMeals, loopsOf } from "./makePlan";
+import type { ModelCall } from "./model";
 import { catalogDishId, isBaseDish, matchDish } from "./kinds";
 import { doublePlates, plateOf, replayModel, sameDayRepeats, stepProblems, type LoggedRead } from "./replay.fixture";
 import { listLibrary, listSlotDays, type SlotDay, type SlotDish } from "./slotStore";
@@ -24,11 +25,12 @@ const familyDishes = (d: SlotDay) => d.dishes.filter((x) => !x.for_people.length
 const names = (xs: SlotDish[]) => xs.map((x) => x.dish);
 
 /** Replays a run: boots the planner on the fake model of its read log, then the script calls `step` for each family message. */
-export async function runReplay(o: { reads: LoggedRead[]; feedback: Record<string, unknown[]>; household: unknown; start: () => Date },
+export async function runReplay(o: { reads: LoggedRead[]; feedback: Record<string, unknown[]>; household: unknown; start: () => Date;
+  /** The run's own answers to some model calls, put in front of the fake (a judgement the run logged). */ wrap?: (m: ModelCall) => ModelCall },
   script: (r: { step: (name: string, kind: StepKind, when: () => Date, payload: object, opts?: StepOpts) => Promise<any>; shown: (date: string, slot: string) => string[] }) => Promise<void>) {
   let now = o.start;
   const f = replayModel(o.reads, o.feedback);
-  const k = await boot({ model: f.model, now: () => now(), household: async () => o.household });
+  const k = await boot({ model: o.wrap ? o.wrap(f.model) : f.model, now: () => now(), household: async () => o.household });
   const steps: ReplayStep[] = [];
   const errors: string[] = [];
   const step = async (name: string, kind: StepKind, when: () => Date, payload: object, opts: StepOpts = {}) => {

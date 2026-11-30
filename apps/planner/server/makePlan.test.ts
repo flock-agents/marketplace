@@ -100,14 +100,18 @@ const ownOf = (k: { at: (d: string, slot: string) => { dishes: { dish: string; f
   (k.at(d, slot)?.dishes ?? []).filter((x) => x.for_people.some((p) => p === who)).map((x) => x.dish);
 
 describe("make_plan: the week filled by code from the templates", () => {
-  it("no model call plans a meal: only the dishes' ingredients are asked, once for the week; every slot-day saved planned, with ingredients; the week by day in the message", async () => {
+  it("the model is asked to choose each meal (one call a meal of the week); the dishes' ingredients are asked once for the week; every slot-day saved planned, with ingredients; the week by day in the message", async () => {
     const k = await home();
     const f = fakeModel();
     const lines: string[] = [];
     const r = await k.plan(f.model, { log: (l) => lines.push(l) });
     if (!r.ok) throw new Error(r.say);
     // (and, once per dish, how it is made: blocks.ts; the cook's sessions estimated: visitTime.ts)
-    expect(f.calls.map((c) => c.req.purpose).filter((p) => p !== "meal plan: cooking time per visit")).toEqual(["meal plan: how dishes are made", "meal plan: the dishes' ingredients"]);
+    // Round 17: the model chooses each meal's dishes (one call per meal of the week, here unanswered: the fill's plates stand)
+    // and scores them atomically; beside those, as before.
+    const judged = (p: string) => p === "meal plan: choose dishes" || p.startsWith("meal plan: score ");
+    expect(f.calls.map((c) => c.req.purpose).filter((p) => p === "meal plan: choose dishes")).toHaveLength(3);
+    expect(f.calls.map((c) => c.req.purpose).filter((p) => p !== "meal plan: cooking time per visit" && !judged(p!))).toEqual(["meal plan: how dishes are made", "meal plan: the dishes' ingredients"]);
     expect(f.days().every((c) => c.req.tier === "balanced" && c.req.system === INGREDIENT_SYSTEM)).toBe(true);
     expect(k.week()).toHaveLength(21);
     for (const d of k.week()) {
@@ -556,7 +560,7 @@ describe("make_plan: allergies (owner 25 Nov)", () => {
     const r = await k.plan(f.model);
     if (!r.ok) throw new Error(r.say);
     expect(f.calls.some((c) => c.req.purpose === "meal plan: what dishes contain, carefully (allergies)")).toBe(false);
-    expect(f.calls.every((c) => c.req.tier === (c.req.purpose === "meal plan: cooking time per visit" ? "fast" : "balanced"))).toBe(true);
+    expect(f.calls.every((c) => c.req.tier === (c.req.purpose === "meal plan: cooking time per visit" || c.req.purpose?.startsWith("meal plan: score ") ? "fast" : "balanced"))).toBe(true);
     // The family's own dish, read and still not known: planned for everyone, nobody kept from it.
     for (const d of WEEK) expect(k.at(d, "Breakfast")!.dishes.find((x) => x.dish === "Grandma's poha")!.not_for).toEqual([]);
     // Asked once for the week, the allergy first.
@@ -586,7 +590,7 @@ describe("make_plan: plan and ask (one meaning model, Task 10)", () => {
     if (!r.ok) throw new Error(r.say);
     expect(f.calls.map((c) => c.req.purpose)).not.toContain("meal plan: what dishes contain, carefully (allergies)");
     expect(f.days()).toHaveLength(1);
-    expect(f.calls.every((c) => c.req.tier === (c.req.purpose === "meal plan: cooking time per visit" ? "fast" : "balanced"))).toBe(true);
+    expect(f.calls.every((c) => c.req.tier === (c.req.purpose === "meal plan: cooking time per visit" || c.req.purpose?.startsWith("meal plan: score ") ? "fast" : "balanced"))).toBe(true);
     expect(k.at(MON, "Lunch")!.dishes.find((x) => x.dish === "Kadhi")!.not_for).toEqual([]);
     expect(r.asked).toHaveLength(1);
     expect(r.asked![0]).toContain("OK for");

@@ -15,7 +15,8 @@ import type { Db } from "./family";
 import { ruleImpact } from "./ruleImpact";
 import { renamePersonInMeals } from "./route/savePoint";
 
-export type Said = { quote: string; said_by?: string | null; said_at: string; source: SaidSource; confirmed: boolean; history?: Omit<Said, "history">[] };
+export type Said = { quote: string; said_by?: string | null; said_at: string; source: SaidSource; confirmed: boolean; history?: Omit<Said, "history">[];
+  /** The whole line the quote was said in, when it says more than the quote (a note judged against the family's own words). */ line?: string };
 export type Allergy = { tag: string; severity: AllergySeverity };
 export type DietProfile = {
   who: string; diet?: Diet | null; may?: string[]; never?: string[]; allergies?: Allergy[]; health?: string[]; goals?: string[];

@@ -1,5 +1,17 @@
 # Changelog
 
+## 4.6.2-exp.3
+
+- Experiment: each meal's dishes are now picked by reading your own words for that meal, who is eating, the week so far and
+  the cook's visit, from your own dishes and a few that fit your plates. Every pick still keeps your food rules.
+- Each meal is checked in small, simple questions (does it suit each person, is it too soon again, is it a full meal for you,
+  is it fair work for the cook), and the plan is judged from those.
+- A dish saved for one person stays theirs; it is never used as the family's dish.
+- No dish is planned that nobody at the table can eat.
+- When a visit's start could be either of two days ("next Friday"), I ask once which one.
+- A change you ask for one meal changes only that meal. If other days would change too, I ask first.
+- A note you said needs no planning is no longer shown on every meal.
+
 ## 4.6.2-exp.2
 
 - A food rule said about visitors as a group ("no eggs when my parents are here") holds for each of them by name once you

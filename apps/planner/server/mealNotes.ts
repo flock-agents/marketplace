@@ -13,6 +13,7 @@ import { packedOn } from "./plates";
 import { fastKind } from "./planDays";
 import { listLibrary, listRules, listSlots, type Guest, type Rule, type Slot } from "./slotStore";
 import { swapsAt, type Week } from "./planChecks";
+import { shownRules } from "./judge/notes";
 
 const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
 
@@ -35,7 +36,7 @@ const eatsOf = (m: NotedMeal) => (name: string, who: string) => {
 /** The context for a run's meals, in date and planning order: a serving note that counts an item is said once a day, on the
  *  first meal with that item on the plate. */
 export function notesContext(db: Db, meals: NotedMeal[]): NotesContext {
-  const rules = listRules(db), slots = listSlots(db, { all: true });
+  const rules = shownRules(listRules(db)), slots = listSlots(db, { all: true });
   const ps = db.select({ name: people_t.name, label: people_t.label, active: people_t.active, home: people_t.usually_home }).from(people_t).orderBy(asc(people_t.created_at)).all();
   const ctx: NotesContext = { rules, slots, named: ps.map(({ name, label }) => ({ name, label })), home: ps.filter((p) => p.active !== 0 && p.home !== 0).map((p) => p.name),
     exceptions: listExceptions(db), firstOfDay: new Map(),

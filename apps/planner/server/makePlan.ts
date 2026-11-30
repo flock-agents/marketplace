@@ -51,7 +51,8 @@ import { dishMinutes } from "./score/window";
 import { dishView } from "./score/views";
 import { isOwnSlot, migratePlates, ownSlots, platesOf } from "./plates";
 import { ownMealInstead } from "./planDays";
-import { scoreMeals, type LoopScore } from "./score/filled";
+import { scoreMeals, viewsOf, type LoopScore } from "./score/filled";
+import { askAtoms, atomItems } from "./score/atoms";
 import { visitsOf as sessionsOf, waysOfSlot } from "./score/views";
 import { checkedVisit, saveVisits, VISIT_SCHEMA, VISIT_SYSTEM, type VisitEstimate } from "./visitTime";
 import { mealCategory } from "./score/window";
@@ -74,6 +75,8 @@ import { plainPlate, templatesFromDishes } from "./migrateMeaning";
 import { CONTAINS_SCHEMA, CONTAINS_SYSTEM } from "./setup";
 import { fillFood, scoreContext } from "./score/context";
 import { templateChooser } from "./score/choose";
+import { chooseWeek } from "./judge/mealChoice";
+import { judgeNotes, offPlan } from "./judge/notes";
 import type { MealGap } from "./score/flags";
 
 export type MakePlanResult =
@@ -606,6 +609,8 @@ async function planInScope(deps: MakePlanDeps & { log: (line: string) => void },
   // 3. The week filled by code from the templates; the cook's visits kept to her limit where a template fits; what is not
   // known for someone's rule comes back in unknowns, asked in the one question.
   const t0 = clock();
+  // Which person's notes belong on the plan, judged by the model beside the plan (judge/notes.ts); read before the message.
+  const notesJudged = judgeNotes(db, deps.emit, (req) => model(req, INGREDIENTS_RESERVE_MS));
   const cooks = kitchenCooks(db);
   const visits = cooks.flatMap((c) => visitsOf(rules, c, slots));
   // The meal score (design 07): the variety's first few templates of each meal scored, the best valid kept.
@@ -697,6 +702,46 @@ async function planInScope(deps: MakePlanDeps & { log: (line: string) => void },
       }
       freqLog("placed", `${row.name} at ${meal}`, `wanted ${want}`, `${uniq(had).filter((x) => x >= weekStart && x <= weekEnd).length} this week`);
     }
+  }
+  // 3c. The model chooses each meal's dishes (judge/mealChoice.ts; owner, round 17): from a short list code prepares (the
+  // family's dishes of that meal, the dishes their plates name, a few catalog dishes of their plates' kinds, the fill's), every one
+  // passing the hard rules, with the family's words, the people, the week so far and the cook's visit. Code checks the answer and
+  // places it; a meal whose answer does not check out keeps the fill's plate, logged. Family meals only: someone's own dish and a
+  // box that carries a meal stay as the code places them (structural, by person).
+  const choosing = slots.filter((s) => s.kind === "main" && !own.some((o) => same(o.name, s.name))).map((s) => ({ slot: s,
+    days: toPlan.filter((d) => same(d.slot, s.name) && !d.fixed && !d.skip && d.dishes.length > 0),
+    templates: filled.templates.get(s.name.toLowerCase()) ?? s.templates ?? [], filled: new Map<string, string[]>() })).filter((m) => m.days.length);
+  for (const m of choosing) for (const d of m.days) m.filled.set(d.date, d.dishes.filter((n) => !forOf(d, n).length));
+  if (choosing.length) {
+    const howOften = new Map<string, string>();
+    for (const r of library) { const f = dishFreq.get(r.key), words = uniq([r.frequency ?? "", r.said ?? "", ...plateWords(r.name, r.slot)].filter(Boolean));
+      if (f || words.length) howOften.set(r.key, [f ? `about ${f.times_per_week} a week${f.meals.length ? ` at ${f.meals.join(", ")}` : ""}` : "", ...words.map((x) => `"${x}"`)].filter(Boolean).join("; ")); }
+    const children = scoring.people.filter((p) => p.group === "child").map((p) => p.name.toLowerCase());
+    const t1 = clock();
+    const res = await chooseWeek({ w, meals: choosing, rules, library, cuisines: scoring.cuisines, howOften, newBudget: Math.max(newDishesSet(db) ?? 2, uniq(filled.placed.map((p) => dishKey(p.dish))).length),
+      childAt: (d) => d.people.some((p) => children.includes(p.toLowerCase())),
+      placeOf: (slot, n) => { const pl = filled.places.get(dishKey(n)) ?? placeOfDish(w, slot, n); return { kind: pl.kind ?? null, sub: pl.sub ?? null }; },
+      needsOf: (p) => uniq([...foodOf(scoring, p).goals.map((g) => g.replace(/_/g, " ")), ...rules.filter((r) => !r.hard && !!r.who && same(r.who, p)).map((r) => r.quote)]),
+      cookAt: (d) => { const v = visits.find((x) => x.meals.some((m0) => same(m0, d.slot)) && (!x.days.length || x.days.includes(weekdayOf(d.date))));
+        return v ? `${v.cook ?? "the cook"} makes ${v.label} in one visit${v.cap ? `, at most ${v.cap} dishes` : ""}` : null; },
+      weekSoFar: () => { const out: Record<string, Record<string, string[]>> = {};
+        for (const d of days.filter((x) => !x.skip && x.dishes.length && !own.some((o) => same(o.name, x.slot)))) (out[d.date] ??= {})[d.slot] = d.dishes.filter((n) => !forOf(d, n).length);
+        return out; },
+      lastWeek: (slot) => (histories.get(slot.toLowerCase()) ?? []).filter((h) => !!h.date && h.date < weekStart && h.date >= addDays(weekStart, -7)).flatMap((h) => h.dishes.map((x) => x.dish)),
+      ask: (req) => model(req, INGREDIENTS_RESERVE_MS),
+      placed: (d, chosen, why, cands) => {
+        const before = d.dishes.filter((n) => !forOf(d, n).length);
+        if (!chosen) { ruleImpact({ stage: "plan", rule: "mealChoice.fallback", quote: `${d.date} ${d.slot}`, before: why, after: before, effect: "dropped" }); return; }
+        for (const n of chosen) {
+          if (!placedAs.has(placedKey(d, n))) placedAs.set(placedKey(d, n), { new: false, not_for: [], note: null, for_people: [] });
+          const c = cands.find((x) => dishKey(x.dish) === dishKey(n));
+          if (c?.kind && !filled.places.has(dishKey(n))) filled.places.set(dishKey(n), { kind: c.kind, sub: c.sub, item: c.yours ? null : c.dish });
+        }
+        d.dishes = [...chosen, ...d.dishes.filter((n) => forOf(d, n).length > 0)];
+        ruleImpact({ stage: "plan", rule: "mealChoice.chosen", quote: `${d.date} ${d.slot}`, before, after: chosen, effect: "changed" });
+      } });
+    log(`meals chosen by the model: ${choosing.length} request${choosing.length === 1 ? "" : "s"} (${res.calls} made) in ${clock() - t1} ms`);
+    if (res.stop && !res.stop.ok) return stopped(res.stop);
   }
   // A meal the family set by hand that a change settles (deps.settle: a swap, a side added, a plate set for a day): its dishes
   // as they set them, pinned, and the meal scored and repaired around them like any other (round 16: one pipeline).
@@ -813,6 +858,14 @@ async function planInScope(deps: MakePlanDeps & { log: (line: string) => void },
     return uniq(d.dishes.filter((x) => dishKey(x) !== dishKey(name) && forOf(d, x).length && stands(x)).flatMap((x) => forOf(d, x))
       .filter((p) => !inst.some((i) => same(i, p))));
   };
+  // A dish for no one: everyone at the table is kept off it (a stay's rule over a named breakfast dish). Never served; the meal
+  // is repaired or planned anew like any short one (owner, round 17: "a dish for nobody").
+  for (const d of toPlan) {
+    const nobody = d.people.length ? d.dishes.filter((n) => !forOf(d, n).length && d.people.every((p) => notForOf(d, n).some((x) => same(x, p)))) : [];
+    if (!nobody.length) continue;
+    ruleImpact({ stage: "plan", rule: "plates.forNobody", quote: `${d.date} ${d.slot}`, before: nobody, after: null, effect: "dropped" });
+    d.dishes = d.dishes.filter((n) => !nobody.includes(n));
+  }
   const dishOfNow = (d: PlanDay, name: string) => ({ name, new: placedAs.get(placedKey(d, name))?.new ?? false,
     not_for: notForOf(d, name), for_people: forOf(d, name), note: placedAs.get(placedKey(d, name))?.note ?? null });
   const eatersOf = (d: PlanDay, name: string) => { const f = forOf(d, name); return f.length ? f : d.people; };
@@ -1020,6 +1073,25 @@ async function planInScope(deps: MakePlanDeps & { log: (line: string) => void },
   const v1 = await estimateVisits();
   if (v1) return stopped(v1);
   const loops: LoopLog[] = [];
+  // 3d. The model's atomic scores (score/atoms.ts) for every planned meal as chosen: narrow questions, several a request, kept by
+  // their exact inputs; the score combines them with the household's weights. A question with no answer is measured by its formula.
+  /** The questions asked this run (one not answered is not asked again in the run: its formula stands). */
+  const atomsTried = new Set<string>();
+  const judgeAtoms = async (stage: string): Promise<Failure | null> => {
+    if (!scoring.atoms) return null;
+    const planned = new Set(toPlan.map((d) => slotDayKey(d.date, d.slot)));
+    const views = viewsOf({ w, days, toPlan, ctx: scoring, today, dishOf: dishOfNow, past: pastMeals });
+    const all = uniq(views.filter((v) => planned.has(slotDayKey(v.date, v.slot))).flatMap((v) => atomItems(v, views, scoring.atoms!.context).map((x) => x.item)));
+    const items = [...new Map(all.filter((x) => !atomsTried.has(x.key)).map((x) => [x.key, x])).values()];
+    for (const x of items) atomsTried.add(x.key);
+    const t2 = clock();
+    const r = await askAtoms(items, scoring.atoms.cache, (req) => model(req, INGREDIENTS_RESERVE_MS));
+    log(`atomic scores (${stage}): ${r.asked} asked, ${r.answered} answered, ${items.length - r.asked} kept from before, in ${r.calls} call${r.calls === 1 ? "" : "s"}, ${clock() - t2} ms`);
+    if (r.asked > r.answered) ruleImpact({ stage: "plan", rule: "atoms.fallback", quote: stage, before: r.asked - r.answered, after: "formula", effect: "dropped" });
+    return r.stop && !r.stop.ok ? r.stop : null;
+  };
+  const a1 = await judgeAtoms("as chosen");
+  if (a1) return stopped(a1);
   const pending = repairPlan(toPlan.filter((d) => !d.fixed && !d.skip && d.dishes.length && !isOwnSlot(slots.find((x) => same(x.name, d.slot)) ?? { id: "" })), {
     score: scoreNow, bar: barAt, candidates: candidatesOf, apply: applyCandidate, anew: anewOf, snapshot: (d) => ({ dishes: [...d.dishes], state: stateOf(d), why: "as it was" }), log }, loops);
   // A dish type is never sent as a dish (owner, round 15: "Usual sabji", "Sabzi"): one the repair left is taken off its meal,
@@ -1050,6 +1122,9 @@ async function planInScope(deps: MakePlanDeps & { log: (line: string) => void },
   }
   const v2 = await estimateVisits();
   if (v2) return stopped(v2);
+  // The meals the repair changed are judged too, so the saved plan's score is the model's wherever it answered.
+  const a2 = await judgeAtoms("after repair");
+  if (a2) return stopped(a2);
   /** The planned meals' scores as they will be saved and sent (the loop's last word: the invariant test re-scores the saved
    *  plan against these). */
   const finalScores = scoreNow();
@@ -1301,6 +1376,8 @@ async function planInScope(deps: MakePlanDeps & { log: (line: string) => void },
   // reads too (mealNotes.ts), so the chat and the page never differ.
   const noted = (d: PlanDay): NotedMeal => ({ date: d.date, slot: d.slot, people: d.people, guests: d.guests, skip: d.skip,
     dishes: d.dishes.map((name) => ({ dish: name, for_people: forOf(d, name), not_for: notForOf(d, name), note: (dishNotes.get(`${d.date}|${d.slot}|${dishKey(name)}`) ?? []).join("; ") || null })) });
+  const nj = await notesJudged;
+  if (nj.calls) log(`notes to show: ${nj.judged} judged`);
   const notesCtx = notesContext(db, toPlan.filter((x) => !x.fixed).map(noted));
   const notesOf = (d: PlanDay) => mealNotesOf(notesCtx, noted(d));
   const aside = (d: PlanDay) => notesOf(d).aside;
@@ -1342,7 +1419,8 @@ async function planInScope(deps: MakePlanDeps & { log: (line: string) => void },
   const packedMeals = (d: PlanDay) => notesOf(d).packed.map((x) => ({ slot: x.name, skip: null, note: null, aside: null, off: null, specials: [] as { who: string[]; dishes: string[] }[],
     dishes: x.dishes.map((y) => ({ name: y.name, not_for: [] as string[], note: y.note, for_people: [] as string[] })) }));
   const onItems = rules.filter((r) => countedItems(r).length > 0);
-  const standing = standingLines(rules.filter((r) => !onItems.includes(r)), named.map((p) => p.name), onItems);
+  const offPlanIds = new Set(listRules(db).filter(offPlan).map((r) => r.id));
+  const standing = standingLines(rules.filter((r) => !onItems.includes(r) && !offPlanIds.has(r.id)), named.map((p) => p.name), onItems.filter((r) => !offPlanIds.has(r.id)));
   const text: PlanText = {
     days: weekDates(weekStart).filter((d) => d >= from && d <= lastDay).map((date) => ({ date, label: weekdayLong(date), meals: days.filter((d) => d.date === date && !d.fixed && !emptyAddon(d) && !homeMealOf(d, date)).flatMap((d) => [{
       slot: d.slot, skip: d.skip, note: mealNoteOf(d), aside: aside(d), off: notesOf(d).off, specials: specialsOf(d),

@@ -42,7 +42,12 @@ describe("model calls per operation", () => {
       const r = await k.op("make_plan", plan);
       expect(r.ok, JSON.stringify(plan)).toBe(true);
       expect(r.timing.model_calls).toBe(calls.length);
-      expect(calls.length, JSON.stringify(plan)).toBeLessThanOrEqual(most);
+      // Round 17: the model chooses each meal's dishes (one call per meal of the week) and scores them atomically (a few
+      // questions of one kind a call, each asked once a run); the rest as before.
+      const choose = calls.filter((p) => p === "meal plan: choose dishes"), atoms = calls.filter((p) => p.startsWith("meal plan: score "));
+      expect(choose.length, JSON.stringify(plan)).toBeLessThanOrEqual(3);
+      expect(atoms.length, JSON.stringify(plan)).toBeLessThanOrEqual(16);
+      expect(calls.length - choose.length - atoms.length, JSON.stringify(plan)).toBeLessThanOrEqual(most);
     }
     // Every dish has its ingredients, each day its share for the people there.
     for (const d of k.rows("slot_dishes") as any[]) expect((k.rows("dish_ingredients") as any[]).some((i) => i.slot_dish_id === d.id), d.dish).toBe(true);
@@ -61,7 +66,9 @@ describe("model calls per operation", () => {
     expect(again.replanned.length).toBeGreaterThan(0);
     expect(calls.filter((c) => c.includes("ingredients")).length).toBeLessThanOrEqual(2);
     // (beside them, the sessions the re-plan changed estimated, two weeks: one call each, kept)
-    expect(calls.filter((c) => !c.includes("cooking time per visit")).length).toBeLessThanOrEqual(3);
+    const judged = (c: string) => c === "meal plan: choose dishes" || c.startsWith("meal plan: score ");
+    expect(calls.filter((c) => c === "meal plan: choose dishes").length).toBeLessThanOrEqual(6);
+    expect(calls.filter((c) => !c.includes("cooking time per visit") && !judged(c)).length).toBeLessThanOrEqual(3);
     expect(calls.filter((c) => c.includes("cooking time per visit")).length).toBeLessThanOrEqual(4);
     expect(again.timing.model_calls).toBe(calls.length);
   });
