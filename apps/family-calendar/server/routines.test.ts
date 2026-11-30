@@ -235,4 +235,11 @@ describe("trip-offer", () => {
     expect(r).toMatchObject({ handler: "trip-offer", executionMode: "app-relay", trigger: { type: "schedule", cron: "35 * * * *" }, prompt: TRIP_OFFER_PROMPT });
     for (const w of ["line", "plain text", "Yes / Not now", "trip_offer_answer", "SOUL", "trip_offer_events"]) expect(TRIP_OFFER_PROMPT).toContain(w);
   });
+
+  it("3.2.4 (live 35871): each wake's offers are sent even when an older line in the chat looks the same; never NOTHING_NEW", () => {
+    // A reopened offer's wake reused the routine chat: Butler saw the old line, answered NOTHING_NEW, and the offer was marked asked.
+    expect(TRIP_OFFER_PROMPT).toContain("Send the line of every offer in this wake, even when an older line in this chat looks the same");
+    expect(TRIP_OFFER_PROMPT).toContain("This run always has an offer to send: never reply NOTHING_NEW.");
+    expect(TRIP_OFFER_PROMPT).not.toContain("Send each line once");
+  });
 });

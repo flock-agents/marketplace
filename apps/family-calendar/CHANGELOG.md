@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.2.4
+
+- **A reopened trip offer is sent again** (live 35871). The trip-offer wake reuses its routine chat. Butler saw the old offer line there, answered NOTHING_NEW, and the offer was still marked asked. The prompt now says to send the line of every offer in this wake, even when an older line in the chat looks the same, and never to reply NOTHING_NEW (a trip-offer run is only woken when there is an offer).
+- **Known gap: posting always.** The routine should post every run. Flock reads no manifest field for an app routine's `postWhen`: it is always `if_new` (cron.ts `postWhenOf`, rows made by routine-instances.ts `ensureAppRoutinesForAgent`). So the wake still carries Flock's NOTHING_NEW line, and the prompt above answers it.
+- **Known gap, parked: mark asked only on delivery.** An offer is still marked asked once the wake went (routines.ts `tripOfferRoutine`), not when its line reached the family.
+
 ## 3.2.3
 
 - `import_events`: a booking matched only by its title and time never joins a cancelled event. A new booking after a cancellation (a new ref and PNR, same title and day) is a new active event with its own reminder and prep. Task 6b sim: a 21:15 train to Varkala booked after the 22:00 one was cancelled was merged into the cancelled event, so it showed nowhere.
