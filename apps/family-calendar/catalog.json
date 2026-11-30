@@ -1,6 +1,6 @@
 {
   "name": "family-calendar",
-  "version": "3.5.0",
+  "version": "3.5.1",
   "description": "Family events, schedules, and reminders at a glance",
   "objects": [
     "calendar"
