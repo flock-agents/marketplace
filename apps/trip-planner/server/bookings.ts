@@ -26,6 +26,8 @@ export const Leg = z.object({
   to: text("where the leg ends"),
   depart_at: z.string().refine(matches(DATE_TIME), "I need the departure time as YYYY-MM-DDTHH:MM."),
   arrive_at: z.string().refine(matches(DATE_TIME), "I need the arrival time as YYYY-MM-DDTHH:MM.").optional(),
+  /** The arrival day when its time is not known (live 35871: a date-only arrival, never an invented 00:00). */
+  arrive_on: z.string().refine(matches(DATE), "I need the arrival day as YYYY-MM-DD.").optional(),
   seat_status: z.string().trim().optional(),
 });
 export const Stay = z.object({
@@ -92,7 +94,7 @@ type NewStop = typeof stops.$inferInsert;
 function legStop(b: BookingInput, l: Leg, bookingId: string): NewStop {
   return {
     kind: b.kind === "other" ? "transit" : b.kind, day: l.depart_at.slice(0, 10), time: hhmm(l.depart_at),
-    end_day: l.arrive_at ? l.arrive_at.slice(0, 10) : null, end_time: l.arrive_at ? hhmm(l.arrive_at) : null,
+    end_day: l.arrive_at ? l.arrive_at.slice(0, 10) : l.arrive_on ?? null, end_time: l.arrive_at ? hhmm(l.arrive_at) : null,
     title: `${l.number ? l.number + " " : ""}${l.from} → ${l.to}`, place: l.from, to_place: l.to,
     number: l.number || null, seat_status: l.seat_status || null, coord: "none", booking_id: bookingId, note: b.note ?? null,
   };
@@ -157,7 +159,44 @@ function townOf(b: BookingInput): string | null {
   return b.legs?.[0]?.to || null;
 }
 
-export function importBooking(kit: Kit, input: unknown, by: string): ImportResult {
+const nonEmpty = (v: unknown): v is string => typeof v === "string" && !!v.trim();
+const DAY_START = /^\d{4}-\d{2}-\d{2}/;
+/** "Stay at PADDLE CULT Varkala", "Hotel: X" → the stay's own name. */
+const stayNameOf = (s: string) => s.replace(/^\s*(stay at|stay|hotel|resort|homestay)\s*[:\-–]?\s+/i, "").replace(/^\s*(hotel|stay)\s*:\s*/i, "").trim();
+
+/**
+ * A booking as Butler naturally sends it (live 35871: the PADDLE CULT stay refused three times): a stay given flat, the way
+ * the Family Calendar event reads it (title "Stay at PADDLE CULT Varkala", date, end_date, start_time, location), or with
+ * name, hotel, property, check_in(_at)/check_out(_at), start/end, or a "leg" of two dates, becomes `stay`; a stay with no
+ * provider is its own. A journey's date-only arrival is its day with no time. Anything else is passed on as it is.
+ */
+export function normalizeBooking(input: unknown): unknown {
+  if (!input || typeof input !== "object" || Array.isArray(input)) return input;
+  const b = { ...(input as Record<string, any>) };
+  if (b.kind === "stay" && !(b.stay && typeof b.stay === "object")) {
+    const nameRaw = [b.name, b.title, b.hotel, b.property, b.provider].find(nonEmpty);
+    const leg0 = Array.isArray(b.legs) && b.legs[0] && typeof b.legs[0] === "object" ? b.legs[0] : null;
+    const dayOf = (xs: unknown[]) => xs.find((x): x is string => typeof x === "string" && DAY_START.test(x));
+    const inRaw = dayOf([b.check_in, b.check_in_at, b.start, b.start_date, b.date, leg0?.from, leg0?.depart_at]);
+    const outRaw = dayOf([b.check_out, b.check_out_at, b.end, b.end_date, leg0?.to, leg0?.arrive_at]);
+    if (nameRaw && inRaw && outRaw) {
+      const name = stayNameOf(nameRaw);
+      const time = /T(\d{2}:\d{2})/.exec(inRaw)?.[1] ?? (typeof b.start_time === "string" && /^\d{2}:\d{2}$/.test(b.start_time) ? b.start_time : undefined);
+      const where = [b.address, b.place, b.location].find(nonEmpty);
+      b.stay = { name, ...(where && stayNameOf(where).toLowerCase() !== name.toLowerCase() && { address: where.trim() }), check_in: inRaw.slice(0, 10), check_out: outRaw.slice(0, 10), ...(time && { check_in_time: time }) };
+      if (leg0 && DAY_START.test(String(leg0.from ?? "")) && !leg0.depart_at) delete b.legs;
+    }
+    if (!nonEmpty(b.provider) && nameRaw) b.provider = stayNameOf(nameRaw);
+  }
+  if (Array.isArray(b.legs)) {
+    b.legs = b.legs.map((l: any) => (l && typeof l === "object" && typeof l.arrive_at === "string" && /^\d{4}-\d{2}-\d{2}$/.test(l.arrive_at.trim())
+      ? (({ arrive_at, ...rest }) => ({ ...rest, arrive_on: arrive_at.trim() }))(l) : l));
+  }
+  return b;
+}
+
+export function importBooking(kit: Kit, rawInput: unknown, by: string): ImportResult {
+  const input = normalizeBooking(rawInput);
   const problem = firstProblem(input);
   if (problem) return refuse(problem);
   const b = BookingInput.parse(input);

@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.8.1
+
+- **`add_booking` takes a stay the way Butler sends it** (live 35871: the PADDLE CULT Varkala stay was refused three times). A stay given flat now becomes the booking's `stay`, in any of these shapes:
+  - name, title, hotel or property;
+  - check_in / check_out, check_in_at / check_out_at, start / end, or a "leg" of two dates;
+  - the Family Calendar event as it reads it: "Stay at PADDLE CULT Varkala", date, end_date, start_time, location.
+
+  A stay with no provider is its own provider.
+- **A leg's arrival with no time** (`arrive_at` as a date) is that day with no time, never an invented 00:00 (live 35871: the train back read "arrives 00:00").
+
 ## 0.8.0
 
 - **A train card shows its tickets clearly** (owner, live 35895: a grey line "SL: WL 74 · 3A: WL 58 · 2A: WL 41 · checked 0m ago. SMVB TVCN Special. 06555.").
