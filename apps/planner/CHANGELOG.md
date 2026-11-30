@@ -1,5 +1,11 @@
 # Changelog
 
+## 4.6.2
+
+- Every change to the plan goes through one check before it is saved: only the meals the change is about can change, every changed meal is in the reply, no one gets two plates, and the family's food rules hold on every plate.
+- A rule said for a group, like "no eggs when my parents are here", holds for the people in it.
+- How often a family dish comes is judged from the family's words, and a habit is counted once.
+
 ## 4.6.2-exp.2
 
 - A food rule said about visitors as a group ("no eggs when my parents are here") holds for each of them by name once you
