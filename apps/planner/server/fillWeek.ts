@@ -269,7 +269,10 @@ export function addonShare(s: Pick<Slot, "kind">, templates: readonly MealTempla
   if (s.kind !== "addon" || !templates.length) return null;
   const days = templates.map((t) => (t.share === "usually" || t.share === "daily" ? null : shareDays(t.share ?? null, n)));
   if (days.some((x) => x === null)) return null;
-  return Math.max(1, Math.min(n, (days as number[]).reduce((a, b) => a + b, 0)));
+  // A worded share said once of several plates ("curd rice when he's tired", with or without a pickle) is the phrase's once.
+  const phrase = (t: MealTemplate) => (t.share && t.share in TEMPLATE_DAYS && t.said ? `${t.share}|${norm(t.said)}` : null);
+  const once = templates.map((t, i) => (phrase(t) && templates.findIndex((u) => phrase(u) === phrase(t)) !== i ? 0 : (days as number[])[i]));
+  return Math.max(1, Math.min(n, once.reduce((a, b) => a + b, 0)));
 }
 
 /** Fewer days than templates: one day each to the ones had least recently. */
@@ -918,7 +921,11 @@ export function fillWeek(input: FillInput): FillResult {
     const weight = [...left];
     // A pinned dish's day takes the template that holds it; a template kept to days takes its days (its share of them).
     const keptTpl = ts.map((t, i) => (t.days?.length ? i : -1)).filter((i) => i >= 0);
-    const keptLeft = new Map(keptTpl.map((i) => [i, ts[i].share && !byRecency[i] ? templateCounts([ts[i]], mine.filter((d) => onDay(ts[i], d.date)).length)[0] : Infinity]));
+    // Its share of its days in the whole week, less the days of the week planned before it had it (Z2: "sometimes sandwich on
+    // weekdays" planned 3 days at a time gave sandwiches on 5 of 7 mornings): a "sometimes" one comes a day or two a week.
+    const weekOnDays = (t: MealTemplate) => (t.days?.length ?? 7);
+    const keptLeft = new Map(keptTpl.map((i) => [i, ts[i].share && !byRecency[i]
+      ? Math.min(mine.filter((d) => onDay(ts[i], d.date)).length, Math.max(0, (shareDays(ts[i].share ?? null, weekOnDays(ts[i])) ?? 0) - (had[i] ?? 0))) : Infinity]));
     /** Does a template take a cook's visit that day past her limit (§9.3): 1 when it does. */
     const over = (i: number, date: string) => Number(visitsAt(s.name, date).some((v) => loadOf(v, date) + cookedIn(v, ts[i], s, date) > v.cap));
     for (const d of mine) {

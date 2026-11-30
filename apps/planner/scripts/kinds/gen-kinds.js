@@ -1089,6 +1089,7 @@ const NOT_FOR_KIDS = new Set(`
 Karela sabzi|Bharwa karela|Uchhe bhaja|Shukto|Pavakka theeyal|Hagalakai gojju
 Chettinad chicken|Andhra chicken curry|Kolhapuri chicken|Kolhapuri misal|Laal maas|Pork vindaloo|Prawn balchao
 Thecha|Mirchi bajji|Schezwan noodles|Schezwan fried rice|Chilli garlic noodles
+Green chilli pickle|Garlic pickle|Avakaya|Gongura pickle
 `.split(/[|\n]/).map((x) => x.trim()).filter(Boolean));
 
 // ---------------- OWNER ROUND 6 (2026-11-25): coarse kinds with sub-kinds ----------------

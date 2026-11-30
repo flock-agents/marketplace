@@ -226,6 +226,11 @@ export function tidyRules(tx: Db, by: string, changes: Change[]): number {
   for (const r of listRules(tx).filter((x) => !x.source)) {
     if (saysNoFood(r)) { removeRule(tx, r.id, by, changes); gone++; ruleImpact({ stage: "update", rule: "ruleScope.saysNoFood", quote: r.quote, before: ruleSaid(r), after: null, effect: "dropped" }); }
   }
+  // One rule per meaning: a person's copy of a rule the house holds already goes (Z4: "no paneer" for the house and each person).
+  const houseHas = new Set(listRules(tx).filter((x) => !x.source && !x.who).map((x) => meaningOf({ ...x, who: null })));
+  for (const r of listRules(tx).filter((x) => !x.source && !!x.who && houseHas.has(meaningOf({ ...x, who: null })))) {
+    removeRule(tx, r.id, by, changes); gone++; ruleImpact({ stage: "update", rule: "ruleScope.houseHolds", quote: r.quote, before: ruleSaid(r), after: "the house's rule", effect: "merged" });
+  }
   const seen = new Set<string>();
   for (const r of listRules(tx).filter((x) => !x.source)) {
     const k = meaningOf(r);

@@ -1,5 +1,11 @@
 # Changelog
 
+## 4.5.0-exp.4
+
+- Experiment: how often you have each dish holds across the week (a "sometimes" one comes a day or two). A school box
+  "like lunch" is planned every school day; "curd rice when he's tired" comes now and then, never every night. Someone who
+  eats mild never gets a very hot pickle. A rule you say for nights holds every night, and a rule for everyone is kept once.
+
 ## 4.5.0-exp.3
 
 - Experiment: someone you call by a relation ("appa") is remembered with everything you said, and their name later just

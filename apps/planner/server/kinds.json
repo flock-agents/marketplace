@@ -22573,7 +22573,8 @@
           ],
           "suggest": true,
           "regional": true,
-          "sub": "Pickle"
+          "sub": "Pickle",
+          "kids": false
         },
         {
           "name": "Lime pickle",
@@ -22639,7 +22640,8 @@
             }
           ],
           "suggest": true,
-          "sub": "Pickle"
+          "sub": "Pickle",
+          "kids": false
         },
         {
           "name": "Green chilli pickle",
@@ -22655,7 +22657,8 @@
             }
           ],
           "suggest": true,
-          "sub": "Pickle"
+          "sub": "Pickle",
+          "kids": false
         },
         {
           "name": "Gongura pickle",
@@ -22679,7 +22682,8 @@
           ],
           "suggest": true,
           "regional": true,
-          "sub": "Pickle"
+          "sub": "Pickle",
+          "kids": false
         },
         {
           "name": "Amla pickle",

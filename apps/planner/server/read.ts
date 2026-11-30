@@ -10,6 +10,7 @@ import { getHouse, houseView, isObject, type Db } from "./family";
 import { bareDish, catalogItem, catalogKind, catalogSub, isItemsPart, isLinkedPart, matchDish, PLANNER_READ_TAGS, type MealTemplate, type TemplatePart } from "./kinds";
 import { exactCatalogItem } from "./planChecks";
 import { resolveGives, targetsOf } from "./targets";
+import { replacedMeal } from "./planDays";
 import { addRule, getLibraryDish, getSlot, listLibrary, listRules, listSlots, removeLibrary, removeRule, updateRule, upsertLibrary, upsertSlot,
   type Change, type Rule, type RuleInput, type Slot } from "./slotStore";
 import { catalogContents, cuisinesOf, daysOf, frequencyOf, groupOf, householdOf, kitchenDishes, mealLine, orderOf, tagOf, type SetupState, type WeekdayLunch, type FamilyCook } from "./setup";
@@ -93,6 +94,10 @@ export function quotedItems(v: unknown, lines: Quotable, what: string): Record<s
   });
 }
 
+/** The weekday words of a sentence, as daysOf reads them ("thursdays", "weekends", "Mon-Fri"): format only. */
+const WEEKEND = /\bweek ?ends?\b/i;
+export const dayWordsIn = (quote: string): string[] => [...plainWords(quote).split(" ").filter((w) => /^(mon|tue|wed|thu|fri|sat|sun)/.test(w)).map((w) => w.slice(0, 3)),
+  ...(WEEKEND.test(quote) ? ["Sat", "Sun"] : []), ...(/\bweek ?days?\b/i.test(quote) ? ["Mon-Fri"] : [])];
 /** A person as saved, by the name, label or one of the nicknames Flock's facts list for them; else the word as written.
  *  Data only: the names the family and Flock gave, never a guess. */
 export function personIn(tx: Db, word: string, household: unknown): string {
@@ -134,7 +139,8 @@ export function templateIn(x: Record<string, unknown>, from: string[]): MealTemp
     return [{ kind: k.name, ...(sub ? { sub } : {}), words: said, ...(dish ? { dish } : {}) }];
   });
   if (!parts.length) return null;
-  const days = weekdays(x.days), share = frequencyOf(x.frequency);
+  // One day's example comes now and then (rarely), never pinned.
+  const days = weekdays(x.days), share = frequencyOf(str(x.frequency) === "one_day" ? "rarely" : x.frequency);
   // `said`: their own words for how often, only when they said them (a one-day example's "rarely" is no words of theirs).
   return { parts, share, said: share || days.length ? str(x.often) || null : null, ...(days.length ? { days } : {}) };
 }
@@ -279,6 +285,35 @@ function placeDish(tx: Db, d: { name: string; kind: string | null; sub: string |
   else if (!row.contains_read.length) out.unread.push({ name: row.name, slot });
 }
 
+/** Frequencies of now and then: a person's meal had only so is beside the family's meal, never in its place every day. */
+const OCCASIONAL: readonly string[] = ["sometimes", "rarely", "fortnightly", "monthly", "1/week", "2/week", "3/week"];
+/** The meals of one or a few people shaped by their plates, by structure only (Z3):
+ *  - one in place of a main meal whose every plate is had only now and then ("curd rice when he's tired": sometimes) is an
+ *    add-on of that meal: its days come from its shares and on the others they eat the family's meal;
+ *  - one in place of a main meal with no plate of its own said is that meal as made (a box "similar to lunch"), never a meal
+ *    with nothing to plan. */
+function shapeOwnMeals(tx: Db, ctx: ApplyCtx, out: Applied): void {
+  const slots = listSlots(tx);
+  for (const s of slots.filter((x) => x.kind === "custom" && x.usual_people.length)) {
+    const main = replacedMeal(s, slots);
+    if (!main) continue;
+    const ts = s.templates ?? [];
+    // A box kept to its days (the school days) is had every one of them, whatever its options' shares; a meal of one phrase
+    // said now and then ("when he's tired": sometimes), with no days of its own, is had only then.
+    const phrases = new Set(ts.map((t) => `${t.share}|${plainWords(t.said ?? "")}`));
+    if (!s.days.length && ts.length && ts.every((t) => !!t.share && OCCASIONAL.includes(t.share)) && phrases.size === 1) {
+      upsertSlot(tx, { name: s.name, kind: "addon", addon_of: main.name, order: orderOf({ kind: "addon", name: s.name }, slots.filter((x) => x.kind === "addon").length) }, ctx.by, ctx.changes);
+      ruleImpact({ stage: "read", rule: "read.occasionalOwnMeal", quote: s.name, before: { kind: "custom", instead_of: main.name }, after: { kind: "addon", addon_of: main.name }, effect: "changed" });
+      continue;
+    }
+    if (!ts.length) {
+      out.saved.push(`${s.name}: ${main.name.toLowerCase()} as made.`);
+      upsertSlot(tx, { name: s.name, templates: [{ parts: [{ from: main.name }], share: null, said: null }] }, ctx.by, ctx.changes);
+      ruleImpact({ stage: "read", rule: "read.boxAsMade", quote: s.name, before: null, after: `${main.name} as made`, effect: "added" });
+    }
+  }
+}
+
 /** A dish of theirs at a meal in its category, on no plate as its own (one day's example: never pinned); how often one dish comes;
  *  a dish gone from a meal. */
 function applyDishes(tx: Db, v: unknown, contents: Map<string, Contents>, ctx: ApplyCtx, out: Applied): void {
@@ -314,6 +349,8 @@ function applyRules(tx: Db, v: unknown, ctx: ApplyCtx, out: Applied): void {
     if (op === "remove") { if (had && removeRule(tx, had.id, ctx.by, ctx.changes)) out.changed.push(`Removed: ${had.quote}.`); continue; }
     const r0 = ruleIn(x, slots);
     if (!r0) continue;
+    // A rule's days are only the days its own words say (Z4: "no rice at night" saved for Saturday, from the sentence after it).
+    if (r0.days?.length && !daysOf(dayWordsIn(r0.quote)).length) { ruleImpact({ stage: "read", rule: "read.daysUnsaid", quote: r0.quote, before: { days: r0.days }, after: { days: null }, effect: "rescoped" }); r0.days = null; }
     const r = { ...r0, who: r0.who ? personIn(tx, r0.who, ctx.household) : null, ...(r0.when_present ? { when_present: peopleIn(tx, r0.when_present, ctx.household) } : {}) };
     // A rule of someone not saved yet is never dropped (X1): they are saved under that word, and asked about once.
     if (r.who && !known(tx, r.who)) { savePerson(tx, { name: r.who }, ctx.by, ctx.changes); out.asks.push(whoAskOf(r.who)); }
@@ -414,6 +451,7 @@ export function applyHousehold(tx: Db, json: Record<string, unknown>, ctx: Apply
   const contents = new Map<string, Contents>(items(json.contains).map((c) => [dishKey(str(c.dish)), { tags: strs(c.tags).map(tagOf), keeps: strs(c.keeps) }]));
   applyMeals(tx, json.meals, ctx, out);
   applyPlates(tx, json.plates, contents, ctx, out);
+  shapeOwnMeals(tx, ctx, out);
   applyDishes(tx, json.dishes, contents, ctx, out);
   applyRules(tx, json.rules, ctx, out);
   applyCooks(tx, json.cooks, ctx, out);
