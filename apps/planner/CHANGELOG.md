@@ -1,5 +1,11 @@
 # Changelog
 
+## 4.5.0-exp.10
+
+- Experiment: a school box that is "like lunch" follows lunch when you change it. A dish you ask to add "somewhere" goes on
+  a day away from the one that already has it, never on a day with its own dish (Saturday's bisi bele bath). A dish you
+  call more of a side is not a whole lunch.
+
 ## 4.5.0-exp.9
 
 - Experiment: a guest's food rule (no eggs while grandparents stay) covers everyone's own breakfasts too. A swapped dish never

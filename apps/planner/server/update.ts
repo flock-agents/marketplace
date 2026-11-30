@@ -525,9 +525,29 @@ export async function runUpdate(deps: UpdateDeps, b: Record<string, unknown>, by
 
 /** Each plate asked for on one planned day put on that day (its category words as named dishes, A4), never one the family
  *  edited or said was made; their message joined with the answer's own. */
+/** A plate asked for "somewhere" (no weekday in its words) on the day the read picked, moved off a day next to one that has
+ *  its dish at that meal (S8-2: rajma chawal "twice a week, add it somewhere" put on Friday beside Thursday's): the nearest
+ *  planned day of the meal free of it on both sides. Dates only. */
+export function spacedDate(db: Db, x: { date: string; meal: string; dishes: string[]; quote: string }, today: string): string {
+  if (daysOf(dayWordsIn(x.quote)).length) return x.date;
+  const days = listSlotDays(db, { from: mondayOf(x.date), to: addDays(mondayOf(x.date), 6) }).filter((d) => same(d.slot, x.meal));
+  const own = x.dishes.filter((n) => !catalogKind(matchDish(n)?.kind ?? "")?.staple).map(dishKey);
+  const has = (date: string) => days.some((d) => d.date === date && d.dishes.some((y) => own.includes(dishKey(y.dish))));
+  const near = (date: string) => has(addDays(date, -1)) || has(addDays(date, 1));
+  if (!own.length || !near(x.date)) return x.date;
+  // Never a day whose plate is the meal's dish for that weekday ("saturday is bisi bele bath").
+  const dayDish = (d: SlotDay) => (getSlot(db, x.meal)?.templates ?? []).some((t) => t.days?.includes(weekdayOf(d.date!))
+    && t.parts.some((p) => isKindPart(p) && !!p.dish && d.dishes.some((y) => dishKey(y.dish) === dishKey(p.dish!))));
+  const free = days.filter((d) => d.date! >= today && !d.edited && d.status !== "confirmed" && !d.skip && !has(d.date!) && !near(d.date!) && !dayDish(d))
+    .map((d) => d.date!).sort((p, q) => Math.abs(Date.parse(p) - Date.parse(x.date)) - Math.abs(Date.parse(q) - Date.parse(x.date)));
+  if (free[0]) ruleImpact({ stage: "update", rule: "update.spacedDate", quote: x.quote, before: x.date, after: free[0], effect: "rescoped" });
+  return free[0] ?? x.date;
+}
+
 async function withDayPlates(deps: UpdateDeps, a: UpdateAnswer, plates: { date: string; meal: string; dishes: string[]; quote: string }[], today: string, headers: Record<string, string>): Promise<UpdateAnswer> {
   const swapped: Swapped[] = [], notDone: string[] = [], cuisines = houseCuisines(deps.db);
-  for (const x of plates) {
+  for (const x0 of plates) {
+    const x = { ...x0, date: spacedDate(deps.db, x0, today) };
     const day = x.date >= today ? listSlotDays(deps.db, { from: x.date, to: x.date }).find((d) => same(d.slot, x.meal) && !d.edited && d.status !== "confirmed") : undefined;
     if (!day) { notDone.push(`I couldn't change ${weekdayLong(x.date)} ${x.meal.toLowerCase()}: it is made or set already.`); continue; }
     const dishes: string[] = [];

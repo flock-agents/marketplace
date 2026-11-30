@@ -31,7 +31,7 @@ import { proposeRule, recordFeedback } from "./feedback";
 import { closest } from "./agentOps";
 import { isHouseWord } from "./profiles";
 import { resolveGives, resolveTarget, targetsFor } from "./targets";
-import { prepOf } from "./kinds";
+import { isLinkedPart, prepOf, type MealTemplate } from "./kinds";
 import { canonTag, checkSlot, forbidden, notFor, readFor, ruleBreaks, ruleUnknowns, slotFacts, type Week } from "./planChecks";
 import { containsRead, frequencyOf } from "./setup";
 import { addRule, commit, getLibraryDish, getSlot, getSlotDay, listLibrary, listRules, listSlotDays, listSlots, newDishesPerWeek, recent, removeRule,
@@ -351,6 +351,14 @@ export function mountChangeRoutes(hono: Hono<any>, deps: Omit<ChangeDeps, "now">
         ...(dishes ? { dishes: dishes.map(({ given: _g, ...x }) => x) } : {}) }, by, ch);
       const to = dishes?.map((x) => x.dish).join(", ") ?? null;
       recordFeedback(tx, swappedOut.map((dish) => ({ date, slot: slot.name, dish, kind: "swapped" as const, to })), by, ch);
+      // A box that is this meal as made that day (a tiffin "similar to lunch") follows it (S8-1: the tiffin kept Wednesday's
+      // old curd rice after lunch became rice, sambar and aloo gobi). Never one the family set by hand.
+      const asMade = (ts: MealTemplate[] | null) => { const p = ts?.length === 1 && ts[0].parts.length === 1 ? ts[0].parts[0] : null; return !!p && isLinkedPart(p) && !p.kind && same(p.from, slot.name); };
+      if (dishes) for (const box of listSlots(tx).filter((x) => asMade(x.templates))) {
+        const had = getSlotDay(tx, date, box.name);
+        if (!had || had.edited || had.status === "confirmed") continue;
+        saveSlotDay(tx, { date, slot: box.name, dishes: dishes.map(({ given: _g, ...x }) => x) }, by, ch);
+      }
       return { saved, proposal: proposeRule(tx, swappedOut, by, ch) };
     });
     // Planned again only in a week that has a plan; else the week is planned with it later.
