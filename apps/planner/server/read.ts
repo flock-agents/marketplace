@@ -229,8 +229,8 @@ function applyMeals(tx: Db, v: unknown, ctx: ApplyCtx, out: Applied, carries: st
     if (!name) continue;
     if (op === "remove") {
       if (!had || had.kind === "main") continue;
-      // A box said to carry the meal made at home ("agastya takes the same lunch we make at home") is that box as the meal, never
-      // gone (Shiva round 10: the school tiffin removed, Agastya counted at the home lunch).
+      // A box said to carry the meal made at home ("kabir takes the same lunch we make at home") is that box as the meal, never
+      // gone (Ravi round 10: the school tiffin removed, Kabir counted at the home lunch).
       const main = replacedMeal(had, listSlots(tx));
       if (main && had.usual_people.length && had.usual_people.every((p) => carries.some((c) => same(c, p)))) {
         upsertSlot(tx, { name: had.name, templates: [{ parts: [{ from: main.name }], share: null, said: null }] }, ctx.by, ctx.changes);

@@ -212,7 +212,7 @@ export const HEALTH_SHOULD: Record<string, string[]> = { diabetic: ["white_rice"
 export const FOOD_FAMILIES: Record<string, string[]> = { millet: ["millet", "ragi flour", "jowar flour", "bajra flour", "ragi", "jowar", "bajra"] };
 /** Health needs, and the tags each keeps off the plate (a must); one with none is kept as a note for the plan. */
 export const HEALTH: Record<string, string[]> = { diabetic: ["sugar"], lactose_free: ["dairy"], gluten_free: ["wheat"], low_salt: [], low_oil: [], renal: [], high_bp: [], pregnant: [], breastfeeding: [] };
-/** What a goal or a health need with no tag means on that person's plate, said in the plan ("Evani: add ghee or paneer");
+/** What a goal or a health need with no tag means on that person's plate, said in the plan ("Tara: add ghee or paneer");
  *  `noDairy`: the same for someone who has no dairy. One not here is said in its own words. */
 export const PLATE_HINTS: Record<string, { hint: string; noDairy?: string; inPortion?: true }> = {
   high_calorie: { hint: "add ghee or paneer", noDairy: "a bigger portion", inPortion: true }, high_protein: { hint: "extra protein", noDairy: "add dal or chana" },

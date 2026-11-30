@@ -195,7 +195,7 @@ export function personToRename(db: Db, from: string | null, _to: string): string
 }
 
 /** The setup's own memory after a rename (its people already swapped): the name kept so Flock's household facts read the new
- *  name for the old (setup.ts withNamed), the meals it keeps by name ("kid's tiffin" is "Agastya's tiffin"), and a question
+ *  name for the old (setup.ts withNamed), the meals it keeps by name ("kid's tiffin" is "Kabir's tiffin"), and a question
  *  about them not yet asked is about them by their name now (one question, asked once, whatever they are called). */
 function setupStateRenamed(raw: string | null, from: string, to: string): string | null {
   if (!raw) return raw;
@@ -219,9 +219,9 @@ function setupStateRenamed(raw: string | null, from: string, to: string): string
   return JSON.stringify(next);
 }
 
-/** A person renamed everywhere the planner names them ("Son's name is Agastya (not Agasti)"): their row, their profile, the
+/** A person renamed everywhere the planner names them ("Son's name is Kabir (not Kabeer)"): their row, their profile, the
  *  rules that are theirs or hold when they are there, the meals that are theirs (their people, and the meal's name:
- *  "Agasti's lunch box" → "Agastya's lunch box"), the planned days and dishes, their stays, a cook of that name, the house's
+ *  "Kabeer's lunch box" → "Kabir's lunch box"), the planned days and dishes, their stays, a cook of that name, the house's
  *  roles and setup state. When the new name is someone saved already (a later read made a second person), the two are one:
  *  what each had stays, under the new name, and the old row goes. The derived rules are rebuilt. Null when `from` is no one,
  *  or `to` is no name. */
@@ -353,7 +353,7 @@ export function visitsIn(v: unknown): CookVisitDays[] {
 /** Save a cook: by name when named; an unnamed cook is the one unnamed cook (a house with one cook says "the cook"). */
 export function saveCook(tx: Db, c: Cook, by: string, changes: Change[]): Cook {
   const all = listCooks(tx);
-  // A name given to the one unnamed cook names her ("the cook is Lakshmi"), unless it comes with visits of its own: a second cook.
+  // A name given to the one unnamed cook names her ("the cook is Sunanda"), unless it comes with visits of its own: a second cook.
   const unnamed = all.length === 1 && !all[0].name && (!c.visits.length || JSON.stringify(c.visits) === JSON.stringify(all[0].visits)) ? all[0] : undefined;
   const had = c.id ? all.find((x) => x.id === c.id)
     : c.name ? all.find((x) => x.name && same(x.name, c.name!)) ?? unnamed : all.find((x) => !x.name) ?? (all.length === 1 ? all[0] : undefined);

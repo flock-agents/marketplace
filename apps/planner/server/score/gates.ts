@@ -44,8 +44,12 @@ export function fullPlateGate(m: MealView, plates: PlateShape[]): GateResult {
   // The same measure as the plate_full factor (round 12: the factor said 0 while the gate said full): a plate keeping less than
   // half of every way the home has this meal is not full.
   const short = m.eaters.flatMap((e) => {
-    const shape = shapeFor(plates, m.meal, e.name, e.plate), f = shape ? null : plateFullness(m, e, plates);
-    const lack = plateLacks(e, staple, shape) ?? (f && f.value < HALF_FULL ? f.reason.replace(/^[^:]*: /, "") : null);
+    // Only the family's own ways count for the gate (round 13: a tiffin judged by a cuisine's default tiffin failed every day);
+    // the cuisine's usual plates only weigh in the factor.
+    const shape = shapeFor(plates, m.meal, e.name, e.plate), f = shape || !m.ways?.length ? null : plateFullness({ ...m, cuisines: [] }, e, plates);
+    // A plate that is part of one of their ways and short of most of it (rice alone where rice comes with sambar, sabzi and
+    // curd); one that is none of their ways (a poha where the plates say dosa once a week) is another way of having it.
+    const lack = plateLacks(e, staple, shape) ?? (f && f.value > 0 && f.value < HALF_FULL ? f.reason.replace(/^[^:]*: /, "") : null);
     return lack ? [{ name: e.name, lack }] : [];
   });
   return { gate: "full_plate", ok: !short.length, reason: short.length ? short.map((x) => `${x.name}: ${x.lack}`).join("; ") : "everyone has a full plate", who: short.map((x) => x.name) };

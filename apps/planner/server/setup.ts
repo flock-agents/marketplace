@@ -99,7 +99,7 @@ export type FamilyCook = { person: string; days: Weekday[]; quote: string };
 export type WeekdayLunch = { person: string; lunch: "away" | "carries" | "home"; quote: string };
 
 /** The transcript as lines "Q: …" / "A: …": a string of lines, a list of lines, or a list of { q, a }. A setup chat as the Butler
- *  sends it ("Butler: …", "Ankita: …", newest last) becomes the same: a line of the Butler's (its name, `butler`, or Butler,
+ *  sends it ("Butler: …", "Asha: …", newest last) becomes the same: a line of the Butler's (its name, `butler`, or Butler,
  *  Assistant, Flock) is a Q line, anyone else's an A line, and a line with no speaker goes on the line before it. */
 export function transcriptLines(v: unknown, who: { butler?: string; people?: string[] } = {}): string[] {
   const raw = typeof v === "string" ? v.split(/\r?\n/).map((l) => l.trim()).filter(Boolean)
@@ -176,7 +176,7 @@ export function withoutPlaceholders(facts: unknown): unknown {
 export const isPlaceholder = (p: { name: string }): boolean => roleOf(p.name) !== null;
 
 /** A saved person takes the name the chat uses for them (B3: a waitlist placeholder, or another spelling): renamed everywhere,
- *  one person (profiles.ts renamePerson), and a placeholder's role word kept as their relationship ("spouse" is Ankita's). */
+ *  one person (profiles.ts renamePerson), and a placeholder's role word kept as their relationship ("spouse" is Asha's). */
 export function renamePlaceholder(tx: Db, from: string, to: string, by: string, changes: Change[]): boolean {
   const src = tx.select().from(peopleTable).all().find((x) => same(x.name, from));
   const r = renamePerson(tx, from, to, by, changes);
@@ -228,7 +228,7 @@ export function withNamed(facts: unknown, db: Db): unknown {
 
 /** Flock's household facts with the planner's own people at home added (name, group, age, relationship), none twice by name:
  *  the reader then knows everyone the family named to the planner, not only the people Flock's facts list (a run dropped a
- *  child's needs as "Evani is not someone at home" and kept asking "Who is Kritika?"). Visitors stay with their stays. */
+ *  child's needs as "Tara is not someone at home" and kept asking "Who is Nisha?"). Visitors stay with their stays. */
 export function withPlannerPeople(facts0: unknown, db: Db): unknown {
   const facts = withNamed(facts0, db);
   const listed = arr(fact(facts, "people")).filter(isObject);
@@ -302,7 +302,7 @@ export type SetupState = { family_cooks: FamilyCook[]; weekday_lunch: WeekdayLun
   /** The questions for the family, each kept once by its key (updateState.ts OpenAsk): asked at the setup's confirm step. */ asks: OpenAsk[];
   /** Each meal's plates in the family's words, as last read back ("rice, sambar, a poriyal and curd; or ..."). */
   meals?: Record<string, string>;
-  /** The names the waitlist's placeholders took in the chat ("kid" is Agastya: renamePlaceholder), by the placeholder. */
+  /** The names the waitlist's placeholders took in the chat ("kid" is Kabir: renamePlaceholder), by the placeholder. */
   named?: Record<string, string>;
   /** The regional kitchens the read heard them name ("we're South Indian": south), for the cuisines beside their dishes'. */
   kitchen?: string[] };

@@ -37,6 +37,9 @@ const GOALS: Record<string, { kinds: string[]; subs: string[]; foods: string[] }
   high_fibre: { kinds: ["Sabzi", "Salad", "Dal", "Porridge", "Sundal"], subs: [], foods: ["millet", "ragi flour", "oats"] },
 };
 
+/** The catalog kinds that keep a goal (a dal or curd keeps protein), for a repair that adds what keeps it. */
+export const goalKinds = (goal: string): string[] => GOALS[goal]?.kinds ?? [];
+
 /** The sides that keep a goal on a lunch or dinner plate, in the order they take turns (owner, 28 Nov: "extra protein like
  *  paneer or dal on the side"; "rotate dal, paneer, curd or raita, egg, sprouts or chana"); each keeps its goal by GOALS. */
 export const GOAL_SIDES: Record<string, { kind: string; sub?: string }[]> = {

@@ -119,7 +119,7 @@ export const HOW_IT_WORKS_NEXT = "Setup is done: tell them once, in one short me
 // ── What it is read from ──
 
 export type StatusHousehold = { people: { name: string; group: string; self: boolean }[]; cookName: string | null; hasCook: boolean;
-  /** The cook as the household facts say it ("Lakshmi, Mon-Sat, 8am"); "" when none. */ cookSaid: string;
+  /** The cook as the household facts say it ("Sunanda, Mon-Sat, 8am"); "" when none. */ cookSaid: string;
   /** The named cooks of the household's help. */ cookNames: string[];
   weekly: { person: string; where: string; weekdays: string[] }[] };
 export type Snapshot = {
@@ -269,9 +269,9 @@ function confirmsNow(s: Snapshot): OpenAsk[] {
   return confirms;
 }
 
-/** The new people of one turn asked as one question (owner, 30 Nov): "Just to check: who are Kritika and Ivani to you, and
+/** The new people of one turn asked as one question (owner, 30 Nov): "Just to check: who are Nisha and Tira to you, and
  *  are those the right spellings?", one of the message's questions, its keys all marked asked with it. Every who-question is
- *  in it (T2): one in the read's own words ("Who is Agastya?", "What is Appa's name?") is added to it as it is. */
+ *  in it (T2): one in the read's own words ("Who is Kabir?", "What is Appa's name?") is added to it as it is. */
 export function mergeWho(asks: OpenAsk[]): OpenAsk[] {
   const who = asks.filter((a) => a.kind === "who");
   if (who.length < 2) return asks;

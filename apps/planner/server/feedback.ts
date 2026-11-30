@@ -70,9 +70,9 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
 export const MEAL_CHANGE_KINDS = ["rename", "merge", "remove"] as const;
 export const isMealChange = (x: Record<string, unknown>): boolean => (MEAL_CHANGE_KINDS as readonly unknown[]).includes(x.kind);
 
-/** What the family said that changes the meals or the people, each acted on: a name corrected ("Son's name is Agastya (not
- *  Agasti)": the same person renamed everywhere, never a second one), two meals that are one ("you are repeating two lunch
- *  boxes… make one box for Agastya": one kept, for him, the other off the plan), a meal they stop ("no need for the kid's
+/** What the family said that changes the meals or the people, each acted on: a name corrected ("Son's name is Kabir (not
+ *  Kabeer)": the same person renamed everywhere, never a second one), two meals that are one ("you are repeating two lunch
+ *  boxes… make one box for Kabir": one kept, for him, the other off the plan), a meal they stop ("no need for the kid's
  *  tiffin"). Renames first, so the meals after them read the right names. What cannot be placed is asked, never dropped. */
 export function applyMealChanges(db: Db, emit: Emit, items: Record<string, unknown>[], today: string, by: string): { changed: string[]; confirm: string[] } {
   const changed: string[] = [], confirm: string[] = [];

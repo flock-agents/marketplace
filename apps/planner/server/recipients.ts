@@ -1,8 +1,8 @@
 // Who a plan or a shopping list is sent to (spec "Visitors, guests and stays", owner): the people who usually live at home and
 // whoever decides, cooks or shops. Visitors (usually_home 0) and a meal's guests are counted as eaters, never sent to.
 // Each real person once (setup-order spec D4): a waitlist placeholder ("spouse", "kid", "parents") once the chat named who it
-// stands for, or a second row of a person already there ("Shiva" beside "Shiva Shankar"; "Agasti" the family corrected to
-// "Agastya"), is that person, never a recipient of its own.
+// stands for, or a second row of a person already there ("Ravi" beside "Ravi Kumar"; "Kabeer" the family corrected to
+// "Kabir"), is that person, never a recipient of its own.
 import { asc } from "drizzle-orm";
 import { people } from "./db/schema";
 import { getHouse, type Db } from "./family";
@@ -36,17 +36,17 @@ const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 /** The family's people as recipients, each real person once, with the names the left-out rows went by: a placeholder whose
  *  tie a named person holds (else a named person of no tie said, in no other group), a person's first name beside their full
- *  name, and a name the family corrected ("Agastya (not Agasti)"). */
+ *  name, and a name the family corrected ("Kabir (not Kabeer)"). */
 function realPeople(family: Person[]): { kept: Person[]; alias: Map<string, string> } {
   const home = family.filter((p) => p.active !== 0 && p.usually_home !== 0);
   const alias = new Map<string, string>();
   const gone = new Set<Person>();
   const named = home.filter((p) => !isPlaceholder(p));
-  // A name the family said is not this person's ("Son's name is Agastya (not Agasti)").
+  // A name the family said is not this person's ("Son's name is Kabir (not Kabeer)").
   for (const p of named) for (const q of named) {
     if (p !== q && !gone.has(p) && new RegExp(`\\bnot\\s+${escape(q.name.trim())}\\b`, "i").test(saidOf(p))) { gone.add(q); alias.set(low(q.name), p.name); }
   }
-  // A first name beside the full name of the same person ("Shiva", "Shiva Shankar").
+  // A first name beside the full name of the same person ("Ravi", "Ravi Kumar").
   for (const p of named) for (const q of named) {
     if (p !== q && !gone.has(p) && !gone.has(q) && !low(q.name).includes(" ") && low(p.name).startsWith(`${low(q.name)} `)) { gone.add(q); alias.set(low(q.name), p.name); }
   }

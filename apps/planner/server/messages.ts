@@ -116,7 +116,7 @@ export function reminderText(r: ReminderText, opts: { app?: boolean } = {}): str
   const top: string[] = [];
   if (r.meals.length) {
     const when = r.which === "afternoon" ? "Tonight" : "Tomorrow";
-    // Each meal on its own line by its name ("Lunch: rajma chawal, bhindi", "Agastya's tiffin: idli"): one line of dishes
+    // Each meal on its own line by its name ("Lunch: rajma chawal, bhindi", "Kabir's tiffin: idli"): one line of dishes
     // with no meal names read jumbled (F2, staging). One meal alone stays one line.
     const meals = r.meals.length === 1 ? `${when}: ${meal(r.meals[0])}` : [`${when}:`, ...r.meals.map((m) => `${capital(m.slot)}: ${meal(m)}`)].join("\n");
     top.push(r.which === "afternoon" ? (r.meals.length === 1 ? `${meals}. ${ANYTHING}` : `${meals}\n${ANYTHING}`) : meals);
@@ -253,9 +253,9 @@ export function weekMessage(i: { monday: MealView[]; link: string; unmet?: strin
 }
 
 /** One meal of the plan as the message says it. `aside`: the people whose food differs there, in their words (notes.ts
- *  mealAside: "Gowri Shankar: two phulkas, no rice"), said after its dishes. */
+ *  mealAside: "Grandpa: two phulkas, no rice"), said after its dishes. */
 export type PlanMeal = { slot: string; skip: string | null; note: string | null; aside?: string | null;
-  /** Who usually eats it but not that day, said before the dishes (V2: "Lunch (Gowri Shankar fasting, not eating): ..."). */ off?: string | null;
+  /** Who usually eats it but not that day, said before the dishes (V2: "Lunch (Grandpa fasting, not eating): ..."). */ off?: string | null;
   dishes: { name: string; note: string | null; not_for?: string[]; for_people?: string[] }[] };
 /** Who is not at a meal, said before its dishes so no one reads them as theirs. */
 const offText = (m: Pick<PlanMeal, "off">): string => (m.off ? ` (${m.off})` : "");
@@ -331,7 +331,7 @@ export type EventAsk = { title: string; who: string | null; when: string };
 /** At most this many calendar entries are named in the question; the rest are counted. */
 export const EVENTS_NAMED = 3;
 /** A planned dish whose fit for a person's rule is not known (one meaning model: unknown = plan and ask): "is the Kadhi OK for
- *  Gowri Shankar, no egg". `tag`: the rule's ingredient tag; `allergy`: the rule is an allergy (asked first). */
+ *  Grandpa, no egg". `tag`: the rule's ingredient tag; `allergy`: the rule is an allergy (asked first). */
 export type CheckAsk = { dish: string; who: string; tag: string; allergy: boolean };
 /** At most this many checks are named in the question; the rest are counted ("2 more to check on the week page"). */
 export const CHECKS_NAMED = 3;
@@ -420,7 +420,7 @@ export function joinChanges(ts: ChangeText[]): ChangeText | null {
 }
 
 /** A meal's note (a fast) on this many days or more is said once, under "All week", not on each day. A dish's own note ("no
- *  cashews for Agastya") stays on its dish: it holds for that dish, never the whole week. */
+ *  cashews for Kabir") stays on its dish: it holds for that dish, never the whole week. */
 const ALL_WEEK_DAYS = 3;
 
 /** The plan's message (spec §5.6): the week by day, the standing notes once ("All week"), what could not be kept and the

@@ -206,11 +206,11 @@ export async function readEvents(o: { events: CalendarEvent[] | null; dated: Dat
 /** One slot-day of the week as the plan works on it. `fixed`: the family set its dishes (an edited slot-day with dishes) or it
  *  is before today: kept as it is, read for counts. `why`: who is missing from the usual people and why, for the slot call.
  *  `fasting`: notes for a person fasting with what they may eat. `off`: who usually eats it but not that day, fasting or away,
- *  so the plan's line says so (T1: "Lunch: Rice, Sambar (Gowri Shankar fasting)"). */
+ *  so the plan's line says so (T1: "Lunch: Rice, Sambar (Grandpa fasting)"). */
 export type PlanDay = { date: string; slot: string; people: string[]; guests: Guest[]; occasion: string | null; new_dishes_allowed: number | null;
   skip: Skip | null; edited: boolean; fixed: boolean; why: string[]; fasting: string[]; dishes: string[]; note: string | null; off?: Off[];
   /** Who else is at home for it: an add-on's or own meal's main meal's people that day (W1: "no eggs while they stay" holds at
-   *  Yogesh's own breakfast while his parents are at the family's). */ present?: string[];
+   *  Arun's own breakfast while his parents are at the family's). */ present?: string[];
   /** Dishes kept off it (a swapped-out dish, W3). */ not?: string[] };
 export type Off = { who: string; why: "fasting" | "away" };
 
@@ -268,7 +268,7 @@ export function ownMealInstead(b: Pick<Slot, "templates">): boolean {
     && (!t.share || t.share === "usually" || t.share === "daily"));
 }
 /** The meal a person's own add-on is made at home in place of, on the days the family eats that meal out or orders it in
- *  (owner, 29 Nov: "for Evaani we make a little bit at home on Sunday evening"): an add-on kept to days that are all its main
+ *  (owner, 29 Nov: "for Taara we make a little bit at home on Sunday evening"): an add-on kept to days that are all its main
  *  meal's skip days. Its main meal, else null. */
 export function madeWhenOut(s: Pick<Slot, "kind" | "addon_of" | "days" | "usual_people">, slots: Pick<Slot, "name" | "skip_days">[]): Pick<Slot, "name" | "skip_days"> | null {
   if (s.kind !== "addon" || !s.addon_of || !s.days.length || !s.usual_people.length) return null;
@@ -331,7 +331,7 @@ export function buildDays(o: { weekStart: string; from: string; slots: Slot[]; p
         }
       }
       // A person's own meal had every day in place of this one (Appa's ragi dosa or oats: one whole dish, most days) takes them
-      // off it: they are not at the family's breakfast too (round 12: Gowri Shankar scored at both).
+      // off it: they are not at the family's breakfast too (round 12: Grandpa scored at both).
       if (s.kind === "main") for (const b of o.slots) {
         if (b.active === false || b.kind !== "addon" || b.extras || !same(b.addon_of ?? "", s.name) || (b.days.length && !b.days.includes(day)) || !ownMealInstead(b)) continue;
         for (const bp of b.usual_people) {

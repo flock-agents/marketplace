@@ -343,7 +343,7 @@ export function keepFoodShare(counts: readonly number[], foods: readonly (readon
 /** Is a catalog item of the family's cuisines: its own cuisines, else its kind's (an item of none is everyone's). */
 const ofCuisines = (it: CatalogItem, kind: { cuisines: string[] }, cuisines: ReadonlySet<string>) =>
   (it.cuisines?.length ? it.cuisines : kind.cuisines).some((c) => cuisines.has(norm(c)));
-/** One of a few filler days for a goal of the family's (`goals`) the meal's own plates keep none of (Evani's calories at an egg
+/** One of a few filler days for a goal of the family's (`goals`) the meal's own plates keep none of (Tara's calories at an egg
  *  and dosa breakfast: a paratha some mornings), never all of them: with none of the first `free` keeping one, the first plate
  *  after them that does takes the last day. */
 function withGoalDay(plates: string[][], free: number, templates: readonly MealTemplate[], goals: readonly string[]): string[][] {
@@ -1098,6 +1098,9 @@ export function fillWeek(input: FillInput): FillResult {
     if (!loose && saidRowsAt(s.name, it).some((l) => l.max != null && !wordsAllow(s.name, { ...l, days: null }, d.date, limitUse))) return false;
     if (loose) return true;
     if (s.kind !== "addon" && hadOn(d.date, s.name).has(it.key)) return false;
+    // An add-on's dish had at another meal that day comes only after another fits (round 13: curd rice in the tiffin, at
+    // lunch and at his own dinner on one day).
+    if (s.kind === "addon" && !o.repeat && hadOn(d.date, s.name).has(it.key)) return false;
     if (!o.next && hadOn(addDays(d.date, -1)).has(it.key)) return false;
     if (!o.repeat && usedDates.get(it.key)?.size) return false;
     // Nor one had in the last few days before the week (W3: a re-plan of Monday next to last week's days); further back the
@@ -1300,7 +1303,7 @@ export function fillWeek(input: FillInput): FillResult {
     const people = d.people;
     // The people fed at their own add-on that day are not fed here.
     // (Only an add-on that has something to give: one with no dish of theirs and no template feeds nobody.)
-    // An extras add-on (Shiva's eggs and salad beside the home lunch) keeps its people at the main meal.
+    // An extras add-on (Ravi's eggs and salad beside the home lunch) keeps its people at the main meal.
     const atTable = s.kind === "addon" ? people : people.filter((p) => { const a = ownAddon(w, dayOf(d), p); return !a || !canFeed(a.slot) || !!slotByKey.get(a.slot.toLowerCase())?.extras; });
     if (ti === undefined) {
       // A main meal at home with no template for that day still has a plate: a dish of theirs here, else a plain one, new.
@@ -1656,7 +1659,7 @@ export function fillWeek(input: FillInput): FillResult {
   return res;
 }
 
-/** A filled plate kept to the meal's plates (A5, B1; Shiva, 29 Nov: "three dals ... just do one dal"): of the dishes for everyone,
+/** A filled plate kept to the meal's plates (A5, B1; Ravi, 29 Nov: "three dals ... just do one dal"): of the dishes for everyone,
  *  one whole dish at most, and of each other kind (dal, sabzi, a rice curry) no more than the meal's fullest plate of that kind
  *  has (one when none has it); a box no more dishes than its fullest plate. The staples
  *  (roti, rice, curd) and a dish for some people only (a swap's, a person's own) are never cut, nor the own dish of those a

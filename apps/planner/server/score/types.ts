@@ -31,7 +31,7 @@ export type EaterView = { name: string; plate: DishView[];
   /** Their soft rules that hold at this meal, and whether a dish on their plate keeps each. */ shoulds: { quote: string; kept: boolean; need?: string[] }[];
   /** They had a busy meal lately whose likes were relaxed: a liked dish now makes up for it. */ relaxedBefore: boolean;
   /** Their goals another meal that day or the day before keeps on their plate (a goal is the day's food, not every meal's). */ goalsNear?: string[];
-  /** Their goals a standing note of theirs that holds at this meal keeps, whatever the plate (a portion practice: "Evani: add
+  /** Their goals a standing note of theirs that holds at this meal keeps, whatever the plate (a portion practice: "Tara: add
    *  ghee" is more ghee in her portion; factors noteKeepsGoal). */ goalsNoted?: string[] };
 
 /** When the meal is made and how much time there is (window.ts). `group`: the meals made in one go that day (a cook's morning

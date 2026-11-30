@@ -150,7 +150,7 @@ function saveRead(tx: Db, json: Record<string, unknown>, lines: Line[], o: { aft
   const out: Saving = { saved: [], confirm: [], mustsOpen: [], changed: [] };
   const items = (k: string) => (Array.isArray(json[k]) ? (json[k] as unknown[]).filter(isObject) : []);
   /** `keep`: what the read says of them is theirs, so someone not placed yet is saved under the read's word and asked about
-   *  once (X1: "appa's diabetic" before his name was said was lost); a bare name with nothing said of it is only asked. */
+   *  once (X1: "grandma's diabetic" before his name was said was lost); a bare name with nothing said of it is only asked. */
   const placed = (name: string, info: Record<string, unknown> = {}, keep = false): { name: string } | null => {
     if (isHouseWord(name)) return { name };
     const r = placePerson(tx, { name, household_person: str(info.household_person) || null, relationship: str(info.relationship) || null, group: str(info.group) || null,
@@ -175,7 +175,7 @@ function saveRead(tx: Db, json: Record<string, unknown>, lines: Line[], o: { aft
   for (const p of items("people")) {
     const name0 = str(p.name);
     if (!name0 || (str(p.op) === "remove" && folded.has(name0.toLowerCase()))) continue;
-    // A name corrected is the one person renamed everywhere, never a second person (owner, 29 Nov: "Evaani is her name, not Ivani").
+    // A name corrected is the one person renamed everywhere, never a second person (owner, 29 Nov: "Taara is her name, not Tira").
     if (str(p.was) && renamePlaceholder(tx, str(p.was), name0, o.by, o.changes)) (o.after ? out.changed : out.saved).push(`${str(p.was)} is ${name0}`);
     if (str(p.op) === "remove") {
       const row = tx.select().from(people_t).all().find((x) => same(x.name, name0));
@@ -531,9 +531,9 @@ export async function runUpdate(deps: UpdateDeps, b: Record<string, unknown>, by
   }
   // A plate asked for on one planned day ("rajma chawal on Friday lunch"): that day now, said with the re-plan as one message.
   if (saving.home.dayPlates.length) answer = await withDayPlates(deps, answer, saving.home.dayPlates, today, headers);
-  // A correction of something saved ("she comes at 7:30, not 7"): the Butler says in a few words that it is changed.
+  // A correction of something saved ("she comes at 9, not 8"): the Butler says in a few words that it is changed.
   if (after && saving.home.corrected && !answer.message && answer.changed.length)
-    answer = { ...answer, say: "They corrected something: acknowledge it in a few words (\"Got it, 7:30.\"), reading nothing else back." };
+    answer = { ...answer, say: "They corrected something: acknowledge it in a few words (\"Got it, 9.\"), reading nothing else back." };
   answer.gaps = await statusGaps(deps);
   savePass(db, h.id, { read: fresh, chat: toChat, consumed: fresh, held: heldNow(), gaps: answer.gaps, musts: { add: saving.mustsOpen, resolved: (m) => resolvedMust(db, m) },
     answered }, by);
@@ -552,7 +552,7 @@ export function spacedDate(db: Db, x: { date: string; meal: string; dishes: stri
   const has = (date: string) => days.some((d) => d.date === date && d.dishes.some((y) => own.includes(dishKey(y.dish))));
   const near = (date: string) => has(addDays(date, -1)) || has(addDays(date, 1));
   if (!own.length || !near(x.date)) return x.date;
-  // Never a day whose plate is the meal's dish for that weekday ("saturday is bisi bele bath").
+  // Never a day whose plate is the meal's dish for that weekday ("friday is pasta night").
   const dayDish = (d: SlotDay) => (getSlot(db, x.meal)?.templates ?? []).some((t) => t.days?.includes(weekdayOf(d.date!))
     && t.parts.some((p) => isKindPart(p) && !!p.dish && d.dishes.some((y) => dishKey(y.dish) === dishKey(p.dish!))));
   const free = days.filter((d) => d.date! >= today && !d.edited && d.status !== "confirmed" && !d.skip && !has(d.date!) && !near(d.date!) && !dayDish(d))
@@ -579,7 +579,7 @@ async function withDayPlates(deps: UpdateDeps, a: UpdateAnswer, plates: { date: 
       swapped.push({ date: x.date, slot: day.slot, dishes: [{ name: `the family's ${main.slot.toLowerCase()}` }] as Swapped["dishes"] });
       continue;
     }
-    // A hard rule beats a request (R1: eggs asked on a dinner the parents eat at, while "no eggs while they stay" holds): the
+    // A hard rule beats a request (R1: a dish asked on a dinner a guest eats at, while their rule holds then): the
     // meal stays as it was, and the reply says why in a few words and offers a day it can go.
     const b = dishBreaksAt(deps.db, x.date, day.slot, dishes, today);
     if (b.why.length) {
@@ -710,7 +710,7 @@ export function sideFor(db: Db, day: SlotDay, choices: string[], cuisines: strin
   }
   return null;
 }
-/** A planned meal swapped as the family said it (A1, A4, A5; Shiva, 29 Nov: "just do chapati with dal and a sabji instead" left
+/** A planned meal swapped as the family said it (A1, A4, A5; Ravi, 29 Nov: "just do chapati with dal and a sabji instead" left
  *  "Chapati, Dal, Sabji, Lauki chana dal, Toor dal, Cabbage sabzi"). One dish said: that dish in place of the one swapped. A
  *  plate said (two foods or more): that plate, one dish for each food said, the plate's own dish of that kind kept where it has
  *  one (its Toor dal is the "dal"; one dal means one dal), and its dishes of kinds not said kept as they are. A category word is

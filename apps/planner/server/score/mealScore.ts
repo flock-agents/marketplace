@@ -53,7 +53,9 @@ export function mealWeights(p: ScoreProfile, m: Pick<MealView, "meal" | "window"
 export function scoreMeal(m: MealView, p: ScoreProfile): MealScore {
   const household = scoreOf("household", m, p), variety = scoreOf("variety", m, p), ease = scoreOf("ease", m, p);
   const persons = m.eaters.map((e) => ({ name: e.name, ...personOf(m, e, p) }));
-  const people = persons.length ? Math.min(...persons.map((x) => x.value)) : NOTHING_AGAINST;
+  // Someone who adjusts counts half (their score halfway to 10): the others come first.
+  const flex = (n: string) => (p.flexible ?? []).some((x) => x.toLowerCase() === n.toLowerCase());
+  const people = persons.length ? Math.min(...persons.map((x) => (flex(x.name) ? (x.value + 10) / 2 : x.value))) : NOTHING_AGAINST;
   const gates = [criticalGate(m), fullPlateGate(m, p.plates), easeGate(ease.value, p.ease_cutoff)];
   const valid = gates.every((g) => g.ok);
   const weights = mealWeights(p, m);

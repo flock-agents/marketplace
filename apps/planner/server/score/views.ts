@@ -255,8 +255,20 @@ export function mealViews(i: ViewInput): MealView[] {
     const since = sinceOf(seen, u);
     return { date: u.main.date, weekday: weekdayOf(u.main.date), slot: u.slot.name, meal: mealCategory(u.slot, i.kitchen.slots), eaters: u.eaters.map((e) => eaterOf(i, u, e, capped)),
       dishes: u.dishes.map((x) => x.view), window: windows.get(u)!, sinceSame: since.same, sinceKind: since.kind, frequency: frequencyOf(i.w, seen, u), cuisines: i.cuisines, today: i.today, regulars: regulars.get(u),
-      ways: (u.slot.templates ?? []).map((t) => t.parts.flatMap((p) => ("kind" in p && p.kind && !("from" in p) ? [p.kind] : []))).filter((w) => w.length) };
+      ways: waysOfSlot(u.slot, i.kitchen.slots) };
   })))), i.past, capped);
+}
+
+/** A meal's own ways of plating it, by its templates' kinds; a box that is another meal as made ("same as lunch") has that
+ *  meal's ways (round 13: every tiffin failed full_plate against a cuisine's default tiffin). */
+export function waysOfSlot(slot: Slot, slots: Slot[], seen: string[] = []): string[][] {
+  return (slot.templates ?? []).flatMap((t) => {
+    const whole = t.parts.length === 1 && "from" in t.parts[0] && !("kind" in t.parts[0] && (t.parts[0] as { kind?: string }).kind) ? (t.parts[0] as { from: string }).from : null;
+    const linked = whole ? slots.find((x) => same(x.name, whole)) : undefined;
+    if (linked && !seen.includes(linked.name)) return waysOfSlot(linked, slots, [...seen, slot.name]);
+    const kinds = t.parts.flatMap((p) => ("kind" in p && p.kind ? [p.kind] : []));
+    return kinds.length ? [kinds] : [];
+  });
 }
 
 /** A food good for someone ("millets are good for him") kept at one of their meals that day or the two before is kept. */

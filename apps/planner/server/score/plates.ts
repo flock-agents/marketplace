@@ -29,7 +29,7 @@ export function shapeFor(shapes: PlateShape[], meal: Meal, who: string, plate: P
  *  his phulkas") always holds for them. */
 function onOtherStaple(s: PlateShape, plate: PlateDish[]): boolean {
   const staples = s.needs.filter((n) => roleOfKind(n) === "staple");
-  // A whole dish that is the meal by itself (pav bhaji, idli with sambar: manual test 30 Nov, "Yogesh: no dal") is another
+  // A whole dish that is the meal by itself (pav bhaji, idli with sambar: manual test 30 Nov, "Arun: no dal") is another
   // way of having it too: the roti-sabzi plate's dal is that plate's.
   if (s.who) return false;
   if (!s.kind && plate.some((d) => d.role === "complete") && !staples.some((n) => plate.some((d) => keeps(n, d)))) {

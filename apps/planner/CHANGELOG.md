@@ -1,5 +1,12 @@
 # Changelog
 
+## 4.5.0-exp.13
+
+- Experiment: every meal is checked before the plan goes out and fixed when something is off: a dish someone cannot have is
+  swapped for the closest one they can, a plate missing its usual part gets it, a meal that is too much work gets simpler.
+  A change is kept only when the week as a whole gets better, so variety is never traded away for one thing. You are asked
+  only when a food rule or a health need would be at risk, or two things you said cannot both hold, and at most once per plan.
+
 ## 4.5.0-exp.12
 
 - Experiment: a school box you mention is always planned, and the child is not counted at the home lunch. When you name the

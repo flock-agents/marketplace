@@ -575,7 +575,7 @@ export function mountChangeRoutes(hono: Hono<any>, deps: Omit<ChangeDeps, "now">
     return { body: { ok: true, dish: dishName, outcome, library: listLibrary(db, { names: [dishName] }), ...proposal } };
   });
 
-  /** The answer to the plan's check question, "Is the Kadhi OK for Gowri Shankar, no egg?" (spec §9.1), saved as the dish's read
+  /** The answer to the plan's check question, "Is the Kadhi OK for Grandpa, no egg?" (spec §9.1), saved as the dish's read
    *  for the person's hard rules' ingredient tags it was not read for (T), so it is never asked again for them: fits, the dish
    *  is read as without T; not_for, read as having T, and that slot-day planned again (the person gets an item they can eat). */
   async function checkAnswer(date: string, dishName: string, slotName: string, who: string, answer: CheckAnswer, by: string) {
@@ -636,6 +636,6 @@ const FEEDBACK_OF_OUTCOME: Record<"not_made" | "disliked" | "kept" | "not_again"
 /** The answers to the question about a brand-new dish before it is cooked. */
 export const NEW_DISH_ANSWERS = ["ok", "swap", "dont_like"] as const;
 type NewDishAnswer = (typeof NEW_DISH_ANSWERS)[number];
-/** The answers to the plan's check question about a dish and a person's rule ("Is the Kadhi OK for Gowri Shankar, no egg?"). */
+/** The answers to the plan's check question about a dish and a person's rule ("Is the Kadhi OK for Grandpa, no egg?"). */
 export const CHECK_ANSWERS = ["fits", "not_for"] as const;
 type CheckAnswer = (typeof CHECK_ANSWERS)[number];

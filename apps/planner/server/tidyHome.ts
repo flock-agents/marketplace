@@ -1,4 +1,4 @@
-// The household kept tidy after every update (owner, 30 Nov: "Parents" kept beside Rajesh and Meera): a group placeholder
+// The household kept tidy after every update (owner, 30 Nov: "Parents" kept beside Mohan and Uma): a group placeholder
 // whose people are named becomes those people, one person in two rows is one, and what belongs to no one is gone. Structure
 // only, every step logged (rule impact).
 import { eq } from "drizzle-orm";
@@ -13,7 +13,7 @@ const list = (v: string | null): string[] => { try { const x = JSON.parse(v ?? "
 const uniq = (xs: string[]) => xs.filter((x, i) => xs.findIndex((y) => same(x, y)) === i);
 const now = () => new Date().toISOString();
 
-/** A group placeholder ("Parents") named as its people ("my parents are Rajesh and Meera"): the first takes its place (renamed
+/** A group placeholder ("Parents") named as its people ("my parents are Mohan and Uma"): the first takes its place (renamed
  *  or merged), each other one gets what it had (its rules, its profile, its stays, its place in rules kept to who is here). */
 export function foldGroup(tx: Db, from: string, members: string[], by: string, changes: Change[]): boolean {
   const row = tx.select().from(people_t).all().find((p) => same(p.name, from));
@@ -60,6 +60,19 @@ export function tidyHome(tx: Db, by: string, changes: Change[]): string[] {
     const k = meaning(r);
     if (seen.has(k)) { removeRule(tx, r.id, by, changes); done.push(`rule said twice: ${r.quote}`); continue; }
     seen.add(k);
+  }
+  // One person, one meal of their own for a meal: a second slot of the same people for the same meal on the same days (a
+  // "lunch" beside their tiffin) goes (round 13).
+  const own = listSlots(tx).filter((x) => x.kind !== "main" && x.usual_people.length);
+  const mealOf = (x: (typeof own)[number]) => (x.kind === "addon" ? x.addon_of ?? "" : String(x.order));
+  for (const [i, b] of own.entries()) {
+    const twin = own.slice(0, i).find((a) => a.kind === b.kind && same(mealOf(a), mealOf(b)) && a.usual_people.length === b.usual_people.length
+      && a.usual_people.every((p) => b.usual_people.some((q) => same(p, q))) && (!a.days.length || !b.days.length || a.days.some((dd) => b.days.includes(dd))));
+    if (!twin) continue;
+    // The one kept to more days (the box said for the school week) stays; the other goes.
+    const [keep, drop] = (b.days.length || 7) > (twin.days.length || 7) ? [b, twin] : [twin, b];
+    upsertSlot(tx, { name: drop.name, active: false }, by, changes);
+    done.push(`${drop.name}: one meal with ${keep.name}`);
   }
   // Removed people: nothing of theirs is left.
   const rows = tx.select().from(people_t).all();

@@ -5,7 +5,7 @@ import { NOTE_WORDS_MAX, PLATE_HINTS } from "./db/constants";
 import { targetText } from "./targets";
 import type { Rule } from "./slotStore";
 
-/** The words of a note after the name it starts with ("Yogesh: low oil" is "low oil"). */
+/** The words of a note after the name it starts with ("Arun: low oil" is "low oil"). */
 const unnamed = (r: Rule) => (r.who && r.quote.toLowerCase().startsWith(`${r.who.toLowerCase()}:`) ? r.quote.slice(r.who.length + 1) : /^everyone:/i.test(r.quote) ? r.quote.slice(9) : r.quote).trim();
 /** A rule's own few words: the read's, else its quote (less a name it starts with). */
 const wordsOf = (r: Rule): string => (r.words ?? unnamed(r)).trim();
