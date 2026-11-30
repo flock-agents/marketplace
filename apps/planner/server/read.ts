@@ -231,8 +231,8 @@ function applyMeals(tx: Db, v: unknown, ctx: ApplyCtx, out: Applied, carries: st
     if (!name) continue;
     if (op === "remove") {
       if (!had || had.kind === "main") continue;
-      // A box said to carry the meal made at home ("kabir takes the same lunch we make at home") is that box as the meal, never
-      // gone (Ravi round 10: the school tiffin removed, Kabir counted at the home lunch).
+      // A box said to carry the meal made at home ("leo takes the same lunch we make at home") is that box as the meal, never
+      // gone (Ravi round 10: the school tiffin removed, Leo counted at the home lunch).
       const main = replacedMeal(had, listSlots(tx));
       if (main && had.usual_people.length && had.usual_people.every((p) => carries.some((c) => same(c, p)))) {
         upsertSlot(tx, { name: had.name, templates: [{ parts: [{ from: main.name }], share: null, said: null }] }, ctx.by, ctx.changes);
@@ -483,7 +483,7 @@ export function ensureBox(tx: Db, person: string, ctx: Pick<ApplyCtx, "by" | "ch
 
 /** The kinds of question the read may ask during setup: what blocks the first plan. */
 export const SETUP_ASK_KINDS: readonly AskKind[] = ["who", "box", "allergy", "fast", "health"];
-/** A who-question's subject: the person, never its wording ("appa's name", "your appa": appa), so one person is one question. */
+/** A who-question's subject: the person, never its wording ("nana's name", "your nana": nana), so one person is one question. */
 export const whoSubject = (about: string): string => plainWords(about).replace(/^(?:your|my|our|the) /, "").replace(/s? name$/, "").replace(/ s$/, "").trim();
 /** The read's questions as kept: each by its kind and what it is about, so one question is asked once, whatever its words. */
 export function readAsks(v: unknown): NewAsk[] {

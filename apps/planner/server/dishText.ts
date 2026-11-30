@@ -36,5 +36,5 @@ export function lastTimeText(r: LastTime | null | undefined): string | null {
   return r.rating === "didnt_work" ? "didn't work" : null;
 }
 
-/** Lower case, letters and digits only, one space between words ("Kabir's" is "kabirs"): how the family's words are compared. */
+/** Lower case, letters and digits only, one space between words ("Leo's" is "leos"): how the family's words are compared. */
 export const plainWords = (s: string): string => s.toLowerCase().replace(/[’']/g, "").replace(/[^\p{L}\p{N}]+/gu, " ").trim();

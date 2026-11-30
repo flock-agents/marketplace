@@ -409,7 +409,7 @@ async function updateOnce(deps: UpdateDeps, b: Record<string, unknown>, by: stri
   const { db } = deps;
   const today = todayStr(deps.now());
   const log = deps.change.log ?? ((l: string) => console.log(`[planner] update: ${l}`));
-  // The family's words name a person's own meal or box as a meal ("Kabir's tiffin"): the read sees them so, and its changes
+  // The family's words name a person's own meal or box as a meal ("Leo's tiffin"): the read sees them so, and its changes
   // are plate rules again when it is saved (plates.ts).
   commit(db, deps.emit, (tx, ch) => restorePlates(tx, by, ch));
   const h = getHouse(db);

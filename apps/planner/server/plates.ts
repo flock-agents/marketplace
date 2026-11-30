@@ -5,7 +5,7 @@
 //   - own    { who, slots: [the meal], days?, frequency?, items: its plates (JSON MealTemplate each), words: its name,
 //              to: "instead" when it is their whole meal then (their light dinner after a fast, their ragi dosa breakfast),
 //              "extras" when it is beside the family's plate (a fruit and soaked almonds with breakfast) }
-//   - packed { who, slots: [the meal], days, words: the plate's name ("Kabir's tiffin") }
+//   - packed { who, slots: [the meal], days, words: the plate's name ("Leo's tiffin") }
 // The plan reads an own rule as a person's own meal of that meal (an in-memory add-on: its share, its days, its plates) and
 // folds what it plans into the meal's dishes, for that person; a packed rule only names that person's plate on its days.
 // The 4.5 slots (add-ons, boxes, own meals in place of a home meal) are migrated to these (migratePlates), logged, silent.
@@ -123,7 +123,7 @@ export function migratePlates(tx: Db, by: string, changes: Change[]): MigrationL
 
 /** The plate rules as the 4.5 meals they were (an own dish as an add-on, a whole own meal as a meal in place of the home
  *  one, a packed plate as a box of the home meal as made), in memory: what the read and the family's words about meals see,
- *  so "Kabir's tiffin" and "dad's breakfast" are still named as they say them. */
+ *  so "Leo's tiffin" and "dad's breakfast" are still named as they say them. */
 export function plateMeals(rules: Rule[], slots: Slot[]): Slot[] {
   const packed = rules.filter((r) => r.what === "packed" && !!r.who).flatMap((r): Slot[] => {
     const main = mealOfRule(r, slots);

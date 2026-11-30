@@ -35,11 +35,11 @@ half of `roles` ("who orders the groceries"); the rule "whoever orders connects 
 
 Outline example (the owner's house):
 
-> Breakfast: one of idli, dosa, poha, pongal, upma. Agastya's box: the same, with a fruit and soaked almonds.
-> Lunch: rice, one gravy (sambar, rasam, kootu or kuzhambu) and one dry sabzi. Agastya's box (school days): plain
+> Breakfast: one of idli, dosa, poha, pongal, upma. Sam's box: the same, with a fruit and soaked almonds.
+> Lunch: rice, one gravy (sambar, rasam, kootu or kuzhambu) and one dry sabzi. Sam's box (school days): plain
 > paratha rolled with the lunch sabzi.
 > Dinner: rotis (dad: plain paratha) with a North Indian sabzi; Thu/Fri something new; Sunday ordered in (oats for dad and
-> Agastya).
+> Sam).
 > Anything special, like something someone doesn't eat, an allergy or a fasting day? Or is this right?
 
 ## Confirms
@@ -48,7 +48,7 @@ Kept, but only real uncertainty that changes the plan, each asked **once**:
 
 | kind | example | source today |
 |---|---|---|
-| box | "Does Agastya carry a box to school, and what goes in it?" | setup.ts:1140–1156 |
+| box | "Does Sam carry a box to school, and what goes in it?" | setup.ts:1140–1156 |
 | who | "Who is Ekam? I don't have them among the people at home." | setup.ts:587 whoAsk |
 | word | "What do you mean by 'X': one dish, or a different one each time?" — only for a word the catalog does not know | setup.ts:2274 kindsAsk |
 | plate | "Is a roll the whole dinner, or do you have something with it?" — never when they said what goes with it | setupStatus plate |
@@ -109,7 +109,7 @@ it, their tests, `evals/households/` (new h19).
   (the six-curry lunch stayed after "we make only one of them plus one dry sabzi").
 - B2 cook kept: a passing "the cook is off / when the cook doesn't come" never clears a saved cook (setup.ts:1449–1451).
 - B3 people: waitlist placeholders (`spouse`, `kid`+age, `parents`/`father`…) are matched to the names said in chat
-  (Ankita = spouse, Agastya = kid, dad = parents/father): one person, the placeholder renamed; a name the reads cannot
+  (Lina = spouse, Sam = kid, dad = parents/father): one person, the placeholder renamed; a name the reads cannot
   place ("Ekam" from a garbled transcript) is a `who` ask, never saved as a person.
 - B4 confirms: the contract above; `unwrittenAsk` gone; asked once; during setup `confirm: []`.
 - B5 lists: "sambar, rasam, kootu, vatakuzhambu et cetera, and dal" at one meal = one of them on a plate (alternatives),
@@ -125,19 +125,19 @@ it, their tests, `evals/households/` (new h19).
 Files: `server/feedback.ts` and the feedback path of `server/update.ts` (`planner_feedback`, ~line 690–780 — coordinate:
 lane B edits the setup path of the same file; keep your edits inside the feedback function and new helpers in
 `server/feedback.ts`), `server/slotStore.ts`, `server/profiles.ts`, their tests.
-- C1 feedback can merge two boxes into one ("you are repeating two lunch boxes… make one box for Agastya"), remove a
-  box, and rename a person ("Son's name is Agastya") — the person renamed everywhere (slots' usual_people, rules' who,
+- C1 feedback can merge two boxes into one ("you are repeating two lunch boxes… make one box for Sam"), remove a
+  box, and rename a person ("Son's name is Sam") — the person renamed everywhere (slots' usual_people, rules' who,
   profiles), never a second person.
 - C2 "update Monday to Wednesday too" plans those days again and returns the update `message`.
 
 ### Lane D — plan output (`/Users/shivashankar/Developer/mp-so-d`)
 Files: `server/makePlan.ts`, `server/fillWeek.ts`, `server/messages.ts`, `server/recipients.ts`, `server/meals.ts` (only
 the week text), their tests.
-- D1 portion notes: a note counts an item ("Ankita: two rotis", "Agastya: three idlis", "dad: one burger"): any
+- D1 portion notes: a note counts an item ("Lina: two rotis", "Sam: three idlis", "dad: one burger"): any
   countable item, any meal; shown on a meal only when that item is on its plate; never on a meal without it (today
-  "(Ankita: two rotis…)" printed on Friday's paneer roll and Saturday's corn sandwich). Notes stay notes, not rules.
-- D2 a person's swap carries into their box (Sunday: pancakes for Agastya, so his breakfast box is pancakes, not upma).
-- D3 an add-on meal keeps its own day's dish (dad's and Agastya's Sunday oats), not the main meal's "ordering in".
+  "(Lina: two rotis…)" printed on Friday's paneer roll and Saturday's corn sandwich). Notes stay notes, not rules.
+- D2 a person's swap carries into their box (Sunday: pancakes for Sam, so his breakfast box is pancakes, not upma).
+- D3 an add-on meal keeps its own day's dish (dad's and Sam's Sunday oats), not the main meal's "ordering in".
 - D4 `send_to`: only the real people at home, each once (no placeholder rows, no duplicates).
 
 ## How every lane works

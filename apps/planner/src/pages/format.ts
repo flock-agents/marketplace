@@ -23,7 +23,7 @@ export function textList<T = string>(v: unknown): T[] {
 export const profileWaiting = (house: { profile_to_structure?: string | null }): boolean => !!house.profile_to_structure?.trim();
 
 /** A meal as the Week page lists it: its dishes' names, each once, and under them only what differs from "everyone eats
- *  it": the meal's note, a dish's portions note ("Idli: two eggs for Shiva"), or who a dish is for when that is not everyone
+ *  it": the meal's note, a dish's portions note ("Idli: two eggs for Kiran"), or who a dish is for when that is not everyone
  *  at home ("Milk for Meera"); and how a dish went last time when the family said something about it ("Bhindi, last time:
  *  too oily"). `everyone`: the names of the people at home. */
 export function mealLines(m: { ordered_in?: boolean; note?: string | null; dishes: { name: string; for_people?: string[] | null; portion_note?: string | null; last_time?: LastTime | null }[] },

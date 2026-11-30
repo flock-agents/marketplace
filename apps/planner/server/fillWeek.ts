@@ -1082,7 +1082,7 @@ export function fillWeek(input: FillInput): FillResult {
     { items: neu, isNew: true, share: false, free, repeat: false, next: false, zero: false },
     { items: fam, isNew: false, share: false, repeat: true, next: true, zero: false },
   ];
-  /** One person's own meal (Appa's ragi dosa or oats) has their own dishes again before anything new: its steps with the
+  /** One person's own meal (Nana's ragi dosa or oats) has their own dishes again before anything new: its steps with the
    *  family's repeat ahead of the first new one. */
   const ownFirst = (s: Slot, steps: Step[]): Step[] => {
     if (s.kind === "main" || !s.usual_people.length) return steps;

@@ -271,7 +271,7 @@ function confirmsNow(s: Snapshot): OpenAsk[] {
 
 /** The new people of one turn asked as one question (owner, 30 Nov): "Just to check: who are Nisha and Tira to you, and
  *  are those the right spellings?", one of the message's questions, its keys all marked asked with it. Every who-question is
- *  in it (T2): one in the read's own words ("Who is Kabir?", "What is Appa's name?") is added to it as it is. */
+ *  in it (T2): one in the read's own words ("Who is Leo?", "What is Nana's name?") is added to it as it is. */
 export function mergeWho(asks: OpenAsk[]): OpenAsk[] {
   const who = asks.filter((a) => a.kind === "who");
   if (who.length < 2) return asks;

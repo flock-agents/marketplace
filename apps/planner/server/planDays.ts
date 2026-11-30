@@ -332,7 +332,7 @@ export function buildDays(o: { weekStart: string; from: string; slots: Slot[]; p
           people = people.filter((x) => x !== p); why.push(`${p}: has ${b.name} on ${day}`);
         }
       }
-      // A person's own meal had every day in place of this one (Appa's ragi dosa or oats: one whole dish, most days) takes them
+      // A person's own meal had every day in place of this one (Nana's ragi dosa or oats: one whole dish, most days) takes them
       // off it: they are not at the family's breakfast too (round 12: Grandpa scored at both).
       if (s.kind === "main") for (const b of o.slots) {
         if (b.active === false || b.kind !== "addon" || b.extras || !same(b.addon_of ?? "", s.name) || (b.days.length && !b.days.includes(day)) || !ownMealInstead(b)) continue;

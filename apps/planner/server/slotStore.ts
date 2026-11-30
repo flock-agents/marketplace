@@ -167,7 +167,7 @@ export function dropSlot(tx: Db, name: string, today: string, by: string, change
   deleteSlotDays(tx, { from: today, to: "9999-12-31", slot: had.name }, by, changes);
   return true;
 }
-/** Two or more meals that are one ("you are repeating two lunch boxes… make one box for Kabir"): one is kept, the others
+/** Two or more meals that are one ("you are repeating two lunch boxes… make one box for Leo"): one is kept, the others
  *  dropped (dropSlot). Kept: the one named `keep`, else the first that is the given people's (by its name, then by its
  *  people), else the first. Its people become `people` when given (the box is for them), else everyone the meals were for.
  *  Null when fewer than two of the names are meals. */
@@ -191,10 +191,10 @@ export function mergeSlots(tx: Db, names: string[], opts: { keep?: string; peopl
 /** A word as a whole word, any capitals (letters and digits of any script count as the word's own). */
 export const wordRe = (word: string, flags = "iu"): RegExp =>
   new RegExp(`(?<![\\p{L}\\p{N}])${word.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\p{L}\\p{N}])`, flags);
-/** Does a meal's name say this person ("Kabir's lunch box" says Kabir)? */
+/** Does a meal's name say this person ("Leo's lunch box" says Leo)? */
 const nameSays = (slotName: string, person: string): boolean => !!person.trim() && wordRe(person).test(slotName);
 
-/** A meal saved under another name ("Kabeer's lunch box" → "Kabir's lunch box", a person renamed): the slot, its days, its
+/** A meal saved under another name ("Lio's lunch box" → "Leo's lunch box", a person renamed): the slot, its days, its
  *  library dishes, the rules and other meals that name it, and what the family said of its dishes. When a meal of the new name
  *  is there already, that one stays (it is what they said last) with both meals' people, and this one goes: its days on a date
  *  the other has are dropped, and its dishes the other has too. Null when there is no such meal. */

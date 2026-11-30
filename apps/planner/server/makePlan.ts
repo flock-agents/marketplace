@@ -883,7 +883,7 @@ async function planWeek(deps: MakePlanDeps & { log: (line: string) => void }, in
   const closed = closeWeek(db, weekStart, deps.basePath, unmet, { holdIntro: deps.holdIntro });
   // A note said on the plates its item is on is never said again under All week, nor the profile's word for the need it keeps.
   // One home meal is one set of dishes (owner, round 15): a person's own dish at it (an add-on beside it, or their own meal at
-  // home in place of it, never a box eaten elsewhere) is said on its line, "Dinner: Chapati, Palak dal. Kabir: curd rice",
+  // home in place of it, never a box eaten elsewhere) is said on its line, "Dinner: Chapati, Palak dal. Leo: curd rice",
   // only on the days it comes.
   const isBox = (s: Slot) => mealCategory(s, slots) === "tiffin";
   const homeOf = (d: PlanDay): Slot | null => { const s = slots.find((x) => same(x.name, d.slot)); if (!s || s.kind === "main" || isBox(s)) return null;
@@ -893,7 +893,7 @@ async function planWeek(deps: MakePlanDeps & { log: (line: string) => void }, in
   const specialsOf = (d: PlanDay) => d.skip ? [] : days.filter((x) => x.date === d.date && !x.fixed && !emptyAddon(x) && x.dishes.length && same(homeOf(x)?.name ?? "", d.slot))
     .map((x) => ({ who: x.people, dishes: x.skip ? [] : x.dishes }));
   /** A packed plate on its days, said under its meal (plates.ts): the meal's dishes its person may eat and their own, with
-   *  their notes ("Kabir's tiffin: Rice, Sambar (no peanuts)"). */
+   *  their notes ("Leo's tiffin: Rice, Sambar (no peanuts)"). */
   const boxOff = (who: string, d: PlanDay) => exceptions.some((e) => e.kind === "box_off" && holdsOn(e, d.date, d.slot) && (!e.who?.length || e.who.some((p) => same(p, who))));
   const packedMeals = (d: PlanDay) => d.skip ? [] : packedOn(rules, d.date, d.slot).filter((x) => d.people.some((p) => same(p, x.who)) && !boxOff(x.who, d)).map((x) => ({
     slot: x.name, skip: null, note: null, aside: null, off: null, specials: [] as { who: string[]; dishes: string[] }[],

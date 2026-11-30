@@ -81,7 +81,7 @@ function markLeftovers(units: Unit[], p: ScoreProfile): void {
 }
 
 /** A person's plate at a meal: the common dishes they can eat and their own; someone at their own add-on only, not at the
- *  family's meal (Appa's ragi dosa in place of the breakfast, planDays ownMealInstead), has only their own. */
+ *  family's meal (Nana's ragi dosa in place of the breakfast, planDays ownMealInstead), has only their own. */
 const plateOf = (u: Unit, e: string) => { const atMain = u.main.people.some((p) => same(p, e));
   return u.dishes.filter((x) => !x.view.notFor.some((p) => same(p, e)) && (x.view.forPeople.length ? x.view.forPeople.some((p) => same(p, e)) : atMain)); };
 
@@ -99,7 +99,7 @@ function shouldsOf(w: Week, u: Unit, e: string, plate: Unit["dishes"]): EaterVie
   const madeOf = (name: string, tag: string) => (catalogItem(name)?.item.ingredients ?? []).some((g) => (FOOD_FAMILIES[tag] ?? [tag]).includes(g.name.toLowerCase()));
   const has = (ts: ReturnType<typeof targetsOf>) => plate.some((x) => ts.some((t) => dishHits(w, x.day.slot, x.view.name, t) || (t.type === "ingredient" && madeOf(x.view.name, t.tag))));
   const hits = (ts: ReturnType<typeof targetsOf>) => plate.some((x) => ts.some((t) => dishHits(w, x.day.slot, x.view.name, t)));
-  // A person's own dish the family named for them (Appa's ragi dosa at his own breakfast) is never held against what they should
+  // A person's own dish the family named for them (Nana's ragi dosa at his own breakfast) is never held against what they should
   // have less of: the family chose it for them.
   const ownSlot = (slot: string) => { const s = slots.find((x) => same(x.name, slot)); return !!s && s.kind !== "main" && s.usual_people.some((p) => same(p, e)); };
   const hitsShared = (ts: ReturnType<typeof targetsOf>) => plate.some((x) => !ownSlot(x.day.slot) && ts.some((t) => dishHits(w, x.day.slot, x.view.name, t)));
