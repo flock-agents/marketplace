@@ -32,7 +32,8 @@ export const CLOSING_INSTRUCTIONS = "Send say now, word for word. In a person's 
 export function closingIntro(kit: Kit, basePath?: string): string {
   const name = (kit.settings.get<string>("trip_name") ?? "").trim() || tripTitleOf(kit, tripRoute(kit)) || "trip";
   const base = (basePath ?? `/a/${kit.ctx.appId}`).replace(/\/+$/, "");
-  return `This is your ${name} dashboard: the route, stays and travel options in one place. Here it is: ${base}/?flock_scope=app#/route. The options will be on it in a minute.`;
+  // The link ends the line: no full stop after it for WhatsApp to fold into the link.
+  return `This is your ${name} dashboard: the route, stays and travel options in one place. The options will be on it in a minute. Here it is: ${base}/?flock_scope=app#/route`;
 }
 
 export function setupRoutes(hono: Hono<any>, kit: Kit, deps: SetupDeps = {}) {

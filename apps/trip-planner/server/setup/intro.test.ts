@@ -36,7 +36,8 @@ const boot = async () => {
   return { kit, ops, ctx, said, settled: () => finderOf(kit)!.settled() };
 };
 
-const INTRO = "This is your Europe in December dashboard: the route, stays and travel options in one place. Here it is: /a/europe-in-december/?flock_scope=app#/route. The options will be on it in a minute.";
+// The link ends the line, with no full stop after it (WhatsApp folds a trailing "." into the link).
+const INTRO = "This is your Europe in December dashboard: the route, stays and travel options in one place. The options will be on it in a minute. Here it is: /a/europe-in-december/?flock_scope=app#/route";
 
 describe("(f) the setup ends the Meal Planner way", () => {
   it("the closing save answers say and the intro, with how to send them: the intro only in a person's own chat", async () => {
