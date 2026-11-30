@@ -8,6 +8,13 @@
 - A plate you name with its rice ("rajma chawal") keeps one rice. Someone's own dish (two phulkas) stays on a meal you set by
   hand. No "which day?" question about a change that was already made.
 
+## 4.6.1
+
+- A change you ask for changes only that meal; anything else it makes worse is asked about, never changed quietly.
+- How much cooking a visit takes is judged as a cook would do it, with dishes cooking side by side and shared prep counted once.
+- A habit like "curd rice when he's tired" comes about as often as it really does, however many times you mentioned it.
+- What you asked for is always in the reply; a time correction is acknowledged; "no nuts" said once.
+
 ## 4.6.1-exp.3
 
 - Experiment: a habit like "curd rice when he's tired" comes about as often as it really does, once or twice a week where it

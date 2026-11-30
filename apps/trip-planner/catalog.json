@@ -1,0 +1,237 @@
+{
+  "name": "trip-planner",
+  "version": "0.9.4",
+  "minFlockVersion": "0.25.0-beta.10",
+  "description": "One trip, planned as a route: places and the ways between them, stays and things to do day by day, with the bookings behind them. Opens with a Europe route as a sample: give samples for any other trip.",
+  "objects": [
+    "plane"
+  ],
+  "labels": {
+    "nav.route": "Route",
+    "nav.days": "Places & days",
+    "nav.bookings": "Bookings",
+    "title.route": "Route",
+    "title.days": "Places & days",
+    "title.bookings": "Bookings"
+  },
+  "tables": {
+    "stops": {
+      "note": "One thing on the trip. Dates are YYYY-MM-DD, times HH:MM, local at the place. A flight: day/time = departure, end_day/end_time = arrival. A stay: day = check-in, end_day = check-out.",
+      "columns": {
+        "day": {
+          "type": "string",
+          "required": true,
+          "nullable": false
+        },
+        "time": {
+          "type": "string",
+          "required": false,
+          "nullable": true
+        },
+        "end_day": {
+          "type": "string",
+          "required": false,
+          "nullable": true
+        },
+        "end_time": {
+          "type": "string",
+          "required": false,
+          "nullable": true
+        },
+        "kind": {
+          "type": "string",
+          "required": true,
+          "nullable": false,
+          "note": "flight | train | transit | stay | activity | food"
+        },
+        "title": {
+          "type": "string",
+          "required": true,
+          "nullable": false
+        },
+        "place": {
+          "type": "string",
+          "required": false,
+          "nullable": true
+        },
+        "to_place": {
+          "type": "string",
+          "required": false,
+          "nullable": true
+        },
+        "lat": {
+          "type": "number",
+          "required": false,
+          "nullable": true
+        },
+        "lng": {
+          "type": "number",
+          "required": false,
+          "nullable": true
+        },
+        "to_lat": {
+          "type": "number",
+          "required": false,
+          "nullable": true
+        },
+        "to_lng": {
+          "type": "number",
+          "required": false,
+          "nullable": true
+        },
+        "coord": {
+          "type": "string",
+          "required": false,
+          "nullable": false,
+          "default": "none",
+          "note": "exact | approximate | none"
+        },
+        "number": {
+          "type": "string",
+          "required": false,
+          "nullable": true,
+          "note": "flight or train number"
+        },
+        "seat_status": {
+          "type": "string",
+          "required": false,
+          "nullable": true,
+          "note": "train: \"CNF B2 34\" or \"WL 12\""
+        },
+        "status": {
+          "type": "string",
+          "required": false,
+          "nullable": false,
+          "default": "planned"
+        },
+        "note": {
+          "type": "string",
+          "required": false,
+          "nullable": true
+        }
+      }
+    },
+    "activities": {
+      "columns": {
+        "name": {
+          "type": "string",
+          "required": true,
+          "nullable": false
+        },
+        "place": {
+          "type": "string",
+          "required": false,
+          "nullable": true
+        },
+        "lat": {
+          "type": "number",
+          "required": false,
+          "nullable": true
+        },
+        "lng": {
+          "type": "number",
+          "required": false,
+          "nullable": true
+        },
+        "why": {
+          "type": "string",
+          "required": false,
+          "nullable": true
+        },
+        "photo": {
+          "type": "string",
+          "required": false,
+          "nullable": true
+        },
+        "source": {
+          "type": "string",
+          "required": false,
+          "nullable": true
+        },
+        "status": {
+          "type": "string",
+          "required": false,
+          "nullable": false,
+          "default": "suggested"
+        },
+        "day": {
+          "type": "string",
+          "required": false,
+          "nullable": true
+        },
+        "start": {
+          "type": "string",
+          "required": false,
+          "nullable": true
+        },
+        "end": {
+          "type": "string",
+          "required": false,
+          "nullable": true
+        },
+        "duration_min": {
+          "type": "integer",
+          "required": false,
+          "nullable": true
+        },
+        "opening": {
+          "type": "string",
+          "required": false,
+          "nullable": true
+        },
+        "ticket": {
+          "type": "string",
+          "required": false,
+          "nullable": true
+        },
+        "booked": {
+          "type": "string",
+          "required": false,
+          "nullable": true
+        },
+        "offers": {
+          "type": "string",
+          "required": false,
+          "nullable": true
+        },
+        "booking_at": {
+          "type": "string",
+          "required": false,
+          "nullable": true
+        },
+        "booking_seller": {
+          "type": "string",
+          "required": false,
+          "nullable": true
+        },
+        "booking_id": {
+          "type": "string",
+          "required": false,
+          "nullable": true,
+          "note": "metadata only (foreign keys are off); the server sets it"
+        },
+        "best_time": {
+          "type": "string",
+          "required": false,
+          "nullable": true
+        }
+      }
+    }
+  },
+  "settings": [
+    {
+      "key": "destination",
+      "type": "string",
+      "default": "",
+      "label": "Main town of the trip, used when a place cannot be found",
+      "scope": "owner"
+    },
+    {
+      "key": "timezone",
+      "type": "string",
+      "default": "Asia/Kolkata",
+      "label": "Time zone used for \"now\"",
+      "scope": "owner"
+    }
+  ]
+}

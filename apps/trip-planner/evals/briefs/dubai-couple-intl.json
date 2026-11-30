@@ -1,0 +1,16 @@
+{
+  "id": "dubai-couple-intl",
+  "place": "Dubai",
+  "start_date": "2026-12-14",
+  "end_date": "2026-12-18",
+  "adults": 2,
+  "children_ages": [],
+  "stay_budget_per_night": 12000,
+  "stay_kinds": [
+    "hotel"
+  ],
+  "stay_sites": [
+    "booking"
+  ],
+  "notes": "International."
+}

@@ -17,7 +17,10 @@ import {
   createEmailDeskHooks, isInitialized, historyOf, STALL_MS, RETRY_AFTER_MS, DONE_VISIBLE_MS,
   READING_LABEL, VOICE_LABEL, STILL_LABEL, SETUP_DONE_LABEL,
 } from "../lifecycle";
-import { runFirstRead, FIRST_READ_WINDOW, _setLogForTesting } from "../routines/memory-extraction";
+import { runFirstRead, FIRST_READ_WINDOW, bookingLookbackKey, recordLookbackTry, _setLogForTesting } from "../routines/memory-extraction";
+import { BOOKING_LOOKBACK } from "../routines/gather";
+import { bookingRereadKey, BOOKING_REREAD_FLAG } from "../routines/booking-reread";
+import { existsSync, writeFileSync } from "fs";
 import { removalRoutes, BUSY_REFUSAL } from "../removal";
 import { MAIL_DELETED_AT_KEY, SEQUENCE_STALL_MS, mailDeletedAt } from "../mail-data";
 import { beginWork, workInProgress, trackedRoutine, _resetWorkForTesting } from "../activity";
@@ -36,6 +39,7 @@ let clock: number;
 let events: string[];
 let reports: Array<{ accountId: string; report: any }>;
 let mid: Record<string, unknown>;
+let lookbacks: string[];
 
 function platform(accounts: string[] = [A1, A2]): any {
   return {
@@ -51,6 +55,7 @@ function hooks(over: Parameters<typeof createEmailDeskHooks>[0] = {}, p = platfo
     firstRead: async (_p, a) => { events.push(`read ${a}`); return "read"; },
     voice: async (_p, a) => { events.push(`voice ${a}`); return { started: true }; },
     settle: async () => 0,
+    lookback: async (_p, a) => { lookbacks.push(a); return "read"; },
     ...over,
   });
   return { h, p };
@@ -68,6 +73,7 @@ beforeEach(() => {
   events = [];
   reports = [];
   mid = {};
+  lookbacks = [];
 });
 afterEach(() => {
   _setStoreForTesting(null);
@@ -363,7 +369,8 @@ describe("the first read reuses the routine's run", () => {
   });
 
   test("the window is the built-in desk's landing window", () => {
-    expect(FIRST_READ_WINDOW).toEqual({ openDays: 14, horizonDays: 30, maxThreads: 10 });
+    expect(FIRST_READ_WINDOW).toEqual({ openDays: 14, horizonDays: 30, maxThreads: 10, lookback: { days: 180, maxThreads: 20 } });
+    expect(FIRST_READ_WINDOW.lookback).toBe(BOOKING_LOOKBACK);
   });
 });
 
@@ -504,5 +511,233 @@ describe("tick: the platform's harvest cadence (R25)", () => {
     await h.tick!({ readRoutines: [], platform: p, harvest });
     await h.tick!({ readRoutines: [], platform: p });
     expect(memoryCadence(5).tz).toBe("Asia/Kolkata");
+  });
+});
+
+// A mailbox whose first read finished before the booking lookback existed (the owner's live Gmail, 2026-11-29) gets it once,
+// on a tick, without reconnecting: done is app_meta `booking-lookback:<account>`, which the lookback run writes.
+describe("tick: the booking lookback for a mailbox read before it", () => {
+  const settle = () => new Promise<void>((r) => setTimeout(r, 0));
+  const markDone = (a: string) => db.run("INSERT INTO app_meta (key, value, updated_at) VALUES (?, '1', 1)", [bookingLookbackKey(a)]);
+  const done = (a: string) =>
+    db.run("INSERT INTO lifecycle_state (account_id, stage, started_at, finished_at, outcome, last_progress_at, updated_at) VALUES (?, 'sequence', ?, ?, 'done', ?, ?)",
+      [a, clock - 1e7, clock - 1e7, clock - 1e7, clock]);
+
+  test("an initialized mailbox gets it once on the next tick, then never again", async () => {
+    const { h, p } = hooks({ lookback: async (_p, a) => { lookbacks.push(a); markDone(a); return "read"; } }, platform([A1]));
+    done(A1);
+    await h.tick!({ readRoutines: [], platform: p });
+    await settle();
+    expect(lookbacks).toEqual([A1]);
+    // No first read again.
+    expect(events).toEqual([]);
+    clock += RETRY_AFTER_MS * 10;
+    await h.tick!({ readRoutines: [], platform: p });
+    await settle();
+    expect(lookbacks).toEqual([A1]);
+  });
+
+  test("a mailbox known only from its history (a moved db) gets it too", async () => {
+    const { h, p } = hooks({}, platform([A1]));
+    seedCursor(A1);
+    await h.tick!({ readRoutines: [], platform: p });
+    await settle();
+    expect(lookbacks).toEqual([A1]);
+  });
+
+  // Review I2/N1: a search error is tried again after a growing backoff kept in the db, so a restart does not retry early, and
+  // after the cap it stops.
+  test("a search error is tried again after the backoff, also across a restart, and stops after the cap", async () => {
+    const errorTry = async (_p: unknown, a: string) => { lookbacks.push(a); recordLookbackTry(a, "error", clock); return "failed" as const; };
+    let { h, p } = hooks({ lookback: errorTry }, platform([A1]));
+    done(A1);
+    await h.tick!({ readRoutines: [], platform: p });
+    await settle();
+    await h.tick!({ readRoutines: [], platform: p });
+    await settle();
+    expect(lookbacks).toEqual([A1]);
+    // A restart (new hooks, same db) inside the backoff: no try.
+    ({ h, p } = hooks({ lookback: errorTry }, platform([A1])));
+    clock += 15 * 60_000 - 1;
+    await h.tick!({ readRoutines: [], platform: p });
+    await settle();
+    expect(lookbacks).toHaveLength(1);
+    clock += 1;
+    for (const wait of [60 * 60_000, 6 * 60 * 60_000, 24 * 60 * 60_000, 0]) {
+      await h.tick!({ readRoutines: [], platform: p });
+      await settle();
+      clock += wait;
+    }
+    expect(lookbacks).toHaveLength(5);
+    // Given up after five errors: never again.
+    clock += 30 * 24 * 60 * 60_000;
+    await h.tick!({ readRoutines: [], platform: p });
+    await settle();
+    expect(lookbacks).toHaveLength(5);
+  });
+
+  test("the tick does not wait for the lookback", async () => {
+    let release!: () => void;
+    const { h, p } = hooks({ lookback: (_p, a) => { lookbacks.push(a); return new Promise((r) => { release = () => r("read"); }); } }, platform([A1]));
+    done(A1);
+    await h.tick!({ readRoutines: [], platform: p });
+    await settle();
+    expect(lookbacks).toEqual([A1]);
+    // A second tick while it runs starts no second one.
+    await h.tick!({ readRoutines: [], platform: p });
+    await settle();
+    expect(lookbacks).toEqual([A1]);
+    release();
+  });
+
+  // Live 2026-11-29: Flock's boot tick ran before the updated app registered, and Run now never ticks, so the lookback waited
+  // for the next hourly tick. Flock asks the app to initialize its accounts every time it starts (an update included).
+  test("initialize of an already-read mailbox starts its owed lookback, without waiting for it; once done, not again", async () => {
+    let release!: () => void;
+    const { h, p } = hooks({ lookback: (_p, a) => { lookbacks.push(a); return new Promise((r) => { release = () => { markDone(a); r("read"); }; }); } }, platform([A1]));
+    done(A1);
+    await h.initialize!({ reason: "onboarding", platform: p });
+    await settle();
+    expect(lookbacks).toEqual([A1]);
+    // No first read again, and setup still says done.
+    expect(events).toEqual([]);
+    expect(reports.at(-1)).toMatchObject({ accountId: A1, report: { status: "done" } });
+    // A tick while it runs starts no second one.
+    await h.tick!({ readRoutines: [], platform: p });
+    await settle();
+    expect(lookbacks).toEqual([A1]);
+    release();
+    await settle();
+    await h.initialize!({ reason: "onboarding", platform: p });
+    await settle();
+    expect(lookbacks).toEqual([A1]);
+  });
+
+  // Review R4-1: initialize finds the already-read mailbox owed, and a tick during the new mailbox's first read finds it owed
+  // too: one booking search, not two.
+  test("one initialize (a new mailbox and an already-read one) plus a tick during the first read: one booking search", async () => {
+    const searches: string[] = [];
+    let p: any;
+    const box = hooks({
+      firstRead: async (_p, a) => {
+        events.push(`read ${a}`);
+        // The first read looks back itself.
+        searches.push(a);
+        markDone(a);
+        await box.h.tick!({ readRoutines: [], platform: p });
+        await settle();
+        return "read";
+      },
+      lookback: async (_p, a) => { lookbacks.push(a); searches.push(a); markDone(a); return "read"; },
+    }, platform([A1, A2]));
+    p = box.p;
+    done(A1);
+    await box.h.initialize!({ reason: "onboarding", platform: p });
+    await settle();
+    await settle();
+    expect(events).toContain(`read ${A2}`);
+    expect(lookbacks).toEqual([A1]);
+    expect(searches.filter((a) => a === A1)).toHaveLength(1);
+    expect(searches.filter((a) => a === A2)).toHaveLength(1);
+  });
+
+  test("a mailbox not yet initialized gets the first read (which looks back itself), not a separate lookback", async () => {
+    const { h, p } = hooks({ firstRead: async (_p, a) => { events.push(`read ${a}`); markDone(a); return "read"; } }, platform([A1]));
+    await h.tick!({ readRoutines: [], platform: p });
+    await settle();
+    expect(events).toContain(`read ${A1}`);
+    expect(lookbacks).toEqual([]);
+  });
+});
+
+// Task 20 (3a): the controller asks for the one-off booking re-read with a flag file in the app's data dir; Flock asks the app
+// to initialize on every start. Personal mailboxes only; the flag goes once every personal mailbox has its re-read.
+describe("initialize: the one-off booking re-read", () => {
+  const HOME = "acct-home", WORK = "acct-work";
+  const box = (accounts: Array<[string, string]>, dataDir: string): any => ({
+    ...platform([]), dataDir,
+    connectors: { accounts: async () => ({ ok: true, data: { accounts: accounts.map(([accountId, email]) => ({ accountId, email, label: null })) } }) },
+  });
+  const read = (a: string) =>
+    db.run("INSERT INTO lifecycle_state (account_id, stage, started_at, finished_at, outcome, last_progress_at, updated_at) VALUES (?, 'sequence', 1, 1, 'done', 1, 1)", [a]);
+  const lookbackFound = (a: string) =>
+    db.run("INSERT INTO app_meta (key, value, updated_at) VALUES (?, ?, 1)", [`booking-lookback-threads:${a}`, JSON.stringify({ "t-1": 1 })]);
+  const prepared = (a: string) => db.query("SELECT 1 FROM app_meta WHERE key = ?").get(bookingRereadKey(a)) !== null;
+
+  test("the flag prepares each personal mailbox once and then goes; a work mailbox is left alone; no flag, nothing", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "email-desk-reread-"));
+    const p = box([[HOME, "family.home@gmail.com"], [WORK, "me@acme.com"]], dir);
+    const { h } = hooks({}, p);
+    read(HOME); read(WORK); lookbackFound(HOME); lookbackFound(WORK);
+    await h.initialize!({ reason: "onboarding", platform: p });
+    expect(prepared(HOME)).toBe(false);
+
+    writeFileSync(join(dir, BOOKING_REREAD_FLAG), "");
+    await h.initialize!({ reason: "onboarding", platform: p });
+    expect(prepared(HOME)).toBe(true);
+    expect(prepared(WORK)).toBe(false);
+    expect(existsSync(join(dir, BOOKING_REREAD_FLAG))).toBe(false);
+    expect(events).toEqual([]);
+  });
+
+  test("a personal mailbox not yet read (or busy) keeps the flag; the next start prepares it and takes the flag", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "email-desk-reread-"));
+    const p = box([[HOME, "family.home@gmail.com"], ["acct-new", "other.home@gmail.com"]], dir);
+    read(HOME); lookbackFound(HOME); lookbackFound("acct-new");
+    writeFileSync(join(dir, BOOKING_REREAD_FLAG), "");
+    // acct-new is not read yet: initialize gives it its first read now, and the flag stays.
+    const { h } = hooks({}, p);
+    await h.initialize!({ reason: "onboarding", platform: p, accountIds: [HOME] } as any);
+    expect(prepared(HOME)).toBe(true);
+    expect(existsSync(join(dir, BOOKING_REREAD_FLAG))).toBe(true);
+    read("acct-new");
+    await h.initialize!({ reason: "onboarding", platform: p });
+    expect(prepared("acct-new")).toBe(true);
+    expect(existsSync(join(dir, BOOKING_REREAD_FLAG))).toBe(false);
+  });
+
+  test("a personal mailbox with nothing to re-read keeps the flag (not marked done)", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "email-desk-reread-"));
+    const p = box([[HOME, "family.home@gmail.com"]], dir);
+    const lines: string[] = [];
+    const { h } = hooks({ log: (l) => lines.push(l) }, p);
+    read(HOME);
+    writeFileSync(join(dir, BOOKING_REREAD_FLAG), "");
+    await h.initialize!({ reason: "onboarding", platform: p });
+    expect(prepared(HOME)).toBe(false);
+    expect(existsSync(join(dir, BOOKING_REREAD_FLAG))).toBe(true);
+    expect(lines.some((l) => l.includes("found nothing to re-read"))).toBe(true);
+  });
+
+  // Live 2026-11-29: a plain `booking-reread` flag was taken by the older copy during Flock's restart, before the update.
+  test("the flag names its round: booking-reread-5 runs round 5 over a round-4 mark; an older round's flag does nothing", async () => {
+    expect(BOOKING_REREAD_FLAG).toBe("booking-reread-5");
+    const dir = mkdtempSync(join(tmpdir(), "email-desk-reread-"));
+    const p = box([[HOME, "family.home@gmail.com"]], dir);
+    const { h } = hooks({}, p);
+    read(HOME); lookbackFound(HOME);
+    db.run("INSERT INTO app_meta (key, value, updated_at) VALUES (?, ?, 1)", [bookingRereadKey(HOME), JSON.stringify({ at: 1, threads: 20, round: 4 })]);
+    writeFileSync(join(dir, "booking-reread"), "");
+    writeFileSync(join(dir, "booking-reread-4"), "");
+    await h.initialize!({ reason: "onboarding", platform: p });
+    expect(JSON.parse((db.query("SELECT value FROM app_meta WHERE key = ?").get(bookingRereadKey(HOME)) as { value: string }).value).round).toBe(4);
+    writeFileSync(join(dir, "booking-reread-5"), "");
+    await h.initialize!({ reason: "onboarding", platform: p });
+    expect(JSON.parse((db.query("SELECT value FROM app_meta WHERE key = ?").get(bookingRereadKey(HOME)) as { value: string }).value).round).toBe(5);
+    expect(existsSync(join(dir, "booking-reread-5"))).toBe(false);
+  });
+
+  test("a db error preparing it is logged, never thrown out of initialize, and the flag stays", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "email-desk-reread-"));
+    const p = box([[HOME, "family.home@gmail.com"]], dir);
+    const lines: string[] = [];
+    const { h } = hooks({ log: (l) => lines.push(l) }, p);
+    read(HOME); lookbackFound(HOME);
+    db.run("DROP TABLE extracted_messages");
+    writeFileSync(join(dir, BOOKING_REREAD_FLAG), "");
+    await h.initialize!({ reason: "onboarding", platform: p });
+    expect(lines.some((l) => l.includes("booking re-read for acct-hom not prepared"))).toBe(true);
+    expect(prepared(HOME)).toBe(false);
+    expect(existsSync(join(dir, BOOKING_REREAD_FLAG))).toBe(true);
   });
 });

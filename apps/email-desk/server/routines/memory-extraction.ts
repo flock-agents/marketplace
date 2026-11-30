@@ -42,11 +42,13 @@ import { getStore } from "../store";
 import { THREAD_BODY_SEPARATOR } from "../lib/thread-format";
 import { blockAddressing } from "../lib/addressing";
 import { localDayStart, processTimezone, todayIn } from "../lib/local-day";
-import { gatherNewMail, gatherWaitingOutBusy, EARLIER_MESSAGE_MARK, type GatherResult, type KeptMail } from "./gather";
+import {
+  gatherNewMail, gatherWaitingOutBusy, markLookbackExtractFailed, BOOKING_LOOKBACK, EARLIER_MESSAGE_MARK, type GatherResult, type KeptMail,
+} from "./gather";
 import { markHandedOver } from "./seen";
 import { recordHarvestRun } from "../platform-ops";
 import { harvestHourOf, isMemoryRunDue, routineSettings } from "./harvest-schedule";
-import { FamilyPushBatch, NAMING_SCHEMA, emailLabel, slugOf, type HeldTask, type ImportCallResult } from "../family/push";
+import { FamilyPushBatch, NAMING_SCHEMA, cancellationsInMail, emailLabel, slugOf, type FamilyBlock, type HeldTask, type ImportCallResult, type KnownBooking, type Cancellation, knownByRef } from "../family/push";
 import { householdNames, personFirstName } from "../family/context";
 import { blockTaskGate, senderKindOf } from "../lib/task-gates";
 import { voiceBlockOrNull } from "../voice/block";
@@ -93,6 +95,11 @@ export function messagesOf(body: string): ItemMessage[] {
     if (head) text = text.slice(head[0].length).trim();
     return { index, from, text };
   });
+}
+
+/** The thread's text without the messages an earlier read already carried. */
+export function newMessagesOf(body: string): string {
+  return body.split(THREAD_BODY_SEPARATOR).filter((m) => !m.trim().startsWith(EARLIER_MESSAGE_MARK)).join(THREAD_BODY_SEPARATOR);
 }
 
 /** A link the person can click, on the right account (Flock's mailbox.ts gmailThreadLink); the journal's own otherwise. */
@@ -150,6 +157,12 @@ export function keptToItem(k: KeptMail, owner: { email: string | null }, openTas
   };
   if (participants.length > 0) item.participants = participants;
   if (messages.length > 0) item.messages = messages;
+  // The one-off booking re-read (booking-reread.ts): facts only. Its to-dos were made by the first read; asked again, Flock
+  // would mint the ones already done a second time.
+  if (k.reread) {
+    item.hints = { extractTasks: false };
+    context.tasksOff = "booking_reread";
+  }
   return item;
 }
 
@@ -204,7 +217,12 @@ export async function runMemoryExtraction(ctx: RoutineCtx, deps: MemoryExtractio
   const hour = harvestHourOf(routineSettings(ctx.routine));
   const manual = ctx.trigger === "manual";
   for (const { accountId, email } of accounts) {
-    if (!manual && !isMemoryRunDue(accountId, now, hour)) continue;
+    if (!manual && !isMemoryRunDue(accountId, now, hour)) {
+      // No read owed, but family facts a failed import kept go again on every run (one import call, no mailbox read).
+      try { await retryHeldFamily(ctx, accountId, email); }
+      catch (e: any) { say(accountId, `held family items not retried: ${e?.message ?? String(e)}`); }
+      continue;
+    }
     try {
       await runAccount(ctx, accountId, email, gather, handOver, voice, failures, true, now);
     } catch (e: any) {
@@ -244,17 +262,20 @@ async function runAccount(
   /** When the run asked whether the day was owed: the stamp a run that worked the whole mailbox records. Absent (the first
    *  read, which never asks: ruling R27), nothing is stamped and the next boundary stays owed. */
   stampAt?: number,
-): Promise<"read" | "busy" | "stopped"> {
+): Promise<{ outcome: "read" | "busy" | "stopped"; lookback?: GatherResult["lookback"] }> {
   const g = await gather(ctx, accountId);
   if (g.busy) {
     say(accountId, `ended: ${g.note ?? "mailbox busy"}`);
-    return "busy";
+    await retryHeldFamily(ctx, accountId, email);
+    return { outcome: "busy" };
   }
   if (g.note) say(accountId, g.note);
 
   const extracted: KeptMail[] = [];
   let failed = 0;
   let deferredChunks = 0;
+  /** This run opened a family batch: it sent (or kept) any facts an earlier run kept, so they are not sent again below. */
+  let heldTaken = false;
   if (g.kept.length > 0) {
     const personal = g.kept.some((k) => k.mailboxKind === "personal");
     const openTasks = await openTasksFor(ctx, g.kept);
@@ -262,6 +283,10 @@ async function runAccount(
     // Otherwise the extraction answers as today and every TODO stays Flock's own row.
     const target = personal ? await familyTarget(ctx, accountId) : null;
     const family = target ? await openFamilyBatch(ctx, target) : null;
+    // Family facts an earlier run's failed import kept ride in this run's one import.
+    const held = family ? readHeldFamily(accountId) : null;
+    if (family) heldTaken = true;
+    if (family && held) family.batch.addHeld(held.blocks);
 
     // 2. EXTRACT, chunk by chunk.
     const reasons = new Set<string>();
@@ -279,6 +304,8 @@ async function runAccount(
       if (!r.ok) {
         failed += chunk.length;
         reasons.add(r.skipped ? "not paired" : r.reason);
+        // A failed CALL (timed out, rate limited, Flock down, not paired) says nothing about the mail: not counted against a
+        // lookback row (review N3); the lookback's 7-day hold bounds it.
         continue;
       }
       const answer = (r.data ?? {}) as Partial<MemoryExtractAnswer>;
@@ -288,6 +315,7 @@ async function runAccount(
       if ((answer.failedItems ?? 0) > 0) {
         failed += chunk.length;
         reasons.add("an item failed");
+        lookbackFailed(accountId, chunk, "an item failed");
         continue;
       }
       if ((answer.deferredItems ?? 0) > 0) {
@@ -303,14 +331,20 @@ async function runAccount(
       failures.push(`${failed} of ${g.kept.length} mails could not be read into memory (${why})`);
     }
 
+    // A cancellation the mail itself states (read in code, not by the model: its wording does not change between reads).
+    // Only the messages this read brought: an earlier one (EARLIER_MESSAGE_MARK) was scanned when it was new.
+    if (family) for (const k of extracted) family.batch.addMailCancellations(k.threadId, cancellationsInMail(newMessagesOf(k.body), k.date));
+
     // 3. FAMILY: the run's one import.
-    if (family && !family.batch.isEmpty) await flushFamily(ctx, accountId, email, family);
+    if (family && !family.batch.isEmpty) await flushFamily(ctx, accountId, email, family, held);
+    else if (held) writeHeldFamily(accountId, null);
 
     // 4. HAND OVER everything that went into memory: it is never extracted again, whatever happens to the wake.
     if (extracted.length > 0) handOver(extracted.map((k) => k.messageId));
     // What may want a reply joins the pending draft offers (kept until a wake reaches the agent).
     addDraftOffers(extracted);
   }
+  if (!heldTaken) await retryHeldFamily(ctx, accountId, email);
 
   // 5. VOICE: learn it if the mailbox has none (the read above has released the mailbox). Never fails the run.
   try {
@@ -331,12 +365,98 @@ async function runAccount(
   if (stampAt !== undefined && worked) recordHarvestRun(accountId, stampAt);
   else if (stampAt !== undefined) say(accountId, `day left owed: ${g.stopped ? `mailbox not read (${g.stopped})` : g.overCap ? `${g.overCap} mail(s) over the run's cap` : deferredChunks ? "Flock's write limit" : "a chunk failed"}`);
   say(accountId, `kept=${g.kept.length} extracted=${extracted.length} failed=${failed} woke=${woke}`);
-  return g.stopped ? "stopped" : "read";
+  return { outcome: g.stopped ? "stopped" : "read", ...(g.lookback ? { lookback: g.lookback } : {}) };
+}
+
+/** A lookback thread whose ITEM failed (the call answered, failedItems > 0) counts against its rows' attempts (gather.ts
+ *  markLookbackExtractFailed): the lookback keeps a thread past the routine's horizon, so without this a mail Flock always
+ *  refuses would be offered on every run for a week (review N2). A failed call does not count (review N3). Other mail ages
+ *  out by the horizon, as before. */
+function lookbackFailed(accountId: string, chunk: readonly KeptMail[], reason: string): void {
+  for (const k of chunk) if (k.lookback) markLookbackExtractFailed(getStore(), accountId, k.threadId, `extract: ${reason}`);
 }
 
 /** The first read's window, as the built-in desk's landing read it (initialize.ts ONBOARDING_*): the recent weeks, the ten
- *  newest conversations. What it does not read is not carried forward: the daily window follows new mail only. */
-export const FIRST_READ_WINDOW = { openDays: 14, horizonDays: 30, maxThreads: 10 } as const;
+ *  newest conversations, plus the booking lookback (gather.ts BOOKING_LOOKBACK: booking mail of the last 180 days, its own
+ *  cap of 20). What it does not read is not carried forward: the daily window follows new mail only. */
+export const FIRST_READ_WINDOW = { openDays: 14, horizonDays: 30, maxThreads: 10, lookback: BOOKING_LOOKBACK } as const;
+
+// ---- the booking lookback, once per mailbox --------------------------------------------------------------------------------
+// The first read looks back for booking mail; a mailbox whose first read finished before this version gets the same lookback
+// once, on a tick (lifecycle.ts), without the person reconnecting Gmail. Its state is app_meta `booking-lookback:<account>`:
+// done once the search answered (the threads it found stay the lookback's until read: gather.ts pendingLookbackThreads, so
+// nothing else about the run decides it). Only a search that answered an error is a try (review N1): it waits
+// LOOKBACK_BACKOFF_MS[tries - 1], and LOOKBACK_MAX_TRIES of them give it up (logged, marked done). Anything else that kept the
+// search from running (a busy mailbox, a sign-in wall, a paused account, the account guard, a read that threw) is no try:
+// the lookback stays owed and is asked again after LOOKBACK_WAIT_MS (growing, no cap). Kept in the db, so a restart does not retry early.
+
+export const bookingLookbackKey = (accountId: string) => `booking-lookback:${accountId}`;
+export const LOOKBACK_BACKOFF_MS = [15 * 60_000, 60 * 60_000, 6 * 60 * 60_000, 24 * 60 * 60_000] as const;
+export const LOOKBACK_MAX_TRIES = 5;
+/** The waits after runs in a row that could not search (no try, no cap): 15 min, 1 h, then 6 h each time. */
+export const LOOKBACK_WAIT_MS = [15 * 60_000, 60 * 60_000, 6 * 60 * 60_000] as const;
+/** `waits`: runs in a row that could not search (reset by a search). */
+export interface BookingLookbackState { done?: number; givenUp?: boolean; tries: number; nextAt?: number; waits?: number }
+
+export function bookingLookbackState(accountId: string): BookingLookbackState | null {
+  const row = getStore().query("SELECT value FROM app_meta WHERE key = ?").get(bookingLookbackKey(accountId)) as { value: string } | null;
+  if (!row) return null;
+  try {
+    const v = JSON.parse(row.value);
+    if (v && typeof v === "object" && typeof v.tries === "number") return v as BookingLookbackState;
+  } catch { /* an older mark: done */ }
+  return { done: Number(row.value) || 1, tries: 0 };
+}
+
+export function bookingLookbackDone(accountId: string): boolean {
+  return bookingLookbackState(accountId)?.done !== undefined;
+}
+
+/** Owed now: not done, and past the wait of its last run. */
+export function bookingLookbackOwed(accountId: string, now: number): boolean {
+  const st = bookingLookbackState(accountId);
+  if (!st) return true;
+  return st.done === undefined && (st.nextAt === undefined || now >= st.nextAt);
+}
+
+/** One run's lookback: "searched" (done), "error" (the search answered an error: a try, backed off, given up after the cap),
+ *  or "not_run" (the mailbox kept it from searching: no try, asked again after LOOKBACK_WAIT_MS). */
+export function recordLookbackTry(accountId: string, outcome: "searched" | "error" | "not_run", now: number): void {
+  const prev = bookingLookbackState(accountId) ?? { tries: 0 };
+  if (prev.done !== undefined) return;
+  let next: BookingLookbackState;
+  if (outcome === "searched") next = { done: now, tries: prev.tries };
+  else if (outcome === "not_run") {
+    const waits = (prev.waits ?? 0) + 1;
+    next = { tries: prev.tries, waits, nextAt: now + LOOKBACK_WAIT_MS[Math.min(waits, LOOKBACK_WAIT_MS.length) - 1]! };
+  }
+  else {
+    const tries = prev.tries + 1;
+    if (tries >= LOOKBACK_MAX_TRIES) {
+      next = { done: now, givenUp: true, tries };
+      say(accountId, `booking lookback given up after ${tries} tries: its search answered an error each time`);
+    } else next = { tries, nextAt: now + LOOKBACK_BACKOFF_MS[tries - 1]! };
+  }
+  getStore().run(
+    "INSERT INTO app_meta (key, value, updated_at) VALUES (?,?,?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
+    [bookingLookbackKey(accountId), JSON.stringify(next), now],
+  );
+}
+
+/** The catch-up's window: the lookback only (review I2): no inbox listing, no sent read, only the lookback's threads. */
+export const LOOKBACK_CATCH_UP_WINDOW = { lookback: BOOKING_LOOKBACK, lookbackOnly: true } as const;
+
+/**
+ * The booking lookback for a mailbox read before it existed: the search and the threads it finds, through the routine's
+ * per-account run (extract, family, hand over), with no wake and no day stamp, like the first read. Same outcomes as
+ * runFirstRead. Never throws.
+ */
+export async function runBookingLookback(
+  ctx: RoutineCtx, accountId: string, email: string | null, deps: MemoryExtractionDeps = {},
+): Promise<"read" | "busy" | "failed"> {
+  const gather = deps.gather ?? ((c, a) => gatherNewMail(c, a, LOOKBACK_CATCH_UP_WINDOW));
+  return firstReadLike(ctx, accountId, email, gather, deps, "booking lookback");
+}
 
 /**
  * One mailbox's FIRST read (lifecycle initialize): the same per-account run as the routine's (gather, extract, hand over,
@@ -348,6 +468,13 @@ export async function runFirstRead(
   ctx: RoutineCtx, accountId: string, email: string | null, deps: MemoryExtractionDeps = {},
 ): Promise<"read" | "busy" | "failed"> {
   const gather = deps.gather ?? ((c, a) => gatherNewMail(c, a, FIRST_READ_WINDOW));
+  return firstReadLike(ctx, accountId, email, gather, deps, "first read");
+}
+
+async function firstReadLike(
+  ctx: RoutineCtx, accountId: string, email: string | null,
+  gather: NonNullable<MemoryExtractionDeps["gather"]>, deps: MemoryExtractionDeps, what: string,
+): Promise<"read" | "busy" | "failed"> {
   const handOver = deps.handOver ?? markHandedOver;
   const voice: Voice = {
     // The first read starts no crawl of its own: initialize runs the voice stage next, and waits for it.
@@ -356,11 +483,15 @@ export async function runFirstRead(
     settles: deps.voiceSettles ?? whenVoiceSettles,
   };
   const failures: string[] = [];
+  const at = () => (deps.now ?? Date.now)();
   try {
-    const outcome = await runAccount(ctx, accountId, email, gather, handOver, voice, failures, false);
+    const run = await runAccount(ctx, accountId, email, gather, handOver, voice, failures, false);
+    recordLookbackTry(accountId, run.lookback === "searched" ? "searched" : run.lookback === "failed" ? "error" : "not_run", at());
+    const outcome = run.outcome;
     return outcome === "busy" ? "busy" : outcome === "stopped" || failures.length > 0 ? "failed" : "read";
   } catch (e: any) {
-    say(accountId, `first read failed: ${e?.message ?? String(e)}`);
+    say(accountId, `${what} failed: ${e?.message ?? String(e)}`);
+    recordLookbackTry(accountId, "not_run", at());
     return "failed";
   }
 }
@@ -497,7 +628,8 @@ async function openTasksFor(ctx: RoutineCtx, mail: readonly KeptMail[]): Promise
 
 // ---- the family push -----------------------------------------------------------------------------------------------------
 
-interface FamilyRun { batch: FamilyPushBatch; tz: string; target: string }
+/** `target` null: no Family Calendar this run (a kept batch only, sent nowhere). */
+interface FamilyRun { batch: FamilyPushBatch; tz: string; target: string | null }
 
 /** The Family Calendar this person's mail may go to (the oldest group's), or null: none, a Flock without the import, or an
  *  unreadable answer. Asked once per run (ruling R14). Never throws. */
@@ -514,17 +646,20 @@ async function familyTarget(ctx: RoutineCtx, accountId: string): Promise<string 
   }
 }
 
-async function openFamilyBatch(ctx: RoutineCtx, target: string): Promise<FamilyRun> {
+async function openFamilyBatch(ctx: RoutineCtx, target: string | null): Promise<FamilyRun> {
   const tz = processTimezone();
   const [names, first] = await Promise.all([householdNames(ctx), personFirstName(ctx)]);
   return { tz, target, batch: new FamilyPushBatch({ sourceId: ctx.platform.appId, label: emailLabel(first), today: todayIn(tz), tz, familyNames: names }) };
 }
 
-async function flushFamily(ctx: RoutineCtx, accountId: string, email: string | null, run: FamilyRun): Promise<void> {
+/** `held`: what an earlier failed import kept (already in the batch); a failed call keeps the facts again under its first
+ *  time, and any other outcome clears it. */
+async function flushFamily(ctx: RoutineCtx, accountId: string, email: string | null, run: FamilyRun, held: HeldFamily | null): Promise<void> {
   const fam = ctx.platform.family;
+  let kept = false;
   // Flock's gate picks the calendar (the same oldest group's this run was told of); the target only says there is one.
   const send = async (payload: ImportPayload): Promise<ImportCallResult> => {
-    if (!fam?.importEvents) return { ok: false, error: "no Family Calendar to import into" };
+    if (!run.target || !fam?.importEvents) return { ok: false, error: "no Family Calendar to import into" };
     const r = await fam.importEvents(payload);
     return r.ok ? { ok: true, answer: r.data?.answer } : { ok: false, error: r.skipped ? "not paired" : (r.message ?? r.reason) };
   };
@@ -537,10 +672,125 @@ async function flushFamily(ctx: RoutineCtx, accountId: string, email: string | n
         return r.json !== undefined ? JSON.stringify(r.json) : r.text ?? "";
       }
       : undefined,
-    publishTasks: (held) => publishHome(ctx, email, held, run.tz),
+    publishTasks: (tasks) => publishHome(ctx, email, tasks, run.tz),
     log: (outcome, detail) => say(accountId, `${outcome} ${detail}`),
+    hold: (blocks) => { writeHeldFamily(accountId, { since: held?.since ?? Date.now(), blocks }); kept = true; },
+    known: readKnownBookings(accountId, todayIn(run.tz)),
+    remember: (pushed) => rememberBookings(accountId, pushed, todayIn(run.tz)),
+    pendingCancels: readPendingCancels(accountId),
+    keepCancels: (unmatched, matched) => keepPendingCancels(accountId, unmatched, matched),
   });
-  say(accountId, `family push to ${run.target} ok=${out.ok} sent=${out.sent} fellBack=${out.fellBack} home=${out.tasksPublished}`);
+  if (!kept && held) writeHeldFamily(accountId, null);
+  say(accountId, `family push to ${run.target} ok=${out.ok} sent=${out.sent} fellBack=${out.fellBack} home=${out.tasksPublished} held=${out.held}`);
+}
+
+// ---- the bookings this app pushed ------------------------------------------------------------------------------------------
+// What a later cancellation is matched against (family/push.ts planCancellations): app_meta `family-pushed:<account>`, one
+// entry per ref the calendar took, kept until its day has passed, at most KNOWN_BOOKINGS_MAX (the newest dates kept).
+
+const KNOWN_BOOKINGS_MAX = 300;
+const knownBookingsKey = (accountId: string) => `family-pushed:${accountId}`;
+
+export function readKnownBookings(accountId: string, today: string): KnownBooking[] {
+  const row = getStore().query("SELECT value FROM app_meta WHERE key = ?").get(knownBookingsKey(accountId)) as { value: string } | null;
+  if (!row) return [];
+  try {
+    const v = JSON.parse(row.value) as Record<string, KnownBooking>;
+    return Object.values(v ?? {}).filter((k) => k && typeof k.ref === "string" && typeof k.date === "string" && k.date >= today);
+  } catch { return []; }
+}
+
+function rememberBookings(accountId: string, pushed: readonly KnownBooking[], today: string): void {
+  // Merged per ref, never replaced: a later push of the same ref may carry fewer ids (live 35871: the 3 Dec booking was
+  // re-recorded with no ids, and its cancellation then matched nothing).
+  const kept = knownByRef([...readKnownBookings(accountId, today), ...pushed]).sort((a, b) => (a.date < b.date ? 1 : -1)).slice(0, KNOWN_BOOKINGS_MAX);
+  getStore().run(
+    "INSERT INTO app_meta (key, value, updated_at) VALUES (?,?,?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
+    [knownBookingsKey(accountId), JSON.stringify(Object.fromEntries(kept.map((k) => [k.ref, k]))), Date.now()],
+  );
+}
+
+// ---- cancellations waiting for their booking -------------------------------------------------------------------------------
+// A cancellation that matched no booking yet (its booking mail not read yet: the lookback reads newest first, 20 a run) is
+// kept in app_meta `family-cancels-pending:<account>` for PENDING_CANCEL_MS and tried again by every later push.
+
+export const PENDING_CANCEL_MS = 30 * 24 * 60 * 60 * 1000;
+const pendingCancelsKey = (accountId: string) => `family-cancels-pending:${accountId}`;
+type KeptCancel = Cancellation & { keptAt: number };
+
+function readKept(accountId: string): KeptCancel[] {
+  const row = getStore().query("SELECT value FROM app_meta WHERE key = ?").get(pendingCancelsKey(accountId)) as { value: string } | null;
+  if (!row) return [];
+  try {
+    const v = JSON.parse(row.value);
+    return (Array.isArray(v) ? v : []).filter((c: KeptCancel) => c?.fact?.content && typeof c.keptAt === "number" && Date.now() - c.keptAt < PENDING_CANCEL_MS);
+  } catch { return []; }
+}
+
+export function readPendingCancels(accountId: string): Cancellation[] {
+  return readKept(accountId).map(({ keptAt: _k, ...c }) => c);
+}
+
+function keepPendingCancels(accountId: string, unmatched: readonly Cancellation[], matched: readonly Cancellation[]): void {
+  const done = new Set(matched.map((c) => c.fact.content));
+  const kept = new Map(readKept(accountId).filter((c) => !done.has(c.fact.content)).map((c) => [c.fact.content, c]));
+  for (const c of unmatched) if (!kept.has(c.fact.content)) kept.set(c.fact.content, { ...c, keptAt: Date.now() });
+  const db = getStore();
+  if (kept.size === 0) { db.run("DELETE FROM app_meta WHERE key = ?", [pendingCancelsKey(accountId)]); return; }
+  db.run(
+    "INSERT INTO app_meta (key, value, updated_at) VALUES (?,?,?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
+    [pendingCancelsKey(accountId), JSON.stringify([...kept.values()]), Date.now()],
+  );
+}
+
+// ---- family facts kept across runs ----------------------------------------------------------------------------------------
+// An import call that failed (Family Calendar unreachable, an answer without results) keeps the run's family facts in
+// app_meta `family-held:<account>`, like the draft offers; their to-dos went on Home as always. Every later run of the routine
+// sends them again (with that run's own items, or alone when it reads nothing), until the calendar answers. With no Family
+// Calendar they wait. After FAMILY_HELD_MAX_MS they are dropped: by then Calendar Desk has offered them, and the push's own
+// gate drops any whose day has passed.
+
+export const FAMILY_HELD_MAX_MS = 3 * 24 * 60 * 60 * 1000;
+const heldFamilyKey = (accountId: string) => `family-held:${accountId}`;
+interface HeldFamily { since: number; blocks: FamilyBlock[] }
+
+export function readHeldFamily(accountId: string): HeldFamily | null {
+  const row = getStore().query("SELECT value FROM app_meta WHERE key = ?").get(heldFamilyKey(accountId)) as { value: string } | null;
+  if (!row) return null;
+  try {
+    const h = JSON.parse(row.value) as HeldFamily;
+    return typeof h?.since === "number" && Array.isArray(h.blocks) && h.blocks.length > 0 ? h : null;
+  } catch { return null; }
+}
+
+function writeHeldFamily(accountId: string, held: HeldFamily | null): void {
+  const db = getStore();
+  if (!held) { db.run("DELETE FROM app_meta WHERE key = ?", [heldFamilyKey(accountId)]); return; }
+  db.run(
+    "INSERT INTO app_meta (key, value, updated_at) VALUES (?,?,?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
+    [heldFamilyKey(accountId), JSON.stringify(held), Date.now()],
+  );
+}
+
+/** Sends the kept family facts alone, when this run has no import of its own. Never throws. */
+async function retryHeldFamily(ctx: RoutineCtx, accountId: string, email: string | null): Promise<void> {
+  try {
+    const held = readHeldFamily(accountId);
+    if (!held) return;
+    if (Date.now() - held.since >= FAMILY_HELD_MAX_MS) {
+      writeHeldFamily(accountId, null);
+      say(accountId, `family_push_held_dropped ${held.blocks.length} mail(s) kept since ${new Date(held.since).toISOString()}`);
+      return;
+    }
+    const target = await familyTarget(ctx, accountId);
+    if (!target) { say(accountId, `family_push_held ${held.blocks.length} mail(s) wait: no Family Calendar yet`); return; }
+    const run = await openFamilyBatch(ctx, target);
+    run.batch.addHeld(held.blocks);
+    if (run.batch.isEmpty) { writeHeldFamily(accountId, null); return; }
+    await flushFamily(ctx, accountId, email, run, held);
+  } catch (e: any) {
+    say(accountId, `held family items not retried: ${e?.message ?? String(e)}`);
+  }
 }
 
 /** Home, for the family to-dos the push could not take: one of this app's TODOs each, keyed on its thread and title. */

@@ -1,0 +1,21 @@
+{
+  "id": "munnar-family-4",
+  "place": "Munnar",
+  "start_date": "2026-12-18",
+  "end_date": "2026-12-21",
+  "adults": 2,
+  "children_ages": [
+    6,
+    9
+  ],
+  "stay_budget_per_night": 7000,
+  "stay_kinds": [
+    "hotel",
+    "resort"
+  ],
+  "stay_sites": [
+    "booking",
+    "makemytrip"
+  ],
+  "notes": "Kerala hill station by road or short hop; family of four, two kids. No travel part."
+}

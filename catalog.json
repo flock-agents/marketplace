@@ -101,8 +101,8 @@
       "icon": "icon.svg",
       "repo": "flock-agents/marketplace",
       "path": "apps/family-calendar",
-      "latestVersion": "3.1.3",
-      "latestTag": "family-calendar-v3.1.3",
+      "latestVersion": "3.2.1",
+      "latestTag": "family-calendar-v3.2.2",
       "minFlockVersion": "0.19.0",
       "publishedAt": "2026-08-13T15:30:00Z",
       "updatedAt": "2026-11-27T00:00:00Z"
@@ -111,7 +111,7 @@
       "slug": "family-butler",
       "type": "template",
       "name": "Butler",
-      "description": "A household assistant that manages groceries, meals, and family routines through Telegram",
+      "description": "The family's shared assistant: plans trips and outings, keeps the Family Calendar, meals, groceries, lists and reminders, in the family group or a direct chat",
       "about": "Runs the family's planning and remembering: the calendar, the week's meals, groceries and trips. Keeps everyone in the family group in the loop.",
       "audience": "family",
       "author": "flock",
@@ -125,8 +125,8 @@
       "icon": "icon.svg",
       "repo": "flock-agents/marketplace",
       "path": "templates/family-butler",
-      "latestVersion": "1.10.1",
-      "latestTag": "family-butler-v1.10.1",
+      "latestVersion": "1.12.2",
+      "latestTag": "family-butler-v1.12.2",
       "minFlockVersion": "0.25.0-beta.1",
       "onboardingCard": {
         "id": "household",
@@ -430,8 +430,8 @@
       "icon": "icon.svg",
       "repo": "flock-agents/marketplace",
       "path": "apps/email-desk",
-      "latestVersion": "3.0.0",
-      "latestTag": "email-desk-v3.0.0",
+      "latestVersion": "3.1.14",
+      "latestTag": "email-desk-v3.1.14",
       "minFlockVersion": "0.25.0-beta.1",
       "personalAssistant": {
         "always": true,
@@ -711,6 +711,30 @@
       "updatedAt": "2026-11-27T00:00:00Z"
     },
     {
+      "slug": "trip-planner",
+      "type": "app",
+      "usage": "template",
+      "name": "Trip Planner",
+      "description": "One trip, planned: flights, trains, stays and things to do on an itinerary and a map, with the bookings behind them. Opens with a Munnar trip in December as samples: give samples for any other trip.",
+      "author": "flock",
+      "category": "travel",
+      "tags": [
+        "trip",
+        "itinerary",
+        "map",
+        "flights",
+        "trains"
+      ],
+      "icon": "icon.svg",
+      "repo": "flock-agents/marketplace",
+      "path": "apps/trip-planner",
+      "latestVersion": "0.1.0",
+      "latestTag": "trip-planner-v0.1.0",
+      "minFlockVersion": "0.24.0",
+      "publishedAt": "2026-11-23T00:00:00Z",
+      "updatedAt": "2026-11-23T00:00:00Z"
+    },
+    {
       "slug": "money",
       "type": "app",
       "usage": "template",
@@ -779,8 +803,8 @@
       "icon": "icon.svg",
       "repo": "flock-agents/marketplace",
       "path": "apps/planner",
-      "latestVersion": "4.6.0",
-      "latestTag": "planner-v4.6.0",
+      "latestVersion": "4.6.1",
+      "latestTag": "planner-v4.6.1",
       "minFlockVersion": "0.25.0-beta.10",
       "publishedAt": "2026-10-11T00:00:00Z",
       "updatedAt": "2026-11-29T00:00:00Z"
