@@ -1,10 +1,12 @@
 // Round 17 replays: checks of a saved week beside the round 16 ones (zReplayR16.fixture.ts), each a list of what is wrong (empty:
 // right). No household names here: a test names its own people and dishes.
 import { people } from "./db/schema";
-import type { Db } from "./family";
+import type { Db, Emit } from "./family";
 import type { ModelCall } from "./model";
 import { plateOf } from "./replay.fixture";
-import type { SlotDay } from "./slotStore";
+import { savePlan } from "./route/savePoint";
+import { keyOf as scopeKey, scopeOf } from "./route/scope";
+import { commit, type SlotDay } from "./slotStore";
 import { mealKey, type ReplayStep } from "./zReplayR16.fixture";
 
 const keyOf = (d: SlotDay) => mealKey(d.date!, d.slot);
@@ -77,4 +79,18 @@ export const asJudged = (dishes: Judged[], habits: Judged[]) => (fake: ModelCall
 export function withOpen<T extends ((name: string, fn: () => Promise<void>, timeout?: number) => void) & { todo: (name: string) => void }>(it: T, open: Record<string, string>): T {
   const wrapped = ((name: string, fn: () => Promise<void>, timeout?: number) => (open[name] ? it.todo(`${name} (open: ${open[name]})`) : it(name, fn, timeout))) as T;
   return Object.assign(wrapped, { todo: it.todo });
+}
+
+/** A meal as the run showed it: its dishes for everyone, and a person's own dish there (`own`: dish by person). */
+export type ShownMeal = { date: string; slot: string; dishes: string[]; own?: Record<string, string> };
+/** Puts meals as the run showed them before a family message about them (the fake chooser plans other dishes), planned, never
+ *  set by hand. */
+export function asShown(db: Db, emit: Emit, meals: ShownMeal[]): void {
+  const put = meals.map((m) => {
+    const owners = Object.keys(m.own ?? {});
+    return { date: m.date, slot: m.slot, edited: false, dishes: [...m.dishes.map((dish) => ({ dish, not_for: owners })),
+      ...owners.map((who) => ({ dish: m.own![who], for_people: [who] }))] };
+  });
+  const refs = meals.map((m) => ({ date: m.date, slot: m.slot }));
+  commit(db, emit, (tx, ch) => savePlan(tx, { scope: scopeOf("meal", refs, "the plan as the run showed it"), put, said: new Set(refs.map(scopeKey)) }, "app", ch));
 }
