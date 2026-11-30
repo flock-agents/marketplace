@@ -103,9 +103,9 @@ export function migratePlates(tx: Db, by: string, changes: Change[]): MigrationL
   const log: MigrationLog = { slots: 0, ownRules: 0, packedRules: 0, movedDays: 0, movedDishes: 0, movedRows: 0, movedRules: 0, healed: 0, kept: [] };
   const all = listSlots(tx, { all: true });
   for (const s of all.filter((x) => x.kind !== "main")) {
+    const box = mealCategory(s, all) === "tiffin";
     const main = s.kind === "addon" ? all.find((x) => x.kind === "main" && same(x.name, s.addon_of ?? "")) : replacedMeal(s, all);
     if (!main || !s.usual_people.length) { if (s.active) log.kept.push(s.name); continue; }
-    const box = mealCategory(s, all) === "tiffin";
     const ts = s.templates ?? [];
     const asMade = ts.length > 0 && ts.every((t) => t.parts.length === 1 && isLinkedPart(t.parts[0]) && !t.parts[0].kind);
     if (s.usual_people.length > 1 && (!box || !asMade)) { if (s.active) log.kept.push(s.name); continue; }

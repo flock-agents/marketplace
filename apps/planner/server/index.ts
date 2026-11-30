@@ -1,3 +1,7 @@
+import { Database } from "bun:sqlite";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+import { migrateBeforeKit } from "./preKit";
 import { useHouseholdCatalog } from "./householdCatalog";
 import { createFlockApp } from "@flock/app-sdk";
 import { mountKit } from "@flock/app-kit";
@@ -35,6 +39,11 @@ const flock = createFlockApp({ ops: agentOps(() => flock.hono) });
 // Meal Planner 2.0's tables are kept as they are beside the new ones, so an upgrade is never a destructive change.
 // The code rules' changes, measured (ruleImpact.ts): kept in the app's own data dir, never sent anywhere.
 configureRuleImpact({ dataDir: flock.env.dataDir ?? null });
+// A saved home's older fields moved before the kit checks its tables (preKit.ts), so an upgrade from any version runs.
+const appDb = flock.env.dataDir ? join(flock.env.dataDir, "app.db") : null;
+if (appDb && existsSync(appDb)) {
+  try { const pre = new Database(appDb); migrateBeforeKit(pre); pre.close(); } catch (e) { console.warn("[planner] the older fields were not moved", e); }
+}
 const kit = await mountKit(flock, { schema, settings: SETTINGS, keepTables: OLD_TABLES, privateTables: PRIVATE_TABLES, routines });
 
 // An install upgraded from 2.0 has its family as profile text only: it is carried over for the agent to structure (gate.ts).

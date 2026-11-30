@@ -5,7 +5,8 @@
 - Experiment: each meal is one set of dishes. Someone's own dish or packed box comes from that meal on its days, shown on the
   meal's line ("Lunch: Rice, Sambar. Sam's box: ..."). The plan always names a real dish, never just "sabzi" or "dal": it picks
   one of your dishes of that kind, or a common one. Dishes you make that we did not know are kept as yours. Your saved
-  meals, boxes and dishes carry over as they are.
+  meals, boxes and dishes carry over as they are. The Week page shows the same notes as the chat: who a dish is for, who
+  skips it, someone's own way of having it, a packed box on its days, and who is fasting or away.
 
 ## 4.5.0
 

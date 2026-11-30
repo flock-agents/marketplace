@@ -5,7 +5,7 @@ import { describe, expect, it } from "bun:test";
 import { eq } from "drizzle-orm";
 import { boot } from "./testkit";
 import { people as people_t } from "./db/schema";
-import { commit, listLibrary, listRules, listSlotDays, listSlots, upsertLibrary, upsertSlot } from "./slotStore";
+import { addRule, commit, listLibrary, listRules, listSlotDays, listSlots, upsertLibrary, upsertSlot } from "./slotStore";
 import { savePerson } from "./profiles";
 import { isDishType, migrateTypeRows, typeHint } from "./dishType";
 import { DATA_VERSION, MIGRATIONS, olderThan, runMigrations } from "./migrations";
@@ -16,6 +16,7 @@ import { listExceptions, profileAt, saveExceptions, type Exception } from "./exc
 import { DEFAULT_PROFILE } from "./score/profile";
 import { getHouse } from "./family";
 import type { ModelRequest, ModelResult } from "./model";
+import type { WeekView } from "./meals";
 
 const ok = (json: unknown): ModelResult => ({ ok: true, json, model: "fake" });
 const NOW = () => new Date(2026, 10, 29, 10);
@@ -173,5 +174,42 @@ describe("the household's catalog layer", () => {
     useHouseholdCatalog(k.kit.db);
     expect(catalogIngredients("Kanda poha")!.map((x) => x.name)).toEqual(["poha", "peanuts"]);
     expect(listHouseholdDishes(k.kit.db)).toHaveLength(1);
+  });
+});
+
+describe("the Week page and the chat say the same notes", () => {
+  it("a packed box on its days, a person's variation and a dish for one person: the page's notes are the message's lines", async () => {
+    const { k } = await home(SHAPES.north);
+    commit(k.kit.db, k.kit.emitChange, (tx, ch) => {
+      upsertSlot(tx, { name: "Nisha's tiffin", kind: "custom", order: 35, usual_people: ["Nisha"], days: ["Mon", "Wed"], templates: [{ parts: [{ from: "Lunch" }] }] }, "t", ch);
+      upsertSlot(tx, { name: "Arun's dinner", kind: "addon", addon_of: "Dinner", order: 51, usual_people: ["Arun"], templates: [{ parts: [{ kind: "Khichdi", dish: "Moong dal khichdi" }], share: "sometimes" }] }, "t", ch);
+      addRule(tx, { hard: false, what: "note", who: "Arun", slots: ["Lunch"], quote: "less salt for Arun at lunch", words: "less salt" }, "t", ch);
+    });
+    const r = await k.op("make_plan", { from: "2026-11-30", days: 7 });
+    expect(r.ok).toBe(true);
+    const week = (await (await k.hono.request("/api/weeks/2026-11-30")).json()) as WeekView;
+    const notes = week.days.flatMap((d) => d.meals.flatMap((m) => m.notes ?? []));
+    const packed = notes.filter((n) => n.startsWith("Nisha's tiffin:"));
+    expect(packed).toHaveLength(2);
+    for (const n of notes) expect(r.message, n).toContain(n);
+    expect(notes.some((n) => n.includes("Arun: less salt"))).toBe(true);
+    const own = week.days.flatMap((d) => d.meals.flatMap((m) => m.dishes)).filter((x) => x.for_people?.includes("Arun"));
+    for (const x of own) expect(r.message.toLowerCase()).toContain(`arun: ${x.name.toLowerCase()}`);
+  });
+});
+
+describe("a home saved by an older build", () => {
+  it("4.2's house roles and feedback action are moved before the kit checks the tables; nothing is lost, and twice is a no-op", async () => {
+    const { Database } = await import("bun:sqlite");
+    const { migrateBeforeKit } = await import("./preKit");
+    const db = new Database(":memory:");
+    db.run(`CREATE TABLE house (id text primary key, menu_by text, cooking_by text, shopping_by text)`);
+    db.run(`INSERT INTO house VALUES ('h1', 'Nisha', 'Arun', NULL)`);
+    db.run(`CREATE TABLE plan_feedback (id text primary key, dish text not null, action text not null)`);
+    db.run(`INSERT INTO plan_feedback VALUES ('f1', 'Poha', 'swapped_to'), ('f2', 'Upma', 'liked')`);
+    expect(migrateBeforeKit(db, () => {})).toHaveLength(2);
+    expect(JSON.parse((db.query(`SELECT roles FROM house`).get() as { roles: string }).roles)).toEqual({ decides: ["Nisha"], shops: [], cooks: "Arun" });
+    expect(db.query(`SELECT id, kind FROM plan_feedback ORDER BY id`).all()).toEqual([{ id: "f1", kind: "swapped" }, { id: "f2", kind: "liked" }]);
+    expect(migrateBeforeKit(db, () => {})).toEqual([]);
   });
 });

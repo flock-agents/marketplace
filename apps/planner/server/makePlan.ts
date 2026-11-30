@@ -16,6 +16,7 @@
 //      short of dishes, the dishes to check, calendar entries).
 // One run per week at a time: a second make_plan for the same week joins the one running, and a run never starts a model
 // call on top of one still running from before (Flock's SDK cannot abort a call). Nothing here messages anyone.
+import { mealNotesOf, notesContext, type NotedMeal } from "./mealNotes";
 import { useHouseholdCatalog } from "./householdCatalog";
 import { checkTypeHints, isDishType, keepAsDish, migrateTypeRows } from "./dishType";
 import { listCooks, listStays, stayDates } from "./profiles";
@@ -35,11 +36,11 @@ import { commit, deleteSlotDays, HISTORY_WEEKS, listLibrary, listRules, listSlot
   type Rule, type Slot } from "./slotStore";
 import { buildDays, presentAt, replacedMeal, slotDayKey, lunchSaid, platformPeers, readEvents, readHousehold, withLunchSaid, type PlanDay, type Peers } from "./planDays";
 import { canonTag, factsOf, ingredientTags, readWithout, rowFacts, tagKnown, allergyNotes, forbidden, isDropped, mostlyOnion, notFor, plannable, ruleTags, slotFacts, softSwapNotes, swapNotes,
-  ruleBinds, vouched, weekSlots, withParents, placeOfDish, ruleBreaks, swapsAt, type Week } from "./planChecks";
+  ruleBinds, vouched, weekSlots, withParents, placeOfDish, ruleBreaks, type Week } from "./planChecks";
 import { fillWeek, withinPlate, type FillResult, type Visit } from "./fillWeek";
-import { attendanceOf, guestsOf, holdsOn, listExceptions, profileAt, skipOf } from "./exceptions";
+import { attendanceOf, guestsOf, listExceptions, profileAt, skipOf } from "./exceptions";
 import { needsAsking, pendingAsk, repairPlan, type Candidate } from "./repair";
-import { isOwnSlot, migratePlates, ownSlots, packedOn } from "./plates";
+import { isOwnSlot, migratePlates, ownSlots } from "./plates";
 import { ownMealInstead } from "./planDays";
 import { scoreMeals } from "./score/filled";
 import { waysOfSlot } from "./score/views";
@@ -878,16 +879,15 @@ async function planWeek(deps: MakePlanDeps & { log: (line: string) => void }, in
   const newNamed = filled.placed.filter((p) => toPlan.some((d) => d.date === p.date && same(d.slot, p.slot) && d.dishes.some((x) => dishKey(x) === dishKey(p.dish))))
     .map((p) => ({ name: p.dish, dish: p.dish, date: p.date, slot: p.slot, like: p.like }));
   const named = db.select({ name: people_t.name, label: people_t.label }).from(people_t).all();
-  const eatsAt = (d: PlanDay) => (name: string, who: string) => { const f = forOf(d, name); return (!f.length || f.some((p) => same(p, who))) && !notForOf(d, name).some((p) => same(p, who)); };
   // A serving note that counts an item ("a little extra ghee on her chapati") is said once a day, on the first meal of the day
   // with that item on the plate (W4: on nearly every line).
-  const slotOrder = (d: PlanDay) => slots.find((x) => same(x.name, d.slot))?.order ?? 99;
-  const firstOfDay = new Map<string, PlanDay>();   // rule id|date → the meal it is said on
-  for (const r of rules.filter((x) => countedItems(x).length > 0))
-    for (const d of [...toPlan].filter((x) => !x.fixed).sort((x, y) => x.date.localeCompare(y.date) || slotOrder(x) - slotOrder(y)))
-      if (!firstOfDay.has(`${r.id}|${d.date}`) && asideOf(d, [r], slots, named, eatsAt(d))) firstOfDay.set(`${r.id}|${d.date}`, d);
-  const saidHere = (r: Rule, d: PlanDay) => !countedItems(r).length || !firstOfDay.has(`${r.id}|${d.date}`) || firstOfDay.get(`${r.id}|${d.date}`) === d;
-  const aside = (d: PlanDay) => asideOf(d, rules.filter((r) => saidHere(r, d)), slots, named, eatsAt(d));
+  // The meal's notes (its people's variations, who is off it, its packed plates) come from the one function the Week page
+  // reads too (mealNotes.ts), so the chat and the page never differ.
+  const noted = (d: PlanDay): NotedMeal => ({ date: d.date, slot: d.slot, people: d.people, guests: d.guests, skip: d.skip,
+    dishes: d.dishes.map((name) => ({ dish: name, for_people: forOf(d, name), not_for: notForOf(d, name), note: (dishNotes.get(`${d.date}|${d.slot}|${dishKey(name)}`) ?? []).join("; ") || null })) });
+  const notesCtx = notesContext(db, toPlan.filter((x) => !x.fixed).map(noted));
+  const notesOf = (d: PlanDay) => mealNotesOf(notesCtx, noted(d));
+  const aside = (d: PlanDay) => notesOf(d).aside;
   /** Who a dish is said to be for: none when it is for everyone at that meal (a swap's item in the person's own box). */
   const saidFor = (d: PlanDay, name: string): string[] => { const f = forOf(d, name); return d.people.length && d.people.every((p) => f.some((x) => same(x, p))) ? [] : f; };
   if (only) {
@@ -896,7 +896,7 @@ async function planWeek(deps: MakePlanDeps & { log: (line: string) => void }, in
     // A new dish that is a close variant of one of theirs at that meal (Rava uttapam beside their Uttapam) is not news.
     const theirs = (slot: string) => library.filter((r) => same(r.slot, slot) && !r.suggested && r.origin !== "planner_suggested").map((r) => r.name);
     const change: ChangeText = {
-      meals: days.filter((d) => !d.fixed && !emptyAddon(d)).map((d) => ({ label: `${weekdayLong(d.date)} ${d.slot}`, skip: d.skip, aside: aside(d), off: offOf(d, named),
+      meals: days.filter((d) => !d.fixed && !emptyAddon(d)).map((d) => ({ label: `${weekdayLong(d.date)} ${d.slot}`, skip: d.skip, aside: aside(d), off: notesOf(d).off,
         dishes: d.dishes.map((name) => ({ name, not_for: notForOf(d, name), note: (dishNotes.get(`${d.date}|${d.slot}|${dishKey(name)}`) ?? []).join("; ") || null,
           for_people: saidFor(d, name) })) })),
       unmet: uniq(unmet), new_dishes: newNamed.filter((n) => !variantOf(n.dish, theirs(n.slot))), question, link: weekLink(deps.basePath, weekStart) };
@@ -919,17 +919,13 @@ async function planWeek(deps: MakePlanDeps & { log: (line: string) => void }, in
     .map((x) => ({ who: x.people, dishes: x.skip ? [] : x.dishes }));
   /** A packed plate on its days, said under its meal (plates.ts): the meal's dishes its person may eat and their own, with
    *  their notes ("Leo's tiffin: Rice, Sambar (no peanuts)"). */
-  const boxOff = (who: string, d: PlanDay) => exceptions.some((e) => e.kind === "box_off" && holdsOn(e, d.date, d.slot) && (!e.who?.length || e.who.some((p) => same(p, who))));
-  const packedMeals = (d: PlanDay) => d.skip ? [] : packedOn(rules, d.date, d.slot).filter((x) => d.people.some((p) => same(p, x.who)) && !boxOff(x.who, d)).map((x) => ({
-    slot: x.name, skip: null, note: null, aside: null, off: null, specials: [] as { who: string[]; dishes: string[] }[],
-    dishes: d.dishes.filter((n) => !notForOf(d, n).some((p) => same(p, x.who)) && (!forOf(d, n).length || forOf(d, n).some((p) => same(p, x.who)))
-      && !swapsAt(w, d, n).some((y) => same(y.who, x.who)))
-      .map((name) => ({ name, not_for: [] as string[], note: (dishNotes.get(`${d.date}|${d.slot}|${dishKey(name)}`) ?? []).filter((t) => t.includes(x.who) || !/ for /.test(t)).join("; ") || null, for_people: [] as string[] })) }));
+  const packedMeals = (d: PlanDay) => notesOf(d).packed.map((x) => ({ slot: x.name, skip: null, note: null, aside: null, off: null, specials: [] as { who: string[]; dishes: string[] }[],
+    dishes: x.dishes.map((y) => ({ name: y.name, not_for: [] as string[], note: y.note, for_people: [] as string[] })) }));
   const onItems = rules.filter((r) => countedItems(r).length > 0);
   const standing = standingLines(rules.filter((r) => !onItems.includes(r)), named.map((p) => p.name), onItems);
   const text: PlanText = {
     days: weekDates(weekStart).filter((d) => d >= from && d <= lastDay).map((date) => ({ date, label: weekdayLong(date), meals: days.filter((d) => d.date === date && !d.fixed && !emptyAddon(d) && !homeMealOf(d, date)).flatMap((d) => [{
-      slot: d.slot, skip: d.skip, note: d.fasting.join("; ") || null, aside: aside(d), off: offOf(d, named), specials: specialsOf(d),
+      slot: d.slot, skip: d.skip, note: d.fasting.join("; ") || null, aside: aside(d), off: notesOf(d).off, specials: specialsOf(d),
       dishes: d.dishes.map((name) => ({ name, not_for: notForOf(d, name), note: (dishNotes.get(`${d.date}|${d.slot}|${dishKey(name)}`) ?? []).join("; ") || null,
         for_people: saidFor(d, name) })) }, ...packedMeals(d)]) })),
     // A meal planned all new because none of theirs is known is said once, in the question ("I've added some new ones"),
