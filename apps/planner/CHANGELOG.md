@@ -1,5 +1,12 @@
 # Changelog
 
+## 4.5.0-exp.14
+
+- Experiment: visitors staying are always counted at the family's meals, and a child whose lunch is packed for school always
+  has her lunch box. Protein comes from many foods in turn (dals, curd, eggs, paneer, beans and more), each a few or many days
+  a week as is usual, so no one food comes every day. A dish that cannot be on its day can move to another day. Things the
+  plan cannot measure (like "less spicy") no longer count against a meal.
+
 ## 4.5.0-exp.13
 
 - Experiment: every meal is checked before the plan goes out and fixed when something is off: a dish someone cannot have is

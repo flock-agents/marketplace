@@ -7,6 +7,7 @@ import { savePerson, saveProfile, saveStay } from "./profiles";
 import { better, needsAsking, passes, pendingAsk, repairPlan, type Candidate } from "./repair";
 import { getScoreProfile, applyProfileChanges } from "./score/profileStore";
 import { mainFoods } from "./mainFoods";
+import { proteinOf } from "./kinds";
 import { addDays } from "./dates";
 import type { PlanDay } from "./planDays";
 import type { MealScore } from "./score/types";
@@ -132,8 +133,9 @@ describe("protein rotation keeps variety", () => {
       upsertSlot(tx, { name: "Dinner", kind: "main", order: 50, templates: [{ parts: [{ kind: "Roti" }, { kind: "Dal" }] }, { parts: [{ kind: "Roti" }, { kind: "Sabzi" }] }, { parts: [{ kind: "Rice" }, { kind: "Dal", sub: "Rajma/Chole" }] }] }, "t", ch);
     });
     const foods = (d: (typeof days)[number]) => [...new Set(d.dishes.flatMap((x) => mainFoods(x.dish)))];
-    const sources = new Set(days.flatMap((d) => foods(d).filter((f) => proteinFoods.some((p) => f.includes(p)))));
-    expect(sources.size).toBeGreaterThanOrEqual(3);
+    // Round 14: protein sources from the catalog's data (each item's `protein`).
+    const sources = new Set(days.flatMap((d) => d.dishes.flatMap((x) => proteinOf(x.dish))));
+    expect(sources.size).toBeGreaterThanOrEqual(4);
     for (const d of days.filter((x) => x.date >= "2026-12-04")) expect(foods(d)).not.toContain("egg");
     const paneerDays = WEEK.filter((date) => days.some((d) => d.date === date && foods(d).includes("paneer")));
     expect(paneerDays.length).toBeLessThanOrEqual(2);

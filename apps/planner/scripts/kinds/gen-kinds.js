@@ -1296,6 +1296,13 @@ function dietOf(tags) {
 }
 const usedNo = new Set(), usedReg = new Set(), usedMeals = new Set(), usedPrep = new Set(), usedTier = new Set();
 const out = { version: 1, tags: TAGS, parents: PARENTS, kinds: [] };
+// The protein sources (scripts/kinds/ingredients.js PROTEIN_SOURCES): each ingredient in one, each source with its days a week.
+const PROTEIN_OF = new Map();
+for (const [src, { ingredients }] of Object.entries(ING.PROTEIN_SOURCES)) for (const n of ingredients.split(";").map((x) => x.trim()).filter(Boolean)) {
+  if (PROTEIN_OF.has(n)) errors.push(`protein: ${n} is in two sources`);
+  PROTEIN_OF.set(n, src);
+}
+out.protein_sources = Object.fromEntries(Object.entries(ING.PROTEIN_SOURCES).map(([src, x]) => [src, { days: x.days, ingredients: x.ingredients.split(";").map((y) => y.trim()).filter(Boolean) }]));
 for (const k of kinds) {
   const kc = sp(k.cuisines);
   for (const c of kc) if (!CUISINES.includes(c)) errors.push(`${k.name}: cuisine ${c}`);
@@ -1322,6 +1329,9 @@ for (const k of kinds) {
     it.contains = contains;
     it.contains_main = byHand(tagsOf((ings || []).filter((x) => x.main)));
     it.ingredients = (ings || []).map((x) => ({ name: x.name, main: x.main }));
+    // Its protein sources: those of its main ingredients (round 14), for a protein goal and the week's rotation.
+    const prot = [...new Set((ings || []).filter((x) => x.main).flatMap((x) => (PROTEIN_OF.has(x.name) ? [PROTEIN_OF.get(x.name)] : [])))];
+    if (prot.length) it.protein = prot;
     const lost = hand.filter((t) => !contains.includes(t)), gained = contains.filter((t) => !hand.includes(t) && SAFETY.includes(t));
     if (lost.length) report.lost.push(`${name} (${k.name}): ${lost.join(", ")} [${(ings || []).map((x) => x.name + (x.main ? "" : "*")).join(", ")}]`);
     // A root_veg that comes only from onion, garlic or shallots (the planner's root vegetables include them) is counted apart.
@@ -1357,6 +1367,7 @@ for (const k of kinds) {
   out.kinds.push({ name: k.name, aka: semi(k.aka), cuisines: kc, meals, staple: k.staple, part: k.part, diet: k.diet, subs, items });
 }
 // Every ingredient the items name, with the tags it brings: the planner reads which ingredient breaks a rule from these.
+for (const n of PROTEIN_OF.keys()) if (!out.kinds.some((k) => k.items.some((it) => it.ingredients.some((x) => x.name === n)))) console.log(`protein: ${n} is in no item yet`);
 out.ingredients = Object.fromEntries([...new Set(out.kinds.flatMap((k) => k.items.flatMap((it) => it.ingredients.map((x) => x.name))))].sort()
   .map((n) => [n, ingTags.get(n) || []]));
 out.regional = REGIONAL_WORDS.map((r) => ({ word: r.word, forms: semi(r.forms), meanings: r.meanings.map(([c, kind, sub]) => {

@@ -3,7 +3,7 @@
 // meaning: a value either fits its closed list or the store's shape, or it is left out (and logged).
 import { eq } from "drizzle-orm";
 import { cooks as cooks_t, house as house_t, people as people_t } from "./db/schema";
-import { appOf, FAST_KINDS, RULE_WHATS, SKIPS, SLOTS, type GroceryApp, type RuleWhat, type Skip, type SlotKind } from "./db/constants";
+import { appOf, FAST_KINDS, INSTEAD_STEP, RULE_WHATS, SKIPS, SLOTS, type GroceryApp, type RuleWhat, type Skip, type SlotKind } from "./db/constants";
 import { saidDates, WEEKDAYS, type Weekday } from "./dates";
 import { dishKey, plainWords } from "./dishText";
 import { getHouse, houseView, isObject, type Db } from "./family";
@@ -447,6 +447,9 @@ function applyState(tx: Db, json: Record<string, unknown>, ctx: ApplyCtx, out: A
   const wl: WeekdayLunch[] = quotedItems(json.weekday_lunch, ctx.lines, "weekday_lunch").flatMap((x) => ["away", "carries", "home"].includes(str(x.lunch)) && str(x.person)
     ? [{ person: personIn(tx, str(x.person), ctx.household), lunch: str(x.lunch) as WeekdayLunch["lunch"], quote: str(x.quote) }] : []);
   for (const f of fc) (ctx.after ? out.changed : out.saved).push(`${f.person} cooks ${f.days.join(", ") || "some days"}.`);
+  // A child who carries the home lunch (to school) has their box (invariant (b), round 14: "she's at school but her lunch is
+  // packed from home" made no box and she was counted at the home lunch): the lunch as made, on weekdays.
+  for (const w of wl.filter((x) => x.lunch === "carries")) ensureBox(tx, w.person, ctx, out);
   const meals = Object.fromEntries(listSlots(tx).filter((s) => s.templates?.length).map((s) => [s.name, mealLine(s.templates!)]));
   const kitchen = uniq([...(state.kitchen ?? []), ...strs(json.kitchen).map((c) => c.toLowerCase())]);
   const next = { ...state, kitchen, family_cooks: [...(state.family_cooks ?? []).filter((x) => !fc.some((y) => same(y.person, x.person))), ...fc],
@@ -454,6 +457,20 @@ function applyState(tx: Db, json: Record<string, unknown>, ctx: ApplyCtx, out: A
   tx.update(house_t).set({ setup_state: JSON.stringify(next), cuisines: JSON.stringify(cuisinesOf(kitchenDishes(tx), kitchen)), updated_at: new Date().toISOString(), updated_by: ctx.by })
     .where(eq(house_t.id, h.id)).run();
   ctx.changes.push(["house", h.id, "update", ctx.by]);
+}
+
+/** A child's box of the home lunch, when they have none: `<name>'s lunch box`, in place of Lunch on weekdays, the lunch as made.
+ *  An adult who carries the home lunch stays counted at it (it is cooked for them). Logged. */
+export function ensureBox(tx: Db, person: string, ctx: Pick<ApplyCtx, "by" | "changes" | "after">, out: Pick<Applied, "saved" | "changed">): void {
+  const row = tx.select().from(people_t).all().find((p) => same(p.name, person));
+  if (!row || row.group !== "child") return;
+  const slots = listSlots(tx), lunch = slots.find((s) => s.kind === "main" && same(s.name, "Lunch"));
+  if (!lunch || slots.some((s) => s.kind === "custom" && s.usual_people.some((p) => same(p, person)) && replacedMeal(s, slots) === lunch)) return;
+  const name = `${row.name}'s lunch box`;
+  upsertSlot(tx, { name, kind: "custom", order: lunch.order + INSTEAD_STEP, usual_people: [row.name], days: ["Mon", "Tue", "Wed", "Thu", "Fri"], active: true,
+    templates: [{ parts: [{ from: lunch.name }], share: null, said: null }] }, ctx.by, ctx.changes);
+  (ctx.after ? out.changed : out.saved).push(`Added ${name}.`);
+  ruleImpact({ stage: "read", rule: "invariant.box", quote: person, before: "carries the home lunch, no box", after: name, effect: "added" });
 }
 
 /** The kinds of question the read may ask during setup: what blocks the first plan. */

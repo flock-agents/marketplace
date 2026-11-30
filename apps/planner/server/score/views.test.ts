@@ -94,15 +94,15 @@ describe("a protein food on more days of the week than a few (owner, 28 Nov: \"p
       cuisines: [], today: null });
   }
   const variety = (v: ReturnType<typeof week>[number]) => { const f = FACTORS.ingredient_repeat; return isPersonFactor(f) ? null : f.meal(v, DEFAULT_PROFILE); };
-  it("the fourth paneer day of seven lowers Variety, in plain words; the three before it do not", () => {
+  it("a paneer day past its source's days (2 a week by the catalog, round 14) lowers Variety, in plain words; the ones before it do not", () => {
     const vs = week();
-    expect(vs.map((v) => v.foodsOverWeek?.length ?? 0)).toEqual([0, 0, 0, 0, 0, 0, 1]);
-    expect(vs[6].foodsOverWeek).toEqual([{ food: "paneer", days: 4 }]);
-    expect(variety(vs[6])).toEqual({ value: 7, reason: "paneer on 4 days this week" });
-    expect(variety(vs[4])?.reason).not.toContain("this week");
+    expect(vs.map((v) => v.foodsOverWeek?.length ?? 0)).toEqual([0, 0, 0, 0, 1, 0, 1]);
+    expect(vs[6].foodsOverWeek).toEqual([{ food: "paneer", days: 4, most: 2 }]);
+    expect(variety(vs[6])).toEqual({ value: 4, reason: "paneer on 4 days this week" });
+    expect(variety(vs[2])?.reason ?? "").not.toContain("this week");
   });
   it("the meals before the plan count: paneer the day before the week makes its third day the fourth", () => {
-    expect(week(null, [{ date: "2026-11-29", slot: "Lunch", dishes: ["Paneer bhurji"] }])[4].foodsOverWeek).toEqual([{ food: "paneer", days: 4 }]);
+    expect(week(null, [{ date: "2026-11-29", slot: "Lunch", dishes: ["Paneer bhurji"] }])[4].foodsOverWeek).toEqual([{ food: "paneer", days: 4, most: 2 }]);
   });
   it("a family that said paneer most days has it as often as they said", () => {
     expect(week([{ parts: [{ kind: "Roti" }, { kind: "Gravy", sub: "Paneer" }], share: "usually" }]).every((v) => !v.foodsOverWeek?.length)).toBe(true);

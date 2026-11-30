@@ -28,7 +28,7 @@ export type EaterView = { name: string; plate: DishView[];
   /** Their critical needs the meal breaks (an allergy, a strict diet, a medical need, a fast), in words. */ breaks: string[];
   /** puree | mashed for a baby: their plate must have food that can be made so. */ portionForm: string | null;
   likes: string[]; dislikes: string[]; goals: string[];
-  /** Their soft rules that hold at this meal, and whether a dish on their plate keeps each. */ shoulds: { quote: string; kept: boolean; need?: string[] }[];
+  /** Their soft rules that hold at this meal, and whether a dish on their plate keeps each. */ shoulds: { quote: string; kept: boolean; need?: string[]; within?: number }[];
   /** They had a busy meal lately whose likes were relaxed: a liked dish now makes up for it. */ relaxedBefore: boolean;
   /** Their goals another meal that day or the day before keeps on their plate (a goal is the day's food, not every meal's). */ goalsNear?: string[];
   /** Their goals a standing note of theirs that holds at this meal keeps, whatever the plate (a portion practice: "Tara: add
@@ -47,7 +47,7 @@ export type MealView = { date: string; weekday: Weekday; slot: string; meal: Mea
    *  one (round 12: a chapati-dal dinner measured against a south lunch's rice, rice curry and sabzi). */ ways?: string[][];
   /** The main foods of its dishes (mainFoods) had at another meal that day or the day before: potato twice in a day. */ foodRepeats?: string[];
   /** Its protein foods the week keeps to a few days (mainFoods cappedFoods: egg, paneer) had on more of the 7 days to this one,
-   *  and on how many. */ foodsOverWeek?: { food: string; days: number }[];
+   *  and on how many (`most`: its source's days). */ foodsOverWeek?: { food: string; days: number; most?: number }[];
   /** The house's everyday foods that hold at this meal (REGULARS: dal at a lunch or dinner, eggs where everyone there may have
    *  them), and how many days ago one last came at such a meal (0: this one; null: not within a week). */ regulars?: { kind: string; since: number | null; every: number }[];
   /** The day the plan is made, when known: a dish needing the night before cannot be made for it. */ today: string | null };

@@ -86,6 +86,9 @@
               "main": true
             }
           ],
+          "protein": [
+            "dal"
+          ],
           "suggest": true,
           "prep": "ferment_overnight",
           "tier": "everyday",
@@ -128,6 +131,9 @@
               "main": false
             }
           ],
+          "protein": [
+            "curd"
+          ],
           "suggest": true,
           "sub": "Idli"
         },
@@ -165,6 +171,9 @@
               "main": false
             }
           ],
+          "protein": [
+            "dal"
+          ],
           "suggest": false,
           "prep": "ferment_overnight",
           "sub": "Idli"
@@ -195,6 +204,9 @@
               "name": "ghee",
               "main": false
             }
+          ],
+          "protein": [
+            "dal"
           ],
           "suggest": false,
           "prep": "ferment_overnight",
@@ -231,6 +243,9 @@
               "main": true
             }
           ],
+          "protein": [
+            "dal"
+          ],
           "suggest": true,
           "prep": "ferment_overnight",
           "sub": "Idli"
@@ -256,6 +271,9 @@
               "name": "urad dal",
               "main": true
             }
+          ],
+          "protein": [
+            "dal"
           ],
           "suggest": true,
           "prep": "ferment_overnight",
@@ -295,6 +313,9 @@
               "main": false
             }
           ],
+          "protein": [
+            "curd"
+          ],
           "suggest": true,
           "sub": "Idli"
         },
@@ -323,6 +344,9 @@
               "name": "ghee",
               "main": false
             }
+          ],
+          "protein": [
+            "dal"
           ],
           "suggest": false,
           "prep": "ferment_overnight",
@@ -367,6 +391,9 @@
               "name": "ghee",
               "main": false
             }
+          ],
+          "protein": [
+            "dal"
           ],
           "suggest": false,
           "prep": "ferment_overnight",
@@ -436,6 +463,9 @@
               "main": false
             }
           ],
+          "protein": [
+            "dal"
+          ],
           "diet": "veg",
           "suggest": true,
           "prep": "ferment_overnight",
@@ -475,6 +505,9 @@
               "name": "ghee",
               "main": false
             }
+          ],
+          "protein": [
+            "dal"
           ],
           "diet": "veg",
           "suggest": true,
@@ -531,6 +564,9 @@
               "main": false
             }
           ],
+          "protein": [
+            "dal"
+          ],
           "diet": "veg",
           "suggest": true,
           "prep": "ferment_overnight",
@@ -563,6 +599,9 @@
               "name": "ghee",
               "main": true
             }
+          ],
+          "protein": [
+            "dal"
           ],
           "diet": "veg",
           "suggest": true,
@@ -605,6 +644,9 @@
               "main": false
             }
           ],
+          "protein": [
+            "dal"
+          ],
           "diet": "veg",
           "suggest": true,
           "prep": "ferment_overnight",
@@ -643,6 +685,9 @@
               "name": "ghee",
               "main": false
             }
+          ],
+          "protein": [
+            "dal"
           ],
           "diet": "veg",
           "suggest": true,
@@ -725,6 +770,9 @@
               "main": false
             }
           ],
+          "protein": [
+            "dal"
+          ],
           "diet": "veg",
           "suggest": false,
           "prep": "ferment_overnight",
@@ -786,6 +834,9 @@
               "main": false
             }
           ],
+          "protein": [
+            "dal"
+          ],
           "diet": "veg",
           "suggest": true,
           "sub": "Dosa"
@@ -846,6 +897,9 @@
               "main": true
             }
           ],
+          "protein": [
+            "dal"
+          ],
           "diet": "veg",
           "suggest": false,
           "prep": "ferment_overnight",
@@ -883,6 +937,10 @@
               "name": "onion",
               "main": false
             }
+          ],
+          "protein": [
+            "dal",
+            "egg"
           ],
           "diet": "egg",
           "suggest": true,
@@ -928,6 +986,9 @@
               "name": "green chilli",
               "main": false
             }
+          ],
+          "protein": [
+            "sprouts"
           ],
           "diet": "veg",
           "suggest": true,
@@ -978,6 +1039,9 @@
               "main": false
             }
           ],
+          "protein": [
+            "sprouts"
+          ],
           "diet": "veg",
           "suggest": true,
           "sub": "Dosa"
@@ -1026,6 +1090,9 @@
               "main": false
             }
           ],
+          "protein": [
+            "dal"
+          ],
           "diet": "veg",
           "suggest": true,
           "sub": "Dosa"
@@ -1070,6 +1137,9 @@
               "main": false
             }
           ],
+          "protein": [
+            "dal"
+          ],
           "diet": "veg",
           "suggest": true,
           "sub": "Dosa"
@@ -1113,6 +1183,9 @@
               "main": false
             }
           ],
+          "protein": [
+            "dal"
+          ],
           "diet": "veg",
           "suggest": true,
           "sub": "Dosa"
@@ -1151,6 +1224,9 @@
               "main": false
             }
           ],
+          "protein": [
+            "dal"
+          ],
           "diet": "veg",
           "suggest": true,
           "prep": "ferment_overnight",
@@ -1184,6 +1260,9 @@
               "name": "onion",
               "main": false
             }
+          ],
+          "protein": [
+            "dal"
           ],
           "diet": "veg",
           "suggest": true,
@@ -1229,6 +1308,9 @@
               "main": false
             }
           ],
+          "protein": [
+            "dal"
+          ],
           "diet": "veg",
           "suggest": true,
           "prep": "ferment_overnight",
@@ -1262,6 +1344,9 @@
               "name": "ghee",
               "main": false
             }
+          ],
+          "protein": [
+            "dal"
           ],
           "diet": "veg",
           "suggest": false,
@@ -1301,6 +1386,9 @@
               "main": false
             }
           ],
+          "protein": [
+            "curd"
+          ],
           "diet": "veg",
           "suggest": true,
           "sub": "Dosa"
@@ -1331,6 +1419,9 @@
               "name": "ghee",
               "main": false
             }
+          ],
+          "protein": [
+            "dal"
           ],
           "diet": "veg",
           "suggest": true,
@@ -1681,6 +1772,9 @@
               "name": "curry leaves",
               "main": false
             }
+          ],
+          "protein": [
+            "dal"
           ],
           "suggest": true,
           "sub": "Upma"
@@ -2197,6 +2291,9 @@
               "main": false
             }
           ],
+          "protein": [
+            "curd"
+          ],
           "suggest": true,
           "regional": true,
           "sub": "Poha"
@@ -2376,6 +2473,9 @@
               "main": false
             }
           ],
+          "protein": [
+            "paneer"
+          ],
           "diet": "veg",
           "suggest": true,
           "tier": "everyday",
@@ -2541,6 +2641,9 @@
               "main": false
             }
           ],
+          "protein": [
+            "dal"
+          ],
           "diet": "veg",
           "suggest": true,
           "sub": "Paratha"
@@ -2666,6 +2769,9 @@
               "main": false
             }
           ],
+          "protein": [
+            "sattu"
+          ],
           "diet": "veg",
           "suggest": true,
           "sub": "Paratha"
@@ -2740,6 +2846,9 @@
               "main": false
             }
           ],
+          "protein": [
+            "egg"
+          ],
           "diet": "egg",
           "suggest": true,
           "sub": "Paratha"
@@ -2774,6 +2883,9 @@
               "name": "ghee",
               "main": false
             }
+          ],
+          "protein": [
+            "mutton"
           ],
           "diet": "nonveg",
           "suggest": true,
@@ -3081,6 +3193,9 @@
               "main": false
             }
           ],
+          "protein": [
+            "besan"
+          ],
           "suggest": true,
           "sub": "Thalipeeth"
         },
@@ -3104,6 +3219,9 @@
               "name": "onion",
               "main": false
             }
+          ],
+          "protein": [
+            "besan"
           ],
           "suggest": true,
           "sub": "Thalipeeth"
@@ -3272,6 +3390,9 @@
               "main": false
             }
           ],
+          "protein": [
+            "besan"
+          ],
           "suggest": true,
           "tier": "everyday",
           "sub": "Chilla"
@@ -3299,6 +3420,9 @@
               "name": "ginger",
               "main": false
             }
+          ],
+          "protein": [
+            "dal"
           ],
           "suggest": true,
           "tier": "everyday",
@@ -3330,6 +3454,10 @@
               "name": "onion",
               "main": false
             }
+          ],
+          "protein": [
+            "besan",
+            "paneer"
           ],
           "suggest": true,
           "sub": "Chilla"
@@ -3363,6 +3491,9 @@
               "main": false
             }
           ],
+          "protein": [
+            "curd"
+          ],
           "suggest": true,
           "sub": "Chilla"
         },
@@ -3386,6 +3517,9 @@
               "name": "onion",
               "main": false
             }
+          ],
+          "protein": [
+            "besan"
           ],
           "suggest": true,
           "sub": "Chilla"
@@ -3414,6 +3548,9 @@
               "name": "carrot",
               "main": false
             }
+          ],
+          "protein": [
+            "besan"
           ],
           "suggest": true,
           "sub": "Chilla"
@@ -3977,6 +4114,9 @@
               "main": false
             }
           ],
+          "protein": [
+            "dal"
+          ],
           "suggest": true,
           "sub": "Kozhukattai"
         },
@@ -4247,6 +4387,9 @@
               "main": false
             }
           ],
+          "protein": [
+            "dal"
+          ],
           "suggest": true,
           "sub": "Paniyaram"
         },
@@ -4277,6 +4420,9 @@
               "main": true
             }
           ],
+          "protein": [
+            "dal"
+          ],
           "suggest": true,
           "sub": "Paniyaram"
         },
@@ -4305,6 +4451,9 @@
               "name": "onion",
               "main": false
             }
+          ],
+          "protein": [
+            "curd"
           ],
           "suggest": true,
           "sub": "Paniyaram"
@@ -4484,6 +4633,9 @@
               "main": true
             }
           ],
+          "protein": [
+            "dal"
+          ],
           "suggest": false,
           "sub": "Puri"
         },
@@ -4507,6 +4659,9 @@
               "name": "urad dal",
               "main": true
             }
+          ],
+          "protein": [
+            "dal"
           ],
           "suggest": false,
           "sub": "Puri"
@@ -4533,6 +4688,9 @@
               "name": "curd",
               "main": true
             }
+          ],
+          "protein": [
+            "curd"
           ],
           "suggest": false,
           "sub": "Puri"
@@ -4592,6 +4750,9 @@
               "name": "curd",
               "main": true
             }
+          ],
+          "protein": [
+            "curd"
           ],
           "suggest": false,
           "sub": "Puri"
@@ -4654,6 +4815,9 @@
               "name": "moong dal",
               "main": true
             }
+          ],
+          "protein": [
+            "dal"
           ],
           "suggest": true,
           "sub": "Kachori"
@@ -4733,6 +4897,9 @@
               "name": "urad dal",
               "main": true
             }
+          ],
+          "protein": [
+            "dal"
           ],
           "suggest": true,
           "regional": true,
@@ -4826,6 +4993,9 @@
               "main": false
             }
           ],
+          "protein": [
+            "milk"
+          ],
           "suggest": true,
           "sub": "Porridge"
         },
@@ -4863,6 +5033,9 @@
               "name": "almonds",
               "main": false
             }
+          ],
+          "protein": [
+            "milk"
           ],
           "suggest": true,
           "sub": "Porridge"
@@ -4912,6 +5085,9 @@
               "main": false
             }
           ],
+          "protein": [
+            "milk"
+          ],
           "suggest": true,
           "sub": "Porridge"
         },
@@ -4945,6 +5121,9 @@
               "name": "jaggery",
               "main": false
             }
+          ],
+          "protein": [
+            "milk"
           ],
           "suggest": true,
           "sub": "Porridge"
@@ -5072,6 +5251,9 @@
               "main": false
             }
           ],
+          "protein": [
+            "milk"
+          ],
           "suggest": true,
           "sub": "Cereal"
         },
@@ -5105,6 +5287,9 @@
               "main": false
             }
           ],
+          "protein": [
+            "milk"
+          ],
           "suggest": true,
           "sub": "Cereal"
         },
@@ -5129,6 +5314,9 @@
               "name": "milk",
               "main": true
             }
+          ],
+          "protein": [
+            "milk"
           ],
           "suggest": true,
           "sub": "Cereal"
@@ -5157,6 +5345,9 @@
               "name": "sugar",
               "main": false
             }
+          ],
+          "protein": [
+            "milk"
           ],
           "suggest": true,
           "sub": "Cereal"
@@ -5288,6 +5479,10 @@
               "main": false
             }
           ],
+          "protein": [
+            "egg",
+            "milk"
+          ],
           "diet": "egg",
           "suggest": true,
           "sub": "Toast"
@@ -5354,6 +5549,9 @@
               "name": "honey",
               "main": false
             }
+          ],
+          "protein": [
+            "peanuts"
           ],
           "diet": "veg",
           "suggest": true,
@@ -5591,6 +5789,9 @@
               "main": false
             }
           ],
+          "protein": [
+            "paneer"
+          ],
           "diet": "veg",
           "suggest": true,
           "sub": "Sandwich"
@@ -5720,6 +5921,9 @@
               "main": false
             }
           ],
+          "protein": [
+            "egg"
+          ],
           "diet": "egg",
           "suggest": true,
           "sub": "Sandwich"
@@ -5753,6 +5957,9 @@
               "name": "butter",
               "main": false
             }
+          ],
+          "protein": [
+            "chicken"
           ],
           "diet": "nonveg",
           "suggest": true,
@@ -5859,6 +6066,9 @@
               "main": false
             }
           ],
+          "protein": [
+            "egg"
+          ],
           "suggest": true,
           "tier": "everyday",
           "sub": "Eggs"
@@ -5876,6 +6086,9 @@
               "name": "egg",
               "main": true
             }
+          ],
+          "protein": [
+            "egg"
           ],
           "suggest": true,
           "tier": "everyday",
@@ -5908,6 +6121,9 @@
               "main": false
             }
           ],
+          "protein": [
+            "egg"
+          ],
           "suggest": true,
           "tier": "everyday",
           "sub": "Eggs"
@@ -5925,6 +6141,9 @@
               "name": "egg",
               "main": true
             }
+          ],
+          "protein": [
+            "egg"
           ],
           "suggest": true,
           "capFree": true,
@@ -5948,6 +6167,9 @@
               "name": "egg",
               "main": true
             }
+          ],
+          "protein": [
+            "egg"
           ],
           "suggest": true,
           "sub": "Eggs"
@@ -5977,6 +6199,9 @@
               "name": "onion",
               "main": false
             }
+          ],
+          "protein": [
+            "egg"
           ],
           "suggest": true,
           "tier": "everyday",
@@ -6014,6 +6239,9 @@
               "main": false
             }
           ],
+          "protein": [
+            "egg"
+          ],
           "suggest": true,
           "regional": true,
           "sub": "Eggs"
@@ -6048,6 +6276,9 @@
               "main": false
             }
           ],
+          "protein": [
+            "egg"
+          ],
           "suggest": true,
           "regional": true,
           "sub": "Eggs"
@@ -6077,6 +6308,9 @@
               "name": "milk",
               "main": false
             }
+          ],
+          "protein": [
+            "egg"
           ],
           "suggest": true,
           "regional": true,
@@ -6113,6 +6347,9 @@
               "main": false
             }
           ],
+          "protein": [
+            "egg"
+          ],
           "suggest": true,
           "tier": "everyday",
           "sub": "Egg curry"
@@ -6144,6 +6381,9 @@
               "name": "garlic",
               "main": false
             }
+          ],
+          "protein": [
+            "egg"
           ],
           "suggest": true,
           "sub": "Egg curry"
@@ -6177,6 +6417,9 @@
               "name": "garlic",
               "main": false
             }
+          ],
+          "protein": [
+            "egg"
           ],
           "suggest": true,
           "regional": true,
@@ -6219,6 +6462,9 @@
               "main": false
             }
           ],
+          "protein": [
+            "egg"
+          ],
           "suggest": true,
           "regional": true,
           "sub": "Egg curry"
@@ -6258,6 +6504,9 @@
               "main": false
             }
           ],
+          "protein": [
+            "egg"
+          ],
           "suggest": true,
           "regional": true,
           "sub": "Egg curry"
@@ -6292,6 +6541,9 @@
               "name": "garlic",
               "main": false
             }
+          ],
+          "protein": [
+            "egg"
           ],
           "suggest": true,
           "regional": true,
@@ -6356,6 +6608,9 @@
               "main": false
             }
           ],
+          "protein": [
+            "besan"
+          ],
           "suggest": true,
           "sub": "Dhokla"
         },
@@ -6386,6 +6641,10 @@
               "main": true
             }
           ],
+          "protein": [
+            "dal",
+            "curd"
+          ],
           "suggest": true,
           "prep": "ferment_overnight",
           "sub": "Dhokla"
@@ -6413,6 +6672,9 @@
               "main": true
             }
           ],
+          "protein": [
+            "curd"
+          ],
           "suggest": true,
           "sub": "Dhokla"
         },
@@ -6425,6 +6687,9 @@
               "name": "moong dal",
               "main": true
             }
+          ],
+          "protein": [
+            "dal"
           ],
           "suggest": true,
           "sub": "Dhokla"
@@ -6453,6 +6718,10 @@
               "main": true
             }
           ],
+          "protein": [
+            "dal",
+            "curd"
+          ],
           "suggest": false,
           "sub": "Dhokla"
         },
@@ -6478,6 +6747,10 @@
               "name": "coconut",
               "main": false
             }
+          ],
+          "protein": [
+            "besan",
+            "curd"
           ],
           "suggest": true,
           "sub": "Dhokla"
@@ -6518,6 +6791,9 @@
               "main": false
             }
           ],
+          "protein": [
+            "besan"
+          ],
           "suggest": true,
           "sub": "Dhokla"
         },
@@ -6555,6 +6831,9 @@
               "name": "curd",
               "main": false
             }
+          ],
+          "protein": [
+            "besan"
           ],
           "suggest": true,
           "sub": "Dhokla"
@@ -6595,6 +6874,10 @@
               "main": false
             }
           ],
+          "protein": [
+            "dal",
+            "curd"
+          ],
           "suggest": true,
           "prep": "ferment_overnight",
           "sub": "Dhokla"
@@ -6625,6 +6908,9 @@
               "name": "lauki",
               "main": true
             }
+          ],
+          "protein": [
+            "curd"
           ],
           "suggest": true,
           "sub": "Dhokla"
@@ -6666,6 +6952,10 @@
               "name": "sugar",
               "main": false
             }
+          ],
+          "protein": [
+            "dal",
+            "curd"
           ],
           "suggest": true,
           "prep": "ferment_overnight",
@@ -6775,6 +7065,9 @@
               "main": false
             }
           ],
+          "protein": [
+            "beans"
+          ],
           "suggest": true,
           "sub": "Misal"
         },
@@ -6817,6 +7110,9 @@
               "main": false
             }
           ],
+          "protein": [
+            "beans"
+          ],
           "suggest": true,
           "sub": "Misal"
         },
@@ -6857,6 +7153,9 @@
               "main": false
             }
           ],
+          "protein": [
+            "beans"
+          ],
           "suggest": true,
           "kids": false,
           "sub": "Misal"
@@ -6888,6 +7187,9 @@
               "name": "garlic",
               "main": false
             }
+          ],
+          "protein": [
+            "beans"
           ],
           "suggest": true,
           "sub": "Misal"
@@ -7070,6 +7372,9 @@
               "name": "garlic",
               "main": false
             }
+          ],
+          "protein": [
+            "besan"
           ],
           "suggest": true,
           "sub": "Vada pav"
@@ -7304,6 +7609,9 @@
               "main": true
             }
           ],
+          "protein": [
+            "dal"
+          ],
           "suggest": false,
           "sub": "Pitha"
         },
@@ -7327,6 +7635,9 @@
               "name": "urad dal",
               "main": true
             }
+          ],
+          "protein": [
+            "dal"
           ],
           "suggest": true,
           "sub": "Pitha"
@@ -7363,6 +7674,9 @@
               "name": "jaggery",
               "main": true
             }
+          ],
+          "protein": [
+            "dal"
           ],
           "suggest": false,
           "sub": "Pitha"
@@ -7514,6 +7828,9 @@
               "name": "onion",
               "main": false
             }
+          ],
+          "protein": [
+            "besan"
           ],
           "suggest": false,
           "sub": "Roti"
@@ -7903,6 +8220,9 @@
               "main": true
             }
           ],
+          "protein": [
+            "curd"
+          ],
           "suggest": false,
           "sub": "Curd"
         }
@@ -8219,6 +8539,9 @@
               "main": false
             }
           ],
+          "protein": [
+            "dal"
+          ],
           "suggest": true,
           "tier": "everyday",
           "sub": "Dal"
@@ -8250,6 +8573,9 @@
               "name": "tomato",
               "main": false
             }
+          ],
+          "protein": [
+            "dal"
           ],
           "suggest": true,
           "tier": "everyday",
@@ -8289,6 +8615,9 @@
               "main": false
             }
           ],
+          "protein": [
+            "dal"
+          ],
           "suggest": true,
           "tier": "everyday",
           "sub": "Dal"
@@ -8321,6 +8650,9 @@
               "name": "ghee",
               "main": false
             }
+          ],
+          "protein": [
+            "dal"
           ],
           "suggest": true,
           "tier": "everyday",
@@ -8366,6 +8698,9 @@
               "name": "ghee",
               "main": false
             }
+          ],
+          "protein": [
+            "dal"
           ],
           "suggest": true,
           "tier": "everyday",
@@ -8416,6 +8751,9 @@
               "main": false
             }
           ],
+          "protein": [
+            "dal"
+          ],
           "suggest": true,
           "regional": true,
           "sub": "Dal"
@@ -8453,6 +8791,9 @@
               "main": false
             }
           ],
+          "protein": [
+            "dal"
+          ],
           "suggest": true,
           "tier": "everyday",
           "sub": "Dal"
@@ -8481,6 +8822,9 @@
               "name": "garlic",
               "main": false
             }
+          ],
+          "protein": [
+            "dal"
           ],
           "suggest": true,
           "tier": "everyday",
@@ -8525,6 +8869,10 @@
               "main": false
             }
           ],
+          "protein": [
+            "dal",
+            "rajma"
+          ],
           "suggest": true,
           "regional": true,
           "prep": "soak_overnight",
@@ -8558,6 +8906,9 @@
               "main": false
             }
           ],
+          "protein": [
+            "dal"
+          ],
           "suggest": true,
           "sub": "Dal"
         },
@@ -8586,6 +8937,9 @@
               "main": false
             }
           ],
+          "protein": [
+            "dal"
+          ],
           "suggest": true,
           "sub": "Dal"
         },
@@ -8612,6 +8966,9 @@
               "name": "garlic",
               "main": false
             }
+          ],
+          "protein": [
+            "dal"
           ],
           "suggest": true,
           "regional": true,
@@ -8647,6 +9004,9 @@
               "main": false
             }
           ],
+          "protein": [
+            "dal"
+          ],
           "suggest": true,
           "regional": true,
           "tier": "everyday",
@@ -8673,6 +9033,9 @@
               "name": "ghee",
               "main": false
             }
+          ],
+          "protein": [
+            "dal"
           ],
           "suggest": true,
           "regional": true,
@@ -8713,6 +9076,9 @@
               "main": false
             }
           ],
+          "protein": [
+            "dal"
+          ],
           "suggest": true,
           "regional": true,
           "tier": "everyday",
@@ -8739,6 +9105,9 @@
               "name": "ghee",
               "main": false
             }
+          ],
+          "protein": [
+            "dal"
           ],
           "suggest": true,
           "regional": true,
@@ -8771,6 +9140,9 @@
               "name": "garlic",
               "main": false
             }
+          ],
+          "protein": [
+            "dal"
           ],
           "suggest": true,
           "tier": "everyday",
@@ -8807,6 +9179,9 @@
               "main": false
             }
           ],
+          "protein": [
+            "dal"
+          ],
           "suggest": true,
           "regional": true,
           "sub": "Pappu"
@@ -8842,6 +9217,9 @@
               "main": false
             }
           ],
+          "protein": [
+            "dal"
+          ],
           "suggest": true,
           "sub": "Pappu"
         },
@@ -8873,6 +9251,9 @@
               "main": false
             }
           ],
+          "protein": [
+            "dal"
+          ],
           "suggest": true,
           "sub": "Pappu"
         },
@@ -8897,6 +9278,9 @@
               "name": "ghee",
               "main": false
             }
+          ],
+          "protein": [
+            "dal"
           ],
           "suggest": true,
           "regional": true,
@@ -8938,6 +9322,9 @@
               "main": false
             }
           ],
+          "protein": [
+            "dal"
+          ],
           "suggest": true,
           "regional": true,
           "sub": "Paruppu"
@@ -8960,6 +9347,9 @@
               "name": "ghee",
               "main": false
             }
+          ],
+          "protein": [
+            "dal"
           ],
           "suggest": true,
           "regional": true,
@@ -8998,6 +9388,9 @@
               "main": false
             }
           ],
+          "protein": [
+            "dal"
+          ],
           "suggest": true,
           "regional": true,
           "sub": "Bengali dal"
@@ -9029,6 +9422,9 @@
               "main": false
             }
           ],
+          "protein": [
+            "dal"
+          ],
           "suggest": true,
           "regional": true,
           "sub": "Bengali dal"
@@ -9054,6 +9450,9 @@
               "name": "ghee",
               "main": false
             }
+          ],
+          "protein": [
+            "dal"
           ],
           "suggest": true,
           "regional": true,
@@ -9099,6 +9498,9 @@
               "name": "coconut",
               "main": false
             }
+          ],
+          "protein": [
+            "dal"
           ],
           "suggest": true,
           "regional": true,
@@ -9152,6 +9554,9 @@
               "main": false
             }
           ],
+          "protein": [
+            "dal"
+          ],
           "suggest": true,
           "regional": true,
           "sub": "Dal"
@@ -9189,6 +9594,9 @@
               "main": false
             }
           ],
+          "protein": [
+            "rajma"
+          ],
           "suggest": true,
           "prep": "soak_overnight",
           "tier": "everyday",
@@ -9224,6 +9632,9 @@
               "name": "garlic",
               "main": false
             }
+          ],
+          "protein": [
+            "rajma"
           ],
           "suggest": true,
           "regional": true,
@@ -9264,6 +9675,9 @@
               "main": false
             }
           ],
+          "protein": [
+            "chickpeas"
+          ],
           "suggest": true,
           "prep": "soak_overnight",
           "tier": "everyday",
@@ -9296,6 +9710,9 @@
               "name": "ginger",
               "main": false
             }
+          ],
+          "protein": [
+            "chickpeas"
           ],
           "suggest": true,
           "regional": true,
@@ -9330,6 +9747,9 @@
               "main": false
             }
           ],
+          "protein": [
+            "chickpeas"
+          ],
           "suggest": true,
           "prep": "soak_overnight",
           "sub": "Rajma/Chole"
@@ -9363,6 +9783,9 @@
               "main": false
             }
           ],
+          "protein": [
+            "beans"
+          ],
           "suggest": true,
           "prep": "soak_overnight",
           "sub": "Rajma/Chole"
@@ -9391,6 +9814,9 @@
               "name": "garlic",
               "main": false
             }
+          ],
+          "protein": [
+            "beans"
           ],
           "suggest": true,
           "prep": "soak_overnight",
@@ -9429,6 +9855,9 @@
               "main": false
             }
           ],
+          "protein": [
+            "beans"
+          ],
           "suggest": true,
           "regional": true,
           "prep": "soak_overnight",
@@ -9463,6 +9892,9 @@
               "main": false
             }
           ],
+          "protein": [
+            "beans"
+          ],
           "suggest": true,
           "prep": "soak_overnight",
           "sub": "Rajma/Chole"
@@ -9496,6 +9928,9 @@
               "main": false
             }
           ],
+          "protein": [
+            "sprouts"
+          ],
           "suggest": true,
           "prep": "soak_overnight",
           "sub": "Rajma/Chole"
@@ -9528,6 +9963,9 @@
               "name": "coconut",
               "main": false
             }
+          ],
+          "protein": [
+            "beans"
           ],
           "suggest": true,
           "regional": true,
@@ -9565,6 +10003,9 @@
               "main": false
             }
           ],
+          "protein": [
+            "chickpeas"
+          ],
           "suggest": true,
           "regional": true,
           "prep": "soak_overnight",
@@ -9590,6 +10031,9 @@
               "name": "coconut",
               "main": true
             }
+          ],
+          "protein": [
+            "chickpeas"
           ],
           "suggest": true,
           "regional": true,
@@ -9624,6 +10068,9 @@
               "main": false
             }
           ],
+          "protein": [
+            "sprouts"
+          ],
           "suggest": true,
           "sub": "Rajma/Chole"
         },
@@ -9653,6 +10100,9 @@
               "name": "garlic",
               "main": false
             }
+          ],
+          "protein": [
+            "besan"
           ],
           "suggest": true,
           "sub": "Pithla/Zunka"
@@ -9686,6 +10136,9 @@
               "name": "garlic",
               "main": false
             }
+          ],
+          "protein": [
+            "besan"
           ],
           "suggest": true,
           "sub": "Pithla/Zunka"
@@ -9863,6 +10316,9 @@
               "main": false
             }
           ],
+          "protein": [
+            "dal"
+          ],
           "suggest": true,
           "tier": "everyday",
           "sub": "Sambar"
@@ -9903,6 +10359,9 @@
               "main": false
             }
           ],
+          "protein": [
+            "dal"
+          ],
           "suggest": true,
           "tier": "everyday",
           "sub": "Sambar"
@@ -9937,6 +10396,9 @@
               "name": "tamarind",
               "main": true
             }
+          ],
+          "protein": [
+            "dal"
           ],
           "suggest": true,
           "sub": "Sambar"
@@ -9973,6 +10435,9 @@
               "name": "onion",
               "main": false
             }
+          ],
+          "protein": [
+            "dal"
           ],
           "suggest": true,
           "sub": "Sambar"
@@ -10011,6 +10476,9 @@
               "main": false
             }
           ],
+          "protein": [
+            "dal"
+          ],
           "suggest": true,
           "sub": "Sambar"
         },
@@ -10044,6 +10512,9 @@
               "name": "onion",
               "main": false
             }
+          ],
+          "protein": [
+            "dal"
           ],
           "suggest": true,
           "sub": "Sambar"
@@ -10079,6 +10550,9 @@
               "main": false
             }
           ],
+          "protein": [
+            "dal"
+          ],
           "suggest": true,
           "sub": "Sambar"
         },
@@ -10112,6 +10586,9 @@
               "name": "onion",
               "main": false
             }
+          ],
+          "protein": [
+            "dal"
           ],
           "suggest": true,
           "sub": "Sambar"
@@ -10147,6 +10624,9 @@
               "main": false
             }
           ],
+          "protein": [
+            "dal"
+          ],
           "suggest": true,
           "regional": true,
           "sub": "Sambar"
@@ -10180,6 +10660,9 @@
               "name": "jaggery",
               "main": true
             }
+          ],
+          "protein": [
+            "dal"
           ],
           "suggest": true,
           "regional": true,
@@ -10215,6 +10698,9 @@
               "name": "shallots",
               "main": false
             }
+          ],
+          "protein": [
+            "dal"
           ],
           "suggest": true,
           "regional": true,
@@ -10307,6 +10793,9 @@
               "main": true
             }
           ],
+          "protein": [
+            "dal"
+          ],
           "suggest": true,
           "sub": "Rasam"
         },
@@ -10373,6 +10862,9 @@
               "main": false
             }
           ],
+          "protein": [
+            "dal"
+          ],
           "suggest": true,
           "regional": true,
           "sub": "Rasam"
@@ -10401,6 +10893,9 @@
               "main": true
             }
           ],
+          "protein": [
+            "dal"
+          ],
           "suggest": true,
           "sub": "Rasam"
         },
@@ -10426,6 +10921,9 @@
               "name": "sugar",
               "main": false
             }
+          ],
+          "protein": [
+            "dal"
           ],
           "suggest": true,
           "sub": "Rasam"
@@ -10483,6 +10981,9 @@
               "main": false
             }
           ],
+          "protein": [
+            "dal"
+          ],
           "suggest": true,
           "regional": true,
           "sub": "Rasam"
@@ -10509,6 +11010,9 @@
               "name": "garlic",
               "main": false
             }
+          ],
+          "protein": [
+            "beans"
           ],
           "suggest": true,
           "sub": "Rasam"
@@ -10668,6 +11172,9 @@
               "name": "garlic",
               "main": false
             }
+          ],
+          "protein": [
+            "dal"
           ],
           "suggest": true,
           "sub": "Kuzhambu/Pulusu"
@@ -10894,6 +11401,9 @@
               "main": true
             }
           ],
+          "protein": [
+            "dal"
+          ],
           "suggest": true,
           "sub": "Kootu"
         },
@@ -10923,6 +11433,9 @@
               "main": true
             }
           ],
+          "protein": [
+            "dal"
+          ],
           "suggest": true,
           "sub": "Kootu"
         },
@@ -10951,6 +11464,9 @@
               "name": "coconut",
               "main": true
             }
+          ],
+          "protein": [
+            "dal"
           ],
           "suggest": true,
           "sub": "Kootu"
@@ -10984,6 +11500,9 @@
               "main": true
             }
           ],
+          "protein": [
+            "dal"
+          ],
           "suggest": true,
           "sub": "Kootu"
         },
@@ -11015,6 +11534,9 @@
               "name": "coconut",
               "main": true
             }
+          ],
+          "protein": [
+            "dal"
           ],
           "suggest": true,
           "sub": "Kootu"
@@ -11050,6 +11572,9 @@
               "main": true
             }
           ],
+          "protein": [
+            "dal"
+          ],
           "suggest": true,
           "sub": "Kootu"
         },
@@ -11078,6 +11603,9 @@
               "name": "coconut",
               "main": true
             }
+          ],
+          "protein": [
+            "dal"
           ],
           "suggest": true,
           "sub": "Kootu"
@@ -11116,6 +11644,10 @@
               "main": false
             }
           ],
+          "protein": [
+            "curd",
+            "besan"
+          ],
           "suggest": true,
           "tier": "everyday",
           "sub": "Kadhi"
@@ -11146,6 +11678,10 @@
               "main": false
             }
           ],
+          "protein": [
+            "curd",
+            "besan"
+          ],
           "suggest": true,
           "tier": "everyday",
           "sub": "Kadhi"
@@ -11170,6 +11706,10 @@
               "name": "besan",
               "main": true
             }
+          ],
+          "protein": [
+            "curd",
+            "besan"
           ],
           "suggest": true,
           "regional": true,
@@ -11198,6 +11738,10 @@
               "name": "besan",
               "main": true
             }
+          ],
+          "protein": [
+            "curd",
+            "besan"
           ],
           "suggest": true,
           "regional": true,
@@ -11234,6 +11778,9 @@
               "main": false
             }
           ],
+          "protein": [
+            "besan"
+          ],
           "suggest": true,
           "sub": "Kadhi"
         },
@@ -11259,6 +11806,9 @@
               "name": "coconut",
               "main": true
             }
+          ],
+          "protein": [
+            "curd"
           ],
           "suggest": true,
           "tier": "everyday",
@@ -11286,6 +11836,9 @@
               "name": "coconut",
               "main": true
             }
+          ],
+          "protein": [
+            "curd"
           ],
           "suggest": true,
           "regional": true,
@@ -11316,6 +11869,9 @@
               "name": "coconut",
               "main": true
             }
+          ],
+          "protein": [
+            "curd"
           ],
           "suggest": true,
           "regional": true,
@@ -12632,6 +13188,9 @@
               "main": false
             }
           ],
+          "protein": [
+            "paneer"
+          ],
           "diet": "veg",
           "suggest": true,
           "sub": "Sabzi"
@@ -12746,6 +13305,9 @@
               "name": "besan",
               "main": true
             }
+          ],
+          "protein": [
+            "besan"
           ],
           "diet": "veg",
           "suggest": true,
@@ -12990,6 +13552,9 @@
               "main": false
             }
           ],
+          "protein": [
+            "fish"
+          ],
           "diet": "nonveg",
           "suggest": true,
           "regional": true,
@@ -13178,6 +13743,9 @@
               "main": false
             }
           ],
+          "protein": [
+            "peanuts"
+          ],
           "diet": "veg",
           "suggest": true,
           "regional": true,
@@ -13218,6 +13786,9 @@
               "main": false
             }
           ],
+          "protein": [
+            "peanuts"
+          ],
           "diet": "veg",
           "suggest": true,
           "regional": true,
@@ -13256,6 +13827,9 @@
               "name": "sugar",
               "main": false
             }
+          ],
+          "protein": [
+            "peanuts"
           ],
           "diet": "veg",
           "suggest": true,
@@ -13529,6 +14103,9 @@
               "main": false
             }
           ],
+          "protein": [
+            "curd"
+          ],
           "suggest": true,
           "sub": "Curry"
         },
@@ -13554,6 +14131,9 @@
               "name": "curd",
               "main": true
             }
+          ],
+          "protein": [
+            "curd"
           ],
           "suggest": true,
           "regional": true,
@@ -13844,6 +14424,9 @@
               "main": false
             }
           ],
+          "protein": [
+            "soya"
+          ],
           "suggest": true,
           "sub": "Curry"
         },
@@ -13917,6 +14500,10 @@
               "main": false
             }
           ],
+          "protein": [
+            "besan",
+            "curd"
+          ],
           "suggest": true,
           "sub": "Curry"
         },
@@ -13940,6 +14527,9 @@
               "name": "curd",
               "main": true
             }
+          ],
+          "protein": [
+            "curd"
           ],
           "suggest": true,
           "tier": "rare",
@@ -14189,6 +14779,9 @@
               "main": true
             }
           ],
+          "protein": [
+            "curd"
+          ],
           "suggest": true,
           "sub": "Curry"
         },
@@ -14265,6 +14858,9 @@
               "main": false
             }
           ],
+          "protein": [
+            "paneer"
+          ],
           "suggest": true,
           "tier": "everyday",
           "sub": "Paneer"
@@ -14300,6 +14896,9 @@
               "name": "garlic",
               "main": false
             }
+          ],
+          "protein": [
+            "paneer"
           ],
           "suggest": true,
           "tier": "everyday",
@@ -14351,6 +14950,9 @@
               "main": false
             }
           ],
+          "protein": [
+            "paneer"
+          ],
           "suggest": true,
           "sub": "Paneer"
         },
@@ -14385,6 +14987,9 @@
               "name": "garlic",
               "main": false
             }
+          ],
+          "protein": [
+            "paneer"
           ],
           "suggest": true,
           "tier": "everyday",
@@ -14428,6 +15033,9 @@
               "main": false
             }
           ],
+          "protein": [
+            "paneer"
+          ],
           "suggest": true,
           "sub": "Paneer"
         },
@@ -14467,6 +15075,10 @@
               "main": false
             }
           ],
+          "protein": [
+            "paneer",
+            "curd"
+          ],
           "suggest": true,
           "sub": "Paneer"
         },
@@ -14500,6 +15112,9 @@
               "main": false
             }
           ],
+          "protein": [
+            "paneer"
+          ],
           "suggest": true,
           "sub": "Paneer"
         },
@@ -14530,6 +15145,10 @@
               "name": "garlic",
               "main": false
             }
+          ],
+          "protein": [
+            "paneer",
+            "curd"
           ],
           "suggest": true,
           "sub": "Paneer"
@@ -14562,6 +15181,9 @@
               "name": "garlic",
               "main": false
             }
+          ],
+          "protein": [
+            "besan"
           ],
           "suggest": true,
           "sub": "Kofta"
@@ -14609,6 +15231,9 @@
               "main": false
             }
           ],
+          "protein": [
+            "paneer"
+          ],
           "suggest": true,
           "sub": "Kofta"
         },
@@ -14644,6 +15269,9 @@
               "main": false
             }
           ],
+          "protein": [
+            "paneer"
+          ],
           "suggest": true,
           "sub": "Paneer"
         },
@@ -14675,6 +15303,9 @@
               "name": "garlic",
               "main": false
             }
+          ],
+          "protein": [
+            "besan"
           ],
           "suggest": true,
           "sub": "Kofta"
@@ -14710,6 +15341,9 @@
               "name": "garlic",
               "main": false
             }
+          ],
+          "protein": [
+            "besan"
           ],
           "suggest": true,
           "sub": "Kofta"
@@ -14757,6 +15391,9 @@
               "main": false
             }
           ],
+          "protein": [
+            "curd"
+          ],
           "suggest": true,
           "sub": "Kerala curry"
         },
@@ -14784,6 +15421,9 @@
               "name": "coconut milk",
               "main": true
             }
+          ],
+          "protein": [
+            "beans"
           ],
           "suggest": true,
           "sub": "Kerala curry"
@@ -14849,6 +15489,9 @@
               "main": true
             }
           ],
+          "protein": [
+            "curd"
+          ],
           "suggest": true,
           "sub": "Kerala curry"
         },
@@ -14881,6 +15524,9 @@
               "name": "yam",
               "main": false
             }
+          ],
+          "protein": [
+            "chickpeas"
           ],
           "suggest": true,
           "sub": "Kerala curry"
@@ -15184,6 +15830,9 @@
               "main": false
             }
           ],
+          "protein": [
+            "paneer"
+          ],
           "diet": "veg",
           "suggest": true,
           "sub": "Pulao"
@@ -15211,6 +15860,9 @@
               "name": "onion",
               "main": false
             }
+          ],
+          "protein": [
+            "chickpeas"
           ],
           "diet": "veg",
           "suggest": true,
@@ -15265,6 +15917,9 @@
               "name": "saffron",
               "main": false
             }
+          ],
+          "protein": [
+            "milk"
           ],
           "diet": "veg",
           "suggest": true,
@@ -15487,6 +16142,9 @@
               "main": false
             }
           ],
+          "protein": [
+            "mutton"
+          ],
           "diet": "nonveg",
           "suggest": true,
           "sub": "Pulao"
@@ -15525,6 +16183,9 @@
               "name": "ghee",
               "main": false
             }
+          ],
+          "protein": [
+            "chicken"
           ],
           "diet": "nonveg",
           "suggest": true,
@@ -15648,6 +16309,9 @@
               "main": false
             }
           ],
+          "protein": [
+            "paneer"
+          ],
           "diet": "veg",
           "suggest": true,
           "sub": "Biryani"
@@ -15725,6 +16389,9 @@
               "main": false
             }
           ],
+          "protein": [
+            "chicken"
+          ],
           "diet": "nonveg",
           "suggest": true,
           "sub": "Biryani"
@@ -15763,6 +16430,9 @@
               "name": "ghee",
               "main": false
             }
+          ],
+          "protein": [
+            "mutton"
           ],
           "diet": "nonveg",
           "suggest": true,
@@ -15803,6 +16473,9 @@
               "main": false
             }
           ],
+          "protein": [
+            "egg"
+          ],
           "diet": "egg",
           "suggest": true,
           "sub": "Biryani"
@@ -15838,6 +16511,9 @@
               "main": false
             }
           ],
+          "protein": [
+            "fish"
+          ],
           "diet": "nonveg",
           "suggest": true,
           "sub": "Biryani"
@@ -15867,6 +16543,9 @@
               "name": "fried onions",
               "main": false
             }
+          ],
+          "protein": [
+            "fish"
           ],
           "diet": "nonveg",
           "suggest": true,
@@ -15925,6 +16604,10 @@
               "main": false
             }
           ],
+          "protein": [
+            "chicken",
+            "mutton"
+          ],
           "diet": "nonveg",
           "suggest": true,
           "regional": true,
@@ -15976,6 +16659,9 @@
               "main": false
             }
           ],
+          "protein": [
+            "chicken"
+          ],
           "diet": "nonveg",
           "suggest": true,
           "regional": true,
@@ -16023,6 +16709,10 @@
               "name": "onion",
               "main": false
             }
+          ],
+          "protein": [
+            "chicken",
+            "mutton"
           ],
           "diet": "nonveg",
           "suggest": true,
@@ -16121,6 +16811,9 @@
               "main": false
             }
           ],
+          "protein": [
+            "dal"
+          ],
           "suggest": true,
           "tier": "everyday",
           "sub": "Khichdi"
@@ -16162,6 +16855,9 @@
               "main": false
             }
           ],
+          "protein": [
+            "dal"
+          ],
           "suggest": true,
           "sub": "Khichdi"
         },
@@ -16201,6 +16897,9 @@
               "main": false
             }
           ],
+          "protein": [
+            "dal"
+          ],
           "suggest": true,
           "sub": "Khichdi"
         },
@@ -16232,6 +16931,9 @@
               "name": "ghee",
               "main": false
             }
+          ],
+          "protein": [
+            "dal"
           ],
           "suggest": true,
           "regional": true,
@@ -16275,6 +16977,9 @@
               "main": false
             }
           ],
+          "protein": [
+            "dal"
+          ],
           "suggest": true,
           "regional": true,
           "sub": "Khichdi"
@@ -16302,6 +17007,9 @@
               "main": false
             }
           ],
+          "protein": [
+            "dal"
+          ],
           "suggest": true,
           "sub": "Khichdi"
         },
@@ -16327,6 +17035,9 @@
               "name": "ghee",
               "main": false
             }
+          ],
+          "protein": [
+            "dal"
           ],
           "suggest": true,
           "sub": "Khichdi"
@@ -16372,6 +17083,9 @@
               "main": false
             }
           ],
+          "protein": [
+            "dal"
+          ],
           "suggest": true,
           "sub": "Pongal"
         },
@@ -16406,6 +17120,9 @@
               "name": "cashews",
               "main": false
             }
+          ],
+          "protein": [
+            "dal"
           ],
           "suggest": true,
           "sub": "Pongal"
@@ -16445,6 +17162,9 @@
               "main": false
             }
           ],
+          "protein": [
+            "dal"
+          ],
           "suggest": true,
           "sub": "Pongal"
         },
@@ -16475,6 +17195,9 @@
               "name": "cashews",
               "main": false
             }
+          ],
+          "protein": [
+            "dal"
           ],
           "suggest": true,
           "sub": "Pongal"
@@ -16514,6 +17237,9 @@
               "name": "cashews",
               "main": false
             }
+          ],
+          "protein": [
+            "dal"
           ],
           "suggest": true,
           "sub": "Pongal"
@@ -16734,6 +17460,9 @@
               "name": "potato",
               "main": false
             }
+          ],
+          "protein": [
+            "dal"
           ],
           "suggest": true,
           "sub": "Flavoured rice"
@@ -17056,6 +17785,9 @@
               "main": false
             }
           ],
+          "protein": [
+            "paneer"
+          ],
           "diet": "veg",
           "suggest": true,
           "sub": "Fried rice"
@@ -17094,6 +17826,9 @@
               "name": "spring onion",
               "main": false
             }
+          ],
+          "protein": [
+            "egg"
           ],
           "diet": "egg",
           "suggest": true,
@@ -17134,6 +17869,9 @@
               "name": "egg",
               "main": false
             }
+          ],
+          "protein": [
+            "chicken"
           ],
           "diet": "nonveg",
           "suggest": true,
@@ -17397,6 +18135,9 @@
               "main": false
             }
           ],
+          "protein": [
+            "egg"
+          ],
           "diet": "egg",
           "suggest": true,
           "sub": "Noodles"
@@ -17434,6 +18175,9 @@
               "name": "garlic",
               "main": false
             }
+          ],
+          "protein": [
+            "chicken"
           ],
           "diet": "nonveg",
           "suggest": true,
@@ -17512,6 +18256,9 @@
               "main": false
             }
           ],
+          "protein": [
+            "milk"
+          ],
           "diet": "veg",
           "suggest": true,
           "sub": "Pasta"
@@ -17585,6 +18332,9 @@
               "name": "cheese",
               "main": false
             }
+          ],
+          "protein": [
+            "milk"
           ],
           "diet": "veg",
           "suggest": true,
@@ -17692,6 +18442,9 @@
               "main": true
             }
           ],
+          "protein": [
+            "milk"
+          ],
           "diet": "veg",
           "suggest": true,
           "sub": "Pasta"
@@ -17770,6 +18523,9 @@
               "name": "garlic",
               "main": false
             }
+          ],
+          "protein": [
+            "chicken"
           ],
           "diet": "nonveg",
           "suggest": true,
@@ -17927,6 +18683,9 @@
               "main": false
             }
           ],
+          "protein": [
+            "paneer"
+          ],
           "diet": "veg",
           "suggest": true,
           "sub": "Manchurian"
@@ -18080,6 +18839,9 @@
               "name": "maida",
               "main": false
             }
+          ],
+          "protein": [
+            "chicken"
           ],
           "diet": "nonveg",
           "suggest": true,
@@ -18343,6 +19105,9 @@
               "main": false
             }
           ],
+          "protein": [
+            "chicken"
+          ],
           "diet": "nonveg",
           "suggest": true,
           "sub": "Soup"
@@ -18468,6 +19233,9 @@
               "main": false
             }
           ],
+          "protein": [
+            "chicken"
+          ],
           "suggest": true,
           "tier": "everyday",
           "sub": "Curry"
@@ -18519,6 +19287,9 @@
               "main": false
             }
           ],
+          "protein": [
+            "chicken"
+          ],
           "suggest": true,
           "sub": "Curry"
         },
@@ -18557,6 +19328,10 @@
               "name": "garlic",
               "main": false
             }
+          ],
+          "protein": [
+            "chicken",
+            "curd"
           ],
           "suggest": true,
           "sub": "Curry"
@@ -18597,6 +19372,9 @@
               "main": false
             }
           ],
+          "protein": [
+            "chicken"
+          ],
           "suggest": true,
           "regional": true,
           "sub": "Curry"
@@ -18626,6 +19404,9 @@
               "name": "garlic",
               "main": false
             }
+          ],
+          "protein": [
+            "chicken"
           ],
           "suggest": true,
           "sub": "Curry"
@@ -18660,6 +19441,9 @@
               "name": "garlic",
               "main": false
             }
+          ],
+          "protein": [
+            "chicken"
           ],
           "suggest": true,
           "sub": "Curry"
@@ -18696,6 +19480,9 @@
               "name": "garlic",
               "main": false
             }
+          ],
+          "protein": [
+            "chicken"
           ],
           "suggest": true,
           "regional": true,
@@ -18738,6 +19525,9 @@
               "main": false
             }
           ],
+          "protein": [
+            "chicken"
+          ],
           "suggest": true,
           "regional": true,
           "sub": "Curry"
@@ -18779,6 +19569,9 @@
               "main": false
             }
           ],
+          "protein": [
+            "chicken"
+          ],
           "suggest": true,
           "regional": true,
           "sub": "Curry"
@@ -18812,6 +19605,9 @@
               "name": "garlic",
               "main": false
             }
+          ],
+          "protein": [
+            "chicken"
           ],
           "suggest": true,
           "regional": true,
@@ -18851,6 +19647,9 @@
               "main": false
             }
           ],
+          "protein": [
+            "chicken"
+          ],
           "suggest": true,
           "regional": true,
           "kids": false,
@@ -18889,6 +19688,9 @@
               "main": false
             }
           ],
+          "protein": [
+            "chicken"
+          ],
           "suggest": true,
           "regional": true,
           "sub": "Curry"
@@ -18923,6 +19725,9 @@
               "name": "garlic",
               "main": false
             }
+          ],
+          "protein": [
+            "chicken"
           ],
           "suggest": true,
           "regional": true,
@@ -18961,6 +19766,10 @@
               "main": false
             }
           ],
+          "protein": [
+            "chicken",
+            "curd"
+          ],
           "suggest": true,
           "regional": true,
           "sub": "Curry"
@@ -18993,6 +19802,9 @@
               "main": false
             }
           ],
+          "protein": [
+            "chicken"
+          ],
           "suggest": true,
           "sub": "Keema"
         },
@@ -19022,6 +19834,9 @@
               "name": "garlic",
               "main": false
             }
+          ],
+          "protein": [
+            "chicken"
           ],
           "suggest": true,
           "sub": "Fry/Dry"
@@ -19061,6 +19876,9 @@
               "main": false
             }
           ],
+          "protein": [
+            "chicken"
+          ],
           "suggest": true,
           "sub": "Fry/Dry"
         },
@@ -19091,6 +19909,9 @@
               "name": "garlic",
               "main": false
             }
+          ],
+          "protein": [
+            "chicken"
           ],
           "suggest": true,
           "sub": "Fry/Dry"
@@ -19131,6 +19952,9 @@
               "main": false
             }
           ],
+          "protein": [
+            "chicken"
+          ],
           "suggest": true,
           "regional": true,
           "sub": "Fry/Dry"
@@ -19168,6 +19992,9 @@
               "main": false
             }
           ],
+          "protein": [
+            "chicken"
+          ],
           "suggest": true,
           "regional": true,
           "sub": "Fry/Dry"
@@ -19199,6 +20026,9 @@
               "main": false
             }
           ],
+          "protein": [
+            "chicken"
+          ],
           "suggest": true,
           "regional": true,
           "sub": "Fry/Dry"
@@ -19228,6 +20058,10 @@
               "name": "garlic",
               "main": false
             }
+          ],
+          "protein": [
+            "chicken",
+            "curd"
           ],
           "suggest": false,
           "prep": "marinate",
@@ -19266,6 +20100,10 @@
               "name": "onion",
               "main": false
             }
+          ],
+          "protein": [
+            "chicken",
+            "curd"
           ],
           "suggest": false,
           "prep": "marinate",
@@ -19387,6 +20225,9 @@
               "main": false
             }
           ],
+          "protein": [
+            "mutton"
+          ],
           "suggest": true,
           "sub": "Curry"
         },
@@ -19430,6 +20271,10 @@
               "main": false
             }
           ],
+          "protein": [
+            "mutton",
+            "curd"
+          ],
           "suggest": true,
           "sub": "Curry"
         },
@@ -19466,6 +20311,10 @@
               "main": false
             }
           ],
+          "protein": [
+            "mutton",
+            "curd"
+          ],
           "suggest": true,
           "regional": true,
           "sub": "Curry"
@@ -19492,6 +20341,10 @@
               "name": "curd",
               "main": true
             }
+          ],
+          "protein": [
+            "mutton",
+            "curd"
           ],
           "suggest": true,
           "regional": true,
@@ -19533,6 +20386,10 @@
               "name": "onion",
               "main": false
             }
+          ],
+          "protein": [
+            "mutton",
+            "curd"
           ],
           "suggest": true,
           "regional": true,
@@ -19576,6 +20433,10 @@
               "main": false
             }
           ],
+          "protein": [
+            "mutton",
+            "curd"
+          ],
           "suggest": true,
           "regional": true,
           "sub": "Curry"
@@ -19610,6 +20471,9 @@
               "name": "garlic",
               "main": false
             }
+          ],
+          "protein": [
+            "mutton"
           ],
           "suggest": true,
           "regional": true,
@@ -19648,6 +20512,9 @@
               "main": false
             }
           ],
+          "protein": [
+            "mutton"
+          ],
           "suggest": true,
           "regional": true,
           "sub": "Fry/Dry"
@@ -19678,6 +20545,9 @@
               "name": "garlic",
               "main": false
             }
+          ],
+          "protein": [
+            "mutton"
           ],
           "suggest": true,
           "regional": true,
@@ -19720,6 +20590,9 @@
               "main": false
             }
           ],
+          "protein": [
+            "mutton"
+          ],
           "suggest": true,
           "regional": true,
           "sub": "Curry"
@@ -19760,6 +20633,9 @@
               "main": false
             }
           ],
+          "protein": [
+            "mutton"
+          ],
           "suggest": true,
           "regional": true,
           "sub": "Curry"
@@ -19798,6 +20674,10 @@
               "name": "garlic",
               "main": false
             }
+          ],
+          "protein": [
+            "mutton",
+            "dal"
           ],
           "suggest": true,
           "sub": "Curry"
@@ -19851,6 +20731,10 @@
               "main": false
             }
           ],
+          "protein": [
+            "mutton",
+            "dal"
+          ],
           "suggest": true,
           "regional": true,
           "sub": "Curry"
@@ -19896,6 +20780,9 @@
               "main": false
             }
           ],
+          "protein": [
+            "mutton"
+          ],
           "suggest": true,
           "regional": true,
           "sub": "Curry"
@@ -19927,6 +20814,9 @@
               "name": "garlic",
               "main": false
             }
+          ],
+          "protein": [
+            "mutton"
           ],
           "suggest": true,
           "sub": "Keema"
@@ -19962,6 +20852,9 @@
               "name": "garlic",
               "main": false
             }
+          ],
+          "protein": [
+            "mutton"
           ],
           "suggest": true,
           "sub": "Keema"
@@ -20003,6 +20896,9 @@
               "name": "butter",
               "main": false
             }
+          ],
+          "protein": [
+            "mutton"
           ],
           "suggest": true,
           "sub": "Keema"
@@ -20252,6 +21148,9 @@
               "main": false
             }
           ],
+          "protein": [
+            "soya"
+          ],
           "suggest": true,
           "regional": true,
           "sub": "Pork"
@@ -20391,6 +21290,9 @@
               "main": false
             }
           ],
+          "protein": [
+            "fish"
+          ],
           "suggest": true,
           "tier": "everyday",
           "sub": "Fish curry"
@@ -20429,6 +21331,9 @@
               "main": false
             }
           ],
+          "protein": [
+            "fish"
+          ],
           "suggest": true,
           "regional": true,
           "sub": "Fish curry"
@@ -20457,6 +21362,9 @@
               "name": "mustard paste",
               "main": true
             }
+          ],
+          "protein": [
+            "fish"
           ],
           "suggest": true,
           "regional": true,
@@ -20500,6 +21408,10 @@
               "main": false
             }
           ],
+          "protein": [
+            "fish",
+            "curd"
+          ],
           "suggest": true,
           "regional": true,
           "sub": "Fish curry"
@@ -20537,6 +21449,9 @@
               "name": "garlic",
               "main": false
             }
+          ],
+          "protein": [
+            "fish"
           ],
           "suggest": true,
           "regional": true,
@@ -20582,6 +21497,9 @@
               "main": false
             }
           ],
+          "protein": [
+            "fish"
+          ],
           "suggest": true,
           "regional": true,
           "sub": "Fish curry"
@@ -20622,6 +21540,9 @@
               "main": false
             }
           ],
+          "protein": [
+            "fish"
+          ],
           "suggest": true,
           "regional": true,
           "sub": "Fish curry"
@@ -20659,6 +21580,9 @@
               "main": false
             }
           ],
+          "protein": [
+            "fish"
+          ],
           "suggest": true,
           "regional": true,
           "sub": "Fish curry"
@@ -20693,6 +21617,9 @@
               "name": "garlic",
               "main": false
             }
+          ],
+          "protein": [
+            "fish"
           ],
           "suggest": true,
           "regional": true,
@@ -20730,6 +21657,9 @@
               "name": "garlic",
               "main": false
             }
+          ],
+          "protein": [
+            "fish"
           ],
           "suggest": true,
           "regional": true,
@@ -20771,6 +21701,9 @@
               "main": false
             }
           ],
+          "protein": [
+            "fish"
+          ],
           "suggest": true,
           "regional": true,
           "sub": "Fish curry"
@@ -20806,6 +21739,9 @@
               "main": false
             }
           ],
+          "protein": [
+            "fish"
+          ],
           "suggest": true,
           "regional": true,
           "sub": "Fish curry"
@@ -20834,6 +21770,9 @@
               "name": "lemon",
               "main": false
             }
+          ],
+          "protein": [
+            "fish"
           ],
           "suggest": true,
           "regional": true,
@@ -20866,6 +21805,9 @@
               "main": false
             }
           ],
+          "protein": [
+            "fish"
+          ],
           "suggest": true,
           "regional": true,
           "sub": "Fish curry"
@@ -20897,6 +21839,9 @@
               "main": false
             }
           ],
+          "protein": [
+            "fish"
+          ],
           "suggest": true,
           "sub": "Fish fry"
         },
@@ -20919,6 +21864,9 @@
               "name": "sooji",
               "main": true
             }
+          ],
+          "protein": [
+            "fish"
           ],
           "suggest": true,
           "sub": "Fish fry"
@@ -20953,6 +21901,9 @@
               "main": false
             }
           ],
+          "protein": [
+            "fish"
+          ],
           "suggest": true,
           "regional": true,
           "sub": "Fish fry"
@@ -20973,6 +21924,9 @@
               "name": "fish",
               "main": true
             }
+          ],
+          "protein": [
+            "fish"
           ],
           "suggest": true,
           "regional": true,
@@ -21010,6 +21964,10 @@
               "main": false
             }
           ],
+          "protein": [
+            "fish",
+            "besan"
+          ],
           "suggest": true,
           "regional": true,
           "sub": "Fish fry"
@@ -21045,6 +22003,9 @@
               "name": "sooji",
               "main": true
             }
+          ],
+          "protein": [
+            "fish"
           ],
           "suggest": true,
           "regional": true,
@@ -21082,6 +22043,9 @@
               "name": "garlic",
               "main": false
             }
+          ],
+          "protein": [
+            "fish"
           ],
           "suggest": true,
           "regional": true,
@@ -21121,6 +22085,9 @@
               "main": false
             }
           ],
+          "protein": [
+            "fish"
+          ],
           "suggest": true,
           "sub": "Prawn"
         },
@@ -21152,6 +22119,9 @@
               "main": false
             }
           ],
+          "protein": [
+            "fish"
+          ],
           "suggest": true,
           "sub": "Prawn"
         },
@@ -21182,6 +22152,9 @@
               "name": "onion",
               "main": false
             }
+          ],
+          "protein": [
+            "fish"
           ],
           "suggest": true,
           "sub": "Prawn"
@@ -21218,6 +22191,9 @@
               "name": "garlic",
               "main": false
             }
+          ],
+          "protein": [
+            "fish"
           ],
           "suggest": true,
           "regional": true,
@@ -21259,6 +22235,9 @@
               "main": false
             }
           ],
+          "protein": [
+            "fish"
+          ],
           "suggest": true,
           "regional": true,
           "kids": false,
@@ -21293,6 +22272,9 @@
               "main": false
             }
           ],
+          "protein": [
+            "fish"
+          ],
           "suggest": true,
           "regional": true,
           "sub": "Prawn"
@@ -21323,6 +22305,9 @@
               "name": "garlic",
               "main": false
             }
+          ],
+          "protein": [
+            "fish"
           ],
           "suggest": true,
           "regional": true,
@@ -21386,6 +22371,9 @@
               "main": true
             }
           ],
+          "protein": [
+            "curd"
+          ],
           "suggest": true,
           "tier": "everyday",
           "sub": "Raita"
@@ -21410,6 +22398,9 @@
               "name": "cucumber",
               "main": true
             }
+          ],
+          "protein": [
+            "curd"
           ],
           "suggest": true,
           "tier": "everyday",
@@ -21439,6 +22430,9 @@
               "name": "onion",
               "main": true
             }
+          ],
+          "protein": [
+            "curd"
           ],
           "suggest": true,
           "sub": "Raita"
@@ -21471,6 +22465,9 @@
               "main": false
             }
           ],
+          "protein": [
+            "curd"
+          ],
           "suggest": true,
           "sub": "Raita"
         },
@@ -21494,6 +22491,9 @@
               "name": "mint",
               "main": true
             }
+          ],
+          "protein": [
+            "curd"
           ],
           "suggest": true,
           "sub": "Raita"
@@ -21521,6 +22521,9 @@
               "main": false
             }
           ],
+          "protein": [
+            "curd"
+          ],
           "suggest": true,
           "sub": "Raita"
         },
@@ -21544,6 +22547,9 @@
               "main": true
             }
           ],
+          "protein": [
+            "curd"
+          ],
           "suggest": true,
           "sub": "Raita"
         },
@@ -21564,6 +22570,9 @@
               "name": "lauki",
               "main": true
             }
+          ],
+          "protein": [
+            "curd"
           ],
           "suggest": true,
           "sub": "Raita"
@@ -21587,6 +22596,9 @@
               "name": "beetroot",
               "main": true
             }
+          ],
+          "protein": [
+            "curd"
           ],
           "suggest": true,
           "sub": "Raita"
@@ -21621,6 +22633,9 @@
               "name": "coconut",
               "main": true
             }
+          ],
+          "protein": [
+            "curd"
           ],
           "suggest": true,
           "regional": true,
@@ -21765,6 +22780,9 @@
               "main": false
             }
           ],
+          "protein": [
+            "curd"
+          ],
           "suggest": true,
           "capFree": true,
           "sub": "Salad"
@@ -21795,6 +22813,9 @@
               "main": false
             }
           ],
+          "protein": [
+            "dal"
+          ],
           "suggest": true,
           "capFree": true,
           "sub": "Salad"
@@ -21822,6 +22843,9 @@
               "name": "tomato",
               "main": false
             }
+          ],
+          "protein": [
+            "sprouts"
           ],
           "suggest": true,
           "capFree": true,
@@ -21962,6 +22986,9 @@
               "name": "tomato",
               "main": false
             }
+          ],
+          "protein": [
+            "chickpeas"
           ],
           "suggest": true,
           "capFree": true,
@@ -22199,6 +23226,9 @@
               "main": false
             }
           ],
+          "protein": [
+            "peanuts"
+          ],
           "suggest": true,
           "sub": "Chutney"
         },
@@ -22391,6 +23421,9 @@
               "main": false
             }
           ],
+          "protein": [
+            "peanuts"
+          ],
           "suggest": true,
           "regional": true,
           "sub": "Chutney"
@@ -22420,6 +23453,9 @@
               "name": "sesame",
               "main": false
             }
+          ],
+          "protein": [
+            "dal"
           ],
           "suggest": true,
           "sub": "Chutney"
@@ -22573,8 +23609,8 @@
           ],
           "suggest": true,
           "regional": true,
-          "sub": "Pickle",
-          "kids": false
+          "kids": false,
+          "sub": "Pickle"
         },
         {
           "name": "Lime pickle",
@@ -22640,8 +23676,8 @@
             }
           ],
           "suggest": true,
-          "sub": "Pickle",
-          "kids": false
+          "kids": false,
+          "sub": "Pickle"
         },
         {
           "name": "Green chilli pickle",
@@ -22657,8 +23693,8 @@
             }
           ],
           "suggest": true,
-          "sub": "Pickle",
-          "kids": false
+          "kids": false,
+          "sub": "Pickle"
         },
         {
           "name": "Gongura pickle",
@@ -22682,8 +23718,8 @@
           ],
           "suggest": true,
           "regional": true,
-          "sub": "Pickle",
-          "kids": false
+          "kids": false,
+          "sub": "Pickle"
         },
         {
           "name": "Amla pickle",
@@ -22967,6 +24003,9 @@
               "main": true
             }
           ],
+          "protein": [
+            "curd"
+          ],
           "suggest": true,
           "sub": "Buttermilk"
         },
@@ -22995,6 +24034,9 @@
               "main": false
             }
           ],
+          "protein": [
+            "curd"
+          ],
           "suggest": true,
           "sub": "Buttermilk"
         },
@@ -23022,6 +24064,9 @@
               "main": false
             }
           ],
+          "protein": [
+            "curd"
+          ],
           "suggest": true,
           "regional": true,
           "sub": "Buttermilk"
@@ -23046,6 +24091,9 @@
               "main": true
             }
           ],
+          "protein": [
+            "curd"
+          ],
           "suggest": true,
           "sub": "Buttermilk"
         },
@@ -23062,6 +24110,9 @@
               "name": "curd",
               "main": true
             }
+          ],
+          "protein": [
+            "curd"
           ],
           "suggest": true,
           "sub": "Buttermilk"
@@ -23225,6 +24276,9 @@
               "main": true
             }
           ],
+          "protein": [
+            "milk"
+          ],
           "suggest": true,
           "sub": "Fruit"
         }
@@ -23301,6 +24355,9 @@
               "name": "capsicum",
               "main": false
             }
+          ],
+          "protein": [
+            "paneer"
           ],
           "diet": "veg",
           "suggest": true,
@@ -23421,6 +24478,9 @@
               "main": false
             }
           ],
+          "protein": [
+            "egg"
+          ],
           "diet": "egg",
           "suggest": true,
           "sub": "Roll"
@@ -23453,6 +24513,9 @@
               "name": "onion",
               "main": false
             }
+          ],
+          "protein": [
+            "chicken"
           ],
           "diet": "nonveg",
           "suggest": true,
@@ -23620,6 +24683,9 @@
               "main": false
             }
           ],
+          "protein": [
+            "besan"
+          ],
           "suggest": true,
           "sub": "Namkeen"
         },
@@ -23772,6 +24838,9 @@
               "main": false
             }
           ],
+          "protein": [
+            "besan"
+          ],
           "suggest": true,
           "sub": "Namkeen"
         },
@@ -23793,6 +24862,10 @@
               "main": true
             }
           ],
+          "protein": [
+            "peanuts",
+            "besan"
+          ],
           "suggest": true,
           "sub": "Namkeen"
         },
@@ -23808,6 +24881,9 @@
               "name": "kala chana",
               "main": true
             }
+          ],
+          "protein": [
+            "chickpeas"
           ],
           "suggest": true,
           "sub": "Namkeen"
@@ -24028,6 +25104,9 @@
               "main": false
             }
           ],
+          "protein": [
+            "paneer"
+          ],
           "diet": "veg",
           "suggest": true,
           "sub": "Cutlet"
@@ -24062,6 +25141,9 @@
               "main": false
             }
           ],
+          "protein": [
+            "fish"
+          ],
           "diet": "nonveg",
           "suggest": true,
           "sub": "Cutlet"
@@ -24095,6 +25177,9 @@
               "name": "egg",
               "main": false
             }
+          ],
+          "protein": [
+            "chicken"
           ],
           "diet": "nonveg",
           "suggest": true,
@@ -24167,6 +25252,9 @@
               "main": true
             }
           ],
+          "protein": [
+            "besan"
+          ],
           "suggest": true,
           "sub": "Pakora"
         },
@@ -24191,6 +25279,9 @@
               "main": true
             }
           ],
+          "protein": [
+            "besan"
+          ],
           "suggest": true,
           "sub": "Pakora"
         },
@@ -24207,6 +25298,9 @@
               "name": "besan",
               "main": true
             }
+          ],
+          "protein": [
+            "besan"
           ],
           "suggest": true,
           "sub": "Pakora"
@@ -24229,6 +25323,10 @@
               "main": true
             }
           ],
+          "protein": [
+            "paneer",
+            "besan"
+          ],
           "suggest": true,
           "sub": "Pakora"
         },
@@ -24245,6 +25343,9 @@
               "name": "besan",
               "main": true
             }
+          ],
+          "protein": [
+            "besan"
           ],
           "suggest": true,
           "sub": "Pakora"
@@ -24267,6 +25368,9 @@
               "main": true
             }
           ],
+          "protein": [
+            "besan"
+          ],
           "suggest": true,
           "kids": false,
           "sub": "Pakora"
@@ -24287,6 +25391,9 @@
               "name": "onion",
               "main": false
             }
+          ],
+          "protein": [
+            "dal"
           ],
           "suggest": true,
           "sub": "Pakora"
@@ -24314,6 +25421,9 @@
               "main": false
             }
           ],
+          "protein": [
+            "besan"
+          ],
           "suggest": true,
           "sub": "Pakora"
         },
@@ -24338,6 +25448,9 @@
               "main": true
             }
           ],
+          "protein": [
+            "besan"
+          ],
           "suggest": true,
           "sub": "Pakora"
         },
@@ -24360,6 +25473,9 @@
               "name": "curd",
               "main": true
             }
+          ],
+          "protein": [
+            "curd"
           ],
           "suggest": true,
           "sub": "Pakora"
@@ -24391,6 +25507,9 @@
               "main": false
             }
           ],
+          "protein": [
+            "dal"
+          ],
           "suggest": true,
           "regional": true,
           "sub": "Pakora"
@@ -24420,6 +25539,9 @@
               "name": "curd",
               "main": true
             }
+          ],
+          "protein": [
+            "curd"
           ],
           "suggest": true,
           "regional": true,
@@ -24608,6 +25730,9 @@
               "main": false
             }
           ],
+          "protein": [
+            "mutton"
+          ],
           "diet": "nonveg",
           "suggest": true,
           "sub": "Samosa"
@@ -24673,6 +25798,9 @@
               "main": false
             }
           ],
+          "protein": [
+            "dal"
+          ],
           "suggest": true,
           "sub": "Vada"
         },
@@ -24696,6 +25824,9 @@
               "name": "onion",
               "main": false
             }
+          ],
+          "protein": [
+            "dal"
           ],
           "suggest": true,
           "sub": "Vada",
@@ -24727,6 +25858,9 @@
               "main": false
             }
           ],
+          "protein": [
+            "dal"
+          ],
           "suggest": true,
           "sub": "Vada"
         },
@@ -24755,6 +25889,9 @@
               "name": "garlic",
               "main": false
             }
+          ],
+          "protein": [
+            "besan"
           ],
           "suggest": true,
           "sub": "Vada",
@@ -25039,6 +26176,9 @@
               "main": false
             }
           ],
+          "protein": [
+            "curd"
+          ],
           "suggest": true,
           "sub": "Chaat"
         },
@@ -25072,6 +26212,9 @@
               "name": "sweet chutney",
               "main": false
             }
+          ],
+          "protein": [
+            "curd"
           ],
           "suggest": true,
           "sub": "Chaat"
@@ -25111,6 +26254,9 @@
               "main": false
             }
           ],
+          "protein": [
+            "curd"
+          ],
           "suggest": true,
           "sub": "Chaat"
         },
@@ -25144,6 +26290,9 @@
               "main": false
             }
           ],
+          "protein": [
+            "curd"
+          ],
           "suggest": true,
           "sub": "Chaat"
         },
@@ -25173,6 +26322,10 @@
               "name": "sweet chutney",
               "main": false
             }
+          ],
+          "protein": [
+            "dal",
+            "curd"
           ],
           "suggest": true,
           "sub": "Chaat"
@@ -25204,6 +26357,9 @@
               "name": "sweet chutney",
               "main": false
             }
+          ],
+          "protein": [
+            "beans"
           ],
           "suggest": true,
           "prep": "soak_overnight",
@@ -25268,6 +26424,9 @@
               "name": "tomato",
               "main": false
             }
+          ],
+          "protein": [
+            "chickpeas"
           ],
           "suggest": true,
           "sub": "Chaat"
@@ -25375,6 +26534,9 @@
               "main": false
             }
           ],
+          "protein": [
+            "chickpeas"
+          ],
           "suggest": true,
           "prep": "soak_overnight",
           "sub": "Sundal"
@@ -25401,6 +26563,9 @@
               "main": false
             }
           ],
+          "protein": [
+            "peanuts"
+          ],
           "suggest": true,
           "sub": "Sundal"
         },
@@ -25422,6 +26587,9 @@
               "name": "coconut",
               "main": false
             }
+          ],
+          "protein": [
+            "beans"
           ],
           "suggest": true,
           "prep": "soak_overnight",
@@ -25446,6 +26614,9 @@
               "main": false
             }
           ],
+          "protein": [
+            "beans"
+          ],
           "suggest": true,
           "prep": "soak_overnight",
           "sub": "Sundal"
@@ -25468,6 +26639,9 @@
               "name": "coconut",
               "main": false
             }
+          ],
+          "protein": [
+            "sprouts"
           ],
           "suggest": true,
           "prep": "soak_overnight",
@@ -25560,6 +26734,9 @@
               "main": false
             }
           ],
+          "protein": [
+            "milk"
+          ],
           "suggest": true,
           "sub": "Kheer"
         },
@@ -25606,6 +26783,9 @@
               "main": false
             }
           ],
+          "protein": [
+            "milk"
+          ],
           "suggest": true,
           "sub": "Kheer"
         },
@@ -25641,6 +26821,9 @@
               "main": false
             }
           ],
+          "protein": [
+            "milk"
+          ],
           "suggest": true,
           "sub": "Kheer"
         },
@@ -25673,6 +26856,9 @@
               "main": false
             }
           ],
+          "protein": [
+            "milk"
+          ],
           "suggest": true,
           "sub": "Kheer"
         },
@@ -25704,6 +26890,9 @@
               "name": "almonds",
               "main": false
             }
+          ],
+          "protein": [
+            "milk"
           ],
           "suggest": true,
           "sub": "Kheer"
@@ -25745,6 +26934,9 @@
               "name": "pistachios",
               "main": false
             }
+          ],
+          "protein": [
+            "milk"
           ],
           "suggest": true,
           "regional": true,
@@ -25833,6 +27025,9 @@
               "main": false
             }
           ],
+          "protein": [
+            "dal"
+          ],
           "suggest": true,
           "sub": "Kheer"
         },
@@ -25877,6 +27072,9 @@
               "name": "cashews",
               "main": false
             }
+          ],
+          "protein": [
+            "dal"
           ],
           "suggest": true,
           "regional": true,
@@ -26204,6 +27402,9 @@
               "main": false
             }
           ],
+          "protein": [
+            "milk"
+          ],
           "suggest": true,
           "sub": "Halwa"
         },
@@ -26235,6 +27436,9 @@
               "name": "almonds",
               "main": false
             }
+          ],
+          "protein": [
+            "dal"
           ],
           "suggest": true,
           "sub": "Halwa"
@@ -26274,6 +27478,9 @@
               "name": "almonds",
               "main": false
             }
+          ],
+          "protein": [
+            "milk"
           ],
           "suggest": true,
           "sub": "Halwa"
@@ -26349,6 +27556,9 @@
               "name": "cashews",
               "main": false
             }
+          ],
+          "protein": [
+            "besan"
           ],
           "suggest": true,
           "sub": "Ladoo"
@@ -26611,6 +27821,9 @@
               "main": true
             }
           ],
+          "protein": [
+            "peanuts"
+          ],
           "suggest": true,
           "sub": "Ladoo"
         }
@@ -26618,6 +27831,127 @@
       "bare": null
     }
   ],
+  "protein_sources": {
+    "egg": {
+      "days": 3,
+      "ingredients": [
+        "egg"
+      ]
+    },
+    "paneer": {
+      "days": 2,
+      "ingredients": [
+        "paneer"
+      ]
+    },
+    "soya": {
+      "days": 2,
+      "ingredients": [
+        "soya chunks",
+        "akhuni"
+      ]
+    },
+    "chickpeas": {
+      "days": 2,
+      "ingredients": [
+        "chickpeas",
+        "kala chana"
+      ]
+    },
+    "rajma": {
+      "days": 2,
+      "ingredients": [
+        "rajma"
+      ]
+    },
+    "beans": {
+      "days": 2,
+      "ingredients": [
+        "lobia",
+        "black-eyed beans",
+        "white peas",
+        "matki",
+        "horse gram"
+      ]
+    },
+    "sprouts": {
+      "days": 2,
+      "ingredients": [
+        "sprouts",
+        "whole moong"
+      ]
+    },
+    "dal": {
+      "days": 7,
+      "ingredients": [
+        "toor dal",
+        "moong dal",
+        "masoor dal",
+        "urad dal",
+        "chana dal"
+      ]
+    },
+    "besan": {
+      "days": 3,
+      "ingredients": [
+        "besan"
+      ]
+    },
+    "curd": {
+      "days": 7,
+      "ingredients": [
+        "curd",
+        "buttermilk"
+      ]
+    },
+    "milk": {
+      "days": 7,
+      "ingredients": [
+        "milk",
+        "milk powder",
+        "khoa"
+      ]
+    },
+    "sattu": {
+      "days": 2,
+      "ingredients": [
+        "sattu"
+      ]
+    },
+    "peanuts": {
+      "days": 3,
+      "ingredients": [
+        "peanuts",
+        "peanut butter"
+      ]
+    },
+    "chicken": {
+      "days": 3,
+      "ingredients": [
+        "chicken"
+      ]
+    },
+    "mutton": {
+      "days": 2,
+      "ingredients": [
+        "mutton",
+        "mutton keema"
+      ]
+    },
+    "fish": {
+      "days": 3,
+      "ingredients": [
+        "fish",
+        "bombil",
+        "pomfret",
+        "hilsa",
+        "rohu",
+        "dry fish",
+        "mackerel",
+        "prawns"
+      ]
+    }
+  },
   "ingredients": {
     "akhuni": [
       "soy"

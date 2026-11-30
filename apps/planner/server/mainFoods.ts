@@ -1,11 +1,10 @@
 // The main foods a dish is made of (owner, 28 Nov: "aloo paratha, aloo methi and aloo bhaji is potato three times in one
 // day"): its catalog item's main ingredients, less what a plate's bread or rice is made of (atta, rice: every day, by design).
-// A week keeps one protein food (egg, paneer, chicken) to a few days (owner, 28 Nov: "eggs a few times a week unless they said
+// A week keeps one protein food to its source's days (round 14: catalog data; owner, 28 Nov: "eggs a few times a week unless they said
 // daily; paneer 2-3 times"), unless the family's own words have it more often. Read from the catalog's data only.
 import { addDays } from "./dates";
-import { CATALOG, catalogItem, catalogKind, isItemsPart, isKindPart, norm, type CatalogItem, type MealTemplate, type TemplatePart } from "./kinds";
+import { CATALOG, catalogItem, catalogKind, isItemsPart, isKindPart, norm, proteinDays, proteinSourceOf, type CatalogItem, type MealTemplate, type TemplatePart } from "./kinds";
 import { frequencyRange } from "./planChecks";
-import { keepsGoal, REGULARS } from "./score/factors";
 
 /** The most days of any 7 in a row one protein food comes, unless the family said more. */
 export const FOOD_WEEK_DAYS = 3;
@@ -38,15 +37,15 @@ const partFoods = (p: TemplatePart): string[] =>
 export const templateFoods = (t: MealTemplate): string[] => [...new Set(t.parts.flatMap(partFoods))];
 
 let proteinFoods: Set<string> | null = null;
-/** The foods a week keeps to FOOD_WEEK_DAYS: what every item of a protein kind or sub-kind (one that keeps high_protein: Egg,
- *  Gravy/Paneer, Chicken) is made of; never a staple's (curd) nor an everyday food's that comes more often (dal, REGULARS). */
+/** The foods a week keeps to a few days: the protein ingredients whose source comes fewer than 7 days a week by the catalog's
+ *  data (round 14: egg 4, paneer 2, rajma 2...; dal, curd and milk are everyday), each kept to its source's days (foodDays). */
 export function weekFoods(): ReadonlySet<string> {
   if (proteinFoods) return proteinFoods;
-  const often = REGULARS.filter((r) => 7 / r.every > FOOD_WEEK_DAYS).map((r) => norm(r.kind));
-  const places = CATALOG.kinds.filter((k) => !often.includes(norm(k.name))).flatMap((k) => [{ kind: k.name, sub: null as string | null }, ...k.subs.map((s) => ({ kind: k.name, sub: s.name }))]);
-  proteinFoods = new Set(places.filter((x) => keepsGoal("high_protein", { name: x.sub ?? x.kind, kind: x.kind })).flatMap((x) => kindFoods(x.kind, x.sub)));
+  proteinFoods = new Set(Object.values(CATALOG.protein_sources ?? {}).filter((x) => x.days < 7).flatMap((x) => x.ingredients));
   return proteinFoods;
 }
+/** The most days of any 7 in a row a capped food comes: its protein source's days, else FOOD_WEEK_DAYS. */
+export const foodDays = (food: string): number => { const src = proteinSourceOf(food); return src ? proteinDays(src) : FOOD_WEEK_DAYS; };
 
 /** Does a plate come more days a week than FOOD_WEEK_DAYS by the family's words: daily, usually, "4/week", or kept to more days. */
 const saidOften = (t: MealTemplate) => (frequencyRange(t.share ?? null)?.[1] ?? 0) > FOOD_WEEK_DAYS || (t.days?.length ?? 0) > FOOD_WEEK_DAYS;
@@ -58,7 +57,7 @@ export function cappedFoods(templates: readonly MealTemplate[]): Set<string> {
 
 /** Is a food's week full on a date: some 7 days in a row with that date already have it on FOOD_WEEK_DAYS other days (`dates`:
  *  the days it comes). */
-export function weekFull(dates: ReadonlySet<string>, date: string): boolean {
+export function weekFull(dates: ReadonlySet<string>, date: string, most: number = FOOD_WEEK_DAYS): boolean {
   const around = Array.from({ length: 13 }, (_, k) => k !== 6 && dates.has(addDays(date, k - 6)));
-  return Array.from({ length: 7 }, (_, s) => around.slice(s, s + 7).filter(Boolean).length).some((n) => n >= FOOD_WEEK_DAYS);
+  return Array.from({ length: 7 }, (_, s) => around.slice(s, s + 7).filter(Boolean).length).some((n) => n >= most);
 }

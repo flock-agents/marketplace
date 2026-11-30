@@ -12,7 +12,8 @@ import type { MealScore } from "./score/types";
 
 /** A change to try on a meal: its dishes, and the one dish given to some people only (their own). `goal`: the person and goal
  *  it is for, when it adds what keeps a goal. */
-export type Candidate = { dishes: string[]; own?: { dish: string; who: string[] }; why: string; goal?: { who: string; goal: string; kind: string } };
+export type Candidate = { dishes: string[]; own?: { dish: string; who: string[] }; why: string; goal?: { who: string; goal: string; kind: string };
+  /** Another day's meal changed with it (a dish moved to another day: the two days' plates exchanged). */ also?: { day: PlanDay; dishes: string[] } };
 export type RepairDeps = {
   /** The planned meals scored as they are now, by slot-day key (a meal and its add-ons). */ score: () => Map<string, MealScore>;
   /** The lowest score a person may have at a meal (their bar: lower for someone who adjusts). */ bar: (person: string) => number;
@@ -50,7 +51,9 @@ export function repairPlan(meals: PlanDay[], deps: RepairDeps): Pending[] {
     let best = { c: start, s: now, week: weekMean(all0) };
     let trade: Trade | undefined;
     const tryOne = (c: Candidate) => {
+      const back = c.also ? { day: c.also.day, dishes: [...c.also.day.dishes] } : null;
       deps.apply(d, c);
+      if (c.also) deps.apply(c.also.day, { dishes: c.also.dishes, why: c.why });
       const all = deps.score(), s = all.get(key), week = weekMean(all);
       if (s) {
         // Fewer failed gates first (a hard rule, a full plate, the cook's time); then only what raises the week as a whole.
@@ -62,6 +65,7 @@ export function repairPlan(meals: PlanDay[], deps: RepairDeps): Pending[] {
           if (ease || best.week - week < CLOSE_CALL) trade ??= { who: c.goal.who, goal: c.goal.goal, kind: c.goal.kind, costs: ease ? "ease" : "variety" };
         }
       }
+      if (best.c !== c && back) deps.apply(back.day, { dishes: back.dishes, why: "back" });
       deps.apply(d, best.c);
     };
     for (const c of deps.candidates(d, now).slice(0, REPAIR_TRIES)) { tryOne(c); if (passes(best.s, deps.bar)) break; }

@@ -3,7 +3,7 @@
 // their cuisine), and the question asked once for each lunch or dinner of one whole dish not settled ("Is pasta the whole
 // dinner, or do you have something with it?"). Pure: reads only what it is given.
 import { dishKey } from "../dishText";
-import { catalogKind, cuisinePlates, isItemsPart, isLinkedPart, matchDish, type TemplatePart } from "../kinds";
+import { catalogItem, catalogKind, cuisinePlates, isItemsPart, isLinkedPart, matchDish, type TemplatePart } from "../kinds";
 import type { LibraryDish, Slot, SlotDay } from "../slotStore";
 import type { MealGap } from "./flags";
 import type { PlateShape } from "./profile";
@@ -12,7 +12,7 @@ import { roleOfKind } from "./views";
 import { mealCategory } from "./window";
 import { ruleImpact } from "../ruleImpact";
 
-type PlateDish = Pick<DishView, "kind" | "role">;
+type PlateDish = Pick<DishView, "kind" | "role"> & { name?: string };
 const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
 
 /** The plate that holds for a person at a meal: their own before the house's, one of a kind on their plate before the meal's
@@ -43,7 +43,9 @@ function onOtherStaple(s: PlateShape, plate: PlateDish[]): boolean {
 function keeps(need: string, d: PlateDish): boolean {
   if (need === "main") return d.role === "main" || d.role === "complete";
   if (need === "staple" || need === "side") return d.role === need;
-  return !!d.kind && same(d.kind, need);
+  // A dish of the catalog keeps its own kind too, whatever kind it was saved under (G3: bisi bele bath read as a khichdi).
+  const own = d.name ? catalogItem(d.name)?.kind.name : undefined;
+  return (!!d.kind && same(d.kind, need)) || (!!own && same(own, need));
 }
 const NEED_SAID: Record<string, string> = { main: "no main dish", staple: "no rice or bread they can eat", side: "nothing on the side" };
 

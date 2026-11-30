@@ -40,7 +40,7 @@ import { resolveTargets } from "./targets";
 import { meaningOf, saysNoFood } from "./ruleScope";
 import { dataLog, ruleImpact } from "./ruleImpact";
 import { dishBreaksAt, replan, staleSlotDays, type ChangeDeps, type Replanned } from "./changes";
-import { ruleHolds } from "./planDays";
+import { replacedMeal, ruleHolds } from "./planDays";
 import { applyMealChanges, isMealChange, recordFeedback, replanDays, swappedPlate } from "./feedback";
 import { changeMessage, joinChanges, weekLink, type ChangeText } from "./messages";
 import { askKey, asksOf, closeAsked, closeAsks, markAsked, markRead, openAsks, patchUpdateState, readKeys, recordAsks, updateState, type ChatLine, type Gap, type Held, type NewAsk, type UpdateState } from "./updateState";
@@ -534,10 +534,42 @@ export async function runUpdate(deps: UpdateDeps, b: Record<string, unknown>, by
   // A correction of something saved ("she comes at 9, not 8"): the Butler says in a few words that it is changed.
   if (after && saving.home.corrected && !answer.message && answer.changed.length)
     answer = { ...answer, say: "They corrected something: acknowledge it in a few words (\"Got it, 9.\"), reading nothing else back." };
+  // The plan kept to what is expected of it (round 14 invariants): a planned day that leaves out a visitor of a saved stay, or a
+  // child whose box day it is, is planned again from the expected state (stays, boxes, away days, the family's own edits and
+  // the calendar's events, which the plan reads); a day the family set by hand is their exception and kept.
+  const off = invariantGaps(db, today);
+  if (off.length) {
+    for (const g of off) ruleImpact({ stage: "update", rule: "invariant.replan", quote: `${g.date} ${g.slot}`, before: g.why, after: "planned again", effect: "changed" });
+    const r = await replan(deps.change, off.map(({ date, slot }) => ({ date, slot })), { onlyChanged: true });
+    if (r.message && !answer.message) answer = { ...answer, message: r.message };
+  }
   answer.gaps = await statusGaps(deps);
   savePass(db, h.id, { read: fresh, chat: toChat, consumed: fresh, held: heldNow(), gaps: answer.gaps, musts: { add: saving.mustsOpen, resolved: (m) => resolvedMust(db, m) },
     answered }, by);
   return answer;
+}
+
+/** The planned days that differ from what is expected of them, with why: a visitor of a saved stay at none of that day's home
+ *  meals (the stay's meals when it names them), or a child with a box that day counted at the home meal it replaces and no box
+ *  planned. Days the family set by hand, made, or eaten out are kept as they are (their exception). */
+export function invariantGaps(db: Db, today: string): { date: string; slot: string; why: string }[] {
+  const out: { date: string; slot: string; why: string }[] = [];
+  const days = listSlotDays(db, { from: today }).filter((d) => !d.edited && d.status !== "confirmed" && !d.skip);
+  const slots = listSlots(db), main = (n: string) => slots.find((s) => same(s.name, n))?.kind === "main";
+  for (const st of listStays(db)) for (const d of days.filter((x) => x.date! >= st.from && x.date! <= st.to && main(x.slot) && (!st.meals?.length || st.meals.some((m) => same(m, x.slot))))) {
+    const missing = st.who.filter((p) => !d.people.some((x) => same(x, p)));
+    if (missing.length) out.push({ date: d.date!, slot: d.slot, why: `${missing.join(", ")} staying, not at it` });
+  }
+  for (const box of slots.filter((s) => s.kind === "custom" && s.usual_people.length && s.days.length)) {
+    const home = replacedMeal(box, slots);
+    if (!home) continue;
+    for (const d of days.filter((x) => same(x.slot, home.name) && box.days.includes(weekdayOf(x.date!)))) {
+      const hasBox = listSlotDays(db, { from: d.date!, to: d.date! }).some((x) => same(x.slot, box.name));
+      const atHome = box.usual_people.filter((p) => d.people.some((x) => same(x, p)));
+      if (!hasBox && atHome.length) out.push({ date: d.date!, slot: d.slot, why: `${atHome.join(", ")} counted at ${home.name} on a box day` }, { date: d.date!, slot: box.name, why: "its box day" });
+    }
+  }
+  return out.filter((x, i) => out.findIndex((y) => y.date === x.date && same(y.slot, x.slot)) === i);
 }
 
 /** Each plate asked for on one planned day put on that day (its category words as named dishes, A4), never one the family
@@ -781,9 +813,13 @@ export async function runFeedback(deps: UpdateDeps, b: Record<string, unknown>, 
   // the two reads at once): a preference, and a swap said as how that meal always is (`way`).
   const prefs = items.filter((x) => !isMealChange(x) && x.kind !== "replan" && (x.kind === "preference" || (x.kind === "swap" && x.way === true)))
     .map((x) => str(x.words) || words);
+  // Read and saved before the meals change (round 14, H1: a stay read beside a re-plan was saved after the days were planned,
+  // so the visitors were at none of them): what it saves is what the changes plan with.
   const moreRun = prefs.length || !items.length
     ? (deps.update ?? ((x, y, z) => runUpdate(deps, x, y, z)))({ updates: (prefs.length ? prefs : [words]).map((w) => ({ topic: "plan", ...(who ? { who } : {}), words: w })), ...(b.chat !== undefined ? { chat: b.chat } : {}) }, by, headers)
     : null;
+  const more = moreRun ? await moreRun : null;
+
   const styles: ProfileChange[] = [];
   const simpler: { date: string; slot: string }[] = [];
   // Every word of it kept (A9: "not too oily" was in no row): each item as said, beside what its own route keeps (a rating, a
@@ -885,7 +921,6 @@ export async function runFeedback(deps: UpdateDeps, b: Record<string, unknown>, 
     if (now && plateKey(now) === t.was) confirm.push(`I couldn't change ${weekdayLong(t.date)} ${/^(Breakfast|Lunch|Dinner)$/.test(t.slot) ? t.slot.toLowerCase() : t.slot} yet. What would you like there instead?`);
   }
   patchUpdateState(deps.db, getHouse(deps.db).id, (now) => ({ ...now, feedback_rounds: (now.feedback_rounds ?? 0) + 1 }), by);
-  const more = moreRun ? await moreRun : null;
   // Every change of the message said as one (owner, 28 Nov: one block, never one per change).
   // Only what changed is said as changed (W1: "Updated the plan: Monday Lunch: Roti, Paneer bhurji", the same plate).
   const joined = joinChanges([...changes, ...(more?.change ? [more.change] : [])]);

@@ -897,4 +897,26 @@ Ragi ladoo: ragi flour, ghee, jaggery | cashews
 Peanut ladoo: peanuts, jaggery
 `;
 
-module.exports = { INGREDIENT_TAGS, PLAIN, ITEMS };
+// PROTEIN_SOURCES (round 14): the protein-rich ingredients, each in one source a week rotates, with how many days of a week
+// that source comes by default (a family's own words say more). gen-kinds.js writes each item's `protein` (the sources of its
+// MAIN ingredients) and the sources with their days; it refuses an ingredient here it does not know.
+const PROTEIN_SOURCES = {
+  egg: { days: 3, ingredients: "egg" },
+  paneer: { days: 2, ingredients: "paneer" },
+  soya: { days: 2, ingredients: "soya chunks; akhuni" },
+  chickpeas: { days: 2, ingredients: "chickpeas; kala chana" },
+  rajma: { days: 2, ingredients: "rajma" },
+  beans: { days: 2, ingredients: "lobia; black-eyed beans; white peas; matki; horse gram" },
+  sprouts: { days: 2, ingredients: "sprouts; whole moong" },
+  dal: { days: 7, ingredients: "toor dal; moong dal; masoor dal; urad dal; chana dal" },
+  besan: { days: 3, ingredients: "besan" },
+  curd: { days: 7, ingredients: "curd; buttermilk" },
+  milk: { days: 7, ingredients: "milk; milk powder; khoa" },
+  sattu: { days: 2, ingredients: "sattu" },
+  peanuts: { days: 3, ingredients: "peanuts; peanut butter" },
+  chicken: { days: 3, ingredients: "chicken" },
+  mutton: { days: 2, ingredients: "mutton; mutton keema" },
+  fish: { days: 3, ingredients: "fish; bombil; pomfret; hilsa; rohu; dry fish; mackerel; prawns" },
+};
+
+module.exports = { INGREDIENT_TAGS, PLAIN, ITEMS, PROTEIN_SOURCES };

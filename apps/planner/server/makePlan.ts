@@ -46,7 +46,7 @@ import { keptToMeals, mealAside, standingLines } from "./notes";
 import { ruleImpact } from "./ruleImpact";
 import { scoreLines, scorePlan } from "./score/scorePlan";
 import { askKey as openAskKey, asksOf, closeAsks, markAsked, recordAsks } from "./updateState";
-import { catalogKind, checkMealShape, isLinkedPart, matchDish, singleWord, suggestable } from "./kinds";
+import { catalogItem, catalogKind, checkMealShape, isLinkedPart, matchDish, singleWord, suggestable } from "./kinds";
 import { isAllergyRule } from "./allergy";
 import { plainPlate, templatesFromDishes } from "./migrateMeaning";
 import { CONTAINS_SCHEMA, CONTAINS_SYSTEM } from "./setup";
@@ -509,7 +509,10 @@ async function planWeek(deps: MakePlanDeps & { log: (line: string) => void }, in
   });
   const candidatesOf = (d: PlanDay, m: MealScore): Candidate[] => {
     const out: Candidate[] = [];
-    const ok = (dishes: string[]) => dishes.every((n) => !breaksFor(d, n, eatersOf(d, n)));
+    // Never plain rice beside a whole rice dish (G2), and nothing that breaks a hard rule.
+    const riceDish = (n: string) => catalogKind(kindOf(d.slot, n).kind ?? "")?.part === "complete" && !!catalogItem(n)?.item.contains_main.includes("white_rice");
+    const plainRice = (n: string) => !!catalogKind(kindOf(d.slot, n).kind ?? "")?.staple && same(catalogKind(kindOf(d.slot, n).kind!)!.name, "Rice");
+    const ok = (dishes: string[]) => dishes.every((n) => !breaksFor(d, n, eatersOf(d, n))) && !(dishes.some(riceDish) && dishes.some(plainRice));
     // A dish that breaks a hard rule for someone it is for: the closest allowed one of its kind in its place, else that person
     // their own dish of that kind beside it.
     for (const name of d.dishes.filter((n) => breaksFor(d, n, eatersOf(d, n)))) {
@@ -560,6 +563,13 @@ async function planWeek(deps: MakePlanDeps & { log: (line: string) => void }, in
         if (ok(dishes)) out.push({ dishes, why: `${name} swapped for ${alt}` });
       }
     }
+    // A dish moved to another day: this meal's plate and a near day's of the same meal exchanged (a stay's rule, a repeat, a
+    // busy day), never a plate kept to its day by the family.
+    const near = toPlan.filter((o) => o !== d && same(o.slot, d.slot) && !o.fixed && !o.skip && o.dishes.length && o.dishes.join() !== d.dishes.join()
+      && !o.dishes.some(pinned) && !d.dishes.some(pinned)).sort((a, b) => Math.abs(Date.parse(a.date) - Date.parse(d.date)) - Math.abs(Date.parse(b.date) - Date.parse(d.date))).slice(0, 3);
+    // Only for a hard rule of that day (a stay's, a fast's, a dated rule): a dish that fits another day goes there.
+    const dayRule = m.gates.some((g) => g.gate === "critical" && !g.ok);
+    for (const o of dayRule ? near : []) if (ok(o.dishes)) out.push({ dishes: [...o.dishes], also: { day: o, dishes: [...d.dishes] }, why: `${d.dishes.join(", ")} moved to ${weekdayLong(o.date)}` });
     if (m.gates.some((g) => g.gate === "ease_cutoff" && !g.ok) && d.dishes.length > 2)
       for (const name of d.dishes.filter((n) => { const k = kindOf(d.slot, n).kind; return !!k && catalogKind(k)?.part === "side"; }))
         out.push({ dishes: d.dishes.filter((x) => x !== name), why: `${name} left for a simpler ${d.slot.toLowerCase()}` });

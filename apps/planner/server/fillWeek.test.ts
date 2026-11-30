@@ -6,6 +6,7 @@ import { fillWeek, freeDays, keepFoodShare, sparseFillers, templateCounts, type 
 import { FOOD_WEEK_DAYS, mainFoods } from "./mainFoods";
 import { catalogIngredients, catalogItem, suggestable, type MealKind, type MealTemplate } from "./kinds";
 import { OWN_SHARE } from "./planChecks";
+import { GOAL_SIDES } from "./score/factors";
 import { slotDayKey, type PlanDay } from "./planDays";
 import { dishKey } from "./dishText";
 import type { HistoryRow, LibraryDish, Rule, Slot } from "./slotStore";
@@ -1469,7 +1470,8 @@ describe("a person's goals on the plate (owner, 28 Nov: \"extra protein like pan
     expect(sides.length).toBeGreaterThanOrEqual(3);
     expect(sides.length).toBeLessThanOrEqual(4);
     for (const [i, d] of sides.entries()) if (i) expect(addDays(sides[i - 1], 1)).not.toBe(d);
-    for (const d of sides) expect(["Dal", "Gravy", "Curd", "Raita", "Egg"]).toContain(catalogItem(r.at(d, "Dinner")[2])?.kind.name ?? "");
+    // Round 14: the protein sides are the catalog's (every item of the place has a protein source), taking turns across sources.
+    for (const d of sides) expect(GOAL_SIDES.high_protein.map((x) => x.kind)).toContain(catalogItem(r.at(d, "Dinner")[2])?.kind.name ?? "");
   });
   it("the owner's home (C3): two light eaters with high protein and a child who needs more calories get no paneer gravy on the side", () => {
     const r = run({ slots: [slot("Dinner", { templates: [T({ kind: "Roti" }, { kind: "Sabzi" })] })], library: lib, people: ["Yogesh", "Kritika", "Evaani"],
