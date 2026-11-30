@@ -175,6 +175,18 @@ export function checkFields(op: string, p: Record<string, unknown>): { error: st
 /** The operations that answer `timing` { ms, model_calls }: the ones that may plan or read with a model. */
 const TIMED = new Set(["update", "plan", "feedback", "make_plan", "set_rule", "set_slot", "set_slot_day", "add_dish", "record_feedback", "apply_setup"]);
 
+/** The operations whose `message` is a plan or a change of it, which Flock delivers itself (`deliver`): the plan ops by the
+ *  plan's first day, the rest as the turn's changes. A pending setup plan sets its own (only the plan, never its ask). */
+const PLAN_OPS = new Set(["plan", "make_plan"]);
+const CHANGE_OPS = new Set(["update", "feedback", "set_rule", "set_slot", "set_slot_day", "add_dish", "record_feedback", "record_made"]);
+/** An op's answer with the message Flock must deliver beside its `message` (core's `deliver`; an older Flock ignores it). */
+export function withDeliver(name: string, body: Record<string, unknown>): Record<string, unknown> {
+  if (body.deliver !== undefined || body.pending === true || typeof body.message !== "string" || !body.message.trim()) return body;
+  if (PLAN_OPS.has(name)) return { ...body, deliver: [{ text: body.message, key: `week-plan:${String(body.from ?? body.week_start ?? "")}` }] };
+  if (CHANGE_OPS.has(name)) return { ...body, deliver: [{ text: body.message, key: "changes" }] };
+  return body;
+}
+
 /** Operations that take more than one call, or none. */
 type Multi = (p: Record<string, unknown>, call: (c: Call) => Promise<{ status: number; body: any }>) => Promise<unknown>;
 
@@ -223,7 +235,7 @@ export function agentOps(hono: () => Hono<any>): Record<string, OpHandler> {
         return { error: refusal ? (refusal.reason ?? refusal.error ?? "refused") : String(res.body),
           code: typeof refusal?.code === "string" ? refusal.code : "APP_REFUSED", status: res.status, detail: res.body };
       }
-      return res.body;
+      return res.body && typeof res.body === "object" && !Array.isArray(res.body) ? withDeliver(name, res.body) : res.body;
     };
   }
   for (const [name, run] of Object.entries(MULTI)) ops[name] = (payload, ctx) => run(payload ?? {}, caller(ctx.agentId)) as Promise<unknown>;

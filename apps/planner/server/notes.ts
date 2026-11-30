@@ -66,6 +66,14 @@ export function mealAside(rules: Rule[], nameOf: (who: string) => string): strin
   return lines.length ? lines.join("; ") : null;
 }
 
+/** Does a note fall on some day of the planned range: a note with no dates holds every day; one of an occasion or of dates holds
+ *  only when its dates meet the range, and an occasion whose dates are not known holds on none (a festival they keep is
+ *  never printed under a week it is not in). */
+export function datedInRange(r: Pick<Rule, "from_date" | "to_date" | "occasion">, from: string, to: string): boolean {
+  if (!r.from_date && !r.to_date) return !r.occasion;
+  return (!r.from_date || r.from_date <= to) && (!r.to_date || r.to_date >= from);
+}
+
 /** The plan's standing notes (its "All week"), each thing said once: one line for the house and one per person or group of
  *  people who need the same, the family's few words beside the profile's hints, a need the house holds never again for one
  *  person, names as names; a note kept to some meals or said on the plates of its dish is on those lines (`elsewhere`). */

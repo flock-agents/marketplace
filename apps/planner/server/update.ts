@@ -32,7 +32,7 @@ import { SCORE_DAYS_MAX, scorePlan } from "./score/scorePlan";
 import { FLEX_MIN, PERSON_MIN } from "./score/profile";
 import { applyHousehold, categoryName, dayWordsIn, personIn, quoted, quotedItems, recentOf, savedState, seedHome, storeAsks } from "./read";
 import { READ_SCHEMA, readSystem } from "./readPrompt";
-import { done, firstPlanFrom, readSnapshot, setupStatus, FIRST_PLAN_DAYS, mergeWho, type Missing } from "./setupStatus";
+import { done, firstPlanFrom, handOutPlate, readSnapshot, setupStatus, FIRST_PLAN_DAYS, mergeWho, type Missing } from "./setupStatus";
 import { savePlan } from "./route/savePoint";
 import { doublePlatesOf, hardBreaksOf } from "./route/checks";
 import { keyOf, scopeOf } from "./route/scope";
@@ -59,6 +59,8 @@ import { STYLE_PROPS, STYLE_READ, styleChange, styleSaid } from "./score/feedbac
 import { applyProfileChanges, getScoreProfile } from "./score/profileStore";
 import type { ProfileChange } from "./score/profile";
 import { readPlanStyle } from "./score/setupStyle";
+import { carriesPlan, markConfirmed, markShown, onRangeDays, pendingAnswer, pendingRange, type SetupRange } from "./setupRanges";
+import { settingUp } from "./planRange";
 
 const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
 const uniq = <T>(xs: T[]) => [...new Set(xs)];
@@ -309,7 +311,10 @@ const planned = (db: Db): boolean => !!db.select({ id: slot_days.id }).from(slot
 /** Flock's household facts, with each waitlist placeholder the planner has named read by its name (setup.ts withNamed). */
 const householdOf = async (deps: UpdateDeps): Promise<unknown> => withNamed(deps.household ? await deps.household().catch(() => null) : null, deps.db);
 async function statusGaps(deps: UpdateDeps): Promise<Gap[]> {
-  return setupStatus(readSnapshot(deps.db, await householdOf(deps)), todayStr(deps.now())).gaps;
+  const gaps = setupStatus(readSnapshot(deps.db, await householdOf(deps)), todayStr(deps.now())).gaps;
+  // The plate question handed out with them is kept asked: no plan asks it again (manual test 30 Nov: pasta asked twice).
+  handOutPlate(deps.db, gaps);
+  return gaps;
 }
 /** The task the reads are for (Flock's per-task limits): setup while the setup is open, update once it is done. */
 const taskOf = (db: Db, household: unknown, today: string): ModelTask => (setupStatus(readSnapshot(db, household), today).stage === "done" ? "update" : "setup");
@@ -507,6 +512,9 @@ async function updateOnce(deps: UpdateDeps, b: Record<string, unknown>, by: stri
   const seen = (l: Line) => read.has(l.key) || (!l.q && read.has(wordsKey(l, !isUpdate(l))));
   const fresh = [...unread, ...given].filter((l, i, all) => !seen(l) && all.findIndex((x) => x.key === l.key || sentBothWays(x, l)) === i);
   const household = await householdOf(deps);
+  // A setup plan not confirmed yet: the Butler's own line carrying it says it was sent (setupRanges.ts).
+  const pending = pendingRange(db, today);
+  if (pending && fresh.some((l) => l.q && carriesPlan(pending, l.text))) markShown(db, "the Butler's line carried the plan");
   const status0 = setupStatus(readSnapshot(db, household), today);
   // Setup's question rounds (before the first plan): its confirm step asks; once a plan is out, update asks as it always did.
   const during = status0.stage !== "done" && !planned(db);
@@ -534,7 +542,7 @@ async function updateOnce(deps: UpdateDeps, b: Record<string, unknown>, by: stri
   const r = await readJson(deps.model, { tier: "best", task, purpose: "update: read the new lines", system: readSystem(), schema: READ_SCHEMA,
     user: JSON.stringify({ today, weekday: weekdayLong(today), after_setup: after, household: household ?? {}, saved: savedState(db),
       open: status0.missing.map((m) => ({ id: m.id, ask: m.ask ?? m.what })), waiting: after ? held.map((x) => ({ id: x.id, ask: x.ask, lines: x.lines })) : [],
-      recent: recentOf(st.chat ?? []), new: newLines,
+      recent: recentOf(st.chat ?? []), new: newLines, ...(pending ? { plan_sent: planSent(db, pending) } : {}),
       ...(after ? { planned: listSlotDays(db, { from: today, to: addDays(today, 13) }).filter((d) => d.dishes.length || d.skip).map((d) => ({ date: d.date, day: weekdayLong(d.date!), meal: d.slot,
         ...(d.skip ? { skip: d.skip } : mealForRead(d)) })) } : {}) }) }, deps.readMs ?? READ_MS);
   if (!r.ok) return notRead(`read: ${r.code}`);
@@ -565,6 +573,9 @@ async function updateOnce(deps: UpdateDeps, b: Record<string, unknown>, by: stri
     }
   }
   const release = [...family.filter((_, n) => !holdN.has(n)), ...released];
+  // The family reacting to the setup plan (an OK, or what to change on its days) confirms it; anything else does not.
+  const reply = isObject(j.plan_reply) ? j.plan_reply : null;
+  if (pending && reply && (reply.reply === "ok" || reply.reply === "changes") && quoted(str(reply.quote), family)) markConfirmed(db, str(reply.quote));
   const heldNow = () => ({ add: held.filter((x) => !(st.held ?? []).includes(x)), drop: (st.held ?? []).filter((x) => !held.includes(x)).map((x) => x.id) });
   const toChat = [...fresh.filter((l) => l.q), ...family];
   const only = (k: string) => quotedItems(j[k], release, k);
@@ -666,6 +677,12 @@ async function updateOnce(deps: UpdateDeps, b: Record<string, unknown>, by: stri
   savePass(db, h.id, { read: fresh, chat: toChat, consumed: fresh, held: heldNow(), gaps: answer.gaps, musts: { add: saving.mustsOpen, resolved: (m) => resolvedMust(db, m) },
     answered }, by);
   return answer;
+}
+
+/** The setup plan as the read sees it: its days and each meal's dishes as saved now. */
+function planSent(db: Db, r: SetupRange): { days: string; meals: { date: string; day: string; meal: string; dishes?: string[]; skip?: string }[] } {
+  return { days: `${r.from} to ${r.to}`, meals: listSlotDays(db, { from: r.from, to: r.to }).filter((d) => d.dishes.length || d.skip)
+    .map((d) => ({ date: d.date!, day: weekdayLong(d.date!), meal: d.slot, ...(d.skip ? { skip: d.skip } : { dishes: d.dishes.map((x) => x.dish) }) })) };
 }
 
 /** The planned days that differ from what is expected of them, with why: a visitor of a saved stay at none of that day's home
@@ -1139,6 +1156,9 @@ async function feedbackOnce(deps: UpdateDeps, b: Record<string, unknown>, by: st
   if (!r.ok) return { ok: true, not_read_yet: true, say: FEEDBACK_NOT_READ_SAY, saved: [], gaps: [], confirm: [], changed: [] };
   // Every change they asked for is acted on (owner, 28 Nov: one message can hold several).
   const items = isObject(r.json) && Array.isArray(r.json.items) ? r.json.items.filter(isObject).map((x) => placedAsSaid(x, meals, today, words)) : [];
+  // Feedback on the setup plan's days confirms it (setupRanges.ts); words about nothing planned go to the update read below.
+  const pendingPlan = pendingRange(deps.db, today);
+  if (pendingPlan && onRangeDays(pendingPlan, items.flatMap((x) => [str(x.date), str(x.from_date)].filter((d) => DATE.test(d))))) markConfirmed(deps.db, words);
   const post = async (path: string, body: unknown) => {
     const res = await deps.hono.request(path, { method: "POST", headers: { "Content-Type": "application/json", ...headers }, body: JSON.stringify(body) });
     return { ok: res.ok, body: await res.json().catch(() => null) as any };
@@ -1464,6 +1484,9 @@ export function mountUpdateRoutes(hono: Hono<any>, deps: Omit<UpdateDeps, "hono"
   write("/api/setup/feedback", async (b, by, c) => ({ body: sent(await runFeedback(d, b, by, forwarded(c))) }));
   // plan { from?, days? }: the first plan of the setup, 3 days from tomorrow (today when the day has barely begun) unless said.
   write("/api/setup/plan", async (b, _by, c) => {
+    // The setup's plan step while a plan is not confirmed: that plan again with the ask, whatever days were asked for.
+    const today = todayStr(d.now()), pending = settingUp(d.db, today) ? pendingRange(d.db, today) : null;
+    if (pending) return { body: pendingAnswer(d.db, pending) };
     const from = b.from === undefined ? firstPlanFrom(todayStr(d.now()), d.now()) : str(b.from);
     const days = b.days === undefined ? FIRST_PLAN_DAYS : b.days;
     const res = await hono.request("/api/plan", { method: "POST", headers: { "Content-Type": "application/json", ...forwarded(c) }, body: JSON.stringify({ from, days }) });

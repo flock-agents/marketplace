@@ -10,7 +10,8 @@ import { linesOf, type LoggedRead } from "./replay.fixture";
 import { mealKey, registerChecks, runReplay, type Replay } from "./zReplayR16.fixture";
 import READS from "./zReplayR16ShivaB.reads.fixture.json";
 
-const reads = READS as LoggedRead[];
+/** The read now says whether a line replies to the plan just sent: "rest looks fine" does (the model's judgement, given here). */
+const reads = (READS as LoggedRead[]).map((r, i) => (i === 5 ? { ...r, answer: { ...r.answer, plan_reply: { reply: "ok", quote: "rest looks fine, the usual stuff we do" } } } : r));
 const HOUSEHOLD = { "household.people": [{ name: "Shiva", relation: "self", group: "adult" }, { name: "Ankita", relation: "wife", group: "adult" },
   { name: "Agastya", relation: "son", group: "child", age: 6 }, { name: "Gowri Shankar", relation: "father", age: 63, group: "elder", nicknames: [{ name: "Appa", by: "Shiva" }] }],
   "household.speaker": "Shiva" };

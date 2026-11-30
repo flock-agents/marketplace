@@ -1,7 +1,8 @@
 // make_plan from a date (`{ from, days, keep_edited? }`): some days planned, not a whole week. The plan is made week by week
 // with the plan's own steps (makePlan `range`), each week only on the range's days (across a week's end when the range runs
 // past Sunday), and said as one message. The setup's first plans are such calls: 3 days from today, then the next 4; while
-// setting up (settingUp) each is said short enough for one WhatsApp message, and the how-to waits for setup's end.
+// setting up (settingUp) each is said short enough for one WhatsApp message, and the how-to waits for setup's end; each is kept
+// (setupRanges.ts) and the next days are planned only once the family confirmed the one before.
 import type { Hono } from "hono";
 import { slot_days } from "./db/schema";
 import { PLAN_DAYS_MAX, SETUP_PLAN_DAYS } from "./db/constants";
@@ -14,9 +15,11 @@ import { makePlan, OP_BUDGET_MS, type MakePlanDeps } from "./makePlan";
 import { platformPeers } from "./planDays";
 import { SEND_TO_LINE } from "./recipients";
 import type { MealGap } from "./score/flags";
+import { pendingAnswer, pendingRange, recordRange, type PendingAnswer } from "./setupRanges";
 
 export type RangeResult =
   | { ok: true; from: string; to: string; message: string; send_to: string[]; intro?: string; instructions: string; unmet?: string[]; asked?: string[]; no_ingredients?: string[]; gaps?: MealGap[] }
+  | PendingAnswer
   | { ok: false; reason: string; say: string; ask?: string; planned_through?: string };
 
 export type RangeDeps = Omit<MakePlanDeps, "weekStart" | "range"> & { from: string; days: number };
@@ -47,6 +50,10 @@ export async function planRange(deps: RangeDeps): Promise<RangeResult> {
   const from = deps.from < deps.today ? deps.today : deps.from;
   // The setup's plans are said short, one WhatsApp message each, and hold the how-to for setup's end (rerun b, 27 Nov).
   const setup = settingUp(deps.db, deps.today);
+  // While setting up, the next days wait for the family to confirm the plan before them (manual test 30 Nov): a request that
+  // goes past it answers that plan again. Its own days may be planned again (a re-plan of them is no step forward).
+  const pending = setup ? pendingRange(deps.db, deps.today) : null;
+  if (pending && to > pending.to) return pendingAnswer(deps.db, pending);
   const weeks = weekChunks(from, to);
   const budgetMs = Math.floor((deps.budgetMs ?? OP_BUDGET_MS) / weeks.length);
   const texts: PlanText[] = [], unmet: string[] = [], asked: string[] = [], none: string[] = [], gaps: MealGap[] = [];
@@ -61,6 +68,7 @@ export async function planRange(deps: RangeDeps): Promise<RangeResult> {
     unmet.push(...(r.unmet ?? [])); asked.push(...(r.asked ?? [])); none.push(...(r.no_ingredients ?? [])); gaps.push(...(r.gaps ?? []));
   }
   const text = joinPlanTexts(texts, rangeTitle(from, to));
+  if (setup) recordRange(deps.db, { from, to, text, send_to: sendTo });
   return { ok: true, from, to, message: setup ? setupPlanMessage(text) : planMessage(text), send_to: sendTo, ...(intro ? { intro } : {}),
     instructions: `${weekSendText(!!intro)} ${SEND_TO_LINE}`,
     ...(unmet.length ? { unmet: uniq(unmet) } : {}), ...(asked.length ? { asked: uniq(asked) } : {}), ...(none.length ? { no_ingredients: none } : {}), ...(gaps.length ? { gaps } : {}) };

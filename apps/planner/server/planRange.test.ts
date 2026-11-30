@@ -3,6 +3,7 @@
 import { describe, it, expect } from "bun:test";
 import { boot } from "./testkit";
 import { weekChunks } from "./planRange";
+import { markConfirmed } from "./setupRanges";
 import { joinPlanTexts, rangeTitle, SETUP_SWAP_LINE } from "./messages";
 import { commit, listSlotDays } from "./slotStore";
 import { fixtureWrite } from "./route/savePoint";
@@ -67,6 +68,7 @@ describe("make_plan from a date", () => {
     await k.op("make_plan", { from: SAT, days: 3 });
     const shown = (from: string, to: string) => listSlotDays(k.kit.db, { from, to }).map((d) => `${d.date}|${d.slot}|${d.dishes.map((x) => x.dish).join(",")}`);
     const before = shown(SAT, MON);
+    markConfirmed(k.kit.db, "looks good");
     const r = await k.op("make_plan", { from: "2026-12-01", days: 4 });
     expect(r.ok).toBe(true);
     expect(dates(k)).toEqual([SAT, SUN, MON, "2026-12-01", "2026-12-02", "2026-12-03", "2026-12-04"]);
@@ -118,7 +120,9 @@ describe("the setup's plans", () => {
   it("fit one WhatsApp message: the days, the swap line, the Week page; the how-to held, not marked sent", async () => {
     const k = await household();
     await k.op("set_rule", { hard: false, what: "note", quote: "less oil" });
-    for (const r of [await k.op("make_plan", { from: SAT, days: 3 }), await k.op("make_plan", { from: "2026-12-01", days: 4 })]) {
+    const first = await k.op("make_plan", { from: SAT, days: 3 });
+    markConfirmed(k.kit.db, "looks good");
+    for (const r of [first, await k.op("make_plan", { from: "2026-12-01", days: 4 })]) {
       expect(r.ok).toBe(true);
       expect(r.intro).toBeUndefined();
       expect(r.message).toContain("All week: Less oil.");

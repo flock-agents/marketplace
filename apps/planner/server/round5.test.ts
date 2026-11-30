@@ -2,6 +2,7 @@
 // answering the one read as the run's saved rows show it did (or as the prompt now asks), and what code enforces of it.
 import { describe, expect, it } from "bun:test";
 import { boot } from "./testkit";
+import { markConfirmed } from "./setupRanges";
 import { listRules, listSlotDays } from "./slotStore";
 import { INSTEAD, packedOn, platesOf } from "./plates";
 import { catalogItem } from "./kinds";
@@ -110,6 +111,8 @@ describe("Z2: how often they have each breakfast holds across the week", () => {
     expect(readSystem()).toContain("frequency (every plate has one)");
     const k = await setup();
     expect((await k.op("plan", { from: "2026-11-30", days: 3 })).ok).toBe(true);
+    // The family confirms the first days (setupRanges.ts): the rest is planned then.
+    markConfirmed(k.kit.db, "looks good");
     expect((await k.op("plan", { from: "2026-12-03", days: 4 })).ok).toBe(true);
     const breakfasts = listSlotDays(k.kit.db, { from: "2026-11-30", to: "2026-12-06" }).filter((d) => d.slot === "Breakfast").map((d) => d.dishes.map((x) => x.dish).join(" "));
     expect(breakfasts.filter((b) => /sandwich/i.test(b)).length).toBeLessThanOrEqual(2);

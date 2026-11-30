@@ -1,7 +1,7 @@
 // What Flock's Butler reads each setup turn (agentInterface.setup.status; design 05 "Core and app boundary"): { done, focus,
 // act_now? }. `focus` is the whole instruction for this turn in plain text, written here: Flock adds it as it is and never
 // reads inside it. Built from the planner's own checklist (setupStatus.ts); pure, no model.
-import type { Gap, OpenAsk, SetupStatus, Step } from "./setupStatus";
+import type { Gap, OpenAsk, PendingPlan, SetupStatus, Step } from "./setupStatus";
 
 export type SetupFocus = { done: boolean; focus: string; act_now?: true };
 
@@ -63,13 +63,21 @@ function confirmPart(asks: OpenAsk[]): string {
   ].join("\n");
 }
 
+/** The plan's feedback turn: a plan they may not have seen is sent again first; one seen is asked about. The next days are
+ *  planned only once they confirm it (setupRanges.ts). */
+function feedbackPart(pending: PendingPlan | undefined): string {
+  const next = "Send what they say (an OK or what to swap) to planner_feedback { words, who } and send its message as it is; then planner_status in this same turn and do what its focus says.";
+  if (pending && !pending.shown) return `The plan may not have reached them yet. Call planner_plan {} now: it answers that plan again with a short ask; ${SEND_PLAN}. Plan nothing further until they answer.\n${next}`;
+  return `The plan is with them. Ask one short question about it (does it work, what to swap). ${next} Plan nothing further until they answer.`;
+}
+
 /** This turn's instruction for a step. */
 function stepPart(step: Step | undefined, s: SetupStatus): string {
   switch (step?.do) {
     case "ask": return [askPart(s.gaps, step.ask), HOW_TO_ASK, AFTER_REPLY].join("\n\n");
     case "confirm": return [confirmPart(step.asks), HOW_TO_ASK].join("\n\n");
     case "first_plan": return `Everything the first plan needs is known. Call planner_plan {} now, in this turn, without asking first, and ${SEND_PLAN}.`;
-    case "ask_feedback": return `The first plan is with them. Ask one short question about it (what to swap, what they would like more of). Send what they say to planner_feedback { words, who } and send its message as it is.\n\n${HOW_TO_ASK}`;
+    case "ask_feedback": return [feedbackPart(step.pending), HOW_TO_ASK].join("\n\n");
     case "plan_rest": return `Plan the rest of the week now: planner_plan { from: "${step.from}", days: ${step.days} }, and ${SEND_PLAN}.`;
     case "grocery_apps": return [
       "Ask which apps they order groceries on (Zepto, Blinkit, Instamart, BigBasket or Amazon). Naming them only saves them: pass the reply to planner_update { chat }, and start no sign-in from it.",

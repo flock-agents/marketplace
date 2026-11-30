@@ -126,3 +126,16 @@ export function closeAsks(db: Db, keys: string[], at: string = new Date().toISOS
   const ks = new Set(keys);
   patchAsks(db, (now) => now.map((a) => (ks.has(a.key) && !a.closed_at ? { ...a, closed_at: at } : a)));
 }
+
+// ── The plate questions (score/plates.ts plateIdOf): each meal's plate of a kind asked once, by the setup or by a plan ──
+
+/** A plate question handed out now, kept closed by its plate id: never handed out as a confirm, never asked again. */
+export function recordPlateAsked(db: Db, ids: string[], text: string, at: string = new Date().toISOString()): void {
+  const fresh = [...new Set(ids)].filter((id) => !asksOf(db).some((a) => a.key === id));
+  if (!fresh.length) return;
+  patchAsks(db, (now) => [...now, ...fresh.map((key) => ({ key, text, kind: "plate" as const, asked_at: at, closed_at: at }))]);
+}
+/** The plate ids asked before `before` (all when not given). */
+export function platesAsked(db: Db, before?: string): Set<string> {
+  return new Set(asksOf(db).filter((a) => a.kind === "plate" && a.key.startsWith("plate:") && !!a.asked_at && (!before || a.asked_at < before)).map((a) => a.key));
+}

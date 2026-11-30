@@ -76,7 +76,10 @@ export type PlateSeen = { meal: Meal; dishes: { name: string; kind: string | nul
 const PLATE_GAP = "plate:";
 /** A question's id, its meal and its one dish's kind ("plate:dinner|Pasta"): answered or skipped, that one is never asked again
  *  (set_answered). */
-const idOf = (s: PlateSeen) => `${PLATE_GAP}${s.meal}|${s.dishes[0].kind ?? ""}`;
+const idOf = (s: PlateSeen) => plateIdOf(s.meal, s.dishes[0].kind ?? "");
+/** The id of the question about a meal's plate of a kind ("plate:dinner|Pasta"): the one key it is asked once by, whoever asks
+ *  it (the setup's question, or a plan's about what goes with it). */
+export const plateIdOf = (meal: Meal, kind: string): string => `${PLATE_GAP}${meal}|${kind}`;
 /** The meals where one whole dish may or may not be all of it (a breakfast of poha is). */
 const ASKED_AT: readonly Meal[] = ["lunch", "dinner"];
 

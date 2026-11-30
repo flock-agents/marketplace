@@ -56,11 +56,12 @@ import { askAtoms, atomItems } from "./score/atoms";
 import { visitsOf as sessionsOf, waysOfSlot } from "./score/views";
 import { checkedVisit, saveVisits, VISIT_SCHEMA, VISIT_SYSTEM, type VisitEstimate } from "./visitTime";
 import { mealCategory } from "./score/window";
+import { plateIdOf } from "./score/plates";
 import { DEFAULT_PROFILE, FLEX_MIN, PERSON_MIN, type Situation } from "./score/profile";
 import { goalKinds, keepsGoal } from "./score/factors";
 import { foodOf } from "./score/views";
 import type { MealScore } from "./score/types";
-import { keptToMeals, mealAside, standingLines } from "./notes";
+import { datedInRange, keptToMeals, mealAside, standingLines } from "./notes";
 import { ruleImpact } from "./ruleImpact";
 import { pruneHistory, savePlan, SaveRefused } from "./route/savePoint";
 import { keyOf, refOf, scopeOf, type Scope } from "./route/scope";
@@ -68,7 +69,7 @@ import { recordSituations } from "./score/profileStore";
 import { checkedHabit, DISH_FREQ_SCHEMA, DISH_FREQ_SYSTEM, habitKey, HABITS_SCHEMA, HABITS_SYSTEM, listDishFrequencies, listHabits, placeHabit, withJudgedFrequency, saveDishFrequencies, saveHabits, type DishFrequency, type Habit } from "./habits";
 import { BLOCKS_SCHEMA, BLOCKS_SYSTEM, checkedWork, listDishWork, saveDishWork, type DishWork } from "./blocks";
 import { scoreLines, scorePlan } from "./score/scorePlan";
-import { askKey as openAskKey, asksOf, closeAsks, markAsked, recordAsks } from "./updateState";
+import { askKey as openAskKey, asksOf, closeAsks, markAsked, platesAsked, recordAsks, recordPlateAsked } from "./updateState";
 import { catalogIngredients, catalogItem, catalogKind, checkMealShape, isLinkedPart, matchDish, singleWord, suggestable } from "./kinds";
 import { isAllergyRule } from "./allergy";
 import { plainPlate, templatesFromDishes } from "./migrateMeaning";
@@ -1280,7 +1281,14 @@ async function planInScope(deps: MakePlanDeps & { log: (line: string) => void },
   // A meal no template made work is asked about too, the first one (the rest are the answer's gaps), each question once (A10:
   // "Shall I keep Thursday's tiffin simpler?" again after they said keep it simple).
   const askedBefore = new Set(asksOf(db).filter((a) => a.asked_at).map((a) => a.text));
-  const flagged = gaps.filter((g) => !askedBefore.has(g.ask)).slice(0, 1).map((g) => g.ask);
+  // A meal's plate asked about before, by the setup or a plan (score/plates.ts plateIdOf: its meal and a kind on it), is not
+  // asked again (manual test 30 Nov: "is pasta the whole dinner?", then "what do you have with the pasta?"): their answer is
+  // the plate, said as it is.
+  const platesBefore = platesAsked(db);
+  const plateIdsAt = (i: number): string[] => (asking[i]?.score.gates.some((g) => !g.ok && g.gate === "full_plate") ? plateIdsOf(asking[i].day, slots, library) : []);
+  const plateAskedBefore = new Set(gaps.filter((_, i) => plateIdsAt(i).some((id) => platesBefore.has(id))).map((g) => g.id));
+  for (const g of gaps.filter((x) => plateAskedBefore.has(x.id))) ruleImpact({ stage: "plan", rule: "makePlan.plateAskedOnce", quote: g.ask, before: g.ask, after: "their answer stands", effect: "dropped" });
+  const flagged = gaps.filter((g) => !askedBefore.has(g.ask) && !plateAskedBefore.has(g.id)).slice(0, 1).map((g) => g.ask);
   for (const g of gaps.slice(0, 1).filter((x) => askedBefore.has(x.ask))) ruleImpact({ stage: "plan", rule: "makePlan.askedOnce", quote: g.ask, before: g.ask, after: null, effect: "dropped" });
   const question = only ? planQuestion({ short: [], checks, events: [], flagged }) : planQuestion({ short: [...leftOut.filter((n) => slots.find((s) => same(s.name, n))?.kind !== "addon")
     .map((n) => ({ meal: slots.find((s) => same(s.name, n))?.kind === "main" ? n.toLowerCase() : n, added: false })), ...added.map((n) => ({ meal: n.toLowerCase(), added: true }))],
@@ -1307,7 +1315,7 @@ async function planInScope(deps: MakePlanDeps & { log: (line: string) => void },
   /** The meals the reply names: a change's every meal it planned and those gone; the week's message, every planned date. */
   const said = only ? new Set([...putKeys, ...goneMeals.map(keyOf)]) : scope.meals;
   const belowBar = new Set([...finalScores].filter(([, m]) => m.scores.ease < m.easeBar || m.gates.some((g) => !g.ok && isHardGate(g))).map(([k]) => k));
-  const explained = new Set([...askedNow, ...easeNotes.keys(), ...saidNext.map((p) => slotDayKey(p.day.date, p.day.slot))]);
+  const explained = new Set([...askedNow, ...easeNotes.keys(), ...saidNext.map((p) => slotDayKey(p.day.date, p.day.slot)), ...[...plateAskedBefore].map((id) => id.replace(/^meal:/, ""))]);
   const saving = commit(db, deps.emit, (tx, ch) => {
     const by = "app";
     const back = new Map<string, number>();   // slot|key → placements taken back
@@ -1360,6 +1368,7 @@ async function planInScope(deps: MakePlanDeps & { log: (line: string) => void },
 
   // Kept as asked and closed at once: the plan asks it, so the setup never hands it out as a confirm.
   for (const g of gaps.filter((x) => inQuestion(x.ask))) { recordAsks(db, [{ key: openAskKey("plate", g.id), text: g.ask, kind: "plate" }]); markAsked(db, [openAskKey("plate", g.id)]); closeAsks(db, [openAskKey("plate", g.id)]); }
+  gaps.forEach((g, i) => { if (inQuestion(g.ask)) recordPlateAsked(db, plateIdsAt(i), g.ask); });
   // The situations asked about now: kept on the household's profile, never asked again; their answer is learned there.
   const easeAskedNow = easeAsked.filter((x) => inQuestion(x.text));
   recordSituations(db, deps.emit, easeAskedNow.map((x) => x.sit), "app");
@@ -1420,7 +1429,10 @@ async function planInScope(deps: MakePlanDeps & { log: (line: string) => void },
     dishes: x.dishes.map((y) => ({ name: y.name, not_for: [] as string[], note: y.note, for_people: [] as string[] })) }));
   const onItems = rules.filter((r) => countedItems(r).length > 0);
   const offPlanIds = new Set(listRules(db).filter(offPlan).map((r) => r.id));
-  const standing = standingLines(rules.filter((r) => !onItems.includes(r) && !offPlanIds.has(r.id)), named.map((p) => p.name), onItems.filter((r) => !offPlanIds.has(r.id)));
+  // A note of an occasion or of dates is said only when they fall in the planned days (manual test 30 Nov: two festival fasts
+  // printed under a week neither is in).
+  const shownNow = (r: Rule) => !offPlanIds.has(r.id) && datedInRange(r, from, lastDay);
+  const standing = standingLines(rules.filter((r) => !onItems.includes(r) && shownNow(r)), named.map((p) => p.name), onItems.filter(shownNow));
   const text: PlanText = {
     days: weekDates(weekStart).filter((d) => d >= from && d <= lastDay).map((date) => ({ date, label: weekdayLong(date), meals: days.filter((d) => d.date === date && !d.fixed && !emptyAddon(d) && !homeMealOf(d, date)).flatMap((d) => [{
       slot: d.slot, skip: d.skip, note: mealNoteOf(d), aside: aside(d), off: notesOf(d).off, specials: specialsOf(d),
@@ -1433,6 +1445,14 @@ async function planInScope(deps: MakePlanDeps & { log: (line: string) => void },
   return done({ ok: true, week_start: weekStart, message: planMessage(text), send_to: sendTo(db, fresh ?? deps.household), ...(deps.range ? { text } : {}),
     ...(closed.intro ? { intro: closed.intro } : {}), instructions: `${closed.instructions} ${SEND_TO_LINE}`,
     ...(unmet.length ? { unmet: uniq(unmet) } : {}), ...(asked.length ? { asked } : {}), ...(noIngredients.length ? { no_ingredients: noIngredients } : {}), ...(gaps.length ? { gaps } : {}) });
+}
+
+/** The plate questions a meal's dishes are about (score/plates.ts plateIdOf: its meal and each kind on it). */
+export function plateIdsOf(d: Pick<PlanDay, "slot" | "dishes">, slots: Slot[], library: LibraryDish[]): string[] {
+  const slot = slots.find((x) => same(x.name, d.slot));
+  if (!slot) return [];
+  return uniq(d.dishes.map((n) => library.find((x) => x.key === dishKey(n) && same(x.slot, d.slot))?.kind ?? matchDish(n)?.kind ?? null)
+    .filter((k): k is string => !!k).map((k) => plateIdOf(mealCategory(slot, slots), k)));
 }
 
 /** The meals whose saved state a run changed (dishes, who each is for or not, eaten out), by date|slot key: added, changed or

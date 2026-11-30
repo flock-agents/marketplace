@@ -2,6 +2,7 @@
 // households.
 import { describe, expect, it } from "bun:test";
 import { boot } from "./testkit";
+import { markConfirmed } from "./setupRanges";
 import { commit, listRules, listSlotDays, upsertSlot } from "./slotStore";
 import { fixtureWrite } from "./route/savePoint";
 const { saveSlotDay } = fixtureWrite;
@@ -54,7 +55,8 @@ describe("an exception holds at its own meal, day and people only", () => {
   it("every Monday breakfast she is away: only her, only Monday breakfasts, every week", async () => {
     const k = await home();
     add(k, [{ kind: "away", days: ["Mon"], meals: ["Breakfast"], who: ["Nisha"], quote: "Nisha leaves early on Mondays" }]);
-    for (const from of ["2026-11-30", "2026-12-07"]) await k.op("make_plan", { from, days: 7 });
+    // Each week confirmed by the family before the next is planned (setupRanges.ts).
+    for (const from of ["2026-11-30", "2026-12-07"]) { await k.op("make_plan", { from, days: 7 }); markConfirmed(k.kit.db, "looks good"); }
     const days = listSlotDays(k.kit.db, { from: "2026-11-30", to: "2026-12-13" });
     for (const mon of ["2026-11-30", "2026-12-07"]) { expect(at(days, mon, "Breakfast")!.people).toEqual(["Arun", "Tara"]); expect(at(days, mon, "Dinner")!.people).toContain("Nisha"); }
     expect(at(days, "2026-12-01", "Breakfast")!.people).toContain("Nisha");

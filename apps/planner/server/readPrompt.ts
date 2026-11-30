@@ -52,6 +52,7 @@ export const READ_SCHEMA = obj({
   hold: list({ n: NUM, why: { type: "string", enum: ["must", "unclear"] }, ask: STR }, ["n", "why", "ask"]),
   released: list({ id: STR, answer: { type: "string", enum: ["yes", "no", "temporary", "permanent"] }, from: STR, to: STR, quote: STR }, ["id", "answer", "quote"]),
   asks: list({ kind: { type: "string", enum: ["who", "box", "word", "plate", "fast", "allergy", "health", "visit", "fallback"] }, about: STR, text: STR }, ["kind", "about", "text"]),
+  plan_reply: obj({ reply: { type: "string", enum: ["ok", "changes"] }, quote: STR }, ["reply", "quote"]),
 });
 
 /** The catalog as the read sees it: one line per kind, its meals and its sub-kinds. */
@@ -139,6 +140,8 @@ const AFTER = `After setup (after_setup true) only:
 - hold: only a new line that is not clear whether it holds for a while or for good ({ n, why "unclear", ask: one short question about what is unclear, never repeating what they said back }), or a must (an allergy, a strict diet, a health need) said so unclearly that you cannot write it ({ n, why "must", ask }). A must said plainly is written, never asked back. Write no change from a held line. Never hold a line for a question that waiting or recent shows was asked already.
 - waiting: questions asked about lines held before, with their lines. released: each one a new line answers ({ id, answer yes | no | temporary | permanent, from, to as YYYY-MM-DD for temporary when said, quote: the words that answer }). For yes, permanent or temporary, write the waiting lines' changes now, quoting the waiting lines (temporary: the rule's from and until).
 - A complaint about the plan itself ("you planned rajma twice", "friday is when they arrive, so no eggs means no egg upma either") is no new rule of the household: leave it out (the feedback read handles the plan).
+
+The plan sent to them (plan_sent, when given: its days and meals): plan_reply only when the new lines react to that plan: reply ok (they take it as it is, in any words), or changes (they want something on its days or dishes changed, or say how it is for them); quote: their words. A new line about something else (an answer to a question, a fact about the household) is no reply to the plan: leave plan_reply out.
 
 Open questions of the setup (open: id and question): answered: each one the new lines answer, with the words that answer it, also when there is nothing else to write ("the cook handles everything").`;
 

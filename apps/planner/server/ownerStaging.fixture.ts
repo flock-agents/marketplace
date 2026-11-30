@@ -69,7 +69,8 @@ export function stagingModel(turn: () => number) {
   return async (req: ModelRequest): Promise<ModelResult> => {
     const p = req.purpose ?? "", user = (() => { try { return JSON.parse(req.user); } catch { return {}; } })();
     const n = turn();
-    if (p === "update: read the new lines") return ok(READ[n] ?? {});
+    // The feedback on the first plan replies to it (the read's judgement, given here): the next days are planned then.
+    if (p === "update: read the new lines") return ok({ ...(READ[n] ?? {}), ...(n === 5 && user.plan_sent ? { plan_reply: { reply: "changes", quote: S_REPLIES[4][1] } } : {}) });
     if (p.includes("plan feedback")) return ok({ items: [{ kind: "preference", words: user.said }] });
     if (p.includes("carefully")) return ok({ dishes: (user.dishes ?? []).map((d: string) => ({ dish: d, has: [] })) });
     if (p.includes("contain")) return ok(Object.fromEntries((user.dishes ?? []).map((d: string) => [d, Object.fromEntries((user.tags ?? []).map((t: string) => [t, /omelet|egg/i.test(d) && t === "egg"]))])));

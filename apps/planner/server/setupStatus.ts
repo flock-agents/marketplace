@@ -13,8 +13,8 @@
 //   once the first plan exists, a gap after the blocking ones, never blocking; each meal's is asked until the family's words
 //   settle it or it is answered or skipped once.
 //   Stage: asking until every blocking question is answered; first_task until today is planned; feedback until the
-//   SETUP_PLAN_DAYS from the first plan's start are planned, a round of feedback was saved and the grocery apps were asked;
-//   then done.
+//   SETUP_PLAN_DAYS from the first plan's start are planned, each setup plan confirmed by the family (setupRanges.ts: feedback
+//   on its days or an OK; the next days are planned only after it) and the grocery apps were asked; then done.
 //
 //   The order (spec 2026-11-29 "The flow"): the blocking questions are the four rounds (setupQuestions.ts ROUNDS), one topic
 //   each and one round at a time: cooking, who eats where, breakfast and lunch, dinner. Then the confirms (the open asks the
@@ -36,10 +36,11 @@ import { commit, listLibrary, listRules, listSlotDays, listSlots, type Slot } fr
 import { describedPlates, isPlateGapId, plannedPlates, plateGap } from "./score/plates";
 import { getScoreProfile } from "./score/profileStore";
 import { HOUSE, listCooks, listProfiles, type DietProfile } from "./profiles";
-import { askKey, asksOf, markAsked, patchUpdateState, recordAsks, updateState, type AskKind, type OpenAsk, type UpdateState } from "./updateState";
+import { askKey, asksOf, markAsked, patchUpdateState, platesAsked, recordAsks, recordPlateAsked, updateState, type AskKind, type OpenAsk, type UpdateState } from "./updateState";
 import { getRoles, hasRoles, rolesSaid, type HouseRoles } from "./roles";
 import { setupFocus } from "./setupFocus";
 import { ruleImpact } from "./ruleImpact";
+import { pendingRange, rangesConfirmed } from "./setupRanges";
 
 // ── The answer ──
 
@@ -61,12 +62,14 @@ export type Step =
   /** The confirms after the rounds: at most CONFIRM_MAX, with "anything special?" once, in one message. */
   | { do: "confirm"; asks: OpenAsk[] }
   | { do: "first_plan"; from: string; days: number }
-  | { do: "ask_feedback" }
+  /** `pending`: the setup plan not confirmed yet (setupRanges.ts), and whether the family has seen it. */
+  | { do: "ask_feedback"; pending?: PendingPlan }
   | { do: "plan_rest"; from: string; days: number }
   | { do: "grocery_apps" }
   /** The apps are named, none connected and connecting was never offered: offer it once. */
   | { do: "connect_apps"; apps: string[] }
   | { do: "done" };
+export type PendingPlan = { from: string; to: string; shown: boolean };
 export type SetupStatus = { ready: boolean; stage: Stage; known: string[]; missing: Missing[]; coverage: Coverage[]; gaps: Gap[]; first_task: string; step?: Step; next?: string };
 
 /** The first plan of the setup: this many days from today; then the rest of the first week. */
@@ -131,7 +134,10 @@ export type Snapshot = {
   /** Lines of what is saved, for `known`. */ saved: string[];
   apps: { named: string[]; connected: string[]; historyRead: boolean };
   /** Boxes and own meals of children (childDiffers). */ childOwn: string[];
-  planned: string[]; feedback: boolean;
+  planned: string[];
+  /** Said something about the plan: each setup plan confirmed (setupRanges.ts), else, with none kept, any change since the first. */
+  feedback: boolean;
+  /** The setup plan the family has not confirmed yet: the next days wait for it. */ pending?: PendingPlan | null;
   /** The open confirms the update kept (lane B's setup state `asks`); closed ones carry closed_at. */ asks: OpenAsk[];
   /** When setup was first done: it stays done. */ doneAt?: string | null;
   /** Now, as an ISO time: when an ask handed out is still fresh (tests give it; else the clock). */ now?: string;
@@ -356,7 +362,7 @@ function stepOf(s: Snapshot, stage: Stage, now: Missing[], confirms: OpenAsk[], 
   if (stage === "done") return { do: "done" };
   // During the setup's first week the update hands out no confirm: the status does.
   if (confirms.length) return { do: "confirm", asks: confirms };
-  if (!s.feedback) return { do: "ask_feedback" };
+  if (!s.feedback || s.pending) return { do: "ask_feedback", ...(s.pending ? { pending: s.pending } : {}) };
   const gap = unplanned(s, s.planned[0], SETUP_PLAN_DAYS);
   if (gap.length) return { do: "plan_rest", from: gap[0], days: daysBetween(gap[0], addDays(s.planned[0], SETUP_PLAN_DAYS - 1)) + 1 };
   if (!groceryAsked(s)) return { do: "grocery_apps" };
@@ -370,7 +376,8 @@ function nextOf(step: Step): string {
     case "ask": return `Ask ${step.ids.length > 1 ? "these" : "this"} now (the gaps): ${step.ids.join(", ")}${step.ids.length > 1 ? ", the ones of one topic as one question" : ""}. After each reply, send their words to update with the setup chat; answered with nothing to save: set_answered { ids }; they skip it: set_answered { ids, skipped: true }`;
     case "confirm": return `Ask ${step.asks.length > 1 ? "these" : "this"} in one message: ${step.asks.map((a) => a.text).join(" / ")}`;
     case "first_plan": return `Do the first task now, in this turn: plan (${step.days} days from tomorrow, ${step.from}); send its message as it is`;
-    case "ask_feedback": return "Ask one question about the plan; send what they say to feedback, and send its message as it is";
+    case "ask_feedback": return step.pending && !step.pending.shown ? "The plan may not have reached them: plan {} answers it again with a short ask; send its message as it is"
+      : "Ask one question about the plan; send what they say to feedback, and send its message as it is";
     case "plan_rest": return `Plan the rest of the week: make_plan { from: "${step.from}", days: ${step.days} }`;
     case "grocery_apps": return "Ask which grocery apps they use; naming them only saves them, then offer once to connect them";
     case "connect_apps": return `Offer once to connect ${andList(step.apps)}; on a yes connect it at once, then read its past orders (import_order_history)`;
@@ -489,6 +496,7 @@ export function readSnapshot(db: Db, household: unknown, at?: Date): Snapshot {
     ...(view.connected_apps.length ? [`Grocery apps connected: ${andList(view.connected_apps.map(appName))}`] : named.length ? [`Grocery app: ${appName(named[0])} (not connected yet)`] : []),
   ].map((l) => cut(l, 200));
   const dated = db.select({ date: slot_days.date, created_at: slot_days.created_at }).from(slot_days).where(isNotNull(slot_days.date)).all();
+  const today = todayStr(at ?? new Date()), pending = pendingRange(db, today);
   const planned = [...new Set(dated.map((r) => r.date!))].sort();
   const firstAt = dated.map((r) => r.created_at).filter((x): x is string => !!x).sort()[0] ?? null;
   const profiled = listProfiles(db).some((p) => p.diet || p.may?.length || p.never?.length || p.allergies?.length || p.health?.length || p.likes?.length || p.dislikes?.length);
@@ -503,15 +511,22 @@ export function readSnapshot(db: Db, household: unknown, at?: Date): Snapshot {
   ];
   const answered = list<string>(h.setup_answered), skipped = list<string>(h.setup_skipped);
   return { household: hh, facts, structured, mustsOpen: updateState(h).musts_open ?? [], undecided: undecidedPeople(db), roles, answered, skipped, heard, saved, apps: { named, connected: view.connected_apps, historyRead: Object.keys(view.history_synced).length > 0 },
-    childOwn, planned, feedback: feedbackSince(db, firstAt), asks: asksOf(db), plate: openPlate(db, slots, [...answered, ...skipped]),
+    childOwn, planned, feedback: rangesConfirmed(db, today) ?? feedbackSince(db, firstAt),
+    pending: pending ? { from: pending.from, to: pending.to, shown: !!pending.shown_at } : null, asks: asksOf(db), plate: openPlate(db, slots, [...answered, ...skipped, ...platesAsked(db, new Date(Date.parse(nowIso) - ASKED_FRESH_MS).toISOString())]),
     doneAt: flow.done_at ?? null, now: nowIso };
 }
 
 // ── The route ──
 
+/** A plate question among the gaps handed out: kept asked (each plate asked once, by the setup or a plan). */
+export function handOutPlate(db: Db, gaps: Gap[]): void {
+  for (const g of gaps.filter((x) => isPlateGapId(x.id))) recordPlateAsked(db, [g.id], g.ask);
+}
+
 /** Records what a focus hands out (only a focus does: the checklist and the update's own status never do). */
 function handOut(db: Db, s: SetupStatus): void {
   const step = s.step;
+  handOutPlate(db, s.gaps);
   if (step?.do === "confirm") {
     // "Anything special?" is kept as an ask of its own the first time it is handed out, so any reply closes it.
     const special = step.asks.find((a) => a.key === SPECIAL_KEY);
