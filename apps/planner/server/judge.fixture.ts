@@ -8,6 +8,9 @@ const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9 ]+/g, " ").replace
 type Cand = { dish: string; kind: string | null; yours: boolean; how_often?: string };
 type Meal = { id: string; date: string; weekday: string; people: { name: string }[]; not_for: Record<string, string[]> };
 type Input = { meal: string; plates: string[]; candidates: Cand[]; meals: Meal[]; week_so_far: Record<string, Record<string, string[]>>; last_week: string[]; new_allowed: number };
+/** The request as the planner sends it: every meal of the range's days at once (judge/mealChoice.ts ChoiceInput). */
+type RangeInput = { meals: { meal: string; plates: string[]; candidates: Cand[]; last_week: string[] }[];
+  days: (Meal & { meal: string; keep?: string[]; only_for?: string; was?: string[]; not_again?: string[]; fix?: string[] })[]; planned_around: Record<string, Record<string, string[]>>; new_allowed: number };
 
 /** A plate's parts and how often, read off its words ("Roti + Sabzi, usually ("..."), on Sat"). */
 function platesOf(xs: string[]): { parts: string[]; share: string; days: string[] }[] {
@@ -15,23 +18,64 @@ function platesOf(xs: string[]): { parts: string[]; share: string; days: string[
     return { parts: head.split(" + ").map(norm), share: /usually|daily/.test(tail) ? "usually" : /(\d)\/week/.exec(tail)?.[1] ?? (/sometimes|rarely/.test(tail) ? "sometimes" : "usually"),
       days: /on ([A-Z][a-z]{2}(?:, [A-Z][a-z]{2})*)/.exec(tail)?.[1].split(", ") ?? [] }; });
 }
-/** The candidates a part words can be: its dish by name, else those of its kind. */
+/** The candidates a part words can be: its dish by name, else those of its kind (the kind's own word first, then a dish named
+ *  with the word, then a kind spelt a little differently: "sabji" for Sabzi). */
 function forPart(part: string, cands: Cand[]): Cand[] {
   const byName = cands.filter((c) => norm(c.dish) === part);
   if (byName.length) return byName;
-  const words = part.split(" or ").flatMap((w) => w.split(" "));
-  return cands.filter((c) => !!c.kind && words.some((w) => w.length > 2 && norm(c.kind!).split(" ").some((k) => k === w || k + "s" === w || w.startsWith(k))));
+  const words = part.split(" or ").flatMap((w) => w.split(" ")).filter((w) => w.length > 2);
+  const kindWords = (c: Cand) => (c.kind ? norm(c.kind).split(" ") : []);
+  const exact = cands.filter((c) => words.some((w) => kindWords(c).some((k) => k === w || k + "s" === w)));
+  if (exact.length) { const one = exact.filter((c) => kindWords(c).length === 1); return one.length ? one : exact; }
+  const named = cands.filter((c) => words.some((w) => norm(c.dish).split(" ").includes(w)));
+  if (named.length) return named;
+  return cands.filter((c) => words.some((w) => kindWords(c).some((k) => w.startsWith(k) || (k.length > 3 && w.slice(0, 3) === k.slice(0, 3)))));
 }
 /** How many a week the family's words give a dish ("about 2 a week"), if any. */
 const perWeek = (c: Cand) => Number(/about (\d+) a week/.exec(c.how_often ?? "")?.[1] ?? 0);
 
+/** The range's meals chosen meal by meal (breakfasts, then lunches...), each seeing the days chosen before it; a meal with
+ *  `keep` keeps those dishes and takes the rest of its plate. */
+export function fakeChooseRange(u: RangeInput): { meals: { id: string; dishes: string[]; why: string }[] } {
+  const around: Record<string, Record<string, string[]>> = JSON.parse(JSON.stringify(u.planned_around ?? {}));
+  let left = u.new_allowed;
+  const out: { id: string; dishes: string[]; why: string }[] = [];
+  for (const info of u.meals) {
+    const days = u.days.filter((d) => d.meal === info.meal);
+    if (!days.length) continue;
+    const r = fakeChoose({ meal: info.meal, plates: info.plates, candidates: info.candidates, meals: days, week_so_far: around, last_week: info.last_week, new_allowed: left });
+    for (const m of r.meals) {
+      const day = days.find((d) => d.id === m.id)!;
+      const kindOf = (n: string) => info.candidates.find((c) => c.dish === n)?.kind ?? null;
+      // A meal planned again by a change keeps what it had when all of it is still there to choose and nothing of it is kept off
+      // (test data: a careful reader keeps a meal the change does not touch).
+      const was = day.was ?? [];
+      const wasFits = !day.fix && was.length > 0 && was.every((n) => info.candidates.some((c) => c.dish === n) && !(day.not_again ?? []).includes(n) && !(day.not_for[n]?.length));
+      const keep = wasFits ? was : day.keep ?? [];
+      const dishes = keep.length ? [...keep, ...m.dishes.filter((n) => !keep.includes(n) && !keep.some((k) => !!kindOf(k) && kindOf(k) === kindOf(n)))] : m.dishes;
+      left -= dishes.filter((n) => info.candidates.some((c) => c.dish === n && !c.yours)).length;
+      (around[day.date] ??= {})[info.meal] = dishes;
+      out.push({ id: m.id, dishes, why: m.why });
+    }
+  }
+  return { meals: out };
+}
+
+/** A day's place in its week (Monday 0), so a day gets the same plate whichever request asks it. */
+const dayOf = (date: string) => (new Date(`${date}T00:00:00Z`).getUTCDay() + 6) % 7;
+const hash = (x: string) => [...x].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7);
+
 export function fakeChoose(u: Input): { meals: { id: string; dishes: string[]; why: string }[] } {
   const plates = platesOf(u.plates);
-  const used = new Map<string, number>();
-  const had: string[][] = [];
+  /** How many times a dish is on the week's other meals of this one (planned around, and chosen in this answer). */
+  const uses = new Map<string, number>();
+  for (const byMeal of Object.values(u.week_so_far ?? {})) for (const n of byMeal[u.meal] ?? []) uses.set(n, (uses.get(n) ?? 0) + 1);
   let newLeft = u.new_allowed;
-  const out = u.meals.map((m, i) => {
-    const today = Object.values(u.week_so_far[m.date] ?? {}).flat().map(norm);
+  const out = u.meals.map((m) => {
+    const i = dayOf(m.date);
+    // The day's meals before this one (test data: the usual order of a day), so a meal asked again alone sees what it saw first.
+    const at = (meal: string) => { const i0 = ["breakfast", "lunch", "dinner"].indexOf(meal.toLowerCase()); return i0 < 0 ? 1 : i0; };
+    const today = Object.entries(u.week_so_far[m.date] ?? {}).filter(([meal]) => at(meal) < at(u.meal)).flatMap(([, xs]) => xs).map(norm);
     const ok0 = (c: Cand) => (m.not_for[c.dish]?.length ?? 0) === 0;
     const onDay = plates.filter((p) => !p.days.length || p.days.includes(m.weekday.slice(0, 3)));
     const counted = onDay.filter((p) => /^\d$/.test(p.share));
@@ -42,19 +86,18 @@ export function fakeChoose(u: Input): { meals: { id: string; dishes: string[]; w
     for (const part of plate?.parts ?? []) {
       const opts = forPart(part, u.candidates).filter(ok0).filter((c) => !dishes.includes(c.dish) && !today.includes(norm(c.dish)) && (c.yours || newLeft > 0));
       if (!opts.length) continue;
-      const lastAt = (c: Cand) => had.map((xs, j) => (xs.includes(c.dish) ? j : -1)).reduce((a, b) => Math.max(a, b), -99);
-      const owed = (c: Cand) => perWeek(c) - (used.get(c.dish) ?? 0);
-      const pick = [...opts].sort((a, b) => owed(b) - owed(a) || lastAt(a) - lastAt(b) || Number(b.yours) - Number(a.yours))[0];
+      const owed = (c: Cand) => perWeek(c) - (uses.get(c.dish) ?? 0);
+      // (By the day and the dish alone after how often: a day asked again gets the same dish whatever else the request holds.)
+      const pick = [...opts].sort((a, b) => Number(owed(b) > 0) - Number(owed(a) > 0) || Number(b.yours) - Number(a.yours)
+        || hash(`${m.date}|${u.meal}|${a.dish}`) - hash(`${m.date}|${u.meal}|${b.dish}`))[0];
       dishes.push(pick.dish);
-      used.set(pick.dish, (used.get(pick.dish) ?? 0) + 1);
+      uses.set(pick.dish, (uses.get(pick.dish) ?? 0) + 1);
       if (!pick.yours) newLeft--;
     }
-    // Nothing of the plate allowed today (a stay's rule): the family's own dish least had lately that everyone may have.
+    // Nothing of the plate allowed today (a stay's rule): the family's own dish had least this week that everyone may have.
     if (!dishes.length) { const alt = u.candidates.filter((c) => c.yours && ok0(c) && !today.includes(norm(c.dish)));
-      const lastAt = (c: Cand) => had.map((xs, j) => (xs.includes(c.dish) ? j : -1)).reduce((a, b) => Math.max(a, b), -99);
-      const pick = [...alt].sort((a, b) => lastAt(a) - lastAt(b))[0];
-      if (pick) dishes.push(pick.dish); }
-    had.push(dishes);
+      const pick = [...alt].sort((a, b) => (uses.get(a.dish) ?? 0) - (uses.get(b.dish) ?? 0) || hash(`${m.date}|${a.dish}`) - hash(`${m.date}|${b.dish}`))[0];
+      if (pick) { dishes.push(pick.dish); uses.set(pick.dish, (uses.get(pick.dish) ?? 0) + 1); } }
     return { id: m.id, dishes, why: "their plate, rotated" };
   });
   return { meals: out };
@@ -76,7 +119,7 @@ export const fakeNotes = (u: { items: { id: string; line: string }[] }) => ({ it
 /** A model with the round-17 judgements answered by the fakes; everything else as `m` answers. */
 export const withJudges = (m: ModelCall): ModelCall => async (req: ModelRequest) => {
   const p = req.purpose ?? "", u = (() => { try { return JSON.parse(req.user); } catch { return {}; } })();
-  if (p === "meal plan: choose dishes") return ok(fakeChoose(u));
+  if (p === "meal plan: choose dishes") return ok(fakeChooseRange(u));
   if (p.startsWith("meal plan: score ")) return ok(fakeAtoms(p, u));
   if (p === "meal plan: notes to show") return ok(fakeNotes(u));
   return m(req);

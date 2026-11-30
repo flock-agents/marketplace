@@ -19,8 +19,9 @@ export const ATOM_FACTORS: Record<AtomKind, FactorId[]> = {
 const PERSON_KINDS: AtomKind[] = ["needs", "liked", "full_plate"];
 /** How many questions of one kind go in one request. */
 export const ATOMS_PER_CALL = 15;
-/** Requests in flight at once. */
-export const ATOM_CONCURRENCY = 8;
+/** Requests in flight at once: Flock's gateway takes 6 streams at once for the whole install, and the plan reads how dishes
+ *  are made and their ingredients beside the scores (exp.3: "too_many_streams" waits at 8). */
+export const ATOM_CONCURRENCY = 4;
 
 /** A question: its kind, its key (the kind and the exact inputs), and `at`: the meal, person and plate it is about, under which
  *  the latest answer is also kept (the saved plan re-scored reads the answer its plan was made with, whatever views beside it). */

@@ -5,6 +5,7 @@ import { catalogDishId, catalogKind } from "../kinds";
 import type { PlanDay } from "../planDays";
 import { placeOfDish, ruleBreaks, slotFacts, type Week } from "../planChecks";
 import { listLibrary, listRules, listSlots, slotHistory, type SlotDay } from "../slotStore";
+import { typesOf } from "../dishType";
 
 /** Who eats what at a meal: each person's plate (the dishes for everyone they are not off, and their own). */
 export const plateOf = (d: SlotDay, who: string) => d.dishes.filter((x) => (x.for_people.length ? x.for_people.includes(who) : d.people.includes(who) && !x.not_for.includes(who)));
@@ -60,4 +61,14 @@ export function offByRules(db: Db, d: Pick<SlotDay, "date" | "slot" | "people" |
   if (!listRules(db).some((r) => r.hard) || !d.people.length) return new Map();
   const w = weekFor(db, [day]), pd = w.days[0];
   return new Map(dishes.map((dish) => [dishKey(dish), d.people.filter((p) => ruleBreaks(w, { ...pd, people: [p] }, dish).length > 0)] as const).filter(([, ps]) => ps.length));
+}
+
+/** A dish type planned as a dish ("Sabzi", a food the model judged a kind of dish there: "Aloo" on a lunch's sabzi), in words:
+ *  never saved, whatever path planned it (exp.3: a fallback plate had a vegetable's name alone as its sabzi). A meal the family
+ *  set by hand is theirs as they named it (their "Papad"), never planned. */
+export function typesAsDishesOf(db: Db, days: SlotDay[]): string[] {
+  const live = days.filter((d) => d.dishes.length && !d.skip && !d.edited);
+  if (!live.length) return [];
+  const types = typesOf(listSlots(db, { all: true }), listLibrary(db));
+  return live.flatMap((d) => d.dishes.filter((x) => types.isType(x.dish)).map((x) => `${d.date} ${d.slot}: ${x.dish} is a kind of dish, not a dish`));
 }

@@ -11,11 +11,16 @@
 //   - one ingredient alone ("bread") is a food, never a dish to cook, unless the family keeps it as a dish of theirs (their
 //     library row: "dry fruits" in a box);
 //   - a kind's word with words the catalog does not know and no food of its own ("usual sabji", "rice dish") is only a hint
-//     (typeHint): the model decides (checkTypeHints), since a family's own "shepu sabzi" looks the same to the catalog.
+//     (typeHint): the model decides (checkTypeHints), since a family's own "shepu sabzi" looks the same to the catalog;
+//   - a saved name of foods alone that the catalog knows as no dish ("aloo", "beans" saved as a lunch's sabzi; "dry fruits" in
+//     a box) is a hint too: the model decides from the meal and the kind it was saved under (a kind of dish of that food, or
+//     a food eaten as it is);
+//   - a meal's plate words the model judged a kind ("aloo" on the lunch's sabzi) name a type there (typesOf).
 // The plan fills a type with a real dish (the family's own of that kind, else the catalog's); the 4.6 migration moves a saved
 // type row onto its meal's plates as their words (migrateTypeRows), so it is filled, never planned.
 import { CATALOG, catalogItem, catalogKind, bareDish, isKindPart, isItemsPart, layerVersion, matchDish, norm, regionalWordOf, type KindPart, type MealTemplate, type TemplatePart } from "./kinds";
-import { listLibrary, listSlots, removeLibrary, upsertSlot, type Change, type LibraryDish } from "./slotStore";
+import { listLibrary, listSlots, removeLibrary, upsertSlot, type Change, type LibraryDish, type Slot } from "./slotStore";
+import { dishKey } from "./dishText";
 import type { ModelRequest, ModelResult } from "./model";
 import { addHouseholdDish } from "./householdCatalog";
 import type { Db } from "./family";
@@ -93,7 +98,8 @@ export function typeHint(name: string): TypePlace | undefined {
   const v = vocabOf();
   const words = n.split(" ");
   const t = typeWordIn(words, true);
-  if (!t) return undefined;
+  // Foods alone, no dish the catalog knows ("aloo", "beans"): the model decides from the meal and kind it was saved under.
+  if (!t) return words.every((w) => v.food.has(w) || v.food.has(singular(w))) ? null : undefined;
   const rest = words.filter((_, i) => i < t.at || i >= t.at + t.len);
   // A word of food beside it ("methi sabzi", "curd rice", "rasam rice": another dish's word) makes it a dish; only words the
   // catalog does not know make it a type. A food of its own with such words is a dish ("boiled chicken"); a staple's word is
@@ -180,9 +186,11 @@ export const plannable = (r: Pick<LibraryDish, "name" | "catalog_item">): boolea
 
 // ── The model decides a hint ──
 
-export const TYPE_CHECK_SYSTEM = `A family's meal planner saved these names as dishes they eat. For each, say whether it names one real dish they cook
-("dish": "shepu sabzi", "bisi bele bath", "rasam rice") or only what kind of dish goes on the plate, with no dish named ("kind": "usual
-sabji", "rice dish", "chilla type things", "some curry"). A regional or family name you do not know is a dish. Answer JSON only.`;
+export const TYPE_CHECK_SYSTEM = `A family's meal planner saved these names as dishes they eat, each with the meal and the kind of dish it was saved
+under. For each, say whether it names one real dish they cook or eat as it is ("dish": "shepu sabzi", "bisi bele bath", "rasam rice", "dry
+fruits" in a box) or only what kind of dish goes on the plate, with no dish named ("kind": "usual sabji", "rice dish", "chilla type
+things", "some curry"; a vegetable or food alone where a cooked dish of the kind goes, "aloo" saved as a lunch's sabzi: some sabzi of
+it). A regional or family name you do not know is a dish. Answer JSON only.`;
 export const TYPE_CHECK_SCHEMA = { type: "object", properties: { names: { type: "array", items: { type: "object", properties: { name: { type: "string" }, is: { type: "string", enum: ["dish", "kind"] } }, required: ["name", "is"] } } }, required: ["names"] };
 
 /** The library rows only a hint calls a type, asked of the model once: a kind becomes its meal's plates' words (migrateTypeRows);
@@ -191,7 +199,7 @@ export async function checkTypeHints(rows: LibraryDish[], ask: (req: ModelReques
   const hinted = rows.filter((r) => !r.catalog_item && typeHint(r.name) !== undefined);
   if (!hinted.length) return null;
   const r = await ask({ tier: "fast", task: "plan", purpose: "meal plan: dish or kind of dish", system: TYPE_CHECK_SYSTEM, schema: TYPE_CHECK_SCHEMA, maxTokens: 800,
-    user: JSON.stringify({ names: [...new Set(hinted.map((x) => x.name))] }) });
+    user: JSON.stringify({ names: [...new Map(hinted.map((x) => [norm(x.name), { name: x.name, meal: x.slot, kind: x.kind ?? null }])).values()] }) });
   if (!r.ok) return r;
   const said = new Map<string, string>(((r.json as { names?: { name?: unknown; is?: unknown }[] } | undefined)?.names ?? [])
     .filter((x) => typeof x.name === "string" && typeof x.is === "string").map((x) => [norm(x.name as string), x.is as string]));
@@ -212,4 +220,13 @@ export async function checkTypeHints(rows: LibraryDish[], ask: (req: ModelReques
 export function keepAsDish(tx: Db, row: LibraryDish, by: string, changes: Change[]): void {
   const place = typeHint(row.name);
   addHouseholdDish(tx, { name: row.name, kind: row.kind ?? place?.kind ?? "", sub: row.sub ?? null, tags: row.contains }, by, changes);
+}
+
+/** The names that are dish types for a household: the catalog's (isDishType, a dish of theirs kept), and the words its meals'
+ *  plates keep for a kind (a saved name the model judged a kind: "aloo" on the lunch's sabzi) that are no dish of theirs and no
+ *  catalog dish. The plan gives each a real dish of its kind; the save point refuses one left (route/checks.ts). */
+export function typesOf(slots: Pick<Slot, "templates">[], library: Pick<LibraryDish, "key" | "suggested">[]): { isType: (name: string) => boolean } {
+  const words = new Set(slots.flatMap((s) => (s.templates ?? []).flatMap((t) => t.parts.flatMap((p) => (isKindPart(p) && !p.dish && p.words ? p.words.split(/\bor\b|,/).map(norm).filter(Boolean) : [])))));
+  const own = (n: string) => library.some((r) => r.key === dishKey(n) && !r.suggested);
+  return { isType: (n) => isDishType(n, own(n)) || (words.has(norm(n)) && !catalogItem(n) && !own(n)) };
 }

@@ -8,8 +8,9 @@ import { fakeBlocks, fakeVisits } from "./replay.fixture";
 
 const calls: string[] = [];
 const model = async (req: ModelRequest): Promise<ModelResult> => {
-  calls.push(req.purpose ?? "");
   const u = JSON.parse(req.user);
+  // A choice the repair asks (one unit, with why) is told apart from the range's.
+  calls.push(`${req.purpose ?? ""}${req.purpose === "meal plan: choose dishes" && u.days?.some((d: any) => d.fix) ? " (repair)" : ""}`);
   if ((req.purpose ?? "").includes("ingredients"))
     return { ok: true, model: "f", json: { dishes: u.dishes.map((d: any) => ({ slot: d.slot, name: d.name, ingredients: [{ item: "atta", amount: 50 * d.people, unit: "g", tags: [] }] })) } };
   if ((req.purpose ?? "").includes("how dishes are made")) return { ok: true, model: "f", json: fakeBlocks(u) };
@@ -37,17 +38,21 @@ describe("model calls per operation", () => {
     const k = await house();
     // Beside the ingredients, one judgement of how the dishes new to the plan are made (blocks.ts) and the cook's sessions
     // estimated, before and after the repair (visitTime.ts): each kept, asked again only for what is new.
-    for (const [plan, most] of [[{ from: "2026-11-27", days: 3 }, 4], [{ from: "2026-11-30", days: 4 }, 4], [{ week_start: "2026-11-30" }, 4]] as const) {
+    for (const [plan, requests, meals] of [[{ from: "2026-11-27", days: 3 }, 1, 9], [{ from: "2026-11-30", days: 4 }, 1, 12], [{ week_start: "2026-11-30" }, 2, 21]] as const) {
       calls.length = 0;
       const r = await k.op("make_plan", plan);
       expect(r.ok, JSON.stringify(plan)).toBe(true);
       expect(r.timing.model_calls).toBe(calls.length);
-      // Round 17: the model chooses each meal's dishes (one call per meal of the week) and scores them atomically (a few
-      // questions of one kind a call, each asked once a run); the rest as before.
-      const choose = calls.filter((p) => p === "meal plan: choose dishes"), atoms = calls.filter((p) => p.startsWith("meal plan: score "));
-      expect(choose.length, JSON.stringify(plan)).toBeLessThanOrEqual(3);
+      // Exp.4: the model chooses every meal of the range at once (a range of up to 4 days one request, a week two, split by
+      // days), and scores them atomically (a few questions of one kind a call, each asked once a run); each meal still not right
+      // is chosen again alone, one request a unit (here the fake chooses nothing: at most a plate and the meal, a meal); the rest
+      // as before.
+      const choose = calls.filter((p) => p === "meal plan: choose dishes"), again = calls.filter((p) => p === "meal plan: choose dishes (repair)");
+      const atoms = calls.filter((p) => p.startsWith("meal plan: score "));
+      expect(choose.length, JSON.stringify(plan)).toBeLessThanOrEqual(requests);
+      expect(again.length, JSON.stringify(plan)).toBeLessThanOrEqual(2 * meals);
       expect(atoms.length, JSON.stringify(plan)).toBeLessThanOrEqual(16);
-      expect(calls.length - choose.length - atoms.length, JSON.stringify(plan)).toBeLessThanOrEqual(most);
+      expect(calls.length - choose.length - again.length - atoms.length, JSON.stringify(plan)).toBeLessThanOrEqual(4);
     }
     // Every dish has its ingredients, each day its share for the people there.
     for (const d of k.rows("slot_dishes") as any[]) expect((k.rows("dish_ingredients") as any[]).some((i) => i.slot_dish_id === d.id), d.dish).toBe(true);
@@ -66,8 +71,9 @@ describe("model calls per operation", () => {
     expect(again.replanned.length).toBeGreaterThan(0);
     expect(calls.filter((c) => c.includes("ingredients")).length).toBeLessThanOrEqual(2);
     // (beside them, the sessions the re-plan changed estimated, two weeks: one call each, kept)
-    const judged = (c: string) => c === "meal plan: choose dishes" || c.startsWith("meal plan: score ");
-    expect(calls.filter((c) => c === "meal plan: choose dishes").length).toBeLessThanOrEqual(6);
+    const judged = (c: string) => c.startsWith("meal plan: choose dishes") || c.startsWith("meal plan: score ");
+    // (a week's change of a few meals: one request a week it touches)
+    expect(calls.filter((c) => c === "meal plan: choose dishes").length).toBeLessThanOrEqual(2);
     expect(calls.filter((c) => !c.includes("cooking time per visit") && !judged(c)).length).toBeLessThanOrEqual(3);
     expect(calls.filter((c) => c.includes("cooking time per visit")).length).toBeLessThanOrEqual(4);
     expect(again.timing.model_calls).toBe(calls.length);

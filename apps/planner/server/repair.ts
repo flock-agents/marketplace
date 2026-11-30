@@ -5,6 +5,9 @@
 // up (never one score chased: more protein that costs more variety than it gives is not kept); then the meal planned anew; and
 // what still cannot be made right becomes one plain question for the family. Hard rules stay gates, never traded off. Nothing
 // is just dropped. Pure: the plan's own pieces come in as functions.
+// Exp.4: the plan's repair is repairByChoice: each failing meal chosen again by the model at its smallest unit (a person's plate,
+// the meal, the day), with why, the rest fixed; repairPlan's small changes by formula stay only for a test's fake model that
+// never answers.
 import { weekdayLong } from "./dates";
 import { slotDayKey, type PlanDay } from "./planDays";
 import { ruleImpact } from "./ruleImpact";
@@ -99,6 +102,90 @@ export function repairPlan(meals: PlanDay[], deps: RepairDeps, loops: LoopLog[] 
     ruleImpact({ stage: "plan", rule: "repair.loop", quote: label, before: loop.before, after: { tries: loop.tries, ...loop.after }, effect: best.c !== start ? "changed" : "added" });
     deps.log(`repair ${label}: was ${now.overall} ease ${now.scores.ease} (${why.join("; ").slice(0, 300)}); tried ${tries.length}: ${tries.map((t) => `${t.why} → ${t.overall}/${t.ease}${t.kept ? " kept" : ""}`).join("; ").slice(0, 500)}; now ${best.s.overall} ease ${best.s.scores.ease} ${best.s.gates.filter((g) => !g.ok).map((g) => `${g.gate} FAIL`).join(" ") || "gates ok"}${trade ? `; open: ${trade.goal} for ${trade.who} costs ${trade.costs}` : ""}`);
     if (!passes(best.s, bar)) pending.push({ day: d, score: best.s, ...(trade ? { trade } : {}) });
+  }
+  return pending;
+}
+
+/** The smallest unit a meal is chosen again at (owner, exp.4: "review failures one by one"): one person's plate, the meal, or
+ *  the day's meals together (a dish or food at two meals of a day). */
+export type UnitKind = "plate" | "meal" | "day";
+export type Unit = { kind: UnitKind; days: PlanDay[]; who?: string; fix: string[] };
+export type ChoiceRepairDeps = {
+  score: () => Map<string, MealScore>; bar: (person: string, d: PlanDay) => number;
+  apply: (d: PlanDay, c: Candidate) => void; snapshot: (d: PlanDay) => Candidate; log: (line: string) => void;
+  /** The day's other meals the run plans (a day unit's). */ dayOf?: (d: PlanDay) => PlanDay[];
+  /** A meal the family set by hand: only a person's plate may change there. */ handFixed?: (d: PlanDay) => boolean;
+  /** The unit chosen again by the model and put in place: "applied"; "refused": an answer that did not check out; "silent": none. */
+  rechoose: (u: Unit) => Promise<"applied" | "refused" | "silent">;
+  /** The unit's meals judged again (their atomic questions). */ rescore: (u: Unit) => Promise<void>;
+  /** A unit kept (what it brought may be read behind the repair). */ kept?: (u: Unit) => void;
+  /** The last resort for a meal the model never answered for (tests' fakes only): the formula's small changes. */ fallback?: (d: PlanDay) => Pending[];
+};
+
+/** Why a meal is not right, in plain words for the model: the gates it fails, who is below their bar, what repeats that day. */
+export function whyNotRight(m: MealScore, bar: (p: string) => number): string[] {
+  const low = lowOf(m, bar);
+  return [...m.gates.filter((g) => !g.ok).map((g) => g.reason),
+    ...low.flatMap((p) => [`${p}'s plate scores ${m.scores.person[p]} of 10, below ${bar(p)}`, ...m.reasons.filter((r) => r.includes(p) && /\b[0-6](\.\d)?\b/.test(r)).slice(0, 3)]),
+    ...(m.sameDay ?? []).map((x) => `${x} is at another meal that day too`)];
+}
+
+/** The units a failing meal is chosen again at, smallest first: a person's plate when only some people at it are below their
+ *  bar (its gates kept), then the meal; the day when something repeats at another meal that day. */
+export function unitsOf(d: PlanDay, m: MealScore, bar: (p: string) => number, day: PlanDay[], handFixed = false): Unit[] {
+  const fix = whyNotRight(m, bar), low = lowOf(m, bar);
+  const out: Unit[] = [];
+  const someone = !failed(m) && !belowEase(m) && !m.sameDay?.length && low.length > 0 && low.length < d.people.length;
+  const gateWho = m.gates.filter((g) => !g.ok && isHardGate(g)).flatMap((g) => g.who);
+  const one = someone ? low[0] : gateWho.length && gateWho.every((p) => p === gateWho[0]) && d.people.length > 1 ? gateWho[0] : null;
+  if (one) out.push({ kind: "plate", days: [d], who: one, fix });
+  if (handFixed) return out;
+  if (m.sameDay?.length && day.length > 1) out.push({ kind: "day", days: day, fix });
+  else out.push({ kind: "meal", days: [d], fix });
+  return out;
+}
+
+/** The plan's failing meals repaired one by one, in order (owner, exp.4): each at its smallest unit first, chosen again by the
+ *  model with why (the rest of the plan fixed), its meals judged again, kept when it fails fewer hard gates or raises the week
+ *  without lowering the meal, else put back; then the next unit up. A meal the model never answered for takes the formula's
+ *  small changes only where a test allows it (`fallback`). Answers the meals still not right, with their best score. */
+export async function repairByChoice(meals: PlanDay[], deps: ChoiceRepairDeps, loops: LoopLog[] = []): Promise<Pending[]> {
+  const pending: Pending[] = [];
+  /** The days whose meals were chosen again together already: never asked twice in a run. */
+  const daysTried = new Set<string>();
+  for (const d of meals) {
+    const key = slotDayKey(d.date, d.slot), bar = (p: string) => deps.bar(p, d);
+    const all0 = deps.score(), now = all0.get(key);
+    if (!now || passes(now, bar)) continue;
+    let best = { s: now, week: weekMean(all0) };
+    const tries: LoopTry[] = [];
+    let heard = false;
+    const day = deps.dayOf?.(d) ?? [d];
+    for (const u of unitsOf(d, now, bar, day, deps.handFixed?.(d))) {
+      if (u.kind === "day" && daysTried.has(d.date)) { heard = true; continue; }
+      if (u.kind === "day") daysTried.add(d.date);
+      const back = u.days.map((x) => ({ day: x, c: deps.snapshot(x) }));
+      const outcome = await deps.rechoose(u);
+      if (outcome !== "silent") heard = true;
+      if (outcome !== "applied") { tries.push({ why: `${u.kind} chosen again: ${outcome}`, overall: best.s.overall, ease: best.s.scores.ease, week: Math.round(best.week * 100) / 100, kept: false }); continue; }
+      await deps.rescore(u);
+      const all = deps.score(), s = all.get(key), week = weekMean(all);
+      const kept = !!s && (failed(s) < failed(best.s) || (failed(s) === failed(best.s) && ((passes(s, bar) && !passes(best.s, bar)) || (week > best.week + 1e-9 && s.overall + 1e-9 >= best.s.overall))));
+      tries.push({ why: `${u.kind} chosen again${u.who ? ` for ${u.who}` : ""}`, overall: s?.overall ?? 0, ease: s?.scores.ease ?? 0, week: Math.round(week * 100) / 100, kept });
+      if (kept) { best = { s: s!, week }; deps.kept?.(u); }
+      else for (const x of back) deps.apply(x.day, x.c);
+      if (passes(best.s, bar)) break;
+    }
+    if (!heard && !passes(best.s, bar) && deps.fallback) { pending.push(...deps.fallback(d)); continue; }
+    const label = `${d.date} ${d.slot}`;
+    const why = now.reasons.filter((r) => r.startsWith("gate") || /person \S+ \S+ [0-6](\.|:)/.test(r) || /^ease \S+ [0-6](\.|:)/.test(r));
+    const loop: LoopLog = { date: d.date, slot: d.slot, before: { overall: now.overall, ease: now.scores.ease, why }, tries, after: { overall: best.s.overall, ease: best.s.scores.ease, passes: passes(best.s, bar) } };
+    loops.push(loop);
+    const changed = tries.some((t) => t.kept);
+    if (changed) ruleImpact({ stage: "plan", rule: passes(best.s, bar) ? "repair.fixed" : "repair.better", quote: label, before: now.overall, after: best.s.overall, effect: "changed" });
+    ruleImpact({ stage: "plan", rule: "repair.loop", quote: label, before: loop.before, after: { tries: loop.tries, ...loop.after }, effect: changed ? "changed" : "added" });
+    deps.log(`repair ${label}: was ${now.overall} ease ${now.scores.ease}; ${tries.map((t) => `${t.why} → ${t.overall}/${t.ease}${t.kept ? " kept" : ""}`).join("; ").slice(0, 500)}; now ${best.s.overall} ease ${best.s.scores.ease} ${best.s.gates.filter((g) => !g.ok).map((g) => `${g.gate} FAIL`).join(" ") || "gates ok"}`);
+    if (!passes(best.s, bar)) pending.push({ day: d, score: best.s });
   }
   return pending;
 }

@@ -5,6 +5,7 @@
 //   - a changed meal is not named in the reply;
 //   - someone has two plates at one meal (two dishes of one kind on their plate);
 //   - a dish on someone's plate breaks their hard food rule (an allergy, an avoid, a fast, a diet);
+//   - a dish type is planned as a dish ("Sabzi"; "Aloo" where the model judged it a kind of dish);
 //   - a changed meal below its bar has neither a note nor a question.
 // Writes that change no meal's food (a name, history older than the plan keeps, a feedback mark) are upkeep: checked that no
 // meal's dishes changed. Nothing else writes slot_days, slot_dishes or dish_ingredients (leakGuard.test.ts).
@@ -13,7 +14,7 @@ import type { Db } from "../family";
 import { slotDayKey } from "../planDays";
 import { ruleImpact } from "../ruleImpact";
 import { HISTORY_WEEKS, listSlotDays, seedSlotDays, slotDayById, type Change, type SlotDay, type SlotDayInput } from "../slotStore";
-import { doublePlatesOf, hardBreaksOf } from "./checks";
+import { doublePlatesOf, hardBreaksOf, typesAsDishesOf } from "./checks";
 import { inScope, keyOf, scopeOf, type MealRef, type Scope } from "./scope";
 import * as raw from "./slotWrites";
 
@@ -66,7 +67,7 @@ export function savePlan(tx: Db, w: PlanWrite, by: string, changes: Change[]): S
   for (const k of changed.filter((x) => !inScope(w.scope, x))) problems.push(`${k}: changed outside the write's scope`);
   if (w.said !== "answer") for (const k of changed.filter((x) => !(w.said as ReadonlySet<string>).has(x))) problems.push(`${k}: changed, not in the reply`);
   const now = changed.flatMap((k) => (afterAll.get(k) ? [afterAll.get(k)!] : []));
-  const quality = [...doublePlatesOf(tx, now), ...hardBreaksOf(tx, now)];
+  const quality = [...doublePlatesOf(tx, now), ...hardBreaksOf(tx, now), ...typesAsDishesOf(tx, now)];
   if (w.migration && quality.length) ruleImpact({ stage: "save", rule: "savePoint.migrationFound", quote: w.scope.why, before: changed, after: quality, effect: "added" });
   else problems.push(...quality);
   for (const k of changed.filter((x) => w.bars?.below.has(x) && !w.bars.explained.has(x))) problems.push(`${k}: below its bar, no note or question`);

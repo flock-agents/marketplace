@@ -20,11 +20,16 @@
 // inside the scope (habits and dish frequency are its inputs); each person's plate assembled; scored and repaired inside the
 // scope; ONE save (route/savePoint.ts, its checks: nothing outside the scope changed, every change in the reply, one plate
 // each, the hard rules kept, a meal below its bar said); the message built from what was saved.
+// Exp.4 (owner: "plan the whole set of days at once first and then score it and then go and review failures one by one"): the
+// judgements before the plan run at once; the fill gives the candidates; the model chooses every meal of the range in one request
+// (judge/mealChoice.ts); the whole plan is scored at once beside how its dishes are made, the cook's time and the ingredients;
+// each meal still not right is chosen again one by one at its smallest unit, the rest fixed (repair.ts repairByChoice). A model
+// call with no answer is tried again after a wait; a plan the model still gives no choice for is never made by code alone.
 // One run per week at a time: a second make_plan for the same week joins the one running, and a run never starts a model
 // call on top of one still running from before (Flock's SDK cannot abort a call). Nothing here messages anyone.
 import { mealNotesOf, notesContext, type NotedMeal } from "./mealNotes";
 import { useHouseholdCatalog } from "./householdCatalog";
-import { checkTypeHints, isDishType, keepAsDish, migrateTypeRows } from "./dishType";
+import { checkTypeHints, keepAsDish, migrateTypeRows, plannable as notAType, typesOf } from "./dishType";
 import { listCooks, listStays, stayDates } from "./profiles";
 import type { Attendance } from "./planDays";
 import type { Hono } from "hono";
@@ -45,14 +50,14 @@ import { canonTag, factsOf, ingredientTags, readWithout, rowFacts, tagKnown, all
   ruleBinds, vouched, weekSlots, withParents, placeOfDish, ruleBreaks, type Week } from "./planChecks";
 import { fillWeek, withinPlate, type FillResult, type Visit } from "./fillWeek";
 import { attendanceOf, guestsOf, kindAt, listExceptions, profileAt, situationAt, skipOf } from "./exceptions";
-import { belowEase, easeAsk, easeNote, easeVerdict, needsAsking, pendingAsk, repairPlan, type Candidate, type LoopLog, type Pending } from "./repair";
+import { belowEase, easeAsk, easeNote, easeVerdict, needsAsking, pendingAsk, repairByChoice, repairPlan, type Candidate, type LoopLog, type Pending, type Unit } from "./repair";
 import { isHardGate } from "./score/mealScore";
 import { dishMinutes } from "./score/window";
 import { dishView } from "./score/views";
 import { isOwnSlot, migratePlates, ownSlots, platesOf } from "./plates";
 import { ownMealInstead } from "./planDays";
 import { scoreMeals, viewsOf, type LoopScore } from "./score/filled";
-import { askAtoms, atomItems } from "./score/atoms";
+import { askAtoms, atomItems, type AtomKind } from "./score/atoms";
 import { visitsOf as sessionsOf, waysOfSlot } from "./score/views";
 import { checkedVisit, saveVisits, VISIT_SCHEMA, VISIT_SYSTEM, type VisitEstimate } from "./visitTime";
 import { mealCategory } from "./score/window";
@@ -76,7 +81,7 @@ import { plainPlate, templatesFromDishes } from "./migrateMeaning";
 import { CONTAINS_SCHEMA, CONTAINS_SYSTEM } from "./setup";
 import { fillFood, scoreContext } from "./score/context";
 import { templateChooser } from "./score/choose";
-import { chooseWeek } from "./judge/mealChoice";
+import { chooseRange, chooseUnit, idOf, type ChooseDeps, type MealToChoose } from "./judge/mealChoice";
 import { judgeNotes, offPlan } from "./judge/notes";
 import type { MealGap } from "./score/flags";
 
@@ -263,6 +268,21 @@ export const ROUTINE_BUDGET_MS = 20 * 60_000;
 const INGREDIENTS_RESERVE_MS = 90_000, SAVE_RESERVE_MS = 5_000;
 /** Cooking sessions estimated in one call. */
 const VISIT_BATCH = 15;
+/** How long a model call that gave no answer waits before it is tried again (backoff), each a try more. */
+export const RETRY_WAITS_MS = [2_000, 6_000];
+const RETRIED: ModelFailure[] = ["unavailable", "invalid_output", "timeout"];
+const SPENT = "the plan's time is spent";
+/** What the family hears when the model gives the plan no answer, even after trying again: nothing is planned by code alone
+ *  (owner, exp.4) and nothing is saved. */
+export const PLAN_LATER_SAY = "Your plan is taking a bit longer than usual. Ask me again in a minute and I'll send it.";
+
+/** Tests only (testkit boot): `fill`: a fake model that chooses nothing leaves the fill's plates and the formula repair in place
+ *  (the tests written before the model chose); `waits`: the retries' waits. Production never sets it: there a plan never comes
+ *  from code alone. */
+export type CodePath = { fill: boolean; waits: number[] };
+const codePaths = new WeakMap<object, CodePath>();
+export const allowCodePath = (db: Db, p: CodePath): void => { codePaths.set(db as object, p); };
+const codePath = (db: Db): CodePath | undefined => codePaths.get(db as object);
 
 type Flight = { run?: Promise<MakePlanResult>; key?: string; changes?: Promise<void>; inflight: Set<Promise<unknown>> };
 const flights = new WeakMap<object, Map<string, Flight>>();
@@ -322,16 +342,30 @@ async function planInScope(deps: MakePlanDeps & { log: (line: string) => void },
   const old = commit(db, deps.emit, (tx, ch) => pruneHistory(tx, today, ch));
   if (old) log(`history: ${old} slot-days older than ${HISTORY_WEEKS} weeks removed`);
   /** A model call that gives up (timeout) when the run's time, less `reserve`, is spent; it stays in `inflight` until it answers. */
-  const model = async (req: ModelRequest, reserve: number): Promise<ModelResult> => {
+  const once = async (req: ModelRequest, reserve: number): Promise<ModelResult> => {
     const left = end - reserve - clock();
-    if (left <= 0) return { ok: false, code: "timeout", message: "the plan's time is spent" };
+    if (left <= 0) return { ok: false, code: "timeout", message: SPENT };
     const call = deps.model(req);
     inflight.add(call);
     const gone = () => { inflight.delete(call); };
     call.then(gone, gone);
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const late = new Promise<ModelResult>((resolve) => { timer = setTimeout(() => resolve({ ok: false, code: "timeout", message: "the plan's time is spent" }), left); });
+    const late = new Promise<ModelResult>((resolve) => { timer = setTimeout(() => resolve({ ok: false, code: "timeout", message: SPENT }), left); });
     try { return await Promise.race([call.catch((e) => ({ ok: false as const, code: "unavailable" as const, message: String(e) })), late]); } finally { clearTimeout(timer); }
+  };
+  /** A model call tried again after a wait (backoff) while it fails with no answer (Flock busy or down, a broken answer), each
+   *  wait logged (model.retry); still none: model.unavailable. Never past the run's time, never on a stop. */
+  const waits = codePath(db)?.waits ?? RETRY_WAITS_MS;
+  const model = async (req: ModelRequest, reserve: number): Promise<ModelResult> => {
+    let r = await once(req, reserve);
+    for (const wait of waits) {
+      if (r.ok || !RETRIED.includes(r.code) || r.message === SPENT || end - reserve - clock() <= wait) break;
+      ruleImpact({ stage: "plan", rule: "model.retry", quote: req.purpose ?? "", before: `${r.code}: ${r.message.slice(0, 80)}`, after: `again in ${wait} ms`, effect: "added" });
+      await new Promise((resolve) => setTimeout(resolve, wait));
+      r = await once(req, reserve);
+    }
+    if (!r.ok && RETRIED.includes(r.code)) ruleImpact({ stage: "plan", rule: "model.unavailable", quote: req.purpose ?? "", before: `${r.code}: ${r.message.slice(0, 80)}`, after: null, effect: "dropped" });
+    return r;
   };
   // Never a call on top of one still running from a run before.
   if (inflight.size) {
@@ -354,8 +388,6 @@ async function planInScope(deps: MakePlanDeps & { log: (line: string) => void },
   const [fresh, events] = await Promise.all([deps.peers?.household ? deps.peers.household() : null, deps.peers?.calendar ? deps.peers.calendar(from, lastDay) : null]);
   const household = withLunchSaid(readHousehold(fresh ?? deps.household), deps.sqlite ? lunchSaid(deps.sqlite) : []);
   log(`household: ${fresh ? "read fresh" : deps.household !== undefined ? "as sent" : "none"}; weekly ${household.weekly ? `${household.weekly.length} patterns` : "unknown"}`);
-  const read = await readEvents({ events, dated: household.dated, from, to: lastDay, people, slots: slots.map((s) => s.name), weekly: household.weekly, model: (req) => model(req, INGREDIENTS_RESERVE_MS), log });
-  if (read.stop) return stopped(read.stop);
   const rules = listRules(db);
   const mainMeals = slots.filter((x) => x.kind === "main").map((x) => x.name);
   // A person's habit of their own dish (habits.ts): how often and where, judged once by the model, kept; its own meals then place it.
@@ -385,7 +417,155 @@ async function planInScope(deps: MakePlanDeps & { log: (line: string) => void },
     if (now.size) commit(db, deps.emit, (tx, ch) => saveHabits(tx, now, "app", ch));
     return null;
   };
-  if (toHabit.length) { const h1 = await judgeHabits(); if (h1) return stopped(h1); }
+  const saved = listSlotDays(db, { from: weekStart, to: weekEnd });
+  // 2. The family's dishes and each meal's history (its seed plates and what was planned or kept there before), read before the
+  // judgements (they read the meals' plates).
+  const library = listLibrary(db);
+  const histories = new Map(slots.map((s) => [s.name.toLowerCase(), slotHistory(db, s.name, weekStart)]));
+  // A meal with no templates but dishes of theirs (one added after setup: no operation saves templates) gets them read off its
+  // dishes and plates, the boot migration's step 1, saved once: from then on it reads what was saved, never derived again.
+  // Only templates never set (null): an empty list is setup's own word for a meal with no dishes.
+  for (let i = 0; i < slots.length; i++) {
+    const s = slots[i];
+    if (s.templates !== null) continue;
+    const history = (histories.get(s.name.toLowerCase()) ?? []).filter((d) => !d.skip && d.dishes.length);
+    if (!history.length && !library.some((d) => same(d.slot, s.name))) continue;
+    const { templates: ts, kinds } = templatesFromDishes(s, slots, library, history);
+    if (!ts.length) continue;   // nothing of theirs there (only the planner's suggestions): asked, or suggested again
+    const errs = checkMealShape(ts, { slot: s.name, slots: slots.map((x) => x.name) });
+    if (errs.length) { log(`${s.name}: templates not derived from its dishes (${errs.join("; ")})`); continue; }
+    slots[i] = commit(db, deps.emit, (tx, ch) => {
+      // Their dishes there keep the kind the read gave them, so their own dish fills its part.
+      for (const k of kinds) {
+        const row = upsertLibrary(tx, { name: k.row.name, slot: k.row.slot, kind: k.kind, sub: k.sub }, "app", ch);
+        library.splice(library.indexOf(k.row), 1, row);
+      }
+      return upsertSlot(tx, { name: s.name, templates: ts }, "app", ch);
+    });
+    log(`${s.name}: templates derived from its dishes, saved`);
+  }
+  const tags = ruleTags(rules);
+  // The guests' food rules, in their words, read once into the tags they forbid (code then checks them like a person's).
+  // (Read off the saved meals of the range, before the days are built: the days' guests with words are those.)
+  const guestWords = uniq(saved.filter((d) => !!d.date && d.date >= from && d.date <= lastDay).flatMap((d) => d.guests.flatMap((g) => g.rules ?? [])).map((x) => x.trim().toLowerCase()).filter(Boolean));
+  const guestsRead = () => model({ tier: "balanced", task: "plan", purpose: "meal plan: guests' food rules", system: GUESTS_SYSTEM, schema: GUESTS_SCHEMA, maxTokens: 800,
+    user: JSON.stringify({ tags, rules: guestWords }) }, INGREDIENTS_RESERVE_MS);
+  let guestTags: Week["guestTags"];
+  const takeGuests = (r: ModelResult): Failure | null => {
+    if (!r.ok) { log(`guests' rules read failed (${r.code}): not checked`); return isStop(r.code) ? r : null; }
+    {
+      guestTags = new Map();
+      const raw = isObject(r.json) && Array.isArray(r.json.rules) ? r.json.rules : [];
+      for (const x of raw) if (isObject(x) && typeof x.rule === "string" && guestWords.includes(x.rule.trim().toLowerCase()))
+        guestTags.set(x.rule.trim().toLowerCase(), strs(x.never).map(canonTag).filter((t) => tags.includes(t)));
+      log(`guests' rules: ${[...guestTags].map(([k, v]) => `${k} → ${v.join(", ") || "nothing"}`).join("; ")}`);
+    }
+    return null;
+  };
+
+  /** The tags a library dish is not known for (J1): of the plan's tags, those the checks would not know it for (tagKnown over its
+   *  saved read and its catalog item's ingredients: a catalog item, or a staple named by its kind, is known by the catalog). Read
+   *  only when it is not known for one of the hard rules' tags (setup ran out of time before it read them: onboarding run 26). */
+  const hardTags = uniq(rules.filter((r) => r.hard).flatMap(forbidden));
+  const unknownTags = (d: LibraryDish): string[] => { const f = rowFacts(d); return hardTags.some((t) => !tagKnown(f, t)) ? tags.filter((t) => !tagKnown(f, t)) : []; };
+  /** Read what the dishes contain: each dish asked only its own unknown tags (dishes with the same tags asked together, in
+   *  batches); an answer taken only for a tag asked (a child tag counts for its asked parent: "chicken: yes" is meat), so a tag
+   *  already known keeps its value. What is not read stays unknown (planned and asked). */
+  const readNow = new Set<string>();
+  const facts: Week["facts"] = new Map();
+  const readContains = async (ask: { row: LibraryDish; tags: string[] }[]): Promise<Failure | null> => {
+    const groups = new Map<string, { row: LibraryDish; tags: string[] }[]>();
+    const seen = new Set<string>();
+    for (const a of ask) {
+      if (facts.has(a.row.key) || seen.has(a.row.key)) continue;
+      seen.add(a.row.key);
+      const g = [...a.tags].sort().join("|");
+      groups.set(g, [...(groups.get(g) ?? []), a]);
+    }
+    // Every batch read at once (round 12), each answer taken as it comes.
+    const batches = [...groups.values()].flatMap((group) => Array.from({ length: Math.ceil(group.length / CONTAINS_BATCH) }, (_, j) => group.slice(j * CONTAINS_BATCH, (j + 1) * CONTAINS_BATCH)));
+    const answers = await Promise.all(batches.map((batch) => model({ tier: "balanced", task: "plan", purpose: "meal plan: what dishes contain", system: CONTAINS_SYSTEM, schema: CONTAINS_SCHEMA, maxTokens: 3000,
+      user: JSON.stringify({ dishes: batch.map((a) => a.row.name), tags: batch[0].tags }) }, INGREDIENTS_RESERVE_MS)));
+    for (const [bi, batch] of batches.entries()) {
+      const r = answers[bi], asked = batch[0].tags;
+      if (!r.ok) { log(`contains read failed (${r.code}) for ${batch.map((a) => a.row.name).join(", ")}`); if (isStop(r.code)) return r; continue; }
+      const byKey = new Map(isObject(r.json) ? Object.entries(r.json).map(([k, v]) => [dishKey(k), v] as const) : []);
+      for (const { row } of batch) {
+        const v = byKey.get(row.key);
+        if (!isObject(v)) continue;
+        const before = new Set(row.contains_read.map(canonTag));
+        const answered = Object.entries(v).filter((e): e is [string, boolean] => typeof e[1] === "boolean").map(([t, b]) => [canonTag(t), b] as const);
+        const has = answered.filter(([t, b]) => b && (asked.includes(t) || (!before.has(t) && [...withParents([t])].some((y) => asked.includes(y))))).map(([t]) => t);
+        const implied = withParents(has);
+        const not = answered.filter(([t, b]) => !b && asked.includes(t) && !implied.has(t)).map(([t]) => t);
+        facts.set(row.key, { tags: withParents([...row.contains, ...has]), read: new Set([...before, ...implied, ...not]) });
+        readNow.add(row.key);
+      }
+    }
+    return null;
+  };
+  // The library's dishes not known for every hard rule's tag are read now (one meaning model: no careful allergy read; what stays
+  // unknown is planned and asked).
+  // A saved name only a hint calls a kind of dish ("usual sabji") is the model's to decide, once (dishType.ts): a kind is filled
+  // from its meal's plates from now, a dish is theirs.
+  const judgeTypes = () => checkTypeHints(library.filter((d) => !isDropped(d) && !d.disliked), (req) => model(req, INGREDIENTS_RESERVE_MS), (kinds, dishes) => {
+    commit(db, deps.emit, (tx, ch) => { if (kinds.size) migrateTypeRows(tx, "app", ch, kinds); for (const d of dishes) keepAsDish(tx, d, "app", ch); });
+    if (kinds.size) {
+      const kept = listLibrary(db), saved = listSlots(db, { all: true });
+      library.splice(0, library.length, ...kept);
+      for (const sl of slots) { const now = saved.find((x) => x.id === sl.id); if (now) sl.templates = now.templates; }
+      log(`dish types: ${kinds.size} saved names were kinds of dish, filled from their meals' plates`);
+    }
+    useHouseholdCatalog(db);
+  });
+  const unread = library.filter((d) => !isDropped(d) && !d.disliked).map((row) => ({ row, tags: unknownTags(row) })).filter((a) => a.tags.length);
+  if (unread.length) log(`contains: ${unread.length} library dishes not known for every tag: reading them first`);
+  // How often each family dish with a said frequency comes (habits.ts DishFrequency): judged once by the model from their words,
+  // kept; the fill takes it as the dish's count and the week is placed to it (below). A failed call keeps the said word, logged.
+  const dishFreq = listDishFrequencies(db);
+  /** The family's own words of how often a plate of a meal comes, for a dish it names ("rajma chawal maybe twice a week": the
+   *  plate's said words, or its counted share). */
+  const plateWords = (n: string, slot?: string) => uniq(slots.filter((s0) => !slot || same(s0.name, slot)).flatMap((s0) => (s0.templates ?? [])
+    .filter((t) => t.parts.some((p) => "dish" in p && same(String((p as { dish?: string }).dish ?? ""), n)) && (!!t.said || /^\d+\/week$/.test(t.share ?? "")))
+    .flatMap((t) => [t.said, t.share]))).filter((x): x is string => !!x);
+  const freqRows = library.filter((d) => mainMeals.some((m) => same(m, d.slot)) && !d.suggested && d.origin !== "planner_suggested" && plannable(d) && (!!d.frequency || !!d.said || plateWords(d.name, d.slot).length > 0));
+  const toFreq = uniq(freqRows.map((d) => d.key)).filter((k) => !dishFreq.has(k)).map((k) => freqRows.find((d) => d.key === k)!);
+  const freqLog = (rule: string, quote: string, before: unknown, after: unknown) => { log(`dish frequency: ${rule}: ${quote}`); ruleImpact({ stage: "plan", rule: `dishFrequency.${rule}`, quote, before, after, effect: rule === "judged" ? "changed" : rule === "fallback" ? "dropped" : "added" }); };
+  if (!toFreq.length) freqLog("nothing", freqRows.length ? "every dish judged before" : "no dish with a said frequency", [...dishFreq.keys()], null);
+  /** Each dish's frequency judged by the model from the family's words (one retry on an answer that judges none of them). */
+  const judgeFrequencies = async (): Promise<Failure | null> => {
+    const ask = toFreq.map((d) => ({ dish: d.name, at: freqRows.filter((x) => x.key === d.key).map((x) => x.slot), how_often: d.frequency, words: uniq([d.said, ...plateWords(d.name)].filter((x): x is string => !!x)) }));
+    const now = new Map<string, DishFrequency>();
+    for (let attempt = 0; attempt < 2 && !now.size; attempt++) {
+      const r = await model({ tier: "balanced", task: "plan", purpose: "meal plan: how often dishes come", system: DISH_FREQ_SYSTEM, schema: DISH_FREQ_SCHEMA, maxTokens: 2500,
+        user: JSON.stringify({ meals: mainMeals, dishes: ask }) }, INGREDIENTS_RESERVE_MS);
+      if (!r.ok) { freqLog("fallback", r.code, toFreq.map((d) => d.name), "said word"); return isStop(r.code) ? r : null; }
+      for (const x of isObject(r.json) && Array.isArray(r.json.dishes) ? r.json.dishes.filter(isObject) : []) {
+        const d = toFreq.find((y) => same(y.name, String(x.dish ?? ""))), h = d ? checkedHabit(x, mainMeals) : null;
+        if (d && h) { now.set(d.key, h); freqLog("judged", d.name, ask.find((a) => same(a.dish, d.name))?.words, h); }
+        else freqLog("unmatched", String(x.dish ?? ""), x, null);
+      }
+      if (!now.size) freqLog(attempt ? "fallback" : "retry", "no dish judged in the answer", toFreq.map((d) => d.name), attempt ? "said word" : "asked again");
+    }
+    for (const [k, v] of now) dishFreq.set(k, v);
+    if (now.size) commit(db, deps.emit, (tx, ch) => saveDishFrequencies(tx, now, "app", ch));
+    return null;
+  };
+  // The judgements before the plan, all at once (owner, exp.4): the calendar's entries, the habits, the dish types, what the dishes
+  // contain, the guests' rules and how often dishes come. Each kept; none of them places a dish.
+  const [read, h1, hints, f1, g, q1] = await Promise.all([
+    readEvents({ events, dated: household.dated, from, to: lastDay, people, slots: slots.map((s) => s.name), weekly: household.weekly, model: (req) => model(req, INGREDIENTS_RESERVE_MS), log }),
+    toHabit.length ? judgeHabits() : null, judgeTypes(), unread.length ? readContains(unread) : null, guestWords.length ? guestsRead() : null, toFreq.length ? judgeFrequencies() : null]);
+  if (read.stop) return stopped(read.stop);
+  if (h1) return stopped(h1);
+  if (hints && !hints.ok && isStop(hints.code)) return stopped(hints);
+  if (q1) return stopped(q1);
+  // The fill counts a judged dish as so many a week, at its meals only (in memory: the family's word stays as they said it).
+  // (In place: the meals' facts read these rows.)
+  for (const [i, d] of withJudgedFrequency(library, dishFreq).entries()) library[i].frequency = d.frequency;
+  const fg = g ? takeGuests(g) : null;
+  if (f1) return stopped(f1);
+  if (fg) return stopped(fg);
   // A habit judged for a meal the family did not say it at comes there too: its plates, for that meal, in memory only.
   const habitAt = habitKeys.flatMap((key) => { const h = habits.get(key), rs = habitRules.filter((r) => habitKey(r) === key);
     return (h?.meals ?? []).filter((m) => !rs.some((r) => r.slots?.some((x) => same(x, m)))).map((m) => ({ ...rs[0], id: `${rs[0].id}@${m.toLowerCase()}`, slots: [m], refs: null, to: null, words: null })); });
@@ -394,10 +574,10 @@ async function planInScope(deps: MakePlanDeps & { log: (line: string) => void },
   // meal's dishes for them. Never a meal of its own.
   const own = ownSlots([...rules, ...habitAt], slots);
   slots.push(...own);
+  for (const o of own) histories.set(o.name.toLowerCase(), slotHistory(db, o.name, weekStart));
   const ownHome = (s: Slot) => (s.kind === "addon" ? s.addon_of : replacedMeal(s, slots)?.name) ?? "";
   const only = changeMeals ? new Set(changeMeals.flatMap((x) => [slotDayKey(x.date, x.slot), ...own.filter((o) => same(ownHome(o), x.slot) || same(o.name, x.slot)).map((o) => slotDayKey(x.date, o.name)),
     ...own.filter((o) => same(o.name, x.slot)).map((o) => slotDayKey(x.date, ownHome(o)))])) : undefined;
-  const saved = listSlotDays(db, { from: weekStart, to: weekEnd });
   // A stay puts its visitors at the table on its dates (design: stays); their own rules then hold there by themselves.
   const stayJoins: Attendance[] = listStays(db).map((x) => ({ effect: "joins" as const, people: x.who, dates: stayDates(x).filter((d) => d >= from && d <= lastDay),
     slots: x.meals, why: "staying" })).filter((c) => c.dates.length);
@@ -431,31 +611,6 @@ async function planInScope(deps: MakePlanDeps & { log: (line: string) => void },
   if (!days.some((d) => !d.fixed)) return done({ ok: false, reason: "no_meals", say: only ? "There is no meal left to plan there."
     : deps.range ? "There are no meals left to plan on those days." : "There are no days left to plan in that week." });
 
-  // 2. The family's dishes and each meal's history (its seed plates and what was planned or kept there before).
-  const library = listLibrary(db);
-  const histories = new Map(slots.map((s) => [s.name.toLowerCase(), slotHistory(db, s.name, weekStart)]));
-  // A meal with no templates but dishes of theirs (one added after setup: no operation saves templates) gets them read off its
-  // dishes and plates, the boot migration's step 1, saved once: from then on it reads what was saved, never derived again.
-  // Only templates never set (null): an empty list is setup's own word for a meal with no dishes.
-  for (let i = 0; i < slots.length; i++) {
-    const s = slots[i];
-    if (s.templates !== null) continue;
-    const history = (histories.get(s.name.toLowerCase()) ?? []).filter((d) => !d.skip && d.dishes.length);
-    if (!history.length && !library.some((d) => same(d.slot, s.name))) continue;
-    const { templates: ts, kinds } = templatesFromDishes(s, slots, library, history);
-    if (!ts.length) continue;   // nothing of theirs there (only the planner's suggestions): asked, or suggested again
-    const errs = checkMealShape(ts, { slot: s.name, slots: slots.map((x) => x.name) });
-    if (errs.length) { log(`${s.name}: templates not derived from its dishes (${errs.join("; ")})`); continue; }
-    slots[i] = commit(db, deps.emit, (tx, ch) => {
-      // Their dishes there keep the kind the read gave them, so their own dish fills its part.
-      for (const k of kinds) {
-        const row = upsertLibrary(tx, { name: k.row.name, slot: k.row.slot, kind: k.kind, sub: k.sub }, "app", ch);
-        library.splice(library.indexOf(k.row), 1, row);
-      }
-      return upsertSlot(tx, { name: s.name, templates: ts }, "app", ch);
-    });
-    log(`${s.name}: templates derived from its dishes, saved`);
-  }
   const order = slots.filter((s) => days.some((d) => same(d.slot, s.name) && !d.fixed)).map((s) => s.name);
   // Never a plan from an empty library (#29): a meal with no shape of its own, none of the family's dishes and no plate of
   // theirs is asked about, unless they said to suggest new dishes there. Only when no meal is known does it stop the plan:
@@ -490,122 +645,8 @@ async function planInScope(deps: MakePlanDeps & { log: (line: string) => void },
   for (const n of suggested) { const i = slots.findIndex((x) => same(x.name, n)); slots[i] = { ...slots[i], templates: plainPlate(slots[i], slots) }; }
   if (suggested.length) log(`suggesting new dishes for ${suggested.join(", ")}: a plain plate of each`);
   const unmet: string[] = [];
-  const tags = ruleTags(rules);
   const w: Week = { days, slots: new Map(slots.map((s) => [s.name.toLowerCase(), slotFacts(s, library, histories.get(s.name.toLowerCase()) ?? [])])), rules, library,
-    facts: new Map(), done: new Set(), newDishes: new Map(), work: listDishWork(db) };
-  // The guests' food rules, in their words, read once into the tags they forbid (code then checks them like a person's).
-  const guestWords = uniq(days.filter((d) => !d.fixed).flatMap((d) => d.guests.flatMap((g) => g.rules ?? [])).map((x) => x.trim().toLowerCase()).filter(Boolean));
-  // Started now, read beside what the library's dishes contain (below).
-  const guestsRead = guestWords.length ? model({ tier: "balanced", task: "plan", purpose: "meal plan: guests' food rules", system: GUESTS_SYSTEM, schema: GUESTS_SCHEMA, maxTokens: 800,
-    user: JSON.stringify({ tags, rules: guestWords }) }, INGREDIENTS_RESERVE_MS) : null;
-  const takeGuests = (r: Awaited<NonNullable<typeof guestsRead>>): Failure | null => {
-    if (!r.ok) { log(`guests' rules read failed (${r.code}): not checked`); return isStop(r.code) ? r : null; }
-    {
-      w.guestTags = new Map();
-      const raw = isObject(r.json) && Array.isArray(r.json.rules) ? r.json.rules : [];
-      for (const x of raw) if (isObject(x) && typeof x.rule === "string" && guestWords.includes(x.rule.trim().toLowerCase()))
-        w.guestTags.set(x.rule.trim().toLowerCase(), strs(x.never).map(canonTag).filter((t) => tags.includes(t)));
-      log(`guests' rules: ${[...w.guestTags].map(([k, v]) => `${k} → ${v.join(", ") || "nothing"}`).join("; ")}`);
-    }
-    return null;
-  };
-
-  /** The tags a library dish is not known for (J1): of the plan's tags, those the checks would not know it for (tagKnown over its
-   *  saved read and its catalog item's ingredients: a catalog item, or a staple named by its kind, is known by the catalog). Read
-   *  only when it is not known for one of the hard rules' tags (setup ran out of time before it read them: onboarding run 26). */
-  const hardTags = uniq(rules.filter((r) => r.hard).flatMap(forbidden));
-  const unknownTags = (d: LibraryDish): string[] => { const f = rowFacts(d); return hardTags.some((t) => !tagKnown(f, t)) ? tags.filter((t) => !tagKnown(f, t)) : []; };
-  /** Read what the dishes contain: each dish asked only its own unknown tags (dishes with the same tags asked together, in
-   *  batches); an answer taken only for a tag asked (a child tag counts for its asked parent: "chicken: yes" is meat), so a tag
-   *  already known keeps its value. What is not read stays unknown (planned and asked). */
-  const readNow = new Set<string>();
-  const readContains = async (ask: { row: LibraryDish; tags: string[] }[]): Promise<Failure | null> => {
-    const groups = new Map<string, { row: LibraryDish; tags: string[] }[]>();
-    const seen = new Set<string>();
-    for (const a of ask) {
-      if (w.facts.has(a.row.key) || seen.has(a.row.key)) continue;
-      seen.add(a.row.key);
-      const g = [...a.tags].sort().join("|");
-      groups.set(g, [...(groups.get(g) ?? []), a]);
-    }
-    // Every batch read at once (round 12), each answer taken as it comes.
-    const batches = [...groups.values()].flatMap((group) => Array.from({ length: Math.ceil(group.length / CONTAINS_BATCH) }, (_, j) => group.slice(j * CONTAINS_BATCH, (j + 1) * CONTAINS_BATCH)));
-    const answers = await Promise.all(batches.map((batch) => model({ tier: "balanced", task: "plan", purpose: "meal plan: what dishes contain", system: CONTAINS_SYSTEM, schema: CONTAINS_SCHEMA, maxTokens: 3000,
-      user: JSON.stringify({ dishes: batch.map((a) => a.row.name), tags: batch[0].tags }) }, INGREDIENTS_RESERVE_MS)));
-    for (const [bi, batch] of batches.entries()) {
-      const r = answers[bi], asked = batch[0].tags;
-      if (!r.ok) { log(`contains read failed (${r.code}) for ${batch.map((a) => a.row.name).join(", ")}`); if (isStop(r.code)) return r; continue; }
-      const byKey = new Map(isObject(r.json) ? Object.entries(r.json).map(([k, v]) => [dishKey(k), v] as const) : []);
-      for (const { row } of batch) {
-        const v = byKey.get(row.key);
-        if (!isObject(v)) continue;
-        const before = new Set(row.contains_read.map(canonTag));
-        const answered = Object.entries(v).filter((e): e is [string, boolean] => typeof e[1] === "boolean").map(([t, b]) => [canonTag(t), b] as const);
-        const has = answered.filter(([t, b]) => b && (asked.includes(t) || (!before.has(t) && [...withParents([t])].some((y) => asked.includes(y))))).map(([t]) => t);
-        const implied = withParents(has);
-        const not = answered.filter(([t, b]) => !b && asked.includes(t) && !implied.has(t)).map(([t]) => t);
-        w.facts.set(row.key, { tags: withParents([...row.contains, ...has]), read: new Set([...before, ...implied, ...not]) });
-        readNow.add(row.key);
-      }
-    }
-    return null;
-  };
-  // The library's dishes not known for every hard rule's tag are read now (one meaning model: no careful allergy read; what stays
-  // unknown is planned and asked).
-  // A saved name only a hint calls a kind of dish ("usual sabji") is the model's to decide, once (dishType.ts): a kind is filled
-  // from its meal's plates from now, a dish is theirs.
-  const hints = await checkTypeHints(library.filter((d) => !isDropped(d) && !d.disliked), (req) => model(req, INGREDIENTS_RESERVE_MS), (kinds, dishes) => {
-    commit(db, deps.emit, (tx, ch) => { if (kinds.size) migrateTypeRows(tx, "app", ch, kinds); for (const d of dishes) keepAsDish(tx, d, "app", ch); });
-    if (kinds.size) {
-      const kept = listLibrary(db), saved = listSlots(db, { all: true });
-      library.splice(0, library.length, ...kept);
-      for (const sl of slots) { const now = saved.find((x) => x.id === sl.id); if (now) sl.templates = now.templates; }
-      log(`dish types: ${kinds.size} saved names were kinds of dish, filled from their meals' plates`);
-    }
-    useHouseholdCatalog(db);
-  });
-  if (hints && !hints.ok && isStop(hints.code)) return stopped(hints);
-  const unread = library.filter((d) => !isDropped(d) && !d.disliked).map((row) => ({ row, tags: unknownTags(row) })).filter((a) => a.tags.length);
-  if (unread.length) log(`contains: ${unread.length} library dishes not known for every tag: reading them first`);
-  // How often each family dish with a said frequency comes (habits.ts DishFrequency): judged once by the model from their words,
-  // kept; the fill takes it as the dish's count and the week is placed to it (below). A failed call keeps the said word, logged.
-  const dishFreq = listDishFrequencies(db);
-  /** The family's own words of how often a plate of a meal comes, for a dish it names ("rajma chawal maybe twice a week": the
-   *  plate's said words, or its counted share). */
-  const plateWords = (n: string, slot?: string) => uniq(slots.filter((s0) => !slot || same(s0.name, slot)).flatMap((s0) => (s0.templates ?? [])
-    .filter((t) => t.parts.some((p) => "dish" in p && same(String((p as { dish?: string }).dish ?? ""), n)) && (!!t.said || /^\d+\/week$/.test(t.share ?? "")))
-    .flatMap((t) => [t.said, t.share]))).filter((x): x is string => !!x);
-  const freqRows = library.filter((d) => mainMeals.some((m) => same(m, d.slot)) && !d.suggested && d.origin !== "planner_suggested" && plannable(d) && (!!d.frequency || !!d.said || plateWords(d.name, d.slot).length > 0));
-  const toFreq = uniq(freqRows.map((d) => d.key)).filter((k) => !dishFreq.has(k)).map((k) => freqRows.find((d) => d.key === k)!);
-  const freqLog = (rule: string, quote: string, before: unknown, after: unknown) => { log(`dish frequency: ${rule}: ${quote}`); ruleImpact({ stage: "plan", rule: `dishFrequency.${rule}`, quote, before, after, effect: rule === "judged" ? "changed" : rule === "fallback" ? "dropped" : "added" }); };
-  if (!toFreq.length) freqLog("nothing", freqRows.length ? "every dish judged before" : "no dish with a said frequency", [...dishFreq.keys()], null);
-  /** Each dish's frequency judged by the model from the family's words (one retry on an answer that judges none of them). */
-  const judgeFrequencies = async (): Promise<Failure | null> => {
-    const ask = toFreq.map((d) => ({ dish: d.name, at: freqRows.filter((x) => x.key === d.key).map((x) => x.slot), how_often: d.frequency, words: uniq([d.said, ...plateWords(d.name)].filter((x): x is string => !!x)) }));
-    const now = new Map<string, DishFrequency>();
-    for (let attempt = 0; attempt < 2 && !now.size; attempt++) {
-      const r = await model({ tier: "balanced", task: "plan", purpose: "meal plan: how often dishes come", system: DISH_FREQ_SYSTEM, schema: DISH_FREQ_SCHEMA, maxTokens: 2500,
-        user: JSON.stringify({ meals: mainMeals, dishes: ask }) }, INGREDIENTS_RESERVE_MS);
-      if (!r.ok) { freqLog("fallback", r.code, toFreq.map((d) => d.name), "said word"); return isStop(r.code) ? r : null; }
-      for (const x of isObject(r.json) && Array.isArray(r.json.dishes) ? r.json.dishes.filter(isObject) : []) {
-        const d = toFreq.find((y) => same(y.name, String(x.dish ?? ""))), h = d ? checkedHabit(x, mainMeals) : null;
-        if (d && h) { now.set(d.key, h); freqLog("judged", d.name, ask.find((a) => same(a.dish, d.name))?.words, h); }
-        else freqLog("unmatched", String(x.dish ?? ""), x, null);
-      }
-      if (!now.size) freqLog(attempt ? "fallback" : "retry", "no dish judged in the answer", toFreq.map((d) => d.name), attempt ? "said word" : "asked again");
-    }
-    for (const [k, v] of now) dishFreq.set(k, v);
-    if (now.size) commit(db, deps.emit, (tx, ch) => saveDishFrequencies(tx, now, "app", ch));
-    return null;
-  };
-  const [f1, g, q1] = await Promise.all([unread.length ? readContains(unread) : null, guestsRead, toFreq.length ? judgeFrequencies() : null]);
-  if (q1) return stopped(q1);
-  // The fill counts a judged dish as so many a week, at its meals only (in memory: the family's word stays as they said it).
-  // (In place: the meals' facts read these rows.)
-  for (const [i, d] of withJudgedFrequency(library, dishFreq).entries()) library[i].frequency = d.frequency;
-  const fg = g ? takeGuests(g) : null;
-  if (f1) return stopped(f1);
-  if (fg) return stopped(fg);
+    facts, guestTags, done: new Set(), newDishes: new Map(), work: listDishWork(db) };
 
   // 3. The week filled by code from the templates; the cook's visits kept to her limit where a template fits; what is not
   // known for someone's rule comes back in unknowns, asked in the one question.
@@ -637,10 +678,12 @@ async function planInScope(deps: MakePlanDeps & { log: (line: string) => void },
   const addTo = (m: Map<string, string[]>, k: string, ps: string[]) => m.set(k, uniq([...(m.get(k) ?? []), ...ps]));
   /** Who a dish is not for: among its own people when it is only for some (a swap's item); someone whose own meal stands in
    *  for it, or whose own dish of its kind does (offOf, below: one plate each, never two). */
+  /** By date|slot|dish key: the people whose plate the repair chose again leaves a family dish of the meal off. */
+  const leftOff = new Map<string, string[]>();
   const notForOf = (d: PlanDay, name: string): string[] => { const f = forOf(d, name), k = placedKey(d, name);
     const kept = keptFor.get(k) ?? [];
     const own = f.length ? [] : (insteadAt.get(slotDayKey(d.date, d.slot)) ?? []).filter((p) => !kept.some((x) => same(x, p)));
-    return uniq([...notFor(w, f.length ? { ...d, people: f } : d, name), ...own, ...offOf(d, name)]); };
+    return uniq([...notFor(w, f.length ? { ...d, people: f } : d, name), ...own, ...offOf(d, name), ...(f.length ? [] : leftOff.get(k) ?? [])]); };
   for (const d of toPlan) {
     const k = slotDayKey(d.date, d.slot), all = filled.plates.get(k) ?? [], slot = slots.find((x) => same(x.name, d.slot));
     // Never more on a plate than the meal's plates hold (fillWeek withinPlate): one dal means one dal, a small box.
@@ -669,21 +712,90 @@ async function planInScope(deps: MakePlanDeps & { log: (line: string) => void },
   // the week, in place of the plate's dish of its kind, else that meal's plate of theirs with its kind; never a day kept as
   // set, never someone's own dish.
   const placeAt = (slot: string, n: string) => filled.places.get(dishKey(n)) ?? placeOfDish(w, slot, n);
+  // A judged dish at its count, spread, never two days running (exp.3: a dish said twice a week came two days in a row): the days
+  // around the run count (the day before the range, the week's days kept or planned before).
+  const nearSaved = listSlotDays(db, { from: addDays(weekStart, -1), to: addDays(weekEnd, 1) });
+  const nextTo = (a: string, b: string) => Math.abs(Date.parse(a) - Date.parse(b)) === 86_400_000;
+  const inWeek = (xs: string[]) => uniq(xs).filter((x) => x >= weekStart && x <= weekEnd);
+  const wantOf = (f: DishFrequency) => Math.round(f.times_per_week / Math.max(1, f.meals.length));
+  /** The dates a judged dish is had at a meal outside what the run plans: saved days it does not plan, and the days it keeps. */
+  const keptDates = (key: string, meal: string): string[] => {
+    const planning = new Set(toPlan.filter((d) => !d.fixed).map((d) => slotDayKey(d.date, d.slot)));
+    const has = (xs: string[]) => xs.some((n) => dishKey(n) === key);
+    return uniq([...nearSaved.filter((x) => !!x.date && same(x.slot, meal) && !planning.has(slotDayKey(x.date, x.slot)) && has(x.dishes.map((y) => y.dish))).map((x) => x.date!),
+      ...days.filter((d) => d.fixed && same(d.slot, meal) && has(d.dishes)).map((d) => d.date)]);
+  };
+  /** The planned meals' judged dishes checked as a whole: one on two days running, or on more days of the week than its count,
+   *  is said (by meal id) for the model to fix; too few where the range ends the week: a day apart from the others asked to
+   *  have it. `chosen`: an answer's meals (the rest of the run's meals as planned now). */
+  const judgedChecks = (chosen: ReadonlyMap<string, string[]>): Map<string, string[]> => {
+    const out = new Map<string, string[]>();
+    const add = (id: string, why: string) => out.set(id, [...(out.get(id) ?? []), why]);
+    for (const [key, f] of dishFreq) {
+      const row = library.find((d) => d.key === key);
+      if (!row || f.times_per_week < 1) continue;
+      const said = howOften.get(key) ?? `about ${f.times_per_week} a week`;
+      for (const meal of f.meals) {
+        const want = wantOf(f), taken = keptDates(key, meal);
+        for (const d of toPlan) if (!d.fixed && same(d.slot, meal) && !chosen.has(`${d.date}|${d.slot}`) && d.dishes.some((n) => dishKey(n) === key)) taken.push(d.date);
+        const asked = [...chosen].filter(([id]) => same(id.slice(id.indexOf("|") + 1), meal)).map(([id, xs]) => ({ id, date: id.slice(0, id.indexOf("|")), has: xs.some((n) => dishKey(n) === key) }))
+          .sort((a, b) => a.date.localeCompare(b.date));
+        for (const a of asked.filter((x) => x.has)) {
+          const near = taken.find((x) => nextTo(x, a.date));
+          if (near) { add(a.id, `${row.name} two days running (${weekdayLong(near < a.date ? near : a.date)} and ${weekdayLong(near < a.date ? a.date : near)}); the family: ${said}`); continue; }
+          if (inWeek([...taken, a.date]).length > want) { add(a.id, `${row.name} on more days this week than the family's ${said}`); continue; }
+          taken.push(a.date);
+        }
+        if (lastDay < weekEnd) continue;
+        let short = want - inWeek(taken).length;
+        for (const a of asked.filter((x) => !x.has && !taken.some((t) => t === x.date || nextTo(t, x.date)))) {
+          if (short-- <= 0) break;
+          add(a.id, `${row.name} comes ${said} and is on ${inWeek(taken).length} day${inWeek(taken).length === 1 ? "" : "s"} this week: have it here`);
+          taken.push(a.date);
+        }
+      }
+    }
+    return out;
+  };
+  /** The last word on a judged dish, whoever chose the plates: on the later of two days running, or past its count, the
+   *  family's other dish of its kind at that meal (the one had least this week) takes its place, logged. */
+  const spreadJudged = (stage: string) => {
+    for (const [key, f] of dishFreq) {
+      const row = library.find((d) => d.key === key);
+      if (!row || f.times_per_week < 1) continue;
+      for (const meal of f.meals) {
+        const want = wantOf(f), taken = keptDates(key, meal), kd = placeAt(meal, row.name).kind;
+        const planned = toPlan.filter((d) => !d.fixed && !d.skip && same(d.slot, meal) && d.dishes.some((n) => dishKey(n) === key)).sort((a, b) => a.date.localeCompare(b.date));
+        for (const d of planned) {
+          if (!taken.some((x) => nextTo(x, d.date)) && inWeek([...taken, d.date]).length <= want) { taken.push(d.date); continue; }
+          const sameDay = new Set(days.filter((x) => x !== d && x.date === d.date).flatMap((x) => x.dishes.map(dishKey)));
+          const uses = (k: string) => days.filter((x) => same(x.slot, meal) && x.dishes.some((n) => dishKey(n) === k)).length;
+          const alt = kd ? library.filter((r) => same(r.slot, meal) && r.key !== key && !dishFreq.has(r.key) && plannable(r) && notAType(r) && same(placeAt(meal, r.name).kind ?? "", kd)
+            && !d.dishes.some((n) => dishKey(n) === r.key) && !sameDay.has(r.key)).sort((a, b) => uses(a.key) - uses(b.key))[0] : undefined;
+          if (!alt) { taken.push(d.date); ruleImpact({ stage: "plan", rule: "dishFrequency.spreadKept", quote: `${d.date} ${d.slot} (${stage})`, before: row.name, after: "no other dish of its kind", effect: "added" }); continue; }
+          const before = [...d.dishes];
+          d.dishes = d.dishes.map((n) => (dishKey(n) === key ? alt.name : n));
+          if (!placedAs.has(placedKey(d, alt.name))) placedAs.set(placedKey(d, alt.name), { new: false, not_for: [], note: null, for_people: [] });
+          ruleImpact({ stage: "plan", rule: "dishFrequency.spread", quote: `${d.date} ${d.slot} (${stage})`, before, after: d.dishes, effect: "changed" });
+        }
+      }
+    }
+  };
   for (const [key, f] of dishFreq) {
     const row = library.find((d) => d.key === key);
     if (!row || f.times_per_week < 1) continue;
     for (const meal of f.meals) {
-      const want = Math.round(f.times_per_week / Math.max(1, f.meals.length)), kd = placeAt(meal, row.name).kind;
+      const want = wantOf(f), kd = placeAt(meal, row.name).kind;
       const has = (d: { dishes: string[] }) => d.dishes.some((n) => dishKey(n) === key);
-      const had = [...saved.filter((x) => !!x.date && x.date < from && same(x.slot, meal) && x.dishes.some((y) => dishKey(y.dish) === key)).map((x) => x.date!),
-        ...days.filter((d) => same(d.slot, meal) && has(d)).map((d) => d.date)];
+      const had = uniq([...keptDates(key, meal), ...toPlan.filter((d) => !d.fixed && same(d.slot, meal) && has(d)).map((d) => d.date)]);
       // Only on the days its plate is had (a Saturday plate on Saturdays), never over another dish placed to its own count.
       const plates = (slots.find((x) => same(x.name, meal))?.templates ?? []).filter((t) => t.parts.some((p) => "dish" in p && dishKey(String((p as { dish?: string }).dish ?? "")) === key));
       const onDay = (d: PlanDay) => (!plates.length || plates.some((t) => !t.days?.length || t.days.includes(weekdayOf(d.date)))) && (!row.days?.length || row.days.includes(weekdayOf(d.date)));
       const cands = toPlan.filter((d) => same(d.slot, meal) && !d.fixed && !d.skip && d.dishes.length && !has(d) && onDay(d));
       const spread = (d: PlanDay, taken: string[]) => Math.min(...taken.map((x) => Math.abs(Date.parse(x) - Date.parse(d.date))), Number.MAX_SAFE_INTEGER);
-      for (let i = uniq(had).length; i < want && cands.length; i++) {
-        const d = cands.reduce((a, b) => (spread(b, had) > spread(a, had) ? b : a));
+      for (let i = inWeek(had).length; i < want && cands.some((c) => !had.some((x) => nextTo(x, c.date))); i++) {
+        const open = cands.filter((c) => !had.some((x) => nextTo(x, c.date)));
+        const d = open.reduce((a, b) => (spread(b, had) > spread(a, had) ? b : a));
         cands.splice(cands.indexOf(d), 1);
         const same0 = kd ? d.dishes.find((n) => !forOf(d, n).length && same(placeAt(d.slot, n).kind ?? "", kd)) : undefined;
         let plate: string[] | null = same0 ? d.dishes.map((n) => (n === same0 ? row.name : n)) : null;
@@ -701,48 +813,69 @@ async function planInScope(deps: MakePlanDeps & { log: (line: string) => void },
         d.dishes = uniq(plate);
         had.push(d.date);
       }
-      freqLog("placed", `${row.name} at ${meal}`, `wanted ${want}`, `${uniq(had).filter((x) => x >= weekStart && x <= weekEnd).length} this week`);
+      freqLog("placed", `${row.name} at ${meal}`, `wanted ${want}`, `${inWeek(had).length} this week`);
     }
   }
-  // 3c. The model chooses each meal's dishes (judge/mealChoice.ts; owner, round 17): from a short list code prepares (the
-  // family's dishes of that meal, the dishes their plates name, a few catalog dishes of their plates' kinds, the fill's), every one
-  // passing the hard rules, with the family's words, the people, the week so far and the cook's visit. Code checks the answer and
-  // places it; a meal whose answer does not check out keeps the fill's plate, logged. Family meals only: someone's own dish and a
-  // box that carries a meal stay as the code places them (structural, by person).
+  spreadJudged("filled");
+  // 3c. The model chooses the dishes of every meal of the range in one go (judge/mealChoice.ts; owner, exp.4: "plan the whole set
+  // of days at once first"): from a short list code prepares for each meal (the family's dishes there, the dishes their plates
+  // name or their words call, a few catalog dishes of their plates' kinds, the fill's), every one passing the hard rules, with the
+  // family's words, the people, the meals around and the cook's visit. Code checks the answer and places it; a meal not right is
+  // asked again once, alone, with why. A meal the model never chose is never planned by code (owner, exp.4): the plan waits.
+  // Family meals only: someone's own dish and a box that carries a meal stay as the code places them (structural, by person).
   const choosing = slots.filter((s) => s.kind === "main" && !own.some((o) => same(o.name, s.name))).map((s) => ({ slot: s,
     days: toPlan.filter((d) => same(d.slot, s.name) && !d.fixed && !d.skip && d.dishes.length > 0),
     templates: filled.templates.get(s.name.toLowerCase()) ?? s.templates ?? [], filled: new Map<string, string[]>() })).filter((m) => m.days.length);
   for (const m of choosing) for (const d of m.days) m.filled.set(d.date, d.dishes.filter((n) => !forOf(d, n).length));
+  const howOften = new Map<string, string>();
+  for (const r of library) { const f = dishFreq.get(r.key), words = uniq([r.frequency ?? "", r.said ?? "", ...plateWords(r.name, r.slot)].filter(Boolean));
+    if (f || words.length) howOften.set(r.key, [f ? `about ${f.times_per_week} a week${f.meals.length ? ` at ${f.meals.join(", ")}` : ""}` : "", ...words.map((x) => `"${x}"`)].filter(Boolean).join("; ")); }
+  const children = scoring.people.filter((p) => p.group === "child").map((p) => p.name.toLowerCase());
+  const newBudget = Math.max(newDishesSet(db) ?? 2, uniq(filled.placed.map((p) => dishKey(p.dish))).length);
+  /** The meals planned now, by date then meal (family dishes): what a request shows around the meals it asks. */
+  const aroundNow = () => { const out: Record<string, Record<string, string[]>> = {};
+    for (const d of days.filter((x) => !x.skip && x.dishes.length && !own.some((o) => same(o.name, x.slot)))) (out[d.date] ??= {})[d.slot] = d.dishes.filter((n) => !forOf(d, n).length);
+    return out; };
+  /** The meals the model chose nothing for that check out: planned by no one (the plan waits for the model). */
+  const unchosen: string[] = [];
+  const chooseDeps = (meals: MealToChoose[], usedNew?: ReadonlySet<string>): ChooseDeps => ({ w, meals, rules, library, cuisines: scoring.cuisines, ownItems: filled.ownItems ?? w.ownItems,
+    howOften, newBudget, usedNew, childAt: (d) => d.people.some((p) => children.includes(p.toLowerCase())),
+    placeOf: (slot, n) => { const pl = filled.places.get(dishKey(n)) ?? placeOfDish(w, slot, n); return { kind: pl.kind ?? null, sub: pl.sub ?? null }; },
+    needsOf: (p) => uniq([...foodOf(scoring, p).goals.map((g) => g.replace(/_/g, " ")), ...rules.filter((r) => !r.hard && !!r.who && same(r.who, p)).map((r) => r.quote)]),
+    cookAt: (d) => { const v = visits.find((x) => x.meals.some((m0) => same(m0, d.slot)) && (!x.days.length || x.days.includes(weekdayOf(d.date))));
+      return v ? `${v.cook ?? "the cook"} makes ${v.label} in one visit${v.cap ? `, at most ${v.cap} dishes` : ""}` : null; },
+    around: aroundNow,
+    // A change's re-plan (a scope): the change in words and each meal's dishes as they were, for the model to keep where the
+    // change does not touch them.
+    ...(deps.scope ? { change: deps.scope.why, wasOf: (d: PlanDay) => saved.find((x) => x.date === d.date && same(x.slot, d.slot))?.dishes.filter((x) => !x.for_people.length).map((x) => x.dish) ?? null } : {}),
+    lastWeek: (slot) => (histories.get(slot.toLowerCase()) ?? []).filter((h) => !!h.date && h.date < weekStart && h.date >= addDays(weekStart, -7)).flatMap((h) => h.dishes.map((x) => x.dish)),
+    weekChecks: (chosen) => judgedChecks(chosen),
+    ask: (req) => model(req, INGREDIENTS_RESERVE_MS),
+    placed: (d, chosen, why, cands) => {
+      const before = d.dishes.filter((n) => !forOf(d, n).length);
+      if (!chosen) {
+        ruleImpact({ stage: "plan", rule: "mealChoice.fallback", quote: `${d.date} ${d.slot}`, before: why, after: codePath(db)?.fill ? before : "not planned", effect: "dropped" });
+        if (!codePath(db)?.fill) unchosen.push(`${d.date} ${d.slot}: ${why.join("; ")}`);
+        return;
+      }
+      for (const n of chosen) {
+        if (!placedAs.has(placedKey(d, n))) placedAs.set(placedKey(d, n), { new: false, not_for: [], note: null, for_people: [] });
+        const c = cands.find((x) => dishKey(x.dish) === dishKey(n));
+        if (c?.kind && !filled.places.has(dishKey(n))) filled.places.set(dishKey(n), { kind: c.kind, sub: c.sub, item: c.yours ? null : c.dish });
+      }
+      d.dishes = [...chosen, ...d.dishes.filter((n) => forOf(d, n).length > 0)];
+      ruleImpact({ stage: "plan", rule: "mealChoice.chosen", quote: `${d.date} ${d.slot}`, before, after: chosen, effect: "changed" });
+    } });
   if (choosing.length) {
-    const howOften = new Map<string, string>();
-    for (const r of library) { const f = dishFreq.get(r.key), words = uniq([r.frequency ?? "", r.said ?? "", ...plateWords(r.name, r.slot)].filter(Boolean));
-      if (f || words.length) howOften.set(r.key, [f ? `about ${f.times_per_week} a week${f.meals.length ? ` at ${f.meals.join(", ")}` : ""}` : "", ...words.map((x) => `"${x}"`)].filter(Boolean).join("; ")); }
-    const children = scoring.people.filter((p) => p.group === "child").map((p) => p.name.toLowerCase());
     const t1 = clock();
-    const res = await chooseWeek({ w, meals: choosing, rules, library, cuisines: scoring.cuisines, howOften, newBudget: Math.max(newDishesSet(db) ?? 2, uniq(filled.placed.map((p) => dishKey(p.dish))).length),
-      childAt: (d) => d.people.some((p) => children.includes(p.toLowerCase())),
-      placeOf: (slot, n) => { const pl = filled.places.get(dishKey(n)) ?? placeOfDish(w, slot, n); return { kind: pl.kind ?? null, sub: pl.sub ?? null }; },
-      needsOf: (p) => uniq([...foodOf(scoring, p).goals.map((g) => g.replace(/_/g, " ")), ...rules.filter((r) => !r.hard && !!r.who && same(r.who, p)).map((r) => r.quote)]),
-      cookAt: (d) => { const v = visits.find((x) => x.meals.some((m0) => same(m0, d.slot)) && (!x.days.length || x.days.includes(weekdayOf(d.date))));
-        return v ? `${v.cook ?? "the cook"} makes ${v.label} in one visit${v.cap ? `, at most ${v.cap} dishes` : ""}` : null; },
-      weekSoFar: () => { const out: Record<string, Record<string, string[]>> = {};
-        for (const d of days.filter((x) => !x.skip && x.dishes.length && !own.some((o) => same(o.name, x.slot)))) (out[d.date] ??= {})[d.slot] = d.dishes.filter((n) => !forOf(d, n).length);
-        return out; },
-      lastWeek: (slot) => (histories.get(slot.toLowerCase()) ?? []).filter((h) => !!h.date && h.date < weekStart && h.date >= addDays(weekStart, -7)).flatMap((h) => h.dishes.map((x) => x.dish)),
-      ask: (req) => model(req, INGREDIENTS_RESERVE_MS),
-      placed: (d, chosen, why, cands) => {
-        const before = d.dishes.filter((n) => !forOf(d, n).length);
-        if (!chosen) { ruleImpact({ stage: "plan", rule: "mealChoice.fallback", quote: `${d.date} ${d.slot}`, before: why, after: before, effect: "dropped" }); return; }
-        for (const n of chosen) {
-          if (!placedAs.has(placedKey(d, n))) placedAs.set(placedKey(d, n), { new: false, not_for: [], note: null, for_people: [] });
-          const c = cands.find((x) => dishKey(x.dish) === dishKey(n));
-          if (c?.kind && !filled.places.has(dishKey(n))) filled.places.set(dishKey(n), { kind: c.kind, sub: c.sub, item: c.yours ? null : c.dish });
-        }
-        d.dishes = [...chosen, ...d.dishes.filter((n) => forOf(d, n).length > 0)];
-        ruleImpact({ stage: "plan", rule: "mealChoice.chosen", quote: `${d.date} ${d.slot}`, before, after: chosen, effect: "changed" });
-      } });
-    log(`meals chosen by the model: ${choosing.length} request${choosing.length === 1 ? "" : "s"} (${res.calls} made) in ${clock() - t1} ms`);
+    const res = await chooseRange(chooseDeps(choosing));
+    log(`meals chosen by the model: ${choosing.reduce((n, m) => n + m.days.length, 0)} meals in ${res.split} request${res.split === 1 ? "" : "s"} (${res.calls} made, ${res.fallbacks} not chosen) in ${clock() - t1} ms`);
     if (res.stop && !res.stop.ok) return stopped(res.stop);
+    if (unchosen.length) {
+      log(`not planned: the model chose nothing for ${unchosen.join(" | ")}`);
+      return done({ ok: false, reason: "model_unavailable", say: PLAN_LATER_SAY });
+    }
+    spreadJudged("chosen");
   }
   // A meal the family set by hand that a change settles (deps.settle: a swap, a side added, a plate set for a day): its dishes
   // as they set them, pinned, and the meal scored and repaired around them like any other (round 16: one pipeline).
@@ -817,15 +950,16 @@ async function planInScope(deps: MakePlanDeps & { log: (line: string) => void },
   // (the same base named the same way; what the catalog knows of their ingredients given as context), checked, and kept. A call
   // that fails leaves those dishes at their usual estimate, logged.
   const judged = w.work!;
-  const toJudge = uniq(days.filter((d) => !d.skip).flatMap((d) => d.dishes)).filter((n) => !judged.has(dishKey(n)));
-  if (toJudge.length) {
+  const judgeWork = async (): Promise<Failure | null> => {
+    const toJudge = uniq(days.filter((d) => !d.skip).flatMap((d) => d.dishes)).filter((n) => !judged.has(dishKey(n)));
+    if (!toJudge.length) return null;
     const known = uniq([...judged.values()].flatMap((x) => (x.base ? [x.base.name] : [])));
     const batches = Array.from({ length: Math.ceil(toJudge.length / CONTAINS_BATCH) }, (_, j) => toJudge.slice(j * CONTAINS_BATCH, (j + 1) * CONTAINS_BATCH));
     const answers = await Promise.all(batches.map((batch) => model({ tier: "balanced", task: "plan", purpose: "meal plan: how dishes are made", system: BLOCKS_SYSTEM, schema: BLOCKS_SCHEMA,
       maxTokens: 4000, user: JSON.stringify({ dishes: batch, known, ingredients: Object.fromEntries(batch.flatMap((n) => { const i = catalogIngredients(n); return i?.length ? [[n, i.map((x) => x.name)]] : []; })) }) }, INGREDIENTS_RESERVE_MS)));
     const now = new Map<string, DishWork>();
     for (const [i, r] of answers.entries()) {
-      if (!r.ok) { log(`how dishes are made: not judged (${r.code}) for ${batches[i].join(", ")}: their usual estimate`); ruleImpact({ stage: "plan", rule: "blocks.fallback", quote: r.code, before: batches[i], after: "usual estimate", effect: "dropped" }); if (isStop(r.code)) return stopped(r); continue; }
+      if (!r.ok) { log(`how dishes are made: not judged (${r.code}) for ${batches[i].join(", ")}: their usual estimate`); ruleImpact({ stage: "plan", rule: "blocks.fallback", quote: r.code, before: batches[i], after: "usual estimate", effect: "dropped" }); if (isStop(r.code)) return r; continue; }
       for (const x of isObject(r.json) && Array.isArray(r.json.dishes) ? r.json.dishes.filter(isObject) : []) {
         const n = batches[i].find((y) => same(y, String(x.dish ?? "")));
         if (n) now.set(dishKey(n), checkedWork(n, x));
@@ -834,7 +968,8 @@ async function planInScope(deps: MakePlanDeps & { log: (line: string) => void },
     for (const [k, v] of now) judged.set(k, v);
     commit(db, deps.emit, (tx, ch) => saveDishWork(tx, now, "app", ch));
     log(`how dishes are made: ${now.size} of ${toJudge.length} judged; bases ${uniq([...now.values()].flatMap((x) => (x.base ? [x.base.name] : []))).join(", ") || "none"}`);
-  }
+    return null;
+  };
   // 3b. The score drives the plan (round 13; round 16: on the plates as they will be sent). Each planned meal, its own dishes,
   // packed plates and who is off what in place, is scored; one failing a hard gate, below its Ease bar or leaving someone
   // below their bar is repaired (small changes, each re-scored, kept only when the meal and the week come out better), then
@@ -1047,6 +1182,65 @@ async function planInScope(deps: MakePlanDeps & { log: (line: string) => void },
     const dishes = uniq([...plate, ...ownDishes.filter((n) => !plate.some((x) => dishKey(x) === dishKey(n)))]);
     return { dishes, state: Object.fromEntries(dishes.map((n) => [dishKey(n), ownDishes.includes(n) ? forOf(d, n) : []])), why: "planned anew" };
   };
+  const typesNow = typesOf(slots, library);
+  /** A meal as it is now, as a change that puts it back: its dishes, who each is for, and who a person's plate left off. */
+  const snapshotOf = (d: PlanDay): Candidate & { off?: [string, string[]][] } => ({ dishes: [...d.dishes], state: stateOf(d), why: "as it was",
+    off: [...leftOff].filter(([k]) => k.startsWith(`${d.date}|${d.slot}|`)) });
+  const applyBack = (d: PlanDay, c: Candidate & { off?: [string, string[]][] }) => {
+    applyCandidate(d, c);
+    if (!c.off) return;
+    for (const k of [...leftOff.keys()].filter((x) => x.startsWith(`${d.date}|${d.slot}|`))) leftOff.delete(k);
+    for (const [k, v] of c.off) leftOff.set(k, v);
+  };
+  /** One unit chosen again by the model (judge/mealChoice.ts chooseUnit), the rest of the plan fixed around it, and put in
+   *  place: a person's plate (their own dishes beside the meal's, those of the meal they leave off said), or the meal's or the
+   *  day's dishes (the family's named dishes kept, each person's own kept beside them). */
+  const rechoose = async (u: Unit): Promise<{ outcome: "applied" | "refused" | "silent"; stop: ModelResult | null }> => {
+    const bySlot = new Map<string, PlanDay[]>();
+    for (const d of u.days) bySlot.set(d.slot, [...(bySlot.get(d.slot) ?? []), d]);
+    const meals: MealToChoose[] = [...bySlot].flatMap(([slot, ds]) => { const s0 = slots.find((x) => same(x.name, slot));
+      return s0 ? [{ slot: s0, days: ds, templates: filled.templates.get(slot.toLowerCase()) ?? s0.templates ?? [], filled: new Map(ds.map((d) => [d.date, d.dishes.filter((n) => !forOf(d, n).length)])) }] : []; });
+    const inUnit = new Set(u.days.map((d) => slotDayKey(d.date, d.slot)));
+    const isNew = (d: PlanDay, n: string) => !!placedAs.get(placedKey(d, n))?.new || filled.placed.some((p) => dishKey(p.dish) === dishKey(n));
+    const usedNew = new Set(toPlan.filter((d) => !inUnit.has(slotDayKey(d.date, d.slot))).flatMap((d) => d.dishes.filter((n) => isNew(d, n)).map(dishKey)));
+    const r = await chooseUnit(chooseDeps(meals, usedNew), u.days.map((d) => ({ id: idOf(d), fix: u.fix,
+      keep: u.kind === "plate" ? [] : d.dishes.filter((n) => !forOf(d, n).length && isPinned(d, n)), ...(u.who ? { only_for: u.who } : {}) })));
+    if (!r.chosen) { log(`repair: ${u.kind} ${u.days.map((d) => `${d.date} ${d.slot}`).join(", ")} not chosen again: ${r.why.join("; ").slice(0, 300)}`); return { outcome: r.answered ? "refused" : "silent", stop: r.stop }; }
+    for (const d of u.days) {
+      const chosen = r.chosen.get(idOf(d));
+      if (!chosen) continue;
+      const cands = r.candidates.get(d.slot.toLowerCase()) ?? [];
+      for (const n of chosen) { const c = cands.find((x) => dishKey(x.dish) === dishKey(n)); if (c?.kind && !filled.places.has(dishKey(n))) filled.places.set(dishKey(n), { kind: c.kind, sub: c.sub, item: c.yours ? null : c.dish }); }
+      const has = (xs: string[], n: string) => xs.some((x) => dishKey(x) === dishKey(n));
+      if (u.kind === "plate" && u.who) {
+        const who = u.who, fam = d.dishes.filter((n) => !forOf(d, n).length);
+        const others = d.dishes.filter((n) => forOf(d, n).length && !forOf(d, n).every((p) => same(p, who)));
+        const theirs = chosen.filter((n) => !has(fam, n));
+        const state = Object.fromEntries([...fam.map((n) => [dishKey(n), [] as string[]] as const), ...others.map((n) => [dishKey(n), forOf(d, n).filter((p) => !same(p, who))] as const),
+          ...theirs.map((n) => [dishKey(n), [who]] as const)]);
+        applyCandidate(d, { dishes: uniq([...fam, ...others, ...theirs]), state, why: `${who}'s plate chosen again` });
+        for (const n of fam) { const k = placedKey(d, n), off = (leftOff.get(k) ?? []).filter((p) => !same(p, who)); leftOff.set(k, has(chosen, n) ? off : [...off, who]); }
+      } else {
+        const own = d.dishes.filter((n) => forOf(d, n).length && !has(chosen, n));
+        applyCandidate(d, { dishes: uniq([...chosen, ...own]), state: Object.fromEntries([...chosen.map((n) => [dishKey(n), [] as string[]] as const), ...own.map((n) => [dishKey(n), forOf(d, n)] as const)]),
+          why: `${u.kind} chosen again` });
+      }
+      ruleImpact({ stage: "plan", rule: "repair.chosen", quote: `${d.date} ${d.slot} (${u.kind}${u.who ? ` for ${u.who}` : ""})`, before: u.fix.slice(0, 4), after: d.dishes, effect: "changed" });
+    }
+    return { outcome: "applied", stop: null };
+  };
+  /** A real dish in place of a dish type on a plate: of the family's words for it first ("aloo": the catalog's aloo dishes of its
+   *  kind), then the family's dishes of its kind at that meal, then the catalog's everyday ones; none had that day. */
+  const realDishOf = (d: PlanDay, n: string): string | null => {
+    const kd = kindOf(d.slot, n).kind;
+    if (!kd) return null;
+    const on = new Set(days.filter((x) => x.date === d.date).flatMap((x) => x.dishes.map(dishKey)));
+    const words = dishKey(n).split(" ").filter(Boolean), nameWords = (x: string) => dishKey(x).split(" ");
+    const items = suggestable(kd, { cuisines: scoring.cuisines });
+    const theirs = library.filter((r) => same(r.slot, d.slot) && plannable(r) && notAType(r) && !typesNow.isType(r.name) && same(kindOf(d.slot, r.name).kind ?? "", kd)).map((r) => r.name);
+    return [...items.filter((it) => words.every((x) => nameWords(it.name).includes(x))).map((it) => it.name), ...theirs, ...items.filter((it) => it.tier === "everyday").map((it) => it.name)]
+      .find((x) => !on.has(dishKey(x)) && !typesNow.isType(x)) ?? null;
+  };
   // The cook's sessions (a visit's meals made together) estimated by the model (visitTime.ts): those of the plan as filled now,
   // and after the repair those it changed; the summed minutes where none is estimated (a failed call, logged).
   const estimateVisits = async (): Promise<Failure | null> => {
@@ -1071,18 +1265,18 @@ async function planInScope(deps: MakePlanDeps & { log: (line: string) => void },
     return null;
   };
   scoring.visits ??= new Map();
-  const v1 = await estimateVisits();
-  if (v1) return stopped(v1);
   const loops: LoopLog[] = [];
   // 3d. The model's atomic scores (score/atoms.ts) for every planned meal as chosen: narrow questions, several a request, kept by
   // their exact inputs; the score combines them with the household's weights. A question with no answer is measured by its formula.
   /** The questions asked this run (one not answered is not asked again in the run: its formula stands). */
   const atomsTried = new Set<string>();
-  const judgeAtoms = async (stage: string): Promise<Failure | null> => {
+  /** `kinds`: only these questions (the cook's work waits for the cook's time); `meals`: only these meals (a repaired unit). */
+  const judgeAtoms = async (stage: string, only: { kinds?: (k: AtomKind) => boolean; meals?: ReadonlySet<string> } = {}): Promise<Failure | null> => {
     if (!scoring.atoms) return null;
-    const planned = new Set(toPlan.map((d) => slotDayKey(d.date, d.slot)));
+    const planned = only.meals ?? new Set(toPlan.map((d) => slotDayKey(d.date, d.slot)));
     const views = viewsOf({ w, days, toPlan, ctx: scoring, today, dishOf: dishOfNow, past: pastMeals });
-    const all = uniq(views.filter((v) => planned.has(slotDayKey(v.date, v.slot))).flatMap((v) => atomItems(v, views, scoring.atoms!.context).map((x) => x.item)));
+    const all = uniq(views.filter((v) => planned.has(slotDayKey(v.date, v.slot))).flatMap((v) => atomItems(v, views, scoring.atoms!.context).map((x) => x.item)))
+      .filter((x) => !only.kinds || only.kinds(x.kind));
     const items = [...new Map(all.filter((x) => !atomsTried.has(x.key)).map((x) => [x.key, x])).values()];
     for (const x of items) atomsTried.add(x.key);
     const t2 = clock();
@@ -1091,18 +1285,90 @@ async function planInScope(deps: MakePlanDeps & { log: (line: string) => void },
     if (r.asked > r.answered) ruleImpact({ stage: "plan", rule: "atoms.fallback", quote: stage, before: r.asked - r.answered, after: "formula", effect: "dropped" });
     return r.stop && !r.stop.ok ? r.stop : null;
   };
-  const a1 = await judgeAtoms("as chosen");
+  // 5. The ingredients: each dish of a meal asked once for all its days (perf, 27 Nov: a call a day was 3 to 7 calls), in
+  // batches, once more for what a batch left out; a day with fewer people takes its share of the amounts. Read beside the scoring
+  // (exp.4), then once more for the dishes the repair brought.
+  const got = new Map<string, (Ingredient & { tags: string[] })[]>();   // date|slot|dish key
+  const noIngredients: string[] = [];
+  const allSlots = weekSlots(w);
+  const hardAt = (d: PlanDay, p: string) => rules.filter((r) => r.hard && r.what !== "swap" && (!r.who || same(r.who, p)) && ruleBinds(r, d.date, w.slots.get(d.slot.toLowerCase())?.slot, d.slot, allSlots, presentAt(d)));
+  /** The tags a rule takes out of a dish's ingredients: onion and garlic stay where a portion is kept aside (contract rule 7). */
+  const avoided = (r: Rule, dish: string) => forbidden(r).filter((t) => t !== "onion_garlic" || isAllergyRule(r) || mostlyOnion(dish));
+  const avoidTags = (d: PlanDay) => uniq(d.people.flatMap((p) => hardAt(d, p).flatMap(forbidden)));
+  const eating = (d: PlanDay) => d.people.length + d.guests.reduce((n, g) => n + (g.count || 0), 0);
+  // A dish the family set by hand keeps the ingredients saved with it (read when they set it, or given): never read again.
+  const savedIngredients = (d: PlanDay, name: string) => pinnedAt.has(slotDayKey(d.date, d.slot))
+    ? saved.find((x) => x.date === d.date && same(x.slot, d.slot))?.dishes.find((x) => dishKey(x.dish) === dishKey(name))?.ingredients ?? null : null;
+  /** The plan's dishes to read now (none set by hand with theirs saved), one ask per meal and dish. */
+  const ingredientAsksNow = () => ingredientAsks(toPlan.flatMap((d) => d.dishes.filter((name) => !savedIngredients(d, name)?.length)
+    .map((name) => ({ date: d.date, slot: d.slot, name, people: eating(d), tags: avoidTags(d) }))));
+  /** Each read dish's ingredients and the people they were read for, by slot|dish key. */
+  const answered = new Map<string, { list: (Ingredient & { tags: string[] })[]; people: number }>();
+  const readIngredients = async (list: IngredientAsk[]): Promise<Failure | null> => {
+    const firstDate = toPlan.map((d) => d.date).sort()[0] ?? from;
+    const batches: IngredientAsk[][] = [];
+    for (let i = 0; i < list.length; i += CONTAINS_BATCH) batches.push(list.slice(i, i + CONTAINS_BATCH));
+    const stops = await Promise.all(batches.map(async (batch): Promise<Failure | null> => {
+      const r = await model({ tier: "balanced", task: "plan", purpose: "meal plan: the dishes' ingredients", system: INGREDIENT_SYSTEM, schema: INGREDIENT_SCHEMA, maxTokens: 8000,
+        user: JSON.stringify({ date: firstDate, day: weekdayOf(firstDate), dishes: batch.map(({ slot, name, people, tags }) => ({ slot, name, people, ...(tags.length ? { tags } : {}) })) }) }, SAVE_RESERVE_MS);
+      if (!r.ok) return isStop(r.code) ? r : null;
+      for (const x of ingredientsFrom(r.json)) {
+        if (!x.ingredients.length) continue;
+        const a = batch.find((y) => same(y.slot, x.slot) && same(y.name, x.name)) ?? batch.find((y) => same(y.name, x.name));
+        if (a) answered.set(askKey(a.slot, a.name), { list: x.ingredients, people: a.people });
+      }
+      return null;
+    }));
+    return stops.find((x) => x) ?? null;
+  };
+  /** Every dish of the plan not read yet read: each asked twice at most (once more for what a batch left out). */
+  const ingredientTries = new Map<string, number>();
+  const readAllIngredients = async (): Promise<Failure | null> => {
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const left = ingredientAsksNow().filter((a) => !answered.get(askKey(a.slot, a.name))?.list.length && (ingredientTries.get(askKey(a.slot, a.name)) ?? 0) < 2);
+      if (!left.length) return null;
+      for (const a of left) ingredientTries.set(askKey(a.slot, a.name), (ingredientTries.get(askKey(a.slot, a.name)) ?? 0) + 1);
+      const stop = await readIngredients(left);
+      if (stop) return stop;
+    }
+    return null;
+  };
+  // 3d. The whole plan scored at once (owner, exp.4): every planned meal's atomic questions (score/atoms.ts) in parallel batches,
+  // and beside them how the dishes are made, the cook's time (only the cook's-work question waits for it) and the ingredients.
+  const ingredientsFirst = readAllIngredients();
+  const [a1, w1] = await Promise.all([judgeAtoms("as chosen", { kinds: (k) => k !== "work" }),
+    judgeWork().then(async (f) => f ?? (await estimateVisits())).then(async (f) => f ?? (await judgeAtoms("as chosen: the cook's work", { kinds: (k) => k === "work" })))]);
   if (a1) return stopped(a1);
-  const pending = repairPlan(toPlan.filter((d) => !d.fixed && !d.skip && d.dishes.length && !isOwnSlot(slots.find((x) => same(x.name, d.slot)) ?? { id: "" })), {
-    score: scoreNow, bar: barAt, candidates: candidatesOf, apply: applyCandidate, anew: anewOf, snapshot: (d) => ({ dishes: [...d.dishes], state: stateOf(d), why: "as it was" }), log }, loops);
-  // A dish type is never sent as a dish (owner, round 15: "Usual sabji", "Sabzi"): one the repair left is taken off its meal,
-  // logged; the meal's gates then say what it lacks.
-  const ownName = (n: string) => library.some((r) => r.key === dishKey(n) && !r.suggested);
-  for (const d of toPlan) {
-    const types = d.dishes.filter((n) => isDishType(n, ownName(n)));
+  if (w1) return stopped(w1);
+  // 3e. Each meal below its bar or failing a check repaired one by one, at its smallest unit (a person's plate, the meal, the
+  // day): chosen again by the model with why, the rest of the plan fixed around it, scored again, kept when better (repair.ts
+  // repairByChoice). The formula's small changes stay only for a test's fake model that never answers (codePath).
+  const repairStop: { r: ModelResult | null } = { r: null };
+  let behind: Promise<Failure | null> = Promise.resolve(null), ingredientsBehind: Promise<Failure | null> = ingredientsFirst;
+  const repairable = toPlan.filter((d) => !d.fixed && !d.skip && d.dishes.length && !isOwnSlot(slots.find((x) => same(x.name, d.slot)) ?? { id: "" }));
+  const formulaDeps = { score: scoreNow, bar: barAt, candidates: candidatesOf, apply: applyCandidate, anew: anewOf, snapshot: (d: PlanDay) => ({ dishes: [...d.dishes], state: stateOf(d), why: "as it was" }), log };
+  const pending = await repairByChoice(repairable, { score: scoreNow, bar: barAt, apply: applyBack, snapshot: snapshotOf, log,
+    handFixed: (d) => setByHand(d), dayOf: (d) => repairable.filter((x) => x.date === d.date),
+    rechoose: async (unit) => { const r = await rechoose(unit); if (r.stop) repairStop.r = r.stop; return r.outcome; },
+    // A unit judged again by its quick questions only (the cook's work by its formula until the end): a step of the repair is
+    // one choice and one round of scores.
+    rescore: async (unit) => {
+      const a = await judgeAtoms("repair", { meals: new Set(unit.days.map((d) => slotDayKey(d.date, d.slot))), kinds: (k) => k !== "work" });
+      if (a) repairStop.r = a; },
+    // A unit kept: how its new dishes are made and their ingredients read at once, behind the repair (never in its way).
+    kept: () => { behind = behind.then(async (f) => f ?? (await judgeWork())); ingredientsBehind = ingredientsBehind.then(async (f) => f ?? (await readAllIngredients())); },
+    fallback: codePath(db)?.fill ? (d) => repairPlan([d], formulaDeps, loops) : undefined }, loops);
+  if (repairStop.r && !repairStop.r.ok) return stopped(repairStop.r);
+  // A dish type is never sent as a dish (owner, round 15: "Usual sabji", "Sabzi"; exp.3: "Aloo", "Beans" the model judged
+  // kinds): one left on a plate gives way to a real dish of its kind (the family's at that meal, else the catalog's), logged.
+  // The save point refuses any that is still there.
+  for (const d of toPlan.filter((x) => !x.edited)) {
+    const types = d.dishes.filter((n) => typesNow.isType(n));
     if (!types.length) continue;
-    ruleImpact({ stage: "plan", rule: "dishType.invariant", quote: `${d.date} ${d.slot}`, before: d.dishes, after: types, effect: "dropped" });
-    d.dishes = d.dishes.filter((n) => !types.includes(n));
+    const before = [...d.dishes];
+    d.dishes = uniq(d.dishes.flatMap((n) => { if (!types.includes(n)) return [n]; const real = realDishOf(d, n); return real ? [real] : []; }));
+    for (const n of d.dishes) if (!placedAs.has(placedKey(d, n))) placedAs.set(placedKey(d, n), { new: false, not_for: [], note: null, for_people: [] });
+    ruleImpact({ stage: "plan", rule: "dishType.invariant", quote: `${d.date} ${d.slot}`, before, after: d.dishes, effect: "changed" });
   }
   // A dish the repair brought that the family has never had is a new dish like one the fill placed: said as new, kept in their
   // library as the planner's suggestion.
@@ -1121,7 +1387,8 @@ async function planInScope(deps: MakePlanDeps & { log: (line: string) => void },
       filled.placed.push({ date: d.date, slot: d.slot, dish: n, like: null, kind: pl.kind, sub: pl.sub ?? null } as (typeof filled.placed)[number]);
     }
   }
-  const v2 = await estimateVisits();
+  // The repaired plan: how its new dishes are made, the cook's time again, then the questions not asked yet (the cook's work).
+  const v2 = (await behind) ?? (await judgeWork()) ?? (await estimateVisits());
   if (v2) return stopped(v2);
   // The meals the repair changed are judged too, so the saved plan's score is the model's wherever it answered.
   const a2 = await judgeAtoms("after repair");
@@ -1191,49 +1458,14 @@ async function planInScope(deps: MakePlanDeps & { log: (line: string) => void },
   /** A meal's own note as saved and said: a fast's, and a light note of a meal kept harder than its bar. */
   const mealNoteOf = (d: PlanDay): string | null => [...d.fasting, ...(easeNotes.has(slotDayKey(d.date, d.slot)) ? [easeNotes.get(slotDayKey(d.date, d.slot))!] : [])].join("; ") || null;
 
-  // 5. The ingredients: each dish of a meal asked once for all its days (perf, 27 Nov: a call a day was 3 to 7 calls), in
-  // batches, once more for what a batch left out; a day with fewer people takes its share of the amounts.
-  const got = new Map<string, (Ingredient & { tags: string[] })[]>();   // date|slot|dish key
-  const noIngredients: string[] = [];
-  const allSlots = weekSlots(w);
-  const hardAt = (d: PlanDay, p: string) => rules.filter((r) => r.hard && r.what !== "swap" && (!r.who || same(r.who, p)) && ruleBinds(r, d.date, w.slots.get(d.slot.toLowerCase())?.slot, d.slot, allSlots, presentAt(d)));
-  /** The tags a rule takes out of a dish's ingredients: onion and garlic stay where a portion is kept aside (contract rule 7). */
-  const avoided = (r: Rule, dish: string) => forbidden(r).filter((t) => t !== "onion_garlic" || isAllergyRule(r) || mostlyOnion(dish));
-  const avoidTags = (d: PlanDay) => uniq(d.people.flatMap((p) => hardAt(d, p).flatMap(forbidden)));
-  const eating = (d: PlanDay) => d.people.length + d.guests.reduce((n, g) => n + (g.count || 0), 0);
-  // A dish the family set by hand keeps the ingredients saved with it (read when they set it, or given): never read again.
-  const savedIngredients = (d: PlanDay, name: string) => pinnedAt.has(slotDayKey(d.date, d.slot))
-    ? saved.find((x) => x.date === d.date && same(x.slot, d.slot))?.dishes.find((x) => dishKey(x.dish) === dishKey(name))?.ingredients ?? null : null;
+  const ingredientsLast = (await ingredientsBehind) ?? (await readAllIngredients());
+  if (ingredientsLast) return stopped(ingredientsLast);
   for (const d of toPlan) for (const name of d.dishes) { const had = savedIngredients(d, name); if (had?.length) got.set(placedKey(d, name), had.map((i) => ({ ...i, tags: [] }))); }
-  const asks = ingredientAsks(toPlan.flatMap((d) => d.dishes.filter((name) => !got.has(placedKey(d, name))).map((name) => ({ date: d.date, slot: d.slot, name, people: eating(d), tags: avoidTags(d) }))));
-  const answered = new Map<string, (Ingredient & { tags: string[] })[]>();   // slot|dish key
-  const firstDate = toPlan.map((d) => d.date).sort()[0] ?? from;
-  const readIngredients = async (list: IngredientAsk[]): Promise<Failure | null> => {
-    const batches: IngredientAsk[][] = [];
-    for (let i = 0; i < list.length; i += CONTAINS_BATCH) batches.push(list.slice(i, i + CONTAINS_BATCH));
-    const stops = await Promise.all(batches.map(async (batch): Promise<Failure | null> => {
-      const r = await model({ tier: "balanced", task: "plan", purpose: "meal plan: the dishes' ingredients", system: INGREDIENT_SYSTEM, schema: INGREDIENT_SCHEMA, maxTokens: 8000,
-        user: JSON.stringify({ date: firstDate, day: weekdayOf(firstDate), dishes: batch.map(({ slot, name, people, tags }) => ({ slot, name, people, ...(tags.length ? { tags } : {}) })) }) }, SAVE_RESERVE_MS);
-      if (!r.ok) return isStop(r.code) ? r : null;
-      for (const x of ingredientsFrom(r.json)) {
-        if (!x.ingredients.length) continue;
-        const a = batch.find((y) => same(y.slot, x.slot) && same(y.name, x.name)) ?? batch.find((y) => same(y.name, x.name));
-        if (a) answered.set(askKey(a.slot, a.name), x.ingredients);
-      }
-      return null;
-    }));
-    return stops.find((x) => x) ?? null;
-  };
-  const left = () => asks.filter((a) => !answered.get(askKey(a.slot, a.name))?.length);
-  for (let attempt = 0; attempt < 2 && left().length; attempt++) {
-    const stop = await readIngredients(left());
-    if (stop) return stopped(stop);
-  }
-  for (const a of asks) {
-    const list = answered.get(askKey(a.slot, a.name));
+  for (const a of ingredientAsksNow()) {
+    const read = answered.get(askKey(a.slot, a.name));
     for (const at of a.at) {
-      if (!list?.length) { noIngredients.push(`${weekdayOf(at.date)} ${a.slot}: ${a.name}`); continue; }
-      got.set(`${at.date}|${a.slot}|${dishKey(a.name)}`, shareOf(list, a.people, at.people));
+      if (!read?.list.length) { noIngredients.push(`${weekdayOf(at.date)} ${a.slot}: ${a.name}`); continue; }
+      got.set(`${at.date}|${a.slot}|${dishKey(a.name)}`, shareOf(read.list, read.people, at.people));
     }
   }
   // An ingredient someone at the slot-day must avoid comes out; a dish others share says so. Not for a person the dish is

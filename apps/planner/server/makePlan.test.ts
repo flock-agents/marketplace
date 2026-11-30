@@ -100,18 +100,21 @@ const ownOf = (k: { at: (d: string, slot: string) => { dishes: { dish: string; f
   (k.at(d, slot)?.dishes ?? []).filter((x) => x.for_people.some((p) => p === who)).map((x) => x.dish);
 
 describe("make_plan: the week filled by code from the templates", () => {
-  it("the model is asked to choose each meal (one call a meal of the week); the dishes' ingredients are asked once for the week; every slot-day saved planned, with ingredients; the week by day in the message", async () => {
+  it("the model is asked to choose every meal at once (a week: two calls, 4 days and 3); the dishes' ingredients are asked once for the week; every slot-day saved planned, with ingredients; the week by day in the message", async () => {
     const k = await home();
     const f = fakeModel();
     const lines: string[] = [];
     const r = await k.plan(f.model, { log: (l) => lines.push(l) });
     if (!r.ok) throw new Error(r.say);
     // (and, once per dish, how it is made: blocks.ts; the cook's sessions estimated: visitTime.ts)
-    // Round 17: the model chooses each meal's dishes (one call per meal of the week, here unanswered: the fill's plates stand)
-    // and scores them atomically; beside those, as before.
+    // Exp.4: the model chooses every meal of the range at once (a week split by days: 4 and 3, asked together; here unanswered,
+    // the test's fill stands in) and scores them atomically; beside those, as before.
     const judged = (p: string) => p === "meal plan: choose dishes" || p.startsWith("meal plan: score ");
-    expect(f.calls.map((c) => c.req.purpose).filter((p) => p === "meal plan: choose dishes")).toHaveLength(3);
-    expect(f.calls.map((c) => c.req.purpose).filter((p) => p !== "meal plan: cooking time per visit" && !judged(p!))).toEqual(["meal plan: how dishes are made", "meal plan: the dishes' ingredients"]);
+    expect(f.calls.map((c) => c.req.purpose).filter((p) => p === "meal plan: choose dishes")).toHaveLength(2);
+    // (Read beside the scores, in no set order; how the dishes the repair brought are made is read once more after it.)
+    const rest = f.calls.map((c) => c.req.purpose).filter((p) => p !== "meal plan: cooking time per visit" && !judged(p!));
+    expect([...new Set(rest)].sort()).toEqual(["meal plan: how dishes are made", "meal plan: the dishes' ingredients"]);
+    expect(rest.filter((p) => p === "meal plan: how dishes are made").length).toBeLessThanOrEqual(2);
     expect(f.days().every((c) => c.req.tier === "balanced" && c.req.system === INGREDIENT_SYSTEM)).toBe(true);
     expect(k.week()).toHaveLength(21);
     for (const d of k.week()) {

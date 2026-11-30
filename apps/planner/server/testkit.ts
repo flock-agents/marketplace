@@ -19,7 +19,7 @@ import { mountDishBookRoutes } from "./dishBook";
 import { mountItemRoutes } from "./items";
 import { mountCartRoutes } from "./cartRoutes";
 import { mountReminderRoutes } from "./reminder";
-import { mountMakePlanRoute } from "./makePlan";
+import { allowCodePath, mountMakePlanRoute } from "./makePlan";
 import { mountPlanRangeRoute } from "./planRange";
 import { counted, NO_MODEL, type ModelCall } from "./model";
 import { mountSetupStatusRoute } from "./setupStatus";
@@ -51,7 +51,10 @@ export function tempDir(prefix = "planner-test-"): string {
 export async function boot(opts: { dbFile?: string; dataDir?: string; token?: string;
   basePath?: string; askAgent?: (intent: string, payload: object) => Promise<unknown>; now?: () => Date; model?: ModelCall;
   /** The household facts Flock would give fresh (status, and apply_setup without household). */ household?: () => Promise<unknown>;
-  /** How long update's read may take (update.ts READ_MS). */ readMs?: number } = {}) {
+  /** How long update's read may take (update.ts READ_MS). */ readMs?: number;
+  /** As in production: a plan the model gives no choice for is not planned by code, and a model call with no answer is tried
+   *  again (at once). Unset: the fill's plates stand in for a fake model that chooses nothing (tests written before the model
+   *  chose), and nothing is tried again. */ strictModel?: boolean } = {}) {
   const now = opts.now ?? (() => new Date());
   // Each model call counted, as the app's own (sdkModel) are: the answers' timing says how many an operation made.
   const model = counted(opts.model ?? NO_MODEL);
@@ -63,6 +66,7 @@ export async function boot(opts: { dbFile?: string; dataDir?: string; token?: st
     { schema, settings: SETTINGS, keepTables: OLD_TABLES, privateTables: PRIVATE_TABLES, dbFile, appName: "T" });
   // Each boot reads its own household's catalog layer (none in a fresh one), never the one a test before left.
   useHouseholdCatalog(kit.db);
+  allowCodePath(kit.db, { fill: !opts.strictModel, waits: opts.strictModel ? [0] : [] });
   mountFamilyRoutes(hono, kit.db, kit.emitChange, { appToken: opts.token ?? null });
   mountMealRoutes(hono, kit.db, kit.emitChange, { basePath: opts.basePath ?? "/a/t", now });
   mountRegularRoutes(hono, kit.db, kit.emitChange, { now });
