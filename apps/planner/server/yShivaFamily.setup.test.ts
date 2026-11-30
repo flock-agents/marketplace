@@ -42,20 +42,26 @@ describe("live run y-shiva-family: what the family said of one person stays that
     const k = await boot({ model: f.model, now: NOW, household: async () => HOUSEHOLD });
     await k.op("update", say("m1", PEOPLE_AND_MEALS));
     const nuts = listRules(k.kit.db).filter((r) => (r.items ?? []).includes("nuts"));
-    expect(nuts.map((r) => [r.who, r.slots])).toEqual([[null, ["Agastya's tiffin"]]]);
-    expect(listSlots(k.kit.db).find((s) => s.name === "Agastya's tiffin")!.usual_people).toEqual(["Agastya"]);
+    // 4.6: the box is his packed lunch plate on school days; the rule said of it holds at lunch, for him, on those days.
+    expect(nuts.map((r) => [r.who, r.slots, r.days])).toEqual([["Agastya", ["Lunch"], SCHOOL]]);
+    expect(listRules(k.kit.db).find((r) => r.what === "packed")).toMatchObject({ who: "Agastya", slots: ["Lunch"], days: SCHOOL });
   });
 
   it("a tiffin first read as a snack and then in place of lunch takes lunch's place, so it is Agastya's lunch on school days", async () => {
     let read: unknown = { meals: [{ ...TIFFIN, instead_of: undefined, after: "Lunch" }] };
     const k = await boot({ model: fake(() => read).model, now: NOW, household: async () => HOUSEHOLD });
-    const tiffin = () => replacedMeal(listSlots(k.kit.db).find((s) => s.name === "Agastya's tiffin")!, listSlots(k.kit.db));
+    const snack = () => listSlots(k.kit.db).find((s) => s.name === "Agastya's tiffin");
     await k.op("update", say("m1", PEOPLE_AND_MEALS));
-    expect(tiffin()).toBeNull();
+    expect(snack()).toBeDefined();
+    expect(replacedMeal(snack()!, listSlots(k.kit.db))).toBeNull();
     read = { meals: [{ op: "change", name: "Agastya's tiffin", instead_of: "Lunch", quote: "about agastya's tiffin" }],
       plates: [{ op: "add", meal: "Agastya's tiffin", parts: [{ kind: "Upma", dishes: ["Upma"] }], frequency: "sometimes", often: "sometimes", quote: "sometimes upma, poha" }] };
     await k.op("update", say("m2", COOK_AND_TIFFIN));
-    expect(tiffin()?.name).toBe("Lunch");
+    // 4.6: in lunch's place it is his packed lunch plate on school days, its upma his own dish then.
+    expect(snack()).toBeUndefined();
+    const rules = listRules(k.kit.db);
+    expect(rules.find((r) => r.what === "packed")).toMatchObject({ who: "Agastya", slots: ["Lunch"], days: SCHOOL });
+    expect(rules.find((r) => r.what === "own")).toMatchObject({ who: "Agastya", slots: ["Lunch"], days: SCHOOL });
   });
 
   it("Appa's two phulkas at night are his portion of the shared dinner: a note for him at dinner, no meal of his own; Appa is Gowri Shankar", async () => {

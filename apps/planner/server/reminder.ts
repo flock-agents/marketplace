@@ -170,7 +170,7 @@ export function tomorrowNewDishes(tx: Db, date: string): Reminder["new_dishes"] 
   return out;
 }
 
-/** A meal as the text says it: a main meal in lower case ("breakfast"), another as named ("Kabir's tiffin"). */
+/** A meal as the text says it: a main meal in lower case ("breakfast"), another as named ("Leo's tiffin"). */
 function mealWord(slots: { name: string; kind: string }[], slot: string): string {
   const s = slots.find((x) => x.name.trim().toLowerCase() === slot.trim().toLowerCase());
   return s?.kind === "main" ? slot.toLowerCase() : slot;

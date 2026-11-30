@@ -70,6 +70,8 @@ export type Rule = { id: string; hard: boolean; what: RuleWhat; who: string | nu
   /** What it was derived from ("profile:house:diet"); null: the family's own rule. */ source?: string | null;
   /** The rule in a few plain words, as the read gave it ("less oil", "two phulkas at night"); null: its quote. */ words?: string | null;
   /** The goals a note keeps, as the read said ("a little extra ghee on her chapati": high_calorie). */ keeps?: string[] | null;
+  /** A plate rule's person and meals by id (plates.ts): `who` and `slots` are their names, healed from these. Unknown keys are kept. */
+  refs?: RuleRefs | null;
   said?: unknown };
 
 // ── What a write takes: only the fields given change (an update), the rest take their defaults (an insert) ──
@@ -84,6 +86,8 @@ export type LibraryInput = { name: string; slot: string; origin?: LibraryOrigin;
   contains?: string[]; contains_read?: string[]; suggested?: boolean; untried?: boolean; offers?: number; disliked?: boolean;
   prep?: string | null; video_url?: string | null; video_title?: string | null; video_thumbnail?: string | null;
   kind?: string | null; sub?: string | null; catalog_item?: string | null; keeps?: string[] | null };
+/** A rule's ids: the person and the meals it is of. More keys may come; every one is kept through a read and a write. */
+export type RuleRefs = { who_id?: string | null; meal_ids?: string[] | null; [key: string]: unknown };
 export type RuleInput = Omit<Rule, "id" | "who" | "slots" | "days" | "items" | "to" | "frequency" | "per_meal" | "fasting_food" | "targets" | "gives" | "when_present"> &
   Partial<Pick<Rule, "who" | "slots" | "days" | "items" | "to" | "frequency" | "per_meal" | "fasting_food" | "targets" | "gives" | "when_present">>;
 const EXTRA_RULE_COLS = ["strength", "from_date", "to_date", "occasion", "allergy", "source", "fast", "words"] as const;
@@ -111,7 +115,8 @@ export const ruleOf = (r: RuleRow): Rule => ({ id: r.id, hard: !!r.hard, what: r
   items: arrOrNull(r.items), to: r.to, frequency: (r.frequency as Frequency | null) ?? null, per_meal: r.per_meal, fasting_food: arrOrNull(r.fasting_food), quote: r.quote,
   targets: arrOrNull(r.targets), gives: objOrNull<RuleTarget>(r.gives),
   ...(r.when_present ? { when_present: arrOrNull<string>(r.when_present) } : {}),
-  ...Object.fromEntries(EXTRA_RULE_COLS.filter((k) => r[k] != null).map((k) => [k, r[k]])), ...(r.keeps ? { keeps: arr<string>(r.keeps) } : {}), ...(r.said ? { said: objOrNull(r.said) } : {}) });
+  ...Object.fromEntries(EXTRA_RULE_COLS.filter((k) => r[k] != null).map((k) => [k, r[k]])), ...(r.keeps ? { keeps: arr<string>(r.keeps) } : {}), ...(r.said ? { said: objOrNull(r.said) } : {}),
+  ...(r.refs ? { refs: objOrNull<RuleRefs>(r.refs) } : {}) });
 
 /** Run a write in one transaction; the pages hear of its changes only once it is committed. */
 export function commit<T>(db: Db, emit: Emit, run: (tx: Db, changes: Change[]) => T): T {
@@ -167,7 +172,7 @@ export function dropSlot(tx: Db, name: string, today: string, by: string, change
   deleteSlotDays(tx, { from: today, to: "9999-12-31", slot: had.name }, by, changes);
   return true;
 }
-/** Two or more meals that are one ("you are repeating two lunch boxes… make one box for Kabir"): one is kept, the others
+/** Two or more meals that are one ("you are repeating two lunch boxes… make one box for Leo"): one is kept, the others
  *  dropped (dropSlot). Kept: the one named `keep`, else the first that is the given people's (by its name, then by its
  *  people), else the first. Its people become `people` when given (the box is for them), else everyone the meals were for.
  *  Null when fewer than two of the names are meals. */
@@ -191,10 +196,10 @@ export function mergeSlots(tx: Db, names: string[], opts: { keep?: string; peopl
 /** A word as a whole word, any capitals (letters and digits of any script count as the word's own). */
 export const wordRe = (word: string, flags = "iu"): RegExp =>
   new RegExp(`(?<![\\p{L}\\p{N}])${word.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\p{L}\\p{N}])`, flags);
-/** Does a meal's name say this person ("Kabir's lunch box" says Kabir)? */
+/** Does a meal's name say this person ("Leo's lunch box" says Leo)? */
 const nameSays = (slotName: string, person: string): boolean => !!person.trim() && wordRe(person).test(slotName);
 
-/** A meal saved under another name ("Kabeer's lunch box" → "Kabir's lunch box", a person renamed): the slot, its days, its
+/** A meal saved under another name ("Lio's lunch box" → "Leo's lunch box", a person renamed): the slot, its days, its
  *  library dishes, the rules and other meals that name it, and what the family said of its dishes. When a meal of the new name
  *  is there already, that one stays (it is what they said last) with both meals' people, and this one goes: its days on a date
  *  the other has are dropped, and its dishes the other has too. Null when there is no such meal. */
@@ -459,6 +464,7 @@ const ruleCols = (r: Partial<RuleInput>) => given({ hard: bit(r.hard), what: r.w
   targets: r.targets === undefined ? undefined : js(r.targets), gives: r.gives === undefined ? undefined : r.gives === null ? null : JSON.stringify(r.gives),
   when_present: r.when_present === undefined ? undefined : r.when_present?.length ? js(r.when_present) : null,
   keeps: r.keeps === undefined ? undefined : r.keeps?.length ? js(r.keeps) : null,
+  refs: r.refs === undefined ? undefined : r.refs === null ? null : JSON.stringify(r.refs),
   ...Object.fromEntries(EXTRA_RULE_COLS.map((k) => [k, r[k]])), said: r.said === undefined ? undefined : r.said === null ? null : JSON.stringify(r.said) });
 export function addRule(tx: Db, r: RuleInput, by: string, changes: Change[]): Rule {
   const row = tx.insert(rules).values({ ...ruleCols(r), hard: r.hard ? 1 : 0, what: r.what, quote: r.quote, updated_by: by }).returning().get();

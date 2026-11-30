@@ -1,3 +1,8 @@
+import { Database } from "bun:sqlite";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+import { migrateBeforeKit } from "./preKit";
+import { useHouseholdCatalog } from "./householdCatalog";
 import { createFlockApp } from "@flock/app-sdk";
 import { mountKit } from "@flock/app-kit";
 import { configureRuleImpact } from "./ruleImpact";
@@ -9,6 +14,7 @@ import { mountMealRoutes } from "./meals";
 import { mountRegularRoutes, moveRegulars } from "./regulars";
 import { migrateMeaning } from "./migrateMeaning";
 import { foldPlaceholders } from "./setup";
+import { runMigrations } from "./migrations";
 import { commit } from "./slotStore";
 import { mountProductRoutes } from "./products";
 import { mountRecipeRoutes } from "./recipes";
@@ -33,6 +39,11 @@ const flock = createFlockApp({ ops: agentOps(() => flock.hono) });
 // Meal Planner 2.0's tables are kept as they are beside the new ones, so an upgrade is never a destructive change.
 // The code rules' changes, measured (ruleImpact.ts): kept in the app's own data dir, never sent anywhere.
 configureRuleImpact({ dataDir: flock.env.dataDir ?? null });
+// A saved home's older fields moved before the kit checks its tables (preKit.ts), so an upgrade from any version runs.
+const appDb = flock.env.dataDir ? join(flock.env.dataDir, "app.db") : null;
+if (appDb && existsSync(appDb)) {
+  try { const pre = new Database(appDb); migrateBeforeKit(pre); pre.close(); } catch (e) { console.warn("[planner] the older fields were not moved", e); }
+}
 const kit = await mountKit(flock, { schema, settings: SETTINGS, keepTables: OLD_TABLES, privateTables: PRIVATE_TABLES, routines });
 
 // An install upgraded from 2.0 has its family as profile text only: it is carried over for the agent to structure (gate.ts).
@@ -48,6 +59,9 @@ if (kit.status.state === "ok") {
     const left = commit(kit.db, kit.emitChange, (tx, ch) => foldPlaceholders(tx, "app", ch));
     if (left.length) console.log(`[planner] ${left.join(", ")}: placeholders with no name, at no meal until named`);
   } catch (e) { console.warn("[planner] the placeholders with no name were not set aside", e); }
+  // The data model's versions, in order, once each (migrations.ts; 4.6: plate rules and dish types); silent, logged.
+  useHouseholdCatalog(kit.db);
+  try { runMigrations(kit.db, kit.emitChange); } catch (e) { console.warn("[planner] the data was not moved to the current version", e); }
 }
 
 mountFamilyRoutes(flock.hono, kit.db, kit.emitChange, { appToken: flock.env.token ?? process.env.FLOCK_APP_TOKEN ?? null });

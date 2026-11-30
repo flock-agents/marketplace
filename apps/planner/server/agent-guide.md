@@ -47,7 +47,7 @@ Each order has its `date` and `order_ref`; each item its `item` (the family's wo
 Take the pack from the product name ("Aashirvaad Atta 5 kg") when the app gives none. Send every item's `group` too:
 `daily` (milk, curd), `few_days` (vegetables, eggs, bread), `monthly` (atta, oil, cleaning). The app works out each item's cycle from the purchases by itself: ask the family to confirm nothing, and add nothing as an everyday item.
 **More than one person may order,** each on their own account of an app: each person's agent gives that person's orders, all count for the one house, and `since` and the answer's `read_until` are how far you yourself have read.
-**Holding more than one account of an app** ("Zepto (Arjun)", "Zepto (Meera)"): read each account and send each with its `account` (its account id, else its label; always the same one). Read it from `since["zepto:<account>"]`, else 3 months back. Each account's `read_until` is its own.
+**Holding more than one account of an app** ("Zepto (Arjun)", "Zepto (Zara)"): read each account and send each with its `account` (its account id, else its label; always the same one). Read it from `since["zepto:<account>"]`, else 3 months back. Each account's `read_until` is its own.
 
 ## The week's plan
 
@@ -73,7 +73,7 @@ word for word, or `say` when it answers `planned: false`):
   many new dishes a week (`set_setting`). `set_rule` answers `stale` meals: after all their changes, one `make_plan { meals: stale }`.
 - "We made khichdi instead" (said by them, never asked): `record_made { date, slot, dishes }`.
 
-- **A plan's question** (at most one, also in its `asked`): a meal with no dishes known at all, left out of the week ("I know only a few dishes for Kabir's tiffin. What else do you make for Kabir's tiffin, or should I suggest a few?"), and any calendar entry it could not read ("does "Dinner out" (Ravi, Thu) change who eats at home?") in the same question. Dishes named → `add_dish { name, slot, quote }` each, at the meal they were named for; "suggest" → `set_slot_day { date, slot, new_dishes_allowed }` on that slot's next days, or `set_setting { new_dishes_per_week }` for more variety everywhere. An add-on (one person's own beside the family's meal) is planned only as often as its dishes are had; its other days have none, which is not a missing meal.
+- **A plan's question** (at most one, also in its `asked`): a meal with no dishes known at all, left out of the week ("I know only a few dishes for Leo's tiffin. What else do you make for Leo's tiffin, or should I suggest a few?"), and any calendar entry it could not read ("does "Dinner out" (Ravi, Thu) change who eats at home?") in the same question. Dishes named → `add_dish { name, slot, quote }` each, at the meal they were named for; "suggest" → `set_slot_day { date, slot, new_dishes_allowed }` on that slot's next days, or `set_setting { new_dishes_per_week }` for more variety everywhere. An add-on (one person's own beside the family's meal) is planned only as often as its dishes are had; its other days have none, which is not a missing meal.
 
 ## Amounts and units
 

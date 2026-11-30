@@ -6,7 +6,7 @@ Date: 2026-11-26. Status: design, awaiting owner approval. Repos: Meal Planner (
 ## 1. Why
 
 The owner's own walk-through (instance `~/.flock-rh-3`, planner 4.1.3 = `planner-v4.1.0-rc4`) produced a bad first week:
-Idli every breakfast, bare "Dry sabji" and "Cheese" as lunch dishes, most dishes "not for Gowri Shankar / Agastya",
+Idli every breakfast, bare "Dry sabji" and "Cheese" as lunch dishes, most dishes "not for Omar / Sam",
 weekday lunch cooked for one person, and an interview that asked several things twice. Evals A/B/C had passed.
 
 The owner asked for root causes, not symptom patches. They are:
@@ -15,14 +15,14 @@ The owner asked for root causes, not symptom patches. They are:
 |---|---|---|
 | R1 | No single record of what a family word means. Setup decides (kind / category / dish) but the decision lives only in `setup_state.places`; library rows keep the raw word; the planner re-decides from the name (`fillWeek.ts isCategoryName` → `matchDish(name)`). | "dry sabji": setup = category Sabzi; planner: no catalog match → a dish called "Dry sabji", the family's own, placed first. |
 | R2 | Rules never moved to the kinds model: they are ingredient tags read per dish (`contains`/`contains_read`). A rule naming a dish or kind becomes a made-up tag. | "avoid salad", "swap upma" → tags `salad`, `upma`; no catalog item was read for them. |
-| R3 | Every hard rule fails closed, and "nobody without food" fills the hole silently. | Unknown `salad`/`upma` → every new item "not for" Gowri / Agastya → Idli (the only item read for both) added every day; lunch parts left empty. |
-| R4 | No way to say one person's food is a version of the shared meal. | Shiva's "4 eggs + salad" became a shared lunch template; egg/cheese in Agastya's paratha became separate parts and a "Cheese" own kind; Dad's parathas lost; Agastya's breakfast box took him off Lunch (`planDays.ts:265`). |
-| R5 / I1 | The speaker is not a person in their own household. `household.people` lists who lives *with* them; the weekly pattern names them `"me"`. Fix 4c654e9c8 only covers the list reaching *another* person. | Planner people: Ankita, Agastya, Gowri Shankar; recap "Ankita and me"; Shiva has no lunch. |
+| R3 | Every hard rule fails closed, and "nobody without food" fills the hole silently. | Unknown `salad`/`upma` → every new item "not for" Omar / Sam → Idli (the only item read for both) added every day; lunch parts left empty. |
+| R4 | No way to say one person's food is a version of the shared meal. | Kiran's "4 eggs + salad" became a shared lunch template; egg/cheese in Sam's paratha became separate parts and a "Cheese" own kind; Dad's parathas lost; Sam's breakfast box took him off Lunch (`planDays.ts:265`). |
+| R5 / I1 | The speaker is not a person in their own household. `household.people` lists who lives *with* them; the weekly pattern names them `"me"`. Fix 4c654e9c8 only covers the list reaching *another* person. | Planner people: Lina, Sam, Omar; recap "Lina and me"; Kiran has no lunch. |
 | I2 | The interview asks kids × 3 meals then adults × 3 meals; families answer "one family meal + exceptions" (same missing concept as R4). | "he has what we make for the whole family" → adults' breakfast still asked; adults' dinner "kept … still to ask". |
 | I3 | Two questions own the same fact. | cookingDays "Is any day's meal eaten out?" + orderIn "How often do you order in…". |
 | I4 | A thing already said is re-asked as the generic question (guards against wrong early closes + "never skip"). | Above two. |
-| I5 | Question wording drops raw values into fixed sentences. | "The cook cooks: comes at twice a day."; "the children" for one child; read-back "Agastya: pancake". |
-| R6 | Evals cannot see any of it: eval households pass a clean `household.people` with the speaker as "self" (`evals/households/h3-shiva.ts:12`); no rule names a dish; no box derived from a home meal; the scorer does not check a plate is made of real dishes. | A/B/C passed; the live run failed. |
+| I5 | Question wording drops raw values into fixed sentences. | "The cook cooks: comes at twice a day."; "the children" for one child; read-back "Sam: pancake". |
+| R6 | Evals cannot see any of it: eval households pass a clean `household.people` with the speaker as "self" (`evals/households/h3-kiran.ts:12`); no rule names a dish; no box derived from a home meal; the scorer does not check a plate is made of real dishes. | A/B/C passed; the live run failed. |
 
 ## 2. Goals, non-goals, anti-goals
 
@@ -37,7 +37,7 @@ The owner asked for root causes, not symptom patches. They are:
 - Evals go through the real interview payload and catch every failure above.
 
 **Non-goals (this design)**
-- Portions per person (Dad 2 parathas, Shiva 3 rotis) and grocery quantities: follow-up.
+- Portions per person (Dad 2 parathas, Kiran 3 rotis) and grocery quantities: follow-up.
 - Sunday cooking by a family member fitting what they make, "not too spicy" used in planning: follow-up.
 - Grocery-order driven item choice, one-meal re-plan, the meals split to another person: backlog.
 
@@ -70,7 +70,7 @@ The owner asked for root causes, not symptom patches. They are:
 - *Rejected: one template with "one of" parts.* Needs a new part type; harder to extend.
 
 **Per-person versions of a meal**
-- *Chosen (owner): their own row* (Agastya's lunch box, Shiva's lunch box) with a part that can **link** to another meal's
+- *Chosen (owner): their own row* (Sam's lunch box, Kiran's lunch box) with a part that can **link** to another meal's
   part; a swap of one part (bread, upma) is a note on the shared row.
 - *Rejected:* everything inside the Lunch row (crowded for the cook); notes only (egg/cheese days never planned).
 
@@ -115,10 +115,10 @@ sub-kind, an item, or an ingredient.
 
 | Said | Rule |
 |---|---|
-| "Dad doesn't eat egg" | Gowri Shankar · avoid · ingredient `egg` |
-| "Dad doesn't eat salad" | Gowri Shankar · avoid · kind `Salad` |
-| "Pancakes for Agastya when we make upma, he doesn't like it" | Agastya · swap · kind `Upma` → item `Pancakes` |
-| "Nothing too spicy for Dad" | Gowri Shankar · note (soft) |
+| "Dad doesn't eat egg" | Omar · avoid · ingredient `egg` |
+| "Dad doesn't eat salad" | Omar · avoid · kind `Salad` |
+| "Pancakes for Sam when we make upma, he doesn't like it" | Sam · swap · kind `Upma` → item `Pancakes` |
+| "Nothing too spicy for Dad" | Omar · note (soft) |
 
 - Kind / sub-kind / item targets are checked against the **part's saved kind and item**: always known, never read by a
   model. Rava upma is an Upma.
@@ -145,10 +145,10 @@ and the new-dish answers. **A category word is never a library row.**
 
 | Family said | Model | On the plan |
 |---|---|---|
-| Agastya carries a paratha roll with the lunch sabzi, sometimes egg/cheese inside | Custom slot "Agastya's lunch box", Mon–Fri, `usual_people:[Agastya]`; templates `[Paratha, {from:"Lunch", kind:"Sabzi"}]` and `[{items:[Egg paratha roll]}] \| [{items:[Cheese paratha roll]}]` (sometimes) | `Agastya's lunch box  Paratha roll with Beans poriyal` |
-| Shiva carries the home lunch plus 4 eggs and salad | Shiva counted at Lunch; add-on slot "Shiva's lunch box" (`addon_of: Lunch`, Mon–Fri) with fixed items 4 boiled eggs, salad | `Shiva's lunch box  + 4 boiled eggs · Cucumber salad` |
-| Dad has parathas, others rotis | Swap rule Gowri Shankar · Roti → Paratha at Dinner | Note on the Dinner row |
-| Agastya's breakfast box = family breakfast, pancakes on upma days | Custom slot "Agastya's breakfast box" linked to Breakfast (`{from:"Breakfast"}` whole plate), swap rule applies | Box row, or note |
+| Sam carries a paratha roll with the lunch sabzi, sometimes egg/cheese inside | Custom slot "Sam's lunch box", Mon–Fri, `usual_people:[Sam]`; templates `[Paratha, {from:"Lunch", kind:"Sabzi"}]` and `[{items:[Egg paratha roll]}] \| [{items:[Cheese paratha roll]}]` (sometimes) | `Sam's lunch box  Paratha roll with Beans poriyal` |
+| Kiran carries the home lunch plus 4 eggs and salad | Kiran counted at Lunch; add-on slot "Kiran's lunch box" (`addon_of: Lunch`, Mon–Fri) with fixed items 4 boiled eggs, salad | `Kiran's lunch box  + 4 boiled eggs · Cucumber salad` |
+| Dad has parathas, others rotis | Swap rule Omar · Roti → Paratha at Dinner | Note on the Dinner row |
+| Sam's breakfast box = family breakfast, pancakes on upma days | Custom slot "Sam's breakfast box" linked to Breakfast (`{from:"Breakfast"}` whole plate), swap rule applies | Box row, or note |
 
 - **Linked parts**: filled after the meal they link to (slot order); never counted as a separate repeat; counted once in
   the cook's dish count. If the linked meal is not cooked that day (eaten out / ordered in), the part picks its own item.
@@ -161,7 +161,7 @@ and the new-dish answers. **A category word is never a library row.**
 
 Flock adds the speaker to their own `household.people` (relation `self`) from the first household answer, and resolves
 `"me"` in `household.weekly` (and any list) to the speaker's name. Every payload (`householdFor`, `familyFacts`) carries
-the speaker as a person. All wording that names people addresses the speaker as "you" ("you and Ankita are at the
+the speaker as a person. All wording that names people addresses the speaker as "you" ("you and Lina are at the
 office").
 
 ## 6. The interview (decided)
@@ -174,19 +174,19 @@ wording, recall and parsing live in Flock.
 1. Hardest part of meals. *(unchanged)*
 2. Grocery apps; main app. *(unchanged)*
 3. **Lunch where** — from known facts, addressed to the speaker, asking only what is open:
-   "On weekdays you and Ankita are at the office and Agastya is at school till 3; Dad has lunch at home. Who carries
+   "On weekdays you and Lina are at the office and Sam is at school till 3; Dad has lunch at home. Who carries
    lunch from home, and who eats out?" (Never re-asks who is home all day when the household part said it.)
 4. **Cook**: "Which meals does your cook make, and when does she come?" (cook's name when known); then "Is she short of
    time, so only a few dishes?" — the limit saved as the cook's dish limit, not "won't make".
 5. **Other days** (the one question that owns eating out / ordering in): "On her days off, who cooks, and is any meal
    eaten out or ordered in?"
-6. **Does the child eat what the family eats?** "For Agastya: the family's food, or something else at some meals?
+6. **Does the child eat what the family eats?** "For Sam: the family's food, or something else at some meals?
    And a box for school?" — the answer decides 8. Several children: asked together, split only if they differ.
 7. **The family's breakfast, lunch, dinner** (one question each), with recall when already mentioned.
-8. **Only where 6 said they differ**: that child's own meal / box ("What goes in Agastya's lunch box?"), with recall.
+8. **Only where 6 said they differ**: that child's own meal / box ("What goes in Sam's lunch box?"), with recall.
 9. **Anyone eating differently** — replaces diet, elders and rules: "Does anyone eat differently: something they don't
    eat, an allergy, less spice or salt, a fasting day, or something extra on their plate?" with recall of rules already
-   heard ("You mentioned Dad doesn't eat egg or salad, and Agastya has pancakes when it's upma. Anything else, for
+   heard ("You mentioned Dad doesn't eat egg or salad, and Sam has pancakes when it's upma. Anything else, for
    anyone?"). Allergies are named in the question (they rarely come up in "what did you eat").
 10. Subscriptions. *(unchanged)*
 11. Read-back.
@@ -205,16 +205,16 @@ A question is never skipped. When facts for it were already said (in passing, co
 - No raw value dropped into a sentence written for another shape: the cook's free-text times are never put in a clock
   slot; a role is never used as a name ("your cook", or her name).
 - Group words follow the count and names: one child → his/her name; several → "the children" or the names.
-- Read-back rule lines are built from the rule's target ("Agastya: Pancakes when it's upma").
+- Read-back rule lines are built from the rule's target ("Sam: Pancakes when it's upma").
 
 ### 6.3b "Who looks after it" facts are structured (owner, 26 Nov)
 
 Same root cause as R1, in Flock: `household.schoolBy`, `mealsBy`, `groceriesBy` are saved as free text and every reader
 re-parses the sentence its own way (`family.ts helpedName` splits at the first comma/"and"; `brief.ts someoneElseBy`
-another way). "Ankita looks at X and then I look at Y" became the menu line "Help Ankita looks at X manage school
-updates" (run 15: "Help Ankita mostly manage…"). Target: the parse saves them as a list `[{ person, part? }]`, person
+another way). "Lina looks at X and then I look at Y" became the menu line "Help Lina looks at X manage school
+updates" (run 15: "Help Lina mostly manage…"). Target: the parse saves them as a list `[{ person, part? }]`, person
 = a household name (the speaker as their own name), part = their words for that person's share. Every reader uses the
-names; labels are built from names only ("Help Ankita manage school updates", "Help both of you …"); `part` is kept for
+names; labels are built from names only ("Help Lina manage school updates", "Help both of you …"); `part` is kept for
 the brief and the calendar. Saved interviews migrate (one-time, the model reads the old text once).
 
 ### 6.4 What the interview hands the planner
@@ -225,7 +225,7 @@ into rules (5.2). The read-back shows templates and rules in the family's words.
 
 ## 7. Evals (R6)
 
-- New household **h18-shiva-walkthrough** from the owner's walk-through answers, run **through the Flock payload**
+- New household **h18-kiran-walkthrough** from the owner's walk-through answers, run **through the Flock payload**
   (`householdFor`), not a hand-built `household.people`.
 - Cases that must be covered by at least one household: a rule naming a kind (salad, upma); a swap on a kind; a category
   word not in the catalog aliases ("dry sabji"); a box linked to the home meal; a carried home lunch; a person's extras;
@@ -261,10 +261,10 @@ The interview sim and the e2e eval run on the merged pair before a live WhatsApp
    Breakfast + Lunch + boxes). Counted: each distinct dish cooked in the visit (a linked part once; a swap item and a box's
    own item count; staples rice/roti count). This build: setup saves it (not "won't make"), the planner prefers
    templates that fit, never drops parts, and notes an over-limit day in the plan. Stricter enforcement: follow-up.
-4. **A hard swap's item is a planned dish for that person**: shown on the shared row ("Pancakes for Agastya"), counted
+4. **A hard swap's item is a planned dish for that person**: shown on the shared row ("Pancakes for Sam"), counted
    for the cook, on the grocery list, in history and rotation, never next day. A swap may target and give a kind
    (rotating, e.g. Paratha) or an item. Today's soft swap with a frequency ("millets sometimes") stays its own kind.
-5. **Several children who differ**: one combined question naming each ("What goes in Agastya's and Mira's boxes?");
+5. **Several children who differ**: one combined question naming each ("What goes in Sam's and Mira's boxes?");
    no per-person repeat feature in the Flock engine.
 6. **Rule targets are a list** (one or more), each target typed kind / sub-kind / item / ingredient. `veg` = ingredient
    targets meat, fish; "only X or Y" / "require X or Y" = a list. Old rules migrate by resolving each item with
@@ -287,8 +287,8 @@ The interview sim and the e2e eval run on the merged pair before a live WhatsApp
 - `childMeals` has `when: "childDiffers"` (asked only when the list is non-empty); `childSame` has
   `when: "household.children"`.
 - New placeholders Flock fills: `{{you}}` (the speaker addressed: "you"), `{{cookName}}` (her name, else "your cook"),
-  `{{children}}` (the child's name, or names joined "Agastya and Mira"), `{{lunchKnown}}` (the weekday lunch line from
-  known facts, speaker as "you", e.g. "On weekdays you and Ankita are at the office and Agastya is at school till 3;
+  `{{children}}` (the child's name, or names joined "Sam and Mira"), `{{lunchKnown}}` (the weekday lunch line from
+  known facts, speaker as "you", e.g. "On weekdays you and Lina are at the office and Sam is at school till 3;
   Dad has lunch at home."). Each has a `fallback` per spec.ts rules.
 
 **Household facts (Flock → every app, `householdFor`)**

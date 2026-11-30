@@ -126,7 +126,8 @@ export function ruleBinds(r: Rule, date: string, slot: Slot | undefined, slotNam
 export const presentIn = (w: Pick<Week, "days">, d: PlanDay): string[] => presentAt(w.days.find((x) => x.date === d.date && same(x.slot, d.slot)) ?? d);
 /** Every tag the family's rules name, and the base ones: what a new dish is read for. */
 export function ruleTags(rules: Rule[]): string[] {
-  return uniq([...BASE_TAGS, ...rules.flatMap((r) => [...forbidden(r), ...(r.items ?? []).map(canonTag), ...(r.to ? [canonTag(r.to)] : []),
+  // A plate rule's items are its plates and its `to` how it sits at the meal: never a food.
+  return uniq([...BASE_TAGS, ...rules.filter((r) => r.what !== "own" && r.what !== "packed").flatMap((r) => [...forbidden(r), ...(r.items ?? []).map(canonTag), ...(r.to ? [canonTag(r.to)] : []),
     ...(r.what === "fasting" && fastKind(r) === "food" ? fastFoods(r).map(canonTag) : [])])]).filter(Boolean);
 }
 
@@ -544,7 +545,9 @@ const counts = (w: Week, d: PlanDay) => d.fixed || w.done.has(slotKey(d.slot));
 /** The family's rule that keeps a meal to one main ("for lunch one sabji is good enough": a cap of one food there, for
  *  everyone; owner, 29 Nov): its plates are their own, one main beside the bread or rice. None: undefined. */
 export const oneMainAt = (rules: readonly Rule[], slot: string): Rule | undefined => rules.find((r) => r.hard && r.what === "cap" && r.per_meal === 1 && !r.who
-  && (!!r.items?.length || !!r.targets?.length) && !!r.slots?.some((x) => same(x, slot)));
+  && (!!r.items?.length || !!r.targets?.length) && !!r.slots?.some((x) => same(x, slot))
+  // Only a cap of a main (a sabzi, a dal): "one sweet at dinner" caps its sweet, never the meal (round 15 audit).
+  && (r.targets ?? []).some((t) => (t.type === "kind" || t.type === "sub") && catalogKind(t.kind)?.part === "main"));
 
 /** The hard-rule problems of a slot's days (a person left with nothing of their own, a require not kept, guests with
  *  nothing of theirs, a meal kept to one main with more) and the soft rules with a count kept too often or too few times, by

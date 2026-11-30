@@ -302,7 +302,7 @@ export type SetupState = { family_cooks: FamilyCook[]; weekday_lunch: WeekdayLun
   /** The questions for the family, each kept once by its key (updateState.ts OpenAsk): asked at the setup's confirm step. */ asks: OpenAsk[];
   /** Each meal's plates in the family's words, as last read back ("rice, sambar, a poriyal and curd; or ..."). */
   meals?: Record<string, string>;
-  /** The names the waitlist's placeholders took in the chat ("kid" is Kabir: renamePlaceholder), by the placeholder. */
+  /** The names the waitlist's placeholders took in the chat ("kid" is Leo: renamePlaceholder), by the placeholder. */
   named?: Record<string, string>;
   /** The regional kitchens the read heard them name ("we're South Indian": south), for the cuisines beside their dishes'. */
   kitchen?: string[] };

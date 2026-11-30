@@ -1,4 +1,4 @@
-// The plan's standing notes ("All week") and a meal's aside ("Appa: two phulkas, no rice"), from the family's rules and the
+// The plan's standing notes ("All week") and a meal's aside ("Nana: two phulkas, no rice"), from the family's rules and the
 // profiles' notes (planner 4.5.0-exp.2: a note is said in the read's few plain words, `words`; no word of the family's is cut,
 // spelt or matched here). Pure.
 import { NOTE_WORDS_MAX, PLATE_HINTS } from "./db/constants";
@@ -40,7 +40,7 @@ function onceEach(parts: NotePart[]): NotePart[] {
 export const keptToMeals = (r: Rule): boolean => !!r.slots?.length && (r.what === "note" ? !r.hard : r.what === "avoid" && r.hard && !!r.who);
 
 /** What a meal's line says of the people whose food differs there, beside its dishes: the rules kept to that meal that hold
- *  there, each person's in one note ("Appa: two phulkas, no rice"), a hard avoid as "no" and its foods, a note in its words.
+ *  there, each person's in one note ("Nana: two phulkas, no rice"), a hard avoid as "no" and its foods, a note in its words.
  *  `nameOf`: how a person is named. None: null. */
 export function mealAside(rules: Rule[], nameOf: (who: string) => string): string | null {
   const byWho = new Map<string, { who: string; texts: string[] }>();

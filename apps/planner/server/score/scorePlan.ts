@@ -1,14 +1,18 @@
 // A saved plan's score (design 07), for tests and the harness, never shown to the family: each meal's gates, scores, overall
 // and reasons, and the plan's mean. `scorePlan(db, range)` reads the plan as saved; GET /api/plan/score?from&to answers it.
+import { useHouseholdCatalog } from "../householdCatalog";
 import type { Hono } from "hono";
 import { addDays, weekdayOf } from "../dates";
 import type { Db } from "../family";
 import { houseCuisines, kitchenCooks } from "../makePlan";
-import { readHousehold, type PlanDay } from "../planDays";
+import { lunchSaidIn, readHousehold, withLunchSaid, type PlanDay } from "../planDays";
+import { asc } from "drizzle-orm";
+import { house } from "../db/schema";
 import { slotFacts, type Week } from "../planChecks";
 import { listLibrary, listRules, listSlotDays, listSlots, slotHistory, type Slot, type SlotDay } from "../slotStore";
 import { scoreContext } from "./context";
 import { planMean, scoreMeal } from "./mealScore";
+import { profileAt } from "../exceptions";
 import type { MealScore } from "./types";
 import { mealViews, type PlannedMeal } from "./views";
 
@@ -33,16 +37,20 @@ const plannedOf = (d: SlotDay): PlannedMeal => ({ day: planDayOf(d), dishes: d.d
 
 /** The plan from `from` to `to` (inclusive) as saved, scored. `household`: Flock's household facts (weekday patterns), when known. */
 export function scorePlan(db: Db, range: { from: string; to: string }, o: { household?: unknown; today?: string } = {}): PlanScore {
+  useHouseholdCatalog(db);
   const slots = listSlots(db), library = listLibrary(db), rules = listRules(db);
   const saved = listSlotDays(db, { from: addDays(range.from, -LOOK_BACK), to: range.to }).filter((d) => !!d.date);
   const inRange = saved.filter((d) => d.date! >= range.from);
   const days = inRange.map(planDayOf);
   const w: Week = { days, rules, library, facts: new Map(), done: new Set(slots.map((s) => s.name.toLowerCase())), newDishes: new Map(),
     slots: new Map(slots.map((s) => [s.name.toLowerCase(), slotFacts(s, library, slotHistory(db, s.name, range.from))])) };
-  const ctx = scoreContext(db, { slots, cooks: kitchenCooks(db), weekly: readHousehold(o.household).weekly, cuisines: houseCuisines(db) });
+  // The household's weekdays as the plan reads them: Flock's facts with the weekday lunch said in setup (the plan's own view).
+  const state = (() => { try { return db.select({ s: house.setup_state }).from(house).orderBy(asc(house.created_at)).limit(1).get()?.s ?? null; } catch { return null; } })();
+  const weekly = withLunchSaid(readHousehold(o.household), lunchSaidIn(state)).weekly;
+  const ctx = scoreContext(db, { slots, cooks: kitchenCooks(db), weekly, cuisines: houseCuisines(db) });
   const views = mealViews({ w, meals: inRange.map(plannedOf), past: saved.filter((d) => d.date! < range.from).map((d) => ({ date: d.date!, slot: d.slot, dishes: d.dishes.map((x) => x.dish) })),
     ...ctx, today: o.today ?? null });
-  const meals = [...views.map((v) => scoreMeal(v, ctx.profile)), ...missingBoxes(slots, inRange, range)];
+  const meals = [...views.map((v) => scoreMeal(v, profileAt(ctx.profile, ctx.exceptions ?? [], v.date, v.slot, v.window.cook ?? null))), ...missingBoxes(slots, inRange, range)];
   return { from: range.from, to: range.to, meals, mean: planMean(meals) };
 }
 

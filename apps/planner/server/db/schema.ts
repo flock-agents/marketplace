@@ -94,6 +94,7 @@ export const house = sqliteTable("house", {
   update_state: text("update_state"),                          // JSON (update.ts): the chat ids read, the chat kept for the reader, updates held for a question, the last gaps
   setup_skipped: text("setup_skipped"),                        // JSON string[]: setup question ids the family skipped for now (set_answered skipped): asked once more after the first plan
   roles: text("roles"),                                        // JSON { decides: string[], shops: string[] } (roles.ts): who decides the meals and who buys the groceries, by name
+  data_version: text("data_version"),                          // the data model's version (migrations.ts): null = 4.5 or older; each migration sets its own
 });
 
 /** A meal of the day the family plans: the main ones, a custom one (a child's tiffin, an evening snack) and an add-on to a main
@@ -327,6 +328,7 @@ export const rules = sqliteTable("rules", {
   source: text("source"),                                      // what it was derived from ("profile:house:diet"); null: the family's own rule
   words: text("words"),                                        // the rule in a few plain words, as the read gave it ("less oil"); null: its quote
   keeps: text("keeps"),                                        // JSON string[]: the goals a note keeps, as the read said ("extra ghee on her chapati": high_calorie)
+  refs: text("refs"),                                          // JSON { who_id?, meal_ids? }: the person and meals a plate rule is of, by id (who and slots are their names then)
   said: text("said"),                                          // JSON Said
 });
 
@@ -370,4 +372,24 @@ export const saved_recipes = sqliteTable("saved_recipes", {
   ingredients: text("ingredients"),                            // JSON [{ item, amount, unit }]
   tags: text("tags"),                                          // JSON string[]
   for_people: text("for_people"),                              // JSON string[]
+});
+
+/** The household's own layer of the dish catalog (householdCatalog.ts), over the shared kinds.json: a dish of theirs the
+ *  catalog lacks, or their own recipe of a shared one (`base`). Plans, rule checks and shopping read the two merged. A dish that
+ *  failed its checks is `pending`, used nowhere until confirmed. */
+export const household_dishes = sqliteTable("household_dishes", {
+  ...kitColumns(),
+  key: text("key").notNull().unique(),                         // the dish's name, normalised (kinds.ts norm)
+  name: text("name").notNull(),
+  kind: text("kind"),                                          // a catalog kind's name
+  sub: text("sub"),                                            // one of that kind's sub-kinds; null = none
+  base: text("base"),                                          // the shared catalog item this is their own recipe of; null = a dish of their own
+  tags: text("tags"),                                          // JSON string[]: what it contains (the catalog's tags)
+  contents: text("contents"),                                  // JSON string[]: its main foods (an item's contains_main)
+  ingredients: text("ingredients"),                            // JSON [{ name, main }]
+  parts: text("parts"),                                        // JSON, reserved: its building blocks (batter, dough, masala), each premade or made at home, with lead time; null = none known
+  status: text("status").notNull(),                            // active | pending (householdCatalog.ts DISH_STATUSES)
+  reason: text("reason"),                                      // why it is pending, in code's words
+  data: text("data"),                                          // JSON: fields this version does not know, kept through every read and write
+  said: text("said"),                                          // JSON Said: who named it, when
 });

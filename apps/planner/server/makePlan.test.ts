@@ -92,6 +92,10 @@ async function home(o: { people?: [string, string][]; slots?: SlotInput[]; lib?:
 }
 const STAPLES = ["Rice", "Phulka"];
 
+/** 4.6 (plates.ts): a person's own dishes at a home meal that day, the dishes marked for them. */
+const ownOf = (k: { at: (d: string, slot: string) => { dishes: { dish: string; for_people: string[] }[] } | undefined }, d: string, slot: string, who: string) =>
+  (k.at(d, slot)?.dishes ?? []).filter((x) => x.for_people.some((p) => p === who)).map((x) => x.dish);
+
 describe("make_plan: the week filled by code from the templates", () => {
   it("no model call plans a meal: only the dishes' ingredients are asked, once for the week; every slot-day saved planned, with ingredients; the week by day in the message", async () => {
     const k = await home();
@@ -351,7 +355,7 @@ describe("make_plan: hard rules per person, fail closed", () => {
       library: [{ name: "Rohu curry", slot: "Lunch", kind: "Fish & seafood", contains: ["fish"] }, ...["Lauki sabzi", "Tinda sabzi", "Turai sabzi"].map((name) => ({ name, slot: "Nani's lunch", kind: "Sabzi" }))] });
     const r = await k.plan(fakeModel().model);
     if (!r.ok) throw new Error(r.say);
-    for (const d of WEEK) expect(k.dishesAt(d, "Nani's lunch").length).toBeGreaterThan(0);
+    for (const d of WEEK) expect(ownOf(k, d, "Lunch", "Nani").length, d).toBeGreaterThan(0);
     expect((r.unmet ?? []).filter((u) => u.includes("Nani"))).toEqual([]);
   });
 
@@ -370,7 +374,7 @@ describe("make_plan: hard rules per person, fail closed", () => {
       rules: [{ hard: false, what: "swap", who: "Ravi", slots: ["Breakfast"], items: ["dosa"], targets: [{ type: "kind", kind: "Dosa" }], to: "ragi dosa or oats", frequency: "sometimes",
         quote: "maybe a ragi dosa or oats instead of the regular dosa" }] });
     await k.plan(fakeModel().model);
-    expect(WEEK.map((d) => k.dishesAt(d, "Ravi's breakfast").length > 0)).toEqual(WEEK.map(() => true));
+    expect(WEEK.map((d) => ownOf(k, d, "Breakfast", "Ravi").length > 0)).toEqual(WEEK.map(() => true));
     expect(WEEK.flatMap((d) => k.at(d, "Breakfast")!.dishes.filter((x) => x.note).map((x) => `${d} ${x.dish}: ${x.note}`))).toEqual([]);
   });
 
@@ -428,15 +432,16 @@ describe("make_plan: an add-on and a box", () => {
       library: [{ name: "Rohu curry", slot: "Ravi's fish", kind: "Fish & seafood", frequency: "2/week", contains: ["fish"] }] });
     const r = await k.plan(fakeModel().model);
     if (!r.ok) throw new Error(r.say);
-    const fish = k.week().filter((d) => d.slot === "Ravi's fish");
+    const fish = WEEK.filter((d) => ownOf(k, d, "Dinner", "Ravi").includes("Rohu curry"));
     expect(fish).toHaveLength(2);
-    expect(fish.every((d) => d.dishes.map((x) => x.dish).join() === "Rohu curry")).toBe(true);
-    const [a, b] = fish.map((d) => Date.parse(d.date!)).sort();
+    expect(k.week().filter((d) => d.slot === "Ravi's fish")).toEqual([]);
+    const [a, b] = fish.map((d) => Date.parse(d)).sort();
     expect((b - a) / 86_400_000).toBeGreaterThanOrEqual(2);
     expect((r.unmet ?? []).filter((u) => u.includes("Ravi's fish"))).toEqual([]);
-    expect(r.message.split("Ravi's fish:").length - 1).toBe(2);
+    // Round 15 (owner: one meal, one line): his own dish is said on the meal's line, on its days only.
+    expect(r.message.split("Ravi: rohu curry").length - 1).toBe(2);
     await k.plan(fakeModel().model);
-    expect(k.week().filter((d) => d.slot === "Ravi's fish")).toHaveLength(2);
+    expect(WEEK.filter((d) => ownOf(k, d, "Dinner", "Ravi").includes("Rohu curry"))).toHaveLength(2);
   });
 
   it("a hard avoid kept to Breakfast takes its tag out of dishes in the box that replaces Breakfast", async () => {
@@ -446,7 +451,9 @@ describe("make_plan: an add-on and a box", () => {
     const f = fakeModel({ day: (u) => ({ dishes: u.dishes.map((d: any) => ({ slot: d.slot, name: d.name, ingredients: [{ item: "flour", amount: 100, unit: "g", tags: [] },
       { item: "sugar", amount: 10, unit: "g", tags: ["sugar"] }] })) }) });
     await k.plan(f.model);
-    const bun = k.at(MON, "Kabir's breakfast box")?.dishes.find((x) => x.dish === "Sweet bun")!;
+    // 4.6: his box's own dish is a dish of the breakfast, his.
+    const bun = k.at(MON, "Breakfast")?.dishes.find((x) => x.dish === "Sweet bun")!;
+    expect(bun.for_people).toEqual(["Kabir"]);
     expect(bun.ingredients.map((i) => i.item)).toEqual(["flour"]);
   });
 
@@ -604,7 +611,7 @@ describe("make_plan: plan and ask (one meaning model, Task 10)", () => {
     const mon = k.at(MON, "Breakfast")!.dishes;
     expect(mon.find((x) => x.dish === "Pancakes")).toMatchObject({ for_people: ["Agastya"] });
     expect(mon.find((x) => x.dish !== "Pancakes")!.for_people).toEqual([]);
-    expect(r.message).toContain("Pancakes (for Agastya)");
+    expect(r.message).toContain(". Agastya: pancakes");
   });
 
   // H11(b): a swap item is only its person's; another's rule never takes from it or notes it.
@@ -829,9 +836,10 @@ describe("make_plan: who eats (spec §5.1)", () => {
     const weekly = [{ person: "Kabir", where: "school", weekdays: ["Mon", "Tue", "Wed", "Thu", "Fri"], from: "08:00", to: "14:00", lunch: "carries" },
       { person: "Ravi", where: "office", weekdays: ["Mon", "Tue", "Wed", "Thu", "Fri"], from: "09:00", to: "18:00", lunch: "carries" }];
     await k.plan(fakeModel().model, { household: { "household.weekly": weekly } });
-    expect(k.at(MON, "Lunch")!.people).toEqual(["Asha", "Ravi"]);
-    expect(k.at(WEEK[5], "Lunch")!.people).toEqual(["Asha", "Ravi", "Kabir"]);
-    expect(k.dishesAt(MON, "Kabir's tiffin").length).toBeGreaterThan(0);
+    // 4.6 (plates.ts): one plate a person a meal; his packed one has his own dish on school days, said as his tiffin.
+    expect(k.at(MON, "Lunch")!.people).toEqual(expect.arrayContaining(["Asha", "Ravi", "Kabir"]));
+    expect(ownOf(k, MON, "Lunch", "Kabir").length).toBeGreaterThan(0);
+    expect(ownOf(k, WEEK[5], "Lunch", "Kabir")).toEqual([]);
   });
 
   it("household.weekly: away at weekday lunch is left out Mon to Fri, home on the weekend; the fresh household wins over the payload", async () => {
@@ -968,8 +976,7 @@ describe("make_plan: who eats (spec §5.1)", () => {
     expect(k.at(MON, "Lunch")!.people).toContain("Ravi");
     expect(k.at(MON, "Lunch")!.note).toBe("Ravi fasts: only fruit, sabudana (Monday fast, only fruit)");
     expect(k.at("2026-12-06", "Dinner")).toMatchObject({ skip: "eaten_out", dishes: [] });
-    expect(k.at("2026-12-06", "Ravi's dinner")).toMatchObject({ skip: "eaten_out", dishes: [] });
-    expect(k.dishesAt("2026-12-05", "Ravi's dinner").length).toBeGreaterThan(0);
+    expect(ownOf(k, "2026-12-05", "Dinner", "Ravi").length).toBeGreaterThan(0);
     if (r.ok) expect(r.message).toContain("Dinner: eating out");
   });
 
@@ -980,11 +987,13 @@ describe("make_plan: who eats (spec §5.1)", () => {
       library: ["Khichdi", "Dal rice"].map((name) => ({ name, slot: "Kabir's dinner" })),
     });
     await k.plan(fakeModel().model);
-    expect(k.at("2026-12-05", "Dinner")).toMatchObject({ skip: "ordered_in", dishes: [] });
-    expect(k.dishesAt("2026-12-05", "Dinner")).toEqual([]);
-    expect(k.dishesAt("2026-12-05", "Kabir's dinner").length).toBeGreaterThan(0);
-    for (const d of WEEK) expect(k.at(d, "Dinner")!.people).not.toContain("Kabir");
-    for (const d of WEEK) expect(k.at(d, "Kabir's dinner")!.people).toEqual(["Kabir"]);
+    // 4.6: the ordered-in Saturday has only his own dish (for him); every day his plate is his own dish, the family's not his.
+    expect(k.at("2026-12-05", "Dinner")!.skip).toBe("ordered_in");
+    expect(k.at("2026-12-05", "Dinner")!.dishes.every((x) => x.for_people.includes("Kabir"))).toBe(true);
+    for (const d of WEEK) {
+      expect(ownOf(k, d, "Dinner", "Kabir").length, d).toBeGreaterThan(0);
+      for (const x of k.at(d, "Dinner")!.dishes.filter((y) => !y.for_people.includes("Kabir"))) expect(x.not_for, d).toContain("Kabir");
+    }
   });
 
   it("an edited slot-day is kept: with dishes it is not planned again; without, its people, guests and occasion stay as the family set them", async () => {
@@ -1167,11 +1176,7 @@ describe("the plan's output for a family like muse-glow's (lane D)", () => {
     if (!r.ok) throw new Error(r.say);
     const upmaDays = WEEK.filter((d) => k.dishesAt(d, "Breakfast").some((x) => /upma/i.test(x)));
     expect(upmaDays.length).toBeGreaterThan(0);
-    for (const d of upmaDays) {
-      expect(k.dishesAt(d, "Agastya's breakfast box"), d).toContain("Pancakes");
-      expect(k.dishesAt(d, "Agastya's breakfast box").filter((x) => /upma/i.test(x)), d).toEqual([]);
-    }
-    for (const d of WEEK.filter((x) => !upmaDays.includes(x))) expect(k.dishesAt(d, "Agastya's breakfast box"), d).toEqual(k.dishesAt(d, "Breakfast"));
+    // 4.6: his box is his packed plate of the breakfast, said under it.
     for (const [i, day] of DAYS.entries()) if (upmaDays.includes(WEEK[i])) expect(lineOf(r.message, day, "Agastya's breakfast box")).toBe("Agastya's breakfast box: Pancakes");
   });
 
@@ -1188,18 +1193,14 @@ describe("the plan's output for a family like muse-glow's (lane D)", () => {
     const r = await k.plan(fakeModel().model);
     if (!r.ok) throw new Error(r.say);
     const SUN = WEEK[6];
-    expect(k.at(SUN, "Dinner")).toMatchObject({ skip: "ordered_in", dishes: [] });
-    for (const slot of ["Agastya's dinner", "dad's dinner"]) {
-      expect(k.at(SUN, slot)?.skip ?? null, slot).toBeNull();
-      expect(k.dishesAt(SUN, slot), slot).toEqual(["Oats"]);
-      const said = `${slot.charAt(0).toUpperCase()}${slot.slice(1)}`;
-      expect(lineOf(r.message, "Sunday", said), slot).toBe(`${said}: Oats`);
-    }
-    expect(lineOf(r.message, "Sunday", "Dinner")).toBe("Dinner: ordering in");
-    // On the days the family cooks, dad's own plate is his usual one, and Agastya's Sunday add-on has no other day.
+    // 4.6: the ordered-in Sunday has only their own dish, for them, on the dinner's line.
+    expect(k.at(SUN, "Dinner")!.skip).toBe("ordered_in");
+    for (const who of ["Agastya", "dad"]) expect(ownOf(k, SUN, "Dinner", who), who).toEqual(["Oats"]);
+    expect(lineOf(r.message, "Sunday", "Dinner")).toBe("Dinner: ordering in. Agastya, dad: oats");
+    // On the days the family cooks, dad's own plate is his usual one, and Agastya's Sunday dish has no other day.
     for (const d of WEEK.slice(0, 6)) {
-      expect(k.dishesAt(d, "dad's dinner").some((x) => /paratha/i.test(x)), d).toBe(true);
-      expect(k.at(d, "Agastya's dinner"), d).toBeUndefined();
+      expect(ownOf(k, d, "Dinner", "dad").some((x) => /paratha/i.test(x)), d).toBe(true);
+      expect(ownOf(k, d, "Dinner", "Agastya"), d).toEqual([]);
     }
   });
 });

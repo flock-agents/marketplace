@@ -11,6 +11,9 @@ import type { Db, Emit } from "./family";
 import { commit, dropSlot, getSlot, listLibrary, listSlotDays, mergeSlots, type Change } from "./slotStore";
 import { personToRename, renamePerson } from "./profiles";
 import { isBaseDish } from "./kinds";
+import { addDays } from "./dates";
+import { firstPlanDay } from "./setupStatus";
+import { ruleImpact } from "./ruleImpact";
 
 export type FeedbackEntry = { date: string | null; slot: string | null; dish: string; kind: FeedbackKind; to?: string | null; who?: string | null; quote?: string | null };
 /** A rule worth asking about: the question, and the call to make on a yes. */
@@ -70,9 +73,9 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
 export const MEAL_CHANGE_KINDS = ["rename", "merge", "remove"] as const;
 export const isMealChange = (x: Record<string, unknown>): boolean => (MEAL_CHANGE_KINDS as readonly unknown[]).includes(x.kind);
 
-/** What the family said that changes the meals or the people, each acted on: a name corrected ("Son's name is Kabir (not
- *  Kabeer)": the same person renamed everywhere, never a second one), two meals that are one ("you are repeating two lunch
- *  boxes… make one box for Kabir": one kept, for him, the other off the plan), a meal they stop ("no need for the kid's
+/** What the family said that changes the meals or the people, each acted on: a name corrected ("Son's name is Leo (not
+ *  Lio)": the same person renamed everywhere, never a second one), two meals that are one ("you are repeating two lunch
+ *  boxes… make one box for Leo": one kept, for him, the other off the plan), a meal they stop ("no need for the kid's
  *  tiffin"). Renames first, so the meals after them read the right names. What cannot be placed is asked, never dropped. */
 export function applyMealChanges(db: Db, emit: Emit, items: Record<string, unknown>[], today: string, by: string): { changed: string[]; confirm: string[] } {
   const changed: string[] = [], confirm: string[] = [];
@@ -111,14 +114,23 @@ function forPerson(tx: Db, who: string, _by: string, _ch: Change[], _changed: st
 
 /** The days a "plan these days again" item is about ("can you update the plan for Monday to Wednesday also"): its dates, from
  *  today at the earliest; a date not said is the first or last day planned from today. Null when nothing is planned there. */
-export function replanDays(db: Db, items: Record<string, unknown>[], today: string): { from: string; days: number } | null {
+export function replanDays(db: Db, items: Record<string, unknown>[], today: string, now?: Date | string | null): { from: string; days: number } | null {
   const asks = items.filter((x) => x.kind === "replan");
   if (!asks.length) return null;
   const planned = listSlotDays(db, { from: today }).map((d) => d.date!).sort();
   const froms = asks.map((x) => str(x.from_date)).filter((d) => DATE.test(d)), tos = asks.map((x) => str(x.to_date)).filter((d) => DATE.test(d));
   let from = froms.sort()[0] ?? planned[0], to = tos.sort().at(-1) ?? planned.at(-1);
   if (!from || !to) return null;
-  if (from < today) from = today;
+  // The first day a plan may start, as for the first plan (today early in the day, else tomorrow). A day they name before it is
+  // that weekday next week (run 15a: "what about Monday" said on a Monday afternoon planned that day's eaten lunch, never the
+  // next Monday): the days from the first one on to it are planned.
+  const floor = firstPlanDay(today, now ?? null);
+  if (from < floor) {
+    const next = addDays(from, 7 * Math.ceil((Date.parse(`${floor}T12:00:00Z`) - Date.parse(`${from}T12:00:00Z`)) / (7 * 86_400_000)));
+    ruleImpact({ stage: "feedback", rule: "feedback.replanFloor", quote: from, before: { from, to }, after: { from: floor, to: to < next ? next : to }, effect: "rescoped" });
+    if (to < next) to = next;
+    from = floor;
+  }
   if (to < from) return null;
   const days = Math.round((Date.parse(`${to}T12:00:00Z`) - Date.parse(`${from}T12:00:00Z`)) / 86_400_000) + 1;
   return { from, days };

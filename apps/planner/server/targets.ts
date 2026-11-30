@@ -132,6 +132,8 @@ export const doublesFor = (what: string): boolean => what === "avoid" || what ==
 
 /** The targets a rule has from its what and words (veg → meat, fish + items; no_eggs → egg + items; egg → items or meat, fish). */
 export function targetsFor(r: { what: string; items: string[] | null }): RuleTarget[] {
+  // A plate rule's items are its plates, never foods (plates.ts).
+  if (r.what === "own" || r.what === "packed") return [];
   const items = (r.items ?? []).flatMap(doublesFor(r.what) ? resolveTargets : (w: string) => [resolveTarget(w)]);
   const ing = (...tags: string[]): RuleTarget[] => tags.map((tag) => ({ type: "ingredient", tag }));
   const out = r.what === "veg" ? [...ing("meat", "fish"), ...items]

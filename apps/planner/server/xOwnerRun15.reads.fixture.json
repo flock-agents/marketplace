@@ -1,0 +1,825 @@
+[
+ {
+  "at": "2026-11-30T05:54:27.715Z",
+  "lines": [
+   "0. Yogesh: yeah hi, so basically the thing is Kritika handles most of the menu planning but honestly it's a bit chaotic. like some days we don't know what to cook until the cook arrives, and then we're scrambling. also the shopping is spread across like three different apps and the local market, so it's hard to keep track of what we actually have at home. and sometimes we end up buying duplicates or forgetting stuff. so if you can help us plan the week properly and maybe sync with the shopping, that would be really helpful. also we need to make sure we're getting enough protein without too much oil, that's important for me and Kritika. so yeah, meal planning and groceries, that's the main thing.",
+   "1. Kritika: Kritika handles most of the menu planning but honestly it's a bit chaotic. some days we don't know what to cook until the cook arrives, and then we're scrambling.",
+   "2. the shopping is spread across like three different apps and the local market, so it's hard to keep track of what we actually have at home. sometimes we end up buying duplicates or forgetting stuff. if you can help us plan the week properly and maybe sync with the shopping, that would be really helpful.",
+   "3. Yogesh, Kritika: we need to make sure we're getting enough protein without too much oil, that's important for me and Kritika.",
+   "4. meal planning and groceries, that's the main thing."
+  ],
+  "answer": {
+   "people": [
+    {
+     "op": "add",
+     "name": "Kritika",
+     "quote": "Kritika handles most of the menu planning"
+    }
+   ],
+   "profiles": [
+    {
+     "who": "Yogesh",
+     "goals": [
+      "high_protein"
+     ],
+     "health": [
+      "low_oil"
+     ],
+     "quote": "we need to make sure we're getting enough protein without too much oil, that's important for me and Kritika."
+    },
+    {
+     "who": "Kritika",
+     "goals": [
+      "high_protein"
+     ],
+     "health": [
+      "low_oil"
+     ],
+     "quote": "we need to make sure we're getting enough protein without too much oil, that's important for me and Kritika."
+    }
+   ],
+   "cooks": [
+    {
+     "op": "add",
+     "quote": "some days we don't know what to cook until the cook arrives"
+    }
+   ],
+   "roles": {
+    "decides": [
+     "Kritika"
+    ],
+    "quote": "Kritika handles most of the menu planning"
+   },
+   "answered": [
+    {
+     "id": "pain",
+     "quote": "meal planning and groceries, that's the main thing."
+    },
+    {
+     "id": "differently",
+     "quote": "we need to make sure we're getting enough protein without too much oil, that's important for me and Kritika."
+    }
+   ],
+   "asks": [
+    {
+     "kind": "who",
+     "about": "Kritika",
+     "text": "Who is Kritika to you?"
+    }
+   ]
+  }
+ },
+ {
+  "at": "2026-11-30T05:55:11.028Z",
+  "lines": [
+   "Q: Who cooks at home, and does any meal get eaten out or ordered in during the week, on which days? ```waiting-on-user {\"question\":\"Who cooks at home, and does any meal get eaten out or ordered in during the week, on which days?\"} ```",
+   "0. Yogesh: So we are three of us, me Yogesh, my wife Kritika and our daughter Evani, she's about five. We are vegetarian but we eat eggs. My parents come and stay sometimes, they don't eat eggs and they don't know we eat eggs, so no eggs when they are here. Mostly roti sabzi, North Indian, rice maybe once a week, and uttapam or dosa every week. For me and Kritika low oil and high protein. Evani eats what we eat, we just put a little extra ghee on her chapati, nothing special. The cook comes in the morning around six and in the evening around five to six thirty, we help sometimes. Kritika decides what to make and does the shopping, Zepto, BigBasket, Swiggy, Blinkit and the local market.",
+   "1. we are three of us, me Yogesh, my wife Kritika and our daughter Evani, she's about five.",
+   "2. We are vegetarian but we eat eggs. My parents come and stay sometimes, they don't eat eggs and they don't know we eat eggs, so no eggs when they are here.",
+   "3. Mostly roti sabzi, North Indian, rice maybe once a week, and uttapam or dosa every week.",
+   "4. Yogesh, Kritika: For me and Kritika low oil and high protein. Evani eats what we eat, we just put a little extra ghee on her chapati, nothing special.",
+   "5. The cook comes in the morning around six and in the evening around five to six thirty, we help sometimes. Kritika decides what to make and does the shopping, Zepto, BigBasket, Swiggy, Blinkit and the local market."
+  ],
+  "answer": {
+   "people": [
+    {
+     "op": "change",
+     "name": "Kritika",
+     "same_as": "38949cc7-7688-45ea-8db2-f29fd10ec19c",
+     "relationship": "spouse",
+     "group": "adult",
+     "home": "usually",
+     "quote": "my wife Kritika"
+    },
+    {
+     "op": "add",
+     "name": "Evani",
+     "relationship": "daughter",
+     "group": "child",
+     "home": "usually",
+     "age": 5,
+     "quote": "our daughter Evani, she's about five"
+    },
+    {
+     "op": "add",
+     "name": "Parents",
+     "label": "Parents",
+     "relationship": "parents",
+     "group": "elder",
+     "home": "visits",
+     "quote": "My parents come and stay sometimes"
+    }
+   ],
+   "profiles": [
+    {
+     "who": "house",
+     "diet": "veg_egg",
+     "quote": "We are vegetarian but we eat eggs."
+    },
+    {
+     "who": "Parents",
+     "never": [
+      "egg"
+     ],
+     "quote": "they don't eat eggs"
+    },
+    {
+     "who": "Evani",
+     "separate_plate": false,
+     "quote": "Evani eats what we eat"
+    }
+   ],
+   "kitchen": [
+    "north"
+   ],
+   "rules": [
+    {
+     "op": "add",
+     "what": "avoid",
+     "hard": true,
+     "items": [
+      "egg"
+     ],
+     "when_present": [
+      "Parents"
+     ],
+     "words": "No eggs when Yogesh's parents are staying",
+     "quote": "no eggs when they are here"
+    },
+    {
+     "op": "add",
+     "what": "note",
+     "hard": false,
+     "who": "Evani",
+     "items": [
+      "chapati"
+     ],
+     "words": "A little extra ghee on her chapati",
+     "keeps": [
+      "high_calorie"
+     ],
+     "quote": "we just put a little extra ghee on her chapati"
+    }
+   ],
+   "cooks": [
+    {
+     "op": "change",
+     "visits": [
+      {
+       "at": "06:00"
+      },
+      {
+       "at": "17:00"
+      }
+     ],
+     "words": "Morning around six; evening around five to six thirty",
+     "quote": "The cook comes in the morning around six and in the evening around five to six thirty"
+    }
+   ],
+   "roles": {
+    "shops": [
+     "Kritika"
+    ],
+    "quote": "Kritika decides what to make and does the shopping"
+   },
+   "answered": [
+    {
+     "id": "otherDays",
+     "quote": "The cook comes in the morning around six and in the evening around five to six thirty, we help sometimes."
+    },
+    {
+     "id": "ownDish",
+     "quote": "Evani eats what we eat, we just put a little extra ghee on her chapati, nothing special."
+    }
+   ],
+   "asks": [
+    {
+     "kind": "who",
+     "about": "Parents",
+     "text": "What are your parents' names?"
+    }
+   ]
+  }
+ },
+ {
+  "at": "2026-11-30T05:55:57.202Z",
+  "lines": [
+   "Q: Good, that helps. One more thing before I draft the first plan: on weekdays, who has lunch at home, who carries lunch from home, and does anyone eat out? A voice note is fine too. ```waiting-on-user { \"question\": \"On weekdays, who has lunch at home, who carries lunch from home, and who eats out?\" } ```",
+   "0. Yogesh: yeah so basically all three of us have lunch at home on weekdays. I work from home most days so that's easy, Kritika's also around, and Evani's at school but she comes back for lunch. so it's all home lunch, no one's eating out or carrying tiffin or anything like that. the cook's usually gone by then so Kritika just heats up or finishes whatever's left, that's why we keep it simple—just roti and one sabzi, maybe some dal at dinner if we need more protein. makes it easier for her in the morning rush.",
+   "1. all three of us have lunch at home on weekdays. I work from home most days, Kritika's also around, and Evani's at school but she comes back for lunch. so it's all home lunch, no one's eating out or carrying tiffin. the cook's usually gone by then so Kritika just heats up or finishes whatever's left, that's why we keep it simple, just roti and one sabzi, maybe some dal at dinner if we need more protein."
+  ],
+  "answer": {
+   "weekday_lunch": [
+    {
+     "person": "Yogesh",
+     "lunch": "home",
+     "quote": "all three of us have lunch at home on weekdays"
+    },
+    {
+     "person": "Kritika",
+     "lunch": "home",
+     "quote": "all three of us have lunch at home on weekdays"
+    },
+    {
+     "person": "Evani",
+     "lunch": "home",
+     "quote": "Evani's at school but she comes back for lunch"
+    }
+   ],
+   "plates": [
+    {
+     "op": "add",
+     "meal": "Lunch",
+     "parts": [
+      {
+       "kind": "Roti",
+       "dishes": [
+        "Roti"
+       ]
+      },
+      {
+       "kind": "Sabzi",
+       "sub": "Sabzi",
+       "words": "one sabzi"
+      }
+     ],
+     "frequency": "usually",
+     "quote": "just roti and one sabzi"
+    }
+   ],
+   "contains": [
+    {
+     "dish": "Roti",
+     "tags": [
+      "wheat"
+     ],
+     "keeps": []
+    }
+   ],
+   "rules": [
+    {
+     "op": "add",
+     "what": "cap",
+     "hard": true,
+     "per_meal": 1,
+     "items": [
+      "sabzi"
+     ],
+     "meals": [
+      "Lunch"
+     ],
+     "words": "one sabzi at lunch",
+     "quote": "just roti and one sabzi"
+    },
+    {
+     "op": "add",
+     "what": "require",
+     "hard": false,
+     "items": [
+      "dal"
+     ],
+     "meals": [
+      "Dinner"
+     ],
+     "frequency": "sometimes",
+     "words": "add dal at dinner if more protein is needed",
+     "quote": "maybe some dal at dinner if we need more protein"
+    }
+   ],
+   "plan_style": {
+    "effort": {
+     "level": "simple",
+     "quote": "we keep it simple, just roti and one sabzi"
+    }
+   },
+   "answered": [
+    {
+     "id": "lunchWhere",
+     "quote": "it's all home lunch, no one's eating out or carrying tiffin"
+    }
+   ]
+  }
+ },
+ {
+  "at": "2026-11-30T05:56:40.657Z",
+  "lines": [
+   "Q: Thanks. What's breakfast been like at home over the past week, which dishes came up? A voice note works too. ```waiting-on-user { \"question\": \"What did the family have for breakfast over the past week?\" } ```",
+   "0. Yogesh: arre so breakfast is usually pretty simple yaar. mostly just roti and sabzi, sometimes with an egg or two for me and Kritika, you know, to get the protein in. Evani has the same thing but we give her a bit more ghee on the chapati. oh and we do uttapam or dosa maybe once, twice a week, that's a nice change. sometimes if Kritika's made something the night before we just heat that up. nothing fancy, just whatever works in the morning rush when the cook's there. the cook handles most of it but honestly some mornings are still a bit all over the place.",
+   "1. breakfast is usually pretty simple, mostly just roti and sabzi, sometimes with an egg or two for me and Kritika, to get the protein in. Evani has the same thing but we give her a bit more ghee on the chapati. we do uttapam or dosa maybe once, twice a week. sometimes if Kritika's made something the night before we just heat that up. the cook handles most of it but some mornings are still a bit all over the place."
+  ],
+  "answer": {
+   "answered": [
+    {
+     "id": "familyBreakfast",
+     "quote": "mostly just roti and sabzi, sometimes with an egg or two for me and Kritika"
+    }
+   ],
+   "meals": [
+    {
+     "op": "add",
+     "name": "Yogesh's breakfast",
+     "kind": "addon",
+     "addon_of": "Breakfast",
+     "usual_people": [
+      "Yogesh"
+     ],
+     "extras": true,
+     "quote": "sometimes with an egg or two for me and Kritika"
+    },
+    {
+     "op": "add",
+     "name": "Kritika's breakfast",
+     "kind": "addon",
+     "addon_of": "Breakfast",
+     "usual_people": [
+      "Kritika"
+     ],
+     "extras": true,
+     "quote": "sometimes with an egg or two for me and Kritika"
+    }
+   ],
+   "plates": [
+    {
+     "op": "add",
+     "meal": "Breakfast",
+     "parts": [
+      {
+       "kind": "Roti",
+       "words": "roti"
+      },
+      {
+       "kind": "Sabzi",
+       "sub": "Sabzi",
+       "words": "sabzi"
+      }
+     ],
+     "frequency": "usually",
+     "quote": "mostly just roti and sabzi"
+    },
+    {
+     "op": "add",
+     "meal": "Breakfast",
+     "parts": [
+      {
+       "kind": "Dosa",
+       "dishes": [
+        "Uttapam",
+        "Dosa"
+       ]
+      }
+     ],
+     "frequency": "sometimes",
+     "often": "maybe once, twice a week",
+     "quote": "we do uttapam or dosa maybe once, twice a week"
+    },
+    {
+     "op": "add",
+     "meal": "Yogesh's breakfast",
+     "parts": [
+      {
+       "kind": "Egg",
+       "sub": "Eggs",
+       "words": "an egg or two"
+      }
+     ],
+     "frequency": "sometimes",
+     "quote": "sometimes with an egg or two for me and Kritika"
+    },
+    {
+     "op": "add",
+     "meal": "Kritika's breakfast",
+     "parts": [
+      {
+       "kind": "Egg",
+       "sub": "Eggs",
+       "words": "an egg or two"
+      }
+     ],
+     "frequency": "sometimes",
+     "quote": "sometimes with an egg or two for me and Kritika"
+    }
+   ],
+   "contains": [
+    {
+     "dish": "Uttapam",
+     "tags": [
+      "white_rice",
+      "onion_garlic"
+     ],
+     "keeps": []
+    },
+    {
+     "dish": "Dosa",
+     "tags": [
+      "white_rice"
+     ],
+     "keeps": []
+    }
+   ],
+   "cooks": [
+    {
+     "op": "change",
+     "visits": [
+      {
+       "at": "06:00",
+       "meals": [
+        "Breakfast"
+       ]
+      },
+      {
+       "at": "17:00"
+      }
+     ],
+     "words": "Morning around six; evening around five to six thirty",
+     "quote": "the cook handles most of it"
+    }
+   ],
+   "plan_style": {
+    "effort": {
+     "level": "simple",
+     "quote": "breakfast is usually pretty simple"
+    }
+   }
+  }
+ },
+ {
+  "at": "2026-11-30T05:57:26.880Z",
+  "lines": [
+   "Q: Lovely. And dinners over the past week, what dishes came up, and any day you order in or make something special? A voice note's fine too. ```waiting-on-user { \"question\": \"What did the family have for dinner over the past week, and any day you order in?\" } ```",
+   "0. Yogesh: so dinner is usually roti and sabzi, sometimes with dal if we need the protein boost. we do rice maybe once a week, could be a khichdi or something with dal. and like I said, uttapam or dosa comes up once or twice a week, that's a nice thing for us. nothing too fancy, we don't really order in much on weekdays, maybe once in a while if things are really hectic but mostly home cooked. oh and eggs come up at dinner sometimes too if we need more protein and didn't have them at breakfast. the cook handles it all in the evening, we just tell her what to make. nothing special really, just keeping it simple and healthy, low oil like I mentioned.",
+   "1. dinner is usually roti and sabzi, sometimes with dal if we need the protein boost. we do rice maybe once a week, could be a khichdi or something with dal. uttapam or dosa comes up once or twice a week. we don't really order in much on weekdays, maybe once in a while if things are really hectic, mostly home cooked. eggs come up at dinner sometimes too if we need more protein and didn't have them at breakfast. the cook handles it in the evening, we tell her what to make. keeping it simple and healthy, low oil."
+  ],
+  "answer": {
+   "plates": [
+    {
+     "op": "add",
+     "meal": "Dinner",
+     "parts": [
+      {
+       "kind": "Roti",
+       "words": "roti"
+      },
+      {
+       "kind": "Sabzi",
+       "sub": "Sabzi",
+       "words": "sabzi"
+      }
+     ],
+     "frequency": "usually",
+     "quote": "dinner is usually roti and sabzi"
+    },
+    {
+     "op": "add",
+     "meal": "Dinner",
+     "parts": [
+      {
+       "kind": "Roti",
+       "words": "roti"
+      },
+      {
+       "kind": "Sabzi",
+       "sub": "Sabzi",
+       "words": "sabzi"
+      },
+      {
+       "kind": "Dal",
+       "sub": "Dal",
+       "words": "dal"
+      }
+     ],
+     "frequency": "sometimes",
+     "quote": "dinner is usually roti and sabzi, sometimes with dal if we need the protein boost"
+    },
+    {
+     "op": "add",
+     "meal": "Dinner",
+     "parts": [
+      {
+       "kind": "Rice",
+       "words": "rice"
+      },
+      {
+       "kind": "Dal",
+       "sub": "Dal",
+       "words": "dal"
+      }
+     ],
+     "frequency": "1/week",
+     "often": "maybe once a week",
+     "quote": "we do rice maybe once a week, could be a khichdi or something with dal"
+    },
+    {
+     "op": "add",
+     "meal": "Dinner",
+     "parts": [
+      {
+       "kind": "Khichdi",
+       "sub": "Khichdi",
+       "dishes": [
+        "Khichdi"
+       ]
+      }
+     ],
+     "frequency": "1/week",
+     "often": "maybe once a week",
+     "quote": "we do rice maybe once a week, could be a khichdi or something with dal"
+    },
+    {
+     "op": "add",
+     "meal": "Dinner",
+     "parts": [
+      {
+       "kind": "Dosa",
+       "dishes": [
+        "Uttapam",
+        "Dosa"
+       ]
+      }
+     ],
+     "frequency": "sometimes",
+     "often": "once or twice a week",
+     "quote": "uttapam or dosa comes up once or twice a week"
+    }
+   ],
+   "contains": [
+    {
+     "dish": "Khichdi",
+     "tags": [
+      "white_rice",
+      "dairy"
+     ],
+     "keeps": [
+      "high_protein"
+     ]
+    }
+   ],
+   "rules": [
+    {
+     "op": "add",
+     "what": "require",
+     "hard": false,
+     "meals": [
+      "Dinner"
+     ],
+     "items": [
+      "egg"
+     ],
+     "frequency": "sometimes",
+     "words": "Eggs for extra protein if there were none at breakfast",
+     "keeps": [
+      "high_protein"
+     ],
+     "quote": "eggs come up at dinner sometimes too if we need more protein and didn't have them at breakfast"
+    }
+   ],
+   "cooks": [
+    {
+     "op": "change",
+     "visits": [
+      {
+       "at": "06:00",
+       "meals": [
+        "Breakfast"
+       ]
+      },
+      {
+       "at": "17:00",
+       "meals": [
+        "Dinner"
+       ]
+      }
+     ],
+     "words": "Morning around six; evening around five to six thirty",
+     "quote": "the cook handles it in the evening"
+    }
+   ],
+   "plan_style": {
+    "effort": {
+     "level": "simple",
+     "quote": "keeping it simple and healthy"
+    }
+   },
+   "answered": [
+    {
+     "id": "familyDinner",
+     "quote": "dinner is usually roti and sabzi, sometimes with dal if we need the protein boost"
+    }
+   ]
+  }
+ },
+ {
+  "at": "2026-11-30T05:58:07.529Z",
+  "lines": [
+   "Q: Two quick checks while I set this up: 1. Who is Kritika to you, and is that the right spelling? And what are your parents' names? 2. Anything special, like something someone doesn't eat, an allergy, or a fasting day? ```waiting-on-user { \"question\": \"Who is Kritika to you (and is that spelling right)? What are your parents' names, and is there anything special like an allergy or fasting day?\" } ```",
+   "0. Yogesh: yeah Kritika is my wife, that's the right spelling. my parents are Rajesh and Meera. and nah no allergies or anything like that, we're all good. just the thing about my parents not eating eggs when they visit—that's the main thing to keep in mind",
+   "1. Kritika is my wife, that's the right spelling. my parents are Rajesh and Meera. no allergies or anything like that, we're all good. just the thing about my parents not eating eggs when they visit, that's the main thing to keep in mind."
+  ],
+  "answer": {
+   "people": [
+    {
+     "op": "add",
+     "name": "Rajesh",
+     "relationship": "parent",
+     "group": "elder",
+     "home": "visits",
+     "of": "f413b82b-7bc8-4019-bb75-333233bf26f2",
+     "quote": "my parents are Rajesh and Meera"
+    },
+    {
+     "op": "add",
+     "name": "Meera",
+     "relationship": "parent",
+     "group": "elder",
+     "home": "visits",
+     "of": "f413b82b-7bc8-4019-bb75-333233bf26f2",
+     "quote": "my parents are Rajesh and Meera"
+    }
+   ]
+  }
+ },
+ {
+  "at": "2026-11-30T05:59:08.477Z",
+  "lines": [
+   "0. Yogesh: otherwise fine, the mix of roti sabzi and dal looks right, protein's there",
+   "1. Yogesh: oh and just so you know, my parents are coming next Friday for 10 days, so we'll need to drop the eggs from the plan once they're here"
+  ],
+  "answer": {
+   "stays": [
+    {
+     "who": [
+      "Rajesh",
+      "Meera"
+     ],
+     "starts": {
+      "day": "Fri",
+      "week": "coming"
+     },
+     "for_days": 10,
+     "quote": "my parents are coming next Friday for 10 days"
+    }
+   ]
+  }
+ },
+ {
+  "at": "2026-11-30T05:59:15.776Z",
+  "lines": [
+   "Q: Tuesday to Thursday is planned. *Tuesday* Breakfast: Roti, Bhindi sabzi (Evani: A little extra ghee on her chapati) Lunch: Roti, Aloo gobi Dinner: Steamed rice, Moong dal *Wednesday* Breakfast: Uttapam Lunch: Roti, Lauki sabzi (Evani: A little extra ghee on her chapati) Dinner: Roti, Cabbage sabzi Yogesh's breakfast: Boiled eggs Kritika's breakfast: Bread omelette *Thursday* Breakfast: Roti, Beans sabzi (Evani: A little extra ghee on her chapati) Lunch: Roti, Jeera aloo Dinner: Roti, Mixed vegetable sabzi, Masoor dal All week: Yogesh and Kritika: less oil, extra protein. Suggestions for now: tell me what to swap. [Week page](/a/y3epbqccbbqcz7ck/?flock_scope=app#/week?week=2026-11-30)",
+   "0. Yogesh: looks good yaar, this works. just one thing—wednesday breakfast, the bread omelette for Kritika is a bit heavy for morning no? maybe just the eggs with roti or something simpler. otherwise fine, the mix of roti sabzi and dal looks right, protein's there. oh and just so you know, my parents are coming next Friday for 10 days, so we'll need to drop the eggs from the plan once they're here. let me know when you have the full week sorted and we can figure that out then",
+   "Q: Updated the plan: Wednesday Kritika's breakfast: Masala omelette, Roti The whole week: [Week page](/a/y3epbqccbbqcz7ck/?flock_scope=app#/week?week=2026-11-30) One thing while I sort the rest: is khichdi the whole dinner for you, or do you have something with it? ```waiting-on-user { \"question\": \"Is khichdi the whole dinner, or do you have something with it?\" } ```"
+  ],
+  "answer": {}
+ },
+ {
+  "at": "2026-11-30T05:59:52.500Z",
+  "lines": [
+   "0. Yogesh: khichdi with dal usually, or sometimes just with a sabzi on the side. keeps it simple and filling, you know. dal's the protein there so that works for us",
+   "1. khichdi with dal usually, or sometimes just with a sabzi on the side. keeps it simple and filling, dal's the protein there so that works for us."
+  ],
+  "answer": {
+   "plates": [
+    {
+     "op": "change",
+     "meal": "Dinner",
+     "n": 4,
+     "parts": [
+      {
+       "kind": "Khichdi",
+       "sub": "Khichdi",
+       "dishes": [
+        "Khichdi"
+       ],
+       "words": "khichdi"
+      },
+      {
+       "kind": "Dal",
+       "sub": "Dal",
+       "words": "dal"
+      }
+     ],
+     "frequency": "1/week",
+     "often": "maybe once a week",
+     "quote": "khichdi with dal usually"
+    },
+    {
+     "op": "add",
+     "meal": "Dinner",
+     "parts": [
+      {
+       "kind": "Khichdi",
+       "sub": "Khichdi",
+       "dishes": [
+        "Khichdi"
+       ],
+       "words": "khichdi"
+      },
+      {
+       "kind": "Sabzi",
+       "sub": "Sabzi",
+       "words": "sabzi on the side"
+      }
+     ],
+     "frequency": "sometimes",
+     "quote": "khichdi with dal usually, or sometimes just with a sabzi on the side"
+    }
+   ],
+   "plan_style": {
+    "plates": [
+     {
+      "meal": "dinner",
+      "dish": "khichdi",
+      "needs": [
+       "side"
+      ],
+      "quote": "khichdi with dal usually, or sometimes just with a sabzi on the side"
+     }
+    ]
+   }
+  }
+ },
+ {
+  "at": "2026-11-30T06:01:21.812Z",
+  "lines": [
+   "0. Yogesh: once my parents arrive next friday, we drop all eggs from breakfast and dinner right? so no boiled eggs, no omelettes, nothing. they're staying 10 days so that's a good chunk of the month to plan around"
+  ],
+  "answer": {}
+ },
+ {
+  "at": "2026-11-30T06:01:40.784Z",
+  "lines": [
+   "Q: Friday to Monday is planned. *Friday* Breakfast: Roti, Gajar matar (Evani: A little extra ghee on her chapati) Lunch: Roti, Turai sabzi Dinner: Roti, Aloo methi *Saturday* Breakfast: Dosa Lunch: Roti, Kaddu sabzi (Evani: A little extra ghee on her chapati) Dinner: Roti, Cabbage sabzi, Chana dal *Sunday* Breakfast: Roti, Aloo shimla mirch (Evani: A little extra ghee on her chapati) Lunch: Roti, Paneer bhurji Dinner: Roti, Aloo bhaji *Monday* Breakfast: Roti, Bhindi sabzi, Idli (Evani: A little extra ghee on her chapati) Lunch: Roti, Methi bhaji Dinner: Roti, Lauki sabzi, Chana dal All week: Yogesh and Kritika: less oil, extra protein. Suggestions for now: tell me what to swap. [Week page](/a/y3epbqccbbqcz7ck/?flock_scope=app#/week?week=2026-11-30)",
+   "0. Yogesh: hmm friday to monday looks ok mostly, but sunday lunch—paneer bhurji is good but it's a bit rich no? and we're having aloo bhaji at dinner same day, so two potato dishes back to back feels repetitive. maybe swap one of them? also monday breakfast has both bhindi and idli, that's quite a bit for morning when the cook's rushing. could just be roti bhindi or just idli with something light? oh and just confirming—once my parents arrive next friday, we drop all eggs from breakfast and dinner right? so no boiled eggs, no omelettes, nothing. they're staying 10 days so that's a good chunk of the month to plan around",
+   "Q: Updated the plan: Sunday Lunch: Roti, Methi bhaji (Evani: A little extra ghee on her chapati) Monday Breakfast: Roti, Bhindi sabzi (Evani: A little extra ghee on her chapati) The whole week: [Week page](/a/y3epbqccbbqcz7ck/?flock_scope=app#/week?week=2026-11-30) And yes, exactly: while your parents are here there are no eggs at all, breakfast or dinner, nothing. They're with you 4 to 13 Dec, so I'll keep the plan egg-free through then. A few things: 1. I couldn't change Sunday dinner yet, what would you like there instead? 2. Is uttapam or dosa the whole dinner for you, or do you have something with it? 3. You mentioned Zepto, BigBasket, Blinkit and Swiggy, is that still the full set, or anything else you order on? ```waiting-on-user { \"question\": \"What would you like for Sunday dinner instead, and is Zepto, BigBasket, Blinkit and Swiggy still the full set of apps you order on?\" } ```"
+  ],
+  "answer": {}
+ },
+ {
+  "at": "2026-11-30T06:02:19.872Z",
+  "lines": [
+   "0. Yogesh: ok so sunday dinner instead of aloo bhaji, maybe just roti and a different sabzi, like brinjal or something, keeps it lighter. and uttapam or dosa, we usually have it with a sabzi on the side, maybe some chutney, keeps it simple. oh and shopping—yeah Zepto, BigBasket, Blinkit, Swiggy Instamart, and the local market, that's it. Kritika handles most of it, she knows what to order from where. oh and one more thing—my parents are coming next friday, so from the 4th to the 13th no eggs at all, you got it right. after that we're back to normal. so yeah that's everything",
+   "1. shopping is on Zepto, BigBasket, Blinkit, Swiggy Instamart, and the local market, that's it. Kritika handles most of it, she knows what to order from where.",
+   "2. my parents are coming next friday, so from the 4th to the 13th no eggs at all. after that we're back to normal."
+  ],
+  "answer": {
+   "day_plates": [
+    {
+     "date": "2026-12-06",
+     "meal": "Dinner",
+     "dishes": [
+      "Roti",
+      "Brinjal sabzi"
+     ],
+     "quote": "sunday dinner instead of aloo bhaji, maybe just roti and a different sabzi, like brinjal or something"
+    }
+   ],
+   "plates": [
+    {
+     "op": "change",
+     "meal": "Dinner",
+     "n": 5,
+     "parts": [
+      {
+       "kind": "Dosa",
+       "dishes": [
+        "Uttapam",
+        "Dosa"
+       ],
+       "words": "uttapam or dosa"
+      },
+      {
+       "kind": "Sabzi",
+       "sub": "Sabzi",
+       "words": "a sabzi on the side"
+      },
+      {
+       "kind": "Chutney",
+       "words": "maybe some chutney"
+      }
+     ],
+     "frequency": "sometimes",
+     "often": "once or twice a week",
+     "quote": "uttapam or dosa, we usually have it with a sabzi on the side, maybe some chutney"
+    }
+   ],
+   "answered": [
+    {
+     "id": "apps",
+     "quote": "shopping is on Zepto, BigBasket, Blinkit, Swiggy Instamart, and the local market, that's it."
+    }
+   ],
+   "asks": [
+    {
+     "kind": "fallback",
+     "about": "main and backup grocery apps",
+     "text": "Which app does Kritika usually order from, and which does she use if something is missing?"
+    }
+   ]
+  }
+ },
+ {
+  "at": "2026-11-30T06:02:26.168Z",
+  "lines": [
+   "0. Yogesh: and uttapam or dosa, we usually have it with a sabzi on the side, maybe some chutney, keeps it simple."
+  ],
+  "answer": {}
+ }
+]

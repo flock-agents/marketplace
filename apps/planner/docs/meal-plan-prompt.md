@@ -84,64 +84,64 @@ notes: only for a day that needs a word for someone at the table ("millet rice f
     {
       "date": "2026-11-30",
       "for": [
-        "Shiva",
-        "Ankita",
-        "Agastya",
-        "Gowri Shankar"
+        "Kiran",
+        "Lina",
+        "Sam",
+        "Omar"
       ]
     },
     {
       "date": "2026-12-01",
       "for": [
-        "Shiva",
-        "Ankita",
-        "Agastya"
+        "Kiran",
+        "Lina",
+        "Sam"
       ],
-      "why": "Gowri Shankar fasts (fasts on Tuesdays)"
+      "why": "Omar fasts (fasts on Tuesdays)"
     },
     {
       "date": "2026-12-02",
       "for": [
-        "Shiva",
-        "Ankita",
-        "Agastya",
-        "Gowri Shankar"
+        "Kiran",
+        "Lina",
+        "Sam",
+        "Omar"
       ]
     },
     {
       "date": "2026-12-03",
       "for": [
-        "Shiva",
-        "Ankita",
-        "Agastya",
-        "Gowri Shankar"
+        "Kiran",
+        "Lina",
+        "Sam",
+        "Omar"
       ]
     },
     {
       "date": "2026-12-04",
       "for": [
-        "Shiva",
-        "Ankita",
-        "Agastya",
-        "Gowri Shankar"
+        "Kiran",
+        "Lina",
+        "Sam",
+        "Omar"
       ]
     },
     {
       "date": "2026-12-05",
       "for": [
-        "Shiva",
-        "Ankita",
-        "Agastya",
-        "Gowri Shankar"
+        "Kiran",
+        "Lina",
+        "Sam",
+        "Omar"
       ]
     },
     {
       "date": "2026-12-06",
       "for": [
-        "Shiva",
-        "Ankita",
-        "Agastya",
-        "Gowri Shankar"
+        "Kiran",
+        "Lina",
+        "Sam",
+        "Omar"
       ]
     }
   ],
@@ -170,16 +170,16 @@ notes: only for a day that needs a word for someone at the table ("millet rice f
   "recent": {},
   "rules": [
     "everyone: We are vegetarian [never: meat, fish]",
-    "Agastya: eggs are okay for Agastya and Shiva [never: meat, fish]",
-    "Shiva: eggs are okay for Agastya and Shiva [never: meat, fish]",
-    "Ankita: eggs are okay for Agastya and Shiva [never: egg]",
-    "Gowri Shankar: eggs are okay for Agastya and Shiva [never: egg]",
-    "Agastya: Agastya won't eat karela [never: karela]",
-    "Gowri Shankar: no onion garlic that day [never: onion_garlic] (on Tue)"
+    "Sam: eggs are okay for Sam and Kiran [never: meat, fish]",
+    "Kiran: eggs are okay for Sam and Kiran [never: meat, fish]",
+    "Lina: eggs are okay for Sam and Kiran [never: egg]",
+    "Omar: eggs are okay for Sam and Kiran [never: egg]",
+    "Sam: Sam won't eat karela [never: karela]",
+    "Omar: no onion garlic that day [never: onion_garlic] (on Tue)"
   ],
   "notes_for_people": [
-    "Gowri Shankar: low sugar",
-    "Shiva wants more protein",
+    "Omar: low sugar",
+    "Kiran wants more protein",
     "3 to 4 dishes in all"
   ],
   "new_dishes_allowed": 4,
