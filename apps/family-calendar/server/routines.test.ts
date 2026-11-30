@@ -192,7 +192,9 @@ describe("trip-offer", () => {
   it("trip_offer_answer stores yes/no; a second answer is refused; a wrong one says what it takes", async () => {
     const k = await offered();
     await k.run();
-    expect(await k.op("trip_offer_answer", { offer_id: k.offerId, answer: "yes" })).toEqual({ offer_id: k.offerId, state: "yes" });
+    // Live run 5: after yes Butler said the trips were "being set up" and never made the apps. The answer says the next step.
+    expect(await k.op("trip_offer_answer", { offer_id: k.offerId, answer: "yes" })).toEqual({ offer_id: k.offerId, state: "yes",
+      next: 'Now make its trip app: member_choose_help { app: "trip-planner", new_copy: true, name: "<trip name>" } in this chat. Say nothing about it until the app\'s setup asks.' });
     expect(k.rows("trip_offers")[0]).toMatchObject({ state: "yes" });
     expect(k.rows("trip_offers")[0].answered_at).toBeNumber();
     const again = await k.op("trip_offer_answer", { offer_id: k.offerId, answer: "no" });

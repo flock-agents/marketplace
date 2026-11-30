@@ -8,7 +8,7 @@ import guide from "./agent-guide.md" with { type: "text" };
 import { EVENT_FIELDS, MEMBER_FIELDS } from "./events";
 import { GET_EVENTS_FIELDS, getEvents } from "./getEvents";
 import { BRIEF_FIELDS, IMPORT_FIELDS, ITEM_FIELDS, PLAN_DONE_FIELDS, STEP_FIELDS, TRIP_OFFER_ANSWER_FIELDS, TRIP_OFFER_EVENTS_FIELDS, tripOffers, brief, importEvents, planDone,
-  tripOfferAnswer, tripOfferEvents, type Cal } from "./calendar";
+  tripOfferAnswer, tripOfferEvents, getBookingTravellers, GET_BOOKING_TRAVELLERS_FIELDS, type Cal } from "./calendar";
 
 /** Each operation's fields, exactly as its route reads them. A field outside the list is refused with the list, so a guessed
  *  field never passes unread. `need`: the fields it cannot do without. */
@@ -22,6 +22,7 @@ export const FIELDS: Record<string, { fields: string[]; need?: string[] }> = {
   trip_offer_answer: { fields: TRIP_OFFER_ANSWER_FIELDS, need: ["offer_id", "answer"] },
   trip_offer_events: { fields: TRIP_OFFER_EVENTS_FIELDS, need: ["offer_id"] },
   trip_offers: { fields: [] },
+  get_booking_travellers: { fields: GET_BOOKING_TRAVELLERS_FIELDS, need: ["refs"] },
 };
 
 /** How alike two names are: shared words count most, then the edit distance between them. Lower is closer. */
@@ -95,5 +96,6 @@ export function agentOps(hono: () => Hono<any>, cal: () => Omit<Cal, "platform">
     trip_offer_answer: async (payload, ctx) => checkFields("trip_offer_answer", payload ?? {}) ?? tripOfferAnswer(withFlock(ctx), payload ?? {}),
     trip_offer_events: async (payload, ctx) => checkFields("trip_offer_events", payload ?? {}) ?? tripOfferEvents(withFlock(ctx), payload ?? {}),
     trip_offers: async (payload, ctx) => checkFields("trip_offers", payload ?? {}) ?? tripOffers(withFlock(ctx)),
+    get_booking_travellers: async (payload, ctx) => checkFields("get_booking_travellers", payload ?? {}) ?? getBookingTravellers(withFlock(ctx), payload ?? {}),
   };
 }
