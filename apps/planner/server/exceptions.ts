@@ -12,7 +12,7 @@ import { addDays, weekdayOf, WEEKDAYS, type Weekday } from "./dates";
 import type { Skip } from "./db/constants";
 import type { Attendance } from "./planDays";
 import type { Guest } from "./slotStore";
-import type { ScoreProfile } from "./score/profile";
+import type { ScoreProfile, Situation } from "./score/profile";
 import { PARTS, type PartName } from "./score/types";
 import { ruleImpact } from "./ruleImpact";
 
@@ -93,11 +93,25 @@ export function guestsOf(exs: Exception[], date: string, slot: string): Guest[] 
 }
 
 const WEIGHT_MIN = 10, WEIGHT_MAX = 50;
+/** The exception kind a meal's situation is learned under (round 16): the first kind holding there that moves the score (a
+ *  rushed day, guests, a special day, someone sick); none: a usual day (null). */
+export function kindAt(exs: Exception[], date: string, slot: string): ExceptionKind | null {
+  const moves = (e: Exception) => !!e.overrides || Object.keys(KIND_DEFAULTS[e.kind] ?? {}).length > 0;
+  return exs.find((e) => holdsOn(e, date, slot) && moves(e))?.kind ?? null;
+}
+/** A meal's learned situation (score/profile.ts Situation): its meal, its weekday, its cook, its exception kind. */
+export function situationAt(p: ScoreProfile, exs: Exception[], date: string, slot: string, cook: string | null): Situation | null {
+  const day = weekdayOf(date), kind = kindAt(exs, date, slot);
+  return (p.situations ?? []).find((x) => same(x.slot, slot) && x.days.includes(day) && (x.cook ?? null) === (cook ?? null) && (x.kind ?? null) === kind) ?? null;
+}
+
 /** The household's profile at one meal: every exception that holds there laid over it (the kind's defaults, then what the family
- *  said), weights kept within bounds and summing to 100. */
-export function profileAt(p: ScoreProfile, exs: Exception[], date: string, slot: string): ScoreProfile {
+ *  said), then what was learned for that meal's situation (its Ease bar and weight there), weights kept within bounds and
+ *  summing to 100. `cook`: who cooks it (null: the family). */
+export function profileAt(p: ScoreProfile, exs: Exception[], date: string, slot: string, cook: string | null = null): ScoreProfile {
   const on = exs.filter((e) => holdsOn(e, date, slot));
-  if (!on.length) return p;
+  const sit = situationAt(p, exs, date, slot, cook);
+  if (!on.length && !sit) return p;
   const w = { ...p.weights };
   let cutoff = p.ease_cutoff, min = p.person_min ?? 7;
   for (const e of on) {
@@ -108,11 +122,12 @@ export function profileAt(p: ScoreProfile, exs: Exception[], date: string, slot:
     cutoff += o.ease_cutoff ?? 0;
     min += o.person_min ?? 0;
   }
+  if (sit?.ease_weight) w.ease = Math.min(WEIGHT_MAX, Math.max(WEIGHT_MIN, w.ease + sit.ease_weight));
+  if (sit?.ease_cutoff != null) cutoff = sit.ease_cutoff;
   const sum = PARTS.reduce((n, k) => n + w[k], 0);
   for (const k of PARTS) w[k] = Math.round((100 * w[k]) / sum);
-  return { ...p, weights: w, ease_cutoff: Math.min(7, Math.max(2, cutoff)), person_min: Math.min(10, Math.max(4, min)) };
+  return { ...p, weights: w, ease_cutoff: Math.min(7, Math.max(sit?.ease_cutoff != null ? 0 : 2, cutoff)), person_min: Math.min(10, Math.max(4, min)) };
 }
-
 /** An exception as the read gave it, in shape; null when it is not one. Dates come worked out (saidDates). */
 export function exceptionIn(x: Record<string, unknown>, dates: { from: string; to: string }, id: string): Exception | null {
   const kind = EXCEPTION_KINDS.find((k) => k === x.kind);

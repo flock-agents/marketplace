@@ -60,18 +60,18 @@ function cookedAs(s: Slot, slots: Slot[]): string[] {
 const visitMakes = (v: KitchenCook["visits"][number], names: string[]) => !v.meals?.length || v.meals.some((m) => names.some((n) => same(m, n)));
 
 /** A meal's window before the day is checked together: its minutes, the meals it is made with (`group`), and why. */
-export type WindowBase = { minutes: number; group: string; reason: string };
+export type WindowBase = { minutes: number; group: string; reason: string; /** Who cooks it: the cook's name ("cook" unnamed), null the family. */ cook?: string | null };
 export function windowBase(k: Kitchen, date: string, slot: Slot): WindowBase {
   const day = weekdayOf(date), names = cookedAs(slot, k.slots);
   for (const [ci, c] of k.cooks.entries()) {
     if (c.days.length && !c.days.includes(day)) continue;
     // A box goes with the first visit that makes a morning meal (breakfast before lunch).
     const vi = names.map((n) => c.visits.findIndex((v) => visitMakes(v, [n]))).find((i) => i >= 0) ?? -1;
-    if (vi >= 0) return { minutes: COOK_VISIT_MINUTES, group: `cook:${ci}:${vi}`, reason: `${c.name ?? "the cook"}'s visit${c.visits[vi].at ? ` at ${c.visits[vi].at}` : ""}` };
+    if (vi >= 0) return { minutes: COOK_VISIT_MINUTES, group: `cook:${ci}:${vi}`, reason: `${c.name ?? "the cook"}'s visit${c.visits[vi].at ? ` at ${c.visits[vi].at}` : ""}`, cook: c.name ?? "cook" };
   }
   const meal = mealCategory(slot, k.slots), working = workingDay(k.weekly, day);
   const group = meal === "breakfast" || meal === "tiffin" ? "family:morning" : `family:${meal}`;
-  return { minutes: FAMILY_MINUTES[working ? "working" : "free"][meal], group, reason: `the family cooks${working ? " on a working day" : ""}` };
+  return { minutes: FAMILY_MINUTES[working ? "working" : "free"][meal], group, reason: `the family cooks${working ? " on a working day" : ""}`, cook: null };
 }
 
 /** Does someone go out to work or school that weekday (no patterns known: a weekday is a working day). */
@@ -105,6 +105,6 @@ export function dayWindows(day: DayMeal[]): PrepWindow[] {
     const prep = group.reduce((n, y) => n + y.prep, 0), early = group.some((y) => y.earlyBox);
     const tight = x.base.minutes / group.length < BUSY_BELOW;
     const reason = [x.base.reason, ...(group.length > 1 ? [`${group.length} meals in one go`] : []), ...(early ? ["a box leaves early"] : [])].join(", ");
-    return { minutes: x.base.minutes, busy: early || tight, group: x.base.group, groupPrep: prep, reason };
+    return { minutes: x.base.minutes, busy: early || tight, group: x.base.group, groupPrep: prep, reason, cook: x.base.cook ?? null };
   });
 }

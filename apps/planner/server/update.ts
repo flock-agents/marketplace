@@ -34,7 +34,8 @@ import { done, firstPlanFrom, readSnapshot, setupStatus, FIRST_PLAN_DAYS, mergeW
 import { commit, deleteSlotDays, getLibraryDish, getSlot, removeRule, listLibrary, listRules, listSlotDays, listSlots, upsertLibrary, type Change, type LibraryDish, type Rule, type SlotDay } from "./slotStore";
 import { catalogKind, isItemsPart, isKindPart, matchDish, PLANNER_READ_TAGS, suggestable, type MealTemplate, type TemplatePart } from "./kinds";
 import { dishKey } from "./dishText";
-import { houseCuisines } from "./makePlan";
+import { houseCuisines, kitchenCooks } from "./makePlan";
+import { windowBase } from "./score/window";
 import { says } from "./score/factors";
 import { PORTION_WORDS, syncAges, changedFields, checkProfile, getProfile, HOUSE, isHouseWord, listProfiles, listStays, rederive, renamePerson, savePerson, saveProfile, saveStay,
   stayDates, type DietProfile, type Said } from "./profiles";
@@ -43,7 +44,7 @@ import { meaningOf, saysNoFood } from "./ruleScope";
 import { dataLog, ruleImpact } from "./ruleImpact";
 import { dishBreaksAt, replan, replannable, staleSlotDays, type ChangeDeps, type Replanned } from "./changes";
 import { replacedMeal, ruleHolds } from "./planDays";
-import { datesOf, holdsOn, listExceptions } from "./exceptions";
+import { datesOf, holdsOn, kindAt, listExceptions } from "./exceptions";
 import { applyMealChanges, isMealChange, recordFeedback, replanDays, swappedPlate } from "./feedback";
 import { changeMessage, joinChanges, weekLink, type ChangeText } from "./messages";
 import { askKey, asksOf, closeAsked, closeAsks, markAsked, markRead, openAsks, patchUpdateState, readKeys, recordAsks, updateState, type ChatLine, type Gap, type Held, type NewAsk, type UpdateState } from "./updateState";
@@ -411,6 +412,9 @@ async function updateOnce(deps: UpdateDeps, b: Record<string, unknown>, by: stri
   const { db } = deps;
   const today = todayStr(deps.now());
   const log = deps.change.log ?? ((l: string) => console.log(`[planner] update: ${l}`));
+  // What may re-plan meals, as it is before the pass, read while the plate rules are rules (round 16: read after they were
+  // made meals again, every plate rule came back "new" and every open meal was planned again, unsaid).
+  const was = before(db, today);
   // The family's words name a person's own meal or box as a meal ("Leo's tiffin"): the read sees them so, and its changes
   // are plate rules again when it is saved (plates.ts).
   commit(db, deps.emit, (tx, ch) => restorePlates(tx, by, ch));
@@ -441,7 +445,6 @@ async function updateOnce(deps: UpdateDeps, b: Record<string, unknown>, by: stri
     savePass(db, h.id, { unread: fresh }, by);
     return { ok: true, not_read_yet: true, say: NOT_READ_SAY, saved: [], gaps: st.gaps ?? await statusGaps(deps), confirm: confirmOut(db, { during, held: st.held ?? [] }), changed: [] };
   };
-  const was = before(db, today);
 
   // 2. The one read: the new lines (with the last few before them), the saved household in short, the setup's open questions and,
   // after setup, the changes held for a question. It answers a change set; code checks its shape and applies it. Nothing is read
@@ -559,7 +562,10 @@ async function updateOnce(deps: UpdateDeps, b: Record<string, unknown>, by: stri
     patchUpdateState(db, h.id, (now) => ({ ...now, settled: [...(now.settled ?? []), ...off.map((g) => `${g.date}|${g.slot.toLowerCase()}`)].slice(-200) }), by);
     for (const g of off) ruleImpact({ stage: "update", rule: "invariant.replan", quote: `${g.date} ${g.slot}`, before: g.why, after: "planned again", effect: "changed" });
     const r = await replan(deps.change, off.map(({ date, slot }) => ({ date, slot })), { onlyChanged: true });
-    if (r.message && !answer.message) answer = { ...answer, message: r.message };
+    // Said with the rest, never dropped (round 16: a change the family never heard of).
+    const joined = r.change ? joinChanges([...(answer.change ? [answer.change] : []), r.change]) : null;
+    if (joined) answer = { ...answer, change: joined, message: changeMessage(joined) };
+    else if (r.message) answer = { ...answer, message: answer.message ? `${answer.message}\n\n${r.message}` : r.message };
   }
   answer.gaps = await statusGaps(deps);
   savePass(db, h.id, { read: fresh, chat: toChat, consumed: fresh, held: heldNow(), gaps: answer.gaps, musts: { add: saving.mustsOpen, resolved: (m) => resolvedMust(db, m) },
@@ -612,7 +618,7 @@ export function spacedDate(db: Db, x: { date: string; meal: string; dishes: stri
 }
 
 async function withDayPlates(deps: UpdateDeps, a: UpdateAnswer, plates: { date: string; meal: string; dishes: string[]; quote: string }[], today: string, headers: Record<string, string>): Promise<UpdateAnswer> {
-  const swapped: Swapped[] = [], notDone: string[] = [], cuisines = houseCuisines(deps.db);
+  const swapped: Swapped[] = [], notDone: string[] = [], cuisines = houseCuisines(deps.db), settled: ChangeText[] = [];
   for (const x0 of plates) {
     const x = { ...x0, date: spacedDate(deps.db, x0, today) };
     const day = x.date >= today ? listSlotDays(deps.db, { from: x.date, to: x.date }).find((d) => same(d.slot, x.meal) && !d.edited && d.status !== "confirmed") : undefined;
@@ -639,10 +645,12 @@ async function withDayPlates(deps: UpdateDeps, a: UpdateAnswer, plates: { date: 
       continue;
     }
     const res = await post(deps, headers, "/api/slot-days", { date: x.date, slot: day.slot, dishes: dishes.map((dish) => ({ dish })) });
+    if (res.ok && res.body?.change) settled.push(res.body.change);
     if (res.ok) swapped.push({ date: x.date, slot: day.slot, dishes: savedDishes(res.body) });
   }
   if (!swapped.length) return { ...a, confirm: uniq([...a.confirm, ...notDone]) };
-  const change = joinChanges([swapChange(swapped, deps.change.basePath), ...(a.change ? [a.change] : [])]);
+  // A plate settled by the plan's loop says every meal it changed (round 16); else the plate as set.
+  const change = joinChanges([...(settled.length ? settled : [swapChange(swapped, deps.change.basePath)]), ...(a.change ? [a.change] : [])]);
   return { ...a, confirm: uniq([...a.confirm, ...notDone]), meals: [...(a.meals ?? []), ...swapped.map((m) => ({ date: m.date, slot: m.slot }))], changed: [...a.changed, ...swapped.map(swapLine)],
     ...(change ? { change, message: changeMessage(change) } : {}) };
 }
@@ -777,6 +785,7 @@ export function swapPlate(db: Db, day: SlotDay, out: string, into: string[], cui
   if (JSON.stringify(plain) !== JSON.stringify(made)) ruleImpact({ stage: "feedback", rule: "update.swapPlate", quote: said || into.join(", "), before: plain, after: made, effect: "changed" });
   return made;
 }
+const uniqDishes = (xs: string[]) => xs.filter((x, i) => xs.findIndex((y) => dishKey(y) === dishKey(x)) === i);
 function swapPlateOf(db: Db, day: SlotDay, out: string, into: string[], cuisines: string[]): string[] {
   const plate = day.dishes.map((x) => x.dish), rest = plate.filter((d) => dishKey(d) !== dishKey(out));
   const words = into.map(foodWord).filter(Boolean), kindOf = kindOfIn(listLibrary(db));
@@ -793,7 +802,12 @@ function swapPlateOf(db: Db, day: SlotDay, out: string, into: string[], cuisines
     const dish = own ?? namedDishOf(db, day, w, cuisines, [...rest, ...dishes]) ?? cap(w);
     if (!dishes.some((d) => dishKey(d) === dishKey(dish))) dishes.push(dish);
   }
-  const next = swappedPlate(plate, out, dishes);
+  // The dish they named is no longer on the plate (planned again since they saw it: run 15a, Monday lunch saved as only "Aloo
+  // gobi"): the plate's dish of the kind they asked for gives way, else theirs joins the plate; never the plate replaced whole.
+  const onPlate = plate.some((d) => dishKey(d) === dishKey(out));
+  const sameKind = onPlate ? undefined : plate.find((d) => dishes.some((x) => { const k = kindOf(x).kind; return !!k && !catalogKind(k)?.staple && ofKind(d, k); }));
+  const next = onPlate || !plate.length ? swappedPlate(plate, out, dishes) : sameKind ? swappedPlate(plate, sameKind, dishes) : uniqDishes([...plate, ...dishes]);
+  if (!onPlate && plate.length) ruleImpact({ stage: "feedback", rule: "update.swapGone", quote: out, before: plate, after: next, effect: "changed" });
   // A plate said: one dish of each kind it names (one dal means one dal).
   return words.length > 1 ? next.filter((d) => dishes.includes(d) || !kinds.some((k) => ofKind(d, k))) : next;
 }
@@ -895,7 +909,9 @@ async function feedbackOnce(deps: UpdateDeps, b: Record<string, unknown>, by: st
       const res = await post("/api/slot-days", { date, slot: day.slot, dishes: [...day.dishes.map((y) => ({ dish: y.dish, ...(y.note ? { note: y.note } : {}) })), { dish: side, ...(forWhom ? { note: forWhom } : {}) }] });
       if (!res.ok) { unplaced(said); continue; }
       replanned.push({ date, slot: day.slot });
-      swapped.push({ date, slot: day.slot, dishes: savedDishes(res.body) });
+      // Settled by the plan's loop: its message says every meal it changed.
+      if (res.body?.change) changes.push(res.body.change);
+      else swapped.push({ date, slot: day.slot, dishes: savedDishes(res.body) });
       continue;
     }
     const day = dayOf(date, slot, dish);
@@ -919,7 +935,7 @@ async function feedbackOnce(deps: UpdateDeps, b: Record<string, unknown>, by: st
   }
   // How the plan should feel: each a small checked step of the household's score, logged with their words (design 07); the
   // meals it was said of are planned again with it.
-  for (const a of applyProfileChanges(deps.db, deps.emit, styles, by)) changed.push(styleSaid(a));
+  for (const a of applyProfileChanges(deps.db, deps.emit, styles, by, situationScope(deps.db, today))) changed.push(styleSaid(a));
   const again = simpler.filter((t) => !replanned.some((x) => x.date === t.date && same(x.slot, t.slot)));
   if (again.length) {
     const r = await replan(deps.change, again);
@@ -935,7 +951,7 @@ async function feedbackOnce(deps: UpdateDeps, b: Record<string, unknown>, by: st
   }
   // Planned days they asked to have planned again ("update Monday to Wednesday too"): planned again with the meals as they are
   // now (what they changed by hand stays), and that plan is the message.
-  const redo = replanDays(deps.db, items, today);
+  const redo = replanDays(deps.db, items, today, deps.now());
   const plan = redo ? await post("/api/plan", redo) : null;
   if (redo && plan?.ok && plan.body?.ok !== false) {
     const to = addDays(redo.from, redo.days - 1);
@@ -962,6 +978,17 @@ async function feedbackOnce(deps: UpdateDeps, b: Record<string, unknown>, by: st
   return { ok: true, saved: more?.saved ?? [], gaps: more?.gaps ?? [], confirm: uniq([...confirm, ...(more?.confirm ?? [])]).slice(0, ASK_MAX), changed: [...changed, ...(more?.changed ?? [])],
     meals: [...replanned, ...(more?.meals ?? [])], ...(message ? { message } : {}), ...(change ? { change } : {}), ...(sendTo ? { send_to: sendTo } : {}),
     ...(more?.not_read_yet ? { not_read_yet: true as const, say: more.say } : {}) };
+}
+
+/** Who cooks a meal on a weekday and the exception kind there, on its next such day from today: a learned situation's scope
+ *  (score/profileStore.ts). */
+export function situationScope(db: Db, today: string): (slot: string, day: string) => { cook: string | null; kind: string | null } {
+  const slots = listSlots(db), cooks = kitchenCooks(db), exs = listExceptions(db);
+  return (slot, day) => {
+    const date = Array.from({ length: 7 }, (_, i) => addDays(today, i)).find((d) => weekdayOf(d) === day) ?? today;
+    const s = slots.find((x) => same(x.name, slot));
+    return { cook: s ? windowBase({ cooks, weekly: null, slots }, date, s).cook ?? null : null, kind: kindAt(exs, date, slot) };
+  };
 }
 
 /** Two style changes of one message that are one step: the same change of the same meal, day or dish, as the family hears it

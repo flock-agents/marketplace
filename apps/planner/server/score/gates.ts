@@ -59,7 +59,8 @@ export function fullPlateGate(m: MealView, plates: PlateShape[]): GateResult {
   return { gate: "full_plate", ok: !short.length, reason: short.length ? short.map((x) => `${x.name}: ${x.lack}`).join("; ") : "everyone has a full plate", who: short.map((x) => x.name) };
 }
 
-/** The meal is easy enough for this household: Ease at least the cut-off. */
+/** The meal is easy enough for this household: Ease at least its bar (the cut-off). Below it the meal is repaired, and kept
+ *  only said or asked (round 16: a bar, never a rejection: isHardGate). */
 export function easeGate(ease: number, cutoff: number): GateResult {
   return { gate: "ease_cutoff", ok: ease >= cutoff, reason: ease >= cutoff ? `ease ${ease} ≥ ${cutoff}` : `too much work: ease ${ease} < ${cutoff}`, who: [] };
 }

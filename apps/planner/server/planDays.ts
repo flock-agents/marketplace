@@ -290,6 +290,9 @@ export function buildDays(o: { weekStart: string; from: string; slots: Slot[]; p
   to?: string;
   /** Plan the dishes of slot-days the family set them for too (make_plan keep_edited: false): their people and meals out kept. */
   replanEdited?: boolean;
+  /** A change the family made by hand settles (makePlan settle): an asked slot-day they set the dishes of is kept as set (the
+   *  plan then scores and repairs around it). */
+  settle?: boolean;
   /** The family's exceptions for a meal (exceptions.ts): it is not cooked at home that day (eat out, order in, skipped), and
    *  guests with no names who come to it. */ skipAt?: (date: string, slot: string) => Skip | null; guestsAt?: (date: string, slot: string) => Guest[] }): PlanDay[] {
   const out: PlanDay[] = [];
@@ -301,7 +304,7 @@ export function buildDays(o: { weekStart: string; from: string; slots: Slot[]; p
       const had = o.saved.find((d) => d.date === date && same(d.slot, s.name));
       const asked = o.only?.has(slotDayKey(date, s.name));
       if (o.only && !asked && !had) continue;
-      const kept = date < o.from || (!!o.to && date > o.to) || (o.only && !asked) || (!asked && had?.edited && had.dishes.length && !o.replanEdited)
+      const kept = date < o.from || (!!o.to && date > o.to) || (o.only && !asked) || ((!asked || o.settle) && had?.edited && had.dishes.length && !o.replanEdited)
         || (had?.edited && had.skip) || had?.status === "confirmed";
       if (kept) {
         if (had) out.push({ date, slot: s.name, people: had.people, guests: had.guests, occasion: had.occasion, new_dishes_allowed: had.new_dishes_allowed, skip: had.skip,

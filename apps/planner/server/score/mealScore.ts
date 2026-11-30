@@ -1,6 +1,13 @@
-// One meal's score (design 07): the gates first, then Household, each eater's Person, Variety and Ease (each 0 to 10) as the
-// weighted mean of the factors the household's profile counts, People the lowest Person, and the overall as the weighted mean
-// of the four. A busy meal shifts weight from People to Ease and relaxes likes and shoulds, never a gate. Pure.
+// One meal's score (design 07): the gates first, then Household, each eater's Person, Variety and Ease (each 0 to 10) combined
+// from the factors the household's profile counts, People the lowest Person, and the overall the weighted mean of the four. A busy
+// meal shifts weight from People to Ease and relaxes likes and shoulds, never a gate.
+//
+// The combine of a score's factors (owner, round 16: "a badly low factor drags the score; unrelated highs never average it
+// away"): a weighted power mean with exponent POWER = -2, M = (sum w * x^-2 / sum w)^(-1/2). Chosen over a soft-min because it keeps the household's
+// weights meaning what they say (a factor weighted twice counts twice), is 10 when every factor is 10, and falls toward the
+// lowest factor in proportion to how low it is: 3 and 10 at equal weight make 4.1 (the plain mean said 6.5). A factor below 1 is
+// read at FLOOR (1), so one zero drags hard but never alone erases the rest (no hard limits: only the hard gates zero a meal).
+// The Ease bar (ease_cutoff) is no gate: a meal below it is sent to repair and, kept, said or asked (never rejected). Pure.
 import { FACTORS, isPersonFactor, type FactorId } from "./factors";
 import { criticalGate, easeGate, fullPlateGate, realDishGate } from "./gates";
 import type { ScoreProfile } from "./profile";
@@ -18,19 +25,29 @@ const PLACE_WEIGHT = { low: 0.5, medium: 1, high: 1.5 } as const;
 const round = (x: number) => Math.round(x * 10) / 10;
 type Weighed = { value: number; reasons: string[] };
 
-/** The weighted mean of the measures that say something; none: NOTHING_AGAINST. */
+/** The combine's exponent and the least value a factor is read at. */
+export const POWER = -2, FLOOR = 1;
+/** The weighted power mean of values (0 to 10) with their weights; none: NOTHING_AGAINST. */
+export function combine(xs: { w: number; x: number }[]): number {
+  const weight = xs.reduce((n, v) => n + v.w, 0);
+  if (!weight) return NOTHING_AGAINST;
+  const m = xs.reduce((n, v) => n + v.w * Math.max(FLOOR, v.x) ** POWER, 0) / weight;
+  return round(Math.min(10, m ** (1 / POWER)));
+}
+/** The measures that say something, combined; none: NOTHING_AGAINST. */
 function weigh(factors: Partial<Record<FactorId, number>>, measure: (id: FactorId) => Measure, share: (id: FactorId) => number = () => 1): Weighed {
-  let total = 0, weight = 0;
+  const xs: { w: number; x: number }[] = [];
   const reasons: string[] = [];
   for (const [id, w] of Object.entries(factors) as [FactorId, number][]) {
     const x = measure(id);
     if (!x) continue;
-    const ww = w * share(id);
-    total += ww * x.value; weight += ww;
+    xs.push({ w: w * share(id), x: x.value });
     reasons.push(`${id} ${x.value}: ${x.reason}`);
   }
-  return { value: weight ? round(total / weight) : NOTHING_AGAINST, reasons };
+  return { value: combine(xs), reasons };
 }
+/** The gates that zero a meal: a hard food rule, a plate that is no meal, a dish type. The Ease bar only sends it to repair. */
+export const isHardGate = (g: { gate: string }): boolean => g.gate !== "ease_cutoff";
 const mealMeasure = (m: MealView, p: ScoreProfile) => (id: FactorId): Measure => { const f = FACTORS[id]; return isPersonFactor(f) ? null : f.meal(m, p); };
 const personMeasure = (m: MealView, e: EaterView, p: ScoreProfile) => (id: FactorId): Measure => { const f = FACTORS[id]; return isPersonFactor(f) ? f.person(m, e, p) : null; };
 
@@ -57,9 +74,11 @@ export function scoreMeal(m: MealView, p: ScoreProfile): MealScore {
   const flex = (n: string) => (p.flexible ?? []).some((x) => x.toLowerCase() === n.toLowerCase());
   const people = persons.length ? Math.min(...persons.map((x) => (flex(x.name) ? (x.value + 10) / 2 : x.value))) : NOTHING_AGAINST;
   const gates = [criticalGate(m), fullPlateGate(m, p.plates), easeGate(ease.value, p.ease_cutoff), realDishGate(m)];
-  const valid = gates.every((g) => g.ok);
+  const valid = gates.every((g) => g.ok || !isHardGate(g));
   const weights = mealWeights(p, m);
   const scores = { household: household.value, people, variety: variety.value, ease: ease.value };
+  // Across the four parts the household's weights trade one against another (a plain weighted mean); a part below its bar
+  // (a person's, the Ease bar) is sent to repair on its own, never averaged away.
   const overall = valid ? round(PARTS.reduce((n, k) => n + weights[k] * scores[k], 0) / 100) : 0;
   const reasons = [...gates.filter((g) => !g.ok).map((g) => `gate ${g.gate}: ${g.reason}`),
     ...household.reasons.map((r) => `household ${r}`), ...persons.flatMap((x) => x.reasons.map((r) => `person ${x.name} ${r}`)),

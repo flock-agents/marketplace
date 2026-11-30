@@ -143,6 +143,14 @@ export const catalogItem = (name: string): { kind: CatalogKind; item: CatalogIte
   return layer.items.get(norm(name)) ?? byItemName.get(norm(name)) ?? null;
 };
 
+/** A dish's catalog id, for repeats (round 16: "Bhindi" and "Bhindi sabzi" are one dish): its catalog item by its name, by a
+ *  form of its name, or by its name with its kind's word ("Bhindi" a Sabzi: Bhindi sabzi); none: its own name's key. */
+export function catalogDishId(name: string, o: { item?: string | null; kind?: string | null } = {}): string {
+  const hit = (o.item ? catalogItem(o.item)?.item.name : null) ?? catalogItem(name)?.item.name ?? matchDish(name)?.item
+    ?? (o.kind ? matchDish(`${name} ${o.kind}`)?.item : null);
+  return norm(hit ?? name);
+}
+
 // ── The household's own layer over the shared catalog (householdCatalog.ts loads it) ──
 
 /** A household dish as the merged catalog reads it: a dish of theirs (`base` null) or their own recipe of the shared `base`. */

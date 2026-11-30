@@ -68,7 +68,7 @@ function plannedWeeks(db: Db, today: string): string[] {
 /** Plan these slot-days again, week by week, with the plan's steps and checks (makePlan `only`). Nothing to do: nothing asked. */
 /** `onlyChanged`: a meal planned again to the very dishes it had is left out of the message (a change the family's words made
  *  elsewhere, owner 29 Nov: say plainly what changed); a change they asked of a meal is always said. */
-export async function replan(deps: ChangeDeps, targets: Target[], opts: { onlyChanged?: boolean; without?: Map<string, string[]> } = {}): Promise<Replanned> {
+export async function replan(deps: ChangeDeps, targets: Target[], opts: { onlyChanged?: boolean; without?: Map<string, string[]>; settle?: boolean } = {}): Promise<Replanned> {
   // Only days the plan holds already (Q5: a meal changed re-planned the week after the plan's last day too): a day with no
   // meal saved is planned with its week, never by a change.
   const dates = targets.map((t) => t.date).sort();
@@ -85,7 +85,7 @@ export async function replan(deps: ChangeDeps, targets: Target[], opts: { onlyCh
     const plateOf = (date: string, slot: string) => JSON.stringify(listSlotDays(deps.db, { from: date, to: date }).find((d) => same(d.slot, slot))?.dishes.map((x) => x.dish) ?? []);
     const was = new Map(only.map((t) => [`${weekdayLong(t.date)} ${t.slot}`.toLowerCase(), plateOf(t.date, t.slot)]));
     const r: MakePlanResult = await makePlan({ db: deps.db, emit: deps.emit, model: deps.model, weekStart: week, today, basePath: deps.basePath,
-      budgetMs: OP_BUDGET_MS, only, without: opts.without, peers: deps.platform ? platformPeers(deps.platform()) : undefined, sqlite: deps.sqlite, log: deps.log });
+      budgetMs: OP_BUDGET_MS, only, without: opts.without, settle: opts.settle, peers: deps.platform ? platformPeers(deps.platform()) : undefined, sqlite: deps.sqlite, log: deps.log });
     // No one eats there now (a fast took the meal's one person off): its slot-day went, nothing else to plan in that week.
     if (!r.ok && r.reason === "no_meals") { out.replanned.push(...only); continue; }
     if (!r.ok) return { ...out, planned: false, say: r.say };
@@ -368,7 +368,10 @@ export function mountChangeRoutes(hono: Hono<any>, deps: Omit<ChangeDeps, "now">
     // Planned again only in a week that has a plan; else the week is planned with it later.
     const weekPlanned = listSlotDays(db, { from: mondayOf(date), to: addDays(mondayOf(date), 6) }).some((x) => x.id !== saved.id);
     const again = !dishes && !skip && date >= today() && (weekPlanned || saved.dishes.length > 0);
-    const r = again ? await replan(d, [{ date, slot: slot.name }]) : { replanned: [] };
+    // Dishes set by hand in a planned week go through the plan's own loop (round 16: one pipeline for every write): their
+    // dishes kept, the meal scored as it will be sent and repaired around them, saved, and every meal it changed said.
+    const settle = !!dishes?.length && !skip && date >= today() && weekPlanned;
+    const r = again ? await replan(d, [{ date, slot: slot.name }]) : settle ? await replan(d, [{ date, slot: slot.name }], { settle: true }) : { replanned: [] };
     // A dish set by hand for today that needs the night before (soaked, fermented, marinated) is kept, and said plainly once.
     const prep = date <= today() ? (dishes ?? []).filter((x) => prepOf({ name: x.dish, ...(getLibraryDish(db, x.dish, slot.name) ?? {}) })).map((x) => x.dish) : [];
     return { body: { ok: true, slot_day: getSlotDay(db, date, slot.name), ...r, ...proposal,

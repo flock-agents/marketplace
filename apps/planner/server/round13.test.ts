@@ -4,7 +4,7 @@ import { describe, expect, it } from "bun:test";
 import { boot } from "./testkit";
 import { addRule, commit, listSlotDays, upsertLibrary, upsertSlot } from "./slotStore";
 import { savePerson, saveProfile, saveStay } from "./profiles";
-import { better, needsAsking, passes, pendingAsk, repairPlan, type Candidate } from "./repair";
+import { better, easeAsk, easeVerdict, needsAsking, passes, pendingAsk, repairPlan, type Candidate } from "./repair";
 import { getScoreProfile, applyProfileChanges } from "./score/profileStore";
 import { mainFoods } from "./mainFoods";
 import { catalogItem, proteinOf } from "./kinds";
@@ -66,15 +66,18 @@ describe("the repair loop", () => {
     expect(better(score({ overall: 2, gates: [["critical", true]] }), score({ overall: 9, gates: [["critical", false]] }), bar)).toBe(true);
     expect(passes(score({ overall: 8, person: { Asha: 6.9 } }), bar)).toBe(false);
   });
-  it("only a gate still failing (a hard rule, a plate, the cook's time) is asked; one question, in plain words", () => {
+  it("only a hard gate still failing (a hard rule, a plate) is asked; the cook's time is a bar: a light note, or one question far below it", () => {
     const conflict = { day: day({ dishes: ["Rice"] }), score: score({ overall: 0, gates: [["critical", false, "Rice is rice: against Asha's rule \"no rice at night\""]] }) };
     expect(needsAsking(conflict, false)).toBe(true);
     expect(pendingAsk(conflict, () => 7).text).toBe("Asha keeps \"no rice at night\", and nothing I know for Tuesday dinner fits it. What should Asha have then?");
     const low = { day: day({}), score: score({ overall: 7, person: { Asha: 6 } }) };
     expect(needsAsking(low, false)).toBe(false);
     const work = { day: day({}), score: score({ overall: 0, gates: [["ease_cutoff", false, "too much work"]] }) };
-    // Round 15 (J1): a gate still failing after every repair is never just sent: it is the question, whatever was said.
-    expect([needsAsking(work, false), needsAsking(work, true)]).toEqual([true, true]);
+    // Round 16: the Ease bar is no gate. Kept below it, the meal is said in a light note; far below it, asked once.
+    expect([needsAsking(work, false), needsAsking(work, true)]).toEqual([false, false]);
+    const at = (ease: number) => ({ ...work.score, scores: { ...work.score.scores, ease } });
+    expect([easeVerdict(at(3.5), 4, false), easeVerdict(at(2.2), 4, false), easeVerdict(at(2.2), 4, true), easeVerdict(at(8), 4, false)]).toEqual(["note", "ask", "note", "note"]);
+    expect(easeAsk("2026-12-03", "Lunch", 105)).toBe("Thursday lunch needs about 1h45 of cooking. Is that OK, or should I keep it simpler?");
   });
 });
 

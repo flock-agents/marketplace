@@ -21,7 +21,8 @@ export type Role = "staple" | "complete" | "main" | "side";
  *  `made`: already made (a planned leftover), so it costs nothing to make. */
 export type DishView = { name: string; key: string; kind: string | null; role: Role; isNew: boolean; forPeople: string[]; notFor: string[];
   prep: Prep | null; cuisines: string[]; made: boolean; /** The plan's note on it ("millet in place of white rice for Nana"). */ note: string | null;
-  /** The goals the read said this family dish keeps (a dish no catalog data places). */ keeps?: string[] };
+  /** The goals the read said this family dish keeps (a dish no catalog data places). */ keeps?: string[];
+  /** Its catalog dish id (kinds catalogDishId): one dish whatever the family calls it. */ id?: string };
 
 /** One person at a meal: what is on their plate, what of it breaks their critical needs, what they said about food. */
 export type EaterView = { name: string; plate: DishView[];
@@ -36,7 +37,7 @@ export type EaterView = { name: string; plate: DishView[];
 
 /** When the meal is made and how much time there is (window.ts). `group`: the meals made in one go that day (a cook's morning
  *  visit: breakfast, the boxes and lunch); `groupPrep`: the minutes all of them take, the day checked together. */
-export type PrepWindow = { minutes: number; busy: boolean; group: string; groupPrep: number; reason: string };
+export type PrepWindow = { minutes: number; busy: boolean; group: string; groupPrep: number; reason: string; /** Who cooks it (a learned situation's scope): null the family. */ cook?: string | null };
 
 /** A meal as scored: a main slot-day with its add-ons, or a box or own meal. */
 export type MealView = { /** A template weighed before it is filled (score/choose.ts): its kinds stand in for its dishes. */ prospect?: boolean; date: string; weekday: Weekday; slot: string; meal: Meal; eaters: EaterView[]; dishes: DishView[]; window: PrepWindow;
@@ -50,6 +51,8 @@ export type MealView = { /** A template weighed before it is filled (score/choos
    *  and on how many (`most`: its source's days). */ foodsOverWeek?: { food: string; days: number; most?: number }[];
   /** The house's everyday foods that hold at this meal (REGULARS: dal at a lunch or dinner, eggs where everyone there may have
    *  them), and how many days ago one last came at such a meal (0: this one; null: not within a week). */ regulars?: { kind: string; since: number | null; every: number }[];
+  /** Its dishes (mains, by catalog id) had at another meal that day (days 0) or on a day before (days back), the nearest. */
+  dishRepeats?: { name: string; days: number }[];
   /** The day the plan is made, when known: a dish needing the night before cannot be made for it. */ today: string | null };
 
 /** A factor's measure: 0 to 10 with why, or null when it says nothing about this meal. */

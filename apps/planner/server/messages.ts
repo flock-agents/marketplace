@@ -386,14 +386,14 @@ export function planQuestion(o: { short: ShortAsk[]; events: EventAsk[]; checks?
 }
 /** What a later change's message is made of (changeMessage): each slot-day planned again (`label`: "Tuesday Lunch") with its
  *  dishes, the new ones, what could not be kept, its one question, and the Week page. */
-export type ChangeText = { meals: ({ label: string } & Pick<PlanMeal, "skip" | "dishes" | "aside" | "off">)[]; unmet: string[]; new_dishes: NewDish[];
+export type ChangeText = { meals: ({ label: string; note?: string | null } & Pick<PlanMeal, "skip" | "dishes" | "aside" | "off">)[]; unmet: string[]; new_dishes: NewDish[];
   question?: string | null; link: string };
 /** What a later change re-planned (spec §6), as the agent sends it: each slot-day planned again with its dishes, the new ones
  *  ("New this week: Rava uttapam (Sat)"), what could not be kept, its one question (planQuestion's checks for the dishes it
  *  placed: asked right away, owner 26 Nov), and the Week page. */
 export function changeMessage(t: ChangeText): string {
   const lines = ["Updated the plan:"];
-  for (const m of t.meals) lines.push(`${capital(m.label)}${offText(m)}: ${mealText(m)}`);
+  for (const m of t.meals) lines.push(`${capital(m.label)}${offText(m)}: ${mealText(m)}${m.note ? `. ${m.note}` : ""}`);
   const news = newInChangeText(t.new_dishes);
   if (news) lines.push("", news);
   const gaps = gapsText(t.unmet);
