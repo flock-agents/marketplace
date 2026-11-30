@@ -98,7 +98,7 @@ describe("due-reminders", () => {
 import { readFileSync } from "fs";
 import { join } from "path";
 import { planPrep } from "./calendar";
-import { TRIP_OFFER_PROMPT, tripOfferRoutine } from "./routines";
+import { tripOfferRoutine } from "./routines";
 
 describe("trip-offer", () => {
   const LINE = "Your flight to Goa on 14 Jan is on the calendar. Want a trip dashboard for it?";
@@ -109,29 +109,50 @@ describe("trip-offer", () => {
     let plan: any = null;
     await planPrep(k.cal, async (_m, d) => { plan = d; return { ok: true }; });
     await k.op("plan_done", { planId: plan.planId, events: plan.events.map((e: any) => ({ event: e.ref, type: e.title.startsWith("Stay") ? "stay" : "journey", steps: [] })) });
-    const wakes: { message: string; data: any }[] = [];
-    let ok = true;
-    const ctx = { kit: k.kit, state: { get: () => null, set: () => {} }, wakeAgent: async (message: string, data?: unknown) => { if (!ok) return { ok: false, reason: "busy" }; wakes.push({ message, data }); return { ok: true }; } };
+    // 3.3.0 (live 35871): the app posts each offer line itself, with chat.say into its own chat (the family group); Butler is
+    // never woken to post it.
+    const said: string[] = [], wakes: unknown[] = [];
+    let answer: (text: string) => unknown = () => ({ ok: true, delivered: "now" });
+    let platform: any = { chat: { say: async (text: string) => { const r: any = answer(text); if (r?.ok) said.push(text); return r; } } };
+    const ctx = { kit: k.kit, get platform() { return platform; }, state: { get: () => null, set: () => {} }, wakeAgent: async (message: string, data?: unknown) => { wakes.push({ message, data }); return { ok: true }; } };
     const offerId = k.rows("trip_offers")[0].id as string;
-    return Object.assign(k, { wakes, offerId, run: () => tripOfferRoutine(ctx), fail: (v: boolean) => { ok = !v; } });
+    return Object.assign(k, { said, wakes, offerId, run: () => tripOfferRoutine(ctx as any),
+      refuse: (code: string | null) => { answer = code ? () => ({ ok: false, code, message: code }) : () => ({ ok: true, delivered: "now" }); },
+      noSay: () => { platform = {}; } });
   }
 
-  it("the wake carries the exact line, with the prompt; nothing due, no wake", async () => {
+  it("3.3.0: the app posts the exact line itself with chat.say, marked asked once it is taken; Butler is never woken", async () => {
     const k = await offered();
     await k.run();
-    expect(k.wakes).toEqual([{ message: TRIP_OFFER_PROMPT, data: { offers: [{ offer_id: k.offerId, line: LINE }] } }]);
+    expect(k.said).toEqual([LINE]);
+    expect(k.wakes).toEqual([]);
     expect(k.rows("trip_offers")[0]).toMatchObject({ state: "asked" });
     expect(k.rows("trip_offers")[0].asked_at).toBeNumber();
   });
 
-  it("a failed wake stays due and goes on the next run", async () => {
+  it("3.3.0: a refused line (rate limit, not plain) or a Flock with no chat.say leaves the offer due, never woken", async () => {
+    for (const code of ["rate_limited", "not_plain", "daily_budget"]) {
+      const k = await offered();
+      k.refuse(code);
+      await k.run();
+      expect(k.said).toEqual([]);
+      expect(k.rows("trip_offers")[0]).toMatchObject({ state: "due", asked_at: null });
+    }
     const k = await offered();
-    k.fail(true);
-    await expect(k.run()).rejects.toThrow("busy");
-    expect(k.rows("trip_offers")[0]).toMatchObject({ state: "due", asked_at: null });
-    k.fail(false);
+    k.noSay();
     await k.run();
-    expect(k.wakes).toHaveLength(1);
+    expect(k.rows("trip_offers")[0]).toMatchObject({ state: "due", asked_at: null });
+    expect(k.wakes).toEqual([]);
+  });
+
+  it("a refused line stays due and goes on the next run", async () => {
+    const k = await offered();
+    k.refuse("rate_limited");
+    await k.run();
+    expect(k.rows("trip_offers")[0]).toMatchObject({ state: "due", asked_at: null });
+    k.refuse(null);
+    await k.run();
+    expect(k.said).toHaveLength(1);
     expect(k.rows("trip_offers")[0].state).toBe("asked");
   });
 
@@ -139,7 +160,7 @@ describe("trip-offer", () => {
     const k = await offered();
     await k.op("import_events", { source: "trip:trip-goa", label: "Trip: Goa", items: [{ ref: "trip:trip-goa:booking:b1:0", match: ["TAJ7781"], kind: "event", title: "Stay at Taj Fort Aguada", date: "2027-01-14", end_date: "2027-01-17" }] });
     await k.run();
-    expect(k.wakes).toEqual([]);
+    expect(k.said).toEqual([]);
     expect(k.rows("trip_offers")[0]).toMatchObject({ state: "void", asked_at: null });
     expect(await k.op("trip_offer_answer", { offer_id: k.offerId, answer: "yes" })).toMatchObject({ code: "APP_REFUSED", status: 409 });
   });
@@ -148,24 +169,24 @@ describe("trip-offer", () => {
     const k = await offered();
     await k.op("import_events", { source: "email:shiva", label: "Shiva's email", items: [{ ref: "f1", title: "Flight to Goa, IndiGo 6E 512", date: "2027-01-14", cancelled: true }] });
     await k.run();
-    expect(k.wakes.map((w) => w.data.offers)).toEqual([[{ offer_id: k.offerId, line: "Your stay at Taj Fort Aguada on 14 Jan is on the calendar. Want a trip dashboard for it?" }]]);
+    expect(k.said).toEqual(["Your stay at Taj Fort Aguada on 14 Jan is on the calendar. Want a trip dashboard for it?"]);
     expect(JSON.parse(k.rows("trip_offers")[0].event_ids)).toHaveLength(1);
     const j = await offered();
     await j.op("import_events", { source: "email:shiva", label: "Shiva's email", items: [{ ref: "f1", title: "Flight to Goa, IndiGo 6E 512", date: "2027-01-14", cancelled: true },
       { ref: "s1", title: "Stay at Taj Fort Aguada", date: "2027-01-14", end_date: "2027-01-17", cancelled: true }] });
     await j.run();
-    expect(j.wakes).toEqual([]);
+    expect(j.said).toEqual([]);
     expect(j.rows("trip_offers")[0].state).toBe("void");
   });
 
-  it("an asked offer is never woken again, answered or not", async () => {
+  it("an asked offer is never posted again, answered or not", async () => {
     const k = await offered();
     await k.run();
     await k.run();
-    expect(k.wakes).toHaveLength(1);
+    expect(k.said).toHaveLength(1);
     expect(await k.op("trip_offer_answer", { offer_id: k.offerId, answer: "no" })).toEqual({ offer_id: k.offerId, state: "no" });
     await k.run();
-    expect(k.wakes).toHaveLength(1);
+    expect(k.said).toHaveLength(1);
   });
 
   it("trip_offer_answer stores yes/no; a second answer is refused; a wrong one says what it takes", async () => {
@@ -229,20 +250,11 @@ describe("trip-offer", () => {
     expect(await k.op("trip_offer_events", { offer_id: "nope" })).toMatchObject({ code: "APP_REFUSED", status: 404 });
   });
 
-  it("the manifest's trip-offer routine runs the handler hourly at :35 with the same prompt", () => {
+  it("3.3.0: the manifest's trip-offer routine runs the handler hourly at :35, wakes nobody (no prompt), and the app may say its lines", () => {
     const manifest = JSON.parse(readFileSync(join(import.meta.dir, "..", "flock.app.json"), "utf8"));
     const r = manifest.routines.find((x: any) => x.id === "trip-offer");
-    expect(r).toMatchObject({ handler: "trip-offer", executionMode: "app-relay", trigger: { type: "schedule", cron: "35 * * * *" }, prompt: TRIP_OFFER_PROMPT });
-    for (const w of ["line", "plain text", "Yes / Not now", "trip_offer_answer", "SOUL", "trip_offer_events"]) expect(TRIP_OFFER_PROMPT).toContain(w);
-  });
-
-  it("3.2.4 (live 35871): each wake's offers are sent even when an older line in the chat looks the same; the routine posts every run", () => {
-    // A reopened offer's wake reused the routine chat: Butler saw the old line, answered NOTHING_NEW, and the offer was marked asked.
-    expect(TRIP_OFFER_PROMPT).toContain("Send the line of every offer in this wake, even when an older line in this chat looks the same");
-    expect(TRIP_OFFER_PROMPT).not.toContain("Send each line once");
-    // Flock posts it every run (manifest postWhen: always), so the prompt never mentions NOTHING_NEW.
-    expect(TRIP_OFFER_PROMPT).not.toContain("NOTHING_NEW");
-    const manifest = JSON.parse(readFileSync(join(import.meta.dir, "..", "flock.app.json"), "utf8"));
-    expect(manifest.routines.find((x: any) => x.id === "trip-offer").postWhen).toBe("always");
+    expect(r).toMatchObject({ handler: "trip-offer", executionMode: "app-relay", trigger: { type: "schedule", cron: "35 * * * *" } });
+    expect(r.prompt).toBeUndefined();
+    expect(manifest.chat).toEqual({ say: true, placement: "side" });
   });
 });

@@ -65,18 +65,30 @@ export async function planPrepRoutine(ctx: Omit<RoutineCtx, "state"> & { state?:
   if (r.woke) console.log(`[family-calendar] plan-prep: woke the agent with plan ${r.planId}`);
 }
 
-export const TRIP_OFFER_PROMPT = "Family Calendar found travel on the family's calendar that no trip dashboard covers. For each offer in `offers`, send its `line` to the family chat exactly as it is, as plain text, followed by the two answers Yes / Not now (on WhatsApp too: plain text only, no link, no card). Send the line of every offer in this wake, even when an older line in this chat looks the same: each wake brings offers the family has not been asked about. Ask nothing else. Your final reply is only those lines and their answers: never a word about this run (what you sent, how many, that nothing else was due). Never ask about an offer again on your own: Family Calendar wakes you with each offer to send. When the family answers, call trip_offer_answer { offer_id, answer: \"yes\" }, or answer: \"no\" for Not now or anything that is not a yes. On yes, follow the trip steps in your SOUL: read the offer's events with trip_offer_events { offer_id } and build the trip dashboard from them.";
+/** chat.say as the platform gives it (SDK 0.8.0): `{ ok: true, delivered } | { ok: false, code, message }`; never throws. */
+type ChatSay = (text: string) => Promise<unknown>;
 
-/** One trip-offer run: every offer due (checked again first: travel a trip now covers, or cancelled, is withdrawn) goes in one
- *  wake, and is asked once the wake went. A wake that failed leaves them due
- *  for the next run; an asked offer is never woken again, answered or not. */
-export async function tripOfferRoutine(ctx: Pick<RoutineCtx, "kit" | "wakeAgent">, now: Date = new Date()): Promise<void> {
+/**
+ * One trip-offer run (3.3.0, live 35871: a wake in the long routine chat kept answering NOTHING_NEW, so no offer went out). Every
+ * offer due (checked again first: travel a trip now covers, or cancelled, is withdrawn) is posted by the app itself, its exact
+ * line, plain, in its own chat (the family group) with chat.say: no agent woken. Butler reads the line there and takes the
+ * family's answer through trip_offers and trip_offer_answer. An offer is asked only once chat.say took its line; a refused line
+ * (its limits, not plain, an older Flock) stays due for the next run, logged.
+ */
+export async function tripOfferRoutine(ctx: Pick<RoutineCtx, "kit"> & { platform?: unknown }, now: Date = new Date()): Promise<void> {
   const kit = ctx.kit as KitLike;
   const due = tripOffersDue({ kit, now: () => now });
   if (!due.length) return;
-  const r = await ctx.wakeAgent(TRIP_OFFER_PROMPT, { offers: due.map((o) => ({ offer_id: o.id, line: o.title_line })) });
-  if (!r?.ok) throw new Error(`the agent was not woken: ${r?.reason ?? "no answer"}`);
-  markTripOfferAsked(kit.sqlite, due.map((o) => o.id), now.getTime());
+  const say = (ctx.platform as { chat?: { say?: ChatSay } } | undefined)?.chat?.say;
+  if (typeof say !== "function") { console.warn(`[family-calendar] trip-offer: this Flock gives the app no chat.say; ${due.length} offer(s) stay due`); return; }
+  for (const o of due) {
+    let r: any;
+    try { r = await say.call((ctx.platform as any).chat, o.title_line); } catch (e) { r = { ok: false, code: "error", message: (e as Error).message }; }
+    if (r?.ok === true) { markTripOfferAsked(kit.sqlite, [o.id], now.getTime()); continue; }
+    console.warn(`[family-calendar] trip-offer: the line for ${o.id} was not taken (${r?.code ?? "no answer"}); it stays due`);
+    // Its limits are the app's for the hour or the day: the rest wait for the next run too.
+    if (r?.code === "rate_limited" || r?.code === "daily_budget") return;
+  }
 }
 
 export const routines: Record<string, (ctx: any) => Promise<void>> = {

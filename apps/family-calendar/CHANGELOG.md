@@ -1,5 +1,14 @@
 # Changelog
 
+## 3.3.0
+
+- **The calendar posts its trip offers itself** (live 35871: three trip-offer wakes in the long routine chat ended in NOTHING_NEW, so no offer went out).
+  - The trip-offer routine now posts each offer's exact line, plain and with no link, in the app's own chat (the family group), through `platform.chat.say`. The manifest declares `"chat": { "say": true, "placement": "side" }`.
+  - It never wakes Butler. Butler sees the line in its chat and takes the family's answer through `trip_offers` and `trip_offer_answer` as before.
+  - **An offer is marked asked only when chat.say takes its line**, which closes the parked "mark asked only on delivery" gap.
+  - A line chat.say refuses (its 10-an-hour and 30-a-day limits, not plain, an older Flock with no chat.say) leaves the offer due for the next hourly run, logged.
+  - The routine's prompt is gone.
+
 ## 3.2.4
 
 - **A reopened trip offer is sent again** (live 35871). The trip-offer wake reuses its routine chat. Butler saw the old offer line there, answered NOTHING_NEW, and the offer was still marked asked. The prompt now says to send the line of every offer in this wake, even when an older line in the chat looks the same.

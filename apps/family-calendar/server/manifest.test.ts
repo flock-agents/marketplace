@@ -7,7 +7,7 @@ import { FIELDS, FIELDS_SECTION, OPERATION_NAMES, agentOps } from "./agentOps";
 import { EVENT_FIELDS, MEMBER_FIELDS } from "./events";
 import { ITEM_FIELDS, PLAN_MESSAGE, STEP_FIELDS } from "./calendar";
 import { EVENT_TYPES, kindTable } from "./kinds";
-import { routines, TRIP_OFFER_PROMPT } from "./routines";
+import { routines } from "./routines";
 import { boot } from "./testkit";
 
 const manifest = JSON.parse(readFileSync(join(import.meta.dir, "..", "flock.app.json"), "utf8"));
@@ -94,8 +94,6 @@ describe("the agent's interface", () => {
     expect(prompt).toContain("end your turn with exactly `NOTHING_NEW`");
     expect(prompt).not.toContain("Planned 3 events");
     expect(PLAN_MESSAGE).toContain("reply exactly NOTHING_NEW");
-    // Only lines meant for the family post: trip-offer's reply is its offer lines only.
-    expect(TRIP_OFFER_PROMPT).toContain("never a word about this run");
   });
 
   it("the planning prompt is Calendar Desk's rules for a family: the kinds table as plan_done checks it, ties first, never ask", () => {
