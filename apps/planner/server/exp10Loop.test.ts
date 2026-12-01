@@ -96,3 +96,17 @@ describe("the plan iterated until it meets the family's requirements", () => {
     expect(ruleImpacts("loop.asked")).toHaveLength(1);
   });
 });
+
+describe("one pipeline: days already planned are never planned again by the setup's plan step (exp.10, a live run)", () => {
+  it("after setup, the plan step for days the family already has keeps them as they are and says nothing about them", async () => {
+    const { k, asked } = await home({ requirements: [], met: () => [], choose: (d) => sabziOf(d) });
+    k.plan([{ date: "2026-11-15", slot: "Lunch", dishes: [{ name: "Roti" }, { name: "Aloo gobi" }] },
+      ...["2026-11-30", "2026-12-01"].flatMap((date) => ["Lunch", "Dinner"].map((slot) => ({ date, slot, dishes: [{ name: "Roti" }, { name: "Lauki sabzi" }] })))]);
+    const before = k.rows("slot_days").map((d) => [d.id, d.updated_at]);
+    const r = await k.op("plan", { from: "2026-11-30", days: 2 });
+    expect(r.already_planned).toBe(true);
+    expect(r.message).toBe("");
+    expect(k.rows("slot_days").map((d) => [d.id, d.updated_at])).toEqual(before);
+    expect(asked.filter((a) => a.purpose === "meal plan: choose dishes")).toEqual([]);
+  });
+});

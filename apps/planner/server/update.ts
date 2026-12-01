@@ -1234,8 +1234,18 @@ export function mountUpdateRoutes(hono: Hono<any>, deps: Omit<UpdateDeps, "hono"
     // The setup's plan step while a plan is not confirmed: that plan again with the ask, whatever days were asked for.
     const today = todayStr(d.now()), pending = settingUp(d.db, today) ? pendingRange(d.db, today) : null;
     if (pending) return { body: pendingAnswer(d.db, pending) };
-    const from = b.from === undefined ? firstPlanFrom(todayStr(d.now()), d.now()) : str(b.from);
-    const days = b.days === undefined ? FIRST_PLAN_DAYS : b.days;
+    const asked = b.from === undefined ? firstPlanFrom(todayStr(d.now()), d.now()) : str(b.from);
+    const span = Number(b.days === undefined ? FIRST_PLAN_DAYS : b.days);
+    // Days planned already are never planned again by this step (exp.10, a live run: after "All set!" the setup's days the family
+    // had fixed were planned anew): only the days from the first one with nothing saved. A change to a planned meal is a change.
+    const planned = new Set(listSlotDays(d.db, { from: asked, to: addDays(asked, span - 1) }).filter((x) => x.dishes.length || x.skip).map((x) => x.date!));
+    const free = Array.from({ length: Math.max(0, span) }, (_, i) => addDays(asked, i)).filter((x) => !planned.has(x));
+    if (Number.isFinite(span) && span > 0 && !free.length) {
+      ruleImpact({ stage: "plan", rule: "setup.planKept", quote: `${asked} +${span}`, before: "planned again", after: "kept as planned", effect: "dropped" });
+      return { body: { ok: true, already_planned: true, from: asked, to: addDays(asked, span - 1), message: "",
+        instructions: "These days are planned already and stay as they are: send nothing about them. To change a meal, pass the family's words to feedback." } };
+    }
+    const from = free[0] ?? asked, days = free.length ? span - Math.round((Date.parse(from) - Date.parse(asked)) / 86_400_000) : span;
     const res = await hono.request("/api/plan", { method: "POST", headers: { "Content-Type": "application/json", ...forwarded(c) }, body: JSON.stringify({ from, days }) });
     const body = await res.json().catch(() => null) as any;
     if (!res.ok) refuse(body?.reason ?? `the plan was not made (${res.status})`);

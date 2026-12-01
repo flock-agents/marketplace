@@ -1538,11 +1538,23 @@ async function planInScope(deps: MakePlanDeps & { log: (line: string) => void },
   // printed under a week neither is in).
   const shownNow = (r: Rule) => !offPlanIds.has(r.id) && datedInRange(r, from, lastDay);
   const standing = standingLines(rules.filter((r) => !onItems.includes(r) && shownNow(r)), named.map((p) => p.name), onItems.filter(shownNow));
+  const slotOrder = (name: string) => slots.find((x) => same(x.name, name))?.order ?? 99;
+  /** A meal of the range kept as saved (the family's, or confirmed): said as saved, a family meal or a box (an own meal's dishes
+   *  are on its home meal's saved plate). */
+  const keptRow = (d: PlanDay) => saved.find((x) => x.date === d.date && same(x.slot, d.slot));
+  const keptShown = (d: PlanDay) => { const s0 = slots.find((x) => same(x.name, d.slot)), row = keptRow(d);
+    return !!s0 && (s0.kind === "main" || isBox(s0)) && !!row && (row.dishes.length > 0 || !!row.skip); };
+  const keptLine = (d: PlanDay): PlanText["days"][number]["meals"][number] => { const row = keptRow(d)!;
+    return { slot: d.slot, skip: row.skip, note: row.note, aside: null, off: null, specials: [],
+      dishes: row.dishes.map((x) => ({ name: x.dish, not_for: x.not_for, note: x.note, for_people: x.for_people })) }; };
   const text: PlanText = {
-    days: weekDates(weekStart).filter((d) => d >= from && d <= lastDay).map((date) => ({ date, label: weekdayLong(date), meals: days.filter((d) => d.date === date && !d.fixed && !emptyAddon(d) && !homeMealOf(d, date)).flatMap((d) => [{
+    // Every meal of the range is said (exp.10, a live run: a plan message missing the meals kept as the family had them): those
+    // planned now, and those kept as saved, in the day's order.
+    days: weekDates(weekStart).filter((d) => d >= from && d <= lastDay).map((date) => ({ date, label: weekdayLong(date), meals: days.filter((d) => d.date === date && !emptyAddon(d)
+      && (d.fixed ? keptShown(d) : !homeMealOf(d, date))).sort((x, y) => slotOrder(x.slot) - slotOrder(y.slot)).flatMap((d) => (d.fixed ? [keptLine(d)] : [{
       slot: d.slot, skip: d.skip, note: mealNoteOf(d), aside: aside(d), off: notesOf(d).off, specials: specialsOf(d),
       dishes: d.dishes.map((name) => ({ name, not_for: notForOf(d, name), note: (dishNotes.get(`${d.date}|${d.slot}|${dishKey(name)}`) ?? []).join("; ") || null,
-        for_people: saidFor(d, name) })) }, ...packedMeals(d)]) })),
+        for_people: saidFor(d, name) })) }, ...packedMeals(d)])) })),
     // A meal planned all new because none of theirs is known is said once, in the question ("I've added some new ones"),
     // never dish by dish as well.
     standing, unmet: uniq(unmet), new_dishes: newNamed.filter((n) => !added.some((a) => same(a, n.slot))), question, link: weekLink(deps.basePath, weekStart),
