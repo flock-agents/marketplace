@@ -7,69 +7,80 @@ model judges, code stores, scopes, matches dish names to the catalog, renders an
 Fresh start: no migration of 4.x household data. A household on 5.0 with no household model yet redoes the short setup chat.
 The catalog (kinds.json and the household layer) is kept.
 
+Owner priorities (1 Dec, later the same day): quality and flexibility first, the number of calls is not a concern; the data
+is mostly the family's own words; the catalog is optional; every dish in a plan is a specific dish, never a category.
+
 ## Data
 
-One row in `planner_household` (JSON columns, `version` for the document's shape):
+One row in `planner_household` (JSON columns, `version` for the document's shape). Only the structure the cycle needs is
+structured; everything about food is the family's own words, organised by group or person.
 
-1. **Family tree** (`tree`): household, groups ("Parents", "the kids") and people only when the family needs one apart.
-   Each node: `needs` (diet, health, likes, dislikes, portion, age, words) and `presence` (usually home or a visitor, stays
-   with explicit from/to dates, away dates, fasts on dates or weekdays). Every fact keeps `said: { quote, by, on }`.
-2. **Routine** (`routine`): the meals of the day with what they generally eat there (their words), who eats where per
-   weekday (home / packed / out), cook visits (weekdays, time, meals, minutes, words), meals eaten out or ordered in.
-3. **Requirements** (`requirements`): every rule or preference stated: text, quote, who (node ids), meals, weekdays,
-   from/to, hard or soft, do or dont. The one place feedback writes rules to.
+1. **Family tree** (`tree`): the household, groups ("Parents", "the kids") and people only when someone needs something of
+   their own. Each node: `about` (short lines in their words: diet, health, likes, a fast, a box, portions) and `presence`
+   (usually home or a visitor; stays and times away with explicit from/to dates). Every node keeps `said: [{ quote, by, on }]`.
+2. **Routine** (`routine`): the meals of the day with what they generally eat there (their words), who eats where and on which
+   days (home / packed / out, days in words), each cook's visits (days, time, meals, how much time they have, in words), and
+   anything else (eating out, ordering in) in their words.
+3. **Requirements** (`requirements`): every rule or preference stated: text, quote and who said it, a light scope written by
+   the model (who: node ids; meals; days in words; from/to dates) and hard or soft. The one place feedback writes rules to.
 4. **Weights** (`weights`): plates, effort, variety, requirements. Adjusted only by the model (read step).
-5. **Setup** (`setup`): setup question ids answered or skipped, open questions for the family, chat ids read, the first
-   plan's range and when it was shown, when feedback came, when setup was done.
+5. **Setup** (`setup`): setup question ids answered or skipped, the planner's open questions, chat ids read and the recent
+   chat, questions handed out by the status, the first plan's range, when feedback came, when setup was done.
 
-Plan storage reuses `slot_days` (one meal on one date: `slot` is the meal's name, `skip` for eaten out / ordered in) and
-`slot_dishes` (the meal's dishes), with two added columns on `slot_days`: `plates` (JSON `[{ who, dishes, packed?, note? }]`)
-and `cook`. A lunch box is a plate with `packed: true`, on the days it exists. `dish_ingredients` are filled from the
-catalog's ingredient names when a plan is saved (no amounts). The Week page, the reminder and the pantry read these as before.
+No enum, diet code or meal-shape field drives any logic. The catalog (kinds.json) is only a list of dish ideas in the plan
+prompt; the plan holds the dish names the model chose. The pantry and the evening reminder still read a planned dish's
+ingredient names and its night-before prep from the catalog when it knows the dish; nothing in planning depends on that.
+
+Plan storage reuses `slot_days` (one meal on one date: `slot` is the meal's name, `skip` for eaten out / ordered in / no meal)
+and `slot_dishes` (the meal's dishes, `new` for a dish new to the family), with two added columns on `slot_days`: `plates`
+(JSON `[{ who, dishes, packed?, note? }]`) and `cook`. A lunch box is a plate with `packed: true`, on the days it exists.
 
 ## The cycle
 
 One cycle for setup, feedback, rule changes and weekly plans; there is no other write path for meaning.
 
-1. **Read** (`core/read.ts`, 1 call, balanced): the family's lines + the household model + today + a 21-day calendar with
-   weekday names + the planned meals near today + open setup questions. Returns changes to tree / routine / requirements /
-   weights, the setup question ids answered, `touches` (meals it touches, with what the family wants there), a `question`
-   when unsure (never a guess), and `saved` lines for the Butler. Dates come back as explicit ISO dates; code saves them as
-   they are.
-2. **Plan** (`core/plan.ts`, 1 call, balanced): the meals to plan (a range, or the touched meals with the rest of the range
-   as fixed context), the household model, the catalog (dish names by kind, with contains tags), recent history and the dish
-   book. Returns meals: status, dishes, per-person plates, packed plates. Code matches each dish name to the catalog
-   (normalised name or aka); a real dish the catalog lacks is added to the household layer.
-3. **Score** (`core/score.ts`, 1 call, balanced): all four criteria for the planned meals in one call: each plate (complete,
-   goes together, meets that person's needs), each cooking session's effort against the cook's time, variety across the
-   range with required repeats, each requirement met. Code passes neutral observations (a dish name that is a dish type in the
-   catalog, a dish on a plate that is not in its meal), marked as automatic and possibly wrong. The same call writes the short
-   message for the family and, only when something fails that the family must settle, one plain question.
-4. **Revise** (`core/loop.ts`): the failing meals go back to Plan with the scorer's own reasons, at most 2 rounds. A round is
-   kept only when its weighted total (model scores x household weights) is higher. Plates whose meal did not change keep
-   their score (cache by meal content).
-5. **Reply** (`core/render.ts`): code renders the saved meals as a plain list; the message and the question are the
-   scorer's. No scores, ids, reasons or rule text are rendered.
+1. **Read** (`core/read.ts`, 1 call): the family's new lines (the Butler's own lines marked as the assistant's) + the recent
+   chat + the household model + today + a 21-day calendar with weekday names + the planned meals ahead + the open setup
+   questions. Returns changes to tree / routine / requirements / weights, the setup question ids answered, `touches` (planned
+   meals it changes, with what the family wants there), a `question` when unsure (never a guess) and `saved` lines for the
+   Butler. Dates come back as explicit ISO dates; code saves everything as given (no demotion, no date maths).
+2. **Plan** (`core/plan.ts`, 1 call): the meals to plan (a range, or the touched meals with the rest of the range as fixed
+   context), the household, recent history, what the family said about dishes, and the catalog's dish ideas. Returns each
+   meal: status, dishes, per-person plates (a person's own dish inside the meal; a packed plate for a box), the cook, and the
+   dishes new to the family. Code keeps every asked meal as given.
+3. **Score** (`core/score.ts`, 1 call, its own): the whole range on four criteria: each plate (complete, goes together, meets
+   that person's needs and hard requirements, and every dish a specific dish someone can cook), each cooking session's effort
+   against the cook's time, variety across the range with the repeats asked for, and every requirement met or not with the
+   meals that break it. Plates of a meal that did not change keep their score. Code observations (an asked meal with no plan)
+   are marked as automatic and possibly wrong.
+4. **Revise** (`core/loop.ts`): every meal the scorer says fails (plates, sessions, variety, requirements) goes back to Plan
+   with the scorer's own reasons, as many rounds as improve it (at most 4). A round is kept only when its weighted total (the
+   model's scores x the household's weights) is higher; the loop stops when nothing fails or a round is no better. The family's
+   own edits and past days are never changed.
+5. **Reply** (`core/reply.ts` 1 call, `core/render.ts`): code renders the changed meals as a plain list (shared dishes, then
+   only the plates that differ: "Grandpa: Ragi dosa", "Riya's box: Curd rice"); one call writes the short words and, only when
+   something still fails that the family must settle, one plain question. It never sees scores as numbers and is told never
+   to mention checks, rules, ids or reasons. A message that changed nothing and where nothing fails makes no reply call.
+
+After feedback the whole plan is checked again: an untouched meal changes only when the scorer says it now breaks something.
 
 ### Calls per operation
 
-| op | calls (typical / most) |
+| op | calls (nothing fails / each revise round adds 2) |
 |---|---|
-| update during setup | 1 / 1 (read); 0 when no new line |
-| update after setup touching meals | 3 / 7 (read, plan, score, then up to 2 x plan + score) |
-| feedback | 3 / 7 |
-| plan (first 3 days) | 2 / 6 |
-| make_plan (a week) | 2 / 6 |
+| update during setup | 1 (read); 0 for no new family line |
+| update / feedback touching meals | 4 (read, plan, score, reply) |
+| update / feedback with a rule and no meal touched | 2 (read, score) when nothing fails |
+| plan (first 3 days), make_plan (a week) | 3 (plan, score, reply) |
 | status, set_answered | 0 |
+
+At most 4 revise rounds: 11 calls for a plan that keeps improving, 12 for feedback.
 
 ### Prompts
 
-- `read`: what to change, how to scope it, explicit dates, ask when unsure. Model-tier purpose `read`.
-- `plan`: whole range or touched meals; a meal is one set of dishes; plates from it; real dishes only. Purpose `plan`.
-- `score`: the four criteria, the message and the question. Purpose `score`.
-- Revise reuses `plan` with the scorer's reasons (purpose `revise`).
-
-Tiers (`core/tiers.ts`): read, plan, revise, score: balanced. Unknown purpose: balanced, logged, never fails.
+Purposes and tiers (`core/tiers.ts`): read, plan, revise, score, reply, all balanced for now; an unknown purpose is balanced and
+logged. The read's guidance (people as groups, relation words as names, renames, a visitor's diet stays theirs, a rule's
+scope, fasts, boxes on school days, categories stay pattern words) and the batched scoring prompts were lifted from 4.6.
 
 ## Module map
 
@@ -77,7 +88,7 @@ Tiers (`core/tiers.ts`): read, plan, revise, score: balanced. Unknown purpose: b
 server/core/
   types.ts           the household model and the plan, as types
   calendar.ts        today, a 21-day calendar with weekday names, a range of dates (no meaning)
-  catalog.ts         dish names: match (normalised / aka), dish-type names, ingredients, the household layer, the prompt list
+  catalog.ts         the catalog as ideas for the prompt; a known dish's ingredient names and night-before prep (pantry, reminder)
   householdStore.ts  load / save the household model and its setup state
   edits.ts           apply the read's changes to the model (pure)
   planStore.ts       the plan in slot_days / slot_dishes / dish_ingredients; the week view; history
@@ -86,12 +97,15 @@ server/core/
   read.ts            step 1
   plan.ts            step 2 (and revise)
   score.ts           step 3
-  loop.ts            plan -> score -> revise
+  loop.ts            plan -> score -> revise, kept only when better
+  reply.ts           step 5's words
   render.ts          the plain list and the message envelope
+  context.ts         how the household and meals are shown to the model
   cycle.ts           the operations: message (update / feedback), plan a range
   setup.ts           status: the setup questions as the Butler asks them
   sendTo.ts          who gets the plan message
   routes.ts          the HTTP routes behind the ops
+  app.ts             puts it together (database, model, clock and household facts handed in)
 ```
 
 ## The Butler and UI contract kept
@@ -128,13 +142,25 @@ code checks; the table below says which came from where.
 | No main food twice a day (potato three times) | mainFoods.ts | score prompt (variety) |
 | One sabzi is a plate cap, not a cook cap | rules.ts, makePlan.ts | read prompt (requirement scope) |
 | Sambar and rasam are mains; curd, chutney, papad are sides | rules.ts | plan prompt |
-| A category word ("dry sabji", "dal") is never a dish | migrateMeaning.ts, dishType.ts | plan prompt + catalog observation |
+| A category ("Dal": which dal?, "Sabzi", "Usual sabji") is never a dish | migrateMeaning.ts, dishType.ts | plan prompt, scorer, read prompt, tests, replay report |
 | A swapped-out dish does not come back that week | changes.ts | score prompt (variety) |
 | No dish two days running or at lunch and dinner the same day | fillWeek.ts | score prompt |
 | Effort is the cook's real work: shared dough or pot counts once | blocks.ts, window.ts | score prompt (sessions) |
 | The cook's time is per visit, from the family's words | visitTime.ts | score prompt |
 | An allergy: garnish is a note, a main ingredient is out | planChecks.ts, allergy.ts | plan + score prompts |
 | Eggs a few times a week, paneer 2 to 3, dal every couple of days | factors.ts, mainFoods.ts | score prompt (variety) |
-| The plan is a suggestion; the family's edits are kept | docs, changes.ts | planStore (edited meals fixed) |
+| The plan is a suggestion; the family's edits are kept | docs, changes.ts | loop (edited meals locked) |
 | Never internal reasons in replies | planLoop.ts (failure) | render.ts, score prompt, test |
 | A low score is improved in small steps, then one question | planLoop.ts | loop.ts |
+
+## Tests
+
+- `core/profile.test.ts` (M1): the real setup chats through update; the profile saved as the read gave it; dates as the model
+  wrote them; scope kept; one call.
+- `core/firstPlan.test.ts` (M2): plan, score, revise, reply; "Dal" and a leaky box revised away; a worse round not kept; no
+  internal words in the message.
+- `core/feedback.test.ts` (M3): feedback writes the rule, re-plans the touched meal, fixes an untouched meal that now breaks it;
+  the parents' meat plate replaced; edits locked; a failed read loses nothing.
+- `core/edits.test.ts`: applying the read's changes.
+- `scripts/replay-v5.ts`: the real conversations (core/fixtures) on a real model, with a report (calls, categories saved as
+  dishes, internal words in messages, the household and the plan). `scripts/replay-v5.test.ts` runs it on a fake model.

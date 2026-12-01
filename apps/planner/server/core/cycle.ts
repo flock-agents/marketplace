@@ -51,17 +51,20 @@ const lockedOf = (meals: StoredMeal[], today: string): Set<string> => new Set(me
 export function cycle(d: CycleDeps) {
   const history = (today: string) => d.plans.list(addDays(today, -HISTORY_DAYS), addDays(today, -1)).map(asPlanned);
 
-  /** Loop, save what changed, and write the reply's words. */
-  async function planAndReply(o: { stored: Stored; range: StoredMeal[]; targets: Target[]; asked: string[]; readQuestion: string | null; trace: string[] }) {
+  /** Loop, save what changed, and write the reply's words: always for a new plan; for a message only when a meal changed or
+   *  something still fails. */
+  async function planAndReply(o: { stored: Stored; range: StoredMeal[]; targets: Target[]; asked: string[]; readQuestion: string | null; trace: string[]; newPlan: boolean }) {
     const today = d.today();
     const loop: LoopResult = await planLoop(d.ask, { household: o.stored.household, today, range: o.range.map(asPlanned), targets: o.targets,
       locked: lockedOf(o.range, today), history: history(today), dishNotes: d.dishNotes(), newDishesPerWeek: d.newDishesPerWeek() }, d.log);
     o.trace.push(...loop.trace);
     if (!loop.ok) return loop;
     d.plans.save(loop.changed, "app", new Set(loop.newToFamily));
+    const fails = anyFails(loop.scores);
+    if (!o.newPlan && !loop.changed.length && !fails) return { ...loop, words: { message: "", question: o.readQuestion } };
     const unresolved = [...failing(loop.scores).values()].flat().concat(loop.scores.requirements.filter((r) => !r.met && !r.meals.length).map((r) => r.why));
     o.trace.push("reply");
-    const words = await replyStep(d.ask, { asked: o.asked, shown: daysText(loop.changed, o.stored.household.tree), unresolved: anyFails(loop.scores) ? unresolved : [], readQuestion: o.readQuestion });
+    const words = await replyStep(d.ask, { asked: o.asked, shown: daysText(loop.changed, o.stored.household.tree), unresolved: fails ? unresolved : [], readQuestion: o.readQuestion });
     return { ...loop, words: words.ok ? words.json : { message: "", question: o.readQuestion } };
   }
 
@@ -105,7 +108,7 @@ export function cycle(d: CycleDeps) {
     const locked = lockedOf(ahead, today);
     const inRange = (t: Touch) => ahead.some((m) => mealKey(m) === mealKey(t)) && !locked.has(mealKey(t));
     const targets: Target[] = r.touches.filter(inRange).map((t) => ({ date: t.date, meal: t.meal, want: t.want }));
-    const done = await planAndReply({ stored: next, range: ahead, targets, asked: fresh.map((l) => `${l.who}: ${l.text}`), readQuestion: r.question, trace });
+    const done = await planAndReply({ stored: next, range: ahead, targets, asked: fresh.map((l) => `${l.who}: ${l.text}`), readQuestion: r.question, trace, newPlan: false });
     if (!done.ok) { d.log(`plan after a message failed: ${done.code}`); return base; }
     const tree = next.household.tree;
     const message = done.changed.length || done.words.question
@@ -124,7 +127,7 @@ export function cycle(d: CycleDeps) {
     const locked = lockedOf(range, today);
     const meals = stored.household.routine.meals.length ? stored.household.routine.meals.map((m) => m.name) : [...SLOTS];
     const targets: Target[] = datesFrom(from, days).flatMap((date) => meals.map((meal) => ({ date, meal }))).filter((t) => !locked.has(mealKey(t)));
-    const done = await planAndReply({ stored, range, targets, asked: [], readQuestion: null, trace });
+    const done = await planAndReply({ stored, range, targets, asked: [], readQuestion: null, trace, newPlan: true });
     if (!done.ok) return { ok: false, code: done.code, say: "I couldn't plan the meals just now. I'll try again shortly.", trace };
     if (!stored.setup.firstPlan) d.households.save({ ...stored, setup: { ...stored.setup, firstPlan: { from, to } } }, "app");
     const shown = done.plan.filter((m) => m.date >= from && m.date <= to);
