@@ -6,8 +6,11 @@ import { dishNotes } from "../dishBook";
 import { setting, type Db, type Emit } from "../family";
 import type { WeekDeps } from "../meals";
 import { weekLink } from "../messages";
-import type { ModelCall } from "../model";
+import { NO_DECIDE, type Decide, type ModelCall } from "../model";
 import { askWith } from "./ask";
+import { decisionScorer } from "./decide";
+import { llmScorer } from "./score";
+import type { Scoring } from "./tiers";
 import { cycle, type Cycle } from "./cycle";
 import { householdStore } from "./householdStore";
 import { planStore } from "./planStore";
@@ -15,15 +18,18 @@ import { mountCoreRoutes } from "./routes";
 import { openSetupQuestions } from "./setup";
 
 export type PlannerDeps = { db: Db; emit: Emit; model: ModelCall; basePath: string; household: () => Promise<unknown>; now: () => Date;
-  log?: (line: string) => void };
+  /** How plans are scored (tiers.ts Scoring); balanced unless set. `decide`: the decision model, for "decide". */
+  scoring?: Scoring; decide?: Decide; log?: (line: string) => void };
 export type Planner = { week: WeekDeps; cycle: Cycle };
 
 export function mountPlanner(hono: Hono<any>, d: PlannerDeps): Planner {
   const households = householdStore(d.db, d.emit);
   const plans = planStore(d.db, d.emit);
   const log = d.log ?? ((l: string) => console.log(`[planner] ${l}`));
+  const ask = askWith(d.model);
+  const score = d.scoring === "decide" ? decisionScorer(d.decide ?? NO_DECIDE, ask) : llmScorer(ask);
   const run = cycle({
-    households, plans, ask: askWith(d.model), today: () => todayStr(d.now()), link: (w) => weekLink(d.basePath, w),
+    households, plans, ask, score, today: () => todayStr(d.now()), link: (w) => weekLink(d.basePath, w),
     newDishesPerWeek: () => Number(setting(d.db, "new_dishes_per_week")) || 0, dishNotes: () => dishNotes(d.db),
     openQuestions: openSetupQuestions, log,
   });

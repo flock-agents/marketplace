@@ -18,9 +18,11 @@ import { mountCartRoutes } from "./cartRoutes";
 import { mountReminderRoutes } from "./reminder";
 import { routines } from "./routines";
 import { routineEnv } from "./routines/ctx";
-import { sdkModel } from "./model";
+import { sdkDecide, sdkModel } from "./model";
 import { householdOf } from "./platform";
 import { mountPlanner } from "./core/app";
+import { scoringOf } from "./core/tiers";
+import config from "./planner.config.json";
 
 // The app's operations for its agent (agentOps.ts): Flock relays the agent's calls to them.
 const flock = createFlockApp({ ops: agentOps(() => flock.hono) });
@@ -37,7 +39,10 @@ if (kit.status.state === "ok") {
 
 // The planner: the household model, the plan and the one cycle behind every write of meaning (core/app.ts).
 const planner = mountPlanner(flock.hono, { db: kit.db, emit: kit.emitChange, model: (req) => sdkModel(flock.platform)(req), basePath: flock.env.basePath,
-  household: () => householdOf(flock.platform), now: () => new Date() });
+  household: () => householdOf(flock.platform), now: () => new Date(),
+  // Scoring by the decision model is for evals only (PLANNER_SCORING=decide, or "scoring": "decide" in planner.config.json in an
+  // eval's copy of the app: Flock passes an app no variables of its own); the LLM scorer is the default.
+  scoring: scoringOf(process.env.PLANNER_SCORING ?? config.scoring), decide: (req) => sdkDecide(flock.platform)(req) });
 routineEnv.basePath = flock.env.basePath;
 routineEnv.week = planner.week;
 routineEnv.cycle = planner.cycle;

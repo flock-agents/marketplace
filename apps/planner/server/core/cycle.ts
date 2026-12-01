@@ -14,7 +14,7 @@ import type { PlanStore, StoredMeal } from "./planStore";
 import { readStep, type OpenSetupQuestion, type Touch } from "./read";
 import { daysText, messageText, rangeTitle } from "./render";
 import { replyStep } from "./reply";
-import { anyFails, failing } from "./score";
+import { anyFails, failing, type Scorer } from "./score";
 import { mealKey, type PlannedMeal } from "./types";
 
 /** How far back the planner sees what was eaten. */
@@ -28,6 +28,8 @@ export type CycleDeps = {
   households: HouseholdStore;
   plans: PlanStore;
   ask: Ask;
+  /** How plans are scored (score.ts llmScorer, decide.ts decisionScorer). */
+  score: Scorer;
   today: () => string;
   /** The Week page link for the week of this Monday. */
   link: (weekStart: string) => string;
@@ -55,7 +57,7 @@ export function cycle(d: CycleDeps) {
    *  something still fails. */
   async function planAndReply(o: { stored: Stored; range: StoredMeal[]; targets: Target[]; asked: string[]; readQuestion: string | null; trace: string[]; newPlan: boolean }) {
     const today = d.today();
-    const loop: LoopResult = await planLoop(d.ask, { household: o.stored.household, today, range: o.range.map(asPlanned), targets: o.targets,
+    const loop: LoopResult = await planLoop(d.ask, d.score, { household: o.stored.household, today, range: o.range.map(asPlanned), targets: o.targets,
       locked: lockedOf(o.range, today), history: history(today), dishNotes: d.dishNotes(), newDishesPerWeek: d.newDishesPerWeek() }, d.log);
     o.trace.push(...loop.trace);
     if (!loop.ok) return loop;

@@ -4,7 +4,7 @@
 import type { Ask } from "./ask";
 import { mealLine } from "./context";
 import { planStep, type Target } from "./plan";
-import { failing, scoreStep, total, type MealScore, type Scores } from "./score";
+import { failing, total, type MealScore, type Scorer, type Scores } from "./score";
 import { mealKey, type Household, type PlannedMeal } from "./types";
 
 /** At most this many revise rounds after the first plan. */
@@ -29,7 +29,7 @@ const merge = (range: PlannedMeal[], planned: PlannedMeal[]): PlannedMeal[] => {
   return out.sort((a, b) => a.date.localeCompare(b.date));
 };
 
-export async function planLoop(ask: Ask, i: LoopInput, log: (l: string) => void = () => {}): Promise<LoopResult> {
+export async function planLoop(ask: Ask, scorer: Scorer, i: LoopInput, log: (l: string) => void = () => {}): Promise<LoopResult> {
   const trace: string[] = [];
   const plateCache = new Map<string, MealScore>();
   const newToFamily = new Set<string>();
@@ -45,7 +45,7 @@ export async function planLoop(ask: Ask, i: LoopInput, log: (l: string) => void 
     const toScore = current.filter((m) => m.status === "cook" && !plateCache.has(mealLine(m)));
     const missing = asked.filter((t) => !current.some((m) => mealKey(m) === mealKey(t)));
     const observations = missing.map((t) => `${mealKey(t)} was asked for but has no plan.`);
-    const r = await scoreStep(ask, { household: i.household, plan: current, history: i.history, toScore, observations });
+    const r = await scorer({ household: i.household, plan: current, history: i.history, toScore, observations });
     if (!r.ok) return r;
     for (const m of r.json.meals) { const meal = current.find((x) => mealKey(x) === mealKey(m)); if (meal) plateCache.set(mealLine(meal), m); }
     const meals = current.flatMap((m) => plateCache.get(mealLine(m)) ?? []);

@@ -70,6 +70,12 @@ const str = (v: unknown) => (typeof v === "string" ? v.trim() : "");
 const keys = (v: unknown) => (Array.isArray(v) ? v.map(str).filter(Boolean) : []);
 const finding = (f: Partial<Finding> | undefined): Finding => ({ score: num(f?.score), ok: f?.ok === true, why: str(f?.why), meals: keys(f?.meals) });
 
+/** A way of scoring a plan: the LLM's (below) or the decision model's (decide.ts). */
+export type Scorer = (i: ScoreInput) => Promise<Asked<Scores>>;
+
+/** The LLM scorer: one call for the four criteria. */
+export const llmScorer = (ask: Ask): Scorer => (i) => scoreStep(ask, i);
+
 export async function scoreStep(ask: Ask, i: ScoreInput): Promise<Asked<Scores>> {
   const r = await ask<Partial<Scores>>("score", scorePrompt(i));
   if (!r.ok) return r;

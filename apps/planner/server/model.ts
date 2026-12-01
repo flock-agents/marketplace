@@ -52,6 +52,37 @@ export function sdkModel(platform: unknown): ModelCall {
   };
 }
 
+// ── The decision model (System One): typed questions answered with probabilities in one pass, no text ──
+
+export type ChoiceQuestion = { type: "choice"; instructions: string; criteria: Record<string, string> };
+export type NoulQuestion = { type: "noul"; instructions: string };
+/** criteria: the levels, lowest first; the answer's score is the expected level (0 = the lowest). */
+export type ScoreQuestion = { type: "score"; instructions: string; criteria: string[] };
+export type DecisionQuestion = ChoiceQuestion | NoulQuestion | ScoreQuestion;
+export type DecisionAnswer = { type: "choice"; choice: string; probabilities: Record<string, number>; confidence: number }
+  | { type: "noul"; noul: number } | { type: "score"; score: number; probabilities: Record<string, number>; confidence: number };
+export type DecideRequest = { state: string; questions: Record<string, DecisionQuestion>; task: ModelTask; purpose?: string };
+export type DecideResult = { ok: true; answers: Record<string, DecisionAnswer> } | { ok: false; code: ModelFailure; message: string };
+export type Decide = (req: DecideRequest) => Promise<DecideResult>;
+
+/** A platform with no decision call on it. */
+export const NO_DECIDE: Decide = async () => ({ ok: false, code: "unavailable", message: "this Flock gives the app no decision model" });
+
+/** The SDK's decision call on a platform context (`platform.model.decide`, when the SDK has it): wired here and nowhere else.
+ *  The answers are taken from `answers` (or `data.answers`). */
+export function sdkDecide(platform: unknown): Decide {
+  const model = (platform as { model?: { decide?: (req: DecideRequest) => Promise<unknown> } } | null | undefined)?.model;
+  if (typeof model?.decide !== "function") return NO_DECIDE;
+  return async (req) => {
+    try {
+      const r = (await model.decide!(req)) as { ok?: boolean; code?: ModelFailure; message?: string; answers?: unknown; data?: { answers?: unknown } } | null;
+      if (r?.ok === false) return { ok: false, code: r.code ?? "unavailable", message: r.message ?? "the decision model refused" };
+      const answers = r?.answers ?? r?.data?.answers;
+      return answers && typeof answers === "object" ? { ok: true, answers: answers as Record<string, DecisionAnswer> } : { ok: false, code: "invalid_output", message: "no answers" };
+    } catch (e) { return { ok: false, code: "unavailable", message: e instanceof Error ? e.message : String(e) }; }
+  };
+}
+
 /** Does this platform give the app a model call at all (an older Flock's SDK does not). */
 export const hasModel = (platform: unknown): boolean =>
   typeof (platform as { model?: { json?: unknown } } | null | undefined)?.model?.json === "function";
