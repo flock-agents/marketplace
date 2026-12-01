@@ -694,11 +694,22 @@
             "butler": {
               "type": "string",
               "description": "Your name as it labels your lines"
+            },
+            "chat": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": { "type": "string" },
+                  "who": { "type": "string" },
+                  "text": { "type": "string" }
+                },
+                "required": ["text"],
+                "additionalProperties": false
+              },
+              "description": "Added by Flock during setup: the chat's lines since the last passed on. Never send it yourself."
             }
           },
-          "required": [
-            "lines"
-          ],
           "additionalProperties": false
         },
         "timeoutMs": 900000

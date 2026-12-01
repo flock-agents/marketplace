@@ -26,6 +26,18 @@ export type RouteDeps = {
 
 const str = (v: unknown) => (typeof v === "string" ? v.trim() : "");
 
+/** tell's lines: Flock's `chat` first, then the Butler's `lines`, each line once (by id or words), the Butler's own as ASSISTANT. */
+export function tellLines(b: Record<string, unknown>): ChatLine[] {
+  const butler = str(b.butler);
+  const linesIn = (v: unknown): ChatLine[] => Array.isArray(v) ? v.filter(isObject).filter((l) => str(l.text)).map((l): ChatLine => ({
+    ...(str(l.id) ? { id: str(l.id) } : {}), who: str(l.who) || "Family", text: str(l.text) })) : [];
+  const lines: ChatLine[] = [];
+  for (const l of [...linesIn(b.chat), ...linesIn(b.lines)]) {
+    if (!lines.some((x) => (!!l.id && x.id === l.id) || x.text === l.text)) lines.push(l);
+  }
+  const isButler = (who: string) => who === "Butler" || (!!butler && who.toLowerCase() === butler.toLowerCase());
+  return lines.map((l) => (isButler(l.who) ? { ...l, who: ASSISTANT } : l));
+}
 
 export function mountCoreRoutes(hono: Hono<any>, d: RouteDeps) {
   const write = writeRoutes(hono);
@@ -66,13 +78,12 @@ export function mountCoreRoutes(hono: Hono<any>, d: RouteDeps) {
   // status: where the setup is and what to ask next.
   hono.post("/api/setup/status", async (c) => c.json(setupFocus(await statusNow())));
 
-  // tell { lines: [{ id?, text, who? }] }: everything the family says about food or the plan, several lines read together.
+  // tell { lines?: [{ id?, text, who? }], chat?: [{ id, who, text }] }: everything the family says about food or the plan,
+  // several lines read together. `chat` is Flock's own: the setup chat's lines since the last passed on, with Flock's ids
+  // (its Butler's lines as "Butler"); the Butler's `lines` follow, a line already there by id or words kept once.
   write("/api/tell", async (b, by) => {
-    const lines = Array.isArray(b.lines) ? b.lines.filter(isObject).filter((l) => str(l.text)).map((l): ChatLine => ({
-      ...(str(l.id) ? { id: str(l.id) } : {}), who: str(l.who) || "Family", text: str(l.text) })) : [];
-    if (!lines.length) refuse("lines is required: [{ id?, text, who? }], what the family said, word for word");
-    const butler = str(b.butler);
-    const named = lines.map((l) => (butler && l.who.toLowerCase() === butler.toLowerCase() ? { ...l, who: ASSISTANT } : l));
+    const named = tellLines(b);
+    if (!named.length) refuse("lines is required: [{ id?, text, who? }], what the family said, word for word");
     const household = await d.household().catch(() => null);
     const setupDone = !!d.households.load().setup.doneAt;
     return { body: await answer(await d.cycle.message(named, { by }), setupDone, household) };
