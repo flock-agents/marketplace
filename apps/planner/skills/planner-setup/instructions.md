@@ -24,6 +24,8 @@ plan. Follow it. `act_now: true`: do what it says now, without waiting for a mes
    then go on. No `gaps` left: call `planner_status` in that same turn and do what its `focus` says.
 4. Answered with nothing to save ("we all eat the same", "no allergies"): `planner_set_answered { ids }`. They want to leave
    it for now: `planner_set_answered { ids, skipped: true }`; it never holds the first plan up.
+   `planner_plan` answers `no_dishes`: do what its `say` says. "Suggest some", "I don't know" or "leave it for now" is
+   `planner_plan { suggest_new: true }`, once.
 5. `not_read_yet: true`: nothing is lost. Do what its `say` says: a few words that you'll come back to it, then ask from
    its `gaps`. Don't call it again or wait in this turn; the next update reads it.
 
