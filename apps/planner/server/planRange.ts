@@ -9,7 +9,7 @@ import { PLAN_DAYS_MAX, SETUP_PLAN_DAYS } from "./db/constants";
 import { addDays, mondayOf, todayStr } from "./dates";
 import { refuse, writeRoutes, type Db, type Emit } from "./family";
 import { dateOf } from "./meals";
-import { joinPlanTexts, planMessage, rangeTitle, setupPlanMessage, weekSendText, type PlanText } from "./messages";
+import { joinPlanTexts, rangeTitle, weekSendText, type PlanText, replyMessage } from "./messages";
 import type { ModelCall } from "./model";
 import { makePlan, OP_BUDGET_MS, type MakePlanDeps } from "./makePlan";
 import { platformPeers } from "./planDays";
@@ -69,7 +69,7 @@ export async function planRange(deps: RangeDeps): Promise<RangeResult> {
   }
   const text = joinPlanTexts(texts, rangeTitle(from, to));
   if (setup) recordRange(deps.db, { from, to, text, send_to: sendTo });
-  return { ok: true, from, to, message: setup ? setupPlanMessage(text) : planMessage(text), send_to: sendTo, ...(intro ? { intro } : {}),
+  return { ok: true, from, to, message: setup ? replyMessage({ kind: "setup", text: text }) : replyMessage({ kind: "week", text: text }), send_to: sendTo, ...(intro ? { intro } : {}),
     instructions: `${weekSendText(!!intro)} ${SEND_TO_LINE}`,
     ...(unmet.length ? { unmet: uniq(unmet) } : {}), ...(asked.length ? { asked: uniq(asked) } : {}), ...(none.length ? { no_ingredients: none } : {}), ...(gaps.length ? { gaps } : {}) };
 }

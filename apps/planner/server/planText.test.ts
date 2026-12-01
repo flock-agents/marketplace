@@ -3,7 +3,7 @@
 // everything", "nothing for its own dish"). A scan of the messages a few real plans produce for those words.
 import { describe, it, expect } from "bun:test";
 import { boot } from "./testkit";
-import { gapSentence, gapsByMeal, gapsText, planMessage, changeMessage, weekMessage, GAPS_SAID } from "./messages";
+import { gapSentence, gapsByMeal, gapsText, GAPS_SAID, replyMessage } from "./messages";
 import type { ModelRequest, ModelResult } from "./model";
 
 /** Words of the planner's own, never in a message to the family. */
@@ -53,12 +53,11 @@ describe("a plan's gaps, said plainly", () => {
     expect(gapsText(["Mon Lunch: Kabir has nothing to eat there", "Wed Lunch: Kabir has nothing to eat there"])).toBe("Heads up: Lunch on Mon and Wed has nothing for Kabir yet.");
   });
 
-  it("the week's message, a change's and Sunday's carry no planner words, whatever was left unkept", () => {
+  it("the week's message and a change's carry no planner words, whatever was left unkept", () => {
     const meals = [{ slot: "Dinner", skip: null, note: null, dishes: [{ name: "Dal", note: null }] }];
-    const week = planMessage({ days: [{ label: "Monday", meals }], standing: [], unmet: GAPS, new_dishes: [], question: null, link: "/a/t/?flock_scope=app#/week" });
-    const change = changeMessage({ meals: [{ label: "Tuesday Dinner", skip: null, dishes: [{ name: "Dal", note: null }] }], unmet: GAPS, new_dishes: [], link: "/w" });
-    const sunday = weekMessage({ monday: [], link: "/w", unmet: GAPS });
-    for (const msg of [week, change, sunday]) expect(internal(msg), msg).toEqual([]);
+    const week = replyMessage({ kind: "week", text: { days: [{ label: "Monday", meals }], standing: [], unmet: GAPS, new_dishes: [], question: null, link: "/a/t/?flock_scope=app#/week" } });
+    const change = replyMessage({ kind: "change", text: { meals: [{ label: "Tuesday Dinner", skip: null, dishes: [{ name: "Dal", note: null }] }], unmet: GAPS, new_dishes: [], link: "/w" } });
+    for (const msg of [week, change]) expect(internal(msg), msg).toEqual([]);
     // One question at most, and none from the gaps.
     expect(week.split("\n").filter((l) => l.trim().endsWith("?"))).toEqual([]);
   });

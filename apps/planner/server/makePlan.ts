@@ -41,7 +41,7 @@ import { addDays, todayStr, weekDates, weekdayLong, weekdayOf, WEEKDAYS, type We
 import { dishKey, variantOf } from "./dishText";
 import { closeWeek, dateOf } from "./meals";
 import { SEND_TO_LINE, sendTo } from "./recipients";
-import { changeMessage, planMessage, planQuestion, weekLink, type ChangeText, type CheckAsk, type PlanText } from "./messages";
+import { planQuestion, weekLink, type ChangeText, type CheckAsk, type PlanText, replyMessage } from "./messages";
 import { cookVisits, homePeople, isObject, list, refuse, writeRoutes, type Db, type Emit } from "./family";
 import { STOP_CODES, stopSaid, type ModelCall, type ModelFailure, type ModelRequest, type ModelResult } from "./model";
 import { type SlotDay, commit, HISTORY_WEEKS, listLibrary, listRules, listSlotDays, listSlots, newDishesPerWeek, slotHistory, upsertLibrary, upsertSlot, type LibraryDish,
@@ -635,7 +635,7 @@ async function planInScope(deps: MakePlanDeps & { log: (line: string) => void },
     commit(db, deps.emit, (tx, ch) => savePlan(tx, { scope: deps.scope!, drop: goneMeals, said: new Set(goneMeals.map(keyOf)) }, "app", ch));
     const change: ChangeText = { meals: goneText, unmet: [], new_dishes: [], question: null, link: weekLink(deps.basePath, weekStart) };
     trace.push("message");
-    return done({ ok: true, week_start: weekStart, message: changeMessage(change), change, send_to: sendTo(db, fresh ?? deps.household),
+    return done({ ok: true, week_start: weekStart, message: replyMessage({ kind: "change", text: change }), change, send_to: sendTo(db, fresh ?? deps.household),
       instructions: `Send message to the family word for word, as one message, then end your turn. ${SEND_TO_LINE}` });
   }
   if (nothingToPlan) return done({ ok: false, reason: "no_meals", say: only ? "There is no meal left to plan there."
@@ -1520,12 +1520,12 @@ async function planInScope(deps: MakePlanDeps & { log: (line: string) => void },
           for_people: saidFor(d, name) })) })), ...gone],
       unmet: uniq(unmet), new_dishes: newNamed.filter((n) => !variantOf(n.dish, theirs(n.slot))), question, link: weekLink(deps.basePath, weekStart) };
     trace.push("message");
-    return done({ ok: true, week_start: weekStart, message: changeMessage(change), change, send_to: sendTo(db, fresh ?? deps.household), ...(pointsMet.length ? { points: pointsMet } : {}),
+    return done({ ok: true, week_start: weekStart, message: replyMessage({ kind: "change", text: change }), change, send_to: sendTo(db, fresh ?? deps.household), ...(pointsMet.length ? { points: pointsMet } : {}),
       instructions: `Send message to the family word for word, as one message, then end your turn. ${SEND_TO_LINE}`,
       ...(unmet.length ? { unmet: uniq(unmet) } : {}), ...(asked.length ? { asked } : {}), ...(noIngredients.length ? { no_ingredients: noIngredients } : {}), ...(gaps.length ? { gaps } : {}) });
   }
   logScore(db, from, lastDay, log);
-  const closed = closeWeek(db, weekStart, deps.basePath, unmet, { holdIntro: deps.holdIntro });
+  const closed = closeWeek(db, weekStart, { holdIntro: deps.holdIntro });
   // A note said on the plates its item is on is never said again under All week, nor the profile's word for the need it keeps.
   // One home meal is one set of dishes (owner, round 15): a person's own dish at it (an add-on beside it, or their own meal at
   // home in place of it, never a box eaten elsewhere) is said on its line, "Dinner: Chapati, Palak dal. Leo: curd rice",
@@ -1569,7 +1569,7 @@ async function planInScope(deps: MakePlanDeps & { log: (line: string) => void },
     standing, unmet: uniq(unmet), new_dishes: newNamed.filter((n) => !added.some((a) => same(a, n.slot))), question, link: weekLink(deps.basePath, weekStart),
   };
   trace.push("message");
-  return done({ ok: true, week_start: weekStart, message: planMessage(text), send_to: sendTo(db, fresh ?? deps.household), ...(pointsMet.length ? { points: pointsMet } : {}), ...(deps.range ? { text } : {}),
+  return done({ ok: true, week_start: weekStart, message: replyMessage({ kind: "week", text: text }), send_to: sendTo(db, fresh ?? deps.household), ...(pointsMet.length ? { points: pointsMet } : {}), ...(deps.range ? { text } : {}),
     ...(closed.intro ? { intro: closed.intro } : {}), instructions: `${closed.instructions} ${SEND_TO_LINE}`,
     ...(unmet.length ? { unmet: uniq(unmet) } : {}), ...(asked.length ? { asked } : {}), ...(noIngredients.length ? { no_ingredients: noIngredients } : {}), ...(gaps.length ? { gaps } : {}) });
 }

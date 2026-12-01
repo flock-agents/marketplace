@@ -50,7 +50,7 @@ import { dishBreaksAt, fillIngredients, peopleAt, replan, replannable, staleSlot
 import { ruleHolds, slotDayKey } from "./planDays";
 import { datesOf, holdsOn, listExceptions } from "./exceptions";
 import { applyMealChanges, recordFeedback } from "./feedback";
-import { changeMessage, joinChanges, weekLink, type ChangeText } from "./messages";
+import { joinChanges, weekLink, type ChangeText, replyMessage } from "./messages";
 import { askKey, asksOf, closeAsked, closeAsks, markAsked, markRead, openAsks, patchUpdateState, readKeys, recordAsks, updateState, type ChatLine, type Gap, type Held, type NewAsk, type UpdateState } from "./updateState";
 import { APP_NAMES, type SaidSource } from "./db/constants";
 import { styleSaid } from "./score/feedback";
@@ -443,7 +443,7 @@ const replanned = (a: UpdateAnswer, r: Replanned | null): UpdateAnswer => {
   if (!r) return a;
   // Joined with what the answer already says (a plate set for a day): every change in one message.
   const change = r.change ? joinChanges([...(a.change ? [a.change] : []), r.change]) : a.change;
-  const message = change ? changeMessage(change) : r.message ?? a.message;
+  const message = change ? replyMessage({ kind: "change", text: change }) : r.message ?? a.message;
   return { ...a, meals: [...(a.meals ?? []), ...r.replanned], ...(message ? { message } : {}), ...(change ? { change } : {}),
     ...(r.say ? { changed: [...a.changed, r.say] } : {}), ...(r.send_to ? { send_to: r.send_to } : {}) };
 };
@@ -663,7 +663,7 @@ async function updateOnce(deps: UpdateDeps, b: Record<string, unknown>, by: stri
     const r = await replan(deps.change, off.map(({ date, slot, why }) => ({ date, slot, noted: [why] })), { scope: { kind: "correction", why: "a planned day off what is expected of it" }, onlyChanged: true });
     // Said with the rest, never dropped (round 16: a change the family never heard of).
     const joined = r.change ? joinChanges([...(answer.change ? [answer.change] : []), r.change]) : null;
-    if (joined) answer = { ...answer, change: joined, message: changeMessage(joined) };
+    if (joined) answer = { ...answer, change: joined, message: replyMessage({ kind: "change", text: joined }) };
     else if (r.message) answer = { ...answer, message: answer.message ? `${answer.message}\n\n${r.message}` : r.message };
   }
   answer.gaps = await statusGaps(deps);
@@ -809,7 +809,7 @@ async function withDayPlates(deps: UpdateDeps, a: UpdateAnswer, said: { date: st
   // A plate settled by the plan's loop says every meal it changed (round 16); else the plate as set.
   const change = joinChanges([...(settled.length ? settled : [swapChange(swapped, deps.change.basePath)]), ...(a.change ? [a.change] : [])]);
   return { ...a, confirm: uniq([...a.confirm, ...notDone]), meals: [...(a.meals ?? []), ...swapped.map((m) => ({ date: m.date, slot: m.slot }))], changed: [...a.changed, ...swapped.map(swapLine)],
-    ...(change ? { change, message: changeMessage(change) } : {}) };
+    ...(change ? { change, message: replyMessage({ kind: "change", text: change }) } : {}) };
 }
 const cap = (w: string) => w.charAt(0).toUpperCase() + w.slice(1);
 
@@ -1118,7 +1118,7 @@ async function feedbackOnce(deps: UpdateDeps, b: Record<string, unknown>, by: st
   const more = joinAnswers(kept);
   const joined = joinChanges([mine, ...(more?.change ? [more.change] : [])]);
   const change = joined && (joined.meals.length || joined.points?.length || joined.question || joined.unmet.length || joined.new_dishes.length) ? joined : null;
-  const message = change ? changeMessage(change) : "";
+  const message = change ? replyMessage({ kind: "change", text: change }) : "";
   changed.push(...lines.map((d) => `${weekdayLong(d.date!)} ${d.slot}: ${d.dishes.map((x) => x.dish).join(", ")}`));
   // The meals this message changed are marked with its words: the update the Butler sends with the same lines leaves them as
   // they are now (round 16: it set them again from its own read).

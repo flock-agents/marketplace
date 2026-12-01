@@ -8,7 +8,7 @@ import type { ModelRequest, ModelResult } from "./model";
 import { commit, listSlotDays, upsertLibrary, upsertSlot, type SlotDay } from "./slotStore";
 import { fixtureWrite, saveRefusals, clearSaveRefusals } from "./route/savePoint";
 import { dayPlateDishes, mealForRead, withStaple } from "./update";
-import { changeMessage } from "./messages";
+import { replyMessage } from "./messages";
 
 const WED = "2026-12-02";
 const PEOPLE = ["Mira", "Arun", "Tara"];
@@ -111,7 +111,7 @@ describe("the update after a feedback turn leaves what the feedback did", () => 
 describe("a change's message with points said", () => {
   it("the changed meals, then one line a point, then the Week page", () => {
     const meal = { label: "Monday Lunch", skip: null, dishes: [{ name: "Rice", note: null }] };
-    expect(changeMessage({ meals: [meal], unmet: [], new_dishes: [], link: "/w", points: ["Dosa stays on Tuesday"] }).split("\n"))
+    expect(replyMessage({ kind: "change", text: { meals: [meal], unmet: [], new_dishes: [], link: "/w", points: ["Dosa stays on Tuesday"] } }).split("\n"))
       .toEqual(["Updated the plan:", "Monday Lunch: Rice", "", "Dosa stays on Tuesday", "", "The whole week: [Week page](/w)"]);
   });
 });

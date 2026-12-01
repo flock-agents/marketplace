@@ -237,21 +237,6 @@ export function gapsText(unmet: string[]): string | null {
   return `Heads up: ${said.slice(0, GAPS_SAID).join(" ")}${more > 0 ? ` And ${more} more on the Week page.` : ""}`;
 }
 
-/** The Sunday message once the week is planned: Monday's meals and the link to the rest. `monday` is Monday's meals, empty when it has
- *  none. `unmet`: what the plan could not keep (the stepped plan's last resort), said plainly. */
-export function weekMessage(i: { monday: MealView[]; link: string; unmet?: string[] }): string {
-  const meals = i.monday.map((m) => (m.skip ? SKIP_WORDS[m.skip] : m.ordered_in ? "ordering in" : m.dishes.map(dishText).join(", "))).filter(Boolean);
-  return [
-    "Next week is planned.",
-    `Monday: ${meals.length ? meals.join(" · ") : "nothing planned"}`,
-    ...dishExtras(i.monday),
-    ...(gapsText(i.unmet ?? []) ? ["", gapsText(i.unmet ?? [])!] : []),
-    "",
-    `The whole week: [Week page](${i.link})`,
-    "Tell me anything to change.",
-  ].join("\n");
-}
-
 /** One meal of the plan as the message says it. `aside`: the people whose food differs there, in their words (notes.ts
  *  mealAside: "Grandpa: two phulkas, no rice"), said after its dishes. */
 export type PlanMeal = { slot: string; skip: string | null; note: string | null; aside?: string | null;
@@ -394,7 +379,7 @@ export type ChangeText = { meals: ({ label: string; note?: string | null;
  *  ("New this week: Rava uttapam (Sat)"), what could not be kept, its one question (planQuestion's checks for the dishes it
  *  placed: asked right away, owner 26 Nov), the meals asked for as they already are (their plates, never "updated"), the lines of
  *  points that needed no change or are not done, and the Week page. */
-export function changeMessage(t: ChangeText): string {
+function changeMessage(t: ChangeText): string {
   const line = (m: ChangeText["meals"][number]) => `${capital(m.label)}${offText(m)}: ${mealText(m)}${m.note ? `. ${m.note}` : ""}`;
   const updated = t.meals.filter((m) => !m.unchanged), asIs = t.meals.filter((m) => m.unchanged);
   const lines = updated.length ? ["Updated the plan:", ...updated.map(line)] : [];
@@ -445,7 +430,7 @@ const ALL_WEEK_DAYS = 3;
  *  one question; then the Week page. The one question (owner, 25 Nov) is planQuestion's when there is one: a meal short of
  *  dishes or a calendar entry changes what is planned at all, and each new dish is asked about again the evening before it
  *  is cooked, so then the new dishes are only named. Else it is the new dishes' "OK to try these, or should I swap any?". */
-export function planMessage(t: PlanText): string {
+function planMessage(t: PlanText): string {
   const lines = planDaysLines(t);
   const news = mostlyNew(t) ? suggestionsLine(!t.question) : newThisWeekLine(t.new_dishes, !t.question);
   if (news) lines.push("", news);
@@ -454,11 +439,18 @@ export function planMessage(t: PlanText): string {
   return lines.join("\n");
 }
 
+/** What a reply is made of: a week's (or days') plan, a plan made while setting up, or a change. */
+export type Reply = { kind: "week" | "setup"; text: PlanText } | { kind: "change"; text: ChangeText };
+/** The one reply builder (owner, exp.10): every message the planner sends about its meals, from what was saved. */
+export function replyMessage(r: Reply): string {
+  return r.kind === "change" ? changeMessage(r.text) : r.kind === "setup" ? setupPlanMessage(r.text) : planMessage(r.text);
+}
+
 /** The line a plan made while setting up ends on, in place of the new dishes: every dish is open to a swap. */
 export const SETUP_SWAP_LINE = "Suggestions for now: tell me what to swap.";
 /** A plan made while setting up (the first 3 days, then the next 4), short enough for one WhatsApp message: the days, the
  *  standing notes and the gaps, one line that the dishes are suggestions, the one question when there is one, the Week link. */
-export function setupPlanMessage(t: PlanText): string {
+function setupPlanMessage(t: PlanText): string {
   return [...planDaysLines(t), "", SETUP_SWAP_LINE, ...(t.question ? [t.question] : []), `[Week page](${t.link})`].join("\n");
 }
 

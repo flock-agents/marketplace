@@ -1,8 +1,7 @@
 // The messages the app writes for the agent to send, word for word: the order going out, the reminder, the
 // how-to-use intro, the unpaid line; and what a recipe link says about itself.
 import { describe, it, expect } from "bun:test";
-import { andList, changeMessage, CHECKS_NAMED, joinChanges, clockText, dishText, introText, linkSource, NEW_DISH_TEXT_MAX, newDishText, orderingNowText, planMessage, planQuestion,
-  reminderText, setupPlanMessage, unpaidText, weekLink, weekMessage, youtubeThumb, type PlanText, type ReminderText } from "./messages";
+import { andList, CHECKS_NAMED, joinChanges, clockText, dishText, introText, linkSource, NEW_DISH_TEXT_MAX, newDishText, orderingNowText, planQuestion, reminderText, unpaidText, weekLink, youtubeThumb, type PlanText, type ReminderText, replyMessage } from "./messages";
 import type { DishView, MealView } from "./meals";
 import { variantOf } from "./dishText";
 
@@ -51,19 +50,10 @@ describe("orderingNowText", () => {
 });
 
 const TIMES = { plan: "11:00", afternoon: "15:00", evening: "19:00" };
-describe("weekMessage", () => {
-  it("is Monday's meals and the Week link", () => {
+describe("weekLink", () => {
+  it("opens the Week page, at the week planned when given", () => {
     expect(weekLink("/a/t")).toBe("/a/t/?flock_scope=app#/week");
-    expect(weekLink("/a/t", "2026-11-23")).toBe("/a/t/?flock_scope=app#/week?week=2026-11-23");   // opens the week planned
-    const monday = [meal("2026-11-23", "Breakfast", [dish("poha")]), { ...meal("2026-11-23", "Lunch", [dish("rajma chawal"), dish("bhindi")]) },
-      meal("2026-11-23", "Dinner", [dish("palak paneer"), dish("rotis")])];
-    expect(weekMessage({ monday, link: weekLink("/a/t") })).toBe([
-      "Next week is planned.", "Monday: poha · rajma chawal, bhindi · palak paneer, rotis", "",
-      "The whole week: [Week page](/a/t/?flock_scope=app#/week)", "Tell me anything to change."].join("\n"));
-  });
-  it("says nothing planned without meals, and ordering in for an ordered-in meal", () => {
-    expect(weekMessage({ monday: [], link: "L" }).split("\n")[1]).toBe("Monday: nothing planned");
-    expect(weekMessage({ monday: [{ ...meal("2026-11-23", "Dinner", []), ordered_in: true }], link: "L" }).split("\n")[1]).toBe("Monday: ordering in");
+    expect(weekLink("/a/t", "2026-11-23")).toBe("/a/t/?flock_scope=app#/week?week=2026-11-23");
   });
 });
 
@@ -146,7 +136,7 @@ describe("reminderText", () => {
 
 describe("no em dashes", () => {
   it("none of the texts has one", () => {
-    const texts = [weekMessage({ monday: [], link: "L" }), introText(TIMES, ["milk"]), unpaidText("Zepto", "Monday"),
+    const texts = [introText(TIMES, ["milk"]), unpaidText("Zepto", "Monday"),
       reminderText({ which: "afternoon", meals: [meal(TUE, "Dinner", [dish("Dal")])], ask_ingredients: ["methi"], added: [{ item: "curd" }], cart_items: ["curd"],
         asks: [{ item: "atta", days_ago: 3 }, { item: "rice", days_ago: 1 }], delivery_gap: { app: "Zepto", rupees: 10 }, ordered: [], carts: [], empty: false })];
     for (const t of texts) expect(t).not.toContain("\u2014");
@@ -200,8 +190,8 @@ describe("recipe links", () => {
 // reason never more than the dish of theirs it stands in for. The bad cases are the base-minimum eval's and run 31's.
 describe("the plan's message", () => {
   const questions = (msg: string) => msg.split("\n").filter((l) => l.trim().endsWith("?"));
-  const plan = (t: Partial<PlanText>): string => planMessage({ days: [{ label: "Monday", meals: [{ slot: "Dinner", skip: null, note: null, dishes: [{ name: "Dal", note: null }] }] }],
-    standing: [], unmet: [], new_dishes: [], question: null, link: "/a/t/#/week", ...t });
+  const plan = (t: Partial<PlanText>): string => replyMessage({ kind: "week", text: { days: [{ label: "Monday", meals: [{ slot: "Dinner", skip: null, note: null, dishes: [{ name: "Dal", note: null }] }] }],
+    standing: [], unmet: [], new_dishes: [], question: null, link: "/a/t/#/week", ...t } });
 
   it("names every meal short of dishes in one question, in the owner's words", () => {
     // Was two lines: "I only know 5 dishes for dinner, so I've added a few new ones like Vegetable curry. What else do you have for
@@ -269,7 +259,7 @@ describe("the plan's message", () => {
     const m = (label: string, dish: string) => ({ label, skip: null, dishes: [{ name: dish, note: null }] });
     const joined = joinChanges([{ meals: [m("Sunday Breakfast", "Dosa"), m("Tuesday Lunch", "Rice")], unmet: [], new_dishes: [], link: "/w1" },
       { meals: [m("Tuesday Lunch", "Rice, Matar paneer")], unmet: [], new_dishes: [{ dish: "Matar paneer", date: "2026-12-01" }], question: "OK?", link: "/w2" }])!;
-    expect(changeMessage(joined)).toBe("Updated the plan:\nSunday Breakfast: Dosa\nTuesday Lunch: Rice, Matar paneer\n\nNew this week: Matar paneer (Tue).\n\nOK?\n\nThe whole week: [Week page](/w1)");
+    expect(replyMessage({ kind: "change", text: joined })).toBe("Updated the plan:\nSunday Breakfast: Dosa\nTuesday Lunch: Rice, Matar paneer\n\nNew this week: Matar paneer (Tue).\n\nOK?\n\nThe whole week: [Week page](/w1)");
     expect(joinChanges([])).toBeNull();
   });
   it("a close variant of one of theirs is no news: Rava uttapam of their Uttapam, Masala dosa of their Plain dosa; Palak paneer of nothing", () => {
@@ -280,7 +270,7 @@ describe("the plan's message", () => {
   });
   it("a change names its new dishes with their days, never \"like your\" (live run 27 Nov: \"New: Rava uttapam on Sat (like your Plain dosa)\")", () => {
     const news = [{ dish: "Rava uttapam", like: "Plain dosa", date: "2026-12-05" }, { dish: "Beetroot poriyal", date: "2026-12-03" }, { dish: "Beetroot poriyal", date: "2026-12-01" }];
-    expect(changeMessage({ meals: [], unmet: [], new_dishes: news, link: "/w" }).split("\n")).toContain("New this week: Rava uttapam (Sat), Beetroot poriyal (Tue and Thu).");
+    expect(replyMessage({ kind: "change", text: { meals: [], unmet: [], new_dishes: news, link: "/w" } }).split("\n")).toContain("New this week: Rava uttapam (Sat), Beetroot poriyal (Tue and Thu).");
   });
 });
 
@@ -288,9 +278,9 @@ describe("a change's reply asks its checks right away (Task 10b)", () => {
   it("the checks question sits after what could not be kept and before the Week page; none: no question", () => {
     const meals = [{ label: "Tuesday Dinner", skip: null, dishes: [{ name: "Bhindi masala", note: null }] }];
     const q = planQuestion({ short: [], events: [], checks: [{ dish: "Bhindi masala", who: "Gowri Shankar", tag: "egg", allergy: false }] });
-    expect(changeMessage({ meals, unmet: ["x"], new_dishes: [], question: q, link: "/w" })).toBe(
+    expect(replyMessage({ kind: "change", text: { meals, unmet: ["x"], new_dishes: [], question: q, link: "/w" } })).toBe(
       "Updated the plan:\nTuesday Dinner: Bhindi masala\n\nHeads up: X.\n\nIs the Bhindi masala OK for Gowri Shankar, no egg?\n\nThe whole week: [Week page](/w)");
-    expect(changeMessage({ meals, unmet: [], new_dishes: [], question: null, link: "/w" })).toBe("Updated the plan:\nTuesday Dinner: Bhindi masala\n\nThe whole week: [Week page](/w)");
+    expect(replyMessage({ kind: "change", text: { meals, unmet: [], new_dishes: [], question: null, link: "/w" } })).toBe("Updated the plan:\nTuesday Dinner: Bhindi masala\n\nThe whole week: [Week page](/w)");
   });
 });
 
@@ -298,8 +288,8 @@ describe("a change's reply asks its checks right away (Task 10b)", () => {
 // with its day and the dish of theirs it is like, and again in the evening before the day it is cooked.
 describe("the question about the week's brand-new dishes", () => {
   const questions = (msg: string) => msg.split("\n").filter((l) => l.trim().endsWith("?"));
-  const plan = (t: Partial<PlanText>): string => planMessage({ days: [{ label: "Monday", meals: [{ slot: "Dinner", skip: null, note: null, dishes: [{ name: "Dal", note: null }] }] }],
-    standing: [], unmet: [], new_dishes: [], question: null, link: "/a/t/#/week", ...t });
+  const plan = (t: Partial<PlanText>): string => replyMessage({ kind: "week", text: { days: [{ label: "Monday", meals: [{ slot: "Dinner", skip: null, note: null, dishes: [{ name: "Dal", note: null }] }] }],
+    standing: [], unmet: [], new_dishes: [], question: null, link: "/a/t/#/week", ...t } });
   const TUE = "2026-12-01", THU = "2026-12-03", FRI = "2026-12-04";
   const puttu = { dish: "Ragi puttu", date: TUE, slot: "Breakfast", like: "Puttu" };
   const poriyal = { dish: "Beetroot poriyal", date: THU, slot: "Lunch", like: "Beans poriyal" };
@@ -367,10 +357,10 @@ describe("a plan whose dishes are mostly new", () => {
     const dish = (name: string) => ({ name, note: null });
     const days = ["Monday", "Tuesday"].map((label) => ({ label, meals: [{ slot: "Lunch", skip: null, note: null, dishes: [dish(`${label} dal`), dish(`${label} sabzi`)] }] }));
     const news = ["Monday dal", "Monday sabzi", "Tuesday dal"].map((d) => ({ dish: d, date: "2026-11-30", slot: "Lunch", like: null }));
-    const msg = planMessage({ days, standing: [], unmet: [], new_dishes: news, question: null, link: "/w" });
+    const msg = replyMessage({ kind: "week", text: { days, standing: [], unmet: [], new_dishes: news, question: null, link: "/w" } });
     expect(msg).not.toContain("New this week");
     expect(msg).toContain("These are suggestions for now, as I don't know your usual dishes yet. Tell me what you usually make, or what to swap.");
-    const few = planMessage({ days, standing: [], unmet: [], new_dishes: news.slice(0, 1), question: null, link: "/w" });
+    const few = replyMessage({ kind: "week", text: { days, standing: [], unmet: [], new_dishes: news.slice(0, 1), question: null, link: "/w" } });
     expect(few).toContain("New this week: Monday dal on Mon.");
   });
 });
@@ -378,7 +368,7 @@ describe("a plan whose dishes are mostly new", () => {
 describe("All week", () => {
   it("holds the standing notes and a fast said on many days, never a dish's own note (run y: \"All week: ...; no cashew nuts for Agastya\")", () => {
     const days = ["Tuesday", "Wednesday", "Thursday"].map((label) => ({ label, meals: [{ slot: "Breakfast", skip: null, note: "Appa fasts", dishes: [{ name: "Idli", note: "no cashews for Agastya" }] }] }));
-    const msg = setupPlanMessage({ days, standing: ["Appa: less salt"], unmet: [], new_dishes: [], question: null, link: "/w" });
+    const msg = replyMessage({ kind: "setup", text: { days, standing: ["Appa: less salt"], unmet: [], new_dishes: [], question: null, link: "/w" } });
     expect(msg).toContain("All week: Appa: less salt. Appa fasts");
     expect(msg.split("Idli (no cashews for Agastya)").length - 1).toBe(3);
     expect(msg).not.toMatch(/All week:.*cashews/);
@@ -386,7 +376,7 @@ describe("All week", () => {
   it("a meal's name as a name, whatever the family typed (run y: \"appa's breakfast\", \"agastya's tiffin\")", () => {
     const days = [{ label: "Monday", meals: [{ slot: "appa's breakfast", skip: null, note: null, dishes: [{ name: "Ragi dosa", note: null }] },
       { slot: "agastya's tiffin", skip: null, note: null, dishes: [{ name: "Vegetable poha", note: null }] }] }];
-    const msg = setupPlanMessage({ days, standing: [], unmet: [], new_dishes: [], question: null, link: "/w" });
+    const msg = replyMessage({ kind: "setup", text: { days, standing: [], unmet: [], new_dishes: [], question: null, link: "/w" } });
     expect(msg).toContain("Appa's breakfast: Ragi dosa");
     expect(msg).toContain("Agastya's tiffin: Vegetable poha");
   });

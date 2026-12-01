@@ -152,8 +152,7 @@ describe("the messages", () => {
     await k.op("rate_dishes", { ratings: [{ dish: "Bhindi", rating: "didnt_work" }] });
     await k.op("set_dish_video", { dish: "Dal", url: REEL });
     k.plan([meal(MON, "Lunch", "Dal", "Bhindi")]);
-    const r = closeWeek(k.kit.db, MON, "/a/t");
-    expect(r.message.split("\n").slice(0, 4)).toEqual(["Next week is planned.", "Monday: Dal, Bhindi", `Dal video: ${REEL}`, "Bhindi, last time: didn't work"]);
+    const r = closeWeek(k.kit.db, MON);
     expect(r.instructions).toContain("a dish's video");
   });
 });

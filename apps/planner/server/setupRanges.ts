@@ -10,7 +10,7 @@
 import { getHouse, isObject, type Db } from "./family";
 import { weekdayLong } from "./dates";
 import { dishKey } from "./dishText";
-import { setupPlanMessage, type PlanMeal, type PlanText } from "./messages";
+import { type PlanMeal, type PlanText, replyMessage } from "./messages";
 import { patchUpdateState, updateState, type UpdateState } from "./updateState";
 import { listSlotDays, type SlotDay } from "./slotStore";
 import { plainWords } from "./setup";
@@ -94,7 +94,7 @@ export function refreshedText(text: PlanText, saved: SlotDay[]): PlanText {
 export type PendingAnswer = { ok: true; pending: true; from: string; to: string; message: string; send_to: string[]; instructions: string };
 export function pendingAnswer(db: Db, r: SetupRange): PendingAnswer {
   const ask = confirmAsk(r, !!r.shown_at);
-  const plan = setupPlanMessage(refreshedText(r.text, listSlotDays(db, { from: r.from, to: r.to })));
+  const plan = replyMessage({ kind: "setup", text: refreshedText(r.text, listSlotDays(db, { from: r.from, to: r.to })) });
   ruleImpact({ stage: "plan", rule: "setupRanges.pending", quote: `${r.from}..${r.to}`, before: "next days asked for", after: r.shown_at ? "asked to confirm" : "sent again with the ask", effect: "changed" });
   const instructions = `This plan is not confirmed yet: send message as it is, then wait for their reply and pass it to update. Plan no further days until they answer. ${SEND_TO_LINE}`;
   return r.shown_at

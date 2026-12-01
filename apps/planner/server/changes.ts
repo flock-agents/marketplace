@@ -24,7 +24,7 @@ import { addDays, mondayOf, todayStr, weekdayLong, weekdayOf, type Weekday } fro
 import { dishKey } from "./dishText";
 import { ruleImpact } from "./ruleImpact";
 import { dateOf, flag } from "./meals";
-import { changeMessage, joinChanges, type ChangeText } from "./messages";
+import { joinChanges, type ChangeText, replyMessage } from "./messages";
 import { homePeople, isObject, name, names, refuse, weekdays, words, writeRoutes, type Db, type Emit } from "./family";
 import { READ_MAX_TOKENS, type ModelCall } from "./model";
 import { INGREDIENT_SCHEMA, INGREDIENT_SYSTEM, ingredientsFrom, makePlan, OP_BUDGET_MS, type MakePlanResult } from "./makePlan";
@@ -114,7 +114,7 @@ export async function replan(deps: ChangeDeps, targets: Target[], opts: { scope:
   }
   // The weeks' changes said as one message.
   const change = joinChanges(changes);
-  return { ...out, ...(change ? { message: changeMessage(change), change } : {}), send_to: sendTo, ...(unmet.length ? { unmet: uniq(unmet) } : {}), ...(asked.length ? { asked } : {}) };
+  return { ...out, ...(change ? { message: replyMessage({ kind: "change", text: change }), change } : {}), send_to: sendTo, ...(unmet.length ? { unmet: uniq(unmet) } : {}), ...(asked.length ? { asked } : {}) };
 }
 
 /** The dishes the family swapped out of a meal for theirs, kept as feedback (with their words, when said); a dish the planner

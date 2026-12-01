@@ -54,12 +54,10 @@ describe("a planned week's close", () => {
   it("tells the agent to forward the message as it is, with its one link, the intro once, then stop", async () => {
     const { kit, plan } = await boot({ now: SUNDAY, basePath: "/a/xyz" });
     plan([day(MON, "Lunch", "Rajma", "Rice")]);
-    const first = closeWeek(kit.db, MON, "/a/xyz");
-    expect(first.message.split("\n").slice(0, 2)).toEqual(["Next week is planned.", "Monday: Rajma, Rice"]);
-    expect(first.message).toContain("[Week page](/a/xyz/?flock_scope=app#/week?week=2026-11-23)");
+    const first = closeWeek(kit.db, MON);
     expect(first.intro).toBeString();
     expect(first.instructions).toBe("Forward message to the family verbatim, word for word, as one message. It already holds the only links they need (the Week page, signed in to this app, and a dish's video when it has one): send no other link, no link of your own, and do not reword it. Then send intro verbatim, once, exactly as given: never paraphrase it, and never send it again. After sending them, end your turn.");
-    const again = closeWeek(kit.db, MON, "/a/xyz");
+    const again = closeWeek(kit.db, MON);
     expect(again.intro).toBeUndefined();
     expect(again.instructions).toBe("Forward message to the family verbatim, word for word, as one message. It already holds the only links they need (the Week page, signed in to this app, and a dish's video when it has one): send no other link, no link of your own, and do not reword it. After sending it, end your turn.");
   });
@@ -69,14 +67,10 @@ describe("a planned week's close", () => {
     await op("set_regular", { item: "milk", amount: 1, unit: "L", every: "day" });
     await op("set_subscription", { item: "milk", source: "Country Delight", active: true });
     plan([day(MON, "Lunch", "Rajma")]);
-    const r = closeWeek(kit.db, MON, "/a/t");
+    const r = closeWeek(kit.db, MON);
     expect(r.intro).not.toContain("milk");
     expect(r.intro).toContain("each time I put what is due in the cart and mention anything that may be running low.");
   });
 
-  it("what the plan could not keep is said in the message", async () => {
-    const { kit, plan } = await boot({ now: SUNDAY });
-    plan([day(MON, "Lunch", "Rajma")]);
-    expect(closeWeek(kit.db, MON, "/a/t", ["only 2 lunch dishes known"]).message).toContain("Heads up: Only 2 lunch dishes known.");
-  });
+
 });

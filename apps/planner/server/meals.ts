@@ -7,7 +7,7 @@ import { asc, eq, sql } from "drizzle-orm";
 import { house as house_t, items } from "./db/schema";
 import { type Skip, type SlotDayStatus } from "./db/constants";
 import { addDays, weekDates, weekdayOf } from "./dates";
-import { introText, weekLink, weekMessage, weekSendText } from "./messages";
+import { introText, weekSendText } from "./messages";
 import { dishKey, type LastTime } from "./dishText";
 import { bookOf, lastTime, videoOf, type DishVideo } from "./dishBook";
 import { getHouse, houseView, refuse, type Db } from "./family";
@@ -61,13 +61,12 @@ export const dateOf = (v: unknown, what: string): string =>
   typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v) && addDays(v, 0) === v ? v : refuse(`${what} must be a date as YYYY-MM-DD`);
 export const flag = (v: unknown, what: string): boolean => (typeof v === "boolean" ? v : refuse(`${what} must be true or false`));
 
-/** What a planned week's closing answers: the week, the Sunday `message` (Monday's meals and the Week link), the how-to `intro`
+/** What a planned week's closing answers: the week, the how-to `intro`
  *  the first time only (then it is marked sent), and how to send them. */
-export function closeWeek(db: Db, weekStart: string, basePath: string, unmet: string[] = [], opts: { holdIntro?: boolean } = {}): { week: WeekView; message: string; intro?: string; instructions: string } {
+export function closeWeek(db: Db, weekStart: string, opts: { holdIntro?: boolean } = {}): { week: WeekView; intro?: string; instructions: string } {
   const week = weekView(db, weekStart);
   const house = getHouse(db), view = houseView(house);
-  const monday = week.days[0].meals;
-  const out: { week: WeekView; message: string; intro?: string; instructions: string } = { week, message: weekMessage({ monday, link: weekLink(basePath, weekStart), unmet }), instructions: "" };
+  const out: { week: WeekView; intro?: string; instructions: string } = { week, instructions: "" };
   // The setup's plans hold the how-to back (one WhatsApp message each): it comes once the setup is done, not marked sent till then.
   if (!house.intro_sent_at && !opts.holdIntro) {
     // The daily items the cart is filled with as they come due: an item delivered on a subscription (a milkman) never goes in a cart.
