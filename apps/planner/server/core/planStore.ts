@@ -1,7 +1,7 @@
 // The plan as stored: one slot_days row per meal on a date (`slot` is the meal's name), its dishes in slot_dishes, its plates
 // as JSON, and each dish's ingredient names from the catalog in dish_ingredients (for the pantry and the reminders). The cycle
 // writes planned meals here; the Week page writes the family's own edits, which are never planned over.
-import { and, asc, eq, gte, inArray, lte } from "drizzle-orm";
+import { and, asc, eq, gte, inArray, lte, sql } from "drizzle-orm";
 import { ingredients, slot_days, slot_dishes } from "../db/schema";
 import type { Db, Emit } from "../family";
 import { ingredientsOf } from "./catalog";
@@ -12,8 +12,8 @@ export type StoredMeal = PlannedMeal & { id: string; edited: boolean; created_at
   dishRows: { id: string; name: string; new: boolean; ingredients: { id: string; item: string; amount: number | null; unit: string | null }[] }[] };
 
 /** A meal not cooked at home, as the skip column keeps it. */
-const SKIP_OF: Record<PlannedMeal["status"], string | null> = { cook: null, eat_out: "eaten_out", order_in: "ordered_in", skip: "skipped" };
-const STATUS_OF: Record<string, PlannedMeal["status"]> = { eaten_out: "eat_out", ordered_in: "order_in", skipped: "skip" };
+const SKIP_OF: Record<PlannedMeal["status"], string | null> = { cook: null, eat_out: "eaten_out", order_in: "ordered_in", leftovers: "leftovers", skip: "skipped" };
+const STATUS_OF: Record<string, PlannedMeal["status"]> = { eaten_out: "eat_out", ordered_in: "order_in", leftovers: "leftovers", skipped: "skip" };
 
 type Ingredient = { item: string; amount?: number | null; unit?: string | null };
 const json = <T>(s: string | null, d: T): T => { try { return s ? (JSON.parse(s) as T) : d; } catch { return d; } };
@@ -22,6 +22,8 @@ export type PlanStore = {
   list(from: string, to: string): StoredMeal[];
   /** Save planned meals, each in place of what that date and meal held. `fresh`: the dish names new to the family. */
   save(meals: PlannedMeal[], by: string, fresh?: ReadonlySet<string>): void;
+  /** The last scores of each meal's plates, kept on the meal (internal, never shown to the family). */
+  saveScores(meals: { date: string; meal: string; plates: { who: string; score: number; ok: boolean; why: string }[] }[]): void;
   /** The family's own edit of one meal from the Week page: its dishes (with typed ingredients), or not cooked at home. */
   saveEdit(e: { date: string; meal: string; dishes?: { dish: string; note?: string | null; isNew?: boolean; ingredients?: Ingredient[] }[]; skip?: string | null }, by: string): void;
 };
@@ -70,7 +72,7 @@ export function planStore(db: Db, emit: Emit): PlanStore {
 
   return {
     list(from, to) {
-      return read(db.select().from(slot_days).where(and(gte(slot_days.date, from), lte(slot_days.date, to))).orderBy(asc(slot_days.date), asc(slot_days.created_at)).all());
+      return read(db.select().from(slot_days).where(and(gte(slot_days.date, from), lte(slot_days.date, to))).orderBy(asc(slot_days.date), sql`rowid`).all());
     },
     save(meals, by, fresh = new Set()) {
       db.transaction(() => {
@@ -81,6 +83,10 @@ export function planStore(db: Db, emit: Emit): PlanStore {
           writeDishes(dayId, m.status === "cook" ? m.dishes.map((dish) => ({ dish, isNew: fresh.has(dish) })) : [], by);
         }
       });
+    },
+    saveScores(meals) {
+      const at = new Date().toISOString();
+      for (const m of meals) db.update(slot_days).set({ scores: JSON.stringify({ at, plates: m.plates }) }).where(and(eq(slot_days.date, m.date), eq(slot_days.slot, m.meal))).run();
     },
     saveEdit(e, by) {
       db.transaction(() => {

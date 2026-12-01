@@ -1,7 +1,7 @@
 // The words the pages show for a dish, a meal, a cart, an order, a pantry item and a recipe. No React and no
 // library import here, so the wording is tested on its own. The dates, the grocery apps' names and a dish's line are the
 // server's own. The app an item is bought on is never named on the Pantry or the item page.
-import { addDays, clockText, dayLabel, todayStr, WEEKDAYS, weekdayLong, weekdayOf, type Weekday } from "../../server/dates";
+import { addDays, clockText, dayLabel, todayStr, weekdayOf } from "../../server/dates";
 import { APP_NAMES, SUBSCRIPTION_UNNAMED, SYNC_ASK_COOLDOWN_MIN, type GroceryApp } from "../../server/db/constants";
 import { dishText, forAll, lastTimeText, type LastTime } from "../../server/dishText";
 
@@ -18,8 +18,6 @@ export function textList<T = string>(v: unknown): T[] {
   try { const out = JSON.parse(v); return Array.isArray(out) ? out : []; } catch { return []; }
 }
 
-/** Is a profile carried over from the old Meal Planner still waiting to be turned into people, rules, the cook and slots? */
-export const profileWaiting = (house: { profile_to_structure?: string | null }): boolean => !!house.profile_to_structure?.trim();
 
 /** A meal as the Week page lists it: its dishes' names, each once, and under them only what differs from "everyone eats
  *  it": the meal's note, a dish's portions note ("Idli: two eggs for Kiran"), or who a dish is for when that is not everyone
@@ -259,43 +257,7 @@ export function weekTitle(weekStart: string): string {
   return fromMonth === toMonth ? `${fromDay} – ${to}` : `${from} – ${to}`;
 }
 
-/** A weekday's full name, "Sunday". 2026-11-23 is a Monday. */
-export const longDay = (d: Weekday): string => weekdayLong(addDays("2026-11-23", WEEKDAYS.indexOf(d)));
-
-/** The cooking days in words: "Every day", a run of three or more as "Mon – Sat (Sunday off)", else "Mon, Wed, Fri". */
-export function cookingDaysText(days: readonly string[]): string {
-  const on = WEEKDAYS.filter((d) => days.includes(d));
-  if (!on.length) return "No days";
-  if (on.length === WEEKDAYS.length) return "Every day";
-  const first = WEEKDAYS.indexOf(on[0]), last = WEEKDAYS.indexOf(on[on.length - 1]);
-  if (on.length >= 3 && last - first + 1 === on.length) {
-    const off = WEEKDAYS.filter((d) => !on.includes(d));
-    const offText = off.length <= 2 ? ` (${off.map(longDay).join(" and ")} off)` : "";
-    return `${on[0]} – ${on[on.length - 1]}${offText}`;
-  }
-  return on.join(", ");
-}
-
-// ── The family and the week ──
-
-/** When the cook comes, as the Family page says it: "comes at 7:30 am", or for a cook who comes twice "comes at 6 am
- *  (Breakfast, Lunch) and 4:30 pm (Dinner)"; a visit said by its meals alone, with no clock: "comes for Breakfast, Lunch and
- *  for Dinner". Null when nothing was said. */
-export function cookVisitsText(visits: readonly { at: string; meals?: string[] }[], untimed: readonly (readonly string[])[] = []): string | null {
-  const meals = untimed.filter((m) => m.length).map((m) => `for ${m.join(", ")}`);
-  if (!visits.length && !meals.length) return null;
-  const timed = visits.length ? `comes at ${visits.map((v) => `${clockText(v.at)}${v.meals?.length ? ` (${v.meals.join(", ")})` : ""}`).join(" and ")}` : "";
-  return meals.length ? `${timed ? `${timed} and` : "comes"} ${meals.join(" and ")}` : timed;
-}
-
-/** What the Family page says about the cook beyond who and when: what they make well and will not make, their time, and
- *  whether they try new recipes. Only what was said. */
-export function cookDetails(h: { cook_makes_well: string | null; cook_wont_make: string | null; cook_time_limit: string | null; cook_new_recipes: string | null }):
-  { label: string; value: string }[] {
-  const recipes = h.cook_new_recipes === "open" ? "Open to new recipes" : h.cook_new_recipes === "set_menu" ? "Better with familiar dishes" : null;
-  return [["Makes well", h.cook_makes_well], ["Doesn't make", h.cook_wont_make], ["Cook's time", h.cook_time_limit], ["New recipes", recipes]]
-    .filter((f): f is [string, string] => !!f[1]).map(([label, value]) => ({ label, value }));
-}
+// ── The week ──
 
 /** When the week was planned, as the Week page's header says it: "Planned Sat 21 Nov, 4:05 pm" (local time). */
 export function plannedText(iso: string): string {

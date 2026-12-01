@@ -1,5 +1,5 @@
 // Replay real eval conversations (server/core/fixtures) through the 5.0 planner, in-process, on a real model. No WhatsApp and
-// no Butler: each family line goes to update (before the first plan) or feedback (after it), the first plan is made as soon as
+// no Butler: each family line goes to tell, the first plan is made as soon as
 // the setup status says it is ready, and everything the planner answered is written to a report. The model is a Flock tier's
 // upstream reached through OpenRouter with Flock's app-model contract (evals/lib/model.ts; the key is read from
 // ~/Developer/flock/flock-web-services/.env and never printed).
@@ -56,10 +56,16 @@ export async function replay(name: string, o: { model: ModelCall; rows: CallRow[
     if (l.who === "Butler") continue;
     const prev = lines[i - 1]?.who === "Butler" ? [{ id: `b${i - 1}`, who: "Butler", text: lines[i - 1].text }] : [];
     if (!planned) {
-      await run("update", l.text, { chat: [...prev, { id: `f${i}`, who: l.who, text: l.text }], butler: "Butler" });
+      await run("tell", l.text, { lines: [...prev, { id: `f${i}`, who: l.who, text: l.text }], butler: "Butler" });
       const s = await k.op("status", {});
       if (s.act_now) { await run("plan", "(the status says the first plan is ready)", {}); planned = true; }
-    } else await run("feedback", l.text, { words: l.text, who: l.who });
+    } else {
+      await run("tell", l.text, { lines: [{ id: `f${i}`, who: l.who, text: l.text }] });
+      // The setup's rest of the week, when the status says to plan it now (as the Butler would).
+      const s = await k.op("status", {});
+      const rest = s.act_now ? /from: "(\d{4}-\d{2}-\d{2})", days: (\d+)/.exec(String(s.focus)) : null;
+      if (rest) await run("plan", "(the status says to plan the rest of the week)", { from: rest[1], days: Number(rest[2]) });
+    }
   }
   const h = k.planner.week.households.load().household;
   const meals = k.planner.week.plans.list("2000-01-01", "2100-01-01");

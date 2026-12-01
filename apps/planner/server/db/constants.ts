@@ -15,12 +15,6 @@ export const PLAN_DAYS_MAX = 14;
 /** The new-dishes-a-week choices: none, 1 to 2, 3 to 4, surprise me. */
 export const NEW_DISHES_CHOICES = [0, 2, 4, 7] as const;
 
-/** A person's age group, as the Family page's form offers it. */
-export const GROUPS = ["child", "adult", "elder"] as const;
-/** Whether the cook tries new recipes (reels, the internet) or is better with a set menu of familiar dishes. */
-export const COOK_NEW_RECIPES = ["open", "set_menu"] as const;
-/** How often an item is bought, as set_regular (the older way to state an item's cycle) takes it. */
-export const EVERY = ["day", "week", "weekdays"] as const;
 /** A cart's life: one `open` cart per app is the one being filled; `ordering` while the agent places it; then `placed` (waiting
  *  for the person's payment), `paid` or `not_paid`; `cancelled` before it is placed. */
 export const ORDER_STATUSES = ["open", "ordering", "placed", "paid", "not_paid", "cancelled"] as const;
@@ -90,7 +84,7 @@ export const SETTINGS = [
   { key: "fallback_app", type: "choice" as const, options: ["none", ...SHOP_APPS], default: "none", scope: "owner" as const, label: "When something isn't on your main app",
     check: (v: unknown) => v === "none" || (SHOP_APPS as readonly unknown[]).includes(v) ? null : `fallback_app must be one of: none, ${SHOP_APPS.join(", ")}` },
   { key: "order_without_asking", type: "boolean" as const, default: false, scope: "owner" as const, label: "Order without asking" },
-  { key: "new_dishes_per_week", type: "integer" as const, default: 2, scope: "owner" as const, label: "New dishes a week",
+  { key: "new_dishes_per_week", type: "integer" as const, default: 2, scope: "owner" as const, label: "New dishes a week", learnable: true,
     check: (v: unknown) => (NEW_DISHES_CHOICES as readonly unknown[]).includes(v) ? null : `new_dishes_per_week must be one of: ${NEW_DISHES_CHOICES.join(", ")}` },
 ];
 
@@ -98,7 +92,7 @@ export const SETTINGS = [
  *  table of the app's may take one of these names (the slot model's ingredients table is `dish_ingredients`). */
 export const OLD_TABLES = ["ingredients", "recipes", "recipe_ingredients", "meals", "meal_recipes", "diners", "diner_portions", "standing_consumption", "staples", "carts", "groceries", "prep_reminders", "shopping_prefs", "stock", "agent_jobs", "choice_log", "learned_prefs", "message_log",
   // The 4.x planning tables (5.0 is a fresh start, docs/v5-core.md): kept as they are on an upgraded install, never read.
-  "people", "profiles", "stays", "cooks", "slots", "rules", "plan_feedback", "score_profile", "score_log"];
+  "people", "profiles", "stays", "cooks", "slots", "rules", "plan_feedback", "score_profile", "score_log", "regulars"];
 /** Who delivers a subscribed item when the family named nobody (the Pantry item's "Comes on subscription" with "from" left
  *  empty): set_subscription needs a source, and the pill then says just "Subscription". */
 export const SUBSCRIPTION_UNNAMED = "outside the apps";

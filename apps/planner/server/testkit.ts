@@ -11,15 +11,13 @@ import { OLD_TABLES, PRIVATE_TABLES, SETTINGS } from "./db/constants";
 import { agentOps } from "./agentOps";
 import { mountFamilyRoutes } from "./family";
 import { mountMealRoutes } from "./meals";
-import { mountRegularRoutes } from "./regulars";
 import { mountProductRoutes } from "./products";
 import { mountRecipeRoutes } from "./recipes";
 import { mountDishBookRoutes } from "./dishBook";
 import { mountItemRoutes } from "./items";
 import { mountCartRoutes } from "./cartRoutes";
 import { mountReminderRoutes } from "./reminder";
-import { counted, NO_MODEL, type Decide, type ModelCall } from "./model";
-import type { Scoring } from "./core/tiers";
+import { counted, NO_MODEL, type ModelCall } from "./model";
 import { mountPlanner } from "./core/app";
 import type { PlannedMeal } from "./core/types";
 
@@ -44,7 +42,6 @@ export function tempDir(prefix = "planner-test-"): string {
 export async function boot(opts: { dbFile?: string; dataDir?: string; token?: string;
   basePath?: string; askAgent?: (intent: string, payload: object) => Promise<unknown>; now?: () => Date; model?: ModelCall;
   /** The household facts Flock would give fresh (status, and apply_setup without household). */ household?: () => Promise<unknown>;
-  /** How plans are scored, and the decision model for "decide". */ scoring?: Scoring; decide?: Decide;
  } = {}) {
   const now = opts.now ?? (() => new Date());
   // Each model call counted, as the app's own (sdkModel) are: the answers' timing says how many an operation made.
@@ -56,13 +53,12 @@ export async function boot(opts: { dbFile?: string; dataDir?: string; token?: st
   const kit = await mountKit({ hono, env: { appId: "t", dataDir, apiUrl: null, token: opts.token ?? null, agent: null } },
     { schema, settings: SETTINGS, keepTables: OLD_TABLES, privateTables: PRIVATE_TABLES, dbFile, appName: "T" });
   const planner = mountPlanner(hono, { db: kit.db, emit: kit.emitChange, model, basePath: opts.basePath ?? "/a/t", household: opts.household ?? (async () => null), now,
-    scoring: opts.scoring, decide: opts.decide, log: () => {} });
+    learn: (key, value) => { kit.settings.learn(key, value); }, log: () => {} });
   mountFamilyRoutes(hono, kit.db, kit.emitChange, { households: planner.week.households, appToken: opts.token ?? null });
   mountMealRoutes(hono, kit.db, planner.week);
-  mountRegularRoutes(hono, kit.db, kit.emitChange, { now });
   mountProductRoutes(hono, kit.db, kit.emitChange);
   mountRecipeRoutes(hono, kit.db, kit.emitChange);
-  mountDishBookRoutes(hono, kit.db, kit.emitChange, { now });
+  mountDishBookRoutes(hono, kit.db, kit.emitChange);
   /** A request as the owner. */
   const owner = async (method: string, path: string, body?: unknown) => {
     const r = await hono.request(path, { method, headers: { "Content-Type": "application/json", "X-Flock-User": "tester" }, body: body === undefined ? undefined : JSON.stringify(body) });

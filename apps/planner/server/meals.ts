@@ -10,7 +10,7 @@ import { isObject, refuse, writeRoutes, type Db } from "./family";
 import { nameOf } from "./core/context";
 import type { HouseholdStore } from "./core/householdStore";
 import type { PlanStore, StoredMeal } from "./core/planStore";
-import { plateLines } from "./core/render";
+import { dishesFor, notesFor } from "./core/render";
 import type { TreeNode } from "./core/types";
 
 export type IngredientView = { id: string; item: string; amount: number | null; unit: string | null };
@@ -29,20 +29,17 @@ export type MealView = { id: string; date: string; slot: string; ordered_in: boo
  *  suggestion, never a draft); `planned_at` is when its first slot-day was made, null with none. */
 export type WeekView = { week_start: string; status: "draft" | "final" | null; planned_at: string | null; days: { date: string; meals: MealView[] }[] };
 
-const SKIP_OF: Record<StoredMeal["status"], Skip | null> = { cook: null, eat_out: "eaten_out", order_in: "ordered_in", skip: "skipped" };
+const SKIP_OF: Record<StoredMeal["status"], Skip | null> = { cook: null, eat_out: "eaten_out", order_in: "ordered_in", leftovers: "leftovers", skip: "skipped" };
 
 function mealViews(db: Db, meals: StoredMeal[], tree: readonly TreeNode[]): MealView[] {
   const book = bookOf(db, meals.flatMap((m) => m.dishes));
   return meals.map((m) => {
-    // A dish only on some plates is for those plates' people.
-    const forPeople = (dish: string): string[] | null => {
-      const on = m.plates.filter((p) => p.dishes.includes(dish));
-      return on.length && on.length < m.plates.length && !on.some((p) => p.who === "household") ? on.map((p) => nameOf(tree, p.who)) : null;
-    };
+    // Whom a dish is for, the same view the plan's message reads (render.ts).
+    const forOf = new Map(dishesFor(m, tree).map((d) => [d.dish, d.for]));
     return {
-      id: m.id, date: m.date, slot: m.meal, ordered_in: m.status !== "cook", skip: SKIP_OF[m.status], note: m.note ?? null,
-      people: [...new Set(m.plates.map((p) => nameOf(tree, p.who)))], status: "planned" as SlotDayStatus, notes: plateLines(m, tree),
-      dishes: m.dishRows.map((x) => ({ id: x.id, name: x.name, for_people: forPeople(x.name), portion_note: null, recipe_id: null, video_url: null, new: x.new,
+      id: m.id, date: m.date, slot: m.meal, ordered_in: m.status !== "cook", skip: SKIP_OF[m.status], note: null,
+      people: [...new Set(m.plates.map((p) => nameOf(tree, p.who)))], status: "planned" as SlotDayStatus, notes: notesFor(m, tree),
+      dishes: m.dishRows.map((x) => ({ id: x.id, name: x.name, for_people: forOf.get(x.name) ?? null, portion_note: null, recipe_id: null, video_url: null, new: x.new,
         video: videoOf(book.get(dishKey(x.name))), last_time: lastTime(book.get(dishKey(x.name)), m.date),
         ingredients: x.ingredients })),
     };

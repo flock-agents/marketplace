@@ -1,31 +1,47 @@
-// Step 5, the plain list: code renders saved meals for the chat, one line a meal, the shared dishes first and then only the plates
-// that differ ("Grandpa: Ragi dosa", "Riya's box: Curd rice"). Nothing internal is rendered: no scores, ids, reasons or rules.
+// Step 5, the plain list: code renders saved meals for the chat, one line a meal: its dishes in order, a dish made especially for
+// someone as for them ("Ragi dosa for Grandpa", "Curd rice for Riya"). Plates, boxes and packing are internal and never shown;
+// nothing else internal is rendered either: no scores, ids, reasons or rules. The Week page reads the same view (dishesFor).
 import { dayName, weekdayOf } from "../dates";
 import { nameOf } from "./context";
-import type { Plate, PlannedMeal, TreeNode } from "./types";
+import type { PlannedMeal, TreeNode } from "./types";
 
-const STATUS_WORDS: Record<Exclude<PlannedMeal["status"], "cook">, string> = { eat_out: "eating out", order_in: "ordering in", skip: "no meal" };
-const same = (a: string[], b: string[]) => a.length === b.length && a.every((x, n) => x === b[n]);
+const STATUS_WORDS: Record<Exclude<PlannedMeal["status"], "cook">, string> = { eat_out: "eating out", order_in: "ordering in", leftovers: "leftovers", skip: "no meal" };
 
-/** The plate everyone shares: the household's, else the meal's dishes. */
-const sharedOf = (m: PlannedMeal): string[] => m.plates.find((p) => p.who === "household" && !p.packed)?.dishes ?? m.dishes;
+const andNames = (xs: string[]): string => (xs.length <= 1 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`);
 
-/** The lines under a meal: each plate that differs from the shared one, or has a note, or is packed. */
-export function plateLines(m: PlannedMeal, tree: readonly TreeNode[]): string[] {
-  const shared = sharedOf(m);
-  const differs = (p: Plate) => p.packed || !!p.note || (p.who !== "household" && !same(p.dishes, shared));
-  return m.plates.filter(differs).map((p) => {
-    const who = p.who === "household" ? "Everyone" : nameOf(tree, p.who);
-    const label = p.packed ? `${who}'s box` : who;
-    const dishes = same(p.dishes, shared) && !p.packed ? "" : p.dishes.join(", ");
-    return `${label}: ${[dishes, p.note ? `(${p.note})` : ""].filter(Boolean).join(" ")}`;
+/** Whom each of a meal's dishes is for: null for a dish most of the people eating it have (it reads as the meal's), else the
+ *  names of those who do ("Missi roti for Evani"). Packed or not makes no difference to the family: a box is a plate. One view
+ *  for the message and the Week page. */
+export function dishesFor(m: PlannedMeal, tree: readonly TreeNode[]): { dish: string; for: string[] | null }[] {
+  const name = (who: string) => (who === "household" ? "everyone" : nameOf(tree, who));
+  return m.dishes.map((dish) => {
+    const on = m.plates.filter((p) => p.dishes.includes(dish));
+    return { dish, for: !m.plates.length || on.length * 2 > m.plates.length || on.some((p) => p.who === "household") ? null : on.map((p) => name(p.who)) };
   });
 }
 
-/** One meal as a line: "Lunch: Rice, Sambar, Curd. Riya's box: Curd rice". */
+/** A person's short instruction ("two phulkas, no rice for Appa"): the only notes the family reads, and only on a plate that
+ *  differs from the meal's shared dishes (a dish of their own, or one of the shared dishes left out). A note on a plate like
+ *  everyone else's restates a standing need and never shows. */
+export function notesFor(m: PlannedMeal, tree: readonly TreeNode[]): string[] {
+  const shared = new Set(dishesFor(m, tree).filter((d) => !d.for).map((d) => d.dish));
+  const differs = (dishes: string[]) => { const own = new Set(dishes); return own.size !== shared.size || [...own].some((d) => !shared.has(d)); };
+  return m.plates.filter((p) => p.note && differs(p.dishes)).map((p) => `${p.note} for ${p.who === "household" ? "everyone" : nameOf(tree, p.who)}`);
+}
+
+/** One meal as a line, its dishes in the meal's order, a dish made especially for some as for them: "Dinner: Phulka, Missi roti
+ *  for Evani, Lauki sabzi". Plates, boxes and packing never show. */
 export function mealText(m: PlannedMeal, tree: readonly TreeNode[]): string {
   if (m.status !== "cook") return `${m.meal}: ${STATUS_WORDS[m.status]}`;
-  return [`${m.meal}: ${sharedOf(m).join(", ")}`, ...plateLines(m, tree)].join(". ");
+  const dishes = dishesFor(m, tree).map((d) => (d.for ? `${d.dish} for ${andNames(d.for)}` : d.dish));
+  const notes = notesFor(m, tree);
+  return `${m.meal}: ${dishes.join(", ")}${notes.length ? `. ${notes.join(". ")}` : ""}`;
+}
+
+/** Meals in the day's order: by date, then as the family's meals of the day come (`order`), any other meal after them. */
+export function inDayOrder<T extends Pick<PlannedMeal, "date" | "meal">>(meals: readonly T[], order: readonly string[]): T[] {
+  const rank = (m: T) => { const n = order.findIndex((x) => x.toLowerCase() === m.meal.toLowerCase()); return n < 0 ? order.length : n; };
+  return [...meals].sort((a, b) => a.date.localeCompare(b.date) || rank(a) - rank(b));
 }
 
 /** Meals by day: a bold weekday, then a line a meal. */

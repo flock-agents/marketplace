@@ -10,49 +10,52 @@ export type DatedPresence = { from: string; to: string; meals?: string[]; words?
 
 /** When a node is at the table: usually home or a visitor, plus stays and times away with dates. */
 export type Presence = { usuallyHome: boolean; stays?: DatedPresence[]; away?: DatedPresence[] };
+/** A presence as the read writes it: `drop` takes a stay or time away (by its from and to) out, for a correction. */
+export type PresenceChange = Partial<Presence> & { drop?: { from: string; to: string }[] };
+
+/** Something a node needs at the table, in a few plain words a cook would read ("low oil, high protein", "no nuts in the school
+ *  box"), with a light scope the model wrote: meals ([] for all), days in words ("Thursdays", "school days"; empty for every day),
+ *  from/to dates when it holds for a while, hard (allergy, diet, religion, health, a fast: always kept) or soft. `everyone`: it
+ *  holds for everyone at the table while this node is there ("while my parents are here, no egg dishes for anyone"). */
+export type Need = { id: string; text: string; meals: string[]; days?: string | null; from?: string | null; to?: string | null; hard: boolean; everyone?: boolean; said: Said };
 
 /** The household, a group in it (visiting "Parents", "the kids") or one person, only when someone needs something of their own.
- *  `about`: what the family said about their food, in their words (diet, health, likes, a fast, a box, portions). */
+ *  `needs`: everything about their food that should shape plans; `about`: other facts, not food (age, school, daycare). */
 export type TreeNode = {
   id: string;
   kind: "household" | "group" | "person";
   name: string;
   parent?: string | null;
   about: string[];
+  needs: Need[];
   presence: Presence;
   said: Said[];
 };
 
-/** A meal of the day, with what the family generally eats there, in their words. */
-export type RoutineMeal = { name: string; usual?: string | null };
-/** Who eats a meal where, on which days, in light structure: where is "home", "packed" or "out". */
-export type WhereRule = { who: string; meal: string; days: string; where: "home" | "packed" | "out" };
-/** A cook's visit: who, which days, when, which meals, and how much time, in the family's words. */
-export type CookVisit = { cook: string; days: string; at?: string | null; meals: string[]; time?: string | null };
+/** A meal not cooked at home on some days of a slot: eaten out, ordered in, or skipped. */
+export type SlotOff = { weekdays?: string[]; dates?: string[]; how: "eat_out" | "order_in" | "leftovers" | "skip" };
+/** A slot: a meal of the family's day in their own name (Breakfast, Evening snack, Sunday brunch, a festival dinner), with the
+ *  days it happens as the model wrote them: `weekdays` ("Mon".."Sun"; none: every day), or only `dates`; never on `except`
+ *  dates; `off`: the days it is eaten out, ordered in or skipped. A time and what they generally eat there, in their words. */
+export type RoutineMeal = { id?: string; name: string; usual?: string | null; time?: string | null; weekdays?: string[]; dates?: string[]; except?: string[]; off?: SlotOff[] };
+/** Who (a node id) eats a meal where: "home", "packed" or "out", on the weekdays listed ("Mon".."Sun"; [] for every day). */
+export type WhereRule = { id?: string; who: string; meal: string; weekdays: string[]; where: "home" | "packed" | "out" };
+/** A cook's visit: who, which days, when, which meals, and how much time, in the family's words; `paid` for a paid cook (not
+ *  someone of the family). */
+export type CookVisit = { id?: string; cook: string; days: string; at?: string | null; meals: string[]; time?: string | null; paid?: boolean };
 
 /** The household's routine. `words`: anything else about how they eat (eating out, ordering in), in their words. */
 export type Routine = { meals: RoutineMeal[]; where: WhereRule[]; cooks: CookVisit[]; words: string[] };
 
-/** A rule or preference the family stated, in their words, with a light scope the model wrote: who (node ids, [] for everyone),
- *  meals ([] for all), days (free words: "weekdays", "Thursdays"; "" for every day), dates (inclusive) when it holds for a while. */
-export type Requirement = {
-  id: string;
-  text: string;
-  who: string[];
-  meals: string[];
-  days?: string | null;
-  from?: string | null;
-  to?: string | null;
-  hard: boolean;
-  said: Said;
-};
-
 /** How much each scoring criterion counts for this household, adjusted by the model from feedback. */
-export type Weights = { plates: number; effort: number; variety: number; requirements: number };
-export const DEFAULT_WEIGHTS: Weights = { plates: 0.35, effort: 0.2, variety: 0.15, requirements: 0.3 };
+export type Weights = { plates: number; effort: number; variety: number; needs: number };
+export const DEFAULT_WEIGHTS: Weights = { plates: 0.35, effort: 0.2, variety: 0.15, needs: 0.3 };
 
 /** Everything the planner knows about a household. */
-export type Household = { tree: TreeNode[]; routine: Routine; requirements: Requirement[]; weights: Weights };
+export type Household = { tree: TreeNode[]; routine: Routine; weights: Weights };
+
+/** Every need across the tree, with the node it is on: the scorer's checklist. */
+export const allNeeds = (h: Pick<Household, "tree">): (Need & { node: string })[] => h.tree.flatMap((n) => (n.needs ?? []).map((x) => ({ ...x, node: n.id })));
 
 /** One node's plate at a meal: which of the meal's dishes, whether it is packed, and a short kitchen note. */
 export type Plate = { who: string; dishes: string[]; packed?: boolean; note?: string | null };
@@ -60,7 +63,7 @@ export type Plate = { who: string; dishes: string[]; packed?: boolean; note?: st
 export type PlannedMeal = {
   date: string;
   meal: string;
-  status: "cook" | "eat_out" | "order_in" | "skip";
+  status: "cook" | "eat_out" | "order_in" | "leftovers" | "skip";
   dishes: string[];
   plates: Plate[];
   cook?: string | null;

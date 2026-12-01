@@ -1,6 +1,6 @@
 // The setup status the Butler reads every setup turn ({ done, focus, act_now? }, worded by setupFocus.ts). The questions and their
 // rounds are the manifest's (setupQuestions.ts). A question is closed when the read said it is answered, or it was answered or
-// skipped with set_answered; "anything special?" and the planner's own questions are closed by any reply after they were handed
+// skipped (the read says which); "anything special?" and the planner's own questions are closed by any reply after they were handed
 // out. No model call; nothing here reads meaning.
 import { addDays, todayStr } from "../dates";
 import { andList } from "../messages";
@@ -56,9 +56,13 @@ export const firstPlanDay = (now: Date): string => (now.getHours() < EARLY_DAY_H
 
 function holds(when: string | undefined, i: StatusInput, closed: (id: string) => boolean): boolean {
   if (!when) return true;
+  // A paid cook the family named in the chat is the household's cook, as one the facts list is.
+  const hasCook = i.facts.hasCook || i.stored.household.routine.cooks.some((c) => c.paid);
   const fact = (t: string): boolean => {
     switch (t) {
-      case "household.help has cook": return i.facts.hasCook;
+      case "household.help has cook": return hasCook;
+      // Who does the cooking is said and there is no cook: who cooks and who takes care of it are not asked again.
+      case "whoCooks": return !hasCook && closed("whoCooks");
       case "household.people": return i.facts.people.length > 0;
       case "household.several": return i.facts.people.length > 1;
       case "household.children": return i.facts.people.some((p) => p.child);
@@ -76,7 +80,8 @@ function holds(when: string | undefined, i: StatusInput, closed: (id: string) =>
 
 function fill(text: string, i: StatusInput): string | null {
   const kids = i.facts.people.filter((p) => p.child).map((p) => p.name);
-  const values: Record<string, string | null> = { you: "you", cookName: i.facts.cookName ?? "your cook", children: kids.length ? andList(kids) : null };
+  const named = i.facts.cookName ?? i.stored.household.routine.cooks.find((c) => c.paid && c.cook)?.cook ?? null;
+  const values: Record<string, string | null> = { you: "you", cookName: named ?? "your cook", children: kids.length ? andList(kids) : null };
   let ok = true;
   const out = text.replace(/\{\{(\w+)\}\}/g, (_, k: string) => { const v = values[k] ?? null; if (!v) ok = false; return v ?? ""; });
   return ok ? out.replace(/\s+/g, " ").trim() : null;
@@ -98,7 +103,7 @@ const roundAsk = (ids: string[]): string | undefined => {
 function knownOf(s: Stored): string[] {
   const h = s.household;
   return [
-    ...h.tree.filter((n) => n.kind !== "household" || n.about.length).map((n) => `${n.name}${n.about.length ? `: ${n.about.join("; ")}` : ""}`),
+    ...h.tree.filter((n) => n.kind !== "household" || n.needs.length).map((n) => `${n.name}${n.needs.length ? `: ${n.needs.map((x) => x.text).join("; ")}` : ""}`),
     ...h.routine.meals.filter((m) => m.usual).map((m) => `${m.name}: ${m.usual}`),
     ...h.routine.cooks.map((c) => `${c.cook} cooks ${c.meals.join(", ")} (${c.days}${c.at ? `, ${c.at}` : ""})`),
   ];
@@ -126,8 +131,10 @@ export function setupStatus(i: StatusInput): SetupStatus {
 
   if (!firstDay) {
     if (open) {
-      const gaps = open.map((q) => ({ id: q.id, ask: askOf(q, i), topic: "now" }));
-      const ask = roundAsk(open.map((q) => q.id));
+      // A question answered in part asks only its missing piece, as the read worded it.
+      const recall = setup.recall ?? {};
+      const gaps = open.map((q) => ({ id: q.id, ask: recall[q.id] ?? askOf(q, i), topic: "now" }));
+      const ask = open.some((q) => recall[q.id]) ? undefined : roundAsk(open.map((q) => q.id));
       return { ...base, stage: "asking", gaps, step: { do: "ask", ids: open.map((q) => q.id), ...(ask ? { ask } : {}) } };
     }
     const mine = setup.questions.filter((q) => !q.closed).slice(0, CONFIRM_MAX).map((q) => ({ text: q.text }));

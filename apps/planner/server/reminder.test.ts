@@ -11,7 +11,6 @@ const MON = "2026-11-23", TUE = "2026-11-24";
 const EVENING_SAMPLE = `Tomorrow:
 Breakfast: poha
 Lunch: rajma chawal, bhindi
-Tonight: soak the rajma chawal for lunch tomorrow.
 Do you have rajma and bhindi?
 
 I've added curd and bread to your cart.
@@ -127,7 +126,7 @@ describe("the reminder", () => {
     k.clock(23, 19);
     const evening = await k.reminder("evening");
     expect(evening.added).toEqual([]);
-    expect(evening.text.split("\n").slice(0, 7)).toEqual(["Tomorrow:", "Breakfast: poha", "Lunch: rajma chawal, bhindi", "Tonight: soak the rajma chawal for lunch tomorrow.", "Do you have rajma and bhindi?", "", "Your cart: curd and bread."]);
+    expect(evening.text.split("\n").slice(0, 6)).toEqual(["Tomorrow:", "Breakfast: poha", "Lunch: rajma chawal, bhindi", "Do you have rajma and bhindi?", "", "Your cart: curd and bread."]);
   });
 
   it("monthly and everyday items are never asked as ingredients; subscribed items never anywhere", async () => {
@@ -137,7 +136,7 @@ describe("the reminder", () => {
     await k.op("import_order_history", { app: "zepto", orders: ["2026-11-01", "2026-11-05", "2026-11-09"].map((date) => ({ date, items: [{ item: "paneer", group: "few_days", pack: "200 g" }] })) });
     expect(item(k, "paneer")).toMatchObject({ confident: 1, run_out: "2026-11-13" });
     await k.op("set_subscription", { item: "paneer", source: "the dairy", active: true });
-    await k.op("set_regular", { item: "milk", amount: 1, unit: "l", every: "day" });
+    await k.op("set_item", { item: "milk", group: "daily", usual_amount: 1, unit: "l", every_days: 1 });
     await k.op("set_subscription", { item: "milk", source: "Country Delight", active: true });
     // Bhindi is already on the cart: not asked either.
     await k.op("set_cart_line", { item: "bhindi", qty: 1 });
@@ -277,7 +276,6 @@ describe("the reminder", () => {
     expect(item(k, "atta").asks_unanswered).toBe(0);
     expect(r.text).toBe([
       "Tomorrow:", "Breakfast: poha", "Lunch: rajma chawal, bhindi",
-      "Tonight: soak the rajma chawal for lunch tomorrow.",
       "Do you have rajma and bhindi?",
       "",
       "I've ordered curd, bread, atta and toor dal on Zepto."].join("\n"));
@@ -441,13 +439,15 @@ describe("the reminder", () => {
     expect(stockBlock(five.slice(0, 2), "s")).toMatchObject({ type: "Questions", children: [{ props: { tab: "Atta" } }, { props: { tab: "Toor dal" } }] });
   });
 
-  it("the evening names what tomorrow's dishes need tonight; the afternoon never does (design C6)", async () => {
+  it("notes are never reminders: no night-before step, no meal, dish or plate note in a reminder (owner, v5-6)", async () => {
     const k = await start({ lunch: [{ name: "Rajma", ingredients: [{ item: "rajma", amount: 250, unit: "g" }] }] });
-    const r = await k.reminder("evening");
-    expect(r.prep).toEqual([{ dish: "Rajma", meal: "lunch", prep: "soak_overnight" }]);
-    expect(r.text.split("\n").slice(0, 5)).toEqual(["Tomorrow:", "Breakfast: poha", "Lunch: Rajma", "Tonight: soak the rajma for lunch tomorrow.", "Do you have rajma?"]);
-    k.clock(24, 15);
-    expect((await k.reminder("afternoon")).prep).toEqual([]);
+    k.kit.sqlite.run(`UPDATE slot_days SET note = 'soak the rajma tonight', plates = '[{"who":"evani","dishes":["Rajma"],"note":"less spicy"}]' WHERE slot = 'Lunch'`);
+    k.kit.sqlite.run(`UPDATE slot_dishes SET note = 'soak overnight'`);
+    for (const which of ["evening", "afternoon"] as const) {
+      const r = await k.reminder(which);
+      expect(r.text).not.toMatch(/soak|less spicy|Tonight: (?!.*Anything)/i);
+      expect("prep" in r).toBe(false);
+    }
   });
 
   it("nothing to say is empty", async () => {

@@ -1,13 +1,22 @@
-# Meal Planner: the agent's guide
+# Meal Planner
+
+The Meal Planner has its own agent: it reads what the family says, keeps their household, plans and checks the meals. You
+only relay. Its three meal tools:
+- `planner_tell { lines: [{ id, text, who }], butler? }`: **every food or plan message from the family goes to tell**, word
+  for word: a diet, a visit, a swap, "too much work", how a dish went, the answer to a reminder's question, how many new
+  dishes a week, "skip that question". Several messages in a row go in one call. Send its `message` first, word for word;
+  ask its `confirm`; follow its `focus` during setup.
+- `planner_status`: where the setup is and what to ask next (skill `planner-setup`).
+- `planner_plan { from?, days? }` or `{ week_start }`: plan some days or a week, when the family asks or the focus says.
 
 The app keeps the family's household (who eats at home, their food and rules, in their own words), the week's plan, the items they buy, one cart per shopping app and the saved recipes. You do the thinking (what to cook, how much, which product); the app keeps the results and runs the clock. Keep none of it in memory or chat: read the app, change it through an operation, then say what it now says.
 
 - **An operation:** `POST /api/apps/<this app>/ops/<name>` with its input as the JSON body (the api tool). A `planner_X` tool is operation X: when the tool is not there, `POST /api/apps/planner/ops/X` does the same.
 - **Reading:** the family: `GET /a/<this app>/api/family`; a week: `GET /a/<this app>/api/weeks/<its Monday>`. Rows:
   `GET /a/<this app>/api/_data/<table>` (`?col=value` filters): house, slot_days, slot_dishes, dish_ingredients, library,
-  items, item_events, orders, order_lines, products, saved_recipes. Never write one: never write the planner's tables directly; what the family says about food goes to `update` or `feedback`, and the app changes the plan itself.
+  items, item_events, orders, order_lines, products, saved_recipes. Never write one: never write the planner's tables directly; what the family says about food goes to `tell`, and the app changes the plan itself.
 - **A refusal** says in plain words what to fix (`error`): fix the call and send it again. 404: no such row. 409: the
-  row is in a state the call does not fit. Use only the operations and fields listed at the end of this guide. Dates YYYY-MM-DD, times HH:MM (24-hour), weekdays Mon to Sun; a week is its Monday.
+  row is in a state the call does not fit. Dates YYYY-MM-DD, times HH:MM (24-hour), weekdays Mon to Sun; a week is its Monday.
 - **Words to the family are plain:** "what you buy every day", "your cart", "running low", never an operation's or a field's
   name. Say "you"; the cook is "the cook" or their name. The app writes some messages itself (a plan's `message`,
   a reminder's `text`, an order's `message`): send those word for word, only to the people in `send_to`, never visitors.
@@ -24,28 +33,15 @@ turned on): the reminder then lists the carts in `ordered`, and you order those.
 
 ## The first conversation
 
-Never structure the family's words yourself and never fill anything from a guess: pass their words on and let the app read
-them. No plan or reminder runs until the app has the family. Do not ask what is at home: the app works that out.
-
-- **The Butler's setup** (skill `planner-setup`): pass the family's words with `update { chat }` (the setup chat since your
-  last update, with message ids; `updates` for what you know from memory or the household facts), ask only the `gaps` and
-  `confirm` it answers; nothing to save, or skipped: `set_answered { ids, skipped? }`; `status { person }` says where setup is;
-  `plan` makes the first plan (an action: call it, never ask first; never say the plan is made or setup is done until it
-  answered; if it fails, tell them the plan is coming shortly); what they say about it goes to `feedback { words }`.
-- **The whole setup at once:** `apply_setup { transcript }` (the questions and replies as `Q:` / `A:` lines, or the setup
-  chat as `Butler:` / `<name>:` lines, word for word, in order) reads it all in one call; its `said` is for you, never read back.
-- **After setup**, whenever food comes up in any chat (a new diet, a dislike, a visit with its dates, a fast, a school box
-  rule, "we made khichdi instead"), send it to `update` in their words: the app saves it and re-plans only the meals it
-  changes, then checks the whole plan again. Send its `message` word for word, and ask its `confirm` first.
+Never structure the family's words yourself and never fill anything from a guess: pass their words on with `tell` and let
+the app read them. No plan or reminder runs until the app has the family. Do not ask what is at home: the app works that out.
 
 | The family tells you | Send it with |
 |---|---|
-| Anything about their food, people, cook, visits, fasts, rules or meals | `update`, in their words |
-| What they think of the plan: a swap, a wish, "too much work on Friday" | `feedback { words, who }` |
+| Anything about their food, people, cook, visits, fasts, rules, meals or the plan | `tell`, in their words |
 | The shopping apps: the main one, the one to try when something is not on it, the ones they have signed in to | `set_shopping_apps { main, fallback, connected }`: `zepto`, `swiggy-instamart`, `zomato-blinkit` (Blinkit), `bigbasket` or `amazon`; `fallback` is `null` for none. `connected` is only the apps signed in to in Flock, `[]` when none yet (main and fallback are not added to it): send it again after each sign-in. Naming an app only saves it: connecting is offered once, and starts at once on that yes, in the chat you are in |
 | How often something is bought, only when they say it or there are no orders to learn it from ("milk every day, 1 litre") | `set_item { item, group, usual_amount, unit, every_days }` (see Items and their cycles) |
 | An item delivered outside the apps (a milkman, Country Delight) | `set_subscription { item, source, active: true }`: a subscription is a pantry item's setting (the family can turn it on or off on the item's page too); it stays in the Pantry as a subscription and is left out of every cart and every question |
-| How many new dishes a week they want | `set_setting { new_dishes_per_week }` |
 
 ## Reading order history
 
@@ -68,8 +64,8 @@ so nothing is bought for it. Every dish is a specific dish, never a category.
 
 - **The weekly run:** the app plans the week itself on Sunday and wakes you only to send the family its `message` word for
   word: plan nothing then.
-- **A week planned, or planned again, on request** ("plan next week", "redo the week"): `make_plan { week_start }`, or
-  `make_plan { from, days }` for some days ("next 3 days"). It answers `message` to send word for word as its `instructions`
+- **A week planned, or planned again, on request** ("plan next week", "redo the week"): `plan { week_start }`, or
+  `plan { from, days }` for some days ("next 3 days"). It answers `message` to send word for word as its `instructions`
   say, or `say` when it could not plan (send that).
 - **The app checks its own plans** against everything the family said (their needs, rules, the cook's time, variety) and
   fixes what fails before it answers. When something only the family can settle is left, the message ends with one question.
@@ -83,7 +79,7 @@ so nothing is bought for it. Every dish is a specific dish, never a category.
 ## Items and their cycles
 
 Every item has one cycle for the house: how much is bought and how often ("500 ml every day", "30 pc about once a week"), worked out from everyone's purchases and shown on the Pantry page. A `daily` item goes on the cart by itself when it is due; the others are asked about.
-Only when the family says it, or there are no orders: `set_item { item, group, usual_amount, unit, every_days }` ("milk every day, 1 litre": `usual_amount: 1, unit: "l", every_days: 1`; once a week is 7); `set_regular` is its older name. A holiday: `snooze_days`. Never by itself or asked: `dont_ask: true`. `remember_product { item, app, product_id, name_on_app, pack_amount,
+Only when the family says it, or there are no orders: `set_item { item, group, usual_amount, unit, every_days }` ("milk every day, 1 litre": `usual_amount: 1, unit: "l", every_days: 1`; once a week is 7). A holiday: `snooze_days`. Never by itself or asked: `dont_ask: true`. `remember_product { item, app, product_id, name_on_app, pack_amount,
 pack_unit }` keeps the product an item is bought as: `item` is the family's word ("milk"), never the name on the app.
 
 ## A reminder
@@ -101,12 +97,8 @@ The wake gives `which`, `date`, `connected` and `since`. In this order:
 
 - **To "still in stock?":** `answer_running_low { answers: [{ item, answer: "low" | "in_stock", days? }] }`. The options are the app's `STOCK_OPTIONS`: "Low, add it" is `low`; "Fine for 3 days" is `in_stock` with `days: 3`; "Fine for a week" is 7;
   "Fine for 2 weeks" is 14; "Fine, not sure how long" is `in_stock` without `days`. A numbered reply ("1 low, 2 fine for 2 weeks") numbers the items in the order asked: one call with every answer.
-- **To "Yesterday's plan had <dish>..."** (the afternoon reminder's only question about cooking, for a dish new to them):
-  `record_feedback { date, slot, dish, made, liked, again }` per dish, from the reminder's `feedback`. No reply: no call.
-- **To a new dish's "OK to make it, or swap?"** (the evening's `new_dishes`): a swap or a no goes to `feedback { words }`;
-  an OK needs no call.
-- **How a dish went, said by them:** `rate_dishes { ratings: [{ dish, rating: "good" | "okay" | "didnt_work", note, said_by, again? }] }`.
-  The next plans read how it went. Never ask whether the plan was cooked: a plan is a suggestion.
+- **To "Yesterday's plan had <dish>..."**, a new dish's "OK to make it, or swap?", or how a dish went, said any time:
+  `tell`, in their words. No reply: no call. Never ask whether the plan was cooked: a plan is a suggestion.
 - **"Add dal":** `set_cart_line { item, qty }`. **"Got atta at the kirana":** `record_bought_outside`. **"Don't ask about
   ghee", "rajma follows the plan":** `set_item`.
 - **A yes to a cart,** or "Order my <App> cart" (the Order button on the Shopping page): the yes to that app's cart.
@@ -140,4 +132,4 @@ take the name and ingredients from the link's title and caption (none when it li
 ask the family what to call it and save again with `name`. A link shared twice is saved once. When it is for a dish, it is that dish's video too.
 **A dish's video is its own,** kept by its name: `set_dish_video { dish, url, title, thumbnail }` once (a dish of the
 family's, or one planned before), and every week the dish is planned shows it (the Week page, the cook's message). "Find a video for rajma": search yourself (YouTube), pick one and
-attach it; a link only, never a file. `get_dish { dish }` reads a dish's video and how it went last time.
+attach it; a link only, never a file.

@@ -1,22 +1,27 @@
 // The one cycle, behind every write of meaning: a message from the family (update, feedback, setup) is read into the household
 // model, and when meals are planned the plan is checked against it and fixed; a range is planned the same way. Each run returns
 // its trace (the steps it took), so tests can hold the single pipeline.
-import { SLOTS } from "../db/constants";
 import { addDays, mondayOf } from "../dates";
 import type { Ask } from "./ask";
-import { datesFrom } from "./calendar";
 import { mealLine } from "./context";
 import { applyChanges, changesAnything } from "./edits";
 import { ASSISTANT, type ChatLine, type HouseholdStore, type Stored } from "./householdStore";
 import { planLoop, type LoopResult } from "./loop";
 import type { Target } from "./plan";
 import type { PlanStore, StoredMeal } from "./planStore";
-import { readStep, type OpenSetupQuestion, type Touch } from "./read";
-import { daysText, messageText, rangeTitle } from "./render";
+import { slotDays, slotsOf } from "./slots";
+import { SPECIAL_ID } from "../setupQuestions";
+import { readStep, type DishRating, type OpenSetupQuestion, type Touch } from "./read";
+import { daysText, inDayOrder, messageText, rangeTitle } from "./render";
 import { replyStep } from "./reply";
-import { anyFails, failing, type Scorer } from "./score";
+import { anyFails, failing } from "./score";
 import { mealKey, type PlannedMeal } from "./types";
 
+/** A line's words as lines are compared for repeats. */
+const textKey = (l: ChatLine): string => `t:${l.text.toLowerCase().replace(/\s+/g, " ").trim()}`;
+
+/** What the family is told when a plan could not be made: never that it is planned. */
+export const PLAN_LATER = "Your plan is taking a bit longer. I'll send it shortly.";
 /** How far back the planner sees what was eaten. */
 export const HISTORY_DAYS = 14;
 /** How far ahead a message's read sees the planned meals. */
@@ -28,21 +33,24 @@ export type CycleDeps = {
   households: HouseholdStore;
   plans: PlanStore;
   ask: Ask;
-  /** How plans are scored (score.ts llmScorer, decide.ts decisionScorer). */
-  score: Scorer;
   today: () => string;
   /** The Week page link for the week of this Monday. */
   link: (weekStart: string) => string;
   newDishesPerWeek: () => number;
   /** What the family said before about these dishes ("last time: too oily"). */
   dishNotes: () => string[];
+  /** How dishes went, as the family said it: kept in the dish book. */
+  rateDishes: (ratings: DishRating[], today: string, by: string) => void;
+  /** The new-dishes-a-week setting, when the family says it. */
+  setNewDishesPerWeek: (n: number) => void;
   /** The setup questions still open, for the read to close. */
   openQuestions: (s: Stored) => OpenSetupQuestion[];
   log: (line: string) => void;
 };
 
 export type MessageResult = {
-  ok: true; saved: string[]; question: string | null; changed: string[]; meals: { date: string; slot: string }[]; message: string | null; trace: string[];
+  ok: true; saved: string[]; question: string | null; changed: string[]; meals: { date: string; slot: string }[]; message: string | null;
+  /** The family's lines this call read (their ids, else their words). */ applied: string[]; trace: string[];
 } | { ok: false; notRead: true; trace: string[] };
 
 export type RangeResult = { ok: true; from: string; to: string; message: string; trace: string[] } | { ok: false; code: string; say: string; trace: string[] };
@@ -51,35 +59,56 @@ const asPlanned = (m: StoredMeal): PlannedMeal => ({ date: m.date, meal: m.meal,
 const lockedOf = (meals: StoredMeal[], today: string): Set<string> => new Set(meals.filter((m) => m.edited || m.date < today).map(mealKey));
 
 export function cycle(d: CycleDeps) {
-  const history = (today: string) => d.plans.list(addDays(today, -HISTORY_DAYS), addDays(today, -1)).map(asPlanned);
+  /** What was eaten (or is planned) in the days before `start`. */
+  const history = (start: string) => d.plans.list(addDays(start, -HISTORY_DAYS), addDays(start, -1)).map(asPlanned);
+  const inOrder = (stored: Stored, meals: StoredMeal[]): PlannedMeal[] => inDayOrder(meals.map(asPlanned), slotsOf(stored.household.routine.meals).map((m) => m.name));
+  /** Every planned meal from `from` on, in day and slot order: the whole plan the family is shown after a change. */
+  const planAhead = (stored: Stored, from: string): PlannedMeal[] => inOrder(stored, d.plans.list(from, addDays(from, AHEAD_DAYS - 1)));
 
-  /** Loop, save what changed, and write the reply's words: always for a new plan; for a message only when a meal changed or
-   *  something still fails. */
-  async function planAndReply(o: { stored: Stored; range: StoredMeal[]; targets: Target[]; asked: string[]; readQuestion: string | null; trace: string[]; newPlan: boolean }) {
+  /** What the reply works from: the family's words, what the read understood of them, and its questions. */
+  type Talk = { asked: string[]; understood: string[]; planQuestion: string | null; readQuestion: string | null };
+  /** The reply's words, from what was understood and what was actually saved, with the whole plan they are shown. */
+  async function replyWords(stored: Stored, talk: Talk, changed: PlannedMeal[], shown: PlannedMeal[], unresolved: string[], trace: string[]) {
+    trace.push("reply");
+    const tree = stored.household.tree;
+    const r = await replyStep(d.ask, { ...talk, changed: daysText(changed, tree), plan: daysText(shown, tree), unresolved });
+    return r.ok ? r.json : { message: "", question: talk.readQuestion };
+  }
+
+  /** Loop, save what changed, and write the reply's words: always for a new plan; for a message only when a meal changed,
+   *  something still fails or they asked about the plan. `shown`: the plan the family sees, read after saving. */
+  async function planAndReply(o: { stored: Stored; range: StoredMeal[]; start: string; targets: Target[]; talk: Talk; trace: string[]; newPlan: boolean; shown: () => PlannedMeal[] }) {
     const today = d.today();
-    const loop: LoopResult = await planLoop(d.ask, d.score, { household: o.stored.household, today, range: o.range.map(asPlanned), targets: o.targets,
-      locked: lockedOf(o.range, today), history: history(today), dishNotes: d.dishNotes(), newDishesPerWeek: d.newDishesPerWeek() }, d.log);
+    const loop: LoopResult = await planLoop(d.ask, { household: o.stored.household, today, range: o.range.map(asPlanned), targets: o.targets,
+      locked: lockedOf(o.range, today), history: history(o.start), dishNotes: d.dishNotes(), newDishesPerWeek: d.newDishesPerWeek() }, d.log);
     o.trace.push(...loop.trace);
     if (!loop.ok) return loop;
+    const order = slotsOf(o.stored.household.routine.meals).map((m) => m.name);
+    loop.changed = inDayOrder(loop.changed, order);
+    loop.plan = inDayOrder(loop.plan, order);
     d.plans.save(loop.changed, "app", new Set(loop.newToFamily));
+    d.plans.saveScores(loop.scores.meals);
+    const shown = o.shown();
     const fails = anyFails(loop.scores);
-    if (!o.newPlan && !loop.changed.length && !fails) return { ...loop, words: { message: "", question: o.readQuestion } };
-    const unresolved = [...failing(loop.scores).values()].flat().concat(loop.scores.requirements.filter((r) => !r.met && !r.meals.length).map((r) => r.why));
-    o.trace.push("reply");
-    const words = await replyStep(d.ask, { asked: o.asked, shown: daysText(loop.changed, o.stored.household.tree), unresolved: fails ? unresolved : [], readQuestion: o.readQuestion });
-    return { ...loop, words: words.ok ? words.json : { message: "", question: o.readQuestion } };
+    if (!o.newPlan && !loop.changed.length && !fails && !o.talk.planQuestion) return { ...loop, shown, words: { message: "", question: o.talk.readQuestion } };
+    const unresolved = [...failing(loop.scores).values()].flat().concat(loop.scores.needs.filter((r) => !r.met && !r.meals.length).map((r) => r.why));
+    const words = await replyWords(o.stored, o.talk, loop.changed, shown, fails ? unresolved : [], o.trace);
+    return { ...loop, shown, words };
   }
 
   /** A message from the family: read it, save it, and fix the plan where it now fails. `feedback`: said about the plan. */
   async function message(lines: ChatLine[], opts: { by: string }): Promise<MessageResult> {
     const trace: string[] = [];
     const stored = d.households.load();
-    const fresh = lines.filter((l) => !l.id || !stored.setup.read.includes(l.id));
-    const none = { ok: true as const, saved: [], question: null, changed: [], meals: [], message: null, trace };
+    // A line already read, by its id or its very words, is never read again (a repeated call changes nothing).
+    const seen = new Set(stored.setup.read);
+    const fresh = lines.filter((l, n) => !(l.id && seen.has(l.id)) && !seen.has(textKey(l)) && lines.findIndex((x) => textKey(x) === textKey(l)) === n);
+    const readKeys = [...stored.setup.read, ...fresh.flatMap((l) => [...(l.id ? [l.id] : []), textKey(l)])].slice(-1000);
+    const none = { ok: true as const, saved: [], question: null, changed: [], meals: [], message: null, applied: [], trace };
     if (!fresh.length) return none;
     if (!fresh.some((l) => l.who !== ASSISTANT)) {
       // Only the Butler's own lines: kept as context for the next read, nothing to read.
-      d.households.save({ ...stored, setup: { ...stored.setup, read: [...stored.setup.read, ...fresh.flatMap((l) => (l.id ? [l.id] : []))].slice(-1000),
+      d.households.save({ ...stored, setup: { ...stored.setup, read: readKeys,
         chat: [...stored.setup.chat, ...fresh].slice(-CHAT_KEPT) } }, opts.by);
       return none;
     }
@@ -94,28 +123,46 @@ export function cycle(d: CycleDeps) {
       household: applyChanges(stored.household, r.changes, today),
       setup: {
         ...stored.setup,
-        answered: [...new Set([...stored.setup.answered, ...r.answered, ...(stored.setup.handedOut ?? [])])],
+        // "Anything special?" is closed only by a reply after it was asked, never by a read that thinks
+        // the lines covered it: the first plan never goes before it is asked.
+        answered: [...new Set([...stored.setup.answered, ...r.answered.filter((id) => id !== SPECIAL_ID), ...(stored.setup.handedOut ?? [])])],
         handedOut: [],
+        skipped: [...new Set([...stored.setup.skipped, ...r.skipped.filter((id) => id !== SPECIAL_ID)])],
+        recall: { ...stored.setup.recall, ...Object.fromEntries(r.partly.filter((p) => !r.answered.includes(p.id)).map((p) => [p.id, p.ask])) },
         questions: [...stored.setup.questions.map((q) => (q.closed ? q : { ...q, closed: now })), ...(r.question ? [{ text: r.question, at: now }] : [])],
-        read: [...stored.setup.read, ...fresh.flatMap((l) => (l.id ? [l.id] : []))].slice(-1000),
+        read: readKeys,
         chat: [...stored.setup.chat, ...fresh].slice(-CHAT_KEPT),
         feedbackAt: ahead.length ? now : stored.setup.feedbackAt ?? null,
       },
     };
     d.households.save(next, opts.by);
-    d.log(`read: ${JSON.stringify({ saved: r.saved, touches: r.touches, answered: r.answered, question: r.question })}`);
-    const base = { ok: true as const, saved: r.saved, question: r.question, changed: [] as string[], meals: [] as { date: string; slot: string }[], message: null as string | null, trace };
-    if (!ahead.length || (!r.touches.length && !changesAnything(r.changes))) return base;
+    if (r.ratings.length) d.rateDishes(r.ratings, today, opts.by);
+    if (r.newDishesPerWeek !== null) d.setNewDishesPerWeek(r.newDishesPerWeek);
+    d.log(`read: ${JSON.stringify({ saved: r.saved, touches: r.touches, answered: r.answered, partly: r.partly, question: r.question, planQuestion: r.planQuestion })}`);
+    d.log(`read changes: ${JSON.stringify(r.changes).slice(0, 6000)}`);
+    const applied = fresh.filter((l) => l.who !== ASSISTANT).map((l) => l.id ?? l.text);
+    const base = { ok: true as const, saved: r.saved, question: r.question, changed: [] as string[], meals: [] as { date: string; slot: string }[], message: null as string | null, applied, trace };
+    const toPlan = r.touches.length > 0 || changesAnything(r.changes);
+    if (!ahead.length || (!toPlan && !r.planQuestion)) return base;
 
+    const talk: Talk = { asked: fresh.map((l) => `${l.who}: ${l.text}`), understood: r.saved, planQuestion: r.planQuestion, readQuestion: r.question };
+    const tree = next.household.tree;
+    const text = (title: string, meals: PlannedMeal[], words: { message: string; question: string | null }) =>
+      messageText({ title, meals, tree, words: words.message, question: words.question, link: d.link(mondayOf(today)) }).replace(/^\n+/, "");
+    if (!toPlan) {
+      // Only a question about the plan: answered from the whole plan, which is shown with the answer.
+      const shown = planAhead(next, today);
+      const words = await replyWords(next, talk, [], shown, [], trace);
+      return { ...base, question: words.question, message: text("", shown, words) };
+    }
     const locked = lockedOf(ahead, today);
     const inRange = (t: Touch) => ahead.some((m) => mealKey(m) === mealKey(t)) && !locked.has(mealKey(t));
     const targets: Target[] = r.touches.filter(inRange).map((t) => ({ date: t.date, meal: t.meal, want: t.want }));
-    const done = await planAndReply({ stored: next, range: ahead, targets, asked: fresh.map((l) => `${l.who}: ${l.text}`), readQuestion: r.question, trace, newPlan: false });
+    const done = await planAndReply({ stored: next, range: ahead, start: today, targets, talk, trace, newPlan: false, shown: () => planAhead(next, today) });
     if (!done.ok) { d.log(`plan after a message failed: ${done.code}`); return base; }
-    const tree = next.household.tree;
-    const message = done.changed.length || done.words.question
-      ? messageText({ title: done.changed.length ? "Updated the plan:" : "", meals: done.changed, tree, words: done.words.message, question: done.words.question, link: d.link(mondayOf(today)) }).replace(/^\n+/, "")
-      : null;
+    // After any change (or a question about the plan) the whole plan is shown, as the first plan was; the words say what changed.
+    const whole = done.changed.length > 0 || !!r.planQuestion;
+    const message = whole || done.words.question ? text(done.changed.length ? "Updated the plan:" : "", whole ? done.shown : [], done.words) : null;
     return { ...base, question: done.words.question, changed: done.changed.map(mealLine), meals: done.changed.map((m) => ({ date: m.date, slot: m.meal })), message };
   }
 
@@ -127,16 +174,29 @@ export function cycle(d: CycleDeps) {
     const range = d.plans.list(from, to);
     const today = d.today();
     const locked = lockedOf(range, today);
-    const meals = stored.household.routine.meals.length ? stored.household.routine.meals.map((m) => m.name) : [...SLOTS];
-    const targets: Target[] = datesFrom(from, days).flatMap((date) => meals.map((meal) => ({ date, meal }))).filter((t) => !locked.has(mealKey(t)));
-    const done = await planAndReply({ stored, range, targets, asked: [], readQuestion: null, trace, newPlan: true });
-    if (!done.ok) return { ok: false, code: done.code, say: "I couldn't plan the meals just now. I'll try again shortly.", trace };
+    // The slot-days of the range: the ones the family eats out, orders in or skips are saved as that; the rest are planned.
+    const all = slotDays(stored.household.routine.meals, from, days).filter((t) => !locked.has(mealKey(t)));
+    const off = all.filter((t) => t.off).map((t): PlannedMeal => ({ date: t.date, meal: t.meal, status: t.off!, dishes: [], plates: [] }));
+    if (off.length) d.plans.save(off, "app");
+    const targets: Target[] = all.filter((t) => !t.off).map(({ date, meal }) => ({ date, meal }));
+    const talk: Talk = { asked: [], understood: [], planQuestion: null, readQuestion: null };
+    const done = await planAndReply({ stored, range: off.length ? d.plans.list(from, to) : range, start: from, targets, talk, trace, newPlan: true,
+      shown: () => inOrder(stored, d.plans.list(from, to)) });
+    // The message is built only from what was saved: with no meal saved there is no plan to claim.
+    const shown = done.ok ? done.shown : [];
+    if (!done.ok || !shown.length) return { ok: false, code: done.ok ? "empty_plan" : done.code, say: PLAN_LATER, trace };
     if (!stored.setup.firstPlan) d.households.save({ ...stored, setup: { ...stored.setup, firstPlan: { from, to } } }, "app");
-    const shown = done.plan.filter((m) => m.date >= from && m.date <= to);
     const message = messageText({ title: rangeTitle(from, to), meals: shown, tree: stored.household.tree, words: done.words.message, question: done.words.question, link: d.link(mondayOf(from)) });
     return { ok: true, from, to, message, trace };
   }
 
-  return { message, planRange };
+  // One change at a time for the household: a call that comes while another runs waits for it, then works on its result.
+  let running: Promise<unknown> = Promise.resolve();
+  const inTurn = <A extends unknown[], R>(f: (...a: A) => Promise<R>) => (...a: A): Promise<R> => {
+    const next = running.then(() => f(...a));
+    running = next.catch(() => undefined);
+    return next;
+  };
+  return { message: inTurn(message), planRange: inTurn(planRange) };
 }
 export type Cycle = ReturnType<typeof cycle>;

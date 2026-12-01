@@ -8,7 +8,7 @@ import { QUESTIONS } from "../server/setupQuestions";
 import { replay } from "./replay-v5";
 
 /** The meals a plan call was asked for, from its prompt. */
-const asked = (req: ModelRequest) => [...req.user.matchAll(/^- (\d{4}-\d{2}-\d{2}) (\w+)$/gm)].map((m) => ({ date: m[1], meal: m[2] }));
+const asked = (req: ModelRequest) => [...req.user.matchAll(/^- (\d{4}-\d{2}-\d{2})\|(.+)$/gm)].map((m) => ({ date: m[1], meal: m[2] }));
 
 describe("replay-v5", () => {
   it("replays a conversation and reports a category saved as a dish", async () => {
@@ -16,7 +16,7 @@ describe("replay-v5", () => {
     const fake = fakeModel({
       read: [{ answered: QUESTIONS.map((q) => q.id), touches: [], saved: ["noted"] }],
       plan: [plan], revise: [plan],
-      score: [{ meals: [], sessions: [], variety: { score: 8, ok: true, why: "", meals: [] }, requirements: [] }],
+      score: [{ meals: [], sessions: [], variety: { score: 8, ok: true, why: "", meals: [] }, needs: [] }],
       reply: [{ message: "Here's a start.", question: "" }],
     });
     const rows: CallRow[] = [];
@@ -24,7 +24,7 @@ describe("replay-v5", () => {
     const report = await replay("shiva-exp25", { model, rows, now: new Date("2026-12-01T10:00:00"), label: "fake" });
     expect(report).toContain("# shiva-exp25 on fake");
     expect(report).toContain("plan (");
-    expect(report).toContain("feedback (");
+    expect(report).toContain("tell (");
     expect(report).toMatch(/Categories saved as dishes: 2026-12-02 Breakfast: Dal/);
     expect(report).toContain("Internal words in messages: none");
   });

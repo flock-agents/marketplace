@@ -7,7 +7,18 @@
 - Every dish is a real dish, like "Moong dal" or "Bhindi sabzi", never just "Dal" or "Sabzi".
 - When you tell me what to change, I fix those meals, and any other meal that now goes against what you said.
 - Dates you mention, like "next Friday", are worked out from the calendar.
-- To change your family's details, tell me in chat.
+- No more Family page: tell me in chat about your family, and the plan shows the result.
+- Each person's food is planned and checked for them: a meal only for who is actually there, and a little something made just for one person when it suits them.
+- Your own meals of the day, like a Sunday brunch or a festival dinner, and the days you order in, are planned as you have them.
+- What you tell me about your home is kept, every bit of it: your cook's times, who takes a tiffin, who eats out, and what each person needs.
+- I always ask whether anyone eats differently before your first plan.
+- Send your changes in one message or several in a row: I take them together.
+- After any change you get the whole plan again, day by day, so nothing looks missing.
+- Ask about the plan ("where did Friday go?") and I answer from it, with the whole plan.
+- Notes only when someone's plate is different that day, never "less oil" on every meal.
+- Repeats like the same sabzi or dal too often, or carrot two days running, are caught and changed.
+- A small change stays small: only the meals you named, and any meal that goes against what you just said.
+- Something you already told me during setup is never asked again; I only ask what's missing.
 
 ## 4.6.2-exp.11
 
@@ -87,6 +98,13 @@
 - When a visit's start could be either of two days ("next Friday"), I ask once which one.
 - A change you ask for one meal changes only that meal. If other days would change too, I ask first.
 - A note you said needs no planning is no longer shown on every meal.
+
+## 4.6.3
+
+- The setup starts with "Who does the cooking at home: you, someone in the family, or a cook?", now that the sign-up page
+  no longer asks about help at home. A cook you name is saved as your cook, so her meals, times and days off are asked next;
+  "I do" or someone in the family is not asked about again. A home whose sign-up already named a cook skips it.
+- No question about what your home eats: the past week's dishes and "does anyone eat differently" cover it.
 
 ## 4.6.2
 

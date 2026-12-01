@@ -21,6 +21,7 @@
 import { describe, it, expect } from "bun:test";
 import { readFileSync } from "fs";
 import { join } from "path";
+import { rateDishes } from "./dishBook";
 import { boot } from "./testkit";
 import { reminder as routineReminder } from "./routines/reminders";
 import { routineEnv } from "./routines/ctx";
@@ -171,7 +172,7 @@ describe("a week of shopping", () => {
       // Wednesday afternoon: Kabir loved yesterday's besan cheela; she orders the cart.
       [`${WED}:afternoon`]: async () => {
         k.clock(WED, 16);
-        await k.op("record_feedback", { date: TUE, slot: "Kabir's tiffin", dish: "Besan cheela", made: true, liked: true, again: true });
+        rateDishes(k.kit.db, k.kit.emitChange, [{ dish: "Besan cheela", date: TUE, rating: "good", note: null, again: true }], WED, "test", () => {});
         await order(WED, 16);
       },
       // Wednesday night: Thursday's dinner becomes chapati and palak paneer on the Week page (the dishes typed, with what they need).

@@ -5,14 +5,21 @@ import { emptyHousehold } from "./householdStore";
 const TODAY = "2026-12-01";
 
 describe("applyChanges", () => {
-  it("adds a node with an id from its name, stamps the day on its words, and keeps hard rules hard", () => {
+  it("adds a node with the model's id, stamps the day on its words, and puts its needs on it, hard kept hard", () => {
     const h = applyChanges(emptyHousehold(), {
-      tree: { upsert: [{ kind: "group", name: "Parents", about: ["vegetarian"], presence: { usuallyHome: false }, said: [{ quote: "parents are veg", by: "Yogesh" }] }] },
-      requirements: { upsert: [{ text: "no eggs while parents stay", hard: true, from: "2026-12-11", to: "2026-12-20", said: { quote: "no egg stuff", by: "Yogesh" } }] },
+      tree: { upsert: [{ id: "parents", kind: "group", name: "Parents", presence: { usuallyHome: false }, said: [{ quote: "parents are veg", by: "Yogesh" }] }] },
+      needs: { upsert: [{ node: "parents", text: "no egg dishes for anyone while they are here", everyone: true, hard: true, from: "2026-12-11", to: "2026-12-20", said: { quote: "no egg stuff", by: "Yogesh" } }] },
     }, TODAY);
     const parents = h.tree.find((n) => n.name === "Parents")!;
     expect(parents).toMatchObject({ id: "parents", parent: "household", presence: { usuallyHome: false }, said: [{ quote: "parents are veg", by: "Yogesh", on: TODAY }] });
-    expect(h.requirements[0]).toMatchObject({ hard: true, from: "2026-12-11", to: "2026-12-20", who: [], meals: [] });
+    expect(parents.needs[0]).toMatchObject({ hard: true, everyone: true, from: "2026-12-11", to: "2026-12-20", meals: [] });
+    expect(h.tree.find((n) => n.id === "household")!.needs).toEqual([]);
+  });
+
+  it("a need for a node the tree lacks makes that node, never widens to the household", () => {
+    const h = applyChanges(emptyHousehold(), { needs: { upsert: [{ node: "Appa", text: "diabetic: less rice", hard: true }] } }, TODAY);
+    expect(h.tree.find((n) => n.name === "Appa")!.needs.map((x) => x.text)).toEqual(["diabetic: less rice"]);
+    expect(h.tree.find((n) => n.id === "household")!.needs).toEqual([]);
   });
 
   it("changes a node by id, keeping what was not given, and adds its new words to the old", () => {
@@ -23,19 +30,46 @@ describe("applyChanges", () => {
     expect(appa.said.map((s) => s.quote)).toEqual(["a", "b"]);
   });
 
-  it("removes nodes and requirements by id, never the household", () => {
-    const one = applyChanges(emptyHousehold(), { tree: { upsert: [{ name: "Tera", kind: "person" }] }, requirements: { upsert: [{ text: "less oil" }] } }, TODAY);
-    const two = applyChanges(one, { tree: { remove: ["tera", "household"] }, requirements: { remove: [one.requirements[0].id] } }, TODAY);
+  it("removes nodes and needs by id, never the household", () => {
+    const one = applyChanges(emptyHousehold(), { tree: { upsert: [{ name: "Tera", kind: "person" }] }, needs: { upsert: [{ node: "household", text: "less oil" }] } }, TODAY);
+    const two = applyChanges(one, { tree: { remove: ["tera", "household"] }, needs: { remove: ["less-oil"] } }, TODAY);
     expect(two.tree.map((n) => n.id)).toEqual(["household"]);
-    expect(two.requirements).toEqual([]);
+    expect(two.tree[0].needs).toEqual([]);
   });
 
-  it("a routine list given replaces that list only", () => {
-    const one = applyChanges(emptyHousehold(), { routine: { meals: [{ name: "Breakfast" }], cooks: [{ cook: "Lakshmi", days: "Mon to Sat", meals: ["Lunch"] }] } }, TODAY);
-    const two = applyChanges(one, { routine: { meals: [{ name: "Breakfast", usual: "idli" }, { name: "Lunch" }] } }, TODAY);
-    expect(two.routine.meals.map((m) => m.name)).toEqual(["Breakfast", "Lunch"]);
-    expect(two.routine.cooks).toHaveLength(1);
+  it("routine lists change item by item: nothing not mentioned is wiped, a correction changes one visit, removal only by id", () => {
+    const one = applyChanges(emptyHousehold(), { routine: {
+      slots: { upsert: [{ name: "Breakfast" }, { name: "Dinner" }] },
+      cooks: { upsert: [{ cook: "Lakshmi", days: "Mon to Sat", at: "07:00", meals: ["Breakfast", "Lunch"] }, { cook: "Lakshmi", days: "Mon to Sat", at: "18:00", meals: ["Dinner"] }] },
+      where: { upsert: [{ who: "shiva", meal: "Lunch", weekdays: ["Mon"], where: "packed" }] } } }, TODAY);
+    // A later read about the slots alone, with empty lists for the rest, wipes nothing.
+    const two = applyChanges(one, { routine: { slots: { upsert: [{ name: "breakfast", usual: "idli" }, { name: "Lunch" }] }, cooks: { upsert: [] }, where: {} } }, TODAY);
+    expect(two.routine.meals.map((m) => [m.name, m.usual])).toEqual([["Breakfast", "idli"], ["Dinner", undefined], ["Lunch", undefined]]);
+    expect(two.routine.cooks).toHaveLength(2);
+    expect(two.routine.where).toHaveLength(1);
+    const morning = two.routine.cooks.find((c) => c.at === "07:00")!;
+    const three = applyChanges(two, { routine: { cooks: { upsert: [{ id: morning.id, at: "07:30" }] }, slots: { remove: ["dinner"] } } }, TODAY);
+    expect(three.routine.cooks.map((c) => [c.at, c.meals])).toEqual([["07:30", ["Breakfast", "Lunch"]], ["18:00", ["Dinner"]]]);
+    expect(three.routine.meals.map((m) => m.name)).toEqual(["Breakfast", "Lunch"]);
   });
+
+  it("the same id on a different person, meal or place is a new item, never an overwrite", () => {
+    const one = applyChanges(emptyHousehold(), { routine: { where: { upsert: [{ id: "kritika-lunch", who: "kritika", meal: "Lunch", weekdays: ["Mon", "Tue"], where: "packed" }] } } }, TODAY);
+    const two = applyChanges(one, { routine: { where: { upsert: [{ id: "kritika-lunch", who: "kritika", meal: "Lunch", weekdays: ["Sat", "Sun"], where: "home" }] } } }, TODAY);
+    expect(two.routine.where.map((w) => [w.where, w.weekdays])).toEqual([["packed", ["Mon", "Tue"]], ["home", ["Sat", "Sun"]]]);
+  });
+
+  it("stays and about lines are added to, never replaced", () => {
+    const one = applyChanges(emptyHousehold(), { tree: { upsert: [{ id: "parents", kind: "group", name: "Parents", about: ["retired"], presence: { usuallyHome: false, stays: [{ from: "2026-12-11", to: "2026-12-20" }] } }] } }, TODAY);
+    const two = applyChanges(one, { tree: { upsert: [{ id: "parents", about: ["live in Pune"], presence: { usuallyHome: false } }] } }, TODAY);
+    const p = two.tree.find((n) => n.id === "parents")!;
+    expect(p.about).toEqual(["retired", "live in Pune"]);
+    expect(p.presence.stays).toEqual([{ from: "2026-12-11", to: "2026-12-20" }]);
+    // A corrected stay drops the old one and adds the new.
+    const three = applyChanges(two, { tree: { upsert: [{ id: "parents", presence: { usuallyHome: false, stays: [{ from: "2026-12-18", to: "2026-12-27" }], drop: [{ from: "2026-12-11", to: "2026-12-20" }] } as never }] } }, TODAY);
+    expect(three.tree.find((n) => n.id === "parents")!.presence.stays).toEqual([{ from: "2026-12-18", to: "2026-12-27" }]);
+  });
+
 
   it("weights move only as given", () => {
     const h = applyChanges(emptyHousehold(), { weights: { effort: 0.4 } }, TODAY);
@@ -48,6 +82,6 @@ describe("helpers", () => {
   it("freshId never repeats an id", () => expect(freshId("Parents", new Set(["parents", "parents-2"]))).toBe("parents-3"));
   it("changesAnything", () => {
     expect(changesAnything({})).toBe(false);
-    expect(changesAnything({ requirements: { upsert: [{ text: "x" }] } })).toBe(true);
+    expect(changesAnything({ needs: { upsert: [{ node: "household", text: "x" }] } })).toBe(true);
   });
 });

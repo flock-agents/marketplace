@@ -4,7 +4,6 @@
 import { APP_NAMES, type GroceryApp, SKIP_WORDS } from "./db/constants";
 import { dishKey, dishText, lastTimeText } from "./dishText";
 import type { MealView } from "./meals";
-import type { Prep } from "./core/catalog";
 
 export { dishText } from "./dishText";
 export { clockText } from "./dates";
@@ -48,24 +47,7 @@ export type ReminderText = { which: "afternoon" | "evening"; meals: MealView[]; 
   feedback?: { dish: string; from: "suggestion" | "reel" }[];
   /** The evening's question (owner, 25 Nov): tomorrow's brand-new dishes, each at its meal as said ("breakfast", "Leo's
    *  tiffin") with the family's dish it is like. */
-  new_dishes?: TomorrowNew[];
-  /** The evening's night-before steps: what tomorrow's dishes need tonight, each at its meal as said. */
-  prep?: TomorrowPrep[] };
-
-/** A dish on tomorrow's plan that needs the night before, as the evening reminder names it. */
-export type TomorrowPrep = { dish: string; meal: string; prep: Prep };
-/** Each night-before step in plain words, with the dish. */
-const PREP_TEXT: Record<Prep, (dish: string) => string> = {
-  soak_overnight: (d) => `soak the ${d}`,
-  ferment_overnight: (d) => `get the ${d} batter ready`,
-  set_curd: (d) => `set the curd for the ${d}`,
-  marinate: (d) => `marinate the ${d}`,
-};
-/** "Tonight: soak the rajma for lunch tomorrow." Null with none. */
-export function tomorrowPrepLine(preps: TomorrowPrep[]): string | null {
-  if (!preps.length) return null;
-  return `Tonight: ${andList(preps.map((p) => `${PREP_TEXT[p.prep](p.dish.toLowerCase())} for ${p.meal}`))} tomorrow.`;
-}
+  new_dishes?: TomorrowNew[] };
 
 /** A brand-new dish on tomorrow's plan, as the evening reminder names it. */
 /** A new dish's text in a message, at most this long. */
@@ -123,8 +105,6 @@ export function reminderText(r: ReminderText, opts: { app?: boolean } = {}): str
     top.push(...dishExtras(r.meals));
     const news = r.which === "evening" ? tomorrowNewLine(r.new_dishes ?? []) : null;
     if (news) top.push(news);
-    const prep = r.which === "evening" ? tomorrowPrepLine(r.prep ?? []) : null;
-    if (prep) top.push(prep);
     if (r.ask_ingredients.length) top.push(`Do you have ${andList(r.ask_ingredients)}?`);
   }
   const rest: string[] = [];

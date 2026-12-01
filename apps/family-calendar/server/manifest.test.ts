@@ -20,7 +20,7 @@ const desc = (name: string) => operations.find((o) => o.name === name)!.descript
 describe("the agent's interface", () => {
   it("declares guide, add_events, import_events, plan_done, brief and get_events, each with a handler, and says what each takes", () => {
     expect(operations.map((o) => o.name).sort()).toEqual([...OPERATION_NAMES].sort());
-    expect(OPERATION_NAMES).toEqual(["guide", "add_events", "import_events", "plan_done", "brief", "get_events", "trip_offer_answer", "trip_offer_events", "trip_offers", "get_booking_travellers"]);
+    expect(OPERATION_NAMES).toEqual(["guide", "add_events", "import_events", "plan_done", "brief", "get_events", "trip_offer_answer", "trip_offer_events", "trip_offers", "get_booking_travellers", "status", "school_updates", "setup_answered"]);
     const handlers = agentOps(() => null as any, () => null as any);
     for (const o of operations) { expect(o.description, o.name).toContain("{"); expect(typeof handlers[o.name], o.name).toBe("function"); }
   });

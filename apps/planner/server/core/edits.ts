@@ -1,12 +1,16 @@
 // The read's changes applied to the household model: saved as the model gave them (no demotion, no drops). Code only gives a
-// new node or requirement an id, stamps the day on the family's words, and keeps the JSON in its shape.
-import type { CookVisit, Household, Requirement, Routine, RoutineMeal, Said, TreeNode, Weights, WhereRule } from "./types";
+// new node or need an id, stamps the day on the family's words, and keeps the JSON in its shape.
+import type { CookVisit, Household, Need, PresenceChange, Routine, RoutineMeal, SlotOff, Said, TreeNode, Weights, WhereRule } from "./types";
 
-/** What the read step returns to change. Each part is optional; a routine list given replaces that list. */
+/** A list's changes: items added or changed (one with the id or key of an item there changes it; fields left out stay as
+ *  they were), and the ids of items the family's words take away. An item not mentioned stays as it is. */
+export type ListChanges<T> = { upsert?: Partial<T>[]; remove?: string[] };
+/** What the read step returns to change. Each part is optional. Nothing is replaced wholesale. */
 export type Changes = {
   tree?: { upsert?: Partial<TreeNode>[]; remove?: string[] };
-  routine?: Partial<Routine>;
-  requirements?: { upsert?: Partial<Requirement>[]; remove?: string[] };
+  routine?: { slots?: ListChanges<RoutineMeal>; where?: ListChanges<WhereRule>; cooks?: ListChanges<CookVisit>; words?: { add?: string[]; remove?: string[] } };
+  /** Needs on the tree's nodes: `node` is the node's id (or its name); a need's `id` changes that one. */
+  needs?: { upsert?: (Partial<Need> & { node?: string })[]; remove?: string[] };
   weights?: Partial<Weights> | null;
 };
 
@@ -27,15 +31,31 @@ const saidOf = (v: unknown, today: string): Said => {
   return { quote: str(o.quote), by: str(o.by) || null, on: str(o.on) || today };
 };
 
+const spans = <T extends { from: string; to: string }>(had: T[] | undefined, more: T[] | undefined, drop?: { from: string; to: string }[]): T[] => {
+  const gone = (x: T) => arr<{ from: string; to: string }>(drop).some((d) => d?.from === x.from && d?.to === x.to);
+  const out = (had ?? []).filter((x) => !gone(x));
+  for (const x of arr<T>(more)) if (str(x?.from) && !out.some((y) => y.from === x.from && y.to === x.to)) out.push(x);
+  return out;
+};
+
 function node(n: Partial<TreeNode>, had: TreeNode | undefined, id: string, today: string): TreeNode {
-  const said = [...(had?.said ?? []), ...arr<Said>(n.said).map((s) => saidOf(s, today))];
+  // The same words said by the same person are kept once (the model sends a node's words back with each change).
+  const said: Said[] = [];
+  for (const x of [...(had?.said ?? []), ...arr<Said>(n.said).map((s) => saidOf(s, today))])
+    if (x.quote && !said.some((y) => y.quote === x.quote && (y.by ?? null) === (x.by ?? null))) said.push(x);
   return {
     id,
     kind: n.kind ?? had?.kind ?? "group",
     name: str(n.name) || had?.name || id,
     parent: n.parent !== undefined ? n.parent : had?.parent ?? "household",
-    about: n.about ? strs(n.about) : had?.about ?? [],
-    presence: { ...(n.presence ?? had?.presence ?? {}), usuallyHome: n.presence?.usuallyHome ?? had?.presence.usuallyHome ?? true },
+    about: [...new Set([...(had?.about ?? []), ...strs(n.about)])],
+    needs: had?.needs ?? [],
+    presence: {
+      usuallyHome: n.presence?.usuallyHome ?? had?.presence.usuallyHome ?? true,
+      // Stays and times away are added to what is saved, each once.
+      stays: spans(had?.presence.stays, n.presence?.stays, (n.presence as PresenceChange | undefined)?.drop),
+      away: spans(had?.presence.away, n.presence?.away, (n.presence as PresenceChange | undefined)?.drop),
+    },
     said,
   };
 }
@@ -46,46 +66,89 @@ function applyTree(tree: TreeNode[], c: Changes["tree"], today: string): TreeNod
   let out = tree.filter((n) => !gone.has(n.id));
   for (const u of arr<Partial<TreeNode>>(c.upsert)) {
     const had = out.find((n) => n.id === u.id);
-    const id = had?.id ?? freshId(str(u.name) || "person", new Set(out.map((n) => n.id)));
+    // A new node keeps the id the model gave it (its needs in this same read point to it), when that id is free.
+    const taken = new Set(out.map((n) => n.id));
+    const id = had?.id ?? (str(u.id) && !taken.has(slug(str(u.id))) ? slug(str(u.id)) : freshId(str(u.name) || "person", taken));
     const next = node(u, had, id, today);
     out = had ? out.map((n) => (n.id === id ? next : n)) : [...out, next];
   }
   return out;
 }
 
+const same = (a: unknown, b: unknown) => str(a).toLowerCase() === str(b).toLowerCase();
+
+/** One list's changes applied: an item named by its id, else one with the same key, is changed (the fields given over the old);
+ *  any other is added with a fresh id; the ids in remove are taken away. */
+function applyList<T extends { id?: string }>(list: T[], c: ListChanges<T> | undefined, key: (x: Partial<T>) => string, label: (x: Partial<T>) => string,
+  kept: (keyof T)[] = [], merge: (had: T, u: Partial<T>) => T = (had, u) => ({ ...had, ...u })): T[] {
+  if (!c) return list;
+  const gone = new Set(strs(c.remove));
+  let out = list.filter((x) => !gone.has(x.id ?? "") && !gone.has(key(x)));
+  for (const u of arr<Partial<T>>(c.upsert)) {
+    // An id names a saved item only when the fields that make it what it is agree: the same id on a different person, meal or
+    // place is a new item, never an overwrite of the old one.
+    const byId = u.id ? out.find((x) => x.id === u.id && key({ ...x, ...u }) === key(x)) : undefined;
+    const had = byId ?? out.find((x) => key(x) === key(u));
+    // A change by key keeps the key's own spelling (a slot's name as the family first wrote it).
+    const keep = !byId && had ? Object.fromEntries(kept.map((f) => [f, had[f]])) : {};
+    // A change says only what changes: a field it leaves empty (null, or an empty list) keeps what was saved.
+    const given = Object.fromEntries(Object.entries(u).filter(([, v]) => v !== null && v !== undefined && !(Array.isArray(v) && !v.length)));
+    if (had) { out = out.map((x) => (x === had ? merge(had, { ...given, ...keep, id: had.id } as Partial<T>) : x)); continue; }
+    out = [...out, { ...u, id: freshId(label(u) || "item", new Set(out.map((x) => x.id ?? ""))) } as T];
+  }
+  return out;
+}
+
+/** A slot's change: its off days are added to the saved ones (each once), and `off_drop` takes saved ones away. */
+function mergeSlot(had: RoutineMeal, u: Partial<RoutineMeal> & { off_drop?: SlotOff[] }): RoutineMeal {
+  const k = (o: SlotOff) => JSON.stringify([o.how, [...(o.weekdays ?? [])].sort(), [...(o.dates ?? [])].sort()]);
+  const drop = new Set(arr<SlotOff>(u.off_drop).map(k));
+  const off = [...(had.off ?? []), ...arr<SlotOff>(u.off)].filter((o, n, all) => !drop.has(k(o)) && all.findIndex((x) => k(x) === k(o)) === n);
+  const { off_drop: _d, ...rest } = u;
+  return { ...had, ...rest, off };
+}
+
 function applyRoutine(r: Routine, c: Changes["routine"]): Routine {
   if (!c) return r;
+  const words = c.words ? [...r.words.filter((w) => !strs(c.words!.remove).includes(w)), ...strs(c.words.add).filter((w) => !r.words.includes(w))] : r.words;
   return {
-    meals: c.meals ? arr<RoutineMeal>(c.meals) : r.meals,
-    where: c.where ? arr<WhereRule>(c.where) : r.where,
-    cooks: c.cooks ? arr<CookVisit>(c.cooks) : r.cooks,
-    words: c.words ? strs(c.words) : r.words,
+    // A slot is known by its name, in any case; its name is the family's own.
+    meals: applyList(r.meals, c.slots, (x) => str(x.name).toLowerCase(), (x) => str(x.name), ["name"], mergeSlot),
+    where: applyList(r.where, c.where, (x) => [x.who, x.meal, x.where].map((v) => str(v).toLowerCase()).join("|"), (x) => `${str(x.who)} ${str(x.meal)}`),
+    cooks: applyList(r.cooks, c.cooks, (x) => [x.cook, ...(x.meals ?? []).map(str).sort()].map((v) => str(v).toLowerCase()).join("|"), (x) => `${str(x.cook)} ${str(x.at)}`),
+    words,
   };
 }
 
-function requirement(u: Partial<Requirement>, had: Requirement | undefined, id: string, today: string): Requirement {
+function need(u: Partial<Need>, had: Need | undefined, id: string, today: string): Need {
   return {
     id,
     text: str(u.text) || had?.text || "",
-    who: u.who ? strs(u.who) : had?.who ?? [],
     meals: u.meals ? strs(u.meals) : had?.meals ?? [],
     days: u.days !== undefined ? str(u.days) || null : had?.days ?? null,
     from: u.from !== undefined ? str(u.from) || null : had?.from ?? null,
     to: u.to !== undefined ? str(u.to) || null : had?.to ?? null,
     hard: typeof u.hard === "boolean" ? u.hard : had?.hard ?? false,
+    ...((u.everyone ?? had?.everyone) ? { everyone: true } : {}),
     said: u.said ? saidOf(u.said, today) : had?.said ?? { quote: "", by: null, on: today },
   };
 }
 
-function applyRequirements(list: Requirement[], c: Changes["requirements"], today: string): Requirement[] {
-  if (!c) return list;
+/** Needs onto their nodes. A need for a node the tree lacks makes that node (a person by that name), so a need is never
+ *  widened to the whole household. */
+function applyNeeds(tree: TreeNode[], c: Changes["needs"], today: string): TreeNode[] {
+  if (!c) return tree;
   const gone = new Set(strs(c.remove));
-  let out = list.filter((r) => !gone.has(r.id));
-  for (const u of arr<Partial<Requirement>>(c.upsert)) {
-    const had = out.find((r) => r.id === u.id);
-    const id = had?.id ?? freshId(str(u.text) || "rule", new Set(out.map((r) => r.id)));
-    const next = requirement(u, had, id, today);
-    out = had ? out.map((r) => (r.id === id ? next : r)) : [...out, next];
+  let out = tree.map((n) => ({ ...n, needs: n.needs.filter((x) => !gone.has(x.id)) }));
+  for (const u of arr<Partial<Need> & { node?: string }>(c.upsert)) {
+    const ref = str(u.node) || "household";
+    let at = out.find((n) => n.id === ref) ?? out.find((n) => n.name.toLowerCase() === ref.toLowerCase());
+    if (!at) { at = node({ kind: "person", name: ref }, undefined, freshId(ref, new Set(out.map((n) => n.id))), today); out = [...out, at]; }
+    const all = out.flatMap((n) => n.needs);
+    const had = all.find((x) => x.id === u.id) ?? at.needs.find((x) => same(x.text, u.text));
+    const id = had?.id ?? freshId(str(u.text) || "need", new Set(all.map((x) => x.id)));
+    const next = need(u, had, id, today);
+    out = out.map((n) => ({ ...n, needs: n.id === at!.id ? [...n.needs.filter((x) => x.id !== id), next] : n.needs.filter((x) => x.id !== id) }));
   }
   return out;
 }
@@ -93,19 +156,25 @@ function applyRequirements(list: Requirement[], c: Changes["requirements"], toda
 function applyWeights(w: Weights, c: Changes["weights"]): Weights {
   if (!c) return w;
   const num = (v: unknown, d: number) => (typeof v === "number" && v >= 0 ? v : d);
-  return { plates: num(c.plates, w.plates), effort: num(c.effort, w.effort), variety: num(c.variety, w.variety), requirements: num(c.requirements, w.requirements) };
+  return { plates: num(c.plates, w.plates), effort: num(c.effort, w.effort), variety: num(c.variety, w.variety), needs: num(c.needs, w.needs) };
+}
+
+/** Needs the read wrote inside a node it changed are that node's needs, as if written under needs. */
+function withNodeNeeds(c: Changes): Changes["needs"] {
+  const inNodes = arr<Partial<TreeNode>>(c.tree?.upsert).flatMap((n) => arr<Partial<Need> | string>(n.needs)
+    .map((x) => ({ ...(typeof x === "string" ? { text: x } : x), node: str(n.id) || str(n.name) })));
+  return inNodes.length ? { ...c.needs, upsert: [...arr<Partial<Need> & { node?: string }>(c.needs?.upsert), ...inNodes] } : c.needs;
 }
 
 /** The household with the read's changes in, as given. Pure. */
 export function applyChanges(h: Household, c: Changes, today: string): Household {
   return {
-    tree: applyTree(h.tree, c.tree, today),
+    tree: applyNeeds(applyTree(h.tree, c.tree, today), withNodeNeeds(c), today),
     routine: applyRoutine(h.routine, c.routine),
-    requirements: applyRequirements(h.requirements, c.requirements, today),
     weights: applyWeights(h.weights, c.weights),
   };
 }
 
 /** Does this change set change anything at all. */
 export const changesAnything = (c: Changes): boolean =>
-  !!(c.tree?.upsert?.length || c.tree?.remove?.length || (c.routine && Object.keys(c.routine).length) || c.requirements?.upsert?.length || c.requirements?.remove?.length || c.weights);
+  !!(c.tree?.upsert?.length || c.tree?.remove?.length || (c.routine && Object.keys(c.routine).length) || c.needs?.upsert?.length || c.needs?.remove?.length || c.weights);

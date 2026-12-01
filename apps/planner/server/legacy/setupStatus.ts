@@ -176,6 +176,8 @@ export function holds(when: string | undefined, s: Snapshot): boolean {
       case "feedback": return s.feedback;
       case "childDiffers": return s.childOwn.length > 0;
       case "undecided": return !!s.undecided?.length;
+      // Who does the cooking is said, and it is someone in the family (no cook): who cooks and who takes care of it are not asked again.
+      case "whoCooks": return !h.hasCook && done("whoCooks", s);
       default: return false;
     }
   };
@@ -218,7 +220,7 @@ function askOf(q: Question, s: Snapshot, heard?: string): string {
 
 /** What a question is about, for the checklist: its fills in plain words. */
 const WHAT: Record<string, string> = {
-  pain: "The hardest part of meals", apps: "The grocery apps", mainApp: "The main grocery app", lunchWhere: "Weekday lunch: who has it at home, who carries it",
+  whoCooks: "Who does the cooking", pain: "The hardest part of meals", apps: "The grocery apps", mainApp: "The main grocery app", lunchWhere: "Weekday lunch: who has it at home, who carries it",
   special: "Anything someone doesn't eat, an allergy or a fasting day", cook: "The cook's meals and times", cookTime: "The cook's time", otherDays: "Who cooks on other days, and meals eaten out or ordered in",
   roles: "Who takes care of the cooking",
   childSame: "Whether the children eat the family's food", familyBreakfast: "The family's breakfasts", familyLunch: "The family's lunches",
@@ -229,7 +231,7 @@ const WHAT: Record<string, string> = {
 const TOPICS: Record<string, Topic> = {
   differently: "people", ownDish: "people", childSame: "people", lunchWhere: "people",
   familyBreakfast: "meals", familyLunch: "meals", familyDinner: "meals", childMeals: "meals",
-  cook: "cooking", cookTime: "cooking", otherDays: "cooking", roles: "cooking",
+  whoCooks: "cooking", cook: "cooking", cookTime: "cooking", otherDays: "cooking", roles: "cooking",
 };
 export const topicOf = (id: string): Topic => TOPICS[id] ?? "other";
 /** The questions with each area's together, the areas in the order their most needed question comes: the first NOW_MAX asked
@@ -465,7 +467,10 @@ export function readSnapshot(db: Db, household: unknown, at?: Date): Snapshot {
   const nowIso = (at ?? new Date()).toISOString();
   // A placeholder the family has not named ("siblings") is no one at home: never asked about.
   const hh = statusHousehold(withoutPlaceholders(household));
-  if (!hh.hasCook && h.cook_name) hh.cookName = h.cook_name;
+  // A cook the planner saved (said in the chat: "we have a cook, Sunanda") is the household's cook, as one the facts list is.
+  const savedCooks = listCooks(db);
+  if (!hh.hasCook && (savedCooks.length || h.cook_name)) Object.assign(hh, { hasCook: true, cookName: h.cook_name ?? savedCooks.map((c) => c.name).find(Boolean) ?? null,
+    cookNames: savedCooks.map((c) => c.name).filter((n): n is string => !!n) });
   const slots = listSlots(db), rules = listRules(db);
   const people = db.select().from(people_t).where(eq(people_t.active, 1)).all();
   const meals = state.meals ?? {};
@@ -482,6 +487,7 @@ export function readSnapshot(db: Db, household: unknown, at?: Date): Snapshot {
   const dishesOf = (slot: string) => listLibrary(db).filter((d) => same(d.slot, slot) && d.origin !== "planner_suggested" && !d.suggested).map((d) => d.name);
   const mealSaved = (slot: string) => mealOf(slot) || dishesOf(slot).slice(0, 6).join(", ");
   const facts: Record<string, string> = {
+    whoCooks: savedCooks.length ? `${andList(savedCooks.map((c) => c.name ?? "a cook"))} cooks` : "",
     lunchWhere: [...new Set((state.weekday_lunch ?? []).map((w) => w.quote).filter(Boolean))].join("; "),
     cook: cookAnswered ? cook || "the cook's visits" : "", cookTime: h.cook_time_limit ?? "", roles: rolesSaid({ decides: roles.decides, shops: [] }),
     otherDays: [...(state.family_cooks ?? []).map((f) => f.quote), ...skips].filter(Boolean).join("; "),
