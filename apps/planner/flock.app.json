@@ -3,7 +3,7 @@
   "usage": "template",
   "icon": "icon.svg",
   "description": "The family's meals for every day of the week, a running-out guess for the things they buy from their order history, and a reminder each afternoon and evening with one cart per shopping app that is ordered only when they say yes; not for school runs, chores or appointments.",
-  "version": "4.6.3",
+  "version": "4.6.4",
   "minFlockVersion": "0.25.0-beta.10",
   "type": "fullstack",
   "access": "private",
@@ -776,7 +776,7 @@
       },
       {
         "name": "plan",
-        "description": "The setup's first meal plan, 3 days from tomorrow, saved. { from?: YYYY-MM-DD (tomorrow when left out), days?: 1 to 14 (3 when left out) }. Answers make_plan's answer: send its message word for word, only to the people in send_to.",
+        "description": "The setup's first meal plan, 3 days from tomorrow, saved. { from?: YYYY-MM-DD (tomorrow when left out), days?: 1 to 14 (3 when left out), suggest_new?: true when they answered the no_dishes question with suggest some, I don't know, or leave it for now (plans with new dishes) }. Answers make_plan's answer: send its message word for word, only to the people in send_to. reason no_dishes: do what its say says.",
         "use": "status's focus says to plan: the first plan, or the next days of the setup's week.",
         "input": {
           "type": "object",
@@ -790,6 +790,10 @@
               "minimum": 1,
               "maximum": 14,
               "description": "How many days"
+            },
+            "suggest_new": {
+              "type": "boolean",
+              "description": "Plan with new dishes where none of theirs is known"
             }
           },
           "additionalProperties": false

@@ -1,5 +1,10 @@
 # Changelog
 
+## 4.6.4
+
+- Setting up with none of your dishes known: "suggest some", "I don't know" or "leave it for now" plans the first days with
+  new dishes like a home kitchen's, once, instead of asking again and again.
+
 ## 4.6.3
 
 - The setup starts with "Who does the cooking at home: you, someone in the family, or a cook?", now that the sign-up page
