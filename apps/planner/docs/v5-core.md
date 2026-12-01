@@ -131,8 +131,14 @@ looser when the family's words show it, keeping their words in `bars.why`. Only 
 call (purpose reasons, fast) writes a short why and the meals to change for those items; the output is the LLM scorer's shape,
 so loop and reply are unchanged.
 
-The read writes each need as what the family means: a clear, specific rule a cook can act on, for whom, at which meals and when,
-conditional where they mean a condition, never a blanket "always X".
+The read writes each need as what the family means, with common sense (`read.ts NEED_RULES`): for whom, only the meals and
+situations it is about, a dish preference only when that dish is in the meal (its words say so and `when` lists the dish words;
+code asks a need with `when` only where one of them is on the plate), mixed needs split into their parts, usual patterns saved
+as needs, one need and one cook visit once. After a read that saved anything, one check (purpose verify, balanced) sees the lines,
+what was saved and the household, and its corrections are applied once through the same edit path; a check that does not answer
+leaves the lines unread. Every decision state carries the family's usual food (the slots' usual words and the range needs): a plate
+is asked whether it is the kind of food this family eats, and variety is judged against what they expect to repeat. The reply sees
+the family's earlier lines and saved needs and asks at most one question, only for a real open choice they have not settled.
 
 The scorer is `SCORER` in `core/tiers.ts`, or `PLANNER_SCORER=decide|llm` on the host. A run uses the one it is set to: with no
 decision model the scorer fails plainly (`unavailable`), never switching to the LLM scorer.

@@ -1,0 +1,504 @@
+{
+ "_note": "The owner-family eval home on v5-11 (/tmp/sfe2e-x-cQBtoJ): the household as the read saved it, before the v5-12 read rules.",
+ "tree": [
+  {
+   "id": "household",
+   "kind": "household",
+   "name": "Household",
+   "about": [],
+   "needs": [
+    {
+     "id": "at-lunch-roti-and-one-sabzi-only-the-cook-doesn-t-have-time-for-more-in-the-morning",
+     "text": "At lunch: roti and one sabzi only; the cook doesn't have time for more in the morning.",
+     "meals": [
+      "Lunch"
+     ],
+     "days": null,
+     "from": null,
+     "to": null,
+     "hard": true,
+     "scope": "plate",
+     "said": {
+      "quote": "lunch is just roti and one sabzi, the cook doesnt have time for more in the morning",
+      "by": "Yogesh",
+      "on": "2026-12-01"
+     }
+    },
+    {
+     "id": "rice-about-once-a-week-at-dinner",
+     "text": "Rice about once a week at dinner.",
+     "meals": [
+      "Dinner"
+     ],
+     "days": null,
+     "from": null,
+     "to": null,
+     "hard": false,
+     "scope": "range",
+     "said": {
+      "quote": "rice maybe once a week",
+      "by": "Yogesh",
+      "on": "2026-12-01"
+     }
+    },
+    {
+     "id": "dosa-or-uttapam-about-once-a-week-at-dinner",
+     "text": "Dosa or uttapam about once a week at dinner.",
+     "meals": [
+      "Dinner"
+     ],
+     "days": null,
+     "from": null,
+     "to": null,
+     "hard": false,
+     "scope": "range",
+     "said": {
+      "quote": "dosa or uttapam once a week",
+      "by": "Yogesh",
+      "on": "2026-12-01"
+     }
+    },
+    {
+     "id": "vegetarian-eggs-are-fine",
+     "text": "Vegetarian; eggs are fine.",
+     "meals": [],
+     "days": null,
+     "from": null,
+     "to": null,
+     "hard": true,
+     "everyone": true,
+     "scope": "plate",
+     "said": {
+      "quote": "we're vegetarian but we eat eggs",
+      "by": "Yogesh",
+      "on": "2026-12-01"
+     }
+    },
+    {
+     "id": "breakfast-mostly-eggs-omelette-or-bhurji-sometimes-poha-no-chapati-and-sabzi-in-the-morning-too-much-for-the-cook",
+     "text": "Breakfast: mostly eggs, omelette or bhurji, sometimes poha; no chapati and sabzi in the morning (too much for the cook).",
+     "meals": [
+      "Breakfast"
+     ],
+     "days": null,
+     "from": null,
+     "to": null,
+     "hard": false,
+     "everyone": true,
+     "scope": "plate",
+     "said": {
+      "quote": "breakfast looks off, we mostly have eggs, omelette or bhurji, sometimes poha. chapati + sabzi in the morning on top of lunch and tiffins is too much for the cook",
+      "by": "Yogesh",
+      "on": "2026-12-01"
+     }
+    },
+    {
+     "id": "only-plain-wheat-phulka-or-chapati-no-bajra-jowar-ragi-or-multigrain-flours",
+     "text": "Only plain wheat phulka or chapati; no bajra, jowar, ragi or multigrain flours.",
+     "meals": [],
+     "days": null,
+     "from": null,
+     "to": null,
+     "hard": true,
+     "everyone": true,
+     "scope": "plate",
+     "said": {
+      "quote": "we just eat normal phulka or chapati, nobody makes these at home. keep it plain wheat",
+      "by": "Yogesh",
+      "on": "2026-12-01"
+     }
+    },
+    {
+     "id": "poha-normal-poha-with-peas-not-edamame-poha",
+     "text": "Poha: normal poha with peas, not edamame poha.",
+     "meals": [
+      "Breakfast"
+     ],
+     "days": null,
+     "from": null,
+     "to": null,
+     "hard": false,
+     "everyone": true,
+     "scope": "plate",
+     "said": {
+      "quote": "edamame poha is a bit weird tho, just normal poha with peas",
+      "by": "Yogesh",
+      "on": "2026-12-01"
+     }
+    },
+    {
+     "id": "when-dosa-is-served-at-dinner-serve-only-dosa-with-sambar-and-poriyal-no-chapati",
+     "text": "When dosa is served at dinner, serve only dosa with sambar and poriyal; no chapati.",
+     "meals": [
+      "Dinner"
+     ],
+     "days": null,
+     "from": null,
+     "to": null,
+     "hard": false,
+     "everyone": true,
+     "scope": "plate",
+     "said": {
+      "quote": "wed just dosa with sambar and poriyal, no chapati needed on dosa day",
+      "by": "Yogesh",
+      "on": "2026-12-01"
+     }
+    },
+    {
+     "id": "at-breakfast-poha-once-or-twice-a-week-is-enough",
+     "text": "At Breakfast: poha once or twice a week is enough.",
+     "meals": [
+      "Breakfast"
+     ],
+     "days": null,
+     "from": null,
+     "to": null,
+     "hard": false,
+     "scope": "range",
+     "said": {
+      "quote": "poha once or twice a week is enough",
+      "by": "Yogesh",
+      "on": "2026-12-01"
+     }
+    },
+    {
+     "id": "wednesday-dinner-is-dosa-with-sambar-and-poriyal-no-chapati",
+     "text": "Wednesday dinner is dosa with sambar and poriyal; no chapati.",
+     "meals": [
+      "Dinner"
+     ],
+     "days": "Wednesdays",
+     "from": null,
+     "to": null,
+     "hard": true,
+     "everyone": true,
+     "scope": "plate",
+     "said": {
+      "quote": "keep the dosa, i said wed is dosa day. why ask again",
+      "by": "Yogesh",
+      "on": "2026-12-01"
+     }
+    },
+    {
+     "id": "thursday-dinner-is-rice-day",
+     "text": "Thursday dinner is rice day.",
+     "meals": [
+      "Dinner"
+     ],
+     "days": "Thursdays",
+     "from": null,
+     "to": null,
+     "hard": true,
+     "everyone": true,
+     "scope": "plate",
+     "said": {
+      "quote": "keep the rice, thats our rice day",
+      "by": "Yogesh",
+      "on": "2026-12-01"
+     }
+    }
+   ],
+   "presence": {
+    "usuallyHome": true
+   },
+   "said": []
+  },
+  {
+   "id": "yogesh",
+   "kind": "person",
+   "name": "Yogesh",
+   "parent": "household",
+   "about": [],
+   "needs": [
+    {
+     "id": "low-oil-high-protein-plain-phulka-or-chapati-sabzi-with-less-oil",
+     "text": "Low oil, high protein: plain phulka or chapati, sabzi with less oil.",
+     "meals": [],
+     "days": null,
+     "from": null,
+     "to": null,
+     "hard": false,
+     "scope": "plate",
+     "said": {
+      "quote": "me and kritika try to keep it low oil and high protein, so plain phulka or chapati, sabzi with less oil",
+      "by": "Yogesh",
+      "on": "2026-12-01"
+     }
+    }
+   ],
+   "presence": {
+    "usuallyHome": true,
+    "stays": [],
+    "away": []
+   },
+   "said": [
+    {
+     "quote": "meal planning i guess. deciding what to cook every day is the headache",
+     "by": "Yogesh",
+     "on": "2026-12-01"
+    },
+    {
+     "quote": "i eat lunch at home",
+     "by": "Yogesh",
+     "on": "2026-12-01"
+    },
+    {
+     "quote": "kritika takes a tiffin to office everyday",
+     "by": "Yogesh",
+     "on": "2026-12-01"
+    },
+    {
+     "quote": "evani has lunch at her daycare, they give it so nothing to make for her lunch",
+     "by": "Yogesh",
+     "on": "2026-12-01"
+    },
+    {
+     "quote": "she takes a breakfast tiffin tho",
+     "by": "Yogesh",
+     "on": "2026-12-01"
+    }
+   ]
+  },
+  {
+   "id": "kritika",
+   "kind": "person",
+   "name": "Kritika",
+   "parent": "household",
+   "about": [],
+   "needs": [
+    {
+     "id": "low-oil-high-protein-plain-phulka-or-chapati-sabzi-with-less-oil-2",
+     "text": "Low oil, high protein: plain phulka or chapati, sabzi with less oil.",
+     "meals": [],
+     "days": null,
+     "from": null,
+     "to": null,
+     "hard": false,
+     "scope": "plate",
+     "said": {
+      "quote": "me and kritika try to keep it low oil and high protein, so plain phulka or chapati, sabzi with less oil",
+      "by": "Yogesh",
+      "on": "2026-12-01"
+     }
+    }
+   ],
+   "presence": {
+    "usuallyHome": true,
+    "stays": [],
+    "away": []
+   },
+   "said": [
+    {
+     "quote": "me or kritika",
+     "by": "Yogesh",
+     "on": "2026-12-01"
+    }
+   ]
+  },
+  {
+   "id": "evani",
+   "kind": "person",
+   "name": "Evani",
+   "parent": "household",
+   "about": [],
+   "needs": [
+    {
+     "id": "eats-whatever-the-family-eats-extra-ghee-on-her-chapati",
+     "text": "Eats whatever the family eats; extra ghee on her chapati.",
+     "meals": [],
+     "days": null,
+     "from": null,
+     "to": null,
+     "hard": false,
+     "scope": "plate",
+     "said": {
+      "quote": "evani eats whatever we eat, just a bit of extra ghee on her chapati",
+      "by": "Yogesh",
+      "on": "2026-12-01"
+     }
+    }
+   ],
+   "presence": {
+    "usuallyHome": true,
+    "stays": [],
+    "away": []
+   },
+   "said": []
+  },
+  {
+   "id": "parents",
+   "kind": "group",
+   "name": "Parents",
+   "parent": "household",
+   "about": [],
+   "needs": [
+    {
+     "id": "vegetarian-no-eggs-at-all",
+     "text": "Vegetarian, no eggs at all.",
+     "meals": [],
+     "days": null,
+     "from": null,
+     "to": null,
+     "hard": true,
+     "scope": "plate",
+     "said": {
+      "quote": "they're veg, no eggs at all",
+      "by": "Yogesh",
+      "on": "2026-12-01"
+     }
+    },
+    {
+     "id": "while-they-are-here-2026-12-11-to-2026-12-20-no-egg-dishes-at-all-for-the-whole-table",
+     "text": "While they are here (2026-12-11 to 2026-12-20), no egg dishes at all for the whole table.",
+     "meals": [],
+     "days": null,
+     "from": "2026-12-11",
+     "to": "2026-12-20",
+     "hard": true,
+     "everyone": true,
+     "scope": "plate",
+     "said": {
+      "quote": "they dont know we eat eggs so no egg dishes at all while theyre here pls",
+      "by": "Yogesh",
+      "on": "2026-12-01"
+     }
+    }
+   ],
+   "presence": {
+    "usuallyHome": false,
+    "stays": [
+     {
+      "from": "2026-12-11",
+      "to": "2026-12-20",
+      "meals": [],
+      "words": "coming on 11th for 10 days"
+     }
+    ],
+    "away": []
+   },
+   "said": [
+    {
+     "quote": "my parents are coming next friday for 10 days",
+     "by": "Yogesh",
+     "on": "2026-12-01"
+    }
+   ]
+  }
+ ],
+ "routine": {
+  "meals": [
+   {
+    "id": "breakfast",
+    "name": "Breakfast",
+    "usual": "mostly eggs, omelette or bhurji; poha once or twice a week",
+    "off": []
+   },
+   {
+    "id": "lunch",
+    "name": "Lunch",
+    "usual": "just roti and one sabzi",
+    "off": []
+   },
+   {
+    "id": "dinner",
+    "name": "Dinner",
+    "usual": "roti sabzi mostly, north indian type; rice maybe once a week and dosa or uttapam once a week; aloo gobi, bhindi; Wednesday is dosa with sambar and poriyal; Thursday is rice day",
+    "off": []
+   }
+  ],
+  "where": [
+   {
+    "id": "yogesh-lunch",
+    "who": "yogesh",
+    "meal": "Lunch",
+    "weekdays": [
+     "Mon",
+     "Tue",
+     "Wed",
+     "Thu",
+     "Fri"
+    ],
+    "where": "home"
+   },
+   {
+    "id": "kritika-lunch",
+    "who": "kritika",
+    "meal": "Lunch",
+    "weekdays": [
+     "Mon",
+     "Tue",
+     "Wed",
+     "Thu",
+     "Fri"
+    ],
+    "where": "packed"
+   },
+   {
+    "id": "evani-lunch",
+    "who": "evani",
+    "meal": "Lunch",
+    "weekdays": [
+     "Mon",
+     "Tue",
+     "Wed",
+     "Thu",
+     "Fri"
+    ],
+    "where": "out"
+   },
+   {
+    "id": "evani-breakfast",
+    "who": "evani",
+    "meal": "Breakfast",
+    "weekdays": [
+     "Mon",
+     "Tue",
+     "Wed",
+     "Thu",
+     "Fri"
+    ],
+    "where": "packed"
+   }
+  ],
+  "cooks": [
+   {
+    "id": "the-cook-06-00",
+    "cook": "the cook",
+    "paid": true,
+    "days": null,
+    "at": "17:00",
+    "meals": [],
+    "time": "1.5 hours"
+   },
+   {
+    "id": "the-cook-06-00-2",
+    "cook": "the cook",
+    "paid": true,
+    "days": null,
+    "at": "06:00",
+    "meals": [
+     "Breakfast",
+     "Lunch",
+     "Tiffin"
+    ],
+    "time": "maybe 1.5 hrs"
+   },
+   {
+    "id": "the-cook-17-00",
+    "cook": "the cook",
+    "paid": true,
+    "days": null,
+    "at": "17:00",
+    "meals": [
+     "Dinner"
+    ],
+    "time": "1.5 hours"
+   }
+  ],
+  "words": [
+   "On the cook's days off, Yogesh or Kritika cook, or they order in; nothing fixed.",
+   "Kritika does the grocery shopping: Zepto, BigBasket, Instamart, Blinkit, plus the local market.",
+   "On a dosa day, just dosa with sambar and poriyal, no chapati."
+  ]
+ }
+}
