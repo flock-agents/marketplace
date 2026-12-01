@@ -121,8 +121,10 @@ describe("status: one question at a time", () => {
     expect(s.focus).toContain("setup_answered { item: \"school_app\" }");
     expect(s.focus).not.toContain("action sign_in");
     expect(s.focus).not.toContain(ACTIVITIES);
-    // Handed on: the setup moves on to activities.
+    // Handed on: it waits for the school sign-in, then moves on to activities.
     expect((await k.op("setup_answered", { item: "school_app" })).ok).toBe(true);
+    expect((await k.op("status", {})).focus).toContain("Waiting for their sign-in to MyClassBoard");
+    expect((await k.op("setup_answered", { item: "school_sign_in" })).ok).toBe(true);
     const next = await k.op("status", {});
     expect(next.focus).toContain(ACTIVITIES);
     expect(next.focus).not.toContain("flock-helper");
@@ -191,6 +193,31 @@ describe("status: one question at a time", () => {
     expect((await k.op("status", {})).focus).toContain("check_time: \"16:00\"");
   });
 
+  it("after the hand-off it waits on the school sign-in: nothing new is sent, the link itself is resent on request, a skip gives the link for later", async () => {
+    const k = await boot();
+    await k.op("school_updates", { channels: ["app", "whatsapp", "email"], app_url: "https://tcis.myclassboard.com", check_time: "16:00" });
+    const hand = await k.op("status", {});
+    expect(hand.focus).toContain("flock-helper");
+    expect(hand.focus).not.toContain("call status and ask its next question");
+    await k.op("setup_answered", { item: "school_app" });
+    const w = await k.op("status", {});
+    expect(w.done).toBe(false);
+    for (const t of ["Waiting for their sign-in to MyClassBoard", "send nothing else new", "resend the sign-in link itself", "never \"tap the card above\"",
+      "setup_answered { item: \"school_sign_in\" }", "they say they signed in", "the plan reports it", "Flock's line that the sign-in is done",
+      "setup_answered { item: \"school_sign_in\", skipped: true }", "\"You can sign in to MyClassBoard later: <the link>\""]) expect(w.focus, t).toContain(t);
+    expect(w.focus).not.toContain("Shall I connect");
+    expect(w.focus).not.toContain(ACTIVITIES);
+    await k.op("setup_answered", { item: "school_sign_in", skipped: true });
+    expect((await k.op("status", {})).focus).toContain("Shall I connect your WhatsApp now");
+  });
+
+  it("no wait when the school app was skipped", async () => {
+    const k = await boot();
+    await k.op("school_updates", { channels: ["app"], app_url: "https://tcis.myclassboard.com" });
+    await k.op("setup_answered", { item: "school_app", skipped: true });
+    expect((await k.op("status", {})).focus).toContain(ACTIVITIES);
+  });
+
   it("a school app they would rather leave is skipped, and the setup goes on", async () => {
     const k = await boot();
     await k.op("school_updates", { channels: ["app"], app: "Entab", app_url: "https://entab.example.org" });
@@ -212,6 +239,10 @@ describe("status: one question at a time", () => {
     await k.op("school_updates", { check_time: "16:00" });
     expect((await k.op("status", {})).focus).toContain("flock-helper");
     await k.op("setup_answered", { item: "school_app" });
+    // One sign-in finishes before the next (owner, live run 10): nothing about WhatsApp while the school sign-in is open.
+    const wait = await k.op("status", {});
+    expect(wait.focus).not.toContain("Shall I connect your WhatsApp");
+    await k.op("setup_answered", { item: "school_sign_in" });
     const s = await k.op("status", {});
     expect(s.focus).toContain("\"Shall I connect your WhatsApp now, so I can read the activity groups?\"");
     expect(s.focus).not.toContain("school groups");
@@ -298,7 +329,7 @@ describe("status: one question at a time", () => {
     const k = await boot();
     const r = await k.op("setup_answered", { item: "sign_in" });
     expect(r).toMatchObject({ code: "APP_REFUSED", status: 400 });
-    expect(r.error).toContain("updates, school_app, whatsapp, email, activities");
+    expect(r.error).toContain("updates, school_app, school_sign_in, whatsapp, email, activities");
   });
 });
 

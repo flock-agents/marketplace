@@ -45,8 +45,12 @@ word:
 - A no or later to WhatsApp or Gmail: `setup_answered { item, skipped: true }`, one line that any time they can say
   "connect WhatsApp" or "connect Gmail", then `status`.
 - The time: `school_updates { check_time: "HH:MM" }`, 24-hour; a plain ok or no time is `"16:00"`.
-- Once the school app is handed on: `setup_answered { item: "school_app" }`, then `status`, and ask its next question in
-  the same message. They'd rather not now: the same with `skipped: true`.
+- Once the school app is handed on: `setup_answered { item: "school_app" }`, and say nothing more: the setup waits for
+  the school sign-in before anything else (one sign-in finishes before the next). Send nothing new meanwhile; if they ask,
+  resend the sign-in link itself, never "tap the card above". Signed in (they say so, the plan reports it, or Flock's
+  line says it is done): `setup_answered { item: "school_sign_in" }`, then `status`. Later or no: the same with
+  `skipped: true`, and one plain line "You can sign in to MyClassBoard later: <the link>". They'd rather not hand the
+  school app on at all: `setup_answered { item: "school_app", skipped: true }`.
 - Activities: one `add_events` call with each of them, `weekdays` and `start_time` (and `end_time` when said), `who` the
   kid's name, and `reminder: 60` (an hour before) unless they say otherwise. Then `setup_answered { item: "activities" }`. "Nothing" is an answer: the same call.
 - Something they want to leave: `setup_answered { item, skipped: true }`.
