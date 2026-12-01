@@ -10,6 +10,7 @@ import { clearRuleImpacts, ruleImpacts } from "./ruleImpact";
 import { savePerson } from "./profiles";
 import { clearSaveRefusals, saveRefusals } from "./route/savePoint";
 import { PLAN_LATER_SAY } from "./makePlan";
+import { replan } from "./changes";
 import { passes, repairByChoice, type Unit } from "./repair";
 import { atomSystem } from "./score/atoms";
 import { FINDINGS_NOTE_NO_ASK } from "./judge/findings";
@@ -69,6 +70,23 @@ describe("a model with no answer never leaves a plan made by code alone", () => 
     expect(again.days[0].findings).toContain("Pizza is not one of the listed dishes for lunch.");
     expect(week(k).find((d) => d.date === "2026-12-01" && d.slot === "Lunch")!.dishes.map((x) => x.dish)).toContain("Bhindi sabzi");
     expect(ruleImpacts("mealChoice.fallback")).toEqual([]);
+  });
+});
+
+describe("a meal planned again after the family's words: why code picked it is a finding for the choice (owner, exp.8)", () => {
+  it("the re-plan's choose call has the reason with the meal's earlier plate; the model keeps it or changes it", async () => {
+    const asked: any[] = [];
+    const pick = chooser((d, u) => (d.meal === "Breakfast" ? [u.candidates[0].dish] : [roti(u), "Bhindi sabzi"]));
+    const model = async (req: ModelRequest) => { const user = parse(req); if (req.purpose === "meal plan: choose dishes") asked.push(user);
+      return pick(req, user) ?? ((req.purpose ?? "").startsWith("meal plan: score ") ? ok(fakeAtoms(req.purpose!, user)) : ok({})); };
+    const k = await home((req, user) => { if (req.purpose === "meal plan: choose dishes") asked.push(user); return pick(req, user); }, { strict: true });
+    expect((await k.op("make_plan", { from: "2026-11-30", days: 3 })).ok).toBe(true);
+    asked.length = 0;
+    await replan({ db: k.kit.db, emit: k.kit.emitChange, model, basePath: "/a/t", now: NOW, log: () => {} },
+      [{ date: "2026-12-01", slot: "Lunch", noted: ["a new stay changes who is at this meal"] }], { scope: { kind: "rule", why: "what the family's words made wrong" }, onlyChanged: true });
+    const day = asked[0].days.find((d: any) => d.id === "2026-12-01|Lunch");
+    expect(day.findings).toContain("Code planned this meal again because a new stay changes who is at this meal.");
+    expect(day.was).toBeDefined();
   });
 });
 

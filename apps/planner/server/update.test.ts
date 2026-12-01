@@ -347,16 +347,21 @@ describe("a question answered with nothing to save", () => {
 });
 
 describe("one fact, one home: the family's rows a profile holds already (by structure)", () => {
-  it("an avoid of every meal the profile's never holds goes beside it; a rule kept to one meal stays", async () => {
-    const f = fake({ read: () => ({
+  it("an avoid of every meal the profile's never holds is a finding for the next read, which removes it; a rule kept to one meal stays", async () => {
+    const f = fake({ read: (user, n) => (n === 1 ? {
       profiles: [{ who: "house", never: ["mushrooms"], quote: "No mushrooms in the house either" }],
       rules: [{ op: "add", hard: true, what: "avoid", items: ["mushrooms"], quote: "No mushrooms in the house either" },
-        { op: "add", hard: true, what: "avoid", items: ["peanuts"], meals: ["Lunch"], quote: "no peanuts at lunch" }] }) });
+        { op: "add", hard: true, what: "avoid", items: ["peanuts"], meals: ["Lunch"], quote: "no peanuts at lunch" }] }
+      : { tidy: (user.rule_findings ?? []).map((x: { id: string }) => ({ id: x.id, remove: true, why: "the never list keeps it" })) }) });
     const k = await boot({ model: f.model, now: NOW, household: async () => HOUSEHOLD });
     await k.op("update", { chat: chat(["m1", "Kritika", "No mushrooms in the house either. And no peanuts at lunch."]) });
-    const own = listRules(k.kit.db).filter((x) => !x.source);
-    expect(own.map((x) => x.quote)).toEqual(["no peanuts at lunch"]);
+    const own = () => listRules(k.kit.db).filter((x) => !x.source).map((x) => x.quote);
+    // Code never deletes on its own (owner, exp.8): kept until the read decides.
+    expect(own()).toEqual(["No mushrooms in the house either", "no peanuts at lunch"]);
     expect(listRules(k.kit.db).some((x) => x.source === "profile:house:never")).toBe(true);
+    await k.op("update", { chat: chat(["m2", "Kritika", "Thanks!"]) });
+    expect(f.calls.filter((c) => c.purpose === "update: read the new lines")[1].user.rule_findings).toEqual([expect.objectContaining({ finding: "A rule from a profile already keeps this." })]);
+    expect(own()).toEqual(["no peanuts at lunch"]);
   });
 
   it("a food said of one meal stays that meal's: the prompt keeps it off the never list, and code saves what the read wrote", async () => {

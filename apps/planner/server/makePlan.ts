@@ -83,7 +83,7 @@ import { CONTAINS_SCHEMA, CONTAINS_SYSTEM } from "./setup";
 import { fillFood, scoreContext } from "./score/context";
 import { templateChooser } from "./score/choose";
 import { chooseRange, chooseUnit, idOf, noticedServed, type ChooseDeps, type Choice, type MealToChoose, type Served } from "./judge/mealChoice";
-import { exceptionFinding, habitDaysFinding, noOneFinding, pastPlateFinding, servedFinding, type Finding } from "./judge/findings";
+import { exceptionFinding, habitDaysFinding, noOneFinding, pastPlateFinding, replanWhyFinding, servedFinding, type Finding } from "./judge/findings";
 import { judgeNotes, offPlan } from "./judge/notes";
 import type { MealGap } from "./score/flags";
 
@@ -254,7 +254,10 @@ export type MakePlanDeps = { db: Db; emit: Emit; model: ModelCall; weekStart: st
   /** A change the family made by hand to these slot-days (`only`): their dishes kept as set, the meal scored and repaired around
    *  them, saved and said like any other (round 16: one pipeline for every write). "whole": each person's own dishes there are
    *  as set too (an edit that saw them: none set means that person has the family's plate there). */
-  settle?: boolean | "whole" };
+  settle?: boolean | "whole";
+  /** Why code planned each meal of a change again (update.ts), by slot-day key: findings for the choice, which keeps the meal's
+   *  earlier plate or changes it (owner, exp.8). */
+  why?: Map<string, string[]> };
 
 /** The question when the planner knows none of the family's dishes for some meals (reason no_dishes). */
 export function noDishesAsk(slots: string[]): string {
@@ -726,6 +729,7 @@ async function planInScope(deps: MakePlanDeps & { log: (line: string) => void },
   /** What code noticed of a meal before the model chooses it (owner, exp.6: findings to the choice), by its slot-day key. */
   const noticedBefore = new Map<string, Finding[]>();
   const notice = (k: string, f: Finding) => noticedBefore.set(k, [...(noticedBefore.get(k) ?? []), f]);
+  for (const [k, ws] of deps.why ?? []) for (const w of ws) notice(k, replanWhyFinding(w));
   /** The fill's dishes past what the meal's plates hold (one dal means one dal, a small box), by slot-day key: a finding to the
    *  choice; kept to the plate only where the model never chooses the meal (the fill's plate is the fallback). */
   const beyondAt = new Map<string, string[]>();

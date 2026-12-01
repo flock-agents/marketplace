@@ -7,7 +7,7 @@ import type { PlanDay } from "../planDays";
 import { ruleHits, type Week } from "../planChecks";
 
 export type FindingKind = "rule" | "twice" | "same_day" | "not_listed" | "made" | "not_planned" | "type" | "new_past" | "for_nobody"
-  | "nothing" | "asked_change" | "kept_missing" | "not_at_meal" | "past_plate" | "habit_days" | "empty" | "exception" | "served" | "no_one";
+  | "nothing" | "asked_change" | "kept_missing" | "not_at_meal" | "past_plate" | "habit_days" | "empty" | "exception" | "served" | "no_one" | "replan_why";
 /** A thing code noticed: its kind, the sentence the model reads, and what it is about. */
 export type Finding = { kind: FindingKind; text: string; dish?: string; who?: string[] };
 
@@ -56,6 +56,8 @@ export const nothingFinding = (who: string): Finding => ({ kind: "nothing", who:
 export const askedChangeFinding = (dish: string): Finding => ({ kind: "asked_change", dish, text: `The family asked for something other than ${dish} at this meal.` });
 export const keptMissingFinding = (dish: string): Finding => ({ kind: "kept_missing", dish, text: `${dish} was set to stay at this meal and is not in this plate.` });
 export const notAtMealFinding = (who: string): Finding => ({ kind: "not_at_meal", who: [who], text: `${who} is not at this meal.` });
+/** Why code planned a meal again after the family's words (update.ts): the model keeps its earlier plate or changes it. */
+export const replanWhyFinding = (why: string): Finding => ({ kind: "replan_why", text: `Code planned this meal again because ${why}.` });
 export const emptyFinding = (): Finding => ({ kind: "empty", text: "This plate has no dishes." });
 export const pastPlateFinding = (beyond: string[]): Finding => ({ kind: "past_plate",
   text: `This plate has more dishes than the family's plates here hold: ${andList(beyond)} beyond them.` });

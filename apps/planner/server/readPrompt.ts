@@ -6,6 +6,7 @@ import { WEEKDAYS } from "./dates";
 import { EXCEPTION_KINDS } from "./exceptions";
 import { CATALOG, PLANNER_READ_TAGS } from "./kinds";
 import { PLAN_STYLE_READ, PLAN_STYLE_SCHEMA } from "./score/setupStyle";
+import { FINDINGS_NOTE } from "./judge/findings";
 
 const STR = { type: "string" }, STRS = { type: "array", items: STR }, NUM = { type: "number" };
 const DAYS = { type: "array", items: { type: "string", enum: [...WEEKDAYS] } };
@@ -54,6 +55,7 @@ export const READ_SCHEMA = obj({
   released: list({ id: STR, answer: { type: "string", enum: ["yes", "no", "temporary", "permanent"] }, from: STR, to: STR, quote: STR }, ["id", "answer", "quote"]),
   asks: list({ kind: { type: "string", enum: ["who", "box", "word", "plate", "fast", "allergy", "health", "visit", "fallback"] }, about: STR, text: STR }, ["kind", "about", "text"]),
   plan_reply: obj({ reply: { type: "string", enum: ["ok", "changes"] }, quote: STR }, ["reply", "quote"]),
+  tidy: list({ id: STR, remove: { type: "boolean" }, why: STR }, ["id", "remove"]),
 });
 
 /** The catalog as the read sees it: one line per kind, its meals and its sub-kinds. */
@@ -147,8 +149,11 @@ The plan sent to them (plan_sent, when given: its days and meals): plan_reply on
 
 Open questions of the setup (open: id and question): answered: each one the new lines answer, with the words that answer it, also when there is nothing else to write ("the cook handles everything").`;
 
+/** The saved rules code noticed something about (owner, exp.8: findings, the read decides). */
+const TIDY = `Saved rules code noticed something about (rule_findings, when given: id, the rule, the finding): ${FINDINGS_NOTE} tidy: one { id, remove, why } for each: remove true only when the rule adds nothing the family needs (it names no food, another saved rule says the same, the person's diet already keeps it); else false. Never remove a rule the family's words still need.`;
+
 /** The read's instructions: the tags and the catalog laid in. */
 export function readSystem(): string {
   return [HEAD, PEOPLE, HOME, MEALS.replace("${TAGS}", PLANNER_READ_TAGS.join(", ")).replace("${CATALOG}", catalogLines().join("\n")),
-    RULES.replace("${BASE}", "egg, meat, fish, onion_garlic, nuts, peanut, sugar, white_rice, dairy, root_veg, millet"), PLAN_STYLE_READ, AFTER].join("\n\n");
+    RULES.replace("${BASE}", "egg, meat, fish, onion_garlic, nuts, peanut, sugar, white_rice, dairy, root_veg, millet"), PLAN_STYLE_READ, AFTER, TIDY].join("\n\n");
 }

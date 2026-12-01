@@ -152,9 +152,15 @@ export function unitsOf(d: PlanDay, m: MealScore, bar: (p: string) => number, da
   return out;
 }
 
+/** Is a meal chosen again kept, by the model's scores (owner, exp.8: never by counting gates): it now passes where it did not,
+ *  or it raises the week without lowering the meal's own overall (a gate the model's answers fail zeroes it: gates.ts). */
+export function keptByScores(s: MealScore, best: { s: MealScore; week: number }, week: number, bar: (p: string) => number): boolean {
+  return (passes(s, bar) && !passes(best.s, bar)) || (week > best.week + 1e-9 && s.overall + 1e-9 >= best.s.overall);
+}
+
 /** The plan's failing meals repaired one by one, in order (owner, exp.4): each at its smallest unit first, chosen again by the
- *  model with why (the rest of the plan fixed), its meals judged again, kept when it fails fewer hard gates or raises the week
- *  without lowering the meal, else put back; then the next unit up. A meal the model never answered for takes the formula's
+ *  model with why (the rest of the plan fixed), its meals judged again, kept when it passes now or raises the week without
+ *  lowering the meal (keptByScores), else put back; then the next unit up. A meal the model never answered for takes the formula's
  *  small changes only where a test allows it (`fallback`). Answers the meals still not right, with their best score. */
 export async function repairByChoice(meals: PlanDay[], deps: ChoiceRepairDeps, loops: LoopLog[] = []): Promise<Pending[]> {
   const pending: Pending[] = [];
@@ -177,7 +183,7 @@ export async function repairByChoice(meals: PlanDay[], deps: ChoiceRepairDeps, l
       if (outcome !== "applied") { tries.push({ why: `${u.kind} chosen again: ${outcome}`, overall: best.s.overall, ease: best.s.scores.ease, week: Math.round(best.week * 100) / 100, kept: false }); continue; }
       await deps.rescore(u);
       const all = deps.score(), s = all.get(key), week = weekMean(all);
-      const kept = !!s && (failed(s) < failed(best.s) || (failed(s) === failed(best.s) && ((passes(s, bar) && !passes(best.s, bar)) || (week > best.week + 1e-9 && s.overall + 1e-9 >= best.s.overall))));
+      const kept = !!s && keptByScores(s, best, week, bar);
       tries.push({ why: `${u.kind} chosen again${u.who ? ` for ${u.who}` : ""}`, overall: s?.overall ?? 0, ease: s?.scores.ease ?? 0, week: Math.round(week * 100) / 100, kept });
       if (kept) { best = { s: s!, week }; deps.kept?.(u); }
       else for (const x of back) deps.apply(x.day, x.c);
