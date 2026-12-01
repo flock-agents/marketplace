@@ -43,7 +43,9 @@ export async function planLoop(ask: Ask, i: LoopInput, log: (l: string) => void 
   const plan = async (targets: Target[], current: PlannedMeal[], purpose: "plan" | "revise") => {
     trace.push(purpose);
     const keys = new Set(targets.map(mealKey));
-    return planStep(ask, { household: i.household, today: i.today, targets, fixed: current.filter((m) => !keys.has(mealKey(m))), history: i.history,
+    // Each meal is planned again from what it is now: only what is wanted or failed changes.
+    const withNow = targets.map((t) => ({ ...t, now: current.find((m) => mealKey(m) === mealKey(t)) ?? null }));
+    return planStep(ask, { household: i.household, today: i.today, targets: withNow, fixed: current.filter((m) => !keys.has(mealKey(m))), history: i.history,
       dishNotes: i.dishNotes, newDishesPerWeek: i.newDishesPerWeek, findings: findings(current) }, purpose, log);
   };
   const score = async (current: PlannedMeal[], wanted: Target[]) => {

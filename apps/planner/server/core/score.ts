@@ -3,10 +3,10 @@
 // meal (presence.ts) and each one's plate and needs; the judgement is the model's. Code only weighs it (the household's weights)
 // to compare rounds, and lists the meals the model says fail.
 import type { Ask, Asked } from "./ask";
-import { householdText, mealsText, nameOf } from "./context";
+import { dishesText, nameOf, needsText, planningText } from "./context";
 import { findingsSection } from "./findings";
 import { needsFor, platesFor, presentAt } from "./presence";
-import { allNeeds, mealKey, type Household, type PlannedMeal, type Weights } from "./types";
+import { mealKey, type Household, type PlannedMeal, type Weights } from "./types";
 
 export type PlateScore = { who: string; score: number; ok: boolean; why: string };
 export type MealScore = { date: string; meal: string; plates: PlateScore[] };
@@ -27,8 +27,11 @@ four things and return JSON. Judge only from the household and the plan given (t
    cook from its name? A category of food ("Dal": which dal?, "Sabzi", "Usual sabji", "Curry", "Rice dish", "Salad") fails the
    plate; why names it and asks for a specific dish ("Moong dal", "Bhindi sabzi"). During a fast the plate is what the fast
    allows; accompaniments alone are no plate. Check the plate against every need listed for that person, one by one,
-   in its own words: "plain phulka or chapati" is broken by a missi roti or a paratha on their plate. A standing need is kept by
-   the dishes themselves and needs no note: a plate with no note is fine. A note is only for what is different on that plate at
+   in its own words: "plain phulka or chapati" is broken by a missi roti or a paratha on their plate; a person's usual dish at a
+   meal ("oats in the morning") is kept only when it is on their plate, as their own dish beside the family's. Someone
+   listed with no plate at a meal they fast through keeps their fast; someone with no plate who should eat there fails. A
+   standing need is kept by the dishes themselves and needs no note: a plate with no note is fine, and why never asks for a
+   note ("less spicy", "less salt"): it names the dish to change or set aside for them. A note is only for what is different on that plate at
    that meal (their own dish, or a one-off instruction for this meal); a note that only restates a standing need ("less oil",
    "extra ghee on her chapati"), a prep step or a cooking tip is a minor issue: score the plate a little lower, never fail it for
    that alone. who: the person's id as listed. score 0 to 10 (10: complete, goes together, keeps
@@ -43,7 +46,8 @@ four things and return JSON. Judge only from the household and the plan given (t
    and a required repeat that comes less often than said is a problem. Their everyday staple (the roti or rice they eat at every
    meal) is no repeat. Everything else varies: no dish or main vegetable again too soon (a sabzi or a dal twice in three days is
    too soon), never at two meals of one day, never on back-to-back days, no main food twice in a day, no dish they swapped out
-   coming back. Go through every repeat in the findings and judge each one. score 0 to 10, ok, why naming each repeat that is a
+   coming back. A dish the family keeps for a set day ("Friday is khichdi night") comes on that day, not on others. Go
+   through every repeat in the findings and judge each one. score 0 to 10, ok, why naming each repeat that is a
    problem, and meals: the meals best changed, only from "Meals that may change" (of a repeat between a meal that may change and
    one that may not, name the one that may change).
 4. needs: every need on the checklist (each with its id and whose it is), met or not by the plan as a whole, why, and meals: where
@@ -71,26 +75,24 @@ export const SCORE_SCHEMA = {
 /** `changeable`: the meals a failure may name for change (sessions, variety); `findings`: code's automatic observations. */
 export type ScoreInput = { household: Household; plan: PlannedMeal[]; history: PlannedMeal[]; toScore: PlannedMeal[]; changeable: string[]; findings: string[] };
 
-/** A need as the scorer reads it: its id, whose, its words and scope. */
-const needLine = (h: Household, x: ReturnType<typeof allNeeds>[number]): string =>
-  `${x.id} (${nameOf(h.tree, x.node)}${x.everyone ? ", for everyone while they are here" : ""}): ${x.text}${x.meals.length ? ` [meals: ${x.meals.join(", ")}]` : ""}${x.days ? ` [days: ${x.days}]` : ""}${x.from ? ` [from ${x.from} to ${x.to ?? x.from}]` : ""}${x.hard ? " [hard]" : ""}`;
-export const needsText = (h: Household): string => allNeeds(h).map((x) => `- ${needLine(h, x)}`).join("\n") || "(none)";
-
-/** A meal's plates to score, one per person eating it, each with the needs that hold for them there. */
+/** A meal's plates to score, one per person eating it, each with the needs that hold for them there; someone listed for the meal
+ *  with no plate (a fast through it) is shown as having none. */
 export function platesText(h: Household, m: PlannedMeal): string {
   const present = presentAt(h.tree, h.routine.where, m.date, m.meal);
   const plates = platesFor(m, present, h.tree);
-  return [`${mealKey(m)}:`, ...plates.map((p) => {
-    const needs = needsFor(h.tree, p.who, present, m.date, m.meal).map((x) => x.text);
-    return `  - ${p.who} (${nameOf(h.tree, p.who)}${p.packed ? ", packed" : ""}): ${p.dishes.join(", ") || "(nothing)"}${p.note ? ` [${p.note}]` : ""} | needs: ${needs.join("; ") || "none said"}`;
+  const needs = (who: string) => needsFor(h.tree, who, present, m.date, m.meal).map((x) => x.text).join("; ") || "none said";
+  return [`${mealKey(m)}:`, ...present.map((e) => {
+    const p = plates.find((x) => x.who === e.who);
+    const plate = p ? `${p.dishes.join(", ")}${p.note ? ` [${p.note}]` : ""}` : "no plate at this meal";
+    return `  - ${e.who} (${nameOf(h.tree, e.who)}${p?.packed ? ", packed" : ""}): ${plate} | needs: ${needs(e.who)}`;
   })].join("\n");
 }
 
 export function scorePrompt(i: ScoreInput): { system: string; user: string; schema: object } {
   const user = [
-    "Household:", householdText(i.household), "",
-    "The plan:", mealsText(i.plan), "",
-    "Recent meals (history):", mealsText(i.history), "",
+    "Household (the needs are in the checklist below):", planningText(i.household, { needs: false }), "",
+    "The plan (each meal's dishes; the plates to score are below):", dishesText(i.plan), "",
+    "Recent meals (history):", dishesText(i.history), "",
     "Plates to score:", i.toScore.length ? i.toScore.map((m) => platesText(i.household, m)).join("\n") : "(none: their scores are known)", "",
     "Needs checklist:", needsText(i.household), "",
     "Meals that may change:", i.changeable.join(", ") || "(none)", "",

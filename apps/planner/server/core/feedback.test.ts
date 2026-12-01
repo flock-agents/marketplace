@@ -60,9 +60,11 @@ describe("M3: feedback", () => {
     // The rule is saved; the touched meal is re-planned; the whole range was scored, and only the breaking meal revised.
     const h = k.planner.week.households.load().household;
     expect(h.tree.find((n) => n.id === "household")!.needs.map((x) => x.text)).toContain("lunch is roti and one sabzi, no dal");
-    expect(model.calls[1].user).toContain("- 2026-12-02|Lunch\n  eating: Yogesh, Kritika; not at this meal: Evani\n  family wants: roti and one sabzi, no dal or rice");
+    // The touched meal is planned from what it is now: only what the family wants changes.
+    expect(model.calls[1].user).toContain("- 2026-12-02|Lunch\n  now: Chapati, Aloo gobi, Moong dal, Steamed rice | plates: household: Chapati, Aloo gobi, Moong dal, Steamed rice\n  eating: Yogesh, Kritika; not at this meal: Evani\n  family wants: roti and one sabzi, no dal or rice");
     expect(model.calls[2].user).toContain("2026-12-04 Dinner");
-    expect(model.calls[3].user).toContain("- 2026-12-03|Lunch\n  eating: Yogesh, Kritika; not at this meal: Evani\n  failed because: Thursday lunch still has masoor dal");
+    expect(model.calls[3].user).toContain("- 2026-12-03|Lunch\n  now: Chapati, Bhindi sabzi, Masoor dal");
+    expect(model.calls[3].user).toContain("  eating: Yogesh, Kritika; not at this meal: Evani\n  needs here: veg, lunch-is-roti-and-one-sabzi-no-dal, yogesh-protein, kritika-protein\n  failed because: Thursday lunch still has masoor dal");
     const lunches = k.planner.week.plans.list("2026-12-02", "2026-12-04").filter((m) => m.meal === "Lunch").map((m) => m.dishes.join(", "));
     expect(lunches).toEqual(["Chapati, Aloo gobi", "Chapati, Bhindi sabzi", "Chapati, Mixed veg sabzi"]);
     expect(r.changed).toHaveLength(2);

@@ -19,6 +19,12 @@
 - Repeats like the same sabzi or dal too often, or carrot two days running, are caught and changed.
 - A small change stays small: only the meals you named, and any meal that goes against what you just said.
 - Something you already told me during setup is never asked again; I only ask what's missing.
+- Fixing a few meals is quicker now: I look again only at the meals that need it.
+- A dish you keep for a set day, like khichdi on Friday, stays on that day.
+- Someone's usual dish, like oats for grandpa in the morning, comes as their own dish, and everyone else still gets the family's breakfast.
+- On a fasting day, the person fasting gets no plate at those meals.
+- During setup I ask once what time your cook comes and how long she has, so the plan fits her time.
+- When something in the plan could go either way, I ask you one quick question about what you prefer, and remember your answer for every plan after.
 
 ## 4.6.2-exp.11
 

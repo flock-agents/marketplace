@@ -38,11 +38,14 @@ export function presentAt(tree: readonly TreeNode[], where: { who: string; meal:
   return out;
 }
 
-/** Each eater's plate at a meal: their own, else their nearest group's, else the household's, else the meal's dishes. */
+/** Each eater's plate at a meal: their own, else their nearest group's, else the household's; the meal's dishes for everyone
+ *  only when the model gave no plates at all. Someone the model gave no plate, or a plate with no dishes (a fast through this
+ *  meal), has none: the model's plates are kept as given. */
 export function platesFor(m: PlannedMeal, present: Eater[], tree: readonly TreeNode[]): Plate[] {
-  return present.map((e) => {
+  return present.flatMap((e) => {
     const own = lineage(tree, e.who).map((n) => m.plates.find((p) => p.who === n.id)).find(Boolean);
-    return { who: e.who, dishes: own?.dishes ?? m.dishes, ...(e.packed || own?.packed ? { packed: true } : {}), ...(own?.note ? { note: own.note } : {}) };
+    const dishes = m.plates.length ? own?.dishes ?? [] : m.dishes;
+    return dishes.length ? [{ who: e.who, dishes, ...(e.packed || own?.packed ? { packed: true } : {}), ...(own?.note ? { note: own.note } : {}) }] : [];
   });
 }
 

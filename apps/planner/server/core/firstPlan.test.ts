@@ -73,7 +73,13 @@ describe("M2: the first plan", () => {
     expect(model.purposes()).toEqual(["plan", "score", "revise", "score", "reply"]);
     // The revise call is asked only the failing meals, with the scorer's own reasons.
     const revise = model.calls[2].user;
-    expect(revise).toContain("- 2026-12-02|Dinner\n  eating: Shiva, Ankita, Appa, Agastya\n  failed because: shiva: Dal is a category");
+    expect(revise).toContain("- 2026-12-02|Dinner\n  now: Phulka, Dal, Bhindi sabzi");
+    expect(revise).toContain("  eating: Shiva, Ankita, Appa, Agastya\n  needs here: no-eggs, diabetic, no-rice-night\n  failed because: shiva: Dal is a category");
+    // Small and focused: each need that holds there once, the other meals by their dishes only; no household dump, no ideas.
+    expect(revise).toContain("Needs (by id):\n- no-eggs (Household): vegetarian, no eggs at home [hard]");
+    expect(revise).toContain("Fixed meals (dishes only, for variety; do not return them):\n2026-12-02 Breakfast: Idli (shiva, ankita, agastya only), Coconut chutney, Ragi dosa (appa only)");
+    for (const bloat of ['"tree"', "Dish ideas", "| plates: shiva: Idli"]) expect(revise).not.toContain(bloat);
+    expect(model.calls[2].system).toContain("Return only those meals");
     expect(revise).toContain("- 2026-12-02|Lunch");
     expect(revise).not.toContain("- 2026-12-03|Lunch");
     const saved = k.planner.week.plans.list("2026-12-02", "2026-12-04");
@@ -140,7 +146,7 @@ describe("M2: the first plan", () => {
     const model = fakeModel({});
     const k = await setup(model);
     const r = await k.op("plan", {});
-    expect(r).toMatchObject({ ok: false, say: "Your plan is taking a bit longer. I'll send it shortly." });
+    expect(r).toMatchObject({ ok: false, say: "Your plan is on its way." });
     expect(k.rows("slot_days")).toHaveLength(0);
   });
 });

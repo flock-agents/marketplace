@@ -77,7 +77,10 @@ The household is mostly their own words, organised by group or person:
   gave it in tree.upsert): what they eat or don't, a diet, an allergy, health, likes and dislikes, portions, a fast, a box,
   how often they want something. Each in a few plain words a cook would read ("vegetarian, eggs are fine", "no nuts in the school
   box", "two phulkas and no rice at dinner", "low oil, high protein", "rajma chawal about twice a week", "one sabzi is enough at
-  lunch"), never their whole sentence. When a new group or person joins (visitors) and the family has not said what they eat, write one short "question" asking
+  lunch", "khichdi on Friday dinner"), never their whole sentence. A dish they keep for a set day ("Friday is khichdi night",
+  "Sunday is always poha") is a need on the household with that meal and those days, also in the slot's usual, so plans put it
+  on that day and not on others. A person's usual dish at a meal ("my mother mostly has oats in the morning") is a need of that
+  person at that meal: their own dish, beside the family's. When a new group or person joins (visitors) and the family has not said what they eat, write one short "question" asking
   what they eat. A need said of two or more named people ("me and my wife try to keep it low oil") is on each of them. A person's exception is
   theirs only ("we're veg, eggs okay for our son": the household is
   veg, the son's need says he eats eggs). What a visitor eats is theirs: "my parents don't eat eggs" is a need of the Parents.
@@ -89,7 +92,8 @@ The household is mostly their own words, organised by group or person:
   not the cook. A fast: which days, which meals ("till evening" is breakfast and lunch), what they eat after. A fast with no day
   said is asked about, never set for every day. Use a need's id to change it; needs.remove drops one they take back.
 - Feedback on the plan: what they want at a planned meal goes in touches. When it says how they want meals in general ("parathas
-  are a weekend thing", "his box should be one simple thing", "no dal at lunch, just roti and one sabzi"), it is also a need,
+  are a weekend thing", "khichdi is our Friday thing, not Tuesday", "his box should be one simple thing", "no dal at lunch, just
+  roti and one sabzi"), it is also a need (a set day changes or adds that need with its days),
   so every later plan keeps it, also when no meal is planned.
 - weights: only when they say what matters more for them (plates, effort, variety, needs; numbers that sum to 1).
 

@@ -20,8 +20,8 @@ import { mealKey, type PlannedMeal } from "./types";
 /** A line's words as lines are compared for repeats. */
 const textKey = (l: ChatLine): string => `t:${l.text.toLowerCase().replace(/\s+/g, " ").trim()}`;
 
-/** What the family is told when a plan could not be made: never that it is planned. */
-export const PLAN_LATER = "Your plan is taking a bit longer. I'll send it shortly.";
+/** What the family is told only when a model call truly failed: never that it is planned. */
+export const PLAN_LATER = "Your plan is on its way.";
 /** How far back the planner sees what was eaten. */
 export const HISTORY_DAYS = 14;
 /** How far ahead a message's read sees the planned meals. */
