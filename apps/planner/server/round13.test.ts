@@ -4,7 +4,6 @@ import { describe, expect, it } from "bun:test";
 import { boot } from "./testkit";
 import { addRule, commit, listSlotDays, upsertLibrary, upsertSlot } from "./slotStore";
 import { savePerson, saveProfile, saveStay } from "./profiles";
-import { better, easeAsk, easeVerdict, needsAsking, passes, pendingAsk, repairPlan, type Candidate } from "./repair";
 import { getScoreProfile, applyProfileChanges } from "./score/profileStore";
 import { mainFoods } from "./mainFoods";
 import { catalogItem, proteinOf } from "./kinds";
@@ -33,55 +32,6 @@ const score = (o: { overall: number; gates?: [string, boolean, string?][]; perso
   weights: { household: 25, people: 25, variety: 25, ease: 25 }, reasons: [], scores: { household: 8, people: 8, variety: 8, ease: 8, person: o.person ?? { Asha: 9 } },
   gates: (o.gates ?? []).map(([gate, okay, reason]) => ({ gate: gate as any, ok: okay, reason: reason ?? "", who: ["Asha"] })) });
 
-describe("the repair loop", () => {
-  const bar = () => 7;
-  it("a meal failing full_plate gets its missing part added (the candidate that clears the gate is kept)", () => {
-    const d = day({ dishes: ["Rice"] });
-    const byDishes = (xs: string[]) => (xs.includes("Dal") ? score({ overall: 8, gates: [["full_plate", true]] }) : score({ overall: 0, gates: [["full_plate", false, "Asha: no dal"]] }));
-    const left = repairPlan([d], { score: () => new Map([["2026-12-01|dinner", byDishes(d.dishes)]]), bar, log: () => {},
-      candidates: () => [{ dishes: ["Rice", "Dal"], why: "Dinner needs its dal: Dal added" }], apply: (x, c) => { x.dishes = [...c.dishes]; }, anew: () => null });
-    expect(d.dishes).toEqual(["Rice", "Dal"]);
-    expect(left).toEqual([]);
-  });
-  it("a hard-rule break gets the closest allowed swap, never a dish dropped", () => {
-    const d = day({ dishes: ["Roti", "Egg curry"] });
-    const s = (xs: string[]) => (xs.includes("Egg curry") ? score({ overall: 0, gates: [["critical", false, "Egg curry is egg: against Asha's rule \"no eggs\""]] }) : score({ overall: 8, gates: [["critical", true]] }));
-    repairPlan([d], { score: () => new Map([["2026-12-01|dinner", s(d.dishes)]]), bar, log: () => {},
-      candidates: () => [{ dishes: ["Roti", "Paneer curry"], why: "swap" }], apply: (x, c) => { x.dishes = [...c.dishes]; }, anew: () => null });
-    expect(d.dishes).toEqual(["Roti", "Paneer curry"]);
-  });
-  it("a change is kept only when the week's overall rises: a goal that costs more variety than it gives is not kept", () => {
-    const d = day({ dishes: ["Roti", "Aloo gobi"] });
-    let weekCost = 0;
-    const map = () => new Map([["2026-12-01|dinner", d.dishes.includes("Paneer bhurji") ? score({ overall: 7.9, person: { Asha: 8 } }) : score({ overall: 8, person: { Asha: 6 } })],
-      ["2026-12-02|dinner", score({ overall: 8 - weekCost })]]);
-    const goal: Candidate = { dishes: ["Roti", "Paneer bhurji"], why: "protein", goal: { who: "Asha", goal: "high_protein", kind: "Gravy" } };
-    const left = repairPlan([d], { score: map, bar, log: () => {}, candidates: () => [goal], apply: (x, c) => { x.dishes = [...c.dishes]; }, anew: () => null });
-    expect(d.dishes).toEqual(["Roti", "Aloo gobi"]);
-    expect(left[0].trade).toEqual({ who: "Asha", goal: "high_protein", kind: "Gravy", costs: "variety" });
-    // A trade the defaults settle (variety first) is never asked.
-    expect(needsAsking(left[0], false)).toBe(false);
-  });
-  it("better: fewer failed gates first, then the overall", () => {
-    expect(better(score({ overall: 2, gates: [["critical", true]] }), score({ overall: 9, gates: [["critical", false]] }), bar)).toBe(true);
-    expect(passes(score({ overall: 8, person: { Asha: 6.9 } }), bar)).toBe(false);
-  });
-  it("only a hard gate still failing (a hard rule, a plate) is asked; the cook's time is a bar: a light note, or one question far below it", () => {
-    const conflict = { day: day({ dishes: ["Rice"] }), score: score({ overall: 0, gates: [["critical", false, "Rice is rice: against Asha's rule \"no rice at night\""]] }) };
-    expect(needsAsking(conflict, false)).toBe(true);
-    expect(pendingAsk(conflict, () => 7).text).toBe("Asha keeps \"no rice at night\", and nothing I know for Tuesday dinner fits it. What should Asha have then?");
-    const low = { day: day({}), score: score({ overall: 7, person: { Asha: 6 } }) };
-    expect(needsAsking(low, false)).toBe(false);
-    const work = { day: day({}), score: score({ overall: 0, gates: [["ease_cutoff", false, "too much work"]] }) };
-    // Round 16: the Ease bar is no gate. Kept below it, the meal is said in a light note; far below it, asked once.
-    expect([needsAsking(work, false), needsAsking(work, true)]).toEqual([false, false]);
-    const at = (ease: number) => ({ ...work.score, scores: { ...work.score.scores, ease } });
-    expect([easeVerdict(at(3.5), 4, false), easeVerdict(at(2.2), 4, false), easeVerdict(at(2.2), 4, true), easeVerdict(at(8), 4, false)]).toEqual(["note", "ask", "note", "note"]);
-    expect(easeAsk("2026-12-03", "Lunch", 105)).toBe("Thursday lunch needs about 1h45 of cooking. Is that OK, or should I keep it simpler?");
-  });
-});
-
-/** A week planned for a household shape, from its own words only (templates, library, rules, profiles). */
 async function household(setup: (tx: any, ch: any) => void) {
   const k = await boot({ model: model(), now: NOW });
   commit(k.kit.db, k.kit.emitChange, setup);

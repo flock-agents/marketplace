@@ -4,6 +4,7 @@
 //   is done about it and what must stay as it is;
 // - the check: after saving, each point read against the saved plan, done or not, and what is still missing in plain words.
 // Code builds both requests and reads both answers in shape; their meaning is the model's.
+import { tierOf } from "../modelTiers";
 import type { ModelRequest, ModelTask } from "../model";
 import type { EditMeal, PlanEditInput } from "./planEdit";
 
@@ -12,9 +13,6 @@ const str = (v: unknown): string => (typeof v === "string" ? v.trim() : "");
 const strs = (v: unknown): string[] => (Array.isArray(v) ? v.map(str).filter(Boolean) : []);
 const rows = (v: unknown): Record<string, unknown>[] => (Array.isArray(v) ? v.filter(isObj) : []);
 
-/** Tiers of the two calls: one constant each, easy to change. */
-export const ACTION_PLAN_TIER: ModelRequest["tier"] = "balanced";
-export const DONE_CHECK_TIER: ModelRequest["tier"] = "fast";
 
 export const POINT_ACTIONS = ["edit", "remember", "fact", "no_change", "ask"] as const;
 export type PointAction = (typeof POINT_ACTIONS)[number];
@@ -43,7 +41,7 @@ export const ACTION_PLAN_SYSTEM = [
 
 /** The request for the plan of action. */
 export const actionPlanRequest = (input: ActionPlanInput, task: ModelTask): Omit<ModelRequest, "maxTokens"> => ({
-  tier: ACTION_PLAN_TIER, task, purpose: "update: feedback action plan", system: ACTION_PLAN_SYSTEM, schema: ACTION_PLAN_SCHEMA, user: JSON.stringify(input) });
+  tier: tierOf("update: feedback action plan"), task, purpose: "update: feedback action plan", system: ACTION_PLAN_SYSTEM, schema: ACTION_PLAN_SCHEMA, user: JSON.stringify(input) });
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 /** The plan of action as typed: each point in shape, ids made unique, the rest left out. */
@@ -73,7 +71,7 @@ export const DONE_CHECK_SYSTEM = [
 
 /** The request for the check. */
 export const doneCheckRequest = (input: DoneCheckInput, task: ModelTask): Omit<ModelRequest, "maxTokens"> => ({
-  tier: DONE_CHECK_TIER, task, purpose: "update: feedback done check", system: DONE_CHECK_SYSTEM, schema: DONE_CHECK_SCHEMA, user: JSON.stringify(input) });
+  tier: tierOf("update: feedback done check"), task, purpose: "update: feedback done check", system: DONE_CHECK_SYSTEM, schema: DONE_CHECK_SCHEMA, user: JSON.stringify(input) });
 
 /** The check's answer as typed: one outcome per point asked about (a point it left out: not known, so not listed). */
 export function readDoneCheck(json: unknown, ids: string[]): PointOutcome[] {

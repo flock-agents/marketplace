@@ -18,6 +18,7 @@
 //   - a meal's plate words the model judged a kind ("aloo" on the lunch's sabzi) name a type there (typesOf).
 // The plan fills a type with a real dish (the family's own of that kind, else the catalog's); the 4.6 migration moves a saved
 // type row onto its meal's plates as their words (migrateTypeRows), so it is filled, never planned.
+import { tierOf } from "./modelTiers";
 import { CATALOG, catalogItem, catalogKind, bareDish, isKindPart, isItemsPart, layerVersion, matchDish, norm, regionalWordOf, type KindPart, type MealTemplate, type TemplatePart } from "./kinds";
 import { listLibrary, listSlots, removeLibrary, upsertSlot, type Change, type LibraryDish, type Slot } from "./slotStore";
 import { dishKey } from "./dishText";
@@ -198,7 +199,7 @@ export const TYPE_CHECK_SCHEMA = { type: "object", properties: { names: { type: 
 export async function checkTypeHints(rows: LibraryDish[], ask: (req: ModelRequest) => Promise<ModelResult>, apply: (kinds: Set<string>, dishes: LibraryDish[]) => void): Promise<ModelResult | null> {
   const hinted = rows.filter((r) => !r.catalog_item && typeHint(r.name) !== undefined);
   if (!hinted.length) return null;
-  const r = await ask({ tier: "fast", task: "plan", purpose: "meal plan: dish or kind of dish", system: TYPE_CHECK_SYSTEM, schema: TYPE_CHECK_SCHEMA, maxTokens: 800,
+  const r = await ask({ tier: tierOf("meal plan: dish or kind of dish"), task: "plan", purpose: "meal plan: dish or kind of dish", system: TYPE_CHECK_SYSTEM, schema: TYPE_CHECK_SCHEMA, maxTokens: 800,
     user: JSON.stringify({ names: [...new Map(hinted.map((x) => [norm(x.name), { name: x.name, meal: x.slot, kind: x.kind ?? null }])).values()] }) });
   if (!r.ok) return r;
   const said = new Map<string, string>(((r.json as { names?: { name?: unknown; is?: unknown }[] } | undefined)?.names ?? [])

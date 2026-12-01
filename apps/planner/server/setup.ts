@@ -2,6 +2,7 @@
 // household facts Flock sends, Flock's placeholders and the names they take, the contents read of dishes, and the household
 // in plain words (a rule, a cook, a meal's plates, the kitchen). The reading itself is update.ts's one read (readPrompt.ts,
 // read.ts); apply_setup goes through it too. Nothing here decides what a family's word means: formats, data and shape only.
+import { tierOf } from "./modelTiers";
 import { eq } from "drizzle-orm";
 import { house, people as peopleTable } from "./db/schema";
 import { FREQUENCY_WORDS, GROUPS, SLOT_ORDER, SLOTS, INSTEAD_STEP, type Frequency, type SlotKind } from "./db/constants";
@@ -282,7 +283,7 @@ export async function containsRead(model: ModelCall, ask: Map<string, { name: st
   for (let i = 0; i < items.length; i += CONTAINS_BATCH) batches.push(items.slice(i, i + CONTAINS_BATCH));
   await Promise.all(batches.map(async (b, i) => {
     const tags = [...new Set(b.flatMap((d) => [...d.tags]))].sort();
-    const r = await askOnce(model, { tier: "balanced", task, purpose: `${task === "setup" ? "setup" : "meal plan"}: contains ${i + 1}/${batches.length}`, system: CONTAINS_SYSTEM,
+    const r = await askOnce(model, { tier: tierOf(`${task === "setup" ? "setup" : "meal plan"}: contains`), task, purpose: `${task === "setup" ? "setup" : "meal plan"}: contains ${i + 1}/${batches.length}`, system: CONTAINS_SYSTEM,
       user: JSON.stringify({ dishes: b.map((d) => d.name), tags }), schema: CONTAINS_SCHEMA, maxTokens: READ_MAX_TOKENS }, until, log);
     if (!r.ok || !isObject(r.json)) { log(`contains ${i + 1}: ${r.ok ? "no answer" : `${r.code}: ${r.message.slice(0, 200)}`}`); return; }
     const byKey = new Map(Object.entries(r.json).map(([k, v]) => [dishKey(k), v]));

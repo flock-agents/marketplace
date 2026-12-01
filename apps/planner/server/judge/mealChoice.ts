@@ -8,7 +8,8 @@
 // (a dish not listed, one dish twice, someone left with nothing code reads as theirs, a new dish past the week's) is a finding
 // (judge/findings.ts, owner exp.6): the meals with new findings are asked once more with them, and the model's answer then is
 // applied as it is, its findings logged. A meal the model never answers keeps the fill's plate only where a test allows it. The
-// repair asks the same way for one unit (a person's plate, a meal, a day), the rest fixed, and applies the answer.
+// plan's loop (planLoop.ts) asks the same way for its failing units (`againOf`), the rest fixed, and applies the answer.
+import { tierOf } from "../modelTiers";
 import { catalogDishId, catalogKind, isItemsPart, isKindPart, suggestable, type MealTemplate } from "../kinds";
 import { dishKey } from "../dishText";
 import { weekdayLong } from "../dates";
@@ -49,7 +50,8 @@ export type ChoiceDay = { id: string; date: string; weekday: string; meal: strin
   /** How code reads the meal is had when not cooked at home (none: cooked). */ served?: Exclude<Served, "cooked">;
   /** A box, an add-on or someone's own meal: the plate code filled from the family's plates for it. */ proposed?: string[] };
 /** `change`: the family's change a re-plan is for, in words (none: a new plan). */
-export type ChoiceInput = { meals: MealInfo[]; days: ChoiceDay[]; planned_around: Record<string, Record<string, string[]>>; new_allowed: number; change?: string };
+export type ChoiceInput = { meals: MealInfo[]; days: ChoiceDay[]; planned_around: Record<string, Record<string, string[]>>; new_allowed: number; change?: string;
+  /** The family's checklist (requirements.ts): what the plan must keep, each in their words. */ requirements?: { id: string; quote: string; asks: string }[] };
 
 /** How many catalog dishes of one kind are offered (the family's own dishes are all offered). */
 export const CATALOG_PER_KIND = 3;
@@ -68,6 +70,7 @@ export const MEAL_CHOICE_SYSTEM = [
   "Everyone at the table has a full plate: when a dish is not for someone, the plate has something of the same place for them, and each person's needs, in the family's words, are kept with dishes on the list.",
   "Who eats what is yours to say: `not_for` in your answer lists who a dish is kept off at that meal (leave it out to take the day's `not_for` as noticed); `own` lists a dish only for some people (their own dish beside the family's plate, for a visitor or someone whose rule the family's dish goes against); `family_plate` lists who has the family's plate there, their own dish of that meal left out that day.",
   "Prefer the family's own dishes. The whole answer brings at most new_allowed dishes that are not theirs, each only where it fits their plate.",
+  "`requirements` (when given) is the family's checklist, each in their own words: the plan keeps every one, what they said must come back included, as often as they said. Every plate feels complete for each person and its dishes go well together.",
   "A meal with `keep`: those dishes stay; choose only the rest (the answer is the whole plate, the kept dishes in it). A meal with `only_for`: choose that person's plate only (dishes of the meal they eat, and their own beside them). A meal with `chosen_before`: your earlier plate there, with what code noticed about it; keep it or change it, as you judge.",
   "How each meal is had and who is at it is yours to say too: a meal with `served` is one code noticed is not cooked at home that day (ordered_in, eaten_out, leftovers, or skipped: not had at all); one without it, cooked. Answer `served` (cooked, ordered_in, eaten_out, leftovers or skipped) when the family's words and the findings say otherwise; leave it out to take what was noticed. A meal not cooked at home needs no dishes. `people` in your answer: who is at the meal, when you judge it otherwise than the day's people (its `why` says who code took off or added); leave it out to take them.",
   FINDINGS_NOTE_NO_ASK,
@@ -259,7 +262,7 @@ export function readChoice(w: Week, input: ChoiceInput, r: ModelResult): { chose
 
 /** One request. Room to think: a reasoning tier that spends its whole reply budget thinking answers nothing (exp.3: Flock
  *  tried again at 8096 tokens and still had no answer, the "unavailable" fallbacks). */
-export const choiceRequest = (input: ChoiceInput): ModelRequest => ({ tier: "balanced", task: "plan", purpose: "meal plan: choose dishes", system: MEAL_CHOICE_SYSTEM,
+export const choiceRequest = (input: ChoiceInput): ModelRequest => ({ tier: tierOf("meal plan: choose dishes"), task: "plan", purpose: "meal plan: choose dishes", system: MEAL_CHOICE_SYSTEM,
   schema: MEAL_CHOICE_SCHEMA, maxTokens: READ_MAX_TOKENS, user: JSON.stringify(input) });
 
 const stopOf = (r: ModelResult): ModelResult | null => (!r.ok && (STOP_CODES as readonly string[]).includes(r.code) ? r : null);
@@ -281,7 +284,12 @@ export type ChooseDeps = { w: Week; meals: MealToChoose[]; rules: Rule[]; librar
   ask: (req: ModelRequest) => Promise<ModelResult>;
   /** Where a choice's findings are logged. */ log?: (line: string) => void;
   /** Each meal's outcome: chosen (the model's choice, in place of the fill's) or the fill's kept, with why. */
-  placed: (d: PlanDay, chosen: Choice | null, why: string[], c: Candidate[]) => void };
+  placed: (d: PlanDay, chosen: Choice | null, why: string[], c: Candidate[]) => void;
+  /** A meal chosen again by the plan's loop (planLoop.ts): why it fails, the dishes that stay, the one person whose plate alone is
+   *  chosen, and its plate before (none: a first choice). */
+  againOf?: (d: PlanDay) => { findings: string[]; keep?: string[]; only_for?: string; chosen_before?: string[] } | null;
+  /** The family's checklist (requirements.ts), shown with every request. */ requirements?: { id: string; quote: string; asks: string }[];
+  /** Ask once more the meals whose answer has new findings (a first choice; the loop's rounds score them instead). */ askAgain?: boolean };
 
 type Prepared = { infos: Map<string, MealInfo>; days: Map<string, { d: PlanDay; day: ChoiceDay; m: MealToChoose }> };
 /** Each meal's request pieces: its info (candidates over all its days, every one offered) and each day's meal. */
@@ -292,19 +300,24 @@ function prepare(o: ChooseDeps): Prepared {
     const candidates = candidatesOf({ slot: m.slot, library: o.library, templates: m.templates, cuisines: o.cuisines, child: m.days.some(o.childAt),
       filled: filledAll, howOften: o.howOften, placeOf: (n) => o.placeOf(m.slot.name, n), ownItems: o.ownItems });
     infos.set(m.slot.name.toLowerCase(), { meal: m.slot.name, words: mealWords(m.slot, o.rules), plates: m.templates.map(plateText), candidates, last_week: o.lastWeek(m.slot.name) });
-    for (const d of m.days) { const day = choiceDay(o.w, d, candidates, o); days.set(day.id, { d, day, m }); }
+    for (const d of m.days) {
+      const day = choiceDay(o.w, d, candidates, o), again = o.againOf?.(d);
+      days.set(day.id, { d, m, day: again ? { ...day, findings: uniq([...(day.findings ?? []), ...again.findings]), ...(again.keep?.length ? { keep: again.keep } : {}),
+        ...(again.only_for ? { only_for: again.only_for } : {}), ...(again.chosen_before?.length ? { chosen_before: again.chosen_before } : {}) } : day });
+    }
   }
   return { infos, days };
 }
 
 /** A request for some days' meals: the meals' infos they need, the planned meals around them (the rest of the range included),
  *  and the new dishes they may bring. */
-function inputFor(infos: Prepared["infos"], days: ChoiceDay[], around: Record<string, Record<string, string[]>>, newAllowed: number, change?: string): ChoiceInput {
+function inputFor(infos: Prepared["infos"], days: ChoiceDay[], around: Record<string, Record<string, string[]>>, newAllowed: number, change?: string,
+  requirements?: ChooseDeps["requirements"]): ChoiceInput {
   const meals = uniq(days.map((d) => d.meal.toLowerCase())).flatMap((k) => (infos.get(k) ? [infos.get(k)!] : []));
   const asked = new Set(days.map((d) => `${d.date}|${d.meal.toLowerCase()}`));
   const rest: Record<string, Record<string, string[]>> = {};
   for (const [date, byMeal] of Object.entries(around)) for (const [meal, dishes] of Object.entries(byMeal)) if (!asked.has(`${date}|${meal.toLowerCase()}`)) (rest[date] ??= {})[meal] = dishes;
-  return { meals, days, planned_around: rest, new_allowed: Math.max(0, newAllowed), ...(change ? { change } : {}) };
+  return { meals, days, planned_around: rest, new_allowed: Math.max(0, newAllowed), ...(change ? { change } : {}), ...(requirements?.length ? { requirements } : {}) };
 }
 
 /** The meals split for the requests: by date, `per` dates each, never a meal apart from its day. */
@@ -376,7 +389,7 @@ export async function chooseRange(o: ChooseDeps): Promise<{ calls: number; stop:
   const left = Math.max(0, budget - usedBefore.size), dates = cookedDates(all);
   const shares = parts.map((x) => Math.floor((left * cookedDates(x)) / dates));
   if (shares.length) shares[0] += left - shares.reduce((a, b) => a + b, 0);
-  const inputs = parts.map((x, i) => inputFor(p.infos, x, around, shares[i], o.change));
+  const inputs = parts.map((x, i) => inputFor(p.infos, x, around, shares[i], o.change, o.requirements));
   let calls = inputs.length;
   const answers = await Promise.all(inputs.map((x) => o.ask(choiceRequest(x))));
   const chosen = new Map<string, Choice>(), unanswered = new Map<string, string>();
@@ -392,7 +405,7 @@ export async function chooseRange(o: ChooseDeps): Promise<{ calls: number; stop:
   // Asked once more: every meal with findings or with no plate answered, the others fixed around it.
   // (A request with no answer at all was tried again already, by the caller's model call: not asked once more here.)
   const silent = new Set(inputs.flatMap((x, i) => (answeredAny(answers[i]) ? [] : x.days.map((d) => d.id))));
-  const again = stop ? [] : uniq([...unanswered.keys(), ...noticed.keys()]).filter((id) => p.days.has(id) && !silent.has(id));
+  const again = stop || o.askAgain === false ? [] : uniq([...unanswered.keys(), ...noticed.keys()]).filter((id) => p.days.has(id) && !silent.has(id));
   if (again.length) {
     const askDays: ChoiceDay[] = again.map((id) => {
       const day = p.days.get(id)!.day, had = chosen.get(id);
@@ -405,7 +418,7 @@ export async function chooseRange(o: ChooseDeps): Promise<{ calls: number; stop:
     for (const { day } of p.days.values()) if (day.proposed && !chosen.has(day.id) && !again.includes(day.id)) (aroundNow[day.date] ??= {})[day.meal] = day.proposed;
     const usedOthers = new Set(usedBefore);
     for (const [id, c] of settled) for (const k of newIn(p.infos.get(p.days.get(id)!.day.meal.toLowerCase())?.candidates ?? [], c)) usedOthers.add(k);
-    const input = inputFor(p.infos, askDays, aroundNow, Math.max(0, budget - usedOthers.size), o.change);
+    const input = inputFor(p.infos, askDays, aroundNow, Math.max(0, budget - usedOthers.size), o.change, o.requirements);
     calls++;
     const r = await o.ask(choiceRequest(input));
     stop = stopOf(r);
@@ -425,24 +438,4 @@ export async function chooseRange(o: ChooseDeps): Promise<{ calls: number; stop:
     o.placed(d, c, c ? [] : [unanswered.get(day.id) ?? "not answered"], p.infos.get(m.slot.name.toLowerCase())!.candidates);
   }
   return { calls, stop, fallbacks, split: inputs.length };
-}
-
-/** One unit of the plan chosen again (the repair): a person's plate, a meal or a day's meals, each with what code and the score
- *  noticed (`findings`) and what stays, the rest of the plan fixed around it. One request; the answer applied as it is, its
- *  findings logged (the repair's scores judge it). `chosen` null: no answer (`stop`: the model stopped). `candidates`: each
- *  meal's, by meal name. */
-export async function chooseUnit(o: ChooseDeps, unit: { id: string; findings: string[]; keep?: string[]; only_for?: string }[]):
-  Promise<{ chosen: Map<string, Choice> | null; why: string[]; stop: ModelResult | null; candidates: Map<string, Candidate[]> }> {
-  const p = prepare(o);
-  const candidates = new Map([...p.infos].map(([k, v]) => [k, v.candidates]));
-  const asked = unit.filter((u) => p.days.has(u.id)).map((u) => { const day = p.days.get(u.id)!.day;
-    return { ...day, findings: uniq([...(day.findings ?? []), ...u.findings]), ...(u.keep?.length ? { keep: u.keep } : {}), ...(u.only_for ? { only_for: u.only_for } : {}) }; });
-  if (!asked.length) return { chosen: null, why: ["nothing to ask"], stop: null, candidates };
-  const input = inputFor(p.infos, asked, o.around(), Math.max(0, o.newBudget - (o.usedNew?.size ?? 0)), o.change);
-  const r = await o.ask(choiceRequest(input));
-  if (!answeredAny(r)) return { chosen: null, why: [r.ok ? "no meal answered" : `no answer (${r.code})`], stop: stopOf(r), candidates };
-  const { chosen, findings, unanswered } = readChoice(o.w, input, r);
-  if (!chosen.size) return { chosen: null, why: [...unanswered].map(([id, x]) => `${id}: ${x}`), stop: null, candidates };
-  logFindings(o, joinFindings(findings, pastBudget(p, chosen, o.newBudget, new Set(o.usedNew ?? []))), chosen);
-  return { chosen, why: [], stop: null, candidates };
 }

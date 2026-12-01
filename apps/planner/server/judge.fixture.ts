@@ -1,5 +1,5 @@
 // Fakes of the round-17 model judgements for replays and tests (test data, never the planner's): a meal chooser that follows
-// the family's plates and words the way a careful reader would, plain atomic scores, and notes shown unless the family's line
+// the family's plates and words the way a careful reader would, plain scores (each plate fair, variety read off same-day and next-day repeats), and notes shown unless the family's line
 // says there is nothing to plan. They answer only their own purposes; every other call goes to the model they wrap.
 import type { ModelCall, ModelRequest, ModelResult } from "./model";
 
@@ -110,16 +110,20 @@ export function fakeChoose(u: Input): { meals: { id: string; dishes: string[]; w
 }
 
 /** Plain atomic scores: a dish again from the meal before or another meal that day scores low on repeats; everything else fair. */
-export function fakeAtoms(purpose: string, u: { items: { id: string; plate?: string[]; earlier?: { date: string; dishes: string[] }[]; same_day?: { dishes: string[] }[] }[] }) {
+export function fakeScores(purpose: string, u: Record<string, any>) {
   const kind = purpose.replace("meal plan: score ", "");
-  return { items: u.items.map((x) => {
-    if (kind === "repeat") { const last = [...(x.same_day ?? []).flatMap((m) => m.dishes), ...(x.earlier?.at(-1)?.dishes ?? [])];
-      // The same dish, or the same food named first (test data: "Bhindi" beside "Bhindi sabzi").
-      const head = (n: string) => n.toLowerCase().split(/[ (]/)[0];
-      const again = (x.plate ?? []).some((p) => last.some((d) => p.startsWith(d) || (head(p).length > 3 && head(p) === head(d))));
-      return { id: x.id, score: again ? 3 : 9, why: again ? "same as just before" : "fresh" }; }
-    return { id: x.id, score: kind === "full_plate" ? 9 : 8, why: "fair" };
-  }) };
+  if (kind === "variety") {
+    // The same dish, or the same food named first, on one day or two days running (test data: "Bhindi" beside "Bhindi sabzi").
+    const head = (n: string) => n.toLowerCase().split(/[ (]/)[0];
+    const meals: { id: string; dishes: string[] }[] = u.meals ?? [];
+    const dateOf = (id: string) => id.split("|")[0];
+    const near = (a: string, b: string) => Math.abs(Date.parse(dateOf(a)) - Date.parse(dateOf(b))) <= 86_400_000;
+    const issues = meals.flatMap((m, i) => meals.slice(i + 1).filter((o) => near(m.id, o.id) && m.dishes.some((p) => o.dishes.some((d) => p.startsWith(d) || d.startsWith(p) || (head(p).length > 3 && head(p) === head(d)))))
+      .map((o) => ({ meals: [m.id, o.id], score: 3, why: "same as just before" })));
+    return { score: issues.length ? 7 : 9, why: issues.length ? "a few repeats" : "varied", issues };
+  }
+  if (kind === "requirements") return { items: (u.requirements ?? []).map((r: { id: string }) => ({ id: r.id, met: true, why: "kept", meals: [] })) };
+  return { items: (u.items ?? []).map((x: { id: string }) => (kind === "plates" ? { id: x.id, score: 8, complete: 9, compatible: true, rules: 9, breaks: [], why: "fair" } : { id: x.id, score: 8, why: "fair" })) };
 }
 
 /** Notes shown unless the family's line says there is nothing to plan (test data's words). */
@@ -129,7 +133,8 @@ export const fakeNotes = (u: { items: { id: string; line: string }[] }) => ({ it
 export const withJudges = (m: ModelCall): ModelCall => async (req: ModelRequest) => {
   const p = req.purpose ?? "", u = (() => { try { return JSON.parse(req.user); } catch { return {}; } })();
   if (p === "meal plan: choose dishes") return ok(fakeChooseRange(u));
-  if (p.startsWith("meal plan: score ")) return ok(fakeAtoms(p, u));
+  if (p.startsWith("meal plan: score ")) return ok(fakeScores(p, u));
+  if (p === "meal plan: requirements") return ok({ requirements: [] });
   if (p === "meal plan: notes to show") return ok(fakeNotes(u));
   return m(req);
 };

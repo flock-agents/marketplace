@@ -8,7 +8,7 @@ import type { Weekly } from "../planDays";
 import { HOUSE, listProfiles, tagOf, type DietProfile } from "../profiles";
 import { foodOf } from "./views";
 import { listLibrary, listRules, type Rule, type Slot } from "../slotStore";
-import { atomCache, type AtomCache, type AtomContext } from "./atoms";
+import { scoreCache, type ScoreCache, type SectionContext } from "./sections";
 import { plateLackOf } from "./gates";
 import { listDishFrequencies } from "../habits";
 import { dishKey } from "../dishText";
@@ -22,18 +22,18 @@ import { listVisits, type VisitEstimate } from "../visitTime";
 export type ScoreContext = { people: { name: string; age: number | null; group?: string | null }[]; profiles: DietProfile[]; kitchen: Kitchen; profile: ScoreProfile; cuisines: string[];
   /** The family's exceptions: each meal is scored with the profile as they lay it there (exceptions.ts profileAt). */ exceptions?: Exception[];
   /** The cook's visits as the model estimated them (visitTime.ts). */ visits?: Map<string, VisitEstimate>;
-  /** The model's atomic answers kept for this household, and what their questions read (score/atoms.ts). */ atoms?: { cache: AtomCache; context: AtomContext } };
+  /** The model's answers kept for this household, and what their questions read (score/sections.ts). */ sections?: { cache: ScoreCache; context: SectionContext } };
 
 export function scoreContext(db: Db, o: { slots: Slot[]; cooks: KitchenCook[]; weekly: Weekly[] | null; cuisines: string[] }): ScoreContext {
   const ps = db.select({ name: people.name, age: people.age, group: people.group }).from(people).orderBy(asc(people.created_at)).all();
   return { people: ps.map((p) => ({ name: p.name, age: p.age ?? null, group: p.group ?? null })), profiles: listProfiles(db), profile: getScoreProfile(db), cuisines: o.cuisines,
     kitchen: { cooks: o.cooks, weekly: o.weekly, slots: o.slots, packed: listRules(db).filter((r) => r.what === "packed") }, exceptions: listExceptions(db), visits: listVisits(db),
-    atoms: { cache: atomCache(db), context: atomContextOf(db, o.slots, listRules(db)) } };
+    sections: { cache: scoreCache(db), context: sectionContextOf(db, o.slots, listRules(db)) } };
 }
 
-/** What the atomic questions read beside the views: each meal's words and plates, and how often each of the family's dishes
- *  comes in their words or as judged. */
-export function atomContextOf(db: Db, slots: Slot[], rules: Rule[]): AtomContext {
+/** What the score's questions read beside the views: each meal's words and plates, how often each of the family's dishes comes
+ *  in their words or as judged, and the checklist (none until the plan reads it: requirements.ts). */
+export function sectionContextOf(db: Db, slots: Slot[], rules: Rule[]): SectionContext {
   const freq = listDishFrequencies(db), library = listLibrary(db);
   const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
   const slotOf = (n: string) => slots.find((s) => same(s.name, n));
@@ -46,7 +46,7 @@ export function atomContextOf(db: Db, slots: Slot[], rules: Rule[]): AtomContext
     howOften: (dish) => { const k = dishKey(dish), f = freq.get(k), rows = library.filter((r) => r.key === k);
       const words = [...new Set(rows.flatMap((r) => [r.frequency ?? "", r.said ?? ""]).filter(Boolean))];
       return f || words.length ? [f ? `about ${f.times_per_week} a week` : "", ...words].filter(Boolean).join("; ") : null; },
-    visitOf: (v) => (v.window.reason ? `${v.window.cook ?? "the family"}: ${v.window.reason}` : null),
+    requirements: [],
   };
 }
 

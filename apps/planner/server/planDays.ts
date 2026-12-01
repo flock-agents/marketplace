@@ -4,6 +4,7 @@
 // eat; a slot the family eats out or orders in that weekday is skipped. A slot-day the family changed (`edited`) is kept as
 // it is. Nothing here reads the meaning of a word: a calendar event whose effect on meals code cannot see from its fields
 // goes to one small model call (eventsRead), and what that call is unsure of is asked of the family.
+import { tierOf } from "./modelTiers";
 import { CALENDAR_APP, INSTEAD_STEP, MAIN_SLOT_HOURS, SLOT_ORDER, VRAT_FOODS, type FastKind, type Skip } from "./db/constants";
 import { addDays, weekDates, weekdayOf, type Weekday } from "./dates";
 import { isObject } from "./family";
@@ -182,7 +183,7 @@ export async function readEvents(o: { events: CalendarEvent[] | null; dated: Dat
   if (!inWeek.length) return { changes: [], asked: [] };
   const asked = (h: Happening): EventAsk => ({ title: h.title, who: h.who,
     when: h.from === h.to ? weekdayOf(h.from) : `${weekdayOf(h.from < o.from ? o.from : h.from)} to ${weekdayOf(h.to > o.to ? o.to : h.to)}` });
-  const r = await o.model({ tier: "balanced", task: "plan", purpose: "meal plan: calendar entries", system: EVENTS_SYSTEM, schema: EVENTS_SCHEMA, maxTokens: 1500,
+  const r = await o.model({ tier: tierOf("meal plan: calendar entries"), task: "plan", purpose: "meal plan: calendar entries", system: EVENTS_SYSTEM, schema: EVENTS_SCHEMA, maxTokens: 1500,
     user: JSON.stringify({ week: { from: o.from, to: o.to }, people: o.people, slots: o.slots, entries: inWeek }) });
   if (!r.ok) {
     o.log(`calendar read failed (${r.code}): ${inWeek.length} entr${inWeek.length === 1 ? "y" : "ies"} asked`);

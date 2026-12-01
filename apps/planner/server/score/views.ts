@@ -2,7 +2,7 @@
 // plate (the common dishes they can eat and their own), what of it breaks their critical needs, their likes and shoulds; the
 // day's prep windows checked together; repeats and how often within the week. Reads only what it is given (the plan's Week,
 // the people's food, the kitchen); used by scorePlan and by make_plan after its fill.
-import { judgedOf, type AtomCache, type AtomContext } from "./atoms";
+import { judgedOf, type ScoreCache, type SectionContext } from "./sections";
 import { findingTexts, ruleFindingsOf } from "../judge/findings";
 import { addDays, weekdayOf } from "../dates";
 import { dishKey } from "../dishText";
@@ -30,7 +30,7 @@ export type PastMeal = { date: string; slot: string; dishes: string[] };
 export type ViewInput = { w: Week; meals: PlannedMeal[]; past: PastMeal[]; people: { name: string; age: number | null }[]; profiles: DietProfile[];
   kitchen: Kitchen; profile: ScoreProfile; cuisines: string[]; today: string | null;
   /** The cook's visits as the model estimated them (visitTime.ts), by visit key; one not there keeps its summed minutes. */ visits?: Map<string, VisitEstimate>;
-  /** The model's atomic answers kept, and what their questions read beside the views (score/atoms.ts). */ atoms?: { cache: AtomCache; context: AtomContext } };
+  /** The model's answers kept, and what their questions read beside the views (score/sections.ts). */ sections?: { cache: ScoreCache; context: SectionContext } };
 /** A cooking session of a day as the model is asked to estimate it: its key, who cooks and their minutes, its meals and dishes,
  *  and its minutes summed dish by dish (the fallback). */
 export type Visit = { key: string; date: string; group: string; minutes: number; summed: number; reason: string; meals: { slot: string; dishes: DishView[] }[] };
@@ -103,7 +103,7 @@ function breaksOf(w: Week, u: Unit, e: string, plate: Unit["dishes"]): string[] 
   return uniq([...fast, ...plate.flatMap((x) => ruleBreaks(w, { ...x.day, people: [e] }, x.view.name))]);
 }
 /** The hard rules a person keeps at a meal, in the family's words, and what code notices of their plate against them (neutral
- *  findings, judge/findings.ts): what the score's rule question reads (score/atoms.ts). */
+ *  findings, judge/findings.ts): what the score's rule question reads (score/sections.ts). */
 function hardRulesOf(w: Week, u: Unit, e: string, plate: Unit["dishes"]): { hardRules: string[]; ruleFindings: string[] } {
   const slots = weekSlots(w);
   const hardRules = uniq(w.rules.filter((r) => r.hard && (!r.who || same(r.who, e)) && ruleBinds(r, u.main.date, u.slot, u.slot.name, slots, u.eaters)).map((r) => r.quote));
@@ -324,8 +324,8 @@ export function mealViews(i: ViewInput): MealView[] {
       dishes: u.dishes.map((x) => x.view), window: windows.get(u)!, sinceSame: since.same, sinceKind: since.kind, frequency: frequencyOf(i.w, seen, u), cuisines: i.cuisines, today: i.today, regulars: regulars.get(u),
       dishRepeats: repeats.get(u), ways: waysOfSlot(u.slot, i.kitchen.slots) };
   })))), i.past, capped);
-  const atoms = i.atoms;
-  return atoms ? views.map((v) => ({ ...v, judged: judgedOf(v, views, atoms.context, atoms.cache) })) : views;
+  const sections = i.sections;
+  return sections ? views.map((v) => ({ ...v, judged: judgedOf(v, views, sections.cache) })) : views;
 }
 
 /** A meal's own ways of plating it, by its templates' kinds; a box that is another meal as made ("same as lunch") has that

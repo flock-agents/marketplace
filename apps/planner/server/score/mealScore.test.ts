@@ -7,8 +7,7 @@ import { pickBest } from "./choose";
 import { mealFlags } from "./flags";
 import type { DishView, EaterView, MealView, Role } from "./types";
 import { dishMinutes } from "./window";
-import { atomItems, atomSystem } from "./atoms";
-import { keptByScores } from "../repair";
+import { plateItems, SECTION_SYSTEMS } from "./sections";
 
 const dish = (name: string, role: Role, o: Partial<DishView> = {}): DishView => ({ name, key: name.toLowerCase(), kind: null, role, isNew: false, forPeople: [], notFor: [],
   prep: null, cuisines: [], made: false, note: null, ...o });
@@ -165,7 +164,7 @@ describe("full plate and real dish: code's reading is a finding, the model's ans
   it("no answer kept (a test's fake): code's reading, as before", () => {
     expect(gate(meal([rice, dal], ["Shiva", "Appa"]), "full_plate").ok).toBe(false);
   });
-  it("a kind of dish: code's gate only where the noticed question has no answer; answered, the model's word decides (repair.ts noticedMatters)", () => {
+  it("a kind of dish: code's gate only where the noticed question has no answer; answered, the model's word decides (planLoop.ts noticedMatters)", () => {
     const sabzi = dish("Sabzi", "main");
     expect(gate(meal([sabzi, dish("Roti", "staple")], ["Shiva"]), "real_dish").ok).toBe(false);
     const judged = { meal: {}, person: {}, missed: 0, noticed: { value: 8, reason: "judged: the family calls their daily dish sabzi" } };
@@ -174,27 +173,16 @@ describe("full plate and real dish: code's reading is a finding, the model's ans
 });
 
 describe("the scores call carries the gates' findings (owner, exp.8)", () => {
-  const ctx = { wordsOf: () => [], howOften: () => null, plates: () => ["rice, dal"], visitOf: () => null, plateLack: (_v: MealView, e: EaterView) => (e.name === "Appa" ? "no rice or bread they can eat" : null) };
-  it("an eater's full plate question has code's reading as a finding, with the findings note; a full plate's none", () => {
+  const ctx = { wordsOf: () => [], howOften: () => null, plates: () => ["rice, dal"], requirements: [], plateLack: (_v: MealView, e: EaterView) => (e.name === "Appa" ? "no rice or bread they can eat" : null) };
+  it("an eater's plate question has code's reading as a finding, with the findings note; a full plate's none", () => {
     const m = meal([dish("Rice", "staple", { notFor: ["Appa"] }), dish("Dal tadka", "main")], ["Shiva", "Appa"]);
-    const full = atomItems(m, [m], ctx).filter((x) => x.item.kind === "full_plate");
-    expect(full.find((x) => x.who === "Appa")!.item.input.findings).toEqual(["Appa's plate reads as lacking: no rice or bread they can eat."]);
-    expect(full.find((x) => x.who === "Shiva")!.item.input.findings).toBeUndefined();
-    expect(atomSystem("full_plate")).toContain("automatic observations by code");
+    const items = plateItems(m, [m], ctx), of = (who: string) => items.find((x) => x.input.person === who)!;
+    expect(of("Appa").input.findings).toEqual(["Appa's plate reads as lacking: no rice or bread they can eat."]);
+    expect(of("Shiva").input.findings).toBeUndefined();
+    expect(SECTION_SYSTEMS.plates).toContain("automatic observations by code");
   });
-  it("a dish that reads as a kind of dish is a finding of the noticed question", () => {
+  it("a dish that reads as a kind of dish is a finding on each plate", () => {
     const m = meal([dish("Sabzi", "main"), dish("Roti", "staple")], ["Shiva"]);
-    const noticed = atomItems(m, [m], ctx).find((x) => x.item.kind === "noticed");
-    expect(noticed!.item.input.findings).toEqual(["Sabzi reads like a kind of dish rather than one dish."]);
-  });
-});
-
-describe("the repair keeps by the model's scores, never by counting gates (owner, exp.8)", () => {
-  const s = (overall: number, gates: [string, boolean][] = []) => ({ date: "2026-12-01", slot: "Dinner", overall, valid: true, reasons: [], weights: { household: 25, people: 25, variety: 25, ease: 25 },
-    scores: { household: 8, people: 8, variety: 8, ease: 8, person: {} }, gates: gates.map(([gate, ok]) => ({ gate, ok, reason: "", who: [] })) }) as any;
-  const bar = () => 6;
-  it("one gate fewer at the same overall and week: not kept; the week up with the meal no lower: kept", () => {
-    expect(keptByScores(s(0, [["critical", false]]), { s: s(0, [["critical", false], ["full_plate", false]]), week: 5 }, 5, bar)).toBe(false);
-    expect(keptByScores(s(7), { s: s(0, [["critical", false]]), week: 5 }, 5.5, bar)).toBe(true);
+    expect(plateItems(m, [m], ctx)[0].input.findings).toEqual(["Sabzi reads like a kind of dish rather than one dish."]);
   });
 });

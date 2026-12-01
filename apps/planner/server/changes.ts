@@ -14,6 +14,7 @@
 //   record_made     { date, slot, dishes }
 //   record_feedback { date, slot, dish, made, liked?, again?, who?, quote? }, or before it is cooked { date, slot, dish, answer: ok | swap | dont_like, who?, quote? },
 //                   or to the plan's check question { date, slot, dish, who, answer: fits | not_for }
+import { tierOf } from "./modelTiers";
 import type { Context, Hono } from "hono";
 import { asc, eq, gte } from "drizzle-orm";
 import { people as people_t, slot_dishes, slot_days } from "./db/schema";
@@ -72,7 +73,10 @@ function plannedWeeks(db: Db, today: string): string[] {
 /** `onlyChanged`: a meal planned again to the very dishes it had is left out of the message (a change the family's words made
  *  elsewhere, owner 29 Nov: say plainly what changed); a change they asked of a meal is always said. */
 /** `scope`: what the change is (route/scope.ts) and why; its meals are the targets, week by week. */
-export async function replan(deps: ChangeDeps, targets: Target[], opts: { scope: { kind: ScopeKind; why: string }; onlyChanged?: boolean; without?: Map<string, string[]>; settle?: boolean | "whole" }): Promise<Replanned> {
+export async function replan(deps: ChangeDeps, targets: Target[], opts: { scope: { kind: ScopeKind; why: string }; onlyChanged?: boolean; without?: Map<string, string[]>; settle?: boolean | "whole";
+  /** Meals of the targets kept as saved unless the plan's loop finds them failing (makePlan check). */ check?: Target[] }): Promise<Replanned> {
+  // The meals only checked are in the scope too (kept unless they fail).
+  targets = [...targets, ...(opts.check ?? [])];
   // Only days the plan holds already (Q5: a meal changed re-planned the week after the plan's last day too): a day with no
   // meal saved is planned with its week, never by a change.
   const dates = targets.map((t) => t.date).sort();
@@ -90,7 +94,8 @@ export async function replan(deps: ChangeDeps, targets: Target[], opts: { scope:
     const was = new Map(only.map((t) => [`${weekdayLong(t.date)} ${t.slot}`.toLowerCase(), plateOf(t.date, t.slot)]));
     const whys = new Map(only.map((t) => [slotDayKey(t.date, t.slot), uniq(targets.filter((x) => x.date === t.date && same(x.slot, t.slot)).flatMap((x) => x.noted ?? []))] as const).filter(([, w]) => w.length));
     const r: MakePlanResult = await makePlan({ db: deps.db, emit: deps.emit, model: deps.model, weekStart: week, today, basePath: deps.basePath, ...(whys.size ? { why: whys } : {}),
-      budgetMs: OP_BUDGET_MS, scope: scopeOf(opts.scope.kind, only, opts.scope.why), without: opts.without, settle: opts.settle, peers: deps.platform ? platformPeers(deps.platform()) : undefined, sqlite: deps.sqlite, log: deps.log });
+      budgetMs: OP_BUDGET_MS, scope: scopeOf(opts.scope.kind, only, opts.scope.why), without: opts.without, settle: opts.settle,
+      ...(opts.check?.length ? { check: new Set(opts.check.map((t) => slotDayKey(t.date, t.slot))) } : {}), peers: deps.platform ? platformPeers(deps.platform()) : undefined, sqlite: deps.sqlite, log: deps.log });
     // No one eats there now (a fast took the meal's one person off): its slot-day went, nothing else to plan in that week.
     if (!r.ok && r.reason === "no_meals") { out.replanned.push(...only); continue; }
     if (!r.ok) return { ...out, planned: false, say: r.say };
@@ -170,7 +175,7 @@ export async function fillIngredients(deps: Pick<ChangeDeps, "model">, meals: Na
   const sameDish = (x: (typeof need)[number], y: (typeof need)[number]) => same(x.m.slot, y.m.slot) && same(x.d.dish, y.d.dish);
   const asks = need.filter((x, i) => need.findIndex((y) => sameDish(x, y)) === i);
   const date = meals.map((m) => m.date).sort()[0];
-  const r = await deps.model({ tier: "balanced", task: "plan", purpose: "meal plan: a day's ingredients", system: INGREDIENT_SYSTEM, schema: INGREDIENT_SCHEMA, maxTokens: Math.min(READ_MAX_TOKENS, 2000 * meals.length),
+  const r = await deps.model({ tier: tierOf("meal plan: a day's ingredients"), task: "plan", purpose: "meal plan: a day's ingredients", system: INGREDIENT_SYSTEM, schema: INGREDIENT_SCHEMA, maxTokens: Math.min(READ_MAX_TOKENS, 2000 * meals.length),
     user: JSON.stringify({ date, day: weekdayOf(date), dishes: asks.map(({ m, d }) => ({ slot: m.slot, name: d.dish, people: Math.max(1, m.count) })) }) });
   if (!r.ok) return;
   for (const x of ingredientsFrom(r.json)) {

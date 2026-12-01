@@ -3,7 +3,7 @@
 import { describe, expect, it } from "bun:test";
 import { byParts, jointAsk, jointRequest, partsOf, splitAnswer } from "./jointCall";
 import { callsSince, counted, modelStats, type ModelRequest, type ModelResult } from "./model";
-import { atomCalls, QUESTIONS_PER_CALL, type AtomItem } from "./score/atoms";
+import { itemCalls, QUESTIONS_PER_CALL, type ScoreItem } from "./score/sections";
 
 const ok = (json: unknown): ModelResult => ({ ok: true, json, model: "fake" });
 const req = (purpose: string, user: object, tier: ModelRequest["tier"] = "fast"): ModelRequest =>
@@ -49,13 +49,13 @@ describe("a joint call", () => {
 });
 
 describe("the scores' requests", () => {
-  const atom = (day: string, n: number): AtomItem => ({ kind: "repeat", key: `${day}:${n}`, at: `${day}:${n}`, input: {}, day });
+  const atom = (day: string, n: number): ScoreItem => ({ kind: "plates", key: `${day}:${n}`, at: `${day}:${n}`, input: {}, day });
   it("hold whole days together, split by days only past the cap", () => {
     const small = [atom("2026-12-02", 0), atom("2026-12-01", 0), atom("2026-12-01", 1)];
-    expect(atomCalls(small).map((c) => c.length)).toEqual([3]);
+    expect(itemCalls(small).map((c) => c.length)).toEqual([3]);
     const half = Math.ceil(QUESTIONS_PER_CALL / 2) + 1;
     const big = ["2026-12-01", "2026-12-02", "2026-12-03"].flatMap((d) => Array.from({ length: half }, (_, i) => atom(d, i)));
-    expect(atomCalls(big).map((c) => [...new Set(c.map((x) => x.day))].length)).toEqual([1, 1, 1]);
-    expect(atomCalls(Array.from({ length: QUESTIONS_PER_CALL + 1 }, (_, i) => atom("2026-12-01", i))).map((c) => c.length)).toEqual([QUESTIONS_PER_CALL, 1]);
+    expect(itemCalls(big).map((c) => [...new Set(c.map((x) => x.day))].length)).toEqual([1, 1, 1]);
+    expect(itemCalls(Array.from({ length: QUESTIONS_PER_CALL + 1 }, (_, i) => atom("2026-12-01", i))).map((c) => c.length)).toEqual([QUESTIONS_PER_CALL, 1]);
   });
 });

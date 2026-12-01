@@ -7,7 +7,7 @@ import { boot } from "./testkit";
 import { commit, listSlotDays, upsertLibrary, upsertSlot } from "./slotStore";
 import { savePerson } from "./profiles";
 import { saveExceptions, type Exception } from "./exceptions";
-import { fakeAtoms, fakeChooseRange } from "./judge.fixture";
+import { fakeScores, fakeChooseRange } from "./judge.fixture";
 import { partsOf, readChoice, type ChoiceDay, type ChoiceInput } from "./judge/mealChoice";
 import type { Week } from "./planChecks";
 import type { ModelRequest, ModelResult } from "./model";
@@ -23,7 +23,7 @@ async function home(extra: (user: any) => Extra = () => ({}), opts: { exceptions
   const asked: any[] = [];
   const model = async (req: ModelRequest): Promise<ModelResult> => {
     const user = parse(req);
-    if ((req.purpose ?? "").startsWith("meal plan: score ")) return ok(fakeAtoms(req.purpose!, user));
+    if ((req.purpose ?? "").startsWith("meal plan: score ")) return ok(fakeScores(req.purpose!, user));
     if (req.purpose !== CHOOSE) return ok({});
     asked.push(user);
     const base = fakeChooseRange(user).meals as any[], more = extra(user);

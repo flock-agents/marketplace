@@ -11,10 +11,10 @@ import { savePerson } from "./profiles";
 import { clearSaveRefusals, saveRefusals } from "./route/savePoint";
 import { PLAN_LATER_SAY } from "./makePlan";
 import { replan } from "./changes";
-import { passes, repairByChoice, type Unit } from "./repair";
-import { atomSystem } from "./score/atoms";
+import { platePasses } from "./planLoop";
+import { SECTION_SYSTEMS } from "./score/sections";
 import { FINDINGS_NOTE_NO_ASK } from "./judge/findings";
-import { fakeAtoms } from "./judge.fixture";
+import { fakeScores } from "./judge.fixture";
 import type { PlanDay } from "./planDays";
 import type { MealScore } from "./score/types";
 import type { ModelRequest, ModelResult } from "./model";
@@ -26,7 +26,7 @@ const parse = (req: ModelRequest) => { try { return JSON.parse(req.user); } catc
 
 async function home(fake: Fake = () => null, opts: { strict?: boolean; lunch?: object[]; dinner?: object[] } = {}) {
   // (The scores, unless the test's fake answers them: plain fair answers, test data.)
-  const scores = (req: ModelRequest) => ((req.purpose ?? "").startsWith("meal plan: score ") ? ok(fakeAtoms(req.purpose!, parse(req))) : ok({}));
+  const scores = (req: ModelRequest) => ((req.purpose ?? "").startsWith("meal plan: score ") ? ok(fakeScores(req.purpose!, parse(req))) : ok({}));
   const k = await boot({ model: async (req) => fake(req, parse(req)) ?? scores(req), now: NOW, strictModel: opts.strict });
   commit(k.kit.db, k.kit.emitChange, (tx, ch) => {
     for (const n of ["Arun", "Nisha"]) savePerson(tx, { name: n }, "t", ch);
@@ -78,7 +78,7 @@ describe("a meal planned again after the family's words: why code picked it is a
     const asked: any[] = [];
     const pick = chooser((d, u) => (d.meal === "Breakfast" ? [u.candidates[0].dish] : [roti(u), "Bhindi sabzi"]));
     const model = async (req: ModelRequest) => { const user = parse(req); if (req.purpose === "meal plan: choose dishes") asked.push(user);
-      return pick(req, user) ?? ((req.purpose ?? "").startsWith("meal plan: score ") ? ok(fakeAtoms(req.purpose!, user)) : ok({})); };
+      return pick(req, user) ?? ((req.purpose ?? "").startsWith("meal plan: score ") ? ok(fakeScores(req.purpose!, user)) : ok({})); };
     const k = await home((req, user) => { if (req.purpose === "meal plan: choose dishes") asked.push(user); return pick(req, user); }, { strict: true });
     expect((await k.op("make_plan", { from: "2026-11-30", days: 3 })).ok).toBe(true);
     asked.length = 0;
@@ -194,58 +194,25 @@ describe("the whole range at once, then the week's checks", () => {
   });
 });
 
-describe("the repair chooses again only the failing unit, smallest first", () => {
-  const day = (date: string, people = ["A", "B"]): PlanDay => ({ date, slot: "Dinner", people, guests: [], occasion: null, new_dishes_allowed: null, skip: null, edited: false, fixed: false,
-    why: [], fasting: [], dishes: ["Chapati", "Lauki sabzi"], note: null });
-  const score = (d: PlanDay, low: string[]): MealScore => ({ date: d.date, slot: d.slot, gates: [], valid: true, weights: { household: 25, people: 25, variety: 25, ease: 25 },
-    scores: { household: 8, people: low.length ? 3 : 8, variety: 8, ease: 8, person: Object.fromEntries(d.people.map((p) => [p, low.includes(p) ? 3 : 8])) },
-    overall: low.length ? 5 : 8, reasons: low.map((p) => `person ${p} 3: the sabzi is one ${p} does not eat`) });
-  it("one person below their bar: their plate alone is chosen again; a meal that passes is never asked", async () => {
-    const mon = day("2026-11-30"), tue = day("2026-12-01");
-    let fixed = false;
-    const units: Unit[] = [];
-    const pending = await repairByChoice([mon, tue], {
-      score: () => new Map([["2026-11-30|dinner", score(mon, [])], ["2026-12-01|dinner", score(tue, fixed ? [] : ["B"])]]),
-      bar: () => 6, apply: (d, c) => { d.dishes = [...c.dishes]; }, snapshot: (d) => ({ dishes: [...d.dishes], why: "as it was" }), log: () => {},
-      rechoose: async (u) => { units.push(u); fixed = true; u.days[0].dishes = ["Chapati", "Lauki sabzi", "Bhindi sabzi"]; return "applied"; },
-      rescore: async () => {} });
-    expect(units.map((u) => ({ kind: u.kind, who: u.who, days: u.days.map((d) => d.date) }))).toEqual([{ kind: "plate", who: "B", days: ["2026-12-01"] }]);
-    expect(units[0].fix.join(" ")).toContain("does not eat");
-    expect(pending).toEqual([]);
-  });
-  it("a plate not made right goes up to the meal; a meal that only gets worse is put back", async () => {
-    const tue = day("2026-12-01");
-    const units: Unit[] = [];
-    const pending = await repairByChoice([tue], {
-      score: () => new Map([["2026-12-01|dinner", score(tue, tue.dishes.includes("Bhindi sabzi") ? ["A", "B"] : ["B"])]]),
-      bar: () => 6, apply: (d, c) => { d.dishes = [...c.dishes]; }, snapshot: (d) => ({ dishes: [...d.dishes], why: "as it was" }), log: () => {},
-      rechoose: async (u) => { units.push(u); if (u.kind === "meal") u.days[0].dishes = ["Chapati", "Bhindi sabzi"]; return u.kind === "plate" ? "silent" : "applied"; },
-      rescore: async () => {} });
-    expect(units.map((u) => u.kind)).toEqual(["plate", "meal"]);
-    expect(tue.dishes).toEqual(["Chapati", "Lauki sabzi"]);
-    expect(pending.map((p) => p.day.date)).toEqual(["2026-12-01"]);
-  });
-});
-
 describe("what code noticed about a meal goes to the score (owner, exp.6)", () => {
   const base = (o: Partial<MealScore> = {}): MealScore => ({ date: "2026-12-01", slot: "Dinner", gates: [], valid: true, weights: { household: 25, people: 25, variety: 25, ease: 25 },
     scores: { household: 8, people: 8, variety: 8, ease: 8, person: { A: 8 } }, overall: 8, reasons: [], ...o });
   it("a dish at another meal that day: the model's word on it decides; with no answer, as before it is repaired", () => {
-    expect(passes(base({ sameDay: ["Bhindi sabzi"] }), () => 6)).toBe(false);
-    expect(passes(base({ sameDay: ["Bhindi sabzi"], noticed: { value: 8, why: "they have bhindi twice a day often" } }), () => 6)).toBe(true);
-    expect(passes(base({ noticed: { value: 2, why: "the same sabzi at lunch and dinner" } }), () => 6)).toBe(false);
+    expect(platePasses(base({ sameDay: ["Bhindi sabzi"] }), () => 6)).toBe(false);
+    expect(platePasses(base({ sameDay: ["Bhindi sabzi"], noticed: { value: 8, why: "they have bhindi twice a day often" } }), () => 6)).toBe(true);
+    expect(platePasses(base({ noticed: { value: 2, why: "the same sabzi at lunch and dinner" } }), () => 6)).toBe(false);
   });
-  it("the noticed question carries the findings and says what they are", () => {
-    expect(atomSystem("noticed")).toContain(FINDINGS_NOTE_NO_ASK);
+  it("the plate question carries the findings and says what they are", () => {
+    expect(SECTION_SYSTEMS.plates).toContain(FINDINGS_NOTE_NO_ASK);
   });
 });
 
 describe("a score the model never answers is unknown, never code's verdict (owner, exp.6)", () => {
   const potato = (k: Awaited<ReturnType<typeof home>>) => commit(k.kit.db, k.kit.emitChange, (tx, ch) => addRule(tx, { hard: true, what: "avoid", who: "Tara", items: ["potato"], quote: "Tara can't have potato" }, "t", ch));
-  it("the rule question unanswered is asked once more, then unknown: logged, no failing gate, the model's plate stands", async () => {
+  it("the plate question unanswered is asked once more, then unknown: logged, no failing gate, the model's plate stands", async () => {
     const rulesAsked: any[] = [];
     const k = await home((req, user) => {
-      if (req.purpose === "meal plan: score rules") { rulesAsked.push(user); return ok({ items: [] }); }
+      if (req.purpose === "meal plan: score plates") { rulesAsked.push(user); return ok({ items: [] }); }
       if (req.purpose !== "meal plan: choose dishes") return null;
       const u = (d: any) => user.meals.find((m: any) => m.meal === d.meal);
       return ok({ meals: user.days.map((d: any) => ({ id: d.id, dishes: d.meal === "Breakfast" ? [u(d).candidates[0].dish] : [roti(u(d)), "Aloo gobi"], not_for: [],
@@ -258,7 +225,7 @@ describe("a score the model never answers is unknown, never code's verdict (owne
     expect(ruleImpacts("score.unknown").length).toBeGreaterThan(0);
     const lunch = week(k).find((d) => d.date === "2026-11-30" && d.slot === "Lunch")!;
     expect(lunch.dishes.find((x) => x.dish === "Aloo gobi")!.not_for).toEqual([]);
-    expect(ruleImpacts("repair.loop").filter((e) => JSON.stringify(e.before).includes("gate critical"))).toEqual([]);
+    expect(ruleImpacts("loop.round").filter((e) => JSON.stringify(e.before).includes("Tara:"))).toEqual([]);
   });
   it("no score answered at all, asked twice: the honest \"taking a bit longer\", nothing saved", async () => {
     const pick = chooser((d, u) => (d.meal === "Breakfast" ? [u.candidates[0].dish] : [roti(u), "Bhindi sabzi"]));

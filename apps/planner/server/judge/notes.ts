@@ -2,6 +2,7 @@
 // from the family's words"). A note the family said in passing, with "nothing to plan" around it, is kept as they said it and
 // never shown on a meal. Judged once per note by the model, from the note and the whole line it was said in; the verdict is kept
 // on the note's `said` (its `plan`), so the chat and the Week page read the same. A note not judged yet is shown, as before.
+import { tierOf } from "../modelTiers";
 import type { Db, Emit } from "../family";
 import { commit, listRules, updateRule, type Rule } from "../slotStore";
 import type { ModelRequest, ModelResult } from "../model";
@@ -31,7 +32,7 @@ export async function judgeNotes(db: Db, emit: Emit, ask: (req: ModelRequest) =>
   const todo = listRules(db).filter((r) => personNote(r) && !saidOf(r)?.plan);
   if (!todo.length) return { calls: 0, judged: 0 };
   const items = todo.map((r, i) => ({ id: String(i), who: r.who, note: r.words ?? r.quote, line: saidOf(r)?.line ?? saidOf(r)?.quote ?? r.quote }));
-  const r = await ask({ tier: "fast", task: "plan", purpose: "meal plan: notes to show", system: NOTES_SYSTEM, schema: NOTES_SCHEMA, maxTokens: 1000, user: JSON.stringify({ items }) });
+  const r = await ask({ tier: tierOf("meal plan: notes to show"), task: "plan", purpose: "meal plan: notes to show", system: NOTES_SYSTEM, schema: NOTES_SCHEMA, maxTokens: 1000, user: JSON.stringify({ items }) });
   const rows = r.ok && r.json && typeof r.json === "object" && Array.isArray((r.json as { items?: unknown }).items) ? (r.json as { items: unknown[] }).items : [];
   const verdicts = new Map<string, NotePlan>();
   for (const x of rows) {

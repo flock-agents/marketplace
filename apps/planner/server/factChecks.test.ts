@@ -1,11 +1,9 @@
-// The read's big-effect facts checked once more before they are saved (factChecks.ts), and the week question of the scores
-// (score/atoms.ts askWeek): fake models answer each section by its purpose; a section not answered saves the fact as read.
+// The read's big-effect facts checked once more before they are saved (factChecks.ts): fake models answer each section by its
+// purpose; a section not answered saves the fact as read.
 import { describe, expect, it } from "bun:test";
 import { CHECK_PURPOSES, CHECKS_PURPOSE, checkFacts, type CheckKind } from "./factChecks";
-import { byParts, jointAsk } from "./jointCall";
+import { byParts } from "./jointCall";
 import type { ModelRequest, ModelResult } from "./model";
-import { askWeek, judgedOf, WEEK_PURPOSE, weekRequest, type AtomContext } from "./score/atoms";
-import type { MealView } from "./score/types";
 
 const ok = (json: unknown): ModelResult => ({ ok: true, json, model: "fake" });
 const FAILED: ModelResult = { ok: false, code: "unavailable", message: "no fake" };
@@ -123,38 +121,5 @@ describe("big facts checked before they are saved", () => {
     const before = JSON.stringify(READ);
     await checkFacts(READ, deps(fakeChecks({ skips: { answer: "unsure" }, people: { answer: "unsure" }, musts: { answer: "unsure" }, plates: { answer: "unsure" }, stays: { answer: "unsure" } }).ask));
     expect(JSON.stringify(READ)).toBe(before);
-  });
-});
-
-describe("the week in the family's words", () => {
-  const view = (date: string, slot: string, dishes: string[]): MealView => ({ date, weekday: "Mon", slot, meal: slot, eaters: [], window: { minutes: 0, groupPrep: 0, reason: null },
-    dishes: dishes.map((name) => ({ name, key: name.toLowerCase(), forPeople: [], notFor: [] })) }) as unknown as MealView;
-  const ctx = (words: Record<string, string[]>): AtomContext => ({ wordsOf: (s) => words[s] ?? [], howOften: () => null, plates: () => ["their saved plate"], visitOf: () => null });
-  const week = [view("2026-12-07", "Lunch", ["Rice", "Dal"]), view("2026-12-08", "Lunch", ["Pasta", "Sambar"])];
-
-  it("is asked only with the family's words, fed by their words and the week, never by the saved plates", () => {
-    expect(weekRequest(week, ctx({}))).toBeNull();
-    const req = weekRequest(week, ctx({ Lunch: ["rice dal sabzi most days"] }), [{ date: "2026-12-09", meal: "Lunch", skip: "eaten_out" }])!;
-    expect(req.purpose).toBe(WEEK_PURPOSE);
-    const user = JSON.parse(req.user);
-    expect(user.their_words).toEqual({ Lunch: ["rice dal sabzi most days"] });
-    expect(user.week.map((m: { dishes: string[] }) => m.dishes)).toEqual([["Rice", "Dal"], ["Pasta", "Sambar"]]);
-    expect(user.not_cooked).toHaveLength(1);
-    expect(req.user).not.toContain("their saved plate");
-  });
-
-  it("its answer is a finding on the meal it names, for its plate only; no answer changes nothing", async () => {
-    const c = ctx({ Lunch: ["rice dal sabzi most days"] }), cache = new Map();
-    const joint = jointAsk(byParts(async (req) => (req.purpose === WEEK_PURPOSE ? ok({ off: [{ id: "1", why: "pasta with sambar is an odd pair" }] }) : FAILED)), "scores");
-    const asked = askWeek(joint, week, c, cache);
-    await joint.send();
-    await asked;
-    expect(judgedOf(week[1], week, c, cache).noticed).toEqual({ value: 0, reason: "judged: pasta with sambar is an odd pair" });
-    expect(judgedOf(week[0], week, c, cache).noticed).toBeUndefined();
-    expect(judgedOf(view("2026-12-08", "Lunch", ["Rice", "Sambar"]), week, c, cache).noticed).toBeUndefined();
-    const none = new Map(), silent = jointAsk(async () => FAILED, "scores"), q = askWeek(silent, week, c, none);
-    await silent.send();
-    await q;
-    expect(none.size).toBe(0);
   });
 });

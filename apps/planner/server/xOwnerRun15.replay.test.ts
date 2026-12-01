@@ -103,14 +103,11 @@ describe("the owner's run replayed: the plan the loop scored is the plan sent", 
     for (const d of stay) expect(d.dishes.filter((x) => /egg|omelet/i.test(x.dish) && !x.for_people.length), `${d.date} ${d.slot}`).toEqual([]);
   });
 
-  it("every repaired meal's loop is logged: its score before, each change tried, kept or not, its score after", async () => {
+  it("every run's loop is logged: each round's failures before and after, the meals chosen again, kept or not", async () => {
     const { k } = await replay();
-    const loops = loopsOf(k.kit.db).flatMap((r) => r.loops);
-    expect(loops.length).toBeGreaterThan(0);
-    for (const l of loops) {
-      expect(l.before).toEqual(expect.objectContaining({ overall: expect.any(Number), ease: expect.any(Number) }));
-      expect(l.after).toEqual(expect.objectContaining({ overall: expect.any(Number), ease: expect.any(Number), passes: expect.any(Boolean) }));
-      for (const t of l.tries) expect(t).toEqual(expect.objectContaining({ why: expect.any(String), kept: expect.any(Boolean) }));
-    }
+    const rounds = loopsOf(k.kit.db).flatMap((r) => r.rounds);
+    expect(rounds.length).toBeGreaterThan(0);
+    for (const r of rounds) expect(r).toEqual(expect.objectContaining({ round: expect.any(Number), before: expect.any(Array), after: expect.any(Array), changed: expect.any(Array), kept: expect.any(Boolean) }));
   });
+
 });

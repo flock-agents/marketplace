@@ -6,6 +6,7 @@
 // are no plan edit (a name corrected, two meals that are one, a meal stopped, a dish not made, a rating). Code reads the answer
 // here, reads what it notices about every edit (planEdits.ts: findings, asked about once, never a refusal) and saves; nothing is
 // acted on by kind of point. The plan of action made before it (judge/feedbackPlan.ts) is in front of it; it acts on that.
+import { tierOf } from "../modelTiers";
 import type { ModelRequest, ModelTask } from "../model";
 import type { ActionPoint } from "./feedbackPlan";
 import { FINDINGS_NOTE } from "./findings";
@@ -81,7 +82,7 @@ export const PLAN_EDIT_SYSTEM = [
 
 /** The request for one edit read. */
 export const planEditRequest = (input: PlanEditInput, task: ModelTask): Omit<ModelRequest, "maxTokens"> => ({
-  tier: "balanced", task, purpose: "update: plan feedback", system: PLAN_EDIT_SYSTEM, schema: PLAN_EDIT_SCHEMA, user: JSON.stringify(input) });
+  tier: tierOf("update: plan feedback"), task, purpose: "update: plan feedback", system: PLAN_EDIT_SYSTEM, schema: PLAN_EDIT_SCHEMA, user: JSON.stringify(input) });
 
 const RATINGS = ["good", "okay", "didnt_work"] as const;
 const pointOf = (x: Record<string, unknown>): { point?: string } => (str(x.point) ? { point: str(x.point) } : {});

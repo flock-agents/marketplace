@@ -1,5 +1,12 @@
 # Changelog
 
+## 4.6.2-exp.10
+
+- I keep a checklist of what your family asked for (like "rajma twice a week" or "lunch is roti and one sabzi") and plan to it.
+- Each plan is checked plate by plate, for every person, for the cooking time, and for variety across the week. I keep improving it until it fits.
+- If two of your wishes pull against each other, I ask you one clear question instead of guessing.
+- A small change only touches the meals you asked about.
+
 ## 4.6.2-exp.9
 
 - When you tell me what to change, I first work out each thing you asked, with the real dates ("next Friday" is the Friday after this week's), then change only those meals.

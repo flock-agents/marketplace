@@ -130,11 +130,8 @@ describe("Shiva's run 15a replayed: the plan the loop scored is the plan sent", 
     const runs = loopsOf(k.kit.db).filter((r) => r.meals.some((m) => m.date === "2026-12-03" && m.slot === "Lunch"));
     expect(runs.length).toBeGreaterThan(0);
     for (const r of runs) {
-      // Every loop of it: its score before, each change tried, kept or not.
-      for (const l of r.loops.filter((x) => x.date === "2026-12-03" && x.slot === "Lunch")) {
-        expect(l.before.overall).toBeGreaterThanOrEqual(0);
-        for (const t of l.tries) expect(typeof t.kept).toBe("boolean");
-      }
+      // Every round of its run: the failures before and after, kept or not.
+      for (const l of r.rounds) expect(typeof l.kept).toBe("boolean");
       const final = r.meals.find((m) => m.date === "2026-12-03" && m.slot === "Lunch")!;
       if (final.ease < final.easeBar) expect(r.asked.includes("2026-12-03|lunch") || r.noted.includes("2026-12-03|lunch")).toBe(true);
     }
@@ -156,6 +153,6 @@ describe("Shiva's run 15a replayed: the plan the loop scored is the plan sent", 
     expect(cook.problems).toEqual([]);
     // The turns' background reads plan nothing again (run 15a: 31 meals re-planned, unsaid, on each).
     for (const s of steps.filter((x) => x.name.startsWith("after turn") || x.name === "shops")) expect(s.problems, s.name).toEqual([]);
-    expect(ruleImpacts("repair.loop").length).toBeGreaterThan(0);
+    expect(ruleImpacts("loop.round").length).toBeGreaterThan(0);
   });
 });

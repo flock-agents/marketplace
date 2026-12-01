@@ -61,12 +61,14 @@ export type MealView = { /** A template weighed before it is filled (score/choos
   /** Its dishes (mains, by catalog id) had at another meal that day (days 0) or on a day before (days back), the nearest. */
   dishRepeats?: { name: string; days: number }[];
   /** The day the plan is made, when known: a dish needing the night before cannot be made for it. */ today: string | null;
-  /** The model's atomic answers for this meal (score/atoms.ts), standing in for the formulas of the factors they answer; `missed`:
+  /** The model's answers for this meal (score/sections.ts), standing in for the formulas of the factors they answer; `missed`:
    *  the questions with no answer (their factors measured by the formula). */
   judged?: { meal: Partial<Record<FactorId, Measure>>; person: Record<string, Partial<Record<FactorId, Measure>>>; missed: number;
     /** The model's answer to each eater's rule question (does the plate keep their hard rules): the critical gate's word;
      *  "unknown": asked twice, no answer. */ rules?: Record<string, Measure | "unknown">;
-    /** The model's answer to what code noticed about the meal (findings): whether they matter; "unknown": no answer. */ noticed?: Measure | "unknown" } };
+    /** The model's answer to what code noticed about the meal (findings): whether they matter; "unknown": no answer. */ noticed?: Measure | "unknown";
+    /** The people whose plate the model judged as dishes that do not go together, with why. */ incompatible?: { who: string; why: string }[];
+    /** The requirement ids (requirements.ts) the model judged this meal breaks. */ breaks?: string[] } };
 
 /** A factor's measure: 0 to 10 with why, or null when it says nothing about this meal. */
 export type Measure = { value: number; reason: string } | null;
@@ -80,4 +82,6 @@ export type MealScore = { date: string; slot: string; gates: GateResult[]; valid
   overall: number; reasons: string[];
   /** A dish or main food had at another meal the same day (bhindi at lunch and dinner): a finding, never a gate. */ sameDay?: string[];
   /** The model's answer to what code noticed about the meal (0 to 10, 10: nothing that matters); none: not asked or answered. */
-  noticed?: { value: number; why: string } | "unknown" };
+  noticed?: { value: number; why: string } | "unknown";
+  /** The people whose plate the model judged as dishes that do not go together, with why. */ incompatible?: { who: string; why: string }[];
+  /** The requirement ids the model judged this meal breaks. */ breaks?: string[] };

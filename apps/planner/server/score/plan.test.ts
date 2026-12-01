@@ -83,7 +83,10 @@ describe("the owner's manual run: Monday to Wednesday", () => {
 
 describe("a meal no candidate makes work: the least bad, asked in plain words", () => {
   it("a five-dish breakfast for a working morning, past a learned cut-off, is kept and asked about: the plan's question and a gap, never the score's words", async () => {
-    const k = await boot({ model, now: () => new Date(2026, 10, 29, 10) });
+    // The model judges the morning's cooking far too much for the time (exp.10: a formula alone never fails a meal).
+    const heavy = async (req: ModelRequest): Promise<ModelResult> => (req.purpose === "meal plan: score activities"
+      ? { ok: true, model: "fake", json: { items: JSON.parse(req.user).items.map((x: { id: string }) => ({ id: x.id, score: 1, why: "five dishes before office" })) } } : model(req));
+    const k = await boot({ model: heavy, now: () => new Date(2026, 10, 29, 10) });
     commit(k.kit.db, k.kit.emitChange, (tx, ch) => {
       savePerson(tx, { name: "Meera", group: "adult" }, "t", ch);
       upsertSlot(tx, { name: "Breakfast", kind: "main", order: 10, templates: [{ parts: [{ kind: "Idli" }, { kind: "Chutney" }, { kind: "Rice curry" }, { kind: "Vada" }, { kind: "Halwa" }] }] }, "t", ch);
@@ -92,7 +95,7 @@ describe("a meal no candidate makes work: the least bad, asked in plain words", 
     const household = { "household.people": [{ name: "Meera" }], "household.weekly": [{ person: "Meera", where: "office", weekdays: ["Mon", "Tue", "Wed", "Thu", "Fri"], from: "09:00", to: "18:00" }] };
     const r = await k.op("make_plan", { from: "2026-11-30", days: 1, household });
     expect(r.ok).toBe(true);
-    // Round 16: far below its bar after every lighter version tried, it is the plan's one question, in minutes of cooking.
+    // Not settled by the loop and no diagnosis answered: the plan's one question, in minutes of cooking.
     expect(r.gaps).toEqual([expect.objectContaining({ id: "meal:2026-11-30|breakfast", ask: expect.stringMatching(/^Monday breakfast needs about 1h\d\d of cooking\. Is that OK, or should I keep it simpler\?$/), topic: "meals" })]);
     expect(r.message).toContain(r.gaps[0].ask);
     expect(`${r.message} ${(r.unmet ?? []).join(" ")}`).not.toContain("a lot of cooking");

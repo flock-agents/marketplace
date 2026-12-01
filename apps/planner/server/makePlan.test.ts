@@ -23,7 +23,10 @@ import { DELIVER_PROMPT, FESTIVAL_PROMPT } from "./routines/weekly-plan";
 import { CATALOG_READ } from "./fillWeek";
 import { factsOf, type Week } from "./planChecks";
 import { CONTAINS_SYSTEM as SETUP_CONTAINS_SYSTEM } from "./setup";
-import { WEEK_PURPOSE } from "./score/atoms";
+import { SCORES_PURPOSE } from "./score/sections";
+import { tierOf } from "./modelTiers";
+/** A joint call's sections come back with the joint call's tier (the highest of them): a call is never below its own. */
+const RANK = { fast: 0, balanced: 1, best: 2 } as const;
 import { BASE_TAGS } from "./db/constants";
 
 const MON = "2026-11-30", TODAY = "2026-11-29";
@@ -116,7 +119,7 @@ describe("make_plan: the week filled by code from the templates", () => {
     expect(f.calls.map((c) => c.req.purpose).filter((p) => p === "meal plan: choose dishes")).toHaveLength(2);
     // (Read beside the scores, in no set order; how the dishes the repair brought are made is read once more after it.)
     const rest = f.calls.map((c) => c.req.purpose).filter((p) => p !== "meal plan: cooking time per visit" && !judged(p!));
-    expect([...new Set(rest)].sort()).toEqual(["meal plan: how dishes are made", "meal plan: the dishes' ingredients"]);
+    expect([...new Set(rest)].sort()).toEqual(["meal plan: how dishes are made", "meal plan: requirements", "meal plan: the dishes' ingredients"]);
     expect(rest.filter((p) => p === "meal plan: how dishes are made").length).toBeLessThanOrEqual(2);
     expect(f.days().every((c) => c.req.tier === "balanced" && c.req.system === INGREDIENT_SYSTEM)).toBe(true);
     expect(k.week()).toHaveLength(21);
@@ -566,7 +569,7 @@ describe("make_plan: allergies (owner 25 Nov)", () => {
     const r = await k.plan(f.model);
     if (!r.ok) throw new Error(r.say);
     expect(f.calls.some((c) => c.req.purpose === "meal plan: what dishes contain, carefully (allergies)")).toBe(false);
-    expect(f.calls.every((c) => c.req.tier === (c.req.purpose === "meal plan: cooking time per visit" || c.req.purpose === WEEK_PURPOSE || c.req.purpose?.startsWith("meal plan: score ") ? "fast" : "balanced"))).toBe(true);
+    expect(f.calls.filter((c) => c.req.purpose !== SCORES_PURPOSE && RANK[c.req.tier] < RANK[tierOf(c.req.purpose ?? "")]).map((c) => `${c.req.purpose} ${c.req.tier}`)).toEqual([]);
     // The family's own dish, read and still not known: planned for everyone, nobody kept from it.
     for (const d of WEEK) expect(k.at(d, "Breakfast")!.dishes.find((x) => x.dish === "Grandma's poha")!.not_for).toEqual([]);
     // Asked once for the week, the allergy first.
@@ -596,7 +599,7 @@ describe("make_plan: plan and ask (one meaning model, Task 10)", () => {
     if (!r.ok) throw new Error(r.say);
     expect(f.calls.map((c) => c.req.purpose)).not.toContain("meal plan: what dishes contain, carefully (allergies)");
     expect(f.days()).toHaveLength(1);
-    expect(f.calls.every((c) => c.req.tier === (c.req.purpose === "meal plan: cooking time per visit" || c.req.purpose === WEEK_PURPOSE || c.req.purpose?.startsWith("meal plan: score ") ? "fast" : "balanced"))).toBe(true);
+    expect(f.calls.filter((c) => c.req.purpose !== SCORES_PURPOSE && RANK[c.req.tier] < RANK[tierOf(c.req.purpose ?? "")]).map((c) => `${c.req.purpose} ${c.req.tier}`)).toEqual([]);
     expect(k.at(MON, "Lunch")!.dishes.find((x) => x.dish === "Kadhi")!.not_for).toEqual([]);
     expect(r.asked).toHaveLength(1);
     expect(r.asked![0]).toContain("OK for");

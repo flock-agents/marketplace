@@ -49,7 +49,7 @@ function weigh(factors: Partial<Record<FactorId, number>>, measure: (id: FactorI
 /** The gates that zero a meal: a hard food rule, a plate that is no meal, a dish type, each by the model's answer where it gave one
  *  (gates.ts). The Ease bar only sends it to repair. */
 export const isHardGate = (g: { gate: string }): boolean => g.gate !== "ease_cutoff";
-// A factor the model answered (score/atoms.ts) is its answer; else its formula (the fallback).
+// A factor the model answered (score/sections.ts) is its answer; else its formula (the fallback).
 const mealMeasure = (m: MealView, p: ScoreProfile) => (id: FactorId): Measure => { const f = FACTORS[id]; return isPersonFactor(f) ? null : m.judged?.meal[id] ?? f.meal(m, p); };
 const personMeasure = (m: MealView, e: EaterView, p: ScoreProfile) => (id: FactorId): Measure => { const f = FACTORS[id]; return isPersonFactor(f) ? m.judged?.person[e.name]?.[id] ?? f.person(m, e, p) : null; };
 
@@ -88,7 +88,8 @@ export function scoreMeal(m: MealView, p: ScoreProfile): MealScore {
   const sameDay = [...new Set([...(m.dishRepeats ?? []).filter((r) => r.days === 0).map((r) => r.name), ...(m.foodToday ?? [])])];
   const noticed = m.judged?.noticed;
   return { date: m.date, slot: m.slot, gates, valid, scores: { ...scores, person: Object.fromEntries(persons.map((x) => [x.name, x.value])) }, weights, overall, reasons,
-    ...(sameDay.length ? { sameDay } : {}), ...(noticed ? { noticed: noticed === "unknown" ? "unknown" as const : { value: noticed.value, why: noticed.reason.replace(/^judged: /, "") } } : {}) };
+    ...(sameDay.length ? { sameDay } : {}), ...(noticed ? { noticed: noticed === "unknown" ? "unknown" as const : { value: noticed.value, why: noticed.reason.replace(/^judged: /, "") } } : {}),
+    ...(m.judged?.incompatible?.length ? { incompatible: m.judged.incompatible } : {}), ...(m.judged?.breaks?.length ? { breaks: m.judged.breaks } : {}) };
 }
 
 /** The plan's score: the mean of its meals' overall scores (an invalid meal counts 0). */

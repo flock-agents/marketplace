@@ -1,6 +1,6 @@
 // The gates (design 07): checked before any score. A meal fails, overall 0, when an eater's critical need is not met, when an
 // eater is left without a full plate they can eat, or when a dish planned is a kind of dish; the Ease bar only sends it to repair.
-// The model's answer decides each (owner, exp.8: code's checks are findings, asked with the question, score/atoms.ts): the rule
+// The model's answer decides each (owner, exp.8: code's checks are findings, asked with the question, score/sections.ts): the rule
 // question fails the critical gate; the full plate question's score is the plate_full factor (never a zero); the noticed
 // question's word on a kind of dish is the repair's (repair.ts noticedMatters). Code's reading decides only where no answer was
 // kept (a test's fake model, a plan re-scored after the process restarted). Pure.
@@ -16,7 +16,7 @@ import type { DishView, EaterView, GateResult, MealView } from "./types";
 const BABY_FORMS = ["puree", "mashed"];
 const formable = (d: DishView) => d.role !== "side";
 
-/** Below this, the model's answer to an eater's rule question (score/atoms.ts) says their plate does not keep their hard rules. */
+/** Below this, the model's answer to an eater's rule question (score/sections.ts) says their plate does not keep their hard rules. */
 export const RULES_KEPT = 5;
 /** Every eater's critical needs met: their plate keeps their allergies, strict diets, medical needs and fasts (owner, exp.6: the
  *  model's judgement of their plate against the family's words and code's findings; a score the model left unknown never fails;
@@ -49,7 +49,7 @@ export function plateLacks(e: EaterView, staple: boolean, shape: PlateShape | nu
 }
 
 /** What code reads an eater's plate as lacking to be a full meal, by the plate learned for them (`plates`: the household's);
- *  null: full. A finding for the model's full plate question (score/atoms.ts), and the gate's reading where it has no answer. */
+ *  null: full. A finding for the model's full plate question (score/sections.ts), and the gate's reading where it has no answer. */
 export function plateLackOf(m: MealView, e: EaterView, plates: PlateShape[]): string | null {
   const staple = needsStaple(m);
   // The same measure as the plate_full factor (round 12: the factor said 0 while the gate said full): a plate keeping less than
@@ -80,7 +80,7 @@ export function easeGate(ease: number, cutoff: number): GateResult {
 }
 
 /** The dishes planned that code reads as a kind of dish, never one dish ("Sabzi", "Usual sabji": dishType.ts, by the
- *  catalog's data): findings for the model's noticed question (score/atoms.ts). A dish taken from another meal as made is that
+ *  catalog's data): findings for the model's noticed question (score/sections.ts). A dish taken from another meal as made is that
  *  meal's; a template weighed before it is filled names its kinds, never sent. */
 export const dishTypesOf = (m: MealView): string[] => (m.prospect ? [] : m.dishes.filter((d) => !d.made && isDishType(d.name, !d.isNew)).map((d) => d.name));
 

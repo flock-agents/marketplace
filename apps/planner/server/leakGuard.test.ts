@@ -8,7 +8,9 @@ import { PLAN_STYLE_READ } from "./score/setupStyle";
 import { PLAN_EDIT_SYSTEM } from "./judge/planEdit";
 import { MEAL_CHOICE_SYSTEM } from "./judge/mealChoice";
 import { FINDINGS_NOTE, FINDINGS_NOTE_NO_ASK } from "./judge/findings";
-import { ATOM_KINDS, WEEK_SYSTEM, atomSystem } from "./score/atoms";
+import { SECTION_SYSTEMS } from "./score/sections";
+import { REQUIREMENTS_SYSTEM } from "./requirements";
+import { DIAGNOSE_SYSTEM } from "./planLoop";
 import { CHECK_PURPOSES, checkRequest, type CheckKind } from "./factChecks";
 import { HABITS_SYSTEM } from "./habits";
 import { ACTION_PLAN_SYSTEM, DONE_CHECK_SYSTEM } from "./judge/feedbackPlan";
@@ -24,7 +26,7 @@ describe("no test family in the planner", () => {
     expect(hits).toEqual([]);
   });
   it("no prompt uses their facts as examples", () => {
-    for (const t of [readSystem(), PLAN_STYLE_READ, PLAN_EDIT_SYSTEM, MEAL_CHOICE_SYSTEM, FINDINGS_NOTE, FINDINGS_NOTE_NO_ASK, HABITS_SYSTEM, TIDY, WEEK_SYSTEM, ACTION_PLAN_SYSTEM, DONE_CHECK_SYSTEM, ...ATOM_KINDS.map(atomSystem),
+    for (const t of [readSystem(), PLAN_STYLE_READ, PLAN_EDIT_SYSTEM, MEAL_CHOICE_SYSTEM, FINDINGS_NOTE, FINDINGS_NOTE_NO_ASK, HABITS_SYSTEM, TIDY, ACTION_PLAN_SYSTEM, DONE_CHECK_SYSTEM, ...Object.values(SECTION_SYSTEMS), REQUIREMENTS_SYSTEM, DIAGNOSE_SYSTEM,
       ...(Object.keys(CHECK_PURPOSES) as CheckKind[]).map((k) => checkRequest(k, [], { lines: [], task: "update" }).system)]) for (const re of [...NAMES, ...FACTS]) expect(re.test(t), String(re)).toBe(false);
   });
 });

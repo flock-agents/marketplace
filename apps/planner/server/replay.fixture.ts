@@ -102,7 +102,7 @@ export const linesOf = (r: LoggedRead, who: string, id: string) => ({ butler: "B
   chat: r.lines.filter((l) => !l.startsWith("Q:")).map((l, i) => ({ id: `${id}.${i}`, who, text: l.replace(/^\d+\.\s*/, "").replace(/^[^:]{1,40}:\s+/, "") })) });
 
 /** What a step left wrong, in words (empty: right): a saved meal re-scored differently from the loop's final score, a meal below
- *  its bar neither asked about nor said, a meal the step changed that its message does not name. */
+ *  the loop left failing neither asked about nor said, a meal the step changed that its message does not name. */
 export function stepProblems(db: Db, o: { runsBefore: number; before: SlotDay[]; message: string | undefined; household?: unknown }): string[] {
   const out: string[] = [];
   const runs = loopsOf(db).slice(o.runsBefore);
@@ -119,7 +119,7 @@ export function stepProblems(db: Db, o: { runsBefore: number; before: SlotDay[];
       if (!s) { out.push(`${key}: planned but not in the saved plan's score`); continue; }
       if (Math.abs(s.overall - m.overall) > 0.05 || Math.abs(s.scores.ease - m.ease) > 0.05) out.push(`${key}: loop ${m.overall}/${m.ease}, saved ${s.overall}/${s.scores.ease}${process.env.REPLAY_WHY ? ` loop-only [${m.reasons.filter((x) => !s.reasons.includes(x)).join(" | ")}] saved-only [${s.reasons.filter((x) => !m.reasons.includes(x)).join(" | ")}]` : ""}`);
       const said = r.asked.includes(key) || r.noted.includes(key);
-      if ((m.ease < m.easeBar || m.hardFailed.length) && !said) out.push(`${key}: below its bar (ease ${m.ease} < ${m.easeBar}${m.hardFailed.length ? `, ${m.hardFailed.join(", ")}` : ""}) and not said`);
+      if (m.failing && !said) out.push(`${key}: left failing (ease ${m.ease} of ${m.easeBar}${m.hardFailed.length ? `, ${m.hardFailed.join(", ")}` : ""}) and not said`);
     }
   }
   const after = listSlotDays(db, {});

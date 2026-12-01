@@ -1,11 +1,11 @@
-// Round 16 (owner): one pipeline for every write path. After each of them (a whole week, some days, the agent's set_slot_day
+// Round 16 (owner), exp.10: one pipeline for every write path (requirements, choose, score, loop, save, message: its trace). After each of them (a whole week, some days, the agent's set_slot_day
 // with dishes or with people, a feedback swap with or without the dishes named, a side added, a rule
 // changed, an exception said, a cook's time corrected), re-scoring the saved and sent plan gives the loop's final scores, no
 // meal is below its bar unless it was asked about or said, and every meal the write changed is in its message. The household is
 // the test home of run 15a, set up from its read log (fake model only).
 import { describe, expect, it } from "bun:test";
 import { boot } from "./testkit";
-import { loopsOf } from "./makePlan";
+import { loopsOf, PIPELINE } from "./makePlan";
 import { linesOf, replayModel, stepProblems, type FeedbackAnswers, type LoggedRead } from "./replay.fixture";
 import { listSlotDays, type SlotDay } from "./slotStore";
 import READS from "./yShivaRun15.reads.fixture.json";
@@ -43,13 +43,16 @@ describe("every write path goes through the loop: what is saved and sent is what
     const f = replayModel([...reads.slice(0, 6), EXCEPTION, RUSHED, reads[11]], FEEDBACK);
     const k = await boot({ model: f.model, now: () => now(), household: async () => HOUSEHOLD });
     for (let i = 0; i <= 5; i++) await k.op("update", linesOf(reads[i], "Shiva", `s${i}`));
-    const problems: string[] = [];
+    const problems: string[] = [], traces: string[] = [];
     const step = async (name: string, run: () => Promise<any>) => {
       now = at(10, 30 + problems.length);
       const before: SlotDay[] = listSlotDays(k.kit.db, {}), runsBefore = loopsOf(k.kit.db).length;
       const r = await run();
       expect(r?.ok, `${name}: ${JSON.stringify(r).slice(0, 300)}`).not.toBe(false);
       const ran = loopsOf(k.kit.db).length - runsBefore;
+      // Exp.10: one pipeline. Every run a write path made passed the same steps in the same order (the message is the caller's to
+      // send when a change joins several runs: it is the last step when it is made here).
+      for (const run of loopsOf(k.kit.db).slice(runsBefore)) traces.push(`${name}: ${run.steps.filter((x) => x !== "message").join(" > ")}`);
       if (process.env.LOOP_DEBUG) console.log("DBG", name, ran, JSON.stringify(r?.message ?? r).slice(0, 200));
       problems.push(...stepProblems(k.kit.db, { runsBefore, before, message: r?.message, household: HOUSEHOLD }).map((p) => `${name}: ${p}`));
       return { r, ran };
@@ -69,5 +72,10 @@ describe("every write path goes through the loop: what is saved and sent is what
     await step("rushed day", () => k.op("update", linesOf(RUSHED, "Shiva", "e2")));
     await step("cook's time", () => k.op("update", linesOf(reads[11], "Shiva", "c1")));
     expect(problems).toEqual([]);
+    const steps = PIPELINE.filter((x) => x !== "message").join(" > ");
+    expect(traces.length).toBeGreaterThan(8);
+    expect(traces.filter((t) => !t.endsWith(`: ${steps}`))).toEqual([]);
+    expect(new Set(traces.map((t) => t.split(":")[0]))).toEqual(new Set(["make_plan week", "make_plan days", "set_slot_day dishes", "set_slot_day people", "feedback swap named",
+      "feedback swap open", "feedback add", ...traces.map((t) => t.split(":")[0]).filter((n) => ["set_rule", "make_plan meals", "exception", "rushed day", "cook's time"].includes(n))]));
   });
 });

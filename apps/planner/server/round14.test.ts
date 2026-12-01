@@ -8,7 +8,6 @@ const { saveSlotDay } = fixtureWrite;
 import { migratePlates } from "./plates";
 import { savePerson, saveStay } from "./profiles";
 import { invariantGaps } from "./update";
-import { repairPlan } from "./repair";
 import { CATALOG, proteinOf, proteinDays } from "./kinds";
 import { foodDays } from "./mainFoods";
 import { FACTORS, isPersonFactor } from "./score/factors";
@@ -100,19 +99,6 @@ describe("protein from the catalog's data", () => {
     expect(proteinOf("Paneer bhurji")).toContain("paneer");
     expect(proteinOf("Rajma")).toContain("rajma");
     expect(foodDays("paneer")).toBe(2);
-  });
-});
-
-describe("move a dish to another day", () => {
-  it("a plate that cannot be on its day (a stay's rule) is exchanged with a near day's: both days right", () => {
-    const fri: PlanDay = { date: "2026-12-04", slot: "Dinner", people: ["Arun", "Mohan"], guests: [], occasion: null, new_dishes_allowed: null, skip: null, edited: false, fixed: false, why: [], fasting: [], dishes: ["Roti", "Egg curry"], note: null };
-    const thu: PlanDay = { ...fri, date: "2026-12-03", people: ["Arun"], dishes: ["Roti", "Dal"] };
-    const sc = (d: PlanDay): MealScore => ({ date: d.date, slot: d.slot, valid: true, weights: { household: 25, people: 25, variety: 25, ease: 25 }, reasons: [],
-      overall: d.people.includes("Mohan") && d.dishes.includes("Egg curry") ? 0 : 8, scores: { household: 8, people: 8, variety: 8, ease: 8, person: { Arun: 8 } },
-      gates: [{ gate: "critical", ok: !(d.people.includes("Mohan") && d.dishes.includes("Egg curry")), reason: "", who: [] }] });
-    repairPlan([fri], { score: () => new Map([["2026-12-04|dinner", sc(fri)], ["2026-12-03|dinner", sc(thu)]]), bar: () => 7, log: () => {}, anew: () => null,
-      candidates: () => [{ dishes: [...thu.dishes], also: [{ day: thu, dishes: [...fri.dishes] }], why: "moved" }], apply: (x, c) => { x.dishes = [...c.dishes]; } });
-    expect([fri.dishes, thu.dishes]).toEqual([["Roti", "Dal"], ["Roti", "Egg curry"]]);
   });
 });
 
