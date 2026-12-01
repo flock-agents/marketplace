@@ -8,10 +8,10 @@ import { house } from "../db/schema";
 import { addDays, todayStr } from "../dates";
 import { getHouse, houseView, isObject, readUntil, shoppingApps } from "../family";
 import { familyKnown } from "../gate";
-import { platformPeers } from "../planDays";
-import { SEND_TO_LINE, sendTo } from "../recipients";
+import { householdOf } from "../platform";
+import { SEND_TO_LINE, sendTo } from "../core/sendTo";
 import { buildReminder, type Which } from "../reminder";
-import { wake, type RoutineCtx } from "./ctx";
+import { routineEnv, wake, type RoutineCtx } from "./ctx";
 
 /** The time of day a routine runs at, as "HH:MM", read from its trigger as Flock sends it (`{ type: "schedule", cron }`, or
  *  the cron itself). `daily`: "0 15 * * *" is 15:00. `weekly`: one day of the week, "0 11 * * 0" is 11:00. Null for anything
@@ -58,7 +58,9 @@ export async function reminder(ctx: RoutineCtx, which: Which, now: Date = new Da
   const { db } = ctx.kit;
   const today = todayStr(now), date = which === "afternoon" ? today : addDays(today, 1);
   const { connected } = shoppingApps(db);
-  const r = buildReminder(db, which, now, { dryRun: true, date });
+  const week = routineEnv.week;
+  if (!week) throw new Error("the week's readers are not set up");
+  const r = buildReminder(db, week, which, now, { dryRun: true, date });
   if (r.empty && !(which === "evening" && connected.length)) return;
   // How far the agent woken read each app: its own reading only, so orders another person's agent gave from that person's
   // account never make this one skip its own. A run that does not say which agent it wakes gets the earliest reading of each
@@ -67,8 +69,7 @@ export async function reminder(ctx: RoutineCtx, which: Which, now: Date = new Da
   const synced = houseView(getHouse(db)).history_synced;
   const mine = (app: string) => (ctx.agentId ? readUntil(synced, app, `agent:${ctx.agentId}`, true) : Object.values(synced[app]).sort()[0] ?? null);
   const since = Object.fromEntries(Object.keys(synced).map((app) => [app, mine(app)]).filter((e): e is [string, string] => !!e[1]));
-  const household = platformPeers(ctx.platform).household;
-  await wake(ctx, REMINDER_PROMPT(which), { which, date, connected, since, send_to: sendTo(db, household ? await household() : null) });
+  await wake(ctx, REMINDER_PROMPT(which), { which, date, connected, since, send_to: sendTo(await householdOf(ctx.platform), week.households.load().household) });
 }
 
 export const afternoonReminder = (ctx: RoutineCtx, now?: Date) => reminder(ctx, "afternoon", now);

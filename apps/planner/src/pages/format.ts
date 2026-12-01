@@ -2,7 +2,6 @@
 // library import here, so the wording is tested on its own. The dates, the grocery apps' names and a dish's line are the
 // server's own. The app an item is bought on is never named on the Pantry or the item page.
 import { addDays, clockText, dayLabel, todayStr, WEEKDAYS, weekdayLong, weekdayOf, type Weekday } from "../../server/dates";
-import { ruleText, type Rule } from "../../server/rules";
 import { APP_NAMES, SUBSCRIPTION_UNNAMED, SYNC_ASK_COOLDOWN_MIN, type GroceryApp } from "../../server/db/constants";
 import { dishText, forAll, lastTimeText, type LastTime } from "../../server/dishText";
 
@@ -278,14 +277,6 @@ export function cookingDaysText(days: readonly string[]): string {
 }
 
 // ── The family and the week ──
-
-/** A house rule as a chip: its days ("Tue", "In general" for every day) and what it says ("No eggs", "Zara eats only plain
- *  idli at Breakfast"; an other rule is its note), then the family's note. */
-export function ruleChip(r: Omit<Rule, "days" | "note"> & { days: readonly string[]; note?: string | null }): { label: string; value: string } {
-  const said = ruleText({ ...r, days: [...r.days], note: undefined }, { days: false });
-  const what = r.kind === "other" && r.note ? r.note : [said.charAt(0).toUpperCase() + said.slice(1), r.note].filter(Boolean).join(": ");
-  return { label: r.days.length ? r.days.join(", ") : "In general", value: what };
-}
 
 /** When the cook comes, as the Family page says it: "comes at 7:30 am", or for a cook who comes twice "comes at 6 am
  *  (Breakfast, Lunch) and 4:30 pm (Dinner)"; a visit said by its meals alone, with no clock: "comes for Breakfast, Lunch and

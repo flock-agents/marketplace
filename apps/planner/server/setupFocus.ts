@@ -1,7 +1,7 @@
 // What Flock's Butler reads each setup turn (agentInterface.setup.status; design 05 "Core and app boundary"): { done, focus,
 // act_now? }. `focus` is the whole instruction for this turn in plain text, written here: Flock adds it as it is and never
 // reads inside it. Built from the planner's own checklist (setupStatus.ts); pure, no model.
-import type { Gap, OpenAsk, PendingPlan, SetupStatus, Step } from "./setupStatus";
+import type { Gap, OpenAsk, PendingPlan, SetupStatus, Step } from "./core/setup";
 
 export type SetupFocus = { done: boolean; focus: string; act_now?: true };
 
@@ -38,7 +38,7 @@ export function connectRules(): string {
   ].join("\n");
 }
 
-const SEND_PLAN = "send its message as it is, only to the people in send_to, with nothing of your own before or after it";
+export const SEND_PLAN_RULE = "send its message as it is, only to the people in send_to, with nothing of your own before or after it";
 
 /** Each planner_ tool is one of the app's operations, also reachable by its route when the tool is not there (a run where
  *  planner_plan was missing ended with no plan and the family told it was all set). */
@@ -46,7 +46,7 @@ export const OPS_ROUTE = "Each planner_X tool is the Meal Planner's operation X.
 const planCall = (input: string) => `planner_plan ${input} (or POST /api/apps/planner/ops/plan with ${input} as the body)`;
 
 /** The first plan is an action, and never said to be made before it is. */
-export const FIRST_PLAN = `Everything the first plan needs is known. This is an action, not a question: call ${planCall("{}")} now, in this turn, without asking first, and ${SEND_PLAN}. Never say the plan is made or setup is done until it answers with the plan. If it fails, tell them the plan is coming shortly.`;
+export const FIRST_PLAN = `Everything the first plan needs is known. This is an action, not a question: call ${planCall("{}")} now, in this turn, without asking first, and ${SEND_PLAN_RULE}. Never say the plan is made or setup is done until it answers with the plan. If it fails, tell them the plan is coming shortly.`;
 
 /** Nothing to do until they reply: never read as done. */
 export const WAIT = "Waiting for their reply: setup is not finished. Never tell them it is done or that the plan is made. When they reply, pass their words to planner_update { chat }, then call planner_status in this same turn and do what its focus says.";
@@ -78,7 +78,7 @@ function confirmPart(asks: OpenAsk[]): string {
  *  planned only once they confirm it (setupRanges.ts). */
 function feedbackPart(pending: PendingPlan | undefined): string {
   const next = "Send what they say (an OK or what to swap) to planner_feedback { words, who } and send its message as it is; then planner_status in this same turn and do what its focus says.";
-  if (pending && !pending.shown) return `The plan may not have reached them yet. Call ${planCall("{}")} now: it answers that plan again with a short ask; ${SEND_PLAN}. Plan nothing further until they answer.\n${next}`;
+  if (pending && !pending.shown) return `The plan may not have reached them yet. Call ${planCall("{}")} now: it answers that plan again with a short ask; ${SEND_PLAN_RULE}. Plan nothing further until they answer.\n${next}`;
   return `The plan is with them. Ask one short question about it (does it work, what to swap). ${next} Plan nothing further until they answer.`;
 }
 
@@ -89,7 +89,7 @@ function stepPart(step: Step | undefined, s: SetupStatus): string {
     case "confirm": return [confirmPart(step.asks), HOW_TO_ASK].join("\n\n");
     case "first_plan": return FIRST_PLAN;
     case "ask_feedback": return [feedbackPart(step.pending), HOW_TO_ASK].join("\n\n");
-    case "plan_rest": return `Plan the rest of the week now: ${planCall(`{ from: "${step.from}", days: ${step.days} }`)}, and ${SEND_PLAN}.`;
+    case "plan_rest": return `Plan the rest of the week now: ${planCall(`{ from: "${step.from}", days: ${step.days} }`)}, and ${SEND_PLAN_RULE}.`;
     case "grocery_apps": return [
       "Ask which apps they order groceries on (Zepto, Blinkit, Instamart, BigBasket or Amazon). Naming them only saves them: pass the reply to planner_update { chat }, and start no sign-in from it.",
       `In the turn they name them, once saved, offer to connect them:\n${connectRules()}`, HOW_TO_ASK].join("\n\n");

@@ -1,0 +1,150 @@
+// The setup status the Butler reads every setup turn ({ done, focus, act_now? }, worded by setupFocus.ts). The questions and their
+// rounds are the manifest's (setupQuestions.ts). A question is closed when the read said it is answered, or it was answered or
+// skipped with set_answered; "anything special?" and the planner's own questions are closed by any reply after they were handed
+// out. No model call; nothing here reads meaning.
+import { addDays, todayStr } from "../dates";
+import { andList } from "../messages";
+import { AFTER_PLAN, IN_SPECIAL, QUESTIONS, ROUNDS, SPECIAL_ID, type Question } from "../setupQuestions";
+import type { Stored } from "./householdStore";
+import type { OpenSetupQuestion } from "./read";
+
+export const FIRST_PLAN_DAYS = 3;
+/** The setup's first week: the first plan, then the rest of these days. */
+export const SETUP_WEEK_DAYS = 7;
+/** Before this hour the day has barely begun: the first plan starts today. */
+export const EARLY_DAY_HOUR = 6;
+/** At most this many of the planner's own questions in one confirm message (with "anything special?"). */
+export const CONFIRM_MAX = 2;
+
+export type Gap = { id: string; ask: string; topic: string };
+export type OpenAsk = { text: string };
+export type PendingPlan = { shown: boolean };
+export type Step =
+  | { do: "ask"; ids: string[]; ask?: string }
+  | { do: "confirm"; asks: OpenAsk[] }
+  | { do: "first_plan"; from: string; days: number }
+  | { do: "ask_feedback"; pending?: PendingPlan }
+  | { do: "plan_rest"; from: string; days: number }
+  | { do: "grocery_apps" }
+  | { do: "connect_apps"; apps: string[] }
+  | { do: "done" }
+  | { do: "wait" };
+export type Stage = "asking" | "first_task" | "feedback" | "done";
+export type SetupStatus = { stage: Stage; known: string[]; gaps: Gap[]; step: Step; next?: string; handOut: string[] };
+
+/** The household facts Flock holds, as far as the questions' conditions read them. */
+export type HouseholdFacts = { people: { name: string; child: boolean }[]; cookName: string | null; hasCook: boolean };
+export type StatusInput = { stored: Stored; facts: HouseholdFacts; planned: string[]; apps: { named: string[]; connected: string[] }; now: Date };
+
+export const HOW_IT_WORKS_NEXT = "Setup is done: tell them once, in one short message, how it goes from here: a plan for the week every Sunday, a check at 3 pm and 7 pm with the cart, nothing ordered without their yes, and a reel they send can be saved as a recipe";
+
+const isObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
+const str = (v: unknown) => (typeof v === "string" ? v.trim() : "");
+const arr = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
+
+/** The household facts as given by Flock ({ "household.people": [...], "household.help": [...] }). */
+export function householdFacts(h: unknown): HouseholdFacts {
+  const fact = (k: string) => (isObject(h) ? h[`household.${k}`] ?? h[k] : undefined);
+  const people = arr(fact("people")).filter(isObject).filter((p) => str(p.name)).map((p) => ({
+    name: str(p.name), child: str(p.group).toLowerCase() === "child" || (typeof p.age === "number" && p.age < 18) }));
+  const cooks = arr(fact("help")).filter(isObject).filter((x) => str(x.role).toLowerCase() === "cook");
+  return { people, hasCook: cooks.length > 0, cookName: cooks.map((c) => str(c.name)).find(Boolean) ?? null };
+}
+
+/** The first plan's first day: tomorrow, or today before EARLY_DAY_HOUR. */
+export const firstPlanDay = (now: Date): string => (now.getHours() < EARLY_DAY_HOUR ? todayStr(now) : addDays(todayStr(now), 1));
+
+function holds(when: string | undefined, i: StatusInput, closed: (id: string) => boolean): boolean {
+  if (!when) return true;
+  const fact = (t: string): boolean => {
+    switch (t) {
+      case "household.help has cook": return i.facts.hasCook;
+      case "household.people": return i.facts.people.length > 0;
+      case "household.several": return i.facts.people.length > 1;
+      case "household.children": return i.facts.people.some((p) => p.child);
+      case "groceryApps": return i.apps.named.length > 0 || i.apps.connected.length > 0;
+      case "connected": return i.apps.connected.length > 0;
+      case "feedback": return !!i.stored.setup.feedbackAt;
+      // The children's own meals and the "own dish" question are asked unless the read closed them.
+      case "childDiffers": return i.facts.people.some((p) => p.child) && !closed("childSame");
+      case "undecided": return false;
+      default: return false;
+    }
+  };
+  return when.split(/\s+and\s+/).every((t) => (t.trim().startsWith("!") ? !fact(t.trim().slice(1).trim()) : fact(t.trim())));
+}
+
+function fill(text: string, i: StatusInput): string | null {
+  const kids = i.facts.people.filter((p) => p.child).map((p) => p.name);
+  const values: Record<string, string | null> = { you: "you", cookName: i.facts.cookName ?? "your cook", children: kids.length ? andList(kids) : null };
+  let ok = true;
+  const out = text.replace(/\{\{(\w+)\}\}/g, (_, k: string) => { const v = values[k] ?? null; if (!v) ok = false; return v ?? ""; });
+  return ok ? out.replace(/\s+/g, " ").trim() : null;
+}
+const askOf = (q: Question, i: StatusInput): string =>
+  fill(q.ask, i) ?? (q.fallback ? fill(q.fallback, i) : null) ?? fill(q.reask ?? "", i) ?? q.ask.replace(/\{\{\w+\}\}/g, "").trim();
+
+const MEAL_IDS: [string, string][] = [["familyBreakfast", "breakfast"], ["familyLunch", "lunch"], ["familyDinner", "dinner"]];
+/** The meals round as one question (owner, exp.5): what they generally eat, the last few days as examples. */
+export function mealsAsk(meals: string[], boxes: boolean): string {
+  return `What do you generally eat for ${andList(meals)}${boxes ? ", and what goes in each box" : ""}? Recall what you had in the last few days too.`;
+}
+const roundAsk = (ids: string[]): string | undefined => {
+  const meals = MEAL_IDS.filter(([id]) => ids.includes(id));
+  return meals.length >= 2 ? mealsAsk(meals.map(([, n]) => n), ids.includes("childMeals")) : undefined;
+};
+
+/** What is known, in a few short lines (for the Butler, never read back). */
+function knownOf(s: Stored): string[] {
+  const h = s.household;
+  return [
+    ...h.tree.filter((n) => n.kind !== "household" || n.about.length).map((n) => `${n.name}${n.about.length ? `: ${n.about.join("; ")}` : ""}`),
+    ...h.routine.meals.filter((m) => m.usual).map((m) => `${m.name}: ${m.usual}`),
+    ...h.routine.cooks.map((c) => `${c.cook} cooks ${c.meals.join(", ")} (${c.days}${c.at ? `, ${c.at}` : ""})`),
+  ];
+}
+
+/** The open questions the read may close (asked before the first plan, not closed yet). */
+export function openSetupQuestions(s: Stored): OpenSetupQuestion[] {
+  const closed = new Set([...s.setup.answered, ...s.setup.skipped]);
+  return QUESTIONS.filter((q) => !closed.has(q.id) && !AFTER_PLAN.has(q.id)).map((q) => ({ id: q.id, ask: q.ask }));
+}
+
+export function setupStatus(i: StatusInput): SetupStatus {
+  const { setup } = i.stored;
+  const today = todayStr(i.now);
+  const shut = new Set([...setup.answered, ...setup.skipped]);
+  if (shut.has(SPECIAL_ID)) for (const id of IN_SPECIAL) shut.add(id);
+  const closed = (id: string) => shut.has(id);
+  const known = knownOf(i.stored);
+  const asked = QUESTIONS.filter((q) => holds(q.when, i, closed));
+  const base = { known, handOut: [] as string[] };
+
+  const open = ROUNDS.map((r) => asked.filter((q) => r.ids.includes(q.id) && !closed(q.id))).find((qs) => qs.length);
+  const planned = new Set(i.planned);
+  const firstDay = setup.firstPlan?.from ?? null;
+
+  if (!firstDay) {
+    if (open) {
+      const gaps = open.map((q) => ({ id: q.id, ask: askOf(q, i), topic: "now" }));
+      const ask = roundAsk(open.map((q) => q.id));
+      return { ...base, stage: "asking", gaps, step: { do: "ask", ids: open.map((q) => q.id), ...(ask ? { ask } : {}) } };
+    }
+    const mine = setup.questions.filter((q) => !q.closed).slice(0, CONFIRM_MAX).map((q) => ({ text: q.text }));
+    const special = QUESTIONS.find((q) => q.id === SPECIAL_ID);
+    const confirms = [...mine, ...(special && !closed(SPECIAL_ID) ? [{ text: special.ask }] : [])];
+    if (confirms.length) return { ...base, stage: "asking", gaps: [], step: { do: "confirm", asks: confirms }, handOut: closed(SPECIAL_ID) ? [] : [SPECIAL_ID] };
+    return { ...base, stage: "first_task", gaps: [], step: { do: "first_plan", from: firstPlanDay(i.now), days: FIRST_PLAN_DAYS } };
+  }
+
+  if (setup.doneAt) return { ...base, stage: "done", gaps: [], step: { do: "done" }, next: HOW_IT_WORKS_NEXT };
+  const mine = setup.questions.filter((q) => !q.closed).slice(0, CONFIRM_MAX).map((q) => ({ text: q.text }));
+  if (mine.length) return { ...base, stage: "feedback", gaps: [], step: { do: "confirm", asks: mine } };
+  if (!setup.feedbackAt) return { ...base, stage: "feedback", gaps: [], step: { do: "ask_feedback", pending: { shown: true } } };
+  const week = Array.from({ length: SETUP_WEEK_DAYS }, (_, n) => addDays(firstDay, n)).filter((d) => d >= today && !planned.has(d));
+  if (week.length) return { ...base, stage: "feedback", gaps: [], step: { do: "plan_rest", from: week[0], days: SETUP_WEEK_DAYS - Math.round((Date.parse(week[0]) - Date.parse(firstDay)) / 86_400_000) } };
+  const groceryAsked = ["apps", "connectLater"].some((id) => closed(id)) || i.apps.named.length > 0 || i.apps.connected.length > 0;
+  if (!groceryAsked) return { ...base, stage: "feedback", gaps: [], step: { do: "grocery_apps" } };
+  if (i.apps.named.length && !i.apps.connected.length && !closed("connectLater")) return { ...base, stage: "feedback", gaps: [], step: { do: "connect_apps", apps: i.apps.named } };
+  return { ...base, stage: "done", gaps: [], step: { do: "done" }, next: HOW_IT_WORKS_NEXT };
+}

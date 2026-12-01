@@ -124,7 +124,7 @@ export function FamilyPage() {
 
       <Section title="Food rules">
         {rules.length
-          ? <PropertyChips items={rules.map((r) => ({ label: [r.who ?? "Everyone", r.days?.length ? r.days.join(", ") : null].filter(Boolean).join(", "), value: r.hard ? r.quote : `${r.quote} (${r.frequency ?? "sometimes"})` }))} />
+          ? <PropertyChips items={rules.map((r) => ({ label: [r.who ?? "Everyone", r.days?.length ? r.days.join(", ") : null].filter(Boolean).join(", "), value: r.text }))} />
           : <p className="pl-quiet">No rules yet.</p>}
         {house.notes ? <p className="pl-notes">{house.notes}</p> : null}
       </Section>

@@ -5,5 +5,5 @@
     "types": ["bun", "vite/client"]
   },
   "include": ["src", "server"],
-  "exclude": ["**/*.test.ts", "**/*.fixture.ts"]
+  "exclude": ["**/*.test.ts", "**/*.fixture.ts", "server/legacy"]
 }

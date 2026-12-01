@@ -2,6 +2,8 @@
 import type { BunSQLiteDatabase } from "drizzle-orm/bun-sqlite";
 import type { Database } from "bun:sqlite";
 import type { Emit } from "../family";
+import type { Cycle } from "../core/cycle";
+import type { WeekDeps } from "../meals";
 
 /** The SDK's RoutineContext (the routine as Flock sent it, the wake of the agent) and the kit's own addition, this app's
  *  database (`ctx.kit`: mountKit hands every handler `{ db, sqlite, emitChange }`). */
@@ -27,6 +29,6 @@ export async function wake(ctx: RoutineCtx, message: string, data: unknown): Pro
   if (!r?.ok) throw new Error(`the agent was not woken: ${r?.reason ?? "no answer"}`);
 }
 
-/** What a routine needs of the app's environment that its context does not carry: the app's own path, for the Week link in
- *  the plan's message (set at boot from flock.env.basePath). */
-export const routineEnv: { basePath: string } = { basePath: "/" };
+/** What a routine needs of the app's environment that its context does not carry, set at boot: the app's own path, the week's
+ *  readers and the cycle that plans the week. */
+export const routineEnv: { basePath: string; week?: WeekDeps; cycle?: Cycle } = { basePath: "/" };

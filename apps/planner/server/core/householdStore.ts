@@ -1,0 +1,67 @@
+// The household model's one row (planner_household): load it, save it. Each part is JSON as the cycle gave it; code stores, never
+// reads meaning out of it. A household with no row (a fresh install, or one from before 5.0) starts empty and redoes setup.
+import { asc, eq } from "drizzle-orm";
+import { planner_household } from "../db/schema";
+import type { Db, Emit } from "../family";
+import { DEFAULT_WEIGHTS, type Household } from "./types";
+
+/** The shape version of the stored document. A row of another version is not read (fresh start, docs/v5-core.md). */
+export const MODEL_VERSION = 1;
+
+/** A question the family was asked by the planner, open until a reply closes it. */
+export type OpenQuestion = { text: string; at: string; closed?: string | null };
+/** A chat line kept for the read's context. */
+export type ChatLine = { id?: string; who: string; text: string };
+/** How the Butler's own lines are named for the read: never the family's words. */
+export const ASSISTANT = "Assistant";
+/** Where the setup is: questions answered or skipped, open questions, chat ids read, the first plan, feedback, done. */
+export type SetupState = {
+  answered: string[];
+  skipped: string[];
+  questions: OpenQuestion[];
+  read: string[];
+  chat: ChatLine[];
+  /** Questions handed out by the status ("anything special?"): any reply from the family closes them. */
+  handedOut?: string[];
+  firstPlan?: { from: string; to: string } | null;
+  feedbackAt?: string | null;
+  doneAt?: string | null;
+};
+
+export type Stored = { household: Household; setup: SetupState };
+
+export const emptyHousehold = (): Household => ({
+  tree: [{ id: "household", kind: "household", name: "Household", about: [], presence: { usuallyHome: true }, said: [] }],
+  routine: { meals: [], where: [], cooks: [], words: [] },
+  requirements: [],
+  weights: { ...DEFAULT_WEIGHTS },
+});
+export const emptySetup = (): SetupState => ({ answered: [], skipped: [], questions: [], read: [], chat: [] });
+
+const parse = <T>(s: string, fallback: T): T => { try { return JSON.parse(s) as T; } catch { return fallback; } };
+
+export type HouseholdStore = { load(): Stored; save(s: Stored, by: string): void };
+
+export function householdStore(db: Db, emit: Emit): HouseholdStore {
+  const row = () => db.select().from(planner_household).where(eq(planner_household.version, MODEL_VERSION)).orderBy(asc(planner_household.created_at)).limit(1).get();
+  return {
+    load() {
+      const r = row();
+      if (!r) return { household: emptyHousehold(), setup: emptySetup() };
+      const empty = emptyHousehold();
+      return {
+        household: { tree: parse(r.tree, empty.tree), routine: parse(r.routine, empty.routine), requirements: parse(r.requirements, empty.requirements), weights: parse(r.weights, empty.weights) },
+        setup: { ...emptySetup(), ...parse(r.setup, {}) },
+      };
+    },
+    save(s, by) {
+      const values = { version: MODEL_VERSION, tree: JSON.stringify(s.household.tree), routine: JSON.stringify(s.household.routine),
+        requirements: JSON.stringify(s.household.requirements), weights: JSON.stringify(s.household.weights), setup: JSON.stringify(s.setup) };
+      const had = row();
+      const out = had
+        ? db.update(planner_household).set({ ...values, updated_at: new Date().toISOString(), updated_by: by }).where(eq(planner_household.id, had.id)).returning().get()
+        : db.insert(planner_household).values({ ...values, updated_by: by }).returning().get();
+      emit("planner_household", out.id, had ? "update" : "insert", by);
+    },
+  };
+}

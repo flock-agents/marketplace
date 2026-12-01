@@ -1,21 +1,42 @@
-// The dish book: what the family knows about a dish, kept by its name across weeks, on the dish's library rows (one per slot
-// it is eaten at; slotStore.ts). A dish's video (a link the agent found or the family saved: YouTube, an Instagram reel, any
+// The dish book: what the family knows about a dish, kept by its name across weeks, on the dish's library rows (one per meal
+// it is eaten at). A dish's video (a link the agent found or the family saved: YouTube, an Instagram reel, any
 // page; never a file) and how it went (good, okay, didn't work, and what went well or didn't, the latest with a short
 // history) belong to the dish, so every one of its rows carries them and they show wherever it is planned again. The agent
 // writes them with set_dish_video and rate_dishes, and reads one dish with get_dish.
 import type { Hono } from "hono";
-import { desc, eq, sql } from "drizzle-orm";
-import { slot_days, slot_dishes } from "./db/schema";
-import { DISH_RATINGS, RATINGS_KEPT, type DishRating, type FeedbackKind } from "./db/constants";
+import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
+import { library, slot_days, slot_dishes } from "./db/schema";
+import { DISH_RATINGS, RATINGS_KEPT, type DishRating } from "./db/constants";
 import { todayStr } from "./dates";
 import { dishKey, type LastTime } from "./dishText";
 import { youtubeThumb } from "./messages";
+import { flag } from "./meals";
 import { isObject, name, refuse, words, writeRoutes, type Db, type Emit } from "./family";
-import { listLibrary, updateLibraryByName, upsertLibrary, type LibraryDish } from "./slotStore";
-import { proposeRule, recordFeedback } from "./feedback";
 
-/** What a rating keeps in plan_feedback. */
-const FEEDBACK_OF: Record<DishRating, FeedbackKind> = { good: "liked", okay: "made", didnt_work: "disliked" };
+type LibraryRow = typeof library.$inferSelect;
+/** A dish's row as the book reads it. */
+type LibraryDish = Omit<LibraryRow, "ratings" | "disliked"> & { ratings: DishRatingEntry[]; disliked: boolean };
+const libraryOf = (r: LibraryRow): LibraryDish => {
+  let ratings: DishRatingEntry[] = [];
+  try { const v = JSON.parse(r.ratings ?? "[]"); if (Array.isArray(v)) ratings = v; } catch { /* unreadable: none */ }
+  return { ...r, ratings, disliked: r.disliked === 1 };
+};
+function listLibrary(db: Db, names?: string[]): LibraryDish[] {
+  const keys = names ? [...new Set(names.map(dishKey))] : null;
+  if (keys && !keys.length) return [];
+  return (keys ? db.select().from(library).where(inArray(library.key, keys)) : db.select().from(library)).orderBy(asc(library.name)).all().map(libraryOf);
+}
+/** Change every row of a dish (all its meals) at once: its video and how it went belong to the dish. */
+function updateLibraryByName(tx: Db, dish: string, set: Partial<LibraryRow>, by: string, changes: Change[]): LibraryDish[] {
+  const rows = tx.update(library).set({ ...set, updated_at: new Date().toISOString(), updated_by: by }).where(eq(library.key, dishKey(dish))).returning().all();
+  for (const r of rows) changes.push(["library", r.id, "update", by]);
+  return rows.map(libraryOf);
+}
+function addLibrary(tx: Db, dish: string, meal: string, by: string, changes: Change[]): LibraryDish {
+  const row = tx.insert(library).values({ key: dishKey(dish), slot: meal, name: dish.trim(), origin: "family_added", contains: "[]", contains_read: "[]", updated_by: by }).returning().get();
+  changes.push(["library", row.id, "insert", by]);
+  return libraryOf(row);
+}
 
 /** What the book reads of a dish: its video and ratings, the same on each of its library rows. */
 export type BookRow = Pick<LibraryDish, "name" | "video_url" | "video_title" | "video_thumbnail" | "rating" | "rating_note" | "rated_on" | "rated_by" | "ratings">;
@@ -50,18 +71,18 @@ function merged(rows: LibraryDish[]): BookRow | null {
     rating: rated.rating, rating_note: rated.rating_note, rated_on: rated.rated_on, rated_by: rated.rated_by, ratings: rated.ratings };
 }
 
-export const bookFor = (db: Db, dish: string): BookRow | null => merged(listLibrary(db, { names: [dish] }));
+export const bookFor = (db: Db, dish: string): BookRow | null => merged(listLibrary(db, [dish]));
 
 /** The book's view of these dish names, by key. */
 export function bookOf(db: Db, names: string[]): Map<string, BookRow> {
   const byKey = new Map<string, LibraryDish[]>();
-  for (const r of listLibrary(db, { names })) byKey.set(r.key, [...(byKey.get(r.key) ?? []), r]);
+  for (const r of listLibrary(db, names)) byKey.set(r.key, [...(byKey.get(r.key) ?? []), r]);
   return new Map([...byKey].map(([k, rows]) => [k, merged(rows)!]));
 }
 
 export const videoOf = (r: BookRow | null | undefined): DishVideo | null =>
   r?.video_url ? { url: r.video_url, title: r.video_title, thumbnail: r.video_thumbnail } : null;
-export const historyOf = (r: BookRow | null | undefined): DishRatingEntry[] => (r ? (r.ratings as DishRatingEntry[]) : []);
+export const historyOf = (r: BookRow | null | undefined): DishRatingEntry[] => (r ? r.ratings : []);
 /** The latest rating of a dish, for a meal on `before` (a day): one given that same day or later is not "last time". */
 export function lastTime(r: BookRow | null | undefined, before?: string): LastTime | null {
   if (!r?.rating || !r.rated_on || (before && r.rated_on >= before)) return null;
@@ -81,7 +102,7 @@ function bookRows(tx: Db, dish: string, by: string, changes: Change[]): BookRow 
   const planned = tx.select({ dish: slot_dishes.dish, slot: slot_days.slot }).from(slot_dishes).innerJoin(slot_days, eq(slot_dishes.slot_day_id, slot_days.id))
     .where(sql`lower(trim(${slot_dishes.dish})) = ${dishKey(dish)}`).orderBy(desc(slot_dishes.created_at)).limit(1).get();
   if (!planned) return refuse(`${dish.trim()} is not one of the family's dishes and was never planned`);
-  return upsertLibrary(tx, { name: planned.dish, slot: planned.slot, origin: "family_added" }, by, changes);
+  return addLibrary(tx, planned.dish, planned.slot, by, changes);
 }
 
 /** Give a dish its video, or take it away (null). The thumbnail, when none is given, is a YouTube link's own. A dish planned with
@@ -153,8 +174,7 @@ export function mountDishBookRoutes(hono: Hono<any>, db: Db, emit: Emit, opts: {
   });
 
   // rate_dishes { date?, ratings: [{ dish | dish_id, rating, note?, said_by?, again? }] }: how each dish went on a day (today
-  // unless given), all in one call. `again: false`: never planned again. Each is kept in plan_feedback too; a dish turned down
-  // twice answers `proposed_rule` (feedback.ts).
+  // unless given), all in one call. `again: false`: the dish is marked not wanted again; the planner reads it with the dish notes.
   write("/api/dish-book/ratings", (b, by) => {
     const shape = "ratings must be a list of { dish, rating: good | okay | didnt_work, note?, said_by?, again?: false to never plan it again }";
     if (!Array.isArray(b.ratings) || !b.ratings.length) refuse(shape);
@@ -167,12 +187,46 @@ export function mountDishBookRoutes(hono: Hono<any>, db: Db, emit: Emit, opts: {
       return { dish, never: r.again === false, entry: { rating: ratingOf(r.rating, `${dish}: rating`), note: r.note === undefined ? null : words(r.note, `${dish}: note`),
         date, by: r.said_by == null ? null : words(r.said_by, `${dish}: said_by`) } };
     });
-    const { rows, proposal } = commit((tx, ch) => {
+    const rows = commit((tx, ch) => {
       const rows = sent.map((s) => rateDish(tx, s.dish, s.entry, by, ch));
       for (const s of sent.filter((x) => x.never)) updateLibraryByName(tx, s.dish, { disliked: 1 }, by, ch);
-      recordFeedback(tx, sent.map((s) => ({ date, slot: null, dish: s.dish, kind: s.never ? "again_no" : FEEDBACK_OF[s.entry.rating], who: s.entry.by, quote: s.entry.note })), by, ch);
-      return { rows, proposal: proposeRule(tx, sent.map((s) => s.dish), by, ch) };
+      return rows;
     });
-    return { body: { dishes: rows.map((r) => bookView(r, r.name)), ...proposal } };
+    return { body: { dishes: rows.map((r) => bookView(r, r.name)) } };
   });
+
+  // record_feedback { date, slot?, dish, made, liked?, again?, who?, quote? }: the answer to the reminder's question about a new
+  // dish planned the day before. Kept in the dish book (a rating; again false marks it not wanted), and the question is closed.
+  write("/api/slot-days/feedback", (b, by) => {
+    const date = typeof b.date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(b.date) ? b.date : refuse("date must be a date as YYYY-MM-DD");
+    const dish = name(b.dish, "dish");
+    const made = flag(b.made, "made");
+    const liked = b.liked == null ? null : flag(b.liked, "liked");
+    const again = b.again == null ? null : flag(b.again, "again");
+    if (made && liked === null) refuse("liked is needed when made is true: did they like it?", "NEEDS_ANSWER");
+    const placed = db.select({ id: slot_dishes.id, dish: slot_dishes.dish }).from(slot_dishes).innerJoin(slot_days, eq(slot_dishes.slot_day_id, slot_days.id))
+      .where(and(eq(slot_days.date, date), sql`lower(trim(${slot_dishes.dish})) = ${dishKey(dish)}`)).get();
+    if (!placed) return { status: 404, body: { reason: `${dish} was not on the plan on ${date}` } };
+    const who = typeof b.who === "string" && b.who.trim() ? b.who.trim() : null;
+    const note = typeof b.quote === "string" && b.quote.trim() ? b.quote.trim() : null;
+    commit((tx, ch) => {
+      tx.update(slot_dishes).set({ feedback_asked: FEEDBACK_ANSWERED }).where(eq(slot_dishes.id, placed.id)).run();
+      ch.push(["slot_dishes", placed.id, "update", by]);
+      if (!made) return;
+      rateDish(tx, placed.dish, { rating: liked ? "good" : "didnt_work", note, date, by: who }, by, ch);
+      if (again === false || liked === false) updateLibraryByName(tx, placed.dish, { disliked: 1 }, by, ch);
+    });
+    return { body: { ok: true, dish: placed.dish } };
+  });
+}
+
+/** The next-day question about a new dish: 1 asked, 2 answered. */
+export const FEEDBACK_ASKED = 1;
+export const FEEDBACK_ANSWERED = 2;
+
+/** What the family said about dishes, for the planner: a line a dish with a rating note or not wanted again. */
+export function dishNotes(db: Db): string[] {
+  const seen = new Set<string>();
+  return listLibrary(db).filter((r) => (r.rating_note || r.disliked) && !seen.has(r.key) && seen.add(r.key))
+    .map((r) => `${r.name}: ${[r.rating_note ? `last time "${r.rating_note}"` : null, r.disliked ? "not wanted again" : null].filter(Boolean).join(", ")}`);
 }

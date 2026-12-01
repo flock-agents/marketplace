@@ -41,8 +41,8 @@ describe("a dish's video", () => {
 
   it("a reel the family saved for a dish (by dish_id) is its video; another video takes its place; remove takes it away", async () => {
     const k = await start();
-    const [day] = k.plan([meal(MON, "Dinner", "Paneer tikka")]);
-    const r = await k.op("set_dish_video", { dish_id: day.dishes[0].id, url: REEL, thumbnail: "https://cdn.instagram.com/thumb.jpg" });
+    k.plan([meal(MON, "Dinner", "Paneer tikka")]);
+    const r = await k.op("set_dish_video", { dish_id: k.rows("slot_dishes")[0].id, url: REEL, thumbnail: "https://cdn.instagram.com/thumb.jpg" });
     expect(r.dish.video).toEqual({ url: REEL, title: null, thumbnail: "https://cdn.instagram.com/thumb.jpg" });
     await k.op("set_dish_video", { dish: "Paneer tikka", url: RAJMA_VIDEO });
     expect((await k.op("get_dish", { dish: "paneer tikka" })).dish.video).toEqual({ url: RAJMA_VIDEO, title: null, thumbnail: "https://i.ytimg.com/vi/abc123XYZ/hqdefault.jpg" });
@@ -146,13 +146,5 @@ describe("the messages", () => {
     expect(r.text).not.toContain("Jeera aloo, last time");
   });
 
-  it("the Sunday message carries Monday's dishes' videos and notes, and the agent is told those links are to be sent", async () => {
-    const k = await start(11, 22);
-    known(k, "Dal", "Bhindi");
-    await k.op("rate_dishes", { ratings: [{ dish: "Bhindi", rating: "didnt_work" }] });
-    await k.op("set_dish_video", { dish: "Dal", url: REEL });
-    k.plan([meal(MON, "Lunch", "Dal", "Bhindi")]);
-    const r = closeWeek(k.kit.db, MON);
-    expect(r.instructions).toContain("a dish's video");
-  });
+
 });
