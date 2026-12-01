@@ -1,6 +1,6 @@
 // The focus the Butler reads each setup turn (setupFocus.ts), from checklists made here: pure.
 import { describe, expect, it } from "bun:test";
-import { connectRules, setupFocus, nextQuestions, HOW_TO_ASK, KNOWN_MAX } from "./setupFocus";
+import { connectRules, setupFocus, nextQuestions, HOW_TO_ASK, KNOWN_MAX, OPS_ROUTE, WAIT } from "./setupFocus";
 import { FIRST_TASK, HOW_IT_WORKS_NEXT, type Gap, type SetupStatus } from "./setupStatus";
 
 const gap = (id: string, topic: Gap["topic"], ask: string): Gap => ({ id, ask, why: "needed for the first plan", topic });
@@ -64,13 +64,34 @@ describe("the focus", () => {
   it("the first plan ready: act now, plan in this turn, its message as it is", () => {
     const f = setupFocus(status({ ready: true, stage: "first_task", step: { do: "first_plan", from: "2026-11-28", days: 3 } }));
     expect(f).toMatchObject({ done: false, act_now: true });
-    expect(f.focus).toContain("Call planner_plan {} now, in this turn, without asking first");
+    expect(f.focus).toContain("This is an action, not a question: call planner_plan {} (or POST /api/apps/planner/ops/plan with {} as the body) now, in this turn, without asking first");
     expect(f.focus).toContain("send its message as it is");
+    expect(f.focus).toContain("Never say the plan is made or setup is done until it answers with the plan.");
+    expect(f.focus).toContain("If it fails, tell them the plan is coming shortly.");
+  });
+
+  it("every focus names the route behind each planner_ tool", () => {
+    expect(OPS_ROUTE).toContain("planner_X tool is the Meal Planner's operation X");
+    expect(OPS_ROUTE).toContain("POST /api/apps/planner/ops/X");
+    for (const step of [{ do: "ask" as const, ids: [] }, { do: "wait" as const }, { do: "done" as const }])
+      expect(setupFocus(status({ step })).focus).toContain(OPS_ROUTE);
+    const pending = setupFocus(status({ stage: "feedback", step: { do: "ask_feedback", pending: { from: "2026-12-01", to: "2026-12-03", shown: false } } })).focus;
+    expect(pending).toContain("planner_plan {} (or POST /api/apps/planner/ops/plan with {} as the body)");
+  });
+
+  it("waiting for their reply: setup not finished, never said to be done", () => {
+    for (const s of [status({ step: { do: "wait" } }), status({})]) {
+      const f = setupFocus(s);
+      expect(f.done).toBe(false);
+      expect(f.focus).toContain(WAIT);
+      expect(f.focus).toContain("setup is not finished");
+      expect(f.focus).not.toContain("Nothing to ask now");
+    }
   });
 
   it("the rest of the week and feedback: plain steps, no act_now", () => {
     const rest = setupFocus(status({ ready: true, stage: "feedback", step: { do: "plan_rest", from: "2026-12-01", days: 4 } }));
-    expect(rest.focus).toContain(`planner_plan { from: "2026-12-01", days: 4 }`);
+    expect(rest.focus).toContain(`planner_plan { from: "2026-12-01", days: 4 } (or POST /api/apps/planner/ops/plan with { from: "2026-12-01", days: 4 } as the body)`);
     expect(rest.act_now).toBeUndefined();
     expect(setupFocus(status({ ready: true, stage: "feedback", step: { do: "ask_feedback" } })).focus).toContain("planner_feedback { words, who }");
   });

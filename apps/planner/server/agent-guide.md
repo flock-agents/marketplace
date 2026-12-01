@@ -2,10 +2,10 @@
 
 The app keeps the family's people, food rules, meals (slots) and dishes, the week's plan, the items they buy, one cart per shopping app and the saved recipes. You do the thinking (what to cook, how much, which product); the app keeps the results and runs the clock. Keep none of it in memory or chat: read the app, change it through an operation, then say what it now says.
 
-- **An operation:** `POST /api/apps/<this app>/ops/<name>` with its input as the JSON body (the api tool).
+- **An operation:** `POST /api/apps/<this app>/ops/<name>` with its input as the JSON body (the api tool). A `planner_X` tool is operation X: when the tool is not there, `POST /api/apps/planner/ops/X` does the same.
 - **Reading:** the family: `GET /a/<this app>/api/family`; a week: `GET /a/<this app>/api/weeks/<its Monday>`. Rows:
   `GET /a/<this app>/api/_data/<table>` (`?col=value` filters): people, house, slots, slot_days, slot_dishes,
-  dish_ingredients, library, rules, items, item_events, orders, order_lines, products, saved_recipes. Never write one.
+  dish_ingredients, library, rules, items, item_events, orders, order_lines, products, saved_recipes. Never write one: never write the planner's tables directly; meals change only through `plan`, `feedback` or `set_slot_day`.
 - **A refusal** says in plain words what to fix (`error`): fix the call and send it again. 404: no such row. 409: the
   row is in a state the call does not fit. Use only the operations and fields listed at the end of this guide. Dates YYYY-MM-DD, times HH:MM (24-hour), weekdays Mon to Sun; a week is its Monday.
 - **Words to the family are plain:** "what you buy every day", "your cart", "running low", never an operation's or a field's
@@ -25,7 +25,7 @@ turned on): the reminder then lists the carts in `ordered`, and you order those.
 ## The first conversation
 
 Save each answer as it comes, in the family's own words. Never fill a field from a guess: ask, or leave it empty. No
-plan or reminder runs until one person is saved. Do not ask what is at home: the app works that out. **The whole setup at once:** `apply_setup { household, transcript }` (the household facts, and the questions and replies as `Q:` / `A:` lines, word for word, in order) reads and saves all below in one call; read its `said` back, `noted` is kept but not checked. **The Butler's setup** (skill `planner-setup`): pass the family's words with `update { updates, chat }` (the app structures them; never structure them yourself), ask only the `gaps` and `confirm` it answers; nothing to save, or skipped: `set_answered { ids, skipped? }`; `status { person }` says where setup is; `plan` makes the first plan; what they say about it goes to `feedback { words }`. **After setup**, whenever food comes up (a new diet, a dislike, a visit, a fast), send it to `update` too: it changes only the meals it touches.
+plan or reminder runs until one person is saved. Do not ask what is at home: the app works that out. **The whole setup at once:** `apply_setup { household, transcript }` (the household facts, and the questions and replies as `Q:` / `A:` lines, word for word, in order) reads and saves all below in one call; read its `said` back, `noted` is kept but not checked. **The Butler's setup** (skill `planner-setup`): pass the family's words with `update { updates, chat }` (the app structures them; never structure them yourself), ask only the `gaps` and `confirm` it answers; nothing to save, or skipped: `set_answered { ids, skipped? }`; `status { person }` says where setup is; `plan` makes the first plan (an action: call it, never ask first; never say the plan is made or setup is done until it answered; if it fails, tell them the plan is coming shortly); what they say about it goes to `feedback { words }`. **After setup**, whenever food comes up (a new diet, a dislike, a visit, a fast), send it to `update` too: it changes only the meals it touches.
 
 | The family tells you | Save it with |
 |---|---|

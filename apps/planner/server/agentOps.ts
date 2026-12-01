@@ -143,12 +143,16 @@ export function closest(given: string, names: string[]): string | null {
 /** Words an agent reaches for that name another operation: "save" and "add" a person is set_person. */
 const OP_WORDS: Record<string, string> = { save: "set", add: "set", update: "set", create: "set", change: "set", edit: "set", put: "set" };
 
+/** The prefix Flock gives this app's operations as the Butler's tools. */
+const TOOL_PREFIX = /^planner_/i;
+
 const fieldList = (op: string) => (FIELDS[op].fields.length ? FIELDS[op].fields.join(", ") : "none");
 
 /** The answer to an operation the app does not have: the closest one and its fields. (Flock answers an undeclared name itself
  *  today; this is the text for when it asks the app.) */
 export function unknownOperation(name: string): { error: string; code: string; status: number } {
-  const swapped = name.split("_").map((w) => OP_WORDS[w.toLowerCase()] ?? w).join("_");
+  // The Butler's tool name (planner_plan) is the operation's name with the app's prefix: plan.
+  const swapped = name.replace(TOOL_PREFIX, "").split("_").map((w) => OP_WORDS[w.toLowerCase()] ?? w).join("_");
   const known = Object.keys(FIELDS);
   const near = known.includes(swapped) ? swapped : closest(swapped, known) ?? closest(name, known);
   const hint = near ? ` Did you mean ${near}? Its fields: ${fieldList(near)}.` : "";
