@@ -1,9 +1,27 @@
 // How the household and the plan are shown to the model: plain JSON and one line a meal. Shared by every step.
-import { presentAt } from "./presence";
-import type { Household, PlannedMeal, TreeNode } from "./types";
+import { needsFor, presentAt } from "./presence";
+import { allNeeds, type Household, type Need, type PlannedMeal, type TreeNode } from "./types";
 
-/** The household model as the model reads it: the tree with every node's needs, and the routine. */
+/** The household model as the read keeps it: the tree with every node's needs and the family's quotes, and the routine. */
 export const householdText = (h: Household): string => JSON.stringify({ tree: h.tree, routine: h.routine });
+
+/** The household as planning and scoring read it: the same model without the family's quotes (the read's, for keeping facts),
+ *  and without the needs when the prompt lists them on their own. */
+export const planningText = (h: Household, o: { needs: boolean } = { needs: true }): string =>
+  JSON.stringify({ tree: h.tree, routine: h.routine }, (k, v) => (k === "said" || (k === "needs" && !o.needs) ? undefined : v));
+
+/** A need as the planner and scorer read it: its id, whose, its words and scope. */
+export const needText = (h: Pick<Household, "tree">, x: Need & { node: string }): string =>
+  `${x.id} (${nameOf(h.tree, x.node)}${x.everyone ? ", for everyone while they are here" : ""}): ${x.text}${x.meals.length ? ` [meals: ${x.meals.join(", ")}]` : ""}${x.days ? ` [days: ${x.days}]` : ""}${x.from ? ` [from ${x.from} to ${x.to ?? x.from}]` : ""}${x.hard ? " [hard]" : ""}`;
+/** Every need across the tree, one line each. */
+export const needsText = (h: Household): string => allNeeds(h).map((x) => `- ${needText(h, x)}`).join("\n") || "(none)";
+
+/** The needs that hold for anyone eating this meal, each once. */
+export function needsAt(h: Household, date: string, meal: string): (Need & { node: string })[] {
+  const present = presentAt(h.tree, h.routine.where, date, meal);
+  const all = present.flatMap((p) => needsFor(h.tree, p.who, present, date, meal));
+  return all.filter((x, n) => all.findIndex((y) => y.id === x.id) === n);
+}
 
 /** Who eats a meal, by name, and who is not at it: "eating: Yogesh (packed), Kritika (packed); not at this meal: Evani". */
 export function eatersText(h: Household, date: string, meal: string): string {
@@ -24,3 +42,12 @@ export function mealLine(m: PlannedMeal): string {
 }
 
 export const mealsText = (meals: readonly PlannedMeal[]): string => (meals.length ? meals.map(mealLine).join("\n") : "(none)");
+
+/** A meal by its dishes, a dish not on every plate marked with whose plates have it: "2026-12-04 Breakfast: Idli, Sambar, Ragi
+ *  dosa (appa only)" (or "eat out"). The compact form of the plan, for context. */
+export function dishesLine(m: PlannedMeal): string {
+  if (m.status !== "cook") return `${m.date} ${m.meal}: ${m.status.replace("_", " ")}`;
+  const dish = (d: string) => { const on = m.plates.filter((p) => p.dishes.includes(d)); return on.length && on.length < m.plates.length ? `${d} (${on.map((p) => p.who).join(", ")} only)` : d; };
+  return `${m.date} ${m.meal}: ${m.dishes.map(dish).join(", ")}`;
+}
+export const dishesText = (meals: readonly PlannedMeal[]): string => (meals.length ? meals.map(dishesLine).join("\n") : "(none)");

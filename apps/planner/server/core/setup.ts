@@ -109,6 +109,19 @@ function knownOf(s: Stored): string[] {
   ];
 }
 
+/** The cook's question for effort: her visits as saved (the read's structured fields), and what is missing of when she comes and
+ *  how much time she has, in recall form ("You said Sunita comes Mon to Sat for breakfast, lunch and dinner. What time does she
+ *  come, and how much time does she have to cook?"). Null when every paid visit has both. Asked once (handed out). */
+export const COOK_TIME_ID = "cookTime";
+export function cookTimeAsk(s: Stored): string | null {
+  const visits = s.household.routine.cooks.filter((c) => c.paid && (!c.at || !c.time));
+  if (!visits.length) return null;
+  const said = [...new Set(visits.map((c) => [`${c.cook} comes`, c.days, c.at ? `at ${c.at}` : "", c.meals.length ? `for ${andList(c.meals.map((m) => m.toLowerCase()))}` : ""].filter(Boolean).join(" ")))];
+  const noAt = visits.some((c) => !c.at), noTime = visits.some((c) => !c.time);
+  const ask = noAt && noTime ? "What time does she come, and how much time does she have to cook?" : noAt ? "What time does she come?" : "How much time does she have to cook?";
+  return `You said ${andList(said)}. ${ask}`;
+}
+
 /** The open questions the read may close (asked before the first plan, not closed yet). */
 export function openSetupQuestions(s: Stored): OpenSetupQuestion[] {
   const closed = new Set([...s.setup.answered, ...s.setup.skipped]);
@@ -130,12 +143,15 @@ export function setupStatus(i: StatusInput): SetupStatus {
   const firstDay = setup.firstPlan?.from ?? null;
 
   if (!firstDay) {
+    // The cook's time of day and how long she has (effort is judged against them), once her visits are known and they are not.
+    const cookTime = closed("cook") && !closed(COOK_TIME_ID) ? cookTimeAsk(i.stored) : null;
+    if (cookTime) return { ...base, stage: "asking", gaps: [{ id: COOK_TIME_ID, ask: cookTime, topic: "now" }], step: { do: "ask", ids: [COOK_TIME_ID] }, handOut: [COOK_TIME_ID] };
     if (open) {
-      // A question answered in part asks only its missing piece, as the read worded it.
+      // A question answered in part asks only its missing piece, as the read worded it, once: the next reply closes it.
       const recall = setup.recall ?? {};
       const gaps = open.map((q) => ({ id: q.id, ask: recall[q.id] ?? askOf(q, i), topic: "now" }));
       const ask = open.some((q) => recall[q.id]) ? undefined : roundAsk(open.map((q) => q.id));
-      return { ...base, stage: "asking", gaps, step: { do: "ask", ids: open.map((q) => q.id), ...(ask ? { ask } : {}) } };
+      return { ...base, stage: "asking", gaps, step: { do: "ask", ids: open.map((q) => q.id), ...(ask ? { ask } : {}) }, handOut: open.filter((q) => recall[q.id]).map((q) => q.id) };
     }
     const mine = setup.questions.filter((q) => !q.closed).slice(0, CONFIRM_MAX).map((q) => ({ text: q.text }));
     const special = QUESTIONS.find((q) => q.id === SPECIAL_ID);

@@ -13,11 +13,17 @@ export type Presence = { usuallyHome: boolean; stays?: DatedPresence[]; away?: D
 /** A presence as the read writes it: `drop` takes a stay or time away (by its from and to) out, for a correction. */
 export type PresenceChange = Partial<Presence> & { drop?: { from: string; to: string }[] };
 
-/** Something a node needs at the table, in a few plain words a cook would read ("low oil, high protein", "no nuts in the school
- *  box"), with a light scope the model wrote: meals ([] for all), days in words ("Thursdays", "school days"; empty for every day),
- *  from/to dates when it holds for a while, hard (allergy, diet, religion, health, a fast: always kept) or soft. `everyone`: it
- *  holds for everyone at the table while this node is there ("while my parents are here, no egg dishes for anyone"). */
-export type Need = { id: string; text: string; meals: string[]; days?: string | null; from?: string | null; to?: string | null; hard: boolean; everyone?: boolean; said: Said };
+/** Where a need is judged: on one person's plate at one meal ("plate"), or across days ("range": how often, repeats, variety). */
+export type NeedScope = "plate" | "range";
+
+/** Something a node needs at the table, as the family means it: a clear, specific rule a cook can act on, conditional where they
+ *  mean a condition ("when a richer variation of the dish is easy (roti to ghee roti, plain dosa to ghee dosa), make that one for
+ *  her"), never a blanket "always X". With the scope the model wrote: meals ([] for all), days in words ("Thursdays", "school
+ *  days"; empty for every day), from/to dates when it holds for a while, hard (allergy, diet, religion, health, a fast: always
+ *  kept) or soft. `everyone`: it holds for everyone at the table while this node is there ("while my parents are here, no egg
+ *  dishes for anyone"). `scope`: plate (the default) or range. */
+export type Need = { id: string; text: string; meals: string[]; days?: string | null; from?: string | null; to?: string | null; hard: boolean; everyone?: boolean; scope?: NeedScope; said: Said };
+export const scopeOf = (x: Pick<Need, "scope">): NeedScope => (x.scope === "range" ? "range" : "plate");
 
 /** The household, a group in it (visiting "Parents", "the kids") or one person, only when someone needs something of their own.
  *  `needs`: everything about their food that should shape plans; `about`: other facts, not food (age, school, daycare). */
@@ -51,8 +57,15 @@ export type Routine = { meals: RoutineMeal[]; where: WhereRule[]; cooks: CookVis
 export type Weights = { plates: number; effort: number; variety: number; needs: number };
 export const DEFAULT_WEIGHTS: Weights = { plates: 0.35, effort: 0.2, variety: 0.15, needs: 0.3 };
 
+/** The decision scorer's pass bars for this household: a plate, a cooking session's effort and variety pass at or above their
+ *  level (0 to 4), a need when the chance it is kept is at or above `need`. The read moves a bar a step when the family's words
+ *  show they want stricter or looser (`why`: their words, one line each). */
+export type Bars = { plate: number; need: number; effort: number; variety: number; why: string[] };
+export type BarName = Exclude<keyof Bars, "why">;
+export const DEFAULT_BARS: Bars = { plate: 2, need: 0.5, effort: 2, variety: 2, why: [] };
+
 /** Everything the planner knows about a household. */
-export type Household = { tree: TreeNode[]; routine: Routine; weights: Weights };
+export type Household = { tree: TreeNode[]; routine: Routine; weights: Weights; bars: Bars };
 
 /** Every need across the tree, with the node it is on: the scorer's checklist. */
 export const allNeeds = (h: Pick<Household, "tree">): (Need & { node: string })[] => h.tree.flatMap((n) => (n.needs ?? []).map((x) => ({ ...x, node: n.id })));

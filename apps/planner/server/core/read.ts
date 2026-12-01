@@ -75,9 +75,20 @@ The household is mostly their own words, organised by group or person:
 - routine.words: { add, remove }: anything else about how they eat, in their words (ordering in now and then, with no set day).
 - needs: everything about food that should shape plans, each on the node it belongs to (node: its id; a new node's id as you
   gave it in tree.upsert): what they eat or don't, a diet, an allergy, health, likes and dislikes, portions, a fast, a box,
-  how often they want something. Each in a few plain words a cook would read ("vegetarian, eggs are fine", "no nuts in the school
-  box", "two phulkas and no rice at dinner", "low oil, high protein", "rajma chawal about twice a week", "one sabzi is enough at
-  lunch"), never their whole sentence. When a new group or person joins (visitors) and the family has not said what they eat, write one short "question" asking
+  how often they want something. Write each as what the family means, as a clear and specific rule a cook can act on at a meal:
+  for whom, at which meals, when it applies and what to do then. A wish behind a rule is written as the rule they mean, conditional
+  where they mean a condition, never a blanket "always X" or a bare label: "extra ghee for the little one" is "For <her name>: when a slight
+  variation of a dish makes it richer in good fat and micronutrients (roti to ghee roti or a paratha, plain dosa to ghee dosa),
+  make that variation for her plate"; "low oil, high protein" is "For <his name>: the less oily variation of a dish (phulka, not
+  paratha; a dry sabzi, not a fry), and a protein dish at the meal (dal, paneer, eggs, sprouts, curd)". Plain facts stay plain
+  ("vegetarian, eggs are fine", "no nuts in the school box", "two phulkas and no rice at dinner", "one sabzi is enough at lunch",
+  "khichdi on Friday dinner", "rajma chawal about twice a week"); never their whole sentence.
+  scope: "plate" for a need judged on one person's plate at one meal (a diet, an allergy, a portion, a dish kept for a set day,
+  how a dish is made for them); "range" for a need judged across days: how often something comes, repeats and variety ("rice
+  about once a week", "dosa weekly", "not the same sabzi again so soon", "chole once a week"). A dish they keep for a set day ("Friday is khichdi night",
+  "Sunday is always poha") is a need on the household with that meal and those days, also in the slot's usual, so plans put it
+  on that day and not on others. A person's usual dish at a meal ("my mother mostly has oats in the morning") is a need of that
+  person at that meal: their own dish, beside the family's. When a new group or person joins (visitors) and the family has not said what they eat, write one short "question" asking
   what they eat. A need said of two or more named people ("me and my wife try to keep it low oil") is on each of them. A person's exception is
   theirs only ("we're veg, eggs okay for our son": the household is
   veg, the son's need says he eats eggs). What a visitor eats is theirs: "my parents don't eat eggs" is a need of the Parents.
@@ -89,9 +100,13 @@ The household is mostly their own words, organised by group or person:
   not the cook. A fast: which days, which meals ("till evening" is breakfast and lunch), what they eat after. A fast with no day
   said is asked about, never set for every day. Use a need's id to change it; needs.remove drops one they take back.
 - Feedback on the plan: what they want at a planned meal goes in touches. When it says how they want meals in general ("parathas
-  are a weekend thing", "his box should be one simple thing", "no dal at lunch, just roti and one sabzi"), it is also a need,
+  are a weekend thing", "khichdi is our Friday thing, not Tuesday", "his box should be one simple thing", "no dal at lunch, just
+  roti and one sabzi"), it is also a need (a set day changes or adds that need with its days),
   so every later plan keeps it, also when no meal is planned.
 - weights: only when they say what matters more for them (plates, effort, variety, needs; numbers that sum to 1).
+- bars: only when their words show they want the plan checked stricter or looser on something: { bar: plate (each person's
+  plate), need (their rules), effort (the cook's time) or variety (repeats), way: stricter or looser, why: their words }. "That's
+  fine, we don't mind repeats" is variety looser; "she's very particular about her food" is plate stricter. Never for one meal.
 
 Dates: work every date out yourself from the calendar and write it as YYYY-MM-DD. "Next Friday", "this weekend", "from the 13th for a
 week" are yours to resolve. When a date, a person or what they mean is really unclear, do not guess: write one short plain question
@@ -126,7 +141,10 @@ const NODE = { type: "object", properties: { id: NS, kind: { type: "string", enu
   parent: NS, about: STRS, presence: { type: "object", properties: { usuallyHome: { type: "boolean" }, stays: DATED, away: DATED, drop: DATED } },
   said: { type: "array", items: SAID } } };
 const NEED = { type: "object", properties: { node: { type: "string" }, id: NS, text: { type: "string" }, meals: STRS, days: NS,
-  from: NS, to: NS, hard: { type: "boolean" }, everyone: { type: "boolean" }, said: SAID }, required: ["node", "text", "hard"] };
+  from: NS, to: NS, hard: { type: "boolean" }, everyone: { type: "boolean" }, scope: { type: "string", enum: ["plate", "range"] }, said: SAID },
+  required: ["node", "text", "hard", "scope"] };
+const BAR = { type: "object", properties: { bar: { type: "string", enum: ["plate", "need", "effort", "variety"] }, way: { type: "string", enum: ["stricter", "looser"] },
+  why: { type: "string" } }, required: ["bar", "way", "why"] };
 const S = { type: "string" };
 const OFF = { type: "array", items: { type: "object", properties: { weekdays: STRS, dates: STRS, how: { type: "string", enum: ["eat_out", "order_in", "leftovers", "skip"] } }, required: ["how"] } };
 const changesOf = (item: object) => ({ type: "object", properties: { upsert: { type: "array", items: item }, remove: STRS } });
@@ -144,6 +162,7 @@ export const READ_SCHEMA = {
     routine: ROUTINE,
     needs: { type: "object", properties: { upsert: { type: "array", items: NEED }, remove: { type: "array", items: { type: "string" } } } },
     weights: { type: ["object", "null"], properties: { plates: { type: "number" }, effort: { type: "number" }, variety: { type: "number" }, needs: { type: "number" } } },
+    bars: { type: "array", items: BAR },
     touches: { type: "array", items: { type: "object", properties: { date: { type: "string" }, meal: { type: "string" }, want: { type: "string" } }, required: ["date", "meal", "want"] } },
     answered: { type: "array", items: { type: "string" } },
     partly: { type: "array", items: { type: "object", properties: { id: S, ask: S }, required: ["id", "ask"] } },
@@ -157,7 +176,7 @@ export const READ_SCHEMA = {
   required: ["touches", "answered", "saved"],
 };
 
-type RawRead = { tree?: Changes["tree"]; routine?: Changes["routine"]; needs?: Changes["needs"]; weights?: Changes["weights"];
+type RawRead = { tree?: Changes["tree"]; routine?: Changes["routine"]; needs?: Changes["needs"]; weights?: Changes["weights"]; bars?: Changes["bars"];
   touches?: Touch[]; answered?: string[]; partly?: Partial<PartAnswer>[]; skipped?: string[]; question?: string; plan_question?: string; saved?: string[]; ratings?: Partial<DishRating>[]; new_dishes_per_week?: number | null };
 
 export type ReadInput = { household: Household; today: string; lines: ChatLine[]; recent: ChatLine[]; planned: PlannedMeal[]; open: OpenSetupQuestion[] };
@@ -184,7 +203,7 @@ export async function readStep(ask: Ask, i: ReadInput): Promise<Asked<ReadResult
   const j = r.json;
   const touches = (Array.isArray(j.touches) ? j.touches : []).filter((t) => str(t?.date) && str(t?.meal)).map((t) => ({ date: str(t.date), meal: str(t.meal), want: str(t.want) }));
   return { ok: true, json: {
-    changes: { tree: j.tree, routine: j.routine, needs: j.needs, weights: j.weights },
+    changes: { tree: j.tree, routine: j.routine, needs: j.needs, weights: j.weights, bars: j.bars },
     touches,
     answered: (Array.isArray(j.answered) ? j.answered : []).map(str).filter(Boolean),
     partly: (Array.isArray(j.partly) ? j.partly : []).filter((x) => str(x?.id) && str(x?.ask)).map((x) => ({ id: str(x.id), ask: str(x.ask) })),

@@ -1,5 +1,5 @@
-// The reply's words: one call writes the short words for the family and, only when something still fails that the family must
-// settle (or two of their wishes conflict), one plain question. It works from what the read understood and from what was actually
+// The reply's words: one call writes the short words for the family and, when something still does not work after the loop, one
+// short can-do question asking which way they prefer (owner, 1 Dec: ask what is preferred, never say something does not fit). It works from what the read understood and from what was actually
 // changed and saved; the whole plan is shown to them above its words. Its own call, so scoring stays only scoring.
 import type { Ask, Asked } from "./ask";
 
@@ -8,13 +8,14 @@ export type ReplyWords = { message: string; question: string | null };
 export const REPLY_SYSTEM = `You write a short WhatsApp reply to a family about their meal plan. The whole plan for the coming days is
 shown to them above your words, so never list the meals again. Work only from what was understood of their words and from what was
 actually changed and saved. Return JSON:
-- message: one or two short, warm, plain sentences. For a change: what changed, only as listed under "Changed and saved"; never
-  say something changed, was added or is back when it is not listed there. When something they asked for is not there, say
-  plainly it is not done yet. For a question about the plan: answer it from the plan they are shown (every planned meal is in
-  it). For a new plan: that this is a plan to swap from. Empty when nothing needs saying.
-- question: only when something below still does not work and only the family can settle it (two of their wishes conflict, or
-  something they said is unclear): one short plain question. Never ask what the plan or what was understood already answers.
-  Otherwise empty.
+- message: one or two short, warm, plain sentences, can-do. For a change: what changed, only as listed under "Changed and
+  saved"; never say something changed, was added or is back when it is not listed there. For a question about the plan: answer it from
+  the plan they are shown (every planned meal is in it). For a new plan: that this is a plan to swap from. Empty when nothing
+  needs saying. Never say something did not fit, could not be done, is not done yet or is not possible.
+- question: when something under "Still not working" remains, one short can-do question asking which way they prefer, with one
+  or two concrete choices for that meal or person ("For Nani's Monday dinner, would you like moong dal khichdi or a light
+  vegetable soup with phulka?"); their answer is kept, so the next plan does it. Never ask what the plan or what was understood
+  already answers. Otherwise empty.
 Never mention scores, checks, rules, requirements, ids, the planner or internal reasons. No dashes as pauses. Simple words.`;
 
 export const REPLY_SCHEMA = { type: "object", properties: { message: { type: "string" }, question: { type: "string" } }, required: ["message", "question"] };

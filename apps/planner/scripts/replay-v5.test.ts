@@ -18,6 +18,7 @@ describe("replay-v5", () => {
       plan: [plan], revise: [plan],
       score: [{ meals: [], sessions: [], variety: { score: 8, ok: true, why: "", meals: [] }, needs: [] }],
       reply: [{ message: "Here's a start.", question: "" }],
+      judge: [{ categories: [{ name: "Dal", why: "which dal?" }] }],
     });
     const rows: CallRow[] = [];
     const model = async (req: ModelRequest) => { const r = await fake(req); rows.push({ purpose: req.purpose ?? "", tier: req.tier, ms: 0, ok: r.ok, attempts: 1, out: 0, think: 0, cost: 0 }); return r; };
@@ -25,7 +26,9 @@ describe("replay-v5", () => {
     expect(report).toContain("# shiva-exp25 on fake");
     expect(report).toContain("plan (");
     expect(report).toContain("tell (");
-    expect(report).toMatch(/Categories saved as dishes: 2026-12-02 Breakfast: Dal/);
+    expect(report).toMatch(/Categories saved as dishes: 2026-12-02 Breakfast: Dal \(which dal\?\)/);
+    expect(report).not.toMatch(/Categories saved as dishes:.*Chapati/);
+    expect(fake.calls.filter((c) => c.purpose === "judge")).toHaveLength(1);
     expect(report).toContain("Internal words in messages: none");
   });
 });

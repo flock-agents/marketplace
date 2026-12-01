@@ -82,6 +82,10 @@ export const CHECKS: Record<string, Check[]> = {
 };
 export const checkTable = (family: string, h: Household): string[] => CHECKS[family].map(([what, ok]) => `| ${what} | ${(() => { try { return ok(h) ? "yes" : "NO"; } catch { return "NO"; } })()} |`);
 
+/** Every saved need, one line each: whose, its words and its scope as the read set it. */
+const needsSaved = (h: Household): string[] => h.tree.flatMap((n) => n.needs.map((x) => `- ${n.name}: ${x.text} ${JSON.stringify({ meals: x.meals, days: x.days ?? undefined,
+  from: x.from ?? undefined, to: x.to ?? undefined, hard: x.hard, everyone: x.everyone, ...x as { scope?: string } }, ["meals", "days", "from", "to", "hard", "everyone", "scope"])}`));
+
 /** Replay one family's lines through update; the household after each step and the checks at the end. */
 export async function replayRead(family: string, o: { model: (req: ModelRequest) => Promise<unknown>; now: Date }): Promise<{ report: string; household: Household }> {
   const dir = mkdtempSync(join(tmpdir(), "v5-read-"));
@@ -100,7 +104,8 @@ export async function replayRead(family: string, o: { model: (req: ModelRequest)
   const household = k.planner.week.households.load().household;
   rmSync(dir, { recursive: true, force: true });
   const table = checkTable(family, household);
-  return { household, report: [`# ${family}: extraction`, "", `${table.filter((l) => l.includes("| yes |")).length} of ${table.length} facts saved`, "", "| fact | saved |", "|---|---|", ...table, "", "## Steps", "", ...steps, ""].join("\n") };
+  return { household, report: [`# ${family}: extraction`, "", `${table.filter((l) => l.includes("| yes |")).length} of ${table.length} facts saved`, "", "| fact | saved |", "|---|---|", ...table, "",
+    "## Needs as saved", "", ...needsSaved(household), "", "## Steps", "", ...steps, ""].join("\n") };
 }
 
 if (import.meta.main) {

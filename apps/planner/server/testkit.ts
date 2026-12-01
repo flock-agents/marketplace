@@ -44,6 +44,7 @@ export async function boot(opts: { dbFile?: string; dataDir?: string; token?: st
   basePath?: string; askAgent?: (intent: string, payload: object) => Promise<unknown>; now?: () => Date; model?: ModelCall;
   /** The decision model and who scores (core/tiers.ts ScorerKind); the tier table's scorer unless given. */ decide?: Decide; scorer?: ScorerKind;
   /** The household facts Flock would give fresh (status, and apply_setup without household). */ household?: () => Promise<unknown>;
+  /** The planner's log (silent unless given). */ log?: (line: string) => void;
  } = {}) {
   const now = opts.now ?? (() => new Date());
   // Each model call counted, as the app's own (sdkModel) are: the answers' timing says how many an operation made.
@@ -55,7 +56,7 @@ export async function boot(opts: { dbFile?: string; dataDir?: string; token?: st
   const kit = await mountKit({ hono, env: { appId: "t", dataDir, apiUrl: null, token: opts.token ?? null, agent: null } },
     { schema, settings: SETTINGS, keepTables: OLD_TABLES, privateTables: PRIVATE_TABLES, dbFile, appName: "T" });
   const planner = mountPlanner(hono, { db: kit.db, emit: kit.emitChange, model, ...(opts.decide ? { decide: countedDecide(opts.decide) } : {}), ...(opts.scorer ? { scorer: opts.scorer } : {}), basePath: opts.basePath ?? "/a/t", household: opts.household ?? (async () => null), now,
-    learn: (key, value) => { kit.settings.learn(key, value); }, log: () => {} });
+    learn: (key, value) => { kit.settings.learn(key, value); }, log: opts.log ?? (() => {}) });
   mountFamilyRoutes(hono, kit.db, kit.emitChange, { households: planner.week.households, appToken: opts.token ?? null });
   mountMealRoutes(hono, kit.db, planner.week);
   mountProductRoutes(hono, kit.db, kit.emitChange);

@@ -1,6 +1,6 @@
 // The read's changes applied to the household model: saved as the model gave them (no demotion, no drops). Code only gives a
 // new node or need an id, stamps the day on the family's words, and keeps the JSON in its shape.
-import type { CookVisit, Household, Need, PresenceChange, Routine, RoutineMeal, SlotOff, Said, TreeNode, Weights, WhereRule } from "./types";
+import { DEFAULT_BARS, type BarName, type Bars, type CookVisit, type Household, type Need, type PresenceChange, type Routine, type RoutineMeal, type SlotOff, type Said, type TreeNode, type Weights, type WhereRule } from "./types";
 
 /** A list's changes: items added or changed (one with the id or key of an item there changes it; fields left out stay as
  *  they were), and the ids of items the family's words take away. An item not mentioned stays as it is. */
@@ -12,7 +12,10 @@ export type Changes = {
   /** Needs on the tree's nodes: `node` is the node's id (or its name); a need's `id` changes that one. */
   needs?: { upsert?: (Partial<Need> & { node?: string })[]; remove?: string[] };
   weights?: Partial<Weights> | null;
+  /** A pass bar moved a step, stricter or looser, with the family's words that show it. */
+  bars?: BarMove[];
 };
+export type BarMove = { bar: BarName; way: "stricter" | "looser"; why: string };
 
 const str = (v: unknown): string => (typeof v === "string" ? v.trim() : "");
 const strs = (v: unknown): string[] => (Array.isArray(v) ? v.map(str).filter(Boolean) : []);
@@ -130,6 +133,7 @@ function need(u: Partial<Need>, had: Need | undefined, id: string, today: string
     to: u.to !== undefined ? str(u.to) || null : had?.to ?? null,
     hard: typeof u.hard === "boolean" ? u.hard : had?.hard ?? false,
     ...((u.everyone ?? had?.everyone) ? { everyone: true } : {}),
+    scope: u.scope === "range" || u.scope === "plate" ? u.scope : had?.scope ?? "plate",
     said: u.said ? saidOf(u.said, today) : had?.said ?? { quote: "", by: null, on: today },
   };
 }
@@ -159,6 +163,23 @@ function applyWeights(w: Weights, c: Changes["weights"]): Weights {
   return { plates: num(c.plates, w.plates), effort: num(c.effort, w.effort), variety: num(c.variety, w.variety), needs: num(c.needs, w.needs) };
 }
 
+/** One step of each bar, and how far it may go: levels are 0 to 4, a need's bar is a chance. */
+const BAR_STEP: Record<BarName, { step: number; min: number; max: number }> = {
+  plate: { step: 0.5, min: 1, max: 3.5 }, effort: { step: 0.5, min: 1, max: 3.5 }, variety: { step: 0.5, min: 1, max: 3.5 }, need: { step: 0.1, min: 0.3, max: 0.8 },
+};
+
+/** The bars moved a step each as the read said, its reason kept. */
+function applyBars(b: Bars, moves: Changes["bars"]): Bars {
+  let out = { ...DEFAULT_BARS, ...b, why: [...(b?.why ?? [])] };
+  for (const m of arr<Partial<BarMove>>(moves)) {
+    const r = m.bar && BAR_STEP[m.bar];
+    if (!r || (m.way !== "stricter" && m.way !== "looser")) continue;
+    const next = out[m.bar!] + (m.way === "stricter" ? r.step : -r.step);
+    out = { ...out, [m.bar!]: Math.round(Math.min(r.max, Math.max(r.min, next)) * 100) / 100, why: [...out.why, `${m.bar} ${m.way}: ${str(m.why)}`] };
+  }
+  return out;
+}
+
 /** Needs the read wrote inside a node it changed are that node's needs, as if written under needs. */
 function withNodeNeeds(c: Changes): Changes["needs"] {
   const inNodes = arr<Partial<TreeNode>>(c.tree?.upsert).flatMap((n) => arr<Partial<Need> | string>(n.needs)
@@ -172,9 +193,10 @@ export function applyChanges(h: Household, c: Changes, today: string): Household
     tree: applyNeeds(applyTree(h.tree, c.tree, today), withNodeNeeds(c), today),
     routine: applyRoutine(h.routine, c.routine),
     weights: applyWeights(h.weights, c.weights),
+    bars: applyBars(h.bars, c.bars),
   };
 }
 
 /** Does this change set change anything at all. */
 export const changesAnything = (c: Changes): boolean =>
-  !!(c.tree?.upsert?.length || c.tree?.remove?.length || (c.routine && Object.keys(c.routine).length) || c.needs?.upsert?.length || c.needs?.remove?.length || c.weights);
+  !!(c.tree?.upsert?.length || c.tree?.remove?.length || (c.routine && Object.keys(c.routine).length) || c.needs?.upsert?.length || c.needs?.remove?.length || c.weights || c.bars?.length);

@@ -253,5 +253,6 @@ export const planner_household = sqliteTable("planner_household", {
   tree: text("tree").notNull(),                                // JSON TreeNode[], each with its needs
   routine: text("routine").notNull(),                          // JSON Routine
   weights: text("weights").notNull(),                          // JSON Weights
+  bars: text("bars").notNull().default("{}"),                  // JSON Bars: the decision scorer's pass bars
   setup: text("setup").notNull(),                              // JSON SetupState
 });

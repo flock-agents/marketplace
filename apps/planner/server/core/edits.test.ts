@@ -76,6 +76,21 @@ describe("applyChanges", () => {
     expect(h.weights.effort).toBe(0.4);
     expect(h.weights.plates).toBe(emptyHousehold().weights.plates);
   });
+
+  it("a need keeps the scope the read gave it, plate unless said", () => {
+    const h = applyChanges(emptyHousehold(), { needs: { upsert: [{ node: "household", text: "rice about once a week", hard: false, scope: "range" }, { node: "household", text: "vegetarian", hard: true }] } }, TODAY);
+    expect(h.tree[0].needs.map((x) => [x.text, x.scope])).toEqual([["rice about once a week", "range"], ["vegetarian", "plate"]]);
+  });
+
+  it("a bar moves one step the way the read said, within its bounds, with the family's words kept", () => {
+    const one = applyChanges(emptyHousehold(), { bars: [{ bar: "variety", way: "looser", why: "we don't mind repeats" }, { bar: "need", way: "stricter", why: "she is particular" }] }, TODAY);
+    expect([one.bars.variety, one.bars.need, one.bars.plate]).toEqual([1.5, 0.6, 2]);
+    expect(one.bars.why).toEqual(["variety looser: we don't mind repeats", "need stricter: she is particular"]);
+    let h = one;
+    for (let n = 0; n < 5; n++) h = applyChanges(h, { bars: [{ bar: "variety", way: "looser", why: "x" }] }, TODAY);
+    expect(h.bars.variety).toBe(1);
+    expect(applyChanges(emptyHousehold(), { bars: [{ bar: "nope", way: "looser", why: "x" } as never] }, TODAY).bars).toEqual(emptyHousehold().bars);
+  });
 });
 
 describe("helpers", () => {

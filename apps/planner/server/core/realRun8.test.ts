@@ -92,7 +92,7 @@ describe("C: the reply works from the read and from what was saved", () => {
     expect(reply).toContain("What was understood of it:\n- Every day of the week is planned");
     expect(reply).toContain("Changed and saved:\n(nothing)");
     expect(reply).toContain("*Friday*");
-    expect(model.calls[1].system).toContain("never\n  say something changed, was added or is back when it is not listed there");
+    expect(model.calls[1].system).toContain("never say something changed, was added or is back when it is not listed there");
     expect(r.message).toContain("*Saturday*\nBreakfast: Egg bhurji, Phulka\nLunch: Chapati, Turai sabzi\nDinner: Onion uttapam, Coconut chutney");
     expect(r.message).toContain("Here's the whole week");
     expect(r.message).not.toContain("Updated the plan");
