@@ -96,11 +96,12 @@ describe("x-owner jRiS0N replayed (plan feedback edits the plan)", () => {
     expect(plates(s.after)).toEqual(plates(s.before));
   });
 
-  it("the reply names both changed meals with their why, and asks nothing", async () => {
+  it("the reply names both changed meals as saved, never the model's why, and asks nothing", async () => {
     const { confirm } = await replay();
     const s = await feedback();
-    expect(s.message).toMatch(/Wednesday Breakfast: Uttapam[^\n]*Uttapam for a change/);
-    expect(s.message).toMatch(/Wednesday Dinner: [^\n]*so it isn't dal three nights running/);
+    expect(s.message).toMatch(/^Wednesday Breakfast: Uttapam$/m);
+    expect(s.message).toMatch(/^Wednesday Dinner: /m);
+    expect(s.message).not.toMatch(/for a change|three nights running/);
     expect(s.message.split("\n").filter((l) => /\?\s*$/.test(l))).toEqual([]);
     expect(confirm).toEqual([]);
   });

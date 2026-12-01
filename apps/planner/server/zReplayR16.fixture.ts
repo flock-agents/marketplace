@@ -17,7 +17,8 @@ export type StepKind = "update" | "plan" | "feedback";
  *  meals it was asked about (`named`, "2026-12-02|lunch"; set for an edit). */
 export type ReplayStep = { name: string; kind: StepKind; message: string; problems: string[]; before: SlotDay[]; after: SlotDay[];
   changed: string[]; named?: string[];
-  /** The model calls the step made, by purpose (a joint call counted once, by its own purpose). */ calls: Record<string, number> };
+  /** The model calls the step made, by purpose (a joint call counted once, by its own purpose). */ calls: Record<string, number>;
+  /** The same calls by tier. */ tiers: Record<string, number> };
 export type StepOpts = { named?: string[] };
 
 /** `date|slot` as changedMeals keys a meal. */
@@ -28,23 +29,24 @@ const names = (xs: SlotDish[]) => xs.map((x) => x.dish);
 
 /** Replays a run: boots the planner on the fake model of its read log, then the script calls `step` for each family message. */
 export async function runReplay(o: { reads: LoggedRead[]; feedback: FeedbackAnswers; household: unknown; start: () => Date;
+  /** The plans of action of feedback messages, by their words (none: the fake's one point). */ plans?: Record<string, unknown>;
   /** The run's own answers to some model calls, put in front of the fake (a judgement the run logged). */ wrap?: (m: ModelCall) => ModelCall },
   script: (r: { step: (name: string, kind: StepKind, when: () => Date, payload: object, opts?: StepOpts) => Promise<any>; shown: (date: string, slot: string) => string[];
     /** The booted planner (a replay that puts meals as the run showed them). */ k: Awaited<ReturnType<typeof boot>> }) => Promise<void>) {
   let now = o.start;
-  const f = replayModel(o.reads, o.feedback);
+  const f = replayModel(o.reads, o.feedback, o.plans);
   const k = await boot({ model: o.wrap ? o.wrap(f.model) : f.model, now: () => now(), household: async () => o.household });
   const steps: ReplayStep[] = [];
   const errors: string[] = [];
   const step = async (name: string, kind: StepKind, when: () => Date, payload: object, opts: StepOpts = {}) => {
     now = when;
-    const before = listSlotDays(k.kit.db, {}), runsBefore = loopsOf(k.kit.db).length, callsBefore = { ...modelStats.byPurpose };
+    const before = listSlotDays(k.kit.db, {}), runsBefore = loopsOf(k.kit.db).length, callsBefore = { ...modelStats.byPurpose }, tiersBefore = { ...modelStats.byTier };
     let r: any;
     try { r = await k.op(kind, payload); } catch (e) { errors.push(`${name}: ${(e as Error).message}`); }
-    const calls = callsSince(callsBefore);
+    const calls = callsSince(callsBefore), tiers = callsSince(tiersBefore, modelStats.byTier);
     const message = String(r?.message ?? "");
     const after = listSlotDays(k.kit.db, {});
-    steps.push({ name, kind, message, before, after, changed: [...changedMeals(before, after)], ...(opts.named ? { named: opts.named } : {}), calls,
+    steps.push({ name, kind, message, before, after, changed: [...changedMeals(before, after)], ...(opts.named ? { named: opts.named } : {}), calls, tiers,
       problems: stepProblems(k.kit.db, { runsBefore, before, message, household: o.household }) });
     return r;
   };
@@ -52,7 +54,7 @@ export async function runReplay(o: { reads: LoggedRead[]; feedback: FeedbackAnsw
   const shown = (date: string, slot: string) => familyDishes(listSlotDays(k.kit.db, { from: date, to: date }).find((d) => d.slot === slot) ?? { dishes: [] } as unknown as SlotDay).map((x) => x.dish);
   await script({ step, shown, k });
   if (process.env.R16_DUMP) Bun.write(process.env.R16_DUMP, steps.map((s) => `=== ${s.name} [${s.kind}] changed ${s.changed.length}: ${s.changed.join(" ")}\n${s.message}`).join("\n\n"));
-  if (process.env.CALLS_DUMP) appendFileSync(process.env.CALLS_DUMP, steps.map((s) => `${JSON.stringify({ step: s.name, kind: s.kind, total: callCount(s), calls: s.calls, changed: s.changed, message: s.message, problems: s.problems,
+  if (process.env.CALLS_DUMP) appendFileSync(process.env.CALLS_DUMP, steps.map((s) => `${JSON.stringify({ step: s.name, kind: s.kind, total: callCount(s), calls: s.calls, tiers: s.tiers, changed: s.changed, message: s.message, problems: s.problems,
     plan: s.after.filter((d) => d.date).map((d) => `${d.date} ${d.slot}: ${d.dishes.map((x) => `${x.dish}${x.for_people.length ? ` (${x.for_people.join("+")})` : ""}`).join(", ")}`) })}\n`).join(""));
   return { k, steps, f, errors, reads: o.reads, week: (from: string, to: string) => listSlotDays(k.kit.db, { from, to }) };
 }

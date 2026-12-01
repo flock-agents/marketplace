@@ -1,5 +1,12 @@
 # Changelog
 
+## 4.6.2-exp.9
+
+- When you tell me what to change, I first work out each thing you asked, with the real dates ("next Friday" is the Friday after this week's), then change only those meals.
+- After saving, I check each thing you asked against the plan. If one didn't go in, I try once more, and tell you plainly if it still isn't there.
+- My replies are short: the meals I changed, a line for anything I kept or couldn't do, and a question if I have one.
+- Reading your messages costs less now, with the same care.
+
 ## 4.6.2-exp.8
 
 - "Sometimes we order in" stays a note for me, not a skipped meal. Set days out or in are still planned around.

@@ -82,12 +82,13 @@ describe("a change as the family said it", () => {
     expect(r.message).toMatch(/Wednesday Breakfast: Uttapam\. Arun: /);
     expect(saveRefusals()).toEqual([]);
   });
-  it("a meal asked for as it already is is shown as it is, never \"couldn't change it\"", async () => {
+  it("a meal asked for as it already is: its plate shown, never \"updated\" or \"couldn't change it\"", async () => {
     const { put, feedback } = await home();
     put(WED, "Lunch", [{ dish: "Steamed rice" }, { dish: "Mixed vegetable sambar" }, { dish: "Aloo gobi" }, { dish: "Curd" }]);
     answers.feedback = { edits: [{ meal: `${WED}|Lunch`, dishes: ["Steamed rice", "Mixed vegetable sambar", "Aloo gobi", "Curd"], why: "", words: "wednesday lunch back to rice, sambar, sabji and curd" }], remember: [], no_change: [] };
     const r = await feedback("wednesday lunch back to rice, sambar, sabji and curd");
-    expect(r.message).toContain("That's in the plan already:\nWednesday Lunch: Steamed rice, Mixed vegetable sambar, Aloo gobi, Curd");
+    expect(r.message).toContain("Wednesday Lunch: Steamed rice, Mixed vegetable sambar, Aloo gobi, Curd");
+    expect(r.message).not.toMatch(/Updated the plan|already/i);
     expect(r.confirm.join(" ")).not.toMatch(/couldn't change/);
   });
 });
@@ -107,10 +108,11 @@ describe("the update after a feedback turn leaves what the feedback did", () => 
   });
 });
 
-describe("a message of meals asked for as they are", () => {
-  it("is not said as updated", () => {
-    const meal = { label: "Monday Lunch", skip: null, note: "Already like this", dishes: [{ name: "Rice", note: null }] };
-    expect(changeMessage({ meals: [meal], unmet: [], new_dishes: [], link: "/w" }).split("\n").slice(0, 2)).toEqual(["That's in the plan already:", "Monday Lunch: Rice"]);
+describe("a change's message with points said", () => {
+  it("the changed meals, then one line a point, then the Week page", () => {
+    const meal = { label: "Monday Lunch", skip: null, dishes: [{ name: "Rice", note: null }] };
+    expect(changeMessage({ meals: [meal], unmet: [], new_dishes: [], link: "/w", points: ["Dosa stays on Tuesday"] }).split("\n"))
+      .toEqual(["Updated the plan:", "Monday Lunch: Rice", "", "Dosa stays on Tuesday", "", "The whole week: [Week page](/w)"]);
   });
 });
 

@@ -21,9 +21,10 @@ const family = (lines: string[]) => lines.filter((l) => !l.startsWith("Q:")).map
 
 /** The fake model of a run: each update read answered by the first logged read (not used yet) one of whose lines is one of the
  *  new lines; a feedback edit read by `feedback[words]` (judge/planEdit.ts's answer; a function of the read's input when it needs
- *  the plan as it is then); none given: nothing to change. */
+ *  the plan as it is then); none given: nothing to change. A feedback plan of action by `plans[words]` (none given: one point
+ *  about every meal); the check of it: every point done. */
 export type FeedbackAnswers = Record<string, Record<string, unknown> | ((user: any) => Record<string, unknown>)>;
-export function replayModel(reads: LoggedRead[], feedback: FeedbackAnswers) {
+export function replayModel(reads: LoggedRead[], feedback: FeedbackAnswers, plans: Record<string, unknown> = {}) {
   const used = new Set<number>();
   const calls: { purpose: string; read?: number }[] = [];
   const model = async (req: ModelRequest): Promise<ModelResult> => {
@@ -37,6 +38,8 @@ export function replayModel(reads: LoggedRead[], feedback: FeedbackAnswers) {
       return ok(reads[i].answer);
     }
     calls.push({ purpose: p });
+    if (p.includes("feedback action plan")) return ok(plans[user.said] ?? onePoint(user));
+    if (p.includes("feedback done check")) return ok({ points: (user.points ?? []).map((x: { id: string }) => ({ id: x.id, done: true })) });
     if (p.includes("plan feedback")) { const a = feedback[user.said]; return ok(typeof a === "function" ? a(user) : a ?? { edits: [], remember: [], no_change: [] }); }
     if (p.includes("how dishes are made")) return ok(fakeBlocks(user));
     if (p.includes("how often habits come")) return ok(fakeHabits(user));
@@ -51,6 +54,11 @@ export function replayModel(reads: LoggedRead[], feedback: FeedbackAnswers) {
   };
   return { model, calls, used };
 }
+
+/** The fake plan of action of a feedback message with none given (test data): the whole message one point, about every planned
+ *  meal, any action. */
+const onePoint = (user: { said?: string; meals?: { id: string }[] }) => ({ points: [{ id: "p1", quote: user.said ?? "", means: user.said ?? "",
+  meals: (user.meals ?? []).map((m) => m.id), actions: ["edit", "remember", "fact", "no_change"] }] });
 
 /** The fake judgement of how dishes are made, as a cook would say it (test data, never the planner's): breads from one atta
  *  dough on the tawa, rice dishes from one pot of cooked rice, dosa and uttapam from one batter, pastas from the sauce their name

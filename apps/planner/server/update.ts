@@ -38,7 +38,7 @@ import { READ_SCHEMA, readSystem } from "./readPrompt";
 import { checkFacts } from "./factChecks";
 import { done, firstPlanFrom, handOutPlate, readSnapshot, setupStatus, FIRST_PLAN_DAYS, mergeWho, type Missing } from "./setupStatus";
 import { savePlan } from "./route/savePoint";
-import { keyOf, scopeOf } from "./route/scope";
+import { keyOf, scopeOf, type MealRef } from "./route/scope";
 import { commit, getLibraryDish, getSlot, removeRule, listLibrary, listRules, listSlotDays, listSlots, upsertLibrary, type Change, type LibraryDish, type Rule, type SlotDay } from "./slotStore";
 import { catalogDishId, catalogKind, isItemsPart, isKindPart, matchDish, norm, PLANNER_READ_TAGS, suggestable, type MealTemplate, type TemplatePart } from "./kinds";
 import { dishKey } from "./dishText";
@@ -52,7 +52,7 @@ import { dishBreaksAt, fillIngredients, peopleAt, replan, replannable, staleSlot
 import { ruleHolds, slotDayKey } from "./planDays";
 import { datesOf, holdsOn, listExceptions } from "./exceptions";
 import { applyMealChanges, recordFeedback } from "./feedback";
-import { ALREADY_NOTE, changeMessage, joinChanges, weekLink, type ChangeText } from "./messages";
+import { changeMessage, joinChanges, weekLink, type ChangeText } from "./messages";
 import { askKey, asksOf, closeAsked, closeAsks, markAsked, markRead, openAsks, patchUpdateState, readKeys, recordAsks, updateState, type ChatLine, type Gap, type Held, type NewAsk, type UpdateState } from "./updateState";
 import { APP_NAMES, type SaidSource } from "./db/constants";
 import { styleSaid } from "./score/feedback";
@@ -60,8 +60,10 @@ import { applyProfileChanges, getScoreProfile } from "./score/profileStore";
 import { readPlanStyle } from "./score/setupStyle";
 import { carriesPlan, markConfirmed, markShown, pendingAnswer, pendingRange, type SetupRange } from "./setupRanges";
 import { settingUp } from "./planRange";
-import { planEditRequest, readPlanEdit, type PlanEdit, type PlanEditInput } from "./judge/planEdit";
-import { editContext, mealId, mealOfId, newFindings, readEdits, saveEdits, type CheckedEdit } from "./planEdits";
+import { planEditRequest, readPlanEdit, type PlanEdit, type PlanEditAnswer, type PlanEditInput } from "./judge/planEdit";
+import { actionPlanRequest, doneCheckRequest, readActionPlan, readDoneCheck, type ActionPoint, type PointOutcome } from "./judge/feedbackPlan";
+import { actionPlanInput, datesText, doneCheckInput, editContext, mealId, mealOfId, newFindings, planScopeFindings, pointMeals, readEdits, saveEdits, type CheckedEdit,
+  type EditContext } from "./planEdits";
 import { findingTexts } from "./judge/findings";
 
 const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
@@ -73,6 +75,8 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
 export const ASK_MAX = 3;
 /** How long a read may take before the answer is "not read yet" (Flock waits 3 minutes for an operation). */
 export const READ_MS = 150_000;
+/** The tier of update's one read of the new lines (owner, exp.9: the best model for every update cost too much). */
+export const UPDATE_READ_TIER: ModelRequest["tier"] = "balanced";
 const BUTLERS = ["butler", "assistant", "flock", "q"];
 
 // ── The reads ──
@@ -567,7 +571,7 @@ async function updateOnce(deps: UpdateDeps, b: Record<string, unknown>, by: stri
   // What code notices about the saved rules goes to the read, which keeps or removes each (owner, exp.8).
   const ruleFindings = ruleFindingsOf(db);
   const newLines = (() => { let n = 0; return fresh.map((l) => (l.q ? `Q: ${l.text}` : `${n++}. ${l.who ? `${l.who}: ` : ""}${l.text}`)); })();
-  const r = await readJson(deps.model, { tier: "best", task, purpose: "update: read the new lines", system: readSystem(), schema: READ_SCHEMA,
+  const r = await readJson(deps.model, { tier: UPDATE_READ_TIER, task, purpose: "update: read the new lines", system: readSystem(), schema: READ_SCHEMA,
     user: JSON.stringify({ today, weekday: weekdayLong(today), after_setup: after, household: household ?? {}, saved: savedState(db),
       open: status0.missing.map((m) => ({ id: m.id, ask: m.ask ?? m.what })), waiting: after ? held.map((x) => ({ id: x.id, ask: x.ask, lines: x.lines })) : [],
       recent: recentOf(st.chat ?? []), new: newLines, ...(ruleFindings.length ? { rule_findings: ruleFindings } : {}), ...(pending ? { plan_sent: planSent(db, pending) } : {}),
@@ -886,7 +890,7 @@ const resolvedMust = (db: Db, m: string): boolean => {
 
 // ── Feedback on the plan ──
 
-/** A meal changed to the dishes the family named (`note`: said beside it, "already like this" for one asked as it is). */
+/** A meal changed to the dishes the family named (`note`: said beside it). */
 type Swapped = { date: string; slot: string; dishes: { name: string; note: string | null; for_people?: string[]; not_for?: string[] }[]; note?: string };
 const swapLabel = (m: Swapped) => `${weekdayLong(m.date)} ${m.slot}`;
 const swapLine = (m: Swapped) => `${swapLabel(m)}: ${m.dishes.map((d) => d.name).join(", ")}`;
@@ -982,16 +986,19 @@ function chatAnswered(b: Record<string, unknown>, st: UpdateState): string[] {
 }
 /** Owner copy from the model said plainly (no long dashes). */
 const plain = (t: string): string => t.replace(/\s*[—–]\s*/g, ", ");
-/** A meal as its line in the message: its dishes as saved, and a note beside it. */
-const mealLine = (d: SlotDay, note?: string): ChangeText["meals"][number] => ({ label: `${weekdayLong(d.date!)} ${d.slot}`, skip: d.skip ?? null, dishes: dishesOf(d), ...(note ? { note } : {}) });
+/** A meal as its line in the message: its dishes as saved. */
+const mealLine = (d: SlotDay): ChangeText["meals"][number] => ({ label: `${weekdayLong(d.date!)} ${d.slot}`, skip: d.skip ?? null, dishes: dishesOf(d) });
 /** A meal's plate in a log line. */
 const plateOf = (d: Pick<SlotDay, "dishes">): string[] => d.dishes.map((x) => `${x.dish}${x.for_people.length ? ` (${x.for_people.join("+")})` : ""}`);
 
-/** What the family said about the plan (judge/planEdit.ts): one read edits the plan; what they want kept goes through update;
- *  the facts that are no edit (a name, two meals that are one, a meal stopped, a dish not made, a rating) through their own
- *  code; what code notices about each edit (findings) asked about once and the answer applied (planEdits.ts), the edits
- *  saved in one write, the week scored again and every meal the edits made worse planned again around them (the plan's own
- *  loop), and one reply: every changed meal, why the rest stays, and the question if any. */
+/** What the family said about the plan, planned first and then acted on (owner, exp.9): the plan of action (judge/feedbackPlan.ts)
+ *  says what each point means, its dates and meals and what stays; one read acts on it (judge/planEdit.ts); what they want kept
+ *  goes through update, with the dates the plan resolved; the facts that are no edit (a name, two meals that are one, a meal
+ *  stopped, a dish not made, a rating) through their own code; what code notices about each edit (findings, an edit outside the
+ *  plan's meals among them) asked about once and the answer applied (planEdits.ts); the edits saved, the week scored again and
+ *  every meal the edits made worse planned again around them (the plan's own loop). Then each point is checked against the
+ *  saved plan; a point not done is acted on once more, then said plainly. One reply: every changed meal as saved, a short line
+ *  for a point that needed no change or is not done, and the question if any. */
 async function feedbackOnce(deps: UpdateDeps, b: Record<string, unknown>, by: string, headers: Record<string, string>): Promise<UpdateAnswer> {
   const { db } = deps;
   const words = str(b.words) || refuse("words is required: what the family said about the plan, in their words");
@@ -1002,8 +1009,18 @@ async function feedbackOnce(deps: UpdateDeps, b: Record<string, unknown>, by: st
   const daysBefore = listSlotDays(db, { from: today }), judgedBefore = wrongNow(db, today);
   const chat = chatAnswered(b, updateState(getHouse(db)));
   const task = taskOf(db, await householdOf(deps), today);
-  const ask = (input: PlanEditInput) => readJson(deps.model, planEditRequest(input, task), deps.readMs ?? READ_MS);
+  const readMs = deps.readMs ?? READ_MS;
   const first = editContext(db, { today, said: words, by: who, chat });
+
+  // 1. The plan of action: every point, what it means, its dates and meals, what stays. None (the read failed): the act reads alone.
+  const planned = await readJson(deps.model, actionPlanRequest(actionPlanInput(first.input), task), readMs);
+  const points = planned.ok ? readActionPlan(planned.json) : [];
+  log(planned.ok ? `action plan: ${JSON.stringify(planned.json)}` : `action plan not read (${planned.code}): acting without one`);
+  dataLog("feedback-log", { said: words, chat, action_plan: planned.ok ? planned.json : null });
+  const withPlan = (input: PlanEditInput): PlanEditInput => (points.length ? { ...input, action_plan: points } : input);
+  const ask = (input: PlanEditInput) => readJson(deps.model, planEditRequest(withPlan(input), task), readMs);
+
+  // 2. Acting on it.
   const r = await ask(first.input);
   if (!r.ok) return { ok: true, not_read_yet: true, say: FEEDBACK_NOT_READ_SAY, saved: [], gaps: [], confirm: [], changed: [] };
   // The read's answer as it came: what a run is diagnosed from.
@@ -1011,11 +1028,20 @@ async function feedbackOnce(deps: UpdateDeps, b: Record<string, unknown>, by: st
   dataLog("feedback-log", { said: words, chat, answer: r.json });
   const read = readPlanEdit(r.json);
 
-  // What they want kept from now on, read and saved first: the edits are checked against it.
-  const editRefs = read.edits.flatMap((e) => { const t = mealOfId(first.meals, e.meal); return t ? [{ date: t.day.date!, slot: t.day.slot }] : []; });
-  const more = read.remember.length ? await (deps.update ?? ((x, y, z) => runUpdate(deps, x, y, z)))({ updates: read.remember.map((x) => ({ topic: "plan", ...(who ? { who } : {}), words: x.words })),
-    ...(b.chat !== undefined ? { chat: b.chat } : {}), ...(editRefs.length ? { named: editRefs } : {}) }, by, headers) : null;
-  if (more) commit(db, deps.emit, (tx, ch) => restorePlates(tx, by, ch));
+  // What they want kept from now on, read and saved first: the edits are checked against it. Each with the dates its point
+  // resolved, and only the meals the edits and its point name planned again.
+  const kept: UpdateAnswer[] = [];
+  const remember = async (items: PlanEditAnswer["remember"], edits: PlanEdit[], ctx: EditContext) => {
+    if (!items.length) return;
+    const pointOf = (x: { point?: string }) => points.find((p) => p.id === x.point);
+    const named = [...edits.flatMap((e) => { const t = mealOfId(ctx.meals, e.meal); return t ? [{ date: t.day.date!, slot: t.day.slot }] : []; }),
+      ...items.flatMap((x) => { const p = pointOf(x); return p ? pointMeals(ctx, p) : []; })];
+    const said = items.map((x) => { const when = datesText(pointOf(x)?.dates ?? []); return { topic: "plan", ...(who ? { who } : {}), words: when ? `${x.words} (${when})` : x.words }; });
+    kept.push(await (deps.update ?? ((x, y, z) => runUpdate(deps, x, y, z)))({ updates: said, ...(b.chat !== undefined ? { chat: b.chat } : {}),
+      ...(named.length ? { named: uniqMeals(named) } : {}) }, by, headers));
+    commit(db, deps.emit, (tx, ch) => restorePlates(tx, by, ch));
+  };
+  await remember(read.remember, read.edits, first);
 
   // The facts that are no plan edit, each through its own code.
   const facts = applyMealChanges(db, deps.emit, read, today, by);
@@ -1032,10 +1058,10 @@ async function feedbackOnce(deps: UpdateDeps, b: Record<string, unknown>, by: st
     if (res.ok) changed.push(`${x.dish}: noted`);
   }
 
-  // The edits read for what code notices about them (findings, owner exp.6: never a refusal) and saved. The edits with findings
-  // the read had not seen, an edit of no planned meal, and those the save point refused are asked about once more, with what
-  // was noticed; what the model answers then is applied (an edit it says nothing more of stands as it first chose). The op
-  // never throws for an edit.
+  // The edits read for what code notices about them (findings, owner exp.6: never a refusal; an edit of a meal the plan of action
+  // names for no point among them) and saved. The edits with findings the read had not seen, an edit of no planned meal, and
+  // those the save point refused are asked about once more, with what was noticed; what the model answers then is applied (an
+  // edit it says nothing more of stands as it first chose). The op never throws for an edit.
   const lastPerMeal = (es: PlanEdit[]) => es.filter((e, i) => !es.slice(i + 1).some((y) => same(y.meal, e.meal)));
   const ctx = editContext(db, { today, said: words, by: who, chat });
   const save = (es: CheckedEdit[]) => {
@@ -1045,21 +1071,26 @@ async function feedbackOnce(deps: UpdateDeps, b: Record<string, unknown>, by: st
       ruleImpact({ stage: "feedback", rule: "feedback.editFindings", quote: mealId(e.ref), before: e.family, after: findingTexts(e.findings), effect: "added" });
     return { saved: es.filter((e) => !failed.some((f) => same(f.meal, mealId(e.ref)))), failed };
   };
-  const read1 = readEdits(db, ctx, lastPerMeal(read.edits));
-  const noticed = read1.ok.flatMap((e) => { const fs = newFindings(ctx, e); return fs.length ? [{ meal: mealId(e.ref), dishes: e.family, findings: fs }] : []; });
+  const edits1 = lastPerMeal(read.edits);
+  const read1 = readEdits(db, ctx, edits1);
+  const pointOfEdit = (e: CheckedEdit) => edits1.find((x) => same(x.meal, mealId(e.ref)))?.point;
+  const noticed = read1.ok.flatMap((e) => { const fs = [...newFindings(ctx, e), ...planScopeFindings(points, e, pointOfEdit(e))];
+    return fs.length ? [{ meal: mealId(e.ref), dishes: e.family, findings: fs }] : []; });
   const held = read1.ok.filter((e) => noticed.some((x) => same(x.meal, mealId(e.ref))));
   const firstSaved = save(read1.ok.filter((e) => !held.includes(e)));
   const checked: { ok: CheckedEdit[]; same: CheckedEdit[]; refused: { meal: string }[] } = { ok: firstSaved.saved, same: read1.same, refused: [] };
   const noChange = [...read.no_change];
+  const asked: PlanEdit[] = [];
   let question = read.question;
   const reasks = [...noticed, ...read1.unplaced, ...firstSaved.failed.map((f) => ({ meal: f.meal, dishes: f.dishes, findings: f.why }))];
   if (reasks.length) {
     const again = await ask({ ...ctx.input, findings: reasks });
     const second = again.ok ? readPlanEdit(again.json) : null;
     if (again.ok) { log(`edit read again: ${JSON.stringify(again.json)}`); dataLog("feedback-log", { said: words, findings: reasks, answer: again.json }); }
-    const asked = (m: string) => reasks.some((x) => same(x.meal, m));
+    const isAsked = (m: string) => reasks.some((x) => same(x.meal, m));
     const said = (m: string) => (second?.edits ?? []).some((e) => same(e.meal, m)) || !!second?.no_change.length || !!second?.question;
-    const re = readEdits(db, ctx, lastPerMeal((second?.edits ?? []).filter((e) => asked(e.meal))));
+    asked.push(...(second?.edits ?? []));
+    const re = readEdits(db, ctx, lastPerMeal((second?.edits ?? []).filter((e) => isAsked(e.meal))));
     const last = save([...re.ok, ...held.filter((e) => !said(mealId(e.ref)))]);
     checked.ok.push(...last.saved);
     checked.same.push(...re.same);
@@ -1071,6 +1102,54 @@ async function feedbackOnce(deps: UpdateDeps, b: Record<string, unknown>, by: st
   const refusedAsks = checked.refused.flatMap((x) => { const t = mealOfId(ctx.meals, x.meal);
     return t ? [`I couldn't change ${weekdayLong(t.day.date!)} ${t.day.slot.toLowerCase()} that way. What would you like there instead?`] : []; });
   const questions = uniq([...(question ? [plain(question)] : []), ...refusedAsks]);
+
+  // The week scored again: a meal the edits made worse (a hard gate it now fails, its cooking or someone now below their bar) is
+  // planned again with the edited meals, those kept as set and settled (the plan's own repair, plate, meal then day).
+  const settled: Replanned[] = [];
+  const settle = async (edited: MealRef[]) => {
+    const editedKeys = new Set(edited.map((m) => slotDayKey(m.date, m.slot)));
+    const judgedNow = wrongNow(db, today);
+    const worse = listSlotDays(db, { from: today }).filter((d) => replannable(d, today) && !editedKeys.has(slotDayKey(d.date!, d.slot))
+      && worseNow(judgedNow.get(slotDayKey(d.date!, d.slot)), judgedBefore.get(slotDayKey(d.date!, d.slot)))).map((d) => ({ date: d.date!, slot: d.slot }));
+    for (const m of worse) ruleImpact({ stage: "feedback", rule: "feedback.repair", quote: words, before: `${m.date} ${m.slot}`, after: "planned again: made worse by the edits", effect: "changed" });
+    if (!edited.length && !worse.length) return;
+    const s = await replan(deps.change, [...edited, ...worse], { scope: { kind: "meal", why: "the family's feedback on the plan" }, settle: "whole" });
+    if (s?.planned === false) log(`edits saved, not settled: ${s.say ?? "the plan could not run"}`);
+    if (s) settled.push(s);
+  };
+  await settle(checked.ok.map((e) => e.ref));
+
+  // 3. Each point checked against the saved plan; one not done is acted on once more, then checked again.
+  const check = async (ps: ActionPoint[]): Promise<PointOutcome[]> => {
+    if (!ps.length) return [];
+    const input = doneCheckInput(db, { today, points: ps, before: daysBefore, remembered: kept.flatMap((x) => x.saved), asked: questions });
+    const c = await readJson(deps.model, doneCheckRequest(input, task), readMs);
+    log(c.ok ? `done check: ${JSON.stringify(c.json)}` : `done check not read (${c.code})`);
+    const out = c.ok ? readDoneCheck(c.json, ps.map((p) => p.id)) : [];
+    dataLog("feedback-log", { said: words, done_check: out });
+    return out;
+  };
+  const outcomes = new Map((await check(points)).map((o) => [o.id, o]));
+  const missed = points.filter((p) => outcomes.get(p.id)?.done === false && actsOnPlan(p));
+  if (missed.length) {
+    const now = editContext(db, { today, said: words, by: who, chat });
+    const again = await ask({ ...now.input, not_done: missed.map((p) => ({ point: p.id, quote: p.quote, missing: outcomes.get(p.id)?.missing ?? "" })) });
+    if (again.ok) {
+      log(`edit read for points not done: ${JSON.stringify(again.json)}`);
+      dataLog("feedback-log", { said: words, not_done: missed.map((p) => p.id), answer: again.json });
+      const third = readPlanEdit(again.json);
+      asked.push(...third.edits);
+      await remember(third.remember, third.edits, now);
+      const re = readEdits(db, editContext(db, { today, said: words, by: who, chat }), lastPerMeal(third.edits));
+      const last = save(re.ok);
+      checked.ok.push(...last.saved);
+      checked.same.push(...re.same);
+      await settle(last.saved.map((e) => e.ref));
+    }
+    for (const o of await check(missed)) outcomes.set(o.id, o);
+  }
+  for (const p of points) ruleImpact({ stage: "feedback", rule: "feedback.point", quote: p.quote, before: p.means,
+    after: outcomes.get(p.id) ? (outcomes.get(p.id)!.done ? "done" : `not done: ${outcomes.get(p.id)!.missing}`) : "not checked", effect: "added" });
   for (const e of checked.ok) ruleImpact({ stage: "feedback", rule: "feedback.edit", quote: e.words || words, before: plateOf(e.before), after: [...e.family, ...e.own.flatMap((o) => o.dishes.map((n) => `${n} (${o.who.join("+")})`))], effect: "changed" });
   for (const e of checked.same) ruleImpact({ stage: "feedback", rule: "feedback.noChange", quote: e.words || words, before: plateOf(e.before), after: "already as asked", effect: "added" });
   for (const x of noChange) ruleImpact({ stage: "feedback", rule: "feedback.noChange", quote: x.words || words, before: null, after: x.reason, effect: "added" });
@@ -1081,33 +1160,29 @@ async function feedbackOnce(deps: UpdateDeps, b: Record<string, unknown>, by: st
     ...noChange.map((x) => ({ date: null, slot: null, dish: "the plan", to: null, quote: x.words || words }))];
   if (said.length) commit(db, deps.emit, (tx, ch) => recordFeedback(tx, said.map((x) => ({ ...x, kind: "said" as const, who })), by, ch));
 
-  // The week scored again: a meal the edits made worse (a hard gate it now fails, its cooking or someone now below their bar) is
-  // planned again with the edited meals, those kept as set and settled (the plan's own repair, plate, meal then day).
-  const edited = checked.ok.map((e) => e.ref), editedKeys = new Set(edited.map((m) => slotDayKey(m.date, m.slot)));
-  const judgedNow = wrongNow(db, today);
-  const worse = listSlotDays(db, { from: today }).filter((d) => replannable(d, today) && !editedKeys.has(slotDayKey(d.date!, d.slot))
-    && worseNow(judgedNow.get(slotDayKey(d.date!, d.slot)), judgedBefore.get(slotDayKey(d.date!, d.slot)))).map((d) => ({ date: d.date!, slot: d.slot }));
-  for (const m of worse) ruleImpact({ stage: "feedback", rule: "feedback.repair", quote: words, before: `${m.date} ${m.slot}`, after: "planned again: made worse by the edits", effect: "changed" });
-  const settled = edited.length || worse.length ? await replan(deps.change, [...edited, ...worse], { scope: { kind: "meal", why: "the family's feedback on the plan" }, settle: "whole" }) : null;
-  if (settled?.planned === false) log(`edits saved, not settled: ${settled.say ?? "the plan could not run"}`);
-
   // The setup's plan is confirmed by this reply only once its edits are saved, or every point needed no change.
   const pending = pendingRange(db, today);
   if (pending && !questions.length && (checked.ok.length || checked.same.length || noChange.length)) markConfirmed(db, words);
 
-  // One reply: every meal this message changed, why the rest stays, and the question.
+  // One reply, from the plan as saved: every meal this message changed as its new plate; a short line for each point that needed
+  // no change (never one the check found the saved plan does not do) or is still not done; the question.
   const nowDays = listSlotDays(db, { from: today });
   const changedKeys = changedMeals(daysBefore, nowDays);
   const slotsOrder = listSlots(db), order = (slot: string) => slotsOrder.find((x) => same(x.name, slot))?.order ?? 99;
-  const whyOf = (d: SlotDay) => checked.ok.find((e) => e.ref.date === d.date && same(e.ref.slot, d.slot))?.why;
   const lines = nowDays.filter((d) => changedKeys.has(slotDayKey(d.date!, d.slot))).sort((x, y) => x.date!.localeCompare(y.date!) || order(x.slot) - order(y.slot));
-  const asIs = checked.same.map((e) => e.before).filter((d) => !changedKeys.has(slotDayKey(d.date!, d.slot)));
-  const first0 = lines[0]?.date ?? asIs[0]?.date ?? today;
-  const mine: ChangeText = { meals: [...lines.map((d) => mealLine(d, whyOf(d) ? plain(whyOf(d)!) : undefined)), ...asIs.map((d) => mealLine(d, ALREADY_NOTE))],
-    unmet: settled?.change?.unmet ?? [], new_dishes: settled?.change?.new_dishes ?? [], question: questions[0] ?? settled?.change?.question ?? null,
-    link: weekLink(deps.change.basePath, mondayOf(first0)), ...(noChange.some((x) => x.reason) ? { kept: uniq(noChange.map((x) => plain(x.reason)).filter(Boolean)) } : {}) };
+  const notDone = points.flatMap((p) => { const o = outcomes.get(p.id); return o && !o.done && actsOnPlan(p) ? [notDoneLine(o.missing || p.quote)] : []; });
+  const stays = noChange.filter((x, i) => x.reason && outcomes.get(x.point ?? "")?.done !== false && !(x.point && noChange.findIndex((y) => y.point === x.point) < i)).map((x) => plain(x.reason));
+  const pointLines = uniq([...stays, ...notDone]);
+  // A meal asked for as it already is: its plate as saved, unless the check found its point not done.
+  const pointOfSame = (e: CheckedEdit) => [...edits1, ...asked].find((x) => same(x.meal, mealId(e.ref)))?.point;
+  const asIs = checked.same.filter((e) => !changedKeys.has(slotDayKey(e.ref.date, e.ref.slot)) && outcomes.get(pointOfSame(e) ?? "")?.done !== false)
+    .flatMap((e) => nowDays.filter((d) => d.date === e.ref.date && same(d.slot, e.ref.slot)));
+  const mine: ChangeText = { meals: [...lines.map((d) => mealLine(d)), ...asIs.map((d) => ({ ...mealLine(d), unchanged: true as const }))], unmet: settled.flatMap((s) => s.change?.unmet ?? []), new_dishes: settled.flatMap((s) => s.change?.new_dishes ?? []),
+    question: questions[0] ?? settled.find((s) => s.change?.question)?.change?.question ?? null,
+    link: weekLink(deps.change.basePath, mondayOf(lines[0]?.date ?? today)), ...(pointLines.length ? { points: pointLines } : {}) };
+  const more = joinAnswers(kept);
   const joined = joinChanges([mine, ...(more?.change ? [more.change] : [])]);
-  const change = joined && (joined.meals.length || joined.kept?.length || joined.question || joined.unmet.length || joined.new_dishes.length) ? joined : null;
+  const change = joined && (joined.meals.length || joined.points?.length || joined.question || joined.unmet.length || joined.new_dishes.length) ? joined : null;
   const message = change ? changeMessage(change) : "";
   changed.push(...lines.map((d) => `${weekdayLong(d.date!)} ${d.slot}: ${d.dishes.map((x) => x.dish).join(", ")}`));
   // The meals this message changed are marked with its words: the update the Butler sends with the same lines leaves them as
@@ -1118,11 +1193,29 @@ async function feedbackOnce(deps: UpdateDeps, b: Record<string, unknown>, by: st
   // first is in the message; the others go beside it.
   const asks = uniq([...questions, ...confirm]).map((text) => ({ key: askKey("feedback", text), text, kind: "feedback" as const }));
   if (asks.length) { recordAsks(db, asks); markAsked(db, asks.map((x) => x.key)); }
-  const sendTo = more?.send_to ?? (settled?.send_to?.length ? settled.send_to : undefined);
+  const settledTo = settled.flatMap((s) => s.send_to ?? []);
+  const sendTo = more?.send_to ?? (settledTo.length ? uniq(settledTo) : undefined);
   return { ok: true, saved: more?.saved ?? [], gaps: more?.gaps ?? [], confirm: uniq([...questions.slice(1), ...confirm, ...(more?.confirm ?? [])]).slice(0, ASK_MAX),
     changed: [...changed, ...(more?.changed ?? [])], meals: [...lines.map((d) => ({ date: d.date!, slot: d.slot })), ...(more?.meals ?? [])].filter((m, i, all) => all.findIndex((x) => x.date === m.date && same(x.slot, m.slot)) === i),
     ...(message ? { message } : {}), ...(change ? { change } : {}), ...(sendTo ? { send_to: sendTo } : {}),
     ...(more?.not_read_yet ? { not_read_yet: true as const, say: more.say } : more?.say ? { say: more.say } : {}) };
+}
+
+/** A point whose doing is in the plan: meals changed, something kept from now on, or meals that already do it. */
+const actsOnPlan = (p: ActionPoint): boolean => p.actions.some((a) => a === "edit" || a === "remember" || a === "no_change");
+/** A point still not in the plan after a second try, said plainly. */
+const notDoneLine = (what: string): string => `I couldn't get this in yet: ${plain(what).replace(/[.\s]+$/, "")}.`;
+/** Meals named once each. */
+const uniqMeals = (ms: MealRef[]): MealRef[] => ms.filter((m, i) => ms.findIndex((x) => x.date === m.date && same(x.slot, m.slot)) === i);
+/** The updates of one feedback message as one answer (the first one's, with the later ones' saved lines, meals and change). */
+function joinAnswers(as: UpdateAnswer[]): UpdateAnswer | null {
+  if (as.length <= 1) return as[0] ?? null;
+  const a = as[0];
+  const changes = as.flatMap((x) => (x.change ? [x.change] : []));
+  const change = joinChanges(changes);
+  return { ...a, saved: uniq(as.flatMap((x) => x.saved)), gaps: as.flatMap((x) => x.gaps), confirm: uniq(as.flatMap((x) => x.confirm)),
+    changed: as.flatMap((x) => x.changed), meals: as.flatMap((x) => x.meals ?? []), ...(change ? { change } : {}),
+    ...(as.find((x) => x.not_read_yet) ? { not_read_yet: true as const, say: as.find((x) => x.not_read_yet)!.say } : {}) };
 }
 
 // ── The routes ──

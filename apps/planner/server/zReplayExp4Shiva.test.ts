@@ -97,9 +97,10 @@ describe("y-shiva dlQ7re replayed (plan feedback edits the plan)", () => {
     expect(plates(s.after)).toEqual(plates(s.before));
   });
 
-  it("the reply names every changed meal with its why, and asks nothing", async () => {
+  it("the reply names every changed meal as saved, never the model's why, and asks nothing", async () => {
     const s = await feedback();
-    expect(s.message).toMatch(/Wednesday Dinner: [^\n]*Aloo gobi[^\n]*in place of chole/);
+    expect(s.message).toMatch(/Wednesday Dinner: [^\n]*Aloo gobi/);
+    expect(s.message).not.toContain("in place of chole");
     expect(s.message).toMatch(new RegExp(`Thursday Lunch: [^\\n]*${thursdayLunch[2]}`));
     expect(s.message.split("\n").filter((l) => /\?\s*$/.test(l))).toEqual([]);
   });

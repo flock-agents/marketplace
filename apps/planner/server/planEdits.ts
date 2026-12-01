@@ -4,16 +4,19 @@
 // notices about it (judge/findings.ts: a meal made already, a dish not listed, a kind of dish named as a dish, one dish twice,
 // a dish for no one, someone left with nothing code reads as theirs, a dish against a rule) and saves the edits in ONE write
 // through the save point. A finding never stops an edit (owner, exp.6): the caller asks the model once more with the new ones,
-// and applies what it answers. Re-scoring and repairing the week around them is the caller's (update.ts runFeedback).
+// and applies what it answers. Re-scoring and repairing the week around them is the caller's (update.ts runFeedback). What the
+// plan of action (judge/feedbackPlan.ts) is made from and checked against is prepared here too: the dates ahead, which meals
+// each point names, and the plan as saved for the check.
 import { people as people_t } from "./db/schema";
-import { addDays, weekdayLong } from "./dates";
+import { addDays, dayLabel, weekdayLong } from "./dates";
 import { dishKey } from "./dishText";
 import { typesOf } from "./dishType";
 import type { Db, Emit } from "./family";
 import { listDishFrequencies, listHabits } from "./habits";
 import { candidatesOf, choiceDay, mealWords, plateFindings, type Candidate } from "./judge/mealChoice";
-import { findingTexts, madeFinding, notAtMealFinding, notPlannedFinding, ruleFindingsOf, ruleWho, typeFinding, type Finding } from "./judge/findings";
+import { findingTexts, madeFinding, notAtMealFinding, notPlannedFinding, outOfPlanFinding, ruleFindingsOf, ruleWho, typeFinding, type Finding } from "./judge/findings";
 import type { EditMeal, PlanEdit, PlanEditInput } from "./judge/planEdit";
+import type { ActionPlanInput, ActionPoint, DoneCheckInput } from "./judge/feedbackPlan";
 import { houseCuisines } from "./makePlan";
 import { placeOfDish } from "./planChecks";
 import { sameDishTwice, weekFor } from "./route/checks";
@@ -92,7 +95,7 @@ export function editContext(db: Db, o: { today: string; said: string; by: string
  *  the model's word when it said, else who code noticed), the people it adds to the meal (an own dish for someone not there),
  *  and what code noticed about it. */
 export type CheckedEdit = { ref: MealRef; before: SlotDay; family: string[]; own: { who: string[]; dishes: string[] }[]; off: Map<string, string[]>; join: string[];
-  why: string; words: string; findings: Finding[] };
+  words: string; findings: Finding[] };
 /** Edits the save point refused (its scope), with why: asked about once, then said. */
 export type Refused = { meal: string; dishes: string[]; why: string[] };
 /** An edit of no planned meal: nothing to put it on, asked about once. */
@@ -143,7 +146,7 @@ export function readEdits(db: Db, ctx: EditContext, edits: PlanEdit[]): { ok: Ch
     for (const o of asOwn) for (const n of o.dishes) fs.push(...ruleFindingsOf(w, { ...pd, people: o.who }, [n]));
     const noticed = ruleFindingsOf(w, { ...pd, people }, family);
     const off = new Map(family.map((n) => [dishKey(n), notFor ? notFor.get(dishKey(n)) ?? [] : ruleWho(noticed, n)] as const));
-    const c: CheckedEdit = { ref, before: d, family, own, off, join, why: e.why, words: e.words, findings: fs.filter((f, i) => fs.findIndex((x) => x.text === f.text) === i) };
+    const c: CheckedEdit = { ref, before: d, family, own, off, join, words: e.words, findings: fs.filter((f, i) => fs.findIndex((x) => x.text === f.text) === i) };
     const plate = (fam: string[], ow: { who: string[]; dishes: string[] }[]) => JSON.stringify([fam.map(dishKey).sort(), ow.flatMap((o) => o.dishes.map((n) => `${dishKey(n)}:${o.who.map((x) => x.toLowerCase()).sort()}`)).sort()]);
     const ownBefore = ownOf(d).map((x) => ({ who: x.for_people, dishes: [x.dish] }));
     (plate(family, own) === plate(familyOf(d).map((x) => x.dish), ownBefore) && !join.length ? sameAs : ok).push(c);
@@ -156,6 +159,47 @@ export function newFindings(ctx: EditContext, e: CheckedEdit): string[] {
   const t = mealOfId(ctx.meals, mealId(e.ref));
   return findingTexts(e.findings.filter((f) => !(f.kind === "made" && t && !t.editable) && !(f.kind === "rule" && !!t && (t.shownOff[f.dish ?? ""] ?? []).length > 0
     && (f.who ?? []).every((p) => (t.shownOff[f.dish ?? ""] ?? []).includes(p)))));
+}
+
+/** The days ahead the plan of action resolves the family's days against. */
+const CALENDAR_DAYS = 28;
+/** What the plan of action is made from: the edit read's input without the candidates, today's weekday and the dates ahead. */
+export function actionPlanInput(input: PlanEditInput): ActionPlanInput {
+  const { candidates: _c, findings: _f, action_plan: _a, not_done: _n, ...rest } = input;
+  return { ...rest, weekday: weekdayLong(input.today), calendar: Array.from({ length: CALENDAR_DAYS }, (_, i) => addDays(input.today, i)).map((date) => ({ date, weekday: weekdayLong(date) })) };
+}
+
+/** The meals the plan of action has an edit of: the point's own when the edit names one the plan holds, else every point's. */
+const plannedMeals = (points: ActionPoint[], point: string | undefined): string[] => {
+  const own = points.find((p) => p.id === point);
+  return (own ? [own] : points).flatMap((p) => p.meals).map((m) => m.trim().toLowerCase());
+};
+/** An edit of a meal the plan of action names for no point that changes it (a finding, asked about once; no plan: none). */
+export function planScopeFindings(points: ActionPoint[], e: CheckedEdit, point: string | undefined): string[] {
+  return points.length && !plannedMeals(points, point).includes(mealId(e.ref).toLowerCase()) ? [outOfPlanFinding().text] : [];
+}
+/** The planned meals a point names, as refs. */
+export const pointMeals = (ctx: EditContext, p: ActionPoint): MealRef[] =>
+  p.meals.flatMap((id) => { const t = mealOfId(ctx.meals, id); return t ? [{ date: t.day.date!, slot: t.day.slot }] : []; });
+
+/** A point's dates said in words ("Friday 11 Dec to Sunday 20 Dec"; a few apart, each). */
+export function datesText(dates: string[]): string {
+  const ds = uniq(dates).sort();
+  if (!ds.length) return "";
+  const run = ds.every((d, i) => i === 0 || addDays(ds[i - 1], 1) === d);
+  return run && ds.length > 2 ? `${dayLabelLong(ds[0])} to ${dayLabelLong(ds[ds.length - 1])}` : ds.map(dayLabelLong).join(", ");
+}
+const dayLabelLong = (d: string) => `${weekdayLong(d)} ${dayLabel(d).split(" ").slice(1).join(" ")}`;
+
+/** What the check reads: the points, the planned meals as saved now (from today), and the meals this message changed. */
+export function doneCheckInput(db: Db, o: { today: string; points: ActionPoint[]; before: SlotDay[]; remembered: string[]; asked: string[] }): DoneCheckInput {
+  const now = editContext(db, { today: o.today, said: "", by: null, chat: [] }).input.meals.filter((m) => m.id >= o.today);
+  const plate = (d: Pick<SlotDay, "dishes">) => d.dishes.map((x) => `${x.dish}${x.for_people.length ? ` (${x.for_people.join(" and ")})` : ""}`);
+  const after = new Map(listSlotDays(db, { from: o.today }).map((d) => [mealId({ date: d.date!, slot: d.slot }), d]));
+  const changed = o.before.flatMap((d) => { const id = mealId({ date: d.date!, slot: d.slot }), a = after.get(id);
+    const was = plate(d), is = a ? plate(a) : [];
+    return JSON.stringify(was) === JSON.stringify(is) ? [] : [{ id, before: was, after: is }]; });
+  return { today: o.today, points: o.points.map(({ people: _p, ...p }) => p), meals: now, changed, remembered: o.remembered, asked: o.asked };
 }
 
 /** A dish as saved again, all it holds kept. */

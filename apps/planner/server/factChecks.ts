@@ -190,11 +190,13 @@ function bigFacts(cs: ChangeSet): Check[] {
   return [...skipChecks(cs), ...peopleChecks(cs), ...mustChecks(cs), ...plateChecks(cs), ...stayChecks(cs)];
 }
 
+/** The tier of the big-fact checks (owner, exp.9: the best model for every check cost too much). */
+export const FACT_CHECK_TIER: ModelRequest["tier"] = "balanced";
 const ANSWER_ITEM = (fact: object) => ({ type: "object", required: ["id", "answer"], properties: { id: { type: "string" },
   answer: { type: "string", enum: ["yes", "narrower", "unsure"] }, fact, why: { type: "string" } } });
 /** One section's question: its kind's instructions, its facts with ids, the family's lines. */
 export function checkRequest(kind: CheckKind, checks: Check[], o: Pick<CheckDeps, "lines" | "task">): ModelRequest {
-  return { tier: "best", task: o.task, purpose: CHECK_PURPOSES[kind], maxTokens: Math.max(2000, 400 * checks.length),
+  return { tier: FACT_CHECK_TIER, task: o.task, purpose: CHECK_PURPOSES[kind], maxTokens: Math.max(2000, 400 * checks.length),
     system: [
       "The family's new lines were read into facts to save for their meal plan. Each item gives the family's words it was read from (quote), the fact as it would be saved (fact) and what saving it would do to their plan (effect).",
       QUESTIONS[kind],

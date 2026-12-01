@@ -386,21 +386,21 @@ export function planQuestion(o: { short: ShortAsk[]; events: EventAsk[]; checks?
 }
 /** What a later change's message is made of (changeMessage): each slot-day planned again (`label`: "Tuesday Lunch") with its
  *  dishes, the new ones, what could not be kept, its one question, and the Week page. */
-export type ChangeText = { meals: ({ label: string; note?: string | null } & Pick<PlanMeal, "skip" | "dishes" | "aside" | "off">)[]; unmet: string[]; new_dishes: NewDish[];
+export type ChangeText = { meals: ({ label: string; note?: string | null;
+  /** A meal the family asked for as it already is: its plate shown, never said as updated. */ unchanged?: true } & Pick<PlanMeal, "skip" | "dishes" | "aside" | "off">)[]; unmet: string[]; new_dishes: NewDish[];
   question?: string | null; link: string;
-  /** What the family said that needed no change, each with why, as said back to them. */ kept?: string[] };
-/** Said beside a meal the family asked for as it already is. */
-export const ALREADY_NOTE = "Already like this";
+  /** One short line for each point of the family's that needed no change or is not done yet. */ points?: string[] };
 /** What a later change re-planned (spec §6), as the agent sends it: each slot-day planned again with its dishes, the new ones
  *  ("New this week: Rava uttapam (Sat)"), what could not be kept, its one question (planQuestion's checks for the dishes it
- *  placed: asked right away, owner 26 Nov), and the Week page. Only meals asked for as they already are: "That's in the plan
- *  already", never "Updated". */
+ *  placed: asked right away, owner 26 Nov), the meals asked for as they already are (their plates, never "updated"), the lines of
+ *  points that needed no change or are not done, and the Week page. */
 export function changeMessage(t: ChangeText): string {
-  const already = t.meals.length > 0 && t.meals.every((m) => m.note === ALREADY_NOTE);
-  const lines = t.meals.length ? [already ? "That's in the plan already:" : "Updated the plan:"] : [];
-  for (const m of t.meals) lines.push(`${capital(m.label)}${offText(m)}: ${mealText(m)}${m.note && !already ? `. ${m.note}` : ""}`);
+  const line = (m: ChangeText["meals"][number]) => `${capital(m.label)}${offText(m)}: ${mealText(m)}${m.note ? `. ${m.note}` : ""}`;
+  const updated = t.meals.filter((m) => !m.unchanged), asIs = t.meals.filter((m) => m.unchanged);
+  const lines = updated.length ? ["Updated the plan:", ...updated.map(line)] : [];
   const block = (...xs: string[]) => lines.push(...(lines.length ? [""] : []), ...xs);
-  if (t.kept?.length) block(...t.kept);
+  if (asIs.length) block(...asIs.map(line));
+  if (t.points?.length) block(...t.points);
   const news = newInChangeText(t.new_dishes);
   if (news) block(news);
   const gaps = gapsText(t.unmet);
@@ -432,9 +432,9 @@ export function joinChanges(ts: ChangeText[]): ChangeText | null {
     const at = meals.findIndex((x) => x.label.toLowerCase() === m.label.toLowerCase());
     if (at >= 0) meals[at] = m; else meals.push(m);
   }
-  const kept = [...new Set(ts.flatMap((t) => t.kept ?? []))];
+  const points = [...new Set(ts.flatMap((t) => t.points ?? []))];
   return { meals, unmet: [...new Set(ts.flatMap((t) => t.unmet))], new_dishes: ts.flatMap((t) => t.new_dishes), question: ts.find((t) => t.question)?.question ?? null,
-    link: ts[0].link, ...(kept.length ? { kept } : {}) };
+    link: ts[0].link, ...(points.length ? { points } : {}) };
 }
 
 /** A meal's note (a fast) on this many days or more is said once, under "All week", not on each day. A dish's own note ("no

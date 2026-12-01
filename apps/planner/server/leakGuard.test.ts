@@ -11,6 +11,7 @@ import { FINDINGS_NOTE, FINDINGS_NOTE_NO_ASK } from "./judge/findings";
 import { ATOM_KINDS, WEEK_SYSTEM, atomSystem } from "./score/atoms";
 import { CHECK_PURPOSES, checkRequest, type CheckKind } from "./factChecks";
 import { HABITS_SYSTEM } from "./habits";
+import { ACTION_PLAN_SYSTEM, DONE_CHECK_SYSTEM } from "./judge/feedbackPlan";
 
 const NAMES = [/shiva/i, /ankita/i, /agastya/i, /gowri/i, /lakshmi/i, /yogesh/i, /kritika/i, /\b[ei]vaa?ni\b/i, /\bagasti\b/i, /\bappa\b/i, /\bkabir\b/i, /rajesh/i, /sunita/i, /\bmeera\b/i];
 /** Their facts used as examples in a prompt (owner, round 13): each is a test family's own line. */
@@ -23,7 +24,7 @@ describe("no test family in the planner", () => {
     expect(hits).toEqual([]);
   });
   it("no prompt uses their facts as examples", () => {
-    for (const t of [readSystem(), PLAN_STYLE_READ, PLAN_EDIT_SYSTEM, MEAL_CHOICE_SYSTEM, FINDINGS_NOTE, FINDINGS_NOTE_NO_ASK, HABITS_SYSTEM, TIDY, WEEK_SYSTEM, ...ATOM_KINDS.map(atomSystem),
+    for (const t of [readSystem(), PLAN_STYLE_READ, PLAN_EDIT_SYSTEM, MEAL_CHOICE_SYSTEM, FINDINGS_NOTE, FINDINGS_NOTE_NO_ASK, HABITS_SYSTEM, TIDY, WEEK_SYSTEM, ACTION_PLAN_SYSTEM, DONE_CHECK_SYSTEM, ...ATOM_KINDS.map(atomSystem),
       ...(Object.keys(CHECK_PURPOSES) as CheckKind[]).map((k) => checkRequest(k, [], { lines: [], task: "update" }).system)]) for (const re of [...NAMES, ...FACTS]) expect(re.test(t), String(re)).toBe(false);
   });
 });

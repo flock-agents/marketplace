@@ -24,11 +24,16 @@ export const READ_MAX_TOKENS = 16384;
 export const purposeKey = (req: Pick<ModelRequest, "purpose">): string => (req.purpose ?? "other").replace(/\s+\d+\/\d+$/, "");
 /** Model calls made by this process so far, in all and by purpose: an operation's answer says how many it made (agentOps
  *  `timing`). */
-export const modelStats = { calls: 0, byPurpose: {} as Record<string, number> };
-const countCall = (req: ModelRequest) => { modelStats.calls++; const k = purposeKey(req); modelStats.byPurpose[k] = (modelStats.byPurpose[k] ?? 0) + 1; };
-/** The calls made since `before` (a copy of modelStats.byPurpose taken then), by purpose. */
-export function callsSince(before: Record<string, number>): Record<string, number> {
-  return Object.fromEntries(Object.entries(modelStats.byPurpose).map(([k, n]) => [k, n - (before[k] ?? 0)] as const).filter(([, n]) => n > 0).sort((a, b) => b[1] - a[1]));
+export const modelStats = { calls: 0, byPurpose: {} as Record<string, number>, byTier: {} as Record<string, number> };
+const countCall = (req: ModelRequest) => {
+  modelStats.calls++;
+  const k = purposeKey(req);
+  modelStats.byPurpose[k] = (modelStats.byPurpose[k] ?? 0) + 1;
+  modelStats.byTier[req.tier] = (modelStats.byTier[req.tier] ?? 0) + 1;
+};
+/** The calls made since `before` (a copy of modelStats.byPurpose, or of `counts` taken then), by purpose (or by what `counts` keys). */
+export function callsSince(before: Record<string, number>, counts: Record<string, number> = modelStats.byPurpose): Record<string, number> {
+  return Object.fromEntries(Object.entries(counts).map(([k, n]) => [k, n - (before[k] ?? 0)] as const).filter(([, n]) => n > 0).sort((a, b) => b[1] - a[1]));
 }
 /** The same model call, counted in modelStats. */
 export const counted = (model: ModelCall): ModelCall => (req) => { countCall(req); return model(req); };
