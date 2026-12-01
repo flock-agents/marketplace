@@ -12,11 +12,25 @@ export const MAX_CHATS = 300;
 export const MESSAGES_PER_CHAT = 60;
 const STORE_FILE = "store.json";
 
-export interface StoredChat { jid: string; name: string; kind: "group" | "person"; lastAt: number; unread: number; messages: StoredMessage[] }
+export interface StoredChat {
+  jid: string; name: string; kind: "group" | "person"; lastAt: number; unread: number; messages: StoredMessage[];
+  /** A WhatsApp Community's own entry (its groups name it as their `parent`). */
+  community?: true;
+  /** The community this group is in (its jid): a group inside it, or its announcements chat (`announce`). */
+  parent?: string;
+  /** The community's announcements chat: the community's own chat, where its admins post. */
+  announce?: true;
+}
 export interface StoreData { chats: Record<string, StoredChat>; names: Record<string, string>; syncedAt: number }
 
 /** A chat as list-chats shows it. */
-export interface ChatRow { name: string; kind: "group" | "person"; unread: number; lastMessageAt: string | null; preview: string }
+export interface ChatRow {
+  name: string; kind: "group" | "person" | "community"; unread: number; lastMessageAt: string | null; preview: string;
+  /** A community's chat: the names of the groups in it. */
+  groups?: string[];
+  /** A group inside a community: that community's name. */
+  community?: string;
+}
 
 const empty = (): StoreData => ({ chats: {}, names: {}, syncedAt: 0 });
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
@@ -118,7 +132,42 @@ export class Store {
   /** Group names, as WhatsApp gives them for the groups the person is in. */
   applyGroups(groups: Record<string, { subject?: string }> | any[]): void {
     const list = Array.isArray(groups) ? groups : Object.values(groups ?? {});
-    for (const g of list) if (g?.id && g?.subject) { this.chat(String(g.id)); this.setName(String(g.id), g.subject, true); }
+    for (const g of list) {
+      if (!g?.id) continue;
+      const jid = String(g.id);
+      if (g.subject) { this.chat(jid); this.setName(jid, g.subject, true); }
+      // A Community and its groups (WhatsApp's group metadata): a group update without them changes nothing.
+      const chat = this.data.chats[jid];
+      if (!chat) continue;
+      if (g.isCommunity === true) chat.community = true;
+      if (typeof g.linkedParent === "string" && g.linkedParent) chat.parent = g.linkedParent;
+      if (g.isCommunityAnnounce === true) chat.announce = true;
+    }
+  }
+
+  /** The community a chat sits in: its parent's entry, for a group or the community's own announcements chat. */
+  private communityChatOf(c: StoredChat): StoredChat | null {
+    if (c.community) return c;
+    return c.parent ? this.data.chats[c.parent] ?? null : null;
+  }
+
+  /** The groups inside a community (not its announcements chat). */
+  private groupsIn(communityJid: string): StoredChat[] {
+    return Object.values(this.data.chats).filter((c) => c.parent === communityJid && !c.announce);
+  }
+
+  /** The community the group named `name` is in, by name; null for none. */
+  communityOf(name: string): string | null {
+    const group = this.findChats(name).find((c) => c.parent && !c.announce);
+    const community = group ? this.communityChatOf(group) : null;
+    return community?.name ?? null;
+  }
+
+  /** The names of the groups inside the community named `name` (its own chat's name); [] for none. */
+  groupsOfCommunity(name: string): string[] {
+    const own = this.findChats(name).find((c) => c.community || c.announce);
+    const community = own ? this.communityChatOf(own) : null;
+    return community ? this.groupsIn(community.jid).map((c) => c.name) : [];
   }
 
   /** Messages, from the history on linking or as they arrive. `live`: new ones, counted as unread. */
@@ -150,7 +199,11 @@ export class Store {
 
   private row(c: StoredChat): ChatRow {
     const last = c.messages[c.messages.length - 1];
-    return { name: c.name, kind: c.kind, unread: c.unread, lastMessageAt: iso(c.lastAt), preview: last ? `${last.mine ? "You: " : c.kind === "group" ? `${last.from}: ` : ""}${last.text}`.slice(0, 120) : "" };
+    const row: ChatRow = { name: c.name, kind: c.kind, unread: c.unread, lastMessageAt: iso(c.lastAt), preview: last ? `${last.mine ? "You: " : c.kind === "group" ? `${last.from}: ` : ""}${last.text}`.slice(0, 120) : "" };
+    const community = this.communityChatOf(c);
+    if (community && (c.community || c.announce)) return { ...row, kind: "community", groups: this.groupsIn(community.jid).map((g) => g.name) };
+    if (community) return { ...row, community: community.name };
+    return row;
   }
 
   /** The newest chats first. */
