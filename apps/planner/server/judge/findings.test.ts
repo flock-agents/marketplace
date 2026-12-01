@@ -1,10 +1,10 @@
 // Findings (owner, exp.6): what code notices is a neutral sentence for the model, never an order, and every prompt that carries
 // findings says plainly that they are code's observations, not rules, and may be wrong.
 import { describe, expect, it } from "bun:test";
-import { CANDIDATE_NOTES, FINDINGS_NOTE, askedChangeFinding, emptyFinding, forNobodyFinding, habitDaysFinding, keptMissingFinding, madeFinding, newPastFinding, notAtMealFinding,
+import { CANDIDATE_NOTES, FINDINGS_NOTE, FINDINGS_NOTE_NO_ASK, askedChangeFinding, emptyFinding, forNobodyFinding, habitDaysFinding, keptMissingFinding, madeFinding, newPastFinding, notAtMealFinding,
   notListedFinding, notPlannedFinding, nothingFinding, pastPlateFinding, ruleFinding, ruleFindingsOf, ruleWho, sameDayFinding, twiceFinding, typeFinding } from "./findings";
 import { MEAL_CHOICE_SYSTEM } from "./mealChoice";
-import { PLAN_EDIT_SYSTEM } from "./planEdit";
+import { PLAN_EDIT_SCHEMA, PLAN_EDIT_SYSTEM } from "./planEdit";
 import { atomSystem } from "../score/atoms";
 import { dishKey } from "../dishText";
 import { slotFacts, type Week } from "../planChecks";
@@ -63,7 +63,14 @@ describe("every prompt that carries findings says what they are", () => {
     expect(FINDINGS_NOTE).not.toMatch(/[—–]/);
   });
   it("is in the meal choice, the plan edit and the scoring questions that get findings", () => {
-    for (const [name, prompt] of [["meal choice", MEAL_CHOICE_SYSTEM], ["plan edit", PLAN_EDIT_SYSTEM], ["rules score", atomSystem("rules")], ["noticed score", atomSystem("noticed")]] as const)
-      expect(prompt.includes(FINDINGS_NOTE), name).toBe(true);
+    expect(PLAN_EDIT_SYSTEM.includes(FINDINGS_NOTE)).toBe(true);
+    for (const [name, prompt] of [["meal choice", MEAL_CHOICE_SYSTEM], ["rules score", atomSystem("rules")], ["noticed score", atomSystem("noticed")]] as const)
+      expect(prompt.includes(FINDINGS_NOTE_NO_ASK), name).toBe(true);
+  });
+  it("offers a question only where the answer has a question field", () => {
+    expect(FINDINGS_NOTE).toContain("ask one question");
+    expect(FINDINGS_NOTE_NO_ASK).not.toContain("question");
+    expect("question" in PLAN_EDIT_SCHEMA.properties).toBe(true);
+    for (const prompt of [MEAL_CHOICE_SYSTEM, atomSystem("rules"), atomSystem("noticed")]) expect(prompt).not.toContain("ask one question");
   });
 });

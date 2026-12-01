@@ -249,14 +249,14 @@ describe("the agent's interface", () => {
     expect(first("lunchWhere").ask).toBe("{{lunchKnown}} Who carries lunch from home, and who eats out?");
     expect(first("cook").ask).toBe("Which meals does {{cookName}} make, and when does she come?");
     expect(first("cookTime").ask).toBe("Is {{cookName}} short of time, so only a few dishes?");
-    expect(ask("otherDays", "household.help has cook").ask).toBe("On her days off, who cooks, and is any meal eaten out or ordered in?");
-    expect(setup.filter((q) => q.id === "otherDays").at(-1)!.ask).toBe("Who cooks at home, and is any meal eaten out or ordered in, on which days?");
+    expect(ask("otherDays", "household.help has cook").ask).toBe("On her days off, who cooks? And do you ever eat out or order in? On set days, or now and then?");
+    expect(setup.filter((q) => q.id === "otherDays").at(-1)!.ask).toBe("Who cooks at home? And do you ever eat out or order in? On set days, or now and then?");
     expect(first("childSame").ask).toBe("For {{children}}: the family's food, or something else at some meals? And a box for school?");
     // Owner, exp.5: what they generally eat first, the last few days as examples.
     for (const [id, meal] of [["familyBreakfast", "breakfast"], ["familyLunch", "lunch"]])
       expect(first(id).ask).toBe(`What do you generally eat for ${meal}? Recall what you had in the last few days too.`);
     // Dinner's one question carries ordering in and special days.
-    expect(first("familyDinner").ask).toBe("What do you generally eat for dinner, and any day you order in or have something special? Recall what you had in the last few days too.");
+    expect(first("familyDinner").ask).toBe("What do you generally eat for dinner, and any day you have something special? Recall what you had in the last few days too.");
     // Round one's "who takes care of the cooking": never who orders the groceries (A1).
     expect(first("roles").ask).toBe("Who takes care of the cooking, deciding what's made each day?");
     for (const q of setup) expect(`${q.ask} ${q.reask ?? ""}`, q.id).not.toMatch(/orders the groceries|buys the groceries/);

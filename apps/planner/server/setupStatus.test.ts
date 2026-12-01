@@ -62,7 +62,7 @@ describe("status from the planner's own questions", () => {
     expect(s.step).toEqual({ do: "ask", ids: ["familyLunch", ...DINNER], ask: "What do you generally eat for lunch and dinner? Recall what you had in the last few days too." });
     s = setupStatus(snap({ answered: [...COOKING, ...WHERE, ...DAYTIME] }), TODAY);
     expect(s.step).toEqual({ do: "ask", ids: DINNER });
-    expect(s.gaps[0].ask).toBe("What do you generally eat for dinner, and any day you order in or have something special? Recall what you had in the last few days too.");
+    expect(s.gaps[0].ask).toBe("What do you generally eat for dinner, and any day you have something special? Recall what you had in the last few days too.");
     expect(byTopic([{ id: "familyLunch" }, { id: "cook" }, { id: "familyDinner" }, { id: "pain" }, { id: "otherDays" }]).map((x) => x.id))
       .toEqual(["familyLunch", "familyDinner", "cook", "otherDays", "pain"]);
   });
@@ -104,7 +104,7 @@ describe("status from the planner's own questions", () => {
     expect(ids(s)).not.toContain("cook");
     expect(ids(s)).not.toContain("childSame");
     expect(s.step).toEqual({ do: "ask", ids: ["otherDays", "roles"] });
-    expect(s.missing.find((m) => m.id === "otherDays")!.ask).toBe("Who cooks at home, and is any meal eaten out or ordered in, on which days?");
+    expect(s.missing.find((m) => m.id === "otherDays")!.ask).toBe("Who cooks at home? And do you ever eat out or order in? On set days, or now and then?");
     // The one connect offer (connectLater): an app named, none connected, after the first plan's feedback; who shops is no fact.
     const named = { named: ["zepto"], connected: [], historyRead: false };
     expect(holds("groceryApps and !connected and feedback", snap({ apps: named, feedback: true }))).toBe(true);

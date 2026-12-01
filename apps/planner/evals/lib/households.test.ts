@@ -265,7 +265,7 @@ describe("interview sim: the new questions, filled as Flock fills them", () => {
     expect(ask("lunchWhere")).toBe("On weekdays you and Ankita are at the office and Agastya is at school till 2:30; Gowri Shankar has lunch at home. Who carries lunch from home, and who eats out?");
     expect(ask("cook")).toBe("Which meals does Lakshmi make, and when does she come?");
     expect(ask("cookTime")).toBe("Is Lakshmi short of time, so only a few dishes?");
-    expect(ask("otherDays")).toBe("On her days off, who cooks, and is any meal eaten out or ordered in?");
+    expect(ask("otherDays")).toBe("On her days off, who cooks? And do you ever eat out or order in? On set days, or now and then?");
     expect(ask("childSame")).toBe("For Agastya: the family's food, or something else at some meals? And a box for school?");
     expect(ask("childMeals")).toBe("What's on the plate for Agastya at those meals, and what goes in the box?");
     expect(qs.map((q) => q.id)).toEqual(["pain", "apps", "mainApp", "lunchWhere", "cook", "cookTime", "otherDays", "childSame", "familyBreakfast", "familyLunch", "familyDinner", "childMeals", "differently", "special", "subscriptions"]);
@@ -273,7 +273,7 @@ describe("interview sim: the new questions, filled as Flock fills them", () => {
   test("no cook: the no-cook otherDays; two children named together; no children: no child questions", async () => {
     const h2 = await asks("h2-iyer");
     expect(h2.some((q) => q.id === "cook" || q.id === "cookTime")).toBe(false);
-    expect(h2.find((q) => q.id === "otherDays")?.ask).toBe("Who cooks at home, and is any meal eaten out or ordered in, on which days?");
+    expect(h2.find((q) => q.id === "otherDays")?.ask).toBe("Who cooks at home? And do you ever eat out or order in? On set days, or now and then?");
     expect((await asks("h6-kulkarni")).find((q) => q.id === "childSame")?.ask).toBe("For Aditi and Ishaan: the family's food, or something else at some meals? And a box for school?");
     expect((await asks("h7-menon")).some((q) => q.id === "childSame" || q.id === "childMeals")).toBe(false);
   });

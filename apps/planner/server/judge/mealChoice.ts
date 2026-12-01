@@ -15,7 +15,7 @@ import { weekdayLong } from "../dates";
 import { plannable as notAType } from "../dishType";
 import { isDropped, placeOfDish, type Week } from "../planChecks";
 import { CANDIDATE_NOTES, askedChangeFinding, emptyFinding, findingTexts, forNobodyFinding, keptMissingFinding, newPastFinding, notListedFinding, nothingFinding, ruleFindingsOf,
-  ruleWho, twiceFinding, typeFinding, FINDINGS_NOTE, type Finding } from "./findings";
+  ruleWho, twiceFinding, typeFinding, FINDINGS_NOTE_NO_ASK, type Finding } from "./findings";
 import type { PlanDay } from "../planDays";
 import type { LibraryDish, Rule, Slot } from "../slotStore";
 import { READ_MAX_TOKENS, STOP_CODES, type ModelRequest, type ModelResult } from "../model";
@@ -59,7 +59,7 @@ export const MEAL_CHOICE_SYSTEM = [
   "Who eats what is yours to say: `not_for` in your answer lists who a dish is kept off at that meal (leave it out to take the day's `not_for` as noticed); `own` lists a dish only for some people (their own dish beside the family's plate, for a visitor or someone whose rule the family's dish goes against); `family_plate` lists who has the family's plate there, their own dish of that meal left out that day.",
   "Prefer the family's own dishes. The whole answer brings at most new_allowed dishes that are not theirs, each only where it fits their plate.",
   "A meal with `keep`: those dishes stay; choose only the rest (the answer is the whole plate, the kept dishes in it). A meal with `only_for`: choose that person's plate only (dishes of the meal they eat, and their own beside them). A meal with `chosen_before`: your earlier plate there, with what code noticed about it; keep it or change it, as you judge.",
-  FINDINGS_NOTE,
+  FINDINGS_NOTE_NO_ASK,
   "With `change` (the family's change the plan is made again for), a meal with `was` had those dishes: keep them where the change does not ask for something else there and they still fit (who eats, `not_for`); never a dish in `not_again`.",
   "Answer {meals:[{id, dishes:[names exactly as listed], not_for?:[{dish, who:[names]}], own?:[{dish, who:[names]}], family_plate?:[names], why}]} with every id once; why is a few plain words.",
 ].join("\n");
