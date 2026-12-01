@@ -4,6 +4,7 @@
 // ever come from the search; the model gives each pick's id and why. A train leg has no search: the find-options job, as before.
 // Pure over its inputs (the kit and the platform are the caller's): routes.ts runs the rows.
 import type { Kit } from "@flock/app-kit";
+import { isWebUrl } from "../search/intake";
 import { readBrief } from "../search/brief";
 import { candidatesFrom, flightsQuery, hotelsQuery, type FlightsQuery, type HotelsQuery } from "../search/sdk-adapter";
 import { toIata } from "../search/iata";
@@ -65,14 +66,15 @@ export async function gatherLikes(kit: Pick<Kit, "db">, deps: LikesDeps): Promis
 }
 
 /** The row a find is for, as the code works it out (the same values the find-options job is sent). */
-export type LegFind = { kind: "leg"; row_id: string; from: string; to: string; date: string; travellers: { adults: number; children_ages: number[] }; keep_nights: number | null; currency: string; for_dates: string };
+export type LegFind = { kind: "leg"; row_id: string; from: string; to: string; date: string; travellers: { adults: number; children_ages: number[] }; keep_nights: number | null; currency: string; for_dates: string;
+  /** The two ends' airports, when the route worked them out (a stop with no airport of its own: the one that serves it). */ airports?: { from: string; to: string } };
 export type StayFind = { kind: "stay"; row_id: string; place: string; check_in: string; check_out: string; travellers: { adults: number; children_ages: number[] }; near?: string; currency: string; for_dates: string };
 
 /** The search body for the row: flights between the two places' airports on the leg's day, or hotels for the stay's nights. */
 export function queryFor(r: LegFind | StayFind): { kind: "flights"; query: FlightsQuery } | { kind: "hotels"; query: HotelsQuery } {
   const currency = r.currency as "INR";
   if (r.kind === "stay") return { kind: "hotels", query: hotelsQuery({ place: r.place, check_in: r.check_in, check_out: r.check_out, adults: r.travellers.adults, children_ages: r.travellers.children_ages, currency }) };
-  return { kind: "flights", query: flightsQuery({ from: toIata(r.from), to: toIata(r.to), date: r.date, adults: r.travellers.adults, children: r.travellers.children_ages.length, currency }) };
+  return { kind: "flights", query: flightsQuery({ from: r.airports?.from ?? toIata(r.from), to: r.airports?.to ?? toIata(r.to), date: r.date, adults: r.travellers.adults, children: r.travellers.children_ages.length, currency }) };
 }
 
 /** Said when this Flock gives the app no search (an older Flock, or one that refuses it). */
@@ -254,14 +256,14 @@ export const MISS = "miss:";
  * model call picks those that fit this family (their ages, what they like, the brief's must-dos), each with a why and when it is
  * best. Answers suggest_activities items; [] when nothing could be found or picked.
  */
-export async function thingsToDo(search: SearchCall | undefined, model: ModelLike | undefined, stop: { place: string }, likes: Likes, kids: boolean): Promise<{ name: string; place: string; why: string; best_time?: string }[]> {
+export async function thingsToDo(search: SearchCall | undefined, model: ModelLike | undefined, stop: { place: string }, likes: Likes, kids: boolean): Promise<ThingToDo[]> {
   if (!search) return [];
   let res;
   try { res = unwrap(await search("places", { query: kids ? "family things to do with kids" : "things to do", location: stop.place, max_distance_km: 30, max_results: 20 })); } catch { res = { ok: false }; }
-  const options: { name: string; address?: string; rating?: string; distance_km?: number }[] = res.ok && Array.isArray(res.data?.options) ? res.data.options.filter((o: any) => o && typeof o.name === "string" && o.name.trim()) : [];
+  const options: PlaceOption[] = res.ok && Array.isArray(res.data?.options) ? res.data.options.filter((o: any) => o && typeof o.name === "string" && o.name.trim()) : [];
   if (!options.length) return [];
   const shown = options.slice(0, 20).map((o, i) => ({ id: `p${i + 1}`, o }));
-  const fallback = () => shown.slice(0, TODO_PICKS).map(({ o }) => ({ name: o.name, place: o.address || stop.place, why: `Near ${stop.place}.` }));
+  const fallback = () => shown.slice(0, TODO_PICKS).map(({ o }) => ({ name: o.name, place: o.address || stop.place, why: `Near ${stop.place}.`, ...placeFacts(o) }));
   if (typeof model?.json !== "function") return fallback();
   let r: any;
   try {
@@ -270,17 +272,26 @@ export async function thingsToDo(search: SearchCall | undefined, model: ModelLik
   } catch { r = null; }
   const picks: { id: string; why?: string; best_time?: string }[] = r?.ok && Array.isArray(r.json?.picks) ? r.json.picks : [];
   if (!r?.ok) return fallback();
-  const out: { name: string; place: string; why: string; best_time?: string }[] = [];
+  const out: ThingToDo[] = [];
   for (const p of picks) {
     const s = shown.find((x) => x.id === p?.id);
     if (!s || out.some((x) => x.name === s.o.name)) continue;
     const why = typeof p.why === "string" ? cleanWhy(p.why, { name: s.o.name }) : "";
-    out.push({ name: s.o.name, place: s.o.address || stop.place, why: why || `Near ${stop.place}.`, ...(TIMES.includes(String(p.best_time)) && { best_time: String(p.best_time) }) });
+    out.push({ name: s.o.name, place: s.o.address || stop.place, why: why || `Near ${stop.place}.`, ...(TIMES.includes(String(p.best_time)) && { best_time: String(p.best_time) }), ...placeFacts(s.o) });
     if (out.length >= TODO_PICKS) break;
   }
   return out;
 }
 const TODO_PICKS = 6;
+type PlaceOption = { name: string; address?: string; rating?: string; distance_km?: number; url?: unknown; lat?: unknown; lng?: unknown };
+/** A picked place, with the search's own page link and point for it (the photo's first source, photo-find.ts). */
+export type ThingToDo = { name: string; place: string; why: string; best_time?: string; page?: string; lat?: number; lng?: number };
+/** The place's own page and point, taken from the search's option (the pick is matched back to it by id): never from the model's
+ *  answer, so a link cannot be invented. An https link only; a point only when both numbers are on the map. */
+const placeFacts = (o: PlaceOption): Pick<ThingToDo, "page" | "lat" | "lng"> => {
+  const at = typeof o.lat === "number" && typeof o.lng === "number" && Math.abs(o.lat) <= 90 && Math.abs(o.lng) <= 180;
+  return { ...(isWebUrl(o.url) && { page: o.url }), ...(at && { lat: o.lat as number, lng: o.lng as number }) };
+};
 const TIMES = ["morning", "afternoon", "evening", "sunset", "any"];
 const TODO_SYSTEM = [
   "You pick things to do near one stop of a family's trip, from places a search found.",

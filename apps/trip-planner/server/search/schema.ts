@@ -56,6 +56,10 @@ export const candidates = sqliteTable("candidates", {
   offers: text("offers"),                               // JSON Offer[]
   photos: text("photos"),                               // JSON string[] of https links (≤12); older rows may hold {url, room} objects
   recent_reviews: text("recent_reviews"),               // JSON {text, date}[]
+  room: text("room"),                                   // the room the listing page offers (stay-details job), e.g. "Deluxe cottage, 1 king bed"
+  highlights: text("highlights"),                       // JSON string[]: what the listing page lists (pool, breakfast, kid-friendly…)
+  location: text("location"),                           // where the listing page says it is (area or address), for the Compare stays map
+  loc_approx: integer("loc_approx", { mode: "boolean" }), // true: lat/lng found from `location` by the app's geocoder (the area, not the door)
   trip: text("trip"),                                   // JSON flight/train detail
   cancellation: text("cancellation"),
   state: text("state").notNull().default("new"),        // new | dropped | finalist | shown | shortlisted | rejected
@@ -83,7 +87,10 @@ export const activities = sqliteTable("activities", {
   lng: real("lng"),
   why: text("why"),
   photo: text("photo"),                                 // a photo link (https), loaded by the page through /api/photo
-  photo_by: text("photo_by"),                           // "lookup" when the app's Wikipedia lookup set the photo; null: the agent's (never re-judged)
+  photo_by: text("photo_by"),                           // "lookup": the app's Wikipedia lookup set the photo; "page": taken from the place's own page; null: the agent's (never re-judged)
+  // The place search's own facts (0.10.0). Both nullable, so the schema push adds them to existing copies.
+  page: text("page"),                                   // the place's own page (https), as the place search gave it; its preview picture is the photo (page-photo.ts)
+  pin_by: text("pin_by"),                               // "search": lat/lng are the place search's own point for this place; null: geocoded from its place or name
   source: text("source"),                               // family | agent
   status: text("status").notNull().default("suggested"), // suggested | approved | kept | rejected
   // Where it sits in the days. All nullable, so the schema push adds them to existing copies.

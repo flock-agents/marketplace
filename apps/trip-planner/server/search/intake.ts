@@ -23,6 +23,19 @@ export const isWebUrl = (u: unknown): u is string => {
   try { return new URL(u).protocol === "https:"; } catch { return false; }
 };
 
+/**
+ * False for a photo address that will not load as written. Booking.com's photo server (bstatic.com/xdata/images/…) answers
+ * only an address carrying the signature the page gave it (`k=`), and the signature is for that size: an address with the
+ * size changed and the query dropped is refused (live 2026-11-30: 40 of 60 Wayanad photos were saved that way).
+ */
+export function loadsAsGiven(url: string): boolean {
+  try {
+    const u = new URL(url);
+    const booking = /(^|\.)bstatic\.com$/i.test(u.hostname) && u.pathname.startsWith("/xdata/images/");
+    return !booking || !!u.searchParams.get("k");
+  } catch { return false; }
+}
+
 /** At most this many photos are kept per candidate. */
 export const PHOTOS_MAX = 12;
 

@@ -81,19 +81,19 @@ describe("the manifest", () => {
     expect(op).toContain("travellers");
     expect(op).toContain("Always pass travellers when you know them.");
   });
-  it("has the three tabs Route, Places & days and Bookings (the map sits beside the route), and no old page", () => {
-    expect(app.pages).toEqual(["route", "days", "bookings"]);
-    expect(app.labels).toMatchObject({ "nav.route": "Route", "nav.days": "Places & days", "nav.bookings": "Bookings" });
+  it("has the tabs Route, Compare stays, Places & days and Bookings (the map sits beside the route), and no old page", () => {
+    expect(app.pages).toEqual(["route", "stays", "days", "bookings"]);
+    expect(app.labels).toMatchObject({ "nav.route": "Route", "nav.stays": "Stays", "nav.days": "Places & days", "nav.bookings": "Bookings" });
     expect(Object.keys(app.labels).filter((k) => /itinerary|map|shortlist/.test(k))).toEqual([]);
   });
   // The Flock that has the per-trip copy and the group setup (new_copy, the setup in the group the Yes came from).
   const MIN_FLOCK = "0.25.0-beta.10";
-  it(`is one version everywhere: 0.9.4, needing Flock ${MIN_FLOCK}`, () => {
+  it(`is one version everywhere: 0.10.7, needing Flock ${MIN_FLOCK}`, () => {
     // The assembled copy the server tests run in holds only flock.app.json; in the package the other three are checked too.
     for (const f of ["flock.app.json", "flock.marketplace.json", "catalog.json", "CHANGELOG.md"]) {
       if (!existsSync(join(root, f))) { expect(f).not.toBe("flock.app.json"); continue; }
-      if (f === "CHANGELOG.md") { expect(readFileSync(join(root, f), "utf8")).toMatch(/^# Changelog\n\n## 0\.9\.4\n/); continue; }
-      expect([f, json(f).version, json(f).minFlockVersion ?? "0.25.0"]).toEqual([f, "0.9.4", MIN_FLOCK]);
+      if (f === "CHANGELOG.md") { expect(readFileSync(join(root, f), "utf8")).toMatch(/^# Changelog\n\n## 0\.10\.7\n/); continue; }
+      expect([f, json(f).version, json(f).minFlockVersion ?? "0.25.0"]).toEqual([f, "0.10.7", MIN_FLOCK]);
     }
   });
 });
