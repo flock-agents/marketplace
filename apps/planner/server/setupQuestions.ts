@@ -16,6 +16,9 @@ export const AFTER_PLAN = new Set(["apps", "mainApp", "connectLater", "orderFind
  *  then every meal together with each box (owner, exp.5: what they generally eat first, the last few days as examples). Then the confirms, with "anything special?" asked among them once (where
  *  differently and ownDish are asked now). Nothing said or saved is read back: the first plan is what the family checks. */
 export const ROUNDS: { name: string; ids: string[] }[] = [
+  // Who does the cooking, on its own first (owner, 30 Nov: the sign-up page no longer asks about help at home); a home whose
+  // facts already name a cook skips it.
+  { name: "who cooks", ids: ["whoCooks"] },
   { name: "cooking", ids: ["cook", "otherDays", "roles"] },
   { name: "where", ids: ["lunchWhere", "childSame"] },
   { name: "meals", ids: ["familyBreakfast", "familyLunch", "familyDinner", "childMeals"] },

@@ -178,6 +178,19 @@
   "setupApply": "apply_setup",
   "setup": [
     {
+      "id": "whoCooks",
+      "fixed": true,
+      "when": "!household.help has cook",
+      "ask": "Who does the cooking at home: you, someone in the family, or a cook?",
+      "reask": "Who cooks at home: you, someone in the family, or a cook?",
+      "fills": [
+        "whoCooks:text"
+      ],
+      "help": "whoCooks: who does the cooking at home, in their words: they themselves, someone in the family (who), or a paid cook (her name when said). A paid cook is the household's cook; someone in the family who cooks is the one who takes care of the cooking.",
+      "required": "first_plan",
+      "core": "who does the cooking: the speaker, someone in the family, or a paid cook"
+    },
+    {
       "id": "pain",
       "fixed": true,
       "ask": "What's the hardest part of meals for you? Or something else.",
@@ -293,7 +306,7 @@
     {
       "id": "otherDays",
       "fixed": true,
-      "when": "household.people",
+      "when": "household.people and !whoCooks",
       "ask": "Who cooks at home? And do you ever eat out or order in? On set days, or now and then?",
       "recall": "You said: {{heard}}. Anything else about eating out or ordering in?",
       "reask": "Who does the cooking? And do you ever eat out or order in, on set days or now and then?",
@@ -307,7 +320,7 @@
     {
       "id": "roles",
       "fixed": true,
-      "when": "household.several",
+      "when": "household.several and !whoCooks",
       "ask": "Who takes care of the cooking, deciding what's made each day?",
       "reask": "Who decides what's cooked each day?",
       "fills": [

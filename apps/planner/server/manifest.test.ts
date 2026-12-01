@@ -177,7 +177,8 @@ describe("the agent's interface", () => {
     }
     // Owner rules that stay: connectors first, past-week meals in detail, never brands or pack sizes, the final plan last.
     const ids = setup.map((q) => q.id);
-    expect(ids.slice(0, 3)).toEqual(["pain", "apps", "mainApp"]);
+    // 30 Nov (owner): who does the cooking is asked first, before the hardest part of meals.
+    expect(ids.slice(0, 4)).toEqual(["whoCooks", "pain", "apps", "mainApp"]);
     for (const id of ["familyBreakfast", "familyLunch", "familyDinner", "childMeals"]) expect(setup.find((q) => q.id === id)!.multi, id).toBe(true);
     for (const q of setup) expect(q.ask ?? "", q.id).not.toMatch(/\b(brand|pack size)/i);
     const final = setup[setup.length - 1];
@@ -212,7 +213,7 @@ describe("the agent's interface", () => {
   const askedIds = (): string[] => [...new Set(setup.map((q) => q.id))];
   const first = (id: string) => setup.find((q) => q.id === id)!;
   it("the meal questions are the contract's, in its order", () => {
-    expect(askedIds()).toEqual(["pain", "apps", "mainApp", "lunchWhere", "cook", "cookTime", "otherDays", "roles", "childSame", "familyBreakfast", "familyLunch", "familyDinner",
+    expect(askedIds()).toEqual(["whoCooks", "pain", "apps", "mainApp", "lunchWhere", "cook", "cookTime", "otherDays", "roles", "childSame", "familyBreakfast", "familyLunch", "familyDinner",
       "childMeals", "differently", "ownDish", "special", "subscriptions", "connectLater", "orderFindings", "final"]);
     for (const gone of ["people", "cookingDays", "kidsBreakfast", "kidsLunch", "kidsDinner", "adultsBreakfast", "adultsLunch", "adultsDinner", "diet", "elders", "rules", "orderIn"])
       expect(askedIds(), gone).not.toContain(gone);
@@ -278,7 +279,7 @@ describe("the agent's interface", () => {
 
   it("otherDays gates only on facts that something fills: two variants, the cook's presence", () => {
     const days = setup.filter((q) => q.id === "otherDays");
-    expect(days.map((q) => q.when)).toEqual(["household.help has cook", "household.people"]);
+    expect(days.map((q) => q.when)).toEqual(["household.help has cook", "household.people and !whoCooks"]);
     for (const q of setup) expect(q.when ?? "", `${q.id} gates on cook.days, which nothing fills`).not.toMatch(/cook\.(days|visits|name)/);
     expect(setup.some((q) => (q.fills ?? []).some((f) => f.startsWith("cook.")))).toBe(false);
   });
@@ -304,10 +305,12 @@ describe("the agent's interface", () => {
     const namesCook = /\{\{cookName\}\}|\bcook\b|\b(she|her)\b/i;
     for (const q of setup) {
       if (!namesCook.test([q.ask, q.recall, q.reask, q.fallback].filter(Boolean).join(" "))) continue;
+      // Who does the cooking asks whether there is a cook: only when the facts name none.
+      if (q.id === "whoCooks") { expect(q.when).toBe("!household.help has cook"); continue; }
       expect(q.when ?? "", `${q.id} names the cook`).toMatch(/(^|\band\s+)household\.help has cook\b/);
     }
     // The variant that does not name the cook is the one for a home with no help.
-    expect(setup.filter((q) => q.id === "otherDays").at(-1)!.when).toBe("household.people");
+    expect(setup.filter((q) => q.id === "otherDays").at(-1)!.when).toBe("household.people and !whoCooks");
   });
 
   it("a recall carries what was heard and nothing else; {{children}} only where there are children", () => {
