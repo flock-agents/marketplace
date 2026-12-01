@@ -16,7 +16,7 @@ describe("replay-v5", () => {
     const fake = fakeModel({
       read: [{ answered: QUESTIONS.map((q) => q.id), touches: [], saved: ["noted"] }],
       plan: [plan], revise: [plan],
-      score: [{ meals: [], sessions: [], variety: { score: 8, ok: true, why: "", meals: [] }, requirements: [] }],
+      score: [{ meals: [], sessions: [], variety: { score: 8, ok: true, why: "", meals: [] }, needs: [] }],
       reply: [{ message: "Here's a start.", question: "" }],
     });
     const rows: CallRow[] = [];

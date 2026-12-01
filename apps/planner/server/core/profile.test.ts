@@ -13,42 +13,43 @@ const said = (quote: string, by = "Shiva") => ({ quote, by });
 /** Shiva's family (shiva-exp25): what a good read of the whole setup chat returns. */
 const SHIVA_READ = {
   tree: { upsert: [
-    { id: "household", kind: "household", name: "Household", about: ["all vegetarian, no eggs at home", "nobody eats mushrooms", "onion and garlic fine"], said: [said("we're all veg, no eggs at home and nobody eats mushrooms")] },
-    { id: "shiva", kind: "person", name: "Shiva", about: [], presence: { usuallyHome: true }, said: [] },
-    { id: "ankita", kind: "person", name: "Ankita", about: [], presence: { usuallyHome: true }, said: [] },
-    { id: "appa", kind: "person", name: "Appa", about: ["diabetic: less rice, no sugar, less salt, millets are good", "at night just two phulkas, no rice", "fasts Thursdays till evening, then something light for dinner"],
-      presence: { usuallyHome: true }, said: [said("appa is diabetic like i said so less rice for him, no sugar, less salt, millets are good")] },
-    { id: "agastya", kind: "person", name: "Agastya", about: ["6 years old", "less spicy food", "school is nut free: nothing with nuts in his tiffin"], presence: { usuallyHome: true },
-      said: [said("agastya's school is nut free so nothing with nuts in his tiffin, and keep his food less spicy")] },
+    { id: "household", kind: "household", name: "Household", said: [said("we're all veg, no eggs at home and nobody eats mushrooms")] },
+    { id: "shiva", kind: "person", name: "Shiva", presence: { usuallyHome: true }, said: [] },
+    { id: "ankita", kind: "person", name: "Ankita", presence: { usuallyHome: true }, said: [] },
+    { id: "appa", kind: "person", name: "Appa", presence: { usuallyHome: true }, said: [said("appa is diabetic like i said so less rice for him, no sugar, less salt, millets are good")] },
+    { id: "agastya", kind: "person", name: "Agastya", about: ["6 years old"], presence: { usuallyHome: true }, said: [said("agastya's school is nut free so nothing with nuts in his tiffin, and keep his food less spicy")] },
   ] },
   routine: {
     meals: [{ name: "Breakfast", usual: "idli, dosa, sometimes poha or upma, sandwich some days; parathas on weekends" },
       { name: "Lunch", usual: "rice, sambar, sabzi, curd; rajma chawal about twice a week; Saturday bisi bele bath" },
       { name: "Dinner", usual: "chapati with dal or a sabzi: palak dal, bhindi, aloo gobi; chole once a week" }],
-    where: [{ who: "shiva", meal: "Lunch", days: "weekdays", where: "packed" }, { who: "ankita", meal: "Lunch", days: "weekdays", where: "packed" },
-      { who: "agastya", meal: "Lunch", days: "Mon to Fri, school days", where: "packed" }, { who: "appa", meal: "Lunch", days: "every day", where: "home" }],
+    where: [{ who: "shiva", meal: "Lunch", weekdays: ["Mon", "Tue", "Wed", "Thu", "Fri"], where: "packed" }, { who: "ankita", meal: "Lunch", weekdays: ["Mon", "Tue", "Wed", "Thu", "Fri"], where: "packed" },
+      { who: "agastya", meal: "Lunch", weekdays: ["Mon", "Tue", "Wed", "Thu", "Fri"], where: "packed" }, { who: "appa", meal: "Lunch", weekdays: [], where: "home" }],
     cooks: [{ cook: "Lakshmi", days: "Mon to Sat", at: "07:30", meals: ["Breakfast", "Lunch"], time: "about an hour in the morning" },
       { cook: "Lakshmi", days: "Mon to Sat", at: "18:00", meals: ["Dinner"] }, { cook: "Ankita", days: "Sunday", meals: ["Breakfast", "Dinner"], time: "something quick" }],
     words: ["Sunday lunch: eat out", "Saturday dinner: order in from Swiggy"],
   },
-  requirements: { upsert: [
-    { text: "no eggs at home", who: [], meals: [], hard: true, said: said("no eggs at home") },
-    { text: "no mushrooms", who: [], meals: [], hard: true, said: said("nobody eats mushrooms") },
-    { text: "two phulkas and no rice at dinner", who: ["appa"], meals: ["Dinner"], hard: true, said: said("at night just two phulkas no rice") },
-    { text: "fasts till evening on Thursdays, then a light dinner", who: ["appa"], meals: ["Breakfast", "Lunch"], days: "Thursdays", hard: true, said: said("he fasts on thursdays till evening, then something light for dinner") },
-    { text: "nothing with nuts in his school tiffin", who: ["agastya"], meals: ["Lunch"], days: "school days", hard: true, said: said("agastya's school is nut free so nothing with nuts in his tiffin") },
-    { text: "rajma chawal about twice a week", who: [], meals: ["Lunch"], hard: false, said: said("rajma chawal maybe twice a week") },
+  needs: { upsert: [
+    { node: "household", text: "vegetarian, no eggs at home", meals: [], hard: true, said: said("no eggs at home") },
+    { node: "household", text: "no mushrooms", meals: [], hard: true, said: said("nobody eats mushrooms") },
+    { node: "appa", text: "diabetic: less rice, no sugar, less salt, millets are good", meals: [], hard: true, said: said("appa is diabetic like i said so less rice for him, no sugar, less salt, millets are good") },
+    { node: "appa", text: "two phulkas and no rice at dinner", meals: ["Dinner"], hard: true, said: said("at night just two phulkas no rice") },
+    { node: "appa", text: "fasts till evening on Thursdays, then a light dinner", meals: ["Breakfast", "Lunch"], days: "Thursdays", hard: true, said: said("he fasts on thursdays till evening, then something light for dinner") },
+    { node: "agastya", text: "nothing with nuts in his school tiffin", meals: ["Lunch"], days: "school days", hard: true, said: said("agastya's school is nut free so nothing with nuts in his tiffin") },
+    { node: "agastya", text: "less spicy food", meals: [], hard: false, said: said("keep his food less spicy") },
+    { node: "household", text: "rajma chawal about twice a week", meals: ["Lunch"], hard: false, said: said("rajma chawal maybe twice a week") },
   ] },
   touches: [], answered: ["cook", "otherDays", "lunchWhere", "familyBreakfast", "familyLunch", "familyDinner", "special"], saved: ["Vegetarian home, no eggs."],
 };
 
 /** The owner's family (owner-exp25): a read of the first feedback, with the parents' stay as the model resolved "next Friday". */
 const OWNER_FEEDBACK_READ = {
-  tree: { upsert: [{ kind: "group", name: "Parents", about: ["don't eat eggs", "vegetarian"], presence: { usuallyHome: false, stays: [{ from: "2026-12-11", to: "2026-12-20", meals: [] }] },
+  tree: { upsert: [{ id: "parents", kind: "group", name: "Parents", presence: { usuallyHome: false, stays: [{ from: "2026-12-11", to: "2026-12-20", meals: [] }] },
     said: [said("my parents are coming next friday for 10 days, they dont eat eggs", "Yogesh")] }] },
-  requirements: { upsert: [
-    { text: "no egg dishes while the parents stay", who: [], meals: [], from: "2026-12-11", to: "2026-12-20", hard: true, said: said("no egg stuff while theyre here", "Yogesh") },
-    { text: "lunch is roti and one sabzi, no dal", who: [], meals: ["Lunch"], hard: false, said: said("just roti and one sabzi for lunch, dal at night is fine", "Yogesh") },
+  needs: { upsert: [
+    { node: "parents", text: "vegetarian, no eggs", meals: [], hard: true, said: said("they dont eat eggs", "Yogesh") },
+    { node: "parents", text: "no egg dishes for anyone while they are here", everyone: true, meals: [], from: "2026-12-11", to: "2026-12-20", hard: true, said: said("no egg stuff while theyre here", "Yogesh") },
+    { node: "household", text: "lunch is roti and one sabzi, no dal", meals: ["Lunch"], hard: false, said: said("just roti and one sabzi for lunch, dal at night is fine", "Yogesh") },
   ] },
   touches: [], answered: [], saved: ["Parents visit 11 to 20 Dec; no eggs then."],
 };
@@ -81,13 +82,13 @@ describe("M1: the profile from a real setup chat", () => {
     expect(model.calls[0].user).toContain("Shiva: ya so we're all veg");
     const h = k.planner.week.households.load().household;
     const appa = h.tree.find((n) => n.id === "appa")!;
-    expect(appa.about.join(" ")).toContain("diabetic");
-    expect(h.tree.find((n) => n.id === "agastya")!.about.join(" ")).toContain("nut free");
-    const fast = h.requirements.find((x) => x.text.startsWith("fasts"))!;
-    expect(fast).toMatchObject({ who: ["appa"], meals: ["Breakfast", "Lunch"], days: "Thursdays", hard: true });
-    const box = h.requirements.find((x) => x.text.includes("nuts"))!;
-    expect(box).toMatchObject({ who: ["agastya"], days: "school days", hard: true });
-    expect(h.routine.where.find((w) => w.who === "agastya")).toMatchObject({ where: "packed", days: "Mon to Fri, school days" });
+    expect(appa.needs.map((x) => x.text).join(" ")).toContain("diabetic");
+    const fast = appa.needs.find((x) => x.text.startsWith("fasts"))!;
+    expect(fast).toMatchObject({ meals: ["Breakfast", "Lunch"], days: "Thursdays", hard: true });
+    const box = h.tree.find((n) => n.id === "agastya")!.needs.find((x) => x.text.includes("nuts"))!;
+    expect(box).toMatchObject({ days: "school days", hard: true });
+    expect(h.tree.find((n) => n.id === "agastya")!.about).toEqual(["6 years old"]);
+    expect(h.routine.where.find((w) => w.who === "agastya")).toMatchObject({ where: "packed", weekdays: ["Mon", "Tue", "Wed", "Thu", "Fri"] });
     // The family's quote and who said it are kept, with the day it was said.
     expect(fast.said).toMatchObject({ quote: "he fasts on thursdays till evening, then something light for dinner", by: "Shiva", on: "2026-12-01" });
     expect(k.rows("slot_days")).toHaveLength(0);
@@ -117,11 +118,11 @@ describe("M1: the profile from a real setup chat", () => {
     const h = k.planner.week.households.load().household;
     const parents = h.tree.find((n) => n.name === "Parents")!;
     expect(parents.presence).toMatchObject({ usuallyHome: false, stays: [{ from: "2026-12-11", to: "2026-12-20" }] });
-    expect(parents.about).toContain("don't eat eggs");
+    expect(parents.needs.map((x) => x.text)).toContain("vegetarian, no eggs");
     // The household itself is not made egg-free: the rule is scoped to the stay's dates.
-    const eggs = h.requirements.find((x) => x.text.includes("egg"))!;
+    const eggs = parents.needs.find((x) => x.everyone)!;
     expect(eggs).toMatchObject({ from: "2026-12-11", to: "2026-12-20", hard: true });
-    expect(h.tree.find((n) => n.id === "household")!.about.join(" ")).not.toContain("egg");
+    expect(h.tree.find((n) => n.id === "household")!.needs.map((x) => x.text).join(" ")).not.toContain("egg");
   });
 
   it("a question when unsure is kept beside what was saved, and asked in the confirms before the first plan", async () => {
@@ -129,7 +130,7 @@ describe("M1: the profile from a real setup chat", () => {
     const household = async () => ({ "household.people": [{ name: "Shiva" }, { name: "Agastya", age: 6 }] });
     const k = await boot({ model, now: NOW, household });
     await k.op("update", { chat: [{ id: "x", who: "Shiva", text: "all the setup answers" }] });
-    expect(k.planner.week.households.load().household.requirements.length).toBe(6);
+    expect(k.planner.week.households.load().household.tree.flatMap((n) => n.needs)).toHaveLength(8);
     const s = await k.op("status", {});
     expect(s.focus).toContain("Which days does Agastya have school?");
   });

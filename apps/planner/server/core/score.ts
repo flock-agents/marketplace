@@ -1,37 +1,43 @@
-// Step 3, Score: one call judges the plan on the four criteria: each plate, each cooking session's effort against the cook's
-// time, variety across the range, and every requirement. The answer is the model's; code only weighs it (the household's
-// weights) to compare rounds, and lists the meals the model says fail.
+// Step 3, Score: one call judges the plan on the four criteria: each person's plate at each meal against their own needs, each
+// cooking session's effort against the cook's time, variety across the range, and every need on the tree. Code lists who eats each
+// meal (presence.ts) and each one's plate and needs; the judgement is the model's. Code only weighs it (the household's weights)
+// to compare rounds, and lists the meals the model says fail.
 import type { Ask, Asked } from "./ask";
-import { householdText, mealsText } from "./context";
-import { mealKey, type Household, type PlannedMeal, type Weights } from "./types";
+import { householdText, mealsText, nameOf } from "./context";
+import { needsFor, platesFor, presentAt } from "./presence";
+import { allNeeds, mealKey, type Household, type PlannedMeal, type Weights } from "./types";
 
 export type PlateScore = { who: string; score: number; ok: boolean; why: string };
 export type MealScore = { date: string; meal: string; plates: PlateScore[] };
 export type Finding = { score: number; ok: boolean; why: string; meals: string[] };
-export type RequirementScore = { id: string; met: boolean; why: string; meals: string[] };
-export type Scores = { meals: MealScore[]; sessions: Finding[]; variety: Finding; requirements: RequirementScore[] };
+export type NeedScore = { id: string; met: boolean; why: string; meals: string[] };
+export type Scores = { meals: MealScore[]; sessions: Finding[]; variety: Finding; needs: NeedScore[] };
 
 export const SCORE_SYSTEM = `You check an Indian family's planned meals, honestly, as someone who cooks for this family would see them. Judge
 four things and return JSON. Judge only from the household and the plan given (the family's own words first); never assume more.
 
-1. meals: for each meal listed under "Plates to score", every plate on it (each group or person eating it). Is it a complete meal
-   for them as this family eats it (their own words about the meal define complete: a roti and sabzi lunch can be complete without
-   dal; someone skipping roti for health still has a full plate)? Do its dishes go well together on one plate (dishes nobody
-   would serve together are not compatible, unless the family eats them so)? Does it keep that person's or group's needs and every
-   hard requirement that holds for them that day (diet, allergy, health, a fast, a box that must travel well)? Is every dish one
-   specific dish someone can cook from its name? A category of food ("Dal": which dal?, "Sabzi", "Usual sabji", "Curry", "Rice
-   dish", "Salad") fails the plate; why names it and asks for a specific dish ("Moong dal", "Bhindi sabzi"). During a fast the plate is what the fast allows; accompaniments alone are no plate.
-   score 0 to 10 (10: complete, goes together, keeps their needs; 0: not a meal for them), ok false when it fails, why.
-2. sessions: each cooking session (a cook's visit, or whoever cooks a meal: the meals made in one go). Judge its dishes together,
-   with what can cook at the same time and shared work counted once (one dough for roti and paratha, one pot of rice), against the
-   time the family said that cook has. score 0 to 10 (10: fits easily; 0: cannot be done), ok, why naming what makes it too much,
-   and meals: the meals it covers.
+1. meals: for each meal under "Plates to score", the plate of every person eating it (listed with their plate and the needs that
+   hold for them there). Judge each person on their own: is it a complete meal for them as this family eats it (their own words
+   about the meal define complete: a roti and sabzi lunch can be complete without dal; someone skipping roti for health still has a
+   full plate)? Do its dishes go well together on one plate (dishes nobody would serve together are not compatible, unless the family
+   eats them so)? Does it keep that person's needs, and every hard need that holds for them that day (diet, allergy, health, a fast,
+   a box that must travel well)? A dish that suits someone else, who is not at this meal, but goes against this person's needs
+   (a ghee-rich paratha for an adult on low oil and high protein) scores low for them. Is every dish one specific dish someone can
+   cook from its name? A category of food ("Dal": which dal?, "Sabzi", "Usual sabji", "Curry", "Rice dish", "Salad") fails the
+   plate; why names it and asks for a specific dish ("Moong dal", "Bhindi sabzi"). During a fast the plate is what the fast
+   allows; accompaniments alone are no plate. who: the person's id as listed. score 0 to 10 (10: complete, goes together, keeps
+   their needs; 0: not a meal for them), ok false when it fails, why.
+2. sessions: each cooking session (a cook's visit, or whoever cooks a meal: the meals made in one go). Judge its effort by what its
+   dishes share, not by counting them: variations from the same dough, batter, pan or pot in the same session add little (missi
+   roti or a paratha from the roti dough, a ghee roast dosa from the same batter, a less spicy portion set aside before the
+   tempering); a dish with its own separate preparation adds more. Judge it against the time the family said that cook has.
+   score 0 to 10 (10: fits easily; 0: cannot be done), ok, why naming what makes it too much, and meals: the meals it covers.
 3. variety: the whole plan with the recent meals. What the family said must come back comes as often as they said: never a fault,
    and a required repeat that comes less often than said is a problem. Everything else varies: no dish or main vegetable again
    too soon, never at two meals of one day, no main food twice in a day, no dish they swapped out coming back. score 0 to 10, ok,
    why, and meals: the meals best changed.
-4. requirements: every requirement given, met or not by the plan as a whole, why, and meals: where it is broken (for one not met,
-   the meals best changed to meet it).
+4. needs: every need on the checklist (each with its id and whose it is), met or not by the plan as a whole, why, and meals: where
+   it is broken (for one not met, the meals best changed to meet it).
 
 Meals are written as "YYYY-MM-DD Meal". "why" is for the planner: say exactly what is wrong and what would fix it. Notes marked as
 automatic observations come from code: they are not rules and may be wrong; use them only if they hold.`;
@@ -46,20 +52,36 @@ export const SCORE_SCHEMA = {
         required: ["who", "score", "ok", "why"] } } }, required: ["date", "meal", "plates"] } },
     sessions: { type: "array", items: FINDING },
     variety: FINDING,
-    requirements: { type: "array", items: { type: "object", properties: { id: { type: "string" }, met: { type: "boolean" }, why: { type: "string" }, meals: KEYS },
+    needs: { type: "array", items: { type: "object", properties: { id: { type: "string" }, met: { type: "boolean" }, why: { type: "string" }, meals: KEYS },
       required: ["id", "met", "why", "meals"] } },
   },
-  required: ["meals", "sessions", "variety", "requirements"],
+  required: ["meals", "sessions", "variety", "needs"],
 };
 
 export type ScoreInput = { household: Household; plan: PlannedMeal[]; history: PlannedMeal[]; toScore: PlannedMeal[]; observations: string[] };
+
+/** A need as the scorer reads it: its id, whose, its words and scope. */
+const needLine = (h: Household, x: ReturnType<typeof allNeeds>[number]): string =>
+  `${x.id} (${nameOf(h.tree, x.node)}${x.everyone ? ", for everyone while they are here" : ""}): ${x.text}${x.meals.length ? ` [meals: ${x.meals.join(", ")}]` : ""}${x.days ? ` [days: ${x.days}]` : ""}${x.from ? ` [from ${x.from} to ${x.to ?? x.from}]` : ""}${x.hard ? " [hard]" : ""}`;
+export const needsText = (h: Household): string => allNeeds(h).map((x) => `- ${needLine(h, x)}`).join("\n") || "(none)";
+
+/** A meal's plates to score, one per person eating it, each with the needs that hold for them there. */
+export function platesText(h: Household, m: PlannedMeal): string {
+  const present = presentAt(h.tree, h.routine.where, m.date, m.meal);
+  const plates = platesFor(m, present, h.tree);
+  return [`${mealKey(m)}:`, ...plates.map((p) => {
+    const needs = needsFor(h.tree, p.who, present, m.date, m.meal).map((x) => x.text);
+    return `  - ${p.who} (${nameOf(h.tree, p.who)}${p.packed ? ", packed" : ""}): ${p.dishes.join(", ") || "(nothing)"}${p.note ? ` [${p.note}]` : ""} | needs: ${needs.join("; ") || "none said"}`;
+  })].join("\n");
+}
 
 export function scorePrompt(i: ScoreInput): { system: string; user: string; schema: object } {
   const user = [
     "Household:", householdText(i.household), "",
     "The plan:", mealsText(i.plan), "",
     "Recent meals (history):", mealsText(i.history), "",
-    "Plates to score:", i.toScore.length ? i.toScore.map(mealKey).join("\n") : "(none: their scores are known)", "",
+    "Plates to score:", i.toScore.length ? i.toScore.map((m) => platesText(i.household, m)).join("\n") : "(none: their scores are known)", "",
+    "Needs checklist:", needsText(i.household), "",
     ...(i.observations.length ? ["Automatic observations (from code, not rules, may be wrong):", ...i.observations.map((o) => `- ${o}`), ""] : []),
   ].join("\n");
   return { system: SCORE_SYSTEM, user, schema: SCORE_SCHEMA };
@@ -79,7 +101,7 @@ export async function scoreStep(ask: Ask, i: ScoreInput): Promise<Asked<Scores>>
       plates: (Array.isArray(m?.plates) ? m.plates : []).map((p) => ({ who: str(p?.who), score: num(p?.score), ok: p?.ok === true, why: str(p?.why) })) })),
     sessions: (Array.isArray(j.sessions) ? j.sessions : []).map(finding),
     variety: finding(j.variety),
-    requirements: (Array.isArray(j.requirements) ? j.requirements : []).map((x) => ({ id: str(x?.id), met: x?.met === true, why: str(x?.why), meals: keys(x?.meals) })),
+    needs: (Array.isArray(j.needs) ? j.needs : []).map((x) => ({ id: str(x?.id), met: x?.met === true, why: str(x?.why), meals: keys(x?.meals) })),
   } };
 }
 
@@ -90,9 +112,9 @@ export function total(s: Scores, w: Weights): number {
   const plates = mean(s.meals.flatMap((m) => m.plates.map((p) => p.score / 10)));
   const effort = mean(s.sessions.map((x) => x.score / 10));
   const variety = s.variety.score / 10;
-  const reqs = mean(s.requirements.map((r) => (r.met ? 1 : 0)));
-  const sum = w.plates + w.effort + w.variety + w.requirements || 1;
-  return (w.plates * plates + w.effort * effort + w.variety * variety + w.requirements * reqs) / sum;
+  const needs = mean(s.needs.map((r) => (r.met ? 1 : 0)));
+  const sum = w.plates + w.effort + w.variety + w.needs || 1;
+  return (w.plates * plates + w.effort * effort + w.variety * variety + w.needs * needs) / sum;
 }
 
 /** Every meal the model says fails, with its reasons, by meal key. */
@@ -101,10 +123,21 @@ export function failing(s: Scores): Map<string, string[]> {
   const add = (key: string, why: string) => { if (why) out.set(key, [...(out.get(key) ?? []), why]); };
   for (const m of s.meals) for (const p of m.plates.filter((x) => !x.ok)) add(mealKey(m), `${p.who}: ${p.why}`);
   for (const f of [...s.sessions, s.variety].filter((x) => !x.ok)) for (const k of f.meals) add(k, f.why);
-  for (const r of s.requirements.filter((x) => !x.met)) for (const k of r.meals) add(k, r.why);
+  for (const r of s.needs.filter((x) => !x.met)) for (const k of r.meals) add(k, r.why);
   return out;
 }
 
 /** Does anything fail at all (a failure the model tied to no meal included). */
 export const anyFails = (s: Scores): boolean =>
-  s.meals.some((m) => m.plates.some((p) => !p.ok)) || s.sessions.some((x) => !x.ok) || !s.variety.ok || s.requirements.some((r) => !r.met);
+  s.meals.some((m) => m.plates.some((p) => !p.ok)) || s.sessions.some((x) => !x.ok) || !s.variety.ok || s.needs.some((r) => !r.met);
+
+/** The scores in a few lines, for the planner's log (internal, never shown to the family). */
+export function scoresLog(s: Scores, tree: Household["tree"]): string {
+  const short = (w: string) => (w.length > 90 ? `${w.slice(0, 87)}...` : w);
+  return [
+    ...s.meals.map((m) => `${mealKey(m)}: ${m.plates.map((p) => `${nameOf(tree, p.who)} ${p.score}${p.ok ? "" : ` FAIL (${short(p.why)})`}`).join("; ")}`),
+    ...s.sessions.map((x) => `effort ${x.meals.join("+")}: ${x.score}${x.ok ? "" : ` FAIL (${short(x.why)})`}`),
+    `variety: ${s.variety.score}${s.variety.ok ? "" : ` FAIL (${short(s.variety.why)}) at ${s.variety.meals.join(", ")}`}`,
+    ...s.needs.map((x) => `need ${x.id}: ${x.met ? "met" : `NOT MET (${short(x.why)}) at ${x.meals.join(", ")}`}`),
+  ].join("\n");
+}

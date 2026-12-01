@@ -5,8 +5,9 @@ import { planner_household } from "../db/schema";
 import type { Db, Emit } from "../family";
 import { DEFAULT_WEIGHTS, type Household } from "./types";
 
-/** The shape version of the stored document. A row of another version is not read (fresh start, docs/v5-core.md). */
-export const MODEL_VERSION = 1;
+/** The shape version of the stored document. A row of another version is not read (fresh start, docs/v5-core.md): 2 keeps
+ *  the needs on the tree's nodes. */
+export const MODEL_VERSION = 2;
 
 /** A question the family was asked by the planner, open until a reply closes it. */
 export type OpenQuestion = { text: string; at: string; closed?: string | null };
@@ -31,9 +32,8 @@ export type SetupState = {
 export type Stored = { household: Household; setup: SetupState };
 
 export const emptyHousehold = (): Household => ({
-  tree: [{ id: "household", kind: "household", name: "Household", about: [], presence: { usuallyHome: true }, said: [] }],
+  tree: [{ id: "household", kind: "household", name: "Household", about: [], needs: [], presence: { usuallyHome: true }, said: [] }],
   routine: { meals: [], where: [], cooks: [], words: [] },
-  requirements: [],
   weights: { ...DEFAULT_WEIGHTS },
 });
 export const emptySetup = (): SetupState => ({ answered: [], skipped: [], questions: [], read: [], chat: [] });
@@ -50,13 +50,13 @@ export function householdStore(db: Db, emit: Emit): HouseholdStore {
       if (!r) return { household: emptyHousehold(), setup: emptySetup() };
       const empty = emptyHousehold();
       return {
-        household: { tree: parse(r.tree, empty.tree), routine: parse(r.routine, empty.routine), requirements: parse(r.requirements, empty.requirements), weights: parse(r.weights, empty.weights) },
+        household: { tree: parse(r.tree, empty.tree).map((n) => ({ ...n, about: n.about ?? [], needs: n.needs ?? [] })), routine: parse(r.routine, empty.routine), weights: { ...empty.weights, ...parse(r.weights, empty.weights) } },
         setup: { ...emptySetup(), ...parse(r.setup, {}) },
       };
     },
     save(s, by) {
       const values = { version: MODEL_VERSION, tree: JSON.stringify(s.household.tree), routine: JSON.stringify(s.household.routine),
-        requirements: JSON.stringify(s.household.requirements), weights: JSON.stringify(s.household.weights), setup: JSON.stringify(s.setup) };
+        weights: JSON.stringify(s.household.weights), setup: JSON.stringify(s.setup) };
       const had = row();
       const out = had
         ? db.update(planner_household).set({ ...values, updated_at: new Date().toISOString(), updated_by: by }).where(eq(planner_household.id, had.id)).returning().get()

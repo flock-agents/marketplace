@@ -4,7 +4,7 @@
 import type { Ask } from "./ask";
 import { mealLine } from "./context";
 import { planStep, type Target } from "./plan";
-import { failing, scoreStep, total, type MealScore, type Scores } from "./score";
+import { failing, scoresLog, scoreStep, total, type MealScore, type Scores } from "./score";
 import { mealKey, type Household, type PlannedMeal } from "./types";
 
 /** At most this many revise rounds after the first plan. */
@@ -44,12 +44,15 @@ export async function planLoop(ask: Ask, i: LoopInput, log: (l: string) => void 
     trace.push("score");
     const toScore = current.filter((m) => m.status === "cook" && !plateCache.has(mealLine(m)));
     const missing = asked.filter((t) => !current.some((m) => mealKey(m) === mealKey(t)));
-    const observations = missing.map((t) => `${mealKey(t)} was asked for but has no plan.`);
+    const unused = current.flatMap((m) => m.status !== "cook" || !m.plates.length ? [] : m.dishes.filter((d) => !m.plates.some((p) => p.dishes.includes(d))).map((d) => `${mealKey(m)}: ${d} is cooked but on nobody's plate.`));
+    const observations = [...missing.map((t) => `${mealKey(t)} was asked for but has no plan.`), ...unused];
     const r = await scoreStep(ask, { household: i.household, plan: current, history: i.history, toScore, observations });
     if (!r.ok) return r;
     for (const m of r.json.meals) { const meal = current.find((x) => mealKey(x) === mealKey(m)); if (meal) plateCache.set(mealLine(meal), m); }
     const meals = current.flatMap((m) => plateCache.get(mealLine(m)) ?? []);
-    return { ok: true as const, json: { ...r.json, meals } };
+    const scores = { ...r.json, meals };
+    log(`scores (total ${total(scores, i.household.weights).toFixed(2)}):\n${scoresLog(scores, i.household.tree)}`);
+    return { ok: true as const, json: scores };
   };
 
   // No meal asked (a new rule or stay): the plan as it is is checked, and only what now fails is planned again.

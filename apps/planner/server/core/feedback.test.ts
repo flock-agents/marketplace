@@ -13,13 +13,16 @@ const meal = (date: string, m: string, dishes: string[], plates = plate(dishes))
 /** The owner's family after setup (owner-exp25): vegetarian, eggs for the adults, roti and one sabzi at lunch. */
 const OWNER = {
   tree: [
-    { id: "household", kind: "household", name: "Household", about: ["vegetarian but we eat eggs", "low oil, high protein"], presence: { usuallyHome: true }, said: [] },
-    { id: "evani", kind: "person", name: "Evani", parent: "household", about: ["eats the same food, a little extra ghee on her chapati"], presence: { usuallyHome: true }, said: [] },
+    { id: "household", kind: "household", name: "Household", about: [], presence: { usuallyHome: true }, said: [],
+      needs: [{ id: "veg", text: "vegetarian, eggs are fine", meals: [], hard: true, said: { quote: "we're vegetarian but we eat eggs" } }] },
+    ...["Yogesh", "Kritika"].map((name) => ({ id: name.toLowerCase(), kind: "person", name, parent: "household", about: [], presence: { usuallyHome: true }, said: [],
+      needs: [{ id: `${name.toLowerCase()}-protein`, text: "low oil, high protein", meals: [], hard: false, said: { quote: "low oil high protein" } }] })),
+    { id: "evani", kind: "person", name: "Evani", parent: "household", about: ["daycare on weekdays"], presence: { usuallyHome: true }, said: [],
+      needs: [{ id: "ghee", text: "a little extra ghee on her chapati", meals: [], hard: false, said: { quote: "extra ghee on her chapati" } }] },
   ],
   routine: { meals: [{ name: "Breakfast", usual: "eggs often, omelette or bhurji" }, { name: "Lunch", usual: "roti and one sabzi" }, { name: "Dinner", usual: "roti sabzi, sometimes dal" }],
-    where: [], cooks: [{ cook: "cook", days: "every day", at: "06:00", meals: ["Breakfast", "Lunch"], time: "in a rush in the morning" }], words: ["order in now and then"] },
-  requirements: [{ id: "veg", text: "vegetarian, eggs are fine", who: [], meals: [], hard: true, said: { quote: "we're vegetarian but we eat eggs" } }],
-  weights: { plates: 0.35, effort: 0.2, variety: 0.15, requirements: 0.3 },
+    where: [{ who: "evani", meal: "Lunch", weekdays: ["Mon", "Tue", "Wed", "Thu", "Fri"], where: "out" }], cooks: [{ cook: "cook", days: "every day", at: "06:00", meals: ["Breakfast", "Lunch"], time: "in a rush in the morning" }], words: ["order in now and then"] },
+  weights: { plates: 0.35, effort: 0.2, variety: 0.15, needs: 0.3 },
 };
 const WEEK: PlannedMeal[] = [
   meal("2026-12-02", "Breakfast", ["Masala omelette", "Toast"]), meal("2026-12-02", "Lunch", ["Chapati", "Aloo gobi", "Moong dal", "Steamed rice"]), meal("2026-12-02", "Dinner", ["Chapati", "Lauki sabzi", "Toor dal"]),
@@ -40,12 +43,12 @@ describe("M3: feedback", () => {
   it("'no dal at lunch' becomes a rule, the touched lunch is re-planned, an untouched lunch that breaks it is fixed, one that keeps it stays", async () => {
     const words = ownerLine("dal at lunch every day is too much");
     const read = {
-      requirements: { upsert: [{ text: "lunch is roti and one sabzi, no dal", who: [], meals: ["Lunch"], hard: false, said: { quote: "just roti and one sabzi for lunch, dal at night is fine", by: "Yogesh" } }] },
+      needs: { upsert: [{ node: "household", text: "lunch is roti and one sabzi, no dal", meals: ["Lunch"], hard: false, said: { quote: "just roti and one sabzi for lunch, dal at night is fine", by: "Yogesh" } }] },
       touches: [{ date: "2026-12-02", meal: "Lunch", want: "roti and one sabzi, no dal or rice" }], answered: [], saved: ["No dal at lunch."] };
     const planWed = { meals: [meal("2026-12-02", "Lunch", ["Chapati", "Aloo gobi"])] };
     const all = WEEK.map((m) => (m.date === "2026-12-02" && m.meal === "Lunch" ? planWed.meals[0] : m));
     const scoreFails = { ...allPass(all, ["veg", "lunch-is-roti-and-one-sabzi-no-dal"]),
-      requirements: [{ id: "veg", met: true, why: "", meals: [] }, { id: "lunch-is-roti-and-one-sabzi-no-dal", met: false, why: "Thursday lunch still has masoor dal", meals: ["2026-12-03 Lunch"] }] };
+      needs: [{ id: "veg", met: true, why: "", meals: [] }, { id: "lunch-is-roti-and-one-sabzi-no-dal", met: false, why: "Thursday lunch still has masoor dal", meals: ["2026-12-03 Lunch"] }] };
     const reviseThu = { meals: [meal("2026-12-03", "Lunch", ["Chapati", "Bhindi sabzi"])] };
     const model = fakeModel({ read: [read], plan: [planWed], score: [scoreFails, allPass(all, ["veg", "lunch-is-roti-and-one-sabzi-no-dal"])], revise: [reviseThu],
       reply: [{ message: "No more dal at lunch: just roti and one sabzi.", question: "" }] });
@@ -56,10 +59,10 @@ describe("M3: feedback", () => {
     expect(model.calls[0].user).toContain("2026-12-03 Lunch: Chapati, Bhindi sabzi, Masoor dal");
     // The rule is saved; the touched meal is re-planned; the whole range was scored, and only the breaking meal revised.
     const h = k.planner.week.households.load().household;
-    expect(h.requirements.map((x) => x.text)).toContain("lunch is roti and one sabzi, no dal");
-    expect(model.calls[1].user).toContain("- 2026-12-02|Lunch\n  family wants: roti and one sabzi, no dal or rice");
+    expect(h.tree.find((n) => n.id === "household")!.needs.map((x) => x.text)).toContain("lunch is roti and one sabzi, no dal");
+    expect(model.calls[1].user).toContain("- 2026-12-02|Lunch\n  eating: Yogesh, Kritika; not at this meal: Evani\n  family wants: roti and one sabzi, no dal or rice");
     expect(model.calls[2].user).toContain("2026-12-04 Dinner");
-    expect(model.calls[3].user).toContain("- 2026-12-03|Lunch\n  failed because: Thursday lunch still has masoor dal");
+    expect(model.calls[3].user).toContain("- 2026-12-03|Lunch\n  eating: Yogesh, Kritika; not at this meal: Evani\n  failed because: Thursday lunch still has masoor dal");
     const lunches = k.planner.week.plans.list("2026-12-02", "2026-12-04").filter((m) => m.meal === "Lunch").map((m) => m.dishes.join(", "));
     expect(lunches).toEqual(["Chapati, Aloo gobi", "Chapati, Bhindi sabzi", "Chapati, Mixed veg sabzi"]);
     expect(r.changed).toHaveLength(2);
@@ -71,7 +74,7 @@ describe("M3: feedback", () => {
 
   it("the parents' stay: the model's own dates are kept, the plan's meals in that stay are touched; the Parents' meat plate is replaced", async () => {
     const k0 = { read: [{ tree: { upsert: [{ kind: "group", name: "Parents", about: ["vegetarian", "no eggs"], presence: { usuallyHome: false, stays: [{ from: "2026-12-04", to: "2026-12-13" }] } }] },
-      requirements: { upsert: [{ text: "no egg dishes while the parents stay", who: [], meals: [], from: "2026-12-04", to: "2026-12-13", hard: true, said: { quote: "no egg stuff while theyre here" } }] },
+      needs: { upsert: [{ node: "parents", everyone: true, text: "no egg dishes while the parents stay", meals: [], from: "2026-12-04", to: "2026-12-13", hard: true, said: { quote: "no egg stuff while theyre here" } }] },
       touches: [{ date: "2026-12-04", meal: "Dinner", want: "parents are here: vegetarian, no eggs" }], answered: [], saved: [] }] };
     const chicken = { meals: [meal("2026-12-04", "Dinner", ["Chapati", "Palak paneer", "Chicken curry"], [{ who: "household", dishes: ["Chapati", "Palak paneer"] }, { who: "parents", dishes: ["Chapati", "Chicken curry"] }])] };
     const all = WEEK.map((m) => (m.date === "2026-12-04" && m.meal === "Dinner" ? chicken.meals[0] : m));
@@ -90,7 +93,7 @@ describe("M3: feedback", () => {
   });
 
   it("a rule with no meal touched: the plan is checked, nothing fails, nothing is planned and no reply call is made", async () => {
-    const model = fakeModel({ read: [{ requirements: { upsert: [{ text: "no mushrooms", hard: true, said: { quote: "nobody eats mushrooms" } }] }, touches: [], answered: [], saved: [] }],
+    const model = fakeModel({ read: [{ needs: { upsert: [{ node: "household", text: "no mushrooms", hard: true, said: { quote: "nobody eats mushrooms" } }] }, touches: [], answered: [], saved: [] }],
       score: [allPass(WEEK)] });
     const k = await owner(model);
     const r = await k.op("feedback", { words: "nobody eats mushrooms", who: "Yogesh" });

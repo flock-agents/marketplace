@@ -2,7 +2,8 @@
 // meal as the model gave it, dish names included; the catalog is only a list of ideas in the prompt.
 import type { Ask, Asked } from "./ask";
 import { IDEAS_TEXT } from "./catalog";
-import { householdText, mealsText } from "./context";
+import { eatersText, householdText, mealsText } from "./context";
+import { platesFor, presentAt } from "./presence";
 import { mealKey, type Household, type Plate, type PlannedMeal } from "./types";
 
 /** A meal to plan: its date and name, what the family wants there (feedback), and why the last round failed (revise). */
@@ -10,13 +11,22 @@ export type Target = { date: string; meal: string; want?: string | null; why?: s
 export type PlanResult = { meals: PlannedMeal[]; newToFamily: string[] };
 
 export const PLAN_SYSTEM = `You plan a family's meals. Plan exactly the meals asked, from what you know of this household: their tree
-(groups and people with their needs and presence), routine (meals, who eats where, the cook's visits and time, meals out), and
-requirements (hard ones always kept; soft ones as asked, with their counts). Return JSON.
+(the household, groups and people, each with its needs: hard ones always kept, soft ones as asked, with their counts; a need marked
+everyone holds for everyone at the table while that node is there) and routine (meals, who eats where, the cook's visits and time,
+meals out). Return JSON.
 
 How a meal is planned:
-- A meal is one set of dishes cooked together. Each plate takes its dishes from that set. Give one plate to the household node for the
-  shared plate, and a plate to a group or person only when theirs differs (their own needs, a box). Someone's own dish (ragi dosa for
-  a diabetic elder, a light dinner after a fast) is one more dish of that meal, on their plate only.
+- Each meal to plan lists who is eating it (and who is not). Plan for exactly those people, against their own needs and the needs of
+  the groups they belong to. Someone who is not at a meal does not shape it: a dish that suits only them does not go there.
+- A meal is one set of dishes cooked together ("dishes"), and each person eating it gets a plate: the dishes of that set they eat
+  ("plates": one for every person listed as eating, by their id; a group whose members all eat the same may share one plate).
+  Plates can differ: something special for a child while the adults eat something lighter; a shared dish is on several plates.
+  Someone's own dish (ragi dosa for a diabetic elder, a light dinner after a fast) is one more dish of that meal, on their plate
+  only. Cook no dish that is on nobody's plate.
+- When people at a meal need different things, prefer one shared base with small variations per person over separate dishes: a
+  variation from the same dough, batter or pan costs the cook little (plain phulka for adults on low oil and high protein, and a
+  missi roti or paratha for the child from the same dough; a ghee roast dosa from the same batter; a less spicy portion set aside
+  before the tempering). Put each person's variation on their own plate.
 - Every dish is one specific dish someone can cook from its name, never a category of food. Category: "Dal", "Sabzi",
   "Usual sabji", "Dry sabzi", "Curry", "Gravy", "Rice dish", "Salad", "Snack", "Some poriyal", "Egg dish". Dish: "Moong dal",
   "Toor dal tadka", "Bhindi sabzi", "Aloo gobi", "Beans poriyal", "Jeera rice", "Kachumber salad", "Egg bhurji". When the family's
@@ -30,9 +40,11 @@ How a meal is planned:
 - Anyone away, fasting through a meal or not home gets no plate there; after a fast their plate is light and their own.
 - Visitors and anyone with a diet: nothing on their plate they cannot eat; if the household's dish does not suit them, they get
   their own dish in the meal.
-- A meal eaten out or ordered in has status eat_out or order_in and no dishes. A meal nobody eats has status skip.
-- Fit the cook: count the real work of each visit (one dough for roti and paratha, one pot of rice for rice and curd rice) against
-  the time the family said the cook has.
+- A meal eaten out or ordered in has status eat_out or order_in and no dishes; the leftovers of the meal before, leftovers. A meal
+  nobody eats has status skip.
+- Fit the cook: count the real work of each visit against the time the family said the cook has. What shares a dough, batter, pan
+  or pot is one piece of work (roti and a paratha from the same dough, rice and curd rice from one pot); a dish with its own
+  separate preparation is more.
 - Variety: no dish two days running or at lunch and dinner the same day; no main food twice in a day (potato three ways); a dish the
   family swapped out does not come back; repeats the family asked for ("rajma twice a week") are kept.
 - Mostly the family's own dishes (from their words and history); new dishes only as many as the setting allows.
@@ -47,7 +59,7 @@ export const PLAN_SCHEMA = {
   type: "object",
   properties: {
     meals: { type: "array", items: { type: "object", properties: {
-      id: { type: "string" }, date: { type: "string" }, meal: { type: "string" }, status: { type: "string", enum: ["cook", "eat_out", "order_in", "skip"] }, cook: { type: "string" },
+      id: { type: "string" }, date: { type: "string" }, meal: { type: "string" }, status: { type: "string", enum: ["cook", "eat_out", "order_in", "leftovers", "skip"] }, cook: { type: "string" },
       dishes: { type: "array", items: { type: "string" } }, plates: { type: "array", items: PLATE }, note: { type: "string" } },
       required: ["id", "status", "dishes", "plates"] } },
     new_to_family: { type: "array", items: { type: "string" } },
@@ -65,15 +77,15 @@ export const targetId = (t: Pick<Target, "date" | "meal">): string => `${t.date}
 /** A meal's key for matching: its date and its name, trimmed and in lower case. */
 const looseKey = (date: string, meal: string): string => `${date.trim()}|${meal.trim().toLowerCase()}`;
 
-function targetLine(t: Target): string {
-  return [`- ${targetId(t)}`, t.want ? `  family wants: ${t.want}` : null, ...(t.why ?? []).map((w) => `  failed because: ${w}`)].filter(Boolean).join("\n");
+function targetLine(h: Household, t: Target): string {
+  return [`- ${targetId(t)}`, `  ${eatersText(h, t.date, t.meal)}`, t.want ? `  family wants: ${t.want}` : null, ...(t.why ?? []).map((w) => `  failed because: ${w}`)].filter(Boolean).join("\n");
 }
 
 export function planPrompt(i: PlanInput): { system: string; user: string; schema: object } {
   const user = [
     `Today: ${i.today}. New dishes allowed this week: about ${i.newDishesPerWeek}.`, "",
     "Household:", householdText(i.household), "",
-    "Meals to plan:", ...i.targets.map(targetLine), "",
+    "Meals to plan:", ...i.targets.map((t) => targetLine(i.household, t)), "",
     "Other meals in this range (fixed, for context only, do not return them):", mealsText(i.fixed), "",
     "Recent meals (history):", mealsText(i.history), "",
     ...(i.dishNotes.length ? ["What the family said about dishes before:", ...i.dishNotes, ""] : []),
@@ -86,7 +98,7 @@ type RawMeal = { id?: string; date?: string; meal?: string; status?: string; coo
 type RawPlan = { meals?: RawMeal[]; new_to_family?: string[] };
 
 const str = (v: unknown) => (typeof v === "string" ? v.trim() : "");
-const STATUSES = new Set(["cook", "eat_out", "order_in", "skip"]);
+const STATUSES = new Set(["cook", "eat_out", "order_in", "leftovers", "skip"]);
 
 const name = (d: unknown): string => str(d);
 
@@ -102,6 +114,13 @@ function mealOf(m: RawMeal): PlannedMeal {
 
 /** The targets the model's meals answer, each meal under its target's own date and name: matched by the id given, else by its
  *  date and meal name (trimmed, any case). Meals that answer no target are counted, never saved. */
+/** A cooked meal's plates, one per person eating it: their own plate, else their group's, else the shared one the model gave. */
+export function perPerson(m: PlannedMeal, h: Household): PlannedMeal {
+  if (m.status !== "cook") return m;
+  const present = presentAt(h.tree, h.routine.where, m.date, m.meal);
+  return present.length ? { ...m, plates: platesFor(m, present, h.tree) } : m;
+}
+
 function matchMeals(raw: RawMeal[], targets: Target[]): { meals: PlannedMeal[]; stray: string[] } {
   const byId = new Map(targets.map((t) => [targetId(t), t]));
   const byLoose = new Map(targets.map((t) => [looseKey(t.date, t.meal), t]));
@@ -111,7 +130,8 @@ function matchMeals(raw: RawMeal[], targets: Target[]): { meals: PlannedMeal[]; 
     const t = byId.get(str(r.id)) ?? byLoose.get(looseKey(idDate ?? "", idMeal ?? "")) ?? byLoose.get(looseKey(str(r.date), str(r.meal)));
     if (!t) { stray.push(str(r.id) || `${str(r.date)} ${str(r.meal)}`); continue; }
     if (meals.some((m) => mealKey(m) === mealKey(t))) continue;
-    meals.push({ ...mealOf(r), date: t.date, meal: t.meal });
+    const m = { ...mealOf(r), date: t.date, meal: t.meal };
+    meals.push(m);
   }
   return { meals, stray };
 }
@@ -124,13 +144,14 @@ export async function planStep(ask: Ask, i: PlanInput, purpose: "plan" | "revise
   const first = matchMeals(Array.isArray(r.json.meals) ? r.json.meals : [], i.targets);
   const newToFamily = (Array.isArray(r.json.new_to_family) ? r.json.new_to_family : []).map(name).filter(Boolean);
   const missing = i.targets.filter((t) => !first.meals.some((m) => mealKey(m) === mealKey(t)));
-  if (!missing.length) return { ok: true, json: { meals: first.meals, newToFamily } };
+  const own = (ms: PlannedMeal[]) => ms.map((m) => perPerson(m, i.household));
+  if (!missing.length) return { ok: true, json: { meals: own(first.meals), newToFamily } };
   log(`plan: ${missing.length} of ${i.targets.length} meals not answered${first.stray.length ? ` (answered under unknown ids: ${first.stray.join(", ")})` : ""}; asked once more`);
   const again = planPrompt({ ...i, targets: missing });
   const reason = `\n\nYour last answer did not plan these meals${first.stray.length ? ` (it used ids that are not in the list: ${first.stray.join(", ")})` : ""}. Plan each of them now, with its exact id: ${missing.map(targetId).join(", ")}.`;
   const r2 = await ask<RawPlan>(purpose, { ...again, user: again.user + reason });
-  if (!r2.ok) return first.meals.length ? { ok: true, json: { meals: first.meals, newToFamily } } : r2;
+  if (!r2.ok) return first.meals.length ? { ok: true, json: { meals: own(first.meals), newToFamily } } : r2;
   const second = matchMeals(Array.isArray(r2.json.meals) ? r2.json.meals : [], missing);
   if (second.meals.length < missing.length) log(`plan: ${missing.length - second.meals.length} meals still not answered`);
-  return { ok: true, json: { meals: [...first.meals, ...second.meals], newToFamily: [...newToFamily, ...(Array.isArray(r2.json.new_to_family) ? r2.json.new_to_family.map(name) : [])] } };
+  return { ok: true, json: { meals: own([...first.meals, ...second.meals]), newToFamily: [...newToFamily, ...(Array.isArray(r2.json.new_to_family) ? r2.json.new_to_family.map(name) : [])] } };
 }

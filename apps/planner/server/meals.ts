@@ -29,15 +29,15 @@ export type MealView = { id: string; date: string; slot: string; ordered_in: boo
  *  suggestion, never a draft); `planned_at` is when its first slot-day was made, null with none. */
 export type WeekView = { week_start: string; status: "draft" | "final" | null; planned_at: string | null; days: { date: string; meals: MealView[] }[] };
 
-const SKIP_OF: Record<StoredMeal["status"], Skip | null> = { cook: null, eat_out: "eaten_out", order_in: "ordered_in", skip: "skipped" };
+const SKIP_OF: Record<StoredMeal["status"], Skip | null> = { cook: null, eat_out: "eaten_out", order_in: "ordered_in", leftovers: "leftovers", skip: "skipped" };
 
 function mealViews(db: Db, meals: StoredMeal[], tree: readonly TreeNode[]): MealView[] {
   const book = bookOf(db, meals.flatMap((m) => m.dishes));
   return meals.map((m) => {
     // A dish only on some plates is for those plates' people.
     const forPeople = (dish: string): string[] | null => {
-      const on = m.plates.filter((p) => p.dishes.includes(dish));
-      return on.length && on.length < m.plates.length && !on.some((p) => p.who === "household") ? on.map((p) => nameOf(tree, p.who)) : null;
+      const home = m.plates.filter((p) => !p.packed), on = home.filter((p) => p.dishes.includes(dish));
+      return on.length && on.length < home.length && !on.some((p) => p.who === "household") ? on.map((p) => nameOf(tree, p.who)) : null;
     };
     return {
       id: m.id, date: m.date, slot: m.meal, ordered_in: m.status !== "cook", skip: SKIP_OF[m.status], note: m.note ?? null,

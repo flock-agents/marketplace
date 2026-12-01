@@ -32,8 +32,8 @@ export const conversation = (name: string): Line[] => JSON.parse(readFileSync(jo
 export const familyLines = (c: Line[]): Line[] => c.filter((l) => l.who !== "Butler");
 
 /** A score answer where everything passes, for the meals given. */
-export const allPass = (meals: { date: string; meal: string; plates: { who: string }[] }[], requirementIds: string[] = []) => ({
+export const allPass = (meals: { date: string; meal: string; plates: { who: string }[] }[], needIds: string[] = []) => ({
   meals: meals.map((m) => ({ date: m.date, meal: m.meal, plates: m.plates.map((p) => ({ who: p.who, score: 9, ok: true, why: "fine" })) })),
   sessions: [], variety: { score: 8, ok: true, why: "varied", meals: [] },
-  requirements: requirementIds.map((id) => ({ id, met: true, why: "kept", meals: [] })),
+  needs: needIds.map((id) => ({ id, met: true, why: "kept", meals: [] })),
 });

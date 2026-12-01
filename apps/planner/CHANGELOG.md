@@ -8,6 +8,8 @@
 - When you tell me what to change, I fix those meals, and any other meal that now goes against what you said.
 - Dates you mention, like "next Friday", are worked out from the calendar.
 - No more Family page: tell me in chat about your family, and the plan shows the result.
+- Each person's food is planned and checked for them: a meal only for who is actually there, and a little something made just for one person when it suits them.
+- Your own meals of the day, like a Sunday brunch or a festival dinner, and the days you order in, are planned as you have them.
 
 ## 4.6.2-exp.11
 

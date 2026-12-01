@@ -31,7 +31,7 @@ function flockRefusal(message: string, data: unknown): string | null {
 }
 
 const person = (name: string, usuallyHome = true): TreeNode =>
-  ({ id: name.toLowerCase(), kind: "person", name, parent: "household", about: [], presence: { usuallyHome }, said: [] });
+  ({ id: name.toLowerCase(), kind: "person", name, parent: "household", about: [], needs: [], presence: { usuallyHome }, said: [] });
 
 /** What Flock tells the app of the household (people and help), and a model call: the platform a routine runs on. */
 const platformOf = (facts: Record<string, unknown> = { people: [{ name: "Asha" }] }, model = true) => ({
@@ -52,8 +52,8 @@ async function app(opts: { family?: boolean; now?: () => Date } = {}) {
   /** Save the household model: from then on the family is known. */
   const knownFamily = (tree: TreeNode[] = [person("Asha")], quotes: string[] = []) => {
     const h = emptyHousehold();
-    k.planner.week.households.save({ household: { ...h, tree: [...h.tree, ...tree],
-      requirements: quotes.map((q, n) => ({ id: `r${n}`, text: q, who: [], meals: [], hard: true, said: { quote: q } })) }, setup: emptySetup() }, "app");
+    const needs = quotes.map((q, n) => ({ id: `r${n}`, text: q, meals: [], hard: true, said: { quote: q } }));
+    k.planner.week.households.save({ household: { ...h, tree: [{ ...h.tree[0], needs }, ...tree] }, setup: emptySetup() }, "app");
   };
   if (opts.family !== false) knownFamily();
   const cycle = standInCycle();

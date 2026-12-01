@@ -53,6 +53,7 @@ export const slot_days = sqliteTable("slot_days", {
   edited: integer("edited").default(0),                        // 1: the family changed it; a re-plan never overwrites it
   note: text("note"),
   plates: text("plates"),                                      // JSON Plate[] (core/types.ts): who gets which of the meal's dishes, packed or not
+  scores: text("scores"),                                      // JSON: the last scores of this meal's plates, per person (internal, never shown)
   cook: text("cook"),                                          // who cooks this meal, as the plan said
 }, (t) => [uniqueIndex("slot_days_date_slot").on(t.date, t.slot)]);
 
@@ -263,9 +264,8 @@ export const household_dishes = sqliteTable("household_dishes", {
 export const planner_household = sqliteTable("planner_household", {
   ...kitColumns(),
   version: integer("version").notNull(),                       // the document's shape (householdStore.ts MODEL_VERSION)
-  tree: text("tree").notNull(),                                // JSON TreeNode[]
+  tree: text("tree").notNull(),                                // JSON TreeNode[], each with its needs
   routine: text("routine").notNull(),                          // JSON Routine
-  requirements: text("requirements").notNull(),                // JSON Requirement[]
   weights: text("weights").notNull(),                          // JSON Weights
   setup: text("setup").notNull(),                              // JSON SetupState
 });

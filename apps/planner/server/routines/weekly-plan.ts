@@ -6,6 +6,7 @@ import { WEEK_SEND_TEXT } from "../messages";
 import { hasModel, stopSaid } from "../model";
 import { householdOf } from "../platform";
 import { SEND_TO_LINE, sendTo } from "../core/sendTo";
+import { allNeeds } from "../core/types";
 import { routineEnv, wake, type RoutineCtx } from "./ctx";
 import { recordTime, scheduleTime } from "./reminders";
 
@@ -45,7 +46,7 @@ export async function weeklyPlan(ctx: RoutineCtx, now: Date = new Date()): Promi
   // What the festival question is judged from: the family's names and their own words about fasts and observances.
   const h = week.households.load().household;
   const family = h.tree.filter((n) => n.kind !== "household").map((n) => n.name);
-  const observances = h.requirements.map((x) => x.said.quote).filter(Boolean);
+  const observances = allNeeds(h).map((x) => x.said.quote).filter(Boolean);
   await wake(ctx, `${NEWS_PROMPT} ${DELIVER_PROMPT} ${SEND_TO_LINE} ${FESTIVAL_PROMPT(weekStart)}`,
     { week_start: weekStart, message: r.message, send_to: sendTo(await householdOf(ctx.platform), h), family, ...(observances.length ? { observances } : {}) });
 }

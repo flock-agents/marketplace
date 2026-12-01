@@ -69,7 +69,7 @@ describe("the first real run's setup", () => {
     ] },
     routine: {
       meals: [{ name: "Breakfast", usual: "eggs usually, sometimes poha" }, { name: "Lunch", usual: "just roti and one sabzi, no dal" }, { name: "Dinner", usual: "roti, dal, sabzi" }],
-      where: [{ who: "household", meal: "Lunch", days: "every day", where: "home" }],
+      where: [{ who: "household", meal: "Lunch", weekdays: [], where: "home" }],
       cooks: [{ cook: "the cook", paid: true, days: "every day", at: "06:00", meals: ["Breakfast", "Lunch"] }, { cook: "the cook", paid: true, days: "every day", at: "17:00", meals: ["Dinner"], time: "5 to 6:30" }],
       words: ["when the cook is off, Yogesh or Kritika cook something simple or order in from Swiggy"],
     },
@@ -83,7 +83,7 @@ describe("the first real run's setup", () => {
     const h = k.planner.week.households.load().household;
     expect(h.routine.meals).toEqual(READ.routine.meals);
     expect(h.routine.cooks.map((c) => [c.at, c.meals])).toEqual([["06:00", ["Breakfast", "Lunch"]], ["17:00", ["Dinner"]]]);
-    expect(h.routine.where).toEqual([{ who: "household", meal: "Lunch", days: "every day", where: "home" }]);
+    expect(h.routine.where).toEqual([{ who: "household", meal: "Lunch", weekdays: [], where: "home" }]);
     const evani = h.tree.find((n) => n.id === "evani")!;
     expect(evani.said.map((s) => s.quote)).toEqual(["evani too after school"]);
     // The same words sent back again with the next read are not kept twice.

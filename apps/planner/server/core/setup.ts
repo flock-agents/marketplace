@@ -103,7 +103,7 @@ const roundAsk = (ids: string[]): string | undefined => {
 function knownOf(s: Stored): string[] {
   const h = s.household;
   return [
-    ...h.tree.filter((n) => n.kind !== "household" || n.about.length).map((n) => `${n.name}${n.about.length ? `: ${n.about.join("; ")}` : ""}`),
+    ...h.tree.filter((n) => n.kind !== "household" || n.needs.length).map((n) => `${n.name}${n.needs.length ? `: ${n.needs.map((x) => x.text).join("; ")}` : ""}`),
     ...h.routine.meals.filter((m) => m.usual).map((m) => `${m.name}: ${m.usual}`),
     ...h.routine.cooks.map((c) => `${c.cook} cooks ${c.meals.join(", ")} (${c.days}${c.at ? `, ${c.at}` : ""})`),
   ];

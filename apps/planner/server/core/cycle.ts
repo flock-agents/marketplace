@@ -1,16 +1,15 @@
 // The one cycle, behind every write of meaning: a message from the family (update, feedback, setup) is read into the household
 // model, and when meals are planned the plan is checked against it and fixed; a range is planned the same way. Each run returns
 // its trace (the steps it took), so tests can hold the single pipeline.
-import { SLOTS } from "../db/constants";
 import { addDays, mondayOf } from "../dates";
 import type { Ask } from "./ask";
-import { datesFrom } from "./calendar";
 import { mealLine } from "./context";
 import { applyChanges, changesAnything } from "./edits";
 import { ASSISTANT, type ChatLine, type HouseholdStore, type Stored } from "./householdStore";
 import { planLoop, type LoopResult } from "./loop";
 import type { Target } from "./plan";
 import type { PlanStore, StoredMeal } from "./planStore";
+import { slotDays, slotsOf } from "./slots";
 import { readStep, type OpenSetupQuestion, type Touch } from "./read";
 import { daysText, inDayOrder, messageText, rangeTitle } from "./render";
 import { replyStep } from "./reply";
@@ -61,13 +60,14 @@ export function cycle(d: CycleDeps) {
       locked: lockedOf(o.range, today), history: history(today), dishNotes: d.dishNotes(), newDishesPerWeek: d.newDishesPerWeek() }, d.log);
     o.trace.push(...loop.trace);
     if (!loop.ok) return loop;
-    const order = [...o.stored.household.routine.meals.map((m) => m.name), ...SLOTS];
+    const order = slotsOf(o.stored.household.routine.meals).map((m) => m.name);
     loop.changed = inDayOrder(loop.changed, order);
     loop.plan = inDayOrder(loop.plan, order);
     d.plans.save(loop.changed, "app", new Set(loop.newToFamily));
+    d.plans.saveScores(loop.scores.meals);
     const fails = anyFails(loop.scores);
     if (!o.newPlan && !loop.changed.length && !fails) return { ...loop, words: { message: "", question: o.readQuestion } };
-    const unresolved = [...failing(loop.scores).values()].flat().concat(loop.scores.requirements.filter((r) => !r.met && !r.meals.length).map((r) => r.why));
+    const unresolved = [...failing(loop.scores).values()].flat().concat(loop.scores.needs.filter((r) => !r.met && !r.meals.length).map((r) => r.why));
     o.trace.push("reply");
     const words = await replyStep(d.ask, { asked: o.asked, shown: daysText(loop.changed, o.stored.household.tree), unresolved: fails ? unresolved : [], readQuestion: o.readQuestion });
     return { ...loop, words: words.ok ? words.json : { message: "", question: o.readQuestion } };
@@ -130,11 +130,14 @@ export function cycle(d: CycleDeps) {
     const range = d.plans.list(from, to);
     const today = d.today();
     const locked = lockedOf(range, today);
-    const meals = stored.household.routine.meals.length ? stored.household.routine.meals.map((m) => m.name) : [...SLOTS];
-    const targets: Target[] = datesFrom(from, days).flatMap((date) => meals.map((meal) => ({ date, meal }))).filter((t) => !locked.has(mealKey(t)));
-    const done = await planAndReply({ stored, range, targets, asked: [], readQuestion: null, trace, newPlan: true });
+    // The slot-days of the range: the ones the family eats out, orders in or skips are saved as that; the rest are planned.
+    const all = slotDays(stored.household.routine.meals, from, days).filter((t) => !locked.has(mealKey(t)));
+    const off = all.filter((t) => t.off).map((t): PlannedMeal => ({ date: t.date, meal: t.meal, status: t.off!, dishes: [], plates: [] }));
+    if (off.length) d.plans.save(off, "app");
+    const targets: Target[] = all.filter((t) => !t.off).map(({ date, meal }) => ({ date, meal }));
+    const done = await planAndReply({ stored, range: off.length ? d.plans.list(from, to) : range, targets, asked: [], readQuestion: null, trace, newPlan: true });
     // The message is built only from what was saved: with no meal saved there is no plan to claim.
-    const order = [...stored.household.routine.meals.map((m) => m.name), ...SLOTS];
+    const order = slotsOf(stored.household.routine.meals).map((m) => m.name);
     const shown = done.ok ? inDayOrder(d.plans.list(from, to), order) : [];
     if (!done.ok || !shown.length) return { ok: false, code: done.ok ? "empty_plan" : done.code, say: PLAN_LATER, trace };
     if (!stored.setup.firstPlan) d.households.save({ ...stored, setup: { ...stored.setup, firstPlan: { from, to } } }, "app");
