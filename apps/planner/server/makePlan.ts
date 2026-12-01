@@ -35,7 +35,7 @@ import type { Attendance } from "./planDays";
 import type { Hono } from "hono";
 import { asc } from "drizzle-orm";
 import { house, people as people_t } from "./db/schema";
-import { CONTAINS_BATCH } from "./db/constants";
+import { CONTAINS_BATCH, SKIP_WORDS } from "./db/constants";
 import { addDays, todayStr, weekDates, weekdayLong, weekdayOf, WEEKDAYS, type Weekday } from "./dates";
 import { dishKey, variantOf } from "./dishText";
 import { closeWeek, dateOf } from "./meals";
@@ -49,7 +49,7 @@ import { buildDays, presentAt, replacedMeal, slotDayKey, lunchSaid, platformPeer
 import { canonTag, factsOf, ingredientTags, readWithout, rowFacts, tagKnown, allergyNotes, forbidden, isDropped, mostlyOnion, notFor, plannable, ruleTags, slotFacts, softSwapNotes, swapNotes,
   ruleBinds, vouched, weekSlots, withParents, placeOfDish, ruleBreaks, type Week } from "./planChecks";
 import { fillWeek, keptToPlate, withinPlate, type FillResult, type Visit } from "./fillWeek";
-import { attendanceOf, guestsOf, kindAt, listExceptions, profileAt, situationAt, skipOf } from "./exceptions";
+import { attendanceOf, exceptionsAt, guestsOf, kindAt, listExceptions, profileAt, situationAt, skipOf } from "./exceptions";
 import { belowEase, easeAsk, easeNote, easeVerdict, needsAsking, pendingAsk, repairByChoice, repairPlan, type Candidate, type LoopLog, type Pending, type Unit } from "./repair";
 import { isHardGate } from "./score/mealScore";
 import { dishMinutes } from "./score/window";
@@ -82,8 +82,8 @@ import { plainPlate, templatesFromDishes } from "./migrateMeaning";
 import { CONTAINS_SCHEMA, CONTAINS_SYSTEM } from "./setup";
 import { fillFood, scoreContext } from "./score/context";
 import { templateChooser } from "./score/choose";
-import { chooseRange, chooseUnit, idOf, type ChooseDeps, type Choice, type MealToChoose } from "./judge/mealChoice";
-import { habitDaysFinding, pastPlateFinding, type Finding } from "./judge/findings";
+import { chooseRange, chooseUnit, idOf, noticedServed, type ChooseDeps, type Choice, type MealToChoose, type Served } from "./judge/mealChoice";
+import { exceptionFinding, habitDaysFinding, noOneFinding, pastPlateFinding, servedFinding, type Finding } from "./judge/findings";
 import { judgeNotes, offPlan } from "./judge/notes";
 import type { MealGap } from "./score/flags";
 
@@ -595,8 +595,11 @@ async function planInScope(deps: MakePlanDeps & { log: (line: string) => void },
   const boxesOf = (p: string) => slots.filter((x) => x.kind === "custom" && x.usual_people.some((u) => same(u, p))).map((x) => x.name);
   const excepted = attendanceOf(exceptions, from, lastDay, boxesOf);
   if (exceptions.length) log(`exceptions: ${exceptions.map((e) => `${e.kind}${e.who?.length ? ` ${e.who.join(", ")}` : ""} ${e.from ?? e.days?.join(",") ?? ""}${e.meals?.length ? ` ${e.meals.join(",")}` : ""}`).join("; ")}`);
+  // Who is away or joins, and a meal not cooked at home, are code's reading: each meal's choice is told them as findings and the
+  // model says how the meal is had and who is at it (judge/mealChoice.ts served, people); a meal code reads no one is at too.
+  const noOne: PlanDay[] = [];
   const days = buildDays({ weekStart, from, slots, people, rules, household, changes: [...read.changes, ...stayJoins, ...excepted], saved, only, to: lastDay, replanEdited: deps.keepEdited === false, settle: !!deps.settle,
-    skipAt: (date, slot) => skipOf(exceptions, date, slot), guestsAt: (date, slot) => guestsOf(exceptions, date, slot) });
+    skipAt: (date, slot) => skipOf(exceptions, date, slot), guestsAt: (date, slot) => guestsOf(exceptions, date, slot), noOne: (d) => noOne.push(d) });
   for (const d of days) { const not = deps.without?.get(slotDayKey(d.date, d.slot)); if (not?.length && !d.fixed) d.not = not; }
   // A planned day's own dishes, saved on the home meal for their person, are that own meal's day for the week's counts.
   for (const o of own) for (const m of days.filter((x) => x.fixed && same(x.slot, ownHome(o)))) {
@@ -640,7 +643,7 @@ async function planInScope(deps: MakePlanDeps & { log: (line: string) => void },
     if (unknown.length === order.length) return done({ ok: false, reason: "no_dishes", ask: noDishesAsk(unknown), say: noDishesAsk(unknown) });
     const gone = unknown.filter((n) => !isMain(n));
     const out = (n: string) => gone.some((u) => same(u, n)) || (() => { const s = slots.find((x) => same(x.name, n)); return s?.kind === "addon" && !!s.addon_of && gone.some((u) => same(u, s.addon_of!)); })();
-    for (const xs of [days, toPlan]) for (let i = xs.length - 1; i >= 0; i--) if (!xs[i].fixed && out(xs[i].slot)) xs.splice(i, 1);
+    for (const xs of [days, toPlan, noOne]) for (let i = xs.length - 1; i >= 0; i--) if (!xs[i].fixed && out(xs[i].slot)) xs.splice(i, 1);
     // A box of a main meal (a tiffin, a lunch or breakfast box) with nothing of its own told carries the family's meal (design
     // 06; manual test 30 Nov: "Nisha's tiffin" asked as a meal with no dishes): never asked about, nothing of its own planned.
     const carried = (n: string) => slots.find((x) => same(x.name, n))?.kind === "custom" && /\b(?:tiffin|lunch|breakfast|dinner)\b/i.test(n);
@@ -762,9 +765,12 @@ async function planInScope(deps: MakePlanDeps & { log: (line: string) => void },
   // hard rule of, a plate past the family's, an own dish more days than said), the family's words, the people, the meals around
   // and the cook's visit. The model's answer is placed as it chose it (findings asked about once, then logged). A meal the model
   // never chose is never planned by code (owner, exp.4): the plan waits.
-  // Family meals only: someone's own dish and a box that carries a meal stay as the code places them (structural, by person).
-  const choosing = slots.filter((s) => s.kind === "main" && !own.some((o) => same(o.name, s.name))).map((s) => ({ slot: s,
-    days: toPlan.filter((d) => same(d.slot, s.name) && !d.fixed && !d.skip && d.dishes.length > 0),
+  // A family meal code reads as not cooked at home or with no one at it is asked too, with what code noticed; a box, an add-on and
+  // someone's own meal with the plate the fill made for it as a proposal, kept where the model leaves it (owner, exp.8).
+  const familyMeal = (name: string) => { const s = slots.find((x) => same(x.name, name)); return s?.kind === "main" && !own.some((o) => same(o.name, name)); };
+  const choosing = slots.map((s) => ({ slot: s,
+    days: [...toPlan.filter((d) => same(d.slot, s.name) && !d.fixed && !d.skip && d.dishes.length > 0),
+      ...(familyMeal(s.name) ? [...days, ...noOne].filter((d) => same(d.slot, s.name) && !d.fixed && noticedServed(d) !== "cooked") : [])],
     templates: filled.templates.get(s.name.toLowerCase()) ?? s.templates ?? [], filled: new Map<string, string[]>() })).filter((m) => m.days.length);
   for (const m of choosing) for (const d of m.days) m.filled.set(d.date, d.dishes.filter((n) => !forOf(d, n).length));
   const howOften = new Map<string, string>();
@@ -776,6 +782,34 @@ async function planInScope(deps: MakePlanDeps & { log: (line: string) => void },
   const aroundNow = () => { const out: Record<string, Record<string, string[]>> = {};
     for (const d of days.filter((x) => !x.skip && x.dishes.length && !own.some((o) => same(o.name, x.slot)))) (out[d.date] ??= {})[d.slot] = d.dishes.filter((n) => !forOf(d, n).length);
     return out; };
+  /** What code noticed of a meal before the choice from the family's exceptions and usual week: each exception covering it, how
+   *  it reads the meal is had when not cooked, no one at it. */
+  const mealFindings = (d: PlanDay): Finding[] => [...exceptionsAt(exceptions, d.date, d.slot).map(exceptionFinding),
+    ...(d.skip ? [servedFinding(SKIP_WORDS[d.skip], skipOf(exceptions, d.date, d.slot) ? "what the family said of that day" : `their usual ${weekdayLong(d.date)}`)] : []),
+    ...(!d.people.length && !d.skip ? [noOneFinding(d.why)] : [])];
+  /** A change's meal no one eats now, gone or back (its line in the reply). */
+  const goneAt = (d: PlanDay) => goneMeals.findIndex((m) => m.date === d.date && same(m.slot, d.slot));
+  /** A meal the model says is not cooked at home (or not had at all, it goes), where code read it otherwise. */
+  const servedAs = (d: PlanDay, noticed: Served, served: Exclude<Served, "cooked">, why: string) => {
+    if (served === noticed) return;
+    ruleImpact({ stage: "plan", rule: "mealChoice.served", quote: `${d.date} ${d.slot}`, before: noticed, after: served, effect: "changed" });
+    log(`${d.date} ${d.slot}: ${served.replace(/_/g, " ")}, the model's word (${why || "no reason given"})`);
+    const tp = toPlan.indexOf(d); if (tp >= 0) toPlan.splice(tp, 1);
+    if (served !== "skipped") { d.skip = served; d.dishes = d.dishes.filter((n) => forOf(d, n).length > 0); return; }
+    const at = days.indexOf(d); if (at >= 0) days.splice(at, 1);
+    if (only && goneAt(d) < 0 && saved.some((x) => x.date === d.date && same(x.slot, d.slot))) {
+      goneMeals.push({ date: d.date, slot: d.slot }); goneText.push({ label: `${weekdayLong(d.date)} ${d.slot}`, skip: null, aside: null, off: null, note: null, dishes: [] });
+    }
+  };
+  /** A meal code read as not cooked (or with no one at it) that the model says is cooked: planned with the rest. */
+  const cookedNow = (d: PlanDay, why: string) => {
+    ruleImpact({ stage: "plan", rule: "mealChoice.served", quote: `${d.date} ${d.slot}`, before: noticedServed(d), after: "cooked", effect: "changed" });
+    log(`${d.date} ${d.slot}: cooked at home, the model's word (${why || "no reason given"})`);
+    d.skip = null;
+    if (!days.includes(d)) days.push(d);
+    if (!toPlan.includes(d)) toPlan.push(d);
+    const g = goneAt(d); if (g >= 0) { goneMeals.splice(g, 1); goneText.splice(g, 1); }
+  };
   /** The meals the model chose nothing for: planned by no one (the plan waits for the model). */
   const unchosen: string[] = [];
   /** The model's choice of each meal it chose, by slot-day key. */
@@ -797,6 +831,11 @@ async function planInScope(deps: MakePlanDeps & { log: (line: string) => void },
     lastWeek: (slot) => (histories.get(slot.toLowerCase()) ?? []).filter((h) => !!h.date && h.date < weekStart && h.date >= addDays(weekStart, -7)).flatMap((h) => h.dishes.map((x) => x.dish)),
     ask: (req) => model(req, INGREDIENTS_RESERVE_MS), log, findingsOf: (d) => noticedBefore.get(slotDayKey(d.date, d.slot)) ?? [],
     placed: (d, chosen, why, cands) => {
+      const noticed = noticedServed(d), served = chosen?.served === "cooked" && !(chosen.people ?? d.people).length ? noticed : chosen?.served ?? noticed;
+      if (served !== "cooked") return servedAs(d, noticed, served, chosen?.why ?? "");
+      if (!chosen && !familyMeal(d.slot)) return;
+      if (noticed !== "cooked") cookedNow(d, chosen?.why ?? "");
+      if (chosen?.people) d.people = chosen.people.map((p) => d.people.find((x) => same(x, p)) ?? p);
       const before = d.dishes.filter((n) => !forOf(d, n).length);
       if (!chosen) {
         ruleImpact({ stage: "plan", rule: "mealChoice.fallback", quote: `${d.date} ${d.slot}`, before: why, after: codePath(db)?.fill ? before : "not planned", effect: "dropped" });
@@ -808,9 +847,11 @@ async function planInScope(deps: MakePlanDeps & { log: (line: string) => void },
       applyChoice(d, chosen, "chosen by the model");
       ruleImpact({ stage: "plan", rule: "mealChoice.chosen", quote: `${d.date} ${d.slot}`, before, after: d.dishes, effect: "changed" });
     } });
+  for (const m of choosing) for (const d of m.days) for (const f of mealFindings(d)) notice(slotDayKey(d.date, d.slot), f);
   if (choosing.length) {
     const t1 = clock();
-    const res = await chooseRange(chooseDeps(choosing));
+    const proposedOf = (d: PlanDay) => (familyMeal(d.slot) ? null : d.dishes.filter((n) => !forOf(d, n).length));
+    const res = await chooseRange({ ...chooseDeps(choosing), proposedOf });
     log(`meals chosen by the model: ${choosing.reduce((n, m) => n + m.days.length, 0)} meals in ${res.split} request${res.split === 1 ? "" : "s"} (${res.calls} made, ${res.fallbacks} not chosen) in ${clock() - t1} ms`);
     if (res.stop && !res.stop.ok) return stopped(res.stop);
     if (unchosen.length) {

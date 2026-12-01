@@ -57,6 +57,10 @@ export function holdsOn(e: Exception, date: string, slot: string): boolean {
   return !e.meals?.length || e.meals.some((m) => same(m, slot));
 }
 
+/** The exceptions a meal's choice is told of (findings): each that holds there, and each occasional one of that meal. */
+export const exceptionsAt = (exs: Exception[], date: string, slot: string): Exception[] =>
+  exs.filter((e) => holdsOn(e, date, slot) || (isOccasional(e) && (!e.meals?.length || e.meals.some((m) => same(m, slot)))));
+
 // ── The store: the house's setup state ──
 
 const stateOf = (db: Db): Record<string, unknown> => { try { const s = JSON.parse(getHouse(db).setup_state ?? "{}"); return s && typeof s === "object" ? s : {}; } catch { return {}; } };
@@ -118,7 +122,8 @@ export function attendanceOf(exs: Exception[], from: string, to: string, boxes: 
     return [];
   });
 }
-/** A whole meal not cooked at home that day: everyone eating out or ordering in, or the meal skipped. */
+/** A whole meal code reads as not cooked at home that day: everyone eating out or ordering in, or the meal skipped. What the
+ *  meal choice is told as noticed; the model's answer decides (judge/mealChoice.ts served), this its fallback. */
 export function skipOf(exs: Exception[], date: string, slot: string): Skip | null {
   const e = exs.find((x) => !x.who?.length && (x.kind === "eat_out" || x.kind === "order_in" || x.kind === "skip") && holdsOn(x, date, slot));
   return !e ? null : e.kind === "order_in" ? "ordered_in" : "eaten_out";

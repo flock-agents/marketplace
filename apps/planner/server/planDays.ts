@@ -300,7 +300,8 @@ export function buildDays(o: { weekStart: string; from: string; slots: Slot[]; p
    *  plan then scores and repairs around it). */
   settle?: boolean;
   /** The family's exceptions for a meal (exceptions.ts): it is not cooked at home that day (eat out, order in, skipped), and
-   *  guests with no names who come to it. */ skipAt?: (date: string, slot: string) => Skip | null; guestsAt?: (date: string, slot: string) => Guest[] }): PlanDay[] {
+   *  guests with no names who come to it. */ skipAt?: (date: string, slot: string) => Skip | null; guestsAt?: (date: string, slot: string) => Guest[];
+  /** A meal code reads no one is at (left out of the days): told with why, for the meal choice to judge. */ noOne?: (d: PlanDay) => void }): PlanDay[] {
   const out: PlanDay[] = [];
   const bySlot = new Map(o.slots.map((s) => [s.name.toLowerCase(), s]));
   for (const date of weekDates(o.weekStart)) {
@@ -367,7 +368,7 @@ export function buildDays(o: { weekStart: string; from: string; slots: Slot[]; p
       // or one made at home on the days the family eats out (madeWhenOut).
       const ownDay = (s.templates ?? []).some((t) => (t.days as string[] | undefined)?.includes(day));
       const skip = o.skipAt?.(date, s.name) ?? s.skip_days.find((x) => x.day === day)?.skip ?? (s.kind === "addon" && main && main !== s && !ownDay && !madeWhenOut(s, o.slots) ? main.skip_days.find((x) => x.day === day)?.skip : null) ?? null;
-      if (!people.length && !skip) continue;
+      if (!people.length && !skip) { o.noOne?.({ date, slot: s.name, people, guests: [], occasion: null, new_dishes_allowed: null, skip: null, edited: false, fixed: false, why, fasting, dishes: [], note: null, off }); continue; }
       out.push({ date, slot: s.name, people, guests: o.guestsAt?.(date, s.name) ?? [], occasion: null, new_dishes_allowed: null, skip, edited: false, fixed: false, why, fasting, dishes: [], note: null, off });
     }
   }
