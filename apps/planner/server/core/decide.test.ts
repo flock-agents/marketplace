@@ -6,9 +6,9 @@ import { describe, expect, it } from "bun:test";
 import { boot } from "../testkit";
 import { sdkDecide, type Decide, type DecideRequest, type DecisionAnswer } from "../model";
 import { fakeModel } from "./fakeModel.fixture";
-import { MAX_QUESTIONS, windowText } from "./decide";
+import { decisionItems, MAX_QUESTIONS, windowText } from "./decide";
 import { SCORER, scorerOf } from "./tiers";
-import type { PlannedMeal } from "./types";
+import type { Household, PlannedMeal } from "./types";
 
 const NOW = () => new Date("2026-12-01T10:00:00");
 const need = (id: string, text: string, scope = "plate") => ({ id, text, meals: [], hard: false, scope, said: { quote: text } });
@@ -176,5 +176,17 @@ describe("the decision scorer", () => {
     const r = await sdkDecide({ model: { decide: async (x: unknown) => { sent = x; return { ok: true, answers: {}, model: "m" }; } } })(req);
     expect(r.ok).toBe(true);
     expect(sent).toEqual({ state: "s", questions: req.questions, task: "plan" });
+  });
+});
+
+describe("what the family asked for at a meal", () => {
+  it("is in every plate question of that meal, and only that meal", () => {
+    const plan = [meal("2026-12-05", "Dinner", ["Ragi dosa"], ["asha", "ravi"]), meal("2026-12-06", "Dinner", ["Rice", "Moong dal"], ["asha", "ravi"])];
+    const items = decisionItems({ household: HOME as unknown as Household, plan, history: [], toScore: plan, changeable: [], findings: [],
+      wants: { "2026-12-05 Dinner": "just ragi dosa for Asha, nothing extra" } });
+    const plates = items.filter((it) => it.kind === "plate");
+    const asked = (date: string) => plates.filter((it) => it.meals[0].startsWith(date)).map((it) => it.question.instructions?.includes("just ragi dosa for Asha"));
+    expect(asked("2026-12-05")).toEqual([true, true]);
+    expect(asked("2026-12-06")).toEqual([false, false]);
   });
 });

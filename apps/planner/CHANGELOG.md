@@ -1,5 +1,9 @@
 # Changelog
 
+## 5.0.0-exp.5
+
+- When you ask for a meal a certain way, like "just ragi dosa for Appa", I keep it that way.
+
 ## 5.0.0-exp.4
 
 - A meal you eat out or order in stays that way: I never plan food for it.

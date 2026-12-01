@@ -17,7 +17,7 @@ import type { Ask, Asked } from "./ask";
 import { dishesLine, nameOf, needsText, needText } from "./context";
 import { findingsSection } from "./findings";
 import { needsFor, platesFor, presentAt } from "./presence";
-import type { Finding, MealScore, Scorer, ScoreInput, Scores } from "./score";
+import { wantText, type Finding, type MealScore, type Scorer, type ScoreInput, type Scores } from "./score";
 import { allNeeds, DEFAULT_BARS, holdsFor, mealKey, scopeOf, type Bars, type Household, type Need, type PlannedMeal } from "./types";
 
 /** The most questions the decision model takes in one call (Flock's System One check). */
@@ -77,7 +77,7 @@ export function sessionsOf(h: Household, plan: PlannedMeal[]): Session[] {
 const usualAt = (h: Household, meal: string): string => h.routine.meals.find((s) => same(s.name, meal))?.usual?.trim() ?? "";
 
 /** The meal questions of one meal: a plate per present person and a yes-or-no per plate need that holds for any of them there. */
-function mealItems(h: Household, m: PlannedMeal, add: (it: Omit<Item, "name">) => void): void {
+function mealItems(h: Household, m: PlannedMeal, want: string | undefined, add: (it: Omit<Item, "name">) => void): void {
   const present = presentAt(h.tree, h.routine.where, m.date, m.meal);
   const plates = platesFor(m, present, h.tree);
   const usual = usualAt(h, m.meal);
@@ -88,7 +88,7 @@ function mealItems(h: Household, m: PlannedMeal, add: (it: Omit<Item, "name">) =
   for (const p of plates) {
     const text = `${nameOf(h.tree, p.who)}'s plate at ${at(m)}${p.packed ? " (packed)" : ""}: ${p.dishes.join(", ") || "(nothing)"}${p.note ? ` [${p.note}]` : ""}`;
     add({ group: "meal", kind: "plate", ref: p.who, text, meals: [mealKey(m)], question: { type: "score", criteria: PLATE_LEVELS,
-      instructions: `${text}.${usual ? ` What this family generally eats at ${m.meal}: ${usual}.` : ""} Their needs here: ${needsOf(p).map((x) => x.text).join("; ") || "none said"}. Is this the kind of food this family eats, and how well does this plate fit them?` } });
+      instructions: `${text}.${usual ? ` What this family generally eats at ${m.meal}: ${usual}.` : ""} Their needs here: ${needsOf(p).map((x) => x.text).join("; ") || "none said"}.${wantText(want)} Is this the kind of food this family eats, and how well does this plate fit them?` } });
   }
   const byNeed = new Map<string, { need: Need & { node: string }; plates: typeof plates }>();
   for (const p of plates) for (const x of needsOf(p)) {
@@ -108,7 +108,7 @@ export function decisionItems(i: ScoreInput): Item[] {
   const h = i.household;
   const items: Item[] = [];
   const add = (it: Omit<Item, "name">) => items.push({ ...it, name: `${it.kind}_${items.length}` });
-  for (const m of i.toScore) mealItems(h, m, add);
+  for (const m of i.toScore) mealItems(h, m, i.wants?.[mealKey(m)], add);
   for (const s of sessionsOf(h, i.plan)) {
     const text = `${s.cook} cooking on ${weekdayOf(s.date)} ${s.date}: ${s.meals.map((m) => `${m.meal}: ${m.dishes.join(", ")}`).join("; ")}`;
     add({ group: "meal", kind: "session", ref: "", text, meals: s.meals.map(mealKey), question: { type: "score", criteria: SESSION_LEVELS,

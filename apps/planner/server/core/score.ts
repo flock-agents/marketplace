@@ -73,7 +73,12 @@ export const SCORE_SCHEMA = {
 };
 
 /** `changeable`: the meals a failure may name for change (sessions, variety); `findings`: code's automatic observations. */
-export type ScoreInput = { household: Household; plan: PlannedMeal[]; history: PlannedMeal[]; toScore: PlannedMeal[]; changeable: string[]; findings: string[] };
+export type ScoreInput = { household: Household; plan: PlannedMeal[]; history: PlannedMeal[]; toScore: PlannedMeal[]; changeable: string[]; findings: string[];
+  /** What the family asked for at a meal, by its key ("2026-12-05 Breakfast"): their word for that meal outranks the usual. */
+  wants?: Record<string, string> };
+
+/** The family's own ask for a meal, as a scorer reads it. */
+export const wantText = (want: string | undefined): string => (want ? ` The family asked for this meal: "${want}"; what they asked is right for it.` : "");
 
 /** A meal's plates to score, one per person eating it, each with the needs that hold for them there; someone listed for the meal
  *  with no plate (a fast through it) is shown as having none. */
@@ -93,7 +98,7 @@ export function scorePrompt(i: ScoreInput): { system: string; user: string; sche
     "Household (the needs are in the checklist below):", planningText(i.household, { needs: false }), "",
     "The plan (each meal's dishes; the plates to score are below):", dishesText(i.plan), "",
     "Recent meals (history):", dishesText(i.history), "",
-    "Plates to score:", i.toScore.length ? i.toScore.map((m) => platesText(i.household, m)).join("\n") : "(none: their scores are known)", "",
+    "Plates to score:", i.toScore.length ? i.toScore.map((m) => platesText(i.household, m) + wantText(i.wants?.[mealKey(m)])).join("\n") : "(none: their scores are known)", "",
     "Needs checklist:", needsText(i.household), "",
     "Meals that may change:", i.changeable.join(", ") || "(none)", "",
     ...findingsSection(i.findings),
