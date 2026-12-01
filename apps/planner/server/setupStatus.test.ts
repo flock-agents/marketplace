@@ -2,7 +2,7 @@
 // snapshot, and the route on a booted app with a fake model.
 import { describe, it, expect } from "bun:test";
 import { boot } from "./testkit";
-import { byTopic, holds, lunchKnown, setupStatus, statusHousehold, FIRST_PLAN_DAYS, NOW_MAX, SPECIAL_KEY, type OpenAsk, type Snapshot } from "./setupStatus";
+import { byTopic, holds, lunchKnown, setupStatus, statusHousehold, FIRST_PLAN_DAYS, NOW_MAX, SPECIAL_KEY, WAITING, type OpenAsk, type Snapshot } from "./setupStatus";
 import { QUESTIONS } from "./setupQuestions";
 import { addDays } from "./dates";
 import { closeAsked } from "./updateState";
@@ -235,7 +235,8 @@ describe("\"anything special?\", asked once with the confirms (owner: nothing re
     const asked = { ...SPECIAL, asked_at: "2026-11-27T09:00:00.000Z" };
     let s = setupStatus(snap({ answered: ROUNDS_DONE, asks: [asked], now: NOW }), TODAY);
     expect(s.ready).toBe(false);
-    expect(s.step).toBeUndefined();
+    expect(s.step).toEqual({ do: "wait" });
+    expect(s.next).toBe(WAITING);
     s = setupStatus(snap({ answered: ROUNDS_DONE, asks: [{ ...asked, closed_at: "2026-11-27T09:30:00.000Z" }], now: NOW }), TODAY);
     expect(s.step?.do).toBe("first_plan");
   });
@@ -260,7 +261,8 @@ describe("setup is done only with nothing left open (A6)", () => {
     expect(setupStatus(snap({ ...all, answered: READY }), TODAY).stage).toBe("done");
     const s = setupStatus(snap({ ...all, answered: READY, asks: [ask("fast:dad", "fast", { asked_at: "2026-11-26T10:00:00.000Z" })] }), TODAY);
     expect(s.stage).toBe("feedback");
-    expect(s.step).toBeUndefined();
+    expect(s.step).toEqual({ do: "wait" });
+    expect(s.next).toBe(WAITING);
   });
 
   it("a confirm raised during the first week is asked by the status (the update hands none out during setup)", () => {
@@ -269,9 +271,29 @@ describe("setup is done only with nothing left open (A6)", () => {
   });
 
   it("once done, it stays done: a later ask is the update's to ask", () => {
-    const s = setupStatus(snap({ answered: [], doneAt: "2026-11-20T10:00:00.000Z", asks: [ask("fast:dad", "fast")], now: NOW }), TODAY);
+    const s = setupStatus(snap({ answered: [], planned: [TODAY], doneAt: "2026-11-20T10:00:00.000Z", asks: [ask("fast:dad", "fast")], now: NOW }), TODAY);
     expect(s.stage).toBe("done");
     expect(s.step).toEqual({ do: "done" });
+  });
+
+  it("never done before a plan was made: the first plan is next", () => {
+    const s = setupStatus(snap({ answered: READY, planned: [], doneAt: "2026-11-20T10:00:00.000Z", now: NOW }), TODAY);
+    expect(s.stage).toBe("first_task");
+    expect(s.step?.do).toBe("first_plan");
+    expect(s.next).toContain("plan");
+  });
+
+  it("every status has a next; before a plan it is never done", () => {
+    const shapes = [snap({ answered: [], now: NOW }), snap({ answered: ROUNDS_DONE, now: NOW }), snap({ answered: READY, now: NOW }),
+      snap({ answered: ROUNDS_DONE, asks: [{ ...SPECIAL, asked_at: "2026-11-27T09:00:00.000Z" }], now: NOW }),
+      snap({ answered: READY, doneAt: "2026-11-20T10:00:00.000Z", now: NOW })];
+    for (const shape of shapes) {
+      const s = setupStatus({ ...shape, planned: [] }, TODAY);
+      expect(s.next).toBeTruthy();
+      expect(s.stage).not.toBe("done");
+      expect(s.step?.do).not.toBe("done");
+      if (s.ready) expect(s.step?.do).toBe("first_plan");
+    }
   });
 });
 
@@ -431,6 +453,6 @@ describe("the status route hands out the confirms", () => {
     closeAsked(k.kit.db, new Date().toISOString());
     const r = await k.op("status", {});
     expect(r.act_now).toBe(true);
-    expect(r.focus).toContain("Call planner_plan {} now");
+    expect(r.focus).toContain("call planner_plan {} (or POST /api/apps/planner/ops/plan with {} as the body) now");
   });
 });

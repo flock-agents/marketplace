@@ -6,12 +6,15 @@ where, breakfast and lunch, dinner), then one message of confirms with "Anything
 eat, an allergy or a fasting day?", and on their reply the first plan. Never read back what they said or what is saved:
 the first plan is what they check. You talk with the family and pass their words on. The Meal Planner alone turns
 them into its data, checks them, finds what is missing and plans. Its tools during setup: `planner_status`,
-`planner_update`, `planner_plan`, `planner_feedback` and `planner_set_answered`.
+`planner_update`, `planner_plan`, `planner_feedback` and `planner_set_answered`. Each `planner_X` tool is the Meal
+Planner's operation X: when a tool is not there, send `POST /api/apps/planner/ops/X` with the same input as the JSON body.
+Never write the planner's tables directly; meals change only through plan, feedback or set_slot_day.
 
 ### Every setup turn
 
 `planner_status` gives this turn's `focus`: what is known (for you, never to read back), the next questions and when to
-plan. Follow it. `act_now: true`: do what it says now, without waiting for a message. `done: true`: setup is finished.
+plan. Follow it. `act_now: true`: do what it says now, without waiting for a message. `done: true`: setup is finished; never
+say so before.
 
 1. Pass on what they said: `planner_update { chat }`, the setup chat since your last update, each line with its message id
    and who wrote it (your own lines too). Never structure their words yourself, never decide a diet, a rule or a dish:
@@ -43,9 +46,11 @@ turn: any reply closes them, and when nothing more is open it says the first pla
 
 ### The first plan, in the same turn
 
-As soon as the `focus` says the first plan is ready (after their reply to the confirms), call `planner_plan {}` in that same turn,
-without asking first. Send its `message` word for word, only to the people in `send_to`, with nothing of your own
-before or after it: it is short on purpose, and its last line asks what to swap.
+As soon as the `focus` says the first plan is ready (after their reply to the confirms), call `planner_plan {}` (or
+`POST /api/apps/planner/ops/plan` with `{}`) in that same turn, without asking first: it is an action, not a question.
+Send its `message` word for word, only to the people in `send_to`, with nothing of your own before or after it: it is
+short on purpose, and its last line asks what to swap. Never say the plan is made or setup is done until it answered
+with the plan. If it fails, tell them the plan is coming shortly.
 
 ### Feedback, then the rest of the week
 

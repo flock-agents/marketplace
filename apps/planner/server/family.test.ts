@@ -192,6 +192,13 @@ describe("the house", () => {
     expect(unknownOperation("zzzz").error).not.toContain("Did you mean");
   });
 
+  it("a Butler tool name (planner_plan) points at its operation (plan)", async () => {
+    const { unknownOperation } = await import("./agentOps");
+    expect(unknownOperation("planner_plan").error).toContain("Did you mean plan? Its fields: from, days.");
+    expect(unknownOperation("planner_set_slot_day").error).toContain("Did you mean set_slot_day?");
+    expect(unknownOperation("planner_save_person").error).toContain("Did you mean set_person?");
+  });
+
   it("on an install paired with Flock the settings are written with the app's own token", async () => {
     const { op, owner } = await boot({ token: "app-secret" });
     // The kit's settings route refuses a caller without the token; the operation holds it.

@@ -40,6 +40,17 @@ export function connectRules(): string {
 
 const SEND_PLAN = "send its message as it is, only to the people in send_to, with nothing of your own before or after it";
 
+/** Each planner_ tool is one of the app's operations, also reachable by its route when the tool is not there (a run where
+ *  planner_plan was missing ended with no plan and the family told it was all set). */
+export const OPS_ROUTE = "Each planner_X tool is the Meal Planner's operation X. When a planner_ tool is not there, send POST /api/apps/planner/ops/X with the same input as the JSON body.";
+const planCall = (input: string) => `planner_plan ${input} (or POST /api/apps/planner/ops/plan with ${input} as the body)`;
+
+/** The first plan is an action, and never said to be made before it is. */
+export const FIRST_PLAN = `Everything the first plan needs is known. This is an action, not a question: call ${planCall("{}")} now, in this turn, without asking first, and ${SEND_PLAN}. Never say the plan is made or setup is done until it answers with the plan. If it fails, tell them the plan is coming shortly.`;
+
+/** Nothing to do until they reply: never read as done. */
+export const WAIT = "Waiting for their reply: setup is not finished. Never tell them it is done or that the plan is made. When they reply, pass their words to planner_update { chat }, then call planner_status in this same turn and do what its focus says.";
+
 const knownPart = (known: string[]): string => (known.length
   ? `Known so far (for you only, never read it back): ${known.slice(0, KNOWN_MAX).join("; ")}.`
   : "Nothing is saved yet.");
@@ -67,7 +78,7 @@ function confirmPart(asks: OpenAsk[]): string {
  *  planned only once they confirm it (setupRanges.ts). */
 function feedbackPart(pending: PendingPlan | undefined): string {
   const next = "Send what they say (an OK or what to swap) to planner_feedback { words, who } and send its message as it is; then planner_status in this same turn and do what its focus says.";
-  if (pending && !pending.shown) return `The plan may not have reached them yet. Call planner_plan {} now: it answers that plan again with a short ask; ${SEND_PLAN}. Plan nothing further until they answer.\n${next}`;
+  if (pending && !pending.shown) return `The plan may not have reached them yet. Call ${planCall("{}")} now: it answers that plan again with a short ask; ${SEND_PLAN}. Plan nothing further until they answer.\n${next}`;
   return `The plan is with them. Ask one short question about it (does it work, what to swap). ${next} Plan nothing further until they answer.`;
 }
 
@@ -76,21 +87,22 @@ function stepPart(step: Step | undefined, s: SetupStatus): string {
   switch (step?.do) {
     case "ask": return [askPart(s.gaps, step.ask), HOW_TO_ASK, AFTER_REPLY].join("\n\n");
     case "confirm": return [confirmPart(step.asks), HOW_TO_ASK].join("\n\n");
-    case "first_plan": return `Everything the first plan needs is known. Call planner_plan {} now, in this turn, without asking first, and ${SEND_PLAN}.`;
+    case "first_plan": return FIRST_PLAN;
     case "ask_feedback": return [feedbackPart(step.pending), HOW_TO_ASK].join("\n\n");
-    case "plan_rest": return `Plan the rest of the week now: planner_plan { from: "${step.from}", days: ${step.days} }, and ${SEND_PLAN}.`;
+    case "plan_rest": return `Plan the rest of the week now: ${planCall(`{ from: "${step.from}", days: ${step.days} }`)}, and ${SEND_PLAN}.`;
     case "grocery_apps": return [
       "Ask which apps they order groceries on (Zepto, Blinkit, Instamart, BigBasket or Amazon). Naming them only saves them: pass the reply to planner_update { chat }, and start no sign-in from it.",
       `In the turn they name them, once saved, offer to connect them:\n${connectRules()}`, HOW_TO_ASK].join("\n\n");
     case "connect_apps": return [`They order groceries on ${andList(step.apps)}, not connected yet.`, connectRules(), HOW_TO_ASK].join("\n\n");
     case "done": return s.next ?? "";
-    default: return `Nothing to ask now. When food comes up, pass their words to planner_update { chat }.`;
+    case "wait":
+    default: return WAIT;
   }
 }
 
 /** The focus for this turn, from the planner's checklist. */
 export function setupFocus(s: SetupStatus): SetupFocus {
   const done = s.stage === "done";
-  const focus = ["Meal Planner setup.", knownPart(s.known), stepPart(s.step, s)].join("\n\n");
+  const focus = ["Meal Planner setup.", OPS_ROUTE, knownPart(s.known), stepPart(s.step, s)].join("\n\n");
   return { done, focus, ...(s.step?.do === "first_plan" ? { act_now: true as const } : {}) };
 }

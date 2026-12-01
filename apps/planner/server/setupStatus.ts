@@ -68,6 +68,8 @@ export type Step =
   | { do: "grocery_apps" }
   /** The apps are named, none connected and connecting was never offered: offer it once. */
   | { do: "connect_apps"; apps: string[] }
+  /** Nothing to ask or do until the family replies: setup is not finished. */
+  | { do: "wait" }
   | { do: "done" };
 export type PendingPlan = { from: string; to: string; shown: boolean };
 export type SetupStatus = { ready: boolean; stage: Stage; known: string[]; missing: Missing[]; coverage: Coverage[]; gaps: Gap[]; first_task: string; step?: Step; next?: string };
@@ -120,6 +122,8 @@ const HEARD_MAX = 160;
 const daysBetween = (a: string, b: string): number => Math.round((Date.parse(`${b}T12:00:00`) - Date.parse(`${a}T12:00:00`)) / 86_400_000);
 
 export const FIRST_TASK = `Make a ${FIRST_PLAN_DAYS}-day meal plan from tomorrow`;
+/** The checklist's `next` while the family's reply is awaited: never read as done. */
+export const WAITING = "Waiting for their reply; setup is not finished";
 export const HOW_IT_WORKS_NEXT = "Setup is done: tell them once, in one short message, how it goes from here: a plan for the week every Sunday, a check at 3 pm and 7 pm with the cart, nothing ordered without their yes, and a reel they send can be saved as a recipe";
 
 // ── What it is read from ──
@@ -333,13 +337,13 @@ export function setupStatus(s: Snapshot, today: string, questions: Question[] = 
   if (planned && !groceryAsked(s)) other.sort((a, b) => Number(AFTER_PLAN.has(b.id)) - Number(AFTER_PLAN.has(a.id)));
   const missing = [...blocking.map((m) => (now.includes(m) ? m : { ...m, critical: "later" as const })), ...(planned ? [...skipped, ...other] : [...other, ...skipped])];
   const step = stepOf(s, stage, now, confirms, today);
-  const next = step && nextOf(step);
-  return { ready, stage, known, missing, coverage, gaps, first_task: FIRST_TASK, ...(step ? { step } : {}), ...(next ? { next } : {}) };
+  return { ready, stage, known, missing, coverage, gaps, first_task: FIRST_TASK, step, next: nextOf(step) };
 }
 
 function stageOf(s: Snapshot, ready: boolean, today: string): Stage {
   const start = s.planned[0];
-  if (s.doneAt) return "done";
+  // Never done before a plan was made: the first plan is the setup's first task.
+  if (s.doneAt && start) return "done";
   if (start && daysBetween(start, today) >= SETUP_SETTLED_DAYS) return "done";
   if (!ready) return "asking";
   // Never done while a confirm handed out has no reply or one is still to ask (A6).
@@ -358,11 +362,11 @@ function roundAsk(now: Missing[]): string | undefined {
   return mealsAsk(meals.map(([, name]) => name), ids.includes("childMeals"));
 }
 
-function stepOf(s: Snapshot, stage: Stage, now: Missing[], confirms: OpenAsk[], today: string): Step | undefined {
+function stepOf(s: Snapshot, stage: Stage, now: Missing[], confirms: OpenAsk[], today: string): Step {
   if (stage === "asking") {
     if (now.length) { const ask = roundAsk(now); return { do: "ask", ids: now.map((m) => m.id), ...(ask ? { ask } : {}) }; }
     // The confirms handed out wait for the family's reply: nothing more to ask meanwhile.
-    return confirms.length ? { do: "confirm", asks: confirms } : undefined;
+    return confirms.length ? { do: "confirm", asks: confirms } : { do: "wait" };
   }
   if (stage === "first_task") return { do: "first_plan", from: firstPlanFrom(today, s.now), days: FIRST_PLAN_DAYS };
   if (stage === "done") return { do: "done" };
@@ -373,7 +377,7 @@ function stepOf(s: Snapshot, stage: Stage, now: Missing[], confirms: OpenAsk[], 
   if (gap.length) return { do: "plan_rest", from: gap[0], days: daysBetween(gap[0], addDays(s.planned[0], SETUP_PLAN_DAYS - 1)) + 1 };
   if (!groceryAsked(s)) return { do: "grocery_apps" };
   if (connectDue(s)) return { do: "connect_apps", apps: s.apps.named.map(appName) };
-  return undefined;
+  return { do: "wait" };
 }
 
 /** The checklist's `next`: a step in the planner's own words (its UI and tests read it; the Butler reads the focus). */
@@ -387,6 +391,7 @@ function nextOf(step: Step): string {
     case "plan_rest": return `Plan the rest of the week: make_plan { from: "${step.from}", days: ${step.days} }`;
     case "grocery_apps": return "Ask which grocery apps they use; naming them only saves them, then offer once to connect them";
     case "connect_apps": return `Offer once to connect ${andList(step.apps)}; on a yes connect it at once, then read its past orders (import_order_history)`;
+    case "wait": return WAITING;
     case "done": return HOW_IT_WORKS_NEXT;
   }
 }
