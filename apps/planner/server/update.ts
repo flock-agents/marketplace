@@ -1429,13 +1429,25 @@ export function mountUpdateRoutes(hono: Hono<any>, deps: Omit<UpdateDeps, "hono"
       asks, correction: planned(d.db), model: "read" } };
   });
   write("/api/setup/feedback", async (b, by, c) => ({ body: sent(await runFeedback(d, b, by, forwarded(c))) }));
-  // plan { from?, days? }: the first plan of the setup, 3 days from tomorrow (today when the day has barely begun) unless said.
+  // plan { from?, days?, suggest_new? }: the first plan of the setup, 3 days from tomorrow (today when the day has barely begun)
+  // unless said. suggest_new: their answer to the no_dishes question was "suggest some", "I don't know" or "leave it for now".
   write("/api/setup/plan", async (b, _by, c) => {
     const from = b.from === undefined ? firstPlanFrom(todayStr(d.now()), d.now()) : str(b.from);
     const days = b.days === undefined ? FIRST_PLAN_DAYS : b.days;
-    const res = await hono.request("/api/plan", { method: "POST", headers: { "Content-Type": "application/json", ...forwarded(c) }, body: JSON.stringify({ from, days }) });
+    if (b.suggest_new !== undefined && typeof b.suggest_new !== "boolean") refuse("suggest_new must be true or false");
+    const res = await hono.request("/api/plan", { method: "POST", headers: { "Content-Type": "application/json", ...forwarded(c) },
+      body: JSON.stringify({ from, days, ...(b.suggest_new ? { suggest_new: true } : {}) }) });
     const body = await res.json().catch(() => null) as any;
     if (!res.ok) refuse(body?.reason ?? `the plan was not made (${res.status})`);
-    return { body };
+    return { body: body?.reason === "no_dishes" && body.ask ? { ...body, say: noDishesSetupSay(body.ask) } : body };
   });
+}
+
+/** Live 2026-12-01: "i dont know this. ignore for now" to the no_dishes question looped ~20 calls (status kept saying plan,
+ *  plan kept asking, make_plan is closed in setup). Their answer has one way on: dishes through update and plan again, or
+ *  plan with new dishes, once. */
+export function noDishesSetupSay(ask: string): string {
+  return `Ask them this, word for word: "${ask}" Then wait for their answer. Dishes they name go through update, then plan again. ` +
+    `If they say to suggest some, that they don't know, or to leave it for now: plan { suggest_new: true }, once, and send its message. ` +
+    `Never call plan again in the turn it said no_dishes.`;
 }

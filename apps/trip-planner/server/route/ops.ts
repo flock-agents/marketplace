@@ -53,7 +53,20 @@ const ChangeInput = z.discriminatedUnion("op", [
 const DAY = 86_400_000;
 const ms = (d: string) => Date.parse(`${d.slice(0, 10)}T00:00:00Z`);
 const tripNights = (start: string, end: string) => Math.round((ms(end) - ms(start)) / DAY);
-const firstSay = (e: z.ZodError) => e.issues[0]?.message && !/^Invalid/.test(e.issues[0].message) ? e.issues[0].message : `I can't use ${e.issues[0]?.path.join(".") || "that"} in the route.`;
+/** The shape each part of the route takes, so a refusal says how to fix it (live 2026-12-01: "I can't use start in the
+ *  route", four times, and the trip was never laid out). */
+const ROUTE_SHAPES: Record<string, string> = {
+  start: '{"place": "<city>", "date": "YYYY-MM-DD"}', end: '{"place": "<city>", "date": "YYYY-MM-DD"}',
+  stops: '[{"place": "<city>", "nights": <whole number, at least 1>, "photo"?: "<https link>"}]',
+  travellers: '{"adults": <number>, "children_ages"?: [<ages>]}',
+};
+const firstSay = (e: z.ZodError) => {
+  const i = e.issues[0];
+  if (i?.message && !/^Invalid/.test(i.message)) return i.message;
+  const field = String(i?.path[0] ?? "");
+  const shape = ROUTE_SHAPES[field];
+  return `I can't use ${i?.path.join(".") || "that"} in the route.${shape ? ` ${field} is ${shape}.` : ""}`;
+};
 
 const read = (kit: Db): RouteRow[] =>
   (kit.db.select().from(route_rows).orderBy(asc(route_rows.seq)).all() as any[]).map(({ prefs: _p, ...r }) => r as RouteRow);

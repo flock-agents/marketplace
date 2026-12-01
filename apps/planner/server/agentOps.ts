@@ -85,7 +85,7 @@ export const FIELDS: Record<string, { fields: string[]; need?: string[] }> = {
   status: { fields: ["person"] },
   set_answered: { fields: ["ids", "skipped", "remove"], need: ["ids"] },
   update: { fields: ["updates", "chat", "butler"] },
-  plan: { fields: ["from", "days"] },
+  plan: { fields: ["from", "days", "suggest_new"] },
   feedback: { fields: ["words", "who", "chat"], need: ["words"] },
   make_plan: { fields: ["week_start", "from", "days", "keep_edited", "meals", "household", "suggest_new"] },
   set_slot: { fields: ["name", "kind", "addon_of", "usual_people", "days", "skip_days", "order", "remove"], need: ["name"] },

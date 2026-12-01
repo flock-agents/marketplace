@@ -96,3 +96,18 @@ describe("a read that could not run says what to do", () => {
     expect(r.say).toBe(FEEDBACK_NOT_READ_SAY);
   });
 });
+
+// Live 2026-12-01: "i dont know this. ignore for now" to the dishes question looped ~20 calls; plan's no_dishes now says the one way on.
+describe("the setup's plan with none of their dishes known", () => {
+  it("no_dishes says: ask word for word; suggest some / don't know / leave it is plan { suggest_new: true }, once", async () => {
+    const { noDishesSetupSay } = await import("./update");
+    const say = noDishesSetupSay("I don't know your dishes for lunch yet. Or say \"suggest some\".");
+    expect(say).toContain("I don't know your dishes for lunch yet.");
+    expect(say).toContain("leave it for now: plan { suggest_new: true }, once");
+  });
+  it("plan takes suggest_new during setup, as true or false only", async () => {
+    const k = await boot({ household: async () => FACTS, now: at });
+    expect(JSON.stringify(await k.op("plan", { suggest_new: "yes" }))).toContain("suggest_new must be true or false");
+    expect(JSON.stringify(await k.op("plan", { suggest_new: true }))).not.toContain("not a field");
+  });
+});

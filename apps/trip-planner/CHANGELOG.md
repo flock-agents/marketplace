@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.10.8
+
+- **A booking already made goes on the route during setup.** `row_booked` was not among the setup's tools, so marking the booked train on the Varkala route was refused while the trip was being set up (live), and the dashboard kept only the outline.
+- **A route that is refused says how to fix it.** A part of the route in the wrong shape answered only "I can't use start in the route" (live: Butler sent the Varkala route four times and gave up). It now says the shape that part takes, such as `start is {"place": "<city>", "date": "YYYY-MM-DD"}`.
+
 ## 0.10.7
 
 - **What was read of a hearted stay comes along with it.** A stay found again already has a few photos from the search, so the listing's own were not carried, and one hearted again by hand was skipped altogether (live Bali run: Villa Pacekan kept 5 of its 12 photos and none of its reviews, and asked to be fetched again). The listing's photos and reviews are now joined with what the search brought, the listing's first, whether or not the stay was hearted again.
