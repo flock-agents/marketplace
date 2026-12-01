@@ -1,7 +1,12 @@
 # Changelog
 
+## 3.5.1
+
+- To-dos are published as prepared: the agent already decided each step, its due day and why, so Flock shows them on Home at once and no Personal Assistant sorts them again.
+
 ## 3.5.0
 
+- A class named without its time is not added yet: the setup asks once for the missing times, so each class gets its hour-before reminder.
 - The first read runs straight away: the school app's hand-off asks the Flock Assistant to end its report with the routine's id and "run it once now", and the setup has the agent start it; once the WhatsApp chats are shared, the setup has the agent start the WhatsApp read once.
 - **The calendar has a setup** (owner 2026-11-30). Picked in the Butler's opening, it asks one question at a time: how the school sends updates (a WhatsApp group, a school app or email), then classes and activities outside school (whose, the day and the time), which go on the calendar weekly with a reminder an hour before unless they say otherwise.
   - `agentInterface.setup` names `status`, the new `calendar-setup` skill and its tools.

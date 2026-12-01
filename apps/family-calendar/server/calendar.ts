@@ -95,7 +95,9 @@ function taskOf(t: TodoRow, e: EventRow | undefined): Record<string, unknown> {
   const spec = t.kind ? K.kindSpec(t.kind) : undefined;
   return { sourceRef: todoRef(t.event_id, t.key), title: t.title, due, dueTimed: !!t.due_time, showFrom: t.show_from, status: "backlog",
     maxDue: Math.max(maxDue, due), maxDueReason: reason.length > 120 ? `${reason.slice(0, 119)}…` : reason,
-    context: { app: "family-calendar", eventId: t.event_id, ...(t.kind ? { kind: t.kind } : {}), ...(t.why ? { why: t.why } : {}) },
+    // Prepared: the agent already decided this step, its due day and why (plan_done, or the reader's import), so Flock puts it
+    // on Home at once and no Personal Assistant sorts it again (owner 2026-12-01).
+    context: { app: "family-calendar", eventId: t.event_id, prepared: true, ...(t.kind ? { kind: t.kind } : {}), ...(t.why ? { why: t.why } : {}) },
     // A step that follows from the event or the family's habits is offered to Flock as a cover (Calendar Desk's): when the family
     // already has that TODO, Flock ties it to the event and makes nothing.
     ...(e && spec && spec.tier !== "judgement" ? { cover: { kind: spec.kind, eventTitle: e.title, ...(e.location ? { eventLocation: e.location } : {}), eventDate: e.date } } : {}) };
