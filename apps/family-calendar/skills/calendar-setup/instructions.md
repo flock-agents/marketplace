@@ -37,6 +37,11 @@ word:
    the same, privately.
 5. "Any classes or activities outside school, like swimming or music? Tell me whose, the day and the time."
 
+Order, by topic: the school's updates (1, 2, then wait for the school sign-in), then activities (5), then connecting
+WhatsApp (3) and Gmail (4). After a yes to WhatsApp, wait until their Personal Assistant has shared the chats (Flock's line
+says which) or they say later: `setup_answered { item: "whatsapp_shared" }` (or `skipped: true`); never say the calendar is
+set up while that is open.
+
 ### Their reply
 
 - To the first question: `school_updates { channels, app?, whatsapp_for?, words }`, with `channels` from whatsapp, app

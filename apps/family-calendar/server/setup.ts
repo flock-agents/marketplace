@@ -15,7 +15,7 @@ import { getMeta, setMeta, type Cal, type OpError } from "./calendar";
 
 export const CHANNELS = ["whatsapp", "app", "email"] as const;
 type Channel = (typeof CHANNELS)[number];
-export const ITEMS = ["updates", "school_app", "school_sign_in", "whatsapp", "email", "activities"] as const;
+export const ITEMS = ["updates", "school_app", "school_sign_in", "activities", "whatsapp", "whatsapp_shared", "email"] as const;
 type Item = (typeof ITEMS)[number];
 
 export const SCHOOL_UPDATES_FIELDS = ["channels", "app", "app_url", "words", "check_time", "whatsapp_for"];
@@ -137,15 +137,19 @@ export async function setupStatus(cal: Cal): Promise<{ done: boolean; focus: str
       `If they ask for it, resend the sign-in link itself, never "tap the card above".`,
       `Done when they say they signed in, the plan reports it, or Flock's line that the sign-in is done arrives here: setup_answered { item: "school_sign_in" }, then call status and ask its next question in the same message.`,
       `They say later or no: setup_answered { item: "school_sign_in", skipped: true }, one plain line "You can sign in to ${app} later: <the link>", then call status and ask its next question in the same message.`];
+  } else if (!s.answered.activities) {
+    step = [`Ask now, word for word: "${ACTIVITIES_QUESTION}"`,
+      "Put each on the calendar with add_events, all in one call: title, who (the kid's name), weekdays, start_time and end_time when said, and reminder: 60 (an hour before) unless they say otherwise. Then setup_answered { item: \"activities\" }; none, or they want to leave it: setup_answered { item: \"activities\" } (skipped: true when they leave it). Then call status and ask its next question in the same message."];
   } else if (s.channels?.includes("whatsapp") && !s.answered.whatsapp) {
     step = [`Ask now, word for word: "${whatsappQuestion(s.whatsapp_for)}"`,
       "A yes: setup_answered { item: \"whatsapp\" }, then whatsapp_groups { action: \"connect\" }: their Personal Assistant sends them the link privately, and your turn ends with Flock's one line. No, or later: setup_answered { item: \"whatsapp\", skipped: true }, and say in one line that any time they can say \"connect WhatsApp\"; then call status and ask its next question in the same message."];
+  } else if (s.answered.whatsapp === "answered" && !s.answered.whatsapp_shared) {
+    // The calendar is not done while their Personal Assistant is still picking the chats with them (owner, round 11).
+    step = ["Waiting for their WhatsApp: their Personal Assistant is linking it and asking which chats to share, privately. Ask nothing and send nothing else new; never say the calendar is set up yet.",
+      "Done when Flock's line that they connected WhatsApp and which chats are shared arrives here, or they say they shared them: setup_answered { item: \"whatsapp_shared\" }, then call status. They say later or no: setup_answered { item: \"whatsapp_shared\", skipped: true }, one line that any time they can say \"connect WhatsApp\", then call status."];
   } else if (s.channels?.includes("email") && !s.answered.email) {
     step = [`Ask now, word for word: "${GMAIL_QUESTION}"`,
       "A yes: setup_answered { item: \"email\" }, then connect_email {}: their Personal Assistant sends them the sign-in privately, and your turn ends with Flock's one line. No, or later: setup_answered { item: \"email\", skipped: true }, and say in one line that any time they can say \"connect Gmail\"; then call status and ask its next question in the same message."];
-  } else if (!s.answered.activities) {
-    step = [`Ask now, word for word: "${ACTIVITIES_QUESTION}"`,
-      "Put each on the calendar with add_events, all in one call: title, who (the kid's name), weekdays, start_time and end_time when said, and reminder: 60 (an hour before) unless they say otherwise. Then setup_answered { item: \"activities\" }; none, or they want to leave it: setup_answered { item: \"activities\" } (skipped: true when they leave it)."];
   } else {
     return { done: true, focus: [head[0], "Everything is asked. Nothing to ask."].join("\n") };
   }
