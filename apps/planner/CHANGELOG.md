@@ -1,5 +1,9 @@
 # Changelog
 
+## 5.0.0-exp.2
+
+- A cook who comes twice a day keeps both visits, each with its own time and meals.
+
 ## 5.0.0-exp.1
 
 - A fresh start for meal planning: tell me about your home again in a short chat, and I'll keep what you say in your own words, for each person or group.

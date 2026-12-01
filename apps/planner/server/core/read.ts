@@ -86,8 +86,9 @@ The household is mostly their own words, organised by group or person:
   lunch on those days; remove an item only when it no longer happens at all.
 - routine.cooks: each cook's visit, one item a visit: cook (their name when said, else "the cook"; never invent a name), paid (true for a paid cook, false
   for someone of the family), days (in words: "Mon to Sat"), at (time, "07:30"), meals (the slots that visit makes), time (how
-  much time they have, their words: "about an hour"). A visit already saved is changed by its id, never saved again; a visit
-  with no meals is no visit. A correction ("7:30 not 7") changes that visit by its id. Who of the family
+  much time they have, their words: "about an hour"). A cook who comes twice a day has two visits (morning and evening), each
+  with its own time and meals; never merge them. A visit already saved is changed by its id, never saved again; a visit
+  with no meals is no visit. Tiffins and boxes are packed plates of their meal (routine.where), never a slot or a visit's meal. A correction ("7:30 not 7") changes that visit by its id. Who of the family
   cooks on the cook's days off is a visit too ("on Sundays my wife makes breakfast and dinner").
 - routine.words: { add, remove }: anything else about how they eat, in their words (ordering in now and then, with no set day).
 - needs: everything about food that should shape plans, each on the node it belongs to (node: its id; a new node's id as you
@@ -236,8 +237,10 @@ once, as given; what you leave out stays.
 
 Look for: something the lines said that was missed; a need too broad (saved for every meal when it is about some, or a dish
 preference without its when); too literal (a label kept instead of what they mean); a mixed need not broken into its parts; a need
-on the wrong person or meals; and duplicates (the same need or the same cook visit saved twice: remove the extra by its id). How a
-need is saved:
+on the wrong person or meals; and duplicates (the same need, or the same visit at the same time saved twice: remove the extra by its
+id). A cook who comes twice a day has two visits, each with its own time and meals (morning: breakfast and lunch; evening:
+dinner): never merge two visits into one, never drop a visit's time. A tiffin or lunch box is a packed plate of its meal, never a
+slot of its own. How a need is saved:
 ${NEED_RULES}
 Change nothing that is right. When nothing needs correcting, return {}.`;
 
