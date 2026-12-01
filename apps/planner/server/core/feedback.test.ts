@@ -57,9 +57,9 @@ describe("M3: feedback", () => {
     // The rule is saved; the touched meal is re-planned; the whole range was scored, and only the breaking meal revised.
     const h = k.planner.week.households.load().household;
     expect(h.requirements.map((x) => x.text)).toContain("lunch is roti and one sabzi, no dal");
-    expect(model.calls[1].user).toContain("- 2026-12-02 Lunch\n  family wants: roti and one sabzi, no dal or rice");
+    expect(model.calls[1].user).toContain("- 2026-12-02|Lunch\n  family wants: roti and one sabzi, no dal or rice");
     expect(model.calls[2].user).toContain("2026-12-04 Dinner");
-    expect(model.calls[3].user).toContain("- 2026-12-03 Lunch\n  failed because: Thursday lunch still has masoor dal");
+    expect(model.calls[3].user).toContain("- 2026-12-03|Lunch\n  failed because: Thursday lunch still has masoor dal");
     const lunches = k.planner.week.plans.list("2026-12-02", "2026-12-04").filter((m) => m.meal === "Lunch").map((m) => m.dishes.join(", "));
     expect(lunches).toEqual(["Chapati, Aloo gobi", "Chapati, Bhindi sabzi", "Chapati, Mixed veg sabzi"]);
     expect(r.changed).toHaveLength(2);
@@ -107,7 +107,7 @@ describe("M3: feedback", () => {
     await k.op("feedback", { words: "friday lunch lighter", who: "Yogesh" });
     // The family's edit is locked: not asked of the planner, not revised.
     expect(model.purposes()).toEqual(["read", "score", "revise", "score", "reply"]);
-    expect(model.calls[2].user).not.toContain("- 2026-12-04 Lunch");
+    expect(model.calls[2].user).not.toContain("- 2026-12-04|Lunch");
     expect(k.planner.week.plans.list("2026-12-04", "2026-12-04").find((m) => m.meal === "Lunch")!.dishes).toEqual(["Rajma chawal"]);
   });
 

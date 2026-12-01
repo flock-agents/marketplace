@@ -66,9 +66,9 @@ describe("M2: the first plan", () => {
     expect(model.purposes()).toEqual(["plan", "score", "revise", "score", "reply"]);
     // The revise call is asked only the failing meals, with the scorer's own reasons.
     const revise = model.calls[2].user;
-    expect(revise).toContain("- 2026-12-02 Dinner\n  failed because: household: Dal is a category");
-    expect(revise).toContain("- 2026-12-02 Lunch");
-    expect(revise).not.toContain("- 2026-12-03 Lunch");
+    expect(revise).toContain("- 2026-12-02|Dinner\n  failed because: household: Dal is a category");
+    expect(revise).toContain("- 2026-12-02|Lunch");
+    expect(revise).not.toContain("- 2026-12-03|Lunch");
     const saved = k.planner.week.plans.list("2026-12-02", "2026-12-04");
     expect(saved).toHaveLength(9);
     expect(saved.flatMap((m) => m.dishes)).not.toContain("Dal");
@@ -112,7 +112,7 @@ describe("M2: the first plan", () => {
     const plan = model.calls[0];
     expect(plan.system).toContain("never a category of food");
     expect(plan.user).toContain("nut-free school box");
-    expect(plan.user).toContain("- 2026-12-04 Dinner");
+    expect(plan.user).toContain("- 2026-12-04|Dinner");
     const second = model.calls[3].user;
     const toScore = second.slice(second.indexOf("Plates to score:"), second.indexOf("\n\n", second.indexOf("Plates to score:")));
     expect(toScore).toBe("Plates to score:\n2026-12-02 Lunch\n2026-12-02 Dinner");
@@ -122,7 +122,7 @@ describe("M2: the first plan", () => {
     const model = fakeModel({});
     const k = await setup(model);
     const r = await k.op("plan", {});
-    expect(r).toMatchObject({ ok: false, say: "I couldn't plan the meals just now. I'll try again shortly." });
+    expect(r).toMatchObject({ ok: false, say: "Your plan is taking a bit longer. I'll send it shortly." });
     expect(k.rows("slot_days")).toHaveLength(0);
   });
 });

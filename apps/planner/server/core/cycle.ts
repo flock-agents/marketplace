@@ -17,6 +17,8 @@ import { replyStep } from "./reply";
 import { anyFails, failing } from "./score";
 import { mealKey, type PlannedMeal } from "./types";
 
+/** What the family is told when a plan could not be made: never that it is planned. */
+export const PLAN_LATER = "Your plan is taking a bit longer. I'll send it shortly.";
 /** How far back the planner sees what was eaten. */
 export const HISTORY_DAYS = 14;
 /** How far ahead a message's read sees the planned meals. */
@@ -131,9 +133,11 @@ export function cycle(d: CycleDeps) {
     const meals = stored.household.routine.meals.length ? stored.household.routine.meals.map((m) => m.name) : [...SLOTS];
     const targets: Target[] = datesFrom(from, days).flatMap((date) => meals.map((meal) => ({ date, meal }))).filter((t) => !locked.has(mealKey(t)));
     const done = await planAndReply({ stored, range, targets, asked: [], readQuestion: null, trace, newPlan: true });
-    if (!done.ok) return { ok: false, code: done.code, say: "I couldn't plan the meals just now. I'll try again shortly.", trace };
+    // The message is built only from what was saved: with no meal saved there is no plan to claim.
+    const order = [...stored.household.routine.meals.map((m) => m.name), ...SLOTS];
+    const shown = done.ok ? inDayOrder(d.plans.list(from, to), order) : [];
+    if (!done.ok || !shown.length) return { ok: false, code: done.ok ? "empty_plan" : done.code, say: PLAN_LATER, trace };
     if (!stored.setup.firstPlan) d.households.save({ ...stored, setup: { ...stored.setup, firstPlan: { from, to } } }, "app");
-    const shown = done.plan.filter((m) => m.date >= from && m.date <= to);
     const message = messageText({ title: rangeTitle(from, to), meals: shown, tree: stored.household.tree, words: done.words.message, question: done.words.question, link: d.link(mondayOf(from)) });
     return { ok: true, from, to, message, trace };
   }

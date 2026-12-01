@@ -57,6 +57,8 @@ export async function planLoop(ask: Ask, i: LoopInput, log: (l: string) => void 
   if (i.targets.length) {
     const first = await plan(i.targets, i.range, "plan");
     if (!first.ok) return { ok: false, code: first.code, message: first.message, trace };
+    // A plan step that planned none of its meals is a failed step: nothing is scored, saved or said as planned.
+    if (!first.json.meals.length) return { ok: false, code: "empty_plan", message: "the planner planned none of the meals asked", trace };
     first.json.newToFamily.forEach((d) => newToFamily.add(d));
     best = merge(i.range, first.json.meals);
   }

@@ -8,7 +8,7 @@ import { QUESTIONS } from "../server/setupQuestions";
 import { replay } from "./replay-v5";
 
 /** The meals a plan call was asked for, from its prompt. */
-const asked = (req: ModelRequest) => [...req.user.matchAll(/^- (\d{4}-\d{2}-\d{2}) (\w+)$/gm)].map((m) => ({ date: m[1], meal: m[2] }));
+const asked = (req: ModelRequest) => [...req.user.matchAll(/^- (\d{4}-\d{2}-\d{2})\|(.+)$/gm)].map((m) => ({ date: m[1], meal: m[2] }));
 
 describe("replay-v5", () => {
   it("replays a conversation and reports a category saved as a dish", async () => {

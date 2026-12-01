@@ -44,6 +44,8 @@ The household is mostly their own words, organised by group or person:
 - routine.cooks: each cook's visits: cook (name when said, never a role word), paid (true for a paid cook, false for someone of
   the family), days, at (time), meals, time (how much time they have, their words: "only an hour in the morning, breakfast plus
   two things for lunch"). Who of the family cooks on the cook's days off is a visit too. A routine list you return replaces the saved one: return the whole list.
+- Whenever the new lines say anything about the meals of the day, what they generally eat, who eats where or who cooks when,
+  return routine with each list it changes, whole: what you put in "saved" about these must be in routine too.
 - routine.words: eating out or ordering in ("Saturday night we order from Swiggy", "Sunday lunch we eat out", "now and then").
 - requirements: every rule or preference that should shape plans, each in a few plain words a cook would read ("no eggs at home",
   "no nuts in the school box", "two phulkas and no rice at dinner for grandpa", "rajma chawal about twice a week", "one sabzi is enough
@@ -77,12 +79,17 @@ const NODE = { type: "object", properties: { id: { type: "string" }, kind: { typ
   said: { type: "array", items: SAID } } };
 const REQ = { type: "object", properties: { id: { type: "string" }, text: { type: "string" }, who: STRS, meals: STRS, days: { type: "string" },
   from: { type: "string" }, to: { type: "string" }, hard: { type: "boolean" }, said: SAID } };
-const LIST = { type: "array", items: { type: "object" } };
+const S = { type: "string" };
+const ROUTINE = { type: "object", properties: {
+  meals: { type: "array", items: { type: "object", properties: { name: S, usual: S }, required: ["name"] } },
+  where: { type: "array", items: { type: "object", properties: { who: S, meal: S, days: S, where: { type: "string", enum: ["home", "packed", "out"] } }, required: ["who", "meal", "where"] } },
+  cooks: { type: "array", items: { type: "object", properties: { cook: S, paid: { type: "boolean" }, days: S, at: S, meals: STRS, time: S }, required: ["cook", "meals"] } },
+  words: STRS } };
 export const READ_SCHEMA = {
   type: "object",
   properties: {
     tree: { type: "object", properties: { upsert: { type: "array", items: NODE }, remove: { type: "array", items: { type: "string" } } } },
-    routine: { type: "object", properties: { meals: LIST, where: LIST, cooks: LIST, words: STRS } },
+    routine: ROUTINE,
     requirements: { type: "object", properties: { upsert: { type: "array", items: REQ }, remove: { type: "array", items: { type: "string" } } } },
     weights: { type: "object", properties: { plates: { type: "number" }, effort: { type: "number" }, variety: { type: "number" }, requirements: { type: "number" } } },
     touches: { type: "array", items: { type: "object", properties: { date: { type: "string" }, meal: { type: "string" }, want: { type: "string" } }, required: ["date", "meal", "want"] } },

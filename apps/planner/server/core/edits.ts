@@ -28,7 +28,10 @@ const saidOf = (v: unknown, today: string): Said => {
 };
 
 function node(n: Partial<TreeNode>, had: TreeNode | undefined, id: string, today: string): TreeNode {
-  const said = [...(had?.said ?? []), ...arr<Said>(n.said).map((s) => saidOf(s, today))];
+  // The same words said by the same person are kept once (the model sends a node's words back with each change).
+  const said: Said[] = [];
+  for (const x of [...(had?.said ?? []), ...arr<Said>(n.said).map((s) => saidOf(s, today))])
+    if (x.quote && !said.some((y) => y.quote === x.quote && (y.by ?? null) === (x.by ?? null))) said.push(x);
   return {
     id,
     kind: n.kind ?? had?.kind ?? "group",
