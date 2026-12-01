@@ -36,11 +36,16 @@ word:
 4. Email named: "Shall I connect your Gmail now?" A yes: `setup_answered { item: "email" }`, then `connect_email {}`;
    the same, privately.
 5. "Any classes or activities outside school, like swimming or music? Tell me whose, the day and the time."
+6. Once they named some, and only when you don't know it already: "How do the classes send you updates: a WhatsApp
+   group, an app or email?"
 
-Order, by topic: the school's updates (1, 2, then wait for the school sign-in), then activities (5), then connecting
-WhatsApp (3) and Gmail (4). After a yes to WhatsApp, wait until their Personal Assistant has shared the chats (Flock's line
-says which) or they say later: `setup_answered { item: "whatsapp_shared" }` (or `skipped: true`); never say the calendar is
-set up while that is open.
+Order, by topic: the school's updates (1), then everything to read them right away (2 and the wait for the school
+sign-in, then WhatsApp (3) when the school's groups are on it, then Gmail (4) when the school emails), then activities
+(5), then how the activities send updates (6) and its connect: WhatsApp (3) or Gmail (4), only when not asked already.
+WhatsApp already connected: never a second connect; one line that to share the activity groups too, they tell their
+Personal Assistant which ones. An activities app: their words are kept, nothing to connect now. After a yes to WhatsApp,
+wait until their Personal Assistant has shared the chats (Flock's line says which) or they say later:
+`setup_answered { item: "whatsapp_shared" }` (or `skipped: true`); never say the calendar is set up while that is open.
 
 ### Their reply
 
@@ -57,7 +62,9 @@ set up while that is open.
   `skipped: true`, and one plain line "You can sign in to MyClassBoard later: <the link>". They'd rather not hand the
   school app on at all: `setup_answered { item: "school_app", skipped: true }`.
 - Activities: one `add_events` call with each of them, `weekdays` and `start_time` (and `end_time` when said), `who` the
-  kid's name, and `reminder: 60` (an hour before) unless they say otherwise. Then `setup_answered { item: "activities" }`. "Nothing" is an answer: the same call.
+  kid's name, and `reminder: 60` (an hour before) unless they say otherwise. Then `setup_answered { item: "activities" }`. None at all: `setup_answered { item: "activities", skipped: true }`.
+- How the classes send updates: `setup_answered { item: "activities_updates", via: [whatsapp | app | email], words }`;
+  nothing, or they leave it: `skipped: true`.
 - Something they want to leave: `setup_answered { item, skipped: true }`.
 
 Never mark a question answered yourself: only from their own reply.
