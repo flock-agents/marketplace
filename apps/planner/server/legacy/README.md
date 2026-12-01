@@ -7,6 +7,8 @@ here only as a reference for what they tried to handle. They are **disabled**:
 - `tsconfig.json` excludes `server/legacy`, and they no longer compile against the live schema (their imports point at
   modules that moved here or tables that are gone);
 - `bunfig.toml` keeps `server/legacy/**` out of the default `bun test` run. Their tests are kept beside them, unrun.
+- The 4.6 offline evals (`evals/`, `tests/evals/`) score the slot model (slots, templates, library) through these modules and
+  are disabled the same way; only `evals/lib/model.ts` (the OpenRouter plumbing) is still used, by `scripts/replay-v5.ts`.
 
 The real cases they handled were carried into the new core as prompt guidance and tests (docs/v5-core.md, "Learnings"), never
 as code checks. The eval lesson of 1 Dec: about 120 code places judged meaning here, and every failure traced to one of them

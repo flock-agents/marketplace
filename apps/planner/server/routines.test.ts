@@ -1,19 +1,21 @@
 // The four routines, run by hand with a context that records each wake of the agent: the Sunday plan, the 15:00 and 19:00
-// reminders, the order clock; and the family gate in front of them.
+// reminders, the order clock; and the family gate in front of them. The weekly run's planning is the core's cycle (tested
+// there): here a stand-in cycle answers it.
 import { describe, it, expect } from "bun:test";
 import { readFileSync } from "fs";
 import { join } from "path";
 import { boot } from "./testkit";
-import { addRule, commit, upsertLibrary, upsertSlot } from "./slotStore";
-import type { ModelRequest, ModelResult } from "./model";
-import { migrateOldProfile } from "./gate";
+import { stopSaid } from "./model";
 import { routines } from "./routines";
+import { routineEnv } from "./routines/ctx";
 import { DELIVER_PROMPT, FESTIVAL_PROMPT, NEWS_PROMPT, weeklyPlan } from "./routines/weekly-plan";
 import { dailyTime, reminder, REMINDER_PROMPT, scheduleTime } from "./routines/reminders";
-import { SEND_TO_LINE } from "./recipients";
+import { SEND_TO_LINE } from "./core/sendTo";
 import { orderClock } from "./routines/order-clock";
+import { emptyHousehold, emptySetup } from "./core/householdStore";
+import type { Cycle, RangeResult } from "./core/cycle";
+import type { TreeNode } from "./core/types";
 
-const guide = readFileSync(join(import.meta.dir, "agent-guide.md"), "utf8");
 const MON = "2026-11-23";
 const SUN_MORNING = new Date(2026, 10, 22, 11, 0);   // Sun 22 Nov, 11:00: the weekly run
 const WEEKLY = { type: "schedule", cron: "0 11 * * 0" }, DAILY_3PM = { type: "schedule", cron: "0 15 * * *" }, DAILY_7PM = { type: "schedule", cron: "0 19 * * *" };
@@ -28,15 +30,41 @@ function flockRefusal(message: string, data: unknown): string | null {
   return dataChars(data) > WAKE_DATA_MAX_CHARS ? `data is larger than ${WAKE_DATA_MAX_CHARS} characters as JSON` : null;
 }
 
-/** An app and a routine context on it that records the wakes. */
+const person = (name: string, usuallyHome = true): TreeNode =>
+  ({ id: name.toLowerCase(), kind: "person", name, parent: "household", about: [], presence: { usuallyHome }, said: [] });
+
+/** What Flock tells the app of the household (people and help), and a model call: the platform a routine runs on. */
+const platformOf = (facts: Record<string, unknown> = { people: [{ name: "Asha" }] }, model = true) => ({
+  household: { get: async () => ({ ok: true, data: { household: facts } }) },
+  ...(model ? { model: { json: async () => ({ ok: true, json: {} }) } } : {}),
+});
+
+/** A stand-in for the core's cycle: planRange answers `result` and records each call. */
+function standInCycle(result: RangeResult = { ok: true, from: MON, to: "2026-11-29", message: "Your week is planned.", trace: [] }) {
+  const calls: [string, number][] = [];
+  const c = { planRange: async (from: string, days: number) => { calls.push([from, days]); return result; }, message: async () => { throw new Error("not used"); } };
+  return Object.assign(c as unknown as Cycle, { calls });
+}
+
+/** An app and a routine context on it that records the wakes. `family: false` leaves the household unsaved (not known yet). */
 async function app(opts: { family?: boolean; now?: () => Date } = {}) {
   const k = await boot({ now: opts.now });
-  if (opts.family !== false) await k.op("set_person", { name: "Asha", group: "adult" });
+  /** Save the household model: from then on the family is known. */
+  const knownFamily = (tree: TreeNode[] = [person("Asha")], quotes: string[] = []) => {
+    const h = emptyHousehold();
+    k.planner.week.households.save({ household: { ...h, tree: [...h.tree, ...tree],
+      requirements: quotes.map((q, n) => ({ id: `r${n}`, text: q, who: [], meals: [], hard: true, said: { quote: q } })) }, setup: emptySetup() }, "app");
+  };
+  if (opts.family !== false) knownFamily();
+  const cycle = standInCycle();
+  routineEnv.week = k.planner.week;
+  routineEnv.cycle = cycle;
   const wakes: Wake[] = [];
   /** `answer` is what the platform says to a wake; by default every wake goes. A wake that did not go is not in `wakes`. */
-  const ctx = (trigger: unknown = null, answer: (data: any) => { ok: boolean; reason?: string; data?: unknown } = () => ({ ok: true, data: {} })) => ({
+  const ctx = (trigger: unknown = null, answer: (data: any) => { ok: boolean; reason?: string; data?: unknown } = () => ({ ok: true, data: {} }), platform: unknown = platformOf()) => ({
     kit: { db: k.kit.db, sqlite: k.kit.sqlite, emitChange: k.kit.emitChange },
     routine: { trigger },
+    platform,
     wakeAgent: async (message: string, data?: unknown) => {
       const refused = flockRefusal(message, data);
       const r = refused ? { ok: false, reason: refused } : answer(data);
@@ -45,55 +73,23 @@ async function app(opts: { family?: boolean; now?: () => Date } = {}) {
     },
   });
   const house = () => k.rows("house")[0];
-  return { ...k, wakes, ctx, house };
+  return { ...k, wakes, ctx, house, cycle, knownFamily };
 }
-
-/** A 2.0 install's household profile, carried over as at boot. */
-function carryOldProfile(k: Awaited<ReturnType<typeof app>>, text: string) {
-  k.kit.sqlite.run(`INSERT INTO _settings (id, created_at, updated_at, updated_by, key, value, scope) VALUES ('s1', '', '', 'app', 'household.profile', ?, 'owner')`, [JSON.stringify(text)]);
-  expect(migrateOldProfile(k.kit.sqlite)).toBe("migrated");
-}
-
-/** A family the plan can plan for: Breakfast, Lunch and Dinner, four dishes each. */
-function kitchen(k: Awaited<ReturnType<typeof app>>) {
-  const lib: Record<string, string[]> = { Breakfast: ["Poha", "Upma", "Idli", "Dosa"], Lunch: ["Sambar", "Rajma", "Kadhi", "Chole"], Dinner: ["Palak paneer", "Aloo gobi", "Bhindi", "Dal makhani"] };
-  commit(k.kit.db, k.kit.emitChange, (tx, ch) => {
-    // Task 8 (one meaning model): a meal plans from its templates only; each meal's template is its four dishes, rotated.
-    for (const [name, order] of [["Breakfast", 10], ["Lunch", 30], ["Dinner", 50]] as const) upsertSlot(tx, { name, kind: "main", order, templates: [{ parts: [{ items: lib[name] }] }] }, "app", ch);
-    for (const [slot, names] of Object.entries(lib)) for (const name of names) upsertLibrary(tx, { name, slot, contains_read: ["egg", "meat", "fish", "onion_garlic"] }, "app", ch);
-    addRule(tx, { hard: true, what: "fasting", who: "Asha", days: ["Thu"], fasting_food: ["fruit"], quote: "Thursday fast" }, "app", ch);
-  });
-}
-/** The model: each slot from its library in turn; every dish one ingredient. */
-const fake = async (req: ModelRequest): Promise<ModelResult> => {
-  const u = JSON.parse(req.user);
-  if ((req.purpose ?? "").startsWith("meal plan: the week's") || (req.purpose ?? "").startsWith("meal plan: fix the")) {
-    const all = u.days.filter((d: any) => !d.skip).map((d: any) => d.date);
-    return { ok: true, model: "f", json: { days: Object.fromEntries(all.map((d: string, i: number) => [d, [u.library[i % u.library.length].dish]])) } };
-  }
-  if (Array.isArray(u.dishes) && u.date) return { ok: true, model: "f", json: { dishes: u.dishes.map((d: any) => ({ slot: d.slot, name: d.name, ingredients: [{ item: "x", amount: 1, unit: "pc" }] })) } };
-  return { ok: true, model: "f", json: {} };
-};
 
 describe("weekly plan", () => {
-  it("Sunday 11:00 plans next week (Monday tomorrow) in code and wakes the agent once, under Flock's limits, to send the message and intro word for word", async () => {
-    const k = await app();
-    kitchen(k);
-    await weeklyPlan(k.ctx(WEEKLY), SUN_MORNING, fake);
+  it("Sunday 11:00 plans next week (Monday tomorrow) with the cycle and wakes the agent once, under Flock's limits, to send its message word for word", async () => {
+    const k = await app({ family: false });
+    k.knownFamily([person("Asha")], ["Thursday fast"]);
+    await weeklyPlan(k.ctx(WEEKLY), SUN_MORNING);
+    expect(k.cycle.calls).toEqual([[MON, 7]]);
     expect(k.wakes).toHaveLength(1);
     expect(flockRefusal(k.wakes[0].message, k.wakes[0].data)).toBeNull();
     expect(k.house().plan_time).toBe("11:00");
     const { message, data } = k.wakes[0];
-    expect(message).toBe(`${NEWS_PROMPT} ${DELIVER_PROMPT(true)} ${SEND_TO_LINE} ${FESTIVAL_PROMPT(MON)}`);
+    expect(message).toBe(`${NEWS_PROMPT} ${DELIVER_PROMPT} ${SEND_TO_LINE} ${FESTIVAL_PROMPT(MON)}`);
     for (const banned of ["saturday", "long-life", "long life", "place_order"]) expect(message.toLowerCase()).not.toContain(banned);
-    expect(data.week_start).toBe(MON);
-    expect(data.send_to).toEqual(["Asha"]);
-    expect(data.message).toContain("Your week is planned.");
-    expect(data.intro).toContain("How it works");
     // What the festival question is judged from: the family's names and their own words about fasts.
-    expect(data.family).toEqual(["Asha"]);
-    expect(data.observances).toEqual(["Asha: Thursday fast"]);
-    expect(k.rows("slot_days").length).toBe(21);
+    expect(data).toEqual({ week_start: MON, message: "Your week is planned.", send_to: ["Asha"], family: ["Asha"], observances: ["Thursday fast"] });
   });
 
   it("the festival question is the agent's own judgement, always a question, never a change it makes, the date checked when it can", () => {
@@ -101,70 +97,42 @@ describe("weekly plan", () => {
     for (const said of ["Mon 23 Nov to Sun 29 Nov", "people's names in `family`", "`observances`", "calendar or search tool", "Want any changes?", "Always as a question", "Never change the plan", "No such day: send nothing more"])
       expect(p).toContain(said);
     expect(p).not.toContain("\u2014");
-    expect(`${NEWS_PROMPT} ${DELIVER_PROMPT(true)} ${SEND_TO_LINE} ${FESTIVAL_PROMPT(MON)}`.length).toBeLessThanOrEqual(WAKE_MESSAGE_MAX_CHARS);
+    expect(`${NEWS_PROMPT} ${DELIVER_PROMPT} ${SEND_TO_LINE} ${FESTIVAL_PROMPT(MON)}`.length).toBeLessThanOrEqual(WAKE_MESSAGE_MAX_CHARS);
   });
 
   it("a run on a Monday plans the week after", async () => {
     const k = await app();
-    kitchen(k);
-    await weeklyPlan(k.ctx(), new Date(2026, 10, 23, 18, 0), fake);
+    await weeklyPlan(k.ctx(), new Date(2026, 10, 23, 18, 0));
+    expect(k.cycle.calls).toEqual([["2026-11-30", 7]]);
     expect(k.wakes[0].data.week_start).toBe("2026-11-30");
   });
 
-  it("no week (nothing known to plan from, or a Flock with no model call): the agent is woken only to say so, plainly", async () => {
+  it("no week (the cycle could not plan, or a Flock with no model call): the agent is woken only to say so, plainly", async () => {
     const k = await app();
-    await weeklyPlan(k.ctx(), SUN_MORNING, fake);
-    expect(k.wakes[0]).toEqual({ message: DELIVER_PROMPT(false), data: { week_start: MON, message: expect.stringContaining("which meals you have at home") } });
+    routineEnv.cycle = standInCycle({ ok: false, code: "unavailable", say: "I couldn't plan the meals just now. I'll try again shortly.", trace: [] });
     await weeklyPlan(k.ctx(), SUN_MORNING);
-    expect(k.wakes[1].data.message).toContain("this version of Flock can't plan them yet");
-  });
-
-  it("the platform's model call is used when none is handed in (ctx.platform.model.json)", async () => {
-    const k = await app();
-    kitchen(k);
-    const ctx = { ...k.ctx(), platform: { model: { json: fake } } };
-    await weeklyPlan(ctx as any, SUN_MORNING);
-    expect(k.wakes[0].data.message).toContain("Your week is planned.");
+    expect(k.wakes[0]).toEqual({ message: DELIVER_PROMPT, data: { week_start: MON, message: "I couldn't plan the meals just now. I'll try again shortly." } });
+    routineEnv.cycle = k.cycle;
+    await weeklyPlan(k.ctx(null, undefined, platformOf(undefined, false)), SUN_MORNING);
+    expect(k.wakes[1]).toEqual({ message: DELIVER_PROMPT, data: { week_start: MON, message: stopSaid("not_declared") } });
+    expect(k.cycle.calls).toEqual([]);
   });
 
   it("a weekly cron of 30 10 * * 0 stores 10:30; one that is not one time a week stores nothing", async () => {
     const k = await app();
-    await weeklyPlan(k.ctx({ type: "schedule", cron: "30 10 * * 0" }), SUN_MORNING, fake);
+    await weeklyPlan(k.ctx({ type: "schedule", cron: "30 10 * * 0" }), SUN_MORNING);
     expect(k.house().plan_time).toBe("10:30");
-    await weeklyPlan(k.ctx({ type: "schedule", cron: "0 11 * * 0,3" }), SUN_MORNING, fake);
+    await weeklyPlan(k.ctx({ type: "schedule", cron: "0 11 * * 0,3" }), SUN_MORNING);
     expect(k.house().plan_time).toBeNull();
-  });
-
-  it("a carried-over profile is structured first: the weekly run only asks to structure it", async () => {
-    const k = await app({ family: false });
-    carryOldProfile(k, "2 adults and Agastya (6). Veg on Tuesdays.");
-    await weeklyPlan(k.ctx(), SUN_MORNING);
-    expect(k.wakes).toHaveLength(1);
-    expect(k.wakes[0].data).toEqual({ profile: "2 adults and Agastya (6). Veg on Tuesdays." });
-    expect(k.wakes[0].message).toContain("set_person / set_cook / set_item, everyone at home first");
-    expect(k.wakes[0].message).toContain("No week is planned until someone at home is saved");
-    // Then the family hears of the new app and gets a plan in the same run, not a week later.
-    const m = k.wakes[0].message;
-    expect(m).toContain('tell the family the app was rebuilt, and plan the week of Mon 23 Nov (week_start 2026-11-23) with make_plan { week_start: "2026-11-23" }');
-    expect(m.indexOf("someone at home is saved")).toBeLessThan(m.indexOf("the app was rebuilt"));
-    expect(k.wakes[0].data.week_start).toBeUndefined();
-    expect(guide.replace(/\s+/g, " ")).toContain("tell the family the app was rebuilt and plan the coming week with `make_plan { week_start }`");
   });
 });
 
 
 describe("a wake that does not go", () => {
-  const busy = () => ({ ok: false, reason: "agent busy" });
-
   it("fails the weekly run, so the run is not recorded as done", async () => {
     const k = await app();
-    kitchen(k);
-    await expect(weeklyPlan(k.ctx(null, busy), SUN_MORNING, fake)).rejects.toThrow("the agent was not woken: agent busy");
+    await expect(weeklyPlan(k.ctx(null, () => ({ ok: false, reason: "agent busy" })), SUN_MORNING)).rejects.toThrow("the agent was not woken: agent busy");
     expect(k.wakes).toEqual([]);
-
-    const old = await app({ family: false });
-    carryOldProfile(old, "2 adults");
-    await expect(weeklyPlan(old.ctx(null, busy), SUN_MORNING)).rejects.toThrow("agent busy");
   });
 });
 
@@ -173,9 +141,8 @@ describe("the family gate", () => {
     expect(Object.keys(routines).sort()).toEqual(["afternoon-reminder", "evening-reminder", "order-clock", "weekly-plan"]);
   });
 
-  it("a carried-over profile and nobody yet: the reminders and the clock are silent", async () => {
+  it("before the family is known: the reminders and the clock are silent", async () => {
     const k = await app({ family: false });
-    carryOldProfile(k, "2 adults, veg");
     await k.op("set_shopping_apps", { main: "zepto", fallback: null, connected: ["zepto"] });
     await routines["afternoon-reminder"](k.ctx(DAILY_3PM), new Date(2026, 10, 23, 15, 0));
     await routines["evening-reminder"](k.ctx(DAILY_7PM), new Date(2026, 10, 23, 19, 0));
@@ -183,29 +150,15 @@ describe("the family gate", () => {
     expect(k.wakes).toEqual([]);
   });
 
-  it("gated: no person and no pending profile → no wake", async () => {
+  it("gated: no household saved → no plan and no wake; once it is saved the weekly run plans", async () => {
     const k = await app({ family: false });
     await routines["weekly-plan"](k.ctx(), SUN_MORNING);
     expect(k.wakes).toEqual([]);
+    expect(k.cycle.calls).toEqual([]);
 
-    // The same app once a person is known: its body runs (no model call on this platform: it says so).
-    await k.op("set_person", { name: "Asha", group: "adult" });
+    k.knownFamily();
     await routines["weekly-plan"](k.ctx(), SUN_MORNING);
     expect(k.wakes.map((w) => w.data.week_start)).toEqual([MON]);
-  });
-
-  it("a carried-over profile and nobody yet: the weekly run wakes only to structure it", async () => {
-    const k = await app({ family: false });
-    carryOldProfile(k, "2 adults, veg");
-    await routines["weekly-plan"](k.ctx(), SUN_MORNING);
-    expect(k.wakes.map((w) => Object.keys(w.data))).toEqual([["profile"]]);
-    expect(k.wakes[0].data.profile).toBe("2 adults, veg");
-
-    // Once the profile is structured into a person, it is no longer pending and the routine runs its plan.
-    await k.op("set_person", { name: "Asha", group: "adult" });
-    await routines["weekly-plan"](k.ctx(), SUN_MORNING);
-    expect(k.wakes).toHaveLength(2);
-    expect(k.wakes[1].data.week_start).toBe(MON);
   });
 });
 
@@ -249,7 +202,7 @@ describe("the reminders", () => {
     // The main app is always among the connected ones: a family with none connected has not set its shopping apps.
     if (o.connected !== false) await k.op("set_shopping_apps", { main: "zepto", fallback: null, connected: ["zepto"] });
     if (o.curd) await k.op("set_item", { item: "curd", group: "daily", usual_amount: 400, unit: "g", every_days: 1 });
-    if (o.dinner) k.plan([{ date: MON, slot: "Dinner", dishes: [{ name: "methi thepla", for: ["everyone"], ingredients: [{ item: "methi", amount: 1, unit: "pc" }] }] }]);
+    if (o.dinner) k.plan([{ date: MON, slot: "Dinner", dishes: [{ name: "methi thepla", ingredients: [{ item: "methi", amount: 1, unit: "pc" }] }] }]);
     return Object.assign(k, { clock: (d: Date) => { t = d.getTime(); } });
   };
 
@@ -281,12 +234,11 @@ describe("the reminders", () => {
     expect(none.wakes).toEqual([]);
   });
 
-  it("the reminder goes only to the people usually home and the shopper the planner saved, never a visitor", async () => {
+  it("the reminder goes only to the people usually home and the cook, never a visitor", async () => {
     const k = await family({ dinner: true });
-    await k.op("set_person", { name: "Nani", group: "elder", usually_home: false });
-    k.kit.sqlite.query("UPDATE house SET roles = ?").run(JSON.stringify({ decides: [], shops: ["Ravi"] }));
-    const platform = { household: { get: async () => ({ ok: true, data: { household: { "household.groceriesBy": [{ person: "Nani" }] } } }) } };
-    await reminder({ ...k.ctx(DAILY_3PM), platform }, "afternoon", MON_3PM);
+    k.knownFamily([person("Asha"), person("Nani", false)]);
+    const platform = platformOf({ people: [{ name: "Asha" }, { name: "Nani" }], help: [{ name: "Ravi", role: "cook" }, { name: "Sunil", role: "driver" }] });
+    await reminder(k.ctx(DAILY_3PM, undefined, platform), "afternoon", MON_3PM);
     expect(k.wakes[0].data.send_to).toEqual(["Asha", "Ravi"]);
     expect(REMINDER_PROMPT("afternoon")).toContain(SEND_TO_LINE);
   });

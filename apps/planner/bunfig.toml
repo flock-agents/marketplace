@@ -1,2 +1,3 @@
 [test]
-pathIgnorePatterns = ["server/legacy/**"]
+# The 4.6 planning core (server/legacy) and its offline evals (evals/, tests/evals/: the slot model) are disabled.
+pathIgnorePatterns = ["server/legacy/**", "evals/**", "tests/evals/**"]

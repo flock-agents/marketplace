@@ -35,9 +35,8 @@ export type Reminder = { which: Which; date: string /* the meals' date: today (a
    *  one carried over says its `day`); the answer is record_feedback
    *  { date, slot, dish, made, liked?, again? }. `from`: a planner suggestion, or a dish from a reel or link the family sent. */
   feedback: { date: string; slot: string; dish: string; from: "suggestion" | "reel"; /** a day before yesterday: its weekday */ day?: string }[];
-  /** Evening only: tomorrow's brand-new dishes, asked "OK to make it, or swap?" (owner, 25 Nov); the answer is record_feedback
-   *  { date, slot, dish, answer: ok | swap | dont_like }. `meal`: the slot as the text says it; `like`: the family's own dish
-   *  of the same kind at that meal, null when they have none. */
+  /** Evening only: tomorrow's brand-new dishes, asked "OK to make it, or swap?" (owner, 25 Nov); a swap or a no goes to
+   *  feedback { words }, an OK needs no call. `meal`: the slot as the text says it; `like`: always null now. */
   new_dishes: { date: string; slot: string; dish: string; meal: string; like: string | null }[];
   /** Evening only: what tomorrow's dishes need tonight (design C6), each dish once, at its first meal as said. */
   prep: { dish: string; meal: string; prep: Prep }[];

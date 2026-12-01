@@ -23,7 +23,7 @@ export type PlanStore = {
   /** Save planned meals, each in place of what that date and meal held. `fresh`: the dish names new to the family. */
   save(meals: PlannedMeal[], by: string, fresh?: ReadonlySet<string>): void;
   /** The family's own edit of one meal from the Week page: its dishes (with typed ingredients), or not cooked at home. */
-  saveEdit(e: { date: string; meal: string; dishes?: { dish: string; note?: string | null; ingredients?: { item: string; amount?: number | null; unit?: string | null }[] }[]; skip?: string | null }, by: string): void;
+  saveEdit(e: { date: string; meal: string; dishes?: { dish: string; note?: string | null; isNew?: boolean; ingredients?: Ingredient[] }[]; skip?: string | null }, by: string): void;
 };
 
 export function planStore(db: Db, emit: Emit): PlanStore {
@@ -58,7 +58,7 @@ export function planStore(db: Db, emit: Emit): PlanStore {
     return row.id;
   };
 
-  const writeDishes = (dayId: string, list: { dish: string; note?: string | null; isNew?: boolean; ingredients?: { item: string; amount?: number | null; unit?: string | null }[] }[], by: string) => {
+  const writeDishes = (dayId: string, list: { dish: string; note?: string | null; isNew?: boolean; ingredients?: Ingredient[] }[], by: string) => {
     clear(dayId, by);
     list.forEach((d, position) => {
       const row = db.insert(slot_dishes).values({ slot_day_id: dayId, position, dish: d.dish, note: d.note ?? null, new: d.isNew ? 1 : 0, updated_by: by }).returning().get();

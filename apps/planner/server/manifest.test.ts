@@ -5,11 +5,12 @@ import { readFileSync } from "fs";
 import { join } from "path";
 import { agentOps, FIELDS, FIELDS_SECTION, OPERATION_NAMES, ROUTES } from "./agentOps";
 import { APP_NAMES } from "./db/constants";
-import { readSystem } from "./readPrompt";
-const SETUP_SYSTEM = readSystem();
-import { CONTAINS_SYSTEM, GUESTS_SYSTEM, INGREDIENT_SYSTEM } from "./makePlan";
-import { EVENTS_SYSTEM } from "./planDays";
-import { DELIVER_PROMPT, FESTIVAL_PROMPT } from "./routines/weekly-plan";
+import { PLAN_SYSTEM } from "./core/plan";
+import { READ_SYSTEM } from "./core/read";
+import { REPLY_SYSTEM } from "./core/reply";
+import { SCORE_SYSTEM } from "./core/score";
+import { DELIVER_PROMPT, FESTIVAL_PROMPT, NEWS_PROMPT } from "./routines/weekly-plan";
+import { REMINDER_PROMPT } from "./routines/reminders";
 
 const manifest = JSON.parse(readFileSync(join(import.meta.dir, "..", "flock.app.json"), "utf8"));
 const guide = readFileSync(join(import.meta.dir, "agent-guide.md"), "utf8");
@@ -25,9 +26,10 @@ const targetsOf = (t: Target | Target[] | undefined): Target[] => (t === undefin
 const targets = (q: SetupQ): string[] => targetsOf(q.answer).map((t) => t.operation ?? t.setting ?? t.preference ?? "");
 
 // The operations the onboarding plan calls by name, plus the ones this app has always had.
-const FIXED = ["set_person", "set_cook", "set_shopping_apps", "set_subscription", "set_regular", "import_order_history", "make_plan"];
-// The old plan operations, gone with the slot model (docs/slot-model-spec.md §3, §6): no adapters.
-const GONE = ["set_meal", "set_dish", "set_family_dishes", "set_slots", "set_house_rules", "set_cooking_days", "plan_week", "plan_menu"];
+const FIXED = ["set_shopping_apps", "set_subscription", "set_regular", "import_order_history", "make_plan"];
+// The old plan operations, gone with the slot model and then with the household model (5.0): no adapters.
+const GONE = ["set_meal", "set_dish", "set_family_dishes", "set_slots", "set_house_rules", "set_cooking_days", "plan_week", "plan_menu",
+  "set_person", "set_cook", "set_slot", "set_slot_day", "add_dish", "set_rule", "record_made"];
 
 describe("the agent's interface", () => {
   it("declares every fixed operation and every declared one has a handler", () => {
@@ -117,7 +119,6 @@ describe("the agent's interface", () => {
   it("the app is changed only through its operations: no row write is taught", () => {
     for (const method of ["PATCH", "DELETE"]) expect(guide + instructions).not.toContain(method);
     expect(guide + instructions).not.toContain("_app/settings");
-    expect(guide).toContain("remove: true");
     expect(guide).toContain("set_shopping_apps { main, fallback, connected }");
   });
 
@@ -129,7 +130,7 @@ describe("the agent's interface", () => {
   it("the app saves the whole setup at the end (setupApply: apply_setup); no read-back mid-chat, and each help is only the reply's facts", () => {
     expect(manifest.setupApply).toBe("apply_setup");
     const apply = operations.find((o) => o.name === "apply_setup")!;
-    for (const said of ["household", "transcript", '"Q: ..."', '"A: ..."', "said", "noted", "dropped", "{ ok: false, say }"]) expect(apply.description, said).toContain(said);
+    for (const said of ["household", "transcript", '"Q: ..."', '"A: ..."', "said", "changed", "{ ok: false, say }"]) expect(apply.description, said).toContain(said);
     const ids = setup.map((q) => q.id);
     for (const gone of ["slotsConfirm", "rulesReadBack"]) expect(ids).not.toContain(gone);
     // The one line that still shows the app's words is what it read from the orders.
@@ -146,8 +147,6 @@ describe("the agent's interface", () => {
     expect(about.length).toBeLessThanOrEqual(800);
     expect(about).toContain("apply_setup");
     expect(about).not.toContain("set_house_rules");
-    // The checked kinds are taught where the rules are read now: the setup's own prompt.
-    for (const kind of ["avoid {", "only {", "swap {", "require {", "cap {", "fasting {", "note {"]) expect(SETUP_SYSTEM, kind).toContain(kind);
   });
 
   // 3.4.0: Flock's interview runner sends every setup line as written and a model reads each reply into the facts and each
@@ -205,12 +204,9 @@ describe("the agent's interface", () => {
     expect(setup.find((q) => q.id === "orderFindings")!.fallback).toBe("Is there anything your home buys every week that I should know about?");
   });
 
-  // Lane B (2026-11-23): the cook's limits are not a setup question; a limit said any time is kept in the cook's words (the
-  // slot model turns limits into cap / note rules on the cook's days).
-  it("no cook-limits question; the guide and set_cook keep a cook's limit said any time in the cook's words", () => {
+  // Lane B (2026-11-23): the cook's limits are not a setup question.
+  it("no cook-limits question", () => {
     expect(setup.some((q) => q.id === "cookLimits")).toBe(false);
-    const cook = operations.find((o) => o.name === "set_cook")!.description;
-    for (const text of [guide, cook]) for (const said of ["wont_make", "time_limit", "which dishes?", "not only the swap"]) expect(text, said).toContain(said);
   });
   // 26 Nov (one meaning model, spec §6.1, §10): the meal questions are the contract's, in its order.
   const askedIds = (): string[] => [...new Set(setup.map((q) => q.id))];
@@ -433,14 +429,15 @@ describe("the agent's interface", () => {
     }
     const served = (await agentOps(() => null as any).guide({}, { agentId: null } as any)) as { guide: string };
     expect(served.guide).toContain(FIELDS_SECTION);
-    expect(FIELDS_SECTION).toContain("- set_cook { name, days?, arrival?, makes_well?, wont_make?, time_limit?, new_recipes?, note? }");
-    expect(FIELDS_SECTION).toContain("- make_plan { week_start?, from?, days?, keep_edited?, meals?, household?, suggest_new? }");
+    expect(FIELDS_SECTION).toContain("- make_plan { week_start?, from?, days?, household? }");
+    expect(FIELDS_SECTION).toContain("- record_feedback { date, slot?, dish, who?, made, liked?, again?, quote? }");
   });
 
   // Owner, 23 Nov: the test family's names and lines (the simulated runs' family) are in no text a model reads, so a model
   // copying an example cannot pass as having read the family. Tests may keep them; every model-facing string may not.
   it("no model-facing text names the test family or its lines", () => {
-    const texts = [JSON.stringify(manifest), guide, SETUP_SYSTEM, GUESTS_SYSTEM, CONTAINS_SYSTEM, INGREDIENT_SYSTEM, EVENTS_SYSTEM, DELIVER_PROMPT(true), FESTIVAL_PROMPT("2026-11-30")];
+    const texts = [JSON.stringify(manifest), guide, PLAN_SYSTEM, READ_SYSTEM, REPLY_SYSTEM, SCORE_SYSTEM, NEWS_PROMPT, DELIVER_PROMPT, FESTIVAL_PROMPT("2026-11-30"),
+      REMINDER_PROMPT("afternoon"), REMINDER_PROMPT("evening")];
     for (const t of texts) for (const word of [/shiva/i, /ankita/i, /agastya/i, /gowri/i, /lakshmi/i, /nut-free/i, /fasts thursday/i])
       expect(t, String(word)).not.toMatch(word);
   });

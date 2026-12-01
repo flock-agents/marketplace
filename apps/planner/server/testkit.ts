@@ -91,7 +91,7 @@ export async function boot(opts: { dbFile?: string; dataDir?: string; token?: st
       dishes: (m.dishes ?? []).map((d) => d.name), plates: m.plates ?? [{ who: "household", dishes: (m.dishes ?? []).map((d) => d.name) }] })), by,
       new Set(meals.flatMap((m) => (m.dishes ?? []).filter((d) => d.new).map((d) => d.name))));
     const typed = meals.flatMap((m) => (m.dishes ?? []).some((d) => d.ingredients) ? [m] : []);
-    for (const m of typed) planner.week.plans.saveEdit({ date: m.date, meal: m.slot, dishes: (m.dishes ?? []).map((d) => ({ dish: d.name, ingredients: d.ingredients ?? [] })) }, by);
+    for (const m of typed) planner.week.plans.saveEdit({ date: m.date, meal: m.slot, dishes: (m.dishes ?? []).map((d) => ({ dish: d.name, isNew: d.new, ingredients: d.ingredients ?? [] })) }, by);
   };
   mountItemRoutes(hono, kit.db, kit.emitChange, { now });
   mountCartRoutes(hono, kit.db, kit.emitChange, deps);
