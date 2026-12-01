@@ -27,8 +27,9 @@ export type TreeNode = {
 export type RoutineMeal = { name: string; usual?: string | null };
 /** Who eats a meal where, on which days, in light structure: where is "home", "packed" or "out". */
 export type WhereRule = { who: string; meal: string; days: string; where: "home" | "packed" | "out" };
-/** A cook's visit: who, which days, when, which meals, and how much time, in the family's words. */
-export type CookVisit = { cook: string; days: string; at?: string | null; meals: string[]; time?: string | null };
+/** A cook's visit: who, which days, when, which meals, and how much time, in the family's words; `paid` for a paid cook (not
+ *  someone of the family). */
+export type CookVisit = { cook: string; days: string; at?: string | null; meals: string[]; time?: string | null; paid?: boolean };
 
 /** The household's routine. `words`: anything else about how they eat (eating out, ordering in), in their words. */
 export type Routine = { meals: RoutineMeal[]; where: WhereRule[]; cooks: CookVisit[]; words: string[] };

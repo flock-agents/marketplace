@@ -28,6 +28,12 @@ export function mealText(m: PlannedMeal, tree: readonly TreeNode[]): string {
   return [`${m.meal}: ${sharedOf(m).join(", ")}`, ...plateLines(m, tree)].join(". ");
 }
 
+/** Meals in the day's order: by date, then as the family's meals of the day come (`order`), any other meal after them. */
+export function inDayOrder<T extends Pick<PlannedMeal, "date" | "meal">>(meals: readonly T[], order: readonly string[]): T[] {
+  const rank = (m: T) => { const n = order.findIndex((x) => x.toLowerCase() === m.meal.toLowerCase()); return n < 0 ? order.length : n; };
+  return [...meals].sort((a, b) => a.date.localeCompare(b.date) || rank(a) - rank(b));
+}
+
 /** Meals by day: a bold weekday, then a line a meal. */
 export function daysText(meals: readonly PlannedMeal[], tree: readonly TreeNode[]): string {
   const days = [...new Set(meals.map((m) => m.date))].sort();

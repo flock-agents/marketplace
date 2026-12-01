@@ -1,7 +1,7 @@
 // The plan as stored: one slot_days row per meal on a date (`slot` is the meal's name), its dishes in slot_dishes, its plates
 // as JSON, and each dish's ingredient names from the catalog in dish_ingredients (for the pantry and the reminders). The cycle
 // writes planned meals here; the Week page writes the family's own edits, which are never planned over.
-import { and, asc, eq, gte, inArray, lte } from "drizzle-orm";
+import { and, asc, eq, gte, inArray, lte, sql } from "drizzle-orm";
 import { ingredients, slot_days, slot_dishes } from "../db/schema";
 import type { Db, Emit } from "../family";
 import { ingredientsOf } from "./catalog";
@@ -70,7 +70,7 @@ export function planStore(db: Db, emit: Emit): PlanStore {
 
   return {
     list(from, to) {
-      return read(db.select().from(slot_days).where(and(gte(slot_days.date, from), lte(slot_days.date, to))).orderBy(asc(slot_days.date), asc(slot_days.created_at)).all());
+      return read(db.select().from(slot_days).where(and(gte(slot_days.date, from), lte(slot_days.date, to))).orderBy(asc(slot_days.date), sql`rowid`).all());
     },
     save(meals, by, fresh = new Set()) {
       db.transaction(() => {

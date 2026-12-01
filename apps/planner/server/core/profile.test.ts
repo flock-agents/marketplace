@@ -125,7 +125,7 @@ describe("M1: the profile from a real setup chat", () => {
   });
 
   it("a question when unsure is kept beside what was saved, and asked in the confirms before the first plan", async () => {
-    const model = fakeModel({ read: [{ ...SHIVA_READ, answered: [...SHIVA_READ.answered, "roles", "childSame", "childMeals"], question: "Which days does Agastya have school?" }] });
+    const model = fakeModel({ read: [{ ...SHIVA_READ, answered: [...SHIVA_READ.answered, "whoCooks", "roles", "childSame", "childMeals"], question: "Which days does Agastya have school?" }] });
     const household = async () => ({ "household.people": [{ name: "Shiva" }, { name: "Agastya", age: 6 }] });
     const k = await boot({ model, now: NOW, household });
     await k.op("update", { chat: [{ id: "x", who: "Shiva", text: "all the setup answers" }] });

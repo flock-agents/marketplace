@@ -56,9 +56,13 @@ export const firstPlanDay = (now: Date): string => (now.getHours() < EARLY_DAY_H
 
 function holds(when: string | undefined, i: StatusInput, closed: (id: string) => boolean): boolean {
   if (!when) return true;
+  // A paid cook the family named in the chat is the household's cook, as one the facts list is.
+  const hasCook = i.facts.hasCook || i.stored.household.routine.cooks.some((c) => c.paid);
   const fact = (t: string): boolean => {
     switch (t) {
-      case "household.help has cook": return i.facts.hasCook;
+      case "household.help has cook": return hasCook;
+      // Who does the cooking is said and there is no cook: who cooks and who takes care of it are not asked again.
+      case "whoCooks": return !hasCook && closed("whoCooks");
       case "household.people": return i.facts.people.length > 0;
       case "household.several": return i.facts.people.length > 1;
       case "household.children": return i.facts.people.some((p) => p.child);
@@ -76,7 +80,8 @@ function holds(when: string | undefined, i: StatusInput, closed: (id: string) =>
 
 function fill(text: string, i: StatusInput): string | null {
   const kids = i.facts.people.filter((p) => p.child).map((p) => p.name);
-  const values: Record<string, string | null> = { you: "you", cookName: i.facts.cookName ?? "your cook", children: kids.length ? andList(kids) : null };
+  const named = i.facts.cookName ?? i.stored.household.routine.cooks.find((c) => c.paid && c.cook)?.cook ?? null;
+  const values: Record<string, string | null> = { you: "you", cookName: named ?? "your cook", children: kids.length ? andList(kids) : null };
   let ok = true;
   const out = text.replace(/\{\{(\w+)\}\}/g, (_, k: string) => { const v = values[k] ?? null; if (!v) ok = false; return v ?? ""; });
   return ok ? out.replace(/\s+/g, " ").trim() : null;

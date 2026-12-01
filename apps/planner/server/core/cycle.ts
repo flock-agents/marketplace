@@ -12,7 +12,7 @@ import { planLoop, type LoopResult } from "./loop";
 import type { Target } from "./plan";
 import type { PlanStore, StoredMeal } from "./planStore";
 import { readStep, type OpenSetupQuestion, type Touch } from "./read";
-import { daysText, messageText, rangeTitle } from "./render";
+import { daysText, inDayOrder, messageText, rangeTitle } from "./render";
 import { replyStep } from "./reply";
 import { anyFails, failing } from "./score";
 import { mealKey, type PlannedMeal } from "./types";
@@ -59,6 +59,9 @@ export function cycle(d: CycleDeps) {
       locked: lockedOf(o.range, today), history: history(today), dishNotes: d.dishNotes(), newDishesPerWeek: d.newDishesPerWeek() }, d.log);
     o.trace.push(...loop.trace);
     if (!loop.ok) return loop;
+    const order = [...o.stored.household.routine.meals.map((m) => m.name), ...SLOTS];
+    loop.changed = inDayOrder(loop.changed, order);
+    loop.plan = inDayOrder(loop.plan, order);
     d.plans.save(loop.changed, "app", new Set(loop.newToFamily));
     const fails = anyFails(loop.scores);
     if (!o.newPlan && !loop.changed.length && !fails) return { ...loop, words: { message: "", question: o.readQuestion } };

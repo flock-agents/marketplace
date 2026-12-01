@@ -41,9 +41,9 @@ The household is mostly their own words, organised by group or person:
   category they name as the meal's pattern ("lunch is roti and one sabzi", "some dal") stays their words here; it is never a dish.
 - routine.where: who eats which meal where on which days: home, packed (a school box, a lunch box from home) or out. An adult who
   carries the home lunch to work eats the home lunch, packed. A child's school box is on school days only.
-- routine.cooks: each cook's visits: cook (name when said, never a role word), days, at (time), meals, time (how much time they have,
-  their words: "only an hour in the morning, breakfast plus two things for lunch"). Who of the family cooks on the cook's days off
-  is a visit too. A routine list you return replaces the saved one: return the whole list.
+- routine.cooks: each cook's visits: cook (name when said, never a role word), paid (true for a paid cook, false for someone of
+  the family), days, at (time), meals, time (how much time they have, their words: "only an hour in the morning, breakfast plus
+  two things for lunch"). Who of the family cooks on the cook's days off is a visit too. A routine list you return replaces the saved one: return the whole list.
 - routine.words: eating out or ordering in ("Saturday night we order from Swiggy", "Sunday lunch we eat out", "now and then").
 - requirements: every rule or preference that should shape plans, each in a few plain words a cook would read ("no eggs at home",
   "no nuts in the school box", "two phulkas and no rice at dinner for grandpa", "rajma chawal about twice a week", "one sabzi is enough
