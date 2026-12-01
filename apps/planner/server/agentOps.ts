@@ -45,12 +45,13 @@ export const ROUTES: Record<string, Route> = {
 
 /** Each operation's fields, exactly as its route reads them (the guide and the manifest name the same: manifest.test.ts holds
  *  them equal). A field outside the list is refused with the list, so a guessed field never passes unread. `need`: the fields
- *  it cannot do without. */
-export const FIELDS: Record<string, { fields: string[]; need?: string[] }> = {
+ *  it cannot do without; `flock`: fields Flock itself adds to the call, taken but never named to the agent. */
+export const FIELDS: Record<string, { fields: string[]; need?: string[]; flock?: string[] }> = {
   set_shopping_apps: { fields: ["main", "fallback", "connected"], need: ["main", "connected"] },
   status: { fields: ["person"] },
   plan: { fields: ["from", "days", "week_start"] },
-  tell: { fields: ["lines", "butler"], need: ["lines"] },
+  // chat: Flock adds the setup chat's lines to the setup's update operation itself; lines or chat carries what was said.
+  tell: { fields: ["lines", "butler"], flock: ["chat"] },
   import_order_history: { fields: ["app", "account", "orders"], need: ["app", "orders"] },
   record_bought_outside: { fields: ["item", "date"], need: ["item"] },
   set_item: { fields: ["item", "group", "usual_amount", "unit", "every_days", "follows_plan", "dont_ask", "snooze_days"], need: ["item"] },
@@ -111,7 +112,7 @@ export function unknownOperation(name: string): { error: string; code: string; s
 export function checkFields(op: string, p: Record<string, unknown>): { error: string; code: string; status: number } | null {
   const spec = FIELDS[op];
   if (!spec) return null;
-  const wrong = Object.keys(p).filter((k) => !spec.fields.includes(k));
+  const wrong = Object.keys(p).filter((k) => !spec.fields.includes(k) && !(spec.flock ?? []).includes(k));
   const missing = (spec.need ?? []).filter((k) => p[k] === undefined || p[k] === null);
   if (!wrong.length && !missing.length) return null;
   const said: string[] = [];
