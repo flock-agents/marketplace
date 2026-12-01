@@ -48,3 +48,13 @@ describe("a WhatsApp Community in the store", () => {
     expect(rows.filter((r) => r.name === "Bloom Harlur Regular Classes")).toHaveLength(1);
   });
 });
+
+describe("search finds a group by its words and its Community's", () => {
+  it('"Bloom keyboard" finds the keyboard group; "bloom" finds the Community; order of words aside', () => {
+    const s = store();
+    expect(s.search("Bloom keyboard", 10).chats.map((c) => c.name)).toEqual(["Haralur,Keyboard,Sat-Sun,4-5pm,B1"]);
+    expect(s.search("keyboard bloom", 10).chats.map((c) => c.name)).toEqual(["Haralur,Keyboard,Sat-Sun,4-5pm,B1"]);
+    expect(s.search("bloom", 10).chats.map((c) => c.name)).toContain("Bloom Harlur Regular Classes");
+    expect(s.search("School", 10).chats.map((c) => c.name)).toEqual(["School Parents"]);
+  });
+});

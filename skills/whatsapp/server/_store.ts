@@ -220,7 +220,17 @@ export class Store {
   search(query: string, max: number): { chats: ChatRow[]; messages: Array<{ chat: string; from: string; text: string; time: string | null }> } {
     const q = fold(query.trim());
     const all = Object.values(this.data.chats).sort((a, b) => b.lastAt - a.lastAt);
-    const chats = all.filter((c) => fold(c.name).includes(q)).slice(0, max).map((c) => this.row(c));
+    // A chat's name holds the query, or every word of it is in its name or its Community's ("Bloom keyboard" for the
+    // keyboard group in the Community "Bloom Harlur Regular Classes"); a Community's own entry is listed by its chat.
+    const words = q.split(/[^\p{L}\p{N}&]+/u).filter(Boolean);
+    const named = (c: StoredChat): boolean => {
+      if (fold(c.name).includes(q)) return true;
+      if (words.length < 2) return false;
+      const community = this.communityChatOf(c);
+      const hay = fold(`${c.name} ${community && community !== c ? community.name : ""}`);
+      return words.every((w) => hay.includes(w));
+    };
+    const chats = all.filter((c) => !c.community && named(c)).slice(0, max).map((c) => this.row(c));
     const messages = all.flatMap((c) => c.messages.filter((m) => fold(m.text).includes(q)).map((m) => ({ chat: c.name, from: m.from, text: m.text, time: iso(m.at), at: m.at })))
       .sort((a, b) => b.at - a.at).slice(0, max).map(({ at: _at, ...m }) => m);
     return { chats, messages };
