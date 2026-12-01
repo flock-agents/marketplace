@@ -150,7 +150,7 @@ The plan sent to them (plan_sent, when given: its days and meals): plan_reply on
 Open questions of the setup (open: id and question): answered: each one the new lines answer, with the words that answer it, also when there is nothing else to write ("the cook handles everything").`;
 
 /** The saved rules code noticed something about (owner, exp.8: findings, the read decides). */
-const TIDY = `Saved rules code noticed something about (rule_findings, when given: id, the rule, the finding): ${FINDINGS_NOTE} tidy: one { id, remove, why } for each: remove true only when the rule adds nothing the family needs (it names no food, another saved rule says the same, the person's diet already keeps it); else false. Never remove a rule the family's words still need.`;
+export const TIDY = `Saved rules code noticed something about (rule_findings, when given: id, the rule, the finding): ${FINDINGS_NOTE} tidy: one { id, remove, why } for each: remove true only when the rule adds nothing the family needs (it names no food, another saved rule says the same, the person's diet already keeps it); else false. Never remove a rule the family's words still need.`;
 
 /** The read's instructions: the tags and the catalog laid in. */
 export function readSystem(): string {

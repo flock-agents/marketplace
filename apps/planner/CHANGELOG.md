@@ -1,5 +1,15 @@
 # Changelog
 
+## 4.6.2-exp.8
+
+- "Sometimes we order in" stays a note for me, not a skipped meal. Set days out or in are still planned around.
+- For each meal I decide whether it is cooked, ordered in, eaten out or skipped, and who is at the table, with your words in front of me.
+- "Usually eggs, sometimes with roti" gives two plates, and I pick real egg dishes for them.
+- Visiting parents stay a group with their own needs; I no longer invent a person for them.
+- Before I save something big (a meal off for good, a strict rule, a new person, a long stay), I check it against your words once more.
+- Boxes and someone's own meal are chosen with the rest of the plate.
+- The Butler only says the plan is ready once it really is.
+
 ## 4.6.2-exp.7
 
 - Plans come together with far fewer behind-the-scenes steps: I check each meal the same careful way, just all in one go.

@@ -160,7 +160,7 @@ export function judgedOf(v: MealView, week: MealView[], c: AtomContext, cache: A
  *  too many meals not cooked)? Fed by their words of each meal (the plates' and the meals' quotes), never by the saved plates;
  *  asked as its own section of the scores' first call. A meal it names is noticed (score 0, its why): the repair's finding. */
 export const WEEK_PURPOSE = "meal plan: whole week in their words";
-const WEEK_SYSTEM = [
+export const WEEK_SYSTEM = [
   "You read one planned week of a household's meals against the family's own words for each meal.",
   "Does each planned meal read like what the family said they eat at that meal? Look at the week as a whole: odd pairings on a plate, the same thing again and again, too many meals not cooked at home.",
   "Judge only by the family's own words given (their_words) and the week given; never assume more about the family.",
