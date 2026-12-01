@@ -10,7 +10,7 @@ type Meal = { id: string; date: string; weekday: string; people: { name: string 
 type Input = { meal: string; plates: string[]; candidates: Cand[]; meals: Meal[]; week_so_far: Record<string, Record<string, string[]>>; last_week: string[]; new_allowed: number };
 /** The request as the planner sends it: every meal of the range's days at once (judge/mealChoice.ts ChoiceInput). */
 type RangeInput = { meals: { meal: string; plates: string[]; candidates: Cand[]; last_week: string[] }[];
-  days: (Meal & { meal: string; keep?: string[]; only_for?: string; was?: string[]; not_again?: string[]; findings?: string[]; chosen_before?: string[] })[]; planned_around: Record<string, Record<string, string[]>>; new_allowed: number };
+  days: (Meal & { meal: string; keep?: string[]; only_for?: string; was?: string[]; not_again?: string[]; findings?: string[]; chosen_before?: string[]; served?: string })[]; planned_around: Record<string, Record<string, string[]>>; new_allowed: number };
 
 /** A plate's parts and how often, read off its words ("Roti + Sabzi, usually ("..."), on Sat"). */
 function platesOf(xs: string[]): { parts: string[]; share: string; days: string[] }[] {
@@ -41,7 +41,8 @@ export function fakeChooseRange(u: RangeInput): { meals: { id: string; dishes: s
   let left = u.new_allowed;
   const out: { id: string; dishes: string[]; why: string }[] = [];
   for (const info of u.meals) {
-    const days = u.days.filter((d) => d.meal === info.meal);
+    // A meal code noticed is not cooked at home is taken as noticed (test data: nothing here says otherwise).
+    const days = u.days.filter((d) => d.meal === info.meal && !d.served);
     if (!days.length) continue;
     const r = fakeChoose({ meal: info.meal, plates: info.plates, candidates: info.candidates, meals: days, week_so_far: around, last_week: info.last_week, new_allowed: left });
     for (const m of r.meals) {

@@ -7,7 +7,7 @@ import type { PlanDay } from "../planDays";
 import { ruleHits, type Week } from "../planChecks";
 
 export type FindingKind = "rule" | "twice" | "same_day" | "not_listed" | "made" | "not_planned" | "type" | "new_past" | "for_nobody"
-  | "nothing" | "asked_change" | "kept_missing" | "not_at_meal" | "past_plate" | "habit_days" | "empty";
+  | "nothing" | "asked_change" | "kept_missing" | "not_at_meal" | "past_plate" | "habit_days" | "empty" | "exception" | "served" | "no_one";
 /** A thing code noticed: its kind, the sentence the model reads, and what it is about. */
 export type Finding = { kind: FindingKind; text: string; dish?: string; who?: string[] };
 
@@ -56,6 +56,14 @@ export const pastPlateFinding = (beyond: string[]): Finding => ({ kind: "past_pl
   text: `This plate has more dishes than the family's plates here hold: ${andList(beyond)} beyond them.` });
 export const habitDaysFinding = (what: string, days: number, perWeek: number): Finding => ({ kind: "habit_days",
   text: `${what} is on ${days} days; the family's words read as about ${perWeek} a week.` });
+
+/** A family's exception that covers a meal (exceptions.ts), in their words: its kind, who, how often (an occasional one), the quote. */
+export const exceptionFinding = (e: { kind: string; who?: string[] | null; how_often?: string | null; quote: string }): Finding => ({ kind: "exception", who: e.who ?? undefined,
+  text: `The family said "${e.quote}" (${[e.kind.replace(/_/g, " "), e.who?.length ? `for ${andList(e.who)}` : "", e.how_often ?? ""].filter(Boolean).join(", ")}).` });
+/** How code reads a meal is had that day when it is not cooked at home (its usual week, or an exception): `how` in words. */
+export const servedFinding = (how: string, why: string): Finding => ({ kind: "served", text: `Code reads this meal as ${how} (${why}).` });
+/** A meal code reads no one is at (everyone away, fasting or at their own meal), with why. */
+export const noOneFinding = (why: string[]): Finding => ({ kind: "no_one", text: `Code reads that no one is at this meal${why.length ? `: ${why.join("; ")}` : ""}.` });
 
 /** A candidate's notes: what code knows of it that may matter (never a reason it is left off the list). */
 export const CANDIDATE_NOTES = {

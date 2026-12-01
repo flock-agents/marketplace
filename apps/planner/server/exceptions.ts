@@ -22,7 +22,9 @@ export type ExceptionKind = (typeof EXCEPTION_KINDS)[number];
  *  person's bar moved. */
 export type Overrides = { weights?: Partial<Record<PartName, number>>; ease_cutoff?: number; person_min?: number };
 export type Exception = { id: string; kind: ExceptionKind; from?: string | null; to?: string | null; days?: Weekday[] | null; meals?: string[] | null;
-  who?: string[] | null; count?: number | null; quote: string; overrides?: Overrides | null };
+  who?: string[] | null; count?: number | null; quote: string; overrides?: Overrides | null;
+  /** An occasional exception, with no days or dates ("sometimes", "unplanned", "<n>/week"): context for the choice at its meals
+   *  across the range, never a meal skipped by code. */ how_often?: string | null };
 
 /** Each kind's neutral defaults where it holds (owner, round 15). Nothing here relaxes a hard rule. */
 export const KIND_DEFAULTS: Record<ExceptionKind, Overrides> = {
@@ -44,6 +46,12 @@ export function holdsOn(e: Exception, date: string, slot: string): boolean {
   if (e.days?.length && !e.days.includes(weekdayOf(date))) return false;
   return !e.meals?.length || e.meals.some((m) => same(m, slot));
 }
+
+/** An occasional exception: how often, with no days or dates. */
+export const occasional = (e: Exception): boolean => !!e.how_often && !e.from && !e.to && !e.days?.length;
+/** The exceptions a meal's choice is told of (findings): each that holds there, and each occasional one of that meal. */
+export const exceptionsAt = (exs: Exception[], date: string, slot: string): Exception[] =>
+  exs.filter((e) => holdsOn(e, date, slot) || (occasional(e) && (!e.meals?.length || e.meals.some((m) => same(m, slot)))));
 
 // ── The store: the house's setup state ──
 
@@ -82,7 +90,8 @@ export function attendanceOf(exs: Exception[], from: string, to: string, boxes: 
     return [];
   });
 }
-/** A whole meal not cooked at home that day: everyone eating out or ordering in, or the meal skipped. */
+/** A whole meal code reads as not cooked at home that day: everyone eating out or ordering in, or the meal skipped. What the
+ *  meal choice is told as noticed; the model's answer decides (judge/mealChoice.ts served), this its fallback. */
 export function skipOf(exs: Exception[], date: string, slot: string): Skip | null {
   const e = exs.find((x) => !x.who?.length && (x.kind === "eat_out" || x.kind === "order_in" || x.kind === "skip") && holdsOn(x, date, slot));
   return !e ? null : e.kind === "order_in" ? "ordered_in" : "eaten_out";
