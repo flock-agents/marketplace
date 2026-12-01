@@ -1,5 +1,10 @@
 # Changelog
 
+## 4.6.2-exp.11
+
+- When you ask for changes, I make them in one go and keep working on the plan until it does what you asked. If I can't, I ask you one question instead of saying "I couldn't get this in yet" again and again.
+- When you tell me something to remember, like a visit, I say back what I noted, with the dates.
+
 ## 4.6.2-exp.10
 
 - I keep a checklist of what your family asked for (like "rajma twice a week" or "lunch is roti and one sabzi") and plan to it.

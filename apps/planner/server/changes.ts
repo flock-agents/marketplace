@@ -14,6 +14,7 @@
 //   record_made     { date, slot, dishes }
 //   record_feedback { date, slot, dish, made, liked?, again?, who?, quote? }, or before it is cooked { date, slot, dish, answer: ok | swap | dont_like, who?, quote? },
 //                   or to the plan's check question { date, slot, dish, who, answer: fits | not_for }
+import type { Requirement } from "./requirements";
 import { tierOf } from "./modelTiers";
 import type { Context, Hono } from "hono";
 import { asc, eq, gte } from "drizzle-orm";
@@ -57,6 +58,7 @@ type Target = { date: string; slot: string; noted?: string[] };
 export type Stale = Target & { why: "fails" | "fast" | "check" };
 /** What a re-plan answers beside the change: the slot-days planned again, the message to send, its check question (asked), or why it could not. */
 export type Replanned = { replanned: Target[]; message?: string; send_to?: string[]; unmet?: string[]; asked?: string[]; planned?: false; say?: string;
+  /** The points of the family's message given (`points`), each met or not by the plan as saved. */ points?: { id: string; met: boolean; why: string }[];
   /** What the message is made of, for a caller joining several changes into one message. */ change?: ChangeText };
 
 // ── Re-planning only what a change touches ──
@@ -74,7 +76,8 @@ function plannedWeeks(db: Db, today: string): string[] {
  *  elsewhere, owner 29 Nov: say plainly what changed); a change they asked of a meal is always said. */
 /** `scope`: what the change is (route/scope.ts) and why; its meals are the targets, week by week. */
 export async function replan(deps: ChangeDeps, targets: Target[], opts: { scope: { kind: ScopeKind; why: string }; onlyChanged?: boolean; without?: Map<string, string[]>; settle?: boolean | "whole";
-  /** Meals of the targets kept as saved unless the plan's loop finds them failing (makePlan check). */ check?: Target[] }): Promise<Replanned> {
+  /** Meals of the targets kept as saved unless the plan's loop finds them failing (makePlan check). */ check?: Target[];
+  /** What the family's message asks, point by point: requirements of this re-plan (makePlan points). */ points?: Requirement[] }): Promise<Replanned> {
   // The meals only checked are in the scope too (kept unless they fail).
   targets = [...targets, ...(opts.check ?? [])];
   // Only days the plan holds already (Q5: a meal changed re-planned the week after the plan's last day too): a day with no
@@ -95,11 +98,12 @@ export async function replan(deps: ChangeDeps, targets: Target[], opts: { scope:
     const whys = new Map(only.map((t) => [slotDayKey(t.date, t.slot), uniq(targets.filter((x) => x.date === t.date && same(x.slot, t.slot)).flatMap((x) => x.noted ?? []))] as const).filter(([, w]) => w.length));
     const r: MakePlanResult = await makePlan({ db: deps.db, emit: deps.emit, model: deps.model, weekStart: week, today, basePath: deps.basePath, ...(whys.size ? { why: whys } : {}),
       budgetMs: OP_BUDGET_MS, scope: scopeOf(opts.scope.kind, only, opts.scope.why), without: opts.without, settle: opts.settle,
-      ...(opts.check?.length ? { check: new Set(opts.check.map((t) => slotDayKey(t.date, t.slot))) } : {}), peers: deps.platform ? platformPeers(deps.platform()) : undefined, sqlite: deps.sqlite, log: deps.log });
+      ...(opts.check?.length ? { check: new Set(opts.check.map((t) => slotDayKey(t.date, t.slot))) } : {}), ...(opts.points?.length ? { points: opts.points } : {}), peers: deps.platform ? platformPeers(deps.platform()) : undefined, sqlite: deps.sqlite, log: deps.log });
     // No one eats there now (a fast took the meal's one person off): its slot-day went, nothing else to plan in that week.
     if (!r.ok && r.reason === "no_meals") { out.replanned.push(...only); continue; }
     if (!r.ok) return { ...out, planned: false, say: r.say };
     out.replanned.push(...only);
+    if (r.points) out.points = [...(out.points ?? []), ...r.points];
     if (r.change) {
       const meals = r.change.meals.filter((m) => !opts.onlyChanged || was.get(m.label.toLowerCase()) !== JSON.stringify(m.dishes.map((x) => x.name)));
       if (meals.length || r.change.unmet.length || r.change.new_dishes.length || r.change.question) changes.push({ ...r.change, meals });

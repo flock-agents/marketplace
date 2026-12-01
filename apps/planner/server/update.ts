@@ -59,8 +59,9 @@ import { readPlanStyle } from "./score/setupStyle";
 import { carriesPlan, markConfirmed, markShown, pendingAnswer, pendingRange, type SetupRange } from "./setupRanges";
 import { settingUp } from "./planRange";
 import { planEditRequest, readPlanEdit, type PlanEdit, type PlanEditAnswer, type PlanEditInput } from "./judge/planEdit";
-import { actionPlanRequest, doneCheckRequest, readActionPlan, readDoneCheck, type ActionPoint, type PointOutcome } from "./judge/feedbackPlan";
-import { actionPlanInput, datesText, doneCheckInput, editContext, mealId, mealOfId, newFindings, planScopeFindings, pointMeals, readEdits, saveEdits, type CheckedEdit,
+import { actionPlanRequest, readActionPlan, type ActionPoint } from "./judge/feedbackPlan";
+import type { Requirement } from "./requirements";
+import { actionPlanInput, datesText, editContext, mealId, mealOfId, newFindings, planScopeFindings, pointMeals, readEdits, saveEdits, type CheckedEdit,
   type EditContext } from "./planEdits";
 import { findingTexts } from "./judge/findings";
 
@@ -943,10 +944,10 @@ const plateOf = (d: Pick<SlotDay, "dishes">): string[] => d.dishes.map((x) => `$
  *  says what each point means, its dates and meals and what stays; one read acts on it (judge/planEdit.ts); what they want kept
  *  goes through update, with the dates the plan resolved; the facts that are no edit (a name, two meals that are one, a meal
  *  stopped, a dish not made, a rating) through their own code; what code notices about each edit (findings, an edit outside the
- *  plan's meals among them) asked about once and the answer applied (planEdits.ts); the edits saved, the week scored again and
- *  every meal the edits made worse planned again around them (the plan's own loop). Then each point is checked against the
- *  saved plan; a point not done is acted on once more, then said plainly. One reply: every changed meal as saved, a short line
- *  for a point that needed no change or is not done, and the question if any. */
+ *  plan's meals among them) asked about once and the answer applied (planEdits.ts); the edits saved and handed, with each point
+ *  as a requirement of the run, to the plan's one pipeline, whose loop makes the plan do every point or asks one question (exp.10:
+ *  no second act, no separate check). One reply: every changed meal as saved, a short line for a point that needed no change or
+ *  is not done, and the question if any. */
 async function feedbackOnce(deps: UpdateDeps, b: Record<string, unknown>, by: string, headers: Record<string, string>): Promise<UpdateAnswer> {
   const { db } = deps;
   const words = str(b.words) || refuse("words is required: what the family said about the plan, in their words");
@@ -979,14 +980,19 @@ async function feedbackOnce(deps: UpdateDeps, b: Record<string, unknown>, by: st
   // What they want kept from now on, read and saved first: the edits are checked against it. Each with the dates its point
   // resolved, and only the meals the edits and its point name planned again.
   const kept: UpdateAnswer[] = [];
+  /** The lines that say back what was kept to remember, as read. */
+  const noted: string[] = [];
   const remember = async (items: PlanEditAnswer["remember"], edits: PlanEdit[], ctx: EditContext) => {
     if (!items.length) return;
     const pointOf = (x: { point?: string }) => points.find((p) => p.id === x.point);
     const named = [...edits.flatMap((e) => { const t = mealOfId(ctx.meals, e.meal); return t ? [{ date: t.day.date!, slot: t.day.slot }] : []; }),
       ...items.flatMap((x) => { const p = pointOf(x); return p ? pointMeals(ctx, p) : []; })];
     const said = items.map((x) => { const when = datesText(pointOf(x)?.dates ?? []); return { topic: "plan", ...(who ? { who } : {}), words: when ? `${x.words} (${when})` : x.words }; });
-    kept.push(await (deps.update ?? ((x, y, z) => runUpdate(deps, x, y, z)))({ updates: said, ...(b.chat !== undefined ? { chat: b.chat } : {}),
-      ...(named.length ? { named: uniqMeals(named) } : {}) }, by, headers));
+    const answer = await (deps.update ?? ((x, y, z) => runUpdate(deps, x, y, z)))({ updates: said, ...(b.chat !== undefined ? { chat: b.chat } : {}),
+      ...(named.length ? { named: uniqMeals(named) } : {}) }, by, headers);
+    kept.push(answer);
+    // What they asked to be kept is said back once it is read (live run exp23: a visit asked about three times, never confirmed).
+    if (answer.ok && !answer.not_read_yet) noted.push(...said.map((x) => `Noted: ${plain(x.words).replace(/[.\s]+$/, "")}.`));
     commit(db, deps.emit, (tx, ch) => restorePlates(tx, by, ch));
   };
   await remember(read.remember, read.edits, first);
@@ -1051,50 +1057,30 @@ async function feedbackOnce(deps: UpdateDeps, b: Record<string, unknown>, by: st
     return t ? [`I couldn't change ${weekdayLong(t.day.date!)} ${t.day.slot.toLowerCase()} that way. What would you like there instead?`] : []; });
   const questions = uniq([...(question ? [plain(question)] : []), ...refusedAsks]);
 
-  // The edits handed to the plan's one pipeline (makePlan): the edited meals kept as set and chosen around, every other open meal of
-  // their weeks checked by the plan's scores and chosen again only when the loop finds it failing (a variety the edits broke, a
-  // requirement no longer met); confirmed meals and meals the family set by hand are never touched.
+  // 3. The edits and the points handed to the plan's one pipeline (makePlan), once: the edited meals kept as set and chosen around;
+  // every other open meal of their weeks, and each meal a point names, checked by the plan's scores; each point that acts on the
+  // plan a requirement of this run, so the loop itself makes the plan do it (a meal a point names changed until it does, one they
+  // set by hand too) and says which are met. Nothing is acted on twice (owner, exp.10: the loop owns convergence). Confirmed meals
+  // and meals the family set by hand for no point are never touched.
   const settled: Replanned[] = [];
+  const pointAsks = points.filter((p) => p.actions.some((a) => a === "edit" || a === "no_change"));
+  const asRequirement = (p: ActionPoint): Requirement => ({ id: `point-${p.id}`, quote: p.quote, scope: p.dates.length ? "days" : "meal",
+    asks: `${p.means || p.quote}${p.dates.length ? ` (${datesText(p.dates)})` : ""}${p.keep.length ? `; stays as it is: ${p.keep.join(", ")}` : ""}` });
   const settle = async (edited: MealRef[]) => {
-    if (!edited.length) return;
-    const editedKeys = new Set(edited.map((m) => slotDayKey(m.date, m.slot))), weeks = new Set(edited.map((m) => mondayOf(m.date)));
+    const named = pointAsks.flatMap((p) => pointMeals(ctx, p)).filter((m) => m.date >= today);
+    if (!edited.length && !named.length) return;
+    const editedKeys = new Set(edited.map((m) => slotDayKey(m.date, m.slot))), weeks = new Set([...edited, ...named].map((m) => mondayOf(m.date)));
     const check = listSlotDays(db, { from: today }).filter((d) => replannable(d, today) && !d.edited && d.status !== "confirmed" && !d.skip && d.dishes.length > 0 && weeks.has(mondayOf(d.date!))
       && !editedKeys.has(slotDayKey(d.date!, d.slot))).map((d) => ({ date: d.date!, slot: d.slot }));
-    const s = await replan(deps.change, edited, { scope: { kind: "meal", why: "the family's feedback on the plan" }, settle: "whole", onlyChanged: true, check });
+    const s = await replan(deps.change, edited, { scope: { kind: "meal", why: "the family's feedback on the plan" }, settle: "whole", onlyChanged: true, check,
+      ...(pointAsks.length ? { points: pointAsks.map(asRequirement) } : {}) });
     if (s?.planned === false) log(`edits saved, not settled: ${s.say ?? "the plan could not run"}`);
     if (s) settled.push(s);
   };
   await settle(checked.ok.map((e) => e.ref));
-
-  // 3. Each point checked against the saved plan; one not done is acted on once more, then checked again.
-  const check = async (ps: ActionPoint[]): Promise<PointOutcome[]> => {
-    if (!ps.length) return [];
-    const input = doneCheckInput(db, { today, points: ps, before: daysBefore, remembered: kept.flatMap((x) => x.saved), asked: questions });
-    const c = await readJson(deps.model, doneCheckRequest(input, task), readMs);
-    log(c.ok ? `done check: ${JSON.stringify(c.json)}` : `done check not read (${c.code})`);
-    const out = c.ok ? readDoneCheck(c.json, ps.map((p) => p.id)) : [];
-    dataLog("feedback-log", { said: words, done_check: out });
-    return out;
-  };
-  const outcomes = new Map((await check(points)).map((o) => [o.id, o]));
-  const missed = points.filter((p) => outcomes.get(p.id)?.done === false && actsOnPlan(p));
-  if (missed.length) {
-    const now = editContext(db, { today, said: words, by: who, chat });
-    const again = await ask({ ...now.input, not_done: missed.map((p) => ({ point: p.id, quote: p.quote, missing: outcomes.get(p.id)?.missing ?? "" })) });
-    if (again.ok) {
-      log(`edit read for points not done: ${JSON.stringify(again.json)}`);
-      dataLog("feedback-log", { said: words, not_done: missed.map((p) => p.id), answer: again.json });
-      const third = readPlanEdit(again.json);
-      asked.push(...third.edits);
-      await remember(third.remember, third.edits, now);
-      const re = readEdits(db, editContext(db, { today, said: words, by: who, chat }), lastPerMeal(third.edits));
-      const last = save(re.ok);
-      checked.ok.push(...last.saved);
-      checked.same.push(...re.same);
-      await settle(last.saved.map((e) => e.ref));
-    }
-    for (const o of await check(missed)) outcomes.set(o.id, o);
-  }
+  /** Each point as the plan's scores answered it (met or not, why); a point not scored: not known, nothing said of it. */
+  const outcomes = new Map(settled.flatMap((s) => s.points ?? []).map((o) => [o.id.replace(/^point-/, ""), { done: o.met, missing: o.why }]));
+  dataLog("feedback-log", { said: words, points_met: [...outcomes].map(([id, o]) => ({ id, ...o })) });
   for (const p of points) ruleImpact({ stage: "feedback", rule: "feedback.point", quote: p.quote, before: p.means,
     after: outcomes.get(p.id) ? (outcomes.get(p.id)!.done ? "done" : `not done: ${outcomes.get(p.id)!.missing}`) : "not checked", effect: "added" });
   for (const e of checked.ok) ruleImpact({ stage: "feedback", rule: "feedback.edit", quote: e.words || words, before: plateOf(e.before), after: [...e.family, ...e.own.flatMap((o) => o.dishes.map((n) => `${n} (${o.who.join("+")})`))], effect: "changed" });
@@ -1112,15 +1098,17 @@ async function feedbackOnce(deps: UpdateDeps, b: Record<string, unknown>, by: st
   if (pending && !questions.length && (checked.ok.length || checked.same.length || noChange.length)) markConfirmed(db, words);
 
   // One reply, from the plan as saved: every meal this message changed as its new plate; a short line for each point that needed
-  // no change (never one the check found the saved plan does not do) or is still not done; the question.
+  // no change (never one the plan's scores found not done) or is still not done; the question.
   const nowDays = listSlotDays(db, { from: today });
   const changedKeys = changedMeals(daysBefore, nowDays);
   const slotsOrder = listSlots(db), order = (slot: string) => slotsOrder.find((x) => same(x.name, slot))?.order ?? 99;
   const lines = nowDays.filter((d) => changedKeys.has(slotDayKey(d.date!, d.slot))).sort((x, y) => x.date!.localeCompare(y.date!) || order(x.slot) - order(y.slot));
-  const notDone = points.flatMap((p) => { const o = outcomes.get(p.id); return o && !o.done && actsOnPlan(p) ? [notDoneLine(o.missing || p.quote)] : []; });
+  // A point the loop could not make the plan do is the loop's question when it asked one; else said plainly, once.
+  const loopAsked = settled.some((x) => !!x.change?.question);
+  const notDone = loopAsked ? [] : points.flatMap((p) => { const o = outcomes.get(p.id); return o && !o.done && actsOnPlan(p) ? [notDoneLine(p.quote)] : []; });
   const stays = noChange.filter((x, i) => x.reason && outcomes.get(x.point ?? "")?.done !== false && !(x.point && noChange.findIndex((y) => y.point === x.point) < i)).map((x) => plain(x.reason));
-  const pointLines = uniq([...stays, ...notDone]);
-  // A meal asked for as it already is: its plate as saved, unless the check found its point not done.
+  const pointLines = uniq([...stays, ...notDone, ...noted]);
+  // A meal asked for as it already is: its plate as saved, unless the plan's scores found its point not done.
   const pointOfSame = (e: CheckedEdit) => [...edits1, ...asked].find((x) => same(x.meal, mealId(e.ref)))?.point;
   const asIs = checked.same.filter((e) => !changedKeys.has(slotDayKey(e.ref.date, e.ref.slot)) && outcomes.get(pointOfSame(e) ?? "")?.done !== false)
     .flatMap((e) => nowDays.filter((d) => d.date === e.ref.date && same(d.slot, e.ref.slot)));

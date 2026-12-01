@@ -39,7 +39,6 @@ export function replayModel(reads: LoggedRead[], feedback: FeedbackAnswers, plan
     }
     calls.push({ purpose: p });
     if (p.includes("feedback action plan")) return ok(plans[user.said] ?? onePoint(user));
-    if (p.includes("feedback done check")) return ok({ points: (user.points ?? []).map((x: { id: string }) => ({ id: x.id, done: true })) });
     if (p.includes("plan feedback")) { const a = feedback[user.said]; return ok(typeof a === "function" ? a(user) : a ?? { edits: [], remember: [], no_change: [] }); }
     if (p.includes("how dishes are made")) return ok(fakeBlocks(user));
     if (p.includes("how often habits come")) return ok(fakeHabits(user));

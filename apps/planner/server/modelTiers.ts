@@ -37,7 +37,6 @@ export const TIERS: Readonly<Record<string, Tier>> = {
   // fast.
   "meal plan: score activities": "fast",
   "meal plan: cooking time per visit": "fast",
-  "update: feedback done check": "fast",
   "meal plan: notes to show": "fast",
   "meal plan: dish or kind of dish": "fast",
   "meal plan: a day's ingredients": "fast",

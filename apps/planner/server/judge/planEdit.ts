@@ -26,8 +26,7 @@ export type EditMeal = { id: string; weekday: string; meal: string; people: stri
 export type PlanEditInput = { today: string; said: string; by: string | null; chat: string[]; meals: EditMeal[]; candidates: Record<string, Candidate[]>;
   hard_rules: string[]; words: Record<string, string[]>; how_often: { what: string; times_per_week: number; meals: string[] }[]; people: string[]; slots: string[];
   /** What code noticed about edits of an earlier answer (asked once more). */ findings?: { meal: string; dishes: string[]; findings: string[] }[];
-  /** The plan of action made first (judge/feedbackPlan.ts): what to do for each point. */ action_plan?: ActionPoint[];
-  /** Points the saved plan still does not do, with what is missing: answered again. */ not_done?: { point: string; quote: string; missing: string }[] };
+  /** The plan of action made first (judge/feedbackPlan.ts): what to do for each point. */ action_plan?: ActionPoint[] };
 
 /** A meal to change: its whole plate for everyone, each person's own dishes when the family asked for those, the point of the
  *  plan of action it does. */
@@ -74,7 +73,6 @@ export const PLAN_EDIT_SYSTEM = [
   "question: only when you truly cannot tell what they want, and nothing you could pick would do; one short question at most. Never ask what you can decide yourself.",
   "rename (a person's name corrected: person as in people, name as they spell it), merge (meals they say are one: their names as in slots; who the one kept is for, when said), remove (a meal they no longer want planned: slot as in slots), not_made (a planned dish they did not make: meal id, dish), rating (how a dish they ate went: good, okay or didnt_work).",
   "`action_plan`: the plan of action for this message, made first: each point they made (id, their words, what it means with its dates, the meals it touches, its actions, what must stay). Act exactly on it: each point in the places its actions say, edits only at the meals its point names, nothing it says must stay changed. Put the point's id in `point` of every edit, remember and no_change.",
-  "With `not_done`: points the saved plan still does not do, with what is missing; answer those points again only, with the edits and remember that do them.",
   "With `findings`: what code noticed about edits of your earlier answer; answer those meals again as you judge (keep the edit, change it, or move the point to no_change or question).",
   FINDINGS_NOTE,
   "words: their own words for each point, copied exactly. Answer JSON only: {edits, remember, no_change, question?, rename?, merge?, remove?, not_made?, rating?}.",

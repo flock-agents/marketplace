@@ -20,7 +20,7 @@ export type PointAction = (typeof POINT_ACTIONS)[number];
 export type ActionPoint = { id: string; quote: string; means: string; dates: string[]; meals: string[]; people: string[]; actions: PointAction[]; keep: string[] };
 
 /** What the plan of action is made from: the edit read's input without the candidates, with today's weekday and the dates ahead. */
-export type ActionPlanInput = Omit<PlanEditInput, "candidates" | "findings" | "action_plan" | "not_done"> & { weekday: string; calendar: { date: string; weekday: string }[] };
+export type ActionPlanInput = Omit<PlanEditInput, "candidates" | "findings" | "action_plan"> & { weekday: string; calendar: { date: string; weekday: string }[] };
 
 const POINT_SCHEMA = { type: "object", required: ["id", "quote", "means", "actions"], properties: {
   id: { type: "string" }, quote: { type: "string" }, means: { type: "string" }, dates: { type: "array", items: { type: "string" } },
@@ -50,31 +50,4 @@ export function readActionPlan(json: unknown): ActionPoint[] {
     dates: strs(x.dates).filter((d) => DATE.test(d)), meals: strs(x.meals), people: strs(x.people),
     actions: strs(x.actions).filter((a): a is PointAction => (POINT_ACTIONS as readonly string[]).includes(a)), keep: strs(x.keep) })).filter((p) => p.quote || p.means);
   return points.map((p, i) => (points.findIndex((q) => q.id === p.id) === i ? p : { ...p, id: `p${i + 1}` }));
-}
-
-/** What the check is made from: the points, the planned meals as saved now, the meals this message changed (before and after),
- *  what was saved to remember, and the questions asked. */
-export type DoneCheckInput = { today: string; points: Omit<ActionPoint, "people">[]; meals: EditMeal[]; changed: { id: string; before: string[]; after: string[] }[];
-  remembered: string[]; asked: string[] };
-export type PointOutcome = { id: string; done: boolean; missing: string };
-
-export const DONE_CHECK_SCHEMA = { type: "object", required: ["points"], properties: { points: { type: "array", items: { type: "object", required: ["id", "done"],
-  properties: { id: { type: "string" }, done: { type: "boolean" }, missing: { type: "string" } } } } } };
-
-export const DONE_CHECK_SYSTEM = [
-  "A family's message about their meal plan was planned point by point and acted on. Check each point against the plan as it is saved now.",
-  "You get the points (their words, what they mean, the dates, the meals they touch, the actions, what must stay as it is); the planned meals as saved now; the meals this message changed, before and after; what was saved to remember; the questions asked.",
-  "A point is done when the saved meals (and what was remembered) now do what it means, at its dates, and nothing it says must stay was changed. A no_change point is done only when the saved meals show it. An ask point is done when its question was asked. Praise is done.",
-  "Not done: `missing`, a few plain words for the family naming what is still not in the plan (\"rice in the Thursday tiffin\"), never why.",
-  "Answer JSON only: {points:[{id, done, missing}]}, every id once.",
-].join("\n");
-
-/** The request for the check. */
-export const doneCheckRequest = (input: DoneCheckInput, task: ModelTask): Omit<ModelRequest, "maxTokens"> => ({
-  tier: tierOf("update: feedback done check"), task, purpose: "update: feedback done check", system: DONE_CHECK_SYSTEM, schema: DONE_CHECK_SCHEMA, user: JSON.stringify(input) });
-
-/** The check's answer as typed: one outcome per point asked about (a point it left out: not known, so not listed). */
-export function readDoneCheck(json: unknown, ids: string[]): PointOutcome[] {
-  const got = rows(isObj(json) ? json.points : null).map((x) => ({ id: str(x.id), done: x.done === true, missing: str(x.missing) }));
-  return ids.flatMap((id) => { const o = got.find((x) => x.id === id); return o ? [o] : []; });
 }

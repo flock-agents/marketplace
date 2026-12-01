@@ -16,7 +16,7 @@ import { listDishFrequencies, listHabits } from "./habits";
 import { candidatesOf, choiceDay, mealWords, plateFindings, type Candidate } from "./judge/mealChoice";
 import { findingTexts, madeFinding, notAtMealFinding, notPlannedFinding, outOfPlanFinding, ruleFindingsOf, ruleWho, typeFinding, type Finding } from "./judge/findings";
 import type { EditMeal, PlanEdit, PlanEditInput } from "./judge/planEdit";
-import type { ActionPlanInput, ActionPoint, DoneCheckInput } from "./judge/feedbackPlan";
+import type { ActionPlanInput, ActionPoint } from "./judge/feedbackPlan";
 import { houseCuisines } from "./makePlan";
 import { placeOfDish } from "./planChecks";
 import { sameDishTwice, weekFor } from "./route/checks";
@@ -165,7 +165,7 @@ export function newFindings(ctx: EditContext, e: CheckedEdit): string[] {
 const CALENDAR_DAYS = 28;
 /** What the plan of action is made from: the edit read's input without the candidates, today's weekday and the dates ahead. */
 export function actionPlanInput(input: PlanEditInput): ActionPlanInput {
-  const { candidates: _c, findings: _f, action_plan: _a, not_done: _n, ...rest } = input;
+  const { candidates: _c, findings: _f, action_plan: _a, ...rest } = input;
   return { ...rest, weekday: weekdayLong(input.today), calendar: Array.from({ length: CALENDAR_DAYS }, (_, i) => addDays(input.today, i)).map((date) => ({ date, weekday: weekdayLong(date) })) };
 }
 
@@ -190,17 +190,6 @@ export function datesText(dates: string[]): string {
   return run && ds.length > 2 ? `${dayLabelLong(ds[0])} to ${dayLabelLong(ds[ds.length - 1])}` : ds.map(dayLabelLong).join(", ");
 }
 const dayLabelLong = (d: string) => `${weekdayLong(d)} ${dayLabel(d).split(" ").slice(1).join(" ")}`;
-
-/** What the check reads: the points, the planned meals as saved now (from today), and the meals this message changed. */
-export function doneCheckInput(db: Db, o: { today: string; points: ActionPoint[]; before: SlotDay[]; remembered: string[]; asked: string[] }): DoneCheckInput {
-  const now = editContext(db, { today: o.today, said: "", by: null, chat: [] }).input.meals.filter((m) => m.id >= o.today);
-  const plate = (d: Pick<SlotDay, "dishes">) => d.dishes.map((x) => `${x.dish}${x.for_people.length ? ` (${x.for_people.join(" and ")})` : ""}`);
-  const after = new Map(listSlotDays(db, { from: o.today }).map((d) => [mealId({ date: d.date!, slot: d.slot }), d]));
-  const changed = o.before.flatMap((d) => { const id = mealId({ date: d.date!, slot: d.slot }), a = after.get(id);
-    const was = plate(d), is = a ? plate(a) : [];
-    return JSON.stringify(was) === JSON.stringify(is) ? [] : [{ id, before: was, after: is }]; });
-  return { today: o.today, points: o.points.map(({ people: _p, ...p }) => p), meals: now, changed, remembered: o.remembered, asked: o.asked };
-}
 
 /** A dish as saved again, all it holds kept. */
 const keptDish = (x: SlotDay["dishes"][number]): SlotDishInput => ({ dish: x.dish, new: x.new, feedback_asked: x.feedback_asked, note: x.note, not_for: x.not_for, for_people: x.for_people,

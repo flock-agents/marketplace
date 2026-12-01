@@ -52,7 +52,7 @@ import { canonTag, factsOf, ingredientTags, readWithout, rowFacts, tagKnown, all
 import { fillWeek, keptToPlate, withinPlate, type FillResult, type Visit } from "./fillWeek";
 import { attendanceOf, exceptionsAt, guestsOf, kindAt, listExceptions, profileAt, skipOf } from "./exceptions";
 import { converge, diagnoseRequest, easeNote, failuresOf, fallbackQuestion, readDiagnosis, type Failure as LoopFailure, type LoopRound, type LoopUnit, type PlanState } from "./planLoop";
-import { requirementsOf } from "./requirements";
+import { requirementsOf, type Requirement } from "./requirements";
 import { isHardGate } from "./score/mealScore";
 import { isOwnSlot, migratePlates, ownSlots, platesOf } from "./plates";
 import { ownMealInstead } from "./planDays";
@@ -92,7 +92,8 @@ export type MakePlanResult =
     /** A part of the week (`range`): what its message is made of, for planRange to join into one message. */
     text?: PlanText;
     /** A change (`only`): what its message is made of, for a caller joining several changes into one message. */
-    change?: ChangeText }
+    change?: ChangeText;
+    /** The points of the family's message given as requirements (`points`), each met or not. */ points?: { id: string; met: boolean; why: string }[] }
   | { ok: false; reason: string; say: string; /** A question for the family (no_dishes). */ ask?: string };
 type Ingredient = { item: string; amount: number | null; unit: string | null };
 /** Dishes put on a meal: who each is for (by dish key; none: as placed), or one dish only for some people. */
@@ -261,7 +262,10 @@ export type MakePlanDeps = { db: Db; emit: Emit; model: ModelCall; weekStart: st
   /** Meals of the scope that start from their saved plate (by slot-day key): scored with the plan and chosen again only when the
    *  loop finds them failing (owner, exp.10: a small change touches only what its words are about; the rest of the week is kept
    *  unless the plan's scores say it no longer works). */
-  check?: ReadonlySet<string> };
+  check?: ReadonlySet<string>;
+  /** What the family's message asks of these meals, point by point (feedback's plan of action): requirements of this run only,
+   *  kept by the loop like the household's checklist; each answered met or not in the result. */
+  points?: Requirement[] };
 
 /** The question when the planner knows none of the family's dishes for some meals (reason no_dishes). */
 export function noDishesAsk(slots: string[]): string {
@@ -883,7 +887,7 @@ async function planInScope(deps: MakePlanDeps & { log: (line: string) => void },
   const reqs = await requirementsOf(db, (req) => model(req, INGREDIENTS_RESERVE_MS));
   if (reqs.stop && !reqs.stop.ok && isStop(reqs.stop.code)) return stopped(reqs.stop);
   if (reqs.asked) log(`requirements: ${reqs.list.length} read${reqs.list.length ? `: ${reqs.list.map((r) => `${r.id} ${r.asks}`).join("; ").slice(0, 400)}` : ""}`);
-  if (scoring.sections) scoring.sections.context.requirements = reqs.list;
+  if (scoring.sections) scoring.sections.context.requirements = [...reqs.list, ...(deps.points ?? [])];
   trace.push("requirements");
   if (choosing.length) {
     const t1 = clock();
@@ -1206,13 +1210,16 @@ async function planInScope(deps: MakePlanDeps & { log: (line: string) => void },
   const changeable = new Set(toPlan.filter((d) => !d.fixed && !d.skip && d.dishes.length && !isOwnSlot(slots.find((x) => same(x.name, d.slot)) ?? { id: "" })).map((d) => slotDayKey(d.date, d.slot)));
   const loopState = (): PlanState => ({ meals: new Map([...scoreNow()].filter(([, m]) => m.planned)), verdict: lastVerdict });
   const loopBar = (p: string, key: string) => barAt(p, dayOfKey(key));
+  /** A meal a point of the family's message names as not done yet: the loop may change it, a meal they set by hand too. */
+  const pointIds = new Set((deps.points ?? []).map((p) => p.id));
+  const namedByPoint = (k: string) => pointIds.size > 0 && failuresOf(loopState(), loopBar).some((f) => f.kind === "requirement" && pointIds.has(f.requirement ?? "") && f.meals.includes(k));
   const converged = await converge({ state: loopState, bar: loopBar, log,
     // A meal the change only checks is chosen again only when it no longer works at all (a hard rule, a plate that is no meal):
     // a small change never reshuffles the rest of the week (owner: feedback changes only what its points touch).
-    changeable: (k) => changeable.has(k) && (!keptAsSaved.has(k) || !!loopState().meals.get(k)?.gates.some((g) => !g.ok && isHardGate(g))),
+    changeable: (k) => changeable.has(k) && (!keptAsSaved.has(k) || !!loopState().meals.get(k)?.gates.some((g) => !g.ok && isHardGate(g)) || namedByPoint(k)),
     rechoose: async (units) => {
       // A meal the family set by hand changes only at someone's plate.
-      const allowed = units.filter((u) => { const d = dayOfKey(u.key); return d && (!setByHand(d) || !!u.onlyFor); });
+      const allowed = units.filter((u) => { const d = dayOfKey(u.key); return d && (!setByHand(d) || !!u.onlyFor || namedByPoint(u.key)); });
       if (!allowed.length) return "silent";
       const r = await rechooseUnits(allowed); if (r.stop) loopStop.r = r.stop; return r.outcome; },
     rescore: async (keys) => {
@@ -1294,7 +1301,7 @@ async function planInScope(deps: MakePlanDeps & { log: (line: string) => void },
   const finalState: PlanState = { meals: new Map([...finalScores].filter(([, m]) => m.planned)), verdict: lastVerdict };
   // Only what this run plans or changes (a meal the change only checked and left as it was is not this run's to ask about).
   const ours = new Set(toPlan.filter((d) => !d.fixed).map((d) => slotDayKey(d.date, d.slot)));
-  const left = failuresOf(finalState, loopBar).filter((f) => f.meals.some((k) => ours.has(k)));
+  const left = failuresOf(finalState, loopBar).filter((f) => f.meals.some((k) => ours.has(k)) || (f.kind === "requirement" && pointIds.has(f.requirement ?? "")));
   const easeNotes = new Map<string, string>(), easeAsked: { key: string; sit: Situation }[] = [];
   let question1: { text: string; meals: string[]; why: string } | null = null;
   const unaccepted: LoopFailure[] = [];
@@ -1475,6 +1482,8 @@ async function planInScope(deps: MakePlanDeps & { log: (line: string) => void },
   const easeAskedNow = question1 && inQuestion(question1.text) ? easeAsked : [];
   recordSituations(db, deps.emit, easeAskedNow.map((x) => x.sit), "app");
   trace.push("save");
+  /** Each point of the family's message, met or not by the plan as saved (the loop's last word). */
+  const pointsMet = (lastVerdict.requirements ?? []).filter((r) => pointIds.has(r.id)).map((r) => ({ id: r.id, met: r.met, why: r.why }));
   recordLoop(db, { from, to: lastDay, today, steps: trace, rounds: converged.rounds, failing: left.map((f) => f.why), asked: askedNow, noted: [...easeNotes.keys(), ...saidNext],
     meals: toPlan.filter((d) => !d.fixed && !emptyAddon(d) && finalScores.has(slotDayKey(d.date, d.slot))).map((d) => { const x = finalScores.get(slotDayKey(d.date, d.slot))!;
       return { date: d.date, slot: d.slot, overall: x.overall, ease: x.scores.ease, easeBar: x.easeBar, hardFailed: x.gates.filter((g) => !g.ok && isHardGate(g)).map((g) => g.gate),
@@ -1511,7 +1520,7 @@ async function planInScope(deps: MakePlanDeps & { log: (line: string) => void },
           for_people: saidFor(d, name) })) })), ...gone],
       unmet: uniq(unmet), new_dishes: newNamed.filter((n) => !variantOf(n.dish, theirs(n.slot))), question, link: weekLink(deps.basePath, weekStart) };
     trace.push("message");
-    return done({ ok: true, week_start: weekStart, message: changeMessage(change), change, send_to: sendTo(db, fresh ?? deps.household),
+    return done({ ok: true, week_start: weekStart, message: changeMessage(change), change, send_to: sendTo(db, fresh ?? deps.household), ...(pointsMet.length ? { points: pointsMet } : {}),
       instructions: `Send message to the family word for word, as one message, then end your turn. ${SEND_TO_LINE}`,
       ...(unmet.length ? { unmet: uniq(unmet) } : {}), ...(asked.length ? { asked } : {}), ...(noIngredients.length ? { no_ingredients: noIngredients } : {}), ...(gaps.length ? { gaps } : {}) });
   }
@@ -1560,7 +1569,7 @@ async function planInScope(deps: MakePlanDeps & { log: (line: string) => void },
     standing, unmet: uniq(unmet), new_dishes: newNamed.filter((n) => !added.some((a) => same(a, n.slot))), question, link: weekLink(deps.basePath, weekStart),
   };
   trace.push("message");
-  return done({ ok: true, week_start: weekStart, message: planMessage(text), send_to: sendTo(db, fresh ?? deps.household), ...(deps.range ? { text } : {}),
+  return done({ ok: true, week_start: weekStart, message: planMessage(text), send_to: sendTo(db, fresh ?? deps.household), ...(pointsMet.length ? { points: pointsMet } : {}), ...(deps.range ? { text } : {}),
     ...(closed.intro ? { intro: closed.intro } : {}), instructions: `${closed.instructions} ${SEND_TO_LINE}`,
     ...(unmet.length ? { unmet: uniq(unmet) } : {}), ...(asked.length ? { asked } : {}), ...(noIngredients.length ? { no_ingredients: noIngredients } : {}), ...(gaps.length ? { gaps } : {}) });
 }

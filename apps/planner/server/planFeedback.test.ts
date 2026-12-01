@@ -18,7 +18,7 @@ const READ_TAGS = ["egg", "meat", "fish", "onion_garlic", "nuts", "peanut", "sug
 const HOUSEHOLD = { "household.people": [{ name: "Shiva", relation: "self", group: "adult" }, { name: "Ankita", relation: "wife", group: "adult" },
   { name: "Agastya", relation: "son", group: "child" }], "household.speaker": "Shiva" };
 
-type Fake = { edit?: (u: any, n: number) => unknown; read?: (u: any) => unknown; plan?: (u: any) => unknown; check?: (u: any, n: number) => unknown };
+type Fake = { edit?: (u: any, n: number) => unknown; read?: (u: any) => unknown; plan?: (u: any) => unknown; check?: (u: any, n: number) => unknown; choose?: (u: any) => unknown };
 function fake(a: Fake) {
   const calls: { purpose: string; user: any }[] = [];
   const n = (p: string) => calls.filter((c) => c.purpose.includes(p)).length;
@@ -26,7 +26,9 @@ function fake(a: Fake) {
     const purpose = req.purpose ?? "", user = (() => { try { return JSON.parse(req.user); } catch { return req.user; } })();
     calls.push({ purpose, user });
     if (purpose.includes("feedback action plan") && a.plan) return ok(a.plan(user));
-    if (purpose.includes("feedback done check") && a.check) return ok(a.check(user, n("done check") - 1));
+    // (The points of a feedback message are requirements of its re-plan: the scores' requirements section answers them.)
+    if (purpose === "meal plan: score requirements" && a.check) return ok(a.check(user, n("score requirements") - 1));
+    if (purpose === "meal plan: choose dishes" && a.choose) return ok(a.choose(user));
     if (purpose.includes("plan feedback")) return ok(a.edit ? a.edit(user, n("plan feedback") - 1) : { edits: [], remember: [], no_change: [] });
     if (purpose === "update: read the new lines") return ok(a.read ? a.read(user) : {});
     if (purpose.includes("contain")) return ok(Object.fromEntries((user.dishes ?? []).map((d: string) => [d, Object.fromEntries((user.tags ?? []).map((t: string) => [t, false]))])));
@@ -280,11 +282,11 @@ describe("feedback edits the plan", () => {
 });
 
 // Owner, exp.9: "the agent should first create a plan of action and then act on it". The plan of action names every point, its
-// dates and meals; the edit read acts on it; each point is checked against the saved plan, one not done is tried once more and
-// then said plainly; the reply is the saved plan, never the model's reasons.
-describe("feedback is planned, acted on, then checked", () => {
+// dates and meals; the edit read acts on it; exp.10: each point is a requirement of the one re-plan, whose loop makes the plan do it
+// (or asks one question); nothing is acted on twice; the reply is the saved plan, never the model's reasons.
+describe("feedback is planned, acted on, and its points kept by the plan's loop", () => {
   const point = (id: string, quote: string, actions: string[], meals: string[] = [], dates: string[] = []) => ({ id, quote, means: quote, actions, meals, dates, keep: [] });
-  const allDone = (u: any) => ({ points: u.points.map((p: any) => ({ id: p.id, done: true })) });
+  const allDone = (u: any) => ({ items: u.requirements.map((p: any) => ({ id: p.id, met: true, why: "kept", meals: [] })) });
 
   it("every point gets an entry; the act reads the plan; the reply is each changed meal as saved and nothing of the model's reasons", async () => {
     const MSG = "looks good, but aloo gobi on wednesday dinner please";
@@ -296,13 +298,13 @@ describe("feedback is planned, acted on, then checked", () => {
     const before = snapshot(k);
     const r = await k.op("feedback", { words: MSG, who: "Shiva" });
     const order = k.f.calls.map((c) => c.purpose).filter((p) => /feedback/.test(p));
-    expect(order).toEqual(["update: feedback action plan", "update: plan feedback", "update: feedback done check"]);
+    expect(order).toEqual(["update: feedback action plan", "update: plan feedback"]);
     const planIn = k.f.calls.find((c) => c.purpose.includes("action plan"))!.user;
     expect(planIn.weekday).toBe("Monday");
     expect(planIn.calendar).toContainEqual({ date: "2026-12-11", weekday: "Friday" });
     expect(planIn.candidates).toBeUndefined();
     expect(k.f.calls.find((c) => c.purpose.includes("plan feedback"))!.user.action_plan.map((p: any) => p.id)).toEqual(["p1", "p2"]);
-    expect(k.f.calls.find((c) => c.purpose.includes("done check"))!.user.changed).toEqual([{ id: "2026-12-02|Dinner", before: ["Chole", "Chapati"], after: ["Aloo gobi", "Chapati"] }]);
+    expect(k.f.calls.find((c) => c.purpose === "meal plan: score requirements")!.user.requirements.map((x: any) => x.id)).toEqual(["point-p1", "point-p2"]);
     expect(snapshot(k).filter((l) => !before.includes(l))).toEqual(["2026-12-02 Dinner: Aloo gobi, Chapati"]);
     expect(r.message.split("\n").slice(0, 3)).toEqual(["Updated the plan:", "Wednesday Dinner: Aloo gobi, Chapati", ""]);
     expect(r.message).not.toMatch(/as you asked|already/i);
@@ -319,31 +321,31 @@ describe("feedback is planned, acted on, then checked", () => {
     expect(ACTION_PLAN_SYSTEM).toContain("\"next\" weekday is that weekday in the week after this one");
   });
 
-  it("a point the saved plan does not do is acted on once more, then said plainly; never claimed done", async () => {
+  it("a point the plan still does not do is never acted on twice: the loop asks one question about it, never claims it done", async () => {
     const MSG = "toor dal at wednesday lunch please";
     const k = await home({ plan: () => ({ points: [point("p1", MSG, ["edit"], ["2026-12-02|Lunch"])] }),
-      edit: (u, n) => (n === 0 ? { edits: [], remember: [], no_change: [{ words: MSG, reason: "Wednesday lunch already has toor dal", point: "p1" }] }
-        : { edits: [], remember: [], no_change: [], ...(u.not_done ? {} : { question: "never" }) }),
-      check: () => ({ points: [{ id: "p1", done: false, missing: "toor dal at Wednesday lunch" }] }) });
+      edit: () => ({ edits: [], remember: [], no_change: [{ words: MSG, reason: "Wednesday lunch already has toor dal", point: "p1" }] }),
+      check: (u) => ({ items: u.requirements.map((p: any) => ({ id: p.id, met: false, why: "no toor dal at Wednesday lunch", meals: ["2026-12-02|Lunch"] })) }) });
     const before = snapshot(k);
     const r = await k.op("feedback", { words: MSG, who: "Shiva" });
-    const acts = k.f.calls.filter((c) => c.purpose.includes("plan feedback"));
-    expect(acts.length).toBe(2);
-    expect(acts[1].user.not_done).toEqual([{ point: "p1", quote: MSG, missing: "toor dal at Wednesday lunch" }]);
-    expect(k.f.n("done check")).toBe(2);
+    expect(k.f.n("plan feedback")).toBe(1);
     expect(snapshot(k)).toEqual(before);
-    expect(r.message).toContain("I couldn't get this in yet: toor dal at Wednesday lunch.");
+    expect(r.message).toMatch(/Wednesday lunch/i);
     expect(r.message).not.toContain("already has toor dal");
+    expect(r.message).not.toContain("couldn't get this in yet");
+    expect(r.message.split("\n").filter((l) => /\?\s*$/.test(l))).toHaveLength(1);
   });
 
-  it("a point done on the second try: the meal changed, nothing said as not done", async () => {
+  it("a point the edit missed is made by the loop: the meal it names chosen again until the plan does it, nothing said as not done", async () => {
     const MSG = "toor dal at wednesday lunch please";
+    const hasDal = (u: any) => u.meals.some((m: any) => m.id === "2026-12-02|Lunch" && m.dishes.includes("Toor dal"));
     const k = await home({ plan: () => ({ points: [point("p1", MSG, ["edit"], ["2026-12-02|Lunch"])] }),
-      edit: (_u, n) => (n === 0 ? { edits: [], remember: [], no_change: [] }
-        : { edits: [{ meal: "2026-12-02|Lunch", dishes: ["Toor dal", "Steamed rice"], words: MSG, point: "p1" }], remember: [], no_change: [] }),
-      check: (u, n) => ({ points: u.points.map((p: any) => ({ id: p.id, done: n > 0, missing: n > 0 ? "" : "toor dal at Wednesday lunch" })) }) });
+      edit: () => ({ edits: [], remember: [], no_change: [] }),
+      check: (u) => ({ items: u.requirements.map((p: any) => ({ id: p.id, met: hasDal(u), why: hasDal(u) ? "kept" : "no toor dal yet", meals: ["2026-12-02|Lunch"] })) }),
+      choose: (u) => ({ meals: u.days.map((d: any) => ({ id: d.id, dishes: d.id === "2026-12-02|Lunch" ? ["Toor dal", "Steamed rice"] : d.chosen_before ?? [], why: "the point" })) }) });
     const r = await k.op("feedback", { words: MSG, who: "Shiva" });
-    expect(plateAt(k, "2026-12-02", "Lunch")).toEqual(["Steamed rice", "Toor dal"]);
+    expect(k.f.n("plan feedback")).toBe(1);
+    expect(plateAt(k, "2026-12-02", "Lunch").sort()).toEqual(["Steamed rice", "Toor dal"]);
     expect(r.message).toContain("Wednesday Lunch:");
     expect(r.message).not.toContain("couldn't get");
   });
@@ -362,11 +364,11 @@ describe("feedback is planned, acted on, then checked", () => {
     expect(snapshot(k).filter((l) => !before.includes(l))).toEqual(["2026-12-02 Dinner: Aloo gobi, Chapati"]);
   });
 
-  it("with no plan of action (its read failed) the act reads alone and nothing is checked", async () => {
+  it("with no plan of action (its read failed) the act reads alone and no point is a requirement", async () => {
     const k = await home({ edit: () => ({ edits: [{ meal: "2026-12-02|Dinner", dishes: ["Aloo gobi", "Chapati"], words: "aloo gobi wednesday" }], remember: [], no_change: [] }) });
     const r = await k.op("feedback", { words: "aloo gobi wednesday", who: "Shiva" });
     expect(k.f.calls.find((c) => c.purpose.includes("plan feedback"))!.user.action_plan).toBeUndefined();
-    expect(k.f.n("done check")).toBe(0);
+    expect(k.f.n("score requirements")).toBe(0);
     expect(r.message).toContain("Wednesday Dinner: Aloo gobi, Chapati");
   });
 
