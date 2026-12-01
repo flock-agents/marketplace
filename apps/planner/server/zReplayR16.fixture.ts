@@ -1,11 +1,12 @@
 // Round 16 replays of live runs: a runner that records every step (the saved plan before and after, the meals it changed, its
 // message, the loop's invariants) and generic checks of a step or a saved week, each a list of what is wrong (empty: right).
 // No household names here: a test names its own people and dishes.
+import { appendFileSync } from "node:fs";
 import { doublePlatesOf } from "./route/checks";
 import { addDays, weekdayLong } from "./dates";
 import type { Db } from "./family";
 import { changedMeals, loopsOf } from "./makePlan";
-import type { ModelCall } from "./model";
+import { callsSince, modelStats, type ModelCall } from "./model";
 import { catalogDishId, isBaseDish, matchDish } from "./kinds";
 import { doublePlates, plateOf, replayModel, sameDayRepeats, stepProblems, type FeedbackAnswers, type LoggedRead } from "./replay.fixture";
 import { listLibrary, listSlotDays, type SlotDay, type SlotDish } from "./slotStore";
@@ -15,7 +16,8 @@ export type StepKind = "update" | "plan" | "feedback";
 /** One step of a replay: what it was, its message, the loop's invariants, the saved plan around it, the meals it changed and the
  *  meals it was asked about (`named`, "2026-12-02|lunch"; set for an edit). */
 export type ReplayStep = { name: string; kind: StepKind; message: string; problems: string[]; before: SlotDay[]; after: SlotDay[];
-  changed: string[]; named?: string[] };
+  changed: string[]; named?: string[];
+  /** The model calls the step made, by purpose (a joint call counted once, by its own purpose). */ calls: Record<string, number> };
 export type StepOpts = { named?: string[] };
 
 /** `date|slot` as changedMeals keys a meal. */
@@ -36,12 +38,13 @@ export async function runReplay(o: { reads: LoggedRead[]; feedback: FeedbackAnsw
   const errors: string[] = [];
   const step = async (name: string, kind: StepKind, when: () => Date, payload: object, opts: StepOpts = {}) => {
     now = when;
-    const before = listSlotDays(k.kit.db, {}), runsBefore = loopsOf(k.kit.db).length;
+    const before = listSlotDays(k.kit.db, {}), runsBefore = loopsOf(k.kit.db).length, callsBefore = { ...modelStats.byPurpose };
     let r: any;
     try { r = await k.op(kind, payload); } catch (e) { errors.push(`${name}: ${(e as Error).message}`); }
+    const calls = callsSince(callsBefore);
     const message = String(r?.message ?? "");
     const after = listSlotDays(k.kit.db, {});
-    steps.push({ name, kind, message, before, after, changed: [...changedMeals(before, after)], ...(opts.named ? { named: opts.named } : {}),
+    steps.push({ name, kind, message, before, after, changed: [...changedMeals(before, after)], ...(opts.named ? { named: opts.named } : {}), calls,
       problems: stepProblems(k.kit.db, { runsBefore, before, message, household: o.household }) });
     return r;
   };
@@ -49,8 +52,13 @@ export async function runReplay(o: { reads: LoggedRead[]; feedback: FeedbackAnsw
   const shown = (date: string, slot: string) => familyDishes(listSlotDays(k.kit.db, { from: date, to: date }).find((d) => d.slot === slot) ?? { dishes: [] } as unknown as SlotDay).map((x) => x.dish);
   await script({ step, shown, k });
   if (process.env.R16_DUMP) Bun.write(process.env.R16_DUMP, steps.map((s) => `=== ${s.name} [${s.kind}] changed ${s.changed.length}: ${s.changed.join(" ")}\n${s.message}`).join("\n\n"));
+  if (process.env.CALLS_DUMP) appendFileSync(process.env.CALLS_DUMP, steps.map((s) => `${JSON.stringify({ step: s.name, kind: s.kind, total: callCount(s), calls: s.calls, changed: s.changed, message: s.message, problems: s.problems,
+    plan: s.after.filter((d) => d.date).map((d) => `${d.date} ${d.slot}: ${d.dishes.map((x) => `${x.dish}${x.for_people.length ? ` (${x.for_people.join("+")})` : ""}`).join(", ")}`) })}\n`).join(""));
   return { k, steps, f, errors, reads: o.reads, week: (from: string, to: string) => listSlotDays(k.kit.db, { from, to }) };
 }
+
+/** How many model calls a step made. */
+export const callCount = (s: Pick<ReplayStep, "calls">): number => Object.values(s.calls).reduce((a, b) => a + b, 0);
 
 /** A step's findings, each prefixed by its step's name. */
 export const perStep = (steps: ReplayStep[], check: (s: ReplayStep) => string[]) => steps.flatMap((s) => check(s).map((x) => `${s.name}: ${x}`));

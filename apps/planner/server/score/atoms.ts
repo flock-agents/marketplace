@@ -1,8 +1,8 @@
 // Atomic scores judged by the model (owner, round 17: "the model scores at as atomic a level as possible; the combination for
 // the final score and the decisions is code"). Each question is narrow (one person's needs against one plate; one plate against
-// the week's earlier meals; one plate against the family's words of how often), asked several at a time (up to ATOMS_PER_CALL of
-// one kind a request, the fast tier), and kept by its exact inputs: the same question is never asked twice in a process. Code
-// checks each answer's shape and range and hands the factor it answers to the meal score (mealScore.ts), which combines the
+// the week's earlier meals; one plate against the family's words of how often), a range's questions asked in one request (each
+// kind its own section with its own instructions: jointCall.ts; split by days past QUESTIONS_PER_CALL), the fast tier, and kept
+// by its exact inputs: the same question is never asked twice in a process. Code checks each answer's shape and range and hands the factor it answers to the meal score (mealScore.ts), which combines the
 // factors with the household's weights; a question with no answer is measured by the old formula (logged as a fallback).
 // Two questions carry what code noticed (owner, exp.6: findings, judge/findings.ts): each eater's hard rules against their plate
 // (the critical gate's word: gates.ts), and the meal's other findings (a dish at another meal that day, one dish twice on a plate,
@@ -11,6 +11,7 @@ import { FINDINGS_NOTE, findingTexts, forNobodyFinding, sameDayFinding, twiceFin
 import type { FactorId } from "./factors";
 import type { MealView, Measure } from "./types";
 import type { ModelRequest, ModelResult } from "../model";
+import { jointAsk, type Joint } from "../jointCall";
 
 /** The kinds of question, each one prompt. */
 export const ATOM_KINDS = ["needs", "liked", "full_plate", "rules", "repeat", "ingredient", "usual", "work", "noticed"] as const;
@@ -24,15 +25,19 @@ export const ATOM_FACTORS: Record<AtomKind, FactorId[]> = {
 const PERSON_KINDS: AtomKind[] = ["needs", "liked", "full_plate", "rules"];
 /** The kinds whose items carry findings: their prompt says what findings are. */
 const WITH_FINDINGS: AtomKind[] = ["rules", "noticed"];
-/** How many questions of one kind go in one request. */
-export const ATOMS_PER_CALL = 15;
+/** How many questions go in one request at most: a range's questions are one request, split by days past this. */
+export const QUESTIONS_PER_CALL = 120;
+/** The answer room a section gets per this many of its questions. */
+const ITEMS_PER_ROOM = 15;
+/** The purpose of a request of scores (its sections each a kind's own question). */
+export const SCORES_PURPOSE = "meal plan: scores";
 /** Requests in flight at once: Flock's gateway takes 6 streams at once for the whole install, and the plan reads how dishes
  *  are made and their ingredients beside the scores (exp.3: "too_many_streams" waits at 8). */
 export const ATOM_CONCURRENCY = 4;
 
 /** A question: its kind, its key (the kind and the exact inputs), and `at`: the meal, person and plate it is about, under which
  *  the latest answer is also kept (the saved plan re-scored reads the answer its plan was made with, whatever views beside it). */
-export type AtomItem = { kind: AtomKind; key: string; at: string; input: Record<string, unknown> };
+export type AtomItem = { kind: AtomKind; key: string; at: string; input: Record<string, unknown>; /** The meal's date. */ day: string };
 export type Atom = { score: number; why: string };
 /** A decision question (DECIDING) still unanswered after it was asked once more: its score unknown (owner, exp.6: no code reading
  *  stands in for it; an unknown score never fails a gate nor sends a meal to repair). */
@@ -70,7 +75,7 @@ export const atomSystem = (kind: AtomKind): string => [
 const plateOf = (dishes: { name: string; kind: string | null }[]) => dishes.map((d) => (d.kind ? `${d.name} (${d.kind.toLowerCase()})` : d.name));
 const uniq = <T>(xs: T[]) => [...new Set(xs)];
 const keyOf = (kind: AtomKind, input: Record<string, unknown>) => `${kind}:${JSON.stringify(input)}`;
-const item = (kind: AtomKind, input: Record<string, unknown>, at: string): AtomItem => ({ kind, key: keyOf(kind, input), at: `@${kind}:${at}:${JSON.stringify(input.plate ?? null)}`, input });
+const itemOf = (day: string) => (kind: AtomKind, input: Record<string, unknown>, at: string): AtomItem => ({ kind, key: keyOf(kind, input), at: `@${kind}:${at}:${JSON.stringify(input.plate ?? null)}`, input, day });
 
 /** What the meal's questions need beside the views: the family's words of each meal, and of how often their dishes come. */
 export type AtomContext = { wordsOf: (slot: string) => string[]; howOften: (dish: string) => string | null; plates: (slot: string) => string[];
@@ -80,7 +85,7 @@ export type AtomContext = { wordsOf: (slot: string) => string[]; howOften: (dish
 /** One meal's questions, from its view and the week's other views (the repeat questions read the week before it). */
 export function atomItems(v: MealView, week: MealView[], c: AtomContext): { item: AtomItem; who: string | null }[] {
   const out: { item: AtomItem; who: string | null }[] = [];
-  const meal = v.slot, here = `${v.date}|${v.slot.toLowerCase()}`;
+  const meal = v.slot, here = `${v.date}|${v.slot.toLowerCase()}`, item = itemOf(v.date);
   for (const e of v.eaters) {
     const plate = plateOf(e.plate);
     const needs = [...e.goals.map((g) => g.replace(/_/g, " ")), ...e.shoulds.map((s) => s.quote)];
@@ -157,23 +162,48 @@ export function readAtoms(asked: AtomItem[], r: ModelResult): Map<string, Atom> 
 }
 
 export const atomRequest = (kind: AtomKind, batch: AtomItem[]): ModelRequest => ({ tier: "fast", task: "plan", purpose: `meal plan: score ${kind}`, system: atomSystem(kind),
-  schema: ATOM_SCHEMA, maxTokens: 2000, user: JSON.stringify({ items: batch.map((x, i) => ({ id: String(i), ...x.input })) }) });
+  schema: ATOM_SCHEMA, maxTokens: 2000 * Math.ceil(batch.length / ITEMS_PER_ROOM), user: JSON.stringify({ items: batch.map((x, i) => ({ id: String(i), ...x.input })) }) });
 
-/** The questions not answered yet asked, ATOMS_PER_CALL of one kind a request, ATOM_CONCURRENCY at once; answers kept. */
-export async function askAtoms(items: AtomItem[], cache: AtomCache, ask: (req: ModelRequest) => Promise<ModelResult>): Promise<{ calls: number; asked: number; answered: number; stop: ModelResult | null }> {
+/** The questions split into requests by days: whole days together up to QUESTIONS_PER_CALL a request (a day with more split on
+ *  its own). */
+export function atomCalls(todo: AtomItem[]): AtomItem[][] {
+  const calls: AtomItem[][] = [];
+  let now: AtomItem[] = [];
+  for (const day of [...new Set(todo.map((x) => x.day))].sort()) {
+    const xs = todo.filter((x) => x.day === day);
+    if (now.length && now.length + xs.length > QUESTIONS_PER_CALL) { calls.push(now); now = []; }
+    for (const x of xs) { if (now.length === QUESTIONS_PER_CALL) { calls.push(now); now = []; } now.push(x); }
+  }
+  if (now.length) calls.push(now);
+  return calls;
+}
+
+const STOPS = ["not_declared", "daily_budget", "out_of_credits", "rate_limited", "bad_request"];
+
+/** The questions not answered yet asked: a request of them by days (atomCalls), each kind its own section, ATOM_CONCURRENCY
+ *  requests at once; answers kept. `beside`: other questions joined to the first request (sent even with no score to ask). */
+export async function askAtoms(items: AtomItem[], cache: AtomCache, ask: (req: ModelRequest) => Promise<ModelResult>, beside?: Joint): Promise<{ calls: number; asked: number; answered: number; stop: ModelResult | null }> {
   const todo = [...new Map(items.filter((x) => !cache.has(x.key)).map((x) => [x.key, x])).values()];
-  const batches = ATOM_KINDS.flatMap((k) => { const xs = todo.filter((x) => x.kind === k); return Array.from({ length: Math.ceil(xs.length / ATOMS_PER_CALL) }, (_, j) => xs.slice(j * ATOMS_PER_CALL, (j + 1) * ATOMS_PER_CALL)); });
+  const calls = atomCalls(todo);
+  if (!calls.length) { await beside?.send(); return { calls: 0, asked: 0, answered: 0, stop: null }; }
   let answered = 0, stop: ModelResult | null = null, next = 0;
-  const worker = async () => {
-    while (next < batches.length && !stop) {
-      const b = batches[next++];
-      const r = await ask(atomRequest(b[0].kind, b));
-      if (!r.ok && ["not_declared", "daily_budget", "out_of_credits", "rate_limited", "bad_request"].includes(r.code)) { stop = r; return; }
-      for (const [k, a] of readAtoms(b, r)) { cache.set(k, a); answered++; for (const x of b.filter((y) => y.key === k)) cache.set(x.at, a); }
+  const askCall = async (xs: AtomItem[], joint: Joint) => {
+    const sections = ATOM_KINDS.map((k) => xs.filter((x) => x.kind === k)).filter((b) => b.length);
+    const answers = sections.map((b) => joint.ask(atomRequest(b[0].kind, b)));
+    await joint.send();
+    for (const [i, r] of (await Promise.all(answers)).entries()) {
+      if (!r.ok && STOPS.includes(r.code)) { stop = r; continue; }
+      for (const [k, a] of readAtoms(sections[i], r)) { cache.set(k, a); answered++; for (const x of sections[i].filter((y) => y.key === k)) cache.set(x.at, a); }
     }
   };
-  await Promise.all(Array.from({ length: Math.min(ATOM_CONCURRENCY, batches.length) }, worker));
-  return { calls: Math.min(next, batches.length), asked: todo.length, answered, stop };
+  const worker = async () => {
+    while (next < calls.length && !stop) {
+      const i = next++;
+      await askCall(calls[i], (i === 0 && beside) || jointAsk(ask, SCORES_PURPOSE));
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(ATOM_CONCURRENCY, calls.length) }, worker));
+  return { calls: Math.min(next, calls.length), asked: todo.length, answered, stop };
 }
 
 export const isPersonAtom = (k: AtomKind): boolean => PERSON_KINDS.includes(k);

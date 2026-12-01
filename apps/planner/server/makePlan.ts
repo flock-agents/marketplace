@@ -57,7 +57,8 @@ import { dishView } from "./score/views";
 import { isOwnSlot, migratePlates, ownSlots, platesOf } from "./plates";
 import { ownMealInstead } from "./planDays";
 import { scoreMeals, viewsOf, type LoopScore } from "./score/filled";
-import { askAtoms, atomItems, DECIDING, UNKNOWN, type AtomItem, type AtomKind } from "./score/atoms";
+import { askAtoms, atomItems, DECIDING, SCORES_PURPOSE, UNKNOWN, type AtomItem, type AtomKind } from "./score/atoms";
+import { jointAsk, type Joint } from "./jointCall";
 import { visitsOf as sessionsOf, waysOfSlot } from "./score/views";
 import { checkedVisit, saveVisits, VISIT_SCHEMA, VISIT_SYSTEM, type VisitEstimate } from "./visitTime";
 import { mealCategory } from "./score/window";
@@ -399,15 +400,15 @@ async function planInScope(deps: MakePlanDeps & { log: (line: string) => void },
   const habitRules = rules.filter((r) => r.what === "own" && !!r.who && platesOf(r).length > 0 && (!!r.frequency || platesOf(r).every((t) => !!t.share)) && !sharesOf(r).includes("daily"));
   const habitKeys = uniq(habitRules.map(habitKey));
   const toHabit = habitKeys.filter((k) => !habits.has(k));
-  const judgeHabits = async (): Promise<Failure | null> => {
+  const judgeHabits = async (ask: (req: ModelRequest) => Promise<ModelResult>): Promise<Failure | null> => {
     const persons = db.select().from(people_t).all();
     const input = toHabit.map((key) => { const rs = habitRules.filter((r) => habitKey(r) === key), who = rs[0].who!, p = persons.find((x) => same(x.name, who));
       return { key, who, age: p?.age ?? null, group: p?.group ?? null, words: uniq(rs.flatMap((r) => [r.quote, ...platesOf(r).flatMap((t) => [t.said, t.share])].filter((x): x is string => !!x))),
         meals_said: uniq(rs.flatMap((r) => r.slots ?? [])), meals: mainMeals,
         dishes: uniq(rs.flatMap((r) => platesOf(r).flatMap((t) => t.parts.map((x) => ("dish" in x && (x as { dish?: string }).dish) || ("kind" in x && (x as { kind?: string }).kind) || "")))).filter(Boolean),
         boxes: rules.filter((r) => r.what === "packed" && same(r.who ?? "", who)).map((r) => ({ meals: r.slots, days: r.days })) }; });
-    const r = await model({ tier: "balanced", task: "plan", purpose: "meal plan: how often habits come", system: HABITS_SYSTEM, schema: HABITS_SCHEMA, maxTokens: 1500,
-      user: JSON.stringify({ habits: input, meals: mainMeals }) }, INGREDIENTS_RESERVE_MS);
+    const r = await ask({ tier: "balanced", task: "plan", purpose: "meal plan: how often habits come", system: HABITS_SYSTEM, schema: HABITS_SCHEMA, maxTokens: 1500,
+      user: JSON.stringify({ habits: input, meals: mainMeals }) });
     if (!r.ok) { log(`habits: not judged (${r.code}): their said share`); ruleImpact({ stage: "plan", rule: "habits.fallback", quote: r.code, before: toHabit, after: "said share", effect: "dropped" }); return isStop(r.code) ? r : null; }
     const now = new Map<string, Habit>();
     for (const x of isObject(r.json) && Array.isArray(r.json.habits) ? r.json.habits.filter(isObject) : []) {
@@ -510,7 +511,7 @@ async function planInScope(deps: MakePlanDeps & { log: (line: string) => void },
   // unknown is planned and asked).
   // A saved name only a hint calls a kind of dish ("usual sabji") is the model's to decide, once (dishType.ts): a kind is filled
   // from its meal's plates from now, a dish is theirs.
-  const judgeTypes = () => checkTypeHints(library.filter((d) => !isDropped(d) && !d.disliked), (req) => model(req, INGREDIENTS_RESERVE_MS), (kinds, dishes) => {
+  const judgeTypes = (ask: (req: ModelRequest) => Promise<ModelResult>) => checkTypeHints(library.filter((d) => !isDropped(d) && !d.disliked), ask, (kinds, dishes) => {
     commit(db, deps.emit, (tx, ch) => { if (kinds.size) migrateTypeRows(tx, "app", ch, kinds); for (const d of dishes) keepAsDish(tx, d, "app", ch); });
     if (kinds.size) {
       const kept = listLibrary(db), saved = listSlots(db, { all: true });
@@ -534,13 +535,13 @@ async function planInScope(deps: MakePlanDeps & { log: (line: string) => void },
   const toFreq = uniq(freqRows.map((d) => d.key)).filter((k) => !dishFreq.has(k)).map((k) => freqRows.find((d) => d.key === k)!);
   const freqLog = (rule: string, quote: string, before: unknown, after: unknown) => { log(`dish frequency: ${rule}: ${quote}`); ruleImpact({ stage: "plan", rule: `dishFrequency.${rule}`, quote, before, after, effect: rule === "judged" ? "changed" : rule === "fallback" ? "dropped" : "added" }); };
   if (!toFreq.length) freqLog("nothing", freqRows.length ? "every dish judged before" : "no dish with a said frequency", [...dishFreq.keys()], null);
-  /** Each dish's frequency judged by the model from the family's words (one retry on an answer that judges none of them). */
-  const judgeFrequencies = async (): Promise<Failure | null> => {
+  /** Each dish's frequency judged by the model from the family's words (one retry, alone, on an answer that judges none of them). */
+  const judgeFrequencies = async (first: (req: ModelRequest) => Promise<ModelResult>): Promise<Failure | null> => {
     const ask = toFreq.map((d) => ({ dish: d.name, at: freqRows.filter((x) => x.key === d.key).map((x) => x.slot), how_often: d.frequency, words: uniq([d.said, ...plateWords(d.name)].filter((x): x is string => !!x)) }));
     const now = new Map<string, DishFrequency>();
     for (let attempt = 0; attempt < 2 && !now.size; attempt++) {
-      const r = await model({ tier: "balanced", task: "plan", purpose: "meal plan: how often dishes come", system: DISH_FREQ_SYSTEM, schema: DISH_FREQ_SCHEMA, maxTokens: 2500,
-        user: JSON.stringify({ meals: mainMeals, dishes: ask }) }, INGREDIENTS_RESERVE_MS);
+      const r = await (attempt ? (req: ModelRequest) => model(req, INGREDIENTS_RESERVE_MS) : first)({ tier: "balanced", task: "plan", purpose: "meal plan: how often dishes come", system: DISH_FREQ_SYSTEM, schema: DISH_FREQ_SCHEMA, maxTokens: 2500,
+        user: JSON.stringify({ meals: mainMeals, dishes: ask }) });
       if (!r.ok) { freqLog("fallback", r.code, toFreq.map((d) => d.name), "said word"); return isStop(r.code) ? r : null; }
       for (const x of isObject(r.json) && Array.isArray(r.json.dishes) ? r.json.dishes.filter(isObject) : []) {
         const d = toFreq.find((y) => same(y.name, String(x.dish ?? ""))), h = d ? checkedHabit(x, mainMeals) : null;
@@ -554,10 +555,16 @@ async function planInScope(deps: MakePlanDeps & { log: (line: string) => void },
     return null;
   };
   // The judgements before the plan, all at once (owner, exp.4): the calendar's entries, the habits, the dish types, what the dishes
-  // contain, the guests' rules and how often dishes come. Each kept; none of them places a dish.
-  const [read, h1, hints, f1, g, q1] = await Promise.all([
+  // contain, the guests' rules, how often dishes come and which person's notes belong on the plan (judge/notes.ts). Each kept;
+  // none of them places a dish. The four readings of the family's own words are one request (owner: "merge multiple llm calls
+  // into one"), each its own section: each asks as soon as it is called, so all are queued before it is sent.
+  const words = jointAsk((req) => model(req, INGREDIENTS_RESERVE_MS), "meal plan: the family's words");
+  const reads = Promise.all([
     readEvents({ events, dated: household.dated, from, to: lastDay, people, slots: slots.map((s) => s.name), weekly: household.weekly, model: (req) => model(req, INGREDIENTS_RESERVE_MS), log }),
-    toHabit.length ? judgeHabits() : null, judgeTypes(), unread.length ? readContains(unread) : null, guestWords.length ? guestsRead() : null, toFreq.length ? judgeFrequencies() : null]);
+    toHabit.length ? judgeHabits(words.ask) : null, judgeTypes(words.ask), unread.length ? readContains(unread) : null, guestWords.length ? guestsRead() : null, toFreq.length ? judgeFrequencies(words.ask) : null]);
+  const notesJudged = judgeNotes(db, deps.emit, words.ask);
+  await words.send();
+  const [read, h1, hints, f1, g, q1] = await reads;
   if (read.stop) return stopped(read.stop);
   if (h1) return stopped(h1);
   if (hints && !hints.ok && isStop(hints.code)) return stopped(hints);
@@ -657,8 +664,6 @@ async function planInScope(deps: MakePlanDeps & { log: (line: string) => void },
   // 3. The week filled by code from the templates; the cook's visits kept to her limit where a template fits; what is not
   // known for someone's rule comes back in unknowns, asked in the one question.
   const t0 = clock();
-  // Which person's notes belong on the plan, judged by the model beside the plan (judge/notes.ts); read before the message.
-  const notesJudged = judgeNotes(db, deps.emit, (req) => model(req, INGREDIENTS_RESERVE_MS));
   const cooks = kitchenCooks(db);
   const visits = cooks.flatMap((c) => visitsOf(rules, c, slots));
   // The meal score (design 07): the variety's first few templates of each meal scored, the best valid kept.
@@ -1165,15 +1170,15 @@ async function planInScope(deps: MakePlanDeps & { log: (line: string) => void },
   };
   // The cook's sessions (a visit's meals made together) estimated by the model (visitTime.ts): those of the plan as filled now,
   // and after the repair those it changed; the summed minutes where none is estimated (a failed call, logged).
-  const estimateVisits = async (): Promise<Failure | null> => {
+  const estimateVisits = async (ask: (req: ModelRequest) => Promise<ModelResult>): Promise<Failure | null> => {
     const vs = sessionsOf({ w, meals: days.filter((d) => !d.skip && d.dishes.length).map((d) => ({ day: d, dishes: d.dishes.map((n) => dishOfNow(d, n)) })), past: pastMeals, ...scoring, today })
       .filter((v) => v.date >= from && v.date <= lastDay && !scoring.visits!.has(v.key) && v.meals.some((m) => m.dishes.length))
       .filter((v, i, all) => all.findIndex((x) => x.key === v.key) === i);
     if (!vs.length) return null;
     const batches = Array.from({ length: Math.ceil(vs.length / VISIT_BATCH) }, (_, j) => vs.slice(j * VISIT_BATCH, (j + 1) * VISIT_BATCH));
-    const answers = await Promise.all(batches.map((batch) => model({ tier: "fast", task: "plan", purpose: "meal plan: cooking time per visit", system: VISIT_SYSTEM, schema: VISIT_SCHEMA, maxTokens: 2000,
+    const answers = await Promise.all(batches.map((batch) => ask({ tier: "fast", task: "plan", purpose: "meal plan: cooking time per visit", system: VISIT_SYSTEM, schema: VISIT_SCHEMA, maxTokens: 2000,
       user: JSON.stringify({ visits: batch.map((v) => ({ key: v.key, who: v.reason, minutes_available: v.minutes, meals: v.meals.map((m) => ({ meal: m.slot, dishes: m.dishes.map((d) => ({ name: d.name,
-        ...(d.work ? { base: d.work.base?.name ?? null, work_minutes: (d.work.base?.minutes ?? 0) + (d.work.finish_minutes ?? 0), utensils: d.work.utensils } : {}) })) })) })) }) }, INGREDIENTS_RESERVE_MS)));
+        ...(d.work ? { base: d.work.base?.name ?? null, work_minutes: (d.work.base?.minutes ?? 0) + (d.work.finish_minutes ?? 0), utensils: d.work.utensils } : {}) })) })) })) }) })));
     const now = new Map<string, VisitEstimate>();
     for (const [i, r] of answers.entries()) {
       if (!r.ok) { log(`cooking time: not estimated (${r.code}): summed minutes`); ruleImpact({ stage: "plan", rule: "visits.fallback", quote: r.code, before: batches[i].map((v) => `${v.date} ${v.group}`), after: "summed minutes", effect: "dropped" }); if (isStop(r.code)) return r; continue; }
@@ -1192,9 +1197,10 @@ async function planInScope(deps: MakePlanDeps & { log: (line: string) => void },
   // their exact inputs; the score combines them with the household's weights. A question with no answer is measured by its formula.
   /** The questions asked this run (one not answered is not asked again in the run: its formula stands). */
   const atomsTried = new Set<string>();
-  /** `kinds`: only these questions (the cook's work waits for the cook's time); `meals`: only these meals (a repaired unit). */
-  const judgeAtoms = async (stage: string, only: { kinds?: (k: AtomKind) => boolean; meals?: ReadonlySet<string> } = {}): Promise<Failure | null> => {
-    if (!scoring.atoms) return null;
+  /** `kinds`: only these questions (the cook's work waits for the cook's time); `meals`: only these meals (a repaired unit);
+   *  `beside`: other questions joined to the scores' first request. */
+  const judgeAtoms = async (stage: string, only: { kinds?: (k: AtomKind) => boolean; meals?: ReadonlySet<string>; beside?: Joint } = {}): Promise<Failure | null> => {
+    if (!scoring.atoms) { await only.beside?.send(); return null; }
     const planned = only.meals ?? new Set(toPlan.map((d) => slotDayKey(d.date, d.slot)));
     const views = viewsOf({ w, days, toPlan, ctx: scoring, today, dishOf: dishOfNow, past: pastMeals });
     const all = uniq(views.filter((v) => planned.has(slotDayKey(v.date, v.slot))).flatMap((v) => atomItems(v, views, scoring.atoms!.context).map((x) => x.item)))
@@ -1202,8 +1208,8 @@ async function planInScope(deps: MakePlanDeps & { log: (line: string) => void },
     const items = [...new Map(all.filter((x) => !atomsTried.has(x.key)).map((x) => [x.key, x])).values()];
     for (const x of items) atomsTried.add(x.key);
     const t2 = clock();
-    const cache = scoring.atoms.cache, ask = (xs: AtomItem[]) => askAtoms(xs, cache, (req) => model(req, INGREDIENTS_RESERVE_MS));
-    const r = await ask(items);
+    const cache = scoring.atoms.cache, ask = (xs: AtomItem[], beside?: Joint) => askAtoms(xs, cache, (req) => model(req, INGREDIENTS_RESERVE_MS), beside);
+    const r = await ask(items, only.beside);
     log(`atomic scores (${stage}): ${r.asked} asked, ${r.answered} answered, ${items.length - r.asked} kept from before, in ${r.calls} call${r.calls === 1 ? "" : "s"}, ${clock() - t2} ms`);
     if (r.stop && !r.stop.ok) return r.stop;
     // The deciding questions (a plate against someone's hard rules, whether what code noticed matters) are never read by code
@@ -1272,12 +1278,17 @@ async function planInScope(deps: MakePlanDeps & { log: (line: string) => void },
     }
     return null;
   };
-  // 3d. The whole plan scored at once (owner, exp.4): every planned meal's atomic questions (score/atoms.ts) in parallel batches,
-  // and beside them how the dishes are made, the cook's time (only the cook's-work question waits for it) and the ingredients.
+  // 3d. The whole plan scored at once (owner, exp.4), the ingredients read beside it: how the dishes are made first, then every
+  // planned meal's atomic questions (score/atoms.ts) and the cook's time in one request (owner: "merge multiple llm calls into
+  // one"; each its own section), then the cook's-work questions, which read the cook's time.
   const ingredientsFirst = readAllIngredients();
-  const [a1, w1] = await Promise.all([judgeAtoms("as chosen", { kinds: (k) => k !== "work" }),
-    judgeWork().then(async (f) => f ?? (await estimateVisits())).then(async (f) => f ?? (await judgeAtoms("as chosen: the cook's work", { kinds: (k) => k === "work" })))]);
+  const w0 = await judgeWork();
+  if (w0) return stopped(w0);
+  const scores = jointAsk((req) => model(req, INGREDIENTS_RESERVE_MS), SCORES_PURPOSE);
+  const visitsRead = estimateVisits(scores.ask);
+  const a1 = await judgeAtoms("as chosen", { kinds: (k) => k !== "work", beside: scores });
   if (a1) return scoreStopped(a1);
+  const w1 = (await visitsRead) ?? (await judgeAtoms("as chosen: the cook's work", { kinds: (k) => k === "work" }));
   if (w1) return stopped(w1);
   // 3e. Each meal below its bar or failing a check repaired one by one, at its smallest unit (a person's plate, the meal, the
   // day): chosen again by the model with why, the rest of the plan fixed around it, scored again, kept when better (repair.ts
@@ -1327,7 +1338,7 @@ async function planInScope(deps: MakePlanDeps & { log: (line: string) => void },
     }
   }
   // The repaired plan: how its new dishes are made, the cook's time again, then the questions not asked yet (the cook's work).
-  const v2 = (await behind) ?? (await judgeWork()) ?? (await estimateVisits());
+  const v2 = (await behind) ?? (await judgeWork()) ?? (await estimateVisits((req) => model(req, INGREDIENTS_RESERVE_MS)));
   if (v2) return stopped(v2);
   // The meals the repair changed are judged too, so the saved plan's score is the model's wherever it answered.
   const a2 = await judgeAtoms("after repair");

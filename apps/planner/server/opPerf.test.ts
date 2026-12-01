@@ -42,11 +42,13 @@ describe("model calls per operation", () => {
       calls.length = 0;
       const r = await k.op("make_plan", plan);
       expect(r.ok, JSON.stringify(plan)).toBe(true);
-      expect(r.timing.model_calls).toBe(calls.length);
+      // `calls` is every question the fake answered; a joint call (jointCall.ts) asks several in one request, counted once.
+      expect(r.timing.model_calls).toBeLessThanOrEqual(calls.length);
+      expect(r.timing.by_purpose["meal plan: scores"] ?? 0, JSON.stringify(plan)).toBeLessThanOrEqual(requests);
       // Exp.4: the model chooses every meal of the range at once (a range of up to 4 days one request, a week two, split by
-      // days), and scores them atomically (a few questions of one kind a call, each asked once a run); each meal still not right
-      // is chosen again alone, one request a unit (here the fake chooses nothing: at most a plate and the meal, a meal); the rest
-      // as before.
+      // days), and scores them atomically (every kind of question its own section of one request for the range, each asked once a
+      // run); each meal still not right is chosen again alone, one request a unit (here the fake chooses nothing: at most a plate
+      // and the meal, a meal); the rest as before.
       const choose = calls.filter((p) => p === "meal plan: choose dishes"), again = calls.filter((p) => p === "meal plan: choose dishes (repair)");
       const atoms = calls.filter((p) => p.startsWith("meal plan: score "));
       expect(choose.length, JSON.stringify(plan)).toBeLessThanOrEqual(requests);
@@ -76,6 +78,6 @@ describe("model calls per operation", () => {
     expect(calls.filter((c) => c === "meal plan: choose dishes").length).toBeLessThanOrEqual(2);
     expect(calls.filter((c) => !c.includes("cooking time per visit") && !judged(c)).length).toBeLessThanOrEqual(3);
     expect(calls.filter((c) => c.includes("cooking time per visit")).length).toBeLessThanOrEqual(4);
-    expect(again.timing.model_calls).toBe(calls.length);
+    expect(again.timing.model_calls).toBeLessThanOrEqual(calls.length);
   });
 });

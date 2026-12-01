@@ -20,10 +20,18 @@ export type ModelCall = (req: ModelRequest) => Promise<ModelResult>;
  *  less room came back as reasoning only, no JSON (an update's profile read on 4000: 97% of its output was reasoning). */
 export const READ_MAX_TOKENS = 16384;
 
-/** Model calls made by this process so far: an operation's answer says how many it made (agentOps `timing`). */
-export const modelStats = { calls: 0 };
+/** A call's purpose without its batch number ("setup: contains 1/3" is "setup: contains"): what calls are counted by. */
+export const purposeKey = (req: Pick<ModelRequest, "purpose">): string => (req.purpose ?? "other").replace(/\s+\d+\/\d+$/, "");
+/** Model calls made by this process so far, in all and by purpose: an operation's answer says how many it made (agentOps
+ *  `timing`). */
+export const modelStats = { calls: 0, byPurpose: {} as Record<string, number> };
+const countCall = (req: ModelRequest) => { modelStats.calls++; const k = purposeKey(req); modelStats.byPurpose[k] = (modelStats.byPurpose[k] ?? 0) + 1; };
+/** The calls made since `before` (a copy of modelStats.byPurpose taken then), by purpose. */
+export function callsSince(before: Record<string, number>): Record<string, number> {
+  return Object.fromEntries(Object.entries(modelStats.byPurpose).map(([k, n]) => [k, n - (before[k] ?? 0)] as const).filter(([, n]) => n > 0).sort((a, b) => b[1] - a[1]));
+}
 /** The same model call, counted in modelStats. */
-export const counted = (model: ModelCall): ModelCall => (req) => { modelStats.calls++; return model(req); };
+export const counted = (model: ModelCall): ModelCall => (req) => { countCall(req); return model(req); };
 
 /** A platform with no model call on it (an older Flock's SDK, a run with no platform): Flock's contract maps it to unavailable. */
 export const NO_MODEL: ModelCall = async () => ({ ok: false, code: "unavailable", message: "this Flock gives the app no model call" });
@@ -34,7 +42,7 @@ export function sdkModel(platform: unknown): ModelCall {
   const model = (platform as { model?: { json?: (req: ModelRequest) => Promise<ModelResult> } } | null | undefined)?.model;
   if (typeof model?.json !== "function") return NO_MODEL;
   return async (req) => {
-    modelStats.calls++;
+    countCall(req);
     try { return await model.json!(req); } catch (e) { return { ok: false, code: "unavailable", message: e instanceof Error ? e.message : String(e) }; }
   };
 }

@@ -1,5 +1,10 @@
 # Changelog
 
+## 4.6.2-exp.7
+
+- Plans come together with far fewer behind-the-scenes steps: I check each meal the same careful way, just all in one go.
+- When you change several meals in one message, I fit them all into the week together.
+
 ## 4.6.2-exp.6
 
 - I decide what goes on each plate myself, with your family's words in front of me. When something looks off (a dish someone

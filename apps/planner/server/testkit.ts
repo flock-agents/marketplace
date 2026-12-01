@@ -22,6 +22,7 @@ import { mountReminderRoutes } from "./reminder";
 import { allowCodePath, mountMakePlanRoute } from "./makePlan";
 import { mountPlanRangeRoute } from "./planRange";
 import { counted, NO_MODEL, type ModelCall } from "./model";
+import { byParts } from "./jointCall";
 import { mountSetupStatusRoute } from "./setupStatus";
 import { mountChangeRoutes } from "./changes";
 import { mountUpdateRoutes } from "./update";
@@ -56,8 +57,9 @@ export async function boot(opts: { dbFile?: string; dataDir?: string; token?: st
    *  again (at once). Unset: the fill's plates stand in for a fake model that chooses nothing (tests written before the model
    *  chose), and nothing is tried again. */ strictModel?: boolean } = {}) {
   const now = opts.now ?? (() => new Date());
-  // Each model call counted, as the app's own (sdkModel) are: the answers' timing says how many an operation made.
-  const model = counted(opts.model ?? NO_MODEL);
+  // Each model call counted, as the app's own (sdkModel) are: the answers' timing says how many an operation made. A joint call
+  // (jointCall.ts) is counted once and answered part by part by the test's fake, which answers one question by its purpose.
+  const model = counted(byParts(opts.model ?? NO_MODEL));
   const hono = new Hono();
   const dataDir = opts.dataDir ?? tempDir();
   // The kit opens its database inside dataDir, so a file given by its full path is named from there.

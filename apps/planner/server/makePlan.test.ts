@@ -15,6 +15,7 @@ import { migrateMeaning } from "./migrateMeaning";
 import { coveredByWeek, EVENTS_SYSTEM, lunchSaid, platformPeers, readHousehold, withLunchSaid, type CalendarEvent } from "./planDays";
 import type { MealKind, MealTemplate } from "./kinds";
 import type { ModelRequest, ModelResult } from "./model";
+import { byParts } from "./jointCall";
 import { addRule, commit, getLibraryDish, listRules, listSlotDays, upsertLibrary, upsertSlot, type LibraryInput, type Rule, type RuleInput, type SlotInput } from "./slotStore";
 import { fixtureWrite } from "./route/savePoint";
 const { saveSlotDay } = fixtureWrite;
@@ -86,7 +87,8 @@ async function home(o: { people?: [string, string][]; slots?: SlotInput[]; lib?:
   });
   const plan = (model: (r: ModelRequest) => Promise<ModelResult>, x: { household?: unknown; peers?: any; log?: (l: string) => void; suggest_new?: boolean;
     scope?: Scope } = {}) =>
-    makePlan({ db: k.kit.db, emit: k.kit.emitChange, model, weekStart: MON, today: TODAY, basePath: "/a/t", log: x.log ?? quiet, household: x.household, peers: x.peers,
+    // (A joint call, jointCall.ts, answered part by part: the fakes answer one question by its purpose.)
+    makePlan({ db: k.kit.db, emit: k.kit.emitChange, model: byParts(model), weekStart: MON, today: TODAY, basePath: "/a/t", log: x.log ?? quiet, household: x.household, peers: x.peers,
       sqlite: k.kit.sqlite, suggest_new: x.suggest_new, scope: x.scope });
   const week = () => listSlotDays(k.kit.db, { from: MON, to: WEEK[6] });
   const at = (date: string, slot: string) => week().find((d) => d.date === date && d.slot === slot);

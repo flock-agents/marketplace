@@ -5,7 +5,7 @@
 import type { Hono } from "hono";
 import type { OpHandler } from "@flock/app-sdk";
 import guide from "./agent-guide.md" with { type: "text" };
-import { modelStats } from "./model";
+import { callsSince, modelStats } from "./model";
 
 type Call = { method: "GET" | "POST" | "PATCH" | "DELETE"; path: string; body?: unknown };
 type Route = (p: Record<string, unknown>) => Call | { error: string; code: string; status: number };
@@ -212,11 +212,14 @@ export function agentOps(hono: () => Hono<any>): Record<string, OpHandler> {
       if (bad) return bad;
       const c = route(payload ?? {});
       if ("error" in c) return c;
-      const started = Date.now(), calls = modelStats.calls;
+      const started = Date.now(), calls = modelStats.calls, byPurpose = { ...modelStats.byPurpose };
       const res = await caller(ctx.agentId)(c);
-      // How long it took and how many model calls it made, for diagnosis (perf, 27 Nov).
-      if (TIMED.has(name) && res.body && typeof res.body === "object" && !Array.isArray(res.body))
-        res.body = { ...res.body, timing: { ms: Date.now() - started, model_calls: modelStats.calls - calls } };
+      // How long it took and how many model calls it made, by purpose, for diagnosis (perf, 27 Nov), and logged.
+      if (TIMED.has(name) && res.body && typeof res.body === "object" && !Array.isArray(res.body)) {
+        const made = modelStats.calls - calls, by = callsSince(byPurpose);
+        res.body = { ...res.body, timing: { ms: Date.now() - started, model_calls: made, by_purpose: by } };
+        if (made) console.log(`[planner] ${name}: ${made} model call${made === 1 ? "" : "s"} (${Object.entries(by).map(([k, n]) => `${k} ${n}`).join("; ")})`);
+      }
       // A refusal the route gave its own code (NEEDS_NAME) keeps it, so the agent can tell what to do about it.
       if (res.status >= 400) {
         const refusal = typeof res.body === "object" && res.body ? res.body : null;

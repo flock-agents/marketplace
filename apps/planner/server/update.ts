@@ -47,7 +47,7 @@ import { PORTION_WORDS, syncAges, changedFields, checkProfile, getProfile, HOUSE
 import { foodWordsIn, resolveTargets } from "./targets";
 import { meaningOf, saysNoFood } from "./ruleScope";
 import { dataLog, ruleImpact } from "./ruleImpact";
-import { dishBreaksAt, replan, replannable, staleSlotDays, type ChangeDeps, type Replanned } from "./changes";
+import { dishBreaksAt, fillIngredients, peopleAt, replan, replannable, staleSlotDays, type ChangeDeps, type NamedMeal, type Replanned } from "./changes";
 import { ruleHolds, slotDayKey } from "./planDays";
 import { datesOf, holdsOn, listExceptions } from "./exceptions";
 import { applyMealChanges, recordFeedback } from "./feedback";
@@ -770,9 +770,9 @@ export function dayPlateDishes(db: Db, day: SlotDay, words: string[], cuisines: 
   return out;
 }
 
-async function withDayPlates(deps: UpdateDeps, a: UpdateAnswer, plates: { date: string; meal: string; dishes: string[]; quote: string }[], today: string, headers: Record<string, string>): Promise<UpdateAnswer> {
-  const swapped: Swapped[] = [], notDone: string[] = [], cuisines = houseCuisines(deps.db), settled: ChangeText[] = [];
-  for (const x0 of plates) {
+async function withDayPlates(deps: UpdateDeps, a: UpdateAnswer, said: { date: string; meal: string; dishes: string[]; quote: string }[], today: string, headers: Record<string, string>): Promise<UpdateAnswer> {
+  const swapped: Swapped[] = [], notDone: string[] = [], cuisines = houseCuisines(deps.db), settled: ChangeText[] = [], plates: NamedMeal[] = [];
+  for (const x0 of said) {
     const x = { ...x0, date: spacedDate(deps.db, x0, today) };
     // A meal they set before is theirs to set again ("that's it really": the plate they said); only one made is not changed.
     const day = x.date >= today ? listSlotDays(deps.db, { from: x.date, to: x.date }).find((d) => same(d.slot, x.meal) && d.status !== "confirmed") : undefined;
@@ -798,10 +798,22 @@ async function withDayPlates(deps: UpdateDeps, a: UpdateAnswer, plates: { date: 
       notDone.push(`I kept ${weekdayLong(x.date)} ${x.meal.toLowerCase()} as it was: ${b.rules.length ? `"${b.rules[0]}"` : "a food rule"} holds then.${other ? ` ${weekdayLong(other)} ${x.meal.toLowerCase()} works instead: shall I put it there?` : ""}`);
       continue;
     }
-    const res = await post(deps, headers, "/api/slot-days", { date: x.date, slot: day.slot, dishes: dishes.map((dish) => ({ dish })) });
-    if (res.ok && res.body?.change) settled.push(res.body.change);
-    if (res.ok) swapped.push({ date: x.date, slot: day.slot, dishes: savedDishes(res.body) });
+    plates.push({ date: x.date, slot: day.slot, count: (slot ? peopleAt(deps.db, day, slot).length : day.people.length) + day.guests.reduce((n, g) => n + g.count, 0),
+      dishes: dishes.map((dish) => ({ dish, given: false })) });
   }
+  // The plates' ingredients read in one call, then each set as said; those to settle are settled together, in one re-plan (owner:
+  // "merge multiple llm calls into one"), the plan's loop then sees every plate the family set at once.
+  await fillIngredients(deps.change, plates);
+  const toSettle: { date: string; slot: string }[] = [];
+  for (const m of plates) {
+    const res = await post(deps, headers, "/api/slot-days", { date: m.date, slot: m.slot, settle: false,
+      dishes: m.dishes.map(({ dish, ingredients }) => (ingredients?.length ? { dish, ingredients } : { dish })) });
+    if (!res.ok) continue;
+    if (res.body?.to_settle) toSettle.push(res.body.to_settle);
+    swapped.push({ date: m.date, slot: m.slot, dishes: savedDishes(res.body) });
+  }
+  const r = toSettle.length ? await replan(deps.change, toSettle, { scope: { kind: "meal", why: `${toSettle.map((m) => `${m.slot} on ${m.date}`).join(", ")} set by hand` }, settle: true }) : null;
+  if (r?.change) settled.push(r.change);
   if (!swapped.length) return { ...a, confirm: uniq([...a.confirm, ...notDone]) };
   // A plate settled by the plan's loop says every meal it changed (round 16); else the plate as set.
   const change = joinChanges([...(settled.length ? settled : [swapChange(swapped, deps.change.basePath)]), ...(a.change ? [a.change] : [])]);

@@ -24,7 +24,7 @@ import { ruleImpact } from "./ruleImpact";
 import { dateOf, flag } from "./meals";
 import { changeMessage, joinChanges, type ChangeText } from "./messages";
 import { homePeople, isObject, name, names, refuse, weekdays, words, writeRoutes, type Db, type Emit } from "./family";
-import type { ModelCall } from "./model";
+import { READ_MAX_TOKENS, type ModelCall } from "./model";
 import { INGREDIENT_SCHEMA, INGREDIENT_SYSTEM, ingredientsFrom, makePlan, OP_BUDGET_MS, type MakePlanResult } from "./makePlan";
 import { platformPeers, presentAt, ruleHolds, slotDayKey, type PlanDay } from "./planDays";
 import { proposeRule, recordFeedback } from "./feedback";
@@ -157,18 +157,33 @@ function dishesOf(v: unknown, what: string): (SlotDishInput & { given: boolean }
   });
 }
 
-/** One fast call for the ingredients of dishes the family named (as make_plan asks them); what it cannot read stays empty. */
-async function fillIngredients(deps: ChangeDeps, date: string, slot: string, count: number, dishes: (SlotDishInput & { given: boolean })[]): Promise<void> {
-  const need = dishes.filter((d) => !d.given);
+/** A meal the family named dishes for: its date, meal, how many eat and the dishes. */
+export type NamedMeal = { date: string; slot: string; count: number; dishes: (SlotDishInput & { given: boolean })[] };
+
+/** One call for the ingredients of the dishes the family named at some meals (as make_plan asks them): a dish of one meal asked
+ *  once, for the people at its first day, and shared out by the people eating at its other days; what it cannot read stays empty. */
+export async function fillIngredients(deps: Pick<ChangeDeps, "model">, meals: NamedMeal[]): Promise<void> {
+  const need = meals.flatMap((m) => m.dishes.filter((d) => !d.given).map((d) => ({ m, d })));
   if (!need.length) return;
-  const r = await deps.model({ tier: "balanced", task: "plan", purpose: "meal plan: a day's ingredients", system: INGREDIENT_SYSTEM, schema: INGREDIENT_SCHEMA, maxTokens: 2000,
-    user: JSON.stringify({ date, day: weekdayOf(date), dishes: need.map((d) => ({ slot, name: d.dish, people: Math.max(1, count) })) }) });
+  const sameDish = (x: (typeof need)[number], y: (typeof need)[number]) => same(x.m.slot, y.m.slot) && same(x.d.dish, y.d.dish);
+  const asks = need.filter((x, i) => need.findIndex((y) => sameDish(x, y)) === i);
+  const date = meals.map((m) => m.date).sort()[0];
+  const r = await deps.model({ tier: "balanced", task: "plan", purpose: "meal plan: a day's ingredients", system: INGREDIENT_SYSTEM, schema: INGREDIENT_SCHEMA, maxTokens: Math.min(READ_MAX_TOKENS, 2000 * meals.length),
+    user: JSON.stringify({ date, day: weekdayOf(date), dishes: asks.map(({ m, d }) => ({ slot: m.slot, name: d.dish, people: Math.max(1, m.count) })) }) });
   if (!r.ok) return;
   for (const x of ingredientsFrom(r.json)) {
-    const d = need.find((y) => same(y.dish, x.name));
-    if (d) d.ingredients = x.ingredients.map(({ item, amount, unit }) => ({ item, amount, unit }));
+    const a = asks.find(({ m, d }) => same(m.slot, x.slot) && same(d.dish, x.name)) ?? asks.find(({ d }) => same(d.dish, x.name));
+    if (!a) continue;
+    for (const { m, d } of need.filter((y) => sameDish(y, a))) {
+      const share = Math.max(1, m.count) / Math.max(1, a.m.count);
+      d.ingredients = x.ingredients.map(({ item, amount, unit }) => ({ item, amount: amount == null ? null : amount * share, unit }));
+    }
   }
 }
+
+/** Who eats at a meal before a change: those saved there, else its usual people, else everyone at home. */
+export const peopleAt = (db: Db, had: SlotDay | null | undefined, slot: Slot): string[] =>
+  had?.people.length ? had.people : slot.usual_people.length ? slot.usual_people : homePeople(db);
 
 /** The tags not yet read for these library dishes, read now (setup's contains read) and written. */
 async function readContains(deps: ChangeDeps, dishes: { name: string; slot: string }[], tags: string[]): Promise<void> {
@@ -337,7 +352,7 @@ export function mountChangeRoutes(hono: Hono<any>, deps: Omit<ChangeDeps, "now">
     const slot = slotNamed(db, b.slot);
     const had = getSlotDay(db, date, slot.name);
     if (had?.status === "confirmed") return { status: 409, body: { reason: `${slot.name} on ${date} is already recorded as made: record_made changes what was made` } };
-    let ppl = had?.people.length ? had.people : slot.usual_people.length ? slot.usual_people : homePeople(db);
+    let ppl = peopleAt(db, had, slot);
     if (b.people !== undefined) ppl = personNames(db, b.people, "people", true);
     if (b.add_people !== undefined) ppl = uniq([...ppl, ...personNames(db, b.add_people, "add_people", true)]);
     if (b.remove_people !== undefined) { const gone = personNames(db, b.remove_people, "remove_people", true); ppl = ppl.filter((p) => !gone.some((g) => same(g, p))); }
@@ -358,7 +373,7 @@ export function mountChangeRoutes(hono: Hono<any>, deps: Omit<ChangeDeps, "now">
     if (!attendance && guests === undefined && occasion === undefined && nda === undefined && skip === undefined && dishes === undefined)
       refuse("nothing to change: send people, add_people, remove_people, guests, occasion, new_dishes_allowed, skip or dishes");
     const count = ppl.length + (guests ?? had?.guests ?? []).reduce((n, g) => n + g.count, 0);
-    if (dishes) await fillIngredients(d, date, slot.name, count, dishes);
+    if (dishes) await fillIngredients(d, [{ date, slot: slot.name, count, dishes }]);
     // The dishes the family swapped out for theirs are kept as feedback (a dish swapped out twice is asked about once).
     const swappedOut = dishes?.length && had ? had.dishes.map((x) => x.dish).filter((x) => !dishes.some((y) => dishKey(y.dish) === dishKey(x))) : [];
     // Who is at the meal changed (someone joins): the dishes as they are. A dish set by hand that goes against someone's hard
@@ -386,12 +401,13 @@ export function mountChangeRoutes(hono: Hono<any>, deps: Omit<ChangeDeps, "now">
     const again = !dishes && !skip && date >= today() && (weekPlanned || saved.dishes.length > 0);
     // Dishes set by hand in a planned week go through the plan's own loop (round 16: one pipeline for every write): their
     // dishes kept, the meal scored as it will be sent and repaired around them, saved, and every meal it changed said.
-    const settle = !!dishes?.length && !skip && date >= today() && weekPlanned;
+    // `settle: false` (an update's several plates, update.ts): the caller settles it with its other meals, in one re-plan.
+    const settle = !!dishes?.length && !skip && date >= today() && weekPlanned, later = settle && b.settle === false;
     const edit = { kind: "meal" as const, why: `${slot.name} on ${date} set by hand` };
-    const r = again ? await replan(d, [{ date, slot: slot.name }], { scope: edit }) : settle ? await replan(d, [{ date, slot: slot.name }], { scope: edit, settle: true }) : { replanned: [] };
+    const r = again ? await replan(d, [meal], { scope: edit }) : settle && !later ? await replan(d, [meal], { scope: edit, settle: true }) : { replanned: [] };
     // A dish set by hand for today that needs the night before (soaked, fermented, marinated) is kept, and said plainly once.
     const prep = date <= today() ? (dishes ?? []).filter((x) => prepOf({ name: x.dish, ...(getLibraryDish(db, x.dish, slot.name) ?? {}) })).map((x) => x.dish) : [];
-    return { body: { ok: true, slot_day: getSlotDay(db, date, slot.name), ...r, ...proposal,
+    return { body: { ok: true, slot_day: getSlotDay(db, date, slot.name), ...r, ...proposal, ...(later ? { to_settle: meal } : {}),
       ...(prep.length ? { needs_prep: `${prep.join(" and ")} usually ${prep.length > 1 ? "need" : "needs"} getting ready the night before. Fine to keep it for today?` } : {}) } };
   });
 
