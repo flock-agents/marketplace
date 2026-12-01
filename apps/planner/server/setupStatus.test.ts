@@ -100,8 +100,11 @@ describe("status from the planner's own questions", () => {
     const s = setupStatus(snap({ household: statusHousehold(facts) }), TODAY);
     expect(ids(s)).not.toContain("cook");
     expect(ids(s)).not.toContain("childSame");
-    expect(s.step).toEqual({ do: "ask", ids: ["otherDays", "roles"] });
-    expect(s.missing.find((m) => m.id === "otherDays")!.ask).toBe("Who cooks at home, and is any meal eaten out or ordered in, on which days?");
+    // Who does the cooking first (30 Nov); left for now, the household's own cooking questions.
+    expect(s.step).toEqual({ do: "ask", ids: ["whoCooks"] });
+    const left = setupStatus(snap({ household: statusHousehold(facts), skipped: ["whoCooks"] }), TODAY);
+    expect(left.step).toEqual({ do: "ask", ids: ["otherDays", "roles"] });
+    expect(left.missing.find((m) => m.id === "otherDays")!.ask).toBe("Who cooks at home, and is any meal eaten out or ordered in, on which days?");
     // The one connect offer (connectLater): an app named, none connected, after the first plan's feedback; who shops is no fact.
     const named = { named: ["zepto"], connected: [], historyRead: false };
     expect(holds("groceryApps and !connected and feedback", snap({ apps: named, feedback: true }))).toBe(true);
@@ -429,5 +432,79 @@ describe("the status route hands out the confirms", () => {
     const r = await k.op("status", {});
     expect(r.act_now).toBe(true);
     expect(r.focus).toContain("Call planner_plan {} now");
+  });
+});
+
+// 30 Nov (owner): the sign-up page no longer asks "What does your home eat?" nor "Any help at home?". No veg/non-veg question
+// (the past week's dishes and "does anyone eat differently" cover it); the first question is who does the cooking. A cook said
+// there is saved as the planner's cook, so her questions come next; "me" or someone in the family is never asked again.
+describe("who does the cooking, asked first when the household facts name no cook", () => {
+  const at = () => new Date(`${TODAY}T10:00:00`);
+  const WHO_COOKS = "Who does the cooking at home: you, someone in the family, or a cook?";
+  const NO_HELP = { "household.people": FACTS["household.people"], "household.weekly": FACTS["household.weekly"] };
+  const noCook = (over: Partial<Snapshot> = {}) => snap({ household: statusHousehold(NO_HELP), ...over });
+
+  it("is the setup's first question, on its own, before the hardest part of meals and before anything about food", () => {
+    const s = setupStatus(noCook(), TODAY);
+    expect(s.step).toEqual({ do: "ask", ids: ["whoCooks"] });
+    expect(s.gaps.map((g) => [g.id, g.ask])).toEqual([["whoCooks", WHO_COOKS]]);
+    expect(s.missing[0]).toMatchObject({ id: "whoCooks", critical: "blocks_first_task", ask: WHO_COOKS });
+    expect(s.missing.find((m) => m.id === "pain")!.critical).toBe("improves");
+    // No veg/non-veg question anywhere in the setup.
+    for (const q of QUESTIONS) expect(`${q.ask} ${q.reask ?? ""}`, q.id).not.toMatch(/\bveg|non-veg|vegetarian/i);
+    // The manifest asks it first too.
+    expect(QUESTIONS[0].id).toBe("whoCooks");
+  });
+
+  it("is never asked when the household facts already list a cook (an older sign-up): her questions come first", () => {
+    const s = setupStatus(snap(), TODAY);
+    expect(ids(s)).not.toContain("whoCooks");
+    expect(s.coverage.map((c) => c.id)).not.toContain("whoCooks");
+    expect(s.step).toEqual({ do: "ask", ids: COOKING });
+  });
+
+  it("\"I do\" or someone in the family: who cooks and who takes care of the cooking are not asked again; the next round is", () => {
+    for (const over of [{ answered: ["whoCooks"] }, { facts: { whoCooks: "My wife Ankita does the cooking" } }]) {
+      const s = setupStatus(noCook(over), TODAY);
+      expect(s.step, JSON.stringify(over)).toEqual({ do: "ask", ids: WHERE });
+      for (const id of ["whoCooks", "otherDays", "roles", "cook", "cookTime"]) expect(ids(s), id).not.toContain(id);
+    }
+  });
+
+  it("left for now: the household's own cooking questions are asked instead, as before", () => {
+    const s = setupStatus(noCook({ skipped: ["whoCooks"] }), TODAY);
+    expect(s.step).toEqual({ do: "ask", ids: ["otherDays", "roles"] });
+    expect(s.missing.find((m) => m.id === "otherDays")!.ask).toBe("Who cooks at home, and is any meal eaten out or ordered in, on which days?");
+  });
+
+  it("a cook said in the reply (with her name) is saved as the cook, so her meals and times, and her days off, are asked next", async () => {
+    const reads: any[] = [];
+    const model = async (req: ModelRequest): Promise<ModelResult> => {
+      if (req.purpose !== "update: read the new lines") return { ok: true, json: {}, model: "fake" };
+      const user = JSON.parse(req.user);
+      reads.push(user);
+      return { ok: true, model: "fake", json: { cooks: [{ op: "add", name: "Sunanda", quote: "we have a cook, Sunanda" }], answered: [{ id: "whoCooks", quote: "we have a cook, Sunanda" }] } };
+    };
+    const k = await boot({ household: async () => NO_HELP, model, now: at });
+    expect((await checklist(k)).gaps.map((g: { id: string }) => g.id)).toEqual(["whoCooks"]);
+    await k.op("update", { chat: [{ id: "q1", who: "Butler", text: WHO_COOKS }, { id: "m1", who: "Meera", text: "we have a cook, Sunanda" }] });
+    // The read was told the question is open.
+    expect(reads[0].open.map((o: { id: string }) => o.id)).toContain("whoCooks");
+    const s = await checklist(k);
+    expect(s.missing.map((m: { id: string }) => m.id)).not.toContain("whoCooks");
+    expect(s.gaps.map((g: { id: string }) => g.id)).toEqual(["cook", "otherDays", "roles"]);
+    expect(s.missing.find((m: { id: string }) => m.id === "cook").ask).toBe("Which meals does Sunanda make, and when does she come?");
+    expect(s.missing.find((m: { id: string }) => m.id === "otherDays").ask).toBe("On her days off, who cooks, and is any meal eaten out or ordered in?");
+    expect(s.missing.find((m: { id: string }) => m.id === "cookTime").ask).toBe("Is Sunanda short of time, so only a few dishes?");
+  });
+
+  it("\"I cook\" said in the reply: answered, and the next round is asked, never who cooks again", async () => {
+    const model = async (req: ModelRequest): Promise<ModelResult> => (req.purpose !== "update: read the new lines" ? { ok: true, json: {}, model: "fake" }
+      : { ok: true, model: "fake", json: { roles: { decides: ["Meera"], quote: "I do it myself" }, answered: [{ id: "whoCooks", quote: "I do it myself" }] } });
+    const k = await boot({ household: async () => NO_HELP, model, now: at });
+    await k.op("update", { chat: [{ id: "q1", who: "Butler", text: WHO_COOKS }, { id: "m1", who: "Meera", text: "I do it myself" }] });
+    const s = await checklist(k);
+    for (const id of ["whoCooks", "otherDays", "roles", "cook"]) expect(s.missing.map((m: { id: string }) => m.id), id).not.toContain(id);
+    expect(s.gaps.map((g: { id: string }) => g.id)).toEqual(WHERE);
   });
 });

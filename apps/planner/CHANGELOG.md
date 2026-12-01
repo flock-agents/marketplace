@@ -1,5 +1,12 @@
 # Changelog
 
+## 4.6.3
+
+- The setup starts with "Who does the cooking at home: you, someone in the family, or a cook?", now that the sign-up page
+  no longer asks about help at home. A cook you name is saved as your cook, so her meals, times and days off are asked next;
+  "I do" or someone in the family is not asked about again. A home whose sign-up already named a cook skips it.
+- No question about what your home eats: the past week's dishes and "does anyone eat differently" cover it.
+
 ## 4.6.2
 
 - Every change to the plan goes through one check before it is saved: only the meals the change is about can change, every changed meal is in the reply, no one gets two plates, and the family's food rules hold on every plate.
