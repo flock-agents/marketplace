@@ -136,7 +136,7 @@ describe("the reminder", () => {
     await k.op("import_order_history", { app: "zepto", orders: ["2026-11-01", "2026-11-05", "2026-11-09"].map((date) => ({ date, items: [{ item: "paneer", group: "few_days", pack: "200 g" }] })) });
     expect(item(k, "paneer")).toMatchObject({ confident: 1, run_out: "2026-11-13" });
     await k.op("set_subscription", { item: "paneer", source: "the dairy", active: true });
-    await k.op("set_regular", { item: "milk", amount: 1, unit: "l", every: "day" });
+    await k.op("set_item", { item: "milk", group: "daily", usual_amount: 1, unit: "l", every_days: 1 });
     await k.op("set_subscription", { item: "milk", source: "Country Delight", active: true });
     // Bhindi is already on the cart: not asked either.
     await k.op("set_cart_line", { item: "bhindi", qty: 1 });

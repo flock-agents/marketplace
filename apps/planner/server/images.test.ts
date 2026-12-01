@@ -73,7 +73,7 @@ describe("product pictures", () => {
   });
 
   it("the guide tells the agent to pass the product's picture from the order details, and never in a message", () => {
-    const guide = readFileSync(join(import.meta.dir, "agent-guide.md"), "utf8");
+    const guide = readFileSync(join(import.meta.dir, "../skills/planner/instructions.md"), "utf8");
     expect(guide).toContain("`image`: the product's picture link exactly as the order's details give it (Zepto's order detail, Instamart's order items)");
     expect(guide).toContain("never one you made or searched for");
     expect(guide).toContain("never in a message");

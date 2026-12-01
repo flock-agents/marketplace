@@ -1,10 +1,9 @@
 // The app's operations for its agent (flock.app.json agentInterface.operations; Flock puts them in the paired agent's
 // context and relays the api tool's `POST /api/apps/<app>/ops/<name>` here). The app owns how its agent works: each operation
 // is a thin door onto the app's own route, so validation, change hooks and recomputes stay in one place, and every write
-// is stamped as the agent's (x-flock-agent) exactly as a direct call would be. The full guide is the `guide` operation.
+// is stamped as the agent's (x-flock-agent) exactly as a direct call would be. How to use them is the app's skill (skills/planner).
 import type { Hono } from "hono";
 import type { OpHandler } from "@flock/app-sdk";
-import guide from "./agent-guide.md" with { type: "text" };
 import { callsSince, modelStats } from "./model";
 
 type Call = { method: "GET" | "POST" | "PATCH" | "DELETE"; path: string; body?: unknown };
@@ -13,26 +12,10 @@ type Route = (p: Record<string, unknown>) => Call | { error: string; code: strin
 /** Each operation: where it goes in the app's own API. */
 export const ROUTES: Record<string, Route> = {
   set_shopping_apps: (p) => ({ method: "POST", path: "/api/family/shopping-apps", body: p }),
-  apply_setup: (p) => ({ method: "POST", path: "/api/family/setup", body: p }),
   status: (p) => ({ method: "POST", path: "/api/setup/status", body: p }),
-  set_answered: (p) => ({ method: "POST", path: "/api/setup/answered", body: p }),
-  // The Butler's one write path for what the family says about food, the setup's first plan, and plan feedback (core/routes.ts).
-  update: (p) => ({ method: "POST", path: "/api/setup/update", body: p }),
-  plan: (p) => ({ method: "POST", path: "/api/setup/plan", body: p }),
-  feedback: (p) => ({ method: "POST", path: "/api/setup/feedback", body: p }),
-  // A whole week ({ week_start }) or some days ({ from, days }).
-  make_plan: (p) => {
-    const week = p.week_start !== undefined && p.week_start !== null, range = p.from !== undefined || p.days !== undefined;
-    if (week && range) return { error: "send one of: week_start (a whole week), or from and days (some days)", code: "APP_REFUSED", status: 400 };
-    if (range) return { method: "POST", path: "/api/plan", body: p };
-    if (typeof p.week_start === "string" || typeof p.week_start === "number")
-      return { method: "POST", path: `/api/weeks/${encodeURIComponent(String(p.week_start))}/make-plan`, body: p };
-    return { error: "send week_start (the week's Monday as YYYY-MM-DD), or from (YYYY-MM-DD) and days (how many)", code: "APP_REFUSED", status: 400 };
-  },
-  // The new-dishes setting and the answer to the reminder's next-day question about a new dish (dishBook.ts).
-  set_setting: (p) => ({ method: "POST", path: "/api/planner-settings", body: p }),
-  record_feedback: (p) => ({ method: "POST", path: "/api/slot-days/feedback", body: p }),
-  set_regular: (p) => ({ method: "POST", path: "/api/regulars", body: p }),
+  // The meals: everything the family says about food or the plan goes to tell; plan plans some days or a week (core/routes.ts).
+  tell: (p) => ({ method: "POST", path: "/api/tell", body: p }),
+  plan: (p) => ({ method: "POST", path: "/api/plan", body: p }),
   import_order_history: (p) => ({ method: "POST", path: "/api/order-history", body: p }),
   record_bought_outside: (p) => ({ method: "POST", path: "/api/items/outside", body: p }),
   set_item: (p) => ({ method: "POST", path: "/api/items", body: p }),
@@ -58,28 +41,16 @@ export const ROUTES: Record<string, Route> = {
   remember_product: (p) => ({ method: "POST", path: "/api/products", body: p }),
   save_recipe: (p) => ({ method: "POST", path: "/api/recipes/save", body: p }),
   set_dish_video: (p) => ({ method: "POST", path: "/api/dish-book/video", body: p }),
-  rate_dishes: (p) => ({ method: "POST", path: "/api/dish-book/ratings", body: p }),
-  get_dish: (p) => typeof p.dish === "string" && p.dish.trim()
-    ? { method: "GET", path: `/api/dish-book?dish=${encodeURIComponent(p.dish.trim())}` }
-    : { error: "dish is required: the dish's name, as planned", code: "APP_REFUSED", status: 400 },
 };
 
 /** Each operation's fields, exactly as its route reads them (the guide and the manifest name the same: manifest.test.ts holds
  *  them equal). A field outside the list is refused with the list, so a guessed field never passes unread. `need`: the fields
  *  it cannot do without. */
 export const FIELDS: Record<string, { fields: string[]; need?: string[] }> = {
-  guide: { fields: [] },
   set_shopping_apps: { fields: ["main", "fallback", "connected"], need: ["main", "connected"] },
-  apply_setup: { fields: ["household", "transcript", "butler"], need: ["transcript"] },
   status: { fields: ["person"] },
-  set_answered: { fields: ["ids", "skipped", "remove"], need: ["ids"] },
-  update: { fields: ["updates", "chat", "butler"] },
-  plan: { fields: ["from", "days"] },
-  feedback: { fields: ["words", "who", "chat"], need: ["words"] },
-  make_plan: { fields: ["week_start", "from", "days", "household"] },
-  set_setting: { fields: ["new_dishes_per_week"], need: ["new_dishes_per_week"] },
-  record_feedback: { fields: ["date", "slot", "dish", "who", "made", "liked", "again", "quote"], need: ["date", "dish", "made"] },
-  set_regular: { fields: ["item", "amount", "unit", "every", "times_per_week", "weekdays", "for_whom", "active", "paused_until", "remove"], need: ["item"] },
+  plan: { fields: ["from", "days", "week_start"] },
+  tell: { fields: ["lines", "butler"], need: ["lines"] },
   import_order_history: { fields: ["app", "account", "orders"], need: ["app", "orders"] },
   record_bought_outside: { fields: ["item", "date"], need: ["item"] },
   set_item: { fields: ["item", "group", "usual_amount", "unit", "every_days", "follows_plan", "dont_ask", "snooze_days"], need: ["item"] },
@@ -95,8 +66,6 @@ export const FIELDS: Record<string, { fields: string[]; need?: string[] }> = {
   remember_product: { fields: ["item", "app", "product_id", "name_on_app", "pack", "pack_amount", "pack_unit", "price", "image"], need: ["item", "app", "product_id", "name_on_app"] },
   save_recipe: { fields: ["recipe_id", "name", "links", "notes", "ingredients", "tags", "for", "thumbnail"] },
   set_dish_video: { fields: ["dish", "dish_id", "url", "title", "thumbnail", "remove"] },
-  rate_dishes: { fields: ["date", "ratings"], need: ["ratings"] },
-  get_dish: { fields: ["dish"], need: ["dish"] },
 };
 
 
@@ -155,21 +124,10 @@ export function checkFields(op: string, p: Record<string, unknown>): { error: st
 }
 
 /** The operations that answer `timing` { ms, model_calls }: the ones that may plan or read with a model. */
-const TIMED = new Set(["update", "plan", "feedback", "make_plan", "apply_setup"]);
-
-/** Operations that take more than one call, or none. */
-type Multi = (p: Record<string, unknown>, call: (c: Call) => Promise<{ status: number; body: any }>) => Promise<unknown>;
-
-/** The guide's last section: every operation with its fields as the code reads them (a field it can do without has "?"). */
-export const FIELDS_SECTION = ["## Operations and their fields (exactly these; no other name or field is taken)", "",
-  ...Object.entries(FIELDS).map(([op, f]) => `- ${op} { ${f.fields.map((k) => (f.need?.includes(k) ? k : `${k}?`)).join(", ")} }`)].join("\n");
-
-const MULTI: Record<string, Multi> = {
-  guide: async () => ({ guide: `${guide.trimEnd()}\n\n${FIELDS_SECTION}\n` }),
-};
+const TIMED = new Set(["tell", "plan"]);
 
 /** The operation names, for the manifest test: every declared operation has a handler. */
-export const OPERATION_NAMES = [...Object.keys(ROUTES), ...Object.keys(MULTI)];
+export const OPERATION_NAMES = Object.keys(ROUTES);
 
 export function agentOps(hono: () => Hono<any>): Record<string, OpHandler> {
   const caller = (agentId: string | null) => async (c: Call) => {
@@ -205,6 +163,5 @@ export function agentOps(hono: () => Hono<any>): Record<string, OpHandler> {
       return res.body;
     };
   }
-  for (const [name, run] of Object.entries(MULTI)) ops[name] = (payload, ctx) => run(payload ?? {}, caller(ctx.agentId)) as Promise<unknown>;
   return ops;
 }

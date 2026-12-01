@@ -2,16 +2,14 @@
 // it is eaten at). A dish's video (a link the agent found or the family saved: YouTube, an Instagram reel, any
 // page; never a file) and how it went (good, okay, didn't work, and what went well or didn't, the latest with a short
 // history) belong to the dish, so every one of its rows carries them and they show wherever it is planned again. The agent
-// writes them with set_dish_video and rate_dishes, and reads one dish with get_dish.
+// writes a video with set_dish_video; how a dish went comes from what the family tells the planner (rateDishes).
 import type { Hono } from "hono";
 import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 import { library, slot_days, slot_dishes } from "./db/schema";
-import { DISH_RATINGS, RATINGS_KEPT, type DishRating } from "./db/constants";
-import { todayStr } from "./dates";
+import { RATINGS_KEPT, type DishRating } from "./db/constants";
 import { dishKey, type LastTime } from "./dishText";
 import { youtubeThumb } from "./messages";
-import { flag } from "./meals";
-import { isObject, name, refuse, words, writeRoutes, type Db, type Emit } from "./family";
+import { name, refuse, words, writeRoutes, type Db, type Emit } from "./family";
 
 type LibraryRow = typeof library.$inferSelect;
 /** A dish's row as the book reads it. */
@@ -42,7 +40,7 @@ function addLibrary(tx: Db, dish: string, meal: string, by: string, changes: Cha
 export type BookRow = Pick<LibraryDish, "name" | "video_url" | "video_title" | "video_thumbnail" | "rating" | "rating_note" | "rated_on" | "rated_by" | "ratings">;
 export type DishVideo = { url: string; title: string | null; thumbnail: string | null };
 export type DishRatingEntry = { rating: DishRating; note: string | null; date: string; by: string | null };
-/** One dish as get_dish answers it. */
+/** One dish as the book answers it. */
 export type BookView = { name: string; video: DishVideo | null; rating: DishRating | null; note: string | null; rated_on: string | null;
   said_by: string | null; history: DishRatingEntry[] };
 type Change = Parameters<Emit>;
@@ -53,14 +51,6 @@ export const linkOf = (v: unknown, what: string): string => {
   return /^https?:\/\/[^\s]+$/i.test(s) ? s : refuse(`${what} must be a link starting with https://`);
 };
 
-/** A rating however it is written ("didn't work", "OK", "bad"), as one of DISH_RATINGS. */
-const RATING_WORDS: Record<string, DishRating> = { good: "good", great: "good", loved: "good", loved_it: "good", nice: "good",
-  okay: "okay", ok: "okay", fine: "okay", average: "okay", so_so: "okay",
-  didnt_work: "didnt_work", did_not_work: "didnt_work", bad: "didnt_work", not_good: "didnt_work", didnt_like: "didnt_work" };
-export const ratingOf = (v: unknown, what = "rating"): DishRating => {
-  const word = typeof v === "string" ? v.trim().toLowerCase().replace(/['’]/g, "").replace(/[\s-]+/g, "_") : "";
-  return RATING_WORDS[word] ?? refuse(`${what} must be one of: ${DISH_RATINGS.join(", ")} (good, okay, or didn't work)`);
-};
 
 /** A dish's rows merged into one: the video of a row that has one, the newest rating of any. */
 function merged(rows: LibraryDish[]): BookRow | null {
@@ -140,23 +130,14 @@ function dishName(db: Db, b: Record<string, unknown>, what = ""): string {
   return name(b.dish, `${what}dish (the dish's name, as planned)`);
 }
 
-export function mountDishBookRoutes(hono: Hono<any>, db: Db, emit: Emit, opts: { now?: () => Date } = {}) {
+export function mountDishBookRoutes(hono: Hono<any>, db: Db, emit: Emit) {
   const write = writeRoutes(hono);
-  const today = () => todayStr((opts.now ?? (() => new Date()))());
   const commit = <T>(run: (tx: Db, changes: Change[]) => T): T => {
     const changes: Change[] = [];
     const out = db.transaction((tx) => run(tx as unknown as Db, changes));
     for (const c of changes) emit(...c);
     return out;
   };
-
-  // get_dish { dish }: what the app knows of one dish (its video, how it went), by its name; a dish it knows nothing of
-  // answers empty.
-  hono.get("/api/dish-book", (c) => {
-    const dish = (c.req.query("dish") ?? "").trim();
-    if (!dish) return c.json({ ok: false, reason: "dish is required: the dish's name, as planned" }, 400);
-    return c.json({ dish: bookView(bookFor(db, dish), dish) });
-  });
 
   // set_dish_video { dish | dish_id, url, title?, thumbnail?, remove? }: the dish's one video, a link only.
   write("/api/dish-book/video", (b, by) => {
@@ -172,52 +153,28 @@ export function mountDishBookRoutes(hono: Hono<any>, db: Db, emit: Emit, opts: {
     const row = commit((tx, ch) => setVideo(tx, dish, { url, title, thumbnail }, by, ch));
     return { body: { dish: bookView(row, dish) } };
   });
+}
 
-  // rate_dishes { date?, ratings: [{ dish | dish_id, rating, note?, said_by?, again? }] }: how each dish went on a day (today
-  // unless given), all in one call. `again: false`: the dish is marked not wanted again; the planner reads it with the dish notes.
-  write("/api/dish-book/ratings", (b, by) => {
-    const shape = "ratings must be a list of { dish, rating: good | okay | didnt_work, note?, said_by?, again?: false to never plan it again }";
-    if (!Array.isArray(b.ratings) || !b.ratings.length) refuse(shape);
-    const date = b.date == null ? today() : typeof b.date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(b.date) ? b.date : refuse("date must be a date as YYYY-MM-DD");
-    if (date > today()) refuse(`date ${date} is after today: rate a dish once it is eaten`);
-    const sent = (b.ratings as unknown[]).map((r, n) => {
-      if (!isObject(r)) return refuse(shape);
-      const dish = dishName(db, r, `ratings[${n}]: `);
-      if (r.again !== undefined && typeof r.again !== "boolean") refuse(`${dish}: again must be true or false`);
-      return { dish, never: r.again === false, entry: { rating: ratingOf(r.rating, `${dish}: rating`), note: r.note === undefined ? null : words(r.note, `${dish}: note`),
-        date, by: r.said_by == null ? null : words(r.said_by, `${dish}: said_by`) } };
-    });
-    const rows = commit((tx, ch) => {
-      const rows = sent.map((s) => rateDish(tx, s.dish, s.entry, by, ch));
-      for (const s of sent.filter((x) => x.never)) updateLibraryByName(tx, s.dish, { disliked: 1 }, by, ch);
-      return rows;
-    });
-    return { body: { dishes: rows.map((r) => bookView(r, r.name)) } };
-  });
-
-  // record_feedback { date, slot?, dish, made, liked?, again?, who?, quote? }: the answer to the reminder's question about a new
-  // dish planned the day before. Kept in the dish book (a rating; again false marks it not wanted), and the question is closed.
-  write("/api/slot-days/feedback", (b, by) => {
-    const date = typeof b.date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(b.date) ? b.date : refuse("date must be a date as YYYY-MM-DD");
-    const dish = name(b.dish, "dish");
-    const made = flag(b.made, "made");
-    const liked = b.liked == null ? null : flag(b.liked, "liked");
-    const again = b.again == null ? null : flag(b.again, "again");
-    if (made && liked === null) refuse("liked is needed when made is true: did they like it?", "NEEDS_ANSWER");
-    const placed = db.select({ id: slot_dishes.id, dish: slot_dishes.dish }).from(slot_dishes).innerJoin(slot_days, eq(slot_dishes.slot_day_id, slot_days.id))
-      .where(and(eq(slot_days.date, date), sql`lower(trim(${slot_dishes.dish})) = ${dishKey(dish)}`)).get();
-    if (!placed) return { status: 404, body: { reason: `${dish} was not on the plan on ${date}` } };
-    const who = typeof b.who === "string" && b.who.trim() ? b.who.trim() : null;
-    const note = typeof b.quote === "string" && b.quote.trim() ? b.quote.trim() : null;
-    commit((tx, ch) => {
-      tx.update(slot_dishes).set({ feedback_asked: FEEDBACK_ANSWERED }).where(eq(slot_dishes.id, placed.id)).run();
-      ch.push(["slot_dishes", placed.id, "update", by]);
-      if (!made) return;
-      rateDish(tx, placed.dish, { rating: liked ? "good" : "didnt_work", note, date, by: who }, by, ch);
-      if (again === false || liked === false) updateLibraryByName(tx, placed.dish, { disliked: 1 }, by, ch);
-    });
-    return { body: { ok: true, dish: placed.dish } };
-  });
+/** How dishes went, as the family said it (the read's ratings, from tell): kept in the book on the day given (today unless
+ *  said), "again: false" marking a dish not wanted; a dish planned that day has its next-day question closed. A dish the book
+ *  cannot name is left out (logged). */
+export function rateDishes(db: Db, emit: Emit, ratings: { dish: string; date: string | null; rating: DishRating | null; note: string | null; again: boolean | null }[],
+  today: string, by: string, log: (line: string) => void): void {
+  const changes: Change[] = [];
+  for (const r of ratings) {
+    const date = r.date && r.date <= today ? r.date : today;
+    try {
+      db.transaction((t) => {
+        const tx = t as unknown as Db;
+        const placed = tx.select({ id: slot_dishes.id }).from(slot_dishes).innerJoin(slot_days, eq(slot_dishes.slot_day_id, slot_days.id))
+          .where(and(eq(slot_days.date, date), sql`lower(trim(${slot_dishes.dish})) = ${dishKey(r.dish)}`)).get();
+        if (placed) { tx.update(slot_dishes).set({ feedback_asked: FEEDBACK_ANSWERED }).where(eq(slot_dishes.id, placed.id)).run(); changes.push(["slot_dishes", placed.id, "update", by]); }
+        if (r.rating) rateDish(tx, r.dish, { rating: r.rating, note: r.note, date, by: null }, by, changes);
+        if (r.again === false || r.rating === "didnt_work") updateLibraryByName(tx, r.dish, { disliked: 1 }, by, changes);
+      });
+    } catch (e) { log(`rating of ${r.dish} not kept: ${e instanceof Error ? e.message : String(e)}`); }
+  }
+  for (const c of changes) emit(...c);
 }
 
 /** The next-day question about a new dish: 1 asked, 2 answered. */

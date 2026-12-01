@@ -5,7 +5,7 @@ import type { BunSQLiteDatabase } from "drizzle-orm/bun-sqlite";
 import { asc, eq } from "drizzle-orm";
 import { _settings } from "@flock/app-kit";
 import { house } from "./db/schema";
-import { appOf, NEW_DISHES_CHOICES, SETTINGS, SHOP_APPS, type GroceryApp } from "./db/constants";
+import { appOf, SETTINGS, SHOP_APPS, type GroceryApp } from "./db/constants";
 import { WEEKDAYS, type Weekday } from "./dates";
 import type { HouseholdStore } from "./core/householdStore";
 import type { Household } from "./core/types";
@@ -187,14 +187,6 @@ export function mountFamilyRoutes(hono: Hono<any>, db: Db, emit: Emit, opts: { h
   };
 
   hono.get("/api/family", (c) => c.json({ ...familyView(opts.households.load().household), house: houseView(getHouse(db)), shopping: shoppingApps(db) }));
-
-  // set_setting { new_dishes_per_week }: through the kit's settings route, with its check and change log.
-  write("/api/planner-settings", async (b, _by, c) => {
-    const v = b.new_dishes_per_week;
-    if (!(NEW_DISHES_CHOICES as readonly unknown[]).includes(v)) refuse(`new_dishes_per_week must be one of: ${NEW_DISHES_CHOICES.join(", ")} (none, 1 to 2, 3 to 4, surprise me)`);
-    await patchSettings({ new_dishes_per_week: v }, c);
-    return { body: { ok: true, new_dishes_per_week: setting(db, "new_dishes_per_week") } };
-  });
 
   // set_shopping_apps { main, fallback, connected }: the main app and the one tried when something is not on it are saved as
   // the app's settings; the house keeps the apps the family has signed in to, exactly as given. The main app or the fallback

@@ -10,6 +10,8 @@ export type DatedPresence = { from: string; to: string; meals?: string[]; words?
 
 /** When a node is at the table: usually home or a visitor, plus stays and times away with dates. */
 export type Presence = { usuallyHome: boolean; stays?: DatedPresence[]; away?: DatedPresence[] };
+/** A presence as the read writes it: `drop` takes a stay or time away (by its from and to) out, for a correction. */
+export type PresenceChange = Partial<Presence> & { drop?: { from: string; to: string }[] };
 
 /** Something a node needs at the table, in a few plain words a cook would read ("low oil, high protein", "no nuts in the school
  *  box"), with a light scope the model wrote: meals ([] for all), days in words ("Thursdays", "school days"; empty for every day),
@@ -35,12 +37,12 @@ export type SlotOff = { weekdays?: string[]; dates?: string[]; how: "eat_out" | 
 /** A slot: a meal of the family's day in their own name (Breakfast, Evening snack, Sunday brunch, a festival dinner), with the
  *  days it happens as the model wrote them: `weekdays` ("Mon".."Sun"; none: every day), or only `dates`; never on `except`
  *  dates; `off`: the days it is eaten out, ordered in or skipped. A time and what they generally eat there, in their words. */
-export type RoutineMeal = { name: string; usual?: string | null; time?: string | null; weekdays?: string[]; dates?: string[]; except?: string[]; off?: SlotOff[] };
+export type RoutineMeal = { id?: string; name: string; usual?: string | null; time?: string | null; weekdays?: string[]; dates?: string[]; except?: string[]; off?: SlotOff[] };
 /** Who (a node id) eats a meal where: "home", "packed" or "out", on the weekdays listed ("Mon".."Sun"; [] for every day). */
-export type WhereRule = { who: string; meal: string; weekdays: string[]; where: "home" | "packed" | "out" };
+export type WhereRule = { id?: string; who: string; meal: string; weekdays: string[]; where: "home" | "packed" | "out" };
 /** A cook's visit: who, which days, when, which meals, and how much time, in the family's words; `paid` for a paid cook (not
  *  someone of the family). */
-export type CookVisit = { cook: string; days: string; at?: string | null; meals: string[]; time?: string | null; paid?: boolean };
+export type CookVisit = { id?: string; cook: string; days: string; at?: string | null; meals: string[]; time?: string | null; paid?: boolean };
 
 /** The household's routine. `words`: anything else about how they eat (eating out, ordering in), in their words. */
 export type Routine = { meals: RoutineMeal[]; where: WhereRule[]; cooks: CookVisit[]; words: string[] };

@@ -68,10 +68,10 @@ describe("the first real run's setup", () => {
       { id: "evani", kind: "person", name: "Evani", about: ["eats what we eat, a bit extra ghee on her chapati"], said: [said("evani too after school"), said("evani too after school")] },
     ] },
     routine: {
-      meals: [{ name: "Breakfast", usual: "eggs usually, sometimes poha" }, { name: "Lunch", usual: "just roti and one sabzi, no dal" }, { name: "Dinner", usual: "roti, dal, sabzi" }],
-      where: [{ who: "household", meal: "Lunch", weekdays: [], where: "home" }],
-      cooks: [{ cook: "the cook", paid: true, days: "every day", at: "06:00", meals: ["Breakfast", "Lunch"] }, { cook: "the cook", paid: true, days: "every day", at: "17:00", meals: ["Dinner"], time: "5 to 6:30" }],
-      words: ["when the cook is off, Yogesh or Kritika cook something simple or order in from Swiggy"],
+      slots: { upsert: [{ name: "Breakfast", usual: "eggs usually, sometimes poha" }, { name: "Lunch", usual: "just roti and one sabzi, no dal" }, { name: "Dinner", usual: "roti, dal, sabzi" }] },
+      where: { upsert: [{ who: "household", meal: "Lunch", weekdays: [], where: "home" }] },
+      cooks: { upsert: [{ cook: "the cook", paid: true, days: "every day", at: "06:00", meals: ["Breakfast", "Lunch"] }, { cook: "the cook", paid: true, days: "every day", at: "17:00", meals: ["Dinner"], time: "5 to 6:30" }] },
+      words: { add: ["when the cook is off, Yogesh or Kritika cook something simple or order in from Swiggy"] },
     },
     touches: [], answered: ["cook", "lunchWhere", "familyBreakfast", "familyLunch", "familyDinner", "special"], saved: ["Cook comes morning around 6 and evening 5 to 6:30"],
   };
@@ -79,18 +79,18 @@ describe("the first real run's setup", () => {
   it("the routine has the three meals with their words, the cook's two visits and lunch at home; each quote kept once", async () => {
     const model = fakeModel({ read: [READ] });
     const k = await boot({ model, now: NOW });
-    await k.op("update", { chat: lines, butler: "Butler" });
+    await k.op("tell", { lines: lines, butler: "Butler" });
     const h = k.planner.week.households.load().household;
-    expect(h.routine.meals).toEqual(READ.routine.meals);
+    expect(h.routine.meals.map(({ id: _id, ...m }) => m)).toEqual(READ.routine.slots.upsert);
     expect(h.routine.cooks.map((c) => [c.at, c.meals])).toEqual([["06:00", ["Breakfast", "Lunch"]], ["17:00", ["Dinner"]]]);
-    expect(h.routine.where).toEqual([{ who: "household", meal: "Lunch", weekdays: [], where: "home" }]);
+    expect(h.routine.where.map(({ id: _id, ...w }) => w)).toEqual([{ who: "household", meal: "Lunch", weekdays: [], where: "home" }]);
     const evani = h.tree.find((n) => n.id === "evani")!;
     expect(evani.said.map((s) => s.quote)).toEqual(["evani too after school"]);
     // The same words sent back again with the next read are not kept twice.
     const k2 = fakeModel({ read: [READ, { ...READ, routine: undefined, touches: [], answered: [], saved: [] }] });
     const b = await boot({ model: k2, now: NOW });
-    await b.op("update", { chat: lines.slice(0, 5), butler: "Butler" });
-    await b.op("update", { chat: lines.slice(5), butler: "Butler" });
+    await b.op("tell", { lines: lines.slice(0, 5), butler: "Butler" });
+    await b.op("tell", { lines: lines.slice(5), butler: "Butler" });
     const again = b.planner.week.households.load().household;
     expect(again.tree.find((n) => n.id === "household")!.said.map((s) => s.quote)).toEqual(["mostly roti sabzi yaar, north indian stuff", "we're vegetarian but we all eat eggs"]);
     expect(again.routine.meals).toHaveLength(3);
@@ -99,9 +99,9 @@ describe("the first real run's setup", () => {
   it("the read's schema spells out the routine's fields, so a model can fill them", async () => {
     const model = fakeModel({ read: [READ] });
     const k = await boot({ model, now: NOW });
-    await k.op("update", { chat: lines.slice(0, 2), butler: "Butler" });
+    await k.op("tell", { lines: lines.slice(0, 2), butler: "Butler" });
     const schema = JSON.stringify(model.calls[0].schema);
-    for (const f of ["usual", "where", "paid", "at", "time"]) expect(schema).toContain(`"${f}"`);
-    expect(model.calls[0].system).toContain("return routine with each list it changes");
+    for (const f of ["usual", "where", "paid", "at", "time", "upsert", "remove"]) expect(schema).toContain(`"${f}"`);
+    expect(model.calls[0].system).toContain("every list is changed item by item, never replaced");
   });
 });

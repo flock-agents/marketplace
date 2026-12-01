@@ -31,11 +31,11 @@ export type Reminder = { which: Which; date: string /* the meals' date: today (a
   asks: { item: string; days_ago: number }[]; delivery_gap: { app: string; rupees: number } | null;
   ordered: { order_id: string; app: GroceryApp; message: string }[]; empty: boolean;
   /** Afternoon only: yesterday's untried dishes asked about (spec §5.7), each placement once, at most FEEDBACK_MAX (an older
-   *  one carried over says its `day`); the answer is record_feedback
+   *  one carried over says its `day`); the answer goes to tell
    *  { date, slot, dish, made, liked?, again? }. `from`: a planner suggestion, or a dish from a reel or link the family sent. */
   feedback: { date: string; slot: string; dish: string; from: "suggestion" | "reel"; /** a day before yesterday: its weekday */ day?: string }[];
   /** Evening only: tomorrow's brand-new dishes, asked "OK to make it, or swap?" (owner, 25 Nov); a swap or a no goes to
-   *  feedback { words }, an OK needs no call. `meal`: the slot as the text says it; `like`: always null now. */
+   *  tell, an OK needs no call. `meal`: the slot as the text says it; `like`: always null now. */
   new_dishes: { date: string; slot: string; dish: string; meal: string; like: string | null }[];
   text: string /* WhatsApp: numbered */; app_text: string; block: object | null /* flock-ui JSON */;
   carts: { order_id: string; app: GroceryApp; status: "open" | "ordering"; lines: LineRow[]; sync: boolean }[] };
@@ -95,7 +95,7 @@ const notWanted = (tx: Db): Set<string> => new Set(tx.select({ key: library.key 
 /** The next-day question (spec §5.7): each dish on yesterday's plan placed as new to the family, each placement once, one dish
  *  once, at most FEEDBACK_MAX a reminder, the most recent first; the others are asked by a later day's reminder while at most
  *  FEEDBACK_CARRY_DAYS days older. Worked out day by day from the oldest, so the same reminder built again answers the same; a
- *  placement is marked asked as its reminder is built, and record_feedback marks it answered. */
+ *  placement is marked asked as its reminder is built, and the family's answer through tell marks it answered. */
 export function feedbackAsks(tx: Db, yesterday: string, by: string, changes: Change[]): Reminder["feedback"] {
   const from = addDays(yesterday, -14);
   const gone = notWanted(tx);

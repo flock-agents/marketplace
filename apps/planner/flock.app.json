@@ -48,7 +48,6 @@
     "slot_dishes",
     "dish_ingredients",
     "library",
-    "regulars",
     "items",
     "item_events",
     "orders",
@@ -156,7 +155,7 @@
   "setupOptions": {
     "menuOrder": 10,
     "scope": "family",
-    "about": "Learn how this family eats and shops. Never brands, pack sizes or what's at home, or whether to add a regular. Nothing is ordered now. Each reply is read only into its facts; at the end the Meal Planner saves the whole setup itself from the household facts and the replies word for word (apply_setup), and only what it asks is asked of the family.",
+    "about": "Learn how this family eats and shops. Never brands, pack sizes or what's at home, or whether to add a regular. Nothing is ordered now. Each reply is read only into its facts; each reply goes to the Meal Planner's tell, which saves what it means, and only what it asks is asked of the family.",
     "uses": [
       "household.people",
       "household.children",
@@ -172,7 +171,6 @@
       "amazon"
     ]
   },
-  "setupApply": "apply_setup",
   "setup": [
     {
       "id": "whoCooks",
@@ -431,7 +429,7 @@
     {
       "id": "special",
       "fixed": true,
-      "ask": "Anything special, like something someone doesn't eat, an allergy or a fasting day?",
+      "ask": "Anything special, like something someone doesn't eat, an allergy, a fast, a health need, or anyone who eats differently?",
       "reask": "Is anything different for someone at home, like an allergy or a fasting day?",
       "fills": [
         "special:text"
@@ -507,12 +505,12 @@
     },
     {
       "id": "final",
-      "action": "make_plan",
+      "action": "plan",
       "args": {},
       "background": true,
       "result": true,
       "fixedSay": "Give me a few minutes, I'm putting your week together.",
-      "help": "Once any order import is back. The planning session: make_plan for the coming week (week_start: its Monday), from what the app holds (apply_setup saved the setup) and the assumptions made in setup; it messages nobody and answers with the message and the intro its closing call gives, word for word. Nothing is ordered now."
+      "help": "Once any order import is back. The planning session: plan for the days still to plan, from what the app holds; it messages nobody and answers with the message, word for word. Nothing is ordered now."
     }
   ],
   "setupJoiner": [
@@ -625,6 +623,11 @@
       "name": "Setting up meals",
       "description": "How to set up Meal Planner with a family in chat: pass their words to update, ask only the gaps it returns, send the first 3-day plan from tomorrow, then take feedback.",
       "setup": true
+    },
+    {
+      "id": "planner",
+      "name": "Meal Planner",
+      "description": "How to work with the Meal Planner: every food or plan message goes to tell; status during setup; plan for some days or a week; the carts, orders, pantry and recipes."
     }
   ],
   "agentInterface": {
@@ -641,18 +644,8 @@
     ],
     "operations": [
       {
-        "name": "guide",
-        "description": "The full guide for working with this app: read it before the first conversation, or when you are not sure which operation fits. {}",
-        "use": "Only when no operation's own description says how to do something.",
-        "input": {
-          "type": "object",
-          "properties": {},
-          "additionalProperties": false
-        }
-      },
-      {
         "name": "status",
-        "description": "Where the setup is, as this turn's instruction. { person?: who you are talking to }. Answers { done, focus, act_now? }: focus says what is known (for you, never to read back), the next questions and how to ask them, and when to plan; follow it. act_now: true, do it now without waiting for a message. done: true, the setup is finished. No model call.",
+        "description": "Where the setup is, as this turn's instruction, for you only (never say it back). { person?: who you are talking to }. Answers { done, focus, act_now? }: focus says the next questions and when to plan; act_now: true, do it now; done: true, setup is finished. No model call.",
         "use": "Every setup turn, before asking the next setup question.",
         "input": {
           "type": "object",
@@ -666,78 +659,15 @@
         }
       },
       {
-        "name": "set_answered",
-        "description": "Setup questions answered with nothing to save, or skipped for now. { ids: [the question ids from status], skipped?: true when they want to leave it for now (it never holds the first plan up and is asked once more after it; skipped again then, it is done), remove?: true takes them back }. A question is done when what it asks is saved or it is answered here. Answers { ok, answered, skipped, status: { done, focus, act_now? } as status gives it }.",
-        "use": "A setup question was answered with nothing to save (\"we all eat the same\", \"no allergies\"), or the person wants to skip it.",
+        "name": "tell",
+        "description": "Everything the family says about food or the plan, word for word: setup answers, a diet, a visit, a fast, a swap, \"too much work\", how a dish went, the answer to a reminder's question, how many new dishes a week, \"skip that question\". { lines: [{ id?, text, who? }] (several messages in a row in one call; your own question before them too, who: your name), butler?: your name }. The app's own agent reads them together, saves what they mean and re-plans only the meals they touch; lines already read change nothing. Answers { applied: the lines it read, saved (for you, never read back), confirm: a question to ask first, changed, message?, send_to?, done, focus, act_now?, not_read_yet?, say? }: send its message first, word for word, then do what its focus says.",
+        "use": "Any message from the family about food, the family's meals or the plan.",
         "input": {
           "type": "object",
           "properties": {
-            "ids": {
+            "lines": {
               "type": "array",
-              "items": {
-                "type": "string"
-              },
               "minItems": 1,
-              "description": "The question ids, as status gives them"
-            },
-            "skipped": {
-              "type": "boolean",
-              "description": "true: skipped for now, not answered"
-            },
-            "remove": {
-              "type": "boolean",
-              "description": "true: take them back"
-            }
-          },
-          "required": [
-            "ids"
-          ],
-          "additionalProperties": false
-        }
-      },
-      {
-        "name": "update",
-        "description": "Pass on what the family said about food: the Meal Planner reads it into the family's household (people and groups, their food and rules, in their own words), saves it, and when meals are planned changes the ones it touches and checks the whole plan again. { updates?: [{ topic?, who?, words: their words, source?: chat | memory | household }], chat?: [{ id, who, text }]: the setup chat (or the recent chat) since the last update, with message ids, butler?: your name as it labels your lines }. Chat ids already read are skipped. Answers { saved: [plain lines of what it understood, for you: never read back], gaps: [{ id, ask }] (ask these), confirm: [a question to ask first], changed: [what changed], meals?, message?, send_to?, not_read_yet?: true with say: what to do this turn (nothing is lost) }. A message is sent first, word for word, then go on; no gaps left during setup: call status and do what its focus says. Never structure the words yourself.",
-        "use": "Every time food comes up: a setup answer, a voice note, a new diet, a dislike, a visit, a fast, a school tiffin rule. Facts you know from memory or the household go here too, with their source.",
-        "input": {
-          "type": "object",
-          "properties": {
-            "updates": {
-              "type": "array",
-              "items": {
-                "type": "object",
-                "properties": {
-                  "topic": {
-                    "type": "string",
-                    "description": "What it is about, in a word or two (\"breakfast\", \"visit\")"
-                  },
-                  "who": {
-                    "type": "string",
-                    "description": "Who it is about, by name or label"
-                  },
-                  "words": {
-                    "type": "string",
-                    "description": "What the family said, in their own words"
-                  },
-                  "source": {
-                    "type": "string",
-                    "enum": [
-                      "chat",
-                      "memory",
-                      "household"
-                    ],
-                    "description": "chat: said in this chat; memory or household: what you know from elsewhere (kept unconfirmed)"
-                  }
-                },
-                "required": [
-                  "words"
-                ],
-                "additionalProperties": false
-              },
-              "description": "What the family said, one item per fact"
-            },
-            "chat": {
-              "type": "array",
               "items": {
                 "type": "object",
                 "properties": {
@@ -745,36 +675,37 @@
                     "type": "string",
                     "description": "The message id"
                   },
-                  "who": {
-                    "type": "string",
-                    "description": "Who wrote it: your name or the person's"
-                  },
                   "text": {
                     "type": "string",
                     "description": "The message, word for word"
+                  },
+                  "who": {
+                    "type": "string",
+                    "description": "Who wrote it"
                   }
                 },
                 "required": [
-                  "id",
-                  "who",
                   "text"
                 ],
                 "additionalProperties": false
               },
-              "description": "The chat lines since the last update, with their message ids"
+              "description": "Their messages, in order"
             },
             "butler": {
               "type": "string",
-              "description": "Your name as it labels your own lines in chat"
+              "description": "Your name as it labels your lines"
             }
           },
+          "required": [
+            "lines"
+          ],
           "additionalProperties": false
         }
       },
       {
         "name": "plan",
-        "description": "The setup's plan, 3 days from tomorrow unless given, saved. { from?: YYYY-MM-DD (tomorrow when left out), days?: 1 to 14 (3 when left out) }. Answers { ok, from, to, message, send_to, instructions } (send its message word for word, only to the people in send_to), or { ok: false, say } (send say).",
-        "use": "status's focus says to plan: the first plan, or the next days of the setup's week.",
+        "description": "Plan meals and save them, in one call: { from?: YYYY-MM-DD, days?: 1 to 14, week_start?: a week's Monday }. With none, the setup's plan (3 days from tomorrow, as status says); from and days plan some days; week_start a whole week. The app's own agent plans from everything the family said, checks every plate, the cook's time, variety and every need, fixes what fails, and keeps the meals the family set themselves. Answers { ok: true, from, to, message, send_to, instructions } (send message word for word, only to the people in send_to) or { ok: false, say } (send say).",
+        "use": "The status says to plan, or the family asks for some days or a week planned.",
         "input": {
           "type": "object",
           "properties": {
@@ -787,57 +718,12 @@
               "minimum": 1,
               "maximum": 14,
               "description": "How many days"
+            },
+            "week_start": {
+              "type": "string",
+              "description": "A week's Monday, YYYY-MM-DD"
             }
           },
-          "additionalProperties": false
-        }
-      },
-      {
-        "name": "feedback",
-        "description": "What the family said about the plan: a swap, a wish, too much work, how a dish went, a meal they did not make. { words: their words, who?: who said it, chat?: [{ id, who, text }] }. It saves what holds for later as their rules, re-plans the meals it touches and checks the whole plan again. Answers { changed, meals, message?, send_to?, confirm, gaps, not_read_yet?, say? }: send its message first, word for word, then go on; with say, do what it says.",
-        "use": "The family replies to a plan: change this, we didn't make that, the dal was great, someone doesn't like karela.",
-        "input": {
-          "type": "object",
-          "properties": {
-            "words": {
-              "type": "string",
-              "description": "What they said, in their own words"
-            },
-            "who": {
-              "type": "string",
-              "description": "Who said it"
-            },
-            "chat": {
-              "type": "array",
-              "items": {
-                "type": "object",
-                "properties": {
-                  "id": {
-                    "type": "string",
-                    "description": "The message id"
-                  },
-                  "who": {
-                    "type": "string",
-                    "description": "Who wrote it"
-                  },
-                  "text": {
-                    "type": "string",
-                    "description": "The message"
-                  }
-                },
-                "required": [
-                  "id",
-                  "who",
-                  "text"
-                ],
-                "additionalProperties": false
-              },
-              "description": "The chat lines since the last update"
-            }
-          },
-          "required": [
-            "words"
-          ],
           "additionalProperties": false
         }
       },
@@ -870,243 +756,6 @@
           "required": [
             "main",
             "connected"
-          ],
-          "additionalProperties": false
-        }
-      },
-      {
-        "name": "apply_setup",
-        "description": "Read the family's whole setup chat at once, in one call. { household?: the household facts, transcript: the planner's questions and the family's replies, word for word and in order, as lines \"Q: ...\" and \"A: ...\", or the setup chat as lines \"Butler: ...\" and \"<name>: ...\" (never a summary of your own: a transcript without the family's replies is refused), butler?: the Butler's name as it labels its lines }. Lines read before change nothing. Answers { ok, said: what it understood, for you (never read back), changed } or { ok: false, say }.",
-        "use": "Mid-setup and at its end, with the whole setup chat word for word; again with each correction added.",
-        "input": {
-          "type": "object",
-          "properties": {
-            "household": {
-              "type": "object",
-              "description": "The household facts; Flock gives them fresh when left out"
-            },
-            "transcript": {
-              "type": [
-                "string",
-                "array"
-              ],
-              "items": {
-                "type": "string"
-              },
-              "description": "The setup chat word for word: \"Q: ...\" / \"A: ...\" lines, or \"Butler: ...\" / \"<name>: ...\" lines; one text or a list of lines"
-            },
-            "butler": {
-              "type": "string",
-              "description": "The Butler's name as it labels its lines in the setup chat"
-            }
-          },
-          "required": [
-            "transcript"
-          ],
-          "additionalProperties": false
-        }
-      },
-      {
-        "name": "make_plan",
-        "description": "Plan a whole week, or some days, and save it, in one call: { week_start?: the week's Monday as YYYY-MM-DD (a whole week), from?: the first date to plan as YYYY-MM-DD (some days: with days), days?: how many days from from (1 to 14), household?: the household facts (Flock sends them) }. Send week_start, or from and days. The app plans it from everything the family said, checks every plate, the cook's time, variety and every rule, fixes what fails, keeps the meals the family set themselves, and messages nobody. Answers { ok: true, from, to, message, send_to, instructions } (send message word for word as instructions say) or { ok: false, reason, say } (nothing planned: send say word for word). Use it when the family asks for a week planned or planned again.",
-        "use": "Plan some days or a whole week when the family asks.",
-        "input": {
-          "type": "object",
-          "properties": {
-            "week_start": {
-              "type": "string",
-              "description": "The week's Monday, YYYY-MM-DD"
-            },
-            "household": {
-              "type": "object",
-              "description": "The household facts (Flock sends them)"
-            },
-            "from": {
-              "type": "string",
-              "description": "The first date to plan, YYYY-MM-DD (with days)"
-            },
-            "days": {
-              "type": "integer",
-              "minimum": 1,
-              "maximum": 14,
-              "description": "How many days from `from`"
-            }
-          },
-          "additionalProperties": false
-        }
-      },
-      {
-        "name": "set_setting",
-        "description": "How many new dishes a week the plan may suggest. { new_dishes_per_week: 0 (none), 2 (1 to 2), 4 (3 to 4) or 7 (surprise me) }. Answers { ok, new_dishes_per_week }.",
-        "use": "The family said how many new dishes a week they want.",
-        "input": {
-          "type": "object",
-          "properties": {
-            "new_dishes_per_week": {
-              "type": "integer",
-              "enum": [
-                0,
-                2,
-                4,
-                7
-              ],
-              "description": "0 none, 2 (1 to 2), 4 (3 to 4) or 7 (surprise me)"
-            }
-          },
-          "required": [
-            "new_dishes_per_week"
-          ],
-          "additionalProperties": false
-        }
-      },
-      {
-        "name": "record_feedback",
-        "description": "The answer to the reminder's question about a dish on yesterday's plan the family had not had before (\"Did you make it, did you like it, and should I suggest it again?\"). { date: the day it was planned, slot?, dish: as the reminder named it, made: true or false, liked?: needed when made, again?: false when they don't want it again, who?: who said it, quote?: their words }. Kept with the dish: the next plans read it. One call for each dish asked about; no reply, no call. Answers { ok, dish }.",
-        "use": "The family answered the reminder's question about one planned dish.",
-        "input": {
-          "type": "object",
-          "properties": {
-            "date": {
-              "type": "string",
-              "description": "The day it was planned"
-            },
-            "slot": {
-              "type": "string",
-              "description": "The meal"
-            },
-            "dish": {
-              "type": "string",
-              "description": "As the reminder or plan named it"
-            },
-            "who": {
-              "type": [
-                "string",
-                "null"
-              ],
-              "description": "Who said it"
-            },
-            "made": {
-              "type": "boolean",
-              "description": "After the day: was it made"
-            },
-            "liked": {
-              "type": [
-                "boolean",
-                "null"
-              ],
-              "description": "Needed when made"
-            },
-            "again": {
-              "type": [
-                "boolean",
-                "null"
-              ],
-              "description": "Needed when made and liked"
-            },
-            "quote": {
-              "type": [
-                "string",
-                "null"
-              ],
-              "description": "The family's words"
-            }
-          },
-          "required": [
-            "date",
-            "dish",
-          "made"
-        ],
-          "additionalProperties": false
-        }
-      },
-      {
-        "name": "set_regular",
-        "description": "The older way to state an item's cycle, kept so earlier instructions still work; set_item is the one to use. { item, amount, unit, every: day | week | weekdays, times_per_week?, weekdays?: [\"Mon\", ...], for_whom?, active?, paused_until?: YYYY-MM-DD, remove?: true }. The same as set_item { item, usual_amount, unit, every_days }: amount with unit is what is bought each time; every with times_per_week or weekdays is how often (1 l every day; every: week with times_per_week: 2 is twice a week). It is kept on the item as its cycle and shown on the Pantry page; there is no separate list. paused_until snoozes the item up to and including that date; active: false or remove: true takes the stated cycle away; for_whom is not kept (an item has one cycle for the house). Answers { item }.",
-        "use": "Only for older instructions that name it; use set_item.",
-        "input": {
-          "type": "object",
-          "properties": {
-            "item": {
-              "type": "string",
-              "description": "The family's word for it"
-            },
-            "amount": {
-              "type": [
-                "number",
-                "null"
-              ],
-              "exclusiveMinimum": 0,
-              "description": "Bought each time, in unit"
-            },
-            "unit": {
-              "type": "string",
-              "description": "g, kg, ml, l or pc"
-            },
-            "every": {
-              "type": [
-                "string",
-                "null"
-              ],
-              "enum": [
-                "day",
-                "week",
-                "weekdays",
-                null
-              ],
-              "description": "How often"
-            },
-            "times_per_week": {
-              "type": [
-                "integer",
-                "null"
-              ],
-              "minimum": 1,
-              "maximum": 7
-            },
-            "weekdays": {
-              "type": [
-                "array",
-                "null"
-              ],
-              "items": {
-                "type": "string",
-                "enum": [
-                  "Mon",
-                  "Tue",
-                  "Wed",
-                  "Thu",
-                  "Fri",
-                  "Sat",
-                  "Sun"
-                ]
-              },
-              "description": "Needed when every is weekdays"
-            },
-            "for_whom": {
-              "type": [
-                "string",
-                "null"
-              ],
-              "description": "Not kept"
-            },
-            "active": {
-              "type": "boolean",
-              "description": "false takes the cycle away"
-            },
-            "paused_until": {
-              "type": [
-                "string",
-                "null"
-              ],
-              "description": "Snoozed up to and including this date; null clears"
-            },
-            "remove": {
-              "type": "boolean",
-              "description": "true takes the cycle away"
-            }
-          },
-          "required": [
-            "item"
           ],
           "additionalProperties": false
         }
@@ -1923,114 +1572,19 @@
           },
           "additionalProperties": false
         }
-      },
-      {
-        "name": "rate_dishes",
-        "description": "How dishes went when the family ate them. { date?: the day they were eaten, today when left out, ratings: [{ dish: its name as planned, or dish_id, rating: good | okay | didnt_work, note?: what went well or didn't, in their words (\"too oily\"), said_by?: who said it, again?: false when they never want it planned again }] }. One call for all of a reply. The latest rating and its note show the next time the dish is planned (\"last time: too oily\") on the Week page and in the cook's message; a short history is kept. A dish rated didnt_work is planned rarely, not never; with again: false, never. Answers { dishes: [{ name, video, rating, note, rated_on, said_by, history }], proposed_rule? }. When an answer has proposed_rule (a dish turned down twice), ask its say to the family once, as it is; on a yes, call proposed_rule.op with proposed_rule.body.",
-        "use": "The family said how dishes went (\"the dal was too salty\").",
-        "input": {
-          "type": "object",
-          "properties": {
-            "date": {
-              "type": [
-                "string",
-                "null"
-              ],
-              "description": "The day they were eaten, today when left out"
-            },
-            "ratings": {
-              "type": "array",
-              "items": {
-                "type": "object",
-                "properties": {
-                  "dish": {
-                    "type": "string",
-                    "description": "Its name as planned"
-                  },
-                  "dish_id": {
-                    "type": [
-                      "string",
-                      "number",
-                      "null"
-                    ]
-                  },
-                  "rating": {
-                    "type": "string",
-                    "enum": [
-                      "good",
-                      "okay",
-                      "didnt_work"
-                    ]
-                  },
-                  "note": {
-                    "type": [
-                      "string",
-                      "null"
-                    ],
-                    "description": "What went well or not, in their words"
-                  },
-                  "said_by": {
-                    "type": [
-                      "string",
-                      "null"
-                    ],
-                    "description": "Who said it"
-                  },
-                  "again": {
-                    "type": [
-                      "boolean",
-                      "null"
-                    ],
-                    "description": "false: never plan it again"
-                  }
-                },
-                "required": [
-                  "rating"
-                ],
-                "additionalProperties": false
-              },
-              "minItems": 1
-            }
-          },
-          "required": [
-            "ratings"
-          ],
-          "additionalProperties": false
-        }
-      },
-      {
-        "name": "get_dish",
-        "description": "What the app knows of one dish. { dish: its name as planned }. Answers { dish: { name, video: { url, title, thumbnail } or null, rating, note, rated_on, said_by, history: [{ rating, note, date, by }] } }, empty for a dish it knows nothing of.",
-        "use": "Read one dish's video and how it went last time.",
-        "input": {
-          "type": "object",
-          "properties": {
-            "dish": {
-              "type": "string",
-              "description": "Its name as planned"
-            }
-          },
-          "required": [
-            "dish"
-          ],
-          "additionalProperties": false
-        }
       }
     ],
     "setup": {
       "status": "status",
       "skill": "planner-setup",
-      "read": "apply_setup",
-      "update": "update",
+      "update": "tell",
       "tools": [
         "status",
-        "update",
+        "tell",
         "plan",
-        "feedback",
-        "set_answered",
         "import_order_history"
       ]
     },
-    "instructions": "Meal Planner owns this family's people, meals, the items they buy, their carts and recipes. Read the app before you answer and change it only through its operations, then tell the family what the app now says. A routine wake (the Sunday plan, the 15:00 and 19:00 reminders) names its own steps. What the app writes for the family (a plan's message and intro, a reminder's text, an order's message) is sent word for word. Nothing is ordered until the family replies or taps Order: \"Order my <App> cart\" is that yes. Setting up: follow the planner-setup skill and status; an update or feedback answer's message is sent first, word for word, then go on. Call guide when unsure which operation fits. Save the family's own words; never fill anything from guesses. A shared reel plus \"save this\" is a save_recipe call; for a dish it is also its video (set_dish_video). How a meal went is rate_dishes."
+    "instructions": "Meal Planner has its own agent: it reads what the family says, keeps their household and plans the meals; you relay. Every food or plan message from the family goes to tell, word for word (several in one call); plan plans some days or a week; status says where setup is (follow the planner-setup skill). What the app writes for the family (a plan's message, a reminder's text, an order's message) is sent word for word. Nothing is ordered until the family replies or taps Order: \"Order my <App> cart\" is that yes. A shared reel plus \"save this\" is a save_recipe call; for a dish it is also its video (set_dish_video). The skill planner says the rest."
   }
 }

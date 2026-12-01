@@ -80,20 +80,6 @@ export const ingredients = sqliteTable("dish_ingredients", {
   unit: text("unit"),
 });
 
-/** Retired: everyday items are now each item's own cycle (items.stated_amount, items.stated_days). Rows here are moved to items once (regulars.ts) and never read again; write none. */
-export const regulars = sqliteTable("regulars", {
-  ...kitColumns(),
-  item: text("item").notNull(),
-  amount: real("amount"),
-  unit: text("unit"),
-  every: text("every").notNull(),                              // day | week | weekdays (constants.ts EVERY)
-  times_per_week: integer("times_per_week"),                   // for every = week
-  weekdays: text("weekdays"),                                  // JSON weekday[], for every = weekdays
-  for_whom: text("for_whom"),
-  active: integer("active").default(1),
-  paused_until: text("paused_until"),                          // a date: not needed up to and including it
-});
-
 /** What the family buys, one row per item: its group, the cycle the family stated (if any), what a purchase usually is and when it runs out (the cached estimate, from the whole house's purchases, else from the stated cycle). */
 export const items = sqliteTable("items", {
   ...kitColumns(),

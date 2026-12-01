@@ -11,7 +11,6 @@ import { OLD_TABLES, PRIVATE_TABLES, SETTINGS } from "./db/constants";
 import { agentOps } from "./agentOps";
 import { mountFamilyRoutes } from "./family";
 import { mountMealRoutes } from "./meals";
-import { mountRegularRoutes } from "./regulars";
 import { mountProductRoutes } from "./products";
 import { mountRecipeRoutes } from "./recipes";
 import { mountDishBookRoutes } from "./dishBook";
@@ -53,13 +52,13 @@ export async function boot(opts: { dbFile?: string; dataDir?: string; token?: st
   const dbFile = opts.dbFile && opts.dbFile !== ":memory:" ? relative(dataDir, opts.dbFile) : ":memory:";
   const kit = await mountKit({ hono, env: { appId: "t", dataDir, apiUrl: null, token: opts.token ?? null, agent: null } },
     { schema, settings: SETTINGS, keepTables: OLD_TABLES, privateTables: PRIVATE_TABLES, dbFile, appName: "T" });
-  const planner = mountPlanner(hono, { db: kit.db, emit: kit.emitChange, model, basePath: opts.basePath ?? "/a/t", household: opts.household ?? (async () => null), now, log: () => {} });
+  const planner = mountPlanner(hono, { db: kit.db, emit: kit.emitChange, model, basePath: opts.basePath ?? "/a/t", household: opts.household ?? (async () => null), now,
+    learn: (key, value) => { kit.settings.learn(key, value); }, log: () => {} });
   mountFamilyRoutes(hono, kit.db, kit.emitChange, { households: planner.week.households, appToken: opts.token ?? null });
   mountMealRoutes(hono, kit.db, planner.week);
-  mountRegularRoutes(hono, kit.db, kit.emitChange, { now });
   mountProductRoutes(hono, kit.db, kit.emitChange);
   mountRecipeRoutes(hono, kit.db, kit.emitChange);
-  mountDishBookRoutes(hono, kit.db, kit.emitChange, { now });
+  mountDishBookRoutes(hono, kit.db, kit.emitChange);
   /** A request as the owner. */
   const owner = async (method: string, path: string, body?: unknown) => {
     const r = await hono.request(path, { method, headers: { "Content-Type": "application/json", "X-Flock-User": "tester" }, body: body === undefined ? undefined : JSON.stringify(body) });

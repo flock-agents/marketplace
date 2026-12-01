@@ -10,11 +10,15 @@ import { planLoop, type LoopResult } from "./loop";
 import type { Target } from "./plan";
 import type { PlanStore, StoredMeal } from "./planStore";
 import { slotDays, slotsOf } from "./slots";
-import { readStep, type OpenSetupQuestion, type Touch } from "./read";
+import { SPECIAL_ID } from "../setupQuestions";
+import { readStep, type DishRating, type OpenSetupQuestion, type Touch } from "./read";
 import { daysText, inDayOrder, messageText, rangeTitle } from "./render";
 import { replyStep } from "./reply";
 import { anyFails, failing } from "./score";
 import { mealKey, type PlannedMeal } from "./types";
+
+/** A line's words as lines are compared for repeats. */
+const textKey = (l: ChatLine): string => `t:${l.text.toLowerCase().replace(/\s+/g, " ").trim()}`;
 
 /** What the family is told when a plan could not be made: never that it is planned. */
 export const PLAN_LATER = "Your plan is taking a bit longer. I'll send it shortly.";
@@ -35,13 +39,18 @@ export type CycleDeps = {
   newDishesPerWeek: () => number;
   /** What the family said before about these dishes ("last time: too oily"). */
   dishNotes: () => string[];
+  /** How dishes went, as the family said it: kept in the dish book. */
+  rateDishes: (ratings: DishRating[], today: string, by: string) => void;
+  /** The new-dishes-a-week setting, when the family says it. */
+  setNewDishesPerWeek: (n: number) => void;
   /** The setup questions still open, for the read to close. */
   openQuestions: (s: Stored) => OpenSetupQuestion[];
   log: (line: string) => void;
 };
 
 export type MessageResult = {
-  ok: true; saved: string[]; question: string | null; changed: string[]; meals: { date: string; slot: string }[]; message: string | null; trace: string[];
+  ok: true; saved: string[]; question: string | null; changed: string[]; meals: { date: string; slot: string }[]; message: string | null;
+  /** The family's lines this call read (their ids, else their words). */ applied: string[]; trace: string[];
 } | { ok: false; notRead: true; trace: string[] };
 
 export type RangeResult = { ok: true; from: string; to: string; message: string; trace: string[] } | { ok: false; code: string; say: string; trace: string[] };
@@ -77,12 +86,15 @@ export function cycle(d: CycleDeps) {
   async function message(lines: ChatLine[], opts: { by: string }): Promise<MessageResult> {
     const trace: string[] = [];
     const stored = d.households.load();
-    const fresh = lines.filter((l) => !l.id || !stored.setup.read.includes(l.id));
-    const none = { ok: true as const, saved: [], question: null, changed: [], meals: [], message: null, trace };
+    // A line already read, by its id or its very words, is never read again (a repeated call changes nothing).
+    const seen = new Set(stored.setup.read);
+    const fresh = lines.filter((l, n) => !(l.id && seen.has(l.id)) && !seen.has(textKey(l)) && lines.findIndex((x) => textKey(x) === textKey(l)) === n);
+    const readKeys = [...stored.setup.read, ...fresh.flatMap((l) => [...(l.id ? [l.id] : []), textKey(l)])].slice(-1000);
+    const none = { ok: true as const, saved: [], question: null, changed: [], meals: [], message: null, applied: [], trace };
     if (!fresh.length) return none;
     if (!fresh.some((l) => l.who !== ASSISTANT)) {
       // Only the Butler's own lines: kept as context for the next read, nothing to read.
-      d.households.save({ ...stored, setup: { ...stored.setup, read: [...stored.setup.read, ...fresh.flatMap((l) => (l.id ? [l.id] : []))].slice(-1000),
+      d.households.save({ ...stored, setup: { ...stored.setup, read: readKeys,
         chat: [...stored.setup.chat, ...fresh].slice(-CHAT_KEPT) } }, opts.by);
       return none;
     }
@@ -97,17 +109,24 @@ export function cycle(d: CycleDeps) {
       household: applyChanges(stored.household, r.changes, today),
       setup: {
         ...stored.setup,
-        answered: [...new Set([...stored.setup.answered, ...r.answered, ...(stored.setup.handedOut ?? [])])],
+        // "Anything special?" is closed only by a reply after it was asked, never by a read that thinks
+        // the lines covered it: the first plan never goes before it is asked.
+        answered: [...new Set([...stored.setup.answered, ...r.answered.filter((id) => id !== SPECIAL_ID), ...(stored.setup.handedOut ?? [])])],
         handedOut: [],
+        skipped: [...new Set([...stored.setup.skipped, ...r.skipped.filter((id) => id !== SPECIAL_ID)])],
         questions: [...stored.setup.questions.map((q) => (q.closed ? q : { ...q, closed: now })), ...(r.question ? [{ text: r.question, at: now }] : [])],
-        read: [...stored.setup.read, ...fresh.flatMap((l) => (l.id ? [l.id] : []))].slice(-1000),
+        read: readKeys,
         chat: [...stored.setup.chat, ...fresh].slice(-CHAT_KEPT),
         feedbackAt: ahead.length ? now : stored.setup.feedbackAt ?? null,
       },
     };
     d.households.save(next, opts.by);
+    if (r.ratings.length) d.rateDishes(r.ratings, today, opts.by);
+    if (r.newDishesPerWeek !== null) d.setNewDishesPerWeek(r.newDishesPerWeek);
     d.log(`read: ${JSON.stringify({ saved: r.saved, touches: r.touches, answered: r.answered, question: r.question })}`);
-    const base = { ok: true as const, saved: r.saved, question: r.question, changed: [] as string[], meals: [] as { date: string; slot: string }[], message: null as string | null, trace };
+    d.log(`read changes: ${JSON.stringify(r.changes).slice(0, 6000)}`);
+    const applied = fresh.filter((l) => l.who !== ASSISTANT).map((l) => l.id ?? l.text);
+    const base = { ok: true as const, saved: r.saved, question: r.question, changed: [] as string[], meals: [] as { date: string; slot: string }[], message: null as string | null, applied, trace };
     if (!ahead.length || (!r.touches.length && !changesAnything(r.changes))) return base;
 
     const locked = lockedOf(ahead, today);
@@ -145,6 +164,13 @@ export function cycle(d: CycleDeps) {
     return { ok: true, from, to, message, trace };
   }
 
-  return { message, planRange };
+  // One change at a time for the household: a call that comes while another runs waits for it, then works on its result.
+  let running: Promise<unknown> = Promise.resolve();
+  const inTurn = <A extends unknown[], R>(f: (...a: A) => Promise<R>) => (...a: A): Promise<R> => {
+    const next = running.then(() => f(...a));
+    running = next.catch(() => undefined);
+    return next;
+  };
+  return { message: inTurn(message), planRange: inTurn(planRange) };
 }
 export type Cycle = ReturnType<typeof cycle>;

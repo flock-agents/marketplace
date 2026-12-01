@@ -1,4 +1,4 @@
-// The routes behind the Butler's planning ops: status, set_answered, update, feedback, plan, make_plan and apply_setup. Each is a
+// The routes behind the Butler's three meal ops: status, tell and plan. Each is a
 // thin door onto the cycle (cycle.ts) or the setup status (setup.ts); the answers keep the shapes the Butler's skill reads.
 import type { Hono } from "hono";
 import { _settings } from "@flock/app-kit";
@@ -26,32 +26,6 @@ export type RouteDeps = {
 
 const str = (v: unknown) => (typeof v === "string" ? v.trim() : "");
 
-/** The chat lines sent ({ id, who, text }), the Butler's own named as the assistant. */
-function chatLines(v: unknown, butler: string): ChatLine[] {
-  if (!Array.isArray(v)) return [];
-  return v.filter(isObject).filter((l) => str(l.text)).map((l) => {
-    const who = str(l.who) || "Family";
-    return { ...(str(l.id) ? { id: str(l.id) } : {}), who: butler && who.toLowerCase() === butler.toLowerCase() ? ASSISTANT : who, text: str(l.text) };
-  });
-}
-/** updates: [{ topic?, who?, words, source? }] as lines; one from memory or the household facts says so. */
-function updateLines(v: unknown): ChatLine[] {
-  if (!Array.isArray(v)) return [];
-  return v.filter(isObject).filter((u) => str(u.words)).map((u) => {
-    const from = str(u.source) === "memory" ? " (remembered, not yet confirmed)" : str(u.source) === "household" ? " (household facts)" : "";
-    return { who: str(u.who) || "Family", text: `${str(u.topic) ? `${str(u.topic)}: ` : ""}${str(u.words)}${from}` };
-  });
-}
-/** A transcript "Q: ..." / "A: ..." or "Butler: ..." / "<name>: ..." as chat lines. */
-export function transcriptLines(t: string, butler: string): ChatLine[] {
-  return t.split(/\n+/).map((l) => l.trim()).filter(Boolean).map((l) => {
-    const m = /^([^:]{1,40}):\s*(.*)$/.exec(l);
-    if (!m) return { who: "Family", text: l };
-    const who = m[1].trim();
-    const assistant = who === "Q" || (!!butler && who.toLowerCase() === butler.toLowerCase()) || who.toLowerCase() === "butler";
-    return { who: assistant ? ASSISTANT : who === "A" ? "Family" : who, text: m[2].trim() };
-  });
-}
 
 export function mountCoreRoutes(hono: Hono<any>, d: RouteDeps) {
   const write = writeRoutes(hono);
@@ -80,55 +54,28 @@ export function mountCoreRoutes(hono: Hono<any>, d: RouteDeps) {
     return s;
   };
 
-  /** A message's answer, as the Butler's skill reads it. */
+  /** tell's answer, as the Butler reads it: what was read, the plan's message when meals changed, the question to ask first,
+   *  and the setup's fresh focus. */
   const answer = async (r: MessageResult, setupDone: boolean, household: unknown) => {
-    const s = await status();
-    const gaps = s.step.do === "ask" ? s.gaps.map((g) => ({ id: g.id, ask: g.ask })) : [];
-    if (!r.ok) return { ok: true, not_read_yet: true, say: NOT_READ_SAY, saved: [], gaps, confirm: [], changed: [] };
-    return { ok: true, saved: r.saved, gaps, confirm: setupDone && r.question ? [r.question] : [], changed: r.changed,
-      ...(r.meals.length ? { meals: r.meals } : {}),
-      ...(r.message ? { message: r.message, send_to: sendTo(household, d.households.load().household), instructions: SEND_PLAN } : {}) };
+    const focus = setupFocus(await statusNow());
+    if (!r.ok) return { ok: true, not_read_yet: true, say: NOT_READ_SAY, applied: [], ...focus };
+    return { ok: true, applied: r.applied, saved: r.saved, confirm: setupDone && r.question ? [r.question] : [], changed: r.changed,
+      ...(r.message ? { message: r.message, send_to: sendTo(household, d.households.load().household), instructions: SEND_PLAN } : {}), ...focus };
   };
 
+  // status: where the setup is and what to ask next.
   hono.post("/api/setup/status", async (c) => c.json(setupFocus(await statusNow())));
 
-  write("/api/setup/answered", async (b) => {
-    if (!Array.isArray(b.ids) || !b.ids.length || !b.ids.every((x) => typeof x === "string" && x.trim())) refuse("ids must be a list of the question ids from status");
-    const ids = (b.ids as string[]).map((x) => x.trim());
-    const stored = d.households.load();
-    const without = (xs: string[]) => xs.filter((x) => !ids.includes(x));
-    const setup = b.remove === true
-      ? { ...stored.setup, answered: without(stored.setup.answered), skipped: without(stored.setup.skipped) }
-      : b.skipped === true ? { ...stored.setup, skipped: [...new Set([...stored.setup.skipped, ...ids])] }
-      : { ...stored.setup, answered: [...new Set([...stored.setup.answered, ...ids])] };
-    d.households.save({ ...stored, setup }, "agent");
-    return { body: { ok: true, answered: setup.answered, skipped: setup.skipped, status: setupFocus(await statusNow()) } };
-  });
-
-  const runMessage = async (lines: ChatLine[], by: string) => {
+  // tell { lines: [{ id?, text, who? }] }: everything the family says about food or the plan, several lines read together.
+  write("/api/tell", async (b, by) => {
+    const lines = Array.isArray(b.lines) ? b.lines.filter(isObject).filter((l) => str(l.text)).map((l): ChatLine => ({
+      ...(str(l.id) ? { id: str(l.id) } : {}), who: str(l.who) || "Family", text: str(l.text) })) : [];
+    if (!lines.length) refuse("lines is required: [{ id?, text, who? }], what the family said, word for word");
+    const butler = str(b.butler);
+    const named = lines.map((l) => (butler && l.who.toLowerCase() === butler.toLowerCase() ? { ...l, who: ASSISTANT } : l));
     const household = await d.household().catch(() => null);
     const setupDone = !!d.households.load().setup.doneAt;
-    return answer(await d.cycle.message(lines, { by }), setupDone, household);
-  };
-
-  write("/api/setup/update", async (b, by) => {
-    const butler = str(b.butler);
-    return { body: await runMessage([...chatLines(b.chat, butler), ...updateLines(b.updates)], by) };
-  });
-
-  write("/api/setup/feedback", async (b, by) => {
-    const words = str(b.words) || refuse("words is required: what they said about the plan");
-    const lines = chatLines(b.chat, "");
-    const said = lines.some((l) => l.text === words) ? [] : [{ who: str(b.who) || "Family", text: words }];
-    return { body: await runMessage([...lines, ...said], by) };
-  });
-
-  write("/api/family/setup", async (b, by) => {
-    const t = str(b.transcript) || refuse("transcript is required: the setup's questions and replies, word for word");
-    const lines = transcriptLines(t, str(b.butler));
-    if (!lines.some((l) => l.who !== ASSISTANT)) refuse("the transcript has none of the family's replies");
-    const r = await d.cycle.message(lines, { by });
-    return { body: r.ok ? { ok: true, said: r.saved, changed: r.changed } : { ok: false, reason: "not_read_yet", say: NOT_READ_SAY } };
+    return { body: await answer(await d.cycle.message(named, { by }), setupDone, household) };
   });
 
   const range = async (from: string, days: number) => {
@@ -146,23 +93,19 @@ export function mountCoreRoutes(hono: Hono<any>, d: RouteDeps) {
     return typeof v === "number" && Number.isInteger(v) && v >= 1 && v <= PLAN_DAYS_MAX ? v : refuse(`days must be a whole number from 1 to ${PLAN_DAYS_MAX}`);
   };
 
-  // plan: the setup's plan, FIRST_PLAN_DAYS from tomorrow unless given; days already planned are answered as they are.
-  write("/api/setup/plan", async (b) => {
+  // plan { from?, days? } or { week_start? }: a whole week from its Monday, or some days; with neither, the setup's plan
+  // (FIRST_PLAN_DAYS from tomorrow), whose days already planned are answered as they are.
+  write("/api/plan", async (b) => {
+    if (b.week_start !== undefined) {
+      const w = dateOf(b.week_start, "week_start");
+      if (weekdayOf(w) !== "Mon") refuse("week_start must be a Monday as YYYY-MM-DD");
+      return { body: await range(w, 7) };
+    }
     const from = b.from === undefined ? firstPlanDay(d.now()) : dateOf(b.from, "from");
-    const days = daysOf(b.days, FIRST_PLAN_DAYS);
+    const days = daysOf(b.days, b.from === undefined ? FIRST_PLAN_DAYS : 7);
     const planned = new Set(plannedDates());
     const open = datesFrom(from, days).filter((x) => !planned.has(x));
     if (!open.length) return { body: { ok: true, already_planned: true, from, to: addDays(from, days - 1), message: "" } };
     return { body: await range(open[0], days - datesFrom(from, days).indexOf(open[0])) };
-  });
-
-  // make_plan { from, days }.
-  write("/api/plan", async (b) => ({ body: await range(dateOf(b.from, "from"), daysOf(b.days, 7)) }));
-
-  // make_plan { week_start }: the whole week from its Monday.
-  hono.post("/api/weeks/:week_start/make-plan", async (c) => {
-    const w = c.req.param("week_start");
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(w) || addDays(w, 0) !== w || weekdayOf(w) !== "Mon") return c.json({ ok: false, reason: "week_start must be a Monday as YYYY-MM-DD" }, 400);
-    return c.json(await range(w, 7));
   });
 }

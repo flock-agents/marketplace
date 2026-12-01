@@ -9,7 +9,6 @@ import * as schema from "./db/schema";
 import { OLD_TABLES, PRIVATE_TABLES, SETTINGS } from "./db/constants";
 import { mountFamilyRoutes } from "./family";
 import { mountMealRoutes } from "./meals";
-import { mountRegularRoutes, moveRegulars } from "./regulars";
 import { mountProductRoutes } from "./products";
 import { mountRecipeRoutes } from "./recipes";
 import { mountDishBookRoutes } from "./dishBook";
@@ -30,22 +29,16 @@ if (appDb && existsSync(appDb)) {
   try { const pre = new Database(appDb); migrateBeforeKit(pre); pre.close(); } catch (e) { console.warn("[planner] the older fields were not moved", e); }
 }
 const kit = await mountKit(flock, { schema, settings: SETTINGS, keepTables: OLD_TABLES, privateTables: PRIVATE_TABLES, routines });
-if (kit.status.state === "ok") {
-  // An installed copy's everyday items become item cycles, once.
-  try { moveRegulars(kit.sqlite, kit.db); } catch (e) { console.warn("[planner] the everyday items were not moved to item cycles", e); }
-}
 
 // The planner: the household model, the plan and the one cycle behind every write of meaning (core/app.ts).
 const planner = mountPlanner(flock.hono, { db: kit.db, emit: kit.emitChange, model: (req) => sdkModel(flock.platform)(req), basePath: flock.env.basePath,
-  household: () => householdOf(flock.platform), now: () => new Date() });
+  household: () => householdOf(flock.platform), now: () => new Date(), learn: (key, value) => { kit.settings.learn(key, value); } });
 routineEnv.basePath = flock.env.basePath;
 routineEnv.week = planner.week;
 routineEnv.cycle = planner.cycle;
 
 mountFamilyRoutes(flock.hono, kit.db, kit.emitChange, { households: planner.week.households, appToken: flock.env.token ?? process.env.FLOCK_APP_TOKEN ?? null });
 mountMealRoutes(flock.hono, kit.db, planner.week);
-// set_regular, the older way to state an item's cycle (regulars.ts).
-mountRegularRoutes(flock.hono, kit.db, kit.emitChange);
 mountProductRoutes(flock.hono, kit.db, kit.emitChange);
 mountRecipeRoutes(flock.hono, kit.db, kit.emitChange);
 // Each dish's video and how it went, kept by its name across weeks (dishBook.ts).

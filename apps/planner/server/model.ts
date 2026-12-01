@@ -3,7 +3,7 @@
 // test hands in a fake and the wiring to the SDK is the one line in sdkModel.
 
 /** The task a model call is for: Flock holds each to its own limits (flock.app.json `model.tasks`), so a busy setup never
- *  spends the plan's or the cart's. setup: apply_setup's reads, and update's and feedback's while setup is open; plan: make_plan
+ *  spends the plan's or the cart's. setup: the reads of what the family tells; plan: planning
  *  and its reads; update: update's and feedback's after setup; shopping: carts, products, ingredients for orders; recipes:
  *  recipe and reel reads; other: anything else. */
 export type ModelTask = "setup" | "plan" | "update" | "shopping" | "recipes" | "other";

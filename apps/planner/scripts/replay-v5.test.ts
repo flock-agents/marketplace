@@ -24,7 +24,7 @@ describe("replay-v5", () => {
     const report = await replay("shiva-exp25", { model, rows, now: new Date("2026-12-01T10:00:00"), label: "fake" });
     expect(report).toContain("# shiva-exp25 on fake");
     expect(report).toContain("plan (");
-    expect(report).toContain("feedback (");
+    expect(report).toContain("tell (");
     expect(report).toMatch(/Categories saved as dishes: 2026-12-02 Breakfast: Dal/);
     expect(report).toContain("Internal words in messages: none");
   });

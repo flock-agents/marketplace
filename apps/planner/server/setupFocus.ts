@@ -18,10 +18,8 @@ export const HOW_TO_ASK = [
 
 /** What the Butler does with each reply while asking. */
 export const AFTER_REPLY = [
-  "After each reply: call planner_update { chat } with the setup chat since your last update, and ask what it answers (its confirm first, then its gaps).",
-  "Answered with nothing to save: planner_set_answered { ids }. They want to leave it for now: planner_set_answered { ids, skipped: true }.",
-  "When planner_update or planner_feedback answers with a message, send that message first, word for word, then go on.",
-  "When planner_update answers with no gaps left, call planner_status in this same turn and do what its focus says.",
+  "After each reply: call planner_tell { lines } with their messages since your last call (each { id, text, who }; your own question before them too, who: your name, with butler: your name), word for word. \"Skip that\" or \"nothing to add\" goes there too.",
+  "When planner_tell answers with a message, send that message first, word for word; then do what its focus says (it carries the next step).",
   "Grocery apps they name now are only saved: never start a sign-in during these questions.",
 ].join("\n");
 
@@ -32,7 +30,7 @@ const andList = (xs: string[]) => (xs.length <= 1 ? xs.join("") : `${xs.slice(0,
 export function connectRules(): string {
   return [
     "Offer once, in one short question, to connect them so you can read past orders and fill the cart. Never offer it again. They may ignore the offer: then go on.",
-    "Record the answer first: a yes or a no, planner_set_answered { ids: [\"connectLater\"] }; not now, the same with skipped: true.",
+    "Pass their answer (a yes, a no, or not now) to planner_tell first.",
     "On a yes, connect it at once, here in this chat with the person you are talking to, in this same turn, without asking again. Once one is connected, read its past orders with that app's connector and give them to planner_import_order_history.",
     "Never ask who orders the groceries.",
   ].join("\n");
@@ -49,7 +47,7 @@ const planCall = (input: string) => `planner_plan ${input} (or POST /api/apps/pl
 export const FIRST_PLAN = `Everything the first plan needs is known. This is an action, not a question: call ${planCall("{}")} now, in this turn, without asking first, and ${SEND_PLAN_RULE}. Never say the plan is made or setup is done until it answers with the plan. If it fails, tell them the plan is coming shortly.`;
 
 /** Nothing to do until they reply: never read as done. */
-export const WAIT = "Waiting for their reply: setup is not finished. Never tell them it is done or that the plan is made. When they reply, pass their words to planner_update { chat }, then call planner_status in this same turn and do what its focus says.";
+export const WAIT = "Waiting for their reply: setup is not finished. Never tell them it is done or that the plan is made. When they reply, pass their words to planner_tell { lines } and do what its focus says.";
 
 const knownPart = (known: string[]): string => (known.length
   ? `Known so far (for you only, never read it back): ${known.slice(0, KNOWN_MAX).join("; ")}.`
@@ -70,14 +68,14 @@ function confirmPart(asks: OpenAsk[]): string {
   const list = asks.length === 1 ? `Ask this in one message: ${asks[0].text}` : [`Ask these in one message:`, ...asks.map((a, i) => `${i + 1}. ${a.text}`)].join("\n");
   return [list,
     "Ask them as worded, warmer if you like; nothing else in the message, and nothing said or saved read back. An allergy, a health need or a fast needs their own clear answer: never take it as said.",
-    "Their reply: planner_update { chat }, then planner_status in this same turn and do what its focus says. Any reply closes these, also \"I already told you\". Never ask them again.",
+    "Their reply: planner_tell { lines }, then do what its focus says. Any reply closes these, also \"I already told you\". Never ask them again.",
   ].join("\n");
 }
 
 /** The plan's feedback turn: a plan they may not have seen is sent again first; one seen is asked about. The next days are
  *  planned only once they confirm it (setupRanges.ts). */
 function feedbackPart(pending: PendingPlan | undefined): string {
-  const next = "Send what they say (an OK or what to swap) to planner_feedback { words, who } and send its message as it is; then planner_status in this same turn and do what its focus says.";
+  const next = "Send what they say (an OK or what to swap, in one message or several) to planner_tell { lines } and send its message as it is; then do what its focus says.";
   if (pending && !pending.shown) return `The plan may not have reached them yet. Call ${planCall("{}")} now: it answers that plan again with a short ask; ${SEND_PLAN_RULE}. Plan nothing further until they answer.\n${next}`;
   return `The plan is with them. Ask one short question about it (does it work, what to swap). ${next} Plan nothing further until they answer.`;
 }
@@ -91,7 +89,7 @@ function stepPart(step: Step | undefined, s: SetupStatus): string {
     case "ask_feedback": return [feedbackPart(step.pending), HOW_TO_ASK].join("\n\n");
     case "plan_rest": return `Plan the rest of the week now: ${planCall(`{ from: "${step.from}", days: ${step.days} }`)}, and ${SEND_PLAN_RULE}.`;
     case "grocery_apps": return [
-      "Ask which apps they order groceries on (Zepto, Blinkit, Instamart, BigBasket or Amazon). Naming them only saves them: pass the reply to planner_update { chat }, and start no sign-in from it.",
+      "Ask which apps they order groceries on (Zepto, Blinkit, Instamart, BigBasket or Amazon). Naming them only saves them: pass the reply to planner_tell, save the apps with set_shopping_apps, and start no sign-in from it.",
       `In the turn they name them, once saved, offer to connect them:\n${connectRules()}`, HOW_TO_ASK].join("\n\n");
     case "connect_apps": return [`They order groceries on ${andList(step.apps)}, not connected yet.`, connectRules(), HOW_TO_ASK].join("\n\n");
     case "done": return s.next ?? "";

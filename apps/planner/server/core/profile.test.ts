@@ -20,14 +20,14 @@ const SHIVA_READ = {
     { id: "agastya", kind: "person", name: "Agastya", about: ["6 years old"], presence: { usuallyHome: true }, said: [said("agastya's school is nut free so nothing with nuts in his tiffin, and keep his food less spicy")] },
   ] },
   routine: {
-    meals: [{ name: "Breakfast", usual: "idli, dosa, sometimes poha or upma, sandwich some days; parathas on weekends" },
+    slots: { upsert: [{ name: "Breakfast", usual: "idli, dosa, sometimes poha or upma, sandwich some days; parathas on weekends" },
       { name: "Lunch", usual: "rice, sambar, sabzi, curd; rajma chawal about twice a week; Saturday bisi bele bath" },
-      { name: "Dinner", usual: "chapati with dal or a sabzi: palak dal, bhindi, aloo gobi; chole once a week" }],
-    where: [{ who: "shiva", meal: "Lunch", weekdays: ["Mon", "Tue", "Wed", "Thu", "Fri"], where: "packed" }, { who: "ankita", meal: "Lunch", weekdays: ["Mon", "Tue", "Wed", "Thu", "Fri"], where: "packed" },
-      { who: "agastya", meal: "Lunch", weekdays: ["Mon", "Tue", "Wed", "Thu", "Fri"], where: "packed" }, { who: "appa", meal: "Lunch", weekdays: [], where: "home" }],
-    cooks: [{ cook: "Lakshmi", days: "Mon to Sat", at: "07:30", meals: ["Breakfast", "Lunch"], time: "about an hour in the morning" },
-      { cook: "Lakshmi", days: "Mon to Sat", at: "18:00", meals: ["Dinner"] }, { cook: "Ankita", days: "Sunday", meals: ["Breakfast", "Dinner"], time: "something quick" }],
-    words: ["Sunday lunch: eat out", "Saturday dinner: order in from Swiggy"],
+      { name: "Dinner", usual: "chapati with dal or a sabzi: palak dal, bhindi, aloo gobi; chole once a week" }] },
+    where: { upsert: [{ who: "shiva", meal: "Lunch", weekdays: ["Mon", "Tue", "Wed", "Thu", "Fri"], where: "packed" }, { who: "ankita", meal: "Lunch", weekdays: ["Mon", "Tue", "Wed", "Thu", "Fri"], where: "packed" },
+      { who: "agastya", meal: "Lunch", weekdays: ["Mon", "Tue", "Wed", "Thu", "Fri"], where: "packed" }, { who: "appa", meal: "Lunch", weekdays: [], where: "home" }] },
+    cooks: { upsert: [{ cook: "Lakshmi", days: "Mon to Sat", at: "07:30", meals: ["Breakfast", "Lunch"], time: "about an hour in the morning" },
+      { cook: "Lakshmi", days: "Mon to Sat", at: "18:00", meals: ["Dinner"] }, { cook: "Ankita", days: "Sunday", meals: ["Breakfast", "Dinner"], time: "something quick" }] },
+    words: { add: ["Sunday lunch: eat out", "Saturday dinner: order in from Swiggy"] },
   },
   needs: { upsert: [
     { node: "household", text: "vegetarian, no eggs at home", meals: [], hard: true, said: said("no eggs at home") },
@@ -74,7 +74,7 @@ describe("M1: the profile from a real setup chat", () => {
     const model = fakeModel({ read: [SHIVA_READ] });
     const k = await boot({ model, now: NOW });
     const chat = conversation("shiva-exp25").slice(0, 12).map((l, i) => ({ id: `m${i}`, who: l.who, text: l.text }));
-    const r = await k.op("update", { chat, butler: "Butler" });
+    const r = await k.op("tell", { lines: chat, butler: "Butler" });
     expect(r.ok).toBe(true);
     expect(model.purposes()).toEqual(["read"]);
     // The Butler's lines are the assistant's, the family's are theirs.
@@ -98,15 +98,15 @@ describe("M1: the profile from a real setup chat", () => {
     const model = fakeModel({ read: [SHIVA_READ] });
     const k = await boot({ model, now: NOW });
     const chat = [{ id: "a", who: "Shiva", text: "we're all veg" }];
-    await k.op("update", { chat });
-    await k.op("update", { chat });
+    await k.op("tell", { lines: chat });
+    await k.op("tell", { lines: chat });
     expect(model.purposes()).toEqual(["read"]);
   });
 
   it("only the Butler's own lines: no call", async () => {
     const model = fakeModel({ read: [SHIVA_READ] });
     const k = await boot({ model, now: NOW });
-    await k.op("update", { chat: [{ id: "b1", who: "Butler", text: "What do you eat?" }], butler: "Butler" });
+    await k.op("tell", { lines: [{ id: "b1", who: "Butler", text: "What do you eat?" }], butler: "Butler" });
     expect(model.purposes()).toEqual([]);
   });
 
@@ -114,7 +114,7 @@ describe("M1: the profile from a real setup chat", () => {
     const model = fakeModel({ read: [OWNER_FEEDBACK_READ] });
     const k = await boot({ model, now: NOW });
     const line = familyLines(conversation("owner-exp25")).find((l) => l.text.includes("parents are coming next friday"))!;
-    await k.op("update", { chat: [{ id: "f1", who: "Yogesh", text: line.text }] });
+    await k.op("tell", { lines: [{ id: "f1", who: "Yogesh", text: line.text }] });
     const h = k.planner.week.households.load().household;
     const parents = h.tree.find((n) => n.name === "Parents")!;
     expect(parents.presence).toMatchObject({ usuallyHome: false, stays: [{ from: "2026-12-11", to: "2026-12-20" }] });
@@ -129,9 +129,24 @@ describe("M1: the profile from a real setup chat", () => {
     const model = fakeModel({ read: [{ ...SHIVA_READ, answered: [...SHIVA_READ.answered, "whoCooks", "roles", "childSame", "childMeals"], question: "Which days does Agastya have school?" }] });
     const household = async () => ({ "household.people": [{ name: "Shiva" }, { name: "Agastya", age: 6 }] });
     const k = await boot({ model, now: NOW, household });
-    await k.op("update", { chat: [{ id: "x", who: "Shiva", text: "all the setup answers" }] });
+    await k.op("tell", { lines: [{ id: "x", who: "Shiva", text: "all the setup answers" }] });
     expect(k.planner.week.households.load().household.tree.flatMap((n) => n.needs)).toHaveLength(8);
     const s = await k.op("status", {});
     expect(s.focus).toContain("Which days does Agastya have school?");
+  });
+});
+
+describe("the special question before the first plan", () => {
+  it("a read cannot close 'anything special?': the first plan waits until it is asked and answered", async () => {
+    const all = ["whoCooks", "cook", "cookTime", "otherDays", "roles", "lunchWhere", "childSame", "familyBreakfast", "familyLunch", "familyDinner", "childMeals", "special", "differently"];
+    const model = fakeModel({ read: [{ touches: [], answered: all, saved: [] }] });
+    const household = async () => ({ "household.people": [{ name: "Asha" }, { name: "Ravi" }], "household.help": [{ role: "cook" }] });
+    const k = await boot({ model, now: NOW, household });
+    await k.op("tell", { lines: [{ id: "a", who: "Asha", text: "lunch is rice and dal, dinner roti sabzi" }] });
+    const s = await k.op("status", {});
+    expect(s.act_now).toBeUndefined();
+    expect(s.focus).toContain("a health need, or anyone who eats differently?");
+    await k.op("tell", { lines: [{ id: "b", who: "Asha", text: "no allergies, nothing special" }] });
+    expect((await k.op("status", {})).act_now).toBe(true);
   });
 });

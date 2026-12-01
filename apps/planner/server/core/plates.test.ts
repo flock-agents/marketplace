@@ -70,7 +70,7 @@ describe("plates per person", () => {
     const score = model.calls[1].user;
     for (const line of ["  - yogesh (Yogesh): Phulka, Moong dal | needs:", "  - kritika (Kritika): Phulka, Moong dal | needs:",
       "  - evani (Evani): Missi roti, Moong dal | needs: vegetarian, eggs are fine; a little extra ghee on her chapati"]) expect(score).toContain(line);
-    expect(r.message).toContain("Dinner: Moong dal, Phulka for Yogesh and Kritika, Missi roti for Evani");
+    expect(r.message).toContain("Dinner: Phulka, Missi roti for Evani, Moong dal");
     expect(r.message).not.toMatch(/plate|not for/i);
   });
 

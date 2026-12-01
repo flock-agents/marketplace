@@ -25,6 +25,9 @@ structured; everything about food is the family's own words, on the node it belo
    or only some dates, except dates, `off` days eaten out / ordered in / leftovers / skipped, a time and their usual words);
    who eats where (node, slot, weekdays, home / packed / out); the cooks' visits (with `paid`, time, meals, how much time); and
    other words. The model writes weekday lists and ISO dates; code only looks them up.
+   Every list in the household changes item by item: the read returns { upsert, remove } per list (an item with a saved id or
+   the same key changes only the fields given; anything not mentioned stays; removal only by the family's words). About lines,
+   stays and away are added to, never replaced.
 3. **Weights** (`weights`): plates, effort, variety, needs. Adjusted only by the model.
 4. **Setup** (`setup`): question ids answered or skipped, open questions, chat ids read and recent chat, questions handed out,
    the first plan's range, when feedback came, when setup was done.
@@ -113,18 +116,20 @@ server/core/
   app.ts             puts it together (database, model, clock and household facts handed in)
 ```
 
-## The Butler and UI contract kept
+## The Butler and UI contract
 
-- Ops: `status`, `set_answered`, `update`, `plan`, `feedback`, `make_plan`, `apply_setup` keep their names, inputs and answer
-  shapes (`{ saved, gaps, confirm, changed, meals, message?, send_to, not_read_yet?, say? }`, `{ done, focus, act_now? }`).
-- The setup questions in flock.app.json and their rounds are unchanged; the meals question stays "What do you generally eat
-  for breakfast, lunch and dinner? Recall what you had in the last few days."
-- Removed ops (their meaning now goes through `update` / `feedback`): set_person, set_cook, set_slot, set_slot_day, add_dish,
-  set_rule, record_made. Kept: shopping, cart, items, recipes, dish videos and ratings, reminders, set_shopping_apps,
-  set_setting, record_feedback.
-- `GET /api/weeks/:monday` keeps the WeekView / MealView / DishView shape (plate lines in `notes`). `POST /api/slot-days`
-  keeps the Week page's own edits (dishes typed by the family, ordered in): stored as the family's, never re-planned.
-- `GET /api/family` answers only names, slot names, the house row and the shopping apps (no Family page).
+The planner has its own agent (the cycle); the Butler only relays. Three meal tools:
+- `status`: where the setup is and what to ask next (`{ done, focus, act_now? }`, for the Butler only).
+- `tell { lines: [{ id?, text, who? }], butler? }`: every food or plan message from the family, word for word, several lines
+  in one call: setup answers, needs, visits, swaps, how a dish went, the reminder's questions, new dishes a week, "skip that".
+  Lines already read (by id or words) change nothing; one change at a time per household (an in-process lock). Answers
+  `{ applied, saved, confirm, changed, message?, send_to?, done, focus, act_now?, not_read_yet?, say? }`.
+- `plan { from?, days?, week_start? }`: the setup's first plan with no input, some days, or a week.
+
+Recipes: `save_recipe`, `set_dish_video`. Shopping operations are unchanged. The app's skill (`skills/planner`) says how to use
+them; the setup skill (`skills/planner-setup`) the setup. The Week page reads `GET /api/weeks/:monday` (WeekView / MealView /
+DishView, a dish's `for_people` from the same view the message uses) and writes its own edits with `POST /api/slot-days`.
+`GET /api/family` answers only names, slot names, the house row and the shopping apps (no Family page).
 
 ## Old modules: disabled, kept as reference
 
@@ -167,6 +172,8 @@ code checks; the table below says which came from where.
 - `core/feedback.test.ts` (M3): feedback writes the rule, re-plans the touched meal, fixes an untouched meal that now breaks it;
   the parents' meat plate replaced; edits locked; a failed read loses nothing.
 - `core/edits.test.ts`: applying the read's changes.
+- `scripts/replay-read.ts`: the extraction replay: both families' real setup and feedback lines through the read step only, the
+  saved household checked against every fact they said (also `--check-db` on an eval home).
 - `scripts/replay-v5.ts`: the real conversations (core/fixtures) on a real model, with a report (calls, categories saved as
   dishes, internal words in messages, the household and the plan). `scripts/replay-v5.test.ts` runs it on a fake model.
 - `core/plates.test.ts`: one plate per person; a weekday lunch for two adults with missi roti fails both and is revised; a

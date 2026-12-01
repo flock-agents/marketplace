@@ -1,6 +1,6 @@
 // The setup status the Butler reads every setup turn ({ done, focus, act_now? }, worded by setupFocus.ts). The questions and their
 // rounds are the manifest's (setupQuestions.ts). A question is closed when the read said it is answered, or it was answered or
-// skipped with set_answered; "anything special?" and the planner's own questions are closed by any reply after they were handed
+// skipped (the read says which); "anything special?" and the planner's own questions are closed by any reply after they were handed
 // out. No model call; nothing here reads meaning.
 import { addDays, todayStr } from "../dates";
 import { andList } from "../messages";

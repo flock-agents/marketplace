@@ -2,7 +2,7 @@
 // handed in (database, model, clock, household facts), so a test builds the same app with fakes.
 import type { Hono } from "hono";
 import { todayStr } from "../dates";
-import { dishNotes } from "../dishBook";
+import { dishNotes, rateDishes } from "../dishBook";
 import { setting, type Db, type Emit } from "../family";
 import type { WeekDeps } from "../meals";
 import { weekLink } from "../messages";
@@ -15,6 +15,7 @@ import { mountCoreRoutes } from "./routes";
 import { openSetupQuestions } from "./setup";
 
 export type PlannerDeps = { db: Db; emit: Emit; model: ModelCall; basePath: string; household: () => Promise<unknown>; now: () => Date;
+  /** Keep a setting the family said in chat (the kit's settings.learn). */ learn: (key: string, value: unknown) => void;
   log?: (line: string) => void };
 export type Planner = { week: WeekDeps; cycle: Cycle };
 
@@ -26,6 +27,8 @@ export function mountPlanner(hono: Hono<any>, d: PlannerDeps): Planner {
     households, plans, ask: askWith(d.model), today: () => todayStr(d.now()), link: (w) => weekLink(d.basePath, w),
     newDishesPerWeek: () => Number(setting(d.db, "new_dishes_per_week")) || 0, dishNotes: () => dishNotes(d.db),
     openQuestions: openSetupQuestions, log,
+    rateDishes: (ratings, today, by) => rateDishes(d.db, d.emit, ratings, today, by, log),
+    setNewDishesPerWeek: (n) => d.learn("new_dishes_per_week", n),
   });
   mountCoreRoutes(hono, { db: d.db, cycle: run, households, plans, household: d.household, now: d.now });
   return { week: { plans, households }, cycle: run };

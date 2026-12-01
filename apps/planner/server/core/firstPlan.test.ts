@@ -87,7 +87,8 @@ describe("M2: the first plan", () => {
     expect(r.message).toContain("Wednesday to Friday is planned.");
     expect(r.message).toContain("*Wednesday*");
     expect(r.message).toContain("Dinner: Phulka, Toor dal tadka, Bhindi sabzi. two phulkas, no rice for Appa");
-    expect(r.message).toContain("Agastya's box: Curd rice");
+    expect(r.message).toContain("Lunch: Steamed rice, Drumstick sambar, Beans poriyal, Curd, Curd rice for Agastya");
+    expect(r.message).not.toMatch(/box|tiffin|pack/i);
     expect(r.message).toContain(REPLY.message);
     expect(r.message).toContain("[Week page](/a/t/?flock_scope=app#/week?week=2026-11-30)");
     for (const internal of ["category", "failed because", "score", "need", "travels", "no-eggs"]) expect(r.message.toLowerCase()).not.toContain(internal);
