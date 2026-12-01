@@ -8,6 +8,7 @@ import { listCooks, listProfiles } from "./profiles";
 import { openAsks } from "./updateState";
 import { quoted, templateIn } from "./read";
 import { readSystem } from "./readPrompt";
+import { CHECK_PURPOSES } from "./factChecks";
 import type { ModelRequest, ModelResult } from "./model";
 
 const NOW = () => new Date(2026, 10, 27, 10, 0);
@@ -50,7 +51,8 @@ describe("the one read", () => {
       ["m2", "Kritika", "Lakshmi comes at 8 Monday to Saturday. Breakfast is mostly poha, lunch rice, dal and a sabzi, dinner phulka and sabzi."]) });
     expect(r.ok).toBe(true);
     expect(r.not_read_yet).toBeUndefined();
-    expect(f.calls.map((c) => c.purpose)).toEqual(["update: read the new lines"]);
+    // One read; the cook's visits checked once more against their words (factChecks.ts), unanswered here: saved as read.
+    expect(f.calls.map((c) => c.purpose)).toEqual(["update: read the new lines", CHECK_PURPOSES.stays]);
     const slots = listSlots(k.kit.db);
     expect(slots.map((s) => s.name)).toEqual(["Breakfast", "Lunch", "Dinner"]);
     expect(slots.find((s) => s.name === "Lunch")!.templates![0].parts.map((p: any) => p.kind)).toEqual(["Rice", "Dal", "Sabzi"]);

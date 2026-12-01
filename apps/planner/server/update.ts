@@ -35,6 +35,7 @@ import { noticedMatters } from "./repair";
 import { FLEX_MIN, PERSON_MIN } from "./score/profile";
 import { applyHousehold, categoryName, dayWordsIn, personIn, quoted, quotedItems, recentOf, savedState, seedHome, storeAsks } from "./read";
 import { READ_SCHEMA, readSystem } from "./readPrompt";
+import { checkFacts } from "./factChecks";
 import { done, firstPlanFrom, handOutPlate, readSnapshot, setupStatus, FIRST_PLAN_DAYS, mergeWho, type Missing } from "./setupStatus";
 import { savePlan } from "./route/savePoint";
 import { keyOf, scopeOf } from "./route/scope";
@@ -548,10 +549,13 @@ async function updateOnce(deps: UpdateDeps, b: Record<string, unknown>, by: stri
       ...(after ? { planned: listSlotDays(db, { from: today, to: addDays(today, 13) }).filter((d) => d.dishes.length || d.skip).map((d) => ({ date: d.date, day: weekdayLong(d.date!), meal: d.slot,
         ...(d.skip ? { skip: d.skip } : mealForRead(d)) })) } : {}) }) }, deps.readMs ?? READ_MS);
   if (!r.ok) return notRead(`read: ${r.code}`);
-  const j: Record<string, unknown> = isObject(r.json) ? r.json : {};
+  const asRead: Record<string, unknown> = isObject(r.json) ? r.json : {};
   // The read's answer as it came, one line per read (the planner log and data/read-log.jsonl): what a run is diagnosed from.
-  log(`read: ${JSON.stringify(j)}`);
-  dataLog("read-log", { lines: newLines, answer: j });
+  log(`read: ${JSON.stringify(asRead)}`);
+  dataLog("read-log", { lines: newLines, answer: asRead });
+  // Its big-effect facts checked once more against the family's words before they are saved (factChecks.ts).
+  const j = await checkFacts(asRead, { ask: (req) => readJson(deps.model, req, deps.readMs ?? READ_MS), lines: newLines, task,
+    savedWords: (who) => getProfile(db, who)?.words ?? null });
 
   // After setup: a line held for its question waits (none of its changes are applied); a waiting change a new line answers is
   // released (yes, permanent, temporary: its lines may be quoted now), or let go (no). A question is answered only by a new

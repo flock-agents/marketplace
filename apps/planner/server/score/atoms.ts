@@ -143,7 +143,56 @@ export function judgedOf(v: MealView, week: MealView[], c: AtomContext, cache: A
     if (it.kind === "noticed") noticed = m;
     for (const f of ATOM_FACTORS[it.kind]) { if (who) (person[who] ??= {})[f] = m; else meal[f] = m; }
   }
+  // The week question's word on this plate (askWeek): it does not read like the family's own words for the meal.
+  const off = cache.get(weekKey(v));
+  if (off) noticed = { value: off.score, reason: `judged: ${off.why}` };
   return { meal, person, missed, ...(Object.keys(rules).length ? { rules } : {}), ...(noticed ? { noticed } : {}) };
+}
+
+/** The week question (exp.8): does the planned week read like the family's own words for each meal (odd pairings, sameness,
+ *  too many meals not cooked)? Fed by their words of each meal (the plates' and the meals' quotes), never by the saved plates;
+ *  asked as its own section of the scores' first call. A meal it names is noticed (score 0, its why): the repair's finding. */
+export const WEEK_PURPOSE = "meal plan: whole week in their words";
+const WEEK_SYSTEM = [
+  "You read one planned week of a household's meals against the family's own words for each meal.",
+  "Does each planned meal read like what the family said they eat at that meal? Look at the week as a whole: odd pairings on a plate, the same thing again and again, too many meals not cooked at home.",
+  "Judge only by the family's own words given (their_words) and the week given; never assume more about the family.",
+  "Answer {off:[{id, why: a few plain words}]} with only the meals that do not read like their words (none: an empty list).",
+].join("\n");
+const WEEK_SCHEMA = { type: "object", required: ["off"], properties: { off: { type: "array", items: { type: "object", required: ["id", "why"],
+  properties: { id: { type: "string" }, why: { type: "string" } } } } } };
+/** A meal not cooked at home that week (eaten out, ordered in, leftovers). */
+export type NotCooked = { date: string; meal: string; skip: string };
+const sharedOf = (v: MealView) => v.dishes.filter((d) => !d.forPeople.length).map((d) => d.name);
+/** The week answer's key: the meal and its plate (a plate chosen again is a new question). */
+const weekKey = (v: MealView) => `@week:${v.date}|${v.slot.toLowerCase()}:${JSON.stringify(sharedOf(v))}`;
+
+/** The week question's request; null when the family said no words of any of its meals. */
+export function weekRequest(views: MealView[], c: AtomContext, notCooked: NotCooked[] = []): ModelRequest | null {
+  const words = Object.fromEntries(uniq(views.map((v) => v.slot)).map((m) => [m, c.wordsOf(m)]).filter(([, w]) => w.length));
+  if (!views.length || !Object.keys(words).length) return null;
+  return { tier: "fast", task: "plan", purpose: WEEK_PURPOSE, system: WEEK_SYSTEM, schema: WEEK_SCHEMA, maxTokens: 2000,
+    user: JSON.stringify({ their_words: words, week: views.map((v, i) => ({ id: String(i), date: v.date, day: v.weekday, meal: v.slot, dishes: sharedOf(v) })),
+      ...(notCooked.length ? { not_cooked: notCooked } : {}) }) };
+}
+
+/** The meals the week answer names, by their week key (an id it never gave is no answer). */
+export function readWeek(views: MealView[], r: ModelResult): Map<string, Atom> {
+  const out = new Map<string, Atom>();
+  const rows = r.ok && r.json && typeof r.json === "object" && Array.isArray((r.json as { off?: unknown }).off) ? (r.json as { off: unknown[] }).off : [];
+  for (const x of rows) {
+    const { id, why } = (x ?? {}) as { id?: unknown; why?: unknown };
+    const v = views[Number(id)];
+    if (typeof id === "string" && v) out.set(weekKey(v), { score: 0, why: typeof why === "string" ? why.slice(0, 200) : "" });
+  }
+  return out;
+}
+
+/** The week question queued on a joint call (sent with it); its answers kept with the scores'. */
+export async function askWeek(joint: Joint, views: MealView[], c: AtomContext, cache: AtomCache, notCooked: NotCooked[] = []): Promise<void> {
+  const req = weekRequest(views, c, notCooked);
+  if (!req) return;
+  for (const [k, a] of readWeek(views, await joint.ask(req))) cache.set(k, a);
 }
 
 /** An answer's shape and range checked: a number 0 to 10 for an item asked; anything else is no answer. */
