@@ -1,5 +1,9 @@
 # Changelog
 
+## 3.5.1
+
+- To-dos are published as prepared: the agent already decided each step, its due day and why, so Flock shows them on Home at once and no Personal Assistant sorts them again.
+
 ## 3.5.0
 
 - A class named without its time is not added yet: the setup asks once for the missing times, so each class gets its hour-before reminder.
