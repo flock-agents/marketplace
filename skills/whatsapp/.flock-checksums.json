@@ -1,7 +1,7 @@
 {
   "version": 1,
   "generatedAt": "2026-12-01T08:02:04.000Z",
-  "sourceVersion": "2.2.0",
+  "sourceVersion": "2.2.1",
   "sourceTag": "whatsapp-v2.2.0-rc1",
   "files": {
     "CHANGELOG.md": "d50a37efd74fe232b7c7bdac78f206af69cf2cfc418f47588f8096f548e1ccfe",
@@ -16,7 +16,7 @@
     "server/_socket.ts": "14785e99bd04c9d2f43755559df3f6fe5b1aff90b9cb750b1890ab87a1d67770",
     "server/server.ts": "76a72fe255f98dc085dc785cb39cf0fb7e7f5d9622295f1f0db827709ed37fdf",
     "server/_whatsapp.ts": "3714c9bdea3b27af4e36e850a1ddb1139fc6515dc0cdfad97748849a92e42736",
-    "flock.skill.json": "554af871f2d5b6d18e8aee5f5582ecf6bbbf83e89e1d132d08c63c907879c88e",
+    "flock.skill.json": "b249ffae0aebd70c841cd5bca4b94d256412c43dd863a200fdec8623e116d433",
     "instructions.md": "53e819e0559567c181966b2b1f552c831636da9625622f1932540bab0c170173"
   }
 }
