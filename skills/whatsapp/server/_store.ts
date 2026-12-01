@@ -148,7 +148,14 @@ export class Store {
   /** The community a chat sits in: its parent's entry, for a group or the community's own announcements chat. */
   private communityChatOf(c: StoredChat): StoredChat | null {
     if (c.community) return c;
-    return c.parent ? this.data.chats[c.parent] ?? null : null;
+    if (!c.parent) return null;
+    const own = this.data.chats[c.parent];
+    if (own?.name) return own;
+    // WhatsApp often never sends the Community's own entry, only its groups and its announcements chat, which carries
+    // the Community's name (live 2026-12-01: "Bloom Harlur Regular Classes"): that chat stands in for it, under the
+    // Community's id, so its groups are still found.
+    const announce = c.announce ? c : Object.values(this.data.chats).find((x) => x.parent === c.parent && x.announce);
+    return announce ? { ...announce, jid: c.parent } : own ?? null;
   }
 
   /** The groups inside a community (not its announcements chat). */

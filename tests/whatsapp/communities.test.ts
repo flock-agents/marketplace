@@ -58,3 +58,24 @@ describe("search finds a group by its words and its Community's", () => {
     expect(s.search("School", 10).chats.map((c) => c.name)).toEqual(["School Parents"]);
   });
 });
+
+// Live 2026-12-01: WhatsApp never sent the Community's own entry, only its announcements chat and its groups (each with
+// the Community's id as parent): the store found no Community and the groups were never shared with it.
+describe("a Community whose own entry never came", () => {
+  it("its announcements chat stands in for it: list-chats shows it with its groups, each group with its name", () => {
+    const s = new Store(mkdtempSync(join(tmpdir(), "wa-communities-")));
+    s.applyGroups({
+      [ANNOUNCE]: { id: ANNOUNCE, subject: "Bloom Harlur Regular Classes", isCommunityAnnounce: true, linkedParent: COMMUNITY },
+      [KEYBOARD]: { id: KEYBOARD, subject: "Haralur,Keyboard,Sat-Sun,4-5pm,B1", linkedParent: COMMUNITY },
+      [ART]: { id: ART, subject: "Haralur,A&C,Thurs-Fri,4-5pm,B3", linkedParent: COMMUNITY },
+    });
+    for (const [jid, at] of [[ANNOUNCE, 5], [KEYBOARD, 4], [ART, 3]] as const) {
+      s.addMessages([{ key: { remoteJid: jid, id: `m${at}`, participant: "919811111111@s.whatsapp.net" }, messageTimestamp: at, message: { conversation: `hello ${at}` }, pushName: "Teacher" }]);
+    }
+    expect(s.groupsOfCommunity("Bloom Harlur Regular Classes").sort()).toEqual(["Haralur,A&C,Thurs-Fri,4-5pm,B3", "Haralur,Keyboard,Sat-Sun,4-5pm,B1"]);
+    expect(s.communityOf("Haralur,Keyboard,Sat-Sun,4-5pm,B1")).toBe("Bloom Harlur Regular Classes");
+    const rows = s.listChats(10);
+    expect(rows.find((r) => r.name === "Bloom Harlur Regular Classes")).toMatchObject({ kind: "community" });
+    expect(rows.find((r) => r.name === "Haralur,Keyboard,Sat-Sun,4-5pm,B1")).toMatchObject({ community: "Bloom Harlur Regular Classes" });
+  });
+});
