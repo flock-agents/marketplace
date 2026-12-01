@@ -4,19 +4,26 @@
 // one kind a request, the fast tier), and kept by its exact inputs: the same question is never asked twice in a process. Code
 // checks each answer's shape and range and hands the factor it answers to the meal score (mealScore.ts), which combines the
 // factors with the household's weights; a question with no answer is measured by the old formula (logged as a fallback).
+// Two questions carry what code noticed (owner, exp.6: findings, judge/findings.ts): each eater's hard rules against their plate
+// (the critical gate's word: gates.ts), and the meal's other findings (a dish at another meal that day, one dish twice on a plate,
+// a dish no one is down to eat): whether they matter, the repair's word (repair.ts passes).
+import { FINDINGS_NOTE, findingTexts, forNobodyFinding, sameDayFinding, twiceFinding } from "../judge/findings";
 import type { FactorId } from "./factors";
 import type { MealView, Measure } from "./types";
 import type { ModelRequest, ModelResult } from "../model";
 
 /** The kinds of question, each one prompt. */
-export const ATOM_KINDS = ["needs", "liked", "full_plate", "repeat", "ingredient", "usual", "work"] as const;
+export const ATOM_KINDS = ["needs", "liked", "full_plate", "rules", "repeat", "ingredient", "usual", "work", "noticed"] as const;
 export type AtomKind = (typeof ATOM_KINDS)[number];
-/** The factors an answer stands for: a person's (needs, liked, full_plate) or the meal's. */
+/** The factors an answer stands for: a person's (needs, liked, full_plate) or the meal's. The rule question stands for the
+ *  critical gate, and the noticed question for the meal's findings, no factor. */
 export const ATOM_FACTORS: Record<AtomKind, FactorId[]> = {
-  needs: ["goals", "shoulds"], liked: ["likes", "dislikes"], full_plate: ["plate_full"],
-  repeat: ["dish_repeat", "meal_repeat", "category_repeat"], ingredient: ["ingredient_repeat"], usual: ["frequency_fit", "regulars"], work: ["prep_fit", "dishes_to_make"],
+  needs: ["goals", "shoulds"], liked: ["likes", "dislikes"], full_plate: ["plate_full"], rules: [],
+  repeat: ["dish_repeat", "meal_repeat", "category_repeat"], ingredient: ["ingredient_repeat"], usual: ["frequency_fit", "regulars"], work: ["prep_fit", "dishes_to_make"], noticed: [],
 };
-const PERSON_KINDS: AtomKind[] = ["needs", "liked", "full_plate"];
+const PERSON_KINDS: AtomKind[] = ["needs", "liked", "full_plate", "rules"];
+/** The kinds whose items carry findings: their prompt says what findings are. */
+const WITH_FINDINGS: AtomKind[] = ["rules", "noticed"];
 /** How many questions of one kind go in one request. */
 export const ATOMS_PER_CALL = 15;
 /** Requests in flight at once: Flock's gateway takes 6 streams at once for the whole install, and the plan reads how dishes
@@ -27,6 +34,12 @@ export const ATOM_CONCURRENCY = 4;
  *  the latest answer is also kept (the saved plan re-scored reads the answer its plan was made with, whatever views beside it). */
 export type AtomItem = { kind: AtomKind; key: string; at: string; input: Record<string, unknown> };
 export type Atom = { score: number; why: string };
+/** A decision question (DECIDING) still unanswered after it was asked once more: its score unknown (owner, exp.6: no code reading
+ *  stands in for it; an unknown score never fails a gate nor sends a meal to repair). */
+export const UNKNOWN: Atom = { score: Number.NaN, why: "unknown: the model did not answer" };
+export const isUnknown = (a: Atom): boolean => Number.isNaN(a.score);
+/** The questions whose answer decides (the critical gate, whether what code noticed matters): asked once more when unanswered. */
+export const DECIDING: readonly AtomKind[] = ["rules", "noticed"];
 /** The answers kept, by question key (its kind and exact inputs). */
 export type AtomCache = Map<string, Atom>;
 const caches = new WeakMap<object, AtomCache>();
@@ -41,6 +54,8 @@ const QUESTION: Record<AtomKind, string> = {
   ingredient: "Is the main food of this plate repeated at the other meals given (that day and the day before)? 10: not repeated; 0: the same main food again.",
   usual: "Do the family's usual dishes come at a sensible frequency, against their own words of how often and the week's counts given? 10: as they said; 0: far from it (too often or missing).",
   work: "Is this plate a sensible amount of work for whoever cooks it in the time given (the cook's visit and the other meals made with it)? 10: easy to fit; 0: cannot be done.",
+  rules: "Does this plate keep this person's hard food rules (an allergy, a food they avoid, a diet, a fast), as the family said them? 10: kept; 0: a dish on it goes against one of them for this person.",
+  noticed: "Do the things code noticed about this meal matter for this family, judged by their own words and the plates given? 10: nothing that matters, the meal is right as it is; 0: the meal is not right as it is.",
 };
 export const ATOM_SCHEMA = { type: "object", required: ["items"], properties: { items: { type: "array", items: { type: "object", required: ["id", "score"],
   properties: { id: { type: "string" }, score: { type: "number" }, why: { type: "string" } } } } } };
@@ -48,6 +63,7 @@ export const atomSystem = (kind: AtomKind): string => [
   "You score one narrow question about a household's planned meals, for each item given.",
   QUESTION[kind],
   "Judge each item only from what it gives (the family's own words where given); never assume more about the family.",
+  ...(WITH_FINDINGS.includes(kind) ? [FINDINGS_NOTE] : []),
   "Answer {items:[{id, score: 0 to 10, why: a few plain words}]} with every id once.",
 ].join("\n");
 
@@ -72,6 +88,7 @@ export function atomItems(v: MealView, week: MealView[], c: AtomContext): { item
     if (e.likes.length || e.dislikes.length) out.push({ item: item("liked", { meal, likes: e.likes, dislikes: e.dislikes, plate }, `${here}|${e.name}`), who: e.name });
     const others = c.otherPlates?.(meal) ?? {};
     out.push({ item: item("full_plate", { meal, their_plates: c.plates(meal), ...(Object.keys(others).length ? { their_other_meals: others } : {}), plate }, `${here}|${e.name}`), who: e.name });
+    if (e.hardRules?.length) out.push({ item: item("rules", { meal, their_rules: e.hardRules, plate, findings: e.ruleFindings ?? [] }, `${here}|${e.name}`), who: e.name });
   }
   const shared = plateOf(v.dishes.filter((d) => !d.forPeople.length));
   // The meals around this one: the 6 days back, every other meal of its day, and the planned days after it (the range).
@@ -87,23 +104,41 @@ export function atomItems(v: MealView, week: MealView[], c: AtomContext): { item
   const usual = v.dishes.map((d) => ({ dish: d.name, said: c.howOften(d.name), this_week: week.filter((x) => x.date <= v.date && x.dishes.some((y) => y.key === d.key)).length })).filter((x) => !!x.said);
   const words = c.wordsOf(meal);
   if (usual.length || words.length) out.push({ item: item("usual", { meal, plate: shared, their_words: words, dishes: usual }, here), who: null });
+  const noticed = noticedOf(v, week);
+  if (noticed.length) out.push({ item: item("noticed", { meal, plate: shared, plates: Object.fromEntries(v.eaters.map((e) => [e.name, plateOf(e.plate)])), their_words: words, findings: noticed }, here), who: null });
   const visit = c.visitOf(v);
   if (visit) out.push({ item: item("work", { meal, plate: plateOf(v.dishes), cook: visit, minutes: v.window.minutes, cooking_minutes: v.window.groupPrep }, here), who: null });
   return out;
 }
 
+/** What code notices about a meal beside its rules (judge/findings.ts): a dish or main food at another meal that day, one dish
+ *  twice on someone's plate, a dish no one at the meal is down to eat. Neutral sentences. */
+export function noticedOf(v: MealView, week: MealView[]): string[] {
+  const same = (x: MealView) => x !== v && x.date === v.date;
+  const at = (d: MealView["dishes"][number]) => week.find((x) => same(x) && x.dishes.some((y) => y.key === d.key || (!!d.id && y.id === d.id)))?.slot ?? null;
+  const repeats = new Set((v.dishRepeats ?? []).filter((r) => r.days === 0).map((r) => r.name));
+  const fs = [...[...repeats].map((n) => { const d = v.dishes.find((x) => x.name === n); return sameDayFinding(n, d ? at(d) : null); }), ...(v.foodToday ?? []).map((f) => sameDayFinding(f, null)),
+    ...v.eaters.flatMap((e) => e.plate.flatMap((a, i) => e.plate.slice(i + 1).filter((b) => !!a.id && a.id === b.id).map((b) => twiceFinding(e.name, a.name, b.name)))),
+    ...v.dishes.filter((d) => !d.forPeople.length && v.eaters.length > 0 && v.eaters.every((e) => d.notFor.includes(e.name))).map((d) => forNobodyFinding(d.name))];
+  return findingTexts(fs);
+}
+
 /** The judged measures of a meal from the kept answers: the meal's factors, and each eater's. */
 export function judgedOf(v: MealView, week: MealView[], c: AtomContext, cache: AtomCache): NonNullable<MealView["judged"]> {
   const meal: Partial<Record<FactorId, Measure>> = {}, person: Record<string, Partial<Record<FactorId, Measure>>> = {};
-  let missed = 0;
+  const rules: Record<string, Measure | "unknown"> = {};
+  let missed = 0, noticed: Measure | "unknown" = null;
   for (const { item: it, who } of atomItems(v, week, c)) {
     // The latest answer for this meal, person and plate: the loop, the plan saved and its re-score read the same one.
     const a = cache.get(it.at) ?? cache.get(it.key);
     if (!a) { missed++; continue; }
+    if (isUnknown(a)) { if (it.kind === "rules" && who) rules[who] = "unknown"; if (it.kind === "noticed") noticed = "unknown"; continue; }
     const m: Measure = { value: a.score, reason: `judged: ${a.why}` };
+    if (it.kind === "rules" && who) rules[who] = m;
+    if (it.kind === "noticed") noticed = m;
     for (const f of ATOM_FACTORS[it.kind]) { if (who) (person[who] ??= {})[f] = m; else meal[f] = m; }
   }
-  return { meal, person, missed };
+  return { meal, person, missed, ...(Object.keys(rules).length ? { rules } : {}), ...(noticed ? { noticed } : {}) };
 }
 
 /** An answer's shape and range checked: a number 0 to 10 for an item asked; anything else is no answer. */

@@ -35,7 +35,6 @@ import { isLinkedPart, prepOf, type MealTemplate } from "./kinds";
 import { canonTag, checkSlot, forbidden, notFor, readFor, ruleBreaks, ruleUnknowns, slotFacts, type Week } from "./planChecks";
 import { containsRead, frequencyOf } from "./setup";
 import { markFeedback, markMeal, savePlan } from "./route/savePoint";
-import { offByRules } from "./route/checks";
 import { scopeOf, type MealRef, type ScopeKind } from "./route/scope";
 import { addRule, commit, getLibraryDish, getSlot, getSlotDay, listLibrary, listRules, listSlotDays, listSlots, newDishesPerWeek, recent, removeRule,
   removeSlot, slotHistory, updateLibraryByName, updateRule, upsertLibrary, upsertSlot, type Guest, type Rule, type RuleInput, type Slot,
@@ -362,13 +361,12 @@ export function mountChangeRoutes(hono: Hono<any>, deps: Omit<ChangeDeps, "now">
     if (dishes) await fillIngredients(d, date, slot.name, count, dishes);
     // The dishes the family swapped out for theirs are kept as feedback (a dish swapped out twice is asked about once).
     const swappedOut = dishes?.length && had ? had.dishes.map((x) => x.dish).filter((x) => !dishes.some((y) => dishKey(y.dish) === dishKey(x))) : [];
-    // Someone a hard rule keeps off a dish set by hand is off it (the plan gives them their own): never served it.
-    // Who is at the meal changed (someone joins): the dishes as they are, each off for whoever a hard rule now keeps off it.
+    // Who is at the meal changed (someone joins): the dishes as they are. A dish set by hand that goes against someone's hard
+    // rule as code reads it is a finding for the model (owner, exp.6): the meal is settled by the plan's own loop, never marked
+    // off by code here.
     const kept = !dishes && !skip && attendance && had?.dishes.length ? had.dishes.map((x) => ({ dish: x.dish, new: x.new, note: x.note, not_for: x.not_for, for_people: x.for_people,
       ingredients: x.ingredients.map(({ item, amount, unit }) => ({ item, amount, unit })) })) : undefined;
-    const setDishes = dishes?.map(({ given: _g, ...x }) => x) ?? kept;
-    const off = setDishes ? offByRules(db, { date, slot: slot.name, people: ppl, guests: guests ?? had?.guests ?? [], occasion: occasion ?? had?.occasion ?? null }, setDishes.map((x) => x.dish)) : new Map<string, string[]>();
-    const handDishes = setDishes?.map((x) => ({ ...x, not_for: uniq([...(x.not_for ?? []), ...(off.get(dishKey(x.dish)) ?? [])]) }));
+    const handDishes = dishes?.map(({ given: _g, ...x }) => x) ?? kept;
     // The boxes that are this meal as made that day (a tiffin "similar to lunch") follow it (S8-1: the tiffin kept Wednesday's
     // old curd rice after lunch became rice, sambar and aloo gobi). Never one the family set by hand.
     const asMade = (ts: MealTemplate[] | null) => { const p = ts?.length === 1 && ts[0].parts.length === 1 ? ts[0].parts[0] : null; return !!p && isLinkedPart(p) && !p.kind && same(p.from, slot.name); };

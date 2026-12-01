@@ -9,8 +9,8 @@ import { fakeBlocks, fakeVisits } from "./replay.fixture";
 const calls: string[] = [];
 const model = async (req: ModelRequest): Promise<ModelResult> => {
   const u = JSON.parse(req.user);
-  // A choice the repair asks (one unit, with why) is told apart from the range's.
-  calls.push(`${req.purpose ?? ""}${req.purpose === "meal plan: choose dishes" && u.days?.some((d: any) => d.fix) ? " (repair)" : ""}`);
+  // A choice asked again (one unit with what was noticed, or a meal with its earlier plate) is told apart from the range's.
+  calls.push(`${req.purpose ?? ""}${req.purpose === "meal plan: choose dishes" && u.days?.some((d: any) => d.findings || d.chosen_before) ? " (repair)" : ""}`);
   if ((req.purpose ?? "").includes("ingredients"))
     return { ok: true, model: "f", json: { dishes: u.dishes.map((d: any) => ({ slot: d.slot, name: d.name, ingredients: [{ item: "atta", amount: 50 * d.people, unit: "g", tags: [] }] })) } };
   if ((req.purpose ?? "").includes("how dishes are made")) return { ok: true, model: "f", json: fakeBlocks(u) };

@@ -7,6 +7,7 @@ import { boot } from "../testkit";
 import { addRule, commit, listSlotDays, upsertLibrary, upsertSlot } from "../slotStore";
 import { clearSaveRefusals, savePlan, SaveRefused, saveRefusals } from "./savePoint";
 import { keyOf, scopeOf } from "./scope";
+import { ruleImpacts } from "../ruleImpact";
 
 const MON = "2026-12-07", TUE = "2026-12-08";
 const people = ["Leo", "Mira"];
@@ -24,6 +25,21 @@ const refusedBy = (run: () => unknown): string[] => { try { run(); return []; } 
 
 beforeEach(() => clearSaveRefusals());
 
+describe("what the model weighed is never refused (owner, exp.6: the model decides, the save point logs)", () => {
+  it("a dish on someone's plate that code reads as against their hard food rule is saved, the finding logged", async () => {
+    const { k, write } = await home();
+    commit(k.kit.db, k.kit.emitChange, (tx, ch) => {
+      addRule(tx, { hard: true, what: "avoid", who: "Leo", items: ["peanut"], quote: "no peanuts for him" }, "t", ch);
+      upsertLibrary(tx, { name: "Peanut chikki", slot: "Dinner", kind: "Sweet", contains: ["peanut"], contains_read: ["peanut"] }, "t", ch);
+    });
+    const put = [dinner(MON, [{ dish: "Chapati" }, { dish: "Toor dal" }, { dish: "Peanut chikki" }])];
+    expect(refusedBy(() => write({ scope: scopeOf("meal", put, "an edit"), put, said: new Set(put.map(keyOf)) }))).toEqual([]);
+    expect(listSlotDays(k.kit.db, {})[0].dishes.map((x) => x.dish)).toContain("Peanut chikki");
+    expect(JSON.stringify(ruleImpacts("savePoint.found").at(-1)?.after)).toContain("Leo");
+    expect(saveRefusals()).toEqual([]);
+  });
+});
+
 describe("the save point refuses a write that breaks a guarantee, saving nothing", () => {
   it("a meal outside the write's scope changed", async () => {
     const { k, write } = await home();
@@ -37,17 +53,6 @@ describe("the save point refuses a write that breaks a guarantee, saving nothing
     const { write } = await home();
     const put = [dinner(MON, [{ dish: "Chapati" }, { dish: "Toor dal" }]), dinner(TUE, [{ dish: "Chapati" }, { dish: "Toor dal" }])];
     expect(refusedBy(() => write({ scope: scopeOf("rule", put, "a rule"), put, said: new Set([keyOf(put[0])]) }))).toEqual([`${TUE}|dinner: changed, not in the reply`]);
-  });
-  it("a dish on someone's plate against their hard food rule", async () => {
-    const { k, write } = await home();
-    commit(k.kit.db, k.kit.emitChange, (tx, ch) => {
-      addRule(tx, { hard: true, what: "avoid", who: "Leo", items: ["peanut"], quote: "no peanuts for him" }, "t", ch);
-      upsertLibrary(tx, { name: "Peanut chikki", slot: "Dinner", kind: "Sweet", contains: ["peanut"], contains_read: ["peanut"] }, "t", ch);
-    });
-    const put = [dinner(MON, [{ dish: "Chapati" }, { dish: "Toor dal" }, { dish: "Peanut chikki" }])];
-    expect(refusedBy(() => write({ scope: scopeOf("meal", put, "an edit"), put, said: new Set(put.map(keyOf)) })).join()).toContain("Leo");
-    const off = [dinner(MON, [{ dish: "Chapati" }, { dish: "Toor dal" }, { dish: "Peanut chikki", not_for: ["Leo"] }])];
-    expect(refusedBy(() => write({ scope: scopeOf("meal", off, "an edit"), put: off, said: new Set(off.map(keyOf)) }))).toEqual([]);
   });
   it("a write that keeps a meal outside its scope exactly as it was passes (no change, nothing to say)", async () => {
     const { write } = await home();

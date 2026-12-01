@@ -2,11 +2,12 @@
 // the meals its reply names; the save point writes in the caller's transaction, compares the meals before and after, and
 // refuses the whole write (nothing saved, logged, a test failure) only for what breaks the data's integrity (owner, exp.5):
 //   - a meal outside the scope changed;
-//   - a changed meal is not named in the reply;
-//   - a dish on someone's plate breaks their hard food rule (an allergy, an avoid, a fast, a diet).
+//   - a changed meal is not named in the reply.
+// The caller catches a refusal and never ends its op on it: it asks the model once more with why, then replies honestly.
 // One dish twice on someone's plate, identical (the family's rice and their own rice), is tidied: one row kept, the family's,
-// logged (savePoint.merged). Whether two different dishes on one plate make sense, a dish type planned as a dish, a meal below
-// its bar with nothing said: the model's judgement and the score's, logged here (savePoint.found), never a refusal.
+// logged (savePoint.merged). A dish against someone's hard food rule as code reads it, two different dishes on one plate, a dish
+// type planned as a dish, a meal below its bar with nothing said: findings the model weighed before (owner, exp.6: "the action
+// and final decision should fall on the model, not on the code"), logged here (savePoint.found), never a refusal.
 // Writes that change no meal's food (a name, history older than the plan keeps, a feedback mark) are upkeep: checked that no
 // meal's dishes changed. Nothing else writes slot_days, slot_dishes or dish_ingredients (leakGuard.test.ts).
 import { dishKey } from "../dishText";
@@ -28,9 +29,6 @@ export type PlanWrite = {
   said: ReadonlySet<string> | "answer";
   /** The changed meals below their bar, and those of them a note or a question says. */
   bars?: { below: ReadonlySet<string>; explained: ReadonlySet<string> };
-  /** A silent data migration (owner: logs only): its scope is checked; what it finds wrong with a meal is logged, never refused
-   *  (the family's meals as they had them are moved, nothing decided). */
-  migration?: true;
 };
 export type SavedDiff = { changed: string[]; after: SlotDay[] };
 
@@ -56,7 +54,8 @@ function refuse(scope: Scope, problems: string[]): never {
   throw e;
 }
 
-/** Write the meals of a plan or a change, checked (above). Throws SaveRefused: the caller's transaction then saves nothing. */
+/** Write the meals of a plan or a change, checked (above). Throws SaveRefused (scope only): the caller's transaction then saves
+ *  nothing, and the caller answers (never an op's end). */
 export function savePlan(tx: Db, w: PlanWrite, by: string, changes: Change[]): SavedDiff {
   const refs = [...(w.put ?? []), ...(w.drop ?? [])];
   const before = new Map(refs.map((m) => [keyOf(m), dayOf(tx, m)]));
@@ -69,10 +68,7 @@ export function savePlan(tx: Db, w: PlanWrite, by: string, changes: Change[]): S
   for (const k of changed.filter((x) => !inScope(w.scope, x))) problems.push(`${k}: changed outside the write's scope`);
   if (w.said !== "answer") for (const k of changed.filter((x) => !(w.said as ReadonlySet<string>).has(x))) problems.push(`${k}: changed, not in the reply`);
   const now = changed.flatMap((k) => (afterAll.get(k) ? [afterAll.get(k)!] : []));
-  const breaks = hardBreaksOf(tx, now);
-  if (w.migration && breaks.length) ruleImpact({ stage: "save", rule: "savePoint.migrationFound", quote: w.scope.why, before: changed, after: breaks, effect: "added" });
-  else problems.push(...breaks);
-  const found = [...doublePlatesOf(tx, now), ...typesAsDishesOf(tx, now), ...changed.filter((x) => w.bars?.below.has(x) && !w.bars.explained.has(x)).map((k) => `${k}: below its bar, no note or question`)];
+  const found = [...hardBreaksOf(tx, now), ...doublePlatesOf(tx, now), ...typesAsDishesOf(tx, now), ...changed.filter((x) => w.bars?.below.has(x) && !w.bars.explained.has(x)).map((k) => `${k}: below its bar, no note or question`)];
   if (found.length) ruleImpact({ stage: "save", rule: "savePoint.found", quote: `${w.scope.kind}: ${w.scope.why}`, before: changed.slice(0, 20), after: found, effect: "added" });
   if (problems.length) refuse(w.scope, problems);
   return { changed, after: now };

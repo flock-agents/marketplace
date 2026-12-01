@@ -127,3 +127,19 @@ describe("a dish's cooking time: the kind's estimate, longer for soaked beans or
     expect(dishMinutes(dish("Chole", "main", { prep: "soak_overnight" }), said)).toBe(45);
   });
 });
+
+describe("the hard rules are the model's judgement (owner, exp.6): code's reading is a finding, its own verdict only where the model has not answered", () => {
+  const egg = dish("Egg bhurji", "complete");
+  const broken = { Ravi: { breaks: [`Egg bhurji has egg: against Ravi's rule "no eggs"`], hardRules: ["no eggs"], ruleFindings: [`Egg bhurji has egg; Ravi, who keeps "no eggs", is at this meal.`] } };
+  it("no answer: code's reading stands in (the fallback)", () => {
+    expect(gate(meal([egg], ["Ravi"], {}, broken), "critical")).toMatchObject({ ok: false, who: ["Ravi"] });
+  });
+  it("the model judged the plate keeps their rules: the gate passes, whatever code read", () => {
+    const judged = { meal: {}, person: {}, missed: 0, rules: { Ravi: { value: 9, reason: "judged: the family said eggs are fine for him at breakfast" } } };
+    expect(gate(meal([egg], ["Ravi"], { judged }, broken), "critical").ok).toBe(true);
+  });
+  it("the model judged a dish goes against their rule: the gate fails with the model's why, though code read nothing", () => {
+    const judged = { meal: {}, person: {}, missed: 0, rules: { Ravi: { value: 1, reason: "judged: the bhurji has egg" } } };
+    expect(gate(meal([egg], ["Ravi"], { judged }), "critical")).toMatchObject({ ok: false, who: ["Ravi"], reason: "Ravi: the bhurji has egg" });
+  });
+});

@@ -3,6 +3,7 @@
 // day's prep windows checked together; repeats and how often within the week. Reads only what it is given (the plan's Week,
 // the people's food, the kitchen); used by scorePlan and by make_plan after its fill.
 import { judgedOf, type AtomCache, type AtomContext } from "./atoms";
+import { findingTexts, ruleFindingsOf } from "../judge/findings";
 import { addDays, weekdayOf } from "../dates";
 import { dishKey } from "../dishText";
 import { CATALOG, catalogDishId, catalogItem, catalogKind, prepOf } from "../kinds";
@@ -101,6 +102,13 @@ function breaksOf(w: Week, u: Unit, e: string, plate: Unit["dishes"]): string[] 
     && ruleBinds(r, u.main.date, u.slot, u.slot.name, slots, u.eaters)).map((r) => `${e} fasts then ("${r.quote}")`);
   return uniq([...fast, ...plate.flatMap((x) => ruleBreaks(w, { ...x.day, people: [e] }, x.view.name))]);
 }
+/** The hard rules a person keeps at a meal, in the family's words, and what code notices of their plate against them (neutral
+ *  findings, judge/findings.ts): what the score's rule question reads (score/atoms.ts). */
+function hardRulesOf(w: Week, u: Unit, e: string, plate: Unit["dishes"]): { hardRules: string[]; ruleFindings: string[] } {
+  const slots = weekSlots(w);
+  const hardRules = uniq(w.rules.filter((r) => r.hard && (!r.who || same(r.who, e)) && ruleBinds(r, u.main.date, u.slot, u.slot.name, slots, u.eaters)).map((r) => r.quote));
+  return { hardRules, ruleFindings: hardRules.length ? findingTexts(plate.flatMap((x) => ruleFindingsOf(w, { ...x.day, people: [e] }, [x.view.name]))) : [] };
+}
 /** A person's soft rules that hold at the meal, and whether their plate keeps each (a swap with nothing to swap says nothing). */
 function shouldsOf(w: Week, u: Unit, e: string, plate: Unit["dishes"]): EaterView["shoulds"] {
   const slots = weekSlots(w);
@@ -164,8 +172,8 @@ function goalsNotedOf(w: Week, u: Unit, e: string, goals: string[]): string[] {
 }
 function eaterOf(i: ViewInput, u: Unit, e: string, capped: ReadonlySet<string>): EaterView {
   const plate = plateOf(u, e), food = foodOf(i, e);
-  return { name: e, plate: [...plate.map((x) => x.view), ...fastingPlate(i.w, u, e, plate)], breaks: breaksOf(i.w, u, e, plate), shoulds: shouldsOf(i.w, u, e, plate), relaxedBefore: false,
-    ...food, goalsNoted: goalsNotedOf(i.w, u, e, food.goals) };
+  return { name: e, plate: [...plate.map((x) => x.view), ...fastingPlate(i.w, u, e, plate)], breaks: breaksOf(i.w, u, e, plate), ...hardRulesOf(i.w, u, e, plate),
+    shoulds: shouldsOf(i.w, u, e, plate), relaxedBefore: false, ...food, goalsNoted: goalsNotedOf(i.w, u, e, food.goals) };
 }
 
 /** The non-staple dishes of a plate (what makes it this meal) and their kinds. */

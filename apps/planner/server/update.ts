@@ -18,7 +18,8 @@
 //   plan { from?, days? }: the first plan, 3 days from tomorrow (make_plan from a date).
 //   feedback { words, who?, chat? }: what the family said about the plan. One read edits the plan (judge/planEdit.ts): the meals
 //     to change, what to remember (through update), the points that need no change with why, at most one question, and the
-//     facts that are no edit; code checks and saves the edits (planEdits.ts) and plans again what they made worse.
+//     facts that are no edit; code reads what it notices about the edits, saves them (planEdits.ts) and plans again what they
+//     made worse.
 import { useHouseholdCatalog } from "./householdCatalog";
 import type { Context, Hono } from "hono";
 import { and, eq, isNotNull, isNull } from "drizzle-orm";
@@ -30,6 +31,7 @@ import { containsRead, daysOf, householdOf as householdFacts, placePerson, plain
 import { foldGroup, tidyHome } from "./tidyHome";
 import { migratePlates, packedOn, platesOf, restorePlates } from "./plates";
 import { SCORE_DAYS_MAX, scorePlan } from "./score/scorePlan";
+import { noticedMatters } from "./repair";
 import { FLEX_MIN, PERSON_MIN } from "./score/profile";
 import { applyHousehold, categoryName, dayWordsIn, personIn, quoted, quotedItems, recentOf, savedState, seedHome, storeAsks } from "./read";
 import { READ_SCHEMA, readSystem } from "./readPrompt";
@@ -58,7 +60,8 @@ import { readPlanStyle } from "./score/setupStyle";
 import { carriesPlan, markConfirmed, markShown, pendingAnswer, pendingRange, type SetupRange } from "./setupRanges";
 import { settingUp } from "./planRange";
 import { planEditRequest, readPlanEdit, type PlanEdit, type PlanEditInput } from "./judge/planEdit";
-import { checkEdits, editContext, mealId, mealOfId, saveEdits } from "./planEdits";
+import { editContext, mealId, mealOfId, newFindings, readEdits, saveEdits, type CheckedEdit } from "./planEdits";
+import { findingTexts } from "./judge/findings";
 
 const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
 const uniq = <T>(xs: T[]) => [...new Set(xs)];
@@ -355,8 +358,8 @@ function savePass(db: Db, id: string, p: Pass, by: string): void {
 /** What a pass may change that re-plans meals: the stays and each meal's ways of being plated, as they were before it, and the
  *  planned meals as they scored (round 16: a family's edit changes only what it is about, and what it makes fail). */
 type Before = { stays: Set<string>; plates: Map<string, string[]>; rules: Set<string>; stale: Set<string>; wrong: Map<string, Judged> };
-/** A planned meal as judged: what is wrong with it (empty: it passes; a dish or main food at another meal of its day included,
- *  which the plan's repair takes up) and its overall score. */
+/** A planned meal as judged: what is wrong with it (empty: it passes; what code noticed about it included when the model says it
+ *  matters, repair.ts noticedMatters) and its overall score. */
 type Judged = { wrong: string[]; overall: number };
 /** A plate rule (own, packed) as it holds: its person, meal, days and plates by their kinds and dishes; restored to a meal for
  *  the read and made a rule again after it, it is the same rule (round 16: every update re-planned every meal of theirs). */
@@ -371,7 +374,7 @@ function wrongNow(db: Db, today: string): Map<string, Judged> {
     const s = scorePlan(db, { from: today, to: addDays(today, SCORE_DAYS_MAX - 1) }, { today });
     const min = getScoreProfile(db).person_min ?? PERSON_MIN;
     return new Map(s.meals.map((m) => [`${m.date}|${m.slot.toLowerCase()}`, { overall: m.overall, wrong: [...m.gates.filter((g) => !g.ok).map((g) => g.gate),
-      ...Object.entries(m.scores.person).filter(([, v]) => v < Math.min(min, FLEX_MIN)).map(([p]) => `low:${p.toLowerCase()}`), ...(m.sameDay ?? []).map((x) => `same_day:${x.toLowerCase()}`)] }]));
+      ...Object.entries(m.scores.person).filter(([, v]) => v < Math.min(min, FLEX_MIN)).map(([p]) => `low:${p.toLowerCase()}`), ...(noticedMatters(m) ? ["noticed"] : [])] }]));
   } catch { return new Map(); }
 }
 /** Is a meal made wrong by what the family just said: a hard gate it now fails, its cooking or someone now below their bar. */
@@ -945,7 +948,7 @@ const plateOf = (d: Pick<SlotDay, "dishes">): string[] => d.dishes.map((x) => `$
 
 /** What the family said about the plan (judge/planEdit.ts): one read edits the plan; what they want kept goes through update;
  *  the facts that are no edit (a name, two meals that are one, a meal stopped, a dish not made, a rating) through their own
- *  code; each edit checked like a plan choice and asked again once with why when it is not right (planEdits.ts), the edits
+ *  code; what code notices about each edit (findings) asked about once and the answer applied (planEdits.ts), the edits
  *  saved in one write, the week scored again and every meal the edits made worse planned again around them (the plan's own
  *  loop), and one reply: every changed meal, why the rest stays, and the question if any. */
 async function feedbackOnce(deps: UpdateDeps, b: Record<string, unknown>, by: string, headers: Record<string, string>): Promise<UpdateAnswer> {
@@ -988,31 +991,42 @@ async function feedbackOnce(deps: UpdateDeps, b: Record<string, unknown>, by: st
     if (res.ok) changed.push(`${x.dish}: noted`);
   }
 
-  // The edits checked against the plan as it is now and saved; those not right (or refused at the save point) asked again once,
-  // with why, the rest kept. The op never throws for an edit.
+  // The edits read for what code notices about them (findings, owner exp.6: never a refusal) and saved. The edits with findings
+  // the read had not seen, an edit of no planned meal, and those the save point refused are asked about once more, with what
+  // was noticed; what the model answers then is applied (an edit it says nothing more of stands as it first chose). The op
+  // never throws for an edit.
   const lastPerMeal = (es: PlanEdit[]) => es.filter((e, i) => !es.slice(i + 1).some((y) => same(y.meal, e.meal)));
   const ctx = editContext(db, { today, said: words, by: who, chat });
-  const attempt = (es: PlanEdit[]) => {
-    const c = checkEdits(db, ctx, lastPerMeal(es)), failed = saveEdits(db, deps.emit, c.ok, by, who);
-    const r = { ok: c.ok.filter((e) => !failed.some((f) => same(f.meal, mealId(e.ref)))), same: c.same, refused: [...c.refused, ...failed] };
-    for (const x of r.refused) ruleImpact({ stage: "feedback", rule: "feedback.editRefused", quote: x.meal, before: x.dishes, after: x.why, effect: "dropped" });
-    return r;
+  const save = (es: CheckedEdit[]) => {
+    const failed = saveEdits(db, deps.emit, es, by, who);
+    for (const x of failed) ruleImpact({ stage: "feedback", rule: "feedback.editRefused", quote: x.meal, before: x.dishes, after: x.why, effect: "dropped" });
+    for (const e of es) if (e.findings.length && !failed.some((f) => same(f.meal, mealId(e.ref))))
+      ruleImpact({ stage: "feedback", rule: "feedback.editFindings", quote: mealId(e.ref), before: e.family, after: findingTexts(e.findings), effect: "added" });
+    return { saved: es.filter((e) => !failed.some((f) => same(f.meal, mealId(e.ref)))), failed };
   };
-  let checked = attempt(read.edits);
+  const read1 = readEdits(db, ctx, lastPerMeal(read.edits));
+  const noticed = read1.ok.flatMap((e) => { const fs = newFindings(ctx, e); return fs.length ? [{ meal: mealId(e.ref), dishes: e.family, findings: fs }] : []; });
+  const held = read1.ok.filter((e) => noticed.some((x) => same(x.meal, mealId(e.ref))));
+  const firstSaved = save(read1.ok.filter((e) => !held.includes(e)));
+  const checked: { ok: CheckedEdit[]; same: CheckedEdit[]; refused: { meal: string }[] } = { ok: firstSaved.saved, same: read1.same, refused: [] };
   const noChange = [...read.no_change];
   let question = read.question;
-  if (checked.refused.length) {
-    const again = await ask({ ...ctx.input, fix: checked.refused });
+  const reasks = [...noticed, ...read1.unplaced, ...firstSaved.failed.map((f) => ({ meal: f.meal, dishes: f.dishes, findings: f.why }))];
+  if (reasks.length) {
+    const again = await ask({ ...ctx.input, findings: reasks });
     const second = again.ok ? readPlanEdit(again.json) : null;
-    if (again.ok) { log(`edit read again: ${JSON.stringify(again.json)}`); dataLog("feedback-log", { said: words, fix: checked.refused, answer: again.json }); }
-    const asked = (m: string) => checked.refused.some((x) => same(x.meal, m));
-    const retry = attempt((second?.edits ?? []).filter((e) => asked(e.meal)));
-    const answered = (m: string) => (second?.edits ?? []).some((e) => same(e.meal, m)) || !!second?.no_change.length || !!second?.question;
-    checked = { ok: [...checked.ok, ...retry.ok], same: [...checked.same, ...retry.same], refused: [...retry.refused, ...checked.refused.filter((x) => !answered(x.meal))] };
+    if (again.ok) { log(`edit read again: ${JSON.stringify(again.json)}`); dataLog("feedback-log", { said: words, findings: reasks, answer: again.json }); }
+    const asked = (m: string) => reasks.some((x) => same(x.meal, m));
+    const said = (m: string) => (second?.edits ?? []).some((e) => same(e.meal, m)) || !!second?.no_change.length || !!second?.question;
+    const re = readEdits(db, ctx, lastPerMeal((second?.edits ?? []).filter((e) => asked(e.meal))));
+    const last = save([...re.ok, ...held.filter((e) => !said(mealId(e.ref)))]);
+    checked.ok.push(...last.saved);
+    checked.same.push(...re.same);
+    checked.refused.push(...last.failed, ...re.unplaced, ...[...read1.unplaced, ...firstSaved.failed].filter((x) => !said(x.meal)));
     noChange.push(...(second?.no_change ?? []).filter((x) => !noChange.some((y) => y.reason === x.reason)));
     question ??= second?.question ?? null;
   }
-  // An edit still not right is said, and asked about: never saved.
+  // An edit still not saved (the save point's scope, or no planned meal) is said honestly, and asked about.
   const refusedAsks = checked.refused.flatMap((x) => { const t = mealOfId(ctx.meals, x.meal);
     return t ? [`I couldn't change ${weekdayLong(t.day.date!)} ${t.day.slot.toLowerCase()} that way. What would you like there instead?`] : []; });
   const questions = uniq([...(question ? [plain(question)] : []), ...refusedAsks]);

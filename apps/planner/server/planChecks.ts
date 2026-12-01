@@ -350,17 +350,23 @@ export const isFastMeal = (w: Week, slot: string, dish: string, r: FastRule): bo
  *  where a fast with its foods binds (isFastingFood). A dish never read for an ingredient target is no break (one meaning
  *  model: unknown = ask, ruleUnknowns). Pass a slot-day with one person to ask for that person. */
 export function ruleBreaks(w: Week, d: PlanDay, dish: string): string[] {
-  const f = factsOf(w, d.slot, dish), out: string[] = [];
+  return uniq(ruleHits(w, d, dish).map((h) => `${dish} ${h.what}: against ${h.who}'s ${h.fast ? "fast" : "rule"} "${h.quote}"`));
+}
+/** What code reads of a dish against a hard rule of someone at the slot-day: who, the rule in their words, what the dish is or
+ *  has ("has egg", "is not fasting food"). The facts ruleBreaks words, and the findings (judge/findings.ts) are made of. */
+export type RuleHit = { who: string; quote: string; what: string; fast: boolean };
+export function ruleHits(w: Week, d: PlanDay, dish: string): RuleHit[] {
+  const f = factsOf(w, d.slot, dish), out: RuleHit[] = [];
   for (const p of d.people) for (const r of rulesFor(w, d, p)) {
     // A fast holds for their own slot's dish too: what they usually eat is not their fast-day food.
     if (isPartialFast(r)) {
-      if (!isFastingFood(w, d.slot, dish, r)) out.push(`${dish} is not fasting food: against ${p}'s fast "${r.quote}"`);
+      if (!isFastingFood(w, d.slot, dish, r)) out.push({ who: p, quote: r.quote, what: "is not fasting food", fast: true });
       continue;
     }
     if (!checked(w, r, p, dish)) continue;
     for (const t of ruleTargets(r)) {
       if (t.type !== "ingredient") {
-        if (dishHits(w, d.slot, dish, t)) out.push(`${dish} is ${targetText(t)}: against ${p}'s rule "${r.quote}"`);
+        if (dishHits(w, d.slot, dish, t)) out.push({ who: p, quote: r.quote, what: `is ${targetText(t)}`, fast: false });
         continue;
       }
       const tag = t.tag;
@@ -368,10 +374,10 @@ export function ruleBreaks(w: Week, d: PlanDay, dish: string): string[] {
       // A dish mostly onion by its name, its ingredients not known, has onion as its main (contract rule 7).
       const has = hasTag(f, tag) || (tag === ONION_GARLIC && !f.ingredients?.length && mostlyOnion(dish));
       // Decided 21: only ingredients the dish can be made without break the rule: it stays theirs, with a note.
-      if (has && !leaveOut(f, tag)) out.push(`${dish} has ${tag.replace(/_/g, " ")}: against ${p}'s rule "${r.quote}"`);
+      if (has && !leaveOut(f, tag)) out.push({ who: p, quote: r.quote, what: `has ${tag.replace(/_/g, " ")}`, fast: false });
     }
   }
-  return uniq(out);
+  return out.filter((h, i) => out.findIndex((x) => x.who === h.who && x.quote === h.quote && x.what === h.what) === i);
 }
 /** A dish never read for a rule's ingredient: planned, and asked in the weekly question ("is the Kadhi OK for Dad, no egg"). */
 export type Unknown = { dish: string; who: string; tag: string; quote: string; allergy: boolean; date: string; slot: string };

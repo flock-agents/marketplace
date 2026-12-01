@@ -2,7 +2,7 @@
 import { describe, expect, it } from "bun:test";
 import { boot } from "./testkit";
 import { addRule, commit, listSlotDays, upsertLibrary, upsertSlot } from "./slotStore";
-import { ruleImpacts } from "./ruleImpact";
+import { clearRuleImpacts, ruleImpacts } from "./ruleImpact";
 import { savePerson } from "./profiles";
 import { othersAsk, stayDateAsk } from "./update";
 import type { ModelRequest, ModelResult } from "./model";
@@ -61,7 +61,7 @@ describe("B. the model chooses each meal's dishes from candidates code prepares"
       : [u.candidates.find((c: any) => c.kind === "Roti").dish, m.weekday === "Tuesday" && u.meal === "Lunch" ? "Aloo gobi" : u.meal === "Lunch" ? "Lauki sabzi" : "Bhindi sabzi"])(req, user); });
     sabzis(k);
     expect((await k.op("make_plan", { from: "2026-11-30", days: 7 })).ok).toBe(true);
-    expect(asked.filter((x) => !x.days.some((d: any) => d.fix)).length).toBe(2);
+    expect(asked.filter((x) => !x.days.some((d: any) => d.chosen_before || d.findings)).length).toBe(2);
     const dates = (x: any) => [...new Set(x.days.map((d: any) => d.date))];
     expect([dates(asked[0]).length, dates(asked[1]).length]).toEqual([4, 3]);
     for (const x of asked) for (const date of dates(x)) expect(x.days.filter((d: any) => d.date === date).map((d: any) => d.meal).sort()).toEqual(["Breakfast", "Dinner", "Lunch"]);
@@ -73,7 +73,7 @@ describe("B. the model chooses each meal's dishes from candidates code prepares"
     const k2 = await home((req, user) => { if (req.purpose === "meal plan: choose dishes") asked.push(user); return chooser((_m, u) => [u.candidates[0].dish])(req, user); });
     expect((await k2.op("make_plan", { from: "2026-11-30", days: 4 })).ok).toBe(true);
     // (the repair's requests after it each hold one unit, with why)
-    expect(asked.filter((x) => !x.days.some((d: any) => d.fix)).length).toBe(1);
+    expect(asked.filter((x) => !x.days.some((d: any) => d.chosen_before || d.findings)).length).toBe(1);
     expect(asked[0].days.length).toBe(12);
     const days = listSlotDays(k.kit.db, { from: "2026-11-30", to: "2026-12-06" });
     const at = (date: string, slot: string) => days.find((d) => d.date === date && d.slot === slot)!.dishes.map((x) => x.dish);
@@ -90,30 +90,36 @@ describe("B. the model chooses each meal's dishes from candidates code prepares"
     expect(Object.keys(seen[1].planned_around)).toContain("2026-12-01");
     expect(seen[1].planned_around["2026-12-01"].Lunch.length).toBeGreaterThan(0);
   });
-  it("an answer that does not check out is asked again once, alone, with why; still wrong: the test's fill stands in, logged", async () => {
+  it("an answer with findings is asked about once, alone, with what code noticed; the model's second answer is placed as it is, logged (exp.6)", async () => {
     const asked: any[] = [];
     const pick = chooser((m, u) => u.meal !== "Dinner" ? ["Pizza"] : u.candidates.filter((c: any) => (m.not_for[c.dish] ?? []).length === 0).slice(0, 1).map((c: any) => c.dish));
     const k = await home((req, user) => { if (req.purpose === "meal plan: choose dishes") asked.push(user); return pick(req, user); });
     sabzis(k);
     commit(k.kit.db, k.kit.emitChange, (tx, ch) => addRule(tx, { hard: true, what: "avoid", who: "Tara", items: ["potato"], quote: "Tara can't have potato" }, "t", ch));
+    clearRuleImpacts();
     expect((await k.op("make_plan", { from: "2026-11-30", days: 7 })).ok).toBe(true);
-    // The re-ask holds only the meals not right, each with its why.
+    // The second ask holds only the meals with findings, each with its earlier plate and what code noticed.
     const again = asked[2];
-    expect(again.days.every((d: any) => d.meal !== "Dinner" && d.fix.some((f: string) => f.includes("Pizza is not on the list")))).toBe(true);
+    expect(again.days.every((d: any) => d.meal !== "Dinner" && d.chosen_before.includes("Pizza") && d.findings.some((f: string) => f.startsWith("Pizza is not one of the listed dishes")))).toBe(true);
+    // The model kept it: its choice stands (the finding logged), never the fill's plate.
     const days = listSlotDays(k.kit.db, { from: "2026-11-30", to: "2026-12-06" });
-    expect(days.flatMap((d) => d.dishes.map((x) => x.dish))).not.toContain("Pizza");
-    expect(ruleImpacts("mealChoice.fallback").some((e) => JSON.stringify(e.before).includes("Pizza is not on the list"))).toBe(true);
+    expect(days.flatMap((d) => d.dishes.map((x) => x.dish))).toContain("Pizza");
+    expect(ruleImpacts("mealChoice.findings").some((e) => JSON.stringify(e.before).includes("Pizza is not one of the listed dishes"))).toBe(true);
+    expect(ruleImpacts("mealChoice.fallback")).toEqual([]);
   });
-  it("a dish someone may not have is marked not for them; a plate leaving them with nothing is refused", async () => {
+  it("who a dish may go against is shown as noticed and kept off them unless the model says; a plate leaving them nothing is asked about once, the model's word placed", async () => {
     let notFor: any = null;
-    const k = await home((req, user) => { if (req.purpose === "meal plan: choose dishes" && !notFor) notFor = user.days.find((d: any) => d.meal === "Dinner")?.not_for;
+    const asked: any[] = [];
+    const k = await home((req, user) => { if (req.purpose === "meal plan: choose dishes") { asked.push(user); notFor ??= user.days.find((d: any) => d.meal === "Dinner")?.not_for; }
       return chooser((_m, u) => u.meal === "Dinner" ? ["Aloo gobi"] : [u.candidates[0].dish])(req, user); });
     sabzis(k);
     commit(k.kit.db, k.kit.emitChange, (tx, ch) => addRule(tx, { hard: true, what: "avoid", who: "Tara", items: ["potato"], quote: "Tara can't have potato" }, "t", ch));
     await k.op("make_plan", { from: "2026-11-30", days: 7 });
     expect(notFor["Aloo gobi"]).toEqual(["Tara"]);
+    expect(asked.some((x) => x.days.some((d: any) => d.meal === "Dinner" && (d.findings ?? []).includes("Tara has no dish here that code reads as fitting their rules.")))).toBe(true);
+    // The model kept its plate: placed as it chose, Tara kept off the dish code noticed (the model said nothing of who).
     const dinners = listSlotDays(k.kit.db, { from: "2026-11-30", to: "2026-12-06" }).filter((d) => d.slot === "Dinner");
-    expect(dinners.every((d) => d.dishes.some((x) => !x.not_for.includes("Tara")))).toBe(true);
+    expect(dinners.every((d) => d.dishes.some((x) => x.dish === "Aloo gobi" && x.not_for.includes("Tara")))).toBe(true);
   });
   it("no answer at all (an older fake, a failed call): the fill's week, as before", async () => {
     const k = await home();
@@ -131,15 +137,15 @@ describe("D-F. edits, stays and notes", () => {
   it("E: a stay whose start could be either of two Fridays is asked once, plainly", () => {
     expect(stayDateAsk(["Parents"], "2026-12-04", "2026-12-11")).toBe("Just checking: are Parents coming on Friday 4 Dec or Friday 11 Dec?");
   });
-  it("E: a dish no one at the table may have is never served", async () => {
+  it("E: a dish no one at the table may have, kept by the model, is on no one's plate (everyone kept off it as noticed)", async () => {
     const k = await home(chooser((m, u) => m.meal === "Breakfast" ? ["Egg bhurji"] : [u.candidates[0].dish]));
     commit(k.kit.db, k.kit.emitChange, (tx, ch) => {
       upsertSlot(tx, { name: "Breakfast", templates: [{ parts: [{ kind: "Egg", dish: "Egg bhurji" }] }] }, "t", ch);
       addRule(tx, { hard: true, what: "avoid", items: ["egg"], quote: "no eggs at home this week" }, "t", ch);
     });
     await k.op("make_plan", { from: "2026-11-30", days: 7 });
-    const eggs = listSlotDays(k.kit.db, { from: "2026-11-30", to: "2026-12-06" }).flatMap((d) => d.dishes.filter((x) => /egg/i.test(x.dish)));
-    expect(eggs).toEqual([]);
+    const days = listSlotDays(k.kit.db, { from: "2026-11-30", to: "2026-12-06" });
+    expect(days.flatMap((d) => d.dishes.filter((x) => /egg/i.test(x.dish) && d.people.some((p) => !x.not_for.includes(p))))).toEqual([]);
   });
   it("F: a note the family said needs no planning is judged by the model and kept off the plan's lines", async () => {
     const asked: any[] = [];

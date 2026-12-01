@@ -13,6 +13,7 @@ import { slotDayKey, type PlanDay } from "./planDays";
 import { ruleImpact } from "./ruleImpact";
 import type { MealScore } from "./score/types";
 import { isHardGate } from "./score/mealScore";
+import { sameDayFinding } from "./judge/findings";
 
 /** A change to try on a meal: its dishes, and the one dish given to some people only (their own). `goal`: the person and goal
  *  it is for, when it adds what keeps a goal. */
@@ -43,9 +44,15 @@ const lowOf = (m: MealScore, bar: (p: string) => number) => Object.entries(m.sco
 const failed = (m: MealScore) => m.gates.filter((g) => !g.ok && isHardGate(g)).length;
 /** Is the meal below its Ease bar (a bar, never a gate: it is repaired, and kept only said or asked). */
 export const belowEase = (m: Pick<MealScore, "gates">): boolean => m.gates.some((g) => g.gate === "ease_cutoff" && !g.ok);
-/** Does a meal pass: every hard gate, its Ease bar, everyone at or above their bar, and no dish or main food the same day at
- *  another meal (a repeat is repaired where the plan may change it; kept and logged where it cannot). */
-export const passes = (m: MealScore, bar: (p: string) => number): boolean => !failed(m) && !belowEase(m) && !lowOf(m, bar).length && !m.sameDay?.length;
+/** Below this, the model's answer to what code noticed about a meal (score/atoms.ts noticed) says they matter. */
+export const NOTICED_BAR = 5;
+/** Does what code noticed about a meal (a dish at another meal that day, one dish twice on a plate...) matter: the model's word
+ *  (owner, exp.6: findings to the score, never a verdict); left unknown by the model, it does not; with no answer kept (a test's
+ *  fake model), a dish or main food at another meal that day, as before. */
+export const noticedMatters = (m: Pick<MealScore, "noticed" | "sameDay">): boolean =>
+  m.noticed === "unknown" ? false : m.noticed ? m.noticed.value < NOTICED_BAR : !!m.sameDay?.length;
+/** Does a meal pass: every hard gate, its Ease bar, everyone at or above their bar, and nothing noticed that matters. */
+export const passes = (m: MealScore, bar: (p: string) => number): boolean => !failed(m) && !belowEase(m) && !lowOf(m, bar).length && !noticedMatters(m);
 /** Is meal `a` better than `b` on its own: fewer failed gates, then the overall. (The loop judges by the week's overall.) */
 export const better = (a: MealScore, b: MealScore, _bar?: (p: string) => number): boolean => failed(a) < failed(b) || (failed(a) === failed(b) && a.overall > b.overall);
 const weekMean = (all: Map<string, MealScore>) => { const xs = [...all.values()].map((m) => m.overall); return xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : 0; };
@@ -115,8 +122,8 @@ export type ChoiceRepairDeps = {
   apply: (d: PlanDay, c: Candidate) => void; snapshot: (d: PlanDay) => Candidate; log: (line: string) => void;
   /** The day's other meals the run plans (a day unit's). */ dayOf?: (d: PlanDay) => PlanDay[];
   /** A meal the family set by hand: only a person's plate may change there. */ handFixed?: (d: PlanDay) => boolean;
-  /** The unit chosen again by the model and put in place: "applied"; "refused": an answer that did not check out; "silent": none. */
-  rechoose: (u: Unit) => Promise<"applied" | "refused" | "silent">;
+  /** The unit chosen again by the model and put in place as it answered: "applied"; "silent": no answer. */
+  rechoose: (u: Unit) => Promise<"applied" | "silent">;
   /** The unit's meals judged again (their atomic questions). */ rescore: (u: Unit) => Promise<void>;
   /** A unit kept (what it brought may be read behind the repair). */ kept?: (u: Unit) => void;
   /** The last resort for a meal the model never answered for (tests' fakes only): the formula's small changes. */ fallback?: (d: PlanDay) => Pending[];
@@ -127,7 +134,7 @@ export function whyNotRight(m: MealScore, bar: (p: string) => number): string[] 
   const low = lowOf(m, bar);
   return [...m.gates.filter((g) => !g.ok).map((g) => g.reason),
     ...low.flatMap((p) => [`${p}'s plate scores ${m.scores.person[p]} of 10, below ${bar(p)}`, ...m.reasons.filter((r) => r.includes(p) && /\b[0-6](\.\d)?\b/.test(r)).slice(0, 3)]),
-    ...(m.sameDay ?? []).map((x) => `${x} is at another meal that day too`)];
+    ...(m.sameDay ?? []).map((x) => sameDayFinding(x, null).text), ...(m.noticed && m.noticed !== "unknown" && noticedMatters(m) ? [m.noticed.why] : [])];
 }
 
 /** The units a failing meal is chosen again at, smallest first: a person's plate when only some people at it are below their
@@ -135,7 +142,7 @@ export function whyNotRight(m: MealScore, bar: (p: string) => number): string[] 
 export function unitsOf(d: PlanDay, m: MealScore, bar: (p: string) => number, day: PlanDay[], handFixed = false): Unit[] {
   const fix = whyNotRight(m, bar), low = lowOf(m, bar);
   const out: Unit[] = [];
-  const someone = !failed(m) && !belowEase(m) && !m.sameDay?.length && low.length > 0 && low.length < d.people.length;
+  const someone = !failed(m) && !belowEase(m) && !noticedMatters(m) && low.length > 0 && low.length < d.people.length;
   const gateWho = m.gates.filter((g) => !g.ok && isHardGate(g)).flatMap((g) => g.who);
   const one = someone ? low[0] : gateWho.length && gateWho.every((p) => p === gateWho[0]) && d.people.length > 1 ? gateWho[0] : null;
   if (one) out.push({ kind: "plate", days: [d], who: one, fix });

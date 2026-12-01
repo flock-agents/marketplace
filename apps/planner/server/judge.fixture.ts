@@ -10,7 +10,7 @@ type Meal = { id: string; date: string; weekday: string; people: { name: string 
 type Input = { meal: string; plates: string[]; candidates: Cand[]; meals: Meal[]; week_so_far: Record<string, Record<string, string[]>>; last_week: string[]; new_allowed: number };
 /** The request as the planner sends it: every meal of the range's days at once (judge/mealChoice.ts ChoiceInput). */
 type RangeInput = { meals: { meal: string; plates: string[]; candidates: Cand[]; last_week: string[] }[];
-  days: (Meal & { meal: string; keep?: string[]; only_for?: string; was?: string[]; not_again?: string[]; fix?: string[] })[]; planned_around: Record<string, Record<string, string[]>>; new_allowed: number };
+  days: (Meal & { meal: string; keep?: string[]; only_for?: string; was?: string[]; not_again?: string[]; findings?: string[]; chosen_before?: string[] })[]; planned_around: Record<string, Record<string, string[]>>; new_allowed: number };
 
 /** A plate's parts and how often, read off its words ("Roti + Sabzi, usually ("..."), on Sat"). */
 function platesOf(xs: string[]): { parts: string[]; share: string; days: string[] }[] {
@@ -50,7 +50,7 @@ export function fakeChooseRange(u: RangeInput): { meals: { id: string; dishes: s
       // A meal planned again by a change keeps what it had when all of it is still there to choose and nothing of it is kept off
       // (test data: a careful reader keeps a meal the change does not touch).
       const was = day.was ?? [];
-      const wasFits = !day.fix && was.length > 0 && was.every((n) => info.candidates.some((c) => c.dish === n) && !(day.not_again ?? []).includes(n) && !(day.not_for[n]?.length));
+      const wasFits = !day.chosen_before && was.length > 0 && was.every((n) => info.candidates.some((c) => c.dish === n) && !(day.not_again ?? []).includes(n) && !(day.not_for[n]?.length));
       const keep = wasFits ? was : day.keep ?? [];
       const dishes = keep.length ? [...keep, ...m.dishes.filter((n) => !keep.includes(n) && !keep.some((k) => !!kindOf(k) && kindOf(k) === kindOf(n)))] : m.dishes;
       left -= dishes.filter((n) => info.candidates.some((c) => c.dish === n && !c.yours)).length;

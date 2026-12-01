@@ -1,5 +1,4 @@
 // The save point's checks of a meal as saved (route/savePoint.ts): each person's plate, a double plate, a hard rule broken.
-import { dishKey } from "../dishText";
 import type { Db } from "../family";
 import { catalogDishId, catalogKind } from "../kinds";
 import type { PlanDay } from "../planDays";
@@ -42,7 +41,8 @@ export function doublePlatesIn(w: Week, days: SlotDay[]): string[] {
 }
 export const doublePlatesOf = (db: Db, days: SlotDay[]): string[] => (days.length ? doublePlatesIn(weekFor(db, days), days) : []);
 
-/** A dish on someone's plate that breaks their hard food rule (an allergy, an avoid, a fast, a diet), in words. */
+/** A dish on someone's plate that code reads as against their hard food rule (an allergy, an avoid, a fast, a diet), in words:
+ *  logged by the save point (a finding the model weighed), never a refusal. */
 export function hardBreaksOf(db: Db, days: SlotDay[]): string[] {
   const live = days.filter((d) => d.dishes.length && !d.skip);
   if (!live.length || !listRules(db).some((r) => r.hard)) return [];
@@ -53,19 +53,9 @@ export function hardBreaksOf(db: Db, days: SlotDay[]): string[] {
   });
 }
 
-/** Who each dish of a meal set by hand is not for: those of its people a hard rule keeps off it (they are off it, never served
- *  it; the plan then gives them their own). By dish key. */
-export function offByRules(db: Db, d: Pick<SlotDay, "date" | "slot" | "people" | "guests" | "occasion">, dishes: string[]): Map<string, string[]> {
-  const day = { ...d, id: "", new_dishes_allowed: null, skip: null, status: "planned", edited: true, note: null, created_at: "",
-    dishes: dishes.map((dish, position) => ({ id: "", position, dish, new: false, feedback_asked: false, note: null, not_for: [], for_people: [], ingredients: [] })) } as SlotDay;
-  if (!listRules(db).some((r) => r.hard) || !d.people.length) return new Map();
-  const w = weekFor(db, [day]), pd = w.days[0];
-  return new Map(dishes.map((dish) => [dishKey(dish), d.people.filter((p) => ruleBreaks(w, { ...pd, people: [p] }, dish).length > 0)] as const).filter(([, ps]) => ps.length));
-}
-
 /** A dish type planned as a dish ("Sabzi", a food the model judged a kind of dish there: "Aloo" on a lunch's sabzi), in words:
- *  never saved, whatever path planned it (exp.3: a fallback plate had a vegetable's name alone as its sabzi). A meal the family
- *  set by hand is theirs as they named it (their "Papad"), never planned. */
+ *  logged by the save point (exp.3: a fallback plate had a vegetable's name alone as its sabzi). A meal the family set by hand is
+ *  theirs as they named it (their "Papad"), never planned. */
 export function typesAsDishesOf(db: Db, days: SlotDay[]): string[] {
   const live = days.filter((d) => d.dishes.length && !d.skip && !d.edited);
   if (!live.length) return [];

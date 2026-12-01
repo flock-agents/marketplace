@@ -1694,11 +1694,12 @@ export function fillWeek(input: FillInput): FillResult {
  *  (roti, rice, curd) and a dish for some people only (a swap's, a person's own) are never cut, nor the own dish of those a
  *  dish is not for. The first ones stay. */
 export function withinPlate(plate: readonly FilledDish[], s: Pick<Slot, "kind" | "templates">, placeOf: (name: string) => DishPlace | null | undefined, where = ""): FilledDish[] {
-  const kept = platesKept(plate, s, placeOf);
+  const kept = keptToPlate(plate, s, placeOf);
   if (kept.length < plate.length) ruleImpact({ stage: "plan", rule: "fillWeek.withinPlate", quote: where, before: plate.map((x) => x.name), after: kept.map((x) => x.name), effect: "dropped" });
   return kept;
 }
-function platesKept(plate: readonly FilledDish[], s: Pick<Slot, "kind" | "templates">, placeOf: (name: string) => DishPlace | null | undefined): FilledDish[] {
+/** The dishes of a plate within what the meal's plates hold (pure: withinPlate logs what it leaves out). */
+export function keptToPlate(plate: readonly FilledDish[], s: Pick<Slot, "kind" | "templates">, placeOf: (name: string) => DishPlace | null | undefined): FilledDish[] {
   const kept = partsKept(plate, s, placeOf);
   // A whole rice dish is its own rice (Q2: "Rice, Lemon rice"): the plain rice beside it goes.
   const riceDish = (x: FilledDish) => { const kind = placeOf(x.name)?.kind; return !x.for_people.length && !!kind && catalogKind(kind)?.part === "complete"

@@ -1,5 +1,13 @@
 # Changelog
 
+## 4.6.2-exp.6
+
+- I decide what goes on each plate myself, with your family's words in front of me. When something looks off (a dish someone
+  avoids, the same dish twice, something new past your weekly number), I take it as a hint, not a rule.
+- When visitors keep a food rule, I can keep a dish for the family and give the visitors their own, or pick something everyone
+  eats.
+- Your changes go in as you ask. If I spot something worth a second look, I check once and then go with what fits.
+
 ## 4.6.2-exp.5
 
 - When you comment on the plan, I look at the whole week and change what needs changing myself: say a dish comes too often

@@ -29,7 +29,10 @@ export type DishView = { name: string; key: string; kind: string | null; role: R
 
 /** One person at a meal: what is on their plate, what of it breaks their critical needs, what they said about food. */
 export type EaterView = { name: string; plate: DishView[];
-  /** Their critical needs the meal breaks (an allergy, a strict diet, a medical need, a fast), in words. */ breaks: string[];
+  /** Their critical needs the meal breaks (an allergy, a strict diet, a medical need, a fast), in words: the critical gate's
+   *  fallback where the model's rule question has no answer. */ breaks: string[];
+  /** Their hard rules at this meal in the family's words, and what code notices of their plate against them (findings). */
+  hardRules?: string[]; ruleFindings?: string[];
   /** puree | mashed for a baby: their plate must have food that can be made so. */ portionForm: string | null;
   likes: string[]; dislikes: string[]; goals: string[];
   /** Their soft rules that hold at this meal, and whether a dish on their plate keeps each. */ shoulds: { quote: string; kept: boolean; need?: string[]; within?: number }[];
@@ -60,7 +63,10 @@ export type MealView = { /** A template weighed before it is filled (score/choos
   /** The day the plan is made, when known: a dish needing the night before cannot be made for it. */ today: string | null;
   /** The model's atomic answers for this meal (score/atoms.ts), standing in for the formulas of the factors they answer; `missed`:
    *  the questions with no answer (their factors measured by the formula). */
-  judged?: { meal: Partial<Record<FactorId, Measure>>; person: Record<string, Partial<Record<FactorId, Measure>>>; missed: number } };
+  judged?: { meal: Partial<Record<FactorId, Measure>>; person: Record<string, Partial<Record<FactorId, Measure>>>; missed: number;
+    /** The model's answer to each eater's rule question (does the plate keep their hard rules): the critical gate's word;
+     *  "unknown": asked twice, no answer. */ rules?: Record<string, Measure | "unknown">;
+    /** The model's answer to what code noticed about the meal (findings): whether they matter; "unknown": no answer. */ noticed?: Measure | "unknown" } };
 
 /** A factor's measure: 0 to 10 with why, or null when it says nothing about this meal. */
 export type Measure = { value: number; reason: string } | null;
@@ -72,4 +78,6 @@ export type MealScore = { date: string; slot: string; gates: GateResult[]; valid
   scores: { household: number; people: number; variety: number; ease: number; person: Record<string, number> };
   /** The weights used for this meal (busy meals shift People to Ease; the variety place scales Variety), percent. */ weights: Record<PartName, number>;
   overall: number; reasons: string[];
-  /** A dish or main food had at another meal the same day (bhindi at lunch and dinner): sent to repair, never a gate. */ sameDay?: string[] };
+  /** A dish or main food had at another meal the same day (bhindi at lunch and dinner): a finding, never a gate. */ sameDay?: string[];
+  /** The model's answer to what code noticed about the meal (0 to 10, 10: nothing that matters); none: not asked or answered. */
+  noticed?: { value: number; why: string } | "unknown" };

@@ -13,10 +13,17 @@ import type { DishView, EaterView, GateResult, MealView } from "./types";
 const BABY_FORMS = ["puree", "mashed"];
 const formable = (d: DishView) => d.role !== "side";
 
-/** Every eater's critical needs met: no dish on their plate breaks an allergy, a strict diet, a medical need or a fast, and a
- *  baby's plate has food that can be pureed or mashed. */
+/** Below this, the model's answer to an eater's rule question (score/atoms.ts) says their plate does not keep their hard rules. */
+export const RULES_KEPT = 5;
+/** Every eater's critical needs met: their plate keeps their allergies, strict diets, medical needs and fasts (owner, exp.6: the
+ *  model's judgement of their plate against the family's words and code's findings; a score the model left unknown never fails;
+ *  code's reading only where no answer was kept and none marked unknown: a test's fake model, or a plan re-scored after the
+ *  process restarted), and a baby's plate has food that can be pureed or mashed. */
 export function criticalGate(m: MealView): GateResult {
-  const per = m.eaters.map((e) => ({ e, why: [...e.breaks, ...(e.portionForm && BABY_FORMS.includes(e.portionForm) && !e.plate.some(formable)
+  const rulesOf = (e: EaterView): string[] => { const j = m.judged?.rules?.[e.name];
+    if (j === "unknown") return [];
+    return j ? (j.value < RULES_KEPT ? [`${e.name}: ${j.reason.replace(/^judged: /, "")}`] : []) : e.breaks; };
+  const per = m.eaters.map((e) => ({ e, why: [...rulesOf(e), ...(e.portionForm && BABY_FORMS.includes(e.portionForm) && !e.plate.some(formable)
     ? [`${e.name} needs ${e.portionForm} food and has none`] : [])] })).filter((x) => x.why.length);
   return { gate: "critical", ok: !per.length, reason: per.length ? per.flatMap((x) => x.why).join("; ") : "every eater's needs are met", who: per.map((x) => x.e.name) };
 }

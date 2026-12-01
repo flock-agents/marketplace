@@ -150,7 +150,7 @@ export function migratePlates(tx: Db, by: string, changes: Change[]): MigrationL
       log.movedDishes += add.length;
       log.movedDays++;
     }
-    if (put.length) savePlan(tx, { scope: scopeOf("correction", [...put, ...drop], `${s.name} made a plate rule`), put, drop, said: "answer", migration: true }, by, changes);
+    if (put.length) savePlan(tx, { scope: scopeOf("correction", [...put, ...drop], `${s.name} made a plate rule`), put, drop, said: "answer" }, by, changes);
     tx.delete(slots_t).where(eq(slots_t.id, s.id)).run();
     changes.push(["slots", s.id, "delete", by]);
     log.slots++;
