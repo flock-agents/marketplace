@@ -22,6 +22,8 @@ export type SetupState = {
   questions: OpenQuestion[];
   read: string[];
   chat: ChatLine[];
+  /** An open setup question answered in part, by its id: only the missing piece, worded by the read to recall what was said. */
+  recall?: Record<string, string>;
   /** Questions handed out by the status ("anything special?"): any reply from the family closes them. */
   handedOut?: string[];
   firstPlan?: { from: string; to: string } | null;

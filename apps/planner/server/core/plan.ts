@@ -3,6 +3,7 @@
 import type { Ask, Asked } from "./ask";
 import { IDEAS_TEXT } from "./catalog";
 import { eatersText, householdText, mealsText } from "./context";
+import { findingsSection } from "./findings";
 import { platesFor, presentAt } from "./presence";
 import { mealKey, type Household, type Plate, type PlannedMeal } from "./types";
 
@@ -48,11 +49,15 @@ How a meal is planned:
 - Variety: no dish two days running or at lunch and dinner the same day; no main food twice in a day (potato three ways); a dish the
   family swapped out does not come back; repeats the family asked for ("rajma twice a week") are kept.
 - Mostly the family's own dishes (from their words and history); new dishes only as many as the setting allows.
-- Notes only for a person or group, on their plate: a short instruction for them ("two phulkas, no rice", "less spicy"), only
-  when needed. No other notes: no prep notes ("soak the rajma overnight"), no cooking tips, no notes on a meal. Never rule text,
-  reasons or scores.
+- Standing needs and preferences ("less oil", "extra ghee on her chapati", "low spice") are kept by the dishes you choose and
+  are never written as notes: the cook knows them. A note goes on a person's plate only when that plate at this meal differs from
+  the others: their own dish, or a one-off instruction for this meal only ("two phulkas, no rice" where the others have rice).
+  No other notes: no reminders, no prep notes ("soak the rajma overnight"), no cooking tips, no notes on a meal. Never rule
+  text, reasons or scores.
 - Each meal to plan is listed by its id ("2026-12-02|Breakfast"): return every one of them, each with that exact id.
 - When a meal comes with "family wants" or "failed because", that is what to fix there.
+- Findings, when given, are automatic observations from code (repeats across the plan), not rules; they may be wrong or not
+  matter. Use them to keep the meals you plan from repeating what is already there.
 - new_to_family: the dishes you planned that this family has not mentioned or had before.`;
 
 const PLATE = { type: "object", properties: { who: { type: "string" }, dishes: { type: "array", items: { type: "string" } }, packed: { type: "boolean" }, note: { type: "string" } },
@@ -72,6 +77,8 @@ export const PLAN_SCHEMA = {
 export type PlanInput = {
   household: Household; today: string; targets: Target[]; fixed: PlannedMeal[]; history: PlannedMeal[];
   dishNotes: string[]; newDishesPerWeek: number;
+  /** Code's automatic observations about the plan as it is (repeats). */
+  findings?: string[];
 };
 
 /** A target's id, as the prompt names it and the answer gives it back. */
@@ -90,6 +97,7 @@ export function planPrompt(i: PlanInput): { system: string; user: string; schema
     "Meals to plan:", ...i.targets.map((t) => targetLine(i.household, t)), "",
     "Other meals in this range (fixed, for context only, do not return them):", mealsText(i.fixed), "",
     "Recent meals (history):", mealsText(i.history), "",
+    ...findingsSection(i.findings ?? []),
     ...(i.dishNotes.length ? ["What the family said about dishes before:", ...i.dishNotes, ""] : []),
     "Dish ideas (optional, by kind):", IDEAS_TEXT,
   ].join("\n");
@@ -114,8 +122,6 @@ function mealOf(m: RawMeal): PlannedMeal {
   return { date: str(m.date), meal: str(m.meal), status, dishes, plates: status === "cook" ? plates : [], cook: str(m.cook) || null, note: null };
 }
 
-/** The targets the model's meals answer, each meal under its target's own date and name: matched by the id given, else by its
- *  date and meal name (trimmed, any case). Meals that answer no target are counted, never saved. */
 /** A cooked meal's plates, one per person eating it: their own plate, else their group's, else the shared one the model gave. */
 export function perPerson(m: PlannedMeal, h: Household): PlannedMeal {
   if (m.status !== "cook") return m;
@@ -123,6 +129,8 @@ export function perPerson(m: PlannedMeal, h: Household): PlannedMeal {
   return present.length ? { ...m, plates: platesFor(m, present, h.tree) } : m;
 }
 
+/** The targets the model's meals answer, each meal under its target's own date and name: matched by the id given, else by its
+ *  date and meal name (trimmed, any case). Meals that answer no target are counted, never saved. */
 function matchMeals(raw: RawMeal[], targets: Target[]): { meals: PlannedMeal[]; stray: string[] } {
   const byId = new Map(targets.map((t) => [targetId(t), t]));
   const byLoose = new Map(targets.map((t) => [looseKey(t.date, t.meal), t]));

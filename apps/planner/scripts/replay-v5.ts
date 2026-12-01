@@ -59,7 +59,13 @@ export async function replay(name: string, o: { model: ModelCall; rows: CallRow[
       await run("tell", l.text, { lines: [...prev, { id: `f${i}`, who: l.who, text: l.text }], butler: "Butler" });
       const s = await k.op("status", {});
       if (s.act_now) { await run("plan", "(the status says the first plan is ready)", {}); planned = true; }
-    } else await run("tell", l.text, { lines: [{ id: `f${i}`, who: l.who, text: l.text }] });
+    } else {
+      await run("tell", l.text, { lines: [{ id: `f${i}`, who: l.who, text: l.text }] });
+      // The setup's rest of the week, when the status says to plan it now (as the Butler would).
+      const s = await k.op("status", {});
+      const rest = s.act_now ? /from: "(\d{4}-\d{2}-\d{2})", days: (\d+)/.exec(String(s.focus)) : null;
+      if (rest) await run("plan", "(the status says to plan the rest of the week)", { from: rest[1], days: Number(rest[2]) });
+    }
   }
   const h = k.planner.week.households.load().household;
   const meals = k.planner.week.plans.list("2000-01-01", "2100-01-01");

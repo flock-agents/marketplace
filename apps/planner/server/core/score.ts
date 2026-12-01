@@ -4,6 +4,7 @@
 // to compare rounds, and lists the meals the model says fail.
 import type { Ask, Asked } from "./ask";
 import { householdText, mealsText, nameOf } from "./context";
+import { findingsSection } from "./findings";
 import { needsFor, platesFor, presentAt } from "./presence";
 import { allNeeds, mealKey, type Household, type PlannedMeal, type Weights } from "./types";
 
@@ -25,24 +26,31 @@ four things and return JSON. Judge only from the household and the plan given (t
    (a ghee-rich paratha for an adult on low oil and high protein) scores low for them. Is every dish one specific dish someone can
    cook from its name? A category of food ("Dal": which dal?, "Sabzi", "Usual sabji", "Curry", "Rice dish", "Salad") fails the
    plate; why names it and asks for a specific dish ("Moong dal", "Bhindi sabzi"). During a fast the plate is what the fast
-   allows; accompaniments alone are no plate. A note on a plate should only be a short instruction for that
-   person ("two phulkas, no rice", "less spicy"); any other note (a prep step, a cooking tip) is a minor issue: score the plate a
-   little lower, never fail it for that alone. who: the person's id as listed. score 0 to 10 (10: complete, goes together, keeps
+   allows; accompaniments alone are no plate. Check the plate against every need listed for that person, one by one,
+   in its own words: "plain phulka or chapati" is broken by a missi roti or a paratha on their plate. A standing need is kept by
+   the dishes themselves and needs no note: a plate with no note is fine. A note is only for what is different on that plate at
+   that meal (their own dish, or a one-off instruction for this meal); a note that only restates a standing need ("less oil",
+   "extra ghee on her chapati"), a prep step or a cooking tip is a minor issue: score the plate a little lower, never fail it for
+   that alone. who: the person's id as listed. score 0 to 10 (10: complete, goes together, keeps
    their needs; 0: not a meal for them), ok false when it fails, why.
 2. sessions: each cooking session (a cook's visit, or whoever cooks a meal: the meals made in one go). Judge its effort by what its
    dishes share, not by counting them: variations from the same dough, batter, pan or pot in the same session add little (missi
    roti or a paratha from the roti dough, a ghee roast dosa from the same batter, a less spicy portion set aside before the
    tempering); a dish with its own separate preparation adds more. Judge it against the time the family said that cook has.
-   score 0 to 10 (10: fits easily; 0: cannot be done), ok, why naming what makes it too much, and meals: the meals it covers.
+   score 0 to 10 (10: fits easily; 0: cannot be done), ok, why naming what makes it too much, and meals: the meals it covers
+   that may change.
 3. variety: the whole plan with the recent meals. What the family said must come back comes as often as they said: never a fault,
-   and a required repeat that comes less often than said is a problem. Everything else varies: no dish or main vegetable again
-   too soon, never at two meals of one day, no main food twice in a day, no dish they swapped out coming back. score 0 to 10, ok,
-   why, and meals: the meals best changed.
+   and a required repeat that comes less often than said is a problem. Their everyday staple (the roti or rice they eat at every
+   meal) is no repeat. Everything else varies: no dish or main vegetable again too soon (a sabzi or a dal twice in three days is
+   too soon), never at two meals of one day, never on back-to-back days, no main food twice in a day, no dish they swapped out
+   coming back. Go through every repeat in the findings and judge each one. score 0 to 10, ok, why naming each repeat that is a
+   problem, and meals: the meals best changed, only from "Meals that may change" (of a repeat between a meal that may change and
+   one that may not, name the one that may change).
 4. needs: every need on the checklist (each with its id and whose it is), met or not by the plan as a whole, why, and meals: where
    it is broken (for one not met, the meals best changed to meet it).
 
-Meals are written as "YYYY-MM-DD Meal". "why" is for the planner: say exactly what is wrong and what would fix it. Notes marked as
-automatic observations come from code: they are not rules and may be wrong; use them only if they hold.`;
+Meals are written as "YYYY-MM-DD Meal". "why" is for the planner: say exactly what is wrong and what would fix it. Findings come
+from code: they are automatic observations, not rules, and may be wrong or not matter; use them only where they hold.`;
 
 const KEYS = { type: "array", items: { type: "string" } };
 const FINDING = { type: "object", properties: { score: { type: "number" }, ok: { type: "boolean" }, why: { type: "string" }, meals: KEYS }, required: ["score", "ok", "why", "meals"] };
@@ -60,7 +68,8 @@ export const SCORE_SCHEMA = {
   required: ["meals", "sessions", "variety", "needs"],
 };
 
-export type ScoreInput = { household: Household; plan: PlannedMeal[]; history: PlannedMeal[]; toScore: PlannedMeal[]; observations: string[] };
+/** `changeable`: the meals a failure may name for change (sessions, variety); `findings`: code's automatic observations. */
+export type ScoreInput = { household: Household; plan: PlannedMeal[]; history: PlannedMeal[]; toScore: PlannedMeal[]; changeable: string[]; findings: string[] };
 
 /** A need as the scorer reads it: its id, whose, its words and scope. */
 const needLine = (h: Household, x: ReturnType<typeof allNeeds>[number]): string =>
@@ -84,7 +93,8 @@ export function scorePrompt(i: ScoreInput): { system: string; user: string; sche
     "Recent meals (history):", mealsText(i.history), "",
     "Plates to score:", i.toScore.length ? i.toScore.map((m) => platesText(i.household, m)).join("\n") : "(none: their scores are known)", "",
     "Needs checklist:", needsText(i.household), "",
-    ...(i.observations.length ? ["Automatic observations (from code, not rules, may be wrong):", ...i.observations.map((o) => `- ${o}`), ""] : []),
+    "Meals that may change:", i.changeable.join(", ") || "(none)", "",
+    ...findingsSection(i.findings),
   ].join("\n");
   return { system: SCORE_SYSTEM, user, schema: SCORE_SCHEMA };
 }

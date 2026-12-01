@@ -86,7 +86,8 @@ describe("M2: the first plan", () => {
     // The message: the plain list, the reply's words, the link; nothing internal.
     expect(r.message).toContain("Wednesday to Friday is planned.");
     expect(r.message).toContain("*Wednesday*");
-    expect(r.message).toContain("Dinner: Phulka, Toor dal tadka, Bhindi sabzi. two phulkas, no rice for Appa");
+    // Appa's plate is the meal's own: his standing "two phulkas, no rice" note restates a need and is not shown.
+    expect(r.message).toContain("Dinner: Phulka, Toor dal tadka, Bhindi sabzi\n");
     expect(r.message).toContain("Lunch: Steamed rice, Drumstick sambar, Beans poriyal, Curd, Curd rice for Agastya");
     expect(r.message).not.toMatch(/box|tiffin|pack/i);
     expect(r.message).toContain(REPLY.message);
@@ -96,12 +97,16 @@ describe("M2: the first plan", () => {
     expect(model.calls[4].user).toContain("Still not working (for you only):\n(nothing)");
   });
 
-  it("a revise round that scores no better is not kept, and the loop stops", async () => {
+  it("a revise round that scores no better is dropped; the next round tries the other failing meals; nothing left to try stops it", async () => {
     const worse = { ...FAILS, meals: FAILS.meals.map((m) => ({ ...m, plates: m.plates.map((p) => ({ ...p, score: 1, ok: false })) })) };
     const model = fakeModel({ plan: [FIRST], score: [FAILS, worse], revise: [REVISED], reply: [REPLY] });
     const k = await setup(model);
     await k.op("plan", {});
-    expect(model.purposes()).toEqual(["plan", "score", "revise", "score", "reply"]);
+    // Round 2 is asked for the meals the dropped round's scoring found failing that round 1 did not try (its answer misses
+    // them, so they are asked once more); it is no better either, and every failing meal has been tried.
+    expect(model.purposes()).toEqual(["plan", "score", "revise", "score", "revise", "revise", "score", "reply"]);
+    expect(model.calls[4].user).not.toContain("- 2026-12-02|Dinner");
+    expect(model.calls[4].user).toContain("- 2026-12-03|Breakfast");
     const wedDinner = k.planner.week.plans.list("2026-12-02", "2026-12-02").find((m) => m.meal === "Dinner")!;
     expect(wedDinner.dishes).toEqual(["Phulka", "Dal", "Bhindi sabzi"]);
   });

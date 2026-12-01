@@ -3,7 +3,7 @@
 // model chose.
 import catalogJson from "../kinds.json";
 
-type JsonItem = { name: string; aka?: string[]; ingredients?: { name: string }[]; tier?: string };
+type JsonItem = { name: string; aka?: string[]; ingredients?: { name: string; main?: boolean }[]; tier?: string };
 type JsonKind = { name: string; items: JsonItem[] };
 const KINDS = (catalogJson as unknown as { kinds: JsonKind[] }).kinds;
 
@@ -15,6 +15,9 @@ for (const k of KINDS) for (const it of k.items) for (const n of [it.name, ...(i
 
 /** The ingredient names of a dish the catalog knows by this name; [] for one it does not. */
 export const ingredientsOf = (dish: string): string[] => (ITEMS.get(norm(dish))?.ingredients ?? []).map((i) => i.name);
+
+/** The main ingredients of a dish the catalog knows by this name ("Gajar matar": carrot, green peas); [] for one it does not. */
+export const mainIngredientsOf = (dish: string): string[] => (ITEMS.get(norm(dish))?.ingredients ?? []).filter((i) => i.main).map((i) => i.name);
 
 /** Dish ideas by kind, one line a kind (rare ones left out), for the planner's prompt. */
 export const IDEAS_TEXT = KINDS.map((k) => `${k.name}: ${k.items.filter((i) => i.tier !== "rare").map((i) => i.name).join("; ")}`).join("\n");

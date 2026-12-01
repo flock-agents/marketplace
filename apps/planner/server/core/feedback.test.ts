@@ -100,17 +100,17 @@ describe("M3: feedback", () => {
     expect(r.message).toBeUndefined();
   });
 
-  it("the family's own edit from the Week page is never planned over, even when the scorer flags it", async () => {
+  it("the family's own edit from the Week page is never planned over; a repeat on an untouched meal never rewrites it", async () => {
     const model = fakeModel({ read: [{ touches: [{ date: "2026-12-04", meal: "Lunch", want: "something lighter" }], answered: [], saved: [] }],
       score: [{ ...allPass(WEEK), variety: { score: 3, ok: false, why: "chapati every lunch", meals: ["2026-12-04 Lunch", "2026-12-03 Lunch"] } }, allPass(WEEK)],
       plan: [{ meals: [] }], revise: [{ meals: [meal("2026-12-03", "Lunch", ["Chapati", "Tinda sabzi"])] }], reply: [{ message: "", question: "" }] });
     const k = await owner(model);
     await k.owner("POST", "/api/slot-days", { date: "2026-12-04", slot: "Lunch", dishes: [{ dish: "Rajma chawal" }] });
     await k.op("tell", { lines: [{ text: "friday lunch lighter", who: "Yogesh" }] });
-    // The family's edit is locked: not asked of the planner, not revised.
-    expect(model.purposes()).toEqual(["read", "score", "revise", "score", "reply"]);
-    expect(model.calls[2].user).not.toContain("- 2026-12-04|Lunch");
+    // The family's edit is locked: not asked of the planner, not revised; Thursday's lunch was not named, so its repeat stays.
+    expect(model.purposes()).toEqual(["read", "score", "reply"]);
     expect(k.planner.week.plans.list("2026-12-04", "2026-12-04").find((m) => m.meal === "Lunch")!.dishes).toEqual(["Rajma chawal"]);
+    expect(k.planner.week.plans.list("2026-12-03", "2026-12-03").find((m) => m.meal === "Lunch")!.dishes).toEqual(["Chapati", "Bhindi sabzi", "Masoor dal"]);
   });
 
   it("a read that fails: nothing is lost, the Butler is told to come back to it", async () => {

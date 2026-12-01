@@ -33,19 +33,26 @@ describe("a meal as the family reads it", () => {
   });
 
 
-  it("a kitchen note says whom it is for", () => {
-    const m = meal(["Phulka", "Toor dal tadka"], [{ who: "yogesh", dishes: ["Phulka", "Toor dal tadka"] }, { who: "appa", dishes: ["Phulka", "Toor dal tadka"], note: "two phulkas, no rice" }]);
-    expect(mealText(m, TREE)).toBe("Dinner: Phulka, Toor dal tadka. two phulkas, no rice for Appa");
+  it("a kitchen note on a plate that differs says whom it is for", () => {
+    const all = ["Steamed rice", "Phulka", "Toor dal tadka"];
+    const m = meal(all, [{ who: "yogesh", dishes: all }, { who: "kritika", dishes: all }, { who: "appa", dishes: ["Phulka", "Toor dal tadka"], note: "two phulkas, no rice" }]);
+    expect(mealText(m, TREE)).toBe("Dinner: Steamed rice, Phulka, Toor dal tadka. two phulkas, no rice for Appa");
   });
 });
 
 describe("notes", () => {
-  it("only a person's own instruction shows, for them; a meal note never shows", () => {
-    const m: PlannedMeal = { ...meal(["Phulka", "Toor dal tadka"], [{ who: "yogesh", dishes: ["Phulka", "Toor dal tadka"] },
-      { who: "evani", dishes: ["Phulka", "Toor dal tadka"], note: "less spicy" }]), note: "soak the dal the night before" };
+  it("a person's own instruction shows with their own dish; a meal note never shows", () => {
+    const m: PlannedMeal = { ...meal(["Phulka", "Toor dal tadka", "Plain khichdi"], [{ who: "yogesh", dishes: ["Phulka", "Toor dal tadka"] },
+      { who: "kritika", dishes: ["Phulka", "Toor dal tadka"] }, { who: "evani", dishes: ["Plain khichdi"], note: "soft, less salt today" }]), note: "soak the dal the night before" };
     const text = mealText(m, TREE);
-    expect(text).toBe("Dinner: Phulka, Toor dal tadka. less spicy for Evani");
+    expect(text).toBe("Dinner: Phulka, Toor dal tadka, Plain khichdi for Evani. soft, less salt today for Evani");
     expect(text).not.toContain("soak");
+  });
+
+  it("standing needs written as notes on plates like everyone's never show (the owner run's 'less oil' on every meal)", () => {
+    const d = ["Phulka", "Beans sabzi"];
+    const m = meal(d, [{ who: "yogesh", dishes: d, note: "less oil" }, { who: "kritika", dishes: d, note: "less oil" }, { who: "evani", dishes: d, note: "extra ghee on her phulka" }], "Lunch");
+    expect(mealText(m, TREE)).toBe("Lunch: Phulka, Beans sabzi");
   });
 });
 

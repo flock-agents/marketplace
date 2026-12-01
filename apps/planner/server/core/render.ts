@@ -20,9 +20,14 @@ export function dishesFor(m: PlannedMeal, tree: readonly TreeNode[]): { dish: st
   });
 }
 
-/** A person's short instruction ("two phulkas, no rice for Appa"): the only notes the family reads. */
-export const notesFor = (m: PlannedMeal, tree: readonly TreeNode[]): string[] =>
-  m.plates.filter((p) => p.note).map((p) => `${p.note} for ${p.who === "household" ? "everyone" : nameOf(tree, p.who)}`);
+/** A person's short instruction ("two phulkas, no rice for Appa"): the only notes the family reads, and only on a plate that
+ *  differs from the meal's shared dishes (a dish of their own, or one of the shared dishes left out). A note on a plate like
+ *  everyone else's restates a standing need and never shows. */
+export function notesFor(m: PlannedMeal, tree: readonly TreeNode[]): string[] {
+  const shared = new Set(dishesFor(m, tree).filter((d) => !d.for).map((d) => d.dish));
+  const differs = (dishes: string[]) => { const own = new Set(dishes); return own.size !== shared.size || [...own].some((d) => !shared.has(d)); };
+  return m.plates.filter((p) => p.note && differs(p.dishes)).map((p) => `${p.note} for ${p.who === "household" ? "everyone" : nameOf(tree, p.who)}`);
+}
 
 /** One meal as a line, its dishes in the meal's order, a dish made especially for some as for them: "Dinner: Phulka, Missi roti
  *  for Evani, Lauki sabzi". Plates, boxes and packing never show. */

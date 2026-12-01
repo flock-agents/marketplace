@@ -12,8 +12,10 @@ import type { Household, PlannedMeal } from "./types";
 export type Touch = { date: string; meal: string; want: string };
 /** How a dish went, as the family said it (an answer to "did you make it, did you like it?"). */
 export type DishRating = { dish: string; date: string | null; rating: "good" | "okay" | "didnt_work" | null; note: string | null; again: boolean | null };
-export type ReadResult = { changes: Changes; touches: Touch[]; answered: string[]; skipped: string[]; question: string | null; saved: string[];
-  ratings: DishRating[]; newDishesPerWeek: number | null };
+/** An open setup question answered only in part: the missing piece, asked in a way that recalls what they said. */
+export type PartAnswer = { id: string; ask: string };
+export type ReadResult = { changes: Changes; touches: Touch[]; answered: string[]; partly: PartAnswer[]; skipped: string[]; question: string | null;
+  planQuestion: string | null; saved: string[]; ratings: DishRating[]; newDishesPerWeek: number | null };
 export type OpenSetupQuestion = { id: string; ask: string };
 
 export const READ_SYSTEM = `You keep an Indian family's household for their meal planner. You get the household as saved, the chat before
@@ -97,10 +99,17 @@ in "question" and leave that part out.
 
 Planned meals: when meals are planned (listed below), "touches" lists every planned meal from today on that the new lines change,
 each { date, meal, want }: what the family wants at that meal now, in plain words. A swap, a wish about one meal, a new rule, a new
-stay or fast: list each planned meal it affects.
+stay or fast: list each planned meal it affects. A meal only asked about is no touch.
+"plan_question": when the new lines ask about the planned meals (where a meal or a day went, what is on a day, to see the plan),
+their question in a few plain words. It is answered from the plan they are sent, so it never goes in "question": check the
+planned meals listed below and never ask back what they show.
 
-Setup: "answered" lists the ids of the open setup questions the new lines answer or make unnecessary ("the kids eat what we eat"
-answers the children's questions); "skipped" the ones they want to leave for now ("skip that", "later").
+Setup: "answered" lists the ids of the open setup questions whose facts are now known, from the new lines or already saved in the
+household ("the kids eat what we eat" answers the children's questions; a cook's visits and meals said earlier answer the cook's
+question). "partly" lists an open setup question the facts answer only in part: { id, ask }, where ask is only the missing piece,
+recalling what they said ("You said the cook comes at 6 and around 5: which meals does she make at each visit?"). Never ask again
+what is saved, and never put a setup question's missing piece in "question". "skipped" the ones they want to leave for now ("skip
+that", "later").
 
 Dishes: "ratings" when they say how a planned or past dish went (an answer to "did you make it, did you like it?"): { dish, date
 when known, rating good, okay or didnt_work, note in their words, again false when they don't want it again }. A dish they never
@@ -137,7 +146,9 @@ export const READ_SCHEMA = {
     weights: { type: ["object", "null"], properties: { plates: { type: "number" }, effort: { type: "number" }, variety: { type: "number" }, needs: { type: "number" } } },
     touches: { type: "array", items: { type: "object", properties: { date: { type: "string" }, meal: { type: "string" }, want: { type: "string" } }, required: ["date", "meal", "want"] } },
     answered: { type: "array", items: { type: "string" } },
+    partly: { type: "array", items: { type: "object", properties: { id: S, ask: S }, required: ["id", "ask"] } },
     question: NS,
+    plan_question: NS,
     saved: { type: "array", items: { type: "string" } },
     skipped: STRS,
     ratings: { type: "array", items: { type: "object", properties: { dish: S, date: NS, rating: { type: ["string", "null"], enum: ["good", "okay", "didnt_work", null] }, note: NS, again: { type: ["boolean", "null"] } }, required: ["dish"] } },
@@ -147,7 +158,7 @@ export const READ_SCHEMA = {
 };
 
 type RawRead = { tree?: Changes["tree"]; routine?: Changes["routine"]; needs?: Changes["needs"]; weights?: Changes["weights"];
-  touches?: Touch[]; answered?: string[]; skipped?: string[]; question?: string; saved?: string[]; ratings?: Partial<DishRating>[]; new_dishes_per_week?: number | null };
+  touches?: Touch[]; answered?: string[]; partly?: Partial<PartAnswer>[]; skipped?: string[]; question?: string; plan_question?: string; saved?: string[]; ratings?: Partial<DishRating>[]; new_dishes_per_week?: number | null };
 
 export type ReadInput = { household: Household; today: string; lines: ChatLine[]; recent: ChatLine[]; planned: PlannedMeal[]; open: OpenSetupQuestion[] };
 
@@ -176,8 +187,10 @@ export async function readStep(ask: Ask, i: ReadInput): Promise<Asked<ReadResult
     changes: { tree: j.tree, routine: j.routine, needs: j.needs, weights: j.weights },
     touches,
     answered: (Array.isArray(j.answered) ? j.answered : []).map(str).filter(Boolean),
+    partly: (Array.isArray(j.partly) ? j.partly : []).filter((x) => str(x?.id) && str(x?.ask)).map((x) => ({ id: str(x.id), ask: str(x.ask) })),
     skipped: (Array.isArray(j.skipped) ? j.skipped : []).map(str).filter(Boolean),
     question: str(j.question) || null,
+    planQuestion: str(j.plan_question) || null,
     saved: (Array.isArray(j.saved) ? j.saved : []).map(str).filter(Boolean),
     ratings: (Array.isArray(j.ratings) ? j.ratings : []).filter((x) => str(x?.dish)).map((x) => ({ dish: str(x.dish), date: str(x.date) || null,
       rating: (["good", "okay", "didnt_work"] as const).find((v) => v === x.rating) ?? null, note: str(x.note) || null, again: typeof x.again === "boolean" ? x.again : null })),

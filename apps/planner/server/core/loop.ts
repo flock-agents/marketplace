@@ -1,9 +1,13 @@
 // Plan, score, revise: the asked meals are planned, the whole range is scored, and the meals the scorer says fail go back to the
-// planner with its own reasons. A round is kept only when the household-weighted score is higher; the loop stops when nothing
-// fails, nothing can be changed, or a round is no better. Plates of a meal that did not change keep their score.
+// planner with its own reasons. Only the asked meals may change, and any meal a need the scorer says is not met names; a repeat
+// or an effort finding on another meal never rewrites it. A round is kept only when the household-weighted score is higher; a
+// round that is not better is dropped and the next one tries the failing meals not tried yet (also those the dropped round's
+// scoring found). The loop stops when nothing is left to try or after the last round. Plates of a meal that did not change keep
+// their score.
 import type { Ask } from "./ask";
 import { mealLine } from "./context";
 import { planStep, type Target } from "./plan";
+import { varietyFindings } from "./findings";
 import { failing, scoresLog, scoreStep, total, type MealScore, type Scores } from "./score";
 import { mealKey, type Household, type PlannedMeal } from "./types";
 
@@ -33,20 +37,22 @@ export async function planLoop(ask: Ask, i: LoopInput, log: (l: string) => void 
   const trace: string[] = [];
   const plateCache = new Map<string, MealScore>();
   const newToFamily = new Set<string>();
+  const asked = new Set(i.targets.map(mealKey).filter((k) => !i.locked.has(k)));
+  const findings = (current: PlannedMeal[]) => varietyFindings([...i.history, ...current]);
 
   const plan = async (targets: Target[], current: PlannedMeal[], purpose: "plan" | "revise") => {
     trace.push(purpose);
     const keys = new Set(targets.map(mealKey));
     return planStep(ask, { household: i.household, today: i.today, targets, fixed: current.filter((m) => !keys.has(mealKey(m))), history: i.history,
-      dishNotes: i.dishNotes, newDishesPerWeek: i.newDishesPerWeek }, purpose, log);
+      dishNotes: i.dishNotes, newDishesPerWeek: i.newDishesPerWeek, findings: findings(current) }, purpose, log);
   };
-  const score = async (current: PlannedMeal[], asked: Target[]) => {
+  const score = async (current: PlannedMeal[], wanted: Target[]) => {
     trace.push("score");
     const toScore = current.filter((m) => m.status === "cook" && !plateCache.has(mealLine(m)));
-    const missing = asked.filter((t) => !current.some((m) => mealKey(m) === mealKey(t)));
+    const missing = wanted.filter((t) => !current.some((m) => mealKey(m) === mealKey(t)));
     const unused = current.flatMap((m) => m.status !== "cook" || !m.plates.length ? [] : m.dishes.filter((d) => !m.plates.some((p) => p.dishes.includes(d))).map((d) => `${mealKey(m)}: ${d} is cooked but on nobody's plate.`));
-    const observations = [...missing.map((t) => `${mealKey(t)} was asked for but has no plan.`), ...unused];
-    const r = await scoreStep(ask, { household: i.household, plan: current, history: i.history, toScore, observations });
+    const observed = [...missing.map((t) => `${mealKey(t)} was asked for but has no plan.`), ...unused, ...findings(current)];
+    const r = await scoreStep(ask, { household: i.household, plan: current, history: i.history, toScore, changeable: [...asked], findings: observed });
     if (!r.ok) return r;
     for (const m of r.json.meals) { const meal = current.find((x) => mealKey(x) === mealKey(m)); if (meal) plateCache.set(mealLine(meal), m); }
     const meals = current.flatMap((m) => plateCache.get(mealLine(m)) ?? []);
@@ -55,7 +61,7 @@ export async function planLoop(ask: Ask, i: LoopInput, log: (l: string) => void 
     return { ok: true as const, json: scores };
   };
 
-  // No meal asked (a new rule or stay): the plan as it is is checked, and only what now fails is planned again.
+  // No meal asked (a new rule or stay): the plan as it is is checked, and only what now breaks a need is planned again.
   let best = i.range;
   if (i.targets.length) {
     const first = await plan(i.targets, i.range, "plan");
@@ -69,21 +75,31 @@ export async function planLoop(ask: Ask, i: LoopInput, log: (l: string) => void 
   if (!scored.ok) return { ok: false, code: scored.code, message: scored.message, trace };
   let bestScores = scored.json;
 
-  for (let round = 0; round < MAX_REVISE_ROUNDS; round++) {
-    const fails = [...failing(bestScores)].filter(([k]) => !i.locked.has(k) && best.some((m) => mealKey(m) === k));
-    if (!fails.length) break;
-    const targets: Target[] = fails.map(([k, why]) => { const m = best.find((x) => mealKey(x) === k)!; return { date: m.date, meal: m.meal, why }; });
+  /** The meals a scoring says fail that may change: asked, or named by a need not met; never locked, never tried and dropped. */
+  const tried = new Set<string>();
+  const revisable = (s: Scores): [string, string[]][] => [...failing(s)].filter(([k]) => !i.locked.has(k) && !tried.has(k) && best.some((m) => mealKey(m) === k)
+    && (asked.has(k) || s.needs.some((r) => !r.met && r.meals.includes(k))));
+  let dropped: Scores | null = null;
+
+  for (let round = 1; round <= MAX_REVISE_ROUNDS; round++) {
+    const fails = new Map(revisable(bestScores));
+    // A dropped round's scoring may see failures on meals it did not change that the kept scoring missed: they are tried too.
+    if (dropped) for (const [k, why] of revisable(dropped)) if (!fails.has(k)) fails.set(k, why);
+    if (!fails.size) break;
+    const targets: Target[] = [...fails].map(([k, why]) => { const m = best.find((x) => mealKey(x) === k)!; return { date: m.date, meal: m.meal, why }; });
     const next = await plan(targets, best, "revise");
     if (!next.ok) { log(`loop: revise failed (${next.code}), the last plan is kept`); break; }
     const candidate = merge(best, next.json.meals);
     const s = await score(candidate, targets);
     if (!s.ok) { log(`loop: score failed (${s.code}), the last plan is kept`); break; }
     const better = total(s.json, i.household.weights) > total(bestScores, i.household.weights);
-    log(`loop: round ${round + 1} ${better ? "kept" : "not better, stopped"}`);
-    if (!better) break;
+    log(`loop: round ${round} ${better ? "kept" : "not better, dropped"} (${targets.map(mealKey).join(", ")})`);
+    if (!better) { targets.forEach((t) => tried.add(mealKey(t))); dropped = s.json; continue; }
     next.json.newToFamily.forEach((d) => newToFamily.add(d));
     best = candidate;
     bestScores = s.json;
+    dropped = null;
+    tried.clear();
   }
   const before = new Map(i.range.map((m) => [mealKey(m), mealLine(m)]));
   const changed = best.filter((m) => before.get(mealKey(m)) !== mealLine(m));

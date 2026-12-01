@@ -13,6 +13,12 @@
 - What you tell me about your home is kept, every bit of it: your cook's times, who takes a tiffin, who eats out, and what each person needs.
 - I always ask whether anyone eats differently before your first plan.
 - Send your changes in one message or several in a row: I take them together.
+- After any change you get the whole plan again, day by day, so nothing looks missing.
+- Ask about the plan ("where did Friday go?") and I answer from it, with the whole plan.
+- Notes only when someone's plate is different that day, never "less oil" on every meal.
+- Repeats like the same sabzi or dal too often, or carrot two days running, are caught and changed.
+- A small change stays small: only the meals you named, and any meal that goes against what you just said.
+- Something you already told me during setup is never asked again; I only ask what's missing.
 
 ## 4.6.2-exp.11
 

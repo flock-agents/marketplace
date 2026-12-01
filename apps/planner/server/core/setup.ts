@@ -131,8 +131,10 @@ export function setupStatus(i: StatusInput): SetupStatus {
 
   if (!firstDay) {
     if (open) {
-      const gaps = open.map((q) => ({ id: q.id, ask: askOf(q, i), topic: "now" }));
-      const ask = roundAsk(open.map((q) => q.id));
+      // A question answered in part asks only its missing piece, as the read worded it.
+      const recall = setup.recall ?? {};
+      const gaps = open.map((q) => ({ id: q.id, ask: recall[q.id] ?? askOf(q, i), topic: "now" }));
+      const ask = open.some((q) => recall[q.id]) ? undefined : roundAsk(open.map((q) => q.id));
       return { ...base, stage: "asking", gaps, step: { do: "ask", ids: open.map((q) => q.id), ...(ask ? { ask } : {}) } };
     }
     const mine = setup.questions.filter((q) => !q.closed).slice(0, CONFIRM_MAX).map((q) => ({ text: q.text }));
