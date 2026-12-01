@@ -98,6 +98,7 @@ describe("status: one question at a time", () => {
     expect((await k.op("school_updates", { check_time: "16:00" })).ok).toBe(true);
     const s = await k.op("status", {});
     expect(s.done).toBe(false);
+    expect(s.focus).toContain('end your report to me with the routine\'s id and "run it once now"');
     expect(s.focus).not.toContain(CHECK_TIME);
     expect(s.focus).toContain("delegate");
     expect(s.focus).toContain("flock-helper");
@@ -259,7 +260,10 @@ describe("status: one question at a time", () => {
     const wait = await k.op("status", {});
     expect(wait.done).toBe(false);
     for (const t of ["Waiting for their WhatsApp", "send nothing else new", "never say the calendar is set up yet", "setup_answered { item: \"whatsapp_shared\" }",
-      "setup_answered { item: \"whatsapp_shared\", skipped: true }"]) expect(wait.focus, t).toContain(t);
+      "setup_answered { item: \"whatsapp_shared\", skipped: true }",
+      // Owner 2026-12-01: the first read runs as soon as the chats are shared, started by the agent from the interview.
+      "the one named \"Read the family's WhatsApp groups\", then POST /api/routines/<its id>/run"]) expect(wait.focus, t).toContain(t);
+    expect(wait.focus).toContain("When the Flock Assistant reports the school app's reader is live and says to run its routine once now");
     await k.op("setup_answered", { item: "whatsapp_shared" });
     // They already said the groups are for the activities: how the classes send updates is not asked.
     expect((await k.op("status", {})).done).toBe(true);

@@ -105,6 +105,7 @@ export function schoolAppBrief(s: State, kids: string[]): string {
     `Plan a skill that reads ${app} (login: { name: "${app}"${s.app_url ? `, url: "${s.app_url}"` : ""} }) and ONE routine that runs it every day at ${spokenTime(at)} (schedule "${cronAt(at)}", in the family's time zone), both on me, the agent Family Calendar is paired with (connectTo me).`,
     `The routine's chat is the family group, where Family Calendar is; with no group yet, my chat with them.`,
     `Everything the plan needs is here: ask the family nothing; send the sign-in link here as soon as the plan needs it, and signing in is their go-ahead.`,
+    `When the reader and its routine are live, end your report to me with the routine's id and "run it once now", so the family sees today's items straight away (owner 2026-12-01): I start that first run myself.`,
     `The routine puts what is new or changed on Family Calendar with its import_events operation, one call per run: { "source": "${source}", "label": "${app}", items }.`,
     `Attachments are read every time, never left as names: for every announcement, circular, diary entry or homework item with a file, the reader gets the file and reads it. How to get a file on a school portal: open the item, take the attachment link's href, and fetch it with the saved sign-in (the browser tool's fetch with the session), never a click-download, which fails when the portal opens files in its viewer. Then read it: a PDF with pdftotext, a .pptx or .docx by unzipping it and reading its text, an image by looking at it. A file that is missing (404) is skipped and noted. Homework, due dates, events, fees and notes come from what the file says, not only its title; the family never has to ask for it. A file belongs to its item: it adds no item of its own and keeps the item's ref.`,
     `Prove the file step on ONE attachment, write it into the reader's instructions, and stop there: the plan never reads the family's files or relays what they say itself; the reader does that each time it runs.`,
@@ -141,6 +142,7 @@ export async function setupStatus(cal: Cal): Promise<{ done: boolean; focus: str
   const s = readState(cal);
   const kids = await kidsOf(cal);
   const head = ["Family Calendar setup. One question per message, in plain words; a voice note works too.",
+    "When the Flock Assistant reports the school app's reader is live and says to run its routine once now: POST /api/routines/<that id>/run with the api tool, once, saying nothing about it (its result comes as its own message).",
     ...(kids.length ? [`Kids at home (from the sign-up page, so never ask their names or ages): ${kids.join(", ")}.`] : [])];
   let step: string[];
   if (!s.answered.updates) {
@@ -170,7 +172,7 @@ export async function setupStatus(cal: Cal): Promise<{ done: boolean; focus: str
   } else if (s.answered.whatsapp === "answered" && !s.answered.whatsapp_shared) {
     // The calendar is not done while their Personal Assistant is still picking the chats with them (owner, round 11).
     step = ["Waiting for their WhatsApp: their Personal Assistant is linking it and asking which chats to share, privately. Ask nothing and send nothing else new; never say the calendar is set up yet.",
-      "Done when Flock's line that they connected WhatsApp and which chats are shared arrives here, or they say they shared them: setup_answered { item: \"whatsapp_shared\" }, then call status. They say later or no: setup_answered { item: \"whatsapp_shared\", skipped: true }, one line that any time they can say \"connect WhatsApp\", then call status."];
+      "Done when Flock's line that they connected WhatsApp and which chats are shared arrives here, or they say they shared them: setup_answered { item: \"whatsapp_shared\" }; then start the first read of those chats now, so the family sees what is new straight away (owner 2026-12-01): the api tool, GET /api/routines, the one named \"Read the family's WhatsApp groups\", then POST /api/routines/<its id>/run, saying nothing about it (its result comes as its own message); then call status. They say later or no: setup_answered { item: \"whatsapp_shared\", skipped: true }, one line that any time they can say \"connect WhatsApp\", then call status."];
   } else if (s.channels?.includes("email") && !s.answered.email) {
     step = gmailStep();
   } else if (!s.answered.activities) {
