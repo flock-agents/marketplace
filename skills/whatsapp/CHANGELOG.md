@@ -3,6 +3,8 @@
 ## 2.2.0
 
 - Knows WhatsApp Communities: from WhatsApp's group metadata the store records which groups sit in which Community, and its announcements chat. `list-chats` shows a Community once, as `kind: "community"` with `groups` (the names of the groups inside it), and each of those groups with `community` (its Community's name), so Flock can share a Community with all its groups.
+- A Community whose own entry WhatsApp never sends (only its announcements chat and its groups) is still known: its announcements chat stands in for it, so it is listed with its groups and each group with its name.
+- `search` finds a chat when every word of the query is in its name or its Community's name, in any order ("Bloom keyboard" finds the keyboard group in the Community "Bloom Harlur Regular Classes"), besides a name that holds the query as before.
 
 ## 2.1.0
 

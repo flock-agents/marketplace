@@ -148,7 +148,14 @@ export class Store {
   /** The community a chat sits in: its parent's entry, for a group or the community's own announcements chat. */
   private communityChatOf(c: StoredChat): StoredChat | null {
     if (c.community) return c;
-    return c.parent ? this.data.chats[c.parent] ?? null : null;
+    if (!c.parent) return null;
+    const own = this.data.chats[c.parent];
+    if (own?.name) return own;
+    // WhatsApp often never sends the Community's own entry, only its groups and its announcements chat, which carries
+    // the Community's name (live 2026-12-01: "Bloom Harlur Regular Classes"): that chat stands in for it, under the
+    // Community's id, so its groups are still found.
+    const announce = c.announce ? c : Object.values(this.data.chats).find((x) => x.parent === c.parent && x.announce);
+    return announce ? { ...announce, jid: c.parent } : own ?? null;
   }
 
   /** The groups inside a community (not its announcements chat). */
@@ -220,7 +227,17 @@ export class Store {
   search(query: string, max: number): { chats: ChatRow[]; messages: Array<{ chat: string; from: string; text: string; time: string | null }> } {
     const q = fold(query.trim());
     const all = Object.values(this.data.chats).sort((a, b) => b.lastAt - a.lastAt);
-    const chats = all.filter((c) => fold(c.name).includes(q)).slice(0, max).map((c) => this.row(c));
+    // A chat's name holds the query, or every word of it is in its name or its Community's ("Bloom keyboard" for the
+    // keyboard group in the Community "Bloom Harlur Regular Classes"); a Community's own entry is listed by its chat.
+    const words = q.split(/[^\p{L}\p{N}&]+/u).filter(Boolean);
+    const named = (c: StoredChat): boolean => {
+      if (fold(c.name).includes(q)) return true;
+      if (words.length < 2) return false;
+      const community = this.communityChatOf(c);
+      const hay = fold(`${c.name} ${community && community !== c ? community.name : ""}`);
+      return words.every((w) => hay.includes(w));
+    };
+    const chats = all.filter((c) => !c.community && named(c)).slice(0, max).map((c) => this.row(c));
     const messages = all.flatMap((c) => c.messages.filter((m) => fold(m.text).includes(q)).map((m) => ({ chat: c.name, from: m.from, text: m.text, time: iso(m.at), at: m.at })))
       .sort((a, b) => b.at - a.at).slice(0, max).map(({ at: _at, ...m }) => m);
     return { chats, messages };
