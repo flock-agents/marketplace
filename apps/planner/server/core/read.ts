@@ -27,8 +27,10 @@ export const NEED_RULES = `  - Only the meals it is about: "plain phulka or chap
   - Break a mixed need into its parts, each its own need: "low oil, high protein: plain phulka or chapati, sabzi with less oil"
     is three: "less oil in their sabzis"; "plain wheat phulka or chapati when roti is served" (when: ["roti", "chapati",
     "phulka", "paratha"]); "some protein at the main meals, from the family's usual foods (dal, paneer, curd, eggs)".
-  - Their usual patterns are needs too: "breakfast is mostly eggs, sometimes poha" (Breakfast, range), "lunch is roti and one
-    sabzi" (Lunch, plate), beside the slot's usual words.
+  - Their usual patterns are needs too, beside the slot's usual words: "breakfast is mostly eggs, sometimes poha" (Breakfast,
+    range). A pattern said with "mostly", "usually" or "generally", or with exceptions ("roti sabzi mostly, rice maybe once a
+    week"), is judged across the days (range): most meals follow it and the exceptions they named are part of it. Only what
+    holds at every such meal is plate: "lunch is just roti and one sabzi, the cook has no time for more" (Lunch, plate).
   - Plain facts stay plain ("vegetarian, eggs are fine", "no nuts in the school box", "two phulkas and no rice at dinner",
     "khichdi on Friday dinner", "rajma chawal about twice a week"); never their whole sentence.
   - "Sometimes" stays sometimes: "he sometimes wants curd rice at night when he's tired" is "curd rice for him at a dinner now and

@@ -1,5 +1,9 @@
 # Changelog
 
+## 5.0.0-exp.6
+
+- What you eat "mostly" stays a habit, not a rule for every meal, so a pulao night you picked stays in the plan.
+
 ## 5.0.0-exp.5
 
 - When you ask for a meal a certain way, like "just ragi dosa for Appa", I keep it that way.
