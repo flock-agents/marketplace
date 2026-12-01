@@ -5,6 +5,7 @@ import { describe, expect, it } from "bun:test";
 import { boot } from "../testkit";
 import { allPass, conversation, fakeModel, familyLines } from "./fakeModel.fixture";
 import type { PlannedMeal } from "./types";
+import { NOT_READ_SAY } from "./routes";
 
 const NOW = () => new Date("2026-12-01T10:00:00");
 const plate = (dishes: string[]) => [{ who: "household", dishes }];
@@ -115,11 +116,11 @@ describe("M3: feedback", () => {
     expect(k.planner.week.plans.list("2026-12-03", "2026-12-03").find((m) => m.meal === "Lunch")!.dishes).toEqual(["Chapati", "Bhindi sabzi", "Masoor dal"]);
   });
 
-  it("a read that fails: nothing is lost, the Butler is told to come back to it", async () => {
+  it("a read that fails is not taken (503): Flock sends the lines again, the Butler is told to come back to it", async () => {
     const model = fakeModel({});
     const k = await owner(model);
     const r = await k.op("tell", { lines: [{ text: "change friday", who: "Yogesh" }] });
-    expect(r).toMatchObject({ ok: true, not_read_yet: true });
+    expect(r).toMatchObject({ status: 503, error: NOT_READ_SAY, detail: { not_read_yet: true } });
     expect(r.message).toBeUndefined();
   });
 });

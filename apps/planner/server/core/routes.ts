@@ -15,6 +15,8 @@ import { FIRST_PLAN_DAYS, firstPlanDay, householdFacts, setupStatus, type SetupS
 import { sendTo } from "./sendTo";
 
 /** What the Butler says when a read could not be made: nothing is lost, the next update reads it. */
+/** Lines the app could not read yet: not taken, so whoever sent them (Flock's setup chat) sends them again. */
+export const NOT_READ_STATUS = 503 as const;
 export const NOT_READ_SAY = "Say in a few words that you'll come back to this shortly, then go on with the next question. Nothing is lost.";
 /** How the Butler sends a plan's message. */
 export const SEND_PLAN = "Send message to the family word for word as one message, only to the people in send_to; it holds the only link they need. Then end your turn.";
@@ -67,12 +69,12 @@ export function mountCoreRoutes(hono: Hono<any>, d: RouteDeps) {
   };
 
   /** tell's answer, as the Butler reads it: what was read, the plan's message when meals changed, the question to ask first,
-   *  and the setup's fresh focus. */
+   *  and the setup's fresh focus. Lines not read answer 503, so Flock keeps its setup chat lines and sends them again. */
   const answer = async (r: MessageResult, setupDone: boolean, household: unknown) => {
     const focus = setupFocus(await statusNow());
-    if (!r.ok) return { ok: true, not_read_yet: true, say: NOT_READ_SAY, applied: [], ...focus };
-    return { ok: true, applied: r.applied, saved: r.saved, confirm: setupDone && r.question ? [r.question] : [], changed: r.changed,
-      ...(r.message ? { message: r.message, send_to: sendTo(household, d.households.load().household), instructions: SEND_PLAN } : {}), ...focus };
+    if (!r.ok) return { status: NOT_READ_STATUS, body: { not_read_yet: true, reason: NOT_READ_SAY, applied: [], ...focus } };
+    return { body: { ok: true, applied: r.applied, saved: r.saved, confirm: setupDone && r.question ? [r.question] : [], changed: r.changed,
+      ...(r.message ? { message: r.message, send_to: sendTo(household, d.households.load().household), instructions: SEND_PLAN } : {}), ...focus } };
   };
 
   // status: where the setup is and what to ask next.
@@ -86,7 +88,7 @@ export function mountCoreRoutes(hono: Hono<any>, d: RouteDeps) {
     if (!named.length) refuse("lines is required: [{ id?, text, who? }], what the family said, word for word");
     const household = await d.household().catch(() => null);
     const setupDone = !!d.households.load().setup.doneAt;
-    return { body: await answer(await d.cycle.message(named, { by }), setupDone, household) };
+    return answer(await d.cycle.message(named, { by }), setupDone, household);
   });
 
   const range = async (from: string, days: number) => {

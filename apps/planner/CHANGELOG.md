@@ -1,5 +1,9 @@
 # Changelog
 
+## 5.0.0-exp.3
+
+- A message I could not read right away is read again with your next one, so nothing you tell me gets lost.
+
 ## 5.0.0-exp.2
 
 - A cook who comes twice a day keeps both visits, each with its own time and meals.
