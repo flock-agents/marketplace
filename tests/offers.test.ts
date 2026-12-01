@@ -10,7 +10,7 @@ const offerOf = (app: string): { label: string; order: number } =>
 describe("the apps' menu offers", () => {
   it("planner, family-calendar and itinerary each offer one line, in this order", () => {
     expect(offerOf("planner")).toEqual({ label: "Planning the week's meals and groceries", order: 1 });
-    expect(offerOf("family-calendar")).toEqual({ label: "Keeping the family's calendar and reminders", order: 2 });
+    expect(offerOf("family-calendar")).toEqual({ label: "Reminders for the kids' school and activities", order: 2 });
     expect(offerOf("itinerary")).toEqual({ label: "Planning a family holiday", order: 3 });
   });
 });
