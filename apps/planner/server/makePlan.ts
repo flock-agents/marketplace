@@ -765,11 +765,12 @@ async function planInScope(deps: MakePlanDeps & { log: (line: string) => void },
   // hard rule of, a plate past the family's, an own dish more days than said), the family's words, the people, the meals around
   // and the cook's visit. The model's answer is placed as it chose it (findings asked about once, then logged). A meal the model
   // never chose is never planned by code (owner, exp.4): the plan waits.
-  // Family meals only: someone's own dish and a box that carries a meal stay as the code places them (structural, by person).
-  // A meal code reads as not cooked at home or with no one at it is asked too, with what code noticed (owner, exp.8).
-  const choosing = slots.filter((s) => s.kind === "main" && !own.some((o) => same(o.name, s.name))).map((s) => ({ slot: s,
+  // A family meal code reads as not cooked at home or with no one at it is asked too, with what code noticed; a box, an add-on and
+  // someone's own meal with the plate the fill made for it as a proposal, kept where the model leaves it (owner, exp.8).
+  const familyMeal = (name: string) => { const s = slots.find((x) => same(x.name, name)); return s?.kind === "main" && !own.some((o) => same(o.name, name)); };
+  const choosing = slots.map((s) => ({ slot: s,
     days: [...toPlan.filter((d) => same(d.slot, s.name) && !d.fixed && !d.skip && d.dishes.length > 0),
-      ...[...days, ...noOne].filter((d) => same(d.slot, s.name) && !d.fixed && noticedServed(d) !== "cooked")],
+      ...(familyMeal(s.name) ? [...days, ...noOne].filter((d) => same(d.slot, s.name) && !d.fixed && noticedServed(d) !== "cooked") : [])],
     templates: filled.templates.get(s.name.toLowerCase()) ?? s.templates ?? [], filled: new Map<string, string[]>() })).filter((m) => m.days.length);
   for (const m of choosing) for (const d of m.days) m.filled.set(d.date, d.dishes.filter((n) => !forOf(d, n).length));
   const howOften = new Map<string, string>();
@@ -832,6 +833,7 @@ async function planInScope(deps: MakePlanDeps & { log: (line: string) => void },
     placed: (d, chosen, why, cands) => {
       const noticed = noticedServed(d), served = chosen?.served === "cooked" && !(chosen.people ?? d.people).length ? noticed : chosen?.served ?? noticed;
       if (served !== "cooked") return servedAs(d, noticed, served, chosen?.why ?? "");
+      if (!chosen && !familyMeal(d.slot)) return;
       if (noticed !== "cooked") cookedNow(d, chosen?.why ?? "");
       if (chosen?.people) d.people = chosen.people.map((p) => d.people.find((x) => same(x, p)) ?? p);
       const before = d.dishes.filter((n) => !forOf(d, n).length);
@@ -848,7 +850,8 @@ async function planInScope(deps: MakePlanDeps & { log: (line: string) => void },
   for (const m of choosing) for (const d of m.days) for (const f of mealFindings(d)) notice(slotDayKey(d.date, d.slot), f);
   if (choosing.length) {
     const t1 = clock();
-    const res = await chooseRange(chooseDeps(choosing));
+    const proposedOf = (d: PlanDay) => (familyMeal(d.slot) ? null : d.dishes.filter((n) => !forOf(d, n).length));
+    const res = await chooseRange({ ...chooseDeps(choosing), proposedOf });
     log(`meals chosen by the model: ${choosing.reduce((n, m) => n + m.days.length, 0)} meals in ${res.split} request${res.split === 1 ? "" : "s"} (${res.calls} made, ${res.fallbacks} not chosen) in ${clock() - t1} ms`);
     if (res.stop && !res.stop.ok) return stopped(res.stop);
     if (unchosen.length) {

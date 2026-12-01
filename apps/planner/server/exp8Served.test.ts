@@ -19,7 +19,7 @@ const CHOOSE = "meal plan: choose dishes";
 /** A choice answer's rows laid over the fake chooser's: `extra` by meal id (served, people, dishes). */
 type Extra = Record<string, { served?: string; people?: string[]; dishes?: string[] }>;
 
-async function home(extra: (user: any) => Extra = () => ({}), opts: { exceptions?: Exception[]; dinnerSkip?: { day: string; skip: string }[] } = {}) {
+async function home(extra: (user: any) => Extra = () => ({}), opts: { exceptions?: Exception[]; dinnerSkip?: { day: string; skip: string }[]; addon?: boolean } = {}) {
   const asked: any[] = [];
   const model = async (req: ModelRequest): Promise<ModelResult> => {
     const user = parse(req);
@@ -37,6 +37,7 @@ async function home(extra: (user: any) => Extra = () => ({}), opts: { exceptions
     upsertSlot(tx, { name: "Dinner", kind: "main", order: 50, templates: [{ parts: [{ kind: "Roti" }, { kind: "Sabzi" }] }] as never, ...(opts.dinnerSkip ? { skip_days: opts.dinnerSkip as never } : {}) }, "t", ch);
     for (const n of ["Bhindi sabzi", "Lauki sabzi", "Aloo gobi"]) for (const slot of ["Lunch", "Dinner"]) upsertLibrary(tx, { name: n, slot, kind: "Sabzi", origin: "setup_named" }, "t", ch);
     if (opts.exceptions?.length) saveExceptions(tx, opts.exceptions, "t", ch);
+    if (opts.addon) upsertSlot(tx, { name: "Arun's salad", kind: "addon", addon_of: "Dinner", order: 55, usual_people: ["Arun"], templates: [{ parts: [{ items: ["Cucumber salad", "Sprouts salad"] }] }] as never }, "t", ch);
   });
   return { k, asked };
 }
@@ -117,6 +118,28 @@ describe("who is at a meal is the model's word", () => {
     const { k } = await home(() => ({ "2026-12-01|Lunch": { people: ["Arun"] } }));
     await k.op("make_plan", { from: "2026-11-30", days: 3 });
     expect(listSlotDays(k.kit.db, { from: "2026-12-01", to: "2026-12-01" }).find((d) => d.slot === "Lunch")?.people).toEqual(["Arun"]);
+  });
+});
+
+describe("a box, an add-on or someone's own meal is chosen in the same call, the fill's plate its proposal", () => {
+  // Arun's own dish of dinner is folded into the dinner, for him (plates.ts).
+  const salad = (k: Awaited<ReturnType<typeof home>>["k"], date: string) => ({ dishes: (dinner(k, date)?.dishes ?? []).filter((x) => x.for_people.includes("Arun")) });
+  it("asked with the fill's plate as `proposed`; left out of the answer, that plate stands and no request is added", async () => {
+    const { k, asked } = await home(() => ({}), { addon: true });
+    expect((await k.op("make_plan", { from: "2026-11-30", days: 3 })).ok).toBe(true);
+    const day = dayOf(asked, "2026-11-30|Arun's salad");
+    expect(day.proposed.length).toBeGreaterThan(0);
+    expect(salad(k, "2026-11-30")?.dishes.map((x) => x.dish)).toEqual(day.proposed);
+    expect(asked.length).toBe(1);
+  });
+  it("the model's plate for it is placed", async () => {
+    const { k, asked } = await home((user) => { const d = user.days.find((x: any) => x.id === "2026-11-30|Arun's salad");
+      return d ? { [d.id]: { dishes: [["Cucumber salad", "Sprouts salad"].find((n) => !d.proposed.includes(n))!] } } : {}; }, { addon: true });
+    await k.op("make_plan", { from: "2026-11-30", days: 3 });
+    const was = dayOf(asked, "2026-11-30|Arun's salad").proposed;
+    const now = salad(k, "2026-11-30")?.dishes.map((x) => x.dish) ?? [];
+    expect(now.length).toBe(1);
+    expect(was).not.toContain(now[0]);
   });
 });
 

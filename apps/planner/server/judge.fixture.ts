@@ -10,7 +10,7 @@ type Meal = { id: string; date: string; weekday: string; people: { name: string 
 type Input = { meal: string; plates: string[]; candidates: Cand[]; meals: Meal[]; week_so_far: Record<string, Record<string, string[]>>; last_week: string[]; new_allowed: number };
 /** The request as the planner sends it: every meal of the range's days at once (judge/mealChoice.ts ChoiceInput). */
 type RangeInput = { meals: { meal: string; plates: string[]; candidates: Cand[]; last_week: string[] }[];
-  days: (Meal & { meal: string; keep?: string[]; only_for?: string; was?: string[]; not_again?: string[]; findings?: string[]; chosen_before?: string[]; served?: string })[]; planned_around: Record<string, Record<string, string[]>>; new_allowed: number };
+  days: (Meal & { meal: string; keep?: string[]; only_for?: string; was?: string[]; not_again?: string[]; findings?: string[]; chosen_before?: string[]; served?: string; proposed?: string[] })[]; planned_around: Record<string, Record<string, string[]>>; new_allowed: number };
 
 /** A plate's parts and how often, read off its words ("Roti + Sabzi, usually ("..."), on Sat"). */
 function platesOf(xs: string[]): { parts: string[]; share: string; days: string[] }[] {
@@ -38,11 +38,13 @@ const perWeek = (c: Cand) => Number(/about (\d+) a week/.exec(c.how_often ?? "")
  *  `keep` keeps those dishes and takes the rest of its plate. */
 export function fakeChooseRange(u: RangeInput): { meals: { id: string; dishes: string[]; why: string }[] } {
   const around: Record<string, Record<string, string[]>> = JSON.parse(JSON.stringify(u.planned_around ?? {}));
+  // A proposal (a box, an add-on, someone's own meal) is kept as it is (test data: a careful reader keeps the fill's plate).
+  for (const d of u.days) if (d.proposed) (around[d.date] ??= {})[d.meal] = d.proposed;
   let left = u.new_allowed;
   const out: { id: string; dishes: string[]; why: string }[] = [];
   for (const info of u.meals) {
     // A meal code noticed is not cooked at home is taken as noticed (test data: nothing here says otherwise).
-    const days = u.days.filter((d) => d.meal === info.meal && !d.served);
+    const days = u.days.filter((d) => d.meal === info.meal && !d.served && !d.proposed);
     if (!days.length) continue;
     const r = fakeChoose({ meal: info.meal, plates: info.plates, candidates: info.candidates, meals: days, week_so_far: around, last_week: info.last_week, new_allowed: left });
     for (const m of r.meals) {
