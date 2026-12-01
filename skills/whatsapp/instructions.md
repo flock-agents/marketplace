@@ -32,7 +32,9 @@ Returns `{linked, link: {phase}, chats, paused?}`. `phase` is `waiting` (the per
 
 ### list-chats
 Recent chats and groups, newest first. Params `{"max": 20}` (at most 50).
-Returns `{chats: [{name, kind, unread, lastMessageAt, preview}]}`. `kind` is `group` or `person`.
+Returns `{chats: [{name, kind, unread, lastMessageAt, preview}]}`. `kind` is `group`, `person` or `community`.
+
+A WhatsApp Community shows as one chat with `kind: "community"` (its announcements) and `groups`: the names of the groups inside it. Each of those groups shows with `community`: the community's name. Read each group by its own name.
 
 ### read-chat
 The last messages of one chat or group. Params `{"chat": "Mom", "count": 10}`: `chat` is the name exactly as `list-chats` shows it; `count` defaults to 10, at most 30.
