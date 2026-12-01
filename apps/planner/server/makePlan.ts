@@ -57,7 +57,7 @@ import { dishView } from "./score/views";
 import { isOwnSlot, migratePlates, ownSlots, platesOf } from "./plates";
 import { ownMealInstead } from "./planDays";
 import { scoreMeals, viewsOf, type LoopScore } from "./score/filled";
-import { askAtoms, atomItems, DECIDING, SCORES_PURPOSE, UNKNOWN, type AtomItem, type AtomKind } from "./score/atoms";
+import { askAtoms, askWeek, atomItems, DECIDING, SCORES_PURPOSE, UNKNOWN, type AtomItem, type AtomKind } from "./score/atoms";
 import { jointAsk, type Joint } from "./jointCall";
 import { visitsOf as sessionsOf, waysOfSlot } from "./score/views";
 import { checkedVisit, saveVisits, VISIT_SCHEMA, VISIT_SYSTEM, type VisitEstimate } from "./visitTime";
@@ -1250,7 +1250,13 @@ async function planInScope(deps: MakePlanDeps & { log: (line: string) => void },
     for (const x of items) atomsTried.add(x.key);
     const t2 = clock();
     const cache = scoring.atoms.cache, ask = (xs: AtomItem[], beside?: Joint) => askAtoms(xs, cache, (req) => model(req, INGREDIENTS_RESERVE_MS), beside);
+    // The week as a whole against the family's words (score/atoms.ts askWeek): a section of the scores' first call, never a call
+    // of its own.
+    const week = only.beside && items.some((x) => !cache.has(x.key))
+      ? askWeek(only.beside, views.filter((v) => planned.has(slotDayKey(v.date, v.slot))), scoring.atoms.context, cache,
+        toPlan.filter((d) => d.skip).map((d) => ({ date: d.date, meal: d.slot, skip: d.skip! }))) : null;
     const r = await ask(items, only.beside);
+    await week;
     log(`atomic scores (${stage}): ${r.asked} asked, ${r.answered} answered, ${items.length - r.asked} kept from before, in ${r.calls} call${r.calls === 1 ? "" : "s"}, ${clock() - t2} ms`);
     if (r.stop && !r.stop.ok) return r.stop;
     // The deciding questions (a plate against someone's hard rules, whether what code noticed matters) are never read by code

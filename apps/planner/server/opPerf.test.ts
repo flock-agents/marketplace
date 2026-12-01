@@ -5,6 +5,7 @@ import { describe, it, expect } from "bun:test";
 import { boot } from "./testkit";
 import type { ModelRequest, ModelResult } from "./model";
 import { fakeBlocks, fakeVisits } from "./replay.fixture";
+import { WEEK_PURPOSE } from "./score/atoms";
 
 const calls: string[] = [];
 const model = async (req: ModelRequest): Promise<ModelResult> => {
@@ -73,7 +74,8 @@ describe("model calls per operation", () => {
     expect(again.replanned.length).toBeGreaterThan(0);
     expect(calls.filter((c) => c.includes("ingredients")).length).toBeLessThanOrEqual(2);
     // (beside them, the sessions the re-plan changed estimated, two weeks: one call each, kept)
-    const judged = (c: string) => c.startsWith("meal plan: choose dishes") || c.startsWith("meal plan: score ");
+    // (the week question is a section of the scores' first request: no call of its own)
+    const judged = (c: string) => c.startsWith("meal plan: choose dishes") || c.startsWith("meal plan: score ") || c === WEEK_PURPOSE;
     // (a week's change of a few meals: one request a week it touches)
     expect(calls.filter((c) => c === "meal plan: choose dishes").length).toBeLessThanOrEqual(2);
     expect(calls.filter((c) => !c.includes("cooking time per visit") && !judged(c)).length).toBeLessThanOrEqual(3);

@@ -23,6 +23,7 @@ import { DELIVER_PROMPT, FESTIVAL_PROMPT } from "./routines/weekly-plan";
 import { CATALOG_READ } from "./fillWeek";
 import { factsOf, type Week } from "./planChecks";
 import { CONTAINS_SYSTEM as SETUP_CONTAINS_SYSTEM } from "./setup";
+import { WEEK_PURPOSE } from "./score/atoms";
 import { BASE_TAGS } from "./db/constants";
 
 const MON = "2026-11-30", TODAY = "2026-11-29";
@@ -565,7 +566,7 @@ describe("make_plan: allergies (owner 25 Nov)", () => {
     const r = await k.plan(f.model);
     if (!r.ok) throw new Error(r.say);
     expect(f.calls.some((c) => c.req.purpose === "meal plan: what dishes contain, carefully (allergies)")).toBe(false);
-    expect(f.calls.every((c) => c.req.tier === (c.req.purpose === "meal plan: cooking time per visit" || c.req.purpose?.startsWith("meal plan: score ") ? "fast" : "balanced"))).toBe(true);
+    expect(f.calls.every((c) => c.req.tier === (c.req.purpose === "meal plan: cooking time per visit" || c.req.purpose === WEEK_PURPOSE || c.req.purpose?.startsWith("meal plan: score ") ? "fast" : "balanced"))).toBe(true);
     // The family's own dish, read and still not known: planned for everyone, nobody kept from it.
     for (const d of WEEK) expect(k.at(d, "Breakfast")!.dishes.find((x) => x.dish === "Grandma's poha")!.not_for).toEqual([]);
     // Asked once for the week, the allergy first.
@@ -595,7 +596,7 @@ describe("make_plan: plan and ask (one meaning model, Task 10)", () => {
     if (!r.ok) throw new Error(r.say);
     expect(f.calls.map((c) => c.req.purpose)).not.toContain("meal plan: what dishes contain, carefully (allergies)");
     expect(f.days()).toHaveLength(1);
-    expect(f.calls.every((c) => c.req.tier === (c.req.purpose === "meal plan: cooking time per visit" || c.req.purpose?.startsWith("meal plan: score ") ? "fast" : "balanced"))).toBe(true);
+    expect(f.calls.every((c) => c.req.tier === (c.req.purpose === "meal plan: cooking time per visit" || c.req.purpose === WEEK_PURPOSE || c.req.purpose?.startsWith("meal plan: score ") ? "fast" : "balanced"))).toBe(true);
     expect(k.at(MON, "Lunch")!.dishes.find((x) => x.dish === "Kadhi")!.not_for).toEqual([]);
     expect(r.asked).toHaveLength(1);
     expect(r.asked![0]).toContain("OK for");
