@@ -130,6 +130,10 @@ describe("the agent's interface", () => {
   // at the end Flock calls the app's setupApply operation once with the household facts and the transcript; the app reads it
   // and saves it in code, and its `said` read-back replaces the mid-chat ones (slots, rules). Flock refuses a help over 800
   // characters; a help now teaches only the facts a reply fills.
+  it("tell and plan may run up to 15 minutes; every other operation keeps Flock's default", () => {
+    for (const o of operations) expect((o as { timeoutMs?: number }).timeoutMs, o.name).toBe(["tell", "plan"].includes(o.name) ? 900000 : undefined);
+  });
+
   it("no setupApply: each reply goes to tell; each help is only the reply's facts", () => {
     expect(manifest.setupApply).toBeUndefined();
     expect(manifest.agentInterface.setup).toEqual({ status: "status", skill: "planner-setup", update: "tell", tools: ["status", "tell", "plan", "import_order_history"] });

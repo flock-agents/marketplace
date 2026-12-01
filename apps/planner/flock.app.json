@@ -700,7 +700,8 @@
             "lines"
           ],
           "additionalProperties": false
-        }
+        },
+        "timeoutMs": 900000
       },
       {
         "name": "plan",
@@ -725,7 +726,8 @@
             }
           },
           "additionalProperties": false
-        }
+        },
+        "timeoutMs": 900000
       },
       {
         "name": "set_shopping_apps",
