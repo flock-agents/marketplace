@@ -6,8 +6,11 @@ import { dishNotes, rateDishes } from "../dishBook";
 import { setting, type Db, type Emit } from "../family";
 import type { WeekDeps } from "../meals";
 import { weekLink } from "../messages";
-import type { ModelCall } from "../model";
+import { NO_DECIDE, type Decide, type ModelCall } from "../model";
 import { askWith } from "./ask";
+import { decisionScorer } from "./decide";
+import { llmScorer } from "./score";
+import { scorerOf, type ScorerKind } from "./tiers";
 import { cycle, type Cycle } from "./cycle";
 import { householdStore } from "./householdStore";
 import { planStore } from "./planStore";
@@ -16,6 +19,8 @@ import { openSetupQuestions } from "./setup";
 
 export type PlannerDeps = { db: Db; emit: Emit; model: ModelCall; basePath: string; household: () => Promise<unknown>; now: () => Date;
   /** Keep a setting the family said in chat (the kit's settings.learn). */ learn: (key: string, value: unknown) => void;
+  /** Flock's decision model (`platform.model.decide`), for the decision scorer. */ decide?: Decide;
+  /** Who scores (tiers.ts): the tier table or PLANNER_SCORER unless given. */ scorer?: ScorerKind;
   log?: (line: string) => void };
 export type Planner = { week: WeekDeps; cycle: Cycle };
 
@@ -23,8 +28,10 @@ export function mountPlanner(hono: Hono<any>, d: PlannerDeps): Planner {
   const households = householdStore(d.db, d.emit);
   const plans = planStore(d.db, d.emit);
   const log = d.log ?? ((l: string) => console.log(`[planner] ${l}`));
+  const ask = askWith(d.model);
+  const score = (d.scorer ?? scorerOf()) === "decide" ? decisionScorer(d.decide ?? NO_DECIDE, ask, log) : llmScorer(ask);
   const run = cycle({
-    households, plans, ask: askWith(d.model), today: () => todayStr(d.now()), link: (w) => weekLink(d.basePath, w),
+    households, plans, ask, score, today: () => todayStr(d.now()), link: (w) => weekLink(d.basePath, w),
     newDishesPerWeek: () => Number(setting(d.db, "new_dishes_per_week")) || 0, dishNotes: () => dishNotes(d.db),
     openQuestions: openSetupQuestions, log,
     rateDishes: (ratings, today, by) => rateDishes(d.db, d.emit, ratings, today, by, log),

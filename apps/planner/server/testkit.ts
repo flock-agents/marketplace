@@ -17,7 +17,8 @@ import { mountDishBookRoutes } from "./dishBook";
 import { mountItemRoutes } from "./items";
 import { mountCartRoutes } from "./cartRoutes";
 import { mountReminderRoutes } from "./reminder";
-import { counted, NO_MODEL, type ModelCall } from "./model";
+import { counted, countedDecide, NO_MODEL, type Decide, type ModelCall } from "./model";
+import type { ScorerKind } from "./core/tiers";
 import { mountPlanner } from "./core/app";
 import type { PlannedMeal } from "./core/types";
 
@@ -41,6 +42,7 @@ export function tempDir(prefix = "planner-test-"): string {
  *  `now` is the app's clock (the real one unless a test pins it): the routes that need today take it from `k.deps.now`. */
 export async function boot(opts: { dbFile?: string; dataDir?: string; token?: string;
   basePath?: string; askAgent?: (intent: string, payload: object) => Promise<unknown>; now?: () => Date; model?: ModelCall;
+  /** The decision model and who scores (core/tiers.ts ScorerKind); the tier table's scorer unless given. */ decide?: Decide; scorer?: ScorerKind;
   /** The household facts Flock would give fresh (status, and apply_setup without household). */ household?: () => Promise<unknown>;
  } = {}) {
   const now = opts.now ?? (() => new Date());
@@ -52,7 +54,7 @@ export async function boot(opts: { dbFile?: string; dataDir?: string; token?: st
   const dbFile = opts.dbFile && opts.dbFile !== ":memory:" ? relative(dataDir, opts.dbFile) : ":memory:";
   const kit = await mountKit({ hono, env: { appId: "t", dataDir, apiUrl: null, token: opts.token ?? null, agent: null } },
     { schema, settings: SETTINGS, keepTables: OLD_TABLES, privateTables: PRIVATE_TABLES, dbFile, appName: "T" });
-  const planner = mountPlanner(hono, { db: kit.db, emit: kit.emitChange, model, basePath: opts.basePath ?? "/a/t", household: opts.household ?? (async () => null), now,
+  const planner = mountPlanner(hono, { db: kit.db, emit: kit.emitChange, model, ...(opts.decide ? { decide: countedDecide(opts.decide) } : {}), ...(opts.scorer ? { scorer: opts.scorer } : {}), basePath: opts.basePath ?? "/a/t", household: opts.household ?? (async () => null), now,
     learn: (key, value) => { kit.settings.learn(key, value); }, log: () => {} });
   mountFamilyRoutes(hono, kit.db, kit.emitChange, { households: planner.week.households, appToken: opts.token ?? null });
   mountMealRoutes(hono, kit.db, planner.week);

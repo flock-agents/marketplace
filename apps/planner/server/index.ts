@@ -17,7 +17,7 @@ import { mountCartRoutes } from "./cartRoutes";
 import { mountReminderRoutes } from "./reminder";
 import { routines } from "./routines";
 import { routineEnv } from "./routines/ctx";
-import { sdkModel } from "./model";
+import { sdkDecide, sdkModel } from "./model";
 import { householdOf } from "./platform";
 import { mountPlanner } from "./core/app";
 
@@ -32,7 +32,7 @@ const kit = await mountKit(flock, { schema, settings: SETTINGS, keepTables: OLD_
 
 // The planner: the household model, the plan and the one cycle behind every write of meaning (core/app.ts).
 const planner = mountPlanner(flock.hono, { db: kit.db, emit: kit.emitChange, model: (req) => sdkModel(flock.platform)(req), basePath: flock.env.basePath,
-  household: () => householdOf(flock.platform), now: () => new Date(), learn: (key, value) => { kit.settings.learn(key, value); } });
+  household: () => householdOf(flock.platform), now: () => new Date(), decide: (req) => sdkDecide(flock.platform)(req), learn: (key, value) => { kit.settings.learn(key, value); } });
 routineEnv.basePath = flock.env.basePath;
 routineEnv.week = planner.week;
 routineEnv.cycle = planner.cycle;

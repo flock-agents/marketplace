@@ -3,12 +3,12 @@
 // or an effort finding on another meal never rewrites it. A round is kept only when the household-weighted score is higher; a
 // round that is not better is dropped and the next one tries the failing meals not tried yet (also those the dropped round's
 // scoring found). The loop stops when nothing is left to try or after the last round. Plates of a meal that did not change keep
-// their score.
+// their score. Scoring is the scorer handed in (score.ts llmScorer, or decide.ts decisionScorer).
 import type { Ask } from "./ask";
 import { mealLine } from "./context";
 import { planStep, type Target } from "./plan";
 import { varietyFindings } from "./findings";
-import { failing, scoresLog, scoreStep, total, type MealScore, type Scores } from "./score";
+import { failing, scoresLog, total, type MealScore, type Scorer, type Scores } from "./score";
 import { mealKey, type Household, type PlannedMeal } from "./types";
 
 /** At most this many revise rounds after the first plan. */
@@ -33,7 +33,7 @@ const merge = (range: PlannedMeal[], planned: PlannedMeal[]): PlannedMeal[] => {
   return out.sort((a, b) => a.date.localeCompare(b.date));
 };
 
-export async function planLoop(ask: Ask, i: LoopInput, log: (l: string) => void = () => {}): Promise<LoopResult> {
+export async function planLoop(ask: Ask, scoreWith: Scorer, i: LoopInput, log: (l: string) => void = () => {}): Promise<LoopResult> {
   const trace: string[] = [];
   const plateCache = new Map<string, MealScore>();
   const newToFamily = new Set<string>();
@@ -52,7 +52,7 @@ export async function planLoop(ask: Ask, i: LoopInput, log: (l: string) => void 
     const missing = wanted.filter((t) => !current.some((m) => mealKey(m) === mealKey(t)));
     const unused = current.flatMap((m) => m.status !== "cook" || !m.plates.length ? [] : m.dishes.filter((d) => !m.plates.some((p) => p.dishes.includes(d))).map((d) => `${mealKey(m)}: ${d} is cooked but on nobody's plate.`));
     const observed = [...missing.map((t) => `${mealKey(t)} was asked for but has no plan.`), ...unused, ...findings(current)];
-    const r = await scoreStep(ask, { household: i.household, plan: current, history: i.history, toScore, changeable: [...asked], findings: observed });
+    const r = await scoreWith({ household: i.household, plan: current, history: i.history, toScore, changeable: [...asked], findings: observed });
     if (!r.ok) return r;
     for (const m of r.json.meals) { const meal = current.find((x) => mealKey(x) === mealKey(m)); if (meal) plateCache.set(mealLine(meal), m); }
     const meals = current.flatMap((m) => plateCache.get(mealLine(m)) ?? []);

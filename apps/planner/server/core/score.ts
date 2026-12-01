@@ -72,7 +72,7 @@ export const SCORE_SCHEMA = {
 export type ScoreInput = { household: Household; plan: PlannedMeal[]; history: PlannedMeal[]; toScore: PlannedMeal[]; changeable: string[]; findings: string[] };
 
 /** A need as the scorer reads it: its id, whose, its words and scope. */
-const needLine = (h: Household, x: ReturnType<typeof allNeeds>[number]): string =>
+export const needLine = (h: Household, x: ReturnType<typeof allNeeds>[number]): string =>
   `${x.id} (${nameOf(h.tree, x.node)}${x.everyone ? ", for everyone while they are here" : ""}): ${x.text}${x.meals.length ? ` [meals: ${x.meals.join(", ")}]` : ""}${x.days ? ` [days: ${x.days}]` : ""}${x.from ? ` [from ${x.from} to ${x.to ?? x.from}]` : ""}${x.hard ? " [hard]" : ""}`;
 export const needsText = (h: Household): string => allNeeds(h).map((x) => `- ${needLine(h, x)}`).join("\n") || "(none)";
 
@@ -103,6 +103,12 @@ const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? Math.
 const str = (v: unknown) => (typeof v === "string" ? v.trim() : "");
 const keys = (v: unknown) => (Array.isArray(v) ? v.map(str).filter(Boolean) : []);
 const finding = (f: Partial<Finding> | undefined): Finding => ({ score: num(f?.score), ok: f?.ok === true, why: str(f?.why), meals: keys(f?.meals) });
+
+/** A way of scoring a range: the LLM's (scoreStep) or the decision model's (decide.ts). One run uses the one it was set to. */
+export type Scorer = (i: ScoreInput) => Promise<Asked<Scores>>;
+
+/** The LLM scorer: one call for the four criteria. */
+export const llmScorer = (ask: Ask): Scorer => (i) => scoreStep(ask, i);
 
 export async function scoreStep(ask: Ask, i: ScoreInput): Promise<Asked<Scores>> {
   const r = await ask<Partial<Scores>>("score", scorePrompt(i));

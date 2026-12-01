@@ -8,6 +8,7 @@ import type { ModelRequest, ModelResult } from "../../server/model";
 
 let key: string | null = null;
 /** The OpenRouter key, read once. */
+export const openRouterKey = (): string => KEY();
 function KEY(): string {
   if (key) return key;
   if (process.env.OPENROUTER_API_KEY) return (key = process.env.OPENROUTER_API_KEY);

@@ -97,9 +97,24 @@ At most 4 revise rounds: 11 calls for a plan that keeps improving, 12 for feedba
 
 ### Prompts
 
-Purposes and tiers (`core/tiers.ts`): read, plan, revise, score, reply, all balanced for now; an unknown purpose is balanced and
-logged. The read's guidance (people as groups, relation words as names, renames, a visitor's diet stays theirs, a rule's
+Purposes and tiers (`core/tiers.ts`): read, plan, revise, score, reply, all balanced for now, and reasons (the decision scorer's
+text call) on fast; an unknown purpose is balanced and logged. The read's guidance (people as groups, relation words as names, renames, a visitor's diet stays theirs, a rule's
 scope, fasts, boxes on school days, categories stay pattern words) and the batched scoring prompts were lifted from 4.6.
+
+### Scoring on the decision model (selectable)
+
+`core/decide.ts` scores the same four criteria on Flock's decision model (`platform.model.decide`, System One: levels and
+probabilities, no text). Per range: a `score` question for each present person's plate at each meal to score (0 "breaks a need of
+theirs" to 4 "fits them well"), a `noul` question per need on the checklist ("is this need met everywhere it holds?"), a `score`
+question per cooking session against the cook's time, and one `score` question for variety, given the findings. The state is a
+short judging guide, the household, the plan, recent meals, who eats each meal with their plate and needs, and the findings
+(automatic observations, not rules). A range is one call when it has at most 20 questions (the decision model's cap), else the
+fewest calls of 20, in parallel. An item passes at level 2 or more (a need at a yes-probability of 0.5). Only when something is
+below the bar, one small text call (purpose reasons) writes a short why and the meals to change for those items; the output is
+the LLM scorer's shape, so loop and reply are unchanged.
+
+The scorer is `SCORER` in `core/tiers.ts` (default `llm`), or `PLANNER_SCORER=decide|llm` on the host. A run uses the one it is
+set to: with no decision model the scorer fails plainly (`unavailable`), never switching to the LLM scorer.
 
 ## Module map
 
@@ -113,10 +128,11 @@ server/core/
   edits.ts           apply the read's changes to the model (pure)
   planStore.ts       the plan in slot_days / slot_dishes / dish_ingredients; the week view; history
   ask.ts             one JSON model call with its tier
-  tiers.ts           purpose -> tier
+  tiers.ts           purpose -> tier; which scorer
   read.ts            step 1
   plan.ts            step 2 (and revise)
-  score.ts           step 3
+  score.ts           step 3 (the LLM scorer)
+  decide.ts          step 3 on the decision model (selectable), reasons only for what failed
   loop.ts            plan -> score -> revise, kept only when better
   reply.ts           step 5's words
   render.ts          the plain list and the message envelope

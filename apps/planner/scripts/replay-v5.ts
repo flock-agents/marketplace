@@ -5,6 +5,10 @@
 // ~/Developer/flock/flock-web-services/.env and never printed).
 //
 //   bun scripts/replay-v5.ts --balanced <openrouter model id> [--fast <id>] [--conv shiva-exp25,owner-exp25] [--today 2026-12-01T10:00:00] [--out <dir>]
+//     [--scorer llm|decide] [--decide typesafe/jev-1.14]
+//
+// --scorer decide scores with a decision model (core/decide.ts) reached straight on OpenRouter's decisions API (test only: in
+// Flock it is the SDK's platform.model.decide), same key.
 //
 // The report checks what code can see without judging meaning: every saved dish against the catalog's category names (a
 // category reaching a plan is a failure), every message for internal words, and the calls each step made.
@@ -12,8 +16,9 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "fs"
 import { join } from "path";
 import { tmpdir } from "os";
 import { boot } from "../server/testkit";
-import type { ModelCall, ModelRequest } from "../server/model";
-import { appModel, type CallRow } from "../evals/lib/model";
+import type { Decide, DecisionAnswer, ModelCall, ModelRequest } from "../server/model";
+import type { ScorerKind } from "../server/core/tiers";
+import { appModel, openRouterKey, type CallRow } from "../evals/lib/model";
 import { conversation } from "../server/core/fakeModel.fixture";
 import { mealText } from "../server/core/render";
 
@@ -33,15 +38,32 @@ const ITEM_NAMES = new Set(KINDS.flatMap((k) => k.items.map((i) => norm(i.name))
 const CATEGORY_NAMES = new Set(KINDS.flatMap((k) => [k.name, ...(k.subs ?? []).flatMap((s) => [s.name, ...s.name.split("/")])]).map(norm).filter((n) => !ITEM_NAMES.has(n)));
 const INTERNAL = [/\bscore/i, /requirement/i, /failed because/i, /automatic observation/i, /\bplate\b/i, /\bid\b/i, /—/];
 
+/** A decision model on OpenRouter's decisions API (test only), each call logged to `rows` as "score (decide)". */
+export function openRouterDecide(model: string, rows: CallRow[]): Decide {
+  return async ({ state, questions, purpose }) => {
+    const t0 = Date.now();
+    const row = (ok: boolean, cost = 0) => rows.push({ purpose: `${purpose ?? "decide"} (decide)`, tier: "decide", ms: Date.now() - t0, ok, attempts: 1, out: 0, think: 0, cost });
+    try {
+      const r = await fetch("https://openrouter.ai/api/alpha/decisions", { method: "POST", headers: { authorization: `Bearer ${openRouterKey()}`, "content-type": "application/json" },
+        body: JSON.stringify({ model, state, questions }), signal: AbortSignal.timeout(60_000) });
+      const j = (await r.json()) as { model?: string; answers?: Record<string, DecisionAnswer>; usage?: { cost?: number }; error?: unknown };
+      if (!r.ok || !j.answers) { row(false); return { ok: false, code: "unavailable", message: JSON.stringify(j.error ?? j).slice(0, 300) }; }
+      row(true, j.usage?.cost ?? 0);
+      return { ok: true, answers: j.answers, model: j.model ?? model };
+    } catch (e) { row(false); return { ok: false, code: "unavailable", message: String(e) }; }
+  };
+}
+
 type Step = { n: number; op: string; said: string; ms: number; calls: string[]; answer: Record<string, unknown> };
 
 /** Replay one conversation on `model` (calls logged to `rows`), as of `now`; the report as markdown. */
-export async function replay(name: string, o: { model: ModelCall; rows: CallRow[]; now: Date; label: string }): Promise<string> {
+export async function replay(name: string, o: { model: ModelCall; rows: CallRow[]; now: Date; label: string; scorer?: ScorerKind; decide?: Decide;
+  /** Looks at the finished run (its planner) before it is removed. */ inspect?: (k: Awaited<ReturnType<typeof boot>>) => Promise<void> }): Promise<string> {
   const { rows } = o;
   const model = o.model;
   const dir = mkdtempSync(join(tmpdir(), "v5-replay-"));
   const facts = FACTS[name.split("-")[0]] ?? {};
-  const k = await boot({ dataDir: dir, model, now: () => o.now, household: async () => facts });
+  const k = await boot({ dataDir: dir, model, now: () => o.now, household: async () => facts, ...(o.scorer ? { scorer: o.scorer } : {}), ...(o.decide ? { decide: o.decide } : {}) });
   const lines = conversation(name);
   const steps: Step[] = [];
   const run = async (op: string, said: string, input: object) => {
@@ -72,12 +94,16 @@ export async function replay(name: string, o: { model: ModelCall; rows: CallRow[
   const categories = meals.flatMap((m) => m.dishes.filter((d) => CATEGORY_NAMES.has(norm(d))).map((d) => `${m.date} ${m.meal}: ${d}`));
   const leaks = steps.flatMap((s) => { const msg = String(s.answer.message ?? ""); return INTERNAL.filter((re) => re.test(msg)).map((re) => `step ${s.n}: ${re}`); });
   const byPurpose = rows.reduce<Record<string, number>>((a, r) => ({ ...a, [r.purpose]: (a[r.purpose] ?? 0) + 1 }), {});
+  const failedPlates = k.rows("slot_days").flatMap((r) => (JSON.parse(r.scores ?? "null")?.plates ?? []).filter((p: { ok: boolean }) => !p.ok)
+    .map((p: { who: string; score: number; why: string }) => `${r.date} ${r.slot} ${p.who} ${p.score}: ${p.why}`));
+  await o.inspect?.(k);
   rmSync(dir, { recursive: true, force: true });
   return [
     `# ${name} on ${o.label}`, "",
     `Calls: ${rows.length} (${Object.entries(byPurpose).map(([p, n]) => `${p} ${n}`).join(", ")}); failed: ${rows.filter((r) => !r.ok).length}; cost $${rows.reduce((a, r) => a + r.cost, 0).toFixed(3)}`,
     `Categories saved as dishes: ${categories.length ? categories.join("; ") : "none"}`,
-    `Internal words in messages: ${leaks.length ? leaks.join("; ") : "none"}`, "",
+    `Internal words in messages: ${leaks.length ? leaks.join("; ") : "none"}`,
+    `Plates failing in the kept scores: ${failedPlates.length ? `\n${failedPlates.map((x: string) => `- ${x}`).join("\n")}` : "none"}`, "",
     "## Steps", "",
     ...steps.flatMap((s) => [`### ${s.n}. ${s.op} (${(s.ms / 1000).toFixed(1)} s; ${s.calls.join(", ") || "no call"})`, "", `> ${s.said.replace(/\n/g, "\n> ")}`, "",
       ...(Array.isArray(s.answer.saved) && s.answer.saved.length ? ["Saved (for the Butler):", ...(s.answer.saved as string[]).map((x) => `- ${x}`), ""] : []),
@@ -98,7 +124,9 @@ if (import.meta.main) {
   for (const name of (arg("conv") ?? "shiva-exp25,owner-exp25,shiva-exp23,owner-exp23").split(",").filter(Boolean)) {
     const rows: CallRow[] = [];
     const model = (req: ModelRequest) => appModel({ upstream, sink: { push: (r: CallRow) => rows.push(r) } })(req);
-    const report = await replay(name, { model, rows, now: new Date(arg("today") ?? "2026-12-01T10:00:00"), label: balanced });
+    const scorer = (arg("scorer") ?? "llm") as ScorerKind;
+    const decide = scorer === "decide" ? openRouterDecide(arg("decide") ?? "typesafe/jev-1.14", rows) : undefined;
+    const report = await replay(name, { model, rows, now: new Date(arg("today") ?? "2026-12-01T10:00:00"), label: `${balanced}, scorer ${scorer}`, scorer, ...(decide ? { decide } : {}) });
     const file = join(out, `${name}.md`);
     writeFileSync(file, report);
     console.log(`${name}: ${report.split("\n").slice(2, 5).join(" | ")}\n  ${file}`);
