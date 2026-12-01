@@ -10,6 +10,7 @@ let key: string | null = null;
 /** The OpenRouter key, read once. */
 function KEY(): string {
   if (key) return key;
+  if (process.env.OPENROUTER_API_KEY) return (key = process.env.OPENROUTER_API_KEY);
   const env = readFileSync(join(homedir(), "Developer/flock/flock-web-services/.env"), "utf8");
   const m = /^OPENROUTER_API_KEY=(.*)$/m.exec(env);
   if (!m) throw new Error("no OPENROUTER_API_KEY in flock-web-services/.env");

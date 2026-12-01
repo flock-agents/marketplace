@@ -1,15 +1,15 @@
 # Meal Planner: the agent's guide
 
-The app keeps the family's people, food rules, meals (slots) and dishes, the week's plan, the items they buy, one cart per shopping app and the saved recipes. You do the thinking (what to cook, how much, which product); the app keeps the results and runs the clock. Keep none of it in memory or chat: read the app, change it through an operation, then say what it now says.
+The app keeps the family's household (who eats at home, their food and rules, in their own words), the week's plan, the items they buy, one cart per shopping app and the saved recipes. You do the thinking (what to cook, how much, which product); the app keeps the results and runs the clock. Keep none of it in memory or chat: read the app, change it through an operation, then say what it now says.
 
 - **An operation:** `POST /api/apps/<this app>/ops/<name>` with its input as the JSON body (the api tool). A `planner_X` tool is operation X: when the tool is not there, `POST /api/apps/planner/ops/X` does the same.
 - **Reading:** the family: `GET /a/<this app>/api/family`; a week: `GET /a/<this app>/api/weeks/<its Monday>`. Rows:
-  `GET /a/<this app>/api/_data/<table>` (`?col=value` filters): people, house, slots, slot_days, slot_dishes,
-  dish_ingredients, library, rules, items, item_events, orders, order_lines, products, saved_recipes. Never write one: never write the planner's tables directly; meals change only through `plan`, `feedback` or `set_slot_day`.
+  `GET /a/<this app>/api/_data/<table>` (`?col=value` filters): house, slot_days, slot_dishes, dish_ingredients, library,
+  items, item_events, orders, order_lines, products, saved_recipes. Never write one: never write the planner's tables directly; what the family says about food goes to `update` or `feedback`, and the app changes the plan itself.
 - **A refusal** says in plain words what to fix (`error`): fix the call and send it again. 404: no such row. 409: the
   row is in a state the call does not fit. Use only the operations and fields listed at the end of this guide. Dates YYYY-MM-DD, times HH:MM (24-hour), weekdays Mon to Sun; a week is its Monday.
 - **Words to the family are plain:** "what you buy every day", "your cart", "running low", never an operation's or a field's
-  name. Say "you"; the cook is "the cook" or their name. The app writes some messages itself (a plan's `message` and `intro`,
+  name. Say "you"; the cook is "the cook" or their name. The app writes some messages itself (a plan's `message`,
   a reminder's `text`, an order's `message`): send those word for word, only to the people in `send_to`, never visitors.
 
 ## The two problems and the loop
@@ -24,17 +24,28 @@ turned on): the reminder then lists the carts in `ordered`, and you order those.
 
 ## The first conversation
 
-Save each answer as it comes, in the family's own words. Never fill a field from a guess: ask, or leave it empty. No
-plan or reminder runs until one person is saved. Do not ask what is at home: the app works that out. **The whole setup at once:** `apply_setup { household, transcript }` (the household facts, and the questions and replies as `Q:` / `A:` lines, word for word, in order) reads and saves all below in one call; read its `said` back, `noted` is kept but not checked. **The Butler's setup** (skill `planner-setup`): pass the family's words with `update { updates, chat }` (the app structures them; never structure them yourself), ask only the `gaps` and `confirm` it answers; nothing to save, or skipped: `set_answered { ids, skipped? }`; `status { person }` says where setup is; `plan` makes the first plan (an action: call it, never ask first; never say the plan is made or setup is done until it answered; if it fails, tell them the plan is coming shortly); what they say about it goes to `feedback { words }`. **After setup**, whenever food comes up (a new diet, a dislike, a visit, a fast), send it to `update` too: it changes only the meals it touches.
+Never structure the family's words yourself and never fill anything from a guess: pass their words on and let the app read
+them. No plan or reminder runs until the app has the family. Do not ask what is at home: the app works that out.
 
-| The family tells you | Save it with |
+- **The Butler's setup** (skill `planner-setup`): pass the family's words with `update { chat }` (the setup chat since your
+  last update, with message ids; `updates` for what you know from memory or the household facts), ask only the `gaps` and
+  `confirm` it answers; nothing to save, or skipped: `set_answered { ids, skipped? }`; `status { person }` says where setup is;
+  `plan` makes the first plan (an action: call it, never ask first; never say the plan is made or setup is done until it
+  answered; if it fails, tell them the plan is coming shortly); what they say about it goes to `feedback { words }`.
+- **The whole setup at once:** `apply_setup { transcript }` (the questions and replies as `Q:` / `A:` lines, or the setup
+  chat as `Butler:` / `<name>:` lines, word for word, in order) reads it all in one call; its `said` is for you, never read back.
+- **After setup**, whenever food comes up in any chat (a new diet, a dislike, a visit with its dates, a fast, a school box
+  rule, "we made khichdi instead"), send it to `update` in their words: the app saves it and re-plans only the meals it
+  changes, then checks the whole plan again. Send its `message` word for word, and ask its `confirm` first.
+
+| The family tells you | Send it with |
 |---|---|
-| Who eats at home; for each: relation, child / adult / elder, how much they eat ("2 rotis, small rice"), diet, allergies, dislikes, targets | `set_person`, one call a person. a new person with no `group` is an adult; `remove: true` takes someone out of the family |
-| The cook: name, days, arrival; what they make well; what they do not make well or will not make; their time ("off to the next house: a dish or two in the morning"); new recipes from reels, or a set menu of familiar dishes | `set_cook { name, days, arrival, makes_well, wont_make, time_limit, new_recipes: "open" or "set_menu", note }`: name every time, days and arrival the first time. A cook who comes twice a day: `arrival: [{ at: "06:00", meals: ["Breakfast", "Lunch"] }, { at: "16:30", meals: ["Dinner"] }]` |
-| **A cook's limit, said any time** (in chat, or fixing a plan: "swap the chole, the cook can't make it") | Its words in the cook's `wont_make` or `time_limit` at once. A plan correction keeps the limit, not only the swap. A vague limit ("no fancy stuff") stays words: ask "which dishes?" once when it matters |
+| Anything about their food, people, cook, visits, fasts, rules or meals | `update`, in their words |
+| What they think of the plan: a swap, a wish, "too much work on Friday" | `feedback { words, who }` |
 | The shopping apps: the main one, the one to try when something is not on it, the ones they have signed in to | `set_shopping_apps { main, fallback, connected }`: `zepto`, `swiggy-instamart`, `zomato-blinkit` (Blinkit), `bigbasket` or `amazon`; `fallback` is `null` for none. `connected` is only the apps signed in to in Flock, `[]` when none yet (main and fallback are not added to it): send it again after each sign-in. Naming an app only saves it: connecting is offered once, and starts at once on that yes, in the chat you are in |
 | How often something is bought, only when they say it or there are no orders to learn it from ("milk every day, 1 litre") | `set_item { item, group, usual_amount, unit, every_days }` (see Items and their cycles) |
 | An item delivered outside the apps (a milkman, Country Delight) | `set_subscription { item, source, active: true }`: a subscription is a pantry item's setting (the family can turn it on or off on the item's page too); it stays in the Pantry as a subscription and is left out of every cart and every question |
+| How many new dishes a week they want | `set_setting { new_dishes_per_week }` |
 
 ## Reading order history
 
@@ -51,29 +62,17 @@ Take the pack from the product name ("Aashirvaad Atta 5 kg") when the app gives 
 
 ## The week's plan
 
-The week is planned slot by slot: each slot (Breakfast, Lunch, Dinner, a child's tiffin, one person's add-on) on each day
-has the people it is for and the dishes made in it, each with its ingredients. A plan is a suggestion, not a record of
-what was eaten. A slot-day eaten out or ordered in has no dishes, so nothing is bought for it. Every day is planned.
+Each day's meals have their dishes and each person's or group's plate (a person's own dish inside the meal, a packed box on
+the days there is one). A plan is a suggestion, not a record of what was eaten. A meal eaten out or ordered in has no dishes,
+so nothing is bought for it. Every dish is a specific dish, never a category.
 
-- **The weekly run:** the app plans the week itself on Sunday and wakes you only to send the family its `message` (and
-  `intro` once) word for word: plan nothing then.
-- **A week planned, or planned again, on request** ("plan next week", "redo the week"): `make_plan { week_start }` does the
-  same and answers `message` (and `intro`) to send word for word as its `instructions` say, or `say` when it could not plan
-  (send that). `reason: "no_dishes"`: `say` asks for the family's dishes: add what they answer with `add_dish`, then
-  `make_plan` again; to suggest some, `make_plan { week_start, suggest_new: true }`. **Some days** ("next 3 days"):
-  `make_plan { from, days }` plans only those dates, one `message` sent the same way.
-- **Food rules are checked by the app** against what each dish contains: a plan it makes keeps every hard rule.
-
-**Later changes** (a change plans again only the meals it touches, never one the family changed; send its `message`
-word for word, or `say` when it answers `planned: false`):
-- One meal, one day (guests, someone away or visiting, "we're eating out on Friday", "make poha on Tuesday"): `set_slot_day`.
-- Family who visit (grandparents): `set_person { usually_home: false }`, at a meal only on a day that adds them; "no eggs when my parents are here": `set_rule { when_present: [names] }`.
-- For good: a meal slot (`set_slot`), a food rule (`set_rule`, with the family's `quote`; its `id` to change or take one
-  away), a dish they have (`add_dish`; a reel or recipe link for a dish they have not made yet goes in its `link`), how
-  many new dishes a week (`set_setting`). `set_rule` answers `stale` meals: after all their changes, one `make_plan { meals: stale }`.
-- "We made khichdi instead" (said by them, never asked): `record_made { date, slot, dishes }`.
-
-- **A plan's question** (at most one, also in its `asked`): a meal with no dishes known at all, left out of the week ("I know only a few dishes for Leo's tiffin. What else do you make for Leo's tiffin, or should I suggest a few?"), and any calendar entry it could not read ("does "Dinner out" (Ravi, Thu) change who eats at home?") in the same question. Dishes named → `add_dish { name, slot, quote }` each, at the meal they were named for; "suggest" → `set_slot_day { date, slot, new_dishes_allowed }` on that slot's next days, or `set_setting { new_dishes_per_week }` for more variety everywhere. An add-on (one person's own beside the family's meal) is planned only as often as its dishes are had; its other days have none, which is not a missing meal.
+- **The weekly run:** the app plans the week itself on Sunday and wakes you only to send the family its `message` word for
+  word: plan nothing then.
+- **A week planned, or planned again, on request** ("plan next week", "redo the week"): `make_plan { week_start }`, or
+  `make_plan { from, days }` for some days ("next 3 days"). It answers `message` to send word for word as its `instructions`
+  say, or `say` when it could not plan (send that).
+- **The app checks its own plans** against everything the family said (their needs, rules, the cook's time, variety) and
+  fixes what fails before it answers. When something only the family can settle is left, the message ends with one question.
 
 ## Amounts and units
 
@@ -104,11 +103,10 @@ The wake gives `which`, `date`, `connected` and `since`. In this order:
   "Fine for 2 weeks" is 14; "Fine, not sure how long" is `in_stock` without `days`. A numbered reply ("1 low, 2 fine for 2 weeks") numbers the items in the order asked: one call with every answer.
 - **To "Yesterday's plan had <dish>..."** (the afternoon reminder's only question about cooking, for a dish new to them):
   `record_feedback { date, slot, dish, made, liked, again }` per dish, from the reminder's `feedback`. No reply: no call.
-- **To a new dish's "OK to try it, or should I swap it?"** (the week's message, "<dish> on Tue": that day of the week) **or "Tomorrow's new dish: ... OK to make it, or swap?"** (the evening's `new_dishes`): `record_feedback { date, slot, dish, answer }` per dish, no `made`. `answer: "ok"`: it becomes theirs; `"swap"`: that meal planned again, nothing new; `"dont_like"`: never suggested again (a day to come planned again). A plain "ok" is every dish asked; send a re-plan's `message` word for word.
-- **To the plan's check question, "Is the <dish> OK for <person>, no <ingredient>?"** (the week's message; a dish not known to fit a person's rule, planned and asked): `record_feedback { date, slot, dish, who, answer }` per dish asked, `who` the person named. `answer: "fits"`: the dish is fine for them (never asked again); `"not_for"`: not for them (they get another dish that day, re-planned; send its `message` word for word). The date is the first day that dish is on the plan. Dishes counted as "<n> more to check on the week page" are answered only when the family names them.
+- **To a new dish's "OK to make it, or swap?"** (the evening's `new_dishes`): a swap or a no goes to `feedback { words }`;
+  an OK needs no call.
 - **How a dish went, said by them:** `rate_dishes { ratings: [{ dish, rating: "good" | "okay" | "didnt_work", note, said_by, again? }] }`.
-  An answer with `proposed_rule` (a dish turned down twice): ask its `say` once; on a yes, make its call (`op`, `body`).
-  Never ask whether the plan was cooked: a plan is a suggestion.
+  The next plans read how it went. Never ask whether the plan was cooked: a plan is a suggestion.
 - **"Add dal":** `set_cart_line { item, qty }`. **"Got atta at the kirana":** `record_bought_outside`. **"Don't ask about
   ghee", "rajma follows the plan":** `set_item`.
 - **A yes to a cart,** or "Order my <App> cart" (the Order button on the Shopping page): the yes to that app's cart.
@@ -143,8 +141,3 @@ ask the family what to call it and save again with `name`. A link shared twice i
 **A dish's video is its own,** kept by its name: `set_dish_video { dish, url, title, thumbnail }` once (a dish of the
 family's, or one planned before), and every week the dish is planned shows it (the Week page, the cook's message). "Find a video for rajma": search yourself (YouTube), pick one and
 attach it; a link only, never a file. `get_dish { dish }` reads a dish's video and how it went last time.
-
-## A profile carried over from the old Meal Planner
-
-On an upgraded install the weekly run first hands you a `profile`: what the family once said, as text. Structure it with `set_person` / `set_cook` / `set_item`, everyone at home first, in their words, and ask about anything unclear.
-No week is planned until someone at home is saved. Once they are, tell the family the app was rebuilt and plan the coming week with `make_plan { week_start }`.

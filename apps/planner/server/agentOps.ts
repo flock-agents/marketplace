@@ -78,7 +78,7 @@ export const FIELDS: Record<string, { fields: string[]; need?: string[] }> = {
   feedback: { fields: ["words", "who", "chat"], need: ["words"] },
   make_plan: { fields: ["week_start", "from", "days", "household"] },
   set_setting: { fields: ["new_dishes_per_week"], need: ["new_dishes_per_week"] },
-  record_feedback: { fields: ["date", "slot", "dish", "who", "made", "liked", "again", "answer", "quote"], need: ["date", "dish"] },
+  record_feedback: { fields: ["date", "slot", "dish", "who", "made", "liked", "again", "quote"], need: ["date", "dish", "made"] },
   set_regular: { fields: ["item", "amount", "unit", "every", "times_per_week", "weekdays", "for_whom", "active", "paused_until", "remove"], need: ["item"] },
   import_order_history: { fields: ["app", "account", "orders"], need: ["app", "orders"] },
   record_bought_outside: { fields: ["item", "date"], need: ["item"] },

@@ -3,7 +3,7 @@
   "usage": "template",
   "icon": "icon.svg",
   "description": "The family's meals for every day of the week, a running-out guess for the things they buy from their order history, and a reminder each afternoon and evening with one cart per shopping app that is ordered only when they say yes; not for school runs, chores or appointments.",
-  "version": "4.6.2-exp.11",
+  "version": "5.0.0-exp.1",
   "minFlockVersion": "0.25.0-beta.10",
   "type": "fullstack",
   "access": "private",
@@ -44,14 +44,11 @@
     "family"
   ],
   "tables": [
-    "people",
     "house",
-    "slots",
     "slot_days",
     "slot_dishes",
     "dish_ingredients",
     "library",
-    "rules",
     "regulars",
     "items",
     "item_events",
@@ -570,7 +567,7 @@
       "id": "weekly-plan",
       "modelChoice": "balanced",
       "name": "Weekly meal plan",
-      "description": "Every Sunday at 11, plans next week's meals, every day of it, in steps (the menu checked against every food rule, then each day's ingredients), saves the week, and asks the agent only to send the family the plan. It plans only: nothing is bought. On an install carried over from the old Meal Planner it first asks for the family's profile to be structured.",
+      "description": "Every Sunday at 11, plans next week's meals, every day of it, from everything the family said, checks and fixes the plan, saves the week, and asks the agent only to send the family the plan. It plans only: nothing is bought.",
       "trigger": {
         "type": "schedule",
         "cron": "0 11 * * 0"
@@ -621,7 +618,10 @@
     }
   ],
   "agentInterface": {
-    "offer": { "label": "Planning the week's meals and groceries", "order": 1 },
+    "offer": {
+      "label": "Planning the week's meals and groceries",
+      "order": 1
+    },
     "intents": [
       {
         "name": "sync-cart",
@@ -687,7 +687,7 @@
       },
       {
         "name": "update",
-        "description": "Pass on what the family said about food: the Meal Planner structures it, saves it, checks it and plans only the meals it changes. { updates?: [{ topic?, who?, words: their words, source?: chat | memory | household }], chat?: [{ id, who, text }]: the setup chat (or the recent chat) since the last update, with message ids, butler?: your name as it labels your lines }. Chat ids already read are skipped. Answers { saved: [plain lines of what the family said, for you: never read back], gaps: [{ id, ask, why }] (at most 3, ask these), confirm: [questions to ask first], changed: [what changed], meals?, message?, not_read_yet?: true with say: what to do this turn (nothing is lost) }. A message is sent first, word for word, then go on; no gaps left during setup: call status and do what its focus says. Never structure the words yourself.",
+        "description": "Pass on what the family said about food: the Meal Planner reads it into the family's household (people and groups, their food and rules, in their own words), saves it, and when meals are planned changes the ones it touches and checks the whole plan again. { updates?: [{ topic?, who?, words: their words, source?: chat | memory | household }], chat?: [{ id, who, text }]: the setup chat (or the recent chat) since the last update, with message ids, butler?: your name as it labels your lines }. Chat ids already read are skipped. Answers { saved: [plain lines of what it understood, for you: never read back], gaps: [{ id, ask }] (ask these), confirm: [a question to ask first], changed: [what changed], meals?, message?, send_to?, not_read_yet?: true with say: what to do this turn (nothing is lost) }. A message is sent first, word for word, then go on; no gaps left during setup: call status and do what its focus says. Never structure the words yourself.",
         "use": "Every time food comes up: a setup answer, a voice note, a new diet, a dislike, a visit, a fast, a school tiffin rule. Facts you know from memory or the household go here too, with their source.",
         "input": {
           "type": "object",
@@ -763,7 +763,7 @@
       },
       {
         "name": "plan",
-        "description": "The setup's first meal plan, 3 days from tomorrow, saved. { from?: YYYY-MM-DD (tomorrow when left out), days?: 1 to 14 (3 when left out) }. Answers make_plan's answer: send its message word for word, only to the people in send_to.",
+        "description": "The setup's plan, 3 days from tomorrow unless given, saved. { from?: YYYY-MM-DD (tomorrow when left out), days?: 1 to 14 (3 when left out) }. Answers { ok, from, to, message, send_to, instructions } (send its message word for word, only to the people in send_to), or { ok: false, say } (send say).",
         "use": "status's focus says to plan: the first plan, or the next days of the setup's week.",
         "input": {
           "type": "object",
@@ -784,7 +784,7 @@
       },
       {
         "name": "feedback",
-        "description": "What the family said about the plan: a swap, how a dish went, a meal they did not make, or a wish. { words: their words, who?: who said it, chat?: [{ id, who, text }] }. A swap changes that one meal; the rest goes through update. Answers { changed, meals, message?, confirm, gaps, not_read_yet?, say? }: send its message first, word for word, then go on; with say, do what it says.",
+        "description": "What the family said about the plan: a swap, a wish, too much work, how a dish went, a meal they did not make. { words: their words, who?: who said it, chat?: [{ id, who, text }] }. It saves what holds for later as their rules, re-plans the meals it touches and checks the whole plan again. Answers { changed, meals, message?, send_to?, confirm, gaps, not_read_yet?, say? }: send its message first, word for word, then go on; with say, do what it says.",
         "use": "The family replies to a plan: change this, we didn't make that, the dal was great, someone doesn't like karela.",
         "input": {
           "type": "object",
@@ -832,220 +832,6 @@
         }
       },
       {
-        "name": "set_person",
-        "description": "Add or change one person who eats at home, found by name. { name, relationship?, group?: child | adult | elder, portions?, diet?, allergies?, dislikes?, targets?, usually_home?: false for someone in the family who visits (grandparents), at a meal only on the days they are added, home?: usually | visits (the same), label?: how the family names them before a name (\"Parents\"), note?, remove?: true }. a new person with no group is an adult (a label like \"Parents\" is fine). Keep portions, diet and the rest in the family's own words. Only the fields you send change; null clears one; remove: true takes the person out of the family.",
-        "use": "Someone who eats at home was named, or something about them changed: diet, allergies, portions, dislikes.",
-        "input": {
-          "type": "object",
-          "properties": {
-            "name": {
-              "type": "string",
-              "description": "Their name; it finds the person, any capitals"
-            },
-            "relationship": {
-              "type": [
-                "string",
-                "null"
-              ],
-              "description": "Wife, son, mother-in-law, in their words"
-            },
-            "group": {
-              "type": [
-                "string",
-                "null"
-              ],
-              "enum": [
-                "child",
-                "adult",
-                "elder",
-                null
-              ],
-              "description": "Age group, needed for a new person"
-            },
-            "portions": {
-              "type": [
-                "string",
-                "null"
-              ],
-              "description": "How much they eat, in their words (\"2 rotis, a little rice\")"
-            },
-            "diet": {
-              "type": [
-                "string",
-                "null"
-              ],
-              "description": "What they eat, in their words: veg, eggs ok, Jain"
-            },
-            "allergies": {
-              "type": [
-                "string",
-                "null"
-              ],
-              "description": "Allergies in their words"
-            },
-            "dislikes": {
-              "type": [
-                "string",
-                "null"
-              ],
-              "description": "What they do not eat or like, in their words"
-            },
-            "targets": {
-              "type": [
-                "string",
-                "null"
-              ],
-              "description": "Food goals in their words (\"more protein\")"
-            },
-            "note": {
-              "type": [
-                "string",
-                "null"
-              ],
-              "description": "Anything else about them, in their words"
-            },
-            "remove": {
-              "type": "boolean",
-              "description": "true takes them out of the family"
-            },
-            "usually_home": {
-              "type": [
-                "boolean",
-                "null"
-              ],
-              "description": "false: in the family but not usually home (visits); they are at a meal only on days it adds them"
-            },
-            "home": {
-              "type": [
-                "string",
-                "null"
-              ],
-              "enum": [
-                "usually",
-                "visits",
-                null
-              ],
-              "description": "usually: lives at home; visits: at a meal only on the days a stay or a day adds them"
-            },
-            "label": {
-              "type": [
-                "string",
-                "null"
-              ],
-              "description": "How the family names them before a name is known (\"Parents\")"
-            }
-          },
-          "required": [
-            "name"
-          ],
-          "additionalProperties": false
-        }
-      },
-      {
-        "name": "set_cook",
-        "description": "The cook: who, which days, when they arrive, what they make well, what they do not make well or will not make, their time, and whether they try new recipes. { name, days?: [\"Mon\", ...], arrival?: \"HH:MM\" (a cook who comes more than once a day: a list of visits, [\"06:00\", \"16:30\"] or [{ at: \"06:00\", meals: [\"Breakfast\", \"Lunch\"] }, { at: \"16:30\", meals: [\"Dinner\"] }]; meals are slot names), makes_well?, wont_make?, time_limit?: in the family's words (\"off to the next house at 9: a dish or two in the morning\"), new_recipes?: open (tries recipes from reels and the internet) | set_menu (better with familiar dishes), note? }. name every time; days and arrival the first time. Only what you send changes; null clears a field. Plans never give the cook what is in wont_make, fit time_limit, and keep to familiar dishes with set_menu. A cook's limit said any time (in chat, or fixing a plan: \"swap the chole, the cook can't make it\") goes in wont_make or time_limit at once, in their words; a plan correction keeps the limit, not only the swap. A vague limit (\"no fancy stuff\") stays words only; ask \"which dishes?\" once when it matters.",
-        "use": "The family said who the cook is, which days and when the cook comes, what they make, or a limit.",
-        "input": {
-          "type": "object",
-          "properties": {
-            "name": {
-              "type": "string",
-              "description": "The cook's name, every time"
-            },
-            "days": {
-              "type": "array",
-              "items": {
-                "type": "string",
-                "enum": [
-                  "Mon",
-                  "Tue",
-                  "Wed",
-                  "Thu",
-                  "Fri",
-                  "Sat",
-                  "Sun"
-                ]
-              },
-              "description": "The days the cook comes (needed the first time)"
-            },
-            "arrival": {
-              "type": [
-                "string",
-                "array",
-                "null"
-              ],
-              "items": {
-                "type": [
-                  "string",
-                  "object"
-                ],
-                "properties": {
-                  "at": {
-                    "type": "string",
-                    "description": "\"HH:MM\""
-                  },
-                  "meals": {
-                    "type": "array",
-                    "items": {
-                      "type": "string"
-                    },
-                    "description": "The meals that visit makes, by slot name"
-                  }
-                },
-                "required": [
-                  "at"
-                ],
-                "additionalProperties": false
-              },
-              "description": "\"HH:MM\" (needed the first time); a cook who comes more than once: a list of times or { at, meals }; null clears the times"
-            },
-            "makes_well": {
-              "type": [
-                "string",
-                "null"
-              ],
-              "description": "What the cook makes well, in their words"
-            },
-            "wont_make": {
-              "type": [
-                "string",
-                "null"
-              ],
-              "description": "What the cook does not make well or will not make, in their words"
-            },
-            "time_limit": {
-              "type": [
-                "string",
-                "null"
-              ],
-              "description": "The cook's time, in their words"
-            },
-            "new_recipes": {
-              "type": [
-                "string",
-                "null"
-              ],
-              "enum": [
-                "open",
-                "set_menu",
-                null
-              ],
-              "description": "open: tries new recipes; set_menu: better with familiar dishes; null clears"
-            },
-            "note": {
-              "type": [
-                "string",
-                "null"
-              ]
-            }
-          },
-          "required": [
-            "name"
-          ],
-          "additionalProperties": false
-        }
-      },
-      {
         "name": "set_shopping_apps",
         "description": "The family's shopping apps. { main: zepto | swiggy-instamart | zomato-blinkit | bigbasket | amazon, fallback: the app to try when something is not on the main one, or null, connected: [only the apps the family has signed in to in Flock; [] when none yet] }. Apps by id or name (\"Blinkit\"). main and fallback may be apps not signed in to yet, and are never added to connected: send the call again after each sign-in. Naming an app only saves it: start no sign-in from this call; connecting is offered once, and starts at once on that yes, in the chat you are in. Order history is read, and a cart copied, only for a connected app; fallback must differ from main. Answers { main, fallback, connected, order_without_asking, house, next? (when a named app is not connected: what to do about connecting it) }.",
         "use": "The family named their grocery apps, or signed in to one.",
@@ -1080,7 +866,7 @@
       },
       {
         "name": "apply_setup",
-        "description": "Save the family's whole meal setup at the end of the interview, in one call. { household?: the household facts (Flock gives them fresh when left out), transcript: the planner's questions and the family's replies, word for word and in order, as lines \"Q: ...\" and \"A: ...\", or the setup chat as lines \"Butler: ...\" and \"<name>: ...\", read as the same Q and A lines (never a summary of your own: a transcript without the family's replies is refused; corrections, later and off-topic replies included, as they happened), butler?: the Butler's name as it labels its lines in the setup chat }. Send the whole chat each time: only replies not read before change anything, and a chat with nothing new answers at once with no model call. The app reads them itself and saves the people, the meals (slots: a child's tiffin, one person's own plate, meals eaten out or ordered in), the cook, the food rules (only what the family said), the family's dishes and example meals, the shopping apps and subscriptions. Answers { ok, said: what was saved in plain words, then its questions, for you (never read back to the family: ask its asks; a correction is the same call again with the reply added to the transcript, and its said is only what changed), facts: the lines of what the family said (no defaults, no questions), noted: what was kept but is not checked, dropped, asks: the questions to ask } or { ok: false, say }.",
+        "description": "Read the family's whole setup chat at once, in one call. { household?: the household facts, transcript: the planner's questions and the family's replies, word for word and in order, as lines \"Q: ...\" and \"A: ...\", or the setup chat as lines \"Butler: ...\" and \"<name>: ...\" (never a summary of your own: a transcript without the family's replies is refused), butler?: the Butler's name as it labels its lines }. Lines read before change nothing. Answers { ok, said: what it understood, for you (never read back), changed } or { ok: false, say }.",
         "use": "Mid-setup and at its end, with the whole setup chat word for word; again with each correction added.",
         "input": {
           "type": "object",
@@ -1112,8 +898,8 @@
       },
       {
         "name": "make_plan",
-        "description": "Plan a whole week, or some days, and save it, in one call: { week_start?: the week's Monday as YYYY-MM-DD (a whole week), from?: the first date to plan as YYYY-MM-DD (some days: with days), days?: how many days from from (1 to 14), keep_edited?: false to plan again the meals the family set themselves (kept by default), meals?: [{ date, slot, why? }] the stale meals set_rule answered, sent back as they came, to plan those again (alone), household?: the household facts (Flock sends them; the app also reads them fresh), suggest_new?: true only when the family answered a no_dishes question with \"suggest some\" }. Send one of week_start, from and days, or meals; from and days plan only those dates (past a Sunday when the range runs on) and answer one message for them, with from and to in place of week_start. The app plans it in steps itself (who eats each meal from the slots, the weekday patterns and the calendar; each meal slot from the family's own dishes and plates, checked against every food rule per person, how often each dish comes and no dish too soon again; then each day's ingredients), the same way the Sunday run does, and messages nobody. Answers { ok: true, week_start, message, intro?, instructions, unmet?, gaps? } (send message word for word, then intro once, as instructions say; unmet: what could not be kept, already said in message; gaps: [{ ask }] meals that could not be made to work for everyone: after the message, ask each ask once, as it is, and send their answer to feedback) or { ok: false, reason, say } (nothing planned: send say word for word; reason no_dishes: say is a question, the planner knows none of the family's dishes for some meals: add their answer with add_dish, then make_plan again, or make_plan with suggest_new: true when they say to suggest some). Use it when the family asks for a week planned or planned again;",
-        "use": "Plan some days (the setup's first 3 days from today, then the rest of the week), a whole week, or the meals a rule change made stale.",
+        "description": "Plan a whole week, or some days, and save it, in one call: { week_start?: the week's Monday as YYYY-MM-DD (a whole week), from?: the first date to plan as YYYY-MM-DD (some days: with days), days?: how many days from from (1 to 14), household?: the household facts (Flock sends them) }. Send week_start, or from and days. The app plans it from everything the family said, checks every plate, the cook's time, variety and every rule, fixes what fails, keeps the meals the family set themselves, and messages nobody. Answers { ok: true, from, to, message, send_to, instructions } (send message word for word as instructions say) or { ok: false, reason, say } (nothing planned: send say word for word). Use it when the family asks for a week planned or planned again.",
+        "use": "Plan some days or a whole week when the family asks.",
         "input": {
           "type": "object",
           "properties": {
@@ -1125,10 +911,6 @@
               "type": "object",
               "description": "The household facts (Flock sends them)"
             },
-            "suggest_new": {
-              "type": "boolean",
-              "description": "true only when the family said to suggest some dishes"
-            },
             "from": {
               "type": "string",
               "description": "The first date to plan, YYYY-MM-DD (with days)"
@@ -1138,579 +920,6 @@
               "minimum": 1,
               "maximum": 14,
               "description": "How many days from `from`"
-            },
-            "keep_edited": {
-              "type": "boolean",
-              "description": "false: also plan again the meals the family set themselves (default true)"
-            },
-            "meals": {
-              "type": "array",
-              "items": {
-                "type": "object",
-                "properties": {
-                  "date": {
-                    "type": "string"
-                  },
-                  "slot": {
-                    "type": "string"
-                  },
-                  "why": {
-                    "type": "string",
-                    "enum": [
-                      "fails",
-                      "fast",
-                      "check"
-                    ]
-                  }
-                },
-                "required": [
-                  "date",
-                  "slot"
-                ],
-                "additionalProperties": false
-              },
-              "description": "The stale meals a rule change answered, sent back as they are"
-            }
-          },
-          "additionalProperties": false
-        }
-      },
-      {
-        "name": "set_slot",
-        "description": "Add, change or take away a meal slot for good (a child's tiffin, one person's own dinner, \"Sunday lunch we eat out\"). { name: the slot's name, kind?: main | custom | addon (needed for a new slot), addon_of?: the main slot an addon adds to, usual_people?: [names] ([] is everyone at home), days?: [\"Mon\", ...] ([] is every day), skip_days?: [{ day, skip: eaten_out | ordered_in }], order?: planning order (Breakfast 10, tiffin 20, Lunch 30, snacks 40, Dinner 50, add-ons 60), remove?: true }. The planned weeks' slot-days of that slot from today on are planned again (never one the family changed). Answers { ok, slot, replanned, message? } (send message word for word) or { ok, slot, planned: false, say }.",
-        "use": "A meal to plan for good changes: a child's tiffin, one person's own plate, a meal always eaten out.",
-        "input": {
-          "type": "object",
-          "properties": {
-            "name": {
-              "type": "string",
-              "description": "The meal: \"Breakfast\", \"Lunch\", \"Dinner\", \"School tiffin\""
-            },
-            "kind": {
-              "type": "string",
-              "enum": [
-                "main",
-                "custom",
-                "addon"
-              ],
-              "description": "main, custom (a tiffin, a snack) or addon (one person's own beside a main meal); needed for a new meal"
-            },
-            "addon_of": {
-              "type": [
-                "string",
-                "null"
-              ],
-              "description": "The main meal an addon adds to"
-            },
-            "usual_people": {
-              "type": "array",
-              "items": {
-                "type": "string"
-              },
-              "description": "Who it is for, people at home by name ([] is everyone)"
-            },
-            "days": {
-              "type": "array",
-              "items": {
-                "type": "string",
-                "enum": [
-                  "Mon",
-                  "Tue",
-                  "Wed",
-                  "Thu",
-                  "Fri",
-                  "Sat",
-                  "Sun"
-                ]
-              },
-              "description": "The days it is had ([] is every day)"
-            },
-            "skip_days": {
-              "type": "array",
-              "items": {
-                "type": "object",
-                "properties": {
-                  "day": {
-                    "type": "string",
-                    "enum": [
-                      "Mon",
-                      "Tue",
-                      "Wed",
-                      "Thu",
-                      "Fri",
-                      "Sat",
-                      "Sun"
-                    ]
-                  },
-                  "skip": {
-                    "type": "string",
-                    "enum": [
-                      "eaten_out",
-                      "ordered_in",
-                      "leftovers"
-                    ]
-                  }
-                },
-                "required": [
-                  "day",
-                  "skip"
-                ],
-                "additionalProperties": false
-              },
-              "description": "Weekdays it is eaten out or ordered in"
-            },
-            "order": {
-              "type": "integer",
-              "description": "Planning order: Breakfast 10, tiffin 20, Lunch 30, snacks 40, Dinner 50, add-ons 60"
-            },
-            "remove": {
-              "type": "boolean",
-              "description": "true takes the meal away"
-            }
-          },
-          "required": [
-            "name"
-          ],
-          "additionalProperties": false
-        }
-      },
-      {
-        "name": "set_slot_day",
-        "description": "A one-off change to one meal on one day: guests, someone away or joining, an occasion, eating out, or the dishes the family wants. { date, slot, people?: [names] (all of them), add_people?: [names] (a visitor too), remove_people?: [names], guests?: [{ count, rules?: [their food rules in words], as?: [the names of the family they are, for a rule kept to when they are here] }], occasion?: in their words (\"dinner party\"), new_dishes_allowed?: how many new dishes that meal may have, skip?: eaten_out | ordered_in | null (cooked at home again), dishes?: [dish names] }. The meal is marked as the family's change and never planned over; its dishes are planned again for the change unless dishes are given or it is eaten out or ordered in. Answers { ok, slot_day, replanned, message?, proposed_rule? } (send message word for word) or { ok, slot_day, planned: false, say }. When an answer has proposed_rule (a dish turned down twice), ask its say to the family once, as it is; on a yes, call proposed_rule.op with proposed_rule.body.",
-        "use": "One meal on one day changes: guests, someone away or joining, an occasion, eating out, or the dishes they want.",
-        "input": {
-          "type": "object",
-          "properties": {
-            "date": {
-              "type": "string",
-              "description": "A date as YYYY-MM-DD"
-            },
-            "slot": {
-              "type": "string",
-              "description": "The meal"
-            },
-            "people": {
-              "type": "array",
-              "items": {
-                "type": "string"
-              },
-              "description": "Everyone at it"
-            },
-            "add_people": {
-              "type": "array",
-              "items": {
-                "type": "string"
-              },
-              "description": "Joining (a visitor too)"
-            },
-            "remove_people": {
-              "type": "array",
-              "items": {
-                "type": "string"
-              },
-              "description": "Away"
-            },
-            "guests": {
-              "type": "array",
-              "items": {
-                "type": "object",
-                "properties": {
-                  "count": {
-                    "type": "integer",
-                    "minimum": 1
-                  },
-                  "rules": {
-                    "type": "array",
-                    "items": {
-                      "type": "string"
-                    },
-                    "description": "Their food rules in words"
-                  },
-                  "as": {
-                    "type": "array",
-                    "items": {
-                      "type": "string"
-                    },
-                    "description": "The family members these guests count as, for their rules"
-                  }
-                },
-                "required": [
-                  "count"
-                ],
-                "additionalProperties": false
-              },
-              "description": "Unnamed guests"
-            },
-            "occasion": {
-              "type": [
-                "string",
-                "null"
-              ],
-              "description": "In their words (\"dinner party\")"
-            },
-            "new_dishes_allowed": {
-              "type": [
-                "integer",
-                "null"
-              ],
-              "minimum": 0,
-              "description": "How many new dishes that meal may have"
-            },
-            "skip": {
-              "type": [
-                "string",
-                "null"
-              ],
-              "enum": [
-                "eaten_out",
-                "ordered_in",
-                "leftovers",
-                null
-              ],
-              "description": "eaten_out, ordered_in, leftovers (the meal before's, nothing cooked), or null for cooked at home again"
-            },
-            "dishes": {
-              "type": "array",
-              "items": {
-                "type": [
-                  "string",
-                  "object"
-                ],
-                "properties": {
-                  "dish": {
-                    "type": "string",
-                    "description": "The dish"
-                  },
-                  "note": {
-                    "type": [
-                      "string",
-                      "null"
-                    ],
-                    "description": "A note for the cook, in their words"
-                  },
-                  "ingredients": {
-                    "type": "array",
-                    "items": {
-                      "type": "object",
-                      "properties": {
-                        "item": {
-                          "type": "string",
-                          "description": "The ingredient"
-                        },
-                        "amount": {
-                          "type": [
-                            "number",
-                            "null"
-                          ],
-                          "exclusiveMinimum": 0,
-                          "description": "Above 0, in unit"
-                        },
-                        "unit": {
-                          "type": [
-                            "string",
-                            "null"
-                          ],
-                          "description": "g, kg, ml, l, pc, tbsp..."
-                        }
-                      },
-                      "required": [
-                        "item"
-                      ],
-                      "additionalProperties": false
-                    }
-                  }
-                },
-                "required": [
-                  "dish"
-                ],
-                "additionalProperties": false,
-                "description": "A dish name, or { dish, note?, ingredients? }"
-              },
-              "description": "The dishes the family wants"
-            }
-          },
-          "required": [
-            "date",
-            "slot"
-          ],
-          "additionalProperties": false
-        }
-      },
-      {
-        "name": "add_dish",
-        "description": "Add a dish the family has to a slot's dishes, or one from a reel or recipe link they sent. { name, slot, frequency?: daily | usually | sometimes | rarely | fortnightly | monthly | \"<n>/week\", days?: [\"Fri\"] (only those days), quote?: their words, link?: the reel's or recipe's link }. What it contains is read by the next plan, with every dish not read yet. With link the dish is new to them: the link is its video, and the day after it is first planned the reminder asks whether they made and liked it. Answers { ok, dish }.",
-        "use": "The family named a dish they have at a meal, or sent a reel or recipe link for one to try.",
-        "input": {
-          "type": "object",
-          "properties": {
-            "name": {
-              "type": "string",
-              "description": "The dish"
-            },
-            "slot": {
-              "type": "string",
-              "description": "The meal it is had at"
-            },
-            "frequency": {
-              "type": [
-                "string",
-                "null"
-              ],
-              "description": "daily, usually, sometimes, rarely, fortnightly, monthly, or \"<n>/week\""
-            },
-            "days": {
-              "type": [
-                "array",
-                "null"
-              ],
-              "items": {
-                "type": "string",
-                "enum": [
-                  "Mon",
-                  "Tue",
-                  "Wed",
-                  "Thu",
-                  "Fri",
-                  "Sat",
-                  "Sun"
-                ]
-              },
-              "description": "Only these weekdays"
-            },
-            "quote": {
-              "type": [
-                "string",
-                "null"
-              ],
-              "description": "Their words"
-            },
-            "link": {
-              "type": [
-                "string",
-                "null"
-              ],
-              "description": "The reel's or recipe's http(s) link"
-            }
-          },
-          "required": [
-            "name",
-            "slot"
-          ],
-          "additionalProperties": false
-        }
-      },
-      {
-        "name": "set_rule",
-        "description": "Add, change or take away a food rule (an allergy, no onion and garlic, millets twice a week for one person). { id?: the rule's id (to change or take away one; read the rules table), hard?: true for one always kept (or strength), what?: veg | egg | no_eggs | avoid | only | swap | require | fasting | cap | note, who?: a person or a list of them (none: everyone), strength?: must | should | prefer, allergy?: severe | mild, when?: { meals?, days?, from?, to?, occasion?, while_home? }, slots?: [slot names], days?: [\"Mon\", ...], items?: [tags, like \"onion_garlic\", \"peanut\", \"white_rice\"], to?: what a swap puts in place, frequency?: soft only, sometimes | usually | rarely | \"<n>/week\", per_meal?: dishes a meal (cap), fast?: total (nothing to eat at those meals: \"till evening\", nirjala) | food (a vrat on fasting food), fasting_food?: [what they eat on a food fast; none: the usual vrat foods], when_present?: [names]: the rule holds only at meals where one of them is (\"no eggs when my parents are here\"), quote?: the family's own words (needed for a new rule), remove?: true }. Saved and answered at once, with no model call: the planned meals from today on that it may change come back as stale. Answers { ok, rule, replanned: [], stale?: [{ date, slot, why }], replan? }: once all of the family's changes are saved, one make_plan { meals: stale } (every change's stale meals together) plans them again and answers the message to send.",
-        "use": "A food rule is said, changed or dropped: a diet, an allergy, no onion and garlic, a fast, a wish like millets twice a week.",
-        "input": {
-          "type": "object",
-          "properties": {
-            "id": {
-              "type": "string",
-              "description": "The rule's id, to change or take one away"
-            },
-            "hard": {
-              "type": "boolean",
-              "description": "true: always kept; false: a wish kept some times a week"
-            },
-            "what": {
-              "type": "string",
-              "enum": [
-                "veg",
-                "egg",
-                "no_eggs",
-                "avoid",
-                "only",
-                "swap",
-                "require",
-                "fasting",
-                "cap",
-                "note"
-              ],
-              "description": "The kind of rule"
-            },
-            "who": {
-              "type": [
-                "string",
-                "array",
-                "null"
-              ],
-              "items": {
-                "type": "string"
-              },
-              "description": "One person, or a list of people (one rule each); none: everyone"
-            },
-            "slots": {
-              "type": [
-                "array",
-                "null"
-              ],
-              "items": {
-                "type": "string"
-              },
-              "description": "Only these meals"
-            },
-            "days": {
-              "type": [
-                "array",
-                "null"
-              ],
-              "items": {
-                "type": "string",
-                "enum": [
-                  "Mon",
-                  "Tue",
-                  "Wed",
-                  "Thu",
-                  "Fri",
-                  "Sat",
-                  "Sun"
-                ]
-              },
-              "description": "Only these weekdays"
-            },
-            "items": {
-              "type": [
-                "array",
-                "null"
-              ],
-              "items": {
-                "type": "string"
-              },
-              "description": "Tags it names: \"onion_garlic\", \"peanut\", \"white_rice\""
-            },
-            "to": {
-              "type": [
-                "string",
-                "null"
-              ],
-              "description": "What a swap puts in place"
-            },
-            "frequency": {
-              "type": [
-                "string",
-                "null"
-              ],
-              "description": "Soft rules only: usually, sometimes, rarely, fortnightly, monthly, or \"<n>/week\""
-            },
-            "per_meal": {
-              "type": [
-                "integer",
-                "null"
-              ],
-              "minimum": 1,
-              "description": "A cap: dishes a meal"
-            },
-            "fast": {
-              "type": [
-                "string",
-                "null"
-              ],
-              "enum": [
-                "total",
-                "food",
-                null
-              ],
-              "description": "A fast's kind: total (nothing to eat at those meals) or food (a vrat on fasting food)"
-            },
-            "fasting_food": {
-              "type": [
-                "array",
-                "null"
-              ],
-              "items": {
-                "type": "string"
-              },
-              "description": "What they eat when fasting"
-            },
-            "quote": {
-              "type": "string",
-              "description": "The family's own words (needed for a new rule)"
-            },
-            "remove": {
-              "type": "boolean",
-              "description": "true takes the rule away"
-            },
-            "when_present": {
-              "type": [
-                "array",
-                "null"
-              ],
-              "items": {
-                "type": "string"
-              },
-              "description": "Names: the rule holds only at meals where one of them is there"
-            },
-            "strength": {
-              "type": "string",
-              "enum": [
-                "must",
-                "should",
-                "prefer"
-              ],
-              "description": "must: always kept; should: kept unless nothing else fits; prefer: only weighs the plan's choices"
-            },
-            "allergy": {
-              "type": [
-                "string",
-                "null"
-              ],
-              "enum": [
-                "severe",
-                "mild",
-                null
-              ],
-              "description": "The rule is an allergy, with how severe"
-            },
-            "when": {
-              "type": "object",
-              "properties": {
-                "meals": {
-                  "type": "array",
-                  "items": {
-                    "type": "string"
-                  },
-                  "description": "Only these meals"
-                },
-                "days": {
-                  "type": "array",
-                  "items": {
-                    "type": "string",
-                    "enum": [
-                      "Mon",
-                      "Tue",
-                      "Wed",
-                      "Thu",
-                      "Fri",
-                      "Sat",
-                      "Sun"
-                    ]
-                  },
-                  "description": "Only these weekdays"
-                },
-                "from": {
-                  "type": "string",
-                  "description": "From this date, YYYY-MM-DD"
-                },
-                "to": {
-                  "type": "string",
-                  "description": "Up to this date, YYYY-MM-DD"
-                },
-                "occasion": {
-                  "type": "string",
-                  "description": "The occasion in their words (\"Navratri\"); kept only on the dates given"
-                },
-                "while_home": {
-                  "type": "array",
-                  "items": {
-                    "type": "string"
-                  },
-                  "description": "Only while one of these people is at the meal"
-                }
-              },
-              "additionalProperties": false,
-              "description": "When it holds"
             }
           },
           "additionalProperties": false
@@ -1741,92 +950,9 @@
         }
       },
       {
-        "name": "record_made",
-        "description": "What the family says they made at a meal, when it was not the plan (\"we made khichdi instead\"). { date, slot, dishes: [dish names] }. The meal's dishes are replaced and kept as made. Only for today or before; a meal still to come is set_slot_day. Answers { ok, slot_day }.",
-        "use": "The family said they made something else at a meal today or before (\"we made khichdi instead\").",
-        "input": {
-          "type": "object",
-          "properties": {
-            "date": {
-              "type": "string",
-              "description": "A date as YYYY-MM-DD"
-            },
-            "slot": {
-              "type": "string",
-              "description": "The meal"
-            },
-            "dishes": {
-              "type": "array",
-              "items": {
-                "type": [
-                  "string",
-                  "object"
-                ],
-                "properties": {
-                  "dish": {
-                    "type": "string",
-                    "description": "The dish"
-                  },
-                  "note": {
-                    "type": [
-                      "string",
-                      "null"
-                    ],
-                    "description": "A note for the cook, in their words"
-                  },
-                  "ingredients": {
-                    "type": "array",
-                    "items": {
-                      "type": "object",
-                      "properties": {
-                        "item": {
-                          "type": "string",
-                          "description": "The ingredient"
-                        },
-                        "amount": {
-                          "type": [
-                            "number",
-                            "null"
-                          ],
-                          "exclusiveMinimum": 0,
-                          "description": "Above 0, in unit"
-                        },
-                        "unit": {
-                          "type": [
-                            "string",
-                            "null"
-                          ],
-                          "description": "g, kg, ml, l, pc, tbsp..."
-                        }
-                      },
-                      "required": [
-                        "item"
-                      ],
-                      "additionalProperties": false
-                    }
-                  }
-                },
-                "required": [
-                  "dish"
-                ],
-                "additionalProperties": false,
-                "description": "A dish name, or { dish, note?, ingredients? }"
-              },
-              "description": "What was made"
-            }
-          },
-          "required": [
-            "date",
-            "slot",
-            "dishes"
-          ],
-          "additionalProperties": false
-        }
-      },
-      {
         "name": "record_feedback",
-        "description": "The answer to the reminder's question about a dish on yesterday's plan the family had not had before (\"Did you make it, did you like it, and should I suggest it again?\"). { date: the day it was planned, slot, dish: as the reminder named it, made: true or false, liked?: needed when made, again?: needed when made and liked; answer?: ok | swap | dont_like (in place of made, before a brand-new dish is cooked) | fits | not_for (the plan's check question); who?: the person a check named, needed with fits and not_for; else who said it, quote?: their words }. Made, liked and again: it becomes one of their dishes. Made and not liked: never planned again. Liked but not again: not planned again unless they ask. Not made: it may be planned once more. One call for each dish asked about; no reply, no call. The answer to a brand-new dish's \"OK to try these, or should I swap any?\" (the week's message) or \"OK to make it, or swap?\" (the evening before): ok: it becomes one of their dishes; swap: that day's meal is planned again with nothing new; dont_like: never suggested again, and a day still to come is planned again without it. The answer to the week's check question \"Is the <dish> OK for <person>, no <ingredient>?\": fits: the dish is fine for them, never asked again; not_for: it is not for them, and that day is planned again so they get another dish. Answers { ok, dish, outcome, replanned?, message?, proposed_rule? }: send message word for word when there is one. When an answer has proposed_rule (a dish turned down twice), ask its say to the family once, as it is; on a yes, call proposed_rule.op with proposed_rule.body.",
-        "use": "The family answered the reminder's or the plan's question about one planned dish.",
+        "description": "The answer to the reminder's question about a dish on yesterday's plan the family had not had before (\"Did you make it, did you like it, and should I suggest it again?\"). { date: the day it was planned, slot?, dish: as the reminder named it, made: true or false, liked?: needed when made, again?: false when they don't want it again, who?: who said it, quote?: their words }. Kept with the dish: the next plans read it. One call for each dish asked about; no reply, no call. Answers { ok, dish }.",
+        "use": "The family answered the reminder's question about one planned dish.",
         "input": {
           "type": "object",
           "properties": {
@@ -1847,7 +973,7 @@
                 "string",
                 "null"
               ],
-              "description": "The person a check named, needed with fits and not_for"
+              "description": "Who said it"
             },
             "made": {
               "type": "boolean",
@@ -1867,17 +993,6 @@
               ],
               "description": "Needed when made and liked"
             },
-            "answer": {
-              "type": "string",
-              "enum": [
-                "ok",
-                "swap",
-                "dont_like",
-                "fits",
-                "not_for"
-              ],
-              "description": "In place of made: ok, swap, dont_like (a new dish before it is cooked), fits, not_for (the plan's check question)"
-            },
             "quote": {
               "type": [
                 "string",
@@ -1888,8 +1003,9 @@
           },
           "required": [
             "date",
-            "dish"
-          ],
+            "dish",
+          "made"
+        ],
           "additionalProperties": false
         }
       },

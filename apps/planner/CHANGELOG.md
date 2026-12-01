@@ -1,5 +1,14 @@
 # Changelog
 
+## 5.0.0-exp.1
+
+- A fresh start for meal planning: tell me about your home again in a short chat, and I'll keep what you say in your own words, for each person or group.
+- Every plan is checked for each person, the cook's time and variety, and I keep improving it until it fits what you asked.
+- Every dish is a real dish, like "Moong dal" or "Bhindi sabzi", never just "Dal" or "Sabzi".
+- When you tell me what to change, I fix those meals, and any other meal that now goes against what you said.
+- Dates you mention, like "next Friday", are worked out from the calendar.
+- To change your family's details, tell me in chat.
+
 ## 4.6.2-exp.11
 
 - When you ask for changes, I make them in one go and keep working on the plan until it does what you asked. If I can't, I ask you one question instead of saying "I couldn't get this in yet" again and again.
