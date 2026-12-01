@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.2.0
+
+- Knows WhatsApp Communities: from WhatsApp's group metadata the store records which groups sit in which Community, and its announcements chat. `list-chats` shows a Community once, as `kind: "community"` with `groups` (the names of the groups inside it), and each of those groups with `community` (its Community's name), so Flock can share a Community with all its groups.
+
 ## 2.1.0
 
 - Reports the linked number, masked, so Flock can tell WhatsApp accounts apart: every answer from a linked WhatsApp (`link-status` and `link` once linked, `list-chats`, `read-chat`, `search`, `send-message`, and `unlink` for the number it unlinked) carries `signedInAs`, with its country calling code and last 4 digits shown and the middle hidden, such as `+91••••••5678` (all but the last 4 hidden when the calling code is unknown; never the whole number). No `signedInAs` when WhatsApp is not linked.
