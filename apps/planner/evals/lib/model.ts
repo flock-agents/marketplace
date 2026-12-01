@@ -88,8 +88,8 @@ export async function chat(o: { model: string; system: string; user: string; max
 export type CallRow = { purpose: string; tier: string; ms: number; ok: boolean; attempts: number; out: number; think: number; cost: number };
 
 /** The app's ModelCall as Flock gives it, over OpenRouter: `upstream` per tier, temperature 0.4, the schema in the system
- *  prompt, one retry on an answer that is not JSON or does not fit. Every call is logged to `sink`. */
-/** `tokenCap`: the most reply tokens a call may ask for (16000 unless a replay tries more). */
+ *  prompt, one retry on an answer that is not JSON or does not fit. Every call is logged to `sink`. `tokenCap`: the most reply
+ *  tokens a call may ask for (16000 unless a replay tries more). */
 export function appModel(o: { upstream: { balanced: string; fast: string; best?: string }; noThink?: boolean; prodTiers?: boolean; tokenCap?: number; retier?: (req: ModelRequest) => ModelRequest; sink?: { push: (row: CallRow) => unknown }; onFail?: (req: ModelRequest, r: Extract<ModelResult, { ok: false }>) => void }) {
   return async (req0: ModelRequest): Promise<ModelResult> => {
     const req = o.retier ? o.retier(req0) : req0;
