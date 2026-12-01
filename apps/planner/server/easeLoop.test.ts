@@ -16,10 +16,15 @@ import { commit, listSlotDays, upsertLibrary, upsertSlot } from "./slotStore";
 import { fakeBlocks, stepProblems } from "./replay.fixture";
 
 const ok = (json: unknown): ModelResult => ({ ok: true, json, model: "fake" });
-function model(feedback: (said: string) => unknown[] = () => []) {
+/** How much cooking is fine, as the family said it: what feedback keeps to remember (and, with `kept`, the meal it leaves as it
+ *  is), and the update read's plan_style for it. */
+type Effort = { said: string; level: "simple" | "elaborate"; kept?: string };
+function model(effort?: Effort) {
   return async (req: ModelRequest): Promise<ModelResult> => {
     const p = req.purpose ?? "", user = (() => { try { return JSON.parse(req.user); } catch { return {}; } })();
-    if (p === "update: plan feedback") return ok({ items: feedback(user.said) });
+    const ours = !!effort && JSON.stringify(user).includes(effort.said);
+    if (p === "update: plan feedback") return ok({ edits: [], remember: ours ? [{ words: effort!.said }] : [], no_change: ours && effort!.kept ? [{ words: effort!.said, reason: effort!.kept }] : [] });
+    if (p === "update: read the new lines") return ok(ours ? { plan_style: { effort: { level: effort!.level, quote: effort!.said } } } : {});
     if (p.includes("how dishes are made")) return ok(fakeBlocks(user));
     if (p.includes("contain")) return ok(Object.fromEntries((user.dishes ?? []).map((d: string) => [d, Object.fromEntries((user.tags ?? []).map((t: string) => [t, false]))])));
     if (p.includes("carefully")) return ok({ dishes: (user.dishes ?? []).map((d: string) => ({ dish: d, has: [] })) });
@@ -32,8 +37,8 @@ const NOW = () => new Date(2026, 10, 29, 10);
 const LONG = { dish: "Undhiyu", minutes: 120 };
 
 /** A household: its people, its meals, its dishes; its cooking times said. */
-async function home(o: { people: string[]; slots: Parameters<typeof upsertSlot>[1][]; library: Parameters<typeof upsertLibrary>[1][]; feedback?: (said: string) => unknown[]; minutes?: number }) {
-  const k = await boot({ model: model(o.feedback), now: NOW });
+async function home(o: { people: string[]; slots: Parameters<typeof upsertSlot>[1][]; library: Parameters<typeof upsertLibrary>[1][]; effort?: Effort; minutes?: number }) {
+  const k = await boot({ model: model(o.effort), now: NOW });
   commit(k.kit.db, k.kit.emitChange, (tx, ch) => {
     for (const p of o.people) savePerson(tx, { name: p }, "t", ch);
     for (const s of o.slots) upsertSlot(tx, s, "t", ch);
@@ -85,7 +90,7 @@ describe("a meal below its Ease bar: a lighter version first", () => {
 
 describe("no lighter version: the harder meal kept and said, asked once when far below, the answer learned for that situation", () => {
   /** Monday lunch is their undhiyu, by name (theirs: kept), for a single adult cooking on a working day. */
-  const mondayUndhiyu = (feedback?: (said: string) => unknown[]) => home({ people: ["Noor"], feedback, minutes: 240, slots: [{ name: "Lunch", kind: "main", order: 30, templates: [
+  const mondayUndhiyu = (effort?: Effort) => home({ people: ["Noor"], effort, minutes: 240, slots: [{ name: "Lunch", kind: "main", order: 30, templates: [
     { parts: [{ kind: "Roti" }, { kind: "Gravy", dish: "Undhiyu" }], days: ["Mon"] }, { parts: [{ kind: "Khichdi" }], days: ["Tue", "Wed", "Thu", "Fri", "Sat", "Sun"] }] }],
     library: [{ name: "Undhiyu", slot: "Lunch", kind: "Gravy", sub: "Curry", origin: "setup_named" as const }, { name: "Phulka", slot: "Lunch", kind: "Roti", origin: "setup_named" as const }, { name: "Moong dal khichdi", slot: "Lunch", kind: "Khichdi", origin: "setup_named" as const }] });
 
@@ -111,7 +116,7 @@ describe("no lighter version: the harder meal kept and said, asked once when far
 
   it("their answer (\"that's fine\") is learned for Monday lunch only: the next week's Monday lunch is planned with no question, logged with their words", async () => {
     const FINE = "monday lunch is fine, i like making undhiyu on mondays";
-    const k = await mondayUndhiyu((said) => (said === FINE ? [{ kind: "style", style: "happy_to_cook_more", date: MON, slot: "Lunch", words: FINE }] : []));
+    const k = await mondayUndhiyu({ said: FINE, level: "elaborate", kept: "Undhiyu stays on Monday lunch." });
     const first = await k.op("make_plan", { from: MON, days: 7 });
     expect(first.message).toMatch(/Is that OK, or should I keep it simpler\?/);
     const cutoff = getScoreProfile(k.kit.db).ease_cutoff;
@@ -126,14 +131,15 @@ describe("no lighter version: the harder meal kept and said, asked once when far
     expect(scoreLog(k.kit.db).at(-1)!.moved).toMatch(/^Lunch Mon: ease bar \d+(\.\d)? → \d/);
     const next = await k.op("make_plan", { from: NEXT_MON, days: 7 });
     expect(next.ok).toBe(true);
-    expect(listSlotDays(k.kit.db, { from: NEXT_MON, to: NEXT_MON })[0].dishes.map((x) => x.dish)).toContain("Undhiyu");
+    const nextLunch = listSlotDays(k.kit.db, { from: NEXT_MON, to: NEXT_MON }).find((d) => d.slot === "Lunch")!;
+    expect(nextLunch.dishes.map((x) => x.dish)).toContain("Undhiyu");
     expect(next.message).not.toMatch(/Is that OK, or should I keep it simpler\?/);
-    expect(listSlotDays(k.kit.db, { from: NEXT_MON, to: NEXT_MON })[0].note ?? "").not.toMatch(/bigger cook/);
+    expect(nextLunch.note ?? "").not.toMatch(/bigger cook/);
   });
 
   it("\"too much\" is learned the other way for that situation only: Ease weighs more there and its bar is a step higher", async () => {
     const MUCH = "monday lunch is too much work";
-    const k = await mondayUndhiyu((said) => (said === MUCH ? [{ kind: "style", style: "too_much_work", date: MON, slot: "Lunch", words: MUCH }] : []));
+    const k = await mondayUndhiyu({ said: MUCH, level: "simple" });
     await k.op("make_plan", { from: MON, days: 7 });
     const before = getScoreProfile(k.kit.db);
     await k.op("feedback", { words: MUCH, who: "Noor" });

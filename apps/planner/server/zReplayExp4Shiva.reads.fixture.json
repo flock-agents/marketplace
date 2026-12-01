@@ -1,0 +1,1098 @@
+[
+ {
+  "at": "2026-11-30T18:31:10.693Z",
+  "lines": [
+   "0. Shiva: yeah hi, so the biggest thing is honestly just deciding what to make every day, like Ankita decides but then I end up thinking about it too and it's just... there's always this scramble. and then remembering to order groceries before we run out, that's the other thing. so if you can just help us plan out the week and maybe remind us to order stuff that would be amazing. we're pretty straightforward - south indian mostly, rice and sambar and all that, Appa's diabetic so he needs different stuff, less rice and all. and Agastya's at school so he needs his tiffin sorted. yeah that's the main thing really, just take that off our plate",
+   "1. Shiva: biggest thing is deciding what to make every day - Ankita decides but then I end up thinking about it too, there's always this scramble",
+   "2. Shiva: remembering to order groceries before we run out",
+   "3. Shiva: we're pretty straightforward - south indian mostly, rice and sambar and all",
+   "4. Shiva: Appa's diabetic so he needs different stuff, less rice",
+   "5. Shiva: Agastya's at school so he needs his tiffin sorted"
+  ],
+  "answer": {
+   "people": [
+    {
+     "op": "add",
+     "name": "Ankita",
+     "quote": "Ankita decides"
+    },
+    {
+     "op": "add",
+     "name": "Appa",
+     "home": "usually",
+     "relationship": "father",
+     "group": "elder",
+     "quote": "Appa's diabetic"
+    },
+    {
+     "op": "add",
+     "name": "Agastya",
+     "home": "usually",
+     "group": "child",
+     "quote": "Agastya's at school so he needs his tiffin sorted"
+    }
+   ],
+   "profiles": [
+    {
+     "who": "Appa",
+     "health": [
+      "diabetic"
+     ],
+     "quote": "Appa's diabetic"
+    }
+   ],
+   "kitchen": [
+    "south"
+   ],
+   "rules": [
+    {
+     "op": "add",
+     "what": "note",
+     "who": "Appa",
+     "hard": false,
+     "items": [
+      "rice"
+     ],
+     "words": "Smaller portions of rice",
+     "quote": "he needs different stuff, less rice"
+    }
+   ],
+   "roles": {
+    "decides": [
+     "Ankita"
+    ],
+    "quote": "Ankita decides but then I end up thinking about it too"
+   },
+   "answered": [
+    {
+     "id": "pain",
+     "quote": "the biggest thing is honestly just deciding what to make every day, like Ankita decides but then I end up thinking about it too and it's just... there's always this scramble. and then remembering to order groceries before we run out, that's the other thing."
+    },
+    {
+     "id": "differently",
+     "quote": "Appa's diabetic so he needs different stuff, less rice"
+    }
+   ],
+   "asks": [
+    {
+     "kind": "who",
+     "about": "Ankita",
+     "text": "Who is Ankita to you?"
+    },
+    {
+     "kind": "who",
+     "about": "Appa",
+     "text": "What's Appa's name?"
+    },
+    {
+     "kind": "who",
+     "about": "Agastya",
+     "text": "Who is Agastya to you?"
+    },
+    {
+     "kind": "box",
+     "about": "Agastya's tiffin",
+     "text": "Does Agastya take the lunch you make at home, or do you pack something different for his tiffin?"
+    }
+   ]
+  }
+ },
+ {
+  "at": "2026-11-30T18:32:16.085Z",
+  "lines": [
+   "0. Shiva: so Lakshmi is our cook, she comes in the morning at 7 for breakfast and lunch, stays maybe an hour, does breakfast and then like two lunch dishes, and then she comes back at 6 in the evening for dinner. Monday to Saturday she's here. Sunday is different - Ankita makes a quick breakfast and dinner at home, and we eat lunch out, usually just go somewhere. and Saturday dinner we order in from Swiggy actually, so Lakshmi doesn't come Saturday evening. yeah that's it basically",
+   "1. Shiva: Lakshmi is our cook, she comes in the morning at 7 for breakfast and lunch, stays maybe an hour, does breakfast and then two lunch dishes, and then she comes back at 6 in the evening for dinner. Monday to Saturday she's here.",
+   "2. Shiva: Sunday is different - Ankita makes a quick breakfast and dinner at home, and we eat lunch out, usually just go somewhere.",
+   "3. Shiva: Saturday dinner we order in from Swiggy, so Lakshmi doesn't come Saturday evening."
+  ],
+  "answer": {
+   "cooks": [
+    {
+     "op": "add",
+     "name": "Lakshmi",
+     "visits": [
+      {
+       "days": [
+        "Mon",
+        "Tue",
+        "Wed",
+        "Thu",
+        "Fri",
+        "Sat"
+       ],
+       "at": "07:00",
+       "meals": [
+        "Breakfast",
+        "Lunch"
+       ]
+      },
+      {
+       "days": [
+        "Mon",
+        "Tue",
+        "Wed",
+        "Thu",
+        "Fri"
+       ],
+       "at": "18:00",
+       "meals": [
+        "Dinner"
+       ]
+      }
+     ],
+     "time_limit": "stays maybe an hour",
+     "quote": "Lakshmi is our cook, she comes in the morning at 7 for breakfast and lunch, stays maybe an hour, does breakfast and then two lunch dishes, and then she comes back at 6 in the evening for dinner. Monday to Saturday she's here."
+    }
+   ],
+   "family_cooks": [
+    {
+     "person": "Ankita",
+     "days": [
+      "Sun"
+     ],
+     "quote": "Sunday is different - Ankita makes a quick breakfast and dinner at home"
+    }
+   ],
+   "meals": [
+    {
+     "op": "change",
+     "name": "Lunch",
+     "skip_days": [
+      {
+       "day": "Sun",
+       "skip": "eaten_out"
+      }
+     ],
+     "quote": "Sunday is different - Ankita makes a quick breakfast and dinner at home, and we eat lunch out"
+    },
+    {
+     "op": "change",
+     "name": "Dinner",
+     "skip_days": [
+      {
+       "day": "Sat",
+       "skip": "ordered_in"
+      }
+     ],
+     "quote": "Saturday dinner we order in from Swiggy, so Lakshmi doesn't come Saturday evening."
+    }
+   ],
+   "rules": [
+    {
+     "op": "add",
+     "what": "cap",
+     "hard": true,
+     "per_meal": 2,
+     "meals": [
+      "Lunch"
+     ],
+     "days": [
+      "Mon",
+      "Tue",
+      "Wed",
+      "Thu",
+      "Fri",
+      "Sat"
+     ],
+     "words": "At most two lunch dishes when Lakshmi cooks",
+     "quote": "does breakfast and then two lunch dishes"
+    }
+   ],
+   "answered": [
+    {
+     "id": "otherDays",
+     "quote": "Lakshmi is our cook"
+    }
+   ]
+  }
+ },
+ {
+  "at": "2026-11-30T18:33:04.693Z",
+  "lines": [
+   "Q: Perfect, that's really clear. Just one more: on weekdays, who's home for lunch, who carries lunch with them, and who eats out? A voice note is fine too. ```waiting-on-user {\"question\": \"On weekdays, who has lunch at home, who carries lunch from home, and who eats out?\"} ```",
+   "0. Shiva: so on weekdays Ankita and I, we both carry lunch boxes to office, we eat there. Agastya has his school tiffin, Lakshmi packs that for him Monday to Friday, the school is nut-free so we have to be careful about that. and Appa, he's home so he eats whatever Lakshmi makes for lunch at home. yeah that's basically it - me and Ankita carry, Agastya takes school tiffin, Appa eats at home.",
+   "1. Shiva: on weekdays Ankita and I, we both carry lunch boxes to office, we eat there",
+   "2. Agastya: Agastya has his school tiffin, Lakshmi packs that for him Monday to Friday, the school is nut-free so we have to be careful about that",
+   "3. Appa: Appa, he's home so he eats whatever Lakshmi makes for lunch at home"
+  ],
+  "answer": {
+   "people": [
+    {
+     "op": "add",
+     "name": "Ankita",
+     "group": "adult",
+     "home": "usually",
+     "quote": "Ankita and I, we both carry lunch boxes to office"
+    }
+   ],
+   "weekday_lunch": [
+    {
+     "person": "Shiva",
+     "lunch": "carries",
+     "quote": "Ankita and I, we both carry lunch boxes to office"
+    },
+    {
+     "person": "Ankita",
+     "lunch": "carries",
+     "quote": "Ankita and I, we both carry lunch boxes to office"
+    },
+    {
+     "person": "Agastya",
+     "lunch": "carries",
+     "quote": "Agastya takes school tiffin"
+    },
+    {
+     "person": "Appa",
+     "lunch": "home",
+     "quote": "Appa eats at home"
+    }
+   ],
+   "meals": [
+    {
+     "op": "add",
+     "name": "Agastya's tiffin",
+     "kind": "custom",
+     "instead_of": "Lunch",
+     "usual_people": [
+      "Agastya"
+     ],
+     "days": [
+      "Mon",
+      "Tue",
+      "Wed",
+      "Thu",
+      "Fri"
+     ],
+     "quote": "Agastya has his school tiffin, Lakshmi packs that for him Monday to Friday"
+    }
+   ],
+   "rules": [
+    {
+     "op": "add",
+     "what": "avoid",
+     "hard": true,
+     "who": "Agastya",
+     "meals": [
+      "Agastya's tiffin"
+     ],
+     "items": [
+      "nuts",
+      "peanut"
+     ],
+     "words": "No nuts or peanuts in the school tiffin",
+     "quote": "the school is nut-free"
+    }
+   ],
+   "cooks": [
+    {
+     "op": "change",
+     "name": "Lakshmi",
+     "visits": [
+      {
+       "days": [
+        "Mon",
+        "Tue",
+        "Wed",
+        "Thu",
+        "Fri"
+       ],
+       "at": "07:00",
+       "meals": [
+        "Breakfast",
+        "Lunch",
+        "Agastya's tiffin"
+       ]
+      },
+      {
+       "days": [
+        "Sat"
+       ],
+       "at": "07:00",
+       "meals": [
+        "Breakfast",
+        "Lunch"
+       ]
+      },
+      {
+       "days": [
+        "Mon",
+        "Tue",
+        "Wed",
+        "Thu",
+        "Fri"
+       ],
+       "at": "18:00",
+       "meals": [
+        "Dinner"
+       ]
+      }
+     ],
+     "quote": "Lakshmi packs that for him Monday to Friday"
+    }
+   ],
+   "answered": [
+    {
+     "id": "lunchWhere",
+     "quote": "me and Ankita carry, Agastya takes school tiffin, Appa eats at home."
+    }
+   ],
+   "asks": [
+    {
+     "kind": "who",
+     "about": "Ankita",
+     "text": "Who is Ankita to you?"
+    },
+    {
+     "kind": "box",
+     "about": "Agastya's tiffin",
+     "text": "Does Agastya take the same lunch you make at home, or does Lakshmi pack something different for him?"
+    }
+   ]
+  }
+ },
+ {
+  "at": "2026-11-30T18:33:56.920Z",
+  "lines": [
+   "Q: That's useful, thanks. Last bit for now: what have you all been having for breakfast and lunch over a normal week? Just the usual dishes, rough is fine, a voice note works too. ```waiting-on-user {\"question\": \"What has the family been having for breakfast and lunch over a normal week?\"} ```",
+   "0. Shiva: so breakfast is pretty standard - idli, dosa, poha, upma, sandwich, that kind of thing. weekends we do parathas. Appa usually has ragi dosa or oats, he's diabetic so we keep it lighter for him. lunch is mostly south indian - rice, sambar, sabji, curd, that's the base. we do rajma chawal twice a week, and Saturday is bisi bele bath. for Agastya's school tiffin it's the same stuff but less spicy, and obviously no nuts because the school is nut-free. and yeah, Appa needs less rice at lunch too because of his diabetes. that's basically the rotation we do",
+   "1. family: breakfast is pretty standard - idli, dosa, poha, upma, sandwich, that kind of thing; weekends we do parathas",
+   "2. Appa: Appa usually has ragi dosa or oats, he's diabetic so we keep it lighter for him",
+   "3. family: lunch is mostly south indian - rice, sambar, sabji, curd, that's the base; we do rajma chawal twice a week, and Saturday is bisi bele bath",
+   "4. Agastya: for Agastya's school tiffin it's the same stuff but less spicy, and obviously no nuts because the school is nut-free",
+   "5. Appa: Appa needs less rice at lunch too because of his diabetes"
+  ],
+  "answer": {
+   "meals": [
+    {
+     "op": "add",
+     "name": "Appa's breakfast",
+     "kind": "addon",
+     "addon_of": "Breakfast",
+     "usual_people": [
+      "Appa"
+     ],
+     "quote": "Appa usually has ragi dosa or oats"
+    }
+   ],
+   "plates": [
+    {
+     "op": "add",
+     "meal": "Breakfast",
+     "parts": [
+      {
+       "kind": "Idli",
+       "dishes": [
+        "Idli"
+       ]
+      }
+     ],
+     "frequency": "usually",
+     "quote": "breakfast is pretty standard - idli, dosa, poha, upma, sandwich"
+    },
+    {
+     "op": "add",
+     "meal": "Breakfast",
+     "parts": [
+      {
+       "kind": "Dosa",
+       "dishes": [
+        "Dosa"
+       ]
+      }
+     ],
+     "frequency": "usually",
+     "quote": "breakfast is pretty standard - idli, dosa, poha, upma, sandwich"
+    },
+    {
+     "op": "add",
+     "meal": "Breakfast",
+     "parts": [
+      {
+       "kind": "Poha",
+       "dishes": [
+        "Poha"
+       ]
+      }
+     ],
+     "frequency": "usually",
+     "quote": "breakfast is pretty standard - idli, dosa, poha, upma, sandwich"
+    },
+    {
+     "op": "add",
+     "meal": "Breakfast",
+     "parts": [
+      {
+       "kind": "Upma",
+       "dishes": [
+        "Upma"
+       ]
+      }
+     ],
+     "frequency": "usually",
+     "quote": "breakfast is pretty standard - idli, dosa, poha, upma, sandwich"
+    },
+    {
+     "op": "add",
+     "meal": "Breakfast",
+     "parts": [
+      {
+       "kind": "Sandwich",
+       "dishes": [
+        "Sandwich"
+       ]
+      }
+     ],
+     "frequency": "usually",
+     "quote": "breakfast is pretty standard - idli, dosa, poha, upma, sandwich"
+    },
+    {
+     "op": "add",
+     "meal": "Breakfast",
+     "parts": [
+      {
+       "kind": "Paratha",
+       "dishes": [
+        "Paratha"
+       ]
+      }
+     ],
+     "frequency": "usually",
+     "days": [
+      "Sat",
+      "Sun"
+     ],
+     "quote": "weekends we do parathas"
+    },
+    {
+     "op": "add",
+     "meal": "Appa's breakfast",
+     "parts": [
+      {
+       "kind": "Dosa",
+       "dishes": [
+        "Ragi dosa"
+       ]
+      }
+     ],
+     "frequency": "usually",
+     "quote": "Appa usually has ragi dosa or oats"
+    },
+    {
+     "op": "add",
+     "meal": "Appa's breakfast",
+     "parts": [
+      {
+       "kind": "Porridge",
+       "dishes": [
+        "Oats"
+       ]
+      }
+     ],
+     "frequency": "usually",
+     "quote": "Appa usually has ragi dosa or oats"
+    },
+    {
+     "op": "add",
+     "meal": "Lunch",
+     "parts": [
+      {
+       "kind": "Rice",
+       "words": "rice"
+      },
+      {
+       "kind": "Rice curry",
+       "sub": "Sambar",
+       "dishes": [
+        "Sambar"
+       ]
+      },
+      {
+       "kind": "Sabzi",
+       "sub": "Sabzi",
+       "words": "sabji"
+      },
+      {
+       "kind": "Curd",
+       "words": "curd"
+      }
+     ],
+     "frequency": "usually",
+     "quote": "rice, sambar, sabji, curd, that's the base"
+    },
+    {
+     "op": "add",
+     "meal": "Lunch",
+     "parts": [
+      {
+       "kind": "Rice",
+       "words": "chawal"
+      },
+      {
+       "kind": "Dal",
+       "sub": "Rajma/Chole",
+       "dishes": [
+        "Rajma"
+       ]
+      }
+     ],
+     "frequency": "2/week",
+     "often": "twice a week",
+     "quote": "we do rajma chawal twice a week"
+    },
+    {
+     "op": "add",
+     "meal": "Lunch",
+     "parts": [
+      {
+       "kind": "Khichdi",
+       "sub": "Khichdi",
+       "dishes": [
+        "Bisi bele bath"
+       ]
+      }
+     ],
+     "frequency": "1/week",
+     "days": [
+      "Sat"
+     ],
+     "quote": "Saturday is bisi bele bath"
+    }
+   ],
+   "contains": [
+    {
+     "dish": "Idli",
+     "tags": [
+      "white_rice"
+     ],
+     "keeps": []
+    },
+    {
+     "dish": "Dosa",
+     "tags": [
+      "white_rice"
+     ],
+     "keeps": []
+    },
+    {
+     "dish": "Poha",
+     "tags": [
+      "white_rice",
+      "peanut",
+      "onion_garlic"
+     ],
+     "keeps": []
+    },
+    {
+     "dish": "Upma",
+     "tags": [
+      "wheat",
+      "onion_garlic"
+     ],
+     "keeps": []
+    },
+    {
+     "dish": "Sandwich",
+     "tags": [
+      "wheat",
+      "dairy"
+     ],
+     "keeps": []
+    },
+    {
+     "dish": "Paratha",
+     "tags": [
+      "wheat"
+     ],
+     "keeps": []
+    },
+    {
+     "dish": "Ragi dosa",
+     "tags": [],
+     "keeps": [
+      "high_fibre"
+     ]
+    },
+    {
+     "dish": "Oats",
+     "tags": [],
+     "keeps": [
+      "high_fibre"
+     ]
+    },
+    {
+     "dish": "Sambar",
+     "tags": [
+      "onion_garlic"
+     ],
+     "keeps": [
+      "high_protein"
+     ]
+    },
+    {
+     "dish": "Rajma",
+     "tags": [
+      "onion_garlic"
+     ],
+     "keeps": [
+      "high_protein"
+     ]
+    },
+    {
+     "dish": "Bisi bele bath",
+     "tags": [
+      "white_rice",
+      "dairy"
+     ],
+     "keeps": [
+      "high_protein"
+     ]
+    }
+   ],
+   "kitchen": [
+    "south"
+   ],
+   "rules": [
+    {
+     "op": "add",
+     "what": "note",
+     "hard": false,
+     "who": "Appa",
+     "meals": [
+      "Breakfast"
+     ],
+     "words": "Keep breakfast light",
+     "quote": "we keep it lighter for him"
+    },
+    {
+     "op": "add",
+     "what": "note",
+     "hard": false,
+     "who": "Agastya",
+     "meals": [
+      "Lunch"
+     ],
+     "days": [
+      "Mon",
+      "Tue",
+      "Wed",
+      "Thu",
+      "Fri"
+     ],
+     "words": "Less spicy for the school tiffin",
+     "quote": "for Agastya's school tiffin it's the same stuff but less spicy"
+    },
+    {
+     "op": "change",
+     "id": "868328a2-c358-41c7-94e3-912aa267c8fd",
+     "what": "note",
+     "hard": false,
+     "who": "Appa",
+     "meals": [
+      "Lunch"
+     ],
+     "items": [
+      "rice"
+     ],
+     "words": "Less rice at lunch",
+     "quote": "Appa needs less rice at lunch too because of his diabetes"
+    }
+   ],
+   "answered": [
+    {
+     "id": "familyBreakfast",
+     "quote": "breakfast is pretty standard - idli, dosa, poha, upma, sandwich, that kind of thing; weekends we do parathas"
+    },
+    {
+     "id": "familyLunch",
+     "quote": "lunch is mostly south indian - rice, sambar, sabji, curd, that's the base; we do rajma chawal twice a week, and Saturday is bisi bele bath"
+    },
+    {
+     "id": "ownDish",
+     "quote": "Appa usually has ragi dosa or oats, he's diabetic so we keep it lighter for him"
+    }
+   ]
+  }
+ },
+ {
+  "at": "2026-11-30T18:34:44.466Z",
+  "lines": [
+   "Q: Thanks, that rounds out the week nicely. What about dinners: what's the usual rotation there, and anything special on the weekend nights? ```waiting-on-user {\"question\": \"What does the family usually have for dinner over the week?\"} ```",
+   "0. Shiva: so dinner is usually chapati with dal or a gravy or dry sabji, like bhindi, aloo gobi, palak dal, chole once a week, that kind of thing. for Agastya when he's tired we do curd rice, keeps it less spicy for him. and Appa at night, he has just two phulkas, no rice because of his diabetes, so whatever sabji we're making he'll have that with the phulkas. Saturday we order in from Swiggy so no cooking that night. and Sunday dinner Ankita makes at home, something quick. yeah that's basically the rotation we do",
+   "1. family: dinner is usually chapati with dal or a gravy or dry sabji, like bhindi, aloo gobi, palak dal, chole once a week",
+   "2. Agastya: for Agastya when he's tired we do curd rice, keeps it less spicy for him",
+   "3. Appa: Appa at night, he has just two phulkas, no rice because of his diabetes, so whatever sabji we're making he'll have that with the phulkas",
+   "4. family: Saturday we order in from Swiggy so no cooking that night",
+   "5. family: Sunday dinner Ankita makes at home, something quick"
+  ],
+  "answer": {
+   "meals": [
+    {
+     "op": "add",
+     "name": "Agastya's dinner",
+     "kind": "custom",
+     "instead_of": "Dinner",
+     "usual_people": [
+      "Agastya"
+     ],
+     "quote": "for Agastya when he's tired we do curd rice"
+    }
+   ],
+   "plates": [
+    {
+     "op": "add",
+     "meal": "Dinner",
+     "parts": [
+      {
+       "kind": "Roti",
+       "dishes": [
+        "Chapati"
+       ]
+      },
+      {
+       "kind": "Dal",
+       "sub": "Dal",
+       "dishes": [
+        "Palak dal"
+       ]
+      }
+     ],
+     "frequency": "usually",
+     "quote": "dinner is usually chapati with dal or a gravy or dry sabji, like bhindi, aloo gobi, palak dal"
+    },
+    {
+     "op": "add",
+     "meal": "Dinner",
+     "parts": [
+      {
+       "kind": "Roti",
+       "dishes": [
+        "Chapati"
+       ]
+      },
+      {
+       "kind": "Gravy",
+       "words": "gravy"
+      }
+     ],
+     "frequency": "usually",
+     "quote": "dinner is usually chapati with dal or a gravy"
+    },
+    {
+     "op": "add",
+     "meal": "Dinner",
+     "parts": [
+      {
+       "kind": "Roti",
+       "dishes": [
+        "Chapati"
+       ]
+      },
+      {
+       "kind": "Sabzi",
+       "sub": "Sabzi",
+       "dishes": [
+        "Bhindi",
+        "Aloo gobi"
+       ],
+       "words": "dry sabji"
+      }
+     ],
+     "frequency": "usually",
+     "quote": "dinner is usually chapati with dal or a gravy or dry sabji, like bhindi, aloo gobi"
+    },
+    {
+     "op": "add",
+     "meal": "Dinner",
+     "parts": [
+      {
+       "kind": "Roti",
+       "dishes": [
+        "Chapati"
+       ]
+      },
+      {
+       "kind": "Dal",
+       "sub": "Rajma/Chole",
+       "dishes": [
+        "Chole"
+       ]
+      }
+     ],
+     "frequency": "1/week",
+     "often": "once a week",
+     "quote": "chole once a week"
+    },
+    {
+     "op": "add",
+     "meal": "Agastya's dinner",
+     "parts": [
+      {
+       "kind": "Flavoured rice",
+       "dishes": [
+        "Curd rice"
+       ]
+      }
+     ],
+     "frequency": "sometimes",
+     "often": "when he's tired",
+     "quote": "for Agastya when he's tired we do curd rice"
+    }
+   ],
+   "contains": [
+    {
+     "dish": "Chapati",
+     "tags": [
+      "wheat"
+     ],
+     "keeps": []
+    },
+    {
+     "dish": "Palak dal",
+     "tags": [
+      "onion_garlic"
+     ],
+     "keeps": [
+      "high_protein",
+      "high_fibre"
+     ]
+    },
+    {
+     "dish": "Bhindi",
+     "tags": [
+      "onion_garlic"
+     ],
+     "keeps": []
+    },
+    {
+     "dish": "Aloo gobi",
+     "tags": [
+      "onion_garlic",
+      "root_veg"
+     ],
+     "keeps": []
+    },
+    {
+     "dish": "Chole",
+     "tags": [
+      "onion_garlic"
+     ],
+     "keeps": [
+      "high_protein",
+      "high_fibre"
+     ]
+    },
+    {
+     "dish": "Curd rice",
+     "tags": [
+      "dairy",
+      "white_rice"
+     ],
+     "keeps": []
+    }
+   ],
+   "rules": [
+    {
+     "op": "add",
+     "what": "note",
+     "hard": false,
+     "who": "Agastya",
+     "meals": [
+      "Agastya's dinner"
+     ],
+     "items": [
+      "curd_rice"
+     ],
+     "words": "Keep curd rice mild",
+     "quote": "we do curd rice, keeps it less spicy for him"
+    },
+    {
+     "op": "add",
+     "what": "avoid",
+     "hard": true,
+     "who": "Appa",
+     "meals": [
+      "Dinner"
+     ],
+     "items": [
+      "rice"
+     ],
+     "words": "No rice at dinner",
+     "quote": "Appa at night, he has just two phulkas, no rice because of his diabetes"
+    },
+    {
+     "op": "add",
+     "what": "note",
+     "hard": false,
+     "who": "Appa",
+     "meals": [
+      "Dinner"
+     ],
+     "items": [
+      "roti"
+     ],
+     "words": "Just two phulkas with the family's sabzi",
+     "quote": "he has just two phulkas, no rice because of his diabetes, so whatever sabji we're making he'll have that with the phulkas"
+    },
+    {
+     "op": "add",
+     "what": "note",
+     "hard": false,
+     "meals": [
+      "Dinner"
+     ],
+     "days": [
+      "Sun"
+     ],
+     "words": "Keep Sunday dinner quick",
+     "quote": "Sunday dinner Ankita makes at home, something quick"
+    }
+   ],
+   "answered": [
+    {
+     "id": "familyDinner",
+     "quote": "dinner is usually chapati with dal or a gravy or dry sabji, like bhindi, aloo gobi, palak dal, chole once a week"
+    }
+   ]
+  }
+ },
+ {
+  "at": "2026-11-30T18:35:29.544Z",
+  "lines": [
+   "Q: Almost there, just a few quick ones: 1. Does Agastya take the same lunch you make at home, or does Lakshmi pack something different for him? 2. Who's Ankita to you, and what's Appa's name? And who's Agastya? 3. Anything special I should know, like something someone doesn't eat, an allergy, or a fasting day? ```waiting-on-user {\"question\": \"Does Agastya get a different tiffin, who is who at home, and does anyone avoid anything or fast?\"} ```",
+   "0. Shiva: so Agastya takes the same lunch we make at home, Lakshmi just packs it in his tiffin, but keeps it less spicy for him since he's still small. Ankita is my wife, she's 35. Appa is my father, Gowri Shankar, he's 63. and Agastya is our son, he's 6, in school. so for allergies and all, we're vegetarian, no eggs at home, no mushrooms either. and Appa fasts on Thursdays till evening, then just a light dinner. oh and the school is nut-free so we have to be careful with his tiffin, no nuts at all. that's the main stuff really",
+   "1. Agastya: Agastya takes the same lunch we make at home, Lakshmi just packs it in his tiffin, but keeps it less spicy for him since he's still small",
+   "2. Ankita: Ankita is my wife, she's 35",
+   "3. Appa: Appa is my father, Gowri Shankar, he's 63",
+   "4. Agastya: Agastya is our son, he's 6, in school",
+   "5. family: for allergies and all, we're vegetarian, no eggs at home, no mushrooms either",
+   "6. Appa: Appa fasts on Thursdays till evening, then just a light dinner",
+   "7. Agastya: the school is nut-free so we have to be careful with his tiffin, no nuts at all"
+  ],
+  "answer": {
+   "people": [
+    {
+     "op": "change",
+     "name": "Ankita",
+     "same_as": "46cbbd84-3f89-4bc1-804d-4186fc6e4a17",
+     "relationship": "wife",
+     "age": 35,
+     "quote": "Ankita is my wife, she's 35"
+    },
+    {
+     "op": "change",
+     "name": "Gowri Shankar",
+     "was": "Appa",
+     "same_as": "a4c80369-1c71-4b43-9cd4-f754af62d279",
+     "age": 63,
+     "quote": "Appa is my father, Gowri Shankar, he's 63"
+    },
+    {
+     "op": "change",
+     "name": "Agastya",
+     "same_as": "756e388b-31a3-46d4-b17a-80ea1570866c",
+     "relationship": "son",
+     "age": 6,
+     "quote": "Agastya is our son, he's 6"
+    }
+   ],
+   "profiles": [
+    {
+     "who": "house",
+     "diet": "veg",
+     "never": [
+      "egg",
+      "mushroom"
+     ],
+     "quote": "we're vegetarian, no eggs at home, no mushrooms either"
+    }
+   ],
+   "rules": [
+    {
+     "op": "add",
+     "what": "fasting",
+     "who": "Gowri Shankar",
+     "days": [
+      "Thu"
+     ],
+     "meals": [
+      "Breakfast",
+      "Lunch"
+     ],
+     "fast": "total",
+     "hard": true,
+     "words": "Fast until evening",
+     "quote": "Appa fasts on Thursdays till evening"
+    },
+    {
+     "op": "add",
+     "what": "note",
+     "who": "Gowri Shankar",
+     "days": [
+      "Thu"
+     ],
+     "meals": [
+      "Dinner"
+     ],
+     "hard": false,
+     "words": "Light dinner after the fast",
+     "quote": "Appa fasts on Thursdays till evening, then just a light dinner"
+    }
+   ]
+  }
+ },
+ {
+  "at": "2026-11-30T18:38:37.578Z",
+  "lines": [
+   "0. Shiva: also just to confirm, Lakshmi comes at 7:30 actually, not 7"
+  ],
+  "answer": {
+   "cooks": [
+    {
+     "op": "change",
+     "name": "Lakshmi",
+     "visits": [
+      {
+       "days": [
+        "Mon",
+        "Tue",
+        "Wed",
+        "Thu",
+        "Fri"
+       ],
+       "at": "07:30",
+       "meals": [
+        "Breakfast",
+        "Lunch",
+        "Agastya's tiffin"
+       ]
+      },
+      {
+       "days": [
+        "Sat"
+       ],
+       "at": "07:30",
+       "meals": [
+        "Breakfast",
+        "Lunch"
+       ]
+      },
+      {
+       "days": [
+        "Mon",
+        "Tue",
+        "Wed",
+        "Thu",
+        "Fri"
+       ],
+       "at": "18:00",
+       "meals": [
+        "Dinner"
+       ]
+      }
+     ],
+     "quote": "Lakshmi comes at 7:30 actually, not 7"
+    }
+   ]
+  }
+ }
+]

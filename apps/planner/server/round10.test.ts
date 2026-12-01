@@ -10,7 +10,7 @@ import { catalogKind } from "./kinds";
 import type { ModelRequest, ModelResult } from "./model";
 
 const ok = (json: unknown): ModelResult => ({ ok: true, json, model: "fake" });
-function model(read: () => unknown = () => ({}), feedback: () => unknown = () => ({ items: [] })) {
+function model(read: () => unknown = () => ({}), feedback: () => unknown = () => ({ edits: [], remember: [], no_change: [] })) {
   return async (req: ModelRequest): Promise<ModelResult> => {
     const user = (() => { try { return JSON.parse(req.user); } catch { return {}; } })();
     if (req.purpose === "update: read the new lines") return ok(read() ?? {});
@@ -42,8 +42,8 @@ describe("W1: a visitor's rule holds at every meal at home while they stay, peop
 });
 
 describe("W1/W3: a feedback swap never comes back to itself, and an unchanged meal is never said as changed", () => {
-  it("\"monday lunch paneer bhurji again\": something else, or said as not changed", async () => {
-    const k = await boot({ model: model(() => ({}), () => ({ items: [{ kind: "swap", date: "2026-12-07", slot: "Lunch", dish: "Paneer bhurji", words: "monday lunch is paneer bhurji again" }] })), now: NOW });
+  it("\"monday lunch paneer bhurji again\": something else, the old dish never said", async () => {
+    const k = await boot({ model: model(() => ({}), () => ({ edits: [{ meal: "2026-12-07|Lunch", dishes: ["Roti", "Aloo gobi"], why: "Aloo gobi for a change", words: "monday lunch is paneer bhurji again" }], remember: [], no_change: [] })), now: NOW });
     commit(k.kit.db, k.kit.emitChange, (tx, ch) => {
       savePerson(tx, { name: "Yogesh" }, "t", ch);
       upsertSlot(tx, { name: "Lunch", kind: "main", order: 30, templates: [{ parts: [{ kind: "Roti" }, { kind: "Sabzi" }] }] }, "t", ch);
@@ -55,7 +55,9 @@ describe("W1/W3: a feedback swap never comes back to itself, and an unchanged me
     const r = await k.op("feedback", { words: "monday lunch is paneer bhurji again" });
     const mon = listSlotDays(k.kit.db, { from: "2026-12-07", to: "2026-12-07" }).find((d) => d.slot === "Lunch")!;
     expect(mon.dishes.map((d) => d.dish)).not.toContain("Paneer bhurji");
-    if (r.message) expect(r.message).not.toContain("Paneer bhurji");
+    expect(mon.dishes.map((d) => d.dish).sort()).toEqual(["Aloo gobi", "Roti"]);
+    expect(r.message).toContain("Monday Lunch: Roti, Aloo gobi");
+    expect(r.message).not.toContain("Paneer bhurji");
   });
 });
 

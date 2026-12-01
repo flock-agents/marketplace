@@ -1,30 +1,30 @@
-// The family's edits of planned meals (update.ts: day plates, swaps, adds, "too much work"), round 16: a person's own dish stays
-// theirs, a dish named stays that dish, one rice or bread per plate, a swap of a dish not on the meal is that person's plate or
-// asked, a meal said to be too much work gets a lighter plate in the same reply, and the update after a feedback leaves what the
-// feedback did. A generic home: its people and dishes are this file's own.
+// The family's edits of planned meals (update.ts day plates, the feedback edit read), round 16: a person's own dish stays
+// theirs, a dish named stays that dish, one rice or bread per plate, a dish for one person is that person's own plate, a meal
+// asked for as it is shown as it is, and the update after a feedback leaves what the feedback did. A generic home: its people
+// and dishes are this file's own.
 import { afterEach, describe, expect, it } from "bun:test";
 import { boot } from "./testkit";
 import type { ModelRequest, ModelResult } from "./model";
 import { commit, listSlotDays, upsertLibrary, upsertSlot, type SlotDay } from "./slotStore";
 import { fixtureWrite, saveRefusals, clearSaveRefusals } from "./route/savePoint";
-import { dayPlateDishes, lighterPlate, mealForRead, personNamed, setOwnPlate, swapPlate, withStaple } from "./update";
+import { dayPlateDishes, mealForRead, withStaple } from "./update";
 import { changeMessage } from "./messages";
 
-const WED = "2026-12-02", THU = "2026-12-03";
+const WED = "2026-12-02";
 const PEOPLE = ["Mira", "Arun", "Tara"];
 type Dish = { dish: string; for_people?: string[]; not_for?: string[] };
 /** What the fake model answers: each read by its purpose. */
-const answers: { feedback: unknown[]; read: unknown } = { feedback: [], read: {} };
+const answers: { feedback: unknown; read: unknown } = { feedback: {}, read: {} };
 async function model(req: ModelRequest): Promise<ModelResult> {
   const ok = (json: unknown): ModelResult => ({ ok: true, json, model: "fake" });
   const p = req.purpose ?? "", user = JSON.parse(req.user);
-  if (p.includes("plan feedback")) return ok({ items: answers.feedback });
+  if (p.includes("plan feedback")) return ok(answers.feedback);
   if (p === "update: read the new lines") return ok(answers.read);
   if (p.includes("contain")) return ok(Object.fromEntries((user.dishes ?? []).map((d: string) => [d, Object.fromEntries((user.tags ?? []).map((t: string) => [t, false]))])));
   if (p.includes("ingredients")) return ok({ dishes: (user.dishes ?? []).map((d: { slot: string; name: string }) => ({ slot: d.slot, name: d.name, ingredients: [{ item: "salt", amount: 1, unit: "g" }] })) });
   return ok({});
 }
-afterEach(() => { answers.feedback = []; answers.read = {}; clearSaveRefusals(); });
+afterEach(() => { answers.feedback = {}; answers.read = {}; clearSaveRefusals(); });
 
 async function home() {
   const k = await boot({ now: () => new Date(2026, 11, 1, 10), model });
@@ -64,90 +64,31 @@ describe("a plate asked for a planned day (day_plates)", () => {
   });
 });
 
-describe("a swap as the family said it", () => {
-  it("the dish they name is that dish (\"brinjal sabzi\" is never their bhindi), unless a hard rule forbids it", async () => {
-    const { k, put } = await home();
-    const day = put(WED, "Dinner", [{ dish: "Roti" }, { dish: "Aloo bhaji" }]);
-    expect(swapPlate(k.kit.db, day, "Aloo bhaji", ["brinjal sabzi"], [])).toEqual(["Roti", "Brinjal sabzi"]);
-    expect(swapPlate(k.kit.db, day, "Aloo bhaji", ["usual sabji"], [])).not.toContain("Usual sabji");
-  });
-  it("\"rajma chawal\" is rajma with the meal's own rice; \"rice\" keeps the plate's Steamed rice; own dishes stay theirs", async () => {
-    const { k, put } = await home();
-    const dinner = put(WED, "Dinner", [{ dish: "Steamed rice" }, { dish: "Methi matar malai" }, { dish: "Curd rice", for_people: ["Tara"] }]);
-    expect(swapPlate(k.kit.db, dinner, "Methi matar malai", ["Rajma chawal"], [])).toEqual(["Rajma", "Steamed rice", "Curd rice"]);
-    const lunch = put(WED, "Lunch", [{ dish: "Steamed rice" }, { dish: "Mixed vegetable sambar" }, { dish: "Aloo gobi" }, { dish: "Curd" }]);
-    expect(swapPlate(k.kit.db, lunch, "Steamed rice", ["Rice", "Sambar", "Sabji", "Curd"], [])).toEqual(["Steamed rice", "Mixed vegetable sambar", "Aloo gobi", "Curd"]);
-  });
+describe("a change as the family said it", () => {
   it("withStaple splits a dish said with its rice only when the catalog says both", () => {
     expect(withStaple("rajma chawal")).toEqual(["Rajma", "chawal"]);
     expect(withStaple("Curd rice")).toEqual(["Curd rice"]);
     expect(withStaple("Oats porridge")).toEqual(["Oats porridge"]);
   });
-  it("a dish not on the meal, said with a person's name, is that person's own plate; the others' meal is as it was", async () => {
-    const { k, put, at, plate, feedback } = await home();
+  it("dishes for one person are that person's own plate; the others' meal is as it was", async () => {
+    const { put, at, plate, feedback } = await home();
     put(WED, "Breakfast", [{ dish: "Uttapam" }]);
     const words = "the bread omelette for Arun is a bit heavy, maybe just the eggs with roti";
-    expect(personNamed(k.kit.db, at(WED, "Breakfast"), { words })).toBe("Arun");
-    answers.feedback = [{ kind: "swap", date: WED, slot: "Breakfast", dish: "Bread omelette", to: ["eggs", "roti"], words }];
+    answers.feedback = { edits: [{ meal: `${WED}|Breakfast`, dishes: ["Uttapam"], own: [{ who: "Arun", dishes: ["Eggs", "Roti"] }], why: "", words }], remember: [], no_change: [] };
     const r = await feedback(words);
     const now = plate(at(WED, "Breakfast"));
-    expect(now[0]).toBe("Uttapam -Arun");
-    expect(now.slice(1).every((x) => x.endsWith("(Arun)"))).toBe(true);
-    expect(now).toHaveLength(3);
+    expect(now[0]).toBe("Uttapam");
+    expect(now.slice(1).sort()).toEqual(["Eggs (Arun)", "Roti (Arun)"]);
     expect(r.message).toMatch(/Wednesday Breakfast: Uttapam\. Arun: /);
     expect(saveRefusals()).toEqual([]);
   });
-  it("a dish not on the meal with no person named and none of its kind there is asked about, nothing added to everyone", async () => {
-    const { put, at, plate, feedback } = await home();
-    put(WED, "Breakfast", [{ dish: "Uttapam" }]);
-    answers.feedback = [{ kind: "swap", date: WED, slot: "Breakfast", dish: "Bread omelette", to: ["eggs", "roti"], words: "the bread omelette is heavy, eggs with roti" }];
-    const r = await feedback("the bread omelette is heavy, eggs with roti");
-    expect(plate(at(WED, "Breakfast"))).toEqual(["Uttapam"]);
-    expect(r.confirm.join(" ")).toMatch(/can't find bread omelette on Wednesday breakfast/);
-    expect(r.confirm.join(" ")).not.toMatch(/which day and meal/i);
-  });
-  it("a swap asked for a meal already as asked is shown as it is, never \"couldn't change it\"", async () => {
+  it("a meal asked for as it already is is shown as it is, never \"couldn't change it\"", async () => {
     const { put, feedback } = await home();
     put(WED, "Lunch", [{ dish: "Steamed rice" }, { dish: "Mixed vegetable sambar" }, { dish: "Aloo gobi" }, { dish: "Curd" }]);
-    answers.feedback = [{ kind: "swap", date: WED, slot: "Lunch", dish: "Steamed rice", to: ["rice", "sambar", "sabji", "curd"], words: "wednesday lunch back to rice, sambar, sabji and curd" }];
+    answers.feedback = { edits: [{ meal: `${WED}|Lunch`, dishes: ["Steamed rice", "Mixed vegetable sambar", "Aloo gobi", "Curd"], why: "", words: "wednesday lunch back to rice, sambar, sabji and curd" }], remember: [], no_change: [] };
     const r = await feedback("wednesday lunch back to rice, sambar, sabji and curd");
     expect(r.message).toContain("That's in the plan already:\nWednesday Lunch: Steamed rice, Mixed vegetable sambar, Aloo gobi, Curd");
     expect(r.confirm.join(" ")).not.toMatch(/couldn't change/);
-  });
-});
-
-describe("\"too much work\" said of a meal: a lighter plate in the same reply", () => {
-  it("its own dishes first: less one of its curries or vegetables, the rice kept", async () => {
-    const { k, put } = await home();
-    const lunch = put(WED, "Lunch", [{ dish: "Steamed rice" }, { dish: "Mixed vegetable sambar" }, { dish: "Bhindi sabzi" }, { dish: "Curd" }]);
-    expect(lighterPlate(k.kit.db, lunch)).toEqual(["Steamed rice", "Mixed vegetable sambar", "Curd"]);
-  });
-  it("else one of the meal's own ways with fewer dishes; a one-dish meal has nothing lighter", async () => {
-    const { k, put } = await home();
-    expect(lighterPlate(k.kit.db, put(WED, "Breakfast", [{ dish: "Roti" }, { dish: "Cabbage sabzi" }]))).toEqual(["Uttapam"]);
-    expect(lighterPlate(k.kit.db, put(THU, "Breakfast", [{ dish: "Uttapam" }]))).toBeNull();
-  });
-  it("the reply carries the lighter plate and says it; nothing lighter is asked, never \"couldn't change it yet\"", async () => {
-    const { put, at, plate, feedback } = await home();
-    put(WED, "Lunch", [{ dish: "Steamed rice" }, { dish: "Mixed vegetable sambar" }, { dish: "Bhindi sabzi" }, { dish: "Curd" }]);
-    put(THU, "Breakfast", [{ dish: "Uttapam" }]);
-    answers.feedback = [{ kind: "style", style: "too_much_work", date: WED, slot: "Lunch", words: "wednesday lunch is a lot of work" },
-      { kind: "style", style: "too_much_work", date: THU, slot: "Breakfast", words: "thursday breakfast is a lot of work too" }];
-    const r = await feedback("wednesday lunch is a lot of work, thursday breakfast too");
-    expect(plate(at(WED, "Lunch"))).toEqual(["Steamed rice", "Mixed vegetable sambar", "Curd"]);
-    expect(r.message).toContain("Wednesday Lunch: Steamed rice, Mixed vegetable sambar, Curd");
-    expect(r.confirm.join(" ")).toMatch(/Thursday breakfast is just uttapam already/);
-    expect(r.confirm.join(" ")).not.toMatch(/couldn't change|which day and meal/i);
-  });
-});
-
-describe("own plates are checked before they are saved", () => {
-  it("a plate giving someone two of a kind is asked about, never saved", async () => {
-    const { k, put, at, plate } = await home();
-    const day = put(WED, "Breakfast", [{ dish: "Chapati" }, { dish: "Cabbage sabzi" }]);
-    const r = setOwnPlate({ db: k.kit.db, emit: k.kit.emitChange }, day, { who: ["Arun"], out: null }, ["phulka", "chapati"], "t");
-    expect("why" in r ? r.why : plate(r.day)).toMatch(/couldn't set that for Arun's breakfast on Wednesday/);
-    expect(plate(at(WED, "Breakfast"))).toEqual(["Chapati", "Cabbage sabzi"]);
   });
 });
 
@@ -156,7 +97,7 @@ describe("the update after a feedback turn leaves what the feedback did", () => 
     const { k, put, at, plate, feedback } = await home();
     put(WED, "Lunch", [{ dish: "Steamed rice" }, { dish: "Mixed vegetable sambar" }, { dish: "Bhindi sabzi" }, { dish: "Curd" }]);
     const words = "wednesday lunch is a lot of work, maybe skip the bhindi";
-    answers.feedback = [{ kind: "style", style: "too_much_work", date: WED, slot: "Lunch", words }];
+    answers.feedback = { edits: [{ meal: `${WED}|Lunch`, dishes: ["Steamed rice", "Mixed vegetable sambar", "Curd"], why: "", words }], remember: [], no_change: [] };
     await feedback(words);
     const after = plate(at(WED, "Lunch"));
     answers.read = { day_plates: [{ date: WED, meal: "Lunch", dishes: ["Steamed rice", "Mixed vegetable sambar", "Curd", "Rice"], quote: "maybe skip the bhindi" }] };

@@ -18,13 +18,21 @@ const VISIT = "my parents are coming next friday for like 10 days, so from next 
 const ASK = "Just to confirm, no eggs at all from next Friday for 10 days?";
 const FIRST = "looks good so far. tuesday lunch yeah add some paneer or maybe a side of curd for kritika. and can we do dosa instead of uttapam on sunday? we do both but dosa is easier in the morning. rest looks fine";
 const SATURDAY = "saturday lunch, yeah add some paneer or maybe a side of dal for that one too, same as tuesday. wednesday to saturday all fine otherwise";
-/** The feedback read, as the run's words hold them: every change asked for its own item. */
-const FEEDBACK: Record<string, unknown[]> = {
-  [FIRST]: [{ kind: "preference", words: "looks good so far" },
-    { kind: "add", date: "2026-12-01", slot: "Lunch", add: ["paneer", "curd"], who: "Kritika", words: "tuesday lunch yeah add some paneer or maybe a side of curd for kritika" },
-    { kind: "swap", date: "2026-11-29", slot: "Breakfast", dish: "Uttapam", to: ["dosa"], words: "can we do dosa instead of uttapam on sunday?" }],
-  [SATURDAY]: [{ kind: "add", date: "2026-12-05", slot: "Lunch", add: ["paneer", "dal"], words: "saturday lunch, yeah add some paneer or maybe a side of dal for that one too, same as tuesday" },
-    { kind: "preference", words: "wednesday to saturday all fine otherwise" }],
+const UNCLEAR = "add some curd to that one";
+/** A paneer dish the meal can have, as the edit read picks one from the candidates it is given. */
+const paneerOf = (u: any, slot: string): string => u.candidates[slot].map((c: { dish: string }) => c.dish).find((d: string) => /paneer/i.test(d));
+/** A meal's plate as the edit read is shown it. */
+const plateOf = (u: any, id: string): string[] => u.meals.find((m: { id: string }) => m.id === id).dishes;
+/** The edit read, as the run's words hold them: an add is the meal's whole plate with the dish added. */
+const FEEDBACK: Record<string, (u: any) => unknown> = {
+  [FIRST]: (u) => ({ edits: [
+    { meal: "2026-12-01|Lunch", dishes: [...plateOf(u, "2026-12-01|Lunch"), paneerOf(u, "Lunch")], why: "", words: "tuesday lunch yeah add some paneer or maybe a side of curd for kritika" },
+    { meal: "2026-11-29|Breakfast", dishes: ["Dosa"], why: "", words: "can we do dosa instead of uttapam on sunday?" }],
+  remember: [], no_change: [{ words: "looks good so far", reason: "" }, { words: "rest looks fine", reason: "" }] }),
+  [SATURDAY]: (u) => ({ edits: [{ meal: "2026-12-05|Lunch", dishes: [...plateOf(u, "2026-12-05|Lunch"), paneerOf(u, "Lunch")], why: "",
+    words: "saturday lunch, yeah add some paneer or maybe a side of dal for that one too, same as tuesday" }],
+  remember: [{ words: "wednesday to saturday all fine otherwise" }], no_change: [] }),
+  [UNCLEAR]: () => ({ edits: [], remember: [], no_change: [], question: "Which day and meal is that for?" }),
 };
 
 type Read = (user: any) => Record<string, unknown>;
@@ -33,7 +41,7 @@ type Read = (user: any) => Record<string, unknown>;
 function model(slow: (text: string) => number = () => 0, more: Read = () => ({})) {
   return async (req: ModelRequest): Promise<ModelResult> => {
     const p = req.purpose ?? "", user = (() => { try { return JSON.parse(req.user); } catch { return {}; } })();
-    if (p.includes("plan feedback")) return ok({ items: FEEDBACK[user.said] ?? [] });
+    if (p.includes("plan feedback")) return ok(FEEDBACK[user.said]?.(user) ?? { edits: [], remember: [], no_change: [] });
     if (p === "update: read the new lines") {
       const lines: string[] = (user.new ?? []).filter((l: string) => !l.startsWith("Q:"));
       await wait(Math.max(0, ...lines.map(slow)));
@@ -97,9 +105,12 @@ describe("feedback: every change in a message applied, an add keeps the meal, on
     expect(tue).toHaveLength(3);
     expect(tue[2]).toMatch(/paneer/i);
     expect(meal(k, "2026-11-29", "Breakfast").dishes.map((x) => x.dish)).toEqual(["Dosa"]);
-    // Round 16: the paneer they asked for is now two days after Sunday's: Sunday is never changed for it, one question asks.
-    const repeat = /paneer/i.test(tue[2]) ? `${tue[2]} is now on Sunday and Tuesday. Want me to swap Sunday's?\n\n` : "";
-    expect(r.message).toBe(`Updated the plan:\nSunday Breakfast: Dosa\nTuesday Lunch: Steamed rice, Moong dal, ${tue[2]}\n\n${repeat}The whole week: [Week page](/a/t/?flock_scope=app#/week?week=2026-11-23)`);
+    expect(r.message).toStartWith(`Updated the plan:\nSunday Breakfast: Dosa\nTuesday Lunch: Steamed rice, Moong dal, ${tue[2]}\n`);
+    expect(r.message).toEndWith("The whole week: [Week page](/a/t/?flock_scope=app#/week?week=2026-11-23)");
+    // Another meal of Tuesday the paneer made a repeat is planned again and said in the same block (exp.5: re-scored, repaired).
+    const dinner = meal(k, "2026-12-01", "Dinner").dishes.map((x) => x.dish);
+    expect(dinner.filter((x) => /paneer/i.test(x))).toEqual([]);
+    for (const line of r.message.split("\n").filter((l: string) => /^\w+day \w+: /.test(l))) expect(line).toMatch(/^(Sunday Breakfast|Tuesday Lunch|Tuesday Dinner): /);
     // No standing rule or own meal of Kritika's was made of a one-off add.
     expect(k.rows("rules").filter((x) => x.what === "require")).toEqual([]);
     expect(k.rows("slots").map((s) => s.name)).toEqual(["Breakfast", "Lunch", "Dinner"]);
@@ -118,10 +129,10 @@ describe("feedback: every change in a message applied, an add keeps the meal, on
 
   it("an add or swap that names no planned meal is asked about, never dropped", async () => {
     const k = await run();
-    FEEDBACK["add some curd to that one"] = [{ kind: "add", add: ["curd"], words: "add some curd to that one" }];
-    const r = await k.op("feedback", { who: "Yogesh", words: "add some curd to that one" });
-    expect(r.confirm).toEqual(["Which day and meal is that for: \"add some curd to that one\"?"]);
-    expect(r.message).toBeUndefined();
+    const before = listSlotDays(k.kit.db, { from: "2026-11-29" }).map((d) => d.dishes.map((x) => x.dish).join(", "));
+    const r = await k.op("feedback", { who: "Yogesh", words: UNCLEAR });
+    expect(r.message.split("\n").filter((l: string) => l.endsWith("?"))).toEqual(["Which day and meal is that for?"]);
+    expect(listSlotDays(k.kit.db, { from: "2026-11-29" }).map((d) => d.dishes.map((x) => x.dish).join(", "))).toEqual(before);
   });
 });
 

@@ -6,7 +6,6 @@ import { deriveRules } from "./profiles";
 import { mergeWho } from "./setupStatus";
 import { whoAsk } from "./setup";
 import { asideOf, offOf } from "./makePlan";
-import { placedAsSaid, swapPlate } from "./update";
 import { mealFlags } from "./score/flags";
 import { readSystem } from "./readPrompt";
 import { addRule, commit, upsertSlot } from "./slotStore";
@@ -65,36 +64,9 @@ describe("T1/V2: a person fasting or away at a meal is said before its dishes", 
   });
 });
 
-describe("T3: a swap gives one whole dish a plate", () => {
-  it("\"idli or dosa\" in place of the oats idli: one of them, never both", async () => {
-    const k = await boot();
-    commit(k.kit.db, k.kit.emitChange, (tx, ch) => upsertSlot(tx, { name: "Breakfast", kind: "main", order: 10 }, "t", ch));
-    const day = k.plan([{ date: "2026-12-02", slot: "Breakfast", dishes: [{ name: "Oats idli" }, { name: "Sambar" }, { name: "Coconut chutney" }] }])[0];
-    const plate = swapPlate(k.kit.db, day, "Oats idli", ["idli", "dosa"], ["south"]);
-    expect(plate).toContain("Idli");
-    expect(plate.some((d) => /dosa/i.test(d))).toBe(false);
-  });
-});
-
 describe("T4: a task for someone is no note", () => {
   it("the read is told to leave a task or a question for a person out", () => {
     expect(readSystem()).toContain("a task or a question for a person (something to ask, check, buy or tell someone) is no rule and no note");
-  });
-});
-
-describe("P1: feedback lands on the meal it names", () => {
-  const meals = [{ date: "2026-12-02", meal: "Dinner", dishes: ["Dosa"] }, { date: "2026-12-03", meal: "Dinner", dishes: ["Uttapam", "Curd"] }];
-  const said = "but wednesday dinner - just dosa? that's a bit light, needs some dal or curd. maybe dosa with sambar and curd?";
-  it("read onto Thursday though they said Wednesday: Wednesday", () => {
-    expect(placedAsSaid({ kind: "add", date: "2026-12-03", slot: "Dinner", add: ["sambar"], words: said }, meals, "2026-11-30", said).date).toBe("2026-12-02");
-  });
-  it("the dish it names, on one planned meal of that slot: that meal", () => {
-    const words = "the dosa dinner needs sambar";
-    expect(placedAsSaid({ kind: "swap", date: "2026-12-03", slot: "Dinner", dish: "Dosa", words }, meals, "2026-11-30", words).date).toBe("2026-12-02");
-  });
-  it("a weekday the message names is kept (\"same as tuesday\" said of Thursday)", () => {
-    const words = "thursday dinner add raita, same as tuesday";
-    expect(placedAsSaid({ kind: "add", date: "2026-12-03", slot: "Dinner", add: ["raita"], words: "same as tuesday" }, meals, "2026-11-30", words).date).toBe("2026-12-03");
   });
 });
 

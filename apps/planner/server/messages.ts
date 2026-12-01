@@ -387,7 +387,8 @@ export function planQuestion(o: { short: ShortAsk[]; events: EventAsk[]; checks?
 /** What a later change's message is made of (changeMessage): each slot-day planned again (`label`: "Tuesday Lunch") with its
  *  dishes, the new ones, what could not be kept, its one question, and the Week page. */
 export type ChangeText = { meals: ({ label: string; note?: string | null } & Pick<PlanMeal, "skip" | "dishes" | "aside" | "off">)[]; unmet: string[]; new_dishes: NewDish[];
-  question?: string | null; link: string };
+  question?: string | null; link: string;
+  /** What the family said that needed no change, each with why, as said back to them. */ kept?: string[] };
 /** Said beside a meal the family asked for as it already is. */
 export const ALREADY_NOTE = "Already like this";
 /** What a later change re-planned (spec §6), as the agent sends it: each slot-day planned again with its dishes, the new ones
@@ -396,14 +397,16 @@ export const ALREADY_NOTE = "Already like this";
  *  already", never "Updated". */
 export function changeMessage(t: ChangeText): string {
   const already = t.meals.length > 0 && t.meals.every((m) => m.note === ALREADY_NOTE);
-  const lines = [already ? "That's in the plan already:" : "Updated the plan:"];
+  const lines = t.meals.length ? [already ? "That's in the plan already:" : "Updated the plan:"] : [];
   for (const m of t.meals) lines.push(`${capital(m.label)}${offText(m)}: ${mealText(m)}${m.note && !already ? `. ${m.note}` : ""}`);
+  const block = (...xs: string[]) => lines.push(...(lines.length ? [""] : []), ...xs);
+  if (t.kept?.length) block(...t.kept);
   const news = newInChangeText(t.new_dishes);
-  if (news) lines.push("", news);
+  if (news) block(news);
   const gaps = gapsText(t.unmet);
-  if (gaps) lines.push("", gaps);
-  if (t.question) lines.push("", t.question);
-  lines.push("", `The whole week: [Week page](${t.link})`);
+  if (gaps) block(gaps);
+  if (t.question) block(t.question);
+  block(`The whole week: [Week page](${t.link})`);
   return lines.join("\n");
 }
 /** A change's new dishes, each with its days: "New this week: Rava uttapam (Sat), Beetroot poriyal (Tue and Thu)." Null with none. */
@@ -429,8 +432,9 @@ export function joinChanges(ts: ChangeText[]): ChangeText | null {
     const at = meals.findIndex((x) => x.label.toLowerCase() === m.label.toLowerCase());
     if (at >= 0) meals[at] = m; else meals.push(m);
   }
+  const kept = [...new Set(ts.flatMap((t) => t.kept ?? []))];
   return { meals, unmet: [...new Set(ts.flatMap((t) => t.unmet))], new_dishes: ts.flatMap((t) => t.new_dishes), question: ts.find((t) => t.question)?.question ?? null,
-    link: ts[0].link };
+    link: ts[0].link, ...(kept.length ? { kept } : {}) };
 }
 
 /** A meal's note (a fast) on this many days or more is said once, under "All week", not on each day. A dish's own note ("no

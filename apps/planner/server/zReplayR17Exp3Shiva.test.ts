@@ -1,15 +1,16 @@
 // Live run y-shiva-family /tmp/sfe2e-y-QFmpZB on 4.6.2-exp.3 (30 Nov, 16:40-16:56 UTC), replayed from its read log
-// (zReplayR17Exp3Shiva.reads.fixture.json) with a fake model. The feedback items are as the run's plan_feedback rows and
-// planner.log show them: "rajma twice in a row is a bit much ... swap one of them? maybe wednesday lunch" read as a swap of
-// Wednesday lunch and a too_repetitive style of Tuesday and Wednesday lunch; "the thursday fast and light dinner for appa is right"
-// and "saturday breakfast ... that's fine as is" as person_fine styles. Today's failures: the reply said "I couldn't change
-// Tuesday lunch / Thursday dinner / Monday lunch / Saturday breakfast yet" for meals the family did not ask to change, and the
-// Monday lunch swap, read while the Butler's update of the same words set that meal, saved "Bhindi" beside "Bhindi sabzi" and was
-// refused. Each meal a message is about is put as the run's plan showed it first (the fake chooser plans other dishes).
+// (zReplayR17Exp3Shiva.reads.fixture.json) with a fake model. Each feedback's edit read answers as the family's words ask: the
+// meals they name changed as asked, what holds from now on kept, and what they say is fine ("the thursday fast and light dinner
+// for appa is right", "saturday breakfast ... that's fine as is") no change, with why. Today's failures: the reply said "I
+// couldn't change Tuesday lunch / Thursday dinner / Monday lunch / Saturday breakfast yet" for meals the family did not ask to
+// change, and the Monday lunch swap, read while the Butler's update of the same words set that meal, saved "Bhindi" beside
+// "Bhindi sabzi" and was refused. Each meal a message is about is put as the run's plan showed it first (the fake chooser plans
+// other dishes).
 import { describe, expect, it } from "bun:test";
 import { withJudges } from "./judge.fixture";
 import type { ModelCall } from "./model";
-import { linesOf, type LoggedRead } from "./replay.fixture";
+import type { PlanEditInput } from "./judge/planEdit";
+import { linesOf, type FeedbackAnswers, type LoggedRead } from "./replay.fixture";
 import { clearSaveRefusals, saveRefusals } from "./route/savePoint";
 import { runReplay, type Replay, type ReplayStep } from "./zReplayR16.fixture";
 import { asJudged, asShown } from "./zReplayR17.fixture";
@@ -25,30 +26,59 @@ const TURN3 = "hmm ok so rajma is coming up again on friday and monday, that's t
 const TURN4 = "ok so monday lunch instead of rajma, just do rice sambar and bhindi or something, keep rotating the sabjis na. and saturday breakfast - appa already has oats on the plan so that's fine, but for the rest of us parathas are good, so maybe just do parathas for ankita agastya and me, and oats for appa like it says";
 const REPEAT1 = "rajma twice in a row is a bit much na, like tuesday and wednesday both have rajma.";
 const REPEAT3 = "rajma is coming up again on friday and monday, that's three times in the week now which is a bit much.";
-const pref = (words: string, at: Record<string, string> = {}) => ({ kind: "preference", ...at, words });
-const style = (style: string, date: string, slot: string, words: string, who?: string) => ({ kind: "style", style, date, slot, words, ...(who ? { who } : {}) });
-const swap = (date: string, slot: string, dish: string, to: string[], words: string) => ({ kind: "swap", date, slot, ...(dish ? { dish } : {}), to, words });
-/** The feedback reads, as the run's rows show them. */
-const FEEDBACK: Record<string, unknown[]> = {
-  [TURN1]: [swap("2026-12-02", "Lunch", "Rajma", ["sabji", "sambar"], "can we swap one of them? maybe wednesday lunch could be something else, like a sabji and sambar instead?"),
-    style("too_repetitive", "2026-12-01", "Lunch", REPEAT1), style("too_repetitive", "2026-12-02", "Lunch", REPEAT1),
-    pref("actually lakshmi comes at 7:30, not 7, i just realized i said 7 earlier but it's 7:30."),
-    style("too_much_work", "2026-12-03", "Agastya's tiffin", "oh and the tiffin for agastya on thursday looks like a lot, like curd rice and then curd rice again? that's probably too much."),
-    style("person_fine", "2026-12-03", "Dinner", "the thursday fast and light dinner for appa is right", "Gowri Shankar"),
-    pref("and the less rice for him is good")],
-  [TURN2]: [swap("2026-12-01", "Lunch", "Rajma", ["rice", "sambar", "aloo gobi"], "tuesday lunch instead of rajma, maybe just do rice sambar and aloo gobi or something like that, keep it simple."),
-    swap("2026-12-03", "Dinner", "Bhindi", ["palak dal"], "thursday dinner after appa's fast, just chapati and palak dal, that's light and good for him."),
-    pref("oh and bisi bele bath on saturday, that's the whole lunch na, it's got everything in it - rice dal vegetables all mixed together, so we don't need anything else with it, just maybe some curd on the side if someone wants.")],
-  [TURN3]: [style("too_repetitive", "2026-12-04", "Lunch", REPEAT3), style("too_repetitive", "2026-12-07", "Lunch", REPEAT3),
-    swap("2026-12-04", "Lunch", "Rajma", ["rice", "sambar", "sabji"], "can we swap one of those? maybe friday lunch could be something different, like rice and sambar and a sabji instead?"),
-    style("person_fine", "2026-12-05", "Breakfast", "and saturday breakfast - appa doesn't usually have parathas, he prefers his ragi dosa or oats, so that's fine as is.", "Gowri Shankar"),
-    pref("appa doesn't usually have parathas, he prefers his ragi dosa or oats"),
-    pref("oh and the tuesday lunch timing, 1 hour 35 minutes is ok, lakshmi can handle that, she's got the time in the morning.", { date: "2026-12-01", slot: "Lunch" }),
-    pref("the bisi bele bath on saturday is perfect", { date: "2026-12-05", slot: "Lunch" }), pref("sunday eating out works for us"), pref("rest of it looks good actually")],
-  [TURN4]: [swap("2026-12-07", "Lunch", "Rajma", ["rice", "sambar", "bhindi"], "monday lunch instead of rajma, just do rice sambar and bhindi or something"),
-    pref("keep rotating the sabjis na"),
-    style("person_fine", "2026-12-05", "Gowri Shankar's breakfast", "appa already has oats on the plan so that's fine", "Gowri Shankar"),
-    swap("2026-12-05", "Breakfast", "", ["parathas"], "but for the rest of us parathas are good, so maybe just do parathas for ankita agastya and me")] };
+const keep = (words: string, reason: string) => ({ words, reason });
+const mealOf = (u: PlanEditInput, id: string) => u.meals.find((m) => m.id === id);
+const candidatesAt = (u: PlanEditInput, id: string) => u.candidates[id.split("|")[1]] ?? [];
+/** A dish's kind at a meal ("Rice curry/Sambar"), as its candidate says; a dish not listed: its name. */
+const kindAt = (u: PlanEditInput, id: string, dish: string) => { const c = candidatesAt(u, id).find((x) => x.dish === dish); return c ? `${c.kind}/${c.sub ?? ""}` : dish; };
+const BASE_WORDS = /^(?:sabzi|sambar|rice|steamed|dal|curry)$/i;
+/** The words of a day's other meals: a dish put in is of none of them (no vegetable twice in a day). */
+const dayWords = (u: PlanEditInput, id: string) => new Set(u.meals.filter((m) => m.id !== id && m.id.startsWith(id.split("|")[0]))
+  .flatMap((m) => [...m.dishes, ...Object.values(m.own ?? {}).flat()]).flatMap((d) => d.toLowerCase().split(/\s+/)).filter((w) => !BASE_WORDS.test(w)));
+const ofKind = (u: PlanEditInput, id: string, kind: RegExp) => candidatesAt(u, id).filter((c) => kind.test(`${c.kind}/${c.sub ?? ""}`));
+/** A candidate of a kind, on no planned meal and of no other meal's words that day. */
+const freshOf = (u: PlanEditInput, id: string, kind: RegExp) => {
+  const planned = new Set(u.meals.flatMap((m) => m.dishes)), words = dayWords(u, id);
+  return ofKind(u, id, kind).find((c) => !planned.has(c.dish) && !c.dish.toLowerCase().split(/\s+/).some((w) => words.has(w)))!.dish;
+};
+const RICE = /^Rice\/|^(?:steamed |plain )?rice$|^chawal$/i, SAMBAR = /sambar/i, SABZI = /^Sabzi\//;
+/** Rice and sambar with a sabzi: the meal's own where it has them (never its rajma), else fresh ones; `sabzi` as the family named it. */
+const riceSambar = (u: PlanEditInput, id: string, sabzi?: string) => {
+  const on = mealOf(u, id)?.dishes ?? [], has = (kind: RegExp) => on.find((d) => kind.test(kindAt(u, id, d)));
+  return [has(RICE) ?? ofKind(u, id, RICE)[0].dish, has(SAMBAR) ?? freshOf(u, id, SAMBAR), sabzi ?? has(SABZI) ?? freshOf(u, id, SABZI)];
+};
+const edit = (meal: string, dishes: string[], why: string, words: string, own?: { who: string; dishes: string[] }[]) => ({ meal, dishes, why, words, ...(own ? { own } : {}) });
+/** The edit reads, as the family's words ask: each meal they name as they ask it (rice and sambar with a sabzi in place of the
+ *  rajma, chapati and palak dal after the fast, Saturday breakfast parathas with Appa's oats); what holds from now on kept; what
+ *  they say is fine kept as it is, with why. */
+const FEEDBACK: FeedbackAnswers = {
+  [TURN1]: (u: PlanEditInput) => ({
+    edits: [edit("2026-12-02|Lunch", riceSambar(u, "2026-12-02|Lunch"), "A sabzi and sambar in place of the rajma",
+      "can we swap one of them? maybe wednesday lunch could be something else, like a sabji and sambar instead?")],
+    remember: [{ words: "actually lakshmi comes at 7:30, not 7, i just realized i said 7 earlier but it's 7:30." }],
+    no_change: [keep("oh and the tiffin for agastya on thursday looks like a lot, like curd rice and then curd rice again? that's probably too much.", "Agastya has curd rice once on Thursday."),
+      keep("the thursday fast and light dinner for appa is right", "Thursday dinner stays light for Appa."), keep("and the less rice for him is good", "Less rice for Appa stays.")] }),
+  [TURN2]: (u: PlanEditInput) => ({
+    edits: [edit("2026-12-01|Lunch", riceSambar(u, "2026-12-01|Lunch", "Aloo gobi"), "Rice, sambar and aloo gobi in place of the rajma",
+      "tuesday lunch instead of rajma, maybe just do rice sambar and aloo gobi or something like that, keep it simple."),
+      edit("2026-12-03|Dinner", ["Chapati", "Palak dal"], "Light after Appa's fast", "thursday dinner after appa's fast, just chapati and palak dal, that's light and good for him.")],
+    remember: [{ words: "oh and bisi bele bath on saturday, that's the whole lunch na, it's got everything in it - rice dal vegetables all mixed together, so we don't need anything else with it, just maybe some curd on the side if someone wants." }],
+    no_change: [] }),
+  [TURN3]: (u: PlanEditInput) => ({
+    edits: [edit("2026-12-04|Lunch", riceSambar(u, "2026-12-04|Lunch"), "Rice, sambar and a sabzi in place of the rajma",
+      "can we swap one of those? maybe friday lunch could be something different, like rice and sambar and a sabji instead?")],
+    remember: [{ words: "appa doesn't usually have parathas, he prefers his ragi dosa or oats" }],
+    no_change: [keep("and saturday breakfast - appa doesn't usually have parathas, he prefers his ragi dosa or oats, so that's fine as is.", "Appa has his oats on Saturday."),
+      keep("oh and the tuesday lunch timing, 1 hour 35 minutes is ok, lakshmi can handle that, she's got the time in the morning.", "Tuesday lunch stays as it is."),
+      keep("the bisi bele bath on saturday is perfect", "Bisi bele bath stays on Saturday."), keep("sunday eating out works for us", "Sunday stays out."),
+      keep("rest of it looks good actually", "")] }),
+  [TURN4]: (u: PlanEditInput) => ({
+    edits: [edit("2026-12-07|Lunch", riceSambar(u, "2026-12-07|Lunch", "Bhindi sabzi"), "Rice, sambar and bhindi in place of the rajma",
+      "monday lunch instead of rajma, just do rice sambar and bhindi or something"),
+      edit("2026-12-05|Breakfast", ["Paratha"], "Parathas for the family, oats for Appa", "maybe just do parathas for ankita agastya and me, and oats for appa like it says",
+        [{ who: "Gowri Shankar", dishes: ["Oats"] }])],
+    remember: [{ words: "keep rotating the sabjis na" }],
+    no_change: [keep("appa already has oats on the plan so that's fine", "Appa keeps his oats.")] }) };
 /** The run's lunch with rajma, as its plan showed it. */
 const RAJMA = ["Steamed rice", "Rajma"];
 /** The run's clock: IST (UTC 16:40 is 22:10). */

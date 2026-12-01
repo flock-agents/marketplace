@@ -68,8 +68,6 @@ export function carriesPlan(r: SetupRange, line: string): boolean {
   return !!title && ` ${plainWords(line)} `.includes(` ${title} `);
 }
 
-/** Do a feedback's dated items fall on a range's days. */
-export const onRangeDays = (r: Pick<SetupRange, "from" | "to">, dates: string[]): boolean => dates.some((d) => d >= r.from && d <= r.to);
 
 /** The range's days as the ask names them: "Tuesday to Thursday", "Saturday". */
 export const rangeWords = (r: Pick<SetupRange, "from" | "to">): string => (r.from === r.to ? weekdayLong(r.from) : `${weekdayLong(r.from)} to ${weekdayLong(r.to)}`);
@@ -93,8 +91,7 @@ export function refreshedText(text: PlanText, saved: SlotDay[]): PlanText {
 }
 
 /** What a plan request answers while a range is not confirmed: that plan again (with the ask), or, once seen, the ask alone. */
-export type PendingAnswer = { ok: true; pending: true; from: string; to: string; message: string; send_to: string[]; instructions: string;
-  deliver?: { text: string; key: string }[] };
+export type PendingAnswer = { ok: true; pending: true; from: string; to: string; message: string; send_to: string[]; instructions: string };
 export function pendingAnswer(db: Db, r: SetupRange): PendingAnswer {
   const ask = confirmAsk(r, !!r.shown_at);
   const plan = setupPlanMessage(refreshedText(r.text, listSlotDays(db, { from: r.from, to: r.to })));
@@ -102,5 +99,5 @@ export function pendingAnswer(db: Db, r: SetupRange): PendingAnswer {
   const instructions = `This plan is not confirmed yet: send message as it is, then wait for their reply and pass it to update. Plan no further days until they answer. ${SEND_TO_LINE}`;
   return r.shown_at
     ? { ok: true, pending: true, from: r.from, to: r.to, message: ask, send_to: r.send_to, instructions }
-    : { ok: true, pending: true, from: r.from, to: r.to, message: `${plan}\n\n${ask}`, send_to: r.send_to, instructions, deliver: [{ text: plan, key: `week-plan:${r.from}` }] };
+    : { ok: true, pending: true, from: r.from, to: r.to, message: `${plan}\n\n${ask}`, send_to: r.send_to, instructions };
 }

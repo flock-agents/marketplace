@@ -198,12 +198,13 @@ describe("Y2: what they ask of planned meals lands there, and nothing else is pl
 
 describe("Y5: a feedback question waiting for the family keeps setup open", () => {
   it("\"which day and meal is that for\" is kept as an ask, handed out", async () => {
-    const k = await boot({ model: (async (req: ModelRequest) => (req.purpose?.includes("plan feedback") ? ok({ items: [{ kind: "add", add: ["curd"], words: "add some curd to that one" }] }) : ok({}))) as any,
+    const k = await boot({ model: (async (req: ModelRequest) => (req.purpose?.includes("plan feedback") ? ok({ edits: [], remember: [], no_change: [], question: "Which day and meal is that for?" }) : ok({}))) as any,
       now: NOW, household: async () => HOUSEHOLD });
     k.plan([{ date: "2026-12-03", slot: "Dinner", dishes: [{ name: "Dal" }] }]);
     const r = await k.op("feedback", { words: "add some curd to that one", who: "Shiva" });
-    expect(r.confirm[0]).toContain("Which day and meal is that for");
+    expect(r.message).toContain("Which day and meal is that for?");
     const a = asksOf(k.kit.db).find((x) => x.kind === "feedback")!;
+    expect(a.text).toBe("Which day and meal is that for?");
     expect([!!a.asked_at, !!a.closed_at]).toEqual([true, false]);
   });
 });

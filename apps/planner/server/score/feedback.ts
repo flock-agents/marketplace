@@ -1,17 +1,6 @@
-// What the family says about how the plan should feel (design 07), as the feedback read gives it: "too much work",
-// "the same again", "make extra for tomorrow", "Friday is special". Each becomes one checked profile change. Pure.
-import { dayName, WEEKDAYS, type Weekday } from "../dates";
-import type { Slot } from "../slotStore";
-import { PROFILE_CHANGES, type PlateShape, type ProfileChange } from "./profile";
-import { mealCategory } from "./window";
-
-/** The changes the feedback read may name (a reset is the owner's; a meal's variety place, a dish's cooking time and a
- *  complete plate come from the profile read: setupStyle.ts). */
-const PROFILE_READ_ONLY: readonly string[] = ["reset", "variety_place", "cook_time", "plate"];
-export const STYLES = PROFILE_CHANGES.filter((c) => !PROFILE_READ_ONLY.includes(c));
-/** The feedback item's own fields for a style. */
-export const STYLE_PROPS = { style: { type: "string", enum: STYLES }, day: { type: "string", enum: [...WEEKDAYS] } } as const;
-export const STYLE_READ = "style (how the plan should feel, not one dish: too_much_work, happy_to_cook_more (they like cooking more elaborate food), too_repetitive (the same food again and again), person_unhappy (someone keeps getting food they do not enjoy), make_extra (make more of a planned dish for the next meal: its dish and slot as planned), special_day or not_special (a day that should have special food, or no longer: day as Mon to Sun), person_fine (they say a meal the plan asked about is fine for someone as it is), adjusting (someone adjusts and the others come first: 'we adjust, plan for the others first'; who: each of them, an item each); its slot when it is about one meal)";
+// How a change of how the plan should feel (design 07) is said back to the family: "Noted: more variety at lunch". Pure.
+import { dayName } from "../dates";
+import type { PlateShape, ProfileChange } from "./profile";
 
 const PLACE_SAID = { low: "the usual favourites", medium: "a little variety", high: "lots of variety" } as const;
 const NEED_SAID: Record<string, string> = { main: "a main dish", staple: "rice or bread", side: "something on the side" };
@@ -40,16 +29,4 @@ export function styleSaid(c: ProfileChange): string {
     case "adjusting": return c.who ? `Noted: ${c.who} adjusts, the others come first` : "Noted: the others come first";
     case "reset": return "Back to the usual way of planning";
   }
-}
-
-const str = (v: unknown) => (typeof v === "string" ? v.trim() : "");
-const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
-
-/** A feedback item of kind style as a profile change; anything not in shape: null. */
-export function styleChange(x: Record<string, unknown>, slots: Slot[]): ProfileChange | null {
-  const change = STYLES.find((c) => c === x.style);
-  if (!change) return null;
-  const slot = slots.find((s) => same(s.name, str(x.slot))) ?? null;
-  const day = WEEKDAYS.find((d) => d === x.day) ?? null;
-  return { change, who: str(x.who) || null, slot: slot?.name ?? null, meal: slot ? mealCategory(slot, slots) : null, dish: str(x.dish) || null, day: day as Weekday | null, quote: str(x.words) || null };
 }

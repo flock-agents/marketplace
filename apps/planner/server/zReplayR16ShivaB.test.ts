@@ -6,7 +6,7 @@
 // the rajma, then put back); the Butler asked which meal, and "monday dinner should be rajma chawal" set it again. Every step is
 // checked (zReplayR16.fixture.ts).
 import { describe, expect, it } from "bun:test";
-import { linesOf, type LoggedRead } from "./replay.fixture";
+import { linesOf, type FeedbackAnswers, type LoggedRead } from "./replay.fixture";
 import { mealKey, registerChecks, runReplay, type Replay } from "./zReplayR16.fixture";
 import READS from "./zReplayR16ShivaB.reads.fixture.json";
 
@@ -21,10 +21,41 @@ const MONDAY = "yeah swap monday's, do rajma chawal instead. and we use zepto ma
 /** The Butler's own two follow-up feedbacks in that turn (their words as the run's changes quote them). */
 const MONDAY_SHORT = "yeah swap monday's, do rajma chawal instead";
 const LUNCH_BACK = "Monday lunch: take the rajma off, back to the usual rice, sambar, sabji and curd.";
-/** The feedback reads, as the run's changes show them; a swap's dish is read off the replayed plan just before it is said. The
- *  first Monday feedback read nothing (no change, no preference read in the run). */
-const FEEDBACK: Record<string, unknown[]> = { [MOONG]: [], [PANEER]: [], [MONDAY]: [], [MONDAY_SHORT]: [], [LUNCH_BACK]: [] };
-const prefs = (r: LoggedRead) => r.lines.filter((l) => !l.startsWith("Q:")).map((l) => ({ kind: "preference", words: l.replace(/^\d+\.\s*[^:]{1,40}:\s+/, "") }));
+/** A read's family lines as words to keep (the edit read's `remember`). */
+const remember = (r: LoggedRead) => r.lines.filter((l) => !l.startsWith("Q:")).map((l) => ({ words: l.replace(/^\d+\.\s*[^:]{1,40}:\s+/, "") }));
+/** A meal's family dishes as the edit read sees it. */
+const dishesAt = (u: any, id: string): string[] => u.meals.find((m: any) => m.id === id)?.dishes ?? [];
+/** The first candidate of a meal's slot that `want` matches. */
+const candidate = (u: any, slot: string, want: (c: { dish: string; kind: string; sub: string }) => boolean, fallback: string): string =>
+  (u.candidates[slot] ?? []).find(want)?.dish ?? fallback;
+type Ask = { date: string; slot: string; dish: string };
+/** Friday dinner's change, asked only when the replayed plan put paneer there (the run did; a replay may plan without it). */
+const fridayAsks: Ask[] = [];
+/** The edit read's answers, as the run's changes show them; a plate is built from the plan as the read sees it then. The
+ *  first Monday feedback read nothing (no change, nothing to keep in the run); the Butler's short one asks for what Monday
+ *  dinner already is (rajma and chawal); the Butler's last one takes rajma off Monday lunch, or says it has none. */
+const FEEDBACK: FeedbackAnswers = {
+  [MOONG]: { edits: [], remember: remember(reads[5]), no_change: [] },
+  [PANEER]: (u) => {
+    const dinner = dishesAt(u, "2026-12-04|Dinner"), paneer = dinner.find((x) => /paneer/i.test(x));
+    if (!paneer) return { edits: [], remember: remember(reads[8]), no_change: [] };
+    const other = candidate(u, "Dinner", (c) => !/paneer/i.test(c.dish) && !dinner.includes(c.dish) && /Sabzi|Dal/.test(c.kind), "Aloo gobi");
+    fridayAsks.push({ date: "2026-12-04", slot: "Dinner", dish: "chapati" });
+    return { edits: [{ meal: "2026-12-04|Dinner", dishes: dinner.map((x) => (x === paneer ? other : x)), why: "No paneer at home", words: "wait, palak paneer? we don't have paneer at home" }],
+      remember: remember(reads[8]), no_change: [] };
+  },
+  [MONDAY_SHORT]: (u) => {
+    const dinner = dishesAt(u, "2026-12-07|Dinner");
+    return { edits: [{ meal: "2026-12-07|Dinner", dishes: dinner.some((x) => /rajma/i.test(x)) ? dinner : ["Rajma", "Chawal"], why: "Rajma chawal", words: MONDAY_SHORT }],
+      remember: [], no_change: [] };
+  },
+  [LUNCH_BACK]: (u) => {
+    const lunch = dishesAt(u, "2026-12-07|Lunch");
+    if (!lunch.some((x) => /rajma/i.test(x))) return { edits: [], remember: [], no_change: [{ words: LUNCH_BACK, reason: `Monday lunch has no rajma: ${lunch.join(", ")}` }] };
+    const plate = lunch.map((x) => (/rajma/i.test(x) ? candidate(u, "Lunch", (c) => c.sub === "Sambar", "Sambar") : x));
+    return { edits: [{ meal: "2026-12-07|Lunch", dishes: plate, why: "Back to the usual lunch", words: LUNCH_BACK }], remember: [], no_change: [] };
+  },
+};
 /** The run's clock: IST (UTC 12:35 is 18:05). */
 const at = (h: number, m: number) => () => new Date(2026, 10, 30, h, m);
 const say = (r: LoggedRead, id: string) => linesOf(r, "Shiva", id);
@@ -32,33 +63,26 @@ const SPAN = { from: "2026-12-01", to: "2026-12-07" };
 const MON_LUNCH = mealKey("2026-12-07", "Lunch"), MON_DINNER = mealKey("2026-12-07", "Dinner");
 
 let once: Promise<Replay> | null = null;
-const replay = () => (once ??= runReplay({ reads, feedback: FEEDBACK, household: HOUSEHOLD, start: at(18, 4) }, async ({ step, shown }) => {
+const replay = () => (once ??= runReplay({ reads, feedback: FEEDBACK, household: HOUSEHOLD, start: at(18, 4) }, async ({ step }) => {
   for (let i = 0; i <= 4; i++) await step(`setup ${i}`, "update", at(18, 5 + i), say(reads[i], `s${i}`));
   await step("first plan (Tue-Thu)", "plan", at(18, 10), {});
-  FEEDBACK[MOONG].push(...prefs(reads[5]));
   await step("feedback: Appa's Thursday moong dal light", "feedback", at(18, 10), { words: MOONG, who: "Shiva" }, { named: [] });
   await step("after turn 1 (background update)", "update", at(18, 11), say(reads[6], "b1"));
   await step("khichdi is the whole lunch", "update", at(18, 11), say(reads[7], "u7"));
   await step("plan Fri-Mon", "plan", at(18, 12), { from: "2026-12-04", days: 4 });
-  FEEDBACK[PANEER].push(...prefs(reads[8]));
   await step("feedback: no paneer (Friday dinner)", "feedback", at(18, 13), { words: PANEER, who: "Shiva" }, { named: [mealKey("2026-12-04", "Dinner")] });
   await step("after turn 2 (background update)", "update", at(18, 13), say(reads[9], "b2"));
   // The run sent this message to feedback and update at once: its feedback read found nothing (no change), its update read set
   // Monday dinner. Replayed update first so the logged read lands on the update, then the feedback that changes nothing.
   await step("update: Monday dinner rajma chawal", "update", at(18, 14), say(reads[10], "u10"), { named: [MON_DINNER] });
   await step("feedback: swap monday's for rajma chawal", "feedback", at(18, 14), { words: MONDAY, who: "Shiva" }, { named: [MON_DINNER] });
-  const lunch = shown("2026-12-07", "Lunch");
-  FEEDBACK[MONDAY_SHORT].push({ kind: "swap", date: "2026-12-07", slot: "Lunch", dish: lunch.find((x) => /chawal|rice/i.test(x)) ?? lunch[0] ?? "Chawal", to: ["Rajma chawal"], words: MONDAY_SHORT });
   await step("feedback (Butler): swap monday's", "feedback", at(18, 15), { words: MONDAY_SHORT, who: "Shiva" }, { named: [MON_DINNER] });
-  const lunchNow = shown("2026-12-07", "Lunch"), dinnerNow = shown("2026-12-07", "Dinner");
-  FEEDBACK[LUNCH_BACK].push({ kind: "swap", date: "2026-12-07", slot: "Lunch", dish: lunchNow.find((x) => /rajma/i.test(x)) ?? lunchNow[0] ?? "Rajma", to: ["Rice", "Sambar", "Sabji", "Curd"], words: LUNCH_BACK },
-    { kind: "swap", date: "2026-12-07", slot: "Dinner", dish: dinnerNow[0] ?? "Rajma", to: ["Rajma chawal"], words: "Monday dinner: rajma chawal" });
   await step("feedback (Butler): Monday lunch back, dinner rajma chawal", "feedback", at(18, 16), { words: LUNCH_BACK, who: "Shiva" }, { named: [MON_LUNCH, MON_DINNER] });
   await step("update: monday dinner should be rajma chawal", "update", at(18, 17), say(reads[11], "u11"), { named: [MON_DINNER] });
 }));
 describe("y-shiva WpXUSk replayed (round 16 checks)", () => {
   registerChecks(it, expect, replay, { span: SPAN,
-    asks: { "feedback: no paneer (Friday dinner)": [{ date: "2026-12-04", slot: "Dinner", dish: "chapati" }],
+    asks: { "feedback: no paneer (Friday dinner)": fridayAsks,
       "update: Monday dinner rajma chawal": [{ date: "2026-12-07", slot: "Dinner", dish: "rajma" }],
       "feedback (Butler): Monday lunch back, dinner rajma chawal": [{ date: "2026-12-07", slot: "Lunch", dish: "sambar" }],
       "update: monday dinner should be rajma chawal": [{ date: "2026-12-07", slot: "Dinner", dish: "rajma" }] },

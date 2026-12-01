@@ -24,7 +24,7 @@ function fake(a: Answers) {
     const purpose = req.purpose ?? "", user = (() => { try { return JSON.parse(req.user); } catch { return req.user; } })();
     calls.push({ purpose, user });
     if (purpose === "update: read the new lines") { const r = a.read ? a.read(user, n("read the new lines")) : {}; return r && typeof r === "object" && "ok" in (r as object) ? r as ModelResult : ok(r ?? {}); }
-    if (purpose.includes("plan feedback")) return ok(a.feedback ? a.feedback(user) : { items: [] });
+    if (purpose.includes("plan feedback")) return ok(a.feedback ? a.feedback(user) : { edits: [], remember: [], no_change: [] });
     if (purpose.includes("contain")) return ok(Object.fromEntries((user.dishes ?? []).map((d: string) => [d, Object.fromEntries((user.tags ?? []).map((t: string) => [t, false]))])));
     return { ok: false, code: "unavailable", message: `no fake for ${purpose}` };
   };
@@ -253,39 +253,24 @@ describe("plan and feedback", () => {
 
   it("feedback: a swap changes that one meal, a rating is kept, a preference goes through update", async () => {
     const k = await afterSetup({
-      feedback: () => ({ items: [{ kind: "swap", date: "2026-11-29", slot: "Dinner", dish: "Egg curry", to: "Rajma", words: "rajma instead of egg curry on Sunday" },
-        { kind: "rating", dish: "Dal", rating: "good", words: "the dal was lovely" }, { kind: "preference", words: "Yogesh doesn't like karela" }] }),
+      feedback: () => ({ edits: [{ meal: "2026-11-29|Dinner", dishes: ["Rajma"], why: "Rajma in place of egg curry", words: "rajma instead of egg curry on Sunday" }],
+        remember: [{ words: "Yogesh doesn't like karela" }], no_change: [], rating: [{ dish: "Egg curry", rating: "good", words: "the egg curry last week was lovely" }] }),
       read: () => ({ profiles: [{ who: "Yogesh", dislikes: ["karela"], quote: "Yogesh doesn't like karela" }] }),
     });
-    const r = await k.op("feedback", { words: "rajma instead of egg curry on Sunday, the dal was lovely, and Yogesh doesn't like karela", who: "Kritika" });
+    const r = await k.op("feedback", { words: "rajma instead of egg curry on Sunday, the egg curry last week was lovely though, and Yogesh doesn't like karela", who: "Kritika" });
     expect(r.meals).toEqual([{ date: "2026-11-29", slot: "Dinner" }]);
     expect(k.rows("slot_dishes").map((d) => d.dish).sort()).toEqual(["Dal", "Rajma"]);
-    expect(k.rows("library").find((d) => d.name === "Dal").rating).toBe("good");
+    // A rated dish that is no dish type ("Dal" is one: a plan run moves its row into the meal's plate words).
+    expect(k.rows("library").find((d) => d.name === "Egg curry").rating).toBe("good");
     expect(r.changed).toContain("Yogesh: doesn't like karela");
     expect(JSON.parse(k.rows("house")[0].update_state).feedback_rounds).toBe(1);
   });
 });
 
-describe("feedback: meals said to be too much (run y: \"Wednesday and Friday tiffin is a bit much, and Thursday lunch too\")", () => {
-  it("plans exactly those meals again, by date or weekday, and steps the plan's ease once", async () => {
-    const words = "Saturday dinner is a bit much, and Sunday's too, simplify those";
-    const k = await afterSetup({ feedback: () => ({ items: [{ kind: "style", style: "too_much_work", date: "2026-11-28", slot: "Dinner", words: "Saturday dinner is a bit much" },
-      { kind: "style", style: "too_much_work", day: "Sun", slot: "Dinner", words: "and Sunday's too" }] }) });
-    const r = await k.op("feedback", { words, who: "Kritika" });
-    expect(r.meals).toEqual([{ date: "2026-11-28", slot: "Dinner" }, { date: "2026-11-29", slot: "Dinner" }]);
-    expect(r.changed.filter((l: string) => l === "Noted: simpler meals when time is short")).toHaveLength(1);
-    expect(k.rows("score_log").filter((x) => x.change === "too_much_work")).toHaveLength(1);
-  });
-  it("a style said of no meal or day plans nothing again", async () => {
-    const k = await afterSetup({ feedback: () => ({ items: [{ kind: "style", style: "too_much_work", words: "it's all a bit much" }] }) });
-    expect((await k.op("feedback", { words: "it's all a bit much", who: "Kritika" })).meals).toEqual([]);
-  });
-});
-
 describe("feedback: a named swap", () => {
   it("changes exactly that meal to what they named, says it, and plans nothing else (run y: Saturday lunch kept its mixed dal)", async () => {
-    const k = await afterSetup({ feedback: () => ({ items: [{ kind: "swap", date: "2026-11-28", slot: "Lunch", dish: "Mixed dal", to: ["sambar", "rice"],
-      words: "for Saturday lunch I'd swap the mixed dal for something else, maybe sambar and rice? We do that quite often" }] }) });
+    const k = await afterSetup({ feedback: () => ({ edits: [{ meal: "2026-11-28|Lunch", dishes: ["Sambar", "Rice"], why: "",
+      words: "for Saturday lunch I'd swap the mixed dal for something else, maybe sambar and rice? We do that quite often" }], remember: [], no_change: [] }) });
     commit(k.kit.db, k.kit.emitChange, (tx, ch) => upsertSlot(tx, { name: "Lunch", kind: "main", order: 30, templates: [{ parts: [{ items: ["Mixed dal"] }] }] }, "app", ch));
     k.plan([{ date: "2026-11-28", slot: "Lunch", dishes: [{ name: "Chapati" }, { name: "Mixed dal" }] }, { date: "2026-11-30", slot: "Lunch", dishes: [{ name: "Chapati" }, { name: "Mixed dal" }] }]);
     const before = k.rows("slot_days").filter((d) => !(d.date === "2026-11-28" && d.slot === "Lunch")).map((d) => [d.id, d.updated_at]);
@@ -304,7 +289,7 @@ describe("feedback: what else they tell the planner", () => {
   it("a sign-in put off for later reaches the profile read with the grocery question open, and closes it (run y: asked again which app)", async () => {
     const LATER = "don't worry about signing in to any shop right now, I'll do that later when I have time";
     const k = await afterSetup({
-      feedback: () => ({ items: [{ kind: "preference", words: LATER }] }),
+      feedback: () => ({ edits: [], remember: [{ words: LATER }], no_change: [] }),
       read: (u) => ({ answered: u.open.some((o: any) => o.id === "apps") ? [{ id: "apps", quote: LATER }] : [] }),
     });
     expect((await k.owner("GET", "/api/setup/checklist")).body.missing.map((m: any) => m.id)).toContain("apps");

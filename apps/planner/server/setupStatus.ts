@@ -17,7 +17,7 @@
 //   on its days or an OK; the next days are planned only after it) and the grocery apps were asked; then done.
 //
 //   The order (spec 2026-11-29 "The flow"): the blocking questions are the four rounds (setupQuestions.ts ROUNDS), one topic
-//   each and one round at a time: cooking, who eats where, breakfast and lunch, dinner. Then the confirms (the open asks the
+//   each and one round at a time: cooking, who eats where, then every meal in one question. Then the confirms (the open asks the
 //   update kept): one message of at most two, an allergy, a health need or a fast first,
 //   none at all when there are none; each handed out once (markAsked). "Anything special?" (setupQuestions.ts SPECIAL_ID) is
 //   asked once among them, as an ask of its own that any reply closes; then the first plan. Nothing said or saved is read back
@@ -97,9 +97,12 @@ export const NOW_MAX = 3;
 export const CONFIRM_MAX = 2;
 /** A confirm handed out this recently is handed out again (the same turn reading the status twice); after it, never. */
 export const ASKED_FRESH_MS = 10 * 60_000;
-/** The breakfast and lunch round as one question (spec "The flow" 3). */
-export const DAYTIME_ASK = "What did the family have for breakfast and lunch over the past week? Tell me the dishes.";
-export const DAYTIME_BOX_ASK = "What did the family have for breakfast and lunch over the past week, and what goes in each box? Tell me the dishes.";
+/** The meals round as one question (owner, exp.5): what they generally eat at each meal not heard yet, the last few days as
+ *  examples, and what goes in each box when asked with it. */
+export function mealsAsk(meals: string[], boxes: boolean): string {
+  const list = meals.length <= 1 ? meals.join("") : `${meals.slice(0, -1).join(", ")} and ${meals[meals.length - 1]}`;
+  return `What do you generally eat for ${list}${boxes ? ", and what goes in each box" : ""}? Recall what you had in the last few days too.`;
+}
 
 // ── The confirms (spec "Contract between lane A and lane B") ──
 // AskKind, OpenAsk, markAsked and the kept asks are lane B's store (updateState.ts); re-exported for the focus and tests.
@@ -318,7 +321,8 @@ export function setupStatus(s: Snapshot, today: string, questions: Question[] = 
   // One round at a time, in the rounds' order: the first round with a question open is asked now, the others later.
   blocking.sort((a, b) => roundOf(a.id) - roundOf(b.id) || ROUNDS[roundOf(a.id)].ids.indexOf(a.id) - ROUNDS[roundOf(b.id)].ids.indexOf(b.id));
   const round = blocking.length ? roundOf(blocking[0].id) : -1;
-  const now = blocking.filter((m) => roundOf(m.id) === round).slice(0, NOW_MAX);
+  // A round asked as one question (every meal with each box) is one question, however many it covers.
+  const inRound = blocking.filter((m) => roundOf(m.id) === round), now = roundAsk(inRound) ? inRound : inRound.slice(0, NOW_MAX);
   const confirms = confirmsNow(s);
   // Before the first plan: the rounds, then the confirms with "anything special?". A plan made already needs none of them first.
   const ready = !blocking.length && (planned || (!confirms.length && specialDone(s)));
@@ -345,11 +349,13 @@ function stageOf(s: Snapshot, ready: boolean, today: string): Stage {
   return "feedback";
 }
 
-/** The round's one question when it merges into one (breakfast and lunch, with each box); else none (each asked as worded). */
+/** The family's meals a round may ask in one question, in their order. */
+const MEAL_IDS: [string, string][] = [["familyBreakfast", "breakfast"], ["familyLunch", "lunch"], ["familyDinner", "dinner"]];
+/** The round's one question when it merges into one (every meal not heard yet, with each box); else none (each asked as worded). */
 function roundAsk(now: Missing[]): string | undefined {
-  const ids = now.map((m) => m.id);
-  if (!ids.includes("familyBreakfast") || !ids.includes("familyLunch") || now.some((m) => m.heard && m.id !== "childMeals")) return undefined;
-  return ids.includes("childMeals") ? DAYTIME_BOX_ASK : DAYTIME_ASK;
+  const ids = now.map((m) => m.id), meals = MEAL_IDS.filter(([id]) => ids.includes(id));
+  if (meals.length < 2 || now.some((m) => m.heard && m.id !== "childMeals")) return undefined;
+  return mealsAsk(meals.map(([, name]) => name), ids.includes("childMeals"));
 }
 
 function stepOf(s: Snapshot, stage: Stage, now: Missing[], confirms: OpenAsk[], today: string): Step | undefined {

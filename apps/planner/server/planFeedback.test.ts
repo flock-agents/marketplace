@@ -1,0 +1,194 @@
+// Plan feedback edits the plan (update.ts runFeedback, judge/planEdit.ts, planEdits.ts; owner, exp.5: "why should every comment
+// lead to a change? ... this kind of feedback should have led to an exchange of dish from one of the days and then rescoring").
+// A fake model answers the one edit read; code checks every edit like a plan choice, saves the edits in one write, scores the
+// week again and plans again only what the edits made worse; the reply lists every changed meal, why the rest stays, and the
+// question if any.
+import { describe, expect, it } from "bun:test";
+import { boot } from "./testkit";
+import { commit, listSlotDays, upsertLibrary, upsertSlot } from "./slotStore";
+import type { ModelRequest, ModelResult } from "./model";
+import { clearSaveRefusals, saveRefusals } from "./route/savePoint";
+import { pendingRange, recordRange } from "./setupRanges";
+
+const NOW = () => new Date(2026, 10, 30, 22, 0);
+const ok = (json: unknown): ModelResult => ({ ok: true, json, model: "fake" });
+const READ_TAGS = ["egg", "meat", "fish", "onion_garlic", "nuts", "peanut", "sugar", "white_rice", "dairy"];
+const HOUSEHOLD = { "household.people": [{ name: "Shiva", relation: "self", group: "adult" }, { name: "Ankita", relation: "wife", group: "adult" },
+  { name: "Agastya", relation: "son", group: "child" }], "household.speaker": "Shiva" };
+
+type Fake = { edit?: (u: any, n: number) => unknown; read?: (u: any) => unknown };
+function fake(a: Fake) {
+  const calls: { purpose: string; user: any }[] = [];
+  const n = (p: string) => calls.filter((c) => c.purpose.includes(p)).length;
+  const model = async (req: ModelRequest): Promise<ModelResult> => {
+    const purpose = req.purpose ?? "", user = (() => { try { return JSON.parse(req.user); } catch { return req.user; } })();
+    calls.push({ purpose, user });
+    if (purpose.includes("plan feedback")) return ok(a.edit ? a.edit(user, n("plan feedback") - 1) : { edits: [], remember: [], no_change: [] });
+    if (purpose === "update: read the new lines") return ok(a.read ? a.read(user) : {});
+    if (purpose.includes("contain")) return ok(Object.fromEntries((user.dishes ?? []).map((d: string) => [d, Object.fromEntries((user.tags ?? []).map((t: string) => [t, false]))])));
+    return { ok: false, code: "unavailable", message: `no fake for ${purpose}` };
+  };
+  return { model, calls, n };
+}
+
+const LUNCH = ["Rajma", "Sambar", "Drumstick sambar", "Steamed rice", "Toor dal", "Bhindi sabzi"];
+const DINNER = ["Chapati", "Chole", "Aloo gobi", "Bhindi sabzi", "Palak dal", "Moong dal"];
+const BREAKFAST = ["Dosa", "Uttapam", "Idli", "Poha"];
+/** A home with rice and a curry at lunch, chapati and a sabzi or dal at dinner, and a South Indian breakfast. */
+async function home(a: Fake) {
+  const f = fake(a);
+  const k = await boot({ model: f.model, now: NOW, household: async () => HOUSEHOLD });
+  for (const name of ["Shiva", "Ankita", "Agastya"]) await k.op("set_person", { name });
+  commit(k.kit.db, k.kit.emitChange, (tx, ch) => {
+    upsertSlot(tx, { name: "Breakfast", kind: "main", order: 10, templates: [{ parts: [{ items: BREAKFAST }] }] }, "app", ch);
+    upsertSlot(tx, { name: "Lunch", kind: "main", order: 30, templates: [{ parts: [{ kind: "Rice" }, { items: ["Rajma", "Sambar", "Drumstick sambar", "Toor dal", "Bhindi sabzi"] }] }] }, "app", ch);
+    upsertSlot(tx, { name: "Dinner", kind: "main", order: 50, templates: [{ parts: [{ kind: "Roti" }, { items: ["Chole", "Aloo gobi", "Bhindi sabzi", "Palak dal", "Moong dal"] }] }] }, "app", ch);
+    for (const [slot, names] of [["Lunch", LUNCH], ["Dinner", DINNER], ["Breakfast", BREAKFAST]] as const)
+      for (const name of names) upsertLibrary(tx, { name, slot, origin: "setup_named", contains: [], contains_read: READ_TAGS }, "app", ch);
+  });
+  k.plan([
+    { date: "2026-12-01", slot: "Breakfast", dishes: [{ name: "Dosa" }] }, { date: "2026-12-01", slot: "Lunch", dishes: [{ name: "Rajma" }, { name: "Steamed rice" }] },
+    { date: "2026-12-01", slot: "Dinner", dishes: [{ name: "Palak dal" }, { name: "Chapati" }] },
+    { date: "2026-12-02", slot: "Breakfast", dishes: [{ name: "Dosa" }] }, { date: "2026-12-02", slot: "Lunch", dishes: [{ name: "Drumstick sambar" }, { name: "Steamed rice" }] },
+    { date: "2026-12-02", slot: "Dinner", dishes: [{ name: "Chole" }, { name: "Chapati" }] },
+    { date: "2026-12-03", slot: "Breakfast", dishes: [{ name: "Idli" }] }, { date: "2026-12-03", slot: "Lunch", dishes: [{ name: "Rajma" }, { name: "Steamed rice" }] },
+    { date: "2026-12-03", slot: "Dinner", dishes: [{ name: "Moong dal" }, { name: "Chapati" }] },
+  ]);
+  // Everyone at every meal, as a plan saves them.
+  k.kit.sqlite.query(`UPDATE slot_days SET people = '["Shiva","Ankita","Agastya"]'`).run();
+  return { ...k, f };
+}
+const plateAt = (k: Awaited<ReturnType<typeof home>>, date: string, slot: string) =>
+  listSlotDays(k.kit.db, { from: date, to: date }).find((d) => d.slot === slot)!.dishes.map((x) => x.dish).sort();
+const snapshot = (k: Awaited<ReturnType<typeof home>>) => listSlotDays(k.kit.db, { from: "2026-12-01" }).map((d) => `${d.date} ${d.slot}: ${d.dishes.map((x) => x.dish).sort().join(", ")}`);
+
+const RAJMA_MSG = "looks good mostly, but rajma twice in three days is a bit much no? and Wednesday dinner - chole is fine but can we do something with a sabji instead, like aloo gobi or bhindi? also just to confirm, Lakshmi comes at 7:30 actually, not 7";
+
+describe("feedback edits the plan", () => {
+  it("a repeat pointed out moves one of its days, a sabji asked for goes in, the cook's time goes through update; the rest stays", async () => {
+    clearSaveRefusals();
+    const k = await home({
+      edit: () => ({ edits: [
+        { meal: "2026-12-03|Lunch", dishes: ["Sambar", "Steamed rice"], why: "Sambar on Thursday, so rajma isn't twice in three days", words: "rajma twice in three days is a bit much no?" },
+        { meal: "2026-12-02|Dinner", dishes: ["Aloo gobi", "Chapati"], why: "Aloo gobi in place of chole", words: "Wednesday dinner - chole is fine but can we do something with a sabji instead, like aloo gobi or bhindi?" }],
+        remember: [{ words: "Lakshmi comes at 7:30 actually, not 7" }], no_change: [{ words: "looks good mostly", reason: "" }] }),
+      read: () => ({ cooks: [{ op: "add", name: "Lakshmi", visits: [{ days: ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat"], at: "07:30", meals: ["Breakfast", "Lunch"] }], quote: "Lakshmi comes at 7:30 actually, not 7" }] }),
+    });
+    const before = snapshot(k);
+    const r = await k.op("feedback", { words: RAJMA_MSG, who: "Shiva" });
+    expect(r.ok).toBe(true);
+    // The edit read saw the whole plan with each meal's candidates.
+    const u = k.f.calls.find((c) => c.purpose.includes("plan feedback"))!.user;
+    expect(u.meals.map((m: any) => m.id)).toContain("2026-12-03|Lunch");
+    expect(u.candidates.Dinner.map((c: any) => c.dish)).toContain("Aloo gobi");
+    // One rajma day changed, Wednesday dinner changed; everything else as it was.
+    expect(plateAt(k, "2026-12-03", "Lunch")).toEqual(["Sambar", "Steamed rice"]);
+    expect(plateAt(k, "2026-12-01", "Lunch")).toEqual(["Rajma", "Steamed rice"]);
+    expect(plateAt(k, "2026-12-02", "Dinner")).toEqual(["Aloo gobi", "Chapati"]);
+    const changedNow = snapshot(k).filter((l) => !before.includes(l));
+    expect(changedNow.sort()).toEqual(["2026-12-02 Dinner: Aloo gobi, Chapati", "2026-12-03 Lunch: Sambar, Steamed rice"]);
+    // The cook's time went through update, as their words.
+    const read = k.f.calls.find((c) => c.purpose === "update: read the new lines");
+    expect(JSON.stringify(read?.user.new)).toContain("7:30");
+    expect(k.rows("cooks").map((c) => JSON.parse(c.visits)[0].at)).toContain("07:30");
+    // Every changed meal in the reply, with why.
+    expect(r.message).toContain("Updated the plan:");
+    expect(r.message).toContain("Wednesday Dinner: Aloo gobi, Chapati");
+    expect(r.message).toContain("Thursday Lunch: Sambar, Steamed rice. Sambar on Thursday, so rajma isn't twice in three days");
+    expect(r.meals).toEqual(expect.arrayContaining([{ date: "2026-12-02", slot: "Dinner" }, { date: "2026-12-03", slot: "Lunch" }]));
+    expect(r.confirm).toEqual([]);
+    expect(saveRefusals()).toEqual([]);
+    // The edited meals are the family's now (never planned over by a later change).
+    expect(listSlotDays(k.kit.db, { from: "2026-12-03", to: "2026-12-03" }).find((d) => d.slot === "Lunch")!.edited).toBe(true);
+  });
+
+  it("a named swap and a pick left to the planner: one dal dinner changed, no question", async () => {
+    const MSG = "can we do uttapam or dosa for breakfast on wednesday instead? we usually have that once or twice a week and dosa is already there tuesday. oh and maybe swap one of the dals, we don't usually have three dals in a row like that.";
+    const k = await home({ edit: () => ({ edits: [
+      { meal: "2026-12-02|Breakfast", dishes: ["Uttapam"], why: "Uttapam, since dosa is on Tuesday", words: "can we do uttapam or dosa for breakfast on wednesday instead?" },
+      { meal: "2026-12-03|Dinner", dishes: ["Bhindi sabzi", "Chapati"], why: "A sabzi in place of the third dal", words: "maybe swap one of the dals" }], remember: [], no_change: [] }) });
+    const r = await k.op("feedback", { words: MSG, who: "Shiva" });
+    expect(plateAt(k, "2026-12-02", "Breakfast")).toEqual(["Uttapam"]);
+    expect(plateAt(k, "2026-12-03", "Dinner")).toEqual(["Bhindi sabzi", "Chapati"]);
+    expect(plateAt(k, "2026-12-01", "Dinner")).toEqual(["Chapati", "Palak dal"]);
+    expect(r.message).toContain("Wednesday Breakfast: Uttapam");
+    expect(r.message.split("\n").filter((l: string) => l.endsWith("?"))).toEqual([]);
+    expect(r.confirm).toEqual([]);
+  });
+
+  it("a comment that needs no change: nothing edited, the reason said back", async () => {
+    const k = await home({ edit: () => ({ edits: [], remember: [], no_change: [{ words: "looks good, the sambar is great", reason: "Glad you like it! The sambar stays on Wednesday." }] }) });
+    const before = snapshot(k);
+    const r = await k.op("feedback", { words: "looks good, the sambar is great", who: "Shiva" });
+    expect(snapshot(k)).toEqual(before);
+    expect(r.message).toContain("Glad you like it! The sambar stays on Wednesday.");
+    expect(r.message).not.toContain("Updated the plan");
+    expect(r.meals).toEqual([]);
+    expect(k.f.n("read the new lines")).toBe(0);
+  });
+
+  it("an edit that breaks a hard rule is refused and asked again with why, never saved", async () => {
+    clearSaveRefusals();
+    const k = await home({ edit: (u, n) => n === 0
+      ? { edits: [{ meal: "2026-12-02|Dinner", dishes: ["Chapati", "Paneer butter masala"], why: "Paneer", words: "paneer butter masala on wednesday" }], remember: [], no_change: [] }
+      : { edits: [], remember: [], no_change: [{ words: "paneer butter masala on wednesday", reason: `Paneer is off the menu at home, so Wednesday stays ${u.fix?.length ? "as it is" : "?"}.` }] } });
+    await k.op("set_rule", { hard: true, what: "avoid", items: ["paneer"], quote: "no paneer at home" });
+    const r = await k.op("feedback", { words: "paneer butter masala on wednesday", who: "Shiva" });
+    expect(k.f.n("plan feedback")).toBe(2);
+    const again = k.f.calls.filter((c) => c.purpose.includes("plan feedback"))[1].user;
+    expect(again.fix[0].meal).toBe("2026-12-02|Dinner");
+    expect(again.fix[0].why.join(" ")).toContain("Paneer butter masala");
+    expect(plateAt(k, "2026-12-02", "Dinner")).toEqual(["Chapati", "Chole"]);
+    expect(r.message).toContain("Paneer is off the menu at home, so Wednesday stays as it is.");
+    expect(saveRefusals()).toEqual([]);
+  });
+
+  it("a truly unclear one: exactly one question, in the reply, and the setup plan is not confirmed by it", async () => {
+    const k = await home({ edit: () => ({ edits: [], remember: [], no_change: [], question: "Which day did you mean for the change?" }) });
+    recordRange(k.kit.db, { from: "2026-12-01", to: "2026-12-03", text: { title: "Plan", days: [] } as any, send_to: [] });
+    const r = await k.op("feedback", { words: "change that one", who: "Shiva" });
+    expect(r.message.split("\n").filter((l: string) => l.endsWith("?"))).toEqual(["Which day did you mean for the change?"]);
+    expect(r.message).toContain("Which day did you mean for the change?");
+    expect(r.confirm).toEqual([]);
+    expect(pendingRange(k.kit.db, "2026-11-30")).not.toBeNull();
+  });
+
+  it("feedback on the setup plan confirms it once its edits are saved", async () => {
+    const k = await home({ edit: () => ({ edits: [{ meal: "2026-12-02|Dinner", dishes: ["Aloo gobi", "Chapati"], why: "", words: "aloo gobi on wednesday" }], remember: [], no_change: [] }) });
+    recordRange(k.kit.db, { from: "2026-12-01", to: "2026-12-03", text: { title: "Plan", days: [] } as any, send_to: [] });
+    await k.op("feedback", { words: "aloo gobi on wednesday", who: "Shiva" });
+    expect(pendingRange(k.kit.db, "2026-11-30")).toBeNull();
+  });
+
+  it("a dish of theirs from another meal is a candidate and taken: off a meal's usual list is no refusal", async () => {
+    const k = await home({ edit: (u) => ({ edits: [{ meal: "2026-12-02|Dinner", dishes: ["Chapati", u.candidates.Dinner.find((c: any) => c.dish === "Toor dal").dish], why: "", words: "something else on wednesday" }], remember: [], no_change: [] }) });
+    await k.op("feedback", { words: "something else on wednesday", who: "Shiva" });
+    expect(plateAt(k, "2026-12-02", "Dinner")).toEqual(["Chapati", "Toor dal"]);
+    expect(k.f.n("plan feedback")).toBe(1);
+  });
+
+  it("a kind of dish named as a dish is refused and asked again", async () => {
+    const k = await home({ edit: (_u, n) => (n === 0 ? { edits: [{ meal: "2026-12-02|Dinner", dishes: ["Chapati", "Sabzi"], why: "", words: "a sabzi on wednesday" }], remember: [], no_change: [] }
+      : { edits: [{ meal: "2026-12-02|Dinner", dishes: ["Chapati", "Bhindi sabzi"], why: "", words: "a sabzi on wednesday" }], remember: [], no_change: [] }) });
+    await k.op("feedback", { words: "a sabzi on wednesday", who: "Shiva" });
+    expect(k.f.n("plan feedback")).toBe(2);
+    expect(plateAt(k, "2026-12-02", "Dinner")).toEqual(["Bhindi sabzi", "Chapati"]);
+  });
+
+  it("the facts that are no edit go through their own code: a rating is kept", async () => {
+    const k = await home({ edit: () => ({ edits: [], remember: [], no_change: [], rating: [{ dish: "Rajma", rating: "good", words: "the rajma was lovely" }] }) });
+    const r = await k.op("feedback", { words: "the rajma was lovely", who: "Shiva" });
+    expect(r.changed).toContain("Rajma: noted");
+  });
+
+  it("a person's own dish on the meal stays theirs when the family's plate changes", async () => {
+    const k = await home({ edit: () => ({ edits: [{ meal: "2026-12-03|Breakfast", dishes: ["Poha"], why: "", words: "poha on thursday" }], remember: [], no_change: [] }) });
+    k.plan([{ date: "2026-12-03", slot: "Breakfast", dishes: [{ name: "Idli" }, { name: "Uttapam" }] }]);
+    k.kit.sqlite.query(`UPDATE slot_days SET people = '["Shiva","Ankita","Agastya"]'`).run();
+    k.kit.sqlite.query(`UPDATE slot_dishes SET for_people = '["Agastya"]' WHERE dish = 'Uttapam'`).run();
+    await k.op("feedback", { words: "poha on thursday", who: "Shiva" });
+    const d = listSlotDays(k.kit.db, { from: "2026-12-03", to: "2026-12-03" }).find((x) => x.slot === "Breakfast")!;
+    expect(d.dishes.map((x) => [x.dish, x.for_people])).toEqual(expect.arrayContaining([["Poha", []], ["Uttapam", ["Agastya"]]]));
+    expect(d.dishes.some((x) => x.dish === "Idli")).toBe(false);
+  });
+});

@@ -5,7 +5,7 @@
 // words for that meal, who eats each day, each person's needs, how often the family said dishes come, the meals planned around
 // them and the cook's visit. ONE request holds every meal of every day of the range (a longer range is split by days, never by
 // meal, and those requests run at once), so a day and the week read in one view. Code checks the answer (only listed dishes,
-// everyone at the table has food, no dish twice on a plate, the week's new dishes, how often a dish comes): a meal that does not
+// everyone at the table has food, no dish twice on a plate, the week's new dishes): a meal that does not
 // check out is asked again once, with why, alone (an extra new dish: only that dish, the meal's other dishes kept); an extra new
 // dish still there gives way to the fill's dish of its kind, and a meal still wrong keeps the fill's plate, logged: the last
 // resort, never the usual path. The repair asks the same way for one unit (a person's plate, a meal, a day), the rest fixed.
@@ -25,7 +25,8 @@ const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9 ]+/g, " ").replace
 
 /** A dish the model may choose for a meal. `yours`: the family's own (their library row there, a dish their plates name, or a
  *  catalog dish of a category they named there); else a catalog dish of a kind their plates hold: a new dish. */
-export type Candidate = { dish: string; kind: string | null; sub: string | null; yours: boolean; how_often?: string };
+export type Candidate = { dish: string; kind: string | null; sub: string | null; yours: boolean; how_often?: string;
+  /** The family's meal it is theirs at, when another meal: context for the model, never a limit. */ at?: string };
 /** One meal of the request (breakfast, lunch...): the family's words of it, their plates, the candidates, last week's dishes. */
 export type MealInfo = { meal: string; words: string[]; plates: string[]; candidates: Candidate[]; last_week: string[] };
 /** One meal of one day to choose for. `keep`: dishes that stay (the answer is the whole plate, these in it); `only_for`: one
@@ -46,7 +47,7 @@ export const MEAL_CHOICE_SCHEMA = { type: "object", required: ["meals"], propert
   properties: { id: { type: "string" }, dishes: { type: "array", items: { type: "string" } }, why: { type: "string" } } } } } };
 export const MEAL_CHOICE_SYSTEM = [
   "You choose the dishes of a household's meals for several days at once: every meal of every day given, in one answer, so the days read together.",
-  "You get: for each meal (breakfast, lunch and so on) the family's own words about it, the plates they said they eat there (with how often), a short list of candidate dishes (only these may be chosen at that meal, each with its kind, whether it is the family's own, and how often the family said it comes) and last week's dishes there; for each day's meal (its id) the people with their needs, who a dish is not for that day, guests or visitors and why, and the cook's visit; the meals planned around these days, kept as they are; how many new dishes (not the family's own) the whole answer may bring.",
+  "You get: for each meal (breakfast, lunch and so on) the family's own words about it, the plates they said they eat there (with how often), a list of candidate dishes (only these may be chosen at that meal, each with its kind, whether it is the family's own, `at`: the family's other meal it is theirs at, and how often the family said it comes) and last week's dishes there; for each day's meal (its id) the people with their needs, who a dish is not for that day, guests or visitors and why, and the cook's visit; the meals planned around these days, kept as they are; how many new dishes (not the family's own) the whole answer may bring.",
   "For each meal choose one plate the family would recognise as their usual meal there: shaped like one of their plates, no more dishes than their plates hold, dishes as often as their words say and spread over the week (a dish they said comes twice a week comes on two days apart, never two days running; nothing comes most days unless they said so), never one dish at two meals of a day, and varied across the days and from last week.",
   "Everyone at the table must have a full plate: when a dish is not for someone, the plate has something of the same place for them, and each person's needs, in the family's words, are kept with dishes on the list.",
   "Prefer the family's own dishes. The whole answer brings at most new_allowed dishes that are not theirs, each only where it fits their plate.",
@@ -77,32 +78,39 @@ function calledBy(kind: string, sub: string | null, words: string, cuisines: str
       .sort((a, b) => Number(b.tier === "everyday") - Number(a.tier === "everyday")).slice(0, CATALOG_PER_KIND).map((it) => it.name));
 }
 
-/** The candidates of a meal: the family's own dishes there, the dishes their plates name or their words call, the fill's
- *  choices, then a few catalog dishes of each kind their plates hold (none of a staple kind beyond its plain item; none at all
- *  when no new dish is allowed and the kind has one). Never a dish type ("Sabzi", a food the model judged a kind of dish). */
+/** The candidates of a meal: the family's own dishes there and at their other meals, the dishes their plates name or their
+ *  words call, the fill's choices, then a few catalog dishes of each kind their plates hold or their dishes are (none of a staple
+ *  kind beyond its plain item; none at all when no new dish is allowed and the kind has one). Never a dish type ("Sabzi", a
+ *  food the model judged a kind of dish). */
 export function candidatesOf(o: CandidateOpts): Candidate[] {
   const out = new Map<string, Candidate>();
   const own = (n: string) => !!o.ownItems?.has(dishKey(n));
-  const add = (dish: string, yours: boolean, kind?: string | null, sub?: string | null) => {
+  const add = (dish: string, yours: boolean, kind?: string | null, sub?: string | null, at?: string) => {
     const k = dishKey(dish);
     if (!k || out.has(k) || !notAType({ name: dish, catalog_item: null })) return;
     const pl = kind !== undefined ? { kind: kind ?? null, sub: sub ?? null } : o.placeOf(dish);
-    out.set(k, { dish, kind: pl.kind, sub: pl.sub, yours: yours || own(dish), ...(o.howOften.get(k) ? { how_often: o.howOften.get(k)! } : {}) });
+    out.set(k, { dish, kind: pl.kind, sub: pl.sub, yours: yours || own(dish), ...(o.howOften.get(k) ? { how_often: o.howOften.get(k)! } : {}), ...(at ? { at } : {}) });
   };
-  for (const r of o.library.filter((x) => same(x.slot, o.slot.name) && plannable(x) && notAType(x) && !isDropped(x) && !x.disliked && !(x.untried && x.suggested)))
-    add(r.name, r.origin !== "planner_suggested" && !r.suggested, r.kind ?? null, r.sub ?? null);
+  // The family's dishes of this meal first, then theirs of every other meal (owner, exp.5: being off a meal's usual list is
+  // the model's judgement and the score's, never a refusal).
+  const usable = o.library.filter((x) => plannable(x) && notAType(x) && !isDropped(x) && !x.disliked && !(x.untried && x.suggested));
+  for (const r of [...usable.filter((x) => same(x.slot, o.slot.name)), ...usable.filter((x) => !same(x.slot, o.slot.name))])
+    add(r.name, r.origin !== "planner_suggested" && !r.suggested, r.kind ?? null, r.sub ?? null, same(r.slot, o.slot.name) ? undefined : r.slot);
   for (const t of o.templates) for (const p of t.parts) {
     if (isKindPart(p) && p.dish) add(p.dish, true, p.kind, p.sub ?? null);
     if (isKindPart(p) && !p.dish && p.words) for (const n of calledBy(p.kind, p.sub ?? null, p.words, o.cuisines, o.child)) add(n, true, p.kind, null);
     if (isItemsPart(p)) for (const it of p.items) add(it, true);
   }
   for (const n of o.filled) add(n, o.library.some((r) => r.key === dishKey(n) && r.origin !== "planner_suggested" && !r.suggested));
-  const kinds = uniq(o.templates.flatMap((t) => t.parts.filter(isKindPart).map((p) => `${p.kind}|${p.sub ?? ""}`)));
+  const kinds = uniq([...o.templates.flatMap((t) => t.parts.filter(isKindPart).map((p) => `${p.kind}|${p.sub ?? ""}`)),
+    ...usable.flatMap((r) => (r.kind ? [`${r.kind}|`] : []))]);
   for (const ks of kinds) {
     const [kind, sub] = ks.split("|"), ck = catalogKind(kind);
     if (!ck) continue;
-    if (ck.staple) { const bare = ck.items.find((x) => x.name === ck.bare) ?? ck.items.find((x) => x.tier === "everyday") ?? ck.items[0]; if (bare && ![...out.values()].some((c) => same(c.kind ?? "", ck.name))) add(bare.name, true, ck.name, bare.sub ?? null); continue; }
-    if (!o.newAllowed && [...out.values()].some((c) => same(c.kind ?? "", ck.name))) continue;
+    // Of this meal's own candidates (a dish of theirs from another meal stands in for none here).
+    const hasKind = [...out.values()].some((c) => !c.at && same(c.kind ?? "", ck.name));
+    if (ck.staple) { const bare = ck.items.find((x) => x.name === ck.bare) ?? ck.items.find((x) => x.tier === "everyday") ?? ck.items[0]; if (bare && !hasKind) add(bare.name, true, ck.name, bare.sub ?? null); continue; }
+    if (!o.newAllowed && hasKind) continue;
     const items = suggestable(ck.name, { sub: sub || null, cuisines: o.cuisines, child: o.child }).filter((it) => !out.has(dishKey(it.name)));
     for (const it of items.slice(0, CATALOG_PER_KIND)) add(it.name, false, ck.name, it.sub ?? null);
   }
@@ -190,8 +198,6 @@ export type ChooseDeps = { w: Week; meals: MealToChoose[]; rules: Rule[]; librar
   around: () => Record<string, Record<string, string[]>>;
   lastWeek: (slot: string) => string[];
   /** The new dishes the week may bring, and those it has already outside these meals (by dish key). */ newBudget: number; usedNew?: ReadonlySet<string>;
-  /** The range's checks of an answer as a whole (how often a dish comes, spread), by meal id: why it is not right. */
-  weekChecks?: (chosen: ReadonlyMap<string, string[]>) => Map<string, string[]>;
   ask: (req: ModelRequest) => Promise<ModelResult>;
   /** Each meal's outcome: chosen (the model's dishes, in place of the fill's) or the fill's kept, with why. */
   placed: (d: PlanDay, chosen: string[] | null, why: string[], c: Candidate[]) => void };
@@ -282,18 +288,18 @@ export async function chooseRange(o: ChooseDeps): Promise<{ calls: number; stop:
   const chosen = new Map<string, string[]>(), refused = new Map<string, string[]>();
   for (const [i, input] of inputs.entries()) { const r = readChoice(o.w, input, answers[i]); for (const [k, v] of r.chosen) chosen.set(k, v); for (const [k, v] of r.refused) refused.set(k, v); }
   let stop = answers.map(stopOf).find((x) => !!x) ?? null;
-  const review = () => { const used = new Set(usedBefore); return { used, extra: budgetExcess(p, chosen, budget, used), week: o.weekChecks?.(chosen) ?? new Map<string, string[]>() }; };
-  let { used, extra, week } = review();
+  const review = () => { const used = new Set(usedBefore); return { used, extra: budgetExcess(p, chosen, budget, used) }; };
+  let { used, extra } = review();
   // Asked again once: every meal not right, with its own why, the others fixed around it.
   // (A request with no answer at all was tried again already, by the caller's model call: not asked once more here.)
   const silent = new Set(inputs.flatMap((x, i) => (answeredAny(answers[i]) ? [] : x.days.map((d) => d.id))));
-  const again = stop ? [] : uniq([...refused.keys(), ...extra.keys(), ...week.keys()]).filter((id) => p.days.has(id) && !silent.has(id));
+  const again = stop ? [] : uniq([...refused.keys(), ...extra.keys()]).filter((id) => p.days.has(id) && !silent.has(id));
   if (again.length) {
     const was = new Map(again.map((id) => [id, chosen.get(id)]));
     const fixDays: ChoiceDay[] = again.map((id) => {
       const day = p.days.get(id)!.day, ex = extra.get(id) ?? [], had = was.get(id);
-      const fix = [...(refused.get(id) ?? []), ...(week.get(id) ?? []), ...ex.map((n) => `${n} is a new dish past the ${budget} new dishes the week may bring: one of the family's own in its place`)];
-      return { ...day, fix, ...(ex.length && had && !week.has(id) ? { keep: had.filter((n) => !ex.includes(n)) } : {}) };
+      const fix = [...(refused.get(id) ?? []), ...ex.map((n) => `${n} is a new dish past the ${budget} new dishes the week may bring: one of the family's own in its place`)];
+      return { ...day, fix, ...(ex.length && had ? { keep: had.filter((n) => !ex.includes(n)) } : {}) };
     });
     for (const id of again) chosen.delete(id);
     const aroundNow: Record<string, Record<string, string[]>> = JSON.parse(JSON.stringify(around));
@@ -307,11 +313,10 @@ export async function chooseRange(o: ChooseDeps): Promise<{ calls: number; stop:
     for (const id of again) {
       if (second.chosen.has(id)) { chosen.set(id, second.chosen.get(id)!); refused.delete(id); continue; }
       refused.set(id, second.refused.get(id) ?? ["not answered"]);
-      // A meal whose first plate checked out but for the week (an extra new dish, a dish too often) keeps it: the extra gives way
-      // below, the week's spread is the plan's last word.
+      // A meal whose first plate checked out but for an extra new dish keeps it: the extra gives way below.
       if (was.get(id)) chosen.set(id, was.get(id)!);
     }
-    ({ used, extra, week } = review());
+    ({ used, extra } = review());
   }
   // The last resort, with no call more: an extra new dish gives way to the fill's dish of its kind (the family's dishes kept).
   for (const [id, ex] of extra) { const kept = withoutExtra(p, o, id, chosen.get(id) ?? [], ex); if (kept.length) chosen.set(id, kept); else chosen.delete(id); }
@@ -341,7 +346,6 @@ export async function chooseUnit(o: ChooseDeps, unit: { id: string; fix: string[
   const { chosen, refused } = readChoice(o.w, input, r);
   if (refused.size) return { chosen: null, why: [...refused].map(([id, xs]) => `${id}: ${xs.join("; ")}`), stop: null, answered: true, candidates };
   const extra = budgetExcess(p, chosen, o.newBudget, used);
-  const week = o.weekChecks?.(chosen) ?? new Map<string, string[]>();
-  if (extra.size || week.size) return { chosen: null, why: [...[...extra].map(([id, xs]) => `${id}: ${xs.join(", ")} new past the week's`), ...[...week].map(([id, xs]) => `${id}: ${xs.join("; ")}`)], stop: null, answered: true, candidates };
+  if (extra.size) return { chosen: null, why: [...extra].map(([id, xs]) => `${id}: ${xs.join(", ")} new past the week's`), stop: null, answered: true, candidates };
   return { chosen, why: [], stop: null, answered: true, candidates };
 }

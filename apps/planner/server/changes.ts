@@ -39,7 +39,7 @@ import { offByRules } from "./route/checks";
 import { scopeOf, type MealRef, type ScopeKind } from "./route/scope";
 import { addRule, commit, getLibraryDish, getSlot, getSlotDay, listLibrary, listRules, listSlotDays, listSlots, newDishesPerWeek, recent, removeRule,
   removeSlot, slotHistory, updateLibraryByName, updateRule, upsertLibrary, upsertSlot, type Guest, type Rule, type RuleInput, type Slot,
-  type SlotDay, type SlotDishInput } from "./slotStore";
+  type Change, type SlotDay, type SlotDishInput } from "./slotStore";
 
 const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
 const uniq = <T>(xs: T[]) => [...new Set(xs)];
@@ -72,7 +72,7 @@ function plannedWeeks(db: Db, today: string): string[] {
 /** `onlyChanged`: a meal planned again to the very dishes it had is left out of the message (a change the family's words made
  *  elsewhere, owner 29 Nov: say plainly what changed); a change they asked of a meal is always said. */
 /** `scope`: what the change is (route/scope.ts) and why; its meals are the targets, week by week. */
-export async function replan(deps: ChangeDeps, targets: Target[], opts: { scope: { kind: ScopeKind; why: string }; onlyChanged?: boolean; without?: Map<string, string[]>; settle?: boolean }): Promise<Replanned> {
+export async function replan(deps: ChangeDeps, targets: Target[], opts: { scope: { kind: ScopeKind; why: string }; onlyChanged?: boolean; without?: Map<string, string[]>; settle?: boolean | "whole" }): Promise<Replanned> {
   // Only days the plan holds already (Q5: a meal changed re-planned the week after the plan's last day too): a day with no
   // meal saved is planned with its week, never by a change.
   const dates = targets.map((t) => t.date).sort();
@@ -105,6 +105,16 @@ export async function replan(deps: ChangeDeps, targets: Target[], opts: { scope:
   // The weeks' changes said as one message.
   const change = joinChanges(changes);
   return { ...out, ...(change ? { message: changeMessage(change), change } : {}), send_to: sendTo, ...(unmet.length ? { unmet: uniq(unmet) } : {}), ...(asked.length ? { asked } : {}) };
+}
+
+/** The dishes the family swapped out of a meal for theirs, kept as feedback (with their words, when said); a dish the planner
+ *  suggested is not suggested again (round 12: shahi paneer swapped on Thursday came back on Sunday). Answers the question a
+ *  dish turned down often enough raises (proposeRule). */
+export function keepSwappedOut(tx: Db, o: { date: string; slot: string; out: string[]; to: string | null; who?: string | null; quote?: string | null }, by: string, ch: Change[]): ReturnType<typeof proposeRule> {
+  recordFeedback(tx, o.out.map((dish) => ({ date: o.date, slot: o.slot, dish, kind: "swapped" as const, to: o.to, who: o.who ?? null, quote: o.quote ?? null })), by, ch);
+  for (const dish of o.out) if (listLibrary(tx, { names: [dish] }).some((r) => r.origin === "planner_suggested" || r.suggested))
+    updateLibraryByName(tx, dish, { untried: 1, offers: UNTRIED_MAX_OFFERS }, by, ch);
+  return proposeRule(tx, o.out, by, ch);
 }
 
 // ── What was sent, checked ──
@@ -371,13 +381,7 @@ export function mountChangeRoutes(hono: Hono<any>, deps: Omit<ChangeDeps, "now">
           ...(skip !== undefined ? { skip } : {}), ...(skip ? { dishes: [] } : {}), ...(handDishes ? { dishes: handDishes } : {}) },
           ...(dishes ? boxes.map((x) => ({ date, slot: x.slot, dishes: handDishes! })) : [])] }, by, ch);
       const saved = getSlotDay(tx, date, slot.name)!;
-      const to = dishes?.map((x) => x.dish).join(", ") ?? null;
-      recordFeedback(tx, swappedOut.map((dish) => ({ date, slot: slot.name, dish, kind: "swapped" as const, to })), by, ch);
-      // A dish the planner suggested that the family swapped for theirs is not suggested again (round 12: shahi paneer swapped
-      // on Thursday came back on Sunday).
-      for (const dish of swappedOut) if (listLibrary(tx, { names: [dish] }).some((r) => r.origin === "planner_suggested" || r.suggested))
-        updateLibraryByName(tx, dish, { untried: 1, offers: UNTRIED_MAX_OFFERS }, by, ch);
-      return { saved, proposal: proposeRule(tx, swappedOut, by, ch) };
+      return { saved, proposal: keepSwappedOut(tx, { date, slot: slot.name, out: swappedOut, to: dishes?.map((x) => x.dish).join(", ") ?? null }, by, ch) };
     });
     // Planned again only in a week that has a plan; else the week is planned with it later.
     const weekPlanned = listSlotDays(db, { from: mondayOf(date), to: addDays(mondayOf(date), 6) }).some((x) => x.id !== saved.id);

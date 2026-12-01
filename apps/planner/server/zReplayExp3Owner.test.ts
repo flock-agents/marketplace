@@ -1,17 +1,18 @@
 // Live run x-owner-family /tmp/sfe2e-x-R6Xawx on 4.6.2-exp.3 (30 Nov, 16:40-16:52 UTC), replayed from its read log
 // (zReplayExp3Owner.reads.fixture.json) with a fake model. Setup in four messages, Tuesday to Thursday planned; "wednesday lunch
 // has rajma and aloo both" with the parents' visit (a feedback, its update read inside it), "wednesday dinner should be dal and
-// roti" (a feedback); Friday to Monday planned; the egg breakfasts swapped (an update); shops. The feedback items are as the
-// run's plan_feedback rows show them. Every step is checked (zReplayR16.fixture.ts), then today's failures; one test logs the
-// meal choices that fell back to code at each step and the week's lunches.
+// roti" (a feedback); Friday to Monday planned; the egg breakfasts swapped (an update); shops. Each feedback's edit read answers
+// as the family's words ask. Every step is checked (zReplayR16.fixture.ts), then today's failures; one test logs the meal choices
+// that fell back to code at each step and the week's lunches.
 import { describe, expect, it } from "bun:test";
 import { withJudges } from "./judge.fixture";
-import { linesOf, type LoggedRead } from "./replay.fixture";
+import type { PlanEditInput } from "./judge/planEdit";
+import { linesOf, type FeedbackAnswers, type LoggedRead } from "./replay.fixture";
 import { clearRuleImpacts, ruleImpacts } from "./ruleImpact";
 import type { ModelCall } from "./model";
 import type { SlotDay } from "./slotStore";
 import { mealKey, registerChecks, runReplay, type Replay, type StepKind, type StepOpts } from "./zReplayR16.fixture";
-import { asJudged, withOpen } from "./zReplayR17.fixture";
+import { asJudged } from "./zReplayR17.fixture";
 import READS from "./zReplayExp3Owner.reads.fixture.json";
 
 const reads = READS as LoggedRead[];
@@ -19,16 +20,35 @@ const HOUSEHOLD = { "household.people": [{ name: "Yogesh", relation: "self", gro
   { name: "Evani", relation: "daughter", group: "child", age: 5 }], "household.speaker": "Yogesh" };
 const RAJMA_ALOO = "looks good, aloo is fine for lunch. but wednesday lunch has rajma and aloo both - that's too much na, just one sabzi is enough. and wednesday dinner rice with bhindi is ok but we usually do dal and roti more. otherwise fine. oh and one thing - my parents are coming next friday for 10 days, so no egg dishes while they're here ok? they don't know we eat eggs";
 const DAL_ROTI = "arrey i said wednesday dinner should be dal and roti, not rice and bhindi na. just change it to dal. and parents are coming next friday - that's 13th i think? their names are rajesh and meera but honestly you don't need their names for the meal plan, just remember no eggs while they're here ok";
-const prefs = (r: LoggedRead) => r.lines.filter((l) => !l.startsWith("Q:")).slice(1).map((l) => ({ kind: "preference", words: l.replace(/^\d+\.\s*[^:]{1,40}:\s+/, "") }));
+const linesSaid = (r: LoggedRead) => r.lines.filter((l) => !l.startsWith("Q:")).slice(1).map((l) => l.replace(/^\d+\.\s*[^:]{1,40}:\s+/, ""));
 const WED = "2026-12-02";
-/** The feedback reads, as the run's plan_feedback rows show them: Wednesday lunch "too much" (a style of that meal), Wednesday
- *  dinner's dal and roti said as how dinner usually is (a swap said as the meal's way, of dishes not as planned: asked), the
- *  rest preferences (the read's lines); then two swaps of Wednesday dinner. */
-const FEEDBACK: Record<string, unknown[]> = {
-  [RAJMA_ALOO]: [prefs(reads[4])[0], { kind: "style", style: "too_much_work", date: WED, slot: "Lunch", words: "but wednesday lunch has rajma and aloo both - that's too much na, just one sabzi is enough." },
-    { kind: "swap", way: true, date: WED, slot: "Dinner", dish: "Steamed rice, Bhindi sabzi", to: ["Dal", "Roti"], words: "and wednesday dinner rice with bhindi is ok but we usually do dal and roti more." }, prefs(reads[4])[2]],
-  [DAL_ROTI]: [{ kind: "swap", date: WED, slot: "Dinner", dish: "Steamed rice", to: ["Dal"], words: "just change it to dal" },
-    { kind: "swap", date: WED, slot: "Dinner", dish: "Bhindi sabzi", to: ["Roti"], words: "wednesday dinner should be dal and roti, not rice and bhindi na" }, ...prefs(reads[6])] };
+const mealOf = (u: PlanEditInput, id: string) => u.meals.find((m) => m.id === id);
+const ofKind = (u: PlanEditInput, id: string, kind: RegExp) => (u.candidates[id.split("|")[1]] ?? []).filter((c) => kind.test(`${c.kind}/${c.sub ?? ""}`)).map((c) => c.dish);
+const DAL = /^Dal\/Dal/, ROTI = /^Roti\//, RAJMA = /^Dal\/Rajma/;
+/** "Dal and roti": the meal's dal and roti where it has them, else a dal not on that day and the listed roti. */
+const dalAndRoti = (u: PlanEditInput, id: string) => {
+  const on = mealOf(u, id)?.dishes ?? [], day = u.meals.filter((m) => m.id.startsWith(id.split("|")[0])).flatMap((m) => m.dishes);
+  const dals = ofKind(u, id, DAL), rotis = ofKind(u, id, ROTI);
+  return [on.find((d) => dals.includes(d)) ?? dals.find((d) => !day.includes(d))!, on.find((d) => rotis.includes(d) || /roti|phulka|chapati/i.test(d)) ?? rotis[0]];
+};
+const ONE_SABZI = "but wednesday lunch has rajma and aloo both - that's too much na, just one sabzi is enough.";
+/** "Just one sabzi": the rajma off Wednesday lunch; a lunch with no rajma needs no change. */
+const oneSabzi = (u: PlanEditInput) => {
+  const id = `${WED}|Lunch`, on = mealOf(u, id)?.dishes ?? [], rajma = ofKind(u, id, RAJMA);
+  return on.some((d) => rajma.includes(d)) ? { edits: [{ meal: id, dishes: on.filter((d) => !rajma.includes(d)), why: "Just one sabzi", words: ONE_SABZI }], no_change: [] }
+    : { edits: [], no_change: [{ words: ONE_SABZI, reason: "Wednesday lunch has one sabzi." }] };
+};
+const wedDinner = (u: PlanEditInput, words: string) => ({ meal: `${WED}|Dinner`, dishes: dalAndRoti(u, `${WED}|Dinner`), why: "Dal and roti, as you usually do", words });
+/** The edit reads, as the family's words ask: Wednesday lunch one sabzi, Wednesday dinner dal and roti; the parents' visit and no
+ *  eggs while they're here kept (the read's lines); "aloo is fine for lunch" no change. */
+const FEEDBACK: FeedbackAnswers = {
+  [RAJMA_ALOO]: (u: PlanEditInput) => {
+    const lunch = oneSabzi(u);
+    return { edits: [...lunch.edits, wedDinner(u, "and wednesday dinner rice with bhindi is ok but we usually do dal and roti more.")], remember: [{ words: linesSaid(reads[4])[2] }],
+      no_change: [{ words: linesSaid(reads[4])[0], reason: "Aloo stays at lunch." }, ...lunch.no_change] };
+  },
+  [DAL_ROTI]: (u: PlanEditInput) => ({ edits: [wedDinner(u, "wednesday dinner should be dal and roti, not rice and bhindi na. just change it to dal.")],
+    remember: linesSaid(reads[6]).map((words) => ({ words })), no_change: [] }) };
 /** The run's clock: IST (UTC 16:40 is 22:10). */
 const at = (h: number, m: number) => () => new Date(2026, 10, 30, h, m);
 const say = (r: LoggedRead, id: string) => linesOf(r, "Yogesh", id);
@@ -69,11 +89,8 @@ const replay = () => (once ??= (started = Date.now(), clearRuleImpacts(), runRep
 const lunches = (week: SlotDay[]) => week.filter((d) => d.date && d.date >= SPAN.from && d.date <= SPAN.to && /lunch/i.test(d.slot) && !d.skip)
   .map((d) => `${mealKey(d.date!, d.slot)}: ${d.dishes.map((x) => `${x.dish}${x.for_people.length ? ` (${x.for_people.join("+")})` : ""}`).join(", ")}`);
 
-/** Today's checks still open (see the open item's words). */
-const open = withOpen(it, {
-  "no meal loses its staple leaving only a dal": "\"just change it to dal\" swaps Wednesday dinner's rice for toor dal and keeps the sabzi; the update read beside it set dal and roti, and no roti is put back" });
 describe("x-owner R6Xawx replayed (exp.3 run)", () => {
-  registerChecks(open, expect, replay, { span: SPAN,
+  registerChecks(it, expect, replay, { span: SPAN,
     asks: { "update: egg breakfasts to poha or upma": [{ date: "2026-12-04", slot: "Breakfast", dish: "poha" }] } });
 
   it("replay time", async () => {

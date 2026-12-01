@@ -7,7 +7,7 @@
 import { describe, expect, it } from "bun:test";
 import { boot } from "./testkit";
 import { changedMeals, loopsOf } from "./makePlan";
-import { linesOf, replayModel, stepProblems, type LoggedRead } from "./replay.fixture";
+import { linesOf, replayModel, stepProblems, type FeedbackAnswers, type LoggedRead } from "./replay.fixture";
 import { listSlotDays, type SlotDay } from "./slotStore";
 import { scorePlan } from "./score/scorePlan";
 import READS from "./yShivaRun15b.reads.fixture.json";
@@ -18,7 +18,20 @@ const HOUSEHOLD = { "household.people": [{ name: "Shiva", relation: "self", grou
 const THURSDAY = "looks good mostly, but actually Lakshmi comes at 7:30, not 7. and one thing - Wednesday lunch is rajma right, we do that twice a week so that's fine. but can we swap Thursday breakfast? matar poha is ok but Agastya prefers idli or dosa in the morning. oh and just checking - the tiffin portions for Agastya, Lakshmi knows to keep it smaller right, not the full adult amount";
 const SATURDAY = "looks good, Friday to Monday looks fine. just one thing - Saturday lunch, we usually do bisi bele bath on Saturday not the sambar and bhindi, can we swap that? otherwise it's all good";
 const THATS_IT = "yeah bisi bele bath is the main thing for Saturday lunch, that's it really. and about Zepto - later on the sign in, I'll do that when I have time. for now just remind us when we need to order, that's enough";
-const FEEDBACK: Record<string, unknown[]> = { [THURSDAY]: [], [SATURDAY]: [], [THATS_IT]: [] };
+/** The edit read's answers, as the run's changes show them: Thursday breakfast set to idli (the cook's time and the box's
+ *  portion kept through update), Saturday lunch set to bisi bele bath with its curd, then to bisi bele bath alone. */
+const FEEDBACK: FeedbackAnswers = {
+  [THURSDAY]: { edits: [{ meal: "2026-12-03|Breakfast", dishes: ["Idli"], why: "Idli, Agastya likes it better",
+    words: "can we swap Thursday breakfast? matar poha is ok but Agastya prefers idli or dosa in the morning" }],
+  remember: [{ words: "actually Lakshmi comes at 7:30, not 7." }, { words: "the tiffin portions for Agastya, Lakshmi knows to keep it smaller right, not the full adult amount" }], no_change: [] },
+  [SATURDAY]: (u) => {
+    const lunch: string[] = u.meals.find((m: any) => m.id === "2026-12-05|Lunch")?.dishes ?? [];
+    return { edits: [{ meal: "2026-12-05|Lunch", dishes: ["Bisi bele bath", ...lunch.filter((x) => /curd/i.test(x))], why: "Bisi bele bath, as on every Saturday",
+      words: "Saturday lunch, we usually do bisi bele bath on Saturday not the sambar and bhindi, can we swap that?" }], remember: [], no_change: [] };
+  },
+  [THATS_IT]: { edits: [{ meal: "2026-12-05|Lunch", dishes: ["Bisi bele bath"], why: "Just bisi bele bath", words: "yeah bisi bele bath is the main thing for Saturday lunch, that's it really." }],
+    remember: [{ words: "about Zepto - later on the sign in, I'll do that when I have time. for now just remind us when we need to order, that's enough" }], no_change: [] },
+};
 const at = (h: number, m: number) => () => new Date(2026, 10, 30, h, m);
 const day = (k: { kit: { db: any } }, date: string, slot: string) => listSlotDays(k.kit.db, { from: date, to: date }).find((d) => d.slot === slot);
 const shown = (d: SlotDay | undefined) => (d?.dishes ?? []).filter((x) => !x.for_people.length).map((x) => x.dish);
@@ -41,9 +54,6 @@ describe("run exp.2 replayed: a family's edit changes only what it is about", ()
       return { r, changed: [...changedMeals(before, listSlotDays(k.kit.db, {}))], madeWrong, problems: stepProblems(k.kit.db, { runsBefore, before, message: r?.message, household: HOUSEHOLD }) };
     };
     // Thursday breakfast swapped for idli, the cook's time corrected, a question about the box's portion.
-    const thuBreakfast = shown(day(k, "2026-12-03", "Breakfast"))[0];
-    FEEDBACK[THURSDAY].push({ kind: "swap", date: "2026-12-03", slot: "Breakfast", dish: thuBreakfast, to: ["idli"], words: "can we swap Thursday breakfast? matar poha is ok but Agastya prefers idli or dosa in the morning" },
-      { kind: "preference", words: "actually Lakshmi comes at 7:30, not 7." }, { kind: "preference", words: "the tiffin portions for Agastya, Lakshmi knows to keep it smaller right, not the full adult amount" });
     const thu = await step(at(15, 51), () => k.op("feedback", { words: THURSDAY, who: "Shiva" }));
     expect(thu.problems).toEqual([]);
     expect(thu.changed.filter((x) => x !== "2026-12-03|breakfast" && !thu.madeWrong.has(x))).toEqual([]);
@@ -52,15 +62,12 @@ describe("run exp.2 replayed: a family's edit changes only what it is about", ()
     now = at(15, 52); await k.op("update", linesOf(reads[7], "Shiva", "u7"));
     now = at(15, 53); expect((await k.op("plan", { from: "2026-12-04", days: 4 })).ok).toBe(true);
     // One swap asked, said as how that lunch always is: Saturday's lunch is theirs, and nothing else moves.
-    const satLunch = shown(day(k, "2026-12-05", "Lunch"));
-    FEEDBACK[SATURDAY].push({ kind: "swap", date: "2026-12-05", slot: "Lunch", dish: satLunch.find((x) => !/rice|curd/i.test(x)) ?? satLunch[0], to: ["bisi bele bath"], way: true, words: "Saturday lunch, we usually do bisi bele bath on Saturday not the sambar and bhindi, can we swap that?" });
     const sat = await step(at(15, 54), () => k.op("feedback", { words: SATURDAY, who: "Shiva" }));
     expect(sat.problems).toEqual([]);
     expect(sat.changed.filter((x) => x !== "2026-12-05|lunch" && !sat.madeWrong.has(x))).toEqual([]);
     expect(shown(day(k, "2026-12-05", "Lunch"))).toContain("Bisi bele bath");
     expect(sat.r.message).toMatch(/Saturday Lunch[^\n]*Bisi bele bath/);
     // "That's it": their own meal set again to the one dish, and said.
-    FEEDBACK[THATS_IT].push({ kind: "preference", words: "yeah bisi bele bath is the main thing for Saturday lunch, that's it really." });
     const it2 = await step(at(15, 55), () => k.op("feedback", { words: THATS_IT, who: "Shiva" }));
     expect(it2.problems).toEqual([]);
     expect(it2.changed.filter((x) => x !== "2026-12-05|lunch" && !it2.madeWrong.has(x))).toEqual([]);

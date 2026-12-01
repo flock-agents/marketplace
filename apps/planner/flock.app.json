@@ -3,7 +3,7 @@
   "usage": "template",
   "icon": "icon.svg",
   "description": "The family's meals for every day of the week, a running-out guess for the things they buy from their order history, and a reminder each afternoon and evening with one cart per shopping app that is ordered only when they say yes; not for school runs, chores or appointments.",
-  "version": "4.6.2-exp.4",
+  "version": "4.6.2-exp.5",
   "minFlockVersion": "0.25.0-beta.10",
   "type": "fullstack",
   "access": "private",
@@ -339,42 +339,42 @@
     {
       "id": "familyBreakfast",
       "fixed": true,
-      "ask": "What did the family have for breakfast over the past week? Tell me the dishes.",
+      "ask": "What do you generally eat for breakfast? Recall what you had in the last few days too.",
       "recall": "You mentioned {{heard}} for breakfast. Anything else?",
       "reask": "What do you usually have for breakfast? A few dishes are enough.",
       "multi": true,
       "fills": [
         "pastWeek.breakfast:text"
       ],
-      "help": "pastWeek.breakfast: what they said the family had for breakfast, in their words: each dish, who had it when not everyone, and any extra meal (a school tiffin, an evening snack) with whose it is when they say.",
+      "help": "pastWeek.breakfast: what the family generally eats for breakfast, with the meals they recalled as examples, in their words: each dish, who had it when not everyone, and any extra meal (a school tiffin, an evening snack) with whose it is when they say.",
       "required": "first_plan",
       "core": "breakfast's usual plates"
     },
     {
       "id": "familyLunch",
       "fixed": true,
-      "ask": "What did the family have for lunch over the past week? Tell me the dishes.",
+      "ask": "What do you generally eat for lunch? Recall what you had in the last few days too.",
       "recall": "You mentioned {{heard}} for lunch. Anything else?",
       "reask": "What do you usually have for lunch? A few dishes are enough.",
       "multi": true,
       "fills": [
         "pastWeek.lunch:text"
       ],
-      "help": "pastWeek.lunch: what they said the family had for lunch, in their words: each dish, who had it when not everyone, and any extra meal (a school tiffin, an evening snack) with whose it is when they say.",
+      "help": "pastWeek.lunch: what the family generally eats for lunch, with the meals they recalled as examples, in their words: each dish, who had it when not everyone, and any extra meal (a school tiffin, an evening snack) with whose it is when they say.",
       "required": "first_plan",
       "core": "lunch's usual plates"
     },
     {
       "id": "familyDinner",
       "fixed": true,
-      "ask": "What did the family have for dinner over the past week? Tell me the dishes, and any day you order in or have something special.",
+      "ask": "What do you generally eat for dinner, and any day you order in or have something special? Recall what you had in the last few days too.",
       "recall": "You mentioned {{heard}} for dinner. Anything else?",
       "reask": "What do you usually have for dinner? A few dishes are enough.",
       "multi": true,
       "fills": [
         "pastWeek.dinner:text"
       ],
-      "help": "pastWeek.dinner: what they said the family had for dinner, in their words: each dish, who had it when not everyone, the days they order in or eat out and any special day, and any extra meal (a school tiffin, an evening snack) with whose it is when they say.",
+      "help": "pastWeek.dinner: what the family generally eats for dinner, with the meals they recalled as examples, in their words: each dish, who had it when not everyone, the days they order in or eat out and any special day, and any extra meal (a school tiffin, an evening snack) with whose it is when they say.",
       "required": "first_plan",
       "core": "dinner's usual plates"
     },

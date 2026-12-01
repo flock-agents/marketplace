@@ -39,6 +39,7 @@ export function atomContextOf(db: Db, slots: Slot[], rules: Rule[]): AtomContext
   return {
     wordsOf: (slot) => { const s = slotOf(slot); return s ? mealWords(s, rules) : []; },
     plates: (slot) => (slotOf(slot)?.templates ?? []).map(plateText),
+    otherPlates: (slot) => Object.fromEntries(slots.filter((s) => s.kind === "main" && !same(s.name, slot) && s.templates?.length).map((s) => [s.name, s.templates!.map(plateText)])),
     howOften: (dish) => { const k = dishKey(dish), f = freq.get(k), rows = library.filter((r) => r.key === k);
       const words = [...new Set(rows.flatMap((r) => [r.frequency ?? "", r.said ?? ""]).filter(Boolean))];
       return f || words.length ? [f ? `about ${f.times_per_week} a week` : "", ...words].filter(Boolean).join("; ") : null; },

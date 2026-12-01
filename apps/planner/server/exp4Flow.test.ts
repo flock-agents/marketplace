@@ -96,10 +96,9 @@ describe("the whole range at once, then the week's checks", () => {
     expect(ruleImpacts("mealChoice.fallback")).toEqual([]);
   });
 
-  it("a dish they say comes twice a week is never on two days running, nor more than twice (asked again, then spread)", async () => {
+  it("a dish they say comes twice a week: how often goes to the model as context, and code never moves what it chose (exp.5)", async () => {
     const asked: any[] = [];
     const lunch = [{ parts: [{ kind: "Rice" }, { kind: "Dal" }] }];
-    // The model puts rajma on four lunches in a row and keeps it there when asked again: the plan's last word spreads it.
     const pick = chooser((d, u) => (d.meal === "Breakfast" ? [u.candidates[0].dish] : d.meal === "Lunch" ? [u.candidates.find((c: any) => c.kind === "Rice").dish, "Rajma"] : [roti(u), "Bhindi sabzi"]));
     const k = await home((req, user) => {
       if (req.purpose === "meal plan: how often dishes come") return ok({ dishes: user.dishes.map((x: any) => ({ dish: x.dish, times_per_week: 2, meals: ["Lunch"], why: "their words" })) });
@@ -112,11 +111,10 @@ describe("the whole range at once, then the week's checks", () => {
       upsertLibrary(tx, { name: "Steamed rice", slot: "Lunch", kind: "Rice", origin: "setup_named" }, "t", ch);
     });
     expect((await k.op("make_plan", { from: "2026-11-30", days: 4 })).ok).toBe(true);
-    expect(asked[1].days.some((d: any) => d.fix.some((f: string) => /Rajma two days running/.test(f)))).toBe(true);
-    const days = week(k).filter((d) => d.slot === "Lunch" && d.dishes.some((x) => x.dish === "Rajma")).map((d) => d.date!).sort();
-    expect(days.length).toBeLessThanOrEqual(2);
-    for (let i = 1; i < days.length; i++) expect(Date.parse(days[i]) - Date.parse(days[i - 1])).toBeGreaterThan(86_400_000);
-    expect(ruleImpacts("dishFrequency.spread").length).toBeGreaterThan(0);
+    const rajma = asked[0].meals.find((m: any) => m.meal === "Lunch").candidates.find((c: any) => c.dish === "Rajma");
+    expect(rajma.how_often).toContain("about 2 a week");
+    expect(asked[0].days.some((d: any) => (d.fix ?? []).some((f: string) => /two days running|more days this week/.test(f)))).toBe(false);
+    expect(ruleImpacts("dishFrequency.spread")).toEqual([]);
   });
 
   it("a food the model judged a kind of dish (\"Aloo\" saved as the lunch's sabzi) is never planned as a dish, the fill's path too", async () => {

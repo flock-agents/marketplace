@@ -5,13 +5,13 @@
 // fast on Teej, Festival fast on Chhath" under a week neither is in; the pasta plate asked again after it was answered.
 import { describe, expect, it } from "bun:test";
 import { withJudges } from "./judge.fixture";
-import { linesOf, type LoggedRead } from "./replay.fixture";
+import type { PlanEditInput } from "./judge/planEdit";
+import { linesOf, type FeedbackAnswers, type LoggedRead } from "./replay.fixture";
 import { runReplay, type Replay } from "./zReplayR16.fixture";
 import { setupRanges } from "./setupRanges";
 import { platesAsked } from "./updateState";
 import { plateIdsOf } from "./makePlan";
 import { datedInRange } from "./notes";
-import { withDeliver } from "./agentOps";
 import { listLibrary, listSlotDays, listSlots } from "./slotStore";
 import type { ModelCall, ModelRequest } from "./model";
 import READS from "./zReplayManualBGt4.reads.fixture.json";
@@ -22,7 +22,12 @@ const LOOKS_GOOD: LoggedRead = { at: "2026-11-30T16:22:00.000Z", lines: ["0. Yog
 const reads = [...logged, LOOKS_GOOD];
 const HOUSEHOLD = { "household.people": [{ name: "Yogesh", relation: "self", group: "adult" }], "household.speaker": "Yogesh" };
 const SWAP_WED = "can we have rajma chawal on wednesday lunch instead";
-const FEEDBACK: Record<string, unknown[]> = { [SWAP_WED]: [{ kind: "swap", date: "2026-12-02", slot: "Lunch", dish: "", to: ["Rajma", "Rice"], words: SWAP_WED }] };
+/** The edit read answers as asked: Wednesday lunch rajma and rice (the meal's listed rajma and rice, else as they said them). */
+const FEEDBACK: FeedbackAnswers = { [SWAP_WED]: (u: PlanEditInput) => {
+  const listed = u.candidates.Lunch ?? [];
+  return { edits: [{ meal: "2026-12-02|Lunch", dishes: [listed.find((c) => /rajma/i.test(c.dish))?.dish ?? "Rajma", listed.find((c) => c.kind === "Rice")?.dish ?? "Chawal"],
+    why: "Rajma chawal, as you asked", words: SWAP_WED }], remember: [], no_change: [] };
+} };
 /** The run's clock: IST (UTC 16:10 is 21:40). */
 const at = (h: number, m: number) => () => new Date(2026, 10, 30, h, m);
 const say = (r: LoggedRead, id: string) => linesOf(r, "Yogesh", id);
@@ -81,7 +86,7 @@ describe("manual test BGt4AM replayed: the next days wait for the first plan's c
     expect(p.message).toContain("Tuesday to Thursday is planned.");
     expect(p.message).toMatch(/Say ok, or tell me what to swap/);
     expect(p.message).not.toContain("—");
-    expect(p.deliver).toEqual([{ text: p.message.slice(0, p.message.lastIndexOf("\n\n")), key: "week-plan:2026-12-01" }]);
+    expect(p.deliver).toBeUndefined();
     const s = r.steps.find((x) => x.name === "next days asked for, first plan unconfirmed")!;
     expect(s.changed).toEqual([]);
   });
@@ -103,10 +108,10 @@ describe("manual test BGt4AM replayed: the next days wait for the first plan's c
     expect(nextDays(r).length).toBeGreaterThan(0);
   });
 
-  it("the plan answers carry deliver with their message's text", async () => {
+  it("the plan answers carry their message and no deliver", async () => {
     const r = await replay();
-    for (const a of [r.answers.next, ...[r.answers.update5, r.answers.update6, r.answers.update7].filter((x) => typeof x?.message === "string" && x.message)])
-      expect(a.deliver?.[0]?.text).toBe(a.message);
+    expect(r.answers.next.message).toContain("is planned.");
+    for (const a of [r.answers.next, r.answers.update5, r.answers.update6, r.answers.update7]) expect(a?.deliver).toBeUndefined();
   });
 
   it("a festival fast with no dates known is never printed under a plan", async () => {
@@ -157,7 +162,8 @@ describe("manual test BGt4AM replayed: a plan the Butler sent, then feedback on 
     expect(setupRanges(r.k.kit.db)[0].confirmed_at).toBeTruthy();
     expect(r.answers.next.pending).toBeUndefined();
     expect(nextDays(r).length).toBeGreaterThan(0);
-    if (r.answers.swap?.message) expect(r.answers.swap.deliver?.[0]?.text).toBe(r.answers.swap.message);
+    expect(r.answers.swap.message).toMatch(/^Wednesday Lunch: [^\n]*Rajma/m);
+    expect(r.answers.swap.deliver).toBeUndefined();
   });
 });
 
@@ -167,14 +173,5 @@ describe("the pieces", () => {
     expect(datedInRange({ occasion: "Teej", from_date: "2027-08-26", to_date: "2027-08-26" }, "2026-12-01", "2026-12-07")).toBe(false);
     expect(datedInRange({ occasion: "Teej", from_date: "2026-12-03", to_date: "2026-12-03" }, "2026-12-01", "2026-12-07")).toBe(true);
     expect(datedInRange({}, "2026-12-01", "2026-12-07")).toBe(true);
-  });
-
-  it("plan and change answers carry deliver with their message; a pending ask and other answers do not", () => {
-    expect(withDeliver("plan", { message: "Friday to Monday is planned.", from: "2026-12-04" }).deliver).toEqual([{ text: "Friday to Monday is planned.", key: "week-plan:2026-12-04" }]);
-    expect(withDeliver("update", { message: "Updated the plan:" }).deliver).toEqual([{ text: "Updated the plan:", key: "changes" }]);
-    expect(withDeliver("feedback", { message: "Updated the plan:" }).deliver).toEqual([{ text: "Updated the plan:", key: "changes" }]);
-    expect(withDeliver("plan", { pending: true, message: "Before I plan the next days: does it work?" }).deliver).toBeUndefined();
-    expect(withDeliver("get_reminder", { message: "Tomorrow: idli" }).deliver).toBeUndefined();
-    expect(withDeliver("update", { saved: [] }).deliver).toBeUndefined();
   });
 });

@@ -57,7 +57,7 @@ const sabzis = (k: Awaited<ReturnType<typeof home>>) => commit(k.kit.db, k.kit.e
 describe("B. the model chooses each meal's dishes from candidates code prepares", () => {
   it("the model's plate is placed; every meal of the range in one request (a week: two, split by days, never by meal)", async () => {
     const asked: any[] = [];
-    const k = await home((req, user) => { if (req.purpose === "meal plan: choose dishes") asked.push(user); return chooser((m, u) => u.meal === "Breakfast" ? [u.candidates[0].dish]
+    const k = await home((req, user) => { if (req.purpose === "meal plan: choose dishes") asked.push(user); return chooser((m, u) => u.meal === "Breakfast" ? [u.candidates.find((c: any) => !c.at).dish]
       : [u.candidates.find((c: any) => c.kind === "Roti").dish, m.weekday === "Tuesday" && u.meal === "Lunch" ? "Aloo gobi" : u.meal === "Lunch" ? "Lauki sabzi" : "Bhindi sabzi"])(req, user); });
     sabzis(k);
     expect((await k.op("make_plan", { from: "2026-11-30", days: 7 })).ok).toBe(true);

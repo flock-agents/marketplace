@@ -11,7 +11,6 @@ import { ruleImpacts } from "./ruleImpact";
 import { savePerson } from "./profiles";
 import { addRule, commit, listSlotDays, upsertLibrary, upsertSlot } from "./slotStore";
 import { itemsOf } from "./plates";
-import { swapPlate } from "./update";
 
 const ok = (json: unknown): ModelResult => ({ ok: true, json, model: "fake" });
 const SCHOOL = ["Mon", "Tue", "Wed", "Thu", "Fri"] as const;
@@ -83,7 +82,7 @@ describe("a habit of one's own dish: judged once, placed by code", () => {
   });
 });
 
-describe("how often a family dish comes: judged by the model, placed by code", () => {
+describe("how often a family dish comes: judged by the model, given to the choice as context (exp.5: code places only what is chosen)", () => {
   const RAJMA = "we do rajma chawal twice a week";
   async function rajma(freq: (u: any) => ModelResult, o: { onPlate?: boolean } = {}) {
     const model = async (req: ModelRequest): Promise<ModelResult> => {
@@ -106,20 +105,13 @@ describe("how often a family dish comes: judged by the model, placed by code", (
     });
     const r = await k.op("make_plan", { week_start: "2026-11-30" });
     expect(r.ok).toBe(true);
+    expect(ruleImpacts("dishFrequency.placed")).toEqual([]);
     return { k, rajmas: listSlotDays(k.kit.db, { from: "2026-11-30", to: "2026-12-06" }).filter((d) => d.dishes.some((x) => x.dish === "Rajma")) };
   }
-  it("\"rajma chawal twice a week\": the model says twice a week at lunch, and the week has it twice, with its rice", async () => {
+  it("\"rajma chawal twice a week\": the model says twice a week at lunch; the week has it, with its rice, never brought to a count by code", async () => {
     const { rajmas } = await rajma((u) => ok(fakeDishFrequencies(u)));
-    expect(rajmas.length).toBe(2);
+    expect(rajmas.length).toBeGreaterThan(0);
     for (const d of rajmas) { expect(d.slot).toBe("Lunch"); expect(d.dishes.map((x) => x.dish)).toContain("Steamed rice"); }
-  });
-  it("a plate they name with its rice (\"rajma chawal\") keeps one rice, never the plate's and theirs", async () => {
-    const { k } = await rajma((u) => ok(fakeDishFrequencies(u)));
-    const day = listSlotDays(k.kit.db, { from: "2026-12-02", to: "2026-12-02" }).find((d) => d.slot === "Lunch")!;
-    const out = day.dishes.find((x) => x.dish !== "Steamed rice")!.dish;
-    const made = swapPlate(k.kit.db, day, out, ["rajma", "rice"], []);
-    expect(made.filter((x) => /rice/i.test(x) && !/rajma/i.test(x))).toHaveLength(1);
-    expect(made).toContain("Rajma");
   });
   it("said only on the meal's plate (setup words \"rajma chawal maybe twice a week\"): judged from the plate's words, twice in the first plan", async () => {
     const asked: unknown[] = [];

@@ -4,7 +4,6 @@ import { describe, it, expect } from "bun:test";
 import { boot } from "./testkit";
 import type { ModelRequest, ModelResult } from "./model";
 import { commit, listLibrary, listSlotDays, listSlots, upsertLibrary, upsertSlot } from "./slotStore";
-import { swappedPlate } from "./feedback";
 
 const MON = "2026-11-30", TUE = "2026-12-01", WED = "2026-12-02";
 const READ = ["egg", "meat", "fish", "onion_garlic", "nuts", "peanut", "sugar", "white_rice", "dairy"];
@@ -98,21 +97,10 @@ describe("plan_feedback", () => {
   });
 });
 
-describe("swappedPlate: a named swap is what they named, in place of the dish", () => {
-  it("their rice or bread takes the plate's; every other dish stays", () => {
-    expect(swappedPlate(["Chapati", "Mixed dal"], "Mixed dal", ["Sambar", "Rice"])).toEqual(["Sambar", "Rice"]);
-    expect(swappedPlate(["Chapati", "Mixed dal", "Bhindi"], "Mixed dal", ["Rajma"])).toEqual(["Chapati", "Rajma", "Bhindi"]);
-    expect(swappedPlate(["Rice", "Sambar"], "sambar", ["Rasam", "Rice"])).toEqual(["Rasam", "Rice"]);
-  });
-  it("a dish not on the plate: the meal is what they named", () => {
-    expect(swappedPlate(["Chapati", "Toor dal"], "Mixed dal", ["Sambar", "Rice"])).toEqual(["Sambar", "Rice"]);
-  });
-});
-
 // Lane C (staging run muse-glow, 29 Nov). The family's own words to planner_feedback, and what they wanted:
 //  "You are repeating two lunch boxes… just make one box for Agastya. And can you update the plan for Monday to Wednesday also
-//   with the same structure?" → one box for Agastya, and Monday to Wednesday planned again that way (it was only "Noted: more
-//   variety"); "Son's name is Agastya (not Agasti)" → the same boy, renamed (it changed nothing, and a second person came later).
+//   with the same structure?" → one box for Agastya, on the planned days too (it was only "Noted: more variety");
+//   "Son's name is Agastya (not Agasti)" → the same boy, renamed (it changed nothing, and a second person came later).
 describe("feedback that changes the meals themselves (C1, C2)", () => {
   const SAID = "You are repeating two lunch boxes. One is Agastya's lunch box, and the second is a kid's tiffin, which are both the same. So just make one box for Agastya. And can you update the plan for Monday to Wednesday also with the same structure?";
   /** Shiva, Ankita and their son (saved under `son`), lunch with his box and a second, same box; Monday to Wednesday planned. */
@@ -135,10 +123,10 @@ describe("feedback that changes the meals themselves (C1, C2)", () => {
     return { ...k, reads, boxesOn };
   }
 
-  it("two boxes that are the same become one box for him, and Monday to Wednesday are planned again with it, the new plan sent", async () => {
-    const k = await twoBoxes(() => ({ items: [
-      { kind: "merge", meals: ["Agastya's lunch box", "kid's tiffin"], who: "Agastya", words: "So just make one box for Agastya" },
-      { kind: "replan", from_date: MON, to_date: WED, words: "can you update the plan for Monday to Wednesday also with the same structure?" }] }));
+  it("two boxes that are the same become one box for him, on every planned day too, and the reply says so", async () => {
+    const k = await twoBoxes(() => ({ edits: [], remember: [],
+      merge: [{ meals: ["Agastya's lunch box", "kid's tiffin"], who: "Agastya", words: "So just make one box for Agastya" }],
+      no_change: [{ words: "can you update the plan for Monday to Wednesday also with the same structure?", reason: "Monday to Wednesday have one box for Agastya now." }] }));
     expect(k.boxesOn(MON)).toEqual(["Agastya's lunch box", "kid's tiffin"]);
     const r = await k.op("feedback", { words: SAID, who: "Shiva" });
     // The read knows the meals and the people by the names saved, so it can name them.
@@ -148,26 +136,14 @@ describe("feedback that changes the meals themselves (C1, C2)", () => {
     for (const d of [MON, TUE, WED]) expect(k.boxesOn(d)).toEqual(["Agastya's lunch box"]);
     expect(r.changed).toContain("One box for Agastya now: Agastya's lunch box");
     expect(r.changed.join("\n")).not.toContain("Noted: more variety");
-    expect(r.meals.filter((x: any) => x.slot === "Agastya's lunch box").map((x: any) => x.date)).toEqual([MON, TUE, WED]);
-    expect(r.message).toContain("Monday");
-    expect(r.message).toContain("Wednesday");
+    expect(r.message).toContain("Monday to Wednesday have one box for Agastya now.");
     expect(r.message).not.toContain("tiffin");
     // Nothing of it is a question for them.
     expect(r.confirm.join("\n")).not.toContain("make one box");
   });
 
-  it("\"update Monday to Wednesday too\" alone plans those days again with today's meals (a box added after they were planned)", async () => {
-    const k = await twoBoxes(() => ({ items: [{ kind: "replan", from_date: MON, to_date: WED, words: "update Monday to Wednesday too" }] }), { boxes: [] });
-    expect(k.boxesOn(MON)).toEqual([]);
-    commit(k.kit.db, k.kit.emitChange, (tx, ch) => upsertSlot(tx, { name: "Agastya's lunch box", kind: "custom", order: 31, usual_people: ["Agastya"], templates: [{ parts: [{ from: "Lunch" }] }] }, "app", ch));
-    const r = await k.op("feedback", { words: "update Monday to Wednesday too", who: "Shiva" });
-    for (const d of [MON, TUE, WED]) expect(k.boxesOn(d)).toEqual(["Agastya's lunch box"]);
-    expect(r.meals.length).toBeGreaterThanOrEqual(9);
-    expect(r.message).toContain("Monday");
-  });
-
   it("one of the two boxes taken away already (an earlier change) but still on the planned days: those days lose it", async () => {
-    const k = await twoBoxes(() => ({ items: [{ kind: "merge", meals: ["Agastya's lunch box", "kid's tiffin"], who: "Agastya", words: "just make one box for Agastya" }] }));
+    const k = await twoBoxes(() => ({ edits: [], remember: [], no_change: [], merge: [{ meals: ["Agastya's lunch box", "kid's tiffin"], who: "Agastya", words: "just make one box for Agastya" }] }));
     commit(k.kit.db, k.kit.emitChange, (tx, ch) => upsertSlot(tx, { name: "kid's tiffin", active: false }, "app", ch));
     const r = await k.op("feedback", { words: "just make one box for Agastya", who: "Shiva" });
     for (const d of [MON, TUE, WED]) expect(k.boxesOn(d)).toEqual(["Agastya's lunch box"]);
@@ -175,7 +151,7 @@ describe("feedback that changes the meals themselves (C1, C2)", () => {
   });
 
   it("a box they say to stop making is off the plan, and off the days planned", async () => {
-    const k = await twoBoxes(() => ({ items: [{ kind: "remove", slot: "kid's tiffin", words: "no need for the kid's tiffin" }] }));
+    const k = await twoBoxes(() => ({ edits: [], remember: [], no_change: [], remove: [{ slot: "kid's tiffin", words: "no need for the kid's tiffin" }] }));
     const r = await k.op("feedback", { words: "no need for the kid's tiffin", who: "Shiva" });
     expect(listSlots(k.kit.db).map((s) => s.name)).not.toContain("kid's tiffin");
     for (const d of [MON, TUE, WED]) expect(k.boxesOn(d)).toEqual(["Agastya's lunch box"]);
@@ -183,7 +159,7 @@ describe("feedback that changes the meals themselves (C1, C2)", () => {
   });
 
   it("\"Son's name is Agastya (not Agasti)\": the same boy renamed everywhere, never a second person", async () => {
-    const k = await twoBoxes(() => ({ items: [{ kind: "rename", person: "Agasti", name: "Agastya", words: "Son's name is Agastya (not Agasti)." }] }), { son: "Agasti", boxes: ["Agasti's lunch box"] });
+    const k = await twoBoxes(() => ({ edits: [], remember: [], no_change: [], rename: [{ person: "Agasti", name: "Agastya", words: "Son's name is Agastya (not Agasti)." }] }), { son: "Agasti", boxes: ["Agasti's lunch box"] });
     const r = await k.op("feedback", { words: "Son's name is Agastya (not Agasti).", who: "Shiva" });
     expect(k.rows("people").map((p) => p.name).sort()).toEqual(["Agastya", "Ankita", "Shiva"]);
     expect(listSlots(k.kit.db).map((s) => s.name)).toContain("Agastya's lunch box");
@@ -193,10 +169,10 @@ describe("feedback that changes the meals themselves (C1, C2)", () => {
   });
 
   it("a rename names the person as saved (the feedback read's person); one of no one is asked about", async () => {
-    const k = await twoBoxes(() => ({ items: [{ kind: "rename", person: "Agasti", name: "Agastya", words: "Son's name is Agastya" }] }), { son: "Agasti", boxes: [] });
+    const k = await twoBoxes(() => ({ edits: [], remember: [], no_change: [], rename: [{ person: "Agasti", name: "Agastya", words: "Son's name is Agastya" }] }), { son: "Agasti", boxes: [] });
     await k.op("feedback", { words: "Son's name is Agastya", who: "Shiva" });
     expect(k.rows("people").map((p) => p.name).sort()).toEqual(["Agastya", "Ankita", "Shiva"]);
-    const k2 = await twoBoxes(() => ({ items: [{ kind: "rename", name: "Meera", words: "her name is Meera" }] }), { boxes: [] });
+    const k2 = await twoBoxes(() => ({ edits: [], remember: [], no_change: [], rename: [{ person: "", name: "Meera", words: "her name is Meera" }] }), { boxes: [] });
     const r2 = await k2.op("feedback", { words: "her name is Meera", who: "Shiva" });
     expect(k2.rows("people").map((p) => p.name).sort()).toEqual(["Agastya", "Ankita", "Shiva"]);
     expect(r2.confirm).toEqual(["Whose name is Meera?"]);

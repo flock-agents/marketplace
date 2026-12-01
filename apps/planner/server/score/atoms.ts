@@ -36,8 +36,8 @@ export const atomCache = (db: object): AtomCache => { let c = caches.get(db); if
 const QUESTION: Record<AtomKind, string> = {
   needs: "How well does this plate keep this person's needs, as the family said them? 10: fully kept; 0: goes against them.",
   liked: "How much would this person like this plate, given what the family said they like and dislike? 10: a dish they like, nothing they dislike; 0: something they dislike.",
-  full_plate: "Is this a full meal for this household at this meal, against the plates they said they eat there? 10: full; 0: clearly missing a part they always have.",
-  repeat: "Does this plate repeat too soon, against the week's earlier meals given (the same dish, or the same dish on most days)? 10: fresh; 0: the same as just before or on most days.",
+  full_plate: "Is this a full meal for this person at this meal, judged only against the family's own words and the plates they said they eat there (a dish they say they sometimes eat alone is a full meal then; their other meals are given for information, never as a standard)? 10: full; 0: clearly missing a part they said they always have.",
+  repeat: "Does this plate repeat too soon, against the meals around it given (the days before, the same day's other meals, the planned days after) and how often the family said the dish comes (the same dish too close together, the same food at two meals of one day, or the same dish on most days)? 10: fresh; 0: the same as just before, at another meal that day, or on most days.",
   ingredient: "Is the main food of this plate repeated at the other meals given (that day and the day before)? 10: not repeated; 0: the same main food again.",
   usual: "Do the family's usual dishes come at a sensible frequency, against their own words of how often and the week's counts given? 10: as they said; 0: far from it (too often or missing).",
   work: "Is this plate a sensible amount of work for whoever cooks it in the time given (the cook's visit and the other meals made with it)? 10: easy to fit; 0: cannot be done.",
@@ -52,11 +52,13 @@ export const atomSystem = (kind: AtomKind): string => [
 ].join("\n");
 
 const plateOf = (dishes: { name: string; kind: string | null }[]) => dishes.map((d) => (d.kind ? `${d.name} (${d.kind.toLowerCase()})` : d.name));
+const uniq = <T>(xs: T[]) => [...new Set(xs)];
 const keyOf = (kind: AtomKind, input: Record<string, unknown>) => `${kind}:${JSON.stringify(input)}`;
 const item = (kind: AtomKind, input: Record<string, unknown>, at: string): AtomItem => ({ kind, key: keyOf(kind, input), at: `@${kind}:${at}:${JSON.stringify(input.plate ?? null)}`, input });
 
 /** What the meal's questions need beside the views: the family's words of each meal, and of how often their dishes come. */
 export type AtomContext = { wordsOf: (slot: string) => string[]; howOften: (dish: string) => string | null; plates: (slot: string) => string[];
+  /** The plates of the household's other meals, by meal: the context a full plate is judged in. */ otherPlates?: (slot: string) => Record<string, string[]>;
   /** Who cooks the meal and when, with the other meals of that visit, in words; null when nobody's time is known. */ visitOf: (v: MealView) => string | null };
 
 /** One meal's questions, from its view and the week's other views (the repeat questions read the week before it). */
@@ -68,15 +70,19 @@ export function atomItems(v: MealView, week: MealView[], c: AtomContext): { item
     const needs = [...e.goals.map((g) => g.replace(/_/g, " ")), ...e.shoulds.map((s) => s.quote)];
     if (needs.length) out.push({ item: item("needs", { meal, needs, plate }, `${here}|${e.name}`), who: e.name });
     if (e.likes.length || e.dislikes.length) out.push({ item: item("liked", { meal, likes: e.likes, dislikes: e.dislikes, plate }, `${here}|${e.name}`), who: e.name });
-    out.push({ item: item("full_plate", { meal, their_plates: c.plates(meal), plate }, `${here}|${e.name}`), who: e.name });
+    const others = c.otherPlates?.(meal) ?? {};
+    out.push({ item: item("full_plate", { meal, their_plates: c.plates(meal), ...(Object.keys(others).length ? { their_other_meals: others } : {}), plate }, `${here}|${e.name}`), who: e.name });
   }
   const shared = plateOf(v.dishes.filter((d) => !d.forPeople.length));
-  // The week's meals before this one (the views come in date and planning order): the 6 days back, and the day's earlier meals.
-  const at = week.indexOf(v), dayMs = 86_400_000;
+  // The meals around this one: the 6 days back, every other meal of its day, and the planned days after it (the range).
+  const dayMs = 86_400_000;
   const dishesOf = (x: MealView) => ({ date: x.date, meal: x.slot, dishes: x.dishes.filter((d) => !d.forPeople.length).map((d) => d.name) });
-  const earlier = week.filter((x, i) => x !== v && (x.date < v.date ? Date.parse(v.date) - Date.parse(x.date) <= 6 * dayMs : x.date === v.date && i < at)).map(dishesOf);
+  const earlier = week.filter((x) => x !== v && x.date < v.date && Date.parse(v.date) - Date.parse(x.date) <= 6 * dayMs).map(dishesOf);
+  const sameDay = week.filter((x) => x !== v && x.date === v.date).map(dishesOf);
+  const later = week.filter((x) => x.date > v.date && Date.parse(x.date) - Date.parse(v.date) <= 6 * dayMs).map(dishesOf);
+  const said = uniq(v.dishes.filter((d) => !d.forPeople.length).flatMap((d) => { const h = c.howOften(d.name); return h ? [`${d.name}: ${h}`] : []; }));
   const near = week.filter((x) => x !== v && (x.date === v.date || Date.parse(v.date) - Date.parse(x.date) === dayMs)).map(dishesOf);
-  out.push({ item: item("repeat", { meal, plate: shared, earlier }, here), who: null });
+  out.push({ item: item("repeat", { meal, plate: shared, earlier, same_day: sameDay, later, ...(said.length ? { how_often: said } : {}) }, here), who: null });
   out.push({ item: item("ingredient", { meal, plate: shared, other_meals: near }, here), who: null });
   const usual = v.dishes.map((d) => ({ dish: d.name, said: c.howOften(d.name), this_week: week.filter((x) => x.date <= v.date && x.dishes.some((y) => y.key === d.key)).length })).filter((x) => !!x.said);
   const words = c.wordsOf(meal);

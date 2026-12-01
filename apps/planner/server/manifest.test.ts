@@ -252,10 +252,11 @@ describe("the agent's interface", () => {
     expect(ask("otherDays", "household.help has cook").ask).toBe("On her days off, who cooks, and is any meal eaten out or ordered in?");
     expect(setup.filter((q) => q.id === "otherDays").at(-1)!.ask).toBe("Who cooks at home, and is any meal eaten out or ordered in, on which days?");
     expect(first("childSame").ask).toBe("For {{children}}: the family's food, or something else at some meals? And a box for school?");
+    // Owner, exp.5: what they generally eat first, the last few days as examples.
     for (const [id, meal] of [["familyBreakfast", "breakfast"], ["familyLunch", "lunch"]])
-      expect(first(id).ask).toBe(`What did the family have for ${meal} over the past week? Tell me the dishes.`);
-    // Spec 2026-11-29 "The flow" 4: dinner's one question carries ordering in and special days.
-    expect(first("familyDinner").ask).toBe("What did the family have for dinner over the past week? Tell me the dishes, and any day you order in or have something special.");
+      expect(first(id).ask).toBe(`What do you generally eat for ${meal}? Recall what you had in the last few days too.`);
+    // Dinner's one question carries ordering in and special days.
+    expect(first("familyDinner").ask).toBe("What do you generally eat for dinner, and any day you order in or have something special? Recall what you had in the last few days too.");
     // Round one's "who takes care of the cooking": never who orders the groceries (A1).
     expect(first("roles").ask).toBe("Who takes care of the cooking, deciding what's made each day?");
     for (const q of setup) expect(`${q.ask} ${q.reask ?? ""}`, q.id).not.toMatch(/orders the groceries|buys the groceries/);
@@ -329,11 +330,12 @@ describe("the agent's interface", () => {
     expect(first("cookTime").recall).toBeUndefined();
   });
 
-  it("no meal question calls a child he, she or their, and each asks about the past week or says nothing about it", () => {
+  it("no meal question calls a child he, she or their, and each asks what they generally eat, the last few days too", () => {
     for (const id of ["childSame", "childMeals"]) for (const q of setup.filter((x) => x.id === id))
       for (const k of ["ask", "recall", "reask", "fallback"] as const) expect(q[k] ?? "", `${id}.${k}`).not.toMatch(/\b(he|she|his|her|him|their|they|them)\b/i);
     for (const q of setup.filter((x) => /^family(Breakfast|Lunch|Dinner)$/.test(x.id))) {
-      expect(q.ask).toContain("over the past week");
+      expect(q.ask).toContain("generally eat");
+      expect(q.ask).toContain("last few days");
       for (const k of ["ask", "recall", "reask"] as const) expect(q[k] ?? "", `${q.id}.${k}`).not.toMatch(/something different/);
     }
   });

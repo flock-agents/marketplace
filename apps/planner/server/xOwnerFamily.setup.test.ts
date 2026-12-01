@@ -47,7 +47,8 @@ function fake(turn: () => number) {
   return async (req: ModelRequest): Promise<ModelResult> => {
     const p = req.purpose ?? "", user = (() => { try { return JSON.parse(req.user); } catch { return {}; } })();
     if (p === "update: read the new lines") return ok(READ[turn()]);
-    if (p.includes("plan feedback")) return ok({ items: [{ kind: "preference", words: FEEDBACK }] });
+    if (p.includes("plan feedback")) return ok({ edits: [], no_change: [{ words: "looks good!", reason: "" }],
+      remember: [{ words: "my parents are coming next Friday for 10 days so we'll need to drop all the eggs from that week onwards." }] });
     if (p.includes("contains")) return ok(Object.fromEntries((user.dishes ?? []).map((d: string) => [d, Object.fromEntries((user.tags ?? []).map((t: string) => [t, false]))])));
     return { ok: false, code: "unavailable", message: `no fake for ${p}` };
   };

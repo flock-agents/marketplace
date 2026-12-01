@@ -38,16 +38,6 @@ describe("the save point refuses a write that breaks a guarantee, saving nothing
     const put = [dinner(MON, [{ dish: "Chapati" }, { dish: "Toor dal" }]), dinner(TUE, [{ dish: "Chapati" }, { dish: "Toor dal" }])];
     expect(refusedBy(() => write({ scope: scopeOf("rule", put, "a rule"), put, said: new Set([keyOf(put[0])]) }))).toEqual([`${TUE}|dinner: changed, not in the reply`]);
   });
-  it("someone with one dish twice at one meal (the family's chapati and their own chapati)", async () => {
-    const { write } = await home();
-    const put = [dinner(MON, [{ dish: "Chapati" }, { dish: "Toor dal" }, { dish: "Chapati ", for_people: ["Leo"] }])];
-    expect(refusedBy(() => write({ scope: scopeOf("meal", put, "an edit"), put, said: new Set(put.map(keyOf)) }))[0]).toContain("Leo has one dish twice");
-    // Two breads are two plates; off the family's chapati, their own phulka is their one bread.
-    const two = [dinner(MON, [{ dish: "Chapati" }, { dish: "Toor dal" }, { dish: "Phulka", for_people: ["Leo"] }])];
-    expect(refusedBy(() => write({ scope: scopeOf("meal", two, "an edit"), put: two, said: new Set(two.map(keyOf)) }))[0]).toContain("Chapati and Phulka");
-    const ok = [dinner(MON, [{ dish: "Chapati", not_for: ["Leo"] }, { dish: "Toor dal" }, { dish: "Phulka", for_people: ["Leo"] }])];
-    expect(refusedBy(() => write({ scope: scopeOf("meal", ok, "an edit"), put: ok, said: new Set(ok.map(keyOf)) }))).toEqual([]);
-  });
   it("a dish on someone's plate against their hard food rule", async () => {
     const { k, write } = await home();
     commit(k.kit.db, k.kit.emitChange, (tx, ch) => {
@@ -58,23 +48,6 @@ describe("the save point refuses a write that breaks a guarantee, saving nothing
     expect(refusedBy(() => write({ scope: scopeOf("meal", put, "an edit"), put, said: new Set(put.map(keyOf)) })).join()).toContain("Leo");
     const off = [dinner(MON, [{ dish: "Chapati" }, { dish: "Toor dal" }, { dish: "Peanut chikki", not_for: ["Leo"] }])];
     expect(refusedBy(() => write({ scope: scopeOf("meal", off, "an edit"), put: off, said: new Set(off.map(keyOf)) }))).toEqual([]);
-  });
-  it("a dish type planned as a dish: the catalog's kind word, or a food the model judged a kind on that meal's plate (exp.3: \"Phulka, Aloo\")", async () => {
-    const { k, write } = await home();
-    // The model judged "aloo" a kind of sabzi: its row went onto the dinner's plate as the family's words for the sabzi.
-    commit(k.kit.db, k.kit.emitChange, (tx, ch) => upsertSlot(tx, { name: "Dinner", templates: [{ parts: [{ kind: "Roti" }, { kind: "Sabzi", words: "aloo or beans" }] }] }, "t", ch));
-    const put = [dinner(MON, [{ dish: "Chapati" }, { dish: "Aloo" }]), dinner(TUE, [{ dish: "Chapati" }, { dish: "Sabzi" }])];
-    expect(refusedBy(() => write({ scope: scopeOf("week", put, "a week"), put, said: new Set(put.map(keyOf)) }))).toEqual([
-      `${MON} Dinner: Aloo is a kind of dish, not a dish`, `${TUE} Dinner: Sabzi is a kind of dish, not a dish`]);
-    const real = [dinner(MON, [{ dish: "Chapati" }, { dish: "Jeera aloo" }])];
-    expect(refusedBy(() => write({ scope: scopeOf("week", real, "a week"), put: real, said: new Set(real.map(keyOf)) }))).toEqual([]);
-  });
-  it("a changed meal below its bar with neither a note nor a question", async () => {
-    const { write } = await home();
-    const put = [dinner(MON, [{ dish: "Chapati" }, { dish: "Toor dal" }])], k0 = keyOf(put[0]);
-    expect(refusedBy(() => write({ scope: scopeOf("week", put, "a week"), put, said: new Set([k0]), bars: { below: new Set([k0]), explained: new Set() } })))
-      .toEqual([`${k0}: below its bar, no note or question`]);
-    expect(refusedBy(() => write({ scope: scopeOf("week", put, "a week"), put, said: new Set([k0]), bars: { below: new Set([k0]), explained: new Set([k0]) } }))).toEqual([]);
   });
   it("a write that keeps a meal outside its scope exactly as it was passes (no change, nothing to say)", async () => {
     const { write } = await home();
@@ -101,5 +74,25 @@ describe("nothing writes the planned meals but the save point", () => {
     const fixtureUse = source.filter((p) => rel(p) !== "route/savePoint.ts" && /\bfixtureWrite\b/.test(readFileSync(p, "utf8"))).map(rel);
     expect(rawUse).toEqual([]);
     expect(fixtureUse).toEqual([]);
+  });
+});
+
+describe("the save point tidies and logs, never refuses, what is the model's judgement (owner, exp.5)", () => {
+  const plate = (k: Awaited<ReturnType<typeof home>>["k"], date: string) => listSlotDays(k.kit.db, { from: date, to: date })[0].dishes.map((x) => [x.dish, x.for_people]);
+  it("one dish twice on someone's plate, identical (the family's chapati and their own): one row kept, the family's", async () => {
+    const { k, write } = await home();
+    const put = [dinner(MON, [{ dish: "Chapati" }, { dish: "Toor dal" }, { dish: "Chapati ", for_people: ["Leo"] }])];
+    expect(refusedBy(() => write({ scope: scopeOf("meal", put, "an edit"), put, said: new Set(put.map(keyOf)) }))).toEqual([]);
+    expect(plate(k, MON)).toEqual([["Chapati", []], ["Toor dal", []]]);
+    // Two different breads are two dishes: kept as given, the score's to judge.
+    const two = [dinner(TUE, [{ dish: "Chapati" }, { dish: "Toor dal" }, { dish: "Phulka", for_people: ["Leo"] }])];
+    expect(refusedBy(() => write({ scope: scopeOf("meal", two, "an edit"), put: two, said: new Set(two.map(keyOf)) }))).toEqual([]);
+    expect(plate(k, TUE)).toEqual([["Chapati", []], ["Toor dal", []], ["Phulka", ["Leo"]]]);
+    expect(saveRefusals()).toEqual([]);
+  });
+  it("a dish type planned as a dish, or a meal below its bar with nothing said, is saved and logged", async () => {
+    const { write } = await home();
+    const put = [dinner(MON, [{ dish: "Chapati" }, { dish: "Sabzi" }])], k0 = keyOf(put[0]);
+    expect(refusedBy(() => write({ scope: scopeOf("week", put, "a week"), put, said: new Set([k0]), bars: { below: new Set([k0]), explained: new Set() } }))).toEqual([]);
   });
 });

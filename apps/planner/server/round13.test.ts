@@ -15,7 +15,7 @@ import type { MealScore } from "./score/types";
 import type { ModelRequest, ModelResult } from "./model";
 
 const ok = (json: unknown): ModelResult => ({ ok: true, json, model: "fake" });
-function model(feedback: () => unknown = () => ({ items: [] })) {
+function model(feedback: () => unknown = () => ({ edits: [], remember: [], no_change: [] })) {
   return async (req: ModelRequest): Promise<ModelResult> => {
     const user = (() => { try { return JSON.parse(req.user); } catch { return {}; } })();
     if (req.purpose === "update: plan feedback") return ok(feedback());

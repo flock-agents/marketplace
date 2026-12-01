@@ -48,18 +48,21 @@ describe("status from the planner's own questions", () => {
     expect(ids(s, "blocks_first_task")).not.toContain("differently");
   });
 
-  it("then who eats where (weekday lunch, the children's food and box), then breakfast and lunch as one question, then dinner", () => {
+  it("then who eats where (weekday lunch, the children's food and box), then every meal as one question, the general pattern first", () => {
     let s = setupStatus(snap({ answered: COOKING }), TODAY);
     expect(s.step).toEqual({ do: "ask", ids: WHERE });
     expect(s.missing.find((m) => m.id === "lunchWhere")!.ask).toBe("On weekdays Arjun is at the office and Tara is at school; you have lunch at home. Who carries lunch from home, and who eats out?");
     s = setupStatus(snap({ answered: [...COOKING, ...WHERE] }), TODAY);
-    expect(s.step).toEqual({ do: "ask", ids: DAYTIME, ask: "What did the family have for breakfast and lunch over the past week? Tell me the dishes." });
+    expect(s.step).toEqual({ do: "ask", ids: [...DAYTIME, ...DINNER], ask: "What do you generally eat for breakfast, lunch and dinner? Recall what you had in the last few days too." });
     // A child with a box of their own: what goes in it is part of the same question.
     s = setupStatus(snap({ answered: [...COOKING, ...WHERE], childOwn: ["Tara's lunch box"] }), TODAY);
-    expect(s.step).toEqual({ do: "ask", ids: [...DAYTIME, "childMeals"], ask: "What did the family have for breakfast and lunch over the past week, and what goes in each box? Tell me the dishes." });
+    expect(s.step).toEqual({ do: "ask", ids: [...DAYTIME, ...DINNER, "childMeals"], ask: "What do you generally eat for breakfast, lunch and dinner, and what goes in each box? Recall what you had in the last few days too." });
+    // A meal answered already: the others in one question.
+    s = setupStatus(snap({ answered: [...COOKING, ...WHERE, "familyBreakfast"] }), TODAY);
+    expect(s.step).toEqual({ do: "ask", ids: ["familyLunch", ...DINNER], ask: "What do you generally eat for lunch and dinner? Recall what you had in the last few days too." });
     s = setupStatus(snap({ answered: [...COOKING, ...WHERE, ...DAYTIME] }), TODAY);
     expect(s.step).toEqual({ do: "ask", ids: DINNER });
-    expect(s.gaps[0].ask).toBe("What did the family have for dinner over the past week? Tell me the dishes, and any day you order in or have something special.");
+    expect(s.gaps[0].ask).toBe("What do you generally eat for dinner, and any day you order in or have something special? Recall what you had in the last few days too.");
     expect(byTopic([{ id: "familyLunch" }, { id: "cook" }, { id: "familyDinner" }, { id: "pain" }, { id: "otherDays" }]).map((x) => x.id))
       .toEqual(["familyLunch", "familyDinner", "cook", "otherDays", "pain"]);
   });
@@ -69,7 +72,7 @@ describe("status from the planner's own questions", () => {
     const b = s.missing.find((m) => m.id === "familyBreakfast")!;
     expect(b.heard).toBe("idli, dosa or poha");
     expect(b.ask).toBe("You mentioned idli, dosa or poha for breakfast. Anything else?");
-    expect(s.step).toEqual({ do: "ask", ids: DAYTIME });
+    expect(s.step).toEqual({ do: "ask", ids: [...DAYTIME, ...DINNER] });
   });
 
   it("never asks the grocery apps before the first plan; a question with a default never blocks", () => {

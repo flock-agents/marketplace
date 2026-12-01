@@ -1,12 +1,13 @@
 // Live run x-owner-family /tmp/sfe2e-x-fz0VEB on 4.6.2-exp.2 (30 Nov, 15:07-15:21 UTC), replayed from its read log
 // (zReplayR17Owner.reads.fixture.json) with a fake model. Setup in six messages, Tuesday to Thursday planned; "lunch shouldn't
 // have roti with ghee and jam" (lunches), the dosa night answered (Wednesday dinner); Friday to Monday planned; "this lunch thing
-// is confusing" with the parents' stay (an update, then a feedback of the same words); Wednesday breakfast swapped. The feedback
-// items are as the run's plan_feedback rows show them. Every step is checked (zReplayR16.fixture.ts), then today's failures.
+// is confusing" with the parents' stay (an update, then a feedback of the same words); Wednesday breakfast swapped. Each
+// feedback's edit read answers as the family's words ask. Every step is checked (zReplayR16.fixture.ts), then today's failures.
 import { describe, expect, it } from "bun:test";
 import { withJudges } from "./judge.fixture";
 import { listStays } from "./profiles";
-import { linesOf, type LoggedRead } from "./replay.fixture";
+import type { PlanEditInput } from "./judge/planEdit";
+import { linesOf, type FeedbackAnswers, type LoggedRead } from "./replay.fixture";
 import { mealKey, perStep, registerChecks, runReplay, outsideNamed, type Replay } from "./zReplayR16.fixture";
 import { withOpen, asJudged, atMainMeals, dishForNobody, onlyDaysInRow, peopleRows, saysWords, tooManyDishes } from "./zReplayR17.fixture";
 import READS from "./zReplayR17Owner.reads.fixture.json";
@@ -18,16 +19,60 @@ const LUNCH_JAM = "hmm wait, lunch shouldn't have roti with ghee and jam - that'
 const DOSA_NIGHT = "nah dosa is not the whole thing, we usually have roti and sabzi with it too. or sometimes just dosa with a chutney and sambar type thing, but yeah usually roti sabzi as well. let me check the plan properly and get back to you - kritika might have other thoughts too";
 const CONFUSING = "wait this lunch thing is confusing - why is it saying \"roti with ghee and jam (not for yogesh, evani and kritika)\"? that doesn't make sense, we all eat lunch together at home. lunch is just roti and one sabzi, simple. no ghee and jam at lunch yaar, that's breakfast stuff. also saturday and monday dinner - dosa with sambar is fine but we need roti and sabzi too usually, not just dosa.";
 const WED_BREAKFAST = "yeah swap wednesday breakfast to something else, maybe just boiled eggs or scrambled eggs like usual";
-const prefs = (r: LoggedRead) => r.lines.filter((l) => !l.startsWith("Q:")).map((l) => ({ kind: "preference", words: l.replace(/^\d+\.\s*[^:]{1,40}:\s+/, "") }));
-const ROTI_SABZI = ["roti", "sabzi"];
-/** The feedback reads, as the run's plan_feedback rows show them (a "said" row with no meal: a preference; with a meal and its
- *  dishes but no dish: an add; Wednesday breakfast: a swap to scrambled eggs). */
-const FEEDBACK: Record<string, unknown[]> = {
-  [LUNCH_JAM]: prefs(reads[6]),
-  [DOSA_NIGHT]: [{ kind: "add", date: "2026-12-02", slot: "Dinner", add: ROTI_SABZI, words: "nah dosa is not the whole thing, we usually have roti and sabzi with it too." }, ...prefs(reads[8])],
-  [CONFUSING]: [...prefs(reads[11]), ...["2026-12-05", "2026-12-07"].map((date) => ({ kind: "add", date, slot: "Dinner", add: ROTI_SABZI,
-    words: "saturday and monday dinner - dosa with sambar is fine but we need roti and sabzi too usually, not just dosa." }))],
-  [WED_BREAKFAST]: [{ kind: "swap", date: "2026-12-02", slot: "Breakfast", to: ["Scrambled eggs"], words: WED_BREAKFAST }] };
+const linesSaid = (r: LoggedRead) => r.lines.filter((l) => !l.startsWith("Q:")).map((l) => ({ words: l.replace(/^\d+\.\s*[^:]{1,40}:\s+/, "") }));
+const JAM = /ghee and jam/i, CHUTNEY = /chutney/i;
+const slotOf = (id: string) => id.split("|")[1];
+const kindOf = (u: PlanEditInput, id: string, dish: string) => u.candidates[slotOf(id)]?.find((c) => c.dish === dish)?.kind ?? null;
+const isRoti = (u: PlanEditInput, id: string, dish: string) => !JAM.test(dish) && (kindOf(u, id, dish) === "Roti" || /roti|phulka|chapati/i.test(dish));
+const isSabzi = (u: PlanEditInput, id: string, dish: string) => kindOf(u, id, dish) === "Sabzi";
+/** A meal's first candidate of a kind, never the ghee and jam roti (a sabzi: one not on that day yet); none listed: the kind as
+ *  the family said it ("roti"). */
+const firstOf = (u: PlanEditInput, id: string, kind: string) => {
+  const day = kind === "Sabzi" ? u.meals.filter((m) => m.id.startsWith(id.split("|")[0])).flatMap((m) => m.dishes) : [];
+  return u.candidates[slotOf(id)].find((c) => c.kind === kind && !JAM.test(c.dish) && !day.includes(c.dish))?.dish ?? kind;
+};
+const dishesOf = (u: PlanEditInput, id: string) => u.meals.find((m) => m.id === id)?.dishes ?? [];
+const sameList = (a: string[], b: string[]) => a.length === b.length && a.every((x, i) => x === b[i]);
+/** An edit to `dishes` when the meal is planned and holds something else. */
+const editTo = (u: PlanEditInput, id: string, dishes: string[], why: string, words: string) =>
+  u.meals.some((m) => m.id === id) && !sameList(dishesOf(u, id), dishes) ? [{ meal: id, dishes, why, words }] : [];
+/** "Lunch is roti and one sabzi": the meal's roti (else one listed) and its first sabzi (else one listed), the jam off. */
+const rotiAndOneSabzi = (u: PlanEditInput, id: string) => {
+  const on = dishesOf(u, id);
+  return [on.find((x) => isRoti(u, id, x)) ?? firstOf(u, id, "Roti"), on.find((x) => isSabzi(u, id, x)) ?? firstOf(u, id, "Sabzi")];
+};
+/** "We need roti and sabzi too": the meal kept (no jam, no chutney beside the added roti and sabzi), a roti and a sabzi added when
+ *  it has none. */
+const withRotiSabzi = (u: PlanEditInput, id: string) => {
+  const keep = dishesOf(u, id).filter((x) => !JAM.test(x) && !CHUTNEY.test(x));
+  return [...keep, ...(keep.some((x) => isRoti(u, id, x)) ? [] : [firstOf(u, id, "Roti")]), ...(keep.some((x) => isSabzi(u, id, x)) ? [] : [firstOf(u, id, "Sabzi")])];
+};
+const LUNCH_WORDS = "lunch shouldn't have roti with ghee and jam - that's breakfast stuff. lunch is roti and one sabzi, that's it.";
+const WED_DINNER_WORDS = "and wednesday dinner is just dosa? we need roti and sabzi at night too usually.";
+const DOSA_WORDS = "nah dosa is not the whole thing, we usually have roti and sabzi with it too.";
+const SAT_MON_WORDS = "saturday and monday dinner - dosa with sambar is fine but we need roti and sabzi too usually, not just dosa.";
+const lunchEdits = (u: PlanEditInput, dates: string[], words: string) =>
+  dates.flatMap((d) => editTo(u, `${d}|Lunch`, rotiAndOneSabzi(u, `${d}|Lunch`), "Roti and one sabzi", words));
+/** The edit reads, as the family's words ask: each lunch roti and one sabzi (no ghee and jam), the dinners they name with a roti
+ *  and a sabzi beside the dosa, rajma off a dinner it is heavy at, Wednesday breakfast scrambled eggs; what holds from now on kept
+ *  (the read's lines). */
+const FEEDBACK: FeedbackAnswers = {
+  [LUNCH_JAM]: (u: PlanEditInput) => ({
+    edits: [...lunchEdits(u, ["2026-12-01", "2026-12-02", "2026-12-03"], LUNCH_WORDS),
+      ...editTo(u, "2026-12-02|Dinner", withRotiSabzi(u, "2026-12-02|Dinner"), "Roti and sabzi at night too", WED_DINNER_WORDS),
+      ...editTo(u, "2026-12-01|Dinner", dishesOf(u, "2026-12-01|Dinner").filter((x) => !/rajma/i.test(x)), "Rajma off, it was a lot with roti and bhindi",
+        "also rajma at dinner with roti and bhindi feels like a lot")],
+    remember: linesSaid(reads[6]).filter((x) => !x.words.startsWith("and wednesday dinner")), no_change: [] }),
+  [DOSA_NIGHT]: (u: PlanEditInput) => {
+    const edits = editTo(u, "2026-12-02|Dinner", withRotiSabzi(u, "2026-12-02|Dinner"), "Roti and sabzi with it", DOSA_WORDS);
+    return { edits, remember: linesSaid(reads[8]), no_change: edits.length ? [] : [{ words: DOSA_WORDS, reason: "Wednesday dinner has roti and sabzi already." }] };
+  },
+  [CONFUSING]: (u: PlanEditInput) => ({
+    edits: [...lunchEdits(u, ["2026-12-04", "2026-12-05", "2026-12-06", "2026-12-07"], "lunch is just roti and one sabzi, simple. no ghee and jam at lunch yaar"),
+      ...["2026-12-05", "2026-12-07"].flatMap((d) => editTo(u, `${d}|Dinner`, withRotiSabzi(u, `${d}|Dinner`), "Roti and sabzi with the dosa", SAT_MON_WORDS))],
+    remember: linesSaid(reads[11]), no_change: [] }),
+  [WED_BREAKFAST]: (u: PlanEditInput) => ({ edits: editTo(u, "2026-12-02|Breakfast", ["Scrambled eggs"], "Scrambled eggs, like usual", WED_BREAKFAST), remember: [],
+    no_change: dishesOf(u, "2026-12-02|Breakfast").join() === "Scrambled eggs" ? [{ words: WED_BREAKFAST, reason: "Wednesday breakfast is scrambled eggs already." }] : [] }) };
 /** The run's clock: IST (UTC 15:07 is 20:37). */
 const at = (h: number, m: number) => () => new Date(2026, 10, 30, h, m);
 const say = (r: LoggedRead, id: string) => linesOf(r, "Yogesh", id);
@@ -62,8 +107,8 @@ const uniq = (xs: string[]) => [...new Set(xs)];
 
 /** Today's checks still open (see the open item's words). */
 const open = withOpen(it, {
-  'every step: the saved plan re-scores as the loop scored it, nothing below its bar unsaid, every change said': "an add saved after a model-chosen plate (roti added to Wednesday's rice and dal) is saved without its loop record", 'no dish (by catalog id or its vegetable) at two home meals of a day the step changed': 'the same add puts roti at lunch and dinner of one day; feedback adds still go through code (D: whole-plate edit by the model)',
-  'no dinner has more than 4 dishes for the family': 'the family asked to add roti and sabzi to a dosa, chutney and sambar dinner; the feedback read gives an add, not their dosa, roti and sabzi plate (D)',
+  'no dish (by catalog id or its vegetable) at two home meals of a day the step changed': "the fake chooser keeps a dish off a day by its name only (Jeera aloo at lunch, Aloo methi at dinner); a live run decides",
+  'no dinner has more than 4 dishes for the family': "the run's update read of the same words sets Saturday and Monday dinner to five dishes before the feedback edit makes them four",
   'during the stay a high-protein breakfast is never toast alone 3 days in a row': "the chooser gets the protein need and the stay's rules; the fake chooser is no judge of protein: a live run decides"});
 describe("x-owner fz0VEB replayed (round 17 checks)", () => {
   registerChecks(open, expect, replay, { span: SPAN,

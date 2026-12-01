@@ -5,9 +5,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { clearRuleImpacts, configureRuleImpact, ruleImpact, ruleImpacts } from "./ruleImpact";
 import { boot } from "./testkit";
-import { commit, addRule, upsertSlot } from "./slotStore";
+import { commit, addRule } from "./slotStore";
 import { savePerson } from "./profiles";
-import { tidyRules, swapPlate } from "./update";
+import { tidyRules } from "./update";
 import { withinPlate } from "./fillWeek";
 import { gapsText } from "./messages";
 import { shapeFor } from "./score/plates";
@@ -44,16 +44,6 @@ describe("each stage records its overrides with before and after", () => {
     });
     expect(ruleImpacts("ruleScope.meaningOf")[0]).toMatchObject({ effect: "merged" });
     expect(ruleImpacts("ruleScope.saysNoFood")[0]).toMatchObject({ effect: "dropped" });
-  });
-  it("feedback: \"just do chapati with dal and a sabzi\" made one dal and a named sabzi, against the plain swap", async () => {
-    const k = await boot();
-    commit(k.kit.db, k.kit.emitChange, (tx, ch) => { upsertSlot(tx, { name: "Dinner", kind: "main", order: 50 }, "t", ch); });
-    const day = k.plan([{ date: "2026-12-04", slot: "Dinner", dishes: ["Capsicum rice", "Lauki chana dal", "Toor dal", "Cabbage sabzi", "Chapati"].map((name) => ({ name })) }])[0];
-    swapPlate(k.kit.db, day, "Capsicum rice", ["chapati", "one dal", "a sabji"], ["north_indian"], "just do chapati with dal and a sabji");
-    const e = ruleImpacts("update.swapPlate")[0];
-    expect(e).toMatchObject({ quote: "just do chapati with dal and a sabji", effect: "changed" });
-    expect(e.before).toContain("Dal");
-    expect(e.after).toEqual(["Chapati", "Lauki chana dal", "Cabbage sabzi"]);
   });
   it("plan: a plate cut to the meal's plates", () => {
     const placeOf = (n: string) => { const m = matchDish(n); return m ? { kind: m.kind, sub: m.sub, item: m.item } : null; };

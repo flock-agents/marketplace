@@ -5,7 +5,7 @@ import type { ModelCall, ModelRequest, ModelResult } from "./model";
 
 const ok = (json: unknown): ModelResult => ({ ok: true, json, model: "fake" });
 const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9 ]+/g, " ").replace(/\s+/g, " ").trim();
-type Cand = { dish: string; kind: string | null; yours: boolean; how_often?: string };
+type Cand = { dish: string; kind: string | null; yours: boolean; how_often?: string; at?: string };
 type Meal = { id: string; date: string; weekday: string; people: { name: string }[]; not_for: Record<string, string[]> };
 type Input = { meal: string; plates: string[]; candidates: Cand[]; meals: Meal[]; week_so_far: Record<string, Record<string, string[]>>; last_week: string[]; new_allowed: number };
 /** The request as the planner sends it: every meal of the range's days at once (judge/mealChoice.ts ChoiceInput). */
@@ -84,7 +84,10 @@ export function fakeChoose(u: Input): { meals: { id: string; dishes: string[]; w
       ?? usual[i % Math.max(1, usual.length)] ?? onDay[0] ?? plates[0];
     const dishes: string[] = [];
     for (const part of plate?.parts ?? []) {
-      const opts = forPart(part, u.candidates).filter(ok0).filter((c) => !dishes.includes(c.dish) && !today.includes(norm(c.dish)) && (c.yours || newLeft > 0));
+      // (A careful reader keeps to the meal's own dishes; one of theirs from another meal only when asked for.)
+      // (Nor a food the day has at another meal: "Bhindi" beside the day's "Bhindi sabzi".)
+      const head = (n: string) => norm(n).split(" ")[0];
+      const opts = forPart(part, u.candidates).filter((c) => !c.at).filter(ok0).filter((c) => !dishes.includes(c.dish) && !today.some((t) => t === norm(c.dish) || (head(c.dish).length > 3 && head(t) === head(c.dish))) && (c.yours || newLeft > 0));
       if (!opts.length) continue;
       const owed = (c: Cand) => perWeek(c) - (uses.get(c.dish) ?? 0);
       // (By the day and the dish alone after how often: a day asked again gets the same dish whatever else the request holds.)
@@ -96,18 +99,21 @@ export function fakeChoose(u: Input): { meals: { id: string; dishes: string[]; w
     }
     // Nothing of the plate allowed today (a stay's rule): the family's own dish had least this week that everyone may have.
     if (!dishes.length) { const alt = u.candidates.filter((c) => c.yours && ok0(c) && !today.includes(norm(c.dish)));
-      const pick = [...alt].sort((a, b) => (uses.get(a.dish) ?? 0) - (uses.get(b.dish) ?? 0) || hash(`${m.date}|${a.dish}`) - hash(`${m.date}|${b.dish}`))[0];
+      const pick = [...alt].filter((c) => !c.at).sort((a, b) => (uses.get(a.dish) ?? 0) - (uses.get(b.dish) ?? 0) || hash(`${m.date}|${a.dish}`) - hash(`${m.date}|${b.dish}`))[0];
       if (pick) { dishes.push(pick.dish); uses.set(pick.dish, (uses.get(pick.dish) ?? 0) + 1); } }
     return { id: m.id, dishes, why: "their plate, rotated" };
   });
   return { meals: out };
 }
 
-/** Plain atomic scores: a dish again from the day before scores low on repeats; everything else fair. */
-export function fakeAtoms(purpose: string, u: { items: { id: string; plate?: string[]; earlier?: { date: string; dishes: string[] }[] }[] }) {
+/** Plain atomic scores: a dish again from the meal before or another meal that day scores low on repeats; everything else fair. */
+export function fakeAtoms(purpose: string, u: { items: { id: string; plate?: string[]; earlier?: { date: string; dishes: string[] }[]; same_day?: { dishes: string[] }[] }[] }) {
   const kind = purpose.replace("meal plan: score ", "");
   return { items: u.items.map((x) => {
-    if (kind === "repeat") { const last = x.earlier?.at(-1)?.dishes ?? []; const again = (x.plate ?? []).some((p) => last.some((d) => p.startsWith(d)));
+    if (kind === "repeat") { const last = [...(x.same_day ?? []).flatMap((m) => m.dishes), ...(x.earlier?.at(-1)?.dishes ?? [])];
+      // The same dish, or the same food named first (test data: "Bhindi" beside "Bhindi sabzi").
+      const head = (n: string) => n.toLowerCase().split(/[ (]/)[0];
+      const again = (x.plate ?? []).some((p) => last.some((d) => p.startsWith(d) || (head(p).length > 3 && head(p) === head(d))));
       return { id: x.id, score: again ? 3 : 9, why: again ? "same as just before" : "fresh" }; }
     return { id: x.id, score: kind === "full_plate" ? 9 : 8, why: "fair" };
   }) };

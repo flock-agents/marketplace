@@ -1,5 +1,5 @@
 // Live run y-shiva-family 15a (30 Nov, planner 4.6.0-exp.1), replayed through the planner's operations with a fake model that
-// answers each update read as the run's read log shows (yShivaRun15.reads.fixture.json) and each feedback read with the items
+// answers each update read as the run's read log shows (yShivaRun15.reads.fixture.json) and each feedback edit read with the edits
 // the run's own changes show. What went wrong then: the child's double plate at Thursday lunch (roti and bhindi sabzi with his
 // chapati and jeera aloo), Appa's chapati taken away at Thursday dinner (moong dal alone: no full plate), Monday lunch saved as
 // only "Aloo gobi", bhindi at lunch and dinner the same day, Thursday lunch's 105 minutes of cooking in 60 passing at its bar,
@@ -8,10 +8,9 @@
 import { describe, expect, it } from "bun:test";
 import { boot } from "./testkit";
 import { loopsOf } from "./makePlan";
-import { doublePlates, linesOf, plateOf, replayModel, sameDayRepeats, stepProblems, type LoggedRead } from "./replay.fixture";
+import { doublePlates, linesOf, plateOf, replayModel, sameDayRepeats, stepProblems, type FeedbackAnswers, type LoggedRead } from "./replay.fixture";
 import { ruleImpacts } from "./ruleImpact";
 import { listSlotDays, type SlotDay } from "./slotStore";
-import { swapPlate } from "./update";
 import READS from "./yShivaRun15.reads.fixture.json";
 
 const reads = READS as LoggedRead[];
@@ -20,19 +19,44 @@ const HOUSEHOLD = { "household.people": [{ name: "Shiva", relation: "self", grou
   "household.speaker": "Shiva" };
 const FIRST = "ok so tuesday to thursday looks good mostly, but wednesday lunch - why is agastya getting rice when we're giving him roti and lauki? that doesn't make sense, he should just have the roti and sabzi like us, no need for extra rice. and thursday lunch, appa's fasting so that's fine, but just make sure the moong dal at night is really light, not too much salt. oh and actually, one thing - you've got bhindi twice in three days, tuesday and thursday dinner, maybe swap one of those? we usually do more variety. and the tiffins look good, nut-free and all that. oh wait, you didn't mention breakfast for monday and friday, or the weekend? what about those days?";
 const SECOND = "so thursday lunch looks fine, rajma and rice for me and ankita and agastya, that works. but actually wait, wednesday - you've got lunch but no sabji listed? just says mixed vegetable sambar and aloo gobi, but where's the rice? we always have rice with sambar and sabji at lunch. and also tuesday lunch, agastya's tiffin has both roti and chapati and jeera aloo? that's a lot, usually it's just one thing with sabzi, keep it simpler. oh and one more thing - monday lunch, bhindi again? we just had it thursday dinner, maybe do something else like aloo gobi or chole or something. otherwise the week looks decent, good variety mostly. and yeah the appa stuff looks right, less rice, light dinners, moong dal on thursday. just fix those couple things and we're good";
-/** The feedback reads, as the run's changes show them: each thing said its own item. */
-const FEEDBACK: Record<string, unknown[]> = {
-  [FIRST]: [
-    { kind: "swap", date: "2026-12-02", slot: "Lunch", dish: "Rice", words: "wednesday lunch - why is agastya getting rice when we're giving him roti and lauki? he should just have the roti and sabzi like us" },
-    { kind: "preference", words: "but just make sure the moong dal at night is really light, not too much salt." },
-    { kind: "swap", date: "2026-12-03", slot: "Dinner", dish: "Bhindi", words: "you've got bhindi twice in three days, tuesday and thursday dinner, maybe swap one of those?" },
-    { kind: "preference", words: "and the tiffins look good, nut-free and all that." },
-    { kind: "replan", from_date: "2026-11-30", to_date: "2026-12-06", words: "you didn't mention breakfast for monday and friday, or the weekend? what about those days?" }],
-  [SECOND]: [
-    { kind: "style", style: "person_fine", date: "2026-12-03", slot: "Lunch", words: "so thursday lunch looks fine, rajma and rice for me and ankita and agastya, that works" },
-    { kind: "add", date: "2026-12-02", slot: "Lunch", add: ["rice"], words: "wednesday - where's the rice? we always have rice with sambar and sabji at lunch" },
-    { kind: "preference", words: "usually it's just one thing with sabzi" },
-    { kind: "swap", date: "2026-11-30", slot: "Lunch", dish: "Bhindi sabzi", to: ["aloo gobi"], words: "monday lunch, bhindi again? we just had it thursday dinner, maybe do something else like aloo gobi or chole or something" }],
+/** A meal of the edit read's input, by its id. */
+const mealIn = (u: any, id: string): { dishes: string[]; own?: Record<string, string[]> } => u.meals.find((m: any) => m.id === id) ?? { dishes: [] };
+/** A candidate of a meal's slot of kind Sabzi, made of nothing `not` matches and of no first word another meal that day holds. */
+const freshSabzi = (u: any, id: string, not: RegExp) => {
+  const [date, slot] = id.split("|"), sameDay = u.meals.filter((m: any) => m.id.startsWith(`${date}|`)).flatMap((m: any) => m.dishes).join(" ").toLowerCase();
+  return (u.candidates[slot] ?? []).find((c: any) => c.kind === "Sabzi" && !not.test(c.dish) && !sameDay.includes(c.dish.toLowerCase().split(" ")[0]))?.dish ?? "Aloo gobi";
+};
+const isRice = (x: string) => /^(?:steamed |plain )?rice$|chawal/i.test(x);
+const WED_LUNCH = "2026-12-02|Lunch", THU_DINNER = "2026-12-03|Dinner";
+/** The edit read's answers, as the run's changes show them; a plate is built from the plan as the read sees it then. The
+ *  breakfasts asked about ("what about those days?") are the next days' plan, said back. */
+const FEEDBACK: FeedbackAnswers = {
+  [FIRST]: (u) => {
+    const wed = mealIn(u, WED_LUNCH), thu = mealIn(u, THU_DINNER), bhindi = thu.dishes.find((x) => /bhindi/i.test(x));
+    const agastya = wed.own?.Agastya ?? [];
+    return { edits: [
+      { meal: WED_LUNCH, dishes: wed.dishes.filter((x) => !isRice(x)), ...(agastya.some(isRice) ? { own: [{ who: "Agastya", dishes: agastya.filter((x) => !isRice(x)) }] } : {}),
+        why: "Agastya has the roti and sabzi like everyone", words: "wednesday lunch - why is agastya getting rice when we're giving him roti and lauki? he should just have the roti and sabzi like us" },
+      ...(bhindi ? [{ meal: THU_DINNER, dishes: thu.dishes.map((x) => (x === bhindi ? freshSabzi(u, THU_DINNER, /bhindi/i) : x)), why: "Something other than bhindi again",
+        words: "you've got bhindi twice in three days, tuesday and thursday dinner, maybe swap one of those?" }] : [])],
+    remember: [{ words: "but just make sure the moong dal at night is really light, not too much salt." }],
+    no_change: [{ words: "and the tiffins look good, nut-free and all that.", reason: "" },
+      { words: "you didn't mention breakfast for monday and friday, or the weekend? what about those days?", reason: "Friday to Monday come next, once these days work for you." }] };
+  },
+  [SECOND]: (u) => {
+    const wed = mealIn(u, WED_LUNCH);
+    const monday = u.meals.filter((m: any) => m.weekday === "Monday" && m.meal === "Lunch" && !m.made && m.dishes.some((x: string) => /bhindi/i.test(x))).at(-1);
+    // Rice for everyone: Agastya's own rice is then the family's (never his twice).
+    const agastya = wed.own?.Agastya ?? [];
+    return { edits: [
+      ...(wed.dishes.some(isRice) ? [] : [{ meal: WED_LUNCH, dishes: [...wed.dishes, "Rice"], ...(agastya.some(isRice) ? { own: [{ who: "Agastya", dishes: agastya.filter((x) => !isRice(x)) }] } : {}),
+        why: "Rice with the sambar and sabzi",
+        words: "wednesday - where's the rice? we always have rice with sambar and sabji at lunch" }]),
+      ...(monday ? [{ meal: monday.id, dishes: monday.dishes.map((x: string) => (/bhindi/i.test(x) ? "Aloo gobi" : x)), why: "Aloo gobi, bhindi was on Thursday",
+        words: "monday lunch, bhindi again? we just had it thursday dinner, maybe do something else like aloo gobi or chole or something" }] : [])],
+    remember: [{ words: "we always have rice with sambar and sabji at lunch" }, { words: "usually it's just one thing with sabzi" }],
+    no_change: [{ words: "so thursday lunch looks fine, rajma and rice for me and ankita and agastya, that works", reason: "" }] };
+  },
 };
 const at = (h: number, m: number) => () => new Date(2026, 10, 30, h, m);
 const say = (r: LoggedRead, id: string) => linesOf(r, "Shiva", id);
@@ -90,15 +114,8 @@ describe("Shiva's run 15a replayed: the plan the loop scored is the plan sent", 
     expect(his.some((n) => /chapati|phulka|roti|khichdi|upma/i.test(n))).toBe(true);
   });
 
-  it("a swap whose dish is gone from the plate (planned again since they saw it) changes the plate's dish of that kind, never the whole plate", async () => {
-    const { k, week } = await replay();
-    const lunch = week.find((d) => d.slot === "Lunch" && d.dishes.some((x) => /sabzi|methi|gobi|matar/i.test(x.dish)) && d.dishes.length > 2)!;
-    const plate = lunch.dishes.map((x) => x.dish);
-    const made = swapPlate(k.kit.db, lunch, "Bhindi sabzi", ["aloo gobi"], [], "monday lunch, bhindi again? maybe do something else like aloo gobi");
-    expect(made).toContain("Aloo gobi");
-    expect(made.length).toBe(plate.length);
-    expect(made.filter((x) => !plate.includes(x))).toEqual(plate.includes("Aloo gobi") ? [] : ["Aloo gobi"]);
-    // Monday's lunch, already eaten when they spoke (Monday afternoon), is no meal of the plan to change: never a one-dish lunch.
+  it("Monday's lunch, already eaten when they spoke (Monday afternoon), is never made a one-dish lunch", async () => {
+    const { week } = await replay();
     const mon = week.find((d) => d.date === "2026-11-30" && d.slot === "Lunch");
     if (mon) expect(mon.dishes.length).toBeGreaterThan(1);
   });
@@ -108,16 +125,18 @@ describe("Shiva's run 15a replayed: the plan the loop scored is the plan sent", 
     expect(sameDayRepeats(k.kit.db, week)).toEqual([]);
   });
 
-  it("Thursday lunch's cooking against Lakshmi's hour goes through the loop: lighter versions tried, kept only when better; then said or asked", async () => {
+  it("Thursday lunch's cooking against Lakshmi's hour is scored by every run that plans it: each loop logged in full, below its bar only when said or asked", async () => {
     const { k } = await replay();
-    const loops = loopsOf(k.kit.db).flatMap((r) => r.loops.filter((l) => l.date === "2026-12-03" && l.slot === "Lunch").map((l) => ({ ...l, run: r })));
-    expect(loops.length).toBeGreaterThan(0);
-    for (const l of loops) {
-      // Every loop of it: its score before, each change tried, kept or not, its score after.
-      expect(l.before.overall).toBeGreaterThanOrEqual(0);
-      for (const t of l.tries) expect(typeof t.kept).toBe("boolean");
-      const final = l.run.meals.find((m) => m.date === "2026-12-03" && m.slot === "Lunch");
-      if (final && final.ease < final.easeBar) expect(l.run.asked.includes("2026-12-03|lunch") || l.run.noted.includes("2026-12-03|lunch")).toBe(true);
+    const runs = loopsOf(k.kit.db).filter((r) => r.meals.some((m) => m.date === "2026-12-03" && m.slot === "Lunch"));
+    expect(runs.length).toBeGreaterThan(0);
+    for (const r of runs) {
+      // Every loop of it: its score before, each change tried, kept or not.
+      for (const l of r.loops.filter((x) => x.date === "2026-12-03" && x.slot === "Lunch")) {
+        expect(l.before.overall).toBeGreaterThanOrEqual(0);
+        for (const t of l.tries) expect(typeof t.kept).toBe("boolean");
+      }
+      const final = r.meals.find((m) => m.date === "2026-12-03" && m.slot === "Lunch")!;
+      if (final.ease < final.easeBar) expect(r.asked.includes("2026-12-03|lunch") || r.noted.includes("2026-12-03|lunch")).toBe(true);
     }
   });
 
@@ -138,10 +157,5 @@ describe("Shiva's run 15a replayed: the plan the loop scored is the plan sent", 
     // The turns' background reads plan nothing again (run 15a: 31 meals re-planned, unsaid, on each).
     for (const s of steps.filter((x) => x.name.startsWith("after turn") || x.name === "shops")) expect(s.problems, s.name).toEqual([]);
     expect(ruleImpacts("repair.loop").length).toBeGreaterThan(0);
-  });
-
-  it("\"what about Monday\" said on a Monday afternoon plans the next Monday (Dec 7), never the lunch already eaten", async () => {
-    const { meal } = await replay();
-    expect(meal("2026-12-07", "Breakfast")?.dishes.length ?? 0).toBeGreaterThan(0);
   });
 });

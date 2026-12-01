@@ -1,8 +1,7 @@
-// The household's score profile (score/profile.ts, profileStore.ts, feedback.ts; design 07): the checks every profile passes,
-// small steps within bounds, each change logged with the family's words, and the feedback read's changes applied.
+// The household's score profile (score/profile.ts, profileStore.ts; design 07): the checks every profile passes, small steps
+// within bounds, and each change logged with the family's words.
 import { describe, expect, it } from "bun:test";
 import { boot } from "../testkit";
-import type { ModelRequest, ModelResult } from "../model";
 import { CUTOFF_MAX, DEFAULT_PROFILE, profileErrors, stepProfile, WEIGHT_MAX, WEIGHT_MIN, type ProfileChange, type ScoreProfile } from "./profile";
 import { applyProfileChanges, getScoreProfile, scoreLog } from "./profileStore";
 
@@ -82,25 +81,5 @@ describe("the stored profile: defaults until changed, every change logged", () =
     const tables = Object.keys((await owner("GET", "/api/_data/_schema")).body.tables);
     expect(tables).not.toContain("score_profile");
     expect(tables).not.toContain("score_log");
-  });
-});
-
-describe("the feedback read's style items change the profile", () => {
-  it("'too much work' and 'make extra for tomorrow' are applied, logged and said back", async () => {
-    const said = "Monday's lunch was too much work for Lakshmi. Make extra rajma for tomorrow's lunch.";
-    const model = async (req: ModelRequest): Promise<ModelResult> => {
-      if (!(req.purpose ?? "").includes("plan feedback")) return { ok: true, model: "fake", json: {} };
-      return { ok: true, model: "fake", json: { items: [{ kind: "style", style: "too_much_work", slot: "Lunch", words: "Monday's lunch was too much work for Lakshmi" },
-        { kind: "style", style: "make_extra", slot: "Lunch", dish: "Rajma", words: "Make extra rajma for tomorrow's lunch" }, { kind: "style", style: "vibes", words: "x" }] } };
-    };
-    const k = await boot({ model });
-    await k.owner("POST", "/api/slots", { name: "Lunch", kind: "main" });
-    const r = await k.op("feedback", { words: said, who: "Ankita" });
-    expect(r.ok).toBe(true);
-    expect(r.changed).toEqual(expect.arrayContaining(["Noted: simpler meals when time is short", "Noted: extra rajma at lunch, counted for the next meal"]));
-    const p = getScoreProfile(k.kit.db);
-    expect(p.weights.ease).toBe(35);
-    expect(p.leftovers).toEqual([{ dish: "Rajma", slot: "Lunch" }]);
-    expect(scoreLog(k.kit.db).map((x) => [x.change, x.quote])).toEqual([["too_much_work", "Monday's lunch was too much work for Lakshmi"], ["make_extra", "Make extra rajma for tomorrow's lunch"]]);
   });
 });

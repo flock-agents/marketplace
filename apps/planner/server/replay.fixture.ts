@@ -1,5 +1,5 @@
 // A live run replayed (round 16): the family's own lines sent through the planner's operations, with a fake model that answers
-// each update read as the run's read log shows it did (data/read-log.jsonl) and each feedback read with the items given, and
+// each update read as the run's read log shows it did (data/read-log.jsonl) and each feedback edit read with the answer given, and
 // every other call plainly (nothing in a dish, a pinch of salt). After each step the plan's loop is checked against what was
 // saved and sent: re-scoring the saved plan gives the loop's final scores, no meal is below its bar unless it was asked about or
 // said, and every meal the step changed is in the step's message.
@@ -20,8 +20,10 @@ const textOf = (line: string) => line.replace(/^\d+\.\s*/, "").replace(/^[^:]{1,
 const family = (lines: string[]) => lines.filter((l) => !l.startsWith("Q:")).map(textOf).filter(Boolean);
 
 /** The fake model of a run: each update read answered by the first logged read (not used yet) one of whose lines is one of the
- *  new lines; a feedback read by `feedback[words]`. */
-export function replayModel(reads: LoggedRead[], feedback: Record<string, unknown[]>) {
+ *  new lines; a feedback edit read by `feedback[words]` (judge/planEdit.ts's answer; a function of the read's input when it needs
+ *  the plan as it is then); none given: nothing to change. */
+export type FeedbackAnswers = Record<string, Record<string, unknown> | ((user: any) => Record<string, unknown>)>;
+export function replayModel(reads: LoggedRead[], feedback: FeedbackAnswers) {
   const used = new Set<number>();
   const calls: { purpose: string; read?: number }[] = [];
   const model = async (req: ModelRequest): Promise<ModelResult> => {
@@ -35,7 +37,7 @@ export function replayModel(reads: LoggedRead[], feedback: Record<string, unknow
       return ok(reads[i].answer);
     }
     calls.push({ purpose: p });
-    if (p.includes("plan feedback")) return ok({ items: feedback[user.said] ?? [] });
+    if (p.includes("plan feedback")) { const a = feedback[user.said]; return ok(typeof a === "function" ? a(user) : a ?? { edits: [], remember: [], no_change: [] }); }
     if (p.includes("how dishes are made")) return ok(fakeBlocks(user));
     if (p.includes("how often habits come")) return ok(fakeHabits(user));
     if (p.includes("how often dishes come")) return ok(fakeDishFrequencies(user));

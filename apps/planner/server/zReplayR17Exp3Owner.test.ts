@@ -1,12 +1,13 @@
 // Live run x-owner-family /tmp/sfe2e-x-R6Xawx on 4.6.2-exp.3 (30 Nov, 16:40-16:51 UTC), replayed from its read log
-// (zReplayR17Exp3Owner.reads.fixture.json) with a fake model, up to the second feedback. The feedback items are as the run's
-// plan_feedback rows and planner.log show them: "wednesday dinner rice with bhindi is ok but we usually do dal and roti more" read
-// as a swap of the whole plate ("Steamed rice, Bhindi sabzi") said as the meal's way. Today's failure: "I can't find steamed rice
+// (zReplayR17Exp3Owner.reads.fixture.json) with a fake model, up to the second feedback. Each feedback's edit read answers as
+// the family's words ask: "wednesday dinner rice with bhindi is ok but we usually do dal and roti more" is that meal's whole new
+// plate, a dal and a roti. Today's failure: "I can't find steamed rice
 // with bhindi sabzi on Wednesday dinner. Which meal did you mean?" right after the plan showed exactly that. Wednesday's meals
 // are put as the run's plan showed them first (the fake chooser plans other dishes).
 import { describe, expect, it } from "bun:test";
 import { withJudges } from "./judge.fixture";
-import { linesOf, type LoggedRead } from "./replay.fixture";
+import type { PlanEditInput } from "./judge/planEdit";
+import { linesOf, type FeedbackAnswers, type LoggedRead } from "./replay.fixture";
 import { runReplay, type Replay, type ReplayStep } from "./zReplayR16.fixture";
 import { asJudged, asShown } from "./zReplayR17.fixture";
 import READS from "./zReplayR17Exp3Owner.reads.fixture.json";
@@ -16,17 +17,36 @@ const HOUSEHOLD = { "household.people": [{ name: "Yogesh", relation: "self", gro
   { name: "Evani", relation: "daughter", group: "child", age: 5 }], "household.speaker": "Yogesh" };
 const TURN1 = "looks good, aloo is fine for lunch. but wednesday lunch has rajma and aloo both - that's too much na, just one sabzi is enough. and wednesday dinner rice with bhindi is ok but we usually do dal and roti more. otherwise fine. oh and one thing - my parents are coming next friday for 10 days, so no egg dishes while they're here ok? they don't know we eat eggs";
 const TURN2 = "arrey i said wednesday dinner should be dal and roti, not rice and bhindi na. just change it to dal. and parents are coming next friday - that's 13th i think? their names are rajesh and meera but honestly you don't need their names for the meal plan, just remember no eggs while they're here ok";
-const pref = (words: string) => ({ kind: "preference", words });
-/** The feedback reads, as the run's rows show them. */
-const FEEDBACK: Record<string, unknown[]> = {
-  [TURN1]: [pref("looks good, aloo is fine for lunch."),
-    { kind: "style", style: "too_much_work", date: "2026-12-02", slot: "Lunch", words: "but wednesday lunch has rajma and aloo both - that's too much na, just one sabzi is enough." },
-    { kind: "swap", way: true, date: "2026-12-02", slot: "Dinner", dish: "Steamed rice, Bhindi sabzi", to: ["Dal", "Roti"], words: "and wednesday dinner rice with bhindi is ok but we usually do dal and roti more." },
-    pref("oh and one thing - my parents are coming next friday for 10 days, so no egg dishes while they're here ok? they don't know we eat eggs")],
-  [TURN2]: [{ kind: "swap", date: "2026-12-02", slot: "Dinner", dish: "Steamed rice", to: ["Dal"], words: "just change it to dal" },
-    { kind: "swap", date: "2026-12-02", slot: "Dinner", dish: "Bhindi sabzi", to: ["Roti"], words: "wednesday dinner should be dal and roti, not rice and bhindi na" },
-    pref("parents are coming next friday - that's 13th i think?"), pref("their names are rajesh and meera but honestly you don't need their names for the meal plan"),
-    pref("just remember no eggs while they're here ok")] };
+const WED = "2026-12-02";
+const mealOf = (u: PlanEditInput, id: string) => u.meals.find((m) => m.id === id);
+const ofKind = (u: PlanEditInput, id: string, kind: RegExp) => (u.candidates[id.split("|")[1]] ?? []).filter((c) => kind.test(`${c.kind}/${c.sub ?? ""}`)).map((c) => c.dish);
+const DAL = /^Dal\/Dal/, ROTI = /^Roti\//, RAJMA = /^Dal\/Rajma/;
+/** "Dal and roti": the meal's dal and roti where it has them, else a dal not on that day and the listed roti. */
+const dalAndRoti = (u: PlanEditInput, id: string) => {
+  const on = mealOf(u, id)?.dishes ?? [], day = u.meals.filter((m) => m.id.startsWith(id.split("|")[0])).flatMap((m) => m.dishes);
+  const dals = ofKind(u, id, DAL), rotis = ofKind(u, id, ROTI);
+  return [on.find((d) => dals.includes(d)) ?? dals.find((d) => !day.includes(d))!, on.find((d) => rotis.includes(d) || /roti|phulka|chapati/i.test(d)) ?? rotis[0]];
+};
+const ONE_SABZI = "but wednesday lunch has rajma and aloo both - that's too much na, just one sabzi is enough.";
+/** "Just one sabzi": the rajma off Wednesday lunch; a lunch with no rajma needs no change. */
+const oneSabzi = (u: PlanEditInput) => {
+  const id = `${WED}|Lunch`, on = mealOf(u, id)?.dishes ?? [], rajma = ofKind(u, id, RAJMA);
+  return on.some((d) => rajma.includes(d)) ? { edits: [{ meal: id, dishes: on.filter((d) => !rajma.includes(d)), why: "Just one sabzi", words: ONE_SABZI }], no_change: [] }
+    : { edits: [], no_change: [{ words: ONE_SABZI, reason: "Wednesday lunch has one sabzi." }] };
+};
+const wedDinner = (u: PlanEditInput, words: string) => ({ meal: `${WED}|Dinner`, dishes: dalAndRoti(u, `${WED}|Dinner`), why: "Dal and roti, as you usually do", words });
+/** The edit reads, as the family's words ask: Wednesday lunch one sabzi, Wednesday dinner (named with its plate) dal and roti;
+ *  the parents' visit, their names and no eggs while they're here kept; "aloo is fine for lunch" no change. */
+const FEEDBACK: FeedbackAnswers = {
+  [TURN1]: (u: PlanEditInput) => {
+    const lunch = oneSabzi(u);
+    return { edits: [...lunch.edits, wedDinner(u, "and wednesday dinner rice with bhindi is ok but we usually do dal and roti more.")],
+      remember: [{ words: "oh and one thing - my parents are coming next friday for 10 days, so no egg dishes while they're here ok? they don't know we eat eggs" }],
+      no_change: [{ words: "looks good, aloo is fine for lunch.", reason: "Aloo stays at lunch." }, ...lunch.no_change] };
+  },
+  [TURN2]: (u: PlanEditInput) => ({ edits: [wedDinner(u, "wednesday dinner should be dal and roti, not rice and bhindi na. just change it to dal.")],
+    remember: [{ words: "parents are coming next friday - that's 13th i think?" }, { words: "their names are rajesh and meera but honestly you don't need their names for the meal plan" },
+      { words: "just remember no eggs while they're here ok" }], no_change: [] }) };
 /** The run's clock: IST (UTC 16:40 is 22:10). */
 const at = (h: number, m: number) => () => new Date(2026, 10, 30, h, m);
 const say = (r: LoggedRead, id: string) => linesOf(r, "Yogesh", id);

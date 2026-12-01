@@ -250,8 +250,9 @@ export type MakePlanDeps = { db: Db; emit: Emit; model: ModelCall; weekStart: st
   /** The setup's plans: no how-to intro yet (it comes once the setup is done). */
   holdIntro?: boolean;
   /** A change the family made by hand to these slot-days (`only`): their dishes kept as set, the meal scored and repaired around
-   *  them, saved and said like any other (round 16: one pipeline for every write). */
-  settle?: boolean };
+   *  them, saved and said like any other (round 16: one pipeline for every write). "whole": each person's own dishes there are
+   *  as set too (an edit that saw them: none set means that person has the family's plate there). */
+  settle?: boolean | "whole" };
 
 /** The question when the planner knows none of the family's dishes for some meals (reason no_dishes). */
 export function noDishesAsk(slots: string[]): string {
@@ -586,7 +587,7 @@ async function planInScope(deps: MakePlanDeps & { log: (line: string) => void },
   const boxesOf = (p: string) => slots.filter((x) => x.kind === "custom" && x.usual_people.some((u) => same(u, p))).map((x) => x.name);
   const excepted = attendanceOf(exceptions, from, lastDay, boxesOf);
   if (exceptions.length) log(`exceptions: ${exceptions.map((e) => `${e.kind}${e.who?.length ? ` ${e.who.join(", ")}` : ""} ${e.from ?? e.days?.join(",") ?? ""}${e.meals?.length ? ` ${e.meals.join(",")}` : ""}`).join("; ")}`);
-  const days = buildDays({ weekStart, from, slots, people, rules, household, changes: [...read.changes, ...stayJoins, ...excepted], saved, only, to: lastDay, replanEdited: deps.keepEdited === false, settle: deps.settle,
+  const days = buildDays({ weekStart, from, slots, people, rules, household, changes: [...read.changes, ...stayJoins, ...excepted], saved, only, to: lastDay, replanEdited: deps.keepEdited === false, settle: !!deps.settle,
     skipAt: (date, slot) => skipOf(exceptions, date, slot), guestsAt: (date, slot) => guestsOf(exceptions, date, slot) });
   for (const d of days) { const not = deps.without?.get(slotDayKey(d.date, d.slot)); if (not?.length && !d.fixed) d.not = not; }
   // A planned day's own dishes, saved on the home meal for their person, are that own meal's day for the week's counts.
@@ -596,19 +597,23 @@ async function planInScope(deps: MakePlanDeps & { log: (line: string) => void },
       days.push({ date: m.date, slot: o.name, people: o.usual_people, guests: [], occasion: null, new_dishes_allowed: null, skip: null, edited: false, fixed: true, why: [], fasting: [], dishes: had.map((x) => x.dish), note: null });
   }
   const toPlan = days.filter((d) => !d.fixed && !d.skip);
+  /** A meal the family set by hand that this change settles (deps.settle): planned around their dishes below, so the run has a
+   *  meal to plan even when every other day is kept (a feedback edit of one meal with no own meal beside it). */
+  const settling = (d: PlanDay) => !!deps.settle && !!only && d.fixed && d.edited && !d.skip && only.has(slotDayKey(d.date, d.slot)) && d.date >= from;
+  const nothingToPlan = !days.some((d) => !d.fixed || settling(d));
   // A change's slot-day that no one eats now (a fast takes its one person off an add-on: X2) goes, never kept as planned.
   const nobody = changeMeals ? saved.filter((x) => only!.has(slotDayKey(x.date!, x.slot)) && !x.edited && x.status !== "confirmed" && !days.some((y) => y.date === x.date && same(y.slot, x.slot))) : [];
   if (nobody.length) log(`${nobody.map((x) => `${x.date} ${x.slot}`).join(", ")}: no one eats there now, it goes`);
   /** A change's meals no one eats now, gone: saved through the save point and said ("nothing planned"). */
   const goneMeals = nobody.map((x) => ({ date: x.date!, slot: x.slot }));
   const goneText = goneMeals.map((m) => ({ label: `${weekdayLong(m.date)} ${m.slot}`, skip: null, aside: null, off: null, note: null, dishes: [] }));
-  if (!days.some((d) => !d.fixed) && goneMeals.length && deps.scope) {
+  if (nothingToPlan && goneMeals.length && deps.scope) {
     commit(db, deps.emit, (tx, ch) => savePlan(tx, { scope: deps.scope!, drop: goneMeals, said: new Set(goneMeals.map(keyOf)) }, "app", ch));
     const change: ChangeText = { meals: goneText, unmet: [], new_dishes: [], question: null, link: weekLink(deps.basePath, weekStart) };
     return done({ ok: true, week_start: weekStart, message: changeMessage(change), change, send_to: sendTo(db, fresh ?? deps.household),
       instructions: `Send message to the family word for word, as one message, then end your turn. ${SEND_TO_LINE}` });
   }
-  if (!days.some((d) => !d.fixed)) return done({ ok: false, reason: "no_meals", say: only ? "There is no meal left to plan there."
+  if (nothingToPlan) return done({ ok: false, reason: "no_meals", say: only ? "There is no meal left to plan there."
     : deps.range ? "There are no meals left to plan on those days." : "There are no days left to plan in that week." });
 
   const order = slots.filter((s) => days.some((d) => same(d.slot, s.name) && !d.fixed)).map((s) => s.name);
@@ -708,115 +713,9 @@ async function planInScope(deps: MakePlanDeps & { log: (line: string) => void },
     const keep = new Set(placeHabit(h, cands, had).map((x) => x.d));
     for (const c of cands.filter((x) => !keep.has(x.d))) { ruleImpact({ stage: "plan", rule: "habits.placed", quote: `${c.date} ${c.d.slot}`, before: c.d.dishes, after: null, effect: "dropped" }); c.d.dishes = []; }
   }
-  // Each judged family dish brought up to its count (habits.ts DishFrequency), on the scope's days only: on days of its meals that lack it, spread over
-  // the week, in place of the plate's dish of its kind, else that meal's plate of theirs with its kind; never a day kept as
-  // set, never someone's own dish.
-  const placeAt = (slot: string, n: string) => filled.places.get(dishKey(n)) ?? placeOfDish(w, slot, n);
-  // A judged dish at its count, spread, never two days running (exp.3: a dish said twice a week came two days in a row): the days
-  // around the run count (the day before the range, the week's days kept or planned before).
-  const nearSaved = listSlotDays(db, { from: addDays(weekStart, -1), to: addDays(weekEnd, 1) });
-  const nextTo = (a: string, b: string) => Math.abs(Date.parse(a) - Date.parse(b)) === 86_400_000;
-  const inWeek = (xs: string[]) => uniq(xs).filter((x) => x >= weekStart && x <= weekEnd);
-  const wantOf = (f: DishFrequency) => Math.round(f.times_per_week / Math.max(1, f.meals.length));
-  /** The dates a judged dish is had at a meal outside what the run plans: saved days it does not plan, and the days it keeps. */
-  const keptDates = (key: string, meal: string): string[] => {
-    const planning = new Set(toPlan.filter((d) => !d.fixed).map((d) => slotDayKey(d.date, d.slot)));
-    const has = (xs: string[]) => xs.some((n) => dishKey(n) === key);
-    return uniq([...nearSaved.filter((x) => !!x.date && same(x.slot, meal) && !planning.has(slotDayKey(x.date, x.slot)) && has(x.dishes.map((y) => y.dish))).map((x) => x.date!),
-      ...days.filter((d) => d.fixed && same(d.slot, meal) && has(d.dishes)).map((d) => d.date)]);
-  };
-  /** The planned meals' judged dishes checked as a whole: one on two days running, or on more days of the week than its count,
-   *  is said (by meal id) for the model to fix; too few where the range ends the week: a day apart from the others asked to
-   *  have it. `chosen`: an answer's meals (the rest of the run's meals as planned now). */
-  const judgedChecks = (chosen: ReadonlyMap<string, string[]>): Map<string, string[]> => {
-    const out = new Map<string, string[]>();
-    const add = (id: string, why: string) => out.set(id, [...(out.get(id) ?? []), why]);
-    for (const [key, f] of dishFreq) {
-      const row = library.find((d) => d.key === key);
-      if (!row || f.times_per_week < 1) continue;
-      const said = howOften.get(key) ?? `about ${f.times_per_week} a week`;
-      for (const meal of f.meals) {
-        const want = wantOf(f), taken = keptDates(key, meal);
-        for (const d of toPlan) if (!d.fixed && same(d.slot, meal) && !chosen.has(`${d.date}|${d.slot}`) && d.dishes.some((n) => dishKey(n) === key)) taken.push(d.date);
-        const asked = [...chosen].filter(([id]) => same(id.slice(id.indexOf("|") + 1), meal)).map(([id, xs]) => ({ id, date: id.slice(0, id.indexOf("|")), has: xs.some((n) => dishKey(n) === key) }))
-          .sort((a, b) => a.date.localeCompare(b.date));
-        for (const a of asked.filter((x) => x.has)) {
-          const near = taken.find((x) => nextTo(x, a.date));
-          if (near) { add(a.id, `${row.name} two days running (${weekdayLong(near < a.date ? near : a.date)} and ${weekdayLong(near < a.date ? a.date : near)}); the family: ${said}`); continue; }
-          if (inWeek([...taken, a.date]).length > want) { add(a.id, `${row.name} on more days this week than the family's ${said}`); continue; }
-          taken.push(a.date);
-        }
-        if (lastDay < weekEnd) continue;
-        let short = want - inWeek(taken).length;
-        for (const a of asked.filter((x) => !x.has && !taken.some((t) => t === x.date || nextTo(t, x.date)))) {
-          if (short-- <= 0) break;
-          add(a.id, `${row.name} comes ${said} and is on ${inWeek(taken).length} day${inWeek(taken).length === 1 ? "" : "s"} this week: have it here`);
-          taken.push(a.date);
-        }
-      }
-    }
-    return out;
-  };
-  /** The last word on a judged dish, whoever chose the plates: on the later of two days running, or past its count, the
-   *  family's other dish of its kind at that meal (the one had least this week) takes its place, logged. */
-  const spreadJudged = (stage: string) => {
-    for (const [key, f] of dishFreq) {
-      const row = library.find((d) => d.key === key);
-      if (!row || f.times_per_week < 1) continue;
-      for (const meal of f.meals) {
-        const want = wantOf(f), taken = keptDates(key, meal), kd = placeAt(meal, row.name).kind;
-        const planned = toPlan.filter((d) => !d.fixed && !d.skip && same(d.slot, meal) && d.dishes.some((n) => dishKey(n) === key)).sort((a, b) => a.date.localeCompare(b.date));
-        for (const d of planned) {
-          if (!taken.some((x) => nextTo(x, d.date)) && inWeek([...taken, d.date]).length <= want) { taken.push(d.date); continue; }
-          const sameDay = new Set(days.filter((x) => x !== d && x.date === d.date).flatMap((x) => x.dishes.map(dishKey)));
-          const uses = (k: string) => days.filter((x) => same(x.slot, meal) && x.dishes.some((n) => dishKey(n) === k)).length;
-          const alt = kd ? library.filter((r) => same(r.slot, meal) && r.key !== key && !dishFreq.has(r.key) && plannable(r) && notAType(r) && same(placeAt(meal, r.name).kind ?? "", kd)
-            && !d.dishes.some((n) => dishKey(n) === r.key) && !sameDay.has(r.key)).sort((a, b) => uses(a.key) - uses(b.key))[0] : undefined;
-          if (!alt) { taken.push(d.date); ruleImpact({ stage: "plan", rule: "dishFrequency.spreadKept", quote: `${d.date} ${d.slot} (${stage})`, before: row.name, after: "no other dish of its kind", effect: "added" }); continue; }
-          const before = [...d.dishes];
-          d.dishes = d.dishes.map((n) => (dishKey(n) === key ? alt.name : n));
-          if (!placedAs.has(placedKey(d, alt.name))) placedAs.set(placedKey(d, alt.name), { new: false, not_for: [], note: null, for_people: [] });
-          ruleImpact({ stage: "plan", rule: "dishFrequency.spread", quote: `${d.date} ${d.slot} (${stage})`, before, after: d.dishes, effect: "changed" });
-        }
-      }
-    }
-  };
-  for (const [key, f] of dishFreq) {
-    const row = library.find((d) => d.key === key);
-    if (!row || f.times_per_week < 1) continue;
-    for (const meal of f.meals) {
-      const want = wantOf(f), kd = placeAt(meal, row.name).kind;
-      const has = (d: { dishes: string[] }) => d.dishes.some((n) => dishKey(n) === key);
-      const had = uniq([...keptDates(key, meal), ...toPlan.filter((d) => !d.fixed && same(d.slot, meal) && has(d)).map((d) => d.date)]);
-      // Only on the days its plate is had (a Saturday plate on Saturdays), never over another dish placed to its own count.
-      const plates = (slots.find((x) => same(x.name, meal))?.templates ?? []).filter((t) => t.parts.some((p) => "dish" in p && dishKey(String((p as { dish?: string }).dish ?? "")) === key));
-      const onDay = (d: PlanDay) => (!plates.length || plates.some((t) => !t.days?.length || t.days.includes(weekdayOf(d.date)))) && (!row.days?.length || row.days.includes(weekdayOf(d.date)));
-      const cands = toPlan.filter((d) => same(d.slot, meal) && !d.fixed && !d.skip && d.dishes.length && !has(d) && onDay(d));
-      const spread = (d: PlanDay, taken: string[]) => Math.min(...taken.map((x) => Math.abs(Date.parse(x) - Date.parse(d.date))), Number.MAX_SAFE_INTEGER);
-      for (let i = inWeek(had).length; i < want && cands.some((c) => !had.some((x) => nextTo(x, c.date))); i++) {
-        const open = cands.filter((c) => !had.some((x) => nextTo(x, c.date)));
-        const d = open.reduce((a, b) => (spread(b, had) > spread(a, had) ? b : a));
-        cands.splice(cands.indexOf(d), 1);
-        const same0 = kd ? d.dishes.find((n) => !forOf(d, n).length && same(placeAt(d.slot, n).kind ?? "", kd)) : undefined;
-        let plate: string[] | null = same0 ? d.dishes.map((n) => (n === same0 ? row.name : n)) : null;
-        if (!plate && kd) {
-          const t = (slots.find((x) => same(x.name, meal))?.templates ?? []).find((t0) => t0.parts.some((p) => "kind" in p && same(String((p as { kind?: string }).kind ?? ""), kd)));
-          const fill = t?.parts.map((p) => { const pk = "kind" in p ? String((p as { kind?: string }).kind ?? "") : "";
-            if (same(pk, kd)) return row.name;
-            return d.dishes.find((n) => !forOf(d, n).length && same(placeAt(d.slot, n).kind ?? "", pk)) ?? library.find((x) => same(x.slot, meal) && plannable(x) && same(x.kind ?? "", pk))?.name ?? null; });
-          if (fill && fill.every((x) => !!x)) plate = [...(fill as string[]), ...d.dishes.filter((n) => forOf(d, n).length)];
-        }
-        // Never in place of another dish placed to its own count.
-        if (!plate || d.dishes.some((n) => dishKey(n) !== key && dishFreq.has(dishKey(n)) && !plate!.some((x) => dishKey(x) === dishKey(n)))) continue;
-        ruleImpact({ stage: "plan", rule: "dishFrequency.placed", quote: `${d.date} ${d.slot}`, before: d.dishes, after: plate, effect: "changed" });
-        for (const n of plate) if (!placedAs.has(placedKey(d, n))) placedAs.set(placedKey(d, n), { new: false, not_for: [], note: null, for_people: [] });
-        d.dishes = uniq(plate);
-        had.push(d.date);
-      }
-      freqLog("placed", `${row.name} at ${meal}`, `wanted ${want}`, `${inWeek(had).length} this week`);
-    }
-  }
-  spreadJudged("filled");
+  // How often a judged dish comes, spaced over the days, is the model's to judge (owner, exp.5: "code based checks tend to clash
+  // with user feedback"): the judged frequencies go to the choice as context (howOften) and to the repeat question; code places
+  // only what the model chose, with no count per calendar week and no rule against two days running.
   // 3c. The model chooses the dishes of every meal of the range in one go (judge/mealChoice.ts; owner, exp.4: "plan the whole set
   // of days at once first"): from a short list code prepares for each meal (the family's dishes there, the dishes their plates
   // name or their words call, a few catalog dishes of their plates' kinds, the fill's), every one passing the hard rules, with the
@@ -849,7 +748,6 @@ async function planInScope(deps: MakePlanDeps & { log: (line: string) => void },
     // change does not touch them.
     ...(deps.scope ? { change: deps.scope.why, wasOf: (d: PlanDay) => saved.find((x) => x.date === d.date && same(x.slot, d.slot))?.dishes.filter((x) => !x.for_people.length).map((x) => x.dish) ?? null } : {}),
     lastWeek: (slot) => (histories.get(slot.toLowerCase()) ?? []).filter((h) => !!h.date && h.date < weekStart && h.date >= addDays(weekStart, -7)).flatMap((h) => h.dishes.map((x) => x.dish)),
-    weekChecks: (chosen) => judgedChecks(chosen),
     ask: (req) => model(req, INGREDIENTS_RESERVE_MS),
     placed: (d, chosen, why, cands) => {
       const before = d.dishes.filter((n) => !forOf(d, n).length);
@@ -875,12 +773,11 @@ async function planInScope(deps: MakePlanDeps & { log: (line: string) => void },
       log(`not planned: the model chose nothing for ${unchosen.join(" | ")}`);
       return done({ ok: false, reason: "model_unavailable", say: PLAN_LATER_SAY });
     }
-    spreadJudged("chosen");
   }
   // A meal the family set by hand that a change settles (deps.settle: a swap, a side added, a plate set for a day): its dishes
   // as they set them, pinned, and the meal scored and repaired around them like any other (round 16: one pipeline).
   const pinnedAt = new Map<string, string[]>();
-  if (deps.settle && only) for (const d of days.filter((x) => x.fixed && x.edited && !x.skip && only.has(slotDayKey(x.date, x.slot)) && x.date >= from)) {
+  for (const d of days.filter(settling)) {
     const row = saved.find((x) => x.date === d.date && same(x.slot, d.slot));
     if (!row?.dishes.length) continue;
     d.fixed = false; d.dishes = row.dishes.map((x) => x.dish); toPlan.push(d);
@@ -890,7 +787,7 @@ async function planInScope(deps: MakePlanDeps & { log: (line: string) => void },
     // Someone's own dish they set there too stays as set; anyone else's own dish of that meal is planned beside theirs (an
     // elder's own phulkas on a dinner they set by hand).
     for (const x of days) if (x.date === d.date && own.some((o) => same(o.name, x.slot) && same(ownHome(o), d.slot))
-      && row.dishes.some((y) => y.for_people.some((p) => x.people.some((q) => same(p, q))))) x.fixed = true;
+      && (deps.settle === "whole" || row.dishes.some((y) => y.for_people.some((p) => x.people.some((q) => same(p, q)))))) x.fixed = true;
   }
   /** The place (kind) of a dish at a meal. */
   const kindOf = (slot: string, name: string) => filled.places.get(dishKey(name)) ?? placeOfDish(w, slot, name);

@@ -1,5 +1,17 @@
 # Changelog
 
+## 4.6.2-exp.5
+
+- When you comment on the plan, I look at the whole week and change what needs changing myself: say a dish comes too often
+  and I move one of its days to something that fits.
+- Not every comment needs a change. If something stays, I tell you why in a line.
+- After a change I check the rest of the week, and fix anything the change made worse.
+- If I really can't tell what you mean, I ask you one short question.
+- The plan you're setting up counts as agreed once your changes are in.
+- When we set up, I ask what you generally eat for breakfast, lunch and dinner in one go. The last few days are just examples.
+- How often a dish comes and how it's spread over the days is judged for your family, not by a fixed weekly count.
+- A dish you take off someone's plate stays off that meal.
+
 ## 4.6.2-exp.4
 
 - While setting up, I plan the next days only after you have seen the first ones and said they work (or told me what to
