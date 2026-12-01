@@ -2,6 +2,7 @@
 
 ## 0.10.8
 
+- **A booking already made goes on the route during setup.** `row_booked` was not among the setup's tools, so marking the booked train on the Varkala route was refused while the trip was being set up (live), and the dashboard kept only the outline.
 - **A route that is refused says how to fix it.** A part of the route in the wrong shape answered only "I can't use start in the route" (live: Butler sent the Varkala route four times and gave up). It now says the shape that part takes, such as `start is {"place": "<city>", "date": "YYYY-MM-DD"}`.
 
 ## 0.10.7

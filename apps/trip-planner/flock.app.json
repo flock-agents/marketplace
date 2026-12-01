@@ -64,7 +64,7 @@
       "status": "status",
       "skill": "trip-setup",
       "read": "apply_setup",
-      "tools": ["status", "set_brief", "set_route", "set_trip_name", "add_booking", "setup_confirm", "setup_skip", "get_route", "row_dates", "find"]
+      "tools": ["status", "set_brief", "set_route", "set_trip_name", "add_booking", "row_booked", "setup_confirm", "setup_skip", "get_route", "row_dates", "find"]
     },
     "intents": [
       {
