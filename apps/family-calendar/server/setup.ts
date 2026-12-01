@@ -15,7 +15,7 @@ import { getMeta, setMeta, type Cal, type OpError } from "./calendar";
 
 export const CHANNELS = ["whatsapp", "app", "email"] as const;
 type Channel = (typeof CHANNELS)[number];
-export const ITEMS = ["updates", "school_app", "whatsapp", "email", "activities"] as const;
+export const ITEMS = ["updates", "school_app", "school_sign_in", "whatsapp", "email", "activities"] as const;
 type Item = (typeof ITEMS)[number];
 
 export const SCHOOL_UPDATES_FIELDS = ["channels", "app", "app_url", "words", "check_time", "whatsapp_for"];
@@ -128,7 +128,15 @@ export async function setupStatus(cal: Cal): Promise<{ done: boolean; focus: str
   } else if (needsHandOff(s)) {
     step = [`They get school updates on ${appOf(s)}. Hand it to the Flock Assistant now, which writes what reads it: delegate { agentId: "flock-helper", task } with this task, word for word:`,
       schoolAppBrief(s, kids),
-      "Then setup_answered { item: \"school_app\" } then call status and ask its next question in the same message; the sign-in link comes from the Flock Assistant's plan. They'd rather not now: setup_answered { item: \"school_app\", skipped: true }."];
+      "Then setup_answered { item: \"school_app\" }, and say nothing more this turn: the Flock Assistant's plan sends the sign-in link in this chat, and the setup waits for it. They'd rather not now: setup_answered { item: \"school_app\", skipped: true }."];
+  } else if (s.answered.school_app === "answered" && !s.answered.school_sign_in) {
+    // One sign-in finishes before the next (owner, live run 10: WhatsApp's connect moved their chat while the school's
+    // sign-in link was still out, so it never reached them).
+    const app = appOf(s) ?? "the school app";
+    step = [`Waiting for their sign-in to ${app}: the Flock Assistant's plan sends the link in this chat. Ask nothing and send nothing else new until it is done.`,
+      `If they ask for it, resend the sign-in link itself, never "tap the card above".`,
+      `Done when they say they signed in, the plan reports it, or Flock's line that the sign-in is done arrives here: setup_answered { item: "school_sign_in" }, then call status and ask its next question in the same message.`,
+      `They say later or no: setup_answered { item: "school_sign_in", skipped: true }, one plain line "You can sign in to ${app} later: <the link>", then call status and ask its next question in the same message.`];
   } else if (s.channels?.includes("whatsapp") && !s.answered.whatsapp) {
     step = [`Ask now, word for word: "${whatsappQuestion(s.whatsapp_for)}"`,
       "A yes: setup_answered { item: \"whatsapp\" }, then whatsapp_groups { action: \"connect\" }: their Personal Assistant sends them the link privately, and your turn ends with Flock's one line. No, or later: setup_answered { item: \"whatsapp\", skipped: true }, and say in one line that any time they can say \"connect WhatsApp\"; then call status and ask its next question in the same message."];
