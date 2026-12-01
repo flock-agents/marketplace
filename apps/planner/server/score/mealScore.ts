@@ -46,7 +46,8 @@ function weigh(factors: Partial<Record<FactorId, number>>, measure: (id: FactorI
   }
   return { value: combine(xs), reasons };
 }
-/** The gates that zero a meal: a hard food rule, a plate that is no meal, a dish type. The Ease bar only sends it to repair. */
+/** The gates that zero a meal: a hard food rule, a plate that is no meal, a dish type, each by the model's answer where it gave one
+ *  (gates.ts). The Ease bar only sends it to repair. */
 export const isHardGate = (g: { gate: string }): boolean => g.gate !== "ease_cutoff";
 // A factor the model answered (score/atoms.ts) is its answer; else its formula (the fallback).
 const mealMeasure = (m: MealView, p: ScoreProfile) => (id: FactorId): Measure => { const f = FACTORS[id]; return isPersonFactor(f) ? null : m.judged?.meal[id] ?? f.meal(m, p); };

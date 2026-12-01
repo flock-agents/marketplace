@@ -49,7 +49,8 @@ const CONTAINS_BUDGET_MS = 90_000;
 
 export type ChangeDeps = { db: Db; emit: Emit; model: ModelCall; basePath: string; now: () => Date; platform?: () => unknown;
   sqlite?: { query: (q: string) => { get: () => unknown } }; log?: (line: string) => void };
-type Target = { date: string; slot: string };
+/** A meal to plan again; `noted`: what code noticed that made it one (findings for the choice: the model keeps or changes it). */
+type Target = { date: string; slot: string; noted?: string[] };
 /** A meal a rule change may have changed: it fails a rule now (`fails`), a fast holds or held there (`fast`), or a dish of it
  *  was never read for the rule (`check`: read first, planned again only if it then fails). */
 export type Stale = Target & { why: "fails" | "fast" | "check" };
@@ -76,7 +77,7 @@ export async function replan(deps: ChangeDeps, targets: Target[], opts: { scope:
   // meal saved is planned with its week, never by a change.
   const dates = targets.map((t) => t.date).sort();
   const planned = new Set(dates.length ? listSlotDays(deps.db, { from: dates[0], to: dates[dates.length - 1] }).map((d) => d.date) : []);
-  const list = targets.filter((t, i) => planned.has(t.date) && targets.findIndex((x) => x.date === t.date && same(x.slot, t.slot)) === i);
+  const list = targets.filter((t, i) => planned.has(t.date) && targets.findIndex((x) => x.date === t.date && same(x.slot, t.slot)) === i).map(({ date, slot }) => ({ date, slot }));
   if (targets.some((t) => !planned.has(t.date))) ruleImpact({ stage: "update", rule: "changes.replanPlannedOnly", quote: "", before: uniq(targets.map((t) => t.date)), after: uniq(list.map((t) => t.date)), effect: "rescoped" });
   if (!list.length) return { replanned: [] };
   const today = todayStr(deps.now());
@@ -87,7 +88,8 @@ export async function replan(deps: ChangeDeps, targets: Target[], opts: { scope:
     const only = list.filter((t) => mondayOf(t.date) === week);
     const plateOf = (date: string, slot: string) => JSON.stringify(listSlotDays(deps.db, { from: date, to: date }).find((d) => same(d.slot, slot))?.dishes.map((x) => x.dish) ?? []);
     const was = new Map(only.map((t) => [`${weekdayLong(t.date)} ${t.slot}`.toLowerCase(), plateOf(t.date, t.slot)]));
-    const r: MakePlanResult = await makePlan({ db: deps.db, emit: deps.emit, model: deps.model, weekStart: week, today, basePath: deps.basePath,
+    const whys = new Map(only.map((t) => [slotDayKey(t.date, t.slot), uniq(targets.filter((x) => x.date === t.date && same(x.slot, t.slot)).flatMap((x) => x.noted ?? []))] as const).filter(([, w]) => w.length));
+    const r: MakePlanResult = await makePlan({ db: deps.db, emit: deps.emit, model: deps.model, weekStart: week, today, basePath: deps.basePath, ...(whys.size ? { why: whys } : {}),
       budgetMs: OP_BUDGET_MS, scope: scopeOf(opts.scope.kind, only, opts.scope.why), without: opts.without, settle: opts.settle, peers: deps.platform ? platformPeers(deps.platform()) : undefined, sqlite: deps.sqlite, log: deps.log });
     // No one eats there now (a fast took the meal's one person off): its slot-day went, nothing else to plan in that week.
     if (!r.ok && r.reason === "no_meals") { out.replanned.push(...only); continue; }

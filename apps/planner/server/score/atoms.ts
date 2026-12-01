@@ -4,12 +4,14 @@
 // kind its own section with its own instructions: jointCall.ts; split by days past QUESTIONS_PER_CALL), the fast tier, and kept
 // by its exact inputs: the same question is never asked twice in a process. Code checks each answer's shape and range and hands the factor it answers to the meal score (mealScore.ts), which combines the
 // factors with the household's weights; a question with no answer is measured by the old formula (logged as a fallback).
-// Two questions carry what code noticed (owner, exp.6: findings, judge/findings.ts): each eater's hard rules against their plate
-// (the critical gate's word: gates.ts), and the meal's other findings (a dish at another meal that day, one dish twice on a plate,
-// a dish no one is down to eat): whether they matter, the repair's word (repair.ts passes).
-import { FINDINGS_NOTE, findingTexts, forNobodyFinding, sameDayFinding, twiceFinding } from "../judge/findings";
+// Three questions carry what code noticed (owner, exp.6 and exp.8: findings, judge/findings.ts): each eater's hard rules against
+// their plate (the critical gate's word: gates.ts), each eater's plate against what code reads it lacks (the full plate gate's
+// word), and the meal's other findings (a dish at another meal that day, one dish twice on a plate, a dish no one is down to eat,
+// a dish that reads as a kind of dish): whether they matter, the repair's word (repair.ts passes) and the real dish gate's.
+import { FINDINGS_NOTE, findingTexts, forNobodyFinding, sameDayFinding, twiceFinding, typeFinding } from "../judge/findings";
+import { dishTypesOf } from "./gates";
 import type { FactorId } from "./factors";
-import type { MealView, Measure } from "./types";
+import type { EaterView, MealView, Measure } from "./types";
 import type { ModelRequest, ModelResult } from "../model";
 import { jointAsk, type Joint } from "../jointCall";
 
@@ -24,7 +26,7 @@ export const ATOM_FACTORS: Record<AtomKind, FactorId[]> = {
 };
 const PERSON_KINDS: AtomKind[] = ["needs", "liked", "full_plate", "rules"];
 /** The kinds whose items carry findings: their prompt says what findings are. */
-const WITH_FINDINGS: AtomKind[] = ["rules", "noticed"];
+const WITH_FINDINGS: AtomKind[] = ["rules", "full_plate", "noticed"];
 /** How many questions go in one request at most: a range's questions are one request, split by days past this. */
 export const QUESTIONS_PER_CALL = 120;
 /** The answer room a section gets per this many of its questions. */
@@ -80,6 +82,7 @@ const itemOf = (day: string) => (kind: AtomKind, input: Record<string, unknown>,
 /** What the meal's questions need beside the views: the family's words of each meal, and of how often their dishes come. */
 export type AtomContext = { wordsOf: (slot: string) => string[]; howOften: (dish: string) => string | null; plates: (slot: string) => string[];
   /** The plates of the household's other meals, by meal: the context a full plate is judged in. */ otherPlates?: (slot: string) => Record<string, string[]>;
+  /** What code reads an eater's plate as lacking to be a full meal (gates.ts plateLackOf): a finding; null: nothing. */ plateLack?: (v: MealView, e: EaterView) => string | null;
   /** Who cooks the meal and when, with the other meals of that visit, in words; null when nobody's time is known. */ visitOf: (v: MealView) => string | null };
 
 /** One meal's questions, from its view and the week's other views (the repeat questions read the week before it). */
@@ -92,7 +95,9 @@ export function atomItems(v: MealView, week: MealView[], c: AtomContext): { item
     if (needs.length) out.push({ item: item("needs", { meal, needs, plate }, `${here}|${e.name}`), who: e.name });
     if (e.likes.length || e.dislikes.length) out.push({ item: item("liked", { meal, likes: e.likes, dislikes: e.dislikes, plate }, `${here}|${e.name}`), who: e.name });
     const others = c.otherPlates?.(meal) ?? {};
-    out.push({ item: item("full_plate", { meal, their_plates: c.plates(meal), ...(Object.keys(others).length ? { their_other_meals: others } : {}), plate }, `${here}|${e.name}`), who: e.name });
+    const lack = c.plateLack?.(v, e);
+    out.push({ item: item("full_plate", { meal, their_plates: c.plates(meal), ...(Object.keys(others).length ? { their_other_meals: others } : {}), plate,
+      ...(lack ? { findings: [`${e.name}'s plate reads as lacking: ${lack}.`] } : {}) }, `${here}|${e.name}`), who: e.name });
     if (e.hardRules?.length) out.push({ item: item("rules", { meal, their_rules: e.hardRules, plate, findings: e.ruleFindings ?? [] }, `${here}|${e.name}`), who: e.name });
   }
   const shared = plateOf(v.dishes.filter((d) => !d.forPeople.length));
@@ -116,15 +121,17 @@ export function atomItems(v: MealView, week: MealView[], c: AtomContext): { item
   return out;
 }
 
-/** What code notices about a meal beside its rules (judge/findings.ts): a dish or main food at another meal that day, one dish
- *  twice on someone's plate, a dish no one at the meal is down to eat. Neutral sentences. */
+/** What code notices about a meal beside its rules and plates (judge/findings.ts): a dish or main food at another meal that day,
+ *  one dish twice on someone's plate, a dish no one at the meal is down to eat, a dish that reads as a kind of dish. Neutral
+ *  sentences. */
 export function noticedOf(v: MealView, week: MealView[]): string[] {
   const same = (x: MealView) => x !== v && x.date === v.date;
   const at = (d: MealView["dishes"][number]) => week.find((x) => same(x) && x.dishes.some((y) => y.key === d.key || (!!d.id && y.id === d.id)))?.slot ?? null;
   const repeats = new Set((v.dishRepeats ?? []).filter((r) => r.days === 0).map((r) => r.name));
   const fs = [...[...repeats].map((n) => { const d = v.dishes.find((x) => x.name === n); return sameDayFinding(n, d ? at(d) : null); }), ...(v.foodToday ?? []).map((f) => sameDayFinding(f, null)),
     ...v.eaters.flatMap((e) => e.plate.flatMap((a, i) => e.plate.slice(i + 1).filter((b) => !!a.id && a.id === b.id).map((b) => twiceFinding(e.name, a.name, b.name)))),
-    ...v.dishes.filter((d) => !d.forPeople.length && v.eaters.length > 0 && v.eaters.every((e) => d.notFor.includes(e.name))).map((d) => forNobodyFinding(d.name))];
+    ...v.dishes.filter((d) => !d.forPeople.length && v.eaters.length > 0 && v.eaters.every((e) => d.notFor.includes(e.name))).map((d) => forNobodyFinding(d.name)),
+    ...dishTypesOf(v).map(typeFinding)];
   return findingTexts(fs);
 }
 

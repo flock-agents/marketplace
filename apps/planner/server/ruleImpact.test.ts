@@ -5,9 +5,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { clearRuleImpacts, configureRuleImpact, ruleImpact, ruleImpacts } from "./ruleImpact";
 import { boot } from "./testkit";
-import { commit, addRule } from "./slotStore";
+import { commit, addRule, listRules } from "./slotStore";
 import { savePerson } from "./profiles";
-import { tidyRules } from "./update";
+import { applyTidy, ruleFindingsOf } from "./update";
 import { withinPlate } from "./fillWeek";
 import { gapsText } from "./messages";
 import { shapeFor } from "./score/plates";
@@ -33,17 +33,19 @@ describe("the helper", () => {
 });
 
 describe("each stage records its overrides with before and after", () => {
-  it("update: two rules of one meaning merged; an avoid of no food dropped", async () => {
+  it("update: the rules the read removed of those code noticed (two of one meaning, an avoid of no food)", async () => {
     const k = await boot();
     commit(k.kit.db, k.kit.emitChange, (tx, ch) => {
       savePerson(tx, { name: "Parents", label: "my parents", home: "visits" }, "t", ch);
       addRule(tx, { hard: true, what: "avoid", items: ["eggs"], when_present: ["Parents"], quote: "no eggs while my parents are here" }, "t", ch);
       addRule(tx, { hard: true, what: "avoid", items: ["eggs"], when_present: ["Parents"], quote: "so no eggs when they are here" }, "t", ch);
       addRule(tx, { hard: true, what: "avoid", who: "Parents", quote: "they are vegetarian" }, "t", ch);
-      tidyRules(tx, "t", ch);
     });
-    expect(ruleImpacts("ruleScope.meaningOf")[0]).toMatchObject({ effect: "merged" });
-    expect(ruleImpacts("ruleScope.saysNoFood")[0]).toMatchObject({ effect: "dropped" });
+    const found = ruleFindingsOf(k.kit.db);
+    expect(found).toHaveLength(2);
+    commit(k.kit.db, k.kit.emitChange, (tx, ch) => applyTidy(tx, found, found.map((f) => ({ id: f.id, remove: true, why: "not needed" })), "t", ch));
+    expect(ruleImpacts("update.tidy").map((x) => x.effect)).toEqual(["dropped", "dropped"]);
+    expect(listRules(k.kit.db).filter((r) => !r.source)).toHaveLength(1);
   });
   it("plan: a plate cut to the meal's plates", () => {
     const placeOf = (n: string) => { const m = matchDish(n); return m ? { kind: m.kind, sub: m.sub, item: m.item } : null; };

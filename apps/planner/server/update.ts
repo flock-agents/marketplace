@@ -259,39 +259,53 @@ export function coveredReaderRows(rules: Rule[]): Rule[] {
   });
 }
 
-/** The family's rules as one meaning each, by structure: an avoid of no food goes (a diet is the profile's), two of one meaning
- *  are one (the first kept). Returns how many were let go. */
-export function tidyRules(tx: Db, by: string, changes: Change[]): number {
-  let gone = 0;
-  for (const r of listRules(tx).filter((x) => !x.source)) {
-    if (saysNoFood(r)) { removeRule(tx, r.id, by, changes); gone++; ruleImpact({ stage: "update", rule: "ruleScope.saysNoFood", quote: r.quote, before: ruleSaid(r), after: null, effect: "dropped" }); }
+/** The diet rows a person's profile says in its own way (one fact, one home). */
+const DIET_ROWS = ["veg", "egg", "no_eggs"];
+/** What code notices about a saved rule, by its id: a finding for the read (owner, exp.8: code never deletes a rule on its own). */
+export type RuleFinding = { id: string; rule: string; finding: string };
+/** What code notices about the family's saved rules: an avoid of no food (a diet is the profile's), the same meaning as a rule
+ *  before it, a diet row of someone whose profile says a diet (only theirs: round 15 audit), a row a profile already holds
+ *  (coveredReaderRows). A person's own copy of a house rule is theirs (round 15 audit), never the same rule. */
+export function ruleFindingsOf(db: Db): RuleFinding[] {
+  const all = listRules(db), own = all.filter((x) => !x.source);
+  const found = new Map<string, string>();
+  const note = (r: Rule, finding: string) => { if (!found.has(r.id)) found.set(r.id, finding); };
+  const diets = new Map(listProfiles(db).filter((p) => p.diet).map((p) => [same(p.who, HOUSE) ? null : p.who.toLowerCase(), p.diet!]));
+  const seen = new Map<string, Rule>();
+  for (const r of own) {
+    if (saysNoFood(r)) note(r, "This avoid names no food.");
+    const k = meaningOf(r), first = seen.get(k);
+    if (first) note(r, `The same rule as ${first.id}.`); else seen.set(k, r);
+    const who = r.who ? r.who.toLowerCase() : null;
+    if (DIET_ROWS.includes(r.what) && diets.has(who)) note(r, `${r.who ?? "The house"}'s profile says the diet ${diets.get(who)}.`);
   }
-  // A person's own copy of a house rule stays theirs (round 15 audit: it was lost when the house rule changed); only the same
-  // rule twice is one.
-  const seen = new Set<string>();
-  for (const r of listRules(tx).filter((x) => !x.source)) {
-    const k = meaningOf(r);
-    if (seen.has(k)) { removeRule(tx, r.id, by, changes); gone++; ruleImpact({ stage: "update", rule: "ruleScope.meaningOf", quote: r.quote, before: ruleSaid(r), after: "one rule of that meaning", effect: "merged" }); } else seen.add(k);
+  for (const r of coveredReaderRows(all)) note(r, "A rule from a profile already keeps this.");
+  return own.filter((r) => found.has(r.id)).map((r) => ({ id: r.id, rule: ruleSaid(r), finding: found.get(r.id)! }));
+}
+/** The noticed rules the read said to remove (its `tidy`: remove true, by id); one it kept or left unanswered stays. Returns how
+ *  many went. */
+export function applyTidy(tx: Db, offered: RuleFinding[], answer: unknown, by: string, changes: Change[]): number {
+  const said = (Array.isArray(answer) ? answer : []).filter(isObject).filter((x) => x.remove === true);
+  let gone = 0;
+  for (const f of offered) {
+    const x = said.find((y) => str(y.id) === f.id);
+    if (!x || !removeRule(tx, f.id, by, changes)) continue;
+    gone++;
+    ruleImpact({ stage: "update", rule: "update.tidy", quote: f.rule, before: f.finding, after: str(x.why) || "removed", effect: "dropped" });
   }
   return gone;
 }
 
-/** The family's diet rows give way to the profiles (one fact, one home): a veg, egg or no_eggs row goes once a profile says a
- *  diet, so do the rows a profile already holds (coveredReaderRows), and every row written gets its said: a rule by its own
- *  quote, a dish by its name (`saidOf`: who said those words, and where). */
+/** Every row written gets its said: a rule by its own quote, a dish by its name (`saidOf`: who said those words, and where); the
+ *  derived rules follow the profiles. Returns the family's rows a profile already holds (coveredReaderRows): kept, never said
+ *  as saved again. */
 function tidyReaderRows(tx: Db, by: string, changes: Change[], saidOf: (quote: string) => Said): Rule[] {
-  const drop = (r: Rule) => { tx.delete(rules_t).where(eq(rules_t.id, r.id)).run(); changes.push(["rules", r.id, "delete", by]); };
-  // Only the rows of whoever's profile says a diet (round 15 audit: every person's went when any profile had one).
-  const dieted = listProfiles(tx).filter((p) => p.diet).map((p) => (same(p.who, HOUSE) ? null : p.who.toLowerCase()));
-  for (const r of listRules(tx).filter((x) => !x.source && ["veg", "egg", "no_eggs"].includes(x.what) && dieted.includes(x.who ? x.who.toLowerCase() : null))) drop(r);
   for (const r of tx.select().from(rules_t).where(and(isNull(rules_t.said), isNull(rules_t.source))).all())
     tx.update(rules_t).set({ said: JSON.stringify(saidOf(r.quote)) }).where(eq(rules_t.id, r.id)).run();
   for (const d of tx.select().from(library_t).where(isNull(library_t.provenance)).all())
     tx.update(library_t).set({ provenance: JSON.stringify(saidOf(d.name)) }).where(eq(library_t.id, d.id)).run();
   rederive(tx, by, changes);
-  const covered = coveredReaderRows(listRules(tx));
-  for (const r of covered) drop(r);
-  return covered;
+  return coveredReaderRows(listRules(tx));
 }
 
 // ── The update ──
@@ -377,8 +391,12 @@ function wrongNow(db: Db, today: string): Map<string, Judged> {
       ...Object.entries(m.scores.person).filter(([, v]) => v < Math.min(min, FLEX_MIN)).map(([p]) => `low:${p.toLowerCase()}`), ...(noticedMatters(m) ? ["noticed"] : [])] }]));
   } catch { return new Map(); }
 }
-/** Is a meal made wrong by what the family just said: a hard gate it now fails, its cooking or someone now below their bar. */
-const worseNow = (after: Judged | undefined, prior: Judged | undefined): boolean => !!after && after.wrong.some((x) => !(prior?.wrong ?? []).includes(x));
+/** What is newly wrong with a meal after what the family just said: a hard gate it now fails, its cooking or someone now below
+ *  their bar, what code noticed now mattering. Empty: not made wrong. */
+const newWrong = (after: Judged | undefined, prior: Judged | undefined): string[] => (after?.wrong ?? []).filter((x) => !(prior?.wrong ?? []).includes(x));
+const worseNow = (after: Judged | undefined, prior: Judged | undefined): boolean => newWrong(after, prior).length > 0;
+/** One of those in plain words, for the model. */
+const wrongSaid = (x: string): string => (x.startsWith("low:") ? `${x.slice(4)}'s plate scores low` : x.replace(/_/g, " "));
 const before = (db: Db, today: string): Before => ({ stays: new Set(listStays(db).map((s) => s.id!)),
   plates: new Map(listSlots(db).map((s) => [s.name.toLowerCase(), (s.templates ?? []).map((t) => JSON.stringify(t))])), rules: new Set(listRules(db).map(ruleHeld)),
   stale: new Set(staleSlotDays(db, today).map((x) => `${x.date}|${x.slot.toLowerCase()}`)), wrong: wrongNow(db, today) });
@@ -440,16 +458,21 @@ async function replanChanged(deps: UpdateDeps, today: string, was: Before, named
   // not re-plan half the week): a hard gate it now fails, someone or its cooking now below their bar; a meal not planned yet is
   // planned.
   // A meal a rule now fails (newly: a cap, an avoid, a fast) is what the words were about too.
-  const failsNow = staleSlotDays(db, today).filter((x) => x.why !== "check" && !was.stale.has(`${x.date}|${x.slot.toLowerCase()}`)).map(({ date, slot }) => ({ date, slot }));
-  const about = [...failsNow, ...[...stayMeals, ...slotMeals].map((d) => ({ date: d.date!, slot: d.slot }))];
+  // Each meal goes to the re-plan with why code picked it (owner, exp.8: findings for the choice, which keeps its earlier plate
+  // or changes it); a meal code did not pick stays as it is.
+  const failsNow = staleSlotDays(db, today).filter((x) => x.why !== "check" && !was.stale.has(`${x.date}|${x.slot.toLowerCase()}`))
+    .map(({ date, slot }) => ({ date, slot, noted: ["a rule just said reads as not kept here"] }));
+  const about = [...failsNow, ...stayMeals.map((d) => ({ date: d.date!, slot: d.slot, noted: ["a new stay changes who is at this meal"] })),
+    ...slotMeals.map((d) => ({ date: d.date!, slot: d.slot, noted: ["the family changed how they have this meal, and its plate reads as none of their ways now"] }))];
   const touched = ruleMeals.map((d) => ({ date: d.date!, slot: d.slot }))
     .filter((t, i, all) => all.findIndex((x) => x.date === t.date && same(x.slot, t.slot)) === i && !about.some((x) => x.date === t.date && same(x.slot, t.slot)));
   const now = wrongNow(db, today);
-  const madeWrong = (t: { date: string; slot: string }) => { const k = `${t.date}|${t.slot.toLowerCase()}`; return worseNow(now.get(k), was.wrong.get(k)); };
+  const newlyWrong = (t: { date: string; slot: string }) => { const k = `${t.date}|${t.slot.toLowerCase()}`; return newWrong(now.get(k), was.wrong.get(k)); };
+  const madeWrong = (t: { date: string; slot: string }) => newlyWrong(t).length > 0;
   const kept = touched.filter((t) => !madeWrong(t));
   for (const t of kept) ruleImpact({ stage: "update", rule: "update.keptAsSent", quote: `${t.date} ${t.slot}`, before: "planned again", after: "kept as sent: still passes", effect: "dropped" });
   if (about.length || touched.length) ruleImpact({ stage: "update", rule: "update.replanWhy", quote: "", before: { fails: failsNow.map((t) => `${t.date} ${t.slot}`), stays: stayMeals.length, plates: slotMeals.map((d) => `${d.date} ${d.slot}`), rules: touched.filter(madeWrong).map((t) => `${t.date} ${t.slot}`) }, after: null, effect: "added" });
-  const meals = [...about, ...touched.filter(madeWrong), ...newMeals].filter((t, i, all) => all.findIndex((x) => x.date === t.date && same(x.slot, t.slot)) === i);
+  const meals = [...about, ...touched.filter(madeWrong).map((t) => ({ ...t, noted: [`what they said reads as making it worse here (${newlyWrong(t).map(wrongSaid).join(", ")})`] })), ...newMeals];
   return meals.length ? replan(deps.change, meals, { scope: { kind: "rule", why: "what the family's words made wrong" }, onlyChanged: true, settle: true }) : null;
 }
 /** A re-plan's part of the answer: the meals planned again, the message and what it is made of, who it goes to, and why not. */
@@ -540,11 +563,13 @@ async function updateOnce(deps: UpdateDeps, b: Record<string, unknown>, by: stri
   // again: a change it leaves out is not made.
   let held = [...(st.held ?? [])];
   const family = fresh.filter((l) => !l.q);
+  // What code notices about the saved rules goes to the read, which keeps or removes each (owner, exp.8).
+  const ruleFindings = ruleFindingsOf(db);
   const newLines = (() => { let n = 0; return fresh.map((l) => (l.q ? `Q: ${l.text}` : `${n++}. ${l.who ? `${l.who}: ` : ""}${l.text}`)); })();
   const r = await readJson(deps.model, { tier: "best", task, purpose: "update: read the new lines", system: readSystem(), schema: READ_SCHEMA,
     user: JSON.stringify({ today, weekday: weekdayLong(today), after_setup: after, household: household ?? {}, saved: savedState(db),
       open: status0.missing.map((m) => ({ id: m.id, ask: m.ask ?? m.what })), waiting: after ? held.map((x) => ({ id: x.id, ask: x.ask, lines: x.lines })) : [],
-      recent: recentOf(st.chat ?? []), new: newLines, ...(pending ? { plan_sent: planSent(db, pending) } : {}),
+      recent: recentOf(st.chat ?? []), new: newLines, ...(ruleFindings.length ? { rule_findings: ruleFindings } : {}), ...(pending ? { plan_sent: planSent(db, pending) } : {}),
       ...(after ? { planned: listSlotDays(db, { from: today, to: addDays(today, 13) }).filter((d) => d.dishes.length || d.skip).map((d) => ({ date: d.date, day: weekdayLong(d.date!), meal: d.slot,
         ...(d.skip ? { skip: d.skip } : mealForRead(d)) })) } : {}) }) }, deps.readMs ?? READ_MS);
   if (!r.ok) return notRead(`read: ${r.code}`);
@@ -611,14 +636,14 @@ async function updateOnce(deps: UpdateDeps, b: Record<string, unknown>, by: stri
   }
   // A name asked about and answered is one person: merged into one known (a spelling, a placeholder of their relation), else
   // saved once, with the relation and spelling the answer gives (owner, 30 Nov).
-  commit(db, deps.emit, (tx, ch) => { tidyRules(tx, by, ch); });
+  commit(db, deps.emit, (tx, ch) => { applyTidy(tx, ruleFindings, j.tidy, by, ch); });
   const known = listPeopleBrief(db).map((p) => p.name);
   // How the plan should feel (design 07): the household's score profile, each change a checked step logged with their words.
   const styleLines = applyProfileChanges(db, deps.emit, readPlanStyle(j.plan_style, listSlots(db), known), by).map(styleSaid);
   const answered = closeAnswered(db, deps.emit, j, status0.missing, household, by);
   const confirm = confirmOut(db, { during, held, dropped: (st.held ?? []).filter((x) => !held.includes(x)).map((x) => x.ask), made: [...saving.confirm],
     asks: [...saving.home.asks, ...storeAsks(db)] });
-  // A reader row a profile says already left (tidyReaderRows): its line is never said as saved.
+  // A reader row a profile already holds (tidyReaderRows): its line is never said as saved.
   const gone = saving.covered.map((x) => `${x.who ?? "Everyone"}: ${x.quote}`);
   const lines = (xs: string[]) => uniq(xs).filter((l) => !gone.includes(l));
   let answer: UpdateAnswer = { ok: true, saved: after ? [] : lines([...saving.saved, ...saving.home.saved, ...styleLines]), gaps: [], confirm,
@@ -669,7 +694,7 @@ async function updateOnce(deps: UpdateDeps, b: Record<string, unknown>, by: stri
   if (off.length) {
     patchUpdateState(db, h.id, (now) => ({ ...now, settled: [...(now.settled ?? []), ...off.map((g) => `${g.date}|${g.slot.toLowerCase()}`)].slice(-200) }), by);
     for (const g of off) ruleImpact({ stage: "update", rule: "invariant.replan", quote: `${g.date} ${g.slot}`, before: g.why, after: "planned again", effect: "changed" });
-    const r = await replan(deps.change, off.map(({ date, slot }) => ({ date, slot })), { scope: { kind: "correction", why: "a planned day off what is expected of it" }, onlyChanged: true });
+    const r = await replan(deps.change, off.map(({ date, slot, why }) => ({ date, slot, noted: [why] })), { scope: { kind: "correction", why: "a planned day off what is expected of it" }, onlyChanged: true });
     // Said with the rest, never dropped (round 16: a change the family never heard of).
     const joined = r.change ? joinChanges([...(answer.change ? [answer.change] : []), r.change]) : null;
     if (joined) answer = { ...answer, change: joined, message: changeMessage(joined) };

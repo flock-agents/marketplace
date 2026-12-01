@@ -7,6 +7,8 @@ import { pickBest } from "./choose";
 import { mealFlags } from "./flags";
 import type { DishView, EaterView, MealView, Role } from "./types";
 import { dishMinutes } from "./window";
+import { atomItems, atomSystem } from "./atoms";
+import { keptByScores } from "../repair";
 
 const dish = (name: string, role: Role, o: Partial<DishView> = {}): DishView => ({ name, key: name.toLowerCase(), kind: null, role, isNew: false, forPeople: [], notFor: [],
   prep: null, cuisines: [], made: false, note: null, ...o });
@@ -141,5 +143,58 @@ describe("the hard rules are the model's judgement (owner, exp.6): code's readin
   it("the model judged a dish goes against their rule: the gate fails with the model's why, though code read nothing", () => {
     const judged = { meal: {}, person: {}, missed: 0, rules: { Ravi: { value: 1, reason: "judged: the bhurji has egg" } } };
     expect(gate(meal([egg], ["Ravi"], { judged }), "critical")).toMatchObject({ ok: false, who: ["Ravi"], reason: "Ravi: the bhurji has egg" });
+  });
+});
+
+describe("full plate and real dish: code's reading is a finding, the model's answer decides (owner, exp.8)", () => {
+  const rice = dish("Rice", "staple", { notFor: ["Appa"] }), dal = dish("Dal tadka", "main");
+  const judgedPlate = (value: number, reason: string) => ({ meal: {}, person: { Appa: { plate_full: { value, reason: `judged: ${reason}` } } }, missed: 0 });
+  it("the model judged Appa's plate full: the gate passes, though code reads no staple; nothing zeroes the meal", () => {
+    const s = scoreMeal(meal([rice, dal], ["Shiva", "Appa"], { judged: judgedPlate(9, "he has dal alone at night") }), DEFAULT_PROFILE);
+    expect(s.gates.find((g) => g.gate === "full_plate")!.ok).toBe(true);
+    expect(s.overall).toBeGreaterThan(0);
+  });
+  it("the model judged a plate short: no gate, its score is the plate_full factor and drags Appa's plate (no zero by code)", () => {
+    const phulka = dish("Phulka", "staple", { forPeople: ["Appa"] });
+    const s = scoreMeal(meal([rice, dal, phulka], ["Shiva", "Appa"], { judged: judgedPlate(2, "he always has sabzi too") }), DEFAULT_PROFILE);
+    expect(s.gates.find((g) => g.gate === "full_plate")!.ok).toBe(true);
+    expect(s.overall).toBeGreaterThan(0);
+    expect(s.scores.person.Appa).toBeLessThan(s.scores.person.Shiva);
+    expect(s.reasons.some((r) => r.includes("plate_full 2: judged: he always has sabzi too"))).toBe(true);
+  });
+  it("no answer kept (a test's fake): code's reading, as before", () => {
+    expect(gate(meal([rice, dal], ["Shiva", "Appa"]), "full_plate").ok).toBe(false);
+  });
+  it("a kind of dish: code's gate only where the noticed question has no answer; answered, the model's word decides (repair.ts noticedMatters)", () => {
+    const sabzi = dish("Sabzi", "main");
+    expect(gate(meal([sabzi, dish("Roti", "staple")], ["Shiva"]), "real_dish").ok).toBe(false);
+    const judged = { meal: {}, person: {}, missed: 0, noticed: { value: 8, reason: "judged: the family calls their daily dish sabzi" } };
+    expect(gate(meal([sabzi, dish("Roti", "staple")], ["Shiva"], { judged }), "real_dish").ok).toBe(true);
+  });
+});
+
+describe("the scores call carries the gates' findings (owner, exp.8)", () => {
+  const ctx = { wordsOf: () => [], howOften: () => null, plates: () => ["rice, dal"], visitOf: () => null, plateLack: (_v: MealView, e: EaterView) => (e.name === "Appa" ? "no rice or bread they can eat" : null) };
+  it("an eater's full plate question has code's reading as a finding, with the findings note; a full plate's none", () => {
+    const m = meal([dish("Rice", "staple", { notFor: ["Appa"] }), dish("Dal tadka", "main")], ["Shiva", "Appa"]);
+    const full = atomItems(m, [m], ctx).filter((x) => x.item.kind === "full_plate");
+    expect(full.find((x) => x.who === "Appa")!.item.input.findings).toEqual(["Appa's plate reads as lacking: no rice or bread they can eat."]);
+    expect(full.find((x) => x.who === "Shiva")!.item.input.findings).toBeUndefined();
+    expect(atomSystem("full_plate")).toContain("automatic observations by code");
+  });
+  it("a dish that reads as a kind of dish is a finding of the noticed question", () => {
+    const m = meal([dish("Sabzi", "main"), dish("Roti", "staple")], ["Shiva"]);
+    const noticed = atomItems(m, [m], ctx).find((x) => x.item.kind === "noticed");
+    expect(noticed!.item.input.findings).toEqual(["Sabzi reads like a kind of dish rather than one dish."]);
+  });
+});
+
+describe("the repair keeps by the model's scores, never by counting gates (owner, exp.8)", () => {
+  const s = (overall: number, gates: [string, boolean][] = []) => ({ date: "2026-12-01", slot: "Dinner", overall, valid: true, reasons: [], weights: { household: 25, people: 25, variety: 25, ease: 25 },
+    scores: { household: 8, people: 8, variety: 8, ease: 8, person: {} }, gates: gates.map(([gate, ok]) => ({ gate, ok, reason: "", who: [] })) }) as any;
+  const bar = () => 6;
+  it("one gate fewer at the same overall and week: not kept; the week up with the meal no lower: kept", () => {
+    expect(keptByScores(s(0, [["critical", false]]), { s: s(0, [["critical", false], ["full_plate", false]]), week: 5 }, 5, bar)).toBe(false);
+    expect(keptByScores(s(7), { s: s(0, [["critical", false]]), week: 5 }, 5.5, bar)).toBe(true);
   });
 });

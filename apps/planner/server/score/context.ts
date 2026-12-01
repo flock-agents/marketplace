@@ -9,6 +9,7 @@ import { HOUSE, listProfiles, tagOf, type DietProfile } from "../profiles";
 import { foodOf } from "./views";
 import { listLibrary, listRules, type Rule, type Slot } from "../slotStore";
 import { atomCache, type AtomCache, type AtomContext } from "./atoms";
+import { plateLackOf } from "./gates";
 import { listDishFrequencies } from "../habits";
 import { dishKey } from "../dishText";
 import { mealWords, plateText } from "../judge/mealChoice";
@@ -36,9 +37,11 @@ export function atomContextOf(db: Db, slots: Slot[], rules: Rule[]): AtomContext
   const freq = listDishFrequencies(db), library = listLibrary(db);
   const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
   const slotOf = (n: string) => slots.find((s) => same(s.name, n));
+  const plates = getScoreProfile(db).plates;
   return {
     wordsOf: (slot) => { const s = slotOf(slot); return s ? mealWords(s, rules) : []; },
     plates: (slot) => (slotOf(slot)?.templates ?? []).map(plateText),
+    plateLack: (v, e) => plateLackOf(v, e, plates),
     otherPlates: (slot) => Object.fromEntries(slots.filter((s) => s.kind === "main" && !same(s.name, slot) && s.templates?.length).map((s) => [s.name, s.templates!.map(plateText)])),
     howOften: (dish) => { const k = dishKey(dish), f = freq.get(k), rows = library.filter((r) => r.key === k);
       const words = [...new Set(rows.flatMap((r) => [r.frequency ?? "", r.said ?? ""]).filter(Boolean))];
