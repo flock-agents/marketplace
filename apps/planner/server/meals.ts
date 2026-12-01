@@ -40,7 +40,7 @@ function mealViews(db: Db, meals: StoredMeal[], tree: readonly TreeNode[]): Meal
       return on.length && on.length < home.length && !on.some((p) => p.who === "household") ? on.map((p) => nameOf(tree, p.who)) : null;
     };
     return {
-      id: m.id, date: m.date, slot: m.meal, ordered_in: m.status !== "cook", skip: SKIP_OF[m.status], note: m.note ?? null,
+      id: m.id, date: m.date, slot: m.meal, ordered_in: m.status !== "cook", skip: SKIP_OF[m.status], note: null,
       people: [...new Set(m.plates.map((p) => nameOf(tree, p.who)))], status: "planned" as SlotDayStatus, notes: plateLines(m, tree),
       dishes: m.dishRows.map((x) => ({ id: x.id, name: x.name, for_people: forPeople(x.name), portion_note: null, recipe_id: null, video_url: null, new: x.new,
         video: videoOf(book.get(dishKey(x.name))), last_time: lastTime(book.get(dishKey(x.name)), m.date),

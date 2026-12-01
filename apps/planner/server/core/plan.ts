@@ -48,7 +48,9 @@ How a meal is planned:
 - Variety: no dish two days running or at lunch and dinner the same day; no main food twice in a day (potato three ways); a dish the
   family swapped out does not come back; repeats the family asked for ("rajma twice a week") are kept.
 - Mostly the family's own dishes (from their words and history); new dishes only as many as the setting allows.
-- note on a plate: a short plain kitchen note ("two phulkas, no rice"), only when needed. Never rule text, reasons or scores.
+- Notes only for a person or group, on their plate: a short instruction for them ("two phulkas, no rice", "less spicy"), only
+  when needed. No other notes: no prep notes ("soak the rajma overnight"), no cooking tips, no notes on a meal. Never rule text,
+  reasons or scores.
 - Each meal to plan is listed by its id ("2026-12-02|Breakfast"): return every one of them, each with that exact id.
 - When a meal comes with "family wants" or "failed because", that is what to fix there.
 - new_to_family: the dishes you planned that this family has not mentioned or had before.`;
@@ -60,7 +62,7 @@ export const PLAN_SCHEMA = {
   properties: {
     meals: { type: "array", items: { type: "object", properties: {
       id: { type: "string" }, date: { type: "string" }, meal: { type: "string" }, status: { type: "string", enum: ["cook", "eat_out", "order_in", "leftovers", "skip"] }, cook: { type: "string" },
-      dishes: { type: "array", items: { type: "string" } }, plates: { type: "array", items: PLATE }, note: { type: "string" } },
+      dishes: { type: "array", items: { type: "string" } }, plates: { type: "array", items: PLATE } },
       required: ["id", "status", "dishes", "plates"] } },
     new_to_family: { type: "array", items: { type: "string" } },
   },
@@ -94,7 +96,7 @@ export function planPrompt(i: PlanInput): { system: string; user: string; schema
   return { system: PLAN_SYSTEM, user, schema: PLAN_SCHEMA };
 }
 
-type RawMeal = { id?: string; date?: string; meal?: string; status?: string; cook?: string; dishes?: string[]; plates?: Partial<Plate>[]; note?: string };
+type RawMeal = { id?: string; date?: string; meal?: string; status?: string; cook?: string; dishes?: string[]; plates?: Partial<Plate>[] };
 type RawPlan = { meals?: RawMeal[]; new_to_family?: string[] };
 
 const str = (v: unknown) => (typeof v === "string" ? v.trim() : "");
@@ -109,7 +111,7 @@ function mealOf(m: RawMeal): PlannedMeal {
     ...(p.packed ? { packed: true } : {}), ...(str(p.note) ? { note: str(p.note) } : {}) }));
   // A meal's dishes are its own list and every plate's: a plate's dish is a dish of that meal.
   const dishes = status === "cook" ? [...new Set([...(Array.isArray(m.dishes) ? m.dishes : []).map(name), ...plates.flatMap((p) => p.dishes)].filter(Boolean))] : [];
-  return { date: str(m.date), meal: str(m.meal), status, dishes, plates: status === "cook" ? plates : [], cook: str(m.cook) || null, note: str(m.note) || null };
+  return { date: str(m.date), meal: str(m.meal), status, dishes, plates: status === "cook" ? plates : [], cook: str(m.cook) || null, note: null };
 }
 
 /** The targets the model's meals answer, each meal under its target's own date and name: matched by the id given, else by its

@@ -14,7 +14,6 @@ import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { item_events, items, library, order_lines, orders, slot_days, slot_dishes } from "./db/schema";
 import { APP_NAMES, CART_SYNC, ESTIMATE, type GroceryApp } from "./db/constants";
 import { dishKey } from "./dishText";
-import { prepOf, type Prep } from "./core/catalog";
 import { addDays, mondayOf, todayStr, weekdayLong } from "./dates";
 import { refuse, shoppingApps, writeRoutes, type Db, type Emit } from "./family";
 import { dateOf, weekView, type MealView, type WeekDeps } from "./meals";
@@ -38,8 +37,6 @@ export type Reminder = { which: Which; date: string /* the meals' date: today (a
   /** Evening only: tomorrow's brand-new dishes, asked "OK to make it, or swap?" (owner, 25 Nov); a swap or a no goes to
    *  feedback { words }, an OK needs no call. `meal`: the slot as the text says it; `like`: always null now. */
   new_dishes: { date: string; slot: string; dish: string; meal: string; like: string | null }[];
-  /** Evening only: what tomorrow's dishes need tonight (design C6), each dish once, at its first meal as said. */
-  prep: { dish: string; meal: string; prep: Prep }[];
   text: string /* WhatsApp: numbered */; app_text: string; block: object | null /* flock-ui JSON */;
   carts: { order_id: string; app: GroceryApp; status: "open" | "ordering"; lines: LineRow[]; sync: boolean }[] };
 
@@ -135,16 +132,6 @@ export function tomorrowNewDishes(tx: Db, date: string): Reminder["new_dishes"] 
 /** A meal as the text says it: a main meal in lower case ("breakfast"), another as named ("Leo's tiffin"). */
 const mealWord = (slot: string): string => (["breakfast", "lunch", "dinner"].includes(slot.trim().toLowerCase()) ? slot.toLowerCase() : slot);
 
-/** What tomorrow's cooked dishes need tonight (soaking, a batter, a marinade), from the catalog. Each dish once, at its first meal. */
-export function tomorrowPrep(meals: MealView[]): Reminder["prep"] {
-  const out: Reminder["prep"] = [];
-  for (const m of meals) for (const x of m.ordered_in ? [] : m.dishes) {
-    if (out.some((p) => dishKey(p.dish) === dishKey(x.name))) continue;
-    const prep = prepOf(x.name);
-    if (prep) out.push({ dish: x.name, meal: mealWord(m.slot), prep });
-  }
-  return out;
-}
 
 type Schedule = (key: string, run: null, ms: number) => void;
 
@@ -261,8 +248,7 @@ function build(tx: Db, d: WeekDeps, which: Which, now: Date, by: string, changes
     sync: c.status === "open" && CART_SYNC[c.app as GroceryApp] && shop.connected.includes(c.app as GroceryApp) && touched.has(c.order_id) }));
   const feedback = which === "afternoon" ? feedbackAsks(tx, addDays(today, -1), by, changes) : [];
   const new_dishes = which === "evening" && meals.length ? tomorrowNewDishes(tx, date) : [];
-  const prep = which === "evening" ? tomorrowPrep(meals) : [];
-  const r: Reminder = { which, date, meals, ask_ingredients, added, cart_items, asks, new_dishes, prep,
+  const r: Reminder = { which, date, meals, ask_ingredients, added, cart_items, asks, new_dishes,
     delivery_gap: short ? { app: APP_NAMES[short.app as GroceryApp] ?? short.app, rupees: short.delivery_gap! } : null, ordered,
     empty: !meals.length && !cart_items.length && !asks.length && !ordered.length && !feedback.length, feedback, text: "", app_text: "", block: null, carts };
   r.text = reminderText(r);

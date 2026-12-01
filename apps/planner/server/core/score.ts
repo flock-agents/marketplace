@@ -25,7 +25,9 @@ four things and return JSON. Judge only from the household and the plan given (t
    (a ghee-rich paratha for an adult on low oil and high protein) scores low for them. Is every dish one specific dish someone can
    cook from its name? A category of food ("Dal": which dal?, "Sabzi", "Usual sabji", "Curry", "Rice dish", "Salad") fails the
    plate; why names it and asks for a specific dish ("Moong dal", "Bhindi sabzi"). During a fast the plate is what the fast
-   allows; accompaniments alone are no plate. who: the person's id as listed. score 0 to 10 (10: complete, goes together, keeps
+   allows; accompaniments alone are no plate. A note on a plate should only be a short instruction for that
+   person ("two phulkas, no rice", "less spicy"); any other note (a prep step, a cooking tip) is a minor issue: score the plate a
+   little lower, never fail it for that alone. who: the person's id as listed. score 0 to 10 (10: complete, goes together, keeps
    their needs; 0: not a meal for them), ok false when it fails, why.
 2. sessions: each cooking session (a cook's visit, or whoever cooks a meal: the meals made in one go). Judge its effort by what its
    dishes share, not by counting them: variations from the same dough, batter, pan or pot in the same session add little (missi

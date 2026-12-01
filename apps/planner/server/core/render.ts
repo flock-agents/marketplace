@@ -10,7 +10,7 @@ const STATUS_WORDS: Record<Exclude<PlannedMeal["status"], "cook">, string> = { e
 const andNames = (xs: string[]): string => (xs.length <= 1 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`);
 
 /** A meal as the family reads it: the dishes everyone at home eats, then each dish made especially for some of them ("Missi roti
- *  for Evani"), a box that is not the same as the meal ("Riya's box: Curd rice") and a kitchen note for someone. Plates are
+ *  for Evani"), a box that is not the same as the meal ("Riya's box: Curd rice") and a short instruction for someone ("less spicy for Agastya"). Plates are
  *  internal: they are never listed. */
 export function mealParts(m: PlannedMeal, tree: readonly TreeNode[]): { shared: string[]; special: string[]; extra: string[] } {
   const name = (who: string) => (who === "household" ? "everyone" : nameOf(tree, who));

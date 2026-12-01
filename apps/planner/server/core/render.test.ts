@@ -33,3 +33,13 @@ describe("a meal as the family reads it", () => {
     expect(mealText(m, TREE)).toBe("Dinner: Phulka, Toor dal tadka. two phulkas, no rice for Appa");
   });
 });
+
+describe("notes", () => {
+  it("only a person's own instruction shows, for them; a meal note never shows", () => {
+    const m: PlannedMeal = { ...meal(["Phulka", "Toor dal tadka"], [{ who: "yogesh", dishes: ["Phulka", "Toor dal tadka"] },
+      { who: "evani", dishes: ["Phulka", "Toor dal tadka"], note: "less spicy" }]), note: "soak the dal the night before" };
+    const text = mealText(m, TREE);
+    expect(text).toBe("Dinner: Phulka, Toor dal tadka. less spicy for Evani");
+    expect(text).not.toContain("soak");
+  });
+});
