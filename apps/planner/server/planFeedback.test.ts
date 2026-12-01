@@ -4,6 +4,7 @@
 // week again and plans again only what the edits made worse; the reply lists every changed meal, why the rest stays, and the
 // question if any.
 import { describe, expect, it } from "bun:test";
+import { readSystem } from "./readPrompt";
 import { boot } from "./testkit";
 import { commit, listSlotDays, upsertLibrary, upsertSlot } from "./slotStore";
 import type { ModelRequest, ModelResult } from "./model";
@@ -315,9 +316,13 @@ describe("feedback is planned, acted on, and its points kept by the plan's loop"
     const days = Array.from({ length: 10 }, (_, i) => `2026-12-${String(11 + i).padStart(2, "0")}`);
     const k = await home({ plan: () => ({ points: [point("p1", MSG, ["remember"], [], days)] }),
       edit: () => ({ edits: [], remember: [{ words: MSG, point: "p1" }], no_change: [] }), check: allDone });
-    await k.op("feedback", { words: MSG, who: "Shiva" });
+    const r = await k.op("feedback", { words: MSG, who: "Shiva" });
     const read = k.f.calls.find((c) => c.purpose === "update: read the new lines")!.user;
     expect(JSON.stringify(read.new)).toContain(`${MSG} (Friday 11 Dec to Sunday 20 Dec)`);
+    // Said back with its dates (live run exp23: the visit was asked about three times, never confirmed), and the read is told the
+    // bracketed dates are the dates (its own judgement; no code reads them).
+    expect(r.message).toContain("Noted: my parents are coming next Friday for 10 days (Friday 11 Dec to Sunday 20 Dec).");
+    expect(readSystem()).toContain("those are the dates, from and to exactly as given, never starts");
     expect(ACTION_PLAN_SYSTEM).toContain("\"next\" weekday is that weekday in the week after this one");
   });
 
