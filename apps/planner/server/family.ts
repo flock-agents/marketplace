@@ -1,5 +1,5 @@
-// The house row, the shopping apps and the Family page's read. Who is in the family, their food and the cook are the household
-// model (core/householdStore.ts), written only by the cycle; the Family page shows it in the shape it always read.
+// The house row, the shopping apps, and what the Week page and the cart read of the family: who is at home (names only) and the
+// meals of the day. The household model itself (core/householdStore.ts) is internal: written only by the cycle, never shown.
 import type { Context, Hono } from "hono";
 import type { BunSQLiteDatabase } from "drizzle-orm/bun-sqlite";
 import { asc, eq } from "drizzle-orm";
@@ -14,12 +14,8 @@ export type Db = BunSQLiteDatabase<any>;
 /** Tell live pages a row changed, and who changed it (the kit's emitChange). */
 export type Emit = (table: string, id: string, op: "insert" | "update" | "delete", by: string) => void;
 
-/** A person or group as the Family page reads it. */
-export type PersonRow = { id: string; name: string; relationship: string | null; group: string | null; portions: string | null; diet: string | null };
-/** A meal of the day as the Family page reads it. */
-export type FamilySlot = { name: string; days: string[]; usual_people: string[]; skip_days: { day: string; skip: string }[] };
-/** A requirement as the Family page reads it: its words, who, when, hard or soft. */
-export type FamilyRule = { id: string; text: string; who: string | null; days: string[]; hard: boolean; quote: string };
+/** What the pages read of the family: the names of the people and groups, and the meals of the day, in order. */
+export type FamilyView = { people: { name: string }[]; slots: { name: string }[] };
 export type HouseRow = typeof house.$inferSelect;
 /** One visit of the cook: when they come, and the meals that visit makes when the family said. */
 export type CookVisit = { at: string; meals?: string[] };
@@ -190,11 +186,7 @@ export function mountFamilyRoutes(hono: Hono<any>, db: Db, emit: Emit, opts: { h
     return { body: { house: houseView(row) } };
   };
 
-  hono.get("/api/family", (c) => c.json({ ...familyView(opts.households.load().household), house: { ...houseView(getHouse(db)), ...cookView(opts.households.load().household) },
-    shopping: shoppingApps(db) }));
-
-  // The page's own edits of people and the cook: what the family says goes through the chat now, read into the household model.
-  for (const path of ["/api/family/people", "/api/family/cook"]) write(path, () => refuse(TELL_IN_CHAT));
+  hono.get("/api/family", (c) => c.json({ ...familyView(opts.households.load().household), house: houseView(getHouse(db)), shopping: shoppingApps(db) }));
 
   // set_setting { new_dishes_per_week }: through the kit's settings route, with its check and change log.
   write("/api/planner-settings", async (b, _by, c) => {
@@ -223,24 +215,7 @@ export function mountFamilyRoutes(hono: Hono<any>, db: Db, emit: Emit, opts: { h
   });
 }
 
-/** The page's edit buttons answer this: the family tells the Butler, and the planner reads it. */
-export const TELL_IN_CHAT = "Tell me in chat and I'll update it.";
-
-/** The household model in the Family page's shape: people and groups, the meals of the day, the requirements. */
-export function familyView(h: Household): { people: PersonRow[]; slots: FamilySlot[]; rules: FamilyRule[] } {
-  const nameOf = (id: string) => h.tree.find((n) => n.id === id)?.name ?? id;
-  return {
-    people: h.tree.filter((n) => n.kind !== "household").map((n) => ({ id: n.id, name: n.name, relationship: n.kind === "group" ? "group" : null, group: null,
-      portions: null, diet: n.about.join("; ") || null })),
-    slots: h.routine.meals.map((m) => ({ name: m.name, days: [], usual_people: [], skip_days: [] })),
-    rules: h.requirements.map((r) => ({ id: r.id, text: r.text, who: r.who.length ? r.who.map(nameOf).join(", ") : null, days: r.days ? [r.days] : [], hard: r.hard, quote: r.said.quote })),
-  };
-}
-
-/** The cook as the Family page reads it, from the routine's cook visits. */
-function cookView(h: Household): Partial<HouseView> {
-  const c = h.routine.cooks[0];
-  if (!c) return {};
-  return { cook_name: c.cook, cook_time_limit: h.routine.cooks.map((v) => v.time).filter(Boolean).join("; ") || null,
-    cook_meal_visits: h.routine.cooks.filter((v) => v.cook === c.cook).map((v) => v.meals), cook_note: h.routine.cooks.filter((v) => v.cook === c.cook).map((v) => `${v.days}${v.at ? ` at ${v.at}` : ""}`).join("; ") };
+/** The household model as the pages read it: names and the meals of the day only. */
+export function familyView(h: Household): FamilyView {
+  return { people: h.tree.filter((n) => n.kind !== "household").map((n) => ({ name: n.name })), slots: h.routine.meals.map((m) => ({ name: m.name })) };
 }

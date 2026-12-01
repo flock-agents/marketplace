@@ -40,8 +40,7 @@
     "week",
     "shopping",
     "pantry",
-    "recipes",
-    "family"
+    "recipes"
   ],
   "tables": [
     "house",
@@ -67,12 +66,10 @@
     "nav.shopping": "Shopping",
     "nav.pantry": "Pantry",
     "nav.recipes": "Recipes",
-    "nav.family": "Family",
     "title.week": "This week's meals",
     "title.shopping": "Shopping",
     "title.pantry": "Pantry",
-    "title.recipes": "Recipes",
-    "title.family": "Family"
+    "title.recipes": "Recipes"
   },
   "useCases": {
     "for": [

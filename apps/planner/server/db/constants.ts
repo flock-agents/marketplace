@@ -15,10 +15,6 @@ export const PLAN_DAYS_MAX = 14;
 /** The new-dishes-a-week choices: none, 1 to 2, 3 to 4, surprise me. */
 export const NEW_DISHES_CHOICES = [0, 2, 4, 7] as const;
 
-/** A person's age group, as the Family page's form offers it. */
-export const GROUPS = ["child", "adult", "elder"] as const;
-/** Whether the cook tries new recipes (reels, the internet) or is better with a set menu of familiar dishes. */
-export const COOK_NEW_RECIPES = ["open", "set_menu"] as const;
 /** How often an item is bought, as set_regular (the older way to state an item's cycle) takes it. */
 export const EVERY = ["day", "week", "weekdays"] as const;
 /** A cart's life: one `open` cart per app is the one being filled; `ordering` while the agent places it; then `placed` (waiting

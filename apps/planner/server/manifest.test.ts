@@ -98,7 +98,7 @@ describe("the agent's interface", () => {
 
   it("has no Settings page of its own: how the house orders is a settings group on Flock's Settings tab", () => {
     // Flock's AppShell adds the owner's Settings tab itself; a page of the app's own named settings made two.
-    expect(manifest.pages).toEqual(["week", "shopping", "pantry", "recipes", "family"]);
+    expect(manifest.pages).toEqual(["week", "shopping", "pantry", "recipes"]);
     expect(Object.keys(manifest.labels).filter((k) => k.endsWith(".settings"))).toEqual([]);
     const settings: { key: string; label: string; group?: string; help?: string }[] = manifest.settings;
     expect(settings.map((s) => s.key)).toEqual(["grocery_app", "fallback_app", "order_without_asking", "new_dishes_per_week"]);

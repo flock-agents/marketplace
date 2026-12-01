@@ -7,7 +7,7 @@
 - Every dish is a real dish, like "Moong dal" or "Bhindi sabzi", never just "Dal" or "Sabzi".
 - When you tell me what to change, I fix those meals, and any other meal that now goes against what you said.
 - Dates you mention, like "next Friday", are worked out from the calendar.
-- To change your family's details, tell me in chat.
+- No more Family page: tell me in chat about your family, and the plan shows the result.
 
 ## 4.6.2-exp.11
 
