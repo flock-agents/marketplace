@@ -167,7 +167,7 @@
       },
       {
         "name": "setup_answered",
-        "description": "Setup: a question answered with nothing more to save, or one they want to leave. { item: updates | school_app | school_sign_in | activities | whatsapp | whatsapp_shared | email, skipped?: true when they leave it }. Answers { ok }."
+        "description": "Setup: a question answered with nothing more to save, or one they want to leave. { item: updates | school_app | school_sign_in | whatsapp | whatsapp_shared | email | activities | activities_updates, skipped?: true when they leave it, via?: [whatsapp | app | email] and words?: their reply, only for activities_updates (how the classes send updates) }. Answers { ok }."
       },
       {
         "name": "trip_offers",
