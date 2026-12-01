@@ -31,6 +31,10 @@ export const NEED_RULES = `  - Only the meals it is about: "plain phulka or chap
     sabzi" (Lunch, plate), beside the slot's usual words.
   - Plain facts stay plain ("vegetarian, eggs are fine", "no nuts in the school box", "two phulkas and no rice at dinner",
     "khichdi on Friday dinner", "rajma chawal about twice a week"); never their whole sentence.
+  - "Sometimes" stays sometimes: "he sometimes wants curd rice at night when he's tired" is "curd rice for him at a dinner now and
+    then" (Dinner, range), never a need at every dinner.
+  - A need is what holds from now on. An answer about one meal of the plan ("thursday curd rice for him is fine", "sunday the
+    coconut chutney is ok", "keep wednesday breakfast simple") is about that meal only: never a need.
   - One need once: a need already saved with the same meaning is changed by its id, never saved again.
 `;
 

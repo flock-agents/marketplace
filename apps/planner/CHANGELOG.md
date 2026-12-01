@@ -1,5 +1,11 @@
 # Changelog
 
+## 5.0.0-exp.4
+
+- A meal you eat out or order in stays that way: I never plan food for it.
+- Dishes have their everyday names, like "Bhindi sabzi", and your usual roti and rice stay as you make them.
+- Something someone wants now and then comes now and then, not at every meal, and a yes about one meal stays about that meal.
+
 ## 5.0.0-exp.3
 
 - A message I could not read right away is read again with your next one, so nothing you tell me gets lost.

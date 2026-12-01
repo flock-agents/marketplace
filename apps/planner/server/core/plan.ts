@@ -36,6 +36,11 @@ const MEAL_RULES = `How a meal is planned:
   words are categories ("roti, sabzi and dal"), pick a specific dish of each kind from their words, their history or what suits
   them. Plain staples eaten as they are ("Phulka", "Steamed rice", "Curd") are dishes. A regional or family dish name you do not
   know is a dish.
+- A dish is named as the family would say it ("Bhindi sabzi", "Phulka", "Rajma chawal"), never with how a need changes its cooking
+  ("Low-oil", "Mild", "Low-salt", "Plain", "Sugar-free"): the cook knows the needs. A person's variation is a dish of its own only
+  when it is really another dish ("Missi roti", "Ghee phulka", "Curd rice").
+- Staples are the family's own: their roti, rice or dosa as they make it. Another flour or grain (jowar, bajra, ragi, millet, multigrain)
+  only where the family eats it or a need asks for it, and then only on the plate of the person it is for.
 - Sambar, rasam, dal and gravies are mains; curd, raita, chutney, papad, pickle and salad are sides. A plate is complete with its
   staple (rice or roti), a main and what the family usually adds.
 - A packed plate (packed: true) is a box, only on the days that person carries one. A young child's school box is one simple dish

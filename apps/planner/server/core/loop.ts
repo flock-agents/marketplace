@@ -77,9 +77,10 @@ export async function planLoop(ask: Ask, scoreWith: Scorer, i: LoopInput, log: (
   if (!scored.ok) return { ok: false, code: scored.code, message: scored.message, trace };
   let bestScores = scored.json;
 
-  /** The meals a scoring says fail that may change: asked, or named by a need not met; never locked, never tried and dropped. */
+  /** The cooked meals a scoring says fail that may change: asked, or named by a need not met; never locked, never tried and
+   *  dropped, never a meal the family eats out or orders in. */
   const tried = new Set<string>();
-  const revisable = (s: Scores): [string, string[]][] => [...failing(s)].filter(([k]) => !i.locked.has(k) && !tried.has(k) && best.some((m) => mealKey(m) === k)
+  const revisable = (s: Scores): [string, string[]][] => [...failing(s)].filter(([k]) => !i.locked.has(k) && !tried.has(k) && best.some((m) => mealKey(m) === k && m.status === "cook")
     && (asked.has(k) || s.needs.some((r) => !r.met && r.meals.includes(k))));
   let dropped: Scores | null = null;
 

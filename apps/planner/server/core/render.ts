@@ -26,7 +26,7 @@ export function dishesFor(m: PlannedMeal, tree: readonly TreeNode[]): { dish: st
 export function notesFor(m: PlannedMeal, tree: readonly TreeNode[]): string[] {
   const shared = new Set(dishesFor(m, tree).filter((d) => !d.for).map((d) => d.dish));
   const differs = (dishes: string[]) => { const own = new Set(dishes); return own.size !== shared.size || [...own].some((d) => !shared.has(d)); };
-  return m.plates.filter((p) => p.note && differs(p.dishes)).map((p) => `${p.note} for ${p.who === "household" ? "everyone" : nameOf(tree, p.who)}`);
+  return m.plates.filter((p) => p.note && differs(p.dishes)).map((p) => `${p.note!.trim().replace(/[.!;,]+$/, "")} for ${p.who === "household" ? "everyone" : nameOf(tree, p.who)}`);
 }
 
 /** One meal as a line, its dishes in the meal's order, a dish made especially for some as for them: "Dinner: Phulka, Missi roti

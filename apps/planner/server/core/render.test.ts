@@ -37,6 +37,8 @@ describe("a meal as the family reads it", () => {
     const all = ["Steamed rice", "Phulka", "Toor dal tadka"];
     const m = meal(all, [{ who: "yogesh", dishes: all }, { who: "kritika", dishes: all }, { who: "appa", dishes: ["Phulka", "Toor dal tadka"], note: "two phulkas, no rice" }]);
     expect(mealText(m, TREE)).toBe("Dinner: Steamed rice, Phulka, Toor dal tadka. two phulkas, no rice for Appa");
+    const ended = meal(all, [{ who: "yogesh", dishes: all }, { who: "kritika", dishes: all }, { who: "appa", dishes: ["Phulka", "Toor dal tadka"], note: "Two phulkas, no rice." }]);
+    expect(mealText(ended, TREE)).toBe("Dinner: Steamed rice, Phulka, Toor dal tadka. Two phulkas, no rice for Appa");
   });
 });
 
