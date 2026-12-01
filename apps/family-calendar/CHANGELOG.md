@@ -2,6 +2,7 @@
 
 ## 3.5.0
 
+- The first read runs straight away: the school app's hand-off asks the Flock Assistant to end its report with the routine's id and "run it once now", and the setup has the agent start it; once the WhatsApp chats are shared, the setup has the agent start the WhatsApp read once.
 - **The calendar has a setup** (owner 2026-11-30). Picked in the Butler's opening, it asks one question at a time: how the school sends updates (a WhatsApp group, a school app or email), then classes and activities outside school (whose, the day and the time), which go on the calendar weekly with a reminder an hour before unless they say otherwise.
   - `agentInterface.setup` names `status`, the new `calendar-setup` skill and its tools.
   - New operations: `status { person? }` answers `{ done, focus }`; `school_updates { channels: whatsapp | app | email, app?, app_url?, words?, check_time?, whatsapp_for? }` saves how the school sends updates; `setup_answered { item: updates | school_app | whatsapp | email | activities, skipped? }` closes a question.
