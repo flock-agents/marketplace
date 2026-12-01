@@ -34,11 +34,24 @@ const FACTS: Record<string, unknown> = {
     "household.help": [{ role: "cook", name: "Lakshmi" }] },
 };
 
-/** The catalog's category names (kinds and sub-kinds): a saved dish named exactly one of these is a category, not a dish. Report only. */
-const KINDS = (JSON.parse(readFileSync(join(import.meta.dir, "../server/kinds.json"), "utf8")) as { kinds: { name: string; subs?: { name: string }[]; items: { name: string }[] }[] }).kinds;
-const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
-const ITEM_NAMES = new Set(KINDS.flatMap((k) => k.items.map((i) => norm(i.name))));
-const CATEGORY_NAMES = new Set(KINDS.flatMap((k) => [k.name, ...(k.subs ?? []).flatMap((s) => [s.name, ...s.name.split("/")])]).map(norm).filter((n) => !ITEM_NAMES.has(n)));
+/** The report's judge: which saved dish names are a category of food rather than one dish a cook can make from its name.
+ *  One model call over the plan's distinct names; report only, never part of the planner. */
+const CATEGORY_JUDGE = `You check a home meal plan's dish names. A dish name is fine when a cook knows what to make from it ("Moong dal",
+"Bhindi sabzi", "Sambar", "Poha", "Papad", "Curd rice"). It is a category when it names a kind of food and leaves the dish
+open ("Dal": which dal?, "Sabzi", "Usual sabji", "Curry", "Rice dish", "Salad", "Gravy"). List only the names that are
+categories, each with a few words on why.`;
+const CATEGORY_SCHEMA = { type: "object", properties: { categories: { type: "array", items: { type: "object",
+  properties: { name: { type: "string" }, why: { type: "string" } }, required: ["name", "why"] } } }, required: ["categories"] };
+
+/** The saved dishes the judge calls categories, as "date meal: dish (why)"; a judge that did not answer says so. */
+export async function judgeCategories(model: ModelCall, meals: { date: string; meal: string; dishes: string[] }[]): Promise<string[]> {
+  const names = [...new Set(meals.flatMap((m) => m.dishes))];
+  if (!names.length) return [];
+  const r = await model({ system: CATEGORY_JUDGE, user: names.map((n) => `- ${n}`).join("\n"), schema: CATEGORY_SCHEMA, tier: "balanced", task: "plan", purpose: "judge" });
+  if (!r.ok) return [`(the judge did not answer: ${r.code})`];
+  const found = new Map(((r.json as { categories?: { name: string; why: string }[] })?.categories ?? []).map((c) => [c.name, c.why]));
+  return meals.flatMap((m) => m.dishes.filter((d) => found.has(d)).map((d) => `${m.date} ${m.meal}: ${d} (${found.get(d)})`));
+}
 const INTERNAL = [/\bscore/i, /requirement/i, /failed because/i, /automatic observation/i, /\bplate\b/i, /\bid\b/i, /—/];
 
 type Step = { n: number; op: string; said: string; ms: number; calls: string[]; log: string[]; answer: Record<string, unknown> };
@@ -100,7 +113,7 @@ export async function replay(name: string, o: { model: ModelCall; rows: CallRow[
   }
   const h = k.planner.week.households.load().household;
   const meals = k.planner.week.plans.list("2000-01-01", "2100-01-01");
-  const categories = meals.flatMap((m) => m.dishes.filter((d) => CATEGORY_NAMES.has(norm(d))).map((d) => `${m.date} ${m.meal}: ${d}`));
+  const categories = await judgeCategories(model, meals);
   const leaks = steps.flatMap((s) => { const msg = String(s.answer.message ?? ""); return INTERNAL.filter((re) => re.test(msg)).map((re) => `step ${s.n}: ${re}`); });
   const byPurpose = rows.reduce<Record<string, number>>((a, r) => ({ ...a, [r.purpose]: (a[r.purpose] ?? 0) + 1 }), {});
   const notes = meals.flatMap((m) => notesFor(m, h.tree).map((n) => `${m.date} ${m.meal}: ${n}`));
