@@ -25,7 +25,7 @@ export const HABITS_SCHEMA = { type: "object", required: ["habits"], properties:
  } } } } };
 export const HABITS_SYSTEM = [
   "A family told a meal planner that one person sometimes has their own dish. For each habit given, judge from the family's words about how many times a week it comes and at which of the household's meals (`meals`) it may come. Answer with JSON only: { habits: [{ key, times_per_week, meals, why }] }, every habit given, its key exactly as given.",
-  "times_per_week: a number from 0 to 7. meals: names from `meals`; only the ones the family limited it to when they said so. why: one short line.",
+  "times_per_week: a number from 0 to 7. meals: names from `meals`, where it may come; all of them when the family did not limit it to some. why: one short line.",
 ].join("\n");
 
 /** A habit as judged, checked: its meals of the household's, its count within a week. Null when not in shape. */

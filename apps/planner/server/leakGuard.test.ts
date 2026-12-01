@@ -7,8 +7,9 @@ import { readSystem } from "./readPrompt";
 import { PLAN_STYLE_READ } from "./score/setupStyle";
 import { PLAN_EDIT_SYSTEM } from "./judge/planEdit";
 import { MEAL_CHOICE_SYSTEM } from "./judge/mealChoice";
-import { FINDINGS_NOTE } from "./judge/findings";
+import { FINDINGS_NOTE, FINDINGS_NOTE_NO_ASK } from "./judge/findings";
 import { ATOM_KINDS, atomSystem } from "./score/atoms";
+import { HABITS_SYSTEM } from "./habits";
 
 const NAMES = [/shiva/i, /ankita/i, /agastya/i, /gowri/i, /lakshmi/i, /yogesh/i, /kritika/i, /\b[ei]vaa?ni\b/i, /\bagasti\b/i, /\bappa\b/i, /\bkabir\b/i, /rajesh/i, /sunita/i, /\bmeera\b/i];
 /** Their facts used as examples in a prompt (owner, round 13): each is a test family's own line. */
@@ -21,6 +22,6 @@ describe("no test family in the planner", () => {
     expect(hits).toEqual([]);
   });
   it("no prompt uses their facts as examples", () => {
-    for (const t of [readSystem(), PLAN_STYLE_READ, PLAN_EDIT_SYSTEM, MEAL_CHOICE_SYSTEM, FINDINGS_NOTE, ...ATOM_KINDS.map(atomSystem)]) for (const re of [...NAMES, ...FACTS]) expect(re.test(t), String(re)).toBe(false);
+    for (const t of [readSystem(), PLAN_STYLE_READ, PLAN_EDIT_SYSTEM, MEAL_CHOICE_SYSTEM, FINDINGS_NOTE, FINDINGS_NOTE_NO_ASK, HABITS_SYSTEM, ...ATOM_KINDS.map(atomSystem)]) for (const re of [...NAMES, ...FACTS]) expect(re.test(t), String(re)).toBe(false);
   });
 });

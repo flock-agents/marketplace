@@ -12,7 +12,7 @@ import { clearSaveRefusals, saveRefusals } from "./route/savePoint";
 import { PLAN_LATER_SAY } from "./makePlan";
 import { passes, repairByChoice, type Unit } from "./repair";
 import { atomSystem } from "./score/atoms";
-import { FINDINGS_NOTE } from "./judge/findings";
+import { FINDINGS_NOTE_NO_ASK } from "./judge/findings";
 import { fakeAtoms } from "./judge.fixture";
 import type { PlanDay } from "./planDays";
 import type { MealScore } from "./score/types";
@@ -218,7 +218,7 @@ describe("what code noticed about a meal goes to the score (owner, exp.6)", () =
     expect(passes(base({ noticed: { value: 2, why: "the same sabzi at lunch and dinner" } }), () => 6)).toBe(false);
   });
   it("the noticed question carries the findings and says what they are", () => {
-    expect(atomSystem("noticed")).toContain(FINDINGS_NOTE);
+    expect(atomSystem("noticed")).toContain(FINDINGS_NOTE_NO_ASK);
   });
 });
 

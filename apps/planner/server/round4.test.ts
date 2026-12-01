@@ -100,12 +100,12 @@ describe("X2: what an update says of planned days plans them now", () => {
 });
 
 describe("X3: during setup only what blocks is asked, and one message of confirms", () => {
-  it("a dish, plate or word question of the read's is never kept during setup; who, box, allergy, health and fast are", async () => {
-    const f = fake(() => ({ asks: [{ kind: "plate", about: "poha", text: "Should we include poha as a breakfast option?" }, { kind: "word", about: "ragi dosa", text: "Is ragi dosa regular?" },
+  it("a dish or word question of the read's is never kept during setup; who, box, allergy, health, fast and a meal's missing base (plate, exp.8) are", async () => {
+    const f = fake(() => ({ asks: [{ kind: "plate", about: "dinner base", text: "What do you have the dal with at dinner, roti or rice?" }, { kind: "word", about: "ragi dosa", text: "Is ragi dosa regular?" },
       { kind: "fast", about: "Shiva thursday", text: "What does Shiva eat on his Thursday fast?" }] }));
     const k = await boot({ model: f.model, now: NOW, household: async () => HOUSEHOLD });
-    await k.op("update", { chat: chat(["m1", "Shiva", "poha sometimes, ragi dosa, and I fast on thursdays"]) });
-    expect(openAsks(k.kit.db).map((a) => a.kind)).toEqual(["fast"]);
+    await k.op("update", { chat: chat(["m1", "Shiva", "dinner is dal and some vegetable, ragi dosa, and I fast on thursdays"]) });
+    expect(openAsks(k.kit.db).map((a) => a.kind).sort()).toEqual(["fast", "plate"]);
   });
 });
 

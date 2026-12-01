@@ -7,7 +7,7 @@
 // Two questions carry what code noticed (owner, exp.6: findings, judge/findings.ts): each eater's hard rules against their plate
 // (the critical gate's word: gates.ts), and the meal's other findings (a dish at another meal that day, one dish twice on a plate,
 // a dish no one is down to eat): whether they matter, the repair's word (repair.ts passes).
-import { FINDINGS_NOTE, findingTexts, forNobodyFinding, sameDayFinding, twiceFinding } from "../judge/findings";
+import { FINDINGS_NOTE_NO_ASK, findingTexts, forNobodyFinding, sameDayFinding, twiceFinding } from "../judge/findings";
 import type { FactorId } from "./factors";
 import type { MealView, Measure } from "./types";
 import type { ModelRequest, ModelResult } from "../model";
@@ -68,7 +68,7 @@ export const atomSystem = (kind: AtomKind): string => [
   "You score one narrow question about a household's planned meals, for each item given.",
   QUESTION[kind],
   "Judge each item only from what it gives (the family's own words where given); never assume more about the family.",
-  ...(WITH_FINDINGS.includes(kind) ? [FINDINGS_NOTE] : []),
+  ...(WITH_FINDINGS.includes(kind) ? [FINDINGS_NOTE_NO_ASK] : []),
   "Answer {items:[{id, score: 0 to 10, why: a few plain words}]} with every id once.",
 ].join("\n");
 

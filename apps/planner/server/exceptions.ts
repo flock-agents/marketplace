@@ -21,8 +21,19 @@ export type ExceptionKind = (typeof EXCEPTION_KINDS)[number];
 /** What an exception changes in the household's score where it holds: weights moved (points of 100), the ease cut-off moved, a
  *  person's bar moved. */
 export type Overrides = { weights?: Partial<Record<PartName, number>>; ease_cutoff?: number; person_min?: number };
+/** `how_often`: an occasional one ("sometimes", "unplanned", "<n>/week"), with no set day: context for the plan, never held on a
+ *  date (holdsOn, datesOf). */
 export type Exception = { id: string; kind: ExceptionKind; from?: string | null; to?: string | null; days?: Weekday[] | null; meals?: string[] | null;
-  who?: string[] | null; count?: number | null; quote: string; overrides?: Overrides | null };
+  who?: string[] | null; count?: number | null; how_often?: string | null; quote: string; overrides?: Overrides | null };
+/** An exception had now and then, on no set date: the plan reads it as context. */
+export const isOccasional = (e: Exception): boolean => !!e.how_often;
+/** How often an occasional exception comes, as the read gave it: "sometimes", "unplanned" or "<n>/week"; anything else said is
+ *  "sometimes"; nothing said: null. Format only. */
+export function howOftenOf(v: unknown): string | null {
+  const s = typeof v === "string" ? v.trim().toLowerCase() : "";
+  if (!s) return null;
+  return s === "unplanned" || /^[1-7]\/week$/.test(s) ? s : "sometimes";
+}
 
 /** Each kind's neutral defaults where it holds (owner, round 15). Nothing here relaxes a hard rule. */
 export const KIND_DEFAULTS: Record<ExceptionKind, Overrides> = {
@@ -38,6 +49,7 @@ export const GUESTS_DEFAULT = 2;
 const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
 /** Does an exception hold on a date, at a meal (its meals, or every meal of the day). */
 export function holdsOn(e: Exception, date: string, slot: string): boolean {
+  if (isOccasional(e)) return false;
   if (e.from && date < e.from) return false;
   if (e.to && date > e.to) return false;
   if (!e.from && !e.to && !e.days?.length) return false;
@@ -50,16 +62,39 @@ export function holdsOn(e: Exception, date: string, slot: string): boolean {
 const stateOf = (db: Db): Record<string, unknown> => { try { const s = JSON.parse(getHouse(db).setup_state ?? "{}"); return s && typeof s === "object" ? s : {}; } catch { return {}; } };
 /** The saved exceptions, each as stored: a kind or field a later version added is kept as it is (saveExceptions writes them back). */
 export const listExceptions = (db: Db): Exception[] => { const xs = stateOf(db).exceptions; return Array.isArray(xs) ? (xs as Exception[]) : []; };
-/** Exceptions added (one with the same kind, dates, meals and people replaces it), logged. */
-export function saveExceptions(tx: Db, add: Exception[], by: string, changes: [string, string, string, string][]): Exception[] {
-  if (!add.length) return [];
-  const key = (e: Exception) => JSON.stringify([e.kind, e.from ?? null, e.to ?? null, [...(e.days ?? [])].sort(), [...(e.meals ?? [])].map((x) => x.toLowerCase()).sort(), [...(e.who ?? [])].map((x) => x.toLowerCase()).sort()]);
-  const had = listExceptions(tx).filter((e) => !add.some((x) => key(x) === key(e)));
+type Changes = [string, string, string, string][];
+/** The house's exceptions written whole. */
+function writeExceptions(tx: Db, xs: Exception[], by: string, changes: Changes): void {
   const h = getHouse(tx), state = stateOf(tx);
-  tx.update(house_t).set({ setup_state: JSON.stringify({ ...state, exceptions: [...had, ...add] }), updated_at: new Date().toISOString(), updated_by: by }).where(eq(house_t.id, h.id)).run();
+  tx.update(house_t).set({ setup_state: JSON.stringify({ ...state, exceptions: xs }), updated_at: new Date().toISOString(), updated_by: by }).where(eq(house_t.id, h.id)).run();
   changes.push(["house", h.id, "update", by]);
-  for (const e of add) ruleImpact({ stage: "read", rule: "exception.saved", quote: e.quote, before: null, after: { kind: e.kind, from: e.from, to: e.to, days: e.days, meals: e.meals, who: e.who }, effect: "added" });
+}
+/** Exceptions added or changed: one with the same id (a change) or the same kind, dates, how often, meals and people replaces
+ *  it. Logged. */
+export function saveExceptions(tx: Db, add: Exception[], by: string, changes: Changes): Exception[] {
+  if (!add.length) return [];
+  const key = (e: Exception) => JSON.stringify([e.kind, e.from ?? null, e.to ?? null, [...(e.days ?? [])].sort(), e.how_often ?? null, [...(e.meals ?? [])].map((x) => x.toLowerCase()).sort(), [...(e.who ?? [])].map((x) => x.toLowerCase()).sort()]);
+  const had = listExceptions(tx).filter((e) => !add.some((x) => x.id === e.id || key(x) === key(e)));
+  writeExceptions(tx, [...had, ...add], by, changes);
+  for (const e of add) ruleImpact({ stage: "read", rule: "exception.saved", quote: e.quote, before: null, after: { kind: e.kind, from: e.from, to: e.to, days: e.days, how_often: e.how_often, meals: e.meals, who: e.who }, effect: "added" });
   return add;
+}
+/** Exceptions removed by id; the ones that were there are returned (their days are planned again). Logged. */
+export function removeExceptions(tx: Db, ids: string[], by: string, changes: Changes): Exception[] {
+  const all = listExceptions(tx), gone = all.filter((e) => ids.includes(e.id));
+  if (!gone.length) return [];
+  writeExceptions(tx, all.filter((e) => !ids.includes(e.id)), by, changes);
+  for (const e of gone) ruleImpact({ stage: "read", rule: "exception.removed", quote: e.quote, before: { kind: e.kind, from: e.from, to: e.to, days: e.days, how_often: e.how_often }, after: null, effect: "dropped" });
+  return gone;
+}
+const KIND_WORDS: Record<ExceptionKind, string> = { away: "away", skip: "meal skipped", eat_out: "eat out", order_in: "order in", guest: "guests", fast: "fast",
+  box_off: "no box", own_dish: "their own dish", sick: "unwell", rushed: "short of time", special: "something special" };
+/** An exception in a few plain words, for the Butler's `saved` / `changed`: who, what, at which meals, when. */
+export function exceptionLine(e: Exception): string {
+  const when = e.how_often ? (e.how_often === "unplanned" ? "now and then, no set day" : e.how_often === "sometimes" ? "sometimes" : e.how_often.replace("/", " a ").replace(/^1 a/, "once a"))
+    : e.days?.length ? `on ${e.days.join(", ")}` : e.from ? (e.to && e.to !== e.from ? `${e.from} to ${e.to}` : e.from) : "";
+  const meals = e.meals?.length ? ` at ${e.meals.join(", ").toLowerCase()}` : "";
+  return `${e.who?.length ? `${e.who.join(" and ")}: ` : ""}${KIND_WORDS[e.kind] ?? e.kind}${meals}${when ? `, ${when}` : ""}${e.count ? ` (${e.count})` : ""}`;
 }
 
 // ── What the plan reads of them ──
@@ -67,6 +102,7 @@ export function saveExceptions(tx: Db, add: Exception[], by: string, changes: [s
 /** The dates of a range an exception holds on. */
 export const datesOf = (e: Exception, from: string, to: string): string[] => {
   const out: string[] = [];
+  if (isOccasional(e)) return out;
   for (let d = from; d <= to; d = addDays(d, 1)) if ((!e.from || d >= e.from) && (!e.to || d <= e.to) && (e.from || e.to || e.days?.length) && (!e.days?.length || e.days.includes(weekdayOf(d)))) out.push(d);
   return out;
 };
@@ -128,13 +164,15 @@ export function profileAt(p: ScoreProfile, exs: Exception[], date: string, slot:
   for (const k of PARTS) w[k] = Math.round((100 * w[k]) / sum);
   return { ...p, weights: w, ease_cutoff: Math.min(7, Math.max(sit?.ease_cutoff != null ? 0 : 2, cutoff)), person_min: Math.min(10, Math.max(4, min)) };
 }
-/** An exception as the read gave it, in shape; null when it is not one. Dates come worked out (saidDates). */
+/** An exception as the read gave it, in shape; null when it is not one: no date, no weekday and no how often. Dates come worked
+ *  out (saidDates). */
 export function exceptionIn(x: Record<string, unknown>, dates: { from: string; to: string }, id: string): Exception | null {
   const kind = EXCEPTION_KINDS.find((k) => k === x.kind);
   const strs = (v: unknown) => (Array.isArray(v) ? v.filter((y): y is string => typeof y === "string" && !!y.trim()).map((y) => y.trim()) : []);
   const days = strs(x.days).filter((d): d is Weekday => (WEEKDAYS as readonly string[]).includes(d));
-  if (!kind || (!dates.from && !days.length)) return null;
+  const howOften = howOftenOf(x.how_often);
+  if (!kind || (!dates.from && !days.length && !howOften)) return null;
   const n = typeof x.count === "number" && x.count > 0 ? Math.round(x.count) : null;
   return { id, kind, from: dates.from || null, to: dates.to || dates.from || null, days: days.length ? days : null, meals: strs(x.meals).length ? strs(x.meals) : null,
-    who: strs(x.who).length ? strs(x.who) : null, count: n, quote: typeof x.quote === "string" ? x.quote : "" };
+    who: strs(x.who).length ? strs(x.who) : null, count: n, ...(howOften ? { how_often: howOften } : {}), quote: typeof x.quote === "string" ? x.quote : "" };
 }

@@ -283,13 +283,13 @@
       "id": "otherDays",
       "fixed": true,
       "when": "household.help has cook",
-      "ask": "On her days off, who cooks, and is any meal eaten out or ordered in?",
+      "ask": "On her days off, who cooks? And do you ever eat out or order in? On set days, or now and then?",
       "recall": "You said: {{heard}}. Anything else about eating out or ordering in?",
-      "reask": "Who cooks on her days off, and do you eat out or order in?",
+      "reask": "Who cooks on her days off? And do you ever eat out or order in, on set days or now and then?",
       "fills": [
         "otherDays:text"
       ],
-      "help": "otherDays: who cooks on the days that need it, and any meal eaten out or ordered in (which meal, which day), in their words; \"\" for nothing.",
+      "help": "otherDays: who cooks on the days that need it, and any meal eaten out or ordered in (which meal, on which days, or now and then with no set day), in their words; \"\" for nothing.",
       "required": "first_plan",
       "core": "who cooks on the other days; meals eaten out or ordered in"
     },
@@ -297,13 +297,13 @@
       "id": "otherDays",
       "fixed": true,
       "when": "household.people",
-      "ask": "Who cooks at home, and is any meal eaten out or ordered in, on which days?",
+      "ask": "Who cooks at home? And do you ever eat out or order in? On set days, or now and then?",
       "recall": "You said: {{heard}}. Anything else about eating out or ordering in?",
-      "reask": "Who does the cooking, and do you eat out or order in on some days?",
+      "reask": "Who does the cooking? And do you ever eat out or order in, on set days or now and then?",
       "fills": [
         "otherDays:text"
       ],
-      "help": "otherDays: who cooks on the days that need it, and any meal eaten out or ordered in (which meal, which day), in their words; \"\" for nothing.",
+      "help": "otherDays: who cooks on the days that need it, and any meal eaten out or ordered in (which meal, on which days, or now and then with no set day), in their words; \"\" for nothing.",
       "required": "first_plan",
       "core": "who cooks on the other days; meals eaten out or ordered in"
     },
@@ -367,7 +367,7 @@
     {
       "id": "familyDinner",
       "fixed": true,
-      "ask": "What do you generally eat for dinner, and any day you order in or have something special? Recall what you had in the last few days too.",
+      "ask": "What do you generally eat for dinner, and any day you have something special? Recall what you had in the last few days too.",
       "recall": "You mentioned {{heard}} for dinner. Anything else?",
       "reask": "What do you usually have for dinner? A few dishes are enough.",
       "multi": true,

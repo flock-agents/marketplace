@@ -5,7 +5,7 @@ import { eq } from "drizzle-orm";
 import { cooks as cooks_t, house as house_t, people as people_t } from "./db/schema";
 import { appOf, FAST_KINDS, INSTEAD_STEP, RULE_WHATS, SKIPS, SLOTS, type GroceryApp, type RuleWhat, type Skip, type SlotKind } from "./db/constants";
 import { saidDates, WEEKDAYS, type Weekday } from "./dates";
-import { exceptionIn, saveExceptions, type Exception } from "./exceptions";
+import { exceptionIn, exceptionLine, listExceptions, removeExceptions, saveExceptions, type Exception } from "./exceptions";
 import { dishKey, plainWords } from "./dishText";
 import { getHouse, houseView, isObject, type Db } from "./family";
 import { bareDish, catalogItem, catalogKind, checkMealShape, catalogSub, isItemsPart, isLinkedPart, matchDish, PLANNER_READ_TAGS, type MealTemplate, type TemplatePart } from "./kinds";
@@ -16,7 +16,7 @@ import { addRule, getLibraryDish, getSlot, listLibrary, listRules, listSlots, re
   type Change, type Rule, type RuleInput, type Slot } from "./slotStore";
 import { catalogContents, cuisinesOf, daysOf, frequencyOf, groupOf, householdOf, kitchenDishes, mealLine, orderOf, tagOf, type SetupState, type WeekdayLunch, type FamilyCook } from "./setup";
 import { getRoles, matchPeople, rolesSaid, saveRoles } from "./roles";
-import { isHouseWord, isUnnamedPlaceholder, listCooks, listProfiles, listStays, saveCook, savePerson, type Cook } from "./profiles";
+import { isHouseWord, isUnnamedPlaceholder, listCooks, listProfiles, listStays, saveCook, type Cook } from "./profiles";
 import { askKey, type AskKind, type NewAsk } from "./updateState";
 import { ruleImpact } from "./ruleImpact";
 import { mealCategory } from "./score/window";
@@ -41,7 +41,7 @@ const compact = (o: Record<string, unknown>): Record<string, unknown> =>
   Object.fromEntries(Object.entries(o).filter(([, v]) => v !== null && v !== undefined && v !== "" && v !== false && !(Array.isArray(v) && !v.length)));
 
 /** What is saved, as the read is given it: people, their food, the meals with their plates numbered, the dishes, the family's
- *  own rules (by id), the cooks, the stays, the roles, the apps. Short: no history, no quotes but a rule's. */
+ *  own rules (by id), the cooks, the stays, the exceptions to their week (by id), the roles, the apps. Short: no history, no quotes but a rule's. */
 export function savedState(db: Db): Record<string, unknown> {
   const h = getHouse(db), view = houseView(h);
   let state: Partial<SetupState> = {};
@@ -63,6 +63,7 @@ export function savedState(db: Db): Record<string, unknown> {
     family_cooks: (state.family_cooks ?? []).map(({ quote: _q, ...f }) => f),
     weekday_lunch: (state.weekday_lunch ?? []).map(({ quote: _q, ...w }) => w),
     stays: listStays(db).map(({ said: _s, id: _i, ...s }) => compact(s as Record<string, unknown>)),
+    exceptions: listExceptions(db).map(({ overrides: _o, ...e }) => compact(e as Record<string, unknown>)),
     roles: compact(getRoles(db) as unknown as Record<string, unknown>),
     apps: compact({ connected: view.connected_apps }),
   });
@@ -405,12 +406,41 @@ function applyRules(tx: Db, v: unknown, ctx: ApplyCtx, out: Applied): void {
       Object.assign(r0, { what: "note", hard: false, slots: null, days: null, fast: undefined, fasting_food: null, words: r0.words ?? `fasts on ${r0.occasion}` });
     }
     const r = { ...r0, who: r0.who ? personIn(tx, r0.who, ctx.household) : null, ...(r0.when_present ? { when_present: peopleIn(tx, r0.when_present, ctx.household) } : {}) };
-    // A rule of someone not saved yet is never dropped (X1): they are saved under that word, and asked about once.
-    if (r.who && !known(tx, r.who)) { savePerson(tx, { name: r.who }, ctx.by, ctx.changes); out.asks.push(whoAskOf(r.who)); }
+    // A rule of someone not saved is never dropped (X1) and makes no person: it is the house's, their word kept in its words,
+    // and who they are is asked once only when it is a must (a hard rule kept from everyone).
+    if (r.who && !known(tx, r.who)) unknownWho(r, out);
     if (had) updateRule(tx, had.id, { ...r, said: ctx.saidOf(r.quote) } as Partial<RuleInput>, ctx.by, ctx.changes);
     else addRule(tx, { ...r, said: ctx.saidOf(r.quote) } as RuleInput, ctx.by, ctx.changes);
     (ctx.after ? out.changed : out.saved).push(`${r.who ?? "Everyone"}: ${r.quote}`);
   }
+}
+
+/** A rule whose `who` is no one saved, as the house's: its words say who it is for. Logged; a hard one asks who they are once. */
+function unknownWho(r: RuleInput, out: Applied): void {
+  const who = r.who!;
+  ruleImpact({ stage: "read", rule: "read.ruleWhoUnknown", quote: r.quote, before: who, after: "house", effect: "changed" });
+  Object.assign(r, { who: null, words: `${r.words ?? r.quote} (for ${who})` });
+  if (r.hard) out.asks.push(whoAskOf(who));
+}
+
+/** The exceptions to their week the read adds, changes (by id) or removes (by id), their dates worked out from today; someone
+ *  sick has a light-food note those days (a should, never a hard rule). Each is reported; the ones touched (before and after a
+ *  change) have their planned days planned again. */
+function applyExceptions(tx: Db, v: unknown, ctx: ApplyCtx & { today: string }, out: Applied): void {
+  const saved = listExceptions(tx), touched: Exception[] = [], put: Exception[] = [];
+  quotedItems(v, ctx.lines, "exception").forEach((x, i) => {
+    const op = str(x.op) || "add", had = str(x.id) ? saved.find((e) => e.id === str(x.id)) : undefined;
+    if (op === "remove") { touched.push(...removeExceptions(tx, had ? [had.id] : [], ctx.by, ctx.changes as never)); if (had) out.changed.push(`Removed: ${exceptionLine(had)}.`); return; }
+    const e = exceptionIn(x, saidDates(x, ctx.today), had?.id ?? `ex-${Date.now()}-${i}`);
+    if (!e) { ruleImpact({ stage: "read", rule: "read.exceptionShape", quote: str(x.quote), before: x, after: null, effect: "dropped" }); return; }
+    put.push({ ...e, who: e.who ? e.who.map((p) => personIn(tx, p, ctx.household)) : null });
+    if (had) touched.push(had);
+  });
+  const now = saveExceptions(tx, put, ctx.by, ctx.changes as never);
+  for (const e of now) (ctx.after ? out.changed : out.saved).push(`${exceptionLine(e)}.`);
+  for (const e of now.filter((x) => x.kind === "sick" && x.who?.length)) for (const who of e.who!)
+    addRule(tx, { hard: false, what: "note", who, words: "light food", slots: e.meals, from_date: e.from ?? null, to_date: e.to ?? null, days: e.days ?? null, quote: e.quote } as RuleInput, ctx.by, ctx.changes);
+  out.exceptions = [...touched, ...now];
 }
 
 /** The cooks the read adds, changes or removes; the house's one cook kept beside the list (the status and older readers). */
@@ -481,8 +511,9 @@ export function ensureBox(tx: Db, person: string, ctx: Pick<ApplyCtx, "by" | "ch
   ruleImpact({ stage: "read", rule: "invariant.box", quote: person, before: "carries the home lunch, no box", after: name, effect: "added" });
 }
 
-/** The kinds of question the read may ask during setup: what blocks the first plan. */
-export const SETUP_ASK_KINDS: readonly AskKind[] = ["who", "box", "allergy", "fast", "health"];
+/** The kinds of question the read may ask during setup: what blocks the first plan (a plate: only the base of a meal told
+ *  without one, as the prompt allows). */
+export const SETUP_ASK_KINDS: readonly AskKind[] = ["who", "box", "allergy", "fast", "health", "plate"];
 /** A who-question's subject: the person, never its wording ("nana's name", "your nana": nana), so one person is one question. */
 export const whoSubject = (about: string): string => plainWords(about).replace(/^(?:your|my|our|the) /, "").replace(/s? name$/, "").replace(/ s$/, "").trim();
 /** The read's questions as kept: each by its kind and what it is about, so one question is asked once, whatever its words. */
@@ -533,27 +564,19 @@ export function applyHousehold(tx: Db, json: Record<string, unknown>, ctx: Apply
   const num = (v: unknown) => (typeof v === "number" && v > 0 ? v : null);
   out.subscriptions = quotedItems(json.subscriptions, ctx.lines, "subscription").map((s) => ({ item: str(s.item), source: str(s.source), amount: num(s.amount), unit: str(s.unit) || null,
     every_days: num(s.every_days) })).filter((s) => s.item);
-  // The family's exceptions to their week (exceptions.ts), their dates worked out from today; someone sick has a light-food
-  // note those days (a should, never a hard rule).
-  if (ctx.today) {
-    const exs = quotedItems(json.exceptions, ctx.lines, "exception").flatMap((x, i) => { const e = exceptionIn(x, saidDates(x, ctx.today!), `ex-${Date.now()}-${i}`); return e ? [e] : []; })
-      .map((e) => ({ ...e, who: e.who ? e.who.map((p) => personIn(tx, p, ctx.household)) : null }));
-    out.exceptions = saveExceptions(tx, exs, ctx.by, ctx.changes as any);
-    for (const e of out.exceptions.filter((x) => x.kind === "sick" && x.who?.length)) for (const who of e.who!)
-      addRule(tx, { hard: false, what: "note", who, words: "light food", slots: e.meals, from_date: e.from ?? null, to_date: e.to ?? null, days: e.days ?? null, quote: e.quote } as RuleInput, ctx.by, ctx.changes);
-  }
+  if (ctx.today) applyExceptions(tx, json.exceptions, { ...ctx, today: ctx.today }, out);
   out.dayPlates = quotedItems(json.day_plates, ctx.lines, "day_plate").filter((x) => DATE.test(str(x.date)) && getSlot(tx, str(x.meal)) && strs(x.dishes).length)
     .map((x) => ({ date: str(x.date), meal: getSlot(tx, str(x.meal))!.name, dishes: strs(x.dishes), quote: str(x.quote) }));
-  out.corrected = ["meals", "plates", "dishes", "rules", "cooks", "people"].some((k) => items(json[k]).some((x) => (str(x.op) === "change" || str(x.op) === "remove" || !!str(x.was)) && quoted(str(x.quote), ctx.lines)));
+  out.corrected = ["meals", "plates", "dishes", "rules", "cooks", "people", "exceptions"].some((k) => items(json[k]).some((x) => (str(x.op) === "change" || str(x.op) === "remove" || !!str(x.was)) && quoted(str(x.quote), ctx.lines)));
   if (isObject(json.roles) && quoted(str(json.roles.quote), ctx.lines)) {
     const known = tx.select().from(people_t).all().filter((p) => p.active !== 0).map((p) => p.name);
     const given = { ...(strs(json.roles.decides).length ? { decides: matchPeople(strs(json.roles.decides).filter((n) => !isHouseWord(n)), known) } : {}),
       ...(strs(json.roles.shops).length ? { shops: matchPeople(strs(json.roles.shops).filter((n) => !isHouseWord(n)), known) } : {}) };
     if (Object.keys(given).length) (ctx.after ? out.changed : out.saved).push(rolesSaid(saveRoles(tx, given, ctx.by, ctx.changes)));
   }
-  // During setup only what blocks the plan is asked (who someone is, a box, an allergy, a health need, a fast); a dish, plate
-  // or word is settled through the plan's feedback (owner, X3).
-  // After setup a visit's dates too; a dish, plate or word question never (the plan and its feedback settle those: Y3).
+  // During setup only what blocks the plan is asked (who someone is, a box, an allergy, a health need, a fast, a meal's missing
+  // base); a dish or word is settled through the plan's feedback (owner, X3).
+  // After setup a visit's dates too; a dish or word question never (the plan and its feedback settle those: Y3).
   out.asks = [...out.asks, ...readAsks(json.asks).filter((a) => SETUP_ASK_KINDS.includes(a.kind) || (ctx.after && a.kind === "visit"))];
   return out;
 }

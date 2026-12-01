@@ -11,8 +11,13 @@ export type FindingKind = "rule" | "twice" | "same_day" | "not_listed" | "made" 
 /** A thing code noticed: its kind, the sentence the model reads, and what it is about. */
 export type Finding = { kind: FindingKind; text: string; dish?: string; who?: string[] };
 
-/** The statement every prompt that carries findings has, in its system prompt (tested: findings.test.ts). */
-export const FINDINGS_NOTE = "`findings` are automatic observations by code, not rules. Code may be wrong about them. Weigh each one against the family's own words and the whole plan, then decide yourself: keep the plate as it is, change a dish, give someone their own dish or keep a dish off someone, or ask one question. When you keep something a finding points at, say why in a few words.";
+const FINDINGS_HEAD = "`findings` are automatic observations by code, not rules. Code may be wrong about them. Weigh each one against the family's own words and the whole plan, then decide yourself: keep the plate as it is, change a dish, give someone their own dish or keep a dish off someone";
+const FINDINGS_TAIL = ". When you keep something a finding points at, say why in a few words.";
+/** The statement every prompt that carries findings has, in its system prompt (tested: findings.test.ts): this one where the
+ *  answer has a question field; FINDINGS_NOTE_NO_ASK where it has none. */
+export const FINDINGS_NOTE = `${FINDINGS_HEAD}, or ask one question${FINDINGS_TAIL}`;
+/** FINDINGS_NOTE for a prompt whose answer cannot ask: no question offered. */
+export const FINDINGS_NOTE_NO_ASK = `${FINDINGS_HEAD}${FINDINGS_TAIL}`;
 
 const andList = (xs: string[]) => (xs.length <= 1 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`);
 /** The sentences of findings, each once. */
