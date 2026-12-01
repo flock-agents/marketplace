@@ -76,7 +76,7 @@ describe("M1: the profile from a real setup chat", () => {
     const chat = conversation("shiva-exp25").slice(0, 12).map((l, i) => ({ id: `m${i}`, who: l.who, text: l.text }));
     const r = await k.op("tell", { lines: chat, butler: "Butler" });
     expect(r.ok).toBe(true);
-    expect(model.purposes()).toEqual(["read"]);
+    expect(model.purposes()).toEqual(["read", "verify"]);
     // The Butler's lines are the assistant's, the family's are theirs.
     expect(model.calls[0].user).toContain("Assistant: Hi Shiva!");
     expect(model.calls[0].user).toContain("Shiva: ya so we're all veg");
@@ -100,7 +100,7 @@ describe("M1: the profile from a real setup chat", () => {
     const chat = [{ id: "a", who: "Shiva", text: "we're all veg" }];
     await k.op("tell", { lines: chat });
     await k.op("tell", { lines: chat });
-    expect(model.purposes()).toEqual(["read"]);
+    expect(model.purposes()).toEqual(["read", "verify"]);
   });
 
   it("only the Butler's own lines: no call", async () => {

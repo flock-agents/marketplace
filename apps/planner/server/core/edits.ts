@@ -134,6 +134,7 @@ function need(u: Partial<Need>, had: Need | undefined, id: string, today: string
     hard: typeof u.hard === "boolean" ? u.hard : had?.hard ?? false,
     ...((u.everyone ?? had?.everyone) ? { everyone: true } : {}),
     scope: u.scope === "range" || u.scope === "plate" ? u.scope : had?.scope ?? "plate",
+    ...((u.when !== undefined ? strs(u.when) : had?.when ?? []).length ? { when: u.when !== undefined ? strs(u.when) : had!.when } : {}),
     said: u.said ? saidOf(u.said, today) : had?.said ?? { quote: "", by: null, on: today },
   };
 }

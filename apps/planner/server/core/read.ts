@@ -18,6 +18,22 @@ export type ReadResult = { changes: Changes; touches: Touch[]; answered: string[
   planQuestion: string | null; saved: string[]; ratings: DishRating[]; newDishesPerWeek: number | null };
 export type OpenSetupQuestion = { id: string; ask: string };
 
+/** How a need is saved with common sense: shared by the read and its check. */
+export const NEED_RULES = `  - Only the meals it is about: "plain phulka or chapati, less oil" is about meals with roti, never breakfast without roti.
+  - A preference about a dish holds only when that dish is in the meal, and its words say so: "extra ghee on her chapati" is
+    "When there is roti or chapati, add ghee to hers", with when: ["roti", "chapati", "phulka"]; "no edamame in poha" is "When
+    there is poha, no edamame in it", with when: ["poha"]. when lists the dish words that must be on the plate for the need to
+    hold; leave it out for a need that holds at every meal of its scope. A condition stays a condition, never "always X".
+  - Break a mixed need into its parts, each its own need: "low oil, high protein: plain phulka or chapati, sabzi with less oil"
+    is three: "less oil in their sabzis"; "plain wheat phulka or chapati when roti is served" (when: ["roti", "chapati",
+    "phulka", "paratha"]); "some protein at the main meals, from the family's usual foods (dal, paneer, curd, eggs)".
+  - Their usual patterns are needs too: "breakfast is mostly eggs, sometimes poha" (Breakfast, range), "lunch is roti and one
+    sabzi" (Lunch, plate), beside the slot's usual words.
+  - Plain facts stay plain ("vegetarian, eggs are fine", "no nuts in the school box", "two phulkas and no rice at dinner",
+    "khichdi on Friday dinner", "rajma chawal about twice a week"); never their whole sentence.
+  - One need once: a need already saved with the same meaning is changed by its id, never saved again.
+`;
+
 export const READ_SYSTEM = `You keep an Indian family's household for their meal planner. You get the household as saved, the chat before
 (for what "he", "that one" or "yes" refer to) and the NEW lines. Return, as JSON, only what the new lines add, change or remove. Code
 saves exactly what you write; what you leave out stays as it is.
@@ -70,20 +86,15 @@ The household is mostly their own words, organised by group or person:
   lunch on those days; remove an item only when it no longer happens at all.
 - routine.cooks: each cook's visit, one item a visit: cook (their name when said, else "the cook"; never invent a name), paid (true for a paid cook, false
   for someone of the family), days (in words: "Mon to Sat"), at (time, "07:30"), meals (the slots that visit makes), time (how
-  much time they have, their words: "about an hour"). A correction ("7:30 not 7") changes that visit by its id. Who of the family
+  much time they have, their words: "about an hour"). A visit already saved is changed by its id, never saved again; a visit
+  with no meals is no visit. A correction ("7:30 not 7") changes that visit by its id. Who of the family
   cooks on the cook's days off is a visit too ("on Sundays my wife makes breakfast and dinner").
 - routine.words: { add, remove }: anything else about how they eat, in their words (ordering in now and then, with no set day).
 - needs: everything about food that should shape plans, each on the node it belongs to (node: its id; a new node's id as you
   gave it in tree.upsert): what they eat or don't, a diet, an allergy, health, likes and dislikes, portions, a fast, a box,
-  how often they want something. Write each as what the family means, as a clear and specific rule a cook can act on at a meal:
-  for whom, at which meals, when it applies and what to do then. A wish behind a rule is written as the rule they mean, conditional
-  where they mean a condition, never a blanket "always X" or a bare label: "extra ghee for the little one" is "For <her name>: when a slight
-  variation of a dish makes it richer in good fat and micronutrients (roti to ghee roti or a paratha, plain dosa to ghee dosa),
-  make that variation for her plate"; "low oil, high protein" is "For <his name>: the less oily variation of a dish (phulka, not
-  paratha; a dry sabzi, not a fry), and a protein dish at the meal (dal, paneer, eggs, sprouts, curd)". Plain facts stay plain
-  ("vegetarian, eggs are fine", "no nuts in the school box", "two phulkas and no rice at dinner", "one sabzi is enough at lunch",
-  "khichdi on Friday dinner", "rajma chawal about twice a week"); never their whole sentence.
-  scope: "plate" for a need judged on one person's plate at one meal (a diet, an allergy, a portion, a dish kept for a set day,
+  how often they want something. Save each with common sense, as a clean and specific rule a cook can act on: for whom, at
+  which meals and in which situation it really applies, and what to do then.
+${NEED_RULES}  scope: "plate" for a need judged on one person's plate at one meal (a diet, an allergy, a portion, a dish kept for a set day,
   how a dish is made for them); "range" for a need judged across days: how often something comes, repeats and variety ("rice
   about once a week", "dosa weekly", "not the same sabzi again so soon", "chole once a week"). A dish they keep for a set day ("Friday is khichdi night",
   "Sunday is always poha") is a need on the household with that meal and those days, also in the slot's usual, so plans put it
@@ -141,7 +152,7 @@ const NODE = { type: "object", properties: { id: NS, kind: { type: "string", enu
   parent: NS, about: STRS, presence: { type: "object", properties: { usuallyHome: { type: "boolean" }, stays: DATED, away: DATED, drop: DATED } },
   said: { type: "array", items: SAID } } };
 const NEED = { type: "object", properties: { node: { type: "string" }, id: NS, text: { type: "string" }, meals: STRS, days: NS,
-  from: NS, to: NS, hard: { type: "boolean" }, everyone: { type: "boolean" }, scope: { type: "string", enum: ["plate", "range"] }, said: SAID },
+  from: NS, to: NS, hard: { type: "boolean" }, everyone: { type: "boolean" }, scope: { type: "string", enum: ["plate", "range"] }, when: STRS, said: SAID },
   required: ["node", "text", "hard", "scope"] };
 const BAR = { type: "object", properties: { bar: { type: "string", enum: ["plate", "need", "effort", "variety"] }, way: { type: "string", enum: ["stricter", "looser"] },
   why: { type: "string" } }, required: ["bar", "way", "why"] };
@@ -215,4 +226,30 @@ export async function readStep(ask: Ask, i: ReadInput): Promise<Asked<ReadResult
       rating: (["good", "okay", "didnt_work"] as const).find((v) => v === x.rating) ?? null, note: str(x.note) || null, again: typeof x.again === "boolean" ? x.again : null })),
     newDishesPerWeek: [0, 2, 4, 7].includes(j.new_dishes_per_week as number) ? (j.new_dishes_per_week as number) : null,
   } };
+}
+
+export const VERIFY_SYSTEM = `You check what was just saved from an Indian family's new chat lines into their meal planner's household, with common
+sense, as someone who cooks for them would read it. You get the new lines, what the read saved from them, and the household now
+(every need and routine item with its id). Return, as JSON, only corrections, in the read's shape: needs { upsert, remove } (a need's
+id in upsert changes that need; a new need names its node), routine { slots, where, cooks: { upsert, remove } }. Code applies them
+once, as given; what you leave out stays.
+
+Look for: something the lines said that was missed; a need too broad (saved for every meal when it is about some, or a dish
+preference without its when); too literal (a label kept instead of what they mean); a mixed need not broken into its parts; a need
+on the wrong person or meals; and duplicates (the same need or the same cook visit saved twice: remove the extra by its id). How a
+need is saved:
+${NEED_RULES}
+Change nothing that is right. When nothing needs correcting, return {}.`;
+
+export const VERIFY_SCHEMA = { type: "object", properties: { needs: READ_SCHEMA.properties.needs, routine: ROUTINE } };
+
+export type VerifyInput = { lines: ChatLine[]; saved: Changes; household: Household };
+
+/** One check of what a read saved: its corrections, to apply once through the same edit path. */
+export async function verifyStep(ask: Ask, i: VerifyInput): Promise<Asked<Changes>> {
+  const user = ["New lines:", ...i.lines.map((l) => `${l.who}: ${l.text}`), "", "What the read saved from them:", JSON.stringify(i.saved), "",
+    "Household now:", householdText(i.household)].join("\n");
+  const r = await ask<{ needs?: Changes["needs"]; routine?: Changes["routine"] }>("verify", { system: VERIFY_SYSTEM, user, schema: VERIFY_SCHEMA });
+  if (!r.ok) return r;
+  return { ok: true, json: { needs: r.json?.needs, routine: r.json?.routine } };
 }

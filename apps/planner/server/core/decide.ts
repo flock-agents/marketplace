@@ -1,11 +1,13 @@
 // The decision scorer: the same four criteria as the LLM scorer (score.ts), asked of Flock's decision model (one pass, a level or
 // a yes-probability per question, no text). Every question is narrowed to what it judges:
 //   - meal questions: each present person's plate at each meal (a score, with only that person's plate and the plate needs that
-//     hold for them there: their own and their groups', scoped by meal and dates in presence.ts), each plate need at each meal it
-//     holds at (yes or no, with the plates of the people it holds for), and each cooking session's effort against the cook's time;
+//     hold for them there: their own and their groups', scoped by meal and dates in presence.ts, and a need about a dish only
+//     when that dish is on their plate), each plate need at each meal it holds at (yes or no, with the plates of the people it
+//     holds for), and each cooking session's effort against the cook's time;
 //   - range questions, on a window view (the recent days and the planned days, as dates, meals and dishes) with code's findings
 //     (automatic observations, not rules): variety, and each range need (how often, repeats).
-// Plate questions never judge range needs. Each kind goes in as few calls as the decision model's question cap allows, in
+// Every state carries the family's usual food (slots' usual words and range needs), so a plate is judged as this family eats and
+// variety against what they expect to repeat. Plate questions never judge range needs. Each kind goes in as few calls as the decision model's question cap allows, in
 // parallel. The decision model gives no reasons, so one small text call writes short reasons for the items below the household's
 // bars only (types.ts Bars), with the meals to change; when everything passes there is no text call. The answer has the LLM
 // scorer's shape, so the loop and the reply are the same. A decision model that is not there is said plainly, never another scorer.
@@ -16,7 +18,7 @@ import { dishesLine, nameOf, needsText, needText } from "./context";
 import { findingsSection } from "./findings";
 import { needsFor, platesFor, presentAt } from "./presence";
 import type { Finding, MealScore, Scorer, ScoreInput, Scores } from "./score";
-import { allNeeds, DEFAULT_BARS, mealKey, scopeOf, type Bars, type Household, type Need, type PlannedMeal } from "./types";
+import { allNeeds, DEFAULT_BARS, holdsFor, mealKey, scopeOf, type Bars, type Household, type Need, type PlannedMeal } from "./types";
 
 /** The most questions the decision model takes in one call (Flock's System One check). */
 export const MAX_QUESTIONS = 20;
@@ -79,15 +81,17 @@ function mealItems(h: Household, m: PlannedMeal, add: (it: Omit<Item, "name">) =
   const present = presentAt(h.tree, h.routine.where, m.date, m.meal);
   const plates = platesFor(m, present, h.tree);
   const usual = usualAt(h, m.meal);
-  const needsOf = (who: string) => needsFor(h.tree, who, present, m.date, m.meal).filter((x) => scopeOf(x) === "plate");
+  // Only the plate needs that hold for this person here: their meals and dates (presence.ts) and, for a need about a dish, that
+  // dish on their plate (types.ts holdsFor).
+  const needsOf = (p: (typeof plates)[number]) => needsFor(h.tree, p.who, present, m.date, m.meal).filter((x) => scopeOf(x) === "plate" && holdsFor(x, p.dishes));
   const plateText = (p: (typeof plates)[number]) => `${nameOf(h.tree, p.who)}${p.packed ? " (packed)" : ""}: ${p.dishes.join(", ") || "(nothing)"}${p.note ? ` [${p.note}]` : ""}`;
   for (const p of plates) {
     const text = `${nameOf(h.tree, p.who)}'s plate at ${at(m)}${p.packed ? " (packed)" : ""}: ${p.dishes.join(", ") || "(nothing)"}${p.note ? ` [${p.note}]` : ""}`;
     add({ group: "meal", kind: "plate", ref: p.who, text, meals: [mealKey(m)], question: { type: "score", criteria: PLATE_LEVELS,
-      instructions: `${text}.${usual ? ` What this family generally eats at ${m.meal}: ${usual}.` : ""} Their needs here: ${needsOf(p.who).map((x) => x.text).join("; ") || "none said"}. How well does this plate fit them?` } });
+      instructions: `${text}.${usual ? ` What this family generally eats at ${m.meal}: ${usual}.` : ""} Their needs here: ${needsOf(p).map((x) => x.text).join("; ") || "none said"}. Is this the kind of food this family eats, and how well does this plate fit them?` } });
   }
   const byNeed = new Map<string, { need: Need & { node: string }; plates: typeof plates }>();
-  for (const p of plates) for (const x of needsOf(p.who)) {
+  for (const p of plates) for (const x of needsOf(p)) {
     const e = byNeed.get(x.id) ?? { need: x, plates: [] };
     e.plates.push(p);
     byNeed.set(x.id, e);
@@ -111,7 +115,7 @@ export function decisionItems(i: ScoreInput): Item[] {
       instructions: `${text}. The time this cook has: ${s.time || "as the family said"}. How well does this cooking fit that time?` } });
   }
   add({ group: "range", kind: "variety", ref: "", text: "variety across the days", meals: [], question: { type: "score", criteria: VARIETY_LEVELS,
-    instructions: "The recent and planned days, with the repeats in the findings: how varied are they, with the repeats the family asked for?" } });
+    instructions: "The recent and planned days, with the repeats in the findings: how varied are they, judged against what this family expects to repeat (their usual food) and the repeats they asked for?" } });
   for (const x of allNeeds(h).filter((n) => scopeOf(n) === "range")) {
     add({ group: "range", kind: "need", ref: x.id, text: `the need ${needText(h, x)}`, meals: [], question: { type: "noul",
       instructions: `The need ${needText(h, x)}. Do the days shown keep it?` } });
@@ -128,9 +132,16 @@ export function windowText(i: Pick<ScoreInput, "plan" | "history">): string {
   return ["Recent days:", ...(recent.length ? lines(recent) : ["(none)"]), "", "Planned days:", ...(planned.length ? planned : ["(none)"])].join("\n");
 }
 
-/** Each group's state: a meal question carries all it judges; a range question sees the window and the findings. */
+/** The family's usual food and patterns, in their words: each slot's usual and every range need. One line a slot or pattern. */
+export function usualFoodText(h: Household): string {
+  const slots = h.routine.meals.filter((m) => m.usual?.trim()).map((m) => `${m.name}: ${m.usual!.trim()}`);
+  const patterns = allNeeds(h).filter((x) => scopeOf(x) === "range").map((x) => x.text);
+  return ["The family's usual food (what they normally eat and expect to repeat):", ...[...slots, ...patterns].map((l) => `- ${l}`)].join("\n");
+}
+
+/** Each group's state: the guide and the family's usual food; a range question also sees the window and the findings. */
 export const decisionState = (group: Group, i: ScoreInput): string =>
-  group === "meal" ? MEAL_GUIDE : [RANGE_GUIDE, "", windowText(i), "", ...findingsSection(i.findings)].join("\n");
+  (group === "meal" ? [MEAL_GUIDE, "", usualFoodText(i.household)] : [RANGE_GUIDE, "", usualFoodText(i.household), "", windowText(i), "", ...findingsSection(i.findings)]).join("\n");
 
 export const REASONS_SYSTEM = `A family's meal plan was checked and the items listed failed. For each item, say in one or two plain sentences exactly
 what is wrong and what would fix it, for the planner who will change those meals, and list the meals to change (as "YYYY-MM-DD

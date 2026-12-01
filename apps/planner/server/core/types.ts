@@ -21,9 +21,13 @@ export type NeedScope = "plate" | "range";
  *  her"), never a blanket "always X". With the scope the model wrote: meals ([] for all), days in words ("Thursdays", "school
  *  days"; empty for every day), from/to dates when it holds for a while, hard (allergy, diet, religion, health, a fast: always
  *  kept) or soft. `everyone`: it holds for everyone at the table while this node is there ("while my parents are here, no egg
- *  dishes for anyone"). `scope`: plate (the default) or range. */
-export type Need = { id: string; text: string; meals: string[]; days?: string | null; from?: string | null; to?: string | null; hard: boolean; everyone?: boolean; scope?: NeedScope; said: Said };
+ *  dishes for anyone"). `scope`: plate (the default) or range. `when`: dish words, one of which must be on the plate for the need
+ *  to hold there ("roti", "chapati" for "ghee on her chapati"); none: it holds at every meal of its scope. */
+export type Need = { id: string; text: string; meals: string[]; days?: string | null; from?: string | null; to?: string | null; hard: boolean; everyone?: boolean; scope?: NeedScope; when?: string[]; said: Said };
 export const scopeOf = (x: Pick<Need, "scope">): NeedScope => (x.scope === "range" ? "range" : "plate");
+/** Does a need hold for these dishes: it names no dish words, or one of its words is in one of the dishes' names. */
+export const holdsFor = (x: Pick<Need, "when">, dishes: readonly string[]): boolean =>
+  !x.when?.length || x.when.some((w) => dishes.some((d) => d.toLowerCase().includes(w.trim().toLowerCase())));
 
 /** The household, a group in it (visiting "Parents", "the kids") or one person, only when someone needs something of their own.
  *  `needs`: everything about their food that should shape plans; `about`: other facts, not food (age, school, daycare). */

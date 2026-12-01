@@ -1,5 +1,6 @@
 // A fake model for the core's tests: each purpose answers from a list in order (the last answer repeats), and every call is
-// recorded (purpose, system, user), so a test holds the pipeline's trace and what each prompt carried.
+// recorded (purpose, system, user), so a test holds the pipeline's trace and what each prompt carried. The read's check (verify)
+// corrects nothing unless a test gives it answers.
 import type { ModelCall, ModelRequest } from "../model";
 import { readFileSync } from "fs";
 import { join } from "path";
@@ -12,7 +13,7 @@ export function fakeModel(answers: Partial<Record<string, Answer[]>>): Fake {
   const used: Record<string, number> = {};
   const call = (async (req: ModelRequest) => {
     calls.push(req);
-    const list = answers[req.purpose ?? ""];
+    const list = answers[req.purpose ?? ""] ?? (req.purpose === "verify" ? [{}] : undefined);
     if (!list?.length) return { ok: false, code: "unavailable", message: `no fake answer for ${req.purpose}` };
     const n = used[req.purpose!] ?? 0;
     used[req.purpose!] = n + 1;

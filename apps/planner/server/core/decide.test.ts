@@ -63,7 +63,9 @@ describe("the decision scorer", () => {
     // 2 plates at lunch (Mira is out), 3 at dinner, Asha's one session; vegetarian at both meals, low oil at both, soft food at dinner.
     expect(meals.filter((x) => x.type === "score")).toHaveLength(6);
     expect(meals.filter((x) => x.type === "noul")).toHaveLength(5);
-    expect(meals[0].instructions).toBe("Asha's plate at Thu 2026-12-03 Lunch: Phulka, Bhindi sabzi. What this family generally eats at Lunch: roti and a sabzi. Their needs here: vegetarian; low oil. How well does this plate fit them?");
+    expect(meals[0].instructions).toBe("Asha's plate at Thu 2026-12-03 Lunch: Phulka, Bhindi sabzi. What this family generally eats at Lunch: roti and a sabzi. Their needs here: vegetarian; low oil. Is this the kind of food this family eats, and how well does this plate fit them?");
+    // Every state carries the family's usual food: the slots' usual words and the range needs.
+    for (const c of decide.calls) expect(c.state).toContain("The family's usual food (what they normally eat and expect to repeat):\n- Lunch: roti and a sabzi\n- Dinner: rice and dal\n- rice about once a week");
     expect(meals.find((x) => x.instructions.startsWith("Ravi's plate at Thu 2026-12-03 Lunch"))!.instructions).toContain("Their needs here: vegetarian.");
     expect(meals.filter((x) => x.instructions.includes("soft food"))).toHaveLength(2);
     // The range need is never on a plate; it and variety are asked on the window.
@@ -75,6 +77,20 @@ describe("the decision scorer", () => {
     expect(decide.calls[0].task).toBe("plan");
     const kept = k.rows("slot_days").map((x) => JSON.parse(x.scores));
     expect(kept[1].plates.map((p: { who: string; score: number }) => [p.who, p.score])).toEqual([["asha", 8.8], ["ravi", 8.8], ["mira", 8.8]]);
+  });
+
+  it("a need about a dish is asked only where that dish is on the person's plate", async () => {
+    const decide = fakeDecider();
+    const ghee = { ...need("r-ghee", "when there is roti or phulka, add ghee to hers"), when: ["roti", "phulka"] };
+    const model = fakeModel({ plan: [{ meals: day("2026-12-03") }], reply: [REPLY] });
+    const k = await boot({ model, now: NOW, decide, scorer: "decide" });
+    const s = k.planner.week.households.load();
+    const tree = HOME.tree.map((n) => (n.id === "ravi" ? { ...n, needs: [ghee] } : n));
+    k.planner.week.households.save({ ...s, household: { ...HOME, tree, bars: s.household.bars } as never }, "test");
+    await k.op("plan", { from: "2026-12-03", days: 1 });
+    const asked = Object.values(decide.calls[0].questions).filter((q) => q.instructions.includes("add ghee to hers"));
+    // Ravi has Phulka at lunch (his plate and its need question); dinner is rice and dal: the need is not asked there.
+    expect(asked.map((q) => q.instructions.slice(0, 40))).toEqual(["Ravi's plate at Thu 2026-12-03 Lunch: Ph", "At Thu 2026-12-03 Lunch, the plates: Rav"]);
   });
 
   it("the window shows the last days of history and the planned days, with weekdays", () => {

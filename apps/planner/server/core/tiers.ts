@@ -5,9 +5,9 @@
 import type { ModelRequest } from "../model";
 
 export type Tier = ModelRequest["tier"];
-export type Purpose = "read" | "plan" | "revise" | "score" | "reasons" | "reply";
+export type Purpose = "read" | "verify" | "plan" | "revise" | "score" | "reasons" | "reply";
 
-export const TIERS: Readonly<Record<Purpose, Tier>> = { read: "balanced", plan: "balanced", revise: "best", score: "balanced", reasons: "fast", reply: "balanced" };
+export const TIERS: Readonly<Record<Purpose, Tier>> = { read: "balanced", verify: "balanced", plan: "balanced", revise: "best", score: "balanced", reasons: "fast", reply: "balanced" };
 export const DEFAULT_TIER: Tier = "balanced";
 
 /** The tier of a purpose; an unknown one is balanced, logged. */

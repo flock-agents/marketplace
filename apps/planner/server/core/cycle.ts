@@ -3,19 +3,19 @@
 // its trace (the steps it took), so tests can hold the single pipeline.
 import { addDays, mondayOf } from "../dates";
 import type { Ask } from "./ask";
-import { mealLine } from "./context";
-import { applyChanges, changesAnything } from "./edits";
+import { mealLine, needsText } from "./context";
+import { applyChanges, changesAnything, type Changes } from "./edits";
 import { ASSISTANT, type ChatLine, type HouseholdStore, type Stored } from "./householdStore";
 import { planLoop, type LoopResult } from "./loop";
 import type { Target } from "./plan";
 import type { PlanStore, StoredMeal } from "./planStore";
 import { slotDays, slotsOf } from "./slots";
 import { SPECIAL_ID } from "../setupQuestions";
-import { readStep, type DishRating, type OpenSetupQuestion, type Touch } from "./read";
+import { readStep, verifyStep, type DishRating, type OpenSetupQuestion, type Touch } from "./read";
 import { daysText, inDayOrder, messageText, rangeTitle } from "./render";
 import { replyStep } from "./reply";
 import { anyFails, failing, type Scorer } from "./score";
-import { mealKey, type PlannedMeal } from "./types";
+import { mealKey, type Household, type PlannedMeal } from "./types";
 
 /** A line's words as lines are compared for repeats. */
 const textKey = (l: ChatLine): string => `t:${l.text.toLowerCase().replace(/\s+/g, " ").trim()}`;
@@ -24,6 +24,8 @@ const textKey = (l: ChatLine): string => `t:${l.text.toLowerCase().replace(/\s+/
 export const PLAN_LATER = "Your plan is on its way.";
 /** How far back the planner sees what was eaten. */
 export const HISTORY_DAYS = 14;
+/** How many of the family's earlier lines the reply sees, so it never asks again what they answered. */
+const EARLIER_KEPT = 40;
 /** How far ahead a message's read sees the planned meals. */
 export const AHEAD_DAYS = 21;
 /** Chat lines kept as context for the next read. */
@@ -73,7 +75,8 @@ export function cycle(d: CycleDeps) {
   async function replyWords(stored: Stored, talk: Talk, changed: PlannedMeal[], shown: PlannedMeal[], unresolved: string[], trace: string[]) {
     trace.push("reply");
     const tree = stored.household.tree;
-    const r = await replyStep(d.ask, { ...talk, changed: daysText(changed, tree), plan: daysText(shown, tree), unresolved });
+    const earlier = stored.setup.chat.filter((l) => l.who !== ASSISTANT).map((l) => `${l.who}: ${l.text}`).slice(-EARLIER_KEPT);
+    const r = await replyStep(d.ask, { ...talk, changed: daysText(changed, tree), plan: daysText(shown, tree), unresolved, earlier, needs: needsText(stored.household) });
     return r.ok ? r.json : { message: "", question: talk.readQuestion };
   }
 
@@ -98,6 +101,18 @@ export function cycle(d: CycleDeps) {
     return { ...loop, shown, words };
   }
 
+  /** The household with a read's changes in and, when it saved anything, one check's corrections applied once through the
+   *  same edit path; null when the check did not answer (the lines are read again next time, never saved unchecked). */
+  async function checked(h: Household, changes: Changes, lines: ChatLine[], today: string, trace: string[]): Promise<Household | null> {
+    const read = applyChanges(h, changes, today);
+    if (!changesAnything(changes)) return read;
+    trace.push("verify");
+    const v = await verifyStep(d.ask, { lines, saved: changes, household: read });
+    if (!v.ok) { d.log(`verify failed: ${v.code} ${v.message}`); return null; }
+    d.log(`verify corrections: ${JSON.stringify(v.json).slice(0, 4000)}`);
+    return applyChanges(read, v.json, today);
+  }
+
   /** A message from the family: read it, save it, and fix the plan where it now fails. `feedback`: said about the plan. */
   async function message(lines: ChatLine[], opts: { by: string }): Promise<MessageResult> {
     const trace: string[] = [];
@@ -120,9 +135,11 @@ export function cycle(d: CycleDeps) {
     const read = await readStep(d.ask, { household: stored.household, today, lines: fresh, recent: stored.setup.chat, planned: ahead.map(asPlanned), open: d.openQuestions(stored) });
     if (!read.ok) { d.log(`read failed: ${read.code} ${read.message}`); return { ok: false, notRead: true, trace }; }
     const r = read.json;
+    const household = await checked(stored.household, r.changes, fresh, today, trace);
+    if (!household) return { ok: false, notRead: true, trace };
     const now = new Date().toISOString();
     const next: Stored = {
-      household: applyChanges(stored.household, r.changes, today),
+      household,
       setup: {
         ...stored.setup,
         // "Anything special?" is closed only by a reply after it was asked, never by a read that thinks
