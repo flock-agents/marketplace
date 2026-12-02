@@ -87,4 +87,30 @@ describe("ask once", () => {
     expect(user.split("Questions already asked:")[1]!.split("Their saved needs:")[0]).not.toContain("Read asks this?");
     expect(user).toContain("Read asks this?");
   });
+
+  it("a read question that a later step supersedes is not stored", async () => {
+    const rest = ["2026-12-07", "2026-12-08"].map(dinner);
+    const model = fakeModel({ read: [{ ...touch("something lighter"), plan_ok: true, question: "Read asks this?" }], plan: [{ meals: [light("Moong dal khichdi")] }, { meals: rest }],
+      score: [allPass(DATES.map(dinner)), allPass(rest)], reply: [{ message: "Lighter.", question: "" }, { message: "Rest planned.", question: "Sent question?" }] });
+    const k = await settled(model);
+    await k.op("tell", { lines: [{ text: "good, make Saturday lighter", who: "Shiva" }] });
+    const texts = k.planner.week.households.load().setup.questions.map((q) => q.text);
+    expect(texts).toContain("Sent question?");
+    expect(texts).not.toContain("Read asks this?");
+  });
+
+  it("the family's line shows only when it was read at the closing time", async () => {
+    const model = fakeModel({ read: [touch("lighter")], plan: [{ meals: [light("Moong dal khichdi")] }, { meals: [light("Vegetable soup")] }],
+      score: [allPass(DATES.map(dinner))], reply: [{ message: "Done.", question: "" }] });
+    const k = await settled(model);
+    const st = k.planner.week.households.load();
+    k.planner.week.households.save({ ...st, setup: { ...st.setup,
+      questions: [{ text: "Old matched?", at: "2026-11-01T00:00:00.000Z", closed: "2026-11-02T00:00:00.000Z" }, { text: "Old trimmed?", at: "2026-11-01T00:00:00.000Z", closed: "2026-11-03T00:00:00.000Z" }],
+      chat: [{ who: "Shiva", text: "matched answer", at: "2026-11-02T00:00:00.000Z" }, { who: "Shiva", text: "much later line", at: "2026-11-09T00:00:00.000Z" }] } }, "test");
+    await k.op("tell", { lines: [{ text: "make Saturday lighter", who: "Shiva" }] });
+    const user = model.calls.find((c) => c.purpose === "reply")!.user;
+    expect(user).toContain("Old matched? (closed; the family then said: Shiva: matched answer)");
+    expect(user).toContain("Old trimmed? (closed)");
+    expect(user.split("Questions already asked:")[1]!.split("Their saved needs:")[0]).not.toContain("much later line");
+  });
 });

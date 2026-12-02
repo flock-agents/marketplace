@@ -37,11 +37,11 @@ export const CHAT_KEPT = 20;
 /** The most questions kept, and shown to the reply. */
 export const QUESTIONS_KEPT = 20;
 /** The questions put to the family, latest last, each with whether it is closed and the family's line that followed it (plumbing:
- *  the first family line read at or after the closing, no meaning check). This turn's read question is left out. */
+ *  the first family line read at the closing, no meaning check). This turn's read question is left out. */
 export const askedLines = (setup: Stored["setup"], skip: string | null): string[] =>
   setup.questions.filter((q) => q.text !== skip).slice(-QUESTIONS_KEPT).map((q) => {
     if (!q.closed) return `${q.text} (not answered yet)`;
-    const line = setup.chat.find((l) => l.who !== ASSISTANT && l.at !== undefined && l.at >= q.closed!);
+    const line = setup.chat.find((l) => l.who !== ASSISTANT && l.at === q.closed);
     return line ? `${q.text} (closed; the family then said: ${line.who}: ${line.text})` : `${q.text} (closed)`;
   });
 
@@ -188,7 +188,7 @@ export function cycle(d: CycleDeps) {
         handedOut: [],
         skipped: [...new Set([...stored.setup.skipped, ...r.skipped.filter((id) => id !== SPECIAL_ID)])],
         recall: { ...stored.setup.recall, ...Object.fromEntries(r.partly.filter((p) => !r.answered.includes(p.id)).map((p) => [p.id, p.ask])) },
-        questions: [...stored.setup.questions.map((q) => (q.closed ? q : { ...q, closed: now })), ...(r.question ? [{ text: r.question, at: now }] : [])].slice(-QUESTIONS_KEPT),
+        questions: [...stored.setup.questions.map((q) => (q.closed ? q : { ...q, closed: now })).slice(-QUESTIONS_KEPT)],
         read: readKeys,
         chat: [...stored.setup.chat, ...fresh.map((l) => ({ ...l, at: now }))].slice(-CHAT_KEPT),
         feedbackAt: ahead.length ? now : stored.setup.feedbackAt ?? null,
@@ -234,7 +234,7 @@ export function cycle(d: CycleDeps) {
         const inRange = (t: Touch) => ahead.some((m) => mealKey(m) === mealKey(t)) && !locked.has(mealKey(t));
         const targets: Target[] = r.touches.filter(inRange).map((t) => ({ date: t.date, meal: t.meal, want: t.want }));
         const done = await planAndReply({ stored: next, range: ahead, start: today, targets, talk, trace, newPlan: false, shown: () => planAhead(next, today), changedNeeds });
-        if (!done.ok) { d.log(`plan after a message failed: ${done.code}`); return base; }
+        if (!done.ok) { d.log(`plan after a message failed: ${done.code}`); keepQuestion(base.question, now); return base; }
         // After any change (or a question about the plan) the whole plan is shown, as the first plan was; the words say what changed.
         const whole = done.changed.length > 0 || !!r.planQuestion;
         const message = whole || done.words.question ? text(done.changed.length ? "Updated the plan:" : "", whole ? done.shown : [], done.words) : null;
@@ -267,8 +267,8 @@ export function cycle(d: CycleDeps) {
       const question = lastWords.question ?? out.question;
       out = { ...out, question, message: text(changedAny ? "Updated the plan:" : "", planAhead(next, today), { message: [answer, lastWords.message].filter((w, n, all) => w && all.indexOf(w) === n).join("\n\n"), question }) };
     }
-    // Only the question actually sent is kept (the read's own was stored with the read).
-    if (out.question && out.question !== r.question) keepQuestion(out.question, now);
+    // Only the question actually sent is kept, the read's own included.
+    keepQuestion(out.question, now);
     return out;
   }
 
