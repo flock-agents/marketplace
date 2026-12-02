@@ -16,7 +16,8 @@ export function dishesFor(m: PlannedMeal, tree: readonly TreeNode[]): { dish: st
   const name = (who: string) => (who === "household" ? "everyone" : nameOf(tree, who));
   return m.dishes.map((dish) => {
     const on = m.plates.filter((p) => p.dishes.includes(dish));
-    return { dish, for: !m.plates.length || on.length * 2 > m.plates.length || on.some((p) => p.who === "household") ? null : on.map((p) => name(p.who)) };
+    // A dish on nobody's plate (its plate's person not at this meal) is named for no one, never "for " with a blank.
+    return { dish, for: !m.plates.length || !on.length || on.length * 2 > m.plates.length || on.some((p) => p.who === "household") ? null : on.map((p) => name(p.who)) };
   });
 }
 
