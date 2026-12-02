@@ -1,5 +1,9 @@
 # Changelog
 
+## 5.0.0-beta.2
+
+- Replies come faster: I plan the rest of your week only once you're happy with the first days, and in the same go.
+
 ## 5.0.0-beta.1
 
 - Rebuilt from the ground up: I plan the week myself from how your family really eats, keep your cook's time in mind,

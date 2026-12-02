@@ -11,6 +11,13 @@ import type { OpenSetupQuestion } from "./read";
 export const FIRST_PLAN_DAYS = 3;
 /** The setup's first week: the first plan, then the rest of these days. */
 export const SETUP_WEEK_DAYS = 7;
+
+/** The setup week's days still to plan after the first plan (from `firstDay`), from today on: null when none are left. */
+export function restOfWeek(firstDay: string, today: string, planned: Set<string>): { from: string; days: number } | null {
+  const open = Array.from({ length: SETUP_WEEK_DAYS }, (_, n) => addDays(firstDay, n)).filter((d) => d >= today && !planned.has(d));
+  if (!open.length) return null;
+  return { from: open[0], days: SETUP_WEEK_DAYS - Math.round((Date.parse(open[0]) - Date.parse(firstDay)) / 86_400_000) };
+}
 /** Before this hour the day has barely begun: the first plan starts today. */
 export const EARLY_DAY_HOUR = 6;
 /** At most this many of the planner's own questions in one confirm message (with "anything special?"). */
@@ -164,8 +171,9 @@ export function setupStatus(i: StatusInput): SetupStatus {
   const mine = setup.questions.filter((q) => !q.closed).slice(0, CONFIRM_MAX).map((q) => ({ text: q.text }));
   if (mine.length) return { ...base, stage: "feedback", gaps: [], step: { do: "confirm", asks: mine } };
   if (!setup.feedbackAt) return { ...base, stage: "feedback", gaps: [], step: { do: "ask_feedback", pending: { shown: true } } };
-  const week = Array.from({ length: SETUP_WEEK_DAYS }, (_, n) => addDays(firstDay, n)).filter((d) => d >= today && !planned.has(d));
-  if (week.length) return { ...base, stage: "feedback", gaps: [], step: { do: "plan_rest", from: week[0], days: SETUP_WEEK_DAYS - Math.round((Date.parse(week[0]) - Date.parse(firstDay)) / 86_400_000) } };
+  // The rest of the week is planned by tell once the family is happy with the plan; until then their feedback goes on.
+  const rest = restOfWeek(firstDay, today, planned);
+  if (rest) return { ...base, stage: "feedback", gaps: [], step: setup.settledAt ? { do: "plan_rest", ...rest } : { do: "ask_feedback", pending: { shown: true } } };
   const groceryAsked = ["apps", "connectLater"].some((id) => closed(id)) || i.apps.named.length > 0 || i.apps.connected.length > 0;
   if (!groceryAsked) return { ...base, stage: "feedback", gaps: [], step: { do: "grocery_apps" } };
   if (i.apps.named.length && !i.apps.connected.length && !closed("connectLater")) return { ...base, stage: "feedback", gaps: [], step: { do: "connect_apps", apps: i.apps.named } };
