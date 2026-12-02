@@ -76,6 +76,13 @@ describe("setup status", () => {
       expect(s.share_with).toEqual([{ name: "Ankita", relation: "wife" }, { name: "Ramesh", relation: "father" }]);
     });
 
+    it("feedback given and moved on, never a 'looks good': usable, with the spouse", () => {
+      const st = house();
+      const s = setupFocus(setupStatus({ ...at(st, null), stored: { ...st, setup: { ...st.setup, settledAt: null, feedbackAt: "2026-12-01T11:00:00Z" } } }));
+      expect(s.usable).toBe(true);
+      expect(s.share_with![0]).toEqual({ name: "Ankita", relation: "wife" });
+    });
+
     it("a child is never listed", () => {
       const names = (setupStatus(at(house(), "2026-12-01T12:00:00Z")).shareWith ?? []).map((p) => p.name);
       expect(names).not.toContain("Tara");
