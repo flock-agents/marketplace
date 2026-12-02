@@ -129,7 +129,7 @@
  },
  {
   "who": "Butler",
-  "text": "I've set up Butler for our family. Tap to say hi: https://wa.me/910000000002?text=Hi%2C%20Shiva%20added%20me%20%C2%B7%20D66BUB"
+  "text": "I've set up Butler for our family. Tap to say hi: https://wa.me/910000000002?text=Hi%2C%20Shiva%20added%20me%20%C2%B7%20ABC123"
  },
  {
   "who": "Butler",
@@ -193,7 +193,7 @@
  },
  {
   "who": "Shiva",
-  "text": "[via flock-whatsapp] 816165"
+  "text": "[via flock-whatsapp] 000000"
  },
  {
   "who": "Butler",
@@ -205,7 +205,7 @@
  },
  {
   "who": "Butler",
-  "text": "To connect Zepto for Butler, review and accept Zepto’s permissions if you’re…\n\n```sign-in-options\n{\"handoffId\":\"ho_316f3446c004a0141098a0e6e5b7c878\",\"site\":\"auth.zepto.co.in\",\"agent\":\"Flock Assistant\",\"methods\":[],\"passkey\":false,\"payment\":true}\n```"
+  "text": "To connect Zepto for Butler, review and accept Zepto’s permissions if you’re…\n\n```sign-in-options\n{\"handoffId\":\"ho_x\",\"site\":\"auth.zepto.co.in\",\"agent\":\"Flock Assistant\",\"methods\":[],\"passkey\":false,\"payment\":true}\n```"
  },
  {
   "who": "Butler",
@@ -285,7 +285,7 @@
  },
  {
   "who": "Butler",
-  "text": "Sign in to MyClassBoard for Butler using your school account on ssolive.myclassboard.com\n\n```sign-in-options\n{\"handoffId\":\"ho_58775cdab1f0da84937cb2456db61041\",\"site\":\"ssolive.myclassboard.com\",\"agent\":\"Flock Assistant\",\"methods\":[\"password\"],\"passkey\":false}\n```"
+  "text": "Sign in to MyClassBoard for Butler using your school account on ssolive.myclassboard.com\n\n```sign-in-options\n{\"handoffId\":\"ho_x\",\"site\":\"ssolive.myclassboard.com\",\"agent\":\"Flock Assistant\",\"methods\":[\"password\"],\"passkey\":false}\n```"
  },
  {
   "who": "Shiva",
