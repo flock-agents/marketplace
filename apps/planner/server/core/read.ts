@@ -37,7 +37,11 @@ export const NEED_RULES = `  - Only the meals it is about: "plain phulka or chap
     then" (Dinner, range), never a need at every dinner.
   - A need is what holds from now on. An answer about one meal of the plan ("thursday curd rice for him is fine", "sunday the
     coconut chutney is ok", "keep wednesday breakfast simple") is about that meal only: never a need.
-  - One need once: a need already saved with the same meaning is changed by its id, never saved again.
+  - One need once: a need already saved with the same meaning is changed by its id, never saved again. A saved need the new
+    lines do not change is never sent back.
+  - Shopping facts are never needs: how often something is bought, what is running low, which app it is ordered on, and
+    order history ("Milk comes about every day", "Sprite and pomegranate come every few days", "chips now come about once a
+    week"). The grocery app keeps those; they never shape a meal.
 `;
 
 export const READ_SYSTEM = `You keep an Indian family's household for their meal planner. You get the household as saved, the chat before
@@ -49,6 +53,10 @@ How to read:
 - Every fact keeps said: { quote: their exact words, a short span; by: who said it }. Saying again what is saved changes nothing.
 - Read the whole sentence, not single words: "we've always had poha on Sundays" is their way, not one day's.
 - A later line wins over an earlier one. "ok", "thanks", "looks right" add nothing.
+- Lines that are not about food or meals (school reminders, a school app and its address, classes and their times, WhatsApp,
+  sign-ins and their codes, sharing the plan, "what can you do") change nothing: no changes, no touches and no question, and
+  plan_ok stays false. "Skating class on Tuesday and Thursday at 4" is the family calendar's, never the household's. "saved" may
+  note them for the assistant.
 - A voice note mishears names: a name spelt two ways is the saved person, never a second one. A rename ("Tara is her name, not
   Tera") changes that node's name; never a second node.
 
@@ -120,10 +128,23 @@ ${NEED_RULES}  scope: "plate" for a need judged on one person's plate at one mea
   him"). A need is said of the meal its own words name: "no rice at night" is dinner only. "One sabzi is enough" limits the plate,
   not the cook. A fast: which days, which meals ("till evening" is breakfast and lunch), what they eat after. A fast with no day
   said is asked about, never set for every day. Use a need's id to change it; needs.remove drops one they take back.
-- Feedback on the plan: what they want at a planned meal goes in touches. When it says how they want meals in general ("parathas
-  are a weekend thing", "khichdi is our Friday thing, not Tuesday", "his box should be one simple thing", "no dal at lunch, just
-  roti and one sabzi"), it is also a need (a set day changes or adds that need with its days),
-  so every later plan keeps it, also when no meal is planned.
+- Feedback on the plan: what they want at a planned meal goes in touches. A wish about a planned meal
+  ("phulka with paneer butter masala on Friday", "no matar masala roll", "the earlier plan was nice") is a touch only: it is
+  about this week's plan. It is
+  also a need only when the words say it is how they always want it ("Fridays are always rolls", "from now on no rice at
+  dinner", "parathas are a weekend thing", "khichdi is our Friday thing, not Tuesday", "his box should be one simple thing", "no
+  dal at lunch, just roti and one sabzi"): then a set day changes or adds that need with its days, so every later plan keeps it,
+  also when no meal is planned. When it is unclear which, it is a touch only.
+  Change, don't add: when the lines are about something a saved need already covers (the same people, meal and days),
+  upsert that need's id, with its text rewritten to hold the old and the new parts that still stand:
+  never a second need for the same people, meal and days. An answer to a question about a saved need ("On Saturdays it should
+  be something different", "Replace it") changes that need: the one the question was about, with its meal. When the question
+  was about Friday and Saturday dinner, "Saturdays should be different, Fridays we'll see" changes the Friday and Saturday
+  dinner need, never a Saturday lunch need.
+  A clash is asked: when the new words go against a saved need and you can't tell which one the family wants now, write one
+  "question" that names both
+  ("Saturday dinner is saved as phulka with matar masala. Should Saturday dinner be something different instead, from now on?")
+  and save neither part: the saved need stays as it is, and the new words wait for the answer.
 - weights: only when they say what matters more for them (plates, effort, variety, needs; numbers that sum to 1).
 - bars: only when their words show they want the plan checked stricter or looser on something: { bar: plate (each person's
   plate), need (their rules), effort (the cook's time) or variety (repeats), way: stricter or looser, why: their words }. "That's
@@ -145,8 +166,10 @@ Also true for "go with this for now", "we'll decide on Saturday", "let's see how
 and nothing else is saved from those words (no need, no rule). False whenever the same lines change, swap or ask about a
 planned meal.
 "plan_range": { from, to } when the new lines ask to plan further ("the whole week", "till next Saturday", "next week too"):
-the first and last day they want planned, as ISO dates worked out from the calendar, like every other date. Otherwise null.
-Asking for more days is not approval: set plan_ok only when they also accept the plan.
+the first and last day they want planned, as ISO dates worked out from the calendar, like every other date. from is the first
+day of the planned meals they see (tomorrow when none is planned). Otherwise null.
+Asking for more days is not approval: set plan_ok only when they also accept the plan. When they do both ("this looks good, can
+you create it for the whole week now?"), plan_ok is true and plan_range holds the days.
 Setup: "answered" lists the ids of the open setup questions whose facts are now known, from the new lines or already saved in the
 household ("the kids eat what we eat" answers the children's questions; a cook's visits and meals said earlier answer the cook's
 question). "partly" lists an open setup question the facts answer only in part: { id, ask }, where ask is only the missing piece,
@@ -203,7 +226,7 @@ export const READ_SCHEMA = {
     ratings: { type: "array", items: { type: "object", properties: { dish: S, date: NS, rating: { type: ["string", "null"], enum: ["good", "okay", "didnt_work", null] }, note: NS, again: { type: ["boolean", "null"] } }, required: ["dish"] } },
     new_dishes_per_week: { type: ["integer", "null"], enum: [0, 2, 4, 7, null] },
   },
-  required: ["touches", "answered", "saved"],
+  required: ["touches", "answered", "saved", "plan_ok"],
 };
 
 type RawRead = { tree?: Changes["tree"]; routine?: Changes["routine"]; needs?: Changes["needs"]; weights?: Changes["weights"]; bars?: Changes["bars"];
@@ -255,10 +278,16 @@ sense, as someone who cooks for them would read it. You get the new lines, what 
 id in upsert changes that need; a new need names its node), routine { slots, where, cooks: { upsert, remove } }. Code applies them
 once, as given; what you leave out stays.
 
+You correct only what the read saved from these new lines; what was saved before them stays, except where something just
+saved duplicates it. You may correct how something was saved: its scope, its person, its meals, a mixed need split, duplicates
+merged. Remove a need only when it duplicates another need or is a shopping fact (how often something is bought, what is running
+low, order history).
+You never remove what the family said: a need or routine word that came from their lines stays, corrected when it needs it.
+
 Look for: something the lines said that was missed; a need too broad (saved for every meal when it is about some, or a dish
 preference without its when); too literal (a label kept instead of what they mean); a mixed need not broken into its parts; a need
-on the wrong person or meals; and duplicates (the same need, or the same visit at the same time saved twice: remove the extra by its
-id). A cook who comes twice a day has two visits, each with its own time and meals (morning: breakfast and lunch; evening:
+on the wrong person or meals; and duplicates (the same need, or two needs for the same people, meal and days: keep one, its text holding the parts that still
+stand, and remove the extra by its id; the same visit at the same time saved twice: remove the extra). A cook who comes twice a day has two visits, each with its own time and meals (morning: breakfast and lunch; evening:
 dinner): never merge two visits into one, never drop a visit's time. A tiffin or lunch box is a packed plate of its meal, never a
 slot of its own. How a need is saved:
 ${NEED_RULES}

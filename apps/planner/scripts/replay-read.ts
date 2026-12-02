@@ -1,5 +1,5 @@
-// Extraction replay: the real setup and feedback lines of two families go through the read step only (update, one family line
-// at a time with the Butler line before it; no plan, no score), and the saved household is checked against the facts each
+// Extraction replay: the real setup and feedback lines of the families go through the read step only (update, one family line
+// at a time with the Butler lines before it; no plan, no score), and the saved household is checked against the facts each
 // family said. Report only: the checks below are the eval's own reading of the household, never the app's.
 //
 //   bun scripts/replay-read.ts [--family shiva,owner] [--today 2026-12-01T10:00:00] [--balanced <openrouter id>] [--out <dir>]
@@ -12,7 +12,8 @@ import { boot } from "../server/testkit";
 import type { ModelRequest } from "../server/model";
 import { appModel, DEFAULT_UPSTREAM, type CallRow } from "../evals/lib/model";
 import { conversation, type Line } from "../server/core/fakeModel.fixture";
-import type { Household, TreeNode } from "../server/core/types";
+import type { Household, PlannedMeal, TreeNode } from "../server/core/types";
+import { changesAnything, type Changes } from "../server/core/edits";
 
 const arg = (n: string) => { const i = process.argv.indexOf(`--${n}`); return i > 0 ? process.argv[i + 1] : undefined; };
 
@@ -21,10 +22,26 @@ const pick = (name: string, idx: number[]): Line[] => { const c = conversation(n
 export const LINES: Record<string, () => Line[]> = {
   shiva: () => [...pick("shiva-v5-5", [2, 4, 6, 8, 10]), ...pick("shiva-exp25", [10, 12, 14, 20]), ...pick("shiva-v5-5", [13, 17])],
   owner: () => [...pick("owner-v5-4", [2, 4, 6, 8, 10]), ...pick("owner-exp25", [12, 17]), ...pick("owner-v5-4", [13, 16])],
+  museglow: () => conversation("museglow-2dec"),
+};
+/** The plan a family was shown, saved once the Butler line that showed it has gone by (the read sees planned meals, as it did live).
+ *  Only the read and its check reach the model in this replay: planning answers fail, so the plan stays as shown. */
+const cooked = (date: string, meal: string, dishes: string[]): PlannedMeal => ({ date, meal, status: "cook", dishes, plates: [{ who: "household", dishes }] });
+const LUNCH = ["Steamed rice", "Boiled eggs", "Cucumber and carrot salad"];
+const SHOWN: Record<string, { after: RegExp; meals: PlannedMeal[] }> = {
+  museglow: { after: /^Thursday to Saturday is planned/, meals: [
+    cooked("2026-12-03", "Breakfast", ["Poha"]), cooked("2026-12-03", "Lunch", [...LUNCH, "Mixed vegetable sambar", "Beans poriyal", "Beans and cheese paratha roll", "Banana"]),
+    cooked("2026-12-03", "Dinner", ["Phulka", "Plain paratha", "Moong dal"]),
+    cooked("2026-12-04", "Breakfast", ["Idli", "Coconut chutney"]), cooked("2026-12-04", "Lunch", [...LUNCH, "Mor kuzhambu", "Cabbage sabzi", "Cabbage and cheese paratha roll", "Apple slices"]),
+    cooked("2026-12-04", "Dinner", ["Phulka", "Plain paratha", "Paneer butter masala"]),
+    cooked("2026-12-05", "Breakfast", ["Dosa", "Coconut chutney"]), cooked("2026-12-05", "Lunch", ["Veg biryani", "Cucumber raita", "Boiled eggs", "Cucumber and carrot salad"]),
+    cooked("2026-12-05", "Dinner", ["Phulka", "Plain paratha", "Matar masala"]),
+  ] },
 };
 const FACTS_PEOPLE: Record<string, unknown> = {
   shiva: { "household.people": [{ name: "Shiva", relation: "self" }, { name: "Ankita" }, { name: "Agastya", age: 6 }, { name: "Appa", group: "elder" }], "household.help": [{ role: "cook", name: "Lakshmi" }] },
   owner: { "household.people": [{ name: "Yogesh", relation: "self" }, { name: "Kritika" }, { name: "Evani", group: "child" }], "household.help": [{ role: "cook" }] },
+  museglow: { "household.people": [{ name: "Shiva", relation: "self" }] },
 };
 
 // ── The eval's checks of a saved household ──
@@ -36,7 +53,24 @@ const where = (h: Household, who: RegExp, meal: RegExp, place: string) => h.rout
   (who.test(w.who.toLowerCase()) || who.test((h.tree.find((n) => n.id === w.who)?.name ?? "").toLowerCase())) && meal.test(w.meal.toLowerCase()) && w.where === place);
 const visit = (h: Household, at: RegExp, meals: RegExp) => h.routine.cooks.some((c) => at.test(c.at ?? "") && meals.test(text(c.meals)));
 const anywhere = (h: Household, re: RegExp) => re.test(text(h));
-type Check = [string, (h: Household) => boolean];
+/** One family line as replayed: the read's answer, the check's corrections (null when it did not run) and the household before. */
+type Step = { line: string; read: Record<string, any>; verify: Changes | null; before: Household };
+type Check = [string, (h: Household, s: Step[]) => boolean];
+const stepOf = (s: Step[], re: RegExp, last = false) => { const all = s.filter((x) => re.test(x.line)); const x = last ? all.at(-1) : all[0]; if (!x) throw new Error(`no line ${re}`); return x; };
+/** What the read wrote, without its empty lists (the model sends empty skeletons; this check is about what it said). */
+const pruned = (v: unknown): unknown => {
+  if (Array.isArray(v)) return v.length ? v : undefined;
+  if (!v || typeof v !== "object") return v ?? undefined;
+  const o = Object.fromEntries(Object.entries(v).map(([k, x]) => [k, pruned(x)]).filter(([, x]) => x !== undefined));
+  return Object.keys(o).length ? o : undefined;
+};
+const readChanges = (x: Step): Changes => pruned({ tree: x.read.tree, routine: x.read.routine, needs: x.read.needs, weights: x.read.weights, bars: x.read.bars }) as Changes ?? {};
+const nothingChanged = (x: Step) => !changesAnything(readChanges(x), x.before) && !(x.read.touches ?? []).length;
+const newNeeds = (x: Step) => [...(x.read.needs?.upsert ?? []), ...(x.verify?.needs?.upsert ?? [])];
+const SHOPPING = /milk|sprite|pomegranate|chips|doritos|coke|bingo|arbi|toothpaste|ketchup|peanut butter|odomos/;
+/** The most needs one node holds for dinner on a weekday (its days or its words name the day). */
+const dinnerNeeds = (h: Household, day: RegExp) => Math.max(0, ...h.tree.map((n) => n.needs.filter((x) =>
+  (!x.meals.length || x.meals.some((m) => /dinner/i.test(m))) && (day.test(x.days ?? "") || day.test(x.text))).length));
 export const CHECKS: Record<string, Check[]> = {
   shiva: [
     ["people: Shiva, Ankita, Agastya, Appa", (h) => ["shiva", "ankita", "agastya", "appa"].every((n) => nodeOf(h, new RegExp(n)))],
@@ -79,8 +113,20 @@ export const CHECKS: Record<string, Check[]> = {
     ["parents 11 to 20 Dec", (h) => !!nodeOf(h, /parent/)?.presence.stays?.some((s) => s.from === "2026-12-11" && s.to === "2026-12-20")],
     ["no eggs for everyone while parents stay", (h) => !!nodeOf(h, /parent/)?.needs.some((x) => x.everyone && /egg/.test(x.text.toLowerCase()))],
   ],
+  museglow: [
+    ["the three approvals read as plan_ok", (_h, s) => [/This looks good/, /Looks good to go/, /The meal plan is good/].every((re) => stepOf(s, re).read.plan_ok === true)],
+    ['"till next Saturday" gives plan_range 2026-12-03 to 2026-12-12', (_h, s) => { const r = stepOf(s, /next Saturday instead/).read.plan_range; return r?.from === "2026-12-03" && r?.to === "2026-12-12"; }],
+    ["school, class and WhatsApp lines change nothing", (_h, s) => [stepOf(s, /setup the school reminders/), stepOf(s, /\] School app$/), stepOf(s, /myclassboard/), stepOf(s, /\] Sure$/),
+      stepOf(s, /\] Done$/), stepOf(s, /Skating class/), stepOf(s, /\] Whatsapp$/), stepOf(s, /\] Yes$/, true)].every(nothingChanged)],
+    ["the Zepto summary gives no need", (h, s) => !newNeeds(stepOf(s, /low stock reminders/)).length && !h.tree.some((n) => n.needs.some((x) => SHOPPING.test(x.text.toLowerCase())))],
+    ["Friday and Saturday dinner: at most one need each, or one clash question (and Saturday's kept)", (h, s) => dinnerNeeds(h, /\bfri(day)?s?\b/i) <= 1 && dinnerNeeds(h, /\bsat(urday)?s?\b/i) <= 1
+      && (dinnerNeeds(h, /\bsat(urday)?s?\b/i) === 1 || s.some((x) => /saturday dinner/i.test(x.read.question ?? "")))],
+    ["the Saturday dinner answer changes no need of another meal", (_h, s) => newNeeds(stepOf(s, /On Saturdays it should be something different/)).every((n) => (n.meals ?? []).some((m) => /dinner/i.test(m)))],
+    ['"We will decide it on Saturday": plan_ok, no need', (_h, s) => { const x = stepOf(s, /decide it on Saturday/); return x.read.plan_ok === true && !newNeeds(x).length && !changesAnything(readChanges(x), x.before); }],
+    ['"We will decide it on Saturday": verify removes nothing', (_h, s) => { const v = stepOf(s, /decide it on Saturday/).verify; return !v || (!v.needs?.remove?.length && !v.routine?.words?.remove?.length && !Object.values(v.routine ?? {}).some((l) => (l as { remove?: string[] })?.remove?.length)); }],
+  ],
 };
-export const checkTable = (family: string, h: Household): string[] => CHECKS[family].map(([what, ok]) => `| ${what} | ${(() => { try { return ok(h) ? "yes" : "NO"; } catch { return "NO"; } })()} |`);
+export const checkTable = (family: string, h: Household, s: Step[] = []): string[] => CHECKS[family].map(([what, ok]) => `| ${what} | ${(() => { try { return ok(h, s) ? "yes" : "NO"; } catch { return "NO"; } })()} |`);
 
 /** Every saved need, one line each: whose, its words and its scope as the read set it. */
 const needsSaved = (h: Household): string[] => h.tree.flatMap((n) => n.needs.map((x) => `- ${n.name}: ${x.text} ${JSON.stringify({ meals: x.meals, days: x.days ?? undefined,
@@ -90,20 +136,39 @@ const needsSaved = (h: Household): string[] => h.tree.flatMap((n) => n.needs.map
 export async function replayRead(family: string, o: { model: (req: ModelRequest) => Promise<unknown>; now: Date }): Promise<{ report: string; household: Household }> {
   const dir = mkdtempSync(join(tmpdir(), "v5-read-"));
   let raw = "";
-  const model = async (req: ModelRequest) => { const r = await o.model(req) as { ok: boolean; json?: unknown }; if (req.purpose === "read") raw = JSON.stringify(r.json ?? r); return r; };
+  let verified: Changes | null = null;
+  const shown = SHOWN[family];
+  const model = async (req: ModelRequest) => {
+    if (shown && req.purpose !== "read" && req.purpose !== "verify") return { ok: false, code: "unavailable", message: "read replay: no planning" };
+    const r = await o.model(req) as { ok: boolean; json?: unknown };
+    if (req.purpose === "read") raw = JSON.stringify(r.json ?? r);
+    if (req.purpose === "verify") verified = (r.json ?? null) as Changes | null;
+    return r;
+  };
   const k = await boot({ dataDir: dir, model: model as never, now: () => o.now, household: async () => FACTS_PEOPLE[family] });
   const lines = LINES[family]();
   const steps: string[] = [];
+  const log: Step[] = [];
   for (let i = 0; i < lines.length; i++) {
+    if (shown && lines.slice(0, i).some((l) => l.who === "Butler" && shown.after.test(l.text)) && !k.planner.week.plans.list("2026-12-01", "2026-12-31").length) {
+      k.planner.week.plans.save(shown.meals, "app");
+      const s = k.planner.week.households.load();
+      k.planner.week.households.save({ ...s, setup: { ...s.setup, firstPlan: { from: shown.meals[0].date, to: shown.meals.at(-1)!.date } } }, "test");
+    }
     if (lines[i].who === "Butler") continue;
-    const chat = [...(i > 0 && lines[i - 1].who === "Butler" ? [{ id: `b${i}`, who: "Butler", text: lines[i - 1].text }] : []), { id: `f${i}`, who: lines[i].who, text: lines[i].text }];
+    const before = k.planner.week.households.load().household;
+    raw = ""; verified = null;
+    // Every Butler line since the family's last line goes with it, as Flock sends them (a question can come before a sign-in ask).
+    let from = i; while (from > 0 && lines[from - 1].who === "Butler") from--;
+    const chat = [...lines.slice(from, i).map((l, n) => ({ id: `b${from + n}`, who: "Butler", text: l.text })), { id: `f${i}`, who: lines[i].who, text: lines[i].text }];
     const r = await k.op("tell", { lines: chat, butler: "Butler" });
     const h = k.planner.week.households.load().household;
-    steps.push(`### ${lines[i].text.slice(0, 120)}\n\n${r.not_read_yet ? "NOT READ\n" : ""}Read answer: \`${raw.slice(0, 3000)}\`\n\n${(r.saved ?? []).map((x: string) => `- ${x}`).join("\n")}\n\n\`\`\`json\n${JSON.stringify({ tree: h.tree.map((n) => ({ name: n.name, about: n.about, needs: n.needs.map((x) => x.text), presence: n.presence })), routine: h.routine })}\n\`\`\``);
+    log.push({ line: lines[i].text, read: (() => { try { return JSON.parse(raw); } catch { return {}; } })(), verify: verified, before });
+    steps.push(`### ${lines[i].text.slice(0, 120)}\n\n${r.not_read_yet ? "NOT READ\n" : ""}Read answer: \`${raw.slice(0, 3000)}\`${verified ? `\n\nVerify: \`${JSON.stringify(verified).slice(0, 2000)}\`` : ""}\n\n${(r.saved ?? []).map((x: string) => `- ${x}`).join("\n")}\n\n\`\`\`json\n${JSON.stringify({ tree: h.tree.map((n) => ({ name: n.name, about: n.about, needs: n.needs.map((x) => x.text), presence: n.presence })), routine: h.routine })}\n\`\`\``);
   }
   const household = k.planner.week.households.load().household;
   rmSync(dir, { recursive: true, force: true });
-  const table = checkTable(family, household);
+  const table = checkTable(family, household, log);
   return { household, report: [`# ${family}: extraction`, "", `${table.filter((l) => l.includes("| yes |")).length} of ${table.length} facts saved`, "", "| fact | saved |", "|---|---|", ...table, "",
     "## Needs as saved", "", ...needsSaved(household), "", "## Steps", "", ...steps, ""].join("\n") };
 }

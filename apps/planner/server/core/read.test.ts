@@ -1,6 +1,6 @@
-// The read's prompt and schema: the wording the live-run fixes hold (docs/2026-12-02-v5-live-run-fixes.md §1, §2).
+// The read's prompt and schema: the wording the live-run fixes hold (docs/2026-12-02-v5-live-run-fixes.md §1, §2, §4 to §6).
 import { describe, expect, it } from "bun:test";
-import { READ_SCHEMA, READ_SYSTEM } from "./read";
+import { NEED_RULES, READ_SCHEMA, READ_SYSTEM, VERIFY_SYSTEM } from "./read";
 
 describe("plan_ok wording", () => {
   it("accepts the plan for now, with a question, and asks nothing of the family's words", () => {
@@ -13,5 +13,42 @@ describe("plan_ok wording", () => {
     expect(p.properties).toHaveProperty("from");
     expect(p.properties).toHaveProperty("to");
     expect(READ_SYSTEM).toContain('"plan_range"');
+  });
+  it("always answers plan_ok, so an approval is never left out", () => {
+    expect((READ_SCHEMA as { required: string[] }).required).toContain("plan_ok");
+  });
+});
+
+/** The "Feedback on the plan" paragraph, up to the next field of the household. */
+const feedback = () => READ_SYSTEM.slice(READ_SYSTEM.indexOf("- Feedback on the plan:"), READ_SYSTEM.indexOf("- weights:"));
+
+describe("need rules", () => {
+  it("never saves a shopping fact as a need", () => {
+    expect(NEED_RULES).toContain("how often something is bought");
+    expect(NEED_RULES).toContain("running low");
+    expect(NEED_RULES).toContain("order history");
+    expect(NEED_RULES).toContain("Milk comes about every day");
+  });
+  it("a wish about a planned meal is a touch, a need only when the words say always or from now on", () => {
+    expect(feedback()).toContain("phulka with paneer butter masala on Friday");
+    expect(feedback()).toContain("touch only");
+    expect(feedback()).toContain("always");
+    expect(feedback()).toContain("from now on");
+  });
+  it("changes the need that is already there, never a second one beside it", () => {
+    expect(feedback()).toContain("upsert that need's id");
+    expect(feedback()).toContain("never a second need for the same people, meal and days");
+  });
+  it("asks one question on a clash, and saves neither part", () => {
+    expect(feedback()).toContain("Saturday dinner is saved as phulka with matar masala. Should Saturday dinner be something different instead, from now on?");
+    expect(feedback()).toContain("save neither part");
+  });
+  it("a line not about food changes nothing", () => {
+    expect(READ_SYSTEM).toContain("Lines that are not about food or meals");
+    expect(READ_SYSTEM).toContain("no changes, no touches and no question");
+  });
+  it("the check never removes the family's words, only duplicates and shopping facts", () => {
+    expect(VERIFY_SYSTEM).toContain("never remove what the family said");
+    expect(VERIFY_SYSTEM).toContain("only when it duplicates another need or is a shopping fact");
   });
 });
