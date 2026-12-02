@@ -207,10 +207,24 @@ const saidOnly = (n: Partial<TreeNode>, h: Household): boolean => {
   return !!had && (n.kind === undefined || n.kind === had.kind) && (n.name === undefined || str(n.name) === had.name) && (n.parent === undefined || (n.parent ?? null) === (had.parent ?? null));
 };
 
-/** Does this change set change anything at all. `h`: the household before the changes; with it, a node saved with only a quote
- *  of their words is not a change. Without it every upsert counts. */
 /** A routine change with any item in any of its lists (an answer of only empty lists changes nothing). */
 const routineChanges = (r: Changes["routine"]): boolean => !!r && Object.values(r).some((l) =>
   !!l && Object.values(l as Record<string, unknown>).some((x) => Array.isArray(x) && x.length > 0));
+
+/** A need upsert that saves the need already there, on the same node, with the same content: only its quote may differ. */
+const needUnchanged = (u: Partial<Need> & { node?: string }, h: Household): boolean => {
+  const ref = str(u.node) || "household";
+  const at = h.tree.find((n) => n.id === ref) ?? h.tree.find((n) => n.name.toLowerCase() === ref.toLowerCase());
+  if (!at) return false;
+  const had = h.tree.flatMap((n) => n.needs).find((x) => x.id === u.id) ?? at.needs.find((x) => same(x.text, u.text));
+  if (!had || !at.needs.includes(had)) return false;
+  const { said: _a, ...was } = had;
+  const { said: _b, ...now } = need(u, had, had.id, "");
+  return JSON.stringify(was) === JSON.stringify(now);
+};
+
+/** Does this change set change anything at all. `h`: the household before the changes; with it, a node saved with only a quote
+ *  of their words, or a need sent back as it is saved, is not a change. Without it every upsert counts. */
 export const changesAnything = (c: Changes, h?: Household): boolean =>
-  !!(c.tree?.upsert?.some((n) => !h || !saidOnly(n, h)) || c.tree?.remove?.length || routineChanges(c.routine) || c.needs?.upsert?.length || c.needs?.remove?.length || c.weights || c.bars?.length);
+  !!(c.tree?.upsert?.some((n) => !h || !saidOnly(n, h)) || c.tree?.remove?.length || routineChanges(c.routine)
+    || c.needs?.upsert?.some((u) => !h || !needUnchanged(u, h)) || c.needs?.remove?.length || c.weights || c.bars?.length);

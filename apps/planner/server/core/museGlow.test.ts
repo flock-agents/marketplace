@@ -206,7 +206,11 @@ describe("changedNeedIds", () => {
   it("includes a removed need", () => expect(ids(house(need("a"), need("b")), house(need("a")), { needs: { remove: ["b"] } })).toEqual(["b"]));
   it("leaves out a change of only the words said", () =>
     expect(ids(house(need("a")), house(need("a", { said: { quote: "again", by: "B", at: "2026-12-02" } })))).toEqual([]));
-  it("includes an identical need the read upserted again", () =>
-    expect(ids(house(need("a")), house(need("a")), { needs: { upsert: [{ id: "a" }] } })).toEqual(["a"]));
+  it("leaves out an identical need the read upserted again", () =>
+    expect(ids(house(need("a")), house(need("a")), { needs: { upsert: [{ id: "a" }] } })).toEqual([]));
+  it("includes a need whose text or hard changed", () => {
+    expect(ids(house(need("a")), house(need("a", { text: "other words" })))).toEqual(["a"]);
+    expect(ids(house(need("a")), house(need("a", { hard: true })))).toEqual(["a"]);
+  });
   it("ignores an upsert of a need that is not there", () => expect(ids(house(need("a")), house(need("a")), { needs: { upsert: [{ id: "zz" }] } })).toEqual([]));
 });

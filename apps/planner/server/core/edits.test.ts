@@ -100,6 +100,22 @@ describe("helpers", () => {
     expect(changesAnything({})).toBe(false);
     expect(changesAnything({ needs: { upsert: [{ node: "household", text: "x" }] } })).toBe(true);
   });
+  describe("a need sent back unchanged", () => {
+    const h = applyChanges(emptyHousehold(), { needs: { upsert: [{ node: "household", text: "Saturday dinner is something different", meals: ["Dinner"], days: "Sat", hard: false, scope: "range" }] } }, TODAY);
+    const id = h.tree[0].needs[0].id;
+    const again = (more: object = {}) => ({ needs: { upsert: [{ node: "household", id, text: "Saturday dinner is something different", meals: ["Dinner"], days: "Sat", hard: false, scope: "range" as const, ...more }] } });
+    it("is no change, also with a new quote", () => {
+      expect(changesAnything(again(), h)).toBe(false);
+      expect(changesAnything(again({ said: { quote: "Replace it", by: "Shiva" } }), h)).toBe(false);
+    });
+    it("is a change when its text, meals, days or hard differ", () => {
+      expect(changesAnything(again({ text: "Saturday dinner is pav bhaji or burger" }), h)).toBe(true);
+      expect(changesAnything(again({ meals: ["Lunch"] }), h)).toBe(true);
+      expect(changesAnything(again({ days: "Fri, Sat" }), h)).toBe(true);
+      expect(changesAnything(again({ hard: true }), h)).toBe(true);
+    });
+    it("a new need is a change", () => expect(changesAnything({ needs: { upsert: [{ node: "household", text: "no mushrooms", meals: [], hard: true }] } }, h)).toBe(true));
+  });
   it("a routine sent back with only empty lists changes nothing (the read's empty answer)", () => {
     const empty = { slots: { upsert: [], remove: [] }, where: { upsert: [], remove: [] }, cooks: { upsert: [], remove: [] }, words: { add: [], remove: [] } };
     expect(changesAnything({ tree: { upsert: [], remove: [] }, routine: empty, needs: { upsert: [], remove: [] }, weights: null, bars: [] })).toBe(false);

@@ -66,15 +66,12 @@ export type RangeResult = { ok: true; from: string; to: string; message: string;
 const asPlanned = (m: StoredMeal): PlannedMeal => ({ date: m.date, meal: m.meal, status: m.status, dishes: m.dishes, plates: m.plates, cook: m.cook, note: m.note });
 const lockedOf = (meals: StoredMeal[], today: string): Set<string> => new Set(meals.filter((m) => m.edited || m.date < today).map(mealKey));
 
-/** The ids of the needs a message saved or changed: the ones the read removed or upserted (re-sent words count as saved, when
- *  the need is still there), and every need of the household after the read
+/** The ids of the needs a message saved or changed: the ones the read removed, and every need of the household after the read
  *  and the check that is new or differs (its words aside) from before, which covers the check's corrections and the ids new
- *  needs were saved under. */
+ *  needs were saved under. A need sent back as it is saved is no change. */
 export function changedNeedIds(before: Household, after: Household, read: Changes): Set<string> {
   const was = new Map(allNeeds(before).map(({ said: _a, ...x }) => [x.id, JSON.stringify(x)]));
   const ids = new Set<string>(read.needs?.remove ?? []);
-  const there = new Set(allNeeds(after).map((x) => x.id));
-  for (const u of read.needs?.upsert ?? []) if (u.id && there.has(u.id)) ids.add(u.id);
   for (const { said: _s, ...x } of allNeeds(after)) if (was.get(x.id) !== JSON.stringify(x)) ids.add(x.id);
   return ids;
 }
