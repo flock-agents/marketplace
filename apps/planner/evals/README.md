@@ -5,7 +5,8 @@ planning are measured separately and on families other than the one a change was
 planner runs in-process and models are called over OpenRouter with Flock's app-model contract (key read from
 `~/Developer/flock/flock-web-services/.env`, never printed).
 
-Everything under `lib/` except `adapter.ts` is pure and imports nothing from `server/`: the scorers, the truth types and
+Everything under `lib/` except `adapter.ts` is pure and imports no code from `server/` (`lib/catalog.ts` reads
+`server/kinds.json` as data: kinds are the catalog's by definition, but the eval places dish names in it its own way): the scorers, the truth types and
 the eval's own food vocabulary are written from the spec alone, with unit tests on a hand-made household
 (`bun test evals/`). **`lib/adapter.ts` is the only file that touches the app** (spec §2.1 table/column names; ops
 `apply_setup`, `make_plan`, `set_slot_day`, `add_dish`): adjust it there if lanes A–D name something differently.
@@ -13,7 +14,7 @@ the eval's own food vocabulary are written from the spec alone, with unit tests 
 | | Eval 1: input → constraints | Eval 2: constraints → plan |
 |---|---|---|
 | tests | `apply_setup` | `make_plan` |
-| input | a simulated interview per household + Flock's household facts (incl. `household.weekly`) | TRUTH loaded as rows (slots, library with contains, rules, seed), the week's dated facts and guests |
+| input | a simulated interview per household + Flock's household facts (incl. `household.weekly`) | TRUTH loaded as the setup saves it (slots with their meals, library with contains and kinds, rules; no past-week rows), the week's dated facts and guests |
 | scored | `lib/score-setup.ts`, field by field | `lib/score-plan.ts`, plus two-vendor blind judges (`lib/judge.ts`) |
 
 ## Households
@@ -26,7 +27,20 @@ at milestones, on fresh chats). Each holds Flock's `household.*` facts (with str
 - `away`: weekly absences by slot and weekday (a person who carries the home lunch is *not* away); `lunchUnclear`
 - `library`: one row per dish and slot, `frequency` (`daily` | `usually` | `sometimes` | `rarely` | `n/week`), `days`, `contains` overrides, `alsoSlots`, `unsaid`, `aka` (other names the family uses, Eval 1 only)
 - `rules`: hard/soft, `what`, who/slots/days/items/to/frequency/per_meal/fasting_food, a `quote` pattern of the family's words; `noted` for what no weekday rule holds (Ekadashi)
-- `seed`: past meals per slot; `week`: stays, trips and guests for Eval 2; `familyCooks`, `cook`
+- `meals` (design 06, the answer key): per slot, the meals the setup saves there as category combinations, in the app's
+  MealTemplate shape (`tpl(["Rice", "Rice curry/Sambar", "Curd"])`, `tpl([kindPart("Dal/Rajma/Chole", { dish: "Rajma chawal" }), "Raita"], "2/week")`,
+  `tpl([items("Muri")])`, `tpl(["Paratha", linked("Lunch", "Sabzi")])`, `tpl(["Dhokla"], { days: ["Sun"] })`). A kind part is a
+  catalog kind with a sub-kind only where the kind has several, the family's `words` (lowercased, compared only where given)
+  and `dish` (the dish of that kind they named; never on a staple kind); `items` only for dishes no catalog kind holds;
+  `linked` for a box that takes one part (or the whole plate) of another meal. At most two mains a meal with their bread or
+  rice and sides: a longer plate is one meal per main; no staple alone at a shared meal. A box or tiffin with no food of its
+  own told is no slot at all: its people keep the family's meal (h18's breakfast box). Staple and own kinds are not written:
+  they come from the catalog, as the app derives them. Every slot with dishes of its own has its meals; `households.test.ts`
+  holds each meal to the app's own meals check (`adapter.ts` `mealReadErrors`: checkMeals + templateOf keep it as it is) and
+  shape check (`checkMealShape`). No past week: the setup saves none.
+- `week`: stays, trips and guests for Eval 2; `familyCooks`, `cook`
+- `cuisines` / `cuisinesAlso`: the cuisine profile in catalog words; a dish's `kind`/`sub` where the catalog cannot place its
+  name. Eval 2 loads slots.templates, library kind / sub / catalog_item and house.cuisines (adapter.ts).
 
 Held-out: h9 Jain joint family with a morning cook and the grandmother's own early dinner; h10 single mother + toddler
 (hybrid office days, the toddler's own dinner); h11 couple with alternate-week office days (lunch unclear), non-veg
@@ -49,27 +63,45 @@ Fields: `slots_present`, `slot_kind` (incl. `addon_of`), `slot_people`, `slot_da
 `family_cooks`, `placement` (each dish on its slot), `personal_placement` (a person's dish on their add-on/custom slot, not
 the shared one), `no_wrong_personal`, `rows_on_right_slot`, `dish_frequency` (frequency + days per dish, `daily` too),
 `no_unsaid_frequency`, `hard_rules`, `soft_rules`, `hard_soft`, `rule_frequency`, `no_unsaid_rules`, `rule_quotes`
-(quote in the family's words), `hard_no_frequency`, `noted`, `seed_present` (per seeded slot), `seed_on_slot`.
-Informational: `dish_coverage`. Contains: `accuracy`, `recall` (a missed yes lets a hard rule through), `read`, per tag.
+(quote in the family's words), `hard_no_frequency`, `noted`.
+Kinds model (25 Nov): `cuisines` (house.cuisines against TRUTH's `cuisines`: each must be read, one outside `cuisines` and
+`cuisinesAlso` is a miss), `templates` (each TRUTH meal of a slot matched by a saved one with the same parts: kinds, a
+sub-kind when both name one, TRUTH's words and dish where it gives them, a linked part by its meal and kind, a fixed-dishes
+part by one holding one of its dishes).
+Informational: `dish_coverage`, `template_subs` (a matched meal names TRUTH's sub-kinds), `template_share` (a matched meal
+saves TRUTH's how-often), `templates_said` (each saved meal is one of TRUTH's). Contains: `accuracy`, `recall` (a missed yes lets a hard rule through), `read`, per tag.
 
 ## Eval 2 — plan
 
 ```
 bun evals/eval-plan.ts                           # h1–h8 from TRUTH, judges anthropic/claude-sonnet-5.5 + openai/gpt-5
-bun evals/eval-plan.ts --baseline                # code-only rotation of the seed: the floor, and the scorer's self-check
-bun evals/eval-plan.ts --perturb [kinds]         # thin_library, no_seed, misfiled, person_wrong_slot, missing_contains
+bun evals/eval-plan.ts --baseline                # code-only rotation of TRUTH's meals: the floor, and the scorer's self-check
+bun evals/eval-plan.ts --perturb [kinds]         # thin_library, no_meals, misfiled, person_wrong_slot, missing_contains
 bun evals/eval-plan.ts --from-eval1 <results.json> | --compare a b | --rescore <results.json> | --heldout
 ```
 
 Gating fields: `filled` (every expected slot-day), `skips_kept`, `no_stray`, `attendance` (usual − weekly absences ±
 stays/trips − fasts without fasting food), `guests`, `hard_rules` (per person on each slot-day, items vs contains,
 **fail-closed**: a tag the loaded library never read counts as a break; the eval's vocabulary of the planned name always
-counts), `guest_rules`, `from_library` (library, staple, or an allowed new dish), `new_budget`, `dish_frequency` (days
-across all slots), `default_cap` (no frequency: ≤ 2 days unless a staple), `daily_dishes` (a `daily` dish on every
-slot-day of its slot), `repeat_window` (3 days per slot, staples exempt, the planner's reported relaxation honoured),
-`same_day_repeat` (a non-staple twice a day across main slots), `soft_frequency` (cross-slot counts), `cap_rules`.
-Staples: ≥ 60% of a slot's last 14 seed + confirmed rows, plus `daily` dishes. Tracked, not gating: `shape` (dish count
-per slot-day within ±1 of the slot's history). Facts: hard_breaks, new_dishes, family_dish_share, unmet, flagged.
+counts), `guest_rules`, `from_library` (library, staple, or an allowed new dish), `new_budget`, `dish_frequency` (only the
+family's own words limit a dish: its frequency in days across all slots, its named days), `daily_dishes` (a `daily` dish on
+every slot-day of its slot), `soft_frequency` (cross-slot counts), `cap_rules`.
+Kinds model (owner, 25 Nov; the twice-a-week cap and the 3-day window are gone): `no_early_repeat` (an item back in its slot,
+Lunch and Dinner counted together for a kind the family has at both, while another of the family's items of that kind went
+unused that week, unless their words on the dish allow it), `not_next_day` (the same item on consecutive days in its slot
+group, or at lunch and dinner the same day), `real_dish` (no bare kind or sub-kind word: "Sabzi", "Dal", "Curry", "Poriyal",
+except the family's own dish they fixed to a day or to every day), `no_new_kind` (a dish not the family's is of a kind their
+own dishes at that slot are of; one the catalog cannot place fails), `own_share` (≥ 30% of the week's non-staple items).
+A part the family named as a category (a kind part of a meal with no dish of theirs: "sambar", "a sabzi") makes the catalog's
+items of it theirs at that slot (that sub-kind; for a coarse kind, the family's sub-kinds of it) for `own_share` and
+`no_new_kind` (lead's rule, 25 Nov); the bare word itself still fails `real_dish`.
+Kinds come from `lib/catalog.ts`: `server/kinds.json` read as data (no server code), placed by the eval's own matcher, with
+TRUTH's `kind`/`sub` on a dish the catalog cannot place ("Bhindi").
+Staples (exempt from rotation; lib/staples.ts): a dish of a catalog staple kind (roti, rice, curd, bhakri) its slot's meals
+name (TRUTH's and the loaded ones), and `daily` dishes; the setup saves no past week, so history makes none. A plate is whole
+when it is one of the slot's meals, holds a whole meal of theirs, or is as full as their meals there. Tracked, not gating:
+`shape` (dish count per slot-day within ±1 of the mean parts of the slot's meals).
+Facts: hard_breaks, new_dishes, family_dish_share, unmet, flagged.
 
 ## Guards (`bun test server/`)
 

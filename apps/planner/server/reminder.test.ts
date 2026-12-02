@@ -8,7 +8,9 @@ import { STOCK_OPTIONS, stockBlock } from "./messages";
 
 const MON = "2026-11-23", TUE = "2026-11-24";
 
-const EVENING_SAMPLE = `Tomorrow: poha · rajma chawal, bhindi
+const EVENING_SAMPLE = `Tomorrow:
+Breakfast: poha
+Lunch: rajma chawal, bhindi
 Do you have rajma and bhindi?
 
 I've added curd and bread to your cart.
@@ -29,10 +31,10 @@ Still in stock? If yes, when should I remind you?`;
 
 const at = (day: number, hour: number) => new Date(2026, 10, day, hour).getTime();
 
-type Dish = { name: string; for?: string[]; ingredients?: { item: string; amount?: number; unit?: string }[] };
+type Dish = { name: string; ingredients?: { item: string; amount?: number; unit?: string }[] };
 const tuesdayLunch: Dish[] = [
-  { name: "rajma chawal", for: ["everyone"], ingredients: [{ item: "rajma", amount: 250, unit: "g" }, { item: "rice", amount: 300, unit: "g" }] },
-  { name: "bhindi", for: ["everyone"], ingredients: [{ item: "bhindi", amount: 500, unit: "g" }, { item: "oil", amount: 30, unit: "ml" }] }];
+  { name: "rajma chawal", ingredients: [{ item: "rajma", amount: 250, unit: "g" }, { item: "rice", amount: 300, unit: "g" }] },
+  { name: "bhindi", ingredients: [{ item: "bhindi", amount: 500, unit: "g" }, { item: "oil", amount: 30, unit: "ml" }] }];
 
 /** The family. `lunch` is Tuesday's lunch; `regulars: false` leaves out the everyday items; `history: false` the purchases. */
 const start = async (o: { lunch?: Dish[]; regulars?: boolean; history?: boolean; plan?: boolean } = {}) => {
@@ -56,11 +58,11 @@ const start = async (o: { lunch?: Dish[]; regulars?: boolean; history?: boolean;
   for (const it of ["poha", "rice", "oil", "atta"]) await k.op("set_item", { item: it, group: "monthly" });
   if (o.plan !== false) {
     k.plan([
-      { date: MON, slot: "Lunch", dishes: [{ name: "dal", for: ["everyone"], ingredients: [{ item: "toor dal", amount: 150, unit: "g" }] }] },
+      { date: MON, slot: "Lunch", dishes: [{ name: "dal", ingredients: [{ item: "toor dal", amount: 150, unit: "g" }] }] },
       { date: MON, slot: "Dinner", dishes: [
-        { name: "methi thepla", for: ["everyone"], ingredients: [{ item: "methi", amount: 1, unit: "pc" }, { item: "atta", amount: 300, unit: "g" }] },
-        { name: "curd", for: ["everyone"], ingredients: [{ item: "curd", amount: 400, unit: "g" }] }] },
-      { date: TUE, slot: "Breakfast", dishes: [{ name: "poha", for: ["everyone"], ingredients: [{ item: "poha", amount: 200, unit: "g" }] }] },
+        { name: "methi thepla", ingredients: [{ item: "methi", amount: 1, unit: "pc" }, { item: "atta", amount: 300, unit: "g" }] },
+        { name: "curd", ingredients: [{ item: "curd", amount: 400, unit: "g" }] }] },
+      { date: TUE, slot: "Breakfast", dishes: [{ name: "poha", ingredients: [{ item: "poha", amount: 200, unit: "g" }] }] },
       { date: TUE, slot: "Lunch", dishes: o.lunch ?? tuesdayLunch }]);
   }
   /** Set the clock to a day of November 2026 and an hour. */
@@ -124,17 +126,17 @@ describe("the reminder", () => {
     k.clock(23, 19);
     const evening = await k.reminder("evening");
     expect(evening.added).toEqual([]);
-    expect(evening.text.split("\n").slice(0, 4)).toEqual(["Tomorrow: poha · rajma chawal, bhindi", "Do you have rajma and bhindi?", "", "Your cart: curd and bread."]);
+    expect(evening.text.split("\n").slice(0, 6)).toEqual(["Tomorrow:", "Breakfast: poha", "Lunch: rajma chawal, bhindi", "Do you have rajma and bhindi?", "", "Your cart: curd and bread."]);
   });
 
   it("monthly and everyday items are never asked as ingredients; subscribed items never anywhere", async () => {
     const k = await start({ lunch: [...tuesdayLunch,
-      { name: "paneer bhurji", for: ["everyone"], ingredients: [{ item: "paneer", amount: 200, unit: "g" }, { item: "Curd", amount: 100, unit: "g" }, { item: "milk", amount: 200, unit: "ml" }] }] });
+      { name: "paneer bhurji", ingredients: [{ item: "paneer", amount: 200, unit: "g" }, { item: "Curd", amount: 100, unit: "g" }, { item: "milk", amount: 200, unit: "ml" }] }] });
     // Paneer comes from the dairy: it is due by its history but never asked, never on a cart. Milk is an everyday item from Country Delight.
     await k.op("import_order_history", { app: "zepto", orders: ["2026-11-01", "2026-11-05", "2026-11-09"].map((date) => ({ date, items: [{ item: "paneer", group: "few_days", pack: "200 g" }] })) });
     expect(item(k, "paneer")).toMatchObject({ confident: 1, run_out: "2026-11-13" });
     await k.op("set_subscription", { item: "paneer", source: "the dairy", active: true });
-    await k.op("set_regular", { item: "milk", amount: 1, unit: "l", every: "day" });
+    await k.op("set_item", { item: "milk", group: "daily", usual_amount: 1, unit: "l", every_days: 1 });
     await k.op("set_subscription", { item: "milk", source: "Country Delight", active: true });
     // Bhindi is already on the cart: not asked either.
     await k.op("set_cart_line", { item: "bhindi", qty: 1 });
@@ -273,7 +275,7 @@ describe("the reminder", () => {
     // Nothing was asked, so nothing counted.
     expect(item(k, "atta").asks_unanswered).toBe(0);
     expect(r.text).toBe([
-      "Tomorrow: poha · rajma chawal, bhindi",
+      "Tomorrow:", "Breakfast: poha", "Lunch: rajma chawal, bhindi",
       "Do you have rajma and bhindi?",
       "",
       "I've ordered curd, bread, atta and toor dal on Zepto."].join("\n"));
@@ -372,7 +374,7 @@ describe("the reminder", () => {
     const tables = ["orders", "order_lines", "items", "item_events"];
     const snap = () => JSON.stringify(tables.map((t) => k.rows(t)));
     const before = snap();
-    const dry = buildReminder(k.kit.db as any, "evening", new Date(at(23, 19)), { dryRun: true });
+    const dry = buildReminder(k.kit.db as any, k.planner.week, "evening", new Date(at(23, 19)), { dryRun: true });
     expect(snap()).toBe(before);
     expect(dry).toMatchObject({ empty: false, added: [{ item: "curd" }, { item: "bread" }], asks: [{ item: "atta" }, { item: "toor dal" }] });
     // The same reminder for real says the same.
@@ -388,7 +390,7 @@ describe("the reminder", () => {
     expect(item(k, "atta").asks_unanswered).toBe(2);
     const snap = () => JSON.stringify(["orders", "order_lines", "items", "item_events"].map((t) => k.rows(t)));
     const before = snap();
-    const dry = buildReminder(k.kit.db as any, "afternoon", new Date(at(24, 15)), { dryRun: true });
+    const dry = buildReminder(k.kit.db as any, k.planner.week, "afternoon", new Date(at(24, 15)), { dryRun: true });
     expect(dry.asks).toEqual([]);
     expect(snap()).toBe(before);
     expect(item(k, "atta")).toMatchObject({ asks_unanswered: 2, snoozed_until: null });
@@ -399,7 +401,7 @@ describe("the reminder", () => {
     await k.owner("PATCH", "/api/_app/settings", { order_without_asking: true });
     const snap = () => JSON.stringify(["orders", "order_lines", "items", "item_events"].map((t) => k.rows(t)));
     const before = snap();
-    const dry = buildReminder(k.kit.db as any, "evening", new Date(at(23, 19)), { dryRun: true });
+    const dry = buildReminder(k.kit.db as any, k.planner.week, "evening", new Date(at(23, 19)), { dryRun: true });
     expect(dry.ordered).toHaveLength(1);
     expect(snap()).toBe(before);
     expect(k.rows("orders").filter((o) => o.status === "ordering")).toEqual([]);
@@ -413,10 +415,10 @@ describe("the reminder", () => {
     await k.op("set_item", { item: "paneer", follows_plan: true });
     expect(item(k, "paneer").run_out).toBe("2026-11-30");
     // Wednesday's dinner uses all of it: it runs out on 25 Nov, so it is due tomorrow.
-    k.plan([{ date: "2026-11-25", slot: "Dinner", dishes: [{ name: "palak paneer", for: ["everyone"], ingredients: [{ item: "paneer", amount: 500, unit: "g" }] }] }]);
+    k.plan([{ date: "2026-11-25", slot: "Dinner", dishes: [{ name: "palak paneer", ingredients: [{ item: "paneer", amount: 500, unit: "g" }] }] }]);
     const snap = () => JSON.stringify(["orders", "order_lines", "items", "item_events"].map((t) => k.rows(t)));
     const before = snap();
-    const dry = buildReminder(k.kit.db as any, "evening", new Date(at(23, 19)), { dryRun: true });
+    const dry = buildReminder(k.kit.db as any, k.planner.week, "evening", new Date(at(23, 19)), { dryRun: true });
     expect(dry.asks.map((a) => a.item)).toEqual(["atta", "toor dal", "paneer"]);
     expect(snap()).toBe(before);
     const real = await k.reminder("evening");
@@ -435,6 +437,17 @@ describe("the reminder", () => {
     expect(b.children).toHaveLength(5);
     expect(b.children[1]).toEqual({ type: "Choice", props: { tab: "Toor dal", question: "Toor dal, 29 days ago", options: STOCK_OPTIONS } });
     expect(stockBlock(five.slice(0, 2), "s")).toMatchObject({ type: "Questions", children: [{ props: { tab: "Atta" } }, { props: { tab: "Toor dal" } }] });
+  });
+
+  it("notes are never reminders: no night-before step, no meal, dish or plate note in a reminder (owner, v5-6)", async () => {
+    const k = await start({ lunch: [{ name: "Rajma", ingredients: [{ item: "rajma", amount: 250, unit: "g" }] }] });
+    k.kit.sqlite.run(`UPDATE slot_days SET note = 'soak the rajma tonight', plates = '[{"who":"evani","dishes":["Rajma"],"note":"less spicy"}]' WHERE slot = 'Lunch'`);
+    k.kit.sqlite.run(`UPDATE slot_dishes SET note = 'soak overnight'`);
+    for (const which of ["evening", "afternoon"] as const) {
+      const r = await k.reminder(which);
+      expect(r.text).not.toMatch(/soak|less spicy|Tonight: (?!.*Anything)/i);
+      expect("prep" in r).toBe(false);
+    }
   });
 
   it("nothing to say is empty", async () => {

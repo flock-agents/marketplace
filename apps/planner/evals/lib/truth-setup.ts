@@ -1,8 +1,9 @@
 // TRUTH in the planner's own shapes (result.ts SetupOut): what Eval 2 loads into a fresh planner, and what Eval 1's
 // --self-test scores against itself. Plus the Eval 2 perturbations: TRUTH with one deliberate defect.
-import type { SavedDish, SavedRule, SetupOut } from "./result";
+import type { SavedDish, SavedMealKind, SavedRule, SavedSlot, SavedTarget, SavedTemplate, SetupOut } from "./result";
+import { catalogKindNamed, isStapleKind, kindOf } from "./catalog";
 import { BASE_TAGS, canonTag, tagsOfName, withParents } from "./vocab";
-import { MAIN_SLOTS, WEEK, sameName, type Household, type TruthDish, type TruthSlot, type Weekday } from "./truth";
+import { MAIN_SLOTS, WEEK, namelessCook, sameName, type Household, type TruthDish, type TruthSlot, type TruthTarget, type Weekday } from "./truth";
 
 /** The tags of a truth dish: its name's, plus its overrides, minus what it lacks. */
 export function truthTags(d: TruthDish): Set<string> {
@@ -19,7 +20,7 @@ export function ruleTags(h: Household): string[] {
 
 /** The family's sentence a quote pattern comes from (a persona fact, or a household fact). */
 export function quoteOf(h: Household, re: RegExp): string {
-  const texts = [...h.facts.map((f) => (f.id === h.correction.fact ? h.correction.corrected : f.text)), ...Object.values(h.household).filter((v): v is string => typeof v === "string")];
+  const texts = [...h.facts.map((f) => (f.id === h.correction?.fact ? h.correction!.corrected : f.text)), ...Object.values(h.household).filter((v): v is string => typeof v === "string")];
   for (const t of texts) {
     const m = re.exec(t);
     if (m) {
@@ -40,17 +41,60 @@ export function weeklyPeople(h: Household, slot: TruthSlot, day: Weekday): strin
   return usual.filter((p) => !h.truth.away.some((a) => sameName(a.person, p) && a.days.includes(day) && (a.slots.includes(slot.name) || (!!base && a.slots.includes(base.name)))));
 }
 
+/** A TRUTH dish's place in the catalog: TRUTH's own kind where it gives one, else the eval's catalog reading. Kind and sub-kind
+ *  only where the catalog has them; the item only when the name is the item. A dish no catalog kind holds has none. */
+export function truthDishKind(d: TruthDish): { kind: string | null; sub: string | null; catalog_item: string | null } {
+  if (d.kind) return { kind: d.kind, sub: d.sub ?? null, catalog_item: null };
+  const hit = kindOf(d.name);
+  if (!hit) return { kind: null, sub: null, catalog_item: null };
+  // A kind of one sub-kind names none (server/kinds.ts: "a kind of one sub-kind has no sub-kind of its own to name").
+  const many = (catalogKindNamed(hit.kind)?.subs.length ?? 0) > 1;
+  return { kind: hit.kind, sub: many ? hit.sub : null, catalog_item: hit.by === "item" ? hit.item : null };
+}
+
+/** A slot's TRUTH meals as the setup saves them (server MealTemplate[]), with the kinds the app derives from them (server/kinds.ts
+ *  mealKinds: staple from the catalog, own = no catalog kind, the sub-kinds its parts name). Null: the slot has no meals. */
+export function mealShape(h: Household, slot: string): { kinds: SavedMealKind[]; templates: SavedTemplate[] } | null {
+  const meal = h.truth.meals.find((m) => m.slot === slot);
+  if (!meal) return null;
+  const kinds = new Map<string, SavedMealKind>();
+  // A linked part's kind is the other meal's, not this one's.
+  for (const tp of meal.templates) for (const p of tp.parts) if ("kind" in p && !("from" in p)) {
+    const cat = catalogKindNamed(p.kind);
+    const k = kinds.get(p.kind) ?? kinds.set(p.kind, { name: p.kind, ...(cat?.staple ? { staple: true } : {}), ...(cat ? {} : { own: true }) }).get(p.kind)!;
+    if (p.sub && !k.subs?.includes(p.sub)) k.subs = [...(k.subs ?? []), p.sub];
+  }
+  return { kinds: [...kinds.values()], templates: meal.templates.map((tp) => ({ parts: tp.parts.map((p) => ({ ...p })), share: tp.share ?? null, ...(tp.days ? { days: tp.days } : {}) })) };
+}
+
+/** A TRUTH target as the planner saves it (server/targets.ts RuleTarget). */
+export function savedTarget(t: TruthTarget): SavedTarget {
+  if ("ingredient" in t) return { type: "ingredient", tag: canonTag(t.ingredient) };
+  if ("item" in t) return { type: "item", item: t.item, kind: t.kind ?? null };
+  return "sub" in t ? { type: "sub", kind: t.kind, sub: t.sub } : { type: "kind", kind: t.kind };
+}
+
+/** The order a TRUTH slot is saved at: a main slot's own, a box that replaces a main meal at that meal's + 5 (server/db/constants.ts
+ *  INSTEAD_STEP: only that box takes its people off the meal). Undefined: the adapter's default. */
+export function slotOrder(h: Household, s: TruthSlot): number | undefined {
+  const main = s.replaces ? h.truth.slots.find((x) => x.name === s.replaces) : undefined;
+  return main ? ({ Breakfast: 10, Lunch: 30, Dinner: 50 } as Record<string, number>)[main.name] + 5 : undefined;
+}
+
 export function setupOfTruth(h: Household): SetupOut {
   const t = h.truth;
   const tags = ruleTags(h);
   const slots = t.slots.filter((s) => !s.optional);
+  // As the setup saves it today (design 06): each slot's meals as templates and each dish with its kind; no past-week rows.
   const library: SavedDish[] = t.library.filter((d) => slots.some((s) => s.name === d.slot)).map((d) => ({
     slot: d.slot, name: d.name, frequency: d.frequency ?? null, days: d.days ?? null,
     contains: [...truthTags(d)].filter((x) => tags.includes(x) || BASE_TAGS.includes(x as any)), contains_read: tags, origin: "setup_named",
+    ...truthDishKind(d),
   }));
   const rules: SavedRule[] = t.rules.map((r) => ({
     hard: r.hard, what: r.what, who: r.who ?? null, slots: r.slots ?? null, days: r.days ?? null, items: r.items ?? null, to: r.to ?? null,
     frequency: r.frequency ?? null, per_meal: r.per_meal ?? null, fasting_food: r.fasting_food ?? (r.what === "fasting" ? [] : null), quote: quoteOf(h, r.quote),
+    ...(r.targets ? { targets: r.targets.map(savedTarget) } : {}), ...(r.gives ? { gives: savedTarget(r.gives) } : {}),
   }));
   const attendance: SetupOut["attendance"] = {};
   for (const s of slots) {
@@ -60,11 +104,14 @@ export function setupOfTruth(h: Household): SetupOut {
   // A deep copy: callers mutate it (perturbations, tests), and TRUTH shares arrays like SCHOOL.
   return copy({
     ok: true,
-    slots: slots.map((s) => ({ name: s.name, kind: s.kind, addon_of: s.addon_of ?? null, usual_people: s.usual_people ?? [], days: s.days ?? [], skip_days: s.skip_days ?? [] })),
-    library, rules, seed: t.seed.map((x) => ({ slot: x.slot, dishes: [...x.dishes] })),
-    cook: t.cook ? { name: t.cook.name, days: t.cook.days, visits: t.cook.visits } : null,
+    slots: slots.map((s): SavedSlot => { const shape = mealShape(h, s.name); return { name: s.name, kind: s.kind, addon_of: s.addon_of ?? null, usual_people: s.usual_people ?? [], days: s.days ?? [], skip_days: s.skip_days ?? [],
+      ...(s.extras ? { extras: true } : {}), ...(slotOrder(h, s) ? { order: slotOrder(h, s) } : {}), ...(shape ? shape : {}) }; }),
+    library, rules,
+    // A cook with no name said is saved without one (setup keeps her by her days, spec §6.3).
+    cook: t.cook ? { name: namelessCook(t.cook.name) ? null : t.cook.name, days: t.cook.days, visits: t.cook.visits } : null,
     family_cooks: t.familyCooks, unplaced: (t.noted ?? []).map((n) => ({ text: quoteOf(h, n.re), quote: quoteOf(h, n.re) })),
     lunch_unclear: t.lunchUnclear ?? [], attendance, settings: { new_dishes_per_week: 2 },
+    ...(t.cuisines ? { cuisines: [...t.cuisines] } : {}),
   });
 }
 
@@ -72,7 +119,7 @@ export function setupOfTruth(h: Household): SetupOut {
 
 export const PERTURBATIONS = {
   thin_library: "only two non-staple dishes known for Lunch and for Dinner",
-  no_seed: "no seed history at all (no 'looks like', no staples)",
+  no_meals: "no meals saved at all (no templates: the planner has only the library)",
   misfiled: "half of the Lunch-only dishes saved under Breakfast or Dinner instead",
   person_wrong_slot: "a person's own dishes (add-on / custom slot) saved on the shared main slot",
   missing_contains: "the tags the hard rules need left unread on half the dishes (the planner must fail closed)",
@@ -80,10 +127,8 @@ export const PERTURBATIONS = {
 export type Perturbation = keyof typeof PERTURBATIONS;
 
 const copy = <T>(x: T): T => JSON.parse(JSON.stringify(x));
-const isStapleName = (s: SetupOut, slot: string, name: string) => {
-  const rows = s.seed.filter((r) => r.slot === slot);
-  return rows.length > 0 && rows.filter((r) => r.dishes.some((d) => d.toLowerCase() === name.toLowerCase())).length / rows.length >= 0.6;
-};
+/** A staple of the setup's library (roti, rice, curd): its kind is a catalog staple. */
+const isStapleDish = (d: SavedDish) => isStapleKind(d.kind);
 
 /** TRUTH's setup with one defect; `moved` lists what was changed, for the report. */
 export function perturb(h: Household, s0: SetupOut, kind: Perturbation): { setup: SetupOut; moved: string[] } {
@@ -93,19 +138,21 @@ export function perturb(h: Household, s0: SetupOut, kind: Perturbation): { setup
       for (const slot of ["Lunch", "Dinner"]) {
         let kept = 0;
         s.library = s.library.filter((d) => {
-          if (d.slot !== slot || isStapleName(s, slot, d.name)) return true;
+          if (d.slot !== slot || isStapleDish(d)) return true;
           if (kept < 2) { kept++; return true; }
           moved.push(`${slot}: ${d.name} dropped`);
           return false;
         });
       }
       break;
-    case "no_seed": moved.push(`${s.seed.length} seed rows dropped`); s.seed = []; break;
+    case "no_meals":
+      for (const sl of s.slots) if (sl.templates?.length) { moved.push(`${sl.name}: ${sl.templates.length} meals dropped`); sl.templates = null; sl.kinds = null; }
+      break;
     case "misfiled": {
       const counts = new Map<string, number>();
       for (const d of s.library) counts.set(d.name, (counts.get(d.name) ?? 0) + 1);
       let i = 0;
-      for (const d of s.library) if (d.slot === "Lunch" && counts.get(d.name) === 1 && !isStapleName(s, "Lunch", d.name) && i++ % 2 === 0) {
+      for (const d of s.library) if (d.slot === "Lunch" && counts.get(d.name) === 1 && !isStapleDish(d) && i++ % 2 === 0) {
         d.slot = i % 4 === 1 ? "Breakfast" : "Dinner";
         moved.push(`${d.name}: Lunch → ${d.slot}`);
       }

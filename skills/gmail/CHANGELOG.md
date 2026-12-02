@@ -1,5 +1,29 @@
 # Changelog
 
+## 1.6.10
+
+Needs Flock 0.25.0: `getThreads` uses `readPaceMs` from Flock's shared `_pace` helper.
+
+- `getThreads`' default pause between threads follows the browser pace (`FLOCK_BROWSER_PACE`): 2-6s on "human", half on "balanced", 30% on "fast". A pace the caller names (`paceMinMs`, `paceMaxMs`, as the background harvest does) is kept as given.
+- The pace is the regular "human" one everywhere, Flock Cloud included, unless "Browser pace" is changed in Experimental features, so reads are paced as before.
+
+## 1.6.9
+
+Needs Flock 0.25.0-beta.2: the scripts use `persistentStep` from Flock's shared Google helpers.
+
+- `getEmail` reads through Gmail's print view first (body, date and snippet from the newest message, as before), falling back to the conversation view when the print view is missing, empty or slow (15s).
+- Views switch inside the already loaded Gmail app instead of full page reloads. A switch counts only once the old view has left the screen, else it does a full load; one slow page no longer turns in-app switching off for the session.
+- `checkEngagedDomains` counts only on-screen rows and the empty-state copy.
+- Draft save, the first draft list page, `getDraft` and send keep their full page loads and checks.
+
+## 1.6.8
+
+- `createReplyDraft` takes five browser calls, not eleven: the unread probe's page load is the only one (the thread opens in the same call), the mode settle and editor wait are one call, and typing, "Draft saved" and the body read-back are one. No fixed sleep after the click-away: the first #drafts check polls for the draft's own row.
+- While the compose is open it reads the reply's own To/Cc/Bcc and the newest message's id, sender and time, returned as `reply` and `newestMessage` (each only when read whole), so a caller can skip a thread read after the write.
+
+## 1.6.7
+
+- `getVoice`, `getReplyContext`, `shouldTrigger` and `storeThreadBody` are removed: reply context and voice live in the Email Desk app, which reads the thread itself.
 ## 1.6.6
 
 - Gmail connects only through the Google sign-in: the IMAP (app password) connection, the `imap+browser` auth type and the imap/smtp hosts leave the manifest, `gmail-imap.py` is removed, and the instructions no longer mention IMAP.

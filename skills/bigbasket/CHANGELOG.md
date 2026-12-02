@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.4.5
+
+Needs Flock 0.25.0: `remove-from-cart` uses `paceMs` from Flock's shared `_pace` helper.
+
+- `remove-from-cart` waits for the cart to update by the browser pace (`FLOCK_BROWSER_PACE`), never faster than "balanced": 1.5s on "human", 0.75s on "balanced" and "fast", instead of a fixed 1.5s.
+
+## 1.4.4
+
+- Every script reads BigBasket's address from one place (`scripts/_bigbasket.ts`). An isolated test Flock can point it at a stand-in shop with `FLOCK_CONNECTOR_BASE_URL` (a bare http(s) address; anything else is ignored); without it, nothing changes: the real site, and the same sign-in page check (`bigbasket.com/signin`, `bigbasket.com/login`).
+
 ## 1.4.3
 
 - Page scripts never click, focus or type: add-to-cart, remove-from-cart, search and the shared shop flow only find and mark their element (`data-flock-target`), and Flock's own click, type and press actions do the input. Search scrolls with real wheel input. Which element is found, the waits, error codes and JSON outputs are unchanged.

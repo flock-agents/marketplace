@@ -7,16 +7,17 @@
 // ordered go to a new open cart of that app (cart.ts setLine). The meals' dishes carry last time's note and their video link
 // (messages.ts dishExtras). The afternoon one, the first of the day, also asks the next-day question (spec §5.7) about each
 // dish on yesterday's plan the family had not eaten before: the only question the app asks about what was cooked (a plan is
-// a suggestion; there is no "did you cook it" anywhere else).
+// a suggestion; there is no "did you cook it" anywhere else). The evening one names tomorrow's brand-new dishes (placed as new
+// by the plan) with "OK to make it, or swap?" (owner, 25 Nov); a swap is feedback.
 import type { Hono } from "hono";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
-import { item_events, items, order_lines, orders, slot_dishes } from "./db/schema";
+import { item_events, items, library, order_lines, orders, slot_days, slot_dishes } from "./db/schema";
 import { APP_NAMES, CART_SYNC, ESTIMATE, type GroceryApp } from "./db/constants";
-import { listLibrary, listSlotDays, listSlots, updateSlotDish } from "./slotStore";
 import { dishKey } from "./dishText";
 import { addDays, mondayOf, todayStr, weekdayLong } from "./dates";
 import { refuse, shoppingApps, writeRoutes, type Db, type Emit } from "./family";
-import { dateOf, weekView, type MealView } from "./meals";
+import { dateOf, weekView, type MealView, type WeekDeps } from "./meals";
+import { FEEDBACK_ANSWERED, FEEDBACK_ASKED } from "./dishBook";
 import { dailyState, itemFor, itemStates, recomputeItem } from "./items";
 import { dailyDue, isDue, pickAsks } from "./estimate";
 import { cartOf, cartsView, emitAll, lineApp, lineFor, orderAnswer, orderCart, setLine, type Change, type LineRow } from "./cart";
@@ -30,9 +31,12 @@ export type Reminder = { which: Which; date: string /* the meals' date: today (a
   asks: { item: string; days_ago: number }[]; delivery_gap: { app: string; rupees: number } | null;
   ordered: { order_id: string; app: GroceryApp; message: string }[]; empty: boolean;
   /** Afternoon only: yesterday's untried dishes asked about (spec §5.7), each placement once, at most FEEDBACK_MAX (an older
-   *  one carried over says its `day`); the answer is record_feedback
+   *  one carried over says its `day`); the answer goes to tell
    *  { date, slot, dish, made, liked?, again? }. `from`: a planner suggestion, or a dish from a reel or link the family sent. */
   feedback: { date: string; slot: string; dish: string; from: "suggestion" | "reel"; /** a day before yesterday: its weekday */ day?: string }[];
+  /** Evening only: tomorrow's brand-new dishes, asked "OK to make it, or swap?" (owner, 25 Nov); a swap or a no goes to
+   *  tell, an OK needs no call. `meal`: the slot as the text says it; `like`: always null now. */
+  new_dishes: { date: string; slot: string; dish: string; meal: string; like: string | null }[];
   text: string /* WhatsApp: numbered */; app_text: string; block: object | null /* flock-ui JSON */;
   carts: { order_id: string; app: GroceryApp; status: "open" | "ordering"; lines: LineRow[]; sync: boolean }[] };
 
@@ -66,12 +70,9 @@ function lastingThrough(tx: Db, daily: { item: string; lasts_days: number | null
 }
 
 /** The meals a reminder covers: tonight's dinner when it is cooked (afternoon); every meal of tomorrow (evening). */
-function coveredMeals(tx: Db, which: Which, date: string): MealView[] {
-  const day = weekView(tx, mondayOf(date)).days.find((d) => d.date === date)?.meals ?? [];
-  // The afternoon covers tonight's dinner and every add-on to it (a person's own dinner is cooked even when the family's is
-  // ordered in).
-  const dinner = new Set(["Dinner", ...listSlots(tx, { all: true }).filter((s) => s.kind === "addon" && s.addon_of === "Dinner").map((s) => s.name)]);
-  return which === "afternoon" ? day.filter((m) => dinner.has(m.slot) && !m.ordered_in && m.dishes.length)
+function coveredMeals(tx: Db, d: WeekDeps, which: Which, date: string): MealView[] {
+  const day = weekView(tx, d, mondayOf(date)).days.find((x) => x.date === date)?.meals ?? [];
+  return which === "afternoon" ? day.filter((m) => m.slot.toLowerCase() === "dinner" && !m.ordered_in && m.dishes.length)
     : day.filter((m) => m.ordered_in || m.dishes.length);
 }
 
@@ -80,33 +81,25 @@ function coveredMeals(tx: Db, which: Which, date: string): MealView[] {
 export const FEEDBACK_MAX = 3;
 export const FEEDBACK_CARRY_DAYS = 2;
 
-/** The next-day question (spec §5.7): each dish on yesterday's plan (`yesterday`) the family had not eaten before (`untried`:
- *  a planner suggestion, or a dish saved from a reel or link they sent; never one named in the interview, never one they
- *  disliked), each placement once, one dish once. At most FEEDBACK_MAX a reminder, the most recent placements first (owner
- *  24 Nov: a short slot's new dishes can make many); the others stay unasked (feedback_asked 0) and are asked by a later
- *  day's reminder, while they are at most FEEDBACK_CARRY_DAYS days older than its yesterday ("Monday's plan had ...").
- *  Which reminder asks which placement is worked out the same way every time, day by day from the oldest, so the same
- *  reminder built again (the agent's second get_reminder) answers the same; a placement is marked asked (feedback_asked 1)
- *  as its reminder is built, and record_feedback sets 2. */
+type Placed = { id: string; date: string; slot: string; dish: string; asked: number };
+/** The dishes placed as new to the family between two dates, cooked at home, with their question's state. */
+function newPlacements(tx: Db, from: string, to: string): Placed[] {
+  return tx.select({ id: slot_dishes.id, date: slot_days.date, slot: slot_days.slot, dish: slot_dishes.dish, asked: slot_dishes.feedback_asked })
+    .from(slot_dishes).innerJoin(slot_days, eq(slot_dishes.slot_day_id, slot_days.id))
+    .where(and(eq(slot_dishes.new, 1), sql`${slot_days.skip} IS NULL`, sql`${slot_days.date} >= ${from}`, sql`${slot_days.date} <= ${to}`))
+    .orderBy(asc(slot_days.date), asc(slot_dishes.position)).all().map((x) => ({ ...x, date: x.date!, asked: x.asked ?? 0 }));
+}
+/** The dish names the family said they do not want again. */
+const notWanted = (tx: Db): Set<string> => new Set(tx.select({ key: library.key }).from(library).where(eq(library.disliked, 1)).all().map((r) => r.key));
+
+/** The next-day question (spec §5.7): each dish on yesterday's plan placed as new to the family, each placement once, one dish
+ *  once, at most FEEDBACK_MAX a reminder, the most recent first; the others are asked by a later day's reminder while at most
+ *  FEEDBACK_CARRY_DAYS days older. Worked out day by day from the oldest, so the same reminder built again answers the same; a
+ *  placement is marked asked as its reminder is built, and the family's answer through tell marks it answered. */
 export function feedbackAsks(tx: Db, yesterday: string, by: string, changes: Change[]): Reminder["feedback"] {
-  type Placed = { id: string; date: string; slot: string; dish: string; from: "suggestion" | "reel" };
-  // Two weeks back: enough days before the carry window for each day's share to come out as it did on that day.
   const from = addDays(yesterday, -14);
-  // Every placement that was or is a question: an untried dish not disliked nor named in the interview, or one asked already.
-  const placed: Placed[] = [];
-  for (const d of listSlotDays(tx, { from, to: yesterday })) {
-    if (d.skip) continue;
-    for (const x of d.dishes) {
-      const asked = tx.select({ v: slot_dishes.feedback_asked }).from(slot_dishes).where(eq(slot_dishes.id, x.id)).get()?.v ?? 0;
-      const rows = listLibrary(tx, { names: [x.dish] });
-      const row = rows.find((r) => r.slot.trim().toLowerCase() === d.slot.trim().toLowerCase()) ?? rows[0];
-      if (!row || row.origin === "setup_named") continue;
-      if (!asked && (!row.untried || row.disliked)) continue;
-      placed.push({ id: x.id, date: d.date!, slot: d.slot, dish: x.dish, from: row.origin === "family_added" ? "reel" : "suggestion" });
-    }
-  }
-  const answered = (x: Placed) => (tx.select({ v: slot_dishes.feedback_asked }).from(slot_dishes).where(eq(slot_dishes.id, x.id)).get()?.v ?? 0) > 1;
-  // Each day's reminder from the oldest: the most recent placements of its window not taken by an earlier day, one per dish.
+  const gone = notWanted(tx);
+  const placed = newPlacements(tx, from, yesterday).filter((x) => x.asked > 0 || !gone.has(dishKey(x.dish)));
   const taken = new Set<string>();
   let mine: Placed[] = [];
   for (let day = from; day <= yesterday; day = addDays(day, 1)) {
@@ -118,25 +111,34 @@ export function feedbackAsks(tx: Db, yesterday: string, by: string, changes: Cha
   }
   const out: Reminder["feedback"] = [];
   for (const x of mine) {
-    if (answered(x)) continue;
-    // Only now askable: still untried and not disliked (an answer to another placement of the dish may have settled it).
-    const rows = listLibrary(tx, { names: [x.dish] });
-    const row = rows.find((r) => r.slot.trim().toLowerCase() === x.slot.trim().toLowerCase()) ?? rows[0];
-    if (!row?.untried || row.disliked) continue;
-    out.push({ date: x.date, slot: x.slot, dish: x.dish, from: x.from, ...(x.date !== yesterday ? { day: weekdayLong(x.date) } : {}) });
-    const asked = tx.select({ v: slot_dishes.feedback_asked }).from(slot_dishes).where(eq(slot_dishes.id, x.id)).get()?.v ?? 0;
-    if (!asked) updateSlotDish(tx, x.id, { feedback_asked: true }, by, changes);
+    if (x.asked >= FEEDBACK_ANSWERED || gone.has(dishKey(x.dish))) continue;
+    out.push({ date: x.date, slot: x.slot, dish: x.dish, from: "suggestion", ...(x.date !== yesterday ? { day: weekdayLong(x.date) } : {}) });
+    if (!x.asked) {
+      tx.update(slot_dishes).set({ feedback_asked: FEEDBACK_ASKED }).where(eq(slot_dishes.id, x.id)).run();
+      changes.push(["slot_dishes", x.id, "update", by]);
+    }
   }
-  // Most recent last in the message reads oddly: in plan order (oldest first).
   return out.reverse();
 }
+
+/** Tomorrow's brand-new dishes (owner, 25 Nov): each placement marked new, not answered yet and still wanted. Reads only, so
+ *  the same reminder built again asks the same. */
+export function tomorrowNewDishes(tx: Db, date: string): Reminder["new_dishes"] {
+  const gone = notWanted(tx);
+  return newPlacements(tx, date, date).filter((x) => x.asked < FEEDBACK_ANSWERED && !gone.has(dishKey(x.dish)))
+    .map((x) => ({ date, slot: x.slot, dish: x.dish, meal: mealWord(x.slot), like: null }));
+}
+
+/** A meal as the text says it: a main meal in lower case ("breakfast"), another as named ("Leo's tiffin"). */
+const mealWord = (slot: string): string => (["breakfast", "lunch", "dinner"].includes(slot.trim().toLowerCase()) ? slot.toLowerCase() : slot);
+
 
 type Schedule = (key: string, run: null, ms: number) => void;
 
 /** The day a reminder runs on, from its `date` (the meals' date): the afternoon's is that day, the evening's the day before. */
 const runDay = (which: Which, date: string): string => (which === "afternoon" ? date : addDays(date, -1));
 
-function build(tx: Db, which: Which, now: Date, by: string, changes: Change[], schedule?: Schedule, given?: string): Reminder {
+function build(tx: Db, d: WeekDeps, which: Which, now: Date, by: string, changes: Change[], schedule?: Schedule, given?: string): Reminder {
   const today = given ? runDay(which, given) : todayStr(now), tomorrow = addDays(today, 1);
   const date = which === "afternoon" ? today : tomorrow, key = `${date}:${which}`;
   const opts = { changes, at: now };
@@ -152,7 +154,7 @@ function build(tx: Db, which: Which, now: Date, by: string, changes: Change[], s
   const daily = tx.select().from(items).where(eq(items.group, "daily")).orderBy(asc(items.created_at), sql`rowid`).all().filter((i) => i.lasts_days != null);
 
   // The meals, and their ingredients to check: not a daily item with a cycle, not monthly, not subscribed, not on a cart already.
-  const meals = coveredMeals(tx, which, date);
+  const meals = coveredMeals(tx, d, which, date);
   const everyday = new Set(daily.map((i) => i.item));
   const ask_ingredients: string[] = [], seen = new Set<string>();
   for (const m of meals) for (const d of m.dishes) for (const i of d.ingredients) {
@@ -245,7 +247,8 @@ function build(tx: Db, which: Which, now: Date, by: string, changes: Change[], s
   const carts = all.map((c) => ({ order_id: c.order_id, app: c.app as GroceryApp, status: c.status as "open" | "ordering", lines: c.lines,
     sync: c.status === "open" && CART_SYNC[c.app as GroceryApp] && shop.connected.includes(c.app as GroceryApp) && touched.has(c.order_id) }));
   const feedback = which === "afternoon" ? feedbackAsks(tx, addDays(today, -1), by, changes) : [];
-  const r: Reminder = { which, date, meals, ask_ingredients, added, cart_items, asks,
+  const new_dishes = which === "evening" && meals.length ? tomorrowNewDishes(tx, date) : [];
+  const r: Reminder = { which, date, meals, ask_ingredients, added, cart_items, asks, new_dishes,
     delivery_gap: short ? { app: APP_NAMES[short.app as GroceryApp] ?? short.app, rupees: short.delivery_gap! } : null, ordered,
     empty: !meals.length && !cart_items.length && !asks.length && !ordered.length && !feedback.length, feedback, text: "", app_text: "", block: null, carts };
   r.text = reminderText(r);
@@ -258,12 +261,12 @@ function build(tx: Db, which: Which, now: Date, by: string, changes: Change[], s
  *  the changes are told to `emit` once they are committed, and a cart it orders drops its app's waiting copy (`schedule`).
  *  `date`: the reminder's date (its meals' day) as the routine that woke the agent worked it out, so the agent's call builds
  *  the reminder the routine checked even when it runs after midnight; without it, the reminder of `now`. */
-export function buildReminder(db: Db, which: Which, now: Date, opts: { dryRun: boolean; by?: string; emit?: Emit; schedule?: Schedule; date?: string }): Reminder {
+export function buildReminder(db: Db, d: WeekDeps, which: Which, now: Date, opts: { dryRun: boolean; by?: string; emit?: Emit; schedule?: Schedule; date?: string }): Reminder {
   const changes: Change[] = [];
   let out = null as Reminder | null;
   try {
     db.transaction((tx) => {
-      out = build(tx as unknown as Db, which, now, opts.by ?? "app", changes, opts.dryRun ? undefined : opts.schedule, opts.date);
+      out = build(tx as unknown as Db, d, which, now, opts.by ?? "app", changes, opts.dryRun ? undefined : opts.schedule, opts.date);
       if (opts.dryRun) throw new DryRun();
     });
   } catch (e) {
@@ -276,7 +279,7 @@ export function buildReminder(db: Db, which: Which, now: Date, opts: { dryRun: b
 /** get_reminder { which, date? } → POST /api/reminders/:which: the reminder, for real. `date` is the one the routine's wake
  *  carried; only a reminder of today's run or yesterday's (a wake held past midnight) is built, any other date is refused. */
 export function mountReminderRoutes(hono: Hono<any>, db: Db, emit: Emit,
-  deps: { now?: () => Date; schedule?: (key: string, run: (() => void) | null, ms: number) => void } = {}) {
+  deps: { week: WeekDeps; now?: () => Date; schedule?: (key: string, run: (() => void) | null, ms: number) => void }) {
   const write = writeRoutes(hono);
   write("/api/reminders/:which", (b, by, c) => {
     const which = c.req.param("which") ?? "";
@@ -288,6 +291,6 @@ export function mountReminderRoutes(hono: Hono<any>, db: Db, emit: Emit,
       const today = todayStr(now);
       if (![today, addDays(today, -1)].includes(runDay(which as Which, date))) refuse(`date ${date} is not the date of today's ${which} reminder or yesterday's: send the date the wake gave`);
     }
-    return { body: buildReminder(db, which as Which, now, { dryRun: false, by, emit, schedule: deps.schedule, date }) };
+    return { body: buildReminder(db, deps.week, which as Which, now, { dryRun: false, by, emit, schedule: deps.schedule, date }) };
   });
 }

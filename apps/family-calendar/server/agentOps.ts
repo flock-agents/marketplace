@@ -6,12 +6,27 @@ import type { Hono } from "hono";
 import type { OpHandler } from "@flock/app-sdk";
 import guide from "./agent-guide.md" with { type: "text" };
 import { EVENT_FIELDS, MEMBER_FIELDS } from "./events";
+import { GET_EVENTS_FIELDS, getEvents } from "./getEvents";
+import { BRIEF_FIELDS, IMPORT_FIELDS, ITEM_FIELDS, PLAN_DONE_FIELDS, STEP_FIELDS, TRIP_OFFER_ANSWER_FIELDS, TRIP_OFFER_EVENTS_FIELDS, tripOffers, brief, importEvents, planDone,
+  tripOfferAnswer, tripOfferEvents, getBookingTravellers, GET_BOOKING_TRAVELLERS_FIELDS, type Cal } from "./calendar";
+import { SCHOOL_UPDATES_FIELDS, SETUP_ANSWERED_FIELDS, schoolUpdates, setupAnswered, setupStatus } from "./setup";
 
 /** Each operation's fields, exactly as its route reads them. A field outside the list is refused with the list, so a guessed
  *  field never passes unread. `need`: the fields it cannot do without. */
 export const FIELDS: Record<string, { fields: string[]; need?: string[] }> = {
   guide: { fields: [] },
-  add_events: { fields: ["events", "members"], need: ["events"] },
+  add_events: { fields: ["events", "members", "added_by"], need: ["events"] },
+  import_events: { fields: IMPORT_FIELDS, need: ["source", "items"] },
+  plan_done: { fields: PLAN_DONE_FIELDS, need: ["planId", "events"] },
+  brief: { fields: BRIEF_FIELDS, need: ["kind"] },
+  get_events: { fields: GET_EVENTS_FIELDS, need: ["from", "to"] },
+  trip_offer_answer: { fields: TRIP_OFFER_ANSWER_FIELDS, need: ["offer_id", "answer"] },
+  trip_offer_events: { fields: TRIP_OFFER_EVENTS_FIELDS, need: ["offer_id"] },
+  trip_offers: { fields: [] },
+  get_booking_travellers: { fields: GET_BOOKING_TRAVELLERS_FIELDS, need: ["refs"] },
+  status: { fields: ["person"] },
+  school_updates: { fields: SCHOOL_UPDATES_FIELDS },
+  setup_answered: { fields: SETUP_ANSWERED_FIELDS, need: ["item"] },
 };
 
 /** How alike two names are: shared words count most, then the edit distance between them. Lower is closer. */
@@ -50,12 +65,25 @@ export function checkFields(op: string, p: Record<string, unknown>): { error: st
 /** The guide's last section: every operation with its fields as the code reads them (a field it can do without has "?"). */
 export const FIELDS_SECTION = ["## Operations and their fields (exactly these; no other name or field is taken)", "",
   "- guide {}",
-  `- add_events { events: [{ ${EVENT_FIELDS.map((k) => (k === "title" ? k : `${k}?`)).join(", ")} }], members?: [{ ${MEMBER_FIELDS.map((k) => (k === "name" ? k : `${k}?`)).join(", ")} }] }`].join("\n");
+  `- add_events { events: [{ ${EVENT_FIELDS.map((k) => (k === "title" ? k : `${k}?`)).join(", ")} }], members?: [{ ${MEMBER_FIELDS.map((k) => (k === "name" ? k : `${k}?`)).join(", ")} }], added_by? }`,
+  `- plan_done { planId, events: [{ event, type, steps: [{ ${STEP_FIELDS.map((k) => (["key", "kind", "title", "due"].includes(k) ? k : `${k}?`)).join(", ")} }] }] }`,
+  "- brief { kind: morning | evening }",
+  "- get_events { from: YYYY-MM-DD, to: YYYY-MM-DD } (read only, at most 62 days)",
+  `- import_events { source, label?, items: [{ ${ITEM_FIELDS.map((k) => (["ref", "title", "date"].includes(k) ? k : `${k}?`)).join(", ")} }] } (Flock's harvest, and the family's reading routines: a school app's "school-app:<app>", the WhatsApp groups' "whatsapp:<chat>"; never for what the family tells you)`,
+  "- trip_offer_answer { offer_id, answer: yes | no } (once per offer, from a trip-offer wake)",
+  "- trip_offer_events { offer_id } (read only)",
+  "- trip_offers {} (read only: the offers the family was asked about, with their offer_id)",
+  "- status { person? } (the setup: this turn's instruction, { done, focus })",
+  "- school_updates { channels?: [whatsapp | app | email], app?, app_url?, words?, check_time?: HH:MM, whatsapp_for?: school | activities | both } (the setup: how the school sends updates, and when a school app is read each day)",
+  "- setup_answered { item: updates | school_app | school_sign_in | whatsapp | whatsapp_shared | email | activities | activities_updates, skipped?, via?: [whatsapp | app | email], words? } (the setup: a question answered with nothing more to save, or left; via and words only for activities_updates)"].join("\n");
 
 /** The operation names, for the manifest test: every declared operation has a handler. */
 export const OPERATION_NAMES = Object.keys(FIELDS);
 
-export function agentOps(hono: () => Hono<any>): Record<string, OpHandler> {
+/** `cal`: the app's database and clock; each operation is given Flock (the SDK's platform) by its caller. */
+export function agentOps(hono: () => Hono<any>, cal: () => Omit<Cal, "platform">): Record<string, OpHandler> {
+  const withFlock = (ctx: { platform?: unknown }): Cal => ({ ...cal(), platform: () => (ctx.platform ?? null) as any });
+  const by = (ctx: { agentId?: string | null }) => (ctx.agentId ? `agent:${ctx.agentId}` : "app");
   return {
     guide: async () => ({ guide: `${guide.trimEnd()}\n\n${FIELDS_SECTION}\n` }),
     add_events: async (payload, ctx) => {
@@ -68,5 +96,16 @@ export function agentOps(hono: () => Hono<any>): Record<string, OpHandler> {
       if (res.status >= 400) return { error: body?.reason ?? body?.error ?? "refused", code: "APP_REFUSED", status: res.status };
       return body;
     },
+    import_events: async (payload, ctx) => checkFields("import_events", payload ?? {}) ?? importEvents(withFlock(ctx), payload ?? {}),
+    plan_done: async (payload, ctx) => checkFields("plan_done", payload ?? {}) ?? planDone(withFlock(ctx), payload ?? {}, by(ctx)),
+    brief: async (payload, ctx) => checkFields("brief", payload ?? {}) ?? brief(withFlock(ctx), payload ?? {}),
+    get_events: async (payload) => checkFields("get_events", payload ?? {}) ?? getEvents(cal().kit.db, payload ?? {}),
+    trip_offer_answer: async (payload, ctx) => checkFields("trip_offer_answer", payload ?? {}) ?? tripOfferAnswer(withFlock(ctx), payload ?? {}),
+    trip_offer_events: async (payload, ctx) => checkFields("trip_offer_events", payload ?? {}) ?? tripOfferEvents(withFlock(ctx), payload ?? {}),
+    trip_offers: async (payload, ctx) => checkFields("trip_offers", payload ?? {}) ?? tripOffers(withFlock(ctx)),
+    get_booking_travellers: async (payload, ctx) => checkFields("get_booking_travellers", payload ?? {}) ?? getBookingTravellers(withFlock(ctx), payload ?? {}),
+    status: async (payload, ctx) => checkFields("status", payload ?? {}) ?? setupStatus(withFlock(ctx)),
+    school_updates: async (payload, ctx) => checkFields("school_updates", payload ?? {}) ?? schoolUpdates(withFlock(ctx), payload ?? {}),
+    setup_answered: async (payload, ctx) => checkFields("setup_answered", payload ?? {}) ?? setupAnswered(withFlock(ctx), payload ?? {}),
   };
 }

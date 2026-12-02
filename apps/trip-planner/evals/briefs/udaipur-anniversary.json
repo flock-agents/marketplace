@@ -1,0 +1,30 @@
+{
+  "id": "udaipur-anniversary",
+  "place": "Udaipur",
+  "start_date": "2026-12-19",
+  "end_date": "2026-12-22",
+  "adults": 2,
+  "children_ages": [],
+  "stay_budget_per_night": 15000,
+  "stay_kinds": [
+    "hotel",
+    "resort"
+  ],
+  "stay_sites": [
+    "booking",
+    "makemytrip"
+  ],
+  "must_haves": [
+    "pool"
+  ],
+  "notes": "Anniversary; a lake view and a pool.",
+  "from_place": "Bengaluru",
+  "travel_modes": [
+    "flight"
+  ],
+  "travel_sites": [
+    "makemytrip",
+    "google flights"
+  ],
+  "flight_budget_per_person": 10000
+}

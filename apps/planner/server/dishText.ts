@@ -16,6 +16,14 @@ export const forAll = (who: readonly string[] | null | undefined): boolean => !!
 /** A dish's name as it is matched across meals and weeks: lowercase, trimmed, single spaces. */
 export const dishKey = (name: string): string => name.trim().toLowerCase().replace(/\s+/g, " ");
 
+/** Is a dish a close variant of one of these: it holds every word of one of them and more ("Rava uttapam" of "Uttapam",
+ *  "Masala dosa" of "Plain dosa"; a "plain" in theirs is no word of it). */
+export function variantOf(name: string, of: readonly string[]): boolean {
+  const words = (x: string) => dishKey(x).split(/[^\p{L}\p{N}]+/u).filter((w) => w && w !== "plain");
+  const mine = words(name);
+  return of.some((o) => { const ws = words(o); return ws.length > 0 && ws.length < mine.length && ws.every((w) => mine.includes(w)); });
+}
+
 /** How a dish went the last time it was eaten, as a planned dish carries it. */
 export type LastTime = { rating: string; note: string | null; date: string; by: string | null };
 
@@ -27,3 +35,6 @@ export function lastTimeText(r: LastTime | null | undefined): string | null {
   if (note) return note;
   return r.rating === "didnt_work" ? "didn't work" : null;
 }
+
+/** Lower case, letters and digits only, one space between words ("Leo's" is "leos"): how the family's words are compared. */
+export const plainWords = (s: string): string => s.toLowerCase().replace(/[’']/g, "").replace(/[^\p{L}\p{N}]+/gu, " ").trim();

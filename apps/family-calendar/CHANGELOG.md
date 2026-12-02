@@ -1,5 +1,125 @@
 # Changelog
 
+## 3.5.1
+
+- To-dos are published as prepared: the agent already decided each step, its due day and why, so Flock shows them on Home at once and no Personal Assistant sorts them again.
+
+## 3.5.0
+
+- A class named without its time is not added yet: the setup asks once for the missing times, so each class gets its hour-before reminder.
+- The first read runs straight away: the school app's hand-off asks the Flock Assistant to end its report with the routine's id and "run it once now", and the setup has the agent start it; once the WhatsApp chats are shared, the setup has the agent start the WhatsApp read once.
+- **The calendar has a setup** (owner 2026-11-30). Picked in the Butler's opening, it asks one question at a time: how the school sends updates (a WhatsApp group, a school app or email), then classes and activities outside school (whose, the day and the time), which go on the calendar weekly with a reminder an hour before unless they say otherwise.
+  - `agentInterface.setup` names `status`, the new `calendar-setup` skill and its tools.
+  - New operations: `status { person? }` answers `{ done, focus }`; `school_updates { channels: whatsapp | app | email, app?, app_url?, words?, check_time?, whatsapp_for? }` saves how the school sends updates; `setup_answered { item: updates | school_app | whatsapp | email | activities, skipped? }` closes a question.
+  - **WhatsApp and Gmail are asked, not told** (owner, live run 6): after the school app, "Shall I connect your WhatsApp now, so I can read the activity groups?" (the groups as they said: school, activities or both), then "Shall I connect your Gmail now?". A yes starts the existing private connect through their Personal Assistant (`whatsapp_groups` connect, Flock's `connect_email`); a no is skipped, with one line on how to do it later.
+  - **A school app is handed to the Flock Assistant**, the usual way (`delegate` to flock-helper), with the brief of Flock's own "Kids' school" job: its plan writes the skill that reads the site and a routine on the calendar's agent, and its sign-in link is the one link. The calendar asks no sign-in of its own.
+  - **The setup never asks which school app** (owner, live run 7): the first question is "How does the school send updates: a WhatsApp group, a school app or email?", and a school app is named from its address (tcis.myclassboard.com is MyClassBoard; an unknown one by its host).
+  - **The setup asks the school app's web address itself** ("What's the web address you sign in to for the school app? The page you sign in on.", saved as `app_url`, https:// added when left out) before the time, so the brief always carries it and the plan asks the family nothing (owner, live run 6: the plan's own address question came while the activities question was open).
+  - **The person picks when the school app is read**: "What time should I check the school app every day? I'd suggest 4 pm." (a plain ok is 4 pm; `school_updates { check_time }`). The brief asks for one routine a day at that time, in the family's time zone; a later change is that routine's schedule, changed the usual way (the skill says how).
+  - **That routine posts one short summary** after writing, in the family group (the person's chat with Butler while there is no group): first anything due or happening tomorrow, then what's new from school, then the homework with the day each is due. Nothing new: NOTHING_NEW, nothing posted.
+  - **The school app's files are always read** (owner, live run 8: the reader listed only attachment names): the brief asks for a reader that downloads every attachment of an announcement, circular, diary entry or homework item and reads it (PDF with pdftotext, .pptx/.docx unzipped, images looked at), takes homework, dates, events, fees and notes from its content, keeps the item's ref, and puts what the files said in the daily summary.
+  - **How a portal's files are got** (owner, live run 9: the download step failed in the portal's file viewer and the Flock Assistant read the PDFs itself, then ended its plan without changing the reader): the brief says to take the attachment link's href and fetch it with the saved sign-in, skip and note a missing file, prove it on one attachment, write it into the reader and stop; the plan never reads or relays the family's files. The calendar-setup skill says a dry run is Butler running the reader itself, never a delegation, and never to say the reader "is being updated" without an open plan step.
+  - **One sign-in finishes before the next** (owner, live run 10: the WhatsApp connect moved the chat while the school's sign-in link was out): after the hand-off the setup waits on `school_sign_in`, sending nothing new and resending the link itself when asked; a skip gives one line with the link for later. Then WhatsApp, Gmail, activities.
+  - **Grouped by topic** (owner, round 11): the school's updates (through its sign-in), then activities, then connecting WhatsApp and Gmail. After a yes to WhatsApp the setup waits on `whatsapp_shared` until their Personal Assistant has shared the chats or they say later; it is never done while that is open.
+  - **The school's login comes first, then the activities' own** (owner 2026-12-01): right after the school's updates comes all it takes to read them: the school app's sign-in, then WhatsApp when the school's groups are on it, then Gmail when the school emails, one at a time. Then activities, then, only when they named some and it isn't known already, "How do the classes send you updates: a WhatsApp group, an app or email?" (`setup_answered { item: "activities_updates", via, words }`): WhatsApp or Gmail is connected then unless already asked (WhatsApp already connected: one line to tell their Personal Assistant which activity groups to share too); an activities app is kept as their words. No activities: `setup_answered { item: "activities", skipped: true }`, and nothing more is asked.
+  - **That routine writes through `import_events`** under one source per app (`school-app:<app>`) and each item's own id on the site as its ref, so a re-read updates instead of doubling: homework as a deadline with its to-do, a fee as a deadline, circulars and school events as events with notes. The calendar's reminders and briefs then tell the family.
+  - **Flock's WhatsApp-groups routine writes the same way**, under `whatsapp:<chat>` with each message's time and sender as its ref. For either routine, a correction keeps the earlier item's ref (`cancelled: true` when called off), so it moves or calls off the event instead of adding a second. `import_events` now says so.
+  - The kids' names and ages come from the household facts (the sign-up page) and are never asked.
+- **The offer reads "Reminders for the kids' school and activities"**, still second.
+
+## 3.4.0
+
+From live run 5 on 35871.
+
+- **A booking's passengers stay on its event.** An import item may carry `travellers` (the passengers its ticket names), and the event keeps them.
+  - A trip's push never replaces an email's travellers.
+  - `trip_offer_events` shows them.
+  - A new read operation, `get_booking_travellers { refs }`, answers them for a booking reference, so the trip app takes its bookings' travellers from the ticket, never a guess.
+- **`trip_offer_answer` yes says the next step**: "Now make its trip app: member_choose_help { app: "trip-planner", new_copy: true, name: "<trip name>" } in this chat. Say nothing about it until the app's setup asks." Before, Butler said the trips were "being set up" and made nothing for 13 minutes.
+
+## 3.3.1
+
+- **A trip's push never replaces the details an email gave an event** (live 35871: the train back's notes became "Part of Christmas in Varkala"). Its title, notes, place and who are filled only when empty; the trip's own line is added beside the email's notes, and its source sits beside the email's. When the event happens still follows the latest change.
+- **An overnight journey keeps its arrival time.** An end before the start is dropped only on a one-day event: 15:49 on 29 Dec to 06:30 on 30 Dec is kept. `trip_offer_events` then gives the real arrival.
+
+## 3.3.0
+
+- **The calendar posts its trip offers itself** (live 35871: three trip-offer wakes in the long routine chat ended in NOTHING_NEW, so no offer went out).
+  - The trip-offer routine now posts each offer's exact line, plain and with no link, in the app's own chat (the family group), through `platform.chat.say`. The manifest declares `"chat": { "say": true, "placement": "side" }`.
+  - It never wakes Butler. Butler sees the line in its chat and takes the family's answer through `trip_offers` and `trip_offer_answer` as before.
+  - **An offer is marked asked only when chat.say takes its line**, which closes the parked "mark asked only on delivery" gap.
+  - A line chat.say refuses (its 10-an-hour and 30-a-day limits, not plain, an older Flock with no chat.say) leaves the offer due for the next hourly run, logged.
+  - The routine's prompt is gone.
+
+## 3.2.4
+
+- **A reopened trip offer is sent again** (live 35871). The trip-offer wake reuses its routine chat. Butler saw the old offer line there, answered NOTHING_NEW, and the offer was still marked asked. The prompt now says to send the line of every offer in this wake, even when an older line in the chat looks the same.
+- **The trip-offer routine posts every run.** The manifest routine declares `"postWhen": "always"`: a run is only woken when there is an offer, so Flock adds no NOTHING_NEW line to it. An older Flock ignores the field and keeps `if_new`.
+- **Known gap, parked: mark asked only on delivery.** An offer is still marked asked once the wake went (routines.ts `tripOfferRoutine`), not when its line reached the family.
+
+## 3.2.3
+
+- `import_events`: a booking matched only by its title and time never joins a cancelled event. A new booking after a cancellation (a new ref and PNR, same title and day) is a new active event with its own reminder and prep. Task 6b sim: a 21:15 train to Varkala booked after the 22:00 one was cancelled was merged into the cancelled event, so it showed nowhere.
+
+## 3.2.2
+
+- `trip_offers {}`: the offers the family was asked about (asked or yes), each with its `offer_id`, line and dates, so an answer given in the family group (not in the wake that asked) finds its offer. Live: Butler sent the offers from the routine's own run, then could not answer them from the group.
+- `trip_offer_events` also gives the trip's active travel that came after the ask (within the grouping days of the offer's dates, in no offer and no trip): the train back, a stay booked later. A cancelled booking is never in it.
+
+## 3.2.1
+
+- **Plan-prep never posts.** Its run ends with exactly `NOTHING_NEW` (Flock's quiet reply), so no "Planned 1 event: ..." line reaches the family's chat; the steps reach the to-do list on their own. Trip-offer's reply is only its offer lines and their answers, never a word about the run.
+
+## 3.2.0
+
+Needs Flock 0.19.0 or later.
+
+- `trip_offer_events` gives each event's `changed_at` (zoned, or null) for the trip app's `add_booking`.
+- **The latest change wins on a booking both sides know.** An `import_events` item may say when its change happened (`changed_at`, an ISO date and time with its time zone: an email's own sent time, the trip app's own update time for a booking it changed); one that is not a real date and time with a zone is refused, saying so. For an event matched by a shared identifier (the same PNR or booking number from the mail and from the trip app), the item whose `changed_at` is later than the event's changes its fields, from either side, judged by when the change happened, not when it was read: an older mail read again does not move a flight the trip app moved since. An event with no `changed_at` yet counts as oldest; once it has one, an item without `changed_at` counts as oldest and only fills what is empty (the same mail read again does not undo a move the trip app made). Without `changed_at`, or for an event matched only by its title, the rule is as before: its own source changes it, another only fills what is empty. A cancel still lands from either side, and a cancelled event never comes back. A moved event is offered to plan-prep again. Sources named `trip:<app id>` are taken like any other.
+- **A trip dashboard is offered once for travel no trip covers.** After plan-prep types an event `journey` or `stay`, one that has no `trip:` source and none of whose days fall within one trip's pushed events' dates, a day either side, is marked as an offer (the internal `trip_offers` table). Travel within 3 days of each other (out, stay, back) is one offer; a lone flight or train is offered too; an occasion never. A new hourly routine, `trip-offer` (at :35, after plan-prep), wakes the agent with each offer's line ("Your flight to Goa on 14 Jan is on the calendar. Want a trip dashboard for it?") to send as plain text with Yes / Not now. An offer is asked once: answered or not, it is never asked again, and travel already in an offer is never offered again. Two new operations: `trip_offer_answer { offer_id, answer: yes | no }` stores the answer once, and `trip_offer_events { offer_id }` reads the offer's events (times, places, sources with their booking and flight numbers) to build the trip from. Travel within 3 days of an existing offer is that trip: it joins the offer while it is not yet sent, and makes no second offer once the family was asked. Before a wake each offer is checked again: travel a trip push now covers, or that was cancelled or removed, is dropped from it, and an offer left with none is withdrawn (`void`) and never sent. Plan-prep itself still never asks.
+
+## 3.1.3
+
+- **Butler's menu line.** The Butler offers the calendar as "Keeping the family's calendar and reminders", second in its
+  list of what it can help with (`agentInterface.offer`).
+
+## 3.1.2
+
+Needs Flock 0.19.0 or later.
+
+- **The sample family stays on the page.** The example events the calendar opens with (a school run, a dentist visit, a
+  birthday) are no longer read by other apps or agents, nor sent as reminders or in the morning and evening brief. Meal
+  Planner no longer asks about events that are not yours. They stay on the page, marked as samples, until you clear them.
+
+## 3.1.1
+
+Needs Flock 0.19.0 or later.
+
+- **A weekly routine is not nudged.** A new timed event that repeats every week or every day (school, office, a class and its drops and pick-ups) gets no reminder unless the call (or the event form) asks for one: it is only on the calendar. A one-off, monthly or yearly timed event is still nudged 30 minutes before unless it says otherwise, and a due date a week before. The agent guide no longer asks the agent to tell the family what each of them is nudged about; it says never to promise a nudge before school, office or a class. Events already on the calendar keep the reminder they have.
+
+## 3.1.0
+
+Needs Flock 0.19.0 or later.
+
+- **Reading the calendar between two days** (`get_events { from, to }`, at most 62 days): for other apps and agents working out who is home or away over a stretch (Meal Planner plans its meals around it). A repeating event is an entry per day it falls on in the range, on the same days the Week page shows (the first Sunday of a month, a 29 February birthday on the 28th); a trip is one entry with its own first and last day when any of its days is in the range; cancelled events are left out; a due date comes with `kind: "deadline"`. Each entry: `id, title, date, end_date?, repeat, kind, start_time?, end_time?, who?, notes?`. Read only; a bad day, a range backwards or longer than 62 days is refused, saying which.
+
+## 3.0.0
+
+Needs Flock 0.19.0 or later.
+
+- **The calendar holds events; to-dos come with them.** There is no Reminders page or reminders table any more. A due date (the school fee by the 10th, a form by Friday) is an event of kind *deadline* on that day. What someone must do before an event (pay the fee, buy the costume, sign the form) is a to-do tied to that event, on the family's to-do list in Flock, hidden until a few days before it is due. Each event shows its to-do count; a tap lists them and a tick settles one: on a Flock whose app SDK has `tasks.complete` (0.5.0) it is marked done on the family's list as the person who ticked it (one someone had already done says who), and on an older Flock it is taken off the list.
+- **Events from the family's email and other sources** (`import_events`, called by Flock's own harvest): each comes in with where it came from ("from Shiva's email"). The same thing seen in two people's mail, or from two sources, is one event with two sources; when the app is not sure two items are the same, it keeps both. A re-send changes nothing. A source that calls an event off marks it cancelled: it stays on its day, struck through, and its open to-dos are taken off the list.
+- **What to do before each imported event** (the *Plan what to do before events* routine, hourly): new or moved events from a source are handed to the family's agent, which decides what the family must physically do before each (buy, pay, sign and return, send, book, collect; usually nothing, at most 3 steps) and reports it with `plan_done`. Typed-in and repeating events are never planned. Nothing new: no wake, no model call.
+- **Planned as Calendar Desk plans.** The hourly planning follows Calendar Desk's rules: the family's existing TODOs are read first and one that already covers the work is tied to the event instead of a new step; each event gets a type and each step a kind from one table (Calendar Desk's, with a `deadline` type and three family kinds: sign and return, buy for the event, send to school), which the app checks; a kind the family dismissed twice as not important is not proposed again (at a place too: a cab to the same clinic); long-lead work (a passport renewal) is due weeks ahead but shows only when it is time to start; a moved event's steps move with it under the same keys, a timed one keeping its lead; at most 3 steps, and the planner never asks. A step Flock finds an existing TODO for is covered by it.
+- **In "Your Schedule".** The app serves Flock's schedule widget (`schedule`, Calendar Desk's format, `plansEvents: true`): the family's events from the day asked for through the next 7, repeating ones on each day they fall on, cancelled ones left out, each tagged with who it is for. Flock shows them to everyone who may open the app; the PA's morning sort shows them but never proposes steps for them.
+- **A brief for the morning and the evening** (`brief`): today's or tomorrow's events with their sources and to-dos, the to-dos to do, and what came in, moved or was cancelled since the last brief. Family Butler's 8 am and 9 pm briefs read it.
+- **Events can repeat every year** (a birthday, an anniversary; a 29 February falls on the 28th in other years). An event shows who added it.
+- **Events over several days.** A trip, a stay or a holiday has a last day (`end_date`; "Until (last day)" in the form): "Goa from 20 to 23 December" is on the Week page on each of its days (also in a week that starts after it began), on the Events page while it is still on ("Dec 20 to Dec 23"), in the brief and in "Your Schedule" on each day, nudged before its first day only, and planned as one event. It happens once: an end_date with a repeat, or on a deadline, is refused. `import_events` items take it too (a move by the event's own source keeps the trip's length). In the live run the Goa trip was kept as one day with the range in its notes: sent again with its `end_date` (and `notes: null`), it is changed, not doubled.
+- **Monthly on a weekday.** A monthly event can come round on its weekday of the month instead of its date: "the first Sunday of every month" (`monthly_by: "weekday"`, from a first Sunday) or "the last Friday of every month" (`"last_weekday"`, from a last Friday). The event form has an "Every month, by" choice; the Events page says "Monthly on the 1st Sunday". A monthly event kept until now stays on its date, as before. In the live run the society committee meeting ("first Sunday of every month") was kept as the 6th of each month: sent again with `monthly_by: "weekday"`, it is changed, not doubled.
+- **Nudges.** A timed event is nudged 30 minutes before unless it says otherwise; a deadline is spoken of a week before. There is no "evening before" reminder: the 9 pm brief covers tomorrow.
+- **Times read the same on every day.** On the Week page, today's and tomorrow's times were in capitals ("5:00 PM TO 7:00 PM": the shared Schedule sets its big days' times that way) while the other days read "4:00 pm to 5:30 pm". They are in lower case on every day now.
+- **Updating keeps everything.** On the first start after the update, each reminder becomes a deadline event on its due date (repeating as it did) with one to-do, due on its next day; a one-off already past comes across with no to-do, and the sample family's reminders are left behind. An event's reminder of exactly the old "evening before" value is cleared. The 2.x reminders stay in the app's database, untouched, as `v2_reminders_moved`. A 1.x install updated straight to 3.0 gets the same.
+
 ## 2.1.0
 
 Needs Flock 0.19.0 or later.

@@ -1,0 +1,674 @@
+/**
+ * WhatsApp: what the connector does, on top of one Baileys connection at a time.
+ *
+ * A session: the first call connects (taking in what arrived while away), later calls reuse that
+ * connection, and it closes after a few idle minutes or when today's connected time runs out. A link
+ * keeps its own connection while it waits for the person. Reads answer from the store (_store.ts).
+ * The safety limits are in _limits.ts: sessions, connected time, a runaway guard on calls, the send
+ * limits and pacing, and a pause when WhatsApp logs the device out or keeps refusing it.
+ */
+import {
+  addConnectedTime, clearPause, connectTimeLeft, LimitHit, LIMITS, minutesLeftToday, noteConnect, pause, pausedState,
+  reserveSend, takeCall, takeSession, type LimitOpts,
+} from "./_limits";
+import { Store, type StoredChat } from "./_store";
+import { isGroupJid } from "./_messages";
+import { LINK_CODE_STEPS, LINK_QR_STEPS, QR_MESSAGE, linkCodeMessage } from "./_guide";
+import { CONTACTS_COLLECTION, contactsSynced, deviceNameOf, type AuthHandle, type WASocketLike } from "./_socket";
+
+/** A refusal the agent reads: a code and plain words. */
+export class Fail extends Error { constructor(public code: string, msg: string) { super(msg); } }
+export const fail = (code: string, msg: string): never => { throw new Fail(code, msg); };
+
+export interface Timings {
+  openWaitMs: number; pendingWaitMs: number; settleMs: number; linkWindowMs: number;
+  firstQrWaitMs: number; historyWaitMs: number; contactsWaitMs: number; reconnectDelayMs: number;
+  idleCloseMs: number; sendGapMs: number; sendJitterMinMs: number; sendJitterMaxMs: number;
+}
+export const TIMINGS: Timings = {
+  openWaitMs: 30_000, pendingWaitMs: 15_000, settleMs: 1_500, linkWindowMs: 4 * 60_000,
+  firstQrWaitMs: 30_000, historyWaitMs: 40_000, contactsWaitMs: 20_000, reconnectDelayMs: 2_000,
+  idleCloseMs: 3 * 60_000, sendGapMs: LIMITS.sendGapMs, sendJitterMinMs: 1_000, sendJitterMaxMs: 3_000,
+};
+/** Reconnects one call (or one link) may make after its first try. */
+export const MAX_RECONNECTS = 2;
+/** Times a session may reconnect after a dropped connection (a lease move) before the next call is a new session. */
+export const MAX_SESSION_RECONNECTS = 5;
+
+export interface ServiceDeps {
+  dataDir: string;
+  openSocket(auth: AuthHandle): Promise<WASocketLike>;
+  loadAuth(): Promise<AuthHandle>;
+  clearAuth(): void;
+  qrImage(qr: string): Promise<string>;
+  now?(): number;
+  sleep?(ms: number): Promise<void>;
+  /** A number in [0, 1) for the send jitter. */
+  random?(): number;
+  timeZone?: string;
+  timings?: Partial<Timings>;
+}
+
+
+/** WhatsApp's close codes (Baileys DisconnectReason). */
+const CLOSE = { loggedOut: 401, forbidden: 403, multideviceMismatch: 411, connectionReplaced: 440, badSession: 500, restartRequired: 515 } as const;
+
+const MAX_SEND_TEXT = 4000;
+const LIST_PARAMS = ["chats", "to", "recipients", "recipient", "numbers", "number", "phone", "jid", "jids"];
+const MASS_MENTION = /(^|[^\p{L}\p{N}_@])@(all|everyone|here|channel|group|members)\b/iu;
+
+/** A close that is the network's doing, not WhatsApp's: the WebSocket failed (Baileys' "WebSocket
+ *  Error (...)", often with code 500 or the upgrade's HTTP status), or the connection, the egress or
+ *  TLS broke. */
+const TRANSPORT_FAILURE = /WebSocket Error|Failed to connect|Proxy connection failed|ECONN[A-Z]*|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|socket hang up|\bTLS\b|SSL|certificate/i;
+export const isTransportFailure = (message: string): boolean => TRANSPORT_FAILURE.test(message);
+
+export type CloseKind = "logged_out" | "refused" | "replaced" | "failed";
+
+/**
+ * What a close means. Only WhatsApp's own verdict ends the link: a logout (401), a device mismatch
+ * (411), or a bad session (500) WhatsApp sent as a stream error ("Stream Errored (...)", before or after
+ * the connection opened). Baileys also gives 500 to a WebSocket that never connected and to its own
+ * errors ("Cancelled", "All encryptions failed"), which say nothing about the link. A 403 the network
+ * gave is no refusal either. Anything else is a failed connection: retried within the caps, counted
+ * toward the pause.
+ */
+export function closeKind(code: number, message: string): CloseKind {
+  const transport = isTransportFailure(message);
+  if (code === CLOSE.loggedOut || code === CLOSE.multideviceMismatch) return "logged_out";
+  if (code === CLOSE.badSession) return message.startsWith("Stream Errored") && !transport ? "logged_out" : "failed";
+  if (code === CLOSE.forbidden) return transport ? "failed" : "refused";
+  if (code === CLOSE.connectionReplaced) return "replaced";
+  return "failed";
+}
+
+type Update = { kind: "qr"; qr: string } | { kind: "open" } | { kind: "pending" } | { kind: "newLogin" } | { kind: "closed"; code: number; message: string };
+
+/** One socket with its events fed into the store, and its connection updates queued for whoever waits. */
+class Connection {
+  private updates: Update[] = [];
+  private waiters: Array<() => void> = [];
+  historyDone = false;
+  lastMessageAt = 0;
+  ended = false;
+  /** WhatsApp's close code once it closed (0: closed here). */
+  closeCode = 0;
+  closeMessage = "";
+  readonly openedAt: number;
+  closedAt = 0;
+  timeCounted = false;
+  private endCalled = false;
+
+  constructor(readonly sock: WASocketLike, readonly auth: AuthHandle, store: Store, private readonly now: () => number) {
+    this.openedAt = now();
+    const ev = sock.ev;
+    ev.on("creds.update", () => { auth.saveCreds().catch(() => {}); });
+    ev.on("messaging-history.set", (h: any) => {
+      store.applyContacts(h?.contacts); store.applyChats(h?.chats); store.addMessages(h?.messages);
+      if (h?.isLatest || h?.progress === 100) this.historyDone = true;
+      this.wake();
+    });
+    ev.on("messages.upsert", (u: any) => { store.addMessages(u?.messages, u?.type === "notify"); this.lastMessageAt = now(); });
+    ev.on("chats.upsert", (c: any) => store.applyChats(c));
+    ev.on("chats.update", (c: any) => store.applyChats(c));
+    ev.on("contacts.upsert", (c: any) => store.applyContacts(c));
+    ev.on("contacts.update", (c: any) => store.applyContacts(c));
+    ev.on("groups.upsert", (g: any) => store.applyGroups(g));
+    ev.on("groups.update", (g: any) => store.applyGroups(g));
+    ev.on("connection.update", (u: any) => {
+      if (u?.qr) this.push({ kind: "qr", qr: u.qr });
+      if (u?.isNewLogin) this.push({ kind: "newLogin" });
+      if (u?.connection === "open") this.push({ kind: "open" });
+      if (u?.receivedPendingNotifications) this.push({ kind: "pending" });
+      if (u?.connection === "close") {
+        const err = u?.lastDisconnect?.error;
+        this.ended = true;
+        this.closedAt ||= now();
+        this.closeCode = Number(err?.output?.statusCode ?? 0);
+        this.closeMessage = String(err?.message ?? "closed");
+        this.push({ kind: "closed", code: this.closeCode, message: this.closeMessage });
+      }
+    });
+  }
+
+  private push(u: Update): void { this.updates.push(u); this.wake(); }
+  private wake(): void { const w = this.waiters; this.waiters = []; for (const f of w) f(); }
+
+  /** The first queued update `match` takes (removed from the queue), or null after `ms`. */
+  async next(match: (u: Update) => boolean, ms: number): Promise<Update | null> {
+    const deadline = Date.now() + Math.max(0, ms);
+    for (;;) {
+      const i = this.updates.findIndex(match);
+      if (i >= 0) return this.updates.splice(i, 1)[0];
+      const left = deadline - Date.now();
+      if (left <= 0) return null;
+      await new Promise<void>((resolve) => { const t = setTimeout(resolve, left); this.waiters.push(() => { clearTimeout(t); resolve(); }); });
+    }
+  }
+
+  /** Waits until `done()` or `ms` passes, waking on any event. */
+  async until(done: () => boolean, ms: number): Promise<void> {
+    const deadline = Date.now() + Math.max(0, ms);
+    while (!done() && Date.now() < deadline) {
+      await new Promise<void>((resolve) => { const t = setTimeout(resolve, Math.min(250, deadline - Date.now())); this.waiters.push(() => { clearTimeout(t); resolve(); }); });
+    }
+  }
+
+  /** Closes it; whoever waits on it wakes to a close (code 0: closed here). */
+  end(): void {
+    if (this.endCalled) return;
+    this.endCalled = true;
+    try { this.sock.end(undefined); } catch { /* already closed */ }
+    if (this.ended) return;
+    this.ended = true;
+    this.closedAt ||= this.now();
+    this.push({ kind: "closed", code: 0, message: "closed here" });
+  }
+}
+
+export type LinkPhase = "waiting" | "linked" | "expired" | "failed";
+interface LinkState { mode: "code" | "qr"; phase: LinkPhase; phone?: string; code?: string; qrImage?: string; startedAt: number; endsAt: number; error?: string }
+
+/** A link code as the person types it: K7QD-2M9X. */
+export const formatCode = (code: string): string => (code.length === 8 ? `${code.slice(0, 4)}-${code.slice(4)}` : code);
+
+/** The phone number for a link code: digits only, with the country code, 8 to 15 of them. */
+export function phoneDigits(phone: unknown): string {
+  const digits = String(phone ?? "").replace(/^\s*\+/, "").replace(/[\s().-]/g, "");
+  if (!/^\d{8,15}$/.test(digits)) fail("BAD_PHONE", "Give phone: the person's WhatsApp number with its country code, such as +919812345678.");
+  if (digits.startsWith("0")) fail("BAD_PHONE", "The number must start with its country code (such as 91 for India), not 0.");
+  return digits;
+}
+
+const masked = (digits: string) => `+${digits.slice(0, Math.max(0, digits.length - 4)).replace(/\d/g, "•")}${digits.slice(-4)}`;
+
+/** The linked account's own number in its WhatsApp user id (919812345678:3@s.whatsapp.net). */
+const OWN_JID = /^(\d{8,15})(?::\d+)?@s\.whatsapp\.net$/;
+
+/** The ITU country calling codes in use. No code is the start of another, so a number's code is the one
+ *  of these it starts with. */
+const CALLING_CODES = new Set(`
+  1 7
+  20 27 30 31 32 33 34 36 39 40 41 43 44 45 46 47 48 49 51 52 53 54 55 56 57 58 60 61 62 63 64 65 66
+  81 82 84 86 90 91 92 93 94 95 98
+  211 212 213 216 218 220 221 222 223 224 225 226 227 228 229 230 231 232 233 234 235 236 237 238 239
+  240 241 242 243 244 245 246 247 248 249 250 251 252 253 254 255 256 257 258 260 261 262 263 264 265
+  266 267 268 269 290 291 297 298 299
+  350 351 352 353 354 355 356 357 358 359 370 371 372 373 374 375 376 377 378 379 380 381 382 383 385
+  386 387 389 420 421 423
+  500 501 502 503 504 505 506 507 508 509 590 591 592 593 594 595 596 597 598 599
+  670 672 673 674 675 676 677 678 679 680 681 682 683 685 686 687 688 689 690 691 692
+  800 808 850 852 853 855 856 870 878 880 881 882 883 886 888
+  960 961 962 963 964 965 966 967 968 970 971 972 973 974 975 976 977 979 992 993 994 995 996 998
+`.trim().split(/\s+/));
+
+/** A number's country calling code (1 to 3 digits), or "" when it starts with none in use. */
+export function callingCodeOf(digits: string): string {
+  for (let len = 1; len <= 3; len++) if (CALLING_CODES.has(digits.slice(0, len))) return digits.slice(0, len);
+  return "";
+}
+
+/** A number with its calling code and last 4 digits shown and the rest hidden (+91••••••5678); all but
+ *  the last 4 hidden when the code is unknown or nothing would be left to hide. */
+export function maskedWithCode(digits: string): string {
+  const code = callingCodeOf(digits);
+  const hidden = digits.length - code.length - 4;
+  if (!code || hidden < 1) return masked(digits);
+  return `+${code}${"•".repeat(hidden)}${digits.slice(-4)}`;
+}
+
+/** Who the link is signed in as, for Flock to tell WhatsApp accounts apart: the linked number with its
+ *  calling code and last 4 digits (never the whole number). None when not linked, or when the link holds
+ *  no phone number. */
+export function signedInAsOf(auth: AuthHandle | undefined): string | undefined {
+  if (!auth?.registered()) return undefined;
+  const digits = OWN_JID.exec(String(auth.state.creds?.me?.id ?? ""))?.[1];
+  return digits ? maskedWithCode(digits) : undefined;
+}
+
+/** A whole number param within [1, max], else `fallback`. */
+export function count(value: unknown, fallback: number, max: number): number {
+  const n = parseInt(String(value ?? ""), 10);
+  return Number.isFinite(n) && n >= 1 ? Math.min(n, max) : fallback;
+}
+
+const text = (v: unknown): string => (typeof v === "string" ? v.trim() : "");
+
+/** The connection a run of calls shares until it goes idle. */
+interface Session { conn: Connection | null; reconnects: number; idle: ReturnType<typeof setTimeout> | null; budget: ReturnType<typeof setTimeout> | null }
+
+const unref = (t: ReturnType<typeof setTimeout>) => { (t as any)?.unref?.(); return t; };
+
+export class WhatsAppService {
+  readonly store: Store;
+  private readonly t: Timings;
+  private readonly now: () => number;
+  private readonly sleep: (ms: number) => Promise<void>;
+  private readonly random: () => number;
+  private link: LinkState | null = null;
+  private linkConn: Connection | null = null;
+  private linkTask: Promise<void> | null = null;
+  private session: Session | null = null;
+  private queue: Promise<unknown> = Promise.resolve();
+
+  constructor(private readonly deps: ServiceDeps) {
+    this.store = new Store(deps.dataDir);
+    this.t = { ...TIMINGS, ...deps.timings };
+    this.now = deps.now ?? Date.now;
+    this.sleep = deps.sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms)));
+    this.random = deps.random ?? Math.random;
+  }
+
+  private get limitOpts(): LimitOpts { return { dir: this.deps.dataDir, timeZone: this.deps.timeZone }; }
+  private minutesLeft(): number { try { return minutesLeftToday(this.limitOpts); } catch { return 0; } }
+  private addTime(ms: number): void { try { addConnectedTime(ms, this.limitOpts); } catch { /* kept best effort */ } }
+
+  /** Closes `conn` (if still open) and adds its time to today's total, once. */
+  private retire(conn: Connection | null): void {
+    if (!conn) return;
+    conn.end();
+    if (conn.timeCounted) return;
+    conn.timeCounted = true;
+    this.addTime((conn.closedAt || this.now()) - conn.openedAt);
+  }
+
+  /** Ends the session: its connection closed and counted, its timers stopped. */
+  private endSession(): void {
+    const s = this.session;
+    if (!s) return;
+    this.session = null;
+    if (s.idle) clearTimeout(s.idle);
+    if (s.budget) clearTimeout(s.budget);
+    this.retire(s.conn);
+    this.store.save();
+  }
+
+  /** Closes the session after a few idle minutes, in turn with the calls. A call that ran in between
+   *  (and so started a new idle wait) keeps it open. */
+  private scheduleIdleClose(): void {
+    const s = this.session;
+    if (!s) return;
+    if (s.idle) clearTimeout(s.idle);
+    const idle = unref(setTimeout(() => { void this.exclusive(async () => { if (this.session === s && s.idle === idle) this.endSession(); }); }, this.t.idleCloseMs));
+    s.idle = idle;
+  }
+
+  /** Closes whatever is open and counts its time, at once and without waiting for a call in progress:
+   *  for the server shutting down (Flock kills it 5 seconds after asking it to stop). */
+  shutdown(): void {
+    this.retire(this.linkConn);
+    this.linkConn = null;
+    this.endSession();
+  }
+
+  /** One tool call: the pause and the runaway guard first, then the call in turn. */
+  private call<T>(tool: string, fn: () => Promise<T>): Promise<T> {
+    takeCall(tool, this.limitOpts);
+    return this.exclusive(fn);
+  }
+
+  /** One call at a time, in the order they came: two connections at once would be two devices fighting.
+   *  The queue itself never fails, so one call's error never reaches the next. */
+  private exclusive<T>(fn: () => Promise<T>): Promise<T> {
+    const run = this.queue.then(fn);
+    this.queue = run.then(() => undefined, () => undefined);
+    return run;
+  }
+
+  private linkWaiting(): boolean { return this.link?.phase === "waiting"; }
+
+  /**
+   * What WhatsApp's close means: give up with a reason (pausing when WhatsApp logged the device out or
+   * refused the account), or (null) try again.
+   */
+  private closeOutcome(code: number, message: string): Fail | null {
+    const kind = closeKind(code, message);
+    if (kind === "logged_out") {
+      this.deps.clearAuth(); this.store.clear();
+      pause("logged_out", "WhatsApp logged this device out (it was unlinked on the phone, or WhatsApp ended it).", this.limitOpts);
+      return new Fail("NOT_LINKED", "WhatsApp is not linked any more (it was unlinked on the phone, or WhatsApp ended it). Link it again with `link`.");
+    }
+    if (kind === "refused") {
+      pause("refused", `WhatsApp refused this account (${message}).`, this.limitOpts);
+      return new Fail("WHATSAPP_REFUSED", `WhatsApp refused this account (${message}). Tell the person; do not retry.`);
+    }
+    if (kind === "replaced") {
+      noteConnect(false, `${code} ${message}`, this.limitOpts);
+      return new Fail("REPLACED", "Another connection of this linked device took over. Try again later.");
+    }
+    return null;
+  }
+
+  /** Runs `fn` on the session's connection, connecting first when there is none; the session then waits idle. */
+  private async withConnection<T>(fn: (conn: Connection) => Promise<T>): Promise<T> {
+    if (this.linkWaiting()) fail("LINK_WAITING", "A link is waiting for the person to type the code. Try again once it is linked.");
+    if (this.linkTask) await this.linkTask;
+    if (this.session?.idle) { clearTimeout(this.session.idle); this.session.idle = null; }
+    try {
+      const conn = await this.liveConnection();
+      return await fn(conn);
+    } finally {
+      this.store.save();
+      this.scheduleIdleClose();
+    }
+  }
+
+  /** The session's open connection, reconnecting a dropped one or starting a new session. */
+  private async liveConnection(): Promise<Connection> {
+    const s = this.session;
+    if (s?.conn && !s.conn.ended) return s.conn;
+    if (s?.conn?.ended) {
+      const dropped = s.conn;
+      this.retire(dropped);
+      const outcome = this.closeOutcome(dropped.closeCode, dropped.closeMessage);
+      if (outcome) { this.endSession(); throw outcome; }
+    }
+    const auth = await this.deps.loadAuth();
+    if (!auth.registered()) { this.endSession(); fail("NOT_LINKED", "WhatsApp is not linked yet. Link it with `link`."); }
+    if (this.session && this.session.reconnects >= MAX_SESSION_RECONNECTS) this.endSession();
+    if (this.session) this.session.reconnects++;
+    else {
+      const left = takeSession(this.limitOpts);
+      const fresh: Session = { conn: null, reconnects: 0, idle: null, budget: null };
+      fresh.budget = unref(setTimeout(() => { void this.exclusive(async () => { if (this.session === fresh) this.endSession(); }); }, left));
+      this.session = fresh;
+    }
+    const session = this.session!;
+    for (let attempt = 0; ; attempt++) {
+      let left: number;
+      try { left = connectTimeLeft(this.limitOpts); } catch (e) { this.endSession(); throw e; }
+      const conn = new Connection(await this.deps.openSocket(auth), auth, this.store, this.now);
+      session.conn = conn;
+      const first = await conn.next((u) => u.kind === "open" || u.kind === "closed" || u.kind === "qr", Math.min(this.t.openWaitMs, left));
+      if (first?.kind === "qr") {
+        this.endSession();
+        this.deps.clearAuth();
+        fail("NOT_LINKED", "WhatsApp asked to be linked again. Link it with `link`.");
+      }
+      if (first?.kind === "open") {
+        await conn.next((u) => u.kind === "pending", Math.min(this.t.pendingWaitMs, left));
+        await conn.until(() => this.now() - conn.lastMessageAt >= this.t.settleMs, Math.min(this.t.pendingWaitMs, left));
+        await this.syncContactNames(conn, left);
+        this.store.markSynced(this.now());
+        noteConnect(true, "", this.limitOpts);
+        return conn;
+      }
+      this.retire(conn);
+      const outcome = first?.kind === "closed" ? this.closeOutcome(first.code, first.message) : null;
+      if (outcome) { this.endSession(); throw outcome; }
+      if (attempt >= MAX_RECONNECTS) {
+        this.endSession();
+        const reason = first?.kind === "closed" ? `${first.code} ${first.message}` : "no answer in time";
+        if (noteConnect(false, reason, this.limitOpts)) {
+          throw new Fail("WHATSAPP_REFUSED", `WhatsApp refused ${LIMITS.failedConnectsToPause} connections in a row (last: ${reason}). WhatsApp is paused: tell the person; do not retry.`);
+        }
+        fail("CONNECT_FAILED", `Could not connect to WhatsApp (${reason}). Try again later.`);
+      }
+      await this.sleep(this.t.reconnectDelayMs * (attempt + 1));
+    }
+  }
+
+  /**
+   * The names saved in the phone's contacts, brought up to date on every connection: Baileys fetches them
+   * only along with the recent history, which is off. The first time the whole list comes (a snapshot),
+   * after that only what changed since. Waits at most `contactsWaitMs` (or `left`); one that failed or is
+   * still waiting for its key is tried again on the next connection.
+   */
+  private async syncContactNames(conn: Connection, left: number): Promise<void> {
+    if (!conn.sock.resyncAppState) return;
+    const firstTime = !(await contactsSynced(conn.auth));
+    const sync = conn.sock.resyncAppState([CONTACTS_COLLECTION], firstTime).catch(() => { /* tried again next connection */ });
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timeUp = new Promise<void>((resolve) => { timer = unref(setTimeout(resolve, Math.min(this.t.contactsWaitMs, Math.max(0, left)))); });
+    await Promise.race([sync, timeUp]);
+    clearTimeout(timer);
+  }
+
+  /** Each answer says how many minutes of WhatsApp time are left today, and, given the link it used,
+   *  who it is signed in as. */
+  private answer<T extends Record<string, unknown>>(result: T, auth?: AuthHandle): T & { minutesLeftToday: number; signedInAs?: string } {
+    const signedInAs = signedInAsOf(auth);
+    return { ...result, minutesLeftToday: this.minutesLeft(), ...(signedInAs ? { signedInAs } : {}) };
+  }
+
+  // --- Linking ---
+
+  private linkView(): Record<string, unknown> {
+    const l = this.link;
+    if (!l) return { phase: "none" };
+    return {
+      phase: l.phase, mode: l.mode,
+      ...(l.phase === "waiting" && l.code ? { code: l.code, phone: l.phone, tellThePerson: linkCodeMessage(l.code), forYou: LINK_CODE_STEPS } : {}),
+      ...(l.phase === "waiting" && l.qrImage ? { qrImage: l.qrImage, tellThePerson: QR_MESSAGE, forYou: LINK_QR_STEPS } : {}),
+      ...(l.error ? { error: l.error } : {}),
+      ...(l.phase === "waiting" ? { waitsUntil: new Date(l.endsAt).toISOString() } : {}),
+    };
+  }
+
+  /** Ends a waiting link and waits for it to wind down (its time counted). */
+  private async stopLink(): Promise<void> {
+    this.linkConn?.end();
+    this.linkConn = null;
+    if (this.linkTask) await this.linkTask;
+  }
+
+  /** A link that ends with the device linked: a pause left by a logout is over. */
+  private finishLinked(link: LinkState): void {
+    link.phase = "linked";
+    clearPause(this.limitOpts);
+  }
+
+  /** Why the first connection of a link failed; pauses as any connection would when WhatsApp pushes back. */
+  private linkConnectFailure(first: Update | null): Fail {
+    const reason = first?.kind === "closed" ? `${first.code} ${first.message}` : "no answer in time";
+    const outcome = first?.kind === "closed" ? this.closeOutcome(first.code, first.message) : null;
+    if (outcome) return outcome;
+    if (noteConnect(false, reason, this.limitOpts)) {
+      return new Fail("WHATSAPP_REFUSED", `WhatsApp refused ${LIMITS.failedConnectsToPause} connections in a row (last: ${reason}). WhatsApp is paused: tell the person; do not retry.`);
+    }
+    return new Fail("CONNECT_FAILED", `Could not reach WhatsApp to link (${reason}). Try again later.`);
+  }
+
+  /** Starts linking: a link code for the person's number (default), or a QR code (`qr: true`). Answers
+   *  as soon as the code is there; the link connection stays open a few minutes for the person. */
+  async startLink(params: { phone?: unknown; qr?: unknown }): Promise<Record<string, unknown>> {
+    return this.call("link", async () => {
+      if (this.linkTask && !this.linkWaiting()) await this.linkTask;
+      const current = await this.deps.loadAuth();
+      if (current.registered()) return this.answer({ linked: true, message: "WhatsApp is already linked. To link another number, `unlink` first." }, current);
+      const mode: "code" | "qr" = params.qr === true || params.qr === "true" ? "qr" : "code";
+      const digits = mode === "code" ? phoneDigits(params.phone) : "";
+      if (this.linkWaiting()) await this.stopLink();
+      this.endSession();
+      this.deps.clearAuth();
+      this.store.clear();
+      const auth = await this.deps.loadAuth();
+      const left = takeSession(this.limitOpts);
+      const startedAt = this.now();
+      const link: LinkState = { mode, phase: "waiting", startedAt, endsAt: startedAt + Math.min(this.t.linkWindowMs, left), ...(digits ? { phone: masked(digits) } : {}) };
+      const conn = new Connection(await this.deps.openSocket(auth), auth, this.store, this.now);
+      this.linkConn = conn;
+      try {
+        const first = await conn.next((u) => u.kind === "qr" || u.kind === "closed", Math.min(this.t.firstQrWaitMs, left));
+        if (first?.kind !== "qr") throw this.linkConnectFailure(first);
+        noteConnect(true, "", this.limitOpts);
+        if (mode === "code") link.code = formatCode(String(await conn.sock.requestPairingCode(digits)).toUpperCase());
+        else link.qrImage = await this.deps.qrImage((first as { qr: string }).qr);
+      } catch (e) {
+        this.retire(conn);
+        this.linkConn = null;
+        this.deps.clearAuth();
+        throw e;
+      }
+      this.link = link;
+      this.linkTask = this.runLink(conn, auth).finally(() => { this.linkTask = null; });
+      return this.answer({ linked: false, link: this.linkView() });
+    });
+  }
+
+  /** The waiting link, in the background: QR refreshes, the pairing, WhatsApp's one restart after it,
+   *  then the chat list, until linked or the window ends. */
+  private async runLink(conn: Connection, auth: AuthHandle): Promise<void> {
+    const link = this.link!;
+    let current = conn;
+    let reconnects = 0;
+    try {
+      for (;;) {
+        const u = await current.next(() => true, link.endsAt - this.now());
+        if (!u) { if (link.phase === "waiting") { link.phase = "expired"; this.deps.clearAuth(); } return; }
+        if (u.kind === "qr" && link.mode === "qr") link.qrImage = await this.deps.qrImage(u.qr);
+        if (u.kind === "open") {
+          this.finishLinked(link);
+          await current.until(() => current.historyDone, Math.min(this.t.historyWaitMs, Math.max(0, link.endsAt - this.now())));
+          try { this.store.applyGroups(await current.sock.groupFetchAllParticipating?.() ?? {}); } catch { /* names from the chat list then */ }
+          await this.syncContactNames(current, link.endsAt - this.now());
+          this.store.markSynced(this.now());
+          return;
+        }
+        if (u.kind !== "closed") continue;
+        if (current !== this.linkConn) { link.phase = link.phase === "waiting" ? "failed" : link.phase; link.error ??= "The link was stopped."; return; }
+        const paired = auth.registered();
+        const restart = u.code === CLOSE.restartRequired;
+        const outcome = restart ? null : this.closeOutcome(u.code, u.message);
+        if (!paired && !restart) { link.phase = "failed"; link.error = outcome?.message ?? `WhatsApp closed the link (${u.code} ${u.message}).`; this.deps.clearAuth(); return; }
+        if (outcome) { link.phase = "failed"; link.error = outcome.message; return; }
+        if (reconnects >= MAX_RECONNECTS) {
+          if (paired) this.finishLinked(link); else link.phase = "failed";
+          link.error = "WhatsApp did not reconnect after the link.";
+          return;
+        }
+        reconnects++;
+        this.retire(current);
+        current = new Connection(await this.deps.openSocket(auth), auth, this.store, this.now);
+        this.linkConn = current;
+      }
+    } catch (e) {
+      link.phase = "failed"; link.error = String((e as Error)?.message ?? e);
+    } finally {
+      this.retire(current);
+      if (this.linkConn === current) this.linkConn = null;
+      this.store.save();
+    }
+  }
+
+  /** Whether WhatsApp is linked, and how a waiting link is doing. */
+  async linkStatus(): Promise<Record<string, unknown>> {
+    takeCall("link-status", this.limitOpts);
+    const auth = await this.deps.loadAuth();
+    const paused = pausedState(this.limitOpts);
+    const linked = auth.registered() && this.link?.phase !== "waiting";
+    return this.answer({
+      linked, link: this.linkView(), chats: this.store.chatCount,
+      ...(paused ? { paused: { kind: paused.kind, reason: paused.reason, since: new Date(paused.at).toISOString() } } : {}),
+    }, linked ? auth : undefined);
+  }
+
+  /** Unlinks: logs this device out of WhatsApp when it can, then forgets the link and every stored chat. */
+  async unlink(): Promise<Record<string, unknown>> {
+    return this.call("unlink", async () => {
+      await this.stopLink();
+      this.link = null;
+      const auth = await this.deps.loadAuth();
+      const signedInAs = signedInAsOf(auth);
+      const paused = pausedState(this.limitOpts);
+      let loggedOut = false;
+      let note: string | undefined;
+      if (auth.registered() && !paused) {
+        try {
+          await this.withConnection(async (conn) => { await conn.sock.logout(); loggedOut = true; });
+        } catch (e) {
+          note = `Could not tell WhatsApp (${(e as Error).message}); the link was forgotten here. The person can remove "${deviceNameOf()}" in Linked devices on their phone.`;
+        }
+      } else if (auth.registered()) {
+        note = `WhatsApp was paused, so it was not contacted; the link was forgotten here. The person can remove "${deviceNameOf()}" in Linked devices on their phone.`;
+      }
+      this.endSession();
+      this.deps.clearAuth();
+      this.store.clear();
+      clearPause(this.limitOpts);
+      return this.answer({ unlinked: true, loggedOut, ...(note ? { note } : {}), ...(signedInAs ? { signedInAs } : {}) });
+    });
+  }
+
+  // --- Reads ---
+
+  /** A fresh read: on the session's connection, so the store has what arrived since. Gives the link it used. */
+  private async refresh(): Promise<AuthHandle> {
+    return this.withConnection(async (conn) => conn.auth);
+  }
+
+  async listChats(params: { max?: unknown }): Promise<Record<string, unknown>> {
+    return this.call("list-chats", async () => {
+      const auth = await this.refresh();
+      const chats = this.store.listChats(count(params.max, 20, 50));
+      return this.answer({ chats, ...(chats.length ? {} : { note: "No chats yet: WhatsApp sends the chat list just after linking, and new messages as they come." }) }, auth);
+    });
+  }
+
+  /** The one chat named exactly `name`, or a refusal. */
+  private chatNamed(name: string): StoredChat {
+    const found = this.store.findChats(name);
+    if (found.length === 0) fail("CHAT_NOT_FOUND", `No chat named exactly "${name}". Use the name exactly as list-chats or search shows it. Only existing chats can be read or sent to.`);
+    if (found.length > 1) fail("CHAT_AMBIGUOUS", `${found.length} chats are named "${name}", so it is not clear which one. Ask the person which one they mean; renaming one of them on their phone tells them apart.`);
+    return found[0];
+  }
+
+  async readChat(params: { chat?: unknown; count?: unknown }): Promise<Record<string, unknown>> {
+    const name = text(params.chat);
+    if (!name || Array.isArray(params.chat)) fail("MISSING_PARAM", "Give chat: the chat's exact name as list-chats shows it.");
+    const n = count(params.count, 10, 30);
+    return this.call("read-chat", async () => {
+      const auth = await this.refresh();
+      const chat = this.chatNamed(name);
+      const messages = chat.messages.slice(-n).map((m) => ({
+        from: m.from, time: new Date(m.at).toISOString(), text: m.text, mine: m.mine, ...(m.media ? { media: m.media } : {}),
+      }));
+      const thin = messages.length < n;
+      return this.answer({ chat: chat.name, kind: chat.kind, messages, ...(thin ? { note: "These are all the messages here: only a few from before WhatsApp was linked, then everything since." } : {}) }, auth);
+    });
+  }
+
+  async search(params: { query?: unknown; max?: unknown }): Promise<Record<string, unknown>> {
+    const query = text(params.query);
+    if (!query) fail("MISSING_PARAM", "Give query: the words to look for.");
+    return this.call("search", async () => {
+      const auth = await this.refresh();
+      return this.answer({ query, ...this.store.search(query, count(params.max, 10, 30)) }, auth);
+    });
+  }
+
+  // --- Sending ---
+
+  /** One text message to one existing chat, by its exact name. */
+  async sendMessage(params: Record<string, unknown>): Promise<Record<string, unknown>> {
+    if (Array.isArray(params.chat) || LIST_PARAMS.some((p) => p in params)) fail("ONE_RECIPIENT", "One existing chat per send: give chat as one chat's name. Lists, broadcasts and new numbers are never sent to.");
+    const name = text(params.chat);
+    const message = typeof params.text === "string" ? params.text.replace(/\r\n/g, "\n").trim() : "";
+    if (!name) fail("MISSING_PARAM", "Give chat: the chat's exact name as list-chats shows it.");
+    if (!message) fail("MISSING_PARAM", "Give text: the message the person approved.");
+    if (message.length > MAX_SEND_TEXT) fail("TOO_LONG", `The message is ${message.length} characters; at most ${MAX_SEND_TEXT}.`);
+    if (MASS_MENTION.test(message)) fail("MASS_MENTION", "Messages that mention everyone in a group are never sent.");
+    return this.call("send-message", async () => {
+      return this.withConnection(async (conn) => {
+        const chat = this.chatNamed(name);
+        const jitterMs = this.t.sendJitterMinMs + Math.floor(this.random() * (this.t.sendJitterMaxMs - this.t.sendJitterMinMs));
+        await this.sleep(reserveSend(chat.jid, message, { ...this.limitOpts, gapMs: this.t.sendGapMs, jitterMs }));
+        if (conn.ended) fail("SEND_FAILED", "The connection to WhatsApp dropped before sending; nothing went out. Try again.");
+        let sent: any;
+        try {
+          sent = await conn.sock.sendMessage(chat.jid, { text: message, linkPreview: null });
+        } catch (e) {
+          fail("SEND_FAILED", `WhatsApp did not take the message (${(e as Error).message}). It may not have gone out: read the chat before sending again.`);
+        }
+        if (sent?.key) this.store.addMessages([{ ...sent, key: { ...sent.key, fromMe: true } }]);
+        return this.answer({ chat: chat.name, kind: isGroupJid(chat.jid) ? "group" : "person", sent: true, message: "Sent." }, conn.auth);
+      });
+    });
+  }
+}
+
+/** A refusal as the agent gets it. */
+export function failureOf(e: unknown): { error: string; message: string } {
+  if (e instanceof Fail || e instanceof LimitHit) return { error: e.code, message: e.message };
+  return { error: "SERVER_ERROR", message: String((e as Error)?.message ?? e) };
+}

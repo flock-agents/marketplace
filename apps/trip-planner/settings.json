@@ -1,0 +1,14 @@
+{
+  "destination": {
+    "type": "string"
+  },
+  "timezone": {
+    "type": "string"
+  },
+  "currency": {
+    "type": "string"
+  },
+  "trip_name": {
+    "type": "string"
+  }
+}

@@ -1,0 +1,192 @@
+// The decision scorer (decide.ts): each question narrowed to what it judges (a person's plate with only their plate needs there, a
+// plate need at each meal it holds at, range needs and variety on the window of days), each group in as few calls as the question
+// cap allows, the household's bars deciding what passes, short reasons from one text call for the failing items only (passing ones
+// none), a missing decision model said plainly, and the scorer the one the tier table or PLANNER_SCORER picks.
+import { describe, expect, it } from "bun:test";
+import { boot } from "../testkit";
+import { sdkDecide, type Decide, type DecideRequest, type DecisionAnswer } from "../model";
+import { fakeModel } from "./fakeModel.fixture";
+import { decisionItems, MAX_QUESTIONS, windowText } from "./decide";
+import { SCORER, scorerOf } from "./tiers";
+import type { Household, PlannedMeal } from "./types";
+
+const NOW = () => new Date("2026-12-01T10:00:00");
+const need = (id: string, text: string, scope = "plate") => ({ id, text, meals: [], hard: false, scope, said: { quote: text } });
+const person = (id: string, name: string, needs: object[]) => ({ id, kind: "person", name, parent: "household", about: [], needs, presence: { usuallyHome: true }, said: [] });
+const HOME = {
+  tree: [
+    { id: "household", kind: "household", name: "Household", about: [], needs: [need("veg", "vegetarian"), need("rice", "rice about once a week", "range")], presence: { usuallyHome: true }, said: [] },
+    person("asha", "Asha", [need("a-oil", "low oil")]), person("ravi", "Ravi", []), person("mira", "Mira", [need("m-soft", "soft food")]),
+  ],
+  routine: { meals: [{ name: "Lunch", usual: "roti and a sabzi" }, { name: "Dinner", usual: "rice and dal" }],
+    where: [{ who: "mira", meal: "Lunch", weekdays: ["Mon", "Tue", "Wed", "Thu", "Fri"], where: "out" }],
+    cooks: [{ cook: "Asha", days: "every day", meals: ["Lunch", "Dinner"], time: "an hour" }], words: [] },
+  weights: { plates: 0.35, effort: 0.2, variety: 0.15, needs: 0.3 },
+};
+const ALL = ["asha", "ravi", "mira"];
+const meal = (date: string, m: string, dishes: string[], who: string[]): PlannedMeal & { id: string } =>
+  ({ id: `${date}|${m}`, date, meal: m, status: "cook", dishes, plates: who.map((w) => ({ who: w, dishes })), cook: "Asha" });
+const day = (date: string) => [meal(date, "Lunch", ["Phulka", "Bhindi sabzi"], ["asha", "ravi"]), meal(date, "Dinner", ["Rice", "Moong dal"], ALL)];
+const REPLY = { message: "", question: "" };
+
+/** A fake decision model: every score question at `level(instructions)` (3.5 unless said), every yes-or-no at 0.9. */
+function fakeDecider(level: (instructions: string) => number = () => 3.5): Decide & { calls: DecideRequest[] } {
+  const calls: DecideRequest[] = [];
+  const decide = (async (req: DecideRequest) => {
+    calls.push(req);
+    const answers: Record<string, DecisionAnswer> = Object.fromEntries(Object.entries(req.questions).map(([name, q]) => [name,
+      q.type === "noul" ? { type: "noul", noul: 0.9 } : { type: "score", score: level(q.instructions), probabilities: {}, confidence: 0.8 }] as const));
+    return { ok: true, answers, model: "fake-decider" };
+  }) as Decide & { calls: DecideRequest[] };
+  decide.calls = calls;
+  return decide;
+}
+
+async function home(model: ReturnType<typeof fakeModel>, decide?: Decide, scorer: "llm" | "decide" = "decide", bars?: object) {
+  const k = await boot({ model, now: NOW, ...(decide ? { decide } : {}), scorer });
+  const s = k.planner.week.households.load();
+  k.planner.week.households.save({ ...s, household: { ...HOME, bars: { ...s.household.bars, ...bars } } as never }, "test");
+  return k;
+}
+
+describe("the decision scorer", () => {
+  it("narrows each question: a plate with only its person's plate needs there, a plate need per meal, range needs and variety on the window", async () => {
+    const decide = fakeDecider();
+    const model = fakeModel({ plan: [{ meals: day("2026-12-03") }], reply: [REPLY] });
+    const k = await home(model, decide);
+    const r = await k.op("plan", { from: "2026-12-03", days: 1 });
+    expect(r.ok).not.toBe(false);
+    expect(model.purposes()).toEqual(["plan", "reply"]);
+    // One call for the meal, one for the range.
+    expect(decide.calls).toHaveLength(2);
+    const [meals, range] = decide.calls.map((c) => Object.values(c.questions));
+    // 2 plates at lunch (Mira is out), 3 at dinner, Asha's one session; vegetarian at both meals, low oil at both, soft food at dinner.
+    expect(meals.filter((x) => x.type === "score")).toHaveLength(6);
+    expect(meals.filter((x) => x.type === "noul")).toHaveLength(5);
+    expect(meals[0].instructions).toBe("Asha's plate at Thu 2026-12-03 Lunch: Phulka, Bhindi sabzi. What this family generally eats at Lunch: roti and a sabzi. Their needs here: vegetarian; low oil. Is this the kind of food this family eats, and how well does this plate fit them?");
+    // Every state carries the family's usual food: the slots' usual words and the range needs.
+    for (const c of decide.calls) expect(c.state).toContain("The family's usual food (what they normally eat and expect to repeat):\n- Lunch: roti and a sabzi\n- Dinner: rice and dal\n- rice about once a week");
+    expect(meals.find((x) => x.instructions.startsWith("Ravi's plate at Thu 2026-12-03 Lunch"))!.instructions).toContain("Their needs here: vegetarian.");
+    expect(meals.filter((x) => x.instructions.includes("soft food"))).toHaveLength(2);
+    // The range need is never on a plate; it and variety are asked on the window.
+    expect(meals.some((x) => x.instructions.includes("rice about once a week"))).toBe(false);
+    expect(range.map((x) => x.type)).toEqual(["score", "noul"]);
+    expect(range[1].instructions).toContain("rice about once a week");
+    expect(decide.calls[0].state).not.toContain("Planned days:");
+    expect(decide.calls[1].state).toContain("Planned days:\nThu 2026-12-03 Lunch: Phulka, Bhindi sabzi");
+    expect(decide.calls[0].task).toBe("plan");
+    const kept = k.rows("slot_days").map((x) => JSON.parse(x.scores));
+    expect(kept[1].plates.map((p: { who: string; score: number }) => [p.who, p.score])).toEqual([["asha", 8.8], ["ravi", 8.8], ["mira", 8.8]]);
+  });
+
+  it("a need about a dish is asked only where that dish is on the person's plate", async () => {
+    const decide = fakeDecider();
+    const ghee = { ...need("r-ghee", "when there is roti or phulka, add ghee to hers"), when: ["roti", "phulka"] };
+    const model = fakeModel({ plan: [{ meals: day("2026-12-03") }], reply: [REPLY] });
+    const k = await boot({ model, now: NOW, decide, scorer: "decide" });
+    const s = k.planner.week.households.load();
+    const tree = HOME.tree.map((n) => (n.id === "ravi" ? { ...n, needs: [ghee] } : n));
+    k.planner.week.households.save({ ...s, household: { ...HOME, tree, bars: s.household.bars } as never }, "test");
+    await k.op("plan", { from: "2026-12-03", days: 1 });
+    const asked = Object.values(decide.calls[0].questions).filter((q) => q.instructions.includes("add ghee to hers"));
+    // Ravi has Phulka at lunch (his plate and its need question); dinner is rice and dal: the need is not asked there.
+    expect(asked.map((q) => q.instructions.slice(0, 40))).toEqual(["Ravi's plate at Thu 2026-12-03 Lunch: Ph", "At Thu 2026-12-03 Lunch, the plates: Rav"]);
+  });
+
+  it("the window shows the last days of history and the planned days, with weekdays", () => {
+    const old = meal("2026-11-20", "Lunch", ["Rajma"], ["asha"]), recent = meal("2026-11-30", "Dinner", ["Chole"], ["asha"]);
+    const text = windowText({ plan: day("2026-12-03"), history: [old, recent] });
+    expect(text).toContain("Mon 2026-11-30 Dinner: Chole");
+    expect(text).not.toContain("Rajma");
+  });
+
+  it("a failing plate gets its reasons from one text call (passing plates none), and the revise works from them", async () => {
+    // Bhindi sabzi fried in oil breaks Asha's low oil need on the first lunch; the revised lunch passes.
+    const decide = fakeDecider((t) => (t.startsWith("Asha's plate") && t.includes("Bhindi fry") ? 0.4 : 3.5));
+    const fried = [meal("2026-12-03", "Lunch", ["Phulka", "Bhindi fry"], ["asha", "ravi"]), day("2026-12-03")[1]];
+    const model = fakeModel({
+      plan: [{ meals: fried }], revise: [{ meals: [day("2026-12-03")[0]] }], reply: [REPLY],
+      reasons: [(req: { user: string }) => ({ items: [{ name: /- (plate_\d+): Asha's plate/.exec(req.user)![1], why: "Bhindi fry is deep fried; Asha eats low oil: a dry bhindi sabzi fits", meals: ["2026-12-03 Lunch"] }] })],
+    });
+    const k = await home(model, decide);
+    await k.op("plan", { from: "2026-12-03", days: 1 });
+    expect(model.purposes()).toEqual(["plan", "reasons", "revise", "reply"]);
+    const reasons = model.calls[1];
+    expect(reasons.tier).toBe("fast");
+    const failed = reasons.user.split("Failed items")[1];
+    expect(failed.match(/^- /gm)).toHaveLength(1);
+    expect(failed).toContain("Asha's plate at Thu 2026-12-03 Lunch: Phulka, Bhindi fry (rated \"breaks a need of theirs, or is not a meal for them\")");
+    expect(model.calls[2].user).toContain("Bhindi fry is deep fried; Asha eats low oil");
+    // Two rounds of a meal call and a range call; the second scores only the changed lunch's plates.
+    expect(decide.calls).toHaveLength(4);
+    expect(Object.values(decide.calls[2].questions).filter((q) => q.instructions.includes("'s plate at"))).toHaveLength(2);
+    expect(k.planner.week.plans.list("2026-12-03", "2026-12-03").find((m) => m.meal === "Lunch")!.dishes).toEqual(["Phulka", "Bhindi sabzi"]);
+  });
+
+  it("the household's bars decide what passes: a stricter plate bar fails a plate the default passes", async () => {
+    const level = () => 2.5;
+    const loose = fakeModel({ plan: [{ meals: day("2026-12-03") }], reply: [REPLY] });
+    await (await home(loose, fakeDecider(level))).op("plan", { from: "2026-12-03", days: 1 });
+    expect(loose.purposes()).toEqual(["plan", "reply"]);
+    const strict = fakeModel({ plan: [{ meals: day("2026-12-03") }], reasons: [{ items: [] }], revise: [{ meals: [] }], reply: [REPLY] });
+    await (await home(strict, fakeDecider(level), "decide", { plate: 3 })).op("plan", { from: "2026-12-03", days: 1 });
+    expect(strict.purposes()[1]).toBe("reasons");
+    expect(strict.calls[1].user.split("Failed items")[1].match(/'s plate at/g)).toHaveLength(5);
+  });
+
+  it(`a range of more than ${MAX_QUESTIONS} questions goes in the fewest calls, in parallel`, async () => {
+    const decide = fakeDecider();
+    const model = fakeModel({ plan: [{ meals: [...day("2026-12-03"), ...day("2026-12-04"), ...day("2026-12-05")] }], reply: [REPLY] });
+    const k = await home(model, decide);
+    await k.op("plan", { from: "2026-12-03", days: 3 });
+    const meal = decide.calls.filter((c) => !c.state.includes("Planned days:")).map((c) => Object.keys(c.questions).length);
+    const total = meal.reduce((a, b) => a + b, 0);
+    expect(total).toBeGreaterThan(MAX_QUESTIONS);
+    expect(meal).toHaveLength(Math.ceil(total / MAX_QUESTIONS));
+    expect(meal.slice(0, -1).every((n) => n === MAX_QUESTIONS)).toBe(true);
+    expect(decide.calls.filter((c) => c.state.includes("Planned days:"))).toHaveLength(1);
+  });
+
+  it("no decision model is said plainly: the plan is not scored by the LLM instead", async () => {
+    const off: Decide = async () => ({ ok: false, code: "unavailable", message: "The decision model is off." });
+    const model = fakeModel({ plan: [{ meals: day("2026-12-03") }], score: [{}], reply: [REPLY] });
+    const k = await home(model, off);
+    const r = await k.op("plan", { from: "2026-12-03", days: 1 });
+    expect(model.purposes()).toEqual(["plan"]);
+    expect(JSON.stringify(r)).toContain("unavailable");
+  });
+
+  it("the switch: the tier table's scorer unless PLANNER_SCORER names one; the LLM's when asked", async () => {
+    expect(scorerOf(undefined)).toBe(SCORER);
+    expect(scorerOf("decide")).toBe("decide");
+    expect(scorerOf("llm")).toBe("llm");
+    expect(scorerOf("other")).toBe(SCORER);
+    const decide = fakeDecider();
+    const model = fakeModel({ plan: [{ meals: day("2026-12-03") }], score: [{ meals: [], sessions: [], variety: { score: 8, ok: true, why: "", meals: [] }, needs: [] }], reply: [REPLY] });
+    const k = await home(model, decide, "llm");
+    await k.op("plan", { from: "2026-12-03", days: 1 });
+    expect(model.purposes()).toEqual(["plan", "score", "reply"]);
+    expect(decide.calls).toHaveLength(0);
+  });
+
+  it("the SDK's decide: absent on an older Flock is unavailable; present, it is sent the state, questions and task only", async () => {
+    const req: DecideRequest = { state: "s", questions: { q: { type: "noul", instructions: "ok?" } }, task: "plan", purpose: "score" };
+    expect(await sdkDecide({ model: { json: () => null } })(req)).toMatchObject({ ok: false, code: "unavailable" });
+    let sent: unknown;
+    const r = await sdkDecide({ model: { decide: async (x: unknown) => { sent = x; return { ok: true, answers: {}, model: "m" }; } } })(req);
+    expect(r.ok).toBe(true);
+    expect(sent).toEqual({ state: "s", questions: req.questions, task: "plan" });
+  });
+});
+
+describe("what the family asked for at a meal", () => {
+  it("is in every plate question of that meal, and only that meal", () => {
+    const plan = [meal("2026-12-05", "Dinner", ["Ragi dosa"], ["asha", "ravi"]), meal("2026-12-06", "Dinner", ["Rice", "Moong dal"], ["asha", "ravi"])];
+    const items = decisionItems({ household: HOME as unknown as Household, plan, history: [], toScore: plan, changeable: [], findings: [],
+      wants: { "2026-12-05 Dinner": "just ragi dosa for Asha, nothing extra" } });
+    const plates = items.filter((it) => it.kind === "plate");
+    const asked = (date: string) => plates.filter((it) => it.meals[0].startsWith(date)).map((it) => it.question.instructions?.includes("just ragi dosa for Asha"));
+    expect(asked("2026-12-05")).toEqual([true, true]);
+    expect(asked("2026-12-06")).toEqual([false, false]);
+  });
+});

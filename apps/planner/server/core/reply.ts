@@ -1,0 +1,53 @@
+// The reply's words: one call writes the short words for the family and, only when their own rules clash so no plan can keep them
+// all, one can-do question about that clash, asked as a lasting preference (owner, 2 Dec: the planner plans; which dish and when is
+// the family's feedback on the plan, never a question). It works from what the read understood and from what was actually changed
+// and saved; the whole plan is shown to them above its words. Its own call, so scoring stays only scoring.
+import type { Ask, Asked } from "./ask";
+
+export type ReplyWords = { message: string; question: string | null };
+
+export const REPLY_SYSTEM = `You write a short WhatsApp reply to a family about their meal plan. The whole plan for the coming days is
+shown to them above your words, so never list the meals again. Work only from what was understood of their words and from what was
+actually changed and saved. Return JSON:
+- message: one or two short, warm, plain sentences, can-do. For a change: what changed, only as listed under "Changed and
+  saved"; never say something changed, was added or is back when it is not listed there. For a question about the plan: answer it from
+  the plan they are shown (every planned meal is in it). For a new plan: that this is a plan to swap from. Empty when nothing
+  needs saying. Never say something did not fit, could not be done, is not done yet or is not possible.
+- question: almost always empty. You plan; which dish goes where and when is for them to change after they see the plan, so
+  never ask them to pick a dish, a day or a meal ("moong dal khichdi or soup for Monday?", "dosa on Wednesday or Thursday?").
+  Ask only when something under "Still not working" comes from two of their own rules or needs pulling against each other, so
+  no plan can keep both. Then one short can-do question about that clash, as a lasting preference you will follow from now on,
+  never about one meal ("When the cook only has time for one dish but Nani needs something light, should her light dish come
+  first?"). Their answer is kept as a need. Never ask again about something they already answered or a saved need already
+  covers, and never ask what the plan or what was understood already answers.
+Never mention scores, checks, rules, requirements, ids, the planner or internal reasons. No dashes as pauses. Simple words.`;
+
+export const REPLY_SCHEMA = { type: "object", properties: { message: { type: "string" }, question: { type: "string" } }, required: ["message", "question"] };
+
+/** `changed`: the changed meals as saved ("" for none); `plan`: the whole plan they are shown. */
+/** `earlier`: the family's earlier lines (their answers so far); `needs`: the needs saved from them. */
+export type ReplyInput = { asked: string[]; understood: string[]; planQuestion: string | null; changed: string; plan: string; unresolved: string[]; readQuestion: string | null;
+  earlier: string[]; needs: string };
+
+export function replyPrompt(i: ReplyInput): { system: string; user: string; schema: object } {
+  const user = [
+    "What the family said:", i.asked.length ? i.asked.join("\n") : "(nothing: this is a new plan)", "",
+    ...(i.understood.length ? ["What was understood of it:", ...i.understood.map((u) => `- ${u}`), ""] : []),
+    ...(i.planQuestion ? ["Their question about the plan (answer it from the plan):", i.planQuestion, ""] : []),
+    "Changed and saved:", i.changed || "(nothing)", "",
+    "The whole plan they will see:", i.plan, "",
+    "What the family already answered (earlier lines):", i.earlier.length ? i.earlier.join("\n") : "(nothing)", "",
+    "Their saved needs:", i.needs, "",
+    "Still not working (for you only):", i.unresolved.length ? i.unresolved.map((u) => `- ${u}`).join("\n") : "(nothing)", "",
+    ...(i.readQuestion ? ["A question already waiting for them (ask it as your question unless something above matters more):", i.readQuestion] : []),
+  ].join("\n");
+  return { system: REPLY_SYSTEM, user, schema: REPLY_SCHEMA };
+}
+
+const str = (v: unknown) => (typeof v === "string" ? v.trim() : "");
+
+export async function replyStep(ask: Ask, i: ReplyInput): Promise<Asked<ReplyWords>> {
+  const r = await ask<Partial<ReplyWords>>("reply", replyPrompt(i));
+  if (!r.ok) return r;
+  return { ok: true, json: { message: str(r.json.message), question: str(r.json.question) || null } };
+}

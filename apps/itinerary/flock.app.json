@@ -3,7 +3,7 @@
   "usage": "template",
   "icon": "icon.svg",
   "description": "A trip reference: day-by-day plan, bookings, packing and budget. Opens with a Goa family trip as samples: give samples for any other trip.",
-  "version": "1.1.2",
+  "version": "1.1.3",
   "minFlockVersion": "0.15.0",
   "type": "fullstack",
   "access": "private",
@@ -66,5 +66,8 @@
       "A household's everyday money (use money)",
       "A standing weekly schedule such as meals (use planner)"
     ]
+  },
+  "agentInterface": {
+    "offer": { "label": "Planning a family holiday", "order": 3 }
   }
 }

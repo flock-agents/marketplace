@@ -4,21 +4,6 @@ import { kitColumns } from "@flock/app-kit";
 // Meal Planner's tables (the slot model, docs/slot-model-spec.md §2). None shares a name with a 2.0 table (constants.ts OLD_TABLES): those stay beside these, untouched.
 // Lists and small objects are JSON text; dates are "YYYY-MM-DD", times "HH:MM", a moment "YYYY-MM-DDTHH:MM", all local.
 
-/** Who eats at home. */
-export const people = sqliteTable("people", {
-  ...kitColumns(),
-  name: text("name").notNull(),
-  relationship: text("relationship"),
-  group: text("group"),                                        // child | adult | elder (constants.ts GROUPS)
-  portions: text("portions"),                                  // in the family's words
-  diet: text("diet"),
-  allergies: text("allergies"),
-  dislikes: text("dislikes"),
-  targets: text("targets"),
-  note: text("note"),
-  active: integer("active").default(1),
-});
-
 /** The household itself: one row. The rules, the slots, the meals eaten out and the meal examples are their own tables now
  *  (rules, slots, slot_days); the cook's limits are cap / note rules on the cook's days. */
 export const house = sqliteTable("house", {
@@ -36,6 +21,7 @@ export const house = sqliteTable("house", {
   intro_sent_at: text("intro_sent_at"),
   afternoon_time: text("afternoon_time"),                      // "HH:MM": when the afternoon reminder really runs, written by that routine
   evening_time: text("evening_time"),                          // "HH:MM": the same for the evening reminder
+  cuisines: text("cuisines"),                                  // JSON string[]: the family's cuisine profile (kinds.json cuisines), shown in the read-back; null = not read yet
   plan_time: text("plan_time"),                                // "HH:MM": the same for the weekly plan
   connected_apps: text("connected_apps"),                      // JSON GroceryApp[]: the shopping apps the family has signed in to (the main app only once it is)
   history_synced: text("history_synced"),                      // JSON { [app or "app:account"]: { [reader]: "YYYY-MM-DD" } }: how far each reader (a person's agent) read each app's order history, per shop account when named; a plain date is from before readers were kept apart
@@ -43,21 +29,13 @@ export const house = sqliteTable("house", {
   asks_confirmed: integer("asks_confirmed").default(0),
   asks_still_have: integer("asks_still_have").default(0),
   sync_session_id: text("sync_session_id"),                    // the session the last sync-cart ask started: the next one reuses it
+  meaning_model_at: text("meaning_model_at"),                  // when migrateMeaning moved this house to the one meaning model (the migration's marker)
   setup_state: text("setup_state"),                            // JSON: what apply_setup read beside the rows (the replies it read, who of the family cooks, weekday lunch, open asks), for a correction's diff
-});
-
-/** A meal of the day the family plans: the main ones, a custom one (a child's tiffin, an evening snack) and an add-on to a main
- *  one for one person's different plate ("Papa's dinner": two phulkas, no rice). Spec slot-model §2.1. */
-export const slots = sqliteTable("slots", {
-  ...kitColumns(),
-  name: text("name").notNull().unique(),                       // "Breakfast", "School tiffin", "Papa's dinner"
-  kind: text("kind").notNull(),                                // main | custom | addon (constants.ts SLOT_KINDS)
-  addon_of: text("addon_of"),                                  // an addon's main slot ("Dinner")
-  usual_people: text("usual_people"),                          // JSON string[]: names; empty = everyone at home
-  days: text("days"),                                          // JSON weekday[]; empty = every day
-  skip_days: text("skip_days"),                                // JSON [{ day: weekday, skip: eaten_out | ordered_in }]: every week
-  order: integer("order").notNull(),                           // planning order (constants.ts SLOT_ORDER)
-  active: integer("active").default(1),
+  setup_answered: text("setup_answered"),                      // JSON string[]: setup question ids answered with nothing to save (set_answered)
+  update_state: text("update_state"),                          // JSON (update.ts): the chat ids read, the chat kept for the reader, updates held for a question, the last gaps
+  setup_skipped: text("setup_skipped"),                        // JSON string[]: setup question ids the family skipped for now (set_answered skipped): asked once more after the first plan
+  roles: text("roles"),                                        // JSON { decides: string[], shops: string[] } (roles.ts): who decides the meals and who buys the groceries, by name
+  data_version: text("data_version"),                          // the data model's version (migrations.ts): null = 4.5 or older; each migration sets its own
 });
 
 /** One slot on one date: who it is for and the dishes made. A setup seed example (the family's past week) has no date and is
@@ -70,10 +48,13 @@ export const slot_days = sqliteTable("slot_days", {
   guests: text("guests"),                                      // JSON [{ count, rules?: string[] }]: unnamed guests for this meal only
   occasion: text("occasion"),                                  // "dinner party", in their words
   new_dishes_allowed: integer("new_dishes_allowed"),           // this slot-day's own count, in place of the setting
-  skip: text("skip"),                                          // eaten_out | ordered_in | null (constants.ts SKIPS)
+  skip: text("skip"),                                          // eaten_out | ordered_in | leftovers | null (constants.ts SKIPS)
   status: text("status").notNull().default("planned"),         // planned | confirmed (constants.ts SLOT_DAY_STATUSES)
   edited: integer("edited").default(0),                        // 1: the family changed it; a re-plan never overwrites it
   note: text("note"),
+  plates: text("plates"),                                      // JSON Plate[] (core/types.ts): who gets which of the meal's dishes, packed or not
+  scores: text("scores"),                                      // JSON: the last scores of this meal's plates, per person (internal, never shown)
+  cook: text("cook"),                                          // who cooks this meal, as the plan said
 }, (t) => [uniqueIndex("slot_days_date_slot").on(t.date, t.slot)]);
 
 /** The dishes made in a slot-day, in order. */
@@ -86,6 +67,7 @@ export const slot_dishes = sqliteTable("slot_dishes", {
   feedback_asked: integer("feedback_asked").default(0),        // 1: the next-day untried-dish question was sent for this placement; 2: the family answered it (record_feedback)
   note: text("note"),                                          // only when this dish needs a change for someone
   not_for: text("not_for"),                                    // JSON string[]: people at the slot-day a hard rule keeps it from (code's, never the model's); null/[] = everyone
+  for_people: text("for_people"),                              // JSON string[]: a dish only for these people (a swap's item); null = the slot-day's people
 });
 
 /** What a planned dish needs bought, in the amount for this family. The SQL table is dish_ingredients: "ingredients" is a
@@ -96,20 +78,6 @@ export const ingredients = sqliteTable("dish_ingredients", {
   item: text("item").notNull(),
   amount: real("amount"),
   unit: text("unit"),
-});
-
-/** Retired: everyday items are now each item's own cycle (items.stated_amount, items.stated_days). Rows here are moved to items once (regulars.ts) and never read again; write none. */
-export const regulars = sqliteTable("regulars", {
-  ...kitColumns(),
-  item: text("item").notNull(),
-  amount: real("amount"),
-  unit: text("unit"),
-  every: text("every").notNull(),                              // day | week | weekdays (constants.ts EVERY)
-  times_per_week: integer("times_per_week"),                   // for every = week
-  weekdays: text("weekdays"),                                  // JSON weekday[], for every = weekdays
-  for_whom: text("for_whom"),
-  active: integer("active").default(1),
-  paused_until: text("paused_until"),                          // a date: not needed up to and including it
 });
 
 /** What the family buys, one row per item: its group, the cycle the family stated (if any), what a purchase usually is and when it runs out (the cached estimate, from the whole house's purchases, else from the stated cycle). */
@@ -222,9 +190,10 @@ export const library = sqliteTable("library", {
   name: text("name").notNull(),
   frequency: text("frequency"),                                // usually | sometimes | rarely | "<n>/week"; null = the default (2 days at most)
   days: text("days"),                                          // JSON weekday[]: only these days; null = any day
+  said: text("said"),                                          // the family's own words for how often or which days ("rajma or chole twice a week"); null = none
   contains: text("contains"),                                  // JSON string[]: the tags it has (egg, meat, onion_garlic, white_rice, ...)
   contains_read: text("contains_read"),                        // JSON string[]: the tags read for it; a rule's tag not here is unknown
-  origin: text("origin").notNull(),                            // setup_named | family_added | planner_suggested (constants.ts LIBRARY_ORIGINS)
+  origin: text("origin").notNull(),                            // family_added (the dish book makes it); setup_named, planner_suggested on rows from before 5.0
   suggested: integer("suggested").default(0),                  // 1: a planner suggestion not yet kept: offered only as a new dish
   untried: integer("untried").default(0),                      // 1: the family hasn't eaten it yet
   offers: integer("offers").default(0),                        // times an untried dish was put on a plan; 2 with no "made it" drops it
@@ -238,24 +207,12 @@ export const library = sqliteTable("library", {
   rated_on: text("rated_on"),                                  // the day it was eaten
   rated_by: text("rated_by"),                                  // who said it, by name
   ratings: text("ratings"),                                    // JSON [{ rating, note, date, by }], newest first, a short history
+  kind: text("kind"),                                          // the kind it is a variant of (a catalog kind, or the slot's own kind); null = not mapped yet
+  sub: text("sub"),                                            // its catalog sub-kind ("Poriyal/Thoran"); null for an own kind or not mapped
+  catalog_item: text("catalog_item"),                          // the catalog item it is (kinds.json), whose contents it can take; null = a dish only this family makes
+  keeps: text("keeps"),                                        // JSON string[]: the goals the read said this dish keeps (high_protein...), for a dish no catalog data places
+  provenance: text("provenance"),                              // JSON Said (profiles.ts): who named the dish, when, from where (`said` is the how-often words)
 }, (t) => [uniqueIndex("library_key_slot").on(t.key, t.slot)]);
-
-/** The family's food rules, one a row, each with the family's own words. Hard ones are always kept; soft ones (`frequency`)
- *  as often as said. Checked in code against each dish's `contains`. */
-export const rules = sqliteTable("rules", {
-  ...kitColumns(),
-  hard: integer("hard").notNull(),                             // 1 hard (allergy, veg, avoid, fast, no sugar), 0 soft
-  what: text("what").notNull(),                                // veg | egg | no_eggs | avoid | only | swap | require | fasting | cap | note (constants.ts RULE_WHATS)
-  who: text("who"),                                            // a person; null = everyone at that slot-day
-  slots: text("slots"),                                        // JSON string[]; null = every slot
-  days: text("days"),                                          // JSON weekday[]; null = every day
-  items: text("items"),                                        // JSON string[]: tags or categories ("white_rice", "@nuts")
-  to: text("to"),                                              // a swap's target ("millets")
-  frequency: text("frequency"),                                // soft only: usually | sometimes | rarely | "<n>/week"
-  per_meal: integer("per_meal"),                               // cap: dishes per meal
-  fasting_food: text("fasting_food"),                          // JSON string[]: what a fast allows ("fruit"); empty = nothing
-  quote: text("quote").notNull(),                              // the family's own words
-});
 
 export const saved_recipes = sqliteTable("saved_recipes", {
   ...kitColumns(),
@@ -267,4 +224,35 @@ export const saved_recipes = sqliteTable("saved_recipes", {
   ingredients: text("ingredients"),                            // JSON [{ item, amount, unit }]
   tags: text("tags"),                                          // JSON string[]
   for_people: text("for_people"),                              // JSON string[]
+});
+
+/** The household's own layer of the dish catalog (householdCatalog.ts), over the shared kinds.json: a dish of theirs the
+ *  catalog lacks, or their own recipe of a shared one (`base`). Plans, rule checks and shopping read the two merged. A dish that
+ *  failed its checks is `pending`, used nowhere until confirmed. */
+export const household_dishes = sqliteTable("household_dishes", {
+  ...kitColumns(),
+  key: text("key").notNull().unique(),                         // the dish's name, normalised (kinds.ts norm)
+  name: text("name").notNull(),
+  kind: text("kind"),                                          // a catalog kind's name
+  sub: text("sub"),                                            // one of that kind's sub-kinds; null = none
+  base: text("base"),                                          // the shared catalog item this is their own recipe of; null = a dish of their own
+  tags: text("tags"),                                          // JSON string[]: what it contains (the catalog's tags)
+  contents: text("contents"),                                  // JSON string[]: its main foods (an item's contains_main)
+  ingredients: text("ingredients"),                            // JSON [{ name, main }]
+  parts: text("parts"),                                        // JSON, reserved: its building blocks (batter, dough, masala), each premade or made at home, with lead time; null = none known
+  status: text("status").notNull(),                            // active | pending (householdCatalog.ts DISH_STATUSES)
+  reason: text("reason"),                                      // why it is pending, in code's words
+  data: text("data"),                                          // JSON: fields this version does not know, kept through every read and write
+  said: text("said"),                                          // JSON Said: who named it, when
+});
+
+/** The household model of the 5.0 core (core/householdStore.ts): one row, each part JSON. Written only by the cycle. */
+export const planner_household = sqliteTable("planner_household", {
+  ...kitColumns(),
+  version: integer("version").notNull(),                       // the document's shape (householdStore.ts MODEL_VERSION)
+  tree: text("tree").notNull(),                                // JSON TreeNode[], each with its needs
+  routine: text("routine").notNull(),                          // JSON Routine
+  weights: text("weights").notNull(),                          // JSON Weights
+  bars: text("bars").notNull().default("{}"),                  // JSON Bars: the decision scorer's pass bars
+  setup: text("setup").notNull(),                              // JSON SetupState
 });

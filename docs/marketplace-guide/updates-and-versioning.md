@@ -28,6 +28,18 @@ Follow [Semantic Versioning](https://semver.org/):
 | Add a new connection method | Minor |
 | Change the manifest schema | Major |
 
+## Beta Until Production
+
+Every package is a beta until it is released to production:
+
+- Stage and test builds use `x.y.z-beta.N` in the manifests and the tag `<name>-vx.y.z-beta.N` (`planner-v5.0.0-beta.1`).
+  The next stage build of the same version is `-beta.2`, and so on. The `stage` catalog names these betas.
+- A production release is the plain version `x.y.z` (tag `<name>-vx.y.z`). The production catalog only ever names plain
+  release versions, for every item: production never launches on a beta.
+- `minFlockVersion` names a Flock version that exists and has what the package needs (a Flock beta for a stage build).
+
+Older stage tags used `-rcN`; new stage builds use `-beta.N`.
+
 ## Publishing an Update
 
 ```bash

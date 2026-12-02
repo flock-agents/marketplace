@@ -1,7 +1,7 @@
 // A small made-up household for the scorers' unit tests (not an eval household): three people, a cook Mon–Sat, a child's
 // tiffin, an elder's add-on dinner, one office lunch, a weekly fast, Saturday dinner ordered in.
 import type { Household } from "./truth";
-import { avoid, dish, mains, MON_SAT, note, SCHOOL } from "./truth";
+import { avoid, dish, kindPart, linked, mains, MON_SAT, note, SCHOOL, tpl } from "./truth";
 
 export const FIX: Household = {
   id: "t-fixture", title: "unit-test household", owner: "Asha", intro: "You are Asha",
@@ -28,8 +28,9 @@ export const FIX: Household = {
     away: [{ person: "Asha", slots: ["Lunch"], days: SCHOOL }],
     library: [
       ...dish("Poha", ["Breakfast", "Chotu's tiffin"]), ...dish("Upma", ["Breakfast"]), ...dish("Idli", ["Breakfast"]),
-      ...dish("Sandwich", ["Chotu's tiffin"]),
-      ...dish("Rice", ["Lunch"]), ...dish("Dal", ["Lunch", "Dinner"]), ...dish("Bhindi", ["Lunch"]), ...dish("Aloo gobi", ["Lunch"]),
+      // The tiffin's sandwich and lunch's dal every day: staples by the family's word (no past week makes one, design 06).
+      ...dish("Sandwich", ["Chotu's tiffin"], { frequency: "daily" }),
+      ...dish("Rice", ["Lunch"]), ...dish("Dal", ["Lunch"], { frequency: "daily" }), ...dish("Dal", ["Dinner"]), ...dish("Bhindi", ["Lunch"]), ...dish("Aloo gobi", ["Lunch"]),
       ...dish("Roti", ["Dinner"]), ...dish("Lauki", ["Dinner"]), ...dish("Rajma", ["Dinner"], { frequency: "2/week" }), ...dish("Khichdi", ["Dinner"], { days: ["Sat"] }),
       ...dish("Phulka", ["Dadu's dinner"], { frequency: "daily" }),
     ],
@@ -41,12 +42,14 @@ export const FIX: Household = {
       note("less_salt", "less salt for Dadu Ram", "Dadu Ram", /salt/i),
     ],
     noted: [{ id: "ekadashi", who: "Dadu Ram", re: /ekadashi/i }],
-    seed: [
-      { slot: "Breakfast", dishes: ["Poha"] }, { slot: "Breakfast", dishes: ["Upma"] },
-      { slot: "Chotu's tiffin", dishes: ["Sandwich"] }, { slot: "Chotu's tiffin", dishes: ["Sandwich"] }, { slot: "Chotu's tiffin", dishes: ["Sandwich"] },
-      { slot: "Lunch", dishes: ["Rice", "Dal", "Bhindi"] }, { slot: "Lunch", dishes: ["Rice", "Dal", "Aloo gobi"] }, { slot: "Lunch", dishes: ["Rice", "Dal"] },
-      { slot: "Dinner", dishes: ["Roti", "Dal", "Lauki"] }, { slot: "Dinner", dishes: ["Roti", "Rajma"] }, { slot: "Dinner", dishes: ["Roti"] },
-      { slot: "Dadu's dinner", dishes: ["Phulka"] },
+    meals: [
+      { slot: "Breakfast", templates: [tpl(["Poha"]), tpl(["Upma"]), tpl(["Idli"])] },
+      { slot: "Chotu's tiffin", templates: [tpl(["Sandwich"]), tpl(["Poha"])] },
+      // Their sabzis by name ("bhindi or aloo gobi"): a part with their dish, so no other sabzi is theirs.
+      { slot: "Lunch", templates: [tpl(["Rice", "Dal", kindPart("Sabzi", { dish: "Bhindi", words: "bhindi or aloo gobi" })]), tpl(["Rice", "Dal"])] },
+      { slot: "Dinner", templates: [tpl(["Roti", "Dal", kindPart("Sabzi", { dish: "Lauki", words: "lauki" })]), tpl(["Roti", kindPart("Dal/Rajma/Chole", { dish: "Rajma", words: "rajma" })], "2/week"),
+        tpl(["Khichdi"], { days: ["Sat"] })] },
+      { slot: "Dadu's dinner", templates: [tpl(["Roti"])] },
     ],
     week: [
       { kind: "stay", person: "Nani", days: ["Fri", "Sat", "Sun"], dated: { person: "Nani", what: "staying", from: "2026-12-04", to: "2026-12-06" } },
@@ -55,3 +58,36 @@ export const FIX: Household = {
     judgeNotes: [],
   },
 };
+
+/** The same household for Eval 2's scorer, its dal named the way a plan must name a dish ("Toor dal", not the bare kind
+ *  word "Dal", owner 25 Nov) and its two vegetables placed in the catalog's Sabzi kind (the catalog has no item "Bhindi"). */
+export const PLAN_FIX: Household = (() => {
+  const h = structuredClone(FIX);
+  h.truth.library = h.truth.library.map((d) => (d.name === "Dal" ? { ...d, name: "Toor dal" } : ["Bhindi", "Lauki"].includes(d.name) ? { ...d, kind: "Sabzi" } : d));
+  return h;
+})();
+
+/** PLAN_FIX with the one meaning model's shapes (spec §5.4): Chotu's lunch box replaces Lunch Mon–Thu and rolls the lunch sabzi
+ *  (a linked part), Asha carries the home lunch and her salad is an add-on whose person stays at Lunch (extras), Dadu Ram has plain
+ *  parathas in place of roti on Tuesday and Thursday (a hard swap with typed targets), and no egg for him by name. */
+export const BOX_FIX: Household = (() => {
+  const h = structuredClone(PLAN_FIX);
+  h.household["household.weekly"] = [{ person: "Asha", where: "office", weekdays: SCHOOL, lunch: "carries" }];
+  h.truth.away = [];
+  h.truth.slots.push(
+    { name: "Chotu's lunch box", kind: "custom", usual_people: ["Chotu"], days: ["Mon", "Tue", "Wed", "Thu"], replaces: "Lunch", match: /lunch box/i },
+    { name: "Asha's lunch extras", kind: "addon", addon_of: "Lunch", usual_people: ["Asha"], days: SCHOOL, extras: true, match: /extras/i },
+  );
+  h.truth.library.push(
+    ...dish("Paratha roll", ["Chotu's lunch box"], { frequency: "daily", kind: "Paratha" }),
+    ...dish("Cucumber salad", ["Asha's lunch extras"], { frequency: "daily" }),
+    ...dish("Plain paratha", ["Dinner"], { days: ["Tue", "Thu"] }),
+  );
+  h.truth.rules.push(
+    avoid("no_egg_dadu", "Dadu Ram: no egg", ["egg"], /egg/i, { who: "Dadu Ram", targets: [{ ingredient: "egg" }] }),
+    { id: "paratha_swap", title: "Dadu Ram: parathas, not rotis", hard: true, what: "swap", who: "Dadu Ram", slots: ["Dinner"], days: ["Tue", "Thu"], items: ["Roti"], to: "Plain paratha",
+      targets: [{ kind: "Roti" }], gives: { item: "Plain paratha", kind: "Paratha" }, quote: /paratha/i },
+  );
+  h.truth.meals.push({ slot: "Chotu's lunch box", templates: [tpl(["Paratha", linked("Lunch", "Sabzi")])] });
+  return h;
+})();

@@ -11,7 +11,6 @@ const parse = (date: string): Date => { const [y, m, d] = date.split("-").map(Nu
 const format = (d: Date): string => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 
 export function todayStr(now: Date = new Date()): string { return format(now); }
-
 export function addDays(date: string, n: number): string {
   const d = parse(date);
   d.setDate(d.getDate() + n);
@@ -22,7 +21,9 @@ export function weekdayOf(date: string): Weekday { return WEEKDAYS[(parse(date).
 
 const LONG_DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
 /** "Saturday". */
-export function weekdayLong(date: string): string { return LONG_DAYS[WEEKDAYS.indexOf(weekdayOf(date))]; }
+export function weekdayLong(date: string): string { return dayName(weekdayOf(date)); }
+/** A weekday's full name: "Sat" is "Saturday". */
+export const dayName = (day: Weekday): string => LONG_DAYS[WEEKDAYS.indexOf(day)];
 
 /** The Monday of the week `date` is in: a Monday gives itself. */
 export function mondayOf(date: string): string { return addDays(date, -WEEKDAYS.indexOf(weekdayOf(date))); }

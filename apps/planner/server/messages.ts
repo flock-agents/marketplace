@@ -1,8 +1,7 @@
-// The messages the app writes for its agent to send, word for word: the order going out, the two daily reminders, the
-// how-to-use intro and the line about an order nobody paid for; and what a recipe's link says about itself (where it is from, its thumbnail). Text in, text out: nothing
+// The messages the app writes for its agent to send, word for word: the order going out, the two daily reminders and the line
+// about an order nobody paid for; and what a recipe's link says about itself (where it is from, its thumbnail). Text in, text out: nothing
 // here reads the database, and nothing imported here is server-only, so the pages can use it too.
-import { APP_NAMES, type GroceryApp } from "./db/constants";
-import { clockText } from "./dates";
+import { APP_NAMES, type GroceryApp, SKIP_WORDS } from "./db/constants";
 import { dishKey, dishText, lastTimeText } from "./dishText";
 import type { MealView } from "./meals";
 
@@ -45,7 +44,28 @@ export type ReminderText = { which: "afternoon" | "evening"; meals: MealView[]; 
   cart_items: string[]; asks: { item: string; days_ago: number }[]; delivery_gap: { app: string; rupees: number } | null;
   ordered: { order_id: string; app: string }[]; carts: { order_id: string; lines: OrderLineText[] }[]; empty: boolean;
   /** The next-day question (spec §5.7): yesterday's dishes the family had not eaten before, one line each. */
-  feedback?: { dish: string; from: "suggestion" | "reel" }[] };
+  feedback?: { dish: string; from: "suggestion" | "reel" }[];
+  /** The evening's question (owner, 25 Nov): tomorrow's brand-new dishes, each at its meal as said ("breakfast", "Leo's
+   *  tiffin") with the family's dish it is like. */
+  new_dishes?: TomorrowNew[] };
+
+/** A brand-new dish on tomorrow's plan, as the evening reminder names it. */
+/** A new dish's text in a message, at most this long. */
+const NEW_DISH_TEXT_MAX = 60;
+export type TomorrowNew = { dish: string; meal: string; like?: string | null };
+/** "Ragi puttu at breakfast (like your Puttu)". */
+const atMealText = (n: TomorrowNew): string => {
+  const like = n.like?.trim();
+  const text = `${capital(n.dish)} at ${n.meal}`;
+  return like && dishKey(like) !== dishKey(n.dish) && `${n.dish} (like your ${like})`.length <= NEW_DISH_TEXT_MAX ? `${text} (like your ${like})` : text;
+};
+/** The evening before a brand-new dish is cooked, the same question as the week's message (owner, 25 Nov): "Tomorrow's new
+ *  dish: Ragi puttu at breakfast (like your Puttu). OK to make it, or swap?". Null with none. */
+export function tomorrowNewLine(news: TomorrowNew[]): string | null {
+  if (!news.length) return null;
+  const one = news.length === 1;
+  return `Tomorrow's new dish${one ? "" : "es"}: ${andList(news.map(atMealText))}. ${one ? "OK to make it, or swap?" : "OK to make them, or swap any?"}`;
+}
 
 type ExtraDish = { name: string; video?: { url: string } | null; last_time?: Parameters<typeof lastTimeText>[0] };
 /** What the cook should know about the meals' dishes, a line each, only for a dish with something to say: how it went last time
@@ -74,12 +94,17 @@ export const feedbackLine = (f: { dish: string; from: "suggestion" | "reel"; day
  *  far the cart is from free delivery. `app`: the app chat's text, without the item lines (its block asks them). Empty: "". */
 export function reminderText(r: ReminderText, opts: { app?: boolean } = {}): string {
   if (r.empty) return "";
-  const meal = (m: MealView) => (m.skip === "eaten_out" ? "eating out" : m.ordered_in ? "ordering in" : m.dishes.map(dishText).join(", "));
+  const meal = (m: MealView) => (m.skip ? SKIP_WORDS[m.skip] : m.ordered_in ? "ordering in" : m.dishes.map(dishText).join(", "));
   const top: string[] = [];
   if (r.meals.length) {
-    const meals = r.meals.map(meal).join(" · ");
-    top.push(r.which === "afternoon" ? `Tonight: ${meals}. ${ANYTHING}` : `Tomorrow: ${meals}`);
+    const when = r.which === "afternoon" ? "Tonight" : "Tomorrow";
+    // Each meal on its own line by its name ("Lunch: rajma chawal, bhindi", "Leo's tiffin: idli"): one line of dishes
+    // with no meal names read jumbled (F2, staging). One meal alone stays one line.
+    const meals = r.meals.length === 1 ? `${when}: ${meal(r.meals[0])}` : [`${when}:`, ...r.meals.map((m) => `${capital(m.slot)}: ${meal(m)}`)].join("\n");
+    top.push(r.which === "afternoon" ? (r.meals.length === 1 ? `${meals}. ${ANYTHING}` : `${meals}\n${ANYTHING}`) : meals);
     top.push(...dishExtras(r.meals));
+    const news = r.which === "evening" ? tomorrowNewLine(r.new_dishes ?? []) : null;
+    if (news) top.push(news);
     if (r.ask_ingredients.length) top.push(`Do you have ${andList(r.ask_ingredients)}?`);
   }
   const rest: string[] = [];
@@ -121,100 +146,9 @@ export function stockBlock(asks: { item: string; days_ago: number }[], id: strin
  *  the person in to this app only and drops the marker. */
 export function weekLink(basePath: string, weekStart?: string): string { return `${basePath}/?flock_scope=app#/week${weekStart ? `?week=${weekStart}` : ""}`; }
 
-/** What the agent is told to do with a planned week's message (closeWeek, make_plan): the message as it is (its link is the only one, signed in to
- *  this app), the intro once when there is one, and nothing after. */
-export function weekSendText(intro: boolean): string {
-  return [
-    "Forward message to the family verbatim, word for word, as one message.",
-    "It already holds the only links they need (the Week page, signed in to this app, and a dish's video when it has one): send no other link, no link of your own, and do not reword it.",
-    intro ? "Then send intro verbatim, once, exactly as given: never paraphrase it, and never send it again." : null,
-    `After sending ${intro ? "them" : "it"}, end your turn.`,
-  ].filter(Boolean).join(" ");
-}
-
-/** The Sunday message once the week is planned: Monday's meals and the link to the rest. `monday` is Monday's meals, empty when it has
- *  none. `unmet`: what the plan could not keep (the stepped plan's last resort), said plainly. */
-export function weekMessage(i: { monday: MealView[]; link: string; unmet?: string[] }): string {
-  const meals = i.monday.map((m) => (m.skip === "eaten_out" ? "eating out" : m.ordered_in ? "ordering in" : m.dishes.map(dishText).join(", "))).filter(Boolean);
-  return [
-    "Next week is planned.",
-    `Monday: ${meals.length ? meals.join(" · ") : "nothing planned"}`,
-    ...dishExtras(i.monday),
-    ...(i.unmet?.length ? ["", `I couldn't keep everything this week: ${i.unmet.join("; ")}. Tell me what to change.`] : []),
-    "",
-    `The whole week: [Week page](${i.link})`,
-    "Tell me anything to change.",
-  ].join("\n");
-}
-
-/** What make_plan's message is made of: each day planned (`label`: "Monday"), its slot-days with their dishes (who a dish is
- *  not for, its note); the family's standing notes (said once); what could not be kept; the new dishes; what to ask (a calendar
- *  entry the plan could not read for meals). */
-export type PlanText = {
-  days: { label: string; meals: { slot: string; skip: string | null; note: string | null; dishes: { name: string; note: string | null; not_for?: string[] }[] }[] }[];
-  standing: string[]; unmet: string[]; new_dishes: { name: string; why: string }[]; asked: string[]; link: string;
-};
-/** What a later change re-planned (spec §6), as the agent sends it: each slot-day planned again with its dishes, the new ones,
- *  what could not be kept, and the Week page. */
-export function changeMessage(t: { meals: { label: string; skip: string | null; dishes: { name: string; note: string | null; not_for?: string[] }[] }[];
-  unmet: string[]; new_dishes: { name: string; why: string }[]; link: string }): string {
-  const lines = ["Updated the plan:"];
-  for (const m of t.meals) lines.push(`${m.label}: ${m.skip ? (m.skip === "eaten_out" ? "eating out" : "ordering in")
-    : m.dishes.map((x) => dishText({ name: x.name, portion_note: x.note, not_for: x.not_for })).join(", ") || "nothing planned"}`);
-  if (t.new_dishes.length) lines.push("", `New: ${t.new_dishes.map((n) => (n.why ? `${n.name} (${n.why})` : n.name)).join("; ")}`);
-  if (t.unmet.length) lines.push("", `I couldn't keep everything: ${t.unmet.join("; ")}. Tell me what to change.`);
-  lines.push("", `The whole week: [Week page](${t.link})`);
-  return lines.join("\n");
-}
-
-/** A note on this many days or more is said once, under "All week", not on each day. */
-const ALL_WEEK_DAYS = 3;
-
-/** The plan's message (spec §5.6): the week by day, the standing notes once ("All week"), the new dishes, what could not be
- *  kept and the questions; then the Week page. */
-export function planMessage(t: PlanText): string {
-  const daysWith = new Map<string, Set<string>>();
-  const seen = (note: string | null, day: string) => { if (note) daysWith.set(note, (daysWith.get(note) ?? new Set()).add(day)); };
-  for (const d of t.days) for (const m of d.meals) { seen(m.note, d.label); for (const x of m.dishes) seen(x.note, d.label); }
-  const allWeek = [...daysWith].filter(([, ds]) => ds.size >= ALL_WEEK_DAYS).map(([n]) => n);
-  const shown = (note: string | null) => (note && !allWeek.includes(note) ? note : null);
-  const lines = ["Your week is planned."];
-  for (const d of t.days) {
-    if (!d.meals.length) continue;
-    lines.push("", `*${d.label}*`);
-    for (const m of d.meals) {
-      const what = m.skip ? (m.skip === "eaten_out" ? "eating out" : "ordering in")
-        : m.dishes.map((x) => dishText({ name: x.name, portion_note: shown(x.note), not_for: x.not_for })).join(", ") || "nothing planned";
-      lines.push(`${m.slot}: ${what}${shown(m.note) ? `. ${m.note}` : ""}`);
-    }
-  }
-  const standing = [...new Set([...t.standing, ...allWeek])];
-  if (standing.length) lines.push("", `All week: ${standing.join("; ")}`);
-  if (t.new_dishes.length) lines.push("", `New this week: ${t.new_dishes.map((n) => (n.why ? `${n.name} (${n.why})` : n.name)).join("; ")}`);
-  if (t.unmet.length) lines.push("", `I couldn't keep everything this week: ${t.unmet.join("; ")}. Tell me what to change.`);
-  if (t.asked.length) lines.push("", ...t.asked);
-  lines.push("", `The whole week: [Week page](${t.link})`, "Tell me anything to change.");
-  return lines.join("\n");
-}
-
-/** A time of day as it reads inside a sentence: "3", "7:30" (no am or pm). */
-const bare = (time: string): string => clockText(time).replace(/ [ap]m$/, "");
-const partOfDay = (time: string): string => { const h = Number(time.split(":")[0]); return h < 12 ? "morning" : h < 17 ? "afternoon" : "evening"; };
-
-/** The how-to-use message, sent once with the first week. `times` are when the plan and the two reminders really run, as "HH:MM";
- *  `everyday` are the things the family buys every day or two on the apps (subscriptions left out): the first two are named as
- *  what goes in the cart when due; with none known yet, none is named. */
-export function introText(times: { plan: string; afternoon: string; evening: string }, everyday: string[]): string {
-  const named = andList(everyday.slice(0, 2));
-  const each = `each time I put what is due in the cart${named ? `, like your ${named},` : ""} and mention anything that may be running low.`;
-  return [
-    "Your week is planned. How it works:",
-    `• Every Sunday ${partOfDay(times.plan)} I plan the week. Change any meal by telling me, or in the app (Week).`,
-    `• Every day at ${bare(times.afternoon)} I check tonight's dinner and at ${bare(times.evening)} tomorrow's meals; ${each} Reply and I order it together. Nothing is ordered until you reply.`,
-    "• Saw a recipe on Instagram or YouTube? Share it here and say \"save this\"; I'll keep it and can plan it in.",
-    "• Times can be changed, and you can tell me to order without asking.",
-  ].join("\n");
-}
+/** What the agent is told to do with a planned week's message: the message as it is (its link is the only one, signed in to
+ *  this app), and nothing after. */
+export const WEEK_SEND_TEXT = "Forward message to the family verbatim, word for word, as one message. It already holds the only links they need (the Week page, signed in to this app, and a dish's video when it has one): send no other link, no link of your own, and do not reword it. After sending it, end your turn.";
 
 /** The one line said when a placed order was not paid and the app closed it: its items are back on the app's open cart.
  *  `appName` is the app's name ("Zepto"), `placedDay` the day it was placed ("Monday"). */

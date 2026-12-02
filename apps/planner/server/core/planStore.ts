@@ -1,0 +1,99 @@
+// The plan as stored: one slot_days row per meal on a date (`slot` is the meal's name), its dishes in slot_dishes, its plates
+// as JSON, and each dish's ingredient names from the catalog in dish_ingredients (for the pantry and the reminders). The cycle
+// writes planned meals here; the Week page writes the family's own edits, which are never planned over.
+import { and, asc, eq, gte, inArray, lte, sql } from "drizzle-orm";
+import { ingredients, slot_days, slot_dishes } from "../db/schema";
+import type { Db, Emit } from "../family";
+import { ingredientsOf } from "./catalog";
+import type { Plate, PlannedMeal } from "./types";
+
+/** A meal as stored: the plan's meal plus its row id, whether the family edited it, and each dish's id and ingredients. */
+export type StoredMeal = PlannedMeal & { id: string; edited: boolean; created_at: string;
+  dishRows: { id: string; name: string; new: boolean; ingredients: { id: string; item: string; amount: number | null; unit: string | null }[] }[] };
+
+/** A meal not cooked at home, as the skip column keeps it. */
+const SKIP_OF: Record<PlannedMeal["status"], string | null> = { cook: null, eat_out: "eaten_out", order_in: "ordered_in", leftovers: "leftovers", skip: "skipped" };
+const STATUS_OF: Record<string, PlannedMeal["status"]> = { eaten_out: "eat_out", ordered_in: "order_in", leftovers: "leftovers", skipped: "skip" };
+
+type Ingredient = { item: string; amount?: number | null; unit?: string | null };
+const json = <T>(s: string | null, d: T): T => { try { return s ? (JSON.parse(s) as T) : d; } catch { return d; } };
+
+export type PlanStore = {
+  list(from: string, to: string): StoredMeal[];
+  /** Save planned meals, each in place of what that date and meal held. `fresh`: the dish names new to the family. */
+  save(meals: PlannedMeal[], by: string, fresh?: ReadonlySet<string>): void;
+  /** The last scores of each meal's plates, kept on the meal (internal, never shown to the family). */
+  saveScores(meals: { date: string; meal: string; plates: { who: string; score: number; ok: boolean; why: string }[] }[]): void;
+  /** The family's own edit of one meal from the Week page: its dishes (with typed ingredients), or not cooked at home. */
+  saveEdit(e: { date: string; meal: string; dishes?: { dish: string; note?: string | null; isNew?: boolean; ingredients?: Ingredient[] }[]; skip?: string | null }, by: string): void;
+};
+
+export function planStore(db: Db, emit: Emit): PlanStore {
+  const read = (rows: (typeof slot_days.$inferSelect)[]): StoredMeal[] => {
+    if (!rows.length) return [];
+    const dishes = db.select().from(slot_dishes).where(inArray(slot_dishes.slot_day_id, rows.map((r) => r.id))).orderBy(asc(slot_dishes.position)).all();
+    const ings = dishes.length ? db.select().from(ingredients).where(inArray(ingredients.slot_dish_id, dishes.map((d) => d.id))).all() : [];
+    return rows.map((r) => {
+      const mine = dishes.filter((d) => d.slot_day_id === r.id);
+      return {
+        id: r.id, date: r.date!, meal: r.slot, status: r.skip ? STATUS_OF[r.skip] ?? "skip" : "cook", edited: r.edited === 1, created_at: r.created_at,
+        dishes: mine.map((d) => d.dish), plates: json<Plate[]>(r.plates, []), cook: r.cook, note: r.note,
+        dishRows: mine.map((d) => ({ id: d.id, name: d.dish, new: d.new === 1,
+          ingredients: ings.filter((i) => i.slot_dish_id === d.id).map((i) => ({ id: i.id, item: i.item, amount: i.amount, unit: i.unit })) })),
+      };
+    });
+  };
+
+  const clear = (dayId: string, by: string) => {
+    const old = db.select({ id: slot_dishes.id }).from(slot_dishes).where(eq(slot_dishes.slot_day_id, dayId)).all().map((d) => d.id);
+    if (old.length) db.delete(ingredients).where(inArray(ingredients.slot_dish_id, old)).run();
+    db.delete(slot_dishes).where(eq(slot_dishes.slot_day_id, dayId)).run();
+    for (const id of old) emit("slot_dishes", id, "delete", by);
+  };
+
+  const upsertDay = (date: string, meal: string, set: Partial<typeof slot_days.$inferInsert>, by: string): string => {
+    const had = db.select().from(slot_days).where(and(eq(slot_days.date, date), eq(slot_days.slot, meal))).get();
+    const row = had
+      ? db.update(slot_days).set({ ...set, updated_at: new Date().toISOString(), updated_by: by }).where(eq(slot_days.id, had.id)).returning().get()
+      : db.insert(slot_days).values({ date, slot: meal, ...set, updated_by: by }).returning().get();
+    emit("slot_days", row.id, had ? "update" : "insert", by);
+    return row.id;
+  };
+
+  const writeDishes = (dayId: string, list: { dish: string; note?: string | null; isNew?: boolean; ingredients?: Ingredient[] }[], by: string) => {
+    clear(dayId, by);
+    list.forEach((d, position) => {
+      const row = db.insert(slot_dishes).values({ slot_day_id: dayId, position, dish: d.dish, note: d.note ?? null, new: d.isNew ? 1 : 0, updated_by: by }).returning().get();
+      emit("slot_dishes", row.id, "insert", by);
+      const items: Ingredient[] = d.ingredients ?? ingredientsOf(d.dish).map((item) => ({ item }));
+      for (const i of items) db.insert(ingredients).values({ slot_dish_id: row.id, item: i.item, amount: i.amount ?? null, unit: i.unit ?? null, updated_by: by }).run();
+    });
+  };
+
+  return {
+    list(from, to) {
+      return read(db.select().from(slot_days).where(and(gte(slot_days.date, from), lte(slot_days.date, to))).orderBy(asc(slot_days.date), sql`rowid`).all());
+    },
+    save(meals, by, fresh = new Set()) {
+      db.transaction(() => {
+        for (const m of meals) {
+          const people = [...new Set(m.plates.map((p) => p.who))];
+          const dayId = upsertDay(m.date, m.meal, { skip: SKIP_OF[m.status], plates: JSON.stringify(m.plates), cook: m.cook ?? null, note: m.note ?? null,
+            people: JSON.stringify(people), status: "planned", edited: 0 }, by);
+          writeDishes(dayId, m.status === "cook" ? m.dishes.map((dish) => ({ dish, isNew: fresh.has(dish) })) : [], by);
+        }
+      });
+    },
+    saveScores(meals) {
+      const at = new Date().toISOString();
+      for (const m of meals) db.update(slot_days).set({ scores: JSON.stringify({ at, plates: m.plates }) }).where(and(eq(slot_days.date, m.date), eq(slot_days.slot, m.meal))).run();
+    },
+    saveEdit(e, by) {
+      db.transaction(() => {
+        const dayId = upsertDay(e.date, e.meal, { edited: 1, ...(e.skip !== undefined ? { skip: e.skip } : {}) }, by);
+        if (e.dishes) writeDishes(dayId, e.dishes, by);
+        else if (e.skip) writeDishes(dayId, [], by);
+      });
+    },
+  };
+}

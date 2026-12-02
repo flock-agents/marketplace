@@ -12,14 +12,9 @@ import {
   browserInteract,
   pressLoop,
   PRESS_KIT_JS,
-  type GroceryServiceConfig,
 } from "../../_shared/_grocery_helpers";
-
-const config: GroceryServiceConfig = {
-  name: "BigBasket",
-  baseUrl: "https://www.bigbasket.com",
-  loginPattern: /bigbasket\.com\/signin|bigbasket\.com\/login/i,
-};
+import { CONFIG as config } from "./_bigbasket";
+import { paceMs } from "../../_shared/_pace";
 
 const productId = getParam("productId");
 
@@ -85,7 +80,7 @@ const readCartScript = `(() => {
         cartItemCount: cartCount,
         cartTotal: cartTotal
       }));
-    }, 1500);
+    }, ${paceMs(1500, "balanced")}); // paced (browser pace), never below "balanced": the cart must update first
   });
 })()`;
 
