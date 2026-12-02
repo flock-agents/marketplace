@@ -56,8 +56,11 @@ const MEAL_RULES = `How a meal is planned:
   rice from one pot); a dish with its own separate preparation is more.
 - Needs and preferences ("less oil", "less spicy", "extra ghee on her chapati") are kept by the dishes you choose and
   are never written as notes, also on a plate that differs: the cook knows them. A note goes on a person's plate only for a one-off
-  instruction for this meal only ("two phulkas, no rice" where the others have rice). No other notes: no reminders, no prep notes
+  instruction for this meal only ("no rice" where the others have rice). No other notes: no reminders, no prep notes
   ("soak the rajma overnight"), no cooking tips, no notes on a meal. Never rule text, reasons or scores.
+- A person's own dish carries its amount in the dish name ("Four boiled eggs", "Two plain parathas"). A plate's note is only for an
+  instruction that no dish on the plate says ("no rice", "less spicy", "half portion"); it never restates or counts a dish that is
+  on that plate.
 - Each meal to plan is listed by its id ("2026-12-02|Breakfast"): return every one of them, each with that exact id.
 - A meal listed with what it is now: change only what the family wants there or what failed, and keep the rest.
 - Findings, when given, are automatic observations from code (repeats across the plan), not rules; they may be wrong or not
@@ -80,7 +83,8 @@ never return them. Return JSON.
 
 ${MEAL_RULES}`;
 
-const PLATE = { type: "object", properties: { who: { type: "string" }, dishes: { type: "array", items: { type: "string" } }, packed: { type: "boolean" }, note: { type: "string" } },
+const PLATE = { type: "object", properties: { who: { type: "string" }, dishes: { type: "array", items: { type: "string" } }, packed: { type: "boolean" }, note: { type: "string",
+  description: "Only an instruction that no dish on this plate says (\"no rice\", \"less spicy\", \"half portion\"). Never restates or counts a dish on this plate: a person's own dish carries its amount in its name (\"Four boiled eggs\")." } },
   required: ["who", "dishes"] };
 export const PLAN_SCHEMA = {
   type: "object",
