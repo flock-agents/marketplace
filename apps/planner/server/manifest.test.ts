@@ -386,6 +386,18 @@ describe("the agent's interface", () => {
     expect(setup.find((q) => q.id === "connectLater")!.help).toContain("Asked once; a no is final.");
   });
 
+  it("the Butler sends every tell message as written, asks tell about the plan in any chat, and never reads the planner's data", () => {
+    const setupSkill = readFileSync(join(import.meta.dir, "..", "skills", "planner-setup", "instructions.md"), "utf8").replace(/\s+/g, " ");
+    const g = guide.replace(/\s+/g, " ");
+    for (const text of [g, setupSkill]) {
+      expect(text).toContain("Whenever `planner_tell` answers with a `message`, send it in that turn, word for word, even when the turn is about something else.");
+    }
+    expect(g).toContain("Any question about the meal plan, in any chat (the Butler DM or the Family group), goes to `planner_tell`, and its `message` is sent as written.");
+    expect(g).toContain("Never read the planner's data with `api`, and never write a plan in your own words.");
+    expect(g).not.toContain("api/_data");
+    expect(setupSkill).not.toMatch(/who else eats/i);
+  });
+
   it("the instructions and the guide name only operations the app has", () => {
     const known = new Set<string>(OPERATION_NAMES);
     // Written like an operation (a verb, then "_"), and not one: the app's tables, and a tool of Zepto's own connection.
