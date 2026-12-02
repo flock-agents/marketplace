@@ -138,6 +138,8 @@ describe("helpers", () => {
       expect(changesAnything(up({ id: "son", about: classes, parent: "kids" }), h)).toBe(true));
     it("an about-only upsert alongside a need change is a change", () =>
       expect(changesAnything({ ...up({ id: "son", about: classes }), needs: { upsert: [{ node: "son", text: "no peanuts", meals: [], hard: true }] } }, h)).toBe(true));
+    it("an existing node upsert with about plus inline needs is a change", () =>
+      expect(changesAnything(up({ id: "son", about: classes, needs: ["no peanuts"] }), h)).toBe(true));
   });
   describe("said-only upserts", () => {
     const h = applyChanges(emptyHousehold(), { tree: { upsert: [{ id: "aarav", kind: "person", name: "Aarav", parent: "household" }] } }, TODAY);

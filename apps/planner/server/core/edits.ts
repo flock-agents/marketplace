@@ -203,6 +203,7 @@ export function applyChanges(h: Household, c: Changes, today: string): Household
  *  plan change. */
 const wordsOrAboutOnly = (n: Partial<TreeNode>, h: Household): boolean => {
   if (!(Array.isArray(n.said) && n.said.length) && !(Array.isArray(n.about) && n.about.length)) return false;
+  if (arr(n.needs).length) return false;
   const had = h.tree.find((x) => x.id === n.id);
   if (!had) return false;
   const now = node(n, had, had.id, "");
