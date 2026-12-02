@@ -2,6 +2,15 @@
 import { describe, expect, it } from "bun:test";
 import { NEED_RULES, READ_SCHEMA, READ_SYSTEM, VERIFY_SYSTEM } from "./read";
 
+describe("a person's id is their relation", () => {
+  it("is the relation to the speaker when said or clear, else the name, and never renamed", () => {
+    expect(READ_SYSTEM).toContain("A person node's id is their relation to whoever is speaking");
+    expect(READ_SYSTEM).toContain('"my husband Rohan": id "husband"');
+    expect(READ_SYSTEM).toContain("An id saved is never renamed.");
+    expect(READ_SYSTEM).toContain("the node's name becomes that name; its id stays.");
+  });
+});
+
 describe("plan_ok wording", () => {
   it("accepts the plan for now, with a question, and asks nothing of the family's words", () => {
     expect(READ_SYSTEM).toContain("looks good to go");

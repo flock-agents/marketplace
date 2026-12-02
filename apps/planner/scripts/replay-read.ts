@@ -76,6 +76,7 @@ const dinnerNeeds = (h: Household, day: RegExp) => Math.max(0, ...h.tree.map((n)
   (!x.meals.length || x.meals.some((m) => /dinner/i.test(m))) && (day.test(x.days ?? "") || day.test(x.text))).length));
 export const CHECKS: Record<string, Check[]> = {
   shiva: [
+    ['Ankita (the wife) is saved with the id "wife"', (h) => nodeOf(h, /ankita/)?.id === "wife"],
     ["people: Shiva, Ankita, Agastya, Appa", (h) => ["shiva", "ankita", "agastya", "appa"].every((n) => nodeOf(h, new RegExp(n)))],
     ["vegetarian, no eggs (household)", (h) => /veg/.test(needsText(nodeOf(h, /household/))) && /egg/.test(needsText(nodeOf(h, /household/)))],
     ["no mushrooms (household)", (h) => /mushroom/.test(needsText(nodeOf(h, /household/)))],
@@ -84,7 +85,7 @@ export const CHECKS: Record<string, Check[]> = {
     ["Appa: two phulkas, no rice at night", (h) => /phulka/.test(needsText(nodeOf(h, /appa/))) && /rice/.test(needsText(nodeOf(h, /appa/)))],
     ["Agastya is 6", (h) => /6/.test(text(nodeOf(h, /agastya/)?.about)) || /6/.test(needsText(nodeOf(h, /agastya/)))],
     ["Agastya nut-free, less spicy tiffin", (h) => /nut/.test(needsText(nodeOf(h, /agastya/))) && /spic/.test(needsText(nodeOf(h, /agastya/)))],
-    ["Agastya's tiffin Mon-Fri (packed lunch)", (h) => h.routine.where.some((w) => /agastya/.test(w.who) && /lunch/i.test(w.meal) && w.where === "packed" && !w.weekdays?.includes("Sat"))],
+    ["Agastya's tiffin Mon-Fri (packed lunch)", (h) => h.routine.where.some((w) => /agastya/.test(`${w.who} ${h.tree.find((n) => n.id === w.who)?.name ?? ""}`.toLowerCase()) && /lunch/i.test(w.meal) && w.where === "packed" && !w.weekdays?.includes("Sat"))],
     ["Shiva and Ankita lunch boxes", (h) => where(h, /shiva/, /lunch/, "packed") && where(h, /ankita/, /lunch/, "packed")],
     ["Appa lunch at home", (h) => where(h, /appa/, /lunch/, "home")],
     ["Lakshmi 7:30 for breakfast and lunch", (h) => visit(h, /07:30|7:30/, /breakfast.*lunch|lunch.*breakfast/)],
@@ -117,6 +118,7 @@ export const CHECKS: Record<string, Check[]> = {
     ["no eggs for everyone while parents stay", (h) => !!nodeOf(h, /parent/)?.needs.some((x) => x.everyone && /egg/.test(x.text.toLowerCase()))],
   ],
   museglow: [
+    ['Ankita (the wife) is saved with the id "wife"', (h) => nodeOf(h, /ankita/)?.id === "wife"],
     ["the three approvals read as plan_ok", (_h, s) => [/This looks good/, /Looks good to go/, /The meal plan is good/].every((re) => stepOf(s, re).read.plan_ok === true)],
     ['"till next Saturday" gives plan_range 2026-12-03 to 2026-12-12', (_h, s) => { const r = stepOf(s, /next Saturday instead/).read.plan_range; return r?.from === "2026-12-03" && r?.to === "2026-12-12"; }],
     ["school, class and WhatsApp lines change nothing", (_h, s) => [stepOf(s, /setup the school reminders/), stepOf(s, /\] School app$/), stepOf(s, /myclassboard/), stepOf(s, /\] Sure$/),

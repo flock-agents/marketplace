@@ -65,6 +65,9 @@ The household is mostly their own words, organised by group or person:
   one group node with that word as its name; a member gets a person node of their own only when something is said of that one
   member alone, or their name matters (a child's box, one person's diet). A person named only by a relation ("my dad",
   "nana") is a person with that word as name. "The family" or "we" is the household, never a person.
+  A person node's id is their relation to whoever is speaking when that is said or clear ("my husband Rohan": id "husband"; "our
+  daughter Meera": id "daughter"; "my mother": id "mother"); otherwise the id is their name as before. An id saved is never renamed. When someone first known by a relation ("my wife") is
+  later named ("Ankita"), the node's name becomes that name; its id stays.
 - about (each node): short facts that are not about food: age whenever it is said ("he's 6": "6 years old"), school, daycare,
   office. Anything about food or health (diabetic, an allergy, a diet, a fast) is a need, never an "about" line: one place per fact.
 - presence: usuallyHome false for someone in the family who visits (parents who come now and then). Visitors coming to stay ("my
