@@ -15,7 +15,7 @@ export type DishRating = { dish: string; date: string | null; rating: "good" | "
 /** An open setup question answered only in part: the missing piece, asked in a way that recalls what they said. */
 export type PartAnswer = { id: string; ask: string };
 export type ReadResult = { changes: Changes; touches: Touch[]; answered: string[]; partly: PartAnswer[]; skipped: string[]; question: string | null;
-  planQuestion: string | null; planOk: boolean; saved: string[]; ratings: DishRating[]; newDishesPerWeek: number | null };
+  planQuestion: string | null; planOk: boolean; planRange: { from: string; to: string } | null; saved: string[]; ratings: DishRating[]; newDishesPerWeek: number | null };
 export type OpenSetupQuestion = { id: string; ask: string };
 
 /** How a need is saved with common sense: shared by the read and its check. */
@@ -139,9 +139,14 @@ stay or fast: list each planned meal it affects. A meal only asked about is no t
 "plan_question": when the new lines ask about the planned meals (where a meal or a day went, what is on a day, to see the plan),
 their question in a few plain words. It is answered from the plan they are sent, so it never goes in "question": check the
 planned meals listed below and never ask back what they show.
-"plan_ok": true only when the new lines accept the planned meals as they are, with nothing left to change ("ok looks good",
-"perfect", "thanks, all fine"). Any swap, wish, rule, fact or question about the plan in the same lines makes it false.
-
+"plan_ok": true when the new lines accept the planned meals as they are, also when they come with a question or ask that is not
+about the meals ("looks good to go", "this looks good, what next?", "the meal plan is good, can I share this with my wife?").
+Also true for "go with this for now", "we'll decide on Saturday", "let's see how the week goes": they accept the plan for now,
+and nothing else is saved from those words (no need, no rule). False whenever the same lines change, swap or ask about a
+planned meal.
+"plan_range": { from, to } when the new lines ask to plan further ("the whole week", "till next Saturday", "next week too"):
+the first and last day they want planned, as ISO dates worked out from the calendar, like every other date. Otherwise null.
+Asking for more days is not approval: set plan_ok only when they also accept the plan.
 Setup: "answered" lists the ids of the open setup questions whose facts are now known, from the new lines or already saved in the
 household ("the kids eat what we eat" answers the children's questions; a cook's visits and meals said earlier answer the cook's
 question). "partly" lists an open setup question the facts answer only in part: { id, ask }, where ask is only the missing piece,
@@ -192,6 +197,7 @@ export const READ_SCHEMA = {
     question: NS,
     plan_question: NS,
     plan_ok: { type: "boolean" },
+    plan_range: { type: ["object", "null"], properties: { from: { type: "string" }, to: { type: "string" } }, required: ["from", "to"] },
     saved: { type: "array", items: { type: "string" } },
     skipped: STRS,
     ratings: { type: "array", items: { type: "object", properties: { dish: S, date: NS, rating: { type: ["string", "null"], enum: ["good", "okay", "didnt_work", null] }, note: NS, again: { type: ["boolean", "null"] } }, required: ["dish"] } },
@@ -201,7 +207,7 @@ export const READ_SCHEMA = {
 };
 
 type RawRead = { tree?: Changes["tree"]; routine?: Changes["routine"]; needs?: Changes["needs"]; weights?: Changes["weights"]; bars?: Changes["bars"];
-  touches?: Touch[]; answered?: string[]; partly?: Partial<PartAnswer>[]; skipped?: string[]; question?: string; plan_question?: string; plan_ok?: boolean; saved?: string[]; ratings?: Partial<DishRating>[]; new_dishes_per_week?: number | null };
+  touches?: Touch[]; answered?: string[]; partly?: Partial<PartAnswer>[]; skipped?: string[]; question?: string; plan_question?: string; plan_ok?: boolean; plan_range?: { from?: string; to?: string } | null; saved?: string[]; ratings?: Partial<DishRating>[]; new_dishes_per_week?: number | null };
 
 export type ReadInput = { household: Household; today: string; lines: ChatLine[]; recent: ChatLine[]; planned: PlannedMeal[]; open: OpenSetupQuestion[] };
 
@@ -235,6 +241,7 @@ export async function readStep(ask: Ask, i: ReadInput): Promise<Asked<ReadResult
     question: str(j.question) || null,
     planQuestion: str(j.plan_question) || null,
     planOk: j.plan_ok === true,
+    planRange: str(j.plan_range?.from) && str(j.plan_range?.to) ? { from: str(j.plan_range?.from), to: str(j.plan_range?.to) } : null,
     saved: (Array.isArray(j.saved) ? j.saved : []).map(str).filter(Boolean),
     ratings: (Array.isArray(j.ratings) ? j.ratings : []).filter((x) => str(x?.dish)).map((x) => ({ dish: str(x.dish), date: str(x.date) || null,
       rating: (["good", "okay", "didnt_work"] as const).find((v) => v === x.rating) ?? null, note: str(x.note) || null, again: typeof x.again === "boolean" ? x.again : null })),
