@@ -46,7 +46,7 @@ describe("plates per person", () => {
     const k = await home(model);
     await k.op("plan", { from: "2026-12-03", days: 1 });
     // The plan and the scorer see who eats lunch: the adults only.
-    expect(model.calls[0].user).toContain("- 2026-12-03|Lunch\n  eating: Yogesh, Kritika; not at this meal: Evani");
+    expect(model.calls[0].user).toContain("- 2026-12-03|Lunch\n  eating: yogesh (Yogesh), kritika (Kritika); not at this meal: Evani");
     const score = model.calls[1].user;
     expect(score).toContain("2026-12-03 Lunch:\n  - yogesh (Yogesh): Missi roti, Bhindi sabzi | needs: vegetarian, eggs are fine; low oil, high protein\n  - kritika (Kritika): Missi roti, Bhindi sabzi | needs: vegetarian, eggs are fine; low oil, high protein\n2026-12-03 Dinner:");
     expect(score).not.toMatch(/2026-12-03 Lunch:\n(  - .*\n)*  - evani/);

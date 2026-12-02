@@ -11,6 +11,14 @@ describe("a person's id is their relation", () => {
   });
 });
 
+describe("the person speaking is a person", () => {
+  it("their own meals put them in the tree (id self until named), never on the household", () => {
+    expect(READ_SYSTEM).toContain('Whoever is speaking ("I", "me", "my lunch") is a person of their own as soon as they say something of their own meals');
+    expect(READ_SYSTEM).toContain('else id "self" and name "Me"; their where and needs go on');
+    expect(READ_SYSTEM).toContain("When they later give their name, the node's name becomes it; its id stays.");
+  });
+});
+
 describe("plan_ok wording", () => {
   it("accepts the plan for now, with a question, and asks nothing of the family's words", () => {
     expect(READ_SYSTEM).toContain("looks good to go");

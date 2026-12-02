@@ -65,6 +65,10 @@ The household is mostly their own words, organised by group or person:
   one group node with that word as its name; a member gets a person node of their own only when something is said of that one
   member alone, or their name matters (a child's box, one person's diet). A person named only by a relation ("my dad",
   "nana") is a person with that word as name. "The family" or "we" is the household, never a person.
+  Whoever is speaking ("I", "me", "my lunch") is a person of their own as soon as they say something of their own meals ("I pack
+  the lunch we make at home", "I skip breakfast"), never the household: the saved node that is them (by the line's name), else a
+  new person node: id and name their name when the line gives one, else id "self" and name "Me"; their where and needs go on
+  that node. When they later give their name, the node's name becomes it; its id stays.
   A person node's id is their relation to whoever is speaking when that is said or clear ("my husband Rohan": id "husband"; "our
   daughter Meera": id "daughter"; "my mother": id "mother"); otherwise the id is their name as before. An id saved is never renamed. When someone first known by a relation ("my wife") is
   later named ("Kavya"), the node's name becomes that name; its id stays.

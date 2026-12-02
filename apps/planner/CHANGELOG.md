@@ -1,5 +1,13 @@
 # Changelog
 
+## 5.0.0-beta.8
+
+- A meal made especially for someone always says who it's for: no more "Paratha rolls for ," with a blank name, and a
+  child's box or your own lunch is no longer lost when a plan is fixed up.
+- When you tell me about your own meals ("I pack the lunch we make at home"), you're added to the family right away, so your
+  lunch is planned before you've even told me your name.
+- When I fix a few meals, I keep in mind how your week runs, like the cook's day off.
+
 ## 5.0.0-beta.7
 
 - Once you've given feedback on the first plan and moved on, I can offer to share it with your partner, even if you never
