@@ -44,7 +44,9 @@ four things and return JSON. Judge only from the household and the plan given (t
    that may change.
 3. variety: the whole plan with the recent meals. What the family said must come back comes as often as they said: never a fault,
    and a required repeat that comes less often than said is a problem. Their everyday staple (the roti or rice they eat at every
-   meal) is no repeat. Everything else varies: no dish or main vegetable again too soon (a sabzi or a dal twice in three days is
+   meal) is no repeat. Dishes named in a meal's usual words (the family's own words for what that meal is, such as
+   a bread or rice) repeat on that meal by design: that is never a variety failure, however many days in a row, and only the
+   other dishes are judged for repeats. Everything else varies: no dish or main vegetable again too soon (a sabzi or a dal twice in three days is
    too soon), never at two meals of one day, never on back-to-back days, no main food twice in a day, no dish they swapped out
    coming back. A dish the family keeps for a set day ("Friday is khichdi night") comes on that day, not on others. Go
    through every repeat in the findings and judge each one. score 0 to 10, ok, why naming each repeat that is a
