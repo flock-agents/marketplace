@@ -40,22 +40,51 @@ Every package is a beta until it is released to production:
 
 Older stage tags used `-rcN`; new stage builds use `-beta.N`.
 
-## Publishing an Update
+## Branches: `stage` and `v2`
+
+| Branch | Who reads it | Versions in its catalog |
+|---|---|---|
+| `stage` | Staging builds and test Flocks (`FLOCK_MARKETPLACE_BRANCH=stage`) | Betas while testing; plain versions once prepared for a release |
+| `v2` | Every production Flock (the default) | Plain release versions only |
+
+Work goes into `stage` by pull request, never straight into `v2`. Tags go on the `stage` merge commit that
+carries the version. Use merge commits for every merge between the two branches, so every tag stays in
+both histories.
+
+A production release of these packages goes with a Flock production release. Its full checklist is
+`docs/guides/RELEASES.md` in the Flock repo; the marketplace part, in order:
+
+1. **Prepare on `stage`**: one PR sets every item to its plain version (manifests, `latestVersion`,
+   `latestTag`, `updatedAt`, top-level `updatedAt`) and an honest `minFlockVersion`. Merge it, then tag the
+   merge commit `<name>-vx.y.z` for each item that changed and push the tags.
+2. **Promote**: a PR from `stage` to `v2`, merged with a merge commit, with the owner's yes. This comes
+   before the production Flock build: the build checks its bundled skills against `v2`, byte for byte.
+3. **Back-merge**: after the Flock release is published, a PR from `v2` to `stage` (merge commit).
+
+Checks:
 
 ```bash
-# 1. Make your changes
-# 2. Update version in flock.skill.json / flock.app.json
-# 3. Update catalog.json: latestVersion, latestTag, updatedAt
-# 4. Commit
-git add .
-git commit -m "my-skill v1.1.0: add search function"
-
-# 5. Tag
-git tag my-skill-v1.1.0
-
-# 6. Push
-git push origin main --tags
+curl -s https://raw.githubusercontent.com/flock-agents/marketplace/v2/catalog.json | jq -r '.items[] | select(.latestVersion | test("-")) | .slug'
+curl -s https://raw.githubusercontent.com/flock-agents/marketplace/v2/catalog.json | jq -r '.items[].latestTag' | while read -r t; do git ls-remote --exit-code --tags https://github.com/flock-agents/marketplace "refs/tags/$t" >/dev/null || echo "missing $t"; done
 ```
+
+Both print nothing. A tag that was pushed never moves: fix a mistake with the next version.
+
+## Publishing an Update
+
+1. Make your changes on a branch off `stage`.
+2. Update the version in `flock.skill.json` / `flock.app.json` (a `-beta.N` while testing).
+3. Update `catalog.json`: `latestVersion`, `latestTag`, `updatedAt` and the top-level `updatedAt`.
+4. Open a PR into `stage` and merge it.
+5. Tag the merge commit and push the tag:
+
+```bash
+git fetch origin stage
+git tag my-skill-v1.1.0-beta.1 origin/stage
+git push origin my-skill-v1.1.0-beta.1
+```
+
+The item reaches production Flocks only when `stage` is promoted to `v2` with a plain version (above).
 
 ## Checksum-Based Modification Detection
 
