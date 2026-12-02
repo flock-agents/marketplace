@@ -97,8 +97,15 @@ export function cycle(d: CycleDeps) {
     trace.push("reply");
     const tree = stored.household.tree;
     const earlier = stored.setup.chat.filter((l) => l.who !== ASSISTANT).map((l) => `${l.who}: ${l.text}`).slice(-EARLIER_KEPT);
-    const r = await replyStep(d.ask, { ...talk, changed: daysText(changed, tree), plan: daysText(shown, tree), unresolved, earlier, needs: needsText(stored.household) });
-    return r.ok ? r.json : { message: "", question: talk.readQuestion };
+    const questionsAsked = d.households.load().setup.questions.map((q) => q.text);
+    const r = await replyStep(d.ask, { ...talk, changed: daysText(changed, tree), plan: daysText(shown, tree), unresolved, earlier, needs: needsText(stored.household), questionsAsked });
+    if (!r.ok) return { message: "", question: talk.readQuestion };
+    // Storage only: the reply's own question is kept like the read's, so the next reply sees it and never asks it again.
+    if (r.json.question && !questionsAsked.includes(r.json.question)) {
+      const now = d.households.load();
+      d.households.save({ ...now, setup: { ...now.setup, questions: [...now.setup.questions, { text: r.json.question, at: new Date().toISOString() }] } }, "app");
+    }
+    return r.json;
   }
 
   /** Loop, save what changed, and write the reply's words: always for a new plan; for a message only when a meal changed,
@@ -281,7 +288,9 @@ export function cycle(d: CycleDeps) {
     // The message is built only from what was saved: with no meal saved there is no plan to claim.
     const shown = done.ok ? done.shown : [];
     if (!done.ok || !shown.length) return { ok: false, code: done.ok ? "empty_plan" : done.code, say: PLAN_LATER, trace };
-    if (!stored.setup.firstPlan) d.households.save({ ...stored, setup: { ...stored.setup, firstPlan: { from, to } } }, "app");
+    // Loaded again: the reply may have stored its question since `stored` was read.
+    const now = d.households.load();
+    if (!now.setup.firstPlan) d.households.save({ ...now, setup: { ...now.setup, firstPlan: { from, to } } }, "app");
     const message = messageText({ title: rangeTitle(from, to), meals: shown, tree: stored.household.tree, words: done.words.message, question: done.words.question, link: d.link(mondayOf(from)) });
     return { ok: true, from, to, message, trace, words: done.words, planned: done.changed };
   }
