@@ -31,7 +31,7 @@ export function connectRules(): string {
   return [
     "Offer once, in one short question, to connect them so you can read past orders and fill the cart. Never offer it again. They may ignore the offer: then go on.",
     "Pass their answer (a yes, a no, or not now) to planner_tell first.",
-    "On a yes, connect it at once, here in this chat with the person you are talking to, in this same turn, without asking again. Once one is connected, read its past orders with that app's connector and give them to planner_import_order_history.",
+    "On a yes, connect it at once, here in this chat with the person you are talking to, in this same turn, without asking again. Once one is connected, never read or import its orders here: Flock reads them in a background step. Say one line (\"<App> is connected; I'm reading your past orders in the background\") and go on.",
     "Never ask who orders the groceries.",
   ].join("\n");
 }
