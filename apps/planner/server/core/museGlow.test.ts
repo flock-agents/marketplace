@@ -143,6 +143,16 @@ describe("approval, more days, one message", () => {
     expect(r.message).toContain("Aloo methi");
   });
 
+  it("plan_ok with a question about the plan: the answer stays in the one message", async () => {
+    const rest = week(["2026-12-07", "2026-12-08", "2026-12-09", "2026-12-10"]);
+    const model = fakeModel({ read: [{ touches: [], answered: [], saved: [], plan_ok: true, plan_question: "why so much rice" }], plan: [{ meals: rest }], score: [pass(rest)],
+      reply: [{ message: "ANSWER-ABOUT-RICE", question: "" }, { message: "Rest of the week is in.", question: "" }] });
+    const k = await settled(model, ["2026-12-04", "2026-12-05", "2026-12-06"]);
+    const r = await k.op("tell", { lines: [{ text: "looks good, but why so much rice?", who: "Shiva" }] });
+    expect(r.message).toContain("ANSWER-ABOUT-RICE");
+    expect(r.message).toContain("Rest of the week is in.");
+  });
+
   it("a range over an eating-out row keeps it", async () => {
     const house = { ...HOUSE, routine: { ...HOUSE.routine, meals: [{ name: "Dinner", usual: "roti sabzi", off: [{ weekdays: ["Sun"], how: "eat_out" }] }] } };
     const fill = week(["2026-12-07"]);
@@ -150,6 +160,7 @@ describe("approval, more days, one message", () => {
     const k = await settled(model, []);
     const st = k.planner.week.households.load();
     k.planner.week.households.save({ ...st, household: house as never }, "test");
+    k.planner.week.plans.save([{ date: "2026-12-06", meal: "Dinner", status: "eat_out", dishes: [], plates: [] }], "app");
     await k.op("tell", { lines: [{ text: "plan Sunday and Monday", who: "Shiva" }] });
     const sun = k.planner.week.plans.list("2026-12-06", "2026-12-06");
     expect(sun.map((m) => m.status)).toEqual(["eat_out"]);

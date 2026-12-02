@@ -184,6 +184,8 @@ export function cycle(d: CycleDeps) {
     let steps = 0;
     let changedAny = false;
     let rangeRan = false;
+    /** What step 1 answered to a question about the plan: kept in the joined message, as later steps' words are made without it. */
+    let answer = "";
     /** What a later step planned joins the turn's changed meals; its message stands until the turn's one message is made. */
     const absorb = (o: typeof base, p: { message: string; words: Words; planned: PlannedMeal[] }) => ({ ...o, message: p.message, question: o.question ?? p.words.question,
       changed: [...o.changed, ...p.planned.map(mealLine)], meals: [...o.meals, ...p.planned.map((m) => ({ date: m.date, slot: m.meal }))] });
@@ -195,6 +197,7 @@ export function cycle(d: CycleDeps) {
         const words = await replyWords(next, talk, [], shown, [], trace);
         out = { ...base, question: words.question, message: text("", shown, words) };
         lastWords = words;
+        answer = words.message;
       } else {
         const locked = lockedOf(ahead, today);
         const inRange = (t: Touch) => ahead.some((m) => mealKey(m) === mealKey(t)) && !locked.has(mealKey(t));
@@ -207,6 +210,7 @@ export function cycle(d: CycleDeps) {
         changedAny = done.changed.length > 0;
         out = { ...base, question: done.words.question, changed: done.changed.map(mealLine), meals: done.changed.map((m) => ({ date: m.date, slot: m.meal })), message };
         lastWords = done.words;
+        if (r.planQuestion) answer = done.words.message;
       }
       steps++;
     }
@@ -230,7 +234,7 @@ export function cycle(d: CycleDeps) {
     // earlier step asked stays when the last has none).
     if ((steps > 1 || rangeRan) && lastWords) {
       const question = lastWords.question ?? out.question;
-      out = { ...out, question, message: text(changedAny ? "Updated the plan:" : "", planAhead(next, today), { ...lastWords, question }) };
+      out = { ...out, question, message: text(changedAny ? "Updated the plan:" : "", planAhead(next, today), { message: [answer, lastWords.message].filter((w, n, all) => w && all.indexOf(w) === n).join("\n\n"), question }) };
     }
     return out;
   }
