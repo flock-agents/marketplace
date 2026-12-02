@@ -38,4 +38,53 @@ describe("ask once", () => {
     expect(REPLY_SYSTEM).toMatch(/never ask again/i);
     expect(REPLY_SYSTEM).toMatch(/accepted for now/i);
   });
+
+  async function settled(model: ReturnType<typeof fakeModel>) {
+    const k = await boot({ model, now: NOW });
+    const stored = k.planner.week.households.load();
+    k.planner.week.households.save({ ...stored, household: HOUSE as never, setup: { ...stored.setup, firstPlan: { from: DATES[0], to: DATES[2] } } }, "test");
+    k.planner.week.plans.save(DATES.map(dinner), "app");
+    return k;
+  }
+
+  it("a multi-step turn stores only the question that is sent", async () => {
+    const rest = ["2026-12-07", "2026-12-08"].map(dinner);
+    const model = fakeModel({ read: [{ ...touch("something lighter"), plan_ok: true }], plan: [{ meals: [light("Moong dal khichdi")] }, { meals: rest }],
+      score: [allPass(DATES.map(dinner)), allPass(rest)], reply: [{ message: "Lighter.", question: "First question?" }, { message: "Rest planned.", question: "Second question?" }] });
+    const k = await settled(model);
+    const r = await k.op("tell", { lines: [{ text: "good, make Saturday lighter", who: "Shiva" }] });
+    const texts = k.planner.week.households.load().setup.questions.map((q) => q.text);
+    expect(model.calls.filter((c) => c.purpose === "reply").length).toBeGreaterThan(1);
+    expect(r.message).toContain("Second question?");
+    expect(texts).toContain("Second question?");
+    expect(texts).not.toContain("First question?");
+  });
+
+  it("questions are capped at 20 and the answer line shows", async () => {
+    const model = fakeModel({ read: [touch("lighter"), touch("lighter still")], plan: [{ meals: [light("Moong dal khichdi")] }, { meals: [light("Vegetable soup")] }],
+      score: [allPass(DATES.map(dinner))], reply: [{ message: "Done.", question: "" }] });
+    const k = await settled(model);
+    const st = k.planner.week.households.load();
+    const old = Array.from({ length: 25 }, (_, n) => ({ text: `Old question ${n}?`, at: "2026-11-01T00:00:00.000Z" }));
+    k.planner.week.households.save({ ...st, setup: { ...st.setup, questions: old } }, "test");
+    await k.op("tell", { lines: [{ text: "make Saturday lighter", who: "Shiva" }] });
+    await k.op("tell", { lines: [{ text: "even lighter please", who: "Shiva" }] });
+    const user = model.calls.filter((c) => c.purpose === "reply")[1]!.user;
+    const block = user.split("Questions already asked:")[1]!.split("Their saved needs:")[0]!;
+    expect(block).not.toContain("Old question 0?");
+    expect(block).toContain("Old question 24?");
+    expect((block.match(/Old question/g) ?? []).length).toBeLessThanOrEqual(20);
+    expect(block).toContain("the family then said");
+    expect(k.planner.week.households.load().setup.questions.length).toBeLessThanOrEqual(20);
+  });
+
+  it("this turn's read question is not listed as already asked", async () => {
+    const model = fakeModel({ read: [{ ...touch("lighter"), question: "Read asks this?" }], plan: [{ meals: [light("Moong dal khichdi")] }],
+      score: [allPass(DATES.map(dinner))], reply: [{ message: "Done.", question: "" }] });
+    const k = await settled(model);
+    await k.op("tell", { lines: [{ text: "make Saturday lighter", who: "Shiva" }] });
+    const user = model.calls.find((c) => c.purpose === "reply")!.user;
+    expect(user.split("Questions already asked:")[1]!.split("Their saved needs:")[0]).not.toContain("Read asks this?");
+    expect(user).toContain("Read asks this?");
+  });
 });
