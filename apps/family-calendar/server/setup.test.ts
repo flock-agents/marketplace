@@ -467,3 +467,20 @@ describe("the routine's writes, as the brief asks for them", () => {
     expect(k.rows("events").filter((e) => e.title === "Parent-teacher meeting").map((e) => [e.date, e.status])).toEqual([["2026-12-06", "cancelled"]]);
   });
 });
+
+describe("usable and share_with in the status", () => {
+  it("usable only once an event is saved; the calendar names no one to share with", async () => {
+    const k = await boot();
+    const empty = await k.op("status", {});
+    expect(empty.usable).toBe(false);
+    expect(empty.share_with).toEqual([]);
+    await k.op("add_events", { events: [{ title: "Swimming", who: "Agastya", weekdays: ["Tue"], start_time: "17:00", reminder: 60 }] });
+    const after = await k.op("status", {});
+    expect(after.usable).toBe(true);
+    expect(after.share_with).toEqual([]);
+  });
+
+  it("declares why to share it", () => {
+    expect(manifest.family).toEqual({ shareReason: "so you both get reminders from the family calendar" });
+  });
+});

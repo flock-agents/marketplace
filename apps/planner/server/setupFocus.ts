@@ -3,7 +3,7 @@
 // reads inside it. Built from the planner's own checklist (setupStatus.ts); pure, no model.
 import type { Gap, OpenAsk, PendingPlan, SetupStatus, Step } from "./core/setup";
 
-export type SetupFocus = { done: boolean; focus: string; act_now?: true };
+export type SetupFocus = { done: boolean; focus: string; act_now?: true; usable?: boolean; share_with?: { name: string; relation: string }[] };
 
 /** The most saved lines the focus names as known. */
 export const KNOWN_MAX = 8;
@@ -105,5 +105,5 @@ function stepPart(step: Step | undefined, s: SetupStatus): string {
 export function setupFocus(s: SetupStatus): SetupFocus {
   const done = s.stage === "done";
   const focus = ["Meal Planner setup.", OPS_ROUTE, knownPart(s.known), stepPart(s.step, s)].join("\n\n");
-  return { done, focus, ...(s.step?.do === "first_plan" ? { act_now: true as const } : {}) };
+  return { done, focus, ...(s.step?.do === "first_plan" ? { act_now: true as const } : {}), usable: s.usable, ...(s.shareWith ? { share_with: s.shareWith } : {}) };
 }

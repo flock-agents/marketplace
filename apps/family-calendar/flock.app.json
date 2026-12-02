@@ -1,6 +1,7 @@
 {
   "name": "Family Calendar",
   "usage": "app",
+  "family": { "shareReason": "so you both get reminders from the family calendar" },
   "icon": "icon.svg",
   "description": "Family events, schedules, and reminders at a glance",
   "version": "3.5.1",

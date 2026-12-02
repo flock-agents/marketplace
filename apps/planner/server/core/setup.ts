@@ -5,7 +5,7 @@
 import { addDays, todayStr } from "../dates";
 import { andList } from "../messages";
 import { AFTER_PLAN, IN_SPECIAL, QUESTIONS, ROUNDS, SPECIAL_ID, type Question } from "../setupQuestions";
-import type { Stored } from "./householdStore";
+import { ASSISTANT, type Stored } from "./householdStore";
 import type { OpenSetupQuestion } from "./read";
 
 export const FIRST_PLAN_DAYS = 3;
@@ -37,7 +37,9 @@ export type Step =
   | { do: "done" }
   | { do: "wait" };
 export type Stage = "asking" | "first_task" | "feedback" | "done";
-export type SetupStatus = { stage: Stage; known: string[]; gaps: Gap[]; step: Step; next?: string; handOut: string[] };
+export type ShareWith = { name: string; relation: string };
+/** `usable`: the first plan is accepted. `shareWith`: from then on, the adults the owner would plan with (spouse first). */
+export type SetupStatus = { stage: Stage; known: string[]; gaps: Gap[]; step: Step; next?: string; handOut: string[]; usable: boolean; shareWith?: ShareWith[] };
 
 /** The household facts Flock holds, as far as the questions' conditions read them. */
 export type HouseholdFacts = { people: { name: string; child: boolean }[]; cookName: string | null; hasCook: boolean };
@@ -135,7 +137,29 @@ export function openSetupQuestions(s: Stored): OpenSetupQuestion[] {
   return QUESTIONS.filter((q) => !closed.has(q.id) && !AFTER_PLAN.has(q.id)).map((q) => ({ id: q.id, ask: q.ask }));
 }
 
+const SPOUSE_IDS = ["wife", "husband", "spouse", "partner"];
+const CHILD_WORD = /\b(son|daughter|kid|kids|child|children)\b/i;
+
+/** The people the owner would plan with, read from the tree as stored (plumbing on stored fields, no meaning): person nodes,
+ *  spouse first, leaving out children, the person talking, the cooks and anyone not usually home. */
+export function shareWith(stored: Stored): ShareWith[] {
+  const { household, setup } = stored;
+  const low = (v: string) => v.trim().toLowerCase();
+  const speaker = [...setup.chat].reverse().find((l) => l.who && l.who !== ASSISTANT)?.who;
+  const out = new Set([speaker, ...household.routine.cooks.map((c) => c.cook)].filter((x): x is string => !!x).map(low));
+  const people = household.tree.filter((n) => n.kind === "person" && n.presence?.usuallyHome !== false
+    && !CHILD_WORD.test(n.id.replace(/[_-]/g, " ")) && !out.has(low(n.name)) && !out.has(low(n.id)));
+  const rank = (n: { id: string }) => { const k = SPOUSE_IDS.indexOf(low(n.id)); return k < 0 ? SPOUSE_IDS.length : 0; };
+  return [...people].sort((a, b) => rank(a) - rank(b)).map((n) => ({ name: n.name, relation: n.id }));
+}
+
 export function setupStatus(i: StatusInput): SetupStatus {
+  const s = statusOf(i);
+  const usable = !!i.stored.setup.settledAt;
+  return { ...s, usable, ...(usable ? { shareWith: shareWith(i.stored) } : {}) };
+}
+
+function statusOf(i: StatusInput): SetupStatus {
   const { setup } = i.stored;
   const today = todayStr(i.now);
   const shut = new Set([...setup.answered, ...setup.skipped]);
@@ -143,7 +167,7 @@ export function setupStatus(i: StatusInput): SetupStatus {
   const closed = (id: string) => shut.has(id);
   const known = knownOf(i.stored);
   const asked = QUESTIONS.filter((q) => holds(q.when, i, closed));
-  const base = { known, handOut: [] as string[] };
+  const base = { known, handOut: [] as string[], usable: false };
 
   const open = ROUNDS.map((r) => asked.filter((q) => r.ids.includes(q.id) && !closed(q.id))).find((qs) => qs.length);
   const planned = new Set(i.planned);
