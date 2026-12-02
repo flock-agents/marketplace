@@ -81,17 +81,19 @@ function applyTree(tree: TreeNode[], c: Changes["tree"], today: string): TreeNod
 const same = (a: unknown, b: unknown) => str(a).toLowerCase() === str(b).toLowerCase();
 
 /** One list's changes applied: an item named by its id, else one with the same key, is changed (the fields given over the old);
- *  any other is added with a fresh id; the ids in remove are taken away. */
+ *  any other is added with a fresh id; the ids in remove are taken away. `open`: a saved item still waiting for its key's fields
+ *  (a cook's visit with no meals yet), which the change fills. */
 function applyList<T extends { id?: string }>(list: T[], c: ListChanges<T> | undefined, key: (x: Partial<T>) => string, label: (x: Partial<T>) => string,
-  kept: (keyof T)[] = [], merge: (had: T, u: Partial<T>) => T = (had, u) => ({ ...had, ...u })): T[] {
+  kept: (keyof T)[] = [], merge: (had: T, u: Partial<T>) => T = (had, u) => ({ ...had, ...u }),
+  open: (had: T, u: Partial<T>, byId: boolean) => boolean = () => false): T[] {
   if (!c) return list;
   const gone = new Set(strs(c.remove));
   let out = list.filter((x) => !gone.has(x.id ?? "") && !gone.has(key(x)));
   for (const u of arr<Partial<T>>(c.upsert)) {
     // An id names a saved item only when the fields that make it what it is agree: the same id on a different person, meal or
     // place is a new item, never an overwrite of the old one.
-    const byId = u.id ? out.find((x) => x.id === u.id && key({ ...x, ...u }) === key(x)) : undefined;
-    const had = byId ?? out.find((x) => key(x) === key(u));
+    const byId = u.id ? out.find((x) => x.id === u.id && (key({ ...x, ...u }) === key(x) || open(x, u, true))) : undefined;
+    const had = byId ?? out.find((x) => key(x) === key(u)) ?? out.find((x) => open(x, u, false));
     // A change by key keeps the key's own spelling (a slot's name as the family first wrote it).
     const keep = !byId && had ? Object.fromEntries(kept.map((f) => [f, had[f]])) : {};
     // A change says only what changes: a field it leaves empty (null, or an empty list) keeps what was saved.
@@ -118,7 +120,10 @@ function applyRoutine(r: Routine, c: Changes["routine"]): Routine {
     // A slot is known by its name, in any case; its name is the family's own.
     meals: applyList(r.meals, c.slots, (x) => str(x.name).toLowerCase(), (x) => str(x.name), ["name"], mergeSlot),
     where: applyList(r.where, c.where, (x) => [x.who, x.meal, x.where].map((v) => str(v).toLowerCase()).join("|"), (x) => `${str(x.who)} ${str(x.meal)}`),
-    cooks: applyList(r.cooks, c.cooks, (x) => [x.cook, ...(x.meals ?? []).map(str).sort()].map((v) => str(v).toLowerCase()).join("|"), (x) => `${str(x.cook)} ${str(x.at)}`),
+    // A visit saved before its meals were said ("we have a cook") is filled by the next change for it: by its id, or by the
+    // same cook's name when no id is given.
+    cooks: applyList(r.cooks, c.cooks, (x) => [x.cook, ...(x.meals ?? []).map(str).sort()].map((v) => str(v).toLowerCase()).join("|"), (x) => `${str(x.cook)} ${str(x.at)}`,
+      [], undefined, (had, u, byId) => !had.meals?.length && (byId || (!u.id && same(had.cook, u.cook)))),
     words,
   };
 }
