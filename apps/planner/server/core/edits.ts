@@ -198,6 +198,9 @@ export function applyChanges(h: Household, c: Changes, today: string): Household
   };
 }
 
-/** Does this change set change anything at all. */
+/** A node upsert that carries nothing beyond its identity and the family's words: the quote is stored, but nothing changed. */
+const saidOnly = (n: Partial<TreeNode>): boolean => Object.entries(n).every(([k, v]) => ["id", "kind", "name", "parent", "said"].includes(k) || v === undefined);
+
+/** Does this change set change anything at all. A node saved with only a quote of their words is not a change. */
 export const changesAnything = (c: Changes): boolean =>
-  !!(c.tree?.upsert?.length || c.tree?.remove?.length || (c.routine && Object.keys(c.routine).length) || c.needs?.upsert?.length || c.needs?.remove?.length || c.weights || c.bars?.length);
+  !!(c.tree?.upsert?.some((n) => !saidOnly(n)) || c.tree?.remove?.length || (c.routine && Object.keys(c.routine).length) || c.needs?.upsert?.length || c.needs?.remove?.length || c.weights || c.bars?.length);

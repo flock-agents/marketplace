@@ -99,4 +99,9 @@ describe("helpers", () => {
     expect(changesAnything({})).toBe(false);
     expect(changesAnything({ needs: { upsert: [{ node: "household", text: "x" }] } })).toBe(true);
   });
+  it("said-only upsert is no change", () => {
+    const node = { id: "household", kind: "household" as const, name: "Household", parent: null, said: [{ quote: "Can we setup the school reminders", by: "Shiva" }] } as never;
+    expect(changesAnything({ tree: { upsert: [node] } })).toBe(false);
+    expect(changesAnything({ tree: { upsert: [{ ...(node as object), about: ["School"] } as never] } })).toBe(true);
+  });
 });
