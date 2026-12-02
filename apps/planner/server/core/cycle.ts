@@ -11,6 +11,7 @@ import type { Target } from "./plan";
 import type { PlanStore, StoredMeal } from "./planStore";
 import { slotDays, slotsOf } from "./slots";
 import { SPECIAL_ID } from "../setupQuestions";
+import { restOfWeek, SETUP_WEEK_DAYS } from "./setup";
 import { readStep, verifyStep, type DishRating, type OpenSetupQuestion, type Touch } from "./read";
 import { daysText, inDayOrder, messageText, rangeTitle } from "./render";
 import { replyStep } from "./reply";
@@ -66,6 +67,13 @@ export function cycle(d: CycleDeps) {
   /** What was eaten (or is planned) in the days before `start`. */
   const history = (start: string) => d.plans.list(addDays(start, -HISTORY_DAYS), addDays(start, -1)).map(asPlanned);
   const inOrder = (stored: Stored, meals: StoredMeal[]): PlannedMeal[] => inDayOrder(meals.map(asPlanned), slotsOf(stored.household.routine.meals).map((m) => m.name));
+  /** The setup week's days still open, once the family is happy with its plan and setup is not done; else null. */
+  const restOfSetupWeek = (stored: Stored, today: string): { from: string; days: number } | null => {
+    const { firstPlan, settledAt, doneAt } = stored.setup;
+    if (!firstPlan || !settledAt || doneAt) return null;
+    const planned = new Set(d.plans.list(firstPlan.from, addDays(firstPlan.from, SETUP_WEEK_DAYS - 1)).map((m) => m.date));
+    return restOfWeek(firstPlan.from, today, planned);
+  };
   /** Every planned meal from `from` on, in day and slot order: the whole plan the family is shown after a change. */
   const planAhead = (stored: Stored, from: string): PlannedMeal[] => inOrder(stored, d.plans.list(from, addDays(from, AHEAD_DAYS - 1)));
 
@@ -152,6 +160,7 @@ export function cycle(d: CycleDeps) {
         read: readKeys,
         chat: [...stored.setup.chat, ...fresh].slice(-CHAT_KEPT),
         feedbackAt: ahead.length ? now : stored.setup.feedbackAt ?? null,
+        settledAt: ahead.length && r.planOk ? now : stored.setup.settledAt ?? null,
       },
     };
     d.households.save(next, opts.by);
@@ -162,7 +171,14 @@ export function cycle(d: CycleDeps) {
     const applied = fresh.filter((l) => l.who !== ASSISTANT).map((l) => l.id ?? l.text);
     const base = { ok: true as const, saved: r.saved, question: r.question, changed: [] as string[], meals: [] as { date: string; slot: string }[], message: null as string | null, applied, trace };
     const toPlan = r.touches.length > 0 || changesAnything(r.changes);
-    if (!ahead.length || (!toPlan && !r.planQuestion)) return base;
+    if (!toPlan && !r.planQuestion) {
+      // Once they are happy with the setup's plan, the rest of its week is planned here, in this same call.
+      const rest = restOfSetupWeek(next, today);
+      if (!rest) return base;
+      const planned = await planRange(rest.from, rest.days);
+      return { ...base, message: planned.ok ? planned.message : planned.say };
+    }
+    if (!ahead.length) return base;
 
     const talk: Talk = { asked: fresh.map((l) => `${l.who}: ${l.text}`), understood: r.saved, planQuestion: r.planQuestion, readQuestion: r.question };
     const tree = next.household.tree;

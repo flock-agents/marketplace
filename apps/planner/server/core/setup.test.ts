@@ -3,6 +3,7 @@
 import { describe, expect, it } from "bun:test";
 import { emptyHousehold, emptySetup, type Stored } from "./householdStore";
 import { setupStatus, type StatusInput } from "./setup";
+import { setupFocus } from "../setupFocus";
 
 const NOW = new Date("2026-12-01T10:00:00");
 const input = (stored: Stored, facts: Partial<StatusInput["facts"]> = {}): StatusInput => ({
@@ -40,5 +41,13 @@ describe("setup status", () => {
     expect(confirms.step).toEqual({ do: "confirm", asks: [{ text: "Anything special, like something someone doesn't eat, an allergy, a fast, a health need, or anyone who eats differently?" }] });
     const ready = setupStatus(input(stored([...pre, "familyBreakfast", "familyLunch", "familyDinner", "special"])));
     expect(ready.step).toEqual({ do: "first_plan", from: "2026-12-02", days: 3 });
+  });
+
+  it("after the first plan: the rest of the week waits until they are happy with it, then comes with tell, never a plan call", () => {
+    const after = (setup: Partial<Stored["setup"]>): StatusInput => ({ ...input(stored()), planned: ["2026-12-02", "2026-12-03", "2026-12-04"],
+      stored: { ...stored(), setup: { ...emptySetup(), firstPlan: { from: "2026-12-02", to: "2026-12-04" }, feedbackAt: "2026-12-01T11:00:00Z", ...setup } } });
+    expect(setupStatus(after({})).step.do).toBe("ask_feedback");
+    expect(setupStatus(after({ settledAt: "2026-12-01T12:00:00Z" })).step).toEqual({ do: "plan_rest", from: "2026-12-05", days: 4 });
+    expect(setupFocus(setupStatus(after({ settledAt: "2026-12-01T12:00:00Z" }))).focus).toContain("Never call planner_plan for the rest of the week.");
   });
 });

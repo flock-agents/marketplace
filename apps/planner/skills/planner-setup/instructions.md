@@ -45,7 +45,8 @@ plan is coming shortly.
 
 What they say about the plan goes to `planner_tell` (in one message or several). It changes the meals it touches, and any
 other meal that now goes against what they asked. Send its `message` first, word for word, when it has one, then go on.
-After two or three rounds the plan is theirs; plan the rest of the week as the focus says.
+Once they are happy with it, the same `planner_tell` plans the rest of the week and its `message` carries it: one call per
+message from them. Never call `planner_plan` for the rest of the week.
 
 ### The grocery apps, after the first plan
 

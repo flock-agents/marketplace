@@ -28,6 +28,8 @@ export type SetupState = {
   handedOut?: string[];
   firstPlan?: { from: string; to: string } | null;
   feedbackAt?: string | null;
+  /** When the family said the plan works as it is (the read's plan_ok): only then is the rest of the setup week planned. */
+  settledAt?: string | null;
   doneAt?: string | null;
 };
 

@@ -41,6 +41,18 @@ async function owner(model: ReturnType<typeof fakeModel>) {
 const ownerLine = (has: string) => familyLines(conversation("owner-exp25")).find((l) => l.text.includes(has))!.text;
 
 describe("M3: feedback", () => {
+  it("'ok looks good' in setup: the same tell plans the rest of the setup week; feedback with a change plans nothing more", async () => {
+    const rest = ["2026-12-05", "2026-12-06", "2026-12-07", "2026-12-08"].flatMap((d) => [meal(d, "Breakfast", ["Egg bhurji"]), meal(d, "Lunch", ["Chapati", "Bhindi sabzi"]), meal(d, "Dinner", ["Chapati", "Lauki sabzi"])]);
+    const model = fakeModel({ read: [{ touches: [], answered: [], saved: [], plan_ok: true }], plan: [{ meals: rest }], score: [allPass(rest, ["veg"])],
+      reply: [{ message: "Here is the rest of the week.", question: "" }] });
+    const k = await owner(model);
+    const r = await k.op("tell", { lines: [{ text: "ok looks good", who: "Yogesh" }] });
+    expect(model.purposes()).toEqual(["read", "plan", "score", "reply"]);
+    expect(k.planner.week.households.load().setup.settledAt).toBeTruthy();
+    expect(k.planner.week.plans.list("2026-12-05", "2026-12-08")).toHaveLength(12);
+    expect(r.message).toContain("Here is the rest of the week.");
+  });
+
   it("'no dal at lunch' becomes a rule, the touched lunch is re-planned, an untouched lunch that breaks it is fixed, one that keeps it stays", async () => {
     const words = ownerLine("dal at lunch every day is too much");
     const read = {

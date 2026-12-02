@@ -1,5 +1,9 @@
 # Changelog
 
+## 5.0.0-exp.8
+
+- Replies come quicker: I plan the rest of your week only once you're happy with the first days, right in the same reply.
+
 ## 5.0.0-exp.7
 
 - I plan the week myself and stop asking you to pick dishes or days. You change anything you like once you see the plan.

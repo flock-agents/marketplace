@@ -80,6 +80,9 @@ function feedbackPart(pending: PendingPlan | undefined): string {
   return `The plan is with them. Ask one short question about it (does it work, what to swap). ${next} Plan nothing further until they answer.`;
 }
 
+/** The rest of the setup week is planned by planner_tell itself once they are happy with the plan: never a plan call of its own. */
+export const REST_BY_TELL = "They are happy with the plan; the rest of the week comes with planner_tell. Send what they say next to planner_tell { lines } and send its message as it is. Never call planner_plan for the rest of the week.";
+
 /** This turn's instruction for a step. */
 function stepPart(step: Step | undefined, s: SetupStatus): string {
   switch (step?.do) {
@@ -87,7 +90,7 @@ function stepPart(step: Step | undefined, s: SetupStatus): string {
     case "confirm": return [confirmPart(step.asks), HOW_TO_ASK].join("\n\n");
     case "first_plan": return FIRST_PLAN;
     case "ask_feedback": return [feedbackPart(step.pending), HOW_TO_ASK].join("\n\n");
-    case "plan_rest": return `Plan the rest of the week now: ${planCall(`{ from: "${step.from}", days: ${step.days} }`)}, and ${SEND_PLAN_RULE}.`;
+    case "plan_rest": return [REST_BY_TELL, HOW_TO_ASK].join("\n\n");
     case "grocery_apps": return [
       "Ask which apps they order groceries on (Zepto, Blinkit, Instamart, BigBasket or Amazon). Naming them only saves them: pass the reply to planner_tell, save the apps with set_shopping_apps, and start no sign-in from it.",
       `In the turn they name them, once saved, offer to connect them:\n${connectRules()}`, HOW_TO_ASK].join("\n\n");
