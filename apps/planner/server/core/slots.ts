@@ -18,8 +18,9 @@ export const happens = (s: RoutineMeal, date: string): boolean => onDay(date, s.
 export const offOn = (s: RoutineMeal, date: string): SlotOff["how"] | null =>
   (s.off ?? []).find((o) => (o.dates?.length || o.weekdays?.length) && onDay(date, o.weekdays, o.dates))?.how ?? null;
 
-/** Where the main meals sit in the day (minutes from midnight), whatever time is saved for them: Breakfast, Lunch, Dinner. */
-const MAIN_MEAL_AT: Readonly<Record<string, number>> = { breakfast: 8 * 60, lunch: 13 * 60, dinner: 20 * 60 };
+/** Default times of the main meals (minutes from midnight), right for most families: Breakfast 9:00, Lunch 13:00, Dinner 20:00.
+ *  They keep the main meals in order whatever time is saved for them, and place any other slot among them by its own time. */
+const MAIN_MEAL_AT: Readonly<Record<string, number>> = { breakfast: 9 * 60, lunch: 13 * 60, dinner: 20 * 60 };
 /** A slot with no readable time goes after every timed one, in its saved order. */
 const UNTIMED = 24 * 60;
 
