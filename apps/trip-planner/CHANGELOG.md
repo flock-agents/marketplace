@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.9
+
+- The setup status says when the trip is `usable` (its first real stop is on the route) and gives `share_with` (the travellers named on its bookings), so Flock can offer to share it "so they can look at the plan too".
+
 ## 0.10.8
 
 - **A booking already made goes on the route during setup.** `row_booked` was not among the setup's tools, so marking the booked train on the Varkala route was refused while the trip was being set up (live), and the dashboard kept only the outline.

@@ -81,6 +81,15 @@ A household's week of meals, what the family needs to buy gathered into one cart
 out for each item, and saved recipes. The agent reasons (plans, answers the questions, copies carts to the apps, checks out);
 the app stores, estimates, builds the carts and runs the clock.
 
+**Meal Planner 5 (`server/core/`, design in `docs/v5-core.md`).** The meals run on one cycle (`core/cycle.ts`): read, verify,
+plan, score, revise, reply; the model judges meaning, code only stores. The read answers `plan_ok` (the plan accepted, also
+with a question beside it or "for now"; sets `setup.settledAt`) and `plan_range` (days the family asks to have planned, filled
+where nothing is planned, in the turn's one message). A node upsert that brings only `said` or `about` is stored but changes
+no plan (`edits.ts changesAnything`). Revise may rewrite a shown meal only when it was asked, or a need this message saved or
+changed (`changedNeeds`, by content) breaks there. The reply sees `questionsAsked` (the questions already sent, kept in
+`setup.questions` once sent) and never asks again. The setup status returns `usable` (first plan accepted) and, from then,
+`share_with` (adults in the tree, spouse first) for Flock's share offer with `family.shareReason`.
+
 **Files, one job each.** `server/index.ts` mounts the kit (`settings`, `routines`, `keepTables: OLD_TABLES`; no seed) and
 the routes; `agentOps.ts` maps each operation to one of those routes, so the agent and the pages pass the same checks;
 `agent-guide.md` is the `guide` text; `db/schema.ts` the fifteen tables; `db/constants.ts` the closed lists, the settings,
