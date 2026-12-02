@@ -74,6 +74,86 @@ describe("approval, more days, one message", () => {
     expect(k.planner.week.households.load().setup.settledAt ?? null).toBeNull();
     expect(model.purposes().filter((p) => p === "reply")).toHaveLength(1);
     expect(r.message).toContain("Planned till the 12th.");
+    // The message is the whole plan from today: the days already planned and the new ones.
+    expect(r.message).toContain("Aloo methi");
+    expect((r.message.match(/Dinner:/g) ?? []).length).toBe(10);
+  });
+
+  it("a plan_range alone shows the whole plan, old days with the new", async () => {
+    const old = ["2026-12-03", "2026-12-04", "2026-12-05"].map((d) => ({ ...dinner(d), dishes: ["Old khichdi"], plates: [{ who: "household", dishes: ["Old khichdi"] }] }));
+    const fill = week(["2026-12-06", "2026-12-07"]);
+    const model = fakeModel({ read: [{ touches: [], answered: [], saved: [], plan_range: { from: "2026-12-06", to: "2026-12-07" } }], plan: [{ meals: fill }], score: [pass(fill)], reply: [{ message: "Added two days.", question: "" }] });
+    const k = await settled(model, []);
+    k.planner.week.plans.save(old, "app");
+    const r = await k.op("tell", { lines: [{ text: "plan Sunday and Monday too", who: "Shiva" }] });
+    expect(r.message).toContain("Old khichdi");
+    expect(r.message).toContain("Aloo methi");
+    expect(r.message).toContain("Added two days.");
+  });
+
+  it("a settled household with an open setup day plans it on a later 'thanks'", async () => {
+    const rest = week(["2026-12-07", "2026-12-08", "2026-12-09", "2026-12-10"]);
+    const model = fakeModel({ read: [{ touches: [], answered: [], saved: [] }], plan: [{ meals: rest }], score: [pass(rest)], reply: [{ message: "Rest of the week is in.", question: "" }] });
+    const k = await settled(model, ["2026-12-04", "2026-12-05", "2026-12-06"]);
+    const st = k.planner.week.households.load();
+    k.planner.week.households.save({ ...st, setup: { ...st.setup, settledAt: "2026-12-02T09:00:00Z" } }, "test");
+    const r = await k.op("tell", { lines: [{ text: "thanks", who: "Shiva" }] });
+    expect(model.purposes()).toEqual(["read", "plan", "score", "reply"]);
+    expect(k.planner.week.plans.list("2026-12-07", "2026-12-10")).toHaveLength(4);
+    expect(r.message).toContain("Rest of the week is in.");
+  });
+
+  it("a touch change and a range in one turn: one message, the touched meal stays touched", async () => {
+    const touched = { ...dinner("2026-12-05"), dishes: ["Light khichdi"], plates: [{ who: "household", dishes: ["Light khichdi"] }] };
+    const fill = week(["2026-12-07", "2026-12-08"]);
+    const model = fakeModel({ read: [{ touches: [{ date: "2026-12-05", meal: "Dinner", want: "something lighter" }], answered: [], saved: [], plan_range: { from: "2026-12-07", to: "2026-12-08" } }],
+      plan: [{ meals: [touched] }, { meals: fill }], score: [pass([touched, ...fill])], reply: [{ message: "Lighter Saturday, and two more days.", question: "" }] });
+    const k = await settled(model, ["2026-12-04", "2026-12-05", "2026-12-06"]);
+    const r = await k.op("tell", { lines: [{ text: "make Saturday lighter and plan Monday and Tuesday", who: "Shiva" }] });
+    expect(model.purposes().filter((p) => p === "plan")).toHaveLength(2);
+    expect(k.planner.week.plans.list("2026-12-05", "2026-12-05")[0].dishes).toEqual(["Light khichdi"]);
+    expect(k.planner.week.plans.list("2026-12-07", "2026-12-08")).toHaveLength(2);
+    expect(r.message).toContain("Light khichdi");
+    expect(r.message).toContain("Lighter Saturday, and two more days.");
+    expect(JSON.stringify(r)).toContain("Light khichdi");
+  });
+
+  it("plan_ok with a touch: the touch applies and the setup week does not overwrite it", async () => {
+    const touched = { ...dinner("2026-12-05"), dishes: ["Light khichdi"], plates: [{ who: "household", dishes: ["Light khichdi"] }] };
+    const rest = week(["2026-12-07", "2026-12-08", "2026-12-09", "2026-12-10"]);
+    const model = fakeModel({ read: [{ touches: [{ date: "2026-12-05", meal: "Dinner", want: "something lighter" }], answered: [], saved: [], plan_ok: true }],
+      plan: [{ meals: [touched] }, { meals: rest }], score: [pass([touched, ...rest])], reply: [{ message: "Done.", question: "" }] });
+    const k = await settled(model, ["2026-12-04", "2026-12-05", "2026-12-06"]);
+    const r = await k.op("tell", { lines: [{ text: "looks good, just make Saturday lighter", who: "Shiva" }] });
+    expect(k.planner.week.plans.list("2026-12-05", "2026-12-05")[0].dishes).toEqual(["Light khichdi"]);
+    expect(k.planner.week.plans.list("2026-12-07", "2026-12-10")).toHaveLength(4);
+    expect(model.purposes().filter((p) => p === "reply")).toHaveLength(2);
+    expect(r.message).toContain("Light khichdi");
+  });
+
+  it("setup week and a range in one turn: one message", async () => {
+    const rest = week(["2026-12-07", "2026-12-08", "2026-12-09", "2026-12-10"]);
+    const more = week(["2026-12-11", "2026-12-12"]);
+    const model = fakeModel({ read: [{ touches: [], answered: [], saved: [], plan_ok: true, plan_range: { from: "2026-12-04", to: "2026-12-12" } }],
+      plan: [{ meals: rest }, { meals: more }], score: [pass([...rest, ...more])], reply: [{ message: "All planned.", question: "" }] });
+    const k = await settled(model, ["2026-12-04", "2026-12-05", "2026-12-06"]);
+    const r = await k.op("tell", { lines: [{ text: "looks good, and plan till Saturday", who: "Shiva" }] });
+    expect(k.planner.week.plans.list("2026-12-07", "2026-12-12")).toHaveLength(6);
+    expect(r.message).toContain("All planned.");
+    expect(r.message).toContain("Aloo methi");
+  });
+
+  it("a range over an eating-out row keeps it", async () => {
+    const house = { ...HOUSE, routine: { ...HOUSE.routine, meals: [{ name: "Dinner", usual: "roti sabzi", off: [{ weekdays: ["Sun"], how: "eat_out" }] }] } };
+    const fill = week(["2026-12-07"]);
+    const model = fakeModel({ read: [{ touches: [], answered: [], saved: [], plan_range: { from: "2026-12-06", to: "2026-12-07" } }], plan: [{ meals: fill }], score: [pass(fill)], reply: [{ message: "Added.", question: "" }] });
+    const k = await settled(model, []);
+    const st = k.planner.week.households.load();
+    k.planner.week.households.save({ ...st, household: house as never }, "test");
+    await k.op("tell", { lines: [{ text: "plan Sunday and Monday", who: "Shiva" }] });
+    const sun = k.planner.week.plans.list("2026-12-06", "2026-12-06");
+    expect(sun.map((m) => m.status)).toEqual(["eat_out"]);
+    expect(k.planner.week.plans.list("2026-12-07", "2026-12-07")).toHaveLength(1);
   });
 
   it("a range that ends before today, or runs backwards, is ignored", async () => {
