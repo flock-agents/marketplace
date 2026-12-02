@@ -22,7 +22,7 @@ describe("the read's check", () => {
     const k = await boot({ model, now: NOW });
     await k.op("tell", { lines: LINE });
     expect(model.purposes()).toEqual(["read", "verify"]);
-    expect(model.calls[1].tier).toBe("balanced");
+    expect(model.calls[1].tier).toBe("fast");
     const evani = k.planner.week.households.load().household.tree.find((n) => n.id === "evani")!;
     expect(evani.needs.map((x) => [x.text, x.when])).toEqual([["When there is roti or chapati, add ghee to hers", ["roti", "chapati"]]]);
   });

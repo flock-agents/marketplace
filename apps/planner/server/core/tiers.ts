@@ -1,13 +1,15 @@
 // Which model tier each call purpose uses: the one table, purpose to tier. A purpose not in the table is asked on balanced and
 // logged, never failed. Scoring is the LLM's on its tier, or Flock's decision model with one small text call (reasons) for what
 // failed: SCORER, or PLANNER_SCORER on the host (an eval's), picks it. The eval build (owner, 1 Dec) scores on the decision model
-// and revises on balanced-reasoning (owner, 2 Dec: GPT-6.1 Terra at low thinking matched best's plans at a fraction of its cost); read, plan and reply stay balanced, reasons fast.
+// and plans and revises on balanced-reasoning (owner, 2 Dec: GPT-6.1 Terra at low thinking matched best's plans at a fraction of its
+// cost); read and verify are on fast (they held up without thinking, and balanced's long thinking was the slowest part), reply
+// balanced, reasons fast.
 import type { ModelRequest } from "../model";
 
 export type Tier = ModelRequest["tier"];
 export type Purpose = "read" | "verify" | "plan" | "revise" | "score" | "reasons" | "reply";
 
-export const TIERS: Readonly<Record<Purpose, Tier>> = { read: "balanced", verify: "balanced", plan: "balanced", revise: "balanced-reasoning", score: "balanced", reasons: "fast", reply: "balanced" };
+export const TIERS: Readonly<Record<Purpose, Tier>> = { read: "fast", verify: "fast", plan: "balanced-reasoning", revise: "balanced-reasoning", score: "balanced", reasons: "fast", reply: "balanced" };
 export const DEFAULT_TIER: Tier = "balanced";
 
 /** The tier of a purpose; an unknown one is balanced, logged. */
