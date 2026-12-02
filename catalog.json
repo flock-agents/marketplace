@@ -337,11 +337,11 @@
       "icon": "icon.svg",
       "repo": "flock-agents/marketplace",
       "path": "skills/linkedin",
-      "latestVersion": "1.2.6-beta.1",
-      "latestTag": "linkedin-v1.2.6-beta.1",
-      "minFlockVersion": "0.25.0-beta.2",
+      "latestVersion": "1.2.6",
+      "latestTag": "linkedin-v1.2.6",
+      "minFlockVersion": "0.25.0",
       "publishedAt": "2026-08-19T05:23:00Z",
-      "updatedAt": "2026-11-25T00:00:00Z"
+      "updatedAt": "2026-12-02T18:00:00Z"
     },
     {
       "slug": "slack",
