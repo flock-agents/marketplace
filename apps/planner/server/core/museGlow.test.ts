@@ -187,6 +187,7 @@ describe("an old unmet need does not rewrite a shown meal", () => {
     const st = k.planner.week.households.load();
     k.planner.week.households.save({ ...st, household: house as never }, "test");
     await k.op("tell", { lines: [{ text: "dinner is early on school days", who: "Shiva" }] });
+    expect(model.purposes()).toContain("score");
     expect(model.purposes()).not.toContain("plan");
     expect(k.planner.week.plans.list("2026-12-05", "2026-12-05")[0].dishes).toEqual(["Phulka", "Aloo methi"]);
   });
