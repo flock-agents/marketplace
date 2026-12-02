@@ -198,9 +198,16 @@ export function applyChanges(h: Household, c: Changes, today: string): Household
   };
 }
 
-/** A node upsert that carries nothing beyond its identity and the family's words: the quote is stored, but nothing changed. */
-const saidOnly = (n: Partial<TreeNode>): boolean => Object.entries(n).every(([k, v]) => ["id", "kind", "name", "parent", "said"].includes(k) || v === undefined);
+/** A node upsert that only repeats a saved node with a quote of their words: nothing but id, kind, name, parent and said, said
+ *  not empty, and the saved node (same id) has that name, kind and parent. */
+const saidOnly = (n: Partial<TreeNode>, h: Household): boolean => {
+  if (!Array.isArray(n.said) || !n.said.length) return false;
+  if (!Object.entries(n).every(([k, v]) => ["id", "kind", "name", "parent", "said"].includes(k) || v === undefined)) return false;
+  const had = h.tree.find((x) => x.id === n.id);
+  return !!had && (n.kind === undefined || n.kind === had.kind) && (n.name === undefined || str(n.name) === had.name) && (n.parent === undefined || (n.parent ?? null) === (had.parent ?? null));
+};
 
-/** Does this change set change anything at all. A node saved with only a quote of their words is not a change. */
-export const changesAnything = (c: Changes): boolean =>
-  !!(c.tree?.upsert?.some((n) => !saidOnly(n)) || c.tree?.remove?.length || (c.routine && Object.keys(c.routine).length) || c.needs?.upsert?.length || c.needs?.remove?.length || c.weights || c.bars?.length);
+/** Does this change set change anything at all. `h`: the household before the changes; with it, a node saved with only a quote
+ *  of their words is not a change. Without it every upsert counts. */
+export const changesAnything = (c: Changes, h?: Household): boolean =>
+  !!(c.tree?.upsert?.some((n) => !h || !saidOnly(n, h)) || c.tree?.remove?.length || (c.routine && Object.keys(c.routine).length) || c.needs?.upsert?.length || c.needs?.remove?.length || c.weights || c.bars?.length);

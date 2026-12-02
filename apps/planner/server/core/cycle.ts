@@ -113,7 +113,7 @@ export function cycle(d: CycleDeps) {
    *  same edit path; null when the check did not answer (the lines are read again next time, never saved unchecked). */
   async function checked(h: Household, changes: Changes, lines: ChatLine[], today: string, trace: string[]): Promise<Household | null> {
     const read = applyChanges(h, changes, today);
-    if (!changesAnything(changes)) return read;
+    if (!changesAnything(changes, h)) return read;
     trace.push("verify");
     const v = await verifyStep(d.ask, { lines, saved: changes, household: read });
     if (!v.ok) { d.log(`verify failed: ${v.code} ${v.message}`); return null; }
@@ -170,7 +170,7 @@ export function cycle(d: CycleDeps) {
     d.log(`read changes: ${JSON.stringify(r.changes).slice(0, 6000)}`);
     const applied = fresh.filter((l) => l.who !== ASSISTANT).map((l) => l.id ?? l.text);
     const base = { ok: true as const, saved: r.saved, question: r.question, changed: [] as string[], meals: [] as { date: string; slot: string }[], message: null as string | null, applied, trace };
-    const toPlan = r.touches.length > 0 || changesAnything(r.changes);
+    const toPlan = r.touches.length > 0 || changesAnything(r.changes, stored.household);
     if (!toPlan && !r.planQuestion) {
       // Once they are happy with the setup's plan, the rest of its week is planned here, in this same call.
       const rest = restOfSetupWeek(next, today);

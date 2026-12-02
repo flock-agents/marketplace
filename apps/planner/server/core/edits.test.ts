@@ -1,6 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import { applyChanges, changesAnything, freshId } from "./edits";
 import { emptyHousehold } from "./householdStore";
+import type { Changes } from "./edits";
 
 const TODAY = "2026-12-01";
 
@@ -99,9 +100,20 @@ describe("helpers", () => {
     expect(changesAnything({})).toBe(false);
     expect(changesAnything({ needs: { upsert: [{ node: "household", text: "x" }] } })).toBe(true);
   });
-  it("said-only upsert is no change", () => {
-    const node = { id: "household", kind: "household" as const, name: "Household", parent: null, said: [{ quote: "Can we setup the school reminders", by: "Shiva" }] } as never;
-    expect(changesAnything({ tree: { upsert: [node] } })).toBe(false);
-    expect(changesAnything({ tree: { upsert: [{ ...(node as object), about: ["School"] } as never] } })).toBe(true);
+  describe("said-only upserts", () => {
+    const h = applyChanges(emptyHousehold(), { tree: { upsert: [{ id: "aarav", kind: "person", name: "Aarav", parent: "household" }] } }, TODAY);
+    const said = [{ quote: "Can we setup the school reminders", by: "Shiva" }] as never;
+    const up = (n: object): Changes => ({ tree: { upsert: [n as never] } });
+    it("existing node with only said is no change", () => {
+      expect(changesAnything(up({ id: "household", kind: "household", name: "Household", parent: null, said }), h)).toBe(false);
+      expect(changesAnything(up({ id: "aarav", kind: "person", name: "Aarav", parent: "household", said }), h)).toBe(false);
+      expect(changesAnything(up({ id: "aarav", kind: "person", name: "Aarav", parent: "household", said, about: ["School"] }), h)).toBe(true);
+    });
+    it("no said counts", () => expect(changesAnything(up({ id: "aarav", kind: "person", name: "Aarav", parent: "household" }), h)).toBe(true));
+    it("new node with said counts", () => expect(changesAnything(up({ id: "mira", kind: "person", name: "Mira", parent: "household", said }), h)).toBe(true));
+    it("rename with said counts", () => expect(changesAnything(up({ id: "aarav", kind: "person", name: "Aaru", parent: "household", said }), h)).toBe(true));
+    it("without the household every upsert counts", () => expect(changesAnything(up({ id: "aarav", kind: "person", name: "Aarav", parent: "household", said }))).toBe(true));
+    it("said plus a needs change counts", () =>
+      expect(changesAnything({ ...up({ id: "aarav", kind: "person", name: "Aarav", parent: "household", said }), needs: { upsert: [{ node: "aarav", text: "x" }] } }, h)).toBe(true));
   });
 });
