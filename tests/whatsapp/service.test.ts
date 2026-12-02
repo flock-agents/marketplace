@@ -478,6 +478,60 @@ describe("the store and what reads answer", () => {
   });
 });
 
+describe("the names saved in the phone's contacts", () => {
+  const SCHOOL = "919861907330@s.whatsapp.net";
+  const schoolWorld = (onSock?: (sock: any, n: number) => void) => linkedWorld((sock, n) => {
+    if (n === 0) sock.emit("chats.upsert", [{ id: SCHOOL, conversationTimestamp: Math.floor(Date.now() / 1000) - 30 }]);
+    sock.contacts = [{ id: SCHOOL, name: "Koala Jr. Kg." }];
+    onSock?.(sock, n);
+  });
+
+  it("come across on the first connection, so a chat known only by its number is found by its saved name", async () => {
+    const w = track(schoolWorld());
+    const out: any = await w.wa.search({ query: "koala" });
+    expect(out.chats.map((c: any) => c.name)).toEqual(["Koala Jr. Kg."]);
+    expect(w.sockets[0].resyncs).toEqual([{ collections: ["critical_unblock_low"], initial: true }]);
+  });
+
+  it("are brought up to date on every later connection, with only what changed", async () => {
+    const w = track(schoolWorld((sock, n) => { if (n === 1) sock.contactChanges = [{ id: SCHOOL, name: "Koala School" }]; }));
+    await w.wa.listChats({});
+    await sleep(120);
+    const out: any = await w.wa.search({ query: "koala" });
+    expect(out.chats.map((c: any) => c.name)).toEqual(["Koala School"]);
+    expect(w.sockets.map((s) => s.resyncs)).toEqual([
+      [{ collections: ["critical_unblock_low"], initial: true }],
+      [{ collections: ["critical_unblock_low"], initial: false }],
+    ]);
+  });
+
+  it("a contact WhatsApp gives by its private id is named on its phone number's chat", async () => {
+    const w = track(schoolWorld((sock) => { sock.contacts = [{ id: "123456789@lid", phoneNumber: SCHOOL, name: "Koala Jr. Kg." }]; }));
+    const out: any = await w.wa.search({ query: "koala jr" });
+    expect(out.chats.map((c: any) => c.name)).toEqual(["Koala Jr. Kg."]);
+  });
+
+  it("a slow or failed sync never holds up the call, and the next connection asks again in full", async () => {
+    const w = track(schoolWorld((sock, n) => { sock.resyncMode = n === 0 ? "hang" : "fail"; }));
+    const started = Date.now();
+    const out: any = await w.wa.listChats({});
+    expect(Date.now() - started).toBeLessThan(1_000);
+    expect(out.chats.length).toBeGreaterThan(0);
+    await sleep(120);
+    await w.wa.listChats({});
+    expect(w.sockets[1].resyncs).toEqual([{ collections: ["critical_unblock_low"], initial: true }]);
+  });
+
+  it("come across when a device is linked", async () => {
+    const w = track(world((sock, n) => {
+      if (n === 0) { sock.qr(); setTimeout(() => { sock.contacts = [{ id: SCHOOL, name: "Koala Jr. Kg." }]; sock.open(); sock.emit("messaging-history.set", { ...history(), chats: [...history().chats, { id: SCHOOL, conversationTimestamp: 1 }] }); }, 20); }
+    }));
+    await w.wa.startLink({ phone: "+91 98123 45678" });
+    await sleep(200);
+    expect(w.sockets[0].resyncs).toEqual([{ collections: ["critical_unblock_low"], initial: true }]);
+  });
+});
+
 describe("no media is ever downloaded", () => {
   it("a read of chats full of photos and documents downloads nothing and fetches nothing", async () => {
     const realFetch = globalThis.fetch;

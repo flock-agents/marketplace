@@ -28,6 +28,15 @@ export class MockSocket implements WASocketLike {
   sendPresenceUpdate = () => { this.forbidden.push("sendPresenceUpdate"); };
   groups: Record<string, { id: string; subject: string }> = {};
   pairingCode = "k7qd2m9x";
+  /** The app-state versions the link keeps (the world's, shared by its connections). */
+  appState: Record<string, unknown> = {};
+  /** What WhatsApp's contacts collection holds: a full sync gives all, a later one only `contactChanges`. */
+  contacts: any[] = [];
+  contactChanges: any[] = [];
+  /** Each app-state sync asked for: its collections and whether it was a first (full) one. */
+  resyncs: Array<{ collections: string[]; initial: boolean }> = [];
+  /** A sync that never answers (WhatsApp slow), or fails. */
+  resyncMode: "ok" | "hang" | "fail" = "ok";
 
   emit(event: string, arg: any): void { for (const f of this.handlers.get(event) ?? []) f(arg); }
   open(): void { this.emit("connection.update", { connection: "open" }); this.emit("connection.update", { receivedPendingNotifications: true }); }
@@ -43,11 +52,18 @@ export class MockSocket implements WASocketLike {
   }
   async logout(): Promise<void> { this.loggedOut = true; }
   async groupFetchAllParticipating() { return this.groups; }
+  async resyncAppState(collections: string[], initial: boolean): Promise<void> {
+    this.resyncs.push({ collections, initial });
+    if (this.resyncMode === "hang") return new Promise(() => {});
+    if (this.resyncMode === "fail") throw new Error("failed to sync");
+    this.emit("contacts.upsert", initial ? this.contacts : this.contactChanges);
+    for (const c of collections) this.appState[c] = { version: 1 };
+  }
   end(): void { this.ended = true; }
 }
 
 export const FAST: Partial<Timings> = {
-  openWaitMs: 300, pendingWaitMs: 100, settleMs: 5, linkWindowMs: 400, firstQrWaitMs: 300, historyWaitMs: 100, reconnectDelayMs: 1,
+  openWaitMs: 300, pendingWaitMs: 100, settleMs: 5, linkWindowMs: 400, firstQrWaitMs: 300, historyWaitMs: 100, contactsWaitMs: 100, reconnectDelayMs: 1,
   idleCloseMs: 60, sendGapMs: 20, sendJitterMinMs: 1_000, sendJitterMaxMs: 3_000,
 };
 
@@ -71,7 +87,9 @@ export function world(script: (sock: MockSocket, n: number, w: World) => void, o
   const auth = { linked: !!opts.linked, cleared: 0, saved: 0 };
   const sockets: MockSocket[] = [];
   const qrImages: string[] = [];
-  const handle = (): AuthHandle => ({ state: { creds: { me: { id: opts.me ?? OWN_JID } }, keys: {} }, saveCreds: async () => { auth.saved++; }, registered: () => auth.linked });
+  const appState: Record<string, unknown> = {};
+  const keys = { get: async (type: string, ids: string[]) => (type === "app-state-sync-version" ? Object.fromEntries(ids.filter((i) => appState[i]).map((i) => [i, appState[i]])) : {}) };
+  const handle = (): AuthHandle => ({ state: { creds: { me: { id: opts.me ?? OWN_JID } }, keys }, saveCreds: async () => { auth.saved++; }, registered: () => auth.linked });
   const sleeps: number[] = [];
   const w = { dir, sockets, auth, qrImages, sleeps } as World;
   w.wa = new WhatsAppService({
@@ -86,6 +104,7 @@ export function world(script: (sock: MockSocket, n: number, w: World) => void, o
     qrImage: async (qr) => { qrImages.push(qr); return `data:image/png;base64,${Buffer.from(qr).toString("base64")}`; },
     openSocket: async () => {
       const sock = new MockSocket();
+      sock.appState = appState;
       const n = sockets.length;
       sockets.push(sock);
       setTimeout(() => script(sock, n, w), 1);

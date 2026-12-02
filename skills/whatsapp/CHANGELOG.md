@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.3.0
+
+- The names saved in the phone's contacts come across: on every connection the connector asks WhatsApp for its contacts collection (the whole list the first time, then only what changed), as Baileys fetches it only along with the recent history, which stays off. A chat known only by its number (live 2026-12-02: the school's updates chat, saved as "Koala Jr. Kg.", showed as "+91…" and no search found it) now carries its saved name in `list-chats`, `search` and `read-chat`. The sync waits at most 20 seconds and never fails a call; one that failed is tried again on the next connection. No messages or history come with it.
+- A contact WhatsApp gives by its private id (@lid) is named on its phone number's chat, where its messages are kept.
+
 ## 2.2.0
 
 - Knows WhatsApp Communities: from WhatsApp's group metadata the store records which groups sit in which Community, and its announcements chat. `list-chats` shows a Community once, as `kind: "community"` with `groups` (the names of the groups inside it), and each of those groups with `community` (its Community's name), so Flock can share a Community with all its groups.

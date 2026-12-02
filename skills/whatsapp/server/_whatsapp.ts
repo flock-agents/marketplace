@@ -14,7 +14,7 @@ import {
 import { Store, type StoredChat } from "./_store";
 import { isGroupJid } from "./_messages";
 import { LINK_CODE_STEPS, LINK_QR_STEPS, QR_MESSAGE, linkCodeMessage } from "./_guide";
-import { deviceNameOf, type AuthHandle, type WASocketLike } from "./_socket";
+import { CONTACTS_COLLECTION, contactsSynced, deviceNameOf, type AuthHandle, type WASocketLike } from "./_socket";
 
 /** A refusal the agent reads: a code and plain words. */
 export class Fail extends Error { constructor(public code: string, msg: string) { super(msg); } }
@@ -22,12 +22,12 @@ export const fail = (code: string, msg: string): never => { throw new Fail(code,
 
 export interface Timings {
   openWaitMs: number; pendingWaitMs: number; settleMs: number; linkWindowMs: number;
-  firstQrWaitMs: number; historyWaitMs: number; reconnectDelayMs: number;
+  firstQrWaitMs: number; historyWaitMs: number; contactsWaitMs: number; reconnectDelayMs: number;
   idleCloseMs: number; sendGapMs: number; sendJitterMinMs: number; sendJitterMaxMs: number;
 }
 export const TIMINGS: Timings = {
   openWaitMs: 30_000, pendingWaitMs: 15_000, settleMs: 1_500, linkWindowMs: 4 * 60_000,
-  firstQrWaitMs: 30_000, historyWaitMs: 40_000, reconnectDelayMs: 2_000,
+  firstQrWaitMs: 30_000, historyWaitMs: 40_000, contactsWaitMs: 20_000, reconnectDelayMs: 2_000,
   idleCloseMs: 3 * 60_000, sendGapMs: LIMITS.sendGapMs, sendJitterMinMs: 1_000, sendJitterMaxMs: 3_000,
 };
 /** Reconnects one call (or one link) may make after its first try. */
@@ -388,6 +388,7 @@ export class WhatsAppService {
       if (first?.kind === "open") {
         await conn.next((u) => u.kind === "pending", Math.min(this.t.pendingWaitMs, left));
         await conn.until(() => this.now() - conn.lastMessageAt >= this.t.settleMs, Math.min(this.t.pendingWaitMs, left));
+        await this.syncContactNames(conn, left);
         this.store.markSynced(this.now());
         noteConnect(true, "", this.limitOpts);
         return conn;
@@ -405,6 +406,22 @@ export class WhatsAppService {
       }
       await this.sleep(this.t.reconnectDelayMs * (attempt + 1));
     }
+  }
+
+  /**
+   * The names saved in the phone's contacts, brought up to date on every connection: Baileys fetches them
+   * only along with the recent history, which is off. The first time the whole list comes (a snapshot),
+   * after that only what changed since. Waits at most `contactsWaitMs` (or `left`); one that failed or is
+   * still waiting for its key is tried again on the next connection.
+   */
+  private async syncContactNames(conn: Connection, left: number): Promise<void> {
+    if (!conn.sock.resyncAppState) return;
+    const firstTime = !(await contactsSynced(conn.auth));
+    const sync = conn.sock.resyncAppState([CONTACTS_COLLECTION], firstTime).catch(() => { /* tried again next connection */ });
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timeUp = new Promise<void>((resolve) => { timer = unref(setTimeout(resolve, Math.min(this.t.contactsWaitMs, Math.max(0, left)))); });
+    await Promise.race([sync, timeUp]);
+    clearTimeout(timer);
   }
 
   /** Each answer says how many minutes of WhatsApp time are left today, and, given the link it used,
@@ -504,6 +521,7 @@ export class WhatsAppService {
           this.finishLinked(link);
           await current.until(() => current.historyDone, Math.min(this.t.historyWaitMs, Math.max(0, link.endsAt - this.now())));
           try { this.store.applyGroups(await current.sock.groupFetchAllParticipating?.() ?? {}); } catch { /* names from the chat list then */ }
+          await this.syncContactNames(current, link.endsAt - this.now());
           this.store.markSynced(this.now());
           return;
         }
