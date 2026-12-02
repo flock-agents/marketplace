@@ -79,7 +79,8 @@ export async function chat(o: { model: string; system: string; user: string; max
       spend.calls++; spend.in += j?.usage?.prompt_tokens ?? 0; spend.out += j?.usage?.completion_tokens ?? 0; spend.cost += j?.usage?.cost ?? 0;
       if (o.usage) { o.usage.out += j?.usage?.completion_tokens ?? 0; o.usage.think += j?.usage?.completion_tokens_details?.reasoning_tokens ?? 0; o.usage.cost += j?.usage?.cost ?? 0; }
       if (r.ok && typeof content === "string" && content.trim()) return content;
-      last = JSON.stringify(j?.error ?? j).slice(0, 300);
+      last = j?.error ? JSON.stringify(j.error).slice(0, 300)
+        : `no answer: finish ${j?.choices?.[0]?.finish_reason ?? "?"}, provider ${j?.provider ?? "?"}, out ${j?.usage?.completion_tokens ?? "?"} (think ${j?.usage?.completion_tokens_details?.reasoning_tokens ?? "?"})`;
     } catch (e) { last = String(e); }
     await Bun.sleep(2000 * (i + 1));
   }
@@ -118,6 +119,8 @@ export function appModel(o: { upstream: { balanced: string; fast: string; best?:
       const ps = schemaProblems(req.schema, json);
       if (!ps.length) return done({ ok: true, json, model: upstream });
       problem = `it does not match the schema: ${ps.join("; ")}`;
+      // A replay may keep each unusable answer to see why (MODEL_DUMP_DIR, never committed).
+      if (process.env.MODEL_DUMP_DIR) await Bun.write(`${process.env.MODEL_DUMP_DIR}/${req.purpose ?? "call"}-${Date.now()}.txt`, text);
     }
     return done({ ok: false, code: "invalid_output", message: problem });
   };
