@@ -1,5 +1,9 @@
 # Changelog
 
+## 5.0.0-beta.6
+
+- A person's own dish says how much in its name ("Four boiled eggs"), and the plan no longer repeats it as a note after the meal.
+
 ## 5.0.0-beta.5
 
 - "Looks good" moves things on, also when you ask something else in the same breath ("this looks good, what next?").
