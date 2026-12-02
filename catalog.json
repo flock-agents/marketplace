@@ -381,8 +381,8 @@
       "icon": "icon.svg",
       "repo": "flock-agents/marketplace",
       "path": "skills/whatsapp",
-      "latestVersion": "2.2.0",
-      "latestTag": "whatsapp-v2.2.0-rc1",
+      "latestVersion": "2.3.0",
+      "latestTag": "whatsapp-v2.3.0-rc1",
       "minFlockVersion": "0.25.0-beta.8",
       "publishedAt": "2026-11-25T00:00:00Z",
       "updatedAt": "2026-12-01T00:00:00Z"

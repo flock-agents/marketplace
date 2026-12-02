@@ -7,6 +7,9 @@
  *    HTTPS_PROXY in the environment (Bun's fetch ignores an agent). A NO_PROXY that would let WhatsApp
  *    skip the egress is refused;
  *  - history: only the chat list with a few recent messages and contact names (no recent or full history);
+ *    the names saved in the phone's contacts come from WhatsApp's contacts collection, asked for on its own
+ *    on every connection (only the changes after the first time), as Baileys only fetches it along with
+ *    the recent history;
  *  - never online (markOnlineOnConnect false), no link previews, no status updates, broadcasts or channels.
  * Media is never downloaded and profile pictures and presence are never asked for: no code here or in
  * the server calls them.
@@ -26,6 +29,7 @@ export interface WASocketLike {
   logout(msg?: string): Promise<void>;
   end(error?: Error): void;
   groupFetchAllParticipating?(): Promise<Record<string, { id?: string; subject?: string }>>;
+  resyncAppState?(collections: string[], isInitialSync: boolean): Promise<void>;
 }
 
 /** A connection's saved link: Baileys' credentials and keys in the data folder's auth/. */
@@ -118,6 +122,17 @@ export function egressOf(env: Record<string, string | undefined>, bunVersion: st
 export function historyFilter(proto: any): (n: { syncType?: number }) => boolean {
   const T = proto.HistorySync.HistorySyncType;
   return ({ syncType }) => syncType === T.INITIAL_BOOTSTRAP || syncType === T.PUSH_NAME;
+}
+
+/** WhatsApp's app-state collection holding the names saved in the phone's contacts. */
+export const CONTACTS_COLLECTION = "critical_unblock_low";
+
+/** Whether the saved contact names came across before: Baileys keeps the collection's version once it synced. */
+export async function contactsSynced(auth: AuthHandle): Promise<boolean> {
+  try {
+    const got = await auth.state.keys?.get?.("app-state-sync-version", [CONTACTS_COLLECTION]);
+    return !!got?.[CONTACTS_COLLECTION];
+  } catch { return false; }
 }
 
 /** Baileys' settings for one connection. */

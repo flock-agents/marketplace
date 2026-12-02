@@ -105,10 +105,13 @@ export class Store {
     if (chat) chat.name = name.trim();
   }
 
-  /** Contacts from WhatsApp: the saved name first, then the name they gave themselves. */
+  /** Contacts from WhatsApp: the saved name first, then the name they gave themselves. A contact WhatsApp
+   *  gives by its private id (@lid) is kept under its phone number when it has one, as its chat is. */
   applyContacts(contacts: any[]): void {
     for (const c of contacts ?? []) {
-      const jid = String(c?.id ?? "");
+      const id = String(c?.id ?? "");
+      const phone = String(c?.phoneNumber ?? "");
+      const jid = id.endsWith("@lid") && phone.endsWith("@s.whatsapp.net") ? phone : id;
       if (c?.name) this.setName(jid, c.name, true);
       else this.setName(jid, c?.notify ?? c?.verifiedName);
     }
