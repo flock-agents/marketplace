@@ -1,5 +1,136 @@
 # Changelog
 
+## 5.0.0-exp.7
+
+- I plan the week myself and stop asking you to pick dishes or days. You change anything you like once you see the plan.
+  I only ask when two of your own wishes clash, and your answer sticks for next time.
+
+## 5.0.0-exp.6
+
+- What you eat "mostly" stays a habit, not a rule for every meal, so a pulao night you picked stays in the plan.
+
+## 5.0.0-exp.5
+
+- When you ask for a meal a certain way, like "just ragi dosa for Appa", I keep it that way.
+
+## 5.0.0-exp.4
+
+- A meal you eat out or order in stays that way: I never plan food for it.
+- Dishes have their everyday names, like "Bhindi sabzi", and your usual roti and rice stay as you make them.
+- Something someone wants now and then comes now and then, not at every meal, and a yes about one meal stays about that meal.
+
+## 5.0.0-exp.3
+
+- A message I could not read right away is read again with your next one, so nothing you tell me gets lost.
+
+## 5.0.0-exp.2
+
+- A cook who comes twice a day keeps both visits, each with its own time and meals.
+
+## 5.0.0-exp.1
+
+- A fresh start for meal planning: tell me about your home again in a short chat, and I'll keep what you say in your own words, for each person or group.
+- Every plan is checked for each person, the cook's time and variety, and I keep improving it until it fits what you asked.
+- Every dish is a real dish, like "Moong dal" or "Bhindi sabzi", never just "Dal" or "Sabzi".
+- When you tell me what to change, I fix those meals, and any other meal that now goes against what you said.
+- Dates you mention, like "next Friday", are worked out from the calendar.
+- No more Family page: tell me in chat about your family, and the plan shows the result.
+- Each person's food is planned and checked for them: a meal only for who is actually there, and a little something made just for one person when it suits them.
+- Your own meals of the day, like a Sunday brunch or a festival dinner, and the days you order in, are planned as you have them.
+- What you tell me about your home is kept, every bit of it: your cook's times, who takes a tiffin, who eats out, and what each person needs.
+- I always ask whether anyone eats differently before your first plan.
+- Send your changes in one message or several in a row: I take them together.
+- After any change you get the whole plan again, day by day, so nothing looks missing.
+- Ask about the plan ("where did Friday go?") and I answer from it, with the whole plan.
+- Notes only when someone's plate is different that day, never "less oil" on every meal.
+- Repeats like the same sabzi or dal too often, or carrot two days running, are caught and changed.
+- A small change stays small: only the meals you named, and any meal that goes against what you just said.
+- Something you already told me during setup is never asked again; I only ask what's missing.
+- Fixing a few meals is quicker now: I look again only at the meals that need it.
+- A dish you keep for a set day, like khichdi on Friday, stays on that day.
+- Someone's usual dish, like oats for grandpa in the morning, comes as their own dish, and everyone else still gets the family's breakfast.
+- On a fasting day, the person fasting gets no plate at those meals.
+- During setup I ask once what time your cook comes and how long she has, so the plan fits her time.
+- When something in the plan could go either way, I ask you one quick question about what you prefer, and remember your answer for every plan after.
+
+## 4.6.2-exp.11
+
+- When you ask for changes, I make them in one go and keep working on the plan until it does what you asked. If I can't, I ask you one question instead of saying "I couldn't get this in yet" again and again.
+- When you tell me something to remember, like a visit, I say back what I noted, with the dates.
+
+## 4.6.2-exp.10
+
+- I keep a checklist of what your family asked for (like "rajma twice a week" or "lunch is roti and one sabzi") and plan to it.
+- Each plan is checked plate by plate, for every person, for the cooking time, and for variety across the week. I keep improving it until it fits.
+- If two of your wishes pull against each other, I ask you one clear question instead of guessing.
+- A small change only touches the meals you asked about.
+
+## 4.6.2-exp.9
+
+- When you tell me what to change, I first work out each thing you asked, with the real dates ("next Friday" is the Friday after this week's), then change only those meals.
+- After saving, I check each thing you asked against the plan. If one didn't go in, I try once more, and tell you plainly if it still isn't there.
+- My replies are short: the meals I changed, a line for anything I kept or couldn't do, and a question if I have one.
+- Reading your messages costs less now, with the same care.
+
+## 4.6.2-exp.8
+
+- "Sometimes we order in" stays a note for me, not a skipped meal. Set days out or in are still planned around.
+- For each meal I decide whether it is cooked, ordered in, eaten out or skipped, and who is at the table, with your words in front of me.
+- "Usually eggs, sometimes with roti" gives two plates, and I pick real egg dishes for them.
+- Visiting parents stay a group with their own needs; I no longer invent a person for them.
+- Before I save something big (a meal off for good, a strict rule, a new person, a long stay), I check it against your words once more.
+- Boxes and someone's own meal are chosen with the rest of the plate.
+- The Butler only says the plan is ready once it really is.
+
+## 4.6.2-exp.7
+
+- Plans come together with far fewer behind-the-scenes steps: I check each meal the same careful way, just all in one go.
+- When you change several meals in one message, I fit them all into the week together.
+
+## 4.6.2-exp.6
+
+- I decide what goes on each plate myself, with your family's words in front of me. When something looks off (a dish someone
+  avoids, the same dish twice, something new past your weekly number), I take it as a hint, not a rule.
+- When visitors keep a food rule, I can keep a dish for the family and give the visitors their own, or pick something everyone
+  eats.
+- Your changes go in as you ask. If I spot something worth a second look, I check once and then go with what fits.
+
+## 4.6.2-exp.5
+
+- When you comment on the plan, I look at the whole week and change what needs changing myself: say a dish comes too often
+  and I move one of its days to something that fits.
+- Not every comment needs a change. If something stays, I tell you why in a line.
+- After a change I check the rest of the week, and fix anything the change made worse.
+- If I really can't tell what you mean, I ask you one short question.
+- The plan you're setting up counts as agreed once your changes are in.
+- When we set up, I ask what you generally eat for breakfast, lunch and dinner in one go. The last few days are just examples.
+- How often a dish comes and how it's spread over the days is judged for your family, not by a fixed weekly count.
+- A dish you take off someone's plate stays off that meal.
+
+## 4.6.2-exp.4
+
+- While setting up, I plan the next days only after you have seen the first ones and said they work (or told me what to
+  swap). If you didn't get them, I send them again first.
+- The plan's messages now reach you even when a reply goes astray.
+- A festival you keep is mentioned only in a week it falls in.
+- A question about a meal's plate is asked once, never again under a plan.
+- Your days are now planned together in one go, then checked, and only a meal that doesn't work is looked at again.
+- A meal type you named ("some days aloo, some days beans") is planned as a real dish, like Jeera aloo or Beans sabzi.
+- A dish you have twice a week is spread out, never on two days in a row.
+- If planning takes longer than usual, I tell you so, and never send a rough plan instead.
+- When you name a meal and what you want there, I change it. I only mention meals you asked about.
+
+## 4.6.2-exp.3
+
+- Experiment: each meal's dishes are now picked by reading your own words for that meal, who is eating, the week so far and
+  the cook's visit, from your own dishes and a few that fit your plates. Every pick still keeps your food rules.
+- Each meal is checked in small, simple questions (does it suit each person, is it too soon again, is it a full meal for you,
+  is it fair work for the cook), and the plan is judged from those.
+- A dish saved for one person stays theirs; it is never used as the family's dish.
+- No dish is planned that nobody at the table can eat.
+- When a visit's start could be either of two days ("next Friday"), I ask once which one.
+- A change you ask for one meal changes only that meal. If other days would change too, I ask first.
+- A note you said needs no planning is no longer shown on every meal.
 ## 4.6.4
 
 - Setting up with none of your dishes known: "suggest some", "I don't know" or "leave it for now" plans the first days with

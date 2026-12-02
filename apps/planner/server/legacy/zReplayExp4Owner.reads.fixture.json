@@ -1,0 +1,495 @@
+[
+ {
+  "at": "2026-11-30T18:31:38.997Z",
+  "lines": [
+   "0. Yogesh: yeah hi, so the main thing is just planning meals for the week, like what kritika should cook or order. she's always deciding last minute what to make and sometimes we end up ordering or making something random. so if you can just help us plan ahead that would be good. also maybe help with the shopping list so we don't forget stuff. that's the main thing really",
+   "1. Kritika: the main thing is just planning meals for the week, like what kritika should cook or order. she's always deciding last minute what to make and sometimes we end up ordering or making something random. so if you can just help us plan ahead that would be good. also maybe help with the shopping list so we don't forget stuff."
+  ],
+  "answer": {
+   "people": [
+    {
+     "op": "add",
+     "name": "Kritika",
+     "quote": "what kritika should cook or order"
+    }
+   ],
+   "roles": {
+    "decides": [
+     "Kritika"
+    ],
+    "quote": "what kritika should cook or order. she's always deciding last minute what to make"
+   },
+   "answered": [
+    {
+     "id": "pain",
+     "quote": "she's always deciding last minute what to make and sometimes we end up ordering or making something random. so if you can just help us plan ahead that would be good. also maybe help with the shopping list so we don't forget stuff."
+    }
+   ]
+  }
+ },
+ {
+  "at": "2026-11-30T18:32:20.417Z",
+  "lines": [
+   "0. Yogesh: so we have a cook who comes in the morning around 6 and then again in the evening around 5 or 6:30. kritika decides what to make mostly. we don't really have fixed days for eating out, it's just random when we're busy or tired. maybe once or twice a week we order something but nothing planned",
+   "1. cook: we have a cook who comes in the morning around 6 and then again in the evening around 5 or 6:30. kritika decides what to make mostly.",
+   "2. we don't really have fixed days for eating out, it's just random when we're busy or tired. maybe once or twice a week we order something but nothing planned"
+  ],
+  "answer": {
+   "cooks": [
+    {
+     "op": "add",
+     "visits": [
+      {
+       "at": "06:00"
+      }
+     ],
+     "words": "Also visits in the evening around 5:00 or 6:30.",
+     "quote": "we have a cook who comes in the morning around 6 and then again in the evening around 5 or 6:30"
+    }
+   ],
+   "answered": [
+    {
+     "id": "otherDays",
+     "quote": "we have a cook who comes in the morning around 6 and then again in the evening around 5 or 6:30"
+    }
+   ]
+  }
+ },
+ {
+  "at": "2026-11-30T18:33:01.897Z",
+  "lines": [
+   "Q: Thanks, that helps a lot. On weekdays, who has lunch at home, who carries lunch from home, and who eats out? ```waiting-on-user {\"question\": \"On weekdays, who has lunch at home, who carries lunch from home, and who eats out?\"} ```",
+   "0. Yogesh: oh so kritika and evani are usually at home for lunch. i mostly eat at office, but sometimes i come back or kritika packs something for me. depends on the day really. mostly i'm out though",
+   "1. kritika and evani are usually at home for lunch. i mostly eat at office, but sometimes i come back or kritika packs something for me. depends on the day really. mostly i'm out though"
+  ],
+  "answer": {
+   "people": [
+    {
+     "op": "add",
+     "name": "Kritika",
+     "home": "usually",
+     "quote": "kritika and evani are usually at home for lunch"
+    },
+    {
+     "op": "add",
+     "name": "Evani",
+     "home": "usually",
+     "quote": "kritika and evani are usually at home for lunch"
+    }
+   ],
+   "weekday_lunch": [
+    {
+     "person": "Kritika",
+     "lunch": "home",
+     "quote": "kritika and evani are usually at home for lunch"
+    },
+    {
+     "person": "Evani",
+     "lunch": "home",
+     "quote": "kritika and evani are usually at home for lunch"
+    },
+    {
+     "person": "Yogesh",
+     "lunch": "away",
+     "quote": "i mostly eat at office"
+    }
+   ],
+   "answered": [
+    {
+     "id": "lunchWhere",
+     "quote": "kritika and evani are usually at home for lunch. i mostly eat at office, but sometimes i come back or kritika packs something for me."
+    }
+   ]
+  }
+ },
+ {
+  "at": "2026-11-30T18:33:51.600Z",
+  "lines": [
+   "Q: Nice, thanks. Two quick ones so I can get a feel for your usual food: 1. What did the family have for breakfast over the past week? 2. And what did you all have for lunch? A voice note is fine too. ```waiting-on-user {\"question\": \"What did the family have for breakfast and lunch over the past week?\"} ```",
+   "0. Yogesh: ok so breakfast is usually just eggs for me and kritika, like scrambled or omelette, sometimes with toast. evani has the same or sometimes just milk and cereal or a banana. lunch is mostly roti and one sabzi, like aloo or bhindi or something, that's what kritika makes. oh and we have dosa or uttapam maybe once or twice a week for breakfast actually, i forgot to mention that. for lunch it's usually just the roti sabzi thing because the cook is rushed in the morning so kritika doesn't want to do too much. sometimes there's dal at dinner instead. that's pretty much it, nothing fancy",
+   "1. Yogesh and Kritika: breakfast is usually just eggs for me and kritika, like scrambled or omelette, sometimes with toast.",
+   "2. Evani: evani has the same or sometimes just milk and cereal or a banana.",
+   "3. we have dosa or uttapam maybe once or twice a week for breakfast actually",
+   "4. lunch is mostly roti and one sabzi, like aloo or bhindi or something, that's what kritika makes. for lunch it's usually just the roti sabzi thing because the cook is rushed in the morning so kritika doesn't want to do too much.",
+   "5. sometimes there's dal at dinner instead"
+  ],
+  "answer": {
+   "people": [
+    {
+     "op": "add",
+     "name": "Kritika",
+     "home": "usually",
+     "quote": "breakfast is usually just eggs for me and kritika"
+    },
+    {
+     "op": "add",
+     "name": "Evani",
+     "home": "usually",
+     "quote": "evani has the same or sometimes just milk and cereal or a banana."
+    }
+   ],
+   "meals": [
+    {
+     "op": "add",
+     "name": "Evani's breakfast",
+     "kind": "custom",
+     "instead_of": "Breakfast",
+     "usual_people": [
+      "Evani"
+     ],
+     "quote": "sometimes just milk and cereal or a banana"
+    }
+   ],
+   "plates": [
+    {
+     "op": "add",
+     "meal": "Breakfast",
+     "frequency": "usually",
+     "parts": [
+      {
+       "kind": "Egg",
+       "sub": "Eggs",
+       "dishes": [
+        "Scrambled eggs",
+        "Omelette"
+       ]
+      }
+     ],
+     "quote": "breakfast is usually just eggs for me and kritika, like scrambled or omelette"
+    },
+    {
+     "op": "add",
+     "meal": "Breakfast",
+     "frequency": "sometimes",
+     "parts": [
+      {
+       "kind": "Egg",
+       "sub": "Eggs",
+       "dishes": [
+        "Scrambled eggs",
+        "Omelette"
+       ]
+      },
+      {
+       "kind": "Toast",
+       "dishes": [
+        "Toast"
+       ]
+      }
+     ],
+     "quote": "like scrambled or omelette, sometimes with toast"
+    },
+    {
+     "op": "add",
+     "meal": "Breakfast",
+     "frequency": "sometimes",
+     "often": "maybe once or twice a week",
+     "parts": [
+      {
+       "kind": "Dosa",
+       "dishes": [
+        "Dosa",
+        "Uttapam"
+       ]
+      }
+     ],
+     "quote": "we have dosa or uttapam maybe once or twice a week for breakfast"
+    },
+    {
+     "op": "add",
+     "meal": "Evani's breakfast",
+     "frequency": "sometimes",
+     "parts": [
+      {
+       "kind": "Cereal",
+       "words": "cereal"
+      },
+      {
+       "kind": "own",
+       "dishes": [
+        "Milk"
+       ]
+      }
+     ],
+     "quote": "sometimes just milk and cereal"
+    },
+    {
+     "op": "add",
+     "meal": "Evani's breakfast",
+     "frequency": "sometimes",
+     "parts": [
+      {
+       "kind": "Fruit",
+       "dishes": [
+        "Banana"
+       ]
+      }
+     ],
+     "quote": "sometimes just milk and cereal or a banana"
+    },
+    {
+     "op": "add",
+     "meal": "Lunch",
+     "frequency": "usually",
+     "parts": [
+      {
+       "kind": "Roti",
+       "dishes": [
+        "Roti"
+       ]
+      },
+      {
+       "kind": "Sabzi",
+       "sub": "Sabzi",
+       "dishes": [
+        "Aloo",
+        "Bhindi"
+       ],
+       "words": "one sabzi"
+      }
+     ],
+     "quote": "lunch is mostly roti and one sabzi, like aloo or bhindi or something"
+    },
+    {
+     "op": "add",
+     "meal": "Dinner",
+     "frequency": "sometimes",
+     "parts": [
+      {
+       "kind": "Dal",
+       "sub": "Dal",
+       "words": "dal"
+      }
+     ],
+     "quote": "sometimes there's dal at dinner instead"
+    }
+   ],
+   "contains": [
+    {
+     "dish": "Scrambled eggs",
+     "tags": [
+      "egg"
+     ],
+     "keeps": [
+      "high_protein"
+     ]
+    },
+    {
+     "dish": "Omelette",
+     "tags": [
+      "egg",
+      "onion_garlic"
+     ],
+     "keeps": [
+      "high_protein"
+     ]
+    },
+    {
+     "dish": "Toast",
+     "tags": [
+      "wheat"
+     ],
+     "keeps": []
+    },
+    {
+     "dish": "Dosa",
+     "tags": [
+      "white_rice"
+     ],
+     "keeps": []
+    },
+    {
+     "dish": "Uttapam",
+     "tags": [
+      "white_rice",
+      "onion_garlic"
+     ],
+     "keeps": []
+    },
+    {
+     "dish": "Milk",
+     "tags": [
+      "dairy"
+     ],
+     "keeps": []
+    },
+    {
+     "dish": "Banana",
+     "tags": [],
+     "keeps": []
+    },
+    {
+     "dish": "Roti",
+     "tags": [
+      "wheat"
+     ],
+     "keeps": []
+    },
+    {
+     "dish": "Aloo",
+     "tags": [
+      "root_veg",
+      "onion_garlic"
+     ],
+     "keeps": []
+    },
+    {
+     "dish": "Bhindi",
+     "tags": [
+      "onion_garlic"
+     ],
+     "keeps": []
+    }
+   ],
+   "cooks": [
+    {
+     "op": "change",
+     "visits": [
+      {
+       "at": "06:00"
+      }
+     ],
+     "words": "Also visits in the evening around 5:00 or 6:30.",
+     "time_limit": "rushed in the morning",
+     "quote": "the cook is rushed in the morning"
+    }
+   ],
+   "plan_style": {
+    "effort": {
+     "level": "simple",
+     "quote": "nothing fancy"
+    }
+   },
+   "answered": [
+    {
+     "id": "familyBreakfast",
+     "quote": "breakfast is usually just eggs for me and kritika, like scrambled or omelette, sometimes with toast."
+    },
+    {
+     "id": "familyLunch",
+     "quote": "lunch is mostly roti and one sabzi, like aloo or bhindi or something"
+    },
+    {
+     "id": "familyDinner",
+     "quote": "sometimes there's dal at dinner instead"
+    },
+    {
+     "id": "differently",
+     "quote": "evani has the same or sometimes just milk and cereal or a banana."
+    }
+   ]
+  }
+ },
+ {
+  "at": "2026-11-30T18:34:33.549Z",
+  "lines": [
+   "Q: Almost there, two last checks: 1. Just to check: who are Kritika and Evani to you, and are those the right spellings? 2. Anything special, like something someone doesn't eat, an allergy or a fasting day? ```waiting-on-user {\"question\": \"Who are Kritika and Evani to you (and right spellings)? And anything special, like a dislike, an allergy or a fasting day?\"} ```",
+   "0. Yogesh: yeah kritika is my wife and evani is our daughter, she's 5. spellings are right. oh and we're vegetarian, all of us eat eggs though. my parents visit sometimes and they don't eat eggs so we skip egg dishes when they're here. that's about it, nothing else really",
+   "1. Kritika: kritika is my wife",
+   "2. Evani: evani is our daughter, she's 5",
+   "3. we're vegetarian, all of us eat eggs though. my parents visit sometimes and they don't eat eggs so we skip egg dishes when they're here."
+  ],
+  "answer": {
+   "people": [
+    {
+     "op": "add",
+     "name": "Kritika",
+     "relationship": "wife",
+     "group": "adult",
+     "home": "usually",
+     "quote": "kritika is my wife"
+    },
+    {
+     "op": "add",
+     "name": "Evani",
+     "relationship": "daughter",
+     "group": "child",
+     "home": "usually",
+     "age": 5,
+     "quote": "evani is our daughter, she's 5"
+    },
+    {
+     "op": "add",
+     "name": "Parents",
+     "label": "Parents",
+     "relationship": "parents",
+     "group": "elder",
+     "home": "visits",
+     "quote": "my parents visit sometimes"
+    }
+   ],
+   "profiles": [
+    {
+     "who": "house",
+     "diet": "veg_egg",
+     "quote": "we're vegetarian, all of us eat eggs though"
+    },
+    {
+     "who": "Parents",
+     "never": [
+      "egg"
+     ],
+     "quote": "they don't eat eggs"
+    }
+   ],
+   "rules": [
+    {
+     "op": "add",
+     "what": "avoid",
+     "hard": true,
+     "items": [
+      "egg"
+     ],
+     "when_present": [
+      "Parents"
+     ],
+     "words": "No egg dishes when Parents are visiting",
+     "quote": "we skip egg dishes when they're here"
+    }
+   ],
+   "answered": [
+    {
+     "id": "differently",
+     "quote": "we're vegetarian, all of us eat eggs though. my parents visit sometimes and they don't eat eggs so we skip egg dishes when they're here."
+    }
+   ],
+   "asks": [
+    {
+     "kind": "who",
+     "about": "Parents",
+     "text": "What are your parents' names?"
+    }
+   ]
+  }
+ },
+ {
+  "at": "2026-11-30T18:35:14.744Z",
+  "lines": [
+   "Q: Thanks, that's really helpful. What are your parents' names? ```waiting-on-user {\"question\": \"What are your parents' names?\"} ```",
+   "0. Yogesh: oh, my dad is rajesh and mum is sunita. but honestly you don't need to worry about them much, they just visit sometimes. we'll let you know when they're coming",
+   "1. my dad is rajesh and mum is sunita. but honestly you don't need to worry about them much, they just visit sometimes. we'll let you know when they're coming"
+  ],
+  "answer": {
+   "people": [
+    {
+     "op": "add",
+     "name": "Rajesh",
+     "relationship": "father",
+     "group": "elder",
+     "home": "visits",
+     "of": "6f69398f-f480-4852-8525-57ab202112b2",
+     "quote": "my dad is rajesh"
+    },
+    {
+     "op": "add",
+     "name": "Sunita",
+     "relationship": "mother",
+     "group": "elder",
+     "home": "visits",
+     "of": "6f69398f-f480-4852-8525-57ab202112b2",
+     "quote": "mum is sunita"
+    }
+   ]
+  }
+ }
+]

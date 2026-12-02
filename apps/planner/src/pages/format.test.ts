@@ -1,8 +1,8 @@
 import { describe, expect, it } from "bun:test";
 import { APP_NAMES, SUBSCRIPTION_UNNAMED, TAG_TEXT } from "../../server/db/constants";
-import { agentName, cartNote, cookingDaysText, cartTitle, debouncePicks, dishNote, eventRows, forText, itemCallout, itemSubtitle, orderLabel, orderRow, outsideText, pantryTabs,
-  mealLines, patternFields, patternSource, pickerItems, profileWaiting, recipeSourceLabel, statusTone, subscriptionTag, syncPicker, TAG_TONES, textList, weekTitle,
-  cookDetails, cookVisitsText, linkWeek, plannedText, ruleChip, weekToOpen } from "./format";
+import { agentName, cartNote, cartTitle, debouncePicks, dishNote, eventRows, forText, itemCallout, itemSubtitle, orderLabel, orderRow, outsideText, pantryTabs,
+  mealLines, patternFields, patternSource, pickerItems, recipeSourceLabel, statusTone, subscriptionTag, syncPicker, TAG_TONES, textList, weekTitle,
+  linkWeek, plannedText, weekToOpen } from "./format";
 
 describe("mealLines", () => {
   const everyone = ["Shiva", "Agastya", "Meera"];
@@ -27,15 +27,6 @@ describe("mealLines", () => {
   it("carries the meal's note, and an ordered-in meal says so", () => {
     expect(mealLines({ note: "cook comes late", dishes: [{ name: "Poha" }] }, everyone)).toEqual({ title: "Poha", secondary: "cook comes late" });
     expect(mealLines({ ordered_in: true, note: "pizza night", dishes: [] })).toEqual({ title: "Ordered in", secondary: "pizza night" });
-  });
-});
-
-describe("profileWaiting", () => {
-  it("is true while a profile from the old Meal Planner waits to be turned into the Family page", () => {
-    expect(profileWaiting({ profile_to_structure: "2 adults and Agastya (6). Veg on Tuesdays." })).toBe(true);
-    expect(profileWaiting({ profile_to_structure: null })).toBe(false);
-    expect(profileWaiting({ profile_to_structure: "  " })).toBe(false);
-    expect(profileWaiting({})).toBe(false);
   });
 });
 
@@ -308,62 +299,6 @@ describe("weekTitle", () => {
   });
   it("names both months when the week crosses one", () => {
     expect(weekTitle("2026-11-30")).toBe("30 Nov – 6 Dec");
-  });
-});
-
-describe("cookingDaysText", () => {
-  it("reads a run of days as a range, with the days off", () => {
-    expect(cookingDaysText(["Mon", "Tue", "Wed", "Thu", "Fri", "Sat"])).toBe("Mon – Sat (Sunday off)");
-    expect(cookingDaysText(["Mon", "Tue", "Wed", "Thu", "Fri"])).toBe("Mon – Fri (Saturday and Sunday off)");
-  });
-  it("is every day when no day is off", () => {
-    expect(cookingDaysText(["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"])).toBe("Every day");
-  });
-  it("lists days that are not a run, in week order", () => {
-    expect(cookingDaysText(["Fri", "Mon", "Wed"])).toBe("Mon, Wed, Fri");
-    expect(cookingDaysText(["Sat", "Sun"])).toBe("Sat, Sun");
-    expect(cookingDaysText([])).toBe("No days");
-  });
-});
-
-describe("ruleChip", () => {
-  it("reads what the rule says, never its opposite; a rule with no days holds in general; an other rule is its note", () => {
-    expect(ruleChip({ kind: "no_eggs", days: ["Tue"] })).toEqual({ label: "Tue", value: "No eggs" });
-    expect(ruleChip({ kind: "egg", days: ["Thu"] })).toEqual({ label: "Thu", value: "Eggs but no meat" });
-    expect(ruleChip({ kind: "veg", days: ["Tue", "Thu"], note: "Nani only" })).toEqual({ label: "Tue, Thu", value: "Vegetarian: Nani only" });
-    expect(ruleChip({ kind: "other", days: [], note: "Mostly vegetarian" })).toEqual({ label: "In general", value: "Mostly vegetarian" });
-  });
-
-  it("a checked rule reads as the rule: who, the meals, the foods (a category by its name), the swap, the cap", () => {
-    expect(ruleChip({ kind: "only", who: "Meera", days: [], slots: ["Breakfast"], items: ["plain idli", "banana sheera"], note: "her choice" }))
-      .toEqual({ label: "In general", value: "Meera eats only plain idli, banana sheera at Breakfast: her choice" });
-    expect(ruleChip({ kind: "avoid", days: ["Tue"], items: ["@root_veg"] })).toEqual({ label: "Tue", value: "No root vegetables" });
-    expect(ruleChip({ kind: "swap", who: "Lakshmi", days: [], items: ["@white_rice"], to: "millet" })).toEqual({ label: "In general", value: "Lakshmi has millet in place of white rice" });
-    expect(ruleChip({ kind: "require", who: "Shiva", days: [], slots: ["Lunch", "Dinner"], items: ["@protein"] })).toEqual({ label: "In general", value: "Shiva has protein at Lunch, Dinner" });
-    expect(ruleChip({ kind: "cap", days: [], items: ["chapati", "phulka"], per_week: 2 })).toEqual({ label: "In general", value: "Chapati, phulka in at most 2 meals a week" });
-    expect(ruleChip({ kind: "only", who: "Lakshmi", days: ["Thu"], items: ["sabudana khichdi", "fruit"] })).toEqual({ label: "Thu", value: "Lakshmi eats only sabudana khichdi, fruit" });
-  });
-});
-
-describe("cookDetails", () => {
-  it("lists only what was said about the cook", () => {
-    expect(cookDetails({ cook_makes_well: "dosa", cook_wont_make: "non-veg", cook_time_limit: "a dish or two in the morning", cook_new_recipes: "set_menu" })).toEqual([
-      { label: "Makes well", value: "dosa" }, { label: "Doesn't make", value: "non-veg" }, { label: "Cook's time", value: "a dish or two in the morning" },
-      { label: "New recipes", value: "Better with familiar dishes" }]);
-    expect(cookDetails({ cook_makes_well: null, cook_wont_make: null, cook_time_limit: null, cook_new_recipes: "open" })).toEqual([{ label: "New recipes", value: "Open to new recipes" }]);
-  });
-});
-
-describe("cookVisitsText", () => {
-  it("says each visit, with its meals when they were said", () => {
-    expect(cookVisitsText([])).toBeNull();
-    expect(cookVisitsText([{ at: "07:30" }])).toBe("comes at 7:30 am");
-    expect(cookVisitsText([{ at: "06:00", meals: ["Breakfast", "Lunch"] }, { at: "16:30", meals: ["Dinner"] }])).toBe("comes at 6 am (Breakfast, Lunch) and 4:30 pm (Dinner)");
-  });
-  it("says a visit with no clock time by its meals (a cook setup saved from \"morning\" and \"afternoon\", F5)", () => {
-    expect(cookVisitsText([], [["Breakfast", "Lunch"], ["Dinner"]])).toBe("comes for Breakfast, Lunch and for Dinner");
-    expect(cookVisitsText([{ at: "07:00", meals: ["Breakfast"] }], [["Dinner"]])).toBe("comes at 7 am (Breakfast) and for Dinner");
-    expect(cookVisitsText([], [])).toBeNull();
   });
 });
 

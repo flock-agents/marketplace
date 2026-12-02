@@ -1,47 +1,21 @@
 // The app's operations for its agent (flock.app.json agentInterface.operations; Flock puts them in the paired agent's
 // context and relays the api tool's `POST /api/apps/<app>/ops/<name>` here). The app owns how its agent works: each operation
 // is a thin door onto the app's own route, so validation, change hooks and recomputes stay in one place, and every write
-// is stamped as the agent's (x-flock-agent) exactly as a direct call would be. The full guide is the `guide` operation.
+// is stamped as the agent's (x-flock-agent) exactly as a direct call would be. How to use them is the app's skill (skills/planner).
 import type { Hono } from "hono";
 import type { OpHandler } from "@flock/app-sdk";
-import guide from "./agent-guide.md" with { type: "text" };
-import { modelStats } from "./model";
+import { callsSince, modelStats } from "./model";
 
 type Call = { method: "GET" | "POST" | "PATCH" | "DELETE"; path: string; body?: unknown };
 type Route = (p: Record<string, unknown>) => Call | { error: string; code: string; status: number };
 
 /** Each operation: where it goes in the app's own API. */
 export const ROUTES: Record<string, Route> = {
-  set_person: (p) => ({ method: "POST", path: "/api/family/people", body: p }),
-  set_cook: (p) => ({ method: "POST", path: "/api/family/cook", body: p }),
   set_shopping_apps: (p) => ({ method: "POST", path: "/api/family/shopping-apps", body: p }),
-  apply_setup: (p) => ({ method: "POST", path: "/api/family/setup", body: p }),
   status: (p) => ({ method: "POST", path: "/api/setup/status", body: p }),
-  set_answered: (p) => ({ method: "POST", path: "/api/setup/answered", body: p }),
-  // The Butler's one write path for what the family says about food, the setup's first plan, and plan feedback (update.ts).
-  update: (p) => ({ method: "POST", path: "/api/setup/update", body: p }),
-  plan: (p) => ({ method: "POST", path: "/api/setup/plan", body: p }),
-  feedback: (p) => ({ method: "POST", path: "/api/setup/feedback", body: p }),
-  // A whole week ({ week_start }), from a date ({ from, days }), or some meals again ({ meals }: a rule change's stale ones).
-  make_plan: (p) => {
-    const week = p.week_start !== undefined && p.week_start !== null, range = p.from !== undefined || p.days !== undefined, meals = p.meals !== undefined;
-    if (Number(week) + Number(range) + Number(meals) > 1)
-      return { error: "send one of: week_start (a whole week), from and days (some days), or meals (those meals again)", code: "APP_REFUSED", status: 400 };
-    if (meals) return { method: "POST", path: "/api/plan/meals", body: { meals: p.meals } };
-    if (range) return { method: "POST", path: "/api/plan", body: p };
-    if (typeof p.week_start === "string" || typeof p.week_start === "number")
-      return { method: "POST", path: `/api/weeks/${encodeURIComponent(String(p.week_start))}/make-plan`, body: p };
-    return { error: "send week_start (the week's Monday as YYYY-MM-DD), or from (YYYY-MM-DD) and days (how many)", code: "APP_REFUSED", status: 400 };
-  },
-  // Later changes (docs/slot-model-spec.md §6) and the answer to the next-day question (§5.7): changes.ts.
-  set_slot: (p) => ({ method: "POST", path: "/api/slots", body: p }),
-  set_slot_day: (p) => ({ method: "POST", path: "/api/slot-days", body: p }),
-  add_dish: (p) => ({ method: "POST", path: "/api/library", body: p }),
-  set_rule: (p) => ({ method: "POST", path: "/api/rules", body: p }),
-  set_setting: (p) => ({ method: "POST", path: "/api/planner-settings", body: p }),
-  record_made: (p) => ({ method: "POST", path: "/api/slot-days/made", body: p }),
-  record_feedback: (p) => ({ method: "POST", path: "/api/slot-days/feedback", body: p }),
-  set_regular: (p) => ({ method: "POST", path: "/api/regulars", body: p }),
+  // The meals: everything the family says about food or the plan goes to tell; plan plans some days or a week (core/routes.ts).
+  tell: (p) => ({ method: "POST", path: "/api/tell", body: p }),
+  plan: (p) => ({ method: "POST", path: "/api/plan", body: p }),
   import_order_history: (p) => ({ method: "POST", path: "/api/order-history", body: p }),
   record_bought_outside: (p) => ({ method: "POST", path: "/api/items/outside", body: p }),
   set_item: (p) => ({ method: "POST", path: "/api/items", body: p }),
@@ -67,35 +41,17 @@ export const ROUTES: Record<string, Route> = {
   remember_product: (p) => ({ method: "POST", path: "/api/products", body: p }),
   save_recipe: (p) => ({ method: "POST", path: "/api/recipes/save", body: p }),
   set_dish_video: (p) => ({ method: "POST", path: "/api/dish-book/video", body: p }),
-  rate_dishes: (p) => ({ method: "POST", path: "/api/dish-book/ratings", body: p }),
-  get_dish: (p) => typeof p.dish === "string" && p.dish.trim()
-    ? { method: "GET", path: `/api/dish-book?dish=${encodeURIComponent(p.dish.trim())}` }
-    : { error: "dish is required: the dish's name, as planned", code: "APP_REFUSED", status: 400 },
 };
 
 /** Each operation's fields, exactly as its route reads them (the guide and the manifest name the same: manifest.test.ts holds
  *  them equal). A field outside the list is refused with the list, so a guessed field never passes unread. `need`: the fields
- *  it cannot do without. */
-export const FIELDS: Record<string, { fields: string[]; need?: string[] }> = {
-  guide: { fields: [] },
-  set_person: { fields: ["name", "relationship", "group", "portions", "diet", "allergies", "dislikes", "targets", "usually_home", "home", "label", "note", "remove"], need: ["name"] },
-  set_cook: { fields: ["name", "days", "arrival", "makes_well", "wont_make", "time_limit", "new_recipes", "note"], need: ["name"] },
+ *  it cannot do without; `flock`: fields Flock itself adds to the call, taken but never named to the agent. */
+export const FIELDS: Record<string, { fields: string[]; need?: string[]; flock?: string[] }> = {
   set_shopping_apps: { fields: ["main", "fallback", "connected"], need: ["main", "connected"] },
-  apply_setup: { fields: ["household", "transcript", "butler"], need: ["transcript"] },
   status: { fields: ["person"] },
-  set_answered: { fields: ["ids", "skipped", "remove"], need: ["ids"] },
-  update: { fields: ["updates", "chat", "butler"] },
-  plan: { fields: ["from", "days", "suggest_new"] },
-  feedback: { fields: ["words", "who", "chat"], need: ["words"] },
-  make_plan: { fields: ["week_start", "from", "days", "keep_edited", "meals", "household", "suggest_new"] },
-  set_slot: { fields: ["name", "kind", "addon_of", "usual_people", "days", "skip_days", "order", "remove"], need: ["name"] },
-  set_slot_day: { fields: ["date", "slot", "people", "add_people", "remove_people", "guests", "occasion", "new_dishes_allowed", "skip", "dishes"], need: ["date", "slot"] },
-  add_dish: { fields: ["name", "slot", "frequency", "days", "quote", "link"], need: ["name", "slot"] },
-  set_rule: { fields: ["id", "hard", "what", "who", "slots", "days", "items", "to", "frequency", "per_meal", "fast", "fasting_food", "when_present", "strength", "when", "allergy", "quote", "remove"] },
-  set_setting: { fields: ["new_dishes_per_week"], need: ["new_dishes_per_week"] },
-  record_made: { fields: ["date", "slot", "dishes"], need: ["date", "slot", "dishes"] },
-  record_feedback: { fields: ["date", "slot", "dish", "who", "made", "liked", "again", "answer", "quote"], need: ["date", "dish"] },
-  set_regular: { fields: ["item", "amount", "unit", "every", "times_per_week", "weekdays", "for_whom", "active", "paused_until", "remove"], need: ["item"] },
+  plan: { fields: ["from", "days", "week_start"] },
+  // chat: Flock adds the setup chat's lines to the setup's update operation itself; lines or chat carries what was said.
+  tell: { fields: ["lines", "butler"], flock: ["chat"] },
   import_order_history: { fields: ["app", "account", "orders"], need: ["app", "orders"] },
   record_bought_outside: { fields: ["item", "date"], need: ["item"] },
   set_item: { fields: ["item", "group", "usual_amount", "unit", "every_days", "follows_plan", "dont_ask", "snooze_days"], need: ["item"] },
@@ -111,15 +67,8 @@ export const FIELDS: Record<string, { fields: string[]; need?: string[] }> = {
   remember_product: { fields: ["item", "app", "product_id", "name_on_app", "pack", "pack_amount", "pack_unit", "price", "image"], need: ["item", "app", "product_id", "name_on_app"] },
   save_recipe: { fields: ["recipe_id", "name", "links", "notes", "ingredients", "tags", "for", "thumbnail"] },
   set_dish_video: { fields: ["dish", "dish_id", "url", "title", "thumbnail", "remove"] },
-  rate_dishes: { fields: ["date", "ratings"], need: ["ratings"] },
-  get_dish: { fields: ["dish"], need: ["dish"] },
 };
 
-/** A field sent to the wrong operation that has a home elsewhere: the refusal names that operation. */
-const MOVED: Record<string, Record<string, string>> = {
-  // Sim run 9: a cook correction sent its times as visits (the interview's fact name), and the 7:30 was lost.
-  set_cook: { times: "the times go in arrival: [{ at, meals }]" },
-};
 
 /** How alike two names are: shared words count most, then the edit distance between them. Lower is closer. */
 function distance(a: string, b: string): number {
@@ -140,15 +89,19 @@ export function closest(given: string, names: string[]): string | null {
   for (const n of names) { const d = distance(given, n); if (d < score) { score = d; best = n; } }
   return best !== null && score <= Math.max(3, Math.ceil(given.length / 2)) ? best : null;
 }
-/** Words an agent reaches for that name another operation: "save" and "add" a person is set_person. */
+/** Words an agent reaches for that name another operation: "save" and "add" a dish video is set_dish_video. */
 const OP_WORDS: Record<string, string> = { save: "set", add: "set", update: "set", create: "set", change: "set", edit: "set", put: "set" };
+
+/** The prefix Flock gives this app's operations as the Butler's tools. */
+const TOOL_PREFIX = /^planner_/i;
 
 const fieldList = (op: string) => (FIELDS[op].fields.length ? FIELDS[op].fields.join(", ") : "none");
 
 /** The answer to an operation the app does not have: the closest one and its fields. (Flock answers an undeclared name itself
  *  today; this is the text for when it asks the app.) */
 export function unknownOperation(name: string): { error: string; code: string; status: number } {
-  const swapped = name.split("_").map((w) => OP_WORDS[w.toLowerCase()] ?? w).join("_");
+  // The Butler's tool name (planner_plan) is the operation's name with the app's prefix: plan.
+  const swapped = name.replace(TOOL_PREFIX, "").split("_").map((w) => OP_WORDS[w.toLowerCase()] ?? w).join("_");
   const known = Object.keys(FIELDS);
   const near = known.includes(swapped) ? swapped : closest(swapped, known) ?? closest(name, known);
   const hint = near ? ` Did you mean ${near}? Its fields: ${fieldList(near)}.` : "";
@@ -159,35 +112,23 @@ export function unknownOperation(name: string): { error: string; code: string; s
 export function checkFields(op: string, p: Record<string, unknown>): { error: string; code: string; status: number } | null {
   const spec = FIELDS[op];
   if (!spec) return null;
-  const wrong = Object.keys(p).filter((k) => !spec.fields.includes(k));
+  const wrong = Object.keys(p).filter((k) => !spec.fields.includes(k) && !(spec.flock ?? []).includes(k));
   const missing = (spec.need ?? []).filter((k) => p[k] === undefined || p[k] === null);
   if (!wrong.length && !missing.length) return null;
   const said: string[] = [];
   for (const k of wrong) {
-    const moved = MOVED[op]?.[k];
-    const near = moved ? null : closest(k, spec.fields);
-    said.push(moved ? `${op} does not take ${k}: ${moved}.` : `${op} does not take ${k}${near ? ` (did you mean ${near}?)` : ""}.`);
+    const near = closest(k, spec.fields);
+    said.push(`${op} does not take ${k}${near ? ` (did you mean ${near}?)` : ""}.`);
   }
   if (missing.length) said.push(`${op} needs ${missing.join(", ")}.`);
   return { error: `${said.join(" ")} Its fields: ${fieldList(op)}. Send it again with those only.`, code: "APP_REFUSED", status: 400 };
 }
 
 /** The operations that answer `timing` { ms, model_calls }: the ones that may plan or read with a model. */
-const TIMED = new Set(["update", "plan", "feedback", "make_plan", "set_rule", "set_slot", "set_slot_day", "add_dish", "record_feedback", "apply_setup"]);
-
-/** Operations that take more than one call, or none. */
-type Multi = (p: Record<string, unknown>, call: (c: Call) => Promise<{ status: number; body: any }>) => Promise<unknown>;
-
-/** The guide's last section: every operation with its fields as the code reads them (a field it can do without has "?"). */
-export const FIELDS_SECTION = ["## Operations and their fields (exactly these; no other name or field is taken)", "",
-  ...Object.entries(FIELDS).map(([op, f]) => `- ${op} { ${f.fields.map((k) => (f.need?.includes(k) ? k : `${k}?`)).join(", ")} }`)].join("\n");
-
-const MULTI: Record<string, Multi> = {
-  guide: async () => ({ guide: `${guide.trimEnd()}\n\n${FIELDS_SECTION}\n` }),
-};
+const TIMED = new Set(["tell", "plan"]);
 
 /** The operation names, for the manifest test: every declared operation has a handler. */
-export const OPERATION_NAMES = [...Object.keys(ROUTES), ...Object.keys(MULTI)];
+export const OPERATION_NAMES = Object.keys(ROUTES);
 
 export function agentOps(hono: () => Hono<any>): Record<string, OpHandler> {
   const caller = (agentId: string | null) => async (c: Call) => {
@@ -202,21 +143,18 @@ export function agentOps(hono: () => Hono<any>): Record<string, OpHandler> {
   const ops: Record<string, OpHandler> = {};
   for (const [name, route] of Object.entries(ROUTES)) {
     ops[name] = async (payload, ctx) => {
-      // The cook's times sent under the interview's fact name (planner.cook.visits): the same shape as arrival (sim runs
-      // 9-11: every 7:30 correction was sent as visits and lost).
-      if (name === "set_cook" && payload && payload.visits !== undefined && payload.arrival === undefined) {
-        const { visits, ...rest } = payload as Record<string, unknown>;
-        payload = { ...rest, arrival: visits };
-      }
       const bad = checkFields(name, payload ?? {});
       if (bad) return bad;
       const c = route(payload ?? {});
       if ("error" in c) return c;
-      const started = Date.now(), calls = modelStats.calls;
+      const started = Date.now(), calls = modelStats.calls, byPurpose = { ...modelStats.byPurpose };
       const res = await caller(ctx.agentId)(c);
-      // How long it took and how many model calls it made, for diagnosis (perf, 27 Nov).
-      if (TIMED.has(name) && res.body && typeof res.body === "object" && !Array.isArray(res.body))
-        res.body = { ...res.body, timing: { ms: Date.now() - started, model_calls: modelStats.calls - calls } };
+      // How long it took and how many model calls it made, by purpose, for diagnosis (perf, 27 Nov), and logged.
+      if (TIMED.has(name) && res.body && typeof res.body === "object" && !Array.isArray(res.body)) {
+        const made = modelStats.calls - calls, by = callsSince(byPurpose);
+        res.body = { ...res.body, timing: { ms: Date.now() - started, model_calls: made, by_purpose: by } };
+        if (made) console.log(`[planner] ${name}: ${made} model call${made === 1 ? "" : "s"} (${Object.entries(by).map(([k, n]) => `${k} ${n}`).join("; ")})`);
+      }
       // A refusal the route gave its own code (NEEDS_NAME) keeps it, so the agent can tell what to do about it.
       if (res.status >= 400) {
         const refusal = typeof res.body === "object" && res.body ? res.body : null;
@@ -226,6 +164,5 @@ export function agentOps(hono: () => Hono<any>): Record<string, OpHandler> {
       return res.body;
     };
   }
-  for (const [name, run] of Object.entries(MULTI)) ops[name] = (payload, ctx) => run(payload ?? {}, caller(ctx.agentId)) as Promise<unknown>;
   return ops;
 }

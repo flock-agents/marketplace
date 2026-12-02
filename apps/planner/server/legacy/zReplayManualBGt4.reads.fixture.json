@@ -1,0 +1,623 @@
+[
+ {
+  "at": "2026-11-30T16:10:12.411Z",
+  "lines": [
+   "0. Yogesh: The biggest headache is meal planning in general and making sure that we have appropriate groceries at the right time whenever the cook arrives."
+  ],
+  "answer": {
+   "cooks": [
+    {
+     "op": "add",
+     "quote": "whenever the cook arrives"
+    }
+   ],
+   "answered": [
+    {
+     "id": "pain",
+     "quote": "The biggest headache is meal planning in general and making sure that we have appropriate groceries at the right time whenever the cook arrives."
+    }
+   ]
+  }
+ },
+ {
+  "at": "2026-11-30T16:10:50.524Z",
+  "lines": [
+   "Q: Thanks for the voice note, that helps. Who cooks at home, and is any meal eaten out or ordered in, on which days? A voice note works fine if that's easier. ```waiting-on-user { \"question\": \"Who cooks at home, and is any meal eaten out or ordered in, on which days?\" } ```",
+   "0. Yogesh: [voice transcript] We have a cook coming in on most days except Sunday. Um, I generally end up ordering from outside or eating out on Sundays, especially Sunday evening. Um- Take a crack",
+   "1. Yogesh: We have a cook coming in on most days except Sunday. I generally end up ordering from outside or eating out on Sundays, especially Sunday evening."
+  ],
+  "answer": {
+   "cooks": [
+    {
+     "op": "change",
+     "visits": [
+      {
+       "days": [
+        "Mon",
+        "Tue",
+        "Wed",
+        "Thu",
+        "Fri",
+        "Sat"
+       ]
+      }
+     ],
+     "quote": "a cook coming in on most days except Sunday"
+    }
+   ],
+   "meals": [
+    {
+     "op": "change",
+     "name": "Dinner",
+     "kind": "main",
+     "skip_days": [
+      {
+       "day": "Sun",
+       "skip": "ordered_in"
+      }
+     ],
+     "quote": "ordering from outside or eating out on Sundays, especially Sunday evening"
+    }
+   ],
+   "answered": [
+    {
+     "id": "otherDays",
+     "quote": "We have a cook coming in on most days except Sunday. I generally end up ordering from outside or eating out on Sundays, especially Sunday evening."
+    }
+   ]
+  }
+ },
+ {
+  "at": "2026-11-30T16:11:42.579Z",
+  "lines": [
+   "Q: Perfect, thanks. On weekdays, who has lunch at home, who carries lunch from home, and who eats out? ```waiting-on-user { \"question\": \"On weekdays, who has lunch at home, who carries lunch from home, and who eats out?\" } ```",
+   "0. Yogesh: [voice transcript] Um, I generally have lunch at home only and, uh, um, as well as breakfast here. Um, Evani takes breakfast to her, the school and, uh, Kritika takes her lunch to the school-- uh, to her office. Um, I, uh, and we all have, uh, dinner together. Evani has her lunch in her daycare, so she doesn't take anything for lunch",
+   "1. Yogesh: I generally have lunch at home only, as well as breakfast here. Evani takes breakfast to her school and Kritika takes her lunch to her office. We all have dinner together. Evani has her lunch in her daycare, so she doesn't take anything for lunch."
+  ],
+  "answer": {
+   "people": [
+    {
+     "op": "add",
+     "name": "Evani",
+     "group": "child",
+     "home": "usually",
+     "quote": "Evani takes breakfast to her school"
+    },
+    {
+     "op": "add",
+     "name": "Kritika",
+     "group": "adult",
+     "home": "usually",
+     "quote": "Kritika takes her lunch to her office"
+    }
+   ],
+   "meals": [
+    {
+     "op": "add",
+     "name": "Evani's breakfast box",
+     "kind": "custom",
+     "instead_of": "Breakfast",
+     "usual_people": [
+      "Evani"
+     ],
+     "days": [
+      "Mon",
+      "Tue",
+      "Wed",
+      "Thu",
+      "Fri"
+     ],
+     "quote": "Evani takes breakfast to her school"
+    }
+   ],
+   "weekday_lunch": [
+    {
+     "person": "Yogesh",
+     "lunch": "home",
+     "quote": "I generally have lunch at home only"
+    },
+    {
+     "person": "Kritika",
+     "lunch": "carries",
+     "quote": "Kritika takes her lunch to her office"
+    },
+    {
+     "person": "Evani",
+     "lunch": "away",
+     "quote": "Evani has her lunch in her daycare, so she doesn't take anything for lunch."
+    }
+   ],
+   "answered": [
+    {
+     "id": "lunchWhere",
+     "quote": "I generally have lunch at home only"
+    }
+   ],
+   "asks": [
+    {
+     "kind": "who",
+     "about": "Evani",
+     "text": "Who is Evani to you?"
+    },
+    {
+     "kind": "who",
+     "about": "Kritika",
+     "text": "Who is Kritika to you?"
+    }
+   ]
+  }
+ },
+ {
+  "at": "2026-11-30T16:13:24.583Z",
+  "lines": [
+   "Q: Thanks, that's clear. What did the family have for breakfast and lunch over the past week? Just the dishes, a voice note is perfect for this. ```waiting-on-user { \"question\": \"What did the family have for breakfast and lunch over the past week?\" } ```",
+   "0. Yogesh: [voice transcript] Um, in past weeks, uh, in general, like, um, last we had was, um, uh, besan chilla. Before that we had, uh, um, a sandwich. Um, then we also had like dosa at some point, onion uthappam or something like that, as well as poha, um, and maybe vermicelli at some point. That's all in the breakfast in general. On lunch side, like, uh, it's generally roti sabji of some form. And, um, uh, dinner is also roti sabji of some form in general. Sometimes we end up, uh, having, um, rajma chawal or something like that, uh, for lunch. Uh, and, um, for dinner as well, we gen-- may-- sometimes once in a while, like once in two weeks, once in a week, we have something like pasta or pav bhaji or, uh, idli sambar or something like that, uh, for dinner as well. But on most days it is roti, sabji and dal. Insists on lighting",
+   "1. Yogesh: For breakfast in general we had besan chilla, before that a sandwich, then dosa, onion uthappam or something like that, poha, and maybe vermicelli at some point. For lunch it's generally roti sabji of some form, sometimes rajma chawal or something like that for lunch. Dinner is also roti sabji of some form in general, but once in a week or once in two weeks we have something like pasta or pav bhaji or idli sambar for dinner as well. On most days it is roti, sabji and dal."
+  ],
+  "answer": {
+   "plates": [
+    {
+     "op": "add",
+     "meal": "Breakfast",
+     "parts": [
+      {
+       "kind": "Chilla",
+       "dishes": [
+        "Besan chilla"
+       ]
+      }
+     ],
+     "frequency": "usually",
+     "quote": "For breakfast in general we had besan chilla"
+    },
+    {
+     "op": "add",
+     "meal": "Breakfast",
+     "parts": [
+      {
+       "kind": "Sandwich",
+       "words": "a sandwich"
+      }
+     ],
+     "frequency": "usually",
+     "quote": "before that a sandwich"
+    },
+    {
+     "op": "add",
+     "meal": "Breakfast",
+     "parts": [
+      {
+       "kind": "Dosa",
+       "dishes": [
+        "Dosa",
+        "Onion uthappam"
+       ]
+      }
+     ],
+     "frequency": "usually",
+     "quote": "then dosa, onion uthappam or something like that"
+    },
+    {
+     "op": "add",
+     "meal": "Breakfast",
+     "parts": [
+      {
+       "kind": "Poha",
+       "dishes": [
+        "Poha"
+       ]
+      }
+     ],
+     "frequency": "usually",
+     "quote": "poha, and maybe vermicelli at some point"
+    },
+    {
+     "op": "add",
+     "meal": "Breakfast",
+     "parts": [
+      {
+       "kind": "own",
+       "dishes": [
+        "Vermicelli"
+       ]
+      }
+     ],
+     "frequency": "sometimes",
+     "quote": "maybe vermicelli at some point"
+    },
+    {
+     "op": "add",
+     "meal": "Lunch",
+     "parts": [
+      {
+       "kind": "Roti"
+      },
+      {
+       "kind": "Sabzi",
+       "words": "sabji of some form"
+      }
+     ],
+     "frequency": "usually",
+     "quote": "For lunch it's generally roti sabji of some form"
+    },
+    {
+     "op": "add",
+     "meal": "Lunch",
+     "parts": [
+      {
+       "kind": "Rice"
+      },
+      {
+       "kind": "Dal",
+       "sub": "Rajma/Chole",
+       "dishes": [
+        "Rajma"
+       ]
+      }
+     ],
+     "frequency": "sometimes",
+     "quote": "sometimes rajma chawal or something like that for lunch"
+    },
+    {
+     "op": "add",
+     "meal": "Dinner",
+     "parts": [
+      {
+       "kind": "Roti"
+      },
+      {
+       "kind": "Sabzi"
+      },
+      {
+       "kind": "Dal"
+      }
+     ],
+     "frequency": "usually",
+     "often": "On most days",
+     "quote": "On most days it is roti, sabji and dal."
+    },
+    {
+     "op": "add",
+     "meal": "Dinner",
+     "parts": [
+      {
+       "kind": "Pasta",
+       "dishes": [
+        "Pasta"
+       ]
+      }
+     ],
+     "frequency": "sometimes",
+     "often": "once in a week or once in two weeks",
+     "quote": "once in a week or once in two weeks we have something like pasta or pav bhaji or idli sambar for dinner"
+    },
+    {
+     "op": "add",
+     "meal": "Dinner",
+     "parts": [
+      {
+       "kind": "Pav meal",
+       "sub": "Pav bhaji",
+       "dishes": [
+        "Pav bhaji"
+       ]
+      }
+     ],
+     "frequency": "sometimes",
+     "often": "once in a week or once in two weeks",
+     "quote": "once in a week or once in two weeks we have something like pasta or pav bhaji or idli sambar for dinner"
+    },
+    {
+     "op": "add",
+     "meal": "Dinner",
+     "parts": [
+      {
+       "kind": "Idli",
+       "dishes": [
+        "Idli"
+       ]
+      },
+      {
+       "kind": "Rice curry",
+       "sub": "Sambar",
+       "dishes": [
+        "Sambar"
+       ]
+      }
+     ],
+     "frequency": "sometimes",
+     "often": "once in a week or once in two weeks",
+     "quote": "once in a week or once in two weeks we have something like pasta or pav bhaji or idli sambar for dinner"
+    }
+   ],
+   "contains": [
+    {
+     "dish": "Besan chilla",
+     "tags": [
+      "onion_garlic"
+     ],
+     "keeps": [
+      "high_protein"
+     ]
+    },
+    {
+     "dish": "Dosa",
+     "tags": [
+      "white_rice"
+     ],
+     "keeps": []
+    },
+    {
+     "dish": "Onion uthappam",
+     "tags": [
+      "white_rice",
+      "onion_garlic"
+     ],
+     "keeps": []
+    },
+    {
+     "dish": "Poha",
+     "tags": [
+      "onion_garlic",
+      "peanut"
+     ],
+     "keeps": []
+    },
+    {
+     "dish": "Vermicelli",
+     "tags": [
+      "wheat"
+     ],
+     "keeps": []
+    },
+    {
+     "dish": "Rajma",
+     "tags": [
+      "onion_garlic"
+     ],
+     "keeps": [
+      "high_protein"
+     ]
+    },
+    {
+     "dish": "Pasta",
+     "tags": [
+      "wheat",
+      "onion_garlic"
+     ],
+     "keeps": []
+    },
+    {
+     "dish": "Pav bhaji",
+     "tags": [
+      "wheat",
+      "dairy",
+      "onion_garlic",
+      "root_veg"
+     ],
+     "keeps": [
+      "high_calorie"
+     ]
+    },
+    {
+     "dish": "Idli",
+     "tags": [
+      "white_rice"
+     ],
+     "keeps": []
+    },
+    {
+     "dish": "Sambar",
+     "tags": [
+      "onion_garlic"
+     ],
+     "keeps": [
+      "high_protein"
+     ]
+    }
+   ],
+   "answered": [
+    {
+     "id": "familyBreakfast",
+     "quote": "For breakfast in general we had besan chilla, before that a sandwich, then dosa, onion uthappam or something like that, poha, and maybe vermicelli at some point."
+    },
+    {
+     "id": "familyLunch",
+     "quote": "For lunch it's generally roti sabji of some form, sometimes rajma chawal or something like that for lunch."
+    },
+    {
+     "id": "familyDinner",
+     "quote": "Dinner is also roti sabji of some form in general, but once in a week or once in two weeks we have something like pasta or pav bhaji or idli sambar for dinner as well. On most days it is roti, sabji and dal."
+    }
+   ]
+  }
+ },
+ {
+  "at": "2026-11-30T16:14:19.599Z",
+  "lines": [
+   "Q: Almost set, just two quick things: 1. Who is Evani to you, and who is Kritika to you? 2. Anything special I should know, like something someone doesn't eat, an allergy or a fasting day? ```waiting-on-user { \"question\": \"Who are Evani and Kritika to you, and is there anything special (foods someone avoids, allergies, fasting days)?\" } ```",
+   "0. Yogesh: Evaani is my daughter - 5 year old",
+   "1. Yogesh: Evani is my daughter, 5 year old."
+  ],
+  "answer": {
+   "people": [
+    {
+     "op": "change",
+     "name": "Evani",
+     "same_as": "3cb94272-b460-4d16-a05f-964f9a1a15fd",
+     "relationship": "daughter",
+     "age": 5,
+     "group": "child",
+     "home": "usually",
+     "quote": "Evani is my daughter, 5 year old."
+    }
+   ]
+  }
+ },
+ {
+  "at": "2026-11-30T16:15:07.099Z",
+  "lines": [
+   "0. Yogesh: [voice transcript] Kritika is my wife. Um, there are no as such, uh, restrictions or allergies or anything like that. No fasting day as such, other than some festivals like Teej or, uh, Chhath or something like that",
+   "1. Yogesh: Kritika is my wife. There are no restrictions or allergies or anything like that. No fasting day as such, other than some festivals like Teej or Chhath."
+  ],
+  "answer": {
+   "people": [
+    {
+     "op": "change",
+     "name": "Kritika",
+     "same_as": "da83e6dd-5614-4a54-be75-500c4448943c",
+     "relationship": "wife",
+     "group": "adult",
+     "home": "usually",
+     "quote": "Kritika is my wife."
+    }
+   ],
+   "rules": [
+    {
+     "op": "add",
+     "what": "note",
+     "hard": false,
+     "occasion": "Teej",
+     "words": "Festival fast on Teej",
+     "quote": "No fasting day as such, other than some festivals like Teej or Chhath."
+    },
+    {
+     "op": "add",
+     "what": "note",
+     "hard": false,
+     "occasion": "Chhath",
+     "words": "Festival fast on Chhath",
+     "quote": "No fasting day as such, other than some festivals like Teej or Chhath."
+    }
+   ]
+  }
+ },
+ {
+  "at": "2026-11-30T16:17:10.379Z",
+  "lines": [
+   "Q: Got it. Quick one before I send the plan: is pasta the whole dinner, or do you have something with it? ```waiting-on-user { \"question\": \"Is pasta the whole dinner, or do you have something with it?\" } ```",
+   "0. Yogesh: [voice transcript] Whenever we have pasta, generally it's the whole dinner. But yeah, we generally don't have time on the weekdays to make something like that. Our cook needs a little bit of help whenever something like this is there, something special. So pasta is generally on, only on Saturday evening, if at all",
+   "1. Yogesh: Whenever we have pasta, generally it's the whole dinner. But we generally don't have time on weekdays to make something like that. Our cook needs a little bit of help whenever something like this is there, something special. So pasta is generally only on Saturday evening, if at all."
+  ],
+  "answer": {
+   "plates": [
+    {
+     "op": "change",
+     "meal": "Dinner",
+     "n": 2,
+     "parts": [
+      {
+       "kind": "Pasta",
+       "words": "pasta"
+      }
+     ],
+     "frequency": "sometimes",
+     "often": "once in a week or once in two weeks",
+     "days": [
+      "Sat"
+     ],
+     "quote": "pasta is generally only on Saturday evening, if at all."
+    }
+   ],
+   "cooks": [
+    {
+     "op": "change",
+     "visits": [
+      {
+       "days": [
+        "Mon",
+        "Tue",
+        "Wed",
+        "Thu",
+        "Fri",
+        "Sat"
+       ]
+      }
+     ],
+     "words": "Our cook needs a little bit of help whenever something like this is there, something special.",
+     "quote": "Our cook needs a little bit of help whenever something like this is there, something special."
+    }
+   ],
+   "plan_style": {
+    "effort": {
+     "level": "simple",
+     "quote": "we generally don't have time on weekdays to make something like that."
+    },
+    "plates": [
+     {
+      "meal": "dinner",
+      "dish": "pasta",
+      "needs": [],
+      "quote": "Whenever we have pasta, generally it's the whole dinner."
+     }
+    ]
+   }
+  }
+ },
+ {
+  "at": "2026-11-30T16:17:27.203Z",
+  "lines": [
+   "0. Yogesh: [voice transcript] We pair pasta with garlic bread in most cases and maybe toasted bread as well",
+   "1. Yogesh: We pair pasta with garlic bread in most cases and maybe toasted bread as well."
+  ],
+  "answer": {
+   "plates": [
+    {
+     "op": "change",
+     "meal": "Dinner",
+     "n": 2,
+     "parts": [
+      {
+       "kind": "Pasta",
+       "words": "pasta"
+      },
+      {
+       "kind": "Toast",
+       "dishes": [
+        "Garlic bread",
+        "Toasted bread"
+       ],
+       "words": "garlic bread in most cases and maybe toasted bread as well"
+      }
+     ],
+     "frequency": "sometimes",
+     "often": "once in a week or once in two weeks",
+     "days": [
+      "Sat"
+     ],
+     "quote": "We pair pasta with garlic bread in most cases and maybe toasted bread as well."
+    }
+   ],
+   "contains": [
+    {
+     "dish": "Garlic bread",
+     "tags": [
+      "wheat",
+      "dairy",
+      "onion_garlic"
+     ],
+     "keeps": []
+    },
+    {
+     "dish": "Toasted bread",
+     "tags": [
+      "wheat"
+     ],
+     "keeps": []
+    }
+   ],
+   "plan_style": {
+    "plates": [
+     {
+      "meal": "dinner",
+      "dish": "pasta",
+      "needs": [
+       "side"
+      ],
+      "quote": "We pair pasta with garlic bread in most cases"
+     }
+    ]
+   }
+  }
+ }
+]

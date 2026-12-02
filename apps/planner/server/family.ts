@@ -1,22 +1,21 @@
-// The family profile: who eats at home, the cook and the shopping apps (the slots, the rules and the dishes are their own
-// tables: slotStore.ts). The agent writes it through these routes (its set_person, set_cook and set_shopping_apps operations)
-// and the Family page reads it. Everything a person said is kept in their own words; only what the app itself reads later (a group,
-// a weekday, the cook's arrival times) is checked.
+// The house row, the shopping apps, and what the Week page and the cart read of the family: who is at home (names only) and the
+// meals of the day. The household model itself (core/householdStore.ts) is internal: written only by the cycle, never shown.
 import type { Context, Hono } from "hono";
 import type { BunSQLiteDatabase } from "drizzle-orm/bun-sqlite";
 import { asc, eq } from "drizzle-orm";
 import { _settings } from "@flock/app-kit";
-import { house, people } from "./db/schema";
-import { appOf, COOK_NEW_RECIPES, GROUPS, SETTINGS, SHOP_APPS, SLOTS, type GroceryApp } from "./db/constants";
+import { house } from "./db/schema";
+import { appOf, SETTINGS, SHOP_APPS, type GroceryApp } from "./db/constants";
 import { WEEKDAYS, type Weekday } from "./dates";
-import { commit, listRules, listSlots } from "./slotStore";
-import { isHouseWord, listCooks, saveCook } from "./profiles";
+import type { HouseholdStore } from "./core/householdStore";
+import type { Household } from "./core/types";
 
 export type Db = BunSQLiteDatabase<any>;
 /** Tell live pages a row changed, and who changed it (the kit's emitChange). */
 export type Emit = (table: string, id: string, op: "insert" | "update" | "delete", by: string) => void;
 
-export type PersonRow = typeof people.$inferSelect;
+/** What the pages read of the family: the names of the people and groups, and the meals of the day, in order. */
+export type FamilyView = { people: { name: string }[]; slots: { name: string }[] };
 export type HouseRow = typeof house.$inferSelect;
 /** One visit of the cook: when they come, and the meals that visit makes when the family said. */
 export type CookVisit = { at: string; meals?: string[] };
@@ -34,12 +33,6 @@ export type HouseView = Omit<HouseRow, "cook_days" | "connected_apps" | "history
  *  that person's account). `*` is a date kept before readers were told apart. */
 export type HistorySynced = Record<string, Record<string, string>>;
 export const ANY_READER = "*";
-
-/** The names of the people at every meal unless a day says otherwise: in the family and usually home, oldest first. Someone
- *  not usually home (parents who visit) is at a meal only when a day adds them (set_slot_day, a calendar entry, a dated stay). */
-export function homePeople(db: Db): string[] {
-  return db.select().from(people).orderBy(asc(people.created_at)).all().filter((p) => p.active !== 0 && p.usually_home !== 0).map((p) => p.name);
-}
 
 /** The household's one row, made the first time anything asks for it. */
 export function getHouse(db: Db): HouseRow {
@@ -92,14 +85,8 @@ export function houseView(row: HouseRow): HouseView {
     cuisines: row.cuisines == null ? null : list<string>(row.cuisines) };
 }
 
-/** The names of the meals a cook's visit may make: the active slots, else the main ones before any slot is saved. */
-export function slotNames(db: Db): string[] {
-  const names = listSlots(db).map((s) => s.name);
-  return names.length ? names : [...SLOTS];
-}
-
 /** One of the app's settings as saved, else its default. */
-function setting(db: Db, key: string): unknown {
+export function setting(db: Db, key: string): unknown {
   const def = SETTINGS.find((s) => s.key === key)!.default;
   try {
     const row = db.select({ value: _settings.value }).from(_settings).where(eq(_settings.key, key)).get();
@@ -146,34 +133,15 @@ export const words = (v: unknown, what: string): string | null =>
   v === null ? null : typeof v === "string" ? v.trim() || null : refuse(`${what} must be text`);
 export const names = (v: unknown, what: string): string[] =>
   Array.isArray(v) && v.every((n) => typeof n === "string" && n.trim()) ? v.map((n: string) => n.trim()) : refuse(`${what} must be a list of names`);
-const PERSON_WORDS = ["relationship", "portions", "diet", "allergies", "dislikes", "targets", "note"] as const;
-
-const ARRIVAL_SHAPE = 'arrival must be a time as "HH:MM", like "07:30", or for a cook who comes more than once a list of visits: ["06:00", "16:30"] or [{ at: "06:00", meals: ["Breakfast", "Lunch"] }, { at: "16:30", meals: ["Dinner"] }]';
-/** The cook's arrival as sent: one time, or a list of visits (each a time, or { at, meals? }). `slotNames`: the meals a visit
- *  may make. Stored as the plain time when it is one visit with no meals, so rows read as they always did. */
-function arrival(v: unknown, slotNames: string[]): string {
-  const time = (t: unknown): string => (typeof t === "string" && CLOCK.test(t) ? t : refuse(ARRIVAL_SHAPE));
-  if (!Array.isArray(v)) return time(v);
-  if (!v.length) return refuse(ARRIVAL_SHAPE);
-  const visits = v.map((x): CookVisit => {
-    if (!isObject(x)) return { at: time(x) };
-    const visit: CookVisit = { at: time(x.at) };
-    if (x.meals != null) visit.meals = names(x.meals, `the ${visit.at} visit's meals`).map((m) =>
-      slotNames.find((s) => s.toLowerCase() === m.toLowerCase()) ?? refuse(`the ${visit.at} visit's meals must be from: ${slotNames.join(", ")}`));
-    return visit;
-  }).sort((a, b) => a.at.localeCompare(b.at));
-  if (new Set(visits.map((x) => x.at)).size !== visits.length) return refuse("arrival: two visits have the same time");
-  return visits.length === 1 && !visits[0].meals ? visits[0].at : JSON.stringify(visits);
-}
 
 /** Who is writing: the agent Flock relayed, the person on the page, or the app itself. */
 const writer = (c: Context): string => {
   const agent = c.req.header("x-flock-agent")?.trim(); if (agent) return `agent:${agent}`;
   const user = c.req.header("x-flock-user")?.trim(); return user ? `user:${user}` : "app";
 };
-type Answer = { status?: 404 | 409; body: Record<string, unknown> };
+type Answer = { status?: 404 | 409 | 503; body: Record<string, unknown> };
 /** The app's write routes: a JSON body in, the answer out, a refusal as a 400 with the reason. A route answers 404 for a row
- *  that is not there and 409 for one in a state the write does not fit, each with its reason. */
+ *  that is not there, 409 for one in a state the write does not fit and 503 for one it could not do yet, each with its reason. */
 export const writeRoutes = (hono: Hono<any>) =>
   (path: string, run: (b: Record<string, unknown>, by: string, c: Context) => Answer | Promise<Answer>) =>
     hono.post(path, async (c) => {
@@ -201,7 +169,7 @@ export function daysSaid(days: readonly string[] | undefined): string {
 
 /** `appToken`: the token Flock gave this app (null on an install that is not paired). The kit lets a setting change only
  *  with it, so that settings change through Flock alone; the app holds it, and uses it for the one setting its agent sets. */
-export function mountFamilyRoutes(hono: Hono<any>, db: Db, emit: Emit, opts: { appToken?: string | null } = {}) {
+export function mountFamilyRoutes(hono: Hono<any>, db: Db, emit: Emit, opts: { households: HouseholdStore; appToken?: string | null }) {
   const write = writeRoutes(hono);
   /** Settings written through the kit's own settings route: its check, its change log and the event the pages listen to,
    *  stamped with whoever asked. */
@@ -210,7 +178,7 @@ export function mountFamilyRoutes(hono: Hono<any>, db: Db, emit: Emit, opts: { a
     if (opts.appToken) headers.Authorization = `Bearer ${opts.appToken}`;
     for (const h of ["x-flock-agent", "x-flock-user"]) { const v = c.req.header(h); if (v) headers[h] = v; }
     const res = await hono.request("/api/_app/settings", { method: "PATCH", headers, body: JSON.stringify(values) });
-    if (!res.ok) refuse(`the shopping apps were not saved: ${(await res.json().catch(() => null) as any)?.message ?? res.status}`);
+    if (!res.ok) refuse(`the settings were not saved: ${(await res.json().catch(() => null) as any)?.message ?? res.status}`);
   };
   const saveHouse = (set: Partial<typeof house.$inferInsert>, by: string) => {
     const row = db.update(house).set({ ...set, updated_at: new Date().toISOString(), updated_by: by }).where(eq(house.id, getHouse(db).id)).returning().get();
@@ -218,39 +186,7 @@ export function mountFamilyRoutes(hono: Hono<any>, db: Db, emit: Emit, opts: { a
     return { body: { house: houseView(row) } };
   };
 
-  hono.get("/api/family", (c) => c.json({
-    people: db.select().from(people).where(eq(people.active, 1)).orderBy(asc(people.created_at)).all(),
-    house: houseView(getHouse(db)),
-    // The slots a week is planned with (planning order) and the food rules: the slot model's own tables (slotStore.ts).
-    slots: listSlots(db),
-    rules: listRules(db),
-    shopping: shoppingApps(db),
-  }));
-
-  // set_person { name, relationship?, group, portions?, diet?, allergies?, dislikes?, targets?, usually_home?, note?, remove?: true }:
-  // one person by name, whatever its capitals. Only the fields given change. `remove` takes them out of the family; their row
-  // stays. `usually_home: false`: in the family but at a meal only when a day adds them (parents who visit).
-  write("/api/family/people", (b, by) => {
-    const given = name(b.name, "name");
-    if (isHouseWord(given)) refuse(`${given} means the whole household, not one person: send a person's name`);
-    const same = db.select().from(people).all().filter((p) => p.name.trim().toLowerCase() === given.toLowerCase());
-    const existing = same.find((p) => p.active) ?? same[0];
-    if (b.remove === true && !existing) return { status: 404, body: { reason: `nobody named ${given} is in the family` } };
-    const set: Partial<typeof people.$inferInsert> = { active: b.remove === true ? 0 : 1 };
-    if (b.group != null) set.group = (GROUPS as readonly unknown[]).includes(b.group) ? (b.group as string) : refuse(`group must be one of: ${GROUPS.join(", ")}`);
-    // A new person with no group said is an adult (a label too: "Parents"); set_person { group } changes it.
-    else if (!existing) set.group = "adult";
-    for (const k of PERSON_WORDS) if (b[k] !== undefined) set[k] = words(b[k], k);
-    if (b.usually_home !== undefined) set.usually_home = typeof b.usually_home === "boolean" ? (b.usually_home ? 1 : 0) : refuse("usually_home must be true or false");
-    // home (design, people): usually or visits, the same as usually_home; label: how the family names them before a name ("Parents").
-    if (b.home !== undefined) set.usually_home = b.home === "usually" ? 1 : b.home === "visits" ? 0 : refuse("home must be usually or visits");
-    if (b.label !== undefined) set.label = words(b.label, "label");
-    const person = existing
-      ? db.update(people).set({ ...set, updated_at: new Date().toISOString(), updated_by: by }).where(eq(people.id, existing.id)).returning().get()
-      : db.insert(people).values({ ...set, name: given, updated_by: by }).returning().get();
-    emit("people", person.id, existing ? "update" : "insert", by);
-    return { body: { person } };
-  });
+  hono.get("/api/family", (c) => c.json({ ...familyView(opts.households.load().household), house: houseView(getHouse(db)), shopping: shoppingApps(db) }));
 
   // set_shopping_apps { main, fallback, connected }: the main app and the one tried when something is not on it are saved as
   // the app's settings; the house keeps the apps the family has signed in to, exactly as given. The main app or the fallback
@@ -269,41 +205,9 @@ export function mountFamilyRoutes(hono: Hono<any>, db: Db, emit: Emit, opts: { a
     const unconnected = [main, ...(fallback ? [fallback] : [])].filter((a) => !connected.has(a));
     return { body: { ...shoppingApps(db), house: houseView(getHouse(db)), ...(unconnected.length ? { next: NAMED_ONLY } : {}) } };
   });
+}
 
-  // set_cook { name, days?, arrival?, makes_well?, wont_make?, time_limit?, new_recipes?, note? }: the cook. A name is needed
-  // every time; the cook's days and arrival time the first time. Only the fields given change; null clears a word field.
-  // A cook who comes twice a day has a list of visits as arrival, each with the meals it makes when the family said.
-  write("/api/family/cook", (b, by) => {
-    // visits: the interview's own name for the times (planner.cook.visits), the same shape as arrival (sim runs 9-11:
-    // every 7:30 correction was sent as visits and lost).
-    if (b.arrival === undefined && b.visits !== undefined) b = { ...b, arrival: b.visits };
-    const had = getHouse(db);
-    // A cook saved without a name (setup: the family never named her, D10) is edited as she is: a blank or null name keeps her
-    // nameless, no name leaves the name as it was. A new cook still needs a name.
-    const hadCook = !!(had.cook_name || had.cook_days);
-    const set: Partial<typeof house.$inferInsert> = {};
-    if (!hadCook || (typeof b.name === "string" && b.name.trim())) set.cook_name = name(b.name, "the cook's name");
-    else if (b.name !== undefined) set.cook_name = b.name === null || typeof b.name === "string" ? null : name(b.name, "the cook's name");
-    if (b.days !== undefined || !had.cook_days) set.cook_days = JSON.stringify(weekdays(b.days, "days"));
-    // An empty arrival for a saved cook clears her times; the visits said by their meals alone (setup's) stay.
-    const empty = b.arrival === null || b.arrival === "" || (Array.isArray(b.arrival) && !b.arrival.length);
-    if (hadCook && empty) {
-      const untimed = cookVisits(had.cook_arrival).filter((v) => !v.at);
-      set.cook_arrival = untimed.length ? JSON.stringify(untimed) : null;
-    } else if (b.arrival !== undefined || (!had.cook_arrival && !hadCook))
-      set.cook_arrival = arrival(b.arrival, slotNames(db));
-    for (const [field, column] of [["makes_well", "cook_makes_well"], ["wont_make", "cook_wont_make"], ["time_limit", "cook_time_limit"], ["note", "cook_note"]] as const)
-      if (b[field] !== undefined) set[column] = words(b[field], field);
-    if (b.new_recipes !== undefined) set.cook_new_recipes = b.new_recipes === null ? null : (COOK_NEW_RECIPES as readonly unknown[]).includes(b.new_recipes)
-      ? (b.new_recipes as string) : refuse(`new_recipes must be one of: ${COOK_NEW_RECIPES.join(", ")} (open: tries new recipes from reels and the internet; set_menu: better with familiar dishes), or null`);
-    const answer = saveHouse(set, by);
-    // The cooks list is what the plan reads (design: several cooks): this cook is written there too, as one row; the house's
-    // columns stay for the Family page and an install from before the list.
-    const h = getHouse(db), days = list<Weekday>(h.cook_days), visits = cookVisits(h.cook_arrival);
-    const known = listCooks(db), mine = known.find((x) => !!x.name && [h.cook_name, had.cook_name].some((n) => !!n && n.trim().toLowerCase() === x.name!.trim().toLowerCase())) ?? (known.length === 1 ? known[0] : undefined);
-    const said = [h.cook_makes_well && `makes well: ${h.cook_makes_well}`, h.cook_wont_make && `won't make: ${h.cook_wont_make}`, h.cook_time_limit, h.cook_note].filter(Boolean).join("; ") || null;
-    commit(db, emit, (tx, ch) => saveCook(tx, { ...(mine?.id ? { id: mine.id } : {}), name: h.cook_name ?? null,
-      visits: (visits.length ? visits : [{}]).map((v) => ({ days, ...(v.at ? { at: v.at } : {}), meals: v.meals ?? [] })), makes: [], words: said }, by, ch));
-    return answer;
-  });
+/** The household model as the pages read it: names and the meals of the day only. */
+export function familyView(h: Household): FamilyView {
+  return { people: h.tree.filter((n) => n.kind !== "household").map((n) => ({ name: n.name })), slots: h.routine.meals.map((m) => ({ name: m.name })) };
 }

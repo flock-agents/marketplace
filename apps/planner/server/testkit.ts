@@ -1,6 +1,5 @@
 // Shared setup for the server tests: the real kit on a real database (in memory unless a file is given), an HTTP caller that
 // is the owner, the agent's operations, and a raw read of any table.
-import { useHouseholdCatalog } from "./householdCatalog";
 import { afterAll } from "bun:test";
 import { mkdtempSync, rmSync } from "fs";
 import { join, relative } from "path";
@@ -12,27 +11,20 @@ import { OLD_TABLES, PRIVATE_TABLES, SETTINGS } from "./db/constants";
 import { agentOps } from "./agentOps";
 import { mountFamilyRoutes } from "./family";
 import { mountMealRoutes } from "./meals";
-import { mountRegularRoutes } from "./regulars";
 import { mountProductRoutes } from "./products";
 import { mountRecipeRoutes } from "./recipes";
 import { mountDishBookRoutes } from "./dishBook";
 import { mountItemRoutes } from "./items";
 import { mountCartRoutes } from "./cartRoutes";
 import { mountReminderRoutes } from "./reminder";
-import { mountMakePlanRoute } from "./makePlan";
-import { mountPlanRangeRoute } from "./planRange";
-import { counted, NO_MODEL, type ModelCall } from "./model";
-import { mountSetupStatusRoute } from "./setupStatus";
-import { mountChangeRoutes } from "./changes";
-import { mountUpdateRoutes } from "./update";
-import { mountScoreRoute } from "./score/scorePlan";
-import { commit, type SlotDay } from "./slotStore";
-import { fixtureWrite } from "./route/savePoint";
-const { saveSlotDay } = fixtureWrite;
+import { counted, countedDecide, NO_MODEL, type Decide, type ModelCall } from "./model";
+import type { ScorerKind } from "./core/tiers";
+import { mountPlanner } from "./core/app";
+import type { PlannedMeal } from "./core/types";
 
-/** A slot-day as a test writes it: `ordered_in` is skip "ordered_in"; a dish's `portion_note` is its note. */
-export type TestMeal = { date: string; slot: string; ordered_in?: boolean; note?: string; status?: "planned" | "confirmed";
-  dishes?: { name: string; for?: string[]; portion_note?: string; new?: boolean; ingredients?: { item: string; amount?: number; unit?: string }[] }[] };
+/** A meal as a test writes it: its dishes, everyone's plate unless plates are given; `ordered_in` is ordered in. */
+export type TestMeal = { date: string; slot: string; ordered_in?: boolean; note?: string;
+  dishes?: { name: string; new?: boolean; ingredients?: { item: string; amount?: number; unit?: string }[] }[]; plates?: PlannedMeal["plates"] };
 
 /** A fresh temp directory for a test, removed when its test file is done: nothing piles up in the system's temp folder.
  *  The removal is registered here, per directory: this module loads once for the whole run, so a hook at its top level would
@@ -50,8 +42,10 @@ export function tempDir(prefix = "planner-test-"): string {
  *  `now` is the app's clock (the real one unless a test pins it): the routes that need today take it from `k.deps.now`. */
 export async function boot(opts: { dbFile?: string; dataDir?: string; token?: string;
   basePath?: string; askAgent?: (intent: string, payload: object) => Promise<unknown>; now?: () => Date; model?: ModelCall;
+  /** The decision model and who scores (core/tiers.ts ScorerKind); the LLM's unless given (the core's tests fake its answers). */ decide?: Decide; scorer?: ScorerKind;
   /** The household facts Flock would give fresh (status, and apply_setup without household). */ household?: () => Promise<unknown>;
-  /** How long update's read may take (update.ts READ_MS). */ readMs?: number } = {}) {
+  /** The planner's log (silent unless given). */ log?: (line: string) => void;
+ } = {}) {
   const now = opts.now ?? (() => new Date());
   // Each model call counted, as the app's own (sdkModel) are: the answers' timing says how many an operation made.
   const model = counted(opts.model ?? NO_MODEL);
@@ -61,21 +55,13 @@ export async function boot(opts: { dbFile?: string; dataDir?: string; token?: st
   const dbFile = opts.dbFile && opts.dbFile !== ":memory:" ? relative(dataDir, opts.dbFile) : ":memory:";
   const kit = await mountKit({ hono, env: { appId: "t", dataDir, apiUrl: null, token: opts.token ?? null, agent: null } },
     { schema, settings: SETTINGS, keepTables: OLD_TABLES, privateTables: PRIVATE_TABLES, dbFile, appName: "T" });
-  // Each boot reads its own household's catalog layer (none in a fresh one), never the one a test before left.
-  useHouseholdCatalog(kit.db);
-  mountFamilyRoutes(hono, kit.db, kit.emitChange, { appToken: opts.token ?? null });
-  mountMealRoutes(hono, kit.db, kit.emitChange, { basePath: opts.basePath ?? "/a/t", now });
-  mountRegularRoutes(hono, kit.db, kit.emitChange, { now });
+  const planner = mountPlanner(hono, { db: kit.db, emit: kit.emitChange, model, ...(opts.decide ? { decide: countedDecide(opts.decide) } : {}), scorer: opts.scorer ?? "llm", basePath: opts.basePath ?? "/a/t", household: opts.household ?? (async () => null), now,
+    learn: (key, value) => { kit.settings.learn(key, value); }, log: opts.log ?? (() => {}) });
+  mountFamilyRoutes(hono, kit.db, kit.emitChange, { households: planner.week.households, appToken: opts.token ?? null });
+  mountMealRoutes(hono, kit.db, planner.week);
   mountProductRoutes(hono, kit.db, kit.emitChange);
   mountRecipeRoutes(hono, kit.db, kit.emitChange);
-  mountDishBookRoutes(hono, kit.db, kit.emitChange, { now });
-  mountMakePlanRoute(hono, kit.db, kit.emitChange, { basePath: opts.basePath ?? "/a/t", model, now, sqlite: kit.sqlite });
-  mountPlanRangeRoute(hono, kit.db, kit.emitChange, { basePath: opts.basePath ?? "/a/t", model, now, sqlite: kit.sqlite });
-  mountSetupStatusRoute(hono, kit.db, kit.emitChange, { household: opts.household, now });
-  mountScoreRoute(hono, kit.db, { household: opts.household });
-  mountChangeRoutes(hono, { db: kit.db, emit: kit.emitChange, basePath: opts.basePath ?? "/a/t", model, now, sqlite: kit.sqlite, appToken: opts.token ?? null, log: () => {} });
-  mountUpdateRoutes(hono, { db: kit.db, emit: kit.emitChange, model, now, household: opts.household, readMs: opts.readMs,
-    change: { db: kit.db, emit: kit.emitChange, model, basePath: opts.basePath ?? "/a/t", now, sqlite: kit.sqlite, log: () => {} } });
+  mountDishBookRoutes(hono, kit.db, kit.emitChange);
   /** A request as the owner. */
   const owner = async (method: string, path: string, body?: unknown) => {
     const r = await hono.request(path, { method, headers: { "Content-Type": "application/json", "X-Flock-User": "tester" }, body: body === undefined ? undefined : JSON.stringify(body) });
@@ -101,13 +87,16 @@ export async function boot(opts: { dbFile?: string; dataDir?: string; token?: st
     for (const k of keys) { const run = timers.get(k)!; timers.delete(k); run(); }
   };
   const deps = { basePath: opts.basePath ?? "/a/t", askAgent, schedule, now };
-  /** Write slot-days straight to the store (what make_plan saves), each in place of the one at its date and slot. */
-  const plan = (meals: TestMeal[], by = "app"): SlotDay[] => commit(kit.db, kit.emitChange, (tx, ch) => meals.map((m) => saveSlotDay(tx, {
-    date: m.date, slot: m.slot, skip: m.ordered_in ? "ordered_in" : null, note: m.note ?? null, ...(m.status ? { status: m.status } : {}),
-    dishes: (m.dishes ?? []).map((d) => ({ dish: d.name, note: d.portion_note ?? null, new: d.new,
-      ingredients: (d.ingredients ?? []).map((i) => ({ item: i.item, amount: i.amount ?? null, unit: i.unit ?? null })) })) }, by, ch)));
+  /** Write meals straight to the plan store (what the cycle saves), each in place of the one at its date and meal. */
+  const plan = (meals: TestMeal[], by = "app"): void => {
+    planner.week.plans.save(meals.map((m) => ({ date: m.date, meal: m.slot, status: m.ordered_in ? "order_in" : "cook", note: m.note ?? null,
+      dishes: (m.dishes ?? []).map((d) => d.name), plates: m.plates ?? [{ who: "household", dishes: (m.dishes ?? []).map((d) => d.name) }] })), by,
+      new Set(meals.flatMap((m) => (m.dishes ?? []).filter((d) => d.new).map((d) => d.name))));
+    const typed = meals.flatMap((m) => (m.dishes ?? []).some((d) => d.ingredients) ? [m] : []);
+    for (const m of typed) planner.week.plans.saveEdit({ date: m.date, meal: m.slot, dishes: (m.dishes ?? []).map((d) => ({ dish: d.name, isNew: d.new, ingredients: d.ingredients ?? [] })) }, by);
+  };
   mountItemRoutes(hono, kit.db, kit.emitChange, { now });
   mountCartRoutes(hono, kit.db, kit.emitChange, deps);
-  mountReminderRoutes(hono, kit.db, kit.emitChange, deps);
-  return { kit, hono, owner, op, rows, asked, pending, settle, deps, plan };
+  mountReminderRoutes(hono, kit.db, kit.emitChange, { ...deps, week: planner.week });
+  return { kit, hono, owner, op, rows, asked, pending, settle, deps, plan, planner };
 }

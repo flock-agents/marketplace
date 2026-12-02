@@ -1,0 +1,504 @@
+[
+ {
+  "at": "2026-11-30T16:40:56.254Z",
+  "lines": [
+   "0. Yogesh: yeah hi, so the main thing is kritika spends so much time deciding what to cook every day, like she's always asking me what should we make for lunch dinner, and then shopping becomes a mess. if we could just plan the week ahead it would save so much time. also the cook comes in the morning around 6 and evening around 5 30, so we need to make sure everything is ready. and honestly some days we're just eating the same stuff again and again so maybe you can help mix it up a bit. that's the main thing really, just planning ahead so kritika doesn't have to think about it every day"
+  ],
+  "answer": {
+   "asks": [
+    {
+     "kind": "who",
+     "about": "Kritika",
+     "text": "Who is Kritika to you?"
+    }
+   ],
+   "roles": {
+    "decides": [
+     "Kritika"
+    ],
+    "quote": "kritika spends so much time deciding what to cook every day"
+   },
+   "cooks": [
+    {
+     "op": "add",
+     "visits": [
+      {
+       "at": "06:00"
+      },
+      {
+       "at": "17:30"
+      }
+     ],
+     "quote": "the cook comes in the morning around 6 and evening around 5 30"
+    }
+   ],
+   "plan_style": {
+    "variety": [
+     {
+      "meal": "lunch",
+      "place": "high",
+      "quote": "some days we're just eating the same stuff again and again so maybe you can help mix it up a bit"
+     },
+     {
+      "meal": "dinner",
+      "place": "high",
+      "quote": "some days we're just eating the same stuff again and again so maybe you can help mix it up a bit"
+     }
+    ]
+   },
+   "answered": [
+    {
+     "id": "otherDays",
+     "quote": "the cook comes in the morning around 6 and evening around 5 30"
+    },
+    {
+     "id": "pain",
+     "quote": "kritika spends so much time deciding what to cook every day, like she's always asking me what should we make for lunch dinner, and then shopping becomes a mess"
+    }
+   ]
+  }
+ },
+ {
+  "at": "2026-11-30T16:41:40.957Z",
+  "lines": [
+   "Q: Thanks, that's really helpful. One thing before I start planning the meals: on weekdays, who's home for lunch, who carries lunch from home, and who eats out? A voice note is fine too. ```waiting-on-user { \"question\": \"On weekdays, who has lunch at home, who carries lunch from home, and who eats out?\" } ```",
+   "0. Yogesh: so basically kritika and evani are home for lunch, i'm at the office so i carry tiffin. so yeah we need to plan lunch for them and then dinner for all three of us. breakfast is usually quick, eggs or something, so that's fine. just make sure lunch and dinner are sorted by the time the cook comes in the morning, that's the main thing really"
+  ],
+  "answer": {
+   "people": [
+    {
+     "op": "add",
+     "name": "Kritika",
+     "home": "usually",
+     "quote": "kritika and evani are home for lunch"
+    },
+    {
+     "op": "add",
+     "name": "Evani",
+     "home": "usually",
+     "quote": "kritika and evani are home for lunch"
+    }
+   ],
+   "weekday_lunch": [
+    {
+     "person": "Kritika",
+     "lunch": "home",
+     "quote": "kritika and evani are home for lunch"
+    },
+    {
+     "person": "Evani",
+     "lunch": "home",
+     "quote": "kritika and evani are home for lunch"
+    },
+    {
+     "person": "Yogesh",
+     "lunch": "carries",
+     "quote": "i'm at the office so i carry tiffin"
+    }
+   ],
+   "meals": [
+    {
+     "op": "change",
+     "name": "Lunch",
+     "kind": "main",
+     "usual_people": [
+      "Kritika",
+      "Evani"
+     ],
+     "quote": "we need to plan lunch for them"
+    }
+   ],
+   "plates": [
+    {
+     "op": "add",
+     "meal": "Breakfast",
+     "parts": [
+      {
+       "kind": "Egg",
+       "sub": "Eggs",
+       "words": "eggs"
+      }
+     ],
+     "frequency": "usually",
+     "quote": "breakfast is usually quick, eggs or something"
+    }
+   ],
+   "answered": [
+    {
+     "id": "lunchWhere",
+     "quote": "kritika and evani are home for lunch, i'm at the office so i carry tiffin"
+    },
+    {
+     "id": "familyBreakfast",
+     "quote": "breakfast is usually quick, eggs or something"
+    }
+   ]
+  }
+ },
+ {
+  "at": "2026-11-30T16:42:25.246Z",
+  "lines": [
+   "Q: Got it, thanks. What have you all been having for lunch over the past week? Just the dishes are fine, and a voice note is easiest. ```waiting-on-user { \"question\": \"What did the family have for lunch over the past week? The dishes are enough.\" } ```",
+   "0. Yogesh: arre lunch is mostly roti and one sabzi na, like some days aloo, some days bhaindi, some days beans, that kind of thing. oh and we had uttapam once i think, or maybe dosa. kritika usually makes something simple because she's busy in the morning. and dinner is usually dal and roti, or sometimes rice with sabzi. honestly it's all the usual stuff, nothing fancy. just rotating the same vegetables really"
+  ],
+  "answer": {
+   "plates": [
+    {
+     "op": "add",
+     "meal": "Lunch",
+     "parts": [
+      {
+       "kind": "Roti"
+      },
+      {
+       "kind": "Sabzi",
+       "sub": "Sabzi",
+       "dishes": [
+        "Aloo",
+        "Bhindi",
+        "Beans"
+       ]
+      }
+     ],
+     "frequency": "usually",
+     "often": "mostly",
+     "quote": "lunch is mostly roti and one sabzi na, like some days aloo, some days bhaindi, some days beans"
+    },
+    {
+     "op": "add",
+     "meal": "Dinner",
+     "parts": [
+      {
+       "kind": "Roti"
+      },
+      {
+       "kind": "Dal"
+      }
+     ],
+     "frequency": "usually",
+     "often": "usually",
+     "quote": "dinner is usually dal and roti"
+    },
+    {
+     "op": "add",
+     "meal": "Dinner",
+     "parts": [
+      {
+       "kind": "Rice"
+      },
+      {
+       "kind": "Sabzi"
+      }
+     ],
+     "frequency": "sometimes",
+     "often": "sometimes",
+     "quote": "sometimes rice with sabzi"
+    }
+   ],
+   "contains": [
+    {
+     "dish": "Aloo",
+     "tags": [
+      "root_veg"
+     ],
+     "keeps": []
+    },
+    {
+     "dish": "Bhindi",
+     "tags": [
+      "onion_garlic"
+     ],
+     "keeps": []
+    },
+    {
+     "dish": "Beans",
+     "tags": [],
+     "keeps": []
+    }
+   ],
+   "plan_style": {
+    "effort": {
+     "level": "simple",
+     "quote": "kritika usually makes something simple because she's busy in the morning"
+    }
+   },
+   "answered": [
+    {
+     "id": "familyLunch",
+     "quote": "lunch is mostly roti and one sabzi na, like some days aloo, some days bhaindi, some days beans"
+    },
+    {
+     "id": "familyDinner",
+     "quote": "dinner is usually dal and roti, or sometimes rice with sabzi"
+    }
+   ]
+  }
+ },
+ {
+  "at": "2026-11-30T16:43:07.535Z",
+  "lines": [
+   "Q: Nice, thanks. Two quick things before I start planning: 1. Just to check: who are Kritika and Evani to you, and are those the right spellings? 2. Anything special, like something someone doesn't eat, an allergy or a fasting day? A voice note is fine too. ```waiting-on-user { \"question\": \"Who are Kritika and Evani to you (and right spellings)? And anything special: a dislike, an allergy or a fasting day?\" } ```",
+   "0. Yogesh: yeah kritika is my wife, evani is my daughter, she's about five. spellings are right. and no allergies or anything like that, we're all vegetarian but we eat eggs. that's it really, nothing else to worry about"
+  ],
+  "answer": {
+   "people": [
+    {
+     "op": "add",
+     "name": "Kritika",
+     "home": "usually",
+     "relationship": "wife",
+     "group": "adult",
+     "quote": "kritika is my wife"
+    },
+    {
+     "op": "add",
+     "name": "Evani",
+     "home": "usually",
+     "relationship": "daughter",
+     "group": "child",
+     "age": 5,
+     "quote": "evani is my daughter, she's about five"
+    }
+   ],
+   "profiles": [
+    {
+     "who": "house",
+     "diet": "veg_egg",
+     "quote": "we're all vegetarian but we eat eggs"
+    }
+   ],
+   "answered": [
+    {
+     "id": "differently",
+     "quote": "no allergies or anything like that, we're all vegetarian but we eat eggs"
+    }
+   ]
+  }
+ },
+ {
+  "at": "2026-11-30T16:45:48.700Z",
+  "lines": [
+   "0. Yogesh: looks good, aloo is fine for lunch. but wednesday lunch has rajma and aloo both - that's too much na, just one sabzi is enough. and wednesday dinner rice with bhindi is ok but we usually do dal and roti more. otherwise fine. oh and one thing - my parents are coming next friday for 10 days, so no egg dishes while they're here ok? they don't know we eat eggs",
+   "1. Yogesh: looks good, aloo is fine for lunch.",
+   "2. Yogesh: and wednesday dinner rice with bhindi is ok but we usually do dal and roti more.",
+   "3. Yogesh: oh and one thing - my parents are coming next friday for 10 days, so no egg dishes while they're here ok? they don't know we eat eggs"
+  ],
+  "answer": {
+   "people": [
+    {
+     "op": "add",
+     "name": "Parents",
+     "label": "Parents",
+     "relationship": "parents",
+     "group": "elder",
+     "home": "visits",
+     "quote": "my parents are coming next friday for 10 days"
+    }
+   ],
+   "stays": [
+    {
+     "who": [
+      "Parents"
+     ],
+     "starts": {
+      "day": "Fri",
+      "week": "following",
+      "sure": false
+     },
+     "for_days": 10,
+     "quote": "my parents are coming next friday for 10 days"
+    }
+   ],
+   "rules": [
+    {
+     "op": "add",
+     "what": "avoid",
+     "hard": true,
+     "items": [
+      "egg"
+     ],
+     "when_present": [
+      "Parents"
+     ],
+     "words": "No egg dishes while Parents are visiting",
+     "quote": "no egg dishes while they're here"
+    }
+   ],
+   "day_plates": [
+    {
+     "date": "2026-12-02",
+     "meal": "Lunch",
+     "dishes": [
+      "Phulka",
+      "Aloo"
+     ],
+     "quote": "wednesday lunch has rajma and aloo both - that's too much na, just one sabzi is enough"
+    }
+   ],
+   "asks": [
+    {
+     "kind": "who",
+     "about": "Parents",
+     "text": "What are your parents' names?"
+    }
+   ]
+  }
+ },
+ {
+  "at": "2026-11-30T16:46:00.092Z",
+  "lines": [
+   "Q: Tuesday to Thursday is planned. *Tuesday* Breakfast: Boiled eggs Lunch: Phulka, Aloo Dinner: Phulka, Moong dal *Wednesday* Breakfast: Bread omelette Lunch: Phulka, Rajma, Aloo Dinner: Steamed rice, Bhindi sabzi *Thursday* Breakfast: Masala omelette Lunch: Phulka, Aloo Dinner: Phulka, Masoor dal Suggestions for now: tell me what to swap. [Week page](http://localhost:36202/a/ep5lkb6nph4pipjv/?flock_scope=app#/week?week=2026-11-30) ```waiting-on-user { \"question\": \"Anything you want swapped in Tuesday to Thursday's plan?\" } ```",
+   "0. Yogesh: looks good, aloo is fine for lunch. but wednesday lunch has rajma and aloo both - that's too much na, just one sabzi is enough. and wednesday dinner rice with bhindi is ok but we usually do dal and roti more. otherwise fine. oh and one thing - my parents are coming next friday for 10 days, so no egg dishes while they're here ok? they don't know we eat eggs",
+   "Q: Updated the plan: Wednesday Lunch: Phulka, Aloo The whole week: http://localhost:36202/a/ep5lkb6nph4pipjv/?flock_scope=app#/week?week=2026-11-30 A few quick checks: 1. I can't find steamed rice with bhindi sabzi on Wednesday dinner. Which meal did you mean? 2. Just checking: are your parents coming on Friday 4 Dec or Friday 11 Dec? 3. What are your parents' names? ```waiting-on-user { \"question\": \"Which Wednesday dinner did you mean, and are your parents coming Friday 4 Dec or Friday 11 Dec? Also, what are their names?\" } ```"
+  ],
+  "answer": {}
+ },
+ {
+  "at": "2026-11-30T16:47:09.011Z",
+  "lines": [
+   "0. Yogesh: arrey i said wednesday dinner should be dal and roti, not rice and bhindi na. just change it to dal. and parents are coming next friday - that's 13th i think? their names are rajesh and meera but honestly you don't need their names for the meal plan, just remember no eggs while they're here ok",
+   "1. Yogesh: parents are coming next friday - that's 13th i think?",
+   "2. Yogesh: their names are rajesh and meera but honestly you don't need their names for the meal plan",
+   "3. Yogesh: just remember no eggs while they're here ok"
+  ],
+  "answer": {
+   "people": [
+    {
+     "op": "add",
+     "name": "Rajesh",
+     "of": "5e4cb133-38fa-4266-995d-b47f653322ae",
+     "relationship": "parent",
+     "group": "elder",
+     "home": "visits",
+     "quote": "their names are rajesh and meera"
+    },
+    {
+     "op": "add",
+     "name": "Meera",
+     "of": "5e4cb133-38fa-4266-995d-b47f653322ae",
+     "relationship": "parent",
+     "group": "elder",
+     "home": "visits",
+     "quote": "their names are rajesh and meera"
+    }
+   ],
+   "day_plates": [
+    {
+     "date": "2026-12-02",
+     "meal": "Dinner",
+     "dishes": [
+      "Dal",
+      "Roti"
+     ],
+     "quote": "wednesday dinner should be dal and roti, not rice and bhindi"
+    }
+   ],
+   "asks": [
+    {
+     "kind": "visit",
+     "about": "Parents' arrival",
+     "text": "Are your parents coming on Friday, 11 December, or Sunday, 13 December?"
+    }
+   ]
+  }
+ },
+ {
+  "at": "2026-11-30T16:49:10.648Z",
+  "lines": [
+   "0. Yogesh: arrey i said wednesday dinner should be dal and roti, not rice and bhindi na. just change it to dal. and parents are coming next friday - that's 13th i think? their names are rajesh and meera but honestly you don't need their names for the meal plan, just remember no eggs while they're here ok",
+   "Q: Updated the plan: Wednesday Dinner: Toor dal, Roti The whole week: http://localhost:36202/a/ep5lkb6nph4pipjv/?flock_scope=app#/week?week=2026-11-30 Friday to Monday is planned. *Friday* Breakfast: Plain omelette Lunch: Phulka, Chole, Aloo Dinner: Phulka, Toor dal *Saturday* Breakfast: Egg bhurji Lunch: Phulka, Bhindi sabzi Dinner: Steamed rice, Cabbage sabzi *Sunday* Breakfast: Boiled eggs Lunch: Phulka, Aloo Dinner: Phulka, Mixed dal *Monday* Breakfast: Half fry Lunch: Phulka, Beans Dinner: Phulka, Dal fry Suggestions for now: tell me what to swap. [Week page](http://localhost:36202/a/ep5lkb6nph4pipjv/?flock_scope=app#/week?week=2026-11-30)"
+  ],
+  "answer": {
+   "asks": [
+    {
+     "kind": "visit",
+     "about": "parents’ arrival date",
+     "text": "Are your parents arriving on Friday, 11 December, or Sunday, 13 December?"
+    }
+   ]
+  }
+ },
+ {
+  "at": "2026-11-30T16:49:48.520Z",
+  "lines": [
+   "0. Yogesh: wait, friday breakfast is plain omelette but my parents are coming friday na? no eggs that day. and saturday sunday monday also have eggs - they're here for 10 days so no eggs till they leave. otherwise the meals look ok, just swap out all the egg breakfasts from friday onwards",
+   "Q: Quick check: are your parents arriving on Friday, 11 December, or Sunday, 13 December? A voice note is fine too. ```waiting-on-user { \"question\": \"Are your parents arriving on Friday 11 December or Sunday 13 December?\", \"options\": [\"Friday 11 Dec\", \"Sunday 13 Dec\"] } ```"
+  ],
+  "answer": {}
+ },
+ {
+  "at": "2026-11-30T16:50:24.275Z",
+  "lines": [
+   "0. Yogesh: friday 13th na, so no eggs from friday onwards for 10 days. just swap all those egg breakfasts to something else, poha or upma or whatever, doesn't matter"
+  ],
+  "answer": {
+   "day_plates": [
+    {
+     "date": "2026-12-04",
+     "meal": "Breakfast",
+     "dishes": [
+      "Poha"
+     ],
+     "quote": "just swap all those egg breakfasts to something else, poha or upma"
+    },
+    {
+     "date": "2026-12-05",
+     "meal": "Breakfast",
+     "dishes": [
+      "Upma"
+     ],
+     "quote": "just swap all those egg breakfasts to something else, poha or upma"
+    },
+    {
+     "date": "2026-12-06",
+     "meal": "Breakfast",
+     "dishes": [
+      "Poha"
+     ],
+     "quote": "just swap all those egg breakfasts to something else, poha or upma"
+    },
+    {
+     "date": "2026-12-07",
+     "meal": "Breakfast",
+     "dishes": [
+      "Upma"
+     ],
+     "quote": "just swap all those egg breakfasts to something else, poha or upma"
+    }
+   ],
+   "asks": [
+    {
+     "kind": "visit",
+     "about": "parents’ arrival date",
+     "text": "What date should the 10 egg-free days start? The 13th is a Sunday."
+    }
+   ]
+  }
+ },
+ {
+  "at": "2026-11-30T16:51:25.674Z",
+  "lines": [
+   "Q: Updated the plan: Friday Breakfast: Poha Saturday Breakfast: Upma Sunday Breakfast: Poha Monday Breakfast: Upma The whole week: http://localhost:36202/a/ep5lkb6nph4pipjv/?flock_scope=app#/week?week=2026-11-30 ```flock-ui {\"type\":\"Choice\",\"id\":\"grocery-apps\",\"props\":{\"question\":\"Which apps do you order groceries on?\",\"options\":[\"Zepto\",\"Blinkit\",\"Instamart\",\"BigBasket\",\"Amazon\"],\"multi\":true}} ```",
+   "0. Yogesh: zepto, blinkit, instamart, bigbasket mostly. sometimes local market also. kritika handles the shopping so she knows which one has what"
+  ],
+  "answer": {
+   "apps": {
+    "main": "Zepto, Blinkit, Instamart, BigBasket",
+    "fallback": "local market",
+    "quote": "zepto, blinkit, instamart, bigbasket mostly. sometimes local market also."
+   },
+   "roles": {
+    "shops": [
+     "Kritika"
+    ],
+    "quote": "kritika handles the shopping"
+   },
+   "answered": [
+    {
+     "id": "apps",
+     "quote": "zepto, blinkit, instamart, bigbasket mostly."
+    }
+   ]
+  }
+ }
+]

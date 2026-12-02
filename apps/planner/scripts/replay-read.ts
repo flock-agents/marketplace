@@ -1,0 +1,132 @@
+// Extraction replay: the real setup and feedback lines of two families go through the read step only (update, one family line
+// at a time with the Butler line before it; no plan, no score), and the saved household is checked against the facts each
+// family said. Report only: the checks below are the eval's own reading of the household, never the app's.
+//
+//   bun scripts/replay-read.ts [--family shiva,owner] [--today 2026-12-01T10:00:00] [--balanced <openrouter id>] [--out <dir>]
+//   bun scripts/replay-read.ts --check-db <app.db> --family shiva      (check a saved household, e.g. an eval home's)
+import { Database } from "bun:sqlite";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "fs";
+import { join } from "path";
+import { tmpdir } from "os";
+import { boot } from "../server/testkit";
+import type { ModelRequest } from "../server/model";
+import { appModel, DEFAULT_UPSTREAM, type CallRow } from "../evals/lib/model";
+import { conversation, type Line } from "../server/core/fakeModel.fixture";
+import type { Household, TreeNode } from "../server/core/types";
+
+const arg = (n: string) => { const i = process.argv.indexOf(`--${n}`); return i > 0 ? process.argv[i + 1] : undefined; };
+
+/** Each family's lines: the real runs' setup and feedback, in order (the Butler line before each family line is kept). */
+const pick = (name: string, idx: number[]): Line[] => { const c = conversation(name); return idx.flatMap((i) => (i > 0 && c[i - 1].who === "Butler" ? [c[i - 1], c[i]] : [c[i]])); };
+export const LINES: Record<string, () => Line[]> = {
+  shiva: () => [...pick("shiva-v5-5", [2, 4, 6, 8, 10]), ...pick("shiva-exp25", [10, 12, 14, 20]), ...pick("shiva-v5-5", [13, 17])],
+  owner: () => [...pick("owner-v5-4", [2, 4, 6, 8, 10]), ...pick("owner-exp25", [12, 17]), ...pick("owner-v5-4", [13, 16])],
+};
+const FACTS_PEOPLE: Record<string, unknown> = {
+  shiva: { "household.people": [{ name: "Shiva", relation: "self" }, { name: "Ankita" }, { name: "Agastya", age: 6 }, { name: "Appa", group: "elder" }], "household.help": [{ role: "cook", name: "Lakshmi" }] },
+  owner: { "household.people": [{ name: "Yogesh", relation: "self" }, { name: "Kritika" }, { name: "Evani", group: "child" }], "household.help": [{ role: "cook" }] },
+};
+
+// ── The eval's checks of a saved household ──
+const text = (x: unknown) => JSON.stringify(x ?? "").toLowerCase();
+const nodeOf = (h: Household, re: RegExp): TreeNode | undefined => h.tree.find((n) => re.test(n.name.toLowerCase()));
+const needsText = (n: TreeNode | undefined) => text(n?.needs.map((x) => x.text));
+const slot = (h: Household, re: RegExp) => h.routine.meals.find((m) => re.test(m.name.toLowerCase()));
+const where = (h: Household, who: RegExp, meal: RegExp, place: string) => h.routine.where.some((w) =>
+  (who.test(w.who.toLowerCase()) || who.test((h.tree.find((n) => n.id === w.who)?.name ?? "").toLowerCase())) && meal.test(w.meal.toLowerCase()) && w.where === place);
+const visit = (h: Household, at: RegExp, meals: RegExp) => h.routine.cooks.some((c) => at.test(c.at ?? "") && meals.test(text(c.meals)));
+const anywhere = (h: Household, re: RegExp) => re.test(text(h));
+type Check = [string, (h: Household) => boolean];
+export const CHECKS: Record<string, Check[]> = {
+  shiva: [
+    ["people: Shiva, Ankita, Agastya, Appa", (h) => ["shiva", "ankita", "agastya", "appa"].every((n) => nodeOf(h, new RegExp(n)))],
+    ["vegetarian, no eggs (household)", (h) => /veg/.test(needsText(nodeOf(h, /household/))) && /egg/.test(needsText(nodeOf(h, /household/)))],
+    ["no mushrooms (household)", (h) => /mushroom/.test(needsText(nodeOf(h, /household/)))],
+    ["Appa diabetic: no sugar, less salt, millets", (h) => ["diabet", "sugar", "salt", "millet"].every((w) => needsText(nodeOf(h, /appa/)).includes(w))],
+    ["Appa Thursday fast and a light dinner", (h) => /thursday/.test(needsText(nodeOf(h, /appa/))) && /light/.test(needsText(nodeOf(h, /appa/)))],
+    ["Appa: two phulkas, no rice at night", (h) => /phulka/.test(needsText(nodeOf(h, /appa/))) && /rice/.test(needsText(nodeOf(h, /appa/)))],
+    ["Agastya is 6", (h) => /6/.test(text(nodeOf(h, /agastya/)?.about)) || /6/.test(needsText(nodeOf(h, /agastya/)))],
+    ["Agastya nut-free, less spicy tiffin", (h) => /nut/.test(needsText(nodeOf(h, /agastya/))) && /spic/.test(needsText(nodeOf(h, /agastya/)))],
+    ["Agastya's tiffin Mon-Fri (packed lunch)", (h) => h.routine.where.some((w) => /agastya/.test(w.who) && /lunch/i.test(w.meal) && w.where === "packed" && !w.weekdays?.includes("Sat"))],
+    ["Shiva and Ankita lunch boxes", (h) => where(h, /shiva/, /lunch/, "packed") && where(h, /ankita/, /lunch/, "packed")],
+    ["Appa lunch at home", (h) => where(h, /appa/, /lunch/, "home")],
+    ["Lakshmi 7:30 for breakfast and lunch", (h) => visit(h, /07:30|7:30/, /breakfast.*lunch|lunch.*breakfast/)],
+    ["Lakshmi about an hour in the morning", (h) => h.routine.cooks.some((c) => /7:30/.test(c.at ?? "") && /hour/.test(text(c.time)))],
+    ["Lakshmi 6 pm for dinner", (h) => visit(h, /18:00|6/, /dinner/)],
+    ["Sunday: Ankita cooks", (h) => h.routine.cooks.some((c) => /ankita/i.test(c.cook) && /sun/i.test(c.days))],
+    ["Sunday lunch eaten out", (h) => !!slot(h, /^lunch$/)?.off?.some((o) => o.how === "eat_out" && o.weekdays?.includes("Sun"))],
+    ["Saturday dinner ordered in", (h) => !!slot(h, /^dinner$/)?.off?.some((o) => o.how === "order_in" && o.weekdays?.includes("Sat"))],
+    ["rajma about twice a week", (h) => anywhere(h, /rajma[^"]*twice|twice[^"]*rajma/)],
+    ["bisi bele bath on Saturday", (h) => anywhere(h, /bisi bele/)],
+    ["parathas at weekends", (h) => anywhere(h, /paratha[^"]*weekend|weekend[^"]*paratha/)],
+    ["curd rice for Agastya when tired", (h) => /curd rice/.test(needsText(nodeOf(h, /agastya/))) || anywhere(h, /curd rice[^"]*tired/)],
+  ],
+  owner: [
+    ["people: Yogesh, Kritika, Evani", (h) => ["yogesh", "kritika", "evani"].every((n) => nodeOf(h, new RegExp(n)))],
+    ["vegetarian, eggs fine (household)", (h) => /veg/.test(needsText(nodeOf(h, /household/))) && /egg/.test(needsText(nodeOf(h, /household/)))],
+    ["Yogesh lunch at home", (h) => where(h, /yogesh/, /lunch/, "home")],
+    ["Kritika's office tiffin", (h) => where(h, /kritika/, /lunch/, "packed")],
+    ["Evani's breakfast tiffin", (h) => where(h, /evani/, /breakfast/, "packed")],
+    ["Evani's lunch at daycare", (h) => where(h, /evani/, /lunch/, "out")],
+    ["cook at 6 for breakfast and lunch", (h) => visit(h, /06:00|6/, /breakfast.*lunch|lunch.*breakfast/)],
+    ["cook 5 to 6:30 for dinner", (h) => visit(h, /17|5/, /dinner/)],
+    ["lunch: roti and one sabzi, no dal", (h) => anywhere(h, /one sabzi/) && anywhere(h, /no dal|dal at lunch/)],
+    ["eggs often at breakfast", (h) => /egg/.test(text(slot(h, /breakfast/)?.usual))],
+    ["rice once a week", (h) => anywhere(h, /rice[^"]*once a week|once a week[^"]*rice/)],
+    ["dosa or uttapam weekly", (h) => anywhere(h, /dosa|uttapam/)],
+    ["low oil, high protein for Yogesh and Kritika", (h) => ["yogesh", "kritika"].every((n) => /protein/.test(needsText(nodeOf(h, new RegExp(n))))) || h.tree.some((g) => g.kind === "group" && /protein/.test(needsText(g)))],
+    ["extra ghee for Evani", (h) => /ghee/.test(needsText(nodeOf(h, /evani/)))],
+    ["parents 11 to 20 Dec", (h) => !!nodeOf(h, /parent/)?.presence.stays?.some((s) => s.from === "2026-12-11" && s.to === "2026-12-20")],
+    ["no eggs for everyone while parents stay", (h) => !!nodeOf(h, /parent/)?.needs.some((x) => x.everyone && /egg/.test(x.text.toLowerCase()))],
+  ],
+};
+export const checkTable = (family: string, h: Household): string[] => CHECKS[family].map(([what, ok]) => `| ${what} | ${(() => { try { return ok(h) ? "yes" : "NO"; } catch { return "NO"; } })()} |`);
+
+/** Every saved need, one line each: whose, its words and its scope as the read set it. */
+const needsSaved = (h: Household): string[] => h.tree.flatMap((n) => n.needs.map((x) => `- ${n.name}: ${x.text} ${JSON.stringify({ meals: x.meals, days: x.days ?? undefined,
+  from: x.from ?? undefined, to: x.to ?? undefined, hard: x.hard, everyone: x.everyone, ...x as { scope?: string } }, ["meals", "days", "from", "to", "hard", "everyone", "scope"])}`));
+
+/** Replay one family's lines through update; the household after each step and the checks at the end. */
+export async function replayRead(family: string, o: { model: (req: ModelRequest) => Promise<unknown>; now: Date }): Promise<{ report: string; household: Household }> {
+  const dir = mkdtempSync(join(tmpdir(), "v5-read-"));
+  let raw = "";
+  const model = async (req: ModelRequest) => { const r = await o.model(req) as { ok: boolean; json?: unknown }; if (req.purpose === "read") raw = JSON.stringify(r.json ?? r); return r; };
+  const k = await boot({ dataDir: dir, model: model as never, now: () => o.now, household: async () => FACTS_PEOPLE[family] });
+  const lines = LINES[family]();
+  const steps: string[] = [];
+  for (let i = 0; i < lines.length; i++) {
+    if (lines[i].who === "Butler") continue;
+    const chat = [...(i > 0 && lines[i - 1].who === "Butler" ? [{ id: `b${i}`, who: "Butler", text: lines[i - 1].text }] : []), { id: `f${i}`, who: lines[i].who, text: lines[i].text }];
+    const r = await k.op("tell", { lines: chat, butler: "Butler" });
+    const h = k.planner.week.households.load().household;
+    steps.push(`### ${lines[i].text.slice(0, 120)}\n\n${r.not_read_yet ? "NOT READ\n" : ""}Read answer: \`${raw.slice(0, 3000)}\`\n\n${(r.saved ?? []).map((x: string) => `- ${x}`).join("\n")}\n\n\`\`\`json\n${JSON.stringify({ tree: h.tree.map((n) => ({ name: n.name, about: n.about, needs: n.needs.map((x) => x.text), presence: n.presence })), routine: h.routine })}\n\`\`\``);
+  }
+  const household = k.planner.week.households.load().household;
+  rmSync(dir, { recursive: true, force: true });
+  const table = checkTable(family, household);
+  return { household, report: [`# ${family}: extraction`, "", `${table.filter((l) => l.includes("| yes |")).length} of ${table.length} facts saved`, "", "| fact | saved |", "|---|---|", ...table, "",
+    "## Needs as saved", "", ...needsSaved(household), "", "## Steps", "", ...steps, ""].join("\n") };
+}
+
+if (import.meta.main) {
+  const families = (arg("family") ?? "shiva,owner").split(",");
+  const db = arg("check-db");
+  if (db) {
+    const row = new Database(`file:${db}?immutable=1`, { readonly: true }).query("SELECT tree, routine FROM planner_household ORDER BY created_at DESC LIMIT 1").get() as { tree: string; routine: string };
+    const h = { tree: JSON.parse(row.tree).map((n: TreeNode) => ({ ...n, needs: n.needs ?? [], about: n.about ?? [] })), routine: JSON.parse(row.routine), weights: {} } as Household;
+    h.routine.where ??= []; h.routine.cooks ??= []; h.routine.meals ??= [];
+    for (const f of families) console.log([`${f} (${db})`, "| fact | saved |", "|---|---|", ...checkTable(f, h)].join("\n"));
+  } else {
+    const out = arg("out") ?? join(tmpdir(), `v5-read-${Date.now()}`);
+    mkdirSync(out, { recursive: true });
+    for (const f of families) {
+      const rows: CallRow[] = [];
+      const model = (req: ModelRequest) => appModel({ upstream: { balanced: arg("balanced") ?? DEFAULT_UPSTREAM, fast: arg("balanced") ?? DEFAULT_UPSTREAM }, sink: { push: (r: CallRow) => rows.push(r) },
+        onFail: (_q, x) => console.error(`[read failed] ${x.code}: ${x.message.slice(0, 400)}`) })(req);
+      const { report } = await replayRead(f, { model, now: new Date(arg("today") ?? "2026-12-01T10:00:00") });
+      writeFileSync(join(out, `${f}.md`), report);
+      console.log(`${f}: ${report.split("\n")[2]} (${rows.length} calls, ${rows.filter((r) => !r.ok).length} failed, $${rows.reduce((a, r) => a + r.cost, 0).toFixed(3)})  ${join(out, `${f}.md`)}`);
+      console.log(report.split("\n").filter((l) => l.startsWith("| ") && l.includes("NO")).join("\n"));
+    }
+  }
+}

@@ -1,0 +1,78 @@
+[
+ {
+  "who": "Shiva",
+  "text": "Hi"
+ },
+ {
+  "who": "Butler",
+  "text": "Hi Shiva! I'm your family's butler. I can help with:\n1. Planning the week's meals and groceries\n2. Keeping the family's calendar and reminders\nTell me where to start, or what's the biggest headache at home right now. A voice note works too."
+ },
+ {
+  "who": "Shiva",
+  "text": "meals mostly.. deciding what to make every day is a headache, and remembering to order stuff"
+ },
+ {
+  "who": "Butler",
+  "text": "Meals are the best place to start. Quick question so I get your home right: who does the cooking at home, you, someone in the family, or a cook?"
+ },
+ {
+  "who": "Shiva",
+  "text": "we have a cook, lakshmi. comes mon to sat for breakfast lunch and dinner. sunday my wife ankita manages"
+ },
+ {
+  "who": "Butler",
+  "text": "Nice, that helps. Who eats at home on a normal day, just you and Ankita, or the kids too? And does anyone eat at the office or school?"
+ },
+ {
+  "who": "Shiva",
+  "text": "me, ankita, our son agastya (6) and my appa. me and ankita go to office, carry lunch boxes. agastya has school tiffin mon-fri. appa is home all day"
+ },
+ {
+  "who": "Butler",
+  "text": "Perfect, that's a full house. Now the fun part: what does a usual day's food look like at home, breakfasts to dinners, what does everyone like, and anything you've all had enough of lately? A voice note works great here."
+ },
+ {
+  "who": "Shiva",
+  "text": "ok so breakfast is the usual, idli dosa poha upma, sometimes sandwich, and weekends we do parathas. appa mostly has ragi dosa or oats. lunch is south indian mostly, rice sambar some sabji and curd, and rajma chawal like twice a week, saturday is bisi bele bath. and dinner is chapati with dal or some sabji, palak dal, bhindi, aloo gobi, chole once a week like that. agastya sometimes just wants curd rice at night when he's tired, and for him it has to be less spicy. oh and had enough of... not really, just same upma too often i guess"
+ },
+ {
+  "who": "Butler",
+  "text": "Lovely, that gives me a real picture of home. One last thing before I put the first plan together: is there anything special I should know, something someone doesn't eat, an allergy, a fast, a health need, or anyone who eats differently?"
+ },
+ {
+  "who": "Shiva",
+  "text": "yeah so we're all veg, no eggs at home, and no mushrooms. onion garlic is fine. appa is diabetic so for him less rice, no sugar, less salt, millets are good for him, and at night only two phulkas no rice. and he fasts on thursdays till evening, then just something light for dinner. oh and agastya's school is nut free so nothing with nuts in his tiffin"
+ },
+ {
+  "who": "Butler",
+  "text": "Wednesday to Friday is planned.\n\n_Wednesday_\nBreakfast: Idli, Coconut chutney, Tiffin sambar\nLunch: Steamed rice, Toor dal tadka, Beans poriyal, Curd, Mango pickle\nDinner: Phulka, Aloo gobi, Moong dal, Kachumber\n\n_Thursday_\nBreakfast: Rava upma, Tomato chutney\nLunch: Jeera rice, Rajma, Cucumber raita, Roasted papad\nDinner: Jowar bhakri, Mixed vegetable sabzi, Masoor dal, Green salad\n\n_Friday_\nBreakfast: Kanda poha, Banana\nLunch: Steamed rice, Drumstick sambar, Cabbage thoran, Curd, Lime pickle\nDinner: Phulka, Matar paneer, Dal fry, Boondi raita\n\nWeek page: http://127.0.0.1:35627/w/9aWcXj3Z3NFddhoS\n\nThis link opens it for you only, so keep it to yourself."
+ },
+ {
+  "who": "Shiva",
+  "text": "looks mostly ok. but upma again on thursday, i just said we're bored of upma 😅 and thursday appa is fasting till evening, so for him dinner should be something light, bhakri and dal might be heavy. also where is appa's ragi dosa or oats in the mornings?"
+ },
+ {
+  "who": "Butler",
+  "text": "Updated the plan:\n\n_Wednesday_\nBreakfast: Ragi dosa, Coconut chutney\n\n_Thursday_\nBreakfast: Idli, Tomato chutney\nLunch: Bisi bele bath\nDinner: Phulka, Bhindi sabzi, Palak dal\n\n_Friday_\nBreakfast: Oats porridge, Plain dosa, Coconut chutney\n\nI've added Appa's usual morning options and swapped out the repeat breakfast. Thursday is still a fast day for him, so I'll adjust his breakfast and lunch.\n\nOn Thursdays, does Appa have anything before evening, like fruit or milk, or nothing until dinner?\n\nWeek page: http://127.0.0.1:35627/w/Tzx0JXMOsUF54nsL\n\nThis link opens it for you only, so keep it to yourself."
+ },
+ {
+  "who": "Shiva",
+  "text": "mostly nothing, just water and maybe a tea without sugar. eats only in the evening. btw bisi bele bath is our saturday thing, not thursday"
+ },
+ {
+  "who": "Butler",
+  "text": "Updated the plan:\n\n_Thursday_\nBreakfast: Idli, Tomato chutney. less spicy for Agastya\nLunch: Curd rice, Carrot poriyal, Mixed pickle. less spicy for Agastya\n\nThanks for clearing that up. I've noted Appa has only water and unsweetened tea on Thursdays, so his plates are off breakfast and lunch, and bisi bele bath is now on Saturday.\n\nWeek page: http://127.0.0.1:35627/w/PEF6t3NAfok4u3DG\n\nAnd one thing so I can set up the grocery side: which app do you order groceries on, Zepto, Blinkit, Instamart, BigBasket or Amazon? Naming it just saves it, nothing gets signed in yet.\n\nThis link opens it for you only, so keep it to yourself."
+ },
+ {
+  "who": "Shiva",
+  "text": "ankita does the ordering, mostly zepto. instamart if something isnt there on zepto"
+ },
+ {
+  "who": "Butler",
+  "text": "Noted, thanks. One quick thing so the grocery side works: want me to connect Zepto, so I can read your past orders and keep the cart ready? A yes is all I need and I'll set it up right here."
+ },
+ {
+  "who": "Shiva",
+  "text": "later, not now. ankita handles the zepto account anyway"
+ }
+]

@@ -1,0 +1,106 @@
+// Plates per person (owner, v5-5): every meal is a set of dishes, and each person eating it gets their own plate from it, scored
+// against their own needs and their groups'. Someone out at a meal gets no plate there. A shared base with a small variation for
+// one person (missi roti for a child from the adults' roti dough) is cheap for the cook. Scores are logged and kept per meal.
+import { describe, expect, it } from "bun:test";
+import { boot } from "../testkit";
+import { allPass, fakeModel } from "./fakeModel.fixture";
+import { SCORE_SCHEMA } from "./score";
+import type { PlannedMeal } from "./types";
+
+const NOW = () => new Date("2026-12-01T10:00:00");
+const need = (id: string, text: string) => ({ id, text, meals: [], hard: false, said: { quote: text } });
+const person = (id: string, name: string, needs: object[], about: string[] = []) => ({ id, kind: "person", name, parent: "household", about, needs, presence: { usuallyHome: true }, said: [] });
+/** Two adults on low oil and high protein, and a child at daycare through weekday lunch. */
+const HOME = {
+  tree: [
+    { id: "household", kind: "household", name: "Household", about: [], needs: [need("veg", "vegetarian, eggs are fine")], presence: { usuallyHome: true }, said: [] },
+    person("yogesh", "Yogesh", [need("y-protein", "low oil, high protein")]), person("kritika", "Kritika", [need("k-protein", "low oil, high protein")]),
+    person("evani", "Evani", [need("ghee", "a little extra ghee on her chapati")], ["daycare on weekdays"]),
+  ],
+  routine: { meals: [{ name: "Lunch", usual: "roti and one sabzi" }, { name: "Dinner", usual: "roti, dal, sabzi" }],
+    where: [{ who: "evani", meal: "Lunch", weekdays: ["Mon", "Tue", "Wed", "Thu", "Fri"], where: "out" }],
+    cooks: [{ cook: "the cook", paid: true, days: "every day", at: "06:00", meals: ["Lunch"], time: "an hour" }, { cook: "the cook", paid: true, days: "every day", at: "17:00", meals: ["Dinner"] }], words: [] },
+  weights: { plates: 0.35, effort: 0.2, variety: 0.15, needs: 0.3 },
+};
+const ADULTS = ["yogesh", "kritika"];
+const NEEDS = ["veg", "y-protein", "k-protein", "ghee"];
+const meal = (m: string, dishes: string[], plates: PlannedMeal["plates"]): PlannedMeal & { id: string } => ({ id: `2026-12-03|${m}`, date: "2026-12-03", meal: m, status: "cook", dishes, plates });
+const REPLY = { message: "", question: "" };
+
+async function home(model: ReturnType<typeof fakeModel>) {
+  const k = await boot({ model, now: NOW });
+  const s = k.planner.week.households.load();
+  k.planner.week.households.save({ ...s, household: HOME as never }, "test");
+  return k;
+}
+
+describe("plates per person", () => {
+  it("a weekday lunch with only the two adults: missi roti fails both their plates and the revise replaces it", async () => {
+    const missi = meal("Lunch", ["Missi roti", "Bhindi sabzi"], ADULTS.map((who) => ({ who, dishes: ["Missi roti", "Bhindi sabzi"] })));
+    const phulka = meal("Lunch", ["Phulka", "Bhindi sabzi"], ADULTS.map((who) => ({ who, dishes: ["Phulka", "Bhindi sabzi"] })));
+    const dinner = meal("Dinner", ["Phulka", "Moong dal"], [...ADULTS, "evani"].map((who) => ({ who, dishes: ["Phulka", "Moong dal"] })));
+    const failing = { ...allPass([missi, dinner], NEEDS), meals: [
+      { date: "2026-12-03", meal: "Lunch", plates: ADULTS.map((who) => ({ who, score: 3, ok: false, why: "missi roti is heavier and oilier than their low oil, high protein need" })) },
+      allPass([dinner]).meals[0]] };
+    const model = fakeModel({ plan: [{ meals: [missi, dinner] }], score: [failing, allPass([phulka, dinner], NEEDS)], revise: [{ meals: [phulka] }], reply: [REPLY] });
+    const k = await home(model);
+    await k.op("plan", { from: "2026-12-03", days: 1 });
+    // The plan and the scorer see who eats lunch: the adults only.
+    expect(model.calls[0].user).toContain("- 2026-12-03|Lunch\n  eating: Yogesh, Kritika; not at this meal: Evani");
+    const score = model.calls[1].user;
+    expect(score).toContain("2026-12-03 Lunch:\n  - yogesh (Yogesh): Missi roti, Bhindi sabzi | needs: vegetarian, eggs are fine; low oil, high protein\n  - kritika (Kritika): Missi roti, Bhindi sabzi | needs: vegetarian, eggs are fine; low oil, high protein\n2026-12-03 Dinner:");
+    expect(score).not.toMatch(/2026-12-03 Lunch:\n(  - .*\n)*  - evani/);
+    expect(model.calls[2].purpose).toBe("revise");
+    expect(model.calls[2].user).toContain("failed because: yogesh: missi roti is heavier");
+    const lunch = k.planner.week.plans.list("2026-12-03", "2026-12-03").find((m) => m.meal === "Lunch")!;
+    expect(lunch.dishes).toEqual(["Phulka", "Bhindi sabzi"]);
+    expect(lunch.plates.map((p) => p.who)).toEqual(ADULTS);
+  });
+
+  it("a dinner with phulka for the adults and missi roti for the child: three plates scored apart, all pass, the prompts say a shared dough is cheap", async () => {
+    const dinner = meal("Dinner", ["Phulka", "Missi roti", "Moong dal"], [
+      ...ADULTS.map((who) => ({ who, dishes: ["Phulka", "Moong dal"] })), { who: "evani", dishes: ["Missi roti", "Moong dal"] }]);
+    const lunch = meal("Lunch", ["Phulka", "Bhindi sabzi"], ADULTS.map((who) => ({ who, dishes: ["Phulka", "Bhindi sabzi"] })));
+    const model = fakeModel({ plan: [{ meals: [lunch, dinner] }], score: [allPass([lunch, dinner], NEEDS)], reply: [REPLY] });
+    const k = await home(model);
+    const r = await k.op("plan", { from: "2026-12-03", days: 1 });
+    expect(model.purposes()).toEqual(["plan", "score", "reply"]);
+    expect(model.calls[0].system).toContain("missi roti or paratha for the child from the same dough");
+    expect(model.calls[1].system).toContain("variations from the same dough, batter, pan or pot in the same session add little");
+    const score = model.calls[1].user;
+    for (const line of ["  - yogesh (Yogesh): Phulka, Moong dal | needs:", "  - kritika (Kritika): Phulka, Moong dal | needs:",
+      "  - evani (Evani): Missi roti, Moong dal | needs: vegetarian, eggs are fine; a little extra ghee on her chapati"]) expect(score).toContain(line);
+    expect(r.message).toContain("Dinner: Phulka, Missi roti for Evani, Moong dal");
+    expect(r.message).not.toMatch(/plate|not for/i);
+  });
+
+  it("a household plate is never saved when people's plates differ: each person gets their own", async () => {
+    const dinner = meal("Dinner", ["Phulka", "Missi roti", "Moong dal"], [{ who: "household", dishes: ["Phulka", "Moong dal"] }, { who: "evani", dishes: ["Missi roti", "Moong dal"] }]);
+    const lunch = meal("Lunch", ["Phulka", "Bhindi sabzi"], [{ who: "household", dishes: ["Phulka", "Bhindi sabzi"] }]);
+    const model = fakeModel({ plan: [{ meals: [lunch, dinner] }], score: [allPass([])], reply: [REPLY] });
+    const k = await home(model);
+    await k.op("plan", { from: "2026-12-03", days: 1 });
+    const saved = k.planner.week.plans.list("2026-12-03", "2026-12-03");
+    expect(saved.find((m) => m.meal === "Dinner")!.plates).toEqual([
+      { who: "yogesh", dishes: ["Phulka", "Moong dal"] }, { who: "kritika", dishes: ["Phulka", "Moong dal"] }, { who: "evani", dishes: ["Missi roti", "Moong dal"] }]);
+    expect(saved.find((m) => m.meal === "Lunch")!.plates.map((p) => p.who)).toEqual(ADULTS);
+  });
+
+  it("scores are only per plate (no meal or dish score), logged, and kept on the meal, never in a message", async () => {
+    const schema = SCORE_SCHEMA as { properties: { meals: { items: { properties: Record<string, unknown> } } } };
+    expect(Object.keys(schema.properties.meals.items.properties)).toEqual(["date", "meal", "plates"]);
+    const lunch = meal("Lunch", ["Phulka", "Bhindi sabzi"], ADULTS.map((who) => ({ who, dishes: ["Phulka", "Bhindi sabzi"] })));
+    const dinner = meal("Dinner", ["Phulka", "Moong dal"], [...ADULTS, "evani"].map((who) => ({ who, dishes: ["Phulka", "Moong dal"] })));
+    const model = fakeModel({ plan: [{ meals: [lunch, dinner] }], score: [allPass([lunch, dinner], NEEDS)], reply: [REPLY] });
+    const lines: string[] = [];
+    const k = await boot({ model, now: NOW });
+    const s = k.planner.week.households.load();
+    k.planner.week.households.save({ ...s, household: HOME as never }, "test");
+    const r = await k.op("plan", { from: "2026-12-03", days: 1 });
+    const kept = k.rows("slot_days").map((x) => JSON.parse(x.scores));
+    expect(kept[0].plates.map((p: { who: string }) => p.who)).toEqual(ADULTS);
+    expect(kept[1].plates.map((p: { who: string; score: number }) => [p.who, p.score])).toEqual([["yogesh", 9], ["kritika", 9], ["evani", 9]]);
+    expect(r.message).not.toMatch(/\b9\b|score/i);
+    void lines;
+  });
+});

@@ -8,8 +8,10 @@ import type { ModelRequest, ModelResult } from "../../server/model";
 
 let key: string | null = null;
 /** The OpenRouter key, read once. */
+export const openRouterKey = (): string => KEY();
 function KEY(): string {
   if (key) return key;
+  if (process.env.OPENROUTER_API_KEY) return (key = process.env.OPENROUTER_API_KEY);
   const env = readFileSync(join(homedir(), "Developer/flock/flock-web-services/.env"), "utf8");
   const m = /^OPENROUTER_API_KEY=(.*)$/m.exec(env);
   if (!m) throw new Error("no OPENROUTER_API_KEY in flock-web-services/.env");
@@ -87,8 +89,9 @@ export async function chat(o: { model: string; system: string; user: string; max
 export type CallRow = { purpose: string; tier: string; ms: number; ok: boolean; attempts: number; out: number; think: number; cost: number };
 
 /** The app's ModelCall as Flock gives it, over OpenRouter: `upstream` per tier, temperature 0.4, the schema in the system
- *  prompt, one retry on an answer that is not JSON or does not fit. Every call is logged to `sink`. */
-export function appModel(o: { upstream: { balanced: string; fast: string; best?: string }; noThink?: boolean; prodTiers?: boolean; retier?: (req: ModelRequest) => ModelRequest; sink?: { push: (row: CallRow) => unknown }; onFail?: (req: ModelRequest, r: Extract<ModelResult, { ok: false }>) => void }) {
+ *  prompt, one retry on an answer that is not JSON or does not fit. Every call is logged to `sink`. `tokenCap`: the most reply
+ *  tokens a call may ask for (16000 unless a replay tries more). */
+export function appModel(o: { upstream: { balanced: string; fast: string; best?: string }; noThink?: boolean; prodTiers?: boolean; tokenCap?: number; retier?: (req: ModelRequest) => ModelRequest; sink?: { push: (row: CallRow) => unknown }; onFail?: (req: ModelRequest, r: Extract<ModelResult, { ok: false }>) => void }) {
   return async (req0: ModelRequest): Promise<ModelResult> => {
     const req = o.retier ? o.retier(req0) : req0;
     const t0 = Date.now(), upstream = (req.tier === "best" ? o.upstream.best : o.upstream[req.tier]) ?? o.upstream.balanced;
@@ -107,7 +110,7 @@ export function appModel(o: { upstream: { balanced: string; fast: string; best?:
       let text: string;
       try {
         text = await chat({ model: upstream, system, user: attempt === 0 ? req.user : `${req.user}\n\nYour last output could not be used (${problem}). Output only the JSON.`,
-          maxTokens: Math.min(req.maxTokens ?? 4000, 16000), temperature: 0.4, noThink: o.noThink, reasoning, usage });
+          maxTokens: Math.min(req.maxTokens ?? 4000, o.tokenCap ?? 16000), temperature: 0.4, noThink: o.noThink, reasoning, usage });
       } catch (e) { return done({ ok: false, code: "unavailable", message: String(e) }); }
       if (!req.schema) return done({ ok: true, text, model: upstream });
       let json: unknown;

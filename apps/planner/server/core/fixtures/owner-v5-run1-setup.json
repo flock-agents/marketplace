@@ -1,0 +1,82 @@
+[
+ {
+  "who": "Yogesh",
+  "text": "[via flock-whatsapp] she makes everything, breakfast n lunch in the morning, dinner in the evening. when she's off we manage, me or kritika cook something simple or order in from swiggy. lunch mostly we're home, evani too after school"
+ },
+ {
+  "who": "Yogesh",
+  "text": "meals: Cook makes everything: breakfast and lunch in the morning, dinner in the evening. When she's off we manage, me or Kritika cook something simple or order in from Swiggy."
+ },
+ {
+  "who": "Yogesh",
+  "text": "lunch: Lunch mostly we're home, Evani too after school."
+ },
+ {
+  "who": "Butler",
+  "text": "Perfect, that covers the cook. Last bit for now: what do you all generally eat for breakfast, lunch and dinner? Think back over the last few days too, a voice note is easiest here. ```waiting-on-user { \"question\": \"What do you usually eat for breakfast, lunch and dinner?\" } ```"
+ },
+ {
+  "who": "Yogesh",
+  "text": "[via flock-whatsapp] so mostly roti sabzi yaar, north indian stuff. lunch is just roti and one sabzi coz the cook is rushed in the morning, no time for dal and all. breakfast eggs usually, sometimes poha or something. dinner again roti, dal sabzi, that kind of thing. and dosa or uttapam once a week for sure, evani likes that. rice maybe once a week. oh and me and kritika try to keep it low oil, high protein, but nothing too fancy"
+ },
+ {
+  "who": "Yogesh",
+  "text": "breakfast: Breakfast is eggs usually, sometimes poha or something."
+ },
+ {
+  "who": "Yogesh",
+  "text": "lunch: Lunch is just roti and one sabzi because the cook is rushed in the morning, no time for dal and all."
+ },
+ {
+  "who": "Yogesh",
+  "text": "dinner: Dinner is roti, dal, sabzi, that kind of thing."
+ },
+ {
+  "who": "Yogesh",
+  "text": "food: Mostly roti sabzi, North Indian stuff. Dosa or uttapam once a week for sure, Evani likes that. Rice maybe once a week. Me and Kritika try to keep it low oil, high protein, but nothing too fancy."
+ },
+ {
+  "who": "Butler",
+  "text": "Nice, that's a clear picture. One last thing: anything special I should know, like something someone doesn't eat, an allergy, or a fasting day? ```waiting-on-user { \"question\": \"Anything someone doesn't eat, an allergy, or a fasting day?\", \"options\": [\"No, nothing\", \"Yes, I'll tell you\"] } ```"
+ },
+ {
+  "who": "Yogesh",
+  "text": "[via flock-whatsapp] we're vegetarian but we all eat eggs. no allergies or fasts as such. evani eats whatever we eat, just a bit extra ghee on her chapati"
+ },
+ {
+  "who": "Yogesh",
+  "text": "diet: We're vegetarian but we all eat eggs. No allergies or fasts as such."
+ },
+ {
+  "who": "Yogesh",
+  "text": "Evani: Evani eats whatever we eat, just a bit extra ghee on her chapati."
+ },
+ {
+  "who": "Yogesh",
+  "text": "The plan looks fine for now. Oh and my parents are coming next Friday, staying 10 days. They don't eat eggs so no egg stuff while they're here please. They don't know we eat eggs."
+ },
+ {
+  "who": "Butler",
+  "text": "Wednesday to Friday is planned. Here is a first plan for the week. Feel free to swap anything you like. [Week page](/a/lhawpzl63funwght/?flock_scope=app#/week?week=2026-11-30)"
+ },
+ {
+  "who": "Yogesh",
+  "text": "[via flock-whatsapp] ok looks fine for now. oh and my parents are coming next friday, staying 10 days. they dont eat eggs so no egg stuff while theyre here pls. they dont know we eat eggs 😅"
+ },
+ {
+  "who": "Butler",
+  "text": "Got it. Anything you'd like swapped in the plan, or shall we leave it as it is for now? ```waiting-on-user { \"question\": \"Anything to swap in the plan, or leave it as is?\", \"options\": [\"Leave it as is\", \"Swap something\"] } ```"
+ },
+ {
+  "who": "Yogesh",
+  "text": "Leave it as is for now. Just make sure the egg thing is noted for when my parents are here, from next Friday."
+ },
+ {
+  "who": "Yogesh",
+  "text": "[via flock-whatsapp] leave it as is for now. just make sure the egg thing is noted for when my parents are here, from next friday"
+ },
+ {
+  "who": "Butler",
+  "text": "Noted. The plan stays as it is, and I'll keep eggs off the menu while your parents are here from next Friday. Just tell me anytime if you'd like a swap."
+ }
+]

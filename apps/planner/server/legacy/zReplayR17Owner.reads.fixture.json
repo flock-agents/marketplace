@@ -1,0 +1,898 @@
+[
+ {
+  "at": "2026-11-30T15:07:55.550Z",
+  "lines": [
+   "0. Yogesh: yeah hi, so mainly it's just the planning yaar. kritika decides what to cook but then in the morning the cook shows up and half the time we're figuring out what to make, and then grocery shopping is all over the place - zepto, bigbasket, swiggy instamart, blinkit, sometimes local market. so if you can just help us plan the week ahead and maybe track what we need to buy that would be really helpful. also my parents visit sometimes and they're a bit... particular about food so that's another thing to manage",
+   "1. Yogesh: kritika decides what to cook but then in the morning the cook shows up and half the time we're figuring out what to make",
+   "2. Yogesh: grocery shopping is all over the place - zepto, bigbasket, swiggy instamart, blinkit, sometimes local market",
+   "3. Yogesh: my parents visit sometimes and they're a bit particular about food"
+  ],
+  "answer": {
+   "people": [
+    {
+     "op": "add",
+     "name": "Parents",
+     "label": "Parents",
+     "home": "visits",
+     "relationship": "parents",
+     "group": "elder",
+     "quote": "my parents visit sometimes"
+    }
+   ],
+   "roles": {
+    "decides": [
+     "Kritika"
+    ],
+    "quote": "kritika decides what to cook"
+   },
+   "cooks": [
+    {
+     "op": "add",
+     "words": "Comes in the morning",
+     "quote": "in the morning the cook shows up"
+    }
+   ],
+   "answered": [
+    {
+     "id": "pain",
+     "quote": "mainly it's just the planning yaar"
+    }
+   ],
+   "asks": [
+    {
+     "kind": "who",
+     "about": "Kritika",
+     "text": "Who is Kritika to you?"
+    },
+    {
+     "kind": "who",
+     "about": "Parents",
+     "text": "What are your parents' names?"
+    }
+   ]
+  }
+ },
+ {
+  "at": "2026-11-30T15:09:20.960Z",
+  "lines": [
+   "Q: Thanks yaar, that's really helpful. One quick thing so the plan actually fits your week: who cooks on the days the cook isn't in, and are there days you eat out or order in? A voice note works too if it's easier.",
+   "0. Yogesh: nah cook comes every day - morning around 6 and evening around 5:30 or so. we don't really eat out much, maybe once a week or so but nothing planned. kritika handles all that anyway",
+   "1. Yogesh: cook comes every day - morning around 6 and evening around 5:30 or so",
+   "2. Yogesh: we don't really eat out much, maybe once a week or so but nothing planned. kritika handles all that"
+  ],
+  "answer": {
+   "cooks": [
+    {
+     "op": "change",
+     "visits": [
+      {
+       "days": [
+        "Mon",
+        "Tue",
+        "Wed",
+        "Thu",
+        "Fri",
+        "Sat",
+        "Sun"
+       ],
+       "at": "06:00"
+      },
+      {
+       "days": [
+        "Mon",
+        "Tue",
+        "Wed",
+        "Thu",
+        "Fri",
+        "Sat",
+        "Sun"
+       ],
+       "at": "17:30"
+      }
+     ],
+     "quote": "cook comes every day - morning around 6 and evening around 5:30 or so"
+    }
+   ],
+   "answered": [
+    {
+     "id": "otherDays",
+     "quote": "cook comes every day - morning around 6 and evening around 5:30 or so. we don't really eat out much, maybe once a week or so but nothing planned."
+    }
+   ]
+  }
+ },
+ {
+  "at": "2026-11-30T15:10:04.362Z",
+  "lines": [
+   "Q: Nice, that's clear. Next one: on weekdays, who's home for lunch, who carries lunch from home (tiffin), and who eats out? Voice note is fine if that's quicker.",
+   "0. Yogesh: oh we all eat at home for lunch yaar. i work from home mostly, evani's in school but comes back for lunch, kritika's around. so cook makes lunch before she leaves in the morning - just roti and one sabzi, keeps it simple because she's rushed. that's it really",
+   "1. Yogesh: we all eat at home for lunch. i work from home mostly, evani's in school but comes back for lunch, kritika's around. cook makes lunch before she leaves in the morning - just roti and one sabzi, keeps it simple because she's rushed"
+  ],
+  "answer": {
+   "people": [
+    {
+     "op": "add",
+     "name": "Evani",
+     "home": "usually",
+     "group": "child",
+     "quote": "evani's in school but comes back for lunch"
+    },
+    {
+     "op": "add",
+     "name": "Kritika",
+     "home": "usually",
+     "quote": "kritika's around"
+    }
+   ],
+   "weekday_lunch": [
+    {
+     "person": "Yogesh",
+     "lunch": "home",
+     "quote": "we all eat at home for lunch"
+    },
+    {
+     "person": "Evani",
+     "lunch": "home",
+     "quote": "evani's in school but comes back for lunch"
+    },
+    {
+     "person": "Kritika",
+     "lunch": "home",
+     "quote": "we all eat at home for lunch. i work from home mostly, evani's in school but comes back for lunch, kritika's around"
+    }
+   ],
+   "cooks": [
+    {
+     "op": "change",
+     "visits": [
+      {
+       "days": [
+        "Mon",
+        "Tue",
+        "Wed",
+        "Thu",
+        "Fri",
+        "Sat",
+        "Sun"
+       ],
+       "at": "06:00",
+       "meals": [
+        "Lunch"
+       ]
+      },
+      {
+       "days": [
+        "Mon",
+        "Tue",
+        "Wed",
+        "Thu",
+        "Fri",
+        "Sat",
+        "Sun"
+       ],
+       "at": "17:30"
+      }
+     ],
+     "words": "Comes in the morning",
+     "time_limit": "keeps it simple because she's rushed",
+     "quote": "cook makes lunch before she leaves in the morning - just roti and one sabzi, keeps it simple because she's rushed"
+    }
+   ],
+   "plates": [
+    {
+     "op": "add",
+     "meal": "Lunch",
+     "parts": [
+      {
+       "kind": "Roti"
+      },
+      {
+       "kind": "Sabzi",
+       "words": "one sabzi"
+      }
+     ],
+     "frequency": "usually",
+     "quote": "just roti and one sabzi"
+    }
+   ],
+   "rules": [
+    {
+     "op": "add",
+     "what": "cap",
+     "hard": true,
+     "per_meal": 1,
+     "items": [
+      "sabzi"
+     ],
+     "meals": [
+      "Lunch"
+     ],
+     "words": "one sabzi at lunch",
+     "quote": "just roti and one sabzi"
+    }
+   ],
+   "answered": [
+    {
+     "id": "lunchWhere",
+     "quote": "we all eat at home for lunch"
+    },
+    {
+     "id": "familyLunch",
+     "quote": "just roti and one sabzi"
+    }
+   ],
+   "asks": [
+    {
+     "kind": "who",
+     "about": "Evani",
+     "text": "Who is Evani to you?"
+    },
+    {
+     "kind": "who",
+     "about": "Kritika",
+     "text": "Who is Kritika to you?"
+    }
+   ]
+  }
+ },
+ {
+  "at": "2026-11-30T15:11:00.105Z",
+  "lines": [
+   "Q: Thanks yaar. Now breakfast: what do you all usually have in the mornings, say over the last week or so? ```waiting-on-user {\"question\":\"Now breakfast: what do you all usually have in the mornings, say over the last week or so?\"} ```",
+   "0. Yogesh: breakfast is usually just eggs for me and kritika - scrambled or omelette, some toast maybe. evani has eggs too or sometimes just roti with ghee and jam. cook makes it when she comes in the morning around 6, we're all rushing so nothing fancy"
+  ],
+  "answer": {
+   "people": [
+    {
+     "op": "add",
+     "name": "Kritika",
+     "home": "usually",
+     "quote": "for me and kritika"
+    }
+   ],
+   "meals": [
+    {
+     "op": "add",
+     "name": "Evani's breakfast",
+     "kind": "addon",
+     "addon_of": "Breakfast",
+     "usual_people": [
+      "Evani"
+     ],
+     "quote": "evani has eggs too or sometimes just roti with ghee and jam"
+    }
+   ],
+   "plates": [
+    {
+     "op": "add",
+     "meal": "Breakfast",
+     "parts": [
+      {
+       "kind": "Egg",
+       "sub": "Eggs",
+       "dishes": [
+        "scrambled eggs",
+        "omelette"
+       ]
+      }
+     ],
+     "frequency": "usually",
+     "quote": "breakfast is usually just eggs for me and kritika - scrambled or omelette"
+    },
+    {
+     "op": "add",
+     "meal": "Breakfast",
+     "parts": [
+      {
+       "kind": "Egg",
+       "sub": "Eggs",
+       "dishes": [
+        "scrambled eggs",
+        "omelette"
+       ]
+      },
+      {
+       "kind": "Toast",
+       "dishes": [
+        "toast"
+       ]
+      }
+     ],
+     "frequency": "sometimes",
+     "often": "some toast maybe",
+     "quote": "scrambled or omelette, some toast maybe"
+    },
+    {
+     "op": "add",
+     "meal": "Evani's breakfast",
+     "parts": [
+      {
+       "kind": "Roti",
+       "dishes": [
+        "roti with ghee and jam"
+       ]
+      }
+     ],
+     "frequency": "sometimes",
+     "quote": "sometimes just roti with ghee and jam"
+    }
+   ],
+   "contains": [
+    {
+     "dish": "scrambled eggs",
+     "tags": [
+      "egg"
+     ],
+     "keeps": [
+      "high_protein"
+     ]
+    },
+    {
+     "dish": "omelette",
+     "tags": [
+      "egg",
+      "onion_garlic"
+     ],
+     "keeps": [
+      "high_protein"
+     ]
+    },
+    {
+     "dish": "toast",
+     "tags": [
+      "wheat"
+     ],
+     "keeps": []
+    },
+    {
+     "dish": "roti with ghee and jam",
+     "tags": [
+      "wheat",
+      "dairy",
+      "sugar"
+     ],
+     "keeps": [
+      "high_calorie"
+     ]
+    }
+   ],
+   "cooks": [
+    {
+     "op": "change",
+     "visits": [
+      {
+       "days": [
+        "Mon",
+        "Tue",
+        "Wed",
+        "Thu",
+        "Fri",
+        "Sat",
+        "Sun"
+       ],
+       "at": "06:00",
+       "meals": [
+        "Breakfast",
+        "Lunch"
+       ]
+      },
+      {
+       "days": [
+        "Mon",
+        "Tue",
+        "Wed",
+        "Thu",
+        "Fri",
+        "Sat",
+        "Sun"
+       ],
+       "at": "17:30"
+      }
+     ],
+     "words": "Comes in the morning",
+     "quote": "cook makes it when she comes in the morning around 6"
+    }
+   ],
+   "exceptions": [
+    {
+     "kind": "rushed",
+     "meals": [
+      "Breakfast"
+     ],
+     "quote": "we're all rushing"
+    }
+   ],
+   "plan_style": {
+    "effort": {
+     "level": "simple",
+     "quote": "we're all rushing so nothing fancy"
+    }
+   },
+   "answered": [
+    {
+     "id": "familyBreakfast",
+     "quote": "breakfast is usually just eggs for me and kritika - scrambled or omelette, some toast maybe. evani has eggs too or sometimes just roti with ghee and jam."
+    }
+   ]
+  }
+ },
+ {
+  "at": "2026-11-30T15:11:48.204Z",
+  "lines": [
+   "Q: Perfect. And dinners: what's been on the plate the last week or so, and is there a day you tend to order in or do something special? ```waiting-on-user {\"question\":\"And dinners: what's been on the plate the last week or so, and is there a day you tend to order in or do something special?\"} ```",
+   "0. Yogesh: dinner is mostly roti and sabzi, sometimes dal at night for protein. we do dosa or uttapam maybe once a week, rice once a week or so. nothing fancy really, just the usual stuff. no special days or ordering in, kritika decides what to make based on what's there"
+  ],
+  "answer": {
+   "plates": [
+    {
+     "op": "add",
+     "meal": "Dinner",
+     "parts": [
+      {
+       "kind": "Roti",
+       "words": "roti"
+      },
+      {
+       "kind": "Sabzi",
+       "words": "sabzi"
+      }
+     ],
+     "frequency": "usually",
+     "quote": "dinner is mostly roti and sabzi"
+    },
+    {
+     "op": "add",
+     "meal": "Dinner",
+     "parts": [
+      {
+       "kind": "Roti",
+       "words": "roti"
+      },
+      {
+       "kind": "Sabzi",
+       "words": "sabzi"
+      },
+      {
+       "kind": "Dal",
+       "sub": "Dal",
+       "words": "dal"
+      }
+     ],
+     "frequency": "sometimes",
+     "quote": "dinner is mostly roti and sabzi, sometimes dal at night for protein"
+    },
+    {
+     "op": "add",
+     "meal": "Dinner",
+     "parts": [
+      {
+       "kind": "Dosa",
+       "dishes": [
+        "Dosa",
+        "Uttapam"
+       ]
+      }
+     ],
+     "frequency": "1/week",
+     "often": "maybe once a week",
+     "quote": "dosa or uttapam maybe once a week"
+    },
+    {
+     "op": "add",
+     "meal": "Dinner",
+     "parts": [
+      {
+       "kind": "Rice",
+       "words": "rice"
+      },
+      {
+       "kind": "Dal",
+       "sub": "Dal",
+       "words": "dal"
+      }
+     ],
+     "frequency": "1/week",
+     "often": "once a week or so",
+     "quote": "rice once a week or so"
+    }
+   ],
+   "contains": [
+    {
+     "dish": "Dosa",
+     "tags": [
+      "white_rice"
+     ],
+     "keeps": []
+    },
+    {
+     "dish": "Uttapam",
+     "tags": [
+      "white_rice",
+      "onion_garlic"
+     ],
+     "keeps": []
+    }
+   ],
+   "plan_style": {
+    "effort": {
+     "level": "simple",
+     "quote": "nothing fancy really, just the usual stuff"
+    }
+   },
+   "answered": [
+    {
+     "id": "familyDinner",
+     "quote": "dinner is mostly roti and sabzi, sometimes dal at night for protein. we do dosa or uttapam maybe once a week, rice once a week or so. nothing fancy really, just the usual stuff. no special days or ordering in"
+    }
+   ]
+  }
+ },
+ {
+  "at": "2026-11-30T15:12:41.314Z",
+  "lines": [
+   "Q: Two quick things about the people, then we're set: 1. Who's Kritika to you, and is that the right spelling? What are your parents' names, and who's Evani to you? 2. Anything to keep in mind food-wise: something someone doesn't eat, an allergy, or a fasting day? Voice note's easiest for this one.",
+   "0. Yogesh: ok so kritika is my wife, that's the right spelling. evani is our daughter, she's about five. my parents visit sometimes, not regularly, but when they do they're a bit particular - they don't eat eggs, so we can't have egg dishes when they're around, they don't even know we eat eggs at home. and yeah, the house is vegetarian otherwise, we all eat eggs though. me and kritika we try to keep it low oil and high protein, so simpler plates for us is fine, nothing fancy. evani just eats what we eat, maybe a bit extra ghee on her chapati but that's it really, nothing special to plan for her.",
+   "1. Yogesh: kritika is my wife, that's the right spelling. evani is our daughter, she's about five",
+   "2. Yogesh: my parents visit sometimes, not regularly, but when they do they're a bit particular - they don't eat eggs, so we can't have egg dishes when they're around, they don't even know we eat eggs at home. and yeah, the house is vegetarian otherwise, we all eat eggs though",
+   "3. Yogesh: me and kritika we try to keep it low oil and high protein, so simpler plates for us is fine, nothing fancy",
+   "4. Yogesh: evani just eats what we eat, maybe a bit extra ghee on her chapati but that's it really, nothing special to plan for her"
+  ],
+  "answer": {
+   "people": [
+    {
+     "op": "add",
+     "name": "Kritika",
+     "relationship": "spouse",
+     "group": "adult",
+     "home": "usually",
+     "quote": "kritika is my wife, that's the right spelling"
+    },
+    {
+     "op": "change",
+     "name": "Evani",
+     "same_as": "70f228ca-02b7-436c-8af5-359143a77f35",
+     "relationship": "daughter",
+     "group": "child",
+     "home": "usually",
+     "age": 5,
+     "quote": "evani is our daughter, she's about five"
+    }
+   ],
+   "profiles": [
+    {
+     "who": "Parents",
+     "never": [
+      "egg"
+     ],
+     "quote": "they don't eat eggs"
+    },
+    {
+     "who": "house",
+     "diet": "veg_egg",
+     "quote": "the house is vegetarian otherwise, we all eat eggs though"
+    },
+    {
+     "who": "Yogesh",
+     "health": [
+      "low_oil"
+     ],
+     "goals": [
+      "high_protein"
+     ],
+     "quote": "me and kritika we try to keep it low oil and high protein"
+    },
+    {
+     "who": "Kritika",
+     "health": [
+      "low_oil"
+     ],
+     "goals": [
+      "high_protein"
+     ],
+     "quote": "me and kritika we try to keep it low oil and high protein"
+    }
+   ],
+   "meals": [
+    {
+     "op": "remove",
+     "name": "Evani's breakfast",
+     "quote": "evani just eats what we eat, maybe a bit extra ghee on her chapati but that's it really, nothing special to plan for her"
+    }
+   ],
+   "rules": [
+    {
+     "op": "add",
+     "what": "avoid",
+     "hard": true,
+     "items": [
+      "egg"
+     ],
+     "when_present": [
+      "Parents"
+     ],
+     "words": "No egg dishes when Parents are visiting",
+     "quote": "we can't have egg dishes when they're around"
+    },
+    {
+     "op": "add",
+     "what": "note",
+     "hard": false,
+     "who": "Evani",
+     "items": [
+      "roti"
+     ],
+     "words": "A little extra ghee on her chapati",
+     "keeps": [
+      "high_calorie"
+     ],
+     "quote": "maybe a bit extra ghee on her chapati"
+    }
+   ],
+   "plan_style": {
+    "effort": {
+     "level": "simple",
+     "quote": "simpler plates for us is fine, nothing fancy"
+    }
+   }
+  }
+ },
+ {
+  "at": "2026-11-30T15:15:15.567Z",
+  "lines": [
+   "0. Yogesh: lunch shouldn't have roti with ghee and jam - that's breakfast stuff. lunch is roti and one sabzi, that's it.",
+   "1. Yogesh: and wednesday dinner is just dosa? we need roti and sabzi at night too usually.",
+   "2. Yogesh: also rajma at dinner with roti and bhindi feels like a lot, dal is more for dinner but not every night."
+  ],
+  "answer": {
+   "rules": [
+    {
+     "op": "add",
+     "hard": true,
+     "what": "avoid",
+     "items": [
+      "roti_with_ghee_and_jam"
+     ],
+     "meals": [
+      "Lunch"
+     ],
+     "words": "No roti with ghee and jam at lunch",
+     "quote": "lunch shouldn't have roti with ghee and jam - that's breakfast stuff."
+    }
+   ],
+   "day_plates": [
+    {
+     "date": "2026-12-01",
+     "meal": "Lunch",
+     "dishes": [
+      "Roti",
+      "Beans poriyal"
+     ],
+     "quote": "lunch is roti and one sabzi, that's it."
+    },
+    {
+     "date": "2026-12-02",
+     "meal": "Lunch",
+     "dishes": [
+      "Roti",
+      "Cabbage thoran"
+     ],
+     "quote": "lunch is roti and one sabzi, that's it."
+    },
+    {
+     "date": "2026-12-03",
+     "meal": "Lunch",
+     "dishes": [
+      "Roti",
+      "Carrot poriyal"
+     ],
+     "quote": "lunch is roti and one sabzi, that's it."
+    }
+   ]
+  }
+ },
+ {
+  "at": "2026-11-30T15:15:37.761Z",
+  "lines": [
+   "Q: Tuesday to Thursday is planned. *Tuesday* Breakfast: Scrambled eggs Lunch: Roti with ghee and jam, Beans poriyal (Evani: A little extra ghee on her chapati) Dinner: Roti with ghee and jam, Bhindi sabzi, Rajma *Wednesday* Breakfast: Omelette, Bread butter toast Lunch: Roti with ghee and jam, Cabbage thoran (Evani: A little extra ghee on her chapati) Dinner: Dosa *Thursday* Breakfast: Boiled eggs Lunch: Roti with ghee and jam, Carrot poriyal (Evani: A little extra ghee on her chapati) Dinner: Roti with ghee and jam, Lauki sabzi, Moong dal All week: Yogesh and Kritika: less oil, extra protein. Suggestions for now: tell me what to swap. Week page: http://localhost:36202/a/qyaaztzzosdtsfth/?flock_scope=app#/week?week=2026-11-30",
+   "0. Yogesh: hmm wait, lunch shouldn't have roti with ghee and jam - that's breakfast stuff. lunch is roti and one sabzi, that's it. and wednesday dinner is just dosa? we need roti and sabzi at night too usually. also rajma at dinner with roti and bhindi feels like a lot, dal is more for dinner but not every night. let me check with kritika on the specifics but yeah these need fixing",
+   "Q: Updated the plan: Tuesday Lunch: Roti, Beans poriyal Wednesday Lunch: Roti, Cabbage thoran Thursday Lunch: Roti, Carrot poriyal The whole week: http://localhost:36202/a/qyaaztzzosdtsfth/?flock_scope=app#/week?week=2026-11-30 On the dosa night: is dosa the whole dinner, or do you have something with it? ```waiting-on-user {\"question\":\"On the dosa night: is dosa the whole dinner, or do you have something with it?\"} ```"
+  ],
+  "answer": {}
+ },
+ {
+  "at": "2026-11-30T15:16:25.278Z",
+  "lines": [
+   "0. Yogesh: or sometimes just dosa with a chutney and sambar type thing, but yeah usually roti sabzi as well.",
+   "1. Yogesh: let me check the plan properly and get back to you - kritika might have other thoughts too"
+  ],
+  "answer": {
+   "plates": [
+    {
+     "op": "change",
+     "meal": "Dinner",
+     "n": 3,
+     "parts": [
+      {
+       "kind": "Dosa",
+       "dishes": [
+        "Dosa"
+       ],
+       "words": "dosa or uttapam"
+      },
+      {
+       "kind": "Chutney",
+       "words": "chutney"
+      },
+      {
+       "kind": "Rice curry",
+       "sub": "Sambar",
+       "words": "sambar type thing"
+      }
+     ],
+     "frequency": "sometimes",
+     "often": "sometimes",
+     "quote": "sometimes just dosa with a chutney and sambar type thing"
+    }
+   ]
+  }
+ },
+ {
+  "at": "2026-11-30T15:18:06.434Z",
+  "lines": [
+   "0. Yogesh: nah dosa is not the whole thing, we usually have roti and sabzi with it too. or sometimes just dosa with a chutney and sambar type thing, but yeah usually roti sabzi as well. let me check the plan properly and get back to you - kritika might have other thoughts too",
+   "Q: Got it, noted. Updated the plan: Wednesday Dinner: Roti with ghee and jam, Mixed vegetable sabzi (Evani: A little extra ghee on her chapati) The whole week: http://localhost:36202/a/qyaaztzzosdtsfth/?flock_scope=app#/week?week=2026-11-30 Friday to Monday is planned. *Friday* Breakfast: Bread omelette Lunch: Roti with ghee and jam (not for Yogesh, Evani and Kritika), Phulka, Beetroot poriyal (Evani: A little extra ghee on her chapati) Dinner: Roti with ghee and jam, Cabbage sabzi *Saturday* Breakfast: Masala omelette, Bread butter toast Lunch: Roti with ghee and jam (not for Yogesh, Evani and Kritika), Chapati, Vazhakkai poriyal (Evani: A little extra ghee on her chapati) Dinner: Dosa, Tomato chutney, Mixed vegetable sambar *Sunday* Breakfast: Omelette Lunch: Roti with ghee and jam (not for Yogesh, Evani and Kritika), Ghee roti, Urulaikizhangu roast (Evani: A little extra ghee on her chapati) Dinner: Roti with ghee and jam, Beans sabzi, Chana dal *Monday* Breakfast: Scrambled eggs Lunch: Roti with ghee and jam (not for Yogesh, Evani and Kritika), Missi roti, Senai roast (Evani: A little extra ghee on her chapati) Dinner: Dosa, Tomato chutney, Mixed vegetable sambar All week: Yogesh and Kritika: less oil, extra protein. Suggestions for now: tell me what to swap. Week page: http://localhost:36202/a/qyaaztzzosdtsfth/?flock_scope=app#/week?week=2026-11-30"
+  ],
+  "answer": {
+   "plates": [
+    {
+     "op": "add",
+     "meal": "Dinner",
+     "parts": [
+      {
+       "kind": "Dosa",
+       "dishes": [
+        "Dosa"
+       ]
+      },
+      {
+       "kind": "Roti",
+       "words": "roti"
+      },
+      {
+       "kind": "Sabzi",
+       "words": "sabzi"
+      }
+     ],
+     "frequency": "usually",
+     "quote": "dosa is not the whole thing, we usually have roti and sabzi with it too"
+    }
+   ]
+  }
+ },
+ {
+  "at": "2026-11-30T15:19:04.249Z",
+  "lines": [
+   "0. Yogesh: wait this lunch thing is confusing - why is it saying \"roti with ghee and jam (not for yogesh, evani and kritika)\"? that doesn't make sense, we all eat lunch together at home. lunch is just roti and one sabzi, simple. no ghee and jam at lunch yaar, that's breakfast stuff. also saturday and monday dinner - dosa with sambar is fine but we need roti and sabzi too usually, not just dosa. and one more thing - my parents are coming next friday for 10 days, so we need to remove all the egg dishes from that week. let me know once you fix these things",
+   "1. Yogesh: my parents are coming next friday for 10 days, so we need to remove all the egg dishes from that week"
+  ],
+  "answer": {
+   "stays": [
+    {
+     "who": [
+      "Parents"
+     ],
+     "starts": {
+      "day": "Fri",
+      "week": "coming"
+     },
+     "for_days": 10,
+     "quote": "my parents are coming next friday for 10 days"
+    }
+   ],
+   "day_plates": [
+    {
+     "date": "2026-12-04",
+     "meal": "Lunch",
+     "dishes": [
+      "Phulka",
+      "Beetroot poriyal"
+     ],
+     "quote": "no ghee and jam at lunch yaar"
+    },
+    {
+     "date": "2026-12-05",
+     "meal": "Lunch",
+     "dishes": [
+      "Chapati",
+      "Vazhakkai poriyal"
+     ],
+     "quote": "no ghee and jam at lunch yaar"
+    },
+    {
+     "date": "2026-12-05",
+     "meal": "Dinner",
+     "dishes": [
+      "Dosa",
+      "Tomato chutney",
+      "Mixed vegetable sambar",
+      "Roti",
+      "Sabzi"
+     ],
+     "quote": "saturday and monday dinner - dosa with sambar is fine but we need roti and sabzi too usually, not just dosa"
+    },
+    {
+     "date": "2026-12-06",
+     "meal": "Lunch",
+     "dishes": [
+      "Ghee roti",
+      "Urulaikizhangu roast"
+     ],
+     "quote": "no ghee and jam at lunch yaar"
+    },
+    {
+     "date": "2026-12-07",
+     "meal": "Lunch",
+     "dishes": [
+      "Missi roti",
+      "Senai roast"
+     ],
+     "quote": "no ghee and jam at lunch yaar"
+    },
+    {
+     "date": "2026-12-07",
+     "meal": "Dinner",
+     "dishes": [
+      "Dosa",
+      "Tomato chutney",
+      "Mixed vegetable sambar",
+      "Roti",
+      "Sabzi"
+     ],
+     "quote": "saturday and monday dinner - dosa with sambar is fine but we need roti and sabzi too usually, not just dosa"
+    }
+   ]
+  }
+ },
+ {
+  "at": "2026-11-30T15:19:50.448Z",
+  "lines": [
+   "0. Yogesh: we all eat lunch together at home",
+   "1. Yogesh: lunch is just roti and one sabzi, simple",
+   "2. Yogesh: no ghee and jam at lunch yaar, that's breakfast stuff"
+  ],
+  "answer": {}
+ },
+ {
+  "at": "2026-11-30T15:20:43.194Z",
+  "lines": [
+   "Q: Updated the plan: Friday Lunch: Phulka, Beetroot poriyal Saturday Lunch: Chapati, Vazhakkai poriyal Saturday Dinner: Dosa, Tomato chutney, Mixed vegetable sambar, Roti, Aloo gobi Sunday Lunch: Ghee roti, Urulaikizhangu roast Monday Lunch: Missi roti, Senai roast Monday Dinner: Dosa, Tomato chutney, Mixed vegetable sambar, Roti, Bhindi sabzi Friday Breakfast: Bread butter toast Friday Dinner: Roti with ghee and jam, Beans sabzi Saturday Breakfast: Bread butter toast Sunday Breakfast: Bread butter toast Sunday Dinner: Roti with ghee and jam, Cabbage sabzi, Chana dal Monday Breakfast: Scrambled eggs (not for Yogesh, Evani, Kritika and Parents), Besan chilla New this week: Besan chilla (Mon). Lunch is now plain roti and sabzi, with your parents' no-egg days covered while they're here. The whole week: http://localhost:36202/a/qyaaztzzosdtsfth/?flock_scope=app#/week?week=2026-11-30 Bread butter toast is now on Wednesday and Saturday. Want me to swap Wednesday's? One thing: which apps do you order groceries on, Zepto, Blinkit, Instamart, BigBasket or Amazon? ```waiting-on-user {\"question\":\"One thing: which apps do you order groceries on, Zepto, Blinkit, Instamart, BigBasket or Amazon?\"} ```",
+   "0. Yogesh: ok looks better. yeah swap wednesday breakfast to something else, maybe just boiled eggs or scrambled eggs like usual. and for groceries - we use all of them really, zepto, blinkit, instamart, bigbasket, sometimes local market too. kritika decides where to order from depending on what's available and prices. you can just track what we need and we'll figure out where to buy from, ok? don't need to sign in to anything right now, we'll handle that later",
+   "1. Yogesh: we use all of them really, zepto, blinkit, instamart, bigbasket, sometimes local market too. kritika decides where to order from depending on what's available and prices. you can just track what we need and we'll figure out where to buy from",
+   "2. Yogesh: don't need to sign in to anything right now, we'll handle that later"
+  ],
+  "answer": {
+   "day_plates": [
+    {
+     "date": "2026-12-02",
+     "meal": "Breakfast",
+     "dishes": [
+      "Scrambled eggs"
+     ],
+     "quote": "swap wednesday breakfast to something else, maybe just boiled eggs or scrambled eggs like usual"
+    }
+   ],
+   "roles": {
+    "shops": [
+     "Kritika"
+    ],
+    "quote": "kritika decides where to order from depending on what's available and prices"
+   },
+   "answered": [
+    {
+     "id": "apps",
+     "quote": "we use all of them really, zepto, blinkit, instamart, bigbasket, sometimes local market too"
+    }
+   ]
+  }
+ }
+]

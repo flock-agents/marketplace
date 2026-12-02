@@ -1,0 +1,110 @@
+[
+ {
+  "who": "Yogesh",
+  "text": "Hi"
+ },
+ {
+  "who": "Butler",
+  "text": "Hi Yogesh! I'm your family's butler. I can help with:\n1. Planning the week's meals and groceries\n2. Keeping the family's calendar and reminders\nTell me where to start, or what's the biggest headache at home right now. A voice note works too."
+ },
+ {
+  "who": "Yogesh",
+  "text": "meal planning i guess. deciding what to cook every day is the headache"
+ },
+ {
+  "who": "Butler",
+  "text": "Nice, meal planning it is. That's the one everyone gets stuck on, so you're in good company.\n\nQuick first question so I set this up the way your home actually runs: *who does the cooking at home, is it you, someone else in the family, or a cook?*\n\nVoice note is fine too."
+ },
+ {
+  "who": "Yogesh",
+  "text": "we have a cook, comes morning around 6 and evening 5ish. i help sometimes"
+ },
+ {
+  "who": "Butler",
+  "text": "Thanks, that's exactly what I needed. Two quick ones so the plan fits your kitchen:\n\n1. Which meals does the cook make, and what times is the cook in?\n2. On the cook's days off, who cooks, and do you ever eat out or order in, on set days or just now and then?\n\nA voice note is easiest if that's quicker."
+ },
+ {
+  "who": "Yogesh",
+  "text": "already said, morning 6 and evening 5 to 6:30. morning she does breakfast and lunch, evening dinner. days off we manage, kritika or me cook something simple or we order in, no fixed day"
+ },
+ {
+  "who": "Butler",
+  "text": "Got it, thanks.\n\nNext one: on weekdays, between you and Kritika, who has lunch at home, who carries lunch from home, and who usually eats out?"
+ },
+ {
+  "who": "Yogesh",
+  "text": "i eat lunch at home. kritika takes a tiffin to office every day. nobody really eats out"
+ },
+ {
+  "who": "Butler",
+  "text": "Nice. Now the easy one, just tell me roughly: what do you all generally eat for breakfast, lunch and dinner? Throwing in a few things you had over the last few days helps me get the flavour of it. A voice note is great for this one."
+ },
+ {
+  "who": "Yogesh",
+  "text": "so mostly north indian, roti sabzi type. breakfast is usually eggs, omelette or bhurji, sometimes poha. lunch is just roti and one sabzi, the cook is in a rush in the morning so nothing big. dinner also roti sabzi mostly, rice maybe once a week, and dosa or uttapam once a week. last few days was like aloo gobi, bhindi, that kind of stuff"
+ },
+ {
+  "who": "Butler",
+  "text": "Almost there. Before I put the first plan together: anything special I should keep in mind, like something someone doesn't eat, an allergy, a fast, a health need, or anyone who eats differently?"
+ },
+ {
+  "who": "Yogesh",
+  "text": "we're vegetarian but we eat eggs. me and kritika try to keep it low oil and high protein, so plain phulka or chapati, sabzi with less oil. our daughter evani is 5, she eats the same food, just a little extra ghee on her chapati"
+ },
+ {
+  "who": "Butler",
+  "text": "Wednesday to Friday is planned.\n\n_Wednesday_\nBreakfast: Masala omelette, Chapati\nLunch: Chapati, Bhindi sabzi\nDinner: Chapati, Aloo gobi, Moong dal\n\n_Thursday_\nBreakfast: Poha\nLunch: Chapati, Egg bhurji\nDinner: Plain dosa, Coconut chutney\n\n_Friday_\nBreakfast: Plain omelette, Chapati\nLunch: Chapati, Aloo gobi\nDinner: Chapati, Bhindi sabzi, Moong dal\n\nHere is a plan to start with. Feel free to tell us what you would like to swap.\n\nWeek page: <week page>\n\nThis link opens it for you only, so keep it to yourself."
+ },
+ {
+  "who": "Yogesh",
+  "text": "looks ok mostly but its just bhindi and aloo gobi again and again, can we have some other sabzis also. and moong dal twice is a bit much. oh also my parents are coming next friday, staying 10 days"
+ },
+ {
+  "who": "Butler",
+  "text": "Updated the plan:\n\n_Wednesday_\nLunch: Phulka, Mixed vegetable sabzi\nDinner: Phulka, Beans sabzi, Curd. extra ghee on her phulka for Evani\n\n_Thursday_\nBreakfast: Vegetable poha, Boiled eggs\nDinner: Phulka, Lauki sabzi, Chana dal. extra ghee on her phulka for Evani\n\n_Friday_\nBreakfast: Plain omelette, Chapati. extra ghee on her chapati for Evani\nLunch: Chapati, Cabbage sabzi. extra ghee on her chapati for Evani\nDinner: Phulka, Palak paneer. extra ghee on her phulka for Evani\n\nWe have swapped in different sabzis and changed the dal so it is not moong twice.\n\nWhich Friday are your parents arriving, Dec 4 or Dec 11? And what do they usually eat?\n\nWeek page: <week page>\n\nThis link opens it for you only, so keep it to yourself."
+ },
+ {
+  "who": "Yogesh",
+  "text": "11th, the one after this. they eat same veg stuff as us, roti sabzi dal. but no eggs at all, they dont eat eggs and dont know we do, so no egg anything while theyre here pls"
+ },
+ {
+  "who": "Butler",
+  "text": "Saturday to Tuesday is planned.\n\n_Saturday_\nBreakfast: Masala omelette, Bread toast. less oil for Yogesh. less oil for Kritika\nLunch: Phulka, Beans sabzi. less oil for Yogesh. less oil for Kritika. extra ghee on phulka for Evani\nDinner: Onion uttapam, Coconut chutney. less oil for Yogesh. less oil for Kritika\n\n_Sunday_\nBreakfast: Egg bhurji, Phulka. less oil for Yogesh. less oil for Kritika. extra ghee on phulka for Evani\nLunch: Phulka, Cabbage sabzi. less oil for Yogesh. less oil for Kritika. extra ghee on phulka for Evani\nDinner: Phulka, Paneer bhurji, Kachumber. less oil for Yogesh. less oil for Kritika. extra ghee on phulka for Evani\n\n_Monday_\nBreakfast: Vegetable poha. less oil for Yogesh. less oil for Kritika\nLunch: Phulka, Carrot sabzi. less oil for Yogesh. less oil for Kritika. extra ghee on phulka for Evani\nDinner: Phulka, Toor dal, Lauki sabzi. less oil for Yogesh. less oil for Kritika. extra ghee on phulka for Evani\n\n_Tuesday_\nBreakfast: Plain omelette, Bread toast. less oil for Yogesh. less oil for Kritika\nLunch: Phulka, Gajar matar. less oil for Yogesh. less oil for Kritika. extra ghee on phulka for Evani\nDinner: Steamed rice, Drumstick sambar, Curd. less oil for Yogesh. less oil for Kritika\n\nWeek page: <week page>\n\nThis link opens it for you only, so keep it to yourself."
+ },
+ {
+  "who": "Yogesh",
+  "text": "mostly fine. carrot monday lunch and then gajar matar tuesday lunch, thats carrot 2 days in a row, change one. and we dont really do bread toast, just chapati with the omelette"
+ },
+ {
+  "who": "Butler",
+  "text": "Still on it."
+ },
+ {
+  "who": "Butler",
+  "text": "Updated the plan:\n\n_Wednesday_\nBreakfast: Masala omelette, Chapati. less oil for Yogesh. less oil for Kritika. extra ghee on her chapati for Evani\nLunch: Chapati, Beans sabzi. less oil for Yogesh. less oil for Kritika. extra ghee on her chapati for Evani\nDinner: Phulka, Aloo methi. less oil for Yogesh. less oil for Kritika. extra ghee on her phulka for Evani\n\n_Thursday_\nLunch: Chapati, Lauki sabzi. less oil for Yogesh. less oil for Kritika. extra ghee on her chapati for Evani\nDinner: Phulka, Mixed vegetable sabzi, Toor dal tadka. less oil for Yogesh. less oil for Kritika. extra ghee on her phulka for Evani\n\n_Saturday_\nBreakfast: Egg bhurji, Phulka. less oil for Yogesh. less oil for Kritika. extra ghee on her phulka for Evani\nLunch: Chapati, Turai sabzi. less oil for Yogesh. less oil for Kritika. extra ghee on her chapati for Evani\n\n_Sunday_\nBreakfast: Rava upma\nLunch: Chapati, Kaddu sabzi. less oil for Yogesh. less oil for Kritika. extra ghee on her chapati for Evani\n\n_Monday_\nBreakfast: Idli, Coconut chutney\nLunch: Phulka, Gajar matar. less oil for Yogesh. less oil for Kritika. extra ghee on her phulka for Evani\nDinner: Phulka, Baingan aloo, Masoor dal. less oil for Yogesh. less oil for Kritika. extra ghee on her phulka for Evani\n\n_Tuesday_\nBreakfast: Masala omelette, Chapati. less oil for Yogesh. less oil for Kritika. extra ghee on her chapati for Evani\nLunch: Phulka, Aloo methi. less oil for Yogesh. less oil for Kritika. extra ghee on her phulka for Evani\n\nSwapped Tuesday lunch so carrots are not two days in a row, and omelettes now come with chapati instead of bread toast.\n\nWeek page: <week page>\n\nOne quick thing so I can fill your grocery cart later: which app do you order groceries on, Zepto, Blinkit, Instamart, BigBasket or Amazon? Just naming it saves it for now.\n\nThis link opens it for you only, so keep it to yourself."
+ },
+ {
+  "who": "Yogesh",
+  "text": "kritika does the ordering, mostly zepto or bigbasket, sometimes instamart or blinkit. also where did friday go? and sat sun dinner, tues dinner not there now. and aloo methi is twice"
+ },
+ {
+  "who": "Butler",
+  "text": "Updated the plan:\n\n_Wednesday_\nDinner: Missi roti, Aloo matar. less oil for Yogesh. less oil for Kritika. extra ghee on her missi roti for Evani\n\n_Tuesday_\nLunch: Chapati, Beetroot poriyal. less oil for Yogesh. less oil for Kritika. extra ghee on her chapati for Evani\n\nThanks, I'll leave the grocery ordering to Kritika on Zepto or BigBasket.\n\nWhich meals should I add back: Friday, Saturday and Sunday dinner, and Tuesday dinner?\n\nWeek page: <week page>\n\nAlso, would you like me to connect Zepto so I can read past orders and get your cart ready ahead of time? It only reads, and nothing is ever ordered without your yes.\n\nThis link opens it for you only, so keep it to yourself."
+ },
+ {
+  "who": "Yogesh",
+  "text": "yes add all of them back obviously, friday full day and sat sun tues dinners. and missi roti doesnt work for us, we keep it plain phulka or chapati. zepto later"
+ },
+ {
+  "who": "Butler",
+  "text": "Updated the plan:\n\n_Wednesday_\nDinner: Phulka, Matar paneer. less oil for Yogesh. less oil for Kritika. extra ghee on her phulka for Evani\n\nAll the meals you asked for are back in, and the bread is now plain phulka or chapati. We can connect Zepto whenever you like.\n\nWeek page: <week page>\n\nThis link opens it for you only, so keep it to yourself."
+ },
+ {
+  "who": "Yogesh",
+  "text": "where? i only see wed dinner here. friday and the sat sun tue dinners arent showing, send the full week once so i can see"
+ },
+ {
+  "who": "Butler",
+  "text": "Here's the whole plan as it stands, all of it in one place:\n\n_Wed 2 Dec_\nBreakfast: Masala omelette, Chapati\nLunch: Chapati, Beans sabzi\nDinner: Phulka, Matar paneer\n\n_Thu 3 Dec_\nBreakfast: Vegetable poha, Boiled eggs\nLunch: Chapati, Lauki sabzi\nDinner: Phulka, Mixed vegetable sabzi, Toor dal tadka\n\n_Fri 4 Dec_\nBreakfast: Plain omelette, Chapati\nLunch: Chapati, Cabbage sabzi\nDinner: Phulka, Palak paneer\n\n_Sat 5 Dec_\nBreakfast: Egg bhurji, Phulka\nLunch: Chapati, Turai sabzi\nDinner: Onion uttapam, Coconut chutney\n\n_Sun 6 Dec_\nBreakfast: Rava upma\nLunch: Chapati, Kaddu sabzi\nDinner: Phulka, Paneer bhurji, Kachumber\n\n_Mon 7 Dec_\nBreakfast: Idli, Coconut chutney\nLunch: Phulka, Gajar matar\nDinner: Phulka, Baingan aloo, Masoor dal\n\n_Tue 8 Dec_\nBreakfast: Masala omelette, Chapati\nLunch: Chapati, Beetroot poriyal\nDinner: Steamed rice, Drumstick sambar, Curd\n\nThe less-oil and Evani's extra ghee are noted on the days they apply. Week page: <week page>\n\nTell me if you'd like anything swapped.\n\nThis link opens it for you only, so keep it to yourself."
+ }
+]

@@ -1,29 +1,11 @@
 {
-  "_about": "A family's planned week on the slot model (what make_plan saves), for shoppingWeek.test.ts. Shaped on the plan-truth eval's mixed South/North household (evals/results/plan-truth-2026-11-231602, h3): four people, a child's tiffin, the grandfather's own phulka at dinner, Saturday dinner ordered in, Sunday lunch eaten out. Names are made up. Gopal keeps a hard no-onion-garlic rule: every dish he eats was saved without onion or garlic (make_plan takes them out); the chole is not for him, so it keeps them. Amounts are hand-written for four. Order history is dated back from Sunday 29 Nov 2026.",
+  "_about": "A family's planned week (what the plan store holds), for shoppingWeek.test.ts. Shaped on a mixed South/North household: four people, a child's tiffin, the grandfather's own phulka at dinner (on his plate), Saturday dinner ordered in, Sunday lunch eaten out. Names are made up. Gopal eats no onion or garlic: the chole is not on his plate. Besan cheela (a reel she sent) and bisi bele bath are new to the family. Amounts are hand-written for four. Order history is dated back from Sunday 29 Nov 2026.",
   "week_start": "2026-11-30",
   "people": [
     { "name": "Meera", "group": "adult" },
     { "name": "Arjun", "group": "adult" },
     { "name": "Kabir", "group": "child" },
     { "name": "Gopal", "group": "adult" }
-  ],
-  "slots": [
-    { "name": "Breakfast", "kind": "main", "order": 10 },
-    { "name": "Kabir's tiffin", "kind": "custom", "order": 20, "usual_people": ["Kabir"] },
-    { "name": "Lunch", "kind": "main", "order": 30 },
-    { "name": "Dinner", "kind": "main", "order": 50 },
-    { "name": "Gopal's dinner", "kind": "addon", "addon_of": "Dinner", "order": 60, "usual_people": ["Gopal"] }
-  ],
-  "rules": [
-    { "hard": true, "what": "avoid", "who": "Gopal", "items": ["onion_garlic"], "quote": "Gopal doesn't eat onion or garlic" }
-  ],
-  "library": [
-    { "name": "Besan cheela", "slot": "Kabir's tiffin", "origin": "family_added", "untried": true, "video_url": "https://www.instagram.com/reel/besan-cheela" },
-    { "name": "Bisi bele bath", "slot": "Lunch", "origin": "planner_suggested", "suggested": true, "untried": true },
-    { "name": "Chole", "slot": "Dinner", "origin": "setup_named", "contains": ["onion_garlic"], "contains_read": ["onion_garlic"] },
-    { "name": "Aloo gobi", "slot": "Dinner", "origin": "setup_named", "contains": [], "contains_read": ["onion_garlic"] },
-    { "name": "Chapati", "slot": "Dinner", "origin": "setup_named", "contains": [], "contains_read": ["onion_garlic"] },
-    { "name": "Kadhi", "slot": "Dinner", "origin": "setup_named", "contains": [], "contains_read": ["onion_garlic"] }
   ],
   "everyone": ["Meera", "Arjun", "Kabir", "Gopal"],
   "slot_days": [
@@ -47,7 +29,7 @@
       { "dish": "Dosa", "ingredients": [{ "item": "dosa batter", "amount": 1000, "unit": "g" }] },
       { "dish": "Chutney", "ingredients": [{ "item": "coconut", "amount": 1, "unit": "pc" }, { "item": "roasted chana", "amount": 30, "unit": "g" }] }] },
     { "date": "2026-12-01", "slot": "Kabir's tiffin", "people": ["Kabir"], "dishes": [
-      { "dish": "Besan cheela", "ingredients": [{ "item": "besan", "amount": 150, "unit": "g" }, { "item": "tomato", "amount": 50, "unit": "g" }] }] },
+      { "dish": "Besan cheela", "new": true, "ingredients": [{ "item": "besan", "amount": 150, "unit": "g" }, { "item": "tomato", "amount": 50, "unit": "g" }] }] },
     { "date": "2026-12-01", "slot": "Lunch", "dishes": [
       { "dish": "Rajma chawal", "ingredients": [{ "item": "rajma", "amount": 250, "unit": "g" }, { "item": "rice", "amount": 400, "unit": "g" }, { "item": "tomato", "amount": 200, "unit": "g" }] },
       { "dish": "Curd", "ingredients": [{ "item": "curd", "amount": 400, "unit": "g" }] }] },
