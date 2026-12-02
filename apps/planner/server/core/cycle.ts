@@ -16,7 +16,7 @@ import { readStep, verifyStep, type DishRating, type OpenSetupQuestion, type Tou
 import { daysText, inDayOrder, messageText, rangeTitle } from "./render";
 import { replyStep } from "./reply";
 import { anyFails, failing, type Scorer } from "./score";
-import { mealKey, type Household, type PlannedMeal } from "./types";
+import { allNeeds, mealKey, type Household, type PlannedMeal } from "./types";
 
 /** A line's words as lines are compared for repeats. */
 const textKey = (l: ChatLine): string => `t:${l.text.toLowerCase().replace(/\s+/g, " ").trim()}`;
@@ -66,6 +66,16 @@ export type RangeResult = { ok: true; from: string; to: string; message: string;
 const asPlanned = (m: StoredMeal): PlannedMeal => ({ date: m.date, meal: m.meal, status: m.status, dishes: m.dishes, plates: m.plates, cook: m.cook, note: m.note });
 const lockedOf = (meals: StoredMeal[], today: string): Set<string> => new Set(meals.filter((m) => m.edited || m.date < today).map(mealKey));
 
+/** The ids of the needs a message changed: the ones the read removed, and every need of the household after the read
+ *  and the check that is new or differs (its words aside) from before, which covers the check's corrections and the ids new
+ *  needs were saved under. */
+export function changedNeedIds(before: Household, after: Household, read: Changes): Set<string> {
+  const was = new Map(allNeeds(before).map(({ said: _a, ...x }) => [x.id, JSON.stringify(x)]));
+  const ids = new Set<string>(read.needs?.remove ?? []);
+  for (const { said: _s, ...x } of allNeeds(after)) if (was.get(x.id) !== JSON.stringify(x)) ids.add(x.id);
+  return ids;
+}
+
 export function cycle(d: CycleDeps) {
   /** What was eaten (or is planned) in the days before `start`. */
   const history = (start: string) => d.plans.list(addDays(start, -HISTORY_DAYS), addDays(start, -1)).map(asPlanned);
@@ -93,10 +103,10 @@ export function cycle(d: CycleDeps) {
 
   /** Loop, save what changed, and write the reply's words: always for a new plan; for a message only when a meal changed,
    *  something still fails or they asked about the plan. `shown`: the plan the family sees, read after saving. */
-  async function planAndReply(o: { stored: Stored; range: StoredMeal[]; start: string; targets: Target[]; talk: Talk; trace: string[]; newPlan: boolean; shown: () => PlannedMeal[] }) {
+  async function planAndReply(o: { stored: Stored; range: StoredMeal[]; start: string; targets: Target[]; talk: Talk; trace: string[]; newPlan: boolean; shown: () => PlannedMeal[]; changedNeeds: ReadonlySet<string> | null }) {
     const today = d.today();
     const loop: LoopResult = await planLoop(d.ask, d.score, { household: o.stored.household, today, range: o.range.map(asPlanned), targets: o.targets,
-      locked: lockedOf(o.range, today), history: history(o.start), dishNotes: d.dishNotes(), newDishesPerWeek: d.newDishesPerWeek() }, d.log);
+      locked: lockedOf(o.range, today), history: history(o.start), dishNotes: d.dishNotes(), newDishesPerWeek: d.newDishesPerWeek(), changedNeeds: o.changedNeeds }, d.log);
     o.trace.push(...loop.trace);
     if (!loop.ok) return loop;
     const order = slotsOf(o.stored.household.routine.meals).map((m) => m.name);
@@ -173,6 +183,8 @@ export function cycle(d: CycleDeps) {
     d.log(`read changes: ${JSON.stringify(r.changes).slice(0, 6000)}`);
     const applied = fresh.filter((l) => l.who !== ASSISTANT).map((l) => l.id ?? l.text);
     const base = { ok: true as const, saved: r.saved, question: r.question, changed: [] as string[], meals: [] as { date: string; slot: string }[], message: null as string | null, applied, trace };
+    // The needs this message saved, changed or removed (the read's and the check's alike, new ones by their saved ids).
+    const changedNeeds = changedNeedIds(stored.household, household, r.changes);
     const toPlan = r.touches.length > 0 || changesAnything(r.changes, stored.household);
     const talk: Talk = { asked: fresh.map((l) => `${l.who}: ${l.text}`), understood: r.saved, planQuestion: r.planQuestion, readQuestion: r.question };
     const tree = next.household.tree;
@@ -202,7 +214,7 @@ export function cycle(d: CycleDeps) {
         const locked = lockedOf(ahead, today);
         const inRange = (t: Touch) => ahead.some((m) => mealKey(m) === mealKey(t)) && !locked.has(mealKey(t));
         const targets: Target[] = r.touches.filter(inRange).map((t) => ({ date: t.date, meal: t.meal, want: t.want }));
-        const done = await planAndReply({ stored: next, range: ahead, start: today, targets, talk, trace, newPlan: false, shown: () => planAhead(next, today) });
+        const done = await planAndReply({ stored: next, range: ahead, start: today, targets, talk, trace, newPlan: false, shown: () => planAhead(next, today), changedNeeds });
         if (!done.ok) { d.log(`plan after a message failed: ${done.code}`); return base; }
         // After any change (or a question about the plan) the whole plan is shown, as the first plan was; the words say what changed.
         const whole = done.changed.length > 0 || !!r.planQuestion;
@@ -264,7 +276,7 @@ export function cycle(d: CycleDeps) {
     if (off.length) d.plans.save(off, "app");
     const targets: Target[] = all.filter((t) => !t.off).map(({ date, meal }) => ({ date, meal }));
     const talk: Talk = opts.talk ? { ...opts.talk, planQuestion: null } : { asked: [], understood: [], planQuestion: null, readQuestion: null };
-    const done = await planAndReply({ stored, range: off.length ? d.plans.list(from, to) : range, start: from, targets, talk, trace, newPlan: true,
+    const done = await planAndReply({ stored, range: off.length ? d.plans.list(from, to) : range, start: from, targets, talk, trace, newPlan: true, changedNeeds: null,
       shown: () => inOrder(stored, d.plans.list(from, to)) });
     // The message is built only from what was saved: with no meal saved there is no plan to claim.
     const shown = done.ok ? done.shown : [];
