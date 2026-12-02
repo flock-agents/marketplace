@@ -294,11 +294,11 @@
       "icon": "icon.svg",
       "repo": "flock-agents/marketplace",
       "path": "skills/bigbasket",
-      "latestVersion": "1.4.4",
-      "latestTag": "bigbasket-v1.4.4-rc1",
-      "minFlockVersion": "0.24.0",
+      "latestVersion": "1.4.5",
+      "latestTag": "bigbasket-v1.4.5",
+      "minFlockVersion": "0.25.0",
       "publishedAt": "2026-08-14T10:00:00Z",
-      "updatedAt": "2026-12-01T00:00:00Z"
+      "updatedAt": "2026-12-02T18:00:00Z"
     },
     {
       "slug": "amazon",
