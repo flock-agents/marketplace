@@ -803,7 +803,7 @@
       "icon": "icon.svg",
       "repo": "flock-agents/marketplace",
       "path": "apps/planner",
-      "latestVersion": "5.0.0-beta.5",
+      "latestVersion": "5.0.0-beta.6",
       "latestTag": "test/planner-v5-live-run",
       "minFlockVersion": "0.25.0-beta.12",
       "publishedAt": "2026-10-11T00:00:00Z",
