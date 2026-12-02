@@ -61,7 +61,12 @@ Remove items from the cart by name, as view-cart shows it, or all of them. Param
 Track an existing order by order ID. Params: `{ orderId: string }`
 
 ### view-order-history
-View recent order history. Params: `{ maxResults?: number }`
+Orders back to a start date, newest first. Params: `{ since?: "YYYY-MM-DD", maxResults?: number }`
+
+- `since`: the first day to read back to; default 3 months before today. The orders page loads older orders as it is scrolled (or on its "Show more" button): the function scrolls and reads again until it shows an order older than `since`, nothing more loads, or a bound is hit (40 loads; 150 orders). `maxResults` is only an upper bound (at most 150).
+- Returns `{ orders, since, reachedSince, oldestDate, stopReason, loaded, totalOrders }`. `orders` are the ones dated on or after `since` (an order whose date could not be read is kept, with `date: null`), each `{ orderId, status, statusLabel, date ("YYYY-MM-DD"), dateText (as the card writes it), total, itemCount, itemSummary, itemImages }`.
+- `reachedSince: true` means an order older than `since` was seen, so every order since then is in `orders`. When it is `false`, `oldestDate` is the oldest order read and `stopReason` says why it stopped: `"no-more"` (the list ended, or the page stopped loading: the account may simply have no older orders), `"cap"` (`maxResults` or 150 orders) or `"iterations"` (40 loads). Say so when you report the history as complete.
+- A card may list only some of its items (or only pictures): `track-order` with its `orderId` reads one order in full.
 
 ### checkout
 Three phases. Params: `{ phase?: "review" | "pay" | "status", persistentSessionId?: string }`

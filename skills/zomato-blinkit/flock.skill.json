@@ -3,7 +3,7 @@
   "slug": "zomato-blinkit",
   "icon": "icon.svg",
   "description": "Search products, manage cart, and place grocery orders on Blinkit (by Zomato)",
-  "version": "1.4.4",
+  "version": "1.4.5",
   "author": "flock",
   "category": "integration",
   "tags": [
@@ -110,6 +110,10 @@
     "empty-cart": {
       "timeoutMs": 120000,
       "reason": "Removes cart lines one at a time (each unit, where only a minus is shown), waiting for the page after each: up to 70s for a full cart."
+    },
+    "view-order-history": {
+      "timeoutMs": 180000,
+      "reason": "Scrolls the orders page back to the start date: up to 40 loads (a press on \"Show more\" if shown, a scroll, a 1.5s wait and a read each), 5 per browser request. Killed at 30s, it would stop at the first few weeks of orders."
     }
   },
   "requiresAny": false,
