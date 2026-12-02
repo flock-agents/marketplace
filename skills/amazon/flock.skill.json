@@ -3,7 +3,7 @@
   "slug": "amazon",
   "icon": "icon.svg",
   "description": "Search products, add to cart, place orders, and track deliveries on Amazon.in",
-  "version": "1.1.14",
+  "version": "1.1.15",
   "author": "flock",
   "category": "integration",
   "tags": [
@@ -34,22 +34,34 @@
     "read-variants": {
       "timeoutMs": 300000,
       "reason": "Opens every colour and size's own page (up to 40), 5 tabs at a time, and reads each: 1-3 minutes. The owner asked for it on the card's button and is told it takes a minute or two."
+    },
+    "view-order-history": {
+      "timeoutMs": 240000,
+      "reason": "Reads the orders list 10 orders a page, one page after another, back to the start date: up to 25 pages at a few seconds each. Killed at 30s, it would stop at the first few pages."
+    },
+    "order-details": {
+      "timeoutMs": 60000,
+      "reason": "Opens one order's page and reads every item on it."
     }
   },
   "security": {
     "allowedFunctions": [
       "read-products",
-      "read-variants"
+      "read-variants",
+      "view-order-history",
+      "order-details"
     ],
     "functionEffects": {
       "read-products": "read",
-      "read-variants": "read"
+      "read-variants": "read",
+      "view-order-history": "read",
+      "order-details": "read"
     },
     "trustLevel": "third-party",
     "networkEndpoints": [
       {
         "hostname": "www.amazon.in",
-        "purpose": "Amazon.in product search and product pages",
+        "purpose": "Amazon.in product search, product pages and the owner's orders",
         "methods": [
           "GET"
         ]

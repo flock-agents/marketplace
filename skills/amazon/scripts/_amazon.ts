@@ -75,6 +75,15 @@ export async function readProducts(session: Session, asins: string[], failed: { 
   return reads;
 }
 
+/** One more page in the open session, `script` run there: its answer, or null when the page gave none. */
+export async function readPage(session: Session, url: string, script: string): Promise<any> {
+  const r = await browserFetch({ persistentSessionId: session.id, readPages: [{ url, pageActions: [{ action: "evaluate", script }] }] });
+  const pages = json(r?.content);
+  const p = Array.isArray(pages) ? pages[0] ?? {} : {};
+  if (p.error) fail("CRAWL_ERROR", `Flock's browser could not read ${url}: ${String(p.error).slice(0, 120)}`);
+  return json(Array.isArray(p.reads) ? p.reads[0] : p.content);
+}
+
 let opened = "";
 
 /** Runs `body`, closes the session it opened, then answers its result or its refusal. */
