@@ -1,5 +1,13 @@
 # Changelog
 
+## 5.0.0-beta.7
+
+- Once you've given feedback on the first plan and moved on, I can offer to share it with your partner, even if you never
+  said "looks good".
+- "We have a cook" is enough to start asking about her: which meals she makes, when she comes and how much time she has.
+- After you sign in to a grocery app, your past orders are read quietly in the background, all the way back, not just the
+  latest page. Amazon orders are read too; something bought only once never lands on your list.
+
 ## 5.0.0-beta.6
 
 - A person's own dish says how much in its name ("Four boiled eggs"), and the plan no longer repeats it as a note after the meal.
