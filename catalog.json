@@ -803,11 +803,11 @@
       "icon": "icon.svg",
       "repo": "flock-agents/marketplace",
       "path": "apps/planner",
-      "latestVersion": "4.6.3",
-      "latestTag": "planner-v4.6.3-rc1",
-      "minFlockVersion": "0.25.0-beta.10",
+      "latestVersion": "5.0.0-beta.1",
+      "latestTag": "planner-v5.0.0-beta.1",
+      "minFlockVersion": "0.25.0-beta.11",
       "publishedAt": "2026-10-11T00:00:00Z",
-      "updatedAt": "2026-12-01T00:00:00Z"
+      "updatedAt": "2026-12-02T00:00:00Z"
     },
     {
       "slug": "tracker",
