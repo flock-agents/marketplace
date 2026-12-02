@@ -50,6 +50,7 @@ import {
 } from "./_threadScrape";
 import { printViewUrl, PRINT_BLOCKS_EXPR, rowsFromPrintBlocks, PRINT_VIEW_SHOWS_DRAFTS, type PrintBlock } from "./_printView";
 import { readCachedThread, writeCachedThread } from "./_threadCache";
+import { readPaceMs } from "../../_shared/_pace";
 
 const MAX_LIMIT = 25;
 const DEFAULT_LIMIT = 15;
@@ -210,8 +211,10 @@ function runScript(): void {
   const limit = byId ? Math.max(1, threadIds.length) : clampLimit(params.limit);
   const offset = byId ? 0 : Math.max(0, Math.floor(Number(params.offset) || 0));
   const maxBodyChars = bodyCapFrom(params.maxBodyChars);
-  const paceMinMs = paceFrom(params.paceMinMs, PACE_MIN_MS);
-  const paceMaxMs = Math.max(paceMinMs, paceFrom(params.paceMaxMs, PACE_MAX_MS));
+  // The default pace follows the browser pace (FLOCK_BROWSER_PACE: 2-6s "human", less on a datacenter IP). A pace the
+  // caller names is kept as given: the background harvest names its own, which the browser pace never shortens.
+  const paceMinMs = paceFrom(params.paceMinMs, readPaceMs(PACE_MIN_MS));
+  const paceMaxMs = Math.max(paceMinMs, paceFrom(params.paceMaxMs, readPaceMs(PACE_MAX_MS)));
   const budgetMs = Number.isFinite(params.timeoutMs) && Number(params.timeoutMs) > 0
     ? Number(params.timeoutMs)
     : Math.min(limit * PER_THREAD_BUDGET_MS, MAX_BUDGET_MS);

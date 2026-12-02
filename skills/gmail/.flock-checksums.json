@@ -1,10 +1,10 @@
 {
   "version": 1,
-  "generatedAt": "2026-11-25T08:26:29.438Z",
-  "sourceVersion": "1.6.9",
-  "sourceTag": "gmail-v1.6.9",
+  "generatedAt": "2026-12-02T14:30:36.000Z",
+  "sourceVersion": "1.6.10",
+  "sourceTag": "gmail-v1.6.10",
   "files": {
-    "CHANGELOG.md": "fdc330c1a61eb268622698a14d9d8881cfd4af2debe53b23a7b65ffd713d1e5f",
+    "CHANGELOG.md": "7608dd71f70a92777fe7c25e3b4c02cfa83e5e630388b940790c3db47bed99a5",
     "icon.svg": "40c228f85eadb886954e48734e43fcaccd895af7633e3ff3f4ec88b993f55184",
     "scripts/_unreadState.ts": "81b9c965418022310b23bc94f7180fd1e265dae285f724a965ee516714c9bb36",
     "scripts/gmail-exec.ts": "263d996127591a2a1e13b10b4ba1c52a315a0a6e1c2c601c22522a9c724f4ce6",
@@ -27,7 +27,7 @@
     "scripts/_draftRows.ts": "6f7153aa3c05d241330fadf98ea17cabfe65388eafd1638e3142c969bd5c158b",
     "scripts/gmail-exec.sh": "f81449463f850a1548a97210d4628f59bae45afa7facbddbd5383587eedb11d0",
     "scripts/_attachments.ts": "49b056bc56d61c843a6cf491d99622fb69b1ee145a6a84a9ae3920e3078ed75f",
-    "scripts/getThreads.ts": "ce68267fde2326dba0b661b3c3cdbaeb93c1b198ae01ab60d1056e4525935106",
+    "scripts/getThreads.ts": "e1fdfa60d818c6c39f60c88c7caf7f62c50180455e0d6789cd6d70b0cf8ea86b",
     "scripts/getDraft.ts": "6a05b45c32212fcf97d05d3c00c4a115120b266eefa4fb01d532d7411410f46a",
     "scripts/_openDraft.ts": "eaa89233a5dd9a51d6cb130cffbb55bc7cca6b94849f29448f4de126c780cbfe",
     "scripts/sendEmail.ts": "2ff4d1cec454a611179c0328340e68fd6e75d68936c859cb92e977b07909f053",
@@ -52,7 +52,7 @@
     "scripts/_printView.ts": "00fe791777037f4f603b0892162a2d8fac372f1ba869116d90088cd26ad6b3ba",
     "scripts/markUnread.ts": "f8f0790e49de1d0a86c714c02aced4a93957a0c757729e3d1617b45f4ee1a2eb",
     "scripts/markRead.ts": "61c01d8e9488d816aba2986519365dbc15d6fa70e0758eaa97d895d44a63a5e0",
-    "flock.skill.json": "adedf65dea64e3f84319d9df017e9dc2fe25754bbad46e8e9a851a25444df986",
+    "flock.skill.json": "6fc08b6bb6b063999fd8f94544c5829a1204a426a0772bdd357a7a9c5efb6f59",
     "instructions.md": "2a08237967242386b3bc54688760e402dc196d6475a4500666248cd246949dc2"
   }
 }
