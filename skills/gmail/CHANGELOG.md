@@ -5,6 +5,7 @@
 Needs Flock 0.25.0: `getThreads` uses `readPaceMs` from Flock's shared `_pace` helper.
 
 - `getThreads`' default pause between threads follows the browser pace (`FLOCK_BROWSER_PACE`): 2-6s on "human", half on "balanced", 30% on "fast". A pace the caller names (`paceMinMs`, `paceMaxMs`, as the background harvest does) is kept as given.
+- The pace is the regular "human" one everywhere, Flock Cloud included, unless "Browser pace" is changed in Experimental features, so reads are paced as before.
 
 ## 1.6.9
 
