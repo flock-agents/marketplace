@@ -100,6 +100,12 @@ describe("helpers", () => {
     expect(changesAnything({})).toBe(false);
     expect(changesAnything({ needs: { upsert: [{ node: "household", text: "x" }] } })).toBe(true);
   });
+  it("a routine sent back with only empty lists changes nothing (the read's empty answer)", () => {
+    const empty = { slots: { upsert: [], remove: [] }, where: { upsert: [], remove: [] }, cooks: { upsert: [], remove: [] }, words: { add: [], remove: [] } };
+    expect(changesAnything({ tree: { upsert: [], remove: [] }, routine: empty, needs: { upsert: [], remove: [] }, weights: null, bars: [] })).toBe(false);
+    expect(changesAnything({ routine: { ...empty, words: { add: ["order in now and then"], remove: [] } } })).toBe(true);
+    expect(changesAnything({ routine: { ...empty, cooks: { upsert: [], remove: ["the-cook"] } } })).toBe(true);
+  });
   describe("said-only upserts", () => {
     const h = applyChanges(emptyHousehold(), { tree: { upsert: [{ id: "aarav", kind: "person", name: "Aarav", parent: "household" }] } }, TODAY);
     const said = [{ quote: "Can we setup the school reminders", by: "Shiva" }] as never;

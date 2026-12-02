@@ -209,5 +209,8 @@ const saidOnly = (n: Partial<TreeNode>, h: Household): boolean => {
 
 /** Does this change set change anything at all. `h`: the household before the changes; with it, a node saved with only a quote
  *  of their words is not a change. Without it every upsert counts. */
+/** A routine change with any item in any of its lists (an answer of only empty lists changes nothing). */
+const routineChanges = (r: Changes["routine"]): boolean => !!r && Object.values(r).some((l) =>
+  !!l && Object.values(l as Record<string, unknown>).some((x) => Array.isArray(x) && x.length > 0));
 export const changesAnything = (c: Changes, h?: Household): boolean =>
-  !!(c.tree?.upsert?.some((n) => !h || !saidOnly(n, h)) || c.tree?.remove?.length || (c.routine && Object.keys(c.routine).length) || c.needs?.upsert?.length || c.needs?.remove?.length || c.weights || c.bars?.length);
+  !!(c.tree?.upsert?.some((n) => !h || !saidOnly(n, h)) || c.tree?.remove?.length || routineChanges(c.routine) || c.needs?.upsert?.length || c.needs?.remove?.length || c.weights || c.bars?.length);
