@@ -1,8 +1,14 @@
 # Changelog
 
-## 5.0.0-exp.8
+## 5.0.0-beta.2
 
-- Replies come quicker: I plan the rest of your week only once you're happy with the first days, right in the same reply.
+- Replies come faster: I plan the rest of your week only once you're happy with the first days, and in the same go.
+
+## 5.0.0-beta.1
+
+- Rebuilt from the ground up: I plan the week myself from how your family really eats, keep your cook's time in mind,
+  and fix what doesn't suit you before you see it. Everything since 5.0.0-exp.1 below is in it.
+- Needs Flock 0.25.0-beta.11 or newer.
 
 ## 5.0.0-exp.7
 
