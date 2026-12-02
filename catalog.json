@@ -1,6 +1,6 @@
 {
   "version": 2,
-  "updatedAt": "2026-12-01T00:00:00Z",
+  "updatedAt": "2026-12-02T00:00:00Z",
   "items": [
     {
       "slug": "linear",
@@ -102,10 +102,10 @@
       "repo": "flock-agents/marketplace",
       "path": "apps/family-calendar",
       "latestVersion": "3.5.1",
-      "latestTag": "family-calendar-v3.5.1-rc1",
+      "latestTag": "family-calendar-v3.5.1",
       "minFlockVersion": "0.19.0",
       "publishedAt": "2026-08-13T15:30:00Z",
-      "updatedAt": "2026-12-01T00:00:00Z"
+      "updatedAt": "2026-12-02T18:00:00Z"
     },
     {
       "slug": "family-butler",
@@ -162,11 +162,11 @@
       "icon": "icon.svg",
       "repo": "flock-agents/marketplace",
       "path": "skills/gmail",
-      "latestVersion": "1.6.9",
-      "latestTag": "gmail-v1.6.9",
-      "minFlockVersion": "0.25.0-beta.2",
+      "latestVersion": "1.6.10",
+      "latestTag": "gmail-v1.6.10",
+      "minFlockVersion": "0.25.0",
       "publishedAt": "2026-08-14T10:00:00Z",
-      "updatedAt": "2026-11-25T00:00:00Z"
+      "updatedAt": "2026-12-02T18:00:00Z"
     },
     {
       "slug": "google-calendar",
@@ -273,10 +273,10 @@
       "repo": "flock-agents/marketplace",
       "path": "skills/zomato-blinkit",
       "latestVersion": "1.4.4",
-      "latestTag": "zomato-blinkit-v1.4.4-rc1",
+      "latestTag": "zomato-blinkit-v1.4.4",
       "minFlockVersion": "0.24.0",
       "publishedAt": "2026-08-14T10:00:00Z",
-      "updatedAt": "2026-12-01T00:00:00Z"
+      "updatedAt": "2026-12-02T18:00:00Z"
     },
     {
       "slug": "bigbasket",
@@ -294,11 +294,11 @@
       "icon": "icon.svg",
       "repo": "flock-agents/marketplace",
       "path": "skills/bigbasket",
-      "latestVersion": "1.4.4",
-      "latestTag": "bigbasket-v1.4.4-rc1",
-      "minFlockVersion": "0.24.0",
+      "latestVersion": "1.4.5",
+      "latestTag": "bigbasket-v1.4.5",
+      "minFlockVersion": "0.25.0",
       "publishedAt": "2026-08-14T10:00:00Z",
-      "updatedAt": "2026-12-01T00:00:00Z"
+      "updatedAt": "2026-12-02T18:00:00Z"
     },
     {
       "slug": "amazon",
@@ -337,11 +337,11 @@
       "icon": "icon.svg",
       "repo": "flock-agents/marketplace",
       "path": "skills/linkedin",
-      "latestVersion": "1.2.6-beta.1",
-      "latestTag": "linkedin-v1.2.6-beta.1",
-      "minFlockVersion": "0.25.0-beta.2",
+      "latestVersion": "1.2.6",
+      "latestTag": "linkedin-v1.2.6",
+      "minFlockVersion": "0.25.0",
       "publishedAt": "2026-08-19T05:23:00Z",
-      "updatedAt": "2026-11-25T00:00:00Z"
+      "updatedAt": "2026-12-02T18:00:00Z"
     },
     {
       "slug": "slack",
@@ -382,10 +382,10 @@
       "repo": "flock-agents/marketplace",
       "path": "skills/whatsapp",
       "latestVersion": "2.3.0",
-      "latestTag": "whatsapp-v2.3.0-rc1",
-      "minFlockVersion": "0.25.0-beta.8",
+      "latestTag": "whatsapp-v2.3.0",
+      "minFlockVersion": "0.25.0",
       "publishedAt": "2026-11-25T00:00:00Z",
-      "updatedAt": "2026-12-01T00:00:00Z"
+      "updatedAt": "2026-12-02T18:00:00Z"
     },
     {
       "slug": "slack-desk",
@@ -803,11 +803,11 @@
       "icon": "icon.svg",
       "repo": "flock-agents/marketplace",
       "path": "apps/planner",
-      "latestVersion": "5.0.0-beta.4",
-      "latestTag": "planner-v5.0.0-beta.4",
-      "minFlockVersion": "0.25.0-beta.12",
+      "latestVersion": "5.0.0",
+      "latestTag": "planner-v5.0.0",
+      "minFlockVersion": "0.25.0",
       "publishedAt": "2026-10-11T00:00:00Z",
-      "updatedAt": "2026-12-02T12:00:00Z"
+      "updatedAt": "2026-12-02T18:00:00Z"
     },
     {
       "slug": "tracker",

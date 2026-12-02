@@ -1,5 +1,10 @@
 # Changelog
 
+## 5.0.0
+
+- The new Meal Planner, released: everything in 5.0.0-beta.1 to 5.0.0-beta.4, unchanged.
+- Needs Flock 0.25.0 or newer.
+
 ## 5.0.0-beta.4
 
 - Your meals show in the order you eat them: breakfast, lunch, then dinner, with any extra meal at its own time.
