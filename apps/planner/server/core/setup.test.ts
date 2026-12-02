@@ -3,6 +3,7 @@
 import { describe, expect, it } from "bun:test";
 import { ASSISTANT, emptyHousehold, emptySetup, type Stored } from "./householdStore";
 import { setupStatus, type StatusInput } from "./setup";
+import { applyChanges } from "./edits";
 import { setupFocus } from "../setupFocus";
 
 const NOW = new Date("2026-12-01T10:00:00");
@@ -25,6 +26,16 @@ describe("setup status", () => {
     expect(s.step.do).toBe("ask");
     expect(s.gaps.map((g) => g.id)).toContain("cook");
     expect(s.gaps.find((g) => g.id === "cook")!.ask).toContain("Sunita");
+  });
+
+  it("\"we have a cook\", nothing more yet: the read's visit with no meals starts the cooking round", () => {
+    const st = stored(["whoCooks"]);
+    const household = applyChanges(st.household, { routine: { cooks: { upsert: [{ cook: "the cook", paid: true, meals: [] }] } } }, "2026-12-01");
+    expect(household.routine.cooks).toHaveLength(1);
+    const s = setupStatus(input({ ...st, household }));
+    expect(s.step.do).toBe("ask");
+    expect(s.step.do === "ask" && s.step.ids).toContain("cook");
+    expect(s.known.join(" ")).not.toContain("undefined");
   });
 
   it("the family cooks themselves: who cooks and who takes care of it are not asked again", () => {

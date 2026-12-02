@@ -107,8 +107,9 @@ The household is mostly their own words, organised by group or person:
 - routine.cooks: each cook's visit, one item a visit: cook (their name when said, else "the cook"; never invent a name), paid (true for a paid cook, false
   for someone of the family), days (in words: "Mon to Sat"), at (time, "07:30"), meals (the slots that visit makes), time (how
   much time they have, their words: "about an hour"). A cook who comes twice a day has two visits (morning and evening), each
-  with its own time and meals; never merge them. A visit already saved is changed by its id, never saved again; a visit
-  with no meals is no visit. Tiffins and boxes are packed plates of their meal (routine.where), never a slot or a visit's meal. A correction ("7:30 not 7") changes that visit by its id. Who of the family
+  with its own time and meals; never merge them. A visit already saved is changed by its id, never saved again; a paid
+  cook they say they have, her meals not said yet ("we have a cook"), is a visit at once: paid, meals empty; the next change
+  for it fills it by its id. Tiffins and boxes are packed plates of their meal (routine.where), never a slot or a visit's meal. A correction ("7:30 not 7") changes that visit by its id. Who of the family
   cooks on the cook's days off is a visit too ("on Sundays my wife makes breakfast and dinner").
 - routine.words: { add, remove }: anything else about how they eat, in their words (ordering in now and then, with no set day).
 - needs: everything about food that should shape plans, each on the node it belongs to (node: its id; a new node's id as you
