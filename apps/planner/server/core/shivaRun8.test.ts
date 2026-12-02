@@ -204,8 +204,9 @@ describe("can-do: failures left after the loop become one question about what th
     expect(r.message).not.toMatch(CANT);
   });
 
-  it("the reply is told to ask which way they prefer and never to say something does not fit; a failed call only says the plan is on its way", () => {
-    expect(REPLY_SYSTEM).toContain("one short can-do question asking which way they prefer");
+  it("the reply asks only about a clash of their own rules, as a lasting preference, never a dish or day pick, and never says something does not fit; a failed call only says the plan is on its way", () => {
+    expect(REPLY_SYSTEM).toContain("two of their own rules or needs pulling against each other");
+    expect(REPLY_SYSTEM).toContain("never ask them to pick a dish, a day or a meal");
     expect(REPLY_SYSTEM).toContain("Never say something did not fit, could not be done, is not done yet or is not possible.");
     expect(REPLY_SYSTEM).not.toContain("say\n  plainly it is not done yet");
     expect(PLAN_LATER).toBe("Your plan is on its way.");

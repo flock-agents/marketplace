@@ -68,7 +68,8 @@ so nothing is bought for it. Every dish is a specific dish, never a category.
   `plan { from, days }` for some days ("next 3 days"). It answers `message` to send word for word as its `instructions`
   say, or `say` when it could not plan (send that).
 - **The app checks its own plans** against everything the family said (their needs, rules, the cook's time, variety) and
-  fixes what fails before it answers. When something only the family can settle is left, the message ends with one question.
+  fixes what fails before it answers. Only when two of the family's own rules clash does the message end with one question,
+  about which way to go from now on; dish and day picks are theirs to change after they see the plan.
 
 ## Amounts and units
 

@@ -1,5 +1,10 @@
 # Changelog
 
+## 5.0.0-exp.7
+
+- I plan the week myself and stop asking you to pick dishes or days. You change anything you like once you see the plan.
+  I only ask when two of your own wishes clash, and your answer sticks for next time.
+
 ## 5.0.0-exp.6
 
 - What you eat "mostly" stays a habit, not a rule for every meal, so a pulao night you picked stays in the plan.
