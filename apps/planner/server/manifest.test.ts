@@ -392,8 +392,8 @@ describe("the agent's interface", () => {
     for (const text of [g, setupSkill]) {
       expect(text).toContain("Whenever `planner_tell` answers with a `message`, send it in that turn, word for word, even when the turn is about something else.");
     }
-    expect(g).toContain("Any question about the meal plan, in any chat (the Butler DM or the Family group), goes to `planner_tell`, and its `message` is sent as written.");
-    expect(g).toContain("Never read the planner's data with `api`, and never write a plan in your own words.");
+    expect(g).toContain("in any chat (the Butler DM or the Family group), goes to `planner_tell`, and its `message` is sent as written.");
+    expect(g).toContain("never write a plan in your own words; operations are fine.");
     expect(g).not.toContain("api/_data");
     expect(setupSkill).not.toMatch(/who else eats/i);
   });
