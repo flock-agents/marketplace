@@ -19,7 +19,7 @@ export const offOn = (s: RoutineMeal, date: string): SlotOff["how"] | null =>
   (s.off ?? []).find((o) => (o.dates?.length || o.weekdays?.length) && onDay(date, o.weekdays, o.dates))?.how ?? null;
 
 /** Default times of the main meals (minutes from midnight), right for most families: Breakfast 9:00, Lunch 13:00, Dinner 20:00.
- *  They keep the main meals in order whatever time is saved for them, and place any other slot among them by its own time. */
+ *  A time the family gave for a meal wins; these only stand in when none is saved. */
 const MAIN_MEAL_AT: Readonly<Record<string, number>> = { breakfast: 9 * 60, lunch: 13 * 60, dinner: 20 * 60 };
 /** A slot with no readable time goes after every timed one, in its saved order. */
 const UNTIMED = 24 * 60;
@@ -32,8 +32,8 @@ function minutesOf(time?: string | null): number | null {
   return hours < 24 && minutes < 60 ? hours * 60 + minutes : null;
 }
 
-/** A slot's place in the day: a main meal's fixed place, else the slot's own time (the read gives every other slot one). */
-const placeOf = (s: RoutineMeal): number => MAIN_MEAL_AT[s.name.trim().toLowerCase()] ?? minutesOf(s.time) ?? UNTIMED;
+/** A slot's place in the day: its own time, else a main meal's default (the read gives every other slot a time). */
+const placeOf = (s: RoutineMeal): number => minutesOf(s.time) ?? MAIN_MEAL_AT[s.name.trim().toLowerCase()] ?? UNTIMED;
 
 /** The family's slots in the day's order (the saved order breaks ties); the three main meals when none is saved yet. */
 export const slotsOf = (meals: readonly RoutineMeal[]): RoutineMeal[] =>

@@ -11,6 +11,11 @@ const MON_TO_SAT = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const keys = (meals: RoutineMeal[], from: string, days: number) => slotDays(meals, from, days).map((t) => `${t.date} ${t.meal}${t.off ? ` (${t.off})` : ""}`);
 
 describe("slot order", () => {
+  it("a family's own meal time wins over the default", () => {
+    const saved = [{ name: "Dinner", time: "18:30" }, { name: "Evening snack", time: "19:00" }, { name: "Lunch" }];
+    expect(slotsOf(saved).map((s) => s.name)).toEqual(["Lunch", "Dinner", "Evening snack"]);
+  });
+
   it("the main meals keep the day's order however they were saved; another slot goes by its time", () => {
     const saved = [{ name: "Dinner" }, { name: "Evening snack", time: "17:00" }, { name: "Lunch" }, { name: "breakfast" }, { name: "Late tea" }];
     expect(slotsOf(saved).map((s) => s.name)).toEqual(["breakfast", "Lunch", "Evening snack", "Dinner", "Late tea"]);
