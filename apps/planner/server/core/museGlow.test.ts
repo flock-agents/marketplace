@@ -2,7 +2,8 @@
 import { describe, expect, it } from "bun:test";
 import { boot } from "../testkit";
 import { allPass, fakeModel } from "./fakeModel.fixture";
-import type { PlannedMeal } from "./types";
+import { changedNeedIds } from "./cycle";
+import type { Household, PlannedMeal } from "./types";
 
 const NOW = () => new Date("2026-12-02T10:00:00");
 const HOUSE = { tree: [{ id: "household", kind: "household", name: "Household", about: [], presence: { usuallyHome: true }, said: [], needs: [] }],
@@ -173,4 +174,38 @@ describe("approval, more days, one message", () => {
     await k.op("tell", { lines: [{ text: "plan more", who: "Shiva" }] });
     expect(model.purposes()).toEqual(["read"]);
   });
+});
+
+describe("an old unmet need does not rewrite a shown meal", () => {
+  it("an unrelated food change leaves the meal as shown", async () => {
+    const need = { id: "no-rice-sat", text: "no rice on Saturday", meals: ["Dinner"], hard: false, said: { quote: "no rice", by: "Shiva", at: "2026-11-30" } };
+    const house = { ...HOUSE, tree: [{ ...HOUSE.tree[0], needs: [need] }] };
+    const shown = week(["2026-12-04", "2026-12-05", "2026-12-06"]);
+    const model = fakeModel({ read: [{ touches: [], answered: [], saved: [], routine: { words: { add: ["Dinner is early on school days"] } } }],
+      score: [{ ...pass(shown), needs: [{ id: "no-rice-sat", met: false, why: "rice on Saturday", meals: ["2026-12-05 Dinner"] }] }], reply: [{ message: "", question: "" }] });
+    const k = await settled(model, ["2026-12-04", "2026-12-05", "2026-12-06"]);
+    const st = k.planner.week.households.load();
+    k.planner.week.households.save({ ...st, household: house as never }, "test");
+    await k.op("tell", { lines: [{ text: "dinner is early on school days", who: "Shiva" }] });
+    expect(model.purposes()).not.toContain("plan");
+    expect(k.planner.week.plans.list("2026-12-05", "2026-12-05")[0].dishes).toEqual(["Phulka", "Aloo methi"]);
+  });
+});
+
+describe("changedNeedIds", () => {
+  const need = (id: string, more: object = {}) => ({ id, text: id, meals: ["Dinner"], hard: false, said: { quote: "q", by: "A", at: "2026-12-01" }, ...more });
+  const house = (...needs: object[]) => ({ ...HOUSE, tree: [{ ...HOUSE.tree[0], needs }] }) as unknown as Household;
+  const ids = (b: Household, a: Household, read = {}) => [...changedNeedIds(b, a, read)].sort();
+  it("leaves an unchanged need out", () => expect(ids(house(need("a")), house(need("a")))).toEqual([]));
+  it("includes a need whose meals or days changed", () => {
+    expect(ids(house(need("a")), house(need("a", { meals: ["Lunch"] })))).toEqual(["a"]);
+    expect(ids(house(need("a")), house(need("a", { days: "Sat" })))).toEqual(["a"]);
+  });
+  it("includes a new need by its saved id", () => expect(ids(house(need("a")), house(need("a"), need("b")))).toEqual(["b"]));
+  it("includes a removed need", () => expect(ids(house(need("a"), need("b")), house(need("a")), { needs: { remove: ["b"] } })).toEqual(["b"]));
+  it("leaves out a change of only the words said", () =>
+    expect(ids(house(need("a")), house(need("a", { said: { quote: "again", by: "B", at: "2026-12-02" } })))).toEqual([]));
+  it("includes an identical need the read upserted again", () =>
+    expect(ids(house(need("a")), house(need("a")), { needs: { upsert: [{ id: "a" }] } })).toEqual(["a"]));
+  it("ignores an upsert of a need that is not there", () => expect(ids(house(need("a")), house(need("a")), { needs: { upsert: [{ id: "zz" }] } })).toEqual([]));
 });

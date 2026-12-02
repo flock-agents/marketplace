@@ -1,6 +1,7 @@
 // Plan, score, revise: the asked meals are planned, the whole range is scored, and the meals the scorer says fail go back to the
-// planner with its own reasons. Only the asked meals may change, and any meal a need the scorer says is not met names, when the need is new or changed in this message (or the plan is new); a repeat
-// or an effort finding on another meal never rewrites it. A round is kept only when the household-weighted score is higher; a
+// planner with its own reasons. Only the asked meals may change, and any meal a need the scorer says is not met names, when the
+// need is new or changed in this message (or the plan is new); an older unmet need, a repeat or an effort finding on another
+// meal never rewrites it. A round is kept only when the household-weighted score is higher; a
 // round that is not better is dropped and the next one tries the failing meals not tried yet (also those the dropped round's
 // scoring found). The loop stops when nothing is left to try or after the last round. Plates of a meal that did not change keep
 // their score. Scoring is the scorer handed in (score.ts llmScorer, or decide.ts decisionScorer).
