@@ -4,7 +4,7 @@
   "usage": "template",
   "icon": "icon.svg",
   "description": "One trip, planned as a route: places and the ways between them, stays and things to do day by day, with the bookings behind them. Opens with a Europe route as a sample: give samples for any other trip.",
-  "version": "0.10.7",
+  "version": "0.10.8",
   "minFlockVersion": "0.25.0-beta.10",
   "type": "fullstack",
   "access": "private",
@@ -64,7 +64,7 @@
       "status": "status",
       "skill": "trip-setup",
       "read": "apply_setup",
-      "tools": ["status", "set_brief", "set_route", "set_trip_name", "add_booking", "setup_confirm", "setup_skip", "get_route", "row_dates", "find"]
+      "tools": ["status", "set_brief", "set_route", "set_trip_name", "add_booking", "row_booked", "setup_confirm", "setup_skip", "get_route", "row_dates", "find"]
     },
     "intents": [
       {
