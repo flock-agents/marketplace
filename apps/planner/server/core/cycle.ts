@@ -34,6 +34,16 @@ const RANGE_MAX_DAYS = 28;
 const ISO = /^\d{4}-\d{2}-\d{2}$/;
 /** Chat lines kept as context for the next read. */
 export const CHAT_KEPT = 20;
+/** The most questions kept, and shown to the reply. */
+export const QUESTIONS_KEPT = 20;
+/** The questions put to the family, latest last, each with whether it is closed and the family's line that followed it (plumbing:
+ *  the first family line read at the closing, no meaning check). This turn's read question is left out. */
+export const askedLines = (setup: Stored["setup"], skip: string | null): string[] =>
+  setup.questions.filter((q) => q.text !== skip).slice(-QUESTIONS_KEPT).map((q) => {
+    if (!q.closed) return `${q.text} (not answered yet)`;
+    const line = setup.chat.find((l) => l.who !== ASSISTANT && l.at === q.closed);
+    return line ? `${q.text} (closed; the family then said: ${line.who}: ${line.text})` : `${q.text} (closed)`;
+  });
 
 export type CycleDeps = {
   households: HouseholdStore;
@@ -92,13 +102,22 @@ export function cycle(d: CycleDeps) {
 
   /** What the reply works from: the family's words, what the read understood of them, and its questions. */
   type Talk = { asked: string[]; understood: string[]; planQuestion: string | null; readQuestion: string | null };
+  /** Storage only: a question the family is actually sent is kept like the read's, so the next reply sees it and never asks it again. */
+  function keepQuestion(text: string | null, at: string) {
+    if (!text) return;
+    const cur = d.households.load();
+    if (cur.setup.questions.some((q) => q.text === text && !q.closed)) return;
+    d.households.save({ ...cur, setup: { ...cur.setup, questions: [...cur.setup.questions, { text, at }].slice(-QUESTIONS_KEPT) } }, "app");
+  }
   /** The reply's words, from what was understood and what was actually saved, with the whole plan they are shown. */
   async function replyWords(stored: Stored, talk: Talk, changed: PlannedMeal[], shown: PlannedMeal[], unresolved: string[], trace: string[]) {
     trace.push("reply");
     const tree = stored.household.tree;
     const earlier = stored.setup.chat.filter((l) => l.who !== ASSISTANT).map((l) => `${l.who}: ${l.text}`).slice(-EARLIER_KEPT);
-    const r = await replyStep(d.ask, { ...talk, changed: daysText(changed, tree), plan: daysText(shown, tree), unresolved, earlier, needs: needsText(stored.household) });
-    return r.ok ? r.json : { message: "", question: talk.readQuestion };
+    const questionsAsked = askedLines(d.households.load().setup, talk.readQuestion);
+    const r = await replyStep(d.ask, { ...talk, changed: daysText(changed, tree), plan: daysText(shown, tree), unresolved, earlier, needs: needsText(stored.household), questionsAsked });
+    if (!r.ok) return { message: "", question: talk.readQuestion };
+    return r.json;
   }
 
   /** Loop, save what changed, and write the reply's words: always for a new plan; for a message only when a meal changed,
@@ -169,9 +188,9 @@ export function cycle(d: CycleDeps) {
         handedOut: [],
         skipped: [...new Set([...stored.setup.skipped, ...r.skipped.filter((id) => id !== SPECIAL_ID)])],
         recall: { ...stored.setup.recall, ...Object.fromEntries(r.partly.filter((p) => !r.answered.includes(p.id)).map((p) => [p.id, p.ask])) },
-        questions: [...stored.setup.questions.map((q) => (q.closed ? q : { ...q, closed: now })), ...(r.question ? [{ text: r.question, at: now }] : [])],
+        questions: [...stored.setup.questions.map((q) => (q.closed ? q : { ...q, closed: now })).slice(-QUESTIONS_KEPT)],
         read: readKeys,
-        chat: [...stored.setup.chat, ...fresh].slice(-CHAT_KEPT),
+        chat: [...stored.setup.chat, ...fresh.map((l) => ({ ...l, at: now }))].slice(-CHAT_KEPT),
         feedbackAt: ahead.length ? now : stored.setup.feedbackAt ?? null,
         settledAt: ahead.length && r.planOk ? now : stored.setup.settledAt ?? null,
       },
@@ -215,7 +234,7 @@ export function cycle(d: CycleDeps) {
         const inRange = (t: Touch) => ahead.some((m) => mealKey(m) === mealKey(t)) && !locked.has(mealKey(t));
         const targets: Target[] = r.touches.filter(inRange).map((t) => ({ date: t.date, meal: t.meal, want: t.want }));
         const done = await planAndReply({ stored: next, range: ahead, start: today, targets, talk, trace, newPlan: false, shown: () => planAhead(next, today), changedNeeds });
-        if (!done.ok) { d.log(`plan after a message failed: ${done.code}`); return base; }
+        if (!done.ok) { d.log(`plan after a message failed: ${done.code}`); keepQuestion(base.question, now); return base; }
         // After any change (or a question about the plan) the whole plan is shown, as the first plan was; the words say what changed.
         const whole = done.changed.length > 0 || !!r.planQuestion;
         const message = whole || done.words.question ? text(done.changed.length ? "Updated the plan:" : "", whole ? done.shown : [], done.words) : null;
@@ -248,6 +267,8 @@ export function cycle(d: CycleDeps) {
       const question = lastWords.question ?? out.question;
       out = { ...out, question, message: text(changedAny ? "Updated the plan:" : "", planAhead(next, today), { message: [answer, lastWords.message].filter((w, n, all) => w && all.indexOf(w) === n).join("\n\n"), question }) };
     }
+    // Only the question actually sent is kept, the read's own included.
+    keepQuestion(out.question, now);
     return out;
   }
 
@@ -281,12 +302,15 @@ export function cycle(d: CycleDeps) {
     // The message is built only from what was saved: with no meal saved there is no plan to claim.
     const shown = done.ok ? done.shown : [];
     if (!done.ok || !shown.length) return { ok: false, code: done.ok ? "empty_plan" : done.code, say: PLAN_LATER, trace };
-    if (!stored.setup.firstPlan) d.households.save({ ...stored, setup: { ...stored.setup, firstPlan: { from, to } } }, "app");
+    // Loaded again: the reply may have stored its question since `stored` was read.
+    const now = d.households.load();
+    if (!now.setup.firstPlan) d.households.save({ ...now, setup: { ...now.setup, firstPlan: { from, to } } }, "app");
     const message = messageText({ title: rangeTitle(from, to), meals: shown, tree: stored.household.tree, words: done.words.message, question: done.words.question, link: d.link(mondayOf(from)) });
     return { ok: true, from, to, message, trace, words: done.words, planned: done.changed };
   }
   async function planRange(from: string, days: number, opts?: { fillOnly?: boolean }): Promise<RangeResult> {
     const r = await rangeRun(from, days, opts);
+    if (r.ok) keepQuestion(r.words.question, new Date().toISOString());
     return r.ok ? { ok: true, from: r.from, to: r.to, message: r.message, trace: r.trace } : r;
   }
 
