@@ -57,8 +57,8 @@ describe("setup status", () => {
     const house = (cooks: Stored["household"]["routine"]["cooks"] = []): Stored => {
       const h = emptyHousehold();
       return { household: { ...h, routine: { ...h.routine, cooks }, tree: [...h.tree,
-        node("son", "Tara"), node("cook", "Sunita"), node("wife", "Ankita"), node("friend", "Mahesh", { presence: { usuallyHome: false } }),
-        node("father", "Ramesh"), node("me", "Shiva")] },
+        node("tara", "Tara"), node("cook", "Sunita"), node("wife", "Ankita"), node("friend", "Mahesh", { presence: { usuallyHome: false } }),
+        node("father", "Ramesh"), node("me", "Shiva Shankar")] },
       setup: { ...emptySetup(), chat: [{ who: "Shiva", text: "hi" }, { who: ASSISTANT, text: "hello" }], firstPlan: { from: "2026-12-02", to: "2026-12-04" } } };
     };
     const at = (st: Stored, settledAt: string | null) => ({ ...input(st), stored: { ...st, setup: { ...st.setup, settledAt } } });
@@ -79,6 +79,19 @@ describe("setup status", () => {
     it("a child is never listed", () => {
       const names = (setupStatus(at(house(), "2026-12-01T12:00:00Z")).shareWith ?? []).map((p) => p.name);
       expect(names).not.toContain("Tara");
+    });
+
+    it("the owner's node is out when chat.who is Shiva, and when Flock names the person", () => {
+      const st = house();
+      const names = (p?: string) => (setupStatus({ ...at(st, "2026-12-01T12:00:00Z"), person: p }).shareWith ?? []).map((x) => x.name);
+      expect(names()).not.toContain("Shiva Shankar");
+      const other = { ...st, setup: { ...st.setup, chat: [{ who: "Ankita", text: "hi" }] } };
+      expect(setupStatus({ ...at(other, "2026-12-01T12:00:00Z"), person: "Ankita" }).shareWith!.map((x) => x.name)).not.toContain("Ankita");
+    });
+
+    it("only adult relation ids are offered: slug ids give []", () => {
+      const st: Stored = { household: { ...emptyHousehold(), tree: [...emptyHousehold().tree, node("tara", "Tara"), node("ankita", "Ankita"), node("shiva", "Shiva")] }, setup: { ...emptySetup(), chat: [{ who: "Shiva", text: "hi" }], firstPlan: { from: "2026-12-02", to: "2026-12-04" } } };
+      expect(setupStatus(at(st, "2026-12-01T12:00:00Z")).shareWith).toEqual([]);
     });
 
     it("a one-person household: an empty list", () => {

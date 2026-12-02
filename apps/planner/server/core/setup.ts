@@ -43,7 +43,7 @@ export type SetupStatus = { stage: Stage; known: string[]; gaps: Gap[]; step: St
 
 /** The household facts Flock holds, as far as the questions' conditions read them. */
 export type HouseholdFacts = { people: { name: string; child: boolean }[]; cookName: string | null; hasCook: boolean };
-export type StatusInput = { stored: Stored; facts: HouseholdFacts; planned: string[]; apps: { named: string[]; connected: string[] }; now: Date };
+export type StatusInput = { person?: string; stored: Stored; facts: HouseholdFacts; planned: string[]; apps: { named: string[]; connected: string[] }; now: Date };
 
 export const HOW_IT_WORKS_NEXT = "Setup is done: tell them once, in one short message, how it goes from here: a plan for the week every Sunday, a check at 3 pm and 7 pm with the cart, nothing ordered without their yes, and a reel they send can be saved as a recipe";
 
@@ -138,25 +138,30 @@ export function openSetupQuestions(s: Stored): OpenSetupQuestion[] {
 }
 
 const SPOUSE_IDS = ["wife", "husband", "spouse", "partner"];
-const CHILD_WORD = /\b(son|daughter|kid|kids|child|children)\b/i;
+/** The relation ids of adults the owner would plan with, after the spouse set. Only a node whose id is one of these is offered:
+ *  an id that is a slug of a name (a child "tara") never is. */
+const ADULT_IDS = [...SPOUSE_IDS, "mother", "father", "mom", "dad", "mother-in-law", "father-in-law", "grandmother", "grandfather", "brother", "sister"];
+const OWNER_IDS = ["me", "self", "owner", "i"];
 
-/** The people the owner would plan with, read from the tree as stored (plumbing on stored fields, no meaning): person nodes,
- *  spouse first, leaving out children, the person talking, the cooks and anyone not usually home. */
-export function shareWith(stored: Stored): ShareWith[] {
+/** The people the owner would plan with, from the tree as stored (structured ids only, no reading of words): person nodes whose
+ *  id is an adult relation, spouse first, leaving out the person talking, the cooks and anyone not usually home. `person` is
+ *  who Flock says is talking; else the last family chat line's speaker. */
+export function shareWith(stored: Stored, person?: string): ShareWith[] {
   const { household, setup } = stored;
   const low = (v: string) => v.trim().toLowerCase();
-  const speaker = [...setup.chat].reverse().find((l) => l.who && l.who !== ASSISTANT)?.who;
-  const out = new Set([speaker, ...household.routine.cooks.map((c) => c.cook)].filter((x): x is string => !!x).map(low));
-  const people = household.tree.filter((n) => n.kind === "person" && n.presence?.usuallyHome !== false
-    && !CHILD_WORD.test(n.id.replace(/[_-]/g, " ")) && !out.has(low(n.name)) && !out.has(low(n.id)));
-  const rank = (n: { id: string }) => { const k = SPOUSE_IDS.indexOf(low(n.id)); return k < 0 ? SPOUSE_IDS.length : 0; };
-  return [...people].sort((a, b) => rank(a) - rank(b)).map((n) => ({ name: n.name, relation: n.id }));
+  const speaker = person?.trim() || [...setup.chat].reverse().find((l) => l.who && l.who !== ASSISTANT)?.who;
+  const talking = speaker ? low(speaker) : "";
+  const cooks = household.routine.cooks.map((c) => low(c.cook));
+  const isTalking = (n: { id: string; name: string }) => !!talking && (low(n.name) === talking || low(n.id) === talking || low(n.name).split(/\s+/)[0] === talking.split(/\s+/)[0]);
+  const people = household.tree.filter((n) => n.kind === "person" && ADULT_IDS.includes(low(n.id)) && !OWNER_IDS.includes(low(n.id))
+    && n.presence?.usuallyHome !== false && !isTalking(n) && !cooks.includes(low(n.name)) && !cooks.includes(low(n.id)));
+  return [...people].sort((a, b) => ADULT_IDS.indexOf(low(a.id)) - ADULT_IDS.indexOf(low(b.id))).map((n) => ({ name: n.name, relation: n.id }));
 }
 
 export function setupStatus(i: StatusInput): SetupStatus {
   const s = statusOf(i);
   const usable = !!i.stored.setup.settledAt;
-  return { ...s, usable, ...(usable ? { shareWith: shareWith(i.stored) } : {}) };
+  return { ...s, usable, ...(usable ? { shareWith: shareWith(i.stored, i.person) } : {}) };
 }
 
 function statusOf(i: StatusInput): SetupStatus {
