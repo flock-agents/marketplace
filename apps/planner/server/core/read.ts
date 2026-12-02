@@ -72,7 +72,10 @@ The household is mostly their own words, organised by group or person:
   eats where or who cooks when, write it here: what you put in "saved" about these must be in routine too.
 - routine.slots: the family's meals of the day, each in their own name and capitals (Breakfast, Lunch, Dinner, Evening snack,
   Sunday brunch, Sehri, a festival dinner), known by that name, with "usual": what they generally eat there, in their words
-  ("rice, sambar, a poriyal and curd; rajma chawal maybe twice a week"), and time when said. The days it happens: weekdays
+  ("rice, sambar, a poriyal and curd; rajma chawal maybe twice a week"), and time: when it is eaten, "HH:MM" (24-hour), their
+  words when said, else your own judgement from the meal and the cook's visits ("Evening snack": "17:00"). Every slot other than
+  Breakfast, Lunch and Dinner has a time: it places the slot in their day. Breakfast, Lunch and Dinner get a time only when the
+  family says when they eat it. The days it happens: weekdays
   ("Mon".."Sun"; [] for every day), or dates (YYYY-MM-DD) for a slot only on those dates (a festival or guest meal), and except
   (dates it does not happen). A family that plans only lunch and dinner has only those slots; "no breakfast on Sundays" is
   Breakfast on Mon to Sat; a Sunday brunch in place of breakfast and lunch is a Sunday brunch slot on Sun, with Breakfast and

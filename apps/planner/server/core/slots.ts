@@ -1,4 +1,4 @@
-// The slot-days of a range: each of the family's slots on each date it happens, in the family's slot order, with the days it is
+// The slot-days of a range: each of the family's slots on each date it happens, in the day's order, with the days it is
 // eaten out, ordered in or skipped. Code only looks up the model's own weekday lists and dates; it reads no words. A family with
 // no slots read yet plans the three main meals every day.
 import { SLOTS } from "../db/constants";
@@ -18,7 +18,26 @@ export const happens = (s: RoutineMeal, date: string): boolean => onDay(date, s.
 export const offOn = (s: RoutineMeal, date: string): SlotOff["how"] | null =>
   (s.off ?? []).find((o) => (o.dates?.length || o.weekdays?.length) && onDay(date, o.weekdays, o.dates))?.how ?? null;
 
-export const slotsOf = (meals: readonly RoutineMeal[]): RoutineMeal[] => (meals.length ? [...meals] : SLOTS.map((name) => ({ name })));
+/** Default times of the main meals (minutes from midnight), right for most families: Breakfast 9:00, Lunch 13:00, Dinner 20:00.
+ *  A time the family gave for a meal wins; these only stand in when none is saved. */
+const MAIN_MEAL_AT: Readonly<Record<string, number>> = { breakfast: 9 * 60, lunch: 13 * 60, dinner: 20 * 60 };
+/** A slot with no readable time goes after every timed one, in its saved order. */
+const UNTIMED = 24 * 60;
+
+/** "HH:MM" (24-hour) as minutes from midnight; null for anything else. */
+function minutesOf(time?: string | null): number | null {
+  const m = time?.trim().match(/^(\d{1,2}):(\d{2})$/);
+  if (!m) return null;
+  const [hours, minutes] = [Number(m[1]), Number(m[2])];
+  return hours < 24 && minutes < 60 ? hours * 60 + minutes : null;
+}
+
+/** A slot's place in the day: its own time, else a main meal's default (the read gives every other slot a time). */
+const placeOf = (s: RoutineMeal): number => minutesOf(s.time) ?? MAIN_MEAL_AT[s.name.trim().toLowerCase()] ?? UNTIMED;
+
+/** The family's slots in the day's order (the saved order breaks ties); the three main meals when none is saved yet. */
+export const slotsOf = (meals: readonly RoutineMeal[]): RoutineMeal[] =>
+  meals.length ? [...meals].sort((a, b) => placeOf(a) - placeOf(b)) : SLOTS.map((name) => ({ name }));
 
 /** Every slot-day from `from` for `days` days, date by date in the family's slot order. */
 export function slotDays(meals: readonly RoutineMeal[], from: string, days: number): SlotDay[] {
