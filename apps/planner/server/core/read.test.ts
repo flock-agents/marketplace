@@ -44,8 +44,9 @@ describe("need rules", () => {
     expect(feedback()).toContain("save neither part");
   });
   it("a line not about food changes nothing", () => {
-    expect(READ_SYSTEM).toContain("Lines that are not about food or meals");
-    expect(READ_SYSTEM).toContain("no changes, no touches and no question");
+    expect(READ_SYSTEM).toContain("class timetables");
+    expect(READ_SYSTEM).toContain("(no changes, no touches, no question)");
+    expect(READ_SYSTEM).toContain("A person's school, daycare, office or age still goes in their about; a school app, its address and class times");
   });
   it("the check never removes the family's words, only duplicates and shopping facts", () => {
     expect(VERIFY_SYSTEM).toContain("never remove what the family said");

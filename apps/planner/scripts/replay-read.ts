@@ -9,7 +9,9 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "fs";
 import { join } from "path";
 import { tmpdir } from "os";
 import { boot } from "../server/testkit";
-import type { ModelRequest } from "../server/model";
+import type { ModelCall, ModelRequest } from "../server/model";
+import { askWith } from "../server/core/ask";
+import { verifyStep } from "../server/core/read";
 import { appModel, DEFAULT_UPSTREAM, type CallRow } from "../evals/lib/model";
 import { conversation, type Line } from "../server/core/fakeModel.fixture";
 import type { Household, PlannedMeal, TreeNode } from "../server/core/types";
@@ -54,7 +56,8 @@ const where = (h: Household, who: RegExp, meal: RegExp, place: string) => h.rout
 const visit = (h: Household, at: RegExp, meals: RegExp) => h.routine.cooks.some((c) => at.test(c.at ?? "") && meals.test(text(c.meals)));
 const anywhere = (h: Household, re: RegExp) => re.test(text(h));
 /** One family line as replayed: the read's answer, the check's corrections (null when it did not run) and the household before. */
-type Step = { line: string; read: Record<string, any>; verify: Changes | null; before: Household };
+type Step = { line: string; chat: { who: string; text: string }[]; read: Record<string, any>; verify: Changes | null; before: Household;
+  /** The check called on this line directly, whether or not the tell ran it (see VERIFY_AT). */ direct?: Changes | null };
 type Check = [string, (h: Household, s: Step[]) => boolean];
 const stepOf = (s: Step[], re: RegExp, last = false) => { const all = s.filter((x) => re.test(x.line)); const x = last ? all.at(-1) : all[0]; if (!x) throw new Error(`no line ${re}`); return x; };
 /** What the read wrote, without its empty lists (the model sends empty skeletons; this check is about what it said). */
@@ -123,9 +126,16 @@ export const CHECKS: Record<string, Check[]> = {
       && (dinnerNeeds(h, /\bsat(urday)?s?\b/i) === 1 || s.some((x) => /saturday dinner/i.test(x.read.question ?? "")))],
     ["the Saturday dinner answer changes no need of another meal", (_h, s) => newNeeds(stepOf(s, /On Saturdays it should be something different/)).every((n) => (n.meals ?? []).some((m) => /dinner/i.test(m)))],
     ['"We will decide it on Saturday": plan_ok, no need', (_h, s) => { const x = stepOf(s, /decide it on Saturday/); return x.read.plan_ok === true && !newNeeds(x).length && !changesAnything(readChanges(x), x.before); }],
-    ['"We will decide it on Saturday": verify removes nothing', (_h, s) => { const v = stepOf(s, /decide it on Saturday/).verify; return !v || (!v.needs?.remove?.length && !v.routine?.words?.remove?.length && !Object.values(v.routine ?? {}).some((l) => (l as { remove?: string[] })?.remove?.length)); }],
+    ['"We will decide it on Saturday": verify, called on it, removes nothing', (_h, s) => { const v = stepOf(s, /decide it on Saturday/).direct; return !!v && !v.needs?.remove?.length && !Object.values(v.routine ?? {}).some((l) => (l as { remove?: string[] })?.remove?.length); }],
   ],
 };
+/** The lines the check is also called on directly, with the household before them and what the read saved from them: the tell
+ *  runs it only when the read changed something, so a check there would pass by not running. */
+const VERIFY_AT: Record<string, RegExp[]> = { museglow: [/decide it on Saturday/] };
+/** Report only (no pass or fail): needs on one node with the same meals and days, the shape of a need saved twice. */
+const sameShape = (h: Household): string[] => h.tree.flatMap((n) => n.needs.filter((x, i, all) => all.findIndex((y) =>
+  JSON.stringify([[...y.meals].map((m) => m.toLowerCase()).sort(), (y.days ?? "").toLowerCase()]) === JSON.stringify([[...x.meals].map((m) => m.toLowerCase()).sort(), (x.days ?? "").toLowerCase()])) !== i)
+  .map((x) => `- ${n.name}: ${x.text} ${JSON.stringify({ meals: x.meals, days: x.days ?? null })}`));
 export const checkTable = (family: string, h: Household, s: Step[] = []): string[] => CHECKS[family].map(([what, ok]) => `| ${what} | ${(() => { try { return ok(h, s) ? "yes" : "NO"; } catch { return "NO"; } })()} |`);
 
 /** Every saved need, one line each: whose, its words and its scope as the read set it. */
@@ -163,14 +173,21 @@ export async function replayRead(family: string, o: { model: (req: ModelRequest)
     const chat = [...lines.slice(from, i).map((l, n) => ({ id: `b${from + n}`, who: "Butler", text: l.text })), { id: `f${i}`, who: lines[i].who, text: lines[i].text }];
     const r = await k.op("tell", { lines: chat, butler: "Butler" });
     const h = k.planner.week.households.load().household;
-    log.push({ line: lines[i].text, read: (() => { try { return JSON.parse(raw); } catch { return {}; } })(), verify: verified, before });
+    log.push({ line: lines[i].text, chat, read: (() => { try { return JSON.parse(raw); } catch { return {}; } })(), verify: verified, before });
     steps.push(`### ${lines[i].text.slice(0, 120)}\n\n${r.not_read_yet ? "NOT READ\n" : ""}Read answer: \`${raw.slice(0, 3000)}\`${verified ? `\n\nVerify: \`${JSON.stringify(verified).slice(0, 2000)}\`` : ""}\n\n${(r.saved ?? []).map((x: string) => `- ${x}`).join("\n")}\n\n\`\`\`json\n${JSON.stringify({ tree: h.tree.map((n) => ({ name: n.name, about: n.about, needs: n.needs.map((x) => x.text), presence: n.presence })), routine: h.routine })}\n\`\`\``);
   }
   const household = k.planner.week.households.load().household;
+  for (const re of VERIFY_AT[family] ?? []) for (const x of log.filter((x) => re.test(x.line))) {
+    const v = await verifyStep(askWith(model as ModelCall), { lines: x.chat, saved: readChanges(x), household: x.before });
+    x.direct = v.ok ? v.json : null;
+    steps.push(`### Check called on: ${x.line.slice(0, 120)}\n\n\`${JSON.stringify(v.ok ? v.json : v).slice(0, 3000)}\``);
+  }
   rmSync(dir, { recursive: true, force: true });
   const table = checkTable(family, household, log);
+  const twice = sameShape(household);
   return { household, report: [`# ${family}: extraction`, "", `${table.filter((l) => l.includes("| yes |")).length} of ${table.length} facts saved`, "", "| fact | saved |", "|---|---|", ...table, "",
-    "## Needs as saved", "", ...needsSaved(household), "", "## Steps", "", ...steps, ""].join("\n") };
+    "## Needs as saved", "", ...needsSaved(household), "",
+    `## Report only: needs on one node with the same meals and days (${twice.length})`, "", ...twice, "", "## Steps", "", ...steps, ""].join("\n") };
 }
 
 if (import.meta.main) {

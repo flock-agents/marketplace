@@ -40,8 +40,8 @@ export const NEED_RULES = `  - Only the meals it is about: "plain phulka or chap
   - One need once: a need already saved with the same meaning is changed by its id, never saved again. A saved need the new
     lines do not change is never sent back.
   - Shopping facts are never needs: how often something is bought, what is running low, which app it is ordered on, and
-    order history ("Milk comes about every day", "Sprite and pomegranate come every few days", "chips now come about once a
-    week"). The grocery app keeps those; they never shape a meal.
+    order history ("Milk comes about every day", "bread and eggs come every few days", "the rice bag lasts about a
+    month"). The grocery app keeps those; they never shape a meal.
 `;
 
 export const READ_SYSTEM = `You keep an Indian family's household for their meal planner. You get the household as saved, the chat before
@@ -53,10 +53,10 @@ How to read:
 - Every fact keeps said: { quote: their exact words, a short span; by: who said it }. Saying again what is saved changes nothing.
 - Read the whole sentence, not single words: "we've always had poha on Sundays" is their way, not one day's.
 - A later line wins over an earlier one. "ok", "thanks", "looks right" add nothing.
-- Lines that are not about food or meals (school reminders, a school app and its address, classes and their times, WhatsApp,
-  sign-ins and their codes, sharing the plan, "what can you do") change nothing: no changes, no touches and no question, and
-  plan_ok stays false. "Skating class on Tuesday and Thursday at 4" is the family calendar's, never the household's. "saved" may
-  note them for the assistant.
+- Reminders, apps and their addresses, sign-ins and their codes, WhatsApp, class timetables ("dance class Monday at 5"), sharing
+  the plan and "what can you do" are not about food: they change nothing (no changes, no touches, no question) and plan_ok
+  stays false. A person's school, daycare, office or age still goes in their about; a school app, its address and class times
+  never do. "saved" may note them for the assistant.
 - A voice note mishears names: a name spelt two ways is the saved person, never a second one. A rename ("Tara is her name, not
   Tera") changes that node's name; never a second node.
 
@@ -129,18 +129,16 @@ ${NEED_RULES}  scope: "plate" for a need judged on one person's plate at one mea
   not the cook. A fast: which days, which meals ("till evening" is breakfast and lunch), what they eat after. A fast with no day
   said is asked about, never set for every day. Use a need's id to change it; needs.remove drops one they take back.
 - Feedback on the plan: what they want at a planned meal goes in touches. A wish about a planned meal
-  ("phulka with paneer butter masala on Friday", "no matar masala roll", "the earlier plan was nice") is a touch only: it is
-  about this week's plan. It is
-  also a need only when the words say it is how they always want it ("Fridays are always rolls", "from now on no rice at
-  dinner", "parathas are a weekend thing", "khichdi is our Friday thing, not Tuesday", "his box should be one simple thing", "no
+  ("phulka with paneer butter masala on Friday", "no rolls this week", "the earlier plan was better") is a touch only: it is
+  about this week's plan. It is also a need only when the words say it is how they always want it ("Fridays are always rolls",
+  "from now on no rice at dinner", "parathas are a weekend thing", "khichdi is our Friday thing, not Tuesday", "his box should be one simple thing", "no
   dal at lunch, just roti and one sabzi"): then a set day changes or adds that need with its days, so every later plan keeps it,
   also when no meal is planned. When it is unclear which, it is a touch only.
   Change, don't add: when the lines are about something a saved need already covers (the same people, meal and days),
   upsert that need's id, with its text rewritten to hold the old and the new parts that still stand:
-  never a second need for the same people, meal and days. An answer to a question about a saved need ("On Saturdays it should
-  be something different", "Replace it") changes that need: the one the question was about, with its meal. When the question
-  was about Friday and Saturday dinner, "Saturdays should be different, Fridays we'll see" changes the Friday and Saturday
-  dinner need, never a Saturday lunch need.
+  never a second need for the same people, meal and days. An answer to a question about a saved need ("yes, every week", "swap
+  it") changes that need, and keeps the meal and days of the need the question was about: asked whether Sunday breakfast
+  should always be light, "only on Sundays, yes" changes the Sunday breakfast need, never a Sunday lunch one.
   A clash is asked: when the new words go against a saved need and you can't tell which one the family wants now, write one
   "question" that names both
   ("Saturday dinner is saved as phulka with matar masala. Should Saturday dinner be something different instead, from now on?")
@@ -168,8 +166,8 @@ planned meal.
 "plan_range": { from, to } when the new lines ask to plan further ("the whole week", "till next Saturday", "next week too"):
 the first and last day they want planned, as ISO dates worked out from the calendar, like every other date. from is the first
 day of the planned meals they see (tomorrow when none is planned). Otherwise null.
-Asking for more days is not approval: set plan_ok only when they also accept the plan. When they do both ("this looks good, can
-you create it for the whole week now?"), plan_ok is true and plan_range holds the days.
+Asking for more days is not approval: set plan_ok only when they also accept the plan. When they do both ("looks fine, plan the
+rest of the week too"), plan_ok is true and plan_range holds the days.
 Setup: "answered" lists the ids of the open setup questions whose facts are now known, from the new lines or already saved in the
 household ("the kids eat what we eat" answers the children's questions; a cook's visits and meals said earlier answer the cook's
 question). "partly" lists an open setup question the facts answer only in part: { id, ask }, where ask is only the missing piece,
