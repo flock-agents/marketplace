@@ -122,6 +122,23 @@ describe("helpers", () => {
     expect(changesAnything({ routine: { ...empty, words: { add: ["order in now and then"], remove: [] } } })).toBe(true);
     expect(changesAnything({ routine: { ...empty, cooks: { upsert: [], remove: ["the-cook"] } } })).toBe(true);
   });
+  describe("about-only upserts (facts not about food)", () => {
+    const h = applyChanges(emptyHousehold(), { tree: { upsert: [{ id: "son", kind: "person", name: "Aarav", parent: "household", about: ["Class 2"] }] } }, TODAY);
+    const up = (n: object): Changes => ({ tree: { upsert: [n as never] } });
+    const classes = ["Skating Tue and Thu 5 to 6 pm", "Chess Sat 10 am"];
+    it("an existing node that only adds about text is no change", () => {
+      expect(changesAnything(up({ id: "son", kind: "person", name: "Aarav", parent: "household", about: classes }), h)).toBe(false);
+      expect(changesAnything(up({ id: "son", about: classes }), h)).toBe(false);
+      expect(changesAnything(up({ id: "son", kind: "person", name: "Aarav", parent: "household", about: classes, said: [{ quote: "Skating class Tue Thu", by: "Ankita" }] }), h)).toBe(false);
+    });
+    it("a new person node is a change", () => expect(changesAnything(up({ id: "daughter", kind: "person", name: "Meera", parent: "household", about: classes }), h)).toBe(true));
+    it("an existing node whose presence.usuallyHome changes is a change", () =>
+      expect(changesAnything(up({ id: "son", about: classes, presence: { usuallyHome: false } }), h)).toBe(true));
+    it("an existing node moved to another group is a change", () =>
+      expect(changesAnything(up({ id: "son", about: classes, parent: "kids" }), h)).toBe(true));
+    it("an about-only upsert alongside a need change is a change", () =>
+      expect(changesAnything({ ...up({ id: "son", about: classes }), needs: { upsert: [{ node: "son", text: "no peanuts", meals: [], hard: true }] } }, h)).toBe(true));
+  });
   describe("said-only upserts", () => {
     const h = applyChanges(emptyHousehold(), { tree: { upsert: [{ id: "aarav", kind: "person", name: "Aarav", parent: "household" }] } }, TODAY);
     const said = [{ quote: "Can we setup the school reminders", by: "Shiva" }] as never;
@@ -129,7 +146,6 @@ describe("helpers", () => {
     it("existing node with only said is no change", () => {
       expect(changesAnything(up({ id: "household", kind: "household", name: "Household", parent: null, said }), h)).toBe(false);
       expect(changesAnything(up({ id: "aarav", kind: "person", name: "Aarav", parent: "household", said }), h)).toBe(false);
-      expect(changesAnything(up({ id: "aarav", kind: "person", name: "Aarav", parent: "household", said, about: ["School"] }), h)).toBe(true);
     });
     it("no said counts", () => expect(changesAnything(up({ id: "aarav", kind: "person", name: "Aarav", parent: "household" }), h)).toBe(true));
     it("new node with said counts", () => expect(changesAnything(up({ id: "mira", kind: "person", name: "Mira", parent: "household", said }), h)).toBe(true));

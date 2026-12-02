@@ -198,13 +198,18 @@ export function applyChanges(h: Household, c: Changes, today: string): Household
   };
 }
 
-/** A node upsert that only repeats a saved node with a quote of their words: nothing but id, kind, name, parent and said, said
- *  not empty, and the saved node (same id) has that name, kind and parent. */
-const saidOnly = (n: Partial<TreeNode>, h: Household): boolean => {
-  if (!Array.isArray(n.said) || !n.said.length) return false;
-  if (!Object.entries(n).every(([k, v]) => ["id", "kind", "name", "parent", "said"].includes(k) || v === undefined)) return false;
+/** A node upsert that changes the saved node (same id) in nothing but its words (said) and its facts not about food (about):
+ *  it brings said or about, and once applied the node's kind, name, parent, presence and needs are as saved. Stored, but no
+ *  plan change. */
+const wordsOrAboutOnly = (n: Partial<TreeNode>, h: Household): boolean => {
+  if (!(Array.isArray(n.said) && n.said.length) && !(Array.isArray(n.about) && n.about.length)) return false;
   const had = h.tree.find((x) => x.id === n.id);
-  return !!had && (n.kind === undefined || n.kind === had.kind) && (n.name === undefined || str(n.name) === had.name) && (n.parent === undefined || (n.parent ?? null) === (had.parent ?? null));
+  if (!had) return false;
+  const now = node(n, had, had.id, "");
+  // A stored node may leave out its parent (the household's) or its spans: compared as the empty values they stand for.
+  const key = (t: TreeNode, parent: string | null | undefined) => JSON.stringify([t.kind, t.name, parent ?? null, t.presence.usuallyHome,
+    t.presence.stays ?? [], t.presence.away ?? [], t.needs]);
+  return key(had, had.parent) === key(now, n.parent !== undefined ? n.parent : had.parent);
 };
 
 /** A routine change with any item in any of its lists (an answer of only empty lists changes nothing). */
@@ -223,8 +228,9 @@ const needUnchanged = (u: Partial<Need> & { node?: string }, h: Household): bool
   return JSON.stringify(was) === JSON.stringify(now);
 };
 
-/** Does this change set change anything at all. `h`: the household before the changes; with it, a node saved with only a quote
- *  of their words, or a need sent back as it is saved, is not a change. Without it every upsert counts. */
+/** Does this change set change anything the plan stands on. `h`: the household before the changes; with it, a saved node sent
+ *  back with only a quote of their words or facts not about food, or a need sent back as it is saved, is not a change (it is
+ *  still stored, and used by the next real re-plan). Without it every upsert counts. */
 export const changesAnything = (c: Changes, h?: Household): boolean =>
-  !!(c.tree?.upsert?.some((n) => !h || !saidOnly(n, h)) || c.tree?.remove?.length || routineChanges(c.routine)
+  !!(c.tree?.upsert?.some((n) => !h || !wordsOrAboutOnly(n, h)) || c.tree?.remove?.length || routineChanges(c.routine)
     || c.needs?.upsert?.some((u) => !h || !needUnchanged(u, h)) || c.needs?.remove?.length || c.weights || c.bars?.length);
