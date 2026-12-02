@@ -3,7 +3,7 @@
   "slug": "bigbasket",
   "icon": "icon.svg",
   "description": "Search products, manage cart, and place grocery orders on BigBasket",
-  "version": "1.4.4",
+  "version": "1.4.5",
   "author": "flock",
   "category": "integration",
   "tags": [
@@ -101,6 +101,10 @@
     "view-cart": {
       "timeoutMs": 60000,
       "reason": "Waits up to 10s for the cart lines or its empty message, then reads the lines and every bill row."
+    },
+    "view-order-history": {
+      "timeoutMs": 180000,
+      "reason": "Scrolls the orders page back to the start date: up to 40 loads (a press on \"Show more\" if shown, a scroll, a 1.5s wait and a read each), 5 per browser request. Killed at 30s, it would stop at the first few weeks of orders."
     }
   },
   "requiresAny": false,

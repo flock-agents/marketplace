@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.4.5
+
+- `view-order-history` reads back to a start date: `{ since?: "YYYY-MM-DD" }` (default 3 months back). The orders page loads older orders as it is scrolled, so it read only the first load (10 orders, at most 25). It now scrolls with real wheel input (and presses a "Show more" / "Load more" / "View more" button with a real click when one shows), reading the cards after each load, until an order older than `since` shows, two loads in a row add none, or a bound is hit (40 loads, 150 orders; `maxResults` is only an upper bound). It returns the orders dated on or after `since`, newest first, with `reachedSince`, `oldestDate` and `stopReason`. Each order's `date` is "YYYY-MM-DD", read from the card's text ("29 Nov 2026, 7:41 pm", "Delivered on 29 Nov", "Nov 29, 2026", "29/11/2026", "Today, 7:41 pm"); `dateText` (also `placedAt`, as before) is the date as written; `itemSummary` falls back to the item pictures' names, with `itemImages`. Cards are found by their shape (repeated blocks with a date and an amount or picture), the old class names as a fallback. Tested on stand-in pages (`tests/grocery/order-history.test.ts`), not yet on the live site.
+- `view-order-history` may run 3 minutes (the manifest's `functions`).
+
 ## 1.4.4
 
 - Every script reads BigBasket's address from one place (`scripts/_bigbasket.ts`). An isolated test Flock can point it at a stand-in shop with `FLOCK_CONNECTOR_BASE_URL` (a bare http(s) address; anything else is ignored); without it, nothing changes: the real site, and the same sign-in page check (`bigbasket.com/signin`, `bigbasket.com/login`).
