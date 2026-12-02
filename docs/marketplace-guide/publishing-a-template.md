@@ -168,7 +168,7 @@ before anything is installed.
    `updatedAt`
 3. Merge it into **`stage`** by PR; production Flocks read **`v2`**, which gets it when `stage` is promoted
    (see "Branches: `stage` and `v2`" in [updates-and-versioning.md](updates-and-versioning.md))
-4. Tag `<slug>-v<version>` at the merge commit and push the tag — the installer downloads
+4. Tag `<slug>-v<version>` at the merge commit and push the tag: the installer downloads
    `tarball/<latestTag>`, so **a missing tag means a broken install**
 
 Never rename a `slug`: identity is `(type, storageKey)`, and renaming orphans every existing
