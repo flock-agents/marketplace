@@ -38,7 +38,7 @@ export type Step =
   | { do: "wait" };
 export type Stage = "asking" | "first_task" | "feedback" | "done";
 export type ShareWith = { name: string; relation: string };
-/** `usable`: the first plan is accepted. `shareWith`: from then on, the adults the owner would plan with (spouse first). */
+/** `usable`: the setup has moved past the first plan's feedback (accepted, or feedback given and moved on). `shareWith`: from then on, the adults the owner would plan with (spouse first). */
 export type SetupStatus = { stage: Stage; known: string[]; gaps: Gap[]; step: Step; next?: string; handOut: string[]; usable: boolean; shareWith?: ShareWith[] };
 
 /** The household facts Flock holds, as far as the questions' conditions read them. */
@@ -160,7 +160,8 @@ export function shareWith(stored: Stored, person?: string): ShareWith[] {
 
 export function setupStatus(i: StatusInput): SetupStatus {
   const s = statusOf(i);
-  const usable = !!i.stored.setup.settledAt;
+  // Past the first plan's feedback: an explicit "looks good", or the family gave feedback and moved on (they may never say it).
+  const usable = !!(i.stored.setup.settledAt || i.stored.setup.feedbackAt);
   return { ...s, usable, ...(usable ? { shareWith: shareWith(i.stored, i.person) } : {}) };
 }
 
