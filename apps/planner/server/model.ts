@@ -7,8 +7,9 @@
  *  and its reads; update: update's and feedback's after setup; shopping: carts, products, ingredients for orders; recipes:
  *  recipe and reel reads; other: anything else. */
 export type ModelTask = "setup" | "plan" | "update" | "shopping" | "recipes" | "other";
-/** What the app asks. `tier`: "fast" for cheap, many-times work (a day's ingredients), "balanced" for the week's menu. */
-export type ModelRequest = { system: string; user: string; schema?: object; tier: "fast" | "balanced" | "best"; task: ModelTask; maxTokens?: number; purpose?: string };
+/** What the app asks. `tier`: "fast" for cheap, many-times work (a day's ingredients), "balanced" for the week's menu,
+ *  "balanced-reasoning" for a step that needs more thought than balanced at less than best's cost (Flock 0.25.0-beta.12). */
+export type ModelRequest = { system: string; user: string; schema?: object; tier: "fast" | "balanced" | "balanced-reasoning" | "best"; task: ModelTask; maxTokens?: number; purpose?: string };
 /** A stop that is the family's to fix (no credits, the day's budget spent, too many calls): never tried again in a run. */
 export const STOP_CODES = ["not_declared", "daily_budget", "out_of_credits", "rate_limited", "bad_request"] as const;
 /** bad_request: Flock refused the request's shape (a bug here, never tried again). Flock's daily cap comes as rate_limited. */
