@@ -1,5 +1,12 @@
 # Changelog
 
+## 5.0.0-beta.3
+
+- Faster replies and smarter plans: I read your messages quicker, and plan and fix the week with a sharper thinker that
+  costs far less.
+- I never run out of room to think halfway through, so a reply always comes.
+- Needs Flock 0.25.0-beta.12 or newer.
+
 ## 5.0.0-beta.2
 
 - Replies come faster: I plan the rest of your week only once you're happy with the first days, and in the same go.
