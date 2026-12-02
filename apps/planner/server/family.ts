@@ -8,6 +8,7 @@ import { house } from "./db/schema";
 import { appOf, SETTINGS, SHOP_APPS, type GroceryApp } from "./db/constants";
 import { WEEKDAYS, type Weekday } from "./dates";
 import type { HouseholdStore } from "./core/householdStore";
+import { slotsOf } from "./core/slots";
 import type { Household } from "./core/types";
 
 export type Db = BunSQLiteDatabase<any>;
@@ -209,5 +210,5 @@ export function mountFamilyRoutes(hono: Hono<any>, db: Db, emit: Emit, opts: { h
 
 /** The household model as the pages read it: names and the meals of the day only. */
 export function familyView(h: Household): FamilyView {
-  return { people: h.tree.filter((n) => n.kind !== "household").map((n) => ({ name: n.name })), slots: h.routine.meals.map((m) => ({ name: m.name })) };
+  return { people: h.tree.filter((n) => n.kind !== "household").map((n) => ({ name: n.name })), slots: slotsOf(h.routine.meals).map((m) => ({ name: m.name })) };
 }

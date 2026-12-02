@@ -3,12 +3,19 @@
 import { describe, expect, it } from "bun:test";
 import { boot } from "../testkit";
 import { allPass, fakeModel } from "./fakeModel.fixture";
-import { slotDays } from "./slots";
+import { slotDays, slotsOf } from "./slots";
 import type { RoutineMeal } from "./types";
 import type { ModelRequest } from "../model";
 
 const MON_TO_SAT = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const keys = (meals: RoutineMeal[], from: string, days: number) => slotDays(meals, from, days).map((t) => `${t.date} ${t.meal}${t.off ? ` (${t.off})` : ""}`);
+
+describe("slot order", () => {
+  it("the main meals keep the day's order however they were saved; another slot goes by its time", () => {
+    const saved = [{ name: "Dinner" }, { name: "Evening snack", time: "17:00" }, { name: "Lunch" }, { name: "breakfast" }, { name: "Late tea" }];
+    expect(slotsOf(saved).map((s) => s.name)).toEqual(["breakfast", "Lunch", "Evening snack", "Dinner", "Late tea"]);
+  });
+});
 
 describe("slot-days", () => {
   it("lunch and dinner only", () => {
@@ -16,7 +23,7 @@ describe("slot-days", () => {
   });
 
   it("a Sunday brunch in place of breakfast and lunch", () => {
-    const meals = [{ name: "Breakfast", weekdays: MON_TO_SAT }, { name: "Sunday brunch", weekdays: ["Sun"] }, { name: "Lunch", weekdays: MON_TO_SAT }, { name: "Dinner" }];
+    const meals = [{ name: "Breakfast", weekdays: MON_TO_SAT }, { name: "Sunday brunch", weekdays: ["Sun"], time: "11:00" }, { name: "Lunch", weekdays: MON_TO_SAT }, { name: "Dinner" }];
     expect(keys(meals, "2026-12-05", 2)).toEqual(["2026-12-05 Breakfast", "2026-12-05 Lunch", "2026-12-05 Dinner", "2026-12-06 Sunday brunch", "2026-12-06 Dinner"]);
   });
 
@@ -33,7 +40,7 @@ describe("slot-days", () => {
 
 describe("a plan over the family's slots", () => {
   it("plans exactly the cooked slot-days, saves the ordered-in one as that, and lists them in the family's order and names", async () => {
-    const routine = { meals: [{ name: "breakfast", weekdays: MON_TO_SAT }, { name: "Sunday Brunch", weekdays: ["Sun"] }, { name: "lunch", weekdays: MON_TO_SAT },
+    const routine = { meals: [{ name: "breakfast", weekdays: MON_TO_SAT }, { name: "Sunday Brunch", weekdays: ["Sun"], time: "11:00" }, { name: "lunch", weekdays: MON_TO_SAT },
       { name: "Dinner", off: [{ weekdays: ["Sat"], how: "order_in" as const }] }], where: [], cooks: [], words: [] };
     const asked = (req: ModelRequest) => ({ meals: [...req.user.matchAll(/^- (\d{4}-\d{2}-\d{2})\|(.+)$/gm)].map((m) => ({ id: `${m[1]}|${m[2]}`, status: "cook", dishes: ["Poha"], plates: [{ who: "household", dishes: ["Poha"] }] })) });
     const model = fakeModel({ plan: [asked], score: [allPass([])], reply: [{ message: "", question: "" }] });
