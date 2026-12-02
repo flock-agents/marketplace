@@ -43,11 +43,13 @@ the app read them. No plan or reminder runs until the app has the family. Do not
 
 ## Reading order history
 
-After a sign-in, and at the start of every reminder, read each connected app's orders placed since the wake's `since[app]` (3 months back only for an app not yet in `since`) and give them to `import_order_history`: the oldest first, about 8 orders and 80 items a call, one app a call, delivered or paid orders only (never a cancelled or failed one).
+Orders are read only in Flock's background step after a sign-in (its message starts "This is a background step") and at the start of every reminder. In the person's chat, after a grocery sign-in, never read or import orders: say one line ("Zepto is connected; I'm reading your past orders in the background") and go on.
+Read each connected app's orders placed since the wake's `since[app]` (3 months back only for an app not yet in `since`) and give them to `import_order_history`: the oldest first, about 8 orders and 80 items a call, one app a call, delivered or paid orders only (never a cancelled or failed one).
+**Read back to the start date, every page:** a list that comes in pages is read page after page until an order is older than the start date or nothing new comes; never just the first page.
 Each order has its `date` and `order_ref`; each item its `item` (the family's word: "atta"), `group`, `product`, `product_id`, `pack`, `count` and `image`: the product's picture link exactly as the order's details give it (Zepto's order detail, Instamart's order items), never one you made or searched for. The same order sent twice is recorded once. Which connectors can read orders:
-- **BigBasket and Blinkit:** `view-order-history`, then `track-order` for each order to get its items.
-- **Zepto and Instamart:** the order tools of their own connection, when it has them; when it has none, skip the app.
-- **Amazon:** cannot. Skip it.
+- **BigBasket and Blinkit:** `view-order-history` with `since`, then `track-order` for each order to get its items.
+- **Zepto and Instamart:** the order tools of their own connection (`list_order_history` by `pageNumber`), when it has them; when it has none, skip the app.
+- **Amazon:** `view-order-history` with `since`, then each order's items. Send everything bought: an item bought once has no cycle, and the app keeps it off the list.
 
 Take the pack from the product name ("Aashirvaad Atta 5 kg") when the app gives none. Send every item's `group` too:
 `daily` (milk, curd), `few_days` (vegetables, eggs, bread), `monthly` (atta, oil, cleaning). The app works out each item's cycle from the purchases by itself: ask the family to confirm nothing, and add nothing as an everyday item.
