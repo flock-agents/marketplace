@@ -2,7 +2,7 @@
 // at a time with the Butler lines before it; no plan, no score), and the saved household is checked against the facts each
 // family said. Report only: the checks below are the eval's own reading of the household, never the app's.
 //
-//   bun scripts/replay-read.ts [--family shiva,owner] [--today 2026-12-01T10:00:00] [--balanced <openrouter id>] [--out <dir>]
+//   bun scripts/replay-read.ts [--family shiva,owner] [--today 2026-12-01T10:00:00] [--balanced <openrouter id>] [--prod-tiers] [--out <dir>]
 //   bun scripts/replay-read.ts --check-db <app.db> --family shiva      (check a saved household, e.g. an eval home's)
 import { Database } from "bun:sqlite";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "fs";
@@ -205,7 +205,7 @@ if (import.meta.main) {
     mkdirSync(out, { recursive: true });
     for (const f of families) {
       const rows: CallRow[] = [];
-      const model = (req: ModelRequest) => appModel({ upstream: { balanced: arg("balanced") ?? DEFAULT_UPSTREAM, fast: arg("balanced") ?? DEFAULT_UPSTREAM }, sink: { push: (r: CallRow) => rows.push(r) },
+      const model = (req: ModelRequest) => appModel({ upstream: { balanced: arg("balanced") ?? DEFAULT_UPSTREAM, fast: arg("balanced") ?? DEFAULT_UPSTREAM }, prodTiers: process.argv.includes("--prod-tiers"), sink: { push: (r: CallRow) => rows.push(r) },
         onFail: (_q, x) => console.error(`[read failed] ${x.code}: ${x.message.slice(0, 400)}`) })(req);
       const { report } = await replayRead(f, { model, now: new Date(arg("today") ?? "2026-12-01T10:00:00") });
       writeFileSync(join(out, `${f}.md`), report);
