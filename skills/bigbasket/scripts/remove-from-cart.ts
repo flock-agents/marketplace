@@ -14,6 +14,7 @@ import {
   PRESS_KIT_JS,
 } from "../../_shared/_grocery_helpers";
 import { CONFIG as config } from "./_bigbasket";
+import { paceMs } from "../../_shared/_pace";
 
 const productId = getParam("productId");
 
@@ -79,7 +80,7 @@ const readCartScript = `(() => {
         cartItemCount: cartCount,
         cartTotal: cartTotal
       }));
-    }, 1500);
+    }, ${paceMs(1500, "balanced")}); // paced (browser pace), never below "balanced": the cart must update first
   });
 })()`;
 

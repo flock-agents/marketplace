@@ -1,6 +1,10 @@
 # Changelog
 
-## 5.0.0-beta.8
+## 5.1.0-beta.1
+
+On top of 5.0.0. Builds 5.0.0-beta.5 to beta.8 below were test builds of these changes.
+
+### 5.0.0-beta.8
 
 - A meal made especially for someone always says who it's for: no more "Paratha rolls for ," with a blank name, and a
   child's box or your own lunch is no longer lost when a plan is fixed up.
@@ -8,7 +12,7 @@
   lunch is planned before you've even told me your name.
 - When I fix a few meals, I keep in mind how your week runs, like the cook's day off.
 
-## 5.0.0-beta.7
+### 5.0.0-beta.7
 
 - Once you've given feedback on the first plan and moved on, I can offer to share it with your partner, even if you never
   said "looks good".
@@ -16,11 +20,11 @@
 - After you sign in to a grocery app, your past orders are read quietly in the background, all the way back, not just the
   latest page. Amazon orders are read too; something bought only once never lands on your list.
 
-## 5.0.0-beta.6
+### 5.0.0-beta.6
 
 - A person's own dish says how much in its name ("Four boiled eggs"), and the plan no longer repeats it as a note after the meal.
 
-## 5.0.0-beta.5
+### 5.0.0-beta.5
 
 - "Looks good" moves things on, also when you ask something else in the same breath ("this looks good, what next?").
   "Let's go with this for now" and "we'll decide on Saturday" accept the plan as it is and save nothing else.
@@ -36,6 +40,10 @@
 - Once you accept your first plan, I can offer to share it with your partner, so you both can plan the weekly meals together.
 - The "Evening reminder" that ran as Zepto connected was Flock's (reading the new orders under the reminder's name), fixed in
   Flock; nothing changed here for it.
+## 5.0.0
+
+- The new Meal Planner, released: everything in 5.0.0-beta.1 to 5.0.0-beta.4, unchanged.
+- Needs Flock 0.25.0 or newer.
 
 ## 5.0.0-beta.4
 
