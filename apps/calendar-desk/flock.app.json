@@ -122,7 +122,7 @@
       },
       {
         "name": "cancel_event",
-        "description": "Drop an event you hold because it is off or has moved to a group's calendar: {eventKey or ref, reason?}. The row is kept with status 'cancelled'. After send_event_to_group returns ok, send reason:'handed_over': the row is kept as 'handed_over', leaves your lists, and is never added back (a later add or update answers HANDED_OVER).",
+        "description": "Drop an event you hold because it is off or has moved to a group's calendar: {eventKey or ref, reason?}. The row is kept with status 'cancelled'. After send_event_to_group returns ok, send reason:'handed_over': the row is kept as 'handed_over', leaves your lists, and is never added back (a later add, update or cancel answers HANDED_OVER). A handed-over event that is called off: send the cancellation with send_event_to_group (status cancelled).",
         "invoke": "ops/cancel_event"
       },
       {

@@ -79,7 +79,7 @@ export const ops: Record<string, OpHandler> = {
     const bad = endDateError(f.date, f.endDate); if (bad) return err("BAD_EVENT", bad);
     const held = findOwnEventByRef(f.refs ?? []);
     if (held && held.status === "handed_over") return handedOver(held.eventKey);
-    const r = upsertFlockEvent({ title: f.title, localDate: f.date, endDate: f.endDate ?? null, startAt: f.time ? at(f.date, f.time) : null, endAt: f.time && f.endTime ? at(f.endDate ?? f.date, f.endTime) : null, location: f.location, refs: f.refs, people: f.people }, Date.now());
+    const r = upsertFlockEvent({ title: f.title, localDate: f.date, endDate: f.endDate, startAt: f.time ? at(f.date, f.time) : null, endAt: f.time && f.endTime ? at(f.endDate ?? f.date, f.endTime) : null, location: f.location, refs: f.refs, people: f.people }, Date.now());
     return { ok: true, ...r };
   },
   async update_event(p) {
@@ -104,6 +104,9 @@ export const ops: Record<string, OpHandler> = {
     if (p.reason !== undefined && p.reason !== null && p.reason !== "handed_over") return err("BAD_REASON", "reason is optional; the only one is \"handed_over\" (the event went to a group with send_event_to_group)");
     const status = p.reason === "handed_over" ? "handed_over" as const : "cancelled" as const;
     const key = typeof p.eventKey === "string" && p.eventKey ? p.eventKey : typeof p.ref === "string" && p.ref ? findOwnEventByRef([p.ref])?.eventKey : undefined;
+    if (key && getEvent("", key)?.status === "handed_over") {
+      return err("HANDED_OVER", `This event (${key}) now belongs to the group it was handed to; send the cancellation with send_event_to_group (status cancelled).`, 409);
+    }
     if (!key || !cancelOwnEvent(key, status)) return err("NOT_FOUND", "No event of yours has this eventKey or ref", 404);
     return { ok: true, eventKey: key, status };
   },

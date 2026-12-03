@@ -105,6 +105,24 @@ describe("the PA's own events", () => {
     expect(flockRows()).toHaveLength(1);
     expect(S.getEvent("", a.eventKey)).toMatchObject({ title: "Mazzo dinner", localDate: "2099-10-10", status: "handed_over" });
   });
+  test("cancel_event on a handed-over row refuses with HANDED_OVER (send the cancellation to the group); the row stays handed_over and hidden", async () => {
+    const a = await call("add_event", { title: "Mazzo dinner", date: "2099-10-10", refs: ["RES-1"] });
+    await call("cancel_event", { eventKey: a.eventKey, reason: "handed_over" });
+    for (const p of [{ eventKey: a.eventKey }, { ref: "RES-1" }, { ref: "RES-1", reason: "handed_over" }]) {
+      const r = await call("cancel_event", p);
+      expect(r).toMatchObject({ code: "HANDED_OVER", status: 409 });
+      expect(r.error).toContain("send_event_to_group (status cancelled)");
+    }
+    expect(S.cancelOwnEvent(a.eventKey)).toBe(false); // the store's own guard
+    expect(S.getEvent("", a.eventKey)!.status).toBe("handed_over");
+    expect((await call("list_upcoming", { days: 36500 })).items).toEqual([]);
+    expect(await call("add_event", { title: "Mazzo dinner", date: "2099-10-10", refs: ["RES-1"] })).toMatchObject({ code: "HANDED_OVER" });
+  });
+  test("add_event on a held ref without endDate keeps the stored end date", async () => {
+    const a = await call("add_event", { title: "Goa trip", date: "2099-10-10", endDate: "2099-10-14", refs: ["PNR-1"] });
+    expect(await call("add_event", { title: "Goa trip (booked)", date: "2099-10-10", refs: ["PNR-1"] })).toMatchObject({ result: "updated", eventKey: a.eventKey });
+    expect(S.getEvent("", a.eventKey)).toMatchObject({ title: "Goa trip (booked)", endDate: "2099-10-14" });
+  });
   test("a handed-over event stays out of list_upcoming, list_private, the widget and the planner", async () => {
     const { ymd } = await import("../events");
     const { widgetRoutes } = await import("../widget");

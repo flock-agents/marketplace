@@ -366,9 +366,10 @@ export function upsertFlockEvent(r: FlockEventInput, at: number, eventKey?: stri
   return { eventKey: key, result: "inserted" };
 }
 /** The row is kept, with status 'cancelled' (or 'handed_over' when it went to a group), so the sorter and the planner can see
- *  it was dropped. False when there is no such own event. */
+ *  it was dropped. False when there is no such own event, or it was handed over (never changed). */
 export function cancelOwnEvent(eventKey: string, status: "cancelled" | "handed_over" = "cancelled"): boolean {
-  return db.query("UPDATE events SET status = ? WHERE source = 'flock' AND event_key = ?").run(status, eventKey).changes > 0;
+  // A handed-over row is the group's: its status never changes here (a cancellation goes to the group instead).
+  return db.query("UPDATE events SET status = ? WHERE source = 'flock' AND event_key = ? AND (status IS NULL OR status != 'handed_over')").run(status, eventKey).changes > 0;
 }
 export function setPrivate(eventKey: string, on: boolean): boolean {
   return db.query("UPDATE events SET private = ? WHERE source = 'flock' AND event_key = ?").run(on ? 1 : 0, eventKey).changes > 0;

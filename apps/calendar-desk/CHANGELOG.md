@@ -5,7 +5,7 @@
 - Calendar Desk keeps the PA's own events: `add_event`, `update_event`, `cancel_event`, `set_private` and `list_private`. They are rows of source `flock` in the same table; a ref already held updates its row instead of adding one, and a cancelled event is kept with status `cancelled` (`update_event` leaves it cancelled; `status: null` brings it back), and `update_event` refuses a ref another event holds.
 - `list_upcoming` items carry `status`, `private` and `refs`.
 - Memory facts no longer become events. Existing `fact:` rows stay listed until their date passes and are never written or withdrawn again.
-- `cancel_event` takes `reason: "handed_over"` once `send_event_to_group` returned ok: the row is kept with status `handed_over`, out of `list_upcoming`, `list_private`, the widget and the planner, and a later `add_event` or `update_event` on it answers `HANDED_OVER` (409) instead of bringing it back.
+- `cancel_event` takes `reason: "handed_over"` once `send_event_to_group` returned ok: the row is kept with status `handed_over`, out of `list_upcoming`, `list_private`, the widget and the planner, and a later `add_event` or `update_event` on it answers `HANDED_OVER` (409) instead of bringing it back. `cancel_event` on it answers `HANDED_OVER` too: the cancellation goes to the group with `send_event_to_group`.
 - `add_event` and `update_event` take `endDate`, the last day of an event that spans days (new `end_date` column).
 - Needs Flock 0.26.0-beta.1, the release that routes events to their owners.
 
