@@ -1,6 +1,10 @@
 # Changelog
 
-## 3.6.0-beta.1
+## 3.6.0
+
+Release of 3.6.0-beta.1 (owner-tested 2026-12-03).
+
+### 3.6.0-beta.1
 
 - **A question for someone who joins the family group** (owner 2026-12-03). Flock says who set up Family Calendar there and
   what it is for, then asks the calendar's one `setupJoiner` question, plain, with no link: shall family updates from their
