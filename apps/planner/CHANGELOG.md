@@ -1,5 +1,13 @@
 # Changelog
 
+## 5.1.0-beta.2
+
+- A day nobody cooks no longer keeps setup open: when Sunday dinner is ordered in on the cook's day off, it is saved as
+  ordered in and shows so on the Week page, and a day with none of your meals on it counts as planned. Setup goes on to your
+  grocery apps instead of offering to finish the week again.
+- Shared into a family group, the Meal Planner's first message to someone new says what it is and asks which grocery apps
+  they order on, offering to connect them, in one plain message with no link.
+
 ## 5.1.0-beta.1
 
 On top of 5.0.0. Builds 5.0.0-beta.5 to beta.8 below were test builds of these changes.
