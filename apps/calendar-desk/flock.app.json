@@ -92,7 +92,7 @@
       },
       {
         "name": "list_upcoming",
-        "description": "Calendar events in the next {days:14} days: Google events, your own (source 'flock') and older memory ones (source 'fact'). Each item has eventKey, date, time, title, source, status ('cancelled' or null), private and refs.",
+        "description": "Calendar events in the next {days:14} days: Google events, your own (source 'flock') and older memory ones (source 'fact'). Each item has eventKey, date, time, title, source, status ('cancelled' or null) and refs.",
         "invoke": "ops/list_upcoming"
       },
       {
@@ -122,21 +122,11 @@
       },
       {
         "name": "cancel_event",
-        "description": "Drop an event you hold because it is off or has moved to a group's calendar: {eventKey or ref, reason?}. The row is kept with status 'cancelled'. After send_event_to_group returns ok, send reason:'handed_over': the row is kept as 'handed_over', leaves your lists, and is never added back (a later add, update or cancel answers HANDED_OVER). A handed-over event that is called off: send the cancellation with send_event_to_group (status cancelled).",
+        "description": "Drop an event you hold because it is off: {eventKey or ref}. The row is kept with status 'cancelled'. Never call this after send_event_to_group: Flock itself calls it with reason 'handed_over' once a hand-over completes (the row is kept as 'handed_over', leaves your lists, and is never added back; a later add, update or cancel answers HANDED_OVER). A handed-over event that is called off: send the cancellation with send_event_to_group (status cancelled).",
         "invoke": "ops/cancel_event"
-      },
-      {
-        "name": "set_private",
-        "description": "Use when the person asks to keep an event off a group's calendar (a surprise): {eventKey, private:true|false}. A private event is never handed to a group.",
-        "invoke": "ops/set_private"
-      },
-      {
-        "name": "list_private",
-        "description": "The upcoming events marked private, for Flock to keep out of group calendars: returns {events:[{title, date, refs}]}. You rarely need it yourself.",
-        "invoke": "ops/list_private"
       }
     ],
-    "instructions": "'What's on my calendar' or 'what's coming up' is list_upcoming — answer from it, never by opening the calendar. A note about what to do before a meeting is set_event_note. refresh_calendar re-reads Google Calendar when the user asks; if an account comes back `running`, tell the user it is still reading and the events land within a minute — never that nothing changed; `skipped: cap` means today's reads are used up. Reminders and to-dos are not handled here; they belong on the user's Flock to-do list.\n\nCalendar updates: Flock sends you events it found in the person's mail and chats in a quiet side thread titled \"Calendar updates\". Look in your own store first: list_upcoming (it includes Google rows); never add an event Google Calendar already shows. Then add_event, update_event or cancel_event: an event that exists is changed, never added twice. If an event now names people of a group the person is in and it is not private, hand it over with send_event_to_group; once it returns ok, cancel_event your copy with reason handed_over. If add_event or update_event answers HANDED_OVER, the event was handed over earlier: forward the update with send_event_to_group. \"Keep it a surprise\" or \"off the family calendar\" means set_private. Post at most one line in the main chat, only for a change that matters now, never for an event already told and unchanged; otherwise reply NOTHING_NEW."
+    "instructions": "'What's on my calendar' or 'what's coming up' is list_upcoming — answer from it, never by opening the calendar. A note about what to do before a meeting is set_event_note. refresh_calendar re-reads Google Calendar when the user asks; if an account comes back `running`, tell the user it is still reading and the events land within a minute — never that nothing changed; `skipped: cap` means today's reads are used up. Reminders and to-dos are not handled here; they belong on the user's Flock to-do list.\n\nCalendar updates: Flock sends you events it found in the person's mail and chats in a quiet side thread titled \"Calendar updates\". Look in your own store first: list_upcoming (it includes Google rows); never add an event Google Calendar already shows. Then add_event, update_event or cancel_event: an event that exists is changed, never added twice. If an event now names people of a group the person is in, hand it over with send_event_to_group; Flock marks your copy handed over itself, so do not cancel_event it. If add_event or update_event answers HANDED_OVER, the event was handed over earlier: forward the update with send_event_to_group. Post at most one line in the main chat, only for a change that matters now, never for an event already told and unchanged; otherwise reply NOTHING_NEW."
   },
   "lifecycle": {
     "initialize": true,

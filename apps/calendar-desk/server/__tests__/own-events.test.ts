@@ -18,7 +18,7 @@ describe("the PA's own events", () => {
     expect(r).toMatchObject({ ok: true, result: "inserted" });
     expect(r.eventKey).toMatch(/^flock:[0-9a-f-]{36}$/);
     const l = await call("list_upcoming", { days: 36500 });
-    expect(l.items).toEqual([expect.objectContaining({ eventKey: r.eventKey, source: "flock", title: "Dentist", time: "09:30", status: null, private: false, refs: ["mail:abc"] })]);
+    expect(l.items).toEqual([expect.objectContaining({ eventKey: r.eventKey, source: "flock", title: "Dentist", time: "09:30", status: null, refs: ["mail:abc"] })]);
   });
   test("update_event by ref changes the row, never adds one", async () => {
     await call("add_event", { title: "Dentist", date: "2099-10-10", time: "09:30", refs: ["mail:abc"] });
@@ -68,17 +68,6 @@ describe("the PA's own events", () => {
     expect(P.eventsToPlan(new Date(2099, 9, 1)).map((e) => e.eventKey)).toEqual([]);
     expect(await call("cancel_event", { eventKey: "flock:missing" })).toMatchObject({ code: "NOT_FOUND" });
   });
-  test("set_private then list_private returns it with refs; cancelled and past ones drop out", async () => {
-    const a = await call("add_event", { title: "Surprise party", date: "2099-10-10", refs: ["chat:7", "mail:7"] });
-    await call("add_event", { title: "Public lunch", date: "2099-10-10", refs: ["mail:8"] });
-    const gone = await call("add_event", { title: "Old secret", date: "2000-01-01", refs: ["mail:9"] });
-    await call("set_private", { eventKey: gone.eventKey, private: true });
-    expect(await call("set_private", { eventKey: a.eventKey, private: true })).toMatchObject({ ok: true, private: true });
-    expect(await call("list_private", {})).toEqual({ events: [{ title: "Surprise party", date: "2099-10-10", refs: ["chat:7", "mail:7"] }] });
-    await call("cancel_event", { eventKey: a.eventKey });
-    expect(await call("list_private", {})).toEqual({ events: [] });
-    expect(await call("set_private", { eventKey: "flock:missing", private: true })).toMatchObject({ code: "NOT_FOUND" });
-  });
   test("bad input is refused", async () => {
     expect(await call("add_event", { title: "x" })).toMatchObject({ code: "BAD_EVENT" });
     expect(await call("add_event", { title: "x", date: "2099-02-31" })).toMatchObject({ code: "BAD_EVENT" });
@@ -123,17 +112,15 @@ describe("the PA's own events", () => {
     expect(await call("add_event", { title: "Goa trip (booked)", date: "2099-10-10", refs: ["PNR-1"] })).toMatchObject({ result: "updated", eventKey: a.eventKey });
     expect(S.getEvent("", a.eventKey)).toMatchObject({ title: "Goa trip (booked)", endDate: "2099-10-14" });
   });
-  test("a handed-over event stays out of list_upcoming, list_private, the widget and the planner", async () => {
+  test("a handed-over event stays out of list_upcoming, the widget and the planner", async () => {
     const { ymd } = await import("../events");
     const { widgetRoutes } = await import("../widget");
     const soon = ymd(new Date(Date.now() + 2 * 86_400_000));
     const a = await call("add_event", { title: "Mazzo dinner", date: soon, refs: ["RES-1"] });
-    await call("set_private", { eventKey: a.eventKey, private: true });
     const widgetIds = async () => ((await (await widgetRoutes.request("/api/widget/horizon")).json()) as any).items.map((i: any) => i.id);
     expect(await widgetIds()).toContain(a.eventKey);
     await call("cancel_event", { eventKey: a.eventKey, reason: "handed_over" });
     expect((await call("list_upcoming", { days: 30 })).items).toEqual([]);
-    expect(await call("list_private", {})).toEqual({ events: [] });
     expect(P.eventsToPlan(new Date())).toEqual([]);
     expect(await widgetIds()).not.toContain(a.eventKey);
   });

@@ -92,9 +92,15 @@ describe("Calendar Desk own events (final review I2, I3, M2)", () => {
     expect(op("update_event")).toContain("REF_HELD");
     expect(op("update_event")).not.toContain("CONFLICT");
   });
-  test("the Calendar updates instructions say to cancel with reason handed_over and forward a HANDED_OVER update", () => {
+  test("the Calendar updates instructions leave the hand-over cancel to Flock, forward a HANDED_OVER update, and say nothing of marking private", () => {
     const text = manifest.agentInterface.instructions as string;
-    expect(text).toContain("reason handed_over");
+    expect(text).not.toContain("reason handed_over");
+    expect(text).toContain("do not cancel_event");
     expect(text).toContain("HANDED_OVER");
+    expect(text).not.toContain("set_private");
+    expect(JSON.stringify(manifest)).not.toMatch(/set_private|list_private/);
+  });
+  test("cancel_event tells the PA never to call it after send_event_to_group (Flock does)", () => {
+    expect(op("cancel_event")).toContain("Never call this after send_event_to_group");
   });
 });

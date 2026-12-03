@@ -1,5 +1,5 @@
 import type { OpHandler, OpError } from "@flock/app-sdk";
-import { listEvents, getEvent, upsertFlockEvent, cancelOwnEvent, setPrivate, listPrivate, findOwnEventByRef, setEventNote, getEventNote, listInit, recordPrepVerdict, PREP_VERDICTS, type PrepVerdict } from "./store";
+import { listEvents, getEvent, upsertFlockEvent, cancelOwnEvent, findOwnEventByRef, setEventNote, getEventNote, listInit, recordPrepVerdict, PREP_VERDICTS, type PrepVerdict } from "./store";
 import { ymd } from "./events";
 import { syncAccount } from "./sync";
 import { completeFirstRead } from "./init-retry";
@@ -68,7 +68,7 @@ export const ops: Record<string, OpHandler> = {
     const days = typeof p.days === "number" && p.days > 0 ? Math.min(p.days, 36500) : 14;
     const from = today(); const to = ymd(new Date(Date.now() + days * 86_400_000));
     const items = [
-      ...listEvents({ fromDate: from, toDate: to }).filter((e) => e.status !== "handed_over").map((e) => ({ kind: "event" as const, date: e.localDate, ...(e.endDate ? { endDate: e.endDate } : {}), time: e.allDay || e.startAt == null ? null : new Date(e.startAt).toTimeString().slice(0, 5), title: e.title, eventKey: e.eventKey, source: e.source, status: e.status, private: e.private, refs: e.refs, hasNote: !!getEventNote(e.accountId, e.eventKey) })),
+      ...listEvents({ fromDate: from, toDate: to }).filter((e) => e.status !== "handed_over").map((e) => ({ kind: "event" as const, date: e.localDate, ...(e.endDate ? { endDate: e.endDate } : {}), time: e.allDay || e.startAt == null ? null : new Date(e.startAt).toTimeString().slice(0, 5), title: e.title, eventKey: e.eventKey, source: e.source, status: e.status, refs: e.refs, hasNote: !!getEventNote(e.accountId, e.eventKey) })),
     ].sort((a, b) => a.date.localeCompare(b.date) || (a.time ?? "").localeCompare(b.time ?? ""));
     return { from, to, items };
   },
@@ -110,12 +110,6 @@ export const ops: Record<string, OpHandler> = {
     if (!key || !cancelOwnEvent(key, status)) return err("NOT_FOUND", "No event of yours has this eventKey or ref", 404);
     return { ok: true, eventKey: key, status };
   },
-  async set_private(p) {
-    if (typeof p.eventKey !== "string" || typeof p.private !== "boolean") return err("BAD_EVENT", "eventKey and private (true or false) are required");
-    if (!setPrivate(p.eventKey, p.private)) return err("NOT_FOUND", "No event of yours has this eventKey", 404);
-    return { ok: true, eventKey: p.eventKey, private: p.private };
-  },
-  async list_private() { return { events: listPrivate(today()) }; },
   async plan_events_done(p, ctx) { return handlePlanReport(p, ctx.platform, new Date()); },
   async meeting_prep_done(p) {
     if (typeof p.eventKey !== "string" || !p.eventKey) return err("BAD_EVENT", "eventKey is required");
