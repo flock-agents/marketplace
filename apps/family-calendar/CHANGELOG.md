@@ -1,5 +1,15 @@
 # Changelog
 
+## 3.6.0-beta.1
+
+- **A question for someone who joins the family group** (owner 2026-12-03). Flock says who set up Family Calendar there and
+  what it is for, then asks the calendar's one `setupJoiner` question, plain, with no link: shall family updates from their
+  email and the kids' school and class WhatsApp groups land here too. Only school, class and family dates and to-dos come to
+  the calendar, never the rest of their mail or chats. A yes has their own Personal Assistant connect Gmail and WhatsApp
+  privately (`{ do: "connect_private", services: ["gmail", "whatsapp"] }`); a no asks nothing more. The owner's setup is
+  unchanged.
+- 3.5.3 (not tagged) gave the family group a `family.joinLine`.
+
 ## 3.5.2
 
 - The setup status says when the calendar is `usable` (its first real event is on it) and gives `share_with`, so Flock can offer to share it "so you both get reminders from the family calendar".
