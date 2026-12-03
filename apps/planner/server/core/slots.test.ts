@@ -3,7 +3,7 @@
 import { describe, expect, it } from "bun:test";
 import { boot } from "../testkit";
 import { allPass, fakeModel } from "./fakeModel.fixture";
-import { slotDays, slotsOf } from "./slots";
+import { inSlotOrder, slotDays, slotsOf } from "./slots";
 import { mondayOf } from "../dates";
 import type { RoutineMeal } from "./types";
 import type { ModelRequest } from "../model";
@@ -20,6 +20,27 @@ describe("slot order", () => {
   it("the main meals keep the day's order however they were saved; another slot goes by its time", () => {
     const saved = [{ name: "Dinner" }, { name: "Evening snack", time: "17:00" }, { name: "Lunch" }, { name: "breakfast" }, { name: "Late tea" }];
     expect(slotsOf(saved).map((s) => s.name)).toEqual(["breakfast", "Lunch", "Evening snack", "Dinner", "Late tea"]);
+  });
+});
+
+describe("a day's meals on the Week page", () => {
+  it("are listed in the family's slot order, not the order they were saved in", async () => {
+    const k = await boot({ model: fakeModel({}), now: () => new Date("2026-12-03T05:00:00") });
+    const s = k.planner.week.households.load();
+    const routine = { meals: [{ name: "Lunch" }, { name: "Dinner", weekdays: MON_TO_SAT, off: [{ weekdays: ["Sun"], how: "order_in" as const }] }, { name: "breakfast" }], where: [], cooks: [], words: [] };
+    k.planner.week.households.save({ ...s, household: { ...s.household, routine } }, "test");
+    const cooked = (meal: string) => ({ date: "2026-12-06", meal, status: "cook" as const, dishes: ["Poha"], plates: [{ who: "household", dishes: ["Poha"] }] });
+    // Sunday's dinner, ordered in, was saved first; then lunch; then breakfast.
+    k.planner.week.plans.save([{ date: "2026-12-06", meal: "Dinner", status: "order_in", dishes: [], plates: [] }], "test");
+    k.planner.week.plans.save([cooked("Lunch")], "test");
+    k.planner.week.plans.save([cooked("Breakfast")], "test");
+    const sunday = (await k.owner("GET", `/api/weeks/${mondayOf("2026-12-06")}`)).body.days.find((d: { date: string }) => d.date === "2026-12-06").meals;
+    expect(sunday.map((m: { slot: string }) => m.slot)).toEqual(["Breakfast", "Lunch", "Dinner"]);
+  });
+
+  it("a meal under no saved slot's name goes after the family's slots, in its saved order", () => {
+    const saved = [{ slot: "Dinner" }, { slot: "Festival dinner" }, { slot: "Late tea" }, { slot: "lunch" }];
+    expect(inSlotOrder([{ name: "Lunch" }, { name: "Dinner" }], saved, (x) => x.slot).map((x) => x.slot)).toEqual(["lunch", "Dinner", "Festival dinner", "Late tea"]);
   });
 });
 

@@ -256,7 +256,8 @@ code checks; the table below says which came from where.
   dishes, internal words in messages, the household and the plan). `scripts/replay-v5.test.ts` runs it on a fake model.
 - `core/plates.test.ts`: one plate per person; a weekday lunch for two adults with missi roti fails both and is revised; a
   child's missi roti beside the adults' phulka passes; no household plate stands in for people; scores kept per meal.
-- `core/slots.test.ts`: lunch and dinner only, a Sunday brunch, a one-date festival dinner, Saturday dinner ordered in, the
+- `core/slots.test.ts`: a day's meals on the Week page in the family's slot order (`meals.ts weekView`, `slots.ts inSlotOrder`), not
+  the order they were saved in; lunch and dinner only, a Sunday brunch, a one-date festival dinner, Saturday dinner ordered in, the
   cook's Mon to Sat dinner ordered in on Sunday; a day nobody cooks (a set day, the planner's own order_in, or no slot that
   day) counts as planned, so the setup week ends and the Week page shows the meal ordered in.
 - `core/render.test.ts`: the family reads dishes and what is made for someone, never plates; a note only on a plate that differs.
