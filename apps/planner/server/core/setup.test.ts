@@ -62,6 +62,15 @@ describe("setup status", () => {
     expect(setupFocus(setupStatus(after({ settledAt: "2026-12-01T12:00:00Z" }))).focus).toContain("Never call planner_plan for the rest of the week.");
   });
 
+  it("a day with none of the family's meals on it (the cook's Mon to Sat lunch and dinner) is not left to plan: the grocery apps come next", () => {
+    const MON_TO_SAT = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+    const st = stored();
+    const routine = { ...st.household.routine, meals: [{ name: "Lunch", weekdays: MON_TO_SAT }, { name: "Dinner", weekdays: MON_TO_SAT }] };
+    const s = setupStatus({ ...input(st), planned: ["2026-12-02", "2026-12-03", "2026-12-04", "2026-12-05", "2026-12-07", "2026-12-08"],
+      stored: { household: { ...st.household, routine }, setup: { ...emptySetup(), firstPlan: { from: "2026-12-02", to: "2026-12-04" }, feedbackAt: "2026-12-01T11:00:00Z", settledAt: "2026-12-01T12:00:00Z" } } });
+    expect(s.step).toEqual({ do: "grocery_apps" });
+  });
+
   describe("usable and share_with", () => {
     const node = (id: string, name: string, extra: Partial<Stored["household"]["tree"][number]> = {}) =>
       ({ id, kind: "person" as const, name, about: [], needs: [], presence: { usuallyHome: true }, said: [], ...extra });

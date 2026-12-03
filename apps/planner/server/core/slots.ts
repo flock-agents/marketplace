@@ -39,8 +39,12 @@ const placeOf = (s: RoutineMeal): number => minutesOf(s.time) ?? MAIN_MEAL_AT[s.
 export const slotsOf = (meals: readonly RoutineMeal[]): RoutineMeal[] =>
   meals.length ? [...meals].sort((a, b) => placeOf(a) - placeOf(b)) : SLOTS.map((name) => ({ name }));
 
+/** Is there a slot-day: the slot happens that date, or the family said it is not cooked that date (an off day). A cook's
+ *  Mon to Sat dinner "ordered in on Sundays" still has its Sunday dinner, ordered in; an `except` date has none. */
+const onDate = (s: RoutineMeal, date: string): boolean => happens(s, date) || (!!offOn(s, date) && !(s.except ?? []).includes(date));
+
 /** Every slot-day from `from` for `days` days, date by date in the family's slot order. */
 export function slotDays(meals: readonly RoutineMeal[], from: string, days: number): SlotDay[] {
   const slots = slotsOf(meals);
-  return datesFrom(from, days).flatMap((date) => slots.filter((s) => happens(s, date)).map((s) => ({ date, meal: s.name, off: offOn(s, date) })));
+  return datesFrom(from, days).flatMap((date) => slots.filter((s) => onDate(s, date)).map((s) => ({ date, meal: s.name, off: offOn(s, date) })));
 }

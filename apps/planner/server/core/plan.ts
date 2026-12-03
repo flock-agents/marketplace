@@ -61,7 +61,8 @@ const MEAL_RULES = `How a meal is planned:
 - A person's own dish carries its amount in the dish name ("Four boiled eggs", "Two plain parathas"). A plate's note is only for an
   instruction that no dish on the plate says ("no rice", "less spicy", "half portion"); it never restates or counts a dish that is
   on that plate.
-- Each meal to plan is listed by its id ("2026-12-02|Breakfast"): return every one of them, each with that exact id.
+- Each meal to plan is listed by its id ("2026-12-02|Breakfast"): return every one of them, each with that exact id,
+  also a meal nobody cooks (ordered in, eaten out, leftovers, skipped), with its status and no dishes.
 - A meal listed with what it is now: change only what the family wants there or what failed, and keep the rest.
 - Findings, when given, are automatic observations from code (repeats across the plan), not rules; they may be wrong or not
   matter. Use them to keep the meals you plan from repeating what is already there.
@@ -235,7 +236,7 @@ export async function planStep(ask: Ask, i: PlanInput, purpose: "plan" | "revise
   const again = planPrompt({ ...i, targets: missing }, purpose);
   const reason = `\n\nYour last answer did not plan these meals${first.stray.length ? ` (it used ids that are not in the list: ${first.stray.join(", ")})` : ""}.`
     + (first.unknown.length ? ` It gave plates for ${first.unknown.join(", ")}, which are not ids in this household: a plate's who is the id listed under eating (${tree.map((n) => n.id).join(", ")}).` : "")
-    + ` Plan each of them now, with its exact id: ${missing.map(targetId).join(", ")}.`;
+    + ` Plan each of them now, with its exact id (a meal nobody cooks too, with its status): ${missing.map(targetId).join(", ")}.`;
   const r2 = await ask<RawPlan>(purpose, { ...again, user: again.user + reason });
   if (!r2.ok) return first.meals.length ? { ok: true, json: { meals: own(first.meals), newToFamily } } : r2;
   const second = matchMeals(Array.isArray(r2.json.meals) ? r2.json.meals : [], missing, tree);
