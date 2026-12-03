@@ -22,7 +22,9 @@ structured; everything about food is the family's own words, on the node it belo
    school, daycare), `presence` (usually home or a visitor; stays and away with dates) and `said`. There is no separate rules
    list: the scorer's checklist is every need across the tree, each with its stable id.
 2. **Routine** (`routine`): the family's **slots** (the meals of their day in their own names and order, each with its weekdays
-   or only some dates, except dates, `off` days eaten out / ordered in / leftovers / skipped, a time and their usual words);
+   or only some dates, except dates, `off` days eaten out / ordered in / leftovers / skipped, a time and their usual words; an
+   `off` day is a slot-day even on a weekday the slot is not on, so the cook's Mon to Sat dinner "ordered in on Sundays" has
+   its Sunday dinner, saved ordered in);
    who eats where (node, slot, weekdays, home / packed / out); the cooks' visits (with `paid`, time, meals, how much time); and
    other words. The model writes weekday lists and ISO dates; code only looks them up.
    Every list in the household changes item by item: the read returns { upsert, remove } per list (an item with a saved id or
@@ -59,7 +61,9 @@ One cycle for setup, feedback, rule changes and weekly plans; there is no other 
    saved); it sets `setup.settledAt`. `plan_range { from, to } | null` is a range they ask to have planned ("the whole week",
    "till next Saturday"): after the message, those days are planned where nothing is planned yet (`planRange`, fill only), and
    it is one message with the turn's other steps (the whole plan from today). The setup week's rest is planned in the turn
-   that sets `plan_ok`, whatever else the lines changed. Lines not about food (school, classes, sign-ins, sharing, order
+   that sets `plan_ok`, whatever else the lines changed. A day of the setup week counts as planned when it has a saved
+   slot-day (cooked, or not cooked at home: a meal nobody cooks is saved with its `skip`, never left out) or when none of the
+   family's slots is on it (`setup.ts restOfWeek`): nothing there is left to plan, so the setup goes on to the grocery apps. Lines not about food (school, classes, sign-ins, sharing, order
    history) return no changes and no touches. **What counts as a change** (`edits.ts changesAnything`, plumbing): a node upsert
    that brings only `said` quotes or `about` facts (not food) and leaves kind, name, parent, presence and needs as saved is
    stored but plans nothing (no verify, plan, score or reply); nor does a need sent back as it is saved.
@@ -252,7 +256,10 @@ code checks; the table below says which came from where.
   dishes, internal words in messages, the household and the plan). `scripts/replay-v5.test.ts` runs it on a fake model.
 - `core/plates.test.ts`: one plate per person; a weekday lunch for two adults with missi roti fails both and is revised; a
   child's missi roti beside the adults' phulka passes; no household plate stands in for people; scores kept per meal.
-- `core/slots.test.ts`: lunch and dinner only, a Sunday brunch, a one-date festival dinner, Saturday dinner ordered in.
+- `core/slots.test.ts`: a day's meals on the Week page in the family's slot order (`meals.ts weekView`, `slots.ts inSlotOrder`), not
+  the order they were saved in; lunch and dinner only, a Sunday brunch, a one-date festival dinner, Saturday dinner ordered in, the
+  cook's Mon to Sat dinner ordered in on Sunday; a day nobody cooks (a set day, the planner's own order_in, or no slot that
+  day) counts as planned, so the setup week ends and the Week page shows the meal ordered in.
 - `core/render.test.ts`: the family reads dishes and what is made for someone, never plates; a note only on a plate that differs.
 - `core/shivaRun8.test.ts`: the Shiva family's v5-8 run: the revise prompt small and focused (and plan and score without the
   quotes or every meal's plates), a set-day dish as a need with its days in every prompt, a person's usual dish beside the
