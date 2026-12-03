@@ -4,7 +4,7 @@
   "family": { "shareReason": "so you both get reminders from the family calendar", "joinLine": "Ask me \"what's on this week\" or to add an event." },
   "icon": "icon.svg",
   "description": "Family events, schedules, and reminders at a glance",
-  "version": "3.5.3",
+  "version": "3.6.0",
   "minFlockVersion": "0.19.0",
   "type": "fullstack",
   "access": "private",
@@ -61,6 +61,26 @@
       "A personal task list (use checklist)"
     ]
   },
+  "setupJoiner": [
+    {
+      "id": "ownUpdates",
+      "when": "ctx.group",
+      "fixed": true,
+      "ask": "Want family updates from your email and from the kids' school and class WhatsApp groups to land here too? Only school, class and family dates and to-dos come to the calendar, never the rest of your mail or chats. Your Personal Assistant connects them with you privately.",
+      "reask": "Shall your Personal Assistant connect your email and the school WhatsApp groups, for family updates only?",
+      "yes": [
+        {
+          "do": "connect_private",
+          "services": [
+            "gmail",
+            "whatsapp"
+          ]
+        }
+      ],
+      "no": [],
+      "help": "yes: they want their email and/or WhatsApp groups to feed the family calendar (only family-related updates are shared, never the whole mailbox or chats); their own Personal Assistant connects them privately. no / later: nothing more."
+    }
+  ],
   "routines": [
     {
       "id": "due-reminders",

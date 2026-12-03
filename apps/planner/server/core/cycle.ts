@@ -95,7 +95,7 @@ export function cycle(d: CycleDeps) {
     const { firstPlan, settledAt, doneAt } = stored.setup;
     if (!firstPlan || !settledAt || doneAt) return null;
     const planned = new Set(d.plans.list(firstPlan.from, addDays(firstPlan.from, SETUP_WEEK_DAYS - 1)).map((m) => m.date));
-    return restOfWeek(firstPlan.from, today, planned);
+    return restOfWeek(firstPlan.from, today, planned, stored.household.routine.meals);
   };
   /** Every planned meal from `from` on, in day and slot order: the whole plan the family is shown after a change. */
   const planAhead = (stored: Stored, from: string): PlannedMeal[] => inOrder(stored, d.plans.list(from, addDays(from, AHEAD_DAYS - 1)));

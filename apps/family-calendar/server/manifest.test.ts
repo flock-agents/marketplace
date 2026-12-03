@@ -90,6 +90,25 @@ describe("the agent's interface", () => {
     for (const r of manifest.routines) expect(r.description).not.toContain("evening before");
   });
 
+  // 3.6.0-beta.1 (owner 2026-12-03): when someone joins the family group, Flock writes "<who> has set up Family Calendar here
+  // for ..." and follows it with this question alone: no intro sentence, no link (a WhatsApp group message). Only family-related
+  // updates come to the calendar, never the whole mailbox or chats; a yes has their own Personal Assistant connect them privately.
+  it("the family-group joiner gets one plain question: their email and school WhatsApp groups, family updates only, connected privately", () => {
+    const joiner: { id: string; when?: string; fixed?: boolean; ask: string; reask?: string; yes?: unknown[]; no?: unknown[]; help?: string }[] = manifest.setupJoiner;
+    expect(joiner.map((q) => [q.id, q.when, q.fixed])).toEqual([["ownUpdates", "ctx.group", true]]);
+    const [q] = joiner;
+    expect(q.ask.startsWith("Want family updates from your email")).toBe(true);
+    expect(q.ask).not.toContain("Family Calendar");
+    for (const w of ["school and class WhatsApp groups", "never the rest of your mail or chats", "Personal Assistant", "privately"]) expect(q.ask).toContain(w);
+    expect(`${q.ask} ${q.reask}`).not.toMatch(/\{\{|https?:|—/);
+    expect((q.reask ?? "").length).toBeGreaterThan(0);
+    expect(q.yes).toEqual([{ do: "connect_private", services: ["gmail", "whatsapp"] }]);
+    expect(q.no).toEqual([]);
+    expect(q.help).toContain("never the whole mailbox or chats");
+    // The owner's own setup is unchanged: the calendar-setup skill and its tools.
+    expect(manifest.agentInterface.setup).toMatchObject({ skill: "calendar-setup" });
+  });
+
   it("plan-prep never posts: its final reply is exactly NOTHING_NEW, never a bookkeeping line (owner 2026-11-29)", () => {
     expect(prompt).toContain("end your turn with exactly `NOTHING_NEW`");
     expect(prompt).not.toContain("Planned 3 events");
