@@ -1,9 +1,9 @@
-// The memory-extraction routine: the person's new mail into their memory, their TODOs and their family's calendar, then
+// The memory-extraction routine: the person's new mail into their memory and their TODOs, then
 // the routine's agent woken for the mail that may want a reply.
 //
 // Ported from Flock's built-in desk: memory-relay.ts (blockToItem, the relay's POST to /api/memory/extract) and the extract
 // half of harvest-runner.ts (one call per block, a failed or deferred block left for the next run, the rows marked only
-// once their facts were committed, the family run's one push). The read half is gather.ts (Task 2.3).
+// once their facts were committed). The read half is gather.ts (Task 2.3).
 //
 // One run, per account of the routine:
 //   1. gather (gather.ts): read new mail under the mailbox lease and keep what the rules keep. A held mailbox ends the run
@@ -11,10 +11,8 @@
 //   2. extract: `platform.memory.extract`, one item per call (EXTRACT_SERVABLE_ITEMS). Facts go to the paired agent's memory (the person's) and TODOs to their Home, as today: Flock writes both. A
 //      chunk that fails (refused, timed out, or answered with a failed item) does not stop the next; its mail stays pending
 //      and is offered again next run. A deferred chunk (Flock's hourly write limit) is left pending without a failure.
-//   3. family: a personal mailbox whose person has a Family Calendar (`family.targets()`, asked once per run: ruling R14)
-//      asks for its family items back (`source.familyCandidates`). They are planned into Family Calendar items and sent in
-//      ONE import per run through Flock's gate (family/push.ts). A failed send, or an item refused or over the op's limits,
-//      puts the to-dos Flock held on Home. With no Family Calendar, extraction answers as today (TODOs are Flock's rows).
+//   3. family: none here. Flock sorts every extracted fact, event and TODO to its owning agent, so this app no longer asks for
+//      family candidates or pushes to Family Calendar (the push, family/push.ts, is retired).
 //   4. hand over (seen.ts markHandedOver) everything that went into memory, so it is never extracted twice. Its
 //      draft-eligible mail becomes a pending draft offer in the app's store.
 //   5. voice: a mailbox with no voice and no crawl in flight starts one (voice/crawl.ts ensureVoiceCrawl), after the read
@@ -36,20 +34,17 @@
 // list of the thread's open TODOs: they are Flock's board rows (source "gmail"), which `tasks.list` cannot see. The seam's
 // optional `board.openTasks` is the proposed read; until Flock serves it, items carry none and nothing is closed here.
 import type { RoutineContext } from "@flock/app-sdk";
-import type { ImportPayload, MemoryExtractAnswer } from "@flock/app-sdk";
+import type { MemoryExtractAnswer } from "@flock/app-sdk";
 import { routineCtx, type OpenTaskWire, type RoutineCtx } from "../platform-ext";
 import { getStore } from "../store";
 import { THREAD_BODY_SEPARATOR } from "../lib/thread-format";
 import { blockAddressing } from "../lib/addressing";
-import { localDayStart, processTimezone, todayIn } from "../lib/local-day";
 import {
   gatherNewMail, gatherWaitingOutBusy, markLookbackExtractFailed, BOOKING_LOOKBACK, EARLIER_MESSAGE_MARK, type GatherResult, type KeptMail,
 } from "./gather";
 import { markHandedOver } from "./seen";
 import { recordHarvestRun } from "../platform-ops";
 import { harvestHourOf, isMemoryRunDue, routineSettings } from "./harvest-schedule";
-import { FamilyPushBatch, NAMING_SCHEMA, cancellationsInMail, emailLabel, slugOf, type FamilyBlock, type HeldTask, type ImportCallResult, type KnownBooking, type Cancellation, knownByRef } from "../family/push";
-import { householdNames, personFirstName } from "../family/context";
 import { blockTaskGate, senderKindOf } from "../lib/task-gates";
 import { voiceBlockOrNull } from "../voice/block";
 import { ensureVoiceCrawl, voiceStateFor, whenVoiceSettles, type VoiceState } from "../voice/crawl";
@@ -218,9 +213,6 @@ export async function runMemoryExtraction(ctx: RoutineCtx, deps: MemoryExtractio
   const manual = ctx.trigger === "manual";
   for (const { accountId, email } of accounts) {
     if (!manual && !isMemoryRunDue(accountId, now, hour)) {
-      // No read owed, but family facts a failed import kept go again on every run (one import call, no mailbox read).
-      try { await retryHeldFamily(ctx, accountId, email); }
-      catch (e: any) { say(accountId, `held family items not retried: ${e?.message ?? String(e)}`); }
       continue;
     }
     try {
@@ -266,7 +258,6 @@ async function runAccount(
   const g = await gather(ctx, accountId);
   if (g.busy) {
     say(accountId, `ended: ${g.note ?? "mailbox busy"}`);
-    await retryHeldFamily(ctx, accountId, email);
     return { outcome: "busy" };
   }
   if (g.note) say(accountId, g.note);
@@ -274,19 +265,8 @@ async function runAccount(
   const extracted: KeptMail[] = [];
   let failed = 0;
   let deferredChunks = 0;
-  /** This run opened a family batch: it sent (or kept) any facts an earlier run kept, so they are not sent again below. */
-  let heldTaken = false;
   if (g.kept.length > 0) {
-    const personal = g.kept.some((k) => k.mailboxKind === "personal");
     const openTasks = await openTasksFor(ctx, g.kept);
-    // RULING R14: family candidates only when this person has a Family Calendar to import into, asked once per run.
-    // Otherwise the extraction answers as today and every TODO stays Flock's own row.
-    const target = personal ? await familyTarget(ctx, accountId) : null;
-    const family = target ? await openFamilyBatch(ctx, target) : null;
-    // Family facts an earlier run's failed import kept ride in this run's one import.
-    const held = family ? readHeldFamily(accountId) : null;
-    if (family) heldTaken = true;
-    if (family && held) family.batch.addHeld(held.blocks);
 
     // 2. EXTRACT, chunk by chunk.
     const reasons = new Set<string>();
@@ -294,7 +274,6 @@ async function runAccount(
       const chunk = g.kept.slice(i, i + EXTRACT_SERVABLE_ITEMS);
       const items = chunk.map((k) => keptToItem(k, { email }, openTasks.get(k.threadId)));
       const source: Record<string, unknown> = { type: "email", connectorSkill: GMAIL, account: accountId };
-      if (family) source.familyCandidates = true;
       let r: Awaited<ReturnType<RoutineCtx["platform"]["memory"]["extract"]>>;
       try {
         r = await ctx.platform.memory.extract<MemoryExtractAnswer>(items, source);
@@ -309,8 +288,6 @@ async function runAccount(
         continue;
       }
       const answer = (r.data ?? {}) as Partial<MemoryExtractAnswer>;
-      // The family items Flock wrote and held come back whatever else happened: they are placed either way.
-      if (family && Array.isArray(answer.family?.blocks)) family.batch.addBlocks(answer.family!.blocks);
       // One call answers for the whole chunk, so a failed item fails the chunk: it is offered again, never marked done.
       if ((answer.failedItems ?? 0) > 0) {
         failed += chunk.length;
@@ -331,20 +308,11 @@ async function runAccount(
       failures.push(`${failed} of ${g.kept.length} mails could not be read into memory (${why})`);
     }
 
-    // A cancellation the mail itself states (read in code, not by the model: its wording does not change between reads).
-    // Only the messages this read brought: an earlier one (EARLIER_MESSAGE_MARK) was scanned when it was new.
-    if (family) for (const k of extracted) family.batch.addMailCancellations(k.threadId, cancellationsInMail(newMessagesOf(k.body), k.date));
-
-    // 3. FAMILY: the run's one import.
-    if (family && !family.batch.isEmpty) await flushFamily(ctx, accountId, email, family, held);
-    else if (held) writeHeldFamily(accountId, null);
-
     // 4. HAND OVER everything that went into memory: it is never extracted again, whatever happens to the wake.
     if (extracted.length > 0) handOver(extracted.map((k) => k.messageId));
     // What may want a reply joins the pending draft offers (kept until a wake reaches the agent).
     addDraftOffers(extracted);
   }
-  if (!heldTaken) await retryHeldFamily(ctx, accountId, email);
 
   // 5. VOICE: learn it if the mailbox has none (the read above has released the mailbox). Never fails the run.
   try {
@@ -624,200 +592,4 @@ async function openTasksFor(ctx: RoutineCtx, mail: readonly KeptMail[]): Promise
     }
   } catch { /* no closure this run; the next run asks again */ }
   return byThread;
-}
-
-// ---- the family push -----------------------------------------------------------------------------------------------------
-
-/** `target` null: no Family Calendar this run (a kept batch only, sent nowhere). */
-interface FamilyRun { batch: FamilyPushBatch; tz: string; target: string | null }
-
-/** The Family Calendar this person's mail may go to (the oldest group's), or null: none, a Flock without the import, or an
- *  unreadable answer. Asked once per run (ruling R14). Never throws. */
-async function familyTarget(ctx: RoutineCtx, accountId: string): Promise<string | null> {
-  const fam = ctx.platform.family;
-  if (!fam?.targets || !fam.importEvents) return null;
-  try {
-    const t = await fam.targets();
-    const ids = t.ok ? t.data?.appIds ?? [] : [];
-    if (ids.length > 1) say(accountId, `family_push_target ${ids[0]} (the oldest group's); not used: ${ids.slice(1).join(", ")}`);
-    return ids[0] ?? null;
-  } catch {
-    return null;
-  }
-}
-
-async function openFamilyBatch(ctx: RoutineCtx, target: string | null): Promise<FamilyRun> {
-  const tz = processTimezone();
-  const [names, first] = await Promise.all([householdNames(ctx), personFirstName(ctx)]);
-  return { tz, target, batch: new FamilyPushBatch({ sourceId: ctx.platform.appId, label: emailLabel(first), today: todayIn(tz), tz, familyNames: names }) };
-}
-
-/** `held`: what an earlier failed import kept (already in the batch); a failed call keeps the facts again under its first
- *  time, and any other outcome clears it. */
-async function flushFamily(ctx: RoutineCtx, accountId: string, email: string | null, run: FamilyRun, held: HeldFamily | null): Promise<void> {
-  const fam = ctx.platform.family;
-  let kept = false;
-  // Flock's gate picks the calendar (the same oldest group's this run was told of); the target only says there is one.
-  const send = async (payload: ImportPayload): Promise<ImportCallResult> => {
-    if (!run.target || !fam?.importEvents) return { ok: false, error: "no Family Calendar to import into" };
-    const r = await fam.importEvents(payload);
-    return r.ok ? { ok: true, answer: r.data?.answer } : { ok: false, error: r.skipped ? "not paired" : (r.message ?? r.reason) };
-  };
-  const out = await run.batch.flush({
-    send,
-    name: ctx.platform.model?.json
-      ? async (prompt) => {
-        const r = await ctx.platform.model!.json({ ...prompt, schema: NAMING_SCHEMA, tier: "fast", maxTokens: 2000, purpose: "family-calendar-names" });
-        if (!r.ok) throw new Error(`${r.code}: ${r.message}`);
-        return r.json !== undefined ? JSON.stringify(r.json) : r.text ?? "";
-      }
-      : undefined,
-    publishTasks: (tasks) => publishHome(ctx, email, tasks, run.tz),
-    log: (outcome, detail) => say(accountId, `${outcome} ${detail}`),
-    hold: (blocks) => { writeHeldFamily(accountId, { since: held?.since ?? Date.now(), blocks }); kept = true; },
-    known: readKnownBookings(accountId, todayIn(run.tz)),
-    remember: (pushed) => rememberBookings(accountId, pushed, todayIn(run.tz)),
-    pendingCancels: readPendingCancels(accountId),
-    keepCancels: (unmatched, matched) => keepPendingCancels(accountId, unmatched, matched),
-  });
-  if (!kept && held) writeHeldFamily(accountId, null);
-  say(accountId, `family push to ${run.target} ok=${out.ok} sent=${out.sent} fellBack=${out.fellBack} home=${out.tasksPublished} held=${out.held}`);
-}
-
-// ---- the bookings this app pushed ------------------------------------------------------------------------------------------
-// What a later cancellation is matched against (family/push.ts planCancellations): app_meta `family-pushed:<account>`, one
-// entry per ref the calendar took, kept until its day has passed, at most KNOWN_BOOKINGS_MAX (the newest dates kept).
-
-const KNOWN_BOOKINGS_MAX = 300;
-const knownBookingsKey = (accountId: string) => `family-pushed:${accountId}`;
-
-export function readKnownBookings(accountId: string, today: string): KnownBooking[] {
-  const row = getStore().query("SELECT value FROM app_meta WHERE key = ?").get(knownBookingsKey(accountId)) as { value: string } | null;
-  if (!row) return [];
-  try {
-    const v = JSON.parse(row.value) as Record<string, KnownBooking>;
-    return Object.values(v ?? {}).filter((k) => k && typeof k.ref === "string" && typeof k.date === "string" && k.date >= today);
-  } catch { return []; }
-}
-
-function rememberBookings(accountId: string, pushed: readonly KnownBooking[], today: string): void {
-  // Merged per ref, never replaced: a later push of the same ref may carry fewer ids (live 35871: the 3 Dec booking was
-  // re-recorded with no ids, and its cancellation then matched nothing).
-  const kept = knownByRef([...readKnownBookings(accountId, today), ...pushed]).sort((a, b) => (a.date < b.date ? 1 : -1)).slice(0, KNOWN_BOOKINGS_MAX);
-  getStore().run(
-    "INSERT INTO app_meta (key, value, updated_at) VALUES (?,?,?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
-    [knownBookingsKey(accountId), JSON.stringify(Object.fromEntries(kept.map((k) => [k.ref, k]))), Date.now()],
-  );
-}
-
-// ---- cancellations waiting for their booking -------------------------------------------------------------------------------
-// A cancellation that matched no booking yet (its booking mail not read yet: the lookback reads newest first, 20 a run) is
-// kept in app_meta `family-cancels-pending:<account>` for PENDING_CANCEL_MS and tried again by every later push.
-
-export const PENDING_CANCEL_MS = 30 * 24 * 60 * 60 * 1000;
-const pendingCancelsKey = (accountId: string) => `family-cancels-pending:${accountId}`;
-type KeptCancel = Cancellation & { keptAt: number };
-
-function readKept(accountId: string): KeptCancel[] {
-  const row = getStore().query("SELECT value FROM app_meta WHERE key = ?").get(pendingCancelsKey(accountId)) as { value: string } | null;
-  if (!row) return [];
-  try {
-    const v = JSON.parse(row.value);
-    return (Array.isArray(v) ? v : []).filter((c: KeptCancel) => c?.fact?.content && typeof c.keptAt === "number" && Date.now() - c.keptAt < PENDING_CANCEL_MS);
-  } catch { return []; }
-}
-
-export function readPendingCancels(accountId: string): Cancellation[] {
-  return readKept(accountId).map(({ keptAt: _k, ...c }) => c);
-}
-
-function keepPendingCancels(accountId: string, unmatched: readonly Cancellation[], matched: readonly Cancellation[]): void {
-  const done = new Set(matched.map((c) => c.fact.content));
-  const kept = new Map(readKept(accountId).filter((c) => !done.has(c.fact.content)).map((c) => [c.fact.content, c]));
-  for (const c of unmatched) if (!kept.has(c.fact.content)) kept.set(c.fact.content, { ...c, keptAt: Date.now() });
-  const db = getStore();
-  if (kept.size === 0) { db.run("DELETE FROM app_meta WHERE key = ?", [pendingCancelsKey(accountId)]); return; }
-  db.run(
-    "INSERT INTO app_meta (key, value, updated_at) VALUES (?,?,?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
-    [pendingCancelsKey(accountId), JSON.stringify([...kept.values()]), Date.now()],
-  );
-}
-
-// ---- family facts kept across runs ----------------------------------------------------------------------------------------
-// An import call that failed (Family Calendar unreachable, an answer without results) keeps the run's family facts in
-// app_meta `family-held:<account>`, like the draft offers; their to-dos went on Home as always. Every later run of the routine
-// sends them again (with that run's own items, or alone when it reads nothing), until the calendar answers. With no Family
-// Calendar they wait. After FAMILY_HELD_MAX_MS they are dropped: by then Calendar Desk has offered them, and the push's own
-// gate drops any whose day has passed.
-
-export const FAMILY_HELD_MAX_MS = 3 * 24 * 60 * 60 * 1000;
-const heldFamilyKey = (accountId: string) => `family-held:${accountId}`;
-interface HeldFamily { since: number; blocks: FamilyBlock[] }
-
-export function readHeldFamily(accountId: string): HeldFamily | null {
-  const row = getStore().query("SELECT value FROM app_meta WHERE key = ?").get(heldFamilyKey(accountId)) as { value: string } | null;
-  if (!row) return null;
-  try {
-    const h = JSON.parse(row.value) as HeldFamily;
-    return typeof h?.since === "number" && Array.isArray(h.blocks) && h.blocks.length > 0 ? h : null;
-  } catch { return null; }
-}
-
-function writeHeldFamily(accountId: string, held: HeldFamily | null): void {
-  const db = getStore();
-  if (!held) { db.run("DELETE FROM app_meta WHERE key = ?", [heldFamilyKey(accountId)]); return; }
-  db.run(
-    "INSERT INTO app_meta (key, value, updated_at) VALUES (?,?,?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
-    [heldFamilyKey(accountId), JSON.stringify(held), Date.now()],
-  );
-}
-
-/** Sends the kept family facts alone, when this run has no import of its own. Never throws. */
-async function retryHeldFamily(ctx: RoutineCtx, accountId: string, email: string | null): Promise<void> {
-  try {
-    const held = readHeldFamily(accountId);
-    if (!held) return;
-    if (Date.now() - held.since >= FAMILY_HELD_MAX_MS) {
-      writeHeldFamily(accountId, null);
-      say(accountId, `family_push_held_dropped ${held.blocks.length} mail(s) kept since ${new Date(held.since).toISOString()}`);
-      return;
-    }
-    const target = await familyTarget(ctx, accountId);
-    if (!target) { say(accountId, `family_push_held ${held.blocks.length} mail(s) wait: no Family Calendar yet`); return; }
-    const run = await openFamilyBatch(ctx, target);
-    run.batch.addHeld(held.blocks);
-    if (run.batch.isEmpty) { writeHeldFamily(accountId, null); return; }
-    await flushFamily(ctx, accountId, email, run, held);
-  } catch (e: any) {
-    say(accountId, `held family items not retried: ${e?.message ?? String(e)}`);
-  }
-}
-
-/** Home, for the family to-dos the push could not take: one of this app's TODOs each, keyed on its thread and title. */
-async function publishHome(ctx: RoutineCtx, email: string | null, held: HeldTask[], tz: string): Promise<number> {
-  let n = 0;
-  for (const h of held) {
-    const t = h.task;
-    const due = dueOf(t.due ?? null, tz);
-    const r = await ctx.platform.tasks.publish({
-      title: t.title,
-      sourceRef: `todo:${h.threadKey}#${slugOf(t.title)}`,
-      deeplink: threadLink(email, h.threadKey),
-      ...(t.detail ? { body: t.detail } : {}),
-      ...(due ? { due: due.at, dueTimed: due.timed } : {}),
-      context: { threadId: h.threadKey, audience: t.audience ?? "family" },
-    });
-    if (r.ok) n++;
-  }
-  return n;
-}
-
-function dueOf(due: string | null, tz: string): { at: number; timed: boolean } | null {
-  if (!due) return null;
-  if (/^\d{4}-\d{2}-\d{2}$/.test(due)) {
-    const at = localDayStart(due, tz);
-    return at === null ? null : { at, timed: false };
-  }
-  const at = Date.parse(due);
-  return Number.isFinite(at) ? { at, timed: true } : null;
 }
