@@ -53,9 +53,9 @@ describe("the read's check", () => {
 describe("the reply's question", () => {
   it("sees the family's earlier answers and their saved needs, and asks only an open choice", () => {
     const p = replyPrompt({ asked: [], understood: [], planQuestion: null, changed: "", plan: "(plan)", unresolved: ["Tuesday breakfast: eggs"], readQuestion: null,
-      earlier: ["Yogesh: breakfast is mostly eggs"], needs: "- breakfast-eggs (Household): breakfast is mostly eggs" });
+      earlier: ["Yogesh: breakfast is mostly eggs"], needs: "- breakfast-eggs (Household): breakfast is mostly eggs", questionsAsked: [] });
     expect(p.user).toContain("What the family already answered (earlier lines):\nYogesh: breakfast is mostly eggs");
     expect(p.user).toContain("Their saved needs:\n- breakfast-eggs (Household): breakfast is mostly eggs");
-    expect(p.system).toContain("Never ask again about something they already answered");
+    expect(p.system).toContain("never about something they already answered");
   });
 });

@@ -137,8 +137,23 @@ function activitiesLoginLines(s: State): string[] {
   return lines;
 }
 
-/** status { person? }: this turn's instruction, { done, focus }. */
-export async function setupStatus(cal: Cal): Promise<{ done: boolean; focus: string }> {
+/** Usable once one event is saved (not a sample, not cancelled). The calendar does not hold who the spouse is, so it lists no one
+ *  to share with: Flock falls back to its own family. */
+function usableOf(cal: Cal): boolean {
+  try {
+    const r = cal.kit.sqlite.query("SELECT COUNT(*) AS n FROM events WHERE status != 'cancelled' AND id NOT IN (SELECT row_id FROM _samples WHERE table_name = 'events')").get() as { n: number };
+    return r.n > 0;
+  } catch { return false; }
+}
+
+export type SetupStatus = { done: boolean; focus: string; usable: boolean; share_with: { name: string; relation: string }[] };
+
+/** status { person? }: this turn's instruction, { done, focus, usable, share_with }. */
+export async function setupStatus(cal: Cal): Promise<SetupStatus> {
+  return { ...(await statusOf(cal)), usable: usableOf(cal), share_with: [] };
+}
+
+async function statusOf(cal: Cal): Promise<{ done: boolean; focus: string }> {
   const s = readState(cal);
   const kids = await kidsOf(cal);
   const head = ["Family Calendar setup. One question per message, in plain words; a voice note works too.",

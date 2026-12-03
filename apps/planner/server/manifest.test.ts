@@ -386,10 +386,22 @@ describe("the agent's interface", () => {
     expect(setup.find((q) => q.id === "connectLater")!.help).toContain("Asked once; a no is final.");
   });
 
+  it("the Butler sends every tell message as written, asks tell about the plan in any chat, and never reads the planner's data", () => {
+    const setupSkill = readFileSync(join(import.meta.dir, "..", "skills", "planner-setup", "instructions.md"), "utf8").replace(/\s+/g, " ");
+    const g = guide.replace(/\s+/g, " ");
+    for (const text of [g, setupSkill]) {
+      expect(text).toContain("Whenever `planner_tell` answers with a `message`, send it in that turn, word for word, even when the turn is about something else.");
+    }
+    expect(g).toContain("(the cart and orders go to `planner_get_cart` and `planner_get_reminder`), in any chat (the Butler DM or the Family group), goes to `planner_tell`, and its `message` is sent as written.");
+    expect(g).toContain("(only the household read below is allowed), and never write a plan in your own words; operations are fine.");
+    expect(g).not.toContain("api/_data");
+    expect(setupSkill).not.toMatch(/who else eats/i);
+  });
+
   it("the instructions and the guide name only operations the app has", () => {
     const known = new Set<string>(OPERATION_NAMES);
     // Written like an operation (a verb, then "_"), and not one: the app's tables, and a tool of Zepto's own connection.
-    const notOurs = new Set<string>([...manifest.tables, "get_payment_methods", "set_menu"]);   // set_menu: a value of set_cook's new_recipes
+    const notOurs = new Set<string>([...manifest.tables, "get_payment_methods", "list_order_history", "set_menu"]);   // set_menu: a value of set_cook's new_recipes
     const verb = /^(set|plan|save|import|place|ask|add|record|cancel|remember|get|list|answer|edit|move|skip|ack|search|write|remove|have)_[a-z_]+$/;
     for (const text of [guide, instructions])
       for (const [word] of text.matchAll(/\b[a-z]+_[a-z_]+\b/g))

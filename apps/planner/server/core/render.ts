@@ -16,7 +16,8 @@ export function dishesFor(m: PlannedMeal, tree: readonly TreeNode[]): { dish: st
   const name = (who: string) => (who === "household" ? "everyone" : nameOf(tree, who));
   return m.dishes.map((dish) => {
     const on = m.plates.filter((p) => p.dishes.includes(dish));
-    return { dish, for: !m.plates.length || on.length * 2 > m.plates.length || on.some((p) => p.who === "household") ? null : on.map((p) => name(p.who)) };
+    // A dish on nobody's plate (its plate's person not at this meal) is named for no one, never "for " with a blank.
+    return { dish, for: !m.plates.length || !on.length || on.length * 2 > m.plates.length || on.some((p) => p.who === "household") ? null : on.map((p) => name(p.who)) };
   });
 }
 
@@ -24,9 +25,14 @@ export function dishesFor(m: PlannedMeal, tree: readonly TreeNode[]): { dish: st
  *  differs from the meal's shared dishes (a dish of their own, or one of the shared dishes left out). A note on a plate like
  *  everyone else's restates a standing need and never shows. */
 export function notesFor(m: PlannedMeal, tree: readonly TreeNode[]): string[] {
+  return notedPlates(m, tree).map((n) => n.text);
+}
+
+function notedPlates(m: PlannedMeal, tree: readonly TreeNode[]): { text: string; ownDish: boolean }[] {
   const shared = new Set(dishesFor(m, tree).filter((d) => !d.for).map((d) => d.dish));
   const differs = (dishes: string[]) => { const own = new Set(dishes); return own.size !== shared.size || [...own].some((d) => !shared.has(d)); };
-  return m.plates.filter((p) => p.note && differs(p.dishes)).map((p) => `${p.note!.trim().replace(/[.!;,]+$/, "")} for ${p.who === "household" ? "everyone" : nameOf(tree, p.who)}`);
+  return m.plates.filter((p) => p.note && differs(p.dishes)).map((p) => ({ ownDish: p.dishes.some((d) => !shared.has(d)),
+    text: `${p.note!.trim().replace(/[.!;,]+$/, "")} for ${p.who === "household" ? "everyone" : nameOf(tree, p.who)}` }));
 }
 
 /** One meal as a line, its dishes in the meal's order, a dish made especially for some as for them: "Dinner: Phulka, Missi roti
@@ -34,7 +40,9 @@ export function notesFor(m: PlannedMeal, tree: readonly TreeNode[]): string[] {
 export function mealText(m: PlannedMeal, tree: readonly TreeNode[]): string {
   if (m.status !== "cook") return `${m.meal}: ${STATUS_WORDS[m.status]}`;
   const dishes = dishesFor(m, tree).map((d) => (d.for ? `${d.dish} for ${andNames(d.for)}` : d.dish));
-  const notes = notesFor(m, tree);
+  // A plate with a dish of its own already reads as that dish "for them" (its amount in the dish's name); its note would only say it
+  // again, so the chat shows notes only of plates that leave out shared dishes. The Week page keeps every note (notesFor).
+  const notes = notedPlates(m, tree).filter((n) => !n.ownDish).map((n) => n.text);
   return `${m.meal}: ${dishes.join(", ")}${notes.length ? `. ${notes.join(". ")}` : ""}`;
 }
 

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import { applyChanges, changesAnything, freshId } from "./edits";
 import { emptyHousehold } from "./householdStore";
+import type { Changes } from "./edits";
 
 const TODAY = "2026-12-01";
 
@@ -53,6 +54,15 @@ describe("applyChanges", () => {
     expect(three.routine.meals.map((m) => m.name)).toEqual(["Breakfast", "Lunch"]);
   });
 
+  it("a cook visit saved with no meals yet is filled later, by its id or by the cook's name, never saved twice", () => {
+    const one = applyChanges(emptyHousehold(), { routine: { cooks: { upsert: [{ cook: "the cook", paid: true, meals: [] }] } } }, TODAY);
+    const id = one.routine.cooks[0]!.id!;
+    const byId = applyChanges(one, { routine: { cooks: { upsert: [{ id, cook: "Sunita", days: "Mon to Sat", at: "07:00", meals: ["Breakfast", "Lunch"] }] } } }, TODAY);
+    expect(byId.routine.cooks).toEqual([{ id, cook: "Sunita", paid: true, days: "Mon to Sat", at: "07:00", meals: ["Breakfast", "Lunch"] }]);
+    const byName = applyChanges(one, { routine: { cooks: { upsert: [{ cook: "The cook", at: "07:00", meals: ["Breakfast"] }, { cook: "the cook", at: "18:00", meals: ["Dinner"] }] } } }, TODAY);
+    expect(byName.routine.cooks.map((c) => [c.id, c.at, c.meals])).toEqual([[id, "07:00", ["Breakfast"]], [expect.any(String), "18:00", ["Dinner"]]]);
+  });
+
   it("the same id on a different person, meal or place is a new item, never an overwrite", () => {
     const one = applyChanges(emptyHousehold(), { routine: { where: { upsert: [{ id: "kritika-lunch", who: "kritika", meal: "Lunch", weekdays: ["Mon", "Tue"], where: "packed" }] } } }, TODAY);
     const two = applyChanges(one, { routine: { where: { upsert: [{ id: "kritika-lunch", who: "kritika", meal: "Lunch", weekdays: ["Sat", "Sun"], where: "home" }] } } }, TODAY);
@@ -98,5 +108,61 @@ describe("helpers", () => {
   it("changesAnything", () => {
     expect(changesAnything({})).toBe(false);
     expect(changesAnything({ needs: { upsert: [{ node: "household", text: "x" }] } })).toBe(true);
+  });
+  describe("a need sent back unchanged", () => {
+    const h = applyChanges(emptyHousehold(), { needs: { upsert: [{ node: "household", text: "Saturday dinner is something different", meals: ["Dinner"], days: "Sat", hard: false, scope: "range" }] } }, TODAY);
+    const id = h.tree[0].needs[0].id;
+    const again = (more: object = {}) => ({ needs: { upsert: [{ node: "household", id, text: "Saturday dinner is something different", meals: ["Dinner"], days: "Sat", hard: false, scope: "range" as const, ...more }] } });
+    it("is no change, also with a new quote", () => {
+      expect(changesAnything(again(), h)).toBe(false);
+      expect(changesAnything(again({ said: { quote: "Replace it", by: "Shiva" } }), h)).toBe(false);
+    });
+    it("is a change when its text, meals, days or hard differ", () => {
+      expect(changesAnything(again({ text: "Saturday dinner is pav bhaji or burger" }), h)).toBe(true);
+      expect(changesAnything(again({ meals: ["Lunch"] }), h)).toBe(true);
+      expect(changesAnything(again({ days: "Fri, Sat" }), h)).toBe(true);
+      expect(changesAnything(again({ hard: true }), h)).toBe(true);
+    });
+    it("a new need is a change", () => expect(changesAnything({ needs: { upsert: [{ node: "household", text: "no mushrooms", meals: [], hard: true }] } }, h)).toBe(true));
+  });
+  it("a routine sent back with only empty lists changes nothing (the read's empty answer)", () => {
+    const empty = { slots: { upsert: [], remove: [] }, where: { upsert: [], remove: [] }, cooks: { upsert: [], remove: [] }, words: { add: [], remove: [] } };
+    expect(changesAnything({ tree: { upsert: [], remove: [] }, routine: empty, needs: { upsert: [], remove: [] }, weights: null, bars: [] })).toBe(false);
+    expect(changesAnything({ routine: { ...empty, words: { add: ["order in now and then"], remove: [] } } })).toBe(true);
+    expect(changesAnything({ routine: { ...empty, cooks: { upsert: [], remove: ["the-cook"] } } })).toBe(true);
+  });
+  describe("about-only upserts (facts not about food)", () => {
+    const h = applyChanges(emptyHousehold(), { tree: { upsert: [{ id: "son", kind: "person", name: "Aarav", parent: "household", about: ["Class 2"] }] } }, TODAY);
+    const up = (n: object): Changes => ({ tree: { upsert: [n as never] } });
+    const classes = ["Skating Tue and Thu 5 to 6 pm", "Chess Sat 10 am"];
+    it("an existing node that only adds about text is no change", () => {
+      expect(changesAnything(up({ id: "son", kind: "person", name: "Aarav", parent: "household", about: classes }), h)).toBe(false);
+      expect(changesAnything(up({ id: "son", about: classes }), h)).toBe(false);
+      expect(changesAnything(up({ id: "son", kind: "person", name: "Aarav", parent: "household", about: classes, said: [{ quote: "Skating class Tue Thu", by: "Ankita" }] }), h)).toBe(false);
+    });
+    it("a new person node is a change", () => expect(changesAnything(up({ id: "daughter", kind: "person", name: "Meera", parent: "household", about: classes }), h)).toBe(true));
+    it("an existing node whose presence.usuallyHome changes is a change", () =>
+      expect(changesAnything(up({ id: "son", about: classes, presence: { usuallyHome: false } }), h)).toBe(true));
+    it("an existing node moved to another group is a change", () =>
+      expect(changesAnything(up({ id: "son", about: classes, parent: "kids" }), h)).toBe(true));
+    it("an about-only upsert alongside a need change is a change", () =>
+      expect(changesAnything({ ...up({ id: "son", about: classes }), needs: { upsert: [{ node: "son", text: "no peanuts", meals: [], hard: true }] } }, h)).toBe(true));
+    it("an existing node upsert with about plus inline needs is a change", () =>
+      expect(changesAnything(up({ id: "son", about: classes, needs: ["no peanuts"] }), h)).toBe(true));
+  });
+  describe("said-only upserts", () => {
+    const h = applyChanges(emptyHousehold(), { tree: { upsert: [{ id: "aarav", kind: "person", name: "Aarav", parent: "household" }] } }, TODAY);
+    const said = [{ quote: "Can we setup the school reminders", by: "Shiva" }] as never;
+    const up = (n: object): Changes => ({ tree: { upsert: [n as never] } });
+    it("existing node with only said is no change", () => {
+      expect(changesAnything(up({ id: "household", kind: "household", name: "Household", parent: null, said }), h)).toBe(false);
+      expect(changesAnything(up({ id: "aarav", kind: "person", name: "Aarav", parent: "household", said }), h)).toBe(false);
+    });
+    it("no said counts", () => expect(changesAnything(up({ id: "aarav", kind: "person", name: "Aarav", parent: "household" }), h)).toBe(true));
+    it("new node with said counts", () => expect(changesAnything(up({ id: "mira", kind: "person", name: "Mira", parent: "household", said }), h)).toBe(true));
+    it("rename with said counts", () => expect(changesAnything(up({ id: "aarav", kind: "person", name: "Aaru", parent: "household", said }), h)).toBe(true));
+    it("without the household every upsert counts", () => expect(changesAnything(up({ id: "aarav", kind: "person", name: "Aarav", parent: "household", said }))).toBe(true));
+    it("said plus a needs change counts", () =>
+      expect(changesAnything({ ...up({ id: "aarav", kind: "person", name: "Aarav", parent: "household", said }), needs: { upsert: [{ node: "aarav", text: "x" }] } }, h)).toBe(true));
   });
 });

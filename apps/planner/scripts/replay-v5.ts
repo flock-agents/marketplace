@@ -5,17 +5,19 @@
 // ~/Developer/flock/flock-web-services/.env and never printed).
 //
 //   bun scripts/replay-v5.ts --balanced <openrouter model id> [--fast <id>] [--conv shiva-exp25,owner-exp25] [--today 2026-12-01T10:00:00] [--out <dir>]
-//     [--best <id>] [--prod-tiers] [--tiers revise=fast,score=fast] [--max-tokens 32768]
+//     [--best <id>] [--reasoning <id>] [--prod-tiers] [--tiers revise=fast,score=fast] [--max-tokens 32768]
 //     [--scorer llm|decide] [--decide typesafe/jev-1.14]
 //
 // --scorer decide scores with a decision model (core/decide.ts) reached straight on OpenRouter's decisions API (test only: in
 // Flock it is the SDK's platform.model.decide), same key.
 // --prod-tiers: each tier reasons as Flock's own routes run it (balanced low, fast off); without it the model thinks as it likes.
+// --reasoning: the balanced-reasoning tier's model (plan and revise run on it); balanced's when not given.
 // --tiers: a purpose's tier for this replay only, over core/tiers.ts (the app's one table stays as it is).
 // --max-tokens: each call's reply budget (thinking counts inside it) for this replay only; Flock caps an app's call at 16384.
 //
 // The report checks what code can see without judging meaning: every saved dish against the catalog's category names (a
-// category reaching a plan is a failure), every message for internal words, and the calls each step made.
+// category reaching a plan is a failure), every message for internal words, and the calls each step made. A conversation with
+// acceptance checks (ACCEPT) gets them too, computed from the trace: each step's plan changes, questions sent and setup status.
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "fs";
 import { join } from "path";
 import { tmpdir } from "os";
@@ -23,7 +25,8 @@ import { boot } from "../server/testkit";
 import type { Decide, DecisionAnswer, ModelCall, ModelRequest } from "../server/model";
 import type { ScorerKind } from "../server/core/tiers";
 import { appModel, openRouterKey, type CallRow } from "../evals/lib/model";
-import { conversation } from "../server/core/fakeModel.fixture";
+import { conversation, type Line } from "../server/core/fakeModel.fixture";
+import type { Household } from "../server/core/types";
 import { mealText, notesFor } from "../server/core/render";
 import { varietyFindings } from "../server/core/findings";
 import { MAX_REVISE_ROUNDS } from "../server/core/loop";
@@ -36,7 +39,33 @@ const FACTS: Record<string, unknown> = {
   owner: { "household.people": [{ name: "Yogesh", relation: "self" }, { name: "Kritika" }, { name: "Evani", group: "child" }], "household.help": [{ role: "cook" }] },
   shiva: { "household.people": [{ name: "Shiva", relation: "self" }, { name: "Ankita" }, { name: "Agastya", age: 6 }, { name: "Appa", group: "elder" }],
     "household.help": [{ role: "cook", name: "Lakshmi" }] },
+  museglow: { "household.people": [{ name: "Shiva", relation: "self" }] },
 };
+
+/** Conversations whose Butler lines since the family's last line go to tell with it, as Flock passes its setup chat; the lines
+ *  that list a plan are left out (they were the live run's plans, not this replay's). */
+const BUTLER_CONTEXT = new Set(["museglow-2dec"]);
+const LISTS_PLAN = /^(Updated the plan:|Thursday to Saturday is planned|Here's the week so far)/;
+
+/** A conversation's acceptance checks: which lines they hang on, by the family's words. */
+type Accept = {
+  /** The first line that accepts the plan: the status is usable right after it. */ approval: RegExp;
+  /** From this line to the end, the plan changes only on the lines that ask for it (`asks`). */ quietFrom: RegExp; asks: RegExp[];
+  /** A meal that keeps a dish once it has it. */ keeps: { date: string; meal: RegExp; dish: RegExp; label: string };
+  /** The line asking for more days: its read's plan_range is reported. */ rangeLine: RegExp;
+};
+const ACCEPT: Record<string, Accept> = {
+  "museglow-2dec": { approval: /This looks good/, quietFrom: /What else do you understand from my orders/, asks: [/^\[via flock-whatsapp\] Replace it$/],
+    keeps: { date: "2026-12-03", meal: /dinner/i, dish: /phulka|roti|chapati/i, label: "Thursday dinner keeps phulka" }, rangeLine: /next Saturday instead of just this Saturday/ },
+};
+
+/** The report's judge for asked-again questions: one model call over the questions sent, each with the family's next line. */
+const REPEAT_JUDGE = `You check the questions a meal planner sent a family, in the order they were sent, each with what the family said next.
+A question is asked again when it asks about something an earlier question already asked, or something the family had already
+answered or settled before it was sent (settled includes "let's go with this for now", "we'll decide on the day"). List only
+the questions asked again, each with the number of the earlier question or a few words on the line that settled it.`;
+const REPEAT_SCHEMA = { type: "object", properties: { repeats: { type: "array", items: { type: "object",
+  properties: { question: { type: "number" }, repeats: { type: "string" } }, required: ["question", "repeats"] } } }, required: ["repeats"] };
 
 /** The report's judge: which saved dish names are a category of food rather than one dish a cook can make from its name.
  *  One model call over the plan's distinct names; report only, never part of the planner. */
@@ -74,7 +103,50 @@ export function openRouterDecide(model: string, rows: CallRow[]): Decide {
   };
 }
 
-type Step = { n: number; op: string; said: string; ms: number; calls: string[]; log: string[]; answer: Record<string, unknown> };
+type Step = { n: number; op: string; said: string; ms: number; calls: string[]; log: string[]; answer: Record<string, unknown>;
+  /** The conversation line it ran for. */ at: number; /** The meals it changed (date meal). */ changed: string[];
+  /** The questions it stored as sent. */ questions: string[]; usable: boolean; /** The kept dish's meal after it, its dishes. */ kept: string[];
+  /** The read's answer, when the step read. */ read: Record<string, unknown> | null };
+
+/** The acceptance checks over a finished run: each line "PASS|FAIL|INFO name: detail". */
+async function acceptance(a: Accept, steps: Step[], lines: Line[], h: Household, judge: ModelCall): Promise<string[]> {
+  const ok = (pass: boolean, name: string, detail: string) => `${pass ? "PASS" : "FAIL"} ${name}: ${detail}`;
+  const out: string[] = [];
+  // 1. No repeated question.
+  const asked = steps.flatMap((s) => s.questions.map((q) => ({ q, s })));
+  const norm = (t: string) => t.toLowerCase().replace(/[^a-z0-9 ]/g, "").replace(/\s+/g, " ").trim();
+  const same = asked.filter((x, i) => asked.findIndex((y) => norm(y.q) === norm(x.q)) !== i).map((x) => `step ${x.s.n} repeats its words`);
+  let judged: string[] = [];
+  if (asked.length > 1) {
+    const next = (s: Step) => steps.find((x) => x.n > s.n && x.op === "tell")?.said ?? "(nothing yet)";
+    const r = await judge({ system: REPEAT_JUDGE, user: asked.map((x, i) => `${i + 1}. ${x.q}\n   The family next said: ${next(x.s)}`).join("\n"), schema: REPEAT_SCHEMA, tier: "balanced", task: "plan", purpose: "judge" });
+    judged = r.ok ? ((r.json as { repeats?: { question: number; repeats: string }[] }).repeats ?? []).map((x) => `question ${x.question} (step ${asked[x.question - 1]?.s.n}) repeats ${x.repeats}`)
+      : [`(the judge did not answer: ${r.code})`];
+  }
+  out.push(ok(!same.length && !judged.length, "1. no repeated question", `${asked.length} sent; ${[...same, ...judged].join("; ") || "none repeated"}`));
+  // 2. The kept dish stays once it is there.
+  const first = steps.findIndex((s) => s.kept.some((d) => a.keeps.dish.test(d)));
+  const lost = first < 0 ? [] : steps.slice(first).filter((s) => !s.kept.some((d) => a.keeps.dish.test(d)));
+  out.push(ok(first >= 0 && !lost.length, `2. ${a.keeps.label}`, first < 0 ? "never planned with it" : lost.length ? `lost at ${lost.map((s) => `step ${s.n} (${s.kept.join(", ")})`).join("; ")}` : `from step ${steps[first].n} to the end (${steps.at(-1)!.kept.join(", ")})`));
+  // 3. No plan change from the quiet line on except where the family asked.
+  const from = lines.findIndex((l) => l.who !== "Butler" && a.quietFrom.test(l.text));
+  const unasked = steps.filter((s) => s.at >= from && s.changed.length && !a.asks.some((re) => re.test(lines[s.at].text)));
+  out.push(ok(from >= 0 && !unasked.length, "3. no plan change from the 13:53 line except asked", unasked.map((s) => `step ${s.n} "${s.said.slice(0, 60)}" changed ${s.changed.join(", ")}`).join("; ") || "none"));
+  // 4. Every plan change comes with a message.
+  const silent = steps.filter((s) => s.changed.length && !String(s.answer.message ?? "").trim());
+  out.push(ok(!silent.length, "4. every plan change has a message", silent.map((s) => `step ${s.n} changed ${s.changed.length} meals, no message`).join("; ") || `${steps.filter((s) => s.changed.length).length} changing steps, all with a message`));
+  // 5. Usable right after the first approval.
+  const ap = steps.find((s) => s.op === "tell" && a.approval.test(s.said));
+  out.push(ok(!!ap?.usable, "5. usable right after the first approval", ap ? `step ${ap.n}: usable ${ap.usable}, plan_ok ${ap.read?.plan_ok}` : "approval line not reached"));
+  // 6. Report only: two needs of one node on the same meals and days.
+  const dups = h.tree.flatMap((n) => { const key = (x: { meals: string[]; days?: string | null }) => `${[...x.meals].map((m) => m.toLowerCase()).sort().join("+")}|${(x.days ?? "").toLowerCase()}`;
+    const ns = n.needs ?? []; return ns.filter((x, i) => ns.findIndex((y) => key(y) === key(x)) !== i).map((x) => `${n.id}: "${x.text}" beside "${ns.find((y) => key(y) === key(x))!.text}"`); });
+  out.push(`INFO 6. duplicate needs: ${dups.join("; ") || "none"}`);
+  // 7. Report only: the asked range.
+  const rs = steps.find((s) => s.op === "tell" && a.rangeLine.test(s.said));
+  out.push(`INFO 7. plan_range on the range line: ${rs ? JSON.stringify(rs.read?.plan_range ?? null) : "line not reached"}`);
+  return out;
+}
 
 /** The run in numbers: time per step and per purpose, calls, loop rounds and revise outcomes, the biggest reply, what still fails. */
 function summary(rows: CallRow[], steps: Step[], logs: string[]): string[] {
@@ -105,27 +177,44 @@ export async function replay(name: string, o: { model: ModelCall; rows: CallRow[
   const dir = mkdtempSync(join(tmpdir(), "v5-replay-"));
   const facts = FACTS[name.split("-")[0]] ?? {};
   const logs: string[] = [];
-  const k = await boot({ dataDir: dir, model, now: () => o.now, household: async () => facts, log: (l) => logs.push(l), ...(o.scorer ? { scorer: o.scorer } : {}), ...(o.decide ? { decide: o.decide } : {}) });
+  let lastRead: Record<string, unknown> | null = null;
+  const traced: ModelCall = async (req) => { const r = await model(req); if (req.purpose === "read" && r.ok) lastRead = r.json as Record<string, unknown>; return r; };
+  const k = await boot({ dataDir: dir, model: traced, now: () => o.now, household: async () => facts, log: (l) => logs.push(l), ...(o.scorer ? { scorer: o.scorer } : {}), ...(o.decide ? { decide: o.decide } : {}) });
   const lines = conversation(name);
   const steps: Step[] = [];
+  const accept = ACCEPT[name];
+  const planNow = () => new Map(k.planner.week.plans.list("2000-01-01", "2100-01-01").map((m) => [`${m.date} ${m.meal}`, JSON.stringify([m.status, m.dishes, m.plates])]));
+  const questionsNow = () => k.planner.week.households.load().setup.questions.map((q) => `${q.at}|${q.text}`);
+  let at = 0;
   const run = async (op: string, said: string, input: object) => {
-    const before = rows.length, logged = logs.length, t0 = Date.now();
+    const before = rows.length, logged = logs.length, t0 = Date.now(), was = planNow(), asked = new Set(questionsNow());
+    lastRead = null;
     const answer = await k.op(op, input);
-    steps.push({ n: steps.length + 1, op, said, ms: Date.now() - t0, calls: rows.slice(before).map((r) => `${r.purpose} (${(r.ms / 1000).toFixed(0)} s, think ${r.think}, out ${r.out}${r.ok ? "" : ", failed"})`),
-      log: logs.slice(logged).filter((l) => /^(loop|plan): /.test(l)), answer });
+    const ms = Date.now() - t0, now = planNow();
+    const changed = [...new Set([...was.keys(), ...now.keys()])].filter((x) => was.get(x) !== now.get(x)).sort();
+    const kept = accept ? k.planner.week.plans.list(accept.keeps.date, accept.keeps.date).filter((m) => accept.keeps.meal.test(m.meal)).flatMap((m) => m.dishes) : [];
+    const status = await k.op("status", {});
+    steps.push({ n: steps.length + 1, op, said, ms, calls: rows.slice(before).map((r) => `${r.purpose} (${(r.ms / 1000).toFixed(0)} s, think ${r.think}, out ${r.out}${r.ok ? "" : ", failed"})`),
+      log: logs.slice(logged).filter((l) => /^(loop|plan): /.test(l)), answer, at, changed,
+      questions: questionsNow().filter((q) => !asked.has(q)).map((q) => q.slice(q.indexOf("|") + 1)), usable: status.usable === true, kept, read: lastRead });
     return answer;
   };
   let planned = false;
   for (let i = 0; i < lines.length; i++) {
     const l = lines[i];
     if (l.who === "Butler") continue;
-    const prev = lines[i - 1]?.who === "Butler" ? [{ id: `b${i - 1}`, who: "Butler", text: lines[i - 1].text }] : [];
+    at = i;
+    let since = i;
+    while (since > 0 && lines[since - 1].who === "Butler") since--;
+    const butlerLines = (from: number) => lines.slice(from, i).map((b, n) => ({ id: `b${from + n}`, who: "Butler", text: b.text })).filter((b) => !LISTS_PLAN.test(b.text));
+    const context = BUTLER_CONTEXT.has(name);
+    const prev = context ? butlerLines(since) : lines[i - 1]?.who === "Butler" ? [{ id: `b${i - 1}`, who: "Butler", text: lines[i - 1].text }] : [];
     if (!planned) {
       await run("tell", l.text, { lines: [...prev, { id: `f${i}`, who: l.who, text: l.text }], butler: "Butler" });
       const s = await k.op("status", {});
       if (s.act_now) { await run("plan", "(the status says the first plan is ready)", {}); planned = true; }
     } else {
-      await run("tell", l.text, { lines: [{ id: `f${i}`, who: l.who, text: l.text }] });
+      await run("tell", l.text, { lines: [...(context ? prev : []), { id: `f${i}`, who: l.who, text: l.text }], butler: "Butler" });
       // The setup's rest of the week, when the status says to plan it now (as the Butler would).
       const s = await k.op("status", {});
       const rest = s.act_now ? /from: "(\d{4}-\d{2}-\d{2})", days: (\d+)/.exec(String(s.focus)) : null;
@@ -140,6 +229,7 @@ export async function replay(name: string, o: { model: ModelCall; rows: CallRow[
   await o.inspect?.(k);
   const notes = meals.flatMap((m) => notesFor(m, h.tree).map((n) => `${m.date} ${m.meal}: ${n}`));
   const repeats = varietyFindings(meals).filter((f) => f.startsWith("Dish "));
+  const checks = accept ? await acceptance(accept, steps, lines, h, model) : [];
   rmSync(dir, { recursive: true, force: true });
   return [
     `# ${name} on ${o.label}`, "",
@@ -148,9 +238,13 @@ export async function replay(name: string, o: { model: ModelCall; rows: CallRow[
     `Internal words in messages: ${leaks.length ? leaks.join("; ") : "none"}`,
     `Notes shown: ${notes.length ? notes.join("; ") : "none"}`,
     `Dish repeats in the saved plan (findings): ${repeats.length ? repeats.join(" ") : "none"}`, "",
+    ...(checks.length ? ["## Acceptance checks", "", ...checks.map((c) => `- ${c}`), ""] : []),
     ...summary(rows, steps, logs), "",
     "## Steps", "",
     ...steps.flatMap((s) => [`### ${s.n}. ${s.op} (${(s.ms / 1000).toFixed(1)} s; ${s.calls.join(", ") || "no call"})`, "", `> ${s.said.replace(/\n/g, "\n> ")}`, "",
+      ...(s.read ? [`Read: plan_ok ${s.read.plan_ok}, plan_range ${JSON.stringify(s.read.plan_range ?? null)}, touches ${Array.isArray(s.read.touches) ? s.read.touches.length : 0}`, ""] : []),
+      ...(s.changed.length ? [`Plan changed: ${s.changed.join(", ")}`, ""] : []),
+      ...(s.questions.length ? [`Questions sent: ${s.questions.join(" | ")}`, ""] : []),
       ...(s.log.length ? ["Loop:", ...s.log.map((l) => `- ${l}`), ""] : []),
       ...(Array.isArray(s.answer.saved) && s.answer.saved.length ? ["Saved (for the Butler):", ...(s.answer.saved as string[]).map((x) => `- ${x}`), ""] : []),
       ...(Array.isArray(s.answer.confirm) && s.answer.confirm.length ? [`Question: ${(s.answer.confirm as string[]).join(" ")}`, ""] : []),
@@ -164,7 +258,7 @@ export async function replay(name: string, o: { model: ModelCall; rows: CallRow[
 if (import.meta.main) {
   const balanced = arg("balanced");
   if (!balanced) throw new Error("--balanced <openrouter model id> is required");
-  const upstream = { balanced, fast: arg("fast") ?? balanced, ...(arg("best") ? { best: arg("best") } : {}) };
+  const upstream = { balanced, fast: arg("fast") ?? balanced, ...(arg("best") ? { best: arg("best") } : {}), ...(arg("reasoning") ? { "balanced-reasoning": arg("reasoning") } : {}) };
   const out = arg("out") ?? join(tmpdir(), `v5-replay-${Date.now()}`);
   mkdirSync(out, { recursive: true });
   for (const name of (arg("conv") ?? "shiva-exp25,owner-exp25,shiva-exp23,owner-exp23").split(",").filter(Boolean)) {
@@ -179,6 +273,6 @@ if (import.meta.main) {
     const report = await replay(name, { model, rows, now: new Date(arg("today") ?? "2026-12-01T10:00:00"), label: `${balanced}, scorer ${scorer}`, scorer, ...(decide ? { decide } : {}) });
     const file = join(out, `${name}.md`);
     writeFileSync(file, report);
-    console.log(`${name}: ${report.split("\n").slice(2, 5).join(" | ")}\n  ${file}`);
+    console.log(`${name}: ${report.split("\n").slice(2, 5).join(" | ")}\n${report.split("\n").filter((l) => /^- (PASS|FAIL|INFO) /.test(l)).join("\n")}\n  ${file}`);
   }
 }

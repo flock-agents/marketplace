@@ -5,7 +5,7 @@
 import { addDays, todayStr } from "../dates";
 import { andList } from "../messages";
 import { AFTER_PLAN, IN_SPECIAL, QUESTIONS, ROUNDS, SPECIAL_ID, type Question } from "../setupQuestions";
-import type { Stored } from "./householdStore";
+import { ASSISTANT, type Stored } from "./householdStore";
 import type { OpenSetupQuestion } from "./read";
 
 export const FIRST_PLAN_DAYS = 3;
@@ -37,11 +37,13 @@ export type Step =
   | { do: "done" }
   | { do: "wait" };
 export type Stage = "asking" | "first_task" | "feedback" | "done";
-export type SetupStatus = { stage: Stage; known: string[]; gaps: Gap[]; step: Step; next?: string; handOut: string[] };
+export type ShareWith = { name: string; relation: string };
+/** `usable`: the setup has moved past the first plan's feedback (accepted, or feedback given and moved on). `shareWith`: from then on, the adults the owner would plan with (spouse first). */
+export type SetupStatus = { stage: Stage; known: string[]; gaps: Gap[]; step: Step; next?: string; handOut: string[]; usable: boolean; shareWith?: ShareWith[] };
 
 /** The household facts Flock holds, as far as the questions' conditions read them. */
 export type HouseholdFacts = { people: { name: string; child: boolean }[]; cookName: string | null; hasCook: boolean };
-export type StatusInput = { stored: Stored; facts: HouseholdFacts; planned: string[]; apps: { named: string[]; connected: string[] }; now: Date };
+export type StatusInput = { person?: string; stored: Stored; facts: HouseholdFacts; planned: string[]; apps: { named: string[]; connected: string[] }; now: Date };
 
 export const HOW_IT_WORKS_NEXT = "Setup is done: tell them once, in one short message, how it goes from here: a plan for the week every Sunday, a check at 3 pm and 7 pm with the cart, nothing ordered without their yes, and a reel they send can be saved as a recipe";
 
@@ -112,7 +114,8 @@ function knownOf(s: Stored): string[] {
   return [
     ...h.tree.filter((n) => n.kind !== "household" || n.needs.length).map((n) => `${n.name}${n.needs.length ? `: ${n.needs.map((x) => x.text).join("; ")}` : ""}`),
     ...h.routine.meals.filter((m) => m.usual).map((m) => `${m.name}: ${m.usual}`),
-    ...h.routine.cooks.map((c) => `${c.cook} cooks ${c.meals.join(", ")} (${c.days}${c.at ? `, ${c.at}` : ""})`),
+    // A visit saved before its meals are said ("we have a cook") reads as the cook alone.
+    ...h.routine.cooks.map((c) => [c.cook, c.meals.length ? `cooks ${c.meals.join(", ")}` : "comes to cook", [c.days, c.at].filter(Boolean).join(", ")].filter(Boolean).map((v, n) => (n === 2 ? `(${v})` : v)).join(" ")),
   ];
 }
 
@@ -135,7 +138,35 @@ export function openSetupQuestions(s: Stored): OpenSetupQuestion[] {
   return QUESTIONS.filter((q) => !closed.has(q.id) && !AFTER_PLAN.has(q.id)).map((q) => ({ id: q.id, ask: q.ask }));
 }
 
+const SPOUSE_IDS = ["wife", "husband", "spouse", "partner"];
+/** The relation ids of adults the owner would plan with, after the spouse set. Only a node whose id is one of these is offered:
+ *  an id that is a slug of a name (a child "tara") never is. */
+const ADULT_IDS = [...SPOUSE_IDS, "mother", "father", "mom", "dad", "mother-in-law", "father-in-law", "grandmother", "grandfather", "brother", "sister"];
+const OWNER_IDS = ["me", "self", "owner", "i"];
+
+/** The people the owner would plan with, from the tree as stored (structured ids only, no reading of words): person nodes whose
+ *  id is an adult relation, spouse first, leaving out the person talking, the cooks and anyone not usually home. `person` is
+ *  who Flock says is talking; else the last family chat line's speaker. */
+export function shareWith(stored: Stored, person?: string): ShareWith[] {
+  const { household, setup } = stored;
+  const low = (v: string) => v.trim().toLowerCase();
+  const speaker = person?.trim() || [...setup.chat].reverse().find((l) => l.who && l.who !== ASSISTANT)?.who;
+  const talking = speaker ? low(speaker) : "";
+  const cooks = household.routine.cooks.map((c) => low(c.cook));
+  const isTalking = (n: { id: string; name: string }) => !!talking && (low(n.name) === talking || low(n.id) === talking || low(n.name).split(/\s+/)[0] === talking.split(/\s+/)[0]);
+  const people = household.tree.filter((n) => n.kind === "person" && ADULT_IDS.includes(low(n.id)) && !OWNER_IDS.includes(low(n.id))
+    && n.presence?.usuallyHome !== false && !isTalking(n) && !cooks.includes(low(n.name)) && !cooks.includes(low(n.id)));
+  return [...people].sort((a, b) => ADULT_IDS.indexOf(low(a.id)) - ADULT_IDS.indexOf(low(b.id))).map((n) => ({ name: n.name, relation: n.id }));
+}
+
 export function setupStatus(i: StatusInput): SetupStatus {
+  const s = statusOf(i);
+  // Past the first plan's feedback: an explicit "looks good", or the family gave feedback and moved on (they may never say it).
+  const usable = !!(i.stored.setup.settledAt || i.stored.setup.feedbackAt);
+  return { ...s, usable, ...(usable ? { shareWith: shareWith(i.stored, i.person) } : {}) };
+}
+
+function statusOf(i: StatusInput): SetupStatus {
   const { setup } = i.stored;
   const today = todayStr(i.now);
   const shut = new Set([...setup.answered, ...setup.skipped]);
@@ -143,7 +174,7 @@ export function setupStatus(i: StatusInput): SetupStatus {
   const closed = (id: string) => shut.has(id);
   const known = knownOf(i.stored);
   const asked = QUESTIONS.filter((q) => holds(q.when, i, closed));
-  const base = { known, handOut: [] as string[] };
+  const base = { known, handOut: [] as string[], usable: false };
 
   const open = ROUNDS.map((r) => asked.filter((q) => r.ids.includes(q.id) && !closed(q.id))).find((qs) => qs.length);
   const planned = new Set(i.planned);

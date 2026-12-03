@@ -44,7 +44,8 @@ export const MEAL_GUIDE = `How to judge one meal of an Indian family's plan, as 
 
 export const RANGE_GUIDE = `How to judge an Indian family's meals across days (the recent days and the planned days are listed below):
 - Variety: what the family said must come back is never a fault; their everyday staple (the roti or rice at every meal) is no
-  repeat; otherwise no dish or main vegetable again too soon, never twice in one day, never on back-to-back days, no dish they
+  repeat; dishes named in a meal's usual words (below) repeat on that meal by design and are never a variety failure, however many days
+  in a row; otherwise no dish or main vegetable again too soon, never twice in one day, never on back-to-back days, no dish they
   swapped out coming back.
 - A need about how often something comes is judged on the days shown, as far as they go: it is broken only when these days go
   against it (too often, too soon, or a day it was promised for passes without it), never for what later days may still bring.`;

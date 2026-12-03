@@ -81,17 +81,19 @@ function applyTree(tree: TreeNode[], c: Changes["tree"], today: string): TreeNod
 const same = (a: unknown, b: unknown) => str(a).toLowerCase() === str(b).toLowerCase();
 
 /** One list's changes applied: an item named by its id, else one with the same key, is changed (the fields given over the old);
- *  any other is added with a fresh id; the ids in remove are taken away. */
+ *  any other is added with a fresh id; the ids in remove are taken away. `open`: a saved item still waiting for its key's fields
+ *  (a cook's visit with no meals yet), which the change fills. */
 function applyList<T extends { id?: string }>(list: T[], c: ListChanges<T> | undefined, key: (x: Partial<T>) => string, label: (x: Partial<T>) => string,
-  kept: (keyof T)[] = [], merge: (had: T, u: Partial<T>) => T = (had, u) => ({ ...had, ...u })): T[] {
+  kept: (keyof T)[] = [], merge: (had: T, u: Partial<T>) => T = (had, u) => ({ ...had, ...u }),
+  open: (had: T, u: Partial<T>, byId: boolean) => boolean = () => false): T[] {
   if (!c) return list;
   const gone = new Set(strs(c.remove));
   let out = list.filter((x) => !gone.has(x.id ?? "") && !gone.has(key(x)));
   for (const u of arr<Partial<T>>(c.upsert)) {
     // An id names a saved item only when the fields that make it what it is agree: the same id on a different person, meal or
     // place is a new item, never an overwrite of the old one.
-    const byId = u.id ? out.find((x) => x.id === u.id && key({ ...x, ...u }) === key(x)) : undefined;
-    const had = byId ?? out.find((x) => key(x) === key(u));
+    const byId = u.id ? out.find((x) => x.id === u.id && (key({ ...x, ...u }) === key(x) || open(x, u, true))) : undefined;
+    const had = byId ?? out.find((x) => key(x) === key(u)) ?? out.find((x) => open(x, u, false));
     // A change by key keeps the key's own spelling (a slot's name as the family first wrote it).
     const keep = !byId && had ? Object.fromEntries(kept.map((f) => [f, had[f]])) : {};
     // A change says only what changes: a field it leaves empty (null, or an empty list) keeps what was saved.
@@ -118,7 +120,10 @@ function applyRoutine(r: Routine, c: Changes["routine"]): Routine {
     // A slot is known by its name, in any case; its name is the family's own.
     meals: applyList(r.meals, c.slots, (x) => str(x.name).toLowerCase(), (x) => str(x.name), ["name"], mergeSlot),
     where: applyList(r.where, c.where, (x) => [x.who, x.meal, x.where].map((v) => str(v).toLowerCase()).join("|"), (x) => `${str(x.who)} ${str(x.meal)}`),
-    cooks: applyList(r.cooks, c.cooks, (x) => [x.cook, ...(x.meals ?? []).map(str).sort()].map((v) => str(v).toLowerCase()).join("|"), (x) => `${str(x.cook)} ${str(x.at)}`),
+    // A visit saved before its meals were said ("we have a cook") is filled by the next change for it: by its id, or by the
+    // same cook's name when no id is given.
+    cooks: applyList(r.cooks, c.cooks, (x) => [x.cook, ...(x.meals ?? []).map(str).sort()].map((v) => str(v).toLowerCase()).join("|"), (x) => `${str(x.cook)} ${str(x.at)}`,
+      [], undefined, (had, u, byId) => !had.meals?.length && (byId || (!u.id && same(had.cook, u.cook)))),
     words,
   };
 }
@@ -198,6 +203,40 @@ export function applyChanges(h: Household, c: Changes, today: string): Household
   };
 }
 
-/** Does this change set change anything at all. */
-export const changesAnything = (c: Changes): boolean =>
-  !!(c.tree?.upsert?.length || c.tree?.remove?.length || (c.routine && Object.keys(c.routine).length) || c.needs?.upsert?.length || c.needs?.remove?.length || c.weights || c.bars?.length);
+/** A node upsert that changes the saved node (same id) in nothing but its words (said) and its facts not about food (about):
+ *  it brings said or about, and once applied the node's kind, name, parent, presence and needs are as saved. Stored, but no
+ *  plan change. */
+const wordsOrAboutOnly = (n: Partial<TreeNode>, h: Household): boolean => {
+  if (!(Array.isArray(n.said) && n.said.length) && !(Array.isArray(n.about) && n.about.length)) return false;
+  if (arr(n.needs).length) return false;
+  const had = h.tree.find((x) => x.id === n.id);
+  if (!had) return false;
+  const now = node(n, had, had.id, "");
+  // A stored node may leave out its parent (the household's) or its spans: compared as the empty values they stand for.
+  const key = (t: TreeNode, parent: string | null | undefined) => JSON.stringify([t.kind, t.name, parent ?? null, t.presence.usuallyHome,
+    t.presence.stays ?? [], t.presence.away ?? [], t.needs]);
+  return key(had, had.parent) === key(now, n.parent !== undefined ? n.parent : had.parent);
+};
+
+/** A routine change with any item in any of its lists (an answer of only empty lists changes nothing). */
+const routineChanges = (r: Changes["routine"]): boolean => !!r && Object.values(r).some((l) =>
+  !!l && Object.values(l as Record<string, unknown>).some((x) => Array.isArray(x) && x.length > 0));
+
+/** A need upsert that saves the need already there, on the same node, with the same content: only its quote may differ. */
+const needUnchanged = (u: Partial<Need> & { node?: string }, h: Household): boolean => {
+  const ref = str(u.node) || "household";
+  const at = h.tree.find((n) => n.id === ref) ?? h.tree.find((n) => n.name.toLowerCase() === ref.toLowerCase());
+  if (!at) return false;
+  const had = h.tree.flatMap((n) => n.needs).find((x) => x.id === u.id) ?? at.needs.find((x) => same(x.text, u.text));
+  if (!had || !at.needs.includes(had)) return false;
+  const { said: _a, ...was } = had;
+  const { said: _b, ...now } = need(u, had, had.id, "");
+  return JSON.stringify(was) === JSON.stringify(now);
+};
+
+/** Does this change set change anything the plan stands on. `h`: the household before the changes; with it, a saved node sent
+ *  back with only a quote of their words or facts not about food, or a need sent back as it is saved, is not a change (it is
+ *  still stored, and used by the next real re-plan). Without it every upsert counts. */
+export const changesAnything = (c: Changes, h?: Household): boolean =>
+  !!(c.tree?.upsert?.some((n) => !h || !wordsOrAboutOnly(n, h)) || c.tree?.remove?.length || routineChanges(c.routine)
+    || c.needs?.upsert?.some((u) => !h || !needUnchanged(u, h)) || c.needs?.remove?.length || c.weights || c.bars?.length);

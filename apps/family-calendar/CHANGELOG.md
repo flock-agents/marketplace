@@ -1,5 +1,9 @@
 # Changelog
 
+## 3.5.2
+
+- The setup status says when the calendar is `usable` (its first real event is on it) and gives `share_with`, so Flock can offer to share it "so you both get reminders from the family calendar".
+
 ## 3.5.1
 
 - To-dos are published as prepared: the agent already decided each step, its due day and why, so Flock shows them on Home at once and no Personal Assistant sorts them again.
