@@ -346,6 +346,12 @@ export function findOwnEventByRef(refs: string[]): EventRow | null {
   const hit = ownRows().find((r) => (JSON.parse(r.refs_json ?? "[]") as string[]).some((x) => want.has(x)));
   return hit ? rowToEvent(hit) : null;
 }
+/** Every own row that holds any of these refs (exact match), in table order. */
+export function findOwnEventsByRef(refs: string[]): EventRow[] {
+  if (!refs.length) return [];
+  const want = new Set(refs);
+  return ownRows().filter((r) => (JSON.parse(r.refs_json ?? "[]") as string[]).some((x) => want.has(x))).map(rowToEvent);
+}
 /** Adds the event, or, when a row already holds one of its refs, updates that row. Refs are merged; a cancelled row comes back,
  *  a handed-over one never does. */
 export function upsertFlockEvent(r: FlockEventInput, at: number, eventKey?: string): { eventKey: string; result: "inserted" | "updated" } {

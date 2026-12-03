@@ -107,6 +107,27 @@ describe("the PA's own events", () => {
     expect((await call("list_upcoming", { days: 36500 })).items).toEqual([]);
     expect(await call("add_event", { title: "Mazzo dinner", date: "2099-10-10", refs: ["RES-1"] })).toMatchObject({ code: "HANDED_OVER" });
   });
+  test("NEW-2: cancel_event by a ref two live rows share answers AMBIGUOUS with their eventKeys, and changes nothing", async () => {
+    const a = S.upsertFlockEvent({ title: "Mazzo dinner", localDate: "2099-10-10", refs: ["RES-9"] }, 1);
+    const b = S.upsertFlockEvent({ title: "Mazzo lunch", localDate: "2099-10-11", refs: ["X-1"] }, 1);
+    S._db.query("UPDATE events SET refs_json = ? WHERE event_key = ?").run(JSON.stringify(["X-1", "RES-9"]), b.eventKey);
+    const r = await call("cancel_event", { ref: "RES-9", reason: "handed_over" });
+    expect(r).toMatchObject({ code: "AMBIGUOUS", status: 409 });
+    expect(r.eventKeys.sort()).toEqual([a.eventKey, b.eventKey].sort());
+    expect(S.getEvent("", a.eventKey)!.status).toBeNull();
+    expect(S.getEvent("", b.eventKey)!.status).toBeNull();
+    // The eventKey path is as before.
+    expect(await call("cancel_event", { eventKey: a.eventKey })).toMatchObject({ ok: true, status: "cancelled" });
+  });
+  test("NEW-2: a cancelled row holding the ref is skipped; the live one is handed over", async () => {
+    const old = S.upsertFlockEvent({ title: "Mazzo dinner", localDate: "2099-10-10", refs: ["X-2"] }, 1);
+    S.cancelOwnEvent(old.eventKey, "cancelled");
+    S._db.query("UPDATE events SET refs_json = ? WHERE event_key = ?").run(JSON.stringify(["X-2", "RES-8"]), old.eventKey);
+    const live = S.upsertFlockEvent({ title: "Mazzo dinner", localDate: "2099-10-12", refs: ["Y-2"] }, 1);
+    S._db.query("UPDATE events SET refs_json = ? WHERE event_key = ?").run(JSON.stringify(["Y-2", "RES-8"]), live.eventKey);
+    expect(await call("cancel_event", { ref: "RES-8", reason: "handed_over" })).toMatchObject({ ok: true, eventKey: live.eventKey, status: "handed_over" });
+    expect(S.getEvent("", old.eventKey)!.status).toBe("cancelled");
+  });
   test("add_event on a held ref without endDate keeps the stored end date", async () => {
     const a = await call("add_event", { title: "Goa trip", date: "2099-10-10", endDate: "2099-10-14", refs: ["PNR-1"] });
     expect(await call("add_event", { title: "Goa trip (booked)", date: "2099-10-10", refs: ["PNR-1"] })).toMatchObject({ result: "updated", eventKey: a.eventKey });

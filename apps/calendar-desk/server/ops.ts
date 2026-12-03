@@ -1,5 +1,5 @@
 import type { OpHandler, OpError } from "@flock/app-sdk";
-import { listEvents, getEvent, upsertFlockEvent, cancelOwnEvent, findOwnEventByRef, setEventNote, getEventNote, listInit, isOff, recordPrepVerdict, PREP_VERDICTS, type PrepVerdict } from "./store";
+import { listEvents, getEvent, upsertFlockEvent, cancelOwnEvent, findOwnEventByRef, findOwnEventsByRef, setEventNote, getEventNote, listInit, isOff, recordPrepVerdict, PREP_VERDICTS, type PrepVerdict } from "./store";
 import { ymd } from "./events";
 import { syncAccount } from "./sync";
 import { completeFirstRead } from "./init-retry";
@@ -103,7 +103,18 @@ export const ops: Record<string, OpHandler> = {
   async cancel_event(p) {
     if (p.reason !== undefined && p.reason !== null && p.reason !== "handed_over") return err("BAD_REASON", "reason is optional; the only one is \"handed_over\" (the event went to a group with send_event_to_group)");
     const status = p.reason === "handed_over" ? "handed_over" as const : "cancelled" as const;
-    const key = typeof p.eventKey === "string" && p.eventKey ? p.eventKey : typeof p.ref === "string" && p.ref ? findOwnEventByRef([p.ref])?.eventKey : undefined;
+    let key: string | undefined;
+    if (typeof p.eventKey === "string" && p.eventKey) key = p.eventKey;
+    else if (typeof p.ref === "string" && p.ref) {
+      // By ref, only live rows count: a row already called off or handed over is never the one cancelled (NEW-2).
+      const held = findOwnEventsByRef([p.ref]);
+      const live = held.filter((e) => !isOff(e.status));
+      if (live.length > 1) {
+        return { ...err("AMBIGUOUS", "Several of your events hold this ref; cancel the one meant by its eventKey", 409), eventKeys: live.map((e) => e.eventKey) } as OpError;
+      }
+      // None live but one handed over: that answer still tells the PA to send the cancellation to the group.
+      key = live[0]?.eventKey ?? held.find((e) => e.status === "handed_over")?.eventKey;
+    }
     if (key && getEvent("", key)?.status === "handed_over") {
       return err("HANDED_OVER", `This event (${key}) now belongs to the group it was handed to; send the cancellation with send_event_to_group (status cancelled).`, 409);
     }
