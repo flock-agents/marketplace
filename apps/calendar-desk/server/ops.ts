@@ -1,5 +1,5 @@
 import type { OpHandler, OpError } from "@flock/app-sdk";
-import { listEvents, getEvent, upsertFlockEvent, cancelOwnEvent, findOwnEventByRef, setEventNote, getEventNote, listInit, recordPrepVerdict, PREP_VERDICTS, type PrepVerdict } from "./store";
+import { listEvents, getEvent, upsertFlockEvent, cancelOwnEvent, findOwnEventByRef, setEventNote, getEventNote, listInit, isOff, recordPrepVerdict, PREP_VERDICTS, type PrepVerdict } from "./store";
 import { ymd } from "./events";
 import { syncAccount } from "./sync";
 import { completeFirstRead } from "./init-retry";
@@ -127,7 +127,8 @@ export const ops: Record<string, OpHandler> = {
     let hits = typeof p.eventKey === "string" ? listEvents({ fromDate: "0000", toDate: "9999" }).filter((e) => e.eventKey === p.eventKey) : [];
     if (!hits.length && m?.date && isRealDate(m.date)) {
       const words = (m.titleContains ?? "").toLowerCase().split(/\s+/).filter(Boolean);
-      hits = listEvents({ fromDate: m.date, toDate: m.date }).filter((e) => words.every((w) => e.title.toLowerCase().includes(w)));
+      // An own event called off or handed to a group is off this calendar: never the one a title and date name.
+      hits = listEvents({ fromDate: m.date, toDate: m.date }).filter((e) => !isOff(e.status) && words.every((w) => e.title.toLowerCase().includes(w)));
     }
     if (hits.length === 0) return err("NOT_FOUND", "No event matches that day and title", 404);
     if (hits.length > 1) return { ...err("AMBIGUOUS", "Several events match; ask which one", 409), candidates: hits.map((h) => ({ eventKey: h.eventKey, title: h.title, time: h.rawTimeText })) } as OpError;

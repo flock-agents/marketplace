@@ -40,6 +40,17 @@ describe("operations", () => {
     expect(r.eventKey).toBe("p1"); expect(S.getEventNote("acct", "p1")!.note).toBe("ask about the discount");
     expect(await ops.set_event_note!({ match: { date: "2099-10-11", titleContains: "x" }, note: "y" }, ctx)).toMatchObject({ code: "NOT_FOUND" });
   });
+  test("set_event_note's title and date match skips cancelled and handed-over own events", async () => {
+    const live = S.upsertFlockEvent({ title: "Dinner at Mazzo", localDate: "2099-11-01", refs: ["R-1"] }, 1);
+    const gone = S.upsertFlockEvent({ title: "Dinner at Mazzo", localDate: "2099-11-01", refs: ["R-2"] }, 1);
+    const handed = S.upsertFlockEvent({ title: "Dinner at Mazzo", localDate: "2099-11-01", refs: ["R-3"] }, 1);
+    S.cancelOwnEvent(gone.eventKey, "cancelled");
+    S.cancelOwnEvent(handed.eventKey, "handed_over");
+    const r: any = await ops.set_event_note!({ match: { date: "2099-11-01", titleContains: "mazzo" }, note: "window seat" }, ctx);
+    expect(r.eventKey).toBe(live.eventKey);
+    S.cancelOwnEvent(live.eventKey, "cancelled");
+    expect(await ops.set_event_note!({ match: { date: "2099-11-01", titleContains: "mazzo" }, note: "x" }, ctx)).toMatchObject({ code: "NOT_FOUND" });
+  });
 });
 
 describe("refresh_calendar (A13)", () => {
