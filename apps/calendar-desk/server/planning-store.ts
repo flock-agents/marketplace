@@ -1,6 +1,6 @@
 // Planning bookkeeping, ported from core's pa-brief planned-events.ts and the selection in pipeline.ts startPlanningRun:
 // which events were planned (and at which date/start), the plans handed to the working agent, the step keys already made.
-import { _db as db, listEvents, getCursor, setCursor, type EventRow } from "./store";
+import { _db as db, listEvents, getCursor, setCursor, isOff, type EventRow } from "./store";
 import type { EventType } from "./kinds";
 
 export const PLAN_EVENTS_MAX = 20;
@@ -53,7 +53,7 @@ export function eventsToPlan(now: Date): PlanPick[] {
   const t = now.getTime();
   const out: PlanPick[] = [];
   for (const e of listEvents({ fromDate: today, toDate: ymd(addDays(now, HORIZON_DAYS)) })) {
-    if (e.status === "cancelled") continue;
+    if (isOff(e.status)) continue;
     const pending = e.source === "google" && e.detailsAt == null;
     const cur = waitCursor(e.accountId, e.eventKey);
     if (pending && e.localDate > tomorrow) {

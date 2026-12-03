@@ -84,6 +84,54 @@ describe("the PA's own events", () => {
     expect(await call("add_event", { title: "x", date: "2099-02-31" })).toMatchObject({ code: "BAD_EVENT" });
     expect(await call("add_event", { title: "x", date: "2099-10-10", time: "9am" })).toMatchObject({ code: "BAD_EVENT" });
   });
+  test("cancel_event with reason handed_over stores status handed_over; any other reason is refused", async () => {
+    const a = await call("add_event", { title: "Mazzo dinner", date: "2099-10-10", refs: ["RES-1"] });
+    expect(await call("cancel_event", { ref: "RES-1", reason: "elsewhere" })).toMatchObject({ code: "BAD_REASON", status: 400 });
+    expect(S.getEvent("", a.eventKey)!.status).toBeNull();
+    expect(await call("cancel_event", { ref: "RES-1", reason: "handed_over" })).toMatchObject({ ok: true, eventKey: a.eventKey, status: "handed_over" });
+    expect(S.getEvent("", a.eventKey)!.status).toBe("handed_over");
+  });
+  test("a handed-over event never comes back: add_event and update_event (by ref or eventKey) answer HANDED_OVER", async () => {
+    const a = await call("add_event", { title: "Mazzo dinner", date: "2099-10-10", refs: ["RES-1"] });
+    await call("cancel_event", { eventKey: a.eventKey, reason: "handed_over" });
+    for (const r of [
+      await call("add_event", { title: "Mazzo dinner (moved)", date: "2099-10-11", refs: ["RES-1"] }),
+      await call("update_event", { ref: "RES-1", date: "2099-10-11" }),
+      await call("update_event", { eventKey: a.eventKey, status: null }),
+    ]) {
+      expect(r).toMatchObject({ code: "HANDED_OVER", status: 409 });
+      expect(r.error).toContain("send_event_to_group");
+    }
+    expect(flockRows()).toHaveLength(1);
+    expect(S.getEvent("", a.eventKey)).toMatchObject({ title: "Mazzo dinner", localDate: "2099-10-10", status: "handed_over" });
+  });
+  test("a handed-over event stays out of list_upcoming, list_private, the widget and the planner", async () => {
+    const { ymd } = await import("../events");
+    const { widgetRoutes } = await import("../widget");
+    const soon = ymd(new Date(Date.now() + 2 * 86_400_000));
+    const a = await call("add_event", { title: "Mazzo dinner", date: soon, refs: ["RES-1"] });
+    await call("set_private", { eventKey: a.eventKey, private: true });
+    const widgetIds = async () => ((await (await widgetRoutes.request("/api/widget/horizon")).json()) as any).items.map((i: any) => i.id);
+    expect(await widgetIds()).toContain(a.eventKey);
+    await call("cancel_event", { eventKey: a.eventKey, reason: "handed_over" });
+    expect((await call("list_upcoming", { days: 30 })).items).toEqual([]);
+    expect(await call("list_private", {})).toEqual({ events: [] });
+    expect(P.eventsToPlan(new Date())).toEqual([]);
+    expect(await widgetIds()).not.toContain(a.eventKey);
+  });
+  test("add_event and update_event keep an end date, and a timed end lands on it", async () => {
+    const a = await call("add_event", { title: "Goa trip", date: "2099-10-10", endDate: "2099-10-14", time: "06:00", endTime: "22:00", refs: ["PNR-1"] });
+    expect(S.getEvent("", a.eventKey)).toMatchObject({ localDate: "2099-10-10", endDate: "2099-10-14", endAt: new Date(2099, 9, 14, 22, 0).getTime() });
+    await call("update_event", { eventKey: a.eventKey, title: "Goa trip (family)" });
+    expect(S.getEvent("", a.eventKey)!.endDate).toBe("2099-10-14");
+    await call("update_event", { eventKey: a.eventKey, endDate: "2099-10-16" });
+    expect(S.getEvent("", a.eventKey)!.endDate).toBe("2099-10-16");
+    await call("update_event", { eventKey: a.eventKey, endDate: null });
+    expect(S.getEvent("", a.eventKey)!.endDate).toBeNull();
+    expect((await call("list_upcoming", { days: 36500 })).items[0]).toMatchObject({ eventKey: a.eventKey });
+    expect(await call("add_event", { title: "x", date: "2099-10-10", endDate: "2099-10-09" })).toMatchObject({ code: "BAD_EVENT" });
+    expect(await call("add_event", { title: "x", date: "2099-10-10", endDate: "tomorrow" })).toMatchObject({ code: "BAD_EVENT" });
+  });
   test("eventsToPlan picks up flock events", async () => {
     const a = await call("add_event", { title: "Dentist", date: "2099-10-10", refs: ["mail:1"] });
     expect(P.eventsToPlan(new Date(2099, 9, 1))).toEqual([expect.objectContaining({ eventKey: a.eventKey, source: "flock", change: "new" })]);
