@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import { listEvents, getPrep, getEventNote, listInit } from "./store";
+import { listEvents, getPrep, getEventNote, listInit, isOff } from "./store";
 import { lastFault, faultKind } from "./sync";
 import { ymd } from "./events";
 
@@ -31,7 +31,7 @@ function eventItem(e: ReturnType<typeof listEvents>[number]) {
 }
 
 function eventItems(days: number) {
-  const items = listEvents({ fromDate: daysAhead(0), toDate: daysAhead(days) }).map(eventItem);
+  const items = listEvents({ fromDate: daysAhead(0), toDate: daysAhead(days) }).filter((e) => !isOff(e.status)).map(eventItem);
   items.sort((a, b) => a.date.localeCompare(b.date) || Number(b.allDay) - Number(a.allDay) || (a.startAt ?? 0) - (b.startAt ?? 0));
   return items;
 }

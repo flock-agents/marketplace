@@ -16,7 +16,11 @@ function platform(scrape: () => any) {
   (ctx as any).tasks.list = async () => ok({ tasks: [] });
   return { ctx, published, intents };
 }
-beforeEach(() => { for (const t of ["events", "cursors", "init_state"]) S._db.exec(`DELETE FROM ${t}`); });
+// Facts no longer become events, so planning is fed by an own event, as the PA's add_event makes it.
+beforeEach(() => {
+  for (const t of ["events", "cursors", "init_state"]) S._db.exec(`DELETE FROM ${t}`);
+  S.upsertFlockEvent({ title: "Passport renewal appointment", localDate: "2026-10-20", refs: ["test:7"] }, 1);
+});
 
 describe("initialize", () => {
   test("a busy first read stays unfinished and reads as reading; a working one is done", async () => {
@@ -137,10 +141,10 @@ describe("tick — routine identity on the real wire (C2)", () => {
 });
 
 describe("tick — fact events", () => {
-  test("the tick reconciles the fact snapshot into events even with no accounts", async () => {
+  test("the tick no longer reconciles the fact snapshot into events", async () => {
     const p = platform(() => ok({ ok: true, events: [] }));
     await calendarDeskHooks.tick!({ readRoutines: [], platform: p.ctx, now: () => new Date(2026, 9, 5, 10, 0) } as any);
-    expect(S.listFactEvents()).toHaveLength(1);
+    expect(S.listFactEvents()).toHaveLength(0);
   });
 });
 
@@ -162,7 +166,7 @@ describe("tick — event planning", () => {
     expect(p.intents).toEqual([]);
     await calendarDeskHooks.tick!({ readRoutines: [{ id: "u2", appId: "calendar-desk", appRoutineId: "event-planning", trigger: {} }], platform: p.ctx, now } as any);
     expect(p.intents.map((i: any) => i.name)).toEqual(["plan_events"]);
-    expect(p.intents[0].payload.events.map((e: any) => e.event)).toEqual(["calendar-desk:fact:7"]);
+    expect(p.intents[0].payload.events.map((e: any) => e.event)).toEqual([expect.stringMatching(/^calendar-desk:flock:/)]);
     const { readRoutineState } = await import("../scheduler");
     expect(readRoutineState().planEnabled).toBe(true);
   });

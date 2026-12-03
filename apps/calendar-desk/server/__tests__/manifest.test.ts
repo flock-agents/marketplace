@@ -71,3 +71,36 @@ describe("Calendar Desk copies", () => {
     }
   });
 });
+
+describe("Calendar Desk own events (final review I2, I3, M2)", () => {
+  const op = (name: string) => manifest.agentInterface.operations.find((o: any) => o.name === name).description as string;
+  test("needs the Flock that routes events to it (0.26.0-beta.1), in flock.app.json and flock.marketplace.json", () => {
+    const marketplace = JSON.parse(readFileSync(join(import.meta.dir, "../../flock.marketplace.json"), "utf-8"));
+    expect(manifest.minFlockVersion).toBe("0.26.0-beta.1");
+    expect(marketplace.minFlockVersion).toBe("0.26.0-beta.1");
+  });
+  test("cancel_event describes reason handed_over; add_event and update_event describe HANDED_OVER and endDate", () => {
+    expect(op("cancel_event")).toContain("reason");
+    expect(op("cancel_event")).toContain("handed_over");
+    for (const name of ["add_event", "update_event"]) {
+      expect(op(name)).toContain("HANDED_OVER");
+      expect(op(name)).toContain("send_event_to_group");
+      expect(op(name)).toContain("endDate");
+    }
+  });
+  test("update_event names REF_HELD, not CONFLICT", () => {
+    expect(op("update_event")).toContain("REF_HELD");
+    expect(op("update_event")).not.toContain("CONFLICT");
+  });
+  test("the Calendar updates instructions leave the hand-over cancel to Flock, forward a HANDED_OVER update, and say nothing of marking private", () => {
+    const text = manifest.agentInterface.instructions as string;
+    expect(text).not.toContain("reason handed_over");
+    expect(text).toContain("do not cancel_event");
+    expect(text).toContain("HANDED_OVER");
+    expect(text).not.toContain("set_private");
+    expect(JSON.stringify(manifest)).not.toMatch(/set_private|list_private/);
+  });
+  test("cancel_event tells the PA never to call it after send_event_to_group (Flock does)", () => {
+    expect(op("cancel_event")).toContain("Never call this after send_event_to_group");
+  });
+});

@@ -1,9 +1,8 @@
 import type { OpHandler, OpError } from "@flock/app-sdk";
-import { listEvents, setEventNote, getEventNote, listInit, recordPrepVerdict, PREP_VERDICTS, type PrepVerdict } from "./store";
+import { listEvents, getEvent, upsertFlockEvent, cancelOwnEvent, findOwnEventByRef, findOwnEventsByRef, setEventNote, getEventNote, listInit, isOff, recordPrepVerdict, PREP_VERDICTS, type PrepVerdict } from "./store";
 import { ymd } from "./events";
 import { syncAccount } from "./sync";
 import { completeFirstRead } from "./init-retry";
-import { syncFactEvents } from "./facts";
 import { handlePlanReport } from "./plan-report";
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -11,6 +10,27 @@ const err = (code: string, message: string, status = 400): OpError => ({ error: 
 const isRealDate = (s: string) => { if (!DATE_RE.test(s)) return false; const [y, m, d] = s.split("-").map(Number); return ymd(new Date(y!, m! - 1, d!)) === s; };
 const REFRESH_WAIT_MS = 12_000;
 const today = () => ymd(new Date());
+const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
+const at = (date: string, time: string) => { const [y, m, d] = date.split("-").map(Number); const [hh, mm] = time.split(":").map(Number); return new Date(y!, m! - 1, d!, hh, mm).getTime(); };
+const hhmm = (ms: number) => new Date(ms).toTimeString().slice(0, 5);
+const strList = (v: unknown): string[] | null => Array.isArray(v) && v.every((x) => typeof x === "string" && x) ? (v as string[]) : null;
+/** The fields an agent may set on its own event; null when one is malformed (the message says which). */
+function ownFields(p: Record<string, unknown>): { error: string } | { title?: string; date?: string; endDate?: string | null; time?: string | null; endTime?: string | null; location?: string | null; refs?: string[]; people?: string[] } {
+  const out: any = {};
+  if (p.title !== undefined) { if (typeof p.title !== "string" || !p.title.trim()) return { error: "title must be text" }; out.title = p.title.trim().slice(0, 200); }
+  if (p.date !== undefined) { if (typeof p.date !== "string" || !isRealDate(p.date)) return { error: "date must be a real YYYY-MM-DD" }; out.date = p.date; }
+  if (p.endDate !== undefined) { if (p.endDate !== null && (typeof p.endDate !== "string" || !isRealDate(p.endDate))) return { error: "endDate must be a real YYYY-MM-DD or null" }; out.endDate = p.endDate; }
+  for (const k of ["time", "endTime"] as const) if (p[k] !== undefined) { if (p[k] !== null && (typeof p[k] !== "string" || !TIME_RE.test(p[k] as string))) return { error: `${k} must be HH:MM (24h) or null` }; out[k] = p[k]; }
+  if (p.location !== undefined) { if (p.location !== null && typeof p.location !== "string") return { error: "location must be text" }; out.location = p.location; }
+  for (const k of ["refs", "people"] as const) if (p[k] !== undefined) { const l = strList(p[k]); if (!l) return { error: `${k} must be a list of text` }; out[k] = l; }
+  return out;
+}
+
+/** An own event handed to a group lives on the group's calendar now: an add or update here would bring a second copy back. */
+const handedOver = (key: string): OpError => err("HANDED_OVER", `This event (${key}) was handed to a group and lives on its calendar now. Forward the update to the group with send_event_to_group; do not add it here.`, 409);
+/** The end date when it is a day on or after the start; an error message otherwise. */
+const endDateError = (date: string, endDate: string | null | undefined): string | null =>
+  endDate && endDate < date ? "endDate must be on or after date" : null;
 
 export const ops: Record<string, OpHandler> = {
   async refresh_calendar(_p, ctx) {
@@ -40,25 +60,66 @@ export const ops: Record<string, OpHandler> = {
           return { accountId: rec.accountId, ok: r.ok, events: r.events, ...(r.skipped ? { skipped: r.skipped } : {}), fault: r.fault ?? null };
         } catch (e: any) { return { accountId: rec.accountId, ok: false, events: 0, fault: String(e?.message ?? e) }; }
       }));
-      let facts: { created: number; updated: number; withdrawn: number; suppressed: number; running?: true } = { created: 0, updated: 0, withdrawn: 0, suppressed: 0 };
-      const factJob = Promise.resolve().then(() => syncFactEvents(platform));
-      factJob.catch((e: any) => console.warn(`[calendar-desk] fact events: ${e?.message ?? e}`));
-      try {
-        const f = await within(factJob, deadline - Date.now());
-        if (f === "late") facts = { ...facts, running: true };
-        else facts = { created: f.created, updated: f.updated, withdrawn: f.withdrawn, suppressed: f.suppressed };
-      } catch { /* already logged */ }
       const note = accounts.some((a) => a.running) ? "Google Calendar is still reading; the new events land within a minute." : undefined;
-      return { ok: true, accounts, facts, ...(note ? { note } : {}) };
+      return { ok: true, accounts, ...(note ? { note } : {}) };
     } finally { for (const t of timers) clearTimeout(t); }
   },
   async list_upcoming(p) {
     const days = typeof p.days === "number" && p.days > 0 ? Math.min(p.days, 36500) : 14;
     const from = today(); const to = ymd(new Date(Date.now() + days * 86_400_000));
     const items = [
-      ...listEvents({ fromDate: from, toDate: to }).map((e) => ({ kind: "event" as const, date: e.localDate, time: e.allDay || e.startAt == null ? null : new Date(e.startAt).toTimeString().slice(0, 5), title: e.title, eventKey: e.eventKey, source: e.source, hasNote: !!getEventNote(e.accountId, e.eventKey) })),
+      ...listEvents({ fromDate: from, toDate: to }).filter((e) => e.status !== "handed_over").map((e) => ({ kind: "event" as const, date: e.localDate, ...(e.endDate ? { endDate: e.endDate } : {}), time: e.allDay || e.startAt == null ? null : new Date(e.startAt).toTimeString().slice(0, 5), title: e.title, eventKey: e.eventKey, source: e.source, status: e.status, refs: e.refs, hasNote: !!getEventNote(e.accountId, e.eventKey) })),
     ].sort((a, b) => a.date.localeCompare(b.date) || (a.time ?? "").localeCompare(b.time ?? ""));
     return { from, to, items };
+  },
+  async add_event(p) {
+    const f = ownFields(p);
+    if ("error" in f) return err("BAD_EVENT", f.error);
+    if (!f.title || !f.date) return err("BAD_EVENT", "title and date are required");
+    const bad = endDateError(f.date, f.endDate); if (bad) return err("BAD_EVENT", bad);
+    const held = findOwnEventByRef(f.refs ?? []);
+    if (held && held.status === "handed_over") return handedOver(held.eventKey);
+    const r = upsertFlockEvent({ title: f.title, localDate: f.date, endDate: f.endDate, startAt: f.time ? at(f.date, f.time) : null, endAt: f.time && f.endTime ? at(f.endDate ?? f.date, f.endTime) : null, location: f.location, refs: f.refs, people: f.people }, Date.now());
+    return { ok: true, ...r };
+  },
+  async update_event(p) {
+    const f = ownFields(p);
+    if ("error" in f) return err("BAD_EVENT", f.error);
+    const prev = typeof p.eventKey === "string" && p.eventKey ? getEvent("", p.eventKey) : typeof p.ref === "string" && p.ref ? findOwnEventByRef([p.ref]) : null;
+    if (!prev || prev.source !== "flock") return err("NOT_FOUND", "No event of yours has this eventKey or ref", 404);
+    if (prev.status === "handed_over") return handedOver(prev.eventKey);
+    for (const ref of f.refs ?? []) {
+      const held = findOwnEventByRef([ref]);
+      if (held && held.eventKey !== prev.eventKey) return err("REF_HELD", `The ref ${ref} is already on another event (${held.eventKey}); update that one, or cancel it first`, 409);
+    }
+    const date = f.date ?? prev.localDate;
+    const endDate = f.endDate !== undefined ? f.endDate : prev.endDate;
+    const bad = endDateError(date, endDate); if (bad) return err("BAD_EVENT", bad);
+    const time = f.time !== undefined ? f.time : prev.startAt != null ? hhmm(prev.startAt) : null;
+    const endTime = f.endTime !== undefined ? f.endTime : prev.endAt != null ? hhmm(prev.endAt) : null;
+    const r = upsertFlockEvent({ title: f.title ?? prev.title, localDate: date, endDate, startAt: time ? at(date, time) : null, endAt: time && endTime ? at(endDate ?? date, endTime) : null, location: f.location !== undefined ? f.location : prev.location, refs: f.refs, people: f.people, keepStatus: !("status" in p && p.status === null) }, Date.now(), prev.eventKey);
+    return { ok: true, ...r };
+  },
+  async cancel_event(p) {
+    if (p.reason !== undefined && p.reason !== null && p.reason !== "handed_over") return err("BAD_REASON", "reason is optional; the only one is \"handed_over\" (the event went to a group with send_event_to_group)");
+    const status = p.reason === "handed_over" ? "handed_over" as const : "cancelled" as const;
+    let key: string | undefined;
+    if (typeof p.eventKey === "string" && p.eventKey) key = p.eventKey;
+    else if (typeof p.ref === "string" && p.ref) {
+      // By ref, only live rows count: a row already called off or handed over is never the one cancelled (NEW-2).
+      const held = findOwnEventsByRef([p.ref]);
+      const live = held.filter((e) => !isOff(e.status));
+      if (live.length > 1) {
+        return { ...err("AMBIGUOUS", "Several of your events hold this ref; cancel the one meant by its eventKey", 409), eventKeys: live.map((e) => e.eventKey) } as OpError;
+      }
+      // None live but one handed over: that answer still tells the PA to send the cancellation to the group.
+      key = live[0]?.eventKey ?? held.find((e) => e.status === "handed_over")?.eventKey;
+    }
+    if (key && getEvent("", key)?.status === "handed_over") {
+      return err("HANDED_OVER", `This event (${key}) now belongs to the group it was handed to; send the cancellation with send_event_to_group (status cancelled).`, 409);
+    }
+    if (!key || !cancelOwnEvent(key, status)) return err("NOT_FOUND", "No event of yours has this eventKey or ref", 404);
+    return { ok: true, eventKey: key, status };
   },
   async plan_events_done(p, ctx) { return handlePlanReport(p, ctx.platform, new Date()); },
   async meeting_prep_done(p) {
@@ -77,7 +138,8 @@ export const ops: Record<string, OpHandler> = {
     let hits = typeof p.eventKey === "string" ? listEvents({ fromDate: "0000", toDate: "9999" }).filter((e) => e.eventKey === p.eventKey) : [];
     if (!hits.length && m?.date && isRealDate(m.date)) {
       const words = (m.titleContains ?? "").toLowerCase().split(/\s+/).filter(Boolean);
-      hits = listEvents({ fromDate: m.date, toDate: m.date }).filter((e) => words.every((w) => e.title.toLowerCase().includes(w)));
+      // An own event called off or handed to a group is off this calendar: never the one a title and date name.
+      hits = listEvents({ fromDate: m.date, toDate: m.date }).filter((e) => !isOff(e.status) && words.every((w) => e.title.toLowerCase().includes(w)));
     }
     if (hits.length === 0) return err("NOT_FOUND", "No event matches that day and title", 404);
     if (hits.length > 1) return { ...err("AMBIGUOUS", "Several events match; ask which one", 409), candidates: hits.map((h) => ({ eventKey: h.eventKey, title: h.title, time: h.rawTimeText })) } as OpError;
