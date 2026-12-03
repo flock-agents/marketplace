@@ -1,5 +1,11 @@
 # Changelog
 
+## 5.1.0-beta.3
+
+- Shared into a family group, Flock now says who set up the Meal Planner there and what it is for; the Meal Planner's own
+  message to someone new is only its question: which grocery apps they order on, offering to connect them.
+- The Week page lists a day's meals in your order (Breakfast, Lunch, Dinner), not the order they were planned in.
+
 ## 5.1.0-beta.2
 
 - A day nobody cooks no longer keeps setup open: when Sunday dinner is ordered in on the cook's day off, it is saved as
