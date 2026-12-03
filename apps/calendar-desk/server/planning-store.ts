@@ -53,6 +53,7 @@ export function eventsToPlan(now: Date): PlanPick[] {
   const t = now.getTime();
   const out: PlanPick[] = [];
   for (const e of listEvents({ fromDate: today, toDate: ymd(addDays(now, HORIZON_DAYS)) })) {
+    if (e.status === "cancelled") continue;
     const pending = e.source === "google" && e.detailsAt == null;
     const cur = waitCursor(e.accountId, e.eventKey);
     if (pending && e.localDate > tomorrow) {

@@ -10,8 +10,8 @@ const ctx = { platform, agentId: "pa" };
 beforeEach(() => { for (const t of ["events", "event_notes"]) S._db.exec(`DELETE FROM ${t}`); });
 
 describe("operations", () => {
-  test("the reminder operations are gone; the event operations remain", () => {
-    expect(Object.keys(ops).sort()).toEqual(["list_upcoming", "meeting_prep_done", "plan_events_done", "refresh_calendar", "set_event_note"]);
+  test("the reminder operations are gone; the event operations remain, and the PA's own-event ones are added", () => {
+    expect(Object.keys(ops).sort()).toEqual(["add_event", "cancel_event", "list_private", "list_upcoming", "meeting_prep_done", "plan_events_done", "refresh_calendar", "set_event_note", "set_private", "update_event"]);
   });
   test("meeting_prep_done checks its input and refuses an event that was never prepped", async () => {
     expect(await ops.meeting_prep_done!({ verdict: "skip_once" }, {} as any)).toMatchObject({ code: "BAD_EVENT" });

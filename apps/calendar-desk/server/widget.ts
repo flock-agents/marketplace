@@ -31,7 +31,7 @@ function eventItem(e: ReturnType<typeof listEvents>[number]) {
 }
 
 function eventItems(days: number) {
-  const items = listEvents({ fromDate: daysAhead(0), toDate: daysAhead(days) }).map(eventItem);
+  const items = listEvents({ fromDate: daysAhead(0), toDate: daysAhead(days) }).filter((e) => e.status !== "cancelled").map(eventItem);
   items.sort((a, b) => a.date.localeCompare(b.date) || Number(b.allDay) - Number(a.allDay) || (a.startAt ?? 0) - (b.startAt ?? 0));
   return items;
 }
