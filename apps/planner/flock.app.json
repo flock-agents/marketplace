@@ -4,7 +4,7 @@
   "family": { "shareReason": "so you both can plan the weekly meals together", "joinLine": "Ask me \"what's for dinner\" or to swap a meal." },
   "icon": "icon.svg",
   "description": "The family's meals for every day of the week, a running-out guess for the things they buy from their order history, and a reminder each afternoon and evening with one cart per shopping app that is ordered only when they say yes; not for school runs, chores or appointments.",
-  "version": "5.1.0-beta.1",
+  "version": "5.1.0-beta.2",
   "minFlockVersion": "0.25.0",
   "type": "fullstack",
   "access": "private",
@@ -538,8 +538,9 @@
     },
     {
       "id": "ownApps",
-      "when": "ctx.group and ctx.ordersGroceries",
-      "ask": "{{inviter}} says you order the groceries. Which apps do you order groceries on: Zepto, Blinkit, Instamart, BigBasket or Amazon? If you sign me in, I'll read your past orders to learn what your home buys and how often, so the family's plan and shopping list fit what your home buys, and I can fill the cart for you. Nothing is ordered without your yes.",
+      "when": "ctx.group",
+      "ask": "This is the family's Meal Planner: the week's meals, the shopping list and the food rules, in one place, here in the group. Which apps do you order groceries on: Zepto, Blinkit, Instamart, BigBasket or Amazon? If you sign me in to them, I'll read your past orders to learn what your home buys and how often, so the plan and the shopping list fit, and I can fill the cart for you. Nothing is ordered without your yes.",
+      "reask": "Which apps do you order groceries on: Zepto, Blinkit, Instamart, BigBasket or Amazon? Or none?",
       "fills": [
         "person.groceryApps:list"
       ],
@@ -549,24 +550,7 @@
           "each": "person.groceryApps"
         }
       ],
-      "help": "person.groceryApps: each app they order groceries on, by name (Zepto, Blinkit, Instamart, BigBasket, Amazon); [] for a skip or none. The sign-ins are theirs, here in the group; Flock reads each app's past orders itself.",
-      "default": [],
-      "fixed": true
-    },
-    {
-      "id": "ownApps",
-      "when": "ctx.group and !ctx.ordersGroceries",
-      "ask": "Which apps do you order groceries on: Zepto, Blinkit, Instamart, BigBasket or Amazon? If you sign me in, I'll read your past orders to learn what your home buys and how often, so the family's plan and shopping list fit what your home buys, and I can fill the cart for you. Nothing is ordered without your yes.",
-      "fills": [
-        "person.groceryApps:list"
-      ],
-      "then": [
-        {
-          "do": "connect",
-          "each": "person.groceryApps"
-        }
-      ],
-      "help": "person.groceryApps: each app they order groceries on, by name (Zepto, Blinkit, Instamart, BigBasket, Amazon); [] for a skip or none. The sign-ins are theirs, here in the group; Flock reads each app's past orders itself.",
+      "help": "person.groceryApps: each app they order groceries on, by name (Zepto, Blinkit, Instamart, BigBasket, Amazon); [] for a skip, none, or \"I don't order the groceries\". The sign-ins are theirs, here in the group; Flock reads each app's past orders itself.",
       "default": [],
       "fixed": true
     }

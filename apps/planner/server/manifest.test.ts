@@ -147,6 +147,34 @@ describe("the agent's interface", () => {
   });
 
 
+  // 5.1.0-beta.2: shared into a family group, the joiner gets one plain message: what the Meal Planner is, and which grocery
+  // apps they order on, offering to connect them. A WhatsApp group gets no link to open. The DM path is as before.
+  it("a group joiner's intro says what the Meal Planner is and asks their grocery apps in one plain message; the DM path is as before", () => {
+    type JoinerQ = SetupQ & { then?: unknown[]; yes?: unknown[]; no?: unknown[] };
+    const all = joiner as JoinerQ[];
+    const group = all.filter((q) => (q.when ?? "").split(/\s+and\s+/).includes("ctx.group"));
+    expect(group).toHaveLength(1);
+    const [intro] = group;
+    expect(all.filter((q) => !q.when || !/!ctx\.group/.test(q.when)).map((q) => q.id)).toEqual([intro.id]);
+    expect(intro.fixed).toBe(true);
+    const ask = intro.ask ?? "";
+    expect(ask.indexOf("Meal Planner")).toBeGreaterThanOrEqual(0);
+    expect(ask.indexOf("Meal Planner")).toBeLessThan(ask.indexOf("?"));
+    for (const app of ["Zepto", "Blinkit", "Instamart", "BigBasket", "Amazon"]) expect(ask).toContain(app);
+    expect(ask).toContain("past orders");
+    expect(ask).toContain("Nothing is ordered without your yes");
+    expect(ask).not.toMatch(/\{\{(offerLink|appLink|sharedAppLink)\}\}|https?:/);
+    expect(intro.fills).toEqual(["person.groceryApps:list"]);
+    expect(intro.then).toEqual([{ do: "connect", each: "person.groceryApps" }]);
+    expect(intro.default).toEqual([]);
+    expect((intro.reask ?? "").length).toBeGreaterThan(0);
+    // The DM path: the intro with its link, then the consent whose yes moves them to the group and connects.
+    const dm = all.filter((q) => q.when === "!ctx.group");
+    expect(dm.map((q) => q.id)).toEqual(["intro", "connectOwn"]);
+    expect(dm[0].ask).toContain("{{offerLink}}");
+    expect(dm[1].yes).toEqual(["moveChatToGroup", "connect"]);
+  });
+
   // 3.4.0: Flock's interview runner sends every setup line as written and a model reads each reply into the facts and each
   // target's payload, reading `help`. So an ask is the line a person reads, and a help speaks to that reader, not the Butler.
   it("every setup line is the exact line a person reads, and every help is how to read the reply", () => {
