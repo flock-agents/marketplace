@@ -147,9 +147,10 @@ describe("the agent's interface", () => {
   });
 
 
-  // 5.1.0-beta.2: shared into a family group, the joiner gets one plain message: what the Meal Planner is, and which grocery
-  // apps they order on, offering to connect them. A WhatsApp group gets no link to open. The DM path is as before.
-  it("a group joiner's intro says what the Meal Planner is and asks their grocery apps in one plain message; the DM path is as before", () => {
+  // 5.1.0-beta.3: shared into a family group, Flock writes the intro ("<who> has set up the Meal Planner here for ...") and
+  // follows it with this app's group question, so the question stands alone: which grocery apps they order on, offering to
+  // connect them, with no intro sentence and no link. The DM path is as before.
+  it("a group joiner's question is the grocery-apps question alone, with no intro and no link; the DM path is as before", () => {
     type JoinerQ = SetupQ & { then?: unknown[]; yes?: unknown[]; no?: unknown[] };
     const all = joiner as JoinerQ[];
     const group = all.filter((q) => (q.when ?? "").split(/\s+and\s+/).includes("ctx.group"));
@@ -158,8 +159,8 @@ describe("the agent's interface", () => {
     expect(all.filter((q) => !q.when || !/!ctx\.group/.test(q.when)).map((q) => q.id)).toEqual([intro.id]);
     expect(intro.fixed).toBe(true);
     const ask = intro.ask ?? "";
-    expect(ask.indexOf("Meal Planner")).toBeGreaterThanOrEqual(0);
-    expect(ask.indexOf("Meal Planner")).toBeLessThan(ask.indexOf("?"));
+    expect(ask.startsWith("Which apps do you order groceries on")).toBe(true);
+    expect(ask).not.toContain("Meal Planner");
     for (const app of ["Zepto", "Blinkit", "Instamart", "BigBasket", "Amazon"]) expect(ask).toContain(app);
     expect(ask).toContain("past orders");
     expect(ask).toContain("Nothing is ordered without your yes");

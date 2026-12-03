@@ -4,7 +4,7 @@
   "family": { "shareReason": "so you both can plan the weekly meals together", "joinLine": "Ask me \"what's for dinner\" or to swap a meal." },
   "icon": "icon.svg",
   "description": "The family's meals for every day of the week, a running-out guess for the things they buy from their order history, and a reminder each afternoon and evening with one cart per shopping app that is ordered only when they say yes; not for school runs, chores or appointments.",
-  "version": "5.1.0-beta.2",
+  "version": "5.1.0-beta.3",
   "minFlockVersion": "0.25.0",
   "type": "fullstack",
   "access": "private",
@@ -539,7 +539,7 @@
     {
       "id": "ownApps",
       "when": "ctx.group",
-      "ask": "This is the family's Meal Planner: the week's meals, the shopping list and the food rules, in one place, here in the group. Which apps do you order groceries on: Zepto, Blinkit, Instamart, BigBasket or Amazon? If you sign me in to them, I'll read your past orders to learn what your home buys and how often, so the plan and the shopping list fit, and I can fill the cart for you. Nothing is ordered without your yes.",
+      "ask": "Which apps do you order groceries on: Zepto, Blinkit, Instamart, BigBasket or Amazon? If you sign me in, I'll read your past orders so the plan and the shopping list fit what your home buys, and I can fill the cart for you. Nothing is ordered without your yes.",
       "reask": "Which apps do you order groceries on: Zepto, Blinkit, Instamart, BigBasket or Amazon? Or none?",
       "fills": [
         "person.groceryApps:list"
