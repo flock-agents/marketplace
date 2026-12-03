@@ -326,7 +326,8 @@ export function deleteFactEvent(accountId: string, eventKey: string): void {
 /** The owner's own events have no Google account; they share this account id. */
 const OWN_ACCOUNT = "";
 export const flockEventKey = (uuid: string) => `flock:${uuid}`;
-export interface FlockEventInput { title: string; localDate: string; startAt?: number | null; endAt?: number | null; location?: string | null; refs?: string[]; people?: string[]; private?: boolean }
+export interface FlockEventInput { title: string; localDate: string; startAt?: number | null; endAt?: number | null; location?: string | null; refs?: string[]; people?: string[]; private?: boolean;
+  /** On an update: leave a cancelled row cancelled (the default brings it back, as a fresh add of the same ref does). */ keepStatus?: boolean }
 const ownRows = () => db.query("SELECT * FROM events WHERE source = 'flock'").all() as any[];
 /** The row that holds any of these refs (an exact match; titles are never compared). */
 export function findOwnEventByRef(refs: string[]): EventRow | null {
@@ -341,7 +342,7 @@ export function upsertFlockEvent(r: FlockEventInput, at: number, eventKey?: stri
   const prev = eventKey ? getEvent(OWN_ACCOUNT, eventKey) : findOwnEventByRef(refs);
   if (prev && prev.source === "flock") {
     const merged = [...new Set([...prev.refs, ...refs])];
-    db.query(`UPDATE events SET title = ?, local_date = ?, start_at = ?, end_at = ?, all_day = ?, location = ?, refs_json = ?, people_json = ?, private = ?, status = NULL, last_seen_at = ? WHERE account_id = ? AND event_key = ?`)
+    db.query(`UPDATE events SET title = ?, local_date = ?, start_at = ?, end_at = ?, all_day = ?, location = ?, refs_json = ?, people_json = ?, private = ?, status = ${r.keepStatus ? "status" : "NULL"}, last_seen_at = ? WHERE account_id = ? AND event_key = ?`)
       .run(r.title, r.localDate, r.startAt ?? null, r.endAt ?? null, r.startAt == null ? 1 : 0, r.location ?? null, JSON.stringify(merged), JSON.stringify(r.people ?? prev.people), r.private == null ? (prev.private ? 1 : 0) : r.private ? 1 : 0, at, OWN_ACCOUNT, prev.eventKey);
     return { eventKey: prev.eventKey, result: "updated" };
   }

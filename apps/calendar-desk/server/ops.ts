@@ -77,10 +77,14 @@ export const ops: Record<string, OpHandler> = {
     if ("error" in f) return err("BAD_EVENT", f.error);
     const prev = typeof p.eventKey === "string" && p.eventKey ? getEvent("", p.eventKey) : typeof p.ref === "string" && p.ref ? findOwnEventByRef([p.ref]) : null;
     if (!prev || prev.source !== "flock") return err("NOT_FOUND", "No event of yours has this eventKey or ref", 404);
+    for (const ref of f.refs ?? []) {
+      const held = findOwnEventByRef([ref]);
+      if (held && held.eventKey !== prev.eventKey) return err("REF_HELD", `The ref ${ref} is already on another event (${held.eventKey}); update that one, or cancel it first`, 409);
+    }
     const date = f.date ?? prev.localDate;
     const time = f.time !== undefined ? f.time : prev.startAt != null ? hhmm(prev.startAt) : null;
     const endTime = f.endTime !== undefined ? f.endTime : prev.endAt != null ? hhmm(prev.endAt) : null;
-    const r = upsertFlockEvent({ title: f.title ?? prev.title, localDate: date, startAt: time ? at(date, time) : null, endAt: time && endTime ? at(date, endTime) : null, location: f.location !== undefined ? f.location : prev.location, refs: f.refs, people: f.people }, Date.now(), prev.eventKey);
+    const r = upsertFlockEvent({ title: f.title ?? prev.title, localDate: date, startAt: time ? at(date, time) : null, endAt: time && endTime ? at(date, endTime) : null, location: f.location !== undefined ? f.location : prev.location, refs: f.refs, people: f.people, keepStatus: !("status" in p && p.status === null) }, Date.now(), prev.eventKey);
     return { ok: true, ...r };
   },
   async cancel_event(p) {

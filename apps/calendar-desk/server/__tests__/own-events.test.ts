@@ -29,6 +29,20 @@ describe("the PA's own events", () => {
     expect(rows[0]).toMatchObject({ title: "Dentist", local_date: "2099-10-12", location: "Clinic" });
     expect(S.getEvent("", r.eventKey)!.startAt).toBe(new Date(2099, 9, 12, 9, 30).getTime()); // the time of day survives a move
   });
+  test("update_event by eventKey works, and a cancelled event stays cancelled unless status:null is sent", async () => {
+    const a = await call("add_event", { title: "Dentist", date: "2099-10-10", refs: ["mail:1"] });
+    await call("cancel_event", { eventKey: a.eventKey });
+    expect(await call("update_event", { eventKey: a.eventKey, title: "Dentist (moved)" })).toMatchObject({ result: "updated", eventKey: a.eventKey });
+    expect(S.getEvent("", a.eventKey)).toMatchObject({ title: "Dentist (moved)", status: "cancelled" });
+    await call("update_event", { eventKey: a.eventKey, status: null });
+    expect(S.getEvent("", a.eventKey)!.status).toBeNull();
+  });
+  test("update_event refuses a ref another own event already holds", async () => {
+    await call("add_event", { title: "A", date: "2099-10-10", refs: ["mail:1"] });
+    const b = await call("add_event", { title: "B", date: "2099-10-11", refs: ["mail:2"] });
+    expect(await call("update_event", { eventKey: b.eventKey, refs: ["mail:1"] })).toMatchObject({ code: "REF_HELD", status: 409 });
+    expect(S.getEvent("", b.eventKey)!.refs).toEqual(["mail:2"]);
+  });
   test("update_event refuses an event that is not the PA's own", async () => {
     expect(await call("update_event", { ref: "nope", title: "x" })).toMatchObject({ code: "NOT_FOUND", status: 404 });
     S.upsertFactEvent({ accountId: "a", factId: 1, title: "f", localDate: "2099-10-10", startAt: null, sourceLink: null }, 1);

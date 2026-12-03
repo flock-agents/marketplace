@@ -2,7 +2,7 @@
 
 ## 2.2.0
 
-- Calendar Desk keeps the PA's own events: `add_event`, `update_event`, `cancel_event`, `set_private` and `list_private`. They are rows of source `flock` in the same table; a ref already held updates its row instead of adding one, and a cancelled event is kept with status `cancelled`.
+- Calendar Desk keeps the PA's own events: `add_event`, `update_event`, `cancel_event`, `set_private` and `list_private`. They are rows of source `flock` in the same table; a ref already held updates its row instead of adding one, and a cancelled event is kept with status `cancelled` (`update_event` leaves it cancelled; `status: null` brings it back), and `update_event` refuses a ref another event holds.
 - `list_upcoming` items carry `status`, `private` and `refs`.
 - Memory facts no longer become events. Existing `fact:` rows stay listed until their date passes and are never written or withdrawn again.
 
