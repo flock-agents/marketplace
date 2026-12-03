@@ -119,6 +119,14 @@ describe("the PA's own events", () => {
     // The eventKey path is as before.
     expect(await call("cancel_event", { eventKey: a.eventKey })).toMatchObject({ ok: true, status: "cancelled" });
   });
+  test("cancel_event by a ref no live row holds answers NOT_FOUND (404) and changes nothing", async () => {
+    expect(await call("cancel_event", { ref: "NOPE-1", reason: "handed_over" })).toMatchObject({ code: "NOT_FOUND", status: 404 });
+    expect(flockRows()).toEqual([]);
+    const c = S.upsertFlockEvent({ title: "Mazzo dinner", localDate: "2099-10-10", refs: ["CAN-1"] }, 1);
+    S.cancelOwnEvent(c.eventKey, "cancelled");
+    expect(await call("cancel_event", { ref: "CAN-1", reason: "handed_over" })).toMatchObject({ code: "NOT_FOUND", status: 404 });
+    expect(S.getEvent("", c.eventKey)!.status).toBe("cancelled");
+  });
   test("NEW-2: a cancelled row holding the ref is skipped; the live one is handed over", async () => {
     const old = S.upsertFlockEvent({ title: "Mazzo dinner", localDate: "2099-10-10", refs: ["X-2"] }, 1);
     S.cancelOwnEvent(old.eventKey, "cancelled");

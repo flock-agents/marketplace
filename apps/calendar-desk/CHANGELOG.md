@@ -7,6 +7,7 @@
 - Memory facts no longer become events. Existing `fact:` rows stay listed until their date passes and are never written or withdrawn again.
 - `cancel_event` takes `reason: "handed_over"`, called by Flock itself once a hand-over completes (never by the PA): the row is kept with status `handed_over`, out of `list_upcoming`, the widget and the planner, and a later `add_event` or `update_event` on it answers `HANDED_OVER` (409) instead of bringing it back. `cancel_event` on it answers `HANDED_OVER` too: the cancellation goes to the group with `send_event_to_group`.
 - `add_event` and `update_event` take `endDate`, the last day of an event that spans days (new `end_date` column).
+- `cancel_event` by a ref that more than one live event holds answers `AMBIGUOUS` (409) with their `eventKeys`; by a ref no live event holds it answers `NOT_FOUND` (404). Neither changes anything.
 - Needs Flock 0.26.0-beta.1, the release that routes events to their owners.
 
 ## 2.0.4

@@ -122,7 +122,7 @@
       },
       {
         "name": "cancel_event",
-        "description": "Drop an event you hold because it is off: {eventKey or ref}. The row is kept with status 'cancelled'. Never call this after send_event_to_group: Flock itself calls it with reason 'handed_over' once a hand-over completes (the row is kept as 'handed_over', leaves your lists, and is never added back; a later add, update or cancel answers HANDED_OVER). A handed-over event that is called off: send the cancellation with send_event_to_group (status cancelled).",
+        "description": "Drop an event you hold because it is off: {eventKey or ref}; by ref: if more than one live event holds it, answers AMBIGUOUS with their eventKeys. The row is kept with status 'cancelled'. Never call this after send_event_to_group: Flock itself calls it with reason 'handed_over' once a hand-over completes (the row is kept as 'handed_over', leaves your lists, and is never added back; a later add, update or cancel answers HANDED_OVER). A handed-over event that is called off: send the cancellation with send_event_to_group (status cancelled).",
         "invoke": "ops/cancel_event"
       }
     ],
