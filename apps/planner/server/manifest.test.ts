@@ -371,7 +371,7 @@ describe("the agent's interface", () => {
     expect(guide.trimEnd().split("\n").length).toBeLessThanOrEqual(150);
   });
 
-  // 5.1.1-beta.1 (Butler 1.13.0: its SOUL is personality only): dietary awareness and numbered cart lines moved here.
+  // 5.1.1 (Butler 1.13.0: its SOUL is personality only): dietary awareness and numbered cart lines moved here.
   it("food needs are per person: an item a stored need rules out is checked gently, never blocked; a cart is numbered", () => {
     const g = guide.replace(/\s+/g, " ");
     expect(g).toContain("**Each person's food needs:** the needs the family told the app are per person");

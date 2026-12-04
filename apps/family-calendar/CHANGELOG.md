@@ -1,6 +1,6 @@
 # Changelog
 
-## 3.6.1-beta.1
+## 3.6.1
 
 Butler's own notes now hold only its personality (Butler 1.13.0), so the calendar says these itself:
 

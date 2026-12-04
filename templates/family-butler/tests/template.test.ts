@@ -21,12 +21,12 @@ const morning = task("Morning Briefing");
 const evening = task("Evening Reminder");
 
 describe("version", () => {
-  it("is 1.13.0-beta.1 in the manifest, the changelog's newest entry and the catalog", () => {
-    expect(manifest.version).toBe("1.13.0-beta.1");
-    expect(read("CHANGELOG.md")).toMatch(/^# Changelog\n\n## 1\.13\.0-beta\.1\n/);
+  it("is 1.13.0 in the manifest, the changelog's newest entry and the catalog", () => {
+    expect(manifest.version).toBe("1.13.0");
+    expect(read("CHANGELOG.md")).toMatch(/^# Changelog\n\n## 1\.13\.0\n/);
     const entry = catalog.items.find((i: any) => i.slug === "family-butler");
-    expect(entry.latestVersion).toBe("1.13.0-beta.1");
-    expect(entry.latestTag).toBe("family-butler-v1.13.0-beta.1");
+    expect(entry.latestVersion).toBe("1.13.0");
+    expect(entry.latestTag).toBe("family-butler-v1.13.0");
   });
 });
 
@@ -304,7 +304,6 @@ describe("sample brief answers (tests/brief-samples.json)", () => {
 });
 
 const flockApp = process.env.FLOCK_APP_DIR;
-const flockAppDir = flockApp;
 const validatorPath = flockApp ? join(flockApp, "server/src/use-case-templates.ts") : "";
 describe.skipIf(!flockApp || !existsSync(validatorPath))("Flock's template validator", () => {
   it("accepts the template as Flock loads it", async () => {
@@ -319,7 +318,7 @@ describe.skipIf(!flockApp || !existsSync(validatorPath))("Flock's template valid
   });
 });
 
-describe("soul-history.json (Flock's SOUL upgrade, c51c7be2f)", () => {
+describe("soul-history.json (read by Flock 0.25 only)", () => {
   const history = JSON.parse(read("soul-history.json"));
   it("has the current version, with a fingerprint for the opening and each of the SOUL's sections", () => {
     const cur = history.versions[manifest.version];
@@ -329,14 +328,5 @@ describe("soul-history.json (Flock's SOUL upgrade, c51c7be2f)", () => {
   });
   it("holds the older shipped versions too (1.0.0 through 1.11.15)", () => {
     for (const v of ["1.0.0", "1.7.0", "1.9.0", "1.11.15"]) expect(Object.keys(history.versions).some((k) => k === v || k.startsWith(`${v}@`))).toBe(true);
-  });
-  describe.skipIf(!flockAppDir)("with Flock's own fingerprints", () => {
-    it("the current SOUL's whole and per-section fingerprints are Flock's (regenerate with scripts/soul-history.ts after any SOUL change)", async () => {
-      process.env.FLOCK_HOME ??= require("fs").mkdtempSync(join(require("os").tmpdir(), "soul-history-test-"));
-      const { soulSha, soulSectionShas } = await import(join(flockAppDir!, "server/src/family/butler-template-upgrade.ts"));
-      const cur = history.versions[manifest.version];
-      expect(cur.soul).toBe(soulSha(read("SOUL.md")));
-      expect(cur.sections).toEqual(Object.fromEntries(Object.entries(soulSectionShas(read("SOUL.md")) as Record<string, string[]>).map(([k, v]) => [k, v[0]])));
-    });
   });
 });
