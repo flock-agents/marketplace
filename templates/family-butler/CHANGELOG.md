@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.13.0-beta.1
+
+Butler's own notes now hold only who Butler is and how it talks. Every rule for how it does things lives in Flock and in the family's apps, which stay up to date.
+
+- **Why:** an older Butler kept a rule from its first version ("no coupon codes") and refused a coupon. Rules kept in Butler's notes never got updated.
+- **Where the rules went:**
+  - Dietary needs: Meal Planner 5.1.1-beta.1 (each person's needs; a clash is checked gently, never blocked).
+  - Reminders: the todos skill and Family Calendar 3.6.1-beta.1 ("remind us" is a to-do in that chat, never a calendar event).
+  - Trips: Family Calendar (a trip asked for in chat is a new Trip Planner at once) and Trip Planner 0.10.11-beta.1 (another place, a second plan, plans side by side).
+  - Who does what, private things, setups, greeting people: Flock itself.
+- **Older Butlers** get the new notes when Flock upgrades them; anything the family wrote in stays.
+- **soul-history.json** holds this version too, with every older one kept.
+
 ## 1.12.2
 
 From live run 5 on 35871.
